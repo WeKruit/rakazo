@@ -119,27 +119,39 @@ export async function projectRecruitingInboxMessages(
     observedAt: Date;
     people?: readonly RecruitingRoleCandidate[];
   },
-  authorize?: () => Promise<void>,
+  authorize?: (tx: Tx) => Promise<void>,
 ) {
   await prisma.$transaction(async (tx) => {
-    if (input.roleId !== undefined) await requireRole(tx, actor, input.roleId);
-    else await requireConversation(tx, actor, input.conversationId);
-    for (const email of input.emails) {
-      const people = input.people ?? [];
-      const person = email.crm
-        ? people.find(
-            (candidate) =>
-              candidate.crm?.serverId === email.sourceId &&
-              candidate.crm?.organizationId === email.crm?.organizationId &&
-              candidate.crm?.candidateId === email.crm?.candidateId,
-          )
-        : email.candidateKey
-          ? people.find((candidate) => candidate.sourced?.candidateKey === email.candidateKey)
-          : undefined;
-      await put(tx, actor, { ...input, email, kind: "observed", person });
-    }
-    await authorize?.();
+    await projectRecruitingInboxInTransaction(tx, actor, input);
+    await authorize?.(tx);
   });
+}
+
+export async function projectRecruitingInboxInTransaction(
+  tx: Tx,
+  actor: Actor,
+  input: RecruitingInboxOwner & {
+    emails: readonly Email[];
+    observedAt: Date;
+    people?: readonly RecruitingRoleCandidate[];
+  },
+) {
+  if (input.roleId !== undefined) await requireRole(tx, actor, input.roleId);
+  else await requireConversation(tx, actor, input.conversationId);
+  for (const email of input.emails) {
+    const people = input.people ?? [];
+    const person = email.crm
+      ? people.find(
+          (candidate) =>
+            candidate.crm?.serverId === email.sourceId &&
+            candidate.crm?.organizationId === email.crm?.organizationId &&
+            candidate.crm?.candidateId === email.crm?.candidateId,
+        )
+      : email.candidateKey
+        ? people.find((candidate) => candidate.sourced?.candidateKey === email.candidateKey)
+        : undefined;
+    await put(tx, actor, { ...input, email, kind: "observed", person });
+  }
 }
 
 /** Missing receipt rows, not fabricated progress records, form the bounded backfill cursor. */

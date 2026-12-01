@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 -- Phone surface → multi-provider messaging surface. Sendblue rows are
 -- preserved under provider 'sendblue'; conversation addressing moves to
 -- opaque provider thread ids, so per-vendor columns collapse.

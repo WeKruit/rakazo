@@ -23,7 +23,6 @@ import type {
   Group,
   Routine,
   Space,
-  SpaceMemoryConfig,
   TaughtSkill,
   ThreadMessage,
   ThreadSnapshot,
@@ -31,10 +30,10 @@ import type {
 } from "@rakazo/contracts";
 import { GROUP_MEMBER_MAX, GROUP_MEMBER_MIN } from "@rakazo/contracts";
 import {
-  answerableAskMessageIds,
   attachmentsForThread,
   buildComposerMentionOptions,
   isActive,
+  openAskMessageIds,
   runRecoveryAction,
   withLiveStreamingProgress,
 } from "@rakazo/core";
@@ -90,7 +89,6 @@ import {
 } from "../../lib/right-panel-state";
 import { rpc } from "../../lib/rpc";
 import { readSeenRunErrorIds, rememberSeenRunErrorId } from "../../lib/run-error-storage";
-import { useNewPeopleDuringRun } from "../../lib/run-people-progress";
 import { sharedInflight } from "../../lib/shared-inflight";
 import {
   activeThreadRuns,
@@ -123,8 +121,6 @@ export function useShellController() {
   const session: AuthSessionState = authClient.useSession();
   const userId = session.data?.user.id;
   // The placeholder name a new role's group carries until its title is saved.
-  const newRoleNames = useRef<string[]>([]);
-  newRoleNames.current = ["New role", t`New role`];
   const [recruitingTab, setRecruitingTab] = useState<{
     threadId: string;
     tab: RecruitingPanelState["tab"];
@@ -258,16 +254,9 @@ export function useShellController() {
     commitSnapshot(update(snapshotRef.current));
   }
   const [pluginsOpen, setPluginsOpen] = useState(false);
-  const [mcpOpen, setMcpOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsSection, setSettingsSection] = useState<SettingsSection>("general");
-  const [messagingSettingsOpen, setMessagingSettingsOpen] = useState(false);
-  const [messagingSurfaceEnabled, setMessagingSurfaceEnabled] = useState(false);
   const [messagingProviders, setMessagingProviders] = useState<string[]>([]);
-  const [memoryProviderConfig, setMemoryProviderConfig] = useState<
-    SpaceMemoryConfig | null | undefined
-  >(undefined);
-  const memoryProviderConfigRevision = useRef(0);
   const pendingGroupCreations = useRef(new Map<string, Promise<Group>>());
   // Settles once the first server read has handed over its conversation, if any.
   const bootstrapThreadSettled = useRef<Promise<void>>(Promise.resolve());
@@ -279,8 +268,6 @@ export function useShellController() {
     groupId,
     navigate,
     searchParamsRef,
-    memoryProviderConfigRevision,
-    setMemoryProviderConfig,
     setMobileSidebarOpen: (open) => setMobileSidebarOpen(open),
     onBootstrapThread: (bootstrap) => {
       if (!bootstrap.thread) return;
@@ -294,7 +281,6 @@ export function useShellController() {
   const {
     groups,
     setGroups,
-    groupsRef,
     bots,
     setBots,
     botsRef,
@@ -475,10 +461,7 @@ export function useShellController() {
     void rpc.messaging
       .status()
       .then((status) => {
-        if (!cancelled) {
-          setMessagingSurfaceEnabled(status.enabled);
-          setMessagingProviders(status.providers);
-        }
+        if (!cancelled) setMessagingProviders(status.providers);
       })
       .catch(() => undefined);
     return () => {
@@ -685,8 +668,6 @@ export function useShellController() {
     readVisibleGroups,
     setGroups,
     computerBotIdRef,
-    groupsRef,
-    newRoleNames,
     setQuery,
     setSearchHits,
     navigate,
@@ -808,13 +789,14 @@ export function useShellController() {
     setReplyQuote(null);
   }, []);
   const currentRuns = activeThreadRuns(activeSnapshot);
-  const currentAnswerableAskIds = answerableAskMessageIds(
+  // The cards that take a press, as the server wrote each card's state.
+  const currentAnswerableAskIds = openAskMessageIds(
     validatedThreadEpoch.current === historyEpoch.current &&
       (inGroup
         ? snapshotRef.current?.groupId === groupId
         : snapshotRef.current?.botId === active?.id)
-      ? snapshotRef.current
-      : null,
+      ? (snapshotRef.current?.messages ?? [])
+      : [],
   );
   // A waiting question or confirmation reopens a collapsed role chat once per new card.
   const pendingAskKey = currentAnswerableAskIds.join(",");
@@ -829,12 +811,6 @@ export function useShellController() {
   const workingRunsKey = currentWorkingRuns.map((run) => `${run.id}:${run.status}`).join(",");
   const workingRuns = useMemo(() => currentWorkingRuns, [workingRunsKey]);
   const transcriptRunning = workingRuns.length > 0;
-  const peopleAdded = useNewPeopleDuringRun({
-    groupId: inGroup && !showToolActivity ? (groupId ?? undefined) : undefined,
-    threadId: knownThreadId ?? undefined,
-    running: transcriptRunning,
-    refreshSignal: recruitingRefresh,
-  });
   const workEstimate = useWorkEstimate({
     target: groupId ? { groupId } : active?.id ? { botId: active.id } : undefined,
     refreshSignal: `${workingRunsKey}:${recruitingRefresh}`,
@@ -1080,7 +1056,6 @@ export function useShellController() {
     cancelFocusPrompt,
     clearReply,
     bootstrapMe,
-    showToolActivity,
     terminalRunReceipts,
     refreshBots,
   });
@@ -1096,11 +1071,8 @@ export function useShellController() {
     activeBotId,
     activeGroupId,
     setSendError,
-    updateSnapshot,
     refreshThreadRef,
     refreshGroupThreadRef,
-    computerRef,
-    commitComputer,
     teachBusy,
     taughtSkills,
     taughtSkillsBotId,
@@ -1120,7 +1092,6 @@ export function useShellController() {
     roleSourceGroup?.id,
   ]);
   const shellCreation = useShellCreation({
-    showToolActivity,
     pendingAttachments,
     newRoleAttachmentKey,
     botsRefreshUser,
@@ -1147,6 +1118,7 @@ export function useShellController() {
     focusPromptBotIdRef,
     sendingRef,
     newRoleSourceId,
+    kruitGroupId: groups.find((group) => group.id.startsWith("recruiting-global-"))?.id,
     pendingGroupCreations,
     reopenRoleCreation: () => {
       setPanel("create-group");
@@ -1376,19 +1348,11 @@ export function useShellController() {
     updateSnapshot,
     pluginsOpen,
     setPluginsOpen,
-    mcpOpen,
-    setMcpOpen,
     settingsOpen,
     setSettingsOpen,
     settingsSection,
     setSettingsSection,
-    messagingSettingsOpen,
-    setMessagingSettingsOpen,
-    messagingSurfaceEnabled,
     messagingProviders,
-    memoryProviderConfig,
-    setMemoryProviderConfig,
-    memoryProviderConfigRevision,
     dismissedRunErrorIds,
     menuOpen,
     setMenuOpen,
@@ -1497,7 +1461,6 @@ export function useShellController() {
     answerableAskIds,
     workingRuns,
     transcriptRunning,
-    peopleAdded,
     workEstimate,
     composerRunning,
     resuming,

@@ -55,7 +55,8 @@ const FEEDBACK_RAW = flag("--feedback") ? option("--feedback", "auto") : null;
 const FEEDBACK = FEEDBACK_RAW?.startsWith("--") ? "auto" : FEEDBACK_RAW;
 const feedbackText = (round) => {
   const [first, second] = round.candidates.map((c) => c.name).filter(Boolean);
-  if (FEEDBACK !== "auto") return FEEDBACK.replaceAll("{first}", first).replaceAll("{second}", second);
+  if (FEEDBACK !== "auto")
+    return FEEDBACK.replaceAll("{first}", first).replaceAll("{second}", second);
   return `${first} 和 ${second} 不太合适，他们没有直接带过现场小时工团队。多找在仓库或配送中心直接管过 50 人以上一线团队的人，其他人的方向可以。`;
 };
 const DEFAULT_JD =
@@ -101,6 +102,9 @@ const report = {
   rounds: [],
   cards: [],
   violations: [],
+  // Report-only checks: they never change the result until they have passed twice in the staging
+  // gate (Development standard 4), then they move to violations.
+  advisories: [],
   candidateTotals: [],
   result: "running",
 };
@@ -110,6 +114,7 @@ function mark(name, extra) {
   report.milestones[name] = { at: new Date().toISOString(), s: elapsed(), ...extra };
   log(`${name}${extra ? ` ${JSON.stringify(extra)}` : ""}`);
 }
+const FIRST_TEN_SECONDS = 60;
 function violation(kind, detail) {
   const key = `${kind}:${detail}`;
   if (report.violations.some((item) => `${item.kind}:${item.detail}` === key)) return;
@@ -832,6 +837,12 @@ function measureFirstTen(events, round) {
   for (const item of result.regionOnly) violation("region_only_location", item);
   for (const item of result.outsideArea) violation("outside_area", item);
   for (const item of result.hiringCompanyStaff) violation("hiring_company_staff", item);
+  // The first ten are expected within a minute of the recruiter's last answer (decided 2026-11-29).
+  if (result.allTenS == null || result.allTenS > FIRST_TEN_SECONDS)
+    report.advisories.push({
+      kind: "first_ten_slow",
+      detail: result.allTenS == null ? "ten were not listed" : `all ten after ${result.allTenS} s`,
+    });
   report.first10 = result;
   log(
     `first ten: Q1 ${result.firstQuestionS}s, first people ${result.firstPeopleInChatS}s, all ten ${result.allTenS}s (from ${result.from})`,
@@ -948,8 +959,10 @@ async function kruitNewRole() {
     await sleep(500);
     const fresh = (await readMessages(kruit.id)).filter((message) => !before.has(message.id));
     const blocks = fresh.filter((m) => m.role !== "user").flatMap((m) => m.blocks);
-    if (!card && (card = blocks.find((block) => block.kind === "role_link") ?? null))
-      mark("kruit_role_card", { afterSendS: Math.round((elapsed() - sentAt) * 10) / 10 });
+    if (!card) {
+      card = blocks.find((block) => block.kind === "role_link") ?? null;
+      if (card) mark("kruit_role_card", { afterSendS: Math.round((elapsed() - sentAt) * 10) / 10 });
+    }
     steps ??= blocks.find((block) => block.kind === "steps") ?? null;
   }
   if (!card) {

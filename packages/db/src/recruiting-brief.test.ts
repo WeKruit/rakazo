@@ -5,7 +5,6 @@ import { boundDirectApprovalRequest, RecruitingPlaybookValidationError } from "@
 import { stableJsonValue } from "@rakazo/core/node/approval-effect-key";
 import { describe, expect, it, vi } from "vitest";
 import type { PrismaClient } from "./client.js";
-import type { RecruitingRoleMaterialContext } from "./recruiting.js";
 import * as recruiting from "./recruiting.js";
 import { IsolationError } from "./scope.js";
 
@@ -324,6 +323,46 @@ describe("native human criterion editing", () => {
       );
     },
   );
+  // R5 (E30): an edit says what happens to the people already found; the page can go back.
+  it("records that the people already found keep their grades", async () => {
+    const f = criteriaFixture();
+    await recruiting.editRecruitingCriteria(f.prisma, actor, f.input);
+    const text = (f.humanMessages.get("human-confirmation")!.blocks as { text: string }[])[0]!.text;
+    expect(text.split("\n").at(-1)).toBe(recruiting.REQUIREMENT_CHANGE_PEOPLE_FACT);
+  });
+  it("goes back to the previous requirements as a new version, recorded as the recruiter's", async () => {
+    const f = criteriaFixture();
+    await recruiting.editRecruitingCriteria(f.prisma, actor, f.input);
+    const restored = await recruiting.restorePreviousRecruitingCriteria(f.prisma, actor, {
+      threadId: "thread",
+      roleId: "role",
+      expectedRevision: 2,
+    });
+    expect(restored.role.revision).toBe(3);
+    const [first, , third] = f.revisions;
+    expect(third!.criteria).toEqual(first!.criteria);
+    // The saved row's retired confirmation field is not carried (the schema drops it).
+    const { confirmation: _retired, ...firstBrief } = first!.brief;
+    expect(third!.brief).toEqual(firstBrief);
+    const text = (f.humanMessages.get("human-confirmation-2")!.blocks as { text: string }[])[0]!
+      .text;
+    expect(text).toContain("to requirements version 1 (requirements version 2 → 3)");
+    expect(text).toContain(recruiting.REQUIREMENT_CHANGE_PEOPLE_FACT);
+    expect((third!.sourceRefs as { quote?: string }[]).at(-1)?.quote).toBe(text);
+  });
+  it("refuses to go back from the first version or from a stale one", async () => {
+    const f = criteriaFixture();
+    const at = (expectedRevision: number) =>
+      recruiting.restorePreviousRecruitingCriteria(f.prisma, actor, {
+        threadId: "thread",
+        roleId: "role",
+        expectedRevision,
+      });
+    await expect(at(1)).rejects.toBeInstanceOf(RecruitingPlaybookValidationError);
+    await recruiting.editRecruitingCriteria(f.prisma, actor, f.input);
+    await expect(at(1)).rejects.toBeInstanceOf(recruiting.RecruitingConflictError);
+    expect(f.revisions).toHaveLength(2);
+  });
   it("allows a filter-only human revision when qualification has no criteria", async () => {
     const f = fixture();
     const saved = await recruiting.editRecruitingCriteria(f.prisma, actor, {
@@ -545,32 +584,22 @@ describe("native human criterion editing", () => {
     expect(f.tx.recruitingRoleRevision.create).not.toHaveBeenCalled();
   });
 
-  it.each([
-    "foreign-owner",
-    "foreign-space",
-    "unbound",
-    "stale",
-    "raced-revision",
-    "raced-binding",
-  ])("rejects %s without a human message", async (mode) => {
-    const f = criteriaFixture();
-    if (mode === "foreign-owner") f.thread.userId = "foreign";
-    if (mode === "foreign-space") f.thread.spaceId = "foreign";
-    if (mode === "unbound") f.thread.activeRecruitingRoleId = "foreign";
-    if (mode === "stale") f.input.expectedRevision = 2;
-    if (mode === "raced-revision") {
-      const role = await f.tx.recruitingRole.findFirst();
-      f.tx.recruitingRole.findFirst
-        .mockResolvedValueOnce(role)
-        .mockResolvedValue({ ...role, revision: 2 });
-    }
-    if (mode === "raced-binding")
-      f.tx.thread.findFirst
-        .mockImplementationOnce(async () => f.thread)
-        .mockImplementation(async () => ({ ...f.thread, activeRecruitingRoleId: "foreign" }));
-    await expect(recruiting.editRecruitingCriteria(f.prisma, actor, f.input)).rejects.toThrow();
-    expect(f.tx.message.create).not.toHaveBeenCalled();
-  });
+  it.each(["foreign-owner", "foreign-space", "unbound", "stale", "raced-binding"])(
+    "rejects %s without a human message",
+    async (mode) => {
+      const f = criteriaFixture();
+      if (mode === "foreign-owner") f.thread.userId = "foreign";
+      if (mode === "foreign-space") f.thread.spaceId = "foreign";
+      if (mode === "unbound") f.thread.activeRecruitingRoleId = "foreign";
+      if (mode === "stale") f.input.expectedRevision = 2;
+      if (mode === "raced-binding")
+        f.tx.thread.findFirst
+          .mockImplementationOnce(async () => f.thread)
+          .mockImplementation(async () => ({ ...f.thread, activeRecruitingRoleId: "foreign" }));
+      await expect(recruiting.editRecruitingCriteria(f.prisma, actor, f.input)).rejects.toThrow();
+      expect(f.tx.message.create).not.toHaveBeenCalled();
+    },
+  );
 
   it("preserves unchanged typed rules and repeated references during a priority edit", async () => {
     const f = criteriaFixture();
@@ -825,9 +854,8 @@ describe("native human criterion editing", () => {
     );
   });
 });
-it("explains mixed JD attribution without accepting it as a human instruction", async () => {
+it("saves a fact the agent attributes to the recruiter as given, and refuses another person's file", async () => {
   const f = materialFixture();
-  Object.assign(f.tx, { recruitingResearchAction: { findFirst: vi.fn(async () => null) } });
   const original = f.revisions[0]!;
   const artifact = f.artifacts[0]!;
   const { confirmation: _confirmation, ...brief } = original.brief;
@@ -862,44 +890,20 @@ it("explains mixed JD attribution without accepting it as a human instruction", 
       ),
     },
   });
-  const rejected = recruiting.reviseRecruitingRole(f.prisma, actor, input, f.material);
-  await expect(rejected).rejects.toThrow(RecruitingPlaybookValidationError);
-  await expect(rejected).rejects.toThrow(
-    "User-instruction facts require human-message sources; keep JD evidence separately attributed.",
-  );
-  expect(f.tx.recruitingRoleRevision.create).not.toHaveBeenCalled();
+  const saved = await recruiting.reviseRecruitingRole(f.prisma, actor, input);
+  expect(saved.revision.brief?.fields[0]).toMatchObject({
+    origin: "user_instruction",
+    sourceRefIds: ["jd", "jd-document"],
+  });
 
   artifact.userId = "another-human";
-  await expect(recruiting.reviseRecruitingRole(f.prisma, actor, input, f.material)).rejects.toThrow(
-    IsolationError,
-  );
-  artifact.userId = actor.userId;
-  const hash = artifact.hash;
-  artifact.hash = "0".repeat(64);
-  await expect(recruiting.reviseRecruitingRole(f.prisma, actor, input, f.material)).rejects.toThrow(
-    IsolationError,
-  );
-  artifact.hash = hash;
-
-  input.brief!.fields[0]!.sourceRefIds = ["jd"];
-  f.tx.message.findMany.mockResolvedValue([
-    {
-      id: "jd-message",
-      threadId: "thread",
-      role: "user",
-      botId: null,
-      externalTranscriptFor: null,
-      blocks: [{ kind: "text", text: original.sourceRefs[0]!.quote }],
-    },
-  ]);
-  const saved = await recruiting.reviseRecruitingRole(f.prisma, actor, input, f.material);
-  expect(saved.revision.brief?.fields[0]?.sourceRefIds).toEqual(["jd"]);
-  expect(saved.role.revision).toBe(2);
+  await expect(
+    recruiting.reviseRecruitingRole(f.prisma, actor, { ...input, expectedRevision: 2 }),
+  ).rejects.toThrow(IsolationError);
 });
 
 it("renames the role's chat group only while it still carries the previous title", async () => {
   const f = materialFixture();
-  Object.assign(f.tx, { recruitingResearchAction: { findFirst: vi.fn(async () => null) } });
   f.thread.botId = null;
   f.thread.groupId = "group";
   const original = f.revisions[0]!;
@@ -914,7 +918,7 @@ it("renames the role's chat group only while it still carries the previous title
     sourceRefs: original.sourceRefs,
     brief,
   });
-  await recruiting.reviseRecruitingRole(f.prisma, actor, input, f.material);
+  await recruiting.reviseRecruitingRole(f.prisma, actor, input);
   expect(f.tx.chatGroup.updateMany).toHaveBeenCalledExactlyOnceWith({
     where: { id: "group", spaceId: actor.spaceId, userId: actor.userId, name: "Example engineer" },
     data: { name: "Staff engineer" },
@@ -930,9 +934,6 @@ function materialFixture() {
     botId: "bot",
     bot: actor,
     status: "running",
-    leaseOwner: "worker",
-    leaseFence: 1,
-    leaseExpiresAt: new Date(Date.now() + 60_000),
   };
   const bytes = new Map([
     ["jd", new TextEncoder().encode("Final engineer job description")],
@@ -1020,15 +1021,10 @@ function materialFixture() {
   const prisma = {
     $transaction: vi.fn(async (callback) => callback(tx)),
   } as unknown as PrismaClient;
-  const material = {
-    context: { ...actor, signal: new AbortController().signal },
-    artifacts: { get: vi.fn(async (key: string) => bytes.get(key)!) },
-  } as unknown as RecruitingRoleMaterialContext;
   return {
     ...f,
     tx,
     prisma,
-    material,
     artifacts,
     bytes,
   };
@@ -1040,8 +1036,6 @@ describe("original file source validation (mocked DB and storage)", () => {
   function pdfFixture() {
     const f = materialFixture();
     const artifact = f.artifacts[1]!;
-    const provider = vi.fn(async () => null as { id: string } | null);
-    Object.assign(f.tx, { recruitingResearchAction: { findFirst: provider } });
     const source = {
       id: "pdf-evidence",
       kind: "original_material" as const,
@@ -1064,42 +1058,35 @@ describe("original file source validation (mocked DB and storage)", () => {
       definitionQuestions: [],
       brief: { fields: [], searchFilters: [], rules: [], questions: [] },
     });
-    return { ...f, artifact, source, input, provider };
+    return { ...f, artifact, source, input };
   }
 
   it("saves a quote that is not the file's own wording, and still refuses another file's fingerprint", async () => {
     const f = pdfFixture();
     const sourceRefs = [{ ...f.source, quote: "The agent's own copy of the passage" }];
-    const saved = await recruiting.reviseRecruitingRole(
-      f.prisma,
-      actor,
-      { ...f.input, sourceRefs },
-      f.material,
-    );
+    const saved = await recruiting.reviseRecruitingRole(f.prisma, actor, {
+      ...f.input,
+      sourceRefs,
+    });
     expect(saved.revision.sourceRefs).toEqual(sourceRefs);
     f.tx.recruitingRoleRevision.create.mockClear();
     await expect(
-      recruiting.reviseRecruitingRole(
-        f.prisma,
-        actor,
-        {
-          ...f.input,
-          expectedRevision: 2,
-          sourceRefs: sourceRefs.map((source) => ({
-            ...source,
-            anchor: {
-              ...source.anchor,
-              artifact: { ...source.anchor.artifact, sha256: "0".repeat(64) },
-            },
-          })),
-        },
-        f.material,
-      ),
+      recruiting.reviseRecruitingRole(f.prisma, actor, {
+        ...f.input,
+        expectedRevision: 2,
+        sourceRefs: sourceRefs.map((source) => ({
+          ...source,
+          anchor: {
+            ...source.anchor,
+            artifact: { ...source.anchor.artifact, sha256: "0".repeat(64) },
+          },
+        })),
+      }),
     ).rejects.toThrow(recruiting.RecruitingSourceCheckError);
     expect(f.tx.recruitingRoleRevision.create).not.toHaveBeenCalled();
   });
 
-  it("batch-loads quoted messages", async () => {
+  it("loads every cited message in one read", async () => {
     const f = pdfFixture();
     const human = {
       id: "jd-message",
@@ -1128,25 +1115,9 @@ describe("original file source validation (mocked DB and storage)", () => {
         },
       ],
     });
-    await recruiting.reviseRecruitingRole(f.prisma, actor, { ...f.input, sourceRefs }, f.material);
+    await recruiting.reviseRecruitingRole(f.prisma, actor, { ...f.input, sourceRefs });
     expect(f.tx.message.findUnique).not.toHaveBeenCalled();
-    expect(f.tx.artifact.findUniqueOrThrow).toHaveBeenCalledOnce();
-    const messageLock = f.tx.$queryRaw.mock.calls.findIndex(([query]) =>
-      (query as { sql?: string })?.sql?.includes('FROM "messages"'),
-    );
-    expect(
-      f.tx.$queryRaw.mock.calls.filter(([query]) =>
-        (query as { sql?: string })?.sql?.includes('FROM "messages"'),
-      ),
-    ).toHaveLength(1);
-    const fullRead = f.tx.message.findMany.mock.calls.findIndex(([args]) => "include" in args);
-    expect(f.tx.message.findMany.mock.invocationCallOrder[0]).toBeLessThan(
-      f.tx.$queryRaw.mock.invocationCallOrder[messageLock]!,
-    );
-    expect(f.tx.$queryRaw.mock.invocationCallOrder[messageLock]).toBeLessThan(
-      f.tx.message.findMany.mock.invocationCallOrder[fullRead]!,
-    );
-    expect(f.provider).toHaveBeenCalledOnce();
+    expect(f.tx.message.findMany).toHaveBeenCalledOnce();
   });
 
   it("rejects a foreign message before locking sources or loading their full content", async () => {
@@ -1163,7 +1134,6 @@ describe("original file source validation (mocked DB and storage)", () => {
           ...f.input,
           sourceRefs: [f.source, f.revisions[0]!.sourceRefs[0]!],
         }),
-        f.material,
       ),
     ).rejects.toThrow(IsolationError);
     expect(
@@ -1175,41 +1145,68 @@ describe("original file source validation (mocked DB and storage)", () => {
     expect(f.tx.recruitingRoleRevision.create).not.toHaveBeenCalled();
   });
 
-  it.each(["foreign", "hash", "bytes", "provider-label", "provider-origin", "unreceipted"])(
-    "rejects PDF %s before writing a revision",
+  it.each(["foreign", "hash"])("rejects PDF %s before writing a revision", async (boundary) => {
+    const f = pdfFixture();
+    let source = f.source;
+    if (boundary === "foreign") f.artifact.userId = "another-human";
+    if (boundary === "hash")
+      source = {
+        ...source,
+        anchor: { ...source.anchor, artifact: { artifactId: "pdf", sha256: "0".repeat(64) } },
+      };
+    await expect(
+      recruiting.reviseRecruitingRole(f.prisma, actor, { ...f.input, sourceRefs: [source] }),
+    ).rejects.toThrow(IsolationError);
+    expect(f.tx.recruitingRoleRevision.create).not.toHaveBeenCalled();
+  });
+
+  // The session holds every read; a citation is where a fact came from, not a proof to check.
+  it.each(["bytes", "provider-label", "unreceipted"])(
+    "saves a citation of the person's own file with %s, without reading the file again",
     async (boundary) => {
       const f = pdfFixture();
       let source = f.source;
-      if (boundary === "foreign") f.artifact.userId = "another-human";
-      if (boundary === "hash")
-        source = {
-          ...source,
-          anchor: { ...source.anchor, artifact: { artifactId: "pdf", sha256: "0".repeat(64) } },
-        };
       if (boundary === "bytes") f.bytes.set("pdf", new TextEncoder().encode("changed"));
       if (boundary === "provider-label") source = { ...source, kind: "provider_report" as never };
-      if (boundary === "provider-origin") f.provider.mockResolvedValue({ id: "provider" });
       if (boundary === "unreceipted") f.artifact.runId = "run";
-      await expect(
-        recruiting.reviseRecruitingRole(
-          f.prisma,
-          actor,
-          { ...f.input, sourceRefs: [source] },
-          f.material,
-        ),
-      ).rejects.toThrow(IsolationError);
-      expect(f.tx.recruitingRoleRevision.create).not.toHaveBeenCalled();
+      const saved = await recruiting.reviseRecruitingRole(f.prisma, actor, {
+        ...f.input,
+        sourceRefs: [source],
+      });
+      expect(saved.revision.sourceRefs).toEqual([source]);
+      expect(f.tx.event.findFirst).not.toHaveBeenCalled();
     },
   );
+
+  it("reads a saved role without checking its citations again", async () => {
+    const f = pdfFixture();
+    await recruiting.getRecruitingWorkspace(f.prisma, actor, { threadId: "thread" });
+    expect(f.tx.message.findMany).not.toHaveBeenCalled();
+    expect(f.tx.artifact.findFirst).not.toHaveBeenCalled();
+  });
 });
 
-describe("keepNumberedTitle", () => {
-  it("keeps the recruiter's numbered role name when a rename drops its number", () => {
-    // Branch fosp 11-21 (479fde17): the rename to "Senior Data Engineer" lost 15261 and the role
-    // was opened twice.
-    const named = "测试固定 · 数据工程师 6 · 15261";
-    expect(recruiting.keepNumberedTitle("Senior Data Engineer", named)).toBe(named);
-    expect(recruiting.keepNumberedTitle("数据工程师 · 15261", named)).toBe("数据工程师 · 15261");
-    expect(recruiting.keepNumberedTitle("Data Lead", "Data Engineer 2026")).toBe("Data Lead");
+it("saves a rename as the role agent gives it", async () => {
+  const f = materialFixture();
+  f.tx.recruitingRole.findFirst.mockResolvedValue({
+    ...(await f.tx.recruitingRole.findFirst()),
+    title: "数据工程师 6 · 15261",
   });
+  const original = f.revisions[0]!;
+  const { confirmation: _confirmation, ...brief } = original.brief;
+  const saved = await recruiting.reviseRecruitingRole(
+    f.prisma,
+    actor,
+    ReviseRecruitingRoleInput.parse({
+      roleId: "role",
+      expectedRevision: 1,
+      title: "Senior Data Engineer",
+      criteria: original.criteria,
+      preferences: original.preferences,
+      definitionQuestions: original.definitionQuestions,
+      sourceRefs: original.sourceRefs,
+      brief,
+    }),
+  );
+  expect(saved.role.title).toBe("Senior Data Engineer");
 });

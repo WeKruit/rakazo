@@ -31,10 +31,7 @@ export const BUILTIN_TOOL_NAMES = [
   "canvas_write",
   "canvas_read",
   "add_mcp_server",
-  "remember",
-  "read_memory",
-  "save_shared_memory",
-  "save_group_memory",
+  "memory",
   "recruiting_role",
   "recruiting_candidates",
   "recruiting_shortlist",
@@ -42,7 +39,6 @@ export const BUILTIN_TOOL_NAMES = [
   "recruiting_crm_target",
   "recruiting_crm_import",
   "recruiting_scheduling",
-  "recruiting_reply",
   "recruiting_feedback",
   "recruiting_reminders",
   "recruiting_notes",
@@ -56,15 +52,8 @@ export const BUILTIN_TOOL_NAMES = [
   "cloud_agent_cancel",
   "search_history",
   "read_history",
-  "save_memory",
-  "recall_memory",
-  "forget_memory",
   "task_catalog",
-  "scratchpad_list",
-  "scratchpad_add",
-  "scratchpad_update",
-  "scratchpad_complete",
-  "scratchpad_remove",
+  "scratchpad",
   "board_tickets",
   "ticket_get",
   "ticket_create",
@@ -75,23 +64,12 @@ export const BUILTIN_TOOL_NAMES = [
   "schedule_update",
   "schedule_cancel",
   "end_call",
-  "skill_read",
-  "skill_create",
-  "skill_update",
-  "skill_delete",
-  "run_subagent",
   "create_space",
   "spawn_bot",
   "update_bot",
   "archive_bot",
-  "message_bot",
-  "delegate_to_role",
-  "start_role",
+  "delegate_work",
   "stop_work",
-  "handoff_to_bot",
-  "connect_agent",
-  "respond_agent_connection",
-  "message_agent",
 ] as const;
 
 export const BuiltinToolNameSchema = z.enum(BUILTIN_TOOL_NAMES);
@@ -103,12 +81,36 @@ export function isBuiltinToolName(name: string): name is BuiltinToolName {
   return builtinToolNameSet.has(name);
 }
 
+/**
+ * Tools merged into one, by the name an owner's saved "disabled" list may still hold: turning
+ * any of them off turned that work off, so it keeps the one tool that does it now off.
+ */
+const MERGED_BUILTIN_TOOLS: Readonly<Record<string, BuiltinToolName>> = {
+  remember: "memory",
+  read_memory: "memory",
+  save_shared_memory: "memory",
+  save_group_memory: "memory",
+  save_memory: "memory",
+  forget_memory: "memory",
+  scratchpad_list: "scratchpad",
+  scratchpad_add: "scratchpad",
+  scratchpad_update: "scratchpad",
+  scratchpad_complete: "scratchpad",
+  scratchpad_remove: "scratchpad",
+};
+
+/** A saved tool name as a current built-in, or undefined for one that no longer exists. */
+export function currentBuiltinToolName(name: string): BuiltinToolName | undefined {
+  const trimmed = name.trim();
+  return isBuiltinToolName(trimmed) ? trimmed : MERGED_BUILTIN_TOOLS[trimmed];
+}
+
 export function disabledBuiltinToolSet(names: readonly string[] | undefined): Set<string> {
   const disabled = new Set<string>();
   if (!names) return disabled;
   for (const raw of names) {
-    const name = raw.trim();
-    if (isBuiltinToolName(name)) disabled.add(name);
+    const name = currentBuiltinToolName(raw);
+    if (name) disabled.add(name);
   }
   return disabled;
 }

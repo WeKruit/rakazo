@@ -1,9 +1,8 @@
 import { ORPCError } from "@orpc/server";
 import type { JobPublisher, SandboxProvider } from "@rakazo/adapter-kit";
-import { recruitingAgentRunWaitJob, runContinueJob } from "@rakazo/adapter-kit";
 import {
-  agentRunWaitTarget,
   cancelComputerRunWork,
+  cancelPeopleSearchRuns,
   screenLeaseIdForRun,
   toComputerRef,
 } from "@rakazo/adapters";
@@ -33,25 +32,22 @@ import {
   isActive,
   projectMessages,
   resolveGroupTargetBotIds,
+  recruitingBotKey,
   runFailureError,
-  runsBesidePerson,
+  screenIsChinese,
   takesPersonMessages,
-  writesChinese,
 } from "@rakazo/core";
 import { deriveMessageQuote, messageReplyPreview } from "@rakazo/core/message-quote";
 import type { PrismaClient, QueuedMessageChange, ThreadEvents } from "@rakazo/db";
 import {
-  answerWaitingRunWithTextInTransaction,
   appendEventInTransaction,
-  cancelFormAskInTransaction,
-  cancelRunsInTransaction,
+  conversationWork,
   createGroupRepos,
   createRepos,
   createThreadMessageInTransaction,
   endThreadWorkInTransaction,
   expireComputerExecutionLeases,
   IsolationError,
-  listThreadBackgroundWork,
   loadQueuedMessageIds,
   lockOwnedGroup,
   Prisma,
@@ -59,10 +55,11 @@ import {
   RECRUITING_AGENT_RUN_WAIT_NONCE_PREFIX,
   STOPPED_TURN,
   seesOperatorSpend,
+  stopRunsInTransaction,
+  submitConversationInput,
   threadStopRunWhere,
   touchGroupUpdatedAt,
   updateQueuedMessage,
-  waitingAskTakesText,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import {
@@ -92,6 +89,27 @@ export type ThreadTarget =
       memberBotIds: string[];
     };
 
+/** Match the scoped session driver chosen by the API/worker for this authorized conversation. */
+export async function isRecruitingThreadTarget(
+  prisma: PrismaClient,
+  actor: Actor,
+  target: ThreadTarget,
+) {
+  if (target.kind === "bot" && recruitingBotKey(target.bot)) return true;
+  if (target.kind === "group" && target.groupId.startsWith("recruiting-global-")) return true;
+  const thread = await prisma.thread.findFirst({
+    where: { id: target.threadId, spaceId: actor.spaceId },
+    select: { activeRecruitingRoleId: true },
+  });
+  if (thread?.activeRecruitingRoleId) return true;
+  if (target.kind !== "group") return false;
+  const bots = await prisma.bot.findMany({
+    where: { id: { in: target.memberBotIds }, spaceId: actor.spaceId, userId: actor.userId },
+    select: { name: true, spawnKey: true },
+  });
+  return bots.length > 0 && bots.every((bot) => Boolean(recruitingBotKey(bot)));
+}
+
 // threads.get returns only the newest window; older history pages via threads.messages.
 export const THREAD_SNAPSHOT_PAGE_SIZE = 30;
 
@@ -103,112 +121,7 @@ function windowCursor(page: ThreadMessagePage) {
   };
 }
 
-const RUNS_NEEDING_CONTINUE = new Set(["queued", "waiting_takeover"]);
-
 const STEERABLE_RUN_STATUSES = new Set(["queued", "leased", "running", "waiting_takeover"]);
-/**
- * The creation intro's turn is its own prompt, not the conversation. A user message that lands
- * while it is busy (not `waiting_input`) is stored as pending steering (no run): the intro never
- * claims it, and the continuation started when it finishes answers with the full thread.
- * Starting a second run beside the intro overlaps it on a dedicated computer, where there is no
- * per-bot execution lease, and both can reply. Composer text answers a waiting ask only when no
- * steerable run is active. When one is, the text steers that run and the ask stays on its card.
- */
-/**
- * A typed message moves past an open form card: the form closes as cancelled, its run resumes
- * and the message steers it. Approval, secret and connect cards stay open.
- */
-async function cancelFormAsks(
-  tx: Prisma.TransactionClient,
-  actor: Actor,
-  threadId: string,
-  runs: Array<{ id: string; status: string }>,
-) {
-  for (const run of runs)
-    if (
-      run.status === "waiting_input" &&
-      (await cancelFormAskInTransaction(tx, {
-        spaceId: actor.spaceId,
-        threadId,
-        runId: run.id,
-        answeredByUserId: actor.userId,
-      }))
-    )
-      run.status = "queued";
-}
-
-/**
- * A message written while an approval, secret or connect card waits cannot answer it. It gets its own turn
- * beside the paused run, which keeps its card open exactly as it is, instead of waiting unread
- * until someone taps the card.
- */
-async function withoutCardHeldRuns<Run extends { id: string; status: string }>(
-  tx: Prisma.TransactionClient,
-  threadId: string,
-  runs: Run[],
-  requested: "steer" | "follow_up" | undefined,
-): Promise<Run[]> {
-  if (requested === "follow_up") return runs;
-  const open: Run[] = [];
-  for (const run of runs)
-    if (
-      run.status !== "waiting_input" ||
-      (await waitingAskTakesText(tx, { threadId, runId: run.id }))
-    )
-      open.push(run);
-  return open;
-}
-
-type YieldedWake = { threadId: string; botId: string; agentRunId: string };
-
-/**
- * The recruiter's message comes first, as an interject does: a background follow-up on a
- * still-running people search in this conversation stops at once and never takes the
- * message. The search keeps running at the provider; its follow-up is scheduled again.
- * Internal grading and background waits keep going beside the recruiter's own turn; any other
- * work (a teammate's report, a check-in, a routine) takes the message as steering.
- */
-async function yieldBackgroundWakes<
-  Run extends {
-    id: string;
-    taskId: string;
-    status: string;
-    trigger: string | null;
-    botId?: string;
-    clientNonce?: string | null;
-  },
->(
-  tx: Prisma.TransactionClient,
-  actor: Actor,
-  threadId: string,
-  live: Run[],
-  yielded: YieldedWake[],
-  botId?: string,
-): Promise<Run[]> {
-  const beside = (run: Run) =>
-    runsBesidePerson(run.trigger) && STEERABLE_RUN_STATUSES.has(run.status);
-  const wakes = live.filter((run) => agentRunWaitTarget(run.clientNonce ?? null));
-  if (!wakes.length) return live.filter((run) => !beside(run));
-  await cancelRunsInTransaction(tx, wakes, new Date());
-  for (const wake of wakes) {
-    const wakeBotId = wake.botId ?? botId!;
-    await appendEventInTransaction(tx, {
-      spaceId: actor.spaceId,
-      threadId,
-      botId: wakeBotId,
-      type: "run.cancelled",
-      runId: wake.id,
-      payload: { reason: "yielded" },
-    });
-    yielded.push({
-      threadId,
-      botId: wakeBotId,
-      agentRunId: agentRunWaitTarget(wake.clientNonce ?? null)!,
-    });
-  }
-  return live.filter((run) => !wakes.includes(run) && !beside(run));
-}
-
 /** A person's message goes into the work already running for them, not a second turn. */
 function steersUserMessage(run: { status: string; trigger?: string | null }) {
   return STEERABLE_RUN_STATUSES.has(run.status) && takesPersonMessages(run.trigger);
@@ -268,22 +181,6 @@ function sendRunClientNonce(
   return botId ? `send:${messageId}:${botId}` : `send:${messageId}`;
 }
 
-async function enqueueRunsNeedingContinue(
-  jobs: JobPublisher,
-  runs: Array<{ id: string; status: string }>,
-) {
-  await Promise.all(
-    runs
-      .filter((run) => RUNS_NEEDING_CONTINUE.has(run.status))
-      .map((run) =>
-        jobs.enqueue(runContinueJob(run.id)).catch((error) => {
-          // The queued run is durable; the reconciler repairs a missed immediate wake.
-          getLogger().error("thread send enqueue", error);
-        }),
-      ),
-  );
-}
-
 async function findSendReceipt(prisma: PrismaClient, threadId: string, clientNonce: string) {
   return prisma.message.findUnique({
     where: { threadId_clientNonce: { threadId, clientNonce } },
@@ -321,20 +218,20 @@ async function replayExistingSend(
   const linkedRun =
     message.sourceRuns[0] ??
     (message.runId ? await deps.prisma.run.findUnique({ where: { id: message.runId } }) : null);
-  if (!linkedRun && orderedReceiptRuns.length === 0) return null;
+  if (!linkedRun && orderedReceiptRuns.length === 0) {
+    // Admitted as session input: wake those sessions again in case the first wake was lost.
+    const inputs = await deps.prisma.sessionInput.findMany({
+      where: { messageId: message.id },
+      select: { sessionId: true },
+    });
+    await deps.events.wakeSessions(inputs.map((row) => row.sessionId));
+    return { runId: null, seq: message.seq };
+  }
   const runs = orderedReceiptRuns.length
     ? orderedReceiptRuns
     : message.sourceRuns.length
       ? message.sourceRuns
       : [linkedRun!];
-  const pendingSteering = releaseTakeover
-    ? await deps.prisma.steeringMessage.findFirst({
-        where: { messageId: message.id, claimedAt: null },
-        select: { runId: true },
-      })
-    : null;
-  if (releaseTakeover && pendingSteering?.runId) await releaseTakeover(pendingSteering.runId);
-  await enqueueRunsNeedingContinue(deps.jobs, runs);
   const latestEvent = await deps.prisma.event.findFirst({
     where: { threadId },
     orderBy: { seq: "desc" },
@@ -355,41 +252,14 @@ function sendEventRunIds(payload: Prisma.JsonValue | undefined): string[] {
   return Array.isArray(runIds) ? runIds.filter((id): id is string => typeof id === "string") : [];
 }
 
-function sendResult(message: { seq: number }, runs: Array<{ id: string; taskId: string }>) {
+function sendResult(message: { seq: number }, runs: Array<{ id: string }>) {
   const first = runs[0];
   if (!first) throw new IsolationError("Send did not create a run");
   return {
-    taskId: first.taskId,
     runId: first.id,
     seq: message.seq,
     runIds: runs.map((run) => run.id),
   };
-}
-
-export async function cancelSupersededQueuedRuns(
-  tx: Prisma.TransactionClient,
-  input: { threadId: string; botIds: string[]; keepRunIds: string[] },
-) {
-  const superseded = await tx.run.findMany({
-    where: {
-      threadId: input.threadId,
-      botId: { in: input.botIds },
-      status: "queued",
-      OR: [{ trigger: "user", sourceMessage: { role: "user" } }, { trigger: "reaction" }],
-      id: { notIn: input.keepRunIds },
-    },
-    select: { id: true, taskId: true },
-  });
-  if (superseded.length === 0) return;
-  const now = new Date();
-  await tx.run.updateMany({
-    where: { id: { in: superseded.map((run) => run.id) } },
-    data: { status: "cancelled", completedAt: now },
-  });
-  await tx.task.updateMany({
-    where: { id: { in: superseded.map((run) => run.taskId) } },
-    data: { status: "cancelled" },
-  });
 }
 
 async function lockAndLoadGroupMembers(
@@ -557,7 +427,7 @@ async function readThreadSnapshot(
             busyOrFailed,
             queuedMessageIds,
             backgroundWork,
-            backgroundTasks,
+            work,
           ] = await Promise.all([
             loadMessagePage(tx, target.threadId, undefined, THREAD_SNAPSHOT_PAGE_SIZE),
             tx.event.findFirst({
@@ -589,7 +459,7 @@ async function readThreadSnapshot(
             }),
             loadQueuedMessageIds(tx, target.threadId),
             loadBackgroundWorkTiming(tx, target.threadId),
-            listThreadBackgroundTasks(tx, target),
+            conversationWork(tx, target.threadId),
           ]);
           const run = waitingRun ?? busyOrFailed;
           // A failed run is only the thread's word while it is still the newest
@@ -644,7 +514,7 @@ async function readThreadSnapshot(
             liveEvents,
             queuedMessageIds,
             backgroundWork,
-            backgroundTasks,
+            work,
           };
         },
         {
@@ -663,57 +533,41 @@ async function readThreadSnapshot(
       ...core.window,
       queuedMessageIds: core.queuedMessageIds,
       ...(core.backgroundWork.length ? { backgroundWork: core.backgroundWork } : {}),
-      backgroundTasks: core.backgroundTasks,
+      backgroundTasks: core.work.background,
       run: core.run ? mapRun(core.run) : null,
+      // Every live turn of the conversation, a teammate's included: busy state and Stop read it.
+      activeRuns: core.work.turns.map(mapRun),
       computer: toComputerStatus(target.botId, target.bot.computer, busyBotName),
     };
   }
 
   const core = await deps.prisma.$transaction(
     async (tx) => {
-      const [
-        messagePage,
-        last,
-        activeRuns,
-        recentTerminals,
-        queuedMessageIds,
-        backgroundWork,
-        backgroundTasks,
-      ] = await Promise.all([
-        loadMessagePage(tx, target.threadId, undefined, THREAD_SNAPSHOT_PAGE_SIZE),
-        tx.event.findFirst({
-          where: { threadId: target.threadId },
-          orderBy: { seq: "desc" },
-          select: { seq: true },
-        }),
-        tx.run.findMany({
-          where: {
-            threadId: target.threadId,
-            status: { in: [...ACTIVE_RUN_STATUSES] },
-            // Waiting peer and ticket asks stay answerable. Busy ticket runs stay off
-            // the transcript; only their waiting_input / waiting_takeover states surface.
-            OR: [
-              { trigger: { notIn: ["bot_message", ...BACKGROUND_RUN_TRIGGERS] } },
-              { status: { in: ["waiting_input", "waiting_takeover"] } },
-            ],
-          },
-          orderBy: { createdAt: "desc" },
-        }),
-        // Recently updated terminals (completion bumps updatedAt). pickLatestTerminalRun then
-        // ranks by completedAt ?? createdAt so null timestamps cannot revive a stale failure.
-        tx.run.findMany({
-          where: {
-            threadId: target.threadId,
-            trigger: { notIn: ["bot_message", ...BACKGROUND_RUN_TRIGGERS] },
-            status: { in: ["failed", "completed", "cancelled"] },
-          },
-          orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
-          take: 50,
-        }),
-        loadQueuedMessageIds(tx, target.threadId),
-        loadBackgroundWorkTiming(tx, target.threadId),
-        listThreadBackgroundTasks(tx, target),
-      ]);
+      const [messagePage, last, work, recentTerminals, queuedMessageIds, backgroundWork] =
+        await Promise.all([
+          loadMessagePage(tx, target.threadId, undefined, THREAD_SNAPSHOT_PAGE_SIZE),
+          tx.event.findFirst({
+            where: { threadId: target.threadId },
+            orderBy: { seq: "desc" },
+            select: { seq: true },
+          }),
+          // Every agent's live turn here, a teammate's included, as the chat list reads it.
+          conversationWork(tx, target.threadId),
+          // Recently updated terminals (completion bumps updatedAt). pickLatestTerminalRun then
+          // ranks by completedAt ?? createdAt so null timestamps cannot revive a stale failure.
+          tx.run.findMany({
+            where: {
+              threadId: target.threadId,
+              trigger: { notIn: ["bot_message", ...BACKGROUND_RUN_TRIGGERS] },
+              status: { in: ["failed", "completed", "cancelled"] },
+            },
+            orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+            take: 50,
+          }),
+          loadQueuedMessageIds(tx, target.threadId),
+          loadBackgroundWorkTiming(tx, target.threadId),
+        ]);
+      const activeRuns = work.turns;
       const liveEvents =
         activeRuns.length > 0
           ? await tx.event.findMany({
@@ -742,7 +596,7 @@ async function readThreadSnapshot(
         liveEvents,
         queuedMessageIds,
         backgroundWork,
-        backgroundTasks,
+        backgroundTasks: work.background,
       };
     },
     {
@@ -829,7 +683,6 @@ function mapRun(run: {
   id: string;
   botId: string;
   threadId: string;
-  taskId: string;
   status: string;
   trigger: string;
   routineId: string | null;
@@ -845,7 +698,6 @@ function mapRun(run: {
     id: run.id,
     botId: run.botId,
     threadId: run.threadId,
-    taskId: run.taskId,
     status: run.status as never,
     trigger: run.trigger as never,
     routineId: run.routineId ?? null,
@@ -873,19 +725,18 @@ export async function sendThreadMessage(
   target: ThreadTarget,
   input: {
     text?: string;
+    /** Only the authenticated card-answer route supplies this provenance. */
+    answeredCard?: { messageId: string; runId: string };
     correspondenceReference?: RecruitingCorrespondenceReference;
     recruitingContext?: RecruitingChatContext;
     uiLocale?: string;
     artifactIds?: string[];
-    addressing?: "coordinator" | "mentions";
     queueMode?: "steer" | "follow_up";
     mentions?: MentionTargetInput[];
     connectorNames?: string[];
     replyToMessageId?: string;
     replyQuote?: string;
     clientNonce?: string;
-    /** Interject: interrupt the bot's live reply with this message. */
-    interrupt?: boolean;
   },
   releaseTakeover?: (runId: string) => Promise<void>,
 ) {
@@ -896,6 +747,9 @@ export async function sendThreadMessage(
     releaseTakeover,
   );
   if (existing) return existing;
+  const cardSource = input.answeredCard
+    ? { answeredCardId: input.answeredCard.messageId, runId: input.answeredCard.runId }
+    : {};
   // Live events carry the call id so a spoken turn joins the call card on first
   // paint; without it the bubble shows loose until a refetch reads the nonce.
   const callId = callIdFromClientNonce(input.clientNonce);
@@ -904,11 +758,9 @@ export async function sendThreadMessage(
     throw new ORPCError("BAD_REQUEST", { message: "replyQuote requires replyToMessageId." });
   }
 
-  const yielded: YieldedWake[] = [];
   const commit = () =>
     deps.prisma.$transaction(
       async (tx) => {
-        yielded.length = 0;
         const assertCorrespondenceScope = async () => {
           if (!input.correspondenceReference) return;
           // The native message counter already locks this thread. A role switch cannot race this check.
@@ -1001,186 +853,59 @@ export async function sendThreadMessage(
             clientNonce: input.clientNonce,
           });
           await assertCorrespondenceScope();
-          const live = await tx.run.findMany({
-            where: {
-              threadId: target.threadId,
-              botId: target.botId,
-              status: { in: [...ACTIVE_RUN_STATUSES] },
-            },
-            select: { id: true, taskId: true, status: true, trigger: true, clientNonce: true },
-          });
-          const unheld = await yieldBackgroundWakes(
+          // The agent's session takes the message: steered into its live run, or the start of
+          // the next one. A card no longer holds a run, so text typed beside one is a message too.
+          const submitted = await submitConversationInput(
             tx,
-            actor,
-            target.threadId,
-            live,
-            yielded,
-            target.botId,
-          );
-          if (input.queueMode !== "follow_up")
-            await cancelFormAsks(tx, actor, target.threadId, unheld);
-          const activeRuns = await withoutCardHeldRuns(
-            tx,
-            target.threadId,
-            unheld,
-            input.queueMode,
-          );
-          const queueMode = input.queueMode;
-          const waitingRuns = activeRuns.filter((run) => run.status === "waiting_input");
-          if (
-            queueMode !== "follow_up" &&
-            waitingRuns.length &&
-            !activeRuns.some(steersUserMessage)
-          ) {
-            const answerText = input.text;
-            if (!answerText?.trim()) {
-              throw new ORPCError("CONFLICT", {
-                message: "Answer the pending ask first.",
-              });
-            }
-            for (const run of waitingRuns) {
-              const answered = await answerWaitingRunWithTextInTransaction(tx, {
-                spaceId: actor.spaceId,
-                threadId: target.threadId,
-                runId: run.id,
-                answeredByUserId: actor.userId,
-                answer: answerText,
-                answerMessageId: message.id,
-              });
-              if (!answered) {
-                throw new ORPCError("CONFLICT", {
-                  message: "Answer the pending ask first.",
-                });
-              }
-            }
-            const answered = waitingRuns.map((run) => ({ ...run, status: "queued" }));
-            const primary = answered[0];
-            if (!primary) throw new IsolationError();
-            await tx.message.update({ where: { id: message.id }, data: { runId: primary.id } });
-            const event = await appendEventInTransaction(tx, {
+            {
               spaceId: actor.spaceId,
-              threadId: target.threadId,
-              botId: target.botId,
-              type: "thread.message.created",
-              runId: primary.id,
-              payload: {
-                messageId: message.id,
-                role: "user",
-                blocks,
-                callId,
-                runIds: answered.map((run) => run.id),
-                replyToMessageId,
-                replyQuote,
-                replyPreview,
-              },
-            });
-            return { message, runs: answered, eventSeq: event.seq };
-          }
-          if (
-            activeRuns.some(
-              (run) => run.status !== "waiting_input" && !STEERABLE_RUN_STATUSES.has(run.status),
-            )
-          ) {
-            throw new ORPCError("CONFLICT", {
-              message: "Answer the pending ask first.",
-            });
-          }
-          const active = activeRuns.find(steersUserMessage) ?? activeRuns[0];
-          if (active) {
-            const steers = steersUserMessage(active);
-            await tx.steeringMessage.create({
-              data: {
-                messageId: message.id,
-                botId: target.botId,
-                userId: actor.userId,
-                runId: steers ? active.id : null,
-                ...(queueMode === "follow_up"
-                  ? { originTrigger: "follow_up" }
-                  : steers && input.interrupt
-                    ? { originTrigger: "interrupt" }
-                    : {}),
-              },
-            });
-            await tx.message.update({ where: { id: message.id }, data: { runId: active.id } });
-            const event = await appendEventInTransaction(tx, {
-              spaceId: actor.spaceId,
-              threadId: target.threadId,
-              botId: target.botId,
-              type: "thread.message.created",
-              runId: active.id,
-              payload: {
-                messageId: message.id,
-                role: "user",
-                blocks,
-                callId,
-                replyToMessageId,
-                replyQuote,
-                replyPreview,
-                queued: true,
-              },
-            });
-            return { message, runs: [active], eventSeq: event.seq };
-          }
-          const task = await tx.task.create({
-            data: {
-              spaceId: actor.spaceId,
-              botId: target.botId,
-              threadId: target.threadId,
               userId: actor.userId,
-              prompt: buildSendPrompt(
-                input.text,
-                artifacts,
-                [...connectorNames, ...(input.connectorNames ?? [])],
-                input.correspondenceReference,
-                input.recruitingContext,
-              ),
-              status: "queued",
+              threadId: target.threadId,
+              botId: target.botId,
             },
-          });
-          const run = await tx.run.create({
-            data: {
-              spaceId: actor.spaceId,
-              botId: target.botId,
-              threadId: target.threadId,
-              taskId: task.id,
-              userId: actor.userId,
-              status: "queued",
+            {
+              kind: input.queueMode === "follow_up" ? "followUp" : "message",
               trigger: "user",
-              clientNonce: sendRunClientNonce(input.clientNonce, message.id),
-              sourceMessageId: message.id,
+              messageId: message.id,
+              payload: {
+                ...cardSource,
+                text: buildSendPrompt(
+                  input.text,
+                  artifacts,
+                  [...connectorNames, ...(input.connectorNames ?? [])],
+                  input.correspondenceReference,
+                  input.recruitingContext,
+                ),
+              },
             },
-          });
-          await tx.message.update({ where: { id: message.id }, data: { runId: run.id } });
-          // No queued run can exist here: activeRuns (which include queued) was empty.
+          );
           const event = await appendEventInTransaction(tx, {
             spaceId: actor.spaceId,
             threadId: target.threadId,
             botId: target.botId,
             type: "thread.message.created",
-            runId: run.id,
             payload: {
               messageId: message.id,
               role: "user",
               blocks,
               callId,
-              runIds: [run.id],
               replyToMessageId,
               replyQuote,
               replyPreview,
+              // The sender's echo is matched by this, never by its text.
+              clientNonce: input.clientNonce,
             },
           });
-          return { message, runs: [run], eventSeq: event.seq };
+          return { message, sessionIds: [submitted.sessionId], eventSeq: event.seq };
         }
 
         const members = await lockAndLoadGroupMembers(tx, actor, target);
         const memberBotIds = members.map((member) => member.botId);
         const mentionTargets = splitMentionTargets(input.mentions);
-        // Coordinator routing does not reinterpret the recruiter's authored text as bot commands.
+        // The body goes to the coordinator; only mention chips pick other members.
         const targetBotIds = resolveGroupTargetBotIds({
-          text: input.addressing === "coordinator" ? "" : (input.text ?? ""),
           members: members.map((member) => ({ id: member.botId, name: member.name })),
-          explicitMentions:
-            input.addressing === "coordinator" ? undefined : mentionTargets.botMentionIds,
+          explicitMentions: mentionTargets.botMentionIds,
         });
         const { blocks: attachmentBlocks, artifacts } = await resolveGroupSendAttachments(
           { prisma: tx },
@@ -1210,81 +935,21 @@ export async function sendThreadMessage(
           clientNonce: input.clientNonce,
         });
         await assertCorrespondenceScope();
-        const live = await tx.run.findMany({
-          where: {
-            threadId: target.threadId,
-            botId: { in: targetBotIds },
-            status: { in: [...ACTIVE_RUN_STATUSES] },
-          },
-          select: {
-            id: true,
-            taskId: true,
-            botId: true,
-            status: true,
-            trigger: true,
-            clientNonce: true,
-          },
-        });
-        const unheld = await yieldBackgroundWakes(tx, actor, target.threadId, live, yielded);
-        if (input.queueMode !== "follow_up")
-          await cancelFormAsks(tx, actor, target.threadId, unheld);
-        const activeRuns = await withoutCardHeldRuns(tx, target.threadId, unheld, input.queueMode);
         const queueMode = input.queueMode;
-        const activeByBotId = new Map<string, (typeof activeRuns)[number]>();
-        const answeredByBotId = new Map<string, Array<(typeof activeRuns)[number]>>();
-        const conversationalBotIds = new Set(
-          activeRuns.filter(steersUserMessage).map((run) => run.botId),
-        );
-        for (const run of activeRuns) {
-          if (run.status === "waiting_input") {
-            if (conversationalBotIds.has(run.botId)) continue;
-            if (queueMode === "follow_up") {
-              activeByBotId.set(run.botId, run);
-              continue;
-            }
-            const answerText = input.text;
-            if (!answerText?.trim()) {
-              throw new ORPCError("CONFLICT", {
-                message: "Answer the pending ask first.",
-              });
-            }
-            const answered = await answerWaitingRunWithTextInTransaction(tx, {
-              spaceId: actor.spaceId,
-              threadId: target.threadId,
-              runId: run.id,
-              answeredByUserId: actor.userId,
-              answer: answerText,
-              answerMessageId: message.id,
-            });
-            if (!answered) {
-              throw new ORPCError("CONFLICT", {
-                message: "Answer the pending ask first.",
-              });
-            }
-            const queuedRun = { ...run, status: "queued" };
-            const queuedForBot = answeredByBotId.get(run.botId);
-            if (queuedForBot) queuedForBot.push(queuedRun);
-            else answeredByBotId.set(run.botId, [queuedRun]);
-            continue;
-          }
-          if (!STEERABLE_RUN_STATUSES.has(run.status)) {
-            throw new ORPCError("CONFLICT", {
-              message: "Answer the pending ask first.",
-            });
-          }
-          const current = activeByBotId.get(run.botId);
-          if (!current || (!steersUserMessage(current) && steersUserMessage(run))) {
-            activeByBotId.set(run.botId, run);
-          }
-        }
-        const runs: Array<{ id: string; taskId: string; botId: string; status: string }> = [];
-        // Queued only while every addressed bot holds it as unread steering.
-        let steeredCount = 0;
-        // "After you finish" sent while only a teammate is still working waits for that
-        // teammate's answer instead of starting a second, parallel turn.
+        // "After you finish" sent while only a teammate is working waits for that teammate's
+        // answer instead of starting a second, parallel turn.
+        const targetsWorking =
+          queueMode === "follow_up"
+            ? await tx.run.count({
+                where: {
+                  threadId: target.threadId,
+                  botId: { in: targetBotIds },
+                  status: { in: [...STEERABLE_RUN_STATUSES] },
+                },
+              })
+            : 0;
         const teammateRun =
-          queueMode === "follow_up" &&
-          !targetBotIds.some((botId) => activeByBotId.has(botId) || answeredByBotId.has(botId))
+          queueMode === "follow_up" && targetsWorking === 0
             ? (
                 await tx.run.findMany({
                   where: {
@@ -1293,107 +958,53 @@ export async function sendThreadMessage(
                     status: { in: [...STEERABLE_RUN_STATUSES] },
                   },
                   orderBy: { createdAt: "desc" },
-                  select: { id: true, taskId: true, botId: true, status: true, trigger: true },
+                  select: { id: true, botId: true, status: true, trigger: true },
                 })
               ).find(steersUserMessage)
             : undefined;
-        if (teammateRun) {
-          await tx.steeringMessage.create({
-            data: {
-              messageId: message.id,
-              botId: teammateRun.botId,
-              userId: actor.userId,
-              runId: teammateRun.id,
-              originTrigger: "follow_up",
-            },
-          });
-          runs.push(teammateRun);
-          steeredCount = targetBotIds.length;
-        }
-        for (const botId of teammateRun ? [] : targetBotIds) {
-          const answered = answeredByBotId.get(botId);
-          if (answered) {
-            runs.push(...answered);
-            continue;
-          }
-          const active = activeByBotId.get(botId);
-          if (active) {
-            const steers = steersUserMessage(active);
-            steeredCount += 1;
-            await tx.steeringMessage.create({
-              data: {
-                messageId: message.id,
-                botId,
-                userId: actor.userId,
-                runId: steers ? active.id : null,
-                ...(queueMode === "follow_up"
-                  ? { originTrigger: "follow_up" }
-                  : steers && input.interrupt
-                    ? { originTrigger: "interrupt" }
-                    : {}),
-              },
-            });
-            runs.push(active);
-            continue;
-          }
-          const task = await tx.task.create({
-            data: {
-              spaceId: actor.spaceId,
-              botId,
-              threadId: target.threadId,
-              userId: actor.userId,
-              prompt: buildSendPrompt(
-                input.text,
-                artifacts,
-                [...connectorNames, ...(input.connectorNames ?? [])],
-                input.correspondenceReference,
-                input.recruitingContext,
-              ),
-              status: "queued",
-            },
-          });
-          const run = await tx.run.create({
-            data: {
-              spaceId: actor.spaceId,
-              botId,
-              threadId: target.threadId,
-              taskId: task.id,
-              userId: actor.userId,
-              status: "queued",
+        const prompt = buildSendPrompt(
+          input.text,
+          artifacts,
+          [...connectorNames, ...(input.connectorNames ?? [])],
+          input.correspondenceReference,
+          input.recruitingContext,
+        );
+        const sessionIds: string[] = [];
+        // Each addressed agent's session takes the message, like a one-to-one chat.
+        for (const botId of teammateRun ? [teammateRun.botId] : targetBotIds) {
+          const submitted = await submitConversationInput(
+            tx,
+            { spaceId: actor.spaceId, userId: actor.userId, threadId: target.threadId, botId },
+            {
+              kind: queueMode === "follow_up" ? "followUp" : "message",
               trigger: "user",
-              clientNonce: sendRunClientNonce(input.clientNonce, message.id, botId),
-              sourceMessageId: message.id,
+              messageId: message.id,
+              payload: { ...cardSource, text: prompt },
             },
-          });
-          runs.push(run);
+          );
+          sessionIds.push(submitted.sessionId);
         }
-        const firstRun = runs[0];
-        const eventBotId = firstRun?.botId ?? targetBotIds[0];
+        const eventBotId = teammateRun?.botId ?? targetBotIds[0];
         if (!eventBotId) throw new IsolationError("Group send did not resolve a target");
-        // Bots that received a new run had no active (hence no queued) run to supersede.
-        if (firstRun) {
-          await tx.message.update({ where: { id: message.id }, data: { runId: firstRun.id } });
-        }
         await touchGroupUpdatedAt(tx, target.groupId);
         const event = await appendEventInTransaction(tx, {
           spaceId: actor.spaceId,
           threadId: target.threadId,
           botId: eventBotId,
           type: "thread.message.created",
-          runId: firstRun?.id ?? activeRuns[0]?.id,
           payload: {
             messageId: message.id,
             role: "user",
             blocks,
             callId,
-            runIds: runs.map((run) => run.id),
             replyToMessageId,
             replyQuote,
             replyPreview,
-            ...(steeredCount > 0 && steeredCount === targetBotIds.length ? { queued: true } : {}),
+            // The sender's echo is matched by this, never by its text.
+            clientNonce: input.clientNonce,
           },
         });
-        return { message, runs, eventSeq: event.seq };
+        return { message, sessionIds, eventSeq: event.seq };
       },
       { timeout: 15_000, maxWait: 5_000 },
     );
@@ -1409,26 +1020,27 @@ export async function sendThreadMessage(
     throw error;
   });
   if ("replay" in committed) return committed.replay;
-  // The run row is already durable; the realtime wake and the worker wake are independent.
+  // The input is already durable; the realtime wake and the session wake are independent.
   await Promise.all([
     deps.events.notify(target.threadId, committed.eventSeq).catch((error) => {
       // Subscribers catch up from the durable event cursor after a missed realtime wake.
       getLogger().error("thread send realtime notification", error);
     }),
-    enqueueRunsNeedingContinue(deps.jobs, committed.runs),
-    // A search follow-up that gave way picks the search up again once the recruiter is done.
-    ...yielded.map((wake) =>
-      deps.jobs
-        .enqueue(recruitingAgentRunWaitJob(wake, new Date(Date.now() + 60_000)))
-        .catch((error) => getLogger().error("search follow-up reschedule", error)),
-    ),
+    deps.events.wakeSessions(committed.sessionIds),
   ]);
-  if (releaseTakeover) {
-    for (const run of committed.runs) {
-      if (steersUserMessage(run)) await releaseTakeover(run.id);
-    }
+  if (releaseTakeover && target.kind === "bot") {
+    // The person writing takes the computer back from the live run they were watching.
+    const live = await deps.prisma.run.findMany({
+      where: {
+        threadId: target.threadId,
+        botId: target.botId,
+        status: { in: [...STEERABLE_RUN_STATUSES] },
+      },
+      select: { id: true },
+    });
+    for (const run of live) await releaseTakeover(run.id);
   }
-  return sendResult(committed.message, committed.runs);
+  return { runId: null, seq: committed.message.seq };
 }
 
 /** Edit, remove, or send now a message the working reply has not read yet. */
@@ -1459,10 +1071,6 @@ export async function updateQueuedThreadMessage(
           // Subscribers catch up from the durable event cursor after a missed realtime wake.
           getLogger().error("queued message realtime notification", error);
         }),
-    enqueueRunsNeedingContinue(
-      deps.jobs,
-      result.startedRunIds.map((id) => ({ id, status: "queued" })),
-    ),
   ]);
 }
 
@@ -1533,10 +1141,10 @@ function backgroundRunWhere(scope: {
 
 /** The target is already authorized; every joined record must still share its thread owner. */
 export async function listThreadBackgroundTasks(
-  prisma: Pick<PrismaClient, "$queryRaw">,
+  prisma: Pick<PrismaClient, "$queryRaw" | "run">,
   target: ThreadTarget,
 ): Promise<ThreadBackgroundTask[]> {
-  return listThreadBackgroundWork(prisma, target.threadId);
+  return (await conversationWork(prisma, target.threadId)).background;
 }
 
 export async function cancelThreadBackgroundTask(
@@ -1605,11 +1213,39 @@ export async function cancelThreadBackgroundTask(
   });
 }
 
-/** The stop line, in the language the recruiter last wrote in, like the rest of the chat. */
-export function stoppedNotice(name: string | null | undefined, chinese = false): string {
+/**
+ * The stop line, in the language the recruiter last wrote in, like the rest of the chat: who
+ * stopped, then the facts of what the stop ended and what still runs (M8).
+ */
+export function stoppedNotice(
+  name: string | null | undefined,
+  chinese = false,
+  facts?: { searchStopped: boolean; stillRunning: number },
+): string {
   const who = name?.trim();
-  if (chinese) return who ? `${who} 停下了助手` : "助手已停止";
-  return who ? `${who} stopped the assistant` : "The assistant was stopped";
+  const line = chinese
+    ? who
+      ? `${who} 停下了助手`
+      : "助手已停止"
+    : who
+      ? `${who} stopped the assistant`
+      : "The assistant was stopped";
+  if (!facts) return line;
+  const search = facts.searchStopped
+    ? chinese
+      ? "搜索已停止，已找到的人都保留着。"
+      : " The search was stopped; the people it already found are kept."
+    : "";
+  const running = chinese
+    ? facts.stillRunning
+      ? `后台还有 ${facts.stillRunning} 项在进行。`
+      : "后台没有别的在进行。"
+    : facts.stillRunning === 1
+      ? " 1 other task is still running in the background."
+      : facts.stillRunning
+        ? ` ${facts.stillRunning} other tasks are still running in the background.`
+        : " Nothing else is running.";
+  return chinese ? `${line}。${search}${running}` : `${line}.${search}${running}`;
 }
 
 export async function stopThreadRuns(
@@ -1624,38 +1260,33 @@ export async function stopThreadRuns(
   scope: "turn" | "all" = "turn",
   announce = false,
 ) {
-  const { runIds, computers, leases, eventSeq } = await deps.prisma.$transaction(async (tx) => {
+  const stopped = await deps.prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM threads WHERE id = ${target.threadId} FOR UPDATE`;
-    const cancelled = await tx.run.updateManyAndReturn({
-      where: threadStopRunWhere(target.threadId, runId, scope),
-      data: {
-        status: "cancelled",
-        completedAt: new Date(),
+    // A session's run is stopped by its owner; only a run no session owns ends here. With
+    // nothing running, Stop changes nothing.
+    const stops = await stopRunsInTransaction(
+      tx,
+      threadStopRunWhere(target.threadId, runId, scope),
+      {
+        spaceId: actor.spaceId,
+        stoppedByUserId: actor.userId,
         error: runId === undefined && scope === "turn" ? STOPPED_TURN : null,
       },
-      select: { id: true, botId: true, taskId: true },
-    });
-    await cancelRunsInTransaction(tx, cancelled, new Date());
+    );
+    const { cancelled } = stops;
+    let { eventSeq } = stops;
     const ids = cancelled.map((run) => run.id);
+    const searches = [...stops.searches];
     if (runId === undefined && scope === "all")
-      await endThreadWorkInTransaction(tx, {
-        spaceId: actor.spaceId,
-        userId: actor.userId,
-        threadId: target.threadId,
-      });
-    if (ids.length && !(runId === undefined && scope === "all")) {
-      // Steering the stopped run already claimed went into its context and ends with it.
-      // Unclaimed rows (steered but not yet read, or a queued continuation's input) survive
-      // as pending input: the next run in this thread claims them. Stop cancels the run,
-      // not what the user said while it ran.
-      await tx.steeringMessage.deleteMany({
-        where: { runId: { in: ids }, claimedAt: { not: null } },
-      });
-      await tx.steeringMessage.updateMany({
-        where: { runId: { in: ids } },
-        data: { runId: null },
-      });
-    }
+      searches.push(
+        ...(
+          await endThreadWorkInTransaction(tx, {
+            spaceId: actor.spaceId,
+            userId: actor.userId,
+            threadId: target.threadId,
+          })
+        ).searches,
+      );
     // Snapshot teardown coordinates before commit. Once cancellation becomes
     // visible, a worker can release its lease / execution columns immediately; a
     // later lookup would then miss the sandbox work this request must stop.
@@ -1686,23 +1317,8 @@ export async function stopThreadRuns(
           },
         })
       : [];
-    // One terminal event per cancelled run, in the same commit as the status
-    // flip and the progress purge below. Other clients learn the run ended, and
-    // the fresh seq keeps max(seq) above every deleted progress row so a client
-    // whose cursor pointed at one never discards later refreshes as stale.
-    let eventSeq: number | null = null;
-    for (const run of cancelled) {
-      const event = await appendEventInTransaction(tx, {
-        spaceId: actor.spaceId,
-        threadId: target.threadId,
-        botId: run.botId,
-        type: "run.cancelled",
-        runId: run.id,
-        payload: { stoppedByUserId: actor.userId },
-      });
-      eventSeq = event.seq;
-    }
-    if (announce && cancelled[0]) {
+    const stoppedBotId = cancelled[0]?.botId ?? stops.owned[0]?.botId ?? null;
+    if (announce && stoppedBotId) {
       // Everyone in the conversation sees who stopped the work, as a line in the transcript.
       const user = await tx.user.findUnique({
         where: { id: actor.userId },
@@ -1713,16 +1329,23 @@ export async function stopThreadRuns(
         orderBy: { seq: "desc" },
         select: { blocks: true },
       });
+      // What still runs once this stop lands: the runs it just stopped are ending.
+      const stoppedRuns = new Set(stops.live.map((run) => run.id));
+      const work = await conversationWork(tx, target.threadId);
+      const stillRunning = work.running.filter(
+        (item) => !(item.kind === "run" && stoppedRuns.has(item.id)),
+      ).length;
       const blocks: MessageBlock[] = [
         {
           kind: "meta",
           text: stoppedNotice(
             user?.name,
-            writesChinese(
+            screenIsChinese(
               latest && Array.isArray(latest.blocks)
                 ? [{ role: "user", blocks: latest.blocks as MessageBlock[] }]
                 : [],
             ),
+            { searchStopped: searches.length > 0, stillRunning },
           ),
           resume: true,
         },
@@ -1730,34 +1353,30 @@ export async function stopThreadRuns(
       const message = await createThreadMessageInTransaction(tx, {
         threadId: target.threadId,
         role: "system",
-        botId: cancelled[0].botId,
+        botId: stoppedBotId,
         blocks,
       });
       const event = await appendEventInTransaction(tx, {
         spaceId: actor.spaceId,
         threadId: target.threadId,
-        botId: cancelled[0].botId,
+        botId: stoppedBotId,
         type: "thread.message.created",
         payload: { messageId: message.id, role: "system", blocks },
       });
       eventSeq = event.seq;
     }
-    if (ids.length) {
-      await tx.event.deleteMany({
-        where: {
-          type: "thread.progress",
-          runId: { in: ids },
-        },
-      });
-    }
-    return { runIds: ids, computers, leases, eventSeq };
+    return { runIds: ids, computers, leases, eventSeq, sessionIds: stops.sessionIds, searches };
   });
+  const { runIds, computers, leases, eventSeq, sessionIds, searches } = stopped;
   if (eventSeq !== null) {
     // The events are durable; subscribers refetch from their persisted cursor.
     await deps.events.notify(target.threadId, eventSeq).catch((error) => {
       getLogger().error("thread stop realtime notification", error);
     });
   }
+  await deps.events.wakeSessions(sessionIds);
+  // The searches this stop ended stop spending at the provider too.
+  await cancelPeopleSearchRuns(searches);
   // Keep the DB lease until after teardown so a replacement run cannot claim the
   // screen while we still need the cancelled run's screenLeaseId to release it.
   const computerById = new Map(computers.map((computer) => [computer.id, computer]));

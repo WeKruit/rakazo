@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 ALTER TABLE "runs" ADD COLUMN "messagingMirroredAt" TIMESTAMP(3);
 
 -- Existing completed messaging runs predate the recovery marker and must not

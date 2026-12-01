@@ -1,0 +1,538 @@
+import type { JsonValue } from "@earendil-works/pi-agent-core";
+import { boundDirectApprovalRequest } from "@rakazo/core";
+import type { PrismaClient } from "@rakazo/db";
+import {
+  admitRecruitingCrmImport,
+  bindRecruitingSchedulingOperation,
+  claimRecruitingCrmImport,
+  IsolationError,
+  loadVerifiedRecruitingSchedulingPlan,
+  resolveRecruitingCrmImport,
+} from "@rakazo/db";
+import { describe, expect, it, vi } from "vitest";
+import { calendarEvidenceHash } from "../../../calendar-approval.js";
+import { executeRecruitingRoleTool } from "../../../recruiting-tools.js";
+import type {
+  ActionToolDefinition,
+  EffectLedger,
+  SendToolDefinition,
+  ToolCall,
+  ToolScope,
+} from "../contract.js";
+import { effectKey } from "../effects.js";
+import { recruitingCatalog } from "./catalog.js";
+import { withEffect } from "./effects.js";
+import { BOUND_REQUEST_MARKER } from "./sends.js";
+
+vi.mock("../../../recruiting-tools.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../recruiting-tools.js")>()),
+  executeRecruitingRoleTool: vi.fn(),
+}));
+vi.mock("../../../recruiting-scheduling.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../recruiting-scheduling.js")>()),
+  schedulingPlanHash: () => "a".repeat(64),
+  assertSchedulingCall: vi.fn(),
+}));
+vi.mock("@rakazo/db", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@rakazo/db")>()),
+  fillRecruitingRoleArgs: vi.fn(async (_prisma, _actor, _thread, args) => args),
+  loadVerifiedRecruitingSchedulingPlan: vi.fn(),
+  bindRecruitingSchedulingOperation: vi.fn(),
+  resolveRecruitingCrmImport: vi.fn(),
+  admitRecruitingCrmImport: vi.fn(),
+  claimRecruitingCrmImport: vi.fn(),
+}));
+
+const scope: ToolScope = {
+  spaceId: "space",
+  userId: "user",
+  botId: "bot",
+  threadId: "thread",
+  sessionId: "session",
+  roleId: "role",
+  hideVendors: true,
+};
+
+function callWith(effects: EffectLedger): ToolCall {
+  return {
+    scope,
+    invocationId: "inv-1",
+    operationId: "run-1",
+    signal: new AbortController().signal,
+    progress: () => undefined,
+    memo: { getMemo: async () => undefined, setMemo: async () => undefined },
+    services: {
+      effects,
+      confirmation: {
+        parameter: {},
+        split: (args) => ({ args }),
+        decide: vi.fn(),
+      },
+    },
+  };
+}
+
+function ledger(duplicate?: { status: string; result: JsonValue }): EffectLedger {
+  return {
+    claim: vi.fn(async () => ({ effectId: "effect-1", ...(duplicate ? { duplicate } : {}) })),
+    complete: vi.fn(async () => undefined),
+  };
+}
+
+/** The effect rows an atomic write takes before its service runs. */
+function effectRows() {
+  const taken: string[] = [];
+  return {
+    taken,
+    store: {
+      externalEffect: {
+        updateMany: vi.fn(async ({ where }: { where: { id: string; status: string } }) => {
+          if (where.status === "intended") taken.push(where.id);
+          return { count: 1 };
+        }),
+      },
+    } as never,
+  };
+}
+
+describe("withEffect", () => {
+  it("takes a fresh atomic write's row before its service runs, as the services require", async () => {
+    const effects = ledger();
+    const rows = effectRows();
+    const work = vi.fn(async () => {
+      expect(rows.taken).toEqual(["effect-1"]);
+      return { saved: true };
+    });
+    await withEffect(callWith(effects), "recruiting_role", {}, work, { atomic: rows.store });
+    expect(work).toHaveBeenCalled();
+    expect(effects.complete).not.toHaveBeenCalled();
+  });
+
+  it("records a new write under the call's invocation id and completes it with its result", async () => {
+    const effects = ledger();
+    const work = vi.fn(async () => ({ saved: true }));
+    await expect(
+      withEffect(callWith(effects), "recruiting_notes", { a: 1 }, work),
+    ).resolves.toEqual({ saved: true });
+    expect(effects.claim).toHaveBeenCalledWith(
+      expect.objectContaining({
+        runId: "run-1",
+        kind: "recruiting_notes",
+        idempotencyKey: effectKey("inv-1"),
+      }),
+    );
+    expect(effects.complete).toHaveBeenCalledWith("effect-1", "succeeded", { saved: true });
+  });
+
+  it("returns a completed duplicate's stored result without running again", async () => {
+    const effects = ledger({ status: "completed", result: { saved: "before" } });
+    const work = vi.fn();
+    await expect(withEffect(callWith(effects), "recruiting_notes", {}, work)).resolves.toEqual({
+      saved: "before",
+    });
+    expect(work).not.toHaveBeenCalled();
+  });
+
+  it("runs an atomic write again over a row a crash left executing, and leaves completion to it", async () => {
+    const effects = ledger({ status: "executing", result: null });
+    const work = vi.fn(async () => ({ saved: true }));
+    const rows = effectRows();
+    await withEffect(callWith(effects), "recruiting_role", {}, work, { atomic: rows.store });
+    expect(rows.taken).toEqual([]);
+    expect(work).toHaveBeenCalledWith({ effectId: "effect-1", request: {} });
+    expect(effects.complete).not.toHaveBeenCalled();
+  });
+
+  it("marks a refused atomic write failed, since its records rolled back with it", async () => {
+    const effects = ledger();
+    await expect(
+      withEffect(
+        callWith(effects),
+        "recruiting_role",
+        {},
+        async () => {
+          throw new Error("Revision 3 is no longer current.");
+        },
+        { atomic: effectRows().store },
+      ),
+    ).rejects.toThrow("Revision 3");
+    expect(effects.complete).toHaveBeenCalledWith("effect-1", "failed", {
+      error: "Revision 3 is no longer current.",
+    });
+  });
+
+  it("never runs a plain write again whose earlier outcome is unknown", async () => {
+    const effects = ledger({ status: "executing", result: null });
+    const work = vi.fn();
+    await expect(withEffect(callWith(effects), "recruiting_notes", {}, work)).rejects.toThrow(
+      "unknown outcome",
+    );
+    expect(work).not.toHaveBeenCalled();
+  });
+
+  it("marks a failed write failed and passes the failure on", async () => {
+    const effects = ledger();
+    await expect(
+      withEffect(callWith(effects), "recruiting_notes", {}, async () => {
+        throw new Error("No such note.");
+      }),
+    ).rejects.toThrow("No such note.");
+    expect(effects.complete).toHaveBeenCalledWith("effect-1", "failed", { error: "No such note." });
+  });
+});
+
+function prismaWith(bot: {
+  name: string;
+  spawnKey: string | null;
+  disabledBuiltinTools: string[];
+}) {
+  return {
+    bot: { findFirst: vi.fn(async () => bot) },
+    thread: { findFirst: vi.fn(async () => ({ groupId: null })) },
+    // An owner's own bot: every recruiting tool is offered.
+    deploymentSettings: { findUnique: vi.fn(async () => ({ ownerUserId: "user" })) },
+  } as unknown as PrismaClient;
+}
+
+describe("recruitingCatalog", () => {
+  it("offers every recruiting tool, under its stored name", async () => {
+    const catalog = recruitingCatalog({
+      prisma: prismaWith({ name: "Helper", spawnKey: null, disabledBuiltinTools: [] }),
+      events: {} as never,
+    });
+    const names = (await catalog.load(scope, [])).map((definition) => definition.name).sort();
+    expect(names).toEqual([
+      "recruiting_candidates",
+      "recruiting_crm_import",
+      "recruiting_crm_target",
+      "recruiting_feedback",
+      "recruiting_notes",
+      "recruiting_profiles",
+      "recruiting_reminders",
+      "recruiting_research",
+      "recruiting_role",
+      "recruiting_scheduling",
+      "recruiting_shortlist",
+    ]);
+  });
+
+  it("leaves out the tools a bot's owner turned off", async () => {
+    const catalog = recruitingCatalog({
+      prisma: prismaWith({
+        name: "Helper",
+        spawnKey: null,
+        disabledBuiltinTools: ["recruiting_notes"],
+      }),
+      events: {} as never,
+    });
+    const names = (await catalog.load(scope, [])).map((definition) => definition.name);
+    expect(names).not.toContain("recruiting_notes");
+    expect(names).toContain("recruiting_role");
+  });
+
+  it("keeps the effect class each tool had in the executor", async () => {
+    const catalog = recruitingCatalog({
+      prisma: prismaWith({ name: "Helper", spawnKey: null, disabledBuiltinTools: [] }),
+      events: {} as never,
+    });
+    const definitions = await catalog.load(scope, []);
+    // Only booking or confirming an interview reaches a person outside the product (P17).
+    expect(
+      definitions.filter((definition) => definition.effect === "send").map((d) => d.name),
+    ).toEqual(["recruiting_scheduling"]);
+    expect(definitions.every((definition) => definition.family === "recruiting")).toBe(true);
+  });
+});
+
+function turnPrisma() {
+  return {
+    externalEffect: { updateMany: vi.fn(async () => ({ count: 1 })) },
+    deploymentSettings: { findUnique: vi.fn(async () => ({ ownerUserId: "user" })) },
+    bot: {
+      findFirst: vi.fn(async () => ({
+        name: "Helper",
+        spawnKey: null,
+        disabledBuiltinTools: [],
+      })),
+    },
+    thread: {
+      findFirst: vi.fn(async () => ({
+        id: "thread",
+        groupId: null,
+        activeRecruitingRoleId: null,
+      })),
+    },
+    run: {
+      findFirst: vi.fn(async () => ({
+        id: "run-1",
+        spaceId: "space",
+        userId: "user",
+        threadId: "thread",
+        botId: "bot",
+        trigger: "user",
+        sourceMessageId: null,
+      })),
+    },
+    recruitingRole: { findFirst: vi.fn(async () => null) },
+    message: { findUnique: vi.fn(async () => null), findFirst: vi.fn(async () => null) },
+  } as unknown as PrismaClient;
+}
+
+describe("recruiting_role", () => {
+  it("repeats a save refused over its citations once, under its own effect, without quotes", async () => {
+    const saved = { status: "saved", workspace: null, source: null, changed: true };
+    vi.mocked(executeRecruitingRoleTool)
+      .mockRejectedValueOnce(new IsolationError())
+      .mockResolvedValueOnce(saved as never);
+    const effects = ledger();
+    const role = (
+      await recruitingCatalog({
+        prisma: turnPrisma(),
+        artifacts: {} as never,
+        events: {} as never,
+      }).load(scope, [])
+    ).find((definition) => definition.name === "recruiting_role");
+    if (role?.effect !== "internal") throw new Error("no role tool");
+    const result = await role.run(
+      {
+        operation: "update",
+        roleId: "role",
+        expectedRevision: 1,
+        intent: { basis: "direct", quote: "Berlin only" },
+        criteria: {
+          upsert: [
+            { text: "Berlin", sourceRefs: [{ anchor: { kind: "message" }, quote: "Berlin only" }] },
+          ],
+        },
+      },
+      callWith(effects),
+    );
+    expect(result).toEqual(saved);
+    expect(vi.mocked(effects.claim).mock.calls.map(([input]) => input.idempotencyKey)).toEqual([
+      effectKey("inv-1"),
+      effectKey("inv-1:repaired"),
+    ]);
+    expect(JSON.stringify(vi.mocked(executeRecruitingRoleTool).mock.calls[1]?.[2])).not.toContain(
+      '"quote":"Berlin only"}]',
+    );
+  });
+});
+
+describe("recruiting_feedback", () => {
+  it("records nothing for a hold or pass the model only inferred", async () => {
+    const prisma = turnPrisma();
+    const effects = ledger();
+    const feedback = (
+      await recruitingCatalog({ prisma, events: {} as never }).load(scope, [])
+    ).find((definition) => definition.name === "recruiting_feedback");
+    if (feedback?.effect !== "internal") throw new Error("no feedback tool");
+    const result = await feedback.run(
+      {
+        target: "candidate",
+        operation: "pass",
+        roleId: "role",
+        expectedRoleRevision: 1,
+        candidateKeys: ["linkedin:/in/jane-doe"],
+        candidateRevisions: [{ candidateKey: "linkedin:/in/jane-doe", expectedRevision: 1 }],
+        sourceRefs: [],
+        summary: "Not this one.",
+        intent: { basis: "inferred", quote: "hmm" },
+      },
+      callWith(effects),
+    );
+    expect(result).toEqual({ status: "needs_clarification" });
+    expect(effects.claim).not.toHaveBeenCalled();
+  });
+});
+
+async function definitionNamed(name: string, prisma: PrismaClient, send?: never) {
+  const definition = (
+    await recruitingCatalog({ prisma, events: {} as never }, send ? { send } : {}).load(scope, [])
+  ).find((candidate) => candidate.name === name);
+  if (!definition) throw new Error(`no ${name}`);
+  return definition;
+}
+
+describe("recruiting_scheduling", () => {
+  const plan = {
+    id: "plan-1",
+    calendar: { provider: "google_calendar", sourceId: "cal", sourceRevision: 1, start: "x" },
+    candidate: { name: "Jane", email: "jane@example.com" },
+    interviewer: { name: "Sam" },
+    bookingEffectId: null,
+  };
+  const request = boundDirectApprovalRequest(
+    { connectorId: "mcp", resourceId: "cal", resourceRevision: 1, toolName: "create_event" },
+    { summary: "Interview" },
+    BOUND_REQUEST_MARKER,
+  );
+
+  it("asks for a card only to book or confirm, and claims only cards with plan evidence", async () => {
+    const scheduling = (await definitionNamed(
+      "recruiting_scheduling",
+      turnPrisma(),
+    )) as SendToolDefinition;
+    expect(scheduling.confirms?.({ operation: "read" })).toBe(false);
+    expect(scheduling.confirms?.({ operation: "prepare" })).toBe(false);
+    expect(scheduling.confirms?.({ operation: "book", planId: "plan-1" })).toBe(true);
+    expect(scheduling.confirms?.({ operation: "confirm", planId: "plan-1" })).toBe(true);
+    expect(
+      scheduling.dispatches?.({
+        kind: "create_event",
+        request: [],
+        result: { schedulingApprovalEvidence: {} },
+      }),
+    ).toBe(true);
+    expect(scheduling.dispatches?.({ kind: "create_event", request: [], result: null })).toBe(
+      false,
+    );
+  });
+
+  it("on a repeated booking reports the verified plan outcome when a completed write omitted guests", async () => {
+    vi.mocked(loadVerifiedRecruitingSchedulingPlan).mockResolvedValueOnce({
+      ...plan,
+      bookingEffectId: "booking",
+      bookingStatus: "uncertain",
+    } as never);
+    const prisma = Object.assign(turnPrisma(), {
+      externalEffect: {
+        findFirst: vi.fn(async () => ({ id: "booking", runId: "prior", status: "completed" })),
+      },
+      mcpServer: { findFirst: vi.fn(async () => ({ id: "cal", revision: 1 })) },
+    });
+    const send = vi.fn();
+    const scheduling = (await definitionNamed(
+      "recruiting_scheduling",
+      prisma,
+      send as never,
+    )) as SendToolDefinition;
+    const result = await scheduling.prepareSend(
+      { operation: "book", planId: "plan-1" },
+      callWith(ledger()),
+    );
+    expect(result).toMatchObject({
+      settled: { status: "uncertain", automaticRetry: false, effectId: "booking" },
+    });
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  function withEvidence(requestHash: string) {
+    const prisma = turnPrisma() as unknown as Record<string, unknown>;
+    prisma.externalEffect = {
+      findFirst: vi.fn(async () => ({
+        kind: "create_event",
+        result: {
+          schedulingApprovalEvidence: {
+            kind: "recruiting_scheduling",
+            version: 1,
+            planId: "plan-1",
+            operation: "book",
+            requestHash,
+            planHash: "a".repeat(64),
+            bookingEffectId: null,
+          },
+        },
+      })),
+    };
+    return prisma as unknown as PrismaClient;
+  }
+
+  it("books only the request the card showed, once, through the connector send", async () => {
+    vi.mocked(loadVerifiedRecruitingSchedulingPlan).mockResolvedValue(plan as never);
+    const send = vi.fn(async () => ({ status: "sent" as const, result: { booked: true } }));
+    const scheduling = (await definitionNamed(
+      "recruiting_scheduling",
+      withEvidence(calendarEvidenceHash(request)),
+      send as never,
+    )) as SendToolDefinition;
+    // A plan whose request differs from the card's is refused before anything is sent.
+    const changed = (await definitionNamed(
+      "recruiting_scheduling",
+      withEvidence("b".repeat(64)),
+      send as never,
+    )) as SendToolDefinition;
+    await expect(
+      changed.dispatch(request as never, callWith(ledger()), "effect-1"),
+    ).rejects.toThrow("nothing was sent");
+    expect(send).not.toHaveBeenCalled();
+    expect(bindRecruitingSchedulingOperation).not.toHaveBeenCalled();
+    await expect(
+      scheduling.dispatch(request as never, callWith(ledger()), "effect-1"),
+    ).resolves.toEqual({ status: "sent", result: { booked: true } });
+    expect(bindRecruitingSchedulingOperation).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ args: { summary: "Interview" } }),
+      "effect-1",
+      {},
+    );
+  });
+});
+
+describe("recruiting_crm_import", () => {
+  const input = {
+    roleId: "role",
+    candidateKey: "linkedin:/in/jane-doe",
+    bindingEffectId: "binding-1",
+    sourceEffectId: "page-1",
+    rowIndex: 0,
+  };
+  const route = {
+    connectorId: "mcp",
+    resourceId: "crm",
+    resourceRevision: 1,
+    toolName: "crm_import_candidate",
+  };
+
+  it("sends nothing and reports an import whose earlier outcome is unknown", async () => {
+    vi.mocked(resolveRecruitingCrmImport).mockResolvedValue({
+      route,
+      args: { a: 1 },
+      effect: { kind: "crm__crm_import_candidate", request: ["stored"] },
+    } as never);
+    vi.mocked(admitRecruitingCrmImport).mockResolvedValue({
+      status: "unknown",
+      effect: { id: "effect-1" },
+    } as never);
+    const send = vi.fn();
+    const crmImport = (await definitionNamed(
+      "recruiting_crm_import",
+      turnPrisma(),
+      send as never,
+    )) as ActionToolDefinition;
+    await expect(crmImport.run(input, callWith(ledger()))).rejects.toThrow("unknown outcome");
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("calls the connector once under the effect the import claimed", async () => {
+    vi.mocked(resolveRecruitingCrmImport).mockResolvedValue({
+      route,
+      args: { a: 1 },
+      effect: { kind: "crm__crm_import_candidate", request: ["stored"] },
+    } as never);
+    vi.mocked(admitRecruitingCrmImport).mockResolvedValue({
+      status: "ready",
+      effect: { id: "effect-1", kind: "crm__crm_import_candidate", request: ["stored"] },
+    } as never);
+    vi.mocked(claimRecruitingCrmImport).mockResolvedValue(true);
+    const send = vi.fn(async () => ({ status: "sent" as const, result: { imported: true } }));
+    const crmImport = (await definitionNamed(
+      "recruiting_crm_import",
+      turnPrisma(),
+      send as never,
+    )) as ActionToolDefinition;
+    await expect(crmImport.run(input, callWith(ledger()))).resolves.toEqual({ imported: true });
+    expect(send).toHaveBeenCalledWith(
+      expect.anything(),
+      { tool: { name: "crm__crm_import_candidate", route }, args: { a: 1 } },
+      "effect-1",
+      {},
+      { begun: true },
+    );
+    expect(vi.mocked(admitRecruitingCrmImport).mock.calls[0]?.[4]).toEqual({
+      effectKind: "crm__crm_import_candidate",
+      effectRequest: ["stored"],
+    });
+  });
+});

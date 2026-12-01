@@ -4,7 +4,6 @@ import type {
   RecruitingSequenceInput,
   RecruitingSequenceOutput,
 } from "@rakazo/contracts";
-import { hideVendorNames } from "@rakazo/core";
 import {
   Badge,
   Button,
@@ -65,7 +64,7 @@ const campaignStatus = (status: number | null) => (status === null ? "—" : Str
 
 /** Campaign names may carry an internal "[role <id>]" tag; it is not for people. */
 export const campaignName = (name: string) =>
-  hideVendorNames(name.replace(/\s*\[role [^\]]*\]\s*/gi, " ").trim() || name);
+  name.replace(/\s*\[role [^\]]*\]\s*/gi, " ").trim() || name;
 
 /** Instantly's own integer statuses for a campaign and for a lead. */
 export function useInstantlyStatus() {
@@ -627,7 +626,54 @@ export function SequenceTab(
           <Trans>Could not read this sequence. Try refreshing.</Trans>
         </TabNotice>
       ) : null}
-      <SendQueue campaign={campaign} onAskChat={props.onSendChat ?? props.onAskChat} />
+      <SendQueue
+        key={JSON.stringify([props.roleId, campaign?.serverId, campaign?.campaign?.id])}
+        campaign={campaign}
+        onAskChat={props.onSendChat ?? props.onAskChat}
+        onPause={
+          campaign?.status === "ready" && campaign.serverId && campaign.campaign
+            ? async () => {
+                await executeDraft({
+                  operation: "pause",
+                  roleId: props.roleId,
+                  serverId: campaign.serverId!,
+                  campaignId: campaign.campaign!.id,
+                });
+                setReload((value) => value + 1);
+              }
+            : undefined
+        }
+        onPreview={
+          campaign?.status === "ready" && campaign.serverId && campaign.campaign
+            ? async () => {
+                const result = await executeDraft({
+                  operation: "preview_send_now",
+                  roleId: props.roleId,
+                  serverId: campaign.serverId!,
+                  campaignId: campaign.campaign!.id,
+                });
+                if (!result.sendNowPreview) throw new Error("Queued emails could not be read.");
+                return result.sendNowPreview;
+              }
+            : undefined
+        }
+        onSendNow={
+          campaign?.status === "ready" && campaign.serverId && campaign.campaign
+            ? async (preview, pressId) => {
+                await executeDraft({
+                  operation: "send_now",
+                  roleId: props.roleId,
+                  serverId: campaign.serverId!,
+                  campaignId: campaign.campaign!.id,
+                  clientNonce: pressId,
+                  recipients: preview.emails.map((row) => row.email),
+                  expectedRevision: preview.revision,
+                });
+                setReload((value) => value + 1);
+              }
+            : undefined
+        }
+      />
       {!live && !nativeDrafts.data?.campaign && nativeDrafts.data?.savedEmail?.length ? (
         <section aria-label={t`Saved email`} className="space-y-4 rounded-xl border p-5">
           {nativeDrafts.data.savedEmail.map((step, index) => (

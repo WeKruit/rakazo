@@ -65,7 +65,7 @@ Codex OAuth 的平台供给仍未完成：现有运行链只将其作为真实�
 | --- | --- | --- |
 | 身份与权限 | Better Auth；服务端生成的 `Actor` / `AdapterContext` | 实际 human、Space、bot、run 与取消信号贯穿工具和存储；部署级付费不改变调用人，不信任前端自报身份 |
 | 聊天与原卡 | 现有 `contracts`、认证 RPC、原生 Thread/Run/Event 与实时更新 | 岗位/联系人上下文映射到已有对话；选择、自定义输入、审批回应原请求；Dashboard 与聊天读取同一业务记录。外部 provider session 不等于产品对话 ID |
-| 执行器与模型 | `AgentRuntime.run/abort`；`ModelProvider` 提供目录；当前实际执行器为 `PiAgentRuntime` | 模型/provider/OAuth/API key 是模型连接；实际推理由 runtime 执行，替换整个 agent runtime 需要对应 adapter。当前逐 bot runtime、明确 connection 绑定及运行配置冻结尚未完整实现，不能声称已可任意切换或迁移原生 session |
+| 执行器与模型 | `AgentRuntime.run/abort`；`ModelProvider` 提供目录；智能体回合在 Pi `AgentHarness` 会话中运行，一次性模型调用用 `PiCompletionRuntime` | 模型/provider/OAuth/API key 是模型连接；实际推理由 runtime 执行，替换整个 agent runtime 需要对应 adapter。当前逐 bot runtime、明确 connection 绑定及运行配置冻结尚未完整实现，不能声称已可任意切换或迁移原生 session |
 | 业务工具与连接 | `ConnectorProvider`、`ConnectionAuthProvider`、`ConnectorTool` 与现有 native executor/`ToolHost` | Autumn、CRM、邮件、日历沿相同工具入口；网页和 Agent 共用授权业务服务。工具调用能力不意味着继承别人 OAuth；发送/邀请保留准确原生确认 |
 | 记忆 | `MemoryStore.read/search/commit`；可选 `SemanticMemoryProvider` | 用户跨 Agent 记忆与 bot 私有记忆按原 scope 读取，写入保留 revision；语义检索插件不能改变所有权、撤销语义或覆盖会话原文 |
 | skills 与默认配置 | 原生 skill 目录、builtin skills、`CapabilityInstall` / `ensureRecruitingWorkspace` | 产品默认统一维护，保留私人覆盖、撤销和活动任务；不复制客户上下文，不另外写固定招聘工作流 |

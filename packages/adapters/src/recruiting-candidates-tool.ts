@@ -18,6 +18,7 @@ import {
   listRecruitingCandidateSources,
   listRecruitingCandidates,
   listRecruitingContacts,
+  projectRecruitingInboxMessages,
   readRecruiterSeen,
   readRecruitingActivity,
   readRecruitingCalibrationRound,
@@ -26,8 +27,13 @@ import {
   scoped,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { roleCandidateMailHistory } from "./candidate-mail-arrival.js";
+import { readCandidateRecords } from "./candidate-record.js";
+import type { PageReader } from "./keyless-http-web.js";
 import { readRecruitingAccountView } from "./recruiting-account.js";
+import { recheckPeople } from "./recruiting-criteria-check.js";
 import { linkedinPersonKey } from "./recruiting-profiles.js";
+import { getRecruitingCorrespondence } from "./recruiting-reads.js";
 import {
   bestLookedUpEmail,
   createRecruitingCandidateReportReader,
@@ -54,11 +60,14 @@ type RecruitingRunContext = { actor: Actor; runId: string; threadId: string; bot
  * after saying nothing was new since yesterday.
  */
 const ROLE_STATUS_NOTE =
-  "status.savedPeople counts everyone saved in the role's Results, checked or not (a list read of that role gives counted, the people rounds have shown the recruiter without those they turned down, and fitNotShownYet); status.shortlisted counts only the shortlist page's people, so name which one you give. status.lastActivityAt is the last message in the role's chat (a check or a question counts), not a new person, send or reply: for what is new since a time, read operation activity.";
+  "status.savedPeople counts everyone saved in the role's Results, checked or not (a list read of that role gives counted, the people rounds have shown the recruiter without those they turned down); status.grades is the current whole-role count per saved grade from the same read as savedPeople. People without grades are included in savedPeople. status.shortlisted counts only the shortlist page's people, so name which one you give. status.lastActivityAt is the last message in the role's chat (a check or a question counts), not a new person, send or reply: for what is new since a time, read operation activity.";
 
-/** Role sequences are all this read covers; a one-off email's reply lives only in the mailbox. */
+/**
+ * Role sequences are all this read covers; a reply to an older one-off email (sent before every
+ * email belonged to a role) lives only in the mailbox.
+ */
 export const ONE_OFF_REPLIES_NOTE =
-  "Covers replies to role email sequences only. For a reply to an email sent outside a role (a one-off email), read the mailbox with search_contact_emails on that person's address before saying there is no reply.";
+  "Covers replies to role email sequences only. A reply to any other email is in the mailbox: search_contact_emails on that person's address finds it.";
 
 /**
  * An account with no open role: the roles it closed, so an empty list is known to be the whole
@@ -199,6 +208,9 @@ export async function executeRecruitingCandidatesTool(
     connector?: Pick<ConnectorProvider, "execute">;
     /** Web app origin, for the link to the role's Results. */
     webOrigin?: string;
+    /** The judge and profile reader a re-check uses; without them nobody is re-checked. */
+    judge?: Parameters<typeof recheckPeople>[0];
+    profileReader?: PageReader;
   },
   trusted: RecruitingRunContext,
   untrusted: unknown,
@@ -235,6 +247,65 @@ export async function executeRecruitingCandidatesTool(
         select: { id: true, title: true },
       }),
     });
+    if (input.operation === "mail_history") {
+      if (!roleId)
+        throw new IsolationError(
+          "Read candidate correspondence in the selected role's conversation",
+        );
+      let outreachMailbox:
+        | Pick<
+            Awaited<ReturnType<typeof getRecruitingCorrespondence>>,
+            "checkedAt" | "status" | "partial"
+          >
+        | undefined;
+      if (!input.cursor && deps.connector) {
+        const target = { kind: "bot" as const, botId: trusted.botId, threadId: trusted.threadId };
+        const reauthorize = async () => {
+          await requireRecruitingRun(deps.prisma, trusted, context);
+          return target;
+        };
+        const fresh = await getRecruitingCorrespondence(
+          deps.prisma,
+          trusted.actor,
+          target,
+          "inbox",
+          undefined,
+          undefined,
+          { contactEmail: input.email },
+          {
+            connectors: deps.connector,
+            artifacts: deps.artifacts,
+            signal: context.signal,
+            reauthorize,
+            stillAuthorized: async () => {
+              await reauthorize();
+              return true;
+            },
+          },
+        );
+        if (fresh.emails.length)
+          await projectRecruitingInboxMessages(deps.prisma, trusted.actor, {
+            roleId,
+            emails: fresh.emails,
+            observedAt: new Date(fresh.checkedAt ?? Date.now()),
+          });
+        outreachMailbox = {
+          checkedAt: fresh.checkedAt,
+          status: fresh.status,
+          partial: fresh.partial,
+        };
+      }
+      const result = await roleCandidateMailHistory(
+        deps.prisma,
+        trusted.actor,
+        roleId,
+        input.email,
+        input.cursor,
+      );
+      itemCount = result.messages.length;
+      succeeded = true;
+      return { ...result, ...(outreachMailbox ? { outreachMailbox } : {}) };
+    }
     if (input.operation === "resolve") {
       // A role conversation resolves in its own role; elsewhere a named role narrows it.
       const resolveRoleId = roleId ?? input.roleId;
@@ -253,7 +324,38 @@ export async function executeRecruitingCandidatesTool(
           );
       itemCount = result.matches.length;
       succeeded = true;
-      return result;
+      if (!resolveRoleId) return result;
+      // Each match's record in the role, so a reply to them is drafted against it.
+      const records = await readCandidateRecords(deps.prisma, trusted.actor, {
+        roleId: resolveRoleId,
+        threadId: trusted.threadId,
+        emails: result.matches.flatMap((match) => (match.email ? [match.email] : [])),
+      }).catch(() => "unread" as const);
+      return {
+        ...result,
+        matches: result.matches.map((match) => ({
+          ...match,
+          record:
+            records === "unread"
+              ? "unread"
+              : match.email
+                ? (records.get(match.email.trim().toLowerCase()) ?? null)
+                : null,
+        })),
+      };
+    }
+    if (input.operation === "recheck") {
+      if (!roleId) throw new Error("Re-checking people runs in the role's own conversation.");
+      const result = await recheckPeople(
+        deps.judge,
+        deps.prisma,
+        { roleId, spaceId: trusted.actor.spaceId },
+        input.candidateKeys,
+        deps.profileReader,
+      );
+      itemCount = input.candidateKeys.length;
+      succeeded = true;
+      return { operation: input.operation, ...result };
     }
     if (input.operation === "activity") {
       // Simulated 11-16 (what-happened-since-yesterday, 1/10): "what's new on each role since
@@ -292,6 +394,8 @@ export async function executeRecruitingCandidatesTool(
       succeeded = true;
       return {
         operation: input.operation,
+        activitySource:
+          "Recorded provider sends and stored correspondence. An empty result means no matching recorded activity. Read mail_history for a current mailbox check on a named person.",
         total: page.total,
         nextCursor: page.nextCursor,
         items: page.items.map((person) => ({
@@ -556,7 +660,7 @@ export async function executeRecruitingCandidatesTool(
     if (input.operation === "round") {
       if (!roleId && !input.roleId) {
         succeeded = true;
-        return { status: "no_current_role" as const };
+        return noCurrentRole();
       }
       const { roleId: roundRoleId, round } = await readRecruitingCalibrationRound(
         deps.prisma,
@@ -671,14 +775,9 @@ export async function executeRecruitingCandidatesTool(
     const keys = manyKeys ?? (oneKey ? [oneKey] : []);
     if (!keys.length) {
       succeeded = true;
-      return { next: "Name the people to read with candidateKeys." };
+      return { error: "No candidateKeys were given." };
     }
-    const readReport = createRecruitingCandidateReportReader(
-      { ...deps, artifacts },
-      trusted.actor,
-      sourceRoleId,
-      { fromTool: true },
-    );
+    const readReport = createRecruitingCandidateReportReader({ ...deps, artifacts }, trusted.actor);
     const readOne = async (candidateKey: string) => {
       const result = await listRecruitingCandidateSources(deps.prisma, trusted.actor, {
         roleId: sourceRoleId,
@@ -740,7 +839,7 @@ export async function executeRecruitingCandidatesTool(
 /** The existing native reader supplies actual fetched content, never model-authored proof. */
 export async function retainRecruitingWebMaterial(
   deps: { prisma: PrismaClient; artifacts: ArtifactStore },
-  trusted: RecruitingRunContext & { leaseOwner: string; leaseFence: number },
+  trusted: RecruitingRunContext,
   result: WebFetchResult,
   context: AdapterContext,
 ) {
@@ -760,11 +859,11 @@ export async function retainRecruitingWebMaterial(
   // ponytail: retain failed/repeated uploads; ArtifactStore.put may reuse a content-addressed blob.
   // Delete only through an exclusive-put or native garbage-collection contract.
   context.signal.throwIfAborted();
-  const { actor, runId, threadId, botId, leaseOwner, leaseFence } = trusted;
+  const { actor, runId, threadId, botId } = trusted;
   const saved = await recordRecruitingWebMaterial(
     deps.prisma,
     actor,
-    { runId, threadId, botId, leaseOwner, leaseFence },
+    { runId, threadId, botId },
     {
       artifact: {
         name,

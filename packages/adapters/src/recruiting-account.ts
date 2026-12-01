@@ -70,7 +70,7 @@ async function readRoleStatuses(
   });
   const [saved, shortlisted, latest, cards] = await Promise.all([
     prisma.recruitingCandidate.groupBy({
-      by: ["roleId"],
+      by: ["roleId", "grade"],
       where: { roleId: { in: roleIds }, role: owned },
       _count: { _all: true },
     }),
@@ -108,10 +108,15 @@ async function readRoleStatuses(
           )
         : undefined;
       const at = latest.find((row) => row.threadId === role.sourceThreadId)?._max.createdAt;
+      // The denominator and every grade describe the same people in the same database read.
+      const groups = saved.filter((row) => row.roleId === role.id);
       return [
         role.id,
         {
-          savedPeople: count(saved, role.id),
+          savedPeople: groups.reduce((total, row) => total + row._count._all, 0),
+          grades: Object.fromEntries(
+            groups.flatMap((row) => (row.grade ? [[row.grade, row._count._all]] : [])),
+          ),
           shortlisted: count(shortlisted, role.id),
           lastActivityAt: at ? at.toISOString() : null,
           waitingOnYou:
@@ -405,32 +410,12 @@ export async function readRecruitingAccountView(
             offset = campaigns.nextOffset;
           }
         } else if (item.campaign.campaign) item.campaigns.push(item.campaign);
-        const bindings = await deps.prisma.externalEffect.findMany({
-          where: {
-            spaceId: actor.spaceId,
-            kind: "instantly_role_campaign",
-            status: "completed",
-            run: { userId: actor.userId },
-            request: { path: ["roleId"], equals: row.id },
-          },
-          select: { request: true, result: true },
+        const bindings = await deps.prisma.recruitingRoleCampaign.findMany({
+          where: { spaceId: actor.spaceId, userId: actor.userId, roleId: row.id },
+          select: { mcpServerId: true, campaignId: true },
         });
-        for (const binding of bindings) {
-          const request = binding.request;
-          const result = binding.result;
-          if (
-            !request ||
-            typeof request !== "object" ||
-            Array.isArray(request) ||
-            request.roleId !== row.id ||
-            typeof request.serverId !== "string" ||
-            !result ||
-            typeof result !== "object" ||
-            Array.isArray(result) ||
-            typeof result.campaignId !== "string"
-          )
-            continue;
-          const serverId = request.serverId;
+        for (const result of bindings) {
+          const serverId = result.mcpServerId;
           if (
             item.campaigns.some(
               (campaign) =>

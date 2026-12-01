@@ -40,8 +40,6 @@ export interface AppEnv {
   encryptionKey: string;
   dataDir: string;
   artifactStorage?: ArtifactStorageOptions;
-  /** Opt-in Pi JSONL session recording under DATA_DIR/pi-sessions. Default off. */
-  piSessionRecording: boolean;
   ticketBoardEnabled: boolean;
   sandboxSupervisorUrl: string;
   sandboxSupervisorToken: string | undefined;
@@ -54,6 +52,7 @@ export interface AppEnv {
   deploymentModelKey: string | undefined;
   /** The deployment default model can run; see resolveDeploymentModel. */
   deploymentModelConfigured: boolean;
+  recruitingModelConfigured?: boolean;
   /** The deployment default model runs on the host's credentials rather than a key. */
   deploymentModelHostCredentials: boolean;
   e2bApiKey: string | undefined;
@@ -98,8 +97,6 @@ export interface AppEnv {
   /** Bot that owns team/external chat rooms on the messaging surface. */
   teamChatBotId: string | undefined;
   /** Optional model override for ambient engagement judging. */
-  teamChatJudgeProvider: string | undefined;
-  teamChatJudgeModel: string | undefined;
   defaultProvider: string;
   defaultModel: string;
   wakeupDriver: string;
@@ -178,7 +175,6 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
     encryptionKey: resolveEncryptionKey(source),
     dataDir: source.DATA_DIR ?? "./data",
     artifactStorage,
-    piSessionRecording: source.PI_SESSION_RECORDING === "true",
     ticketBoardEnabled: source.TICKET_BOARD_ENABLED === "true",
     sandboxSupervisorUrl: source.SANDBOX_SUPERVISOR_URL ?? "http://127.0.0.1:7091",
     sandboxSupervisorToken:
@@ -192,6 +188,7 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
     // Provider, model and key resolve together: see resolveDeploymentModel.
     deploymentModelKey: deploymentModel.key,
     deploymentModelConfigured: deploymentModel.configured,
+    recruitingModelConfigured: Boolean(source.ANTHROPIC_API_KEY),
     deploymentModelHostCredentials: deploymentModel.hostCredentials,
     e2bApiKey: source.E2B_API_KEY,
     daytonaApiKey: source.DAYTONA_API_KEY,
@@ -231,8 +228,6 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
     larkDomain: optional(source.LARK_DOMAIN),
     messagingOpenSignup: source.MESSAGING_OPEN_SIGNUP === "true",
     teamChatBotId: optional(source.TEAM_CHAT_BOT_ID) ?? optional(source.SLACK_RAKAZO_BOT_ID),
-    teamChatJudgeProvider: optional(source.TEAM_CHAT_JUDGE_PROVIDER),
-    teamChatJudgeModel: optional(source.TEAM_CHAT_JUDGE_MODEL),
     defaultProvider: deploymentModel.provider,
     defaultModel: deploymentModel.model,
     wakeupDriver: source.WAKEUP_DRIVER ?? "graphile",

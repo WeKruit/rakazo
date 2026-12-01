@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { PrismaClient } from "./client.js";
 import { createDb } from "./client.js";
+import { readRecruitingActivity } from "./recruiting-analytics.js";
 import {
   listRecruitingContacts,
   recruitingContactFacets,
@@ -53,24 +54,12 @@ describePostgres("all-roles contacts (PostgreSQL)", () => {
         },
       });
     });
-    await prisma.task.create({
-      data: {
-        id: `${id}-task`,
-        spaceId,
-        botId: `${id}-bot`,
-        threadId: thread,
-        userId: owner,
-        prompt: "p",
-        status: "completed",
-      },
-    });
     await prisma.run.create({
       data: {
         id: `${id}-run`,
         spaceId,
         botId: `${id}-bot`,
         threadId: thread,
-        taskId: `${id}-task`,
         userId: owner,
         status: "completed",
         trigger: "user",
@@ -558,5 +547,175 @@ describePostgres("all-roles contacts (PostgreSQL)", () => {
       });
       await prisma.chatGroup.delete({ where: { id: groupId } });
     }
+  });
+  it("counts only confirmed outreach to one identity in the requested product role", async () => {
+    const first = `${suffix}-mail-first`;
+    const second = `${suffix}-mail-second`;
+    for (const id of [first, second]) {
+      await role(userId, id, "Mail activity");
+      await saved(id, `${id}-page`, "2026-10-01T00:00:00Z", [
+        { key: "a", name: "Candidate A" },
+        { key: "b", name: "Candidate B" },
+        { key: "c", name: "Candidate C" },
+      ]);
+      await prisma.recruitingCandidateOccurrence.updateMany({
+        where: { roleId: id, candidateKey: "b" },
+        data: { email: "b@example.test" },
+      });
+    }
+    const server = await prisma.mcpServer.create({
+      data: {
+        spaceId,
+        userId,
+        slug: `gmail-${suffix}`,
+        name: "Gmail",
+        transport: "streamable_http",
+        endpoint: "https://gmailmcp.googleapis.com/mcp/v1",
+      },
+    });
+    const mail = await prisma.mcpServer.create({
+      data: {
+        spaceId,
+        userId,
+        slug: `mail-${suffix}`,
+        name: "Outreach",
+        transport: "streamable_http",
+        endpoint: "https://mcp.instantly.ai/mcp",
+      },
+    });
+    const at = "2026-10-12T10:00:00.000Z";
+    const later = "2026-10-13T15:30:00.000Z";
+    const campaignId = `${first}-campaign`;
+    await prisma.recruitingRoleCampaign.create({
+      data: {
+        spaceId,
+        userId,
+        roleId: first,
+        mcpServerId: mail.id,
+        key: campaignId,
+        link: "own",
+        campaignId,
+        state: {
+          leads: { a: { email: "a@example.test" }, c: { email: "c@example.test" } },
+        },
+      },
+    });
+    const send = (email: string, sent: boolean) => ({
+      structuredContent: {
+        sent,
+        to: email,
+        messageId: sent ? "provider-message" : null,
+        sentAt: later,
+      },
+    });
+    await prisma.externalEffect.createMany({
+      data: [
+        {
+          kind: "instantly__instantly__activate_campaign",
+          status: "completed",
+          result: {
+            structuredContent: {
+              source: "local_native_instantly_rest",
+              result: {
+                campaignId,
+                emailed: ["a@example.test"],
+                emailedAt: { "a@example.test": at },
+                notEmailedYet: ["c@example.test"],
+              },
+            },
+          },
+        },
+        {
+          kind: `mcp__${server.slug}__send_message`,
+          status: "completed",
+          result: send("b@example.test", true),
+        },
+        {
+          kind: `mcp__${server.slug}__send_message`,
+          status: "uncertain",
+          result: send("c@example.test", true),
+        },
+        {
+          kind: `mcp__${server.slug}__send_message`,
+          status: "completed",
+          result: send("c@example.test", false),
+        },
+      ].map((effect, i) => ({
+        ...effect,
+        spaceId,
+        runId: `${first}-run`,
+        request: {},
+        idempotencyKey: `${first}-effect-${i}`,
+      })),
+    });
+    const contacts = (roleId: string, contacted: boolean, cursor?: string) =>
+      listRecruitingContacts(prisma, actor, {
+        filters: { roleIds: [roleId], contacted },
+        sort: "contacted",
+        limit: 1,
+        cursor,
+      });
+    const one = await contacts(first, true);
+    const activity = await readRecruitingActivity(prisma, actor, {
+      roleId: first,
+      since: "2026-10-11T00:00:00Z",
+      until: "2026-10-14T00:00:00Z",
+    });
+    expect(activity.roles).toHaveLength(1);
+    expect(activity.roles[0]).toMatchObject({
+      roleId: first,
+      emailedPeople: 2,
+      repliedPeople: 0,
+      mail: "stored",
+    });
+    expect(one.total).toBe(2);
+    expect(one.items.map((p) => [p.name, p.lastContactedAt])).toEqual([["Candidate B", later]]);
+    expect(
+      (await contacts(first, true, one.nextCursor!)).items.map((p) => [p.name, p.lastContactedAt]),
+    ).toEqual([["Candidate A", at]]);
+    expect((await contacts(first, false)).items.map((p) => p.name)).toEqual(["Candidate C"]);
+    expect((await contacts(second, true)).total).toBe(0);
+    expect(
+      (
+        await listRecruitingContacts(prisma, other, {
+          filters: { roleIds: [first], contacted: true },
+        })
+      ).total,
+    ).toBe(0);
+    const incoming = {
+      id: `${first}-incoming`,
+      spaceId,
+      userId,
+      roleId: first,
+      originKey: "fixture",
+      dedupeKey: "b-reply",
+      sourceId: server.id,
+      sourceKind: "observed",
+      observedAt: new Date(later),
+      messageAt: new Date(later),
+      direction: "received",
+      searchText: "reply",
+      email: { sender: "B@EXAMPLE.TEST", recipients: ["recruiter@example.test"] },
+    };
+    await prisma.recruitingInboxMessage.create({ data: incoming });
+    const replies = () =>
+      listRecruitingContacts(prisma, actor, { filters: { roleIds: [first], replied: true } });
+    expect((await replies()).items.map((p) => [p.name, p.lastRepliedAt])).toEqual([
+      ["Candidate B", later],
+    ]);
+    expect(
+      (
+        await listRecruitingContacts(prisma, actor, {
+          filters: { roleIds: [second], replied: true },
+        })
+      ).total,
+    ).toBe(0);
+    // A second candidate with the same address removes attribution to either one.
+    await prisma.recruitingCandidateOccurrence.updateMany({
+      where: { roleId: first, candidateKey: "c" },
+      data: { email: "b@example.test" },
+    });
+    expect((await replies()).total).toBe(0);
+    expect((await contacts(first, true)).total).toBe(1);
   });
 });

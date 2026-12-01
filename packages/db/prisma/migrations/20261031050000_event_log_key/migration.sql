@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 -- A conversation's event log is keyed by (threadId, seq). The id stays unique for row lookups.
 -- Build the id index first so id lookups never lose an index, then promote the existing
 -- (threadId, seq) unique index to the primary key instead of building a new one.

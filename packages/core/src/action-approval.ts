@@ -1,4 +1,5 @@
 import type { ActionApprovalRule as StoredActionApprovalRule } from "@rakazo/contracts";
+import { isSkillFilePath } from "./agent-skill.js";
 import { isAutomationRunTrigger } from "./run-state.js";
 
 const APPROVAL_EXEMPT_TOOLS = new Set([
@@ -16,10 +17,9 @@ const APPROVAL_EXEMPT_TOOLS = new Set([
   "shell",
   "open_path",
   "launch_app",
-  "remember",
+  "memory",
   "request_takeover",
   "request_secret",
-  "run_subagent",
   "spawn_bot",
   "schedule_create",
   "schedule_list",
@@ -33,7 +33,6 @@ const APPROVAL_REQUIRED_BUILTIN_TOOLS = new Set([
   "secret_request",
   "forget_secret",
   "allow_computer_site",
-  "forget_memory",
   "cloud_agent_launch",
   "cloud_agent_reply",
   "cloud_agent_cancel",
@@ -91,13 +90,6 @@ const GOOGLE_MCP_CALENDAR_WRITES = new Set([
   "delete_event",
   "respond_to_event",
 ]);
-const CAL_MCP_BOOKING_WRITES = new Set([
-  "create_booking",
-  "reschedule_booking",
-  "cancel_booking",
-  "confirm_booking",
-  "add_booking_attendee",
-]);
 
 /** Native non-sending mailbox writes; the executor must verify the assigned official endpoint. */
 export const INSTANTLY_MCP_ENDPOINT = "https://mcp.instantly.ai/mcp";
@@ -133,7 +125,6 @@ export function oneTimeMcpWriteEndpoint(toolName: string): string | undefined {
     (toolName.startsWith("calendar.") && GOOGLE_MCP_CALENDAR_WRITES.has(toolName.slice(9)))
   )
     return "https://calendarmcp.googleapis.com/mcp/v1";
-  if (CAL_MCP_BOOKING_WRITES.has(toolName)) return "https://mcp.cal.com/mcp";
   if (
     GOOGLE_MCP_GMAIL_SENDS.has(toolName) ||
     (toolName.startsWith("gmail.") && GOOGLE_MCP_GMAIL_SENDS.has(toolName.slice(6)))
@@ -154,10 +145,7 @@ const UNATTENDED_SAFE_BUILTIN_TOOLS = new Set([
   "recruiting_profiles",
   "recruiting_shortlist",
   "recruiting_research",
-  "remember",
-  "save_memory",
-  "save_shared_memory",
-  "save_group_memory",
+  "memory",
   "write_file",
   "browser_snapshot",
   "cloud_agent_status",
@@ -166,15 +154,10 @@ const UNATTENDED_SAFE_BUILTIN_TOOLS = new Set([
   "list_secrets",
   "read_file",
   "artifact_read",
-  "recall_memory",
-  "read_memory",
   "request_takeover",
-  "run_subagent",
   "task_catalog",
   "wait_for_work",
   "schedule_list",
-  "scratchpad_list",
-  "skill_read",
   "web_fetch",
   "web_search",
 ]);
@@ -227,7 +210,7 @@ export function toolRequiresApproval(
   return false;
 }
 
-/** These actions require a one-time human decision, without auto-review or permanent allowance. */
+/** These actions require a one-time human decision, without a permanent allowance. */
 export function toolRequiresExplicitApproval(
   toolName: string,
   route?: { connectorId: string; toolName: string },
@@ -297,7 +280,7 @@ const IRREVERSIBLE_CONNECTOR_PATTERN =
   /(^|_)(send|reply|forward|post|publish|delete|cancel|pay|charge|purchase|buy|invite|submit|activate|enroll|unsubscribe)(_|$)|send.*mail|gmail_send|outlook_send/i;
 
 export const EXTERNAL_TEXT_TRIGGER_REFUSAL =
-  "This conversation was opened by an external message, so sending or changing records is not allowed from it. The draft was prepared; a human must review and send it from an attended conversation.";
+  "This conversation was opened by an external message, so sending or changing records is not allowed from it. Nothing was sent or changed.";
 
 /**
  * A run triggered by external text (a messaging channel, an inbound email) may read and draft, but
@@ -350,19 +333,23 @@ const EXTERNAL_TEXT_BUILTIN_TOOLS = new Set([
   "recruiting_scheduling",
   "cloud_agent_status",
 ]);
-// Durable memory and skills a later run follows. Recruiting preference saves also count.
-const DURABLE_MEMORY_TOOLS = new Set([
-  "remember",
-  "save_shared_memory",
-  "save_group_memory",
-  "save_memory",
-  "skill_create",
-  "skill_update",
-  "skill_delete",
-]);
 
 export const UNATTENDED_MEMORY_WRITE_REFUSAL =
   "Nothing was saved. This run was started by an outside message or webhook, so it cannot change memory, preferences or skills.";
+
+/**
+ * Whether a call writes durable memory or a skill, which a later run follows: any memory command
+ * but view and search, and a SKILL.md written with write_file, which is saved as a skill.
+ */
+function writesDurableMemory(toolName: string, args: Record<string, unknown>): boolean {
+  if (toolName === "memory") return args.command !== "view";
+  return (
+    toolName === "write_file" &&
+    typeof args.path === "string" &&
+    typeof args.artifactId !== "string" &&
+    isSkillFilePath(args.path)
+  );
+}
 
 export function toolReadsExternalText(toolName: string, viaConnector: boolean): boolean {
   return viaConnector || EXTERNAL_TEXT_BUILTIN_TOOLS.has(toolName);
@@ -379,7 +366,7 @@ export function toolReadsExternalText(toolName: string, viaConnector: boolean): 
 export async function unattendedMemoryWrite(input: {
   trigger: string;
   toolName: string;
-  preference: boolean;
+  args: Record<string, unknown>;
   readExternalText: () => boolean | Promise<boolean>;
 }): Promise<{ refusal: string } | { confirm: true } | undefined> {
   if (!isAutomationRunTrigger(input.trigger) && !EXTERNAL_TEXT_TRIGGERS.has(input.trigger))
@@ -387,7 +374,7 @@ export async function unattendedMemoryWrite(input: {
   // A teammate handoff carries a person's request on (e.g. Sourcer saving the recruiter's
   // stated preference after reading results), so it keeps the attended run's memory rights.
   if (input.trigger === "bot_message") return undefined;
-  if (!input.preference && !DURABLE_MEMORY_TOOLS.has(input.toolName)) return undefined;
+  if (!writesDurableMemory(input.toolName, input.args)) return undefined;
   if (EXTERNAL_PROMPT_TRIGGERS.has(input.trigger))
     return { refusal: UNATTENDED_MEMORY_WRITE_REFUSAL };
   if (!(await input.readExternalText())) return undefined;
@@ -530,42 +517,6 @@ export function resolveActionApproval(input: {
   rules: ActionApprovalRule[];
 }): "ask" | "allow" {
   return resolveActionApprovalDetail(input).decision;
-}
-
-export type AutoReviewJudgeDecision = "pass" | "ask" | "error";
-
-/**
- * Pure combiner for Auto Review after rule resolution.
- * Rules win: require_approval asks, always_allow runs. Only the default path may call a judge.
- * The judge only escalates to ask; it never silent-denies.
- */
-export function planActionGate(input: {
-  resolved: ActionApprovalResolved;
-  consequential: boolean;
-  autoReviewEnabled: boolean;
-  checkerConfigured: boolean;
-}): "ask" | "allow" | "judge" {
-  if (input.resolved.decision === "ask") return "ask";
-  if (input.resolved.source === "always_allow") return "allow";
-  if (
-    input.consequential &&
-    input.autoReviewEnabled &&
-    input.checkerConfigured &&
-    input.resolved.source === "default"
-  ) {
-    return "judge";
-  }
-  return "allow";
-}
-
-/** Map a judge outcome onto ask/allow. Errors fail closed on consequential tools. */
-export function applyJudgeDecision(input: {
-  decision: AutoReviewJudgeDecision;
-  consequential: boolean;
-}): "ask" | "allow" {
-  if (input.decision === "pass") return "allow";
-  if (input.decision === "ask") return "ask";
-  return input.consequential ? "ask" : "allow";
 }
 
 export function isSecretAskBlock(block: {

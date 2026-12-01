@@ -14,16 +14,15 @@ import {
   isPeerReceiptBlocks,
   isToolActivityBlock,
   projectMessageReactions,
-  stuckWorkExpiresAt,
+  screenIsChinese,
   timeSeparatorIds,
   trackWork,
   workStageKind,
-  writesChinese,
 } from "@rakazo/core";
 import type { GroupAvatarMember } from "@rakazo/ui-web";
 import { Button, cn } from "@rakazo/ui-web";
 import { ArrowDown, TextQuote } from "lucide-react";
-import type { ReactNode, RefObject } from "react";
+import type { RefObject } from "react";
 import {
   Fragment,
   memo,
@@ -100,7 +99,6 @@ export const Transcript = memo(function Transcript({
   olderCursor,
   loadingOlder,
   answerableAskMessageIds,
-  waitingRuns,
   running,
   tailPhase,
   workingBots,
@@ -125,7 +123,6 @@ export const Transcript = memo(function Transcript({
   onSpeak,
   onOpenComputer,
   onStopRun,
-  liveDetail,
   workEstimate,
 }: {
   narrow: boolean;
@@ -139,7 +136,6 @@ export const Transcript = memo(function Transcript({
   olderCursor: number | null;
   loadingOlder: boolean;
   answerableAskMessageIds: string[];
-  waitingRuns: ReadonlyArray<{ id: string; status: string; updatedAt: string }>;
   running: boolean;
   tailPhase: ThreadTailPhase | null;
   workingBots: GroupAvatarMember[];
@@ -173,8 +169,6 @@ export const Transcript = memo(function Transcript({
   onSpeak: (message: ThreadMessage) => void;
   onOpenComputer: (botId?: string) => void;
   onStopRun?: (runId: string) => Promise<void>;
-  /** Business progress for the live work line, e.g. people added to Results. */
-  liveDetail?: ReactNode;
   /** Big or background work this conversation is waiting on. */
   workEstimate?: WorkEstimate | null;
 }) {
@@ -221,7 +215,7 @@ export const Transcript = memo(function Transcript({
     new Date(Date.now()).toISOString(),
   );
   const workSession = workTracker.current.session;
-  const recruiterWritesChinese = useMemo(() => writesChinese(messages), [messages]);
+  const recruiterWritesChinese = useMemo(() => screenIsChinese(messages), [messages]);
   const [openStage, setOpenStage] = useState<{
     botId: string;
     runIds: string[];
@@ -610,10 +604,6 @@ export const Transcript = memo(function Transcript({
                           artifactTarget={artifactTarget}
                           message={message}
                           canAnswer={answerableAskMessageIds.includes(message.id)}
-                          askExpiresAt={(() => {
-                            const run = waitingRuns.find((run) => run.id === message.runId);
-                            return run ? stuckWorkExpiresAt(run.status, run.updatedAt) : null;
-                          })()}
                           onOpenBot={onOpenBot}
                           onOpenPeerMessages={onOpenPeerMessages}
                           onAnswer={onAnswer}
@@ -750,7 +740,6 @@ export const Transcript = memo(function Transcript({
                 }
                 live
                 label={workingLabel}
-                detail={liveDetail}
                 showSteps={!showToolActivity}
                 stageKind={stageKind}
                 estimate={workEstimate}

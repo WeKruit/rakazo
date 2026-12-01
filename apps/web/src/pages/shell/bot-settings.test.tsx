@@ -61,7 +61,6 @@ vi.mock("@rakazo/ui-web", () => ({
 vi.mock("../ScratchpadSection", () => ({ ScratchpadSection: () => null }));
 vi.mock("../KnowledgeSection", () => ({ KnowledgeSection: () => null }));
 vi.mock("./avatar-studio-popover", () => ({ AvatarStudioPopover: () => null }));
-vi.mock("./bot-credentials", () => ({ BotCredentialsSection: () => null }));
 
 import { BotSettings } from "./bot-panel";
 
@@ -141,7 +140,6 @@ async function renderSettings(onSave: (patch: SavePatch) => Promise<void>, curre
     root.render(
       <BotSettings
         bot={currentBot}
-        memoryProviderConfigured={false}
         onSkillsChange={() => undefined}
         onSave={onSave}
         onExport={async () => undefined}

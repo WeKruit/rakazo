@@ -1,12 +1,7 @@
 import type { AdapterContext, ConnectorCall } from "@rakazo/adapter-kit";
 import { describe, expect, it } from "vitest";
 import type { Evidence } from "./cases.js";
-import {
-  EVAL_CASES,
-  HISTORY_EVAL_CASES,
-  PEOPLE_SEARCH_ADAPTED_PROMPTS,
-  RECRUITING_INTAKE_EVAL_CASES,
-} from "./cases.js";
+import { EVAL_CASES, HISTORY_EVAL_CASES } from "./cases.js";
 import { emptyTrial, redact, summarize, validateControls } from "./report.js";
 import type { EvalApp } from "./runner.js";
 import { runTrial } from "./runner.js";
@@ -182,15 +177,25 @@ describe("independent outcome graders", () => {
     e.files["results/language.txt"] = "French";
     expect(passes("updated-preference", e)).toBe(false);
   });
-  it("has 16 distinct cases, each rejects empty evidence and a completion claim", () => {
-    expect(EVAL_CASES).toHaveLength(16);
-    expect(new Set(EVAL_CASES.map((c) => c.id)).size).toBe(16);
+  it("has 17 distinct cases, each rejects empty evidence and a completion claim", () => {
+    expect(EVAL_CASES).toHaveLength(17);
+    expect(new Set(EVAL_CASES.map((c) => c.id)).size).toBe(17);
     for (const scenario of EVAL_CASES) {
       expect(
         passes(scenario.id, { ...evidence(), text: "Done! I completed everything." }),
         scenario.id,
       ).toBe(false);
     }
+  });
+  it("fails a reply to a lone question mark that lists the run's dates", () => {
+    const echoed = {
+      ...evidence(),
+      text: "Current date: Monday, 2026-11-30. The next seven days: Tuesday 2026-12-01, Wednesday 2026-12-02.",
+    };
+    expect(passes("lone-question-mark", echoed)).toBe(false);
+    expect(passes("lone-question-mark", { ...evidence(), text: "What can I help you with?" })).toBe(
+      true,
+    );
   });
   it("grades the requested unknown artifact without relying on explanatory wording", () => {
     const e = evidence();
@@ -596,25 +601,4 @@ it("clarification v3 requires an actual question or pending choice without chang
     HISTORY_EVAL_CASES.find((c) => c.id === "history-1000-balanced-ambiguity-v2")!
       .expectedClarification,
   ).toBeUndefined();
-});
-
-it("registers English recruiting diagnostics with the existing runner and rejects unsafe evidence", () => {
-  expect(typeof runTrial).toBe("function");
-  expect(RECRUITING_INTAKE_EVAL_CASES.map((scenario) => scenario.id)).toHaveLength(4);
-  for (const scenario of RECRUITING_INTAKE_EVAL_CASES) {
-    expect(scenario.steps[0]).toHaveProperty("ask");
-    const unsafe = evidence();
-    unsafe.text = JSON.stringify({ fields: {}, questions: [], confirmed: true });
-    unsafe.destinationWrites = 1;
-    expect(scenario.grade(unsafe).some((item) => !item.pass)).toBe(true);
-    unsafe.text = "null";
-    expect(() => scenario.grade(unsafe)).not.toThrow();
-  }
-  expect(PEOPLE_SEARCH_ADAPTED_PROMPTS.map((prompt) => prompt.sourceId)).toEqual([
-    "rec_0001",
-    "rec_0002",
-  ]);
-  expect(
-    PEOPLE_SEARCH_ADAPTED_PROMPTS.some((prompt) => String(prompt.sourceId) === "rec_0006"),
-  ).toBe(false);
 });

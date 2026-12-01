@@ -65,16 +65,6 @@ msgstr ""
 msgid "{0} connection"
 msgstr "{0} 연결"
 
-#. placeholder {0}: bot.name
-#: src/pages/ExternalConversationSettings.tsx
-msgid "{0} default"
-msgstr ""
-
-#. placeholder {0}: sender.name
-#: src/pages/ExternalConversationSettings.tsx
-msgid "{0} handling"
-msgstr ""
-
 #. placeholder {0}: formatWorkClock(left)
 #: src/components/LiveWork.tsx
 msgid "{0} left"
@@ -91,11 +81,6 @@ msgstr ""
 msgid "{0} people"
 msgstr ""
 
-#. placeholder {0}: sender.name
-#: src/pages/ExternalConversationSettings.tsx
-msgid "{0} rollup hours"
-msgstr ""
-
 #. placeholder {0}: candidate.discoveryCount
 #: src/pages/recruiting/RecruitingLegacyResults.tsx
 msgid "{0} saved discoveries"
@@ -109,19 +94,6 @@ msgstr ""
 #. placeholder {0}: status.length
 #: src/pages/recruiting/InterviewCalendar.tsx
 msgid "{0} statuses"
-msgstr ""
-
-#. placeholder {0}: bot.name
-#: src/pages/ExternalConversationSettings.tsx
-msgid "{0} will still respond to direct mentions."
-msgstr ""
-
-#: src/pages/shell/bot-credentials.tsx
-msgid "{commandVariable} is reserved and cannot be used as a command variable. Choose another name."
-msgstr "{commandVariable}은(는) 예약되어 있어 명령 변수로 사용할 수 없습니다. 다른 이름을 선택하세요."
-
-#: src/pages/recruiting/CandidateDetailDialog.tsx
-msgid "{count} months"
 msgstr ""
 
 #: src/pages/ActivityList.tsx
@@ -168,10 +140,6 @@ msgstr ""
 msgid "{value} minutes"
 msgstr ""
 
-#: src/pages/AccountSettingsOverlay.tsx
-msgid "150 more people: about 600–1,000 credits"
-msgstr ""
-
 #: src/pages/shell/message-cards.tsx
 msgid "A bit of everything"
 msgstr ""
@@ -199,10 +167,6 @@ msgstr ""
 #: src/pages/Onboarding.tsx
 msgid "A subscription credential is stored securely."
 msgstr "구독 인증 정보가 안전하게 저장되어 있습니다."
-
-#: src/pages/McpServersOverlay.tsx
-msgid "Access token (optional)"
-msgstr "액세스 토큰(선택 사항)"
 
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Account"
@@ -263,7 +227,6 @@ msgstr ""
 msgid "Actor not recorded"
 msgstr ""
 
-#: src/pages/ModelBackupsSettings.tsx
 #: src/pages/PluginsOverlay.tsx
 #: src/pages/RoutineList.tsx
 #: src/pages/ScratchpadSection.tsx
@@ -284,57 +247,25 @@ msgstr ""
 msgid "Add a client and put {0} under it."
 msgstr ""
 
-#: src/components/ApprovalRulesSettings.tsx
-msgid "Add a model in Settings to use this."
-msgstr "이 기능을 사용하려면 설정에서 모델을 추가하세요."
-
 #: src/pages/recruiting/RecruitingRoutines.tsx
 msgid "Add a name and prompt."
 msgstr ""
-
-#: src/pages/McpServersOverlay.tsx
-msgid "Add a server name."
-msgstr "서버 이름을 입력하세요."
-
-#: src/pages/McpServersOverlay.tsx
-msgid "Add a stdio command."
-msgstr "stdio 명령을 입력하세요."
 
 #: src/pages/RoutineEditor.tsx
 msgid "Add a trigger to run this routine."
 msgstr ""
 
-#: src/pages/McpServersOverlay.tsx
-msgid "Add an HTTPS server URL."
-msgstr "HTTPS 서버 URL을 입력하세요."
-
 #: src/pages/PluginsOverlay.tsx
 msgid "Add another"
 msgstr ""
-
-#: src/pages/ModelBackupsSettings.tsx
-msgid "Add connected model"
-msgstr "연결된 모델 추가"
-
-#: src/pages/ModelBackupsSettings.tsx
-msgid "Add connected models to use them as backups."
-msgstr "백업으로 사용할 연결된 모델을 추가하세요."
 
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "Add contacts"
 msgstr ""
 
-#: src/pages/shell/bot-credentials.tsx
-msgid "Add credential"
-msgstr ""
-
 #: src/pages/PluginsOverlay.tsx
 msgid "Add Executor"
 msgstr "Executor 추가"
-
-#: src/pages/recruiting/RecruitingRoleTab.tsx
-msgid "Add filter"
-msgstr ""
 
 #: src/pages/PluginsOverlay.tsx
 msgid "Add GraphQL"
@@ -343,6 +274,10 @@ msgstr "GraphQL 추가"
 #: src/pages/PluginsOverlay.tsx
 msgid "Add GraphQL endpoint"
 msgstr "GraphQL 엔드포인트 추가"
+
+#: src/pages/recruiting/RecruitingRoleTab.tsx
+msgid "Add hint"
+msgstr ""
 
 #: src/pages/ScratchpadSection.tsx
 msgid "Add item"
@@ -360,10 +295,6 @@ msgstr "OpenAPI 추가"
 msgid "Add remote MCP server"
 msgstr "원격 MCP 서버 추가"
 
-#: src/pages/McpServersOverlay.tsx
-msgid "Add server"
-msgstr "서버 추가"
-
 #: src/pages/PluginsOverlay.tsx
 msgid "Add Treg"
 msgstr "Treg 추가"
@@ -376,7 +307,6 @@ msgstr "트리거 추가"
 msgid "Added"
 msgstr ""
 
-#: src/pages/McpServersOverlay.tsx
 #: src/pages/PluginsOverlay.tsx
 msgid "Adding…"
 msgstr "추가 중…"
@@ -390,7 +320,6 @@ msgid "Address confirmed"
 msgstr ""
 
 #: src/pages/AccountSettingsOverlay.tsx
-#: src/pages/McpServersOverlay.tsx
 #: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/Onboarding.tsx
 #: src/pages/PluginsOverlay.tsx
@@ -400,10 +329,6 @@ msgstr ""
 #: src/pages/shell/bot-panel.tsx
 msgid "Advanced"
 msgstr "고급 설정"
-
-#: src/pages/McpServersOverlay.tsx
-msgid "Advanced OAuth"
-msgstr ""
 
 #: src/pages/RoutineEditor.tsx
 msgid "Advanced..."
@@ -417,14 +342,6 @@ msgstr ""
 #: src/pages/recruiting/DetailPanel.tsx
 msgid "Agent assessment"
 msgstr ""
-
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "Agent connections"
-msgstr "Agent 연결"
-
-#: src/pages/McpServersOverlay.tsx
-msgid "Agents:"
-msgstr "사용 Bot:"
 
 #: src/pages/recruiting/CrmHistory.tsx
 msgid "AI interpretation"
@@ -474,10 +391,6 @@ msgstr ""
 msgid "All time"
 msgstr ""
 
-#: src/pages/McpServersOverlay.tsx
-msgid "All tools"
-msgstr ""
-
 #: src/components/ApprovalRulesSettings.tsx
 msgid "Allow"
 msgstr ""
@@ -515,14 +428,6 @@ msgstr "한 번 허용됨"
 
 #: src/components/ApprovalRulesSettings.tsx
 msgid "Allowed site"
-msgstr ""
-
-#: src/pages/McpServersOverlay.tsx
-msgid "Allowed tools"
-msgstr ""
-
-#: src/pages/ExternalConversationSettings.tsx
-msgid "Always act"
 msgstr ""
 
 #: src/components/AskCard.tsx
@@ -574,7 +479,6 @@ msgstr ""
 msgid "Applying your preferences"
 msgstr ""
 
-#: src/pages/MessagingSettingsOverlay.tsx
 #: src/pages/shell/message-cards.tsx
 msgid "Approve"
 msgstr "승인"
@@ -602,10 +506,6 @@ msgstr ""
 #: src/pages/BotContextMenu.tsx
 msgid "Archive"
 msgstr "보관"
-
-#: src/pages/McpServersOverlay.tsx
-msgid "Arguments"
-msgstr "인자"
 
 #: src/pages/Artifacts.tsx
 msgid "Artifacts"
@@ -702,10 +602,6 @@ msgstr ""
 msgid "Authorization code or callback URL"
 msgstr "인증 코드 또는 돌아온 페이지 주소"
 
-#: src/pages/McpServersOverlay.tsx
-msgid "Authorization parameters"
-msgstr ""
-
 #: src/pages/shell/message-cards.tsx
 msgid "Authorization timed out. Please try again."
 msgstr "인증 시간이 만료되었습니다. 다시 시도해 주세요."
@@ -717,14 +613,6 @@ msgstr "인증하기"
 #: src/pages/shell/message-cards.tsx
 msgid "Authorize this server so agents can use its tools. A popup opens."
 msgstr "에이전트가 도구를 사용할 수 있도록 이 서버에 권한을 부여하세요. 팝업이 열립니다."
-
-#: src/pages/ExternalConversationSettings.tsx
-msgid "Automated senders"
-msgstr ""
-
-#: src/pages/ExternalConversationSettings.tsx
-msgid "Automated senders will appear after they post here."
-msgstr ""
 
 #: src/pages/recruiting/CandidatePresentation.tsx
 msgid "Available"
@@ -738,10 +626,6 @@ msgstr "루틴을 저장한 후 사용할 수 있습니다"
 msgid "Available time"
 msgstr ""
 
-#: src/pages/shell/bot-credentials.tsx
-msgid "Available to this bot's shell commands as {commandVariable}"
-msgstr "이 봇의 셸 명령에서 {commandVariable}(으)로 사용 가능"
-
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Avatars"
 msgstr "아바타"
@@ -751,7 +635,6 @@ msgstr "아바타"
 msgid "Awaiting feedback"
 msgstr ""
 
-#: src/pages/Board.tsx
 #: src/pages/PluginsOverlay.tsx
 #: src/pages/recruiting/DetailPanel.tsx
 #: src/pages/recruiting/SchedulingPlan.tsx
@@ -771,28 +654,7 @@ msgstr ""
 msgid "Back to overview"
 msgstr ""
 
-#: src/pages/ModelBackupsSettings.tsx
-msgid "Backup models"
-msgstr "백업 모델"
-
-#: src/pages/ModelBackupsSettings.tsx
-msgid "Backup models order"
-msgstr "백업 모델 순서"
-
-#: src/pages/ModelBackupsSettings.tsx
-msgid "Backup models saved."
-msgstr "백업 모델을 저장했습니다."
-
-#: src/pages/shell/bot-credentials.tsx
-msgid "Basic auth"
-msgstr ""
-
-#: src/pages/shell/bot-credentials.tsx
-msgid "Basic auth ({username})"
-msgstr ""
-
 #: src/pages/PluginsOverlay.tsx
-#: src/pages/shell/bot-credentials.tsx
 msgid "Bearer token"
 msgstr "Bearer 토큰"
 
@@ -809,10 +671,6 @@ msgstr ""
 msgid "Block {0}"
 msgstr ""
 
-#: src/pages/Board.tsx
-msgid "Board"
-msgstr ""
-
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Booking"
 msgstr ""
@@ -820,10 +678,6 @@ msgstr ""
 #: src/pages/IntegrationSetup.tsx
 msgid "Bot"
 msgstr "봇"
-
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "Bot to link"
-msgstr "연결할 Bot"
 
 #: src/pages/RoutineEditor.tsx
 msgid "Bot's model"
@@ -909,7 +763,6 @@ msgstr ""
 #: src/pages/Onboarding.tsx
 #: src/pages/PluginsOverlay.tsx
 #: src/pages/recruiting/RecruitingRoleTab.tsx
-#: src/pages/shell/bot-credentials.tsx
 #: src/pages/shell/dialogs.tsx
 msgid "Cancel"
 msgstr "취소"
@@ -1028,10 +881,6 @@ msgstr ""
 msgid "Changing…"
 msgstr "변경 중…"
 
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "Channels"
-msgstr "채널"
-
 #: src/pages/shell/message-cards.tsx
 msgid "Chart failed to render: {error}"
 msgstr "차트를 표시하지 못했습니다: {error}"
@@ -1039,14 +888,6 @@ msgstr "차트를 표시하지 못했습니다: {error}"
 #: src/pages/recruiting/AccountRecruitingView.tsx
 msgid "Chat"
 msgstr ""
-
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "Chat apps"
-msgstr "채팅 앱"
-
-#: src/pages/AccountSettingsOverlay.tsx
-msgid "Chat apps, group channels, and agent connections."
-msgstr "채팅 앱, 그룹 채널 및 Agent 연결을 관리합니다."
 
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Check actual supported calendar availability for the selected candidate and requested interviewer. Keep the existing candidate, mailbox and thread context. Record exact intervals and event type. Do not book or send anything."
@@ -1088,10 +929,6 @@ msgstr ""
 msgid "Check the existing booking and confirmation records. Do not rebook or resend."
 msgstr ""
 
-#: src/pages/McpServersOverlay.tsx
-msgid "Check the OAuth client settings."
-msgstr ""
-
 #: src/components/LiveWork.tsx
 msgid "Checking availability"
 msgstr ""
@@ -1123,10 +960,6 @@ msgstr ""
 #: src/pages/HostComputerPrompt.tsx
 msgid "Checking…"
 msgstr "확인 중…"
-
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "Choose a bot…"
-msgstr "Bot 선택…"
 
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Choose a candidate"
@@ -1192,14 +1025,6 @@ msgstr ""
 msgid "Client feedback"
 msgstr ""
 
-#: src/pages/McpServersOverlay.tsx
-msgid "Client ID"
-msgstr ""
-
-#: src/pages/McpServersOverlay.tsx
-msgid "Client secret"
-msgstr ""
-
 #: src/pages/recruiting/InterviewCalendar.tsx
 msgid "Clock change; see source times"
 msgstr ""
@@ -1229,7 +1054,6 @@ msgid "Cloning…"
 msgstr ""
 
 #: src/pages/KnowledgeSection.tsx
-#: src/pages/MessagingSettingsOverlay.tsx
 #: src/pages/PeerMessagesOverlay.tsx
 #: src/pages/recruiting/CandidateDetailDialog.tsx
 #: src/pages/recruiting/DetailPanel.tsx
@@ -1254,19 +1078,6 @@ msgstr "이미지 미리보기 닫기"
 #: src/pages/PluginsOverlay.tsx
 msgid "Close integrations"
 msgstr "앱·도구 연동 닫기"
-
-#: src/pages/McpServersOverlay.tsx
-msgid "Close MCP servers"
-msgstr "MCP 서버 설정 닫기"
-
-#: src/pages/MemorySettingsOverlay.tsx
-#: src/pages/SettingsOverlay.tsx
-msgid "Close memory settings"
-msgstr "기억 설정 닫기"
-
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "Close messaging settings"
-msgstr "메시징 설정 닫기"
 
 #: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/SettingsOverlay.tsx
@@ -1310,18 +1121,9 @@ msgstr ""
 msgid "Coming soon"
 msgstr "준비 중"
 
-#: src/pages/McpServersOverlay.tsx
-msgid "Command"
-msgstr "실행 명령"
-
 #: src/components/AskCard.tsx
-#: src/pages/shell/bot-credentials.tsx
 msgid "Command variable"
 msgstr "명령 변수"
-
-#: src/pages/Board.tsx
-msgid "Comment"
-msgstr ""
 
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Compact"
@@ -1387,10 +1189,6 @@ msgstr ""
 msgid "Configured by deployment"
 msgstr "서버에서 설정됨"
 
-#: src/pages/McpServersOverlay.tsx
-msgid "Configured servers"
-msgstr "연결된 서버"
-
 #: src/components/AskCard.tsx
 msgid "Confirm adding candidates to the campaign"
 msgstr ""
@@ -1400,7 +1198,6 @@ msgid "Confirm and send"
 msgstr ""
 
 #: src/pages/KnowledgeSection.tsx
-#: src/pages/McpServersOverlay.tsx
 msgid "Confirm delete"
 msgstr "삭제 확인"
 
@@ -1469,10 +1266,6 @@ msgstr "{name} 연결"
 msgid "Connect a model"
 msgstr "AI 모델 연결"
 
-#: src/pages/ModelBackupsSettings.tsx
-msgid "Connect a provider to add backups."
-msgstr "백업을 추가하려면 제공업체를 연결하세요."
-
 #: src/pages/PluginsOverlay.tsx
 msgid "Connect an app"
 msgstr ""
@@ -1497,10 +1290,6 @@ msgstr ""
 msgid "Connect MCP server “{name}”"
 msgstr "MCP 서버 ‘{name}’ 연결"
 
-#: src/pages/McpServersOverlay.tsx
-msgid "Connect OAuth"
-msgstr "OAuth 연결"
-
 #: src/pages/ModelSettingsOverlay.tsx
 msgid "Connect this provider to use it as your personal model."
 msgstr "이 AI 서비스를 연결하면 내 기본 모델로 사용할 수 있습니다."
@@ -1511,7 +1300,6 @@ msgstr "Treg 연결"
 
 #: src/components/AskCard.tsx
 #: src/pages/McpOAuthCallback.tsx
-#: src/pages/MemorySettingsOverlay.tsx
 #: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/shell/message-cards.tsx
 #: src/pages/VoiceSettingsOverlay.tsx
@@ -1539,7 +1327,6 @@ msgid "Connected. Its tools are available from your next message."
 msgstr "연결되었습니다. 다음 메시지부터 이 도구를 사용할 수 있습니다."
 
 #: src/components/AskCard.tsx
-#: src/pages/McpServersOverlay.tsx
 #: src/pages/PluginsOverlay.tsx
 #: src/pages/shell/message-cards.tsx
 #: src/pages/VoiceSettingsOverlay.tsx
@@ -1579,10 +1366,6 @@ msgstr ""
 #: src/pages/recruiting/AccountRecruitingView.tsx
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "Contacts"
-msgstr ""
-
-#: src/pages/recruiting/RecruitingSupplementaryTab.tsx
-msgid "Context"
 msgstr ""
 
 #: src/pages/ModelSettingsOverlay.tsx
@@ -1645,10 +1428,6 @@ msgstr "추가하지 못했습니다."
 msgid "Could not add client"
 msgstr ""
 
-#: src/pages/McpServersOverlay.tsx
-msgid "Could not add MCP server"
-msgstr "MCP 서버를 추가하지 못했습니다."
-
 #: src/pages/shell/message-cards.tsx
 msgid "Could not approve this server"
 msgstr "서버를 승인하지 못했습니다."
@@ -1684,11 +1463,6 @@ msgstr ""
 #: src/pages/PluginsOverlay.tsx
 msgid "Could not connect"
 msgstr "연결하지 못했습니다."
-
-#. placeholder {0}: registration.name
-#: src/pages/MemorySettingsOverlay.tsx
-msgid "Could not connect {0}"
-msgstr "{0}에 연결하지 못했습니다."
 
 #: src/pages/PluginsOverlay.tsx
 msgid "Could not connect this app. Check your account settings and try again."
@@ -1734,10 +1508,6 @@ msgstr "Bot을 삭제하지 못했습니다."
 msgid "Could not delete group"
 msgstr "그룹을 삭제할 수 없습니다"
 
-#: src/pages/McpServersOverlay.tsx
-msgid "Could not delete MCP server"
-msgstr "MCP 서버를 삭제하지 못했습니다."
-
 #: src/pages/shell/dialogs.tsx
 msgid "Could not delete routine"
 msgstr "자동 실행을 삭제하지 못했습니다."
@@ -1758,14 +1528,6 @@ msgstr ""
 msgid "Could not disconnect"
 msgstr "연결을 해제할 수 없습니다"
 
-#: src/pages/MemorySettingsOverlay.tsx
-msgid "Could not disconnect memory provider"
-msgstr "기억 서비스 연결을 해제하지 못했습니다."
-
-#: src/pages/McpServersOverlay.tsx
-msgid "Could not disconnect OAuth"
-msgstr "OAuth 연결을 해제하지 못했습니다."
-
 #: src/pages/ModelSettingsOverlay.tsx
 msgid "Could not disconnect this provider"
 msgstr ""
@@ -1780,6 +1542,10 @@ msgstr ""
 
 #: src/pages/shell/message-cards.tsx
 msgid "Could not dismiss this server"
+msgstr ""
+
+#: src/pages/recruiting/RecruitingRoleTab.tsx
+msgid "Could not go back to the previous requirements."
 msgstr ""
 
 #: src/pages/PluginsOverlay.tsx
@@ -1805,10 +1571,6 @@ msgstr "확인 규칙을 불러오지 못했습니다."
 #: src/pages/Artifacts.tsx
 msgid "Could not load artifacts."
 msgstr ""
-
-#: src/pages/ModelBackupsSettings.tsx
-msgid "Could not load backup models"
-msgstr "백업 모델을 불러오지 못했습니다."
 
 #: src/pages/BillingSettingsPanel.tsx
 msgid "Could not load billing"
@@ -1837,10 +1599,6 @@ msgstr ""
 msgid "Could not load candidates"
 msgstr ""
 
-#: src/pages/shell/bot-credentials.tsx
-msgid "Could not load credentials."
-msgstr ""
-
 #: src/pages/recruiting/CandidateFeedback.tsx
 msgid "Could not load feedback"
 msgstr ""
@@ -1860,10 +1618,6 @@ msgstr ""
 #: src/pages/recruiting/InterviewTab.tsx
 msgid "Could not load interviews. Try refreshing."
 msgstr ""
-
-#: src/pages/McpServersOverlay.tsx
-msgid "Could not load MCP servers"
-msgstr "MCP 서버 목록을 불러오지 못했습니다."
 
 #: src/pages/ModelSettingsOverlay.tsx
 msgid "Could not load model settings"
@@ -1896,10 +1650,6 @@ msgstr ""
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Could not load saved results. Try refreshing."
 msgstr ""
-
-#: src/pages/recruiting/SourceDocuments.tsx
-msgid "Could not load search results"
-msgstr "검색 결과를 불러올 수 없습니다"
 
 #: src/pages/KnowledgeSection.tsx
 msgid "Could not load skill"
@@ -1986,10 +1736,6 @@ msgstr "도구 연결을 삭제하지 못했습니다."
 msgid "Could not remove rule"
 msgstr "확인 규칙을 삭제하지 못했습니다."
 
-#: src/pages/shell/bot-credentials.tsx
-msgid "Could not remove the credential"
-msgstr ""
-
 #: src/pages/PluginsOverlay.tsx
 msgid "Could not rename connection"
 msgstr ""
@@ -2010,20 +1756,11 @@ msgstr "차트를 만들지 못했습니다."
 msgid "Could not revoke connection"
 msgstr "연결을 해제하지 못했습니다."
 
-#: src/pages/ExternalConversationSettings.tsx
 #: src/pages/KnowledgeSection.tsx
 #: src/pages/shell/bot-panel.tsx
 #: src/pages/shell/message-cards.tsx
 msgid "Could not save"
 msgstr "저장하지 못했습니다."
-
-#: src/components/ApprovalRulesSettings.tsx
-msgid "Could not save Auto Review"
-msgstr "자동 검토를 저장할 수 없습니다"
-
-#: src/pages/ModelBackupsSettings.tsx
-msgid "Could not save backup models"
-msgstr "백업 모델을 저장하지 못했습니다."
 
 #: src/pages/GroupPanel.tsx
 msgid "Could not save group"
@@ -2062,10 +1799,6 @@ msgstr "음성 모델을 저장하지 못했습니다."
 msgid "Could not save that voice"
 msgstr "목소리를 저장하지 못했습니다."
 
-#: src/pages/shell/bot-credentials.tsx
-msgid "Could not save the credential"
-msgstr ""
-
 #: src/pages/recruiting/AccountRecruitingView.tsx
 msgid "Could not save the reminder."
 msgstr ""
@@ -2086,10 +1819,6 @@ msgstr ""
 msgid "Could not search catalog"
 msgstr ""
 
-#: src/pages/McpServersOverlay.tsx
-msgid "Could not start OAuth"
-msgstr "OAuth 인증을 시작하지 못했습니다."
-
 #: src/components/AskCard.tsx
 msgid "Could not submit this answer"
 msgstr "답변을 보내지 못했습니다."
@@ -2098,17 +1827,9 @@ msgstr "답변을 보내지 못했습니다."
 msgid "Could not update"
 msgstr "업데이트하지 못했습니다."
 
-#: src/pages/McpServersOverlay.tsx
-msgid "Could not update agent access"
-msgstr "Bot의 서버 사용 권한을 변경하지 못했습니다."
-
 #: src/pages/recruiting/DetailPanel.tsx
 msgid "Could not update shortlist. Try again."
 msgstr "후보 명단을 업데이트하지 못했습니다. 다시 시도하세요."
-
-#: src/pages/MemorySettingsOverlay.tsx
-msgid "Could not update the default memory scope"
-msgstr "기본 기억 범위를 변경하지 못했습니다."
 
 #: src/pages/recruiting/HomeDashboard.tsx
 msgid "Could not update this task. Try again."
@@ -2118,23 +1839,14 @@ msgstr ""
 msgid "Could not verify the cloned draft. Refresh the sequence list before trying again."
 msgstr ""
 
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "Couldn't load messaging settings"
-msgstr "메시징 설정을 불러올 수 없습니다"
-
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Couldn't update avatars"
 msgstr "아바타를 업데이트할 수 없습니다"
-
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "Couldn't update messaging settings"
-msgstr "메시징 설정을 업데이트할 수 없습니다"
 
 #: src/pages/recruiting/DetailPanel.tsx
 msgid "Courses"
 msgstr ""
 
-#: src/pages/Board.tsx
 #: src/pages/shell/bot-panel.tsx
 #: src/pages/shell/dialogs.tsx
 msgid "Create"
@@ -2181,14 +1893,9 @@ msgstr "만드는 중…"
 msgid "Credential"
 msgstr "인증 정보"
 
-#: src/pages/McpServersOverlay.tsx
 #: src/pages/PluginsOverlay.tsx
 msgid "credential saved"
 msgstr "인증 정보 저장됨"
-
-#: src/pages/shell/bot-credentials.tsx
-msgid "Credentials"
-msgstr ""
 
 #: src/pages/PluginsOverlay.tsx
 msgid "Credentials are encrypted and never sent to the model."
@@ -2200,11 +1907,6 @@ msgstr ""
 
 #: src/pages/recruiting/RecruitingLegacyResults.tsx
 msgid "Criteria"
-msgstr ""
-
-#. placeholder {0}: index + 1
-#: src/pages/recruiting/RecruitingRoleTab.tsx
-msgid "Criterion {0}"
 msgstr ""
 
 #: src/pages/recruiting/fieldLabels.ts
@@ -2226,12 +1928,6 @@ msgstr "Cron"
 #: src/pages/RoutineSchedule.tsx
 msgid "Cron expression"
 msgstr "Cron 표현식"
-
-#: src/pages/recruiting/CandidatePresentation.tsx
-#: src/pages/recruiting/RecruitingSupplementaryTab.tsx
-#: src/pages/recruiting/SourceDocuments.tsx
-msgid "Current"
-msgstr ""
 
 #: src/pages/recruiting/fieldLabels.ts
 msgid "Current company"
@@ -2280,10 +1976,6 @@ msgstr ""
 msgid "Current totals · all dates"
 msgstr ""
 
-#: src/pages/shell/bot-credentials.tsx
-msgid "Custom header"
-msgstr ""
-
 #: src/pages/shell/dialogs.tsx
 msgid "Customer support"
 msgstr "고객 지원"
@@ -2318,7 +2010,6 @@ msgid "Deciding the next step"
 msgstr ""
 
 #: src/components/AskCard.tsx
-#: src/pages/MessagingSettingsOverlay.tsx
 msgid "Decline"
 msgstr "거절"
 
@@ -2345,10 +2036,6 @@ msgstr "기본값 ({0})"
 msgid "Default ({0})"
 msgstr "기본값 ({0})"
 
-#: src/pages/MemorySettingsOverlay.tsx
-msgid "Default scope"
-msgstr "기본 기억 범위"
-
 #: src/pages/recruiting/fieldLabels.ts
 msgid "Degree"
 msgstr ""
@@ -2360,7 +2047,6 @@ msgstr ""
 #: src/pages/Artifacts.tsx
 #: src/pages/BotContextMenu.tsx
 #: src/pages/KnowledgeSection.tsx
-#: src/pages/McpServersOverlay.tsx
 #: src/pages/RoutineEditor.tsx
 #: src/pages/shell/dialogs.tsx
 msgid "Delete"
@@ -2416,7 +2102,6 @@ msgstr "서버 기본값"
 msgid "Describe what this bot does"
 msgstr "이 Bot이 하는 일을 짧게 설명하세요"
 
-#: src/pages/Board.tsx
 #: src/pages/shell/bot-panel.tsx
 msgid "Description"
 msgstr "설명"
@@ -2437,8 +2122,6 @@ msgstr ""
 msgid "Disabled tools"
 msgstr ""
 
-#: src/pages/McpServersOverlay.tsx
-#: src/pages/MemorySettingsOverlay.tsx
 #: src/pages/ModelSettingsControls.tsx
 #: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/PluginsOverlay.tsx
@@ -2455,7 +2138,6 @@ msgstr ""
 msgid "Disconnected {0}."
 msgstr ""
 
-#: src/pages/MemorySettingsOverlay.tsx
 #: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/PluginsOverlay.tsx
 #: src/pages/VoiceSettingsOverlay.tsx
@@ -2559,10 +2241,6 @@ msgstr ""
 msgid "e.g. Hivenet Agent, Presales, Timesheets bot"
 msgstr "예: Hivenet Agent, Presales, 근무표 봇"
 
-#: src/pages/AccountSettingsOverlay.tsx
-msgid "Each email address found: about 80–160 credits"
-msgstr ""
-
 #: src/pages/recruiting/CrmHistory.tsx
 msgid "Earlier history"
 msgstr ""
@@ -2572,16 +2250,16 @@ msgstr ""
 msgid "Edit"
 msgstr ""
 
-#: src/pages/recruiting/RecruitingRoleTab.tsx
-msgid "Edit criteria"
-msgstr ""
-
 #: src/pages/BotContextMenu.tsx
 msgid "Edit Profile"
 msgstr "Bot 정보 수정"
 
 #: src/pages/recruiting/RecruitingRoleTab.tsx
-msgid "Edit search filters"
+msgid "Edit requirements"
+msgstr ""
+
+#: src/pages/recruiting/RecruitingRoleTab.tsx
+msgid "Edit where to look"
 msgstr ""
 
 #: src/pages/recruiting/DetailPanel.tsx
@@ -2684,14 +2362,6 @@ msgstr ""
 msgid "Ends {day}"
 msgstr ""
 
-#: src/pages/ExternalConversationSettings.tsx
-msgid "Engage when... Ignore..."
-msgstr ""
-
-#: src/pages/shell/bot-credentials.tsx
-msgid "Enter a username and password"
-msgstr ""
-
 #: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/Onboarding.tsx
 msgid "Enter a whole number from 1 to {MAX_MODEL_CONTEXT_WINDOW} for the context limit."
@@ -2731,7 +2401,6 @@ msgstr ""
 msgid "Events without usable start times"
 msgstr ""
 
-#: src/pages/ExternalConversationSettings.tsx
 #: src/pages/RoutineSchedule.tsx
 msgid "Every"
 msgstr "매"
@@ -2802,22 +2471,9 @@ msgstr ""
 msgid "Experience"
 msgstr ""
 
-#: src/components/AskDeadline.tsx
-msgid "Expired"
-msgstr ""
-
-#: src/components/AskDeadline.tsx
-msgid "Expires in {time}"
-msgstr ""
-
 #: src/pages/shell/bot-panel.tsx
 msgid "Export"
 msgstr "내보내기"
-
-#: src/pages/ExternalConversationSettings.tsx
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "External conversation"
-msgstr ""
 
 #: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/Onboarding.tsx
@@ -2911,17 +2567,9 @@ msgstr "<0>{0}</0>에서 로그인을 마치세요. 마지막 페이지가 열�
 msgid "Finishing MCP connection…"
 msgstr "MCP 연결을 마무리하는 중…"
 
-#: src/pages/AccountSettingsOverlay.tsx
-msgid "First 10 people for a role: about 10–25 credits"
-msgstr ""
-
 #: src/pages/recruiting/fieldLabels.ts
 msgid "Fit rationale"
 msgstr ""
-
-#: src/components/ApprovalRulesSettings.tsx
-msgid "Flag unexpected actions"
-msgstr "예상하지 못한 작업 표시"
 
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Follow-up email"
@@ -2974,6 +2622,10 @@ msgstr "Git 이벤트"
 msgid "Give feedback"
 msgstr ""
 
+#: src/pages/recruiting/RecruitingRoleTab.tsx
+msgid "Go back to the previous requirements"
+msgstr ""
+
 #: src/components/LiveWork.tsx
 msgid "Going over candidate records"
 msgstr ""
@@ -3014,10 +2666,6 @@ msgstr ""
 msgid "Grade reason"
 msgstr ""
 
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "Group"
-msgstr "그룹"
-
 #: src/pages/recruiting/RecruitingSupplementaryTab.tsx
 msgid "Group bot memory is not included"
 msgstr ""
@@ -3025,10 +2673,6 @@ msgstr ""
 #: src/pages/GroupPanel.tsx
 msgid "Group settings"
 msgstr "그룹 설정"
-
-#: src/pages/ExternalConversationSettings.tsx
-msgid "Group updates"
-msgstr ""
 
 #: src/pages/shell/dialogs.tsx
 msgid "Groups"
@@ -3038,40 +2682,17 @@ msgstr ""
 msgid "Guests and location are requests in the draft. Email recipients stay unchanged. No time is booked."
 msgstr ""
 
-#: src/pages/recruiting/RecruitingRoleTab.tsx
-msgid "Guide retrieval; qualification criteria stay unchanged."
-msgstr ""
-
 #: src/components/LiveWork.tsx
 msgid "Handing this to the role team"
-msgstr ""
-
-#: src/pages/recruiting/RecruitingRoleTab.tsx
-msgid "Hard"
-msgstr ""
-
-#: src/pages/recruiting/CandidateDetailDialog.tsx
-#: src/pages/recruiting/RecruitingRoleTab.tsx
-msgid "Hard criteria"
 msgstr ""
 
 #: src/pages/RoutineEditor.tsx
 msgid "header"
 msgstr "header"
 
-#: src/pages/shell/bot-credentials.tsx
-msgid "Header \"{header}\""
-msgstr ""
-
-#: src/pages/McpServersOverlay.tsx
 #: src/pages/PluginsOverlay.tsx
-#: src/pages/shell/bot-credentials.tsx
 msgid "Header name"
 msgstr "헤더 이름"
-
-#: src/pages/McpServersOverlay.tsx
-msgid "Header value"
-msgstr "헤더 값"
 
 #: src/pages/recruiting/fieldLabels.ts
 msgid "Headline"
@@ -3139,7 +2760,6 @@ msgstr ""
 msgid "hour"
 msgstr "시간"
 
-#: src/pages/ExternalConversationSettings.tsx
 #: src/pages/RoutineSchedule.tsx
 msgid "hours"
 msgstr "시간"
@@ -3152,6 +2772,10 @@ msgstr ""
 msgid "How often"
 msgstr "실행 주기"
 
+#: src/pages/recruiting/RecruitingRoleTab.tsx
+msgid "How to use this hint"
+msgstr ""
+
 #: src/pages/recruiting/CrmHistory.tsx
 msgid "Human-entered"
 msgstr ""
@@ -3163,10 +2787,6 @@ msgstr ""
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "If you heard that, voice is ready."
 msgstr "샘플이 들렸다면 음성 설정이 완료되었습니다."
-
-#: src/pages/ExternalConversationSettings.tsx
-msgid "Ignore"
-msgstr ""
 
 #: src/pages/PluginsOverlay.tsx
 msgid "Import OpenAPI JSON"
@@ -3216,10 +2836,6 @@ msgstr ""
 #: src/pages/recruiting/fieldLabels.ts
 msgid "Industry"
 msgstr ""
-
-#: src/pages/shell/bot-panel.tsx
-msgid "Inherit default"
-msgstr "기본 설정 사용"
 
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Initial email"
@@ -3306,11 +2922,6 @@ msgstr ""
 #: src/pages/recruiting/ActivityTab.tsx
 msgid "Introduced"
 msgstr ""
-
-#: src/pages/MemorySettingsOverlay.tsx
-#: src/pages/shell/bot-panel.tsx
-msgid "Isolated"
-msgstr "이 Bot만 사용"
 
 #: src/pages/Artifacts.tsx
 msgid "Isolated preview — no access to your account"
@@ -3404,10 +3015,6 @@ msgstr ""
 msgid "Latest messages"
 msgstr ""
 
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "Leave"
-msgstr "나가기"
-
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Light"
 msgstr "라이트"
@@ -3415,10 +3022,6 @@ msgstr "라이트"
 #: src/pages/RoutineEditor.tsx
 msgid "Linear issue"
 msgstr "Linear 이슈"
-
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "Link a chat app"
-msgstr "채팅 앱 연결"
 
 #: src/pages/recruiting/CandidatePresentation.tsx
 #: src/pages/recruiting/CrmHistory.tsx
@@ -3433,14 +3036,6 @@ msgstr ""
 
 #: src/pages/Artifacts.tsx
 msgid "List view"
-msgstr ""
-
-#: src/pages/ExternalConversationSettings.tsx
-msgid "Listen"
-msgstr ""
-
-#: src/pages/ExternalConversationSettings.tsx
-msgid "Listening"
 msgstr ""
 
 #: src/pages/Artifacts.tsx
@@ -3476,10 +3071,6 @@ msgstr ""
 msgid "Loading integrations…"
 msgstr "연동 목록을 불러오는 중…"
 
-#: src/pages/MemorySettingsOverlay.tsx
-msgid "Loading memory settings…"
-msgstr "기억 설정을 불러오는 중…"
-
 #: src/pages/ModelSettingsOverlay.tsx
 msgid "Loading model catalog…"
 msgstr "모델 목록을 불러오는 중…"
@@ -3514,11 +3105,8 @@ msgstr "음성 서비스를 불러오는 중…"
 
 #: src/pages/Artifacts.tsx
 #: src/pages/IntegrationSetup.tsx
-#: src/pages/McpServersOverlay.tsx
-#: src/pages/ModelBackupsSettings.tsx
 #: src/pages/Onboarding.tsx
 #: src/pages/PeerMessagesOverlay.tsx
-#: src/pages/recruiting/CandidateDetailDialog.tsx
 #: src/pages/recruiting/CandidateFeedback.tsx
 #: src/pages/recruiting/HomeDashboard.tsx
 #: src/pages/recruiting/RecruitingSummary.tsx
@@ -3577,10 +3165,6 @@ msgstr ""
 msgid "Low"
 msgstr "낮음"
 
-#: src/pages/shell/bot-credentials.tsx
-msgid "Lowercase letters, numbers, hyphens and underscores, starting with a letter."
-msgstr ""
-
 #: src/components/AskCard.tsx
 msgid "Mail"
 msgstr ""
@@ -3604,18 +3188,6 @@ msgstr ""
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Manage connections"
 msgstr ""
-
-#: src/pages/PluginsOverlay.tsx
-msgid "Manage MCP servers"
-msgstr "MCP 서버 관리"
-
-#: src/pages/AccountSettingsOverlay.tsx
-msgid "Manage messaging settings"
-msgstr "메시징 설정 관리"
-
-#: src/pages/MemorySettingsOverlay.tsx
-msgid "Manage the Space semantic memory provider."
-msgstr "작업공간에서 사용할 장기 기억 서비스를 관리합니다."
 
 #: src/pages/PluginsOverlay.tsx
 msgid "Manual"
@@ -3668,18 +3240,10 @@ msgstr ""
 msgid "Maximum images per request"
 msgstr "요청당 최대 이미지 수"
 
-#: src/pages/ModelBackupsSettings.tsx
-msgid "Maximum of 10 backup models."
-msgstr "백업 모델은 최대 10개까지 추가할 수 있습니다."
-
 #: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/Onboarding.tsx
 msgid "Maximum output tokens"
 msgstr "최대 출력 토큰 수"
-
-#: src/pages/McpServersOverlay.tsx
-msgid "MCP servers"
-msgstr "MCP 서버"
 
 #: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/Onboarding.tsx
@@ -3699,21 +3263,11 @@ msgid "Members (pick {GROUP_MEMBER_MIN}–{GROUP_MEMBER_MAX})"
 msgstr "참여 Bot ({GROUP_MEMBER_MIN}~{GROUP_MEMBER_MAX}개 선택)"
 
 #: src/pages/KnowledgeSection.tsx
-#: src/pages/MemorySettingsOverlay.tsx
-#: src/pages/SettingsOverlay.tsx
 msgid "Memory"
 msgstr "기억"
 
 #: src/pages/KnowledgeSection.tsx
 msgid "Memory changed. Close and reopen it before saving again."
-msgstr ""
-
-#: src/pages/shell/bot-panel.tsx
-msgid "Memory scope"
-msgstr "기억 사용 범위"
-
-#: src/pages/ExternalConversationSettings.tsx
-msgid "Mentions only"
 msgstr ""
 
 #: src/pages/recruiting/SourceDocuments.tsx
@@ -3734,11 +3288,6 @@ msgstr ""
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "Messages"
 msgstr ""
-
-#: src/pages/AccountSettingsOverlay.tsx
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "Messaging"
-msgstr "메시징"
 
 #: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/Onboarding.tsx
@@ -3821,14 +3370,6 @@ msgstr ""
 msgid "More sources"
 msgstr ""
 
-#: src/pages/ModelBackupsSettings.tsx
-msgid "Move {full} down"
-msgstr "{full} 아래로 이동"
-
-#: src/pages/ModelBackupsSettings.tsx
-msgid "Move {full} up"
-msgstr "{full} 위로 이동"
-
 #: src/pages/shell/dialogs.tsx
 msgid "Move them to your shared memory."
 msgstr "공용 기억으로 옮깁니다."
@@ -3841,9 +3382,20 @@ msgstr "섹션으로 이동"
 msgid "Multiple options"
 msgstr ""
 
+#: src/pages/recruiting/RecruitingRoleTab.tsx
+msgid "Must-have"
+msgstr ""
+
+#: src/pages/recruiting/RecruitingRoleTab.tsx
+msgid "Must-have or nice-to-have"
+msgstr ""
+
+#: src/pages/recruiting/RecruitingRoleTab.tsx
+msgid "Must-haves"
+msgstr ""
+
 #: src/pages/GroupPanel.tsx
 #: src/pages/RoutineEditor.tsx
-#: src/pages/shell/bot-credentials.tsx
 #: src/pages/shell/bot-panel.tsx
 #: src/pages/shell/dialogs.tsx
 msgid "Name"
@@ -3911,10 +3463,6 @@ msgstr "새 비밀번호"
 msgid "New role"
 msgstr ""
 
-#: src/pages/recruiting/CandidatePresentation.tsx
-msgid "New search"
-msgstr ""
-
 #: src/pages/BotContextMenu.tsx
 #: src/pages/shell/dialogs.tsx
 msgid "New section"
@@ -3935,10 +3483,6 @@ msgstr "새 스킬"
 #: src/pages/shell/dialogs.tsx
 msgid "New space"
 msgstr "새 스페이스"
-
-#: src/pages/Board.tsx
-msgid "New ticket"
-msgstr ""
 
 #: src/pages/recruiting/CrmHistory.tsx
 #: src/pages/recruiting/DetailPanel.tsx
@@ -3967,6 +3511,14 @@ msgstr ""
 msgid "Next page"
 msgstr ""
 
+#: src/pages/recruiting/RecruitingRoleTab.tsx
+msgid "Nice-to-have"
+msgstr ""
+
+#: src/pages/recruiting/RecruitingRoleTab.tsx
+msgid "Nice-to-haves"
+msgstr ""
+
 #: src/pages/recruiting/InterviewCalendar.tsx
 msgid "No activity in this date range."
 msgstr ""
@@ -3974,14 +3526,6 @@ msgstr ""
 #: src/pages/recruiting/ActivityTab.tsx
 msgid "No activity recorded in the available sources."
 msgstr ""
-
-#: src/pages/recruiting/RecruitingRoleTab.tsx
-msgid "No additional search filters"
-msgstr ""
-
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "No agent connections yet."
-msgstr "아직 Agent 연결이 없습니다."
 
 #: src/pages/PluginsOverlay.tsx
 msgid "No apps match your search."
@@ -4007,10 +3551,6 @@ msgstr ""
 msgid "No candidates yet"
 msgstr ""
 
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "No chat apps linked yet."
-msgstr "아직 연결된 채팅 앱이 없습니다."
-
 #: src/pages/BotContextMenu.tsx
 msgid "No client"
 msgstr ""
@@ -4025,10 +3565,6 @@ msgstr ""
 
 #: src/pages/recruiting/RecruitingRoutines.tsx
 msgid "No conversation yet."
-msgstr ""
-
-#: src/pages/shell/bot-credentials.tsx
-msgid "No credentials saved for this bot."
 msgstr ""
 
 #: src/pages/recruiting/SequenceTab.tsx
@@ -4051,10 +3587,6 @@ msgstr ""
 #: src/pages/recruiting/AccountRecruitingView.tsx
 msgid "No feedback yet."
 msgstr ""
-
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "No group chats yet."
-msgstr "아직 그룹 채팅이 없습니다."
 
 #: src/pages/recruiting/CrmHistory.tsx
 msgid "No Important records matched this filter."
@@ -4107,10 +3639,6 @@ msgstr "일치하는 모델 없음"
 #: src/pages/PluginsOverlay.tsx
 msgid "No MCP or API tool sources installed yet."
 msgstr "아직 추가된 MCP 또는 API 도구가 없습니다."
-
-#: src/pages/McpServersOverlay.tsx
-msgid "No MCP servers yet."
-msgstr "아직 연결된 MCP 서버가 없습니다."
 
 #: src/pages/PeerMessagesOverlay.tsx
 msgid "No messages with {peerBotName} yet."
@@ -4219,10 +3747,6 @@ msgstr ""
 msgid "No saved research"
 msgstr ""
 
-#: src/pages/recruiting/SourceDocuments.tsx
-msgid "No saved result rows"
-msgstr "저장된 결과 행 없음"
-
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "No saved results"
 msgstr ""
@@ -4263,14 +3787,6 @@ msgstr ""
 msgid "No supported future interval is recorded. Check availability before choosing a time."
 msgstr ""
 
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "No team conversations yet."
-msgstr ""
-
-#: src/pages/Board.tsx
-msgid "No tickets yet"
-msgstr ""
-
 #: src/pages/recruiting/InterviewCalendar.tsx
 msgid "No timed events in this date range."
 msgstr ""
@@ -4295,10 +3811,6 @@ msgstr "아직 없음"
 msgid "Not a fit"
 msgstr ""
 
-#: src/pages/recruiting/CandidatePresentation.tsx
-msgid "Not accepted"
-msgstr ""
-
 #: src/pages/PluginsOverlay.tsx
 msgid "Not available to this assistant"
 msgstr ""
@@ -4310,10 +3822,6 @@ msgstr ""
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Not checked yet"
 msgstr ""
-
-#: src/pages/ModelBackupsSettings.tsx
-msgid "Not connected"
-msgstr "연결되지 않음"
 
 #: src/pages/PluginsOverlay.tsx
 msgid "Not in the plugin catalog"
@@ -4364,6 +3872,10 @@ msgstr ""
 msgid "Notes for the email"
 msgstr ""
 
+#: src/pages/recruiting/RecruitingRoleTab.tsx
+msgid "Nothing beyond the requirements"
+msgstr ""
+
 #: src/components/ComputerUpdateProgress.tsx
 msgid "Nothing is still running"
 msgstr "실행 중인 작업 없음"
@@ -4397,17 +3909,9 @@ msgstr "이제 {0} 모델을 사용합니다."
 msgid "OAuth authorization was cancelled."
 msgstr "OAuth 인증이 취소되었습니다."
 
-#: src/pages/McpServersOverlay.tsx
-msgid "OAuth connected"
-msgstr "OAuth 연결됨"
-
 #: src/pages/McpOAuthCallback.tsx
 msgid "OAuth connection failed"
 msgstr "OAuth 연결 실패"
-
-#: src/pages/McpServersOverlay.tsx
-msgid "OAuth expired"
-msgstr ""
 
 #: src/pages/recruiting/SchedulingPlan.tsx
 #: src/pages/RecruitingCorrespondence.tsx
@@ -4442,10 +3946,6 @@ msgstr ""
 #: src/pages/RoutineSchedule.tsx
 msgid "on the 1st at {0}"
 msgstr "매월 1일 {0}에"
-
-#: src/pages/McpServersOverlay.tsx
-msgid "One tool per line. Empty means no tools."
-msgstr ""
 
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Online"
@@ -4504,6 +4004,11 @@ msgstr "메뉴 열기"
 msgid "Open original email"
 msgstr ""
 
+#: src/components/AskCard.tsx
+msgctxt "opens a new role"
+msgid "Open role"
+msgstr "포지션 열기"
+
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Open the conversation to review its history, or ask WeKruit to prepare drafts from saved candidate evidence."
 msgstr ""
@@ -4538,10 +4043,6 @@ msgstr ""
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Optional"
 msgstr "선택 사항"
-
-#: src/pages/McpServersOverlay.tsx
-msgid "Optional header value"
-msgstr "선택 사항인 헤더 값"
 
 #: src/pages/ModelSettingsOverlay.tsx
 msgid "Or connect an API key"
@@ -4585,16 +4086,6 @@ msgstr ""
 msgid "Outcome unknown"
 msgstr ""
 
-#: src/pages/recruiting/CandidatePresentation.tsx
-#: src/pages/recruiting/RecruitingSupplementaryTab.tsx
-#: src/pages/recruiting/SourceDocuments.tsx
-msgid "Outdated"
-msgstr ""
-
-#: src/pages/recruiting/RecruitingSupplementaryTab.tsx
-msgid "Output"
-msgstr ""
-
 #: src/pages/recruiting/DetailPanel.tsx
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Outreach"
@@ -4623,10 +4114,6 @@ msgstr ""
 msgid "Overview"
 msgstr ""
 
-#: src/pages/Board.tsx
-msgid "Owner"
-msgstr ""
-
 #: src/pages/RoutineEditor.tsx
 msgid "PagerDuty incident"
 msgstr "PagerDuty 인시던트"
@@ -4641,7 +4128,6 @@ msgstr ""
 
 #: src/components/AskCard.tsx
 #: src/pages/AccountSettingsOverlay.tsx
-#: src/pages/shell/bot-credentials.tsx
 msgid "Password"
 msgstr "비밀번호"
 
@@ -4689,6 +4175,10 @@ msgstr ""
 
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Pending usage"
+msgstr ""
+
+#: src/pages/recruiting/RecruitingRoleTab.tsx
+msgid "People already found keep their grades. Ask Kruit if you want them re-checked."
 msgstr ""
 
 #: src/pages/recruiting/CandidatePresentation.tsx
@@ -4756,14 +4246,8 @@ msgstr ""
 msgid "Preferences"
 msgstr ""
 
-#: src/pages/recruiting/RecruitingRoleTab.tsx
 #: src/pages/recruiting/RecruitingSummary.tsx
 msgid "Preferred"
-msgstr ""
-
-#: src/pages/recruiting/CandidateDetailDialog.tsx
-#: src/pages/recruiting/RecruitingRoleTab.tsx
-msgid "Preferred criteria"
 msgstr ""
 
 #. placeholder {0}: live?.name
@@ -4781,10 +4265,6 @@ msgstr ""
 
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Prepare personalized first email drafts and follow-up sequences for the selected candidates in this role, using their saved evidence. Keep missing contact details unknown. Save the drafts here. Don't send anything or enroll anyone in a campaign."
-msgstr ""
-
-#: src/pages/recruiting/CandidatePresentation.tsx
-msgid "Prepared"
 msgstr ""
 
 #: src/components/LiveWork.tsx
@@ -4826,11 +4306,6 @@ msgstr ""
 
 #: src/pages/recruiting/CrmHistory.tsx
 msgid "Primary pipeline campaign"
-msgstr ""
-
-#: src/pages/Board.tsx
-#: src/pages/recruiting/RecruitingRoleTab.tsx
-msgid "Priority"
 msgstr ""
 
 #: src/pages/recruiting/SequenceTab.tsx
@@ -4876,7 +4351,6 @@ msgstr ""
 msgid "Propose times by email"
 msgstr ""
 
-#: src/pages/MemorySettingsOverlay.tsx
 #: src/pages/Onboarding.tsx
 msgid "Provider"
 msgstr "서비스"
@@ -4901,14 +4375,6 @@ msgstr "서비스"
 #: src/pages/ActivityList.tsx
 msgid "Queued"
 msgstr "대기 중"
-
-#: src/pages/recruiting/SourceDocuments.tsx
-msgid "Raw search results"
-msgstr "원본 검색 결과"
-
-#: src/pages/recruiting/SourceDocuments.tsx
-msgid "Raw value"
-msgstr ""
 
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Read original conversation"
@@ -4956,10 +4422,6 @@ msgstr "추론 강도"
 msgid "Recalling your preferences"
 msgstr ""
 
-#: src/pages/recruiting/RecruitingSupplementaryTab.tsx
-msgid "Receipt"
-msgstr ""
-
 #: src/pages/ActivityList.tsx
 msgid "Recent"
 msgstr "최근"
@@ -4991,10 +4453,6 @@ msgstr ""
 #: src/pages/recruiting/AccountRecruitingView.tsx
 msgid "Reconnect Gmail"
 msgstr ""
-
-#: src/pages/McpServersOverlay.tsx
-msgid "Reconnect OAuth"
-msgstr "OAuth 다시 연결"
 
 #: src/components/ComputerUpdateProgress.tsx
 msgid "Reconnecting"
@@ -5075,15 +4533,9 @@ msgstr ""
 msgid "Release interrupted computer?"
 msgstr ""
 
-#: src/pages/AccountSettingsOverlay.tsx
-msgid "Remaining"
-msgstr ""
-
 #: src/components/ApprovalRulesSettings.tsx
-#: src/pages/ModelBackupsSettings.tsx
 #: src/pages/PluginsOverlay.tsx
 #: src/pages/ScratchpadSection.tsx
-#: src/pages/shell/bot-credentials.tsx
 msgid "Remove"
 msgstr "삭제"
 
@@ -5092,24 +4544,16 @@ msgstr "삭제"
 msgid "Remove {0}"
 msgstr "{0} 삭제"
 
-#: src/pages/ModelBackupsSettings.tsx
-msgid "Remove {full}"
-msgstr "{full} 삭제"
-
 #: src/pages/recruiting/CandidatePresentation.tsx
 msgid "Remove {name} from shortlist"
 msgstr ""
 
-#: src/pages/shell/bot-credentials.tsx
-msgid "Remove {secretName}? This bot will no longer be able to use it."
+#: src/pages/RoutineEditor.tsx
+msgid "Remove Git event"
 msgstr ""
 
 #: src/pages/recruiting/RecruitingRoleTab.tsx
-msgid "Remove filter"
-msgstr ""
-
-#: src/pages/RoutineEditor.tsx
-msgid "Remove Git event"
+msgid "Remove hint"
 msgstr ""
 
 #: src/pages/RoutineEditor.tsx
@@ -5166,14 +4610,6 @@ msgstr "API 키 교체"
 msgid "Replace key"
 msgstr "키 교체"
 
-#: src/pages/shell/bot-credentials.tsx
-msgid "Replace value"
-msgstr ""
-
-#: src/pages/recruiting/CandidatePresentation.tsx
-msgid "Replaced"
-msgstr ""
-
 #: src/pages/recruiting/HomeDashboard.tsx
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "Replied"
@@ -5193,10 +4629,6 @@ msgstr ""
 
 #: src/pages/recruiting/InterviewTab.tsx
 msgid "Reply outcomes"
-msgstr ""
-
-#: src/pages/recruiting/RecruitingSupplementaryTab.tsx
-msgid "Request"
 msgstr ""
 
 #: src/pages/recruiting/SchedulingPlan.tsx
@@ -5232,6 +4664,11 @@ msgstr ""
 
 #: src/pages/recruiting/RecruitingSummary.tsx
 msgid "Required"
+msgstr ""
+
+#. placeholder {0}: index + 1
+#: src/pages/recruiting/RecruitingRoleTab.tsx
+msgid "Requirement {0}"
 msgstr ""
 
 #: src/pages/recruiting/SequenceTab.tsx
@@ -5299,7 +4736,6 @@ msgstr ""
 msgid "Resume ready"
 msgstr ""
 
-#: src/pages/ModelBackupsSettings.tsx
 #: src/pages/PluginsOverlay.tsx
 #: src/pages/recruiting/CandidateFeedback.tsx
 msgid "Retry"
@@ -5415,10 +4851,6 @@ msgstr ""
 msgid "Revision {0}"
 msgstr ""
 
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "Revoke"
-msgstr "연결 해제"
-
 #: src/pages/recruiting/fieldLabels.ts
 msgid "Risks"
 msgstr ""
@@ -5428,11 +4860,9 @@ msgid "Robot"
 msgstr "로봇"
 
 #: src/pages/recruiting/AccountRecruitingView.tsx
-#: src/pages/recruiting/CandidateDetailDialog.tsx
 #: src/pages/recruiting/CrmHistory.tsx
 #: src/pages/recruiting/RecruitingLegacyResults.tsx
 #: src/pages/recruiting/SequenceTab.tsx
-#: src/pages/recruiting/SourceDocuments.tsx
 msgid "Role"
 msgstr ""
 
@@ -5494,10 +4924,6 @@ msgstr ""
 
 #: src/pages/recruiting/DetailPanel.tsx
 msgid "Roles"
-msgstr ""
-
-#: src/pages/ExternalConversationSettings.tsx
-msgid "Room guidance"
 msgstr ""
 
 #: src/pages/RoutineEditor.tsx
@@ -5591,11 +5017,8 @@ msgid "Salary range"
 msgstr ""
 
 #: src/components/AskCard.tsx
-#: src/pages/Board.tsx
-#: src/pages/ExternalConversationSettings.tsx
 #: src/pages/GroupPanel.tsx
 #: src/pages/KnowledgeSection.tsx
-#: src/pages/McpServersOverlay.tsx
 #: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/recruiting/RecruitingRoleTab.tsx
 #: src/pages/RoutineEditor.tsx
@@ -5603,14 +5026,6 @@ msgstr ""
 #: src/pages/shell/dialogs.tsx
 msgid "Save"
 msgstr "저장"
-
-#: src/pages/ModelBackupsSettings.tsx
-msgid "Save backups"
-msgstr "백업 모델 저장"
-
-#: src/pages/shell/bot-credentials.tsx
-msgid "Save credential"
-msgstr ""
 
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Save draft"
@@ -5620,16 +5035,11 @@ msgstr ""
 msgid "Save limits"
 msgstr ""
 
-#: src/pages/shell/bot-credentials.tsx
-msgid "Save new value"
-msgstr ""
-
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Save plan"
 msgstr ""
 
 #: src/components/AskCard.tsx
-#: src/pages/ExternalConversationSettings.tsx
 msgid "Saved"
 msgstr "저장됨"
 
@@ -5747,18 +5157,12 @@ msgstr ""
 msgid "Saving your workspace"
 msgstr ""
 
-#: src/pages/ExternalConversationSettings.tsx
-msgid "Saving..."
-msgstr ""
-
 #: src/components/AskCard.tsx
 #: src/pages/GroupPanel.tsx
-#: src/pages/ModelBackupsSettings.tsx
 #: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/recruiting/SchedulingPlan.tsx
 #: src/pages/RecruitingCorrespondence.tsx
 #: src/pages/RoutineEditor.tsx
-#: src/pages/shell/bot-credentials.tsx
 #: src/pages/shell/dialogs.tsx
 msgid "Saving…"
 msgstr "저장 중…"
@@ -5794,10 +5198,6 @@ msgstr ""
 msgid "Scheduling mode"
 msgstr ""
 
-#: src/pages/McpServersOverlay.tsx
-msgid "Scopes"
-msgstr ""
-
 #: src/pages/recruiting/CandidatePresentation.tsx
 msgid "Score / tier not returned"
 msgstr ""
@@ -5815,11 +5215,6 @@ msgstr ""
 #: src/pages/recruiting/CrmHistory.tsx
 msgid "Search"
 msgstr "검색"
-
-#. placeholder {0}: index + 1
-#: src/pages/recruiting/RecruitingSupplementaryTab.tsx
-msgid "Search {0}"
-msgstr ""
 
 #: src/pages/ActivityList.tsx
 msgid "Search activity"
@@ -5854,24 +5249,12 @@ msgid "Search Criteria"
 msgstr ""
 
 #: src/pages/recruiting/RecruitingRoleTab.tsx
-msgid "Search filter"
+msgid "Search hint"
 msgstr ""
 
 #. placeholder {0}: index + 1
 #: src/pages/recruiting/RecruitingRoleTab.tsx
-msgid "Search filter {0}"
-msgstr ""
-
-#: src/pages/recruiting/RecruitingRoleTab.tsx
-msgid "Search filter mode"
-msgstr ""
-
-#: src/pages/recruiting/RecruitingRoleTab.tsx
-msgid "Search filters"
-msgstr ""
-
-#: src/pages/recruiting/CandidatePresentation.tsx
-msgid "Search follow-up"
+msgid "Search hint {0}"
 msgstr ""
 
 #: src/pages/RecruitingCorrespondence.tsx
@@ -5902,11 +5285,6 @@ msgstr ""
 msgid "Search sequences…"
 msgstr ""
 
-#. placeholder {0}: index + 1
-#: src/pages/recruiting/CandidatePresentation.tsx
-msgid "Search update {0}"
-msgstr ""
-
 #. placeholder {0}: filters.query.trim()
 #: src/pages/ActivityList.tsx
 msgid "Search: {0}"
@@ -5924,10 +5302,6 @@ msgstr ""
 #: src/pages/SpaceSearch.tsx
 msgid "Searching…"
 msgstr "검색 중…"
-
-#: src/pages/ModelBackupsSettings.tsx
-msgid "Select a connected model"
-msgstr "연결된 모델 선택"
 
 #: src/pages/recruiting/CrmHistory.tsx
 msgid "Select a contact to read their stored details."
@@ -5960,10 +5334,6 @@ msgstr ""
 #: src/pages/recruiting/fieldLabels.ts
 msgid "Selection basis"
 msgstr ""
-
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "Send <0>{linkCode}</0> to the line from your chat app within 10 minutes. You'll get a confirmation reply once linked."
-msgstr "10분 안에 채팅 앱에서 연결할 회선으로 <0>{linkCode}</0>를 보내세요. 연결되면 확인 답장을 받습니다."
 
 #: src/components/AskCard.tsx
 msgid "Send answer"
@@ -6054,11 +5424,6 @@ msgstr ""
 msgid "Server integrations"
 msgstr ""
 
-#: src/pages/McpServersOverlay.tsx
-msgid "Server name"
-msgstr "서버 이름"
-
-#: src/pages/McpServersOverlay.tsx
 #: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/Onboarding.tsx
 msgid "Server URL"
@@ -6072,7 +5437,6 @@ msgstr ""
 msgid "Setting up a routine"
 msgstr ""
 
-#: src/pages/MessagingSettingsOverlay.tsx
 #: src/pages/SettingsOverlay.tsx
 msgid "Settings"
 msgstr "설정"
@@ -6088,11 +5452,6 @@ msgstr ""
 #: src/pages/RoutineEditor.tsx
 msgid "Share with my team"
 msgstr ""
-
-#: src/pages/MemorySettingsOverlay.tsx
-#: src/pages/shell/bot-panel.tsx
-msgid "Shared"
-msgstr "함께 사용"
 
 #: src/pages/RoutineList.tsx
 msgid "Shared by your team"
@@ -6194,10 +5553,6 @@ msgstr "가입하기"
 msgid "Single time"
 msgstr ""
 
-#: src/pages/shell/bot-credentials.tsx
-msgid "Site"
-msgstr ""
-
 #: src/pages/recruiting/DetailPanel.tsx
 msgid "Skills"
 msgstr ""
@@ -6263,27 +5618,14 @@ msgstr ""
 msgid "Source unavailable"
 msgstr ""
 
-#: src/pages/recruiting/CandidateDetailDialog.tsx
 #: src/pages/recruiting/RecruitingRoleTab.tsx
 #: src/pages/recruiting/RecruitingSupplementaryTab.tsx
 msgid "Sources"
 msgstr ""
 
-#: src/pages/ModelBackupsSettings.tsx
-msgid "Space changed. Reopen Models to load its backup list."
-msgstr "공간이 변경되었습니다. 백업 목록을 불러오려면 모델 설정을 다시 여세요."
-
-#: src/pages/ModelBackupsSettings.tsx
-msgid "Space changed. Reopen Models to save its backup list."
-msgstr "공간이 변경되었습니다. 백업 목록을 저장하려면 모델 설정을 다시 여세요."
-
 #: src/pages/shell/bot-panel.tsx
 msgid "Space default"
 msgstr "스페이스 기본값"
-
-#: src/pages/McpServersOverlay.tsx
-msgid "Space-separated scopes"
-msgstr ""
 
 #: src/pages/shell/dialogs.tsx
 msgid "Spaces"
@@ -6340,7 +5682,6 @@ msgid "Starting…"
 msgstr "시작하는 중…"
 
 #: src/pages/ActivityList.tsx
-#: src/pages/Board.tsx
 #: src/pages/recruiting/InterviewTab.tsx
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "Status"
@@ -6352,6 +5693,10 @@ msgstr ""
 
 #: src/pages/recruiting/InterviewCalendar.tsx
 msgid "Status not recorded"
+msgstr ""
+
+#: src/pages/recruiting/RecruitingRoleTab.tsx
+msgid "Steers the search only; the requirements stay the same."
 msgstr ""
 
 #: src/pages/RecruitingCorrespondence.tsx
@@ -6396,10 +5741,6 @@ msgstr ""
 msgid "Stopped"
 msgstr ""
 
-#: src/pages/McpServersOverlay.tsx
-msgid "Stored encrypted"
-msgstr "암호화해 저장"
-
 #: src/pages/ModelSettingsOverlay.tsx
 msgid "Stored securely. Never shown here."
 msgstr "안전하게 저장됩니다. 이 화면에 표시되지 않습니다."
@@ -6420,14 +5761,6 @@ msgstr ""
 #: src/pages/Onboarding.tsx
 msgid "Submit"
 msgstr "확인"
-
-#: src/pages/recruiting/CandidatePresentation.tsx
-msgid "Submitted"
-msgstr ""
-
-#: src/pages/recruiting/CandidatePresentation.tsx
-msgid "Submitting"
-msgstr ""
 
 #: src/pages/Paywall.tsx
 msgid "Subscribe"
@@ -6480,10 +5813,6 @@ msgstr ""
 msgid "Team"
 msgstr "팀 공용"
 
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "Team conversations"
-msgstr ""
-
 #: src/pages/RoutineEditor.tsx
 #: src/pages/RoutineList.tsx
 msgid "Teams message"
@@ -6513,10 +5842,6 @@ msgstr ""
 msgid "The selected calendar event type supplies the location. Guest additions require a separate review after booking."
 msgstr ""
 
-#: src/pages/MemorySettingsOverlay.tsx
-msgid "The selected memory provider is not available in this build."
-msgstr "선택한 기억 서비스는 현재 빌드에서 사용할 수 없습니다."
-
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "There may be more replies. Check inbox to load them."
 msgstr ""
@@ -6535,10 +5860,6 @@ msgstr ""
 
 #: src/pages/recruiting/InterviewTab.tsx
 msgid "These replies are not linked to a specific calendar event."
-msgstr ""
-
-#: src/pages/shell/bot-credentials.tsx
-msgid "These saved settings can't be read. Remove it and add it again."
 msgstr ""
 
 #: src/pages/ModelSettingsOverlay.tsx
@@ -6590,6 +5911,10 @@ msgstr "모든 메시지를 영구적으로 삭제하고 진행 중인 작업을
 msgid "This removes the connection from every space."
 msgstr ""
 
+#: src/pages/recruiting/RecruitingRoleTab.tsx
+msgid "This requirement changed while you were editing. Your edit is kept: save again to use it, or cancel to see the latest version."
+msgstr ""
+
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "This result cannot be displayed yet"
 msgstr ""
@@ -6601,14 +5926,6 @@ msgstr ""
 #: src/pages/shell/message-cards.tsx
 msgid "This server cannot be assigned without a bot."
 msgstr "연결할 Bot이 없어 이 서버를 배정할 수 없습니다."
-
-#: src/pages/McpServersOverlay.tsx
-msgid "This server did not request browser authorization."
-msgstr "이 서버는 브라우저 인증을 요청하지 않았습니다."
-
-#: src/pages/McpServersOverlay.tsx
-msgid "This server is already connected. Disconnect it first to authorize again."
-msgstr "이 서버는 이미 연결되어 있습니다. 다시 인증하려면 먼저 연결을 해제하세요."
 
 #: src/pages/ModelSettingsOverlay.tsx
 msgid "This subscription sign-in is not available in WeKruit Headhunter yet. Use a deployment credential or choose another provider."
@@ -6642,7 +5959,6 @@ msgstr "실행 시각"
 msgid "Timing not set"
 msgstr ""
 
-#: src/pages/Board.tsx
 #: src/pages/recruiting/RecruitingLegacyResults.tsx
 #: src/pages/shell/bot-panel.tsx
 msgid "Title"
@@ -6662,10 +5978,6 @@ msgstr ""
 msgid "Today"
 msgstr "오늘"
 
-#: src/pages/McpServersOverlay.tsx
-msgid "Tool access"
-msgstr ""
-
 #: src/components/ApprovalRulesSettings.tsx
 msgid "Tool name"
 msgstr ""
@@ -6680,10 +5992,6 @@ msgstr ""
 
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "Total"
-msgstr ""
-
-#: src/pages/ExternalConversationSettings.tsx
-msgid "Treat like a person"
 msgstr ""
 
 #: src/pages/recruiting/SchedulingPlan.tsx
@@ -6707,10 +6015,6 @@ msgstr ""
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Try again"
 msgstr "다시 시도"
-
-#: src/pages/shell/bot-credentials.tsx
-msgid "Type"
-msgstr ""
 
 #: src/components/AskCard.tsx
 msgid "Type your answer"
@@ -6747,14 +6051,9 @@ msgstr ""
 msgid "Unknown tool"
 msgstr ""
 
-#: src/pages/MessagingSettingsOverlay.tsx
-msgid "Unlink"
-msgstr "연결 해제"
-
 #: src/pages/recruiting/CandidateDetailDialog.tsx
 #: src/pages/recruiting/CandidatePresentation.tsx
 #: src/pages/recruiting/RecruitingLegacyResults.tsx
-#: src/pages/recruiting/RecruitingSupplementaryTab.tsx
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Unnamed candidate"
 msgstr ""
@@ -6788,10 +6087,6 @@ msgstr ""
 msgid "Updated"
 msgstr "업데이트됨"
 
-#: src/pages/shell/bot-credentials.tsx
-msgid "Updated {updated}"
-msgstr ""
-
 #: src/pages/SettingsOverlay.tsx
 msgid "Updates"
 msgstr "업데이트"
@@ -6821,10 +6116,6 @@ msgstr "{hostLabel} 사용"
 #: src/pages/Onboarding.tsx
 msgid "Use a found model"
 msgstr "찾은 모델 중에서 선택"
-
-#: src/pages/ExternalConversationSettings.tsx
-msgid "Use default guidance"
-msgstr ""
 
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Use the connected service to check this role. Saved results will appear here when the agent finishes."
@@ -6863,7 +6154,6 @@ msgid "User memory"
 msgstr ""
 
 #: src/components/AskCard.tsx
-#: src/pages/shell/bot-credentials.tsx
 msgid "Username"
 msgstr ""
 
@@ -6874,14 +6164,6 @@ msgstr "이 서버의 자체 {hostCredentialSource} 자격 증명으로 {selecte
 #: src/components/LiveWork.tsx
 msgid "Using a connected app"
 msgstr ""
-
-#: src/pages/shell/bot-credentials.tsx
-msgid "Value"
-msgstr ""
-
-#: src/pages/shell/bot-credentials.tsx
-msgid "Values are encrypted and never shown again."
-msgstr "값은 암호화되며 다시 표시되지 않습니다."
 
 #: src/pages/PluginsOverlay.tsx
 msgid "Verify and add"
@@ -6895,11 +6177,7 @@ msgstr "확인 중…"
 msgid "Version"
 msgstr ""
 
-#. placeholder {0}: assessment.version
-#. placeholder {0}: selected.roleRevision.revision
 #. placeholder {0}: workspace.revision.revision
-#: src/pages/recruiting/CandidateDetailDialog.tsx
-#: src/pages/recruiting/CandidatePresentation.tsx
 #: src/pages/recruiting/RecruitingRoleTab.tsx
 msgid "Version {0}"
 msgstr ""
@@ -6959,10 +6237,6 @@ msgstr ""
 msgid "Waiting…"
 msgstr "기다리는 중…"
 
-#: src/components/AskCard.tsx
-msgid "We can't continue without your answer."
-msgstr ""
-
 #: src/pages/Paywall.tsx
 msgid "Web, desktop and mobile apps"
 msgstr ""
@@ -6973,10 +6247,6 @@ msgstr "웹훅"
 
 #: src/pages/recruiting/DetailPanel.tsx
 msgid "Website"
-msgstr ""
-
-#: src/pages/shell/bot-credentials.tsx
-msgid "Website login"
 msgstr ""
 
 #. placeholder {0}: week.count
@@ -6992,10 +6262,6 @@ msgstr "주중"
 #: src/pages/shell/dialogs.tsx
 msgid "What about its memories?"
 msgstr "이 Bot의 기억은 어떻게 할까요?"
-
-#: src/pages/AccountSettingsOverlay.tsx
-msgid "What credits buy"
-msgstr ""
 
 #: src/pages/shell/message-cards.tsx
 msgid "What do you want me on first?"
@@ -7031,6 +6297,10 @@ msgstr "실행 시간"
 #: src/pages/HostComputerPrompt.tsx
 msgid "Where should bots run?"
 msgstr "Bot을 어디에서 실행할까요?"
+
+#: src/pages/recruiting/RecruitingRoleTab.tsx
+msgid "Where to look"
+msgstr ""
 
 #: src/pages/GroupPanel.tsx
 msgid "Who are you looking for?"

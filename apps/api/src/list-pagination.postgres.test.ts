@@ -123,23 +123,12 @@ suite("contacts HTTP RPC with 1000 synthetic candidates (local PostgreSQL)", () 
         allowedTools: ["get_enrichment_results"],
       },
     });
-    const task = await prisma.task.create({
-      data: {
-        spaceId: actor.spaceId,
-        userId: actor.userId,
-        botId,
-        threadId,
-        prompt: "Synthetic saved result",
-        status: "completed",
-      },
-    });
     const run = await prisma.run.create({
       data: {
         spaceId: actor.spaceId,
         userId: actor.userId,
         botId,
         threadId,
-        taskId: task.id,
         status: "completed",
         trigger: "message",
       },

@@ -7,22 +7,19 @@ import {
   messagingDeliverJob,
   recruitingCandidateProfilesJob,
   routineWakeupJob,
-  runContinueJob,
+  sessionDriveJob,
 } from "@rakazo/adapter-kit";
-import type { MessageBlock } from "@rakazo/contracts";
-import { stuckWorkStatusMessages } from "@rakazo/core";
 import type { Pool, PrismaClient, ThreadEvents } from "@rakazo/db";
 import { Prisma } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import type { PoolClient } from "pg";
-import { returnBotMessageOutcome } from "./bot-messages.js";
+import { CHILD_JOB_WINDOW_MS, returnChildJobs } from "./child-jobs.js";
 import { scheduleComputerControlExpiry } from "./computer-control.js";
-import { watchOpenStages } from "./group-handoff.js";
 import { rearmRecruitingAgentRunWaits } from "./recruiting-agent-run-wait.js";
+import { offerAccountMailboxCheckins } from "./candidate-mail-scan.js";
 import { RECRUITING_CHECKIN_INTERVAL_MS, sweepRecruitingCheckins } from "./recruiting-checkin.js";
 import { reconcileRecruitingQuestions } from "./recruiting-question-nudge.js";
 import { reconcileStuckWork } from "./stuck-work.js";
-import { isUserProgressClientNonce } from "./user-progress.js";
 
 const DEFAULT_INTERVAL_MS = 30_000;
 const DEFAULT_BATCH_SIZE = 100;
@@ -31,9 +28,10 @@ const DEFAULT_BATCH_SIZE = 100;
 const PROFILE_RECENT_MS = 60 * 60_000;
 const ROUTINE_LOOKAHEAD_MS = 60_000;
 const CONTROL_LOOKAHEAD_MS = 60_000;
-const STAGE_WATCH_SCAN_MS = 60_000;
 /** Searches still running at the provider get their follow-up re-armed this often. */
 const SEARCH_WAIT_REARM_MS = 2 * 60_000;
+/** A child job's end is first left to its run's own hook; the sweep picks up one it missed. */
+const CHILD_JOB_HOOK_GRACE_MS = 2 * 60_000;
 // Two keys give Rakazo's lock a namespace without relying on a hash that might collide
 // with an application using the one-key advisory-lock API.
 const RECONCILIATION_LOCK_NAMESPACE = 1_380_019_075;
@@ -145,8 +143,6 @@ export function createJobReconciler(
     jobs: JobPublisher;
     events?: ThreadEvents;
     notifications?: NotificationProvider;
-    /** Account email is configured, so long stages may offer an email when they finish. */
-    completionEmail?: boolean;
     /** Emails the recruiter once when a card has waited on them (recruiting-question-nudge). */
     email?: TransactionalEmailProvider;
     webOrigin?: string;
@@ -162,13 +158,11 @@ export function createJobReconciler(
   let reconciling: Promise<void> | undefined;
   let stuckCursor: Cursor | undefined;
   let questionCursor: Cursor | undefined;
-  let runCursor: Cursor | undefined;
   let routineCursor: Cursor | undefined;
   let controlCursor: ControlCursor | undefined;
   let profileCursor: Cursor | undefined;
   let profileSweptAt: Date | undefined;
   let controlScanDeadline: Date | undefined;
-  let stagesWatchedAt = 0;
   let searchWaitsArmedAt = 0;
   let checkinsOfferedAt = 0;
   // Set on stop: an in-flight pass ends at its next step instead of querying a closing pool.
@@ -244,27 +238,9 @@ export function createJobReconciler(
       if (now.getTime() - checkinsOfferedAt >= RECRUITING_CHECKIN_INTERVAL_MS) {
         checkinsOfferedAt = now.getTime();
         try {
-          await sweepRecruitingCheckins({ prisma: deps.prisma, jobs: deps.jobs, now, batchSize });
+          await Promise.all([sweepRecruitingCheckins({ prisma: deps.prisma, jobs: deps.jobs, now, batchSize }), offerAccountMailboxCheckins(deps.prisma,deps.jobs)]);
         } catch (error) {
           getLogger().error("reply check-in sweep", error);
-        }
-      }
-      if (stopped) return;
-      if (deps.events && now.getTime() - stagesWatchedAt >= STAGE_WATCH_SCAN_MS) {
-        stagesWatchedAt = now.getTime();
-        try {
-          await watchOpenStages(
-            {
-              prisma: deps.prisma,
-              jobs: deps.jobs,
-              events: deps.events,
-              completionEmail: deps.completionEmail,
-            },
-            now,
-            batchSize,
-          );
-        } catch (error) {
-          getLogger().error("stage watch", error);
         }
       }
       if (stopped) return;
@@ -283,14 +259,6 @@ export function createJobReconciler(
       }
       if (stopped) return;
       controlScanDeadline ??= new Date(now.getTime() + CONTROL_LOOKAHEAD_MS);
-      const runCursorFilter = runCursor
-        ? {
-            OR: [
-              { updatedAt: { gt: runCursor.at } },
-              { updatedAt: runCursor.at, id: { gt: runCursor.id } },
-            ],
-          }
-        : undefined;
       const routineCursorFilter = routineCursor
         ? {
             OR: [
@@ -313,26 +281,7 @@ export function createJobReconciler(
             }
           : { controlLeaseExpiresAt: null, id: { gt: controlCursor.id } }
         : undefined;
-      const [runs, routines, controls, dueOutbound, unmirroredMessagingRuns] = await Promise.all([
-        deps.prisma.run.findMany({
-          where: {
-            AND: [
-              {
-                OR: [
-                  { status: "queued" },
-                  {
-                    status: { in: ["leased", "running"] },
-                    leaseExpiresAt: { lte: now },
-                  },
-                ],
-              },
-              ...(runCursorFilter ? [runCursorFilter] : []),
-            ],
-          },
-          orderBy: [{ updatedAt: "asc" }, { id: "asc" }],
-          take: batchSize,
-          select: { id: true, updatedAt: true, status: true },
-        }),
+      const [routines, controls, dueOutbound, unmirroredMessagingRuns] = await Promise.all([
         deps.prisma.routine.findMany({
           where: {
             AND: [
@@ -390,85 +339,51 @@ export function createJobReconciler(
 
       const events = deps.events;
       if (events) {
-        const outcomes = await deps.prisma.run.findMany({
+        // A child job's end is returned by the hook after its run (child-jobs.ts); a job whose
+        // hook never ran (its worker died) is handed to the same return path here, once.
+        const open = await deps.prisma.childJob.findMany({
           where: {
-            trigger: "bot_message",
-            botOutcomeReturnedAt: null,
-            OR: [
-              { status: { in: ["completed", "failed"] } },
-              { status: "cancelled", error: { in: [...stuckWorkStatusMessages()] } },
-            ],
+            endedAt: null,
+            createdAt: {
+              gte: new Date(now.getTime() - CHILD_JOB_WINDOW_MS),
+              lte: new Date(now.getTime() - CHILD_JOB_HOOK_GRACE_MS),
+            },
           },
-          orderBy: [{ updatedAt: "asc" }, { id: "asc" }],
+          distinct: ["childThreadId"],
+          orderBy: [{ childThreadId: "asc" }],
           take: batchSize,
-          select: {
-            id: true,
-            spaceId: true,
-            threadId: true,
-            botId: true,
-            userId: true,
-            sourceMessageId: true,
-            status: true,
-            error: true,
-            stopKind: true,
-            bot: { select: { name: true } },
-          },
+          select: { childThreadId: true },
         });
         await Promise.all(
-          outcomes.map(async (run) => {
-            const stuckCancel = run.status === "cancelled";
-            const transcript =
-              run.status === "failed" || stuckCancel
-                ? { text: "", progressOnly: false }
-                : await botRunOutcomeText(deps.prisma, run.id);
-            const text = stuckCancel
-              ? (run.error ?? "")
-              : run.status === "failed"
-                ? `Could not complete the delegated request: ${run.error ?? "unknown error"}`
-                : transcript.text ||
-                  "The delegated bot completed its turn without a written summary.";
-            const loopGuardStop = run.stopKind === "loop_guard";
-            // Same stable delivery key as the executor path (auto-outcome:<runId>), so a
-            // concurrent or earlier return is replayed instead of double-posted. Progress-only
-            // transcripts (all mid-turn user-progress messages) return as status.
-            const intent =
-              run.status === "failed" ||
-              stuckCancel ||
-              !transcript.text.trim() ||
-              transcript.progressOnly
-                ? "status"
-                : ("result" as const);
-            const returned = await returnBotMessageOutcome(
+          open.map((job) =>
+            returnChildJobs(
               { prisma: deps.prisma, jobs: deps.jobs, events },
-              run,
-              { id: run.botId, name: run.bot.name },
-              text,
-              intent,
-              { forceUnread: run.status === "failed" || stuckCancel || loopGuardStop },
-            ).catch((error) => {
-              getLogger().error("bot message outcome reconciliation", error);
-              return false;
-            });
-            if (!returned) {
-              await deps.prisma.run.updateMany({
-                where: { id: run.id, botOutcomeReturnedAt: null },
-                data: { updatedAt: new Date() },
-              });
-            }
-          }),
+              job.childThreadId,
+            ).catch((error) => getLogger().error("child job return reconciliation", error)),
+          ),
         );
       }
 
-      // Preserve queued-run backoff, but replace expired owners' wakeups: deduping
-      // a dead worker's locked job would block native lease recovery for four hours.
-      // Graphile replacement leaves that handler locked; the run fence guards takeover.
+      if (stopped) return;
+      try {
+        // A session with no live owner and input it has not taken, or a run it was in the middle
+        // of (its owner died), is driven again; the new owner resumes the run from storage.
+        const sessions = await sessionsWithoutOwner(deps.prisma, now, batchSize);
+        await Promise.all(sessions.map((id) => deps.jobs.enqueue(sessionDriveJob(id))));
+      } catch (error) {
+        getLogger().error("session lease reconciliation", error);
+      }
+
+      // The sweep only makes sure each job exists: a queued or failed one keeps its retry state.
       await Promise.all([
-        ...runs.map((run) =>
-          deps.jobs.enqueue({ ...runContinueJob(run.id), keepExisting: run.status === "queued" }),
-        ),
         ...routines.flatMap((routine) =>
           routine.nextRunAt
-            ? [deps.jobs.enqueue(routineWakeupJob(routine.id, routine.nextRunAt))]
+            ? [
+                deps.jobs.enqueue({
+                  ...routineWakeupJob(routine.id, routine.nextRunAt),
+                  keepExisting: true,
+                }),
+              ]
             : [],
         ),
         ...controls.flatMap((computer) =>
@@ -483,15 +398,14 @@ export function createJobReconciler(
               ]
             : [],
         ),
-        ...(dueOutbound ? [deps.jobs.enqueue(messagingDeliverJob())] : []),
-        ...unmirroredMessagingRuns.map((run) => deps.jobs.enqueue(messagingDeliverJob(run.id))),
+        ...(dueOutbound
+          ? [deps.jobs.enqueue({ ...messagingDeliverJob(), keepExisting: true })]
+          : []),
+        ...unmirroredMessagingRuns.map((run) =>
+          deps.jobs.enqueue({ ...messagingDeliverJob(run.id), keepExisting: true }),
+        ),
       ]);
 
-      const lastRun = runs.at(-1);
-      runCursor =
-        runs.length === batchSize && lastRun
-          ? { at: lastRun.updatedAt, id: lastRun.id }
-          : undefined;
       const lastRoutine = routines.at(-1);
       routineCursor =
         routines.length === batchSize && lastRoutine?.nextRunAt
@@ -533,46 +447,27 @@ export function createJobReconciler(
   };
 }
 
-/** Prefer the full bot transcript for a run so interim progress is not mistaken for the sole result. */
-async function botRunOutcomeText(
-  prisma: {
-    message: {
-      findMany: (args: {
-        where: { runId: string; role: "bot" };
-        orderBy: { seq: "asc" };
-        select: { blocks: true; clientNonce: true };
-      }) => Promise<Array<{ blocks: unknown; clientNonce: string | null }>>;
-    };
-  },
-  runId: string,
-): Promise<{ text: string; progressOnly: boolean }> {
-  const messages = await prisma.message.findMany({
-    where: { runId, role: "bot" },
-    orderBy: { seq: "asc" },
-    select: { blocks: true, clientNonce: true },
-  });
-  const progressParts: string[] = [];
-  const finalParts: string[] = [];
-  for (const message of messages) {
-    const text = messageText(message.blocks);
-    if (!text) continue;
-    if (isUserProgressClientNonce(message.clientNonce)) progressParts.push(text);
-    else finalParts.push(text);
-  }
-  // Prefer the latest non-progress reply when present so earlier untagged mid-run
-  // publishes (for example pre-takeover narration) do not contaminate the result.
-  // Progress-only turns still join progress beats as status.
-  if (finalParts.length > 0) {
-    return { text: finalParts[finalParts.length - 1]!, progressOnly: false };
-  }
-  return { text: progressParts.join("\n\n"), progressOnly: progressParts.length > 0 };
-}
-
-function messageText(blocks: unknown): string {
-  if (!Array.isArray(blocks)) return "";
-  return (blocks as MessageBlock[])
-    .filter((block): block is Extract<MessageBlock, { kind: "text" }> => block.kind === "text")
-    .map((block) => block.text)
-    .join("")
-    .trim();
+/**
+ * Sessions whose lease has lapsed (or was never taken) that still have undelivered input or a
+ * projected run that never ended: its owner died, and the next owner resumes it from storage.
+ */
+export async function sessionsWithoutOwner(
+  prisma: Pick<PrismaClient, "$queryRaw">,
+  now: Date,
+  limit: number,
+): Promise<string[]> {
+  const rows = await prisma.$queryRaw<{ id: string }[]>(Prisma.sql`
+    SELECT s.id FROM conversation_sessions s
+    WHERE (s."leaseExpiresAt" IS NULL OR s."leaseExpiresAt" <= ${now})
+      AND (
+        EXISTS (SELECT 1 FROM session_inputs i
+          WHERE i."sessionId" = s.id AND i."deliveredAt" IS NULL)
+        OR EXISTS (SELECT 1 FROM runs r
+          WHERE r."threadId" = s."threadId" AND r."botId" = s."botId"
+            AND r.status = 'running')
+      )
+    ORDER BY s."leaseExpiresAt" ASC NULLS FIRST, s.id
+    LIMIT ${limit}
+  `);
+  return rows.map((row) => row.id);
 }

@@ -1,6 +1,6 @@
 import type { AccountSecurity, AvatarStyle, UsageCosts } from "@rakazo/contracts";
-import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { useLocalSearchParams, useRouter } from "expo-router";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -27,7 +27,7 @@ import {
   SettingsSwitch,
   useStackedSettings,
 } from "../../components/settings-group";
-import type { MobileBot, MobileMe } from "../../lib/api";
+import type { MobileMe } from "../../lib/api";
 import {
   currentApiBase,
   deleteAccount,
@@ -74,7 +74,7 @@ import type { AccountUiLocale } from "../../lib/ui-locale";
 import { ACCOUNT_UI_LOCALES, UI_LOCALE_LABELS } from "../../lib/ui-locale";
 import { errorText } from "../../lib/user-error";
 
-/** Render account settings, including the entry point for voice configuration. */
+/** Render account settings; models and voice show only to the deployment owner. */
 export default function Account() {
   const { t, locale } = useI18n();
   const colorScheme = useResolvedAppearance();
@@ -105,7 +105,6 @@ export default function Account() {
   const [notificationError, setNotificationError] = useState<string | null>(null);
   const [signOutError, setSignOutError] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
-  const [archivedBots, setArchivedBots] = useState<MobileBot[]>([]);
   const [usage, setUsage] = useState<UsageCosts | null>(null);
   const { avatarStyle, updateAvatarStyle } = useAvatarStyle();
   const appearance = getCachedAppearancePreference();
@@ -152,32 +151,10 @@ export default function Account() {
               credits: new Intl.NumberFormat(undefined, { maximumFractionDigits: 4 }).format(
                 usage.total.credits,
               ),
-            }) +
-            (usage.total.pending ? ` · ${t("Pending usage")}` : "") +
-            (usage.remaining == null
-              ? ""
-              : ` · ${t("{credits} remaining", {
-                  credits: new Intl.NumberFormat(undefined, { maximumFractionDigits: 4 }).format(
-                    usage.remaining,
-                  ),
-                })}`)
+            }) + (usage.total.pending ? ` · ${t("Pending usage")}` : "")
           : undefined
       }
     />
-  );
-
-  useFocusEffect(
-    useCallback(() => {
-      let active = true;
-      void rpc<MobileBot[]>("bots/listArchived")
-        .then((bots) => {
-          if (active) setArchivedBots(bots);
-        })
-        .catch(() => undefined);
-      return () => {
-        active = false;
-      };
-    }, []),
   );
 
   async function selectAvatarStyle(next: AvatarStyle) {
@@ -511,20 +488,24 @@ export default function Account() {
         ) : null}
 
         <SettingsGroup>
-          <SettingsRow
-            accessibilityRole="button"
-            chevron="right"
-            disabled={pending}
-            onPress={() => router.push("/models")}
-            title={t("Models")}
-          />
-          <SettingsRow
-            accessibilityRole="button"
-            chevron="right"
-            disabled={pending}
-            onPress={() => router.push("/voice")}
-            title={t("Voice")}
-          />
+          {me?.isDeploymentOwner ? (
+            <>
+              <SettingsRow
+                accessibilityRole="button"
+                chevron="right"
+                disabled={pending}
+                onPress={() => router.push("/models")}
+                title={t("Models")}
+              />
+              <SettingsRow
+                accessibilityRole="button"
+                chevron="right"
+                disabled={pending}
+                onPress={() => router.push("/voice")}
+                title={t("Voice")}
+              />
+            </>
+          ) : null}
           <SettingsRow
             accessibilityRole="button"
             chevron="right"
@@ -590,18 +571,6 @@ export default function Account() {
             ) : null}
           </SettingsGroup>
         </View>
-
-        {archivedBots.length > 0 ? (
-          <SettingsGroup>
-            <SettingsRow
-              accessibilityRole="button"
-              chevron="right"
-              onPress={() => router.push("/archived-bots")}
-              title={t("Archived bots")}
-              value={String(archivedBots.length)}
-            />
-          </SettingsGroup>
-        ) : null}
 
         <View style={styles.about}>
           <AppMark />

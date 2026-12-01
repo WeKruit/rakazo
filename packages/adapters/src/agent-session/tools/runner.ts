@@ -1,0 +1,165 @@
+import type { JsonValue } from "@earendil-works/pi-agent-core";
+import { redactSecrets } from "@rakazo/core";
+import { createBrowserProvider } from "../../browser-provider-factory.js";
+import { resolveBotWorkspaceCwd } from "../../computer-support.js";
+import type { ExecutorDeps } from "../../executor.js";
+import { ROUTINE_PROBE_TIMEOUT_MS, runRoutineProbe } from "../../routine-probe.js";
+import { storeToolOutputArtifact } from "../../thread-artifacts.js";
+import { createWebProvider } from "../../web-provider-factory.js";
+import { withWorkNote } from "../../work-estimate.js";
+import type { SessionRunnerTools } from "../session-load.js";
+import { adapterContextFor } from "./adapter-context.js";
+import { builtinCatalogs, builtinDefinitions } from "./builtin/catalog.js";
+import type { BuiltinServices } from "./builtin/services.js";
+import { createSendConfirmation } from "./confirmation.js";
+import type { ConnectorCatalogDeps } from "./connector/catalog.js";
+import { connectorCatalog, createConnectorSend } from "./connector/catalog.js";
+import { createReplySteps } from "./connector-reply.js";
+import { connectorReadArgs, connectorReadDone } from "./connector-steps.js";
+import type { ToolCall } from "./contract.js";
+import { createEffectLedger } from "./effects.js";
+import { createRunOperations } from "./operation.js";
+import { recruitingCatalog } from "./recruiting/catalog.js";
+import { peopleSearchReturned } from "./recruiting/research.js";
+import { boundToolResult } from "./results.js";
+
+// The runner's tools for one worker (plan step 5, workstream D): every family's catalog built
+// once from the worker's own dependencies (the same ones the executor was given), the effect
+// ledger and send confirmation of the contract, and each operation's facts. The composition root
+// passes the result to `bindSessionRunner`; nothing here holds a session's state but the
+// operation facts, which end with their operation.
+
+/** A model's context window when its configuration names none (Pi's default for an unknown one). */
+const DEFAULT_CONTEXT_WINDOW = 128_000;
+
+export function createSessionRunner(deps: ExecutorDeps): SessionRunnerTools {
+  const effects = createEffectLedger(deps.prisma);
+  const confirmation = createSendConfirmation({
+    prisma: deps.prisma,
+    effects,
+    secrets: deps.secrets,
+  });
+  const adapterContext = adapterContextFor(deps);
+  const operations = createRunOperations(deps);
+  const connectorDeps = (
+    connector: NonNullable<ExecutorDeps["connector"]>,
+  ): ConnectorCatalogDeps => ({
+    prisma: deps.prisma,
+    connector,
+    effects,
+    context: adapterContext,
+    secrets: deps.secrets,
+  });
+  const recruitingDeps = {
+    prisma: deps.prisma,
+    events: deps.events,
+    jobs: deps.jobs,
+    ...(deps.artifacts ? { artifacts: deps.artifacts } : {}),
+    ...(deps.connector ? { connector: deps.connector } : {}),
+    ...(deps.judge ? { judge: deps.judge } : {}),
+    ...(deps.profileReader ? { profileReader: deps.profileReader } : {}),
+    ...(deps.webOrigin ? { webOrigin: deps.webOrigin } : {}),
+    adapterContext: (call: Parameters<ReturnType<typeof adapterContextFor>>[1] & object) =>
+      adapterContext(call.scope, call),
+  };
+  const builtin: BuiltinServices = {
+    deps,
+    web: deps.web ?? createWebProvider(),
+    browser: deps.browser ?? createBrowserProvider(undefined, { sandbox: deps.sandbox }),
+    cloudAgent: deps.cloudAgent ?? null,
+    operation: (call) => operations.get(call),
+  };
+  // Which builtin names an agent has is decided by the session's assignment (`loadAssignedTools`);
+  // the builtin catalogs offer every definition they have.
+  const builtinNames = builtinDefinitions(builtin).map((definition) => definition.name);
+  const steps = {
+    prisma: deps.prisma,
+    jobs: deps.jobs,
+    ...(deps.artifacts ? { artifacts: deps.artifacts } : {}),
+  };
+  const readDone = connectorReadDone(steps);
+  const searchSaved = peopleSearchReturned(recruitingDeps);
+  const connector: ConnectorCatalogDeps | undefined = deps.connector
+    ? {
+        ...connectorDeps(deps.connector),
+        replies: createReplySteps({
+          prisma: deps.prisma,
+          connector: deps.connector,
+          context: adapterContext,
+        }),
+        beforeRead: connectorReadArgs(steps),
+        async afterRead(call, read) {
+          const saved = await searchSaved(
+            call,
+            read.tool,
+            read.endpoint,
+            read.effectId,
+            read.result,
+          );
+          const done = await readDone(
+            call,
+            read.tool,
+            read.effectId,
+            read.result,
+            saved ?? read.result,
+          );
+          // A lookup's countdown, else the note its start gave (the executor's order).
+          return (
+            read.note && done === (saved ?? read.result) ? withWorkNote(done, read.note) : done
+          ) as JsonValue;
+        },
+      }
+    : undefined;
+  return {
+    catalogs: [
+      ...builtinCatalogs(builtin, async () => builtinNames),
+      recruitingCatalog(recruitingDeps, connector ? { send: createConnectorSend(connector) } : {}),
+      ...(connector ? [connectorCatalog(connector)] : []),
+    ],
+    services: { effects, confirmation },
+    bound: boundToolResult({
+      ...(deps.artifacts
+        ? {
+            async store(output, call) {
+              const facts = await operations.get(call);
+              return storeToolOutputArtifact(
+                { prisma: deps.prisma, artifacts: deps.artifacts! },
+                {
+                  spaceId: call.scope.spaceId,
+                  userId: call.scope.userId,
+                  botId: call.scope.botId,
+                  ...(facts.thread.groupId ? { groupId: facts.thread.groupId } : {}),
+                  runId: call.operationId,
+                  toolName: output.name,
+                  executionId: output.invocationId,
+                  text: redactSecrets(output.text, facts.secrets.values),
+                },
+              );
+            },
+          }
+        : {}),
+      contextWindow: (call) =>
+        operations.contextWindow(call.scope.sessionId) ?? DEFAULT_CONTEXT_WINDOW,
+    }),
+    operations,
+    // A routine's check command on the run's own computer, before its prompt starts the run
+    // (session-host `RoutineCheck`): the operation's lease, network and workspace, as a tool's.
+    async probe(scope, operationId, command) {
+      const call = { scope, operationId } as ToolCall;
+      const facts = await operations.get(call);
+      return runRoutineProbe(
+        async () =>
+          deps.sandbox.execute(
+            await facts.computer.get(),
+            {
+              argv: ["bash", "-lc", command],
+              cwd: resolveBotWorkspaceCwd(facts.computer.mode, facts.bot.id, undefined),
+              timeoutMs: ROUTINE_PROBE_TIMEOUT_MS,
+            },
+            facts.context,
+          ),
+        facts.secrets.values,
+      );
+    },
+  };
+}

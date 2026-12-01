@@ -88,7 +88,7 @@ const server = (id: string, extra: Record<string, unknown> = {}) => ({
   hasSecret: false,
   platformCredentialConfigured: false,
   oauthStatus: "none",
-  endpoint: "https://private-service.example.test/mcp",
+  endpoint: "https://gmailmcp.googleapis.com/mcp/v1",
   ...extra,
 });
 const assignment = (serverId: string, botId = "main", allowedTools = ["read_saved"]) => ({
@@ -162,7 +162,12 @@ function button(host: HTMLElement, text: string) {
 it("shows assigned native services without a managed catalog or internal configuration", async () => {
   api.servers.mockResolvedValue([
     server("Research", { platformCredentialConfigured: true }),
-    server("Calendar", { oauthStatus: "connected", hasSecret: true }),
+    server("Calendar", { endpoint: "https://calendarmcp.googleapis.com/mcp/v1" }),
+    server("Older app", {
+      endpoint: "https://private-service.example.test/mcp",
+      oauthStatus: "connected",
+      hasSecret: true,
+    }),
     server("No access", { platformCredentialConfigured: true }),
     server("Other specialist", { platformCredentialConfigured: true }),
     server("Unassigned", { platformCredentialConfigured: true }),
@@ -171,6 +176,7 @@ it("shows assigned native services without a managed catalog or internal configu
   api.assignments.mockResolvedValue([
     assignment("Research"),
     assignment("Calendar"),
+    assignment("Older app"),
     assignment("No access", "main", []),
     assignment("Other specialist", "sourcer"),
   ]);
@@ -182,6 +188,8 @@ it("shows assigned native services without a managed catalog or internal configu
     "Configured",
   );
   expect(host.textContent).not.toContain("Other specialist");
+  // Connected before only Gmail and Google Calendar were offered: kept, not shown (P18).
+  expect(host.querySelector('[data-service-id="Older app"]')).toBeNull();
   expect(host.querySelector('[data-service-id="Unassigned"]')?.textContent).toContain(
     "Not available to this assistant",
   );
@@ -192,7 +200,21 @@ it("shows assigned native services without a managed catalog or internal configu
     /plugin catalog|MCP|private-service|read_saved|Tool sources/,
   );
   expect(api.capabilities).not.toHaveBeenCalled();
-  // No Gmail or calendar connected yet, so the apps to connect are already open.
+  // Gmail is already connected, so the apps to connect stay closed.
+  expect(host.querySelector('[data-testid="app-search"]')).toBeNull();
+});
+
+it("opens the apps to connect while only an app connected before P18 is set up", async () => {
+  api.servers.mockResolvedValue([
+    server("Older app", {
+      endpoint: "https://private-service.example.test/mcp",
+      oauthStatus: "connected",
+      hasSecret: true,
+    }),
+  ]);
+  api.assignments.mockResolvedValue([assignment("Older app")]);
+  const host = await open();
+  expect(host.textContent).not.toContain("Older app");
   expect(host.querySelector('[data-testid="app-search"]')?.getAttribute("data-product-view")).toBe(
     "true",
   );
@@ -235,33 +257,6 @@ it("shows and explicitly connects an existing unassigned personal service withou
   expect(api.search).not.toHaveBeenCalled();
 });
 
-it.each(["platform", "static"])(
-  "connects an unassigned service using its existing %s credential without claiming OAuth completed",
-  async (kind) => {
-    let granted = false;
-    api.servers.mockResolvedValue([
-      server("App", {
-        platformCredentialConfigured: kind === "platform",
-        hasSecret: kind === "static",
-      }),
-    ]);
-    api.assignments.mockImplementation(async () => (granted ? [assignment("App")] : []));
-    api.connect.mockResolvedValue("authorization_not_requested");
-    api.approve.mockImplementation(async (input) => {
-      granted = true;
-      return { ...input, allowAllTools: true, allowedTools: [] };
-    });
-    const host = await open("main", false, { coordinatorBotId: "main" });
-    expect(host.querySelector('[data-service-id="App"]')?.textContent).toContain(
-      "Needs connection",
-    );
-    await act(async () => button(host, "Connect").click());
-    expect(api.approve).toHaveBeenCalledExactlyOnceWith({ botId: "main", serverId: "App" });
-    expect(host.querySelector('[data-service-id="App"]')?.textContent).toContain("Configured");
-    expect(host.querySelector('[role="alert"]')).toBeNull();
-  },
-);
-
 it("does not report a service connected when its assignment was revoked before the final read", async () => {
   let revoked = false;
   api.servers.mockResolvedValue([server("App", { oauthStatus: "connected" })]);
@@ -299,12 +294,20 @@ it("checks fresh native state after OAuth rather than treating its completion si
   expect(api.approve).not.toHaveBeenCalled();
 });
 
-it("disconnects a personal service, shows each service's logo and leaves built-in records out", async () => {
+it("disconnects a personal service, shows its logo and leaves platform services out", async () => {
   const endpoint = "https://gmailmcp.googleapis.com/mcp/v1";
   api.servers.mockResolvedValue([
     server("Mailbox", { endpoint, oauthStatus: "connected", hasSecret: true }),
-    server("Research", { platformCredentialConfigured: true }),
-    server("Records", { slug: "recruiting-crm", oauthStatus: "connected", hasSecret: true }),
+    server("Research", {
+      endpoint: "https://private-service.example.test/mcp",
+      platformCredentialConfigured: true,
+    }),
+    server("Records", {
+      slug: "recruiting-crm",
+      endpoint: "https://private-service.example.test/mcp",
+      oauthStatus: "connected",
+      hasSecret: true,
+    }),
   ]);
   api.assignments.mockResolvedValue([
     assignment("Mailbox"),
@@ -316,9 +319,7 @@ it("disconnects a personal service, shows each service's logo and leaves built-i
   const mailbox = () => host.querySelector('[data-service-id="Mailbox"]')!;
   expect(host.querySelector('[data-service-id="Records"]')).toBeNull();
   expect(mailbox().querySelector("img")?.getAttribute("src")).toBe("/connectors/gmail.png");
-  expect(host.querySelector('[data-service-id="Research"]')?.textContent).not.toContain(
-    "Disconnect",
-  );
+  expect(host.querySelector('[data-service-id="Research"]')).toBeNull();
   api.servers.mockResolvedValue([server("Mailbox", { endpoint })]);
   await act(async () => button(host, "Disconnect").click());
   expect(api.disconnect).toHaveBeenCalledWith({ serverId: "Mailbox" });
@@ -495,7 +496,7 @@ it("retains native management only in developer view", async () => {
   expect(api.capabilities).toHaveBeenCalledTimes(1);
 });
 
-it("reuses the public app search without presenting server configuration to ordinary users", async () => {
+it("offers ordinary users only Gmail and Google Calendar, with no app search or server configuration", async () => {
   const { IntegrationSetup } = await vi.importActual<
     typeof import("../components/integrations/IntegrationSetup")
   >("../components/integrations/IntegrationSetup");
@@ -503,10 +504,10 @@ it("reuses the public app search without presenting server configuration to ordi
   const root = createRoot(host);
   try {
     await act(async () => root.render(<IntegrationSetup productView />));
-    expect(host.querySelector('input[aria-label="Search apps"]')).not.toBeNull();
-    expect(button(host, "Search")).toBeDefined();
+    expect(host.querySelector('input[aria-label="Search apps"]')).toBeNull();
+    expect(host.querySelector("form")).toBeNull();
     expect(host.querySelector('[data-testid="featured-apps"]')?.textContent).toBe(
-      "GmailConnectGoogle CalendarConnectCal.comConnect",
+      "GmailConnectGoogle CalendarConnect",
     );
     expect(host.querySelector('input[aria-label="Server URL"]')).toBeNull();
     expect(host.textContent).not.toMatch(/MCP|integrations\.sh|Client ID|API key/);
@@ -521,12 +522,8 @@ it("does not show Added before the native connection assignment completes", asyn
   const { IntegrationSetup } = await vi.importActual<
     typeof import("../components/integrations/IntegrationSetup")
   >("../components/integrations/IntegrationSetup");
-  const endpoint = "https://mailbox.example.test/mcp";
-  api.servers.mockResolvedValue([server("Mailbox", { endpoint, oauthStatus: "connected" })]);
-  api.search.mockResolvedValue({
-    enabled: true,
-    results: [{ name: "Mailbox", surfaces: [{ kind: "mcp", source: endpoint }] }],
-  });
+  const endpoint = "https://gmailmcp.googleapis.com/mcp/v1";
+  api.servers.mockResolvedValue([server("Gmail", { endpoint, oauthStatus: "connected" })]);
   api.connect.mockResolvedValue("connected");
   let finish!: () => void;
   const assigned = vi.fn(
@@ -541,25 +538,11 @@ it("does not show Added before the native connection assignment completes", asyn
     await act(async () =>
       root.render(<IntegrationSetup productView onServerConnected={assigned} />),
     );
-    await act(async () => {
-      const input = host.querySelector('input[aria-label="Search apps"]')!;
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
-        input,
-        "Mailbox",
-      );
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-    await act(async () =>
-      host
-        .querySelector("form")!
-        .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })),
-    );
     const connect = [...host.querySelectorAll("button")].filter(
       (element) => element.textContent === "Connect",
     );
-    // Gmail, Google Calendar and Cal.com come first; the search result is last.
-    await act(async () => connect.at(-1)!.click());
-    expect(assigned).toHaveBeenCalledWith("Mailbox");
+    await act(async () => connect[0]!.click());
+    expect(assigned).toHaveBeenCalledWith("Gmail");
     expect(host.textContent).not.toContain("Added");
     await act(async () => finish());
     expect(host.textContent).toContain("Added");
@@ -618,10 +601,8 @@ it("gives a personal Gmail connection narrow native access to the current coordi
   ]);
 });
 
-it.each([
-  "https://calendarmcp.googleapis.com/mcp/v1",
-  "https://mcp.cal.com/mcp?toolsets=bookings,availability",
-])("keeps personal calendar %s writes on managed Scheduling only", async (endpoint) => {
+it("keeps personal calendar writes on managed Scheduling only", async () => {
+  const endpoint = "https://calendarmcp.googleapis.com/mcp/v1";
   api.servers.mockResolvedValue([
     server("Calendar", { endpoint, oauthStatus: "connected", hasSecret: true }),
   ]);
@@ -635,32 +616,25 @@ it.each([
   expect(api.approve.mock.calls.map(([input]) => input.botId)).toEqual(["main", "scheduling"]);
   const main = api.approve.mock.calls[0]![0].allowedTools as string[];
   const scheduling = api.approve.mock.calls[1]![0].allowedTools as string[];
-  const write = endpoint.includes("calendarmcp") ? "create_event" : "create_booking";
-  expect(main).not.toContain(write);
-  expect(scheduling).toContain(write);
+  expect(main).not.toContain("create_event");
+  expect(scheduling).toContain("create_event");
   expect(main).not.toContain("call_api_operation");
   expect(scheduling).not.toContain("call_api_operation");
 });
 
-it("gives Scheduling its calendar access on reconnect and keeps only one calendar connected", async () => {
+it("gives Scheduling its calendar access on reconnect", async () => {
   const endpoint = "https://calendarmcp.googleapis.com/mcp/v1";
-  const booking = server("Booking", {
-    endpoint: "https://mcp.cal.com/mcp",
-    oauthStatus: "connected",
-    hasSecret: true,
-  });
   const mailbox = server("Mailbox", {
     endpoint: "https://gmailmcp.googleapis.com/mcp/v1",
     oauthStatus: "connected",
     hasSecret: true,
   });
-  api.servers.mockResolvedValue([server("Calendar", { endpoint }), booking, mailbox]);
+  api.servers.mockResolvedValue([server("Calendar", { endpoint }), mailbox]);
   api.assignments.mockResolvedValue([{ ...assignment("Calendar"), allowAllTools: true }]);
   api.disconnect.mockResolvedValue({ ok: true });
   api.connect.mockImplementation(async () => {
     api.servers.mockResolvedValue([
       server("Calendar", { endpoint, oauthStatus: "connected", hasSecret: true }),
-      booking,
       mailbox,
     ]);
     return "connected";
@@ -673,7 +647,7 @@ it("gives Scheduling its calendar access on reconnect and keeps only one calenda
   await act(async () => button(host, "Connect").click());
   expect(api.approve.mock.calls.map(([input]) => input.botId)).toEqual(["main", "scheduling"]);
   expect(api.approve.mock.calls[1]![0].allowedTools).toContain("create_event");
-  expect(api.disconnect.mock.calls).toEqual([[{ serverId: "Booking" }]]);
+  expect(api.disconnect).not.toHaveBeenCalled();
 });
 
 it("shows a Gmail sign-in that went through even when giving the assistants access fails", async () => {

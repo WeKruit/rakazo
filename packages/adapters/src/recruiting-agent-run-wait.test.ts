@@ -2,6 +2,7 @@ import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import {
   agentRunWaitTarget,
+  RECRUITING_AGENT_RUN_POLL_MS,
   RECRUITING_AGENT_RUN_WAIT_NONCE_PREFIX,
   rearmRecruitingAgentRunWaits,
   runningAgentRunId,
@@ -17,25 +18,55 @@ const answer = (id: string, status: string, runId = "agent_run_1") => ({
 
 function fixture(options: {
   answers: Array<ReturnType<typeof answer>>;
-  busy?: boolean;
-  woken?: boolean | "yielded";
+  woken?: boolean;
+  estimatedAt?: number;
+  parked?: boolean;
   member?: boolean;
-  talking?: boolean;
-  /** The recruiter's countdown for this search, started this long before now. */
-  countdown?: { startedMsAgo: number; estimateMs: number; reported?: number };
+  /** What the provider says about the run now; an Error when the read fails. */
+  provider?: string | Error;
 }) {
-  const runCreate = vi.fn(async (_args: { data: Record<string, unknown> }) => ({ id: "wake" }));
-  const taskCreate = vi.fn(async (_args: { data: Record<string, unknown> }) => ({ id: "task" }));
-  const tx = {
-    thread: { updateMany: vi.fn(async () => ({ count: 1 })) },
-    run: {
-      findFirst: vi.fn(async () => (options.busy ? { id: "busy" } : null)),
-      findMany: vi.fn(async () =>
-        options.woken ? [{ status: options.woken === "yielded" ? "cancelled" : "completed" }] : [],
-      ),
-      create: runCreate,
+  // The inputs submitSessionInput wrote, read from the values of its one statement.
+  const submitted: Array<{
+    sessionId: string;
+    kind: string;
+    payload: { text: string; wakeKey?: string };
+    trigger: string;
+  }> = [];
+  let reported = 0;
+  let ended = false;
+  const updateEstimate = vi.fn(
+    async (args: { data: { status?: string; result?: { reported: number } } }) => {
+      if (ended) return { count: 0 };
+      reported = args.data.result?.reported ?? reported;
+      ended = args.data.status === "done";
+      return { count: 1 };
     },
-    task: { create: taskCreate },
+  );
+  const tx = {
+    externalEffect: { updateMany: updateEstimate },
+    thread: { updateMany: vi.fn(async () => ({ count: 1 })) },
+    run: { findFirst: vi.fn(async () => (options.parked ? { id: "approval-run" } : null)) },
+    sessionInput: {
+      findFirst: vi.fn(async (args: { where: { payload: { equals: string } } }) =>
+        options.woken ||
+        submitted.some((input) => input.payload.wakeKey === args.where.payload.equals)
+          ? { id: "input" }
+          : null,
+      ),
+    },
+    conversationSession: {
+      createMany: vi.fn(async () => ({ count: 0 })),
+      findUniqueOrThrow: vi.fn(async () => ({ id: "existing-search-session" })),
+    },
+    $queryRaw: vi.fn(async (_strings: TemplateStringsArray, ...values: unknown[]) => {
+      submitted.push({
+        sessionId: String(values[0]),
+        kind: String(values[3]),
+        payload: JSON.parse(String(values[5])),
+        trigger: String(values[6]),
+      });
+      return [{ id: "input", seq: submitted.length }];
+    }),
   };
   const prisma = {
     thread: {
@@ -53,31 +84,32 @@ function fixture(options: {
     externalEffect: {
       findMany: vi.fn(async () => options.answers),
       findFirst: vi.fn(async (args: { where: { status: string } }) =>
-        options.countdown && args.where.status === "running"
+        args.where.status === "running" && options.estimatedAt !== undefined && !ended
           ? {
               id: "estimate",
-              request: {
-                threadId: "thread",
-                kind: "search",
-                people: 500,
-                estimateMs: options.countdown.estimateMs,
-              },
-              result: options.countdown.reported ? { reported: options.countdown.reported } : null,
-              createdAt: new Date(now - options.countdown.startedMsAgo),
+              request: { kind: "search", estimateMs: 120000 },
+              result: { reported },
+              createdAt: new Date(options.estimatedAt),
             }
           : null,
       ),
       updateMany: vi.fn(async (_args: unknown) => ({ count: 1 })),
     },
-    message: { findFirst: vi.fn(async () => (options.talking ? { id: "message" } : null)) },
     $transaction: vi.fn(async (fn: (client: typeof tx) => unknown) => fn(tx)),
   };
   const jobs = { enqueue: vi.fn(async () => undefined) };
+  const events = { wakeSessions: vi.fn(async (_ids: Iterable<string>) => undefined) };
+  const readRun = vi.fn(async (runId: string) => {
+    const provider = options.provider ?? "running";
+    if (provider instanceof Error) throw provider;
+    return { content: [{ type: "text", text: JSON.stringify({ id: runId, status: provider }) }] };
+  });
   return {
     prisma: prisma as unknown as PrismaClient,
     jobs,
-    runCreate,
-    taskCreate,
+    events,
+    readRun,
+    submitted,
     effectUpdate: prisma.externalEffect.updateMany,
   };
 }
@@ -87,116 +119,148 @@ describe("people-search agent runs that outlive their turn", () => {
     expect(runningAgentRunId(answer("e", "running").result)).toBe("agent_run_1");
     expect(runningAgentRunId(answer("e", "completed").result)).toBeUndefined();
     expect(runningAgentRunId({ id: "task_1", status: "running" })).toBeUndefined();
-  });
-
-  it("wakes the agent that started it to collect the run", async () => {
-    const test = fixture({ answers: [answer("newest", "running"), answer("older", "running")] });
-    await waitForRecruitingAgentRun(test, payload, now);
-    expect(test.runCreate).toHaveBeenCalledWith({
-      data: expect.objectContaining({
-        botId: "sourcer",
-        trigger: "recruiting_research",
-        clientNonce: `${RECRUITING_AGENT_RUN_WAIT_NONCE_PREFIX}agent_run_1:newest`,
-      }),
-    });
-    expect(test.taskCreate.mock.calls[0]?.[0].data.prompt).toContain(
-      'agent_run with runId "agent_run_1" collects it',
-    );
-    expect(test.taskCreate.mock.calls[0]?.[0].data.prompt).toContain("An empty reply posts nothing.");
-    expect(test.jobs.enqueue).toHaveBeenCalledWith(
-      expect.objectContaining({ name: "run.continue" }),
-    );
-  });
-
-  it("stops once the newest answer says the run finished", async () => {
-    const test = fixture({ answers: [answer("newest", "completed"), answer("older", "running")] });
-    await waitForRecruitingAgentRun(test, payload, now);
-    expect(test.runCreate).not.toHaveBeenCalled();
-    expect(test.jobs.enqueue).not.toHaveBeenCalled();
-  });
-
-  it("ignores answers about other runs", async () => {
-    const test = fixture({ answers: [answer("other", "running", "agent_run_2")] });
-    await waitForRecruitingAgentRun(test, payload, now);
-    expect(test.runCreate).not.toHaveBeenCalled();
-  });
-
-  it("looks again later while the conversation is busy", async () => {
-    const test = fixture({ answers: [answer("newest", "running")], busy: true });
-    await waitForRecruitingAgentRun(test, payload, now);
-    expect(test.runCreate).not.toHaveBeenCalled();
-    expect(test.jobs.enqueue).toHaveBeenCalledWith(
-      expect.objectContaining({
-        name: "recruiting_agent_run.wait",
-        replaceKey: "recruiting_agent_run.wait:agent_run_1",
-        availableAt: new Date(now + 60_000),
-      }),
-    );
-  });
-
-  it("waits while the recruiter is writing in the conversation", async () => {
-    const test = fixture({ answers: [answer("newest", "running")], talking: true });
-    await waitForRecruitingAgentRun(test, payload, now);
-    expect(test.runCreate).not.toHaveBeenCalled();
-    expect(test.jobs.enqueue).toHaveBeenCalledWith(
-      expect.objectContaining({ name: "recruiting_agent_run.wait" }),
-    );
-  });
-
-  it("wakes once per provider answer", async () => {
-    const test = fixture({ answers: [answer("newest", "running")], woken: true });
-    await waitForRecruitingAgentRun(test, payload, now);
-    expect(test.runCreate).not.toHaveBeenCalled();
-    expect(test.jobs.enqueue).not.toHaveBeenCalled();
-  });
-
-  it("wakes again after a wake gave way to the recruiter", async () => {
-    const test = fixture({ answers: [answer("newest", "running")], woken: "yielded" });
-    await waitForRecruitingAgentRun(test, payload, now);
-    expect(test.runCreate).toHaveBeenCalledWith({
-      data: expect.objectContaining({
-        clientNonce: `${RECRUITING_AGENT_RUN_WAIT_NONCE_PREFIX}agent_run_1:newest:1`,
-      }),
-    });
     expect(
       agentRunWaitTarget(`${RECRUITING_AGENT_RUN_WAIT_NONCE_PREFIX}agent_run_1:newest:1`),
     ).toBe("agent_run_1");
     expect(agentRunWaitTarget("recruiting-research-wake:task:x")).toBeUndefined();
   });
 
+  it("follows a running search in code: no model wake, the next read soon", async () => {
+    const test = fixture({ answers: [answer("newest", "running")], provider: "running" });
+    await waitForRecruitingAgentRun(test, payload, now);
+    expect(test.readRun).toHaveBeenCalledWith("agent_run_1");
+    expect(test.submitted).toHaveLength(0);
+    expect(test.events.wakeSessions).not.toHaveBeenCalled();
+    expect(test.jobs.enqueue).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: "recruiting_agent_run.wait",
+        payload,
+        availableAt: new Date(now + RECRUITING_AGENT_RUN_POLL_MS),
+      }),
+    );
+  });
+
+  it("reports a verified overrun of the original estimate once, then completion for the same search", async () => {
+    const options = {
+      answers: [answer("initial", "queued")],
+      estimatedAt: now,
+      provider: "running",
+    };
+    const test = fixture(options);
+    await waitForRecruitingAgentRun(test, payload, now + 119_999);
+    expect(test.submitted).toEqual([]);
+    await waitForRecruitingAgentRun(test, payload, now + 120_001);
+    await waitForRecruitingAgentRun(test, payload, now + 360_000);
+    options.provider = "completed";
+    await waitForRecruitingAgentRun(test, payload, now + 381_000);
+    await waitForRecruitingAgentRun(test, payload, now + 381_001);
+    expect(test.submitted.map((input) => input.payload.wakeKey)).toEqual(
+      ["overdue", "ended"].map(
+        (suffix) => `${RECRUITING_AGENT_RUN_WAIT_NONCE_PREFIX}${payload.agentRunId}:${suffix}`,
+      ),
+    );
+    expect(test.submitted[0]?.payload.text).toContain(new Date(now + 120_000).toISOString());
+    expect(test.submitted[0]?.payload.text).toContain("still reported running");
+    expect(test.events.wakeSessions).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps an approval pending and delivers only the terminal fact if the search finishes first", async () => {
+    const options = {
+      answers: [answer("initial", "queued")],
+      estimatedAt: now,
+      provider: "running",
+      parked: true,
+    };
+    const test = fixture(options);
+    await waitForRecruitingAgentRun(test, payload, now + 130_000);
+    expect(test.submitted).toEqual([]);
+    options.provider = "completed";
+    await waitForRecruitingAgentRun(test, payload, now + 140_000);
+    expect(test.submitted.map((input) => input.payload.wakeKey)).toEqual([
+      `${RECRUITING_AGENT_RUN_WAIT_NONCE_PREFIX}${payload.agentRunId}:ended`,
+    ]);
+  });
+
+  it("discards an old in-flight running observation after a terminal observation was admitted", async () => {
+    const options = {
+      answers: [answer("initial", "running")],
+      estimatedAt: now,
+      provider: "completed",
+    };
+    const test = fixture(options);
+    await waitForRecruitingAgentRun(test, payload, now + 135_000);
+    options.provider = "running";
+    await waitForRecruitingAgentRun(test, payload, now + 128_000);
+    expect(test.submitted.map((input) => input.payload.wakeKey)).toEqual([
+      `${RECRUITING_AGENT_RUN_WAIT_NONCE_PREFIX}${payload.agentRunId}:ended`,
+    ]);
+  });
+
+  it("never attributes another run's provider status to the overdue search", async () => {
+    const test = fixture({ answers: [answer("initial", "running")], estimatedAt: now });
+    for (const status of ["running", "completed"]) {
+      test.readRun.mockResolvedValueOnce(answer("other", status, "agent_run_other").result);
+      await waitForRecruitingAgentRun(test, payload, now + 180_000);
+    }
+    expect(test.submitted).toEqual([]);
+    expect(test.jobs.enqueue).toHaveBeenCalledTimes(2);
+  });
+
+  it("tells the agent once, as a follow-up in its session, when the search ends", async () => {
+    const test = fixture({ answers: [answer("newest", "queued")], provider: "completed" });
+    await waitForRecruitingAgentRun(test, payload, now);
+    expect(test.submitted).toHaveLength(1);
+    expect(test.submitted[0]).toMatchObject({
+      sessionId: "existing-search-session",
+      kind: "followUp",
+      trigger: "recruiting_research",
+      payload: { wakeKey: `${RECRUITING_AGENT_RUN_WAIT_NONCE_PREFIX}agent_run_1:ended` },
+    });
+    expect(test.submitted[0]?.payload.text).toContain("agent_run_1");
+    expect(test.submitted[0]?.payload.text).toContain("completed");
+    expect(test.events.wakeSessions).toHaveBeenCalledWith(["existing-search-session"]);
+    expect(test.jobs.enqueue).not.toHaveBeenCalled();
+  });
+
+  it("an ended search already told is not told again", async () => {
+    const test = fixture({
+      answers: [answer("newest", "running")],
+      provider: "failed",
+      woken: true,
+    });
+    await waitForRecruitingAgentRun(test, payload, now);
+    expect(test.submitted).toHaveLength(0);
+    expect(test.events.wakeSessions).not.toHaveBeenCalled();
+    expect(test.jobs.enqueue).not.toHaveBeenCalled();
+  });
+
+  it("a failed read is tried again later, never dropped", async () => {
+    const test = fixture({ answers: [answer("newest", "running")], provider: new Error("reset") });
+    await waitForRecruitingAgentRun(test, payload, now);
+    expect(test.submitted).toHaveLength(0);
+    expect(test.jobs.enqueue).toHaveBeenCalledWith(
+      expect.objectContaining({ availableAt: new Date(now + RECRUITING_AGENT_RUN_POLL_MS) }),
+    );
+  });
+
+  it("stops once the agent already collected the finished run", async () => {
+    const test = fixture({ answers: [answer("newest", "completed"), answer("older", "running")] });
+    await waitForRecruitingAgentRun(test, payload, now);
+    expect(test.readRun).not.toHaveBeenCalled();
+    expect(test.submitted).toHaveLength(0);
+    expect(test.jobs.enqueue).not.toHaveBeenCalled();
+  });
+
+  it("ignores answers about other runs", async () => {
+    const test = fixture({ answers: [answer("other", "running", "agent_run_2")] });
+    await waitForRecruitingAgentRun(test, payload, now);
+    expect(test.submitted).toHaveLength(0);
+  });
+
   it("leaves the run alone when its agent left the conversation", async () => {
     const test = fixture({ answers: [answer("newest", "running")], member: false });
     await waitForRecruitingAgentRun(test, payload, now);
-    expect(test.runCreate).not.toHaveBeenCalled();
-  });
-
-  it("says once that the recruiter's countdown ran out", async () => {
-    const countdown = { startedMsAgo: 11 * 60_000, estimateMs: 10 * 60_000 };
-    const test = fixture({ answers: [answer("newest", "running")], countdown });
-    await waitForRecruitingAgentRun(test, payload, now);
-    const prompt = String(test.taskCreate.mock.calls[0]?.[0].data.prompt);
-    expect(prompt).toContain("estimated 10 minutes are up");
-    expect(test.effectUpdate).toHaveBeenCalledWith({
-      where: { id: "estimate", status: "running" },
-      data: { result: { reported: 1 } },
-    });
-
-    const reported = fixture({
-      answers: [answer("newest", "running")],
-      countdown: { ...countdown, reported: 1 },
-    });
-    await waitForRecruitingAgentRun(reported, payload, now);
-    expect(String(reported.taskCreate.mock.calls[0]?.[0].data.prompt)).not.toContain("are up");
-  });
-
-  it("says nothing about the countdown while it is still running", async () => {
-    const test = fixture({
-      answers: [answer("newest", "running")],
-      countdown: { startedMsAgo: 3 * 60_000, estimateMs: 10 * 60_000 },
-    });
-    await waitForRecruitingAgentRun(test, payload, now);
-    expect(String(test.taskCreate.mock.calls[0]?.[0].data.prompt)).not.toContain("are up");
-    expect(test.effectUpdate).not.toHaveBeenCalled();
+    expect(test.submitted).toHaveLength(0);
   });
 
   it("ends the countdown when the run finished", async () => {
@@ -215,7 +279,7 @@ describe("people-search agent runs that outlive their turn", () => {
         args.where.status === "cancelled" ? { id: "estimate" } : null,
     );
     await waitForRecruitingAgentRun(test, payload, now);
-    expect(test.runCreate).not.toHaveBeenCalled();
+    expect(test.submitted).toHaveLength(0);
     expect(test.jobs.enqueue).not.toHaveBeenCalled();
   });
 

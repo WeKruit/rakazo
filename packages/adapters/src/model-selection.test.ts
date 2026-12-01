@@ -5,10 +5,8 @@ import {
   defaultCatalogModelId,
   inboundRoutineModelPin,
   modelCredentialAuthKindsForSpace,
-  pinnedModelCredentialError,
   readStoredModelAuth,
   routineRunModelPin,
-  runModelChoice,
   selectConfiguredModel,
   selectDefaultCredentialId,
   validateConnectedModelChoice,
@@ -69,17 +67,6 @@ describe("configured model selection", () => {
         deployment: { provider: "openai", model: "gpt-6.1-sol" },
       }),
     ).toMatchObject({ provider: "openai", id: "gpt-6-luna", credential: personal });
-  });
-
-  it("allows a pinned deployment catalog model but not another provider or an unknown model", () => {
-    const choice = { modelProvider: "openai", modelId: "gpt-6-luna", thinkingLevel: "high" };
-    expect(pinnedModelCredentialError(choice, null, { provider: "openai" })).toBeUndefined();
-    expect(pinnedModelCredentialError(choice, null, { provider: "openrouter" })).toMatch(/Connect/);
-    expect(
-      pinnedModelCredentialError({ ...choice, modelId: "not-a-model" }, null, {
-        provider: "openai",
-      }),
-    ).toBeDefined();
   });
 
   it.each<{
@@ -261,38 +248,13 @@ describe("routine model pin", () => {
   });
 
   it("runs a routine turn on the model pinned to its run", () => {
-    const choice = runModelChoice({ modelPinned: true, ...routine }, bot);
-    expect(choice).toEqual(routine);
     expect(
       selectConfiguredModel({
         ...defaults,
-        override: choice,
+        override: routine,
         overrideCredential: credential("routine-provider", "stored-model"),
       }),
     ).toMatchObject({ provider: "routine-provider", id: "routine-model", thinkingLevel: "low" });
-  });
-
-  it("keeps a pinned run on its model after the routine is edited or deleted", () => {
-    // The routine row is gone or changed; the run still carries what it fired with.
-    expect(runModelChoice({ modelPinned: true, ...routine }, bot)).toEqual(routine);
-  });
-
-  it("falls back to the bot for a routine run without a pinned model", () => {
-    expect(
-      runModelChoice(
-        { modelPinned: false, modelProvider: null, modelId: null, thinkingLevel: null },
-        bot,
-      ),
-    ).toEqual(bot);
-  });
-
-  it("follows the bot when a routine run only recorded the model an attempt used", () => {
-    expect(runModelChoice({ modelPinned: false, ...routine }, bot)).toEqual(bot);
-  });
-
-  it("ignores run model columns that belong to an ordinary run", () => {
-    // Ordinary runs record the model they used; that record is not an override.
-    expect(runModelChoice(routine, bot)).toEqual(bot);
   });
 
   it("pins an inbound delivery only when every routine chose the same model", () => {
@@ -312,20 +274,6 @@ describe("routine model pin", () => {
         { modelProvider: "other", modelId: "other-model", thinkingLevel: null },
       ]),
     ).toEqual({});
-  });
-
-  it("rejects a pinned model whose credential is missing or belongs to another free-form model", () => {
-    expect(pinnedModelCredentialError(routine, null)).toBe("Connect that model provider first");
-    expect(pinnedModelCredentialError(routine, { defaultModel: "other-model" })).toBe(
-      "Unknown model for that provider",
-    );
-    expect(pinnedModelCredentialError(routine, { defaultModel: routine.modelId })).toBeUndefined();
-    expect(
-      pinnedModelCredentialError(
-        { modelProvider: "xai", modelId: "grok-4.6", thinkingLevel: null },
-        { defaultModel: "other-model" },
-      ),
-    ).toBeUndefined();
   });
 });
 

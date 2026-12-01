@@ -14,6 +14,7 @@ const ICONS: Record<RequirementStatus, { Icon: typeof CircleCheck; className: st
   gap: { Icon: CircleX, className: "text-destructive" },
   partial: { Icon: Scale, className: "text-warning" },
   unknown: { Icon: CircleHelp, className: "text-muted-foreground" },
+  not_checked: { Icon: CircleHelp, className: "text-muted-foreground" },
 };
 
 /** The longest returned organization whose name the tag mentions. */
@@ -55,8 +56,9 @@ export function AssessmentCard({
     gap: t`Gap`,
     partial: t`Partial match`,
     unknown: t`Unknown`,
+    not_checked: t`Not checked`,
   };
-  const counts = (["match", "partial", "gap", "unknown"] as const)
+  const counts = (["match", "partial", "gap", "unknown", "not_checked"] as const)
     .map((status) => ({ status, count: rows.filter((row) => row.status === status).length }))
     .filter((item) => item.count);
   const toggle = (key: string) =>
@@ -173,8 +175,8 @@ export function AssessmentCard({
               row.label ??
               (row.criterionId ? t`Criterion name unavailable` : null);
             const verdict = row.brief?.verdict ?? null;
-            const expanded = open.has(row.key);
             const hasDetail = Boolean(row.text || row.sourceUrls.length);
+            const expanded = hasDetail && open.has(row.key);
             return (
               <li key={row.key}>
                 <button
@@ -203,7 +205,11 @@ export function AssessmentCard({
                   <span
                     className={`min-w-0 flex-1 text-muted-foreground ${expanded ? "" : "truncate"}`}
                   >
-                    {verdict ?? (expanded ? null : row.text || (name ? null : t`No evidence provided.`))}
+                    {verdict ??
+                      (expanded
+                        ? null
+                        : row.text ||
+                          (row.status === "not_checked" ? null : t`No evidence provided.`))}
                   </span>
                   {hasDetail ? (
                     <ChevronDown

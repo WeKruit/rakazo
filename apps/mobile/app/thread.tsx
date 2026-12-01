@@ -18,8 +18,6 @@ import {
 } from "@rakazo/contracts";
 import type { SlashActionId, ThreadItem, WorkTracker } from "@rakazo/core";
 import {
-  abortableDelay,
-  answerableAskMessageIds,
   appendNewerThreadPage,
   askFormContent,
   askFormDefaults,
@@ -28,7 +26,6 @@ import {
   buildComposerMentionOptions,
   cloudAgentHttpsUrl,
   EMPTY_WORK_TRACKER,
-  eventNeedsSnapshotRead,
   formatFileSize,
   formatMessageTime,
   forwardProbeAfterPage,
@@ -37,20 +34,22 @@ import {
   isPeerReceiptBlocks,
   isRunTerminalEvent,
   isSecretAskBlock,
+  isThreadSnapshotEvent,
   leaveThreadWindow,
+  openAskMessageIds,
   openThreadWindow,
   plainTextFromMarkdown,
   projectMessageReactions,
   reconcileThreadScrollState,
-  reopenedAskMessageIds,
   replyAttachment,
   resolveComposerSendPlan,
   resolvePersonaColorDef,
   retryMessageText,
   runRecoveryAction,
+  runThreadSubscription,
+  screenIsChinese,
   selectedAskActionLabel,
   specialistWorkLabel,
-  stuckWorkExpiresAt,
   threadTailPhase,
   threadWindowMessages,
   timeSeparatorIds,
@@ -58,7 +57,6 @@ import {
   userVisibleMessages,
   withLiveStreamingProgress,
   workStageKind,
-  writesChinese,
 } from "@rakazo/core";
 import * as Clipboard from "expo-clipboard";
 import {
@@ -109,7 +107,6 @@ import { useReducedMotion } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppConnectCard } from "../components/AppConnectCard";
 import { AskActions } from "../components/AskActions";
-import { AskDeadline } from "../components/ask-deadline";
 import { BotAvatar } from "../components/bot-avatar";
 import { ChoiceCard } from "../components/ChoiceCard";
 import { ComputerCard } from "../components/ComputerCard";
@@ -162,7 +159,7 @@ import {
   selectableMobileMessageText,
   selectedSpaceId,
   selectSpace,
-  subscribeThread,
+  threadEventStream,
 } from "../lib/api";
 import { mobileTokens } from "../lib/appearance";
 import type { MobileArtifactTarget } from "../lib/artifact-open";
@@ -173,6 +170,7 @@ import { retainUnchangedBotRoster } from "../lib/bot-roster";
 import { findSwitchTarget, ringOnArrival, takeRingOnArrival } from "../lib/bot-switch";
 import { setCallProviderTranscribe, startCall, useCallSession } from "../lib/call-session";
 import { transparentColor } from "../lib/color";
+import { useDeploymentOwner } from "../lib/deployment-owner";
 import { loadDeviceVoiceEnabled } from "../lib/device-voice";
 import { available as dictationAvailable } from "../lib/dictation";
 import { cancelFocusPrompt, focusPromptThreadActive } from "../lib/focus-prompt";
@@ -205,7 +203,6 @@ import {
 } from "../lib/notification-open";
 import type { PickedAttachment, PickSkip } from "../lib/pick-attachments";
 import { pickDocuments, pickFromLibrary, takePhoto } from "../lib/pick-attachments";
-import { threadRefreshDelayMs } from "../lib/refresh";
 import {
   getCachedResponseStreamingEnabled,
   subscribeResponseStreaming,
@@ -488,9 +485,13 @@ function Thread({ sessionEpoch }: { sessionEpoch: number }) {
   const tokens = mobileTokens();
   const styles = useThemedStyles(createThreadHeaderStyles);
   const [botActionsOpen, setBotActionsOpen] = useState(false);
+  const deploymentOwner = useDeploymentOwner();
   const { t, locale } = useI18n();
   const navigation = useNavigation();
   const router = useRouter();
+  /** Voice settings are a deployment-owner page (recruiters use the platform voice). */
+  const openVoiceSettings = () =>
+    deploymentOwner ? [{ text: t("Open Voice"), onPress: () => router.push("/voice") }] : [];
   const { width: windowWidth } = useWindowDimensions();
   const nativeHeaderHeight = useHeaderHeight();
   const headerHeight = iosAtLeast(26) ? nativeHeaderHeight : 0;
@@ -527,8 +528,6 @@ function Thread({ sessionEpoch }: { sessionEpoch: number }) {
   const historyEpoch = useRef(0);
   const jumpGeneration = useRef(0);
   const refreshGeneration = useRef(0);
-  const liveSubscribed = useRef(false);
-  const liveSubscriptionGeneration = useRef(0);
   const pinnedAroundRef = useRef<{
     botId?: string;
     groupId?: string;
@@ -748,7 +747,7 @@ function Thread({ sessionEpoch }: { sessionEpoch: number }) {
   const liveWorkSession = workSession?.endedAt ? null : workSession;
   const threadMessages = snap?.messages;
   const recruiterWritesChinese = useMemo(
-    () => writesChinese(threadMessages ?? []),
+    () => screenIsChinese(threadMessages ?? []),
     [threadMessages],
   );
   const stageKind = useCallback(
@@ -937,9 +936,9 @@ function Thread({ sessionEpoch }: { sessionEpoch: number }) {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={!inGroup && botId ? t("Chat settings") : displayName || t("Thread")}
-          disabled={readOnly || inGroup || !botId}
+          disabled={readOnly || inGroup || !botId || !deploymentOwner}
           onPress={() => {
-            if (readOnly || !botId || inGroup) return;
+            if (readOnly || !botId || inGroup || !deploymentOwner) return;
             router.push({ pathname: "/bot-settings", params: { botId } });
           }}
         >
@@ -1012,7 +1011,7 @@ function Thread({ sessionEpoch }: { sessionEpoch: number }) {
             />
           </Pressable>
         ),
-      ...(readOnly
+      ...(readOnly && deploymentOwner
         ? trailingHeaderOptions(t("Restore"), () => void restoreConversation(), restoring)
         : {}),
     });
@@ -1020,6 +1019,7 @@ function Thread({ sessionEpoch }: { sessionEpoch: number }) {
     readOnly,
     restoring,
     botId,
+    deploymentOwner,
     currentBot,
     currentBotStatus,
     displayName,
@@ -1070,22 +1070,26 @@ function Thread({ sessionEpoch }: { sessionEpoch: number }) {
   }
 
   const botActions = [
-    {
-      text: t("Chat settings"),
-      onPress: () =>
-        router.push({
-          pathname: "/bot-settings",
-          params: { botId: botId ?? "" },
-        }),
-    },
-    {
-      text: t("Open computer"),
-      onPress: () =>
-        router.push({
-          pathname: "/computer",
-          params: { botId: botId ?? "", name: displayName ?? t("Bot") },
-        }),
-    },
+    ...(deploymentOwner
+      ? [
+          {
+            text: t("Chat settings"),
+            onPress: () =>
+              router.push({
+                pathname: "/bot-settings",
+                params: { botId: botId ?? "" },
+              }),
+          },
+          {
+            text: t("Open computer"),
+            onPress: () =>
+              router.push({
+                pathname: "/computer",
+                params: { botId: botId ?? "", name: displayName ?? t("Bot") },
+              }),
+          },
+        ]
+      : []),
     {
       text: t("Clear conversation"),
       destructive: true,
@@ -1465,100 +1469,71 @@ function Thread({ sessionEpoch }: { sessionEpoch: number }) {
     // Invalidate pending history loads while retaining pages already loaded for this chat.
     historyEpoch.current += 1;
     const abort = new AbortController();
-    const subscriptionGeneration = ++liveSubscriptionGeneration.current;
     const sessionGeneration = currentSessionGeneration();
-    liveSubscribed.current = false;
+    const target = groupId ? { groupId } : { botId: botId! };
+    const head = (snapshot: MobileSnapshot | null | undefined) =>
+      snapshot ? { threadId: snapshot.threadId, cursor: snapshot.cursor ?? -1 } : null;
     showSavedThread(abort.signal);
-    void (async () => {
-      // Pending search jumps load the around-page separately; avoid replacing it with latest.
-      const next = messageId
-        ? await rpc<MobileSnapshot>("threads/get", groupId ? { groupId } : { botId: botId! }).catch(
-            (err: unknown) => {
-              setError(errorText(err));
-              return null;
-            },
-          )
-        : await refresh().catch((err: unknown) => {
+    const loadInitial = async () =>
+      head(
+        // Pending search jumps load the around-page separately; avoid replacing it with latest.
+        await (messageId ? rpc<MobileSnapshot>("threads/get", target) : refresh()).catch(
+          (err: unknown) => {
             setError(errorText(err));
             return null;
-          });
-      if (abort.signal.aborted || readOnly) return;
-      let cursor = next?.cursor ?? -1;
-      let retryMs = 250;
-      // Set when an event since the last read was not folded into the snapshot.
-      let unfolded = false;
-      while (!abort.signal.aborted && sessionGeneration === currentSessionGeneration()) {
-        try {
-          liveSubscribed.current = true;
-          await subscribeThread(
-            groupId ? { groupId } : { botId: botId! },
-            cursor,
-            (event) => {
-              if (sessionGeneration !== currentSessionGeneration()) return;
-              cursor = Math.max(cursor, event.seq ?? -1);
-              retryMs = 250;
-              if (
-                event.type === "thread.progress" ||
-                event.type === "agent.tool.called" ||
-                event.type === "agent.tool.completed" ||
-                event.type === "thread.message.created" ||
-                event.type === "thread.message.updated" ||
-                event.type === "thread.message.deleted" ||
-                event.type === "thread.message.reaction" ||
-                event.type === "thread.subagent" ||
-                event.type === "thread.cloud_agent" ||
-                event.type === "thread.cleared" ||
-                event.type === "run.waiting_input" ||
-                event.type === "run.requeued" ||
-                event.type === "run.started" ||
-                event.type === "computer.takeover.requested" ||
-                isRunTerminalEvent(event)
-              ) {
-                if (event.type === "thread.cleared") {
-                  expandedHistoryThread.current = null;
-                  pinnedAroundRef.current = null;
-                  jumpScrollTarget.current = null;
-                  jumpAnchor.current.release();
-                  historyEpoch.current += 1;
-                }
-                commitSnap(applyMobileThreadEvent(snapRef.current, event));
-              }
-              if (event.type === "bot.updated") {
-                void refreshMentionBots();
-              }
-              if (event.type === "thread.message.created" && event.payload?.role === "bot") {
-                readVisibleTarget.current = null;
-                markReadIfVisible();
-              }
-              if (eventNeedsSnapshotRead(event)) unfolded = true;
-              if (isRunTerminalEvent(event)) {
-                void refreshMentionBots();
-                // The event log already holds the finished turn unless something was not folded.
-                if (unfolded && !jumpScrollTarget.current && !expandedHistoryThread.current) {
-                  unfolded = false;
-                  void refresh().catch(() => undefined);
-                }
-              }
-            },
-            abort.signal,
-          );
-        } catch {
-          // A full refresh reconciles visible state; the event cursor still resumes without gaps.
-        } finally {
-          if (liveSubscriptionGeneration.current === subscriptionGeneration) {
-            liveSubscribed.current = false;
-          }
+          },
+        ),
+      );
+    if (readOnly) {
+      void loadInitial();
+      return () => abort.abort();
+    }
+    // The open stream, so returning to the app resumes it from its cursor at once instead of
+    // waiting out a socket the background left half-open.
+    let stream: AbortController | undefined;
+    const appState = AppState.addEventListener("change", (state) => {
+      if (state === "active") stream?.abort();
+    });
+    // The same subscription as web: one read, then events after its cursor; a reconnect resumes
+    // from the cursor (SSE Last-Event-ID) and reads again only for an event it cannot fold.
+    void runThreadSubscription({
+      signal: abort.signal,
+      loadInitial,
+      loadHead: () => rpc<MobileSnapshot>("threads/head", target).then(head),
+      refresh: () => refresh(),
+      currentSnapshot: () =>
+        sessionGeneration === currentSessionGeneration() ? head(snapRef.current) : null,
+      subscribe: async (cursor) => {
+        const current = new AbortController();
+        abort.signal.addEventListener("abort", () => current.abort(), { once: true });
+        stream = current;
+        return threadEventStream(target, cursor, current.signal);
+      },
+      applyEvent: (event) => {
+        if (!isThreadSnapshotEvent(event)) return;
+        if (event.type === "thread.cleared") {
+          expandedHistoryThread.current = null;
+          pinnedAroundRef.current = null;
+          jumpScrollTarget.current = null;
+          jumpAnchor.current.release();
+          historyEpoch.current += 1;
         }
-        if (abort.signal.aborted) break;
-        if (!jumpScrollTarget.current && !expandedHistoryThread.current) {
-          await refresh().catch(() => undefined);
-          unfolded = false;
+        commitSnap(applyMobileThreadEvent(snapRef.current, event));
+      },
+      onEvent: (event, _initial, sync) => {
+        if (sessionGeneration !== currentSessionGeneration()) return;
+        if (event.type === "bot.updated" || isRunTerminalEvent(event)) void refreshMentionBots();
+        if (event.type === "thread.message.created" && event.payload?.role === "bot") {
+          readVisibleTarget.current = null;
+          markReadIfVisible();
         }
-        await abortableDelay(retryMs, abort.signal);
-        retryMs = Math.min(retryMs * 2, 5_000);
-      }
-    })();
+        // The event log already holds the finished turn unless something was not folded.
+        if (sync?.snapshotStale && !jumpScrollTarget.current && !expandedHistoryThread.current)
+          void refresh().catch(() => undefined);
+      },
+    });
     return () => {
+      appState.remove();
       abort.abort();
     };
   }, [botId, groupId, readOnly, markReadIfVisible, refreshMentionBots, sessionEpoch]);
@@ -1588,32 +1563,6 @@ function Thread({ sessionEpoch }: { sessionEpoch: number }) {
     }, 600);
     return () => clearTimeout(timer);
   }, [snap, showingSaved, botId, groupId]);
-
-  useEffect(() => {
-    if (!botId && !groupId) return;
-    let cancelled = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const refreshDelay = () =>
-      threadRefreshDelayMs(snap?.run?.status, { liveSubscribed: liveSubscribed.current });
-    const tick = async () => {
-      if (
-        AppState.currentState === "active" &&
-        navigation.isFocused() &&
-        !jumpScrollTarget.current &&
-        !expandedHistoryThread.current
-      ) {
-        await refresh().catch(() => undefined);
-      }
-      if (!cancelled) {
-        timer = setTimeout(() => void tick(), refreshDelay());
-      }
-    };
-    timer = setTimeout(() => void tick(), refreshDelay());
-    return () => {
-      cancelled = true;
-      if (timer !== undefined) clearTimeout(timer);
-    };
-  }, [botId, groupId, navigation, snap?.run?.status]);
 
   useEffect(() => {
     if (!botId && !groupId) return;
@@ -1651,7 +1600,7 @@ function Thread({ sessionEpoch }: { sessionEpoch: number }) {
     if (action === "chat-settings") {
       if (inGroup && groupId) {
         router.push({ pathname: "/group-settings", params: { groupId } });
-      } else if (botId) {
+      } else if (botId && deploymentOwner) {
         router.push({ pathname: "/bot-settings", params: { botId } });
       }
       return;
@@ -1733,7 +1682,8 @@ function Thread({ sessionEpoch }: { sessionEpoch: number }) {
     if (snapRef.current?.run?.status !== "failed") return;
     if (
       snapRef.current?.run?.error &&
-      runRecoveryAction(snapRef.current.run.error) === "model_connection"
+      runRecoveryAction(snapRef.current.run.error) === "model_connection" &&
+      deploymentOwner
     ) {
       router.push("/(settings)/models");
       return;
@@ -1759,7 +1709,7 @@ function Thread({ sessionEpoch }: { sessionEpoch: number }) {
         snapRef.current.run.status !== "failed"
       )
         return;
-      const text = retryMessageText(writesChinese(snapRef.current?.messages ?? []));
+      const text = retryMessageText(screenIsChinese(snapRef.current?.messages ?? []));
       const attempt = feedback.sendAttempt({
         originThreadKey: threadKey!,
         displayText: text,
@@ -1930,16 +1880,17 @@ function Thread({ sessionEpoch }: { sessionEpoch: number }) {
       void speakQueue(items)
         .then((spoken) => {
           if (!spoken)
-            Alert.alert(t("Could not speak"), t("Add a voice provider in Voice settings."), [
-              { text: t("Cancel"), style: "cancel" },
-              { text: t("Open Voice"), onPress: () => router.push("/voice") },
-            ]);
+            Alert.alert(
+              t("Could not speak"),
+              deploymentOwner ? t("Add a voice provider in Voice settings.") : t("Try again."),
+              [{ text: t("Cancel"), style: "cancel" }, ...openVoiceSettings()],
+            );
         })
         .catch((err: unknown) =>
           Alert.alert(t("Could not speak"), errorText(err, t("Try again."))),
         );
     },
-    [botId, displayName, mentionBots, snap?.members, visibleMessages],
+    [botId, deploymentOwner, displayName, mentionBots, snap?.members, visibleMessages],
   );
 
   /** A bot the caller was put through to answers ("Max here. Hi Riley."); a fresh call opens with hello. */
@@ -1971,18 +1922,19 @@ function Thread({ sessionEpoch }: { sessionEpoch: number }) {
         loadCallCallerName(() => rpc<MobileMe>("me")),
       ]);
       if (activeBotId.current !== targetBotId) return;
-      if (plan.kind === "settings") {
+      if (plan.kind === "settings" && deploymentOwner) {
         router.push("/voice");
         return;
       }
-      if (plan.kind === "dictation") {
+      if (plan.kind === "settings" || plan.kind === "dictation") {
         Alert.alert(
           t("Calls need transcription"),
-          t("Allow speech recognition in Settings, or connect ElevenLabs, OpenAI, or Fish Audio."),
-          [
-            { text: t("Not now"), style: "cancel" },
-            { text: t("Open Voice"), onPress: () => router.push("/voice") },
-          ],
+          deploymentOwner
+            ? t(
+                "Allow speech recognition in Settings, or connect ElevenLabs, OpenAI, or Fish Audio.",
+              )
+            : t("Try again."),
+          [{ text: t("Not now"), style: "cancel" }, ...openVoiceSettings()],
         );
         return;
       }
@@ -2007,7 +1959,7 @@ function Thread({ sessionEpoch }: { sessionEpoch: number }) {
           .catch(() => undefined);
       }
     } catch {
-      if (activeBotId.current === targetBotId) router.push("/voice");
+      if (activeBotId.current === targetBotId && deploymentOwner) router.push("/voice");
     } finally {
       voiceCallStarting.current = false;
     }
@@ -2063,8 +2015,8 @@ function Thread({ sessionEpoch }: { sessionEpoch: number }) {
     );
   }
 
-  // A timed-out question, or a connect card, still takes an answer after its wait ended.
-  const answerableAskIds = [...answerableAskMessageIds(snap), ...reopenedAskMessageIds(snap)];
+  // The cards that take a press, as the server wrote each card's state.
+  const answerableAskIds = openAskMessageIds(snap?.messages ?? []);
   const runErrorNeedsReconnect = Boolean(
     snap?.run?.error && runRecoveryAction(snap.run.error) === "model_connection",
   );
@@ -2297,12 +2249,6 @@ function Thread({ sessionEpoch }: { sessionEpoch: number }) {
           readOnly={readOnly}
           onCall={onCall}
           canAnswer={!readOnly && answerableAskIds.includes(message.id)}
-          askExpiresAt={(() => {
-            const run = (snap?.activeRuns ?? (snap?.run ? [snap.run] : [])).find(
-              (run) => run.id === message.runId,
-            );
-            return run ? stuckWorkExpiresAt(run.status, run.updatedAt) : null;
-          })()}
           highlighted={highlightedMessageId === message.id}
           separator={separatorIds.has(message.id)}
           replyAuthor={replyAuthor}
@@ -3117,7 +3063,6 @@ type MessageRowProps = {
   readOnly: boolean;
   onCall: boolean;
   canAnswer: boolean;
-  askExpiresAt?: string | null;
   highlighted: boolean;
   separator: boolean;
   replyAuthor: string;
@@ -3144,7 +3089,6 @@ const MessageRow = memo(function MessageRow({
   readOnly,
   onCall,
   canAnswer,
-  askExpiresAt,
   highlighted,
   separator,
   replyAuthor,
@@ -3357,7 +3301,6 @@ const MessageRow = memo(function MessageRow({
                 bots={bots}
                 members={members}
                 canAnswer={canAnswer}
-                askExpiresAt={askExpiresAt}
                 onAnswer={actions.answer}
                 onOpenBot={actions.openBot}
                 onOpenComputer={actions.openComputer}
@@ -3412,7 +3355,6 @@ const MessageBubble = memo(function MessageBubble({
   message,
   members,
   canAnswer,
-  askExpiresAt,
   onAnswer,
   onOpenBot,
   onOpenComputer,
@@ -3428,7 +3370,6 @@ const MessageBubble = memo(function MessageBubble({
   message: MobileMessage;
   members?: MobileSnapshot["members"];
   canAnswer: boolean;
-  askExpiresAt?: string | null;
   onAnswer: (message: MobileMessage, answer: AskAnswer, username?: string) => Promise<void>;
   onOpenBot: (botId: string, name: string) => void;
   onOpenComputer: (botId: string, name: string) => void;
@@ -3574,7 +3515,6 @@ const MessageBubble = memo(function MessageBubble({
           ask={ask}
           actionProps={actionProps}
           canAnswer={canAnswer}
-          askExpiresAt={askExpiresAt}
           onAnswer={(answer, username) => onAnswer(message, answer, username)}
         />
         {appConnectBlocks.map((block, index) => (
@@ -3844,23 +3784,12 @@ const MessageBubble = memo(function MessageBubble({
           }}
         >
           {askBlock.mailReply ? (
-            <>
-              {canAnswer && askBlock.status === "expired" ? (
-                <Text
-                  style={{ color: tokens.warning, marginTop: 8, fontSize: 13.5, fontWeight: "600" }}
-                >
-                  {t("We can't continue without your answer.")}
-                </Text>
-              ) : canAnswer && askBlock.status !== "answered" && askExpiresAt ? (
-                <AskDeadline expiresAt={askExpiresAt} />
-              ) : null}
-              <MailReplyAskContent
-                reply={askBlock.mailReply}
-                canAnswer={canAnswer}
-                pending={askBlock.status !== "answered"}
-                onAnswer={(answer) => onAnswer(message, answer)}
-              />
-            </>
+            <MailReplyAskContent
+              reply={askBlock.mailReply}
+              canAnswer={canAnswer}
+              pending={askBlock.status !== "answered"}
+              onAnswer={(answer) => onAnswer(message, answer)}
+            />
           ) : (
             <>
               {askBlock.text ? (
@@ -3875,9 +3804,6 @@ const MessageBubble = memo(function MessageBubble({
                     ? t(askBlock.text)
                     : askBlock.text}
                 </Text>
-              ) : null}
-              {canAnswer && askBlock.status !== "answered" && askExpiresAt ? (
-                <AskDeadline expiresAt={askExpiresAt} />
               ) : null}
               {askBlock.detail ? (
                 <Text
@@ -4135,13 +4061,11 @@ function MessageTextCard({
 function AskBlock({
   ask,
   canAnswer,
-  askExpiresAt,
   onAnswer,
   actionProps,
 }: {
   ask: Extract<MobileMessage["blocks"][number], { kind: "ask" }>;
   canAnswer: boolean;
-  askExpiresAt?: string | null;
   onAnswer: (answer: AskAnswer, username?: string) => Promise<void>;
   actionProps: MessageActionProps;
 }) {
@@ -4227,7 +4151,6 @@ function AskBlock({
           ? t(ask.text)
           : ask.text}
       </Text>
-      {canAnswer && !answered && askExpiresAt ? <AskDeadline expiresAt={askExpiresAt} /> : null}
       {secretInput && ask.credential ? (
         <Text style={{ color: tokens.mutedForeground, fontSize: 13.5 }}>
           {secretDestinationLabel(ask.credential)}

@@ -7,9 +7,10 @@
 //   node scripts/check-dev-standard.mjs --base origin/stage [--head HEAD] [--body-file pr.md]
 //
 // Needs only git and Node; no install.
-import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
-import { basename } from "node:path";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, join } from "node:path";
 
 /** Files this big take new code in a focused module of their own, not more lines. */
 export const LARGE_FILE_LINES = 3000;
@@ -41,6 +42,8 @@ const isAgentBehaviour = (path) =>
  * text is how code starts deciding what someone meant.
  */
 export const PRODUCT_CODE = /^(?:packages|apps)\/.+\.(?:[cm]?[jt]sx?)$/;
+const MIGRATION_FILE = /^packages\/db\/prisma\/migrations\/[^/]+\/migration\.sql$/;
+const LIFTS_TIMEOUT = /^\s*set\s+statement_timeout\s*=\s*0\s*;/im;
 const TEST_CODE = /\.test\.[cm]?[jt]sx?$|\/e2e\/|^packages\/testkit\//;
 const REGEX_LITERAL =
   /(?<![\w)\]])\/(?![/*\s])((?:\\.|\[(?:\\.|[^\]\\])*\]|[^/\\\n])+)\/[dgimsuvy]*/g;
@@ -62,7 +65,12 @@ export const ENTRY_POINT_DIRS = ["infra/acceptance/", "scripts/"];
 
 const TESTING_HEADING =
   /^#{1,6}\s*(testing|how (it was |this was )?tested|verification|tested)\b/im;
-const EVAL_LINE = /^\s*(\*\*)?eval(\*\*)?\s*:\s*\S/im;
+const EVAL_LINE = /^\s*(\*\*)?eval(\*\*)?\s*:\s*\S.*$/gim;
+/** A run's result (6/10, 9/12) and a link to its report: an Eval line names a run, not a plan. */
+const RUN_RESULT = /\b\d+\s*\/\s*\d+\b/;
+const RUN_LINK = /https?:\/\/\S+|\]\([^)\s]+\)/;
+const carriesRun = (body) =>
+  [...body.matchAll(EVAL_LINE)].some(([line]) => RUN_RESULT.test(line) && RUN_LINK.test(line));
 
 export function exceptions(body) {
   const rules = new Set();
@@ -74,7 +82,7 @@ export function exceptions(body) {
 
 /**
  * @param {object} pr
- * @param {{path: string, status: string, added: number, deleted: number, baseLines: number, addedLines?: string[]}[]} pr.files
+ * @param {{path: string, status: string, added: number, deleted: number, baseLines: number, addedLines?: string[], text?: string}[]} pr.files
  * @param {string | undefined} pr.body PR description; undefined when checking a local branch.
  * @param {(path: string) => boolean} pr.isReferenced whether another tracked file names this file.
  * @returns {{rule: string, message: string}[]}
@@ -92,6 +100,12 @@ export function evaluate({ files, body, isReferenced }) {
       "The description has no Testing section. Say what you ran and what it showed, and say " +
         '"not run" for anything you did not run (verification-before-completion).',
     );
+  }
+
+  // A script that does not parse fails every run that loads it; unit CI does not load them all.
+  for (const file of files) {
+    if (!file.syntaxError) continue;
+    fail("syntax", `${file.path} does not parse: ${file.syntaxError}`);
   }
 
   for (const file of files) {
@@ -112,6 +126,22 @@ export function evaluate({ files, body, isReferenced }) {
     }
   }
 
+  // The database's statement_timeout (2 min) cancels a long statement mid-migration and leaves a
+  // failed ledger row; the pooler drops a URL's options, so only a SET in the file lifts it.
+  for (const file of files) {
+    if (file.status !== "A" || !MIGRATION_FILE.test(file.path)) continue;
+    // A CONCURRENTLY or VACUUM statement must be the file's only statement (Postgres runs a multi-statement
+    // file in one implicit transaction, which both refuse).
+    if (/\b(concurrently|vacuum)\b/i.test(file.text ?? "")) continue;
+    if (!LIFTS_TIMEOUT.test(file.text ?? "")) {
+      fail(
+        "migration-timeout",
+        `${file.path} has no "SET statement_timeout = 0;". Start every migration with it, so a ` +
+          "long statement is never cancelled halfway through a release.",
+      );
+    }
+  }
+
   for (const file of files) {
     if (!PRODUCT_CODE.test(file.path) || TEST_CODE.test(file.path)) continue;
     const patterns = (file.addedLines ?? []).flatMap(wordPatterns);
@@ -127,13 +157,13 @@ export function evaluate({ files, body, isReferenced }) {
   }
 
   const agentText = files.filter((file) => isAgentBehaviour(file.path));
-  if (agentText.length > 0 && body !== undefined && !EVAL_LINE.test(body)) {
+  if (agentText.length > 0 && body !== undefined && !carriesRun(body)) {
     fail(
       "eval",
       `This changes how Kruit behaves (${agentText.map((file) => file.path).join(", ")}). Add an ` +
-        '"Eval:" line naming the simulated journey or eval case that failed before and passes after ' +
-        "(with both results); `pnpm sim:branch` plays this branch before it merges. Fix the " +
-        "mechanism first; instruction text is the last resort.",
+        '"Eval:" line naming the simulated journey or eval case that failed before and passes after, ' +
+        "with both results and a link to the run's report; `pnpm sim:branch` plays this branch " +
+        "before it merges. Fix the mechanism first; instruction text is the last resort.",
     );
   }
 
@@ -191,9 +221,26 @@ function changedFiles(base, head) {
       deleted: Number(deleted),
       baseLines,
       addedLines,
+      syntaxError: status === "D" ? undefined : syntaxError(head, path),
+      text: status === "A" && MIGRATION_FILE.test(path) ? git("show", `${head}:${path}`) : undefined,
     });
   }
   return files;
+}
+
+/** Node's parse error for a plain JavaScript file as it stands at `head`, or undefined. */
+function syntaxError(head, path) {
+  if (!/\.[cm]?js$/.test(path)) return undefined;
+  const dir = mkdtempSync(join(tmpdir(), "standard-"));
+  try {
+    const copy = join(dir, basename(path));
+    writeFileSync(copy, git("show", `${head}:${path}`));
+    const result = spawnSync(process.execPath, ["--check", copy], { encoding: "utf8" });
+    if (result.status === 0) return undefined;
+    return (result.stderr.match(/^SyntaxError: .*$/m) ?? [result.stderr.trim()])[0];
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 function referencedAt(head) {

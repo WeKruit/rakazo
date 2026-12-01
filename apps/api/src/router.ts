@@ -15,12 +15,9 @@ import {
   ByteLimitError,
   computerControlExpireJobKey,
   discoveryWarmJob,
-  messagingDeliverJob,
   pollCloseJob,
   routineJobKey,
   routineWakeupJob,
-  runContinueJob,
-  runJobKey,
   SecretStoreUnavailableError,
 } from "@rakazo/adapter-kit";
 import type {
@@ -32,10 +29,8 @@ import type {
   ConnectorRegistry,
   DurablePiOAuthLogins,
   FaviconResolver,
-  getBotSecretMetadata,
   IntegrationProviderSettings,
   JudgeSettings,
-  MemoryProviderResolver,
   PiOAuthConnected,
   PiOAuthLogins,
   RemoteConnectorDependencies,
@@ -48,7 +43,6 @@ import {
   archiveBot,
   assertSafeRemoteUrl,
   bindImportedCampaigns,
-  BotSecretInputError,
   blockNewConnections,
   buildMcpCredentialBlob,
   buildModelConnectPlaintext,
@@ -61,7 +55,6 @@ import {
   clearInactiveUserComputerControl,
   codexLiveCatalogsForSpace,
   codexLiveListsModel,
-  commentTicket,
   computerSupportsTerminal,
   computerSupportsUpdate,
   computerUpdateIsCurrent,
@@ -69,12 +62,10 @@ import {
   createCompanySiteResolver,
   createFaviconResolver,
   createPrismaOrganizationLogoStore,
-  createTicket,
   createVoiceProvider,
   currentWorkEstimate,
   defaultCatalogModelId,
   deletePushToken,
-  deploymentAutoReviewDefault,
   destroyBot,
   displayBotWorkspacePath,
   EGRESS_ALL_SITES,
@@ -82,16 +73,16 @@ import {
   enqueueTakeoverContinuation,
   ensureComputerWorkspaceLayout,
   estimateCatalogTokenCostUsd,
+  executeCandidateContact,
   executeRecruitingSequence,
+  expandRoutineSkills,
   expireComputerControl,
   fillRecruitingRoleProfiles,
-  forgetBotSecret,
   getGlobalRecruitingInbox,
   getGlobalRecruitingInboxSummary,
   hasActiveComputerControl,
   hasPlatformMcpCredential,
   hostCredentialSource,
-  isAutoReviewCheckerConfigured,
   isCatalogModelChoice,
   isComputerScreenUnavailable,
   isDeploymentModelChoice,
@@ -99,7 +90,6 @@ import {
   isScratchpadStatus,
   kickModelCredentialRefresh,
   listAvailablePiCatalog,
-  listBotSecretMetadata,
   listPiCatalog,
   listScratchpadItems,
   McpOAuthBroker,
@@ -107,7 +97,6 @@ import {
   modelCredentialAuthKindsForSpace,
   modelCredentialDto,
   nextRoutineDate as nextScheduleDate,
-  normalizeSecretDestination,
   PushSessionEndedError,
   parseModelSecret,
   persistPreparedSecret,
@@ -125,13 +114,11 @@ import {
   readRecruitingAccountView,
   releaseComputerExecutionLease,
   replaceComputer,
-  resolveAutoReviewChecker,
   resolveBotUploadPath,
   resolveBotWorkspaceCwd,
   resolveBotWorkspacePath,
   revokeScreenControl,
   routineOptionError,
-  routineRunModelPin,
   sanitizeComposioError,
   savePushToken,
   scheduleComputerControlExpiry,
@@ -140,13 +127,13 @@ import {
   scriptedCatalogEntry,
   selectDefaultCredentialId,
   serializeModelSecret,
-  storeBotSecret,
+  stopRuns,
+  submitRoutineInput,
   takeoverLeaseMs,
   toComputerRef,
   touchRunningComputer,
   UNAVAILABLE_MODEL_FOR_AUTH_MESSAGE,
   updateRoutine,
-  updateTicket,
   validateConnectedModelChoice,
   validateModelAuthAvailability,
   validateStoredModelAuth,
@@ -164,30 +151,25 @@ import {
 import type {
   ActionApprovalRule,
   Actor,
-  BoardEvent,
   Bot,
-  BotSecretMetadata,
   ComputerReleaseReason,
   ComputerStatus,
   ExportManifest,
+  Group,
   McpServer,
   Me,
   ProductEvent,
   RecruitingCrmRoleReference,
-  RecruitingOverviewRole,
   SidebarBotState,
   SpaceNavigation,
 } from "@rakazo/contracts";
 import {
   ATTACHMENT_MAX_BYTES,
   appContract,
-  BotSecretAuth,
   ComputerCommandSchema,
   foldComputerCommands,
   IntegrationProviderIdSchema,
-  MailReplySendAnswerSchema,
   OPENAI_COMPATIBLE_PROVIDER_ID,
-  parseTicketRef,
   SIDEBAR_PREVIEW_MAX_LENGTH,
   usableModelId,
 } from "@rakazo/contracts";
@@ -195,13 +177,10 @@ import {
   ACTIVE_RUN_STATUSES,
   AttachmentValidationError,
   CALL_CLIENT_NONCE_PREFIX,
-  callClientNonce,
   clampCatalogThinkingLevel,
   closedAskClientNonce,
   containsSecret,
-  expandSkillReferencesInPrompt,
   hasMixedOneShotSchedule,
-  isConversationalRun,
   isOneShotRoutineCrons,
   nextRoutineWakeAt,
   promptTextForAttachments,
@@ -209,12 +188,13 @@ import {
   routineIntervalError,
   streamRecruitingOverview,
 } from "@rakazo/core";
-import type { BoardEvents, Board as BoardRow, PrismaClient, ThreadEvents } from "@rakazo/db";
+import type { BoardEvents, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   appendEventInTransaction,
   authorizeRecruitingCrmRoleReference,
   authorizeRecruitingFeedbackMessage,
   BotSectionNameConflictError,
+  CandidateMailReviewPending,
   CannotDeleteDefaultSpaceError,
   CannotDeleteLastSpaceError,
   CannotDeleteSpaceAsNonOwnerError,
@@ -231,33 +211,24 @@ import {
   defaultModelCredentialCandidates,
   deleteEmptySpaceForMember,
   deleteUnreferencedCredentialSecret,
-  ensureBoard,
   ensurePlatformServices,
   ensureRecruitingWorkspace,
   findClosedAskAnswer,
   findDefaultModelCredential,
   findDefaultVoiceCredential,
   findModelCredential,
-  findSpaceMemoryConfig,
-  findTicket,
-  formatMessagingLinkCode,
   getRecruitingGroupCrmReferences,
   getRecruitingWorkspaceRoleId,
   hasConversationNotificationReservation,
   InvalidSpaceNameError,
   IsolationError,
-  issueMessagingLinkCode,
-  listBoards,
   listRecruitingContacts,
   listRecruitingInbox,
   listRecruitingShortlistDates,
   listRoutinesDto,
-  listSpaceBackupModels,
-  listTicketComments,
   lockOwnedGroup,
   mapRoutine,
   markRecruitingInbox,
-  mirroredAskSource,
   newestModelCredentialOrder,
   newestVoiceCredentialOrder,
   openVerifiedRecruitingCrmWorkspace,
@@ -266,7 +237,6 @@ import {
   RECRUITING_PRESET_SOURCE,
   readRecruitingAnalytics,
   readRecruitingAnalyticsPeople,
-  readRecruitingOverviewSnapshot,
   readRecruitingSearchQuality,
   recordClosedAskAnswer,
   recordDesktopActivity,
@@ -274,35 +244,29 @@ import {
   recruitingCrmConversationId,
   recruitingPresetId,
   releaseSpaceDeletionClaim,
-  remainingUsageCredits,
   renameSpaceForMember,
   renewSpaceDeletionClaim,
-  replaceSpaceBackupModels,
   restoreBotUnderComputerQuota,
   SPACE_DELETION_CLAIM_TIMEOUT_MS,
   SpaceDeletionInProgressError,
   SpaceLimitError,
   SpaceNotEmptyError,
   SpaceNotFoundError,
-  saveRecruitingOverviewSnapshot,
   seesOperatorSpend,
   selectSpaceModelPreference,
   selectSpaceVoicePreference,
+  submitConversationInput,
+  submitConversationWakeOnce,
   summarizeInternalUsageCosts,
   summarizeUsageCosts,
   summarizeWorkMetrics,
-  toBoardDto,
-  toTicketCommentDto,
-  toTicketDto,
   touchGroupUpdatedAt,
   updateRecruitingContactTags,
   upgradeRecruitingWorkspace,
-  usageRemaining,
   votePoll,
   withDatabaseActor,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
-import { deleteAgentSecret, listAgentSecrets, putAgentSecret } from "./agent-secrets.js";
 import { createAgentSkillsService } from "./agent-skills.js";
 import { aiConsentStatus, allowAiConsent } from "./ai-consent.js";
 import {
@@ -326,6 +290,11 @@ import {
   resolveBusyBotName,
   toComputerStatus,
 } from "./computer-status.js";
+import {
+  assertRecruiterBotUpdate,
+  assertUserConnection,
+  requireDeploymentOwner,
+} from "./developer-access.js";
 import { searchIntegrationCatalog } from "./integration-catalog.js";
 import { paginateListOutput } from "./list-pagination.js";
 import {
@@ -334,12 +303,6 @@ import {
   revertConnectedMcpApprovals,
 } from "./mcp-approval.js";
 import { buildMcpUpdateMaterial } from "./mcp-material.js";
-import {
-  disconnectMemoryProvider,
-  persistMemoryProviderConfig,
-  serializeSpaceMemoryConfig,
-  updateMemoryProviderDefaultScope,
-} from "./memory-provider-config.js";
 import {
   memoryDocumentWhere,
   memoryHistory,
@@ -380,6 +343,7 @@ import {
   readRecruitingCalibrationRound,
   readRecruitingSource,
   recordRecruitingProfileView,
+  restorePreviousRecruitingCriteria,
   reviseRecruitingRole,
   setRecruitingCandidateShortlist,
   updateRecruitingCandidateNote,
@@ -416,10 +380,12 @@ import {
   shouldForwardBackgroundThreadEvent,
   shouldForwardPeerThreadEvent,
 } from "./thread-message-pages.js";
+import { withReplySources } from "./thread-reply-sources.js";
 import {
   cancelThreadBackgroundTask,
   listThreadBackgroundTasks,
   reactToThreadMessage,
+  isRecruitingThreadTarget,
   resolveThreadTarget,
   sendThreadMessage,
   setThreadUnreadState,
@@ -686,9 +652,26 @@ function mcpAssignmentDto(row: {
   };
 }
 
+/** Authentication owns the profile table; callers can only act on their authenticated identity. */
+export function createOwnProfile(prisma: Pick<PrismaClient, "user">) {
+  const select = { name: true, avatarStyle: true } as const;
+  return {
+    read: (actor: Actor) => prisma.user.findUniqueOrThrow({ where: { id: actor.userId }, select }),
+    setAvatar: (actor: Actor, avatarStyle: string) =>
+      prisma.user.update({ where: { id: actor.userId }, data: { avatarStyle }, select }),
+  };
+}
+
 export interface RouterDeps {
+  ownProfile?: ReturnType<typeof createOwnProfile>;
   cloudAgent?: CloudAgentConnection | null;
   prisma: PrismaClient;
+  /**
+   * The privileged client, only for the deployment owner's actions on other accounts (creating an
+   * account, assigning or removing its sending mailbox), each after the owner check. Row-level
+   * security keeps those accounts' rows from the owner's own restricted client.
+   */
+  deploymentOwnerPrisma?: PrismaClient;
   /** Narrow system capability for membership-checked creation across source/target Spaces. */
   createSpaceForMember?: (
     input: Parameters<typeof createSpaceForMember>[1],
@@ -702,7 +685,6 @@ export interface RouterDeps {
   deferSequenceObservation?: (work: () => Promise<void>) => void;
   sandbox: SandboxProvider;
   memory: MemoryStore;
-  memoryProviders: MemoryProviderResolver;
   home: AgentHomeStore;
   secrets: SecretStore;
   oauthLogins: PiOAuthLogins | DurablePiOAuthLogins;
@@ -738,11 +720,10 @@ export interface RouterDeps {
   env: {
     ticketBoardEnabled?: boolean;
     agentRuntime: string;
-    teamChatJudgeProvider?: string;
-    teamChatJudgeModel?: string;
     defaultProvider: string;
     defaultModel: string;
     deploymentModelConfigured?: boolean;
+    recruitingModelConfigured?: boolean;
     deploymentModelHostCredentials?: boolean;
     webOrigin: string;
     privacyPolicyUrl?: string;
@@ -795,52 +776,6 @@ function mapSpaceLifecycleError(error: unknown): unknown {
   return error;
 }
 
-/** Map credential validation failures to a bad request without echoing the submitted value. */
-function mapBotSecretStoreError(error: unknown): unknown {
-  if (error instanceof ORPCError) return error;
-  if (error instanceof BotSecretInputError) {
-    return new ORPCError("BAD_REQUEST", { message: error.message });
-  }
-  // Login decoding failures: a JSON parse message can quote the submitted value, so never forward it.
-  if (error instanceof SyntaxError || (error instanceof Error && error.name === "ZodError")) {
-    return new ORPCError("BAD_REQUEST", {
-      message: "A website login needs a username and password",
-    });
-  }
-  return error;
-}
-
-function botSecretScope(actor: Actor, botId: string) {
-  return { userId: actor.userId, spaceId: actor.spaceId, botId };
-}
-
-function botSecretMetadataDto(row: {
-  name: string;
-  origin: string;
-  auth: unknown;
-  createdAt: Date;
-  updatedAt: Date;
-}): BotSecretMetadata {
-  // Unreadable or no-longer-storable destinations become auth:null so the owner UI stays remove-only.
-  const parsed = BotSecretAuth.safeParse(row.auth);
-  let auth: BotSecretMetadata["auth"] = null;
-  if (parsed.success) {
-    try {
-      normalizeSecretDestination({ name: row.name, origin: row.origin, auth: parsed.data });
-      auth = parsed.data;
-    } catch {
-      auth = null;
-    }
-  }
-  return {
-    name: row.name,
-    origin: row.origin,
-    auth,
-    createdAt: row.createdAt.toISOString(),
-    updatedAt: row.updatedAt.toISOString(),
-  };
-}
-
 const BOT_INTRO_PROMPT =
   "You were just created. In one reply, say what you understood your role to be from your title, description and instructions, and ask for anything you need to get started.";
 
@@ -859,43 +794,18 @@ export async function enqueueBotIntroRun(deps: RouterDeps, actor: Actor, bot: Bo
   // harness queued next, for a bot it doesn't otherwise get to opt out of.
   if (deps.env.agentRuntime === "scripted") return;
   if ((await modelSetup(deps, actor)).needsModel) return;
-  const run = await deps.prisma.$transaction(async (tx) => {
-    const task = await tx.task.create({
-      data: {
-        spaceId: actor.spaceId,
-        botId: bot.id,
-        threadId,
-        userId: actor.userId,
-        prompt: BOT_INTRO_PROMPT,
-        status: "queued",
-      },
-    });
-    return tx.run.create({
-      data: {
-        spaceId: actor.spaceId,
-        botId: bot.id,
-        threadId,
-        taskId: task.id,
-        userId: actor.userId,
-        status: "queued",
+  const submitted = await deps.prisma.$transaction((tx) =>
+    submitConversationWakeOnce(
+      tx,
+      { spaceId: actor.spaceId, userId: actor.userId, threadId, botId: bot.id },
+      {
+        kind: "message",
         trigger: "created",
+        payload: { text: BOT_INTRO_PROMPT, internal: true, wakeKey: `bot-intro:${bot.id}` },
       },
-      select: { id: true },
-    });
-  });
-  await deps.jobs.enqueue(runContinueJob(run.id));
-}
-
-async function resolveSpaceBoard(
-  prisma: PrismaClient,
-  spaceId: string,
-  boardId?: string,
-): Promise<BoardRow> {
-  const board = await ensureBoard(prisma, spaceId);
-  if (boardId === undefined || boardId === board.id) return board;
-  const found = await prisma.board.findFirst({ where: { id: boardId, spaceId } });
-  if (!found) throw new ORPCError("BAD_REQUEST", { message: "Unknown board." });
-  return found;
+    ),
+  );
+  if (submitted) await deps.events.wakeSessions([submitted.sessionId]);
 }
 
 export function createRouter(deps: RouterDeps) {
@@ -907,6 +817,7 @@ export function createRouter(deps: RouterDeps) {
     /** Re-runs the request's auth so a long-lived stream notices sign-out and revocation. */
     stillAuthorized?: () => Promise<boolean>;
   }>();
+  const ownProfile = deps.ownProfile ?? createOwnProfile(deps.prisma);
   const repos = createRepos(deps.prisma);
   const onboardingDeps = { prisma: deps.prisma, events: deps.events, connectors: deps.connectors };
   const mcpOAuth = deps.mcpOAuth ?? new McpOAuthBroker(deps.prisma, deps.secrets);
@@ -1101,7 +1012,7 @@ export function createRouter(deps: RouterDeps) {
     input: Parameters<typeof sendThreadMessage>[3] & Parameters<typeof resolveThreadTarget>[2],
   ) {
     const startedAt = performance.now();
-    // The three admission reads are independent and all complete before any write.
+    // The admission reads are independent and all complete before any write.
     // Outcomes are reported in the original order (model gate, ownership, teaching) so an
     // unowned bot still answers with the isolation error rather than its teaching state.
     const settled = <T>(promise: Promise<T>) =>
@@ -1109,22 +1020,22 @@ export function createRouter(deps: RouterDeps) {
         (value) => ({ value }),
         (error: unknown) => ({ error }),
       );
-    const [needsModel, remaining, resolvedTarget, teaching] = await Promise.all([
+    const [needsModel, resolvedTarget, teaching] = await Promise.all([
       sendNeedsModel(deps, actor),
-      remainingUsageCredits(deps.prisma, actor.userId),
       settled(resolveThreadTarget(deps.prisma, actor, input)),
       input.botId
         ? settled(assertTeachingSendAllowed(deps.prisma, actor.spaceId, input.botId))
         : { value: undefined },
     ]);
-    if (needsModel) {
+    if (
+      needsModel &&
+      !(
+        deps.env.recruitingModelConfigured &&
+        "value" in resolvedTarget &&
+        (await isRecruitingThreadTarget(deps.prisma, actor, resolvedTarget.value))
+      )
+    ) {
       throw new ORPCError("BAD_REQUEST", { message: "Connect a model to start a run." });
-    }
-    if (remaining === 0) {
-      throw new ORPCError("CREDITS_EXHAUSTED", {
-        status: 402,
-        message: "Your credits are used up.",
-      });
     }
     if ("error" in resolvedTarget) throw resolvedTarget.error;
     if ("error" in teaching) throw teaching.error;
@@ -1168,23 +1079,10 @@ export function createRouter(deps: RouterDeps) {
     });
   });
 
-  const boardEnabled = os
-    .use(async ({ next }) => {
-      if (!deps.env?.ticketBoardEnabled) throw new ORPCError("NOT_FOUND");
-      return next();
-    })
-    .use(async ({ context, next, path }, input) => {
-      if (!context.actor) throw new ORPCError("UNAUTHORIZED");
-      return withDatabaseActor(context.actor, async () => {
-        const result = await next({ context: { ...context, actor: context.actor! } });
-        return { ...result, output: paginateListOutput(path, input, result.output) };
-      });
-    });
-  const ticketDeps = {
-    prisma: deps.prisma,
-    ticketBoardEnabled: deps.env?.ticketBoardEnabled,
-    onTicketChange: deps.ticketChanges,
-  };
+  const ownerOnly = authed.use(({ context, next }) => {
+    requireDeploymentOwner(context.actor);
+    return next();
+  });
 
   return os.router({
     aiConsent: {
@@ -1206,7 +1104,9 @@ export function createRouter(deps: RouterDeps) {
       }),
     },
     health: os.health.handler(async () => ({ ok: true as const, version: "0.1.0" })),
-    me: authed.me.handler(async ({ context }): Promise<Me> => meDto(deps, context.actor)),
+    me: authed.me.handler(
+      async ({ context }): Promise<Me> => meDto(deps, context.actor, ownProfile),
+    ),
     billing: {
       status: authed.billing.status.handler(async ({ context }) =>
         requireBilling(deps).status(context.actor),
@@ -1220,11 +1120,8 @@ export function createRouter(deps: RouterDeps) {
     },
     preferences: {
       update: authed.preferences.update.handler(async ({ context, input }): Promise<Me> => {
-        await deps.prisma.user.update({
-          where: { id: context.actor.userId },
-          data: { avatarStyle: input.avatarStyle },
-        });
-        return meDto(deps, context.actor);
+        await ownProfile.setAvatar(context.actor, input.avatarStyle);
+        return meDto(deps, context.actor, ownProfile);
       }),
     },
     spaces: {
@@ -1232,26 +1129,37 @@ export function createRouter(deps: RouterDeps) {
         spaceNavigationDto(deps, context.actor, repos, groupRepos, input?.offset ?? 0),
       ),
       subscribe: authed.spaces.subscribe.handler(async function* ({ context }) {
-        // Signals are hints only: every wake re-reads the actor-scoped roster (bots + latest run +
-        // unread + preview) and yields just the bots whose sidebar state changed. The first wake
-        // replays every bot, which is the durable catch-up a reconnecting client needs.
-        // ponytail: `since` is accepted for the client contract but not used to trim that replay;
-        // a roster is tens of rows, and bot.updatedAt does not move on run or unread changes.
+        // Signals are hints only: every wake re-reads the actor-scoped roster (bots and roles,
+        // each with its latest run, unread and preview) and yields just the rows whose state
+        // changed. The first wake replays every row, which is the durable catch-up a reconnecting
+        // client needs. A recruiting data change (sent by the tables' own trigger) is passed on,
+        // followed by the role rows it changed (their people shown and running search).
+        // `since` is accepted for the client contract but not used to trim that replay; a roster
+        // is tens of rows, and bot.updatedAt does not move on run or unread changes.
         const follow = deps.events.followSidebar(context.actor, context.signal);
         const known = new Map<string, string>();
-        const changed = async (): Promise<SidebarBotState[]> => {
+        const changed = async (rolesOnly = false): Promise<SidebarBotState[]> => {
           const frames: SidebarBotState[] = [];
           const updatedAt = new Date().toISOString();
-          for (const bot of await repos.listBots(context.actor)) {
-            const frame = sidebarBotState(bot, updatedAt);
-            const fingerprint = `${frame.status}|${frame.unread}|${frame.preview}`;
-            if (known.get(bot.id) === fingerprint) continue;
-            known.set(bot.id, fingerprint);
+          const [bots, groups] = await Promise.all([
+            rolesOnly ? [] : repos.listBots(context.actor),
+            groupRepos.listGroups(context.actor, { limit: 200 }),
+          ]);
+          for (const frame of [
+            ...bots.map((bot) => sidebarBotState(bot, updatedAt)),
+            ...groups.map((group) => sidebarGroupState(group, updatedAt)),
+          ]) {
+            const key = frame.botId ?? `group:${frame.groupId}`;
+            const fingerprint = JSON.stringify({ ...frame, updatedAt: undefined });
+            if (known.get(key) === fingerprint) continue;
+            known.set(key, fingerprint);
             frames.push(frame);
           }
           return frames;
         };
-        let pending: Promise<IteratorResult<unknown>> | undefined;
+        let pending:
+          | Promise<IteratorResult<Awaited<ReturnType<typeof follow.next>>["value"]>>
+          | undefined;
         let authorizedAt = Date.now();
         const assertStillAuthorized = async () => {
           if (!context.stillAuthorized || Date.now() - authorizedAt < SESSION_RECHECK_MS) return;
@@ -1275,13 +1183,22 @@ export function createRouter(deps: RouterDeps) {
             }
             pending = undefined;
             if (next.done) return;
+            const hint = next.value;
+            if (hint && !hint.botId && hint.type === "recruiting.changed") {
+              yield {
+                recruiting: { roleId: hint.roleId ?? null },
+                updatedAt: new Date().toISOString(),
+              };
+              if (hint.roleId) for (const frame of await changed(true)) yield frame;
+              continue;
+            }
             for (const frame of await changed()) yield frame;
           }
         } finally {
           void follow.return(undefined).catch(() => {});
         }
       }),
-      create: authed.spaces.create.handler(async ({ context, input }) => {
+      create: ownerOnly.spaces.create.handler(async ({ context, input }) => {
         let space: { id: string; name: string };
         try {
           space = await (
@@ -1310,7 +1227,7 @@ export function createRouter(deps: RouterDeps) {
           botSections: [],
         };
       }),
-      rename: authed.spaces.rename.handler(async ({ context, input }) => {
+      rename: ownerOnly.spaces.rename.handler(async ({ context, input }) => {
         try {
           return await renameSpaceForMember(deps.prisma, {
             currentSpaceId: context.actor.spaceId,
@@ -1334,7 +1251,7 @@ export function createRouter(deps: RouterDeps) {
           throw error;
         }
       }),
-      remove: authed.spaces.remove.handler(async ({ context, input }) => {
+      remove: ownerOnly.spaces.remove.handler(async ({ context, input }) => {
         let claimId: string | null = null;
         let claimActive = false;
         let claimHealthy = true;
@@ -1476,7 +1393,7 @@ export function createRouter(deps: RouterDeps) {
       if (!input.offset) void prewarmTeamComputer(deps, actor).catch(() => undefined);
       const [me, navigation, archivedBots, archivedGroups, groupThread, active] = await Promise.all(
         [
-          meDto(deps, actor),
+          meDto(deps, actor, ownProfile),
           spaceNavigationDto(deps, actor, repos, groupRepos, input.offset ?? 0),
           input.activeOnly
             ? []
@@ -1551,7 +1468,7 @@ export function createRouter(deps: RouterDeps) {
     deployment: {
       get: authed.deployment.get.handler(async ({ context }) => {
         if (!context.actor.isDeploymentOwner) throw new ORPCError("FORBIDDEN");
-        return deploymentDto(deps.prisma, deps.env.sandboxProvider);
+        return deploymentDto(deps.deploymentOwnerPrisma ?? deps.prisma, deps.env.sandboxProvider);
       }),
       update: authed.deployment.update.handler(async ({ context, input }) => {
         if (!context.actor.isDeploymentOwner) throw new ORPCError("FORBIDDEN");
@@ -1561,8 +1478,9 @@ export function createRouter(deps: RouterDeps) {
               "This Mac mode is only available when SANDBOX_PROVIDER=docker on a personal local app.",
           });
         }
-        await deps.prisma.deploymentSettings.upsert({
+        await (deps.deploymentOwnerPrisma ?? deps.prisma).deploymentSettings.upsert({
           where: { id: "default" },
+          select: { id: true },
           create: {
             id: "default",
             ownerUserId: context.actor.userId,
@@ -1590,13 +1508,13 @@ export function createRouter(deps: RouterDeps) {
             ...(input.computerHost === undefined ? {} : { computerHost: input.computerHost }),
           },
         });
-        return deploymentDto(deps.prisma, deps.env.sandboxProvider);
+        return deploymentDto(deps.deploymentOwnerPrisma ?? deps.prisma, deps.env.sandboxProvider);
       }),
       createAccount: authed.deployment.createAccount.handler(async ({ context, input }) => {
         if (!context.actor.isDeploymentOwner) throw new ORPCError("FORBIDDEN");
         try {
           return await createOwnerVouchedAccount(
-            deps.prisma,
+            deps.deploymentOwnerPrisma ?? deps.prisma,
             { signupsEnabled: deps.env.signupsEnabled, signupAllowlist: deps.env.signupAllowlist },
             input,
           );
@@ -1610,18 +1528,19 @@ export function createRouter(deps: RouterDeps) {
       assignSendingMailbox: authed.deployment.assignSendingMailbox.handler(
         async ({ context, input }) => {
           if (!context.actor.isDeploymentOwner) throw new ORPCError("FORBIDDEN");
+          const db = deps.deploymentOwnerPrisma ?? deps.prisma;
           const mailbox = input.mailbox.toLowerCase();
-          const user = await deps.prisma.user.findFirst({
+          const user = await db.user.findFirst({
             where: { email: { equals: input.accountEmail, mode: "insensitive" } },
             select: { id: true },
           });
           if (!user) throw new ORPCError("NOT_FOUND", { message: "No account uses that email." });
           // A mailbox already recorded as another account's sender stays with that account.
-          const claim = await deps.prisma.externalEffect.findUnique({
+          const claim = await db.externalEffect.findUnique({
             where: { idempotencyKey: `instantly-sender-mailbox:${mailbox}` },
             select: { run: { select: { userId: true } } },
           });
-          const assigned = await deps.prisma.sendingMailboxAssignment.findUnique({
+          const assigned = await db.sendingMailboxAssignment.findUnique({
             where: { email: mailbox },
             select: { userId: true },
           });
@@ -1629,7 +1548,7 @@ export function createRouter(deps: RouterDeps) {
             throw new ORPCError("CONFLICT", {
               message: "That mailbox belongs to another account.",
             });
-          await deps.prisma.sendingMailboxAssignment.upsert({
+          await db.sendingMailboxAssignment.upsert({
             where: { email: mailbox },
             create: {
               email: mailbox,
@@ -1640,28 +1559,29 @@ export function createRouter(deps: RouterDeps) {
             update: { displayName: input.displayName },
           });
           // Roles whose imported history used only this account's mailboxes get that campaign.
-          const linkedRoles = await bindImportedCampaigns(deps.prisma, user.id);
+          const linkedRoles = await bindImportedCampaigns(db, user.id);
           return { userId: user.id, mailbox, linkedRoles };
         },
       ),
       unassignSendingMailbox: authed.deployment.unassignSendingMailbox.handler(
         async ({ context, input }) => {
           if (!context.actor.isDeploymentOwner) throw new ORPCError("FORBIDDEN");
+          const db = deps.deploymentOwnerPrisma ?? deps.prisma;
           const mailbox = input.mailbox.toLowerCase();
-          const user = await deps.prisma.user.findFirst({
+          const user = await db.user.findFirst({
             where: { email: { equals: input.accountEmail, mode: "insensitive" } },
             select: { id: true },
           });
           if (!user) throw new ORPCError("NOT_FOUND", { message: "No account uses that email." });
           // Once the account sends from it, the mailbox is its sender and stays with it.
           if (
-            await deps.prisma.externalEffect.findUnique({
+            await db.externalEffect.findUnique({
               where: { idempotencyKey: `instantly-sender-mailbox:${mailbox}` },
               select: { id: true },
             })
           )
             throw new ORPCError("CONFLICT", { message: "That mailbox is already in use." });
-          const removed = await deps.prisma.sendingMailboxAssignment.deleteMany({
+          const removed = await db.sendingMailboxAssignment.deleteMany({
             where: { email: mailbox, userId: user.id },
           });
           if (!removed.count)
@@ -1776,64 +1696,7 @@ export function createRouter(deps: RouterDeps) {
           }),
         );
       }),
-      backups: authed.models.backups.handler(async ({ context }) =>
-        listSpaceBackupModels(deps.prisma, context.actor),
-      ),
-      setBackups: authed.models.setBackups.handler(async ({ context, input }) => {
-        if (input.length > 0) {
-          const auth = await modelCredentialAuthKindsForSpace(
-            deps.prisma,
-            deps.secrets,
-            context.actor,
-          );
-          const available = listAvailablePiCatalog(auth.byProvider, auth.byModel);
-          const live = await codexLiveCatalogsForSpace(
-            deps.prisma,
-            deps.secrets,
-            context.actor,
-            auth,
-            codexCatalog,
-            {
-              onExpiredToken: (secretId) =>
-                refreshExpiredCredential(context.actor, secretId, CHATGPT_OAUTH_PROVIDER),
-            },
-          );
-          const catalog = live.size > 0 ? applyCodexLiveCatalog(available, auth, live) : available;
-          for (const choice of input) {
-            const credential = await findModelCredential(
-              deps.prisma,
-              context.actor,
-              choice.provider,
-              choice.modelId,
-            );
-            if (!credential) {
-              throw new ORPCError("BAD_REQUEST", {
-                message: "Connect that model provider first",
-              });
-            }
-            if (
-              catalog.some(
-                (entry) => entry.provider === choice.provider && entry.id === choice.modelId,
-              )
-            )
-              continue;
-            const error = await validateConnectedModelChoice(
-              deps.prisma,
-              context.actor,
-              choice.provider,
-              choice.modelId,
-            );
-            if (error || choice.provider !== OPENAI_COMPATIBLE_PROVIDER_ID) {
-              throw new ORPCError("BAD_REQUEST", {
-                message: error ?? "That model is not available for this connection",
-              });
-            }
-          }
-        }
-        await replaceSpaceBackupModels(deps.prisma, context.actor, input);
-        return { ok: true as const };
-      }),
-      connect: authed.models.connect.handler(async ({ context, input }) => {
+      connect: ownerOnly.models.connect.handler(async ({ context, input }) => {
         let plaintext: string;
         try {
           let previousPlaintext: string | undefined;
@@ -1886,7 +1749,7 @@ export function createRouter(deps: RouterDeps) {
           codexCatalog,
         );
       }),
-      probeOpenAiCompatible: authed.models.probeOpenAiCompatible.handler(
+      probeOpenAiCompatible: ownerOnly.models.probeOpenAiCompatible.handler(
         async ({ context, input }) => {
           try {
             const models = await probeOpenAiCompatibleModels(input, undefined, context.signal);
@@ -1898,7 +1761,7 @@ export function createRouter(deps: RouterDeps) {
           }
         },
       ),
-      probeCatalog: authed.models.probeCatalog.handler(async ({ context, input }) => {
+      probeCatalog: ownerOnly.models.probeCatalog.handler(async ({ context, input }) => {
         try {
           const models = await probeCatalogProviderModels(
             { provider: input.provider, apiKey: input.apiKey },
@@ -1912,7 +1775,7 @@ export function createRouter(deps: RouterDeps) {
           });
         }
       }),
-      beginOAuth: authed.models.beginOAuth.handler(async ({ context, input }) => {
+      beginOAuth: ownerOnly.models.beginOAuth.handler(async ({ context, input }) => {
         return deps.oauthLogins.begin({
           userId: context.actor.userId,
           spaceId: context.actor.spaceId,
@@ -1924,17 +1787,17 @@ export function createRouter(deps: RouterDeps) {
           persist: (login) => persistOAuth(context.actor, login),
         });
       }),
-      submitOAuthCode: authed.models.submitOAuthCode.handler(async ({ context, input }) => {
+      submitOAuthCode: ownerOnly.models.submitOAuthCode.handler(async ({ context, input }) => {
         return deps.oauthLogins.submit(input.loginId, context.actor, input.code);
       }),
-      completeOAuth: authed.models.completeOAuth.handler(async ({ context, input }) => {
+      completeOAuth: ownerOnly.models.completeOAuth.handler(async ({ context, input }) => {
         const result = await deps.oauthLogins.complete(input.loginId, {
           userId: context.actor.userId,
           spaceId: context.actor.spaceId,
         });
         return result.status === "connected" ? { status: "ready" as const } : result;
       }),
-      finishOAuth: authed.models.finishOAuth.handler(async ({ context, input }) => {
+      finishOAuth: ownerOnly.models.finishOAuth.handler(async ({ context, input }) => {
         throwIfAborted(context.signal);
         const result = await deps.oauthLogins.finish(input.loginId, context.actor, (login) =>
           persistOAuth(context.actor, login),
@@ -1947,11 +1810,11 @@ export function createRouter(deps: RouterDeps) {
         }
         return result.value;
       }),
-      cancelOAuth: authed.models.cancelOAuth.handler(async ({ context, input }) => {
+      cancelOAuth: ownerOnly.models.cancelOAuth.handler(async ({ context, input }) => {
         await deps.oauthLogins.cancel(input.loginId, context.actor);
         return { ok: true as const };
       }),
-      setDefault: authed.models.setDefault.handler(async ({ context, input }) => {
+      setDefault: ownerOnly.models.setDefault.handler(async ({ context, input }) => {
         const loadSpaceModelState = async (
           client: Pick<PrismaClient, "spaceModelPreference" | "userModelCredential">,
         ) => {
@@ -2108,7 +1971,7 @@ export function createRouter(deps: RouterDeps) {
         });
         return { ok: true as const };
       }),
-      disconnect: authed.models.disconnect.handler(async ({ context, input }) => {
+      disconnect: ownerOnly.models.disconnect.handler(async ({ context, input }) => {
         // Retire pending sign-ins in every space first — the credentials are
         // account-wide, so a finishing OAuth session anywhere could otherwise
         // re-persist a credential the delete below just removed.
@@ -2119,9 +1982,6 @@ export function createRouter(deps: RouterDeps) {
         await withSerializableRetry(() =>
           deps.prisma.$transaction(
             async (tx) => {
-              await tx.spaceBackupModel.deleteMany({
-                where: { userId: context.actor.userId, provider: input.provider },
-              });
               const existing = await tx.userModelCredential.findMany({
                 where: { userId: context.actor.userId, provider: input.provider },
               });
@@ -2166,7 +2026,7 @@ export function createRouter(deps: RouterDeps) {
         if (!found) throw new IsolationError();
         return found;
       }),
-      create: authed.bots.create.handler(async ({ context, input }) => {
+      create: ownerOnly.bots.create.handler(async ({ context, input }) => {
         let bot: Bot;
         try {
           bot = await repos.createBot(context.actor, input);
@@ -2178,7 +2038,7 @@ export function createRouter(deps: RouterDeps) {
         });
         return bot;
       }),
-      duplicate: authed.bots.duplicate.handler(async ({ context, input }) => {
+      duplicate: ownerOnly.bots.duplicate.handler(async ({ context, input }) => {
         const source = await repos.getBot(context.actor, input.botId);
         const duplicate = await repos
           .createBot(context.actor, {
@@ -2223,6 +2083,7 @@ export function createRouter(deps: RouterDeps) {
         return { ok: true as const };
       }),
       update: authed.bots.update.handler(async ({ context, input }) => {
+        assertRecruiterBotUpdate(context.actor, input);
         const existing = await repos.getBot(context.actor, input.botId);
         if (input.sectionId) {
           const section = await deps.prisma.botSection.findFirst({
@@ -2288,7 +2149,7 @@ export function createRouter(deps: RouterDeps) {
           const provider =
             input.modelProvider !== undefined ? input.modelProvider : existing.modelProvider;
           const modelId = input.modelId !== undefined ? input.modelId : existing.modelId;
-          const me = await meDto(deps, context.actor);
+          const me = await meDto(deps, context.actor, ownProfile);
           const effectiveProvider = provider ?? me.defaultProvider;
           const effectiveModelId = modelId ?? me.defaultModel;
           if (effectiveProvider && effectiveModelId) {
@@ -2367,7 +2228,7 @@ export function createRouter(deps: RouterDeps) {
         if (!bot) throw new IsolationError();
         return bot;
       }),
-      setComputer: authed.bots.setComputer.handler(async ({ context, input }) => {
+      setComputer: ownerOnly.bots.setComputer.handler(async ({ context, input }) => {
         const bot = await repos.getBot(context.actor, input.botId);
         if (!bot.computer) throw new IsolationError();
         const currentMode = bot.computer.scope === "dedicated" ? "dedicated" : "team";
@@ -2449,11 +2310,12 @@ export function createRouter(deps: RouterDeps) {
           });
         }
       }),
-      archive: authed.bots.archive.handler(async ({ context, input }) => {
+      archive: ownerOnly.bots.archive.handler(async ({ context, input }) => {
         const bot = await repos.getBot(context.actor, input.botId, { includeArchived: true });
         await archiveBot(
           {
             prisma: deps.prisma,
+            events: deps.events,
             sandbox: deps.sandbox,
             home: deps.home,
             jobs: deps.jobs,
@@ -2465,7 +2327,7 @@ export function createRouter(deps: RouterDeps) {
         );
         return { ok: true as const };
       }),
-      restore: authed.bots.restore.handler(async ({ context, input }) => {
+      restore: ownerOnly.bots.restore.handler(async ({ context, input }) => {
         const bot = await repos.getBot(context.actor, input.botId, { includeArchived: true });
         if (!bot.archivedAt) return { ok: true as const };
         try {
@@ -2483,11 +2345,12 @@ export function createRouter(deps: RouterDeps) {
         }
         return { ok: true as const };
       }),
-      remove: authed.bots.remove.handler(async ({ context, input }) => {
+      remove: ownerOnly.bots.remove.handler(async ({ context, input }) => {
         const bot = await repos.getBot(context.actor, input.botId, { includeArchived: true });
         await destroyBot(
           {
             prisma: deps.prisma,
+            events: deps.events,
             sandbox: deps.sandbox,
             home: deps.home,
             jobs: deps.jobs,
@@ -2629,10 +2492,16 @@ export function createRouter(deps: RouterDeps) {
         // open a role, and its intake and search, from the first message.
         if (source.id.startsWith("recruiting-global-"))
           throw new ORPCError("BAD_REQUEST", { message: "Kruit can't be duplicated" });
+        // A copy of a role's conversation is a new role's, opened with its own role.
+        const role = await deps.prisma.thread.findFirst({
+          where: { groupId: source.id, activeRecruitingRoleId: { not: null } },
+          select: { id: true },
+        });
         try {
           return await groupRepos.createGroup(context.actor, {
             name: duplicateBotName(source.name),
             botIds: source.members.map((member) => member.bot.id),
+            ...(role ? { role: true } : {}),
           });
         } catch (error) {
           throw mapSpaceLifecycleError(error);
@@ -2650,21 +2519,43 @@ export function createRouter(deps: RouterDeps) {
           });
           if (!section) throw new IsolationError();
         }
+        if (input.botIds) {
+          // A bot taken out of the group is stopped there through its session, as Stop does.
+          const kept = new Set(input.botIds);
+          const members = await deps.prisma.chatGroupMember.findMany({
+            where: { groupId: input.groupId },
+            select: { botId: true },
+          });
+          const removed = members.map((member) => member.botId).filter((id) => !kept.has(id));
+          if (removed.length)
+            await stopRuns(
+              deps,
+              {
+                spaceId: context.actor.spaceId,
+                userId: context.actor.userId,
+                thread: { groupId: input.groupId },
+                botId: { in: removed },
+              },
+              context.actor,
+              { untilEnded: true },
+            );
+        }
         const updated = await groupRepos.updateGroup(context.actor, input);
-        await Promise.all(
-          updated.cancelledRunIds.map((runId) =>
-            deps.jobs.cancel(runJobKey(runId)).catch(() => undefined),
-          ),
-        );
         return updated.group;
       }),
       archive: authed.groups.archive.handler(async ({ context, input }) => {
-        const archived = await groupRepos.archiveGroup(context.actor, input.groupId);
-        await Promise.all(
-          archived.cancelledRunIds.map((runId) =>
-            deps.jobs.cancel(runJobKey(runId)).catch(() => undefined),
-          ),
+        // The group's runs stop through their sessions first, as Stop does.
+        await stopRuns(
+          deps,
+          {
+            spaceId: context.actor.spaceId,
+            userId: context.actor.userId,
+            thread: { groupId: input.groupId },
+          },
+          context.actor,
+          { untilEnded: true },
         );
+        const archived = await groupRepos.archiveGroup(context.actor, input.groupId);
         await Promise.all(
           archived.computers.map(async (computer) => {
             if (!computer.providerRef) return;
@@ -2797,14 +2688,17 @@ export function createRouter(deps: RouterDeps) {
           input.includePeerReceipts,
           input.mailReplyFor,
         );
+        const messages = await projectRecruitingApprovalFiles(
+          deps.prisma,
+          context.actor,
+          target.threadId,
+          page.messages,
+        );
         return {
           ...page,
-          messages: await projectRecruitingApprovalFiles(
-            deps.prisma,
-            context.actor,
-            target.threadId,
-            page.messages,
-          ),
+          messages: input.includeReplySources
+            ? await withReplySources(deps.prisma, context.actor, target.threadId, messages)
+            : messages,
         };
       }),
       subscribe: authed.threads.subscribe.handler(async function* ({ context, input }) {
@@ -2908,10 +2802,7 @@ export function createRouter(deps: RouterDeps) {
       }),
       votePoll: authed.threads.votePoll.handler(async ({ context, input }) => {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input);
-        const user = await deps.prisma.user.findUnique({
-          where: { id: context.actor.userId },
-          select: { name: true },
-        });
+        const user = await ownProfile.read(context.actor);
         const voted = await votePoll(deps.prisma, {
           threadId: target.threadId,
           pollId: input.pollId,
@@ -2954,49 +2845,24 @@ export function createRouter(deps: RouterDeps) {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input);
         const contextBotId = target.kind === "bot" ? target.botId : target.memberBotIds[0];
         if (!contextBotId) throw new IsolationError();
-        const { cancelledRunIds, historyCompactionGeneration } = await deps.events.clearThread({
+        // Clearing deletes the conversation's sessions, so their runs' stops land first.
+        await stopRuns(
+          deps,
+          {
+            spaceId: context.actor.spaceId,
+            userId: context.actor.userId,
+            threadId: target.threadId,
+            ...(target.kind === "bot" ? { botId: target.botId } : {}),
+          },
+          context.actor,
+          { untilEnded: true },
+        );
+        await deps.events.clearThread({
           spaceId: context.actor.spaceId,
           threadId: target.threadId,
           botId: contextBotId,
           ...(target.kind === "group" ? { groupId: target.groupId } : {}),
         });
-        const [configuredMemory] = await Promise.all([
-          target.kind === "bot"
-            ? deps.memoryProviders.resolve(context.actor.spaceId).catch((error) => {
-                getLogger().error("semantic memory resolution after thread clear failed", error);
-                return null;
-              })
-            : Promise.resolve(null),
-          Promise.all(
-            cancelledRunIds.map((runId) =>
-              deps.jobs.cancel(runJobKey(runId)).catch(() => undefined),
-            ),
-          ),
-        ]);
-        // Durable memories remain in their Space-private containers. Clear only removes
-        // conversation-derived summaries from the previous generation; including the new
-        // generation also covers a compaction job that began just after the clear committed.
-        if (configuredMemory && target.kind === "bot") {
-          // Best effort: the conversation rows are already deleted, so failing the clear here
-          // would help nothing — a failed purge only leaves stale summaries recallable.
-          try {
-            const purged = await configuredMemory.provider.purgeHistory(
-              {
-                botId: target.botId,
-                generations: [
-                  Math.max(0, historyCompactionGeneration - 1),
-                  historyCompactionGeneration,
-                ],
-              },
-              computerContext(context.actor, target.botId, `thread-clear:${target.threadId}`),
-            );
-            if (!purged.ok) {
-              getLogger().error("semantic memory purge after thread clear failed", purged.error);
-            }
-          } catch (error) {
-            getLogger().error("semantic memory purge after thread clear failed", error);
-          }
-        }
         return { ok: true as const };
       }),
       followUp: authed.threads.followUp.handler(async ({ context, input }) => {
@@ -3018,7 +2884,7 @@ export function createRouter(deps: RouterDeps) {
               ? { ...block, recruitingFeedback: input.recruitingFeedback }
               : block,
           );
-          const sent = await deps.events.sendUserMessage({
+          await deps.events.sendUserMessage({
             spaceId: context.actor.spaceId,
             threadId: target.threadId,
             botId: target.botId,
@@ -3028,11 +2894,6 @@ export function createRouter(deps: RouterDeps) {
             trigger: "follow_up",
             clientNonce: input.clientNonce,
           });
-          if (sent.taskId && sent.runId) {
-            await deps.jobs.enqueue(runContinueJob(sent.runId)).catch((error) => {
-              getLogger().error("follow-up enqueue", error);
-            });
-          }
           return { ok: true as const };
         }
         const committed = await deps.prisma.$transaction(async (tx) => {
@@ -3080,8 +2941,6 @@ export function createRouter(deps: RouterDeps) {
             throw new IsolationError();
           }
           const botIds = resolveGroupTargetBotIds({
-            // ponytail: only explicit recipient choices route follow-ups; evidence text stays intact.
-            text: "",
             members,
             explicitMentions: input.mentions,
           });
@@ -3103,6 +2962,7 @@ export function createRouter(deps: RouterDeps) {
                   ...(input.recruitingContext
                     ? { recruitingContext: input.recruitingContext }
                     : {}),
+                  ...(input.newRole ? { newRole: true as const } : {}),
                 }
               : block,
           );
@@ -3120,89 +2980,49 @@ export function createRouter(deps: RouterDeps) {
               input.recruitingFeedback,
               message.id,
             );
-          const runIds: string[] = [];
-          const createdRunIds: string[] = [];
+          // Each addressed agent's session takes the message: answered now when idle, steered
+          // into its live run otherwise.
+          const prompt = promptTextForAttachments(
+            input.text,
+            artifacts,
+            undefined,
+            input.crmRoleReference,
+            input.recruitingContext,
+          );
+          const sessionIds: string[] = [];
           for (const botId of botIds) {
-            const active = await tx.run.findFirst({
-              where: {
+            const submitted = await submitConversationInput(
+              tx,
+              {
+                spaceId: context.actor.spaceId,
+                userId: context.actor.userId,
                 threadId: target.threadId,
                 botId,
-                status: { in: [...ACTIVE_RUN_STATUSES] },
               },
-              select: { id: true, trigger: true },
-            });
-            if (active) {
-              await tx.steeringMessage.create({
-                data: {
-                  messageId: message.id,
-                  botId,
-                  userId: context.actor.userId,
-                  runId: isConversationalRun(active.trigger) ? active.id : null,
-                },
-              });
-              runIds.push(active.id);
-            } else {
-              const task = await tx.task.create({
-                data: {
-                  spaceId: context.actor.spaceId,
-                  botId,
-                  threadId: target.threadId,
-                  userId: context.actor.userId,
-                  prompt: promptTextForAttachments(
-                    input.text,
-                    artifacts,
-                    undefined,
-                    input.crmRoleReference,
-                    input.recruitingContext,
-                  ),
-                  status: "queued",
-                },
-              });
-              const run = await tx.run.create({
-                data: {
-                  spaceId: context.actor.spaceId,
-                  botId,
-                  threadId: target.threadId,
-                  taskId: task.id,
-                  userId: context.actor.userId,
-                  status: "queued",
-                  trigger: "follow_up",
-                  sourceMessageId: message.id,
-                },
-                select: { id: true },
-              });
-              runIds.push(run.id);
-              createdRunIds.push(run.id);
-            }
+              {
+                kind: "message",
+                trigger: "follow_up",
+                messageId: message.id,
+                payload: { text: prompt },
+              },
+            );
+            sessionIds.push(submitted.sessionId);
           }
-          await tx.message.update({ where: { id: message.id }, data: { runId: runIds[0] } });
           const event = await appendEventInTransaction(tx, {
             spaceId: context.actor.spaceId,
             threadId: target.threadId,
             botId: botIds[0]!,
             type: "thread.message.created",
-            runId: runIds[0],
-            payload: {
-              messageId: message.id,
-              role: "user",
-              blocks,
-              runIds,
-              // Every addressed bot is busy and holds it as unread steering.
-              ...(runIds.length && !createdRunIds.length ? { queued: true } : {}),
-            },
+            payload: { messageId: message.id, role: "user", blocks },
           });
           await touchGroupUpdatedAt(tx, target.groupId);
-          return { runIds: createdRunIds, eventSeq: event.seq };
+          return { sessionIds, eventSeq: event.seq };
         });
         if (committed) {
           await deps.events.notify(target.threadId, committed.eventSeq).catch((error) => {
             getLogger().error("group follow-up realtime notification", error);
           });
-          for (const runId of committed.runIds) {
-            await deps.jobs.enqueue(runContinueJob(runId)).catch((error) => {
-              getLogger().error("group follow-up enqueue", error);
-            });
-          }
+          await deps.events.wakeSessions(committed.sessionIds);
         }
         return { ok: true as const };
       }),
@@ -3243,35 +3063,20 @@ export function createRouter(deps: RouterDeps) {
               type: "thread.message.created",
               payload: { messageId: message.id, role: "bot", blocks, callId: input.callId },
             });
-            const task = await tx.task.create({
-              data: {
-                spaceId: context.actor.spaceId,
-                botId,
-                threadId,
-                userId: context.actor.userId,
-                prompt: HANG_UP_PROMPT,
-                status: "queued",
-              },
-            });
-            const run = await tx.run.create({
-              data: {
-                spaceId: context.actor.spaceId,
-                botId,
-                threadId,
-                taskId: task.id,
-                userId: context.actor.userId,
-                status: "queued",
+            const submitted = await submitConversationInput(
+              tx,
+              { spaceId: context.actor.spaceId, userId: context.actor.userId, threadId, botId },
+              {
+                kind: "message",
                 trigger: "call_end",
-                clientNonce: callClientNonce(input.callId),
+                payload: { text: HANG_UP_PROMPT, internal: true },
               },
-              select: { id: true },
-            });
+            );
             const ended = await appendEventInTransaction(tx, {
               spaceId: context.actor.spaceId,
               threadId,
               botId,
               type: "thread.call.ended",
-              runId: run.id,
               payload: {
                 botId,
                 threadId,
@@ -3281,7 +3086,7 @@ export function createRouter(deps: RouterDeps) {
                 messageId: message.id,
               },
             });
-            return { runId: run.id, eventSeq: ended.seq };
+            return { sessionId: submitted.sessionId, eventSeq: ended.seq };
           })
           .catch((error) => {
             if (!isUniqueViolation(error)) throw error;
@@ -3291,10 +3096,7 @@ export function createRouter(deps: RouterDeps) {
         await deps.events.notify(threadId, committed.eventSeq).catch((error) => {
           getLogger().error("call end realtime notification", error);
         });
-        // The queued run is durable; a missed wake is repaired by the reconciler.
-        await deps.jobs.enqueue(runContinueJob(committed.runId)).catch((error) => {
-          getLogger().error("call end enqueue", error);
-        });
+        await deps.events.wakeSessions([committed.sessionId]);
         return { ok: true as const };
       }),
       answer: authed.threads.answer.handler(async ({ context, input }) => {
@@ -3308,83 +3110,55 @@ export function createRouter(deps: RouterDeps) {
           answer: input.answer,
           clientNonce: input.clientNonce,
           username: input.username,
+        }).catch((error: unknown) => {
+          if (error instanceof CandidateMailReviewPending)
+            throw new ORPCError("CONFLICT", { message: error.message });
+          throw error;
         });
         if (!answered) {
-          // A role team's card copied here answers the team's own card.
-          const source = await mirroredAskSource(deps.prisma, {
-            spaceId: context.actor.spaceId,
-            userId: context.actor.userId,
-            threadId: target.threadId,
-            messageId: input.messageId,
-          });
-          if (source) {
-            const answeredSource = await deps.events.answerRunInput({
-              spaceId: context.actor.spaceId,
-              threadId: source.threadId,
-              runId: source.runId,
-              messageId: source.messageId,
-              answeredByUserId: context.actor.userId,
-              answer: input.answer,
-              clientNonce: input.clientNonce,
-              username: input.username,
-            });
-            if (!answeredSource)
-              throw new ORPCError("CONFLICT", {
-                message: "This prompt is no longer awaiting an answer",
-              });
-            await deps.jobs.enqueue(runContinueJob(source.runId)).catch((error) => {
-              getLogger().error("thread answer enqueue", error);
-            });
-            return { ok: true as const };
-          }
-          if (MailReplySendAnswerSchema.safeParse(input.answer).success)
-            throw new ORPCError("CONFLICT", {
-              message: "This reply is no longer awaiting approval",
-            });
-          // The wait already ended (it expired or was stopped). The answer starts the work the
-          // way a message does, replying to the card so the run still sees the question.
-          const closed = await findClosedAskAnswer(deps.prisma, {
-            spaceId: context.actor.spaceId,
+          // The card's paused call can no longer take the press (its run ended or moved on, or
+          // it was answered): the press reaches the agent as the person's words, as typed text
+          // does, replying to the card. Nothing is refused but a secret, which is never text.
+          const card = {
             threadId: target.threadId,
             runId: input.runId,
             messageId: input.messageId,
+          };
+          const closed = await findClosedAskAnswer(deps.prisma, {
+            spaceId: context.actor.spaceId,
+            ...card,
             answer: input.answer,
           });
-          if (!closed) {
+          if (!closed)
             throw new ORPCError("CONFLICT", {
               message: "This prompt is no longer awaiting an answer",
             });
-          }
+          if (closed.alreadyApplied) return { ok: true as const };
+          const groupId = target.kind === "group" ? target.groupId : null;
           await sendAsActor(context.actor, {
-            ...(target.kind === "group"
+            ...(groupId
               ? {
-                  groupId: target.groupId,
-                  addressing: "mentions" as const,
+                  groupId,
                   mentions: [{ kind: "bot" as const, id: closed.botId }],
                 }
-              : { botId: target.botId }),
+              : { botId: closed.botId }),
             text: closed.text,
-            replyToMessageId: input.messageId,
-            clientNonce: closedAskClientNonce(input.messageId),
+            replyToMessageId: card.messageId,
+            answeredCard: { messageId: card.messageId, runId: card.runId },
+            clientNonce: closedAskClientNonce(card.messageId),
           });
           const seq = await recordClosedAskAnswer(deps.prisma, {
             spaceId: context.actor.spaceId,
-            threadId: target.threadId,
-            runId: input.runId,
-            messageId: input.messageId,
+            ...card,
             answer: closed,
           });
           if (seq !== null) {
-            await deps.events.notify(target.threadId, seq).catch((error) => {
+            await deps.events.notify(card.threadId, seq).catch((error) => {
               getLogger().error("closed ask realtime notification", error);
             });
           }
           return { ok: true as const };
         }
-        await deps.jobs.enqueue(runContinueJob(input.runId)).catch((error) => {
-          // The answer and queued run are durable; the reconciler repairs a missed immediate wake.
-          getLogger().error("thread answer enqueue", error);
-        });
         return { ok: true as const };
       }),
       markRead: authed.threads.markRead.handler(async ({ context, input }) => {
@@ -3402,7 +3176,7 @@ export function createRouter(deps: RouterDeps) {
       status: authed.computer.status.handler(async ({ context, input }) =>
         computerStatus(deps, context.actor, input.botId),
       ),
-      boot: authed.computer.boot.handler(async ({ context, input }) => {
+      boot: ownerOnly.computer.boot.handler(async ({ context, input }) => {
         const bot = await repos.getBot(context.actor, input.botId);
         if (!bot.computer) throw new IsolationError();
         if (bot.computer.state === "running" && bot.computer.providerRef) {
@@ -3451,7 +3225,7 @@ export function createRouter(deps: RouterDeps) {
         }
         return computerStatus(deps, context.actor, input.botId);
       }),
-      stop: authed.computer.stop.handler(async ({ context, input }) => {
+      stop: ownerOnly.computer.stop.handler(async ({ context, input }) => {
         const bot = await repos.getBot(context.actor, input.botId);
         if (!bot.computer) throw new IsolationError();
         const controlLeaseId = bot.computer.controlLeaseId;
@@ -3506,7 +3280,7 @@ export function createRouter(deps: RouterDeps) {
         );
         return computerStatus(deps, context.actor, input.botId);
       }),
-      recover: authed.computer.recover.handler(async ({ context, input }) => {
+      recover: ownerOnly.computer.recover.handler(async ({ context, input }) => {
         const bot = await repos.getBot(context.actor, input.botId);
         if (!bot.computer) throw new IsolationError();
         try {
@@ -3517,10 +3291,10 @@ export function createRouter(deps: RouterDeps) {
           throw error;
         }
       }),
-      reset: authed.computer.reset.handler(async ({ context, input }) =>
+      reset: ownerOnly.computer.reset.handler(async ({ context, input }) =>
         runComputerReplace(deps, context, input.botId, "reset", "reset"),
       ),
-      update: authed.computer.update.handler(async ({ context, input }) => {
+      update: ownerOnly.computer.update.handler(async ({ context, input }) => {
         const bot = await repos.getBot(context.actor, input.botId);
         if (!bot.computer) throw new IsolationError();
         if (!computerSupportsUpdate(bot.computer.kind))
@@ -3634,7 +3408,7 @@ export function createRouter(deps: RouterDeps) {
         });
         return { ok: true as const };
       }),
-      takeover: authed.computer.takeover.handler(async ({ context, input }) => {
+      takeover: ownerOnly.computer.takeover.handler(async ({ context, input }) => {
         let bot = await repos.getBot(context.actor, input.botId);
         if (!bot.computer?.providerRef || bot.computer.state !== "running") {
           throw new ORPCError("BAD_REQUEST", { message: "computer must be running" });
@@ -3793,7 +3567,7 @@ export function createRouter(deps: RouterDeps) {
         await releaseComputerControl(deps, context.actor, input.botId, input.reason);
         return { ok: true as const };
       }),
-      input: authed.computer.input.handler(async ({ context, input }) => {
+      input: ownerOnly.computer.input.handler(async ({ context, input }) => {
         const bot = await repos.getBot(context.actor, input.botId);
         const computer = bot.computer;
         if (!computer || !hasActiveComputerControl(computer) || computer.controlBotId !== bot.id) {
@@ -3937,7 +3711,7 @@ export function createRouter(deps: RouterDeps) {
           });
         return { path: input.path, contentBase64: Buffer.from(bytes).toString("base64") };
       }),
-      uploadFile: authed.computer.uploadFile.handler(async ({ context, input }) => {
+      uploadFile: ownerOnly.computer.uploadFile.handler(async ({ context, input }) => {
         let bot = await repos.getBot(context.actor, input.botId);
         if (await expireStaleComputerControl(deps, bot.computer)) {
           bot = await repos.getBot(context.actor, input.botId);
@@ -3971,7 +3745,7 @@ export function createRouter(deps: RouterDeps) {
         );
         return { ok: true as const };
       }),
-      commands: authed.computer.commands.handler(async ({ context, input }) => {
+      commands: ownerOnly.computer.commands.handler(async ({ context, input }) => {
         const bot = await repos.getBot(context.actor, input.botId);
         const events = await deps.prisma.event.findMany({
           where: { spaceId: context.actor.spaceId, botId: bot.id, type: "computer.command" },
@@ -3988,7 +3762,7 @@ export function createRouter(deps: RouterDeps) {
           }),
         );
       }),
-      terminalUrl: authed.computer.terminalUrl.handler(async ({ context, input }) => {
+      terminalUrl: ownerOnly.computer.terminalUrl.handler(async ({ context, input }) => {
         let bot = await repos.getBot(context.actor, input.botId);
         if (await expireStaleComputerControl(deps, bot.computer)) {
           bot = await repos.getBot(context.actor, input.botId);
@@ -4188,6 +3962,20 @@ export function createRouter(deps: RouterDeps) {
           input.command,
         ),
       ),
+      candidateContact: authed.recruiting.candidateContact.handler(async ({ context, input }) =>
+        executeCandidateContact(
+          {
+            prisma: deps.prisma,
+            connectors: deps.connectors,
+            signal: context.signal,
+            stillAuthorized: async () => !context.stillAuthorized || context.stillAuthorized(),
+            reauthorize: () => resolveThreadTarget(deps.prisma, context.actor, input),
+          },
+          context.actor,
+          await resolveThreadTarget(deps.prisma, context.actor, input),
+          input.command,
+        ),
+      ),
       accountView: authed.recruiting.accountView.handler(async ({ context, input }) =>
         readRecruitingAccountView(
           {
@@ -4347,9 +4135,6 @@ export function createRouter(deps: RouterDeps) {
           reauthorize: () => resolveThreadTarget(deps.prisma, actor, { groupId: group.id }),
           target: await targetOf(group),
         });
-        const last = await readRecruitingOverviewSnapshot(deps.prisma, actor).catch(() => []);
-        const finished = new Map<string, RecruitingOverviewRole>();
-        let complete = false;
         const events = streamRecruitingOverview(
           groups,
           {
@@ -4387,21 +4172,8 @@ export function createRouter(deps: RouterDeps) {
             },
           },
           context.signal ?? new AbortController().signal,
-          { last },
         );
-        for await (const event of events) {
-          if (event.kind === "role") finished.set(event.role.groupId, event.role);
-          if (event.kind === "done") complete = true;
-          yield event;
-        }
-        // Saved after the read finishes, off the response path, for the next visit on any device.
-        if (complete)
-          void saveRecruitingOverviewSnapshot(deps.prisma, actor, [...finished.values()]).catch(
-            (error: unknown) =>
-              getLogger().warn("recruiting.overview.snapshot_failed", {
-                error: error instanceof Error ? error.message : String(error),
-              }),
-          );
+        yield* events;
       }),
       roleCandidates: authed.recruiting.roleCandidates.handler(async ({ context, input }) =>
         getRecruitingRoleCandidates(
@@ -4450,18 +4222,19 @@ export function createRouter(deps: RouterDeps) {
         },
       ),
       editCriteria: authed.recruiting.editCriteria.handler(async ({ context, input }) => {
-        const saved = await editRecruitingCriteria(deps.prisma, context.actor, input, {
-          artifacts: deps.artifacts,
-          context: connectionContext(context.actor, randomUUID()),
-        });
+        const saved = await editRecruitingCriteria(deps.prisma, context.actor, input);
         await notifyRecruitingChange(deps, context.actor, input.threadId);
         return saved;
       }),
+      restorePreviousCriteria: authed.recruiting.restorePreviousCriteria.handler(
+        async ({ context, input }) => {
+          const saved = await restorePreviousRecruitingCriteria(deps.prisma, context.actor, input);
+          await notifyRecruitingChange(deps, context.actor, input.threadId);
+          return saved;
+        },
+      ),
       createRole: authed.recruiting.createRole.handler(async ({ context, input }) => {
-        const saved = await createRecruitingRole(deps.prisma, context.actor, input, {
-          artifacts: deps.artifacts,
-          context: connectionContext(context.actor, randomUUID()),
-        });
+        const saved = await createRecruitingRole(deps.prisma, context.actor, input);
         await notifyRecruitingChange(deps, context.actor, input.sourceThreadId);
         return saved;
       }),
@@ -4474,10 +4247,7 @@ export function createRouter(deps: RouterDeps) {
         return getRecruitingWorkspace(deps.prisma, context.actor, input);
       }),
       reviseRole: authed.recruiting.reviseRole.handler(async ({ context, input }) => {
-        const saved = await reviseRecruitingRole(deps.prisma, context.actor, input, {
-          artifacts: deps.artifacts,
-          context: connectionContext(context.actor, randomUUID()),
-        });
+        const saved = await reviseRecruitingRole(deps.prisma, context.actor, input);
         await notifyRecruitingChange(deps, context.actor, saved.role.sourceThreadId);
         return saved;
       }),
@@ -4544,18 +4314,9 @@ export function createRouter(deps: RouterDeps) {
       searchQuality: authed.recruiting.searchQuality.handler(({ context, input }) =>
         readRecruitingSearchQuality(deps.prisma, context.actor, input),
       ),
-      listResearch: authed.recruiting.listResearch.handler(async ({ context, input }) => {
-        const result = await listRecruitingResearch(deps.prisma, context.actor, {
-          ...input,
-          offset: input.offset ?? 0,
-        });
-        if (
-          !result.actions.some((action) => action.usage !== null) ||
-          (await seesOperatorSpend(deps.prisma, context.actor.userId))
-        )
-          return result;
-        return { ...result, actions: result.actions.map((action) => ({ ...action, usage: null })) };
-      }),
+      listResearch: authed.recruiting.listResearch.handler(({ context, input }) =>
+        listRecruitingResearch(deps.prisma, context.actor, { ...input, offset: input.offset ?? 0 }),
+      ),
     },
     memory: {
       list: authed.memory.list.handler(async ({ context, input }) => {
@@ -4596,19 +4357,6 @@ export function createRouter(deps: RouterDeps) {
         });
         return docs.map((d) => `# ${d.path}\n\n${d.content}`).join("\n\n");
       }),
-      providerConfig: authed.memory.providerConfig.handler(async ({ context }) => {
-        const config = await findSpaceMemoryConfig(deps.prisma, context.actor.spaceId);
-        return config ? serializeSpaceMemoryConfig(config) : null;
-      }),
-      connectProvider: authed.memory.connectProvider.handler(async ({ context, input }) =>
-        persistMemoryProviderConfig(deps, context.actor, input),
-      ),
-      setDefaultScope: authed.memory.setDefaultScope.handler(async ({ context, input }) =>
-        updateMemoryProviderDefaultScope(deps, context.actor, input.defaultMemoryScope),
-      ),
-      disconnectProvider: authed.memory.disconnectProvider.handler(async ({ context }) =>
-        disconnectMemoryProvider(deps, context.actor),
-      ),
     },
     routines: {
       history: authed.routines.history.handler(async ({ context, input }) =>
@@ -4692,10 +4440,11 @@ export function createRouter(deps: RouterDeps) {
             nextRunAt,
           },
         });
-        if (bot.thread) {
+        const signalThreadId = row.threadId ?? bot.thread?.id;
+        if (signalThreadId) {
           await deps.events.append({
             spaceId: context.actor.spaceId,
-            threadId: bot.thread.id,
+            threadId: signalThreadId,
             botId: bot.id,
             type: "routine.created",
             payload: { name: row.name },
@@ -4760,89 +4509,42 @@ export function createRouter(deps: RouterDeps) {
           : bot.thread;
         if (!targetThread) throw new ORPCError("NOT_FOUND");
         const threadId = targetThread.id;
-        const nonce = input.clientNonce ? `routine-test:${input.clientNonce}` : undefined;
-        if (nonce) {
-          const existing = await deps.prisma.run.findFirst({
-            where: { threadId, clientNonce: nonce },
-            select: { id: true },
-          });
-          if (existing) return { runId: existing.id };
-        }
         const skillRecords = await agentSkills.listWithContent(context.actor);
-        const prompt = expandSkillReferencesInPrompt(routine.prompt, skillRecords);
-        let run: { id: string };
-        try {
-          // Task + run must commit together so a nonce collision cannot leave an orphan queued Task.
-          run = await deps.prisma.$transaction(async (tx) => {
-            if (targetThread.groupId) {
-              await lockOwnedGroup(tx, context.actor, targetThread.groupId);
-              const group = await tx.chatGroup.findFirst({
-                where: {
-                  id: targetThread.groupId,
-                  spaceId: context.actor.spaceId,
-                  userId: context.actor.userId,
-                  archivedAt: null,
-                  thread: { id: threadId },
-                  members: { some: { botId: bot.id, bot: { archivedAt: null } } },
-                },
-                select: { id: true },
-              });
-              if (!group) throw new IsolationError();
-            }
-            if (nonce) {
-              const existing = await tx.run.findFirst({
-                where: { threadId, clientNonce: nonce },
-                select: { id: true },
-              });
-              if (existing) return existing;
-            }
-            const task = await tx.task.create({
-              data: {
+        const prompt = expandRoutineSkills(routine.prompt, skillRecords);
+        const submitted = await deps.prisma.$transaction(async (tx) => {
+          if (targetThread.groupId) {
+            await lockOwnedGroup(tx, context.actor, targetThread.groupId);
+            const group = await tx.chatGroup.findFirst({
+              where: {
+                id: targetThread.groupId,
                 spaceId: context.actor.spaceId,
-                botId: bot.id,
-                threadId,
                 userId: context.actor.userId,
-                prompt,
-                status: "queued",
-              },
-            });
-            const currentModel = await tx.routine.findUnique({
-              where: { id: routine.id },
-              select: { modelProvider: true, modelId: true, thinkingLevel: true },
-            });
-            if (!currentModel) throw new IsolationError();
-            return tx.run.create({
-              data: {
-                spaceId: context.actor.spaceId,
-                botId: bot.id,
-                threadId,
-                taskId: task.id,
-                userId: context.actor.userId,
-                status: "queued",
-                trigger: "routine",
-                routineId: routine.id,
-                ...routineRunModelPin(currentModel),
-                clientNonce: nonce,
+                archivedAt: null,
+                thread: { id: threadId },
+                members: { some: { botId: bot.id, bot: { archivedAt: null } } },
               },
               select: { id: true },
             });
-          });
-        } catch (error) {
-          if (nonce) {
-            const existing = await deps.prisma.run.findFirst({
-              where: { threadId, clientNonce: nonce },
-              select: { id: true },
-            });
-            if (existing) return { runId: existing.id };
+            if (!group) throw new IsolationError();
           }
-          throw error;
-        }
-        // Keep enqueue outside the nonce-collision catch. The queued run is durable;
-        // log enqueue failures and still return success — the reconciler repairs a missed wake.
-        await deps.jobs.enqueue(runContinueJob(run.id)).catch((error) => {
-          getLogger().error("routine testRun enqueue", error);
+          const model = await tx.routine.findUnique({
+            where: { id: routine.id },
+            select: { modelProvider: true, modelId: true, thinkingLevel: true },
+          });
+          if (!model) throw new IsolationError();
+          return submitRoutineInput(tx, {
+            routineId: routine.id,
+            spaceId: context.actor.spaceId,
+            userId: context.actor.userId,
+            threadId,
+            botId: bot.id,
+            prompt,
+            model,
+            ...(input.clientNonce ? { wakeKey: `routine-test:${input.clientNonce}` } : {}),
+          });
         });
-        return { runId: run.id };
+        if (submitted) await deps.events.wakeSessions([submitted.sessionId]);
+        return { ok: true as const };
       }),
     },
     scratchpad: {
@@ -4906,163 +4608,6 @@ export function createRouter(deps: RouterDeps) {
         if (!existing) throw new IsolationError();
         await deps.prisma.scratchpadItem.delete({ where: { id: existing.id } });
         return { ok: true as const };
-      }),
-    },
-    boards: {
-      list: boardEnabled.boards.list.handler(async ({ context, input }) => {
-        await ensureBoard(deps.prisma, context.actor.spaceId);
-        const rows = await listBoards(deps.prisma, context.actor.spaceId, input?.offset ?? 0);
-        return rows.map(toBoardDto);
-      }),
-      get: boardEnabled.boards.get.handler(async ({ context }) => {
-        const board = await ensureBoard(deps.prisma, context.actor.spaceId);
-        return toBoardDto(board);
-      }),
-      rename: boardEnabled.boards.rename.handler(async ({ context, input }) => {
-        const board = await ensureBoard(deps.prisma, context.actor.spaceId);
-        const nextPrefix = input.ticketPrefix?.toUpperCase();
-        if (nextPrefix !== undefined && nextPrefix !== board.ticketPrefix) {
-          const tickets = await deps.prisma.ticket.count({
-            where: { boardId: board.id, spaceId: context.actor.spaceId },
-          });
-          if (tickets > 0) {
-            throw new ORPCError("BAD_REQUEST", {
-              message: "Cannot change the ticket prefix once tickets exist.",
-            });
-          }
-        }
-        const row = await deps.prisma.board.update({
-          where: { id: board.id },
-          data: {
-            ...(input.name !== undefined ? { name: input.name } : {}),
-            ...(nextPrefix !== undefined ? { ticketPrefix: nextPrefix } : {}),
-          },
-        });
-        return toBoardDto(row);
-      }),
-      subscribe: boardEnabled.boards.subscribe.handler(async function* ({ context }) {
-        const spaceId = context.actor.spaceId;
-        const follow = deps.boardEvents.follow(spaceId, context.signal);
-        // Board signals are transient, so a heartbeat stands in for liveness and
-        // gives the client a periodic catch-up reload if a push was missed.
-        let pending: Promise<IteratorResult<BoardEvent>> | undefined;
-        let authorizedAt = Date.now();
-        const assertStillAuthorized = async () => {
-          if (!context.stillAuthorized || Date.now() - authorizedAt < SESSION_RECHECK_MS) return;
-          if (!(await context.stillAuthorized())) throw new ORPCError("UNAUTHORIZED");
-          authorizedAt = Date.now();
-        };
-        try {
-          while (!context.signal?.aborted) {
-            pending ??= follow.next();
-            let timer: ReturnType<typeof setTimeout> | undefined;
-            const next = await Promise.race([
-              pending,
-              new Promise<"silent">((resolve) => {
-                timer = setTimeout(() => resolve("silent"), HEARTBEAT_MS);
-              }),
-            ]).finally(() => clearTimeout(timer));
-            await assertStillAuthorized();
-            if (next === "silent") {
-              yield { spaceId, createdAt: new Date().toISOString() };
-              continue;
-            }
-            pending = undefined;
-            if (next.done) return;
-            yield next.value;
-          }
-        } finally {
-          void follow.return(undefined).catch(() => {});
-        }
-      }),
-    },
-    tickets: {
-      list: boardEnabled.tickets.list.handler(async ({ context, input }) => {
-        const board = await resolveSpaceBoard(deps.prisma, context.actor.spaceId, input.boardId);
-        const q = input.q?.trim();
-        const where: Prisma.TicketWhereInput = {
-          spaceId: context.actor.spaceId,
-          boardId: board.id,
-          ...(input.status ? { status: input.status } : {}),
-          ...(input.assigneeBotId ? { assigneeBotId: input.assigneeBotId } : {}),
-          ...(q
-            ? {
-                OR: [
-                  { title: { contains: q, mode: "insensitive" } },
-                  { description: { contains: q, mode: "insensitive" } },
-                ],
-              }
-            : {}),
-        };
-        const rows = await deps.prisma.ticket.findMany({
-          take: 200,
-          skip: input?.offset ?? 0,
-          where,
-          orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
-        });
-        return { tickets: rows.map((row) => toTicketDto(row, board.ticketPrefix)) };
-      }),
-      get: boardEnabled.tickets.get.handler(async ({ context, input }) => {
-        const board = await ensureBoard(deps.prisma, context.actor.spaceId);
-        const row = await findTicket(deps.prisma, context.actor.spaceId, board, input);
-        if (!row) {
-          if (input.ref && !parseTicketRef(input.ref, board.ticketPrefix)) {
-            throw new ORPCError("BAD_REQUEST", { message: "Invalid ticket reference." });
-          }
-          throw new IsolationError();
-        }
-        return toTicketDto(row, board.ticketPrefix);
-      }),
-      create: boardEnabled.tickets.create.handler(async ({ context, input }) => {
-        await resolveSpaceBoard(deps.prisma, context.actor.spaceId, input.boardId);
-        await repos.getBot(context.actor, input.assigneeBotId);
-        const result = await createTicket(ticketDeps, {
-          ...input,
-          spaceId: context.actor.spaceId,
-          userId: context.actor.userId,
-          ownerBotId: input.assigneeBotId,
-        });
-        if ("error" in result) throw new ORPCError("BAD_REQUEST", { message: result.error });
-        return result.ticket;
-      }),
-      update: boardEnabled.tickets.update.handler(async ({ context, input }) => {
-        if (input.assigneeBotId) await repos.getBot(context.actor, input.assigneeBotId);
-        const result = await updateTicket(ticketDeps, {
-          ...input,
-          spaceId: context.actor.spaceId,
-          ownerBotId: input.assigneeBotId,
-        });
-        if ("error" in result) throw new ORPCError("BAD_REQUEST", { message: result.error });
-        return result.ticket;
-      }),
-      move: boardEnabled.tickets.move.handler(async ({ context, input }) => {
-        const result = await updateTicket(ticketDeps, { ...input, spaceId: context.actor.spaceId });
-        if ("error" in result) throw new ORPCError("BAD_REQUEST", { message: result.error });
-        return result.ticket;
-      }),
-      comment: boardEnabled.tickets.comment.handler(async ({ context, input }) => {
-        const result = await commentTicket(ticketDeps, {
-          id: input.ticketId,
-          body: input.body,
-          spaceId: context.actor.spaceId,
-          userId: context.actor.userId,
-        });
-        if ("error" in result) throw new ORPCError("BAD_REQUEST", { message: result.error });
-        return result.comment;
-      }),
-      comments: boardEnabled.tickets.comments.handler(async ({ context, input }) => {
-        const board = await ensureBoard(deps.prisma, context.actor.spaceId);
-        const ticket = await deps.prisma.ticket.findFirst({
-          where: { id: input.ticketId, spaceId: context.actor.spaceId, boardId: board.id },
-        });
-        if (!ticket) throw new IsolationError();
-        const rows = await listTicketComments(
-          deps.prisma,
-          context.actor.spaceId,
-          ticket.id,
-          input.offset ?? 0,
-        );
-        return rows.map(toTicketCommentDto);
       }),
     },
     skills: {
@@ -5147,7 +4692,7 @@ export function createRouter(deps: RouterDeps) {
           createdAt: row.createdAt.toISOString(),
         }));
       }),
-      catalogSearch: authed.capabilities.catalogSearch.handler(async ({ context, input }) => {
+      catalogSearch: ownerOnly.capabilities.catalogSearch.handler(async ({ context, input }) => {
         const baseUrl =
           deps.env.integrationsCatalogUrl ??
           (input.usePublicCatalog ? "https://integrations.sh" : undefined);
@@ -5166,7 +4711,7 @@ export function createRouter(deps: RouterDeps) {
           });
         }
       }),
-      install: authed.capabilities.install.handler(async ({ context, input }) => {
+      install: ownerOnly.capabilities.install.handler(async ({ context, input }) => {
         let source = input.source.trim();
         let config = input.config;
         const credential = input.credential?.trim() || undefined;
@@ -5362,6 +4907,7 @@ export function createRouter(deps: RouterDeps) {
           );
         }),
         create: authed.mcp.servers.create.handler(async ({ context, input }) => {
+          assertUserConnection(context.actor, input);
           await assertMcpRemoteEndpoint(
             "endpoint" in input ? input.endpoint : null,
             context.actor,
@@ -5410,7 +4956,7 @@ export function createRouter(deps: RouterDeps) {
           });
           return mcpServerForActor(row, context.actor);
         }),
-        update: authed.mcp.servers.update.handler(async ({ context, input }) => {
+        update: ownerOnly.mcp.servers.update.handler(async ({ context, input }) => {
           for (let attempt = 0; attempt < 5; attempt++) {
             const { existing, existingSecret } = await deps.prisma.$transaction(async (tx) => {
               const existing = await tx.mcpServer.findFirst({
@@ -6756,324 +6302,6 @@ export function createRouter(deps: RouterDeps) {
           ),
         };
       }),
-      link: {
-        start: authed.messaging.link.start.handler(async ({ context, input }) => {
-          const bot = await deps.prisma.bot.findFirst({
-            where: {
-              id: input.botId,
-              spaceId: context.actor.spaceId,
-              userId: context.actor.userId,
-              archivedAt: null,
-            },
-            select: { id: true },
-          });
-          if (!bot) throw new ORPCError("NOT_FOUND");
-          // One chat identity per bot: delivery mirrors a bot's replies to
-          // exactly one conversation.
-          const linked = await deps.prisma.messagingIdentity.findUnique({
-            where: { botId: bot.id },
-            select: { id: true },
-          });
-          if (linked) {
-            throw new ORPCError("BAD_REQUEST", {
-              message: "That bot is already linked to a chat app; unlink it first.",
-            });
-          }
-          const issued = await issueMessagingLinkCode(deps.prisma, {
-            userId: context.actor.userId,
-            spaceId: context.actor.spaceId,
-            botId: bot.id,
-          });
-          return {
-            code: formatMessagingLinkCode(issued.code),
-            expiresAt: issued.expiresAt.toISOString(),
-          };
-        }),
-      },
-      identities: {
-        setBot: authed.messaging.identities.setBot.handler(async ({ context, input }) => {
-          const identity = await deps.prisma.messagingIdentity.findFirst({
-            where: { id: input.identityId, userId: context.actor.userId },
-          });
-          if (!identity) throw new ORPCError("NOT_FOUND");
-          const bot = await deps.prisma.bot.findFirst({
-            where: {
-              id: input.botId,
-              spaceId: context.actor.spaceId,
-              userId: context.actor.userId,
-              archivedAt: null,
-            },
-            select: { id: true },
-          });
-          if (!bot) throw new ORPCError("NOT_FOUND");
-          try {
-            const updated = await deps.prisma.messagingIdentity.update({
-              where: { id: identity.id },
-              // The identity must live in the bot's space: runs resolve
-              // credentials, memory, and approval rules from run.spaceId.
-              data: { botId: bot.id, spaceId: context.actor.spaceId },
-            });
-            return messagingIdentityDto(deps.prisma, updated);
-          } catch (error) {
-            // botId is unique: the target bot is already linked elsewhere.
-            if (isUniqueViolation(error)) {
-              throw new ORPCError("BAD_REQUEST", {
-                message: "That bot is already linked to a chat app.",
-              });
-            }
-            throw error;
-          }
-        }),
-        unlink: authed.messaging.identities.unlink.handler(async ({ context, input }) => {
-          const { count } = await deps.prisma.messagingIdentity.deleteMany({
-            where: { id: input.identityId, userId: context.actor.userId },
-          });
-          if (count === 0) throw new ORPCError("NOT_FOUND");
-          return { ok: true as const };
-        }),
-      },
-      channels: {
-        list: authed.messaging.channels.list.handler(async ({ context, input }) => {
-          const identities = await messagingIdentitiesFor(deps.prisma, context.actor.userId);
-          if (identities.length === 0) return [];
-          const memberships = await deps.prisma.messagingChannelMember.findMany({
-            take: 200,
-            skip: input?.offset ?? 0,
-            where: { identityId: { in: identities.map((identity) => identity.id) } },
-            include: { channel: { include: { members: ACTIVE_CHANNEL_MEMBERS } } },
-            orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
-          });
-          return memberships.map((membership) => messagingChannelDto(membership));
-        }),
-        respond: authed.messaging.channels.respond.handler(async ({ context, input }) => {
-          const identities = await messagingIdentitiesFor(deps.prisma, context.actor.userId);
-          const membership = identities.length
-            ? await deps.prisma.messagingChannelMember.findFirst({
-                where: {
-                  id: input.membershipId,
-                  identityId: { in: identities.map((identity) => identity.id) },
-                },
-                include: { channel: { include: { members: ACTIVE_CHANNEL_MEMBERS } } },
-              })
-            : null;
-          if (membership?.status !== "invited") {
-            throw new ORPCError("NOT_FOUND");
-          }
-          const { count } = await deps.prisma.messagingChannelMember.updateMany({
-            where: { id: membership.id, status: "invited" },
-            data: { status: input.accept ? "approved" : "declined" },
-          });
-          if (count === 0) {
-            // Lost a race with leave/sweep: approval must not resurrect a
-            // departed member.
-            throw new ORPCError("NOT_FOUND");
-          }
-          const updated = await deps.prisma.messagingChannelMember.findUniqueOrThrow({
-            where: { id: membership.id },
-            include: { channel: { include: { members: ACTIVE_CHANNEL_MEMBERS } } },
-          });
-          return messagingChannelDto(updated);
-        }),
-        leave: authed.messaging.channels.leave.handler(async ({ context, input }) => {
-          const identities = await messagingIdentitiesFor(deps.prisma, context.actor.userId);
-          const membership = identities.length
-            ? await deps.prisma.messagingChannelMember.findFirst({
-                where: {
-                  id: input.membershipId,
-                  identityId: { in: identities.map((identity) => identity.id) },
-                },
-              })
-            : null;
-          if (!membership) throw new ORPCError("NOT_FOUND");
-          await deps.prisma.messagingChannelMember.update({
-            where: { id: membership.id },
-            data: { status: "left" },
-          });
-          return { ok: true as const };
-        }),
-      },
-      connections: {
-        list: authed.messaging.connections.list.handler(async ({ context, input }) => {
-          const identities = await messagingIdentitiesFor(deps.prisma, context.actor.userId);
-          if (identities.length === 0) return [];
-          const botIds = identities.map((identity) => identity.botId);
-          const connections = await deps.prisma.agentConnection.findMany({
-            take: 200,
-            skip: input?.offset ?? 0,
-            where: {
-              OR: [{ requesterBotId: { in: botIds } }, { targetBotId: { in: botIds } }],
-            },
-            orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
-          });
-          const myBotIds = new Set(botIds);
-          return Promise.all(
-            connections.map((connection) =>
-              messagingConnectionDto(deps.prisma, myBotIds, connection),
-            ),
-          );
-        }),
-        respond: authed.messaging.connections.respond.handler(async ({ context, input }) => {
-          const identities = await messagingIdentitiesFor(deps.prisma, context.actor.userId);
-          const myBotIds = new Set(identities.map((identity) => identity.botId));
-          const connection = identities.length
-            ? await deps.prisma.agentConnection.findFirst({
-                where: {
-                  id: input.connectionId,
-                  targetBotId: { in: [...myBotIds] },
-                  status: "pending",
-                },
-              })
-            : null;
-          if (!connection) throw new ORPCError("NOT_FOUND");
-          const { updated, notifyRequester } = await deps.prisma.$transaction(async (tx) => {
-            // The claim holds the connection row lock through commit, so a
-            // revoke either beats it or waits — it can never interleave with
-            // the confirmation write below.
-            const { count } = await tx.agentConnection.updateMany({
-              where: { id: connection.id, status: "pending" },
-              data: { status: input.accept ? "approved" : "declined" },
-            });
-            if (count === 0) {
-              // Lost a race with revoke: approval must never overwrite it.
-              throw new ORPCError("NOT_FOUND");
-            }
-            const row = await tx.agentConnection.findUniqueOrThrow({
-              where: { id: connection.id },
-            });
-            if (!input.accept) return { updated: row, notifyRequester: false };
-            // Parity with the text-command path: the requester hears about it.
-            const requesterIdentity = await tx.messagingIdentity.findUnique({
-              where: { botId: connection.requesterBotId },
-            });
-            if (!requesterIdentity) return { updated: row, notifyRequester: false };
-            const key = `command:connected:${connection.id}`;
-            // A re-approved pair starts a fresh cycle; clear the stale row or
-            // skipDuplicates would swallow the new confirmation.
-            await tx.messagingOutbound.deleteMany({ where: { idempotencyKey: key } });
-            await tx.messagingOutbound.createMany({
-              data: [
-                {
-                  idempotencyKey: key,
-                  kind: "dm",
-                  identityId: requesterIdentity.id,
-                  body: "Your connection request was accepted. Your agents can now message each other.",
-                },
-              ],
-              skipDuplicates: true,
-            });
-            return { updated: row, notifyRequester: true };
-          });
-          if (notifyRequester) {
-            await deps.jobs.enqueue(messagingDeliverJob()).catch((error) => {
-              getLogger().error("messaging connection confirmation enqueue error", error);
-            });
-          }
-          return messagingConnectionDto(deps.prisma, myBotIds, updated);
-        }),
-        revoke: authed.messaging.connections.revoke.handler(async ({ context, input }) => {
-          const identities = await messagingIdentitiesFor(deps.prisma, context.actor.userId);
-          const botIds = identities.map((identity) => identity.botId);
-          const connection = identities.length
-            ? await deps.prisma.agentConnection.findFirst({
-                where: {
-                  id: input.connectionId,
-                  OR: [{ requesterBotId: { in: botIds } }, { targetBotId: { in: botIds } }],
-                },
-              })
-            : null;
-          if (!connection) throw new ORPCError("NOT_FOUND");
-          // Claim + invite cancel in one transaction. The status update holds
-          // the connection row lock through commit, so a concurrent reconnect
-          // (FOR UPDATE) waits until both the revoke and the invite delete
-          // finish — otherwise it could reopen and create a fresh invite that
-          // a post-commit deleteMany would then wipe while leaving the row
-          // pending with no approval prompt.
-          await deps.prisma.$transaction(async (tx) => {
-            const { count } = await tx.agentConnection.updateMany({
-              where: { id: connection.id, status: connection.status },
-              data: { status: "revoked" },
-            });
-            if (count === 0) throw new ORPCError("NOT_FOUND");
-            // Cancel undelivered invites, including rows the drain already
-            // claimed (status sent, no providerHandle yet). Connect-invite
-            // delivery holds this connection row FOR UPDATE through
-            // sendDirect, so revoke either waits until the DM is sent or
-            // deletes the claim before send starts.
-            await tx.messagingOutbound.deleteMany({
-              where: {
-                idempotencyKey: `connect:${connection.requesterBotId}:${connection.targetBotId}`,
-                OR: [{ status: "pending" }, { status: "sent", providerHandle: null }],
-              },
-            });
-          });
-          return { ok: true as const };
-        }),
-      },
-    },
-    externalConversations: {
-      updatePolicy: authed.externalConversations.updatePolicy.handler(
-        async ({ context, input }) => {
-          const { externalConversationId, ...policy } = input;
-          return createExternalConversationRepos(deps.prisma).updatePolicy(
-            context.actor,
-            externalConversationId,
-            policy,
-          );
-        },
-      ),
-    },
-    agentSecrets: {
-      list: authed.agentSecrets.list.handler(async ({ context, input }) =>
-        listAgentSecrets(
-          { prisma: deps.prisma, secrets: deps.secrets },
-          context.actor,
-          input?.offset ?? 0,
-        ),
-      ),
-      put: authed.agentSecrets.put.handler(async ({ context, input, signal }) =>
-        putAgentSecret(
-          { prisma: deps.prisma, secrets: deps.secrets },
-          context.actor,
-          input,
-          signal,
-        ),
-      ),
-      remove: authed.agentSecrets.remove.handler(async ({ context, input }) =>
-        deleteAgentSecret({ prisma: deps.prisma, secrets: deps.secrets }, context.actor, input.id),
-      ),
-    },
-    botSecrets: {
-      list: authed.botSecrets.list.handler(async ({ context, input }) => {
-        const bot = await repos.getBot(context.actor, input.botId);
-        const rows = await listBotSecretMetadata(
-          deps.prisma,
-          botSecretScope(context.actor, bot.id),
-        );
-        return rows.map(botSecretMetadataDto);
-      }),
-      put: authed.botSecrets.put.handler(async ({ context, input }) => {
-        const bot = await repos.getBot(context.actor, input.botId);
-        const scope = botSecretScope(context.actor, bot.id);
-        let row: Awaited<ReturnType<typeof getBotSecretMetadata>>;
-        try {
-          row = await storeBotSecret({
-            prisma: deps.prisma,
-            secretStore: deps.secrets,
-            scope,
-            destination: input.destination,
-            plaintext: input.value,
-          });
-        } catch (error) {
-          throw mapBotSecretStoreError(error);
-        }
-        if (!row) throw new ORPCError("CONFLICT", { message: "Credential was not saved" });
-        return botSecretMetadataDto(row);
-      }),
-      remove: authed.botSecrets.remove.handler(async ({ context, input }) => {
-        const bot = await repos.getBot(context.actor, input.botId);
-        await forgetBotSecret(deps.prisma, botSecretScope(context.actor, bot.id), input.name);
-        return { ok: true as const };
-      }),
     },
     approvalRules: {
       list: authed.approvalRules.list.handler(async ({ context, input }) => {
@@ -7138,28 +6366,6 @@ export function createRouter(deps: RouterDeps) {
           },
         });
         return { ok: true as const };
-      }),
-    },
-    autoReview: {
-      get: authed.autoReview.get.handler(async ({ context }) => {
-        return loadAutoReviewSettings(deps, context.actor);
-      }),
-      set: authed.autoReview.set.handler(async ({ context, input }) => {
-        await deps.prisma.actionAutoReviewPreference.upsert({
-          where: {
-            spaceId_userId: {
-              spaceId: context.actor.spaceId,
-              userId: context.actor.userId,
-            },
-          },
-          create: {
-            spaceId: context.actor.spaceId,
-            userId: context.actor.userId,
-            enabled: input.enabled,
-          },
-          update: { enabled: input.enabled },
-        });
-        return loadAutoReviewSettings(deps, context.actor);
       }),
     },
     artifacts: {
@@ -7290,9 +6496,6 @@ export function createRouter(deps: RouterDeps) {
         summarizeUsageCosts(deps.prisma, context.actor, {
           priceTokens: estimateCatalogTokenCostUsd,
         }),
-      ),
-      remaining: authed.usage.remaining.handler(({ context }) =>
-        usageRemaining(deps.prisma, context.actor, { priceTokens: estimateCatalogTokenCostUsd }),
       ),
       internalCosts: authed.usage.internalCosts.handler(async ({ context }) => {
         if (!(await seesOperatorSpend(deps.prisma, context.actor.userId)))
@@ -7435,7 +6638,7 @@ export function createRouter(deps: RouterDeps) {
         const cred = await findDefaultVoiceCredential(deps.prisma, context.actor);
         return toVoiceStatus(cred);
       }),
-      credentials: authed.voice.credentials.handler(async ({ context, input }) => {
+      credentials: ownerOnly.voice.credentials.handler(async ({ context, input }) => {
         const rows = await deps.prisma.userVoiceCredential.findMany({
           take: 200,
           skip: input?.offset ?? 0,
@@ -7457,7 +6660,7 @@ export function createRouter(deps: RouterDeps) {
           });
         });
       }),
-      connect: authed.voice.connect.handler(async ({ context, input }) =>
+      connect: ownerOnly.voice.connect.handler(async ({ context, input }) =>
         persistVoiceCredential(deps, context.actor, {
           provider: input.provider,
           plaintext: input.apiKey,
@@ -7466,10 +6669,10 @@ export function createRouter(deps: RouterDeps) {
           signal: context.signal,
         }),
       ),
-      disconnect: authed.voice.disconnect.handler(async ({ context, input }) =>
+      disconnect: ownerOnly.voice.disconnect.handler(async ({ context, input }) =>
         disconnectVoiceCredential(deps, context.actor, { provider: input.provider }),
       ),
-      setVoice: authed.voice.setVoice.handler(async ({ context, input }) => {
+      setVoice: ownerOnly.voice.setVoice.handler(async ({ context, input }) => {
         const cred = await withSerializableRetry(() =>
           deps.prisma.$transaction(
             async (tx) => {
@@ -7501,10 +6704,10 @@ export function createRouter(deps: RouterDeps) {
         );
         return toVoiceStatus(cred);
       }),
-      setSpeechModel: authed.voice.setSpeechModel.handler(async ({ context, input }) =>
+      setSpeechModel: ownerOnly.voice.setSpeechModel.handler(async ({ context, input }) =>
         updateVoiceSpeechModel(deps, context.actor, input),
       ),
-      voices: authed.voice.voices.handler(async ({ context, input }) => {
+      voices: ownerOnly.voice.voices.handler(async ({ context, input }) => {
         const loaded = await loadDefaultVoiceCredential(deps, context.actor);
         if (!loaded) return [];
         const providerId = input.provider ?? loaded.cred.provider;
@@ -7549,6 +6752,21 @@ function mapUpdaterError(error: unknown): never {
   });
 }
 
+function sidebarGroupState(group: Group, updatedAt: string): SidebarBotState {
+  return {
+    groupId: group.id,
+    name: group.name,
+    working: group.working === true,
+    needsInput: group.needsInput === true,
+    unread: group.unread,
+    preview: group.preview.slice(0, SIDEBAR_PREVIEW_MAX_LENGTH),
+    ...(group.shown === undefined
+      ? {}
+      : { shown: group.shown, searching: group.searching === true }),
+    updatedAt,
+  };
+}
+
 function sidebarBotState(bot: Bot, updatedAt: string): SidebarBotState {
   const status =
     bot.status === "running"
@@ -7560,7 +6778,9 @@ function sidebarBotState(bot: Bot, updatedAt: string): SidebarBotState {
           : "idle";
   return {
     botId: bot.id,
+    name: bot.name,
     status,
+    runErrorId: bot.runErrorId,
     unread: bot.unread,
     // listBots already redacts previews (plain text, peer/background runs skipped); only cap it.
     preview: bot.preview.slice(0, SIDEBAR_PREVIEW_MAX_LENGTH),
@@ -7717,47 +6937,22 @@ function partitionBySpace<T extends { spaceId: string }>(rows: T[]): Map<string,
   return partitioned;
 }
 
-async function loadAutoReviewSettings(deps: RouterDeps, actor: Actor) {
-  const environmentAvailable = isAutoReviewCheckerConfigured({ env: process.env });
-  const checker = environmentAvailable ? null : resolveAutoReviewChecker(process.env);
-  const requiredUserProvider = checker?.provider === "scripted" ? null : checker?.provider;
-  const [preference, credential] = await Promise.all([
-    deps.prisma.actionAutoReviewPreference.findUnique({
-      where: {
-        spaceId_userId: {
-          spaceId: actor.spaceId,
-          userId: actor.userId,
-        },
-      },
-      select: { enabled: true },
-    }),
-    requiredUserProvider
-      ? deps.prisma.userModelCredential.findFirst({
-          where: { userId: actor.userId, provider: requiredUserProvider },
-          select: { id: true },
-        })
-      : Promise.resolve(null),
-  ]);
-  const enabled = preference?.enabled ?? deploymentAutoReviewDefault(process.env);
-  const checkerAvailable = environmentAvailable || Boolean(credential);
-  return { enabled, checkerAvailable };
-}
-
 function hostCredentials(active: boolean, provider: string) {
   return active
     ? { hostCredentialProvider: provider, hostCredentialSource: hostCredentialSource(provider) }
     : { hostCredentialProvider: null, hostCredentialSource: null };
 }
 
-async function meDto(deps: RouterDeps, actor: Actor): Promise<Me> {
-  const [user, setup] = await Promise.all([
-    deps.prisma.user.findUniqueOrThrow({ where: { id: actor.userId } }),
-    modelSetup(deps, actor),
-  ]);
+async function meDto(
+  deps: RouterDeps,
+  actor: Actor,
+  ownProfile: ReturnType<typeof createOwnProfile>,
+): Promise<Me> {
+  const [user, setup] = await Promise.all([ownProfile.read(actor), modelSetup(deps, actor)]);
   return {
     ticketBoardEnabled: deps.env.ticketBoardEnabled === true,
     userId: actor.userId,
-    email: user.email,
+    email: actor.email,
     name: user.name,
     spaceId: actor.spaceId,
     isDeploymentOwner: actor.isDeploymentOwner,
@@ -7797,7 +6992,10 @@ async function sendNeedsModel(deps: RouterDeps, actor: Actor): Promise<boolean> 
 async function modelSetup(deps: RouterDeps, actor: Actor) {
   const [credential, settings] = await Promise.all([
     findDefaultModelCredential(deps.prisma, actor),
-    deps.prisma.deploymentSettings.findUnique({ where: { id: "default" } }),
+    deps.prisma.deploymentSettings.findUnique({
+      where: { id: "default" },
+      select: { defaultModelProvider: true, defaultModelId: true, computerHost: true },
+    }),
   ]);
   const hasDeployment = Boolean(deps.env.deploymentModelConfigured);
   return {
@@ -7902,7 +7100,7 @@ async function releaseComputerControl(
       reason: reason ?? "released",
     });
     if (released) {
-      await enqueueTakeoverContinuation(deps.jobs, released.runId);
+      await enqueueTakeoverContinuation(deps, released.runId);
       scheduleComputerSleep(deps.jobs, bot.computer.id);
       return;
     }
@@ -7949,7 +7147,7 @@ async function releaseComputerControl(
       getLogger().error("computer control expiry cancellation", error);
     });
 
-  await enqueueTakeoverContinuation(deps.jobs, released.runId);
+  await enqueueTakeoverContinuation(deps, released.runId);
   scheduleComputerSleep(deps.jobs, bot.computer.id);
 }
 
@@ -8117,7 +7315,25 @@ async function computerScreenContext(
 }
 
 async function deploymentDto(prisma: PrismaClient, sandboxProvider: string) {
-  const settings = await prisma.deploymentSettings.findUnique({ where: { id: "default" } });
+  const [settings, configured] = await Promise.all([
+    prisma.deploymentSettings.findUnique({
+      where: { id: "default" },
+      select: {
+        sendingMailboxLimit: true,
+        senderSelfSetup: true,
+        supportEmail: true,
+        ownerUserId: true,
+        signupsEnabled: true,
+        signupAllowlist: true,
+        defaultModelProvider: true,
+        defaultModelId: true,
+        computerHost: true,
+      },
+    }),
+    prisma.deploymentSettings.count({
+      where: { id: "default", deploymentModelCredentialCipher: { not: "" } },
+    }),
+  ]);
   return {
     sendingMailboxLimit: settings?.sendingMailboxLimit ?? 2,
     senderSelfSetup: settings?.senderSelfSetup ?? false,
@@ -8127,7 +7343,7 @@ async function deploymentDto(prisma: PrismaClient, sandboxProvider: string) {
     signupAllowlist: settings?.signupAllowlist
       ? settings.signupAllowlist.split(",").filter(Boolean)
       : [],
-    hasDeploymentModelCredential: Boolean(settings?.deploymentModelCredentialCipher),
+    hasDeploymentModelCredential: configured > 0,
     defaultProvider: settings?.defaultModelProvider ?? null,
     defaultModel: settings?.defaultModelId ?? null,
     computerHost: computerHostFor(settings?.computerHost, sandboxProvider),
@@ -8338,27 +7554,10 @@ function duplicateBotName(name: string) {
   return `${name.slice(0, 75)} copy`;
 }
 
-const ACTIVE_CHANNEL_MEMBERS = {
+const _ACTIVE_CHANNEL_MEMBERS = {
   where: { status: { in: ["invited", "approved"] } },
   select: { id: true },
 };
-
-type MessagingIdentityRecord = {
-  id: string;
-  botId: string;
-};
-
-/** Every linked chat app counts: channels and connections span identities. */
-async function messagingIdentitiesFor(
-  prisma: PrismaClient,
-  userId: string,
-): Promise<MessagingIdentityRecord[]> {
-  return prisma.messagingIdentity.findMany({
-    where: { userId },
-    orderBy: { createdAt: "asc" },
-    select: { id: true, botId: true },
-  });
-}
 
 async function messagingIdentityDto(
   prisma: PrismaClient,
@@ -8379,69 +7578,4 @@ async function messagingIdentityDto(
 
 function isUniqueViolation(error: unknown): boolean {
   return Boolean(error && typeof error === "object" && "code" in error && error.code === "P2002");
-}
-
-function messagingChannelDto(membership: {
-  id: string;
-  channelId: string;
-  // Never null here: every membership reaching this DTO was matched by one of
-  // the caller's identity ids.
-  identityId: string | null;
-  status: string;
-  channel: { provider: string; name: string | null; members: Array<{ id: string }> };
-}) {
-  return {
-    id: membership.id,
-    channelId: membership.channelId,
-    identityId: membership.identityId!,
-    provider: membership.channel.provider,
-    name: membership.channel.name,
-    status: membership.status as "invited" | "approved" | "declined" | "left",
-    memberCount: membership.channel.members.length,
-  };
-}
-
-async function messagingConnectionDto(
-  prisma: PrismaClient,
-  myBotIds: ReadonlySet<string>,
-  connection: {
-    id: string;
-    requesterBotId: string;
-    targetBotId: string;
-    status: string;
-  },
-) {
-  const incoming = myBotIds.has(connection.targetBotId);
-  // The target's identity stays opaque until they approve (mirrors connect_agent).
-  if (!incoming && connection.status !== "approved") {
-    return {
-      id: connection.id,
-      peerBotName: "agent",
-      peerOwnerLabel: "owner",
-      status: connection.status as "pending" | "approved" | "declined" | "revoked",
-      incoming,
-    };
-  }
-  const peerBotId = incoming ? connection.requesterBotId : connection.targetBotId;
-  const peerBot = await prisma.bot.findUnique({
-    where: { id: peerBotId },
-    select: { name: true },
-  });
-  const peerIdentity = await prisma.messagingIdentity.findUnique({
-    where: { botId: peerBotId },
-    select: { userId: true },
-  });
-  const peerOwner = peerIdentity
-    ? await prisma.user.findUnique({
-        where: { id: peerIdentity.userId },
-        select: { name: true },
-      })
-    : null;
-  return {
-    id: connection.id,
-    peerBotName: peerBot?.name ?? "agent",
-    peerOwnerLabel: peerOwner?.name.trim().split(/\s+/)[0] || "owner",
-    status: connection.status as "pending" | "approved" | "declined" | "revoked",
-    incoming,
-  };
 }

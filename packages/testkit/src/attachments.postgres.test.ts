@@ -2,20 +2,26 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { ThreadSnapshot } from "@rakazo/contracts";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { BotIntroHarness } from "./discard-bot-intro.js";
-import { discardBotIntroFromCreate } from "./discard-bot-intro.js";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import type { BotIntroHarness } from "./bot-intro.js";
+import { waitForBotIntro, waitForBotIntroFromCreate } from "./bot-intro.js";
+import type { DeploymentOwnerHarness } from "./deployment-owner.js";
+import { makeDeploymentOwner } from "./deployment-owner.js";
 import { sessionCookieHeader } from "./index.js";
+import { reply as answer, call } from "./journey-steps.js";
+import type { ModelEmulatorStep } from "./model-emulator.js";
+import { startModelEmulator } from "./model-emulator.js";
 
 type App = { request: (input: string, init?: RequestInit) => Promise<Response> };
 
 process.env.WAKEUP_DRIVER = "memory";
 process.env.SANDBOX_PROVIDER = "fake";
-process.env.AGENT_RUNTIME = "scripted";
 
 const hasDb = process.env.VERIFY_DATABASE === "1" && Boolean(process.env.DATABASE_URL);
 const describeAttachments = hasDb ? describe : describe.skip;
-let botIntroHarness: BotIntroHarness | undefined;
+let botIntroHarness: (BotIntroHarness & DeploymentOwnerHarness) | undefined;
+/** Each account's model: an emulator holding the turns its scenario scripts (pi-offline). */
+const models: Array<Awaited<ReturnType<typeof startModelEmulator>>> = [];
 
 describeAttachments("chat attachments", () => {
   let app: App;
@@ -33,11 +39,20 @@ describeAttachments("chat attachments", () => {
       databaseUrl: process.env.DATABASE_URL!,
       dataDir,
       sandboxProvider: "fake",
-      agentRuntime: "scripted",
+      agentRuntime: "pi",
     });
     app = handles.app;
     stop = handles.stop;
     botIntroHarness = handles;
+  });
+
+  afterEach(async () => {
+    const opened = models.splice(0);
+    try {
+      for (const model of opened) model.assertComplete();
+    } finally {
+      await Promise.all(opened.map((model) => model.close()));
+    }
   });
 
   afterAll(async () => {
@@ -45,7 +60,11 @@ describeAttachments("chat attachments", () => {
   });
 
   it("uploads, sends with image/file, and rejects invalid attachments", async () => {
-    const cookie = await signup(app, `attachments-${stamp}@rakazo.test`, "Attachment User");
+    const cookie = await signup(app, `attachments-${stamp}@rakazo.test`, "Attachment User", [
+      answer("I see the image."),
+      answer("I have the notes file."),
+      answer("I have the zip."),
+    ]);
     const bot = await rpc<{ id: string }>(app, cookie, "bots/create", {
       name: "Attacher",
       title: "Attacher",
@@ -152,7 +171,12 @@ describeAttachments("chat attachments", () => {
   });
 
   it("attaches a workspace file into the thread", async () => {
-    const cookie = await signup(app, `attach-thread-${stamp}@rakazo.test`, "Attach Thread User");
+    const ask = "write notes/result.txt and attach it to the thread";
+    const cookie = await signup(app, `attach-thread-${stamp}@rakazo.test`, "Attach Thread User", [
+      call("write_file", { path: "notes/result.txt", content: `${ask}\n` }),
+      call("attach_file", { path: "notes/result.txt" }),
+      answer("Attached notes/result.txt."),
+    ]);
     const bot = await rpc<{ id: string }>(app, cookie, "bots/create", {
       name: "Attacher",
       title: "Attacher",
@@ -160,9 +184,7 @@ describeAttachments("chat attachments", () => {
       instructions: "",
       notifyOnFinish: true,
     });
-    await sendAndWait(app, cookie, bot.id, {
-      text: "write notes/result.txt and attach it to the thread",
-    });
+    await sendAndWait(app, cookie, bot.id, { text: ask });
     const snapshot = await rpc<ThreadSnapshot>(app, cookie, "threads/get", { botId: bot.id });
     const fileMessage = snapshot.messages.find((message) =>
       message.blocks.some((block) => block.kind === "file"),
@@ -179,8 +201,16 @@ describeAttachments("chat attachments", () => {
     );
   });
   it("persists server-owned reply previews, isolates threads, and handles deletion", async () => {
-    const cookie = await signup(app, `replies-${stamp}@rakazo.test`, "Reply User");
+    const email = `replies-${stamp}@rakazo.test`;
+    const cookie = await signup(app, email, "Reply User", [
+      answer("Noted."),
+      answer("Noted the reply."),
+      answer("Noted the foreign target."),
+      answer("Noted the deleted target."),
+    ]);
     const otherCookie = await signup(app, `replies-other-${stamp}@rakazo.test`, "Other User");
+    // The scenario builds with the first account.
+    await makeDeploymentOwner(botIntroHarness!, email);
     const bot = await rpc<{ id: string }>(app, cookie, "bots/create", {
       name: "Helper",
       title: "Helper",
@@ -251,14 +281,28 @@ describeAttachments("chat attachments", () => {
   });
 });
 
-async function signup(app: App, email: string, name: string) {
+/**
+ * Signs an account up as the deployment owner and connects its model: an emulator answering each
+ * bot's creation intro and then `steps`, in order.
+ */
+async function signup(app: App, email: string, name: string, steps: ModelEmulatorStep[] = []) {
   const response = await app.request("/api/auth/sign-up/email", {
     method: "POST",
     headers: { "content-type": "application/json", origin: "http://127.0.0.1:5173" },
     body: JSON.stringify({ email, password: "test-password-123", name }),
   });
   expect(response.status).toBeLessThan(400);
-  return sessionCookieHeader(response);
+  // The new account is the one the scenario builds bots and spaces with.
+  if (botIntroHarness) await makeDeploymentOwner(botIntroHarness, email);
+  const cookie = sessionCookieHeader(response);
+  const model = await startModelEmulator({
+    apiKey: `attachments-model-${email}`,
+    introReply: "Ready.",
+    steps,
+  });
+  models.push(model);
+  await rpc(app, cookie, "models/connect", model.connection);
+  return cookie;
 }
 
 async function rpc<T>(app: App, cookie: string, proc: string, body: unknown = {}): Promise<T> {
@@ -268,7 +312,7 @@ async function rpc<T>(app: App, cookie: string, proc: string, body: unknown = {}
   if (res.status >= 400 || parsed.error) {
     throw new Error(`${proc} ${res.status}: ${parsed.error?.message ?? text}`);
   }
-  return discardBotIntroFromCreate(botIntroHarness, cookie, proc, parsed.json as T);
+  return waitForBotIntroFromCreate(botIntroHarness, proc, parsed.json as T);
 }
 
 async function raw(app: App, cookie: string, proc: string, body: unknown) {
@@ -290,26 +334,7 @@ async function sendAndWait(
   input: { text?: string; artifactIds?: string[]; replyToMessageId?: string },
 ) {
   await rpc(app, cookie, "threads/send", { botId, ...input });
-  await waitFor(
-    app,
-    cookie,
-    botId,
-    (snap) => !snap.run || ["completed", "failed", "cancelled"].includes(snap.run.status),
-  );
-}
-
-async function waitFor(
-  app: App,
-  cookie: string,
-  botId: string,
-  pred: (snap: ThreadSnapshot) => boolean,
-) {
-  const start = Date.now();
-  let last: ThreadSnapshot | null = null;
-  while (Date.now() - start < 20_000) {
-    last = await rpc<ThreadSnapshot>(app, cookie, "threads/get", { botId });
-    if (pred(last)) return last;
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }
-  throw new Error(`timeout waiting for thread: ${JSON.stringify(last)}`);
+  // The bot's session has taken the message and its run is over.
+  if (!botIntroHarness) throw new Error("app not started");
+  await waitForBotIntro(botIntroHarness, botId);
 }

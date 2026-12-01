@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 -- The research provider is retired: people search finds, scales and grades. The product no longer
 -- ships, calls or polls it, so its platform connection stops marking an account as a recruiting
 -- crew and is switched off. Roles keep the people its tasks saved: those pages are proved against

@@ -13,6 +13,7 @@
     "test": "vitest run --root ../.. packages/adapters/src"
   },
   "dependencies": {
+    "@anthropic-ai/claude-agent-sdk": "0.3.332",
     "@asciidev/box-sdk": "0.0.34",
     "@chat-adapter/slack": "4.40.0",
     "@chat-adapter/state-memory": "4.40.0",
@@ -25,6 +26,7 @@
     "@earendil-works/pi-ai": "0.87.1",
     "@modelcontextprotocol/client": "2.3.0",
     "@modelcontextprotocol/core": "2.3.0",
+    "@modelcontextprotocol/sdk": "1.30.0",
     "@mozilla/readability": "0.6.0",
     "@observablehq/plot": "0.6.17",
     "@orpc/server": "1.15.0",

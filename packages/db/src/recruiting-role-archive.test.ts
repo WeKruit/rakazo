@@ -1,5 +1,5 @@
 import { RecruitingRoleToolInputSchema } from "@rakazo/contracts";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { PrismaClient } from "./client.js";
 import { listRecruitingRoles, setRecruitingRoleArchived } from "./recruiting.js";
 import { IsolationError } from "./scope.js";
@@ -12,7 +12,7 @@ const actor = {
 };
 const intent = { basis: "direct" as const, quote: "Archive the duplicate role" };
 
-function fake(counts = { candidates: 0, tasks: 0 }) {
+function fake(counts = { candidates: 0 }) {
   const role = {
     id: "role",
     spaceId: "space",
@@ -79,7 +79,6 @@ function fake(counts = { candidates: 0, tasks: 0 }) {
     },
     recruitingRoleRevision: { findFirst: async () => ({ ...revision }) },
     recruitingCandidate: { count: async () => counts.candidates },
-    recruitingResearchTask: { count: async () => counts.tasks },
   };
   const prisma = {
     $transaction: async (fn: (t: typeof tx) => unknown) => fn(tx),
@@ -92,13 +91,12 @@ describe("recruiting role archive", () => {
   it("contract accepts archive and unarchive", () => {
     for (const input of [
       { operation: "archive", roleId: "role", expectedRevision: 2, intent },
-      { operation: "archive", roleId: "role", expectedRevision: 2, intent, force: true },
       { operation: "unarchive", roleId: "role", expectedRevision: 2, intent },
     ])
       expect(RecruitingRoleToolInputSchema.safeParse(input).success).toBe(true);
     expect(
       RecruitingRoleToolInputSchema.safeParse({
-        operation: "unarchive",
+        operation: "archive",
         roleId: "r",
         expectedRevision: 2,
         intent,
@@ -122,7 +120,23 @@ describe("recruiting role archive", () => {
     expect(await listRecruitingRoles(prisma, actor)).toHaveLength(1);
   });
 
-  it("refuses foreign users, stale revisions and non-empty roles without force", async () => {
+  it("restores the original role once when the same request runs again", async () => {
+    const { role, prisma } = fake({ candidates: 10 });
+    role.archivedAt = new Date();
+    const update = vi.spyOn(prisma.recruitingRole, "updateMany");
+    const input = {
+      operation: "unarchive" as const,
+      roleId: role.id,
+      expectedRevision: role.revision,
+    };
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const restored = await setRecruitingRoleArchived(prisma, actor, input);
+      expect(restored.role).toMatchObject({ id: role.id, sourceThreadId: role.sourceThreadId });
+    }
+    expect(update).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses foreign users and stale revisions", async () => {
     const { role, prisma } = fake();
     const input = { operation: "archive" as const, roleId: "role", expectedRevision: 2 };
     await expect(
@@ -130,13 +144,18 @@ describe("recruiting role archive", () => {
     ).rejects.toBeInstanceOf(IsolationError);
     await expect(
       setRecruitingRoleArchived(prisma, actor, { ...input, expectedRevision: 1 }),
-    ).rejects.toThrow("Recruiting revision changed");
+    ).rejects.toThrow("The role is at revision 2; this call named revision 1.");
     expect(role.archivedAt).toBeNull();
+  });
 
-    const busy = fake({ candidates: 3, tasks: 0 });
-    await expect(setRecruitingRoleArchived(busy.prisma, actor, input)).rejects.toThrow(/force/);
-    expect(busy.role.archivedAt).toBeNull();
-    await setRecruitingRoleArchived(busy.prisma, actor, { ...input, force: true });
+  // Archiving is a reversible internal action (P17): a role with people archives and restores
+  // with them, with no extra flag for the agent to ask the recruiter about.
+  it("archives and restores a role that has people", async () => {
+    const busy = fake({ candidates: 3 });
+    const input = { operation: "archive" as const, roleId: "role", expectedRevision: 2 };
+    await setRecruitingRoleArchived(busy.prisma, actor, input);
     expect(busy.role.archivedAt).toBeInstanceOf(Date);
+    await setRecruitingRoleArchived(busy.prisma, actor, { ...input, operation: "unarchive" });
+    expect(busy.role.archivedAt).toBeNull();
   });
 });

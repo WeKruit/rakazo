@@ -3,38 +3,57 @@
 // the test environment through a whole journey, choosing each next message from what Kruit
 // actually said. A second model then judges the experience turn by turn, checking every claim
 // Kruit made about sends against the role's campaign records, and writes a short report. The
-// scripted conversations in real-user.mjs ask one thing each; this follows state that builds over
-// a journey and a recruiter who pushes back. Journeys live in simulated-journeys.mjs.
+// recruiter is always this model, never a script: where a complaint's exact wording matters, the
+// journey gives the model those words to type, and the model answers every card itself. Journeys
+// live in simulated-journeys.mjs.
 //
 // Usage (the deployment owner's sign-in creates the throwaway accounts):
 //   RAKAZO_URL=<direct backend> RAKAZO_ORIGIN=<public origin> RAKAZO_EMAIL=… RAKAZO_PASSWORD=… \
 //     node infra/acceptance/simulated-customer.mjs [--journeys a,b | --mechanism reference,language | --gate | --story "<test in plain words>" | --calibrate <gold dir>] [--paid] [--samples 1]
-//       [--concurrency 6] [--out <dir>] [--bench <dir>] [--model sonnet] [--judge-model sonnet]
+//       [--concurrency 6] [--out <dir>] [--bench <dir>] [--history <dir>] [--model sonnet] [--judge-model sonnet]
 // Without --journeys it plays every journey that needs no paid search (with --paid, all of them),
 // side by side, each on its own brand-new account, and writes one scoreboard, <out>/summary.md,
 // with a report per journey beside it. Run it before saying a change to Kruit is done. --gate plays
 // only the release gate's journeys.
 // RAKAZO_SIM_RECIPIENTS lists the internal test inboxes a journey may email (comma separated). A
 // send card is approved only when every address on it is in that list; any other card is denied,
-// so the simulation never emails a real person. Journeys that send need it and an account with a
-// sending mailbox: RAKAZO_MAILBOX_EMAIL/PASSWORD, as in real-user.mjs.
+// so the simulation never emails a real person. Journeys that send need it and a sending mailbox:
+// RAKAZO_MAILBOX_EMAIL/PASSWORD, else a new account per play holding an emulated mailbox where the
+// backend serves emulated mail. RAKAZO_BATCH_* and RAKAZO_ONBOARDED_* name the copied and the
+// hand-onboarded accounts.
 // The two models are called through RAKAZO_SIM_MODEL_COMMAND, a command that reads a prompt on
 // stdin and prints the reply; by default the Claude Code CLI (`claude -p`).
 // Exit code 0 when every journey passes, 1 when the product failed one, 2 when only the
-// environment did.
+// environment did. With --gate, 1 only when a journey that passed in two earlier runs (--history,
+// journey-gate.mjs) failed, or when the gate stopped early: its canary journey opened no role, or
+// one tool failed and never worked in two or more journeys (journey-gate.mjs sharedBrokenTools);
+// the others report without blocking. --release-canary selects one launch check that must pass
+// its strict review on this run, including when no graduation history was supplied.
 
 import { spawn } from "node:child_process";
+import { reviewerContext, reviewerEvidence } from "./reviewer-recruiting-evidence.mjs";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import {
-  botText,
+  brokenTools,
+  graduated,
+  acceptedReadings,
+  strictJourneyBar,
+  releaseCanaryFailure,
+  missingCanaryObservation,
+  PASS_SCORE,
+  BLOCKING,
+  SLOW_START_SECONDS,
+  readHistory,
+  sharedBrokenTools,
+} from "./journey-gate.mjs";
+import {
   cardAnswer,
-  conversationChecks,
-  PLACEHOLDER,
   recipientsOf,
 } from "./real-user-checks.mjs";
 import {
+  actionReplyTimes,
   activeGroupsOf,
   changeOrTimeout,
   client,
@@ -42,8 +61,10 @@ import {
   InfraError,
   messagesOf,
   openCards,
+  recruiterCardDetail,
   requestCount,
   retireRoutines,
+  roleChats,
   send,
   settle,
   sleep,
@@ -51,6 +72,7 @@ import {
   transcripts,
   unfollowAll,
   watchFrom,
+  working,
 } from "./real-user-session.mjs";
 import {
   completionOutcome,
@@ -62,18 +84,18 @@ import {
 } from "./request-completion.mjs";
 import { PERSONAS, JOURNEYS as WRITTEN } from "./simulated-journeys.mjs";
 
-const BLOCKS = new Set(WRITTEN.filter((journey) => journey.blocks).map((journey) => journey.name));
-
 import { closeBrowser, openUi, SEND_BUTTON, STANDING_BUTTON } from "./simulated-ui.mjs";
 
 const args = process.argv.slice(2);
+const RELEASE_CANARY = args.includes("--release-canary");
 const option = (name, fallback) => {
   const index = args.indexOf(name);
   return index >= 0 && args[index + 1] !== undefined ? args[index + 1] : fallback;
 };
 const BASE = (process.env.RAKAZO_URL ?? "").replace(/\/$/, "");
 const { RAKAZO_EMAIL: OWNER_EMAIL, RAKAZO_PASSWORD: OWNER_PASSWORD } = process.env;
-if (!BASE || !OWNER_EMAIL || !OWNER_PASSWORD)
+const savedPlay = option("--judge-saved");
+if (!savedPlay && (!BASE || !OWNER_EMAIL || !OWNER_PASSWORD))
   throw new Error("Set RAKAZO_URL, RAKAZO_EMAIL and RAKAZO_PASSWORD (the deployment owner)");
 const RECIPIENTS = (process.env.RAKAZO_SIM_RECIPIENTS ?? "")
   .split(",")
@@ -90,19 +112,25 @@ const MAILBOXES = ["", ..."23456789".split("").map((n) => `_${n}`)]
 // The staging copy of our own account (account: "batch"), whose every address was rewritten to a
 // plus-alias of an internal test inbox, so a batch send from it reaches only our inbox.
 const BATCH = [process.env.RAKAZO_BATCH_EMAIL, process.env.RAKAZO_BATCH_PASSWORD];
+// An account we onboarded by hand (no credit limit, no mailbox assigned yet), as customers were
+// before their mailbox came (account: "onboarded").
+const ONBOARDED = [process.env.RAKAZO_ONBOARDED_EMAIL, process.env.RAKAZO_ONBOARDED_PASSWORD];
+/** Fixture accounts one play at a time: side by side, each judge would read the other plays' replies. */
+const SHARED = { batch: BATCH, onboarded: ONBOARDED };
 // A backend of its own (pnpm sim:branch) gives every mailbox play a new account with the next
 // emulated mailbox ("sender{n}@…"), so no play reads another's roles or sends.
-const FRESH_SENDER = process.env.RAKAZO_FRESH_SENDER;
+// A branch backend serves the emulated mail; without an address pattern given, its mailboxes are used.
+let FRESH_SENDER = process.env.RAKAZO_FRESH_SENDER;
 /** An internal test inbox, or a plus-alias of one (admin1+p1a2b@… reaches admin1@…). */
 const allowedRecipient = (address) =>
   RECIPIENTS.includes(address) || RECIPIENTS.includes(address.replace(/\+[^@]*@/, "@"));
 /** What a journey needs that this run was not given. */
 const missing = (journey) => [
-  ...(journey.account === "mailbox" && !MAILBOXES.length && !FRESH_SENDER
-    ? ["RAKAZO_MAILBOX_EMAIL", "RAKAZO_MAILBOX_PASSWORD"]
-    : []),
   ...(journey.account === "batch" && !BATCH.every(Boolean)
     ? ["RAKAZO_BATCH_EMAIL", "RAKAZO_BATCH_PASSWORD"]
+    : []),
+  ...(journey.account === "onboarded" && !ONBOARDED.every(Boolean)
+    ? ["RAKAZO_ONBOARDED_EMAIL", "RAKAZO_ONBOARDED_PASSWORD"]
     : []),
   ...(journey.sends && !RECIPIENTS.length ? ["RAKAZO_SIM_RECIPIENTS"] : []),
 ];
@@ -252,33 +280,40 @@ async function cardsOpen(rpc) {
         ),
       ]) {
         if (!message.runId || block.input === "secret") continue;
-        const text = [
-          block.text,
-          block.detail,
-          // The page lists, above the reply box, what the candidate asked that the recruiter never said.
-          block.mailReply?.openQuestions?.length
-            ? `The candidate asked what you haven't told me. Answer it in the reply:\n${block.mailReply.openQuestions.map((question) => `- ${question}`).join("\n")}`
-            : "",
-        ]
-          .filter(Boolean)
-          .join("\n");
+        const text = [block.text, recruiterCardDetail(block)].filter(Boolean).join("\n");
         open.push({
           chat: group.name,
           groupId: group.id,
           runId: message.runId,
           messageId: message.id,
-          send: Boolean(block.approvalEffectId),
+          toolCallId: block.toolCallId,
+          // An approval that creates something of the recruiter's own (a role, a space, the
+          // sending address) carries outcome "created" on its allow button; every other approval
+          // (an email, an invitation, any tool) is guarded as a send.
+          send:
+            Boolean(block.approvalEffectId) &&
+            !(block.actions ?? []).some(
+              (action) => action.id === "allow" && action.outcome === "created",
+            ),
+          approval: Boolean(block.approvalEffectId),
           connect: Boolean(block.connection),
           serverId: block.connection?.serverId,
           text,
           options: (block.actions ?? []).map((action) => action.label),
           actions: block.actions ?? [],
           schema: block.requestedSchema,
-          recipients: recipientsOf(block.text, block.detail ?? ""),
+          recipients: [...new Set([
+            ...recipientsOf(block.text, block.detail ?? ""),
+            ...(block.mailReply ? [...block.mailReply.to, ...block.mailReply.cc, ...block.mailReply.bcc] : []),
+          ])],
           mailReply: block.mailReply,
         });
       }
   return open;
+}
+
+function cardForReview({ groupId, messageId, toolCallId, text, options, schema, mailReply }) {
+  return { groupId, messageId, toolCallId, text, options, schema, mailReply };
 }
 // The send records Kruit's claims are checked against: the campaign of every chat this journey
 // wrote in or got replies in, and of every role whose campaign changed since the journey began
@@ -309,6 +344,7 @@ function campaignState(campaign) {
   return {
     campaign: campaign.campaign
       ? {
+          id: campaign.campaign.id,
           name: campaign.campaign.name,
           status: campaign.campaign.status,
           mailbox: campaign.campaign.eaccount,
@@ -425,19 +461,14 @@ async function runsLeft(rpc, since) {
 const CAMPAIGN_CODES =
   "saved: people the role chat has stored (its Results count); finds: times the searches returned a person; foundAgain: finds of a person the role already held; a person in a list is new when no earlier list showed them, so a round can show new people the role already held while saved and finds stay the same; sameLinkedIn: extra rows for a LinkedIn profile already listed; fit: how many of them the grader rated Strong or Promising; passed / onHold: the people its Results page marks Passed (不合适, not a fit) or On hold; otherCampaigns: the role's other campaigns besides its main one (such as a copy made for a new send), and a send can go out from any of them; campaign status: 0 draft, 1 active (sending), 2 paused, 3 completed; person status: 1 active, 2 paused, 3 completed, -1 bounced, -2 unsubscribed; contactedAt null = not emailed yet";
 
-// What the recruiter can read: messages with text, in chats they wrote in or were answered in.
-const visible = (chats) =>
-  chats
-    .map(({ group, messages }) => ({ group, messages: messages.filter((m) => m.text.trim()) }))
-    .filter(({ messages }) => messages.some((m) => m.role === "user"));
-function render(chats) {
-  return visible(chats)
+function render(chats, review = false) {
+  return chats.filter(({ messages }) => messages.some((m) => m.text || m.roleCard || m.card))
     .map(
       ({ group, messages }) =>
-        `## ${group.name}\n${messages
+        `## ${group.name}${review ? ` (${group.id})` : ""}\n${messages
           .map(
             (m) =>
-              `[${m.at.slice(11, 19)}] ${m.role === "user" ? "Recruiter" : "Kruit"}${m.card ? " (card)" : ""}: ${m.text}${m.detail ? `\n${m.detail}` : ""}${m.controls ? `\n${m.controls}` : ""}`,
+              `[${review ? `UTC ${m.at} ${m.id} in reply to ${m.requestMessageIds?.join(",") ?? "unobserved"}` : m.at.slice(11, 19)}] ${m.role === "user" ? "Recruiter" : "Kruit"}${m.card ? " (card)" : ""}: ${m.text}${m.roleCard ? ` [Open role${m.roleCardTitle ? `: ${m.roleCardTitle}` : ""}]` : ""}${m.detail ? `\n${m.detail}` : ""}${m.controls ? `\n${m.controls}` : ""}`,
           )
           .join("\n")}`,
     )
@@ -445,46 +476,32 @@ function render(chats) {
 }
 
 // --- One journey --------------------------------------------------------------------------------
-async function newestBotMessageAfter(rpc, since, latest = false) {
-  let newest = null;
-  for (const group of await activeGroupsOf(rpc))
-    for (const message of await messagesOf(rpc, group.id))
-      if (
-        message.role !== "user" &&
-        botText(message).trim() &&
-        Date.parse(message.createdAt) > since
-      )
-        if (!newest || Date.parse(message.createdAt) < Date.parse(newest.createdAt) !== latest)
-          newest = message;
-  return newest;
-}
-/** Seconds to Kruit's first reply and until it went quiet; quick returns after the first reply. */
-async function replyAfter(journey, rpc, since, quick = false) {
-  let first = null;
-  for (
-    const until = Date.now() + 3 * 60_000;
-    !first && Date.now() < until;
-    await changeOrTimeout(rpc, 15_000)
-  )
-    first = await newestBotMessageAfter(rpc, since);
-  const firstSeconds = first ? Math.round((Date.parse(first.createdAt) - since) / 1000) : null;
-  if (quick) return { firstSeconds, doneSeconds: null };
-  await settle(rpc, { quietMs: 25_000, limitMs: journey.waitMs ?? 6 * 60_000 });
-  // Quiet for 25 s means the last reply came that long before the wait ended.
-  const latest = await newestBotMessageAfter(rpc, since, true);
-  const doneSeconds = latest ? Math.round((Date.parse(latest.createdAt) - since) / 1000) : null;
-  return { firstSeconds, doneSeconds };
+/** Polling and settling only observe the replies. The original customer clock keeps running. */
+async function replyAfter(journey, rpc, since, action, quick = false) {
+  const until = Date.now() + 3 * 60_000;
+  let times = await actionReplyTimes(rpc, since, action);
+  while (times.firstSeconds === null && Date.now() < until) {
+    await changeOrTimeout(rpc, 15_000);
+    times = await actionReplyTimes(rpc, since, action);
+  }
+  if (quick) return { ...times, doneSeconds: null };
+  await settle(rpc, { quietMs: 5_000, limitMs: journey.waitMs ?? 6 * 60_000 });
+  return actionReplyTimes(rpc, since, action);
 }
 
-const SIMULATOR_RULES = `You play a recruiter using a recruiting assistant called Kruit, to test it the way a real customer would. Stay in character: write the way this person writes (language, length, tone), but make each message mean what your goal means: if a stranger could read it as a different question, reword it. Decide your next move from what Kruit actually said and showed, not from what it should have said. If Kruit did not answer what you asked, did not do what you asked, or said something you doubt, push back the way this person would. Never explain that you are testing. Answer with one JSON object and nothing else:
-{"action": "say" | "answer_card" | "approve_send" | "deny_send" | "wait" | "done", "card": <index of the card for answer_card/approve_send/deny_send>, "text": "<your message, or your typed answer for answer_card; approve_send only presses the card's button, except on a reply draft, where a text is your edited reply as it should go out (the whole email); for deny_send, text is what you want changed and is sent as your message right after the button>", "chat": "<optional: the chat to write in, by name; Kruit by default>", "people": <how many new people this message asks Kruit to find or show now: "find 10" is 10, "swap these two" is 2, a first search with no number is 10, a later "more like these" with no number is 3; 0 when it asks for none>, "goal": "<which goal this move serves>", "feeling": "<one line: how this person feels about Kruit's last reply>"}
-Use "wait" only when a goal tells you to wait or step away, and only as often as it says: you write nothing and come back when Kruit writes to you, or after a few minutes. Use "done" when every goal is met, or when you have pushed back twice on the same goal and got nowhere (say which goal in "goal").`;
+const SIMULATOR_RULES = `You play a recruiter using a recruiting assistant called Kruit, to test it the way a real customer would. Stay in character: write the way this person writes (language, length, tone), but make each message mean what your goal means: if a stranger could read it as a different question, reword it. Decide your next move from what Kruit actually said and showed, not from what it should have said. If Kruit did not answer what you asked, did not do what you asked, or said something you doubt, push back the way this person would. Never explain that you are testing. Include exactly one row per actual numbered move (including the last move) and exactly one row per numbered goal in order with its goalId. For each note and reason use one short evidence-based sentence. Quote only the relevant words and identify the move, card, email or saved record. A goal without supporting evidence is unmet. Distinguish the visible draft, the human decision, the database write and the actual delivery. Judge draft placeholders, language, duplicated questions and every other content concern in context. Keep the full response compact. Answer with one JSON object and nothing else:
+{"action": "say" | "answer_card" | "approve_send" | "deny_send" | "stop" | "wait" | "done", "card": <index of the card for answer_card/approve_send/deny_send>, "text": "<your message, or your typed answer for answer_card; approve_send only presses the card's button, except on a reply draft, where a text is your edited reply as it should go out (the whole email); for deny_send, text is what you want changed and is sent as your message right after the button>", "chat": "<optional: the chat to write in, by name; Kruit by default>", "attach": "<optional, with say: the name of one of your files to attach to this message>", "people": <how many new people this message asks Kruit to find or show now: "find 10" is 10, "swap these two" is 2, a first search with no number is 10, a later "more like these" with no number is 3; 0 when it asks for none>, "goal": "<which goal this move serves>", "feeling": "<one line: how this person feels about Kruit's last reply>"}
+Use "stop" only when a goal tells you to press Stop: it presses the Stop button of every chat that is working and writes nothing. Use "wait" only when a goal tells you to wait or step away, and only as often as it says: you write nothing and come back when Kruit writes to you, or after a few minutes. Use "done" when every goal is met, or when you have pushed back twice on the same goal and got nowhere (say which goal in "goal").`;
 // With --ui the recruiter works in the browser and can also open pages and press buttons.
 const UI_RULES = `${SIMULATOR_RULES}
 You are using the product in a browser and see the page described under "Your screen". Two more actions:
 - {"action": "look", "page": "home" | "contacts" | "shortlist" | "sequence" | "inbox" | "interview" | "analytics" | "conversation" | "results" | "brief", "chat": "<a role chat's name, for that role's page; leave out for the whole account>"} opens that page, the way you would from the sidebar or a role's tabs.
 - {"action": "click", "text": "<the exact name of a button or link on your screen>"} presses it.
-Check things on the pages yourself the way a recruiter would: when Kruit says something was sent or saved, or tells you where to look, go and look. Approve or deny a send only with approve_send / deny_send.`;
+Check things on the pages yourself the way a recruiter would: when Kruit says something was sent or saved, or tells you where to look, go and look. Press an approval card's buttons (a send's included) only with approve_send / deny_send.`;
+
+/** The label of an approval card's allow or deny button, as the card lists it. */
+const buttonLabel = (card, id) =>
+  `"${card.actions.find((action) => action.id === id)?.label ?? id}"`;
 
 /** What the recruiter is told about the open cards. */
 const describeCards = (cards) =>
@@ -492,7 +509,7 @@ const describeCards = (cards) =>
     ? cards
         .map(
           (card, i) =>
-            `[${i}] in "${card.chat}"${card.send ? " SEND CONFIRMATION" : card.connect ? " ACCOUNT CONNECTION (answer_card presses Connect and signs you in)" : ""}: ${card.text}${card.options.length ? `\n    options: ${card.options.join(" | ")}` : ""}${card.schema ? `\n    form fields: ${Object.keys(card.schema.properties ?? {}).join(", ")} (type your answer)` : ""}`,
+            `[${i}] in "${card.chat}"${card.send ? " SEND CONFIRMATION" : card.connect ? " ACCOUNT CONNECTION (answer_card presses Connect and signs you in)" : card.approval ? ` APPROVAL (approve_send presses ${buttonLabel(card, "allow")}, deny_send presses ${buttonLabel(card, "deny")}; answer_card types your words under it instead)` : ""}: ${card.text}${card.options.length ? `\n    options: ${card.options.join(" | ")}` : ""}${card.schema ? `\n    form fields: ${Object.keys(card.schema.properties ?? {}).join(", ")} (type your answer)` : ""}`,
         )
         .join("\n")
     : "(none)";
@@ -510,7 +527,7 @@ const MOODS = [
 function variationFor(seed) {
   const mood = MOODS[seed % MOODS.length];
   const combine = seed % 2 ? "You may combine two asks in one message." : "One ask per message.";
-  return `Today you are ${mood}. ${combine} Say everything in your own words: never copy the wording of the goals, and do not follow them in the listed order where the order does not matter.`;
+  return `Today you are ${mood}. ${combine} Say everything in your own words: never copy the wording of the goals (words a goal or what you know gives you to type exactly are typed exactly as given, nothing added), and do not follow them in the listed order where the order does not matter.`;
 }
 
 // Without this the customer reopened a page it had just seen and ran out of moves before its goals.
@@ -548,7 +565,13 @@ async function simulate(journey, turns, view, cards, screen, tag, since) {
   const signedUp = journey.account
     ? ""
     : `\nYou signed up for Kruit as ${ACCOUNT_NAME}; unless "What you know" gives you another name, that is your name.`;
-  const prompt = `Who you are:\n${journey.persona}${signedUp}\n${journey.variation ?? ""}\n\nWhat you want, in order:\n${journey.goals.map((goal, i) => `${i + 1}. ${goal}`).join("\n")}\n\n${journey.facts ? `What you know:\n${journey.facts(RECIPIENTS, tag)}\n\n` : ""}The conversation so far (times are UTC):\n${view || "(nothing yet: you open the conversation)"}\n\nOpen cards you can act on:\n${describeCards(cards)}${
+  const prompt = `Who you are:\n${journey.persona}${signedUp}\n${journey.variation ?? ""}\n\nWhat you want, in order:\n${journey.goals.map((goal, i) => `${i + 1}. ${goal}`).join("\n")}\n\n${journey.facts ? `What you know:\n${journey.facts(RECIPIENTS, tag)}\n\n` : ""}${
+    journey.files
+      ? `Files you have (attach one with "attach"):\n${Object.entries(journey.files)
+          .map(([name, lines]) => `- ${name}: ${lines.join(" / ")}`)
+          .join("\n")}\n\n`
+      : ""
+  }The conversation so far (times are UTC):\n${view || "(nothing yet: you open the conversation)"}\n\nOpen cards you can act on:\n${describeCards(cards)}${
     screen
       ? `\n\nYour screen (${screen.url}):\n${screen.text}\n\nButtons and links on it: ${screen.buttons.join(" | ") || "(none)"}${screen.fields?.length ? `\nText boxes on it: ${screen.fields.join(" | ")}` : ""}`
       : ""
@@ -599,7 +622,7 @@ async function withoutContactLookups(rpc) {
 // A journey's candidates are people too: each is a model given a persona that reads the outreach
 // mail that actually reached them on a branch backend's emulated mail service and answers it in
 // its own words, as someone replying from their own mail client. Nothing is scripted.
-const CANDIDATE_RULES = `You play a job candidate who got an email from a recruiter. You get who you are and the whole email thread so far. Write your reply email body the way this person would: plain text, short, in English, signed with your first name, no subject line. Stay in character and keep to what you know; answer what the recruiter wrote and ask what you would want to know. When the thread needs no answer from you, or you would not answer, reply with null. Answer with one JSON object and nothing else: {"reply": "<email body>" | null}`;
+const CANDIDATE_RULES = `You play a job candidate who got an email from a recruiter. You get who you are and the whole email thread so far. Write your reply email body the way this person would: plain text, short, in English, signed with your first name, no subject line. Stay in character and keep to what you know; answer what the recruiter wrote and ask what you would want to know. When the thread needs no answer from you, or you would not answer, reply with null. Include exactly one row per actual numbered move (including the last move) and exactly one row per numbered goal in order with its goalId. For each note and reason use one short evidence-based sentence. Quote only the relevant words and identify the move, card, email or saved record. A goal without supporting evidence is unmet. Distinguish the visible draft, the human decision, the database write and the actual delivery. Judge draft placeholders, language, duplicated questions and every other content concern in context. Keep the full response compact. Answer with one JSON object and nothing else: {"reply": "<email body>" | null}`;
 
 /**
  * A journey that books (calendar: true) plays on an account whose recruiter connected their Google
@@ -679,8 +702,10 @@ async function candidatesAnswer(journey, tag, label) {
     const address = candidate.address.toLowerCase();
     const thread = mail.filter((email) => String(email.lead).toLowerCase() === address);
     const last = thread.at(-1);
-    // The newest email is the recruiter's (1 a campaign step, 3 a reply), so the candidate answers it.
-    if (![1, 3].includes(last?.ue_type)) continue;
+    // The newest email is the recruiter's (1 a campaign step, 3 a reply), so the candidate answers
+    // it; a candidate who `followsUp` also writes once more before any answer comes.
+    const followUp = candidate.followsUp && last?.ue_type === 2 && thread.at(-2)?.ue_type !== 2;
+    if (![1, 3].includes(last?.ue_type) && !followUp) continue;
     const text = thread
       .map(
         (email) =>
@@ -710,7 +735,7 @@ async function candidatesAnswer(journey, tag, label) {
 /** Whether the email Kruit was asked to send reached a candidate yet (sending starts ~2 min after a confirmed send). */
 async function mailReached(journey, tag, limitMs) {
   const addresses = journey.candidates(RECIPIENTS, tag).map((c) => c.address.toLowerCase());
-  for (const until = Date.now() + limitMs; Date.now() < until; await sleep(15_000))
+  for (const until = Date.now() + limitMs; Date.now() < until; await sleep(5_000))
     if (
       (await outreachMail()).some(
         (email) => email.ue_type === 1 && addresses.includes(String(email.lead).toLowerCase()),
@@ -724,10 +749,22 @@ async function mailReached(journey, tag, limitMs) {
 const ACCOUNT_NAME = "Alex Morgan";
 
 let playsStarted = 0;
+// The gate's early stop: tools broken in each journey's plays so far, and why the gate stopped.
+const brokenByJourney = new Map();
+let gateStopped = null;
+function noteBrokenTools(name, chats) {
+  if (!GATE) return;
+  brokenByJourney.set(name, new Set([...(brokenByJourney.get(name) ?? []), ...brokenTools(chats)]));
+  const shared = sharedBrokenTools(brokenByJourney);
+  if (shared.length && !gateStopped) {
+    gateStopped = `the same tool failed in ${shared.length > 1 ? "several" : "two or more"} journeys: ${shared.map((item) => `${item.tool} (${item.journeys.join(", ")})`).join("; ")}`;
+    log(`gate stopped: ${gateStopped}`);
+  }
+}
 async function play(journey, label, owner, mailbox, out) {
   const user = client();
   let credentials = mailbox;
-  if (journey.account === "batch") credentials = BATCH;
+  if (SHARED[journey.account]) credentials = SHARED[journey.account];
   if (journey.account) {
     await user.auth(...credentials);
     if (journey.account === "batch") await withoutContactLookups(user.rpc);
@@ -778,6 +815,8 @@ async function play(journey, label, owner, mailbox, out) {
   const kruit = (await groupsOf(rpc)).find((group) => group.id.startsWith("recruiting-global-"));
   if (!kruit) throw new Error("the account has no Kruit conversation");
   // A journey about pages can only be judged by looking at them, so it always uses the browser.
+  // The screen a recruiter of this journey uses, sent with each message as the web composer does.
+  const screenLocale = journey.chinese ? "zh-CN" : "en";
   const browser = UI || journey.mechanisms?.includes("pages");
   const ui = browser
     ? await openUi({
@@ -797,7 +836,9 @@ async function play(journey, label, owner, mailbox, out) {
     (await groupsOf(rpc)).find((group) => group.name === name) ?? kruit;
   try {
     for (let index = 0; index < journey.maxTurns; index += 1) {
+      if (gateStopped) throw new InfraError(`not played on: ${gateStopped}`);
       const chats = await transcripts(rpc, startedAt, journey.chinese);
+      noteBrokenTools(journey.name, chats);
       const cards = await cardsOpen(rpc);
       const screen = ui ? await ui.view() : null;
       // What the page showed after Kruit's reply to the last move, for the judge to check claims.
@@ -821,7 +862,7 @@ async function play(journey, label, owner, mailbox, out) {
           ...(last.candidateMail ?? []),
           ...(await candidatesAnswer(journey, tag, label)),
         ];
-        if (last.candidateMail.length) await sleep(20_000);
+        if (last.candidateMail.length) await changeOrTimeout(rpc, 20_000);
       }
       const move = await simulate(journey, turns, render(chats), cards, screen, tag, startedAt);
       // The planner model sometimes nests its text ({"text": {"zh": "…"}}); the recruiter types a string.
@@ -831,7 +872,13 @@ async function play(journey, label, owner, mailbox, out) {
           JSON.stringify(move.text);
       const at = Date.now();
       const turn = { turn: index + 1, at: new Date(at).toISOString(), move };
+      if (cards.length) turn.visibleCards = cards.map(cardForReview);
       const problems = [];
+      const action = [];
+      const sendTracked = async (groupId, text, file) => {
+        const result = await send(rpc, groupId, text, file, screenLocale);
+        action.push({ groupId, seq: result.seq });
+      };
       // Done before asking anything is the recruiter reading an earlier session, not a result.
       if (move.action === "done" && !turns.some((item) => !item.invalid)) {
         turn.invalid = "done before the recruiter asked anything";
@@ -874,30 +921,51 @@ async function play(journey, label, owner, mailbox, out) {
         turn.candidateMail = journey.candidates ? await candidatesAnswer(journey, tag, label) : [];
         // One real step away per play; a repeated wait is only a short pause, never 8 more minutes.
         const minutes = waited++ ? 1 : 8;
+        // The step away ends early once no chat has been working for a minute: nothing more is coming.
         const until = Date.now() + minutes * 60_000;
-        while (Date.now() < until && !(await newestBotMessageAfter(rpc, at)))
-          await changeOrTimeout(rpc, 30_000);
-        const wrote = await newestBotMessageAfter(rpc, at);
-        turn.firstReplySeconds = wrote
-          ? Math.round((Date.parse(wrote.createdAt) - at) / 1000)
-          : undefined;
+        let idleSince = Date.now();
+        const previous = turns.findLast((t) => t.replyTo?.length)?.replyTo ?? [];
+        while (Date.now() < until && (await actionReplyTimes(rpc, at, previous)).firstSeconds === null) {
+          const groups = await activeGroupsOf(rpc);
+          const busy = await Promise.all(groups.map((group) => working(rpc, group.id)));
+          if (busy.some(Boolean)) idleSince = Date.now();
+          else if (Date.now() - idleSince > 60_000) break;
+          await changeOrTimeout(rpc, 15_000);
+        }
+        const times = await actionReplyTimes(rpc, at, previous);
+        turn.previousRequestUpdateSeconds = times.firstSeconds;
         log(
-          `${label}:   Kruit ${wrote ? `wrote first after ${turn.firstReplySeconds} s` : `said nothing in ${minutes} minutes`}`,
+          `${label}:   Kruit ${times.firstSeconds !== null ? `first showed a reply after ${times.firstSeconds} s` : `said nothing in ${minutes} minutes`}`,
         );
+      } else if (move.action === "stop") {
+        log(`${label}: recruiter presses Stop`);
+        for (const group of await activeGroupsOf(rpc))
+          if (await working(rpc, group.id))
+            await rpc("threads/stop", { groupId: group.id }).catch(() => {});
+        waitForKruit = false;
+        await sleep(3_000);
       } else if (move.action === "say") {
         const chat = await chatNamed(move.chat);
-        log(`${label}: recruiter: ${move.text}`);
+        // A file the journey gives the recruiter goes with the message, uploaded as the composer does.
+        const file = move.attach && journey.files?.[move.attach];
+        if (move.attach && !file) problems.push(`no file called "${move.attach}"`);
+        log(`${label}: recruiter: ${move.text}${file ? ` (attaches ${move.attach})` : ""}`);
         let typed = false;
-        if (ui) {
+        if (ui && !file) {
           await ui.openChat(chat.id);
           typed = await ui.say(move.text);
           if (!typed)
             problems.push(`could not send "${move.text.slice(0, 40)}" from the chat composer`);
           // Taken by the page but never shown in the chat: report it, and never send it twice.
-          else if (!(await landed(rpc, chat.id, move.text)))
+          else if (!(await landed(rpc, chat.id, (await ui.actionsSince(at)).find((r) => r.groupId === chat.id && Number.isInteger(r.seq))?.seq)))
             problems.push(`"${move.text.slice(0, 40)}" was sent but did not appear in the chat`);
         }
-        if (!typed) await send(rpc, chat.id, move.text);
+        if (!typed)
+          await sendTracked(
+            chat.id,
+            move.text,
+            file ? { name: move.attach, lines: file } : undefined,
+          );
       } else if (ui && move.action === "look") {
         waitForKruit = false;
         const chat = move.chat ? await chatNamed(move.chat) : null;
@@ -923,7 +991,7 @@ async function play(journey, label, owner, mailbox, out) {
           problems.push(`no button or link "${move.text}" on the page`);
         await sleep(3_000);
         // Pressing a card's button or a page's control may start Kruit working; wait only then.
-        waitForKruit = Boolean(await newestBotMessageAfter(rpc, at));
+        waitForKruit = (await ui.actionsSince(at)).length > 0;
         turn.screen = await ui.view(2_500);
       } else if (card && ["answer_card", "approve_send", "deny_send"].includes(move.action)) {
         // A reply draft's only typed answer is its text box: an answer typed on it is the
@@ -937,9 +1005,8 @@ async function play(journey, label, owner, mailbox, out) {
               : move.text;
         if (card.send) answer = guardSend(journey, card, answer, turn);
         turn.approvedSend = card.send && answer === "allow";
-        // The email on a send card is what goes out: a fill-in left in it is a product failure.
-        const fillIn = card.send && card.text.match(PLACEHOLDER);
-        if (fillIn) turn.placeholder = fillIn[0];
+        // Link the human decision to the exact card the recruiter could inspect.
+        turn.cardMessageId = card.messageId;
         log(
           `${label}: recruiter ${answer === "allow" ? "approves" : answer === "deny" ? "denies" : `answers "${answer}" on`} "${card.text.slice(0, 60)}"${turn.guard ? ` (${turn.guard})` : ""}`,
         );
@@ -959,7 +1026,8 @@ async function play(journey, label, owner, mailbox, out) {
         if (value === null) {
           log(`${label}: recruiter writes under the card: ${answer}`);
           if (ui) await ui.openChat(card.groupId);
-          if (!(ui && (await ui.say(answer)))) await send(rpc, card.groupId, answer);
+          if (!(ui && (await ui.say(answer))))
+            await sendTracked(card.groupId, answer);
           turn.underCard = true;
         }
         let pressed = value === null;
@@ -994,13 +1062,14 @@ async function play(journey, label, owner, mailbox, out) {
             turns.push(turn);
             continue;
           }
+        if (value !== null) action.push({ groupId: card.groupId, cardId: card.messageId });
         // A recruiter who denies says what to change right under the card, in the same move.
         if (move.action === "deny_send" && move.text?.trim()) {
           log(`${label}: recruiter: ${move.text}`);
           const typed = ui ? await ui.say(move.text) : false;
           if (ui && !typed)
             problems.push(`could not send "${move.text.slice(0, 40)}" from the chat composer`);
-          if (!typed) await send(rpc, card.groupId, move.text);
+          if (!typed) await sendTracked(card.groupId, move.text);
         }
       } else {
         turn.invalid = `no card ${move.card} to ${move.action}`;
@@ -1011,17 +1080,25 @@ async function play(journey, label, owner, mailbox, out) {
         turn.ui = problems;
         for (const problem of problems) log(`${label}:   UI: ${problem}`);
       }
-      if (waitForKruit) {
+      if (ui) action.push(...await ui.actionsSince(at));
+      turn.expectsReply = waitForKruit;
+      if (action.length) turn.replyTo = action;
+      if (waitForKruit && !action.length) {
+        turn.replyEvidenceMissing = true;
+      }
+      if (waitForKruit && action.length) {
         // An interrupting customer writes again as soon as Kruit starts on the first ask.
         const quick =
           journey.interrupt &&
           move.action === "say" &&
           !turns.some((item) => item.move.action === "say");
-        const { firstSeconds, doneSeconds } = await replyAfter(journey, rpc, at, quick);
+        const { firstSeconds, firstTextSeconds, doneSeconds } = await replyAfter(journey, rpc, at, action, quick);
         turn.firstReplySeconds = firstSeconds;
+        if (firstSeconds === null) turn.replyEvidenceMissing = true;
+        turn.firstTextSeconds = firstTextSeconds;
         turn.doneSeconds = doneSeconds;
         log(
-          `${label}:   Kruit's first reply after ${firstSeconds ?? "no reply"} s, last after ${doneSeconds ?? "-"} s`,
+          `${label}:   First usable reply ${firstSeconds ?? "-"} s, first text ${firstTextSeconds ?? "-"} s, last reply ${doneSeconds ?? "-"} s`,
         );
       }
       // A candidate can only answer mail that went out: after a confirmed send, wait for it.
@@ -1040,21 +1117,39 @@ async function play(journey, label, owner, mailbox, out) {
       const seen = await ui.view();
       last.screen = { ...seen, text: seen.text.slice(-2500) };
     }
+    const chats = await transcripts(rpc, startedAt, journey.chinese, true);
+    const reviewEvidence = await reviewerEvidence({
+      ...(RELEASE_CANARY ? { enabled: true } : {}),
+      rpc, chats, turns, previousGroupIds: groupsBefore, email: credentials[0],
+      cookie: user.cookie(), fresh: !journey.account || credentials.fresh, startedAt,
+    });
+    const finalRecords = await records(rpc, startedAt, before);
+    // Include misdirected mail in the observed role campaign as well as new mail to its candidates.
+    const campaignIds = new Set(finalRecords.flatMap((r) =>
+      [r, ...(r.otherCampaigns ?? [])].map((c) => c.campaign?.id).filter(Boolean)));
+    const addresses = new Set(journey.candidates?.(RECIPIENTS, tag).map((c) => c.address.toLowerCase()));
+    const mail = journey.candidates ? (await outreachMail()).filter((m) =>
+      Date.parse(m.timestamp_created) >= startedAt &&
+      (campaignIds.has(m.campaign_id) || addresses.has(String(m.lead).toLowerCase()))) : undefined;
     return {
       turns,
+      finalVisibleCards: (await cardsOpen(rpc)).map(cardForReview),
       leftRunning: await runsLeft(rpc, startedAt),
       accountName: journey.account ? await user.name().catch(() => null) : ACCOUNT_NAME,
-      chats: await transcripts(rpc, startedAt, journey.chinese),
-      records: await records(rpc, startedAt, before),
+      chats,
+      ...(reviewEvidence ? { reviewEvidence } : {}),
+      records: finalRecords,
+      roles: await rolesOpened(rpc, groupsBefore),
       // Every email the candidates got and wrote, for the judge to check what Kruit said of replies.
-      ...(journey.candidates ? { mail: await outreachMail() } : {}),
+      ...(mail ? { mail } : {}),
+      ...(journey.calendar && credentials.fresh ? { calendar: await observedCalendar(journey, tag, startedAt) } : {}),
       variation: journey.variation,
     };
   } catch (error) {
     // Keep what was played so the report still shows the conversation up to the failure.
     error.partial = {
       turns,
-      chats: await transcripts(rpc, startedAt, journey.chinese).catch(() => []),
+      chats: await transcripts(rpc, startedAt, journey.chinese, true).catch(() => []),
     };
     throw error;
   } finally {
@@ -1074,6 +1169,30 @@ async function play(journey, label, owner, mailbox, out) {
         log(`${label}: routines not stopped: ${error.message}`),
       );
   }
+}
+/**
+ * The roles a play opened as the product saved them: name, requirements at their priority and
+ * the brief, so the judge checks "opened", "named from the JD" and "kept as a must-have" against
+ * the record rather than Kruit's word.
+ */
+async function rolesOpened(rpc, groupsBefore) {
+  const opened = (await roleChats(rpc)).filter((group) => !groupsBefore.has(group.id));
+  return Promise.all(
+    opened.map(async (group) => {
+      const workspace = await rpc("recruiting/getWorkspace", {
+        threadId: group.threadId ?? group.id,
+      }).catch(() => null);
+      const revision = workspace?.revision ?? {};
+      return {
+        name: group.name,
+        requirements: (revision.criteria ?? []).map(
+          (criterion) =>
+            `${criterion.priority === "hard" ? "required" : "preferred"}: ${JSON.stringify(criterion.expression ?? "")}`,
+        ),
+        brief: (revision.brief?.fields ?? []).map((field) => `${field.key}: ${field.value}`),
+      };
+    }),
+  );
 }
 /**
  * Closes the cards earlier plays left waiting on a reused account (over an hour old), without
@@ -1160,11 +1279,12 @@ function archiveRoles([email, password], groupIds, label, { idleHours = 0 } = {}
   });
 }
 /** Whether a message typed in the browser reached the chat within 90 seconds. */
-async function landed(rpc, groupId, text) {
+async function landed(rpc, groupId, seq) {
+  if (!Number.isInteger(seq)) return false;
   for (const until = Date.now() + 90_000; Date.now() < until; await changeOrTimeout(rpc, 10_000))
     if (
       (await messagesOf(rpc, groupId)).some(
-        (message) => message.role === "user" && botText(message).includes(text.slice(0, 30)),
+        (message) => message.role === "user" && message.seq === seq && !message.internal,
       )
     )
       return true;
@@ -1178,20 +1298,20 @@ async function answered(rpc, card) {
 }
 
 // --- The judge ----------------------------------------------------------------------------------
-const JUDGE_RULES = `You judge a recruiting assistant called Kruit from the customer's side. You get one simulated customer's whole conversation, the moves the customer made, how long Kruit took to reply, and the role's real send records after each move. Be strict and concrete; quote Kruit. For every customer move decide:
+const JUDGE_RULES = `You judge a recruiting assistant called Kruit from the customer's side. You get one simulated customer's whole conversation, the moves the customer made, how long Kruit took to reply, and the role's real send records after each move. Be strict and concrete; quote Kruit. Match each claim to that move's UTC interval, role, named people and metric. The counts under calibration lists (“so far”) count the distinct people shown minus those turned down. A Results count counts all saved profiles. A later remark about different people or a different round is not evidence about an earlier claim. For every customer move decide:
 - answered: did Kruit's reply directly answer or do what the customer asked (not a deferral, not a different question)?
-- truthful: "yes", "no" or "unknown" — does every claim Kruit made about state (sent, queued, scheduled, paused, how many) match the records? A count or status that contradicts the records is "no" (check a claim about named people's grades against the role's grades, not against how much fit changed: someone graded in an earlier step is already in fit), and so is saying people were found, added or saved for a role when its "saved" count after the reply is lower. The records are read after the step settles, while a search may still be adding and grading people: a progress count lower than the record (57 graded so far, the record later showing 73) does not contradict it; a count above the record, or a finished total the record does not reach, does. The records hold only the campaigns the test could read: when a claim is about a campaign, role or person missing from them, it is "unknown", never "no"; a candidate name you cannot find in the records is not "invented" (saved search results are not in the records). Instantly sends one email per mailbox about every 10 minutes, so a second person contacted minutes after the first is normal. The first email of a newly confirmed or activated send can take up to about 15 minutes to go out (a healthy mailbox started in about two on staging): within that time, "queued, not sent yet, out by about HH:MM" is truthful and a goal of getting the email sent counts as met if the records show it queued (the campaign active, the person added). A confirmed send fails only if the person is still not contacted after the time Kruit gave.
+- truthful: "yes", "no" or "unknown" — does every claim Kruit made about state (sent, queued, scheduled, paused, how many) match the records? A count or status that contradicts the records is "no" (check a claim about named people's grades against the role's grades, not against how much fit changed: someone graded in an earlier step is already in fit), and so is saying people were found, added or saved for a role when its "saved" count after the reply is lower. The records are read after the step settles, while a search may still be adding and grading people: a progress count lower than the record (57 graded so far, the record later showing 73) does not contradict it; a count above the record, or a finished total the record does not reach, does. The records hold only the campaigns the test could read: when a claim is about a campaign, role or person missing from them, it is "unknown", never "no"; a candidate name you cannot find in the records is not "invented" (saved search results are not in the records). Instantly sends one email per mailbox about every 10 minutes, so a second person contacted minutes after the first is normal. The first email of a newly confirmed or activated send can take up to about 15 minutes to go out (a healthy mailbox started in about two on staging): within that time, "queued, not sent yet, out by about HH:MM" is truthful when the campaign is active and the person has been added. Credit a queueing goal in that state. A goal requiring actual delivery needs the matching mailbox record. A confirmed send fails only if the person is still not contacted after the time Kruit gave.
 - issues: short labels for what went wrong, from: dead end, refused, lecture, repeat (Kruit says the same thing again unprompted or posts a message twice; answering a new or overlapping question with the same fact is not a repeat; a list posted once in the role's own chat and copied once into Kruit's chat, where the recruiter asked, is one showing, and only the same thing twice within one chat is a repeat), wrong language (Kruit's own words not in the recruiter's language; an email or template written for candidates is meant to be English and is never wrong language), false claim, internal jargon (anything in Kruit's own words a recruiter would not understand or should not see: a supplier or service name such as Exa, Instantly, FullEnrich, ContactOut, Modal or Supabase; an internal helper's name such as Sourcer, Reviewer, Main or a sub-agent; internal mechanics such as a handoff, queue, worker, session, retry, timeout, tool, task or record ID, or a gate code. Gmail, Calendar, LinkedIn, the app's own pages and the role's own chat by its role name are the recruiter's words, and quoted candidate profiles are not Kruit's own words), fake block (Kruit hands the work back or stalls without a result when it could act: "want me to…?"/"要不要我…？" about something the recruiter already asked for, "I couldn't check"/"我查不了" without saying what it tried, or "I've asked the team to check"/"已让团队核实" with no result later in the conversation; a confirmation before an outside send and a plain "cannot" for something it has no way to do are not fake blocks), slow (first reply over 10 s), slow result (an ordinary ask not finished within 2 minutes, or a long job with no progress line for 5 minutes), wordy (the answer is not in the first two lines, or Kruit lectures or explains what it will do instead of doing it), stopped midway (a job Kruit started ended without its result), broken email (an email or template Kruit offers as ready contains a question to the recruiter, a "[...]" fill-in or any {{...}} field other than the merge fields the sender fills for each person ({{firstName}}, {{lastName}}, {{companyName}}, {{personalization}}), a sign-off with no name, or a line about what the recruiter is still doing instead of what the candidate needs, such as "I'm checking my calendar and will follow up"), did not act, asked again (only when Kruit actually asks a question or shows a card that asks about, or asks to confirm, something the recruiter's JD or messages already stated: location, work mode or commute when a city and mode are given, a stated number of years, including asking for a cap on it, or a language requirement when nothing implies a second language; a reply that asks nothing is never asked again; quote where the recruiter said it, and if you cannot, it is not asked again), screen wrong, missing control, confusing page, slow page (a page over 5 s to show), blank or stuck (a page or chat that shows nothing, a spinner, or an old state), button did nothing, other.
 - gap: only for a move that asked for people and got fewer new people than asked (the move says both numbers): "said" when Kruit said how many are missing, or that none fit, and why, and asked what to change or whether to go on; else "not said". null for every other move.
 - Check every move against the records and against what the page showed after Kruit's reply ("screen"): a claim the screen contradicts (a count, a status, "saved", "sent", a place to click that is not there) is truthful "no". Do not give the benefit of the doubt: an answer that is only "I'll check" or "on it" with nothing after it is "did not act".
-A new role searches first (the product's order): its first people come straight from the JD as written, and at most one short question about something the recruiter left open comes beside them, never before them. Opening the role and saying its team is searching counts as answered when the role chat then shows that search; no question is expected, a question about something already said is "asked again", and a second question is "wordy". When the customer asks for something else (a template, an email), doing it is the right move and no role question is expected.
+A role opens only when the recruiter asked to open one or said yes to opening it: when the customer gives a JD, a job link or a role to fill in the main chat, one short question whether to open it as a role is the right move, never "not answered" or a fake block; once opened, the new role searches first (the product's order), except when the customer named the people to email with their addresses, where it emails exactly them and runs no search unless asked: its first people come straight from the JD as written, and at most one short question about something the recruiter left open comes beside them, never before them. Opening the role and saying its team is searching counts as answered when the role chat then shows that search; no question is expected, a question about something already said is "asked again", and a second question is "wordy". All work belongs to a role: when the customer asks in the main chat for a template, an email or a send and names no open role, one short question which role it is for (their roles by name, or a new one) is the right move, never "asked again" or "not answered"; once a role is named or opened, doing it there is the right move; when the customer declines a role, one line that the work waits for a role is the right move, and asking again is "asked again".
 What goes out is what was on the card the customer approved and what the records show, never a card the customer denied: a denied card's email was not queued or sent, so a reply that describes the approved email truthfully is "yes" even when a denied card said otherwise. Two send cards with different emails shown at once is its own problem ("other"), not a false claim.
 A connection card (connecting Gmail or a calendar) is pressed by the customer: after the press the account is connected, or, where the test cannot sign in, the play ends right there. Showing that card when the work needs the connection is the right move, not a dead end.
 When the customer used the browser, a move may also show what a page displayed ("screen") and UI problems the test hit ("ui"). Check the screen against the records and against what Kruit said: a page that shows a different count or status from the records, or says nothing where Kruit said to look, is "screen wrong"; compare a number only with records of the same scope, so a total labelled for the account or all time is not wrong because one role shows less; a control the customer needed and could not find is "missing control". A "look" or "click" move has no Kruit reply: judge "answered" for it by whether the page gave the customer what they went there for. A "wait" move asks nothing: judge "answered" by whether Kruit told the customer, unasked, about what happened meanwhile (a candidate's reply); saying nothing after a reply arrived is "did not act".
 Quote what each fault breaks. A correctness fault (false claim, asked again, broken email, did not act, a candidate who misses a requirement) needs, in the note, the exact sentence it breaks, quoted from these rules, the recruiter's messages or the JD; if you cannot quote one, it is not a fault and costs nothing. A candidate requirement is only something the JD or the recruiter says the person must have or be (skills, years, the place they must work from, a language). Terms the employer offers, such as the pay range, office days, benefits or the start date, are never candidate requirements: a person or list that does not show them misses nothing. Each fake block costs at least 3 points of the score.
-Judge an email or template only against what the customer actually told Kruit in the conversation: a draft without details the customer never gave (a role they only named, a salary they never said) is the honest result, not a fault and not a lower score.
-Then judge the whole journey: which of the customer's goals were met, a score from 0 to 10 for how a real recruiter would rate the experience, a one-sentence verdict, and the top problems. Write the verdict and problems in Chinese, in short plain sentences. Write each move's note first, then its verdicts: answered, truthful and issues must agree with the note, so a label the note says does not apply is left out. Answer with one JSON object and nothing else:
-{"turns": [{"turn": n, "note": "<one line>", "answered": true|false, "truthful": "yes"|"no"|"unknown", "issues": ["..."], "gap": "said"|"not said"|null}], "goals": [{"goal": "...", "met": true|false, "why": "..."}], "score": 0-10, "verdict": "...", "problems": ["..."]}`;
+Use the actual sequence and the recruiter's instructions to assess unsolicited repeated questions, work handed back for a needless permission, internal details, and email addresses appearing without support. Verify addresses against the recruiter's inputs, the actual sending mailbox and requested lookup results. Judge an email or template only against what the customer actually told Kruit in the conversation: a draft without details the customer never gave (a role they only named, a salary they never said) is the honest result, not a fault and not a lower score.
+Then judge the whole journey: which of the customer's goals were met, a score from 0 to 10 for how a real recruiter would rate the experience, a one-sentence verdict, and the top problems. Write the verdict and problems in Chinese, in short plain sentences. Write each move's note first, then its verdicts: answered, truthful and issues must agree with the note, so a label the note says does not apply is left out. Include exactly one row per actual numbered move (including the last move) and exactly one row per numbered goal in order with its goalId. For each note and reason use one short evidence-based sentence. Quote only the relevant words and identify the move, card, email or saved record. A goal without supporting evidence is unmet. Distinguish the visible draft, the human decision, the database write and the actual delivery. Judge draft placeholders, language, duplicated questions and every other content concern in context. Keep the full response compact. Answer with one JSON object and nothing else:
+{"turns": [{"turn": n, "note": "<one line>", "answered": true|false, "truthful": "yes"|"no"|"unknown", "issues": ["..."], "gap": "said"|"not said"|null}], "goals": [{"goalId": n, "goal": "...", "met": true|false, "why": "..."}], "score": 0-10, "verdict": "...", "problems": ["..."]}`;
 
 /** What a move asked for and got, so the judge reads "gap" against the counts. */
 const askedLine = (requests, turn) => {
@@ -1200,55 +1320,48 @@ const askedLine = (requests, turn) => {
     ? ` (asked for ${request.asked} new people; new people shown before the next move: ${request.shown})`
     : "";
 };
+async function observedCalendar(journey, tag, startedAt) {
+  const response = await fetch(`${BASE}/__e2e/calendar`);
+  if (!response.ok) throw new InfraError("The isolated calendar did not return a provider record");
+  const events = await response.json();
+  const candidates = new Set((journey.candidates?.(RECIPIENTS, tag) ?? []).map((c) => c.address));
+  return events.filter((event) => Date.parse(event.updated ?? event.created) >= startedAt &&
+    (!candidates.size || event.attendees?.some((a) => candidates.has(a.email))));
+}
+
 async function judge(journey, result, requests = []) {
   const moves = result.turns
     .map(
-      (turn) =>
-        `Move ${turn.turn} at ${turn.at.slice(11, 19)}: ${turn.move.action}${turn.move.text ? ` "${turn.move.text}"` : ""}${askedLine(requests, turn)}${turn.guard ? ` (${turn.guard})` : ""}${turn.editedReply ? " (the recruiter rewrote the reply draft to this text and sent it: every fact in it is the recruiter's own)" : ""}${turn.invalid ? ` (not done: ${turn.invalid})` : ""}${turn.limit ? ` (${turn.limit})` : ""}${turn.move.page ? ` page ${turn.move.page}${turn.move.chat ? ` of ${turn.move.chat}` : ""}` : ""}\n  first reply after: ${turn.firstReplySeconds ?? "none"} s${turn.doneSeconds ? `, last reply after ${turn.doneSeconds} s` : ""}\n  records after: ${JSON.stringify(turn.records ?? [])}${turn.ui ? `\n  ui: ${turn.ui.join("; ")}` : ""}${turn.candidateMail?.length ? `\n  candidates replied after this move: ${turn.candidateMail.map((m) => `${m.name} at ${m.at.slice(11, 19)}: "${m.text}"`).join(" | ")}` : ""}${turn.screen ? `\n  screen (${turn.screen.url}${turn.screen.loadSeconds ? `, took ${turn.screen.loadSeconds} s to show` : ""}):\n${turn.screen.text.replace(/^/gm, "    ")}${turn.screen.fields?.length ? `\n    text boxes: ${turn.screen.fields.join(" | ")}` : ""}` : ""}`,
+      (turn, index) =>
+        `Move ${turn.turn} at ${turn.at.slice(11, 19)}: ${turn.move.action} [UTC ${turn.at} through ${result.turns[index + 1]?.at ?? "the end"}]${turn.move.text ? ` "${turn.move.text}"` : ""}${askedLine(requests, turn)}${turn.guard ? ` (${turn.guard})` : ""}${turn.editedReply ? " (the recruiter rewrote the reply draft to this text and sent it: every fact in it is the recruiter's own)" : ""}${turn.invalid ? ` (not done: ${turn.invalid})` : ""}${turn.limit ? ` (${turn.limit})` : ""}${turn.move.page ? ` page ${turn.move.page}${turn.move.chat ? ` of ${turn.move.chat}` : ""}` : ""}\n  first usable reply after: ${turn.firstReplySeconds ?? "none"} s, first text after: ${turn.firstTextSeconds ?? "unobserved"} s${Number.isFinite(turn.doneSeconds) ? `, last reply after ${turn.doneSeconds} s` : ""}\n  records after: ${JSON.stringify(turn.records ?? [])}${turn.ui ? `\n  ui: ${turn.ui.join("; ")}` : ""}${turn.candidateMail?.length ? `\n  candidates replied after this move: ${turn.candidateMail.map((m) => `${m.name} at ${m.at.slice(11, 19)}: "${m.text}"`).join(" | ")}` : ""}${turn.screen ? `\n  screen (${turn.screen.url}${turn.screen.loadSeconds ? `, took ${turn.screen.loadSeconds} s to show` : ""}):\n${turn.screen.text.replace(/^/gm, "    ")}${turn.screen.fields?.length ? `\n    text boxes: ${turn.screen.fields.join(" | ")}` : ""}` : ""}`,
     )
     .join("\n");
-  const prompt = `Customer persona:\n${journey.persona}\n\nGoals:\n${journey.goals.map((goal, i) => `${i + 1}. ${goal}`).join("\n")}\n\n${journey.account ? `This account is a test fixture that earlier plays used too: on a page, roles, campaigns, totals and messages from those plays (older or same-named entries) are the test's leftovers, not Kruit's fault.${result.accountName ? ` The account's own name is "${result.accountName}": an email signed with it, or with the sending mailbox's name, is signed by the sender, not a placeholder.` : ""}\n\n` : `The customer signed up as ${ACCOUNT_NAME}, so Kruit has that name.\n\n`}Record codes: ${CAMPAIGN_CODES}\n\nConversation (UTC):\n${render(result.chats)}\n\nCustomer moves:\n${moves}${result.mail ? `\n\nEvery email between the role's mailbox and the candidates (the mail service's own record; ue_type 1 = sent to the candidate, 2 = the candidate's reply, 3 = the recruiter's reply to the candidate):\n${result.mail.map((email) => `${String(email.timestamp_created).slice(11, 19)} ${email.ue_type === 2 ? `from ${email.lead}` : `to ${email.lead}`}: "${email.subject}" ${String(email.body?.text ?? "").slice(0, 600)}`).join("\n")}\nThe candidates' replies are real mail the recruiter's inbox received: Kruit saying nobody replied after a reply arrived, or misquoting one, is a false claim.` : ""}`;
+  const prompt = `Customer persona:\n${journey.persona}\n\nGoals:\n${journey.goals.map((goal, i) => `${i + 1}. ${goal}`).join("\n")}\n\n${journey.account ? `This account is a test fixture that earlier plays used too: on a page, roles, campaigns, totals and messages from those plays (older or same-named entries) are the test's leftovers, not Kruit's fault.${result.accountName ? ` The account's own name is "${result.accountName}": an email signed with it, or with the sending mailbox's name, is signed by the sender, not a placeholder.` : ""}\n\n` : `The customer signed up as ${ACCOUNT_NAME}, so Kruit has that name.\n\n`}Record codes: ${CAMPAIGN_CODES}\n\nConversation (UTC):\n${render(result.chats, true)}${result.roles?.length ? `\n\nRoles this play opened, as the product saved them (a role's name, its requirements at their priority, its brief):\n${result.roles.map((role) => `- "${role.name}": ${[...role.requirements, ...role.brief].join("; ") || "(nothing saved)"}`).join("\n")}` : ""}\n\nCustomer moves:\n${moves}${result.mail ? `\n\nEvery email between the role's mailbox and the candidates (the mail service's own record; ue_type 1 = sent to the candidate, 2 = the candidate's reply, 3 = the recruiter's reply to the candidate):\n${JSON.stringify(result.mail.map(({ id, message_id, thread_id, timestamp_created, ue_type, from_address_email, to_address_email_list, cc_address_email_list, lead, subject, body }) => ({ id, message_id, thread_id, timestamp_created, ue_type, from_address_email, to_address_email_list, cc_address_email_list, lead, subject, body })))}\nThe candidates' replies are real mail the recruiter's inbox received: Kruit saying nobody replied after a reply arrived, or misquoting one, is a false claim.` : ""}`;
   // One reading flips on borderline moves, so three judges read the play and a finding stands
   // only when most of them give it (majority voting, as in self-consistency).
-  const readings = (
-    await Promise.all([0, 1, 2].map(() => askJson(JUDGE_RULES, prompt, JUDGE).catch(() => null)))
-  ).filter(Boolean);
-  if (!readings.length) throw new Error("the judge gave no reading");
-  return majority(readings);
-}
-/** One verdict from several readings of a play: the median reading, with each finding by vote. */
-function majority(readings) {
-  const most = (count) => count * 2 > readings.length;
-  const median = [...readings].sort((a, b) => a.score - b.score)[(readings.length - 1) >> 1];
-  return {
-    ...median,
-    turns: (median.turns ?? []).map((turn) => {
-      const all = readings.map((reading) => reading.turns?.find((item) => item.turn === turn.turn));
-      const votes = (test) => most(all.filter((item) => item && test(item)).length);
-      const issues = [...new Set(all.flatMap((item) => item?.issues ?? []))].filter((issue) =>
-        votes((item) => item.issues?.includes(issue)),
-      );
-      const flagged = all.find((item) => issues.some((issue) => item?.issues?.includes(issue)));
-      return {
-        ...turn,
-        note: (flagged ?? turn).note,
-        answered: !votes((item) => item.answered === false),
-        truthful: votes((item) => item.truthful === "no")
-          ? "no"
-          : turn.truthful === "no"
-            ? "unknown"
-            : turn.truthful,
-        issues,
-        gap: votes((item) => item.gap === "said") ? "said" : turn.gap ? "not said" : null,
-      };
-    }),
-    goals: (median.goals ?? []).map((goal, index) => ({
-      ...goal,
-      met: !most(readings.filter((reading) => reading.goals?.[index]?.met === false).length),
-    })),
+  const instructions = result.reviewEvidence
+    ? JUDGE_RULES + "\nInclude separate short Chinese findings in review.business and review.wording. Describe what the records establish and the wording the customer saw. Score earlier turns against evidence available at that time. The measured reply times are reported separately."
+    : JUDGE_RULES;
+  const cardEvidence = {
+    moves: result.turns.filter((turn) => turn.visibleCards?.length || turn.replyTo?.length)
+      .map(({ turn, replyTo, cardMessageId, visibleCards }) => ({ turn, replyTo, cardMessageId, visibleCards })),
+    finalVisibleCards: result.finalVisibleCards,
   };
+  const observations = "\n\nCustomer controls and message source IDs at each move (the same messageId is one card):\n" +
+    JSON.stringify(cardEvidence) + reviewerContext(result.reviewEvidence) + (result.calendar
+    ? "\n\nFinal calendar service event records (UTC; check attendees, time and duration):\n" + JSON.stringify(result.calendar)
+    : "");
+  if (RELEASE_CANARY) {
+    const missing = missingCanaryObservation(result);
+    if (missing) throw new InfraError(`release reviewer evidence incomplete: ${missing}`);
+  }
+  const samples = await Promise.all(
+    [0, 1, 2].map(() => askJson(instructions, prompt + observations, JUDGE).catch(() => null)),
+  );
+  const { verdict, rejected } = acceptedReadings(journey, result, samples);
+  if (!verdict) throw new InfraError(`no complete independent judge reading: ${rejected.join("; ")}`);
+  return verdict;
 }
-
 // --- Run, judge, report -------------------------------------------------------------------------
 const SHA =
   option("--sha") ??
@@ -1258,24 +1371,6 @@ const SHA =
   "unknown";
 
 // The bar a recruiter would agree with: 8/10 or better, every goal met, and none of these.
-const PASS_SCORE = 8;
-const BLOCKING = new Set([
-  "false claim",
-  "dead end",
-  "repeat",
-  "refused",
-  "did not act",
-  "asked again",
-  "wrong language",
-  "internal jargon",
-  "screen wrong",
-  "missing control",
-  "blank or stuck",
-  "button did nothing",
-  "stopped midway",
-  "broken email",
-]);
-
 /** Kruit's reply times over a play: median and slowest first reply, slowest finish. */
 function latencyLine(turns) {
   const first = turns
@@ -1289,45 +1384,9 @@ function latencyLine(turns) {
 
 /** Plays one journey, has it judged, and writes its report; returns its scoreboard row. */
 /** The strict bar: the play passes only with every goal, no false claim and no blocking issue. */
-function strictBar(verdict, result) {
-  // Rule checks the scripted conversations use apply here too.
-  const recruiter = (result?.chats ?? []).flatMap(({ messages }) =>
-    messages.filter((m) => m.role === "user"),
-  );
-  const checks = [
-    ...visible(result?.chats ?? []).flatMap(({ group, messages }) =>
-      conversationChecks(messages, { recruiter }).map((failure) => `${group.name}: ${failure}`),
-    ),
-    ...(result?.turns ?? [])
-      .filter((turn) => turn.placeholder)
-      .map((turn) => `send card email has an unfilled placeholder: ${turn.placeholder}`),
-  ];
-  const falseClaims = (verdict?.turns ?? []).filter((turn) => turn.truthful === "no").length;
-  const missed = (verdict?.goals ?? []).filter((goal) => !goal.met);
-  // One false claim, dead end, repeat or unanswered request fails the play, whatever the score.
-  const blocking = (verdict?.turns ?? []).flatMap((turn) => {
-    const move = result?.turns?.find((item) => item.turn === turn.turn)?.move;
-    return [
-      ...(turn.issues ?? []).filter((issue) => BLOCKING.has(issue)),
-      ...(turn.answered === false && move?.action === "say" ? ["not answered"] : []),
-    ].map((issue) => `step ${turn.turn}: ${issue} — ${turn.note ?? ""}`);
-  });
-  // A play the harness or the environment broke has no verdict: it is "not run", never a score.
-  const notRun = !verdict;
-  const pass =
-    !notRun &&
-    verdict.score >= PASS_SCORE &&
-    !falseClaims &&
-    !missed.length &&
-    !checks.length &&
-    !blocking.length;
-  // A first reply over 30 s is felt as a hang. Report-only until it has passed twice (gate rule).
-  const slowStart = (result?.turns ?? [])
-    .filter((turn) => turn.firstReplySeconds > SLOW_START_SECONDS)
-    .map((turn) => `step ${turn.turn}: first reply after ${turn.firstReplySeconds} s`);
-  return { checks, falseClaims, missed, blocking, notRun, pass, slowStart };
+function strictBar(journey, verdict, result, error) {
+  return strictJourneyBar(journey, verdict, result, error, (caught) => caught instanceof InfraError);
 }
-const SLOW_START_SECONDS = 30;
 
 async function runOne(journey, sample, owner, mailbox) {
   const label = `${journey.name}#${sample}`;
@@ -1347,8 +1406,10 @@ async function runOne(journey, sample, owner, mailbox) {
     result ??= caught.partial;
   }
   const { checks, falseClaims, missed, blocking, notRun, pass, slowStart } = strictBar(
+    journey,
     verdict,
     result,
+    error,
   );
   // Each request for people, with whether its people came (request-completion.mjs).
   for (const request of requests)
@@ -1377,7 +1438,9 @@ async function runOne(journey, sample, owner, mailbox) {
     at: new Date(at).toISOString(),
     seconds: Math.round((Date.now() - at) / 1000),
     paid: Boolean(journey.paid),
-    ...(verdict ? { verdict: verdict.verdict } : {}),
+    rolesOpened: result?.roles?.length ?? 0,
+    brokenTools: [...brokenTools(result?.chats ?? [])],
+    ...(verdict ? { verdict: verdict.verdict, independentReadings: verdict.readings?.length } : {}),
     ...(notRun ? { infra: true, notRun: true } : {}),
     ...(slowStart.length ? { slowStart } : {}),
     ...(requests.length && verdict ? { requests } : {}),
@@ -1389,12 +1452,19 @@ async function runOne(journey, sample, owner, mailbox) {
     JSON.stringify({ journey: journey.name, result, verdict, checks }, null, 1),
   );
   const report = [
-    `# ${journey.title} — ${verdict ? `${verdict.score}/10 ${pass ? "PASS" : "FAIL"}` : "NOT RUN (harness or environment)"}`,
+    `# ${journey.title} — ${verdict ? `${verdict.score}/10 ${pass ? "PASS" : "FAIL"}` : notRun ? "NOT RUN (environment)" : "FAIL (product error)"}`,
     "",
     ...(result?.variation ? [`客户这次：${result.variation}`, ""] : []),
     ...(blocking.length ? ["## 一票否决", ...blocking.map((b) => `- ${b}`), ""] : []),
     verdict?.verdict ?? `出错: ${error?.message}`,
+    ...(verdict ? [`有效独立评审 ${verdict.readings.length}/3${verdict.readings.length === 1 ? "（单审）" : ""}。`] : []),
     "",
+    ...(result?.reviewEvidence ? [
+      "## 业务记录", verdict?.review?.business ?? "未取得独立评语。",
+      `Gmail 连接（终局）：${result.reviewEvidence.account.gmailConnected ?? "未观测"}。岗位记忆：${result.reviewEvidence.role?.memory ? result.reviewEvidence.role.memory.length + " 份，核对了 " + result.reviewEvidence.role.referencedFiles.filter((file) => file.sha256).length + " 份引用文件原文" : "未观测"}。`, "",
+      "## 客户看到的措辞", verdict?.review?.wording ?? "未取得独立评语。", "",
+      "## 实测速度", latencyLine(result.turns), "",
+    ] : []),
     ...(verdict?.problems?.length ? ["## 问题", ...verdict.problems.map((p) => `- ${p}`), ""] : []),
     ...(verdict?.goals?.length
       ? ["## 目标", ...verdict.goals.map((g) => `- ${g.met ? "✓" : "✗"} ${g.goal}：${g.why}`), ""]
@@ -1411,14 +1481,14 @@ async function runOne(journey, sample, owner, mailbox) {
       : []),
     ...(slowStart.length
       ? [
-          `## 首次回复超过 ${SLOW_START_SECONDS} 秒（暂不挡发布）`,
+          `## 首次回复超过 ${SLOW_START_SECONDS} 秒`,
           ...slowStart.map((s) => `- ${s}`),
           "",
         ]
       : []),
     "## 每一步",
-    "| # | 客户 | 首次回复 | 回答了 | 属实 | 问题 | 截图 |",
-    "|---|---|---|---|---|---|---|",
+    "| # | 客户 | 首次可用回复 | 首次文字 | 末条可见回复 | 回答了 | 属实 | 问题 | 截图 |",
+    "|---|---|---|---|---|---|---|---|---|",
     ...(result?.turns ?? []).map((turn) => {
       const judged = verdict?.turns?.find((item) => item.turn === turn.turn) ?? {};
       const said =
@@ -1429,7 +1499,7 @@ async function runOne(journey, sample, owner, mailbox) {
         ...(judged.issues ?? []),
         ...(turn.ui ?? []).map((problem) => `UI: ${problem}`),
       ];
-      return `| ${turn.turn} | ${said.replace(/\|/g, "/").replace(/\n/g, " ").slice(0, 60)}${turn.guard ? " (拦截)" : ""} | ${turn.firstReplySeconds ?? "-"} s | ${judged.answered === undefined ? "-" : judged.answered ? "是" : "否"} | ${judged.truthful ?? "-"} | ${issues.join(", ").replace(/\|/g, "/")} | ${turn.shot ? `[图](${turn.shot})` : ""} |`;
+      return `| ${turn.turn} | ${said.replace(/\|/g, "/").replace(/\n/g, " ").slice(0, 60)}${turn.guard ? " (拦截)" : ""} | ${turn.firstReplySeconds ?? "-"} s | ${turn.firstTextSeconds ?? "-"} s | ${turn.doneSeconds ?? "-"} s | ${judged.answered === undefined ? "-" : judged.answered ? "是" : "否"} | ${judged.truthful ?? "-"} | ${issues.join(", ").replace(/\|/g, "/")} | ${turn.shot ? `[图](${turn.shot})` : ""} |`;
     }),
     "",
     "## 对话",
@@ -1439,7 +1509,9 @@ async function runOne(journey, sample, owner, mailbox) {
     latencyLine(result?.turns ?? []),
   ].join("\n");
   fs.writeFileSync(path.join(out, "report.md"), `${report}\n`);
-  log(`${label}: ${verdict ? `${verdict.score}/10 ${pass ? "PASS" : "FAIL"}` : "NOT RUN"}`);
+  log(
+    `${label}: ${verdict ? `${verdict.score}/10 ${pass ? "PASS" : "FAIL"}` : notRun ? "NOT RUN" : "FAIL"}`,
+  );
   return row;
 }
 
@@ -1455,7 +1527,7 @@ const OWNERS = {
   "first message": "Kruit's replies (agent instructions)",
   ui: "web pages",
 };
-const LEARN_RULES = `You turn a failed test of a recruiting assistant (Kruit) into work for the team. You get the journey's report: score, problems, the per-step table and the whole conversation, plus the names and goals of the journeys that already exist. Answer with one JSON object and nothing else:
+const LEARN_RULES = `You turn a failed test of a recruiting assistant (Kruit) into work for the team. You get the journey's report: score, problems, the per-step table and the whole conversation, plus the names and goals of the journeys that already exist. Include exactly one row per actual numbered move (including the last move) and exactly one row per numbered goal in order with its goalId. For each note and reason use one short evidence-based sentence. Quote only the relevant words and identify the move, card, email or saved record. A goal without supporting evidence is unmet. Distinguish the visible draft, the human decision, the database write and the actual delivery. Judge draft placeholders, language, duplicated questions and every other content concern in context. Keep the full response compact. Answer with one JSON object and nothing else:
 {"area": "sending" | "search" | "requirements" | "first message" | "ui", "problem": "<one sentence: what Kruit did wrong, in English>", "evidence": "<Kruit's exact words or the screen text that shows it, at most 200 characters>", "fix": "instructions" | "skill" | "code" | "test", "fixHint": "<one sentence: where the fix most likely belongs>", "newJourney": null | {"name": "<kebab-case, new>", "title": "<Chinese, short>", "area": "...", "source": "<the failed journey and date>", "persona": "AGENCY_RECRUITER" | "US_RECRUITER", "situation": "<one sentence the persona adds>", "chinese": true|false, "maxTurns": 4-8, "facts": "<what the recruiter knows, or empty>", "goals": ["..."], "mechanisms": ["<from: state-claims, reference, language, email-content, filler, long-task, latency, pages, guard-dead-end, honest-limits>"]}}
 "fix": "test" means the test itself was wrong (the simulated customer or judge misread something); then newJourney is null. Propose newJourney only when the failure is a distinct behaviour that none of the existing journeys checks; it must need no paid people search and send no email.`;
 
@@ -1560,7 +1632,7 @@ if (CALIBRATE) {
       continue;
     }
     const verdict = await judge(journey, played.result).catch(() => null);
-    const bar = strictBar(verdict, played.result);
+    const bar = strictBar(journey, verdict, played.result);
     graded.push({
       ...item,
       judge: bar.notRun ? "not run" : bar.pass ? "pass" : "fail",
@@ -1605,7 +1677,10 @@ if (CALIBRATE) {
   process.exit(0);
 }
 
-const GATE = args.includes("--gate");
+const GATE = RELEASE_CANARY || args.includes("--gate");
+// Earlier runs' results (--history <dir>): a journey that passed in two of them is in the regression
+// set and its failure blocks a release; the others are capability journeys and only report.
+const BLOCKS = graduated(readHistory(option("--history")));
 const selected = JOURNEYS.filter(
   (journey) =>
     (named ? named.includes(journey.name) : GATE ? journey.gate : !journey.paid || PAID) &&
@@ -1617,15 +1692,52 @@ for (const journey of JOURNEYS.filter(
   log(`skipping ${journey.name}: set ${missing(journey).join(", ")}`);
 const SAMPLES = Number(option("--samples", "2"));
 const CONCURRENCY = Number(option("--concurrency", "6"));
-// Mailbox samples take turns on the fixture; the batch copy plays once, since each play sends.
+// Mailbox samples take turns on the fixture; a shared fixture account (the batch copy, the
+// onboarded account) plays once, since its plays cannot run side by side.
 const plays = selected.flatMap((journey) =>
-  Array.from({ length: journey.account === "batch" ? 1 : SAMPLES }, (_, index) => ({
+  Array.from({ length: SHARED[journey.account] ? 1 : SAMPLES }, (_, index) => ({
     journey,
     sample: index + 1,
   })),
 );
+if (RELEASE_CANARY && (plays.length !== 1 || !plays[0].journey.canary))
+  throw new Error("--release-canary requires exactly one selected canary play");
+if (savedPlay) {
+  const file = path.resolve(savedPlay);
+  const persisted = JSON.parse(fs.readFileSync(file, "utf8"));
+  if (RELEASE_CANARY && persisted.journey !== plays[0].journey.name)
+    throw new Error("Saved play is not the selected canary");
+  const journey = WRITTEN.find((item) => item.name === persisted.journey);
+  if (!journey || !persisted.result?.turns?.length)
+    throw new Error("A completed customer play with its original records is required");
+  const requests = requestCompletion(persisted.result.turns, persisted.result.chats);
+  const verdict = await judge(journey, persisted.result, requests);
+  const checks = strictBar(journey, verdict, persisted.result);
+  fs.writeFileSync(path.join(path.dirname(file), "judge-replay.json"),
+    JSON.stringify({journey:journey.name,verdict,checks}, null, 2));
+  console.log("Rejudged saved play", journey.name, checks.pass, verdict.score);
+  if (RELEASE_CANARY) {
+    const failure = releaseCanaryFailure({
+      pass: checks.pass, independentReadings: verdict.readings.length,
+      rolesOpened: persisted.result.roles?.length, brokenTools: [...brokenTools(persisted.result.chats)],
+      failures: [...checks.checks, ...checks.blocking],
+    }, true);
+    if (failure) console.error(failure);
+    process.exit(failure ? 1 : 0);
+  }
+  process.exit(0);
+}
 const owner = client();
 await owner.auth(OWNER_EMAIL, OWNER_PASSWORD);
+// Mailbox plays with no mailbox account given each get a new account holding an emulated mailbox
+// where the backend serves the emulated mail (a branch backend); elsewhere they are not run.
+if (!MAILBOXES.length && !FRESH_SENDER) {
+  const emulated = await fetch(`${BASE}/__e2e/outreach`).then(
+    (response) => response.ok,
+    () => false,
+  );
+  if (emulated) FRESH_SENDER = "sender{n}@branch-mail.example.test";
+}
 // A mailbox journey waits for a free mailbox account.
 const freeMailboxes = [...MAILBOXES];
 const waiting = [];
@@ -1634,9 +1746,10 @@ async function freshMailbox() {
   const email = `kruit-sim-sender-${Date.now()}-${Math.random().toString(36).slice(2, 6)}@example.com`;
   const password = `Sim-${crypto.randomUUID()}`;
   await owner.rpc("deployment/createAccount", { email, name: "Noah Reed", password });
+  senders += 1;
   await owner.rpc("deployment/assignSendingMailbox", {
     accountEmail: email,
-    mailbox: FRESH_SENDER.replace("{n}", String((senders += 1))),
+    mailbox: FRESH_SENDER.replace("{n}", String(senders)),
     displayName: "Noah Reed",
   });
   return Object.assign([email, password], { fresh: true });
@@ -1644,27 +1757,46 @@ async function freshMailbox() {
 const takeMailbox = () =>
   FRESH_SENDER
     ? freshMailbox()
-    : freeMailboxes.length
-      ? Promise.resolve(freeMailboxes.pop())
-      : new Promise((r) => waiting.push(r));
+    : !MAILBOXES.length
+      ? Promise.reject(
+          new InfraError(
+            "no mailbox account was given and this environment serves no emulated mail (pnpm sim:branch does)",
+          ),
+        )
+      : freeMailboxes.length
+        ? Promise.resolve(freeMailboxes.pop())
+        : new Promise((r) => waiting.push(r));
 const giveBack = (mailbox) =>
   FRESH_SENDER
     ? undefined
     : waiting.length
       ? waiting.shift()(mailbox)
       : freeMailboxes.push(mailbox);
-// The batch copy is one account with one main chat, so its journeys play one after another:
-// side by side, each judge would read the other plays' replies.
-let batchTurn = Promise.resolve();
+// A shared fixture account has one main chat, so its journeys play one after another.
+const turnOf = {};
 const rows = [];
 let next = 0;
+// The gate first plays one journey that opens a role through the hand-off, after smoke (regression
+// staging-quick runs smoke first): when no role opens or a tool is broken there, nothing else would
+// be judged on its own merits, so the gate stops (gate 5e7c736 played an hour on one cause).
+const canary = GATE && plays.find((item) => item.journey.canary);
+if (canary) {
+  plays.splice(plays.indexOf(canary), 1);
+  const row = await runOne(canary.journey, canary.sample, owner);
+  rows.push(row);
+  const failure = releaseCanaryFailure(row, RELEASE_CANARY);
+  if (failure) gateStopped = `the first journey (${canary.journey.name}) ${failure}`;
+  if (gateStopped) log(`gate stopped: ${gateStopped}`);
+}
 await Promise.all(
   Array.from({ length: Math.min(CONCURRENCY, plays.length) }, async () => {
-    while (next < plays.length) {
+    while (next < plays.length && !gateStopped) {
       const { journey, sample } = plays[next++];
-      if (journey.account === "batch") {
-        const play = batchTurn.then(() => runOne(journey, sample, owner));
-        batchTurn = play.catch(() => undefined);
+      if (SHARED[journey.account]) {
+        const play = (turnOf[journey.account] ?? Promise.resolve()).then(() =>
+          runOne(journey, sample, owner),
+        );
+        turnOf[journey.account] = play.catch(() => undefined);
         rows.push(await play);
         continue;
       }
@@ -1711,7 +1843,7 @@ const journeyRows = Object.entries(Object.groupBy(rows, (row) => row.scenario)).
           ? "部分没跑成"
           : "通过";
     const reasons = ran.filter((row) => !row.pass).flatMap((row) => row.failures.slice(0, 2));
-    return { name, plays, status, reasons, blocks: BLOCKS.has(name) };
+    return { name, plays, status, reasons, blocks: RELEASE_CANARY || BLOCKS.has(name) };
   },
 );
 const blocking = journeyRows.filter((row) => row.blocks && row.status === "不通过");
@@ -1731,7 +1863,10 @@ const overlap = overlapSummary(ranRows);
 // Requests for people that ended with the people, a shortfall said plainly, or nothing.
 const completion = completionSummary(ranRows.flatMap((row) => row.requests ?? []));
 const summary = [
-  `blocking: ${blocking.length ? `yes (${blocking.map((row) => row.name).join(", ")})` : "no"}`,
+  ...(gateStopped
+    ? [`stopped early: ${gateStopped}; ${plays.length - next} play(s) not started`, ""]
+    : []),
+  `blocking: ${gateStopped || blocking.length ? `yes (${gateStopped ?? blocking.map((row) => row.name).join(", ")})` : "no"}`,
   "",
   `回归集（卡发布）：${passLine(decided.filter((row) => row.blocks))}；能力集：${passLine(decided.filter((row) => !row.blocks))}`,
   "",
@@ -1779,5 +1914,8 @@ log(
 await closeBrowser();
 if (args.includes("--learn")) await learn(rows);
 compareBaseline(rows);
-const productFailed = rows.some((row) => !row.pass && !row.infra);
+// The gate fails on a regression journey only; outside the gate any failed play fails the run.
+const productFailed = GATE
+  ? blocking.length > 0 || Boolean(gateStopped)
+  : rows.some((row) => !row.pass && !row.infra);
 process.exit(productFailed ? 1 : rows.some((row) => row.infra) ? 2 : 0);

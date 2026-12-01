@@ -1,0 +1,503 @@
+import type { AdapterContext, ConnectorProvider, ConnectorTool } from "@rakazo/adapter-kit";
+import {
+  boundDirectApprovalRequest,
+  GMAIL_MCP_ENDPOINT,
+  GOOGLE_CALENDAR_ENDPOINT,
+  INSTANTLY_MCP_ENDPOINT,
+} from "@rakazo/core";
+import { describe, expect, it, vi } from "vitest";
+import { loadAssignedTools } from "../catalog.js";
+import { z } from "zod";
+import { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "../../../mcp-connector.js";
+import type { AdapterContextDeps } from "../adapter-context.js";
+import { adapterContextFor } from "../adapter-context.js";
+import { createReplySteps } from "../connector-reply.js";
+import { connectorCatalog, connectorDefinitions, connectorToolEffect } from "./catalog.js";
+
+const tool = (toolName: string, extra: Partial<ConnectorTool> = {}): ConnectorTool => ({
+  name: toolName,
+  description: toolName,
+  inputSchema: { type: "object" },
+  route: { connectorId: "mcp", toolName, resourceId: "server" },
+  ...extra,
+});
+
+// The effect class comes from the structured lists in core/action-approval.ts; a write no list
+// classifies is a send (plan step 6).
+describe("connectorToolEffect", () => {
+  it.each([
+    ["a read by name", tool("list_campaigns"), undefined, "read"],
+    ["a declared write", tool("list_campaigns", { readOnly: false }), undefined, "send"],
+    ["a name no list covers", tool("frobnicate_widget"), undefined, "send"],
+    [
+      "a draft campaign at its official endpoint",
+      tool("native_instantly_create_campaign"),
+      INSTANTLY_MCP_ENDPOINT,
+      "internal",
+    ],
+    [
+      "the same tool on another server",
+      tool("native_instantly_create_campaign"),
+      "https://example.test/mcp",
+      "send",
+    ],
+    [
+      "choosing a sending address",
+      tool("native_instantly_ensure_sender"),
+      INSTANTLY_MCP_ENDPOINT,
+      "send",
+    ],
+    [
+      "only reads availability on the assigned Google Calendar",
+      tool("suggest_time"),
+      GOOGLE_CALENDAR_ENDPOINT,
+      "read",
+    ],
+    [
+      "a tool called suggest_time on an unknown source",
+      tool("suggest_time"),
+      "https://other.example/mcp",
+      "send",
+    ],
+    [
+      "an explicitly mutating suggestion",
+      tool("suggest_time", { readOnly: false }),
+      GOOGLE_CALENDAR_ENDPOINT,
+      "send",
+    ],
+    [
+      "a calendar move needs approval even when marked read-only",
+      tool("update_event", { readOnly: true }),
+      GOOGLE_CALENDAR_ENDPOINT,
+      "send",
+    ],
+    ["a Gmail send", tool("send_message"), "https://gmailmcp.googleapis.com/mcp/v1", "send"],
+    ["the people search's agent run", tool("agent_run"), PLATFORM_PEOPLE_SEARCH_ENDPOINT, "read"],
+    ["an agent run elsewhere", tool("agent_run"), "https://example.test/mcp", "send"],
+  ] as const)("%s", (_, connectorTool, endpoint, effect) => {
+    expect(connectorToolEffect(connectorTool, endpoint)).toBe(effect);
+  });
+});
+
+describe("the recruiter's own Gmail send", () => {
+  it("takes one list of emails, each with the single send's fields", () => {
+    const gmail = tool("mcp__gmail__send_message", {
+      readOnly: false,
+      inputSchema: z.toJSONSchema(
+        z.strictObject({ to: z.array(z.email()).length(1), subject: z.string(), body: z.string() }),
+        { io: "input" },
+      ),
+      route: { connectorId: "mcp", toolName: "send_message", resourceId: "gmail" },
+    });
+    const [definition] = connectorDefinitions(
+      {} as never,
+      [gmail],
+      new Map([["gmail", GMAIL_MCP_ENDPOINT]]),
+    );
+    expect(definition?.effect).toBe("send");
+    const schema = JSON.parse(JSON.stringify(definition?.parameters));
+    expect(schema.required).toEqual(["emails"]);
+    expect(schema.properties.emails.items.properties.to).toMatchObject({ type: "array" });
+    expect(Object.keys(schema.properties.emails.items.properties)).toEqual([
+      "to",
+      "subject",
+      "body",
+    ]);
+  });
+});
+
+// The runner host's adapter context carries the account's connected accounts, as the executor's
+// run setup did, so discovery and calls see the recruiter's Gmail, Calendar and Instantly.
+describe("connector discovery through the runner's adapter context", () => {
+  it("sees the account's connected Gmail, Calendar and Instantly, never a revoked one", async () => {
+    const row = (id: string, connectorId: string, provider: string, status = "connected") => ({
+      id,
+      connectorId,
+      provider,
+      providerRef: `ref-${id}`,
+      displayName: provider,
+      status,
+    });
+    const rows = [
+      row("c1", "composio", "gmail"),
+      row("c2", "composio", "googlecalendar"),
+      row("c3", "mcp", "instantly"),
+      row("c4", "composio", "slack", "revoked"),
+    ];
+    const prisma = {
+      thread: { findFirst: async () => ({ groupId: "recruiting-role-1" }) },
+      connection: {
+        findMany: async ({ where }: { where: { spaceId: string; userId: string } }) =>
+          where.spaceId === "space" && where.userId === "user" ? rows : [],
+      },
+    } as unknown as AdapterContextDeps["prisma"];
+    const seen: AdapterContext[] = [];
+    const connector = {
+      async discoverTools(context: AdapterContext) {
+        seen.push(context);
+        return [];
+      },
+    } as unknown as ConnectorProvider;
+    const catalog = connectorCatalog({
+      prisma: prisma as never,
+      connector,
+      effects: {} as never,
+      context: adapterContextFor({ prisma }),
+    });
+    const scope = {
+      spaceId: "space",
+      userId: "user",
+      botId: "bot",
+      threadId: "thread",
+      sessionId: "session",
+      hideVendors: true,
+    };
+    const discovered = await connector.discoverTools(await adapterContextFor({ prisma })(scope));
+    await catalog.load(scope, discovered);
+    expect(seen).toHaveLength(1);
+    expect(seen[0]?.connectedConnections?.map((connection) => connection.externalId)).toEqual([
+      "gmail",
+      "googlecalendar",
+      "instantly",
+    ]);
+    expect(seen[0]).toMatchObject({ spaceId: "space", userId: "user", botId: "bot" });
+  });
+});
+
+describe("session connector definitions", () => {
+  it("uses the discovery for this assignment exactly once, including an empty snapshot", async () => {
+    const connector = { discoverTools: vi.fn(async () => [tool("active_read")]) };
+    const scope = {
+      spaceId: "space",
+      userId: "owner",
+      botId: "bot",
+      threadId: "thread",
+      sessionId: "session",
+      hideVendors: true,
+    };
+    const catalog = connectorCatalog({
+      prisma: { mcpServer: { findMany: async () => [] } } as never,
+      connector: connector as unknown as ConnectorProvider,
+      effects: {} as never,
+      context: async () => ({}) as AdapterContext,
+    });
+    const discovered = await connector.discoverTools();
+    const definitions = await loadAssignedTools([catalog], scope, ["active_read"], discovered);
+    expect(definitions.map((t) => t.name)).toEqual(["active_read"]);
+    expect(await catalog.load(scope, [])).toEqual([]);
+    expect(connector.discoverTools).toHaveBeenCalledTimes(1);
+  });
+});
+
+// The model sees a platform service's tools under neutral names; the stored name (effects, events,
+// open cards) stays as it was (plan step 14f).
+describe("the names the model sees", () => {
+  it("are neutral for a platform service and stored as they were", async () => {
+    const connector = {
+      async discoverTools() {
+        return [
+          tool("people-search__web_search_advanced_exa", {
+            route: { connectorId: "mcp", toolName: "web_search_advanced_exa", resourceId: "exa" },
+          }),
+          tool("gmail__send_message", {
+            route: { connectorId: "mcp", toolName: "send_message", resourceId: "gmail" },
+          }),
+        ];
+      },
+    } as unknown as ConnectorProvider;
+    const prisma = {
+      mcpServer: {
+        findMany: async () => [
+          { id: "exa", endpoint: PLATFORM_PEOPLE_SEARCH_ENDPOINT },
+          { id: "gmail", endpoint: "https://gmailmcp.googleapis.com/mcp/v1" },
+        ],
+      },
+    };
+    const catalog = connectorCatalog({
+      prisma: prisma as never,
+      connector,
+      effects: {} as never,
+      context: async () => ({}) as AdapterContext,
+    });
+    const definitions = await catalog.load(
+      {
+        spaceId: "space",
+        userId: "user",
+        botId: "bot",
+        threadId: "thread",
+        sessionId: "session",
+        hideVendors: true,
+      },
+      await connector.discoverTools({} as AdapterContext),
+    );
+    expect(
+      definitions.map(({ name, exposedName, exposedGroup }) => ({
+        name,
+        exposedName,
+        exposedGroup,
+      })),
+    ).toEqual([
+      {
+        name: "people-search__web_search_advanced_exa",
+        exposedName: "people_search__web_search_advanced",
+        exposedGroup: "people_search",
+      },
+      { name: "gmail__send_message", exposedName: undefined, exposedGroup: undefined },
+    ]);
+  });
+});
+
+// Every connector call is stored in the form the readers of stored calls take (saved searches,
+// looked-up profiles, creation receipts), so a read is paid for once and its result is found again.
+describe("a connector read through the runner", () => {
+  const route = {
+    connectorId: "mcp",
+    toolName: "agent_run",
+    resourceId: "server",
+    resourceRevision: 2,
+  };
+  const setup = () => {
+    const rows = new Map<
+      string,
+      { id: string; status: string; request: unknown; result: unknown }
+    >();
+    let calls = 0;
+    const effects = {
+      async claim(input: { idempotencyKey: string; request: unknown }) {
+        const existing = rows.get(input.idempotencyKey);
+        if (existing)
+          return {
+            effectId: existing.id,
+            duplicate: { status: existing.status, result: existing.result },
+          };
+        const id = `effect-${rows.size + 1}`;
+        rows.set(input.idempotencyKey, {
+          id,
+          status: "intended",
+          request: input.request,
+          result: null,
+        });
+        return { effectId: id };
+      },
+      async complete(effectId: string, status: string, result: unknown) {
+        for (const row of rows.values())
+          if (row.id === effectId)
+            Object.assign(row, { status: status === "succeeded" ? "completed" : status, result });
+      },
+    };
+    const connector = {
+      async discoverTools() {
+        return [tool("agent_run", { route })];
+      },
+      async *execute() {
+        calls += 1;
+        yield { type: "result", data: { people: [{ name: "A" }] } };
+      },
+    } as unknown as ConnectorProvider;
+    const prisma = {
+      mcpServer: {
+        findMany: async () => [{ id: "server", endpoint: PLATFORM_PEOPLE_SEARCH_ENDPOINT }],
+      },
+    };
+    return { rows, effects, connector, prisma, calls: () => calls };
+  };
+  const scope = {
+    spaceId: "space",
+    userId: "user",
+    botId: "bot",
+    threadId: "thread",
+    sessionId: "session",
+    hideVendors: true,
+  };
+  const call = (afterRead?: unknown) => ({
+    scope: { ...scope, roleId: null },
+    invocationId: "invocation-1",
+    operationId: "run-1",
+    signal: new AbortController().signal,
+    progress: () => undefined,
+    memo: { getMemo: () => undefined, setMemo: () => undefined },
+    services: {} as never,
+    afterRead,
+  });
+
+  it("stores the call with its route, and a replay reads the stored result without a second call", async () => {
+    const world = setup();
+    const replaced: unknown[] = [];
+    const catalog = connectorCatalog({
+      prisma: world.prisma as never,
+      connector: world.connector,
+      effects: world.effects as never,
+      context: async () => ({}) as AdapterContext,
+      async afterRead(_call, read) {
+        replaced.push({ endpoint: read.endpoint, effectId: read.effectId, result: read.result });
+        return { saved: true };
+      },
+    });
+    const [definition] = await catalog.load(
+      scope,
+      await world.connector.discoverTools({} as AdapterContext),
+    );
+    if (definition?.effect !== "read") throw new Error(`expected a read: ${definition?.effect}`);
+    expect(await definition.run({ query: "x" }, call() as never)).toEqual({ saved: true });
+    const [row] = [...world.rows.values()];
+    expect(row).toMatchObject({
+      status: "completed",
+      request: ["__rakazoCatalogTool", "direct", { route, args: { query: "x" } }],
+      result: { people: [{ name: "A" }] },
+    });
+    expect(replaced).toEqual([
+      {
+        endpoint: PLATFORM_PEOPLE_SEARCH_ENDPOINT,
+        effectId: row!.id,
+        result: { people: [{ name: "A" }] },
+      },
+    ]);
+    // A replay reads the stored result, and its steps see the same call again.
+    expect(await definition.run({ query: "x" }, call() as never)).toEqual({ saved: true });
+    expect(replaced).toHaveLength(2);
+    expect(replaced[1]).toEqual(replaced[0]);
+    expect(world.calls()).toBe(1);
+  });
+});
+
+// A reply's card and stored request come from the reply steps (connector-reply.ts); a Gmail reply
+// keeps the sending card of send-cards.ts.
+describe("a reply's send through the runner", () => {
+  const scope = {
+    spaceId: "space",
+    userId: "user",
+    threadId: "thread",
+    botId: "bot",
+    roleId: null,
+  };
+  const call = { scope, invocationId: "inv-1" } as unknown as Parameters<
+    ReturnType<typeof createReplySteps>["prepare"]
+  >[0];
+  const steps = (reads: Array<{ tool: string; args: unknown }>, original: unknown) =>
+    createReplySteps({
+      prisma: {
+        thread: { findFirst: async () => ({ activeRecruitingRoleId: "role-1" }) },
+      } as unknown as Parameters<typeof createReplySteps>[0]["prisma"],
+      connector: {
+        async *execute(request: { tool: string; args: unknown }) {
+          reads.push({ tool: request.tool, args: request.args });
+          yield { type: "result", data: { structuredContent: { result: original } } };
+        },
+      } as unknown as ConnectorProvider,
+      context: async () => ({}) as AdapterContext,
+    });
+
+  it("refuses an Instantly reply its mailbox cannot send, before any card", async () => {
+    const reads: Array<{ tool: string; args: unknown }> = [];
+    const original = {
+      id: "0193a5f0-0000-7000-8000-000000000001",
+      subject: "Staff engineer",
+      from_address_email: "candidate@example.test",
+      replySenderCheck: { ready: false, error: "sender_unavailable" },
+    };
+    await expect(
+      steps(reads, original).prepare(call, tool("native_instantly_reply_to_email"), {
+        reply_to_uuid: "0193a5f0-0000-7000-8000-000000000001",
+        eaccount: "recruiter@example.test",
+        subject: "Re: Staff engineer",
+        body: { text: "Thanks" },
+        open_questions: ["What is the salary?"],
+      }),
+    ).rejects.toThrow("Nothing was sent.");
+    expect(reads).toEqual([
+      {
+        tool: "native_instantly_get_email",
+        args: { id: "0193a5f0-0000-7000-8000-000000000001", check_sender: true },
+      },
+    ]);
+  });
+
+  // A re-wake or retry that answers the same candidate email again (11-30): never a second send.
+  it("returns the earlier reply's state when this candidate email already has one", async () => {
+    const original = {
+      id: "0193a5f0-0000-7000-8000-000000000002",
+      thread_id: "mail-thread",
+      subject: "Staff engineer",
+      eaccount: "recruiter@example.test",
+      from_address_email: "candidate@example.test",
+      replySenderCheck: { ready: true },
+    };
+    const route = {
+      connectorId: "mcp",
+      resourceId: "server",
+      resourceRevision: 1,
+      toolName: "native_instantly_reply_to_email",
+    };
+    const earlier = {
+      id: "earlier-effect",
+      status: "completed",
+      request: boundDirectApprovalRequest(
+        route,
+        { reply_to_uuid: original.id },
+        "__rakazoCatalogTool",
+      ),
+      result: {
+        status: "sent_recorded",
+        mailReplyApproval: {
+          from: "recruiter@example.test",
+          to: ["candidate@example.test"],
+          cc: [],
+          bcc: [],
+          subject: "Re: Staff engineer",
+          body: "A first, different answer",
+          inReplyTo: {
+            emailId: original.id,
+            sourceId: "server",
+            threadId: "mail-thread",
+            subject: "Staff engineer",
+            sender: "candidate@example.test",
+          },
+          status: "sent",
+          sentAt: "2026-11-30T01:00:00.000Z",
+        },
+      },
+      updatedAt: new Date(),
+      run: { status: "completed" },
+    };
+    const tx = {
+      $queryRaw: async () => [],
+      message: { findMany: async () => [] },
+      externalEffect: { findMany: async () => [earlier] },
+    };
+    const replies = createReplySteps({
+      prisma: {
+        thread: { findFirst: async () => ({ activeRecruitingRoleId: "role-1" }) },
+        $transaction: async (work: (client: typeof tx) => unknown) => work(tx),
+      } as unknown as Parameters<typeof createReplySteps>[0]["prisma"],
+      connector: {
+        async *execute() {
+          yield { type: "result", data: { structuredContent: { result: original } } };
+        },
+      } as unknown as ConnectorProvider,
+      context: async () => ({}) as AdapterContext,
+    });
+    expect(
+      await replies.prepare(call, tool("native_instantly_reply_to_email"), {
+        reply_to_uuid: original.id,
+        eaccount: "recruiter@example.test",
+        subject: "Re: Staff engineer",
+        body: { text: "Thanks, a second answer" },
+        open_questions: [],
+      }),
+    ).toEqual({
+      settled: {
+        sent: false,
+        reason: "this email already has a reply",
+        inReplyTo: { emailId: original.id },
+        earlierReply: { status: "sent" },
+      },
+    });
+  });
+
+  it("leaves a Gmail reply and any other send to the sending cards", async () => {
+    const reads: Array<{ tool: string; args: unknown }> = [];
+    for (const args of [{ to: "a@example.test" }, { to: "a@example.test", replyThreadId: "t-1" }])
+      expect(await steps(reads, {}).prepare(call, tool("send_message"), args)).toBeUndefined();
+    expect(reads).toEqual([]);
+  });
+});

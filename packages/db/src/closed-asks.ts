@@ -1,15 +1,10 @@
+import { isDeepStrictEqual } from "node:util";
 import type { AskAnswer, MessageBlock } from "@rakazo/contracts";
-import { MessageBlock as MessageBlockSchema } from "@rakazo/contracts";
+import { MailReplySendAnswerSchema, MessageBlock as MessageBlockSchema } from "@rakazo/contracts";
 import type { ClosedAskAnswer } from "@rakazo/core";
-import {
-  ACTIVE_RUN_STATUSES,
-  closedAskAnswer,
-  connectCardOpen,
-  isOpenAskBlock,
-} from "@rakazo/core";
+import { closedAskAnswer, connectCardOpen, isApprovalAskBlock, isOpenAskBlock } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "./client.js";
 import { appendEventInTransaction } from "./events.js";
-import { syncMirroredAsksInTransaction } from "./mirrored-asks.js";
 
 /**
  * Close every card a run is still waiting on, so web, mobile and the agent history all read the
@@ -42,16 +37,75 @@ export async function closeRunAsksInTransaction(
       allowCancelledRun: true,
       payload: { messageId: message.id, role: "bot", blocks },
     });
-    await syncMirroredAsksInTransaction(tx, {
-      spaceId: input.spaceId,
-      sourceThreadId: input.threadId,
-      sourceMessageId: message.id,
-      runId: input.runId,
-      blocks,
-    });
     closed += 1;
   }
   return closed;
+}
+
+/**
+ * A message typed while the agent's cards wait answers them (session-host.ts
+ * `messageAnswersCards`; Claude Code AskUserQuestion takes typed text as the answer): each waiting
+ * question whose tool call took those words records them for web, mobile and history.
+ * A send card keeps waiting for its press (send-confirmation.ts); a secret or connect card never
+ * takes chat text. Returns the last event's seq, or null when no card changed.
+ */
+export async function recordTypedCardAnswers(
+  prisma: Pick<PrismaClient, "$transaction">,
+  key: { spaceId: string; threadId: string; botId: string },
+  input: { text: string; toolCallIds: readonly string[] },
+): Promise<number | null> {
+  return prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+    await tx.$queryRaw`SELECT id FROM threads WHERE id = ${key.threadId} FOR UPDATE`;
+    const waiting = await tx.run.findMany({
+      where: { threadId: key.threadId, botId: key.botId, status: "waiting_input" },
+      select: { id: true },
+    });
+    if (!waiting.length) return null;
+    const cards = await tx.message.findMany({
+      where: { threadId: key.threadId, runId: { in: waiting.map((run) => run.id) }, role: "bot" },
+      select: { id: true, runId: true, blocks: true },
+    });
+    let seq: number | null = null;
+    for (const card of cards) {
+      const parsed = MessageBlockSchema.array().safeParse(card.blocks);
+      if (!parsed.success) continue;
+      let changed = false;
+      const blocks: MessageBlock[] = parsed.data.map((block) => {
+        if (
+          block.kind !== "ask" ||
+          !block.toolCallId ||
+          !input.toolCallIds.includes(block.toolCallId) ||
+          !isOpenAskBlock(block) ||
+          block.approvalEffectId ||
+          block.mailReply ||
+          block.connection
+        )
+          return block;
+        const answer = closedAskAnswer(block, input.text);
+        if (!answer) return block;
+        changed = true;
+        return {
+          ...block,
+          status: "answered" as const,
+          answer: answer.recorded,
+          answeredInChat: true as const,
+        };
+      });
+      if (!changed) continue;
+      await tx.message.update({ where: { id: card.id }, data: { blocks } });
+      seq = (
+        await appendEventInTransaction(tx, {
+          spaceId: key.spaceId,
+          threadId: key.threadId,
+          botId: key.botId,
+          type: "thread.message.updated",
+          runId: card.runId ?? undefined,
+          payload: { messageId: card.id, role: "bot", blocks },
+        })
+      ).seq;
+    }
+    return seq;
+  });
 }
 
 /**
@@ -89,43 +143,54 @@ export interface ClosedAskInput {
   answer: AskAnswer;
 }
 
-export type ClosedAskTarget = ClosedAskAnswer & { botId: string };
+export type ClosedAskTarget = ClosedAskAnswer & { botId: string; alreadyApplied?: true };
 
 /**
- * The answer a person gave on a card whose run already ended (an expired or stopped wait).
- * Null while the run can still take the answer itself, or when the card is not one an
- * ordinary message can answer.
+ * The words of a press the card's paused call could not take, and the agent they go to. Null
+ * only for a card that never takes chat text (a secret).
  */
 export async function findClosedAskAnswer(
-  prisma: Pick<PrismaClient, "run" | "message">,
+  prisma: Pick<PrismaClient, "message">,
   input: ClosedAskInput,
 ): Promise<ClosedAskTarget | null> {
-  const run = await prisma.run.findFirst({
-    where: { id: input.runId, spaceId: input.spaceId, threadId: input.threadId },
-    select: { botId: true, status: true },
-  });
-  if (!run || (ACTIVE_RUN_STATUSES as readonly string[]).includes(run.status)) return null;
   const card = await prisma.message.findFirst({
-    where: {
-      id: input.messageId,
-      threadId: input.threadId,
-      runId: input.runId,
-      botId: run.botId,
-      role: "bot",
-    },
-    select: { blocks: true },
+    where: { id: input.messageId, threadId: input.threadId, runId: input.runId, role: "bot" },
+    select: { botId: true, blocks: true },
   });
   const parsed = MessageBlockSchema.array().safeParse(card?.blocks);
-  const ask = parsed.success ? closedCardAsk(parsed.data) : null;
-  if (!ask) return null;
+  const ask = parsed.success
+    ? (closedCardAsk(parsed.data) ?? parsed.data.find((block) => block.kind === "ask"))
+    : undefined;
+  if (!card?.botId || ask?.kind !== "ask") return null;
+  if (isApprovalAskBlock(ask)) {
+    // A delivery decision belongs to its card alone. A repeated press only acknowledges its saved decision.
+    if (ask.status !== "answered") return null;
+    const edit = MailReplySendAnswerSchema.safeParse(input.answer);
+    const same =
+      edit.success && ask.mailReply
+        ? ask.answer === "allow" &&
+          edit.data.body === ask.mailReply.body &&
+          JSON.stringify(edit.data.cc) === JSON.stringify(ask.mailReply.cc)
+        : typeof input.answer === "string" &&
+          input.answer === ask.answer &&
+          (!ask.mailReply || input.answer === "deny");
+    return same
+      ? { botId: card.botId, text: "", recorded: ask.answer!, alreadyApplied: true }
+      : null;
+  }
   const answer = closedAskAnswer(ask, input.answer);
   if (!answer) return null;
-  // A newer card from the same agent is the one waiting; an old answer must not fill it in.
-  const waiting = await prisma.run.findFirst({
-    where: { threadId: input.threadId, botId: run.botId, status: "waiting_input" },
-    select: { id: true },
-  });
-  return waiting ? null : { ...answer, botId: run.botId };
+  // A retry of this card's saved decision must not become a second recruiter message.
+  const alreadyApplied =
+    ask.status === "answered" &&
+    (ask.formResponse || answer.formResponse
+      ? isDeepStrictEqual(structuredClone(ask.formResponse), structuredClone(answer.formResponse))
+      : ask.answer === answer.recorded);
+  return {
+    ...answer,
+    botId: card.botId,
+    ...(alreadyApplied ? { alreadyApplied: true } : {}),
+  };
 }
 
 /** Record the answer on the closed card, as a live answer records it. Returns the event seq. */

@@ -1,0 +1,208 @@
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { type Prisma, type PrismaClient, recruitingGlobalGroupId } from "@rakazo/db";
+import { afterEach, expect, it, vi } from "vitest";
+import { recordSupervisorInput } from "./claude-peer-inbox.js";
+import { openClaudePeer } from "./claude-peers.js";
+
+const cleanup: (() => Promise<unknown>)[] = [];
+afterEach(async () => {
+  for (const close of cleanup.reverse()) await close();
+  cleanup.length = 0;
+});
+
+async function fixture() {
+  const dataDir = await mkdtemp(
+    join(process.platform === "darwin" ? "/tmp" : tmpdir(), "kruit-peer-"),
+  );
+  cleanup.push(() => rm(dataDir, { recursive: true, force: true }));
+  const actor = { spaceId: "space", userId: "recruiter" },
+    role = { id: "pl", title: "Platform", sourceThreadId: "role-thread" };
+  const message = {
+    id: "some-message",
+    role: "user",
+    botId: null,
+    clientNonce: null,
+    blocks: [{ kind: "text", text: "  原话\n  第二行  " }],
+  };
+  const prisma = {
+    bot: { findFirst: vi.fn(async () => ({ name: "Kruit", spawnKey: "recruiting:owner:main" })) },
+    thread: {
+      findFirst: vi.fn(async ({ where }) =>
+        where.id === "lead-thread"
+          ? {
+              groupId: recruitingGlobalGroupId({ spaceId: where.spaceId, userId: where.userId }),
+              activeRecruitingRoleId: null,
+            }
+          : { groupId: "role-group", activeRecruitingRoleId: role.id },
+      ),
+    },
+    recruitingRole: { findFirst: vi.fn(async () => role), findMany: vi.fn(async () => [role]) },
+    chatGroup: { findFirst: vi.fn(async () => ({ thread: { id: "lead-thread" } })) },
+    conversationSession: {
+      createMany: vi.fn(async () => ({ count: 0 })),
+      findUniqueOrThrow: vi.fn(async () => ({ id: "saved-role-session" })),
+    },
+    message: {
+      findMany: vi.fn(async () => [message]),
+      findFirst: vi.fn(async () => ({ id: "local-source" })),
+    },
+    $transaction: vi.fn(async (fn) =>
+      fn({
+        $queryRaw: vi.fn(async () => []),
+        message: { findUnique: vi.fn(async () => ({ id: "local-source" })) },
+      }),
+    ),
+  };
+  const wake = vi.fn<(_: string) => Promise<void>>(async () => {});
+  const open = (threadId: string, userId = actor.userId) =>
+    openClaudePeer({
+      ...actor,
+      userId,
+      botId: "bot",
+      threadId,
+      dataDir,
+      runtimeDir: join(dataDir, "run"),
+      wake,
+      prisma: prisma as unknown as PrismaClient,
+    });
+  return { open, wake, role, message, prisma };
+}
+it("wakes the chosen idle role and authenticates the OS process in the same account", async () => {
+  const f = await fixture();
+  const lead = await f.open("lead-thread"),
+    role = await f.open("role-thread"),
+    foreign = await f.open("lead-thread", "other");
+  const child = spawn(process.execPath, ["-e", "setInterval(()=>{},1000)"], { stdio: "ignore" });
+  cleanup.push(async () => {
+    child.kill();
+  });
+  await lead.started(process.pid);
+  f.wake.mockImplementationOnce(async () => {
+    await role.started(child.pid!);
+  });
+  // The host can know a PID before the SDK has set up a peer socket.
+  await expect(lead.prepareSend("role-pl", AbortSignal.timeout(160))).rejects.toMatchObject({
+    name: "AbortError",
+  });
+  const sessions = join(role.configDir, "sessions");
+  const sockets = join(role.runtimeDir, "cc-socks");
+  await Promise.all([mkdir(sessions, { recursive: true }), mkdir(sockets, { recursive: true })]);
+  const socket = join(sockets, String(child.pid) + ".sock");
+  const server = createServer();
+  server.listen(socket);
+  await once(server, "listening");
+  cleanup.push(() => new Promise<void>((resolve) => server.close(() => resolve())));
+  await writeFile(
+    join(sessions, String(child.pid) + ".json"),
+    JSON.stringify({
+      pid: child.pid,
+      name: "role-pl",
+      sessionId: role.nativeSessionId,
+      messagingSocketPath: socket,
+    }),
+  );
+  expect(await lead.prepareSend("role-pl")).toBe(true);
+  expect(f.wake).toHaveBeenCalledWith("saved-role-session");
+  expect(await role.verifiedOrigin(process.pid)).toBe("kruit");
+  expect(await lead.verifiedOrigin(child.pid)).toBe("role-pl");
+  expect(await foreign.verifiedOrigin(child.pid)).toBeUndefined();
+  expect(await lead.prepareSend("role-unknown")).toBe(false);
+  expect(await role.prepareSend("role-pl")).toBe(false);
+  await role.closed();
+  expect(await lead.verifiedOrigin(child.pid)).toBeUndefined();
+  expect((await stat(lead.runtimeDir)).mode & 0o777).toBe(0o700);
+  await lead.closed();
+});
+it("restores the same identity and attaches the precise words from the sender's own input", async () => {
+  const f = await fixture(),
+    lead = await f.open("lead-thread"),
+    restored = await f.open("lead-thread");
+  expect(restored.nativeSessionId).toBe(lead.nativeSessionId);
+  expect((await f.open("role-thread")).nativeSessionId).not.toBe(lead.nativeSessionId);
+  const role = await f.open("role-thread");
+  const original = await lead.sourceFor("role-pl", "Review the request.", {
+    messageId: f.message.id,
+  });
+  expect(original).toContain(
+    "Review the request.\n\nOriginal recruiter input:\n\n  原话\n  第二行  ",
+  );
+  await expect(role.receivedRecruiterSource("kruit", original)).resolves.toEqual({
+    messageId: "local-source",
+  });
+  expect(f.prisma.message.findFirst).toHaveBeenCalledWith(
+    expect.objectContaining({
+      where: expect.objectContaining({
+        threadId: "role-thread",
+        thread: { userId: "recruiter", spaceId: "space" },
+        clientNonce: "start-role:sdk-source:some-message",
+        role: "user",
+        botId: null,
+      }),
+    }),
+  );
+  await expect(role.receivedRecruiterSource("role-other", original)).resolves.toBeUndefined();
+  const unsourced = await lead.sourceFor("role-pl", original);
+  await expect(role.receivedRecruiterSource("kruit", unsourced)).resolves.toBeUndefined();
+  f.prisma.message.findFirst.mockResolvedValueOnce(null as never);
+  await expect(role.receivedRecruiterSource("kruit", original)).rejects.toThrow("unavailable");
+  await expect(
+    lead.sourceFor("role-unknown", "Review the request.", { messageId: f.message.id }),
+  ).rejects.toThrow();
+  f.prisma.message.findMany.mockResolvedValueOnce([]);
+  await expect(
+    lead.sourceFor("role-pl", "Review the request.", { messageId: "other-message" }),
+  ).rejects.toThrow("original");
+});
+
+it("binds a supervisor receipt to its verified source, exact body and receiving session", async () => {
+  const sessionInput = { findFirst: vi.fn().mockResolvedValue(null) };
+  const tx = { $queryRaw: vi.fn(), sessionInput } as unknown as Prisma.TransactionClient;
+  const verify = vi.fn().mockResolvedValue(undefined);
+  const authentic = {
+    uuid: "sdk-prompt",
+    origin: {
+      kind: "peer",
+      name: "role-A",
+      verifiedPeerPid: 19,
+      verifiedLocal: true,
+      msg_id: "sdk-message",
+      body: "role result",
+    },
+  };
+  await expect(
+    recordSupervisorInput(
+      tx,
+      "session-A",
+      { ...authentic, origin: { ...authentic.origin, kind: "human" } },
+      verify,
+    ),
+  ).resolves.toBeUndefined();
+  expect(sessionInput.findFirst).not.toHaveBeenCalled();
+  await expect(recordSupervisorInput(tx, "session-A", authentic, verify)).rejects.toThrow(
+    "does not belong",
+  );
+  expect(verify).toHaveBeenCalledWith(19);
+  expect(sessionInput.findFirst).toHaveBeenCalledWith({
+    where: {
+      sessionId: "session-A",
+      payload: { path: ["nativePeer", "id"], equals: "sdk-message" },
+    },
+  });
+  sessionInput.findFirst.mockResolvedValueOnce({
+    payload: { nativePeer: { sender: "role-B" }, text: "role result" },
+  });
+  await expect(recordSupervisorInput(tx, "session-A", authentic, verify)).rejects.toThrow(
+    "conflicts",
+  );
+  sessionInput.findFirst.mockResolvedValueOnce({
+    payload: { nativePeer: { sender: "role-A" }, text: "another result" },
+  });
+  await expect(recordSupervisorInput(tx, "session-A", authentic, verify)).rejects.toThrow(
+    "conflicts",
+  );
+});

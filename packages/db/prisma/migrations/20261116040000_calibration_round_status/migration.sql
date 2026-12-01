@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 -- A calibration round's state is stored, not inferred from which run recorded it.
 ALTER TABLE "recruiting_calibration_rounds"
   ADD COLUMN "status" TEXT NOT NULL DEFAULT 'shown',

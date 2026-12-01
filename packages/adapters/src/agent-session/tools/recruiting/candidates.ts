@@ -1,0 +1,247 @@
+import { getLogger } from "@rakazo/logging";
+import type { RecruiterListItem } from "../../../recruiting-candidates-tool.js";
+import {
+  executeRecruitingCandidatesTool,
+  peopleToShow,
+} from "../../../recruiting-candidates-tool.js";
+import { requestCounts } from "../../../recruiting-round-check.js";
+import { roleLinkBlocks } from "../../../role-links.js";
+import { recruitingRoundListText } from "../../../turn-end-guard.js";
+import { publishMessage } from "../../run-projection.js";
+import type { ActionToolDefinition, ToolOutput } from "../contract.js";
+import { recruitingToolText } from "./definition.js";
+import { recruitingToolError } from "./errors.js";
+import type { RecruitingToolDeps, RecruitingTurn } from "./turn.js";
+import { loadTurn, turnLanguage } from "./turn.js";
+
+/** People Kruit lists from a role when the recruiter named no number (executor.ts). */
+const SHOWN_ROLE_PEOPLE = 10;
+/** Runs whose listing state is kept; a run lists from one worker, so this bounds memory only. */
+const LISTING_RUNS = 500;
+
+/**
+ * What one run already listed in Kruit's chat: a later page never lists those people again, and
+ * pages keep the first page's order. The executor kept these in its run closure; here they are a
+ * lookup by the run's operation id.
+ */
+interface RunListing {
+  listed: Set<string>;
+  sort?: string;
+}
+
+/** recruiting_candidates: the executor's case (applyToolNow, `showGlobalRolePeople`), moved. */
+export function candidatesTool(deps: RecruitingToolDeps): ActionToolDefinition {
+  const name = "recruiting_candidates";
+  const listings = new Map<string, RunListing>();
+  const listingOf = (operationId: string) => {
+    let listing = listings.get(operationId);
+    if (!listing) {
+      listing = { listed: new Set() };
+      listings.set(operationId, listing);
+      if (listings.size > LISTING_RUNS) listings.delete(listings.keys().next().value as string);
+    }
+    return listing;
+  };
+
+  /** The open job this conversation gave a named role, as facts (Workloop job_list). */
+  const openJob = async (turn: RecruitingTurn, roleId: string) => {
+    const role = await deps.prisma.recruitingRole.findFirst({
+      where: { id: roleId, spaceId: turn.run.spaceId, userId: turn.run.userId },
+      select: { sourceThreadId: true },
+    });
+    const job = role
+      ? await deps.prisma.childJob.findFirst({
+          where: {
+            parentThreadId: turn.thread.id,
+            childThreadId: role.sourceThreadId,
+            endedAt: null,
+          },
+          orderBy: { createdAt: "desc" },
+          select: { id: true, status: true, createdAt: true },
+        })
+      : null;
+    return job ? { id: job.id, status: job.status, startedAt: job.createdAt.toISOString() } : null;
+  };
+
+  // A plain list of one role's people in Kruit's conversation. A name or profile lookup finds one
+  // person; it is not a list to show.
+  const isGlobalList = (turn: RecruitingTurn, args: Record<string, unknown>) =>
+    turn.accountWide &&
+    args.operation === "list" &&
+    typeof args.roleId === "string" &&
+    args.query === undefined;
+
+  // Kruit lists a role's people with the same lines a role team's round uses.
+  const showRolePeople = async (
+    turn: RecruitingTurn,
+    listing: RunListing,
+    args: Record<string, unknown>,
+    result: unknown,
+  ): Promise<object | undefined> => {
+    const page = result as { items?: Array<{ candidateKey?: unknown }>; total?: unknown } | null;
+    const items = page?.items;
+    if (
+      !isGlobalList(turn, args) ||
+      typeof args.roleId !== "string" ||
+      !items?.length ||
+      // A delegated result waking Kruit is not the recruiter asking for people.
+      turn.run.trigger === "bot_message"
+    )
+      return undefined;
+    // The agent says when a page is for the recruiter.
+    if (args.show !== true) return undefined;
+    const role = await deps.prisma.recruitingRole.findFirst({
+      where: { id: args.roleId, spaceId: turn.run.spaceId, userId: turn.run.userId },
+      select: { title: true, sourceThreadId: true },
+    });
+    if (!role) return undefined;
+    const size = typeof args.limit === "number" ? args.limit : SHOWN_ROLE_PEOPLE;
+    const { shown, inRounds } = peopleToShow(items as Array<RecruiterListItem>, {
+      size,
+      listed: listing.listed,
+    });
+    const leftOut = inRounds
+      ? {
+          leftOutAsShownInRounds: `${inRounds} on this page were already shown in a round and are left out; everyone listed is new to the recruiter.`,
+        }
+      : {};
+    if (!shown.length)
+      return {
+        ...leftOut,
+        shownInChat: items.some(
+          (item) => typeof item.candidateKey === "string" && listing.listed.has(item.candidateKey),
+        )
+          ? "Everyone left on this page is already listed in chat above in this reply."
+          : "Nobody on this page is left to show: the recruiter already saw them in a round, turned them down, or they live too far.",
+      };
+    const first =
+      typeof args.page === "number" && args.cursor === undefined
+        ? (args.page - 1) * size + 1
+        : undefined;
+    const total = typeof page?.total === "number" ? page.total : undefined;
+    // Where this page sits; no total of saved people: the one count is the people shown (P5).
+    const range =
+      first !== undefined
+        ? ` · ${first}–${first + shown.length - 1}`
+        : total !== undefined && total > shown.length
+          ? ` · 1–${shown.length}`
+          : "";
+    const text = await recruitingRoundListText(deps.prisma, {
+      chinese: (await turnLanguage(deps, turn)) === "zh",
+      threadId: role.sourceThreadId,
+      spaceId: turn.run.spaceId,
+      roleId: args.roleId,
+      candidateKeys: shown.flatMap((item) =>
+        typeof item.candidateKey === "string" ? [item.candidateKey] : [],
+      ),
+      knownOnly: true,
+      heading: `${role.title}${range}:`,
+      firstNumber: first ?? 1,
+    });
+    if (!text) return undefined;
+    await publishMessage(deps, turn.run, "bot", [{ kind: "text", text }]);
+    for (const item of shown)
+      if (typeof item.candidateKey === "string") listing.listed.add(item.candidateKey);
+    const start = first ?? 1;
+    return {
+      ...(result as object),
+      ...leftOut,
+      ...(shown.length < size && total !== undefined && total > items.length
+        ? {
+            fewerThanAsked: `Only ${shown.length} of the ${size} asked for are listed; ${size - shown.length} more continue from this result's nextCursor.`,
+          }
+        : {}),
+      shownInChat: `People ${start}–${start + shown.length - 1} are already listed in chat above, exactly as the role team lists them.`,
+    };
+  };
+
+  return {
+    name,
+    ...recruitingToolText(name),
+    family: "recruiting",
+    // A page shown to the recruiter is posted into the chat, so a crash never replays it.
+    effect: "internal",
+    async run(args, call) {
+      try {
+        if (!deps.artifacts) throw new Error("Recruiting candidates require artifact storage");
+        const turn = await loadTurn(deps, call);
+        const listing = listingOf(call.operationId);
+        // Kruit reads and shows a role's people one page at a time, never the whole pool, and
+        // pages keep one order.
+        const globalList = isGlobalList(turn, args);
+        const callArgs = {
+          ...args,
+          ...(globalList && (typeof args.limit !== "number" || args.limit > SHOWN_ROLE_PEOPLE)
+            ? { limit: SHOWN_ROLE_PEOPLE }
+            : {}),
+          ...(globalList && args.sort === undefined && listing.sort ? { sort: listing.sort } : {}),
+        };
+        if (globalList && typeof callArgs.sort === "string") listing.sort = callArgs.sort;
+        const result = await executeRecruitingCandidatesTool(
+          {
+            prisma: deps.prisma,
+            artifacts: deps.artifacts,
+            ...(deps.connector ? { connector: deps.connector } : {}),
+            ...(deps.webOrigin ? { webOrigin: deps.webOrigin } : {}),
+            ...(deps.judge ? { judge: deps.judge } : {}),
+            ...(deps.profileReader ? { profileReader: deps.profileReader } : {}),
+          },
+          {
+            actor: turn.actor,
+            runId: call.operationId,
+            threadId: turn.thread.id,
+            botId: turn.run.botId,
+          },
+          callArgs,
+          turn.context,
+        );
+        const shown = await showRolePeople(turn, listing, callArgs, result);
+        if (shown) return shown as ToolOutput;
+        // Asked about earlier roles, Kruit shows each one's card, which opens it in the drawer. A
+        // card that could not be posted is said in the result, never a failed read.
+        const roleCards =
+          args.operation === "roles" &&
+          Array.isArray(args.show) &&
+          turn.accountWide &&
+          turn.run.trigger !== "bot_message"
+            ? await roleLinkBlocks(
+                deps.prisma,
+                { spaceId: turn.run.spaceId, userId: turn.run.userId },
+                [...new Set(args.show.filter((id): id is string => typeof id === "string"))],
+              )
+                .then(async (links) => {
+                  if (links.length) await publishMessage(deps, turn.run, "bot", links);
+                  return {};
+                })
+                .catch((error) => {
+                  getLogger().warn("recruiting.role_cards.not_posted", { error: String(error) });
+                  return { roleCards: "not shown" };
+                })
+            : {};
+        // Asked whether the next round is ready, Kruit sees what the team is doing right now.
+        const progress =
+          args.operation === "round" && typeof args.roleId === "string" && turn.accountWide
+            ? await openJob(turn, args.roleId)
+            : null;
+        if (progress) return { ...(result as object), openJob: progress } as ToolOutput;
+        // A list page carries the role's checked counts.
+        const listedRoleId =
+          args.operation === "list"
+            ? typeof args.roleId === "string"
+              ? args.roleId
+              : turn.thread.activeRecruitingRoleId
+            : null;
+        const counts = listedRoleId
+          ? await requestCounts(deps.prisma, {
+              roleId: listedRoleId,
+              userId: turn.run.userId,
+              spaceId: turn.run.spaceId,
+            }).catch(() => ({}))
+          : {};
+        return { ...(result as object), ...counts, ...roleCards } as ToolOutput;
+      } catch (error) {
+        throw recruitingToolError(name, call, args.operation, error);
+      }
+    },
+  };
+}

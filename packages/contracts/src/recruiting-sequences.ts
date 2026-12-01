@@ -28,6 +28,15 @@ export const RecruitingSequenceInputSchema = z.discriminatedUnion("operation", [
     draft: RecruitingSequenceDraftSchema,
   }),
   Scope.extend({ operation: z.literal("pause"), campaignId: z.uuid() }),
+  Scope.extend({ operation: z.literal("preview_send_now"), campaignId: z.uuid() }),
+  /** Sends people already confirmed and waiting in a sending campaign now; the page's dialog press is the confirmation. */
+  Scope.extend({
+    operation: z.literal("send_now"),
+    expectedRevision: z.string().regex(/^[a-f0-9]{64}$/),
+    campaignId: z.uuid(),
+    clientNonce: z.string().min(1).max(200),
+    recipients: z.array(z.email().max(254)).min(1).max(1000),
+  }),
   Scope.extend({
     operation: z.literal("response"),
     campaignId: z.uuid(),
@@ -44,6 +53,22 @@ export const RecruitingSequenceInputSchema = z.discriminatedUnion("operation", [
 export type RecruitingSequenceInput = z.infer<typeof RecruitingSequenceInputSchema>;
 export type RecruitingSequenceDraft = z.infer<typeof RecruitingSequenceDraftSchema>;
 export const RecruitingSequenceOutputSchema = z.strictObject({
+  sendNowPreview: z
+    .strictObject({
+      revision: z.string().regex(/^[a-f0-9]{64}$/),
+      emails: z
+        .array(
+          z.strictObject({
+            email: z.email(),
+            name: z.string().nullable(),
+            subject: z.string(),
+            body: z.string(),
+          }),
+        )
+        .min(1)
+        .max(1000),
+    })
+    .optional(),
   sourceRevision: z.number().int().nonnegative().optional(),
   observedAt: z.iso.datetime().optional(),
   roleId: z.string(),
@@ -61,8 +86,8 @@ export const RecruitingSequenceOutputSchema = z.strictObject({
   campaigns: z.array(z.strictObject({ id: z.uuid(), name: z.string() })).optional(),
   /** The role's email saved before any sending mailbox existed; it becomes the campaign's. */
   savedEmail: z.array(RecruitingSequenceStepSchema).optional(),
-  /** How to change an unsent email this writer cannot edit in place. */
-  next: z.string().max(500).optional(),
+  /** An unsent email this writer cannot edit in place, and that saving the whole email replaces it. */
+  state: z.string().max(500).optional(),
   campaign: z
     .strictObject({
       id: z.uuid(),
@@ -83,3 +108,19 @@ export const RecruitingSequenceOutputSchema = z.strictObject({
     .nullable(),
 });
 export type RecruitingSequenceOutput = z.infer<typeof RecruitingSequenceOutputSchema>;
+
+/** The candidate page's "don't contact again" control for one person of the conversation's role. */
+export const CandidateContactInputSchema = z.strictObject({
+  roleId: z.string().min(1),
+  candidateKey: z.string().min(1).max(500),
+  action: z.enum(["read", "stop", "allow_again"]),
+});
+export type CandidateContactInput = z.infer<typeof CandidateContactInputSchema>;
+export const CandidateContactOutputSchema = z.strictObject({
+  candidateKey: z.string(),
+  /** The addresses the role's records hold for this person. */
+  addresses: z.array(z.string()),
+  /** Whether every one of them is stopped for good. */
+  stopped: z.boolean(),
+});
+export type CandidateContactOutput = z.infer<typeof CandidateContactOutputSchema>;

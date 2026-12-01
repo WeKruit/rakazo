@@ -14,7 +14,6 @@ export type SourceMessage = Prisma.MessageGetPayload<{ include: typeof humanMess
 export function isNativeHumanMessage(message: SourceMessage): boolean {
   return (
     message.role === "user" &&
-    !message.clientNonce?.startsWith("autocontinue:") &&
     message.botId === null &&
     message.externalTranscriptFor === null &&
     Array.isArray(message.blocks) &&
@@ -131,23 +130,7 @@ export async function loadRunHumanSources(
         include: humanMessageInclude,
       })
     : [];
-  const sources = validateRunHumanSourceRows(actor, run, receipts, messages, options);
-  const steering = options.continuationOnly
-    ? []
-    : await tx.steeringMessage.findMany({
-        where: {
-          runId: run.id,
-          botId: run.botId,
-          userId: actor.userId,
-          claimedAt: { not: null },
-          message: { threadId: run.threadId },
-        },
-        include: { message: { include: humanMessageInclude } },
-      });
-  return {
-    steering,
-    ...sources,
-  };
+  return validateRunHumanSourceRows(actor, run, receipts, messages, options);
 }
 
 /** Group turns use channel inputs and their own outputs, never private thread history. */
@@ -170,8 +153,6 @@ const RUN_HISTORY_SELECT = {
 function runHistoryWhere(run: { id: string; threadId: string }, channelId?: string) {
   return {
     threadId: run.threadId,
-    // Persisted follow-ups enter model history only after the current reply finishes.
-    steeringMessages: { none: { originTrigger: "follow_up" } },
     ...(channelId
       ? {
           OR: [
@@ -305,6 +286,16 @@ export function loadRunHistoryMessages(
     : readRunHistory(prisma, run, limit, channelId);
 }
 
+/** Stable identity of the recruiter's message when Kruit forwards it to a role. */
+export const roleSourceNonce = (deliveryKey: string) => "start-role:" + deliveryKey;
+export const nativeRecruiterDeliveryKey = (messageId: string) => "sdk-source:" + messageId;
+const nativeRecruiterNoncePrefix = roleSourceNonce(nativeRecruiterDeliveryKey(""));
+export function originalRecruiterMessageId(nonce: string | null) {
+  return nonce?.startsWith(nativeRecruiterNoncePrefix)
+    ? nonce.slice(nativeRecruiterNoncePrefix.length)
+    : undefined;
+}
+
 export interface CreateThreadMessageInput {
   threadId: string;
   role: "user" | "bot" | "system";
@@ -314,6 +305,8 @@ export interface CreateThreadMessageInput {
   replyQuote?: string;
   runId?: string;
   clientNonce?: string;
+  /** The Pi session entry this message projects (run-projection.ts). */
+  piEntryId?: string;
   markUnread?: boolean;
   /** Terminal echo after the run is already cancelled. Every other write stays rejected. */
   allowCancelledRun?: boolean;
@@ -351,6 +344,7 @@ export async function createThreadMessageInTransaction(
       replyQuote: input.replyQuote,
       runId: input.runId,
       clientNonce: input.clientNonce,
+      piEntryId: input.piEntryId,
     },
   });
 }

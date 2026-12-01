@@ -1,3 +1,4 @@
+import type { RemoteConnectorDependencies } from "@rakazo/adapters";
 import type { JobPublisher, JobWorkerHost } from "@rakazo/adapter-kit";
 import {
   ComposioConnector,
@@ -15,8 +16,10 @@ import { createWorkerSecretStore } from "./secret-store.js";
 if (process.env.RAKAZO_RELEASE_PROFILE !== "staging") loadRootEnv();
 
 import {
+  afterSessionRun,
   artifactStorageOptionsFromEnv,
   assertHomeStorageConfiguration,
+  bindSessionRunner,
   ChatSdkMessagingSurface,
   CodexCatalogCache,
   createAgentHomeStore,
@@ -31,7 +34,6 @@ import {
   createRunExecutor,
   createRunSandbox,
   createRunSecretWriter,
-  createSessionAdmissionRuntime,
   createTicketChangeNotifier,
   createWebProvider,
   databaseCapacityBackoffMs,
@@ -48,7 +50,7 @@ import {
   McpOAuthBroker,
   messagingEnvFromProcess,
   messagingPlatformsFromEnv,
-  PiAgentRuntime,
+  PiCompletionRuntime,
   PipedreamConnector,
   PostgresRealtimeFanout,
   pipedreamConfigFromEnv,
@@ -56,11 +58,10 @@ import {
   reconcileCloudAgents,
   reconcileComputerUpdates,
   resolveDeploymentModel,
-  resolvePiSessionRoot,
   resolveSandboxProvider,
   ScriptedAgentRuntime,
+  SESSION_HOST_TIMING,
   SmtpEmailProvider,
-  SpaceMemoryProviderResolver,
   sandboxProviderOptionsFromEnv,
   startJobQueueReporter,
   withSecretPersistence,
@@ -75,6 +76,7 @@ import { resolveAuthSecret, resolveEncryptionKey, resolveSupervisorToken } from 
 import {
   backfillRecruitingCrews,
   closePoolSessions,
+  createActorDb,
   createBoardEvents,
   createDb,
   createPool,
@@ -83,7 +85,6 @@ import {
   isDatabaseUnreachable,
   parsePositiveInteger,
   pushSessionExpiresAt,
-  SESSION_RELEASE_MS,
 } from "@rakazo/db";
 import { SERVICE_NAMES } from "@rakazo/logging";
 import { createRootLogger } from "@rakazo/logging/axiom";
@@ -93,6 +94,17 @@ import { MarkdownMemoryStore } from "@rakazo/memory";
 const EMBED_INTERVAL_MS = 60_000;
 const EMBED_LATE_TEXT_MS = 24 * 60 * 60_000;
 const EMBED_MAX_TOKENS_PER_DAY = 5_000_000;
+
+/**
+ * One stop timeline inside the 25 s ServiceRuntime gives before SIGKILL (infra/modal): owned
+ * sessions quiesce for up to 20 s; then graphile aborts each running job's signal, and a second
+ * later fails the jobs still running back to the queue (forcefulShutdown). Only after that are
+ * the listener and the pools closed, so those last writes still have their connections.
+ */
+const JOB_SHUTDOWN = {
+  abortAfterMs: SESSION_HOST_TIMING.quiesceMs,
+  forceAfterMs: SESSION_HOST_TIMING.quiesceMs + 1_000,
+};
 
 const staging = hostedStagingConfig(process.env);
 const logger = createRootLogger(
@@ -105,7 +117,7 @@ logger.info("boot.phase", {
   "boot.elapsed_ms": Math.round(performance.now()),
 });
 
-async function main() {
+export async function startWorker(remoteConnectors?: RemoteConnectorDependencies) {
   if (staging) {
     const stop = await startStagingWorker(staging);
     process.once("SIGTERM", () => void stop());
@@ -117,6 +129,8 @@ async function main() {
   const databaseUrl = process.env.DATABASE_URL;
   if (!databaseUrl) throw new Error("DATABASE_URL is required");
   const shutdown = new AbortController();
+  // Aborted by the drain: each owned agent session lets its live turn finish, then releases.
+  const sessionHosts = new AbortController();
   // Prisma and job publishing hold a connection only per query or transaction, so DATABASE_URL
   // may be a transaction-mode pooler. graphile's runner (LISTEN, prepared statements) and the
   // reconciler's lock keep a session for the process lifetime, so they use the session URL,
@@ -127,7 +141,6 @@ async function main() {
   });
   const { pool } = created;
   let { prisma } = created;
-  const sessionAdmission = await createSessionAdmissionRuntime(prisma, "worker", process.env);
   const sessionUrl = process.env.REALTIME_DATABASE_URL ?? databaseUrl;
   // LISTEN, the lock, and two for fetching and completing jobs.
   const sessionPool =
@@ -135,24 +148,39 @@ async function main() {
       ? pool
       : createPool(sessionUrl, {
           poolMax: 4,
-          applicationName:
-            sessionAdmission?.admission.sessionApplicationName ?? "rakazo-worker-session",
-          verifyConnection: sessionAdmission?.verifyConnection,
+          applicationName: "rakazo-worker-session",
         });
   const realtime = new PostgresRealtimeFanout({
     connectionString: sessionUrl,
     publisher: pool,
-    applicationName: sessionAdmission?.admission.sessionApplicationName,
-    verifyConnection: sessionAdmission?.verifyConnection,
-    assertConnectionAdmission: sessionAdmission?.assertConnectionAdmission,
   });
-  sessionAdmission?.bindOwners(realtime, sessionPool);
   const secrets = await createWorkerSecretStore(process.env, realtime);
   if (secrets.describe().capabilities.degraded)
     logger.warn("Secret storage degraded; encrypted credentials remain available");
   prisma = withSecretPersistence(prisma, secrets);
+  // Sessions run on the restricted, row-level-secured role as their own account (plan steps 11b
+  // and 11c); the job queue, background work and start-up provisioning keep the worker's client.
+  const actorDatabaseUrl = process.env.ACTOR_DATABASE_URL?.trim() || undefined;
+  if (
+    actorDatabaseUrl &&
+    process.env.NODE_ENV === "production" &&
+    new URL(actorDatabaseUrl).port !== "6543"
+  )
+    throw new Error(
+      "ACTOR_DATABASE_URL must use the transaction pooler on port 6543 in production",
+    );
+  const actorDb = actorDatabaseUrl
+    ? createActorDb(actorDatabaseUrl, {
+        poolMax: parsePositiveInteger(process.env.DB_POOL_MAX, 8),
+        applicationName: "rakazo-worker-actor",
+      })
+    : undefined;
+  if (actorDb) await actorDb.prisma.$connect();
+  const actorPrisma = actorDb ? withSecretPersistence(actorDb.prisma, secrets) : undefined;
   const events = createThreadEvents(prisma, realtime, {
     runSecretWriter: createRunSecretWriter(secrets),
+    // The publisher is made below; sessions are only woken once jobs run.
+    jobs: { enqueue: (job) => jobs.enqueue(job) },
   });
   const ticketBoardEnabled = process.env.TICKET_BOARD_ENABLED === "true";
   const boardEvents = createBoardEvents(realtime);
@@ -160,7 +188,7 @@ async function main() {
   const runtime =
     process.env.AGENT_RUNTIME === "scripted"
       ? new ScriptedAgentRuntime()
-      : new PiAgentRuntime({ sessionRoot: resolvePiSessionRoot(dataDir) });
+      : new PiCompletionRuntime();
   // Same resolver the API uses, so both processes agree on provider, model and key.
   const { key: deploymentModelKey, configured: deploymentModelConfigured } =
     resolveDeploymentModel();
@@ -190,17 +218,21 @@ async function main() {
           signupAllowlist: process.env.SIGNUP_ALLOWLIST,
         })
       : undefined;
-  const mcpOAuth = new McpOAuthBroker(prisma, secrets, {}, allowPrivateEndpoint);
+  const mcpOAuth = new McpOAuthBroker(prisma, secrets, remoteConnectors, allowPrivateEndpoint);
   const mcp = new McpConnector(
     prisma,
     secrets,
     {
+      apiUrl: process.env.API_URL,
+      // The queue is made below; a refused send's mailbox wait is queued only once jobs run.
+      jobs: { enqueue: (job) => jobs.enqueue(job) },
       stdioEnabled: process.env.MCP_STDIO_ENABLED === "true",
       allowedCommands: (process.env.MCP_STDIO_ALLOWED_COMMANDS ?? "")
         .split(",")
         .map((v) => v.trim())
         .filter(Boolean),
       events,
+      network: remoteConnectors,
       allowPrivateEndpoint,
       firstParty:
         trustedMcpEndpoint && firstPartyOidc && firstPartyAuth
@@ -261,7 +293,6 @@ async function main() {
   void prewarmToolDiscovery(prisma, stack.connector, shutdown.signal).catch((error) =>
     logger.warn("discovery.prewarm failed", { error: String(error) }),
   );
-  const memoryProviders = new SpaceMemoryProviderResolver(prisma, secrets);
   await assertHomeStorageConfiguration(prisma, artifactStorage);
   const home = createAgentHomeStore(dataDir, artifactStorage, prisma);
   const workerConcurrency = parsePositiveInteger(process.env.GRAPHILE_WORKER_CONCURRENCY, 4);
@@ -279,6 +310,10 @@ async function main() {
     new GraphileJobWorkerHost(sessionPool, {
       concurrency: workerConcurrency,
       noHandleSignals: true,
+      // One container runs the worker (infra/modal/app.py max_containers=1, deployed with
+      // --strategy recreate, which ends the old container before the new one starts).
+      soleWorker: true,
+      shutdown: JOB_SHUTDOWN,
     });
   // One provider instance so emulator launches and polls share the same Map.
   const cloudAgent = createCloudAgentConnection();
@@ -298,7 +333,6 @@ async function main() {
     replySuggestions: true,
     sandbox,
     memory: new MarkdownMemoryStore(prisma),
-    memoryProviders,
     home,
     artifacts,
     connector: stack.connector,
@@ -338,7 +372,6 @@ async function main() {
     judge: new JudgeSettings(prisma, secrets),
     profileReader: createExaPageReader(),
     cloudAgent,
-    shutdownSignal: shutdown.signal,
   });
 
   const jobHandlers = createBackgroundJobHandlers({
@@ -351,7 +384,6 @@ async function main() {
     workerId: process.pid.toString(),
     runtime,
     secretStore: secrets,
-    memoryProviders,
     deploymentModelKey,
     deploymentModelConfigured,
     messaging,
@@ -360,8 +392,26 @@ async function main() {
     connector: stack.connector,
     artifacts,
     shutdownSignal: shutdown.signal,
-    // Keep at least two in five slots for conversations.
-    scheduledRunSlots: Math.max(1, Math.floor((workerConcurrency * 3) / 5)),
+    driveSession: bindSessionRunner({
+      executor,
+      realtime,
+      workerId: process.pid.toString(),
+      projection: { events, jobs, notifications },
+      afterRun: (runId) => afterSessionRun({ prisma, events, jobs, messaging }, runId),
+      ...(actorPrisma
+        ? {
+            actor: {
+              prisma: actorPrisma,
+              events: createThreadEvents(actorPrisma, realtime, {
+                runSecretWriter: createRunSecretWriter(secrets),
+                jobs: { enqueue: (job) => jobs.enqueue(job) },
+              }),
+              memory: new MarkdownMemoryStore(actorPrisma),
+            },
+          }
+        : {}),
+    }),
+    sessionHostSignal: sessionHosts.signal,
   });
   // graphile-worker run() connects through the shared pool. createPool already
   // retries connect() on 53300 a finite number of times. Keep retrying start
@@ -387,7 +437,6 @@ async function main() {
     jobs,
     events,
     notifications,
-    completionEmail: Boolean(email),
     email,
     webOrigin: process.env.WEB_ORIGIN ?? "http://127.0.0.1:5173",
     leadership: createPostgresReconciliationLeadership(sessionPool),
@@ -425,25 +474,13 @@ async function main() {
   const drain = createWorkerDrain({
     stopJobs: () => jobHost.stop(),
     stopReconciler: () => reconciler.stop(),
-    afterDrain: sessionAdmission ? () => sessionAdmission.beginShutdown() : undefined,
+    quiesceSessions: () => sessionHosts.abort(),
   });
-  // Active runs retain leases/heartbeats until job drain completes; only then close slot sessions.
-  const requestDrain = () => {
-    void drain.begin().catch((error) => logger.error("worker drain failed", error));
-  };
-  process.on("SIGUSR2", requestDrain);
   const health = process.env.WORKER_HEALTH_PORT
     ? await startWorkerHealth(
         drain.state,
         parsePositiveInteger(process.env.WORKER_HEALTH_PORT, 8001),
         "0.0.0.0",
-        sessionAdmission
-          ? {
-              instanceId: sessionAdmission.admission.instanceId,
-              generation: sessionAdmission.admission.generation,
-              service: sessionAdmission.admission.service,
-            }
-          : undefined,
       )
     : undefined;
 
@@ -451,32 +488,31 @@ async function main() {
   const stop = async () => {
     if (stopping) return;
     stopping = true;
-    process.off("SIGUSR2", requestDrain);
     shutdown.abort();
-    // Draining running jobs can outlast the kill deadline; say goodbye to the pooler first.
-    setTimeout(() => {
-      void realtime.close();
-      void closePoolSessions(pool);
-      void closePoolSessions(sessionPool);
-    }, SESSION_RELEASE_MS).unref();
     try {
       await health?.close();
+      // Bounded by JOB_SHUTDOWN: graphile fails what is still running at its deadline.
       await drain.begin();
       await jobs.close();
       await secrets.close();
-      await realtime.close();
       await connector.stop();
       await mcp.close();
       firstPartyAuth?.disposeOidcDiscovery();
-      if (sessionAdmission) {
-        // A failed release keeps its reservation; no TTL or silent reclaim.
-        await sessionAdmission
-          .closeAndRelease()
-          .catch((error) => logger.error("session admission retained after shutdown", error));
-      } else if (sessionPool !== pool) await sessionPool.end().catch(() => undefined);
+    } finally {
+      await realtime.close().catch(() => undefined);
+      // End every session, checked out or not, so none dies with the container still counted
+      // against the pooler.
+      await closePoolSessions(pool);
+      if (sessionPool !== pool) {
+        await closePoolSessions(sessionPool);
+        await sessionPool.end().catch(() => undefined);
+      }
       await prisma.$disconnect().catch(() => undefined);
       await pool.end().catch(() => undefined);
-    } finally {
+      if (actorDb) {
+        await actorDb.prisma.$disconnect().catch(() => undefined);
+        await actorDb.pool.end().catch(() => undefined);
+      }
       await logger.flush({ timeoutMs: 2_000 });
     }
   };
@@ -513,11 +549,12 @@ async function main() {
     .catch((error) => logger.error("recruiting crew backfill", error));
 }
 
-main().catch(async (error) => {
-  if (staging) logger.error("restricted staging worker startup failed");
-  else logger.error("worker startup failed", error);
-  await logger.flush({ timeoutMs: 2_000 });
-  // jobHost.start retries 53300 without bound above, so a saturated Postgres at
-  // that step does not reach here. Other startup failures still exit.
-  process.exit(1);
-});
+if (import.meta.main)
+  startWorker().catch(async (error) => {
+    if (staging) logger.error("restricted staging worker startup failed");
+    else logger.error("worker startup failed", error);
+    await logger.flush({ timeoutMs: 2_000 });
+    // jobHost.start retries 53300 without bound above, so a saturated Postgres at
+    // that step does not reach here. Other startup failures still exit.
+    process.exit(1);
+  });

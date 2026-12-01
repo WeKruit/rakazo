@@ -6,10 +6,9 @@ const Header = Nonblank.refine((value) => !/[\r\n\0]/.test(value));
 const EmailAddress = z.email();
 const Timestamp = z.iso.datetime({ offset: true });
 
-function canonicalAddress(address: string): string {
-  const at = address.lastIndexOf("@");
-  return address.slice(0, at + 1) + address.slice(at + 1).toLowerCase();
-}
+// RFC 5321 §2.4 lets a host treat the local part as case-sensitive, but mail providers do not, so
+// "Candidate@Example.com" and "candidate@example.com" are one mailbox.
+const canonicalAddress = (address: string): string => address.trim().toLowerCase();
 
 function addresses(value: string | null | undefined): string[] | null {
   if (value && /[\r\n\0]/.test(value)) return null;
@@ -144,6 +143,21 @@ export function readInstantlyEmailPage(payload: unknown): InstantlyEmailPage | n
   return parsed.success ? parsed.data : null;
 }
 
+/** The reply endpoint addresses the sender of the selected message. Old records can omit ue_type. */
+export function receivedInstantlyAnchor(email: {
+  ue_type?: unknown;
+  eaccount?: unknown;
+  from_address_email?: unknown;
+}): boolean {
+  return (
+    (email.ue_type == null || email.ue_type === 2) &&
+    typeof email.eaccount === "string" &&
+    typeof email.from_address_email === "string" &&
+    EmailAddress.safeParse(email.from_address_email.trim()).success &&
+    canonicalAddress(email.from_address_email) !== canonicalAddress(email.eaccount)
+  );
+}
+
 export function instantReplyAnchorMatches(request: unknown, anchorEmail: unknown): boolean {
   const args = readInstantlyReplyRequest(request);
   const anchor = readInstantlyEmail(anchorEmail);
@@ -151,6 +165,7 @@ export function instantReplyAnchorMatches(request: unknown, anchorEmail: unknown
     args &&
     anchor &&
     anchor.ue_type === 2 &&
+    receivedInstantlyAnchor(anchor) &&
     anchor.id === args.reply_to_uuid &&
     anchor.thread_id &&
     anchor.from_address_email &&

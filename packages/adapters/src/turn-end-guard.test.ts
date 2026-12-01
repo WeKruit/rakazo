@@ -2,80 +2,61 @@ import type { MessageBlock } from "@rakazo/contracts";
 import { describe, expect, it, vi } from "vitest";
 import {
   recruitingRoundListText,
+  roundOrder,
   roundPassage,
+  roundVerdictLine,
 } from "./turn-end-guard.js";
 
 describe("recruitingRoundListText", () => {
   it("lists the ten with each search's own reason for the person", async () => {
     const keys = Array.from({ length: 10 }, (_, i) => `person-${i}`);
-    const searches = vi.fn(async () => [
-      {
-        result: {
-          candidateRows: [
-            { candidateKey: "person-0", name: "Person 0", reason: "Built warehouse ops" },
-          ],
-        },
-      },
-    ]);
     const text = await recruitingRoundListText(
       {
-        externalEffect: { findMany: searches },
+        recruitingAssessment: { findMany: vi.fn(async () => []) },
         recruitingCandidateOccurrence: {
-          findMany: vi.fn(async () =>
-            keys.map((candidateKey, i) => ({
+          // Newest saved row first: the older row's reason does not replace the newer one.
+          findMany: vi.fn(async () => [
+            ...keys.map((candidateKey, i) => ({
               candidateKey,
               name: `Person ${i}`,
               title: "Warehouse Manager",
               company: "Example Co",
               location: "Atlanta",
+              reason: i === 0 ? "Built warehouse ops" : null,
             })),
-          ),
+            { candidateKey: "person-0", name: "Person 0", reason: "An older reason" },
+          ]),
         },
       } as never,
       { threadId: "thread-1", spaceId: "space-1", roleId: "role-1", candidateKeys: keys },
-    );
-    expect(searches).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: expect.objectContaining({ run: { threadId: "thread-1" } }),
-      }),
     );
     expect(text).toContain(
       "1. **Person 0** · Warehouse Manager · Example Co · Atlanta\n   > Built warehouse ops",
     );
     expect(text).toContain("10. **Person 9** · Warehouse Manager · Example Co · Atlanta");
+    expect(text).not.toContain("An older reason");
   });
 
   it("describes a judged person by the verdicts, never by the profile's opening words", async () => {
     const prisma = {
-      externalEffect: {
+      recruitingCandidateOccurrence: {
         findMany: vi.fn(async () => [
-          {
-            request: { operation: "save_search" },
-            result: {
-              candidateRows: [
-                {
-                  candidateKey: "linkedin:/in/zy",
-                  snippet: "Aug 2021 - Present (4 years and 11 months) in Shanghai",
-                  reason: "Data engineer in Shanghai",
-                },
-              ],
-            },
-          },
+          { candidateKey: "linkedin:/in/zy", name: "ZY", reason: "Data engineer in Shanghai" },
         ]),
       },
-      recruitingCandidateOccurrence: {
+      recruitingAssessment: {
         findMany: vi.fn(async () => [
           {
             candidateKey: "linkedin:/in/zy",
-            name: "ZY",
-            matchFields: {
-              criteria: [
-                { statement: "5+ years of pipelines", level: "strong" },
-                { statement: "Spark or Flink", level: "medium" },
-                { statement: "Mandarin", level: "silent" },
-                { statement: "too managerial", level: "silent", avoid: true },
-              ],
-            },
+            requirementsRevision: 1,
+            summary: "",
+            locationTag: null,
+            criteria: [
+              { statement: "5+ years of pipelines", level: "strong" },
+              { statement: "Spark or Flink", level: "medium" },
+              { statement: "Mandarin", level: "silent" },
+              { statement: "too managerial", level: "silent", avoid: true },
+            ],
           },
         ]),
       },
@@ -93,7 +74,7 @@ describe("recruitingRoundListText", () => {
 
   it("links each name to the LinkedIn profile its key names", async () => {
     const prisma = {
-      externalEffect: { findMany: vi.fn(async () => []) },
+      recruitingAssessment: { findMany: vi.fn(async () => []) },
       recruitingCandidateOccurrence: {
         findMany: vi.fn(async () => [
           { candidateKey: "linkedin:/in/runqi-guo", name: "Runqi Guo", company: "Pattern" },
@@ -112,7 +93,7 @@ describe("recruitingRoundListText", () => {
 
   it("lists only the saved people of a list still being written", async () => {
     const prisma = {
-      externalEffect: { findMany: vi.fn(async () => []) },
+      recruitingAssessment: { findMany: vi.fn(async () => []) },
       recruitingCandidateOccurrence: {
         findMany: vi.fn(async () => [{ candidateKey: "person-1", name: "Person 1" }]),
       },
@@ -136,7 +117,7 @@ describe("recruitingRoundListText", () => {
 
   it("shows the last person of a list being written once the key is whole, counting who is shown", async () => {
     const prisma = {
-      externalEffect: { findMany: vi.fn(async () => []) },
+      recruitingAssessment: { findMany: vi.fn(async () => []) },
       recruitingCandidateOccurrence: {
         findMany: vi.fn(async () => [
           { candidateKey: "linkedin:/in/ana", name: "Ana" },
@@ -165,7 +146,7 @@ describe("recruitingRoundListText", () => {
 
   it("prints the agent's own group headings where they change, numbering straight through", async () => {
     const prisma = {
-      externalEffect: { findMany: vi.fn(async () => []) },
+      recruitingAssessment: { findMany: vi.fn(async () => []) },
       recruitingCandidateOccurrence: {
         findMany: vi.fn(async () =>
           ["a", "b", "c"].map((key) => ({ candidateKey: key, name: key.toUpperCase() })),
@@ -185,10 +166,134 @@ describe("recruitingRoundListText", () => {
     );
   });
 
+  it("lists people whose profile does not show a must-have last, under the server's own mark", async () => {
+    const judged = (candidateKey: string, level: string) => ({
+      candidateKey,
+      requirementsRevision: 1,
+      summary: "",
+      locationTag: null,
+      criteria: [
+        { id: "go", statement: "Go", level: "strong" },
+        { id: "mandarin", statement: "Mandarin", level },
+      ],
+    });
+    const prisma = {
+      recruitingAssessment: {
+        findMany: vi.fn(async () => [
+          judged("a", "silent"),
+          judged("b", "strong"),
+          judged("c", "opposite"),
+          judged("d", "partial"),
+        ]),
+      },
+      recruitingCandidateOccurrence: {
+        findMany: vi.fn(async () =>
+          ["a", "b", "c", "d"].map((key) => ({ candidateKey: key, name: key.toUpperCase() })),
+        ),
+      },
+      recruitingCandidate: { findMany: vi.fn(async () => []) },
+    } as never;
+    const input = {
+      threadId: "thread-1",
+      spaceId: "space-1",
+      roleId: "role-1",
+      candidateKeys: ["d", "a", "b", "c"],
+      groupOf: { a: "Strong on Go", b: "Strong on Go", c: "Strong on Go", d: "Strong on Go" },
+    };
+    // The record keeps the order the list prints, so "number 3" is the same person in both.
+    expect(await roundOrder(prisma, input)).toEqual(["b", "d", "a", "c"]);
+    expect(await recruitingRoundListText(prisma, input)).toBe(
+      "4 people this round:\n\nStrong on Go\n1. **B**\n\nPartial evidence for a must-have\n2. **D**\n   > partly: Mandarin\n\n" +
+        "Profile does not show a must-have\n3. **A**\n   > not stated: Mandarin\n4. **C**\n   > does not meet: Mandarin",
+    );
+    expect(await recruitingRoundListText(prisma, { ...input, chinese: true })).toContain(
+      "资料未显示必备条件\n3. **A**",
+    );
+  });
+
+  it("distinguishes a missing check from a profile with no evidence in both round languages", () => {
+    const verdicts = [
+      { statement: "Robot safety", level: "silent" },
+      { statement: "Spanish", level: "not_checked" },
+    ];
+    expect(roundVerdictLine(verdicts, false)).toBe(
+      "not stated: Robot safety; not checked: Spanish",
+    );
+    expect(roundVerdictLine(verdicts, true)).toBe("资料未写：Robot safety；尚未核查：Spanish");
+  });
+
+  it("marks people with an outstanding check under their own heading", async () => {
+    const prisma = {
+      recruitingAssessment: {
+        findMany: async () => [
+          {
+            candidateKey: "a",
+            requirementsRevision: 1,
+            criteria: [
+              { statement: "Spanish", level: "not_checked" },
+              { statement: "Robot safety", level: "strong" },
+            ],
+          },
+        ],
+      },
+      recruitingCandidateOccurrence: { findMany: async () => [{ candidateKey: "a", name: "A" }] },
+    } as never;
+    const text = await recruitingRoundListText(prisma, {
+      threadId: "thread-1",
+      spaceId: "space-1",
+      roleId: "role-1",
+      candidateKeys: ["a"],
+      groupOf: { a: "Meets everything" },
+    });
+    expect(text).toContain(
+      "Some requirements have not been checked\n1. **A**\n   > not checked: Spanish",
+    );
+    expect(text).not.toContain("Meets everything");
+  });
+
+  it("records a round in the search's grade order, people missing a must-have last", async () => {
+    const prisma = {
+      recruitingAssessment: {
+        findMany: vi.fn(async () => [
+          {
+            candidateKey: "strong-but-missing",
+            requirementsRevision: 1,
+            summary: "",
+            locationTag: null,
+            criteria: [{ id: "go", statement: "Go", level: "silent" }],
+          },
+        ]),
+      },
+      recruitingCandidate: {
+        findMany: vi.fn(async () => [
+          { candidateKey: "partial", grade: "Partial" },
+          { candidateKey: "strong", grade: "Strong" },
+          { candidateKey: "uncertain", grade: "Uncertain" },
+          { candidateKey: "strong-but-missing", grade: "Strong" },
+          { candidateKey: "promising", grade: "Promising" },
+        ]),
+      },
+    } as never;
+    // Lower grades stay in the round; only the order changes (P2: the grade is the search's).
+    expect(
+      await roundOrder(prisma, {
+        roleId: "role-1",
+        candidateKeys: [
+          "partial",
+          "ungraded",
+          "uncertain",
+          "strong-but-missing",
+          "promising",
+          "strong",
+        ],
+      }),
+    ).toEqual(["strong", "promising", "uncertain", "partial", "ungraded", "strong-but-missing"]);
+  });
+
   it("writes its own words in Chinese for a recruiter writing Chinese", async () => {
     // Staging eval 11-11: "10 people this round:" headed the list in a Chinese chat.
     const prisma = {
-      externalEffect: { findMany: vi.fn(async () => []) },
+      recruitingAssessment: { findMany: vi.fn(async () => []) },
       recruitingCandidateOccurrence: {
         findMany: vi.fn(async () => [{ candidateKey: "person-1", name: "Person 1" }]),
       },
@@ -205,7 +310,7 @@ describe("recruitingRoundListText", () => {
 
   it("lists a role's people under a given heading with the same lines as a round", async () => {
     const prisma = {
-      externalEffect: { findMany: vi.fn(async () => []) },
+      recruitingAssessment: { findMany: vi.fn(async () => []) },
       recruitingCandidateOccurrence: {
         findMany: vi.fn(async () => [
           { candidateKey: "linkedin:/in/person-1", name: "Person 1", title: "Lead", company: "Co" },
@@ -226,7 +331,7 @@ describe("recruitingRoundListText", () => {
 
   it("numbers a later page from its place in the whole list", async () => {
     const prisma = {
-      externalEffect: { findMany: vi.fn(async () => []) },
+      recruitingAssessment: { findMany: vi.fn(async () => []) },
       recruitingCandidateOccurrence: {
         findMany: vi.fn(async () => [{ candidateKey: "person-11", name: "Person 11" }]),
       },
@@ -266,4 +371,3 @@ describe("roundPassage", () => {
     expect(cut.length).toBeLessThanOrEqual(221);
   });
 });
-

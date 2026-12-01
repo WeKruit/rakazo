@@ -1,12 +1,11 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 
-/** Read-only health. Draining is initiated by SIGUSR2 through the container operator. */
+/** Read-only health. A stop (SIGTERM) drains the worker. */
 export async function startWorkerHealth(
   state: () => "ready" | "draining" | "drained" | "failed",
   port: number,
   host = "0.0.0.0",
-  identity?: { instanceId: string; generation: string; service: string },
 ) {
   const server = createServer((request, response) => {
     if (request.method !== "GET" || !["/health", "/ready", "/drain"].includes(request.url ?? "")) {
@@ -20,7 +19,7 @@ export async function startWorkerHealth(
         "content-type": "application/json",
         "cache-control": "no-store",
       })
-      .end(JSON.stringify({ ok, state: current, ...(identity ? { identity } : {}) }));
+      .end(JSON.stringify({ ok, state: current }));
   });
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);

@@ -29,6 +29,7 @@ export function SkillEvidence({
     gap: t`Gap`,
     partial: t`Partial match`,
     unknown: t`Unknown`,
+    not_checked: t`Not checked`,
   };
   return (
     <div className="space-y-3">

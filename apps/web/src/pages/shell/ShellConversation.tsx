@@ -1,5 +1,5 @@
 import { i18n } from "@lingui/core";
-import { Plural, Trans, useLingui } from "@lingui/react/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { LinkFaviconsContext } from "@rakazo/chat-ui/web-lazy";
 import type { ThreadMessage } from "@rakazo/contracts";
 import {
@@ -8,10 +8,9 @@ import {
   currentSuggestion,
   isActive,
   isApprovalAskBlock,
-  reopenedAskMessageIds,
   retryMessageText,
+  screenIsChinese,
   threadTailPhase,
-  writesChinese,
 } from "@rakazo/core";
 import { BotAvatar, Button, cn, GroupAvatar } from "@rakazo/ui-web";
 import {
@@ -100,7 +99,7 @@ export function ShellConversation({
 }) {
   const { t } = useLingui();
   const [mountedOutreachThread, setMountedOutreachThread] = useState<string>();
-  const { setReplyTarget, setReplyQuote, peopleAdded, workEstimate } = model;
+  const { setReplyTarget, setReplyQuote, workEstimate } = model;
   // Stable handlers keep the memoized transcript from re-rendering when a panel changes.
   const replyTo = useCallback(
     (message: ThreadMessage) => {
@@ -115,13 +114,6 @@ export function ShellConversation({
       setReplyQuote(quote);
     },
     [setReplyTarget, setReplyQuote],
-  );
-  const liveDetail = useMemo(
-    () =>
-      peopleAdded ? (
-        <Plural value={peopleAdded} one="# person added" other="# people added" />
-      ) : undefined,
-    [peopleAdded],
   );
   const {
     currentWorkspaceRead,
@@ -258,32 +250,27 @@ export function ShellConversation({
     if (emptyCrmChat) onAttachmentPick(files, composerDraftKey);
     else onAttachmentPick(files);
   };
-  // A timed-out question, or a connect card, still takes an answer after its wait ended.
-  const reopenedAskKey = reopenedAskMessageIds(
-    activeSnapshot ? { ...activeSnapshot, messages: transcriptMessages } : null,
-  ).join(",");
-  const transcriptAskIds = useMemo(
-    () => [...answerableAskIds, ...(reopenedAskKey ? reopenedAskKey.split(",") : [])],
-    [answerableAskIds, reopenedAskKey],
-  );
-  // The card after a calibration round takes votes on its people right in the chat.
-  const latestAskId = inGroup && !emptyCrmChat ? transcriptAskIds.at(-1) : undefined;
+  const transcriptAskIds = answerableAskIds;
+  // A calibration round's votes go on the open card of the run whose call recorded the round.
+  const askKey = inGroup && !emptyCrmChat ? transcriptAskIds.join(",") : "";
   const calibration = useKeyedRead(
-    latestAskId && groupId ? JSON.stringify(["chatCalibrationRound", groupId, latestAskId]) : null,
+    askKey && groupId ? JSON.stringify(["chatCalibrationRound", groupId, askKey]) : null,
     () => rpc.recruiting.calibrationRound({ groupId: groupId! }),
   );
-  const calibrationRound = latestAskId ? calibration.data?.round : undefined;
+  const calibrationRound = askKey ? calibration.data?.round : undefined;
+  const calibrationRunId = askKey ? calibration.data?.runId : undefined;
   const askPanel = useCallback<AskPanel>(
     (message, block, answer) =>
       calibrationRound &&
       calibrationRound.approvedAt === null &&
-      message.id === latestAskId &&
+      calibrationRunId &&
+      message.runId === calibrationRunId &&
+      transcriptAskIds.includes(message.id) &&
       block.actions?.length &&
-      !isApprovalAskBlock(block) &&
-      Date.parse(message.createdAt) >= Date.parse(calibrationRound.createdAt) ? (
+      !isApprovalAskBlock(block) ? (
         <CalibrationRoundView round={calibrationRound} onSendFeedback={answer} />
       ) : null,
-    [calibrationRound, latestAskId],
+    [calibrationRound, calibrationRunId, transcriptAskIds],
   );
   // The same gray suggestion fills the newest card's answer box with Tab.
   const composerSuggestion =
@@ -923,12 +910,6 @@ export function ShellConversation({
                       olderCursor={emptyCrmChat ? null : (activeSnapshot?.olderCursor ?? null)}
                       loadingOlder={loadingOlder}
                       answerableAskMessageIds={emptyCrmChat ? NO_ITEMS : transcriptAskIds}
-                      waitingRuns={
-                        emptyCrmChat
-                          ? NO_ITEMS
-                          : (activeSnapshot?.activeRuns ??
-                            (activeSnapshot?.run ? [activeSnapshot.run] : []))
-                      }
                       running={!emptyCrmChat && transcriptRunning}
                       tailPhase={
                         emptyCrmChat ? null : threadTailPhase(activeSnapshot ?? null, { sending })
@@ -951,7 +932,7 @@ export function ShellConversation({
                       onAddRoutine={addSkillRoutine}
                       onContinue={() =>
                         void sendFromComposer(
-                          continueMessageText(writesChinese(transcriptMessages)),
+                          continueMessageText(screenIsChinese(transcriptMessages)),
                           [],
                           crypto.randomUUID(),
                           true,
@@ -962,7 +943,6 @@ export function ShellConversation({
                       onSpeak={speakMessage}
                       onOpenComputer={onOpenComputer}
                       onStopRun={stopRun}
-                      liveDetail={liveDetail}
                       workEstimate={workEstimate}
                     />
                   </AskSuggestionContext.Provider>
@@ -1050,7 +1030,7 @@ export function ShellConversation({
                   onDismissError={dismissComposerError}
                   onRetry={() => {
                     dismissComposerError();
-                    if (runErrorNeedsReconnect) {
+                    if (runErrorNeedsReconnect && bootstrapMe?.isDeploymentOwner === true) {
                       openSettings("models");
                       return;
                     }
@@ -1059,7 +1039,7 @@ export function ShellConversation({
                         .reset({ botId: runErrorComputerBotId })
                         .then(() =>
                           sendFromComposer(
-                            retryMessageText(writesChinese(transcriptMessages)),
+                            retryMessageText(screenIsChinese(transcriptMessages)),
                             [],
                             crypto.randomUUID(),
                             true,
@@ -1071,7 +1051,7 @@ export function ShellConversation({
                       return;
                     }
                     void sendFromComposer(
-                      retryMessageText(writesChinese(transcriptMessages)),
+                      retryMessageText(screenIsChinese(transcriptMessages)),
                       [],
                       crypto.randomUUID(),
                       true,
@@ -1101,7 +1081,10 @@ export function ShellConversation({
                     Boolean(activeSnapshot?.activeRuns?.length)
                   }
                   onVoice={
-                    !emptyCrmChat && !inGroup && active
+                    !emptyCrmChat &&
+                    !inGroup &&
+                    active &&
+                    (voiceStatus?.ready || bootstrapMe?.isDeploymentOwner === true)
                       ? () => {
                           if (!userId || !bootstrapMe?.spaceId) return;
                           if (!voiceStatus?.ready) {

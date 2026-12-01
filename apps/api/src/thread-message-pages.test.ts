@@ -2,6 +2,7 @@ import type { ProductEvent } from "@rakazo/contracts";
 import { boundDirectApprovalRequest } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
+import { serveCardState, serveRunEndCards } from "./card-state.js";
 import {
   includeWaitingAskMessages,
   isBackgroundRun,
@@ -118,6 +119,7 @@ describe("native CRM connection approval presentation", () => {
       externalEffect,
       message: { findMany: vi.fn(async () => [persistedMessage]) },
       thread: { findFirst: vi.fn(async () => ({ activeRecruitingRole: role })) },
+      run: { findMany: vi.fn(async () => [{ id: "run", status: "waiting_input" }]) },
     } as unknown as PrismaClient;
     return { actor, request, ask, message, approval, source, role, persistedMessage, prisma };
   }
@@ -287,7 +289,9 @@ describe("a stored card of the retired recruiting approval step", () => {
       size: file.size,
     };
     const artifact = { findMany: vi.fn(async () => [artifactRow]) };
-    const prisma = { externalEffect, thread, artifact } as unknown as PrismaClient;
+    // The card's run still waits, so the served card keeps the state it was saved with.
+    const run = { findMany: vi.fn(async () => [{ id: "run", status: "waiting_input" }]) };
+    const prisma = { externalEffect, thread, artifact, run } as unknown as PrismaClient;
     const read = (messages = [message], requestActor = actor) =>
       projectRecruitingApprovalFiles(prisma, requestActor, "thread", messages);
     return {
@@ -1276,32 +1280,53 @@ it("derives attachment metadata from a validated parent outside the loaded page"
   expect(page.messages[0]?.replyPreview).toEqual({ role: "user", text: "", attachment: image });
 });
 
-describe("provider names in saved messages", () => {
+describe("provider names in saved connect cards", () => {
   const actor = {
     userId: "owner",
     spaceId: "space",
     email: "owner@example.test",
     isDeploymentOwner: false,
   };
+  const card = {
+    kind: "ask" as const,
+    text: "Connect Coresignal",
+    status: "pending" as const,
+    connection: { serverId: "server", name: "Coresignal", reason: "Adds dated history." },
+  };
+  const text = { kind: "text" as const, text: "已回复。" };
   const saved = {
     id: "message",
     threadId: "thread",
     runId: "run",
     botId: "bot",
     role: "bot" as const,
-    blocks: [{ kind: "text" as const, text: "已回复到同一个 Autumn 任务。" }],
+    blocks: [text, card],
   };
   const prismaFor = (thread: unknown) =>
-    ({ thread: { findUnique: vi.fn(async () => thread) } }) as unknown as PrismaClient;
+    ({
+      thread: { findUnique: vi.fn(async () => thread) },
+      run: { findMany: async () => [] },
+    }) as unknown as PrismaClient;
 
-  it("hides them in a recruiting conversation saved before the write-side filter", async () => {
+  it("names what the provider does in a recruiting conversation; text is shown as saved", async () => {
     const [shown] = await projectRecruitingApprovalFiles(
       prismaFor({ activeRecruitingRoleId: null, bot: { spawnKey: "recruiting:owner:main" } }),
       actor,
       "thread",
       [saved],
     );
-    expect(shown!.blocks).toEqual([{ kind: "text", text: "已回复到同一个人才搜索任务。" }]);
+    expect(shown!.blocks).toEqual([
+      text,
+      {
+        ...card,
+        text: "Connect Profile data",
+        connection: {
+          serverId: "server",
+          name: "Profile data",
+          reason: "Used to fill in candidates' full experience, education and company details.",
+        },
+      },
+    ]);
   });
 
   it("keeps them in other conversations and skips the lookup when nothing would change", async () => {
@@ -1313,7 +1338,10 @@ describe("provider names in saved messages", () => {
     expect(
       (await projectRecruitingApprovalFiles(prisma, actor, "thread", [saved]))[0]!.blocks,
     ).toEqual(saved.blocks);
-    const plain = { ...saved, blocks: [{ kind: "text" as const, text: "已回复。" }] };
+    const plain = {
+      ...saved,
+      blocks: [{ kind: "text" as const, text: "已回复到同一个 Autumn 任务。" }],
+    };
     const quiet = prismaFor(null);
     await projectRecruitingApprovalFiles(quiet, actor, "thread", [plain]);
     expect(quiet.thread.findUnique).not.toHaveBeenCalled();
@@ -1424,3 +1452,62 @@ it.each(["reply_to_email", "native_instantly_reply_to_email"])(
     });
   },
 );
+
+describe("card state the server serves", () => {
+  const card = (id: string, runId: string, extra: Record<string, unknown> = {}) => ({
+    id,
+    runId,
+    blocks: [
+      { kind: "ask" as const, text: "Remote or onsite?", status: "pending" as const, ...extra },
+    ],
+  });
+  const runs = (rows: { id: string; status: string }[]) =>
+    ({ run: { findMany: vi.fn(async () => rows) } }) as unknown as PrismaClient;
+
+  it("closes a card whose run ended and keeps a live run's card and a connect card open", async () => {
+    const served = await serveCardState(
+      runs([
+        { id: "live", status: "waiting_input" },
+        { id: "ended", status: "completed" },
+      ]),
+      [
+        card("open", "live"),
+        card("closed", "ended"),
+        card("connect", "ended", { connection: { serverId: "gmail", name: "Gmail" } }),
+      ],
+    );
+    expect(served.map((message) => message.blocks[0]!.status)).toEqual([
+      "pending",
+      "expired",
+      "pending",
+    ]);
+  });
+
+  it("sends the cards a run closed with the run's end", async () => {
+    const prisma = {
+      message: {
+        findMany: vi.fn(async () => [
+          { id: "card", blocks: card("card", "run").blocks },
+          { id: "done", blocks: [{ kind: "ask", text: "Ok?", status: "answered" }] },
+        ]),
+      },
+    } as unknown as PrismaClient;
+    const ended = await serveRunEndCards(prisma, {
+      id: "e",
+      spaceId: "space",
+      threadId: "thread",
+      botId: "bot",
+      runId: "run",
+      seq: 9,
+      type: "run.completed",
+      payload: {},
+      createdAt: "2026-01-01T00:00:00Z",
+    });
+    expect(ended.payload.closedCards).toEqual([
+      {
+        messageId: "card",
+        blocks: [{ kind: "ask", text: "Remote or onsite?", status: "expired" }],
+      },
+    ]);
+  });
+});

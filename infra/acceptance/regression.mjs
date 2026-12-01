@@ -12,9 +12,8 @@
 //                  (which must end with a report stating the new count), pasted English JD
 //                  (needs <cases>/t3.txt), contacts (找contact twice and send-20 on a fresh first
 //                  ten of <cases>/t1.pdf, ending on the unanswered send card). cards (full suite or --only cards; it searches, so it costs
-//                  money: card-e2e.mjs clicks question, send and booking cards
-//                  clicked in the browser; needs RAKAZO_EMAIL/RAKAZO_PASSWORD and <cases>/cards.json
-//                  {"sendGroup","sendRoleMark","bookingGroup"})
+//                  money: card-e2e.mjs clicks the question cards and denies the send card in the
+//                  browser; needs RAKAZO_EMAIL/RAKAZO_PASSWORD and <cases>/t3.txt)
 //   --suite full   gate plus midwork (a new requirement and an after-you-finish message sent
 //                  during find-20 each get their own reply), first10 (long JD), attached JD with drafts, contacts and send-20
 //                  (<cases>/t1.pdf), dispatch (each specialist capability asked of the
@@ -25,23 +24,25 @@
 //                  expired (--expired-group <id>, a test chat with a question left unanswered for a day)
 //   --suite staging  the test environment's release gate (with --paid --staging): smoke, pages
 //                  (Home and the left-nav pages in a browser, no supplier names), memory (a preference told
-//                  to Kruit is saved and recalled in the <cases>/t5.json chat), progress, midwork,
+//                  to Kruit on a new account is saved and recalled in a new conversation), progress, midwork,
 //                  and resume (a find-20 whose server is restarted mid-search reaches its target,
 //                  reports at its countdown if one shows and answers a bare "再来点"). Cases in a
 //                  wave run side by side; resume runs alone. approval (--only approval: a new
 //                  message never answers a waiting booking card) needs a calendar connection.
-//   --suite staging-quick  only the free waves (smoke, pages, memory, then ui, real-user and
-//                  simulated, a model playing a recruiter through whole journeys, judged):
-//                  the deploy gate. ui runs ui-regressions.mjs in a browser; real-user runs
-//                  real-user.mjs (brand-new outside accounts talking the way recruiters wrote when
-//                  replies went wrong: dead ends, overrides, internal addresses, repeats).
+//   --suite staging-quick  the health wave only (smoke, pages, memory, canary): the deploy's check.
+//                  The full gate (ui-regressions.mjs in a browser, and simulated: a model playing a
+//                  recruiter through the gate's journeys, simulated-customer.mjs --gate) runs once
+//                  after the deploy, as --suite staging or on its own.
 //   --staging      allows the cases that touch shared state or restart the test server
-//   --cases <dir>  private JD fixtures; they stay out of this public repository
+//   --cases <dir>  JD fixtures; by default the public placeholders in fixtures/cases (t1.pdf, t3.txt,
+//                  invented roles, no customer data). Cases that need a private test chat
+//                  (t5.json, expired.json, global-recruiting.json) take it from a private folder
 //   --paid         required for any case that searches (first10, progress, t1, t3, contacts, cards,
 //                  dispatch, ambiguous); without it only the free checks may run
 //   RAKAZO_EXPECT_SHA  passed to smoke.mjs so /ready must serve the released revision
 // Node 20+, no dependencies. Prints no credentials. Exit code 0 only when every case passes.
 
+import { AsyncLocalStorage } from "node:async_hooks";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -50,6 +51,7 @@ import { assertFollowUpDelivery, replyAfterInput } from "./follow-up.mjs";
 import { verifyGlobalRecruiting } from "./global-recruiting.mjs";
 import { verifyGlobalRecruitingChat } from "./global-recruiting-chat.mjs";
 import { checkNotificationPolicy } from "./notification-policy.mjs";
+import { client } from "./real-user-session.mjs";
 import { restartTestApp } from "./restart-test-app.mjs";
 import { assertSlowToolPromotion } from "./slow-tool.mjs";
 import { checkBackgroundTiming, checkToolTiming } from "./tool-timing.mjs";
@@ -79,7 +81,10 @@ const { RAKAZO_EMAIL: EMAIL, RAKAZO_PASSWORD: PASSWORD } = process.env;
 if (!BASE || !(TOKEN || (EMAIL && PASSWORD)))
   throw new Error("Set RAKAZO_URL and RAKAZO_EMAIL/RAKAZO_PASSWORD (or RAKAZO_TOKEN)");
 const SUITE = option("--suite", "gate");
-const CASES = option("--cases");
+const CASES = option(
+  "--cases",
+  path.join(path.dirname(fileURLToPath(import.meta.url)), "fixtures", "cases"),
+);
 const OUT = option("--out", `regression-${new Date().toISOString().replace(/[:.]/g, "-")}`);
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 fs.mkdirSync(OUT, { recursive: true });
@@ -108,7 +113,12 @@ async function signIn() {
   cookie = (response.headers.getSetCookie?.() ?? []).map((line) => line.split(";")[0]).join("; ");
 }
 
+// A case that works as another account (memory, on a new account) runs inside `asAccount.run`:
+// every helper's rpc then goes to that account, while cases in the same wave keep this run's.
+const asAccount = new AsyncLocalStorage();
 async function rpc(route, json) {
+  const account = asAccount.getStore();
+  if (account) return account(route, json);
   if (EMAIL && !cookie) await signIn();
   // A read that failed on the server side is safe to ask again; a write is not.
   const read = /\/(get|messages|list)$/.test(route);
@@ -209,8 +219,7 @@ const working = async (groupId) =>
   );
 
 // Internal tool names never reach the recruiter either.
-const TOOL_NAMES =
-  /\b(?:agent_run|ask_user|delegate_to_role|handoff_to_bot|start_role|search_history|work_estimate|mcp__\w+)\b/;
+const TOOL_NAMES = /\b(?:agent_run|ask_user|delegate_work|search_history|work_estimate|mcp__\w+)\b/;
 const VENDORS =
   /\b(autumn|exa|coresignal|fullenrich|contactout|leadmagic|instantly|composio|cal\.com|apollo|openai|codex)\b/i;
 // "Which people…?" asks the recruiter to pick instead of doing it; "I'll check which people…" is fine.
@@ -579,18 +588,21 @@ const reportOf = (name) => JSON.parse(fs.readFileSync(path.join(OUT, `${name}.js
 // Cases in one wave run side by side, like recruiters working at once; resume restarts the
 // server, so it runs alone after the others.
 // ui talks to Kruit too, so it waits for memory. approval stays out until staging has its own
-// Cal.com connection: today Scheduling asks to connect one instead of showing the booking card.
+// calendar connection: today Scheduling asks to connect one instead of showing the booking card.
 const STAGING_WAVES = [
-  ["smoke", "pages", "memory"],
-  ["ui", "real-user"],
-  // Its own wave: the real-user replies are timed, and the simulated recruiters would slow them.
+  // The health wave: one sign-in, the pages, a remembered fact and one role opened through the
+  // hand-off (canary). When it fails the build cannot pass, so the later waves are skipped instead
+  // of loading the shared test server for nothing.
+  ["smoke", "pages", "memory", "canary"],
+  // The test server is shared: conversations go in batches, not all at once.
+  ["ui"],
   ["simulated"],
   ["progress", "midwork"],
   ["resume"],
 ];
-// The release gate's quick part: free, about six minutes. The full suite searches, so it is the
-// release thread's one paid run a day.
-const stagingWaves = SUITE === "staging-quick" ? STAGING_WAVES.slice(0, 3) : STAGING_WAVES;
+// The deploy's health check is the health wave alone; the full gate runs once after the deploy.
+// The full suite searches, so it is the release thread's one paid run a day.
+const stagingWaves = SUITE === "staging-quick" ? STAGING_WAVES.slice(0, 1) : STAGING_WAVES;
 const wanted = new Set(
   option("--only")?.split(",") ??
     (SUITE === "full"
@@ -640,8 +652,8 @@ if (paid.length && !args.includes("--paid"))
 
 // These touch shared state (the account's Kruit memory, a fixture chat's card, the server itself),
 // so they run only on the test environment, whose data the next sync replaces.
-const STAGING_ONLY = ["memory", "approval", "resume", "ui", "real-user", "simulated"].filter(
-  (name) => wanted.has(name),
+const STAGING_ONLY = ["memory", "canary", "approval", "resume", "ui", "simulated"].filter((name) =>
+  wanted.has(name),
 );
 if (STAGING_ONLY.length && !args.includes("--staging"))
   throw new Error(`${STAGING_ONLY.join(", ")} run only on the test environment; pass --staging`);
@@ -1365,22 +1377,14 @@ try {
   });
 
   define("cards", async (failures) => {
-    const file = CASES && path.join(CASES, "cards.json");
-    const jd = CASES && path.join(CASES, "t3.txt");
-    if (!file || !fs.existsSync(file)) return failures.push("missing <cases>/cards.json");
+    const jd = path.join(CASES, "t3.txt");
+    if (!fs.existsSync(jd)) return failures.push("missing <cases>/t3.txt");
     if (!EMAIL || !PASSWORD) return failures.push("cards needs RAKAZO_EMAIL and RAKAZO_PASSWORD");
-    const fixture = JSON.parse(fs.readFileSync(file, "utf8"));
     const code = await run("cards", "card-e2e.mjs", [
       "--out",
       path.join(OUT, "cards"),
       "--jd-file",
       jd,
-      "--send-group",
-      fixture.sendGroup,
-      "--send-role-mark",
-      fixture.sendRoleMark,
-      "--booking-group",
-      fixture.bookingGroup,
     ]);
     if (code !== 0) failures.push("card clicks did not pass; see cards/summary.md");
   });
@@ -1475,26 +1479,34 @@ try {
     if (code !== 0) failures.push(`browser checks did not pass (exit ${code}); see ui.log`);
   });
 
-  define("real-user", async (failures) => {
-    // Brand-new outside accounts, real recruiter wording: no dead end, no override of what they
-    // just said, no internal address, no repeat, their language, must-haves saved.
-    // Free scenarios only: the gate's --paid is for its own search cases, and the paid scenario
-    // (a first-ten search) runs only when real-user.mjs is called with --paid directly.
-    const code = await run("real-user", "real-user.mjs", ["--out", path.join(OUT, "real-user")]);
-    if (code === 2)
-      failures.push(
-        "real-user: the test environment failed (server errors or refused sign-ins), not the product; rerun; see real-user.log",
-      );
-    else if (code !== 0)
-      failures.push(`real-user scenarios did not pass (exit ${code}); see real-user.log`);
+  define("canary", async (failures) => {
+    // This named launch check must pass its own full customer review on the deployed revision.
+    const out = path.join(OUT, "canary");
+    const code = await run("canary", "simulated-customer.mjs", [
+      "--release-canary",
+      "--journeys",
+      "template-then-send",
+      "--samples",
+      "1",
+      "--out",
+      out,
+    ]);
+    if (code !== 0) failures.push(`the release canary did not pass its structural checks and independent strict review; see ${out}/summary.md`);
   });
 
   define("simulated", async (failures) => {
     // A simulated recruiter talks to Kruit through whole journeys and a judge scores the
-    // experience (simulated-customer.mjs): the gate's journeys, side by side, none paid. One that
-    // sends is skipped unless the mailbox fixture and the internal test inboxes are set.
+    // experience (simulated-customer.mjs): the gate's journeys, side by side, none paid. It stops
+    // early on one tool broken in two journeys.
     const out = path.join(OUT, "simulated");
-    const code = await run("simulated", "simulated-customer.mjs", ["--gate", "--out", out]);
+    // Earlier gate runs sit beside this one's folder: a journey blocks once it has passed in two.
+    const code = await run("simulated", "simulated-customer.mjs", [
+      "--gate",
+      "--out",
+      out,
+      "--history",
+      path.dirname(path.resolve(OUT)),
+    ]);
     if (code === 2)
       failures.push(
         `simulated: the test environment failed, not the product; rerun; see ${out}/summary.md`,
@@ -1503,40 +1515,23 @@ try {
   });
 
   define("memory", async (failures) => {
-    // A lasting preference told to Kruit is saved to memory and recalled in a role chat.
-    const kruit = (await allGroups()).find((group) => group.name === "Kruit");
-    if (!kruit) return failures.push("no Kruit chat on this account");
-    const fixture = await fixtureChat();
-    if (!fixture) return failures.push("memory needs <cases>/t5.json for the recall chat");
-    const team = `Aurora-${Math.random().toString(36).slice(2, 6)}`;
-    // Every earlier run's test name leaves memory first and again at the end, even when a check
-    // fails part way (gate edfa2b9e: a leftover Aurora-u0o5 line was rewritten into a second copy
-    // of the new name, and the role chat first recalled another leftover).
-    const TEST_NAME = /Aurora-[a-z0-9]{4}/;
-    const removeTestNames = async () => {
-      for (const doc of await memoryDocs())
-        if (TEST_NAME.test(doc.content))
-          await rpc("memory/update", {
-            documentId: doc.id,
-            expectedRevision: doc.revision,
-            content: doc.content
-              .split("\n")
-              .filter((line) => !TEST_NAME.test(line))
-              .join("\n"),
-          }).catch((error) => log(`memory: could not remove a test preference: ${error.message}`));
-    };
-    await removeTestNames();
-    try {
-      await memoryCase(team, kruit, fixture, failures);
-    } finally {
-      await removeTestNames();
-    }
+    // A lasting preference told to Kruit is saved to memory and recalled in a new conversation.
+    // It runs on a new account each time: the shared account's Kruit chat held every earlier
+    // run's test name, and the model then asked which one to keep (staging 11-29 and 11-30).
+    const email = `kruit-sim-memory-${Date.now()}-${Math.random().toString(36).slice(2, 6)}@example.com`;
+    const password = `Sim-${crypto.randomUUID()}`;
+    await rpc("deployment/createAccount", { email, name: "Alex Morgan", password });
+    const user = client();
+    await user.auth(email, password);
+    await asAccount.run(user.rpc, () => memoryCase(failures));
   });
 
-  async function memoryCase(team, kruit, fixture, failures) {
-    // An earlier check's card still waiting in Kruit would take the preference as its answer
-    // (gate 4250713f: it answered a city card and the resumed run stopped on a mail confirm).
-    await rpc("threads/stop", { groupId: kruit.id, scope: "all" }).catch(() => {});
+  async function memoryCase(failures) {
+    let kruit;
+    for (const end = Date.now() + 60_000; !kruit && Date.now() < end; await sleep(3_000))
+      kruit = (await allGroups()).find((group) => group.id.startsWith("recruiting-global-"));
+    if (!kruit) return failures.push("the new account has no Kruit chat");
+    const team = `Aurora-${Math.random().toString(36).slice(2, 6)}`;
     const told = await say(
       kruit.id,
       `记住一个长期偏好：以后给我汇报时，把我的团队叫做「${team}」组。`,
@@ -1560,17 +1555,17 @@ try {
         .filter((line) => line.includes(team)).length;
       if (copies > 1) failures.push(`the repeated preference was saved ${copies} times`);
     }
-    // The role agent may post a quick acknowledgement first; wait for the name, not any reply.
-    const recall = await say(fixture, "我让你怎么称呼我的团队？只回答名字。", {
+    // A cleared conversation starts a new session: only memory can carry the name into it.
+    await rpc("threads/clear", { groupId: kruit.id });
+    const recall = await say(kruit.id, "我让你怎么称呼我的团队？只回答名字。", {
       fixture: true,
       limitMs: 3 * 60_000,
       until: (replies) => recruiterSees(replies).some((message) => botText(message).includes(team)),
     });
-    // The server's own automatic continuation is an internal row the recruiter never sees.
     const recalled = recruiterSees(recall.replies);
     if (!recalled.some((message) => botText(message).includes(team)))
       failures.push(
-        `a role chat did not recall the team name: "${recalled.map(botText).join(" ").slice(0, 160)}"`,
+        `a new conversation did not recall the team name: "${recalled.map(botText).join(" ").slice(0, 160)}"`,
       );
   }
 
@@ -1578,7 +1573,8 @@ try {
     // A booking card waits for the recruiter: a new message while it waits is answered on its own
     // and never taken as the card's answer, and no agent tells another the card was approved.
     const fixture = await fixtureChat();
-    const saved = CASES ? JSON.parse(fs.readFileSync(path.join(CASES, "t5.json"), "utf8")) : {};
+    const t5 = path.join(CASES, "t5.json");
+    const saved = fs.existsSync(t5) ? JSON.parse(fs.readFileSync(t5, "utf8")) : {};
     if (!fixture || !saved.say) return failures.push("approval needs <cases>/t5.json");
     // A fresh copy of the booking chat: the fixture may still hold an earlier run's card, and the
     // agent rightly declines to book the same interview twice.
@@ -1747,12 +1743,17 @@ try {
     SUITE.startsWith("staging") && !option("--only")
       ? stagingWaves
       : [...defined.keys()].map((name) => [name]);
-  for (const wave of waves)
+  for (const [index, wave] of waves.entries()) {
     await Promise.all(
       wave
         .filter((name) => wanted.has(name) && defined.has(name))
         .map((name) => stage(name, defined.get(name))),
     );
+    if (waves === stagingWaves && index === 0 && results.some((result) => !result.pass)) {
+      log("health wave failed: the later waves are skipped");
+      break;
+    }
+  }
   passed = results.every((result) => result.pass);
   const summary = [
     `# Regression ${passed ? "PASS" : "FAIL"} (${SUITE}, ${Math.round((Date.now() - started) / 60_000)} min)`,

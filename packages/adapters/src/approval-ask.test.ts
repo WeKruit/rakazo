@@ -326,91 +326,6 @@ describe("buildApprovalAskBlock", () => {
     expect(block.actions?.map((action) => action.id)).toEqual(["allow", "always", "deny"]);
   });
 
-  it.each(["recruiting_feedback", "remember", "save_memory", "save_shared_memory"])(
-    "shows the exact recruiting preference and scope for %s without internal routing fields",
-    (tool) => {
-      const content = `Keep facts, inference and missing evidence separate.\n${"Exact preference. ".repeat(260)}token-secret`;
-      const preference = {
-        target: "preference",
-        operation: "add",
-        scope: tool === "remember" ? "bot" : "user",
-        path: "recruiting/preferences.md",
-        expectedRevision: 7,
-        content,
-        intent: { basis: "direct", quote: "Remember this preference." },
-        sourceRefs: [
-          {
-            id: "source-reference",
-            kind: "recruiter_verified",
-            anchor: { kind: "message", messageId: "source-message", locator: "text:0" },
-            readState: "read",
-            readAt: "2026-01-01T00:00:00.000Z",
-          },
-        ],
-      };
-      const args =
-        tool === "recruiting_feedback"
-          ? preference
-          : {
-              path: preference.path,
-              expectedRevision: preference.expectedRevision,
-              content: `Other existing preferences.\n\n${content}`,
-              recruitingFeedback: preference,
-            };
-      const block = buildApprovalAskBlock("original-effect", tool, args, ["token-secret"], {
-        oneTimeOnly: tool === "recruiting_feedback",
-      });
-
-      expect(block.text).toBe("Review before saving a recruiting preference");
-      expect(block.detail).toBe(
-        `Applies to: ${preference.scope === "user" ? "your bots in this space" : "this bot"}\n\nPreference:\n${content.replace("token-secret", "[redacted]")}`,
-      );
-      expect(block.approvalEffectId).toBe("original-effect");
-      expect(block.actions).toEqual([
-        { id: "allow", label: "Allow once" },
-        ...(tool === "recruiting_feedback"
-          ? []
-          : [{ id: "always", label: "Always allow this tool" }]),
-        { id: "deny", label: "Deny" },
-      ]);
-      expect(block.detail).not.toMatch(
-        /source-message|preferences\.md|expectedRevision|sourceRefs|basis/,
-      );
-      expect(preference.content).toBe(content);
-    },
-  );
-
-  it.each(["replace", "revoke"] as const)(
-    "shows the exact preference being changed for %s",
-    (operation) => {
-      const block = buildApprovalAskBlock(
-        "preference-effect",
-        "recruiting_feedback",
-        {
-          target: "preference",
-          operation,
-          scope: "bot",
-          path: "preferences.md",
-          expectedRevision: 2,
-          anchor: { start: 11, end: 35, quote: "Keep this exact wording. " },
-          ...(operation === "replace" ? { content: "Use the replacement\nexactly. 😀" } : {}),
-          intent: { basis: "direct", quote: "Change my preference." },
-          sourceRefs: [],
-        },
-        [],
-      );
-
-      expect(block.text).toBe(
-        `Review before ${operation === "replace" ? "updating" : "removing"} a recruiting preference`,
-      );
-      expect(block.detail).toBe(
-        `Applies to: this bot\n\nCurrent preference:\nKeep this exact wording. ${operation === "replace" ? "\n\nNew preference:\nUse the replacement\nexactly. 😀" : ""}`,
-      );
-      expect(block.approvalEffectId).toBe("preference-effect");
-      expect(block.actions?.map((action) => action.id)).toEqual(["allow", "always", "deny"]);
-    },
-  );
-
   it.each([
     ["mcp__autumn__research", "Review before Autumn: Research"],
     ["gmail_send_email", "Confirm sending email"],
@@ -519,7 +434,9 @@ describe("buildApprovalAskBlock", () => {
             name: "Ada Lovelace",
             email: "ada@example.test",
             firstEmail: { subject: "Founding role", body: "<p>Hi Ada</p>" },
-            followUps: [{ after: "3 days after the email before", subject: "", body: "<p>Ada?</p>" }],
+            followUps: [
+              { after: "3 days after the email before", subject: "", body: "<p>Ada?</p>" },
+            ],
           },
         ],
         recipientCount: 1,
@@ -606,34 +523,6 @@ describe("buildApprovalAskBlock", () => {
     ]);
   });
 
-  it("shows an interview booking as who, when and what, without the calendar's name or ids", () => {
-    const block = buildApprovalAskBlock(
-      "booking-effect",
-      "mcp__cal-com__create_booking",
-      {
-        eventTypeId: 5852837,
-        start: "2026-10-30T19:00:00Z",
-        attendee: { name: "Ada Test", email: "ada@example.test", timeZone: "America/Chicago" },
-        bookingFieldsResponses: { title: "Interview – Front Desk Supervisor" },
-        location: { type: "integration", integration: "cal-video" },
-      },
-      [],
-      { oneTimeOnly: true },
-    );
-    expect(block.text).toBe("Confirm interview booking → Ada Test");
-    expect(block.detail).toBe(
-      [
-        "Candidate: Ada Test <ada@example.test>",
-        "When: Fri, Oct 30, 2026, 2:00 PM CDT (America/Chicago)",
-        "Title: Interview – Front Desk Supervisor",
-        "Meeting: Video call",
-        "",
-        "The candidate gets a calendar invitation once you confirm.",
-      ].join("\n"),
-    );
-    expect(`${block.text}\n${block.detail}`).not.toMatch(/cal-com|Cal-com|5852837/);
-  });
-
   it("shows a connected calendar's event as an interview booking, without the app's name", () => {
     const block = buildApprovalAskBlock(
       "event-effect",
@@ -656,7 +545,7 @@ describe("buildApprovalAskBlock", () => {
         "Length: 30 min",
         "Title: Interview – Front Desk Supervisor",
         "",
-        "Every guest gets a calendar invitation once you confirm.",
+        "Use the calendar’s default guest notification setting.",
       ].join("\n"),
     );
     expect(`${block.text}\n${block.detail}`).not.toMatch(/google|Google|primary/);
@@ -706,7 +595,7 @@ describe("buildApprovalAskBlock", () => {
         "Title: Ethan Park · Senior Data Engineer",
         "Already busy then: Tue, Dec 1, 2026, 2:15 PM CST (America/Chicago) – Tue, Dec 1, 2026, 3:00 PM CST (America/Chicago)",
         "",
-        "Every guest gets a calendar invitation once you confirm.",
+        "Use the calendar’s default guest notification setting.",
       ].join("\n"),
     );
   });
@@ -736,6 +625,7 @@ describe("buildApprovalAskBlock", () => {
       "mcp__google-calendar__update_event",
       {
         eventId: "event-1",
+        notificationLevel: "ALL",
         startTime: "2026-12-02T20:00:00Z",
         endTime: "2026-12-02T20:30:00Z",
         removedAttendeeEmails: ["priya@client.example.test"],
@@ -753,8 +643,9 @@ describe("buildApprovalAskBlock", () => {
         calendarConflicts: [],
       },
       [],
-      { oneTimeOnly: true },
+      { oneTimeOnly: true, emailSend: true },
     );
+    expect(block.actions?.[0]).toMatchObject({ id: "allow", label: "Confirm calendar change" });
     expect(block.text).toBe("Confirm interview change → Ethan Park");
     expect(block.detail).toBe(
       [
@@ -767,7 +658,7 @@ describe("buildApprovalAskBlock", () => {
         "Title: Interview",
         "Your calendar is free then.",
         "",
-        "Every guest gets the change once you confirm.",
+        "Ask the calendar to notify all guests.",
       ].join("\n"),
     );
   });
@@ -778,6 +669,7 @@ describe("buildApprovalAskBlock", () => {
       "mcp__google-calendar__delete_event",
       {
         eventId: "event-1",
+        notificationLevel: "EXTERNAL_ONLY",
         originalEvent: {
           summary: "Interview",
           start: "2026-12-01T20:00:00.000Z",
@@ -795,59 +687,9 @@ describe("buildApprovalAskBlock", () => {
         "Cancel: Interview, Tue, Dec 1, 2026, 2:00 PM CST (America/Chicago)",
         "Guests: Ethan Park <ethan@candidate.example.test>",
         "",
-        "Every guest is told it is cancelled once you confirm.",
+        "Ask the calendar to notify external guests only.",
       ].join("\n"),
     );
-  });
-
-  it("shows an interview change as who, from and to, then the original booking", () => {
-    const originalBooking = {
-      uid: "booking-uid",
-      eventTypeId: 5852837,
-      start: "2026-10-30T19:00:00.000Z",
-      end: "2026-10-30T19:30:00.000Z",
-      status: "accepted",
-      attendees: [{ name: "Ada Test", email: "ada@example.test", timeZone: "America/Chicago" }],
-      hosts: [{ name: "Host" }],
-    };
-    const block = buildApprovalAskBlock(
-      "change-effect",
-      "mcp__cal-com__reschedule_booking",
-      {
-        bookingUid: "booking-uid",
-        start: "2026-11-02T20:00:00Z",
-        reschedulingReason: "Recruiter asked",
-        originalBooking,
-      },
-      [],
-      { oneTimeOnly: true },
-    );
-    expect(block.text).toBe("Confirm interview change → Ada Test");
-    expect(block.detail).toBe(
-      [
-        "Candidate: Ada Test <ada@example.test>",
-        "From: Fri, Oct 30, 2026, 2:00 PM CDT (America/Chicago)",
-        "To: Mon, Nov 2, 2026, 2:00 PM CST (America/Chicago)",
-        "Reason: Recruiter asked",
-        "",
-        "The candidate gets the new time once you confirm.",
-        "",
-        "Original booking:",
-        JSON.stringify(originalBooking, null, 2),
-      ].join("\n"),
-    );
-    const cancel = buildApprovalAskBlock(
-      "cancel-effect",
-      "mcp__cal-com__cancel_booking",
-      { bookingUid: "booking-uid", originalBooking },
-      [],
-      { oneTimeOnly: true },
-    );
-    expect(cancel.text).toBe("Confirm interview cancellation → Ada Test");
-    expect(cancel.detail?.split("\n").slice(0, 2)).toEqual([
-      "Candidate: Ada Test <ada@example.test>",
-      "Cancel: Fri, Oct 30, 2026, 2:00 PM CDT (America/Chicago)",
-    ]);
   });
 
   it("never names the mail server on a remote reply_to_email card", () => {
@@ -960,77 +802,6 @@ describe("buildApprovalAskBlock", () => {
     if (block.kind !== "ask") throw new Error("expected ask block");
     expect(block.detail?.startsWith("Sends email outside the draft-only task.")).toBe(true);
     expect(block.detail).toContain("to: person@example.test");
-  });
-
-  it.each(["remember", "save_shared_memory"])(
-    "shows the complete native memory document and actual scope for %s",
-    (tool) => {
-      const shared = tool === "save_shared_memory";
-      const content = `${shared ? "x".repeat(3_950) : "Exact memory 😀.\n".repeat(350)}\nComplete ending 😀 token-secret`;
-      const args = {
-        path: " notes/working-preferences.md ",
-        content,
-        expectedRevision: 1,
-        context: { task: "unrelated-metadata", apiKey: "private-key" },
-      };
-      const block = buildApprovalAskBlock("effect-memory", tool, args, ["token-secret"], {
-        reviewReason: "Review this complete replacement.",
-        oneTimeOnly: shared,
-      });
-
-      expect(block.text).toBe(`Review before saving ${shared ? "shared" : "private"} memory`);
-      expect(block.detail).toBe(
-        `Review this complete replacement.\n\nMemory note: notes/working-preferences.md\n\nApplies to: ${shared ? "your bots in this space" : "this bot"}\n\nContent:\n${content.replace("token-secret", "[redacted]")}`,
-      );
-      expect(block.detail!.length).toBeGreaterThan(4_000);
-      expect(block.detail).not.toMatch(
-        /expectedRevision|unrelated-metadata|private-key|token-secret/,
-      );
-      expect(block.approvalEffectId).toBe("effect-memory");
-      expect(block.status).toBe("pending");
-      expect(block.actions).toEqual([
-        { id: "allow", label: "Allow once" },
-        ...(shared ? [] : [{ id: "always", label: "Always allow this tool" }]),
-        { id: "deny", label: "Deny" },
-      ]);
-      expect(args.content).toBe(content);
-      expect(args.context.apiKey).toBe("private-key");
-    },
-  );
-
-  it("shows the find and replace text for a memory edit", () => {
-    const block = buildApprovalAskBlock(
-      "effect-memory",
-      "remember",
-      { edit: { find: "Mondays", replace: "Tuesdays" }, expectedRevision: 2 },
-      [],
-    );
-    expect(block.detail).toBe(
-      "Memory note: MEMORY.md\n\nApplies to: this bot\n\nReplace:\nMondays\n\nWith:\nTuesdays",
-    );
-  });
-
-  it("shows the native default document for a private memory write", () => {
-    const block = buildApprovalAskBlock(
-      "effect-memory",
-      "remember",
-      { content: "Keep my working note.", expectedRevision: 0 },
-      [],
-    );
-    expect(block.detail).toBe(
-      "Memory note: MEMORY.md\n\nApplies to: this bot\n\nContent:\nKeep my working note.",
-    );
-  });
-
-  it.each([
-    ["remember", { path: "", content: "Keep this.", expectedRevision: 0 }],
-    ["remember", { path: "note.md", content: "Keep this." }],
-    ["save_shared_memory", { path: "note.md", content: "x".repeat(4_001), expectedRevision: 0 }],
-    ["save_memory", { content: "A semantic fact." }],
-  ])("keeps generic details for unrecognized or invalid %s arguments", (tool, args) => {
-    const block = buildApprovalAskBlock("effect-memory", tool, args, []);
-    expect(block.detail).not.toContain("Memory note:");
-    expect(block.detail).toContain("content:");
   });
 
   it("uses a one-time create or cancel choice for a new security boundary", () => {

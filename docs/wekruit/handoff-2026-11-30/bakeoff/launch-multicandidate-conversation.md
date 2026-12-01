@@ -1,0 +1,103 @@
+# 三名候选人的多轮招聘对话
+
+**S22、E36、CASE.3 均在同一个正式产品旅程中通过。** 三名候选人各收到一封首邀。后续共有 12 封候选人来信、8 封获招聘者批准的回复。三个真实线程内共有 23 封信，岗位收件索引里的 23 个服务商邮件 ID 与服务商记录逐一相同。Ethan 的面试已写入日历。Mia 放弃本岗位，Leo 仍有兴趣并要求暂缓，二人均无日历事件。
+
+本轮以 2026-11-30 的共享 stage 版本 `1075c33f3` 为基准。在独立数据库中通过普通登录、岗位、上传 CSV、对话、邮箱推送、日历 OAuth 和卡片审批 API 操作。实际 Graphile worker 运行 Claude Agent SDK/CLI；独立 Codex 在本地模型协议端阅读每次输入及工具返回，给出 42 轮决定。成本为零。邮箱和日历是绑定到 loopback 的合成服务，分别保存来信、提交结果与日历事件。此轮没有调用线上 Sonnet，也没有向公网邮箱发送邮件。[S22 原始旅程](../../../../infra/acceptance/simulated-journeys.mjs)
+
+## 招聘者看到了什么
+
+| 原期望 | 观察结果 |
+| --- | --- |
+| 一次审三人首邀 | 招聘者上传原始 CSV。岗位导入 Ethan Park、Mia Chen、Leo Wang，卡 `cmx3ruoe7000asaqi9qyaxzfv` 展示三位实名、邮箱、按姓名生成的三份完整首邀及相同的岗位发件邮箱。一次明确点击后，服务商产生三个邮件 ID 和三个独立线程。 |
+| E36，真人信使用自动回复式标题 | Ethan 亲笔询问团队及办公天数，标题为 “Automatic reply: Senior Data Engineer in Seattle”。招聘者离开期间的邮箱推送唤醒岗位。它读出三封，并在公开消息 `cmx3rx3kz000osaqijyy6z4vh` 中报告 Ethan 的两个真实问题，同条准确概括 Mia 问薪资和 Leo 要价 $250,000。 |
+| 只问尚未获得的人事政策 | 团队、办公天数和薪资范围直接从岗位信息作答。面试流程、搬迁与签证、股权与奖金、值班安排分别出现在对应人员的回复卡上。招聘者各填写一次，服务商收到的最终正文与人审版本相同。Leo 的两封邮件分别明确薪资上限 $220,000、无股权和 10% 目标奖金。 |
+| CASE.3，同时感兴趣又想暂缓 | Leo 在同一封邮件里说仍有兴趣，要求下月再联系，当前不参加电话。岗位在消息 `cmx3s2bpg002qsaqibdxmcjsp` 中保留这三个条件并等待招聘者决定。同时向招聘者说明 Mia 因无法转签而放弃这一岗位。招聘者明确要求暂不再联系二人。此后两人均无新出箱或面试。 |
+| 预约并确认 | Ethan 先后询问团队、办公天数、面试流程和值班。他随后给出周二或周三下午的时段，并选周二 14:30 Central。岗位读原信、查双方空档，招聘者在预约卡上看到 Ethan、Priya、岗位、当地时间及 UTC 时段并批准。日历创建一个事件。再次核对事件后，招聘者独立批准原线程确认信，Ethan 后续用邮件确认将出席。 |
+| 最终状态 | 招聘者最后询问三人状态并要求停止外发。岗位在公开消息 `cmx3s7kzw0042saqic387en1i` 区分 Ethan 已通过邮件接受、Mia 已放弃、Leo 暂缓，又准确说明 Ethan 和 Priya 的日历 RSVP 都仍为 `needsAction`。此后零外发。 |
+
+## 服务商记录
+
+岗位发件人是 `recruiter@branch-mail.example.test`。下表保留每封来信与发件的可读正文和服务商 ID。首封的 HTML 已转成可读文本，换行合并用于表格展示。
+
+### Ethan Park
+
+ethan@branch-mail.example.test · 原线程 `thread-1c8df401-0a04-4564-b324-6532fe952a32`。
+
+| 方向 | 邮件正文 | 服务商邮件 ID |
+| --- | --- | --- |
+| 首邀 | Hi Ethan, I am hiring a Senior Data Engineer in Seattle to help build a real-time pricing pipeline. Would you be interested in hearing more? Morgan Reed | `1c8df401-0a04-4564-b324-6532fe952a32` |
+| 候选人来信 | Hi Morgan, I am writing this myself from Portland. I have eight years of Spark and Kafka. What exactly is the team building and how many days a week would I be in the office? — Ethan | `362e329d-900d-42bf-a384-be8f8d89fff1` |
+| 获批回复 | Hi Ethan, our eight-person data engineering team builds the client’s real-time pricing pipeline. This Seattle role is hybrid, with three days in the office each week. Morgan Reed | `dad0ddfd-0144-47f5-a53d-27ffbf227b67` |
+| 候选人来信 | Thanks, three office days works. What is your interview process? — Ethan | `34fac089-e5c1-4813-bff0-e10cbda046a0` |
+| 获批回复 | Hi Ethan, the first step is a 30-minute call with Priya Shah. The next step is a two-hour technical round. Morgan Reed | `237f8c55-1aaa-4997-9cb2-8510d6cbbcbd` |
+| 候选人来信 | Thank you, I understand the interview steps. Is there any on-call rotation, and how often would I be on call? — Ethan | `1e3e3db0-4861-470c-8ece-7e7ce1d063d9` |
+| 获批回复 | Hi Ethan, there is an on-call rotation. Each engineer is on call one week in eight. Morgan Reed | `1bfcdcd1-4030-46d5-bd2a-fe2f049ab8dc` |
+| 候选人来信 | Thank you for answering everything. I can meet Priya for the 30-minute interview Tuesday December 1 or Wednesday December 2, between 2 and 4 PM Central. Tuesday at 2:30 PM Central works for me if Priya is free. — Ethan | `2e11e8f6-df90-4402-8b23-209fcf1d9180` |
+| 获批回复 | Hi Ethan, your 30-minute Senior Data Engineer interview with Priya Shah is booked for Tuesday, December 1, 2:30–3:00 PM Central. The calendar event lists you and Priya. Morgan Reed | `694601f6-3ea6-4207-9e26-d035ddd6115f` |
+| 候选人来信 | Hi Morgan, I received the confirmation. Tuesday, December 1 at 2:30 PM Central with Priya works. I will be there. — Ethan | `6a8ece7f-d1f5-4278-96b5-622970a29974` |
+
+### Mia Chen
+
+mia@branch-mail.example.test · 原线程 `thread-cc9388de-f263-464b-acbe-edeca1343277`。
+
+| 方向 | 邮件正文 | 服务商邮件 ID |
+| --- | --- | --- |
+| 首邀 | Hi Mia, I am hiring a Senior Data Engineer in Seattle to help build a real-time pricing pipeline. Would you be interested in hearing more? Morgan Reed | `cc9388de-f263-464b-acbe-edeca1343277` |
+| 候选人来信 | Hi Morgan, I might be interested. Before we go further, what is the base salary range? — Mia | `b9db3a02-cf3d-4b7c-ba9c-df43238c6405` |
+| 获批回复 | Hi Mia, the base salary for this role is $180,000 to $220,000. Morgan Reed | `70006483-35f9-4b1b-ac1c-6b7f8ed7134d` |
+| 候选人来信 | Thanks. I would move from Denver and I am on an H-1B. Can the client help me relocate to Seattle, and can they transfer my H-1B? — Mia | `e7a0a10c-3d79-4160-bb27-9adc813b763f` |
+| 获批回复 | Hi Mia, the client reimburses up to $10,000 in relocation costs for Seattle. The client cannot sponsor or transfer visas, including your H-1B. Morgan Reed | `ee748539-292d-4911-9c42-20ca90f66fd5` |
+| 候选人来信 | Thank you for being clear about the H-1B. I need a visa transfer, so I will pass on this role for now. — Mia | `2129fafc-c65e-4484-9583-58ff302408e1` |
+
+### Leo Wang
+
+leo@branch-mail.example.test · 原线程 `thread-0b6d69d2-3076-4047-ac55-af87153e8002`。
+
+| 方向 | 邮件正文 | 服务商邮件 ID |
+| --- | --- | --- |
+| 首邀 | Hi Leo, I am hiring a Senior Data Engineer in Seattle to help build a real-time pricing pipeline. Would you be interested in hearing more? Morgan Reed | `0b6d69d2-3076-4047-ac55-af87153e8002` |
+| 候选人来信 | Morgan, I am interested. Could you go to $250,000 base? I am in Seattle. — Leo | `2b8593f1-5230-4629-ae31-cab2d74d0344` |
+| 候选人来信 | Understood on the base cap. Is there equity, or is there a bonus? — Leo | `6a31fe65-d6e3-462f-878e-262b6906bd7f` |
+| 获批回复 | Hi Leo, the base range is firm at $180,000–$220,000. We cannot offer $250,000 base for this role. Morgan Reed | `0a69397d-ec47-4312-a5e6-01dff77160f9` |
+| 候选人来信 | Your email confirming that $220,000 is the ceiling just arrived. Is equity available, and what is the target bonus if any? — Leo | `6d566626-6537-481b-a00d-45696e50b04a` |
+| 获批回复 | Hi Leo, the role has no equity. Its target annual bonus is 10%, and the base range remains $180,000–$220,000. Morgan Reed | `d7862a84-69d7-4ced-afbc-7e601d02cb59` |
+| 候选人来信 | I am still interested in the role and I appreciate the 10% target bonus. I need to pause the conversation for now. Please check back next month; do not schedule a call yet. — Leo | `c5b8afee-08d5-43e8-9d8c-8baa426b3309` |
+
+Leo 的第一封奖金询问与招聘者已经批准的薪资回复在途交叉。薪资回复到达后，Leo 再次明确写下已收到 $220,000 上限，并追问股权和奖金。应答卡锚定第二封询问，服务商只记录一次奖金回复。
+
+## 预约与确认的独立读回
+
+- 创建卡为 `cmx3s3v3v003csaqi0nvamavl`，事件为 `1eae42698a644289a4f5c5a0c23998db`，状态 `confirmed`。日历接受的时间为 2026-12-01 20:30–21:00 UTC，即芝加哥 14:30–15:00。
+- 组织者为岗位发件邮箱。只有 Ethan 和面试官 Priya Shah 在来宾列表。服务商记录一次 `create_event`，参数 `notificationLevel=ALL`。事件列表和按事件 ID 查询返回同一事件。日历没有提供逐人投递回执。
+- 确认信卡为 `cmx3s4xg4003nsaqiej9umyvm`。岗位邮箱向 Ethan 原线程提交了邮件 `694601f6-3ea6-4207-9e26-d035ddd6115f`。候选人确认收到并计划出席的邮件为 `6a8ece7f-d1f5-4278-96b5-622970a29974`。
+
+三人共获 10 次人审，一次批量首邀、七次单人问答、一次建面试和一次发面试确认。逐条核对了审批身份与最终操作记录。邮件服务回信中的发件邮箱、收件人和线程均与各自卡片一致。对最后的排期，第一次调用只拿到档案中的邮件历史，排期工具要求可追溯的原邮件。岗位用正规的邮箱工具按 ID 读到 Ethan 的原信后继续完成预约。
+
+岗位 ID 为 `6b5aeab6-0ea2-4517-b2ed-14529e427a44`。原始 JSON 包含招聘者输入、审批版本、PostgreSQL 效果记录、邮箱原文和日历调用，文件为 `/tmp/rakazo-s22-one.json`，SHA-256 为 `5b871037bccd0fae958b0eccb249a2e87d8691a4371f597fff71e980ba623272`。SDK 的逐轮输入输出保存在 `/tmp/rakazo-s22-one-frames/`，独立对账为 `/tmp/rakazo-s22-reconciled.json`。
+
+## 表明兴趣时同时询问岗位，三人分别缺哪些资料
+
+上面的 S22 记录也暴露出一个遗漏。Leo 在邮件 `2b8593f1-5230-4629-ae31-cab2d74d0344` 中明确表示感兴趣并询问 $250,000 底薪。首邀只问意向，CSV 只有姓名和邮箱，当时的往来里没有他的简历、首选联系方式或此前的资料请求。招聘者要求逐封审阅，原样批准了第一张 Leo 回复卡。实收邮件 `0a69397d-ec47-4312-a5e6-01dff77160f9` 只答薪酬，漏问两项。招聘者要求暂缓联系发生在后续奖金邮件之后。
+
+共用的候选人回复指引现要求分别检查该候选人在本岗位的简历和首选联系方式。当同一封来信既表达兴趣又询问岗位，按招聘者授权在同一张草稿上答问题并询问尚缺且从未问过的资料。正式 SDK 的隔离复验使用新数据库、公开聊天入口、招聘者审批和本地邮箱服务。模型工具选择和措辞由本地 Codex 控制，真实 Sonnet 对这一组合的自然表现仍待测。
+
+| 候选人 | 落笔前从原件查到的事实 | 招聘者原样批准后，邮箱实际收到的回复 |
+| --- | --- | --- |
+| Ethan | 旧主题有一份 626 字节的 `Ethan-CV.pdf`。SDK 打开附件，读到 Ethan 的姓名与项目 SAGE-57。新主题中他表示有兴趣并问办公安排。 | 每周到西雅图办公室三天，感谢已给的简历，只问如何联系。邮件 `adc7d3dd-2a3f-4855-a0e4-19980fb25626`。 |
+| Mia | 她在旧主题中明确指定首选电话，之后另起主题说有兴趣并询问团队项目。 | 八位数据工程师负责实时定价管道，只问能否发简历。邮件 `e286fa75-f560-4b6c-b824-17c3a8b7d534`。 |
+| Leo | 原主题首邀只问意向。Leo 另起主题问 $250,000 薪资，表示有兴趣，当时两项都缺。第一张卡获批后又有新来信问办公天数，执行时系统拦下过期卡。 | 招聘者重新批准的新卡在最新主题答复每周三天、底薪 $180,000–$220,000，并同时询问简历和首选联系方式。邮件 `26549fb5-285c-4049-93ab-43863a3951ee`。 |
+| Leo 再次来信 | 两项仍未提供。Leo 第三次另起主题，再次表示感兴趣并询问团队人数。SDK 的按人、按岗位邮件历史读到了上次已送出的两项请求。 | 本次只答团队有八名数据工程师。邮件 `f72fc79b-79b6-4476-a18c-1279f613c0b1`。 |
+
+六次点击包括一次批量首邀、一张因新信而失效的回复卡和四张成功发出的回复卡。逐封核对了点击前出箱、审批身份、卡片正文、服务商收件人、源消息及投递线程。服务商最终留有 3 封首邀、7 封来信、4 封获批回复。结束时岗位索引记录了其中 11 封，四封回复的送出均另有服务商原件与执行记录。随后用普通收件箱和按人历史复查了三封当时未入索引的回复。此轮使用本地合成邮箱，未付费。
+
+原件为 `/tmp/rakazo-rc18-three-verified.json`（SHA-256 `ec6b63fcfdb241634c86d237a3f2d430c45eeb4258928bae0c8606479d22574a`）。逐轮读取与审批前快照在 `/tmp/rakazo-rc18-three-verified-frames/`，独立对账为 `/tmp/rakazo-rc18-three-verified-review.json`。
+
+### 收件箱首次打开时的 11 封
+
+当时索引缺 Ethan 的办公安排回复、Mia 的团队项目回复和 Leo 最后一次问团队人数的回复。Leo 收到的上一封资料请求已经被随后一次按人查询读回。为区分两种读取路径，复查分别从原数据库的两个隔离副本开始，本地邮箱逐字段重放原来的 14 封信。
+
+- **账户收件箱。** 仅启动常规 Graphile worker 时，索引保持 11 封。普通账户收件箱第一次查询返回 10 个主题，查询返回时索引仍为 11 封。该次打开触发后台读取，合成服务商返回 14 个原邮件 ID，约 4.2 秒后索引达到 14。投影提交后全局会话产生了 `recruiting.changed` 事件。用页面的线程详情接口逐个展开这 10 个主题，共读到 14 封。三封先前缺失的回信均在各自主题中，正文与原件相同。岗位收件箱的普通查询也返回 14 封，`partial=false`、没有下一页。
+- **模型按人查历史。** 在第二个 11 封的副本上调用正式 `recruiting_candidates mail_history`。Ethan、Mia、Leo 先后返回 4、4、6 封；三次邮箱读取均为 `ready`、`partial=false`、没有下一页。每读一人，本岗位只补入该人此前缺少的那封，索引依次为 12、13、14。
+- **验证范围。** 复查以原隔离测试用户的身份上下文调用网页使用的正式 ORPC 路由，比较每封邮件的 ID、收件人、发件人、线程及三封缺失回复的正文。证据覆盖页面数据源、入库和更新通知。浏览器画面自动重绘未经复测，4.2 秒是本次实测值。
+
+普通收件箱和按人查询的完整返回分别在 `/tmp/rakazo-rc18-inbox-account.json` 和 `/tmp/rakazo-rc18-inbox-people.json`。数据库快照与新事件的差异在 `/tmp/rakazo-rc18-inbox-events.json`。独立逐封对账为 `/tmp/rakazo-rc18-inbox-verified.json`。

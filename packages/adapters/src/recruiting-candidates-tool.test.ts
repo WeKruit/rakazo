@@ -154,8 +154,6 @@ describe("native saved candidate reads", () => {
     const source = {
       crmImports: [],
       providerTaskId: "provider-task",
-      taskId: null,
-      actionId: null,
       roleRevisionId: "old-revision",
       effectId: "source-effect",
       rowIndex: 0,
@@ -180,12 +178,10 @@ describe("native saved candidate reads", () => {
       hash,
       size: bytes.length,
     }));
-    const internalFamilies = vi.fn(async () => [] as Array<{ id: string }>);
     Object.assign(f.deps.prisma.artifact, { findFirst });
-    Object.assign(f.deps.prisma, { $queryRaw: internalFamilies });
     f.get.mockResolvedValue(bytes);
     db.sources.mockResolvedValue(page);
-    return { ...f, source, page, findFirst, internalFamilies };
+    return { ...f, source, page, findFirst };
   }
 
   beforeEach(() => {
@@ -706,18 +702,15 @@ describe("native saved candidate reads", () => {
     expect(f.findFirst).toHaveBeenCalledWith({
       where: { id: "original-page", spaceId: actor.spaceId, userId: actor.userId },
     });
-    expect(f.internalFamilies).toHaveBeenCalledOnce();
     expect(f.get).toHaveBeenCalledOnce();
   });
 
-  it.each(["artifact-store", "actor", "internal-family", "hash", "bytes", "row", "cursor"])(
+  it.each(["artifact-store", "actor", "hash", "bytes", "row", "cursor"])(
     "fails the native read instead of returning metadata-only evidence at the %s boundary",
     async (boundary) => {
       const f = sourceFixture();
       if (boundary === "artifact-store") f.deps.artifacts = undefined as never;
       if (boundary === "actor") f.findFirst.mockResolvedValue(null as never);
-      if (boundary === "internal-family")
-        f.internalFamilies.mockResolvedValue([{ id: "internal-context-version" }]);
       if (boundary === "hash") f.source.artifactRef.sha256 = "0".repeat(64);
       if (boundary === "bytes") f.get.mockResolvedValue(Buffer.from("changed"));
       if (boundary === "row") f.source.rowIndex = 99;
@@ -730,8 +723,7 @@ describe("native saved candidate reads", () => {
           context,
         ),
       ).rejects.toThrow("Resource not found");
-      if (["artifact-store", "actor", "internal-family"].includes(boundary))
-        expect(f.get).not.toHaveBeenCalled();
+      if (["artifact-store", "actor"].includes(boundary)) expect(f.get).not.toHaveBeenCalled();
     },
   );
 
@@ -844,7 +836,6 @@ describe("native saved candidate reads", () => {
   );
 });
 
-const readerTrusted = { ...trusted, leaseOwner: "worker", leaseFence: 3 };
 const material = {
   url: "https://example.test/profile",
   title: "Profile",
@@ -870,7 +861,7 @@ describe("native recruiting web material", () => {
 
   it("retains actual text and truncation in canonical bytes and returns native source receipt", async () => {
     const f = fixture();
-    const result = await retainRecruitingWebMaterial(f.deps, readerTrusted, material, context);
+    const result = await retainRecruitingWebMaterial(f.deps, trusted, material, context);
     const upload = f.put.mock.calls[0]![0];
     expect(JSON.parse(Buffer.from(upload.bytes).toString("utf8"))).toEqual(material);
     const hash = createHash("sha256").update(upload.bytes).digest("hex");
@@ -880,7 +871,7 @@ describe("native recruiting web material", () => {
       bytes: expect.any(Uint8Array),
     });
     expect(f.put.mock.calls[0]?.[1]).toBe(context);
-    const { actor: _actor, ...readerContext } = readerTrusted;
+    const { actor: _actor, ...readerContext } = trusted;
     expect(db.material).toHaveBeenCalledWith(f.deps.prisma, actor, readerContext, {
       artifact: {
         name: upload.name,
@@ -905,12 +896,7 @@ describe("native recruiting web material", () => {
   it("keeps empty extracted text without a read claim or retained artifact", async () => {
     const f = fixture();
     expect(
-      await retainRecruitingWebMaterial(
-        f.deps,
-        readerTrusted,
-        { ...material, text: " \n\t" },
-        context,
-      ),
+      await retainRecruitingWebMaterial(f.deps, trusted, { ...material, text: " \n\t" }, context),
     ).toBeUndefined();
     expect(f.put).not.toHaveBeenCalled();
     expect(db.material).not.toHaveBeenCalled();
@@ -918,14 +904,9 @@ describe("native recruiting web material", () => {
 
   it("reuses the first native read time and nonce for exactly repeated fetched bytes", async () => {
     const f = fixture();
-    const first = await retainRecruitingWebMaterial(f.deps, readerTrusted, material, context);
+    const first = await retainRecruitingWebMaterial(f.deps, trusted, material, context);
     db.material.mockResolvedValue({ event: { payload: materialPayload }, created: false });
-    const repeated = await retainRecruitingWebMaterial(
-      f.deps,
-      readerTrusted,
-      { ...material },
-      context,
-    );
+    const repeated = await retainRecruitingWebMaterial(f.deps, trusted, { ...material }, context);
     expect(repeated).toEqual(first);
     expect(db.material.mock.calls[1]?.[3].artifact.clientNonce).toBe(
       db.material.mock.calls[0]?.[3].artifact.clientNonce,
@@ -935,7 +916,7 @@ describe("native recruiting web material", () => {
   it("rejects a foreign adapter context before upload or source recording", async () => {
     const f = fixture();
     await expect(
-      retainRecruitingWebMaterial(f.deps, readerTrusted, material, { ...context, userId: "other" }),
+      retainRecruitingWebMaterial(f.deps, trusted, material, { ...context, userId: "other" }),
     ).rejects.toThrow();
     expect(f.findRun).not.toHaveBeenCalled();
     expect(f.put).not.toHaveBeenCalled();
@@ -946,9 +927,9 @@ describe("native recruiting web material", () => {
     const f = fixture();
     const failure = new Error("Storage unavailable");
     f.put.mockRejectedValue(failure);
-    await expect(
-      retainRecruitingWebMaterial(f.deps, readerTrusted, material, context),
-    ).rejects.toBe(failure);
+    await expect(retainRecruitingWebMaterial(f.deps, trusted, material, context)).rejects.toBe(
+      failure,
+    );
     expect(db.material).not.toHaveBeenCalled();
   });
 
@@ -956,9 +937,9 @@ describe("native recruiting web material", () => {
     const f = fixture();
     const failure = new Error("Stale lease");
     db.material.mockRejectedValue(failure);
-    await expect(
-      retainRecruitingWebMaterial(f.deps, readerTrusted, material, context),
-    ).rejects.toBe(failure);
+    await expect(retainRecruitingWebMaterial(f.deps, trusted, material, context)).rejects.toBe(
+      failure,
+    );
     expect(f.put).toHaveBeenCalledOnce();
   });
 });

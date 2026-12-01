@@ -3,13 +3,12 @@ import {
   delegatedRequestMessage,
   newestRecruiterWords,
   otherRoleWriteRefusal,
-  roleRequestMessage,
 } from "./global-role-writes.js";
 
 function prisma(boundRoleId?: string) {
   return {
-    externalEffect: {
-      findFirst: vi.fn(async () => (boundRoleId ? { request: { roleId: boundRoleId } } : null)),
+    recruitingRoleCampaign: {
+      findFirst: vi.fn(async () => (boundRoleId ? { roleId: boundRoleId } : null)),
     },
     recruitingRole: {
       findFirst: vi.fn(async ({ where }: { where: { id: string } }) =>
@@ -43,26 +42,6 @@ describe("otherRoleWriteRefusal", () => {
   });
 });
 
-describe("roleRequestMessage", () => {
-  it("puts the recruiter's words first and a teammate's brief after them as a note", () => {
-    // team-has-no-email 11-16: the note named Bhargav; only 「没存的话现在怎么办？」 reached the
-    // team, which took "him" to be the person its own conversation last talked about.
-    const message = roleRequestMessage({
-      recruiterWords: "没存的话现在怎么办？",
-      brief: "Candidate Bhargav P: is his email saved?",
-    });
-    expect(message).toContain('word for word:\n"没存的话现在怎么办？"');
-    expect(message).toContain("Teammate's note (not the recruiter's words):");
-    expect(message.indexOf("没存的话")).toBeLessThan(message.indexOf("Bhargav P"));
-  });
-
-  it("keeps the brief alone when no recruiter message started this turn", () => {
-    expect(
-      roleRequestMessage({ recruiterWords: "", brief: "Goal: use Ana's profile from the other role" }),
-    ).toBe("Goal: use Ana's profile from the other role");
-  });
-});
-
 describe("delegatedRequestMessage", () => {
   it("carries the recruiter's words and only the people and round they refer to", () => {
     // Staging 11-15: Kruit's brief turned "find more like the rest" into "find the next 20 people".
@@ -70,7 +49,13 @@ describe("delegatedRequestMessage", () => {
     expect(
       delegatedRequestMessage(
         words,
-        [{ candidateKey: "linkedin:ada", name: "Ada Chen", linkedinUrl: "https://linkedin.com/in/ada" }],
+        [
+          {
+            candidateKey: "linkedin:ada",
+            name: "Ada Chen",
+            linkedinUrl: "https://linkedin.com/in/ada",
+          },
+        ],
         1,
       ),
     ).toBe(
@@ -78,6 +63,11 @@ describe("delegatedRequestMessage", () => {
     );
     expect(delegatedRequestMessage("find 20 more", [])).toBe(
       'The recruiter wrote, word for word:\n"find 20 more"',
+    );
+  });
+  it("puts the earlier messages of the request first, verbatim (branch play 11-28)", () => {
+    expect(delegatedRequestMessage("改成英文", [], undefined, [], ["帮我写封邮件给 Wei"])).toBe(
+      'Earlier, the recruiter wrote, word for word:\n"帮我写封邮件给 Wei"\n\nThen the recruiter wrote, word for word:\n"改成英文"',
     );
   });
 });

@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   type ActionApprovalRule,
-  applyJudgeDecision,
   blockedToolEffect,
   boundDirectApprovalDetails,
   boundDirectApprovalRequest,
@@ -15,7 +14,6 @@ import {
   internalMcpWriteEndpoint,
   isApprovalAskBlock,
   isSecretAskBlock,
-  planActionGate,
   resolveActionApproval,
   resolveActionApprovalDetail,
   toolReadsExternalText,
@@ -45,6 +43,14 @@ describe("internalMcpWriteEndpoint", () => {
         gmail,
       ),
     ).toBe(false);
+  });
+  // 11-29: opening a role is internal, so it is asked as a question (ask_user), whose answer,
+  // pressed or typed, is the paused call's result; only outside sends keep an approval.
+  it("never holds delegate_work for approval, a new role included", () => {
+    expect(toolRequiresExplicitApproval("delegate_work", undefined, { new_role: "PM" })).toBe(
+      false,
+    );
+    expect(toolRequiresApproval("delegate_work", false)).toBe(false);
   });
   it("requires explicit confirmation only for sender creation and selection", () => {
     const route = { connectorId: "mcp", toolName: "native_instantly_ensure_sender" };
@@ -282,59 +288,18 @@ describe("toolRequiresApproval", () => {
     },
   );
 
-  it.each([
-    "create_booking",
-    "reschedule_booking",
-    "cancel_booking",
-    "confirm_booking",
-    "add_booking_attendee",
-  ])("requires one-time approval for the official Cal.com %s operation", (toolName) => {
-    const route = { connectorId: "mcp", toolName };
-    for (const endpoint of [
-      "https://mcp.cal.com/mcp",
-      "https://mcp.cal.com/mcp?toolsets=bookings,availability",
-      "https://MCP.CAL.COM:443/mcp/",
-    ])
-      expect(toolRequiresExplicitApproval("renamed", route, {}, endpoint)).toBe(true);
-    for (const endpoint of [
-      "https://example.test/mcp",
-      "https://mcp.cal.com.evil.test/mcp",
-      "https://mcp.cal.com/other",
-      "http://mcp.cal.com/mcp",
-    ])
-      expect(toolRequiresExplicitApproval("renamed", route, {}, endpoint)).toBe(false);
-    for (const read of [
-      "get_me",
-      "get_event_types",
-      "get_event_type",
-      "get_availability",
-      "get_busy_times",
-      "get_connected_calendars",
-      "get_conferencing_apps",
-    ])
-      expect(
-        toolRequiresExplicitApproval(
-          "renamed",
-          { ...route, toolName: read },
-          {},
-          "https://mcp.cal.com/mcp",
-        ),
-      ).toBe(false);
-  });
-
   it("requires approval for consequential builtins and destination writes", () => {
     expect(toolRequiresApproval("destination.write", false)).toBe(true);
     expect(toolRequiresApproval("destination.write", true)).toBe(true);
     expect(toolRequiresApproval("secret_request", false)).toBe(true);
     expect(toolRequiresApproval("forget_secret", false)).toBe(true);
-    expect(toolRequiresApproval("forget_memory", false)).toBe(true);
     expect(toolRequiresApproval("list_secrets", false)).toBe(false);
     expect(toolRequiresApproval("delete_bot", false)).toBe(true);
     expect(toolRequiresApproval("archive_bot", false)).toBe(true);
     expect(toolRequiresApproval("cloud_agent_launch", false)).toBe(true);
     expect(toolRequiresApproval("create_space", false)).toBe(true);
     expect(toolRequiresExplicitApproval("create_space")).toBe(true);
-    expect(toolRequiresExplicitApproval("save_shared_memory")).toBe(false);
+    expect(toolRequiresExplicitApproval("memory")).toBe(false);
     expect(toolRequiresExplicitApproval("archive_bot")).toBe(false);
   });
 
@@ -345,10 +310,8 @@ describe("toolRequiresApproval", () => {
       "read_file",
       "write_file",
       "shell",
-      "remember",
-      "save_shared_memory",
+      "memory",
       "spawn_bot",
-      "run_subagent",
     ]) {
       expect(toolRequiresApproval(name, false)).toBe(false);
     }
@@ -470,12 +433,11 @@ describe("externalTextTriggerToolRefusal", () => {
       ).toBeUndefined();
     }
     for (const name of [
-      "recruiting_reply",
       "recruiting_crm_import",
       "read_file",
       "write_file",
       "web_search",
-      "remember",
+      "memory",
     ]) {
       expect(externalTextTriggerToolRefusal("messaging", name, false)).toBeUndefined();
     }
@@ -504,22 +466,22 @@ describe("externalTextTriggerToolRefusal", () => {
 });
 
 describe("unattendedMemoryWrite", () => {
+  const write = { command: "create", path: "/memories/agent/MEMORY.md" };
   const refusal = (
     trigger: string,
     toolName: string,
     readExternalText: boolean,
-    preference = false,
+    args: Record<string, unknown> = write,
   ) =>
     unattendedMemoryWrite({
       trigger,
       toolName,
-      preference,
+      args,
       readExternalText: () => readExternalText,
     });
 
   it("keeps a teammate handoff's memory rights", async () => {
-    expect(await refusal("bot_message", "remember", true)).toBeUndefined();
-    expect(await refusal("bot_message", "recruiting_feedback", true, true)).toBeUndefined();
+    expect(await refusal("bot_message", "memory", true)).toBeUndefined();
   });
 
   it.each([
@@ -528,25 +490,20 @@ describe("unattendedMemoryWrite", () => {
     ["tickets", { refusal: UNATTENDED_MEMORY_WRITE_REFUSAL }],
     ["recruiting_research", { refusal: UNATTENDED_MEMORY_WRITE_REFUSAL }],
     ["cloud_agent", { refusal: UNATTENDED_MEMORY_WRITE_REFUSAL }],
-  ])(
-    "holds memory, preference and skill writes in a %s run after external text",
-    async (trigger, held) => {
-      for (const name of [
-        "remember",
-        "save_shared_memory",
-        "save_memory",
-        "skill_create",
-        "skill_update",
-        "skill_delete",
-      ])
-        expect(await refusal(trigger, name, true)).toEqual(held);
-      expect(await refusal(trigger, "recruiting_feedback", true, true)).toEqual(held);
-      expect(await refusal(trigger, "remember", false)).toBeUndefined();
-    },
-  );
+  ])("holds memory and skill writes in a %s run after external text", async (trigger, held) => {
+    for (const command of ["create", "str_replace", "insert", "delete", "rename"])
+      expect(await refusal(trigger, "memory", true, { ...write, command })).toEqual(held);
+    // Reading memory changes nothing a later run follows.
+    expect(await refusal(trigger, "memory", true, { command: "view" })).toBeUndefined();
+    // A written SKILL.md is saved as a skill, so it is the same durable write.
+    expect(await refusal(trigger, "write_file", true, { path: "skills/reply/SKILL.md" })).toEqual(
+      held,
+    );
+    expect(await refusal(trigger, "memory", false)).toBeUndefined();
+  });
 
   it.each(["webhook", "messaging"])("refuses a %s prompt's memory write", async (trigger) => {
-    expect(await refusal(trigger, "remember", false)).toEqual({
+    expect(await refusal(trigger, "memory", false)).toEqual({
       refusal: UNATTENDED_MEMORY_WRITE_REFUSAL,
     });
   });
@@ -562,14 +519,13 @@ describe("unattendedMemoryWrite", () => {
     ])
       expect(await refusal("webhook", name, true)).toBeUndefined();
     for (const trigger of ["user", "follow_up", "call_end"])
-      expect(await refusal(trigger, "remember", true)).toBeUndefined();
+      expect(await refusal(trigger, "memory", true)).toBeUndefined();
   });
 
   it("counts connector results and external-text built-ins, not memory reads", () => {
     expect(toolReadsExternalText("mcp__mail__get_email", true)).toBe(true);
     expect(toolReadsExternalText("web_fetch", false)).toBe(true);
-    expect(toolReadsExternalText("read_memory", false)).toBe(false);
-    expect(toolReadsExternalText("remember", false)).toBe(false);
+    expect(toolReadsExternalText("memory", false)).toBe(false);
   });
 });
 
@@ -587,16 +543,13 @@ describe("unattendedTriggerToolRequiresApproval", () => {
       "web_search",
       "browser_snapshot",
       "request_takeover",
-      "run_subagent",
       "recruiting_candidates",
       "recruiting_crm_target",
       "recruiting_crm_import",
       "recruiting_role",
       "recruiting_feedback",
       "recruiting_shortlist",
-      "remember",
-      "save_memory",
-      "save_shared_memory",
+      "memory",
       "write_file",
     ]) {
       expect(unattendedTriggerToolRequiresApproval("webhook", name, false)).toBe(false);
@@ -774,93 +727,6 @@ describe("resolveActionApproval", () => {
         rules: [],
       }),
     ).toMatchObject({ decision: "allow", source: "default" });
-  });
-});
-
-describe("planActionGate", () => {
-  const consequential = true;
-
-  it("lets require_approval win without judging", () => {
-    expect(
-      planActionGate({
-        resolved: {
-          decision: "ask",
-          source: "require_approval",
-          matchingRules: [],
-        },
-        consequential,
-        autoReviewEnabled: true,
-        checkerConfigured: true,
-      }),
-    ).toBe("ask");
-  });
-
-  it("lets always_allow skip the judge", () => {
-    expect(
-      planActionGate({
-        resolved: {
-          decision: "allow",
-          source: "always_allow",
-          matchingRules: [],
-        },
-        consequential,
-        autoReviewEnabled: true,
-        checkerConfigured: true,
-      }),
-    ).toBe("allow");
-  });
-
-  it("judges consequential default actions when auto review is ready", () => {
-    expect(
-      planActionGate({
-        resolved: { decision: "allow", source: "default", matchingRules: [] },
-        consequential,
-        autoReviewEnabled: true,
-        checkerConfigured: true,
-      }),
-    ).toBe("judge");
-  });
-
-  it("stays YOLO when auto review is off or checker missing", () => {
-    expect(
-      planActionGate({
-        resolved: { decision: "allow", source: "default", matchingRules: [] },
-        consequential,
-        autoReviewEnabled: false,
-        checkerConfigured: true,
-      }),
-    ).toBe("allow");
-    expect(
-      planActionGate({
-        resolved: { decision: "allow", source: "default", matchingRules: [] },
-        consequential,
-        autoReviewEnabled: true,
-        checkerConfigured: false,
-      }),
-    ).toBe("allow");
-  });
-
-  it("does not judge non-consequential tools", () => {
-    expect(
-      planActionGate({
-        resolved: { decision: "allow", source: "default", matchingRules: [] },
-        consequential: false,
-        autoReviewEnabled: true,
-        checkerConfigured: true,
-      }),
-    ).toBe("allow");
-  });
-});
-
-describe("applyJudgeDecision", () => {
-  it("maps pass and ask", () => {
-    expect(applyJudgeDecision({ decision: "pass", consequential: true })).toBe("allow");
-    expect(applyJudgeDecision({ decision: "ask", consequential: true })).toBe("ask");
-  });
-
-  it("fails closed on consequential checker errors and open on exempt", () => {
-    expect(applyJudgeDecision({ decision: "error", consequential: true })).toBe("ask");
-    expect(applyJudgeDecision({ decision: "error", consequential: false })).toBe("allow");
   });
 });
 

@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 CREATE TABLE "steering_messages" (
     "id" TEXT NOT NULL,
     "messageId" TEXT NOT NULL,

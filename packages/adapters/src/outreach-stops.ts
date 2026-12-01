@@ -1,6 +1,7 @@
 import type { AdapterContext } from "@rakazo/adapter-kit";
-import type { PrismaClient } from "@rakazo/db";
-import { IsolationError, Prisma } from "@rakazo/db";
+import type { PrismaClient, RoleCampaignBinding } from "@rakazo/db";
+import { IsolationError, listRoleCampaigns, Prisma, saveRoleCampaign } from "@rakazo/db";
+import { z } from "zod";
 import { linkedinPersonKey } from "./recruiting-profiles.js";
 import { lookedUpContactEmails } from "./recruiting-research.js";
 
@@ -79,7 +80,9 @@ export async function outreachStops(
   // One unique record per address: a send names few people.
   const stopped = await Promise.all(
     wanted.map((email) =>
-      prisma.externalEffect.findUnique({ where: { idempotencyKey: stopKey(context.spaceId, email) } }),
+      prisma.externalEffect.findUnique({
+        where: { idempotencyKey: stopKey(context.spaceId, email) },
+      }),
     ),
   );
   wanted.forEach((email, index) => {
@@ -94,27 +97,38 @@ export async function outreachStops(
       role: { spaceId: context.spaceId, userId: context.userId },
       consideration: { not: Prisma.DbNull },
     },
-    select: { candidateKey: true, consideration: true, occurrences: { select: { linkedinUrl: true } } },
+    select: {
+      candidateKey: true,
+      consideration: true,
+      occurrences: { select: { linkedinUrl: true } },
+    },
   });
   const held = decided.flatMap((candidate) => {
     const operation = (candidate.consideration as { operation?: unknown } | null)?.operation;
     return operation === "hold" || operation === "pass" ? [{ ...candidate, operation }] : [];
   });
   if (!held.length) return stops;
-  // The addresses this account holds for each held person: the role campaign's records and
-  // saved contact lookups.
-  const bindings = await prisma.externalEffect.findMany({
-    where: {
-      spaceId: context.spaceId,
-      kind: "instantly_role_campaign",
-      status: "completed",
-      request: { path: ["roleId"], equals: roleId },
-    },
-    select: { result: true },
-  });
+  const addressesOf = await roleAddressBook(prisma, context, roleId);
+  for (const candidate of held)
+    for (const email of addressesOf(candidate))
+      if (wanted.includes(email) && !stops.has(email))
+        stops.set(email, candidate.operation === "hold" ? "on_hold" : "passed");
+  return stops;
+}
+
+/**
+ * The addresses this account holds for a role's people: the role campaign's records and saved
+ * contact lookups, by the person's key and LinkedIn keys.
+ */
+export async function roleAddressBook(
+  prisma: PrismaClient,
+  context: Pick<AdapterContext, "spaceId" | "userId">,
+  roleId: string,
+) {
+  const bindings = await listRoleCampaigns(prisma, { spaceId: context.spaceId, roleId });
   const byKey = new Map<string, string[]>();
-  for (const { result } of bindings) {
-    const binding = result as {
+  for (const { binding: bound } of bindings) {
+    const binding = bound as {
       leads?: Record<string, { email?: unknown }>;
       staged?: Record<string, { email?: unknown }>;
     } | null;
@@ -126,30 +140,34 @@ export async function outreachStops(
         byKey.set(key, [...(byKey.get(key) ?? []), address(lead.email)]);
   }
   const found = await lookedUpContactEmails(prisma, context);
-  for (const candidate of held) {
+  return (candidate: { candidateKey: string; occurrences: { linkedinUrl: string | null }[] }) => {
     const keys = [
       candidate.candidateKey,
       ...candidate.occurrences.map((occurrence) => linkedinPersonKey(occurrence.linkedinUrl)),
     ].filter((key): key is string => Boolean(key));
-    const addresses = [
-      ...(byKey.get(candidate.candidateKey) ?? []),
-      ...keys.flatMap((key) => (found.get(key) ?? []).map((email) => address(email.address))),
+    return [
+      ...new Set([
+        ...(z.email().safeParse(candidate.candidateKey).success
+          ? [address(candidate.candidateKey)]
+          : []),
+        ...(byKey.get(candidate.candidateKey) ?? []),
+        ...keys.flatMap((key) => (found.get(key) ?? []).map((email) => address(email.address))),
+      ]),
     ];
-    for (const email of addresses)
-      if (wanted.includes(email) && !stops.has(email))
-        stops.set(email, candidate.operation === "hold" ? "on_hold" : "passed");
-  }
-  return stops;
+  };
 }
 
-/** What the agent is told instead of a card or a send when someone must not be emailed. */
-export function outreachStopRefusal(stops: Map<string, OutreachStop>): string {
+/** Who must not be emailed and why, in place of a card or a send. */
+export function outreachStopRefusal(
+  stops: Map<string, OutreachStop>,
+  afterApproval = false,
+): string {
   const why: Record<OutreachStop, string> = {
     do_not_contact: "the recruiter asked that they never be contacted again",
     on_hold: "they are on hold for this role",
     passed: "they were passed on for this role",
   };
-  return `Nothing was sent and no card was shown: ${[...stops].map(([email, stop]) => `${email} (${why[stop]})`).join("; ")}. A stop is lifted with pause_campaign allow_again; a hold or pass with recruiting_feedback.`;
+  return `${afterApproval ? "Nothing was sent" : "Nothing was sent and no card was shown"}: ${[...stops].map(([email, stop]) => `${email} (${why[stop]})`).join("; ")}.`;
 }
 
 type Rest = (
@@ -176,6 +194,7 @@ export async function stopContact(
   context: AdapterContext,
   serverId: string,
   input: { email: string; campaign_id?: string | undefined; allow_again?: boolean | undefined },
+  ownedCampaigns?: ReadonlySet<string>,
 ) {
   const email = address(input.email);
   if (input.allow_again) {
@@ -183,21 +202,20 @@ export async function stopContact(
     return {
       email,
       allowedAgain: lifted,
-      next: lifted
-        ? "They can be contacted again. Nobody was added back to any campaign or emailed; a new email to them needs its own send and card."
+      state: lifted
+        ? "They can be contacted again. Nobody was added back to any campaign or emailed."
         : "This person had no stop recorded; nothing changed.",
     };
   }
-  const bindings = await prisma.externalEffect.findMany({
-    where: {
+  // Block new dispatches even when the provider cannot finish removing its queued leads.
+  await recordContactStop(prisma, context, email, input.campaign_id ?? null);
+  const bindings = (
+    await listRoleCampaigns(prisma, {
       spaceId: context.spaceId,
-      kind: "instantly_role_campaign",
-      status: "completed",
-      run: { userId: context.userId, spaceId: context.spaceId },
-      request: { path: ["serverId"], equals: serverId },
-    },
-    select: { id: true, result: true },
-  });
+      userId: context.userId,
+      mcpServerId: serverId,
+    })
+  ).map(({ row, binding }) => ({ id: row.id, result: binding }));
   const holds = (entries: Binding["leads"]) =>
     Object.values(entries ?? {}).some(
       (lead) => typeof lead?.email === "string" && address(lead.email) === email,
@@ -206,8 +224,10 @@ export async function stopContact(
     const binding = result as Binding | null;
     return Boolean(binding && (holds(binding.leads) || holds(binding.staged)));
   });
-  const campaigns = new Set<string>(input.campaign_id ? [input.campaign_id] : []);
-  for (const { result } of holding) {
+  const campaigns = new Set<string>(ownedCampaigns);
+  if (input.campaign_id) campaigns.add(input.campaign_id);
+  // Imported and independently edited campaigns can hold recipients absent from our lead cache.
+  for (const { result } of bindings) {
     const id = (result as Binding).campaignId;
     if (typeof id === "string") campaigns.add(id);
   }
@@ -237,23 +257,17 @@ export async function stopContact(
       ),
     );
   for (const { id, result } of holding) {
-    const binding = result as Binding;
-    await prisma.externalEffect.update({
-      where: { id },
-      data: {
-        result: {
-          ...binding,
-          leads: keep(binding.leads),
-          ...(binding.staged ? { staged: keep(binding.staged) } : {}),
-        } as Prisma.InputJsonValue,
-      },
+    const binding = result as RoleCampaignBinding & Binding;
+    await saveRoleCampaign(prisma, id, {
+      ...binding,
+      leads: keep(binding.leads),
+      ...(binding.staged ? { staged: keep(binding.staged) } : {}),
     });
   }
-  await recordContactStop(prisma, context, email, input.campaign_id ?? stoppedIn[0] ?? null);
   return {
     email,
     stopped: true,
     stoppedInCampaigns: stoppedIn,
-    next: `Recorded: ${email} is not contacted again from this account, and no follow-up goes to them${stoppedIn.length ? "" : " (no campaign of this account was emailing them)"}. Nothing was sent; emails already sent cannot be taken back.`,
+    state: `Recorded: ${email} is not contacted again from this account, and no follow-up goes to them${stoppedIn.length ? "" : " (no campaign of this account was emailing them)"}. Nothing was sent; emails already sent cannot be taken back.`,
   };
 }

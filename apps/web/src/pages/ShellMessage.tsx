@@ -3,10 +3,10 @@ import { ChatMarkdown, LinkifiedText } from "@rakazo/chat-ui/web-lazy";
 import type { AskAnswer, MessageReaction, ThreadMessage } from "@rakazo/contracts";
 import { canReactToThreadMessage, MESSAGE_REACTIONS } from "@rakazo/contracts";
 import {
-  hideVendorNames,
   isPendingUserMessage,
   isToolActivityBlock,
   specialistWorkLabel,
+  vendorNeutralServiceName,
 } from "@rakazo/core";
 import { BotAvatar, Button, buttonVariants, cn, resolvePersonaColorDef } from "@rakazo/ui-web";
 import { Copy, MoreHorizontal, Reply, Smile } from "lucide-react";
@@ -62,7 +62,7 @@ import {
   shouldRenderToolCard,
 } from "../lib/tool-activity-view";
 import { ReplyLine } from "./shell/chat-context";
-import { useHandoffSource } from "./shell/handoff-source";
+import { useHandoffSource, useRoleAttention } from "./shell/handoff-source";
 
 const AppConnectCard = lazyPanel(() =>
   withFeatureMessages(() => import("./shell/message-cards")).then((m) => m.AppConnectCard),
@@ -201,7 +201,6 @@ export const MessageHoverActions = memo(function MessageHoverActions({
 export const MessageView = memo(function MessageView({
   artifactTarget,
   canAnswer,
-  askExpiresAt,
   message,
   onAnswer,
   onOpenBot,
@@ -223,7 +222,6 @@ export const MessageView = memo(function MessageView({
 }: {
   artifactTarget: ArtifactTarget;
   canAnswer: boolean;
-  askExpiresAt?: string | null;
   message: ThreadMessage;
   onAnswer: (message: ThreadMessage, text: AskAnswer, username?: string) => Promise<void>;
   onOpenBot: (botId: string) => void;
@@ -673,7 +671,9 @@ export const MessageView = memo(function MessageView({
                     className="mt-2 border-t border-border pt-2 text-sm text-muted-foreground"
                     data-testid="message-email-reference"
                   >
-                    <span>{hideVendorNames(block.correspondenceReference.sourceName)}</span>
+                    <span>
+                      {vendorNeutralServiceName(block.correspondenceReference.sourceName)}
+                    </span>
                     {block.correspondenceReference.sender ? (
                       <span> · {block.correspondenceReference.sender}</span>
                     ) : null}
@@ -756,7 +756,6 @@ export const MessageView = memo(function MessageView({
               key={i}
               block={block}
               canAnswer={canAnswer}
-              expiresAt={askExpiresAt}
               onAnswer={(text, username) => onAnswer(message, text, username)}
               suggestion={
                 canAnswer && askSuggestion?.messageId === message.id
@@ -836,11 +835,24 @@ function RoleLinkCard({
   title: string;
   messageId?: string;
 }) {
+  // The role's cards are shown only in its own conversation; here the link says one waits.
+  const attention = useRoleAttention()(groupId);
   return (
     <div className="flex justify-start">
       <div className="flex w-[min(360px,90%)] items-center justify-between gap-3 rounded-[18px] border border-border bg-muted px-[18px] py-3.5">
-        <span className="min-w-0 truncate text-[15px] font-medium text-foreground" dir="auto">
-          {title}
+        <span className="flex min-w-0 flex-col">
+          <span className="truncate text-[15px] font-medium text-foreground" dir="auto">
+            {title}
+          </span>
+          {attention ? (
+            <span data-role-attention={attention} className="text-[12.5px] text-warning">
+              {attention === "approval" ? (
+                <Trans>Needs approval</Trans>
+              ) : (
+                <Trans>Needs your response</Trans>
+              )}
+            </span>
+          ) : null}
         </span>
         {/* The shell opens it stacked beside this chat; a modified click opens the page. */}
         <a

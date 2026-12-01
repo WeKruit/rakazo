@@ -17,17 +17,18 @@ import {
   BACKGROUND_RUN_TRIGGERS,
   callIdFromClientNonce,
   extractRecruitingCrmTarget,
-  hideVendorBlocks,
   isBackgroundInputBlock,
   isBackgroundRunTrigger,
   isPeerReceiptBlocks,
   isRecruitingSpawnKey,
   isThreadSnapshotEvent,
   mergeMessagesById,
+  recruiterConnectBlock,
 } from "@rakazo/core";
 import { messageReplyPreview } from "@rakazo/core/message-quote";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import { projectMailReplyCards } from "@rakazo/db";
+import { serveCardState, serveRunEndCards } from "./card-state.js";
 
 type MessageDb = PrismaClient | Prisma.TransactionClient;
 
@@ -66,10 +67,17 @@ export async function projectRecruitingApprovalFiles<
       }),
     };
   });
-  // Messages saved before provider names were hidden at write time are hidden here too.
-  // The thread is looked up only when some bot message would actually change.
+  // A recruiter's connect card names what a provider does (a card saved before that was written
+  // at the source keeps its stored name otherwise). The thread is looked up only when one would change.
   const hidden = clean.map((message) =>
-    message.role === "bot" ? { ...message, blocks: hideVendorBlocks(message.blocks) } : message,
+    message.role === "bot"
+      ? {
+          ...message,
+          blocks: message.blocks.map((block) =>
+            block.kind === "ask" && block.connection ? recruiterConnectBlock(block) : block,
+          ),
+        }
+      : message,
   );
   if (
     hidden.some((message, index) => !isDeepStrictEqual(message.blocks, clean[index]!.blocks)) &&
@@ -94,7 +102,7 @@ export async function projectRecruitingApprovalFiles<
       ),
     ),
   ];
-  if (!ids.length) return clean;
+  if (!ids.length) return serveCardState(prisma, clean);
   const mailIds = candidates.flatMap((message) =>
     message.blocks.flatMap((block) =>
       block.kind === "ask" && block.mailReply && block.approvalEffectId
@@ -234,7 +242,7 @@ export async function projectRecruitingApprovalFiles<
       };
     });
   }
-  return projectMailReplyCards(prisma, actor, clean, effects);
+  return serveCardState(prisma, await projectMailReplyCards(prisma, actor, clean, effects));
 }
 
 export async function projectRecruitingApprovalEvent(
@@ -247,7 +255,7 @@ export async function projectRecruitingApprovalEvent(
     (event.type !== "thread.message.created" && event.type !== "thread.message.updated") ||
     !Array.isArray(event.payload.blocks)
   )
-    return event;
+    return serveRunEndCards(prisma, event);
   const [message] = await projectRecruitingApprovalFiles(prisma, actor, threadId, [
     {
       id: typeof event.payload.messageId === "string" ? event.payload.messageId : "",
@@ -614,7 +622,6 @@ function toThreadMessage(row: {
     replyPreview,
     runId: row.runId ?? undefined,
     callId: callIdFromClientNonce(row.clientNonce),
-    ...(row.clientNonce?.startsWith("autocontinue:") ? { internal: true } : {}),
     createdAt: row.createdAt.toISOString(),
   };
 }

@@ -1,9 +1,9 @@
 import type { PrismaClient } from "@rakazo/db";
+import { readRecruitingAssessments } from "@rakazo/db";
+import { PEOPLE_MATCH_TIERS } from "./recruiting-research.js";
 import { inGroupOrder } from "./recruiting-round-check.js";
 
-export const AUTOCONTINUE_NONCE_PREFIX = "autocontinue:";
-
-type RoundPrisma = Pick<PrismaClient, "externalEffect"> & {
+type RoundPrisma = Pick<PrismaClient, "recruitingAssessment"> & {
   recruitingCandidateOccurrence: Pick<PrismaClient["recruitingCandidateOccurrence"], "findMany">;
 };
 type RoundPerson = {
@@ -22,19 +22,7 @@ export async function recruitingRoundPeople(
   prisma: RoundPrisma,
   input: { threadId: string; spaceId: string; roleId: string; candidateKeys: readonly string[] },
 ) {
-  // Any saved search in this conversation: the round is often recorded by a later run.
-  const [searches, occurrences] = await Promise.all([
-    prisma.externalEffect.findMany({
-      where: {
-        spaceId: input.spaceId,
-        run: { threadId: input.threadId },
-        kind: "recruiting_research",
-        status: "completed",
-        request: { path: ["operation"], equals: "save_search" },
-      },
-      select: { request: true, result: true },
-      orderBy: { createdAt: "asc" },
-    }),
+  const [occurrences, assessments] = await Promise.all([
     prisma.recruitingCandidateOccurrence.findMany({
       where: { roleId: input.roleId, candidateKey: { in: [...input.candidateKeys] } },
       select: {
@@ -43,29 +31,23 @@ export async function recruitingRoundPeople(
         title: true,
         company: true,
         location: true,
-        matchFields: true,
+        reason: true,
       },
       orderBy: [{ page: { observedAt: "desc" } }, { rowIndex: "asc" }],
     }),
+    readRecruitingAssessments(prisma, input.roleId, input.candidateKeys),
   ]);
   const people = new Map<string, RoundPerson>();
   const judged = new Map<string, RoundPerson["verdicts"]>();
-  for (const { matchFields, ...row } of occurrences) {
-    if (!people.has(row.candidateKey)) people.set(row.candidateKey, row);
-    const criteria = (matchFields as { criteria?: RoundPerson["verdicts"] } | null)?.criteria;
-    if (Array.isArray(criteria) && criteria.length && !judged.has(row.candidateKey))
-      judged.set(row.candidateKey, criteria);
+  // Newest saved row first; the search's reason is the newest one a search gave.
+  for (const { reason, ...row } of occurrences) {
+    const person = people.get(row.candidateKey);
+    if (!person) people.set(row.candidateKey, { ...row, reason });
+    else if (!person.reason && reason) person.reason = reason;
   }
-  for (const search of searches) {
-    const rows = (search.result as { candidateRows?: unknown } | null)?.candidateRows;
-    if (!Array.isArray(rows)) continue;
-    for (const row of rows as Array<RoundPerson & { candidateKey?: unknown }>)
-      if (typeof row.candidateKey === "string" && row.reason)
-        people.set(row.candidateKey, {
-          ...row,
-          ...people.get(row.candidateKey),
-          reason: row.reason,
-        });
+  for (const [key, assessment] of assessments) {
+    const criteria = assessment.criteria as RoundPerson["verdicts"] | null;
+    if (criteria?.length) judged.set(key, criteria);
   }
   for (const [key, verdicts] of judged) {
     const person = people.get(key);
@@ -90,19 +72,80 @@ export function roundVerdictLine(
       .map((item) => item.statement);
   const parts = chinese
     ? ([
-        ["部分符合：", at("medium", "weak")],
+        ["部分符合：", at("partial", "medium", "weak")],
         ["资料未写：", at("silent")],
+        ["尚未核查：", at("not_checked")],
         ["不符合：", at("opposite")],
       ] as const)
     : ([
-        ["partly: ", at("medium", "weak")],
+        ["partly: ", at("partial", "medium", "weak")],
         ["not stated: ", at("silent")],
+        ["not checked: ", at("not_checked")],
         ["does not meet: ", at("opposite")],
       ] as const);
   const open = parts.flatMap(([label, items]) =>
     items.length ? [`${label}${items.join(chinese ? "、" : ", ")}`] : [],
   );
   return open.length ? open.join(chinese ? "；" : "; ") : undefined;
+}
+
+type Verdicts = RoundPerson["verdicts"];
+
+const evidenceRank = { confirmed: 0, unchecked: 1, partial: 2, missing: 3 } as const;
+
+/** Display the search judge's existing requirement verdicts. An unchecked round keeps its order. */
+function evidenceOrder(verdicts: Verdicts): number {
+  const required = verdicts?.filter((item) => !item.avoid);
+  if (!required?.length) return evidenceRank.unchecked;
+  if (required.some((item) => item.level === "silent" || item.level === "opposite"))
+    return evidenceRank.missing;
+  if (required.some((item) => ["partial", "medium", "weak"].includes(item.level)))
+    return evidenceRank.partial;
+  return required.every((item) => item.level === "strong")
+    ? evidenceRank.confirmed
+    : evidenceRank.unchecked;
+}
+
+function listOrder(
+  keys: readonly string[],
+  groupOf: Readonly<Record<string, string>> | undefined,
+  verdictsOf: (key: string) => Verdicts,
+): string[] {
+  return inGroupOrder(keys, groupOf)
+    .map((key) => ({ key, order: evidenceOrder(verdictsOf(key)) }))
+    .sort((a, b) => a.order - b.order)
+    .map(({ key }) => key);
+}
+
+/**
+ * A round's keys in the order it is recorded and listed, so a number names one person in both:
+ * by the search's grade (P2; a person without one after the graded), then as `listOrder` puts
+ * them. Nobody is dropped: a lower grade only lists later.
+ */
+export async function roundOrder(
+  prisma: Pick<PrismaClient, "recruitingAssessment" | "recruitingCandidate">,
+  input: {
+    roleId: string;
+    candidateKeys: readonly string[];
+    groupOf?: Readonly<Record<string, string>>;
+  },
+): Promise<string[]> {
+  const [assessments, graded] = await Promise.all([
+    readRecruitingAssessments(prisma, input.roleId, input.candidateKeys),
+    prisma.recruitingCandidate.findMany({
+      where: { roleId: input.roleId, candidateKey: { in: [...input.candidateKeys] } },
+      select: { candidateKey: true, grade: true },
+    }),
+  ]);
+  const gradeOf = new Map(graded.map((row) => [row.candidateKey, row.grade]));
+  const place = (key: string) => {
+    const at = (PEOPLE_MATCH_TIERS as readonly (string | null | undefined)[]).indexOf(
+      gradeOf.get(key),
+    );
+    return at < 0 ? PEOPLE_MATCH_TIERS.length : at;
+  };
+  const byGrade = [...input.candidateKeys].sort((a, b) => place(a) - place(b));
+  return listOrder(byGrade, input.groupOf, (key) => assessments.get(key)?.criteria as Verdicts);
 }
 
 /**
@@ -143,8 +186,22 @@ export async function recruitingRoundListText(
     : input.candidateKeys;
   if (input.knownOnly && !listed.length) return "";
   // A group's people stand together under its one heading, groups in the order they first appear
-  // (gate 11-26: a heading printed twice when its people were not next to each other).
-  const keys = inGroupOrder(listed, input.groupOf);
+  // (gate 11-26: a heading printed twice when its people were not next to each other); people
+  // whose profile does not show a must-have come last under the server's own heading (P16).
+  const verdictsOf = (key: string) => people.get(key)?.verdicts;
+  const keys = listOrder(listed, input.groupOf, verdictsOf);
+  function groupOf(key: string | undefined) {
+    if (key === undefined) return undefined;
+    const verdicts = verdictsOf(key);
+    const order = evidenceOrder(verdicts);
+    if (order === evidenceRank.missing)
+      return input.chinese ? "资料未显示必备条件" : "Profile does not show a must-have";
+    if (order === evidenceRank.partial)
+      return input.chinese ? "必备条件仅有部分证据" : "Partial evidence for a must-have";
+    if (verdicts?.some((item) => !item.avoid && item.level === "not_checked"))
+      return input.chinese ? "部分条件尚未核查" : "Some requirements have not been checked";
+    return input.groupOf?.[key]?.trim();
+  }
   const lines = keys.map((key, index) => {
     const person = people.get(key);
     // The saved key is the profile link, so the name opens the person's LinkedIn profile.
@@ -162,9 +219,9 @@ export async function recruitingRoundListText(
       : verdicts
         ? roundVerdictLine(verdicts, !!input.chinese)
         : roundPassage(person?.reason);
-    // The agent's own grouping of the people, in its words.
-    const group = input.groupOf?.[key]?.trim();
-    const previous = index ? input.groupOf?.[keys[index - 1]!]?.trim() : undefined;
+    // The agent's own grouping of the people, in its words, and the server's mark (P16).
+    const group = groupOf(key);
+    const previous = index ? groupOf(keys[index - 1]) : undefined;
     const groupLine = group && group !== previous ? `${index ? "\n" : ""}${group}\n` : "";
     return `${groupLine}${(input.firstNumber ?? 1) + index}. ${head}${passage ? `\n   > ${passage}` : ""}`;
   });
@@ -199,11 +256,4 @@ export function roundPassage(snippet: string | null | undefined): string | undef
   const cut = text.slice(0, PASSAGE_MAX);
   const space = cut.lastIndexOf(" ");
   return `${(space > PASSAGE_MAX * 0.6 ? cut.slice(0, space) : cut).replace(/[\s,;:.]+$/, "")}…`;
-}
-
-/** The declined turn a retry message was sent for, from that message's nonce. */
-export function declinedRunId(clientNonce: string | null | undefined): string | undefined {
-  if (!clientNonce?.startsWith(AUTOCONTINUE_NONCE_PREFIX) || !clientNonce.endsWith(":decline"))
-    return undefined;
-  return clientNonce.slice(AUTOCONTINUE_NONCE_PREFIX.length, -":decline".length) || undefined;
 }

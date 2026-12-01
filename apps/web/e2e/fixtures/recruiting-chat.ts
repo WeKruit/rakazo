@@ -149,7 +149,6 @@ export async function recruitingChatFixture(
       id: "run-fixture",
       botId: bot.id,
       threadId: bot.threadId,
-      taskId: "task-fixture",
       status: options.failed ? "failed" : options.running ? "running" : "waiting_input",
       trigger: "user",
       routineId: null,
@@ -274,8 +273,6 @@ export async function recruitingChatFixture(
     switch (procedure) {
       case "approvalRules/list":
         return reply([]);
-      case "autoReview/get":
-        return reply({ enabled: false });
       case "bootstrap":
         return reply(bootstrap);
       case "me":
@@ -374,12 +371,10 @@ export async function recruitingChatFixture(
           source: null,
         });
       case "recruiting/listResearch":
-        return reply({ tasks: [], actions: [], observations: [] });
+        return reply({ observations: [] });
       case "recruiting/crmData":
         return reply({ operation: "memberships", sources: [] });
       case "voice/status":
-        return reply(null);
-      case "memory/providerConfig":
         return reply(null);
       case "messaging/status":
         return reply({ enabled: false, providers: [] });

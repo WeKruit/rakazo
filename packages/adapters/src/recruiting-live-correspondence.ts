@@ -14,10 +14,13 @@ import {
   confirmedSendRecipients,
   IsolationError,
   listRecruitingSchedulingPlans,
+  listRoleCampaigns,
   otherCampaignsThatEmailed,
+  roleCampaignKey,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import addressparser from "nodemailer/lib/addressparser";
+import { roleMayReadCandidateMail } from "./candidate-mail-arrival.js";
 import { saveEmailAttachments } from "./email-attachments.js";
 import { readInstantlyEmail } from "./instantly-reply.js";
 import { htmlToPlainText } from "./keyless-http-web.js";
@@ -41,8 +44,6 @@ type Source = {
 const allows = (permission: Source["assignments"][number], tool: string) =>
   permission.allowAllTools ||
   (Array.isArray(permission.allowedTools) && permission.allowedTools.includes(tool));
-const bindingKey = (serverId: string, roleId: string) =>
-  `instantly-role-campaign:${serverId}:${roleId}`;
 // ponytail: an in-process cache bounds provider reads; permissions are checked before and after every use.
 // The calendar is the account's, so every role of the account shares one read (and one failure)
 // instead of reading the same calendar again for each role. A read older than CALENDAR_FRESH_MS is
@@ -79,14 +80,23 @@ export function instantlyInboxRow(
     campaignId,
     eaccount: email.eaccount,
     savedRead: null,
-    direction: email.ue_type === 2 ? "received" : email.ue_type === 1 ? "sent" : null,
+    direction:
+      email.ue_type === 2 ? "received" : email.ue_type === 1 || email.ue_type === 3 ? "sent" : null,
+    ...(email.attachment_json?.files.length
+      ? {
+          receivedFiles: email.attachment_json.files
+            .filter((f) => !f.error)
+            .map((f) => ({ name: f.filename, mimeType: f.type })),
+        }
+      : {}),
     sender: email.from_address_email ?? null,
     recipients: [email.to_address_email_list],
     subject: email.subject,
     body: text,
     snippet:
       !!email.body_fallback_reason ||
-      !(email.body.text || email.body.html) ||
+      (!(email.body.text || email.body.html) &&
+        (!!email.content_preview || !email.attachment_json?.files.length)) ||
       (!full && text.length > 50000),
     date: email.timestamp_email,
     url: null,
@@ -94,8 +104,8 @@ export function instantlyInboxRow(
   if (!full) row.body = row.body.slice(0, 50000);
   return row;
 }
-/** The calendar writes that put an interview on a calendar, Google's and Cal.com's. */
-const CALENDAR_BOOKINGS = ["create_event", "update_event", "create_booking", "reschedule_booking"];
+/** The calendar writes that put an interview on the recruiter's Google Calendar. */
+const CALENDAR_BOOKINGS = ["create_event", "update_event"];
 /** The event a completed calendar write made, by the id the calendar read gives it. */
 function calendarBooking(effect: { request: unknown; result: unknown }) {
   const direct = boundDirectApprovalDetails(effect.request, "__rakazoCatalogTool");
@@ -108,13 +118,8 @@ function calendarBooking(effect: { request: unknown; result: unknown }) {
     !CALENDAR_BOOKINGS.includes(route.toolName)
   )
     return undefined;
-  const body = mcpObject(effect.result);
-  if (route.toolName.endsWith("_event")) {
-    const id = body?.id ?? args.eventId;
-    return typeof id === "string" && id ? `${route.resourceId}:${id}` : undefined;
-  }
-  const uid = record(body?.data)?.uid;
-  return typeof uid === "string" && uid ? `${route.resourceId}:booking:${uid}` : undefined;
+  const id = mcpObject(effect.result)?.id ?? args.eventId;
+  return typeof id === "string" && id ? `${route.resourceId}:${id}` : undefined;
 }
 
 export async function refreshRecruitingCorrespondence(
@@ -134,6 +139,8 @@ export async function refreshRecruitingCorrespondence(
     pageEnd?: number;
     message?: RecruitingCorrespondence["emails"][number];
     contactEmails?: readonly string[];
+    /** One participant whose role-scoped campaign history is being refreshed. */
+    contactEmail?: string;
   },
   sources: Source[],
   output: RecruitingCorrespondence,
@@ -186,6 +193,16 @@ export async function refreshRecruitingCorrespondence(
     campaignId: string,
   ) => {
     const row = instantlyInboxRow(source, email, campaignId, !!scope.message);
+    if (
+      scope.contactEmail &&
+      ![row.sender ?? "", ...row.recipients].some((field) =>
+        addressparser(field).some(
+          (entry) => entry.address?.trim().toLowerCase() === scope.contactEmail!.toLowerCase(),
+        ),
+      )
+    )
+      return null;
+    if (!(await roleMayReadCandidateMail(deps.prisma, actor, scope.roleId, row))) return null;
     const attachments = await inboxAttachments(source, email);
     if (attachments.length) row.attachments = attachments;
     return row;
@@ -360,23 +377,14 @@ export async function refreshRecruitingCorrespondence(
   // (a clone sends a follow-up wave on its own campaign; gate d06ea499, send-at-night: its mail
   // never reached the Inbox). Read by kind within the account, then matched by exact key.
   const roleKeys = (source: { id: string }) => {
-    const key = bindingKey(source.id, scope.roleId);
+    const key = roleCampaignKey(source.id, scope.roleId);
     return { key, exact: [key, `${key}:history`], associated: `${key}:campaign:` };
   };
   const campaignBindings = sources.length
-    ? await deps.prisma.externalEffect.findMany({
-        where: {
-          spaceId: actor.spaceId,
-          kind: "instantly_role_campaign",
-          status: "completed",
-          request: { path: ["roleId"], equals: scope.roleId },
-        },
-        orderBy: { createdAt: "asc" },
-        select: { idempotencyKey: true, result: true },
-      })
+    ? await listRoleCampaigns(deps.prisma, { spaceId: actor.spaceId, roleId: scope.roleId })
     : [];
   for (const binding of campaignBindings)
-    for (const value of Object.values(record(record(binding.result)?.leads) ?? {})) {
+    for (const value of Object.values(record(binding.binding.leads) ?? {})) {
       const email = record(value)?.email;
       if (typeof email === "string") contactEmails.add(email.toLowerCase());
     }
@@ -450,11 +458,9 @@ export async function refreshRecruitingCorrespondence(
   for (const source of sources) {
     const tool =
       scope.view === "interview"
-        ? source.provider?.kind === "cal"
-          ? "get_bookings"
-          : source.provider?.kind === "calendar"
-            ? "list_events"
-            : null
+        ? source.provider?.kind === "calendar"
+          ? "list_events"
+          : null
         : source.provider?.kind === "instantly"
           ? scope.message
             ? "get_email"
@@ -482,12 +488,9 @@ export async function refreshRecruitingCorrespondence(
         const readCampaigns = new Set<string>();
         for (const binding of campaignBindings) {
           const keys = roleKeys(source);
-          if (
-            !keys.exact.includes(binding.idempotencyKey) &&
-            !binding.idempotencyKey.startsWith(keys.associated)
-          )
+          if (!keys.exact.includes(binding.row.key) && !binding.row.key.startsWith(keys.associated))
             continue;
-          const campaignId = record(binding.result)?.campaignId;
+          const campaignId = binding.row.campaignId;
           if (
             typeof campaignId !== "string" ||
             readCampaigns.has(campaignId) ||
@@ -508,6 +511,7 @@ export async function refreshRecruitingCorrespondence(
                   ? { id: scope.message.providerMessageId }
                   : {
                       campaign_id: campaignId,
+                      ...(scope.contactEmail ? { lead: scope.contactEmail } : {}),
                       limit: 100,
                       ...(cursor ? { starting_after: cursor } : {}),
                     },
@@ -536,6 +540,7 @@ export async function refreshRecruitingCorrespondence(
                 continue;
               }
               const row = await mailRow(source, email, campaignId);
+              if (!row) continue;
               emails.set(row.id, row);
               observed.push(row);
             }
@@ -573,12 +578,29 @@ export async function refreshRecruitingCorrespondence(
           );
           output.partial ||= others.length > OTHER_CAMPAIGNS;
           for (const campaignId of others.slice(0, OTHER_CAMPAIGNS)) {
+            if (
+              await deps.prisma.recruitingRoleCampaign.findFirst({
+                where: {
+                  spaceId: actor.spaceId,
+                  userId: actor.userId,
+                  mcpServerId: source.id,
+                  campaignId,
+                  AND: [{ roleId: { not: null } }, { roleId: { not: scope.roleId } }],
+                },
+                select: { id: true },
+              })
+            )
+              continue;
             const read: { value?: { observedAt: string; botId: string; operationId: string } } = {};
             const body = record(
               await execute(
                 source,
                 tool,
-                { campaign_id: campaignId, limit: 100 },
+                {
+                  campaign_id: campaignId,
+                  ...(scope.contactEmail ? { lead: scope.contactEmail } : {}),
+                  limit: 100,
+                },
                 (observedAt, botId, operationId) => {
                   read.value = { observedAt, botId, operationId };
                 },
@@ -593,6 +615,7 @@ export async function refreshRecruitingCorrespondence(
               if (email?.campaign_id !== campaignId || email.ue_type !== 2 || !from) continue;
               if (!emailed.has(from)) continue;
               const row = await mailRow(source, email, campaignId);
+              if (!row) continue;
               emails.set(row.id, row);
               found.push(row);
             }
@@ -618,40 +641,27 @@ export async function refreshRecruitingCorrespondence(
         const day = Math.floor(Date.now() / 86400000) * 86400000;
         const from = new Date(day - 30 * 86400000).toISOString();
         const to = new Date(day + 90 * 86400000).toISOString();
-        let skip = 0;
         let pageToken: string | undefined;
         const seenTokens = new Set<string>();
-        const seenEvents = new Set<string>();
         for (;;) {
-          const args =
-            tool === "get_bookings"
-              ? { take: 100, skip }
-              : // Google Calendar MCP's list_events: primary calendar by default, events in `events`.
-                {
-                  startTime: from,
-                  endTime: to,
-                  pageSize: 250,
-                  orderBy: "startTime",
-                  ...(pageToken ? { pageToken } : {}),
-                };
-          const raw = await execute(source, tool, args);
-          const body = record(raw);
-          if (tool === "get_bookings" && body?.status !== "success")
-            throw new Error("Calendar read failed");
-          const rows = tool === "get_bookings" ? body?.data : (body?.events ?? []);
+          // Google Calendar MCP's list_events: primary calendar by default, events in `events`.
+          const args = {
+            startTime: from,
+            endTime: to,
+            pageSize: 250,
+            orderBy: "startTime",
+            ...(pageToken ? { pageToken } : {}),
+          };
+          const body = record(await execute(source, tool, args));
+          const rows = body?.events ?? [];
           if (!Array.isArray(rows)) throw new Error("Invalid calendar page");
-          let newEvents = 0;
           for (const value of rows) {
             const row = record(value);
-            const google = tool === "list_events";
-            const providerId = google ? row?.id : row?.uid;
-            if (!row || typeof providerId !== "string" || !providerId.trim()) {
+            if (!row || typeof row.id !== "string" || !row.id.trim()) {
               output.partial = true;
               continue;
             }
-            const id = google ? `${source.id}:${providerId}` : `${source.id}:booking:${providerId}`;
-            if (!seenEvents.has(id)) newEvents += 1;
-            seenEvents.add(id);
+            const id = `${source.id}:${row.id}`;
             const attendees = Array.isArray(row.attendees)
               ? row.attendees.flatMap((value) =>
                   typeof record(value)?.email === "string" ? [record(value)!.email as string] : [],
@@ -662,40 +672,30 @@ export async function refreshRecruitingCorrespondence(
               !attendees.some((email) => contactEmails.has(email.toLowerCase()))
             )
               continue;
-            const start = google ? record(row.start)?.dateTime : row.start;
-            const end = google ? record(row.end)?.dateTime : row.end;
+            const start = record(row.start)?.dateTime;
+            const end = record(row.end)?.dateTime;
             const event = RecruitingCorrespondenceSchema.shape.events.element.safeParse({
               id,
               roleAssociation: bookingIds.has(id) ? "booking" : "contact",
               kind: "event",
-              title: google ? (row.summary ?? null) : (row.title ?? null),
+              title: row.summary ?? null,
               start,
               end: end ?? null,
-              timeZone: google ? (record(row.start)?.timeZone ?? null) : null,
+              timeZone: record(row.start)?.timeZone ?? null,
               attendees,
               status: recruitingInterviewStatus(row.status),
               location: typeof row.location === "string" ? row.location : null,
-              url: google ? (row.htmlLink ?? null) : null,
+              url: row.htmlLink ?? null,
             });
             if (event.success) events.set(event.data.id, event.data);
             else output.partial = true;
           }
-          if (tool === "get_bookings") {
-            const more = record(body?.pagination)?.hasNextPage;
-            if (more !== true) {
-              output.partial ||= more !== false;
-              break;
-            }
-            if (!rows.length || !newEvents) throw new Error("Invalid calendar continuation");
-            skip += rows.length;
-          } else {
-            const next = body?.nextPageToken;
-            if (next === undefined || next === null) break;
-            if (typeof next !== "string" || !next || seenTokens.has(next))
-              throw new Error("Invalid calendar continuation");
-            seenTokens.add(next);
-            pageToken = next;
-          }
+          const next = body?.nextPageToken;
+          if (next === undefined || next === null) break;
+          if (typeof next !== "string" || !next || seenTokens.has(next))
+            throw new Error("Invalid calendar continuation");
+          seenTokens.add(next);
+          pageToken = next;
         }
         output.status = "ready";
       }

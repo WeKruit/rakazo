@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { HistoryReadInput, HistorySearchInput, MessageBlock } from "@rakazo/contracts";
 import type { BoundApprovalRoute } from "@rakazo/core";
 import {
+  BACKGROUND_RUN_TRIGGERS,
   boundDirectApprovalDetails,
   catalogApprovalDetails,
   messageFileReferences,
@@ -145,6 +146,34 @@ function visible(
     }
   `;
 }
+/** Exact public text blocks a role can preserve as an artifact. Reuse the history reader's
+ * actor, membership and channel boundaries; hidden work and external transcripts are ineligible. */
+export async function roleMessageTextBlocks(
+  prisma: Pick<PrismaClient, "$queryRaw">,
+  scope: HistoryScope,
+  roleId: string,
+  messageId: string,
+  currentRequestId?: string | null,
+): Promise<string[]> {
+  const [row] = await prisma.$queryRaw<{ blocks: Prisma.JsonValue }[]>(Prisma.sql`
+    SELECT m.blocks FROM messages m JOIN threads t ON t.id = m."threadId"
+    WHERE ${visible(scope)} AND m.id = ${messageId} AND t."activeRecruitingRoleId" = ${roleId}
+      AND (m.seq < ${scope.searchBeforeSeq ?? 0} OR m.id = ${currentRequestId ?? null})
+      AND NOT EXISTS (SELECT FROM external_messages x WHERE x."threadMessageId" = m.id)
+      AND ((m.role = 'user' AND m."botId" IS NULL) OR (m.role = 'bot' AND EXISTS (
+        SELECT FROM runs r WHERE r.id = m."runId" AND r."threadId" = t.id
+          AND r."spaceId" = t."spaceId" AND r."userId" = t."userId"
+          AND r.trigger NOT IN (${Prisma.join(BACKGROUND_RUN_TRIGGERS)})
+          AND (r."initialRecruitingRoleRevisionId" IS NULL OR EXISTS (
+            SELECT FROM recruiting_role_revisions rev WHERE rev.id = r."initialRecruitingRoleRevisionId"
+              AND rev."roleId" = ${roleId}
+          ))
+      )))
+  `);
+  if (!Array.isArray(row?.blocks)) return [];
+  return (row.blocks as MessageBlock[]).flatMap((b) => (b.kind === "text" ? [b.text] : []));
+}
+
 function pageSize(value = 10): number {
   if (!Number.isInteger(value) || value < 1)
     throw new Error("History limit must be a positive integer");

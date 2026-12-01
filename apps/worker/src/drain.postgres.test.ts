@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { BackgroundJobHandlers } from "@rakazo/adapter-kit";
-import { runContinueJob } from "@rakazo/adapter-kit";
+import { sessionDriveJob } from "@rakazo/adapter-kit";
 import { GraphileJobPublisher, GraphileJobWorkerHost } from "@rakazo/adapters";
 import { createDb } from "@rakazo/db";
 import { expect, it } from "vitest";
@@ -21,10 +21,10 @@ databaseTest(
     const completed: string[] = [],
       started: string[] = [];
     const handlers = {
-      "run.continue": async ({ runId }: { runId: string }) => {
-        started.push(runId);
-        if (runId === first) await active;
-        completed.push(runId);
+      "session.drive": async ({ sessionId }: { sessionId: string }) => {
+        started.push(sessionId);
+        if (sessionId === first) await active;
+        completed.push(sessionId);
       },
     } as BackgroundJobHandlers;
     const hostA = new GraphileJobWorkerHost(a.pool, {
@@ -40,7 +40,7 @@ databaseTest(
     const publisher = new GraphileJobPublisher(b.pool);
     try {
       await hostA.start(handlers);
-      await publisher.enqueue(runContinueJob(first));
+      await publisher.enqueue(sessionDriveJob(first));
       await expect.poll(() => started.includes(first)).toBe(true);
       const drain = createWorkerDrain({
         stopJobs: () => hostA.stop(),
@@ -48,7 +48,7 @@ databaseTest(
       });
       const done = drain.begin();
       await hostB.start(handlers);
-      await publisher.enqueue(runContinueJob(second));
+      await publisher.enqueue(sessionDriveJob(second));
       await expect.poll(() => completed.includes(second)).toBe(true);
       expect(completed).not.toContain(first);
       expect(drain.state()).toBe("draining");

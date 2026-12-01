@@ -93,8 +93,28 @@ describe("thread subscription recovery", () => {
     channel.end();
     await vi.advanceTimersByTimeAsync(250);
     expect(callbacks.subscribe.mock.calls.map(([cursor]) => cursor)).toEqual([10, 10, 12]);
-    expect(callbacks.refresh).toHaveBeenCalledTimes(2);
+    // Resuming from the cursor replays what was missed; no full read on reconnect.
+    expect(callbacks.refresh).not.toHaveBeenCalled();
     expect(callbacks.onEvent).toHaveBeenLastCalledWith(event(11), head, { snapshotStale: false });
+    abort.abort();
+    channel.end();
+    await running;
+  });
+
+  it("still asks for a read at the boundary after a reconnect when a missed event was not folded", async () => {
+    vi.useFakeTimers();
+    const { abort, channel, callbacks } = setup();
+    const running = runThreadSubscription(callbacks);
+    await vi.advanceTimersByTimeAsync(0);
+    channel.send({ ...event(11), type: "thread.message.reaction" as const });
+    await vi.advanceTimersByTimeAsync(0);
+    channel.end();
+    await vi.advanceTimersByTimeAsync(250);
+    const boundary = { ...event(12), type: "run.completed" as const };
+    channel.send(boundary);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(callbacks.onEvent).toHaveBeenLastCalledWith(boundary, head, { snapshotStale: true });
+    expect(callbacks.refresh).not.toHaveBeenCalled();
     abort.abort();
     channel.end();
     await running;
@@ -217,7 +237,7 @@ describe("thread subscription recovery", () => {
     expect(abort.signal.aborted).toBe(false);
     await vi.advanceTimersByTimeAsync(250);
     expect(callbacks.subscribe.mock.calls.map(([cursor]) => cursor)).toEqual([10, 11]);
-    expect(callbacks.refresh).toHaveBeenCalledTimes(1);
+    expect(callbacks.refresh).not.toHaveBeenCalled();
     channel.send(event(12));
     await vi.advanceTimersByTimeAsync(0);
     expect(callbacks.applyEvent.mock.calls.map(([item]) => item.seq)).toEqual([11, 12]);

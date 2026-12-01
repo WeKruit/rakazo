@@ -8,7 +8,6 @@ import type {
 } from "./types.js";
 
 const payloadSchemas = {
-  "run.continue": z.object({ runId: z.string().min(1) }),
   "routine.wakeup": z.object({
     routineId: z.string().min(1),
     scheduledFor: z.string().datetime({ offset: true }),
@@ -20,10 +19,6 @@ const payloadSchemas = {
     leaseId: z.string().min(1),
   }),
   "skill.teaching-expire": z.object({ skillId: z.string().min(1) }),
-  "history.compact": z.object({
-    threadId: z.string().min(1),
-    sourceRunId: z.string().min(1).optional(),
-  }),
   "messaging.deliver": z.object({ runId: z.string().min(1).optional() }),
   "cloud_agent.poll": z.object({ agentId: z.string().min(1) }),
   "recruiting_checkin.start": z.object({ threadId: z.string().min(1) }),
@@ -48,6 +43,13 @@ const payloadSchemas = {
     botId: z.string().min(1),
     agentRunId: z.string().min(1),
   }),
+  "sending_mailbox.wait": z.object({
+    threadId: z.string().min(1),
+    botId: z.string().min(1),
+    serverId: z.string().min(1),
+    email: z.email(),
+    since: z.iso.datetime({ offset: true }),
+  }),
   "thread.reply_check": z.object({ threadId: z.string().min(1) }),
   "notification.retry": z.object({
     runId: z.string().min(1),
@@ -62,6 +64,8 @@ const payloadSchemas = {
   }),
   "poll.close": z.object({ messageId: z.string().min(1), pollId: z.string().min(1) }),
   "discovery.warm": z.object({ botId: z.string().min(1) }),
+  "session.drive": z.object({ sessionId: z.string().min(1) }),
+  "session.cutover": z.strictObject({}),
 } satisfies { [Name in BackgroundJobName]: z.ZodType<BackgroundJobPayloads[Name]> };
 
 export function parseBackgroundJob(name: string, payload: unknown): BackgroundJob {
@@ -75,10 +79,14 @@ export async function dispatchBackgroundJob(
   handlers: BackgroundJobHandlers,
   name: string,
   payload: unknown,
+  signal: AbortSignal,
 ): Promise<void> {
   const job = parseBackgroundJob(name, payload);
-  const handler = handlers[job.name] as (payload: typeof job.payload) => Promise<void>;
-  await handler(job.payload);
+  const handler = handlers[job.name] as (
+    payload: typeof job.payload,
+    signal: AbortSignal,
+  ) => Promise<void>;
+  await handler(job.payload, signal);
 }
 
 export function runJobKey(runId: string): string {
@@ -122,12 +130,17 @@ export function skillTeachingExpireJobKey(skillId: string): string {
   return `skill.teaching-expire:${skillId}`;
 }
 
-export function runContinueJob(runId: string): BackgroundJob {
-  return {
-    name: "run.continue",
-    payload: { runId },
-    replaceKey: runJobKey(runId),
-  };
+/**
+ * Every request only makes sure a drive exists, so a queued or failed one keeps its retry state;
+ * the session lease, not the queue, keeps one owner.
+ */
+export function sessionDriveJob(sessionId: string): BackgroundJob {
+  const key = `session:${sessionId}`;
+  return { name: "session.drive", payload: { sessionId }, replaceKey: key, keepExisting: true };
+}
+
+export function sessionCutoverJob(): BackgroundJob {
+  return { name: "session.cutover", payload: {}, replaceKey: "session.cutover" };
 }
 
 export function routineWakeupJob(routineId: string, scheduledFor: Date): BackgroundJob {
@@ -170,36 +183,12 @@ export function skillTeachingExpireJob(skillId: string, availableAt: Date): Back
   };
 }
 
-export function historyCompactJobKey(threadId: string): string {
-  return `history.compact:${threadId}`;
-}
-
-/**
- * Each attempt runs a summarizer completion that can take up to the summarizer
- * timeout, so the job queue's default attempt count turns one permanently
- * failing thread into hours of paid retries. A few tries ride out transient
- * provider errors without storming.
- */
-export const HISTORY_COMPACT_MAX_ATTEMPTS = 4;
-
 export function messagingDeliverJob(runId?: string, availableAt?: Date): BackgroundJob {
   return {
     name: "messaging.deliver",
     payload: runId ? { runId } : {},
     replaceKey: `messaging.deliver:${runId ?? "drain"}`,
     ...(availableAt ? { availableAt } : {}),
-  };
-}
-
-export function historyCompactJob(threadId: string, sourceRunId?: string): BackgroundJob {
-  return {
-    name: "history.compact",
-    payload: { threadId, ...(sourceRunId ? { sourceRunId } : {}) },
-    replaceKey: historyCompactJobKey(threadId),
-    // A job enqueued while another compacts the same thread would summarize the same messages
-    // again and lose the cursor race; it waits, then finds that batch already done.
-    serialKey: historyCompactJobKey(threadId),
-    maxAttempts: HISTORY_COMPACT_MAX_ATTEMPTS,
   };
 }
 
@@ -219,16 +208,25 @@ export function cloudAgentPollJob(
   };
 }
 
-/** One pending reply check-in per conversation. */
+/** Reply check-ins that may run at once; recruiters' turns keep the other worker slots. */
+export const RECRUITING_CHECKIN_QUEUES = 2;
+
+/**
+ * One pending reply check-in per conversation, in one of the check-in queues: a sweep and any
+ * number of mail notices for the same conversation add up to one job.
+ */
 export function recruitingCheckinStartJob(
   payload: BackgroundJobPayloads["recruiting_checkin.start"],
   availableAt?: Date,
 ): BackgroundJob {
+  let hash = 0;
+  for (const char of payload.threadId) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
   return {
     name: "recruiting_checkin.start",
     payload,
     replaceKey: `recruiting_checkin.start:${payload.threadId}`,
     keepExisting: true,
+    queue: `recruiting_checkin:${hash % RECRUITING_CHECKIN_QUEUES}`,
     ...(availableAt ? { availableAt } : {}),
   };
 }
@@ -246,15 +244,16 @@ export function recruitingAgentRunWaitJob(
   };
 }
 
-/** One pending reply check per conversation; each turn that ends pushes it back. */
-export function threadReplyCheckJob(
-  payload: BackgroundJobPayloads["thread.reply_check"],
+/** One wait per conversation and mailbox: a later failed send keeps the waiting one and its start. */
+export function sendingMailboxWaitJob(
+  payload: BackgroundJobPayloads["sending_mailbox.wait"],
   availableAt: Date,
 ): BackgroundJob {
   return {
-    name: "thread.reply_check",
+    name: "sending_mailbox.wait",
     payload,
-    replaceKey: `thread.reply_check:${payload.threadId}`,
+    replaceKey: `sending_mailbox.wait:${payload.threadId}:${payload.email}`,
+    keepExisting: true,
     availableAt,
   };
 }

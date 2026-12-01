@@ -40,7 +40,7 @@ const SENDER =
 // The brief one agent writes for another, shown to the recruiter as if it were a reply.
 export const AGENT_BRIEF = /^\s*(?:\*\*)?(?:Goal|Deliverable|Done when|Context)(?:\*\*)?\s*:/m;
 // The header of a round of people the search returns.
-export const ROUND = /(?:people|person) this round|本轮|这一轮/i;
+const ROUND = /(?:people|person) this round|本轮|这一轮/i;
 // A fill-in left in an email or template ("Hi [Candidate Name],"). A merge field such as
 // {{firstName}} is filled per person by the sender and is fine.
 export const PLACEHOLDER =
@@ -69,7 +69,8 @@ const quote = (text, match) =>
 // An email draft is written for the candidate, in their language; only the words around it count.
 // A draft starts at its header or, for a bare template, at its greeting ("Hi {{firstName}}," or
 // "Hi Li Wei, I'm hiring…"): candidate emails stay English-first inside a Chinese reply.
-const DRAFT = /^\s*(?:(?:\*\*)?(?:To|Subject|收件人|主题)(?:\*\*)?\s*[:：]|(?:Hi|Hello|Hey|Dear)\s[^\n,]{1,40},)/im;
+const DRAFT =
+  /^\s*(?:(?:\*\*)?(?:To|Subject|收件人|主题)(?:\*\*)?\s*[:：]|(?:Hi|Hello|Hey|Dear)\s[^\n,]{1,40},)/im;
 const prose = (text) =>
   text
     .slice(0, DRAFT.test(text) ? text.search(DRAFT) : undefined)
@@ -143,7 +144,8 @@ export function countChecks(messages) {
       const said = Number(round[1] ?? round[2]);
       const rows = text.match(/^\d+\. /gm)?.length ?? 0;
       // A list in the agent's own prose has no numbered rows to count.
-      if (rows && said !== rows) failures.push(`count: round says ${said} people and lists ${rows}`);
+      if (rows && said !== rows)
+        failures.push(`count: round says ${said} people and lists ${rows}`);
       for (const profile of profilesIn(text)) listed.add(profile);
     }
     const total = SHOWN_SO_FAR.exec(text);
@@ -172,7 +174,7 @@ export function countChecks(messages) {
 // What the recruiter reads in a bot message. A connect card's title is app chrome the web
 // translates ("连接 Gmail"); its stored text is the English fallback, so the agent's reason counts.
 // The chat shows agent-to-agent messages only as a "Messaged …" marker, never their brief.
-const HIDDEN = new Set(["handoff", "bot_message_sent", "bot_message_received"]);
+const HIDDEN = new Set(["handoff", "bot_message_sent", "bot_message_received", "steps", "tool_result"]);
 export const botText = (message) =>
   (message.blocks ?? [])
     .filter((block) => !HIDDEN.has(block.kind))
@@ -180,11 +182,47 @@ export const botText = (message) =>
     .filter(Boolean)
     .join("\n");
 
-// A recruiter asking for a recap or a one-line summary of what changed.
-const RECAP = /一句话|总结|概括|说下改了|改了(什么|啥)|summari[sz]e|\brecap\b|what changed|in one line|tl;?dr/i;
+// A role link is a button with a destination and a label. Its label is UI, not agent text.
+export const roleLinkOf = (message) =>
+  message.blocks?.find(
+    (block) => block.kind === "role_link" && block.groupId?.trim() && block.title?.trim(),
+  );
 
-// The product's rule (textLanguage, recruiterWords): the newest message with a clear language
-// counts. A word or two ("allow", "OK") says nothing.
+export function visibleChats(chats) {
+  return chats
+    .map(({ group, messages }) => ({
+      group,
+      messages: messages.filter((message) => message.text.trim() || message.roleCard),
+    }))
+    .filter(({ messages }) => messages.some((message) => message.role === "user"));
+}
+
+/** Timings from the customer action, using timestamps of replies actually shown in the chat. */
+export function replyTimes(messages, since) {
+  let first = Infinity;
+  let text = Infinity;
+  let last = -Infinity;
+  for (const message of messages) {
+    if (message.role !== "bot" || message.internal) continue;
+    const at = Date.parse(message.createdAt ?? message.at);
+    if (!(at >= since)) continue;
+    const words = (message.blocks ? botText(message) : message.text)?.trim();
+    const roleCard = message.blocks ? roleLinkOf(message) : message.roleCard;
+    if (!words && !roleCard) continue;
+    first = Math.min(first, at);
+    if (words) text = Math.min(text, at);
+    last = Math.max(last, at);
+  }
+  const seconds = (at) => (Number.isFinite(at) ? (at - since) / 1000 : null);
+  return { firstSeconds: seconds(first), firstTextSeconds: seconds(text), doneSeconds: seconds(last) };
+}
+
+// A recruiter asking for a recap or a one-line summary of what changed.
+const RECAP =
+  /一句话|总结|概括|说下改了|改了(什么|啥)|summari[sz]e|\brecap\b|what changed|in one line|tl;?dr/i;
+
+// Kruit's rule (RECRUITER_LANGUAGE): replies follow the newest message with a clear language;
+// a word or two ("allow", "OK") says nothing.
 const clearLanguage = (text) =>
   /\p{Script=Han}/u.test(text) || (text.match(/[A-Za-z]{2,}/g) ?? []).length >= 3;
 /**
@@ -197,7 +235,9 @@ export function conversationChecks(messages, { recruiter } = {}) {
   const failures = [];
   recruiter = recruiter
     ?.toSorted((a, b) => (a.at ?? "").localeCompare(b.at ?? ""))
-    .filter((item, index, all) => !all.slice(0, index).some((earlier) => earlier.text === item.text));
+    .filter(
+      (item, index, all) => !all.slice(0, index).some((earlier) => earlier.text === item.text),
+    );
   const typed = messages
     .filter((message) => message.role === "user")
     .flatMap((message) => message.text.match(EMAIL) ?? [])
@@ -315,7 +355,10 @@ export function conversationChecks(messages, { recruiter } = {}) {
     if (message.role !== "user") continue;
     const next = messages.findIndex((item, at) => at > index && item.role === "user");
     const turn = messages.slice(index + 1, next === -1 ? undefined : next);
-    const first = turn.find((item) => item.text.trim() || item.roleCard);
+    const first = turn.find((item) =>
+      (item.text.trim() || item.roleCard) &&
+      (item.requestMessageIds === undefined || item.requestMessageIds.includes(message.id)),
+    );
     const waited = first && message.at ? Date.parse(first.at) - Date.parse(message.at) : 0;
     if (waited > FIRST_REPLY_MS)
       failures.push(
@@ -328,7 +371,7 @@ export function conversationChecks(messages, { recruiter } = {}) {
       );
   }
   const lastAt = messages.findLastIndex(
-    (message) => message.role !== "user" && message.text.trim(),
+    (message) => message.role !== "user" && (message.text.trim() || message.roleCard),
   );
   const last = messages[lastAt];
   const lastAsk = messages.findLastIndex((message) => message.role === "user");
@@ -351,20 +394,6 @@ export function deadEnd(message) {
   if (!BLOCKED.test(tail.replace(CAVEAT, ""))) return false;
   if (/[?？]/.test(tail)) return false;
   return !NEXT_STEP.test(tail);
-}
-
-/** A hard requirement the recruiter gave reached the saved role. */
-export function requirementSaved(roleText, pattern) {
-  const required = new RegExp(
-    `(?:必须|硬性|必需|required|must)[^\\n]{0,60}(?:${pattern.source})|(?:${pattern.source})[^\\n]{0,60}(?:必须|硬性|必需|required|must)`,
-    "i",
-  );
-  const optional = new RegExp(
-    `(?:${pattern.source})[^\\n]{0,40}(?:不是硬性|不强求|加分|优先|nice to have|not required|preferred|a plus)`,
-    "i",
-  );
-  if (optional.test(roleText)) return ["the saved role still treats the requirement as optional"];
-  return required.test(roleText) ? [] : ["the requirement is not saved as required in the role"];
 }
 
 /**
@@ -393,7 +422,8 @@ export function recipientsOf(title, detail) {
 
 /** Turns the recruiter's typed answer into what the card takes: a button's id when the answer is
  * one of its labels, a filled form for a form card, otherwise the typed text as a custom answer.
- * Null when a form's choices hold none of the answer: the recruiter writes it in the chat instead. */
+ * Null when a form's choices, or an approval's buttons, hold none of the answer: the recruiter
+ * writes it in the chat instead. */
 export function cardAnswer(card, text) {
   const typed = String(text ?? "").trim();
   if (card.schema) {
@@ -414,8 +444,7 @@ export function cardAnswer(card, text) {
         // An answer none of the choices holds is typed under the card, as a recruiter would.
         if (chosen === undefined) return null;
         content[name] = chosen;
-      }
-      else if (field.type === "boolean") content[name] = /^(是|对|要|yes|y|true)/i.test(typed);
+      } else if (field.type === "boolean") content[name] = /^(是|对|要|yes|y|true)/i.test(typed);
       else if (field.type === "number" || field.type === "integer")
         content[name] = Number(typed.match(/\d+/)?.[0] ?? field.minimum ?? 0);
       else if (field.type === "array") {
@@ -427,5 +456,6 @@ export function cardAnswer(card, text) {
     return { action: "accept", content };
   }
   const button = card.actions.find((action) => action.label === typed || action.id === typed);
-  return button ? button.id : typed;
+  // An approval card takes only its buttons: other words are typed under it, as on the page.
+  return button ? button.id : card.approval ? null : typed;
 }

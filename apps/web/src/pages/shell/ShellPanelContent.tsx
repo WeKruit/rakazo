@@ -84,7 +84,6 @@ export function ShellPanelContent({
     setAgentSkills,
     computer,
     messagingProviders,
-    memoryProviderConfig,
     setClearTarget,
     booting,
     bootstrapMe,
@@ -388,7 +387,6 @@ export function ShellPanelContent({
             <BotSettings
               key={active.id}
               bot={active}
-              memoryProviderConfigured={memoryProviderConfig != null}
               onSkillsChange={setAgentSkills}
               onSave={async ({ computerMode, ...patch }) => {
                 if (computerMode !== active.computerMode) {

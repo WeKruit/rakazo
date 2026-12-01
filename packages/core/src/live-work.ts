@@ -1,6 +1,6 @@
 import type { BackgroundWorkTiming, MessageBlock } from "@rakazo/contracts";
-import { recruiterLanguage, recruitingBotKey } from "./recruiting-defaults.js";
-import { hideVendorNames } from "./vendor-names.js";
+import { isSkillFilePath } from "./agent-skill.js";
+import { recruitingBotKey, screenLanguage } from "./recruiting-defaults.js";
 
 /**
  * What an agent is doing, in categories every client can word for people. Derived only
@@ -91,15 +91,9 @@ const BUILTIN_ACTIVITIES: Record<string, WorkActivity> = {
   web_fetch: "page",
   browser_navigate: "page",
   browser_snapshot: "page",
-  skill_read: "playbook",
-  read_memory: "recall",
-  recall_memory: "recall",
   read_history: "history",
   search_history: "history",
-  remember: "memory",
-  save_memory: "memory",
-  save_shared_memory: "memory",
-  save_group_memory: "memory",
+  memory: "memory",
   mcp_list_tools: "connections",
   mcp_search: "connections",
   mcp_execute_tool: "connected_action",
@@ -113,16 +107,11 @@ const BUILTIN_ACTIVITIES: Record<string, WorkActivity> = {
   recruiting_notes: "notes",
   recruiting_reminders: "reminders",
   recruiting_scheduling: "interview",
-  recruiting_reply: "drafting",
   recruiting_crm_target: "crm",
   recruiting_crm_import: "crm",
   ask_user: "question",
-  run_subagent: "specialist",
   wait_for_work: "waiting",
-  message_bot: "specialist",
-  handoff_to_bot: "specialist",
-  message_agent: "specialist",
-  delegate_to_role: "delegating",
+  delegate_work: "delegating",
   message_user: "writing",
   request_connection: "connections",
   schedule_create: "routine",
@@ -149,6 +138,7 @@ const OPERATION_ACTIVITIES: Record<string, Record<string, WorkActivity>> = {
     resolve: "candidate_lookup",
   },
   recruiting_profiles: { save: "profiles_save", save_many: "profiles_save" },
+  memory: { view: "recall" },
 };
 
 /**
@@ -180,8 +170,12 @@ const CONNECTED_OPERATIONS: Record<string, WorkActivity> = {
  */
 export function workActivityForTool(name: string, args?: unknown): WorkActivity {
   const key = name.trim().toLowerCase().replaceAll(" ", "_");
-  const operation =
-    args && typeof args === "object" ? (args as { operation?: unknown }).operation : undefined;
+  const record = args && typeof args === "object" ? (args as Record<string, unknown>) : {};
+  // The memory tool names its read commands by `command`, a closed value like `operation`.
+  const operation = key === "memory" ? record.command : record.operation;
+  // A skill is read as its SKILL.md file, the location the skill listing gives.
+  if (key === "read_file" && typeof record.path === "string" && isSkillFilePath(record.path))
+    return "playbook";
   const refined =
     typeof operation === "string" ? OPERATION_ACTIVITIES[key]?.[operation] : undefined;
   if (refined) return refined;
@@ -198,7 +192,6 @@ export function workActivityForTool(name: string, args?: unknown): WorkActivity 
 /** The recruiter-written words a step may quote, per tool: a query, a title or a name. */
 const DETAIL_FIELDS: Record<string, string> = {
   search_history: "query",
-  recall_memory: "query",
   web_search: "query",
   recruiting_role: "title",
   recruiting_candidates: "nameOrEmail",
@@ -215,7 +208,7 @@ export function workStepDetail(name: string, args: unknown): string | undefined 
   if (!field || !args || typeof args !== "object") return undefined;
   const value = (args as Record<string, unknown>)[field];
   if (typeof value !== "string") return undefined;
-  const text = hideVendorNames(value).replaceAll(/\s+/g, " ").trim();
+  const text = value.replaceAll(/\s+/g, " ").trim();
   if (!text || /https?:|www\.|@|[0-9a-f]{8,}|\d{6,}|[a-z]+_[a-z_]+|[{}[\]<>]/i.test(text))
     return undefined;
   if (text.length <= DETAIL_LIMIT) return text;
@@ -620,7 +613,7 @@ function observeForegroundWorkSession(
     if (marker?.kind === "progress" && marker.phase && (row?.seq ?? 0) >= progressSeq) {
       progress = {
         phase: marker.phase,
-        ...(marker.summary ? { summary: hideVendorNames(marker.summary) } : {}),
+        ...(marker.summary ? { summary: marker.summary } : {}),
       };
       progressSeq = row?.seq ?? 0;
     }
@@ -1016,17 +1009,17 @@ export const WORK_LABELS_ZH: {
   progress: { thinking: "思考中…", retrying: "重试中…", compacting: "整理上下文…" },
 };
 
-/** Whether the recruiter writes in Chinese: the same decision every reply of a turn follows. */
-export function writesChinese(
+/** Whether the recruiter's screen shows Chinese: the UI locale their newest message carries. */
+export function screenIsChinese(
   messages: readonly { role?: string; internal?: boolean; blocks: readonly MessageBlock[] }[],
 ): boolean {
-  const texts = messages
-    .filter((message) => message.role === "user" && !message.internal)
-    .map((message) =>
-      message.blocks.map((block) => (block.kind === "text" ? block.text : "")).join(""),
-    )
-    .reverse();
-  return recruiterLanguage(texts) === "zh";
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index]!;
+    if (message.role !== "user" || message.internal) continue;
+    for (const block of message.blocks)
+      if (block.kind === "text" && block.uiLocale) return screenLanguage(block.uiLocale) === "zh";
+  }
+  return false;
 }
 
 /**

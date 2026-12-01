@@ -8,10 +8,28 @@ const listRecruitingCandidates = vi.fn();
 const readRecruitingRoleRepliesSince = vi.fn();
 const getRecruitingCorrespondence = vi.fn();
 const projectRecruitingInboxMessages = vi.fn(async (..._args: unknown[]) => undefined);
+const listRecruitingSchedulingPlans = vi.fn(async (..._args: unknown[]) => ({
+  plans: [] as unknown[],
+}));
+/** The wakes a check-in starts: their text and the facts they carry. */
+const submitConversationWakeOnce = vi.fn(
+  async (
+    _tx: unknown,
+    _key: unknown,
+    _input: { kind?: string; payload: Record<string, unknown> },
+  ) => ({
+    sessionId: "session",
+    inputId: "input",
+    seq: 1,
+  }),
+);
 vi.mock("@rakazo/db", async (original) => ({
   ...(await original<typeof import("@rakazo/db")>()),
   listRecruitingCandidates: (...args: unknown[]) => listRecruitingCandidates(...args),
   projectRecruitingInboxMessages: (...args: unknown[]) => projectRecruitingInboxMessages(...args),
+  listRecruitingSchedulingPlans: (...args: unknown[]) => listRecruitingSchedulingPlans(...args),
+  submitConversationWakeOnce: (...args: Parameters<typeof submitConversationWakeOnce>) =>
+    submitConversationWakeOnce(...args),
 }));
 vi.mock("./recruiting-tools.js", () => ({
   readRecruitingRoleRepliesSince: (...args: unknown[]) => readRecruitingRoleRepliesSince(...args),
@@ -20,12 +38,7 @@ vi.mock("./recruiting-reads.js", () => ({
   getRecruitingCorrespondence: (...args: unknown[]) => getRecruitingCorrespondence(...args),
 }));
 
-const {
-  RECRUITING_CHECKIN_NONCE_PREFIX,
-  RECRUITING_CHECKIN_RETRY_MS,
-  startRecruitingCheckin,
-  sweepRecruitingCheckins,
-} = await import("./recruiting-checkin.js");
+const { startRecruitingCheckin, sweepRecruitingCheckins } = await import("./recruiting-checkin.js");
 
 const now = Date.parse("2026-10-30T12:00:00Z");
 const target = {
@@ -50,17 +63,26 @@ const reply = (id: string, body: string, subject = "Re: Platform lead"): Recruit
 function fixture(options: {
   busy?: boolean;
   replies?: RecruitingRoleReply[];
-  earlier?: Array<{ createdAt: Date; checkinReplyIds: unknown }>;
+  earlier?: Array<{ createdAt: Date; payload: Record<string, unknown> }>;
+  /** Whether the role's CRM read covered the whole window. */
+  complete?: boolean;
   /** A conversation with no role that emailed people from its own one-off campaigns. */
   direct?: Array<{ request: unknown; result: unknown }>;
   /** Saved tool calls of the conversation: Gmail sends and reads by id. */
   calls?: Array<{ request: unknown; result: unknown }>;
+  /** The role's stored records of the repliers; left out, they cannot be read. */
+  records?: {
+    occurrences: unknown[];
+    contacts: unknown[];
+    mail: unknown[];
+  };
 }) {
   const runCreate = vi.fn(async (_args: { data: Record<string, unknown> }) => ({
     id: "checkin-run",
   }));
   const taskCreate = vi.fn(async (_args: { data: Record<string, unknown> }) => ({ id: "task" }));
   const tx = {
+    sessionInput: { findMany: vi.fn(async () => []) },
     thread: { updateMany: vi.fn(async () => ({ count: 1 })) },
     run: { findFirst: vi.fn(async () => null), create: runCreate },
     task: { create: taskCreate },
@@ -90,10 +112,8 @@ function fixture(options: {
         { id: "mail-server", name: "Mail" },
       ]),
     },
-    run: {
-      findFirst: vi.fn(async () => (options.busy ? { id: "busy" } : null)),
-      findMany: vi.fn(async () => options.earlier ?? []),
-    },
+    run: { findFirst: vi.fn(async () => (options.busy ? { id: "busy" } : null)) },
+    sessionInput: { findMany: vi.fn(async () => options.earlier ?? []) },
     chatGroupMember: {
       findMany: vi.fn(async () => [
         {
@@ -108,20 +128,41 @@ function fixture(options: {
       findFirst: vi.fn(async () => ({ botId: "outreach", server: { revision: 3 } })),
     },
     $transaction: vi.fn(async (work: (client: typeof tx) => unknown) => work(tx)),
+    ...(options.records
+      ? {
+          recruitingCandidateOccurrence: {
+            findMany: vi.fn(async () => options.records!.occurrences),
+          },
+          recruitingCrmContact: { findMany: vi.fn(async () => options.records!.contacts) },
+          $queryRaw: vi.fn(async () => options.records!.mail),
+        }
+      : {}),
   } as unknown as PrismaClient;
   const jobs = { enqueue: vi.fn(async () => undefined) } as unknown as JobPublisher & {
     enqueue: ReturnType<typeof vi.fn>;
   };
   readRecruitingRoleRepliesSince.mockResolvedValue({
     replies: options.replies ?? [],
-    complete: true,
+    complete: options.complete ?? true,
   });
   return { prisma, jobs, runCreate, taskCreate };
 }
 
-const start = (deps: ReturnType<typeof fixture>) =>
+const start = (
+  deps: ReturnType<typeof fixture>,
+  execute: (call: { tool: string; args: Record<string, unknown> }) => unknown = () => undefined,
+) =>
   startRecruitingCheckin(
-    { prisma: deps.prisma, jobs: deps.jobs, connector: { execute: vi.fn() } },
+    {
+      prisma: deps.prisma,
+      jobs: deps.jobs,
+      events: { wakeSessions: vi.fn(async () => undefined) },
+      connector: {
+        execute: async function* (call: { tool: string; args: Record<string, unknown> }) {
+          yield { type: "result" as const, data: execute(call) };
+        },
+      } as never,
+    },
     { threadId: "thread" },
     now,
   );
@@ -132,372 +173,274 @@ beforeEach(() => {
   readRecruitingRoleRepliesSince.mockReset();
   getRecruitingCorrespondence.mockReset();
   projectRecruitingInboxMessages.mockClear();
+  submitConversationWakeOnce.mockClear();
+});
+
+/** The one wake the check-in started, or undefined. */
+const woke = () => {
+  expect(submitConversationWakeOnce.mock.calls.length).toBeLessThanOrEqual(1);
+  return submitConversationWakeOnce.mock.calls[0]?.[2].payload as
+    | { text: string; checkinReplyIds: string[]; checkinUnread?: string[] }
+    | undefined;
+};
+
+/** A saved Gmail send from this conversation: one email in its own thread. */
+const gmailSend = (n: number) => ({
+  request: [
+    "__rakazoCatalogTool",
+    "direct",
+    {
+      route: {
+        connectorId: "mcp",
+        resourceId: "gmail-server",
+        resourceRevision: 3,
+        toolName: "send_message",
+      },
+      args: { to: [`p${n}@example.test`], subject: "Platform lead", body: "Hi" },
+    },
+  ],
+  result: {
+    structuredContent: {
+      sent: true,
+      to: `p${n}@example.test`,
+      messageId: `sent-${n}`,
+      threadId: `thread-${n}`,
+    },
+  },
+});
+/** A Gmail thread as get_thread returns it: our email, then the messages given. */
+const gmailThread = (n: number, messages: Record<string, unknown>[]) => ({
+  structuredContent: {
+    result: {
+      id: `thread-${n}`,
+      messages: [
+        {
+          id: `sent-${n}`,
+          sender: "Recruiter <recruiter@agency.test>",
+          toRecipients: [`p${n}@example.test`],
+          subject: "Platform lead",
+          date: "2026-10-30T09:00:00Z",
+          plaintextBody: "Hi",
+          labelIds: ["SENT"],
+        },
+        ...messages,
+      ],
+    },
+  },
+});
+const inbound = (id: string, sender: string, body: string, subject = "Re: Platform lead") => ({
+  id,
+  sender,
+  toRecipients: ["recruiter@agency.test"],
+  subject,
+  date: "2026-10-30T11:00:00Z",
+  plaintextBody: body,
+  labelIds: ["INBOX", "UNREAD"],
 });
 
 describe("startRecruitingCheckin", () => {
-  it("opens one turn for the lead when a candidate replied", async () => {
-    const deps = fixture({
-      replies: [
-        reply("a", "Happy to talk. Does Thursday work?"),
-        reply("b", "Not for me, thanks."),
-      ],
-    });
-    await start(deps);
-    expect(deps.runCreate).toHaveBeenCalledTimes(1);
-    const run = deps.runCreate.mock.calls[0]![0].data;
-    expect(run).toMatchObject({
-      botId: "main",
-      trigger: "recruiting_checkin",
-      status: "queued",
-      checkinReplyIds: ["a", "b"],
-    });
-    expect(String(run.clientNonce)).toMatch(
-      new RegExp(`^${RECRUITING_CHECKIN_NONCE_PREFIX}thread:`),
-    );
-    const prompt = String(deps.taskCreate.mock.calls[0]![0].data.prompt);
-    expect(prompt).toContain("2 candidates replied");
-    expect(prompt).toContain("(reply id: a)");
-    expect(prompt).toContain("(reply id: b)");
-    // The bot that holds the CRM reads it; the first check-in looks back one day.
-    const [, , context, since] = readRecruitingRoleRepliesSince.mock.calls[0]!;
-    expect(context).toMatchObject({ botId: "outreach", spaceId: "space", userId: "user" });
-    expect(since).toBe("2026-10-29T12:00:00.000Z");
-    // The run starts, and the conversation is checked again once that run is done.
-    expect(deps.jobs.enqueue).toHaveBeenCalledTimes(2);
-    expect(deps.jobs.enqueue).toHaveBeenCalledWith(
-      expect.objectContaining({ name: "run.continue", payload: { runId: "checkin-run" } }),
-    );
-  });
-
-  it("checks again right after its own run, so a second reply that lands meanwhile is not left for the next sweep", async () => {
-    // Branch play 11-26 (candidate-conversation #2): Ada replied four seconds after the run
-    // that answered Ethan began; nothing read the mailbox again for five minutes.
-    const deps = fixture({ replies: [reply("ethan", "Interested.")] });
-    await start(deps);
-    expect(deps.jobs.enqueue).toHaveBeenCalledWith(
-      expect.objectContaining({
-        name: "recruiting_checkin.start",
-        payload: { threadId: "thread" },
-        availableAt: new Date(now + RECRUITING_CHECKIN_RETRY_MS),
-      }),
-    );
-  });
-
-  it("stays quiet when nothing is new", async () => {
-    const deps = fixture({ replies: [] });
-    await start(deps);
-    expect(deps.runCreate).not.toHaveBeenCalled();
-  });
-
-  it("sets automatic replies aside without a model call", async () => {
-    const deps = fixture({
-      replies: [
-        reply("ooo", "Back Monday.", "Automatic reply: Platform lead"),
-        reply("bounce", "Address not found.", "Undeliverable: Platform lead"),
-      ],
-    });
-    await start(deps);
-    expect(deps.runCreate).not.toHaveBeenCalled();
-  });
-
-  it("counts automatic replies but lists only the ones that need sorting", async () => {
-    const deps = fixture({
-      replies: [reply("ooo", "Back Monday.", "Out of Office"), reply("a", "Interested!")],
-    });
-    await start(deps);
-    const prompt = String(deps.taskCreate.mock.calls[0]![0].data.prompt);
-    expect(prompt).toContain("a candidate replied");
-    expect(prompt).toContain("1 automatic reply");
-    expect(prompt).not.toContain("(reply id: ooo)");
-  });
-
-  it("never reports a reply an earlier check-in reported", async () => {
-    const deps = fixture({
-      replies: [reply("a", "Interested!")],
-      earlier: [
-        {
-          createdAt: new Date(now - 30 * 60_000),
-          checkinReplyIds: ["a"],
-        },
-      ],
-    });
-    await start(deps);
-    expect(deps.runCreate).not.toHaveBeenCalled();
-    // Later check-ins re-read six hours before the last one.
-    expect(readRecruitingRoleRepliesSince.mock.calls[0]![3]).toBe("2026-10-30T05:30:00.000Z");
-  });
-
-  it("never reports a reply the conversation's agent already read", async () => {
-    // A reply the agent had read when the recruiter asked about it was announced again as new.
-    const route = (resourceId: string, toolName: string) => ({
-      connectorId: "mcp",
-      resourceId,
-      resourceRevision: 3,
-      toolName,
-    });
-    const deps = fixture({
-      replies: [reply("a", "Interested."), reply("b", "Call me."), reply("c", "Not now.")],
-      calls: [
-        // Read through the bound tool, and through the catalog's generic execute tool.
-        {
-          request: [
-            "__rakazoCatalogTool",
-            "direct",
-            { route: route("mail", "native_instantly_get_email"), args: { id: "a" } },
-          ],
-          result: { structuredContent: { id: "a" } },
-        },
-        {
-          request: [
-            "__rakazoCatalogTool",
-            "gmail_execute_tool",
-            { id: "get_message", arguments: { messageId: "b" } },
-            route("gmail-server", "get_message"),
-          ],
-          result: { structuredContent: { id: "b" } },
-        },
-      ],
-    });
-    await start(deps);
-    expect(deps.runCreate.mock.calls[0]![0].data.checkinReplyIds).toEqual(["c"]);
-  });
-
-  it("waits while the conversation is busy, never reads the CRM, and looks again shortly", async () => {
+  it("a reply that lands while the conversation is busy enters its session at once, as a follow-up", async () => {
     const deps = fixture({ busy: true, replies: [reply("a", "Interested!")] });
     await start(deps);
-    expect(readRecruitingRoleRepliesSince).not.toHaveBeenCalled();
-    expect(deps.runCreate).not.toHaveBeenCalled();
-    expect(deps.jobs.enqueue).toHaveBeenCalledWith(
-      expect.objectContaining({
-        name: "recruiting_checkin.start",
-        availableAt: new Date(now + RECRUITING_CHECKIN_RETRY_MS),
-      }),
-    );
+    expect(readRecruitingRoleRepliesSince).toHaveBeenCalled();
+    expect(woke()?.checkinReplyIds).toEqual(["a"]);
+    // Pi queues a follow-up into a live run and starts a run on an idle lane: nobody retries.
+    expect(submitConversationWakeOnce.mock.calls[0]?.[2].kind).toBe("followUp");
+    expect(deps.jobs.enqueue).not.toHaveBeenCalled();
   });
+});
 
-  it("wakes the conversation that emailed someone outside a role when they reply", async () => {
-    // Branch play 11-26 (candidate-conversation #3): the first emails were sent from the main
-    // conversation, so no role held them and neither candidate's reply woke anyone.
-    const email = (id: string, ue_type: 1 | 2, from: string) => ({
-      id,
-      timestamp_created: "2026-10-30T11:30:00.000Z",
-      timestamp_email: "2026-10-30T11:30:00.000Z",
-      message_id: `<${id}@mail.test>`,
-      subject: "Re: Data role",
-      from_address_email: from,
-      to_address_email_list: ue_type === 2 ? "me@mail.test" : "ada@example.test",
-      body: { text: ue_type === 2 ? "Not looking, please stop." : "Hi Ada" },
-      organization_id: "00000000-0000-4000-8000-000000000001",
-      campaign_id: "00000000-0000-4000-8000-0000000000c1",
-      lead: "ada@example.test",
-      eaccount: "me@mail.test",
-      ue_type,
-    });
-    const execute = vi.fn(async function* () {
-      yield {
-        type: "result" as const,
-        data: {
-          structuredContent: {
-            result: {
-              items: [
-                email("00000000-0000-4000-8000-0000000000a2", 2, "ada@example.test"),
-                email("00000000-0000-4000-8000-0000000000a1", 1, "me@mail.test"),
-              ],
-            },
-          },
+// A reply is drafted against the candidate's record (11-30): the wake carries it as facts.
+describe("startRecruitingCheckin gives each replier's record", () => {
+  it("states the hold, CRM stage, stored mail and interview of the person who replied", async () => {
+    listRecruitingSchedulingPlans.mockResolvedValueOnce({
+      plans: [
+        {
+          candidate: { email: "A@example.test" },
+          calendar: { start: "2026-12-02T17:00:00.000Z" },
+          bookingStatus: "completed",
         },
-      };
+      ],
     });
     const deps = fixture({
-      direct: [
-        {
-          request: { serverId: "mail-server", direct: true },
-          result: { campaignId: "00000000-0000-4000-8000-0000000000c1" },
-        },
-      ],
-    });
-    await startRecruitingCheckin(
-      { prisma: deps.prisma, jobs: deps.jobs, connector: { execute } },
-      { threadId: "thread" },
-      now,
-    );
-    expect(listRecruitingCandidates).not.toHaveBeenCalled();
-    const [call, context] = execute.mock.calls[0] as unknown as [
-      { route: Record<string, unknown>; args: unknown },
-      { botId: string },
-    ];
-    expect(call.route).toMatchObject({ resourceId: "mail-server", toolName: "list_emails" });
-    expect(call.args).toEqual({ campaign_id: "00000000-0000-4000-8000-0000000000c1", limit: 50 });
-    expect(context.botId).toBe("outreach");
-    expect(deps.runCreate).toHaveBeenCalledTimes(1);
-    expect(deps.runCreate.mock.calls[0]![0].data.checkinReplyIds).toEqual([
-      "00000000-0000-4000-8000-0000000000a2",
-    ]);
-    const prompt = String(deps.taskCreate.mock.calls[0]![0].data.prompt);
-    expect(prompt).toContain("ada@example.test");
-    // The email and its answer are kept under this conversation for the account Inbox.
-    const [, owner, stored] = projectRecruitingInboxMessages.mock.calls[0] as unknown as [
-      unknown,
-      { userId: string; spaceId: string },
-      {
-        conversationId?: string;
-        roleId?: string;
-        emails: { direction: string; sourceName: string }[];
+      replies: [reply("a", "Still interested?")],
+      records: {
+        occurrences: [
+          {
+            email: "A@Example.test",
+            candidateKey: "person-a",
+            candidate: {
+              consideration: {
+                operation: "hold",
+                source: {
+                  messageId: "m",
+                  threadId: "thread",
+                  seq: 1,
+                  createdAt: "2026-11-28T10:00:00.000Z",
+                  quote: "hold her",
+                  actor: { userId: "user", spaceId: "space" },
+                },
+              },
+              verdict: null,
+            },
+          },
+        ],
+        contacts: [
+          {
+            email: "a@example.test",
+            stage: "Screen",
+            contactStatus: "active",
+            outreachStatus: "contacted",
+            interest: null,
+          },
+        ],
+        mail: [
+          { address: "a@example.test", direction: "sent", at: new Date("2026-11-20T00:00:00Z") },
+          {
+            address: "a@example.test",
+            direction: "received",
+            at: new Date("2026-11-21T00:00:00Z"),
+          },
+        ],
       },
-    ];
-    expect(owner).toMatchObject({ userId: "user", spaceId: "space" });
-    expect(stored.conversationId).toBe("thread");
-    expect(stored.roleId).toBeUndefined();
-    expect(stored.emails.map((row) => [row.direction, row.sourceName])).toEqual([
-      ["received", "Mail"],
-      ["sent", "Mail"],
-    ]);
+    });
+    await start(deps);
+    expect(woke()?.text).toContain(
+      "  Record: saved in this role; on hold since 2026-11-28; CRM: stage Screen, active, outreach contacted; stored mail with this address: 1 sent, 1 received; interviews: 2026-12-02T17:00:00.000Z (completed).",
+    );
   });
 
-  it("reads a role without a CRM link from its own mailbox, and wakes it once per reply", async () => {
-    listRecruitingCandidates.mockResolvedValue({ crmTarget: null });
-    const mail = (id: string, direction: "sent" | "received") => ({
-      id: `source:${id}`,
-      providerMessageId: id,
-      direction,
-      sender: direction === "received" ? "ethan@example.test" : "me@mail.test",
-      recipients: [],
-      subject: "Re: Data role",
-      body: "What is the pay?",
-      date: "2026-10-30T11:30:00Z",
-    });
-    getRecruitingCorrespondence.mockResolvedValue({
-      status: "ready",
-      emails: [mail("sent-1", "sent"), mail("reply-1", "received")],
-    });
-    const deps = fixture({});
+  it("says the record was not read when it could not be", async () => {
+    const deps = fixture({ replies: [reply("a", "Interested!")] });
     await start(deps);
-    expect(readRecruitingRoleRepliesSince).not.toHaveBeenCalled();
-    const [, , readTarget, view] = getRecruitingCorrespondence.mock.calls[0]!;
-    expect(readTarget).toMatchObject({ kind: "group", groupId: "group", threadId: "thread" });
-    expect(view).toBe("inbox");
-    expect(deps.runCreate).toHaveBeenCalledTimes(1);
-    expect(deps.runCreate.mock.calls[0]![0].data).toMatchObject({ botId: "main" });
-    const prompt = String(deps.taskCreate.mock.calls[0]![0].data.prompt);
-    expect(prompt).toContain("(reply id: reply-1)");
-    expect(prompt).not.toContain("sent-1");
-    // The same reply on the next sweep wakes nobody.
-    const again = fixture({
-      earlier: [
-        {
-          createdAt: new Date(now - 5 * 60_000),
-          checkinReplyIds: deps.runCreate.mock.calls[0]![0].data.checkinReplyIds,
-        },
+    expect(woke()?.text).toContain("  Record: not read.");
+  });
+});
+
+describe("startRecruitingCheckin reads every reply", () => {
+  it("reports a real reply whose subject looks like an out-of-office", async () => {
+    const deps = fixture({
+      replies: [
+        reply(
+          "a",
+          "Back now, and yes, I'm interested. Thursday?",
+          "Out of Office Re: Platform lead",
+        ),
       ],
     });
-    await start(again);
-    expect(again.runCreate).not.toHaveBeenCalled();
+    await start(deps);
+    expect(woke()?.checkinReplyIds).toEqual(["a"]);
+    expect(woke()?.text).toContain("Thursday?");
   });
 
-  it("wakes the conversation when someone it emailed from Gmail answers in that thread", async () => {
-    // A Gmail one-off was never read again, so its answer reached nobody.
-    listRecruitingCandidates.mockResolvedValue({ crmTarget: null });
-    getRecruitingCorrespondence.mockResolvedValue({ status: "ready", emails: [] });
-    const route = {
-      connectorId: "mcp",
-      resourceId: "gmail-server",
-      resourceRevision: 2,
-      toolName: "send_message",
+  it("reads replies in every Gmail thread the conversation emailed from, past twenty", async () => {
+    const threads = Array.from({ length: 25 }, (_, n) => n);
+    const mail = (call: { tool: string; args: Record<string, unknown> }) => {
+      const n = Number(String(call.args.threadId).split("-")[1]);
+      if (call.tool === "get_thread")
+        return gmailThread(n, [inbound(`reply-${n}`, `p${n}@example.test`, `Answer ${n}`)]);
+      return { threadId: call.args.threadId, messages: [] };
     };
-    const execute = vi.fn(async function* () {
-      yield {
-        type: "result" as const,
-        data: {
-          structuredContent: {
-            id: "t1",
+    await start(fixture({ direct: [], calls: threads.map(gmailSend) }), mail);
+    // One wake lists twenty and says how many more the next check lists.
+    const first = woke()!.checkinReplyIds;
+    expect(first).toHaveLength(20);
+    expect(woke()?.text).toContain("5 more replies are not listed here");
+    submitConversationWakeOnce.mockClear();
+    await start(
+      fixture({
+        direct: [],
+        calls: threads.map(gmailSend),
+        earlier: [{ createdAt: new Date(now - 60_000), payload: { checkinReplyIds: first } }],
+      }),
+      mail,
+    );
+    expect(new Set([...first, ...woke()!.checkinReplyIds])).toEqual(
+      new Set(threads.map((n) => `reply-${n}`)),
+    );
+  });
+
+  it("collects a reply from another address and a bounce in an emailed Gmail thread", async () => {
+    const deps = fixture({ direct: [], calls: [gmailSend(1)] });
+    await start(deps, (call) =>
+      call.tool === "get_thread"
+        ? gmailThread(1, [
+            inbound(
+              "colleague",
+              "Sam <sam@example.test>",
+              "P1 asked me to answer: yes, interested.",
+            ),
+            inbound(
+              "bounce",
+              "Mail Delivery Subsystem <mailer-daemon@googlemail.test>",
+              "Address not found",
+              "Delivery Status Notification (Failure)",
+            ),
+          ])
+        : {
+            threadId: "thread-1",
             messages: [
               {
-                id: "sent-1",
-                sender: "Recruiter <me@mail.test>",
-                date: "2026-10-30T11:00:00Z",
-                subject: "Data role",
-              },
-              {
-                id: "other",
-                sender: "someone@else.test",
-                date: "2026-10-30T11:20:00Z",
-                subject: "Re: Data role",
-              },
-              {
-                id: "reply-1",
-                sender: "Ethan Park <Ethan@Example.test>",
-                date: "2026-10-30T11:30:00Z",
-                subject: "Re: Data role",
-                plaintextBody: "What is the pay?",
+                id: "bounce",
+                headers: {
+                  "content-type": "multipart/report; report-type=delivery-status; boundary=x",
+                },
               },
             ],
           },
-        },
-      };
-    });
-    const deps = fixture({
-      calls: [
-        {
-          request: [
-            "__rakazoCatalogTool",
-            "direct",
-            { route, args: { to: ["ethan@example.test"], subject: "Data role", body: "Hi" } },
-          ],
-          result: {
-            structuredContent: {
-              sent: true,
-              to: "ethan@example.test",
-              messageId: "sent-1",
-              threadId: "t1",
-            },
-          },
-        },
-      ],
-    });
-    await startRecruitingCheckin(
-      { prisma: deps.prisma, jobs: deps.jobs, connector: { execute } },
-      { threadId: "thread" },
-      now,
     );
-    const [call] = execute.mock.calls[0] as unknown as [{ route: unknown; args: unknown }];
-    expect(call.route).toMatchObject({ resourceId: "gmail-server", toolName: "get_thread" });
-    expect(call.args).toEqual({ threadId: "t1", messageFormat: "FULL_CONTENT" });
-    expect(deps.runCreate).toHaveBeenCalledTimes(1);
-    expect(deps.runCreate.mock.calls[0]![0].data.checkinReplyIds).toEqual(["reply-1"]);
-    const prompt = String(deps.taskCreate.mock.calls[0]![0].data.prompt);
-    expect(prompt).toContain("(reply id: reply-1)");
-    expect(prompt).toContain("What is the pay?");
-    // The thread's own email and the answer are stored for the account Inbox; nobody else's.
-    const stored = projectRecruitingInboxMessages.mock.calls[0]![2] as {
-      roleId?: string;
-      emails: { id: string; direction: string; eaccount?: string }[];
-    };
-    expect(stored.roleId).toBe("role");
-    expect(stored.emails.map((row) => [row.id, row.direction, row.eaccount])).toEqual([
-      ["gmail-server:sent-1", "sent", "me@mail.test"],
-      ["gmail-server:reply-1", "received", "me@mail.test"],
-    ]);
+    expect(woke()?.checkinReplyIds).toEqual(["colleague", "bounce"]);
+    expect(woke()?.text).toContain("delivery status report");
   });
 
-  it("treats a failed read as unknown, not as no replies", async () => {
-    const deps = fixture({});
-    readRecruitingRoleRepliesSince.mockRejectedValue(new Error("CRM unavailable"));
-    await expect(start(deps)).resolves.toBeUndefined();
-    expect(deps.runCreate).not.toHaveBeenCalled();
+  it("sets aside a Gmail message its mail system marked Auto-Submitted", async () => {
+    const deps = fixture({ direct: [], calls: [gmailSend(1), gmailSend(2)] });
+    await start(deps, (call) => {
+      const n = Number(String(call.args.threadId).split("-")[1]);
+      if (call.tool === "get_thread")
+        return gmailThread(n, [inbound(`r${n}`, `p${n}@example.test`, `Answer ${n}`)]);
+      return {
+        threadId: call.args.threadId,
+        messages: n === 1 ? [{ id: "r1", headers: { "auto-submitted": "auto-replied" } }] : [],
+      };
+    });
+    expect(woke()?.checkinReplyIds).toEqual(["r2"]);
+    expect(woke()?.text).toContain("1 automatic reply");
+  });
+
+  it("says in the role chat when a read did not cover every reply", async () => {
+    const deps = fixture({ replies: [reply("a", "Interested")], complete: false });
+    await start(deps);
+    expect(woke()?.checkinUnread).toEqual(["crm"]);
+    expect(woke()?.text).toContain("did not read every reply");
+  });
+
+  it("says so once even with no new reply, and not again while nothing changed", async () => {
+    await start(fixture({ complete: false }));
+    expect(woke()?.checkinReplyIds).toEqual([]);
+    expect(woke()?.checkinUnread).toEqual(["crm"]);
+    submitConversationWakeOnce.mockClear();
+    await start(
+      fixture({
+        complete: false,
+        earlier: [{ createdAt: new Date(now - 60_000), payload: { checkinUnread: ["crm"] } }],
+      }),
+    );
+    expect(woke()).toBeUndefined();
   });
 });
 
 describe("sweepRecruitingCheckins", () => {
   it("offers each role once, from the conversation it was set up in", async () => {
     const prisma = {
+      recruitingRoleCampaign: {
+        findMany: vi.fn(async () => [{ roleId: "sending-role" }, { roleId: null }]),
+      },
       externalEffect: {
         findMany: vi.fn(async (args: { where: { kind: unknown } }) =>
           typeof args.where.kind === "string"
-            ? [
-                { request: { roleId: "sending-role" }, run: { threadId: "source" } },
-                { request: null, run: { threadId: "x" } },
-                { request: { serverId: "mail", direct: true }, run: { threadId: "main" } },
-              ]
+            ? // A one-off campaign from before every email had a role.
+              [{ run: { threadId: "main" } }]
             : // Emails sent from a recruiter's own Gmail, here through the catalog's execute
               // tool; another connection's send_message is not Gmail.
               [

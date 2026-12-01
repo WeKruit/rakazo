@@ -66,6 +66,26 @@ describe("account preferences", () => {
     return { update, deps, actor, handler: new RPCHandler(createRouter(deps)) };
   }
 
+  it("reads only the authenticated profile and the deployment's public model defaults", async () => {
+    const { deps, actor } = preferencesDeps("organic");
+    const read = vi.fn(async () => ({ name: "Own recruiter", avatarStyle: "robot" }));
+    deps.ownProfile = { read, setAvatar: vi.fn() };
+    const client = createRouterClient(createRouter(deps), { context: { actor } });
+    const me = await client.me({});
+    expect(me).toMatchObject({
+      userId: actor.userId,
+      email: actor.email,
+      name: "Own recruiter",
+      avatarStyle: "robot",
+    });
+    expect(read).toHaveBeenCalledWith(actor);
+    expect(deps.prisma.user.findUniqueOrThrow).not.toHaveBeenCalled();
+    expect(deps.prisma.deploymentSettings.findUnique).toHaveBeenCalledWith({
+      where: { id: "default" },
+      select: { defaultModelProvider: true, defaultModelId: true, computerHost: true },
+    });
+  });
+
   function bootstrapDeps() {
     const f = preferencesDeps("robot");
     const stamp = new Date("2026-01-01T00:00:00Z");
@@ -156,36 +176,6 @@ describe("account preferences", () => {
     expect(f.snapshot).not.toHaveBeenCalled();
     expect(f.routines).not.toHaveBeenCalled();
   }, 500);
-
-  it("pages 1000 bots through list, navigation and bootstrap without losing the selected thread", async () => {
-    const f = bootstrapDeps();
-    const base = await f.target();
-    const rows = Array.from({ length: 1000 }, (_, index) => ({ ...base, id: `bot-${index}` }));
-    vi.mocked(f.deps.prisma.bot.findMany).mockImplementation(async (input) =>
-      input!.select || input!.where!.archivedAt !== null
-        ? []
-        : rows.slice(input!.skip ?? 0, (input!.skip ?? 0) + (input!.take ?? rows.length)),
-    );
-    vi.mocked(f.deps.prisma.bot.count).mockImplementation(async (input) =>
-      input?.where?.name ? 0 : 1000,
-    );
-    const ids: string[] = [];
-    for (let offset = 0; offset < 1000; offset += 200) {
-      const page = await f.client.bots.page({ offset, archived: false });
-      expect(page.items).toHaveLength(200);
-      ids.push(...page.items.map((bot) => bot.id));
-      const navigation = await f.client.spaces.list({ offset });
-      expect(navigation.current.bots).toHaveLength(200);
-      expect(navigation.nextOffset).toBe(offset < 800 ? offset + 200 : null);
-    }
-    expect(new Set(ids).size).toBe(1000);
-    expect(await f.client.bots.list()).toHaveLength(200);
-    f.target.mockResolvedValue(rows[999]);
-    const bootstrap = await f.client.bootstrap({ botId: "bot-999" });
-    expect(bootstrap.bots).toHaveLength(200);
-    expect(bootstrap.nextOffset).toBe(200);
-    expect(bootstrap.thread?.botId).toBe("bot-999");
-  });
 
   it("leaves archived rows out of a first-paint bootstrap and out of navigation paging", async () => {
     const f = bootstrapDeps();
@@ -298,31 +288,6 @@ describe("account preferences", () => {
     expect(remove).toHaveBeenCalledWith({ where: { id: row.id } });
   });
 
-  it("bootstraps the explicitly selected bot's snapshot and routines", async () => {
-    const f = bootstrapDeps();
-    await expect(f.client.bootstrap({ botId: "bot-1" })).resolves.toMatchObject({
-      thread: { botId: "bot-1", threadId: "thread-1", cursor: 4 },
-      routines: [],
-    });
-    expect(f.target).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: {
-          id: "bot-1",
-          spaceId: f.actor.spaceId,
-          userId: f.actor.userId,
-          archivedAt: null,
-        },
-      }),
-    );
-    expect(f.snapshot).toHaveBeenCalledOnce();
-    expect(f.routines).toHaveBeenCalledWith({
-      take: 200,
-      skip: 0,
-      orderBy: { id: "asc" },
-      where: { botId: "bot-1", spaceId: f.actor.spaceId, userId: f.actor.userId },
-    });
-  });
-
   function groupBootstrapDeps() {
     const f = bootstrapDeps();
     const group = {
@@ -349,54 +314,6 @@ describe("account preferences", () => {
     });
     return { ...f, group, groupTarget };
   }
-
-  it("bootstraps the selected authorized group through its native snapshot", async () => {
-    const f = groupBootstrapDeps();
-    await expect(f.client.bootstrap({ groupId: "group-1" })).resolves.toMatchObject({
-      thread: { groupId: "group-1", threadId: "group-thread", cursor: 4 },
-      routines: [],
-    });
-    expect(f.groupTarget).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: {
-          id: "group-1",
-          spaceId: f.actor.spaceId,
-          userId: f.actor.userId,
-          archivedAt: null,
-        },
-      }),
-    );
-    expect(f.snapshot).toHaveBeenCalledOnce();
-    expect(f.target).not.toHaveBeenCalled();
-    expect(f.routines).not.toHaveBeenCalled();
-  });
-
-  it("reads the selected chat once, with the first navigation page only", async () => {
-    const f = groupBootstrapDeps();
-    // A large account's navigation arrives in several pages; only the first carries the chat.
-    await expect(f.client.bootstrap({ groupId: "group-1", offset: 200 })).resolves.toMatchObject({
-      thread: null,
-    });
-    expect(f.snapshot).not.toHaveBeenCalled();
-    await f.client.bootstrap({ groupId: "group-1" });
-    expect(f.snapshot).toHaveBeenCalledOnce();
-  });
-
-  it("loads the selected group snapshot while navigation is still loading", async () => {
-    const f = groupBootstrapDeps();
-    const memberships = await f.deps.prisma.spaceMember.findMany();
-    let finish!: (value: typeof memberships) => void;
-    vi.mocked(f.deps.prisma.spaceMember.findMany).mockReturnValueOnce(
-      new Promise((resolve) => {
-        finish = resolve;
-      }) as never,
-    );
-    const response = f.client.bootstrap({ groupId: "group-1" });
-    await vi.waitFor(() => expect(f.groupTarget).toHaveBeenCalledOnce());
-    await vi.waitFor(() => expect(f.snapshot).toHaveBeenCalledOnce());
-    finish(memberships);
-    await expect(response).resolves.toMatchObject({ thread: { groupId: "group-1" } });
-  });
 
   it.each(["missing-group", "foreign-group"])(
     "does not expose an inaccessible bootstrap target %s",
@@ -488,6 +405,7 @@ describe("account preferences", () => {
     expect(update).toHaveBeenCalledWith({
       where: { id: "user-1" },
       data: { avatarStyle: "organic" },
+      select: { name: true, avatarStyle: true },
     });
     await expect(response.json()).resolves.toEqual({
       json: expect.objectContaining({ avatarStyle: "organic" }),
@@ -590,10 +508,9 @@ describe("model setup gate", () => {
     deploymentModelConfigured?: boolean;
     deploymentModelHostCredentials?: boolean;
     deploymentModelCredentialCipher?: string;
-    credits?: { limit: number; spent: number };
   }) {
     const prisma = {
-      $queryRaw: vi.fn().mockResolvedValue(options.credits ? [options.credits] : []),
+      $queryRaw: vi.fn().mockResolvedValue([]),
       user: {
         findUniqueOrThrow: vi.fn().mockResolvedValue({
           email: "user@rakazo.test",
@@ -662,21 +579,6 @@ describe("model setup gate", () => {
         code: "BAD_REQUEST",
         message: "Connect a model to start a run.",
       }),
-    });
-  });
-
-  it("refuses to start a run once the account's credits are used up", async () => {
-    const { actor, handler } = modelGateDeps({
-      agentRuntime: "pi",
-      deploymentModelConfigured: true,
-      credits: { limit: 10_000, spent: 10_000.5 },
-    });
-
-    const response = await call(handler, actor, "threads/send", { botId: "bot-1", text: "hi" });
-
-    expect(response.status).toBe(402);
-    await expect(response.json()).resolves.toEqual({
-      json: expect.objectContaining({ code: "CREDITS_EXHAUSTED" }),
     });
   });
 
@@ -778,76 +680,6 @@ describe("model setup gate", () => {
         }),
       }),
     });
-  });
-});
-
-describe("thread answer delivery", () => {
-  it("accepts a durable answer when the immediate worker wake fails", async () => {
-    const answerRunInput = vi.fn().mockResolvedValue(true);
-    const enqueue = vi.fn().mockRejectedValue(new Error("job broker unavailable"));
-    const sink = createTestSink();
-    installLogger(createLogger({ service: "rakazo-api", sinks: [sink] }));
-    const prisma = {
-      bot: {
-        findFirst: vi.fn().mockResolvedValue({
-          id: "bot-1",
-          thread: { id: "thread-1" },
-          computer: null,
-        }),
-      },
-    } as unknown as PrismaClient;
-    const deps = {
-      prisma,
-      events: { answerRunInput },
-      jobs: { enqueue },
-      env: {
-        defaultProvider: "fake",
-        defaultModel: "fake-model",
-        webOrigin: "http://127.0.0.1:5173",
-        screenProxySecret: "fake-test-secret",
-        sandboxProvider: "fake",
-      },
-      dataDir: "/tmp/rakazo-router-test",
-    } as unknown as RouterDeps;
-    const actor = {
-      spaceId: "workspace-1",
-      userId: "user-1",
-      email: "user@rakazo.test",
-      isDeploymentOwner: true,
-    } satisfies Actor;
-    const handler = new RPCHandler(createRouter(deps));
-
-    const { matched, response } = await handler.handle(
-      new Request("http://127.0.0.1/rpc/threads/answer", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          json: {
-            botId: "bot-1",
-            runId: "run-1",
-            messageId: "message-1",
-            answer: "Paris",
-            clientNonce: "call:call-1:spoken-answer",
-          },
-        }),
-      }),
-      { prefix: "/rpc", context: { actor } },
-    );
-
-    expect(matched).toBe(true);
-    expect(response.status).toBe(200);
-    await expect(response.json()).resolves.toEqual({ json: { ok: true } });
-    expect(answerRunInput).toHaveBeenCalledWith(
-      expect.objectContaining({
-        spaceId: "workspace-1",
-        threadId: "thread-1",
-        runId: "run-1",
-        clientNonce: "call:call-1:spoken-answer",
-      }),
-    );
-    expect(enqueue).toHaveBeenCalledOnce();
-    expect(sink.events.some((event) => event.message === "thread answer enqueue")).toBe(true);
-    installLogger(createLogger({ service: "rakazo-api", level: "off", sinks: [] }));
   });
 });
 
@@ -1582,7 +1414,7 @@ describe("MCP loopback endpoints", () => {
             transport: "streamable_http",
             endpoint: server.endpoint,
           }),
-          { prefix: "/rpc", context: { actor: actor(false) } },
+          { prefix: "/rpc", context: { actor: actor(true) } },
         );
         expect(created.response.status).toBe(200);
         const createdBody = await created.response.json();
@@ -1601,7 +1433,7 @@ describe("MCP loopback endpoints", () => {
               endpoint: server.endpoint,
             },
           }),
-          { prefix: "/rpc", context: { actor: actor(false) } },
+          { prefix: "/rpc", context: { actor: actor(true) } },
         );
         expect(updated.response.status).toBe(200);
         const updatedBody = await updated.response.json();
@@ -1632,7 +1464,7 @@ describe("MCP loopback endpoints", () => {
       context: { actor: actor(false) },
     });
 
-    expect(response.status).toBe(400);
+    expect(response.status).toBe(403);
     expect(create).not.toHaveBeenCalled();
   });
 
@@ -1840,14 +1672,11 @@ describe("private API connectors", () => {
     },
   };
 
-  it.each([
-    ["the deployment owner", true, false],
-    ["every user under the instance flag", false, true],
-  ])("lets %s install a loopback API connector", async (_label, owner, flag) => {
-    const { create, handler } = privateDeps(flag);
+  it("lets the deployment owner install a loopback API connector", async () => {
+    const { create, handler } = privateDeps();
     const { response } = await handler.handle(rpc("capabilities/install", installInput), {
       prefix: "/rpc",
-      context: { actor: actor(owner) },
+      context: { actor: actor(true) },
     });
 
     expect(response.status).toBe(200);
@@ -1855,13 +1684,13 @@ describe("private API connectors", () => {
   });
 
   it("refuses a loopback API connector from a user who is not the deployment owner", async () => {
-    const { create, handler } = privateDeps();
+    const { create, handler } = privateDeps(true);
     const { response } = await handler.handle(rpc("capabilities/install", installInput), {
       prefix: "/rpc",
       context: { actor: actor(false) },
     });
 
-    expect(response.status).toBe(400);
+    expect(response.status).toBe(403);
     expect(create).not.toHaveBeenCalled();
   });
 });
@@ -3168,35 +2997,6 @@ describe("bot intro run", () => {
     } as unknown as RouterDeps;
     return { create, enqueue, deps };
   }
-
-  it("queues an invisible-prompt run so the bot states how it read its role", async () => {
-    const { create, enqueue, deps } = introDeps();
-
-    await enqueueBotIntroRun(deps, actor, bot);
-
-    expect(create).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({
-          spaceId: "space-1",
-          botId: "bot-1",
-          threadId: "thread-1",
-          userId: "user-1",
-          status: "queued",
-        }),
-      }),
-    );
-    const [taskCall, runCall] = create.mock.calls as Array<
-      [{ data: { prompt?: string; trigger?: string; taskId?: string } }]
-    >;
-    expect(taskCall?.[0].data.prompt).toMatch(/understood your role/i);
-    expect(runCall?.[0].data.trigger).toBe("created");
-    // The Run must reference the Task this same call created, not a stale or
-    // mismatched id, and the enqueued job must target that Run.
-    expect(runCall?.[0].data.taskId).toBe("record-1");
-    expect(enqueue).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ payload: { runId: "record-2" } }),
-    );
-  });
 
   it("does nothing when the bot has no thread", async () => {
     const { create, enqueue, deps } = introDeps();
@@ -5229,7 +5029,6 @@ describe("threads.followUp", () => {
         })),
         update: vi.fn(),
       },
-      steeringMessage: { create: vi.fn().mockResolvedValue({}) },
       event: { create: vi.fn().mockResolvedValue({ seq: 1 }) },
     };
     const lockGroup = vi.fn(async (...args: unknown[]) => {
@@ -5318,65 +5117,6 @@ describe("threads.followUp", () => {
   }
 
   it.each(["bot", "group"] as const)(
-    "attaches the selected saved file version to a non-answering %s follow-up",
-    async (kind) => {
-      const f = fixture({ active: true });
-      const artifact = {
-        id: "artifact-v2",
-        name: "outreach-draft.json",
-        mimeType: "application/json",
-        size: 42,
-        storageKey: "saved-version-2",
-        version: 2,
-      };
-      f.artifactFindMany.mockResolvedValue([artifact]);
-      const { response } = await f.call({
-        ...(kind === "bot" ? { botId: "bot-1" } : { mentions: ["bot-2"] }),
-        artifactIds: [artifact.id],
-      });
-      expect(response.status).toBe(200);
-      expect(f.artifactFindMany).toHaveBeenCalledExactlyOnceWith({
-        where: {
-          id: { in: [artifact.id] },
-          spaceId: "space-1",
-          userId: "user-1",
-          ...(kind === "bot"
-            ? { botId: "bot-1", groupId: null }
-            : {
-                OR: [{ groupId: "group-1" }, { groupId: null, botId: { in: ["bot-1", "bot-2"] } }],
-              }),
-        },
-      });
-      const blocks = [
-        { kind: "text", text },
-        {
-          kind: "file",
-          artifactId: artifact.id,
-          name: artifact.name,
-          mimeType: artifact.mimeType,
-          size: artifact.size,
-        },
-      ];
-      const prompt = `${text}\n\nUser attached file "outreach-draft.json" (application/json, 42 bytes).`;
-      if (kind === "bot") {
-        expect(f.sendUserMessage).toHaveBeenCalledWith(
-          expect.objectContaining({ blocks, prompt, trigger: "follow_up", clientNonce }),
-        );
-      } else {
-        expect(f.tx.message.create).toHaveBeenCalledWith(
-          expect.objectContaining({ data: expect.objectContaining({ blocks, clientNonce }) }),
-        );
-        expect(f.tx.task.create).toHaveBeenCalledWith({
-          data: expect.objectContaining({ botId: "bot-2", prompt }),
-        });
-      }
-      expect(f.tx.message.findMany).not.toHaveBeenCalled();
-      expect(f.tx.run.update).not.toHaveBeenCalled();
-      expect(f.waitingRun.status).toBe("waiting_input");
-    },
-  );
-
-  it.each(["bot", "group"] as const)(
     "rejects a foreign saved file before writing a %s follow-up",
     async (kind) => {
       const f = fixture();
@@ -5388,31 +5128,9 @@ describe("threads.followUp", () => {
       expect(f.artifactFindMany).toHaveBeenCalledOnce();
       expect(f.sendUserMessage).not.toHaveBeenCalled();
       expect(f.tx.message.create).not.toHaveBeenCalled();
-      expect(f.tx.task.create).not.toHaveBeenCalled();
       expect(f.enqueue).not.toHaveBeenCalled();
     },
   );
-
-  it("does not duplicate an attached group follow-up on a nonce replay", async () => {
-    const f = fixture({ active: true });
-    f.artifactFindMany.mockResolvedValue([
-      {
-        id: "artifact-v2",
-        name: "draft.json",
-        mimeType: "application/json",
-        size: 42,
-        storageKey: "saved-v2",
-      },
-    ]);
-    const request = { artifactIds: ["artifact-v2"], mentions: ["bot-2"] };
-    const first = await f.call(request);
-    const replay = await f.call(request);
-    expect([first.response.status, replay.response.status]).toEqual([200, 200]);
-    expect(f.artifactFindMany).toHaveBeenCalledOnce();
-    expect(f.tx.message.create).toHaveBeenCalledOnce();
-    expect(f.tx.event.create).toHaveBeenCalledOnce();
-    expect(f.tx.run.create).toHaveBeenCalledOnce();
-  });
 
   it("rejects too many follow-up attachments at the shared contract boundary", async () => {
     const f = fixture();
@@ -5427,80 +5145,6 @@ describe("threads.followUp", () => {
     expect(f.tx.message.create).not.toHaveBeenCalled();
   });
 
-  it.each(["bot", "group"] as const)(
-    "persists authored feedback metadata through the existing %s follow-up",
-    async (kind) => {
-      const f = fixture();
-      const recruitingFeedback = {
-        roleId: "role-1",
-        roleRevisionId: "revision-1",
-        expectedRoleRevision: 1,
-        candidateKeys: ["candidate-1"],
-        choice: "not_fit",
-      };
-      const { response } = await f.call({
-        ...(kind === "bot" ? { botId: "bot-1" } : {}),
-        recruitingFeedback,
-      });
-      expect(response.status).toBe(200);
-      const call =
-        kind === "bot"
-          ? f.sendUserMessage.mock.calls[0]![0]
-          : f.tx.message.create.mock.calls[0]![0].data;
-      expect(call.blocks).toEqual([{ kind: "text", text, recruitingFeedback }]);
-      if (kind === "group") expect(f.tx.recruitingCandidate.findMany).toHaveBeenCalledOnce();
-    },
-  );
-
-  it("routes explicit feedback to idle Sourcer while Main keeps its pending ask", async () => {
-    const { call, tx, waitingRun, enqueue } = fixture({ active: true });
-    const { response } = await call({ mentions: ["bot-2"] });
-
-    expect(response.status).toBe(200);
-    expect(tx.run.create).toHaveBeenCalledExactlyOnceWith({
-      data: expect.objectContaining({
-        botId: "bot-2",
-        trigger: "follow_up",
-        sourceMessageId: "message-1",
-      }),
-      select: { id: true },
-    });
-    expect(tx.steeringMessage.create).not.toHaveBeenCalled();
-    expect(tx.message.findMany).not.toHaveBeenCalled();
-    expect(tx.run.update).not.toHaveBeenCalled();
-    expect(waitingRun.status).toBe("waiting_input");
-    expect(enqueue).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ payload: { runId: "run-2" } }),
-    );
-  });
-
-  it("creates one human message and event for two explicit recipients and enqueues both", async () => {
-    const { call, tx, enqueue } = fixture();
-    const { response } = await call({ mentions: ["bot-2", "bot-1", "bot-2"] });
-
-    expect(response.status).toBe(200);
-    expect(tx.message.create).toHaveBeenCalledOnce();
-    expect(tx.message.update).toHaveBeenCalledExactlyOnceWith({
-      where: { id: "message-1" },
-      data: { runId: "run-2" },
-    });
-    expect(tx.task.create.mock.calls.map(([{ data }]) => data.botId)).toEqual(["bot-2", "bot-1"]);
-    expect(tx.run.create.mock.calls.map(([{ data }]) => data.botId)).toEqual(["bot-2", "bot-1"]);
-    expect(tx.event.create).toHaveBeenCalledExactlyOnceWith({
-      data: expect.objectContaining({
-        botId: "bot-2",
-        runId: "run-2",
-        payload: {
-          messageId: "message-1",
-          role: "user",
-          blocks: [{ kind: "text", text }],
-          runIds: ["run-2", "run-1"],
-        },
-      }),
-    });
-    expect(enqueue.mock.calls.map(([job]) => job.payload.runId)).toEqual(["run-2", "run-1"]);
-  });
-
   it.each(["foreign-bot", "bot-2"])(
     "rejects unavailable explicit recipient %s before writing",
     async (botId) => {
@@ -5510,122 +5154,9 @@ describe("threads.followUp", () => {
       expect(response.status).toBeGreaterThanOrEqual(400);
       expect(tx.message.create).not.toHaveBeenCalled();
       expect(tx.event.create).not.toHaveBeenCalled();
-      expect(tx.task.create).not.toHaveBeenCalled();
       expect(tx.run.create).not.toHaveBeenCalled();
-      expect(tx.steeringMessage.create).not.toHaveBeenCalled();
       expect(notify).not.toHaveBeenCalled();
       expect(enqueue).not.toHaveBeenCalled();
-    },
-  );
-
-  it("accepts concurrent duplicate explicit fanout only once", async () => {
-    const { call, tx, notify, enqueue } = fixture();
-    const results = await Promise.all([
-      call({ mentions: ["bot-1", "bot-2"] }),
-      call({ mentions: ["bot-1", "bot-2"] }),
-    ]);
-
-    expect(results.map(({ response }) => response.status)).toEqual([200, 200]);
-    expect(tx.message.create).toHaveBeenCalledOnce();
-    expect(tx.event.create).toHaveBeenCalledOnce();
-    expect(tx.run.create).toHaveBeenCalledTimes(2);
-    expect(notify).toHaveBeenCalledOnce();
-    expect(enqueue).toHaveBeenCalledTimes(2);
-  });
-
-  it("binds a shared follow-up to the selected waiting and idle bots and only enqueues the new run", async () => {
-    const { call, tx, enqueue } = fixture({ active: true });
-    const { response } = await call({ mentions: ["bot-1", "bot-2"] });
-
-    expect(response.status).toBe(200);
-    expect(tx.message.create).toHaveBeenCalledOnce();
-    expect(tx.steeringMessage.create).toHaveBeenCalledExactlyOnceWith({
-      data: { messageId: "message-1", botId: "bot-1", userId: "user-1", runId: "run-1" },
-    });
-    expect(tx.run.create.mock.calls.map(([{ data }]) => data.botId)).toEqual(["bot-2"]);
-    expect(tx.event.create.mock.calls[0]![0].data.payload).toEqual({
-      messageId: "message-1",
-      role: "user",
-      blocks: [{ kind: "text", text }],
-      runIds: ["run-1", "run-2"],
-    });
-    expect(enqueue).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ payload: { runId: "run-2" } }),
-    );
-  });
-
-  it("steers only the selected waiting bot without answering any pending card", async () => {
-    const { call, tx, waitingRun, enqueue } = fixture({ activeBotIds: ["bot-1", "bot-2"] });
-    const { response } = await call({ mentions: ["bot-2"] });
-
-    expect(response.status).toBe(200);
-    expect(tx.steeringMessage.create).toHaveBeenCalledExactlyOnceWith({
-      data: { messageId: "message-1", botId: "bot-2", userId: "user-1", runId: "run-2" },
-    });
-    expect(tx.run.create).not.toHaveBeenCalled();
-    expect(tx.message.findMany).not.toHaveBeenCalled();
-    expect(tx.run.update).not.toHaveBeenCalled();
-    expect(waitingRun.status).toBe("waiting_input");
-    expect(enqueue).not.toHaveBeenCalled();
-  });
-
-  it.each([
-    ["bot_message", null],
-    ["routine", null],
-    ["webhook", null],
-    ["created", null],
-    ["tickets", null],
-    ["user", "run-1"],
-    ["follow_up", "run-1"],
-    ["messaging", "run-1"],
-  ] as const)(
-    "routes a human group follow-up during a %s turn to its own recipient",
-    async (trigger, runId) => {
-      const { call, tx, waitingRun, enqueue } = fixture({ active: true });
-      Object.assign(waitingRun, { status: "running", trigger });
-
-      const { response } = await call();
-
-      expect(response.status).toBe(200);
-      expect(tx.steeringMessage.create).toHaveBeenCalledExactlyOnceWith({
-        data: { messageId: "message-1", botId: "bot-1", userId: "user-1", runId },
-      });
-      expect(tx.task.create).not.toHaveBeenCalled();
-      expect(tx.run.create).not.toHaveBeenCalled();
-      expect(tx.run.update).not.toHaveBeenCalled();
-      expect(enqueue).not.toHaveBeenCalled();
-    },
-  );
-
-  it("does not interpret candidate text as a recipient mention", async () => {
-    const { call, tx } = fixture();
-    const { response } = await call({
-      text: "Candidate's evidence mentions @Sourcer and @everyone.",
-    });
-
-    expect(response.status).toBe(200);
-    expect(tx.run.create.mock.calls.map(([{ data }]) => data.botId)).toEqual(["bot-1"]);
-  });
-
-  it.each([{ mentions: undefined }, { mentions: [] }])(
-    "keeps direct bot follow-ups unchanged with mentions $mentions",
-    async ({ mentions }) => {
-      const { call, sendUserMessage, enqueue, tx } = fixture();
-      const { response } = await call({ botId: "bot-1", mentions });
-
-      expect(response.status).toBe(200);
-      expect(sendUserMessage).toHaveBeenCalledExactlyOnceWith({
-        spaceId: "space-1",
-        threadId: "thread-1",
-        botId: "bot-1",
-        userId: "user-1",
-        blocks: [{ kind: "text", text }],
-        prompt: text,
-        trigger: "follow_up",
-        clientNonce,
-      });
-      expect(enqueue).toHaveBeenCalledOnce();
-      expect(tx.message.create).not.toHaveBeenCalled();
     },
   );
 
@@ -5649,51 +5180,6 @@ describe("threads.followUp", () => {
     },
   );
 
-  it.each([false, true])(
-    "accepts concurrent duplicate group follow-ups once with an active run: %s",
-    async (active) => {
-      const { call, tx, waitingRun, lockGroup, notify, enqueue } = fixture({ active });
-      const results = await Promise.all([call(), call()]);
-      expect(results.map(({ response }) => response.status)).toEqual([200, 200]);
-      for (const { response } of results) {
-        await expect(response.json()).resolves.toEqual({ json: { ok: true } });
-      }
-      expect(lockGroup).toHaveBeenCalledTimes(2);
-      expect(tx.message.create).toHaveBeenCalledExactlyOnceWith({
-        data: expect.objectContaining({
-          role: "user",
-          blocks: [{ kind: "text", text }],
-          clientNonce,
-        }),
-      });
-      expect(tx.message.update).toHaveBeenCalledExactlyOnceWith({
-        where: { id: "message-1" },
-        data: { runId: "run-1" },
-      });
-      expect(tx.event.create).toHaveBeenCalledExactlyOnceWith({
-        data: expect.objectContaining({
-          type: "thread.message.created",
-          runId: "run-1",
-          payload: {
-            messageId: "message-1",
-            role: "user",
-            blocks: [{ kind: "text", text }],
-            runIds: ["run-1"],
-            ...(active ? { queued: true } : {}),
-          },
-        }),
-      });
-      expect(tx.task.create).toHaveBeenCalledTimes(active ? 0 : 1);
-      expect(tx.run.create).toHaveBeenCalledTimes(active ? 0 : 1);
-      expect(tx.steeringMessage.create).toHaveBeenCalledTimes(active ? 1 : 0);
-      expect(tx.message.findMany).not.toHaveBeenCalled();
-      expect(tx.run.update).not.toHaveBeenCalled();
-      expect(waitingRun.status).toBe("waiting_input");
-      expect(notify).toHaveBeenCalledExactlyOnceWith("thread-1", 1);
-      expect(enqueue).toHaveBeenCalledTimes(active ? 0 : 1);
-    },
-  );
-
   it("rechecks group ownership before accepting a replay after access is revoked", async () => {
     const { call, tx, lockGroup, notify, enqueue } = fixture({ ownedAtLock: false, replay: true });
     const { response } = await call();
@@ -5702,9 +5188,7 @@ describe("threads.followUp", () => {
     expect(tx.message.findUnique).not.toHaveBeenCalled();
     expect(tx.message.create).not.toHaveBeenCalled();
     expect(tx.event.create).not.toHaveBeenCalled();
-    expect(tx.task.create).not.toHaveBeenCalled();
     expect(tx.run.create).not.toHaveBeenCalled();
-    expect(tx.steeringMessage.create).not.toHaveBeenCalled();
     expect(notify).not.toHaveBeenCalled();
     expect(enqueue).not.toHaveBeenCalled();
   });
@@ -5776,34 +5260,6 @@ describe("threads.endCall", () => {
         ),
     };
   }
-
-  it("closes the card and queues a call_end run", async () => {
-    const { call, created, events, tx, enqueue } = fixture();
-    const { response } = await call();
-    expect(response.status).toBe(200);
-    await expect(response.json()).resolves.toEqual({ json: { ok: true } });
-    expect(created[0]?.blocks).toEqual([
-      { kind: "voice_call", callId: "call-1", title: "", farewell: "" },
-    ]);
-    expect(created[0]?.clientNonce).toBe("call:call-1:marker");
-    expect(events.map((event) => event.type)).toEqual([
-      "thread.message.created",
-      "thread.call.ended",
-    ]);
-    expect(events[1]?.payload).toMatchObject({
-      callId: "call-1",
-      title: "",
-      messageId: "message-1",
-    });
-    expect(events[0]?.payload).toMatchObject({ callId: "call-1", messageId: "message-1" });
-    expect(tx.run.create).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({ trigger: "call_end", taskId: "task-1" }),
-      }),
-    );
-    expect(String(tx.run.create.mock.calls[0]?.[0]?.data?.clientNonce)).toMatch(/^call:call-1:/);
-    expect(enqueue).toHaveBeenCalledOnce();
-  });
 
   it("is a no-op for a late hang-up with no user call utterance", async () => {
     const { call, created, events, tx, enqueue } = fixture(false, false);
@@ -5888,6 +5344,9 @@ describe("groups.archive", () => {
     };
     const prisma = {
       $transaction: vi.fn(async (callback: (client: typeof tx) => unknown) => callback(tx)),
+      // No run was live when the archive stopped the group's runs through their sessions; the
+      // archive's own teardown covers one that started after.
+      run: { findMany: vi.fn().mockResolvedValue([]) },
       computerExecutionLease: {
         updateMany: vi.fn(async () => {
           calls.push("expire lease");
@@ -5966,87 +5425,6 @@ describe("groups.archive", () => {
       }),
     );
     expect(calls).toEqual(["cancel run work", "release screen", "expire lease"]);
-  });
-});
-
-describe("boards.rename", () => {
-  const actor = {
-    spaceId: "workspace-1",
-    userId: "user-1",
-    email: "user@rakazo.test",
-    isDeploymentOwner: true,
-  } satisfies Actor;
-
-  function boardRow(ticketPrefix = "RAK") {
-    return {
-      id: "board-1",
-      spaceId: "workspace-1",
-      name: "Personal",
-      ticketPrefix,
-      nextNumber: 2,
-      createdAt: new Date("2026-06-01T00:00:00.000Z"),
-      updatedAt: new Date("2026-06-01T00:00:00.000Z"),
-    };
-  }
-
-  function renameDeps(tickets: number, ticketPrefix = "RAK") {
-    const count = vi.fn(async () => tickets);
-    const update = vi.fn(async ({ data }: { data: { name?: string; ticketPrefix?: string } }) => ({
-      ...boardRow(ticketPrefix),
-      ...data,
-      updatedAt: new Date("2026-06-02T00:00:00.000Z"),
-    }));
-    const prisma = {
-      board: {
-        findUnique: vi.fn(async () => boardRow(ticketPrefix)),
-        update,
-      },
-      ticket: { count },
-    } as unknown as PrismaClient;
-    const deps = { prisma, env: { ticketBoardEnabled: true } } as unknown as RouterDeps;
-    return { count, update, handler: new RPCHandler(createRouter(deps)) };
-  }
-
-  async function rename(handler: RPCHandler<never>, body: unknown) {
-    const { response } = await handler.handle(
-      new Request("http://127.0.0.1/rpc/boards/rename", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ json: body }),
-      }),
-      { prefix: "/rpc", context: { actor } },
-    );
-    return response;
-  }
-
-  it("rejects a prefix change after tickets exist", async () => {
-    const { count, update, handler } = renameDeps(2);
-    const response = await rename(handler, { ticketPrefix: "OPS" });
-    expect(response?.status).toBe(400);
-    await expect(response?.json()).resolves.toEqual({
-      json: expect.objectContaining({
-        code: "BAD_REQUEST",
-        message: "Cannot change the ticket prefix once tickets exist.",
-      }),
-    });
-    expect(count).toHaveBeenCalledWith({
-      where: { boardId: "board-1", spaceId: "workspace-1" },
-    });
-    expect(update).not.toHaveBeenCalled();
-  });
-
-  it("renames the board without changing the prefix", async () => {
-    const { count, update, handler } = renameDeps(2);
-    const response = await rename(handler, { name: "Launch" });
-    expect(response?.status).toBe(200);
-    await expect(response?.json()).resolves.toEqual({
-      json: expect.objectContaining({ name: "Launch", ticketPrefix: "RAK" }),
-    });
-    expect(count).not.toHaveBeenCalled();
-    expect(update).toHaveBeenCalledWith({
-      where: { id: "board-1" },
-      data: { name: "Launch" },
-    });
   });
 });
 
@@ -6251,26 +5629,25 @@ describe("spaces.subscribe", () => {
 
   function sidebarStream() {
     vi.useFakeTimers();
-    let queued = 0;
-    let waiting: ((result: IteratorResult<undefined>) => void) | undefined;
+    type Hint = { type: string; botId?: string; roleId?: string | null } | undefined;
+    const queued: Hint[] = [];
+    let waiting: ((result: IteratorResult<Hint>) => void) | undefined;
     const follow = {
       next: vi.fn(() => {
-        if (queued > 0) {
-          queued -= 1;
-          return Promise.resolve({ done: false as const, value: undefined });
-        }
-        return new Promise<IteratorResult<undefined>>((resolve) => {
+        if (queued.length > 0)
+          return Promise.resolve({ done: false as const, value: queued.shift() });
+        return new Promise<IteratorResult<Hint>>((resolve) => {
           waiting = resolve;
         });
       }),
       return: vi.fn(async () => ({ done: true as const, value: undefined })),
     };
-    const wake = () => {
+    const wake = (hint?: Hint) => {
       if (!waiting) {
-        queued += 1;
+        queued.push(hint);
         return;
       }
-      waiting({ done: false, value: undefined });
+      waiting({ done: false, value: hint });
       waiting = undefined;
     };
     const bots = [
@@ -6310,6 +5687,7 @@ describe("spaces.subscribe", () => {
         ),
       },
       run: { findMany: vi.fn(async () => []) },
+      chatGroup: { findMany: vi.fn(async () => []) },
     };
     const deps = {
       prisma: withLatestThreadRows(prisma),
@@ -6354,6 +5732,25 @@ describe("spaces.subscribe", () => {
     await vi.advanceTimersByTimeAsync(HEARTBEAT_MS);
     const frame = (await next).value as { botId?: string };
     expect(frame.botId).toBeUndefined();
+  });
+
+  it("passes on a recruiting data change, then reads only the role rows it can change", async () => {
+    const { client, wake, deps } = sidebarStream();
+    const stream = await client.spaces.subscribe({});
+    wake();
+    await stream.next();
+    const botReads = vi.mocked(deps.prisma.bot.findMany).mock.calls.length;
+    const roleReads = vi.mocked(deps.prisma.chatGroup.findMany).mock.calls.length;
+    wake({ type: "recruiting.changed", roleId: "role-1" });
+    await expect(stream.next()).resolves.toMatchObject({
+      value: { recruiting: { roleId: "role-1" } },
+    });
+    const next = stream.next();
+    await vi.advanceTimersByTimeAsync(HEARTBEAT_MS);
+    // No role row changed, so only the heartbeat follows.
+    expect(((await next).value as { groupId?: string }).groupId).toBeUndefined();
+    expect(vi.mocked(deps.prisma.bot.findMany).mock.calls.length).toBe(botReads);
+    expect(vi.mocked(deps.prisma.chatGroup.findMany).mock.calls.length).toBe(roleReads + 1);
   });
 
   it("heartbeats while idle and closes the follower on return", async () => {

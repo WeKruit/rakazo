@@ -1,6 +1,4 @@
 import {
-  RecruitingEmploymentDateSchema,
-  RecruitingEmploymentDaySchema,
   type RecruitingEmploymentRule,
   RecruitingEmploymentRuleSchema,
 } from "./recruiting-employment.js";
@@ -16,7 +14,7 @@ import {
 export * from "./recruiting-candidate-ranking.js";
 
 import { ListRecruitingCandidatesInput } from "./recruiting-candidate-filters.js";
-import { RecruitingId, VerdictSchema } from "./recruiting-identifiers.js";
+import { RecruitingId } from "./recruiting-identifiers.js";
 
 export * from "./recruiting-candidate-filters.js";
 export * from "./recruiting-identifiers.js";
@@ -296,6 +294,16 @@ export const EditRecruitingCriteriaInput = z
   });
 export type EditRecruitingCriteriaInput = z.infer<typeof EditRecruitingCriteriaInput>;
 
+/** Return a role to its previous requirements version, as a new version (the page's undo). */
+export const RestorePreviousRecruitingCriteriaInput = z.strictObject({
+  threadId: RecruitingId,
+  roleId: RecruitingId,
+  expectedRevision: Revision,
+});
+export type RestorePreviousRecruitingCriteriaInput = z.infer<
+  typeof RestorePreviousRecruitingCriteriaInput
+>;
+
 const RoleDefinition = {
   brief: RecruitingBriefDraftSchema.nullable().optional(),
   sourceRefs: z.array(RecruitingSourceRefSchema).readonly(),
@@ -327,9 +335,6 @@ export const RecruitingRoleRevisionSchema = z
   .readonly();
 export type RecruitingRoleRevision = z.infer<typeof RecruitingRoleRevisionSchema>;
 
-export const RecruitingResearchPurposeSchema = z.enum(["calibration", "scale"]);
-export type RecruitingResearchPurpose = z.infer<typeof RecruitingResearchPurposeSchema>;
-
 const RecruitingCandidateEvidenceReference = {
   providerTaskId: RecruitingId,
   roleRevisionId: RecruitingId,
@@ -339,18 +344,6 @@ const RecruitingCandidateEvidenceReference = {
 };
 /** A calibration round shows ten people, or every fitting person the searches found when fewer fit. */
 export const RECRUITING_CALIBRATION_ROUND_SIZE = 10;
-
-export const RecruitingResearchTaskSchema = z.strictObject({
-  id: RecruitingId,
-  roleId: RecruitingId,
-  mcpServerId: RecruitingId,
-  serverRevision: Revision,
-  providerTaskId: RecruitingId.nullable(),
-  pendingActionId: RecruitingId.nullable(),
-  state: z.enum(["active", "completed", "closed", "unknown"]),
-  createdByRunId: RecruitingId,
-});
-export type RecruitingResearchTask = z.infer<typeof RecruitingResearchTaskSchema>;
 
 export const RecruitingActionDeliveryStateSchema = z.enum([
   "prepared",
@@ -388,52 +381,6 @@ export const RecruitingCandidateProfileSchema = z.strictObject({
   issues: z.array(z.string()).readonly(),
 });
 export type RecruitingCandidateProfile = z.infer<typeof RecruitingCandidateProfileSchema>;
-
-const ResearchRequest = {
-  taskId: RecruitingId,
-  roleRevisionId: RecruitingId,
-  clientNonce: RecruitingId,
-  kind: z.enum(["create", "continue"]),
-  /** Null identifies historical actions whose purpose was never recorded. */
-  purpose: RecruitingResearchPurposeSchema.nullable().optional(),
-  approvalEffectId: RecruitingId.nullable().optional(),
-  requestArtifact: RecruitingArtifactRefSchema,
-  contextArtifact: RecruitingArtifactRefSchema,
-  candidateOutputSchema: RecruitingCandidateOutputSchemaId.nullable().optional(),
-  /** A single round's recall instructions do not change role qualification. */
-  recallScope: Text.nullable(),
-};
-export const RecruitingResearchActionSchema = z
-  .strictObject({
-    id: RecruitingId,
-    ...ResearchRequest,
-    runId: RecruitingId,
-    sourceMessageId: RecruitingId,
-    deliveryState: RecruitingActionDeliveryStateSchema,
-    observedProviderState: Text.nullable(),
-    receiptArtifact: RecruitingArtifactRefSchema.nullable(),
-    outputArtifacts: z.array(RecruitingArtifactRefSchema).readonly(),
-    cursor: Text.nullable(),
-    effectId: RecruitingId.nullable(),
-    usage: z
-      .array(
-        z
-          .strictObject({
-            scope: z.enum(["task", "batch", "person"]),
-            unit: Text,
-            amount: z.number().nonnegative(),
-          })
-          .readonly(),
-      )
-      .readonly()
-      .nullable(),
-  })
-  .refine((action) => action.usage === null || action.receiptArtifact !== null, {
-    path: ["receiptArtifact"],
-    message: "Reported usage requires a receipt reference",
-  })
-  .readonly();
-export type RecruitingResearchAction = z.infer<typeof RecruitingResearchActionSchema>;
 
 /** One saved native read, not a new search or a provider task state. */
 export const RecruitingResearchSavedObservationSchema = z.strictObject({
@@ -559,176 +506,6 @@ export const RecruitingAssessmentSourceRefSchema = RecruitingSourceRefSchema.unw
   .readonly();
 export type RecruitingAssessmentSourceRef = z.infer<typeof RecruitingAssessmentSourceRefSchema>;
 
-const FactContent = {
-  id: RecruitingId,
-  statement: Text,
-  sourceRefIds: z.array(RecruitingId).min(1).readonly(),
-};
-export const RecruitingFactSchema = z.discriminatedUnion("kind", [
-  z.strictObject({ ...FactContent, kind: z.literal("statement") }).readonly(),
-  z
-    .strictObject({
-      ...FactContent,
-      kind: z.literal("employment"),
-      start: RecruitingEmploymentDateSchema.nullable(),
-      end: z.union([RecruitingEmploymentDateSchema, z.literal("present"), z.null()]),
-      employmentType: Text,
-    })
-    .readonly(),
-  z
-    .strictObject({
-      ...FactContent,
-      kind: z.literal("history_completeness"),
-      complete: z.boolean(),
-      asOf: RecruitingEmploymentDaySchema,
-    })
-    .readonly(),
-]);
-export type RecruitingFact = z.infer<typeof RecruitingFactSchema>;
-
-const JudgmentContent = {
-  verdict: VerdictSchema,
-  factIds: z.array(RecruitingId).readonly(),
-  /** IDs in the assessment's sourceRefs; assistant explanations are not evidence. */
-  evidence: z.array(RecruitingId).readonly(),
-  missing: Questions,
-};
-export const RecruitingJudgmentSchema = z
-  .strictObject({ criterionId: RecruitingId, ...JudgmentContent })
-  .readonly();
-export type RecruitingJudgment = z.infer<typeof RecruitingJudgmentSchema>;
-export const RecruitingAtomJudgmentSchema = z
-  .strictObject({ atomId: RecruitingId, ...JudgmentContent })
-  .readonly();
-export type RecruitingAtomJudgment = z.infer<typeof RecruitingAtomJudgmentSchema>;
-
-export const RecruitingEmploymentEvaluationSchema = z
-  .strictObject({
-    atomId: RecruitingId,
-    intervals: z
-      .array(
-        z
-          .strictObject({
-            factId: RecruitingId,
-            qualifyingFullTime: VerdictSchema,
-            evidence: z.array(RecruitingId).readonly(),
-            missing: Questions,
-          })
-          .readonly(),
-      )
-      .readonly(),
-    historyCompletenessFactId: RecruitingId.nullable(),
-    evidence: z.array(RecruitingId).readonly(),
-    missing: Questions,
-  })
-  .readonly();
-export type RecruitingEmploymentEvaluation = z.infer<typeof RecruitingEmploymentEvaluationSchema>;
-export const RecruitingEmploymentJudgmentSchema = RecruitingEmploymentEvaluationSchema.unwrap()
-  .extend({
-    cutoff: RecruitingEmploymentDaySchema,
-    minimumMonths: z.number().int().nonnegative(),
-    countingRule: z.literal("complete_calendar_months"),
-    qualificationDefinition: Text,
-    lowerMonths: z.number().int().nonnegative(),
-    upperMonths: z.number().int().nonnegative().nullable(),
-    verdict: VerdictSchema,
-    factIds: z.array(RecruitingId).readonly(),
-  })
-  .readonly();
-export type RecruitingEmploymentJudgment = z.infer<typeof RecruitingEmploymentJudgmentSchema>;
-export const RecruitingAssessmentJudgmentsSchema = z
-  .strictObject({
-    atoms: z.array(RecruitingAtomJudgmentSchema).readonly(),
-    employment: z.array(RecruitingEmploymentJudgmentSchema).readonly(),
-    criteria: z.array(RecruitingJudgmentSchema).readonly(),
-    hardGate: VerdictSchema,
-  })
-  .readonly();
-export type RecruitingAssessmentJudgments = z.infer<typeof RecruitingAssessmentJudgmentsSchema>;
-
-const AssessmentContent = {
-  roleId: RecruitingId,
-  candidateKey: RecruitingId,
-  roleRevisionId: RecruitingId,
-  facts: z.array(RecruitingFactSchema).readonly(),
-  questions: Questions,
-  sourceRefs: z.array(RecruitingAssessmentSourceRefSchema).readonly(),
-};
-
-function assessmentDependencies(
-  assessment: {
-    facts: readonly RecruitingFact[];
-    sourceRefs: readonly RecruitingAssessmentSourceRef[];
-  },
-  judgments: readonly { factIds: readonly string[]; evidence: readonly string[] }[],
-  ctx: z.RefinementCtx,
-): void {
-  const facts = new Set(assessment.facts.map((fact) => fact.id));
-  const sources = new Map(assessment.sourceRefs.map((source) => [source.id, source]));
-  if (facts.size !== assessment.facts.length || sources.size !== assessment.sourceRefs.length)
-    ctx.addIssue({ code: "custom", message: "Fact and source IDs must be unique" });
-  for (const fact of assessment.facts) {
-    if (
-      new Set(fact.sourceRefIds).size !== fact.sourceRefIds.length ||
-      fact.sourceRefIds.some((id) => !sources.has(id))
-    )
-      ctx.addIssue({
-        code: "custom",
-        path: ["facts"],
-        message: "Unknown or duplicate fact source ID",
-      });
-  }
-  for (const judgment of judgments) {
-    if (
-      new Set(judgment.factIds).size !== judgment.factIds.length ||
-      new Set(judgment.evidence).size !== judgment.evidence.length ||
-      judgment.factIds.some((id) => !facts.has(id)) ||
-      judgment.evidence.some((id) => sources.get(id)?.readState !== "read")
-    )
-      ctx.addIssue({ code: "custom", message: "Unknown, duplicate or unread judgment dependency" });
-  }
-}
-
-export const RecruitingAssessmentSchema = z
-  .strictObject({
-    ...AssessmentContent,
-    judgments: RecruitingAssessmentJudgmentsSchema,
-    version: Revision,
-    basedOnVersion: Revision.nullable(),
-    createdByRunId: RecruitingId,
-    createdAt: IsoDate,
-  })
-  .superRefine((assessment, ctx) => {
-    if (assessment.version !== (assessment.basedOnVersion ?? 0) + 1)
-      ctx.addIssue({
-        code: "custom",
-        path: ["basedOnVersion"],
-        message: "An assessment must follow the version it is based on",
-      });
-    assessmentDependencies(
-      assessment,
-      [
-        ...assessment.judgments.atoms,
-        ...assessment.judgments.employment,
-        ...assessment.judgments.criteria,
-      ],
-      ctx,
-    );
-    for (const [field, ids] of [
-      ["atoms", assessment.judgments.atoms.map((judgment) => judgment.atomId)],
-      ["employment", assessment.judgments.employment.map((judgment) => judgment.atomId)],
-      ["criteria", assessment.judgments.criteria.map((judgment) => judgment.criterionId)],
-    ] as const)
-      if (new Set(ids).size !== ids.length)
-        ctx.addIssue({
-          code: "custom",
-          path: ["judgments", field],
-          message: "Judgment IDs must be unique",
-        });
-  })
-  .readonly();
-export type RecruitingAssessment = z.infer<typeof RecruitingAssessmentSchema>;
-
 // Runtime supplies identity. Closed inputs also reject identity fields rather than stripping them.
 export const CreateRecruitingRoleInput = z.strictObject({
   sourceThreadId: RecruitingId,
@@ -753,47 +530,6 @@ export const RecruitingHumanIntentSchema = z.strictObject({
   quote: Text.describe("What the human said, in their words."),
 });
 export type RecruitingHumanIntent = z.infer<typeof RecruitingHumanIntentSchema>;
-
-const PreferenceAnchor = z.union([
-  z
-    .strictObject({
-      start: z.number().int().nonnegative(),
-      end: z.number().int().positive(),
-      quote: z.string().min(1),
-    })
-    .refine((anchor) => anchor.end > anchor.start, { message: "Anchor end must follow its start" }),
-  z.strictObject({ quote: z.string().min(1) }),
-]);
-const PreferenceContent = z.string().refine((content) => content.trim().length > 0, {
-  message: "Preference content must not be blank",
-});
-const PreferenceFeedback = {
-  target: z.literal("preference"),
-  scope: z.enum(["bot", "user"]),
-  path: Text,
-  expectedRevision: z.number().int().nonnegative(),
-  intent: RecruitingHumanIntentSchema,
-  sourceRefs: SourceRefs,
-};
-export const RecruitingPreferenceFeedbackSchema = z.discriminatedUnion("operation", [
-  z.strictObject({
-    ...PreferenceFeedback,
-    operation: z.literal("add"),
-    content: PreferenceContent,
-  }),
-  z.strictObject({
-    ...PreferenceFeedback,
-    operation: z.literal("replace"),
-    anchor: PreferenceAnchor,
-    content: PreferenceContent,
-  }),
-  z.strictObject({
-    ...PreferenceFeedback,
-    operation: z.literal("revoke"),
-    anchor: PreferenceAnchor,
-  }),
-]);
-export type RecruitingPreferenceFeedbackInput = z.infer<typeof RecruitingPreferenceFeedbackSchema>;
 
 const ScopedFeedback = {
   roleId: RecruitingId,
@@ -862,7 +598,6 @@ export const RecruitingFeedbackInputSchema = z.discriminatedUnion("target", [
       if (input.fit && input.operation !== "review")
         ctx.addIssue({ code: "custom", path: ["fit"], message: "fit belongs to review feedback" });
     }),
-  RecruitingPreferenceFeedbackSchema,
 ]);
 export type RecruitingFeedbackInput = z.infer<typeof RecruitingFeedbackInputSchema>;
 
@@ -922,12 +657,9 @@ const RoleToolDefinition = {
 };
 
 export const RecruitingRoleToolInputSchema = z.discriminatedUnion("operation", [
+  // No create: a role is saved when its conversation opens (delegate_work new_role), and its own
+  // conversation's agent changes it from then on.
   z.strictObject({ operation: z.literal("read") }),
-  z.strictObject({
-    operation: z.literal("create"),
-    title: Text,
-    ...RoleToolDefinition,
-  }),
   z.strictObject({
     operation: z.literal("revise"),
     roleId: RecruitingId,
@@ -956,13 +688,12 @@ export const RecruitingRoleToolInputSchema = z.discriminatedUnion("operation", [
     preferences: RoleToolDefinition.preferences.optional(),
     definitionQuestions: RoleToolDefinition.definitionQuestions.optional(),
   }),
-  // Reversible hide: sets/clears archivedAt without a new revision. Non-empty roles need force.
+  // Reversible hide: sets/clears archivedAt without a new revision; people and research stay.
   z.strictObject({
     operation: z.literal("archive"),
     roleId: RecruitingId,
     expectedRevision: Revision,
     intent: RecruitingHumanIntentSchema,
-    force: z.boolean().optional(),
   }),
   z.strictObject({
     operation: z.literal("unarchive"),
@@ -977,6 +708,76 @@ export const RecruitingRoleToolInputSchema = z.discriminatedUnion("operation", [
   }),
 ]);
 export type RecruitingRoleToolInput = z.infer<typeof RecruitingRoleToolInputSchema>;
+
+/**
+ * A requirement as the agent writes it: its id, priority and the requirement word for word. The
+ * runtime adds the atom, the citation of the message the call acts for and empty definition
+ * questions (normalizeRecruitingRoleArgs), so the model never writes bookkeeping it is not shown.
+ * A requirement built from parts (all/any/not) is written as a full criterion.
+ */
+const RecruitingAgentCriterionSchema = z.union([
+  z.strictObject({
+    id: RecruitingId,
+    priority: z.enum(["hard", "preferred"]),
+    statement: Text,
+    employmentRule: RecruitingEmploymentRuleSchema.optional(),
+  }),
+  RecruitingCriterionSchema.unwrap().extend({
+    sourceRefs: SourceRefs,
+    definitionQuestions: Questions.optional(),
+  }),
+]);
+const AgentIntent = RecruitingHumanIntentSchema.optional().describe(
+  "Left out, it is the recruiter's message this call acts for.",
+);
+
+/** recruiting_role as the agent is offered it; the runtime completes it into the tool input. */
+export const RecruitingRoleAgentInputSchema = z.discriminatedUnion("operation", [
+  z.strictObject({ operation: z.literal("read") }),
+  z.strictObject({
+    operation: z.literal("revise"),
+    roleId: RecruitingId,
+    expectedRevision: Revision,
+    title: Text,
+    ...RoleToolDefinition,
+    criteria: z.array(RecruitingAgentCriterionSchema).readonly(),
+    intent: AgentIntent,
+  }),
+  z.strictObject({
+    operation: z.literal("update"),
+    roleId: RecruitingId,
+    expectedRevision: Revision,
+    intent: AgentIntent,
+    title: Text.optional(),
+    brief: RoleToolDefinition.brief,
+    sourceRefs: SourceRefs.optional(),
+    criteria: z
+      .strictObject({
+        upsert: z.array(RecruitingAgentCriterionSchema).readonly().optional(),
+        remove: z.array(RecruitingId).readonly().optional(),
+      })
+      .optional(),
+    preferences: RoleToolDefinition.preferences.optional(),
+    definitionQuestions: RoleToolDefinition.definitionQuestions.optional(),
+  }),
+  z.strictObject({
+    operation: z.literal("archive"),
+    roleId: RecruitingId,
+    expectedRevision: Revision,
+    intent: AgentIntent,
+  }),
+  z.strictObject({
+    operation: z.literal("unarchive"),
+    roleId: RecruitingId,
+    expectedRevision: Revision,
+    intent: AgentIntent,
+  }),
+  z.strictObject({
+    operation: z.literal("bind"),
+    roleId: RecruitingId.nullable(),
+    intent: AgentIntent,
+  }),
+]);
 
 const ResearchText = z.string().regex(/\S/, "Text must not be blank");
 const GradeText = (max: number) => ResearchText.max(max);
@@ -1060,7 +861,7 @@ export const RecruitingResearchToolInputSchema = z.discriminatedUnion("operation
       .max(10_000)
       .optional()
       .describe(
-        "Only on the first round of a request: the number of people the recruiter's words ask for, exactly as they said it (\"3 more\": 3; \"find 100\": 100; a role's first ten: 10). Leave it out on every later round of that request and on rounds after feedback or a question that names no number: such a round belongs to the request already open. Never add to it or subtract from it yourself: the server works out where the request started, says under the list how many are still to come and returns stillMissing.",
+        'Only on the first round of a request: the number of people the recruiter\'s words ask for, exactly as they said it ("3 more": 3; "find 100": 100; a role\'s first ten: 10). Leave it out on every later round of that request and on rounds after feedback or a question that names no number: such a round belongs to the request already open. Never add to it or subtract from it yourself: the server works out where the request started, says under the list whether the search goes on and returns stillMissing.',
       ),
   }),
   // People returned by a people-search connector call in this same run, saved as one unassessed page.
@@ -1147,21 +948,15 @@ export const RecruitingCandidateReportSchema = z.strictObject({
 });
 export type RecruitingCandidateReport = z.infer<typeof RecruitingCandidateReportSchema>;
 
-const RecruitingCandidateSourceReferenceSchema = z
-  .strictObject({
-    report: RecruitingCandidateReportSchema.optional(),
-    ...RecruitingCandidateEvidenceReference,
-    // Null for a recruiter-imported CSV page, which has no provider task.
-    providerTaskId: RecruitingId.nullable(),
-    taskId: RecruitingId.nullable(),
-    actionId: RecruitingId.nullable(),
-    requestCursor: z.string().nullable(),
-    outputId: z.string().nullable(),
-    observedAt: IsoDate,
-  })
-  .refine((source) => (source.taskId === null) === (source.actionId === null), {
-    message: "Task and action references must be present or null together",
-  });
+const RecruitingCandidateSourceReferenceSchema = z.strictObject({
+  report: RecruitingCandidateReportSchema.optional(),
+  ...RecruitingCandidateEvidenceReference,
+  // Null for a recruiter-imported CSV page, which has no provider task.
+  providerTaskId: RecruitingId.nullable(),
+  requestCursor: z.string().nullable(),
+  outputId: z.string().nullable(),
+  observedAt: IsoDate,
+});
 export const RecruitingCandidateSourceSchema = RecruitingCandidateSourceReferenceSchema.safeExtend({
   crmImports: z.array(RecruitingCrmCandidateSyncSchema),
 });
@@ -1453,6 +1248,18 @@ export const RecruitingCandidatesToolInputSchema = z.discriminatedUnion("operati
     round: z.number().int().min(1).optional(),
     roleId: RecruitingId.optional(),
   }),
+  // The recruiter's re-check (P3): these people are judged again on the role's latest
+  // requirements. As for resolve, a roleId the agent adds is ignored.
+  z.strictObject({
+    operation: z.literal("recheck"),
+    candidateKeys: z.array(RecruitingId).min(1).max(20),
+    roleId: RecruitingId.optional(),
+  }),
+  z.strictObject({
+    operation: z.literal("mail_history"),
+    email: z.email(),
+    cursor: RecruitingId.optional(),
+  }),
   RecruitingAccountToolReadSchema.extend({ operation: z.literal("replies") }),
   RecruitingAccountToolReadSchema.extend({
     operation: z.literal("roles"),
@@ -1726,7 +1533,7 @@ export const RecruitingCandidateHistorySchema = z.strictObject({
 });
 
 /**
- * An interview's state as the recruiter sees it, whichever calendar holds it: a saved plan not yet
+ * An interview's state as the recruiter sees it: a saved plan not yet
  * booked, a booking waiting on the host, booked, moved to another time, cancelled, or a booking
  * whose outcome failed or is unknown.
  */
@@ -1745,14 +1552,8 @@ const PROVIDER_INTERVIEW_STATUS: Record<string, RecruitingInterviewStatus> = {
   confirmed: "booked",
   tentative: "booked",
   cancelled: "cancelled",
-  // Cal.com booking status
-  accepted: "booked",
-  pending: "pending",
-  awaiting_host: "pending",
-  rejected: "cancelled",
-  canceled: "cancelled",
 };
-/** A calendar's own status code for an event or booking, in the product's interview states. */
+/** Google Calendar's own status code for an event, in the product's interview states. */
 export function recruitingInterviewStatus(value: unknown): RecruitingInterviewStatus | null {
   if (typeof value !== "string") return null;
   const status = value.toLowerCase();
@@ -1800,6 +1601,12 @@ export const RecruitingCorrespondenceSchema = z.strictObject({
         /** Imported history is evidence, never authority to replay a provider operation. */
         imported: z.literal(true).optional(),
         candidateKey: RecruitingId.optional(),
+        /** Provider file names, even before a résumé is downloaded into artifacts. */
+        receivedFiles: z
+          .array(z.strictObject({ name: z.string(), mimeType: z.string().optional() }))
+          .optional(),
+        /** Gmail's own original ID, when it identifies the original of a forward. */
+        originalProviderMessageId: Id.optional(),
         attachments: z
           .array(
             z.strictObject({
@@ -1901,6 +1708,8 @@ export const RecruitingOverviewRoleSchema = z.strictObject({
   /** Future confirmed calendar events from the role's saved checks. */
   bookings: RecruitingCorrespondenceSchema.shape.events,
   bookingUnknown: z.boolean(),
+  /** Sources this read has not answered yet; the client keeps its own last numbers for them. */
+  unread: z.array(z.enum(["candidates", "campaign", "calendar"])).optional(),
 });
 export type RecruitingOverviewRole = z.infer<typeof RecruitingOverviewRoleSchema>;
 /** The overview streams one event per role as it is read, then `done`. */
@@ -2877,5 +2686,7 @@ export type RecruitingCalibrationRound = z.infer<typeof RecruitingCalibrationRou
 export const RecruitingCalibrationRoundOutput = z.strictObject({
   roleId: RecruitingId.nullable(),
   round: RecruitingCalibrationRoundSchema.nullable(),
+  /** The run that recorded the round; its card is the one that takes the round's votes. */
+  runId: Id.nullable().optional(),
 });
 export type RecruitingCalibrationRoundOutput = z.infer<typeof RecruitingCalibrationRoundOutput>;

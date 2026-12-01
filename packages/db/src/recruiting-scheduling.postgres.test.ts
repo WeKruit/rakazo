@@ -12,6 +12,7 @@ import {
   loadVerifiedRecruitingSchedulingPlan,
   prepareRecruitingSchedulingPlan,
 } from "./recruiting-scheduling.js";
+import { createRoleCampaign, roleCampaignKey } from "./role-campaigns.js";
 
 const url = process.env.DATABASE_URL;
 const local = url && ["localhost", "127.0.0.1", "[::1]"].includes(new URL(url).hostname);
@@ -57,31 +58,49 @@ database("scheduling plan persistence (local PostgreSQL)", () => {
       },
     });
   }
-  async function run() {
-    const task = await prisma.task.create({
-      data: {
-        spaceId: actor.spaceId,
-        userId: actor.userId,
-        botId: identity.botId,
-        threadId: identity.threadId,
-        prompt: "Synthetic scheduling",
-        status: "running",
-      },
-    });
+  /** A run of the agent: live by default, or another (ended) run beside the live one. */
+  async function run(status: "running" | "completed" = "running") {
     return prisma.run.create({
       data: {
         spaceId: actor.spaceId,
         userId: actor.userId,
         botId: identity.botId,
         threadId: identity.threadId,
-        taskId: task.id,
-        status: "running",
+        status,
         trigger: "user",
         sourceMessageId: input?.originalEmail.savedRead?.messageId,
         initialRecruitingRoleRevisionId: revisionId,
       },
     });
   }
+  /** A Google Calendar suggest_time read that offered one 30-minute time. */
+  const freeTime = (start: string, end: string, executionRun = runId) =>
+    effect(
+      calendarId,
+      "suggest_time",
+      {
+        attendeeEmails: ["recruiter@example.test"],
+        startTime: start,
+        endTime: end,
+        durationMinutes: 30,
+      },
+      { timeSlots: [{ start: { dateTime: start }, end: { dateTime: end } }] },
+      executionRun,
+    );
+  /** The plan's Google Calendar event, as the calendar returns it. */
+  const calendarEvent = (
+    plan: Pick<RecruitingSchedulingPlanInput, "calendar" | "candidate" | "interviewer">,
+    id = "synthetic-event",
+  ) => ({
+    id,
+    status: "confirmed",
+    start: {
+      dateTime: plan.calendar.start,
+      timeZone: plan.interviewer.timeZone,
+    },
+    end: { dateTime: plan.calendar.end, timeZone: plan.interviewer.timeZone },
+    attendees: [{ email: plan.candidate.email }, { email: plan.interviewer.email }],
+  });
   beforeAll(async () => {
     const db = createDb(url!);
     prisma = db.prisma;
@@ -141,7 +160,9 @@ database("scheduling plan persistence (local PostgreSQL)", () => {
           name: kind,
           transport: "http",
           endpoint:
-            kind === "calendar" ? "https://mcp.cal.com/mcp" : "https://mail.example.test/mcp",
+            kind === "calendar"
+              ? "https://calendarmcp.googleapis.com/mcp/v1"
+              : "https://mail.example.test/mcp",
         },
       });
       await prisma.botMcpServer.create({
@@ -160,12 +181,7 @@ database("scheduling plan persistence (local PostgreSQL)", () => {
     await prisma.run.update({ where: { id: runId }, data: { sourceMessageId: message.id } });
     const start = "2026-11-01T06:30:00Z",
       end = "2026-11-01T07:00:00Z";
-    const availability = await effect(
-      calendarId,
-      "get_availability",
-      { eventTypeId: 42, start, end, duration: 30, format: "range" },
-      { status: "success", data: { day: [{ start, end }] } },
-    );
+    const availability = await freeTime(start, end);
     const mail = await effect(
       mailId,
       "get_email",
@@ -208,9 +224,9 @@ database("scheduling plan persistence (local PostgreSQL)", () => {
         timeZone: "Europe/London",
       },
       calendar: {
+        provider: "google_calendar",
         sourceId: calendarId,
         sourceRevision: 1,
-        eventTypeId: 42,
         availabilityEffectId: availability.id,
         start,
         end,
@@ -270,50 +286,165 @@ database("scheduling plan persistence (local PostgreSQL)", () => {
       ).toBe(before);
     },
   );
-  it("prepares a plan from the conversation's own mail and availability reads", async () => {
+  // Gate 11-28, schedule-interview: the hiring manager was unknown and the candidate was
+  // invited as their own interviewer.
+  it("refuses a plan that gives the candidate's own address as the interviewer", async () => {
+    const changed = structuredClone(input);
+    changed.interviewer.email = changed.candidate.email.toUpperCase();
+    await expect(createRecruitingSchedulingPlan(prisma, actor, changed)).rejects.toThrow(
+      "candidate's own address",
+    );
+  });
+  const booking = () => ({
+    threadId: input.threadId,
+    runId,
+    calendar: { sourceId: calendarId, sourceRevision: 1 },
+    interviewer: input.interviewer,
+    lengthInMinutes: 30,
+  });
+  const writer = {
+    candidateKey: "candidate@example.test",
+    name: "Candidate",
+    timeZone: "America/New_York",
+  };
+  it("prepares a plan from the conversation's own mail read", async () => {
     const plan = await prepareRecruitingSchedulingPlan(prisma, actor, {
-      threadId: input.threadId,
+      ...booking(),
       emailId: "original-email",
-      candidate: {
-        candidateKey: "candidate@example.test",
-        name: "Candidate",
-        timeZone: "America/New_York",
-      },
-      interviewer: input.interviewer,
+      candidate: writer,
       start: "2026-11-01T06:30:00.000Z",
-      lengthInMinutes: 30,
     });
-    expect(plan.calendar).toEqual(input.calendar);
+    const { availabilityEffectId: _, ...calendar } = input.calendar;
+    expect(plan.calendar).toEqual({
+      ...calendar,
+      start: new Date(calendar.start).toISOString(),
+      end: new Date(calendar.end).toISOString(),
+    });
     expect(plan.candidate.email).toBe("candidate@example.test");
     expect(plan.originalEmail!.savedRead).toEqual(input.originalEmail.savedRead);
     await expect(
       prepareRecruitingSchedulingPlan(prisma, actor, {
-        threadId: input.threadId,
-        emailId: "original-email",
-        candidate: {
-          candidateKey: "candidate@example.test",
-          name: "Candidate",
-          timeZone: "America/New_York",
-        },
-        interviewer: input.interviewer,
-        start: "2026-11-01T08:00:00Z",
-        lengthInMinutes: 30,
+        ...booking(),
+        emailId: "never-read",
+        candidate: writer,
+        start: "2026-11-01T06:30:00Z",
       }),
-    ).rejects.toThrow(/availability/);
+    ).rejects.toThrow(/candidate's email/);
+  });
+  it("uses this candidate's own mail to resolve a repeated time in their stated zone", async () => {
+    const emailId = "fall-choice";
+    await effect(
+      mailId,
+      "get_email",
+      { id: emailId },
+      {
+        id: emailId,
+        thread_id: "original-thread",
+        eaccount: "recruiter@example.test",
+        from_address_email: "candidate@example.test",
+        body: { html: "<p>I can make <b>1:30 AM EST</b> on November 7.</p>" },
+      },
+    );
+    const prepare = {
+      ...booking(),
+      candidate: writer,
+      emailId,
+      startTimeZone: "America/New_York",
+      start: "2027-11-07T01:30:00-05:00",
+    };
+    const clockChoice = {
+      source: "candidate_email" as const,
+      quote: "1:30 AM EST",
+    };
+    await expect(prepareRecruitingSchedulingPlan(prisma, actor, prepare)).rejects.toThrow(
+      "occurs twice",
+    );
     await expect(
       prepareRecruitingSchedulingPlan(prisma, actor, {
-        threadId: input.threadId,
-        emailId: "never-read",
-        candidate: {
-          candidateKey: "candidate@example.test",
-          name: "Candidate",
-          timeZone: "America/New_York",
-        },
-        interviewer: input.interviewer,
-        start: "2026-11-01T06:30:00Z",
-        lengthInMinutes: 30,
+        ...prepare,
+        emailId: "original-email",
+        clockChoice,
       }),
-    ).rejects.toThrow(/get_email/);
+    ).rejects.toThrow("occurs twice");
+    const plan = await prepareRecruitingSchedulingPlan(prisma, actor, {
+      ...prepare,
+      clockChoice,
+    });
+    expect(plan.calendar.start).toBe("2027-11-07T06:30:00.000Z");
+    expect(plan.clockChoice).toEqual({ ...clockChoice, sourceId: emailId });
+    expect(plan.bookingEffectId).toBeNull();
+  });
+  it("binds a free-text occurrence answer to the question about this candidate", async () => {
+    const email = "candidate@example.test";
+    const other = "another@example.test";
+    const question = await prisma.message.create({
+      data: {
+        threadId: identity.threadId,
+        seq: 5000,
+        role: "bot",
+        blocks: [
+          {
+            kind: "ask",
+            text: `Which occurrence for ${email}?`,
+            answer: "拨慢后的那一次。",
+            actions: [
+              { id: "choice-1", label: "First · 2027-11-07T01:30 EDT (UTC-04:00)" },
+              { id: "choice-2", label: "Second · 2027-11-07T01:30 EST (UTC-05:00)" },
+            ],
+          },
+        ],
+      },
+    });
+    const quote = "拨慢后的那一次。";
+    const answer = await prisma.message.create({
+      data: {
+        threadId: identity.threadId,
+        seq: 5001,
+        role: "user",
+        replyToMessageId: question.id,
+        blocks: [{ kind: "text", text: quote }],
+      },
+    });
+    const replyRun = await run("completed");
+    await prisma.run.update({ where: { id: replyRun.id }, data: { sourceMessageId: answer.id } });
+    const prepare = (address: string) =>
+      prepareRecruitingSchedulingPlan(prisma, actor, {
+        ...booking(),
+        runId: replyRun.id,
+        candidate: { ...writer, candidateKey: address, email: address },
+        startTimeZone: "America/New_York",
+        start: "2027-11-07T01:30:00-05:00",
+        clockChoice: { source: "recruiter_message", quote },
+      });
+    await expect(prepare(other)).rejects.toThrow("did not identify this candidate");
+    expect((await prepare(email)).clockChoice).toEqual({
+      source: "recruiter_message",
+      sourceId: answer.id,
+      quote,
+    });
+  });
+  // Plan appendix 5 row 20 and E21: the recruiter's "next Thursday at 3pm" reached no card
+  // unless a free-time read happened to list that exact slot; it books that date in their zone.
+  it("prepares the agreed time without a free-time read that offered it", async () => {
+    const plan = await prepareRecruitingSchedulingPlan(prisma, actor, {
+      ...booking(),
+      interviewer: { ...input.interviewer, timeZone: "America/New_York" },
+      emailId: "original-email",
+      candidate: writer,
+      start: "2026-12-03T15:00:00-05:00",
+    });
+    expect(plan.calendar).toEqual({
+      provider: "google_calendar",
+      sourceId: calendarId,
+      sourceRevision: 1,
+      start: "2026-12-03T20:00:00.000Z",
+      end: "2026-12-03T20:30:00.000Z",
+      lengthInMinutes: 30,
+    });
+    expect(googleEventArguments(plan)).toMatchObject({
+      startTime: "2026-12-03T20:00:00.000Z",
+      timeZone: "America/New_York",
+    });
   });
   it("prepares a plan for a person the recruiter named only by address", async () => {
     const person = {
@@ -323,19 +454,43 @@ database("scheduling plan persistence (local PostgreSQL)", () => {
     };
     const prepare = (candidate: Record<string, string>) =>
       prepareRecruitingSchedulingPlan(prisma, actor, {
-        threadId: input.threadId,
+        ...booking(),
         candidate: candidate as never,
-        interviewer: input.interviewer,
         start: "2026-11-01T06:30:00.000Z",
-        lengthInMinutes: 30,
       });
     const plan = await prepare(person);
     expect(plan.originalEmail).toBeNull();
     expect(plan.mailRead).toBeNull();
     expect(plan.candidate.email).toBe("typed@example.test");
-    expect(plan.calendar).toEqual(input.calendar);
-    const { email: _, ...nameless } = person;
+    const { availabilityEffectId: _, ...calendar } = input.calendar;
+    expect(plan.calendar).toEqual({
+      ...calendar,
+      start: new Date(calendar.start).toISOString(),
+      end: new Date(calendar.end).toISOString(),
+    });
+    const { email: __, ...nameless } = person;
     await expect(prepare(nameless)).rejects.toThrow(/candidate.email/);
+  });
+  it("prepares nothing on a calendar the bot may not book on", async () => {
+    await prisma.botMcpServer.updateMany({
+      where: { botId: identity.botId, serverId: calendarId },
+      data: { allowAllTools: false, allowedTools: ["suggest_time"] },
+    });
+    try {
+      await expect(
+        prepareRecruitingSchedulingPlan(prisma, actor, {
+          ...booking(),
+          emailId: "original-email",
+          candidate: writer,
+          start: "2026-11-05T06:30:00Z",
+        }),
+      ).rejects.toThrow();
+    } finally {
+      await prisma.botMcpServer.updateMany({
+        where: { botId: identity.botId },
+        data: { allowAllTools: true },
+      });
+    }
   });
   // 11-27 play: a second Google plan for the same candidate and time failed on every booking
   // ("Approval arguments must contain only JSON values"): Google plans have no event type.
@@ -416,7 +571,7 @@ database("scheduling plan persistence (local PostgreSQL)", () => {
       where: { botId: identity.botId, serverId: calendarId },
       data: {
         allowAllTools: false,
-        allowedTools: ["get_availability", "create_booking", "get_booking"],
+        allowedTools: ["suggest_time", "create_event", "get_event"],
       },
     });
     try {
@@ -432,16 +587,10 @@ database("scheduling plan persistence (local PostgreSQL)", () => {
         },
       );
       const plan = await prepareRecruitingSchedulingPlan(prisma, actor, {
-        threadId: input.threadId,
+        ...booking(),
         emailId: "native-email",
-        candidate: {
-          candidateKey: "candidate@example.test",
-          name: "Candidate",
-          timeZone: "America/New_York",
-        },
-        interviewer: input.interviewer,
+        candidate: writer,
         start: "2026-11-01T06:30:00Z",
-        lengthInMinutes: 30,
       });
       expect(plan.originalEmail!.providerMessageId).toBe("native-email");
     } finally {
@@ -453,18 +602,15 @@ database("scheduling plan persistence (local PostgreSQL)", () => {
   });
   it("claims one booking across different runs and preserves the same binding on retry", async () => {
     const plan = await createRecruitingSchedulingPlan(prisma, actor, input);
-    const args = {
-      eventTypeId: 42,
-      start: input.calendar.start,
-      lengthInMinutes: 30,
-      attendee: {
-        name: input.candidate.name,
-        email: input.candidate.email,
-        timeZone: input.candidate.timeZone,
-      },
-    };
-    const first = await effect(calendarId, "create_booking", args);
-    const second = await effect(calendarId, "create_booking", args, undefined, (await run()).id);
+    const args = googleEventArguments(plan);
+    const first = await effect(calendarId, "create_event", args);
+    const second = await effect(
+      calendarId,
+      "create_event",
+      args,
+      undefined,
+      (await run("completed")).id,
+    );
     const bind = (effectId: string) =>
       bindRecruitingSchedulingOperation(prisma, actor, {
         threadId: input.threadId,
@@ -531,12 +677,7 @@ database("scheduling plan persistence (local PostgreSQL)", () => {
   it("binds one exact-thread confirmation after verified booking readback and never substitutes another mailbox", async () => {
     const start = "2026-11-02T06:30:00Z",
       end = "2026-11-02T07:00:00Z";
-    const available = await effect(
-      calendarId,
-      "get_availability",
-      { eventTypeId: 42, start, end, duration: 30, format: "range" },
-      { status: "success", data: { day: [{ start, end }] } },
-    );
+    const available = await freeTime(start, end);
     const confirmationInput = {
       ...input,
       calendar: { ...input.calendar, start, end, availabilityEffectId: available.id },
@@ -544,33 +685,25 @@ database("scheduling plan persistence (local PostgreSQL)", () => {
     const plan = await createRecruitingSchedulingPlan(prisma, actor, {
       ...confirmationInput,
       interviewer: { ...confirmationInput.interviewer, name: "Confirmation test" },
+      requests: { guests: ["panel@example.test"], notes: "" },
     });
-    const booking = await effect(calendarId, "create_booking", {
-      eventTypeId: 42,
-      start: confirmationInput.calendar.start,
-      lengthInMinutes: 30,
-      attendee: confirmationInput.candidate,
-    });
+    const booking = await effect(calendarId, "create_event", googleEventArguments(plan));
     await bindRecruitingSchedulingOperation(prisma, actor, {
       threadId: confirmationInput.threadId,
       planId: plan.id,
       operation: "book",
       effectId: booking.id,
     });
+    const event = calendarEvent(plan);
+    const organizer = { email: "organizer@example.test", organizer: true };
     const booked = {
-      uid: "synthetic-booking",
-      status: "accepted",
-      start: confirmationInput.calendar.start,
-      end: confirmationInput.calendar.end,
-      attendees: [confirmationInput.candidate],
-      hosts: [confirmationInput.interviewer],
+      ...event,
+      organizer,
+      attendees: [...event.attendees, { email: "panel@example.test" }, organizer],
     };
     await prisma.externalEffect.update({
       where: { id: booking.id },
-      data: {
-        status: "completed",
-        result: { structuredContent: { status: "success", data: booked } },
-      },
+      data: { status: "completed", result: { structuredContent: booked } },
     });
     const args = {
       reply_to_uuid: "original-email",
@@ -583,7 +716,7 @@ database("scheduling plan persistence (local PostgreSQL)", () => {
       "native_instantly_reply_to_email",
       args,
       undefined,
-      (await run()).id,
+      (await run("completed")).id,
     );
     const bind = (effectId: string) =>
       bindRecruitingSchedulingOperation(prisma, actor, {
@@ -592,13 +725,16 @@ database("scheduling plan persistence (local PostgreSQL)", () => {
         operation: "confirm",
         effectId,
       });
+    const prepareConfirmationCard = () =>
+      loadVerifiedRecruitingSchedulingPlan(prisma, actor, {
+        threadId: confirmationInput.threadId,
+        planId: plan.id,
+        forConfirmation: true,
+      });
+    await expect(prepareConfirmationCard()).rejects.toThrow("get_event");
     await expect(bind(first.id)).rejects.toThrow();
-    await effect(
-      calendarId,
-      "get_booking",
-      { bookingUid: booked.uid },
-      { status: "success", data: booked },
-    );
+    await effect(calendarId, "get_event", { eventId: booked.id }, booked);
+    expect((await prepareConfirmationCard()).id).toBe(plan.id);
     const wrong = await effect(mailId, "native_instantly_reply_to_email", {
       ...args,
       eaccount: "wrong@example.test",
@@ -623,7 +759,13 @@ database("scheduling plan persistence (local PostgreSQL)", () => {
       });
     for (const [result, expected] of [
       [{ status: "error", message: "Synthetic failure" }, "failed"],
-      [{ status: "success", data: {} }, "uncertain"],
+      [{ ...booked, attendees: [] }, "uncertain"],
+      [event, "uncertain"],
+      [{ ...booked, attendeesOmitted: true }, "uncertain"],
+      [
+        { ...booked, attendees: [...booked.attendees, { email: "someone-else@example.test" }] },
+        "uncertain",
+      ],
     ] as const) {
       await prisma.externalEffect.update({
         where: { id: booking.id },
@@ -633,10 +775,7 @@ database("scheduling plan persistence (local PostgreSQL)", () => {
     }
     await prisma.externalEffect.update({
       where: { id: booking.id },
-      data: {
-        status: "completed",
-        result: { structuredContent: { status: "success", data: booked } },
-      },
+      data: { status: "completed", result: { structuredContent: booked } },
     });
     expect((await read()).bookingStatus).toBe("completed");
     const sentId = randomUUID();
@@ -784,23 +923,12 @@ database("scheduling plan persistence (local PostgreSQL)", () => {
     await prisma.recruitingCrmRoleContact.create({
       data: { roleId: projected.id, contactId: contact.id, syncedAt: new Date() },
     });
-    const task = await prisma.task.create({
-      data: {
-        spaceId: actor.spaceId,
-        userId: actor.userId,
-        botId: identity.botId,
-        threadId: opened.threadId,
-        prompt: "Read selected legacy correspondence",
-        status: "running",
-      },
-    });
     const execution = await prisma.run.create({
       data: {
         spaceId: actor.spaceId,
         userId: actor.userId,
         botId: identity.botId,
         threadId: opened.threadId,
-        taskId: task.id,
         status: "running",
         trigger: "user",
         initialRecruitingRoleRevisionId: role.currentRevisionId,
@@ -829,22 +957,7 @@ database("scheduling plan persistence (local PostgreSQL)", () => {
       from_address_email: input.candidate.email,
     };
     const mail = await effect(mailId, "get_email", { id: providerMessageId }, email, execution.id);
-    const availability = await effect(
-      calendarId,
-      "get_availability",
-      {
-        eventTypeId: 42,
-        start: input.calendar.start,
-        end: input.calendar.end,
-        duration: 30,
-        format: "range",
-      },
-      {
-        status: "success",
-        data: { day: [{ start: input.calendar.start, end: input.calendar.end }] },
-      },
-      execution.id,
-    );
+    const availability = await freeTime(input.calendar.start, input.calendar.end, execution.id);
     const legacy: EmailPlanInput = {
       ...structuredClone(input),
       threadId: opened.threadId,
@@ -943,15 +1056,10 @@ database("scheduling plan persistence (local PostgreSQL)", () => {
     });
     const alternate = await effect(
       calendarId,
-      "create_booking",
-      {
-        eventTypeId: 42,
-        start: input.calendar.start,
-        lengthInMinutes: 30,
-        attendee: input.candidate,
-      },
+      "create_event",
+      googleEventArguments({ ...plan, interviewer: input.interviewer }),
       undefined,
-      (await run()).id,
+      (await run("completed")).id,
     );
     await expect(
       bindRecruitingSchedulingOperation(prisma, actor, {
@@ -1000,21 +1108,23 @@ database("scheduling plan persistence (local PostgreSQL)", () => {
     await prisma.recruitingCandidate.create({ data: { roleId: input.roleId, candidateKey } });
     const campaignId = randomUUID(),
       leadId = randomUUID();
-    const mapping = await prisma.externalEffect.create({
-      data: {
+    const mapping = await createRoleCampaign(
+      prisma,
+      {
+        key: roleCampaignKey(mailId, input.roleId),
         spaceId: actor.spaceId,
+        userId: actor.userId,
+        roleId: input.roleId,
+        mcpServerId: mailId,
         runId,
-        kind: "instantly_role_campaign",
-        idempotencyKey: `instantly-role-campaign:${mailId}:${input.roleId}`,
-        status: "completed",
-        request: {},
-        result: {
-          campaignId,
-          eaccount: "recruiter@example.test",
-          leads: { [candidateKey]: { leadId, email: input.candidate.email } },
-        },
+        link: "own",
       },
-    });
+      {
+        campaignId,
+        eaccount: "recruiter@example.test",
+        leads: { [candidateKey]: { leadId, email: input.candidate.email } },
+      },
+    );
     const mail = await effect(
       mailId,
       "get_email",
@@ -1052,10 +1162,9 @@ database("scheduling plan persistence (local PostgreSQL)", () => {
         candidate: { ...linked.candidate, candidateKey: "https://www.linkedin.com/in/unmapped" },
       }),
     ).rejects.toThrow();
-    const saved = await prisma.externalEffect.findUniqueOrThrow({ where: { id: mapping.id } });
-    await prisma.externalEffect.update({
+    await prisma.recruitingRoleCampaign.update({
       where: { id: mapping.id },
-      data: { result: { ...(saved.result as Prisma.JsonObject), campaignId: randomUUID() } },
+      data: { campaignId: randomUUID() },
     });
     await expect(createRecruitingSchedulingPlan(prisma, actor, linked)).rejects.toThrow();
   });
@@ -1063,50 +1172,30 @@ database("scheduling plan persistence (local PostgreSQL)", () => {
   async function staleBookingFixture() {
     const start = `2026-12-${String(++staleCase).padStart(2, "0")}T06:30:00Z`;
     const end = start.replace("06:30", "07:00");
-    const availability = await effect(
-      calendarId,
-      "get_availability",
-      { eventTypeId: 42, start, end, duration: 30, format: "range" },
-      { status: "success", data: { day: [{ start, end }] } },
-    );
+    const availability = await freeTime(start, end);
     const selected = {
       ...input,
       calendar: { ...input.calendar, start, end, availabilityEffectId: availability.id },
     };
     const plan = await createRecruitingSchedulingPlan(prisma, actor, selected);
-    const booking = await effect(calendarId, "create_booking", {
-      eventTypeId: 42,
-      start,
-      lengthInMinutes: 30,
-      attendee: input.candidate,
-    });
+    const booking = await effect(calendarId, "create_event", googleEventArguments(plan));
     await bindRecruitingSchedulingOperation(prisma, actor, {
       threadId: input.threadId,
       planId: plan.id,
       operation: "book",
       effectId: booking.id,
     });
-    const booked = {
-      uid: randomUUID(),
-      status: "accepted",
-      start,
-      end,
-      attendees: [input.candidate],
-      hosts: [input.interviewer],
-    };
+    const booked = calendarEvent(plan, randomUUID());
     await prisma.externalEffect.update({
       where: { id: booking.id },
       data: {
         status: "completed",
-        result: { structuredContent: { status: "success", data: booked } },
+        result: { structuredContent: booked },
+        createdAt: new Date(Date.now() - 2000),
+        updatedAt: new Date(Date.now() - 1000),
       },
     });
-    const read = await effect(
-      calendarId,
-      "get_booking",
-      { bookingUid: booked.uid },
-      { status: "success", data: booked },
-    );
+    const read = await effect(calendarId, "get_event", { eventId: booked.id }, booked);
     const reply = await effect(mailId, "native_instantly_reply_to_email", {
       reply_to_uuid: "original-email",
       eaccount: "recruiter@example.test",
@@ -1119,34 +1208,28 @@ database("scheduling plan persistence (local PostgreSQL)", () => {
         operation: "confirm",
         effectId: reply.id,
       });
-    return { plan, booked, read, reply, bind };
+    return { plan, booking, booked, read, reply, bind };
   }
   it.each(
-    ["cancel_booking", "reschedule_booking"].flatMap((tool) =>
+    ["delete_event", "update_event"].flatMap((tool) =>
       ["completed", "executing", "uncertain"].map((status) => [tool, status]),
     ),
-  )("invalidates earlier accepted read after %s becomes %s", async (tool, status) => {
+  )("invalidates earlier read after %s becomes %s", async (tool, status) => {
     const f = await staleBookingFixture();
+    const moved = { start: "2027-01-01T06:30:00Z", end: "2027-01-01T07:00:00Z" };
     const changed = await effect(calendarId, tool!, {
-      bookingUid: f.booked.uid,
-      ...(tool === "reschedule_booking"
-        ? { start: "2027-01-01T06:30:00Z", lengthInMinutes: 30 }
-        : {}),
+      eventId: f.booked.id,
+      ...(tool === "update_event" ? { startTime: moved.start, endTime: moved.end } : {}),
     });
     await prisma.externalEffect.update({
       where: { id: changed.id },
       data: {
         status: status!,
         result: {
-          structuredContent: {
-            status: "success",
-            data: {
-              ...f.booked,
-              uid: tool === "reschedule_booking" ? "replacement-B" : f.booked.uid,
-              ...(tool === "reschedule_booking" ? { rescheduledFromUid: f.booked.uid } : {}),
-              status: tool === "cancel_booking" ? "cancelled" : "accepted",
-            },
-          },
+          structuredContent:
+            tool === "delete_event"
+              ? { id: f.booked.id, status: "cancelled" }
+              : { ...f.booked, start: { dateTime: moved.start }, end: { dateTime: moved.end } },
         },
       },
     });
@@ -1154,35 +1237,16 @@ database("scheduling plan persistence (local PostgreSQL)", () => {
     expect(
       (await prisma.externalEffect.findUniqueOrThrow({ where: { id: f.reply.id } })).status,
     ).toBe("intended");
-    // A returned replacement UID never authorizes confirmation of the original plan.
-    await effect(
-      calendarId,
-      "get_booking",
-      { bookingUid: "replacement-B" },
-      { status: "success", data: { ...f.booked, uid: "replacement-B" } },
-    );
-    await expect(f.bind()).rejects.toThrow();
-    await effect(
-      calendarId,
-      "get_booking",
-      { bookingUid: f.booked.uid },
-      { status: "success", data: { ...f.booked, status: "cancelled" } },
-    );
-    await expect(f.bind()).rejects.toThrow();
-    await effect(
-      calendarId,
-      "get_booking",
-      { bookingUid: f.booked.uid },
-      { status: "success", data: f.booked },
-    );
+    // A later read showing the original time never revives a moved or deleted booking.
+    await effect(calendarId, "get_event", { eventId: f.booked.id }, f.booked);
     await expect(f.bind()).rejects.toThrow();
   });
   it.each(["source", "revision", "uid"])(
-    "does not invalidate an accepted read for unrelated mutation %s",
+    "does not invalidate a read for unrelated mutation %s",
     async (dimension) => {
       const f = await staleBookingFixture();
-      const changed = await effect(dimension === "source" ? mailId : calendarId, "cancel_booking", {
-        bookingUid: dimension === "uid" ? "unrelated-booking" : f.booked.uid,
+      const changed = await effect(dimension === "source" ? mailId : calendarId, "delete_event", {
+        eventId: dimension === "uid" ? "unrelated-event" : f.booked.id,
       });
       const changeRequest = structuredClone(changed.request) as unknown as [
         string,
@@ -1195,34 +1259,24 @@ database("scheduling plan persistence (local PostgreSQL)", () => {
         data: {
           request: changeRequest as Prisma.InputJsonValue,
           status: "completed",
-          result: {
-            structuredContent: {
-              status: "success",
-              data: { uid: f.booked.uid, status: "cancelled" },
-            },
-          },
+          result: { structuredContent: { id: f.booked.id, status: "cancelled" } },
         },
       });
       expect((await f.bind()).confirmationEffectId).toBe(f.reply.id);
     },
   );
-  it.each(["cancel_booking", "reschedule_booking"])(
-    "requires fresh read after inconclusive completed %s",
+  it.each(["delete_event", "update_event"])(
+    "requires a fresh read after a failed %s",
     async (tool) => {
       const f = await staleBookingFixture();
       const mutation = await effect(
         calendarId,
         tool,
-        { bookingUid: f.booked.uid },
-        { status: "error", message: "Provider rejected change" },
+        { eventId: f.booked.id },
+        { isError: true, message: "Provider rejected change" },
       );
       await expect(f.bind()).rejects.toThrow();
-      const fresh = await effect(
-        calendarId,
-        "get_booking",
-        { bookingUid: f.booked.uid },
-        { status: "success", data: f.booked },
-      );
+      const fresh = await effect(calendarId, "get_event", { eventId: f.booked.id }, f.booked);
       const observed = await prisma.externalEffect.findUniqueOrThrow({
         where: { id: mutation.id },
       });
@@ -1238,6 +1292,43 @@ database("scheduling plan persistence (local PostgreSQL)", () => {
       expect((await f.bind()).confirmationEffectId).toBe(f.reply.id);
     },
   );
+  it("settles an uncertain booking from a later read of its calendar", async () => {
+    const f = await staleBookingFixture();
+    const uncertain = await prisma.externalEffect.update({
+      where: { id: f.booking.id },
+      data: { status: "uncertain", result: { uncertain: true } },
+    });
+    const status = async () =>
+      (
+        await loadVerifiedRecruitingSchedulingPlan(prisma, actor, {
+          threadId: input.threadId,
+          planId: f.plan.id,
+        })
+      ).bookingStatus;
+    // A preceding read at the same persisted millisecond cannot establish the booking's outcome.
+    await prisma.externalEffect.update({
+      where: { id: f.read.id },
+      data: { createdAt: uncertain.updatedAt },
+    });
+    expect(await status()).toBe("uncertain");
+    await expect(f.bind()).rejects.toThrow();
+    await effect(
+      calendarId,
+      "list_events",
+      { startTime: f.plan.calendar.start, endTime: f.plan.calendar.end },
+      { events: [{ ...f.booked, attendees: [] }] },
+    );
+    expect(await status()).toBe("uncertain");
+    await effect(
+      calendarId,
+      "list_events",
+      { startTime: f.plan.calendar.start, endTime: f.plan.calendar.end },
+      { events: [f.booked] },
+    );
+    expect(await status()).toBe("completed");
+    await effect(calendarId, "get_event", { eventId: f.booked.id }, f.booked);
+    expect((await f.bind()).confirmationEffectId).toBe(f.reply.id);
+  });
   it("invalidates old plan after the same owner's mutation from another thread", async () => {
     const f = await staleBookingFixture();
     const bot = await prisma.bot.create({
@@ -1260,58 +1351,41 @@ database("scheduling plan persistence (local PostgreSQL)", () => {
     const thread = await prisma.thread.create({
       data: { spaceId: actor.spaceId, userId: actor.userId, botId: bot.id },
     });
-    const task = await prisma.task.create({
-      data: {
-        spaceId: actor.spaceId,
-        userId: actor.userId,
-        threadId: thread.id,
-        botId: bot.id,
-        prompt: "Separate calendar change",
-        status: "running",
-      },
-    });
     const other = await prisma.run.create({
       data: {
         spaceId: actor.spaceId,
         userId: actor.userId,
         threadId: thread.id,
         botId: bot.id,
-        taskId: task.id,
         status: "running",
         trigger: "user",
       },
     });
     await effect(
       calendarId,
-      "cancel_booking",
-      { bookingUid: f.booked.uid },
-      { status: "success", data: { uid: f.booked.uid, status: "cancelled" } },
+      "delete_event",
+      { eventId: f.booked.id },
+      { id: f.booked.id, status: "cancelled" },
       other.id,
     );
     await expect(f.bind()).rejects.toThrow();
   });
-  it.each(
-    ["confirm_booking", "add_booking_attendee"].flatMap((tool) =>
-      ["completed", "uncertain"].map((status) => [tool, status]),
-    ),
-  )("invalidates stale read after supported %s is %s", async (tool, status) => {
-    const f = await staleBookingFixture();
-    const mutation = await effect(calendarId, tool!, { bookingUid: f.booked.uid });
-    await prisma.externalEffect.update({
-      where: { id: mutation.id },
-      data: {
-        status: status!,
-        result: { structuredContent: { status: "success", data: f.booked } },
-      },
-    });
-    await expect(f.bind()).rejects.toThrow();
-    await effect(
-      calendarId,
-      "get_booking",
-      { bookingUid: f.booked.uid },
-      { status: "success", data: f.booked },
-    );
-    if (status === "uncertain") await expect(f.bind()).rejects.toThrow();
-    else expect((await f.bind()).confirmationEffectId).toBe(f.reply.id);
-  });
+  it.each(["completed", "uncertain"])(
+    "invalidates a stale read after an attendee change is %s",
+    async (status) => {
+      const f = await staleBookingFixture();
+      const mutation = await effect(calendarId, "update_event", {
+        eventId: f.booked.id,
+        attendees: [f.plan.candidate.email, f.plan.interviewer.email, "panel@example.test"],
+      });
+      await prisma.externalEffect.update({
+        where: { id: mutation.id },
+        data: { status, result: { structuredContent: f.booked } },
+      });
+      await expect(f.bind()).rejects.toThrow();
+      await effect(calendarId, "get_event", { eventId: f.booked.id }, f.booked);
+      if (status === "uncertain") await expect(f.bind()).rejects.toThrow();
+      else expect((await f.bind()).confirmationEffectId).toBe(f.reply.id);
+    },
+  );
 });

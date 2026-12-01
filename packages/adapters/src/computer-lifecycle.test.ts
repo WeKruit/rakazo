@@ -17,6 +17,7 @@ import {
   computerSupportsUpdate,
   holdComputerExecutionLeaseForTakeover,
   provisionComputer,
+  provisionComputerAfterBoot,
   releaseComputerExecutionLease,
   renewComputerExecutionLease,
   replaceComputer,
@@ -658,6 +659,60 @@ describe("computer provisioning", () => {
       expect(row.state).toBe("booting");
     } finally {
       now.mockRestore();
+      await rm(dataDir, { recursive: true, force: true });
+    }
+  });
+
+  it("waits for another caller's boot and then takes the running computer", async () => {
+    const dataDir = await mkdtemp(path.join(tmpdir(), "rakazo-wait-boot-"));
+    const row = {
+      id: "computer-1",
+      homeKey: "bot-1",
+      providerRef: null as string | null,
+      kind: "cloud",
+      scope: "dedicated",
+      state: "booting",
+      controlLeaseId: null,
+      maintenanceId: null,
+      screenGeneration: 0,
+      updatedAt: new Date(),
+    };
+    let reads = 0;
+    const findUniqueOrThrow = vi.fn(async () => {
+      reads += 1;
+      // The other caller's boot finishes while this one waits.
+      if (reads === 3) Object.assign(row, { state: "running", providerRef: "provider-1" });
+      return { ...row };
+    });
+    const prisma = {
+      computer: { findUniqueOrThrow, updateMany: vi.fn(async () => ({ count: 1 })) },
+      executionLease: { findFirst: vi.fn(async () => null) },
+      run: { findFirst: vi.fn(async () => null) },
+    } as unknown as PrismaClient;
+    const prepare = vi.fn(async () => undefined);
+    const sandbox = {
+      isRunning: vi.fn(async () => true),
+      prepare,
+    } as unknown as SandboxProvider;
+    const deps = {
+      prisma,
+      sandbox,
+      home: new LocalAgentHomeStore(dataDir),
+      jobs: {} as JobPublisher,
+      events: {} as ThreadEvents,
+      dataDir,
+    };
+    try {
+      await expect(provisionComputer(deps, "computer-1", context)).rejects.toBeInstanceOf(
+        ComputerBusyError,
+      );
+      reads = 0;
+      Object.assign(row, { state: "booting", providerRef: null });
+      await expect(provisionComputerAfterBoot(deps, "computer-1", context)).resolves.toMatchObject({
+        id: "provider-1",
+      });
+      expect(prepare).toHaveBeenCalledTimes(1);
+    } finally {
       await rm(dataDir, { recursive: true, force: true });
     }
   });
@@ -1769,6 +1824,7 @@ describe("computer execution leases", () => {
         updateMany: vi.fn(),
       },
       message: { deleteMany: vi.fn() },
+      conversationSession: { deleteMany: vi.fn() },
       event: {
         deleteMany: vi.fn(),
         create: vi.fn().mockResolvedValue({

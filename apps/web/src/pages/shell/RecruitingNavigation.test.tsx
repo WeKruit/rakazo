@@ -8,6 +8,8 @@ import { createRecruitingReadCache } from "../../lib/recruiting-read-cache";
 
 vi.mock("@lingui/react/macro", () => ({
   Trans: ({ children }: { children: ReactNode }) => children,
+  Plural: ({ value, one, other }: { value: number; one: string; other: string }) =>
+    (value === 1 ? one : other).replace("#", String(value)),
   useLingui: () => ({
     t: (parts: TemplateStringsArray, ...values: unknown[]) =>
       parts.reduce((text, part, index) => `${text}${index ? values[index - 1] : ""}${part}`, ""),
@@ -336,6 +338,78 @@ it("shows the client a role is filed under and finds roles by client", () => {
     expect(roles()).toEqual(["EngineerAcme", "Designer"]);
     render("acme");
     expect(roles()).toEqual(["EngineerAcme"]);
+  } finally {
+    act(() => root.unmount());
+  }
+});
+
+it("gives each role one line of what it is doing, from the same facts as the chats", () => {
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const group = (id: string, name: string, facts: Partial<Group>): Group => ({
+    id,
+    name,
+    createdAt: "2026-01-01T10:00:00Z",
+    updatedAt: "2026-01-01T10:00:00Z",
+    spaceId: "space-test",
+    threadId: `thread-${id}`,
+    members: [],
+    pinned: false,
+    sectionId: null,
+    archivedAt: null,
+    preview: "",
+    unread: false,
+    ...facts,
+  });
+  try {
+    act(() =>
+      root.render(
+        <RecruitingNavigation
+          viewHref={(view) => `/app?view=${view}`}
+          kruitHref="/app?view=conversation"
+          groups={[
+            group("searching", "Engineer", { shown: 12, searching: true }),
+            group("waiting", "Designer", { shown: 1, attention: "approval" }),
+            group("asking", "Analyst", { shown: 0, needsInput: true }),
+            group("quiet", "Writer", { shown: 0, searching: false }),
+          ]}
+          archivedGroups={[]}
+          archivedGroupTotal={0}
+          archivedGroupPage={0}
+          onArchivedGroupPage={vi.fn()}
+          archivedOpen={false}
+          query=""
+          canOpenDashboard
+          canCreateRole
+          onQueryChange={vi.fn()}
+          view="results"
+          onView={vi.fn()}
+          onCollapse={vi.fn()}
+          onOpenRole={vi.fn()}
+          onNewRole={vi.fn()}
+          canCreateRoleFrom={() => true}
+          onNewRoleFrom={vi.fn()}
+          onRoleMenu={vi.fn()}
+          onToggleArchived={vi.fn()}
+          onRestoreRole={vi.fn()}
+        />,
+      ),
+    );
+    const lines = Object.fromEntries(
+      [...container.querySelectorAll('nav[aria-label="Role conversations"] button')].flatMap(
+        (button) => {
+          const line = button.querySelector('[data-testid="role-activity"]');
+          const name = button.querySelector("span.block")?.textContent;
+          return name ? [[name, line?.textContent ?? null]] : [];
+        },
+      ),
+    );
+    expect(lines).toEqual({
+      Designer: "Needs confirmation · 1 person shown",
+      Analyst: "Needs input",
+      Engineer: "Searching… · 12 people shown",
+      Writer: null,
+    });
   } finally {
     act(() => root.unmount());
   }

@@ -5,53 +5,21 @@ import { ArtifactReadInputSchema } from "@rakazo/contracts";
 import { parseCsv, readRecruitingJsonString } from "@rakazo/core";
 import { extractDocumentText, isExtractedDocumentMimeType } from "@rakazo/core/node/document-text";
 import type { PrismaClient } from "@rakazo/db";
-import { IsolationError, Prisma } from "@rakazo/db";
-
-/** Internal role-context/request records: tool reads refuse them, but say why and what to read instead. */
-export const INTERNAL_ARTIFACT_ERROR =
-  "This artifact is an internal recruiting role-context or research-request record and is not readable by tools. The current role context is in recruiting_role, saved candidates and their evidence in recruiting_candidates (sources).";
-
-export class InternalArtifactError extends IsolationError {
-  constructor() {
-    super(INTERNAL_ARTIFACT_ERROR);
-  }
-}
+import { IsolationError } from "@rakazo/db";
 
 /** Actor authorization must precede all storage access, including existence checks. */
 export async function readActorArtifact(
-  deps: { prisma: Pick<PrismaClient, "artifact" | "$queryRaw">; artifacts: ArtifactStore },
+  deps: { prisma: Pick<PrismaClient, "artifact">; artifacts: ArtifactStore },
   actor: Pick<Actor, "spaceId" | "userId">,
-  input: { artifactId: string; fromTool?: true },
+  input: {
+    artifactId: string;
+    authorize?: (row: { groupId: string | null; runId: string | null }) => Promise<boolean>;
+  },
 ) {
   const row = await deps.prisma.artifact.findFirst({
     where: { id: input.artifactId, spaceId: actor.spaceId, userId: actor.userId },
   });
-  if (!row) throw new IsolationError();
-  if (input.fromTool) {
-    // Context and formal requests contain private memory. Tool reads cannot reopen their families.
-    const rootId = row.rootArtifactId ?? row.id;
-    const internal = await deps.prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
-      SELECT internal.id FROM "artifacts" internal
-      WHERE internal."spaceId" = ${actor.spaceId} AND internal."userId" = ${actor.userId}
-        AND (internal.id = ${rootId} OR internal."rootArtifactId" = ${rootId})
-        AND (
-          EXISTS (
-            SELECT 1 FROM "events" event
-            WHERE event."runId" = internal."runId" AND event."spaceId" = internal."spaceId"
-              AND (internal."botId" IS NULL OR event."botId" = internal."botId")
-              AND event.type = 'recruiting.context.adopted'
-              AND event.payload->'contextArtifact'->>'artifactId' = internal.id
-              AND event.payload->'contextArtifact'->>'sha256' = internal.hash
-          ) OR EXISTS (
-            SELECT 1 FROM "recruiting_research_actions" action
-            WHERE (action."contextArtifactId" = internal.id AND action."contextArtifactHash" = internal.hash)
-              OR (action."requestArtifactId" = internal.id AND action."requestArtifactHash" = internal.hash)
-          )
-        )
-      LIMIT 1
-    `);
-    if (internal.length) throw new InternalArtifactError();
-  }
+  if (!row || (input.authorize && !(await input.authorize(row)))) throw new IsolationError();
   const bytes = await deps.artifacts.get(row.storageKey, {
     operationId: `artifact-get:${row.id}`,
     traceId: `artifact-get:${row.id}`,
@@ -67,22 +35,25 @@ export async function readActorArtifact(
 }
 
 export async function artifactReadFromTool(
-  deps: { prisma: Pick<PrismaClient, "artifact" | "$queryRaw">; artifacts: ArtifactStore },
+  deps: { prisma: Pick<PrismaClient, "artifact">; artifacts: ArtifactStore },
   actor: Pick<Actor, "spaceId" | "userId">,
   raw: unknown,
+  authorize?: (
+    row: { groupId: string | null; runId: string | null },
+    artifactId: string,
+  ) => Promise<boolean>,
 ) {
   const parsed = ArtifactReadInputSchema.safeParse(raw);
   if (!parsed.success) return { error: "Invalid artifact_read arguments." };
   const { artifactId, jsonPath, offset, limit, csv } = parsed.data;
   let saved: Awaited<ReturnType<typeof readActorArtifact>>;
   try {
-    saved = await readActorArtifact(deps, actor, { artifactId, fromTool: true });
+    saved = await readActorArtifact(deps, actor, {
+      artifactId,
+      ...(authorize ? { authorize: (row) => authorize(row, artifactId) } : {}),
+    });
   } catch (error) {
-    if (error instanceof IsolationError)
-      return {
-        error:
-          error instanceof InternalArtifactError ? error.message : "Artifact is unavailable.",
-      };
+    if (error instanceof IsolationError) return { error: "Artifact is unavailable." };
     // Storage errors may contain paths, credentials or provider internals.
     return { error: "Saved artifact could not be read or verified." };
   }

@@ -1,5 +1,4 @@
 import type { JobPublisher, NotificationMessage, NotificationProvider } from "@rakazo/adapter-kit";
-import { runContinueJob } from "@rakazo/adapter-kit";
 import type { StuckWorkStatus } from "@rakazo/core";
 import {
   isStuckWorkStatus,
@@ -9,14 +8,13 @@ import {
   stuckWorkAction,
   stuckWorkAgeMs,
   stuckWorkReminder,
-  stuckWorkStatusMessage,
   stuckWorkStoppedNotification,
 } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import { appendEventInTransaction, expireStuckRun, withTransactionRetry } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { returnChildJob } from "./child-jobs.js";
 import { ExpoPushProvider } from "./expo-push.js";
-import { reportGroupHandoffOutcome } from "./group-handoff.js";
 
 type StuckCursor = { at: Date; id: string };
 
@@ -28,7 +26,6 @@ type StuckCandidate = {
   threadId: string;
   botId: string;
   userId: string;
-  taskId: string;
   sourceMessageId: string | null;
   bot: { name: string; notifyOnFinish: boolean };
   thread: { groupId: string | null };
@@ -83,7 +80,6 @@ export async function reconcileStuckWork(deps: {
       threadId: true,
       botId: true,
       userId: true,
-      taskId: true,
       sourceMessageId: true,
       bot: { select: { name: true, notifyOnFinish: true } },
       thread: { select: { groupId: true } },
@@ -133,7 +129,7 @@ function readyStuckRun(
   if (!run.status || !isStuckWorkStatus(run.status)) return null;
   if (!(run.updatedAt instanceof Date)) return null;
   if (stuckWorkAgeMs(run.updatedAt, now) < STUCK_WORK_NOTIFY_AFTER_MS) return null;
-  if (!run.spaceId || !run.threadId || !run.botId || !run.userId || !run.taskId) return null;
+  if (!run.spaceId || !run.threadId || !run.botId || !run.userId) return null;
   if (!run.bot || !run.thread) return null;
   return {
     id: run.id,
@@ -143,7 +139,6 @@ function readyStuckRun(
     threadId: run.threadId,
     botId: run.botId,
     userId: run.userId,
-    taskId: run.taskId,
     sourceMessageId: run.sourceMessageId ?? null,
     bot: run.bot,
     thread: run.thread,
@@ -332,19 +327,12 @@ async function expireOne(
   await deps.events?.notify(run.threadId, expired.seq).catch((error) => {
     getLogger().error("stuck work realtime notification", error);
   });
-  if (expired.continuationRunId) {
-    await deps.jobs.enqueue(runContinueJob(expired.continuationRunId)).catch((error) => {
-      getLogger().error("stuck work continuation", error);
-    });
-  }
-  // A handed stage that stopped here still reports to the teammate that handed it over.
-  if (run.thread.groupId && deps.events) {
-    await reportGroupHandoffOutcome(
+  // Work given to this run that stopped here still ends its job for the agent that gave it.
+  if (deps.events) {
+    await returnChildJob(
       { prisma: deps.prisma, events: deps.events, jobs: deps.jobs },
-      run,
-      run.thread.groupId,
-      { status: "failed", error: stuckWorkStatusMessage(run.status) },
-    ).catch((error) => getLogger().error("stuck work stage report", error));
+      run.id,
+    ).catch((error) => getLogger().error("stuck work child job return", error));
   }
   if (!deps.notifications || !noticesEnabled(run)) return;
   const stopped = stuckWorkStoppedNotification(run.status, run.bot.name);

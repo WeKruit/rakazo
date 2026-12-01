@@ -102,6 +102,25 @@ describe("native reply_to_email", () => {
     expect(isNativeInstantlyWrite("native_instantly_get_email")).toBe(true);
   });
 
+  it("rejects a previously sent message as the anchor before the provider sends anything", async () => {
+    const rest = vi.fn(async () => ({
+      ...ORIGINAL,
+      ue_type: 3,
+      from_address_email: ORIGINAL.eaccount,
+    }));
+    await expect(
+      runInstantlyWrite(
+        {} as never,
+        rest as never,
+        context,
+        "server",
+        "native_instantly_reply_to_email",
+        { reply_to_uuid: ORIGINAL.id, body: { text: "Follow up" } },
+      ),
+    ).rejects.toThrow(/received/i);
+    expect(rest).toHaveBeenCalledExactlyOnceWith("GET", `/emails/${ORIGINAL.id}`);
+  });
+
   it("reads the original, checks the mailbox and posts the documented reply body", async () => {
     const rest = vi.fn(async (method: string, path: string) => {
       if (method === "GET" && path === `/emails/${ORIGINAL.id}`) return ORIGINAL;
@@ -153,6 +172,18 @@ describe("native reply_to_email", () => {
       ),
     ).rejects.toThrow("is not in the other@example.test mailbox");
     expect(rest).not.toHaveBeenCalledWith("POST", "/emails/reply", expect.anything());
+  });
+
+  it.each([
+    { subject: "{{jobTitle}}", body: { text: "Thanks, Ada" } },
+    { body: { text: "Hi {{firstName}}" } },
+    { body: { text: "Thanks", html: "<p>{{missing}}</p>" } },
+  ])("explains an unresolved reply field before checking the sender", async (fields) => {
+    const read = vi.fn();
+    await expect(
+      describeReplyToEmail(read, { reply_to_uuid: ORIGINAL.id, ...fields }),
+    ).rejects.toThrow("Fill it with the known recipient details");
+    expect(read).not.toHaveBeenCalled();
   });
 
   it("describes the reply card without naming the vendor", async () => {
@@ -221,6 +252,28 @@ describe("activation card for one person's own first email", () => {
     expect(display.refusal).toBeUndefined();
   });
 
+  it("shows the only enabled first email and refuses an unassigned A/B variant for Send now", async () => {
+    const variants = [
+      { subject: "Old", body: "Disabled email", v_disabled: true },
+      { subject: "Live", body: "Current email", v_disabled: false },
+    ];
+    const preview = () =>
+      describeCampaignActivation(
+        async (tool) =>
+          tool === "native_instantly_get_campaign"
+            ? { status: 1, email_gap: 10, sequences: [{ steps: [{ variants }] }] }
+            : { items: leads },
+        "c-1",
+        null,
+        null,
+        undefined,
+        true,
+      );
+    expect((await preview()).firstEmail).toEqual({ subject: "Live", body: "Current email" });
+    variants[0]!.v_disabled = false;
+    expect((await preview()).refusal).toContain("single first email");
+  });
+
   it("shows the email saved for that person even before the mail service returns it", async () => {
     // Gate deb21fb1, stop-after-approve: the card read the mail service right after a save, so
     // the copy check at approval saw different text and refused three approved cards.
@@ -282,7 +335,11 @@ describe("activation card for one person's own first email", () => {
         {
           steps: [
             { variants: [{ subject: "Founding role", body: "<p>Hi there</p>" }] },
-            { delay: 3, delay_unit: "days", variants: [{ subject: "", body: "<p>Bumping this</p>" }] },
+            {
+              delay: 3,
+              delay_unit: "days",
+              variants: [{ subject: "", body: "<p>Bumping this</p>" }],
+            },
             {
               delay: 1,
               delay_unit: "days",
@@ -437,11 +494,76 @@ it("says queued people wait for the mailbox's daily limit once it is used up tod
       left: 0,
       resetsAt: "2030-01-02T00:00:00.000Z",
     });
-    expect(String(result.next)).toContain("daily limit");
-    expect(String(result.next)).not.toContain("at the latest");
+    expect(String(result.state)).toContain("daily limit");
+    expect(String(result.state)).not.toContain("at the latest");
   } finally {
     vi.useRealTimers();
   }
+});
+
+it.each(["success", "503"])(
+  "reconciles every approved recipient when the next campaign page returns %s",
+  async (outcome) => {
+    const id = "7a0a8e6e-4c2a-4d5f-9d4e-2d1f3c4b5a69";
+    const roster = ["riley@example.test", "jules@example.test", "sam@example.test"];
+    const sentAt = "2030-01-01T00:00:00.000Z";
+    const prisma = {
+      $queryRaw: vi.fn(async (parts: TemplateStringsArray) =>
+        parts[0]?.includes("SELECT result")
+          ? [{ result: { campaignId: id, recipients: roster } }]
+          : [],
+      ),
+    };
+    const rest = vi.fn(async (_method: string, path: string, args?: Record<string, unknown>) => {
+      if (path === `/campaigns/${id}`) return { id, status: 2 };
+      if (path !== "/leads/list") throw new Error("Unexpected provider path");
+      if (!args?.starting_after)
+        return {
+          items: [
+            { email: roster[0], timestamp_last_contact: sentAt },
+            { email: roster[2], timestamp_last_contact: null },
+          ],
+          next_starting_after: "next",
+        };
+      if (outcome === "503") throw new Error("Provider page unavailable (503)");
+      return {
+        items: [{ email: roster[1], timestamp_last_contact: sentAt }],
+        next_starting_after: null,
+      };
+    });
+    const result = await runInstantlyWrite(
+      prisma as never,
+      rest as never,
+      context,
+      "server",
+      "native_instantly_get_campaign",
+      { campaign_id: id },
+      { campaigns: new Set([id]), mailboxes: new Set() },
+    );
+    expect(rest).toHaveBeenCalledWith("POST", "/leads/list", {
+      campaign: id,
+      limit: 100,
+      starting_after: "next",
+    });
+    expect(result).toMatchObject({
+      emailed: outcome === "503" ? [roster[0]] : roster.slice(0, 2),
+      notEmailedYet: [roster[2]],
+      unconfirmed: outcome === "503" ? [roster[1]] : [],
+      deliveryReadComplete: outcome === "success",
+    });
+  },
+);
+
+it("withholds a send card when its next provider lead page is unavailable", async () => {
+  const read = async (tool: string, args: Record<string, unknown>) => {
+    if (tool === "native_instantly_get_campaign")
+      return { id: "c", status: 0, email_list: ["team@example.test"] };
+    if (args.starting_after) throw new Error("Service unavailable");
+    return { items: [{ email: "seen@example.test" }], next_starting_after: "next" };
+  };
+  const display = await describeCampaignActivation(read, "c");
+  expect(display.recipients).toEqual([]);
+  expect(display.refusal).toMatch(/could not be read/i);
 });
 
 it("timestamps a campaign GET before slower lead reads finish", async () => {
@@ -596,57 +718,6 @@ describe("shared mail account isolation", () => {
     expect(rest).not.toHaveBeenCalled();
   });
 
-  it("outside a role, creates this account's own campaign for one email to a named address", async () => {
-    const saved = {
-      id: NEW,
-      name: "Test note",
-      sequences: [{ steps: [{ variants: [{ subject: "Test note", body: "<p>Hello</p>" }] }] }],
-    };
-    const rest = vi.fn(async (method: string, path: string, body?: unknown) => {
-      if (method === "GET" && path === "/accounts/me%40ours.test") return { email: "me@ours.test" };
-      if (method === "POST" && path === "/campaigns") {
-        expect(body).toMatchObject({
-          name: "Test note",
-          email_list: ["me@ours.test"],
-          campaign_schedule: { schedules: [{ timing: { from: "00:00", to: "23:59" } }] },
-        });
-        return { id: NEW, name: "Test note" };
-      }
-      if (method === "GET" && path === `/campaigns/${NEW}`) return saved;
-      throw new Error(`unexpected ${method} ${path}`);
-    });
-    const create = vi.fn(async () => ({}));
-    const prisma = {
-      run: { findFirst: vi.fn(async () => ({ thread: { activeRecruitingRoleId: null } })) },
-      sendingMailboxAssignment: { findMany: vi.fn(async () => []) },
-      externalEffect: { create, findFirst: vi.fn(async () => null) },
-    };
-    const result = await runInstantlyWrite(
-      prisma as never,
-      rest as never,
-      { ...(context as object), runId: "run-1" } as never,
-      "server",
-      "native_instantly_create_campaign",
-      {
-        name: "Test note",
-        eaccount: "me@ours.test",
-        steps: [{ subject: "Test note", body: "Hello" }],
-      },
-      { campaigns: new Set(), mailboxes: new Set(["me@ours.test"]) },
-    );
-    expect(result).toMatchObject({ id: NEW, next: "Draft campaign with no leads; nothing was sent." });
-    // Recorded as this account's campaign, so add_leads and activate_campaign may use it.
-    expect(create).toHaveBeenCalledWith({
-      data: expect.objectContaining({
-        kind: "instantly_role_campaign",
-        status: "completed",
-        idempotencyKey: `instantly-direct-campaign:server:${NEW}`,
-        request: { serverId: "server", direct: true },
-        result: expect.objectContaining({ campaignId: NEW, eaccount: "me@ours.test" }),
-      }),
-    });
-  });
-
   it("lists and uses only this account's own sending mailboxes", async () => {
     const rest = vi.fn(async (method: string, path: string) =>
       path.startsWith("/accounts?")
@@ -676,17 +747,42 @@ describe("shared mail account isolation", () => {
   });
 
   it("finds the campaigns and senders this connection owns", async () => {
+    const legacy = "33333333-3333-4333-8333-333333333333";
+    // A role-less one-off campaign from before role campaigns had their own table.
     const findMany = vi.fn(async () => [
-      { kind: "instantly_role_campaign", result: { campaignId: MINE, eaccount: "Me@Ours.test" } },
-      { kind: "instantly_role_campaign", result: { campaignId: MINE } },
-      { kind: "instantly_sender_account", result: { email: "second@ours.test" } },
-      { kind: "instantly_role_campaign", result: null },
+      { result: { campaignId: legacy, eaccount: "x@ours.test" } },
+      { result: null },
     ]);
+    const bound = vi.fn(async () => [{ campaignId: MINE }, { campaignId: MINE }]);
+    const senders = vi.fn(async () => [{ email: "second@ours.test" }]);
     await expect(
-      ownedInstantly({ $queryRaw: findMany } as never, "s", "server", "owner"),
-    ).resolves.toEqual({ campaigns: [MINE], mailboxes: ["second@ours.test"] });
+      ownedInstantly(
+        {
+          $queryRaw: findMany,
+          recruitingRoleCampaign: { findMany: bound },
+          recruitingSendingMailbox: { findMany: senders },
+        } as never,
+        "s",
+        "server",
+        "owner",
+      ),
+    ).resolves.toEqual({ campaigns: [MINE, legacy].sort(), mailboxes: ["second@ours.test"] });
     expect(findMany).toHaveBeenCalledOnce();
-    expect(findMany.mock.calls[0]?.slice(1)).toEqual(["s", "server", "s", "owner"]);
+    expect(findMany.mock.calls[0]?.slice(1)).toEqual([
+      "s",
+      "instantly-direct-campaign:server:",
+      "server",
+      "s",
+      "owner",
+    ]);
+    expect(bound).toHaveBeenCalledWith({
+      where: { spaceId: "s", userId: "owner", mcpServerId: "server" },
+      select: { campaignId: true },
+    });
+    expect(senders).toHaveBeenCalledWith({
+      where: { spaceId: "s", userId: "owner", mcpServerId: "server" },
+      select: { email: true },
+    });
   });
 });
 
@@ -694,16 +790,14 @@ describe("reply sender checks before card creation", () => {
   it("checks the exact existing campaign sender without provisioning or POSTing", async () => {
     const original = { ...ORIGINAL, campaign_id: "campaign-proof" };
     const findUnique = vi.fn(async ({ where }: any) =>
-      where.kind === "instantly_role_campaign"
-        ? {
-            result: { eaccount: ORIGINAL.eaccount, campaignId: "campaign-proof" },
-          }
-        : null,
+      where.campaignId === "campaign-proof" ? { eaccount: ORIGINAL.eaccount } : null,
     );
     const prisma = {
       run: { findFirst: vi.fn(async () => ({ thread: { activeRecruitingRoleId: "role-proof" } })) },
       sendingMailboxAssignment: { findMany: vi.fn(async () => []) },
-      externalEffect: { findUnique },
+      recruitingSendingMailbox: { findFirst: vi.fn(async () => null) },
+      externalEffect: { findUnique: vi.fn(async () => null) },
+      recruitingRoleCampaign: { findUnique },
     };
     const rest = vi.fn(async () => ({ email: ORIGINAL.eaccount, status: 1, setup_pending: false }));
     await expect(
@@ -718,22 +812,19 @@ describe("reply sender checks before card creation", () => {
     ).resolves.toMatchObject({ usable: true });
     expect(findUnique).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: expect.objectContaining({
-          idempotencyKey: "instantly-role-campaign:source-proof:role-proof",
-          run: { userId: "u", spaceId: "s" },
-          status: "completed",
-          kind: "instantly_role_campaign",
-          AND: [
-            { request: { path: ["serverId"], equals: "source-proof" } },
-            { result: { path: ["campaignId"], equals: "campaign-proof" } },
-            { request: { path: ["roleId"], equals: "role-proof" } },
-          ],
-        }),
+        where: {
+          key: "instantly-role-campaign:source-proof:role-proof",
+          spaceId: "s",
+          userId: "u",
+          roleId: "role-proof",
+          mcpServerId: "source-proof",
+          campaignId: "campaign-proof",
+        },
       }),
     );
     expect(rest.mock.calls).toEqual([["GET", "/accounts/team%40example.test"]]);
   });
-  it("replies from a one-off campaign's mailbox outside any role", async () => {
+  it("replies from an older one-off campaign's mailbox, made before every email had a role", async () => {
     // Audit 11-26: replying in the main chat to a one-off campaign's email failed
     // sender_unavailable, since only role campaign records were taken as proof.
     const original = { ...ORIGINAL, campaign_id: "one-off" };
@@ -746,7 +837,9 @@ describe("reply sender checks before card creation", () => {
     const prisma = {
       run: { findFirst: vi.fn(async () => ({ thread: { activeRecruitingRoleId: null } })) },
       sendingMailboxAssignment: { findMany: vi.fn(async () => []) },
+      recruitingSendingMailbox: { findFirst: vi.fn(async () => null) },
       externalEffect: { findUnique },
+      recruitingRoleCampaign: { findUnique: vi.fn(async () => null) },
     };
     const rest = vi.fn(async () => ({ email: ORIGINAL.eaccount, status: 1, setup_pending: false }));
     await expect(
@@ -798,13 +891,14 @@ it.each([false, true])(
     const prisma = {
       run: { findFirst: vi.fn(async () => ({ thread: { activeRecruitingRoleId: "role-proof" } })) },
       sendingMailboxAssignment: { findMany: vi.fn(async () => []) },
+      recruitingSendingMailbox: { findFirst: vi.fn(async () => null) },
       externalEffect: {
         findMany: vi.fn(async () => []),
+        findUnique: vi.fn(async () => null),
+      },
+      recruitingRoleCampaign: {
         findUnique: vi.fn(async (input: any) =>
-          input.where.kind === "instantly_role_campaign" &&
-          input.where.AND[1].result.equals === "campaign-proof"
-            ? { result: { eaccount: ORIGINAL.eaccount, campaignId: "campaign-proof" } }
-            : null,
+          input.where.campaignId === "campaign-proof" ? { eaccount: ORIGINAL.eaccount } : null,
         ),
       },
     };
@@ -894,6 +988,36 @@ describe("nextSendWindow", () => {
     ).toMatchObject({ at: "2026-11-02T15:00:00.000Z" });
   });
 
+  it.each([
+    ["2026-12-02T03:59:00Z", true],
+    ["2026-12-02T04:00:00Z", "2026-12-02T17:00:00.000Z"],
+    ["2026-07-08T02:59:00Z", true],
+    ["2026-07-08T03:00:00Z", "2026-07-08T16:00:00.000Z"],
+    ["2026-03-07T04:01:00Z", "2026-03-09T16:00:00.000Z"],
+    ["2026-10-31T03:01:00Z", "2026-11-02T17:00:00.000Z"],
+  ] as const)("keeps a 20:00 Pacific cutoff at %s across PST and PDT", (clock, expected) => {
+    const pacific = weekdays("America/Boise", "10:00", "21:00", "Custom (Pacific)");
+    const next = nextSendWindow(pacific, new Date(clock));
+    expect(next).toMatchObject(expected === true ? { now: true } : { now: false, at: expected });
+  });
+
+  it("finds the first opening across all of the provider's saved windows", () => {
+    const first = weekdays("America/Chicago").campaign_schedule.schedules[0]!;
+    const split = {
+      campaign_schedule: {
+        schedules: [
+          { ...first, timing: { from: "08:00", to: "09:00" } },
+          { ...first, timing: { from: "14:00", to: "16:00" } },
+        ],
+      },
+    };
+    expect(nextSendWindow(split, new Date("2026-11-13T18:00:00Z"))).toMatchObject({
+      now: false,
+      at: "2026-11-13T20:00:00.000Z",
+    });
+    expect(nextSendWindow(split, new Date("2026-11-13T21:00:00Z"))).toEqual({ now: true });
+  });
+
   it("names Pacific hours in Pacific time and is null without a readable schedule", () => {
     const pacific = weekdays("America/Boise", "10:00", "18:00", "Weekdays (Pacific)");
     expect(nextSendWindow(pacific, new Date("2026-11-13T06:30:00Z"))).toMatchObject({
@@ -920,12 +1044,14 @@ describe("the send card's time", () => {
       ? { name: "Role", status: 0, email_list: ["team@x.test"], campaign_schedule: schedule }
       : { items: [{ id: "l1", email: "ada@x.test", first_name: "Ada" }] };
 
-  it("is now unless the recruiter chose hours that start later", async () => {
+  it("shows the saved window for ordinary approval and now for explicit send-now", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-11-13T06:30:00Z"));
     try {
       const none = await describeCampaignActivation(read, "c-1", null, { leads: {} });
-      expect(none.schedule).toBe("Now");
+      expect(none.schedule).toBe(
+        "Fri 09:00 America/Chicago (Weekdays 09:00-17:00 America/Chicago)",
+      );
       const chosen = await describeCampaignActivation(read, "c-1", null, {
         leads: {},
         sendHours: "weekdays_9_to_5",
@@ -963,7 +1089,135 @@ describe("the send card's time", () => {
   });
 });
 
+describe("email service rate limit", () => {
+  const limited = (retryAfter?: string) =>
+    new Response(JSON.stringify({ message: "Too many requests" }), {
+      status: 429,
+      headers: retryAfter ? { "retry-after": retryAfter } : {},
+    });
+
+  it("waits as Retry-After says and reads again", async () => {
+    vi.useFakeTimers();
+    try {
+      const calls: number[] = [];
+      const rest = instantlyRest(
+        async () => {
+          calls.push(Date.now());
+          return calls.length === 1 ? limited("2") : Response.json({ items: [] });
+        },
+        "any-key",
+        new AbortController().signal,
+      );
+      const read = rest("GET", "/emails?search=thread:t1");
+      await vi.advanceTimersByTimeAsync(2_000);
+      await expect(read).resolves.toEqual({ items: [] });
+      expect(calls).toHaveLength(2);
+      expect(calls[1]! - calls[0]!).toBeGreaterThanOrEqual(2_000);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("fails as rate-limited after its bounded retries", async () => {
+    vi.useFakeTimers();
+    try {
+      let calls = 0;
+      const rest = instantlyRest(
+        async () => {
+          calls += 1;
+          return limited("1");
+        },
+        "any-key",
+        new AbortController().signal,
+      );
+      const read = rest("GET", "/emails?search=thread:t1");
+      const outcome = expect(read).rejects.toMatchObject({
+        status: 429,
+        message: expect.stringContaining("rate-limited"),
+      });
+      await vi.advanceTimersByTimeAsync(60_000);
+      await outcome;
+      expect(calls).toBe(4);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not wait past its budget when Retry-After is longer", async () => {
+    let calls = 0;
+    const rest = instantlyRest(
+      async () => {
+        calls += 1;
+        return limited("600");
+      },
+      "any-key",
+      new AbortController().signal,
+    );
+    await expect(rest("GET", "/emails")).rejects.toMatchObject({ status: 429 });
+    expect(calls).toBe(1);
+  });
+
+  it("never repeats a write", async () => {
+    let calls = 0;
+    const rest = instantlyRest(
+      async () => {
+        calls += 1;
+        return limited("1");
+      },
+      "any-key",
+      new AbortController().signal,
+    );
+    await expect(rest("POST", "/emails/reply", {})).rejects.toMatchObject({ status: 429 });
+    expect(calls).toBe(1);
+  });
+});
+
 describe("emulated outreach mail service", () => {
+  it("timestamps each queued email inside the saved window even when the clock jumps overnight", async () => {
+    let now = new Date("2026-12-02T04:01:00Z");
+    const mail = new InstantlyEmulator([{ email: "me@mail.test" }], () => now);
+    const rest = instantlyRest(
+      (url, init) => mail.fetch(url, init),
+      "test",
+      new AbortController().signal,
+    );
+    const campaign = await rest("POST", "/campaigns", {
+      name: "Friday",
+      email_gap: 1,
+      email_list: ["me@mail.test"],
+      campaign_schedule: {
+        schedules: [
+          {
+            name: "Friday",
+            timezone: "America/Boise",
+            timing: { from: "10:00", to: "21:00" },
+            days: { "5": true },
+          },
+        ],
+      },
+      sequences: [{ steps: [{ variants: [{ subject: "Hi", body: "Hello" }] }] }],
+    });
+    await rest("POST", "/leads/add", {
+      campaign_id: campaign.id,
+      leads: [{ email: "first@x.test" }, { email: "second@x.test" }],
+    });
+    await rest("POST", `/campaigns/${campaign.id}/activate`);
+    const times = async () =>
+      (
+        (await rest("GET", `/emails?campaign_id=${campaign.id}`)).items as {
+          timestamp_email: string;
+        }[]
+      )
+        .map((mail) => mail.timestamp_email)
+        .sort();
+    now = new Date("2026-12-04T16:59:00Z");
+    expect(await times()).toEqual([]);
+    now = new Date("2026-12-04T17:00:00Z");
+    expect(await times()).toEqual(["2026-12-04T17:00:00.000Z"]);
+    now = new Date("2026-12-04T17:05:00Z");
+    expect(await times()).toEqual(["2026-12-04T17:00:00.000Z", "2026-12-04T17:01:00.000Z"]);
+  });
+
   it("queues a confirmed send, emails one person per gap, and holds the rest once paused", async () => {
     let now = new Date("2026-11-20T15:00:00Z");
     const mail = new InstantlyEmulator([{ email: "me@mail.test" }], () => now);

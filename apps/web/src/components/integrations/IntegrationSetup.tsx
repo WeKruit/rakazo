@@ -11,7 +11,7 @@ import { errorText } from "../../lib/user-error";
 
 type Choice = "direct" | "composio" | "pipedream" | "executor";
 
-/** The recruiter's own accounts the product works with; shown before any search. */
+/** The only accounts a recruiter connects (P18): their mailbox and calendar. */
 const FEATURED_APPS = [
   {
     name: "Gmail",
@@ -23,7 +23,6 @@ const FEATURED_APPS = [
     endpoint: GOOGLE_CALENDAR_ENDPOINT,
     logo: "/connectors/google-calendar.png",
   },
-  { name: "Cal.com", endpoint: "https://mcp.cal.com/mcp", logo: "/connectors/cal-com.png" },
 ];
 
 export function IntegrationSetup({
@@ -296,56 +295,52 @@ export function IntegrationSetup({
               ))}
             </div>
           ) : null}
-          <form
-            className="flex gap-2"
-            onSubmit={(event) => {
-              event.preventDefault();
-              void run(async (current) => {
-                const response = await rpc.capabilities.catalogSearch({
-                  query,
-                  usePublicCatalog: true,
-                });
-                if (!current()) return;
-                setResults(response.results);
-                setSearched(true);
-              });
-            }}
-          >
-            <Input
-              aria-label={t`Search apps`}
-              placeholder={t`Search apps`}
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-            />
-            <Button type="submit" disabled={busy || !query.trim()}>
-              {productView ? <Trans>Search</Trans> : <Trans>Search integrations.sh</Trans>}
-            </Button>
-          </form>
-          {remoteResults.map((result) => (
-            <div key={result.endpoint} className="flex items-center justify-between gap-3">
-              <span className="min-w-0 truncate">{result.name}</span>
-              <Button
-                variant="outline"
-                disabled={busy || connected.includes(result.endpoint)}
-                onClick={() => void connect(result.name, result.endpoint)}
+          {productView ? null : (
+            <>
+              <form
+                className="flex gap-2"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void run(async (current) => {
+                    const response = await rpc.capabilities.catalogSearch({
+                      query,
+                      usePublicCatalog: true,
+                    });
+                    if (!current()) return;
+                    setResults(response.results);
+                    setSearched(true);
+                  });
+                }}
               >
-                {connected.includes(result.endpoint)
-                  ? productView
-                    ? t`Added`
-                    : t`Connected`
-                  : t`Connect`}
-              </Button>
-            </div>
-          ))}
-          {searched && !remoteResults.length ? (
-            <p className="text-sm text-muted-foreground">
-              {productView ? (
-                <Trans>No apps found</Trans>
-              ) : (
-                <Trans>No remote MCP servers found</Trans>
-              )}
-            </p>
-          ) : null}
+                <Input
+                  aria-label={t`Search apps`}
+                  placeholder={t`Search apps`}
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                />
+                <Button type="submit" disabled={busy || !query.trim()}>
+                  <Trans>Search integrations.sh</Trans>
+                </Button>
+              </form>
+              {remoteResults.map((result) => (
+                <div key={result.endpoint} className="flex items-center justify-between gap-3">
+                  <span className="min-w-0 truncate">{result.name}</span>
+                  <Button
+                    variant="outline"
+                    disabled={busy || connected.includes(result.endpoint)}
+                    onClick={() => void connect(result.name, result.endpoint)}
+                  >
+                    {connected.includes(result.endpoint) ? t`Connected` : t`Connect`}
+                  </Button>
+                </div>
+              ))}
+              {searched && !remoteResults.length ? (
+                <p className="text-sm text-muted-foreground">
+                  <Trans>No remote MCP servers found</Trans>
+                </p>
+              ) : null}
+            </>
+          )}
           {!productView ? (
             <details className="text-sm text-muted-foreground">
               <summary className="cursor-pointer">

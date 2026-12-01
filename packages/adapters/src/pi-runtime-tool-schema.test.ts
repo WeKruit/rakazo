@@ -5,7 +5,6 @@ import {
   ArtifactReadInputSchema,
   AskUserInputSchema,
   RecruitingCandidatesToolInputSchema,
-  RecruitingPreferenceFeedbackSchema,
   RecruitingRoleToolInputSchema,
 } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
@@ -162,67 +161,53 @@ describe("jsonSchemaParameters", () => {
     }
   });
 
-  it.each(["recruiting_feedback", "remember", "save_shared_memory"])(
-    "preserves unique-quote preference edits through the %s native Pi wire",
-    (name) => {
-      const tool = builtinAgentTools.find((entry) => entry.name === name)!;
-      const parameters = parametersFor(tool);
-      const wire = JSON.parse(JSON.stringify(parameters));
-      for (const operation of ["replace", "revoke"] as const) {
-        const feedback = {
-          target: "preference",
-          scope: name === "remember" ? "bot" : "user",
-          path: "preferences.md",
-          expectedRevision: 2,
-          intent: { basis: "direct", quote: "Remove only the obsolete reminder." },
-          sourceRefs: [],
-          anchor: { quote: "  obsolete\r\n🙂" },
-          ...(operation === "replace" ? { operation, content: "updated" } : { operation }),
-        };
-        expect(RecruitingPreferenceFeedbackSchema.parse(feedback)).toEqual(feedback);
-        const args =
-          name === "recruiting_feedback"
-            ? feedback
-            : {
-                path: feedback.path,
-                expectedRevision: 2,
-                content: "remaining",
-                recruitingFeedback: feedback,
-              };
-        expect(parseConnectorToolArgs(tool.inputSchema, args)).toEqual(args);
-        expect(parseConnectorToolArgs(wire, args)).toEqual(args);
-        expect(
-          validateToolArguments(
-            { name, description: tool.description, parameters },
-            { type: "toolCall", id: "quote-only-edit", name, arguments: args },
-          ),
-        ).toEqual(args);
-      }
-    },
-  );
+  it("preserves every memory command's arguments through the native Pi wire", () => {
+    const tool = builtinAgentTools.find((entry) => entry.name === "memory")!;
+    const parameters = parametersFor(tool);
+    const wire = JSON.parse(JSON.stringify(parameters));
+    const calls: ToolCall["arguments"][] = [
+      { command: "view", path: "/memories" },
+      {
+        command: "str_replace",
+        path: "/memories/account/preferences/recruiting-collaboration.md",
+        old_str: "  obsolete\r\n🙂",
+        new_str: "updated",
+        expectedRevision: 2,
+      },
+      {
+        command: "insert",
+        path: "/memories/agent/work.md",
+        insert_line: 0,
+        insert_text: "- asked 10",
+        expectedRevision: 0,
+      },
+      {
+        command: "rename",
+        old_path: "/memories/agent/a.md",
+        new_path: "/memories/account/a.md",
+        expectedRevision: 1,
+      },
+    ];
+    for (const args of calls) {
+      expect(parseConnectorToolArgs(tool.inputSchema, args)).toEqual(args);
+      expect(parseConnectorToolArgs(wire, args)).toEqual(args);
+      expect(
+        validateToolArguments(
+          { name: "memory", description: tool.description, parameters },
+          { type: "toolCall", id: "memory-call", name: "memory", arguments: args },
+        ),
+      ).toEqual(args);
+    }
+  });
 
   it("explains operation-specific role inputs without inventing source identifiers", () => {
     const tool = builtinAgentTools.find((entry) => entry.name === "recruiting_role")!;
-    for (const field of [
-      "title",
-      "sourceRefs:[]",
-      "criteria",
-      "preferences:[]",
-      "definitionQuestions:[]",
-      "intent",
-    ])
-      expect(tool.description).toContain(field);
-    expect(tool.description).toContain(
-      "the runtime adds the verified human instruction only as role authorization",
-    );
+    for (const field of ["title", "criteria", "intent"]) expect(tool.description).toContain(field);
     expect(tool.description).not.toContain("expectedRevision:0");
-    expect(tool.description).toContain("For JD URLs, call web_fetch before creating the role");
     expect(tool.description).toContain("sourceMaterial");
     expect(tool.description).toContain("not complete JD coverage");
     for (const guidance of [
-      'expression:{kind:"atom",id:',
       'anchor:{kind:"artifact",artifact:sourceMaterial.artifact,locator:',
-      "Assign stable local criterion, atom and source IDs",
       "Correct deterministic schema rejections using the actual validator error and read receipt",
     ])
       expect(tool.description).toContain(guidance);
@@ -233,7 +218,9 @@ describe("jsonSchemaParameters", () => {
       "For the current human JD URL, description or attachment request, send sourceRefs:[]",
     );
     const incomplete = {
-      operation: "create",
+      operation: "revise",
+      roleId: "role",
+      expectedRevision: 2,
       title: "Synthetic engineer",
       sourceRefs: [],
       criteria: [],
@@ -241,7 +228,7 @@ describe("jsonSchemaParameters", () => {
     };
     const parsed = RecruitingRoleToolInputSchema.safeParse(incomplete);
     expect(parsed.success).toBe(false);
-    if (parsed.success) throw new Error("Incomplete role creation must not validate");
+    if (parsed.success) throw new Error("An incomplete role definition must not validate");
     expect(parsed.error.issues.map((issue) => issue.path.join("."))).toEqual([
       "preferences",
       "intent",
@@ -259,15 +246,11 @@ describe("jsonSchemaParameters", () => {
     expect(
       RecruitingRoleToolInputSchema.safeParse({ ...complete, expectedRevision: 0 }).success,
     ).toBe(false);
-    const revise = { ...complete, operation: "revise", roleId: "role", expectedRevision: 2 };
-    expect(parseConnectorToolArgs(tool.inputSchema, revise)).toEqual(revise);
-    expect(() =>
-      parseConnectorToolArgs(tool.inputSchema, {
-        ...complete,
-        operation: "revise",
-        roleId: "role",
-      }),
-    ).toThrow();
+    const { expectedRevision: _revision, ...unversioned } = complete;
+    expect(() => parseConnectorToolArgs(tool.inputSchema, unversioned)).toThrow();
+    expect(
+      RecruitingRoleToolInputSchema.safeParse({ ...unversioned, operation: "create" }).success,
+    ).toBe(false);
     const source = {
       id: "jd-material",
       kind: "original_material",
@@ -375,19 +358,14 @@ describe("jsonSchemaParameters", () => {
     expect(wire).not.toHaveProperty("oneOf");
   });
 
-  it("leaves preference feedback to recruiting_feedback instead of the memory tool schemas", () => {
-    for (const name of ["remember", "save_shared_memory", "save_memory"]) {
-      const schema = parametersFor(builtinAgentTools.find((tool) => tool.name === name)!);
-      expect(schema.properties).not.toHaveProperty("recruitingFeedback");
-    }
-  });
-
   it("preserves recursive recruiting criteria through the native Pi tool schema", () => {
     const tool = builtinAgentTools.find((tool) => tool.name === "recruiting_role")!;
     const parameters = parametersFor(tool);
     const wire = JSON.parse(JSON.stringify(parameters));
     const input: ToolCall["arguments"] = {
-      operation: "create",
+      operation: "revise",
+      roleId: "role",
+      expectedRevision: 1,
       title: "Synthetic engineer",
       sourceRefs: [],
       criteria: [

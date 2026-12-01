@@ -26,49 +26,27 @@ describe("inferScript ask resumes", () => {
   });
 });
 
-describe("inferScript message_bot", () => {
-  const messageBotScript = (confirmName: string, message: string) => [
+describe("inferScript delegate_work", () => {
+  const delegateScript = (agent: string) => [
     {
-      assistant: "messaging that bot now.",
-      toolCalls: [
-        {
-          name: "message_bot",
-          args: {
-            confirm_name: confirmName,
-            message,
-            intent: "request",
-          },
-        },
-      ],
+      assistant: "giving that bot the work now.",
+      toolCalls: [{ name: "delegate_work", args: { agent } }],
       complete: true,
     },
   ];
 
-  it("messages another bot by name", () => {
+  it("gives another bot the work by name", () => {
     expect(inferScript("message the bot named Researcher saying peer-exchange-alpha")).toEqual(
-      messageBotScript("Researcher", "peer-exchange-alpha"),
+      delegateScript("Researcher"),
     );
   });
 
-  it("keeps message_bot when the payload mentions delete or subagent", () => {
+  it("keeps the hand-off when the words mention delete or sign in", () => {
     expect(
-      inferScript(
-        "message the bot named Researcher saying please delete the bot named Scout and use a subagent",
-      ),
-    ).toEqual(
-      messageBotScript("Researcher", "please delete the bot named Scout and use a subagent"),
-    );
-  });
-
-  it("keeps message_bot when the payload mentions sign in", () => {
+      inferScript("message the bot named Researcher saying please delete the bot named Scout"),
+    ).toEqual(delegateScript("Researcher"));
     expect(inferScript("message the bot named Researcher saying please sign in")).toEqual(
-      messageBotScript("Researcher", "please sign in"),
-    );
-  });
-
-  it("preserves multiline message content", () => {
-    expect(inferScript("message the bot named Researcher saying line one\nline two")).toEqual(
-      messageBotScript("Researcher", "line one\nline two"),
+      delegateScript("Researcher"),
     );
   });
 });
@@ -194,8 +172,8 @@ describe("ScriptedAgentRuntime executionIds", () => {
       script: [
         {
           toolCalls: [
-            { name: "message_agent", args: { address: "+15551111111", message: "one" } },
-            { name: "message_agent", args: { address: "+15551111111", message: "two" } },
+            { name: "message_user", args: { message: "one" } },
+            { name: "message_user", args: { message: "two" } },
           ],
           complete: true,
         },
@@ -209,11 +187,11 @@ describe("ScriptedAgentRuntime executionIds", () => {
         (event): event is Extract<AgentRuntimeEvent, { type: "tool" }> => event.type === "tool",
       )
       .map((event) => event.executionId);
-    expect(toolIds).toEqual(["run-1:message_agent:0", "run-1:message_agent:1"]);
+    expect(toolIds).toEqual(["run-1:message_user:0", "run-1:message_user:1"]);
   });
 });
 
-describe("inferScript save_shared_memory", () => {
+describe("inferScript shared memory", () => {
   it("keeps both facts when remembering a second fact from the loaded document", () => {
     const first = inferScript("remember fact A")[0]!.memory![0]!;
     const second = inferScript("remember fact B", undefined, [{ ...first, revision: 1 }])[0]!
@@ -241,8 +219,13 @@ describe("inferScript save_shared_memory", () => {
         assistant: "saving that to shared memory.",
         toolCalls: [
           {
-            name: "save_shared_memory",
-            args: { path: "MEMORY.md", content: "Printing jobs go to Clyde.", expectedRevision: 0 },
+            name: "memory",
+            args: {
+              command: "create",
+              path: "/memories/account/MEMORY.md",
+              file_text: "Printing jobs go to Clyde.",
+              expectedRevision: 0,
+            },
           },
         ],
         complete: true,
@@ -256,8 +239,13 @@ describe("inferScript save_shared_memory", () => {
         assistant: "saving that to shared memory.",
         toolCalls: [
           {
-            name: "save_shared_memory",
-            args: { path: "ROUTING.md", content: "Route print jobs.", expectedRevision: 0 },
+            name: "memory",
+            args: {
+              command: "create",
+              path: "/memories/account/ROUTING.md",
+              file_text: "Route print jobs.",
+              expectedRevision: 0,
+            },
           },
         ],
         complete: true,
@@ -271,8 +259,13 @@ describe("inferScript save_shared_memory", () => {
         assistant: "saving that to shared memory.",
         toolCalls: [
           {
-            name: "save_shared_memory",
-            args: { path: "MEMORY.md", content: "Team facts", expectedRevision: 0 },
+            name: "memory",
+            args: {
+              command: "create",
+              path: "/memories/account/MEMORY.md",
+              file_text: "Team facts",
+              expectedRevision: 0,
+            },
           },
         ],
         complete: true,
@@ -282,10 +275,11 @@ describe("inferScript save_shared_memory", () => {
 
   it("beats write_file when the payload mentions notes", () => {
     const script = inferScript("write shared memory MEMORY.md with: Keep notes concise.");
-    expect(script?.[0]?.toolCalls?.[0]?.name).toBe("save_shared_memory");
+    expect(script?.[0]?.toolCalls?.[0]?.name).toBe("memory");
     expect(script?.[0]?.toolCalls?.[0]?.args).toEqual({
-      path: "MEMORY.md",
-      content: "Keep notes concise.",
+      command: "create",
+      path: "/memories/account/MEMORY.md",
+      file_text: "Keep notes concise.",
       expectedRevision: 0,
     });
   });
@@ -296,8 +290,13 @@ describe("inferScript save_shared_memory", () => {
         assistant: "saving that to shared memory.",
         toolCalls: [
           {
-            name: "save_shared_memory",
-            args: { path: "ROUTING.md", content: "Keep notes concise.", expectedRevision: 0 },
+            name: "memory",
+            args: {
+              command: "create",
+              path: "/memories/account/ROUTING.md",
+              file_text: "Keep notes concise.",
+              expectedRevision: 0,
+            },
           },
         ],
         complete: true,
@@ -311,8 +310,13 @@ describe("inferScript save_shared_memory", () => {
         assistant: "saving that to shared memory.",
         toolCalls: [
           {
-            name: "save_shared_memory",
-            args: { path: "MEMORY.md", content: "Team facts", expectedRevision: 0 },
+            name: "memory",
+            args: {
+              command: "create",
+              path: "/memories/account/MEMORY.md",
+              file_text: "Team facts",
+              expectedRevision: 0,
+            },
           },
         ],
         complete: true,
@@ -326,8 +330,13 @@ describe("inferScript save_shared_memory", () => {
         assistant: "saving that to shared memory.",
         toolCalls: [
           {
-            name: "save_shared_memory",
-            args: { path: "ROUTING.md", content: "Team named Alice.", expectedRevision: 0 },
+            name: "memory",
+            args: {
+              command: "create",
+              path: "/memories/account/ROUTING.md",
+              file_text: "Team named Alice.",
+              expectedRevision: 0,
+            },
           },
         ],
         complete: true,

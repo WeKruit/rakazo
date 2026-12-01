@@ -1,20 +1,16 @@
 import { ACTIVE_RUN_STATUSES, BACKGROUND_RUN_TRIGGERS, plainTextFromMarkdown } from "@rakazo/core";
-import type { PrismaClient } from "./client.js";
-import { Prisma } from "./client.js";
+import { liveTurnWhere } from "./background-work.js";
+import type { Prisma, PrismaClient } from "./client.js";
 
 export const activeRunStatuses = [...ACTIVE_RUN_STATUSES];
-export const backgroundRunTriggers = [...BACKGROUND_RUN_TRIGGERS];
 const userVisibleBotRunTriggers = ["bot_message", ...BACKGROUND_RUN_TRIGGERS];
 
 /**
- * The newest conversational/foreground run for a bot's sidebar status. Background
- * ticket runs keep working silently, so they must not make the avatar spin.
+ * An agent's newest live turn, in any conversation, for its avatar status: the same live turns
+ * conversationWork counts, so ticket work keeps the avatar still.
  */
 export const activeRunSelection = {
-  where: {
-    status: { in: activeRunStatuses },
-    trigger: { notIn: backgroundRunTriggers },
-  },
+  where: liveTurnWhere,
   orderBy: { createdAt: "desc" as const },
   take: 1,
   select: { status: true },
@@ -49,7 +45,7 @@ type LatestRowsDb = Pick<PrismaClient, "$queryRaw"> | Pick<Prisma.TransactionCli
 export async function latestThreadMessages(
   db: LatestRowsDb,
   threadIds: readonly string[],
-  options: { take: number; hideAutocontinue?: boolean },
+  options: { take: number },
 ): Promise<Map<string, LatestThreadMessage[]>> {
   const ids = [...new Set(threadIds)];
   const byThread = new Map<string, LatestThreadMessage[]>(ids.map((id) => [id, []]));
@@ -60,11 +56,6 @@ export async function latestThreadMessages(
     FROM unnest(${ids}::text[]) AS t(id)
     CROSS JOIN LATERAL (
       SELECT * FROM "messages" WHERE "threadId" = t.id
-      ${
-        options.hideAutocontinue
-          ? Prisma.sql`AND ("clientNonce" IS NULL OR "clientNonce" NOT LIKE 'autocontinue:%')`
-          : Prisma.empty
-      }
       ORDER BY "seq" DESC LIMIT ${options.take}
     ) m
     ORDER BY m."threadId", m."seq" DESC`;

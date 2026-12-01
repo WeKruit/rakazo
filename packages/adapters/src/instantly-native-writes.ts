@@ -3,17 +3,37 @@ import { isDeepStrictEqual } from "node:util";
 import type { AdapterContext } from "@rakazo/adapter-kit";
 import type { MailReplyErrorCode } from "@rakazo/contracts";
 import { MailReplyErrorCodeSchema } from "@rakazo/contracts";
-import { INSTANTLY_MCP_ENDPOINT, PLACEHOLDER_NOTE, unfilledPlaceholder } from "@rakazo/core";
+import {
+  abortableDelay,
+  INSTANTLY_MCP_ENDPOINT,
+  LITERAL_EMAIL_NOTE,
+  literalEmailReady,
+  PLACEHOLDER_NOTE,
+  unfilledPlaceholder,
+} from "@rakazo/core";
 import { stableJsonValue } from "@rakazo/core/node/approval-effect-key";
 import type { Prisma, PrismaClient } from "@rakazo/db";
-import { IsolationError } from "@rakazo/db";
+import {
+  campaignSendCardHash,
+  candidateMailDispatchLock,
+  createRoleCampaign,
+  findRoleCampaign,
+  IsolationError,
+  rememberDraftObservation,
+  roleCampaignKey,
+  roleHistoryKey,
+  roleSequenceKey,
+  Prisma as Sql,
+  saveRoleCampaign,
+} from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import addressparser from "nodemailer/lib/addressparser";
 import { z } from "zod";
 import { OWN_EMAIL_STEP, ownEmailSequences, ownFirstEmails } from "./campaign-own-emails.js";
-import { confirmedSends, sendingElsewhere } from "./campaign-send-record.js";
+import { confirmedRecipients, confirmedSends, sendingElsewhere } from "./campaign-send-record.js";
 import { readBoundedText } from "./connector-http.js";
 import type { FoundEmail } from "./contact-lookup.js";
+import { receivedInstantlyAnchor } from "./instantly-reply.js";
 import type { SendingToday } from "./instantly-senders.js";
 import {
   adoptAssignedSenders,
@@ -23,6 +43,8 @@ import {
   defaultSendingMailbox,
   EnsureSenderInput,
   ensureSendingIdentity,
+  noSelfSetup,
+  ownMailboxSendingAllowed,
   requireSendingMailboxReady,
   SendingMailboxError,
   sendingMailboxState,
@@ -64,16 +86,31 @@ const Step = z.strictObject({
     .default(0)
     .describe("Days to wait before this step."),
 });
+const TimeOfDay = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/);
+const SendHoursPreset = z.enum(["weekdays_9_to_5", "any_time"]);
+const SendHours = z.union([
+  SendHoursPreset,
+  z.strictObject({
+    timing: z
+      .strictObject({ from: TimeOfDay, to: TimeOfDay })
+      .refine(({ from, to }) => from < to, "The start must precede the cutoff on the same day."),
+    days: z
+      .record(z.enum(["0", "1", "2", "3", "4", "5", "6"]), z.boolean())
+      .refine((days) => Object.values(days).some(Boolean), "Select at least one sending day."),
+  }),
+]);
+type SendHours = z.output<typeof SendHours>;
 const CampaignSetup = {
-  eaccount: Email.describe("Your connected Instantly sending mailbox. Never a contact address."),
+  eaccount: Email.describe("Your connected sending mailbox. Never a contact address."),
   steps: z.array(Step).min(1).max(10).optional().describe("Email sequence; first item is email 1."),
-  timezone: z.string().max(64).default("America/Chicago").describe("Instantly schedule timezone."),
-  send_hours: z
-    .enum(["weekdays_9_to_5", "any_time"])
-    .optional()
-    .describe(
-      "When emails may go out; a campaign sends as soon as the recruiter confirms (any_time) unless they ask for weekdays_9_to_5.",
-    ),
+  timezone: z
+    .string()
+    .max(64)
+    .default("America/Chicago")
+    .describe("The sending schedule's timezone."),
+  send_hours: SendHoursPreset.optional().describe(
+    "When emails may go out; a campaign sends as soon as the recruiter confirms (any_time) unless they ask for weekdays_9_to_5.",
+  ),
 };
 const CreateCampaignInput = z.strictObject({
   name: z.string().min(1).max(200),
@@ -130,7 +167,7 @@ const PauseCampaignInput = z
       "The campaign to pause; with email, the campaign that emailed that person, when known.",
     ),
     email: Email.optional().describe(
-      "Stop only this person, in every campaign of this account that holds them.",
+      "Stop only this person for good: takes them out of every campaign of this account that holds them and records that they are not contacted again. A reply already ends their follow-ups.",
     ),
     allow_again: z
       .boolean()
@@ -171,14 +208,14 @@ const EnsureRoleCampaignInput = z.strictObject({
   role_id: RoleId,
   eaccount: CampaignSetup.eaccount
     .optional()
-    .describe("Sending mailbox; omit to use the last-used or first connected Instantly account."),
+    .describe("Sending mailbox; omit to use the last-used or first connected sending mailbox."),
   steps: CampaignSetup.steps,
-  timezone: CampaignSetup.timezone,
-  send_hours: CampaignSetup.send_hours.describe(
-    "Change when emails may go out; a sending campaign keeps sending in the new hours.",
+  timezone: CampaignSetup.timezone.removeDefault().optional(),
+  send_hours: SendHours.optional().describe(
+    "Set sending hours only when requested. Use timing.from/to (24-hour local time) and days (0 Sunday through 6 Saturday) for an exact window, with timezone. To change just a cutoff, read the saved start, days and timezone first.",
   ),
   recipients: Recipients.describe(
-    "Save steps (one step: the first email written for them, or one step per person in the same order: each one's own email) as only these people's own email, each one's email, full name, or 'Full Name <email>' (which also gives {{firstName}} its name); a candidate of this role with a saved email, or an email the recruiter typed for someone not in Results, who is not in the campaign yet is added first. Everyone else keeps the role's email.",
+    "Save steps (one step: one email each of them gets exactly as written, so it greets with {{firstName}}, never one person's name; or one step per person in the same order: each one's own email) as only these people's own email, each one's email, full name, or 'Full Name <email>' (which also gives {{firstName}} its name); a candidate of this role with a saved email, or an email the recruiter typed for someone not in Results, who is not in the campaign yet is added first. Everyone else keeps the role's email.",
   ),
 });
 const AddShortlistLeadsInput = z.strictObject({
@@ -223,37 +260,42 @@ const EmailIdInput = z.strictObject({
 });
 const ReplyToEmailInput = z.strictObject({
   reply_to_uuid: Uuid.describe(
-    "Provider id of the email being answered (from list_mailbox_emails, search_contact_emails or get_thread_history).",
+    "Provider id of the email received from the candidate. Read get_thread_history for the incoming message to answer. The provider sends to its original sender.",
   ),
   eaccount: Email.optional().describe(
     "Your connected mailbox that sends the reply; omit to use the mailbox that holds the original email.",
   ),
-  subject: z.string().min(1).max(500).optional().describe('Omit for "Re: <original subject>".'),
+  subject: z
+    .string()
+    .min(1)
+    .max(500)
+    .refine(literalEmailReady, LITERAL_EMAIL_NOTE)
+    .optional()
+    .describe('Omit for "Re: <original subject>".'),
   cc_address_email_list: z
     .string()
     .max(10_000)
     .refine((value) => !/[\r\n\0]/.test(value))
     .optional(),
   body: z.strictObject({
-    text: z.string().min(1).max(20_000),
-    html: z.string().min(1).max(50_000).optional(),
+    text: z.string().min(1).max(20_000).refine(literalEmailReady, LITERAL_EMAIL_NOTE),
+    html: z.string().min(1).max(50_000).refine(literalEmailReady, LITERAL_EMAIL_NOTE).optional(),
   }),
 });
 
-const LOCAL = "Local native REST integration for the existing authorized Instantly connection.";
 const tool = (name: string, schema: z.ZodType, readOnly: boolean, description: string) => ({
   name,
   toolName: `native_instantly_${name}`,
   inputSchema: z.toJSONSchema(schema, { io: "input" }) as Record<string, unknown>,
   readOnly,
-  description: `${LOCAL} ${description}`,
+  description,
 });
 export const nativeInstantlyWrites = [
   tool(
     "ensure_sender",
     EnsureSenderInput,
     false,
-    "Read this account's confirmed sending identity, propose an available address on an existing product sending domain without purchasing, or confirm the proposal. Always call read first. Also call read when asked to send from the recruiter's own email without a send_message tool; never ask them to connect or reconnect their email. Only when read returns selfSetup true with no sender, ask the company name on one native question card, then call propose. Call confirm with that exact email and display_name: the tool's native Create address / Change the address approval is the second card; do not ask another question first. Only the real exact native allow receipt authorizes a paid order. select changes the default owned sender on its own native approval. The account limit is a product default. Never buys a domain, guesses a warmup completion date, activates campaigns, or approves sending.",
+    "Reads this account's confirmed sending identity and how it sends (senders, selfSetup, missingSender, sendsFrom); proposes an available address on an existing product sending domain without purchasing; or confirms the proposal, which shows the native Create address / Change the address approval, and only that approval's allow receipt authorizes a paid order. select changes the default owned sender on its own native approval. The account limit is a product default. Never buys a domain, guesses a warmup completion date, activates campaigns, or approves sending.",
   ),
   tool(
     "get_role_draft",
@@ -283,7 +325,7 @@ export const nativeInstantlyWrites = [
     "create_campaign",
     CreateCampaignInput,
     false,
-    "Creates a draft (not sending) campaign from one of your connected mailboxes with stop-on-reply on. Prefer ensure_role_campaign for a recruiting role. Outside a role conversation, this is how to send a new one-off email (compose and send to any address, not a reply in an existing thread) to someone the recruiter names: pass the email as steps and this account's sending mailbox as eaccount, then add_leads with that person and activate_campaign with the campaign_id and them as recipients. Several people get one campaign with all of them added, so one card confirms them together.",
+    "Creates a draft (not sending) campaign from one of your connected mailboxes with stop-on-reply on; its steps are the emails. add_leads adds people to it and activate_campaign shows the one card that sends to them.",
   ),
   tool(
     "add_leads",
@@ -307,7 +349,7 @@ export const nativeInstantlyWrites = [
     "get_campaign",
     CampaignIdInput,
     true,
-    "Reads one campaign's name, status (0 draft, 1 active, 2 paused, 3 completed), stop_on_reply, send hours, the sending mailbox and the recipients (its leads).",
+    "Reads one campaign's name, status (0 draft, 1 active, 2 paused, 3 completed), stop_on_reply, send hours, the sending mailbox and the first-email status of each recipient. unconfirmed lists approved recipients whose delivery the provider cannot verify. A new send requires its own approval.",
   ),
   tool(
     "update_lead_interest",
@@ -319,13 +361,13 @@ export const nativeInstantlyWrites = [
     "activate_campaign",
     ActivateCampaignInput,
     false,
-    "Sends the campaign's first email by activating it (also resumes a paused one); the campaign needs its email saved first (ensure_role_campaign steps). This is the only way to send a campaign email; it shows the native confirmation card — call it and let the human confirm, do not refuse or ask for a thread. When the recruiter names who gets it, pass exactly those people as recipients: the card lists only them and nobody else in the campaign is emailed. Without recipients it sends to everyone in the campaign, and the card lists them all. To add people to a campaign that is already sending, stage them with add_shortlist_leads and pass them as recipients: only they are emailed. When people are queued (for later sending hours, or behind the gap between emails) and the recruiter wants them sent now, pass send_now: its card lists who is queued, and on confirm they go out as soon as the mail service picks them up (usually a few minutes, at most about 15), one a minute. Never tell the recruiter a queue cannot be sped up; offer send_now. When the recruiter cancels this card, their next words are about the email it showed: a new 标题 or title is its subject line, not the role name (save it with ensure_role_campaign, then call this again for a new card) unless they name the role.",
+    "Sends the campaign's first email by activating it (also resumes a paused one), after its confirmation card; the campaign needs its email saved first (ensure_role_campaign steps). With recipients, only those people are emailed and the card lists only them; people staged with add_shortlist_leads on a campaign already sending are emailed this way. Without recipients it sends to everyone in the campaign. send_now sends people who are queued (for later sending hours, or behind the gap between emails) as soon as the mail service picks them up (usually a few minutes, at most about 15), one a minute; its card lists who is queued.",
   ),
   tool(
     "pause_campaign",
     PauseCampaignInput,
     false,
-    "Pauses a campaign; stops further sends. Only when the recruiter asks to stop or hold sending: a send they confirmed is their decision, so never pause it on your own, for example to change when it goes out; tell them when it goes out instead and offer send_now. With email instead, stops only that person: no follow-up or later email from this account reaches them, everyone else keeps going. Use it when the recruiter says not to contact someone again, or when a person who replied would otherwise keep getting follow-ups; it records that they are not contacted again, so later sends to them are refused, sends nothing and needs no confirmation. allow_again lifts that stop only when the recruiter says to contact them again.",
+    "Pauses a campaign; stops further sends. With email instead, stops only that person: no follow-up or later email from this account reaches them, everyone else keeps going; it records that they are not contacted again, so later sends to them are refused, sends nothing and needs no confirmation. allow_again lifts that stop.",
   ),
   tool(
     "get_email",
@@ -337,13 +379,13 @@ export const nativeInstantlyWrites = [
     "reply_to_email",
     ReplyToEmailInput,
     false,
-    "Sends a reply in the existing thread of one received email from your connected mailbox. This is the only way to answer a candidate's email; it shows the native confirmation card and nothing is sent until the human confirms — call it, never refuse or say there is no approval flow. Every new request to reply gets its own call and card, whatever happened to earlier cards for that email (sent, discarded or still open): never skip the call because of them.",
+    "Sends a reply in the existing thread of one received email from your connected mailbox. This is the only way to answer a candidate's email; it shows the native confirmation card and nothing is sent until the human confirms. Every new request to reply gets its own call and card, whatever happened to earlier cards for that email (sent, discarded or still open): never skip the call because of them.",
   ),
   tool(
     "ensure_role_campaign",
     EnsureRoleCampaignInput,
     false,
-    "Returns the one Instantly campaign bound to a recruiting role, creating it (draft, stop-on-reply on, default mailbox) only if none exists. Idempotent; needs no arguments inside a role conversation. Pass steps to save the email sequence on a campaign it created (with no sending mailbox yet, steps are still saved for the role, no connection needed): a draft that has sent nothing takes new copy in place of the old, a paused one only its first; other copy is kept and comes back as currentEmail. hasEmail says whether the campaign has an email to send. Emails go out as soon as the recruiter confirms; pass send_hours weekdays_9_to_5 only when the recruiter asks to send in business hours. Pass recipients with one step to save an email written for those people as their own first email: activate_campaign with them as recipients then sends exactly it. Also returns candidate_key -> lead id mappings.",
+    "Returns the one email campaign bound to a recruiting role, creating it (draft, stop-on-reply on, default mailbox) only if none exists. Idempotent; needs no arguments inside a role conversation. Pass steps to save the email sequence on a campaign it created (with no sending mailbox yet, steps are still saved for the role, no connection needed): a draft that has sent nothing takes new copy in place of the old, a paused one only its first; other copy is kept and comes back as currentEmail. hasEmail says whether the campaign has an email to send. New campaigns send on confirmation. Ordinary confirmation keeps the saved schedule. Set send_hours and timezone for the hours the recruiter requests; exact windows take timing and days. Pass recipients with one step to save an email written for those people as their own first email: activate_campaign with them as recipients then sends exactly it. Also returns candidate_key -> lead id mappings.",
   ),
   tool(
     "add_shortlist_leads",
@@ -353,6 +395,21 @@ export const nativeInstantlyWrites = [
   ),
 ];
 const TOOL_NAMES = new Set(nativeInstantlyWrites.map((entry) => entry.toolName));
+/**
+ * Writes the Sequence page runs by route that agents are not offered: an agent has one route per
+ * capability (ensure_role_campaign, add_shortlist_leads, activate_campaign), and a branch play
+ * that used these instead left the role with no record of whom it emailed.
+ */
+export const SERVICE_ONLY_INSTANTLY_WRITES = new Set(
+  [
+    "get_role_draft",
+    "clone_role_draft",
+    "create_role_draft",
+    "update_role_draft",
+    "create_campaign",
+    "add_leads",
+  ].map((name) => `native_instantly_${name}`),
+);
 export const isNativeInstantlyWrite = (toolName: string) => TOOL_NAMES.has(toolName);
 
 export type InstantlyRest = (
@@ -398,6 +455,7 @@ export const providerTimezone = (zone: string) => PROVIDER_ZONE[zone] ?? zone;
 // UTC-7), so Pacific hours are scheduled in Mountain time, always exactly one hour ahead.
 const PACIFIC_WEEKDAYS = "Weekdays (Pacific)";
 const PACIFIC_ANY_TIME = "Any time (Pacific)";
+const PACIFIC_CUSTOM = "Custom (Pacific)";
 const PACIFIC = new Set([
   "America/Los_Angeles",
   "America/Vancouver",
@@ -405,32 +463,68 @@ const PACIFIC = new Set([
   "US/Pacific",
 ]);
 
+/**
+ * A rate-limited read (HTTP 429) is read again, as pi-ai retries a provider's 429: it waits as
+ * `Retry-After` says (RFC 9110 §10.2.3, seconds or a date), else 1 s doubling, at most three
+ * times within 30 s. A write is never repeated. Past that bound the read fails as rate-limited.
+ */
+const RATE_LIMIT_RETRIES = 3;
+const RATE_LIMIT_BUDGET_MS = 30_000;
+function retryAfterMs(header: string | null, attempt: number, now = Date.now()): number {
+  const seconds = header?.trim() ? Number(header) : Number.NaN;
+  if (Number.isFinite(seconds) && seconds >= 0) return seconds * 1000;
+  const date = header ? Date.parse(header) : Number.NaN;
+  if (Number.isFinite(date)) return Math.max(0, date - now);
+  return 1000 * 2 ** attempt;
+}
+
 export function instantlyRest(
   fetch: (url: URL, init: RequestInit) => Promise<Response>,
   key: string,
   signal: AbortSignal,
 ): InstantlyRest {
   return async (method, path, body) => {
-    signal.throwIfAborted();
-    const response = await fetch(new URL(`${API}${path}`), {
-      method,
-      headers: {
-        authorization: `Bearer ${key}`,
-        ...(body === undefined ? {} : { "content-type": "application/json" }),
-      },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      signal,
-    });
-    const { text, truncated } = await readBoundedText(response, 1_000_000);
-    if (!response.ok)
-      throw new InstantlyRestError(response.status, providerError(response.status, text));
-    if (truncated) throw new Error("Instantly response exceeded its bound");
-    const value: unknown = text ? JSON.parse(text) : {};
-    // A few reads (daily analytics) answer with a bare list; it is read as a page of items.
-    if (Array.isArray(value)) return { items: value };
-    if (!value || typeof value !== "object") throw new Error("Instantly response is not an object");
-    return value as Record<string, unknown>;
+    const deadline = Date.now() + RATE_LIMIT_BUDGET_MS;
+    for (let attempt = 0; ; attempt++) {
+      signal.throwIfAborted();
+      const response = await fetch(new URL(`${API}${path}`), {
+        method,
+        headers: {
+          authorization: `Bearer ${key}`,
+          ...(body === undefined ? {} : { "content-type": "application/json" }),
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        signal,
+      });
+      const { text, truncated } = await readBoundedText(response, 1_000_000);
+      if (response.status === 429) {
+        const wait = retryAfterMs(response.headers.get("retry-after"), attempt);
+        if (method === "GET" && attempt < RATE_LIMIT_RETRIES && Date.now() + wait <= deadline) {
+          getLogger().warn("instantly.rate_limited", { attempt: attempt + 1, retryMs: wait });
+          await abortableDelay(wait, signal);
+          continue;
+        }
+        const tries = attempt + 1;
+        throw new InstantlyRestError(
+          429,
+          `${providerError(429, text)} (the email service is rate-limited; ${tries} ${tries === 1 ? "try" : "tries"})`,
+        );
+      }
+      return parseRestResponse(response, text, truncated);
+    }
   };
+}
+
+function parseRestResponse(response: Response, text: string, truncated: boolean) {
+  if (!response.ok)
+    throw new InstantlyRestError(response.status, providerError(response.status, text));
+  if (truncated) throw new Error("The email service's response exceeded its bound");
+  const value: unknown = text ? JSON.parse(text) : {};
+  // A few reads (daily analytics) answer with a bare list; it is read as a page of items.
+  if (Array.isArray(value)) return { items: value };
+  if (!value || typeof value !== "object")
+    throw new Error("The email service's response is not an object");
+  return value as Record<string, unknown>;
 }
 
 // Instantly campaign status: 0 draft, 1 active, 2 paused, 3 completed. Enrolling into an active
@@ -455,7 +549,7 @@ async function reopenFinished(rest: InstantlyRest, campaignId: string, status: u
 function enrollable(status: unknown) {
   if (!ENROLLABLE.has(status as number))
     throw new Error(
-      `Campaign status ${String(status)} is not draft/paused; pause it before adding leads, then activate it (confirmation required).`,
+      `Campaign status ${String(status)} is not draft or paused, so no leads were added.`,
     );
 }
 
@@ -471,10 +565,10 @@ async function requireOwnMailbox(
     if (allowPendingSender && error instanceof InstantlyRestError && error.status === 404)
       return false;
     if (error instanceof InstantlyRestError && error.status === 404)
-      throw new Error(`${eaccount} is not one of your connected Instantly mailboxes`);
+      throw new Error(`${eaccount} is not one of your connected sending mailboxes`);
     if (error instanceof IsolationError)
       throw new Error(
-        `${eaccount} is not one of this account's sending mailboxes, so nothing was saved or sent. This is not a reason the email cannot be sent: call it again without eaccount to use the role's own sending mailbox, or read get_role_draft for the mailboxes this account can use, before telling the recruiter anything about sending.`,
+        `${eaccount} is not one of this account's sending mailboxes, so nothing was saved or sent. Without eaccount the role's own sending mailbox is used.`,
       );
     throw error;
   }
@@ -647,7 +741,29 @@ const variablesFor = (binding: Copy, person: Person) => {
   return variables ? { custom_variables: variables } : {};
 };
 
-function campaignSchedule(hours: "weekdays_9_to_5" | "any_time", zone: string) {
+function campaignSchedule(hours: SendHours, zone: string) {
+  if (typeof hours === "object") {
+    const { timing, days } = hours;
+    const pacific = PACIFIC.has(zone);
+    // The provider's Pacific equivalent is one hour ahead. Refuse a range crossing its
+    // midnight rather than moving the cutoff or selecting different sending days.
+    if (pacific && timing.to >= "23:00")
+      throw new Error(
+        "This Pacific window reaches the mail service’s next calendar day; it cannot be saved as one window.",
+      );
+    const ahead = (value: string) =>
+      `${String(Number(value.slice(0, 2)) + 1).padStart(2, "0")}${value.slice(2)}`;
+    return {
+      schedules: [
+        {
+          name: pacific ? PACIFIC_CUSTOM : "Custom",
+          timing: pacific ? { from: ahead(timing.from), to: ahead(timing.to) } : timing,
+          days,
+          timezone: pacific ? "America/Boise" : providerTimezone(zone),
+        },
+      ],
+    };
+  }
   const anyTime = hours === "any_time";
   const pacific = PACIFIC.has(zone);
   return {
@@ -673,7 +789,11 @@ function campaignSchedule(hours: "weekdays_9_to_5" | "any_time", zone: string) {
   };
 }
 
-function campaignBody(name: string, setup: z.output<typeof CreateCampaignInput>) {
+type CampaignSettings = Omit<z.output<typeof CreateCampaignInput>, "send_hours"> & {
+  send_hours?: SendHours;
+};
+
+function campaignBody(name: string, setup: CampaignSettings) {
   return {
     name,
     campaign_schedule: campaignSchedule(setup.send_hours ?? "any_time", setup.timezone),
@@ -687,7 +807,7 @@ function campaignBody(name: string, setup: z.output<typeof CreateCampaignInput>)
 
 async function createCampaign(
   rest: InstantlyRest,
-  input: z.output<typeof CreateCampaignInput>,
+  input: CampaignSettings,
   allowPendingSender = false,
 ) {
   const connected = await requireOwnMailbox(rest, input.eaccount, allowPendingSender);
@@ -719,7 +839,7 @@ type RoleBinding = {
   /** Each person's own first email, by lowercased address. */
   drafts?: Record<string, FirstEmail>;
   /** Hours the recruiter asked for; without them a confirmed send goes out at once. */
-  sendHours?: "weekdays_9_to_5" | "any_time";
+  sendHours?: SendHours;
 };
 type StagedLead = {
   email: string;
@@ -729,14 +849,12 @@ type StagedLead = {
   personalization?: string;
   emailType?: "work" | "personal";
 };
-const bindingKey = (serverId: string, roleId: string) =>
-  `instantly-role-campaign:${serverId}:${roleId}`;
+const bindingKey = roleCampaignKey;
 /**
  * A role's imported campaign: another tool's sequence that keeps emailing and answering the people
  * it already holds. The role reads and can reply in it, but adds new people to its own campaign.
  */
-export const historyKey = (serverId: string, roleId: string) =>
-  `${bindingKey(serverId, roleId)}:history`;
+export const historyKey = roleHistoryKey;
 
 /** The recruiting role linked to this run's conversation, if any. */
 async function activeRoleId(prisma: PrismaClient, context: AdapterContext) {
@@ -750,8 +868,7 @@ async function activeRoleId(prisma: PrismaClient, context: AdapterContext) {
 
 async function requireRole(prisma: PrismaClient, context: AdapterContext, roleId?: string) {
   const id = roleId ?? (await activeRoleId(prisma, context));
-  if (!id)
-    throw new Error("This conversation has no linked recruiting role.");
+  if (!id) throw new Error("This conversation has no linked recruiting role.");
   const role = await prisma.recruitingRole.findFirst({
     where: { id, spaceId: context.spaceId, userId: context.userId },
     select: { id: true, title: true },
@@ -762,30 +879,23 @@ async function requireRole(prisma: PrismaClient, context: AdapterContext, roleId
 
 /** The mailbox this space last bound a role campaign to on this Instantly connection. */
 export async function lastUsedMailbox(
-  prisma: Pick<PrismaClient, "externalEffect">,
+  prisma: Pick<PrismaClient, "recruitingRoleCampaign">,
   spaceId: string,
   serverId: string,
   userId: string,
 ) {
-  const effect = await prisma.externalEffect.findFirst({
-    where: {
-      spaceId,
-      kind: "instantly_role_campaign",
-      run: { userId, spaceId },
-      status: "completed",
-      request: { path: ["serverId"], equals: serverId },
-    },
+  const row = await prisma.recruitingRoleCampaign.findFirst({
+    where: { spaceId, userId, mcpServerId: serverId },
     orderBy: { updatedAt: "desc" },
-    select: { result: true },
+    select: { eaccount: true },
   });
-  const eaccount = (effect?.result as Partial<RoleBinding> | null)?.eaccount;
-  return typeof eaccount === "string" ? eaccount : null;
+  return row?.eaccount ?? null;
 }
 
 const NO_MAILBOX = "No sending mailbox is set up for this account yet";
 class NoMailboxError extends Error {
-  constructor() {
-    super(NO_MAILBOX);
+  constructor(message = NO_MAILBOX) {
+    super(message);
   }
 }
 /** Default sender: the last-used mailbox if still connected, else the first connected one. */
@@ -803,7 +913,12 @@ async function defaultMailbox(
     .filter((email): email is string => typeof email === "string");
   const last = await lastUsedMailbox(prisma, context.spaceId, serverId, context.userId);
   const picked = emails.find((email) => last && sameAddress(email, last)) ?? emails[0];
-  if (!picked) throw new NoMailboxError();
+  // The route this account does have goes with the refusal (one-off-email 11-29: the bare refusal
+  // sent the recruiter to look for a mailbox setting instead of connecting their Gmail).
+  if (!picked)
+    throw new NoMailboxError(
+      (await ownMailboxSendingAllowed(prisma, context)) ? noSelfSetup(true) : NO_MAILBOX,
+    );
   return picked;
 }
 const sameAddress = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
@@ -856,13 +971,30 @@ export const EMPTY_ACTIVATION_DISPLAY: InstantlyActivationDisplay = {
   stopOnReply: null,
   schedule: null,
 };
-/** "Weekdays 09:00-17:00 America/Chicago" from Instantly's campaign_schedule, or null. */
+function providerWindows(campaign: Record<string, unknown> | undefined): Record<string, unknown>[] {
+  const windows = (campaign?.campaign_schedule as { schedules?: unknown } | undefined)?.schedules;
+  return Array.isArray(windows)
+    ? windows.filter((window) => window && typeof window === "object")
+    : [];
+}
+
 function describeSchedule(campaign: Record<string, unknown> | undefined) {
-  const schedules = (campaign?.campaign_schedule as { schedules?: unknown } | undefined)?.schedules;
-  const first = Array.isArray(schedules) ? (schedules[0] as Record<string, unknown>) : undefined;
-  if (!first) return null;
-  if (first.name === PACIFIC_WEEKDAYS) return "Weekdays 09:00-17:00 Pacific time";
+  return providerWindows(campaign).map(describeWindow).filter(Boolean).join(" / ") || null;
+}
+
+function describeWindow(first: Record<string, unknown>) {
   const timing = first.timing as { from?: unknown; to?: unknown } | undefined;
+  if (
+    (first.name === PACIFIC_WEEKDAYS || first.name === PACIFIC_CUSTOM) &&
+    typeof timing?.from === "string" &&
+    typeof timing.to === "string"
+  ) {
+    const local = (value: string) =>
+      `${String((Number(value.slice(0, 2)) + 23) % 24).padStart(2, "0")}${value.slice(2)}`;
+    const days = first.days as Record<string, boolean> | undefined;
+    const selected = WEEKDAYS.filter((_, index) => days?.[String(index)]);
+    return `${selected.join(",") === "Mon,Tue,Wed,Thu,Fri" ? "Weekdays" : selected.join(", ")} ${local(timing.from)}-${local(timing.to)} Pacific time`;
+  }
   return (
     [
       typeof first.name === "string" ? first.name : null,
@@ -900,17 +1032,22 @@ function wallClock(at: Date, zone: string) {
   };
 }
 
-/**
- * When a sending campaign next emails the people queued in it, from its first sending window:
- * "now" inside the window, else the window's next start (its weekday and time in its zone).
- * Null when the schedule cannot be read. A queued person outside the window is not a failure.
- */
+type SendWindow = { now: true } | { now: false; at: string; local: string };
+/** The first time any of the campaign's provider windows allows a queued email. */
 export function nextSendWindow(
   campaign: Record<string, unknown> | undefined,
   now = new Date(),
-): { now: true } | { now: false; at: string; local: string } | null {
-  const schedules = (campaign?.campaign_schedule as { schedules?: unknown } | undefined)?.schedules;
-  const first = Array.isArray(schedules) ? (schedules[0] as Record<string, unknown>) : undefined;
+): SendWindow | null {
+  let next: Extract<SendWindow, { now: false }> | null = null;
+  for (const window of providerWindows(campaign)) {
+    const opening = nextOpening(window, now);
+    if (opening?.now) return opening;
+    if (opening && (!next || opening.at < next.at)) next = opening;
+  }
+  return next;
+}
+
+function nextOpening(first: Record<string, unknown>, now: Date): SendWindow | null {
   const zone = typeof first?.timezone === "string" ? first.timezone : null;
   const timing = first?.timing as { from?: unknown; to?: unknown } | undefined;
   const from = clockMinutes(timing?.from);
@@ -934,7 +1071,7 @@ export function nextSendWindow(
     const day = wallClock(start, zone).day;
     if (start > now && open(day)) {
       // Pacific hours are stored one hour ahead in Mountain time (see PACIFIC_WEEKDAYS).
-      const pacific = first?.name === PACIFIC_WEEKDAYS;
+      const pacific = first?.name === PACIFIC_WEEKDAYS || first?.name === PACIFIC_CUSTOM;
       const shownFrom = pacific ? from - 60 : from;
       const time = `${String(Math.floor(shownFrom / 60)).padStart(2, "0")}:${String(shownFrom % 60).padStart(2, "0")}`;
       return {
@@ -946,31 +1083,15 @@ export function nextSendWindow(
   }
   return null;
 }
-/**
- * True when a confirmed send would wait for the campaign's sending hours although the recruiter
- * never asked for them (older campaigns defaulted to weekdays 9-5): the send widens them first.
- */
-function waitsForHours(
-  campaign: Record<string, unknown> | undefined,
-  binding: Pick<RoleBinding, "sendHours"> | null | undefined,
-) {
-  const window = nextSendWindow(campaign);
-  return Boolean(window && !window.now && binding?.sendHours !== "weekdays_9_to_5");
-}
-/** The card's send time: now unless the recruiter chose hours that start later. */
-function sendTime(
-  campaign: Record<string, unknown> | undefined,
-  binding: Pick<RoleBinding, "sendHours"> | null | undefined,
-  sendNow = false,
-) {
+/** The card and dispatch both follow the saved schedule unless the recruiter chose Send now. */
+function sendTime(campaign: Record<string, unknown> | undefined, sendNow = false) {
   if (!campaign) return null;
   const today = campaign.sendingToday as SendingToday | undefined;
   if (today && !today.left)
     return `After the mailbox's daily limit resets at 00:00 UTC (${today.sent} of ${today.limit} sent today)`;
   const window = nextSendWindow(campaign);
   if (sendNow) return window && !window.now ? `Now, instead of ${window.local}` : "Now";
-  if (!window || waitsForHours(campaign, binding))
-    return window ? "Now" : describeSchedule(campaign);
+  if (!window) return describeSchedule(campaign);
   return window.now ? "Now" : `${window.local} (${describeSchedule(campaign)})`;
 }
 /**
@@ -1003,7 +1124,10 @@ export function queuePace(
   const schedules = (campaign?.campaign_schedule as { schedules?: unknown } | undefined)?.schedules;
   const first = Array.isArray(schedules) ? (schedules[0] as Record<string, unknown>) : undefined;
   // Pacific schedules are stored in Mountain time (see PACIFIC_WEEKDAYS); show both by name.
-  const pacific = first?.name === PACIFIC_WEEKDAYS || first?.name === PACIFIC_ANY_TIME;
+  const pacific =
+    first?.name === PACIFIC_WEEKDAYS ||
+    first?.name === PACIFIC_ANY_TIME ||
+    first?.name === PACIFIC_CUSTOM;
   const zone = pacific
     ? "America/Los_Angeles"
     : typeof first?.timezone === "string"
@@ -1070,6 +1194,7 @@ export type OwnedInstantly = {
   mailboxes: ReadonlySet<string>;
   /** Reads the campaigns again: a call running beside this one may have bound a new one since. */
   campaignsNow?: () => Promise<Iterable<string>>;
+  enableReplyPush?: (campaignId: string) => Promise<void>;
 };
 
 const mailboxKey = (email: string) => email.trim().toLowerCase();
@@ -1079,35 +1204,45 @@ const mailboxKey = (email: string) => email.trim().toLowerCase();
  * A campaign's existing mailbox authorizes its own reply thread only, not general sender access.
  */
 export async function ownedInstantly(
-  prisma: Pick<PrismaClient, "$queryRaw">,
+  prisma: Pick<PrismaClient, "$queryRaw" | "recruitingRoleCampaign" | "recruitingSendingMailbox">,
   spaceId: string,
   serverId: string,
   userId: string,
 ): Promise<{ campaigns: string[]; mailboxes: string[] }> {
-  // Run ownership is the indexed boundary; OFFSET 0 keeps each receipt lookup on (runId, status).
-  const effects = await prisma.$queryRaw<{ kind: string; result: unknown }[]>`
-    SELECT e.kind, e.result
+  const owned = { spaceId, userId, mcpServerId: serverId };
+  const bound = await prisma.recruitingRoleCampaign.findMany({
+    where: owned,
+    select: { campaignId: true },
+  });
+  const senders = await prisma.recruitingSendingMailbox.findMany({
+    where: owned,
+    select: { email: true },
+  });
+  // Role-less one-offs kept their original, connection-prefixed receipt keys. Limit the
+  // legacy lookup to those keys and retain the owning run check for shared connections.
+  const receipts = await prisma.$queryRaw<{ result: unknown }[]>`
+    SELECT e.result
     FROM runs r
     CROSS JOIN LATERAL (
-      SELECT e.kind, e.result
+      SELECT e.result
       FROM external_effects e
       WHERE e."runId" = r.id AND e."spaceId" = ${spaceId}
         AND e.status = 'completed'
-        AND e.kind IN ('instantly_role_campaign', 'instantly_sender_account')
+        AND e.kind = 'instantly_role_campaign'
+        AND starts_with(e."idempotencyKey", ${`instantly-direct-campaign:${serverId}:`})
         AND e.request->>'serverId' = ${serverId}
       OFFSET 0
     ) e
     WHERE r."spaceId" = ${spaceId} AND r."userId" = ${userId}
   `;
-  const campaigns = new Set<string>();
-  const mailboxes = new Set<string>();
-  for (const { kind, result } of effects) {
-    const value = (result ?? {}) as Partial<RoleBinding> & { email?: unknown };
-    if (kind === "instantly_role_campaign" && typeof value.campaignId === "string")
-      campaigns.add(value.campaignId);
-    const sender = kind === "instantly_sender_account" ? value.email : undefined;
-    if (typeof sender === "string" && sender.includes("@")) mailboxes.add(mailboxKey(sender));
+  const campaigns = new Set(bound.map((row) => row.campaignId));
+  for (const { result } of receipts) {
+    const id = (result as { campaignId?: unknown } | null)?.campaignId;
+    if (typeof id === "string") campaigns.add(id);
   }
+  const mailboxes = new Set(
+    senders.flatMap(({ email }) => (email.includes("@") ? [mailboxKey(email)] : [])),
+  );
   return { campaigns: [...campaigns].sort(), mailboxes: [...mailboxes].sort() };
 }
 
@@ -1182,38 +1317,27 @@ export function ownedInstantlyRest(rest: InstantlyRest, owned: OwnedInstantly): 
 }
 
 export async function readRoleCampaignBinding(
-  prisma: Pick<PrismaClient, "externalEffect">,
+  prisma: Pick<PrismaClient, "recruitingRoleCampaign">,
   spaceId: string,
   serverId: string,
   roleId: string,
 ) {
-  const effect = await prisma.externalEffect.findUnique({
-    where: { idempotencyKey: bindingKey(serverId, roleId) },
-  });
-  if (!effect || effect.spaceId !== spaceId || effect.status !== "completed") return null;
-  const binding = effect.result as Partial<RoleBinding> | null;
-  return typeof binding?.campaignId === "string" ? (binding as RoleBinding) : null;
+  const found = await findRoleCampaign(prisma, bindingKey(serverId, roleId));
+  return found && found.row.spaceId === spaceId ? (found.binding as unknown as RoleBinding) : null;
 }
 
 /** The campaigns a role's mail is read from: its own, then the one its imported history used. */
 export async function roleCampaignIds(
-  prisma: Pick<PrismaClient, "externalEffect">,
+  prisma: Pick<PrismaClient, "recruitingRoleCampaign">,
   spaceId: string,
   serverId: string,
   roleId: string,
 ) {
-  const effects = await prisma.externalEffect.findMany({
-    where: {
-      idempotencyKey: { in: [bindingKey(serverId, roleId), historyKey(serverId, roleId)] },
-      spaceId,
-      status: "completed",
-    },
-    select: { idempotencyKey: true, result: true },
+  const rows = await prisma.recruitingRoleCampaign.findMany({
+    where: { key: { in: [bindingKey(serverId, roleId), historyKey(serverId, roleId)] }, spaceId },
+    select: { key: true, campaignId: true },
   });
-  return effects
-    .toSorted((a, b) => a.idempotencyKey.length - b.idempotencyKey.length)
-    .map((effect) => (effect.result as Partial<RoleBinding> | null)?.campaignId)
-    .filter((id): id is string => typeof id === "string");
+  return rows.toSorted((a, b) => a.key.length - b.key.length).map((row) => row.campaignId);
 }
 /**
  * Links each role of an onboarded account to the one campaign its imported mail history came
@@ -1258,16 +1382,13 @@ export async function bindImportedCampaigns(prisma: PrismaClient, userId: string
     where: { userId },
     select: { email: true },
   });
-  const senders = await prisma.externalEffect.findMany({
-    where: { kind: "instantly_sender_account", status: "completed", run: { userId } },
-    select: { result: true },
+  const senders = await prisma.recruitingSendingMailbox.findMany({
+    where: { userId },
+    select: { email: true },
   });
   const mine = new Set([
     ...assigned.map((row) => row.email.toLowerCase()),
-    ...senders.flatMap(({ result }) => {
-      const email = (result as { email?: unknown } | null)?.email;
-      return typeof email === "string" ? [email.toLowerCase()] : [];
-    }),
+    ...senders.map(({ email }) => email.toLowerCase()),
   ]);
   let linked = 0;
   for (const [roleId, history] of roles) {
@@ -1285,55 +1406,56 @@ export async function bindImportedCampaigns(prisma: PrismaClient, userId: string
     if (!role || servers.length !== 1) continue;
     const serverId = servers[0]!.id;
     const key = historyKey(serverId, roleId);
-    const earlier = await prisma.externalEffect.findUnique({
-      where: { idempotencyKey: bindingKey(serverId, roleId) },
-      select: { id: true, request: true, result: true },
-    });
-    const earlierRequest = (earlier?.request ?? {}) as { importedHistory?: unknown };
-    const earlierResult = (earlier?.result ?? {}) as Partial<RoleBinding>;
+    const earlier = await findRoleCampaign(prisma, bindingKey(serverId, roleId));
+    const earlierResult = (earlier?.binding ?? {}) as Partial<RoleBinding> & {
+      importedHistory?: unknown;
+    };
     if (
       earlier &&
-      earlierRequest.importedHistory === true &&
+      earlierResult.importedHistory === true &&
       earlierResult.campaignId === campaignId &&
       !Object.keys(earlierResult.leads ?? {}).length &&
       !Object.keys(earlierResult.staged ?? {}).length
     ) {
-      await prisma.externalEffect.update({
-        where: { id: earlier.id },
-        data: { idempotencyKey: key },
+      await prisma.recruitingRoleCampaign.update({
+        where: { id: earlier.row.id },
+        data: { key, link: "history" },
       });
       linked++;
       continue;
     }
-    const taken = await prisma.externalEffect.findFirst({
-      where: {
-        OR: [
-          { idempotencyKey: key },
-          { kind: "instantly_role_campaign", result: { path: ["campaignId"], equals: campaignId } },
-        ],
-      },
+    const taken = await prisma.recruitingRoleCampaign.findFirst({
+      where: { OR: [{ key }, { campaignId }] },
       select: { id: true },
     });
-    if (taken) continue;
+    if (
+      taken ||
+      (await campaignsBoundElsewhere(prisma, [campaignId], { userId, spaceId: history.spaceId }))
+        .length
+    )
+      continue;
     const eaccount = [...history.mailboxes].sort((a, b) => b[1] - a[1])[0]![0];
-    const binding: RoleBinding = {
+    const binding = {
       campaignId,
       campaignName: role.title,
       eaccount,
       leads: {},
       created: false,
+      importedHistory: true,
     };
-    await prisma.externalEffect.create({
-      data: {
+    await createRoleCampaign(
+      prisma,
+      {
+        key,
         spaceId: history.spaceId,
+        userId,
+        roleId,
+        mcpServerId: serverId,
         runId: history.runId,
-        kind: "instantly_role_campaign",
-        idempotencyKey: key,
-        status: "completed",
-        request: { roleId, serverId, importedHistory: true },
-        result: binding as unknown as Prisma.InputJsonValue,
+        link: "history",
       },
-    });
+      binding,
+    );
     linked++;
   }
   return linked;
@@ -1554,7 +1676,7 @@ const stagedPeople = (binding: Pick<RoleBinding, "staged"> | null | undefined): 
 
 /**
  * What the activate_campaign approval card shows: live name, status, the people this call would
- * email (up to 100 leads read) and sending mailbox, read through the read-only native tools. Reads
+ * email and sending mailbox, read through the read-only native tools. Reads
  * that fail leave fields null; a send to named people that cannot be read or made exact is refused.
  */
 export async function describeCampaignActivation(
@@ -1571,32 +1693,57 @@ export async function describeCampaignActivation(
   wanted?: string[],
   sendNow = false,
 ): Promise<InstantlyActivationDisplay> {
+  const [campaign, leads] = await Promise.all([
+    read("native_instantly_get_campaign", { campaign_id: campaignId }).catch(() => undefined),
+    readCampaignPeople((paging) =>
+      read("native_instantly_list_leads", { campaign_id: campaignId, ...paging }),
+    ).catch(() => undefined),
+  ]);
+  return activationDisplay(campaign, leads?.people, fallbackMailbox, binding, wanted, sendNow);
+}
+
+function activationDisplay(
+  campaign: Record<string, unknown> | undefined,
+  leads: Person[] | undefined,
+  fallbackMailbox: string | null,
+  binding: Pick<RoleBinding, "leads" | "staged" | "roleEmail" | "drafts" | "sendHours"> | null,
+  wanted: string[] | undefined,
+  sendNow: boolean,
+): InstantlyActivationDisplay {
+  if (sendNow && Array.isArray(campaign?.sequences)) {
+    const [first, ...rest] = liveSteps(campaign);
+    const enabled = first?.variants.filter((variant) => !variant.v_disabled);
+    if (campaign.sequences.length > 1 || (enabled && enabled.length !== 1))
+      return {
+        ...EMPTY_ACTIVATION_DISPLAY,
+        refusal: "The provider has not identified a single first email for each queued recipient.",
+      };
+    if (first && enabled?.length === 1 && first.variants.length > 1)
+      campaign = {
+        ...campaign,
+        sequences: [{ steps: [{ ...first, variants: enabled }, ...rest] }],
+      };
+  }
   const types = new Map(
     [...Object.values(binding?.leads ?? {}), ...stagedPeople(binding)].flatMap((lead) =>
       lead.emailType ? [[lead.email.toLowerCase(), lead.emailType] as const] : [],
     ),
   );
-  const [campaign, leads] = await Promise.all([
-    read("native_instantly_get_campaign", { campaign_id: campaignId }).catch(() => undefined),
-    read("native_instantly_list_leads", { campaign_id: campaignId, limit: 100 }).catch(
-      () => undefined,
-    ),
-  ]);
   // get_campaign names the sending mailbox sendingMailbox; the raw provider read calls it email_list.
   const emails = Array.isArray(campaign?.sendingMailbox)
     ? campaign.sendingMailbox
     : Array.isArray(campaign?.email_list)
       ? campaign.email_list
       : [];
-  const items = Array.isArray(leads?.items) ? (leads.items as Record<string, unknown>[]) : null;
   const templated = isTemplated(campaign);
-  const people = (items ?? []).flatMap(asPerson);
+  const people = leads ?? [];
   const plan =
-    campaign && items
+    campaign && leads
       ? planSend(campaign, people, stagedPeople(binding), wanted, templated, binding, sendNow)
-      : wanted
-        ? { refusal: "This campaign could not be read, so nothing was sent; try again." }
-        : { send: "activate" as const, recipients: people, remove: [] };
+      : {
+          refusal:
+            "This campaign's complete recipient list could not be read, so nothing was sent.",
+        };
   // The card shows what each person actually gets: an email with variables is shown filled in
   // for each recipient from the lead data the send uses (audit 11-26: raw {{firstName}}).
   const roleEmail = !campaign
@@ -1669,14 +1816,34 @@ export async function describeCampaignActivation(
         : null,
     mailbox: typeof emails[0] === "string" ? emails[0] : fallbackMailbox,
     recipients,
-    recipientCount: items ? recipients.length : null,
+    recipientCount: leads ? recipients.length : null,
     stopOnReply: typeof campaign?.stop_on_reply === "boolean" ? campaign.stop_on_reply : null,
-    schedule: sendTime(campaign, binding, sendNow),
+    schedule: sendTime(campaign, sendNow),
     ...shownEmail,
     ...(later.length && !(fillLater && recipients.length) ? { followUps: later } : {}),
     ...("remove" in plan && plan.remove.length && campaign?.status !== DRAFT
       ? { takenOut: plan.remove.map((person) => person.email) }
       : {}),
+  };
+}
+
+/** Snapshot the exact first email already queued at the provider for each person. */
+export function queuedEmailPreview(campaignId: string, display: InstantlyActivationDisplay) {
+  if (display.refusal) throw new Error(display.refusal);
+  if (!display.recipients.length) throw new Error("No queued emails could be read.");
+  const emails = display.recipients.map(({ name, email, firstEmail }) => {
+    const copy = firstEmail ?? display.firstEmail;
+    if (!copy?.subject.trim() || !copy.body.trim())
+      throw new Error("The complete queued email could not be read.");
+    return { name, email, subject: copy.subject, body: copy.body };
+  });
+  const revision = campaignSendCardHash({ campaignId, mailbox: display.mailbox, emails });
+  return {
+    revision,
+    emails: emails.map((row) => ({
+      ...row,
+      body: /<[a-z][^>]*>/i.test(row.body) ? htmlToPlainText(row.body) : row.body,
+    })),
   };
 }
 
@@ -1699,35 +1866,33 @@ export async function describeReplyToEmail(
   ) => Promise<Record<string, unknown> | undefined>,
   args: Record<string, unknown>,
 ): Promise<InstantlyReplyDisplay> {
-  const input = ReplyToEmailInput.safeParse(args);
-  const original =
-    input.success && typeof args.reply_to_uuid === "string"
-      ? await read("native_instantly_get_email", {
-          id: args.reply_to_uuid,
-          check_sender: true,
-        }).catch(() => undefined)
-      : undefined;
+  const parsed = ReplyToEmailInput.safeParse(args);
+  if (!parsed.success) throw new Error(z.prettifyError(parsed.error));
+  const wanted = parsed.data;
+  const original = await read("native_instantly_get_email", {
+    id: wanted.reply_to_uuid,
+    check_sender: true,
+  }).catch(() => undefined);
   const text = (value: unknown) => (typeof value === "string" && value.trim() ? value : null);
   const originalSubject = text(original?.subject);
-  const wanted = input.success ? input.data : undefined;
-  const cc = wanted?.cc_address_email_list
+  const cc = wanted.cc_address_email_list
     ? addressparser(wanted.cc_address_email_list, { flatten: true }).flatMap((entry) =>
         entry.address ? [entry.address] : [],
       )
     : [];
   return {
-    to: text(original?.from_address_email),
+    to: original && receivedInstantlyAnchor(original) ? text(original.from_address_email) : null,
     ...(cc.length ? { cc } : {}),
-    from: text(wanted?.eaccount) ?? text(original?.eaccount),
+    from: text(wanted.eaccount) ?? text(original?.eaccount),
     subject:
-      text(wanted?.subject) ??
+      text(wanted.subject) ??
       (originalSubject ? `Re: ${originalSubject.replace(/^(re:\s*)+/iu, "")}` : "unknown"),
     inReplyTo: original
       ? [originalSubject ?? "(no subject)", text(original.timestamp_email)]
           .filter(Boolean)
           .join(", ")
       : null,
-    body: input.success ? input.data.body.text : "",
+    body: wanted.body.text,
     original,
     ...((original?.replySenderCheck as { ready?: boolean } | undefined)?.ready === true
       ? {}
@@ -1782,26 +1947,30 @@ export async function requireReplySendingMailboxReady(
     throw new MailReplySendingError("sender_unavailable");
   const campaignId = original.campaign_id;
   const key = roleId ? bindingKey(serverId, roleId) : null;
-  // A one-off campaign made outside a role (create_campaign) is recorded under its own key with
-  // no role, so a reply to its email is proven by that record wherever the recruiter asks.
-  const proofs = [
-    ...(key && roleId
-      ? [key, historyKey(serverId, roleId), `${key}:campaign:${campaignId}`].map((k) => ({
-          idempotencyKey: k,
-          scope: { request: { path: ["roleId"], equals: roleId } },
-        }))
-      : []),
-    {
-      idempotencyKey: `instantly-direct-campaign:${serverId}:${campaignId}`,
-      scope: { request: { path: ["direct"], equals: true } },
-    },
-  ];
-  let owned: Partial<RoleBinding> | null = null;
-  // Existing native associations have unique keys; never scan unrelated effect history for proof.
-  for (const { idempotencyKey, scope } of proofs) {
-    const binding = await prisma.externalEffect.findUnique({
+  // Older records only: a one-off campaign made before every email belonged to a role was
+  // recorded under its own key with no role, so a reply to its email is still proven by it.
+  let owned: { eaccount?: unknown } | null = null;
+  // Existing native associations have unique keys; never scan unrelated history for proof.
+  for (const k of key && roleId
+    ? [key, historyKey(serverId, roleId), roleSequenceKey(serverId, roleId, campaignId)]
+    : []) {
+    owned = await prisma.recruitingRoleCampaign.findUnique({
       where: {
-        idempotencyKey,
+        key: k,
+        spaceId: context.spaceId,
+        userId: context.userId,
+        roleId: roleId ?? undefined,
+        mcpServerId: serverId,
+        campaignId,
+      },
+      select: { eaccount: true },
+    });
+    if (typeof owned?.eaccount === "string" && sameAddress(owned.eaccount, email)) break;
+  }
+  if (typeof owned?.eaccount !== "string" || !sameAddress(owned.eaccount, email)) {
+    const direct = await prisma.externalEffect.findUnique({
+      where: {
+        idempotencyKey: `instantly-direct-campaign:${serverId}:${campaignId}`,
         spaceId: context.spaceId,
         run: { userId: context.userId, spaceId: context.spaceId },
         kind: "instantly_role_campaign",
@@ -1809,13 +1978,12 @@ export async function requireReplySendingMailboxReady(
         AND: [
           { request: { path: ["serverId"], equals: serverId } },
           { result: { path: ["campaignId"], equals: campaignId } },
-          scope,
+          { request: { path: ["direct"], equals: true } },
         ],
       },
       select: { result: true },
     });
-    owned = binding?.result as Partial<RoleBinding> | null;
-    if (typeof owned?.eaccount === "string" && sameAddress(owned.eaccount, email)) break;
+    owned = direct?.result as { eaccount?: unknown } | null;
   }
   if (typeof owned?.eaccount !== "string" || !sameAddress(owned.eaccount, email))
     throw new MailReplySendingError("sender_unavailable");
@@ -1836,6 +2004,10 @@ async function replyToEmail(
   ready?: (email: string, original: Record<string, unknown>) => Promise<unknown>,
 ) {
   const original = await readEmail(rest, input.reply_to_uuid);
+  if (!receivedInstantlyAnchor(original))
+    throw new Error(
+      "Select the provider ID of an email received from the candidate. No reply was sent.",
+    );
   const eaccount =
     input.eaccount ?? (typeof original.eaccount === "string" ? original.eaccount : "");
   if (!eaccount) throw new Error("The original email names no mailbox; pass eaccount");
@@ -1863,15 +2035,50 @@ async function replyToEmail(
 }
 
 async function readBinding(prisma: PrismaClient, context: AdapterContext, key: string) {
-  const effect = await prisma.externalEffect.findUnique({ where: { idempotencyKey: key } });
-  if (!effect) return undefined;
-  if (effect.spaceId !== context.spaceId) throw new IsolationError();
-  return { effect, binding: effect.result as RoleBinding };
+  const found = await findRoleCampaign(prisma, key);
+  if (!found) return undefined;
+  if (found.row.spaceId !== context.spaceId) throw new IsolationError();
+  return { row: found.row, binding: found.binding as unknown as RoleBinding };
 }
+const saveBinding = (prisma: PrismaClient, id: string, binding: RoleBinding) =>
+  saveRoleCampaign(prisma, id, binding);
 
-/** The recruiter reviews the emails in chat, never only as a saved sequence. */
-const SHOW_SAVED_STEPS =
-  "In your reply, show the recruiter every saved email as Subject: and its full body, written out for the first person (their name and company in place of the variables); the saved sequence keeps its variables.";
+/** Apply a requested schedule to the bound campaign, read it back, and restore its active state. */
+async function saveCampaignHours(
+  rest: InstantlyRest,
+  campaign: Record<string, unknown>,
+  hours: SendHours,
+  timezone?: string,
+  changes: Record<string, unknown> = {},
+) {
+  const first = (
+    campaign.campaign_schedule as { schedules?: { name?: string; timezone?: string }[] } | undefined
+  )?.schedules?.[0];
+  const pacific = [PACIFIC_WEEKDAYS, PACIFIC_ANY_TIME, PACIFIC_CUSTOM].some(
+    (name) => name === first?.name,
+  );
+  const zone =
+    timezone ??
+    (pacific ? "America/Los_Angeles" : first?.timezone) ??
+    (typeof hours === "string" ? "America/Chicago" : undefined);
+  if (!zone) throw new Error("Specify the timezone for the sending hours.");
+  const requested = { campaign_schedule: campaignSchedule(hours, zone) };
+  const changed = !isDeepStrictEqual(campaign.campaign_schedule, requested.campaign_schedule);
+  const active = campaign.status === ACTIVE;
+  if (changed || Object.keys(changes).length) {
+    const path = `/campaigns/${String(campaign.id)}`;
+    if (active) await rest("POST", `${path}/pause`);
+    // Resume only after verification; a failed write cannot authorize sending outside the request.
+    await rest("PATCH", path, { ...changes, ...(changed ? requested : {}) });
+    requireSavedConfiguration(await rest("GET", path), requested);
+    if (active) await rest("POST", `${path}/activate`);
+  }
+  return {
+    sendHours: hours,
+    schedule: describeSchedule(requested),
+    ...(active ? { resumed: "Still sending in the requested hours" } : {}),
+  };
+}
 
 async function ensureRoleCampaign(
   prisma: PrismaClient,
@@ -1912,35 +2119,45 @@ async function ensureRoleCampaign(
       // One step per named person is each one's own email, saved in turn (gate 426d09b9: the
       // pair was refused, only Noah's was saved and the card left Ada out).
       const steps = input.steps ?? [];
-      if (
-        input.recipients &&
-        input.recipients.length > 1 &&
-        steps.length === input.recipients.length
-      ) {
+      if (input.recipients) {
         const each = [];
-        for (const [index, recipient] of input.recipients.entries()) {
-          const current = (await readBinding(prisma, context, key)) ?? existing;
+        const separate = input.recipients.length > 1 && steps.length === input.recipients.length;
+        const groups = separate ? input.recipients.map((person) => [person]) : [input.recipients];
+        for (const [index, recipients] of groups.entries()) {
+          const current = index
+            ? ((await readBinding(prisma, context, key)) ?? existing)
+            : existing;
           const live = index ? await rest("GET", `/campaigns/${mappedId}`) : campaign;
           const saved = await saveOwnEmail(prisma, rest, current, live, {
             ...input,
-            steps: [steps[index]!],
-            recipients: [recipient],
+            recipients,
+            steps: separate ? [steps[index]!] : input.steps,
           });
           if (saved.unmatched) return addThenSave(saved.unmatched);
           each.push(saved);
         }
-        return {
-          campaignId: existing.binding.campaignId,
-          ownEmailSavedFor: each.flatMap((saved) => saved.ownEmailSavedFor ?? []),
-          ...(each.every((saved) => saved.unchanged) ? { unchanged: true } : {}),
-          next: each.at(-1)?.next,
-          ...(added?.length ? { addedToCampaign: added } : {}),
-        };
-      }
-      if (input.recipients) {
-        const saved = await saveOwnEmail(prisma, rest, existing, campaign, input);
-        if (saved.unmatched) return addThenSave(saved.unmatched);
-        return added?.length ? { ...saved, addedToCampaign: added } : saved;
+        const result = separate
+          ? {
+              campaignId: mappedId,
+              ownEmailSavedFor: each.flatMap((saved) => saved.ownEmailSavedFor ?? []),
+              ...(each.every((saved) => saved.unchanged) ? { unchanged: true } : {}),
+              state: each.at(-1)?.state,
+            }
+          : each[0]!;
+        const hours =
+          input.send_hours &&
+          (await saveCampaignHours(rest, campaign, input.send_hours, input.timezone));
+        if (hours) {
+          // saveOwnEmail has just updated these people's drafts. Preserve that saved binding.
+          const current = await readBinding(prisma, context, key);
+          if (!current || current.binding.campaignId !== mappedId)
+            throw new Error("The role's campaign changed while saving the draft.");
+          await saveBinding(prisma, current.row.id, {
+            ...current.binding,
+            sendHours: hours.sendHours,
+          });
+        }
+        return { ...result, ...hours, ...(added?.length ? { addedToCampaign: added } : {}) };
       }
       const patched = campaign.stop_on_reply !== true;
       const current = firstEmail(campaign);
@@ -1953,25 +2170,20 @@ async function ensureRoleCampaign(
         existing.binding.created === true &&
         (campaign.status === DRAFT ||
           (ENROLLABLE.has(campaign.status as number) && current === null));
-      // The provider edits only draft or paused campaigns, so a live one is paused for new hours.
-      const pausedForHours = Boolean(input.send_hours) && campaign.status === ACTIVE;
-      if (pausedForHours) await rest("POST", `/campaigns/${mappedId}/pause`);
-      if (patched || writeSteps || input.send_hours)
-        await rest("PATCH", `/campaigns/${mappedId}`, {
-          ...(patched ? { stop_on_reply: true } : {}),
-          ...(writeSteps
-            ? {
-                sequences: templated
-                  ? withTemplate(sequences(input.steps!)[0]!.steps)
-                  : sequences(input.steps!),
-              }
-            : {}),
-          ...(input.send_hours
-            ? { campaign_schedule: campaignSchedule(input.send_hours, input.timezone) }
-            : {}),
-        });
-      // The people already in it were approved: it resumes as soon as the hours are saved.
-      if (pausedForHours) await rest("POST", `/campaigns/${mappedId}/activate`);
+      const changes = {
+        ...(patched ? { stop_on_reply: true } : {}),
+        ...(writeSteps
+          ? {
+              sequences: templated
+                ? withTemplate(sequences(input.steps!)[0]!.steps)
+                : sequences(input.steps!),
+            }
+          : {}),
+      };
+      const hours =
+        input.send_hours &&
+        (await saveCampaignHours(rest, campaign, input.send_hours, input.timezone, changes));
+      if (!hours && (patched || writeSteps)) await rest("PATCH", `/campaigns/${mappedId}`, changes);
       if (writeSteps) await requireSavedEmail(rest, mappedId);
       if (input.send_hours || (writeSteps && templated)) {
         existing.binding = {
@@ -1981,10 +2193,7 @@ async function ensureRoleCampaign(
             ? { roleEmail: { subject: input.steps![0]!.subject, body: input.steps![0]!.body } }
             : {}),
         };
-        await prisma.externalEffect.update({
-          where: { id: existing.effect.id },
-          data: { result: existing.binding as unknown as Prisma.InputJsonValue },
-        });
+        await saveBinding(prisma, existing.row.id, existing.binding);
       }
       if (writeSteps && templated) {
         for (const lead of await allLeads(rest, mappedId))
@@ -2000,9 +2209,8 @@ async function ensureRoleCampaign(
         stopOnReplyPatched: patched,
         stepsSaved: writeSteps,
         ...(input.send_hours ? { sendHours: input.send_hours } : {}),
-        ...(pausedForHours ? { resumed: "Still sending, now in the new hours" } : {}),
+        ...hours,
         hasEmail: writeSteps || shown !== null,
-        ...(writeSteps ? { next: SHOW_SAVED_STEPS } : {}),
         ...(input.steps && !writeSteps
           ? {
               currentEmail: shown,
@@ -2012,7 +2220,7 @@ async function ensureRoleCampaign(
           : {}),
       };
     }
-    stale = existing.effect.id;
+    stale = existing.row.id;
     getLogger().info("instantly.role_campaign.repaired", {
       roleId: role.id,
       from: mappedId,
@@ -2020,6 +2228,8 @@ async function ensureRoleCampaign(
       to: better ? String(better.campaign.id) : null,
     });
   }
+  if (typeof input.send_hours === "object" && !input.timezone)
+    throw new Error("Specify the timezone for the new campaign's exact sending hours.");
   if (input.recipients) return addThenSave(input.recipients);
   if (!context.runId) throw new IsolationError("A run is required to bind a role campaign");
   const emailKey = `${key}:email`;
@@ -2043,10 +2253,17 @@ async function ensureRoleCampaign(
     (sender) => sender.email === eaccount.toLowerCase(),
   );
   const campaign =
-    adopt ?? (await createCampaign(rest, { ...input, steps, eaccount, name }, pendingAllowed));
+    adopt ??
+    (await createCampaign(
+      rest,
+      { ...input, timezone: input.timezone ?? "America/Chicago", steps, eaccount, name },
+      pendingAllowed,
+    ));
+  if (adopt && input.send_hours)
+    await saveCampaignHours(rest, adopt, input.send_hours, input.timezone);
   if (adopt && adopt.stop_on_reply !== true)
     await rest("PATCH", `/campaigns/${String(adopt.id)}`, { stop_on_reply: true });
-  if (typeof campaign.id !== "string") throw new Error("Instantly returned no campaign id");
+  if (typeof campaign.id !== "string") throw new Error("The email service returned no campaign id");
   const binding: RoleBinding = {
     campaignId: campaign.id,
     campaignName: typeof campaign.name === "string" ? campaign.name : name,
@@ -2055,11 +2272,7 @@ async function ensureRoleCampaign(
     created: !adopt,
     ...(input.send_hours ? { sendHours: input.send_hours } : {}),
   };
-  if (stale)
-    await prisma.externalEffect.update({
-      where: { id: stale },
-      data: { result: binding as unknown as Prisma.InputJsonValue },
-    });
+  if (stale) await saveBinding(prisma, stale, binding);
   else await recordBinding(prisma, context, key, role.id, serverId, binding);
   // Checked after binding, so a retry writes onto this campaign instead of adopting it.
   if (!adopt && steps) await requireSavedEmail(rest, campaign.id);
@@ -2067,7 +2280,6 @@ async function ensureRoleCampaign(
     created: !adopt,
     adopted: Boolean(adopt),
     ...binding,
-    ...(!adopt && input.steps ? { next: SHOW_SAVED_STEPS } : {}),
   };
 }
 
@@ -2109,7 +2321,7 @@ async function saveRoleEmail(
     saved: true,
     role: role.title,
     hasEmail: true,
-    next: `Saved as the ${role.title} role's email, with no mailbox needed: it becomes the first email of the role's sequence and is used whenever this role's candidates are emailed. Say in one line that it is saved for the role and that they can ask you to show it any time; never ask for a mailbox or connection to save it.`,
+    state: `Saved as the ${role.title} role's email, with no mailbox needed: it is the first email of the role's sequence for every candidate of this role.`,
   };
 }
 
@@ -2264,14 +2476,14 @@ const askAbout = (who: string, why: string) =>
 async function saveOwnEmail(
   prisma: PrismaClient,
   rest: InstantlyRest,
-  existing: { effect: { id: string }; binding: RoleBinding },
+  existing: { row: { id: string }; binding: RoleBinding },
   campaign: Record<string, unknown>,
   input: z.output<typeof EnsureRoleCampaignInput>,
 ) {
   const [own, ...more] = input.steps ?? [];
   if (!own || more.length)
     throw new Error(
-      "With recipients, pass one step: the first email written for them, with its subject and full body; or one step per recipient, in the same order, for each one's own email.",
+      "With recipients, pass one step: one email each of them gets exactly as written (greeting with {{firstName}}), with its subject and full body; or one step per recipient, in the same order, for each one's own email.",
     );
   const { binding } = existing;
   const leads = await allLeads(rest, binding.campaignId);
@@ -2315,7 +2527,7 @@ async function saveOwnEmail(
       campaignId: binding.campaignId,
       ownEmailSavedFor: chosen.map((person) => person.email),
       unchanged: true,
-      next: "They already have exactly this email saved, so nothing changed and nothing needs confirming again.",
+      state: "They already have exactly this email saved, so nothing changed.",
     };
   const emailed = chosen.filter(
     (person) =>
@@ -2346,21 +2558,19 @@ async function saveOwnEmail(
   for (const lead of templated ? chosen.filter((person) => leads.includes(person)) : leads)
     if (lead.id && emailFor(next, lead))
       await rest("PATCH", `/leads/${lead.id}`, { custom_variables: variablesOf(next, lead) });
-  await prisma.externalEffect.update({
-    where: { id: existing.effect.id },
-    data: { result: next as unknown as Prisma.InputJsonValue },
-  });
+  await saveBinding(prisma, existing.row.id, next);
   if (!templated) {
     await rest("PATCH", `/campaigns/${binding.campaignId}`, {
       sequences: withTemplate(liveSteps(campaign)),
     });
     if (!isTemplated(await rest("GET", `/campaigns/${binding.campaignId}`)))
-      throw new Error("The mail service did not save the email, and nothing was sent; try again.");
+      throw new Error("The mail service did not save the email, and nothing was sent.");
   }
   return {
     campaignId: binding.campaignId,
     ownEmailSavedFor: chosen.map((person) => person.email),
-    next: "Saved as only their first email; everyone else keeps the role's email. Nothing was sent.",
+    state:
+      "Saved as only their first email; everyone else keeps the role's email. Nothing was sent.",
   };
 }
 
@@ -2372,17 +2582,19 @@ async function recordBinding(
   serverId: string,
   binding: RoleBinding,
 ) {
-  await prisma.externalEffect.create({
-    data: {
+  await createRoleCampaign(
+    prisma,
+    {
+      key,
       spaceId: context.spaceId,
-      runId: context.runId!,
-      kind: "instantly_role_campaign",
-      idempotencyKey: key,
-      status: "completed",
-      request: { roleId, serverId },
-      result: binding as unknown as Prisma.InputJsonValue,
+      userId: context.userId,
+      roleId,
+      mcpServerId: serverId,
+      runId: context.runId ?? null,
+      link: "own",
     },
-  });
+    binding,
+  );
 }
 
 /** An unbound draft/paused campaign already made for this role: named "<title>…" or "…[role <id>]". */
@@ -2395,6 +2607,22 @@ async function hasLeads(rest: InstantlyRest, campaignId: unknown) {
  * Draft/paused campaigns titled exactly like the role (case-insensitive; a legacy " [role <id>]"
  * suffix is ignored), ordered best first: with leads, then newest.
  */
+/**
+ * The campaigns among these that another account's role is bound to. Row-level security hides
+ * other accounts' bindings from the restricted role, so a definer function answers (plan 11c).
+ */
+async function campaignsBoundElsewhere(
+  prisma: Pick<PrismaClient, "$queryRaw">,
+  campaignIds: string[],
+  account: { userId: string; spaceId: string },
+): Promise<string[]> {
+  if (!campaignIds.length) return [];
+  const rows = await prisma.$queryRaw<{ id: string }[]>(
+    Sql.sql`SELECT "rakazo_campaigns_bound_elsewhere" AS "id" FROM "rakazo_campaigns_bound_elsewhere"(${campaignIds}::text[], ${account.userId}, ${account.spaceId})`,
+  );
+  return rows.map((row) => row.id);
+}
+
 /**
  * Unbound campaigns named like the role, those with leads first. A campaign another role is already
  * bound to stays that role's: a test copy or a second role with the same title must never take over
@@ -2409,21 +2637,27 @@ async function sameTitleCampaigns(
   const found = await rest("GET", `/campaigns?search=${encodeURIComponent(role.title)}&limit=100`);
   const title = role.title.trim().toLowerCase();
   // An imported campaign is the other tool's, even for this role: it is read, never adopted.
-  const otherRoles = await prisma.externalEffect.findMany({
+  const otherRoles = await prisma.recruitingRoleCampaign.findMany({
     where: {
       spaceId: context.spaceId,
-      kind: "instantly_role_campaign",
       OR: [
-        { NOT: { request: { path: ["roleId"], equals: role.id } } },
-        { request: { path: ["importedHistory"], equals: true } },
+        { NOT: { roleId: role.id } },
+        { link: "history" },
+        { state: { path: ["importedHistory"], equals: true } },
       ],
     },
-    select: { result: true },
+    select: { campaignId: true },
   });
-  const boundElsewhere = new Set(
-    otherRoles.map(({ result }) => (result as Partial<RoleBinding> | null)?.campaignId),
-  );
-  const matches = (Array.isArray(found.items) ? (found.items as Record<string, unknown>[]) : [])
+  const items = Array.isArray(found.items) ? (found.items as Record<string, unknown>[]) : [];
+  const boundElsewhere = new Set<unknown>([
+    ...otherRoles.map((row) => row.campaignId),
+    ...(await campaignsBoundElsewhere(
+      prisma,
+      items.flatMap((campaign) => (typeof campaign.id === "string" ? [campaign.id] : [])),
+      context,
+    )),
+  ]);
+  const matches = items
     .filter(
       (campaign) =>
         typeof campaign.id === "string" &&
@@ -2553,7 +2787,7 @@ async function addShortlistLeads(
   // answering them, so this campaign never emails them as well.
   const history = await readBinding(prisma, context, historyKey(serverId, role.id));
   const earlierCampaign: string[] = [];
-  if (withEmail.length && history?.effect.status === "completed" && history.binding.campaignId) {
+  if (withEmail.length && history?.binding.campaignId) {
     const listed = await rest("POST", "/leads/list", {
       campaign: history.binding.campaignId,
       contacts: withEmail.map((c) => c.email),
@@ -2631,15 +2865,10 @@ async function addShortlistLeads(
       added.push(candidate.candidate_key);
     }
   }
-  await prisma.externalEffect.update({
-    where: { id: existing.effect.id },
-    data: {
-      result: {
-        ...binding,
-        leads,
-        ...(Object.keys(staged).length ? { staged } : {}),
-      } as unknown as Prisma.InputJsonValue,
-    },
+  await saveBinding(prisma, existing.row.id, {
+    ...binding,
+    leads,
+    ...(Object.keys(staged).length ? { staged } : {}),
   });
   return {
     campaignId: binding.campaignId,
@@ -2647,7 +2876,8 @@ async function addShortlistLeads(
     ...(ready.length
       ? {
           readyToSend: ready,
-          next: "The campaign is already sending, so these people were not added and nothing was sent.",
+          state:
+            "The campaign is already sending, so these people were not added and nothing was sent.",
         }
       : {}),
     alreadyInCampaign: already,
@@ -2669,22 +2899,63 @@ async function addShortlistLeads(
   };
 }
 
-/** Every lead of a campaign, paged; a send never acts on a partial list. */
-async function allLeads(rest: InstantlyRest, campaignId: string) {
-  const people: Person[] = [];
-  let after: unknown;
-  for (let page = 0; page < 10; page++) {
-    const listed = await rest("POST", "/leads/list", {
-      campaign: campaignId,
-      limit: 100,
-      ...(typeof after === "string" ? { starting_after: after } : {}),
-    });
-    const items = Array.isArray(listed.items) ? (listed.items as Record<string, unknown>[]) : [];
-    people.push(...items.flatMap(asPerson));
-    after = listed.next_starting_after;
-    if (items.length < 100 || typeof after !== "string" || !after) return people;
+/** Follow the provider's cursor even on short pages. Only reporting can use partial data. */
+async function readCampaignPeople(
+  read: (paging: {
+    limit: number;
+    starting_after?: string;
+  }) => Promise<Record<string, unknown> | undefined>,
+  allowPartial = false,
+) {
+  const people = new Map<string, Person>();
+  const cursors = new Set<string>();
+  let after: string | undefined;
+  try {
+    do {
+      const page = await read({ limit: 100, ...(after ? { starting_after: after } : {}) });
+      if (!Array.isArray(page?.items)) throw new Error("The campaign lead page could not be read.");
+      for (const row of page.items)
+        for (const person of asPerson(row)) {
+          const key = person.email.trim().toLowerCase();
+          if (!people.get(key)?.contacted || person.contacted) people.set(key, person);
+        }
+      const next = page.next_starting_after;
+      if (next == null || next === "") return { people: [...people.values()], complete: true };
+      if (typeof next !== "string" || cursors.has(next))
+        throw new Error("The mail service returned an invalid campaign lead cursor.");
+      if (!allowPartial && people.size >= 1_000)
+        throw new Error("This campaign has more than 1,000 people; nothing was sent.");
+      cursors.add(next);
+      after = next;
+    } while (after);
+  } catch (error) {
+    if (!allowPartial || error instanceof IsolationError) throw error;
   }
-  throw new Error("This campaign has more than 1,000 people; nothing was sent");
+  return { people: [...people.values()], complete: false };
+}
+
+function campaignPeople(rest: InstantlyRest, campaignId: string, allowPartial = false) {
+  return readCampaignPeople(
+    (paging) => rest("POST", "/leads/list", { campaign: campaignId, ...paging }),
+    allowPartial,
+  );
+}
+
+/** A write needs the whole campaign before deciding whom it affects. */
+async function allLeads(rest: InstantlyRest, campaignId: string) {
+  return (await campaignPeople(rest, campaignId)).people;
+}
+
+function deliveryReceipt(people: Person[], expected: Iterable<string>) {
+  const observed = new Set(people.map((p) => p.email.trim().toLowerCase()));
+  return {
+    emailed: people.filter((p) => p.contacted).map((p) => p.email),
+    emailedAt: Object.fromEntries(
+      people.flatMap((p) => (p.contactedAt ? [[p.email, p.contactedAt]] : [])),
+    ),
+    notEmailedYet: people.filter((p) => !p.contacted).map((p) => p.email),
+    unconfirmed: [...expected].filter((email) => !observed.has(email.trim().toLowerCase())),
+  };
 }
 
 /** The active role's binding when it is bound to this campaign. */
@@ -2737,9 +3008,7 @@ async function sendCampaign(
   confirmedSenderRequired: boolean,
 ) {
   if (!input.campaign_id && !(await activeRoleId(prisma, context)))
-    throw new Error(
-      "This conversation has no linked role and no campaign_id was given.",
-    );
+    throw new Error("This conversation has no linked role and no campaign_id was given.");
   const campaignId =
     input.campaign_id ??
     (await ensureRoleCampaign(prisma, rest, context, serverId, { timezone: "America/Chicago" }))
@@ -2767,12 +3036,16 @@ async function sendCampaign(
       "Nothing was sent: this campaign has no sending mailbox, so the mail service would hold it.",
     );
   if (!firstEmail(campaign))
-    throw new Error(
-      "This campaign has no email yet; save the email with ensure_role_campaign steps, then activate again",
-    );
+    throw new Error("Nothing was sent: this campaign has no email saved yet.");
   const leads = await allLeads(rest, campaignId);
   const templated = isTemplated(campaign);
   campaign = { ...campaign, sendingToday: await sendingToday(rest, campaign.email_list) };
+  if (context.sendNowRevision) {
+    // A change made while the dialog was open cannot pass the same lock as a sequence edit.
+    const display = activationDisplay(campaign, leads, null, null, undefined, true);
+    if (queuedEmailPreview(campaignId, display).revision !== context.sendNowRevision)
+      throw new Error("The queued emails changed. Review them again before sending.");
+  }
   const plan = planSend(
     campaign,
     leads,
@@ -2790,7 +3063,7 @@ async function sendCampaign(
     await activeRoleId(prisma, context),
     plan.recipients.map((person) => person.email),
   );
-  if (stops.size) throw new Error(outreachStopRefusal(stops));
+  if (stops.size) throw new Error(outreachStopRefusal(stops, true));
   if (input.resend !== true) {
     const elsewhere = await sendingElsewhere(prisma, (id) => rest("GET", `/campaigns/${id}`), {
       spaceId: context.spaceId,
@@ -2800,7 +3073,7 @@ async function sendCampaign(
     });
     if (elsewhere.size)
       throw new Error(
-        `Nothing was sent: ${[...elsewhere].map(([email, name]) => `${email} already gets a first email from ${name}`).join("; ")}, another of this account's campaigns, which is sending or has sent. resend: true emails them again.`,
+        `Nothing was sent: ${[...elsewhere].map(([email, name]) => `${email} already gets a first email from ${name}`).join("; ")}, another of this account's campaigns, which is sending or has sent.`,
       );
   }
   // The approved card showed each lead's saved email: the mail service holds exactly that first.
@@ -2810,13 +3083,11 @@ async function sendCampaign(
       if (person.id && saved && !isDeepStrictEqual(person.saved, saved))
         await rest("PATCH", `/leads/${person.id}`, { custom_variables: saved });
     }
-  // A confirmed send goes out now: hours the recruiter never asked for, or any hours on a
-  // send-now, are widened first. The provider edits only paused campaigns, so a sending one is
-  // paused for it and resumed below.
+  // An ordinary confirmation authorizes sending within the saved provider schedule. Old
+  // bindings did not distinguish a chosen weekday window from the previous default.
   let resume = false;
   const window = nextSendWindow(campaign);
-  const widen =
-    waitsForHours(campaign, bound?.binding) || (plan.send === "now" && window && !window.now);
+  const widen = plan.send === "now" && window && !window.now;
   // A send-now, or starting a campaign for a few people, shortens the gap between emails to a
   // minute so they go out together instead of one every ten minutes. A campaign already sending
   // is not paused just for that: pausing can restart the provider's pickup for everyone queued.
@@ -2853,49 +3124,58 @@ async function sendCampaign(
       sendingToday: campaign.sendingToday,
     };
   }
-  // Inside sending hours a confirmed send is queued, not sent: say until when. What the mail
-  // service says is read after the send started: before it, a draft reports only that it is a
-  // draft, which hid a mailbox that cannot send (audit 11-26). Any hold it reports is the state.
-  const paced = async (count: number) => {
+  const sendingMailbox = Array.isArray(campaign.email_list) ? campaign.email_list : [];
+  const delivery = async (recipients: string[]) => {
+    // Activation/enrollment can send immediately. Read exactly the approved people after the
+    // write; an unavailable receipt cannot undo the write or safely authorize another send.
+    const { people: leads } = await campaignPeople(rest, campaignId, true);
+    const matches = leads.filter((lead) =>
+      recipients.some((email) => sameAddress(email, lead.email)),
+    );
+    const waiting = matches.filter((person) => !person.contacted);
+    const receipt = deliveryReceipt(matches, recipients);
+    const { notEmailedYet: pending, unconfirmed: missing } = receipt;
+    const deliveryState = (remaining: string) =>
+      receipt.emailed.length
+        ? { delivery: "partially_sent", remainingDelivery: remaining }
+        : { delivery: remaining };
+    if (!pending.length)
+      return {
+        ...receipt,
+        ...(missing.length || !matches.length
+          ? deliveryState("unconfirmed")
+          : { delivery: "sent" }),
+      };
+    const later = nextSendWindow(campaign);
+    if (later && !later.now)
+      return {
+        ...receipt,
+        ...deliveryState("scheduled"),
+        firstEmailAt: later.at,
+        state: `The recipients in notEmailedYet are waiting for the sending hours the recruiter chose (${describeSchedule(campaign)}); their first email goes out ${later.local}.`,
+      };
     const held = await sendingHeld(rest, campaignId);
-    const mailbox = (Array.isArray(campaign.email_list) ? campaign.email_list : []).join(", ");
+    const mailbox = sendingMailbox.join(", ");
     return held
       ? {
-          delivery: "held" as const,
+          ...receipt,
+          ...deliveryState("held"),
           mailServiceSays: held,
-          next: `Nobody is emailed and nobody will be yet: the mail service says "${held.message}" for this campaign${mailbox ? ` (it sends from ${mailbox})` : ""}${held.nextOpenAt ? `, and it next opens at ${held.nextOpenAt}` : ""}${MAILBOX_BLOCKED.has(held.status) ? "; that sending mailbox cannot send until it is fixed" : ""}.`,
+          state: `The mail service is holding the recipients in notEmailedYet: "${held.message}"${mailbox ? ` (it sends from ${mailbox})` : ""}${held.nextOpenAt ? `, and it next opens at ${held.nextOpenAt}` : ""}${MAILBOX_BLOCKED.has(held.status) ? "; that sending mailbox cannot send until it is fixed" : ""}.`,
         }
       : {
-          delivery: "on_its_way" as const,
-          next: `Nobody is emailed at this moment: these people are ${queuePace(campaign, count)}. get_campaign with campaign_id ${campaignId} shows who has been emailed; until that time, nobody listed as emailed there means still on its way, not failed.`,
+          ...receipt,
+          ...deliveryState("on_its_way"),
+          state: `The recipients in notEmailedYet are ${queuePace(campaign, pending.length, firstQueued(waiting))}.`,
         };
   };
+  const recipients = plan.recipients.map((person) => person.email);
   if (plan.send === "now") {
     if (resume) await rest("POST", `/campaigns/${campaignId}/activate`);
-    return {
-      sendingNow: true,
-      campaignId,
-      recipients: plan.recipients.map((person) => person.email),
-      ...(await paced(plan.recipients.length)),
-    };
+    return { sendingNow: true, campaignId, recipients, ...(await delivery(recipients)) };
   }
-  const sendingMailbox = Array.isArray(campaign.email_list) ? campaign.email_list : [];
-  // Hours the recruiter asked for: the people wait for them, and the result says until when.
-  const later = nextSendWindow(campaign);
-  const when =
-    later && !later.now
-      ? {
-          delivery: "scheduled" as const,
-          firstEmailAt: later.at,
-          next: `Outside the sending hours the recruiter chose (${describeSchedule(campaign)}): these people are waiting and their first email goes out ${later.local}; send_now sends them now. Not a failure.`,
-        }
-      : {};
   const save = async (binding: RoleBinding) => {
-    if (bound)
-      await prisma.externalEffect.update({
-        where: { id: bound.effect.id },
-        data: { result: binding as unknown as Prisma.InputJsonValue },
-      });
+    if (bound) await saveBinding(prisma, bound.row.id, binding);
   };
   if (plan.send === "enroll") {
     // Adding a lead to a sending campaign sends to that lead; nobody else is touched.
@@ -2931,12 +3211,13 @@ async function sendCampaign(
     } else
       for (const created of (report.created_leads ?? []) as { index: number }[])
         if (plan.recipients[created.index]) sent.push(plan.recipients[created.index]!.email);
+    const receipt = await delivery(sent);
     return {
-      queued: sent.length > 0,
+      queued: receipt.notEmailedYet.length > 0,
       campaignId,
       sendingMailbox,
       recipients: sent,
-      ...(later && !later.now ? when : await paced(sent.length)),
+      ...receipt,
       notCreatedByProvider: plan.recipients
         .filter((person) => !sent.includes(person.email))
         .map((person) => person.email),
@@ -2977,54 +3258,48 @@ async function sendCampaign(
     activated: true,
     campaignId,
     sendingMailbox: Array.isArray(activated.email_list) ? activated.email_list : sendingMailbox,
-    recipients: plan.recipients.map((person) => person.email),
-    ...(later && !later.now ? when : await paced(plan.recipients.length)),
+    recipients,
+    ...(await delivery(recipients)),
   };
 }
 
-/**
- * Who a campaign sends to (up to 100 leads), split into those it has emailed and those still
- * queued, with when the queued people's first email goes out.
- */
-/** A paused campaign emails nobody until it is activated again, which only activate_campaign does. */
-const PAUSED_NEXT =
-  "Paused: nobody still waiting is emailed while it stays paused; anyone not emailed yet did not get it. activate_campaign resumes it.";
-async function leadDelivery(rest: InstantlyRest, campaign: Record<string, unknown>) {
+/** A paused campaign emails nobody until it is activated again. */
+const PAUSED_STATE =
+  "Paused: nobody still waiting is emailed while it stays paused; anyone not emailed yet did not get it.";
+async function leadDelivery(
+  rest: InstantlyRest,
+  campaign: Record<string, unknown>,
+  approved: Iterable<string>,
+) {
   const mailbox = Array.isArray(campaign.email_list) ? campaign.email_list.join(", ") : "";
-  const leads = await rest("POST", "/leads/list", { campaign: String(campaign.id), limit: 100 });
-  const people = (
-    Array.isArray(leads.items) ? (leads.items as Record<string, unknown>[]) : []
-  ).flatMap(asPerson);
+  const { people, complete } = await campaignPeople(rest, String(campaign.id), true);
+  const receipt = deliveryReceipt(people, approved);
   const waiting = people.filter((person) => !person.contacted);
-  const queued = waiting.map((person) => person.email);
+  const queued = receipt.notEmailedYet;
   const window = campaign.status === ACTIVE && queued.length ? nextSendWindow(campaign) : null;
   const status = window?.now ? await sendingHeld(rest, String(campaign.id)) : null;
   const held = status ? { ...status, ...(mailbox ? { mailbox } : {}) } : null;
   return {
-    recipients: people.map((person) => person.email),
-    emailed: people.filter((person) => person.contacted).map((person) => person.email),
-    // When each one went out, so "is it sent and when" is answered from the mail service.
-    emailedAt: Object.fromEntries(
-      people.flatMap((person) => (person.contactedAt ? [[person.email, person.contactedAt]] : [])),
-    ),
-    notEmailedYet: queued,
+    recipients: [...people.map((p) => p.email), ...receipt.unconfirmed],
+    ...receipt,
+    deliveryReadComplete: complete,
     ...(isTemplated(campaign) ? { firstEmails: ownFirstEmails(people) } : {}),
     ...(window ? { firstEmailGoesOut: window.now ? "now" : window.local } : {}),
     ...(held ? { mailServiceSays: held } : {}),
     ...(held
       ? {
-          next: `The people not emailed yet are not being sent right now: the mail service says "${held.message}"${held.mailbox ? ` (it sends from ${held.mailbox})` : ""}${held.nextOpenAt ? `, and it next opens at ${held.nextOpenAt}` : ""}.`,
+          state: `The people not emailed yet are not being sent right now: the mail service says "${held.message}"${held.mailbox ? ` (it sends from ${held.mailbox})` : ""}${held.nextOpenAt ? `, and it next opens at ${held.nextOpenAt}` : ""}.`,
         }
       : window && !window.now
         ? {
-            next: `The people not emailed yet are waiting for the sending hours, not failed; their first email goes out ${window.local}. send_now sends them now.`,
+            state: `The people not emailed yet are waiting for the sending hours, not failed; their first email goes out ${window.local}.`,
           }
         : window
           ? {
-              next: `The people not emailed yet are going out now, not failed: they are ${queuePace(campaign, queued.length, firstQueued(waiting))}.${people.some((person) => person.contacted) ? " pause_campaign holds everyone not emailed yet; those already emailed cannot be taken back." : " None of them has been emailed yet; pause_campaign holds every one of them."}${emailGap(campaign) > FASTEST_GAP ? " send_now sends everyone waiting one a minute instead of one every ten." : ""}`,
+              state: `The people not emailed yet are going out now, not failed: they are ${queuePace(campaign, queued.length, firstQueued(waiting))}.${receipt.emailed.length || receipt.unconfirmed.length || !complete ? "" : " None of them has been emailed yet."}`,
             }
           : campaign.status === PAUSED && queued.length
-            ? { next: PAUSED_NEXT }
+            ? { state: PAUSED_STATE }
             : {}),
   };
 }
@@ -3102,7 +3377,7 @@ async function sentFromAnotherCampaign(
   if (!elsewhere.size) return {};
   return {
     sentFrom: Object.fromEntries(elsewhere),
-    next: `This campaign is an unsent draft, not the send: ${[...elsewhere].map(([email, name]) => `${email} is emailed from "${name}"`).join("; ")}. That campaign (get_campaign) shows whether it went out.`,
+    state: `This campaign is an unsent draft, not the send: ${[...elsewhere].map(([email, name]) => `${email} is emailed from "${name}"`).join("; ")}.`,
   };
 }
 
@@ -3125,9 +3400,9 @@ function draftDelivery(campaign: Record<string, unknown>) {
   return { timezone, hours };
 }
 
-/** The way to change an unsent email this writer cannot edit in place. */
+/** An unsent email this writer cannot edit in place; saving the whole email replaces it. */
 const RESAVE_DRAFT =
-  "This writer cannot edit this unsent email in place; ensure_role_campaign with the whole new email as steps replaces the draft.";
+  "This writer cannot edit this unsent email in place; saving the whole new email as steps replaces the draft.";
 
 function editableDraft(campaign: Record<string, unknown>) {
   const list = campaign.sequences;
@@ -3227,35 +3502,41 @@ async function reserveSequenceEffect(
   };
 }
 
-/** Retain verified readback in the write receipt already being committed; no extra query. */
-function savedSequenceObservation(
+/** A saved draft's verified readback is its role campaigns' observation (the Sequence page's). */
+async function rememberSavedSequence(
+  prisma: PrismaClient,
   context: AdapterContext,
-  serverId: string,
+  owner: { serverId: string; roleId: string },
   observedAt: string,
   campaign: Record<string, unknown>,
 ) {
-  return context.recruitingCampaignSourceRevision === undefined
-    ? {}
-    : {
-        __rakazoSequenceObservation: {
-          version: 1,
-          serverId,
-          sourceRevision: context.recruitingCampaignSourceRevision,
-          observedAt,
-          campaign: {
-            id: String(campaign.id),
-            name: String(campaign.name),
-            status: typeof campaign.status === "number" ? campaign.status : null,
-            eaccount: typeof campaign.eaccount === "string" ? campaign.eaccount : null,
-            stopOnReply:
-              typeof campaign.stopOnReply === "boolean"
-                ? campaign.stopOnReply
-                : typeof campaign.stop_on_reply === "boolean"
-                  ? campaign.stop_on_reply
-                  : null,
-          },
-        },
-      };
+  if (context.recruitingCampaignSourceRevision === undefined) return;
+  await rememberDraftObservation(
+    prisma,
+    {
+      spaceId: context.spaceId,
+      userId: context.userId,
+      roleId: owner.roleId,
+      mcpServerId: owner.serverId,
+    },
+    {
+      version: 1,
+      sourceRevision: context.recruitingCampaignSourceRevision,
+      observedAt,
+      campaign: {
+        id: String(campaign.id),
+        name: String(campaign.name),
+        status: typeof campaign.status === "number" ? campaign.status : null,
+        eaccount: typeof campaign.eaccount === "string" ? campaign.eaccount : null,
+        stopOnReply:
+          typeof campaign.stopOnReply === "boolean"
+            ? campaign.stopOnReply
+            : typeof campaign.stop_on_reply === "boolean"
+              ? campaign.stop_on_reply
+              : null,
+      },
+    },
+  );
 }
 
 /** No network call runs under a database lock. Unknown delivery consumes the nonce. */
@@ -3295,40 +3576,27 @@ async function createAssociatedDraft(
       leads: {},
       created: true,
     };
-    const associationKey = `${bindingKey(serverId, roleId)}:campaign:${id}`;
+    const associationKey = roleSequenceKey(serverId, roleId, id);
     // Commit the returned id and role association together; no provider I/O runs in this transaction.
     await prisma.$transaction(async (tx) => {
       await tx.externalEffect.updateMany({
         where: { idempotencyKey: key },
         data: { status: "created", result: { campaignId: id! } },
       });
-      await tx.externalEffect.upsert({
-        where: { idempotencyKey: associationKey },
-        create: {
-          spaceId: context.spaceId,
-          runId: context.runId!,
-          kind: "instantly_role_campaign",
-          idempotencyKey: associationKey,
-          status: "completed",
-          request: { roleId, serverId },
-          result: binding,
-        },
-        update: {},
-      });
+      const owner = {
+        spaceId: context.spaceId,
+        userId: context.userId,
+        roleId,
+        mcpServerId: serverId,
+        runId: context.runId ?? null,
+      };
+      await createRoleCampaign(tx, { ...owner, key: associationKey, link: "sequence" }, binding);
       if (operation === "create")
-        await tx.externalEffect.upsert({
-          where: { idempotencyKey: bindingKey(serverId, roleId) },
-          create: {
-            spaceId: context.spaceId,
-            runId: context.runId!,
-            kind: "instantly_role_campaign",
-            idempotencyKey: bindingKey(serverId, roleId),
-            status: "completed",
-            request: { roleId, serverId },
-            result: binding,
-          },
-          update: {},
-        });
+        await createRoleCampaign(
+          tx,
+          { ...owner, key: bindingKey(serverId, roleId), link: "own" },
+          binding,
+        );
     });
     // Receipt and exact role association survive revocation after the provider accepted creation.
     await context.reauthorize?.();
@@ -3338,15 +3606,10 @@ async function createAssociatedDraft(
     if (saved.status !== DRAFT || !Array.isArray(people.items) || people.items.length !== 0)
       throw new Error("The saved draft could not be verified. Reopen the sequence to review it.");
     requireSavedConfiguration(saved, expected);
+    await rememberSavedSequence(prisma, context, { serverId, roleId }, observedAt, saved);
     await prisma.externalEffect.updateMany({
       where: { idempotencyKey: key },
-      data: {
-        status: "completed",
-        result: {
-          campaignId: id,
-          ...savedSequenceObservation(context, serverId, observedAt, saved),
-        },
-      },
+      data: { status: "completed", result: { campaignId: id } },
     });
     return roleDraft(
       prisma,
@@ -3411,40 +3674,33 @@ async function roleDraft(
   );
   for (const sender of await confirmedSendingMailboxes(prisma, context))
     if (!mailboxes.includes(sender.email)) mailboxes.push(sender.email);
-  const associations = await prisma.externalEffect.findMany({
+  const drafts = await prisma.externalEffect.findMany({
     where: {
       spaceId: context.spaceId,
       run: { userId: context.userId },
-      OR: [
-        {
-          kind: "instantly_role_campaign",
-          status: "completed",
-          AND: [
-            { request: { path: ["roleId"], equals: role.id } },
-            { request: { path: ["serverId"], equals: serverId } },
-          ],
-        },
-        {
-          kind: "instantly_sequence_draft",
-          status: { in: ["executing", "unknown"] },
-          idempotencyKey: { startsWith: `instantly-sequence-draft:${serverId}:${role.id}:` },
-        },
-      ],
+      kind: "instantly_sequence_draft",
+      status: { in: ["executing", "unknown"] },
+      idempotencyKey: { startsWith: `instantly-sequence-draft:${serverId}:${role.id}:` },
     },
-    select: { result: true, kind: true, status: true, idempotencyKey: true },
+    select: { idempotencyKey: true },
+  });
+  const unconfirmedDrafts = drafts.filter(
+    (effect) => effect.idempotencyKey !== verifiedReceipt,
+  ).length;
+  const bound = await prisma.recruitingRoleCampaign.findMany({
+    where: {
+      spaceId: context.spaceId,
+      userId: context.userId,
+      roleId: role.id,
+      mcpServerId: serverId,
+    },
+    select: { campaignId: true, campaignName: true },
     orderBy: { createdAt: "desc" },
   });
-  const unconfirmedDrafts = associations.filter(
-    (effect) =>
-      effect.kind === "instantly_sequence_draft" &&
-      ["executing", "unknown"].includes(effect.status) &&
-      effect.idempotencyKey !== verifiedReceipt,
-  ).length;
   const campaigns = [
     ...new Map(
-      associations.flatMap((effect) => {
-        const binding = effect.result as Partial<RoleBinding> | null;
-        return typeof binding?.campaignId === "string" && typeof binding.campaignName === "string"
+      bound.flatMap((binding) => {
+        return typeof binding.campaignName === "string"
           ? [
               [
                 binding.campaignId,
@@ -3521,7 +3777,7 @@ async function roleDraft(
     },
     // Deny play 11-21: a per-person draft read as not editable, so a new subject was put on the
     // role's title and the recruiter was told the email's subject cannot change.
-    ...(campaign.status === DRAFT && !editableDraft(campaign) ? { next: RESAVE_DRAFT } : {}),
+    ...(campaign.status === DRAFT && !editableDraft(campaign) ? { state: RESAVE_DRAFT } : {}),
   };
 }
 
@@ -3534,15 +3790,11 @@ export async function runInstantlyWrite(
   args: unknown,
   /** Set on the shared account: the campaigns and senders this connection owns. */
   owned?: OwnedInstantly,
+  afterSenderSetup?: () => void,
 ): Promise<unknown> {
-  // On the shared account a role's campaign comes only from ensure_role_campaign; outside a role,
-  // create_campaign makes this account's own campaign for an email to someone the recruiter names.
-  const direct =
-    owned && toolName === "native_instantly_create_campaign"
-      ? !(await activeRoleId(prisma, context))
-      : false;
-  if (owned && toolName === "native_instantly_create_campaign" && !direct)
-    throw new Error("Not created: in a role conversation the role's campaign comes only from ensure_role_campaign");
+  // On the shared account a role's campaign comes only from ensure_role_campaign.
+  if (owned && toolName === "native_instantly_create_campaign")
+    throw new Error("Not created: a role's campaign comes only from ensure_role_campaign");
   // Mailboxes the owner assigned become this account's on its first mail call of any kind, so a
   // reply in a thread one of them already holds works as well as a new send.
   if (owned && toolName !== "native_instantly_ensure_sender") {
@@ -3554,12 +3806,12 @@ export async function runInstantlyWrite(
     owned &&
     !owned.mailboxes.size &&
     (toolName === "native_instantly_ensure_role_campaign" ||
-      toolName === "native_instantly_add_shortlist_leads" ||
-      direct)
+      toolName === "native_instantly_add_shortlist_leads")
   ) {
     const adopted = await adoptLegacySender(prisma, accountRest, context, serverId);
     if (adopted) owned = { ...owned, mailboxes: new Set([mailboxKey(adopted)]) };
   }
+  afterSenderSetup?.();
   const rest = owned ? ownedInstantlyRest(accountRest, owned) : accountRest;
   switch (toolName) {
     case "native_instantly_ensure_sender":
@@ -3683,17 +3935,17 @@ export async function runInstantlyWrite(
         await context.reauthorize?.();
         const observedAt = new Date().toISOString();
         const output = await roleDraft(prisma, rest, context, serverId, input, expected, effectKey);
+        if (output.campaign)
+          await rememberSavedSequence(
+            prisma,
+            context,
+            { serverId, roleId: role.id },
+            observedAt,
+            output.campaign,
+          );
         await prisma.externalEffect.updateMany({
           where: { idempotencyKey: effectKey },
-          data: {
-            status: "completed",
-            result: {
-              campaignId: input.campaign_id,
-              ...(output.campaign
-                ? savedSequenceObservation(context, serverId, observedAt, output.campaign)
-                : {}),
-            },
-          },
+          data: { status: "completed", result: { campaignId: input.campaign_id } },
         });
         await context.reauthorize?.();
         return output;
@@ -3707,39 +3959,9 @@ export async function runInstantlyWrite(
     }
     case "native_instantly_create_campaign": {
       const input = CreateCampaignInput.parse(args);
-      if (!direct) {
-        const campaign = await createCampaign(rest, input);
-        await bindCreatedCampaign(prisma, context, serverId, campaign, input.eaccount);
-        return campaign;
-      }
-      if (!context.runId) throw new IsolationError("A run is required to create a campaign");
-      // An email to someone the recruiter names goes out when they confirm it, not next weekday.
-      const campaign = await createCampaign(rest, {
-        ...input,
-        send_hours: input.send_hours ?? "any_time",
-      });
-      if (typeof campaign.id !== "string") throw new Error("Instantly returned no campaign id");
-      await prisma.externalEffect.create({
-        data: {
-          spaceId: context.spaceId,
-          runId: context.runId,
-          kind: "instantly_role_campaign",
-          idempotencyKey: `instantly-direct-campaign:${serverId}:${campaign.id}`,
-          status: "completed",
-          request: { serverId, direct: true },
-          result: {
-            campaignId: campaign.id,
-            campaignName: String(campaign.name ?? input.name),
-            eaccount: input.eaccount,
-            leads: {},
-          },
-        },
-      });
-      if (input.steps) await requireSavedEmail(rest, campaign.id);
-      return {
-        ...campaign,
-        next: "Draft campaign with no leads; nothing was sent.",
-      };
+      const campaign = await createCampaign(rest, input);
+      await bindCreatedCampaign(prisma, context, serverId, campaign, input.eaccount);
+      return campaign;
     }
     case "native_instantly_add_leads": {
       const input = AddLeadsInput.parse(args);
@@ -3779,7 +4001,8 @@ export async function runInstantlyWrite(
       const mailbox = typeof senders[0] === "string" ? senders[0] : binding?.binding.eaccount;
       const senderState =
         owned && mailbox ? await sendingMailboxState(accountRest, mailbox) : undefined;
-      const delivery = await leadDelivery(rest, campaign);
+      const approved = owned ? await confirmedRecipients(prisma, context, String(campaign.id)) : [];
+      const delivery = await leadDelivery(rest, campaign, approved);
       return {
         id: campaign.id,
         observedAt,
@@ -3797,6 +4020,7 @@ export async function runInstantlyWrite(
           : {}),
         ...(await sentFromAnotherCampaign(prisma, rest, context, serverId, campaign, delivery)),
         campaign_schedule: campaign.campaign_schedule,
+        sendSchedule: describeSchedule(campaign),
         sequences: isTemplated(campaign)
           ? ownEmailSequences(campaign.sequences)
           : campaign.sequences,
@@ -3809,6 +4033,21 @@ export async function runInstantlyWrite(
       // while the card waited went out 0.25 s later in place of the one the card showed).
       const input = ActivateCampaignInput.parse(args);
       const lock = roleLock(context, serverId, (await activeRoleId(prisma, context)) ?? "");
+      if (owned?.enableReplyPush) {
+        // Subscription registration takes its own cross-process lock. Complete it before reserving a send lock.
+        const campaignId =
+          input.campaign_id ??
+          (
+            await oneAtATime(prisma, lock, () =>
+              ensureRoleCampaign(prisma, rest, context, serverId, { timezone: "America/Chicago" }),
+            )
+          ).campaignId;
+        if (!campaignId) throw new Error("Choose a campaign for this role before sending.");
+        // Verify ownership with the same scoped read used by the actual send before registering any callback.
+        await rest("GET", `/campaigns/${campaignId}`);
+        await owned.enableReplyPush(campaignId);
+        input.campaign_id = campaignId;
+      }
       // Sends of different roles one at a time too, so each sees what the other already sent.
       return oneAtATime(prisma, [lock, ["instantly-send", context.spaceId, serverId]], () =>
         activateCampaign(prisma, rest, context, serverId, input, Boolean(owned)),
@@ -3816,11 +4055,16 @@ export async function runInstantlyWrite(
     }
     case "native_instantly_pause_campaign": {
       const input = PauseCampaignInput.parse(args);
-      if (input.email)
-        return stopContact(prisma, rest, context, serverId, { ...input, email: input.email });
+      const { email } = input;
+      if (email)
+        return oneAtATime(
+          prisma,
+          [candidateMailDispatchLock(context), ["instantly-send", context.spaceId, serverId]],
+          () => stopContact(prisma, rest, context, serverId, { ...input, email }, owned?.campaigns),
+        );
       return {
         ...(await rest("POST", `/campaigns/${input.campaign_id}/pause`)),
-        next: PAUSED_NEXT,
+        state: PAUSED_STATE,
       };
     }
     case "native_instantly_get_email": {
@@ -3890,7 +4134,7 @@ export async function runInstantlyWrite(
           roleId &&
           (await savedRoleEmail(prisma, context, `${bindingKey(serverId, roleId)}:email`));
         if (!steps) throw error;
-        return { campaign: null, savedEmail: steps, hasEmail: true, sending: NO_MAILBOX };
+        return { campaign: null, savedEmail: steps, hasEmail: true, sending: error.message };
       });
     }
     case "native_instantly_add_shortlist_leads": {

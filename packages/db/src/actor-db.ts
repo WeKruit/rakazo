@@ -8,14 +8,31 @@ type Identity = Pick<Actor, "userId" | "spaceId">;
 type Adapter = Awaited<ReturnType<PrismaPg["connect"]>>;
 type Query = Parameters<Adapter["queryRaw"]>[0];
 type Transaction = Awaited<ReturnType<Adapter["startTransaction"]>>;
-export const actorPreferenceRlsTables = [
-  "ai_data_consents",
-  "action_auto_review_preferences",
-  "notification_preferences",
-  "space_backup_models",
+export const actorPreferenceRlsTables = ["ai_data_consents", "notification_preferences"] as const;
+/** A user's own rows in any Space they belong to (credentials and devices follow the person). */
+export const actorUserRlsTables = [
+  "secrets",
+  "user_model_credentials",
+  "user_voice_credentials",
+  "push_tokens",
+  "sending_mailbox_assignments",
+] as const;
+/** Rows every member of the active Space shares, with the team computer's children. */
+export const actorSpaceRlsTables = [
+  "action_approval_rules",
+  "agent_secrets",
+  "bot_deletions",
+  "computers",
+  "computer_updates",
+  "computer_execution_leases",
+  "boards",
+  "tickets",
+  "ticket_comments",
 ] as const;
 export const actorRlsTables = [
   ...actorPreferenceRlsTables,
+  ...actorUserRlsTables,
+  ...actorSpaceRlsTables,
   "artifacts",
   "messages",
   "recruiting_roles",
@@ -23,7 +40,6 @@ export const actorRlsTables = [
   "recruiting_candidates",
   "recruiting_calibration_rounds",
   "threads",
-  "tasks",
   "runs",
   "external_effects",
   "events",
@@ -40,17 +56,53 @@ export const actorRlsTables = [
   "recruiting_contact_tags",
   "recruiting_inbox_initializations",
   "recruiting_inbox_cursors",
-  "recruiting_overview_snapshots",
   "recruiting_inbox_messages",
   "recruiting_inbox_index_progress",
-  "recruiting_research_tasks",
   "recruiting_assessments",
   "recruiting_candidate_pages",
   "recruiting_candidate_occurrences",
-  "recruiting_research_actions",
   "recruiting_crm_imports",
   "recruiting_replies",
   "recruiting_crm_role_contacts",
+  "agent_skills",
+  "bot_mcp_servers",
+  "bot_secrets",
+  "bot_sections",
+  "bots",
+  "capability_installs",
+  "chat_groups",
+  "connections",
+  "conversation_sessions",
+  "mcp_oauth_sessions",
+  "mcp_servers",
+  "memory_documents",
+  "model_oauth_sessions",
+  "recruiting_crm_sync_passes",
+  "routines",
+  "scratchpad_items",
+  "space_model_preferences",
+  "space_voice_preferences",
+  "taught_skills",
+  "usage_records",
+  "session_entries",
+  "session_inputs",
+  "session_list_elements",
+  "session_usage",
+  "session_values",
+  "memory_revisions",
+  "message_embeddings",
+  "chat_group_members",
+  "recruiting_role_campaigns",
+  "recruiting_sending_mailboxes",
+  "child_jobs",
+  "cloud_agents",
+  "external_conversations",
+  "external_messages",
+  "messaging_identities",
+  "messaging_link_codes",
+  "messaging_channels",
+  "messaging_channel_members",
+  "messaging_outbound",
 ] as const;
 const protectedSqlNames = actorRlsTables.map((name) => `'${name}'`).join(", ");
 const identity = new AsyncLocalStorage<Readonly<Identity>>();
@@ -118,7 +170,7 @@ export function createActorDb(connectionString: string, options: DbClientOptions
       const role = await inner.queryRaw(
         sql(`SELECT r.rolsuper, r.rolbypassrls,
         EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
-          WHERE n.nspname='public' AND c.relname IN (${protectedSqlNames}, 'home_authority_tombstones', 'home_authority_cutover', 'session_admission_generations', 'session_admissions', 'session_admission_connections', 'session_admission_budget')
+          WHERE n.nspname='public' AND c.relname IN (${protectedSqlNames}, 'home_authority_tombstones', 'home_authority_cutover')
           AND pg_has_role(current_user, c.relowner, 'MEMBER'))
         OR EXISTS (SELECT 1 FROM pg_roles privileged WHERE (privileged.rolsuper OR privileged.rolbypassrls)
           AND pg_has_role(current_user, privileged.oid, 'MEMBER'))
@@ -136,7 +188,8 @@ export function createActorDb(connectionString: string, options: DbClientOptions
           WHERE fn.nspname='public' AND f.proname='rakazo_actor_member' AND f.pronargs=0
           AND NOT f.prosecdef AND f.provolatile='s' AND f.proconfig @> ARRAY['search_path=pg_catalog'])
         AND EXISTS (SELECT 1 FROM pg_policy p WHERE p.polrelid=c.oid AND p.polname='rakazo_actor_isolation')
-        AND NOT EXISTS (SELECT 1 FROM pg_policy p WHERE p.polrelid=c.oid AND p.polpermissive AND p.polname<>'rakazo_actor_isolation')`),
+        AND NOT EXISTS (SELECT 1 FROM pg_policy p WHERE p.polrelid=c.oid AND p.polpermissive AND p.polname<>'rakazo_actor_isolation'
+          AND NOT (p.polname='rakazo_actor_share' AND p.polcmd='r'))`),
       );
       if (policies.rows[0]?.[0] !== actorRlsTables.length) {
         await inner.dispose();
@@ -145,10 +198,10 @@ export function createActorDb(connectionString: string, options: DbClientOptions
       const internal = await inner.queryRaw(
         sql(`SELECT count(*)::int FROM pg_class c
         JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public'
-        AND c.relname IN ('home_authority_tombstones', 'home_authority_cutover', 'session_admission_generations', 'session_admissions', 'session_admission_connections', 'session_admission_budget') AND c.relrowsecurity
+        AND c.relname IN ('home_authority_tombstones', 'home_authority_cutover') AND c.relrowsecurity
         AND NOT EXISTS (SELECT 1 FROM pg_policy p WHERE p.polrelid=c.oid)`),
       );
-      if (internal.rows[0]?.[0] !== 6) {
+      if (internal.rows[0]?.[0] !== 2) {
         await inner.dispose();
         throw new Error("Protected database requires system-only home authority metadata");
       }

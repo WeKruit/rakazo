@@ -350,17 +350,6 @@ suite("stored global Inbox projection", () => {
     }
   });
   it("backfills bounded import receipts and applies the latest exact correction across pages", async () => {
-    await prisma.task.create({
-      data: {
-        id: roleId,
-        userId: actor.userId,
-        spaceId: actor.spaceId,
-        threadId: roleId,
-        botId: roleId,
-        prompt: "Synthetic",
-        status: "completed",
-      },
-    });
     await prisma.run.create({
       data: {
         id: roleId,
@@ -368,7 +357,6 @@ suite("stored global Inbox projection", () => {
         spaceId: actor.spaceId,
         threadId: roleId,
         botId: roleId,
-        taskId: roleId,
         status: "completed",
         trigger: "tool_background",
         initialRecruitingRoleRevisionId: roleId,
@@ -462,12 +450,15 @@ suite("stored global Inbox projection", () => {
         rowCount: 1,
       },
     });
+    // The first grade a search gave the person is kept on their role row (P2).
     await prisma.recruitingCandidate.create({
       data: {
         roleId,
         candidateKey,
         shortlisted: true,
         shortlistedAt: new Date("2026-10-07T00:00:00Z"),
+        grade: "Strong",
+        gradedPageId: effectId,
       },
     });
     await prisma.recruitingCandidateOccurrence.create({
@@ -555,58 +546,7 @@ suite("stored global Inbox projection", () => {
     expect(JSON.stringify(page)).not.toContain("PRIVATE FOREIGN PROFILE");
     expect((await read({ query: "Subject exact-profile" }, actors[1]!)).items).toEqual([]);
   });
-  it("refreshes cached persona grades against current role revision and later Reviewer evidence", async () => {
-    const candidateKey = "linkedin:/in/synthetic-inbox-profile";
-    const original = (await read({ query: "Subject exact-profile" })).items[0]!.person!;
-    expect(original.sourced?.ranking).toMatchObject({ grade: "Strong", state: "current" });
-    await projectRecruitingInboxMessages(prisma, actor, {
-      roleId,
-      emails: [message("cached-profile", { candidateKey })],
-      people: [original],
-      observedAt: new Date("2026-10-10T00:00:00Z"),
-    });
-    const effectId = `new-reviewer-${suffix}`;
-    await prisma.externalEffect.create({
-      data: {
-        id: effectId,
-        spaceId: actor.spaceId,
-        runId: roleId,
-        kind: "recruiting_research",
-        status: "completed",
-        idempotencyKey: effectId,
-        request: { operation: "save_grades" },
-      },
-    });
-    await prisma.recruitingCandidatePage.create({
-      data: {
-        effectId,
-        roleId,
-        roleRevisionId: roleId,
-        artifactId: `candidate-artifact-${suffix}`,
-        artifactHash: "b".repeat(64),
-        observedAt: new Date("2026-10-11T00:00:00Z"),
-        rowCount: 1,
-      },
-    });
-    await prisma.recruitingCandidateOccurrence.create({
-      data: {
-        pageId: effectId,
-        rowIndex: 0,
-        roleId,
-        candidateKey,
-        issues: [],
-        matchFields: { match_tier: "Partial", match_score: 55 },
-      },
-    });
-    expect(
-      (await read({ query: "Subject cached-profile" })).items[0]?.person?.sourced?.ranking,
-    ).toMatchObject({
-      grade: "Partial",
-      score: 55,
-      state: "current",
-      roleRevisionId: roleId,
-      sourceEffectId: effectId,
-    });
+  it("keeps a person's first grade after the role's requirements change", async () => {
     const revision = `${roleId}-revision-2`;
     await prisma.recruitingRoleRevision.create({
       data: {
@@ -624,9 +564,10 @@ suite("stored global Inbox projection", () => {
       data: { currentRevisionId: revision, revision: 2 },
     });
     expect(
-      (await read({ query: "Subject cached-profile" })).items[0]?.person?.sourced?.ranking,
-    ).toMatchObject({ grade: "Partial", state: "current", roleRevisionId: roleId });
+      (await read({ query: "Subject exact-profile" })).items[0]?.person?.sourced?.ranking,
+    ).toMatchObject({ grade: "Strong", state: "current", roleRevisionId: roleId });
   });
+
   it("indexes 24,000 saved messages off-request while reads remain read-only and page immediately", async () => {
     const before = await prisma.recruitingInboxMessage.count({
       where: { userId: actor.userId, spaceId: actor.spaceId },

@@ -8,25 +8,7 @@ import {
   ATTACHMENT_MAX_COUNT,
 } from "./attachments.js";
 import {
-  BoardEventSchema,
-  BoardSchema,
-  CommentTicketInput,
-  CreateTicketInput,
-  GetTicketInput,
-  ListTicketsInput,
-  ListTicketsOutput,
-  MoveTicketInput,
-  RenameBoardInput,
-  TicketCommentSchema,
-  TicketSchema,
-  UpdateTicketInput,
-} from "./board.js";
-import { BotSecretMetadata, BotSecretPutInput, StoredBotSecretName } from "./bot-secrets.js";
-import {
   ActionApprovalRuleSchema,
-  ActionAutoReviewSettingsSchema,
-  AgentSecretInputSchema,
-  AgentSecretSchema,
   AgentSkillCatalogEntrySchema,
   AgentSkillSchema,
   AppBootstrapSchema,
@@ -53,7 +35,6 @@ import {
   DeploymentSettingsSchema,
   EffortModeSchema,
   ExportManifestSchema,
-  ExternalConversationPolicySchema,
   GroupDetailSchema,
   GroupSchema,
   IntegrationCatalogResultSchema,
@@ -62,14 +43,8 @@ import {
   McpServerSchema,
   MemoryDocumentSchema,
   MemoryRevisionSchema,
-  MemoryScopeSchema,
   MeSchema,
-  MessagingAgentConnectionSchema,
-  MessagingChannelMembershipSchema,
-  MessagingLinkedIdentitySchema,
   MessagingStatusSchema,
-  ModelBackupChoiceSchema,
-  ModelBackupListSchema,
   ModelCatalogEntrySchema,
   ModelConnectInputSchema,
   ModelCredentialSchema,
@@ -85,7 +60,6 @@ import {
   ServerUpdateStatusSchema,
   SharedRoutineSchema,
   SkillPlaybookSchema,
-  SpaceMemoryConfigSchema,
   SpaceNavigationSchema,
   SpaceSchema,
   TaughtSkillSchema,
@@ -96,7 +70,6 @@ import {
   ThreadSnapshotSchema,
   UpdateAgentSkillInput,
   UpdateBotInput,
-  UpdateExternalConversationPolicyInput,
   UpdateGroupInput,
   UpdateRoutineInput,
   UsageCostsSchema,
@@ -160,14 +133,13 @@ import {
   RecruitingProfileActivityOutput,
   RecruitingProfileViewSchema,
   RecruitingReminderSchema,
-  RecruitingResearchActionSchema,
   RecruitingResearchSavedObservationSchema,
-  RecruitingResearchTaskSchema,
   RecruitingRoleCampaignSchema,
   RecruitingRoleCandidatesInputFields,
   RecruitingRoleCandidatesOutputSchema,
   RecruitingRoleRevisionSchema,
   RecruitingRoleSchema,
+  RestorePreviousRecruitingCriteriaInput,
   ReviseRecruitingRoleInput,
   SetRecruitingCandidateShortlistInput,
   SetRecruitingCandidateShortlistOutput,
@@ -209,6 +181,8 @@ import {
   RecruitingSchedulingSlotSchema,
 } from "./recruiting-scheduling.js";
 import {
+  CandidateContactInputSchema,
+  CandidateContactOutputSchema,
   RecruitingSequenceInputSchema,
   RecruitingSequenceOutputSchema,
 } from "./recruiting-sequences.js";
@@ -286,7 +260,6 @@ const threadSendInput = threadTarget
     /** The sender's interface language, so replies can name controls as the screen shows them. */
     uiLocale: UiLocaleTag.optional(),
     artifactIds: z.array(Id).max(ATTACHMENT_MAX_COUNT).optional(),
-    addressing: z.enum(["coordinator", "mentions"]).optional(),
     /** Steer the current reply, or wait until it has finished speaking. */
     queueMode: z.enum(["steer", "follow_up"]).optional(),
     /** Bare bot ids (legacy) or typed mention chips from the composer. */
@@ -299,24 +272,8 @@ const threadSendInput = threadTarget
     replyToMessageId: Id.optional(),
     replyQuote: z.string().trim().min(1).max(REPLY_QUOTE_MAX_LENGTH).optional(),
     clientNonce: z.string().min(1).max(200).optional(),
-    /** Interject: interrupt the bot's live reply with this message instead of waiting for it. */
-    interrupt: z.boolean().optional(),
   })
   .superRefine((input, ctx) => {
-    if (input.queueMode === "follow_up" && input.interrupt) {
-      ctx.addIssue({
-        code: "custom",
-        message: "A follow-up cannot interrupt the current reply",
-        path: ["interrupt"],
-      });
-    }
-    if (input.addressing && !input.groupId) {
-      ctx.addIssue({
-        code: "custom",
-        message: "Addressing mode requires a group",
-        path: ["addressing"],
-      });
-    }
     const text = input.text?.trim() ?? "";
     const artifactIds = input.artifactIds ?? [];
     if (!text && artifactIds.length === 0) {
@@ -341,9 +298,22 @@ export const SIDEBAR_PREVIEW_MAX_LENGTH = 120;
 /** One sidebar frame: a bot's busy state, unread flag and redacted preview as of `updatedAt`. */
 export const SidebarBotStateSchema = z.object({
   botId: Id.optional(),
+  /** A role's conversation; its frame carries `working` and `needsInput` instead of `status`. */
+  groupId: Id.optional(),
+  /** The bot's or role's current name; a rename (such as a new role's saved title) shows at once. */
+  name: z.string().optional(),
   status: z.enum(["idle", "queued", "running", "waiting"]).optional(),
+  /** The bot's last failed run, for the sidebar's error mark; null when the last run did not fail. */
+  runErrorId: Id.nullable().optional(),
+  working: z.boolean().optional(),
+  needsInput: z.boolean().optional(),
   unread: z.boolean().optional(),
   preview: z.string().max(SIDEBAR_PREVIEW_MAX_LENGTH).optional(),
+  /** A role's people shown (P5's one count) and whether its people search runs. */
+  shown: z.number().int().nonnegative().optional(),
+  searching: z.boolean().optional(),
+  /** Recruiting rows changed; `roleId` names the role, null for account-wide rows (mail, CRM). */
+  recruiting: z.object({ roleId: Id.nullable() }).optional(),
   updatedAt: IsoDate,
 });
 export type SidebarBotState = z.infer<typeof SidebarBotStateSchema>;
@@ -377,10 +347,12 @@ export const appContract = {
       .input(z.object({ offset: z.number().int().min(0).max(1000000).optional() }).optional())
       .output(SpaceNavigationSchema),
     /**
-     * Sidebar live state for the caller's own bots in the current space. Opens with every bot's
-     * current state (durable rows, not replayed events), then one frame per change; a frame
-     * without `botId` is a liveness heartbeat. A `botId` the client does not know means the
-     * roster changed: refetch `spaces.list`.
+     * The account's one live stream in the current space. Opens with every bot's and role's
+     * current state (durable rows, not replayed events), then one frame per change: a bot or
+     * role frame, or a recruiting data change. A frame with none of `botId`, `groupId` and
+     * `recruiting` is a liveness heartbeat. An id the client does not know means the roster
+     * changed: refetch `spaces.list`. Each (re)connect starts with the full state, so a client
+     * that was away misses nothing.
      */
     subscribe: oc
       .input(z.object({ since: IsoDate.optional() }))
@@ -477,8 +449,6 @@ export const appContract = {
     credentials: oc
       .input(z.object(listPageFields).nullish())
       .output(z.array(ModelCredentialSchema)),
-    backups: oc.input(z.object(listPageFields).nullish()).output(z.array(ModelBackupChoiceSchema)),
-    setBackups: oc.input(ModelBackupListSchema).output(z.object({ ok: z.literal(true) })),
     connect: oc.input(ModelConnectInputSchema).output(ModelCredentialSchema),
     probeOpenAiCompatible: oc
       .input(
@@ -604,6 +574,7 @@ export const appContract = {
           mailReplyFor: MailReplyMessageFilterSchema.optional(),
           includePeerRuns: z.boolean().optional(),
           includePeerReceipts: z.boolean().optional(),
+          includeReplySources: z.boolean().optional(),
           around: z
             .object({
               messageId: Id.optional(),
@@ -618,8 +589,8 @@ export const appContract = {
       .output(eventIterator(ProductEventSchema)),
     send: oc.input(threadSendInput).output(
       z.object({
-        taskId: Id,
-        runId: Id,
+        /** Null when the message went to the agent's session: its run starts when the lane takes it. */
+        runId: Id.nullable(),
         seq: z.number().int(),
         runIds: z.array(Id).optional(),
       }),
@@ -701,6 +672,8 @@ export const appContract = {
           recruitingFeedback: RecruitingCandidateFeedbackSelectionSchema.optional(),
           crmRoleReference: RecruitingCrmRoleReferenceSchema.optional(),
           recruitingContext: RecruitingChatContextSchema.optional(),
+          /** Sent with the New role form: the recruiter asked to open this as a new role. */
+          newRole: z.literal(true).optional(),
           mentions: z.array(Id).max(64).optional(),
           /** Carries the call id, so a turn taken mid-run stays in the call's card. */
           clientNonce: z.string().min(1).max(200).optional(),
@@ -814,6 +787,9 @@ export const appContract = {
     sequenceDraft: oc
       .input(threadTarget.safeExtend({ command: RecruitingSequenceInputSchema }))
       .output(RecruitingSequenceOutputSchema),
+    candidateContact: oc
+      .input(threadTarget.safeExtend({ command: CandidateContactInputSchema }))
+      .output(CandidateContactOutputSchema),
     accountView: oc
       .input(RecruitingAccountViewInputSchema)
       .output(RecruitingAccountViewOutputSchema),
@@ -907,8 +883,6 @@ export const appContract = {
             .nullable(),
           data: z
             .strictObject({
-              tasks: z.array(RecruitingResearchTaskSchema).max(200),
-              actions: z.array(RecruitingResearchActionSchema).max(200),
               observations: z.array(RecruitingResearchSavedObservationSchema).max(200),
             })
             .nullable(),
@@ -984,7 +958,6 @@ export const appContract = {
           roleId: RecruitingId,
           expectedRevision: z.number().int().min(1),
           archived: z.boolean(),
-          force: z.boolean().optional(),
         }),
       )
       .output(recruitingWorkspace),
@@ -1005,12 +978,13 @@ export const appContract = {
         .output(z.strictObject({ ok: z.literal(true) })),
     },
     editCriteria: oc.input(EditRecruitingCriteriaInput).output(recruitingWorkspace),
+    restorePreviousCriteria: oc
+      .input(RestorePreviousRecruitingCriteriaInput)
+      .output(recruitingWorkspace),
     listResearch: oc
       .input(z.strictObject({ roleId: RecruitingId }).safeExtend(listPageFields))
       .output(
         z.strictObject({
-          tasks: z.array(RecruitingResearchTaskSchema),
-          actions: z.array(RecruitingResearchActionSchema),
           observations: z.array(RecruitingResearchSavedObservationSchema),
         }),
       ),
@@ -1036,21 +1010,6 @@ export const appContract = {
       .input(z.object({ documentId: Id }).safeExtend(listPageFields))
       .output(z.array(MemoryRevisionSchema)),
     exportMarkdown: oc.input(z.object({ botId: Id.optional() })).output(z.string()),
-    providerConfig: oc.output(SpaceMemoryConfigSchema.nullable()),
-    connectProvider: oc
-      .input(
-        z.object({
-          provider: z.string().min(1),
-          settings: z.record(z.string(), z.string()),
-          credentials: z.record(z.string(), z.string()),
-          defaultMemoryScope: MemoryScopeSchema.default("isolated"),
-        }),
-      )
-      .output(SpaceMemoryConfigSchema),
-    setDefaultScope: oc
-      .input(z.object({ defaultMemoryScope: MemoryScopeSchema }))
-      .output(SpaceMemoryConfigSchema),
-    disconnectProvider: oc.output(z.object({ ok: z.literal(true) })),
   },
   routines: {
     list: oc
@@ -1081,7 +1040,7 @@ export const appContract = {
           clientNonce: z.string().min(1).max(200).optional(),
         }),
       )
-      .output(z.object({ runId: Id })),
+      .output(z.object({ ok: z.literal(true) })),
   },
   scratchpad: {
     list: oc
@@ -1108,23 +1067,6 @@ export const appContract = {
       .output(ScratchpadItemSchema),
     remove: oc.input(z.object({ itemId: Id })).output(z.object({ ok: z.literal(true) })),
   },
-  boards: {
-    list: oc.input(z.object(listPageFields).nullish()).output(z.array(BoardSchema)),
-    get: oc.output(BoardSchema),
-    rename: oc.input(RenameBoardInput).output(BoardSchema),
-    subscribe: oc.output(eventIterator(BoardEventSchema)),
-  },
-  tickets: {
-    list: oc.input(ListTicketsInput.safeExtend(listPageFields)).output(ListTicketsOutput),
-    get: oc.input(GetTicketInput).output(TicketSchema),
-    create: oc.input(CreateTicketInput).output(TicketSchema),
-    update: oc.input(UpdateTicketInput).output(TicketSchema),
-    move: oc.input(MoveTicketInput).output(TicketSchema),
-    comment: oc.input(CommentTicketInput).output(TicketCommentSchema),
-    comments: oc
-      .input(z.object({ ticketId: Id }).safeExtend(listPageFields))
-      .output(z.array(TicketCommentSchema)),
-  },
   skills: {
     list: oc.input(botId.safeExtend(listPageFields)).output(z.array(TaughtSkillSchema)),
     get: oc.input(z.object({ skillId: Id })).output(TaughtSkillSchema),
@@ -1150,7 +1092,7 @@ export const appContract = {
       .output(TaughtSkillSchema),
     testRun: oc
       .input(z.object({ skillId: Id, prompt: z.string().optional() }))
-      .output(z.object({ runId: Id })),
+      .output(z.object({ ok: z.literal(true) })),
     remove: oc.input(z.object({ skillId: Id })).output(z.object({ ok: z.literal(true) })),
   },
   /** Claude Agent Skills (SKILL.md recipes) shared across assistants (not taught/demo skills). Pi already understands this format; we persist and inject them. */
@@ -1349,41 +1291,9 @@ export const appContract = {
         ),
       ),
   },
-  /** External messaging surface: link state, group channels, agent connections. */
+  /** Whether external messaging is on, and which chat apps it offers. */
   messaging: {
     status: oc.output(MessagingStatusSchema),
-    link: {
-      /** Issue a short-lived code the user sends to the line from a chat app. */
-      start: oc
-        .input(z.object({ botId: Id }))
-        .output(z.object({ code: z.string(), expiresAt: z.string() })),
-    },
-    identities: {
-      setBot: oc
-        .input(z.object({ identityId: Id, botId: Id }))
-        .output(MessagingLinkedIdentitySchema),
-      unlink: oc.input(z.object({ identityId: Id })).output(z.object({ ok: z.literal(true) })),
-    },
-    channels: {
-      list: oc
-        .input(z.object(listPageFields).nullish())
-        .output(z.array(MessagingChannelMembershipSchema)),
-      // Addressed by membership, not channel: one user can have two linked
-      // chat apps in the same group, and each answers for its own agent.
-      respond: oc
-        .input(z.object({ membershipId: Id, accept: z.boolean() }))
-        .output(MessagingChannelMembershipSchema),
-      leave: oc.input(z.object({ membershipId: Id })).output(z.object({ ok: z.literal(true) })),
-    },
-    connections: {
-      list: oc
-        .input(z.object(listPageFields).nullish())
-        .output(z.array(MessagingAgentConnectionSchema)),
-      respond: oc
-        .input(z.object({ connectionId: Id, accept: z.boolean() }))
-        .output(MessagingAgentConnectionSchema),
-      revoke: oc.input(z.object({ connectionId: Id })).output(z.object({ ok: z.literal(true) })),
-    },
   },
   approvalRules: {
     list: oc.input(z.object(listPageFields).nullish()).output(z.array(ActionApprovalRuleSchema)),
@@ -1397,10 +1307,6 @@ export const appContract = {
       )
       .output(ActionApprovalRuleSchema),
     remove: oc.input(z.object({ id: Id })).output(z.object({ ok: z.literal(true) })),
-  },
-  autoReview: {
-    get: oc.output(ActionAutoReviewSettingsSchema),
-    set: oc.input(z.object({ enabled: z.boolean() })).output(ActionAutoReviewSettingsSchema),
   },
   artifacts: {
     list: oc
@@ -1466,8 +1372,6 @@ export const appContract = {
       }),
     ),
     costs: oc.output(UsageCostsSchema),
-    /** Credits left, alone: the low-credit notice reads it on every page. */
-    remaining: oc.output(z.object({ remaining: z.number().nullable() })),
     internalCosts: oc.output(InternalUsageCostsSchema),
     workMetrics: oc.output(WorkMetricsSchema),
   },
@@ -1556,25 +1460,6 @@ export const appContract = {
         }),
       )
       .output(z.object({ ready: z.boolean(), utterances: z.array(z.string()) })),
-  },
-  externalConversations: {
-    updatePolicy: oc
-      .input(UpdateExternalConversationPolicyInput)
-      .output(ExternalConversationPolicySchema),
-  },
-  agentSecrets: {
-    list: oc.input(z.object(listPageFields).nullish()).output(z.array(AgentSecretSchema)),
-    put: oc.input(AgentSecretInputSchema).output(AgentSecretSchema),
-    remove: oc.input(z.object({ id: Id })).output(z.object({ ok: z.literal(true) })),
-  },
-  botSecrets: {
-    list: oc
-      .input(z.object({ botId: Id }).safeExtend(listPageFields))
-      .output(z.array(BotSecretMetadata)),
-    put: oc.input(BotSecretPutInput).output(BotSecretMetadata),
-    remove: oc
-      .input(z.object({ botId: Id, name: StoredBotSecretName }))
-      .output(z.object({ ok: z.literal(true) })),
   },
 };
 

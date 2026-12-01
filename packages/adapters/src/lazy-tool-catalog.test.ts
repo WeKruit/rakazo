@@ -1,18 +1,16 @@
 import type { ConnectorTool } from "@rakazo/adapter-kit";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
+import { createToolSearch } from "./agent-session/tool-search.js";
 import {
   assertConnectorToolArgs,
   catalogEntries,
   catalogGroupLabel,
   DIRECT_TOOL_LIMIT,
+  deferTools,
   disambiguateInstalledToolNames,
-  executeLazyCatalogControl,
   formatNameIndexText,
-  lazyCatalogTools,
-  loadCatalogEntry,
   NAME_INDEX_MAX_NAMES,
-  resolveCatalogCall,
-  SELECTED_SCHEMA_MAX_BYTES,
+  resolveRoutedCall,
   searchCatalog,
   TOOL_SEARCH_LIMIT,
   uniquifyInstalledToolName,
@@ -97,44 +95,44 @@ function multiGroupTools(): ConnectorTool[] {
 }
 
 describe("lazy tool catalog", () => {
-  it("exposes tools directly at the limit and switches to lazy wrappers above it", () => {
-    expect(tools(DIRECT_TOOL_LIMIT)).toHaveLength(20);
-    expect(tools(DIRECT_TOOL_LIMIT + 1)).toHaveLength(21);
-    expect(lazyCatalogTools("connectors", "mcp", "MCP")).toHaveLength(3);
-    expect(lazyCatalogTools("installed", "installed", "API").map((tool) => tool.name)).toEqual([
-      "installed_search_tools",
-      "installed_load_tool",
-      "installed_execute_tool",
-    ]);
-    expect(lazyCatalogTools("connectors", "mcp", "MCP").map((tool) => tool.name)).toEqual([
-      "connectors_search_tools",
-      "connectors_load_tool",
-      "connectors_execute_tool",
-    ]);
-    expect(lazyCatalogTools("connectors", "mcp", "MCP")[0]?.description).toContain(
-      "Empty query lists sources",
+  it("offers tools directly at the limit and defers the rest above it", () => {
+    expect(deferTools(tools(DIRECT_TOOL_LIMIT)).some((tool) => tool.deferred)).toBe(false);
+    const many = tools(DIRECT_TOOL_LIMIT + 1);
+    const kept = new Set([many[0]!]);
+    const deferred = deferTools(many, kept);
+    expect(deferred).toHaveLength(21);
+    expect(deferred[0]?.deferred).toBeUndefined();
+    expect(deferred.slice(1).every((tool) => tool.deferred)).toBe(true);
+  });
+
+  it("embeds a compact name index in the one search's description when it fits", () => {
+    const { tool } = createToolSearch(multiGroupTools());
+    expect(tool.name).toBe("connectors_search_tools");
+    expect(tool.description).toContain("gmail:");
+    expect(tool.description).toContain("mcp__gmail__list, mcp__gmail__read, mcp__gmail__send");
+    expect(tool.description).not.toContain("Send mail");
+  });
+
+  it("resolves a routed call to the routed tool with parsed args", () => {
+    const catalog = tools(2);
+    const resolved = resolveRoutedCall(
+      { tool: "tool-1", args: { value: "x" }, executionId: "e", route: catalog[1]!.route },
+      catalog,
     );
-    expect(lazyCatalogTools("connectors", "mcp", "MCP")[0]?.inputSchema).not.toMatchObject({
-      required: expect.arrayContaining(["query"]),
-    });
-  });
-
-  it("embeds a compact name index in the search description when it fits", () => {
-    const entries = catalogEntries(multiGroupTools());
-    const [search] = lazyCatalogTools("connectors", "mcp", "MCP", entries);
-    expect(search?.description).toContain("gmail:");
-    expect(search?.description).toContain("list, read, send");
-    expect(search?.description).toContain("hubspot:");
-    expect(search?.description).toContain("get_deal, list_contacts");
-    expect(search?.description).not.toContain("inputSchema");
-    expect(search?.description).not.toContain("Send mail");
-  });
-
-  it("tells the agent to search before claiming it lacks a tool", () => {
-    for (const entries of [catalogEntries(multiGroupTools()), []]) {
-      const [search] = lazyCatalogTools("connectors", "mcp", "MCP", entries);
-      expect(search?.description).toContain("say so only when search finds none");
-    }
+    expect(resolved?.tool.name).toBe("tool_01");
+    expect(resolved?.call.args).toEqual({ value: "x" });
+    expect(() =>
+      resolveRoutedCall(
+        { tool: "x", args: {}, executionId: "e", route: { ...catalog[1]!.route!, toolName: "x" } },
+        catalog,
+      ),
+    ).toThrow(/No tool x/);
+    expect(() =>
+      resolveRoutedCall(
+        { tool: "tool-1", args: { value: 1 }, executionId: "e", route: catalog[1]!.route },
+        catalog,
+      ),
+    ).toThrow();
   });
 
   it("matches a query that lists several words or tool names", () => {
@@ -187,8 +185,8 @@ describe("lazy tool catalog", () => {
     const result = searchCatalog(catalogEntries(multiGroupTools()), {});
     expect(result).toEqual({
       index: [
-        { group: "gmail", names: ["list", "read", "send"] },
-        { group: "hubspot", names: ["get_deal", "list_contacts"] },
+        { group: "gmail", names: ["mcp__gmail__list", "mcp__gmail__read", "mcp__gmail__send"] },
+        { group: "hubspot", names: ["mcp__hubspot__get_deal", "mcp__hubspot__list_contacts"] },
       ],
     });
     expect(JSON.stringify(result)).not.toContain("inputSchema");
@@ -198,7 +196,7 @@ describe("lazy tool catalog", () => {
   it("expands one group to its names", () => {
     expect(searchCatalog(catalogEntries(multiGroupTools()), { group: "gmail" })).toEqual({
       group: "gmail",
-      names: ["list", "read", "send"],
+      names: ["mcp__gmail__list", "mcp__gmail__read", "mcp__gmail__send"],
     });
     expect(searchCatalog(catalogEntries(multiGroupTools()), { group: "missing" })).toEqual({
       group: "missing",
@@ -283,9 +281,7 @@ describe("lazy tool catalog", () => {
     expect("groups" in result && result.groups.every((item) => item.count > 0)).toBe(true);
     expect("index" in result).toBe(false);
     expect(JSON.stringify(result)).not.toContain("secretShape");
-    const [search] = lazyCatalogTools("connectors", "mcp", "MCP", entries);
-    expect(search?.description).toContain("Empty query lists sources");
-    expect(search?.description).not.toContain("tool_0");
+    expect(createToolSearch(oversized).tool.description).not.toContain("tool_0");
   });
 
   it("filters query search by group and keeps schema-free hits", () => {
@@ -322,141 +318,6 @@ describe("lazy tool catalog", () => {
       ),
     );
     expect(JSON.stringify(first)).not.toContain("secretShape");
-  });
-
-  it("rejects an untrusted selected schema above the byte ceiling", () => {
-    const entries = catalogEntries([
-      {
-        name: "oversized",
-        description: "Oversized schema",
-        inputSchema: { type: "object", description: "x".repeat(SELECTED_SCHEMA_MAX_BYTES) },
-      },
-    ]);
-
-    expect(() => loadCatalogEntry(entries, { id: "oversized" })).toThrow("schema is too large");
-  });
-
-  it("caps load descriptions like search", () => {
-    const long = "d".repeat(600);
-    const entries = catalogEntries([
-      {
-        name: "verbose",
-        description: long,
-        inputSchema: { type: "object", properties: {} },
-        route: { connectorId: "test", resourceId: "src", toolName: "verbose" },
-      },
-    ]);
-    const entry = loadCatalogEntry(entries, { id: "src:verbose" });
-    expect(entry.tool.description).toHaveLength(600);
-    const hits = searchCatalog(entries, { query: "verbose" });
-    expect("tools" in hits && hits.tools[0]?.description).toHaveLength(500);
-  });
-
-  it("loads by exposed tool name as well as catalog id", () => {
-    const entries = catalogEntries(multiGroupTools());
-    const names = searchCatalog(entries, { group: "gmail" });
-    if (!("names" in names)) throw new Error("Expected the source's name list");
-    const returnedName = names.names.find((name) => name === "send");
-    expect(returnedName).toBe("send");
-    expect(loadCatalogEntry(entries, { id: "mcp__gmail__send" }).tool.name).toBe(
-      "mcp__gmail__send",
-    );
-    expect(loadCatalogEntry(entries, { id: "srv-gmail:send" }).tool.name).toBe("mcp__gmail__send");
-    expect(loadCatalogEntry(entries, { id: returnedName }).tool.name).toBe("mcp__gmail__send");
-    // Hand-built spellings of the same tool resolve when they name only one tool.
-    for (const id of [`${names.group}.${returnedName}`, "gmail:send", "gmail__send"])
-      expect(loadCatalogEntry(entries, { id }).tool.name).toBe("mcp__gmail__send");
-    expect(() => loadCatalogEntry(entries, { id: "missing" })).toThrow(
-      /No tool "missing".*call it directly.*srv-gmail:send/,
-    );
-  });
-
-  it("matches a local integration's name with or without its native prefix", () => {
-    const entries = catalogEntries([
-      {
-        name: "mcp__fullenrich__find_emails",
-        description: "Find emails",
-        inputSchema: { type: "object", properties: {} },
-        route: {
-          connectorId: "mcp",
-          resourceId: "srv-enrich",
-          toolName: "native_find_emails",
-          catalogGroup: "fullenrich",
-        },
-      },
-    ]);
-    for (const id of ["fullenrich.find_emails", "mcp__fullenrich__native_find_emails"])
-      expect(loadCatalogEntry(entries, { id }).tool.name).toBe("mcp__fullenrich__find_emails");
-  });
-
-  it("lists the source's exact IDs when a reference names no tool", () => {
-    const entries = catalogEntries(multiGroupTools());
-    expect(() => loadCatalogEntry(entries, { id: "srv-hubspot:delete_deal" })).toThrow(
-      /srv-hubspot:list_contacts, srv-hubspot:get_deal\.$/,
-    );
-  });
-
-  it("does not execute args when JSON Schema is unsupported", async () => {
-    const entries = catalogEntries([
-      {
-        name: "exotic",
-        description: "Unsupported schema",
-        // unevaluatedProperties is rejected by z.fromJSONSchema
-        inputSchema: {
-          type: "object",
-          properties: { payload: { type: "string" } },
-          unevaluatedProperties: false,
-        },
-        route: { connectorId: "test", resourceId: "src", toolName: "exotic" },
-      },
-    ]);
-
-    const executeResolved = vi.fn(async function* () {
-      yield { type: "result" as const, data: "executed" };
-    });
-    const execute = async () => {
-      for await (const _event of executeLazyCatalogControl(
-        {
-          tool: "wrapper",
-          args: { id: "src:exotic", arguments: { payload: "raw-bytes", extra: true } },
-          executionId: "exec",
-          route: { connectorId: "test", toolName: "__catalog_execute" },
-        },
-        entries,
-        executeResolved,
-      )) {
-        // Consume the catalog execution path.
-      }
-    };
-
-    await expect(execute()).rejects.toThrow();
-    expect(executeResolved).not.toHaveBeenCalled();
-  });
-
-  it("still rejects non-object args and unknown ids", () => {
-    const entries = catalogEntries(tools(1));
-    expect(() =>
-      resolveCatalogCall(
-        {
-          tool: "wrapper",
-          args: { id: "missing", arguments: {} },
-          executionId: "exec",
-          route: { connectorId: "test", toolName: "__catalog_execute" },
-        },
-        entries,
-      ),
-    ).toThrow(/No tool "missing"/);
-    expect(() =>
-      resolveCatalogCall(
-        {
-          tool: "wrapper",
-          args: { id: "source-0:tool-0", arguments: ["not-an-object"] },
-          executionId: "exec",
-          route: { connectorId: "test", toolName: "__catalog_execute" },
-        },
-        entries,
-      ),
-    ).toThrow("must be an object");
   });
 
   it("rejects persisted bound args that no longer match the live schema", () => {

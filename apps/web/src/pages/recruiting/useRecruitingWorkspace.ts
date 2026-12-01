@@ -19,7 +19,7 @@ import {
 } from "../../lib/right-panel-state";
 import { rpc } from "../../lib/rpc";
 import type { CriteriaEdit } from "../recruiting/criteria-draft";
-import { criteriaDraft, searchFilterDraft } from "../recruiting/criteria-draft";
+import { criteriaDraft, rebaseCriteriaEdit, searchFilterDraft } from "../recruiting/criteria-draft";
 import { useArrivals } from "../recruiting/shared";
 import type { CandidateDiscussionContext, Props, Snapshot } from "../recruiting/workspace-types";
 
@@ -184,7 +184,12 @@ export function useRecruitingWorkspace({
   );
   const [criteriaEdit, setCriteriaEdit] = useState<CriteriaEdit | null>(null);
   const [savingCriteria, setSavingCriteria] = useState(false);
-  const [criteriaFailed, setCriteriaFailed] = useState(false);
+  // "changed": the same requirement was saved elsewhere since the edit opened; the edit is kept.
+  const [criteriaFailed, setCriteriaFailed] = useState<false | "failed" | "changed">(false);
+  // Set once the requirements were changed or restored from this page, for its note on grades.
+  const [requirementsChanged, setRequirementsChanged] = useState(false);
+  const [restoringCriteria, setRestoringCriteria] = useState(false);
+  const [restoreFailed, setRestoreFailed] = useState(false);
   const editScope = useRef({
     active: true,
     roleId: workspaceSnapshot?.workspace?.role.id ?? (null as string | null),
@@ -230,6 +235,9 @@ export function useRecruitingWorkspace({
       setCriteriaEdit(null);
       setSavingCriteria(false);
       setCriteriaFailed(false);
+      setRequirementsChanged(false);
+      setRestoringCriteria(false);
+      setRestoreFailed(false);
       const key =
         userId && workspace
           ? `${rightPanelStorageKey(userId, workspace.role.spaceId, botId ? "bot" : "group", threadId)}:recruiting:${roleId}`
@@ -305,10 +313,10 @@ export function useRecruitingWorkspace({
                         message: "Recruiting read provenance changed",
                       });
                     }
-                    return view.data ?? { tasks: [], actions: [], observations: [] };
+                    return view.data ?? { observations: [] };
                   })
                 : read(() => rpc.recruiting.listResearch({ roleId }))
-              : Promise.resolve({ tasks: [], actions: [], observations: [] }),
+              : Promise.resolve({ observations: [] }),
             candidateWorkspace
               ? Promise.resolve([])
               : Promise.all([
@@ -365,6 +373,18 @@ export function useRecruitingWorkspace({
     sharedWorkspaceRead,
   ]);
   const workspace = workspaceSnapshot?.workspace;
+  // After a save refused because the same requirement changed elsewhere, the kept edit moves onto
+  // the newer version as it loads, so the next Save is made against what the page now shows.
+  useEffect(() => {
+    if (criteriaFailed !== "changed" || !workspace) return;
+    setCriteriaEdit((current) =>
+      current &&
+      current.roleId === workspace.role.id &&
+      current.revision.revision < workspace.revision.revision
+        ? rebaseCriteriaEdit(current, workspace.revision)
+        : current,
+    );
+  }, [criteriaFailed, workspace]);
   const criteria = workspace?.revision.criteria ?? [];
   const brief = workspace?.revision.brief;
   const briefClarifications = brief ? recruitingBriefClarifications(brief) : [];
@@ -584,8 +604,8 @@ export function useRecruitingWorkspace({
         cacheEpoch,
       );
       const selectedCandidateKey = candidateQuery.current.selectedCandidateKey;
-      const { sourceEffectId, actionId } = candidateFilters;
-      const explicitSource = sourceEffectId !== undefined || actionId !== undefined;
+      const { sourceEffectId } = candidateFilters;
+      const explicitSource = sourceEffectId !== undefined;
       let restored = page.items.find((item) => item.candidateKey === selectedCandidateKey);
       if (
         !restored &&
@@ -600,7 +620,6 @@ export function useRecruitingWorkspace({
               limit: CANDIDATE_PAGE,
               query: selectedCandidateKey,
               ...(sourceEffectId !== undefined ? { sourceEffectId } : {}),
-              ...(actionId !== undefined ? { actionId } : {}),
               ...(cursor ? { cursor } : {}),
             },
             { signal: abort.signal },
@@ -918,11 +937,44 @@ export function useRecruitingWorkspace({
       setCriteriaEdit((current) =>
         current === submitted ? null : current ? { ...current, revision: saved.revision } : null,
       );
+      setRequirementsChanged(true);
       setRefresh((value) => value + 1);
-    } catch {
-      if (isCurrent()) setCriteriaFailed(true);
+    } catch (error) {
+      if (!isCurrent()) return;
+      const changedMeanwhile = error instanceof ORPCError && error.code === "CONFLICT";
+      setCriteriaFailed(changedMeanwhile ? "changed" : "failed");
+      if (changedMeanwhile) setRefresh((value) => value + 1);
     } finally {
       if (isCurrent()) setSavingCriteria(false);
+    }
+  }
+  /** Back to the previous requirements version, saved as a new version by the server. */
+  async function restorePreviousCriteria() {
+    if (loading || failed || !workspace || criteriaEdit || restoringCriteria) return;
+    if (workspace.revision.revision < 2) return;
+    const roleId = workspace.role.id;
+    const generation = editScope.current.generation;
+    const isCurrent = () =>
+      editScope.current.active &&
+      editScope.current.generation === generation &&
+      editScope.current.roleId === roleId;
+    setRestoringCriteria(true);
+    setRestoreFailed(false);
+    try {
+      await rpc.recruiting.restorePreviousCriteria({
+        threadId,
+        roleId,
+        expectedRevision: workspace.revision.revision,
+      });
+      if (!isCurrent()) return;
+      setRequirementsChanged(true);
+      setRefresh((value) => value + 1);
+    } catch (error) {
+      if (!isCurrent()) return;
+      setRestoreFailed(true);
+      if (error instanceof ORPCError && error.code === "CONFLICT") setRefresh((value) => value + 1);
+    } finally {
+      if (isCurrent()) setRestoringCriteria(false);
     }
   }
   return {
@@ -1011,5 +1063,9 @@ export function useRecruitingWorkspace({
     invalidSearchFilters,
     invalidCriteria,
     saveCriteria,
+    requirementsChanged,
+    restoringCriteria,
+    restoreFailed,
+    restorePreviousCriteria,
   };
 }

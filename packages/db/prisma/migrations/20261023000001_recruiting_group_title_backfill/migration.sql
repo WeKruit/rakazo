@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 -- Backfill chat group names that still hold the web client's "New role" placeholder
 -- with the real recruiting role title. Idempotent: only placeholder names change.
 -- Localized placeholders are not listed because every locale's msgstr for "New role"

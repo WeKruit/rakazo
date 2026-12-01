@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import type { Actor } from "@rakazo/contracts";
-import { buildSkillMd, MEMORY_TIDY_SKILL, RECRUITING_DEFAULT_SKILLS } from "@rakazo/core";
+import { buildSkillMd, RECRUITING_DEFAULT_SKILLS } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import { createAgentSkillsService, resolveSkillContent } from "./agent-skills.js";
@@ -13,8 +13,8 @@ const actor: Actor = {
 };
 const productBuiltins = [
   ...RECRUITING_DEFAULT_SKILLS,
-  MEMORY_TIDY_SKILL,
   { name: "Work with data using code" },
+  { name: "Write or improve a skill" },
 ].map(({ name }) =>
   expect.objectContaining({ id: `builtin:${name}`, source: "builtin", readOnly: true }),
 );

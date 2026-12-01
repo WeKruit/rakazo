@@ -21,8 +21,7 @@ suite("deleting a conversation that holds a role", () => {
       `insert into bots(id,"spaceId","userId",name,color,"updatedAt") values('${k("b")}','${k("s")}','${k("u")}','Sourcer','x',now())`,
       `insert into chat_groups(id,"spaceId","userId",name,"updatedAt") values('${k("g")}','${k("s")}','${k("u")}','Role',now())`,
       `insert into threads(id,"spaceId","userId","groupId") values('${k("t")}','${k("s")}','${k("u")}','${k("g")}')`,
-      `insert into tasks(id,"spaceId","botId","threadId","userId",prompt,status,"updatedAt") values('${k("k")}','${k("s")}','${k("b")}','${k("t")}','${k("u")}','p','done',now())`,
-      `insert into runs(id,"spaceId","botId","threadId","taskId","userId",status,trigger,"updatedAt") values('${k("r")}','${k("s")}','${k("b")}','${k("t")}','${k("k")}','${k("u")}','completed','user',now())`,
+      `insert into runs(id,"spaceId","botId","threadId","userId",prompt,status,trigger,"updatedAt") values('${k("r")}','${k("s")}','${k("b")}','${k("t")}','${k("u")}','p','completed','user',now())`,
       `insert into external_effects(id,"spaceId","runId",kind,"idempotencyKey",status,request,"updatedAt") values('${k("e")}','${k("s")}','${k("r")}','k','${k("i")}','committed','{}',now())`,
       `insert into artifacts(id,"spaceId","userId",name,"mimeType",size,hash,"storageKey","groupId") values('${k("a")}','${k("s")}','${k("u")}','page.json','application/json',1,'h','${k("key")}','${k("g")}')`,
       `with role as (insert into recruiting_roles(id,"spaceId","userId","sourceThreadId",title,revision,"currentRevisionId") values('${k("role")}','${k("s")}','${k("u")}','${k("t")}','Role',1,'${k("rev")}') returning id)

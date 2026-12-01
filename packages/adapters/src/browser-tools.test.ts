@@ -6,7 +6,6 @@ import {
   browserSnapshotFromTool,
   parseBrowserActions,
 } from "./browser-tools.js";
-import { filterPageBrowserTools, PAGE_BROWSER_TOOL_NAMES } from "./executor.js";
 import { FakeBrowserProvider } from "./fake-browser.js";
 
 const context: AdapterContext = {
@@ -405,16 +404,7 @@ describe("browser tools", () => {
     });
     expect(result).toMatchObject({
       fallback: "computer_act",
-      note: expect.stringMatching(/computer_act/i),
+      note: expect.stringMatching(/could not complete this step/i),
     });
-  });
-
-  it("hides page browser tools when the computer is not graphical", () => {
-    const tools = [...PAGE_BROWSER_TOOL_NAMES].map((name) => ({ name }));
-    expect(filterPageBrowserTools(tools, true)).toHaveLength(3);
-    expect(filterPageBrowserTools(tools, false)).toEqual([]);
-    expect(filterPageBrowserTools([{ name: "computer_act" }, ...tools], false)).toEqual([
-      { name: "computer_act" },
-    ]);
   });
 });

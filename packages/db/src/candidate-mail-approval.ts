@@ -1,0 +1,131 @@
+import { MailReplySchema } from "@rakazo/contracts";
+import { boundDirectApprovalDetails, catalogApprovalDetails } from "@rakazo/core";
+import type { Prisma } from "./client.js";
+
+type Scope = { spaceId: string; userId: string; roleId: string | null };
+
+export const candidateMailDispatchLock = (scope: Pick<Scope, "userId" | "spaceId">) => [
+  "candidate-mail",
+  scope.spaceId,
+  scope.userId,
+];
+
+export class CandidateMailReviewPending extends Error {
+  constructor() {
+    super("A recipient has a new message awaiting review. This approval remains open.");
+  }
+}
+
+function approvedReply(shown: unknown) {
+  return MailReplySchema.safeParse(
+    (shown as { mailReplyApproval?: unknown } | null)?.mailReplyApproval,
+  ).data;
+}
+
+export function approvedMailRecipients(shown: unknown, request?: unknown): string[] {
+  const evidence = shown as {
+    gmailSend?: boolean;
+    gmailReplyHeaders?: { replyThreadId?: string };
+    instantlyActivationShown?: { recipients?: { email: string }[] };
+  } | null;
+  const reply = approvedReply(shown);
+  let recipients = reply
+    ? [...reply.to, ...reply.cc, ...reply.bcc]
+    : (evidence?.instantlyActivationShown?.recipients ?? []).map((person) => person.email);
+  if (evidence?.gmailSend || evidence?.gmailReplyHeaders) {
+    const args =
+      boundDirectApprovalDetails(request, "__rakazoCatalogTool")?.args ??
+      catalogApprovalDetails(request, "__rakazoCatalogTool")?.args ??
+      (request as Record<string, unknown> | null);
+    if (
+      args &&
+      (evidence.gmailSend ||
+        (typeof args.replyThreadId === "string" &&
+          args.replyThreadId === evidence.gmailReplyHeaders?.replyThreadId))
+    ) {
+      const messages: unknown[] = Array.isArray(args.emails) ? args.emails : [args];
+      recipients = messages.flatMap((email) => {
+        const to = (email as { to?: unknown } | null)?.to;
+        return Array.isArray(to)
+          ? to.filter((value): value is string => typeof value === "string")
+          : [];
+      });
+    }
+  }
+  return [
+    ...new Set(
+      recipients.map((header) =>
+        (header.match(/<([^<>]+)>\s*$/)?.[1] ?? header).trim().toLowerCase(),
+      ),
+    ),
+  ];
+}
+
+/** Role mail remains private. Only a recruiter's explicit correction of a previously
+ * assigned message can supersede its old role and unblock a reply to that correction. */
+export async function candidateMailSinceApproval(
+  tx: Pick<Prisma.TransactionClient, "$queryRaw">,
+  scope: Scope,
+  recipients: string[],
+  createdAt: Date,
+  shown?: unknown,
+): Promise<"renew" | "wait" | undefined> {
+  if (!recipients.length) return undefined;
+  const anchor = approvedReply(shown)?.inReplyTo;
+  const [matches] = await tx.$queryRaw<{ changed: boolean | null; waiting: boolean | null }[]>`
+    WITH received AS (
+      SELECT email.role_id, email.id AS inbox_id, email.source_id,
+             email.email->>'providerMessageId' AS provider_id, s."threadId" AS thread_id,
+             (i."createdAt" AT TIME ZONE current_setting('TimeZone')) >=
+               (${createdAt}::timestamp AT TIME ZONE 'UTC') AS newer,
+             r.status IS DISTINCT FROM 'completed' AS pending,
+             EXISTS (SELECT 1 FROM jsonb_array_elements(
+               COALESCE(i.payload->'candidateMailChoice'->'roles', '[]'::jsonb)) role
+               WHERE role->>'id'=${scope.roleId}) AS offered,
+             email.role_id IS NULL AND NOT EXISTS (
+               SELECT 1 FROM recruiting_inbox_messages assigned
+               WHERE assigned.user_id=email.user_id AND assigned.space_id=email.space_id
+                 AND assigned.source_id=email.source_id AND assigned.role_id IS NOT NULL
+                 AND assigned.origin_key=email.origin_key) AS unassigned
+      FROM conversation_sessions s JOIN session_inputs i ON i."sessionId"=s.id
+      JOIN recruiting_inbox_messages email ON i.payload->>'wakeKey'='inbound-mail:' || email.id
+      LEFT JOIN runs r ON r.id=i."operationId" AND r."threadId"=s."threadId"
+        AND r."spaceId"=s."spaceId" AND r."userId"=s."userId"
+      WHERE s."userId"=${scope.userId} AND s."spaceId"=${scope.spaceId}
+        AND email.user_id=s."userId" AND email.space_id=s."spaceId" AND email.direction='received'
+        AND i.kind='followUp' AND i.trigger='recruiting_checkin'
+        AND lower(trim(COALESCE(substring(email.email->>'sender' from '<([^<>]+)>[[:space:]]*$'),
+              email.email->>'sender'))) = ANY(${recipients}::text[])
+    ), corrections AS (
+      SELECT current.source_id, current.provider_id AS correction_id, previous.provider_id AS original_id,
+             current.newer, former.role_id AS original_role, card->>'answer' AS chosen_role
+      FROM received current
+      JOIN events press ON press."threadId"=current.thread_id AND press."spaceId"=${scope.spaceId}
+        AND press.type='thread.choice' AND press.payload->>'answeredByUserId'=${scope.userId}
+      JOIN messages m ON m.id=press.payload->>'messageId' AND m."runId"=press."runId"
+        AND m."threadId"=current.thread_id AND m.role='bot'
+      CROSS JOIN LATERAL (SELECT m.blocks->((press.payload->>'askIndex')::int) AS card) shown_choice
+      JOIN received previous ON previous.inbox_id=card->>'supersedesCandidateMailInboxId'
+        AND previous.role_id IS NULL AND previous.thread_id=current.thread_id AND previous.source_id=current.source_id
+      JOIN received former ON former.role_id IS NOT NULL AND former.source_id=previous.source_id
+        AND former.provider_id=previous.provider_id
+      WHERE current.role_id IS NULL
+        AND card->>'kind'='ask' AND card->>'status'='answered'
+        AND card->>'candidateMailInboxId'=current.inbox_id AND card->>'answer' IS NOT NULL
+    )
+    SELECT EXISTS (SELECT 1 FROM corrections
+             WHERE original_role=${scope.roleId} AND chosen_role IS DISTINCT FROM original_role
+               AND (newer OR (source_id=${anchor?.sourceId ?? null} AND original_id=${anchor?.emailId ?? null})))
+           OR bool_or(newer AND ((role_id IS NOT NULL AND role_id=${scope.roleId})
+             OR (unassigned AND (offered OR ${scope.roleId}::text IS NULL)))) AS changed,
+           bool_or(pending AND role_id IS NOT NULL AND role_id IS DISTINCT FROM ${scope.roleId}
+             AND NOT EXISTS (SELECT 1 FROM corrections c
+               WHERE c.chosen_role=${scope.roleId} AND c.original_role=received.role_id
+                 AND c.source_id=${anchor?.sourceId ?? null} AND c.correction_id=${anchor?.emailId ?? null}
+                 AND c.source_id=received.source_id AND c.original_id=received.provider_id)) AS waiting
+    FROM received
+  `;
+  if (matches?.changed) return "renew";
+  if (matches?.waiting) return "wait";
+  return undefined;
+}

@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
   normalizeRecruitingCandidateRow,
   projectRecruitingCandidateReport,
-  RECRUITING_CANDIDATE_OUTPUT_INSTRUCTIONS,
 } from "./recruiting-candidates.js";
 
 const candidate = {
@@ -17,6 +16,17 @@ const candidate = {
 const normalize = (row: unknown) => normalizeRecruitingCandidateRow(row, { schemaKnown: true });
 
 describe("canonical recruiting candidate output", () => {
+  it("shows a score cell as the search gave it, never rescaled", () => {
+    const field = (row: Record<string, unknown>, label: string) =>
+      projectRecruitingCandidateReport(row).fields.find((item) => item.label === label)?.value;
+    expect(field({ name: "A", match_score: { value: 8, source_id: "s" } }, "Match score")).toBe(
+      "8",
+    );
+    expect(field({ name: "B", match_score: 6.5, rank: 2 }, "Match score")).toBe("6.5");
+    expect(field({ name: "C", match_score: "5/6" }, "Match score")).toBe("5/6");
+    expect(field({ name: "D", match_score: 62 }, "Match score")).toBe("62");
+  });
+
   it("preserves only exact native rule statuses as display metadata without classifying prose or absence", () => {
     const row = {
       rule_positive: {
@@ -303,31 +313,5 @@ describe("canonical recruiting candidate output", () => {
     expect(result.name).toBeNull();
     expect(result.candidateKey).toBeNull();
     expect(result.issues).toEqual(["invalid_row"]);
-  });
-
-  it("puts the actual canonical field contract into the requested output", () => {
-    expect(RECRUITING_CANDIDATE_OUTPUT_INSTRUCTIONS).toContain("candidate_output_v1");
-    for (const key of Object.keys(candidate))
-      expect(RECRUITING_CANDIDATE_OUTPUT_INSTRUCTIONS).toContain(`"${key}"`);
-    expect(RECRUITING_CANDIDATE_OUTPUT_INSTRUCTIONS).toContain("null");
-    expect(RECRUITING_CANDIDATE_OUTPUT_INSTRUCTIONS).toContain("provider_report");
-  });
-
-  it("asks for the profile columns the profile view renders", () => {
-    for (const column of [
-      "experience: list[str]",
-      "education: list[str]",
-      "profile_image_url",
-      "current_company_url",
-      "current_company_industry",
-      "current_company_size",
-      "headline",
-      "highlights",
-      "key_works",
-      "concerns",
-      "criteria_brief",
-      "entities",
-    ])
-      expect(RECRUITING_CANDIDATE_OUTPUT_INSTRUCTIONS).toContain(column);
   });
 });

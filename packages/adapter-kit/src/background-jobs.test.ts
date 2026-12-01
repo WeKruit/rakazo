@@ -1,9 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   dispatchBackgroundJob,
-  HISTORY_COMPACT_MAX_ATTEMPTS,
-  historyCompactJob,
-  historyCompactJobKey,
   messagingDeliverJob,
   NOTIFICATION_RETRY_ATTEMPTS,
   notificationRetryJob,
@@ -12,33 +9,44 @@ import {
 } from "./background-jobs.js";
 import type { BackgroundJobHandlers } from "./types.js";
 
+const signal = new AbortController().signal;
+
 function handlers(): BackgroundJobHandlers {
   return {
-    "run.continue": vi.fn(async () => undefined),
     "routine.wakeup": vi.fn(async () => undefined),
     "computer.update": vi.fn(async () => undefined),
     "computer.sleep": vi.fn(async () => undefined),
     "computer.control-expire": vi.fn(async () => undefined),
     "skill.teaching-expire": vi.fn(async () => undefined),
-    "history.compact": vi.fn(async () => undefined),
     "messaging.deliver": vi.fn(async () => undefined),
     "cloud_agent.poll": vi.fn(async () => undefined),
     "recruiting_checkin.start": vi.fn(async () => undefined),
     "recruiting_agent_run.wait": vi.fn(async () => undefined),
+    "sending_mailbox.wait": vi.fn(async () => undefined),
     "recruiting_profile.project": vi.fn(async () => undefined),
     "recruiting_inbox.project": vi.fn(async () => undefined),
     "thread.reply_check": vi.fn(async () => undefined),
     "notification.retry": vi.fn(async () => undefined),
     "poll.close": vi.fn(async () => undefined),
     "discovery.warm": vi.fn(async () => undefined),
+    "session.drive": vi.fn(async () => undefined),
+    "session.cutover": vi.fn(async () => undefined),
   };
 }
 
 describe("background job contracts", () => {
   it("accepts only a canonical inbox receipt id, never caller scope or raw mail", async () => {
     const target = handlers();
-    await dispatchBackgroundJob(target, "recruiting_inbox.project", { effectId: "receipt" });
-    expect(target["recruiting_inbox.project"]).toHaveBeenCalledWith({ effectId: "receipt" });
+    await dispatchBackgroundJob(
+      target,
+      "recruiting_inbox.project",
+      { effectId: "receipt" },
+      signal,
+    );
+    expect(target["recruiting_inbox.project"]).toHaveBeenCalledWith(
+      { effectId: "receipt" },
+      signal,
+    );
     expect(() =>
       parseBackgroundJob("recruiting_inbox.project", { effectId: "receipt", userId: "other" }),
     ).toThrow();
@@ -94,10 +102,11 @@ describe("background job contracts", () => {
       keepExisting: true,
     });
     const target = handlers();
-    await dispatchBackgroundJob(target, job.name, job.payload);
-    expect(target["recruiting_profile.project"]).toHaveBeenCalledWith({
-      pageEffectId: "page-effect-1",
-    });
+    await dispatchBackgroundJob(target, job.name, job.payload, signal);
+    expect(target["recruiting_profile.project"]).toHaveBeenCalledWith(
+      { pageEffectId: "page-effect-1" },
+      signal,
+    );
     expect(() => parseBackgroundJob(job.name, { pageEffectId: "" })).toThrow();
     expect(() =>
       parseBackgroundJob(job.name, {
@@ -108,8 +117,8 @@ describe("background job contracts", () => {
   });
   it("validates and dispatches messaging.deliver", async () => {
     const target = handlers();
-    await dispatchBackgroundJob(target, "messaging.deliver", { runId: "run-1" });
-    expect(target["messaging.deliver"]).toHaveBeenCalledWith({ runId: "run-1" });
+    await dispatchBackgroundJob(target, "messaging.deliver", { runId: "run-1" }, signal);
+    expect(target["messaging.deliver"]).toHaveBeenCalledWith({ runId: "run-1" }, signal);
     expect(messagingDeliverJob("run-1")).toEqual({
       name: "messaging.deliver",
       payload: { runId: "run-1" },
@@ -124,76 +133,16 @@ describe("background job contracts", () => {
 
   it("validates and dispatches a typed job", async () => {
     const target = handlers();
-    await dispatchBackgroundJob(target, "routine.wakeup", {
-      routineId: "routine-1",
-      scheduledFor: "2026-08-15T12:00:00.000Z",
-    });
-    expect(target["routine.wakeup"]).toHaveBeenCalledWith({
-      routineId: "routine-1",
-      scheduledFor: "2026-08-15T12:00:00.000Z",
-    });
-  });
-
-  it("rejects unknown names and malformed deliveries", () => {
-    expect(() => parseBackgroundJob("unknown", {})).toThrow("Unknown background job");
-    expect(() =>
-      parseBackgroundJob("routine.wakeup", {
-        routineId: "routine-1",
-        scheduledFor: "not-a-date",
-      }),
-    ).toThrow();
-    expect(() => parseBackgroundJob("run.continue", { runId: "" })).toThrow();
-    expect(() =>
-      parseBackgroundJob("computer.control-expire", {
-        computerId: "computer-1",
-        leaseId: "",
-      }),
-    ).toThrow();
+    const payload = { routineId: "routine-1", scheduledFor: "2026-08-15T12:00:00.000Z" };
+    await dispatchBackgroundJob(target, "routine.wakeup", payload, signal);
+    expect(target["routine.wakeup"]).toHaveBeenCalledWith(payload, signal);
   });
 
   it("validates and dispatches a control-expiry job", async () => {
     const target = handlers();
-    await dispatchBackgroundJob(target, "computer.control-expire", {
-      computerId: "computer-1",
-      leaseId: "lease-1",
-    });
-    expect(target["computer.control-expire"]).toHaveBeenCalledWith({
-      computerId: "computer-1",
-      leaseId: "lease-1",
-    });
-  });
-});
-
-describe("historyCompactJob", () => {
-  it("retains the actual originating run through dispatch", async () => {
-    const target = handlers();
-    const job = historyCompactJob("thread-1", "origin-run");
-    expect(job).toMatchObject({
-      payload: { threadId: "thread-1", sourceRunId: "origin-run" },
-    });
-    await dispatchBackgroundJob(target, job.name, job.payload);
-    expect(target["history.compact"]).toHaveBeenCalledWith({
-      threadId: "thread-1",
-      sourceRunId: "origin-run",
-    });
-  });
-
-  it("builds a job with a replace key scoped to the thread", () => {
-    expect(historyCompactJob("thread-1")).toEqual({
-      name: "history.compact",
-      payload: { threadId: "thread-1" },
-      replaceKey: historyCompactJobKey("thread-1"),
-      serialKey: historyCompactJobKey("thread-1"),
-      maxAttempts: HISTORY_COMPACT_MAX_ATTEMPTS,
-    });
-  });
-
-  it("caps attempts below the queue default so a stuck thread cannot storm", () => {
-    expect(HISTORY_COMPACT_MAX_ATTEMPTS).toBeLessThan(25);
-  });
-
-  it("keys different threads differently", () => {
-    expect(historyCompactJobKey("thread-1")).not.toBe(historyCompactJobKey("thread-2"));
+    const payload = { computerId: "computer-1", leaseId: "lease-1" };
+    await dispatchBackgroundJob(target, "computer.control-expire", payload, signal);
+    expect(target["computer.control-expire"]).toHaveBeenCalledWith(payload, signal);
   });
 });
 
@@ -212,7 +161,10 @@ describe("notificationRetryJob", () => {
       maxAttempts: NOTIFICATION_RETRY_ATTEMPTS,
     });
     const handlers = { "notification.retry": vi.fn(async () => undefined) };
-    await dispatchBackgroundJob(handlers as never, job.name, job.payload);
-    expect(handlers["notification.retry"]).toHaveBeenCalledWith({ runId: "run-1", message });
+    await dispatchBackgroundJob(handlers as never, job.name, job.payload, signal);
+    expect(handlers["notification.retry"]).toHaveBeenCalledWith(
+      { runId: "run-1", message },
+      signal,
+    );
   });
 });

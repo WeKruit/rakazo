@@ -7,8 +7,8 @@ import {
   formatWorkClock,
   formatWorkDuration,
   observeWorkSession,
-  retryMessageText,
   runWorkSteps,
+  screenIsChinese,
   specialistWorkLabel,
   trackWork,
   workActivityForTool,
@@ -22,7 +22,6 @@ import {
   workStageMessages,
   workStepDetail,
   workTimeline,
-  writesChinese,
 } from "./live-work.js";
 import type { LiveThread, LiveThreadEvent } from "./thread-reducer.js";
 import { reduceThreadEvent } from "./thread-reducer.js";
@@ -235,9 +234,6 @@ describe("workActivityForTool", () => {
     ["recruiting_research", "research"],
     ["mcp__autumn__research", "research"],
     ["Mcp  autumn  get rows", "research"],
-    ["recruiting_reply", "drafting"],
-    ["handoff_to_bot", "specialist"],
-    ["run_subagent", "specialist"],
     ["read_file", "files"],
     ["Web search", "search"],
     ["mcp__personal-mail__get_email", "emails"],
@@ -716,7 +712,7 @@ describe("workSessionStages", () => {
   it("keeps the lead's steps apart from each member it handed work to", () => {
     let session = observeWorkSession(
       null,
-      { runs: [run("r1", "main")], messages: [row("r1", "Recruiting role", "Handoff to bot")] },
+      { runs: [run("r1", "main")], messages: [row("r1", "Recruiting role", "Delegate work")] },
       at(1),
     );
     // Main ends its turn after the handoff; the stage carries the turn on.
@@ -724,17 +720,14 @@ describe("workSessionStages", () => {
       session,
       {
         runs: [run("r2", "sourcer")],
-        messages: [
-          row("r1", "Recruiting role", "Handoff to bot"),
-          row("r2", "Recruiting research"),
-        ],
+        messages: [row("r1", "Recruiting role", "Delegate work"), row("r2", "Recruiting research")],
       },
       at(3),
     );
     expect(workSessionStages(session)).toEqual({
       own: [
         { activity: "role", count: 1 },
-        { activity: "specialist", count: 1 },
+        { activity: "delegating", count: 1 },
       ],
       stages: [{ botId: "sourcer", running: true, steps: [{ activity: "research", count: 1 }] }],
     });
@@ -763,7 +756,7 @@ describe("workSessionStages", () => {
     // The flat list still holds every step in run order.
     expect(workSessionSteps(session).map((step) => step.activity)).toEqual([
       "role",
-      "specialist",
+      "delegating",
       "research",
       "candidates",
     ]);
@@ -803,12 +796,15 @@ it("places each teammate's stage on the turn's timeline and keeps a running one 
 describe("specific step labels", () => {
   it("names what a call does from its tool and closed operation", () => {
     expect(workActivityForTool("search_history", { query: "SWE" })).toBe("history");
-    expect(workActivityForTool("skill_read", { name: "playbook" })).toBe("playbook");
-    expect(workActivityForTool("recall_memory")).toBe("recall");
+    expect(workActivityForTool("read_file", { path: "skills/Find more people/SKILL.md" })).toBe(
+      "playbook",
+    );
+    expect(workActivityForTool("memory", { command: "view" })).toBe("recall");
+    expect(workActivityForTool("memory", { command: "create" })).toBe("memory");
     expect(workActivityForTool("recruiting_candidates", { operation: "roles" })).toBe("roles");
     expect(workActivityForTool("recruiting_candidates", { operation: "list" })).toBe("candidates");
     expect(workActivityForTool("recruiting_role", { operation: "create" })).toBe("role_save");
-    expect(workActivityForTool("delegate_to_role", { role_id: "r1" })).toBe("delegating");
+    expect(workActivityForTool("delegate_work", { role_id: "r1" })).toBe("delegating");
   });
 
   it("quotes a recruiter-facing topic and never ids, links or tool names", () => {
@@ -905,20 +901,19 @@ describe("specific step labels", () => {
   });
 });
 
-it("follows the language of the recruiter's own latest message", () => {
-  const user = (text: string, internal = false) => ({
+it("follows the language of the recruiter's screen, from the locale their messages carry", () => {
+  const user = (text: string, uiLocale?: string, internal = false) => ({
     role: "user",
     internal,
-    blocks: [{ kind: "text" as const, text }],
+    blocks: [{ kind: "text" as const, text, ...(uiLocale ? { uiLocale } : {}) }],
   });
-  expect(writesChinese([user("Find SWE"), user("在专属岗位对话里继续")])).toBe(true);
-  expect(writesChinese([user("在专属岗位对话里继续"), user("ok, go ahead")])).toBe(false);
-  // Try again and Continue keep the chat's language, so the next reply does not turn English.
-  expect(writesChinese([user("必须会中文"), user(continueMessageText(true))])).toBe(true);
-  expect(writesChinese([user("必须会中文"), user(retryMessageText(true))])).toBe(true);
-  expect(writesChinese([user("Find SWE"), user(continueMessageText(false))])).toBe(false);
-  expect(writesChinese([user("找人"), user("internal wake", true)])).toBe(true);
-  expect(writesChinese([])).toBe(false);
+  expect(screenIsChinese([user("Find SWE", "en"), user("ok", "zh-CN")])).toBe(true);
+  expect(screenIsChinese([user("找人", "zh-CN"), user("继续", "en")])).toBe(false);
+  // A message without a locale (a Continue or Try again) keeps the screen the last one showed.
+  expect(screenIsChinese([user("找人", "zh-CN"), user(continueMessageText(true))])).toBe(true);
+  expect(screenIsChinese([user("找人", "zh-CN"), user("internal wake", "en", true)])).toBe(true);
+  expect(screenIsChinese([user("找人")])).toBe(false);
+  expect(screenIsChinese([])).toBe(false);
 });
 
 it("keeps an invalid work timestamp unknown instead of rendering a NaN clock", () => {

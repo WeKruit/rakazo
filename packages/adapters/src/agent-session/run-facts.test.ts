@@ -1,0 +1,439 @@
+import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import type { RoleActivity } from "@rakazo/db";
+import { describe, expect, it } from "vitest";
+import type { RunFactsDeps, RunFactsScope } from "./run-facts.js";
+import { loadRunFacts, runFactsFor, runFactsText } from "./run-facts.js";
+
+// Each fact the executor's run setup computed and the session path no longer gave the model
+// (LESSONS 11-29: the date was lost in the last runtime move) has one case here.
+
+const scope: RunFactsScope = {
+  spaceId: "space",
+  userId: "user",
+  botId: "bot",
+  threadId: "thread",
+  groupId: "group",
+  recruiting: true,
+};
+
+interface Rows {
+  inputs?: {
+    id: string;
+    kind: string;
+    trigger: string;
+    messageId: string | null;
+    payload: unknown;
+  }[];
+  messages?: { id: string; blocks: unknown }[];
+  memory?: Record<string, string>;
+  waitingRuns?: string[];
+  cardBlocks?: unknown[];
+  recentLocale?: string;
+  /** The account's spend row as `accountSpend` reads it. */
+  spend?: { owner: boolean; capUsd: number | null; ledgerUsd: number | null; lookupsUsd: number };
+  previousStopKind?: string | null;
+  /** When the person's previous message in this conversation was written. */
+  previousPersonMessageAt?: string;
+  roles?: RoleActivity[];
+  /** The account's MCP server rows and sending mailboxes. */
+  servers?: { endpoint: string; secretId: string | null }[];
+  mailboxes?: number;
+}
+
+function fakeDeps(
+  rows: Rows,
+): RunFactsDeps & { reads: string[]; roleReads: { threadId: string; since?: Date }[] } {
+  const reads: string[] = [];
+  const roleReads: { threadId: string; since?: Date }[] = [];
+  const prisma = {
+    sessionInput: {
+      findMany: async ({ where }: { where: { id: { in: string[] } } }) =>
+        (rows.inputs ?? []).filter((input) => where.id.in.includes(input.id)),
+    },
+    message: {
+      findMany: async ({ where }: { where: { id?: { in: string[] }; runId?: unknown } }) => {
+        if (where.id) return (rows.messages ?? []).filter((row) => where.id!.in.includes(row.id));
+        if (where.runId) return (rows.cardBlocks ?? []).map((blocks) => ({ blocks }));
+        // recruiterScreenLanguage's read of recent conversations.
+        return rows.recentLocale
+          ? [{ blocks: [{ kind: "text", text: "hi", uiLocale: rows.recentLocale }] }]
+          : [];
+      },
+      findFirst: async () =>
+        rows.previousPersonMessageAt ? { createdAt: new Date(rows.previousPersonMessageAt) } : null,
+    },
+    chatGroup: { findMany: async () => [{ thread: { id: "thread" } }] },
+    run: {
+      findMany: async () => (rows.waitingRuns ?? []).map((id) => ({ id })),
+      findFirst: async () =>
+        rows.previousStopKind === undefined ? null : { stopKind: rows.previousStopKind },
+    },
+    user: {
+      findUnique: async () => ({
+        email: "r@agency.test",
+        emailVerified: true,
+      }),
+    },
+    sendingMailboxAssignment: { findMany: async () => [] },
+    mcpServer: { findMany: async () => rows.servers ?? [] },
+    recruitingSendingMailbox: {
+      findMany: async () =>
+        Array.from({ length: rows.mailboxes ?? 0 }, (_, index) => ({
+          id: `mb${index}`,
+          email: `sender${index}@outreach.test`,
+          displayName: "Sender",
+        })),
+    },
+    deploymentSettings: { findUnique: async () => ({ senderSelfSetup: false }) },
+    $queryRaw: async () => (rows.spend ? [rows.spend] : []),
+  } as unknown as RunFactsDeps["prisma"];
+  return {
+    reads,
+    roleReads,
+    prisma,
+    async roleActivity(_actor, input) {
+      roleReads.push(input);
+      return rows.roles ?? [];
+    },
+    memory: {
+      async read(request) {
+        reads.push(request.scope);
+        const content = rows.memory?.[request.scope];
+        return {
+          documents: content
+            ? [{ id: request.scope, path: "MEMORY.md", content, revision: 1 }]
+            : [],
+        } as never;
+      },
+    },
+  };
+}
+
+const prompt = (...inputIds: string[]): AgentMessage[] =>
+  inputIds.map(
+    (id) =>
+      ({
+        role: "user",
+        content: [{ type: "text", text: "words" }],
+        timestamp: 0,
+        rakazoInputId: id,
+      }) as AgentMessage,
+  );
+
+const person = (id: string, messageId = `m-${id}`) => ({
+  id,
+  kind: "message",
+  trigger: "follow_up",
+  messageId,
+  payload: { text: "find ten" },
+});
+
+describe("run facts", () => {
+  it("names why the run started from the input row, never its words", async () => {
+    const deps = fakeDeps({
+      inputs: [
+        person("a"),
+        {
+          id: "b",
+          kind: "message",
+          trigger: "routine",
+          messageId: null,
+          payload: { text: "x", routineId: "r" },
+        },
+        {
+          id: "c",
+          kind: "message",
+          trigger: "bot_message",
+          messageId: "m",
+          payload: { text: "x", internal: true },
+        },
+        {
+          id: "d",
+          kind: "cardAnswer",
+          trigger: "user",
+          messageId: "m-d",
+          payload: { text: "yes" },
+        },
+        { id: "e", kind: "followUp", trigger: "job", messageId: null, payload: { text: "done" } },
+      ],
+    });
+    const facts = await loadRunFacts(
+      deps,
+      scope,
+      prompt("a", "b", "c", "d", "e"),
+      new AbortController().signal,
+    );
+    expect(facts.kinds).toEqual([
+      "person",
+      "routine",
+      "teammate_or_server",
+      "card_answer",
+      "job_result",
+    ]);
+    expect(runFactsText(facts)).toContain(
+      "This run started from: the person's message; a scheduled routine; a teammate or the server, not the person; the person's answer to a card; a background job's result.",
+    );
+  });
+
+  it("states the screen language the person's client sent with this message", async () => {
+    const deps = fakeDeps({
+      inputs: [person("a")],
+      messages: [{ id: "m-a", blocks: [{ kind: "text", text: "找十个人", uiLocale: "zh-CN" }] }],
+      recentLocale: "en",
+    });
+    const facts = await loadRunFacts(deps, scope, prompt("a"), new AbortController().signal);
+    expect(facts.screen).toBe("zh");
+    expect(runFactsText(facts)).toContain("The recruiter's screen is in Chinese.");
+  });
+
+  it("states that the person's message came from the New role form, from its field only", async () => {
+    const deps = fakeDeps({
+      inputs: [person("a"), person("b")],
+      messages: [
+        { id: "m-a", blocks: [{ kind: "text", text: "Senior PM, Berlin", newRole: true }] },
+        { id: "m-b", blocks: [{ kind: "text", text: "also remote ok" }] },
+      ],
+    });
+    const facts = await loadRunFacts(deps, scope, prompt("a", "b"), new AbortController().signal);
+    expect(facts.newRoleForm).toBe(true);
+    expect(runFactsText(facts)).toContain("sent their message with the New role form");
+    const plain = await loadRunFacts(
+      fakeDeps({
+        inputs: [person("b")],
+        messages: [{ id: "m-b", blocks: [{ kind: "text", text: "open a new role" }] }],
+      }),
+      scope,
+      prompt("b"),
+      new AbortController().signal,
+    );
+    expect(plain.newRoleForm).toBeUndefined();
+    expect(runFactsText(plain)).not.toContain("New role form");
+  });
+
+  it("falls back to the screen language of the recruiter's latest message anywhere", async () => {
+    const deps = fakeDeps({
+      inputs: [{ ...person("a"), payload: { text: "x", internal: true } }],
+      recentLocale: "zh-TW",
+    });
+    const facts = await loadRunFacts(deps, scope, prompt("a"), new AbortController().signal);
+    expect(facts.screen).toBe("zh");
+  });
+
+  it("lists approval cards still waiting when the person writes", async () => {
+    const deps = fakeDeps({
+      inputs: [person("a")],
+      waitingRuns: ["run-1"],
+      cardBlocks: [
+        [{ kind: "ask", status: "pending", approvalEffectId: "e1", text: "Send 3 emails\nto ..." }],
+      ],
+    });
+    const facts = await loadRunFacts(deps, scope, prompt("a"), new AbortController().signal);
+    expect(facts.waitingCards).toEqual(["Send 3 emails"]);
+    expect(runFactsText(facts)).toContain(
+      "Approval cards waiting for the person's press:\n- Send 3 emails",
+    );
+  });
+
+  it("puts the memory loaded at the start of the run into the run", async () => {
+    const long = Array.from({ length: 250 }, (_, index) => `line ${index + 1}`).join("\n");
+    const deps = fakeDeps({ inputs: [person("a")], memory: { bot: long, group: "team note" } });
+    const facts = await loadRunFacts(deps, scope, prompt("a"), new AbortController().signal);
+    expect([...deps.reads].sort()).toEqual(["bot", "group", "user"]);
+    expect(facts.memory).toContain("team note");
+    expect(facts.memory).toContain("line 200");
+    expect(facts.memory).not.toContain("line 201");
+    expect(runFactsText(facts)).toContain(facts.memory!);
+  });
+
+  it("gives an agent outside recruiting the run kind and memory only", async () => {
+    const deps = fakeDeps({
+      inputs: [person("a")],
+      messages: [{ id: "m-a", blocks: [{ kind: "text", text: "x", uiLocale: "zh-CN" }] }],
+      waitingRuns: ["run-1"],
+      cardBlocks: [[{ kind: "ask", status: "pending", approvalEffectId: "e1", text: "Send" }]],
+    });
+    const facts = await loadRunFacts(
+      deps,
+      { ...scope, recruiting: false },
+      prompt("a"),
+      new AbortController().signal,
+    );
+    expect(facts.screen).toBeUndefined();
+    expect(facts.waitingCards).toEqual([]);
+  });
+
+  it("names a fact whose read failed and keeps the facts that were read", async () => {
+    const deps = fakeDeps({
+      inputs: [person("a")],
+      messages: [{ id: "m-a", blocks: [{ kind: "text", text: "x", uiLocale: "zh-CN" }] }],
+    });
+    deps.memory.read = async (request) => {
+      if (request.scope === "user") throw new Error("memory store down");
+      return { documents: [] } as never;
+    };
+    const message = await runFactsFor(deps, scope)(prompt("a"), new AbortController().signal);
+    const text = JSON.stringify(message);
+    expect(text).toContain("Could not be read this run: the memory");
+    expect(text).toContain("This run started from: the person's message.");
+    expect(text).toContain("The recruiter's screen is in Chinese.");
+  });
+
+  // R5 (E28): asked about credit, Kruit answers from these facts; after a stop it knows why.
+  it("states the run limit, the account's monthly cap and what is left", async () => {
+    const deps = fakeDeps({
+      inputs: [person("a")],
+      spend: { owner: false, capUsd: 200, ledgerUsd: 150.5, lookupsUsd: 0 },
+      previousStopKind: "cost",
+    });
+    const facts = await loadRunFacts(deps, scope, prompt("a"), new AbortController().signal);
+    const text = runFactsText(facts, new Date("2026-11-29T12:00:00Z"));
+    expect(text).toContain("once it has cost $5 or run 120 minutes.");
+    expect(text).toContain(
+      "monthly cap is $200.00: $150.50 spent this month, $49.50 left; it resets on 2026-12-01 (UTC).",
+    );
+    expect(text).toContain("The previous run in this conversation stopped at its spending limit.");
+  });
+
+  it("says an exempt account has no monthly cap and an ordinary end is not a stop", async () => {
+    const deps = fakeDeps({
+      inputs: [person("a")],
+      spend: { owner: true, capUsd: 200, ledgerUsd: 900, lookupsUsd: 0 },
+      previousStopKind: null,
+    });
+    const facts = await loadRunFacts(deps, scope, prompt("a"), new AbortController().signal);
+    expect(facts.spend).toBeNull();
+    expect(facts.previousRunLimit).toBeUndefined();
+    expect(runFactsText(facts)).toContain("This account has no monthly spending cap.");
+  });
+
+  // R3b (E16, E17): what each role is doing and what changed since the person last wrote, from
+  // the roles' records, so the main chat and the role chat answer from the same facts.
+  it("states each role's counts and what changed since the person's previous message", async () => {
+    const deps = fakeDeps({
+      inputs: [person("a")],
+      previousPersonMessageAt: "2026-11-29T22:10:00Z",
+      roles: [
+        {
+          roleId: "r1",
+          title: "Staff Engineer",
+          threadId: "thread",
+          shown: 12,
+          search: { startedAt: "2026-11-30T08:02:00Z", estimateMs: 180_000 },
+          waitingOnRecruiter: true,
+          since: { at: "2026-11-29T22:10:00Z", shown: 4, emailsSent: 3, repliesReceived: 1 },
+        },
+        {
+          roleId: "r2",
+          title: "Designer",
+          threadId: "thread-2",
+          shown: 1,
+          search: null,
+          waitingOnRecruiter: false,
+          since: { at: "2026-11-29T22:10:00Z", shown: 0, emailsSent: 0, repliesReceived: 0 },
+        },
+      ],
+    });
+    const facts = await loadRunFacts(deps, scope, prompt("a"), new AbortController().signal);
+    expect(deps.roleReads).toEqual([
+      { threadId: "thread", since: new Date("2026-11-29T22:10:00Z") },
+    ]);
+    const text = runFactsText(facts);
+    expect(text).toContain(
+      '- "Staff Engineer": 12 people shown; a people search is running (started 2026-11-30 08:02 UTC, estimated 3 min); a card or question waits for the recruiter.\n  Since the person\'s previous message here (2026-11-29 22:10 UTC): 4 more people shown, 3 emails sent, 1 candidate reply received.',
+    );
+    expect(text).toContain(
+      '- "Designer": 1 person shown.\n  Since the person\'s previous message here (2026-11-29 22:10 UTC): nothing new.',
+    );
+  });
+
+  it("reads the roles only for the person's own message, and with no since on a first message", async () => {
+    const routine = fakeDeps({
+      inputs: [{ ...person("a"), payload: { text: "x", routineId: "r" }, messageId: null }],
+    });
+    await loadRunFacts(routine, scope, prompt("a"), new AbortController().signal);
+    expect(routine.roleReads).toEqual([]);
+    const first = fakeDeps({ inputs: [person("a")] });
+    await loadRunFacts(first, scope, prompt("a"), new AbortController().signal);
+    expect(first.roleReads).toEqual([{ threadId: "thread" }]);
+  });
+
+  it("keeps a verified empty role directory distinct from a failed or unrequested read", async () => {
+    const deps = fakeDeps({ inputs: [person("a")] });
+    const read = () => loadRunFacts(deps, scope, prompt("a"), new AbortController().signal);
+    const empty = await read();
+    expect(empty.roles).toEqual([]);
+    expect(runFactsText(empty)).toContain("No open role conversations were found in this scope.");
+    deps.roleActivity = async () => {
+      throw Error("directory offline");
+    };
+    const unavailable = await read();
+    expect(unavailable.roles).toBeUndefined();
+    expect(runFactsText(unavailable)).toContain("Could not be read this run: the roles' activity");
+    expect(runFactsText(unavailable)).not.toContain("No open role conversations");
+    expect(runFactsText({ kinds: [], waitingCards: [], unread: [] })).not.toContain(
+      "No open role conversations",
+    );
+  });
+
+  // Gate 5e7c736, lone-question-mark: the date written into the person's own message was read
+  // as their question, and a lone "？" got the dates back. The date is a run fact.
+  it("states the date and the week ahead as a run fact", () => {
+    const text = runFactsText(
+      { kinds: [], waitingCards: [], unread: [] },
+      new Date("2026-11-29T13:00:00Z"),
+    );
+    expect(text).toMatch(/^<run_facts>\nCurrent date and time: Sunday, 2026-11-29T13:00:00Z/);
+    expect(text).toContain("Tuesday 2026-12-01");
+  });
+
+  // Gate 5e7c736, first-words-en: the main chat had no connection fact and no read for one, and
+  // said "nothing to set up", then "no sender", then "no Gmail needed".
+  it("states the recruiter's Gmail, calendar and how their emails go out, from the records", async () => {
+    const none = fakeDeps({ inputs: [person("a")] });
+    const facts = await loadRunFacts(none, scope, prompt("a"), new AbortController().signal);
+    expect(facts.connections).toEqual({ gmail: false, calendar: false, sendsFrom: "own_gmail" });
+    const text = runFactsText(facts);
+    expect(text).toContain(
+      "The recruiter's Gmail: not connected (the Inbox page shows a Connect Gmail button).",
+    );
+    expect(text).toContain(
+      "Google Calendar: not connected (the Interview page shows a Connect calendar button).",
+    );
+    expect(text).toContain("Emails to candidates go out from the recruiter's own Gmail.");
+    const connected = fakeDeps({
+      inputs: [person("a")],
+      mailboxes: 1,
+      servers: [
+        { endpoint: "https://calendarmcp.googleapis.com/mcp/v1", secretId: "s1" },
+        { endpoint: "https://gmailmcp.googleapis.com/mcp/v1", secretId: null },
+      ],
+    });
+    const after = await loadRunFacts(connected, scope, prompt("a"), new AbortController().signal);
+    expect(after.connections).toEqual({
+      gmail: false,
+      calendar: true,
+      sendsFrom: "outreach_mailbox",
+    });
+    expect(runFactsText(after)).toContain("Google Calendar: connected.");
+    expect(runFactsText({ ...after, screen: "zh" })).toContain(
+      "收件箱 page shows a 连接 Gmail button",
+    );
+    const other = await loadRunFacts(
+      none,
+      { ...scope, recruiting: false },
+      prompt("a"),
+      new AbortController().signal,
+    );
+    expect(other.connections).toBeUndefined();
+  });
+
+  it("says the facts could not be read when even the run's inputs cannot be", async () => {
+    const deps = fakeDeps({});
+    deps.prisma.sessionInput.findMany = (async () => {
+      throw new Error("database down");
+    }) as never;
+    const message = await runFactsFor(deps, scope)(prompt("a"), new AbortController().signal);
+    expect(JSON.stringify(message)).toContain("could not be read");
+    expect(JSON.stringify(message)).toContain("Current date and time:");
+  });
+});

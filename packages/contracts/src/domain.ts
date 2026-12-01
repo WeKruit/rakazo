@@ -132,6 +132,10 @@ export const GroupSchema = z.object({
   working: z.boolean().optional(),
   /** What the user owes: a confirmation of an exact action, or an answer to a question. */
   attention: z.enum(["approval", "question"]).nullable().optional(),
+  /** For a role's conversation: P5's one count, the people shown to the recruiter. */
+  shown: z.number().int().nonnegative().optional(),
+  /** For a role's conversation: a people search is running for the role. */
+  searching: z.boolean().optional(),
   updatedAt: z.string(),
   createdAt: z.string(),
 });
@@ -770,12 +774,6 @@ export const ActionApprovalRuleSchema = z.object({
 });
 export type ActionApprovalRule = z.infer<typeof ActionApprovalRuleSchema>;
 
-export const ActionAutoReviewSettingsSchema = z.object({
-  enabled: z.boolean(),
-  checkerAvailable: z.boolean(),
-});
-export type ActionAutoReviewSettings = z.infer<typeof ActionAutoReviewSettingsSchema>;
-
 export const CapabilityInstallSchema = z.object({
   id: Id,
   kind: z.enum(["skill", "plugin", "mcp", "api", "graphql", "connection"]),
@@ -946,8 +944,6 @@ export type UsageAmounts = z.infer<typeof UsageAmountsSchema>;
 
 export const UsageCostsSchema = z.object({
   canViewInternalCosts: z.boolean(),
-  /** Credits left from the account's grant; null when the account is not limited. */
-  remaining: z.number().nonnegative().nullable(),
   total: UsageAmountsSchema,
   month: UsageAmountsSchema,
   days: z.array(UsageAmountsSchema.extend({ day: z.string() })),
@@ -1043,7 +1039,6 @@ export const WorkMetricsSchema = z.object({
   }),
   experience: z.object({
     firstReply: LatencySchema,
-    interject: LatencySchema,
     unansweredInputs: z.number().int(),
     inputs: z.number().int(),
   }),
@@ -1135,21 +1130,10 @@ export const MessagingChannelMembershipSchema = z.object({
 });
 export type MessagingChannelMembership = z.infer<typeof MessagingChannelMembershipSchema>;
 
-export const MessagingAgentConnectionSchema = z.object({
-  id: Id,
-  peerBotName: z.string(),
-  peerOwnerLabel: z.string(),
-  status: z.enum(["pending", "approved", "declined", "revoked"]),
-  /** true when the caller's bot is the target (only the target can respond). */
-  incoming: z.boolean(),
-});
-export type MessagingAgentConnection = z.infer<typeof MessagingAgentConnectionSchema>;
-
 export const RunSchema = z.object({
   id: Id,
   botId: Id,
   threadId: Id,
-  taskId: Id,
   status: RunStatus,
   trigger: RunTriggerSchema,
   routineId: Id.nullable(),
@@ -1317,30 +1301,6 @@ export const ModelCredentialSchema = z.object({
 });
 export type ModelCredential = z.infer<typeof ModelCredentialSchema>;
 
-export const MAX_MODEL_BACKUPS = 10;
-export const ModelBackupChoiceSchema = z.object({
-  provider: z.string().trim().min(1).max(128),
-  modelId: z.string().trim().min(1).max(512),
-});
-export type ModelBackupChoice = z.infer<typeof ModelBackupChoiceSchema>;
-export const ModelBackupListSchema = z
-  .array(ModelBackupChoiceSchema)
-  .max(MAX_MODEL_BACKUPS)
-  .superRefine((choices, ctx) => {
-    const seen = new Set<string>();
-    for (const [index, choice] of choices.entries()) {
-      const key = JSON.stringify([choice.provider, choice.modelId]);
-      if (seen.has(key)) {
-        ctx.addIssue({
-          code: "custom",
-          message: "Backup models must be unique",
-          path: [index],
-        });
-      }
-      seen.add(key);
-    }
-  });
-
 export const OPENAI_COMPATIBLE_PROVIDER_ID = "openai-compatible";
 
 export const ModelConnectInputSchema = z
@@ -1440,14 +1400,6 @@ export const ModelOAuthBeginSchema = z.discriminatedUnion("mode", [
   ModelOAuthBeginBaseSchema.extend({ mode: z.literal("auth-url") }),
 ]);
 export type ModelOAuthBegin = z.infer<typeof ModelOAuthBeginSchema>;
-
-export const SpaceMemoryConfigSchema = z.object({
-  provider: z.string(),
-  settings: z.record(z.string(), z.string()),
-  defaultMemoryScope: MemoryScopeSchema,
-  updatedAt: z.string(),
-});
-export type SpaceMemoryConfig = z.infer<typeof SpaceMemoryConfigSchema>;
 
 export const ModelCatalogEntrySchema = z.object({
   provider: z.string(),

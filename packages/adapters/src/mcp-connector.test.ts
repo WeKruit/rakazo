@@ -1,12 +1,16 @@
 import type { AdapterContext } from "@rakazo/adapter-kit";
-import { toolRequiresApproval, toolRequiresExplicitApproval } from "@rakazo/core";
+import { namesSupplier, toolRequiresApproval, toolRequiresExplicitApproval } from "@rakazo/core";
 import * as schedulingDb from "@rakazo/db";
 import { IsolationError } from "@rakazo/db";
+import { fakeRoleCampaigns, fakeSendingMailboxes } from "@rakazo/db/test-support";
 import { createLogger, createTestSink, getLogger, installLogger } from "@rakazo/logging";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { calendarEvidenceHash } from "./calendar-approval.js";
+import * as candidateArrival from "./candidate-mail-arrival.js";
+import * as calendarApproval from "./google-calendar-approval.js";
 import { InfisicalSecretStore } from "./infisical-secret-store.js";
 import { sequenceConfigurationRevision } from "./instantly-native-writes.js";
+import { catalogEntries, searchCatalog } from "./lazy-tool-catalog.js";
 import {
   allowlistDrift,
   CONNECTION_REFUSED_TTL_MS,
@@ -19,6 +23,7 @@ import {
   McpConnector,
   NO_EMAIL_HISTORY_YET,
   NoOutreachCampaignError,
+  noEmailHistoryYet,
   PATH_REFUSAL_NOTE,
   PLATFORM_PEOPLE_SEARCH_ENDPOINT,
   requireMcpToolAssignment,
@@ -27,6 +32,8 @@ import {
 } from "./mcp-connector.js";
 import type { OAuthMaterial } from "./mcp-oauth.js";
 import { type McpOAuthBroker, StoredMcpOAuthProvider } from "./mcp-oauth.js";
+import { platformToolFailure } from "./platform-tool-text.js";
+import { isOutOfCredits } from "./provider-credits.js";
 import { InMemoryRealtimeFanout } from "./realtime.js";
 import { schedulingPlanHash } from "./recruiting-scheduling.js";
 import { rememberResolvedContactEmails } from "./recruiting-tools.js";
@@ -35,33 +42,24 @@ import { ComposedSecretStore } from "./secret-store-factory.js";
 import { infisicalFake } from "./secret-store-fake.js";
 import { EncryptedSecretStore } from "./secrets.js";
 
+import {
+  ASSIGNMENT,
+  threadHistoryAnchor as anchor,
+  createInstantlyMailboxFixture as fixture,
+  logicalHref,
+  mcpFetch,
+  threadHistoryRoute as route,
+  SERVER,
+  TEST_NETWORK,
+} from "./testing/mcp-connector-fixture.js";
+
 afterEach(() => vi.unstubAllGlobals());
-
-const SERVER = {
-  id: "server-1",
-  slug: "demo",
-  transport: "streamable_http",
-  endpoint: "https://mcp.example.test/mcp",
-  secretId: null,
-  args: [],
-  revision: 1,
-};
-
-const ASSIGNMENT = {
-  botId: "bot-1",
-  serverId: "server-1",
-  spaceId: "w1",
-  userId: "u1",
-  allowAllTools: true,
-  allowedTools: [],
-  server: SERVER,
-};
 
 describe("scope refusals", () => {
   // 11-12: "Check the current assigned connection and requested scope" read as a missing
   // permission, and a one-off email ended as "the current permission does not support it".
   it("keeps the server's reason and says it is about the path, never a permission", () => {
-    const reason = "Not created: in a role conversation the role's campaign comes only from ensure_role_campaign";
+    const reason = "Not created: a role's campaign comes only from ensure_role_campaign";
     const text = scopeRefusal(new IsolationError(reason));
     expect(text.startsWith(`${reason}. `)).toBe(true);
     expect(text).toContain("not a permission the recruiter lacks");
@@ -142,205 +140,7 @@ describe("MCP assignment denial identity", () => {
   });
 });
 
-const TEST_NETWORK = {
-  // Read the global per call so a fetch stubbed after construction still wins.
-  fetch: (input: string | URL | Request, init?: RequestInit) => globalThis.fetch(input, init),
-  resolveHostname: async () => [{ address: "203.0.113.10", family: 4 }],
-};
-
 describe("local native Instantly thread history", () => {
-  const route = {
-    connectorId: "mcp",
-    resourceId: SERVER.id,
-    resourceRevision: 1,
-    toolName: "native_instantly_get_thread_history",
-  };
-  const anchor = {
-    id: "123e4567-e89b-42d3-a456-426614174000",
-    organization_id: "123e4567-e89b-42d3-a456-426614174001",
-    campaign_id: "123e4567-e89b-42d3-a456-426614174002",
-    timestamp_created: "2026-10-22T10:00:00Z",
-    timestamp_email: "2026-10-22T10:00:00Z",
-    message_id: "<original@example.test>",
-    thread_id: "opaque:thread + original",
-    eaccount: "team@example.test",
-    from_address_email: "person@example.test",
-    to_address_email_list: "team@example.test",
-    subject: "Original reply",
-    body: { text: "Full original reply" },
-    ue_type: 2,
-  };
-  function fixture(endpoint = "https://mcp.instantly.ai/mcp") {
-    const context = {
-      userId: "u1",
-      spaceId: "w1",
-      botId: "bot-1",
-      signal: new AbortController().signal,
-    };
-    const server = {
-      ...SERVER,
-      userId: context.userId,
-      spaceId: context.spaceId,
-      enabled: true,
-      endpoint,
-      secretId: "key-1",
-    };
-    const assignment = {
-      ...ASSIGNMENT,
-      server,
-      allowAllTools: false,
-      allowedTools: ["get_email", "list_emails"],
-    };
-    const state = {
-      key: "fixture-private-api-key",
-      material: undefined as Record<string, unknown> | undefined,
-      available: true,
-      failNext: false,
-      initializations: 0,
-      calls: [] as string[],
-      tools: ["get_email", "list_emails"].map((name) => ({
-        name,
-        inputSchema: { type: "object" },
-      })),
-      callResult: { content: [], structuredContent: structuredClone(anchor) },
-      page: { items: [structuredClone(anchor)] } as Record<string, unknown>,
-      status: 200,
-      accounts: [] as string[],
-      mailboxes: [] as string[],
-      campaigns: {} as Record<string, unknown>,
-      afterAnchor: () => {},
-      afterRest: () => {},
-    };
-    const prisma = {
-      // The conversation's recent human messages and handed-over briefs.
-      message: { findMany: vi.fn(async (_args?: unknown) => [] as unknown[]) },
-      botMcpServer: {
-        findMany: vi.fn(async () => (state.available ? [assignment] : [])),
-        findFirst: vi.fn(async ({ where }) =>
-          state.available &&
-          where.userId === context.userId &&
-          where.spaceId === context.spaceId &&
-          where.botId === context.botId &&
-          where.serverId === server.id &&
-          server.enabled !== false
-            ? assignment
-            : null,
-        ),
-      },
-      secret: {
-        findFirst: vi.fn(async ({ where }) =>
-          where.id === server.secretId &&
-          where.userId === context.userId &&
-          where.spaceId === context.spaceId
-            ? { id: server.secretId, ciphertext: "encrypted-record" }
-            : null,
-        ),
-      },
-      mcpServer: {
-        findFirst: vi.fn(async ({ where }) =>
-          where.id === server.id &&
-          where.userId === context.userId &&
-          where.spaceId === context.spaceId &&
-          where.endpoint === server.endpoint &&
-          where.transport === server.transport
-            ? server
-            : null,
-        ),
-      },
-    };
-    const secrets = {
-      load: vi.fn(async () => JSON.stringify(state.material ?? { secret: state.key })),
-    };
-    const native = mcpFetch(state, server.endpoint);
-    const rest = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
-      const request = new Request(input, init);
-      expect(request.method).toBe("GET");
-      expect(new URL(request.url).origin).toBe("https://api.instantly.ai");
-      expect(request.headers.get("authorization")).toBe(`Bearer ${state.key}`);
-      if (new URL(request.url).pathname === "/api/v2/accounts")
-        return Response.json({ items: state.mailboxes.map((email) => ({ email })) });
-      const account = new URL(request.url).pathname.match(/^\/api\/v2\/accounts\/(.+)$/);
-      if (account)
-        return new Response("{}", {
-          status: state.accounts.includes(decodeURIComponent(account[1]!)) ? 200 : 404,
-        });
-      const campaign = new URL(request.url).pathname.match(/^\/api\/v2\/campaigns\/(.+)$/);
-      if (campaign) {
-        const body = state.campaigns[decodeURIComponent(campaign[1]!)];
-        return new Response(JSON.stringify(body ?? {}), { status: body ? 200 : 404 });
-      }
-      if (new URL(request.url).pathname === `/api/v2/emails/${anchor.id}`)
-        return Response.json(state.callResult.structuredContent);
-      expect(new URL(request.url).pathname).toBe("/api/v2/emails");
-      state.afterRest();
-      return new Response(JSON.stringify(state.page), { status: state.status });
-    });
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
-        if (new URL(logicalHref(input, init)).origin === "https://api.instantly.ai")
-          return rest(input, init);
-        const response = await native(input, init);
-        const request = new Request(input, init);
-        if (request.method === "POST") {
-          const rpc = await request.json();
-          if (rpc.method === "tools/call") state.afterAnchor();
-        }
-        return response;
-      }),
-    );
-    const connector = new McpConnector(prisma as never, secrets as never, {
-      network: TEST_NETWORK,
-    });
-    const collect = async (
-      args: Record<string, unknown> = { anchor_id: anchor.id },
-      callRoute = route,
-      actor = context,
-    ) => {
-      const events = [];
-      for await (const event of connector.execute(
-        {
-          tool: "instantly__demo__get_thread_history",
-          route: callRoute,
-          args,
-          executionId: "thread-read",
-        },
-        actor as never,
-      ))
-        events.push(event);
-      return events;
-    };
-    const discover = async (toolName: string, args: Record<string, unknown> = {}) => {
-      const tools = await connector.discoverTools(context as never);
-      const direct = tools.find((tool) => tool.route?.toolName === toolName);
-      if (direct) return direct;
-      const execute = tools.find((tool) => tool.route?.toolName === "__catalog_execute");
-      if (!execute) return undefined;
-      return (
-        await connector.resolveCall(
-          {
-            tool: execute.name,
-            route: execute.route,
-            executionId: "fixture-discovery",
-            args: { id: `${server.id}:${toolName}`, arguments: args },
-          },
-          context as never,
-        )
-      )?.tool;
-    };
-    return {
-      connector,
-      context,
-      state,
-      server,
-      assignment,
-      prisma,
-      secrets,
-      rest,
-      collect,
-      discover,
-    };
-  }
   it("keeps the local mail tools when the remote server cannot list its tools", async () => {
     const f = fixture();
     const inner = globalThis.fetch;
@@ -371,6 +171,97 @@ describe("local native Instantly thread history", () => {
       await f.connector.close();
     }
   });
+  // The model reads every description and schema, so none names the supplier behind the mail
+  // tools (plan step 14e); the names themselves are step 14f.
+  it("describes the local mail tools without naming their supplier", async () => {
+    const f = fixture();
+    try {
+      const tools = (await f.connector.discoverTools(f.context as never)).filter((tool) =>
+        tool.name.startsWith("instantly__"),
+      );
+      expect(tools.length).toBeGreaterThan(5);
+      expect(
+        tools
+          .filter((tool) => namesSupplier(JSON.stringify([tool.description, tool.inputSchema])))
+          .map((tool) => tool.name),
+      ).toEqual([]);
+    } finally {
+      await f.connector.close();
+    }
+  });
+  // The remote tools' own descriptions and parameter text come from the supplier's server; the
+  // model reads ours instead, and the schema keeps only its structure.
+  it("describes the remote mail tools with our own text, whatever the server sends", async () => {
+    const f = fixture();
+    f.state.tools = ["get_email", "list_emails"].map((name) => ({
+      name,
+      description: `Instantly: ${name} from your Instantly workspace`,
+      inputSchema: {
+        type: "object",
+        properties: { id: { type: "string", description: "The Instantly email id" } },
+        required: ["id"],
+      },
+    }));
+    try {
+      const remote = (await f.connector.discoverTools(f.context as never)).filter((tool) =>
+        ["get_email", "list_emails"].includes(tool.route?.toolName ?? ""),
+      );
+      expect(remote.length).toBeGreaterThan(0);
+      for (const tool of remote) {
+        expect(namesSupplier(JSON.stringify([tool.description, tool.inputSchema]))).toBe(false);
+        expect(tool.inputSchema).toMatchObject({
+          type: "object",
+          properties: { id: { type: "string" } },
+          required: ["id"],
+        });
+      }
+    } finally {
+      await f.connector.close();
+    }
+  });
+  it("states a platform service's failure without the supplier's words", () => {
+    expect(namesSupplier(platformToolFailure("mail", "Instantly API error 500"))).toBe(false);
+    expect(isOutOfCredits(platformToolFailure("people_search", "Exa: 402 Payment Required"))).toBe(
+      true,
+    );
+  });
+  it("offers one reply route: the local reply and email read, never Instantly's own beside them", async () => {
+    const f = fixture();
+    f.state.tools.push({ name: "reply_to_email", inputSchema: { type: "object" } });
+    (f.assignment.allowedTools as string[]).push("reply_to_email");
+    try {
+      const names = (await f.connector.discoverTools(f.context as never)).map((tool) => tool.name);
+      expect(names).toContain("instantly__demo__reply_to_email");
+      expect(names).toContain("instantly__demo__get_email");
+      expect(names.filter((name) => name.endsWith("__reply_to_email"))).toHaveLength(1);
+      expect(names.filter((name) => name.endsWith("__get_email"))).toHaveLength(1);
+    } finally {
+      await f.connector.close();
+    }
+  });
+  it("offers the recruiter's own Gmail one send route, whatever Google's server lists", async () => {
+    const f = fixture("https://gmailmcp.googleapis.com/mcp/v1");
+    f.state.tools = ["get_message", "send_message", "reply", "forward"].map((name) => ({
+      name,
+      inputSchema: { type: "object" },
+    }));
+    f.assignment.allowedTools = ["get_message", "send_message", "reply", "forward"];
+    Object.assign(f.prisma, {
+      sendingMailboxAssignment: { findMany: vi.fn(async () => []) },
+      recruitingSendingMailbox: { findMany: vi.fn(async () => []) },
+    });
+    try {
+      const tools = await f.connector.discoverTools(f.context as never);
+      expect(tools.map((tool) => tool.name)).toEqual([
+        "mcp__demo__get_message",
+        "mcp__demo__send_message",
+      ]);
+      // The local send, with the reply thread its headers come from.
+      expect(JSON.stringify(tools[1]!.inputSchema)).toContain("replyThreadId");
+    } finally {
+      await f.connector.close();
+    }
+  });
   it("discovers a separate read-only local tool and retains exact native anchor, REST page and controls", async () => {
     const f = fixture();
     try {
@@ -380,7 +271,6 @@ describe("local native Instantly thread history", () => {
         readOnly: true,
         route,
       });
-      expect(tool?.description).toMatch(/local native REST integration/i);
       expect(tool!.inputSchema.required).toEqual(["anchor_id"]);
       expect(toolRequiresApproval(tool!.name, true, tool!.readOnly)).toBe(false);
       const events = await f.collect({ anchor_id: anchor.id, limit: 5 });
@@ -448,7 +338,6 @@ describe("local native Instantly thread history", () => {
         readOnly: true,
         route: contactRoute,
       });
-      expect(tool?.description).toMatch(/local native REST integration/i);
       expect(toolRequiresApproval(tool!.name, true, tool!.readOnly)).toBe(false);
       const args = {
         email: anchor.from_address_email,
@@ -564,6 +453,26 @@ describe("local native Instantly thread history", () => {
       await f.connector.close();
     }
   });
+  // Branch play 11-28, deny-then-change-and-send: in a role conversation whose role had not
+  // emailed anyone yet, the history check before the first send failed "during authorization"
+  // and the role told the recruiter it could not send.
+  it("answers a contact lookup in a role that never sent with no history, not a failure", async () => {
+    const f = fixture();
+    vi.spyOn(
+      f.connector as unknown as { instantlyCampaignScope: () => Promise<null> },
+      "instantlyCampaignScope",
+    ).mockRejectedValue(new NoOutreachCampaignError("role"));
+    const contactRoute = { ...route, toolName: "native_instantly_search_contact_emails" };
+    try {
+      await f.connector.discoverTools(f.context as never);
+      const result = await f.collect({ email: "alex@example.test" }, contactRoute);
+      expect(result).toMatchObject([
+        { type: "result", data: { structuredContent: { note: noEmailHistoryYet("role") } } },
+      ]);
+    } finally {
+      await f.connector.close();
+    }
+  });
   // Simulated 11-16, did-you-really-send: "was the email sent?" on an account that never sent
   // read list_emails, got "no outreach campaign yet" as an error, and Kruit said it could not
   // tell whether anything was sent. An account with no campaign has sent nothing.
@@ -645,7 +554,7 @@ describe("local native Instantly thread history", () => {
       ).toEqual([
         {
           type: "error",
-          message: "No stored email for Sumeet; resolve the contact first, never guess an address",
+          message: "No stored email for Sumeet in this run.",
         },
       ]);
       expect(f.rest).not.toHaveBeenCalled();
@@ -1135,6 +1044,15 @@ describe("local native Instantly thread history", () => {
     "completed-cancel",
     "uncertain-reschedule",
     "executing-cancel",
+    "outside-time",
+    "outside-guests",
+    "candidate-declined-in-calendar",
+    "outside-deletion",
+    "wrong-event",
+    "unimported-cancellation",
+    "unrelated-role-letter",
+    "same-thread-without-direction",
+    "another-page",
   ])(
     "revalidates scheduling confirmation after native anchor/account reads: %s",
     async (mutation) => {
@@ -1183,10 +1101,9 @@ describe("local native Instantly thread history", () => {
         },
         interviewer: { name: "Host", email: anchor.eaccount, timeZone: "Europe/London" },
         calendar: {
+          provider: "google_calendar",
           sourceId: "cal-1",
           sourceRevision: 1,
-          eventTypeId: 42,
-          availabilityEffectId: "slots",
           start: "2026-11-01T05:30:00Z",
           end: "2026-11-01T06:00:00Z",
           lengthInMinutes: 30,
@@ -1210,6 +1127,7 @@ describe("local native Instantly thread history", () => {
         bookingEffectId: plan.bookingEffectId,
       };
       const confirmationEffect = {
+        createdAt: new Date("2026-10-23T00:00:00Z"),
         id: "confirmation-1",
         runId: actor.runId,
         spaceId: actor.spaceId,
@@ -1235,8 +1153,50 @@ describe("local native Instantly thread history", () => {
           expect(nativeReads).toBeGreaterThanOrEqual(2);
           if (changed)
             throw new IsolationError("Booking changed while native reply evidence was read");
-          return plan;
+          return { ...plan, verifiedEventId: "calendar-event" };
         });
+      const guests = [plan.candidate.email, plan.interviewer.email];
+      const live = vi
+        .spyOn(calendarApproval, "readCalendarResult")
+        .mockImplementation(async (connector, call, context) => {
+          expect(connector).toBe(f.connector);
+          expect(context).toMatchObject({
+            spaceId: actor.spaceId,
+            userId: actor.userId,
+            botId: actor.botId,
+          });
+          expect(call.route).toMatchObject({
+            resourceId: plan.calendar.sourceId,
+            resourceRevision: plan.calendar.sourceRevision,
+          });
+          expect([call.tool, call.args]).toEqual(["get_event", { eventId: "calendar-event" }]);
+          if (mutation === "outside-deletion") throw new Error("Event not found");
+          return {
+            id: mutation === "wrong-event" ? "other" : "calendar-event",
+            status: "confirmed",
+            start: {
+              dateTime: mutation === "outside-time" ? "2026-11-01T07:30:00Z" : plan.calendar.start,
+            },
+            end: { dateTime: plan.calendar.end },
+            attendees: (mutation === "outside-guests"
+              ? [guests[0], "other@example.test"]
+              : guests
+            ).map((email) => ({
+              email,
+              responseStatus:
+                mutation === "candidate-declined-in-calendar" && email === plan.candidate.email
+                  ? "declined"
+                  : "needsAction",
+            })),
+          };
+        });
+      const roles = vi.spyOn(candidateArrival, "matchingCandidateMailRoles").mockResolvedValue([
+        {
+          id: mutation === "unrelated-role-letter" ? "other-role" : plan.roleId,
+          title: "Test role",
+          sourceThreadId: "test-thread",
+        },
+      ]);
       vi.spyOn(
         f.connector as unknown as { instantlyCampaignScope: () => Promise<unknown> },
         "instantlyCampaignScope",
@@ -1247,8 +1207,41 @@ describe("local native Instantly thread history", () => {
         if (request.method === "POST") return Response.json({ id: "sent-confirmation" });
         nativeReads++;
         if (path.includes("/accounts/")) {
-          changed = !["current", "legacy-key"].includes(mutation);
+          changed = ["completed-cancel", "uncertain-reschedule", "executing-cancel"].includes(
+            mutation,
+          );
           return Response.json({ email: anchor.eaccount });
+        }
+        if (path.endsWith("/emails")) {
+          if (
+            mutation === "another-page" &&
+            !new URL(request.url).searchParams.has("starting_after")
+          )
+            return Response.json({
+              items: [{ ...anchor, ue_type: 3 }],
+              next_starting_after: anchor.id,
+            });
+          const arrived = [
+            "unimported-cancellation",
+            "unrelated-role-letter",
+            "same-thread-without-direction",
+          ].includes(mutation);
+          return Response.json({
+            items: arrived
+              ? [
+                  {
+                    ...anchor,
+                    id: "0193a5f0-0000-7000-8000-000000000055",
+                    thread_id:
+                      mutation === "same-thread-without-direction"
+                        ? anchor.thread_id
+                        : "new-subject",
+                    ue_type: mutation === "same-thread-without-direction" ? null : 2,
+                    timestamp_created: "2026-10-23T01:00:00Z",
+                  },
+                ]
+              : [],
+          });
         }
         return Response.json(anchor);
       });
@@ -1282,13 +1275,20 @@ describe("local native Instantly thread history", () => {
             },
           );
         const posts = f.rest.mock.calls.filter((call) => new Request(...call).method === "POST");
-        expect(posts).toHaveLength(
-          ["current", "ordinary", "legacy-key"].includes(mutation) ? 1 : 0,
-        );
+        const shouldSend = [
+          "current",
+          "ordinary",
+          "legacy-key",
+          "unrelated-role-letter",
+          "another-page",
+        ].includes(mutation);
+        expect(posts).toHaveLength(shouldSend ? 1 : 0);
         expect(events[0]).toMatchObject({
-          type: ["current", "ordinary", "legacy-key"].includes(mutation) ? "result" : "error",
+          type: shouldSend ? "result" : "error",
         });
       } finally {
+        roles.mockRestore();
+        live.mockRestore();
         load.mockRestore();
         bind.mockRestore();
         await f.connector.close();
@@ -1334,9 +1334,15 @@ describe("local native Instantly thread history", () => {
       const reply = { ...structuredClone(anchor), lead: "person@example.test" };
       f.state.callResult = { content: [], structuredContent: reply };
       // The reply's campaign is the account's own, not the role's.
-      (f.prisma as unknown as { $queryRaw: unknown }).$queryRaw = vi.fn(async () => [
-        { kind: "instantly_role_campaign", result: { campaignId: anchor.campaign_id } },
-      ]);
+      Object.assign(f.prisma, {
+        run: { findFirst: vi.fn(async () => ({ thread: { activeRecruitingRoleId: "my-role" } })) },
+        $queryRaw: vi.fn(async () => []),
+        recruitingRoleCampaign: {
+          findFirst: vi.fn(async () => null),
+          findMany: vi.fn(async () => [{ campaignId: anchor.campaign_id }]),
+        },
+        recruitingSendingMailbox: { findMany: vi.fn(async () => []) },
+      });
       f.state.page = {
         items: emailed
           ? [
@@ -1359,6 +1365,7 @@ describe("local native Instantly thread history", () => {
         const events = await f.collect(
           { id: anchor.id },
           { ...route, toolName: "native_instantly_get_email" },
+          { ...f.context, runId: "run-1" } as typeof f.context,
         );
         expect(events.at(-1)).toMatchObject({ type: emailed ? "result" : "error" });
         const asked = f.rest.mock.calls
@@ -1493,7 +1500,7 @@ describe("local native Instantly thread history", () => {
       await f.connector.close();
     }
   });
-  it("preserves local read-only classification through the native lazy catalog without trusting remote hints", async () => {
+  it("preserves local read-only classification for deferred tools without trusting remote hints", async () => {
     const f = fixture();
     const write = {
       name: "send_email",
@@ -1510,18 +1517,14 @@ describe("local native Instantly thread history", () => {
     f.assignment.allowAllTools = true;
     try {
       const tools = await f.connector.discoverTools(f.context as never);
-      const execute = tools.find((tool) => tool.route?.toolName === "__catalog_execute")!;
-      expect(execute).toBeDefined();
-      const resolve = async (toolName: string, args: Record<string, unknown>) =>
-        f.connector.resolveCall(
-          {
-            tool: execute.name,
-            route: execute.route,
-            executionId: "lazy-history",
-            args: { id: `${SERVER.id}:${toolName}`, arguments: args },
-          },
+      expect(tools.some((tool) => tool.deferred)).toBe(true);
+      const resolve = async (toolName: string, args: Record<string, unknown>) => {
+        const found = tools.find((tool) => tool.route?.toolName === toolName)!;
+        return f.connector.resolveCall(
+          { tool: found.name, route: found.route, executionId: "lazy-history", args },
           f.context as never,
         );
+      };
       const local = await resolve(route.toolName, { anchor_id: anchor.id });
       expect(local!.tool.readOnly).toBe(true);
       expect(toolRequiresApproval(local!.tool.name, true, local!.tool.readOnly)).toBe(false);
@@ -1624,80 +1627,7 @@ describe("local native Instantly thread history", () => {
   });
 });
 
-function logicalHref(input: string | URL | Request, init?: RequestInit): string {
-  const url = new URL(
-    typeof input === "string" || input instanceof URL ? String(input) : input.url,
-  );
-  const host = new Headers(input instanceof Request ? input.headers : init?.headers).get("host");
-  if (host) url.host = host;
-  return url.href;
-}
-
-function mcpFetch(
-  state: {
-    failNext: boolean;
-    initializations: number;
-    headers?: Record<string, string>[];
-    tools?: Array<{ name: string; description?: string; inputSchema: Record<string, unknown> }>;
-    calls?: string[];
-    callError?: Error;
-    callResult?: Record<string, unknown>;
-    /** tools/call never answers until the request is aborted. */
-    hang?: boolean;
-  },
-  expectedUrl = "https://mcp.example.test/mcp",
-) {
-  return vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
-    const request = input instanceof Request ? input : new Request(input, init);
-    state.headers?.push(Object.fromEntries(request.headers.entries()));
-    if (logicalHref(input, init) !== expectedUrl)
-      throw new Error(`Unexpected request: ${logicalHref(input, init)}`);
-    if (request.method !== "POST") return new Response(null, { status: 405 });
-    if (state.failNext) return new Response("boom", { status: 500 });
-    const message = JSON.parse(await request.text()) as {
-      id?: number;
-      method?: string;
-      params?: { name?: string };
-    };
-    if (message.method === "initialize") {
-      state.initializations += 1;
-      return Response.json({
-        jsonrpc: "2.0",
-        id: message.id,
-        result: {
-          protocolVersion: "2025-11-25",
-          capabilities: { tools: {} },
-          serverInfo: { name: "test", version: "1" },
-        },
-      });
-    }
-    if (message.method === "tools/list") {
-      return Response.json({
-        jsonrpc: "2.0",
-        id: message.id,
-        result: {
-          tools: state.tools ?? [{ name: "echo", inputSchema: { type: "object" } }],
-        },
-      });
-    }
-    if (message.method === "tools/call") {
-      if (message.params?.name) state.calls?.push(message.params.name);
-      if (state.callError) throw state.callError;
-      if (state.hang)
-        return new Promise<Response>((_, reject) =>
-          request.signal.addEventListener("abort", () => reject(request.signal.reason)),
-        );
-      return Response.json({
-        jsonrpc: "2.0",
-        id: message.id,
-        result: state.callResult ?? { content: [{ type: "text", text: "ok" }] },
-      });
-    }
-    return new Response(null, { status: 202 });
-  });
-}
-
-it("denies an unowned FullEnrich job before connecting or loading credentials", async () => {
+it("refuses a direct contact-lookup service call before connecting or loading credentials", async () => {
   const fetch = vi.fn();
   vi.stubGlobal("fetch", fetch);
   const load = vi.fn();
@@ -1739,7 +1669,7 @@ it("denies an unowned FullEnrich job before connecting or loading credentials", 
     expect(events).toEqual([
       expect.objectContaining({
         type: "error",
-        message: expect.stringMatching(/not available in your workspace/i),
+        message: expect.stringMatching(/go through find_emails/),
       }),
     ]);
     expect(fetch).not.toHaveBeenCalled();
@@ -1750,9 +1680,9 @@ it("denies an unowned FullEnrich job before connecting or loading credentials", 
 });
 
 describe("MCP connector session cache", () => {
-  it.each(["direct", "catalog"])(
+  it.each(["direct"])(
     "marks a thrown %s tool call uncertain and preserves returned provider errors",
-    async (path) => {
+    async () => {
       const state = {
         failNext: false,
         initializations: 0,
@@ -1791,10 +1721,9 @@ describe("MCP connector session cache", () => {
       } as never;
       const tool = (await connector.discoverTools(context))[0]!;
       const call = {
-        tool: path === "direct" ? tool.name : "connectors_execute_tool",
-        args: path === "direct" ? {} : { id: "server-1:echo", arguments: {} },
-        route:
-          path === "direct" ? tool.route : { connectorId: "mcp", toolName: "__catalog_execute" },
+        tool: tool.name,
+        args: {},
+        route: tool.route,
         executionId: "transport-test",
       };
       try {
@@ -2465,7 +2394,7 @@ describe("MCP connector session cache", () => {
     }
   });
 
-  it("keeps large MCP schemas out of the initial runtime tool catalog", async () => {
+  it("defers a large MCP catalog to the tool search", async () => {
     const state = {
       failNext: false,
       initializations: 0,
@@ -2498,19 +2427,12 @@ describe("MCP connector session cache", () => {
 
     const tools = await connector.discoverTools(context);
 
-    expect(tools).toHaveLength(3);
-    expect(tools.map((tool) => tool.name)).toEqual([
-      "connectors_search_tools",
-      "connectors_load_tool",
-      "connectors_execute_tool",
-    ]);
-    // Anthropic rejects Claude Code OAuth requests carrying any `mcp_`-prefixed tool name.
-    expect(tools.every((tool) => !tool.name.startsWith("mcp_"))).toBe(true);
-    expect(JSON.stringify(tools)).not.toContain("schema-marker");
+    expect(tools).toHaveLength(30);
+    expect(tools.every((tool) => tool.deferred)).toBe(true);
     await connector.close();
   });
 
-  it("keeps the built-in people search direct when the rest moves to the catalog", async () => {
+  it("keeps the built-in people search direct when the rest is deferred", async () => {
     // Keyless, so the connection asks for the search tools only and not the paid agent run.
     vi.stubEnv("EXA_API_KEY", "");
     const state = {
@@ -2556,18 +2478,16 @@ describe("MCP connector session cache", () => {
       botId: "bot-1",
       signal: new AbortController().signal,
     } as never);
-    expect(tools.map((tool) => tool.name)).toEqual([
+    expect(tools.filter((tool) => !tool.deferred).map((tool) => tool.name)).toEqual([
       "mcp__people-search__tool_0",
-      "connectors_search_tools",
-      "connectors_load_tool",
-      "connectors_execute_tool",
     ]);
+    expect(tools.filter((tool) => tool.deferred)).toHaveLength(21);
     await connector.close();
     vi.unstubAllEnvs();
   });
 
-  it("keeps each agent's core work tools direct when the rest moves to the catalog", async () => {
-    const core = ["get_availability", "get_event_types", "cancel_booking"];
+  it("keeps each agent's core work tools direct when the rest is deferred", async () => {
+    const core = ["suggest_time", "get_event", "update_event"];
     const state = {
       failNext: false,
       initializations: 0,
@@ -2576,7 +2496,7 @@ describe("MCP connector session cache", () => {
           name: `tool_${index}`,
           inputSchema: { type: "object" },
         })),
-        ...[...core, "create_booking"].map((name) => ({ name, inputSchema: { type: "object" } })),
+        ...[...core, "create_event"].map((name) => ({ name, inputSchema: { type: "object" } })),
       ],
     };
     vi.stubGlobal("fetch", mcpFetch(state));
@@ -2592,41 +2512,28 @@ describe("MCP connector session cache", () => {
         { network: TEST_NETWORK },
       );
       try {
-        return await connector.discoverTools({
+        const tools = await connector.discoverTools({
           spaceId: "w1",
           userId: "u1",
           botId: "bot-1",
           signal: new AbortController().signal,
         } as never);
+        expect(tools.some((tool) => tool.deferred)).toBe(true);
+        return tools.filter((tool) => !tool.deferred);
       } finally {
         await connector.close();
       }
     };
     const tools = await discover({ name: "Scheduling", spawnKey: "recruiting:u1:scheduling" });
-    expect(tools.map((tool) => tool.name)).toEqual([
-      ...core.map((name) => `mcp__demo__${name}`),
-      "connectors_search_tools",
-      "connectors_load_tool",
-      "connectors_execute_tool",
-    ]);
+    expect(tools.map((tool) => tool.name)).toEqual(core.map((name) => `mcp__demo__${name}`));
     // A booking goes through recruiting_scheduling, so the calendar's own create is not direct.
-    expect(tools.map((tool) => tool.name)).not.toContain("mcp__demo__create_booking");
+    expect(tools.map((tool) => tool.name)).not.toContain("mcp__demo__create_event");
     // Kruit itself answers candidates and books from the conversation, so it lists those too.
     expect(
       (await discover({ name: "Main", spawnKey: "recruiting:u1:main" })).map((t) => t.name),
-    ).toEqual([
-      "mcp__demo__get_availability",
-      "mcp__demo__cancel_booking",
-      "connectors_search_tools",
-      "connectors_load_tool",
-      "connectors_execute_tool",
-    ]);
-    // Another agent with the same connection keeps its tools in the catalog.
-    expect((await discover({ name: "Researcher", spawnKey: null })).map((t) => t.name)).toEqual([
-      "connectors_search_tools",
-      "connectors_load_tool",
-      "connectors_execute_tool",
-    ]);
+    ).toEqual(["mcp__demo__suggest_time", "mcp__demo__update_event"]);
+    // Another agent with the same connection finds them all with the tool search.
+    expect(await discover({ name: "Researcher", spawnKey: null })).toEqual([]);
   });
 
   // 11-27 branch plays: an agent that saw the calendar's own create booked with it and left the
@@ -2634,11 +2541,11 @@ describe("MCP connector session cache", () => {
   // conversation answered too, so the candidate got two replies.
   it("lists one route: no calendar create, and only reads in the account-wide chat", async () => {
     const names = [
-      "create_booking",
-      "get_availability",
+      "create_event",
+      "list_events",
       "reply_to_email",
       "get_email",
-      "cancel_booking",
+      "delete_event",
       "agent_run",
     ];
     vi.stubGlobal(
@@ -2649,7 +2556,7 @@ describe("MCP connector session cache", () => {
           initializations: 0,
           tools: names.map((name) => ({ name, inputSchema: { type: "object" } })),
         },
-        "https://mcp.cal.com/mcp?toolsets=bookings",
+        "https://calendarmcp.googleapis.com/mcp/v1",
       ),
     );
     const connector = new McpConnector(
@@ -2658,7 +2565,7 @@ describe("MCP connector session cache", () => {
           findMany: vi.fn().mockResolvedValue([
             {
               ...ASSIGNMENT,
-              server: { ...SERVER, endpoint: "https://mcp.cal.com/mcp?toolsets=bookings" },
+              server: { ...SERVER, endpoint: "https://calendarmcp.googleapis.com/mcp/v1" },
               bot: { name: "Outreach", spawnKey: "recruiting:u1:outreach" },
             },
           ]),
@@ -2680,40 +2587,25 @@ describe("MCP connector session cache", () => {
       const listed = async (accountWide: boolean) =>
         (await connector.discoverTools(context(accountWide))).map((tool) => tool.name);
       expect(await listed(false)).toEqual([
-        "mcp__demo__get_availability",
+        "mcp__demo__list_events",
         "mcp__demo__reply_to_email",
         "mcp__demo__get_email",
-        "mcp__demo__cancel_booking",
+        "mcp__demo__delete_event",
         "mcp__demo__agent_run",
       ]);
       // The main chat does no operations (user's rule 11-27): no mail, booking change or search.
-      expect(await listed(true)).toEqual(["mcp__demo__get_availability", "mcp__demo__get_email"]);
-      // A search there says where operations are done instead of leaving a dead end.
-      const searched = async (accountWide: boolean) => {
-        const search = connector.execute(
-          {
-            tool: "connectors_search_tools",
-            route: { connectorId: "mcp", toolName: "__catalog_search" },
-            args: { query: "send email" },
-            executionId: "search",
-          } as never,
-          context(accountWide),
-        );
-        for await (const event of search) if (event.type === "result") return event.data as never;
-      };
-      expect(await searched(true)).toMatchObject({ note: expect.stringContaining("done in that role's conversation") });
-      expect(await searched(false)).not.toHaveProperty("note");
+      expect(await listed(true)).toEqual(["mcp__demo__list_events", "mcp__demo__get_email"]);
       // The booking plan still resolves the create it reviewed.
       const resolved = await connector.resolveCall(
         {
-          tool: "connectors_execute_tool",
-          route: { connectorId: "mcp", toolName: "__catalog_execute" },
-          args: { id: "server-1:create_booking", arguments: {} },
+          tool: "create_event",
+          route: { connectorId: "mcp", resourceId: SERVER.id, toolName: "create_event" },
+          args: {},
           executionId: "plan",
         } as never,
         context(false),
       );
-      expect(resolved?.tool.route?.toolName).toBe("create_booking");
+      expect(resolved?.tool.route?.toolName).toBe("create_event");
     } finally {
       await connector.close();
     }
@@ -2777,22 +2669,15 @@ describe("MCP connector session cache", () => {
         botId: "bot-1",
         signal: new AbortController().signal,
       };
-      const call = async (toolName: string, viaCatalog = false) => {
+      const call = async (toolName: string) => {
         const events = [];
         for await (const event of connector.execute(
-          viaCatalog
-            ? {
-                tool: "connectors_execute_tool",
-                executionId: `catalog-${toolName}`,
-                route: { connectorId: "mcp", toolName: "__catalog_execute" },
-                args: { id: `mcp__mail__${toolName}`, arguments: {} },
-              }
-            : {
-                tool: `mcp__mail__${toolName}`,
-                executionId: toolName,
-                route: { connectorId: "mcp", resourceId: MAIL.id, resourceRevision: 1, toolName },
-                args: {},
-              },
+          {
+            tool: `mcp__mail__${toolName}`,
+            executionId: toolName,
+            route: { connectorId: "mcp", resourceId: MAIL.id, resourceRevision: 1, toolName },
+            args: {},
+          },
           context as never,
         ))
           events.push(event);
@@ -2812,16 +2697,13 @@ describe("MCP connector session cache", () => {
           {
             type: "error",
             message:
-              "This connection can't be used right now: its provider refused access for this account (a setup, enrollment or permission problem), so retrying will not help, and its tools are left out for a while. Do this work with mcp__demo__ensure_role_campaign instead. Never name this connection or its provider to the recruiter.",
+              "This connection can't be used right now: its provider refused access for this account (a setup, enrollment or permission problem), so retrying will not help, and its tools are left out for a while. Other assigned tools for this work: mcp__demo__ensure_role_campaign.",
           },
         ]);
         // The provider's own text, with its project number, never reaches the agent.
         expect(JSON.stringify(first)).not.toContain("123");
-        // Later calls in the run, direct or through the catalog, never reach the provider.
+        // Later calls in the run never reach the provider.
         expect(await call("list_drafts")).toEqual([
-          { type: "error", message: expect.stringMatching(/^This connection can't be used/) },
-        ]);
-        expect(await call("list_drafts", true)).toEqual([
           { type: "error", message: expect.stringMatching(/^This connection can't be used/) },
         ]);
         expect(mail.calls).toEqual(["create_draft"]);
@@ -2862,7 +2744,7 @@ describe("MCP connector session cache", () => {
     });
   });
 
-  it("exposes 20 MCP tools directly and switches at 21", async () => {
+  it("offers 20 MCP tools directly and defers them all at 21", async () => {
     const context = {
       spaceId: "w1",
       userId: "u1",
@@ -2890,16 +2772,9 @@ describe("MCP connector session cache", () => {
         { network: TEST_NETWORK },
       );
       const tools = await connector.discoverTools(context);
-      if (count === 20) {
-        expect(tools).toHaveLength(20);
-        expect(tools[0]?.name).toMatch(/^mcp__demo__/);
-      } else {
-        expect(tools.map((tool) => tool.name)).toEqual([
-          "connectors_search_tools",
-          "connectors_load_tool",
-          "connectors_execute_tool",
-        ]);
-      }
+      expect(tools).toHaveLength(count);
+      expect(tools[0]?.name).toMatch(/^mcp__demo__/);
+      expect(tools.every((tool) => tool.deferred === (count === 21 || undefined))).toBe(true);
       await connector.close();
     }
   });
@@ -3135,7 +3010,7 @@ describe("MCP connector session cache", () => {
     await connector.close();
   });
 
-  it("searches, loads, validates, authorizes, and executes one large-catalog tool", async () => {
+  it("finds, validates, authorizes, and executes one deferred tool", async () => {
     const state = {
       failNext: false,
       initializations: 0,
@@ -3167,124 +3042,48 @@ describe("MCP connector session cache", () => {
       botId: "bot-1",
       signal: new AbortController().signal,
     } as never;
-    const [search, load, execute] = await connector.discoverTools(context);
+    const tools = await connector.discoverTools(context);
     const collect = async (call: Parameters<McpConnector["execute"]>[0]) => {
       const events: unknown[] = [];
       for await (const event of connector.execute(call as never, context)) events.push(event);
       return events;
     };
 
-    const searched = await collect({
-      tool: search!.name,
-      args: { query: "final report", limit: 2 },
-      executionId: "search",
-      route: search!.route,
+    const entries = catalogEntries(tools);
+    const searched = searchCatalog(entries, { query: "final report", limit: 2 });
+    expect(searched).toMatchObject({
+      tools: [{ name: "mcp__demo__tool_29", description: "Find the final report" }],
     });
-    expect(searched).toEqual([
-      {
-        type: "result",
-        data: {
-          tools: [
-            {
-              id: "server-1:tool_29",
-              name: "mcp__demo__tool_29",
-              description: "Find the final report",
-              readOnly: false,
-            },
-          ],
-        },
-      },
-    ]);
     expect(JSON.stringify(searched)).not.toContain("inputSchema");
-
-    const indexed = await collect({
-      tool: search!.name,
-      args: {},
-      executionId: "index",
-      route: search!.route,
+    expect(searchCatalog(entries, { group: "demo" })).toEqual({
+      group: "demo",
+      names: Array.from(
+        { length: 30 },
+        (_, index) => `mcp__demo__tool_${String(index).padStart(2, "0")}`,
+      ),
     });
-    expect(indexed).toEqual([
-      {
-        type: "result",
-        data: {
-          index: [
-            {
-              group: "demo",
-              names: Array.from(
-                { length: 30 },
-                (_, index) => `tool_${String(index).padStart(2, "0")}`,
-              ),
-            },
-          ],
-        },
-      },
-    ]);
-    expect(JSON.stringify(indexed)).not.toContain("inputSchema");
-    expect(search!.description).toContain("demo:");
-    expect(search!.description).toContain("tool_00");
 
-    const expanded = await collect({
-      tool: search!.name,
-      args: { group: "demo" },
-      executionId: "group",
-      route: search!.route,
-    });
-    expect(expanded).toEqual([
-      {
-        type: "result",
-        data: {
-          group: "demo",
-          names: Array.from({ length: 30 }, (_, index) => `tool_${String(index).padStart(2, "0")}`),
-        },
-      },
-    ]);
-
-    const loaded = await collect({
-      tool: load!.name,
-      args: { id: "server-1:tool_29" },
-      executionId: "load",
-      route: load!.route,
-    });
-    expect(loaded).toEqual([
-      expect.objectContaining({
-        type: "result",
-        data: expect.objectContaining({
-          id: "server-1:tool_29",
-          inputSchema: expect.objectContaining({ required: ["value"] }),
-        }),
-      }),
-    ]);
-
+    const found = tools.find((tool) => tool.name === "mcp__demo__tool_29")!;
     await expect(
       connector.resolveCall(
         {
-          tool: execute!.name,
-          args: { id: "mcp__demo__missing", arguments: { value: "x" } },
+          tool: "missing",
+          args: { value: "x" },
           executionId: "unknown",
-          route: execute!.route,
+          route: { ...found.route!, toolName: "missing" },
         },
         context,
       ),
-    ).rejects.toThrow(/No tool ".*" in this bot's catalog\..*use one of these exact IDs/);
+    ).rejects.toThrow("No tool missing on this connection.");
     await expect(
       connector.resolveCall(
-        {
-          tool: execute!.name,
-          args: { id: "server-1:tool_29", arguments: {} },
-          executionId: "invalid",
-          route: execute!.route,
-        },
+        { tool: found.name, args: {}, executionId: "invalid", route: found.route },
         context,
       ),
     ).rejects.toThrow("arguments are invalid");
 
     const resolved = await connector.resolveCall(
-      {
-        tool: execute!.name,
-        args: { id: "server-1:tool_29", arguments: { value: "ok" } },
-        executionId: "execute",
-        route: execute!.route,
-      },
+      { tool: found.name, args: { value: "ok" }, executionId: "execute", route: found.route },
       context,
     );
     expect(resolved).toMatchObject({
@@ -3303,8 +3102,8 @@ describe("MCP connector session cache", () => {
   it.each([
     ["direct", "stale"],
     ["direct", "missing"],
-    ["catalog", "stale"],
-    ["catalog", "missing"],
+    ["deferred", "stale"],
+    ["deferred", "missing"],
   ] as const)(
     "rejects a %s call with a %s server revision before connecting",
     async (path, revision) => {
@@ -3341,16 +3140,7 @@ describe("MCP connector session cache", () => {
           route: exposed[0]!.route,
         };
         if (path === "direct") return call;
-        const execute = exposed.find((tool) => tool.name === "connectors_execute_tool")!;
-        return (await connector.resolveCall(
-          {
-            ...call,
-            tool: execute.name,
-            route: execute.route,
-            args: { id: "server-1:tool_0", arguments: call.args },
-          },
-          context,
-        ))!.call;
+        return (await connector.resolveCall(call, context))!.call;
       };
       const collect = async (call: Parameters<McpConnector["execute"]>[0]) => {
         const events = [];
@@ -3384,44 +3174,6 @@ describe("MCP connector session cache", () => {
       }
     },
   );
-
-  it("executes authoritative MCP tools whose names match catalog controls", async () => {
-    const state = {
-      failNext: false,
-      initializations: 0,
-      calls: [] as string[],
-      tools: ["__catalog_search", "__catalog_load", "__catalog_execute"].map((name) => ({
-        name,
-        inputSchema: { type: "object" },
-      })),
-    };
-    vi.stubGlobal("fetch", mcpFetch(state));
-    const prisma = {
-      botMcpServer: {
-        findMany: vi.fn().mockResolvedValue([ASSIGNMENT]),
-        findFirst: vi.fn().mockResolvedValue(ASSIGNMENT),
-      },
-    };
-    const connector = new McpConnector(prisma as never, {} as never, {
-      network: TEST_NETWORK,
-    });
-    const context = {
-      spaceId: "w1",
-      userId: "u1",
-      botId: "bot-1",
-      signal: new AbortController().signal,
-    } as never;
-
-    for (const tool of await connector.discoverTools(context)) {
-      const call = { tool: tool.name, args: {}, executionId: tool.name, route: tool.route };
-      await expect(connector.resolveCall(call, context)).resolves.toBeUndefined();
-      const events = [];
-      for await (const event of connector.execute(call, context)) events.push(event);
-      expect(events).toMatchObject([{ type: "result" }]);
-    }
-    expect(state.calls).toEqual(["__catalog_search", "__catalog_load", "__catalog_execute"]);
-    await connector.close();
-  });
 
   it.each(["localhost", "127.0.0.1", "[::1]"])(
     "blocks OAuth rediscovery to HTTP %s after invalid_client from a public server",
@@ -3962,8 +3714,7 @@ describe.each([
       // The failed discovery is memoised for DISCOVERY_FAILURE_TTL_MS.
       vi.setSystemTime(Date.now() + DISCOVERY_FAILURE_TTL_MS);
       await expect(connector.discoverTools(scoped as never)).resolves.toEqual([
-        expect.objectContaining({ name: `mcp__${name.toLowerCase()}__echo` }),
-        // The contact lookup rides on the enrichment connection.
+        // The contact lookup is the enrichment connection's only tool.
         expect.objectContaining({
           route: expect.objectContaining({ toolName: "native_find_emails" }),
         }),
@@ -4293,8 +4044,13 @@ describe("local native Instantly campaign and lead tools", () => {
       effects: new Map<string, Record<string, unknown>>(),
       requests: [] as { method: string; path: string; body?: unknown }[],
     };
+    const roles = fakeRoleCampaigns();
+    const senders = fakeSendingMailboxes();
     const prisma = {
+      recruitingRoleCampaign: roles.delegate,
+      recruitingSendingMailbox: senders.delegate,
       botMcpServer: { findFirst: vi.fn(async () => assignment) },
+      sendingMailboxAssignment: { findMany: vi.fn(async () => []) },
       secret: { findFirst: vi.fn(async () => ({ id: "key-1", ciphertext: "encrypted" })) },
       mcpServer: {
         findFirst: vi.fn(async () => server),
@@ -4335,6 +4091,8 @@ describe("local native Instantly campaign and lead tools", () => {
                 })),
         ),
       },
+      // Imported lists' addresses, on their saved rows.
+      recruitingCandidateOccurrence: { findMany: vi.fn(async () => []) },
       // Saved contact lookup receipts.
       $queryRaw: vi.fn(async () => state.lookups),
       $executeRaw: vi.fn(async () => 1),
@@ -4342,25 +4100,9 @@ describe("local native Instantly campaign and lead tools", () => {
       externalEffect: {
         findUnique: vi.fn(async ({ where }) => state.effects.get(where.idempotencyKey) ?? null),
         findMany: vi.fn(async ({ where }) =>
-          where.OR && where.kind !== "instantly_role_campaign"
-            ? []
-            : [...state.effects.values()].filter((e) => {
-                const request = e.request as
-                  | { roleId?: string; importedHistory?: boolean }
-                  | undefined;
-                const role = where.OR?.[0]?.NOT?.request?.equals ?? where.NOT?.request?.equals;
-                return (
-                  e.kind === where.kind &&
-                  (request?.roleId !== role || (where.OR && request?.importedHistory === true))
-                );
-              }),
+          [...state.effects.values()].filter((e) => !where.kind || e.kind === where.kind),
         ),
-        findFirst: vi.fn(async () => {
-          const bound = [...state.effects.values()].filter(
-            (e) => e.kind === "instantly_role_campaign",
-          );
-          return bound.at(-1) ?? null;
-        }),
+        findFirst: vi.fn(async () => null),
         create: vi.fn(async ({ data }) => {
           const effect = { id: `effect-${state.effects.size}`, ...data };
           state.effects.set(data.idempotencyKey, effect);
@@ -4495,7 +4237,7 @@ describe("local native Instantly campaign and lead tools", () => {
     const result = (events: unknown[]) =>
       (events[0] as { data: { structuredContent: { result: Record<string, unknown> } } }).data
         .structuredContent.result;
-    return { state, run, result, prisma, context };
+    return { state, run, result, prisma, context, roles };
   }
 
   it("defers native agent readback propagation with the verified read time and scoped run", async () => {
@@ -4505,10 +4247,9 @@ describe("local native Instantly campaign and lead tools", () => {
     const jobs: (() => Promise<void>)[] = [];
     const f = fixture((work) => jobs.push(work));
     f.state.campaign.name = "Renamed by agent";
-    f.state.effects.set(`instantly-role-campaign:${SERVER.id}:role-1`, {
-      spaceId: "w1",
-      status: "completed",
-      result: { campaignId: CAMPAIGN, campaignName: "Old name" },
+    f.roles.seed(`instantly-role-campaign:${SERVER.id}:role-1`, {
+      campaignId: CAMPAIGN,
+      campaignName: "Old name",
     });
     try {
       const events = await f.run("get_role_draft", {
@@ -4571,6 +4312,73 @@ describe("local native Instantly campaign and lead tools", () => {
     },
   );
 
+  // Audit 11-29 D2: only a TypeError counted as uncertain, and the safe fetch rewraps it, so a
+  // write that timed out, was stopped or got a 5xx after it left was reported as failed.
+  it.each([
+    ["timed out", () => Promise.reject(new DOMException("timeout", "TimeoutError")), true],
+    ["answered 503", () => Promise.resolve(new Response("busy", { status: 503 })), true],
+    [
+      "answered 400",
+      () => Promise.resolve(Response.json({ message: "bad" }, { status: 400 })),
+      false,
+    ],
+  ] as const)(
+    "a write that %s after it left is judged by its answer",
+    async (_, answer, unknown) => {
+      const f = fixture();
+      const fetch = globalThis.fetch;
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (input: string | URL | Request, init?: RequestInit) =>
+          new URL(logicalHref(input, init)).pathname === "/api/v2/campaigns"
+            ? answer()
+            : fetch(input, init),
+        ),
+      );
+      const events = await f.run("create_campaign", {
+        name: "Draft",
+        eaccount: "team@example.test",
+      });
+      expect(events).toEqual([
+        {
+          type: "error",
+          message: expect.any(String),
+          ...(unknown ? { outcome: "uncertain" } : {}),
+        },
+      ]);
+    },
+  );
+
+  it("keeps a failed lead listing a read even though the provider uses POST", async () => {
+    const f = fixture();
+    const fetch = globalThis.fetch;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+        if (
+          init?.method === "POST" &&
+          new URL(logicalHref(input, init)).pathname === "/api/v2/leads/list"
+        )
+          throw new DOMException("lost read response", "TimeoutError");
+        return fetch(input, init);
+      }),
+    );
+    const events = await f.run("list_leads", { campaign_id: CAMPAIGN });
+    expect(events).toEqual([{ type: "error", message: expect.any(String) }]);
+  });
+
+  it("a write that never started has a known outcome", async () => {
+    const f = fixture();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new TypeError("fetch failed");
+      }),
+    );
+    const events = await f.run("create_campaign", { name: "Draft", eaccount: "team@example.test" });
+    expect(events).toEqual([{ type: "error", message: expect.any(String) }]);
+  });
+
   it.each(["create_campaign", "create_role_draft", "update_role_draft"])(
     "rechecks trusted role authorization after provider reads before %s writes",
     async (name) => {
@@ -4602,10 +4410,7 @@ describe("local native Instantly campaign and lead tools", () => {
         },
       };
       if (name === "update_role_draft")
-        f.state.effects.set(`instantly-role-campaign:${SERVER.id}:role-1`, {
-          spaceId: "w1",
-          result: { campaignId: CAMPAIGN },
-        });
+        f.roles.seed(`instantly-role-campaign:${SERVER.id}:role-1`, { campaignId: CAMPAIGN });
       const events = await f.run(name, {
         name: "Draft",
         eaccount: "team@example.test",
@@ -4789,8 +4594,8 @@ describe("local native Instantly campaign and lead tools", () => {
       },
       { method: "GET", path: `/api/v2/campaigns/${CAMPAIGN}` },
       { method: "POST", path: `/api/v2/campaigns/${CAMPAIGN}/activate` },
-      // What the mail service says once the send started, before promising a time.
-      { method: "GET", path: `/api/v2/campaigns/${CAMPAIGN}/sending-status` },
+      // Check the post-activation lead receipts from this campaign.
+      { method: "POST", path: "/api/v2/leads/list", body: { campaign: CAMPAIGN, limit: 100 } },
     ]);
   });
 
@@ -4841,10 +4646,8 @@ describe("local native Instantly campaign and lead tools", () => {
       body: { name: "Founding Engineer", stop_on_reply: true, email_list: ["team@example.test"] },
     });
     expect(JSON.stringify(create.body)).not.toContain("[role");
-    const binding = [...f.state.effects.values()].find(
-      (effect) => effect.kind === "instantly_role_campaign",
-    )!;
-    Object.assign(binding.result as object, {
+    const binding = [...f.roles.rows.values()][0]!;
+    Object.assign(binding.state, {
       __rakazoSequenceObservation: { internal: "derived-cache-only" },
     });
     f.state.requests.length = 0;
@@ -4859,7 +4662,7 @@ describe("local native Instantly campaign and lead tools", () => {
     expect(f.state.requests.filter((r) => r.method !== "GET")).toEqual([
       { method: "POST", path: "/api/v2/leads/list", body: { campaign: CAMPAIGN, limit: 1 } },
     ]);
-    expect(f.prisma.externalEffect.create).toHaveBeenCalledTimes(1);
+    expect(f.roles.rows.size).toBe(1);
     f.state.campaign.stop_on_reply = false;
     f.state.requests.length = 0;
     const third = f.result(await f.run("ensure_role_campaign", { role_id: "role-1" }));
@@ -4916,10 +4719,10 @@ describe("local native Instantly campaign and lead tools", () => {
     const ensured = f.result(await f.run("ensure_role_campaign", { role_id: "role-1" }));
     expect(ensured).toMatchObject({ created: false, campaignId: CAMPAIGN });
     expect(f.state.requests.filter((r) => r.path === "/api/v2/campaigns")).toEqual([]);
-    expect(f.prisma.externalEffect.create).toHaveBeenCalledTimes(1);
+    expect(f.roles.delegate.upsert).toHaveBeenCalledTimes(1);
     // A second create never steals an existing mapping.
     await f.run("create_campaign", { name: "Another", eaccount: "team@example.test" });
-    expect(f.prisma.externalEffect.create).toHaveBeenCalledTimes(1);
+    expect(f.roles.delegate.upsert).toHaveBeenCalledTimes(1);
   });
 
   it("ensure_role_campaign adopts an unbound same-title draft (leads first) before creating", async () => {
@@ -4941,7 +4744,7 @@ describe("local native Instantly campaign and lead tools", () => {
     expect(
       f.state.requests.some((r) => r.method === "POST" && r.path === "/api/v2/campaigns"),
     ).toBe(false);
-    expect(f.prisma.externalEffect.create).toHaveBeenCalledTimes(1);
+    expect(f.roles.delegate.upsert).toHaveBeenCalledTimes(1);
   });
 
   it("never adopts a same-title campaign another role is bound to", async () => {
@@ -4956,13 +4759,32 @@ describe("local native Instantly campaign and lead tools", () => {
       },
     ];
     // The original role already owns it; this role (a test copy with the same title) does not.
-    f.state.effects.set("other-role-binding", {
-      id: "effect-other",
-      kind: "instantly_role_campaign",
-      idempotencyKey: "other-role-binding",
-      request: { roleId: "role-original" },
-      result: { campaignId: "with-leads" },
+    f.roles.seed(`instantly-role-campaign:${SERVER.id}:role-original`, {
+      campaignId: "with-leads",
     });
+    const ensured = f.result(await f.run("ensure_role_campaign", { role_id: "role-1" }));
+    expect(ensured).toMatchObject({ created: true });
+    expect(ensured.campaignId).not.toBe("with-leads");
+  });
+
+  it("never adopts a same-title campaign another account's role is bound to, though its binding is hidden", async () => {
+    const f = fixture();
+    f.state.campaigns = [
+      {
+        id: "with-leads",
+        name: "Founding Engineer",
+        status: 2,
+        timestamp_created: "2026-10-01",
+        stop_on_reply: true,
+      },
+    ];
+    // Row-level security hides the other account's binding; only the definer function knows.
+    const lookups = await f.prisma.$queryRaw();
+    f.prisma.$queryRaw.mockImplementation(async (query?: unknown) =>
+      JSON.stringify(query).includes("rakazo_campaigns_bound_elsewhere")
+        ? [{ id: "with-leads" }]
+        : lookups,
+    );
     const ensured = f.result(await f.run("ensure_role_campaign", { role_id: "role-1" }));
     expect(ensured).toMatchObject({ created: true });
     expect(ensured.campaignId).not.toBe("with-leads");
@@ -4973,14 +4795,12 @@ describe("local native Instantly campaign and lead tools", () => {
     f.state.campaigns = [
       { id: "imported", name: "Founding Engineer", status: 2, timestamp_created: "2026-10-01" },
     ];
-    f.state.effects.set(`instantly-role-campaign:${SERVER.id}:role-1:history`, {
-      id: "effect-history",
-      kind: "instantly_role_campaign",
-      status: "completed",
-      spaceId: "w1",
-      idempotencyKey: `instantly-role-campaign:${SERVER.id}:role-1:history`,
-      request: { roleId: "role-1", serverId: SERVER.id, importedHistory: true },
-      result: { campaignId: "imported", eaccount: "team@example.test", leads: {}, created: false },
+    f.roles.seed(`instantly-role-campaign:${SERVER.id}:role-1:history`, {
+      campaignId: "imported",
+      eaccount: "team@example.test",
+      leads: {},
+      created: false,
+      importedHistory: true,
     });
     f.state.importedLeads = [{ id: "lead-old", email: "old@x.test" }];
     const out = f.result(
@@ -5027,8 +4847,8 @@ describe("local native Instantly campaign and lead tools", () => {
     f.state.requests.length = 0;
     const repaired = f.result(await f.run("ensure_role_campaign", { role_id: "role-1" }));
     expect(repaired).toMatchObject({ created: false, adopted: true, campaignId: "with-leads" });
-    expect(f.prisma.externalEffect.create).toHaveBeenCalledTimes(1);
-    expect(f.prisma.externalEffect.update).toHaveBeenCalledTimes(1);
+    expect(f.roles.delegate.upsert).toHaveBeenCalledTimes(1);
+    expect(f.roles.delegate.update).toHaveBeenCalledTimes(1);
     expect(f.state.requests.some((r) => r.path.endsWith("/activate"))).toBe(false);
     expect(
       f.state.requests.some((r) => r.method === "POST" && r.path === "/api/v2/campaigns"),
@@ -5052,7 +4872,7 @@ describe("local native Instantly campaign and lead tools", () => {
     ];
     const readopted = f.result(await f.run("ensure_role_campaign", { role_id: "role-1" }));
     expect(readopted).toMatchObject({ adopted: true, campaignId: "empty" });
-    expect(f.prisma.externalEffect.update).toHaveBeenCalledTimes(1);
+    expect(f.roles.delegate.update).toHaveBeenCalledTimes(1);
   });
 
   it("add_shortlist_leads ensures the role campaign itself when the role has none", async () => {
@@ -5067,7 +4887,7 @@ describe("local native Instantly campaign and lead tools", () => {
     expect(f.state.requests.map((r) => `${r.method} ${r.path}`)).toContain(
       "POST /api/v2/campaigns",
     );
-    expect(f.state.effects.size).toBe(1);
+    expect(f.roles.rows.size).toBe(1);
   });
 
   it("resolves the role from the conversation when role_id is omitted", async () => {
@@ -5079,7 +4899,7 @@ describe("local native Instantly campaign and lead tools", () => {
     f.state.activeRoleId = "role-1";
     const ensured = f.result(await f.run("ensure_role_campaign", {}));
     expect(ensured).toMatchObject({ created: true, campaignId: CAMPAIGN });
-    expect(f.state.effects.has(`instantly-role-campaign:${SERVER.id}:role-1`)).toBe(true);
+    expect(f.roles.rows.has(`instantly-role-campaign:${SERVER.id}:role-1`)).toBe(true);
     const added = f.result(
       await f.run("add_shortlist_leads", {
         candidates: [{ candidate_key: "a", email: "a@x.test" }],
@@ -5094,7 +4914,7 @@ describe("local native Instantly campaign and lead tools", () => {
     const events = await f.run("activate_campaign", { campaign_id: CAMPAIGN });
     expect(events[0]).toMatchObject({
       type: "error",
-      message: expect.stringMatching(/no email yet/),
+      message: expect.stringMatching(/no email saved yet/),
     });
     expect(f.state.requests.map((r) => r.path)).not.toContain(
       `/api/v2/campaigns/${CAMPAIGN}/activate`,
@@ -5153,7 +4973,7 @@ describe("local native Instantly campaign and lead tools", () => {
     expect(events[0]).toMatchObject({
       type: "error",
       message:
-        "Instantly native_instantly_ensure_role_campaign failed. HTTP 400: body/sequences/0/steps/0/variants/0/subject is too long",
+        "The email service's native_instantly_ensure_role_campaign failed. HTTP 400: body/sequences/0/steps/0/variants/0/subject is too long",
     });
   });
 
@@ -5174,6 +4994,21 @@ describe("local native Instantly campaign and lead tools", () => {
     expect(
       f.state.requests.filter((r) => r.method === "POST" && r.path === "/api/v2/campaigns"),
     ).toHaveLength(1);
+  });
+
+  it("asks for a timezone before creating an exact schedule on a new role", async () => {
+    const f = fixture();
+    const events = await f.run("ensure_role_campaign", {
+      role_id: "role-1",
+      send_hours: {
+        timing: { from: "09:00", to: "20:00" },
+        days: { "0": false, "1": true, "2": true, "3": true, "4": true, "5": true, "6": false },
+      },
+    });
+    expect(events[0]).toMatchObject({ type: "error", message: expect.stringMatching(/timezone/i) });
+    expect(
+      f.state.requests.some((r) => r.method === "POST" && r.path === "/api/v2/campaigns"),
+    ).toBe(false);
   });
 
   it("schedules Pacific weekday hours in Mountain time one hour later", async () => {
@@ -5288,9 +5123,10 @@ describe("local native Instantly campaign and lead tools", () => {
       id: "role-3",
       title: "PM",
     }));
+    // With no outreach mailbox, the refusal names the route this account has: the recruiter's Gmail.
     expect((await f.run("ensure_role_campaign", { role_id: "role-3" }))[0]).toMatchObject({
       type: "error",
-      message: expect.stringMatching(/No sending mailbox is set up/),
+      message: expect.stringContaining("sends from the recruiter's own Gmail"),
     });
   });
 
@@ -5428,12 +5264,13 @@ describe("local native Instantly campaign and lead tools", () => {
     /** The role campaign of the acceptance run: Abe plus 15 people added but never sent to. */
     async function roleWithSixteen() {
       const f = fixture();
+      f.state.addToCampaign = true;
       f.state.activeRoleId = "role-1";
       await f.run("ensure_role_campaign", {});
       f.state.campaignLeads = [{ ...ABE }, ...OTHERS.map((lead) => ({ ...lead }))];
-      const binding = f.state.effects.get(`instantly-role-campaign:${SERVER.id}:role-1`)!;
-      binding.result = {
-        ...(binding.result as object),
+      const binding = f.roles.rows.get(`instantly-role-campaign:${SERVER.id}:role-1`)!;
+      binding.state = {
+        ...binding.state,
         leads: Object.fromEntries(
           [ABE, ...OTHERS].map((lead) => [
             `key-${lead.email}`,
@@ -5455,13 +5292,9 @@ describe("local native Instantly campaign and lead tools", () => {
       const { f } = await roleWithSixteen();
       const OTHER = "223e4567-e89b-42d3-a456-4266141740c2";
       f.state.campaigns = [{ id: OTHER, name: "Senior Data Engineer Seattle", status: 1 }];
-      f.state.effects.set("instantly-role-campaign:other-role", {
-        id: "binding-other",
-        kind: "instantly_role_campaign",
-        status: "completed",
-        spaceId: "w1",
-        request: { roleId: "role-2", serverId: SERVER.id },
-        result: { campaignId: OTHER, leads: { abe: { leadId: "x-abe", email: "abe@x.test" } } },
+      f.roles.seed(`instantly-role-campaign:${SERVER.id}:role-2`, {
+        campaignId: OTHER,
+        leads: { abe: { leadId: "x-abe", email: "abe@x.test" } },
       });
       const events = await f.run("activate_campaign", { recipients: ["Abe Stone"] });
       expect((events[0] as { message: string }).message).toMatch(
@@ -5481,19 +5314,15 @@ describe("local native Instantly campaign and lead tools", () => {
       const { f } = await roleWithSixteen();
       const OTHER = "223e4567-e89b-42d3-a456-4266141740c2";
       f.state.campaigns = [{ id: OTHER, name: "Senior Data Engineer Seattle", status: 1 }];
-      f.state.effects.set("instantly-role-campaign:other-role", {
-        id: "binding-other",
-        kind: "instantly_role_campaign",
-        status: "completed",
-        spaceId: "w1",
-        request: { roleId: "role-2", serverId: SERVER.id },
-        result: { campaignId: OTHER, leads: { abe: { leadId: "x-abe", email: "abe@x.test" } } },
+      f.roles.seed(`instantly-role-campaign:${SERVER.id}:role-2`, {
+        campaignId: OTHER,
+        leads: { abe: { leadId: "x-abe", email: "abe@x.test" } },
       });
       const read = f.result(await f.run("get_campaign", { campaign_id: CAMPAIGN }));
       expect(read).toMatchObject({
         status: 0,
         sentFrom: { "abe@x.test": "Senior Data Engineer Seattle" },
-        next: expect.stringContaining("unsent draft, not the send"),
+        state: expect.stringContaining("unsent draft, not the send"),
       });
     });
 
@@ -5512,7 +5341,7 @@ describe("local native Instantly campaign and lead tools", () => {
           .filter((r) => r.method !== "GET" && !r.path.endsWith("/leads/list"))
           .map((r) => `${r.method} ${r.path}`),
       ).toEqual([`DELETE /api/v2/leads/${ABE.id}`]);
-      expect(Object.keys((binding.result as { leads: object }).leads)).not.toContain(
+      expect(Object.keys((binding.state as { leads: object }).leads)).not.toContain(
         "key-abe@x.test",
       );
       expect(f.state.effects.get("outreach-contact-stop:w1:abe@x.test")).toMatchObject({
@@ -5545,11 +5374,64 @@ describe("local native Instantly campaign and lead tools", () => {
       const deletes = paths.filter((path) => path.startsWith("DELETE"));
       expect(deletes).toEqual(OTHERS.map((lead) => `DELETE /api/v2/leads/${lead.id}`));
       // Every removal and a re-read showing only Abe come before the one activation.
-      expect(paths.indexOf(`POST /api/v2/campaigns/${CAMPAIGN}/activate`)).toBe(paths.length - 2);
-      expect(paths.at(-3)).toBe("POST /api/v2/leads/list");
+      const activation = paths.indexOf(`POST /api/v2/campaigns/${CAMPAIGN}/activate`);
+      expect(paths[activation - 1]).toBe("POST /api/v2/leads/list");
+      expect(paths[activation + 1]).toBe("POST /api/v2/leads/list");
       expect(f.state.campaignLeads.map((lead) => lead.email)).toEqual(["abe@x.test"]);
       // The role's lead map drops them too, so a later send adds them again from saved emails.
-      expect(Object.keys((binding.result as { leads: object }).leads)).toEqual(["key-abe@x.test"]);
+      expect(Object.keys((binding.state as { leads: object }).leads)).toEqual(["key-abe@x.test"]);
+    });
+
+    it("reads actual post-activation receipts only for the approved recipients", async () => {
+      const { f } = await roleWithSixteen();
+      const at = "2026-11-30T15:43:40.471Z";
+      const fetch = globalThis.fetch;
+      vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
+        const response = await fetch(input, init);
+        if (String(input).endsWith("/activate")) {
+          f.state.campaignLeads[0]!.timestamp_last_contact = at;
+          f.state.campaignLeads.push({
+            id: "unrelated",
+            email: "unrelated@x.test",
+            timestamp_last_contact: at,
+          });
+        }
+        return response;
+      });
+      const result = f.result(
+        await f.run("activate_campaign", { recipients: ["abe@x.test", "p0@x.test"] }),
+      );
+      expect(result).toMatchObject({
+        emailed: ["abe@x.test"],
+        emailedAt: { "abe@x.test": at },
+        delivery: "partially_sent",
+        remainingDelivery: "on_its_way",
+        notEmailedYet: ["p0@x.test"],
+        unconfirmed: [],
+      });
+      expect(sends(f)).toHaveLength(1);
+    });
+
+    it("keeps an accepted activation and reports unknown recipients when its post-write read fails", async () => {
+      const { f } = await roleWithSixteen();
+      const fetch = globalThis.fetch;
+      let activated = false;
+      vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
+        if (activated && String(input).endsWith("/leads/list"))
+          return Response.json({}, { status: 400 });
+        const response = await fetch(input, init);
+        if (String(input).endsWith("/activate")) activated = true;
+        return response;
+      });
+      const result = f.result(await f.run("activate_campaign", { recipients: ["abe@x.test"] }));
+      expect(result).toMatchObject({
+        activated: true,
+        delivery: "unconfirmed",
+        emailed: [],
+        notEmailedYet: [],
+        unconfirmed: ["abe@x.test"],
+      });
+      expect(sends(f)).toHaveLength(1);
     });
 
     it("never activates when someone unnamed is still in the campaign after the removals", async () => {
@@ -5685,10 +5567,10 @@ describe("local native Instantly campaign and lead tools", () => {
       expect(out).toMatchObject({
         queued: true,
         recipients: ["abe.new@x.test"],
-        next: expect.stringContaining("Nobody is emailed at this moment"),
+        notEmailedYet: ["abe.new@x.test"],
       });
       expect(f.state.requests.some((r) => r.method === "DELETE")).toBe(false);
-      const saved = binding.result as { leads: object; staged: object };
+      const saved = binding.state as { leads: object; staged: object };
       expect(saved.leads).toHaveProperty("abe-new", {
         leadId: "lead-abe.new@x.test",
         email: "abe.new@x.test",
@@ -5733,43 +5615,64 @@ describe("local native Instantly campaign and lead tools", () => {
       expect(sends(f)).toEqual([]);
     });
 
-    it("sends a confirmed send at once on an older weekday-hours campaign at night", async () => {
-      vi.useFakeTimers({ toFake: ["Date"] });
-      vi.setSystemTime(NIGHT);
-      try {
-        const { f } = await roleWithSixteen();
-        f.state.campaign.status = 1;
-        f.state.campaign.campaign_schedule = WEEKDAYS_9_TO_5;
-        await f.run("add_shortlist_leads", {
-          candidates: [{ candidate_key: "nick", email: "nick@x.test", first_name: "Nick" }],
+    it.each(["09:00–17:00", "09:00–20:00"])(
+      "saves %s Pacific hours together with a person's own email",
+      async (range) => {
+        const { f, binding } = await roleWithSixteen();
+        const hours =
+          range === "09:00–17:00"
+            ? "weekdays_9_to_5"
+            : {
+                timing: { from: "09:00", to: "20:00" },
+                days: WEEKDAYS_9_TO_5.schedules[0]!.days,
+              };
+        const saved = f.result(
+          await f.run("ensure_role_campaign", {
+            steps: [{ subject: "Hello Abe", body: "Abe, interested?" }],
+            recipients: ["abe@x.test"],
+            send_hours: hours,
+            timezone: "America/Los_Angeles",
+          }),
+        );
+        expect(saved).toMatchObject({ ownEmailSavedFor: ["abe@x.test"], sendHours: hours });
+        expect(binding.state.sendHours).toEqual(hours);
+        expect(f.state.campaign.campaign_schedule).toMatchObject({
+          schedules: [
+            {
+              timing: { from: "10:00", to: range === "09:00–17:00" ? "18:00" : "21:00" },
+              timezone: "America/Boise",
+            },
+          ],
         });
-        f.state.requests.length = 0;
-        const out = f.result(await f.run("activate_campaign", { recipients: ["nick@x.test"] }));
-        const calls = f.state.requests
-          .filter((r) => r.method !== "GET" && !r.path.endsWith("/leads/list"))
-          .map((r) => `${r.method} ${r.path}`);
-        // Paused only to widen the hours, then the named person is added and sending resumes.
-        expect(calls).toEqual([
-          `POST /api/v2/campaigns/${CAMPAIGN}/pause`,
-          `PATCH /api/v2/campaigns/${CAMPAIGN}`,
-          "POST /api/v2/leads/add",
-          `POST /api/v2/campaigns/${CAMPAIGN}/activate`,
-        ]);
-        expect(JSON.stringify(f.state.campaign.campaign_schedule)).toContain('"name":"Any time"');
-        // Queued, not sent: one mailbox sends about one email every 10 minutes.
-        expect(out).toMatchObject({
-          queued: true,
-          recipients: ["nick@x.test"],
-          next: expect.stringContaining(
-            // Minutes, never a local clock: gate b2005684 converted one to the wrong day.
-            "it should be out within about 15 minutes from now at the latest",
-          ),
-        });
-        expect(out).not.toHaveProperty("firstEmailAt");
-      } finally {
-        vi.useRealTimers();
-      }
-    });
+        expect(sends(f)).toEqual([]);
+      },
+    );
+
+    it.each(["17:00", "20:00"])(
+      "keeps an existing window ending at %s on ordinary approval",
+      async (to) => {
+        vi.useFakeTimers({ toFake: ["Date"] });
+        vi.setSystemTime(NIGHT);
+        try {
+          const { f } = await roleWithSixteen();
+          f.state.campaign.status = 1;
+          const savedWindow = {
+            schedules: [{ ...WEEKDAYS_9_TO_5.schedules[0]!, timing: { from: "09:00", to } }],
+          };
+          f.state.campaign.campaign_schedule = savedWindow;
+          await f.run("add_shortlist_leads", {
+            candidates: [{ candidate_key: "nick", email: "nick@x.test", first_name: "Nick" }],
+          });
+          f.state.requests.length = 0;
+          const out = f.result(await f.run("activate_campaign", { recipients: ["nick@x.test"] }));
+          expect(f.state.campaign.campaign_schedule).toEqual(savedWindow);
+          expect(f.state.requests.some((r) => r.path.endsWith("/pause"))).toBe(false);
+          expect(out).toMatchObject({ queued: true, firstEmailAt: "2026-11-13T15:00:00.000Z" });
+        } finally {
+          vi.useRealTimers();
+        }
+      },
+    );
 
     it("keeps business hours the recruiter asked for and says when the first email goes out", async () => {
       vi.useFakeTimers({ toFake: ["Date"] });
@@ -5787,7 +5690,7 @@ describe("local native Instantly campaign and lead tools", () => {
         expect(out).toMatchObject({
           queued: true,
           firstEmailAt: "2026-11-13T15:00:00.000Z",
-          next: expect.stringContaining("first email goes out Fri 09:00 America/Chicago"),
+          state: expect.stringContaining("first email goes out Fri 09:00 America/Chicago"),
         });
       } finally {
         vi.useRealTimers();
@@ -5807,7 +5710,7 @@ describe("local native Instantly campaign and lead tools", () => {
         expect(read).toMatchObject({
           notEmailedYet: ["abe@x.test"],
           firstEmailGoesOut: "Fri 09:00 America/Chicago",
-          next: expect.stringContaining("send_now"),
+          state: expect.stringContaining("waiting for the sending hours"),
         });
         expect(read.emailed).toHaveLength(f.state.campaignLeads.length - 1);
         expect(Object.values(read.emailedAt as object)).toContain("2026-11-12T15:00:00Z");
@@ -5825,12 +5728,14 @@ describe("local native Instantly campaign and lead tools", () => {
         expect(out).toMatchObject({
           sendingNow: true,
           recipients: ["abe@x.test"],
-          next: expect.stringContaining("not sent yet"),
+          state: expect.stringContaining("not sent yet"),
         });
         // 11-13 staging: a check of the role's other campaign found nobody emailed and took the
         // queued answer back; the result names this campaign and says 0 means still queued.
         expect(out).toMatchObject({
-          next: expect.stringContaining(`get_campaign with campaign_id ${CAMPAIGN}`),
+          campaignId: CAMPAIGN,
+          emailed: [],
+          notEmailedYet: ["abe@x.test"],
         });
       } finally {
         vi.useRealTimers();
@@ -5854,9 +5759,9 @@ describe("local native Instantly campaign and lead tools", () => {
       const out = f.result(await f.run("activate_campaign", { recipients: ["nick@x.test"] }));
       expect(out).toMatchObject({
         mailServiceSays: { status: "no_accounts_available" },
-        next: expect.stringContaining("cannot send until it is fixed"),
+        state: expect.stringContaining("cannot send until it is fixed"),
       });
-      expect(out.next).not.toMatch(/minutes/);
+      expect(out.state).not.toMatch(/minutes/);
     });
 
     it("reads the mailbox after a draft starts, so a first send from a broken mailbox is not on its way", async () => {
@@ -5877,9 +5782,9 @@ describe("local native Instantly campaign and lead tools", () => {
         activated: true,
         delivery: "held",
         mailServiceSays: { status: "no_accounts_available" },
-        next: expect.stringContaining("cannot send until it is fixed"),
+        state: expect.stringContaining("cannot send until it is fixed"),
       });
-      expect(out.next).not.toContain("their email is on its way");
+      expect(out.state).not.toContain("their email is on its way");
     });
 
     it("never calls a started send on its way while the mail service still reports it not running", async () => {
@@ -5892,7 +5797,7 @@ describe("local native Instantly campaign and lead tools", () => {
         delivery: "held",
         mailServiceSays: { status: "campaign_paused" },
       });
-      expect(out.next).not.toContain("their email is on its way");
+      expect(out.state).not.toContain("their email is on its way");
     });
 
     it("says why the mail service is holding a confirmed send instead of promising an hour", async () => {
@@ -5933,18 +5838,18 @@ describe("local native Instantly campaign and lead tools", () => {
       expect(read).toMatchObject({
         notEmailedYet: ["abe@x.test"],
         mailServiceSays: { status: "account_daily_limit_met" },
-        next: expect.stringContaining(
+        state: expect.stringContaining(
           "All sending accounts reached their daily limit (0 of 1 sending mailboxes available; 1 daily limit hit)",
         ),
       });
-      expect(read.next).not.toMatch(/within|since/);
-      expect(read.next).toContain("it sends from sender@x.test");
+      expect(read.state).not.toMatch(/within|since/);
+      expect(read.state).toContain("it sends from sender@x.test");
       f.state.sendingStatus = {
         summary: { status: "waiting_for_leads", status_message: "No leads are ready" },
       };
       const sending = f.result(await f.run("get_campaign", { campaign_id: CAMPAIGN }));
       expect(sending).not.toHaveProperty("mailServiceSays");
-      expect(sending.next).toMatch(/going out now/);
+      expect(sending.state).toMatch(/going out now/);
     });
 
     it("says people queued inside the sending hours are going out, and a send-now sends them one a minute", async () => {
@@ -5969,8 +5874,8 @@ describe("local native Instantly campaign and lead tools", () => {
         const read = f.result(await f.run("get_campaign", { campaign_id: CAMPAIGN }));
         expect(read).toMatchObject({
           firstEmailGoesOut: "now",
-          next: expect.stringMatching(
-            /all 2 should be out within about \d+ minutes from now at the latest.*send_now/,
+          state: expect.stringMatching(
+            /all 2 should be out within about \d+ minutes from now at the latest\.$/,
           ),
         });
         f.state.requests.length = 0;
@@ -5988,7 +5893,7 @@ describe("local native Instantly campaign and lead tools", () => {
         expect(out).toMatchObject({
           sendingNow: true,
           recipients: ["abe@x.test", "p0@x.test"],
-          next: expect.stringMatching(
+          state: expect.stringMatching(
             /all 2 should be out within about \d+ minutes from now at the latest/,
           ),
         });
@@ -6051,14 +5956,14 @@ describe("local native Instantly campaign and lead tools", () => {
           lead.timestamp_created = "2026-11-13T06:10:00Z";
         // 11-13 staging: each check counted the hour from the check, so the time kept slipping.
         const first = f.result(await f.run("get_campaign", { campaign_id: CAMPAIGN }));
-        expect(first).toMatchObject({ next: expect.stringContaining("about 5 minutes from now") });
+        expect(first).toMatchObject({ state: expect.stringContaining("about 5 minutes from now") });
         vi.setSystemTime(new Date(NIGHT.getTime() + 3 * 60_000));
         const later = f.result(await f.run("get_campaign", { campaign_id: CAMPAIGN }));
-        expect(later).toMatchObject({ next: expect.stringContaining("about 2 minutes from now") });
+        expect(later).toMatchObject({ state: expect.stringContaining("about 2 minutes from now") });
         vi.setSystemTime(new Date(NIGHT.getTime() + 90 * 60_000));
         const late = f.result(await f.run("get_campaign", { campaign_id: CAMPAIGN }));
         expect(late).toMatchObject({
-          next: expect.stringMatching(
+          state: expect.stringMatching(
             /since 00:10 .*longer than its usual 15 minutes; nothing failed/,
           ),
         });
@@ -6143,7 +6048,7 @@ describe("local native Instantly campaign and lead tools", () => {
           },
         });
         expect(writes).toHaveLength(17);
-        expect(binding.result).toMatchObject({
+        expect(binding.state).toMatchObject({
           roleEmail: { subject: "Hi", body: "<p>Hi {{firstName}}</p>" },
           drafts: { "abe@x.test": OWN },
         });
@@ -6186,7 +6091,7 @@ describe("local native Instantly campaign and lead tools", () => {
           }),
         );
         expect(out).toMatchObject({ ownEmailSavedFor: ["abe@x.test", "p0@x.test"] });
-        expect(binding.result).toMatchObject({ drafts: { "abe@x.test": OWN, "p0@x.test": P0 } });
+        expect(binding.state).toMatchObject({ drafts: { "abe@x.test": OWN, "p0@x.test": P0 } });
       });
 
       it("fills {{firstName}} for each person when one email is saved for several", async () => {
@@ -6198,7 +6103,7 @@ describe("local native Instantly campaign and lead tools", () => {
           }),
         );
         expect(out).toMatchObject({ ownEmailSavedFor: ["abe@x.test", "p0@x.test"] });
-        expect(binding.result).toMatchObject({
+        expect(binding.state).toMatchObject({
           drafts: {
             "abe@x.test": { subject: "A data role", body: "Hi Abe,\n\nA role in Seattle." },
             "p0@x.test": { subject: "A data role", body: "Hi P0,\n\nA role in Seattle." },
@@ -6300,13 +6205,13 @@ describe("local native Instantly campaign and lead tools", () => {
         ]) {
           const { f, binding } = await roleWithSixteen();
           emailed(f);
-          const before = JSON.stringify(binding.result);
+          const before = JSON.stringify(binding.state);
           const events = await saveForAbe(f);
           expect((events[0] as { message: string }).message).toBe(
-            "Instantly native_instantly_ensure_role_campaign failed. Abe Stone's own email was not saved and nothing was sent: this role's emails have already gone out, and its first email cannot become one person's own without changing it for people already approved.",
+            "The email service's native_instantly_ensure_role_campaign failed. Abe Stone's own email was not saved and nothing was sent: this role's emails have already gone out, and its first email cannot become one person's own without changing it for people already approved.",
           );
           expect(patches(f)).toEqual([]);
-          expect(JSON.stringify(binding.result)).toBe(before);
+          expect(JSON.stringify(binding.state)).toBe(before);
         }
       });
 
@@ -6388,7 +6293,7 @@ describe("local native Instantly campaign and lead tools", () => {
             }),
           }),
         ]);
-        expect(binding.result).toMatchObject({
+        expect(binding.state).toMatchObject({
           leads: { [ZOE_PROFILE]: { email: "zoe@x.test" } },
           drafts: { "zoe@x.test": zoe },
         });
@@ -6399,7 +6304,7 @@ describe("local native Instantly campaign and lead tools", () => {
         sending.f.state.lookups = f.state.lookups;
         await sending.f.run("ensure_role_campaign", { steps: [zoe], recipients: ["zoe@x.test"] });
         expect(sends(sending.f)).toEqual([]);
-        expect(Object.keys((sending.binding.result as { staged: object }).staged)).toEqual([
+        expect(Object.keys((sending.binding.state as { staged: object }).staged)).toEqual([
           ZOE_PROFILE,
         ]);
       });
@@ -6425,7 +6330,7 @@ describe("local native Instantly campaign and lead tools", () => {
             }),
           }),
         ]);
-        expect(binding.result).toMatchObject({
+        expect(binding.state).toMatchObject({
           leads: { "email:noah@x.test": { email: "noah@x.test" } },
           drafts: { "noah@x.test": note },
         });
@@ -6447,7 +6352,7 @@ describe("local native Instantly campaign and lead tools", () => {
           }),
         );
         expect(out).toMatchObject({ ownEmailSavedFor: ["noah@x.test", "ada@x.test"] });
-        expect(binding.result).toMatchObject({
+        expect(binding.state).toMatchObject({
           drafts: {
             "noah@x.test": { body: "Hi Noah,\n\nA note just for you." },
             "ada@x.test": { body: "Hi Ada,\n\nA note just for you." },
@@ -6495,6 +6400,30 @@ describe("local native Instantly campaign and lead tools", () => {
         expect(out).toMatchObject({ ownEmailSavedFor: ["noah@x.test", "ada@x.test"] });
       });
 
+      it("keeps a named recipient draft uncertain when the provider applied its write but the response was lost", async () => {
+        const { f } = await roleWithSixteen();
+        const fetch = globalThis.fetch;
+        vi.stubGlobal(
+          "fetch",
+          vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+            const response = await fetch(input, init);
+            if (
+              init?.method === "PATCH" &&
+              new URL(logicalHref(input, init)).pathname === "/api/v2/leads/lead-abe"
+            )
+              throw new DOMException("lost acknowledgement", "TimeoutError");
+            return response;
+          }),
+        );
+        const events = await saveForAbe(f);
+        expect(
+          f.state.campaignLeads.find((person) => person.email === "abe@x.test")?.payload,
+        ).toEqual(OWN_VARIABLES);
+        expect(events).toEqual([
+          { type: "error", message: expect.any(String), outcome: "uncertain" },
+        ]);
+      });
+
       it("still refuses an unknown or ambiguous person with one question, adding nobody", async () => {
         const { f } = await roleWithSixteen();
         f.state.addToCampaign = true;
@@ -6509,12 +6438,11 @@ describe("local native Instantly campaign and lead tools", () => {
             { linkedin_url: "https://www.linkedin.com/in/sam-b", address: "sam.b@x.test" },
           ]),
         ];
-        const message = async (recipients: string[]) =>
-          (
-            (await f.run("ensure_role_campaign", { steps: [OWN], recipients }))[0] as {
-              message: string;
-            }
-          ).message;
+        const message = async (recipients: string[]) => {
+          const events = await f.run("ensure_role_campaign", { steps: [OWN], recipients });
+          expect(events).toEqual([{ type: "error", message: expect.any(String) }]);
+          return (events[0] as { message: string }).message;
+        };
         for (const who of ["Sam Lee", "Sam", "Nobody Known"])
           expect(await message([who])).toContain(
             `Nothing was saved: ${who} is not one of this role's candidates with a saved email, or more than one person matches.`,
@@ -6600,6 +6528,7 @@ describe("MCP discovery tool-list cache", () => {
   });
 
   it("lists a server reached with the deployment's key once for every account", async () => {
+    vi.stubEnv("EXA_API_KEY", "fixture-people-search");
     const f = fixture();
     try {
       f.setAssignment({ server: { ...SERVER, endpoint: PLATFORM_PEOPLE_SEARCH_ENDPOINT } });
@@ -6614,6 +6543,7 @@ describe("MCP discovery tool-list cache", () => {
       expect(f.state.lists).toBe(3);
     } finally {
       await f.connector.close();
+      vi.unstubAllEnvs();
     }
   });
 
@@ -6762,7 +6692,7 @@ describe("Gmail search in a role", () => {
         findMany: vi.fn().mockResolvedValue([assignment]),
         findFirst: vi.fn().mockResolvedValue(assignment),
       },
-      user: { findUnique: vi.fn().mockResolvedValue({ usageCreditLimit: null }) },
+      user: { findUnique: vi.fn().mockResolvedValue({}) },
       externalEffect: { findMany: vi.fn().mockResolvedValue([]) },
     };
     const sink = createTestSink();
@@ -6811,8 +6741,8 @@ describe("Gmail search in a role", () => {
         findMany: vi.fn().mockResolvedValue([assignment]),
         findFirst: vi.fn().mockResolvedValue(assignment),
       },
-      user: { findUnique: vi.fn().mockResolvedValue({ usageCreditLimit: 10_000 }) },
-      externalEffect: { findMany: vi.fn().mockResolvedValue([]) },
+      sendingMailboxAssignment: { findMany: vi.fn().mockResolvedValue([]) },
+      recruitingSendingMailbox: { findMany: vi.fn().mockResolvedValue([]) },
     };
     const connector = new McpConnector(prisma as never, {} as never, { network: TEST_NETWORK });
     try {

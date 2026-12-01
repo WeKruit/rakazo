@@ -1,6 +1,10 @@
 import type { Actor } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import { IsolationError, threadStopRunWhere } from "@rakazo/db";
+import {
+  DELEGATED_FROM_ANOTHER_CONVERSATION,
+  IsolationError,
+  threadStopRunWhere,
+} from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import type { ThreadTarget } from "./thread-target.js";
 import { cancelThreadBackgroundTask, listThreadBackgroundTasks } from "./thread-target.js";
@@ -10,18 +14,23 @@ const target = { kind: "bot", botId: "bot", threadId: "thread" } as ThreadTarget
 const scope = { spaceId: "space", userId: "owner", threadId: "thread" };
 
 describe("stop scopes", () => {
-  it("keeps background tools, automation and handed-off stages out of Stop", () => {
+  it("keeps background tools, automation and handed-off stages out of Stop, not work handed over from another conversation", () => {
     expect(threadStopRunWhere("thread")).toMatchObject({
       threadId: "thread",
-      trigger: {
-        notIn: expect.arrayContaining([
-          "tool_background",
-          "recruiting_research",
-          "recruiting_grade",
-          "routine",
-        ]),
-      },
-      NOT: { sourceMessage: { is: { blocks: { array_contains: [{ kind: "handoff" }] } } } },
+      OR: [
+        {
+          trigger: {
+            notIn: expect.arrayContaining([
+              "tool_background",
+              "recruiting_research",
+              "recruiting_grade",
+              "routine",
+            ]),
+          },
+          NOT: { sourceMessage: { is: { blocks: { array_contains: [{ kind: "handoff" }] } } } },
+        },
+        { trigger: "bot_message", sourceMessage: { is: DELEGATED_FROM_ANOTHER_CONVERSATION } },
+      ],
     });
     expect(threadStopRunWhere("thread", undefined, "all")).not.toHaveProperty("trigger");
     expect(threadStopRunWhere("thread", "stage")).toMatchObject({
@@ -61,29 +70,78 @@ function fixture(owned = true) {
   return { prisma: prisma as unknown as PrismaClient, cloud, tx };
 }
 
-it("lists only records sharing the already-authorized thread's owner in one snapshot query", async () => {
+it("lists the panel from the conversation's one work read, scoped to the thread's owner", async () => {
   const f = fixture();
   const startedAt = new Date("2026-10-31T04:00:00.000Z");
-  const rows = [
-    { id: "cloud", kind: "cloud_agent", status: "cancelling", startedAt, estimateMs: null },
-    { id: "native-background", kind: "run", status: "running", startedAt, estimateMs: null },
-    { id: "search-effect", kind: "agent_run", status: "running", startedAt, estimateMs: 600_000 },
-  ];
-  f.tx.$queryRaw.mockResolvedValueOnce(rows);
-  expect(await listThreadBackgroundTasks(f.prisma, target)).toEqual(
-    rows.map((row) => ({ ...row, startedAt: startedAt.toISOString() })),
-  );
-  expect(f.tx.$queryRaw).toHaveBeenCalledOnce();
-  const [parts, ...values] = f.tx.$queryRaw.mock.calls[0]!;
-  const sql = (parts as TemplateStringsArray).join("?");
-  expect(values[0]).toBe("thread");
-  expect(sql).toContain('r."spaceId" = o."spaceId" AND r."userId" = o."userId"');
+  const owner = { id: "thread", spaceId: "space", userId: "owner" };
+  const run = (id: string, trigger: string, userId = "owner") => ({
+    id,
+    threadId: "thread",
+    botId: "bot",
+    spaceId: "space",
+    userId,
+    status: "running",
+    trigger,
+    createdAt: startedAt,
+    startedAt,
+    bot: { name: "Agent" },
+    sourceMessage: null,
+  });
+  f.tx.$queryRaw
+    .mockResolvedValueOnce([owner])
+    .mockResolvedValueOnce([
+      {
+        id: "cloud",
+        threadId: "thread",
+        kind: "cloud_agent",
+        status: "cancelling",
+        startedAt,
+        estimateMs: null,
+      },
+      {
+        id: "search-effect",
+        threadId: "thread",
+        kind: "agent_run",
+        status: "running",
+        startedAt,
+        estimateMs: 600_000,
+      },
+    ])
+    .mockResolvedValueOnce([]);
+  (f.tx.run as unknown as { findMany: ReturnType<typeof vi.fn> }).findMany = vi.fn(async () => [
+    run("native-background", "tool_background"),
+    run("person-turn", "user"),
+    run("foreign", "tool_background", "intruder"),
+  ]);
+  expect(await listThreadBackgroundTasks(f.tx as unknown as PrismaClient, target)).toEqual([
+    {
+      id: "search-effect",
+      kind: "agent_run",
+      status: "running",
+      startedAt: startedAt.toISOString(),
+      estimateMs: 600_000,
+    },
+    {
+      id: "cloud",
+      kind: "cloud_agent",
+      status: "cancelling",
+      startedAt: startedAt.toISOString(),
+      estimateMs: null,
+    },
+    {
+      id: "native-background",
+      kind: "run",
+      status: "running",
+      startedAt: startedAt.toISOString(),
+      estimateMs: null,
+    },
+  ]);
+  const sql = f.tx.$queryRaw.mock.calls
+    .map(([parts]) => (parts as TemplateStringsArray).join("?"))
+    .join("\n");
   expect(sql).toContain('c."spaceId" = o."spaceId" AND c."userId" = o."userId"');
-  expect(sql).toContain('e."spaceId" = o."spaceId"');
+  expect(sql).toContain('r."spaceId" = o."spaceId" AND r."userId" = o."userId"');
   expect(sql).toContain("starts_with(e.\"idempotencyKey\", 'work_estimate:agent_run_')");
-  expect(sql).toContain("e.request->>'estimateMs'");
-  expect(JSON.stringify(values)).toContain("recruiting_grade");
-  expect(JSON.stringify(values)).toContain("tool_background");
 });
 
 it("requests cloud cancellation through its existing outbox without claiming it finished", async () => {

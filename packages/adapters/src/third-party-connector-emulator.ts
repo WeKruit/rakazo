@@ -28,10 +28,14 @@ const PIPEDREAM_APPS = [
 export class ThirdPartyConnectorEmulator {
   readonly records: EmulatorRecord[] = [];
   /** The outreach mail service; a test backend adds the mailboxes its accounts send from. */
-  readonly instantly = new InstantlyEmulator();
+  readonly instantly: InstantlyEmulator;
   /** The recruiter's own calendar; a play connects it through the same sign-in a recruiter does. */
   readonly googleCalendar = new GoogleCalendarEmulator();
   readonly resolveHostname: ResolveHostname = async () => [{ address: "203.0.113.10", family: 4 }];
+
+  constructor(options: { mailSendsAtOnce?: boolean } = {}) {
+    this.instantly = new InstantlyEmulator([], undefined, options.mailSendsAtOnce);
+  }
 
   private readonly connectedApps = new Map<string, Set<string>>();
   private readonly accountOwners = new Map<string, { externalUserId: string; app: string }>();

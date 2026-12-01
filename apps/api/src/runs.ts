@@ -72,7 +72,6 @@ export async function listSpaceRuns(
     },
     include: {
       bot: { select: { name: true, archivedAt: true, notifyOnFinish: true } },
-      task: { select: { prompt: true } },
       sourceMessage: { select: { blocks: true } },
       thread: {
         select: {
@@ -106,7 +105,7 @@ export async function listSpaceRuns(
     notificationsEnabled: activityNotificationsEnabled(row.thread.groupId, row.bot.notifyOnFinish),
     promptSnippet: activityPromptSnippet({
       trigger: row.trigger,
-      prompt: row.task.prompt,
+      prompt: row.prompt ?? "",
       sourceBlocks: row.sourceMessage?.blocks,
     }),
     updatedAt: (filter === "recent" && row.completedAt

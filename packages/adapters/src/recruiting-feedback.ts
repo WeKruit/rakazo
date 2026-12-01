@@ -1,5 +1,4 @@
-import type { AdapterContext, MemoryStore } from "@rakazo/adapter-kit";
-import { MemoryRevisionConflictError } from "@rakazo/adapter-kit";
+import type { AdapterContext } from "@rakazo/adapter-kit";
 import type {
   Actor,
   RecruitingCandidateFeedbackSelection,
@@ -9,13 +8,13 @@ import type {
   RecruitingSourceRef,
 } from "@rakazo/contracts";
 import { RecruitingFeedbackInputSchema } from "@rakazo/contracts";
-import { applyRecruitingPreferenceEdit, tidyPreferenceDocument } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
   approveRecruitingCalibrationRoundFromMessage,
   executeNativeRecruitingCandidateDecision,
-  Prisma,
+  readRecruitingAssessments,
   readRecruitingFeedbackContext,
+  recordRecruitingVerdict,
 } from "@rakazo/db";
 import type { ZodError } from "zod";
 import { criteriaAssessment } from "./recruiting-criteria-check.js";
@@ -35,7 +34,7 @@ async function latestRoundPeople(prisma: PrismaClient, roleId: string): Promise<
   return Promise.resolve()
     .then(async () => {
       const round = await prisma.recruitingCalibrationRound.findFirst({
-        where: { roleId, status: "shown" },
+        where: { roleId },
         orderBy: { round: "desc" },
         select: { candidateKeys: true },
       });
@@ -83,7 +82,7 @@ export function recruitingFeedbackInputError(error: ZodError): string {
   ].join(" ");
 }
 
-export type RecruitingFeedbackResult = {
+type RecruitingFeedbackResult = {
   feedback: RecruitingFeedbackInput;
   source: RecruitingSourceRef;
   workspace: { role: RecruitingRole; revision: RecruitingRoleRevision } | null;
@@ -106,16 +105,6 @@ export type RecruitingFeedbackResult = {
       /** What to do in the same turn once a round is accepted. */
       next?: string;
     }
-  | {
-      status: "saved";
-      document: {
-        id: string;
-        scope: "bot" | "user";
-        path: string;
-        revision: number;
-        anchor: { start: number; end: number; quote: string } | null;
-      };
-    }
 );
 
 /**
@@ -136,21 +125,26 @@ export async function executeRecruitingFeedback(
     recorded.status === "recorded" || recorded.status === "already_recorded"
       ? { ...recorded, requirements: { changed: false as const, note: REQUIREMENTS_NOTE } }
       : recorded;
-  const judged = await args[0].prisma.recruitingCandidateOccurrence.findMany({
-    where: {
-      roleId: feedback.roleId,
-      candidateKey: { in: [...feedback.candidateKeys] },
-      matchFields: { path: ["criteria"], not: Prisma.AnyNull },
-    },
-    orderBy: { page: { observedAt: "desc" } },
-    select: { candidateKey: true, name: true, matchFields: true },
-  });
+  const keys = [...feedback.candidateKeys];
+  const [assessments, names] = await Promise.all([
+    readRecruitingAssessments(args[0].prisma, feedback.roleId, keys),
+    args[0].prisma.recruitingCandidateOccurrence.findMany({
+      where: { roleId: feedback.roleId, candidateKey: { in: keys } },
+      orderBy: { page: { observedAt: "desc" } },
+      select: { candidateKey: true, name: true },
+    }),
+  ]);
+  const nameOf = new Map<string, string>();
+  for (const row of names)
+    if (row.name && !nameOf.has(row.candidateKey)) nameOf.set(row.candidateKey, row.name);
   const profilesShow: Record<string, string> = {};
-  for (const row of judged) {
-    const criteria = (row.matchFields as { criteria?: Parameters<typeof criteriaAssessment>[0] })
-      .criteria;
-    const name = row.name ?? row.candidateKey;
-    if (Array.isArray(criteria) && criteria.length && !(name in profilesShow))
+  for (const key of keys) {
+    const criteria = assessments.get(key)?.criteria as
+      | Parameters<typeof criteriaAssessment>[0]
+      | null
+      | undefined;
+    const name = nameOf.get(key) ?? key;
+    if (criteria?.length && !(name in profilesShow))
       profilesShow[name] = criteriaAssessment(criteria);
   }
   return Object.keys(profilesShow).length
@@ -165,7 +159,7 @@ const PROFILES_SHOW_NOTE =
   "profilesShow is how each named person's profile was judged on the role's requirements. The recruiter's decision stands as recorded.";
 
 async function recordRecruitingFeedback(
-  deps: { prisma: PrismaClient; memory: MemoryStore },
+  deps: { prisma: PrismaClient },
   trusted: { actor: Actor; runId: string; sourceMessageId: string | null },
   untrusted: unknown,
   context: AdapterContext,
@@ -173,15 +167,7 @@ async function recordRecruitingFeedback(
     mutation?: {
       effectId: string;
       effectRequest: unknown;
-      leaseOwner: string;
-      leaseFence: number;
       threadId: string;
-    };
-    expectedMemory?: {
-      scope: "bot" | "user";
-      path: string;
-      expectedRevision: number;
-      content: string;
     };
   },
 ): Promise<RecruitingFeedbackResult> {
@@ -226,14 +212,9 @@ async function recordRecruitingFeedback(
     sourceMessageId,
     intent: feedback.intent,
     sourceRefs: feedback.sourceRefs,
-    ...(feedback.target === "preference"
-      ? {}
-      : { roleId: feedback.roleId, expectedRoleRevision: feedback.expectedRoleRevision }),
+    roleId: feedback.roleId,
+    expectedRoleRevision: feedback.expectedRoleRevision,
     ...(feedback.target === "candidate" ? { candidateKeys: feedback.candidateKeys } : {}),
-    ...((feedback.target === "round" && feedback.operation === "scope") ||
-    (feedback.target === "candidate" && feedback.operation === "review")
-      ? { recordKeeping: true }
-      : {}),
   });
   if (runBotId !== botId)
     throw new RecruitingFeedbackValidationError("Recruiting feedback does not belong to this run");
@@ -262,79 +243,23 @@ async function recordRecruitingFeedback(
       ...(people.length ? { next: roundDirectionNext(people) } : {}),
     };
   }
-  if (feedback.target === "candidate")
+  if (feedback.target === "candidate") {
+    if (feedback.operation === "review" && feedback.fit)
+      await recordRecruitingVerdict(deps.prisma, actor, {
+        roleId: feedback.roleId,
+        candidateKeys: feedback.candidateKeys,
+        fit: feedback.fit,
+        messageId: sourceMessageId,
+      });
     return {
       ...result,
       status: choice ? "already_recorded" : "recorded",
       ...(choice ? { choice } : {}),
     };
-  if (feedback.target === "role")
-    return {
-      ...result,
-      status: "proposed",
-      nextTool: "recruiting_role",
-    };
-  const expected = options?.expectedMemory;
-  if (
-    expected &&
-    (expected.scope !== feedback.scope ||
-      expected.path !== feedback.path ||
-      expected.expectedRevision !== feedback.expectedRevision)
-  )
-    throw new RecruitingFeedbackValidationError(
-      "Memory target does not match the recruiting preference proposal",
-    );
-  const target = {
-    scope: feedback.scope,
-    path: feedback.path,
-    ...(feedback.scope === "bot" ? { botId } : {}),
-  };
-  const snapshot = await deps.memory.read(target, context);
-  const document = snapshot.documents[0];
-  if ((document?.revision ?? 0) !== feedback.expectedRevision)
-    throw new MemoryRevisionConflictError();
-  let edited: ReturnType<typeof applyRecruitingPreferenceEdit>;
-  try {
-    edited = applyRecruitingPreferenceEdit(document?.content ?? "", feedback);
-  } catch (error) {
-    throw new RecruitingFeedbackValidationError(
-      error instanceof Error ? error.message : "Invalid preference edit",
-    );
   }
-  if (
-    feedback.operation === "add" &&
-    edited.previousAnchor &&
-    edited.content === tidyPreferenceDocument(document?.content ?? "")
-  )
-    return { ...result, status: "already_recorded" };
-  if (
-    expected &&
-    tidyPreferenceDocument(expected.content) !== tidyPreferenceDocument(edited.content)
-  )
-    throw new RecruitingFeedbackValidationError(
-      'Memory content does not match the recruiting preference edit. Nothing was written. A preference edit needs the loaded scope, path and expectedRevision and the full exact edit: add appends content; replace changes only its exact anchor; revoke removes only that anchor.',
-    );
-  context.signal.throwIfAborted();
-  const saved = await deps.memory.commit(
-    {
-      ...target,
-      content: edited.content,
-      expectedRevision: feedback.expectedRevision,
-      sourceRunId: runId,
-      sourceThreadId: threadId,
-      recruiting: { sourceMessageId, feedback },
-    },
-    context,
-  );
   return {
     ...result,
-    status: "saved",
-    document: {
-      id: saved.id,
-      scope: feedback.scope,
-      path: saved.path,
-      revision: saved.revision,
-      anchor: edited.anchor,
-    },
+    status: "proposed",
+    nextTool: "recruiting_role",
   };
 }

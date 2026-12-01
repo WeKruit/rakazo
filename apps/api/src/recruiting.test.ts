@@ -2467,388 +2467,6 @@ describe("saved recruiting correspondence", () => {
       ).toMatchObject({ status: failed ? "failed" : "unsupported", emails: [] });
     },
   );
-  it.each([false, true, undefined])(
-    "projects the observed Cal text-only empty result without assuming pagination: %s",
-    async (hasNextPage) => {
-      const { client, prisma, retained } = fixture();
-      client.mcpServer.findMany.mockResolvedValueOnce([
-        {
-          id: "mail",
-          name: "Cal.com",
-          endpoint: "https://mcp.cal.com/mcp",
-          secretId: "encrypted-reference",
-          revision: 2,
-          enabled: true,
-          assignments: [{ botId: "main", allowAllTools: false, allowedTools: ["get_bookings"] }],
-        },
-      ]);
-      const request = [
-        "__rakazoCatalogTool",
-        "direct",
-        {
-          route: {
-            connectorId: "mcp",
-            resourceId: "mail",
-            resourceRevision: 2,
-            toolName: "get_bookings",
-          },
-          args: { status: "upcoming", take: 10 },
-        },
-      ];
-      client.externalEffect.findMany
-        .mockReset()
-        .mockResolvedValueOnce([{ ...retained, request }])
-        .mockResolvedValueOnce([
-          {
-            id: "effect",
-            result: {
-              content: [
-                {
-                  type: "text",
-                  text: JSON.stringify({
-                    status: "success",
-                    data: [],
-                    pagination: { hasNextPage },
-                  }),
-                },
-              ],
-            },
-          },
-        ])
-        .mockResolvedValueOnce([]);
-      const result = await api.getRecruitingCorrespondence(prisma, actor, target, "interview");
-      expect(result).toMatchObject({
-        status: "empty",
-        checkedAt: retained.updatedAt.toISOString(),
-        events: [],
-        partial: hasNextPage !== false,
-        connections: [{ name: "Cal.com", status: "configured" }],
-      });
-    },
-  );
-  function calBookingProof() {
-    return {
-      status: "completed",
-      request: [
-        "__rakazoCatalogTool",
-        "direct",
-        {
-          route: {
-            connectorId: "mcp",
-            resourceId: "calendar",
-            resourceRevision: 2,
-            toolName: "create_booking",
-          },
-          args: { start: "2026-10-23T13:00:00Z", attendee: { email: "person@example.test" } },
-        },
-      ],
-      result: { structuredContent: { status: "success", data: { uid: "booking-one" } } },
-      run: {
-        userId: actor.userId,
-        spaceId: actor.spaceId,
-        threadId: target.threadId,
-        botId: "main",
-        initialRecruitingRoleRevision: { roleId: "role" },
-      },
-    };
-  }
-  it.each([
-    "missing",
-    "other-role",
-    "legacy-run",
-    "other-user",
-    "other-space",
-    "other-thread",
-    "other-server",
-    "old-epoch",
-    "failed",
-    "error-result",
-    "other-uid",
-  ])("withholds calendar PII without exact role provenance: %s", async (reason) => {
-    const proof = calBookingProof();
-    if (reason === "other-role") proof.run.initialRecruitingRoleRevision.roleId = "other-role";
-    if (reason === "legacy-run") proof.run.initialRecruitingRoleRevision = null as never;
-    if (reason === "other-user") proof.run.userId = "other-user";
-    if (reason === "other-space") proof.run.spaceId = "other-space";
-    if (reason === "other-thread") proof.run.threadId = "other-thread";
-    const request = proof.request[2] as { route: { resourceId: string; resourceRevision: number } };
-    if (reason === "other-server") request.route.resourceId = "other-calendar";
-    if (reason === "old-epoch") request.route.resourceRevision = 1;
-    if (reason === "failed") proof.status = "failed";
-    if (reason === "error-result") Object.assign(proof.result, { isError: true });
-    if (reason === "other-uid") proof.result.structuredContent.data.uid = "another-booking";
-    const result = await calObservation(
-      "get_bookings",
-      {},
-      {
-        status: "success",
-        pagination: { hasNextPage: false, hasPreviousPage: false },
-        data: [
-          {
-            uid: "booking-one",
-            title: "Private other-role meeting",
-            start: "2026-10-23T13:00:00Z",
-            end: "2026-10-23T13:30:00Z",
-            attendees: [{ email: "person@example.test" }],
-          },
-        ],
-      },
-      undefined,
-      reason === "missing" ? [] : [proof],
-    );
-    // The same candidate can appear in two roles: attendee identity is not booking ownership.
-    expect(result).toMatchObject({ status: "unsupported", partial: true, events: [] });
-    expect(JSON.stringify(result)).not.toContain("Private other-role meeting");
-    expect(JSON.stringify(result)).not.toContain("person@example.test");
-  });
-  function rescheduleProof(from = "booking-one", to = "booking-two") {
-    const proof = calBookingProof();
-    const call = proof.request[2] as { route: { toolName: string }; args: Record<string, unknown> };
-    call.route.toolName = "reschedule_booking";
-    call.args = { bookingUid: from, start: "2026-10-24T13:00:00Z", lengthInMinutes: 30 };
-    proof.result.structuredContent.data = { uid: to, rescheduledFromUid: from } as never;
-    return proof;
-  }
-  const rescheduledRead = (uid = "booking-two", status = "accepted") => ({
-    status: "success",
-    data: {
-      uid,
-      status,
-      title: "Rescheduled interview",
-      start: "2026-10-24T13:00:00Z",
-      end: "2026-10-24T13:30:00Z",
-      attendees: [{ email: "person@example.test" }],
-    },
-  });
-  it("follows actual successful replacement UID receipts across a newest-first chain", async () => {
-    const result = await calObservation(
-      "get_booking",
-      { bookingUid: "booking-three" },
-      rescheduledRead("booking-three"),
-      undefined,
-      [rescheduleProof("booking-two", "booking-three"), rescheduleProof(), calBookingProof()],
-    );
-    expect(result.events).toEqual([
-      expect.objectContaining({ id: "calendar:booking:booking-three", status: "booked" }),
-    ]);
-  });
-  it("marks only verified replaced bookings as superseded across a multi-hop chain", async () => {
-    const result = await calObservation(
-      "get_bookings",
-      {},
-      {
-        status: "success",
-        pagination: { hasNextPage: false, hasPreviousPage: false },
-        data: ["booking-one", "booking-two", "booking-three"].map(
-          (uid) => rescheduledRead(uid).data,
-        ),
-      },
-      undefined,
-      [rescheduleProof("booking-two", "booking-three"), rescheduleProof(), calBookingProof()],
-    );
-    expect(result.events.map(({ id, status }) => ({ id, status }))).toEqual([
-      { id: "calendar:booking:booking-one", status: "rescheduled" },
-      { id: "calendar:booking:booking-two", status: "rescheduled" },
-      { id: "calendar:booking:booking-three", status: "booked" },
-    ]);
-  });
-  it("does not retire an owned original from an uncertain replacement receipt", async () => {
-    const proof = rescheduleProof();
-    proof.status = "uncertain";
-    const result = await calObservation(
-      "get_booking",
-      { bookingUid: "booking-one" },
-      rescheduledRead("booking-one"),
-      undefined,
-      [proof, calBookingProof()],
-    );
-    expect(result.events).toEqual([
-      expect.objectContaining({ id: "calendar:booking:booking-one", status: "booked" }),
-    ]);
-  });
-  it.each([
-    "foreign-original",
-    "wrong-role",
-    "wrong-source",
-    "old-revision",
-    "failed",
-    "uncertain",
-    "uncertain-result",
-    "error",
-    "wrong-echo",
-    "missing-echo",
-  ])("does not infer replacement booking ownership from %s", async (reason) => {
-    const proof = rescheduleProof();
-    const call = proof.request[2] as {
-      route: { resourceId: string; resourceRevision: number };
-      args: Record<string, unknown>;
-    };
-    if (reason === "foreign-original") call.args.bookingUid = "foreign";
-    if (reason === "wrong-role") proof.run.initialRecruitingRoleRevision.roleId = "other";
-    if (reason === "wrong-source") call.route.resourceId = "other";
-    if (reason === "old-revision") call.route.resourceRevision++;
-    if (reason === "failed" || reason === "uncertain") proof.status = reason;
-    if (reason === "error") Object.assign(proof.result, { error: "provider error" });
-    if (reason === "uncertain-result") Object.assign(proof.result, { uncertain: true });
-    if (reason === "wrong-echo")
-      Object.assign(proof.result.structuredContent.data, { rescheduledFromUid: "foreign" });
-    if (reason === "missing-echo")
-      delete (proof.result.structuredContent.data as Record<string, unknown>).rescheduledFromUid;
-    const result = await calObservation(
-      "get_booking",
-      { bookingUid: "booking-two" },
-      rescheduledRead(),
-      undefined,
-      [proof, calBookingProof()],
-    );
-    expect(result.events).toEqual([]);
-    expect(result.partial).toBe(true);
-  });
-  it.each(["grant", "revision", "role"] as const)(
-    "rechecks current %s before returning replacement event details",
-    async (change) => {
-      await expect(
-        calObservation(
-          "get_booking",
-          { bookingUid: "booking-two" },
-          rescheduledRead(),
-          undefined,
-          [rescheduleProof(), calBookingProof()],
-          change,
-        ),
-      ).rejects.toThrow();
-    },
-  );
-  it("projects a cancelled readback only for the actually owned replacement booking", async () => {
-    const result = await calObservation(
-      "get_booking",
-      { bookingUid: "booking-two" },
-      rescheduledRead("booking-two", "cancelled"),
-      undefined,
-      [rescheduleProof(), calBookingProof()],
-    );
-    expect(result.events).toEqual([
-      expect.objectContaining({ id: "calendar:booking:booking-two", status: "cancelled" }),
-    ]);
-  });
-  async function calObservation(
-    tool: string,
-    args: Record<string, unknown>,
-    body: unknown,
-    previous?: { args: Record<string, unknown>; body: unknown },
-    proofs: unknown[] = [],
-    lateChange?: "grant" | "revision" | "role",
-    page: { limit?: number; cursor?: string } = {},
-  ) {
-    const { client, prisma, retained } = fixture();
-    const calendarSource = {
-      id: "calendar",
-      name: "Cal.com",
-      endpoint: "https://mcp.cal.com/mcp",
-      secretId: "encrypted-reference",
-      revision: 2,
-      enabled: true,
-      assignments: [{ botId: "main", allowAllTools: false, allowedTools: [tool] }],
-    };
-    client.mcpServer.findMany.mockResolvedValue([calendarSource]);
-    if (lateChange) {
-      const after = structuredClone(calendarSource);
-      if (lateChange === "grant") after.assignments = [];
-      if (lateChange === "revision") after.revision++;
-      client.mcpServer.findMany.mockResolvedValueOnce([calendarSource]).mockResolvedValue([after]);
-      if (lateChange === "role")
-        vi.mocked(db.getRecruitingWorkspace)
-          .mockResolvedValueOnce({ role: { id: "role" } } as never)
-          .mockResolvedValueOnce({ role: { id: "other-role" } } as never);
-    }
-
-    const request = (args: Record<string, unknown>) => [
-      "__rakazoCatalogTool",
-      "direct",
-      {
-        route: { connectorId: "mcp", resourceId: "calendar", resourceRevision: 2, toolName: tool },
-        args,
-      },
-    ];
-    const retainedRows = [{ ...retained, request: request(args) }];
-    const resultRows = [
-      { id: "effect", result: { content: [{ type: "text", text: JSON.stringify(body) }] } },
-    ];
-    if (previous) {
-      retainedRows.push({
-        ...retained,
-        id: "older",
-        updatedAt: new Date("2026-10-21T00:00:00Z"),
-        request: request(previous.args),
-      });
-      resultRows.push({
-        id: "older",
-        result: { content: [{ type: "text", text: JSON.stringify(previous.body) }] },
-      });
-    }
-    client.externalEffect.findMany
-      .mockReset()
-      .mockResolvedValueOnce(retainedRows)
-      .mockResolvedValueOnce(resultRows)
-      .mockResolvedValueOnce(proofs);
-    const result = await api.getRecruitingCorrespondence(
-      prisma,
-      actor,
-      target,
-      "interview",
-      undefined,
-      undefined,
-      page,
-    );
-    if (tool !== "get_availability") {
-      expect(client.externalEffect.findMany.mock.calls[2]?.[0]).toMatchObject({
-        where: {
-          status: "completed",
-          run: {
-            userId: actor.userId,
-            spaceId: actor.spaceId,
-            threadId: target.threadId,
-            initialRecruitingRoleRevision: { roleId: "role" },
-          },
-        },
-      });
-    }
-    return result;
-  }
-  it("pages merged interview events with a resumable cursor instead of silently truncating calendar rows", async () => {
-    const body = {
-      status: "success",
-      data: {
-        day: Array.from({ length: 205 }, (_, index) => ({
-          start: new Date(Date.parse("2026-10-23T13:00:00Z") + index * 60_000).toISOString(),
-          end: new Date(Date.parse("2026-10-23T13:00:00Z") + (index + 1) * 60_000).toISOString(),
-        })),
-      },
-    };
-    const first = await calObservation(
-      "get_availability",
-      { timeZone: "UTC" },
-      body,
-      undefined,
-      [],
-      undefined,
-      { limit: 200 },
-    );
-    expect(first.events).toHaveLength(200);
-    expect(first.nextCursor).toBe("200");
-    const second = await calObservation(
-      "get_availability",
-      { timeZone: "UTC" },
-      body,
-      undefined,
-      [],
-      undefined,
-      { limit: 200, cursor: first.nextCursor! },
-    );
-    expect(second.events).toHaveLength(5);
-    expect(new Set([...first.events, ...second.events].map((event) => event.id)).size).toBe(205);
-    expect(second.nextCursor).toBeNull();
-  });
   it.each(["not-a-cursor", "-1", "1.5", "9007199254740992"])(
     "refuses malformed correspondence cursor %s before reading data",
     async (cursor) => {
@@ -2862,184 +2480,6 @@ describe("saved recruiting correspondence", () => {
       expect(db.getRecruitingWorkspace).not.toHaveBeenCalled();
     },
   );
-  it("replaces an earlier availability window with the latest empty observation for that event type", async () => {
-    const result = await calObservation(
-      "get_availability",
-      { eventTypeId: 42, start: "2026-10-23", timeZone: "UTC" },
-      { status: "success", data: {} },
-      {
-        args: {
-          eventTypeId: 42,
-          start: "2026-10-22",
-          timeZone: "America/Los_Angeles",
-          format: "range",
-        },
-        body: {
-          status: "success",
-          data: { "2026-10-23": [{ start: "2026-10-23T13:00:00Z", end: "2026-10-23T13:30:00Z" }] },
-        },
-      },
-    );
-    expect(result).toMatchObject({ status: "empty", events: [], partial: false });
-  });
-  it("keeps distinct rescheduling subjects separate", async () => {
-    const result = await calObservation(
-      "get_availability",
-      { eventTypeId: 42, bookingUidToReschedule: "one" },
-      { status: "success", data: {} },
-      {
-        args: { eventTypeId: 42, bookingUidToReschedule: "two" },
-        body: {
-          status: "success",
-          data: { "2026-10-23": [{ start: "2026-10-23T13:00:00Z", end: "2026-10-23T13:30:00Z" }] },
-        },
-      },
-    );
-    expect(result.events).toHaveLength(1);
-  });
-  it("projects native Cal range availability without implying reservations or inventing participants", async () => {
-    const result = await calObservation(
-      "get_availability",
-      { timeZone: "America/Los_Angeles", eventTypeId: 42, format: "range" },
-      {
-        status: "success",
-        data: {
-          "2026-10-23": [
-            { start: "2026-10-23T06:00:00.000-07:00", end: "2026-10-23T06:30:00.000-07:00" },
-            { start: "2026-10-23T06:00:00.000-07:00", end: "2026-10-23T06:30:00.000-07:00" },
-          ],
-        },
-      },
-    );
-    expect(result).toMatchObject({
-      status: "ready",
-      partial: false,
-      events: [
-        {
-          kind: "availability",
-          start: "2026-10-23T06:00:00.000-07:00",
-          end: "2026-10-23T06:30:00.000-07:00",
-          timeZone: "America/Los_Angeles",
-          status: null,
-          attendees: [],
-          location: null,
-          url: null,
-        },
-      ],
-    });
-    expect(result.events).toHaveLength(1);
-  });
-  it("preserves native start-only Cal slots without inventing an end time", async () => {
-    const result = await calObservation(
-      "get_availability",
-      {},
-      {
-        status: "success",
-        data: { "2026-10-23": ["2026-10-23T13:00:00Z", { start: "2026-10-23T14:00:00Z" }] },
-      },
-    );
-    expect(result).toMatchObject({
-      status: "ready",
-      partial: false,
-      events: [
-        { kind: "availability", start: "2026-10-23T13:00:00Z", end: null, timeZone: "UTC" },
-        { kind: "availability", start: "2026-10-23T14:00:00Z", end: null, timeZone: "UTC" },
-      ],
-    });
-  });
-  it("retains valid slots and marks malformed Cal rows incomplete", async () => {
-    const result = await calObservation(
-      "get_availability",
-      { timeZone: "UTC" },
-      {
-        status: "success",
-        data: {
-          "2026-10-23": [
-            { start: "2026-10-23T13:00:00Z", end: "2026-10-23T13:30:00Z" },
-            { start: "tomorrow", end: "later" },
-            { start: "2026-10-23T14:00:00Z", end: "2026-10-23T13:00:00Z" },
-          ],
-          "2026-10-24": { unexpected: true },
-        },
-      },
-    );
-    expect(result.status).toBe("ready");
-    expect(result.partial).toBe(true);
-    expect(result.events).toHaveLength(1);
-  });
-  it("projects a native Cal booking only with its completed current-role creation", async () => {
-    const result = await calObservation(
-      "get_booking",
-      { bookingUid: "booking-one" },
-      {
-        status: "success",
-        data: {
-          uid: "booking-one",
-          title: "Recruiting interview",
-          status: "accepted",
-          start: "2026-10-23T13:00:00Z",
-          end: "2026-10-23T13:30:00Z",
-          attendees: [{ email: "person@example.test" }],
-          location: "https://meet.example.test/interview",
-          privateNotes: "never displayed",
-        },
-      },
-      undefined,
-      [calBookingProof()],
-    );
-    expect(result).toMatchObject({
-      status: "ready",
-      partial: false,
-      events: [
-        {
-          kind: "event",
-          title: "Recruiting interview",
-          start: "2026-10-23T13:00:00Z",
-          end: "2026-10-23T13:30:00Z",
-          attendees: ["person@example.test"],
-          status: "booked",
-          location: "https://meet.example.test/interview",
-          url: "https://meet.example.test/interview",
-        },
-      ],
-    });
-    expect(JSON.stringify(result)).not.toContain("never displayed");
-  });
-  it("retains only the proven booking from an account-wide calendar page", async () => {
-    const booking = {
-      uid: "booking-one",
-      title: "Role interview",
-      start: "2026-10-23T13:00:00Z",
-      end: "2026-10-23T13:30:00Z",
-      attendees: [{ email: "person@example.test" }],
-    };
-    const result = await calObservation(
-      "get_bookings",
-      {},
-      {
-        status: "success",
-        pagination: { hasNextPage: false, hasPreviousPage: false },
-        data: [booking, { ...booking, uid: "personal-booking", title: "Private personal meeting" }],
-      },
-      undefined,
-      [calBookingProof()],
-    );
-    expect(result).toMatchObject({
-      status: "ready",
-      partial: true,
-      events: [{ title: "Role interview" }],
-    });
-    expect(result.events).toHaveLength(1);
-    expect(JSON.stringify(result)).not.toContain("Private personal meeting");
-  });
-  it("does not claim a complete Cal booking page when earlier pages were skipped", async () => {
-    const result = await calObservation(
-      "get_bookings",
-      { skip: 10 },
-      { status: "success", data: [], pagination: { hasNextPage: false } },
-    );
-    expect(result).toMatchObject({ status: "empty", partial: true, events: [] });
-  });
   it.each(["https://mcp.instantly.ai/mcp", "https://custom.example.test/mcp"])(
     "does not reinterpret an earlier connection receipt after configuration changes: %s",
     async (endpoint) => {
@@ -3158,6 +2598,7 @@ describe("saved recruiting correspondence", () => {
         return [];
       });
       Object.assign(f.client, {
+        recruitingRoleCampaign: { findMany: vi.fn(async () => []) },
         botMcpServer: { findFirst: vi.fn(async () => calendar.assignments[0]) },
       });
       const plans = vi
@@ -3760,11 +3201,7 @@ describe("authenticated recruiting API", () => {
       const input = { roleId: "role", threadId: "thread" } as never;
       const deps = domain === db.listRecruitingCandidates ? { prisma, artifacts: {} } : prisma;
       expect(await wrapper(deps as never, actor, input)).toEqual(output);
-      expect(domain).toHaveBeenLastCalledWith(
-        ...(domain === db.createRecruitingRole || domain === db.reviseRecruitingRole
-          ? [prisma, actor, input, undefined]
-          : [prisma, actor, input]),
-      );
+      expect(domain).toHaveBeenLastCalledWith(prisma, actor, input);
     }
   });
   it("maps missing scoped resources to a generic not-found response", async () => {
@@ -3919,18 +3356,10 @@ describe("native recruiting RPC", () => {
         shortlisted: true,
       }),
     ).toEqual(shortlist);
-    vi.mocked(db.listRecruitingResearch).mockResolvedValueOnce({
-      tasks: [],
-      actions: [],
-      observations: [],
-    });
-    expect(await client.recruiting.listResearch({ roleId: "role" })).toEqual({
-      tasks: [],
-      actions: [],
-      observations: [],
-    });
+    vi.mocked(db.listRecruitingResearch).mockResolvedValueOnce({ observations: [] });
+    expect(await client.recruiting.listResearch({ roleId: "role" })).toEqual({ observations: [] });
   });
-  it("supplies native artifact storage and authenticated context for both role writes", async () => {
+  it("passes the authenticated actor to both role writes", async () => {
     const artifacts = { get: vi.fn() };
     const client = createRouterClient(
       createRouter({ prisma, artifacts } as unknown as RouterDeps),
@@ -3973,25 +3402,11 @@ describe("native recruiting RPC", () => {
     const input = { ...definition, sourceThreadId: "thread", expectedRevision: 0 as const };
     vi.mocked(db.createRecruitingRole).mockResolvedValueOnce(saved);
     await client.recruiting.createRole(input);
-    expect(db.createRecruitingRole).toHaveBeenLastCalledWith(prisma, actor, input, {
-      artifacts,
-      context: expect.objectContaining({
-        spaceId: actor.spaceId,
-        userId: actor.userId,
-        signal: expect.any(AbortSignal),
-      }),
-    });
+    expect(db.createRecruitingRole).toHaveBeenLastCalledWith(prisma, actor, input);
     const revision = { ...definition, roleId: "role", expectedRevision: 1 };
     vi.mocked(db.reviseRecruitingRole).mockResolvedValueOnce(saved);
     await client.recruiting.reviseRole(revision);
-    expect(db.reviseRecruitingRole).toHaveBeenLastCalledWith(prisma, actor, revision, {
-      artifacts,
-      context: expect.objectContaining({
-        spaceId: actor.spaceId,
-        userId: actor.userId,
-        signal: expect.any(AbortSignal),
-      }),
-    });
+    expect(db.reviseRecruitingRole).toHaveBeenLastCalledWith(prisma, actor, revision);
   });
   it("rejects unauthenticated reads and model-supplied identity before storage", async () => {
     const authenticated = createRouterClient(createRouter({ prisma } as RouterDeps), {
@@ -4031,7 +3446,7 @@ describe("native recruiting RPC", () => {
   });
 });
 
-it("uses trusted RPC identity and artifact context for closed human criterion edits", async () => {
+it("uses trusted RPC identity for closed human criterion edits", async () => {
   const artifacts = { get: vi.fn() };
   const client = createRouterClient(createRouter({ prisma, artifacts } as unknown as RouterDeps), {
     context: { actor },
@@ -4055,14 +3470,7 @@ it("uses trusted RPC identity and artifact context for closed human criterion ed
     code: "NOT_FOUND",
     message: "Resource not found",
   });
-  expect(db.editRecruitingCriteria).toHaveBeenLastCalledWith(prisma, actor, input, {
-    artifacts,
-    context: expect.objectContaining({
-      spaceId: actor.spaceId,
-      userId: actor.userId,
-      signal: expect.any(AbortSignal),
-    }),
-  });
+  expect(db.editRecruitingCriteria).toHaveBeenLastCalledWith(prisma, actor, input);
   const typedAtom = {
     atomId: "atom",
     employmentRule: {
@@ -4077,12 +3485,7 @@ it("uses trusted RPC identity and artifact context for closed human criterion ed
   await expect(client.recruiting.editCriteria(typedInput)).rejects.toMatchObject({
     code: "CONFLICT",
   });
-  expect(db.editRecruitingCriteria).toHaveBeenLastCalledWith(
-    prisma,
-    actor,
-    typedInput,
-    expect.objectContaining({ artifacts }),
-  );
+  expect(db.editRecruitingCriteria).toHaveBeenLastCalledWith(prisma, actor, typedInput);
   const writesBefore = vi.mocked(db.editRecruitingCriteria).mock.calls.length;
   for (const extra of [
     { actor: { userId: "foreign" } },
@@ -4181,8 +3584,6 @@ describe("retained candidate report API", () => {
     const occurrence = {
       crmImports: [],
       providerTaskId: "provider-task",
-      taskId: legacy ? "task" : null,
-      actionId: legacy ? "action" : null,
       roleRevisionId: "old-revision",
       effectId: "effect",
       rowIndex: 0,
@@ -4193,18 +3594,6 @@ describe("retained candidate report API", () => {
     };
     const page = { ...input, items: [occurrence], nextCursor: null, total: 1 };
     vi.mocked(db.listRecruitingCandidateSources).mockResolvedValue(page);
-    vi.mocked(db.listRecruitingResearch).mockResolvedValue({
-      tasks: [{ id: "task", roleId: "role", providerTaskId: "provider-task" }],
-      actions: [
-        {
-          id: "action",
-          taskId: "task",
-          roleRevisionId: "old-revision",
-          outputArtifacts: [artifactRef],
-        },
-      ],
-      observations: [],
-    } as never);
     const get = vi.fn(async () => bytes);
     const findFirst = vi.fn(async () => ({
       id: artifactRef.artifactId,
@@ -4254,7 +3643,7 @@ describe("retained candidate report API", () => {
         /Neighbor|private-|source_id|structuredContent|request/,
       );
       expect(f.get).toHaveBeenCalledOnce();
-      expect(db.listRecruitingResearch).toHaveBeenCalledTimes(legacy ? 1 : 0);
+      expect(db.listRecruitingResearch).not.toHaveBeenCalled();
       expect(db.listRecruitingCandidateSources).toHaveBeenCalledWith(f.deps.prisma, actor, input);
       expect(result.items[0]?.roleRevisionId).toBe("old-revision");
     },
@@ -4499,7 +3888,6 @@ describe("retained candidate report API", () => {
     "row",
     "request",
     "envelope",
-    "legacy-binding",
     "legacy-effect",
     "legacy-result",
   ])("keeps authorized source metadata unavailable at the %s boundary", async (boundary) => {
@@ -4517,12 +3905,6 @@ describe("retained candidate report API", () => {
     if (boundary === "hash") f.occurrence.artifactRef.sha256 = "0".repeat(64);
     if (boundary === "bytes") f.get.mockResolvedValueOnce(Buffer.from("changed"));
     if (boundary === "row") f.occurrence.rowIndex = 99;
-    if (boundary === "legacy-binding")
-      vi.mocked(db.listRecruitingResearch).mockResolvedValueOnce({
-        tasks: [],
-        actions: [],
-        observations: [],
-      });
     const result = api.listRecruitingCandidateSources(f.deps, actor, input);
     if (boundary === "missing-occurrence")
       await expect(result).rejects.toMatchObject({
@@ -4970,6 +4352,7 @@ describe("live CRM browser reads", () => {
     );
     Object.assign(f.mockPrisma, {
       externalEffect: { findMany: vi.fn(async () => []) },
+      recruitingRoleCampaign: { findMany: vi.fn(async () => []) },
       thread: { findFirst: vi.fn(async () => ({ id: "thread" })) },
     });
     const plans = vi
@@ -5883,6 +5266,7 @@ describe("live CRM browser reads", () => {
     const prisma = {
       ...f.mockPrisma,
       externalEffect: { findMany: vi.fn(async () => []) },
+      recruitingRoleCampaign: { findMany: vi.fn(async () => []) },
     } as unknown as PrismaClient;
     return {
       ...f,
@@ -6860,7 +6244,19 @@ describe("role campaign read", () => {
   const CAMPAIGN = "00000000-0000-4000-8000-0000000000c1";
   function fixture(effect: unknown) {
     const calls: ConnectorCall[] = [];
-    const findUnique = vi.fn(async () => effect);
+    // The role campaign row for a binding written the way the tools save it.
+    const saved = effect as {
+      spaceId: string;
+      result: { campaignId: string; campaignName?: string; eaccount?: string };
+    } | null;
+    const row = saved && {
+      spaceId: saved.spaceId,
+      campaignId: saved.result.campaignId,
+      campaignName: saved.result.campaignName ?? null,
+      eaccount: saved.result.eaccount ?? null,
+      state: saved.result,
+    };
+    const findUnique = vi.fn(async () => row);
     const deps = {
       prisma: {
         botMcpServer: {
@@ -6871,7 +6267,7 @@ describe("role campaign read", () => {
             server: { id: "instantly", revision: 4 },
           })),
         },
-        externalEffect: { findUnique },
+        recruitingRoleCampaign: { findUnique },
         run: { findFirst: vi.fn(async () => null) },
         message: { findFirst: vi.fn(async () => null) },
       } as unknown as PrismaClient,
@@ -6955,7 +6351,7 @@ describe("role campaign read", () => {
     const output = await api.getRecruitingRoleCampaign(f.deps, actor, target);
     expect(f.findUnique).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { idempotencyKey: "instantly-role-campaign:instantly:role" },
+        where: { key: "instantly-role-campaign:instantly:role" },
       }),
     );
     expect(f.calls.map((call) => [call.route?.toolName, call.args])).toEqual([

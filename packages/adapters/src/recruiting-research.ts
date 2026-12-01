@@ -5,19 +5,23 @@ import type {
   RecruitingCandidateSource,
   RecruitingResearchObservation,
 } from "@rakazo/contracts";
+import { RecruitingResearchReadArtifactSchema } from "@rakazo/contracts";
 import {
   boundDirectApprovalDetails,
   catalogApprovalDetails,
   projectRecruitingCandidateReport,
-  readRecruitingResearchReadArtifact,
 } from "@rakazo/core";
 import { mcpObject } from "@rakazo/core/node/approval-effect-key";
 import type { McpServer, PrismaClient } from "@rakazo/db";
-import { IsolationError, listRecruitingResearch, listRunToolResults, Prisma } from "@rakazo/db";
+import { IsolationError, listRunToolResults, Prisma } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { readActorArtifact } from "./artifact-read.js";
-import type { ContactProvider, FoundEmail } from "./contact-lookup.js";
-import { isPeopleSearchEndpoint, linkedinPersonKey, peopleFromSearch } from "./recruiting-profiles.js";
+import type { ContactSource, FoundEmail } from "./contact-lookup.js";
+import {
+  isPeopleSearchEndpoint,
+  linkedinPersonKey,
+  peopleFromSearch,
+} from "./recruiting-profiles.js";
 
 export { isRecruitingCandidateReportField, projectRecruitingCandidateReport } from "@rakazo/core";
 export { mcpObject } from "@rakazo/core/node/approval-effect-key";
@@ -178,7 +182,7 @@ async function runRole(
 
 /** Model-facing: a people search in a role chat whose role is not saved yet. */
 export const PEOPLE_SEARCH_NEEDS_SAVED_ROLE =
-  "Not searched: this role is not saved yet, so the people found would have nowhere to go. Save it first with recruiting_role create (title and the JD's requirements), then search again.";
+  "Not searched: this conversation's role is not saved yet, so the people found would have nowhere to go.";
 
 /**
  * People searches run only inside a saved role: its cap, autosave, per-requirement check and feedback
@@ -234,8 +238,7 @@ export function profileLookupArgs(
  * verified people, each returned nobody, and the recruiter waited up to twelve minutes for an
  * empty answer. The recruiter chose (2026-11-27) to see the closest people with their gaps.
  */
-export const SEARCH_RETURNED_NOBODY =
-  "This search returned no one, so nothing was saved.";
+export const SEARCH_RETURNED_NOBODY = "This search returned no one, so nothing was saved.";
 
 /** A completed people search with nobody in it, as the agent reads it; null for any other. */
 export function searchThatFoundNobody(
@@ -305,9 +308,6 @@ export async function keepProfileText(
     if (text && !row._profile_text) row._profile_text = text;
   }
 }
-
-/** Most saved people sent as one agent run's exclusion list. */
-const AGENT_RUN_EXCLUSION_LIMIT = 500;
 
 /**
  * The people search's tools as the agent sees them. agent_run comes without the options
@@ -386,8 +386,8 @@ export async function prepareAgentRun(
       if (!owned.has(String(args[field])))
         throw new IsolationError(
           owned.size
-            ? `No agent run with that ${field}. Your latest runs, newest first: ${[...owned].slice(0, 3).join(", ")}. Copy one unchanged, or start a new run with query.`
-            : "This agent run is not available in your workspace. Start a new run with query.",
+            ? `No agent run with that ${field}. Your latest runs, newest first: ${[...owned].slice(0, 3).join(", ")}.`
+            : "This agent run is not available in your workspace.",
         );
   }
   if (args.runId !== undefined) return args;
@@ -425,7 +425,6 @@ export async function prepareAgentRun(
   const saved = await prisma.recruitingCandidate.findMany({
     where: { roleId, role: { id: roleId, spaceId: actor.spaceId, userId: actor.userId } },
     select: { candidateKey: true },
-    take: AGENT_RUN_EXCLUSION_LIMIT,
   });
   const exclusion = saved.flatMap(({ candidateKey }) =>
     candidateKey.startsWith("linkedin:")
@@ -494,53 +493,25 @@ export async function recordAgentRunCost(
     );
 }
 
-/**
- * Shared contact-enrichment funding does not share another person's job history. Returns the
- * arguments to send: enrichment_id "latest" reads this person's newest lookup, so a later turn
- * need not recover the id from history.
- */
-export async function requireFullEnrichJobOwnership(
-  prisma: PrismaClient,
-  actor: Pick<AdapterContext, "userId" | "spaceId">,
-  server: Pick<McpServer, "id" | "revision" | "transport" | "endpoint">,
-  toolName: string,
-  args: Record<string, unknown>,
-): Promise<Record<string, unknown>> {
-  if (
-    server.transport !== "streamable_http" ||
-    server.endpoint !== "https://mcp.fullenrich.com/mcp"
-  )
-    return args;
-  if (toolName === "get_credits" && Object.keys(args).length === 0) return args;
-  if (toolName === "enrich_bulk" && args.enrichment_id === undefined) return args;
-  if (toolName === "get_enrichment_results") {
-    const owned: string[] = [];
-    for await (const receipt of nativeMcpCreationReceipts(prisma, actor, server, "enrich_bulk")) {
-      if (receipt.args.enrichment_id !== undefined || record(receipt.result)?.isError === true)
-        continue;
-      const body = mcpObject(receipt.result);
-      if (body?.error !== undefined || !nonblank(body?.enrichment_id)) continue;
-      if (body.enrichment_id === args.enrichment_id) return args;
-      owned.push(String(body.enrichment_id));
-    }
-    if (args.enrichment_id === "latest" && owned[0]) return { ...args, enrichment_id: owned[0] };
-    // A mistyped id must not lead to a second paid lookup: name the ones this person started.
-    if (owned.length)
-      throw new IsolationError(
-        `No lookup with that id. Your latest lookups, newest first: ${owned.slice(0, 3).join(", ")}. "latest" reads the newest.`,
-      );
-  }
-  throw new IsolationError(
-    "This contact lookup is not available in your workspace. Start a new lookup in this conversation.",
-  );
-}
-
 /** What this account's earlier contact lookups did, by LinkedIn key. */
 export type SavedContactLookups = {
   /** Emails already found. */
   emails: Map<string, FoundEmail[]>;
   /** Sources that already searched for a person and found nothing; never charged again. */
-  searched: Map<string, Set<ContactProvider>>;
+  searched: Map<string, Set<ContactSource>>;
+  /** Lookups still running when their call ended, read again instead of paid again. */
+  jobs: Map<string, string>;
+};
+const emptyLookups = (): SavedContactLookups => ({
+  emails: new Map(),
+  searched: new Map(),
+  jobs: new Map(),
+});
+/** Receipts written before results named sources by place named them by supplier. */
+const EARLIER_SOURCE_NAMES: Record<string, ContactSource> = {
+  fullenrich: 1,
+  contactout: 2,
+  leadmagic: 3,
 };
 
 /** What this account's earlier contact lookups on this connection found, by LinkedIn key. */
@@ -549,8 +520,10 @@ export async function savedContactLookups(
   actor: Pick<AdapterContext, "userId" | "spaceId">,
   server: Pick<McpServer, "id" | "revision">,
   toolName: string,
-  into: SavedContactLookups = { emails: new Map(), searched: new Map() },
+  into: SavedContactLookups = emptyLookups(),
 ): Promise<SavedContactLookups> {
+  // People whose newest receipt already said what the first source did; older ones say less.
+  const firstSourceRead = new Set<string>();
   // Every receipt is read, so read them in few pages: each page scans the effects table.
   for await (const receipt of nativeMcpCreationReceipts(prisma, actor, server, toolName, {
     pageSize: LOOKUP_RECEIPT_PAGE,
@@ -560,16 +533,27 @@ export async function savedContactLookups(
       const entry = record(person);
       const key = linkedinPersonKey(entry?.linkedin_url);
       if (!key) continue;
-      const emails = Array.isArray(entry?.emails) ? (entry.emails as FoundEmail[]) : [];
+      const emails = Array.isArray(entry?.emails)
+        ? (entry.emails as FoundEmail[]).map(({ address, type, status }) => ({
+            address,
+            type,
+            status,
+          }))
+        : [];
       if (emails.length && !into.emails.has(key)) into.emails.set(key, emails);
       for (const lookup of Array.isArray(entry?.lookups) ? entry.lookups : []) {
         const attempt = record(lookup);
-        const provider = attempt?.provider;
-        if (
-          attempt?.outcome === "not_found" &&
-          (provider === "fullenrich" || provider === "contactout" || provider === "leadmagic")
-        )
-          into.searched.set(key, (into.searched.get(key) ?? new Set()).add(provider));
+        const source =
+          attempt?.source === 1 || attempt?.source === 2 || attempt?.source === 3
+            ? attempt.source
+            : EARLIER_SOURCE_NAMES[String(attempt?.provider)];
+        if (!source) continue;
+        if (attempt?.outcome === "not_found")
+          into.searched.set(key, (into.searched.get(key) ?? new Set()).add(source));
+        if (source !== 1 || attempt?.detail === "searched before; nothing found") continue;
+        if (!firstSourceRead.has(key) && attempt?.outcome === "pending" && nonblank(attempt.job))
+          into.jobs.set(key, String(attempt.job));
+        firstSourceRead.add(key);
       }
     }
   }
@@ -591,9 +575,10 @@ export function lookedUpContacts(
     lookupsInFlight.set(key, read);
   }
   // Callers add to what they get, so each one gets its own copy.
-  return read.then(({ emails, searched }) => ({
+  return read.then(({ emails, searched, jobs }) => ({
     emails: new Map(emails),
-    searched: new Map([...searched].map(([person, providers]) => [person, new Set(providers)])),
+    searched: new Map([...searched].map(([person, sources]) => [person, new Set(sources)])),
+    jobs: new Map(jobs),
   }));
 }
 
@@ -610,7 +595,7 @@ async function readLookedUpContacts(
     },
     select: { id: true, revision: true },
   });
-  const saved: SavedContactLookups = { emails: new Map(), searched: new Map() };
+  const saved = emptyLookups();
   for (const server of servers)
     await savedContactLookups(prisma, actor, server, "native_find_emails", saved);
   await importedContactEmails(prisma, actor, saved.emails);
@@ -627,27 +612,28 @@ async function importedContactEmails(
   actor: Pick<AdapterContext, "userId" | "spaceId">,
   into: Map<string, FoundEmail[]>,
 ) {
-  const imports = await prisma.externalEffect.findMany({
+  // Each imported row keeps the address the list gave, on the list's own saved page.
+  const rows = await prisma.recruitingCandidateOccurrence.findMany({
     where: {
-      spaceId: actor.spaceId,
-      run: { userId: actor.userId },
-      kind: "recruiting_research",
-      status: "completed",
-      request: { path: ["operation"], equals: "import_csv" },
+      email: { not: null },
+      page: {
+        effect: {
+          spaceId: actor.spaceId,
+          run: { userId: actor.userId },
+          kind: "recruiting_research",
+          status: "completed",
+          request: { path: ["operation"], equals: "import_csv" },
+        },
+      },
     },
-    select: { result: true },
-    orderBy: { createdAt: "desc" },
-    take: 500,
+    select: { candidateKey: true, linkedinUrl: true, email: true },
+    orderBy: { page: { observedAt: "desc" } },
+    take: 5000,
   });
-  for (const { result } of imports) {
-    const rows = record(result)?.candidateRows;
-    for (const row of Array.isArray(rows) ? rows : []) {
-      const entry = record(row);
-      const address = typeof entry?.email === "string" ? entry.email : undefined;
-      const key = linkedinPersonKey(entry?.linkedinUrl) ?? entry?.candidateKey;
-      if (!address || typeof key !== "string" || into.has(key)) continue;
-      into.set(key, [{ address, type: "personal", status: null, provider: "import" }]);
-    }
+  for (const row of rows) {
+    const key = linkedinPersonKey(row.linkedinUrl) ?? row.candidateKey;
+    if (!row.email || into.has(key)) continue;
+    into.set(key, [{ address: row.email, type: "personal", status: null }]);
   }
 }
 
@@ -797,15 +783,12 @@ function nonblank(value: unknown): value is string {
 export function createRecruitingCandidateReportReader(
   deps: { prisma: PrismaClient; artifacts: ArtifactStore },
   actor: Actor,
-  roleId: string,
   options: {
     artifacts?: Map<string, Awaited<ReturnType<typeof readActorArtifact>>>;
-    fromTool?: true;
   } = {},
 ) {
   const artifacts =
     options.artifacts ?? new Map<string, Awaited<ReturnType<typeof readActorArtifact>>>();
-  let research: ReturnType<typeof listRecruitingResearch> | undefined;
   // ponytail: share verified page decoding only within this actor/role read, never across requests.
   const pages = new Map<
     string,
@@ -819,15 +802,13 @@ export function createRecruitingCandidateReportReader(
       const { artifactId, sha256 } = source.artifactRef;
       let saved = artifacts.get(artifactId);
       if (!saved) {
-        saved = await readActorArtifact(deps, actor, { artifactId, fromTool: options.fromTool });
+        saved = await readActorArtifact(deps, actor, { artifactId });
         artifacts.set(artifactId, saved);
       }
       if (saved.row.hash !== sha256) throw new IsolationError();
       const pageKey = JSON.stringify([
         artifactId,
         sha256,
-        source.taskId,
-        source.actionId,
         source.roleRevisionId,
         source.effectId,
         source.requestCursor,
@@ -837,10 +818,7 @@ export function createRecruitingCandidateReportReader(
       if (!page) {
         let observation: Pick<RecruitingResearchObservation, "rows" | "outputId" | "deliveryState">;
         let requestCursor: unknown;
-        const snapshot =
-          source.taskId === null && source.actionId === null
-            ? JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(saved.bytes))
-            : undefined;
+        const snapshot = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(saved.bytes));
         if (
           snapshot?.version === 1 &&
           (snapshot.kind === "people_search" ||
@@ -856,7 +834,23 @@ export function createRecruitingCandidateReportReader(
             rows: snapshot.rows.map((item: { row?: unknown }) => item?.row),
           };
           requestCursor = null;
-        } else if (snapshot) {
+        } else if (snapshot?.version === 1 && snapshot.operation === "rows") {
+          // A provider rows read saved before research tasks were retired keeps its request and
+          // result in the artifact itself.
+          if (!source.providerTaskId) throw new IsolationError();
+          const read = RecruitingResearchReadArtifactSchema.parse(snapshot);
+          if (
+            read.effectId !== source.effectId ||
+            read.request.task_id !== source.providerTaskId ||
+            read.observation.providerTaskId !== source.providerTaskId
+          )
+            throw new IsolationError();
+          observation = classifyRecruitingResearchResult(read.providerResult, {
+            providerTaskId: source.providerTaskId,
+          });
+          if (!isDeepStrictEqual(read.observation, observation)) throw new IsolationError();
+          requestCursor = read.request.cursor ?? null;
+        } else {
           const direct = boundDirectApprovalDetails(snapshot?.request, "__rakazoCatalogTool");
           const catalog = catalogApprovalDetails(snapshot?.request, "__rakazoCatalogTool");
           const route = direct?.route ?? catalog?.route;
@@ -883,30 +877,6 @@ export function createRecruitingCandidateReportReader(
             providerTaskId: args.task_id,
           });
           requestCursor = "cursor" in args ? args.cursor : null;
-        } else {
-          research ??= listRecruitingResearch(deps.prisma, actor, { roleId });
-          const context = await research;
-          const task = context.tasks.find((task) => task.id === source.taskId);
-          const action = context.actions.find((action) => action.id === source.actionId);
-          if (
-            !task ||
-            !action ||
-            task.roleId !== roleId ||
-            action.roleRevisionId !== source.roleRevisionId
-          )
-            throw new IsolationError();
-          const snapshot = await readRecruitingResearchReadArtifact(saved.bytes, {
-            task,
-            action,
-            artifact: source.artifactRef,
-          });
-          if (snapshot.operation !== "rows" || snapshot.effectId !== source.effectId)
-            throw new IsolationError();
-          observation = classifyRecruitingResearchResult(snapshot.providerResult, {
-            providerTaskId: task.providerTaskId ?? undefined,
-          });
-          if (!isDeepStrictEqual(snapshot.observation, observation)) throw new IsolationError();
-          requestCursor = snapshot.request.cursor ?? null;
         }
         page = { observation, requestCursor };
         pages.set(pageKey, page);
@@ -923,7 +893,7 @@ export function createRecruitingCandidateReportReader(
       )
         throw new IsolationError();
       const row = observation.rows[source.rowIndex];
-      return { row, report: projectRecruitingCandidateReport(row, observation.rows) };
+      return { row, report: projectRecruitingCandidateReport(row) };
     } catch {
       throw new IsolationError();
     }

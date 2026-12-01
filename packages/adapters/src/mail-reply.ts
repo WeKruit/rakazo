@@ -1,12 +1,9 @@
 import type { AdapterContext, ConnectorProvider, ConnectorRoute } from "@rakazo/adapter-kit";
 import type { MailReply } from "@rakazo/contracts";
-import {
-  inboxThreadKey,
-  MailReplySchema,
-  MessageBlock as MessageBlockSchema,
-} from "@rakazo/contracts";
-import { type PrismaClient, projectMailReplyCards } from "@rakazo/db";
+import { inboxThreadKey, MailReplySchema } from "@rakazo/contracts";
+import type { PrismaClient } from "@rakazo/db";
 import addressparser from "nodemailer/lib/addressparser";
+import { receivedInstantlyAnchor } from "./instantly-reply.js";
 import { htmlToPlainText } from "./keyless-http-web.js";
 
 const object = (value: unknown): Record<string, unknown> | undefined =>
@@ -14,124 +11,74 @@ const object = (value: unknown): Record<string, unknown> | undefined =>
     ? (value as Record<string, unknown>)
     : undefined;
 
-/** Read the owned child card and its real receipt, not its last progress sentence. */
-export async function readMailReplyOutcomeReport(
-  prisma: Pick<PrismaClient, "run" | "message" | "externalEffect">,
-  run: { id: string; spaceId: string; userId: string; threadId: string; botId: string },
-) {
-  const sourceSelect = {
-    id: true,
-    seq: true,
-    role: true,
-    botId: true,
-    runId: true,
-    threadId: true,
-    blocks: true,
-  } as const;
-  const select = { id: true, botId: true, sourceMessage: { select: sourceSelect } } as const;
-  const where = { spaceId: run.spaceId, userId: run.userId, threadId: run.threadId };
-  let owner = await prisma.run.findFirst({
-    where: { ...where, id: run.id, botId: run.botId },
-    select,
-  });
-  if (!owner || owner.id !== run.id || !owner.sourceMessage) return undefined;
-  const source = owner.sourceMessage;
-  const parsed = MessageBlockSchema.array().safeParse(source.blocks);
-  const report = parsed.success && parsed.data.length === 1 ? parsed.data[0] : undefined;
-  if (source.threadId !== run.threadId) return undefined;
-  if (report?.kind === "handoff" && report.report) {
-    if (
-      report.toBotId !== run.botId ||
-      source.role !== "bot" ||
-      source.botId !== report.fromBotId ||
-      !source.runId
-    )
-      return undefined;
-    owner = await prisma.run.findFirst({
-      where: { ...where, id: source.runId, botId: report.fromBotId },
-      select,
-    });
-    if (!owner?.sourceMessage || owner.sourceMessage.threadId !== run.threadId) return undefined;
-  }
-  // The thread/sequence index starts at this exact delegated request, not the whole conversation history.
-  const rows = await prisma.message.findMany({
-    where: {
-      threadId: run.threadId,
-      thread: { spaceId: run.spaceId, userId: run.userId },
-      runId: owner.id,
-      botId: owner.botId,
-      role: "bot",
-      seq: { gt: owner.sourceMessage.seq },
-      blocks: { array_contains: [{ kind: "ask" }] },
-    },
-    orderBy: { seq: "asc" },
-    select: { id: true, runId: true, blocks: true },
-  });
-  const cards = rows.flatMap((row) => {
-    const blocks = MessageBlockSchema.array().safeParse(row.blocks);
-    return blocks.success ? [{ ...row, runId: row.runId ?? undefined, blocks: blocks.data }] : [];
-  });
-  const ids = cards.flatMap((message) =>
-    message.blocks.flatMap((block) =>
-      block.kind === "ask" && block.mailReply && block.approvalEffectId
-        ? [block.approvalEffectId]
-        : [],
-    ),
-  );
-  if (!ids.length) return undefined;
-  const effects = await prisma.externalEffect.findMany({
-    where: {
-      id: { in: ids },
-      spaceId: run.spaceId,
-      runId: owner.id,
-      run: { ...where, botId: owner.botId },
-    },
-    select: {
-      id: true,
-      runId: true,
-      status: true,
-      request: true,
-      result: true,
-      updatedAt: true,
-      run: { select: { status: true } },
-    },
-  });
-  const verified = new Set(effects.map((effect) => effect.id));
-  const projected = await projectMailReplyCards(
-    prisma,
-    { userId: run.userId, spaceId: run.spaceId, email: "", isDeploymentOwner: false },
-    cards,
-    effects,
-  );
-  const facts = projected.flatMap((message) =>
-    message.blocks.flatMap((block) =>
-      block.kind === "ask" &&
-      block.approvalEffectId &&
-      verified.has(block.approvalEffectId) &&
-      block.mailReply
-        ? [
-            {
-              effectId: block.approvalEffectId,
-              status: block.mailReply.status,
-              sentAt: block.mailReply.sentAt,
-              error: block.mailReply.error,
-            },
-          ]
-        : [],
-    ),
-  );
-  if (!facts.length) return undefined;
-  return {
-    facts,
-    text: [...new Set(facts.map((fact) => mailReplyOutcome(fact)))].join("\n"),
-  };
-}
+/** Mail providers treat a whole address case-insensitively (RFC 5321 §2.4 allows either). */
+const sameAddress = (left: unknown, right: unknown): boolean =>
+  typeof left === "string" &&
+  typeof right === "string" &&
+  left.trim().toLowerCase() === right.trim().toLowerCase();
 export const replyAddresses = (value: unknown): string[] =>
   Array.isArray(value)
     ? value.flatMap(replyAddresses)
     : typeof value === "string"
       ? addressparser(value).flatMap((entry) => (entry.address ? [entry.address] : []))
       : [];
+/**
+ * The reply's original email, or an error naming the id that matched nothing and the emails this
+ * role did receive in that mailbox (branch play 11-29, candidate-long-conversation: the agent
+ * copied a 36-character id with one character dropped, was told only "unavailable", and retried
+ * the same id three times). Anthropic, "Writing effective tools for agents": errors say what
+ * went wrong in terms the agent can act on.
+ */
+export async function mailReplyFromKnownAnchor(
+  prisma: Pick<PrismaClient, "recruitingInboxMessage">,
+  route: ConnectorRoute,
+  args: Record<string, unknown>,
+  original: Record<string, unknown>,
+  roleId: string | null | undefined,
+): Promise<MailReply> {
+  const found = route.resourceId && typeof original.id === "string";
+  if (found && receivedInstantlyAnchor(original)) return mailReplyFromAnchor(route, args, original);
+  const threadKey =
+    found && typeof original.eaccount === "string" && typeof original.thread_id === "string"
+      ? inboxThreadKey({
+          sourceId: route.resourceId!,
+          organizationId: null,
+          mailbox: original.eaccount,
+          threadId: original.thread_id,
+        })
+      : undefined;
+  const received =
+    roleId && route.resourceId
+      ? await prisma.recruitingInboxMessage.findMany({
+          where: {
+            roleId,
+            sourceId: route.resourceId,
+            direction: "received",
+            ...(threadKey ? { threadKey } : {}),
+          },
+          orderBy: { messageAt: "desc" },
+          take: 10,
+          select: { email: true },
+        })
+      : [];
+  const known = received.flatMap(({ email }) => {
+    const { id, sender, date } = (email ?? {}) as Record<string, unknown>;
+    return typeof id === "string"
+      ? [`${id.slice(id.indexOf(":") + 1)} (from ${String(sender)}, ${String(date)})`]
+      : [];
+  });
+  throw new Error(
+    [
+      found
+        ? `The selected email ${String(original.id)} was not received from the candidate. Read their latest incoming message in this thread and use its provider ID.`
+        : `No email in this mailbox has the id "${String(args.reply_to_uuid ?? "")}".`,
+      known.length ? `Emails this role received there, newest first: ${known.join("; ")}.` : "",
+    ]
+      .filter(Boolean)
+      .join(" "),
+  );
+}
+
 export function mailReplyFromAnchor(
   route: ConnectorRoute,
   args: Record<string, unknown>,
@@ -139,6 +86,8 @@ export function mailReplyFromAnchor(
 ): MailReply {
   if (!route.resourceId || typeof original.id !== "string")
     throw new Error("The original email is unavailable.");
+  if (!receivedInstantlyAnchor(original))
+    throw new Error("Select an email received from the candidate in this mailbox.");
   const body = object(args.body);
   const from =
     typeof args.eaccount === "string"
@@ -258,15 +207,17 @@ export async function readGmailReplyCard(
     const message = object(value);
     return (
       (!expected || (message?.messageId ?? message?.id) === expected.inReplyTo.emailId) &&
-      replyAddresses(message?.sender ?? message?.from).includes(String(args.recipient_email))
+      replyAddresses(message?.sender ?? message?.from).some((address) =>
+        sameAddress(address, args.recipient_email),
+      )
     );
   });
   const original = object(anchor);
   if (
     !email ||
     !original ||
-    !replyAddresses(original.to ?? original.to_address).some(
-      (address) => address.trim().toLowerCase() === email,
+    !replyAddresses(original.to ?? original.to_address).some((address) =>
+      sameAddress(address, email),
     )
   )
     throw new Error("The original email does not match this mailbox and recipient.");
@@ -277,7 +228,7 @@ export async function readGmailReplyCard(
     expected &&
     (email !== expected.from ||
       original.subject !== expected.subject ||
-      args.recipient_email !== expected.to[0])
+      !sameAddress(args.recipient_email, expected.to[0]))
   )
     throw new Error("The original email or sending mailbox changed. Create a new reply draft.");
   return {
@@ -312,15 +263,11 @@ export function mailReplyOutcome(reply: Pick<MailReply, "status">) {
   const outcome = {
     discarded:
       "The reply card was created and the user discarded it. Nothing was sent from this card.",
-    failed:
-      "The reply card recorded a definite send failure; it was not sent.",
-    unknown:
-      "The reply card has unconfirmed delivery: whether it was sent is not known yet.",
+    failed: "The reply card recorded a definite send failure; it was not sent.",
+    unknown: "The reply card has unconfirmed delivery: whether it was sent is not known yet.",
     sent: "The reply card has a verified sent receipt: it was sent.",
-    sending:
-      "The reply card is still sending; delivery is not confirmed yet.",
-    needs_approval:
-      "The reply card already exists and awaits the user's Send or Discard choice.",
+    sending: "The reply card is still sending; delivery is not confirmed yet.",
+    needs_approval: "The reply card already exists and awaits the user's Send or Discard choice.",
   };
   return outcome[reply.status];
 }

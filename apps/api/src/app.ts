@@ -19,8 +19,10 @@ import type {
   RemoteConnectorDependencies,
 } from "@rakazo/adapters";
 import {
+  afterSessionRun,
   applyMessagingOutboundStatus,
   assertHomeStorageConfiguration,
+  bindSessionRunner,
   ChatSdkMessagingSurface,
   CodexCatalogCache,
   ComposioConnector,
@@ -37,7 +39,6 @@ import {
   createRunSandbox,
   createRunSecretWriter,
   createSecretStore,
-  createSessionAdmissionRuntime,
   createTicketChangeNotifier,
   createWebProvider,
   DurablePiOAuthLogins,
@@ -58,17 +59,14 @@ import {
   McpConnector,
   McpOAuthBroker,
   messagingPlatformsFromEnv,
-  PiAgentRuntime,
+  PiCompletionRuntime,
   PipedreamConnector,
   PostgresRealtimeFanout,
   pipedreamConfigFromEnv,
-  piSessionsRoot,
   reconcileCloudAgents,
   reconcileComputerUpdates,
-  removePiUserSessions,
   ScriptedAgentRuntime,
   SmtpEmailProvider,
-  SpaceMemoryProviderResolver,
   StripeBillingProvider,
   sandboxProviderOptionsFromEnv,
   stripeBillingConfigFromEnv,
@@ -128,6 +126,7 @@ import type { AppEnv } from "./env.js";
 import { loadEnv } from "./env.js";
 import { healthRoutes } from "./health.js";
 import { mountLocalSettings } from "./local-settings.js";
+import { mountMailPush } from "./mail-push-webhook.js";
 import {
   createMessagingInboundHandler,
   teamChatSenderCanWakeMessageRoutines,
@@ -136,10 +135,9 @@ import {
 import { mountMessagingWebhookRoutes } from "./messaging-webhook.js";
 import { startRecruitingCrmAutoSync } from "./recruiting-crm-autosync.js";
 import { mountApiRequestBodyLimits } from "./request-body-limit.js";
-import { createRouter } from "./router.js";
+import { createOwnProfile, createRouter } from "./router.js";
 import { mountScreenTarget } from "./screen-proxy.js";
 import { isDeferredReservationLost, TeamChatBridge } from "./team-chat-bridge.js";
-import { ModelTeamChatEngagementJudge } from "./team-chat-judge.js";
 import {
   PendingTeamChatInbound,
   prefersTeamChatSurface,
@@ -221,25 +219,14 @@ export async function createApp(
         applicationName: "rakazo-api",
       });
   let { prisma } = created;
-  if (process.env.RAKAZO_SESSION_SLOT && (prismaOverride || realtimeOverride))
-    throw new Error("Split admission cannot use overridden session owners");
-  const sessionAdmission = await createSessionAdmissionRuntime(prisma, "api", process.env);
   const realtime =
     realtimeOverride ??
     (created.pool
       ? new PostgresRealtimeFanout({
           connectionString: env.realtimeDatabaseUrl,
           publisher: created.pool,
-          applicationName: sessionAdmission?.admission.sessionApplicationName,
-          verifyConnection: sessionAdmission?.verifyConnection,
-          assertConnectionAdmission: sessionAdmission?.assertConnectionAdmission,
         })
       : new InMemoryRealtimeFanout());
-  if (sessionAdmission) {
-    if (!(realtime instanceof PostgresRealtimeFanout))
-      throw new Error("Unexpected split session owner");
-    sessionAdmission.bindOwners(realtime);
-  }
   const secrets = createSecretStore(env.encryptionKey, process.env, realtime);
   await secrets.start();
   if (secrets.describe().capabilities.degraded)
@@ -247,6 +234,8 @@ export async function createApp(
   prisma = withSecretPersistence(prisma, secrets);
   const events = createThreadEvents(prisma, realtime, {
     runSecretWriter: createRunSecretWriter(secrets),
+    // The publisher is made below; sessions are only woken once requests arrive.
+    jobs: { enqueue: (job) => jobs.enqueue(job) },
   });
   const ticketBoardEnabled = env.ticketBoardEnabled;
   const boardEvents = createBoardEvents(realtime);
@@ -337,7 +326,6 @@ export async function createApp(
     remoteConnectors,
     env.mcpAllowPrivateEndpoint,
   );
-  const memoryProviders = new SpaceMemoryProviderResolver(prisma, secrets);
   const oauthLogins = new DurablePiOAuthLogins(prisma, secrets, realtime);
   await assertHomeStorageConfiguration(prisma, env.artifactStorage);
   const home = createAgentHomeStore(env.dataDir, env.artifactStorage, prisma);
@@ -362,6 +350,8 @@ export async function createApp(
     secrets,
     {
       deferSequenceObservation,
+      apiUrl: env.apiUrl,
+      jobs,
       stdioEnabled: env.mcpStdioEnabled,
       allowedCommands: env.mcpStdioAllowedCommands,
       network: remoteConnectors,
@@ -451,11 +441,7 @@ export async function createApp(
   integrationSettings.warmDirectories();
   const runtime =
     runtimeOverride ??
-    (env.agentRuntime === "scripted"
-      ? new ScriptedAgentRuntime()
-      : new PiAgentRuntime({
-          sessionRoot: env.piSessionRecording ? piSessionsRoot(env.dataDir) : undefined,
-        }));
+    (env.agentRuntime === "scripted" ? new ScriptedAgentRuntime() : new PiCompletionRuntime());
   const notifications = new ExpoPushProvider(prisma, (sessionId) =>
     pushSessionExpiresAt(prisma, sessionId),
   );
@@ -506,7 +492,7 @@ export async function createApp(
       await Promise.all(
         bots.map((bot) =>
           destroyBot(
-            { prisma, sandbox, home, jobs, artifacts, dataDir: env.dataDir },
+            { prisma, events, sandbox, home, jobs, artifacts, dataDir: env.dataDir },
             bot,
             {
               operationId: `account-delete:${userId}`,
@@ -520,7 +506,6 @@ export async function createApp(
           ),
         ),
       );
-      await removePiUserSessions(env.dataDir, userId);
       await deletePushToken(prisma, userId).catch((error) =>
         getLogger().error("push token removal failed", error),
       );
@@ -557,7 +542,6 @@ export async function createApp(
     replySuggestions: true,
     sandbox,
     memory,
-    memoryProviders,
     home,
     artifacts,
     connector: stack.connector,
@@ -596,51 +580,10 @@ export async function createApp(
     web: createWebProvider(),
     profileReader: createExaPageReader(),
     cloudAgent,
-    shutdownSignal: shutdown.signal,
   });
 
-  const jobHandlers = createBackgroundJobHandlers({
-    executor,
-    prisma,
-    sandbox,
-    home,
-    jobs,
-    events,
-    workerId: "api",
-    runtime,
-    secretStore: secrets,
-    memoryProviders,
-    deploymentModelKey: env.deploymentModelKey,
-    deploymentModelConfigured: env.deploymentModelConfigured,
-    messaging,
-    cloudAgent,
-    connector: stack.connector,
-    artifacts,
-    shutdownSignal: shutdown.signal,
-  });
-  if (inMemoryJobs) {
-    await inMemoryJobs.start(jobHandlers);
-  }
-  const reconciler = inMemoryJobs
-    ? createJobReconciler({
-        prisma,
-        jobs,
-        events,
-        notifications,
-        completionEmail: Boolean(email),
-        reconcileCloudAgents: () => reconcileCloudAgents({ prisma, jobs, cloudAgent }),
-        reconcileComputerUpdates: () => reconcileComputerUpdates({ prisma, jobs }),
-      })
-    : undefined;
-  reconciler?.start();
-  startRecruitingCrmAutoSync({
-    prisma,
-    connectors: stack.connector,
-    firstPartyMcpUrl: env.firstPartyMcpUrl,
-    signal: shutdown.signal,
-  });
-
-  // Auth, webhook and worker composition retain their explicit privileged client.
+  // Auth, webhooks and background work retain their explicit privileged client; the session
+  // tools this process runs use the restricted one, like the worker's.
   // The protected RPC client has no privileged fallback when actor context is missing.
   const actorDb = env.actorDatabaseUrl
     ? createActorDb(env.actorDatabaseUrl, {
@@ -653,24 +596,78 @@ export async function createApp(
   const actorEvents = actorDb
     ? createThreadEvents(actorPrisma, realtime, {
         runSecretWriter: createRunSecretWriter(secrets),
+        // The publisher is made below; sessions are only woken once requests arrive.
+        jobs: { enqueue: (job) => jobs.enqueue(job) },
       })
     : events;
+  const actorMemory = actorDb ? new MarkdownMemoryStore(actorPrisma) : memory;
+  const jobHandlers = createBackgroundJobHandlers({
+    executor,
+    prisma,
+    sandbox,
+    home,
+    jobs,
+    events,
+    workerId: "api",
+    runtime,
+    secretStore: secrets,
+    deploymentModelKey: env.deploymentModelKey,
+    deploymentModelConfigured: env.deploymentModelConfigured,
+    messaging,
+    cloudAgent,
+    connector: stack.connector,
+    artifacts,
+    shutdownSignal: shutdown.signal,
+    driveSession: bindSessionRunner({
+      executor,
+      realtime,
+      workerId: "api",
+      projection: { events, jobs, notifications },
+      afterRun: (runId) => afterSessionRun({ prisma, events, jobs, messaging }, runId),
+      ...(actorDb
+        ? {
+            actor: { prisma: actorPrisma, events: actorEvents, memory: actorMemory },
+          }
+        : {}),
+    }),
+    sessionHostSignal: shutdown.signal,
+  });
+  if (inMemoryJobs) {
+    await inMemoryJobs.start(jobHandlers);
+  }
+  const reconciler = inMemoryJobs
+    ? createJobReconciler({
+        prisma,
+        jobs,
+        events,
+        notifications,
+        reconcileCloudAgents: () => reconcileCloudAgents({ prisma, jobs, cloudAgent }),
+        reconcileComputerUpdates: () => reconcileComputerUpdates({ prisma, jobs }),
+      })
+    : undefined;
+  reconciler?.start();
+  startRecruitingCrmAutoSync({
+    prisma,
+    connectors: stack.connector,
+    firstPartyMcpUrl: env.firstPartyMcpUrl,
+    signal: shutdown.signal,
+  });
+
   const router = createRouter({
     deferSequenceObservation,
     cloudAgent,
     codexCatalog,
     prisma: actorPrisma,
+    ownProfile: createOwnProfile(prisma),
     createSpaceForMember: (input) => createSpaceForMember(prisma, input),
+    deploymentOwnerPrisma: prisma,
     events: actorEvents,
     ticketChanges,
     boardEvents,
     auth,
     jobs,
     sandbox,
-    memory: actorDb ? new MarkdownMemoryStore(actorPrisma) : memory,
-    memoryProviders: actorDb
-      ? new SpaceMemoryProviderResolver(actorPrisma, secrets)
-      : memoryProviders,
+    memory: actorMemory,
     home,
     secrets,
     oauthLogins,
@@ -693,9 +690,8 @@ export async function createApp(
       agentRuntime: env.agentRuntime,
       defaultProvider: env.defaultProvider,
       defaultModel: env.defaultModel,
-      teamChatJudgeProvider: env.teamChatJudgeProvider,
-      teamChatJudgeModel: env.teamChatJudgeModel,
       deploymentModelConfigured: env.deploymentModelConfigured,
+      recruitingModelConfigured: env.recruitingModelConfigured,
       deploymentModelHostCredentials: env.deploymentModelHostCredentials,
       webOrigin: env.webOrigin,
       privacyPolicyUrl: env.privacyPolicyUrl,
@@ -868,6 +864,14 @@ export async function createApp(
     return actor;
   });
   mountWebhookHttpRoutes(app, { prisma, secrets, events, jobs });
+  mountMailPush(app, {
+    prisma,
+    jobs,
+    oauth: mcpOAuth,
+    apiUrl: env.apiUrl,
+    remote: remoteConnectors,
+    signal: shutdown.signal,
+  });
   if (billing && billingProvider) {
     mountBillingRoutes(app, {
       billing,
@@ -1006,26 +1010,6 @@ export async function createApp(
       pendingTeamChatInbound.flush((event) => handleTeamChatInbound(bridge, event));
     };
     if (env.teamChatBotId) {
-      const judge =
-        env.teamChatJudgeProvider && env.teamChatJudgeModel
-          ? new ModelTeamChatEngagementJudge({
-              prisma,
-              runtime,
-              secrets,
-              deploymentProvider: env.defaultProvider,
-              deploymentModel: env.defaultModel,
-              deploymentModelKey: env.deploymentModelKey,
-              providerOverride: env.teamChatJudgeProvider,
-              modelOverride: env.teamChatJudgeModel,
-            })
-          : new ModelTeamChatEngagementJudge({
-              prisma,
-              runtime,
-              secrets,
-              deploymentProvider: env.defaultProvider,
-              deploymentModel: env.defaultModel,
-              deploymentModelKey: env.deploymentModelKey,
-            });
       const bridge = new TeamChatBridge({
         prisma,
         events,
@@ -1033,7 +1017,6 @@ export async function createApp(
         send: createMessagingTeamChatSender(messaging),
         providerId: "slack",
         botId: env.teamChatBotId,
-        judge,
       });
       teamChatBridgeInstance = bridge;
       try {
@@ -1181,7 +1164,7 @@ export async function createApp(
     awaitIdle: inMemoryJobs ? () => inMemoryJobs.awaitIdle() : undefined,
     backgroundFailures: inMemoryJobs ? () => inMemoryJobs.failureCounts() : undefined,
     stop: async () => {
-      // Abort in-flight continueRun boot waits before draining jobs so stop() cannot sit
+      // Abort in-flight run setup boot waits before draining jobs so stop() cannot sit
       // on waitForComputerReady for the full boot-wait window during shared Postgres journeys.
       auth.disposeOidcDiscovery();
       shutdown.abort();
@@ -1217,11 +1200,6 @@ export async function createApp(
       await mcp.close();
       await actorDb?.prisma.$disconnect().catch(() => undefined);
       await actorDb?.pool.end().catch(() => undefined);
-      if (sessionAdmission) {
-        if (!(realtime instanceof PostgresRealtimeFanout))
-          throw new Error("Unexpected split session owner");
-        await sessionAdmission.closeAndRelease();
-      }
       await prisma.$disconnect().catch(() => undefined);
       await created.pool?.end().catch(() => undefined);
       await ownedJobPool?.end().catch(() => undefined);

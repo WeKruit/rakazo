@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 CREATE TABLE session_admission_generations (
   service text PRIMARY KEY CHECK (service IN ('worker-a','worker-b')),
   generation text NOT NULL CHECK (length(generation) BETWEEN 1 AND 128),

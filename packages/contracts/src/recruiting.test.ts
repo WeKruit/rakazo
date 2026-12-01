@@ -102,49 +102,6 @@ const role = {
   revision: 1,
   currentRevisionId: "role-revision-sample",
 };
-const assessment = {
-  roleId: role.id,
-  candidateKey: "candidate-local-row-sample",
-  version: 1,
-  basedOnVersion: null,
-  roleRevisionId: role.currentRevisionId,
-  facts: [
-    {
-      kind: "statement",
-      id: "fact-sample",
-      statement: "Implemented the component",
-      sourceRefIds: [source.id],
-    },
-  ],
-  judgments: {
-    atoms: [
-      {
-        atomId: "atom-sample",
-        verdict: "met",
-        factIds: ["fact-sample"],
-        evidence: [source.id],
-        missing: [],
-      },
-    ],
-    employment: [],
-    criteria: [
-      {
-        criterionId: "atom-sample",
-        verdict: "met",
-        factIds: ["fact-sample"],
-        evidence: [source.id],
-        missing: [],
-      },
-    ],
-    hardGate: "met",
-  },
-  questions: [],
-  sourceRefs: [
-    { ...source, selection: { kind: "artifact_text", start: 0, end: source.quote.length } },
-  ],
-  createdByRunId: "run-sample",
-  createdAt: now,
-};
 const action = {
   id: "action-sample",
   taskId: "task-sample",
@@ -264,12 +221,10 @@ describe("recruiting contracts", () => {
     ).toBe(false);
   });
 
-  it("requires candidate source task/action references to be present or null together", () => {
+  it("requires a candidate source to name its provider task or none", () => {
     const source = {
       crmImports: [],
       providerTaskId: "provider-task",
-      taskId: null,
-      actionId: null,
       roleRevisionId: role.currentRevisionId,
       effectId: "native-read-effect",
       rowIndex: 0,
@@ -279,13 +234,6 @@ describe("recruiting contracts", () => {
       observedAt: now,
     };
     expect(contracts.RecruitingCandidateSourceSchema.parse(source)).toEqual(source);
-    expect(
-      contracts.RecruitingCandidateSourceSchema.parse({
-        ...source,
-        taskId: action.taskId,
-        actionId: action.id,
-      }),
-    ).toEqual({ ...source, taskId: action.taskId, actionId: action.id });
     // A recruiter CSV import page has no provider task.
     expect(
       contracts.RecruitingCandidateSourceSchema.safeParse({ ...source, providerTaskId: null })
@@ -294,9 +242,7 @@ describe("recruiting contracts", () => {
     for (const references of [
       { providerTaskId: undefined },
       { providerTaskId: " " },
-      { taskId: action.taskId, actionId: null },
-      { taskId: null, actionId: action.id },
-      { taskId: undefined, actionId: undefined },
+      { taskId: "task-sample" },
     ]) {
       expect(
         contracts.RecruitingCandidateSourceSchema.safeParse({ ...source, ...references }).success,
@@ -525,14 +471,6 @@ describe("recruiting contracts", () => {
 
   it("accepts closed semantic feedback inputs without model-selected runtime identity", () => {
     const intent = { basis: "direct", quote: "Always show the complete prompt" };
-    const preference = {
-      target: "preference",
-      scope: "user",
-      path: "preferences.md",
-      expectedRevision: 0,
-      intent,
-      sourceRefs: [],
-    };
     const scoped = {
       roleId: role.id,
       expectedRoleRevision: 1,
@@ -541,16 +479,6 @@ describe("recruiting contracts", () => {
       sourceRefs: [source],
     };
     const inputs = [
-      { ...preference, operation: "add", content: "  Show the complete prompt.\n" },
-      {
-        ...preference,
-        operation: "replace",
-        anchor: { start: 0, end: 3, quote: "old" },
-        content: "new",
-      },
-      { ...preference, operation: "revoke", anchor: { start: 0, end: 3, quote: "old" } },
-      { ...preference, operation: "revoke", anchor: { quote: "  old\r\n" } },
-      { ...preference, operation: "replace", anchor: { quote: "old" }, content: "new" },
       { ...scoped, target: "role", operation: "revise" },
       { ...scoped, target: "round", operation: "scope" },
       {
@@ -570,54 +498,19 @@ describe("recruiting contracts", () => {
         ).toBe(false);
       }
     }
-    expect(contracts.RecruitingPreferenceFeedbackSchema?.parse(inputs[0])).toMatchObject({
-      content: "  Show the complete prompt.\n",
-    });
-  });
-
-  it("requires operation-specific preference targets and valid exact spans", () => {
-    const value = {
-      target: "preference",
-      operation: "replace",
-      scope: "bot",
-      path: "memory.md",
-      expectedRevision: 2,
-      intent: { basis: "direct", quote: "Replace this preference" },
-      sourceRefs: [],
-      anchor: { start: 1, end: 4, quote: "old" },
-      content: "new",
-    };
-    for (const invalid of [
-      { scope: "shared" },
-      { path: " " },
-      { expectedRevision: -1 },
-      { expectedRevision: 1.5 },
-      { intent: { basis: "assistant", quote: "replace" } },
-      { intent: { basis: "direct", quote: " " } },
-      { sourceRefs: undefined },
-      { content: " " },
-      { anchor: undefined },
-      { anchor: { quote: "" } },
-      { anchor: { start: 1, quote: "old" } },
-      { anchor: { end: 4, quote: "old" } },
-      { anchor: { start: undefined, end: undefined, quote: "old" } },
-      { anchor: { start: -1, end: 4, quote: "old" } },
-      { anchor: { start: 1, end: 1, quote: "old" } },
-      { anchor: { start: 1, end: 4.5, quote: "old" } },
-      { anchor: { start: 1, end: 4, quote: "" } },
-      { operation: "add" },
-      { operation: "revoke" },
-      { target: "role" },
-    ])
-      expect(
-        contracts.RecruitingPreferenceFeedbackSchema?.safeParse({ ...value, ...invalid }).success,
-      ).toBe(false);
+    // A standing preference is kept in account memory, not recorded as feedback.
     expect(
-      contracts.RecruitingPreferenceFeedbackSchema?.safeParse({
-        ...value,
-        intent: { basis: "inferred", quote: "Maybe this" },
+      contracts.RecruitingFeedbackInputSchema?.safeParse({
+        target: "preference",
+        operation: "add",
+        scope: "user",
+        path: "preferences.md",
+        expectedRevision: 0,
+        intent,
+        sourceRefs: [],
+        content: "Show the complete prompt.",
       }).success,
-    ).toBe(true);
+    ).toBe(false);
   });
 
   it("accepts only the fields for each native role operation", () => {
@@ -631,7 +524,6 @@ describe("recruiting contracts", () => {
       intent,
     };
     for (const input of [
-      value,
       { ...value, operation: "revise", roleId: role.id, expectedRevision: 1 },
       { operation: "read" },
       { operation: "bind", roleId: role.id, intent },
@@ -654,6 +546,8 @@ describe("recruiting contracts", () => {
       ).toBe(false);
     }
     for (const input of [
+      // No create: a role is saved when its conversation opens.
+      value,
       { ...value, expectedRevision: 0 },
       { ...value, expectedRevision: 1 },
       { ...value, operation: "revise" },
@@ -904,15 +798,6 @@ describe("recruiting contracts", () => {
         schema: contracts.RecruitingRoleToolInputSchema,
         value: {
           ...value,
-          operation: "create",
-          title: role.title,
-          intent: { basis: "direct", quote: "Create this role" },
-        },
-      },
-      {
-        schema: contracts.RecruitingRoleToolInputSchema,
-        value: {
-          ...value,
           operation: "revise",
           roleId: role.id,
           title: role.title,
@@ -946,180 +831,6 @@ describe("recruiting contracts", () => {
           }).success,
         ).toBe(false);
     }
-  });
-
-  it("keeps unknown task creation distinct from a known provider task ID", () => {
-    const task = {
-      id: action.taskId,
-      roleId: role.id,
-      mcpServerId: "server-sample",
-      serverRevision: 1,
-      providerTaskId: null,
-      pendingActionId: action.id,
-      state: "unknown",
-      createdByRunId: action.runId,
-    };
-    expect(contracts.RecruitingResearchTaskSchema.parse(task)).toEqual(task);
-    expect(
-      contracts.RecruitingResearchTaskSchema.safeParse({ ...task, providerTaskId: "" }).success,
-    ).toBe(false);
-    expect(
-      contracts.RecruitingResearchTaskSchema.safeParse({ ...task, serverRevision: 0 }).success,
-    ).toBe(false);
-  });
-
-  it("maps one action to frozen request/context/receipt/output versions and scoped usage", () => {
-    expect(contracts.RecruitingResearchActionSchema.parse(action)).toEqual(action);
-    for (const deliveryState of [
-      "prepared",
-      "sending",
-      "accepted",
-      "rejected",
-      "unknown",
-      "superseded",
-    ]) {
-      expect(
-        contracts.RecruitingResearchActionSchema.safeParse({
-          ...action,
-          kind: "continue",
-          deliveryState,
-          observedProviderState: "provider-specific-status",
-          receiptArtifact: artifact,
-          outputArtifacts: [artifact],
-          usage: [{ scope: "batch", unit: "credits", amount: 0.5 }],
-        }).success,
-      ).toBe(true);
-    }
-    for (const invalid of [
-      { kind: "reply" },
-      { deliveryState: "queued" },
-      { requestArtifact: { name: "request.txt" } },
-      { usage: [{ scope: "invalid", unit: "credits", amount: 2 }] },
-    ]) {
-      expect(
-        contracts.RecruitingResearchActionSchema.safeParse({ ...action, ...invalid }).success,
-      ).toBe(false);
-    }
-  });
-
-  it("preserves provider metrics and their attribution scope without inventing per-person costs", () => {
-    for (const scope of ["task", "batch", "person"]) {
-      const usage = [{ scope, unit: "credits", amount: 0.5 }];
-      expect(
-        contracts.RecruitingResearchActionSchema.parse({
-          ...action,
-          receiptArtifact: artifact,
-          usage,
-        }).usage,
-      ).toEqual(usage);
-    }
-    for (const amount of [-1, Number.NaN, Number.POSITIVE_INFINITY]) {
-      expect(
-        contracts.RecruitingResearchActionSchema.safeParse({
-          ...action,
-          receiptArtifact: artifact,
-          usage: [{ scope: "task", unit: "credits", amount }],
-        }).success,
-      ).toBe(false);
-    }
-    expect(
-      contracts.RecruitingResearchActionSchema.safeParse({
-        ...action,
-        receiptArtifact: artifact,
-        usage: [{ scope: "task", unit: " ", amount: 0.5 }],
-      }).success,
-    ).toBe(false);
-    expect(contracts.RecruitingResearchActionSchema.parse(action).usage).toBeNull();
-  });
-
-  it("requires a frozen receipt reference for reported usage", () => {
-    expect(
-      contracts.RecruitingResearchActionSchema.safeParse({
-        ...action,
-        usage: [{ scope: "task", unit: "credits", amount: 0.5 }],
-      }).success,
-    ).toBe(false);
-  });
-
-  it("stores immutable assessment snapshots with explicit fact and source dependencies", () => {
-    const parsed = contracts.RecruitingAssessmentSchema.parse(assessment);
-    expect(parsed).toEqual(assessment);
-    expect(Object.isFrozen(parsed)).toBe(true);
-    expect(Object.isFrozen(parsed.judgments)).toBe(true);
-    expect(Object.isFrozen(parsed.judgments.criteria[0])).toBe(true);
-    expect(
-      contracts.RecruitingAssessmentSchema.safeParse({
-        ...assessment,
-        version: 2,
-        basedOnVersion: 1,
-      }).success,
-    ).toBe(true);
-    for (const invalid of [
-      { version: 0 },
-      { version: 2, basedOnVersion: 2 },
-      { version: 2, basedOnVersion: null },
-      { facts: [assessment.facts[0], assessment.facts[0]] },
-      {
-        judgments: {
-          ...assessment.judgments,
-          criteria: [{ ...assessment.judgments.criteria[0], factIds: ["missing-fact"] }],
-        },
-      },
-      {
-        judgments: {
-          ...assessment.judgments,
-          criteria: [{ ...assessment.judgments.criteria[0], evidence: ["missing-source"] }],
-        },
-      },
-      { sourceRefs: [{ ...source, readState: "unread", readAt: null }] },
-    ]) {
-      expect(
-        contracts.RecruitingAssessmentSchema.safeParse({ ...assessment, ...invalid }).success,
-      ).toBe(false);
-    }
-  });
-
-  it("does not accept a provider qualification as an assessment verdict", () => {
-    expect(
-      contracts.RecruitingAssessmentSchema.safeParse({
-        ...assessment,
-        judgments: {
-          ...assessment.judgments,
-          criteria: [{ ...assessment.judgments.criteria[0], verdict: "qualified" }],
-        },
-      }).success,
-    ).toBe(false);
-  });
-
-  it("keeps unread provider links as gaps rather than quoted evidence", () => {
-    const { quote: _quote, ...withoutQuote } = source;
-    const gap = {
-      ...assessment,
-      sourceRefs: [{ ...withoutQuote, kind: "provider_report", readState: "unread", readAt: null }],
-      judgments: {
-        atoms: [],
-        employment: [],
-        hardGate: "unknown",
-        criteria: [
-          {
-            ...assessment.judgments.criteria[0],
-            verdict: "unknown",
-            evidence: [],
-            missing: ["Read the original material"],
-          },
-        ],
-      },
-    };
-    expect(contracts.RecruitingAssessmentSchema.safeParse(gap).success).toBe(true);
-    expect(
-      contracts.RecruitingAssessmentSchema.safeParse({
-        ...gap,
-        judgments: {
-          ...gap.judgments,
-          criteria: [{ ...gap.judgments.criteria[0], evidence: [source.id] }],
-        },
-      }).success,
-    ).toBe(false);
   });
 
   it("requires revision targets and rejects caller-selected ownership/runtime identities", () => {
@@ -1243,22 +954,10 @@ describe("recruiting contracts", () => {
 });
 
 describe("typed recruiting assessment evidence", () => {
-  const save = {
-    roleId: role.id,
-    candidateKey: assessment.candidateKey,
-    expectedRevision: 0,
-    roleRevisionId: role.currentRevisionId,
-    facts: assessment.facts,
-    atomJudgments: assessment.judgments.atoms,
-    employmentEvaluations: [],
-    questions: [],
-    sourceRefs: assessment.sourceRefs,
-  };
-
   it("preserves exact quote bytes and requires an anchor-compatible typed selection", () => {
     const quote = "  Built it.\r\n";
     const exact = {
-      ...save.sourceRefs[0],
+      ...source,
       quote,
       selection: { kind: "artifact_text", start: 2, end: 2 + quote.length },
     };
@@ -1305,47 +1004,22 @@ describe("typed recruiting assessment evidence", () => {
     }
   });
 
-  it("requires typed facts and valid precision-aware dates without inventing month or day", () => {
-    const common = { id: "job", statement: "Worked on the component", sourceRefIds: [source.id] };
-    const employment = {
-      ...common,
-      kind: "employment",
-      start: { precision: "year", year: 2020 },
-      end: "present",
-      employmentType: "full-time",
-    };
-    expect(contracts.RecruitingFactSchema.parse(employment)).toEqual(employment);
-    expect(
-      contracts.RecruitingFactSchema.safeParse({ ...employment, start: null, end: null }).success,
-    ).toBe(true);
-    expect(contracts.RecruitingFactSchema.safeParse(common).success).toBe(false);
-    expect(
-      contracts.RecruitingFactSchema.safeParse({
-        ...employment,
-        start: { precision: "year", year: 2020, month: 1 },
-      }).success,
-    ).toBe(false);
-    for (const date of [
+  it("requires valid precision-aware dates without inventing month or day", () => {
+    const date = contracts.RecruitingEmploymentDateSchema;
+    expect(date.parse({ precision: "year", year: 2020 })).toEqual({
+      precision: "year",
+      year: 2020,
+    });
+    for (const invalid of [
+      { precision: "year", year: 2020, month: 1 },
       { precision: "day", year: 2023, month: 2, day: 29 },
       { precision: "month", year: 2024, month: 13 },
       { precision: "year", year: 0 },
     ])
-      expect(contracts.RecruitingFactSchema.safeParse({ ...employment, start: date }).success).toBe(
-        false,
-      );
-    const completeness = {
-      ...common,
-      kind: "history_completeness",
-      complete: true,
-      asOf: { precision: "day", year: 2024, month: 2, day: 29 },
-    };
-    expect(contracts.RecruitingFactSchema.safeParse(completeness).success).toBe(true);
-    expect(
-      contracts.RecruitingFactSchema.safeParse({
-        ...completeness,
-        asOf: { precision: "month", year: 2024, month: 2 },
-      }).success,
-    ).toBe(false);
+      expect(date.safeParse(invalid).success).toBe(false);
+    const day = contracts.RecruitingEmploymentDaySchema;
+    expect(day.safeParse({ precision: "day", year: 2024, month: 2, day: 29 }).success).toBe(true);
+    expect(day.safeParse({ precision: "month", year: 2024, month: 2 }).success).toBe(false);
   });
 
   it("allows an explicit numeric policy only on its exact role atom and keeps plain atoms valid", () => {
@@ -1421,10 +1095,9 @@ describe("candidate index contracts", () => {
         roleId: "role",
         limit: 25,
         sourceEffectId: "native-read",
-        actionId: "action",
         sort: "name",
       }),
-    ).toMatchObject({ limit: 25, sourceEffectId: "native-read", actionId: "action" });
+    ).toMatchObject({ limit: 25, sourceEffectId: "native-read" });
     expect(
       contracts.ListRecruitingCandidatesInput.safeParse({ roleId: "role", sourceEffectId: " " })
         .success,

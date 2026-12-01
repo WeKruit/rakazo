@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 -- CreateTable
 CREATE TABLE "space_backup_models" (
     "spaceId" TEXT NOT NULL,

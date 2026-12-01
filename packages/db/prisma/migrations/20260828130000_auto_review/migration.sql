@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 -- Auto Review preference (per user in a workspace) and audit columns on external effects.
 
 CREATE TABLE "action_auto_review_preferences" (

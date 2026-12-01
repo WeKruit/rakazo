@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 -- Routine options: session mode, trigger condition, probe, record trigger and team sharing.
 -- Additive only: existing routines keep their behavior through the defaults.
 ALTER TABLE "routines"

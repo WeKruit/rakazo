@@ -1,11 +1,12 @@
-// The calls a recruiter's browser makes, shared by the real-user conversations (real-user.mjs)
-// and the simulated customer (simulated-customer.mjs): sign in, send, answer cards, wait for
+// The calls a recruiter's browser makes, for the simulated customer (simulated-customer.mjs and
+// its browser, simulated-ui.mjs): sign in, send, answer cards, wait for
 // replies, read what the recruiter saw, and stop open work at the end.
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { AGENT_BRIEF, botText } from "./real-user-checks.mjs";
+import { serverFailure } from "./journey-gate.mjs";
+import { AGENT_BRIEF, botText, replyTimes, roleLinkOf } from "./real-user-checks.mjs";
 
 const BASE = (process.env.RAKAZO_URL ?? "").replace(/\/$/, "");
 const ORIGIN = (process.env.RAKAZO_ORIGIN ?? BASE).replace(/\/$/, "");
@@ -19,8 +20,14 @@ export const INFRA = [429, 500, 502, 503, 504];
  * with its own headers and a non-JSON body, the app with JSON. */
 export const edgeDetail = (headers, text, attempts, startedAt) =>
   ["server", "cf-ray", "x-envoy-upstream-service-time", "retry-after"]
-    .map((name) => `${name === "x-envoy-upstream-service-time" ? "envoy" : name}=${headers.get(name)}`)
-    .concat(`attempts=${attempts}`, `elapsed=${Math.round((Date.now() - startedAt) / 1000)}s`, `body=${text.slice(0, 200)}`)
+    .map(
+      (name) => `${name === "x-envoy-upstream-service-time" ? "envoy" : name}=${headers.get(name)}`,
+    )
+    .concat(
+      `attempts=${attempts}`,
+      `elapsed=${Math.round((Date.now() - startedAt) / 1000)}s`,
+      `body=${text.slice(0, 200)}`,
+    )
     .join(" ");
 // Requests this process made, so a run can say what it cost the server.
 let requests = 0;
@@ -32,7 +39,10 @@ export const requestCount = () => requests;
 // readable only by this user.
 const SESSIONS = path.join(os.tmpdir(), "rakazo-test-sessions");
 const sessionFile = (email) =>
-  path.join(SESSIONS, `${createHash("sha256").update(`${BASE}\n${email.toLowerCase()}`).digest("hex")}.cookie`);
+  path.join(
+    SESSIONS,
+    `${createHash("sha256").update(`${BASE}\n${email.toLowerCase()}`).digest("hex")}.cookie`,
+  );
 async function savedSession(email) {
   let saved;
   try {
@@ -104,8 +114,11 @@ export function client() {
     try {
       body = JSON.parse(text);
     } catch {}
-    if (INFRA.includes(response.status))
-      throw new InfraError(`${route} ${response.status} ${edgeDetail(response.headers, text, attempts, startedAt)}`);
+    // The app answering with a server error is the product failing; only the edge's is the environment.
+    if (serverFailure(response.status, response.headers.get("content-type")) === "environment")
+      throw new InfraError(
+        `${route} ${response.status} ${edgeDetail(response.headers, text, attempts, startedAt)}`,
+      );
     if (!response.ok) {
       const detail =
         body?.json?.message ?? body?.message ?? body?.error?.message ?? JSON.stringify(body);
@@ -149,7 +162,9 @@ export function client() {
   };
   /** The signed-in account's own display name, as the product shows it and Kruit signs with it. */
   const name = async () => {
-    const response = await fetch(`${BASE}/api/auth/get-session`, { headers: { origin: ORIGIN, cookie } });
+    const response = await fetch(`${BASE}/api/auth/get-session`, {
+      headers: { origin: ORIGIN, cookie },
+    });
     return response.ok ? ((await response.json().catch(() => null))?.user?.name ?? null) : null;
   };
   return { auth, rpc, name, cookie: () => cookie };
@@ -263,10 +278,58 @@ export async function messagesOf(rpc, groupId) {
   if (state?.connected.has(groupId)) state.cache.set(groupId, { version, messages });
   return messages;
 }
+
+/** Only a persisted input or a particular answered card can identify the product's response. */
+export async function actionReplyTimes(rpc, since, action) {
+  const sources = new Set();
+  const replies = [];
+  const groups = new Set(action.map((ref) => ref.groupId));
+  async function during(groupId) {
+    const messages = [];
+    let before;
+    do {
+      const page = await rpc("threads/messages", { groupId, includeReplySources: true, before });
+      messages.push(...page.messages);
+      if (!page.messages.length || page.messages.some((m) => Date.parse(m.createdAt) < since)) break;
+      before = page.olderCursor;
+    } while (Number.isInteger(before));
+    return messages;
+  }
+  for (const groupId of groups) {
+    const messages = await during(groupId);
+    replies.push(...messages);
+    for (const ref of action.filter((item) => item.groupId === groupId)) {
+      if (ref.cardId) sources.add(ref.cardId);
+      if (Number.isInteger(ref.seq)) {
+        const userMessage = messages.find((m) => m.seq === ref.seq && m.role === "user" && !handoff(m) && !m.internal);
+        if (userMessage) ref.messageId = userMessage.id;
+      }
+      if (ref.messageId) sources.add(ref.messageId);
+    }
+  }
+  // A linked role may appear before the sidebar's cached group list refreshes. A handoff to an
+  // existing role may have no new card. Both still require the original recruiter's message ID.
+  if ([...groups].some((id) => id.startsWith("recruiting-global-")) && sources.size) {
+    const targets = new Set((await activeGroupsOf(rpc)).map((group) => group.id));
+    for (const m of replies) {
+      if (!m.internal && m.requestMessageIds?.some((id) => sources.has(id))) {
+        const target = roleLinkOf(m)?.groupId;
+        if (target) targets.add(target);
+      }
+    }
+    for (const groupId of targets) {
+      if (groups.has(groupId)) continue;
+      replies.push(...await during(groupId));
+    }
+  }
+  return replyTimes(replies.filter((m) => m.requestMessageIds?.some((id) => sources.has(id))), since);
+}
+// The chat list's flag, as the sidebar shows it: the server's one read of what is running for the
+// conversation (teammates' turns and provider jobs included). Branch play 11-29,
+// long-search-finishes: a view that left a teammate's run out read a role's search as idle, and
+// Stop ended it.
 export const working = async (rpc, groupId) =>
-  ((await rpc("threads/get", { groupId }))?.activeRuns ?? []).some(
-    (run) => run.status !== "waiting_input",
-  );
+  (await groupsOf(rpc)).some((group) => group.id === groupId && group.working === true);
 
 /** Every watched chat, until all are idle and quiet, or a card is open when wanted. */
 export async function settle(
@@ -330,24 +393,30 @@ const asSeen = (text, chinese) =>
   chinese
     ? text.replace(/^([^\n→]+?)(?= → |$)/gm, (title) => ZH_UI.get(title.trim()) ?? title)
     : text;
-// A card's content (an email's subject and body) stays on the page while it waits and after it is
-// answered, so the transcript keeps it: it is what the recruiter approved.
+/** The expandable customer card in the web app reads the structured draft, including edits. */
+export function recruiterCardDetail(block) {
+  if (block.kind !== "ask" || block.input === "secret") return "";
+  const reply = block.mailReply;
+  if (!reply) return block.detail ?? "";
+  const anchor = [reply.inReplyTo?.subject, reply.inReplyTo?.sender].filter(Boolean).join(" · ");
+  return [
+    anchor && `In reply to: ${anchor}`,
+    reply.from && `From: ${reply.from}`,
+    `To: ${(reply.to ?? []).join(", ")}`,
+    reply.cc?.length && `Cc: ${reply.cc.join(", ")}`,
+    reply.bcc?.length && `Bcc: ${reply.bcc.join(", ")}`,
+    `Subject: ${reply.subject}`,
+    ...(reply.status === "needs_approval" && reply.canAnswer !== false && block.status !== "expired"
+      ? (reply.openQuestions ?? []).map((question) => `Candidate question: ${question}`) : []),
+    reply.body,
+  ].filter(Boolean).join("\n");
+}
+
 const cardDetails = (message) =>
   (message.blocks ?? [])
-    .filter(
-      (block) =>
-        block.kind === "ask" &&
-        block.detail &&
-        block.input !== "secret" &&
-        (!block.status || block.status === "pending" || block.status === "answered"),
-    )
-    .map((block) =>
-      // While the reply waited, the page listed above it what the candidate asked that the
-      // recruiter never said.
-      block.mailReply?.openQuestions?.length
-        ? `${block.detail}\nListed above the reply: the candidate asked what you haven't told me:\n${block.mailReply.openQuestions.map((question) => `- ${question}`).join("\n")}`
-        : block.detail,
-    );
+    .filter((block) => block.mailReply || !block.status || block.status === "pending" || block.status === "answered")
+    .map(recruiterCardDetail)
+    .filter(Boolean);
 // What a card offers on the page, so a reader of the text transcript knows which buttons exist.
 // The newest connect card per service keeps Connect until a sign-in finishes, as the app shows it.
 function cardControls(message, newestConnect, chinese) {
@@ -379,10 +448,12 @@ function cardControls(message, newestConnect, chinese) {
   }
   return controls.join(" ");
 }
-export async function transcripts(rpc, since, chinese = false) {
+export async function transcripts(rpc, since, chinese = false, includeReplySources = false) {
   const chats = [];
   for (const group of await activeGroupsOf(rpc)) {
-    const all = await messagesOf(rpc, group.id);
+    const all = includeReplySources
+      ? (await rpc("threads/messages", { groupId: group.id, includeReplySources: true })).messages
+      : await messagesOf(rpc, group.id);
     const newestConnect = new Set();
     const services = new Set();
     for (const message of [...all].reverse()) {
@@ -394,9 +465,14 @@ export async function transcripts(rpc, since, chinese = false) {
     const messages = all
       .filter(
         (message) =>
+          (message.role === "user" || message.role === "bot") &&
           !message.internal && !handoff(message) && Date.parse(message.createdAt) >= since,
       )
       .map((message) => ({
+        id: message.id,
+        ...(includeReplySources && message.role === "bot"
+          ? { requestMessageIds: message.requestMessageIds ?? [] }
+          : {}),
         // A user-role row written by an agent is a handoff, not the recruiter.
         role: message.role === "user" ? "user" : "bot",
         text: (message.blocks ?? []).some((block) => block.approvalEffectId)
@@ -409,7 +485,17 @@ export async function transcripts(rpc, since, chinese = false) {
         sendCard: (message.blocks ?? []).some((block) => block.approvalEffectId),
         // The main chat answers a request by opening the role's card (the 11-27 decision): that
         // card is its reply, with no words of its own.
-        roleCard: (message.blocks ?? []).some((block) => block.kind === "role_link"),
+        roleCard: Boolean(roleLinkOf(message)),
+        roleCardTitle: roleLinkOf(message)?.title,
+        ...(includeReplySources && roleLinkOf(message)
+          ? { roleCardGroupId: roleLinkOf(message).groupId }
+          : {}),
+        // The tool steps the message shows, with their structured outcome (a failed step), for
+        // the gate's shared-failure stop; never their words.
+        steps: (message.blocks ?? [])
+          .filter((block) => block.kind === "steps")
+          .flatMap((block) => block.steps ?? [])
+          .map((step) => ({ label: step.label, failed: step.status === "failed" })),
         at: message.createdAt,
       }));
     chats.push({ group, messages });
@@ -523,7 +609,8 @@ export function pdf(lines) {
   return Buffer.from(body, "latin1");
 }
 
-export async function send(rpc, groupId, text, file) {
+/** `uiLocale` is the language the recruiter's screen shows, which the web composer sends with each message. */
+export async function send(rpc, groupId, text, file, uiLocale) {
   const busy = await working(rpc, groupId);
   // Same calls the web composer makes for an attachment: upload it, then send it with the text.
   const artifactIds = file
@@ -532,35 +619,23 @@ export async function send(rpc, groupId, text, file) {
           await rpc("artifacts/create", {
             groupId,
             name: file.name,
-            mimeType: "application/pdf",
-            contentBase64: pdf(file.lines).toString("base64"),
+            // A .csv goes up as the spreadsheet export it is; anything else as a PDF of its lines.
+            ...(file.name.endsWith(".csv")
+              ? {
+                  mimeType: "text/csv",
+                  contentBase64: Buffer.from(`${file.lines.join("\n")}\n`).toString("base64"),
+                }
+              : { mimeType: "application/pdf", contentBase64: pdf(file.lines).toString("base64") }),
           })
         ).id,
       ]
     : undefined;
-  await rpc("threads/send", {
+  return rpc("threads/send", {
     groupId,
     addressing: "coordinator",
     text,
+    ...(uiLocale ? { uiLocale } : {}),
     ...(artifactIds ? { artifactIds } : {}),
     ...(busy ? { interrupt: true } : {}),
   });
 }
-
-/** Waits for a bot message after `since` that matches `pattern`, and returns it. */
-export async function waitForText(rpc, pattern, since, limitMs) {
-  const until = Date.now() + limitMs;
-  while (Date.now() < until) {
-    await changeOrTimeout(rpc, 30_000);
-    for (const group of await activeGroupsOf(rpc))
-      for (const message of await messagesOf(rpc, group.id))
-        if (
-          message.role !== "user" &&
-          Date.parse(message.createdAt) > since &&
-          pattern.test(botText(message))
-        )
-          return botText(message);
-  }
-  return null;
-}
-export const PROFILE = /linkedin\.com\/in\/[\w%-]+/gi;

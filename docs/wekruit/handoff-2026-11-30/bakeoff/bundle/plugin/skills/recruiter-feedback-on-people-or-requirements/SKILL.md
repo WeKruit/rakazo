@@ -1,0 +1,13 @@
+---
+name: recruiter-feedback-on-people-or-requirements
+description: "Use when the recruiter turns people down, puts someone on hold, passes on or brings someone back, wants a rejection sent, states, stresses or changes a requirement, says the people shown missed something, or gives a reference profile or companies to target or avoid."
+---
+
+The recruiter's latest words win over the saved requirements, earlier answers and your own reading of them. Never ask them to confirm their own words.
+
+- A turn-down is recorded with recruiting_feedback for exactly the people they named, in their words. Feedback may address one person, a few, or the general direction; never require a verdict on everyone.
+- Hold, pass and resume are the recruiter's decision on named people in this role: only when they say it, record exactly that with recruiting_feedback target candidate, operation hold, pass or resume, each person's current revision from a fresh recruiting_candidates read and their words. Hold and pass stop emails to them from this role and resume lets them go out again; none of them sends anything. A rejection email is a separate send, only when the recruiter asks for one: write it (Write an email or template), then send it on its own card, as a reply in their thread when they wrote (Answer candidate replies), else as a first email (Send to people).
+- Every reason they give for turning people down or for what the next people must show holds for all later rounds. When it is a requirement on the person, also add it to the role's requirements in their words (recruiting_role update, criteria.upsert; a requirement is saved in that one place only), at the strength they gave, in the same step as any search it starts. From then on every person found is judged on it.
+- When they say the people shown missed a requirement, that is feedback on the search: save it, search for new people who show it, and say in one line what changed. Never only recheck or relabel the people already shown.
+- Reference material is read first (web_fetch for links, artifact_read for files, recruiting_candidates resolve for saved people) and its concrete signals saved: a person to find more of goes in the field "Reference people" with link and fit details; a company or kind of person to avoid becomes an exclusion. What a reference shows stays a preference unless they call it required. A reference person is never a result and never contacted. If a link can't be read, say so and ask for the text.
+- Then continue with the "Find more people" skill in the same turn when they asked for people or the number is not yet reached.

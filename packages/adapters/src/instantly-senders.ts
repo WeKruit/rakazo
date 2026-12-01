@@ -44,37 +44,70 @@ type Sender = {
   attached?: boolean;
   default?: boolean;
 };
-/** A call that reads this account's sending email, by tool name or catalog id. */
+/** A call that reads this account's sending email. */
 export function isSenderRead(name: string, args: Record<string, unknown>): boolean {
-  const catalog = name === "connectors_execute_tool" || name === "mcp_execute_tool";
-  const target = catalog ? String(args.id ?? "") : name;
-  return /ensure_sender$/.test(target) && toolOperation(args) === "read";
+  return /ensure_sender$/.test(name) && toolOperation(args) === "read";
 }
 
-function noSelfSetup(ownEmail: boolean) {
+export function noSelfSetup(ownEmail: boolean) {
   return ownEmail
-    ? "No product sending mailbox: this account sends from the recruiter's own connected email, one send_message per person, each on its own card."
+    ? "No outreach mailbox: this account sends from the recruiter's own Gmail."
     : "No sending email yet: the product sets this account's mailbox up and has been notified that it is needed.";
 }
 
 /**
- * Accounts we set up send through their product mailbox, never the recruiter's own email: those
- * with a sending mailbox, and accounts without a credit limit (ours, added by hand). Only
- * self-signup accounts, which start with credits and no mailbox, send from their own email.
+ * One route, decided by what is connected (the maintainer's rule, 11-29): an account with an
+ * outreach mailbox (assigned or confirmed) sends through it; any other sends from the recruiter's
+ * own connected email.
  */
 export async function ownMailboxSendingAllowed(
-  prisma: Pick<PrismaClient, "externalEffect" | "user">,
+  prisma: Pick<PrismaClient, "recruitingSendingMailbox" | "sendingMailboxAssignment">,
   context: Pick<AdapterContext, "userId" | "spaceId">,
 ): Promise<boolean> {
-  const user = await prisma.user.findUnique({
-    where: { id: context.userId },
-    select: { usageCreditLimit: true, _count: { select: { sendingMailboxAssignments: true } } },
+  const assigned = await prisma.sendingMailboxAssignment.findMany({
+    where: { userId: context.userId },
+    select: { email: true },
+    take: 1,
   });
   // A mailbox we assigned by hand is this account's sender even before a run adopts it.
-  if (user?.usageCreditLimit == null || user._count?.sendingMailboxAssignments) return false;
+  if (assigned.length) return false;
   return (await confirmedSendingMailboxes(prisma, context)).length === 0;
 }
+/**
+ * The route this account's emails to candidates go out by, from its records alone: the
+ * outreach mailbox once one is assigned or confirmed, else the recruiter's own Gmail, as
+ * ensure_sender read's sendsFrom says; undefined where the recruiter may still set up an address.
+ */
+export async function accountSendRoute(
+  prisma: Pick<
+    PrismaClient,
+    "recruitingSendingMailbox" | "sendingMailboxAssignment" | "deploymentSettings"
+  >,
+  context: Pick<AdapterContext, "userId" | "spaceId">,
+): Promise<"outreach_mailbox" | "own_gmail" | undefined> {
+  if (!(await ownMailboxSendingAllowed(prisma, context))) return "outreach_mailbox";
+  const settings = await prisma.deploymentSettings.findUnique({
+    where: { id: "default" },
+    select: { senderSelfSetup: true },
+  });
+  return settings?.senderSelfSetup === true ? undefined : "own_gmail";
+}
 const key = (email: string) => `instantly-sender-mailbox:${email.trim().toLowerCase()}`;
+
+/**
+ * Whether another account's receipt already holds this address. Row-level security hides other
+ * accounts' receipts from the restricted role, so a definer function answers it (plan step 11c).
+ */
+async function heldElsewhere(
+  db: Pick<PrismaClient, "$queryRaw">,
+  email: string,
+  context: Pick<AdapterContext, "userId" | "spaceId">,
+) {
+  const [row] = await db.$queryRaw<{ held: boolean }[]>(
+    Sql.sql`SELECT "rakazo_effect_key_held_elsewhere"(${key(email)}, ${context.userId}, ${context.spaceId}) AS "held"`,
+  );
+  return row?.held === true;
+}
 const own = (context: AdapterContext) => ({ userId: context.userId, spaceId: context.spaceId });
 const receiptScope = (context: AdapterContext) => ({
   spaceId: context.spaceId,
@@ -94,56 +127,97 @@ const sender = (value: unknown): Sender | undefined => {
 const is404 = (error: unknown) =>
   error instanceof Error && "status" in error && error.status === 404;
 
+const stored = (row: Prisma.RecruitingSendingMailboxGetPayload<object>): Sender => ({
+  email: row.email,
+  displayName: row.displayName,
+  domain: row.domain,
+  ...(row.attached ? { attached: true } : {}),
+  ...(row.emailProvider !== null ? { emailProvider: row.emailProvider } : {}),
+});
+
+/**
+ * The setup receipt completed: the address is this account's sender. The receipt stays as the
+ * guard against ordering the address twice; this row is what readers use.
+ */
+async function recordSender(
+  db: Pick<PrismaClient, "recruitingSendingMailbox">,
+  receipt: { id: string; createdAt: Date },
+  context: Pick<AdapterContext, "userId" | "spaceId">,
+  serverId: string,
+  value: Sender,
+) {
+  await db.recruitingSendingMailbox.upsert({
+    where: { id: receipt.id },
+    create: {
+      id: receipt.id,
+      email: value.email,
+      spaceId: context.spaceId,
+      userId: context.userId,
+      mcpServerId: serverId,
+      displayName: value.displayName,
+      domain: value.domain,
+      attached: value.attached === true,
+      emailProvider: value.emailProvider ?? null,
+      createdAt: receipt.createdAt,
+    },
+    update: {},
+  });
+}
+
+/** Marks the setup receipt completed and records the sender, together. */
+async function completeSender(
+  prisma: PrismaClient,
+  receipt: { id: string; createdAt: Date },
+  context: Pick<AdapterContext, "userId" | "spaceId">,
+  serverId: string,
+  value: Sender,
+) {
+  await prisma.$transaction(async (tx) => {
+    const done = await tx.externalEffect.updateMany({
+      where: { id: receipt.id, status: { in: ["executing", "unknown"] } },
+      data: { status: "completed" },
+    });
+    if (done.count) await recordSender(tx, receipt, context, serverId, value);
+  });
+}
+
 export async function confirmedSendingMailbox(
-  prisma: Pick<PrismaClient, "externalEffect">,
-  context: AdapterContext,
+  prisma: Pick<PrismaClient, "recruitingSendingMailbox">,
+  context: Pick<AdapterContext, "userId" | "spaceId">,
   email: string,
 ) {
-  const row = await prisma.externalEffect.findUnique({
-    where: { idempotencyKey: key(email), ...receiptScope(context), status: "completed" },
-    select: { result: true },
+  const row = await prisma.recruitingSendingMailbox.findFirst({
+    where: {
+      email: { equals: email.trim(), mode: "insensitive" },
+      userId: context.userId,
+      spaceId: context.spaceId,
+    },
   });
-  const value = sender(row?.result);
-  return value?.email.trim().toLowerCase() === email.trim().toLowerCase() ? value : undefined;
+  return row ? stored(row) : undefined;
 }
 
 export async function confirmedSendingMailboxes(
-  prisma: Pick<PrismaClient, "externalEffect">,
+  prisma: Pick<PrismaClient, "recruitingSendingMailbox">,
   context: Pick<AdapterContext, "userId" | "spaceId">,
 ) {
-  const rows = await prisma.externalEffect.findMany({
-    where: {
-      spaceId: context.spaceId,
-      run: { userId: context.userId, spaceId: context.spaceId },
-      kind: "instantly_sender_account",
-      status: "completed",
-    },
+  const rows = await prisma.recruitingSendingMailbox.findMany({
+    where: { userId: context.userId, spaceId: context.spaceId },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    select: { result: true },
   });
-  return rows.flatMap((row) => {
-    const value = sender(row.result);
-    return value ? [value] : [];
-  });
+  return rows.map(stored);
 }
 
 export async function defaultSendingMailbox(
-  prisma: Pick<PrismaClient, "externalEffect">,
-  context: AdapterContext,
+  prisma: Pick<PrismaClient, "recruitingSendingMailbox">,
+  context: Pick<AdapterContext, "userId" | "spaceId">,
 ) {
   const senders = await confirmedSendingMailboxes(prisma, context);
-  const selected = await prisma.externalEffect.findFirst({
-    where: {
-      spaceId: context.spaceId,
-      run: own(context),
-      kind: "instantly_sender_default",
-      status: "completed",
-    },
-    orderBy: { updatedAt: "desc" },
-    select: { result: true },
+  const selected = await prisma.recruitingSendingMailbox.findFirst({
+    where: { userId: context.userId, spaceId: context.spaceId, defaultAt: { not: null } },
+    orderBy: { defaultAt: "desc" },
+    select: { email: true },
   });
-  const email = (selected?.result as { email?: unknown } | null)?.email;
-  return senders.find((row) => row.email === email)?.email ?? senders[0]?.email ?? null;
+  return senders.find((row) => row.email === selected?.email)?.email ?? senders[0]?.email ?? null;
 }
 
 /** Provisioning and warmup are distinct: active warmup is ongoing, never a promised ready date. */
@@ -183,7 +257,7 @@ export async function sendingMailboxState(rest: InstantlyRest, email: string) {
 }
 
 export async function requireSendingMailboxReady(
-  prisma: Pick<PrismaClient, "externalEffect">,
+  prisma: Pick<PrismaClient, "recruitingSendingMailbox">,
   rest: InstantlyRest,
   context: AdapterContext,
   email: string,
@@ -194,7 +268,8 @@ export async function requireSendingMailboxReady(
   if (!state.usable)
     throw new SendingMailboxError(
       "sender_not_ready",
-      "This sending address is not active yet. The draft is saved; sending must wait.",
+      `Nothing was sent: the sending address ${email} is not active yet (${state.state}). The draft is saved and can still be read and edited; this conversation is told once when the address is active.`,
+      email,
     );
   if (!("displayName" in state) || state.displayName !== mine.displayName)
     throw new SendingMailboxError(
@@ -209,6 +284,8 @@ export class SendingMailboxError extends Error {
   constructor(
     readonly code: "sender_not_ready" | "sender_changed",
     message: string,
+    /** The mailbox that is not active yet. */
+    readonly email?: string,
   ) {
     super(message);
   }
@@ -270,9 +347,7 @@ function orderBody(value: Sender, simulation: boolean) {
 async function validateOrder(rest: InstantlyRest, value: Sender) {
   const report = await rest("POST", "/dfy-email-account-orders", orderBody(value, true));
   if (report.order_is_valid !== true || report.simulation !== true || report.order_placed === true)
-    throw new Error(
-      "That sending address cannot be set up on the current sending domain.",
-    );
+    throw new Error("That sending address cannot be set up on the current sending domain.");
 }
 
 async function requireSenderApproval(
@@ -321,7 +396,8 @@ async function requireSenderApproval(
     where: {
       spaceId: context.spaceId,
       threadId: effect.run.threadId,
-      runId: context.runId,
+      // The human answered in the originating run. The native SDK resumes the same effect in a new run.
+      botId: effect.run.botId,
       type: "effect.approval.answered",
       payload: { path: ["effectId"], equals: effect.id },
     },
@@ -344,7 +420,7 @@ async function requireSenderApproval(
 }
 
 export async function senderApprovalDisplay(
-  prisma: Pick<PrismaClient, "externalEffect">,
+  prisma: Pick<PrismaClient, "recruitingSendingMailbox">,
   context: AdapterContext,
   args: unknown,
 ) {
@@ -367,22 +443,11 @@ async function ownedLegacySender(
   email: string,
   displayName: string,
 ): Promise<Sender> {
-  const claim = await prisma.externalEffect.findUnique({
-    where: { idempotencyKey: key(email) },
-    include: { run: { select: { userId: true, spaceId: true } } },
-  });
-  if (
-    claim &&
-    (claim.spaceId !== context.spaceId ||
-      claim.run.userId !== context.userId ||
-      claim.run.spaceId !== context.spaceId)
-  )
+  if (await heldElsewhere(prisma, email, context))
     throw new IsolationError("That sending address belongs to another account.");
+  // Other accounts' campaigns are invisible to the restricted role; the definer function sees all.
   const [proof] = await prisma.$queryRaw<{ owned: boolean; foreign: boolean }[]>(Sql.sql`
-    SELECT coalesce(bool_or(e."spaceId"=${context.spaceId} AND r."spaceId"=${context.spaceId} AND r."userId"=${context.userId} AND e.request->>'serverId'=${serverId}),false) AS "owned",
-      coalesce(bool_or(e."spaceId"<>${context.spaceId} OR r."spaceId"<>${context.spaceId} OR r."userId"<>${context.userId}),false) AS "foreign"
-    FROM external_effects e JOIN runs r ON r.id=e."runId"
-    WHERE e.kind='instantly_role_campaign' AND e.status='completed' AND lower(e.result->>'eaccount')=${email}
+    SELECT "owned", "foreign" FROM "rakazo_sender_campaign_ownership"(${email}, ${context.userId}, ${context.spaceId}, ${serverId})
   `);
   if (!proof?.owned || proof.foreign)
     throw new IsolationError(
@@ -452,7 +517,7 @@ export async function adoptAssignedSenders(
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${JSON.stringify(["sending-identity", context.userId, context.spaceId])}, 0))`;
       const now = await heldBy(tx, email);
       if (now) return now;
-      await tx.externalEffect.create({
+      const receipt = await tx.externalEffect.create({
         data: {
           spaceId: context.spaceId,
           runId,
@@ -463,6 +528,7 @@ export async function adoptAssignedSenders(
           result: value as unknown as Prisma.InputJsonValue,
         },
       });
+      await recordSender(tx, receipt, context, serverId, value);
       return "new" as const;
     });
     if (recorded !== "other") adopted.push(email);
@@ -472,12 +538,12 @@ export async function adoptAssignedSenders(
   return adopted;
 
   /** Whether a receipt already holds this mailbox, and for which account. */
-  async function heldBy(db: Pick<PrismaClient, "externalEffect">, email: string) {
+  async function heldBy(db: Pick<PrismaClient, "externalEffect" | "$queryRaw">, email: string) {
     const receipt = await db.externalEffect.findUnique({
       where: { idempotencyKey: key(email) },
       include: { run: { select: { userId: true, spaceId: true } } },
     });
-    if (!receipt) return undefined;
+    if (!receipt) return (await heldElsewhere(db, email, context)) ? ("other" as const) : undefined;
     return receipt.spaceId === context.spaceId &&
       receipt.status === "completed" &&
       (receipt.request as { serverId?: unknown } | null)?.serverId === serverId &&
@@ -503,12 +569,10 @@ export async function adoptLegacySender(
   if (assigned) return assigned;
   if ((await confirmedSendingMailboxes(prisma, context)).length) return null;
   const [last] = await prisma.$queryRaw<{ email: string }[]>(Sql.sql`
-    SELECT lower(e.result->>'eaccount') AS "email"
-    FROM external_effects e JOIN runs r ON r.id=e."runId"
-    WHERE e.kind='instantly_role_campaign' AND e.status='completed' AND e."spaceId"=${context.spaceId}
-      AND r."spaceId"=${context.spaceId} AND r."userId"=${context.userId}
-      AND e.request->>'serverId'=${serverId} AND e.result->>'eaccount' LIKE '%@%'
-    ORDER BY e."updatedAt" DESC LIMIT 1
+    SELECT lower(eaccount) AS "email" FROM recruiting_role_campaigns
+    WHERE "spaceId"=${context.spaceId} AND "userId"=${context.userId}
+      AND "mcpServerId"=${serverId} AND eaccount LIKE '%@%'
+    ORDER BY "updatedAt" DESC LIMIT 1
   `);
   if (!last) return null;
   let value: Sender;
@@ -522,9 +586,12 @@ export async function adoptLegacySender(
   const runId = context.runId;
   return prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${JSON.stringify(["sending-identity", context.userId, context.spaceId])}, 0))`;
-    if (await tx.externalEffect.findUnique({ where: { idempotencyKey: key(value.email) } }))
+    if (
+      (await tx.externalEffect.findUnique({ where: { idempotencyKey: key(value.email) } })) ||
+      (await heldElsewhere(tx, value.email, context))
+    )
       return null;
-    await tx.externalEffect.create({
+    const receipt = await tx.externalEffect.create({
       data: {
         spaceId: context.spaceId,
         runId,
@@ -535,6 +602,7 @@ export async function adoptLegacySender(
         result: value as unknown as Prisma.InputJsonValue,
       },
     });
+    await recordSender(tx, receipt, context, serverId, value);
     return value.email;
   });
 }
@@ -561,7 +629,7 @@ export async function ensureSendingIdentity(
   if (input.operation === "read") {
     const pending = await prisma.externalEffect.findMany({
       where: { ...receiptScope(context), status: { in: ["executing", "unknown"] } },
-      select: { id: true, result: true },
+      select: { id: true, status: true, result: true, createdAt: true },
     });
     if (pending.length) {
       const observed = await orderedAccounts(rest);
@@ -569,14 +637,12 @@ export async function ensureSendingIdentity(
         const value = sender(row.result);
         if (
           value &&
+          row.status === "unknown" &&
           observed.some(
             (account) => account.email === value.email && account.displayName === value.displayName,
           )
         )
-          await prisma.externalEffect.updateMany({
-            where: { id: row.id, ...receiptScope(context), status: "unknown" },
-            data: { status: "completed" },
-          });
+          await completeSender(prisma, row, context, serverId, value);
       }
     }
     const current = await confirmedSendingMailboxes(prisma, context);
@@ -603,35 +669,24 @@ export async function ensureSendingIdentity(
       defaultMailbox: await defaultSendingMailbox(prisma, context),
       mailboxLimit: limit,
       selfSetup,
+      // The one route this account's emails go out by, from what is connected.
       ...(current.length
-        ? {
-            next: "This account sends only through its outreach mailbox, never the recruiter's own email.",
-          }
-        : {}),
-      // missingSender asks the executor to tell support once that this account needs a mailbox.
-      ...(!selfSetup && !current.length && !pending.length
-        ? (await ownMailboxSendingAllowed(prisma, context))
-          ? { next: noSelfSetup(true) }
-          : { next: noSelfSetup(false), missingSender: true }
-        : {}),
+        ? { sendsFrom: "outreach_mailbox" }
+        : // missingSender asks the executor to tell support once that this account needs a mailbox.
+          !selfSetup && !pending.length
+          ? (await ownMailboxSendingAllowed(prisma, context))
+            ? { sendsFrom: "own_gmail" }
+            : { sendsFrom: "none", missingSender: true }
+          : {}),
     };
   }
   if (input.operation === "select") {
     const selected = mine.find((row) => row.email === input.email.toLowerCase());
     if (!selected) throw new IsolationError();
-    const confirmation = await requireSenderApproval(prisma, context, serverId, raw);
-    await prisma.externalEffect.upsert({
-      where: { idempotencyKey: `instantly-sender-default:${context.userId}:${context.spaceId}` },
-      create: {
-        spaceId: context.spaceId,
-        runId: context.runId!,
-        kind: "instantly_sender_default",
-        status: "completed",
-        idempotencyKey: `instantly-sender-default:${context.userId}:${context.spaceId}`,
-        request: { serverId, confirmation },
-        result: { email: selected.email },
-      },
-      update: { status: "completed", result: { email: selected.email } },
+    await requireSenderApproval(prisma, context, serverId, raw);
+    await prisma.recruitingSendingMailbox.updateMany({
+      where: { email: selected.email, userId: context.userId, spaceId: context.spaceId },
+      data: { defaultAt: new Date() },
     });
     return { email: selected.email, displayName: selected.displayName, default: true };
   }
@@ -734,6 +789,7 @@ export async function ensureSendingIdentity(
       where: { idempotencyKey: key(email) },
       include: { run: { select: { userId: true, spaceId: true } } },
     });
+    if (!existing && (await heldElsewhere(tx, email, context))) throw new IsolationError();
     if (existing) {
       if (
         existing.run.userId !== context.userId ||
@@ -789,10 +845,7 @@ export async function ensureSendingIdentity(
       await context.reauthorize?.();
       const state = await refreshMailbox(rest, email, value.displayName);
       await context.reauthorize?.();
-      await prisma.externalEffect.update({
-        where: { id: outcome.effect.id },
-        data: { status: "completed" },
-      });
+      await completeSender(prisma, outcome.effect, context, serverId, value);
       return { email, ...state };
     }
     if (accounts.some((row) => row.email === email))
@@ -833,10 +886,7 @@ export async function ensureSendingIdentity(
         "The sending-address setup was not confirmed. Check its saved status before trying again.",
       );
     await context.reauthorize?.();
-    await prisma.externalEffect.update({
-      where: { id: outcome.effect.id },
-      data: { status: "completed" },
-    });
+    await completeSender(prisma, outcome.effect, context, serverId, value);
     return { email, ...(await refreshMailbox(rest, email, value.displayName)) };
   } catch (error) {
     await prisma.externalEffect.updateMany({

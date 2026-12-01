@@ -1,37 +1,33 @@
 import type { BackgroundJobPayloads, JobPublisher } from "@rakazo/adapter-kit";
-import { recruitingAgentRunWaitJob, runContinueJob } from "@rakazo/adapter-kit";
+import { recruitingAgentRunWaitJob } from "@rakazo/adapter-kit";
 import type { RunTrigger } from "@rakazo/contracts";
-import type { PrismaClient } from "@rakazo/db";
-import { RECRUITING_AGENT_RUN_WAIT_NONCE_PREFIX } from "@rakazo/db";
+import type { PrismaClient, ThreadEvents } from "@rakazo/db";
+import { RECRUITING_AGENT_RUN_WAIT_NONCE_PREFIX, submitConversationWakeOnce } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { callPeopleSearchRun, peopleSearchRunEnded } from "./people-search-runs.js";
 import { mcpObject } from "./recruiting-research.js";
 import {
   countdownReportDue,
   finishWorkEstimate,
-  markCountdownReported,
-  minutes,
   readWorkEstimate,
   runningSearchEstimates,
   workEstimateCancelled,
 } from "./work-estimate.js";
 
 /**
- * A people-search agent run can keep working at the provider for hours, longer than any one
- * turn. When a turn ends with the run still going, the agent that started it is woken in the
- * same conversation to collect it, as often as it takes, until the run finishes. Not a new
- * orchestrator: each wake is one ordinary run whose own agent_run call either collects the
- * people (saved to Results as usual) or, still running, schedules the next wake.
+ * A people-search agent run starts and answers at once with its id (people-search-runs.ts), then
+ * keeps working at the provider, often past the turn that started it. This job follows it in code,
+ * as the provider's SDK polls a run until it ends, with no model involved; when the run ends, the
+ * agent that started it hears so once, as a follow-up in its own session (Claude Code background
+ * task plus completion notice; Pi `followUp`), and its agent_run call with the runId collects the
+ * people (saved to Results as usual). No session waits on the search meanwhile, so the
+ * recruiter's messages are read at once and no worker slot is held.
  */
 export { RECRUITING_AGENT_RUN_WAIT_NONCE_PREFIX };
-/** A turn that is still open may collect the run itself, so the first wake waits a minute. */
-export const RECRUITING_AGENT_RUN_WAIT_MS = 60_000;
+/** How often a running search is read at the provider (its guide polls every 4 seconds). */
+export const RECRUITING_AGENT_RUN_POLL_MS = 5_000;
 /** Runs nobody has collected after this long since they started are left alone. */
 const MAX_WAIT_MS = 12 * 60 * 60_000;
-/** A wake waits until the recruiter has not written for this long. */
-const QUIET_MS = 5 * 60_000;
-/** Wakes for one provider answer that may give way to the recruiter before the next is skipped. */
-const MAX_YIELDS = 20;
-const BUSY_STATUSES = ["queued", "leased", "running"];
 const STILL_RUNNING = new Set(["running", "pending", "queued", "in_progress"]);
 
 /** The agent run a wake was started for, read back from its run nonce. */
@@ -52,19 +48,9 @@ export function runningAgentRunId(result: unknown): string | undefined {
     : undefined;
 }
 
-export function recruitingAgentRunWaitPrompt(
-  agentRunId: string,
-  countdown?: { estimateMs: number },
-): string {
+export function recruitingAgentRunEndedPrompt(agentRunId: string, status: string): string {
   // Facts only, like a background-task notification: what to do with it is the skill's.
-  return [
-    `Your people-search agent run ${agentRunId} is still working at the provider. Nobody asked for this message: it is a notice about your own work. agent_run with runId "${agentRunId}" collects it; the people it returns are saved to Results automatically. An empty reply posts nothing.`,
-    countdown
-      ? `The search's estimated ${minutes(countdown.estimateMs)} minutes are up and the recruiter's countdown has started over.`
-      : "",
-  ]
-    .filter(Boolean)
-    .join("\n");
+  return `Your people-search agent run ${agentRunId} has ended at the provider with status ${status}. Nobody asked for this message: it is a notice about your own work.`;
 }
 
 /** A saved provider answer: the executor keeps it whole or under providerResult. */
@@ -75,7 +61,7 @@ function providerResult(saved: unknown): unknown {
 }
 
 /** Whether the bot still belongs to the conversation. */
-async function memberOf(
+export async function memberOf(
   prisma: PrismaClient,
   thread: { botId: string | null; groupId: string | null },
   botId: string,
@@ -89,7 +75,13 @@ async function memberOf(
 }
 
 export async function waitForRecruitingAgentRun(
-  deps: { prisma: PrismaClient; jobs: Pick<JobPublisher, "enqueue"> },
+  deps: {
+    prisma: PrismaClient;
+    jobs: Pick<JobPublisher, "enqueue">;
+    events: Pick<ThreadEvents, "wakeSessions">;
+    /** Reads the run once at the provider. */
+    readRun?: (agentRunId: string) => Promise<unknown>;
+  },
   payload: BackgroundJobPayloads["recruiting_agent_run.wait"],
   now = Date.now(),
 ): Promise<void> {
@@ -108,7 +100,7 @@ export async function waitForRecruitingAgentRun(
     return skipped("not a member");
   }
   // The provider's answers to this conversation's agent_run calls, newest first: the newest
-  // says whether the run is still going.
+  // says whether the agent already collected the run.
   const effects = await deps.prisma.externalEffect.findMany({
     where: {
       spaceId: thread.spaceId,
@@ -133,88 +125,97 @@ export async function waitForRecruitingAgentRun(
     await finishWorkEstimate(deps.prisma, thread.spaceId, payload.agentRunId);
     return skipped("finished");
   }
-  // When the recruiter's countdown runs out, this wake reports progress instead of staying quiet.
-  const estimate = await readWorkEstimate(deps.prisma, thread.spaceId, payload.agentRunId);
-  const due = estimate?.estimateMs ? countdownReportDue(estimate, now) : null;
-  // The recruiter's own conversation comes first: a quiet check-in waits while they are writing.
-  // A run-out countdown is reported anyway; it is what the recruiter is waiting for.
-  const talking =
-    !due &&
-    (await deps.prisma.message.findFirst({
-      where: { threadId: thread.id, role: "user", createdAt: { gte: new Date(now - QUIET_MS) } },
-      select: { id: true },
-    }));
-  if (talking) {
-    await deps.jobs.enqueue(
-      recruitingAgentRunWaitJob(payload, new Date(now + RECRUITING_AGENT_RUN_WAIT_MS)),
+  const readRun =
+    deps.readRun ?? ((agentRunId: string) => callPeopleSearchRun({ runId: agentRunId }));
+  const again = () =>
+    deps.jobs.enqueue(
+      recruitingAgentRunWaitJob(payload, new Date(now + RECRUITING_AGENT_RUN_POLL_MS)),
     );
-    return skipped("recruiter active");
-  }
-  // One wake per provider answer: a wake that ends without asking again is the agent's choice.
-  // A wake that gave way to the recruiter was cancelled before it finished, so it is retried.
-  const answerNonce = `${RECRUITING_AGENT_RUN_WAIT_NONCE_PREFIX}${payload.agentRunId}:${latest.id}`;
-  const runId = await deps.prisma.$transaction(async (tx) => {
-    // The thread row serializes this with other automated starts in the conversation.
-    const locked = await tx.thread.updateMany({
-      where: { id: thread.id, spaceId: thread.spaceId },
-      data: { nextEventSeq: { increment: 0 } },
+  const read = await readRun(payload.agentRunId).catch((error: unknown) => {
+    getLogger().warn("recruiting.agent_run_wait.read_failed", {
+      ...payload,
+      error: error instanceof Error ? error.message : String(error),
     });
-    if (!locked.count) return null;
-    const [earlier, running] = await Promise.all([
-      tx.run.findMany({
-        where: { spaceId: thread.spaceId, clientNonce: { startsWith: answerNonce } },
-        select: { status: true },
-      }),
-      tx.run.findFirst({
-        where: { threadId: thread.id, status: { in: BUSY_STATUSES } },
-        select: { id: true },
-      }),
-    ]);
-    if (earlier.some((run) => run.status !== "cancelled") || earlier.length >= MAX_YIELDS)
-      return null;
-    if (running) return "busy";
-    const clientNonce = earlier.length ? `${answerNonce}:${earlier.length}` : answerNonce;
-    const task = await tx.task.create({
-      data: {
-        spaceId: thread.spaceId,
-        botId: payload.botId,
-        threadId: thread.id,
-        userId: thread.userId,
-        prompt: recruitingAgentRunWaitPrompt(
-          payload.agentRunId,
-          due && estimate?.estimateMs ? { estimateMs: estimate.estimateMs } : undefined,
-        ),
-        status: "queued",
-      },
-    });
-    const run = await tx.run.create({
-      data: {
-        spaceId: thread.spaceId,
-        botId: payload.botId,
-        threadId: thread.id,
-        userId: thread.userId,
-        taskId: task.id,
-        status: "queued",
-        trigger: "recruiting_research" satisfies RunTrigger,
-        clientNonce,
-      },
-    });
-    return run.id;
+    return undefined;
   });
-  if (runId === "busy") {
-    // The open turn may collect the run itself; look again once it ends.
-    await deps.jobs.enqueue(
-      recruitingAgentRunWaitJob(payload, new Date(now + RECRUITING_AGENT_RUN_WAIT_MS)),
-    );
-    return skipped("busy");
+  const body = mcpObject(read);
+  const status = typeof body?.status === "string" ? body.status : undefined;
+  if (!status || body?.id !== payload.agentRunId) {
+    if (read !== undefined)
+      getLogger().warn("recruiting.agent_run_wait.read_refused", { ...payload });
+    await again();
+    return;
   }
-  if (!runId) return skipped("already woken");
-  if (due && estimate) await markCountdownReported(deps.prisma, estimate.id, due);
-  getLogger().info("recruiting.agent_run_wait.woken", { ...payload, runId });
-  // The existing run reconciler recovers a queued run after an enqueue failure.
-  await deps.jobs.enqueue(runContinueJob(runId)).catch(() => {
-    getLogger().warn("recruiting agent run wake deferred to reconciliation");
+  const ended = peopleSearchRunEnded(status);
+  const key = {
+    spaceId: thread.spaceId,
+    userId: thread.userId,
+    threadId: thread.id,
+    botId: payload.botId,
+  };
+  let overdue: { id: string; due: number; deadline: string } | undefined;
+  if (!ended) {
+    await again();
+    // Only a fresh observation of this exact run can justify a progress notice.
+    if (!STILL_RUNNING.has(status)) return;
+    const estimate = await readWorkEstimate(deps.prisma, thread.spaceId, payload.agentRunId);
+    if (!estimate?.estimateMs || estimate.reported) return;
+    const due = countdownReportDue(estimate, now);
+    if (!due) return;
+    overdue = {
+      id: estimate.id,
+      due,
+      deadline: new Date(Date.parse(estimate.startedAt) + estimate.estimateMs).toISOString(),
+    };
+  }
+  const prefix = `${RECRUITING_AGENT_RUN_WAIT_NONCE_PREFIX}${payload.agentRunId}:`;
+  const wakeKey = prefix + (ended ? "ended" : "overdue");
+  const text = overdue
+    ? `The original estimate for your people search ${payload.agentRunId} expired at ${overdue.deadline}. At ${new Date(now).toISOString()} the provider still reported ${status}. No new ETA was supplied. This is a progress observation about your work; a later completion supersedes it.`
+    : recruitingAgentRunEndedPrompt(payload.agentRunId, status);
+  const sessionId = await deps.prisma.$transaction(async (tx) => {
+    if (overdue) {
+      // Serialize the observation with a concurrent completion or card transition.
+      await tx.thread.updateMany({
+        where: { id: thread.id, spaceId: thread.spaceId },
+        data: { nextEventSeq: { increment: 0 } },
+      });
+      if (
+        await tx.sessionInput.findFirst({
+          where: {
+            session: { threadId: thread.id, botId: payload.botId },
+            payload: { path: ["wakeKey"], equals: `${prefix}ended` },
+          },
+          select: { id: true },
+        })
+      )
+        return null;
+      // A parked approval keeps its place. The next poll can report if the search is
+      // still running after the decision; a completed search gets only its final notice.
+      if (
+        await tx.run.findFirst({
+          where: { threadId: thread.id, botId: payload.botId, status: "waiting_input" },
+          select: { id: true },
+        })
+      )
+        return null;
+      const updated = await tx.externalEffect.updateMany({
+        where: { id: overdue.id, status: "running" },
+        data: { result: { reported: overdue.due } },
+      });
+      if (!updated.count) return null;
+    }
+    const submitted = await submitConversationWakeOnce(tx, key, {
+      kind: "followUp",
+      trigger: "recruiting_research" satisfies RunTrigger,
+      payload: { text, internal: true, wakeKey },
+    });
+    return submitted?.sessionId ?? null;
   });
+  if (!sessionId) return skipped("already woken");
+  getLogger().info("recruiting.agent_run_wait.woken", { ...payload, status, sessionId });
+  // The session sweep drives a session whose input was not taken after a lost wake.
+  await deps.events.wakeSessions([sessionId]);
 }
 
 /** Re-arms the follow-up of every search still running, from the reconciler. Idempotent. */

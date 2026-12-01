@@ -19,7 +19,6 @@ vi.mock("@rakazo/db", async (importOriginal) => ({
   ...(await importOriginal<typeof Database>()),
   executeRecruitingRoleMutation: vi.fn(),
   getRecruitingWorkspace: vi.fn(),
-  recruitingResearchSnapshot: vi.fn(),
   saveRecruitingCandidateCsvImport: vi.fn(),
 }));
 
@@ -33,8 +32,6 @@ const context = { actor, runId: "run", sourceMessageId: "human-message" };
 const mutation = {
   threadId: "actual-thread",
   botId: "bot",
-  leaseOwner: "worker",
-  leaseFence: 1,
   effectId: "role-effect",
   effectRequest: {},
 };
@@ -59,8 +56,6 @@ describe("recruiter CSV import", () => {
   };
   const trusted = {
     ...context,
-    leaseOwner: "worker",
-    leaseFence: 1,
     effectId: "import",
     effectRequest: input,
   };
@@ -259,22 +254,11 @@ describe("native recruiting_role", () => {
     };
     const receipt = { status: "saved", changed: true, workspace, source: { id: "verified-human" } };
     vi.mocked(executeRecruitingRoleMutation).mockResolvedValue(receipt as never);
-    const material = {
-      artifacts: { get: vi.fn() },
-      context: {
-        spaceId: actor.spaceId,
-        userId: actor.userId,
-        operationId: "native-role",
-        traceId: "native-role",
-        signal: new AbortController().signal,
-      },
-    } as unknown as Parameters<typeof executeRecruitingRoleTool>[3];
     expect(
       await executeRecruitingRoleTool(
         prisma,
         { ...context, mutation: { ...mutation, effectRequest: input } },
         input,
-        material,
       ),
     ).toEqual(receipt);
     expect(executeRecruitingRoleMutation).toHaveBeenCalledWith(
@@ -282,19 +266,16 @@ describe("native recruiting_role", () => {
       actor,
       { ...mutation, effectRequest: input, runId: "run", sourceMessageId: "human-message" },
       input,
-      material,
     );
   });
 
   it("saves the role again when its save deadlocked with a search saving into it", async () => {
     const input = {
-      operation: "create",
+      operation: "update",
+      roleId: "role",
+      expectedRevision: 1,
       title: "Example engineer",
-      sourceRefs: [],
-      criteria: [],
-      preferences: [],
-      definitionQuestions: [],
-      intent: { basis: "direct", quote: "Create this role" },
+      intent: { basis: "direct", quote: "Call it Example engineer" },
     };
     const receipt = { status: "saved", changed: true, workspace, source: { id: "verified-human" } };
     // A Postgres deadlock as Prisma reports it from a raw query.
@@ -315,8 +296,7 @@ describe("native recruiting_role", () => {
     expect(executeRecruitingRoleMutation).toHaveBeenCalledTimes(2);
   });
 
-  it("creates from semantic input without a model revision while keeping the native provenance guard", async () => {
-    const prisma = {} as PrismaClient;
+  it("refuses a create: a role is saved when its conversation opens", async () => {
     const input = {
       operation: "create",
       title: "Example engineer",
@@ -326,28 +306,14 @@ describe("native recruiting_role", () => {
       definitionQuestions: [],
       intent: { basis: "direct", quote: "Create this role" },
     };
-    const receipt = { status: "saved", changed: true, workspace, source: { id: "verified-human" } };
-    vi.mocked(executeRecruitingRoleMutation).mockResolvedValue(receipt as never);
-    expect(
-      await executeRecruitingRoleTool(
-        prisma,
+    await expect(
+      executeRecruitingRoleTool(
+        {} as PrismaClient,
         { ...context, mutation: { ...mutation, effectRequest: input } },
         input,
       ),
-    ).toEqual(receipt);
-    expect(executeRecruitingRoleMutation).toHaveBeenCalledExactlyOnceWith(
-      prisma,
-      actor,
-      { ...mutation, effectRequest: input, runId: "run", sourceMessageId: "human-message" },
-      input,
-      undefined,
-    );
-    for (const expectedRevision of [0, 1]) {
-      await expect(
-        executeRecruitingRoleTool(prisma, context, { ...input, expectedRevision }),
-      ).rejects.toThrow();
-    }
-    expect(executeRecruitingRoleMutation).toHaveBeenCalledOnce();
+    ).rejects.toThrow();
+    expect(executeRecruitingRoleMutation).not.toHaveBeenCalled();
   });
 
   it("rejects native mutations without a runtime-owned receipt identity", async () => {

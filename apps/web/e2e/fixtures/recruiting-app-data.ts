@@ -122,8 +122,6 @@ export const candidates: RecruitingCandidate[] = people.map((person, index) => (
     effectId: "fixture-effect",
     rowIndex: index,
     artifactRef: { artifactId: "fixture-artifact", sha256: "a".repeat(64) },
-    taskId: "fixture-task",
-    actionId: "fixture-action",
     requestCursor: null,
     outputId: null,
     observedAt: checkedAt,
@@ -839,7 +837,7 @@ export async function mockRecruitingApp(
       ].includes(method)
     )
       value = [];
-    else if (["memory/providerConfig", "voice/status"].includes(method)) value = null;
+    else if (method === "voice/status") value = null;
     else if (method === "messaging/status") value = { enabled: false, providers: [] };
     else if (method === "usage/summary") value = { inputTokens: 0, outputTokens: 0, runs: 0 };
     else if (method === "recruiting/getWorkspace")
@@ -903,8 +901,7 @@ export async function mockRecruitingApp(
         counts: { shortlisted: 1, replied: 1 },
         crmStatus: "ok",
       };
-    else if (method === "recruiting/listResearch")
-      value = { observations: [], tasks: [], actions: [] };
+    else if (method === "recruiting/listResearch") value = { observations: [] };
     else if (method === "recruiting/listFeedback") value = [];
     else if (method === "recruiting/listCandidateSources")
       value = {
@@ -1018,7 +1015,7 @@ export async function mockRecruitingApp(
               {
                 sourceId: "fixture-calendar",
                 sourceRevision: 1,
-                eventTypeId: 42,
+                provider: "google_calendar",
                 availabilityEffectId: "fixture-availability",
                 start: "2026-11-01T05:30:00Z",
                 end: "2026-11-01T06:00:00Z",

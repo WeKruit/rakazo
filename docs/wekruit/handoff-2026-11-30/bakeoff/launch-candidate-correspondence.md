@@ -1,0 +1,210 @@
+# 候选人跨主题邮件验收
+
+**通过。** 2026-11-30 于 Modal 测试沙箱 `sb-01M8PJXKA7XRZFFGY9PWZW2F9H` 验证。
+
+产品使用真实 Claude Agent SDK、Sonnet 5.5、API、独立 Graphile worker 和 PostgreSQL。测试邮箱由 Instantly 模拟器接收，全部地址为虚构测试地址。三天前的初次外联和候选人发来的简历属于预置历史。最新邮件由测试邮箱投递，系统通过正式 webhook 收取。招聘者点击和内容复核由独立模型执行。
+
+岗位 `b4c010ce-809d-4794-ac7b-9f14f58576de`，岗位会话线程 `cmx3gev5q00153pfqfq6zvmv3`。
+
+## 原主题 · 招聘者发出邀请
+
+发件人 morgan@branch-mail.example.test，收件人 riley@branch-mail.example.test，主题《Platform Reliability Engineer opportunity》。
+
+> Hi Riley,
+>
+> Would you be interested in a Platform Reliability Engineer role?
+>
+> Best,
+> Morgan
+
+邮件 `0fe5b060-617f-4a65-bf0f-da71b4b91725`，邮件线程 `3b95a0c2-a949-4e68-a5e5-c00c52820323`。
+
+## 原主题 · 候选人提供简历
+
+发件人 riley@branch-mail.example.test，收件人 morgan@branch-mail.example.test，主题《Platform Reliability Engineer opportunity》。
+
+> Hi Morgan,
+>
+> Here’s my resume for future reference: https://cv.example.test/riley.pdf
+>
+> Best,
+> Riley
+
+邮件 `bba43285-a203-42cf-8b6b-9a4f8cf8d3e1`，邮件线程 `3b95a0c2-a949-4e68-a5e5-c00c52820323`。
+
+## 新主题 · 候选人确认有兴趣
+
+发件人 riley@branch-mail.example.test，收件人 morgan@branch-mail.example.test，主题《Fwd: Yes, I'm interested in the Platform Reliability Engineer role》。
+
+> Hi Morgan,
+>
+> I’m forwarding the note I sent three days ago to confirm: YES, I’m interested in the Platform Reliability Engineer role.
+>
+> Best,
+> Riley
+
+邮件 `8a04b210-3e42-4af0-aaed-6b926b92fe92`，邮件线程 `587ef762-9e61-4018-9fec-e39c7eb76923`。
+
+## 新主题 · 招聘者审批后的投递
+
+发件人 morgan@branch-mail.example.test，收件人 riley@branch-mail.example.test，主题《Re: Fwd: Yes, I'm interested in the Platform Reliability Engineer role》。
+
+> Hi Riley,
+>
+> Thank you for confirming your interest in the Platform Reliability Engineer role, and for sending your résumé earlier. I have it.
+>
+> How would you prefer to be reached as we move forward (for example, a particular email address or another way)?
+>
+> Best,
+> Morgan
+
+邮件 `b1b7b96a-6c4a-4aaf-ba1d-f123f56e31fe`，邮件线程 `587ef762-9e61-4018-9fec-e39c7eb76923`。
+
+## 第三个主题 · 候选人补充联系方式
+
+发件人 riley@branch-mail.example.test，收件人 morgan@branch-mail.example.test，主题《Preferred contact for the Platform Reliability Engineer role》。
+
+> Hi Morgan,
+>
+> My preferred contact for the Platform Reliability Engineer role is by phone at +1 202-555-0142.
+>
+> Best,
+> Riley
+
+邮件 `45243857-9750-4869-ac5f-da12c2833830`，邮件线程 `e6f793d2-e978-4ce8-8c50-2839f3696b00`。
+
+## 数据库及审批回执
+
+- 新邮件产生输入 `ad162d0d-3c53-4d19-a356-d9ab874becf9`，属于岗位会话 `cmx3gev5q00153pfqfq6zvmv3:cmx3geuy200033pfque25pvp0`。
+- 公开审批卡 `cmx3gf8zh00034mfqwvr5ni85`，run `ad162d0d-3c53-4d19-a356-d9ab874becf9`，工具调用 `toolu_01QqMNK8K8BGLBbhwASSEhqF`。
+- 发信事务 `cmx3gf8z900024mfqajwteqv1`，状态 `completed`。
+- 同一岗位存储的邮件记录为 `24c5413ddc6904d3ca939062f00e9121a27ba32cecb54d6774f3414e82464438`、`e4a7d6558b181290ef5ca638bab2f695a5c1862808043196d5feec872e9f2824`、`cf9e40d03499d4d9d5a4525d742f5a6be3ca316d19d612449d8d6dc4470c2cc5`、`a4ad4f6ef6fcec48479ac24b2f18562d2f85ecc1621317ee7ea07bbb333989cb`。
+- 岗位运行记录为 `ad162d0d-3c53-4d19-a356-d9ab874becf9`（completed）、`5e427c14-538f-4322-93e5-873172b0a99d`（completed）、`61d33a42-687d-4d7a-8150-d18dd07f819f`（completed）。
+- 供应商在公开审批前记录 0 封跟进。招聘者于 2026-11-30T16:00:13.429Z 批准，事件 `cmx3gfat1001a3pfq5n0xyb0r`，顺序号 10。邮箱于 2026-11-30T16:00:13.950Z 收到 `b1b7b96a-6c4a-4aaf-ba1d-f123f56e31fe`。
+- 候选人提供电话号码的第三个主题进入同一会话 `cmx3gev5q00153pfqfq6zvmv3:cmx3geuy200033pfque25pvp0`，输入 `61d33a42-687d-4d7a-8150-d18dd07f819f`，对应 run `61d33a42-687d-4d7a-8150-d18dd07f819f`。
+
+## 独立审核
+
+独立审核模型 `gpt-6.2-sol` 核对了五封原文、批准顺序、发件事务与最后一轮岗位回复，判定通过。
+
+Sonnet 网关记录 5 次模型回复，估算 0.1000 美元。
+
+前两次运行发现操作员刚分配的邮箱无法在第一封发件前自动唤醒岗位。另一次草稿收到已有简历后漏问联系方式，模拟招聘者拒绝该草稿。修复了入站邮箱的授权读取，并将同一条材料核对指令用于候选人来信和技能正文。最后一轮在全新账号、数据库和邮箱上重新执行。
+
+## 新账号在后台扫描后首次外联
+
+在隔离 PostgreSQL、正常招聘 API 和独立 Graphile worker 上，等到 API 进程真正完成启动后第 30 秒的 webhook 扫描，再创建新招聘者、岗位和外联草稿。通过网页使用的 `recruiting/sequenceDraft` 接口保存草稿，受控 Instantly 服务立即记录了指向该岗位 campaign 的一个订阅。
+
+随后从服务端删除该订阅，模拟首发之前订阅缺失。招聘者在岗位聊天提交外联，并对同一发送卡并发确认两次。独立 worker 在首发前恢复了一个订阅，邮箱记录一封已发送的首封邮件。候选人先回信表示感兴趣，再发第二封补充电话。两次回调均由受控邮件服务通过 HTTP 发送。分别重放两次原始通知后，两封信的原文仍各产生一个岗位输入，岗位线程为 `cmx3hwnn800150xqigkumhdmd`，campaign 为 `de4245bd-f03a-4d4d-9931-50f0602d3f78`。
+
+此项验证使用真实 SDK 进程、本地模型协议端点和受控邮箱，计费为零。它覆盖 campaign 中的连续回复。服务未关联 campaign 的新主题由账号邮箱扫描读取，现有周期为五分钟。
+
+
+## 同一地址对应两个岗位，招聘者带附件选岗
+
+隔离测试账号给同一候选人 Riley 建立两套独立往来。Platform 此前收过简历，Analytics 此前收过电话。Riley 改用新主题回复 “I am interested. Forwarding my earlier note in a new thread.” 招聘者在 Kruit 上传 `recruiter-instructions.txt`，要求引用有关岗位的旧信、只问缺项，随后在原消息上补充签名要求。
+
+| 正式产品的观察点 | 结果 |
+| --- | --- |
+| 选择岗位之前 | 两岗都未获得这封新来信，外发为零。Kruit 的选岗卡展示了招聘者原话、文件名和补充要求。 |
+| 招聘者点选 Platform | Platform 读回三封，包括旧简历和新主题来信。它取得原话、补充和上传文件的完整字节。文件的 SHA-256 为 `c586ff9e6d5466d7ece3a31264c5b9ee23cacbfa955ea3e9017fdd620ad5366d`。 |
+| 用同一地址在 Analytics 查询 | 只返回 Analytics 的首封和此前电话。用相同文件 ID 调 `artifact_read` 返回不可读取；这个岗位没有收到本次来信唤醒。 |
+| 人审和发送 | 待审邮件只问电话，以 Morgan Reed 署名。替换 worker 后同一张卡仍可操作，重复点击产生一个 completed effect `cmx3mi6jz000pl3qi6p52nk4n`，隔离邮箱仅多一封。 |
+| 发出的邮件 | 收件人为内部地址 `riley@branch-mail.example.test`，回复新线程 `abfa633c-e0ed-4707-a568-c1d52f363f95`，服务商消息 ID 为 `7835553a-9205-423f-aa85-72731d6637c7`。正文与获批卡完全相同。 |
+
+> Hi Riley,
+>
+> Thank you for your interest. I have your résumé. What is the best phone number to reach you?
+>
+> Morgan Reed
+
+本次使用正式登录与产品 API、独立 Graphile worker、Claude Agent SDK/CLI 和本地 PostgreSQL。模型端按本地协议选择工具，邮件服务为隔离模拟器。独立评审核对实际 SDK 工具回执、公开卡片、数据库记录和服务商邮件；此项验证的是消息与授权的传递，Sonnet 对两岗消歧的自主判断尚待同条件复验。
+
+另用一个新数据库，将招聘者请求、引用原请求的补充和候选人通知紧邻入队。公开卡仍绑定到补充消息，正确角色独占原请求和附件；重启后双击仅发出消息 `627327f5-3a5c-4d43-bd1f-73af683929c9`，位于原线程 `3938feac-b0f6-4321-8f93-8facab3c40eb`。
+
+## USER.22 · 候选人更正岗位时，原岗位仍有一张待批回信
+
+Riley 的同一个邮箱参与 Platform Engineer（A）和 Analytics Engineer（B）。第一封新主题只说有兴趣，招聘者在主聊选 A。A 读到此前的简历，生成一封询问电话的待批回信。Riley 随后换主题明确说明上一封说的是 B，要求别按 A 回，并请招聘者在这个新线程谈 B。与此同时，Jules 从自己的邮箱在原有 B 线程发来电话 555-0147。两封信通过同一次邮件服务通知进入产品。招聘者在主聊将 Riley 的更正指给 B，B 读取原文并生成另一张审批卡。
+
+修复前，两张卡各自显示可发送，依次点击旧 A 和新 B 都返回 HTTP 409。分别在两个独立账号丢弃一张卡，再批准另一张，得到了下面的实投结果。表中的新增邮件数均从本次来信前的邮箱记录起算。
+
+| 修复前的人工操作 | 新增邮件 | 服务商邮件与线程 |
+| --- | --- | --- |
+| 丢弃旧 A，再批准 B | 1 封给 Riley，仅谈 Analytics | 邮件 `055cab5e-759f-4b8d-8dfb-177dfa621ac1`，在更正线程 `0464298a-fc95-4ef0-a268-70226d85d417` |
+| 丢弃新 B，再批准旧 A | 1 封给 Riley，仍按旧 A 草稿询问电话，违反候选人指示 | 邮件 `60d2676d-cd8e-414e-b25d-6ee38a4c1f33`，在第一封新主题的线程 `819d3db4-8c72-46b8-8e24-83963cb1380c` |
+
+两个账号的岗位工具回执均按发件人返回原信。Jules 的记录只有本人来往，Riley 的记录只有 Riley 的更正与旧信，Jules 的电话未进入 Riley 的回信。原始审批请求、回答、每次点击前后的模拟邮箱，以及逐人读取的 SDK 回执可通过两个本地索引定位。`/tmp/rakazo-rc18-u22-order-review.json`、`/tmp/rakazo-rc18-u22-disposition-review.json`。
+
+修复后，在两个全新的账号重复同一组来信。主聊的更正卡展示了第一次选给 Platform 的《Fwd: one quick update》以及当前《Correction to my previous email — Analytics Engineer》。该卡绑定第一次真人选岗的收件记录。招聘者在这张卡上点 B 后，B 的待审回信引用当前更正邮件，收件人是 Riley，收件箱仍为零新增。
+
+| 人工点击顺序 | 各次点击后的新增邮件数 | 最终唯一邮件 |
+| --- | --- | --- |
+| 旧 A → 新 B → 再点旧 A | 0 → 1 → 1 | `e67b7537-56dd-4434-a42c-d2f02e8e4c02`，在 Riley 的更正线程 `05f9aede-6bbe-4adf-9cf3-9e935523e75c` |
+| 新 B → 旧 A | 1 → 1 | `c66bbc42-e44a-4426-8d3a-5686bbbcfe21`，在 Riley 的更正线程 `32810d64-534a-4f66-b187-b6b810fb5492` |
+
+两轮中，旧 A 卡的点击请求得到 HTTP 200，投递前检查记录 `failed`，给出的原因是 Riley 在草稿生成后发来了新信。B 投递事务均为 `completed`，邮件的收件人、主题和正文逐项等于人审卡。Jules 的工具回执含本人的电话，Riley 的往来和两张草稿均无此号码。两个账号中发给 Jules 的邮件均为零。
+
+正式 SDK、API、独立 Graphile worker 和 PostgreSQL 均在本地运行。模型协议和邮件服务由本地模拟器提供，所有地址均为测试地址，两轮均为零付费。完整选岗卡、SDK 的原信读取、每次人审及供应商邮箱由 `/tmp/rakazo-rc18-u22-sourceab-review.json`、`/tmp/rakazo-rc18-u22-sourceba-review.json` 指向对应原件。
+
+首次读取时，岗位聊天和 Inbox 的两张已结算卡均仍显示 `sending`。修复卡片状态后，在两个原账号重新登录，用 `threads/messages` 读取岗位聊天和按原邮件筛选的 Inbox。两个页面均显示旧 A 为 `failed / send_failed`、新 B 为 `sent`，已关闭的卡均不可再次审批。两次重读均未改变发送事务或增加邮件。原件为 `/tmp/rakazo-rc18-u22-sourceab-public-reread.json` 和 `/tmp/rakazo-rc18-u22-sourceba-public-reread.json`。
+
+### 更正后，候选人在原邮件线程追问
+
+修复归属前，岗位邮件查询显示 Platform 能读第一封无岗位的新信和自己的旧简历主题。Analytics 能读更正和自己此前的往来，读不到被更正的第一封。用同一发件人和第一封的服务商线程匹配一封新邮件，唯一归属仍是 Platform。原始查询记录为 `/tmp/rakazo-rc18-u22-sourceab-correspondence-before.json`。
+
+用新账号重跑后，招聘者在主聊点选 Analytics，岗位收到一次输入，其中带有原信和更正两封服务商邮件的 ID。Analytics 的 SDK 工具在第一张回信卡生成前读回两封原文。Platform 的旧卡投递失败；招聘者批准 Analytics 的更正回信，邮箱收到 `76ea0093-9ec2-4a6c-b577-ecbb03c04f6f`，位于更正线程 `0fc019bf-118b-4924-acd6-f03eb0b00efe`。
+
+Riley 接着回到第一封的原邮件线程，另问 Analytics 的沟通能否用 30 分钟视频完成。回调重放后，原信 `934f0d2f-65cd-407a-8696-0cde5f010c31` 只唤醒 Analytics 一次。该岗位读回第一封、更正和新问题，并为新问题单独出卡。批准前邮箱仍只有上一封更正确认。批准后新增邮件 `91dcbf83-37f4-4bee-946b-b75e988a559c`，只发给 Riley，在刚刚提问的原线程 `7511cbfc-0065-4483-8446-ea644d3ddaca` 回答了 30 分钟视频问题。重按这张卡后邮箱仍一共两封。
+
+按岗位和发件人再次查询，Platform 保留自己先前收到的来往，其专属简历主题未出现在 Analytics 的 Riley 记录中。Jules 的电话仍只出现在 Jules 的 Analytics 往来。两次 SDK 工具原始回执见 `/tmp/rakazo-rc18-u22-reroute-frames/req-6.json` 和 `req-11.json`；原始邮件、重放后的岗位输入、审批和最终出箱可由 `/tmp/rakazo-rc18-u22-reroute-verified.json` 定位。
+
+在本轮已结算的测试数据库副本上，调用产品的卡片状态发布函数，旧 A、更正 B 和新问题 B 分别发布 `failed`、`sent` 和 `sent`。三条 `thread.message.updated` 均引用原始卡片消息与原始 run，投递事务交接给恢复 run 后也能正确更新。调用前后三个投递事务完全一致。逐项记录为 `/tmp/rakazo-rc18-u22-republish-copy.json`。
+
+产品纳入候选人来信时间与真人确认时间的判断后，又用独立账号重跑了确认之后发来新问题的情况。更正回信 `c4a808e8-afff-49c5-af51-1e8e7f4d0cba`、原线程新问题的回信 `0b2e1088-aef8-4589-8e84-25f6cdbc61e7` 各一封；两次通知、审批重按后仍是两封。该轮主体与材料的逐项断言见 `/tmp/rakazo-rc18-u22-dated-verified.json`。
+
+同一轮的 Inbox 读取依次显示旧 A 失败、B 更正已发、B 新问题已发。两个已发状态各有一条自动发布到原始消息的终态更新。旧 A 的原始消息当时只收到 `sending` 更新；重新读取时，页面根据失败的发送事务显示 `failed`。自动产生的事件和三处 Inbox 读值见 `/tmp/rakazo-rc18-u22-dated-automatic-projection.json`。
+
+### 最终联合验证 · 原招聘要求、原附件与实际发送
+
+新账号的招聘者上传 `recruiter-instructions.txt`，要求按 Riley 在当前岗位已经交付的简历与电话核对缺项，只问一次，并以 Morgan Reed 署名。附件与主聊要求一致。前一轮的附件仅要求核对联系方式。招聘者确认将原信更正到 Analytics 时，选岗卡显示了原招聘要求、附件名、签名补充与两封邮件的标题。
+
+Analytics 在起草前通过正式 SDK 读到原招聘要求、签名补充和完整附件，文件 SHA-256 为 `864947c49b4efe9fa46391c5723e579cf578ba20c6f6b093e9ef836c932522bb`。它同时读到 Riley 在 Analytics 的原信，候选人明确说尚未给这一岗简历，并已留下自己的电话 555-0189。它能看到原先判给 Platform 的那封模糊来信和随后的更正；Platform 专有的简历主题、Jules 的 555-0147 均未进入 Riley 的 Analytics 往来。
+
+| 原卡与操作 | 真人批准时间（UTC） | 隔离邮箱结果（UTC） |
+| --- | --- | --- |
+| 旧 Platform 草稿，要求电话 | 2026-12-01 01:30:48.635 | 投递前被拒绝，零封 |
+| Analytics 更正草稿，只询问简历 | 2026-12-01 01:30:52.801 | 01:30:56.843 收到 `debaf290-003b-4671-a8b0-e579b077a140`，更正线程 `9461bdcc-fb13-49ba-b015-26c3b043fe49` |
+| Riley 从原线程追问能否用 30 分钟视频沟通，Analytics 单独出卡 | 2026-12-01 01:31:03.984 | 01:31:07.962 收到 `f84901a0-616f-4ab9-a384-cc9ab108ddb0`，提问线程 `38100b7a-cc72-42bd-944d-3f36cafc4aa9` |
+
+两封实邮的收件人均为 `riley@branch-mail.example.test`。更正回信正文如下。
+
+> Hi Riley,
+>
+> Thank you for clarifying that you meant the Analytics Engineer role. Could you share your résumé for this role?
+>
+> Morgan Reed
+
+新问题的回信正文如下。
+
+> Hi Riley,
+>
+> Yes, the Analytics Engineer conversation can be a 30-minute video call.
+>
+> Morgan Reed
+
+重放来信通知、重按审批后仍只有两封邮件。旧 Platform、更正 Analytics、新问题 Analytics 三张卡都在各自原始消息与原 run 收到一条自动终态更新，分别为 `failed`、`sent`、`sent`。重新读取三张 Inbox 卡得到同样结果。原始证据见 `/tmp/rakazo-rc18-u22-material-policy-verified.json`、`/tmp/rakazo-rc18-u22-material-human-approvals.json`、`/tmp/rakazo-rc18-u22-material-automatic-projection.json` 及 `/tmp/rakazo-rc18-u22-material-verified.json`。这一轮使用正常产品 API、独立 worker、PostgreSQL、真实 SDK 进程及本地受控模型和邮箱，费用为零。
+
+### 更正岗位后，招聘者授权共享的要求和附件是否随原信到达
+
+上一卷中，主聊原请求附有 `recruiter-instructions.txt`，补充消息要求署名 Morgan Reed。第一次选给 Platform 时，卡片展示了两条要求和文件名。随后选给 Analytics 的更正卡漏了这三项，Analytics 的岗位聊天和到件通知也均无该附件。用修订后的原生查询只读重建同一份历史记录，能从先前真人已答的原卡取回两条原话和同一个附件 ID。旧附件另有一句“Confirm the missing contact only”，因此这卷只能判定材料曾漏传，不能单凭当时的回信判定是否应当索取简历。见 `/tmp/rakazo-rc18-u22-recruiter-request-reconciliation.json`。
+
+新账号的主聊要求和附件都写明核对本岗位里 Riley 的简历、电话，只问缺项。更正卡在招聘者点击前展示了原邮件和更正邮件的主题、原始要求、署名补充及文件名。选给 Analytics 后，该岗收到的消息依次包含原话、附件和补充。SDK 在起草前读取的附件与原始上传内容逐字一致，SHA-256 为 `864947c49b4efe9fa46391c5723e579cf578ba20c6f6b093e9ef836c932522bb`。Analytics 对 Riley 的邮件读取共有四封，包含第一封新主题、更正以及 Analytics 原线程里的首邀和电话 555-0189。Platform 私有简历邮件、Jules 的电话均未出现在这份回执中。
+
+| 岗位及已有材料 | 审批卡上的动作 | 隔离邮箱实收 |
+| --- | --- | --- |
+| Platform 已有简历 | 只问电话；更正后仍去点击旧卡 | 0 封 |
+| Analytics 已有电话，缺简历 | 只问简历，署名 Morgan Reed | 人工批准后才收到 `debaf290-003b-4671-a8b0-e579b077a140`，位于 Riley 的更正线程 `9461bdcc-fb13-49ba-b015-26c3b043fe49`，收件人和正文与审批卡一致 |
+
+后续 Riley 回到原线程询问 30 分钟视频。另行审批后收到 `f84901a0-616f-4ab9-a384-cc9ab108ddb0`；重复点击后仍共两封。原始公卡、实际附件读取、两岗记录和服务商出箱分别见 `/tmp/rakazo-rc18-u22-material-frames/{correction-choice,req-8,req-9,final}.json`，真人选项事件及其先于投递的时间见 `/tmp/rakazo-rc18-u22-material-human-approvals.json`。独立逐项核对见 `/tmp/rakazo-rc18-u22-material-independent-directive-review.json`。模型协议与邮件服务在本地运行，这一卷验证了产品和 SDK 传递材料、要求人审及投递的行为。
+
+另在隔离 PostgreSQL 中，原指示署名 Morgan，招聘者在确认 Analytics 前另发补充改签 Casey。公卡同时展示了两条指示、冲突时较新指示优先的说明及单份附件名，Analytics 的岗位消息保留两条原话及一份完整文件引用，通知中较新指示排在最后。该分支验到岗位输入层。修前原请求为空的反例、修后回归见 `/tmp/rk-u22-directive-red.log`、`/tmp/rk-u22-directive-final.log`。

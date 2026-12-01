@@ -53,9 +53,26 @@ const GOLDEN_BY_VERSION: Record<number, string> = {
   19: "c6e572a87498808a1b0ef672441c29019e8ec7c7709093945e56d0a828eb0401",
   // 20: optional recruiterWords on bot_message_received (the words a role request hands over).
   20: "fa320ad45ca8b85a2b59a1d312749024bf16dfebcc16706647d6c5737f9ebaa5",
+  // 21: optional newRole on user text blocks (sent with the New role form).
+  21: "6a7e85109092733955e67a35e57fa2a6a6ecb52ad6c4385d1a5fd2fa2d320779",
+  // 22: optional original SDK tool-call ID and candidate inbox ID on saved question cards.
+  22: "237b3334e6fc4264610a70f3943439086087746366f4c0b4efe00c4fee484a95",
+  // 23: a recruiter can identify the earlier candidate email whose role assignment changed.
+  23: "2d67b611c077761f5342cb762275cf5418f1113927585adc8864c8df60f91d27",
 };
 
 const OLD_ROWS: unknown[] = [
+  {
+    kind: "ask",
+    text: "Which role is this email about?",
+    candidateMailInboxId: "original-inbox",
+    actions: [
+      { id: "platform", label: "Platform Engineer" },
+      { id: "analytics", label: "Analytics Engineer" },
+    ],
+    status: "answered",
+    answer: "analytics",
+  },
   { kind: "text", text: "Found ten people for the role." },
   { kind: "handoff", fromBotId: "bot-a", toBotId: "bot-b", text: "Find ten people." },
   { kind: "handoff", fromBotId: "bot-a", toBotId: "bot-b", text: "Next stage.", hop: 2 },

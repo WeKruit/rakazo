@@ -1,0 +1,294 @@
+import type { PrismaClient } from "@rakazo/db";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { InstantlyEmulator } from "./instantly-emulator.js";
+import {
+  INSTANTLY_PUSH_PATH,
+  instantlyPushToken,
+  isInstantlyPush,
+  receiveGmailPush,
+  receiveInstantlyPush,
+  syncInstantlyReplyWebhooks,
+  watchGmailMailboxes,
+} from "./mail-push.js";
+
+const API_URL = "https://deploy.example.test";
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe("Instantly reply push", () => {
+  it("keeps one webhook per own campaign, and only that campaign's replies are delivered", async () => {
+    const mail = new InstantlyEmulator([{ email: "me@mail.test" }], () => new Date(), true);
+    const fetch = (url: URL, init: RequestInit) => mail.fetch(url, init);
+    const json = (path: string, body: unknown, method = "POST") =>
+      mail
+        .fetch(new URL(`https://api.instantly.ai/api/v2${path}`), {
+          method,
+          body: JSON.stringify(body),
+        })
+        .then((response) => response.json() as Promise<Record<string, unknown>>);
+    const campaign = async (lead: string) => {
+      const made = await json("/campaigns", {
+        name: lead,
+        email_list: ["me@mail.test"],
+        sequences: [{ steps: [{ variants: [{ subject: "Data role", body: "Hi" }] }] }],
+      });
+      await json("/leads/add", { campaign_id: made.id, leads: [{ email: lead }] });
+      await json(`/campaigns/${made.id}/activate`, {});
+      return String(made.id);
+    };
+    const ours = await campaign("ada@x.test");
+    const theirs = await campaign("bo@x.test");
+    // Another deployment's webhook in the shared workspace stays.
+    await json("/webhooks", {
+      target_hook_url: "https://other.test/hook",
+      event_type: "reply_received",
+    });
+    const sync = (campaignIds: string[]) =>
+      syncInstantlyReplyWebhooks({ fetch, apiKey: "key-1", apiUrl: API_URL, campaignIds });
+    expect(await sync([ours])).toEqual({ added: 1, removed: 0 });
+    expect(await sync([ours])).toEqual({ added: 0, removed: 0 });
+
+    const delivered: { url: string; init: RequestInit }[] = [];
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      if (url.startsWith(API_URL)) delivered.push({ url, init });
+      return new Response(null, { status: 200 });
+    });
+    for (const sent of mail.outbox())
+      mail.receive({ replyTo: String(sent.id), text: "Interested" });
+    expect(delivered).toHaveLength(1);
+    expect(delivered[0]!.url).toBe(`${API_URL}${INSTANTLY_PUSH_PATH}`);
+    const headers = delivered[0]!.init.headers as Record<string, string>;
+    expect(isInstantlyPush(headers.authorization, "key-1")).toBe(true);
+    expect(isInstantlyPush(headers.authorization, "another-key")).toBe(false);
+    expect(JSON.parse(String(delivered[0]!.init.body))).toMatchObject({
+      event_type: "reply_received",
+      campaign_id: ours,
+      lead_email: "ada@x.test",
+    });
+    expect(theirs).not.toBe(ours);
+
+    // A campaign no longer read loses its webhook; the other deployment's is untouched.
+    expect(await sync([])).toEqual({ added: 0, removed: 1 });
+    const left = await json("/webhooks", undefined, "GET");
+    expect(left.items).toMatchObject([{ target_hook_url: "https://other.test/hook" }]);
+  });
+
+  it("registers a newly bound campaign without touching other roles, then reconciles all campaigns", async () => {
+    const mail = new InstantlyEmulator([]);
+    const fetch = (url: URL, init: RequestInit) => mail.fetch(url, init);
+    const sync = (campaignIds: string[], retainUnlisted = false) =>
+      syncInstantlyReplyWebhooks({
+        fetch,
+        apiKey: "key",
+        apiUrl: API_URL,
+        campaignIds,
+        retainUnlisted,
+      });
+    expect(await sync(["previous"])).toEqual({ added: 1, removed: 0 });
+    expect(await sync(["new"], true)).toEqual({ added: 1, removed: 0 });
+    expect(await sync(["new"], true)).toEqual({ added: 0, removed: 0 });
+    expect(await sync(["previous", "new"])).toEqual({ added: 0, removed: 0 });
+    expect(await sync(["new"])).toEqual({ added: 0, removed: 1 });
+  });
+
+  it("says when the service refuses webhooks instead of reporting them set up", async () => {
+    const fetch = async () => new Response("{}", { status: 402 });
+    expect(
+      await syncInstantlyReplyWebhooks({ fetch, apiKey: "k", apiUrl: API_URL, campaignIds: ["c"] }),
+    ).toEqual({ refused: 402 });
+  });
+
+  it("refuses a delivery without this deployment's bearer", () => {
+    expect(isInstantlyPush(undefined, "key-1")).toBe(false);
+    expect(isInstantlyPush(`Bearer ${instantlyPushToken("key-2")}`, "key-1")).toBe(false);
+  });
+
+  it("starts the check-in of the role whose campaign got the reply, and only that", async () => {
+    const prisma = {
+      recruitingRoleCampaign: { findMany: vi.fn(async () => [{ roleId: "role-1" }]) },
+      // A one-off campaign from before every email belonged to a role.
+      externalEffect: {
+        findMany: vi.fn(async () => [{ run: { threadId: "one-off-thread" } }]),
+      },
+      recruitingRole: {
+        findMany: vi.fn(async () => [{ sourceThreadId: "role-thread" }]),
+      },
+    } as unknown as PrismaClient;
+    const jobs = { enqueue: vi.fn(async (_job: { payload: unknown }) => undefined) };
+    expect(
+      await receiveInstantlyPush(
+        { prisma, jobs },
+        { event_type: "reply_received", campaign_id: "c-1" },
+      ),
+    ).toBe(2);
+    expect(jobs.enqueue.mock.calls.map(([job]) => job.payload)).toEqual([
+      { threadId: "one-off-thread" },
+      { threadId: "role-thread" },
+    ]);
+    expect(
+      await receiveInstantlyPush(
+        { prisma, jobs },
+        { event_type: "email_sent", campaign_id: "c-1" },
+      ),
+    ).toBe(0);
+    expect(jobs.enqueue).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("Gmail reply push", () => {
+  const servers = [
+    { id: "s1", spaceId: "sp", userId: "u1", endpoint: "e", secretId: null, revision: 1 },
+    { id: "s2", spaceId: "sp", userId: "u2", endpoint: "e", secretId: null, revision: 1 },
+  ];
+
+  it("watches each connected mailbox and keeps whose address it is", async () => {
+    const prisma = {
+      mcpServer: { findMany: vi.fn(async () => servers) },
+    } as unknown as PrismaClient;
+    const watched: unknown[] = [];
+    const fetch = async (url: URL, init: RequestInit) => {
+      const user = (init.headers as Record<string, string>).authorization === "Bearer t1" ? 1 : 2;
+      if (url.pathname.endsWith("/profile"))
+        return Response.json({ emailAddress: `Recruiter${user}@Agency.test` });
+      watched.push(JSON.parse(String(init.body)));
+      return user === 1 ? Response.json({ historyId: "100" }) : new Response("{}", { status: 403 });
+    };
+    const mailboxes = await watchGmailMailboxes({
+      prisma,
+      fetch,
+      topic: "projects/p/topics/replies",
+      token: async (server) => (server.id === "s1" ? "t1" : "t2"),
+    });
+    expect(watched).toEqual([
+      { topicName: "projects/p/topics/replies", labelIds: ["INBOX"] },
+      { topicName: "projects/p/topics/replies", labelIds: ["INBOX"] },
+    ]);
+    // The second mailbox refused the watch: its notices would never come, so it is not kept.
+    // The watch's historyId is where the next notice's changes are read from.
+    expect([...mailboxes]).toEqual([
+      ["recruiter1@agency.test", [{ id: "s1", spaceId: "sp", userId: "u1", historyId: "100" }]],
+    ]);
+  });
+
+  it("offers the check-ins of the recruiter whose mailbox Gmail named, and nobody else's", async () => {
+    const threads = vi.fn(async (_query: { where: Record<string, unknown> }) => [
+      { id: "thread-1", activeRecruitingRole: null },
+    ]);
+    const prisma = {
+      externalEffect: { findMany: vi.fn(async () => []) },
+      recruitingRoleCampaign: { findMany: vi.fn(async () => []) },
+      mcpServer: { findMany: vi.fn(async () => []) },
+      thread: { findMany: threads },
+    } as unknown as PrismaClient;
+    const jobs = { enqueue: vi.fn(async (_job: { payload: unknown }) => undefined) };
+    const mailboxes = new Map([["me@agency.test", [{ id: "s1", spaceId: "sp", userId: "u1" }]]]);
+    const notice = (emailAddress: string) => ({
+      message: {
+        data: Buffer.from(JSON.stringify({ emailAddress, historyId: "9" })).toString("base64url"),
+      },
+    });
+    expect(await receiveGmailPush({ prisma, jobs }, mailboxes, notice("someone@else.test"))).toBe(
+      0,
+    );
+    expect(threads).not.toHaveBeenCalled();
+    expect(await receiveGmailPush({ prisma, jobs }, mailboxes, notice("Me@agency.test"))).toBe(1);
+    expect(threads.mock.calls.at(-1)![0].where.AND).toEqual([
+      { OR: [{ spaceId: "sp", userId: "u1" }] },
+    ]);
+    expect(jobs.enqueue.mock.calls.map(([job]) => job.payload)).toEqual([{ threadId: "thread-1" }]);
+  });
+
+  it("reads only the Gmail threads that changed since the last notice and checks the conversations that emailed in them", async () => {
+    const sentIn = (threadId: string, conversation: string) => ({
+      request: [
+        "__rakazoCatalogTool",
+        "direct",
+        {
+          route: {
+            connectorId: "mcp",
+            resourceId: "s1",
+            resourceRevision: 1,
+            toolName: "send_message",
+          },
+          args: {},
+        },
+      ],
+      result: {
+        structuredContent: { sent: true, to: "p@x.test", messageId: `m-${threadId}`, threadId },
+      },
+      run: { threadId: conversation },
+    });
+    const sweep = vi.fn(async (_query: unknown) => []);
+    const prisma = {
+      externalEffect: {
+        findMany: vi.fn(async () => [sentIn("t-1", "conv-1"), sentIn("t-2", "conv-2")]),
+      },
+      mcpServer: { findMany: vi.fn(async () => [{ id: "s1" }]) },
+      recruitingRoleCampaign: { findMany: vi.fn(async () => []) },
+      thread: { findMany: sweep },
+    } as unknown as PrismaClient;
+    const jobs = { enqueue: vi.fn(async (_job: { payload: unknown }) => undefined) };
+    const owner = { id: "s1", spaceId: "sp", userId: "u1", historyId: "100" };
+    const mailboxes = new Map([["me@agency.test", [owner]]]);
+    const asked: string[] = [];
+    const fetch = async (url: URL) => {
+      asked.push(`${url.pathname}?${url.searchParams}`);
+      return Response.json({
+        history: [{ messagesAdded: [{ message: { id: "r1", threadId: "t-2" } }] }],
+        historyId: "120",
+      });
+    };
+    const notice = {
+      message: {
+        data: Buffer.from(
+          JSON.stringify({ emailAddress: "me@agency.test", historyId: "120" }),
+        ).toString("base64url"),
+      },
+    };
+    const deps = { prisma, jobs, fetch, token: async () => "t1" };
+    expect(await receiveGmailPush(deps, mailboxes, notice)).toBe(1);
+    expect(asked).toEqual([
+      "/gmail/v1/users/me/history?startHistoryId=100&historyTypes=messageAdded",
+    ]);
+    expect(jobs.enqueue.mock.calls.map(([job]) => job.payload)).toEqual([{ threadId: "conv-2" }]);
+    expect(sweep).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          groupId: { startsWith: "recruiting-global-" },
+          OR: [{ spaceId: "sp", userId: "u1" }],
+        }),
+      }),
+    );
+    // The next notice reads from where this one ended.
+    expect(owner.historyId).toBe("120");
+  });
+
+  it("checks all of the recruiter's conversations when the changes cannot be read", async () => {
+    const threads = vi.fn(async (_query: unknown) => [
+      { id: "thread-1", activeRecruitingRole: null },
+    ]);
+    const prisma = {
+      externalEffect: { findMany: vi.fn(async () => []) },
+      recruitingRoleCampaign: { findMany: vi.fn(async () => []) },
+      mcpServer: { findMany: vi.fn(async () => []) },
+      thread: { findMany: threads },
+    } as unknown as PrismaClient;
+    const jobs = { enqueue: vi.fn(async (_job: { payload: unknown }) => undefined) };
+    const owner = { id: "s1", spaceId: "sp", userId: "u1", historyId: "1" };
+    const mailboxes = new Map([["me@agency.test", [owner]]]);
+    // Gmail answers 404 when the start is older than the history it keeps.
+    const fetch = async () => new Response("{}", { status: 404 });
+    const notice = {
+      message: {
+        data: Buffer.from(
+          JSON.stringify({ emailAddress: "me@agency.test", historyId: "120" }),
+        ).toString("base64url"),
+      },
+    };
+    expect(
+      await receiveGmailPush({ prisma, jobs, fetch, token: async () => "t1" }, mailboxes, notice),
+    ).toBe(1);
+    expect(threads).toHaveBeenCalled();
+    expect(owner.historyId).toBe("120");
+  });
+});

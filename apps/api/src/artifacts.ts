@@ -154,13 +154,10 @@ function internalRecruitingFamily() {
         EXISTS (
           SELECT 1 FROM "events" event
           WHERE event."runId" = internal."runId"
-            AND event.type IN ('recruiting.context.adopted', 'recruiting.material.read', 'recruiting.read', 'recruiting.candidates.saved')
+            AND event.type IN ('recruiting.material.read', 'recruiting.read', 'recruiting.candidates.saved')
             AND event."spaceId" = internal."spaceId" AND event."botId" = internal."botId"
             AND (
-              (event.type = 'recruiting.context.adopted'
-                AND event.payload->'contextArtifact'->>'artifactId' = internal.id
-                AND event.payload->'contextArtifact'->>'sha256' = internal.hash)
-              OR (event.type = 'recruiting.material.read' AND event.payload->>'reader' = 'web_fetch'
+              (event.type = 'recruiting.material.read' AND event.payload->>'reader' = 'web_fetch'
                 AND event.payload->'artifact'->>'artifactId' = internal.id
                 AND event.payload->'artifact'->>'sha256' = internal.hash)
               OR (event.type IN ('recruiting.read', 'recruiting.candidates.saved')
@@ -168,12 +165,6 @@ function internalRecruitingFamily() {
                 AND event.payload->'outputArtifact'->>'artifactId' = internal.id
                 AND event.payload->'outputArtifact'->>'sha256' = internal.hash)
             )
-        ) OR EXISTS (
-          SELECT 1 FROM "recruiting_research_actions" action
-          WHERE (action."contextArtifactId" = internal.id AND action."contextArtifactHash" = internal.hash)
-            OR (action."requestArtifactId" = internal.id AND action."requestArtifactHash" = internal.hash)
-            OR (action."receiptArtifactId" = internal.id AND action."receiptArtifactHash" = internal.hash)
-            OR action."outputArtifacts" @> jsonb_build_array(jsonb_build_object('artifactId', internal.id, 'sha256', internal.hash))
         ) OR EXISTS (
           SELECT 1 FROM "recruiting_candidate_pages" page
           WHERE page."artifactId" = internal.id AND page."artifactHash" = internal.hash

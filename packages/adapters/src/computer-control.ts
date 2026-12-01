@@ -2,13 +2,14 @@ import {
   type AdapterContext,
   computerControlExpireJob,
   type JobPublisher,
-  runContinueJob,
   type SandboxProvider,
 } from "@rakazo/adapter-kit";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
+import { submitConversationWakeOnce, wakeSessions } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { toComputerRef } from "./computer-support.js";
 import { isSandboxGoneError } from "./e2b-sandbox.js";
+import { takeoverCheckpointOf, takeoverResumeFromRelease } from "./takeover-resume.js";
 
 export const DEFAULT_TAKEOVER_LEASE_MS = 15 * 60 * 1000;
 
@@ -62,16 +63,67 @@ export function scheduleComputerControlExpiry(
   return jobs.enqueue(computerControlExpireJob(computerId, leaseId, expiresAt));
 }
 
+/** The person handed the computer back: one input into the session of the bot that asked. */
 export async function enqueueTakeoverContinuation(
-  jobs: JobPublisher,
+  deps: {
+    prisma: PrismaClient;
+    jobs: Pick<JobPublisher, "enqueue">;
+    events?: Partial<Pick<ThreadEvents, "wakeSessions">>;
+  },
   runId: string | null,
 ): Promise<void> {
   if (!runId) return;
   try {
-    await jobs.enqueue(runContinueJob(runId));
+    const sessionId = await deps.prisma.$transaction(async (tx) => {
+      const run = await tx.run.findUnique({
+        where: { id: runId },
+        select: {
+          spaceId: true,
+          userId: true,
+          threadId: true,
+          botId: true,
+          trigger: true,
+          checkpoint: true,
+        },
+      });
+      if (!run) return null;
+      // The release stamped how the takeover ended; that outcome is the request_takeover
+      // call's result (session-host.ts `cardAnswerPrompt`), like a card's answer. The run it
+      // starts completes the handed-back one (run-projection.ts).
+      const outcome = takeoverResumeFromRelease(
+        takeoverCheckpointOf(run.checkpoint) === "takeover-skipped" ? "skipped" : "done",
+      );
+      const result = {
+        takeover: outcome.checkpoint === "takeover-skipped" ? "skipped" : "done",
+        outcome: outcome.promptNote,
+      };
+      const key = {
+        spaceId: run.spaceId,
+        userId: run.userId,
+        threadId: run.threadId,
+        botId: run.botId,
+      };
+      const submitted = await submitConversationWakeOnce(tx, key, {
+        kind: "cardAnswer",
+        // The hand-back continues the run that asked, as a card's answer does.
+        trigger: run.trigger,
+        payload: {
+          takeover: true,
+          runId,
+          result,
+          text: outcome.promptNote,
+          internal: true,
+          wakeKey: `takeover-release:${runId}`,
+        },
+      });
+      return submitted?.sessionId ?? null;
+    });
+    if (!sessionId) return;
+    // Without realtime here the owner finds the input at its next lease renewal.
+    if (deps.events?.wakeSessions) await deps.events.wakeSessions([sessionId]);
+    else await wakeSessions({ jobs: deps.jobs }, [sessionId]);
   } catch (error) {
-    // The release is durable; reconciliation will retry this queued run.
-    getLogger().error("takeover continuation enqueue", error);
+    getLogger().error("takeover continuation", error);
   }
 }
 
@@ -277,6 +329,6 @@ export async function expireComputerControl(
     holder: "none",
     reason: "expired",
   });
-  await enqueueTakeoverContinuation(deps.jobs, released ? released.runId : null);
+  await enqueueTakeoverContinuation(deps, released ? released.runId : null);
   return Boolean(released);
 }

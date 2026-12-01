@@ -1,6 +1,7 @@
 import type { AdapterContext } from "@rakazo/adapter-kit";
+import { GMAIL_SEND_TOOLS } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { earlierConfirmedSends, projectRecruitingInboxMessages } from "@rakazo/db";
+import { earlierConfirmedSends, Prisma, projectRecruitingInboxMessages } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { outreachStopRefusal, outreachStops } from "./outreach-stops.js";
 
@@ -49,7 +50,16 @@ export function ownMailboxSendRecord(result: unknown) {
     : undefined;
 }
 
-/** When this account last sent a new email to this address from the recruiter's own mailbox. */
+/** The address an own-mailbox send was asked to reach, from its effect's request. */
+const requestedTo = (request: unknown) => {
+  const to = object(request)?.to;
+  return Array.isArray(to) && typeof to[0] === "string" ? to[0].trim().toLowerCase() : undefined;
+};
+
+/**
+ * This account's latest own-mailbox send to this address: sent, or with an unknown outcome
+ * (the request was sent to Gmail and no confirmation came back), which is never taken as not sent.
+ */
 async function earlierOwnMailboxSend(
   prisma: Pick<PrismaClient, "externalEffect">,
   context: Pick<AdapterContext, "spaceId" | "userId">,
@@ -59,20 +69,129 @@ async function earlierOwnMailboxSend(
     where: {
       spaceId: context.spaceId,
       run: { userId: context.userId },
-      status: "completed",
+      status: { in: ["completed", "uncertain"] },
       kind: { endsWith: "__send_message" },
     },
     orderBy: { updatedAt: "desc" },
     take: 500,
-    select: { result: true, updatedAt: true },
+    select: { status: true, request: true, result: true, updatedAt: true },
   });
-  const sent = rows.find((row) => ownMailboxSendRecord(row.result)?.to === to);
-  return sent?.updatedAt.toISOString();
+  const sent = rows.find((row) =>
+    row.status === "uncertain"
+      ? requestedTo(row.request) === to
+      : ownMailboxSendRecord(row.result)?.to === to,
+  );
+  return sent && { at: sent.updatedAt.toISOString(), unknown: sent.status === "uncertain" };
+}
+
+/**
+ * Settles this account's earlier own-mailbox sends to this address whose outcome is unknown, from
+ * the mailbox's own Sent folder, before another email goes to them. Stripe's idempotency rules
+ * (docs.stripe.com/api/idempotent_requests): an unknown result is resolved from the provider's
+ * state, never by sending blind. Found there: that send becomes sent and this one stops, returning
+ * why. Not there: it becomes failed (it never went out) and this one goes ahead.
+ */
+export async function settleUnknownOwnMailboxSends(
+  prisma: Pick<PrismaClient, "externalEffect">,
+  context: Pick<AdapterContext, "spaceId" | "userId">,
+  to: string,
+  sentSince: (to: string, after: Date) => Promise<{ id: string; threadId?: unknown } | undefined>,
+): Promise<string | undefined> {
+  const address = to.trim().toLowerCase();
+  const rows = await prisma.externalEffect.findMany({
+    where: {
+      spaceId: context.spaceId,
+      run: { userId: context.userId },
+      status: "uncertain",
+      kind: { endsWith: "__send_message" },
+    },
+    orderBy: { createdAt: "asc" },
+    take: 50,
+    select: { id: true, status: true, request: true, createdAt: true },
+  });
+  for (const row of rows) {
+    if (requestedTo(row.request) !== address) continue;
+    // A minute before the attempt, so a clock gap between us and the mailbox never hides it.
+    const found = await sentSince(address, new Date(row.createdAt.getTime() - 60_000));
+    await prisma.externalEffect.updateMany({
+      where: { id: row.id, spaceId: context.spaceId, status: "uncertain" },
+      data: found
+        ? {
+            status: "completed",
+            result: {
+              structuredContent: {
+                sent: true,
+                to: address,
+                messageId: found.id,
+                threadId: typeof found.threadId === "string" ? found.threadId : null,
+              },
+            },
+          }
+        : { status: "failed" },
+    });
+    if (found)
+      return `Nothing was sent: the earlier email to ${address} (${row.createdAt.toISOString().slice(0, 16).replace("T", " ")} UTC) went out; it is in the mailbox's Sent folder.`;
+  }
+  return undefined;
+}
+
+/** Emails a day from a recruiter's own mailbox: more than a person sends by hand gets it flagged. */
+export const OWN_MAILBOX_DAILY_SENDS = 50;
+
+/** The daily limit's refusal once this recruiter's own mailbox sent that many in 24 hours. */
+export async function ownMailboxDailyLimitRefusal(
+  prisma: Pick<PrismaClient, "externalEffect">,
+  context: Pick<AdapterContext, "spaceId" | "userId">,
+): Promise<string | undefined> {
+  const sent = await prisma.externalEffect.count({
+    where: {
+      spaceId: context.spaceId,
+      run: { userId: context.userId },
+      updatedAt: { gte: new Date(Date.now() - 24 * 60 * 60_000) },
+      OR: GMAIL_SEND_TOOLS.map((tool) => ({ kind: { endsWith: `__${tool}` } })),
+      // A batch approval contains emails[] but never delivers a message itself.
+      request: { path: ["emails"], equals: Prisma.DbNull },
+      status: { in: ["executing", "completed", "uncertain"] },
+    },
+  });
+  return sent >= OWN_MAILBOX_DAILY_SENDS
+    ? `This account already sent ${OWN_MAILBOX_DAILY_SENDS} emails from the recruiter's own mailbox in the last 24 hours, the daily limit that protects it from being flagged as spam; the rest can go out after 24 hours.`
+    : undefined;
+}
+
+/** Claim one recipient's delivery slot across this recruiter's roles and workers. */
+export async function beginOwnMailboxDelivery(
+  prisma: PrismaClient,
+  owner: Pick<AdapterContext, "spaceId" | "userId">,
+  effectId: string,
+  from: "approved" | "intended",
+): Promise<boolean> {
+  return prisma.$transaction(async (tx) => {
+    const key = JSON.stringify(["gmail-daily", owner.spaceId, owner.userId]);
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`;
+    const where = {
+      id: effectId,
+      spaceId: owner.spaceId,
+      run: { userId: owner.userId },
+      status: from,
+    };
+    if (!(await tx.externalEffect.findFirst({ where, select: { id: true } }))) return false;
+    const refusal = await ownMailboxDailyLimitRefusal(tx, owner);
+    if (refusal) {
+      await tx.externalEffect.updateMany({
+        where,
+        data: { status: "failed", result: { error: refusal } },
+      });
+      return false;
+    }
+    const claim = await tx.externalEffect.updateMany({ where, data: { status: "executing" } });
+    return claim.count === 1;
+  });
 }
 
 /**
  * Why this own-mailbox email must not go out, or undefined. Checked before its card and again
- * before it is sent. A reply in an earlier thread (replyThreadId) is a follow-up, not a repeat.
+ * when its approved call replays, by the tool checks. A reply in an earlier thread (replyThreadId) is a follow-up, not a repeat; none goes out while the email before it has an unknown outcome.
  */
 export async function ownMailboxSendRefusal(
   prisma: PrismaClient,
@@ -82,12 +201,16 @@ export async function ownMailboxSendRefusal(
   const to = input.to.trim().toLowerCase();
   const stops = await outreachStops(prisma, context, await runRoleId(prisma, context), [to]);
   if (stops.size) return outreachStopRefusal(stops);
-  if (input.replyThreadId || input.resend) return undefined;
-  const fromCampaign = (await earlierConfirmedSends(prisma, context.spaceId, "", [to])).get(to);
+  if (input.resend) return undefined;
   const fromMailbox = await earlierOwnMailboxSend(prisma, context, to);
-  const at = [fromCampaign, fromMailbox].filter(Boolean).sort().at(-1);
+  // A follow-up waits too while the email before it may or may not have gone out.
+  if (fromMailbox?.unknown)
+    return `Nothing was sent and no card was shown: the earlier email to ${to} (${fromMailbox.at.slice(0, 16).replace("T", " ")} UTC) has an unknown outcome: the request was sent to Gmail and no confirmation came back.`;
+  if (input.replyThreadId) return undefined;
+  const fromCampaign = (await earlierConfirmedSends(prisma, context.spaceId, "", [to])).get(to);
+  const at = [fromCampaign, fromMailbox?.at].filter(Boolean).sort().at(-1);
   if (!at) return undefined;
-  return `Nothing was sent and no card was shown: this account already emailed ${to} (${at.slice(0, 16).replace("T", " ")} UTC, confirmed by the recruiter). A follow-up goes in that thread with replyThreadId; resend: true sends a new separate email.`;
+  return `Nothing was sent and no card was shown: this account already emailed ${to} (${at.slice(0, 16).replace("T", " ")} UTC, confirmed by the recruiter).`;
 }
 
 /**

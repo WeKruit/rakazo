@@ -1,5 +1,4 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { hideVendorNames } from "@rakazo/core";
 import { Button } from "@rakazo/ui-web";
 import { useEffect, useState } from "react";
 import { RetryNotice } from "./RetryNotice";
@@ -62,7 +61,7 @@ export function ProfileSequenceHistory({
       <ul className="space-y-2">
         {records.map((record) => (
           <li key={record.id} className="space-y-1 rounded-lg border p-3">
-            <p className="break-words font-medium">{hideVendorNames(record.name)}</p>
+            <p className="break-words font-medium">{record.name}</p>
             {record.status !== null ? (
               <p className="text-xs">{statusLabel(labels.campaign, record.status)}</p>
             ) : null}
@@ -75,7 +74,7 @@ export function ProfileSequenceHistory({
                 variant="ghost"
                 onClick={() =>
                   onAskChat(
-                    t`Review ${name}'s saved status in sequence ${hideVendorNames(record.name)} for this role. I want to mark this person as replied; verify the exact saved enrollment before changing it.`,
+                    t`Review ${name}'s saved status in sequence ${record.name} for this role. I want to mark this person as replied; verify the exact saved enrollment before changing it.`,
                   )
                 }
               >

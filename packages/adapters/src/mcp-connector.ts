@@ -6,6 +6,7 @@ import type {
   ConnectorProvider,
   ConnectorRoute,
   ConnectorTool,
+  JobPublisher,
   SecretStore,
 } from "@rakazo/adapter-kit";
 import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
@@ -18,29 +19,34 @@ import {
   RecruitingSequenceOutputSchema,
 } from "@rakazo/contracts";
 import {
+  AUTOMATIC_REPLY_HEADERS,
   abortableDelay,
   boundDirectApprovalDetails,
   catalogApprovalDetails,
   GMAIL_SEND_TOOLS,
   GOOGLE_CALENDAR_ENDPOINT,
-  PLACEHOLDER_NOTE,
+  LITERAL_EMAIL_NOTE,
+  literalEmailReady,
+  platformToolGroup,
   recruitingBotKey,
-  unfilledPlaceholder,
 } from "@rakazo/core";
 import { mcpObject, stableJsonValue } from "@rakazo/core/node/approval-effect-key";
 import type { McpServer, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   bindRecruitingSchedulingOperation,
   getRecruitingWorkspaceCrmTarget,
+  googleEventMatches,
   IsolationError,
   loadVerifiedRecruitingSchedulingPlan,
+  recruitingGlobalGroupId,
   rememberRecruitingSequenceObservation,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import addressparser from "nodemailer/lib/addressparser";
 import { z } from "zod";
-import { catalogToolPrefix } from "./approval-effect.js";
+import { appendToolCompletionAudit } from "./agent-session/run-projection.js";
 import { calendarEvidenceHash } from "./calendar-approval.js";
+import { matchingCandidateMailRoles, roleMayReadCandidateMail } from "./candidate-mail-arrival.js";
 import { readBoundedText } from "./connector-http.js";
 import {
   providerRefusesConnection,
@@ -50,7 +56,21 @@ import {
 } from "./connector-safety.js";
 import { FindEmailsInput, findEmails } from "./contact-lookup.js";
 import { credentialDigest } from "./credential-digest.js";
-import { appendToolCompletionAudit } from "./executor.js";
+import {
+  GMAIL_MAILBOX_PROFILE,
+  GMAIL_THREAD_SIGNALS,
+  GmailAnswerError,
+  gmailRawMessage,
+  gmailReplyHeaders,
+  gmailSignalHeaders,
+} from "./gmail-message.js";
+import {
+  GMAIL_REPLY_HEADERS,
+  GMAIL_SENDER,
+  savedGmailReplyHeaders,
+} from "./gmail-reply-approval.js";
+import { gmailRoleScope, readableGmailIds, requireGmailMailId } from "./gmail-role-mail.js";
+import { googleCalendarToolResult, readCalendarResult } from "./google-calendar-approval.js";
 import {
   InstantlyRestError,
   instantlyRest,
@@ -58,42 +78,44 @@ import {
   MailReplySendingError,
   nativeInstantlyWrites,
   ownedInstantly,
-  requireReplySendingMailboxReady,
   roleCampaignIds,
   runInstantlyWrite,
+  SERVICE_ONLY_INSTANTLY_WRITES,
 } from "./instantly-native-writes.js";
 import type { InstantlyEmail } from "./instantly-reply.js";
 import {
   readInstantlyEmail,
   readInstantlyEmailPage,
+  receivedInstantlyAnchor,
   sameInstantlyAddresses,
 } from "./instantly-reply.js";
-import { ownMailboxSendingAllowed } from "./instantly-senders.js";
+import { ownMailboxSendingAllowed, SendingMailboxError } from "./instantly-senders.js";
 import {
-  CATALOG_EXECUTE,
-  CATALOG_SEARCH,
-  catalogEntries,
   DIRECT_TOOL_LIMIT,
-  executeLazyCatalogControl,
-  isLazyCatalogControlRoute,
-  lazyCatalogTools,
+  deferTools,
   relatedTools,
-  resolveCatalogCall,
+  resolveRoutedCall,
 } from "./lazy-tool-catalog.js";
+import { reconcileInstantlyReplyWebhooks } from "./mail-push.js";
 import type { McpOAuthBroker, OAuthMaterial } from "./mcp-oauth.js";
 import { oauthMaterialSecrets } from "./mcp-oauth.js";
 import { McpNotConnectedError, type McpRuntimeAuth, McpSession } from "./mcp-transport.js";
 import { addressTypedInConversation } from "./named-address.js";
-import { ownMailboxSendRefusal, recordOwnMailboxSend } from "./own-mailbox-sends.js";
+import { recordOwnMailboxSend, settleUnknownOwnMailboxSends } from "./own-mailbox-sends.js";
+import { callPeopleSearchRun } from "./people-search-runs.js";
+import {
+  platformToolFailure,
+  remotePlatformToolDescription,
+  withoutProviderText,
+} from "./platform-tool-text.js";
 import { actorMayUsePrivateEndpoint } from "./private-endpoint.js";
+import { receivingMailboxes } from "./receiving-mailboxes.js";
 import {
   lookedUpContacts,
   prepareAgentRun,
   profileLookupArgs,
   recordAgentRunCost,
-  requireFullEnrichJobOwnership,
   requireRoleForPeopleSearch,
-  savedContactLookups,
   searchSchemaForAgent,
 } from "./recruiting-research.js";
 import {
@@ -105,6 +127,8 @@ import { unresolvedContactEmailError } from "./recruiting-tools.js";
 import type { RemoteTransportDependencies } from "./remote-mcp.js";
 import { createSafeRemoteFetch } from "./remote-mcp.js";
 import { withOpenQuestions } from "./reply-open-questions.js";
+import { writeOutcomeUnknown } from "./send-outcome.js";
+import { armSendingMailboxWait } from "./sending-mailbox-wait.js";
 
 const INSTANTLY_MCP = "https://mcp.instantly.ai/mcp";
 const GMAIL_MCP = "https://gmailmcp.googleapis.com/mcp/v1";
@@ -136,7 +160,7 @@ const ContactEmailsInput = ThreadHistoryInput.omit({ anchor_id: true }).extend({
     .email()
     .max(254)
     .describe(
-      "The person's STORED address from recruiting_candidates resolve. Never a guessed address or your own Instantly mailbox.",
+      "The person's STORED address from recruiting_candidates resolve. Never a guessed address or your own sending mailbox.",
     ),
   name: z
     .string()
@@ -148,7 +172,7 @@ const ContactEmailsInput = ThreadHistoryInput.omit({ anchor_id: true }).extend({
     .max(254)
     .optional()
     .describe(
-      "Your connected Instantly mailbox that sent or received the mail (e.g. the address the contact wrote to). Never the contact.",
+      "Your connected sending mailbox that sent or received the mail (e.g. the address the contact wrote to). Never the contact.",
     ),
 });
 const CreatedAt = z.iso.datetime({ offset: true }).optional();
@@ -158,7 +182,7 @@ const MailboxEmailsInput = ThreadHistoryInput.omit({ anchor_id: true }).extend({
     .max(254)
     .optional()
     .describe(
-      "Your connected Instantly mailbox to list. Never a contact address. Optional when you have one mailbox.",
+      "Your connected sending mailbox to list. Never a contact address. Optional when you have one mailbox.",
     ),
   search: z
     .string()
@@ -177,7 +201,7 @@ export async function agentCrmCandidatesArgs(
 ) {
   if (bindings.length !== 1)
     throw new IsolationError(
-      "CRM candidates are read one role at a time, in that role's conversation; across roles use recruiting_candidates, and for one role delegate_to_role",
+      "CRM candidates are read one role at a time, in that role's conversation; across roles use recruiting_candidates, and for one role delegate_work",
     );
   const target = bindings[0]!;
   if (
@@ -321,34 +345,36 @@ export function scopeRefusal(error: Error): string {
   return `${reason ? `${reason.replace(/[.\s]+$/, "")}. ` : ""}${PATH_REFUSAL_NOTE}`;
 }
 
+/** Nothing was ever sent from this scope (the account, or the conversation's role). */
 export class NoOutreachCampaignError extends IsolationError {
-  constructor() {
-    super("This account has no outreach campaign yet");
+  constructor(readonly scope: "account" | "role" = "account") {
+    super(`This ${scope} has no outreach campaign yet`);
   }
 }
-export const NO_EMAIL_HISTORY_YET =
-  "No emails yet: this account has not emailed anyone, so there is no history with this person. Treat it as a first email.";
+export const noEmailHistoryYet = (scope: "account" | "role" = "account") =>
+  `No emails yet: this ${scope} has not emailed anyone, so there is no history with this person.`;
+export const NO_EMAIL_HISTORY_YET = noEmailHistoryYet();
 const nativeInstantlyReads = [
   {
     name: "get_thread_history",
     toolName: THREAD_HISTORY,
     inputSchema: z.toJSONSchema(ThreadHistoryInput, { io: "input" }),
     description:
-      "Local native REST integration for the existing authorized Instantly connection, not a remote MCP tool. Reads one exact thread page from a fresh anchor email. Returns the raw native anchor, raw REST page, exact query and honest page/body coverage. Continue only with the returned cursor; an exhausted page does not by itself prove an entire thread was read. No computer or credentials are needed in arguments. Replies still use the assigned official MCP tool.",
+      "Reads one exact thread page from a fresh anchor email. Returns the raw native anchor, raw REST page, exact query and honest page/body coverage. Continue only with the returned cursor; an exhausted page does not by itself prove an entire thread was read. No computer or credentials are needed in arguments. Replies still use the assigned official MCP tool.",
   },
   {
     name: "search_contact_emails",
     toolName: CONTACT_EMAILS,
     inputSchema: z.toJSONSchema(ContactEmailsInput, { io: "input" }),
     description:
-      "Local native REST integration for the existing authorized Instantly connection, not a remote MCP tool. Looks up one bounded page of emails sent to or received from an exact contact email, optionally within one of your connected Instantly mailboxes (eaccount), whichever side sent the mail. Uses the official lead filter and verifies each returned contact address. Returns the raw REST page, exact query, provider email IDs and honest page/body coverage; continue with the returned cursor and the same email/account. An exhausted page is not a full-thread receipt; use get_email and get_thread_history for the selected provider email before replying. No computer or credentials are needed in arguments. Does not send email.",
+      "Looks up one bounded page of emails sent to or received from an exact contact email, optionally within one of your connected sending mailboxes (eaccount), whichever side sent the mail. Uses the official lead filter and verifies each returned contact address. Returns the raw REST page, exact query, provider email IDs and honest page/body coverage; continue with the returned cursor and the same email/account. An exhausted page is not a full-thread receipt; use get_email and get_thread_history for the selected provider email before replying. No computer or credentials are needed in arguments. Does not send email.",
   },
   {
     name: "list_mailbox_emails",
     toolName: MAILBOX_EMAILS,
     inputSchema: z.toJSONSchema(MailboxEmailsInput, { io: "input" }),
     description:
-      "Local native REST integration for the existing authorized Instantly connection, not a remote MCP tool. Lists one bounded page (newest first) of all mail in one of your connected Instantly mailboxes (eaccount), sent and received, inside or outside campaigns, optionally narrowed by provider-side text search (e.g. subject) and an ISO created-time window. Use when you do not know the contact address; otherwise prefer search_contact_emails. Verifies each returned mailbox and created time. Returns the raw REST page, exact query and honest page/body coverage; continue with the returned cursor and the same filters. No computer or credentials are needed in arguments. Does not send email.",
+      "Lists one bounded page (newest first) of all mail in one of your connected sending mailboxes (eaccount), sent and received, inside or outside campaigns, optionally narrowed by provider-side text search (e.g. subject) and an ISO created-time window. Use when you do not know the contact address; otherwise prefer search_contact_emails. Verifies each returned mailbox and created time. Returns the raw REST page, exact query and honest page/body coverage; continue with the returned cursor and the same filters. No computer or credentials are needed in arguments. Does not send email.",
   },
 ];
 
@@ -417,6 +443,7 @@ function localInstantlyTools(
     });
   }
   for (const local of nativeInstantlyWrites) {
+    if (SERVICE_ONLY_INSTANTLY_WRITES.has(local.toolName)) continue;
     if (listed.some((tool) => tool.name === local.toolName)) continue;
     tools.push({
       name: `instantly__${assignment.server.slug}__${local.name}`,
@@ -438,11 +465,6 @@ const INSTANTLY_READ_MS = 60_000;
 const FIND_EMAILS = "native_find_emails";
 /** Longest wait for one read on a remote service, so one that stops answering never holds a run. */
 const REMOTE_READ_MS = 90_000;
-/**
- * A people-search agent run answers within its own call window (about 12.5 minutes) with the
- * result or a run id to resume, so the call waits that long instead of the default minute.
- */
-const AGENT_RUN_CALL_MS = 14 * 60_000;
 const REMOTE_READ =
   /^(?:get|list|search|read|fetch|lookup|query|count|describe|retrieve|preview|whoami)(?:_|$)/;
 
@@ -472,7 +494,7 @@ function localContactTools(
   const tool: ConnectorTool = {
     name: `mcp__${assignment.server.slug}__find_emails`,
     description:
-      "Find email addresses for saved candidates. Pass each person's name, LinkedIn URL and current company. One call looks up the first 50; the result names who is left for the next call. To look up the first N people of this role's Results (for example \"find emails for 500 people\"), pass next_from_role N instead of people: the server picks the next 50 not yet looked up in Results order, and the result says how many are left; call again with the same N until none are left, without paging the list yourself. For everyone in Results (all, everyone, 所有), pass next_from_role 5000: the server stops after the last person. Never skip a lookup because you think it was already done: people already looked up cost nothing and come back with their saved emails. When the recruiter asks again after a lookup, pass the role's next results in the same order after those already looked up, never asking which. Checks several contact sources one after another, each only for people still without an email, and reuses emails already found for this account. A source that already found nothing for someone, on any role, is never charged for them again (the summary counts people skipped this way as already_looked_up); pass recheck only when the recruiter explicitly asks to search those people again. A source with no credits left is skipped for the next one, so never check credits or hold back a lookup over a low balance. Waits for the result (up to about four minutes). Returns, per person, the emails found (type work or personal, and the source's delivery check, e.g. DELIVERABLE, or null when unchecked) and what each source did, plus a summary. Its results are the saved contacts. Does not send anything.",
+      "Find email addresses for saved candidates. Pass each person's name, LinkedIn URL and current company. One call looks up the first 50; the result names who is left for the next call. To look up the first N people of this role's Results (for example \"find emails for 500 people\"), pass next_from_role N instead of people: the server picks the next 50 not yet looked up in Results order, and the result says how many are left; call again with the same N until none are left, without paging the list yourself. For everyone in Results (all, everyone, 所有), pass next_from_role 5000: the server stops after the last person. People already looked up cost nothing and come back with their saved emails. Checks several contact sources one after another, each only for people still without an email, and reuses emails already found for this account. A source that already found nothing for someone, on any role, is never charged for them again (the summary counts people skipped this way as already_looked_up); pass recheck only when the recruiter explicitly asks to search those people again. A source with no credits left is skipped for the next one. Waits for the result (up to about four minutes); people whose lookup is still running then are counted as still_looking, and calling again for them reads that same lookup at no cost. Returns, per person, the emails found (type work or personal, and the source's delivery check, e.g. DELIVERABLE, or null when unchecked) and what each source did, plus a summary. Its results are the saved contacts. Does not send anything.",
     inputSchema: z.toJSONSchema(FindEmailsInput, { io: "input" }),
     readOnly: true,
     route: {
@@ -488,7 +510,7 @@ function localContactTools(
 }
 
 const GMAIL_SEND = "send_message";
-const GmailSendInput = z.strictObject({
+const GmailSendFields = z.strictObject({
   to: z
     .array(z.email().max(254))
     .length(1)
@@ -498,14 +520,16 @@ const GmailSendInput = z.strictObject({
     .trim()
     .min(1)
     .max(500)
-    .refine((subject) => !unfilledPlaceholder(subject), PLACEHOLDER_NOTE),
+    .refine(literalEmailReady, LITERAL_EMAIL_NOTE)
+    .optional()
+    .describe("A new email's subject. A reply (replyThreadId) carries its thread's subject."),
   body: z
     .string()
-    .trim()
     .min(1)
+    .refine((body) => body.trim().length > 0, "The email needs a body.")
     .max(50_000)
     .describe("Plain-text body.")
-    .refine((body) => !unfilledPlaceholder(body), PLACEHOLDER_NOTE),
+    .refine(literalEmailReady, LITERAL_EMAIL_NOTE),
   replyThreadId: z
     .string()
     .regex(/^[0-9a-f]{6,64}$/i)
@@ -515,18 +539,19 @@ const GmailSendInput = z.strictObject({
     .boolean()
     .optional()
     .describe(
-      "Only when the recruiter asks for a new separate email to someone this account already emailed.",
+      "Only when the recruiter asks for a new separate email to someone this account already emailed, or asks to send again after an earlier email to them had an unknown outcome; that earlier email is looked up in the Sent folder first, and nothing goes out when it is there.",
     ),
+});
+const GmailSendInput = GmailSendFields.refine((input) => input.replyThreadId || input.subject, {
+  message: "A new email needs a subject.",
+  path: ["subject"],
 });
 
 /**
- * Google's Gmail MCP server reads and drafts but cannot send, so a grant that allows
- * send_message gets it over Gmail's REST API with the same authorized connection.
+ * The recruiter's own Gmail sends through one route: a grant that allows send_message gets it
+ * over Gmail's REST API with the same authorized connection, whatever Google's server lists.
  */
-function localGmailTools(
-  assignment: Parameters<typeof localInstantlyTools>[0],
-  listed: readonly { name: string }[],
-): ConnectorTool[] {
+function localGmailTools(assignment: Parameters<typeof localInstantlyTools>[0]): ConnectorTool[] {
   if (
     assignment.server.transport !== "streamable_http" ||
     assignment.server.endpoint !== GMAIL_MCP ||
@@ -536,8 +561,7 @@ function localGmailTools(
     !(
       assignment.allowAllTools ||
       (Array.isArray(assignment.allowedTools) && assignment.allowedTools.includes(GMAIL_SEND))
-    ) ||
-    listed.some((tool) => tool.name === GMAIL_SEND)
+    )
   )
     return [];
   return [
@@ -558,34 +582,6 @@ function localGmailTools(
   ];
 }
 
-/** RFC 2047 header text, so a non-ASCII subject arrives intact. */
-function mimeHeader(value: string): string {
-  const clean = value.replace(/[\r\n]+/g, " ");
-  return /^[\x20-\x7e]*$/.test(clean)
-    ? clean
-    : `=?UTF-8?B?${Buffer.from(clean, "utf8").toString("base64")}?=`;
-}
-
-export function gmailRawMessage(input: {
-  to: string;
-  subject: string;
-  body: string;
-  inReplyTo?: string;
-}): string {
-  const headers = [
-    `To: ${input.to}`,
-    `Subject: ${mimeHeader(input.subject)}`,
-    ...(input.inReplyTo
-      ? [`In-Reply-To: ${input.inReplyTo}`, `References: ${input.inReplyTo}`]
-      : []),
-    "MIME-Version: 1.0",
-    'Content-Type: text/plain; charset="UTF-8"',
-    "Content-Transfer-Encoding: base64",
-  ];
-  const body = Buffer.from(input.body, "utf8").toString("base64").replace(/.{76}/g, "$&\r\n");
-  return Buffer.from(`${headers.join("\r\n")}\r\n\r\n${body}`, "utf8").toString("base64url");
-}
-
 function localTools(
   assignment: Parameters<typeof localInstantlyTools>[0],
   listed: readonly { name: string }[],
@@ -594,7 +590,7 @@ function localTools(
   return [
     ...localInstantlyTools(assignment, listed),
     ...localContactTools(assignment, listed),
-    ...(ownMailbox ? localGmailTools(assignment, listed) : []),
+    ...(ownMailbox ? localGmailTools(assignment) : []),
   ];
 }
 
@@ -719,14 +715,11 @@ function platformMcpCredential(server: Pick<McpServer, "secretId" | "transport" 
 /** Tools listed outside the lazy catalog even when an agent has many connected tools. */
 const directTools = new WeakSet<ConnectorTool>();
 /**
- * A calendar's own create, which only a reviewed booking plan calls (recruiting_scheduling book
+ * The calendar's own create, which only a reviewed booking plan calls (recruiting_scheduling book
  * resolves it): never listed to an agent, so the one booking route is the only one it sees.
  */
 const planOnlyTools = new WeakSet<ConnectorTool>();
-const PLAN_ONLY = {
-  "https://mcp.cal.com/mcp": "create_booking",
-  [GOOGLE_CALENDAR_ENDPOINT]: "create_event",
-} as Record<string, string>;
+const PLAN_ONLY = { [GOOGLE_CALENDAR_ENDPOINT]: "create_event" } as Record<string, string>;
 const endpointBase = (endpoint: string | null | undefined) => {
   const url = endpoint ? URL.parse(endpoint) : null;
   return url ? `${url.origin}${url.pathname.replace(/\/$/, "")}` : "";
@@ -744,11 +737,6 @@ const ROLE_LOOKUPS = new Set([...PEOPLE_SEARCH_TOOLS, "find_emails"]);
 const accountWideRead = (tool: ConnectorTool) =>
   !ROLE_LOOKUPS.has(coreName(tool)) &&
   (tool.readOnly ?? REMOTE_READ.test(tool.route?.toolName ?? ""));
-/** Runs whose catalog left out operations, so a search there names where they are done. */
-const operationsHidden = new WeakSet<AdapterContext>();
-const OPERATIONS_ELSEWHERE =
-  "This conversation only reads. Searching for people, contact lookups, mail to candidates, bookings and changes to a role's records are done in that role's conversation.";
-
 const OUTREACH_CORE = [
   "ensure_role_campaign",
   "add_shortlist_leads",
@@ -767,31 +755,10 @@ const OUTREACH_CORE = [
 export const CORE_TOOLS: Readonly<Record<string, readonly string[]>> = {
   // Kruit answers candidates and books calls from the conversation itself (a reply wake runs it,
   // not a specialist), so those tools need no catalog search and load first either. A booking is
-  // made with recruiting_scheduling on either calendar, so the calendars' own creates are not here.
-  main: [
-    ...OUTREACH_CORE,
-    "get_availability",
-    "reschedule_booking",
-    "cancel_booking",
-    "list_events",
-    "update_event",
-    "delete_event",
-    "suggest_time",
-  ],
+  // made with recruiting_scheduling, so the calendar's own create is not here.
+  main: [...OUTREACH_CORE, "list_events", "update_event", "delete_event", "suggest_time"],
   outreach: OUTREACH_CORE,
-  scheduling: [
-    "get_event_types",
-    "get_event_type",
-    "get_availability",
-    "reschedule_booking",
-    "cancel_booking",
-    "get_booking",
-    "get_bookings",
-    "suggest_time",
-    "list_events",
-    "update_event",
-    "delete_event",
-  ],
+  scheduling: ["suggest_time", "get_event", "list_events", "update_event", "delete_event"],
 };
 const coreName = (tool: ConnectorTool) =>
   (tool.route?.toolName ?? tool.name).replace(/^native_(?:instantly_)?/, "");
@@ -848,32 +815,6 @@ export function peopleSearchRetryDelay(attempt: number, random = Math.random): n
   const base = Math.min(PEOPLE_SEARCH_RETRY_CAP_MS, PEOPLE_SEARCH_RETRY_BASE_MS * 2 ** attempt);
   return Math.round(base * (0.8 + 0.4 * random()));
 }
-/**
- * The people search allows ten requests a second per key. Starts from this process are spaced
- * so a wave of parallel searches stays under it instead of failing and retrying.
- */
-const PEOPLE_SEARCH_SPACING_MS = 125;
-let peopleSearchNextStart = 0;
-/** Forget the spacing between searches; tests move the clock. */
-export function resetPeopleSearchSpacing(): void {
-  peopleSearchNextStart = 0;
-}
-async function peopleSearchTurn(signal: AbortSignal): Promise<void> {
-  const now = Date.now();
-  const start = Math.max(now, peopleSearchNextStart);
-  peopleSearchNextStart = start + PEOPLE_SEARCH_SPACING_MS;
-  if (start > now) await abortableDelay(start - now, signal);
-}
-
-// A contact lookup takes about a minute; wait for it here so the agent never stops on a
-// half-finished lookup. The final status is the record the Contacts view reads.
-const ENRICHMENT_POLL_MS = 5_000;
-const ENRICHMENT_WAIT_MS = 240_000;
-function enrichmentPending(result: Awaited<ReturnType<McpSession["callTool"]>>): boolean {
-  if (result.isError) return false;
-  const status = mcpObject(result)?.status;
-  return typeof status === "string" && /progress|pending|created|queued/i.test(status);
-}
 
 class PeopleSearchRateLimitError extends Error {
   constructor() {
@@ -882,6 +823,15 @@ class PeopleSearchRateLimitError extends Error {
 }
 
 /** The text a failed tool result gives, for classifying it. */
+/** A platform service's remote tool, by its server and stored operation: its source, else undefined. */
+function remotePlatformGroup(
+  endpoint: string | null | undefined,
+  toolName: string,
+): string | undefined {
+  const group = platformToolGroup(endpoint);
+  return remotePlatformToolDescription(group, toolName) ? group : undefined;
+}
+
 function mcpErrorText(result: Awaited<ReturnType<McpSession["callTool"]>>): string {
   return result.content
     .map((part) => (part.type === "text" ? part.text : ""))
@@ -926,7 +876,7 @@ export function sharedInstantlyAccount(
 }
 
 /** Remote tools a shared-account connection may call; each one is campaign-scoped below. */
-const SHARED_INSTANTLY_REMOTE = ["get_email", "list_emails", "reply_to_email"];
+const SHARED_INSTANTLY_REMOTE = ["get_email", "list_emails"];
 
 export async function loadMcpCredentialRecord(
   prisma: PrismaClient,
@@ -1014,7 +964,10 @@ export class McpConnector implements ConnectorProvider {
     private readonly prisma: PrismaClient,
     private readonly secrets: SecretStore,
     private readonly options: {
+      apiUrl?: string;
       deferSequenceObservation?: (work: () => Promise<void>) => void;
+      /** Queues the wait that tells a conversation once its refused send's mailbox is active. */
+      jobs?: Pick<JobPublisher, "enqueue">;
       stdioEnabled?: boolean;
       allowedCommands?: string[];
       network?: RemoteTransportDependencies;
@@ -1063,34 +1016,16 @@ export class McpConnector implements ConnectorProvider {
 
   async discoverTools(context: AdapterContext): Promise<ConnectorTool[]> {
     const tools = (await this.authorizedTools(context)).filter((tool) => !planOnlyTools.has(tool));
-    if (tools.length <= DIRECT_TOOL_LIMIT) return tools;
-    // The built-in people search and each agent's core work tools stay directly callable, so a
-    // calibration round or an outreach step needs no catalog search and load turns first.
-    const direct = directSet(tools);
-    if (direct.size)
-      return [
-        ...tools.filter((tool) => direct.has(tool)),
-        ...lazyCatalogTools(
-          catalogToolPrefix("mcp"),
-          "mcp",
-          "MCP",
-          catalogEntries(tools.filter((tool) => !direct.has(tool))),
-        ),
-      ];
-    // The catalog wrappers must not be named `mcp_*`: Anthropic rejects Claude Code OAuth
-    // requests that carry a tool whose name starts with "mcp_" (single underscore) with a
-    // misleading "You're out of extra usage" 400, on every model. Direct MCP tools are
-    // `mcp__server__tool` (double underscore) and are accepted; keep the wrappers off "mcp_".
-    return lazyCatalogTools(catalogToolPrefix("mcp"), "mcp", "MCP", catalogEntries(tools));
+    // The built-in people search and each agent's core work tools stay offered from the start, so
+    // a calibration round or an outreach step needs no tool search first.
+    return deferTools(tools, directSet(tools));
   }
 
   async resolveCall(
     call: ConnectorCall,
     context: AdapterContext,
   ): Promise<{ call: ConnectorCall; tool: ConnectorTool } | undefined> {
-    // Wrappers have no resourceId; real tools always do.
-    if (call.route?.resourceId || call.route?.toolName !== CATALOG_EXECUTE) return undefined;
-    return resolveCatalogCall(call, catalogEntries(await this.authorizedTools(context)));
+    return resolveRoutedCall(call, await this.authorizedTools(context));
   }
 
   private async authorizedTools(context: AdapterContext): Promise<ConnectorTool[]> {
@@ -1116,9 +1051,7 @@ export class McpConnector implements ConnectorProvider {
             if (tool.route?.toolName === planOnly) planOnlyTools.add(tool);
           }
           if (!context.accountWideConversation) return tools;
-          const kept = tools.filter(accountWideRead);
-          if (kept.length < tools.length) operationsHidden.add(context);
-          return kept;
+          return tools.filter(accountWideRead);
         };
         // A grant of no tools needs no listing call.
         if (
@@ -1158,16 +1091,30 @@ export class McpConnector implements ConnectorProvider {
           const listed = await this.listServerTools(assignment.server, context);
           reportAllowlistDrift(
             assignment,
-            // Gmail's send names stay allowed for when Google offers them; send_message is served
-            // here meanwhile, so none of them is drift.
+            // Gmail's send names stay in grants; only the local send_message is offered for them,
+            // so none of them is drift.
             assignment.server.endpoint === GMAIL_MCP
               ? [...listed.tools, ...GMAIL_SEND_TOOLS.map((name) => ({ name }))]
               : listed.tools,
             context,
           );
+          const local = localTools(
+            assignment,
+            listed.tools,
+            assignment.server.endpoint === GMAIL_MCP && (await ownMailbox()),
+          );
+          // One route per capability: a send or read the local integration serves (the reply with
+          // its uncertain outcome and thread headers, the email read) is never offered twice.
+          const served = new Set(local.map((tool) => tool.name.split("__").at(-1)));
           const remoteTools: ConnectorTool[] = listed.tools
             .filter(
               (tool) =>
+                !served.has(tool.name) &&
+                // The recruiter's own Gmail sends only through the local send_message above.
+                !(
+                  assignment.server.endpoint === GMAIL_MCP &&
+                  (GMAIL_SEND_TOOLS as readonly string[]).includes(tool.name)
+                ) &&
                 (assignment.allowAllTools ||
                   (assignment.allowedTools as unknown[]).includes(tool.name)) &&
                 (!sharedInstantlyAccount(assignment.server) ||
@@ -1181,36 +1128,36 @@ export class McpConnector implements ConnectorProvider {
                   (assignment.allowedTools as unknown[]).includes("web_search_advanced_exa")
                 ),
             )
-            .map((tool) => ({
-              name: `mcp__${assignment.server.slug}__${tool.name}`,
-              description: tool.description ?? tool.name,
-              inputSchema:
-                tool.name === "reply_to_email" && assignment.server.endpoint === INSTANTLY_MCP
-                  ? withOpenQuestions(tool.inputSchema as Record<string, unknown>)
-                  : searchSchemaForAgent(
-                      assignment.server,
-                      tool.name,
-                      tool.inputSchema as Record<string, unknown>,
-                    ),
-              route: {
-                connectorId: "mcp",
-                resourceId: assignment.serverId,
-                resourceRevision: assignment.server.revision,
-                toolName: tool.name,
-                catalogGroup: assignment.server.slug,
-              },
-            }));
+            .map((tool) => {
+              const schema = searchSchemaForAgent(
+                assignment.server,
+                tool.name,
+                tool.inputSchema as Record<string, unknown>,
+              );
+              // A platform service's own words never reach the model (plan step 14e): our
+              // description, and the schema's structure without its text.
+              const ours = remotePlatformToolDescription(
+                platformToolGroup(assignment.server.endpoint),
+                tool.name,
+              );
+              return {
+                name: `mcp__${assignment.server.slug}__${tool.name}`,
+                description: ours ?? tool.description ?? tool.name,
+                inputSchema: ours ? withoutProviderText(schema) : schema,
+                route: {
+                  connectorId: "mcp",
+                  resourceId: assignment.serverId,
+                  resourceRevision: assignment.server.revision,
+                  toolName: tool.name,
+                  catalogGroup: assignment.server.slug,
+                },
+              };
+            });
           if (assignment.server.endpoint === PLATFORM_PEOPLE_SEARCH_ENDPOINT)
             for (const tool of remoteTools) directTools.add(tool);
-          const local = localTools(
-            assignment,
-            listed.tools,
-            assignment.server.endpoint === GMAIL_MCP && (await ownMailbox()),
-          );
-          // Contact lookups go through find_emails, which never pays twice for one person.
-          const lookup = local.some((tool) => tool.route?.toolName === FIND_EMAILS);
+          // Contact lookups have one route, find_emails, which never pays twice for one person.
           return withCore([
-            ...remoteTools.filter((tool) => !lookup || tool.route?.toolName !== "enrich_bulk"),
+            ...(assignment.server.endpoint === FULLENRICH_MCP ? [] : remoteTools),
             ...local,
           ]);
         } catch (error) {
@@ -1301,37 +1248,6 @@ export class McpConnector implements ConnectorProvider {
       yield { type: "error", message: `MCP route required for ${call.tool}` };
       return;
     }
-    if (isLazyCatalogControlRoute(call.route)) {
-      try {
-        const tools = await this.authorizedTools(context);
-        // Search and load list what an agent may pick; a plan's approved booking still runs.
-        for await (const event of executeLazyCatalogControl(
-          call,
-          catalogEntries(
-            call.route.toolName === CATALOG_EXECUTE
-              ? tools
-              : tools.filter((tool) => !planOnlyTools.has(tool)),
-          ),
-          (resolved) => this.execute(resolved, context),
-        )) {
-          yield call.route.toolName === CATALOG_SEARCH &&
-          event.type === "result" &&
-          operationsHidden.has(context)
-            ? { ...event, data: { ...(event.data as object), note: OPERATIONS_ELSEWHERE } }
-            : event;
-        }
-      } catch (error) {
-        // A tool of a refused connection is no longer in the catalog; say why, not "unknown".
-        const refused = this.refusedCatalogTool(String(call.args.id ?? ""), context);
-        yield {
-          type: "error",
-          message: refused
-            ? await this.refusedMessage(refused.toolName, refused.serverId, context)
-            : sanitizeConnectorError(error),
-        };
-      }
-      return;
-    }
     if (!call.route.resourceId) {
       yield { type: "error", message: `MCP route required for ${call.tool}` };
       return;
@@ -1357,7 +1273,11 @@ export class McpConnector implements ConnectorProvider {
         return;
       }
       if (
-        call.route.toolName === GMAIL_SEND &&
+        (call.route.toolName === GMAIL_SEND ||
+          call.route.toolName === GMAIL_REPLY_HEADERS ||
+          call.route.toolName === GMAIL_SENDER ||
+          call.route.toolName === GMAIL_THREAD_SIGNALS ||
+          call.route.toolName === GMAIL_MAILBOX_PROFILE) &&
         (await this.prisma.mcpServer.count({
           where: {
             id: call.route.resourceId,
@@ -1368,7 +1288,10 @@ export class McpConnector implements ConnectorProvider {
           },
         }))
       ) {
-        yield* this.sendGmail(call, context);
+        yield* call.route.toolName === GMAIL_THREAD_SIGNALS ||
+        call.route.toolName === GMAIL_MAILBOX_PROFILE
+          ? this.readGmailThreadSignals(call, context)
+          : this.sendGmail(call, context);
         return;
       }
       const localInstantlyServer =
@@ -1399,8 +1322,7 @@ export class McpConnector implements ConnectorProvider {
       );
       if (
         assignment.server.endpoint === FULLENRICH_MCP &&
-        assignment.server.transport === "streamable_http" &&
-        call.route.toolName === "enrich_bulk"
+        assignment.server.transport === "streamable_http"
       ) {
         yield {
           type: "error",
@@ -1409,6 +1331,9 @@ export class McpConnector implements ConnectorProvider {
         };
         return;
       }
+      // A reply goes out only through the local reply_to_email, with its scope, outcome and card.
+      if (assignment.server.endpoint === INSTANTLY_MCP && call.route.toolName === "reply_to_email")
+        throw new IsolationError("This reply route is not offered, so nothing was sent");
       if (
         sharedInstantlyAccount(assignment.server) &&
         !SHARED_INSTANTLY_REMOTE.includes(call.route.toolName)
@@ -1424,22 +1349,34 @@ export class McpConnector implements ConnectorProvider {
         return;
       }
       calledServer = assignment.server;
+      const mailRole =
+        assignment.server.endpoint === GMAIL_MCP &&
+        ["search_threads", "get_thread", "get_message"].includes(call.route.toolName)
+          ? await gmailRoleScope(this.prisma, context, assignment.server.id)
+          : null;
+      const gmailRole = mailRole
+        ? { ...mailRole, mailbox: await this.connectedGmailMailbox(assignment.server, context) }
+        : null;
+      if (gmailRole && call.route.toolName !== "search_threads") {
+        const thread = call.route.toolName === "get_thread";
+        await requireGmailMailId(
+          this.prisma,
+          gmailRole,
+          thread ? "providerThreadId" : "providerMessageId",
+          thread ? call.args.threadId : call.args.messageId,
+        );
+      }
+
       const peopleSearch =
         assignment.server.transport === "streamable_http" &&
         assignment.server.endpoint === PLATFORM_PEOPLE_SEARCH_ENDPOINT &&
         ["web_search_exa", "web_search_advanced_exa", "agent_run"].includes(call.route.toolName);
       const searchRead = peopleSearchRead(assignment.server, call.route.toolName);
-      const enrichmentResults =
-        assignment.server.transport === "streamable_http" &&
-        assignment.server.endpoint === "https://mcp.fullenrich.com/mcp" &&
-        call.route.toolName === "get_enrichment_results";
-      const ownedArgs = await requireFullEnrichJobOwnership(
-        this.prisma,
-        context,
-        assignment.server,
-        call.route.toolName,
-        call.args,
-      );
+      // The platform's agent run starts or reads over the provider's REST API and answers at once;
+      // the background job follows it to its end (people-search-runs.ts).
+      const platformAgentRun =
+        call.route.toolName === "agent_run" &&
+        assignment.server.endpoint === PLATFORM_PEOPLE_SEARCH_ENDPOINT;
       await requireRoleForPeopleSearch(
         this.prisma,
         context,
@@ -1460,20 +1397,17 @@ export class McpConnector implements ConnectorProvider {
       try {
         emailScope =
           assignment.server.endpoint === INSTANTLY_MCP &&
-          ["get_email", "list_emails", "reply_to_email"].includes(call.route.toolName)
+          ["get_email", "list_emails"].includes(call.route.toolName)
             ? await this.instantlyCampaignScope(context, assignment.server.id)
             : null;
       } catch (error) {
         // Simulated 11-16: "was it sent?" read this as a failure and Kruit could not say. An
         // account with no campaign has sent nothing, so its mail list is an empty answer.
-        if (
-          call.route.toolName !== "list_emails" ||
-          !(error instanceof NoOutreachCampaignError)
-        )
+        if (call.route.toolName !== "list_emails" || !(error instanceof NoOutreachCampaignError))
           throw error;
         yield {
           type: "result",
-          data: { structuredContent: { items: [], note: NO_EMAIL_HISTORY_YET } },
+          data: { structuredContent: { items: [], note: noEmailHistoryYet(error.scope) } },
         };
         return;
       }
@@ -1485,7 +1419,7 @@ export class McpConnector implements ConnectorProvider {
           context,
           assignment.server,
           call.route.toolName,
-          ownedArgs,
+          call.args,
         ),
       );
       if (emailScope && call.route.toolName === "list_emails") {
@@ -1497,32 +1431,6 @@ export class McpConnector implements ConnectorProvider {
             "This email list cannot filter by role campaign; use the scoped mailbox or contact email tool",
           );
         args = { ...args, campaign_id: campaignId };
-      }
-
-      let replyMailbox: string | undefined;
-      let replyOriginal: Record<string, unknown> | undefined;
-      if (emailScope && call.route.toolName === "reply_to_email") {
-        await requireMcpToolAssignment(this.prisma, context, call.route, "get_email");
-        if (typeof args.reply_to_uuid !== "string" || !UUID.test(args.reply_to_uuid))
-          throw new IsolationError();
-        const original = await session.callTool(
-          "get_email",
-          { id: args.reply_to_uuid },
-          { signal: context.signal },
-        );
-        const email = original.isError ? null : readInstantlyEmail(mcpObject(original));
-        if (
-          !email?.campaign_id ||
-          !emailScope.campaignIds.includes(email.campaign_id) ||
-          email.id !== args.reply_to_uuid ||
-          (args.eaccount !== undefined &&
-            !sameInstantlyAddresses(email.eaccount, String(args.eaccount)))
-        )
-          throw new IsolationError(
-            "Reply anchor does not belong to the current role campaign and mailbox",
-          );
-        replyMailbox = email.eaccount;
-        replyOriginal = email as unknown as Record<string, unknown>;
       }
 
       if (crmTarget) {
@@ -1575,59 +1483,30 @@ export class McpConnector implements ConnectorProvider {
       }
       if (
         assignment.server.endpoint === INSTANTLY_MCP &&
-        ["get_email", "list_emails", "reply_to_email"].includes(call.route.toolName)
+        ["get_email", "list_emails"].includes(call.route.toolName)
       ) {
         await this.assertInstantlyScope(context, assignment.server.id, emailScope);
         await requireMcpToolAssignment(this.prisma, context, call.route, call.route.toolName);
       }
-      if (replyMailbox && sharedInstantlyAccount(assignment.server)) {
-        if (!replyOriginal) throw new IsolationError();
-        const credential = await this.authorizeInstantlyRest(call, context, []);
-        const rest = instantlyRest(
-          createSafeRemoteFetch(this.options.network?.fetch, this.options.network?.resolveHostname),
-          credential.key,
-          context.signal,
-        );
-        await requireReplySendingMailboxReady(
-          this.prisma,
-          rest,
-          context,
-          assignment.server.id,
-          replyOriginal,
-          replyMailbox,
-        );
-        await context.reauthorize?.();
-        await this.assertInstantlyScope(context, assignment.server.id, emailScope);
-        const current = await this.authorizeInstantlyRest(call, context, []);
-        if (current.secretId !== credential.secretId || current.digest !== credential.digest)
-          throw new IsolationError();
-      }
       callStarted = true;
       calledAt = Date.now();
       let result: Awaited<ReturnType<McpSession["callTool"]>>;
-      const enrichmentDeadline = Date.now() + ENRICHMENT_WAIT_MS;
       const retryDeadline = Date.now() + PEOPLE_SEARCH_RETRY_BUDGET_MS;
       let reconnected = false;
       for (let attempt = 0; ; attempt += 1) {
         context.signal.throwIfAborted();
-        if (peopleSearch) await peopleSearchTurn(context.signal);
         // A read that never answers fails here instead of holding the run until its stall guard.
         const readTimeout = REMOTE_READ.test(call.route.toolName)
           ? AbortSignal.timeout(REMOTE_READ_MS)
           : undefined;
         try {
-          result = await session.callTool(call.route.toolName, args, {
-            signal: readTimeout ? AbortSignal.any([context.signal, readTimeout]) : context.signal,
-            ...(call.route.toolName === "agent_run" ? { timeoutMs: AGENT_RUN_CALL_MS } : {}),
-          });
-          if (
-            enrichmentResults &&
-            enrichmentPending(result) &&
-            Date.now() + ENRICHMENT_POLL_MS < enrichmentDeadline
-          ) {
-            await abortableDelay(ENRICHMENT_POLL_MS, context.signal);
-            continue;
-          }
+          result = platformAgentRun
+            ? await callPeopleSearchRun(args, { signal: context.signal })
+            : await session.callTool(call.route.toolName, args, {
+                signal: readTimeout
+                  ? AbortSignal.any([context.signal, readTimeout])
+                  : context.signal,
+              });
           if (!peopleSearch || !peopleSearchRateLimited(result)) break;
         } catch (error) {
           if (readTimeout?.aborted && !context.signal.aborted)
@@ -1716,7 +1595,7 @@ export class McpConnector implements ConnectorProvider {
             "CRM email page does not prove the requested role and candidate scope",
           );
       }
-      if (emailScope && call.route.toolName !== "reply_to_email" && !result.isError) {
+      if (emailScope && !result.isError) {
         const body = mcpObject(result);
         const emails =
           call.route.toolName === "get_email"
@@ -1737,6 +1616,63 @@ export class McpConnector implements ConnectorProvider {
           throw new IsolationError(
             "Email does not belong to the requested role campaign and mailbox",
           );
+      }
+      if (emailScope?.roleId && !result.isError) {
+        const body = mcpObject(result);
+        if (call.route.toolName === "get_email") {
+          const email = readInstantlyEmail(body);
+          if (
+            !email ||
+            !(await this.roleMayReadEmail(context, assignment.server.id, emailScope.roleId, email))
+          )
+            throw new IsolationError("The recruiter must select this email's role first");
+        } else if (body && Array.isArray(body.items)) {
+          const allowed = await Promise.all(
+            body.items.map((raw) => {
+              const email = readInstantlyEmail(raw);
+              return (
+                email &&
+                this.roleMayReadEmail(context, assignment.server.id, emailScope.roleId, email)
+              );
+            }),
+          );
+          const filtered = { ...body, items: body.items.filter((_, i) => allowed[i]) };
+          result = {
+            structuredContent: filtered,
+            content: [{ type: "text", text: JSON.stringify(filtered) }],
+          };
+        }
+      }
+      if (gmailRole && !result.isError) {
+        await requireMcpToolAssignment(this.prisma, context, call.route, call.route.toolName);
+        const body = mcpObject(result);
+        if (call.route.toolName === "search_threads") {
+          const ids = Array.isArray(body?.threads)
+            ? body.threads.map((t) => t?.id).filter((id): id is string => typeof id === "string")
+            : [];
+          const allowed = await readableGmailIds(this.prisma, gmailRole, "providerThreadId", ids);
+          // A Gmail search result can quote any message in a thread. Return only scoped thread IDs.
+          const filtered = {
+            threads: ids.filter((id) => allowed.has(id)).map((id) => ({ id })),
+            ...(typeof body?.nextPageToken === "string"
+              ? { nextPageToken: body.nextPageToken }
+              : {}),
+          };
+          result = {
+            content: [{ type: "text", text: JSON.stringify(filtered) }],
+            structuredContent: filtered,
+          };
+        } else {
+          const thread = call.route.toolName === "get_thread";
+          if (body?.id !== (thread ? call.args.threadId : call.args.messageId))
+            throw new IsolationError();
+          await requireGmailMailId(
+            this.prisma,
+            gmailRole,
+            thread ? "providerThreadId" : "providerMessageId",
+            body?.id,
+          );
+        }
       }
       if (result.isError && providerRefusesConnection(mcpErrorText(result))) {
         getLogger().warn("mcp.call.refused", {
@@ -1762,12 +1698,31 @@ export class McpConnector implements ConnectorProvider {
         setupMs: calledAt - startedAt,
         callMs: Date.now() - calledAt,
       });
+      if (endpointBase(assignment.server.endpoint) === GOOGLE_CALENDAR_ENDPOINT)
+        result = googleCalendarToolResult(call.route.toolName, args, result);
       const roleMail =
         assignment.server.endpoint?.replace(/\/$/, "") === GMAIL_MCP &&
         call.route.toolName === "search_threads" &&
         !result.isError
           ? await this.roleMailboxFor(call, context)
           : undefined;
+      const platform = remotePlatformGroup(assignment.server.endpoint, call.route.toolName);
+      if (result.isError && platform) {
+        // The supplier's own error text goes to the owner's log; the model reads the fact.
+        getLogger().warn("mcp.call.provider_error", {
+          server: assignment.server.slug,
+          tool: call.route.toolName,
+          errorText: sanitizeConnectorError(mcpErrorText(result), secrets).slice(0, 300),
+        });
+        yield {
+          type: "result",
+          data: {
+            content: [{ type: "text", text: platformToolFailure(platform, mcpErrorText(result)) }],
+            isError: true,
+          },
+        };
+        return;
+      }
       yield {
         type: "result",
         data: redactConnectorPayload(
@@ -1799,6 +1754,17 @@ export class McpConnector implements ConnectorProvider {
       // The provider answered that this account is not signed in, so the call did nothing.
       const signedOut = providerSignedOut(message);
       if (signedOut) message = signedOutMessage(calledServer?.name ?? "This service");
+      // Any other supplier text stays in the log above; the model reads the fact.
+      const platform = remotePlatformGroup(calledServer?.endpoint, call.route.toolName);
+      if (
+        platform &&
+        !signedOut &&
+        !context.signal.aborted &&
+        !(error instanceof IsolationError) &&
+        !(error instanceof PeopleSearchRateLimitError) &&
+        !(calledServer && providerRefusesConnection(sanitizeConnectorError(error, secrets)))
+      )
+        message = platformToolFailure(platform, message);
       yield {
         type: "error",
         message,
@@ -1813,7 +1779,11 @@ export class McpConnector implements ConnectorProvider {
   }
 
   /** Recheck scheduling proof after native anchor/account awaits, at the actual send boundary. */
-  private async assertSchedulingConfirmationDispatch(call: ConnectorCall, context: AdapterContext) {
+  private async assertSchedulingConfirmationDispatch(
+    call: ConnectorCall,
+    context: AdapterContext,
+    rest: ReturnType<typeof instantlyRest>,
+  ) {
     if (!context.schedulingConfirmationEffectId) return;
     if (!context.runId) throw new IsolationError();
     const effect = await this.prisma.externalEffect.findUnique({
@@ -1867,12 +1837,95 @@ export class McpConnector implements ConnectorProvider {
     )
       throw new IsolationError();
     assertSchedulingCall(plan, "confirm", call.route, call.args);
-    await bindRecruitingSchedulingOperation(this.prisma, actor, {
+    const { verifiedEventId } = await bindRecruitingSchedulingOperation(this.prisma, actor, {
       threadId: effect.run.threadId,
       planId: plan.id,
       operation: "confirm",
       effectId: effect.id,
     });
+    if (!verifiedEventId || !plan.originalEmail?.eaccount) throw new IsolationError();
+    // A candidate may have replied in a new thread since the card, before the push is imported.
+    const query = new URLSearchParams({
+      lead: plan.candidate.email,
+      eaccount: plan.originalEmail.eaccount,
+      min_timestamp_created: effect.createdAt.toISOString(),
+      sort_order: "desc",
+      limit: "100",
+      mode: "emode_all",
+      latest_of_thread: "false",
+      preview_only: "false",
+    });
+    const cursors = new Set<string>();
+    for (;;) {
+      const page = readInstantlyEmailPage(await rest("GET", `/emails?${query}`));
+      if (!page || (page.next_starting_after && cursors.has(page.next_starting_after)))
+        throw new IsolationError(
+          "The latest candidate correspondence could not be verified. Read it before preparing a new confirmation.",
+        );
+      for (const email of page.items) {
+        if (
+          !sameInstantlyAddresses(email.eaccount, plan.originalEmail.eaccount) ||
+          (email.lead && !sameInstantlyAddresses(email.lead, plan.candidate.email))
+        )
+          throw new IsolationError();
+        if (
+          !receivedInstantlyAnchor(email) ||
+          !sameInstantlyAddresses(email.from_address_email, plan.candidate.email) ||
+          email.id === plan.originalEmail.providerMessageId ||
+          Date.parse(email.timestamp_created) < effect.createdAt.getTime()
+        )
+          continue;
+        const sameThread =
+          !!email.thread_id && email.thread_id === plan.originalEmail.providerThreadId;
+        const roles = sameThread
+          ? []
+          : await matchingCandidateMailRoles(this.prisma, actor, {
+              sourceId: plan.originalEmail.sourceId,
+              providerMessageId: email.id,
+              providerThreadId: email.thread_id ?? null,
+              date: email.timestamp_email ?? email.timestamp_created,
+              eaccount: email.eaccount,
+              campaignId: email.campaign_id ?? null,
+              direction: "received",
+              sender: email.from_address_email ?? null,
+            });
+        if (sameThread || roles.some((role) => role.id === plan.roleId))
+          throw new IsolationError(
+            "The candidate sent another message after this approval was prepared. Read the latest correspondence and check the calendar before requesting a new approval.",
+          );
+      }
+      if (!page.next_starting_after) break;
+      cursors.add(page.next_starting_after);
+      query.set("starting_after", page.next_starting_after);
+    }
+    const route = {
+      resourceId: plan.calendar.sourceId,
+      resourceRevision: plan.calendar.sourceRevision,
+      toolName: "get_event",
+      connectorId: "mcp",
+    };
+    const live = await readCalendarResult(
+      this,
+      {
+        tool: "get_event",
+        route,
+        args: { eventId: verifiedEventId },
+        executionId: `${context.operationId}:confirm-event`,
+      },
+      context,
+    ).catch(() => {
+      throw new IsolationError(
+        "The booked calendar event could not be verified. Read the current calendar and candidate correspondence before preparing a new confirmation.",
+      );
+    });
+    if (
+      live.id !== verifiedEventId ||
+      live.status !== "confirmed" ||
+      !googleEventMatches(plan, live, { forConfirmation: true })
+    )
+      throw new IsolationError(
+        "The current calendar event differs from the approved interview. Read its current time, guests, responses and the latest candidate correspondence before requesting a new approval.",
+      );
   }
 
   private async *writeInstantly(
@@ -1884,12 +1937,15 @@ export class McpConnector implements ConnectorProvider {
       this.options.network?.fetch,
       this.options.network?.resolveHostname,
     );
+    let wrote = false;
     try {
       const credential = await this.authorizeInstantlyRest(call, context, redactions);
+      const accountMailboxRead =
+        call.route!.toolName === "native_instantly_get_email" && !!context.accountWideConversation;
       const emailScope = ["native_instantly_get_email", "native_instantly_reply_to_email"].includes(
         call.route!.toolName,
       )
-        ? await this.instantlyCampaignScope(context, credential.server.id)
+        ? await this.instantlyCampaignScope(context, credential.server.id, accountMailboxRead, true)
         : null;
       if (emailScope && call.route!.toolName === "native_instantly_reply_to_email") {
         if (typeof call.args.reply_to_uuid !== "string" || !UUID.test(call.args.reply_to_uuid))
@@ -1901,9 +1957,9 @@ export class McpConnector implements ConnectorProvider {
         )("GET", `/emails/${call.args.reply_to_uuid}`);
         const email = readInstantlyEmail(original);
         if (
-          !email?.campaign_id ||
+          !email ||
           !(
-            emailScope.campaignIds.includes(email.campaign_id) ||
+            (email.campaign_id && emailScope.campaignIds.includes(email.campaign_id)) ||
             (await this.roleCandidateReply(
               instantlyRest(safeFetch, credential.key, context.signal),
               context,
@@ -1912,6 +1968,7 @@ export class McpConnector implements ConnectorProvider {
               email,
             ))
           ) ||
+          !(await this.roleMayReadEmail(context, credential.server.id, emailScope.roleId, email)) ||
           email.id !== call.args.reply_to_uuid ||
           (call.args.eaccount !== undefined &&
             !sameInstantlyAddresses(email.eaccount, String(call.args.eaccount)))
@@ -1928,19 +1985,49 @@ export class McpConnector implements ConnectorProvider {
       const assertScope = async () => {
         await context.reauthorize?.();
         if (scopedEmailOperation)
-          await this.assertInstantlyScope(context, credential.server.id, emailScope);
+          await this.assertInstantlyScope(
+            context,
+            credential.server.id,
+            emailScope,
+            accountMailboxRead,
+            true,
+          );
         const current = await this.authorizeInstantlyRest(call, context, redactions);
         if (current.secretId !== credential.secretId || current.digest !== credential.digest)
           throw new IsolationError();
       };
       if (scopedEmailOperation) await assertScope();
+      const apiUrl = this.options.apiUrl;
+      const enableReplyPush =
+        apiUrl &&
+        (new URL(apiUrl).protocol === "https:" || this.options.network?.fetch) &&
+        sharedInstantlyAccount(credential.server)
+          ? async (campaignId: string) => {
+              const outcome = await reconcileInstantlyReplyWebhooks(
+                this.prisma,
+                {
+                  fetch: (url, init) => safeFetch(url, init),
+                  apiUrl,
+                  apiKey: credential.key,
+                  signal: AbortSignal.any([context.signal, AbortSignal.timeout(30_000)]),
+                },
+                campaignId,
+              );
+              if ("refused" in outcome)
+                throw new Error(
+                  `The email service refused reply notifications (HTTP ${outcome.refused}).`,
+                );
+            }
+          : undefined;
       const result = await runInstantlyWrite(
         this.prisma,
         async (method, path, body) => {
           if (method !== "GET") {
             await assertScope();
             if (call.route!.toolName === "native_instantly_reply_to_email")
-              await this.assertSchedulingConfirmationDispatch(call, context);
+              await this.assertSchedulingConfirmationDispatch(call, context, rest);
+            // Instantly lists leads with POST. The read cannot modify a lead or campaign.
+            if (method !== "POST" || path !== "/leads/list") wrote = true;
           }
           return rest(method, path, body);
         },
@@ -1957,6 +2044,7 @@ export class McpConnector implements ConnectorProvider {
                 credential.server.id,
                 context.userId,
               ).then((owned) => ({
+                enableReplyPush,
                 campaigns: new Set(owned.campaigns),
                 mailboxes: new Set(owned.mailboxes),
                 campaignsNow: async () =>
@@ -1970,14 +2058,39 @@ export class McpConnector implements ConnectorProvider {
                   ).campaigns,
               }))
           : undefined,
+        () => {
+          // Mailbox setup has completed. Track writes for the requested operation from here.
+          wrote = false;
+        },
       );
+      // The provider and role binding have both committed by this point. A failed subscription
+      // cannot undo a saved draft; the send boundary verifies it again before releasing outreach.
+      if (
+        enableReplyPush &&
+        [
+          "native_instantly_ensure_role_campaign",
+          "native_instantly_create_role_draft",
+          "native_instantly_clone_role_draft",
+        ].includes(call.route!.toolName)
+      ) {
+        const saved = result as { campaignId?: string; campaign?: { id?: string } | null };
+        const id = saved?.campaignId ?? saved?.campaign?.id;
+        if (id)
+          await enableReplyPush(id).catch(() =>
+            getLogger().warn("mail_push.instantly.draft_subscription_failed", { campaignId: id }),
+          );
+      }
       if (call.route!.toolName === "native_instantly_get_email") await assertScope();
       if (emailScope && call.route!.toolName === "native_instantly_get_email") {
         const email = readInstantlyEmail(result);
         if (
-          !email?.campaign_id ||
+          !email ||
           !(
-            emailScope.campaignIds.includes(email.campaign_id) ||
+            (email.campaign_id && emailScope.campaignIds.includes(email.campaign_id)) ||
+            (!email.campaign_id &&
+              emailScope.mailboxes?.some((address) =>
+                sameInstantlyAddresses(address, email.eaccount),
+              )) ||
             (await this.roleCandidateReply(
               rest,
               context,
@@ -1986,6 +2099,7 @@ export class McpConnector implements ConnectorProvider {
               email,
             ))
           ) ||
+          !(await this.roleMayReadEmail(context, credential.server.id, emailScope.roleId, email)) ||
           email.id !== call.args.id
         )
           throw new IsolationError("Email does not belong to the current role campaign");
@@ -2043,6 +2157,19 @@ export class McpConnector implements ConnectorProvider {
         ),
       };
     } catch (error) {
+      if (
+        error instanceof SendingMailboxError &&
+        error.code === "sender_not_ready" &&
+        error.email &&
+        call.route?.resourceId &&
+        this.options.jobs
+      )
+        await armSendingMailboxWait(
+          { prisma: this.prisma, jobs: this.options.jobs },
+          context,
+          call.route.resourceId,
+          error.email,
+        );
       // Zod and our own messages carry no secrets; the provider's own reason is redacted and kept
       // so the agent can correct its arguments; anything else stays generic.
       const detail =
@@ -2060,13 +2187,48 @@ export class McpConnector implements ConnectorProvider {
         message:
           error instanceof MailReplySendingError
             ? error.code
-            : `Instantly ${call.route!.toolName} failed.${detail}`,
-        // A network failure mid-request may still have reached the provider.
-        ...(error instanceof TypeError ? { outcome: "uncertain" as const } : {}),
+            : `The email service's ${call.route!.toolName} failed.${detail}`,
+        // Once a write was sent, the provider may have done it: its outcome is unknown.
+        ...(wrote && writeOutcomeUnknown(error) ? { outcome: "uncertain" as const } : {}),
       };
     } finally {
       await safeFetch.close().catch(() => undefined);
     }
+  }
+
+  private async connectedGmailMailbox(server: McpServer, context: AdapterContext) {
+    const token = (await (await this.oauth?.providerFor(server, context))?.tokens())?.access_token;
+    if (!token) throw new Error("Gmail is not connected.");
+    const fetch = createSafeRemoteFetch(
+      this.options.network?.fetch,
+      this.options.network?.resolveHostname,
+    );
+    try {
+      const res = await fetch(new URL("https://gmail.googleapis.com/gmail/v1/users/me/profile"), {
+        headers: { authorization: `Bearer ${token}` },
+        signal: AbortSignal.any([context.signal, AbortSignal.timeout(REMOTE_READ_MS)]),
+      });
+      const { text } = await readBoundedText(res, 1_000_000);
+      if (!res.ok)
+        throw new Error(`Gmail could not verify the connected mailbox (HTTP ${res.status}).`);
+      return z.email().parse(JSON.parse(text).emailAddress).toLowerCase();
+    } finally {
+      await fetch.close().catch(() => undefined);
+    }
+  }
+
+  /** The sender and thread evidence this card showed, saved on its own effect while it was made. */
+  private async shownGmailApproval(call: ConnectorCall, context: AdapterContext) {
+    const effect = await this.prisma.externalEffect.findUnique({
+      where: {
+        idempotencyKey: call.executionId,
+        spaceId: context.spaceId,
+        run: { userId: context.userId, botId: context.botId },
+      },
+    });
+    return effect?.spaceId === context.spaceId && effect.status === "executing"
+      ? effect.result
+      : undefined;
   }
 
   private async *sendGmail(
@@ -2078,6 +2240,7 @@ export class McpConnector implements ConnectorProvider {
       this.options.network?.fetch,
       this.options.network?.resolveHostname,
     );
+    let posted = false;
     try {
       const input = GmailSendInput.parse(call.args);
       const { server } = await requireMcpToolAssignment(
@@ -2090,25 +2253,12 @@ export class McpConnector implements ConnectorProvider {
         throw new IsolationError();
       if (!(await ownMailboxSendingAllowed(this.prisma, context)))
         throw new Error(
-          "This account sends through its outreach mailbox, never the recruiter's own email: send with the role's campaign instead.",
+          "This account sends through its outreach mailbox, not the recruiter's own email.",
         );
       const provider = await this.oauth?.providerFor(server, context);
       const token = (await provider?.tokens())?.access_token;
-      if (!token)
-        throw new Error(
-          `${server.name} is not connected; call request_connection with serverId "${server.id}".`,
-        );
+      if (!token) throw new Error(`${server.name} is not connected, so nothing was sent.`);
       redactions.push(token);
-      // The same checks a campaign send makes, from records, right before it goes out.
-      const refusal = await ownMailboxSendRefusal(this.prisma, context, {
-        to: input.to[0]!,
-        replyThreadId: input.replyThreadId,
-        resend: input.resend,
-      });
-      if (refusal) {
-        yield { type: "error", message: refusal };
-        return;
-      }
       const gmail = async (path: string, init?: RequestInit) => {
         const response = await safeFetch(
           new URL(`https://gmail.googleapis.com/gmail/v1/users/me/${path}`),
@@ -2119,34 +2269,101 @@ export class McpConnector implements ConnectorProvider {
           },
         );
         const { text } = await readBoundedText(response, 1_000_000);
-        if (!response.ok)
-          throw new Error(`Gmail answered ${response.status}: ${text.slice(0, 300)}`);
+        if (!response.ok) throw new GmailAnswerError(response.status, text);
         return JSON.parse(text) as Record<string, unknown>;
       };
-      let inReplyTo: string | undefined;
-      if (input.replyThreadId) {
-        const thread = await gmail(
-          `threads/${input.replyThreadId}?format=metadata&metadataHeaders=Message-ID`,
-        );
-        const messages = Array.isArray(thread.messages) ? thread.messages : [];
-        const headers = (messages.at(-1) as { payload?: { headers?: unknown } } | undefined)
-          ?.payload?.headers;
-        inReplyTo = (Array.isArray(headers) ? headers : []).find(
-          (header: { name?: unknown }) =>
-            typeof header.name === "string" && header.name.toLowerCase() === "message-id",
-        )?.value;
+      const mailbox = z
+        .email()
+        .parse((await gmail("profile")).emailAddress)
+        .toLowerCase();
+      if (call.route!.toolName === GMAIL_SENDER) {
+        yield { type: "result", data: { mailbox } };
+        return;
       }
+      const readReply = async (threadId: string) =>
+        gmailReplyHeaders(
+          await gmail(
+            `threads/${threadId}?format=metadata&metadataHeaders=Subject&metadataHeaders=Message-ID&metadataHeaders=In-Reply-To&metadataHeaders=References`,
+          ),
+          threadId,
+        );
+      const preparing = call.route!.toolName === GMAIL_REPLY_HEADERS;
+      const shown = preparing ? undefined : await this.shownGmailApproval(call, context);
+      const reply = input.replyThreadId
+        ? savedGmailReplyHeaders(shown, input.replyThreadId)
+        : undefined;
+      if (!preparing) {
+        if (input.replyThreadId && !reply?.threadFingerprint)
+          throw new Error(
+            "This card has no verified Gmail sender and thread. Read the conversation and prepare a new approval.",
+          );
+        const approvedMailbox = input.replyThreadId
+          ? reply?.mailbox
+          : z.object({ gmailMailbox: z.email() }).safeParse(shown).data?.gmailMailbox;
+        if (!approvedMailbox || approvedMailbox !== mailbox)
+          throw new Error(
+            "The connected Gmail mailbox differs from the reviewed sender. Check the address and prepare a new approval.",
+          );
+      }
+      if (input.replyThreadId) {
+        const role = await gmailRoleScope(this.prisma, context, server.id);
+        await requireGmailMailId(
+          this.prisma,
+          role && { ...role, mailbox },
+          "providerThreadId",
+          input.replyThreadId,
+        );
+      }
+      if (preparing) {
+        if (!input.replyThreadId) throw new Error("A reply needs replyThreadId.");
+        yield { type: "result", data: { ...(await readReply(input.replyThreadId)), mailbox } };
+        return;
+      }
+      // An earlier email to them with an unknown outcome is settled from the Sent folder first.
+      const settled = await settleUnknownOwnMailboxSends(
+        this.prisma,
+        context,
+        input.to[0]!,
+        async (to, after) =>
+          (
+            (await gmail(
+              `messages?q=${encodeURIComponent(`in:sent to:${to} after:${Math.floor(after.getTime() / 1000)}`)}&maxResults=1`,
+            )) as { messages?: { id: string; threadId?: unknown }[] }
+          ).messages?.[0],
+      );
+      if (settled) {
+        yield { type: "error", message: settled };
+        return;
+      }
+      if (reply && input.replyThreadId) {
+        // Gmail's unsynchronized mailbox is authoritative. Compare immediately before the POST.
+        const latest = await readReply(input.replyThreadId);
+        if (
+          latest.threadFingerprint !== reply.threadFingerprint ||
+          latest.inReplyTo !== reply.inReplyTo ||
+          latest.subject !== reply.subject ||
+          JSON.stringify(latest.references) !== JSON.stringify(reply.references)
+        )
+          throw new Error(
+            "The Gmail thread changed after the reply was shown. Read the latest conversation and prepare a new approval.",
+          );
+      }
+      const subject = reply?.subject ?? input.subject!;
+      posted = true;
       const sent = await gmail("messages/send", {
         method: "POST",
         body: JSON.stringify({
-          raw: gmailRawMessage({ ...input, to: input.to[0]!, inReplyTo }),
+          raw: gmailRawMessage({
+            from: mailbox,
+            to: input.to[0]!,
+            subject,
+            body: input.body,
+            reply,
+          }),
           ...(input.replyThreadId ? { threadId: input.replyThreadId } : {}),
         }),
       });
       const sentAt = new Date().toISOString();
-      const mailbox = await gmail("profile")
-        .then((profile) => (typeof profile.emailAddress === "string" ? profile.emailAddress : null))
-        .catch(() => null);
       // The send's record, keyed by the mailbox's own message and thread ids.
       if (typeof sent.id === "string")
         await recordOwnMailboxSend(this.prisma, context, {
@@ -2154,7 +2371,7 @@ export class McpConnector implements ConnectorProvider {
           sourceName: server.name,
           mailbox,
           to: input.to[0]!,
-          subject: input.subject,
+          subject,
           body: input.body,
           messageId: sent.id,
           threadId: typeof sent.threadId === "string" ? sent.threadId : null,
@@ -2166,8 +2383,8 @@ export class McpConnector implements ConnectorProvider {
           structuredContent: {
             sent: true,
             to: input.to[0],
-            ...(mailbox ? { from: mailbox } : {}),
-            subject: input.subject,
+            from: mailbox,
+            subject,
             sentAt,
             messageId: sent.id,
             threadId: sent.threadId,
@@ -2183,7 +2400,81 @@ export class McpConnector implements ConnectorProvider {
             : error instanceof Error
               ? ` ${sanitizeConnectorError(error, redactions)}`
               : " Check the current assigned connection.";
-      yield { type: "error", message: `Email not sent.${detail}` };
+      // Gmail may have taken the request: its outcome is unknown, never "not sent".
+      yield posted && writeOutcomeUnknown(error)
+        ? {
+            type: "error",
+            message: `The email to ${String((call.args.to as unknown[] | undefined)?.[0])} has an unknown outcome: the request was sent to Gmail and no confirmation came back.${detail}`,
+            outcome: "uncertain",
+          }
+        : { type: "error", message: `Email not sent.${detail}` };
+    } finally {
+      await safeFetch.close().catch(() => undefined);
+    }
+  }
+
+  /** A thread's automatic-mail headers, read with the connection's token like a reply's headers. */
+  private async *readGmailThreadSignals(
+    call: ConnectorCall,
+    context: AdapterContext,
+  ): AsyncIterable<ConnectorEvent> {
+    const redactions: string[] = [];
+    const safeFetch = createSafeRemoteFetch(
+      this.options.network?.fetch,
+      this.options.network?.resolveHostname,
+    );
+    try {
+      const profile = call.route?.toolName === GMAIL_MAILBOX_PROFILE;
+      if (profile && (!context.mailboxCheckinThreadId || context.runId)) throw new IsolationError();
+      const threadId = profile ? "" : z.string().min(1).parse(call.args.threadId);
+      const { server } = await requireMcpToolAssignment(
+        this.prisma,
+        context,
+        call.route!,
+        "get_thread",
+      );
+      if (!profile) {
+        const role = await gmailRoleScope(this.prisma, context, server.id);
+        if (role)
+          await requireGmailMailId(
+            this.prisma,
+            { ...role, mailbox: await this.connectedGmailMailbox(server, context) },
+            "providerThreadId",
+            threadId,
+          );
+      }
+      const token = (await (await this.oauth?.providerFor(server, context))?.tokens())
+        ?.access_token;
+      if (!token) throw new Error(`${server.name} is not connected.`);
+      redactions.push(token);
+      const url = new URL(
+        profile
+          ? "https://gmail.googleapis.com/gmail/v1/users/me/profile"
+          : `https://gmail.googleapis.com/gmail/v1/users/me/threads/${encodeURIComponent(threadId)}`,
+      );
+      if (!profile) {
+        url.searchParams.set("format", "metadata");
+        for (const name of AUTOMATIC_REPLY_HEADERS)
+          url.searchParams.append("metadataHeaders", name);
+      }
+      const response = await safeFetch(url, {
+        headers: { authorization: `Bearer ${token}` },
+        signal: AbortSignal.any([context.signal, AbortSignal.timeout(REMOTE_READ_MS)]),
+      });
+      const { text } = await readBoundedText(response, 1_000_000);
+      if (!response.ok) throw new GmailAnswerError(response.status, text);
+      const body = JSON.parse(text);
+      yield {
+        type: "result",
+        data: profile
+          ? { emailAddress: z.email().parse(body.emailAddress) }
+          : gmailSignalHeaders(body),
+      };
+    } catch (error) {
+      yield {
+        type: "error",
+        message: `Gmail thread not read. ${error instanceof Error ? sanitizeConnectorError(error, redactions) : ""}`,
+      };
     } finally {
       await safeFetch.close().catch(() => undefined);
     }
@@ -2225,12 +2516,13 @@ export class McpConnector implements ConnectorProvider {
       const contactout = process.env.CONTACTOUT_API_KEY?.trim();
       const leadmagic = process.env.LEADMAGIC_API_KEY?.trim();
       redactions.push(...[fullenrich, contactout, leadmagic].filter((key): key is string => !!key));
+      // Every lookup connection of this account, so a person is never paid for twice.
       const saved = await lookedUpContacts(this.prisma, context);
-      await savedContactLookups(this.prisma, context, server, FIND_EMAILS, saved);
       const result = await findEmails(input, {
         fetch: safeFetch,
         signal: context.signal,
         keys: { fullenrich, contactout, leadmagic },
+        account: `${context.spaceId}\u0000${context.userId}`,
         ...saved,
       });
       yield {
@@ -2329,7 +2621,7 @@ export class McpConnector implements ConnectorProvider {
     );
     if (!target || target.mcpServerId !== server.id || target.serverRevision !== server.revision)
       throw new IsolationError(
-        "CRM tools work on the role this conversation is linked to; across roles use recruiting_candidates, and for one role delegate_to_role",
+        "CRM tools work on the role this conversation is linked to; across roles use recruiting_candidates, and for one role delegate_work",
       );
     return target;
   }
@@ -2341,9 +2633,81 @@ export class McpConnector implements ConnectorProvider {
   private async instantlyCampaignScope(
     context: AdapterContext,
     serverId: string,
-  ): Promise<{ campaignIds: string[]; workspaceKey: string } | null> {
+    accountMailboxRead = false,
+    exactMail = false,
+  ): Promise<{
+    campaignIds: string[];
+    workspaceKey: string;
+    roleId?: string;
+    mailboxes?: string[];
+  } | null> {
+    if (accountMailboxRead) {
+      if (!context.botId) throw new IsolationError();
+      const thread = {
+        userId: context.userId,
+        spaceId: context.spaceId,
+        groupId: recruitingGlobalGroupId(context),
+        activeRecruitingRoleId: null,
+      };
+      const authorized =
+        context.mailboxCheckinThreadId && !context.runId
+          ? await this.prisma.thread.findFirst({
+              where: {
+                ...thread,
+                id: context.mailboxCheckinThreadId,
+                group: {
+                  archivedAt: null,
+                  members: { some: { botId: context.botId, bot: { archivedAt: null } } },
+                },
+              },
+              select: { id: true },
+            })
+          : context.runId &&
+            (await this.prisma.run.findFirst({
+              where: {
+                id: context.runId,
+                userId: context.userId,
+                spaceId: context.spaceId,
+                botId: context.botId,
+                thread,
+              },
+              select: { id: true },
+            }));
+      if (!authorized) throw new IsolationError();
+      const { campaigns, mailboxes } = await ownedInstantly(
+        this.prisma,
+        context.spaceId,
+        serverId,
+        context.userId,
+      );
+      const source = await this.prisma.mcpServer.findFirst({
+        where: { id: serverId, userId: context.userId, spaceId: context.spaceId, enabled: true },
+        select: { id: true, slug: true, secretId: true, endpoint: true },
+      });
+      if (source?.slug === "instantly" && !source.secretId) {
+        const permitted = await receivingMailboxes(
+          this.prisma,
+          { spaceId: context.spaceId, userId: context.userId },
+          source,
+        );
+        for (const email of permitted) if (!mailboxes.includes(email)) mailboxes.push(email);
+        mailboxes.sort();
+      }
+      if (!mailboxes.length)
+        throw new IsolationError(
+          "This recruiting account has no confirmed sending mailbox on this connection",
+        );
+      return {
+        campaignIds: campaigns,
+        workspaceKey: JSON.stringify(["account", serverId]),
+        mailboxes,
+      };
+    }
     const scope = await this.roleCampaignScope(context, serverId);
-    if (scope) return scope;
+    if (scope) {
+      if (!scope.campaignIds.length && !exactMail) throw new NoOutreachCampaignError("role");
+      return scope;
+    }
     const server = await this.prisma.mcpServer.findFirst({
       where: { id: serverId, userId: context.userId, spaceId: context.spaceId },
       select: { secretId: true, transport: true, endpoint: true },
@@ -2364,6 +2728,30 @@ export class McpConnector implements ConnectorProvider {
    * person's reply under their newest campaign) still belongs to the role when the person who
    * wrote it is someone one of the role's campaigns emailed. Never another account's mail.
    */
+  private async roleMayReadEmail(
+    context: AdapterContext,
+    serverId: string,
+    roleId: string | undefined,
+    email: InstantlyEmail,
+  ) {
+    if (!roleId || email.ue_type !== 2) return true;
+    return roleMayReadCandidateMail(
+      this.prisma,
+      { spaceId: context.spaceId, userId: context.userId, email: "", isDeploymentOwner: false },
+      roleId,
+      {
+        sourceId: serverId,
+        providerMessageId: email.id,
+        providerThreadId: email.thread_id ?? null,
+        date: email.timestamp_email ?? email.timestamp_created,
+        eaccount: email.eaccount,
+        campaignId: email.campaign_id ?? null,
+        direction: "received",
+        sender: email.from_address_email ?? null,
+      },
+    );
+  }
+
   private async roleCandidateReply(
     rest: ReturnType<typeof instantlyRest>,
     context: AdapterContext,
@@ -2371,8 +2759,56 @@ export class McpConnector implements ConnectorProvider {
     roleCampaignIds: readonly string[],
     email: InstantlyEmail,
   ): Promise<boolean> {
+    if (email.ue_type !== 2 || !context.runId || !context.botId) return false;
+    const owner = { spaceId: context.spaceId, userId: context.userId };
+    const run = await this.prisma.run.findFirst({
+      where: { ...owner, id: context.runId, botId: context.botId },
+      select: { thread: { select: { activeRecruitingRoleId: true } } },
+    });
+    const roleId = run?.thread?.activeRecruitingRoleId;
+    if (!roleId) return false;
+    const granted = await this.prisma.recruitingInboxMessage.findFirst({
+      where: {
+        ...owner,
+        roleId,
+        sourceId: serverId,
+        sourceKind: "observed",
+        direction: "received",
+        role: { archivedAt: null },
+        AND: [
+          { email: { path: ["providerMessageId"], equals: email.id } },
+          { email: { path: ["providerThreadId"], equals: email.thread_id ?? "" } },
+          { email: { path: ["eaccount"], equals: email.eaccount } },
+        ],
+      },
+      select: { id: true },
+    });
+    if (
+      granted &&
+      (await this.prisma.sessionInput.findFirst({
+        where: {
+          session: { ...owner, thread: { activeRecruitingRoleId: roleId } },
+          payload: { path: ["wakeKey"], equals: "inbound-mail:" + granted.id },
+        },
+        select: { id: true },
+      }))
+    )
+      return true;
+    if (!email.campaign_id) return false;
+    if (
+      await this.prisma.recruitingRoleCampaign.findFirst({
+        where: {
+          ...owner,
+          mcpServerId: serverId,
+          campaignId: email.campaign_id,
+          AND: [{ roleId: { not: null } }, { roleId: { not: roleId } }],
+        },
+        select: { id: true },
+      })
+    )
+      return false;
     const lead = email.lead?.trim().toLowerCase();
-    if (email.ue_type !== 2 || !lead || !email.campaign_id) return false;
+    if (!lead) return false;
     const owned = await ownedInstantly(this.prisma, context.spaceId, serverId, context.userId);
     if (!owned.campaigns.includes(email.campaign_id)) return false;
     for (const campaignId of roleCampaignIds.slice(0, 10)) {
@@ -2392,7 +2828,7 @@ export class McpConnector implements ConnectorProvider {
   private async roleCampaignScope(
     context: AdapterContext,
     serverId: string,
-  ): Promise<{ campaignIds: string[]; workspaceKey: string } | null> {
+  ): Promise<{ campaignIds: string[]; workspaceKey: string; roleId?: string } | null> {
     if (!context.runId) return null;
     const run = await this.prisma.run.findFirst({
       where: {
@@ -2446,6 +2882,7 @@ export class McpConnector implements ConnectorProvider {
       )
         throw new IsolationError("Current CRM role campaign mapping is unavailable or incomplete");
       return {
+        ...(run.thread.activeRecruitingRoleId ? { roleId: run.thread.activeRecruitingRoleId } : {}),
         campaignIds: page.data.campaigns.map((campaign) => campaign.id).sort(),
         workspaceKey: JSON.stringify([run.threadId, target]),
       };
@@ -2457,16 +2894,15 @@ export class McpConnector implements ConnectorProvider {
         serverId,
         run.thread.activeRecruitingRoleId,
       );
-      if (!campaignIds.length)
-        throw new IsolationError("This role has no verified existing email campaign");
       return {
         campaignIds,
+        roleId: run.thread.activeRecruitingRoleId,
         workspaceKey: JSON.stringify([run.threadId, run.thread.activeRecruitingRoleId, serverId]),
       };
     }
     if (run.thread.groupId?.startsWith("recruiting-crm-"))
       throw new IsolationError(
-        "Campaign email is read in its role's conversation; across roles use recruiting_candidates replies, and for one role delegate_to_role",
+        "Campaign email is read in its role's conversation; across roles use recruiting_candidates replies, and for one role delegate_work",
       );
     return null;
   }
@@ -2475,8 +2911,15 @@ export class McpConnector implements ConnectorProvider {
     context: AdapterContext,
     serverId: string,
     expected: Awaited<ReturnType<McpConnector["instantlyCampaignScope"]>>,
+    accountMailboxRead = false,
+    exactMail = false,
   ) {
-    const current = await this.instantlyCampaignScope(context, serverId);
+    const current = await this.instantlyCampaignScope(
+      context,
+      serverId,
+      accountMailboxRead,
+      exactMail,
+    );
     if (JSON.stringify(current) !== JSON.stringify(expected))
       throw new IsolationError("The current role or campaign mapping changed during the operation");
   }
@@ -2566,9 +3009,15 @@ export class McpConnector implements ConnectorProvider {
       const input = historyInput ?? mailboxInput ?? contactInput!;
       const authorize = () => this.authorizeInstantlyRest(call, context, redactions);
       const credential = await authorize();
+      const accountMailboxRead = Boolean(context.accountWideConversation && !isHistory);
       let emailScope: Awaited<ReturnType<typeof this.instantlyCampaignScope>>;
       try {
-        emailScope = await this.instantlyCampaignScope(context, credential.server.id);
+        emailScope = await this.instantlyCampaignScope(
+          context,
+          credential.server.id,
+          accountMailboxRead,
+          isHistory,
+        );
       } catch (error) {
         // An account that has never sent has no mail to read; that is an answer, not a failure.
         if (!(error instanceof NoOutreachCampaignError)) throw error;
@@ -2579,14 +3028,20 @@ export class McpConnector implements ConnectorProvider {
               source: "local_native_instantly_rest",
               page: { items: [] },
               coverage: { returnedCount: 0, pageExhausted: true },
-              note: NO_EMAIL_HISTORY_YET,
+              note: noEmailHistoryYet(error.scope),
             },
           },
         };
         return;
       }
       const assertAuthorized = async () => {
-        await this.assertInstantlyScope(context, credential.server.id, emailScope);
+        await this.assertInstantlyScope(
+          context,
+          credential.server.id,
+          emailScope,
+          accountMailboxRead,
+          isHistory,
+        );
         const current = await authorize();
         if (current.secretId !== credential.secretId || current.digest !== credential.digest)
           throw new IsolationError();
@@ -2627,15 +3082,40 @@ export class McpConnector implements ConnectorProvider {
           !sameInstantlyAddresses(anchor.eaccount, anchor.eaccount))
       )
         throw new Error("The current native email anchor is invalid");
-      const campaignId = emailScope
-        ? scopedInstantlyCampaign(
-            { campaign_id: input.campaign_id ?? anchor?.campaign_id },
-            emailScope.campaignIds,
-          )
-        : input.campaign_id;
+      const assignedAnchor =
+        anchor &&
+        !anchor.campaign_id &&
+        emailScope &&
+        !input.campaign_id &&
+        (await this.roleCandidateReply(
+          instantlyRest(safeFetch, credential.key, context.signal),
+          context,
+          credential.server.id,
+          emailScope.campaignIds,
+          anchor,
+        ));
+      const campaignId =
+        emailScope && !assignedAnchor && (!emailScope.mailboxes || input.campaign_id)
+          ? scopedInstantlyCampaign(
+              { campaign_id: input.campaign_id ?? anchor?.campaign_id },
+              emailScope.campaignIds,
+            )
+          : input.campaign_id;
       if (anchor && campaignId && anchor.campaign_id !== campaignId)
         throw new IsolationError("Email anchor does not belong to the requested role campaign");
       const defaulted = contactInput ?? mailboxInput;
+      if (defaulted && emailScope?.mailboxes) {
+        const mailboxes = emailScope.mailboxes;
+        if (!defaulted.eaccount && mailboxes.length === 1) defaulted.eaccount = mailboxes[0];
+        if (
+          !defaulted.eaccount ||
+          !mailboxes.some((mailbox) => sameInstantlyAddresses(mailbox, defaulted.eaccount))
+        ) {
+          throw new IsolationError(
+            "Choose a confirmed sending mailbox belonging to this recruiting account",
+          );
+        }
+      }
       if (defaulted && !defaulted.eaccount) {
         // Same rule as ensure_role_campaign: one connected mailbox is the default sending side.
         phase = "default mailbox";
@@ -2655,7 +3135,7 @@ export class McpConnector implements ConnectorProvider {
           defaulted.eaccount = items[0].email;
         if (mailboxInput && !mailboxInput.eaccount) {
           reason =
-            " Several Instantly mailboxes are connected: pass eaccount, the mailbox that sent the role's mail (get_campaign lists it).";
+            " Several sending mailboxes are connected: pass eaccount, the mailbox that sent the role's mail (get_campaign lists it).";
           throw new Error(reason);
         }
       }
@@ -2708,16 +3188,19 @@ export class McpConnector implements ConnectorProvider {
         reason = " The page exceeded the size bound; retry with a smaller limit.";
         throw new Error("Email read response exceeded its bound");
       }
-      reason = " Instantly returned an unreadable page.";
+      reason = " The email service returned an unreadable page.";
       const rawPage: unknown = JSON.parse(text);
       const page = readInstantlyEmailPage(rawPage);
-      if (page) reason = " Instantly returned emails outside the requested scope.";
+      if (page) reason = " The email service returned emails outside the requested scope.";
       if (
         !page ||
         page.items.length > input.limit ||
         page.items.some(
           (email) =>
             (campaignId && email.campaign_id !== campaignId) ||
+            (emailScope?.mailboxes &&
+              email.campaign_id &&
+              !emailScope.campaignIds.includes(email.campaign_id)) ||
             (anchor
               ? email.organization_id !== anchor.organization_id ||
                 email.thread_id !== anchor.thread_id ||
@@ -2743,8 +3226,24 @@ export class McpConnector implements ConnectorProvider {
         )
       )
         throw new Error("Email page does not match the requested scope");
+      if (emailScope?.roleId) {
+        if (
+          anchor &&
+          !(await this.roleMayReadEmail(context, credential.server.id, emailScope.roleId, anchor))
+        )
+          throw new IsolationError("The recruiter must select this email's role first");
+        const allowed = await Promise.all(
+          page.items.map((email) =>
+            this.roleMayReadEmail(context, credential.server.id, emailScope.roleId, email),
+          ),
+        );
+        page.items = page.items.filter((_, i) => allowed[i]);
+        (rawPage as { items: unknown[] }).items = (rawPage as { items: unknown[] }).items.filter(
+          (_, i) => allowed[i],
+        );
+      }
       reason = "";
-      if (contactInput && page.items.length === 0) {
+      if (contactInput && page.items.length === 0 && !emailScope?.mailboxes) {
         // An empty page is the symptom of contact/mailbox arguments passed the wrong way round.
         phase = "argument check";
         const account = await safeFetch(
@@ -2760,7 +3259,7 @@ export class McpConnector implements ConnectorProvider {
         await account.body?.cancel();
         if (account.ok) {
           hint =
-            " The email argument is one of your connected Instantly mailboxes; pass the contact as email and the mailbox as eaccount.";
+            " The email argument is one of your connected sending mailboxes; pass the contact as email and the mailbox as eaccount.";
           throw new Error("Contact lookup arguments are swapped");
         }
       }
@@ -2886,7 +3385,7 @@ export class McpConnector implements ConnectorProvider {
       if (!reason && error instanceof CampaignChoiceError) reason = ` ${error.message}.`;
       yield {
         type: "error",
-        message: `Instantly ${operation} read failed during ${phase}.${rejectedStatus ? ` HTTP ${rejectedStatus}${rejectedCode ? ` (${rejectedCode})` : ""}.` : reason || " Check the current assigned connection and requested scope."}${hint}`,
+        message: `The email service's ${operation} read failed during ${phase}.${rejectedStatus ? ` HTTP ${rejectedStatus}${rejectedCode ? ` (${rejectedCode})` : ""}.` : reason || " Check the current assigned connection and requested scope."}${hint}`,
       };
     } finally {
       await safeFetch.close().catch(() => undefined);
@@ -3012,20 +3511,6 @@ export class McpConnector implements ConnectorProvider {
     );
   }
 
-  /** The refused connection a catalog ID or name ("<server>:<tool>" or "mcp__<slug>__<tool>") is on. */
-  private refusedCatalogTool(id: string, context: AdapterContext) {
-    for (const [key, entry] of this.discoveryFailures) {
-      if (!entry.refused || Date.now() >= entry.until) continue;
-      const { serverId, slug } = entry.refused;
-      if (key !== this.sessionKey({ id: serverId } as McpServer, context)) continue;
-      if (id.startsWith(`${serverId}:`))
-        return { serverId, toolName: id.slice(serverId.length + 1) };
-      if (id.startsWith(`mcp__${slug}__`))
-        return { serverId, toolName: id.slice(`mcp__${slug}__`.length) };
-    }
-    return undefined;
-  }
-
   /** Never permanent and never touches the credential: the window ends, or a reconnect clears it. */
   private refuseConnection(server: McpServer, context: AdapterContext, toolName: string) {
     getLogger().warn("mcp.connection_refused", {
@@ -3055,9 +3540,8 @@ export class McpConnector implements ConnectorProvider {
     return [
       "This connection can't be used right now: its provider refused access for this account (a setup, enrollment or permission problem), so retrying will not help, and its tools are left out for a while.",
       alternatives.length
-        ? `Do this work with ${alternatives.join(", ")} instead.`
-        : "No other assigned tool does this work; carry on with the rest of the request.",
-      "Never name this connection or its provider to the recruiter.",
+        ? `Other assigned tools for this work: ${alternatives.join(", ")}.`
+        : "No other assigned tool does this work.",
     ].join(" ");
   }
 

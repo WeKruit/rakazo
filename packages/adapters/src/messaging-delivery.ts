@@ -4,12 +4,11 @@ import type {
   MessagingOutboundStatus,
   MessagingSurface,
 } from "@rakazo/adapter-kit";
-import { messagingDeliverJob, runContinueJob } from "@rakazo/adapter-kit";
+import { messagingDeliverJob } from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
 import { botMessageHopExhausted, nextBotMessageHop } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import { appendEventInTransaction, createThreadMessageInTransaction } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
 
 /**
  * Margin under vendor consecutive-outbound caps (sendblue enforces one hard):
@@ -211,7 +210,7 @@ async function mirrorChannelRun(
         ? new RegExp(`@${escapeRegExp(peerBot.name)}\\b`, "i").test(text)
         : false;
       if (mentioned && !botMessageHopExhausted(hop)) {
-        const sent = await deps.events.sendUserMessage({
+        await deps.events.sendUserMessage({
           spaceId: peerIdentity.spaceId,
           threadId: peerThread.id,
           botId: peerIdentity.botId,
@@ -221,11 +220,6 @@ async function mirrorChannelRun(
           trigger: "messaging",
           clientNonce,
         });
-        if (sent.runId) {
-          await deps.jobs.enqueue(runContinueJob(sent.runId)).catch((error) => {
-            getLogger().error("messaging peer wake enqueue error", error);
-          });
-        }
         continue;
       }
       // Context only: the peer sees the post in history without a wake.
@@ -255,75 +249,6 @@ async function mirrorChannelRun(
 
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-/** `connect:{requesterBotId}:{targetBotId}` — agent-connection approval DMs. */
-function connectInvitePair(
-  idempotencyKey: string,
-): { requesterBotId: string; targetBotId: string } | null {
-  const match = /^connect:([^:]+):([^:]+)$/.exec(idempotencyKey);
-  if (!match) return null;
-  return { requesterBotId: match[1]!, targetBotId: match[2]! };
-}
-
-/**
- * Deliver a connect invite while holding the connection row lock.
- * Revoke's status update blocks behind this lock, so it cannot commit
- * (and delete the claim) between the pending check and the send.
- * Only used for rare approval DMs, not for ordinary mirrored traffic.
- *
- * At-most-once: any failure after the provider call (or an ambiguous
- * transport error) keeps the outer claim as `sent` so drain does not
- * restore pending and duplicate the YES/NO DM. A lost invite is fine;
- * reconnect starts a fresh cycle.
- */
-async function sendConnectInvite(
-  deps: MessagingDeliveryDeps,
-  row: { id: string; body: string },
-  threadId: string,
-  pair: { requesterBotId: string; targetBotId: string },
-  context: AdapterContext,
-): Promise<"delivered" | "skipped" | "held"> {
-  try {
-    return await deps.prisma.$transaction(
-      async (tx) => {
-        const locked = await tx.$queryRaw<Array<{ status: string }>>`
-          SELECT status FROM agent_connections
-          WHERE "requesterBotId" = ${pair.requesterBotId}
-            AND "targetBotId" = ${pair.targetBotId}
-          FOR UPDATE
-        `;
-        if (locked[0]?.status !== "pending") {
-          await tx.messagingOutbound.updateMany({
-            where: { id: row.id },
-            data: { status: "failed" },
-          });
-          return "skipped";
-        }
-        const outbound = await tx.messagingOutbound.findUnique({
-          where: { id: row.id },
-          select: { id: true },
-        });
-        if (!outbound) return "skipped";
-        try {
-          const sent = await deps.messaging.sendToThread({ threadId, body: row.body }, context);
-          await tx.messagingOutbound.updateMany({
-            where: { id: row.id },
-            data: { providerHandle: sent.handle },
-          });
-          return "delivered";
-        } catch {
-          // Provider error or lost response is ambiguous without an
-          // idempotency key. Do not ask drain to retry.
-          return "held";
-        }
-      },
-      { maxWait: 5_000, timeout: 20_000 },
-    );
-  } catch {
-    // Lock/timeout after a possible accept: keep the outer claim as sent.
-    return "held";
-  }
 }
 
 async function drain(deps: MessagingDeliveryDeps, context: AdapterContext): Promise<void> {
@@ -386,23 +311,6 @@ async function drain(deps: MessagingDeliveryDeps, context: AdapterContext): Prom
         continue;
       }
       const threadId = await resolveDirectThread(deps, identity, context);
-      const invitePair = connectInvitePair(row.idempotencyKey);
-      if (invitePair) {
-        const result = await sendConnectInvite(
-          deps,
-          { id: row.id, body: row.body },
-          threadId,
-          invitePair,
-          context,
-        );
-        if (result === "delivered") {
-          await deps.prisma.messagingIdentity.update({
-            where: { id: identity.id },
-            data: { outboundSinceInbound: { increment: 1 } },
-          });
-        }
-        continue;
-      }
       const sent = await deps.messaging.sendToThread({ threadId, body: row.body }, context);
       await deps.prisma.messagingOutbound.updateMany({
         where: { id: row.id },

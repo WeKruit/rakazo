@@ -8,9 +8,9 @@ import {
   PipedreamConnector,
   ThirdPartyConnectorEmulator,
 } from "@rakazo/adapters";
-import { listSpaceBackupModels, replaceSpaceBackupModels } from "@rakazo/db";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { createApp } from "../../../apps/api/src/app.ts";
+import { makeDeploymentOwner } from "./deployment-owner.js";
 import { sessionCookieHeader } from "./index.js";
 
 type App = { request: (input: string, init?: RequestInit) => Promise<Response> };
@@ -72,25 +72,6 @@ describeWithDatabase("Composio catalog reconciliation", () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
-  });
-
-  it("serializes overlapping backup replacements without mixing users or orders", async () => {
-    const ownerCookie = await signup(app, `backup-owner-${stamp}@rakazo.test`, "Owner");
-    const otherCookie = await signup(app, `backup-other-${stamp}@rakazo.test`, "Other");
-    const owner = await rpc<Actor>(app, ownerCookie, "me");
-    const other = await rpc<Actor>(app, otherCookie, "me");
-    const first = [{ provider: "provider-a", modelId: "first" }];
-    const second = [
-      { provider: "provider-b", modelId: "second" },
-      { provider: "provider-c", modelId: "third" },
-    ];
-    await replaceSpaceBackupModels(handles.prisma, other, first);
-    await Promise.all([
-      replaceSpaceBackupModels(handles.prisma, owner, first),
-      replaceSpaceBackupModels(handles.prisma, owner, second),
-    ]);
-    expect([first, second]).toContainEqual(await listSpaceBackupModels(handles.prisma, owner));
-    expect(await listSpaceBackupModels(handles.prisma, other)).toEqual(first);
   });
 
   it("reconciles one scoped row per provider under concurrent catalog fetches", async () => {
@@ -391,7 +372,10 @@ describeWithDatabase("Composio catalog reconciliation", () => {
   });
 
   it("installs Treg, Executor, and custom MCP sources and routes their calls", async () => {
-    const cookie = await signup(app, `mcp-connectors-${stamp}@rakazo.test`, "MCP Connectors");
+    const email = `mcp-connectors-${stamp}@rakazo.test`;
+    const cookie = await signup(app, email, "MCP Connectors");
+    // Installing a capability is the deployment owner's.
+    await makeDeploymentOwner(handles, email);
     const actor = await rpc<Actor>(app, cookie, "me");
     const tregCredential = "fake-treg-credential-value";
     const treg = await rpc<{ id: string; secretConfigured: boolean }>(
@@ -491,7 +475,10 @@ describeWithDatabase("Composio catalog reconciliation", () => {
   });
 
   it("imports an OpenAPI connector, keeps its credential encrypted, and routes calls", async () => {
-    const cookie = await signup(app, `api-connector-${stamp}@rakazo.test`, "API Connector");
+    const email = `api-connector-${stamp}@rakazo.test`;
+    const cookie = await signup(app, email, "API Connector");
+    // Installing a capability is the deployment owner's.
+    await makeDeploymentOwner(handles, email);
     const actor = await rpc<Actor>(app, cookie, "me");
     const credential = "test-connector-secret-value";
     const install = await rpc<{
@@ -564,7 +551,10 @@ describeWithDatabase("Composio catalog reconciliation", () => {
   });
 
   it("imports a GraphQL connector, introspects operations, and routes calls", async () => {
-    const cookie = await signup(app, `graphql-connector-${stamp}@rakazo.test`, "GraphQL Connector");
+    const email = `graphql-connector-${stamp}@rakazo.test`;
+    const cookie = await signup(app, email, "GraphQL Connector");
+    // Installing a capability is the deployment owner's.
+    await makeDeploymentOwner(handles, email);
     const actor = await rpc<Actor>(app, cookie, "me");
     const install = await rpc<{
       id: string;

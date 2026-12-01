@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 -- One voice credential per provider per user+workspace, enforced by the schema
 -- instead of application code. Drops the label column: connect never let users
 -- name a key, so it always mirrored the provider's catalog name.

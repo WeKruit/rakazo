@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 -- Persist takeover deadlines so API and worker replicas enforce the same lease.
 ALTER TABLE "computers" ADD COLUMN "controlLeaseExpiresAt" TIMESTAMP(3);
 

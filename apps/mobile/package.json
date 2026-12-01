@@ -13,7 +13,6 @@
     "android": "expo run:android",
     "ios": "expo run:ios",
     "check": "expo install --check && tsc --noEmit -p tsconfig.json",
-    "test": "vitest run --root ../.. apps/mobile/lib",
     "test:e2e": "maestro test .maestro/smoke.yaml"
   },
   "dependencies": {
@@ -68,7 +67,6 @@
     "@types/node": "24.13.3",
     "@types/react": "19.2.18",
     "@types/react-dom": "19.2.7",
-    "typescript": "6.0.3",
-    "vitest": "4.1.11"
+    "typescript": "6.0.3"
   }
 }

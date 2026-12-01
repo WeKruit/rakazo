@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 CREATE TABLE "cloud_agents" (
   "id" TEXT NOT NULL,
   "operationKey" TEXT NOT NULL,

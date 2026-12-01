@@ -3,10 +3,16 @@ import { describe, expect, it, vi } from "vitest";
 import {
   gmailReplyRoute,
   mailReplyFromAnchor,
+  mailReplyFromKnownAnchor,
   mailReplyOutcome,
   readGmailReplyCard,
-  readMailReplyOutcomeReport,
 } from "./mail-reply.js";
+import {
+  openQuestionsForEmail,
+  takeOpenQuestions,
+  withOpenQuestions,
+  withoutOpenQuestions,
+} from "./reply-open-questions.js";
 
 const context = {
   userId: "owner",
@@ -101,6 +107,91 @@ describe("mail reply provenance", () => {
       }),
     ).rejects.toThrow();
   });
+  it("finds the candidate's email when their address differs only in letter case", async () => {
+    const draft = await readGmailReplyCard(
+      connector(),
+      route,
+      { ...args, recipient_email: "Candidate@Example.test" },
+      context,
+    );
+    expect(draft.inReplyTo.emailId).toBe("original");
+    await expect(
+      readGmailReplyCard(
+        connector(),
+        route,
+        { ...args, recipient_email: "CANDIDATE@example.test" },
+        context,
+        draft,
+      ),
+    ).resolves.toMatchObject({ inReplyTo: { emailId: "original" } });
+  });
+  // Branch play 11-29, candidate-long-conversation: an id copied with one character dropped was
+  // told only "The original email is unavailable." and retried three times unchanged.
+  it("names an id that matched no email and the emails the role received in that mailbox", async () => {
+    const findMany = vi.fn(async () => [
+      {
+        email: {
+          id: "source:76af4844-4928-4782-ab12-549d3b056c90",
+          sender: "mia@example.test",
+          date: "2026-11-29T12:54:15.350Z",
+        },
+      },
+    ]);
+    await expect(
+      mailReplyFromKnownAnchor(
+        { recruitingInboxMessage: { findMany } } as never,
+        { connectorId: "mcp", resourceId: "source", toolName: "native_instantly_reply_to_email" },
+        { reply_to_uuid: "76af4844-4928-4782-ab12-5493d056c90", body: { text: "Hi" } },
+        {},
+        "role",
+      ),
+    ).rejects.toThrow(
+      'No email in this mailbox has the id "76af4844-4928-4782-ab12-5493d056c90". Emails this role received there, newest first: 76af4844-4928-4782-ab12-549d3b056c90 (from mia@example.test, 2026-11-29T12:54:15.350Z).',
+    );
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { roleId: "role", sourceId: "source", direction: "received" },
+      }),
+    );
+  });
+  it("rejects a sent email before opening a card and identifies received messages in the same role and thread", async () => {
+    const native = {
+      connectorId: "mcp",
+      resourceId: "source",
+      toolName: "native_instantly_reply_to_email",
+    };
+    const outgoing = {
+      id: "outgoing",
+      eaccount: "team@example.test",
+      from_address_email: "TEAM@example.test",
+      to_address_email_list: "candidate@example.test",
+      thread_id: "conversation",
+      ue_type: 3,
+    };
+    const findMany = vi.fn(async () => [
+      { email: { id: "source:incoming", sender: "candidate@example.test", date: "2026-11-30" } },
+    ]);
+    await expect(
+      mailReplyFromKnownAnchor(
+        { recruitingInboxMessage: { findMany } } as never,
+        native,
+        { reply_to_uuid: outgoing.id },
+        outgoing,
+        "role",
+      ),
+    ).rejects.toThrow(/outgoing.*received.*incoming/is);
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          roleId: "role",
+          sourceId: "source",
+          direction: "received",
+          threadKey: JSON.stringify(["source", null, outgoing.eaccount, "conversation"]),
+        },
+      }),
+    );
+  });
+
   it("retains actual native mailbox/recipient/body/Cc and derives only the exact Inbox identity", () => {
     const draft = mailReplyFromAnchor(
       { connectorId: "mcp", resourceId: "source", toolName: "native_instantly_reply_to_email" },
@@ -135,169 +226,61 @@ describe("mail reply provenance", () => {
 it("reports the recorded card outcome rather than inventing missing or unconfirmed cards", () => {
   expect(mailReplyOutcome({ status: "discarded" })).toContain("reply card was created");
   expect(mailReplyOutcome({ status: "failed" })).toContain("definite send failure");
-  expect(mailReplyOutcome({ status: "unknown" })).toContain(
-    "whether it was sent is not known yet",
-  );
+  expect(mailReplyOutcome({ status: "unknown" })).toContain("whether it was sent is not known yet");
 });
 
-describe("verified reply outcome handoff", () => {
-  const child = {
-    id: "child",
-    botId: "outreach",
-    sourceMessage: {
-      id: "request",
-      seq: 10,
-      role: "bot",
-      botId: "main",
-      runId: "parent",
+// A candidate's question nothing the recruiter said or saved answers goes to the recruiter on the
+// reply card (E37): the model lists it, code only carries the list and never guesses an answer.
+describe("a candidate question the agent cannot answer", () => {
+  const draft = {
+    from: "mailbox@example.test",
+    to: ["candidate@example.test"],
+    cc: [],
+    bcc: [],
+    subject: "Re: Role",
+    body: "Thanks for asking.",
+    inReplyTo: {
+      emailId: "email-1",
+      sourceId: "connection",
       threadId: "thread",
-      blocks: [],
+      subject: "Role",
+      sender: "candidate@example.test",
     },
+    status: "needs_approval" as const,
+    sentAt: null,
   };
-  const current = {
-    id: "report-run",
-    userId: "owner",
-    spaceId: "space",
-    threadId: "thread",
-    botId: "main",
-  };
-  const report = {
-    kind: "handoff",
-    fromBotId: "outreach",
-    toBotId: "main",
-    hop: 2,
-    text: "Progress above",
-    report: "completed",
-  };
-  function setup(change = {}) {
-    const findFirst = vi
-      .fn()
-      .mockResolvedValueOnce({
-        id: current.id,
-        botId: current.botId,
-        sourceMessage: {
-          id: "report",
-          seq: 13,
-          role: "bot",
-          botId: "outreach",
-          runId: child.id,
-          threadId: "thread",
-          blocks: [report],
-          ...change,
-        },
-      })
-      .mockResolvedValueOnce(child);
-    const mailReply = {
-      from: "mailbox@example.test",
-      to: ["candidate@example.test"],
-      cc: [],
-      bcc: [],
-      subject: "Re: Original",
-      body: "Draft",
-      status: "needs_approval",
-      sentAt: null,
-      inReplyTo: {
-        sourceId: "source",
-        emailId: "anchor",
-        threadId: "mail-thread",
-        subject: "Original",
-        sender: "candidate@example.test",
-      },
-    };
+
+  it("is a required field of every reply tool and never reaches the mail service", () => {
+    const schema = withOpenQuestions({
+      type: "object",
+      properties: { body: {} },
+      required: ["body"],
+    });
+    expect(schema.required).toEqual(["body", "open_questions"]);
+    expect(withoutOpenQuestions(schema).required).toEqual(["body"]);
+    expect(
+      takeOpenQuestions({ body: "Hi", open_questions: ["Is relocation paid?", " ", 3] }),
+    ).toEqual({ args: { body: "Hi" }, open: ["Is relocation paid?"] });
+  });
+
+  it("stays listed for the recruiter across every card for that email", async () => {
     const findMany = vi.fn().mockResolvedValue([
+      { result: { mailReplyApproval: { ...draft, openQuestions: ["What is the client?"] } } },
       {
-        id: "card",
-        runId: child.id,
-        blocks: [
-          {
-            kind: "ask",
-            text: "Reply",
-            approvalEffectId: "private-effect",
-            status: "answered",
-            actions: [
-              { id: "allow", label: "Send" },
-              { id: "deny", label: "Discard" },
-            ],
-            mailReply,
+        result: {
+          mailReplyApproval: {
+            ...draft,
+            inReplyTo: { ...draft.inReplyTo, emailId: "another-email" },
+            openQuestions: ["Unrelated"],
           },
-        ],
-      },
-    ]);
-    const effects = vi.fn().mockResolvedValue([
-      {
-        id: "private-effect",
-        runId: child.id,
-        status: "completed",
-        request: {},
-        result: { status: "sent_recorded" },
-        updatedAt: new Date(),
-        run: { status: "completed" },
-      },
-    ]);
-    return {
-      db: { run: { findFirst }, message: { findMany }, externalEffect: { findMany: effects } },
-      findFirst,
-      findMany,
-      effects,
-    };
-  }
-  it("reports the real owned card receipt instead of progress, in one effect batch", async () => {
-    const h = setup();
-    const result = await readMailReplyOutcomeReport(h.db as never, current);
-    expect(result?.facts).toEqual([
-      { effectId: "private-effect", status: "sent", sentAt: expect.any(String), error: undefined },
-    ]);
-    expect(result?.text).toContain("verified sent receipt");
-    expect(result?.text).not.toMatch(/private-effect|instantly|provider|Progress above/);
-    expect(h.findFirst).toHaveBeenNthCalledWith(
-      2,
-      expect.objectContaining({
-        where: {
-          id: child.id,
-          botId: child.botId,
-          spaceId: "space",
-          userId: "owner",
-          threadId: "thread",
         },
-      }),
-    );
-    expect(h.findMany).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({
-        where: expect.objectContaining({
-          runId: child.id,
-          botId: child.botId,
-          threadId: "thread",
-          thread: { spaceId: "space", userId: "owner" },
-          seq: { gt: 10 },
-        }),
-      }),
-    );
-    expect(h.effects).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({
-        where: expect.objectContaining({
-          id: { in: ["private-effect"] },
-          runId: child.id,
-          spaceId: "space",
-          run: { spaceId: "space", userId: "owner", threadId: "thread", botId: child.botId },
-        }),
-      }),
-    );
-  });
-  it.each([
-    { role: "user" },
-    { botId: "foreign" },
-    { runId: null },
-    { threadId: "foreign" },
-    { blocks: [{ ...report, toBotId: "foreign" }] },
-  ])("rejects an unproven report source %j", async (change) => {
-    const h = setup(change);
-    expect(await readMailReplyOutcomeReport(h.db as never, current)).toBeUndefined();
-    expect(h.findMany).not.toHaveBeenCalled();
-    expect(h.effects).not.toHaveBeenCalled();
-  });
-  it("does not promote a cached card without an owned receipt", async () => {
-    const h = setup();
-    h.effects.mockResolvedValue([]);
-    expect(await readMailReplyOutcomeReport(h.db as never, current)).toBeUndefined();
+      },
+    ]);
+    const open = await openQuestionsForEmail({ externalEffect: { findMany } } as never, {
+      spaceId: "space",
+      threadId: "thread",
+      draft: { ...draft, openQuestions: ["Is relocation paid?"] },
+    });
+    expect(open).toEqual(["Is relocation paid?", "What is the client?"]);
   });
 });

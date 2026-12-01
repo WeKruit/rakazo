@@ -1,10 +1,6 @@
 import type { RecruitingCriterion, RecruitingCriterionExpression } from "@rakazo/contracts";
-import type { PrismaClient } from "@rakazo/db";
-import {
-  listRecruitingFitCandidateKeys,
-  listRecruitingGradedCandidateKeys,
-  readRecruitingResultsMarks,
-} from "@rakazo/db";
+import type { Prisma, PrismaClient } from "@rakazo/db";
+import { readRecruitingResultsMarks, roleShownCount } from "@rakazo/db";
 
 /**
  * What the recruiter asked for on a role, as the agent saved it: the role's requirement memory.
@@ -101,40 +97,15 @@ export async function withoutShownBefore(
 
 /**
  * Where a request for N people stands, given with every search, list and round result so the
- * agent never keeps a tally of its own. `counted` is the one count a request is measured by and
- * the one told to the recruiter: the people rounds have listed for them, without those they
- * turned down (`turnedDown`, as Results marks them).
+ * agent never keeps a tally of its own. `counted` is P5's one count, the one a request is
+ * measured by and the one told to the recruiter: the people rounds have listed for them, without
+ * those they turned down. No second count rides beside it.
  */
 export async function requestCounts(
-  prisma: PrismaClient,
+  prisma: Parameters<typeof roleShownCount>[0],
   role: { roleId: string; userId: string; spaceId: string },
 ) {
-  const { roleId } = role;
-  const [people, graded, fit, rounds, marks] = await Promise.all([
-    prisma.recruitingCandidate.count({ where: { roleId } }),
-    listRecruitingGradedCandidateKeys(prisma, roleId),
-    listRecruitingFitCandidateKeys(prisma, roleId),
-    prisma.recruitingCalibrationRound.findMany({
-      where: { roleId, status: "shown" },
-      select: { candidateKeys: true },
-    }),
-    readRecruitingResultsMarks(
-      prisma,
-      { userId: role.userId, spaceId: role.spaceId, email: "", isDeploymentOwner: false },
-      { roleId },
-    ),
-  ]);
-  const shown = new Set(rounds.flatMap((round) => round.candidateKeys));
-  const notAFit = new Set(
-    marks.filter((mark) => mark.mark === "not a fit").map((mark) => mark.candidateKey),
-  );
-  const turnedDown = [...shown].filter((key) => notAFit.has(key)).length;
-  return {
-    counted: shown.size - turnedDown,
-    turnedDown,
-    fitNotShownYet: fit.filter((key) => !shown.has(key) && !notAFit.has(key)).length,
-    notGradedYet: people - graded.length,
-  };
+  return { counted: await roleShownCount(prisma, role) };
 }
 
 /**
@@ -146,13 +117,13 @@ export async function requestCounts(
  * shown for 100; fosp s178: a turn-down naming no number started ten more nobody asked for.
  */
 export async function requestTarget(
-  prisma: PrismaClient,
+  prisma: Prisma.TransactionClient,
   role: { roleId: string; userId: string; spaceId: string },
   counted: number,
 ): Promise<number | undefined> {
   const [rounds, marks] = await Promise.all([
     prisma.recruitingCalibrationRound.findMany({
-      where: { roleId: role.roleId, status: "shown" },
+      where: { roleId: role.roleId },
       orderBy: { createdAt: "asc" },
       select: { effectId: true, candidateKeys: true },
     }),
@@ -195,32 +166,21 @@ export async function requestTarget(
 
 /**
  * The running count under a round's list, in the server's own words, so the number the recruiter
- * reads is the one the request is measured by and nobody retypes it. A role's first list needs no
- * such line: its heading is the count.
+ * reads is the one the request is measured by and nobody retypes it. It carries P5's one count
+ * and nothing beside it. A role's first list needs no such line: its heading is the count.
  */
 export function roundCountLine(
-  counts: { counted: number; turnedDown: number },
+  counts: { counted: number },
   listed: number,
   chinese: boolean,
   target?: number,
 ): string {
-  const shown = counts.counted + counts.turnedDown;
-  // Staging 11-26: asked for ten, two were listed and nothing said eight were still to come.
-  const missing = Math.max(0, (target ?? 0) - counts.counted);
-  const still = missing
-    ? chinese
-      ? `还差 ${missing} 人，继续找。`
-      : `${missing} still to come.`
-    : "";
-  if (shown <= listed && !counts.turnedDown) return still;
-  const line = chinese
-    ? counts.turnedDown
-      ? `累计展示 ${shown} 人，你淘汰了 ${counts.turnedDown} 人，计入 ${counts.counted} 人。`
-      : `累计展示 ${shown} 人。`
-    : counts.turnedDown
-      ? `${shown} shown so far, ${counts.turnedDown} turned down by you, ${counts.counted} counted.`
-      : `${shown} shown so far.`;
-  return still ? (chinese ? `${line}${still}` : `${line} ${still}`) : line;
+  // Staging 11-26: asked for ten, two were listed and nothing said more were still to come.
+  const searching = (target ?? 0) > counts.counted;
+  if (counts.counted <= listed && !searching) return "";
+  return chinese
+    ? `目前共 ${counts.counted} 人${searching ? "，继续找。" : "。"}`
+    : `${counts.counted} so far${searching ? ", still searching." : "."}`;
 }
 
 /** What a round's result tells the agent when the request it serves is not yet met. */
@@ -370,6 +330,9 @@ export async function feedbackBeforeRound(
   });
 }
 
+/** How an assessment starts for a person the requirement check could not judge. */
+export const NOT_CHECKED = "Not checked";
+
 /**
  * A saved search row as the agent sees it: who the person is, the search's grade and the judge's
  * verdict on each requirement. When the judge has read the person, the search's own prose about
@@ -387,7 +350,10 @@ export function searchRowForAgent(row: Record<string, unknown>): Record<string, 
     ...person
   } = row;
   const judged =
-    typeof row.requirements_assessment === "string" && row.requirements_assessment.trim();
+    typeof row.requirements_assessment === "string" &&
+    row.requirements_assessment
+      .split("\n")
+      .some((line) => line.trim() && !line.startsWith(NOT_CHECKED));
   return judged
     ? person
     : {

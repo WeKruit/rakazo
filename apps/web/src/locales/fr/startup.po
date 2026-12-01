@@ -40,6 +40,11 @@ msgstr ""
 msgid "{0, plural, one {# item needs your attention} other {# items need your attention}}"
 msgstr "{0, plural, one {# élément requiert votre attention} other {# éléments requièrent votre attention}}"
 
+#. placeholder {0}: group.shown
+#: src/pages/shell/RecruitingNavigation.tsx
+msgid "{0, plural, one {# person shown} other {# people shown}}"
+msgstr ""
+
 #. placeholder {0}: step.peopleWithEmail
 #: src/components/ToolActivityDisclosure.tsx
 msgid "{0, plural, one {# person with email} other {# people with email}}"
@@ -214,10 +219,6 @@ msgstr ""
 msgid "{hours}h ago"
 msgstr "il y a {hours} h"
 
-#: src/components/CreditsNotice.tsx
-msgid "{left} credits left"
-msgstr ""
-
 #: src/pages/recruiting/ContactsTab.tsx
 msgid "{loadedCount} loaded"
 msgstr "{loadedCount} loaded"
@@ -240,10 +241,6 @@ msgstr "{name} terminé"
 #: src/lib/browser-notifications.ts
 msgid "{name} stopped"
 msgstr "{name} arrêté"
-
-#: src/pages/shell/ShellConversation.tsx
-msgid "{peopleAdded, plural, one {# person added} other {# people added}}"
-msgstr "{peopleAdded, plural, one {# personne ajoutée} other {# personnes ajoutées}}"
 
 #. placeholder {0}: waiting.length
 #: src/pages/shell/KruitDock.tsx
@@ -514,9 +511,9 @@ msgstr ""
 msgid "All time"
 msgstr "Toute la période"
 
-#: src/pages/memory-providers/SerenitySettingsForm.tsx
-msgid "Allow writing"
-msgstr "Autoriser l'écriture"
+#: src/pages/recruiting/CandidateContactStop.tsx
+msgid "Allow contact again"
+msgstr ""
 
 #: src/pages/Auth.tsx
 msgid "Already have an account?"
@@ -604,15 +601,6 @@ msgstr ""
 
 #: src/pages/recruiting/SequenceEditor.tsx
 msgid "Ask the assistant to draft this sequence or rewrite the email you have open."
-msgstr ""
-
-#. placeholder {0}: workspace.role.title
-#: src/pages/recruiting/ShortlistDirectory.tsx
-msgid "Re-check all {count} shortlisted candidates for {0} against this role's latest requirements. Save the results; do not send outreach or change approvals."
-msgstr ""
-
-#: src/pages/recruiting/ShortlistDirectory.tsx
-msgid "Re-check only these {count} selected candidates against this role's latest requirements. Save the results; do not send outreach or change approvals."
 msgstr ""
 
 #: src/components/integrations/IntegrationSetup.tsx
@@ -721,29 +709,16 @@ msgstr ""
 msgid "Balanced"
 msgstr ""
 
-#: src/pages/memory-providers/SupermemorySettingsForm.tsx
-msgid "Base URL"
-msgstr "URL de base"
-
 #: src/components/MailReplyAskContent.tsx
 #: src/pages/recruiting/EmailConversation.tsx
 msgid "Bcc"
 msgstr ""
 
-#: src/pages/memory-providers/SerenitySettingsForm.tsx
-msgid "Bearer token"
-msgstr "Jeton porteur"
-
 #: src/pages/recruiting/RecruitingEvidenceTab.tsx
 msgid "Best match"
 msgstr ""
 
-#: src/lib/ticket-status.ts
-msgid "Blocked"
-msgstr ""
-
 #: src/pages/recruiting/CandidateDirectory.tsx
-#: src/pages/shell/ShellSidebar.tsx
 msgid "Board"
 msgstr ""
 
@@ -790,10 +765,6 @@ msgstr ""
 msgid "Bounced"
 msgstr ""
 
-#: src/pages/memory-providers/SerenitySettingsForm.tsx
-msgid "Brain label"
-msgstr "Libellé du cerveau"
-
 #: src/pages/recruiting/RecruitingAnalytics.tsx
 msgid "Breakdown"
 msgstr ""
@@ -830,10 +801,6 @@ msgstr ""
 msgid "Calendar days"
 msgstr ""
 
-#: src/pages/recruiting/CalibrationRound.tsx
-msgid "Calibration round"
-msgstr ""
-
 #: src/App.tsx
 #: src/components/ServerRetryStatus.tsx
 msgid "Can't reach the server."
@@ -844,6 +811,7 @@ msgstr "Impossible d'atteindre le serveur."
 #: src/components/teach/TeachComputerOverlay.tsx
 #: src/pages/recruiting/AddToSequenceDialog.tsx
 #: src/pages/recruiting/NotesTab.tsx
+#: src/pages/recruiting/SendQueue.tsx
 #: src/pages/recruiting/ShortlistDirectory.tsx
 #: src/pages/recruiting/TasksTab.tsx
 msgid "Cancel"
@@ -1075,10 +1043,6 @@ msgstr "Fermer le panneau"
 msgid "Close preview"
 msgstr "Fermer l'aperçu"
 
-#: src/pages/memory-providers/SupermemorySettingsForm.tsx
-msgid "Cloud"
-msgstr "Cloud"
-
 #. placeholder {0}: group.title
 #. placeholder {0}: item.chat.name
 #: src/pages/shell/DeveloperSidebar.tsx
@@ -1191,8 +1155,6 @@ msgid "Confirm the URL is reachable from this browser session, then test again."
 msgstr "Confirmez que l'URL est accessible depuis cette session du navigateur, puis testez à nouveau."
 
 #: src/components/integrations/IntegrationSetup.tsx
-#: src/pages/memory-providers/SerenitySettingsForm.tsx
-#: src/pages/memory-providers/SupermemorySettingsForm.tsx
 msgid "Connect"
 msgstr "Connecter"
 
@@ -1209,8 +1171,6 @@ msgid "Connected"
 msgstr "Connecté"
 
 #: src/components/integrations/IntegrationSetup.tsx
-#: src/pages/memory-providers/SerenitySettingsForm.tsx
-#: src/pages/memory-providers/SupermemorySettingsForm.tsx
 msgid "Connecting…"
 msgstr "Connexion en cours…"
 
@@ -1224,10 +1184,6 @@ msgstr ""
 
 #: src/pages/shell/ShellSidebar.tsx
 msgid "Contact us"
-msgstr ""
-
-#: src/components/CreditsNotice.tsx
-msgid "Contact us to add more"
 msgstr ""
 
 #: src/pages/recruiting/AllContacts.tsx
@@ -1291,6 +1247,10 @@ msgstr ""
 
 #: src/pages/recruiting/NotesTab.tsx
 msgid "Could not attach files. Use a supported file up to 10 MB, with at most 4 attachments, and retry."
+msgstr ""
+
+#: src/pages/recruiting/CandidateContactStop.tsx
+msgid "Could not change this. Try again."
 msgstr ""
 
 #: src/lib/model-connection-preflight.ts
@@ -1509,6 +1469,10 @@ msgstr "Impossible d'ouvrir le terminal"
 msgid "Could not open this role."
 msgstr ""
 
+#: src/pages/recruiting/SendQueue.tsx
+msgid "Could not pause. Try again."
+msgstr ""
+
 #: src/lib/model-connection-preflight.ts
 msgid "Could not reach the model server."
 msgstr "Impossible de joindre le serveur du modèle."
@@ -1559,6 +1523,10 @@ msgstr ""
 #: src/pages/shell/StackedConversation.tsx
 msgid "Could not send"
 msgstr "Échec de l’envoi"
+
+#: src/pages/recruiting/SendQueue.tsx
+msgid "Could not send now. Try again."
+msgstr ""
 
 #: src/pages/Auth.tsx
 msgid "Could not send reset email"
@@ -1656,10 +1624,6 @@ msgstr ""
 
 #: src/pages/InternalCostsSettingsPanel.tsx
 msgid "Credits"
-msgstr ""
-
-#: src/components/CreditsNotice.tsx
-msgid "Credits used up"
 msgstr ""
 
 #: src/pages/recruiting/CandidateDirectory.tsx
@@ -1859,12 +1823,15 @@ msgstr ""
 msgid "Docker is configured but computers are not responding. Confirm the sandbox supervisor is running, then recreate the stack after changing .env."
 msgstr ""
 
+#: src/pages/recruiting/CandidateContactStop.tsx
+msgid "Don't contact again"
+msgstr ""
+
 #: src/pages/Auth.tsx
 msgid "Don’t have an account?"
 msgstr "Vous n'avez pas de compte ?"
 
 #: src/components/integrations/IntegrationSetup.tsx
-#: src/lib/ticket-status.ts
 #: src/pages/recruiting/SequenceEditor.tsx
 #: src/pages/recruiting/TasksTab.tsx
 #: src/pages/shell/avatar-studio-popover.tsx
@@ -2159,6 +2126,10 @@ msgid "Fast"
 msgstr ""
 
 #: src/pages/recruiting/CalibrationRound.tsx
+msgid "Feedback on these people:"
+msgstr ""
+
+#: src/pages/recruiting/CalibrationRound.tsx
 msgid "Feedback sent"
 msgstr ""
 
@@ -2375,10 +2346,6 @@ msgstr "Masquer la transcription"
 msgid "High"
 msgstr "Élevé"
 
-#: src/lib/ticket-priority.ts
-msgid "High"
-msgstr "Élevé"
-
 #: src/components/teach/SkillDraftCard.tsx
 msgid "How to check"
 msgstr "Comment vérifier"
@@ -2427,17 +2394,12 @@ msgstr ""
 msgid "in a minute"
 msgstr ""
 
-#: src/lib/ticket-status.ts
 #: src/pages/recruiting/SequenceStats.tsx
 msgid "In progress"
 msgstr ""
 
 #: src/components/MailReplyAskContent.tsx
 msgid "In reply to"
-msgstr ""
-
-#: src/lib/ticket-status.ts
-msgid "In review"
 msgstr ""
 
 #: src/pages/recruiting/InboxTab.tsx
@@ -2462,10 +2424,6 @@ msgstr "Entrées"
 msgid "Insert variable"
 msgstr ""
 
-#: src/pages/memory-providers/SupermemorySettingsForm.tsx
-msgid "Instance API key"
-msgstr "Clé API de l'instance"
-
 #: src/components/integrations/IntegrationSetup.tsx
 msgid "Integration options"
 msgstr "Options d'intégration"
@@ -2482,10 +2440,6 @@ msgstr ""
 #: src/pages/recruiting/SequenceOverview.tsx
 #: src/pages/recruiting/SequenceRuns.tsx
 msgid "Interested"
-msgstr ""
-
-#: src/pages/WorkMetricsSettingsPanel.tsx
-msgid "Interjection picked up p50 · p95"
 msgstr ""
 
 #: src/pages/shell/ShellConversation.tsx
@@ -2686,10 +2640,6 @@ msgstr ""
 msgid "Loading…"
 msgstr "Chargement…"
 
-#: src/pages/memory-providers/SupermemorySettingsForm.tsx
-msgid "Local"
-msgstr "Local"
-
 #: src/pages/recruiting/AllContacts.tsx
 #: src/pages/recruiting/CandidateDirectory.tsx
 #: src/pages/recruiting/ShortlistDirectory.tsx
@@ -2729,10 +2679,6 @@ msgstr ""
 
 #. js-lingui-explicit-id
 #: src/lib/model-catalog.ts
-msgid "Low"
-msgstr "Faible"
-
-#: src/lib/ticket-priority.ts
 msgid "Low"
 msgstr "Faible"
 
@@ -2783,10 +2729,6 @@ msgstr "Max"
 #: src/pages/shell/useShellMessages.ts
 msgid "Max {ATTACHMENT_MAX_COUNT} files"
 msgstr "{ATTACHMENT_MAX_COUNT} fichiers max."
-
-#: src/pages/memory-providers/SerenitySettingsForm.tsx
-msgid "MCP endpoint"
-msgstr "Point de terminaison MCP"
 
 #. js-lingui-explicit-id
 #: src/lib/model-catalog.ts
@@ -2966,6 +2908,7 @@ msgstr ""
 
 #: src/components/MailReplyAskContent.tsx
 #: src/pages/shell/KruitDock.tsx
+#: src/pages/ShellMessage.tsx
 msgid "Needs approval"
 msgstr "Approbation requise"
 
@@ -2991,6 +2934,7 @@ msgid "Needs your attention"
 msgstr "Requiert votre attention"
 
 #: src/pages/shell/KruitDock.tsx
+#: src/pages/ShellMessage.tsx
 msgid "Needs your response"
 msgstr "Réponse requise"
 
@@ -3023,10 +2967,6 @@ msgstr ""
 
 #: src/pages/InternalCostsSettingsPanel.tsx
 msgid "No accounts"
-msgstr ""
-
-#: src/components/integrations/IntegrationSetup.tsx
-msgid "No apps found"
 msgstr ""
 
 #: src/components/BackgroundTasks.tsx
@@ -3253,10 +3193,6 @@ msgstr ""
 msgid "No usage yet"
 msgstr ""
 
-#: src/lib/ticket-priority.ts
-msgid "Normal"
-msgstr ""
-
 #: src/pages/recruiting/CriteriaEditor.tsx
 msgid "NOT"
 msgstr ""
@@ -3463,10 +3399,6 @@ msgstr "ou"
 msgid "OR"
 msgstr ""
 
-#: src/pages/memory-providers/SupermemorySettingsForm.tsx
-msgid "Organization API key"
-msgstr "Clé API de l'organisation"
-
 #: src/components/MailReplyAskContent.tsx
 msgid "Original email"
 msgstr ""
@@ -3607,6 +3539,10 @@ msgstr ""
 msgid "Pause consideration"
 msgstr ""
 
+#: src/pages/recruiting/SendQueue.tsx
+msgid "Pause sending"
+msgstr ""
+
 #: src/components/ToolActivityDisclosure.tsx
 #: src/pages/recruiting/AccountSequences.tsx
 #: src/pages/recruiting/SequenceRuns.tsx
@@ -3616,6 +3552,10 @@ msgstr "En pause"
 
 #: src/pages/recruiting/TalentInsights.tsx
 msgid "People"
+msgstr ""
+
+#: src/pages/recruiting/CalibrationRound.tsx
+msgid "People to review"
 msgstr ""
 
 #: src/pages/recruiting/RecruitingAnalytics.tsx
@@ -3744,6 +3684,15 @@ msgstr "Citer"
 msgid "Rank"
 msgstr ""
 
+#. placeholder {0}: workspace.role.title
+#: src/pages/recruiting/ShortlistDirectory.tsx
+msgid "Re-check all {count} shortlisted candidates for {0} against this role's latest requirements. Save the results; do not send outreach or change approvals."
+msgstr ""
+
+#: src/pages/recruiting/ShortlistDirectory.tsx
+msgid "Re-check only these {count} selected candidates against this role's latest requirements. Save the results; do not send outreach or change approvals."
+msgstr ""
+
 #: src/pages/ShellMessage.tsx
 msgid "React"
 msgstr "Réagir"
@@ -3775,14 +3724,6 @@ msgstr ""
 #: src/pages/InternalCostsSettingsPanel.tsx
 msgid "Reasoning"
 msgstr ""
-
-#: src/pages/memory-providers/SerenitySettingsForm.tsx
-msgid "Recall and write"
-msgstr "Rappel et écriture"
-
-#: src/pages/memory-providers/SerenitySettingsForm.tsx
-msgid "Recall only"
-msgstr "Rappel uniquement"
 
 #: src/pages/recruiting/AccountInbox.tsx
 #: src/pages/recruiting/EmailConversation.tsx
@@ -4190,7 +4131,7 @@ msgstr ""
 msgid "Review {count} selected candidates for {0}?"
 msgstr ""
 
-#. placeholder {0}: hideVendorNames(record.name)
+#. placeholder {0}: record.name
 #: src/pages/recruiting/ProfileSequenceHistory.tsx
 msgid "Review {name}'s saved status in sequence {0} for this role. I want to mark this person as replied; verify the exact saved enrollment before changing it."
 msgstr ""
@@ -4211,6 +4152,11 @@ msgstr "Vérifiez les paramètres du fournisseur et testez à nouveau."
 #. placeholder {0}: data.campaign!.name
 #: src/pages/recruiting/SequenceEditor.tsx
 msgid "Review the saved sequence \"{0}\" in this role and prepare its send confirmation with the exact saved emails and recipients. If this sequence cannot be identified uniquely, ask me to select it. Do not substitute another sequence."
+msgstr ""
+
+#. placeholder {0}: round.candidates.length
+#: src/pages/recruiting/CalibrationRound.tsx
+msgid "Review these {0} people first"
 msgstr ""
 
 #: src/pages/recruiting/SequenceEditor.tsx
@@ -4265,22 +4211,6 @@ msgstr ""
 #: src/pages/recruiting/RecruitingGlobalSearch.tsx
 #: src/pages/shell/RecruitingNavigation.tsx
 msgid "Roles"
-msgstr ""
-
-#. placeholder {0}: round.round
-#. placeholder {1}: round.candidates.length
-#: src/pages/recruiting/CalibrationRound.tsx
-msgid "Round {0} · Review these {1} first"
-msgstr ""
-
-#. placeholder {0}: round.round
-#: src/pages/recruiting/CalibrationRound.tsx
-msgid "Round {0} feedback:"
-msgstr ""
-
-#. placeholder {0}: round.round
-#: src/pages/recruiting/CalibrationRound.tsx
-msgid "Round {0} looks good. Start finding more people."
 msgstr ""
 
 #: src/pages/shell/ShellPanelContent.tsx
@@ -4455,7 +4385,6 @@ msgstr ""
 msgid "Schools"
 msgstr ""
 
-#: src/components/integrations/IntegrationSetup.tsx
 #: src/pages/recruiting/RecruitingGlobalSearch.tsx
 #: src/pages/shell/bot-picker.tsx
 #: src/pages/shell/command-palette.tsx
@@ -4541,16 +4470,12 @@ msgstr ""
 msgid "Search sequences…"
 msgstr ""
 
-#. placeholder {0}: index + 1
-#: src/pages/recruiting/RecruitingEvidenceTab.tsx
-msgid "Search update {0}"
-msgstr ""
-
 #: src/pages/recruiting/RecruitingAnalytics.tsx
 msgid "Search…"
 msgstr ""
 
 #: src/pages/recruiting/RecruitingGlobalSearch.tsx
+#: src/pages/shell/RecruitingNavigation.tsx
 msgid "Searching…"
 msgstr "Recherche en cours…"
 
@@ -4640,7 +4565,7 @@ msgid "Send reset link"
 msgstr "Envoyer le lien de réinitialisation"
 
 #: src/pages/recruiting/SendQueue.tsx
-msgid "Send the queued emails now."
+msgid "Send these emails now?"
 msgstr ""
 
 #: src/pages/recruiting/SequenceOverview.tsx
@@ -4746,10 +4671,6 @@ msgstr ""
 #: src/pages/recruiting/ProfileSequenceHistory.tsx
 msgid "Sequences"
 msgstr ""
-
-#: src/pages/memory-providers/SerenitySettingsForm.tsx
-msgid "Serenity endpoint is required."
-msgstr "Le point de terminaison Serenity est obligatoire."
 
 #: src/components/integrations/IntegrationSetup.tsx
 msgid "Server integrations"
@@ -5122,6 +5043,10 @@ msgstr ""
 msgid "Subject unavailable."
 msgstr ""
 
+#: src/pages/recruiting/SendQueue.tsx
+msgid "Subject:"
+msgstr ""
+
 #. placeholder {0}: draft.email.subject
 #: src/pages/shell/useShellRecruiting.ts
 msgid "Subject: {0}"
@@ -5231,6 +5156,10 @@ msgstr "Test en cours…"
 msgid "The API did not come back. Refresh this page."
 msgstr "L'API n'est pas revenue. Actualisez cette page."
 
+#: src/components/MailReplyAskContent.tsx
+msgid "The candidate asked what you haven't told me. Answer it in the reply:"
+msgstr ""
+
 #: src/lib/browser-notifications.ts
 #: src/pages/shell/useShellController.tsx
 msgid "The computer could not start. Reset it to continue."
@@ -5269,8 +5198,16 @@ msgstr ""
 msgid "The workspace changed. Open the role again."
 msgstr ""
 
+#: src/pages/recruiting/CalibrationRound.tsx
+msgid "These people look good. Find more."
+msgstr ""
+
 #: src/pages/recruiting/SequenceOverview.tsx
 msgid "These totals cover all time."
+msgstr ""
+
+#: src/pages/recruiting/SendQueue.tsx
+msgid "They go out now instead of at the scheduled time."
 msgstr ""
 
 #: src/components/ToolActivityDisclosure.tsx
@@ -5380,10 +5317,7 @@ msgstr ""
 msgid "To"
 msgstr ""
 
-#: src/lib/ticket-status.ts
-msgid "To do"
-msgstr ""
-
+#: src/pages/recruiting/SendQueue.tsx
 #: src/pages/shell/bot-picker.tsx
 msgid "To:"
 msgstr "À :"
@@ -5596,10 +5530,6 @@ msgstr "Mise à jour en cours…"
 msgid "Upload"
 msgstr "Télécharger"
 
-#: src/lib/ticket-priority.ts
-msgid "Urgent"
-msgstr ""
-
 #: src/pages/InternalCostsSettingsPanel.tsx
 #: src/pages/shell/ShellSidebar.tsx
 msgid "Usage"
@@ -5767,8 +5697,8 @@ msgstr "Quand utiliser"
 msgid "Won"
 msgstr ""
 
-#: src/lib/ticket-status.ts
-msgid "Won't do"
+#: src/pages/recruiting/CandidateContactStop.tsx
+msgid "Won't be contacted again."
 msgstr ""
 
 #: src/pages/recruiting/KruitWorkMenu.tsx
@@ -5835,14 +5765,6 @@ msgstr "Vous"
 #: src/pages/Shell.tsx
 msgid "You have control"
 msgstr "Vous avez le contrôle"
-
-#: src/lib/user-error.ts
-msgid "Your credits are used up. Contact us to add more."
-msgstr ""
-
-#: src/lib/user-error.ts
-msgid "Your credits are used up. Email {email} to add more."
-msgstr ""
 
 #: src/pages/Auth.tsx
 msgid "Your email address"

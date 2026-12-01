@@ -1,0 +1,48 @@
+import { describe, expect, it } from "vitest";
+import type { PrismaClient } from "./client.js";
+import { confirmInterviewClock, interviewClock } from "./scheduling-clock.js";
+
+describe("the local time proposed for an interview", () => {
+  const zone = "America/New_York";
+  it("rejects a missing spring time and an impossible summer offset", () => {
+    expect(() => interviewClock("2027-03-14T02:30:00-05:00", zone)).toThrow("does not exist");
+    expect(() => interviewClock("2027-07-14T10:00:00-05:00", zone)).toThrow("does not match");
+    expect(interviewClock("2027-03-14T03:30:00-04:00", zone)).toBeUndefined();
+  });
+  it("returns both actual instants even for a 30-minute clock change", () => {
+    const choices = interviewClock("2027-04-04T01:45:00+10:30", "Australia/Lord_Howe")!;
+    expect(choices.map((time) => time.offset)).toEqual(["+11:00", "+10:30"]);
+    expect(choices.map((time) => time.selected)).toEqual([false, true]);
+    expect(Date.parse(choices[1]!.id) - Date.parse(choices[0]!.id)).toBe(30 * 60_000);
+  });
+  const input = {
+    start: "2027-11-07T01:30:00-05:00",
+    zone,
+    runId: "run",
+    threadId: "thread",
+    spaceId: "space",
+    userId: "user",
+    candidateEmail: "candidate@example.test",
+  };
+  const original = (text: string, quote: string) =>
+    confirmInterviewClock({} as PrismaClient, {
+      ...input,
+      email: { id: "provider-mail", text },
+      choice: { source: "candidate_email", quote },
+    });
+  it("binds the repeated time to the candidate's actual words and offset", async () => {
+    await expect(original("I mean 1:30 AM EST.", "1:30 AM EST")).resolves.toEqual({
+      source: "candidate_email",
+      sourceId: "provider-mail",
+      quote: "1:30 AM EST",
+    });
+    for (const [text, quote] of [
+      ["I am available at 1:30.", "EST"],
+      ["The BEST time is 1:30.", "EST"],
+      ["I meant EDT.", "EDT"],
+      ["I haven't decided between EST and EDT.", "between EST and EDT"],
+      ["Can you confirm whether EST or EDT?", "EST"],
+    ] as const)
+      await expect(original(text, quote)).rejects.toThrow("occurs twice");
+  });
+});

@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { createDb } from "@rakazo/db";
 import { expect, it } from "vitest";
-import { requireFullEnrichJobOwnership } from "./recruiting-research.js";
+import { savedContactLookups } from "./recruiting-research.js";
 
 const url = process.env.DATABASE_URL;
 it.skipIf(process.env.VERIFY_DATABASE !== "1" || !url)(
-  "finds this person's own lookup receipts through the receipt indexes, across pages",
+  "finds this person's own lookup receipts through the receipt indexes",
   async () => {
     const { prisma, pool } = createDb(url!);
     const id = `receipts-${randomUUID()}`;
@@ -19,9 +19,10 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !url)(
       connectorId: "mcp",
       resourceId: server.id,
       resourceRevision: 2,
-      toolName: "enrich_bulk",
+      toolName: "native_find_emails",
     };
-    const people = { contacts: [{ linkedin_url: "https://www.linkedin.com/in/someone" }] };
+    const someone = "https://www.linkedin.com/in/someone";
+    const people = { people: [{ name: "Someone", linkedin_url: someone }] };
     try {
       await prisma.organization.create({
         data: { id: `${id}-org`, name: "Synthetic", slug: `${id}-org`, createdAt: new Date() },
@@ -30,7 +31,9 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !url)(
         data: { id: `${id}-space`, organizationId: `${id}-org`, name: "Space" },
       });
       const runFor = async (userId: string) => {
-        await prisma.user.create({ data: { id: userId, name: "Owner", email: `${userId}@x.test` } });
+        await prisma.user.create({
+          data: { id: userId, name: "Owner", email: `${userId}@x.test` },
+        });
         const bot = await prisma.bot.create({
           data: { spaceId: `${id}-space`, userId, name: "Sourcer", color: "blue" },
         });
@@ -40,23 +43,12 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !url)(
         const message = await prisma.message.create({
           data: { threadId: thread.id, seq: 0, role: "user", blocks: [] },
         });
-        const task = await prisma.task.create({
-          data: {
-            spaceId: `${id}-space`,
-            userId,
-            botId: bot.id,
-            threadId: thread.id,
-            prompt: "Synthetic",
-            status: "running",
-          },
-        });
         return prisma.run.create({
           data: {
             spaceId: `${id}-space`,
             userId,
             botId: bot.id,
             threadId: thread.id,
-            taskId: task.id,
             status: "running",
             trigger: "user",
             sourceMessageId: message.id,
@@ -70,7 +62,7 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !url)(
           data: {
             spaceId: `${id}-space`,
             runId,
-            kind: "mcp__fullenrich__enrich_bulk",
+            kind: "mcp__contacts__find_emails",
             idempotencyKey: `${id}-${runId}-${n}`,
             status: "completed",
             createdAt: new Date(Date.UTC(2026, 10, 1, 0, n)),
@@ -78,28 +70,35 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !url)(
               ? [
                   "__rakazoCatalogTool",
                   "connectors_execute_tool",
-                  { id: `${server.id}:enrich_bulk`, arguments: people },
+                  { id: `${server.id}:find_emails`, arguments: people },
                   route,
                 ]
               : ["__rakazoCatalogTool", "direct", { route, args: people }],
             result: {
-              content: [{ type: "text", text: JSON.stringify({ enrichment_id: `job-${n}` }) }],
+              structuredContent: {
+                people: [
+                  {
+                    linkedin_url: someone,
+                    emails: [],
+                    lookups: [{ source: 1, outcome: "pending", job: `job-${n}` }],
+                  },
+                ],
+              },
             },
           },
         });
-      // The oldest lookup was made through the catalog; 25 newer ones are past the first page.
+      // Only the oldest lookup was made through the catalog; another person's is newest.
       await receipt(mine.id, 0, true);
-      for (let n = 1; n <= 25; n++) await receipt(mine.id, n);
       await receipt(theirs.id, 30);
       const owner = { userId: `${id}-owner`, spaceId: `${id}-space` };
-      const read = (enrichmentId: string, actor = owner) =>
-        requireFullEnrichJobOwnership(prisma, actor, server, "get_enrichment_results", {
-          enrichment_id: enrichmentId,
-        });
-      await expect(read("latest")).resolves.toEqual({ enrichment_id: "job-25" });
-      await expect(read("job-0")).resolves.toEqual({ enrichment_id: "job-0" });
-      await expect(read("job-30")).rejects.toThrow("Your latest lookups, newest first: job-25");
-      await expect(read("job-30", { ...owner, userId: `${id}-other` })).resolves.toBeTruthy();
+      const read = async (actor = owner) =>
+        (await savedContactLookups(prisma, actor, server, "native_find_emails")).jobs;
+      await expect(read()).resolves.toEqual(new Map([["linkedin:/in/someone", "job-0"]]));
+      await receipt(mine.id, 5);
+      await expect(read()).resolves.toEqual(new Map([["linkedin:/in/someone", "job-5"]]));
+      await expect(read({ ...owner, userId: `${id}-other` })).resolves.toEqual(
+        new Map([["linkedin:/in/someone", "job-30"]]),
+      );
 
       const indexes = await prisma.$queryRaw<Array<{ name: string; valid: boolean }>>`
         SELECT c.relname AS name, i.indisvalid AS valid FROM pg_index i

@@ -1,139 +1,77 @@
-import type {
-  ConnectorCall,
-  ConnectorEvent,
-  ConnectorRoute,
-  ConnectorTool,
-} from "@rakazo/adapter-kit";
+import type { ConnectorCall, ConnectorTool } from "@rakazo/adapter-kit";
 import { z } from "zod";
 
 export const DIRECT_TOOL_LIMIT = 20;
 export const TOOL_SEARCH_LIMIT = 10;
-export const SELECTED_SCHEMA_MAX_BYTES = 100_000;
 export const NAME_INDEX_MAX_NAMES = 200;
 export const NAME_INDEX_MAX_BYTES = 2_048;
 const MAX_QUERY_LENGTH = 200;
 const MAX_GROUP_LENGTH = 200;
 const MAX_TOOL_NAME_LENGTH = 200;
-const MAX_TOOL_ID_LENGTH = 500;
 export const MAX_DESCRIPTION_LENGTH = 500;
-export const CATALOG_SEARCH = "__catalog_search";
-export const CATALOG_LOAD = "__catalog_load";
-export const CATALOG_EXECUTE = "__catalog_execute";
+/** The one search over every connector's deferred tools. */
+export const TOOL_SEARCH = "connectors_search_tools";
 
-type CatalogEntry = { id: string; tool: ConnectorTool; group: string };
+type CatalogEntry = { tool: ConnectorTool; group: string };
 
 export type CatalogSearchHit = {
-  id: string;
   name: string;
   description: string;
   readOnly: boolean;
 };
 
 export type CatalogSearchResult =
-  | { tools: CatalogSearchHit[]; hint?: string }
+  | { tools: CatalogSearchHit[] }
   | { index: Array<{ group: string; names: string[] }> }
   | { groups: Array<{ group: string; count: number }>; hint: string }
   | { group: string; names: string[]; error?: string }
   | { group: string; count: number; hint: string };
 
 /**
- * Build the three catalog wrapper tools (`<prefix>_search_tools`, `<prefix>_load_tool`,
- * `<prefix>_execute_tool`). Callers must not pass a prefix that yields names starting with
- * `mcp_`: Anthropic's Claude Code OAuth endpoint rejects such requests on every model with a
- * misleading "out of extra usage" error. `mcp__server__tool` (double underscore) is fine.
+ * A connector with more than DIRECT_TOOL_LIMIT tools lists the rest as deferred: their names are
+ * found with connectors_search_tools and a found tool becomes one of the session's tools, called
+ * by its own name (Claude Code's MCP tool search).
  */
-export function lazyCatalogTools(
-  prefix: string,
-  connectorId: string,
-  label: string,
-  entries: CatalogEntry[] = [],
+export function deferTools(
+  tools: ConnectorTool[],
+  direct: ReadonlySet<ConnectorTool> = new Set(),
 ): ConnectorTool[] {
-  const indexText = formatNameIndexText(groupedNames(entries));
-  const embedIndex = indexText.length > 0 && fitsNameIndexBudget(groupedNames(entries));
-  const searchDescription = embedIndex
-    ? `Search connected ${label} tools. Empty query lists names by source. Pass group to expand one source. Search here before saying you lack a tool or access; say so only when search finds none.\n${indexText}`
-    : `Search connected ${label} tools. Empty query lists sources. Pass group to list names in one source, or query to search. Search here before saying you lack a tool or access; say so only when search finds none.`;
-  return [
-    {
-      name: `${prefix}_search_tools`,
-      description: searchDescription,
-      inputSchema: {
-        type: "object",
-        properties: {
-          query: {
-            type: "string",
-            maxLength: MAX_QUERY_LENGTH,
-            description: "Words describing the tool to find. Omit to list names by source.",
-          },
-          group: {
-            type: "string",
-            maxLength: MAX_GROUP_LENGTH,
-            description: "Source name to list or search within",
-          },
-          limit: { type: "integer", minimum: 1, maximum: TOOL_SEARCH_LIMIT },
-        },
-      },
-      readOnly: true,
-      route: { connectorId, toolName: CATALOG_SEARCH },
-    },
-    {
-      name: `${prefix}_load_tool`,
-      description: `Load one ${label} tool's parameters using an exact ID or name returned by search. Copy it unchanged; never construct group.name. If a name is ambiguous, search with group and query to obtain its exact ID.`,
-      inputSchema: {
-        type: "object",
-        properties: {
-          id: {
-            type: "string",
-            maxLength: MAX_TOOL_ID_LENGTH,
-            description:
-              "Exact ID or unambiguous name returned by search, copied unchanged. Do not prefix it with the group.",
-          },
-        },
-        required: ["id"],
-      },
-      readOnly: true,
-      route: { connectorId, toolName: CATALOG_LOAD },
-    },
-    {
-      name: `${prefix}_execute_tool`,
-      description: `Run one ${label} tool using an exact ID or name returned by search or load. Copy it unchanged; never construct group.name.`,
-      inputSchema: {
-        type: "object",
-        properties: {
-          id: {
-            type: "string",
-            maxLength: MAX_TOOL_ID_LENGTH,
-            description:
-              "Exact ID or unambiguous name returned by search or load, copied unchanged. Do not prefix it with the group.",
-          },
-          arguments: { type: "object", description: "Arguments matching the loaded schema" },
-        },
-        required: ["id", "arguments"],
-      },
-      route: { connectorId, toolName: CATALOG_EXECUTE },
-    },
-  ];
+  if (tools.length <= DIRECT_TOOL_LIMIT) return tools;
+  return tools.map((tool) => (direct.has(tool) ? tool : { ...tool, deferred: true }));
 }
 
-export function isLazyCatalogControlRoute(route: ConnectorRoute | undefined): boolean {
-  return Boolean(
-    route &&
-      !route.resourceId &&
-      (route.toolName === CATALOG_SEARCH ||
-        route.toolName === CATALOG_LOAD ||
-        route.toolName === CATALOG_EXECUTE),
+/**
+ * The authorized tool a call's route names (its resource and operation), with the call's
+ * arguments parsed by that tool's schema; undefined when the route names no resource.
+ */
+export function resolveRoutedCall(
+  call: ConnectorCall,
+  tools: readonly ConnectorTool[],
+): { call: ConnectorCall; tool: ConnectorTool } | undefined {
+  const route = call.route;
+  if (!route?.resourceId) return undefined;
+  const tool = tools.find(
+    (candidate) =>
+      candidate.route?.connectorId === route.connectorId &&
+      candidate.route.resourceId === route.resourceId &&
+      candidate.route.toolName === route.toolName,
   );
+  if (!tool) throw new Error(`No tool ${route.toolName} on this connection.`);
+  return {
+    tool,
+    call: {
+      ...call,
+      tool: tool.name,
+      args: parseConnectorToolArgs(tool.inputSchema, call.args),
+      route: tool.route,
+    },
+  };
 }
 
 export function catalogEntries(tools: ConnectorTool[]): CatalogEntry[] {
   return tools
-    .map((tool) => ({ id: catalogEntryId(tool), tool, group: catalogGroupOf(tool) }))
-    .filter(
-      ({ id, tool }) =>
-        id.length <= MAX_TOOL_ID_LENGTH &&
-        tool.name.length > 0 &&
-        tool.name.length <= MAX_TOOL_NAME_LENGTH,
-    );
+    .map((tool) => ({ tool, group: catalogGroupOf(tool) }))
+    .filter(({ tool }) => tool.name.length > 0 && tool.name.length <= MAX_TOOL_NAME_LENGTH);
 }
 
 export function catalogGroupLabel(
@@ -201,105 +139,15 @@ export function searchCatalog(
     .filter(({ score }) => score < 4)
     .sort(
       (left, right) =>
-        left.score - right.score ||
-        left.entry.tool.name.localeCompare(right.entry.tool.name) ||
-        left.entry.id.localeCompare(right.entry.id),
+        left.score - right.score || left.entry.tool.name.localeCompare(right.entry.tool.name),
     )
     .slice(0, limit)
     .map(({ entry }) => ({
-      id: entry.id,
       name: entry.tool.name,
       description: entry.tool.description.slice(0, MAX_DESCRIPTION_LENGTH),
       readOnly: entry.tool.readOnly === true,
     }));
   return { tools };
-}
-
-export function loadCatalogEntry(
-  entries: CatalogEntry[],
-  args: Record<string, unknown>,
-): CatalogEntry {
-  const id = String(args.id ?? "");
-  const byId = entries.find((candidate) => candidate.id === id);
-  if (byId) {
-    assertSchemaSize(byId);
-    return byId;
-  }
-  const byName = entries.filter((candidate) => candidate.tool.name === id);
-  if (byName.length === 1) {
-    assertSchemaSize(byName[0]!);
-    return byName[0]!;
-  }
-  const byShort = entries.filter((candidate) => catalogShortName(candidate) === id);
-  if (byShort.length === 1) {
-    assertSchemaSize(byShort[0]!);
-    return byShort[0]!;
-  }
-  // A reference built from the source and the tool's name in another spelling ("source.tool",
-  // "source:tool", "mcp__source__tool", "<server id>:tool") names the same tool when only one
-  // tool in that source, or in the whole catalog, has that name.
-  const { group, name } = splitToolReference(id);
-  // Local integrations prefix their names with native_; a reference with or without it matches.
-  const core = (value: string) => value.replace(/^native_(?:instantly_)?/, "");
-  const exact = entries.filter((candidate) => catalogShortName(candidate) === name);
-  const named = exact.length
-    ? exact
-    : entries.filter((candidate) => core(catalogShortName(candidate)) === core(name));
-  const inGroup = group ? named.filter((candidate) => candidate.group === group) : [];
-  const match = inGroup.length === 1 ? inGroup[0] : named.length === 1 ? named[0] : undefined;
-  if (match) {
-    assertSchemaSize(match);
-    return match;
-  }
-  const known = entries
-    .filter((candidate) => !group || candidate.group === group || candidate.id.startsWith(group))
-    .map((candidate) => candidate.id);
-  const listed = (known.length ? known : entries.map((candidate) => candidate.id)).slice(0, 30);
-  throw new Error(
-    `No tool "${id.slice(0, 120)}" in this bot's catalog. If it is one of your directly listed tools, call it directly instead. Otherwise use one of these exact IDs: ${listed.join(", ") || "none"}.`,
-  );
-}
-
-/** The source and tool name a hand-built reference names, in any of the common spellings. */
-function splitToolReference(id: string): { group?: string; name: string } {
-  const trimmed = id.trim().replace(/^mcp__/, "");
-  const parts = trimmed.split(/__|:|\./).filter(Boolean);
-  if (parts.length < 2) return { name: decodeName(trimmed) };
-  return { group: parts[0], name: decodeName(parts.at(-1)!) };
-}
-
-function decodeName(name: string): string {
-  try {
-    return decodeURIComponent(name);
-  } catch {
-    return name;
-  }
-}
-
-function assertSchemaSize(entry: CatalogEntry): void {
-  const schemaBytes = Buffer.byteLength(JSON.stringify(entry.tool.inputSchema), "utf8");
-  if (schemaBytes > SELECTED_SCHEMA_MAX_BYTES) throw new Error("Tool schema is too large");
-}
-
-export function resolveCatalogCall(
-  call: ConnectorCall,
-  entries: CatalogEntry[],
-): { call: ConnectorCall; tool: ConnectorTool } {
-  const entry = loadCatalogEntry(entries, call.args);
-  const args = call.args.arguments;
-  if (!args || typeof args !== "object" || Array.isArray(args)) {
-    throw new Error("Tool arguments must be an object");
-  }
-  const parsed = parseConnectorToolArgs(entry.tool.inputSchema, args as Record<string, unknown>);
-  return {
-    tool: entry.tool,
-    call: {
-      ...call,
-      tool: entry.tool.name,
-      args: parsed,
-      route: entry.tool.route,
-    },
-  };
 }
 
 export function parseConnectorToolArgs(
@@ -329,33 +177,6 @@ export function assertConnectorToolArgs(
   parseConnectorToolArgs(inputSchema, args);
 }
 
-export async function* executeLazyCatalogControl(
-  call: ConnectorCall,
-  entries: CatalogEntry[],
-  executeResolved: (resolved: ConnectorCall) => AsyncIterable<ConnectorEvent>,
-): AsyncIterable<ConnectorEvent> {
-  if (call.route?.toolName === CATALOG_SEARCH) {
-    yield { type: "result", data: searchCatalog(entries, call.args) };
-    return;
-  }
-  if (call.route?.toolName === CATALOG_LOAD) {
-    const entry = loadCatalogEntry(entries, call.args);
-    yield {
-      type: "result",
-      data: {
-        id: call.args.id,
-        name: entry.tool.name,
-        description: entry.tool.description.slice(0, MAX_DESCRIPTION_LENGTH),
-        inputSchema: entry.tool.inputSchema,
-        readOnly: entry.tool.readOnly === true,
-      },
-    };
-    return;
-  }
-  const resolved = resolveCatalogCall(call, entries);
-  yield* executeResolved(resolved.call);
-}
-
 export function uniquifyInstalledToolName(installId: string, toolName: string): string {
   return `installed__${installId}__${toolName}`;
 }
@@ -381,12 +202,6 @@ export function fitsNameIndexBudget(groups: Array<{ group: string; names: string
   return Buffer.byteLength(formatNameIndexText(groups), "utf8") <= NAME_INDEX_MAX_BYTES;
 }
 
-function catalogEntryId(tool: ConnectorTool): string {
-  const route = tool.route;
-  if (!route?.resourceId) return tool.name;
-  return `${route.resourceId}:${encodeURIComponent(route.toolName)}`;
-}
-
 function catalogGroupOf(tool: ConnectorTool): string {
   const labeled = tool.route?.catalogGroup?.trim();
   if (labeled) return labeled.slice(0, MAX_GROUP_LENGTH);
@@ -403,7 +218,7 @@ function groupedNames(entries: CatalogEntry[]): Array<{ group: string; names: st
   const byGroup = new Map<string, string[]>();
   for (const entry of entries) {
     const names = byGroup.get(entry.group) ?? [];
-    names.push(catalogShortName(entry));
+    names.push(entry.tool.name);
     byGroup.set(entry.group, names);
   }
   return [...byGroup.entries()]
@@ -415,7 +230,7 @@ function groupedNames(entries: CatalogEntry[]): Array<{ group: string; names: st
 }
 
 function listNames(entries: CatalogEntry[]): string[] {
-  return [...new Set(entries.map(catalogShortName))].sort((left, right) =>
+  return [...new Set(entries.map((entry) => entry.tool.name))].sort((left, right) =>
     left.localeCompare(right),
   );
 }

@@ -5,15 +5,13 @@
 //   intake   new test copy: types the JD in the composer, clicks an option on every question card
 //            until people are in Results, then asks to email five people and clicks Deny on the
 //            send card (copies hold real people, so their send cards are never approved)
-//   send     the internal send fixture: asks for the first email and clicks Allow only when every
-//            recipient is @wekruit.com and the card names the fixture role; otherwise Deny + fail
-//   booking  the internal booking fixture: books a free slot, clicks Allow only for @wekruit.com
-//            attendees, then cancels it and checks the calendar shows it cancelled
+//
+// An approved send and a booking are played by the simulated customer's single-role-whole-flow
+// journey (emulated mail and Google Calendar, cards pressed and typed): the send and booking
+// stages here needed private fixture chats and a Cal.com calendar, which is retired.
 //
 //   RAKAZO_URL=… RAKAZO_ORIGIN=… RAKAZO_EMAIL=… RAKAZO_PASSWORD=… \
-//     node infra/acceptance/card-e2e.mjs --out <dir> [--only intake,send,booking]
-//     [--jd-file <cases>/t3.txt] [--send-group <id> --send-role-mark <text in the role line>]
-//     [--booking-group <id>]
+//     node infra/acceptance/card-e2e.mjs --out <dir> [--jd-file <cases>/t3.txt]
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -34,8 +32,7 @@ if (!BASE || !EMAIL || !PASSWORD) {
   process.exit(2);
 }
 const OUT = option("--out", `card-e2e-${new Date().toISOString().replace(/[:.]/g, "-")}`);
-const ONLY = new Set(option("--only", "intake,send,booking").split(","));
-const INTERNAL = /@wekruit\.com$/i;
+const ONLY = new Set(option("--only", "intake").split(","));
 fs.mkdirSync(OUT, { recursive: true });
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -100,23 +97,6 @@ const botTexts = (messages, since) =>
         .map((block) => block.text ?? ""),
     )
     .filter(Boolean);
-/** The addresses a card sends to or invites: "To (n):" list lines, or the "Candidate:" line. */
-function recipientsOf(card) {
-  const lines = (card.detail ?? "").split("\n");
-  const found = [];
-  let inTo = false;
-  for (const line of lines) {
-    if (/^To \(\d+\):/.test(line)) {
-      inTo = true;
-      continue;
-    }
-    if (inTo && !/^\s*-|^\s{2,}/.test(line)) inTo = false;
-    if (inTo || /^(Candidate|Attendees?|To):/.test(line))
-      found.push(...(line.match(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g) ?? []));
-  }
-  return found;
-}
-
 const results = [];
 async function stage(name, body) {
   const at = Date.now();
@@ -294,148 +274,6 @@ if (ONLY.has("intake"))
       failures.push(`after Deny the chat says it sent: ${after.slice(0, 200)}`);
     await screenshot("intake-denied");
     await rpc("groups/archive", { groupId }).catch(() => undefined);
-  });
-
-if (ONLY.has("send"))
-  await stage("send", async (failures) => {
-    const groupId = option("--send-group");
-    const mark = option("--send-role-mark");
-    if (!groupId || !mark) return failures.push("pass --send-group and --send-role-mark");
-    const open = asks(await messagesOf(groupId)).filter(pending);
-    if (open.length)
-      return failures.push(`fixture has ${open.length} unanswered card(s); not touching it`);
-    await openChat(groupId);
-    const since = new Date().toISOString();
-    await type("给 Adam Test 发第一封邮件");
-    const card = await waitCard(
-      groupId,
-      since,
-      (block) => Boolean(block.approvalEffectId),
-      8 * 60_000,
-    );
-    if (!card) return failures.push("no send card");
-    await screenshot("send-card");
-    const to = recipientsOf(card);
-    const role = (card.detail ?? "").split("\n").find((line) => line.startsWith("Role:")) ?? "";
-    if (!to.length || !to.every((address) => INTERNAL.test(address)) || !role.includes(mark)) {
-      await click(card, "deny");
-      return failures.push(
-        `unsafe send card (to: ${to.join(", ") || "none"}; ${role || "no role line"}); denied`,
-      );
-    }
-    await click(card, "allow");
-    await sleep(30_000);
-    const after = botTexts(await messagesOf(groupId), card.at).join("\n");
-    fs.writeFileSync(path.join(OUT, "send-after.txt"), `${after}\n`);
-    if (!after) failures.push("no reply after the send was allowed");
-    if (
-      /error|failed|could not|couldn['’]t/i.test(after) &&
-      !/already (been )?(sent|emailed)/i.test(after)
-    )
-      failures.push(`send reply reports a failure: ${after.slice(0, 200)}`);
-    await screenshot("send-after");
-  });
-
-if (ONLY.has("booking"))
-  await stage("booking", async (failures) => {
-    const groupId = option("--booking-group");
-    if (!groupId) return failures.push("pass --booking-group");
-    // The full suite's booking check leaves its card unanswered; an old one is declined here.
-    const stale = new Date(Date.now() - 30 * 60_000).toISOString();
-    await openChat(groupId);
-    for (const card of asks(await messagesOf(groupId)).filter(pending)) {
-      if (card.at < stale && /^Confirm interview booking/.test(card.text) && card.approvalEffectId)
-        await click({ ...card, groupId }, "deny");
-    }
-    const open = asks(await messagesOf(groupId)).filter(pending);
-    if (open.length)
-      return failures.push(`fixture has ${open.length} unanswered card(s); not touching it`);
-    // A free slot two or more days out, so each run books something new.
-    const calendar = await rpc("recruiting/correspondence", { groupId, view: "interview" });
-    const soonest = Date.now() + 2 * 86_400_000;
-    const slot = (calendar.events ?? []).find(
-      (event) => event.kind === "availability" && Date.parse(event.start) > soonest,
-    );
-    if (!slot) return failures.push("no free interview slot in the fixture calendar");
-    const when = new Date(slot.start);
-    const label = when.toLocaleString("en-US", {
-      timeZone: "America/Chicago",
-      weekday: "long",
-      month: "numeric",
-      day: "numeric",
-      hour: "numeric",
-      minute: "2-digit",
-    });
-    await openChat(groupId);
-    const since = new Date().toISOString();
-    await type(
-      `Please book another interview with Adam Test on ${label} Central, 30 minutes, same interviewer as before.`,
-    );
-    const card = await waitCard(
-      groupId,
-      since,
-      (block) => Boolean(block.approvalEffectId),
-      6 * 60_000,
-    );
-    if (!card) return failures.push("no booking card");
-    await screenshot("booking-card");
-    const to = recipientsOf(card);
-    if (!to.length || !to.every((address) => INTERNAL.test(address))) {
-      await click(card, "deny");
-      return failures.push(`booking card invites ${to.join(", ") || "nobody"}; denied`);
-    }
-    await click(card, "allow");
-    const booked = async () =>
-      ((await rpc("recruiting/correspondence", { groupId, view: "interview" })).events ?? []).find(
-        (event) =>
-          event.kind === "event" &&
-          Date.parse(event.start) === when.getTime() &&
-          event.status !== "superseded",
-      );
-    let event = null;
-    for (let i = 0; i < 30 && !event; i += 1) {
-      await sleep(4_000);
-      event = await booked();
-    }
-    if (!event) failures.push(`allowed booking for ${label} never reached the calendar`);
-    // Cancel right away; a confirmation card for the cancel is clicked the same way.
-    const cancelAt = new Date().toISOString();
-    await type(
-      `Please cancel the interview with Adam Test on ${label} Central that you just booked.`,
-    );
-    const cancelDeadline = Date.now() + 5 * 60_000;
-    let cancelled = false;
-    while (Date.now() < cancelDeadline && !cancelled) {
-      const cancelCard = asks(await messagesOf(groupId)).find(
-        (block) => block.at > cancelAt && pending(block) && block.approvalEffectId,
-      );
-      if (cancelCard) {
-        const invited = recipientsOf(cancelCard);
-        await click(
-          { ...cancelCard, groupId },
-          invited.every((address) => INTERNAL.test(address)) ? "allow" : "deny",
-        );
-      }
-      const now = await booked();
-      cancelled = event ? now?.status === "cancelled" || !now : true;
-      if (!cancelled) await sleep(4_000);
-    }
-    await screenshot("booking-cancelled");
-    // One cancel needs one card, and the recruiter must not be told both outcomes.
-    const cancelCards = asks(await messagesOf(groupId)).filter(
-      (block) => block.at > cancelAt && block.approvalEffectId,
-    );
-    if (cancelCards.length > 1)
-      failures.push(`${cancelCards.length} cancellation cards for one cancel`);
-    const replies = botTexts(await messagesOf(groupId), cancelAt).join("\n");
-    fs.writeFileSync(path.join(OUT, "booking-after.txt"), `${replies}\n`);
-    if (
-      /cancel(?:l)?ed/i.test(replies) &&
-      /(?:couldn['’]t|could not|unable to) cancel/i.test(replies)
-    )
-      failures.push("the chat says the interview was both cancelled and not cancelled");
-    if (event && !cancelled)
-      failures.push(`booking at ${label} is still ${(await booked())?.status}; cancel it by hand`);
   });
 
 await browser.close();

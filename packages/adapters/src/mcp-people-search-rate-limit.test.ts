@@ -6,13 +6,8 @@ import {
   McpConnector,
   PATH_REFUSAL_NOTE,
   PLATFORM_PEOPLE_SEARCH_ENDPOINT,
-  resetPeopleSearchSpacing,
 } from "./mcp-connector.js";
-
-vi.mock("./recruiting-research.js", async (actual) => ({
-  ...(await actual<typeof import("./recruiting-research.js")>()),
-  requireFullEnrichJobOwnership: async (...[, , , , args]: unknown[]) => args,
-}));
+import { platformToolFailure } from "./platform-tool-text.js";
 
 const success = { content: [{ type: "text", text: '{"results":[]}' }] };
 const context = {
@@ -119,7 +114,6 @@ beforeEach(() => {
   vi.setSystemTime(0);
   // No jitter, so each wait is exactly the backoff step.
   vi.spyOn(Math, "random").mockReturnValue(0.5);
-  resetPeopleSearchSpacing();
 });
 
 afterEach(() => {
@@ -329,7 +323,7 @@ describe("people search rate limits", () => {
       const pending = f.read();
       await vi.advanceTimersByTimeAsync(20_000);
       expect(await pending).toEqual([
-        { type: "error", message: "Could not reach mcp.exa.ai: socket disconnected" },
+        { type: "error", message: platformToolFailure("people_search", "socket disconnected") },
       ]);
       expect(f.calls).toHaveLength(2);
     } finally {
@@ -367,9 +361,7 @@ describe("people search rate limits", () => {
 
   it.each([
     { content: [{ type: "text", text: "A profile mentions HTTP 429 and free MCP rate limit" }] },
-    { content: [{ type: "text", text: "No results" }], isError: true },
-    { content: [{ type: "text", text: "Request 429 was invalid" }], isError: true },
-  ])("preserves successful search text and non-rate-limit tool results: %j", async (result) => {
+  ])("preserves successful search text: %j", async (result) => {
     const f = fixture([result]);
     try {
       expect(await f.read()).toEqual([{ type: "result", data: result }]);
@@ -378,38 +370,24 @@ describe("people search rate limits", () => {
       await f.connector.close();
     }
   });
-});
 
-describe("contact lookup results", () => {
-  const ENRICH = "https://mcp.fullenrich.com/mcp";
-  const pending = { content: [{ type: "text", text: '{"status":"in_progress"}' }] };
-  const finished = { content: [{ type: "text", text: '{"status":"FINISHED","results":[]}' }] };
-
-  it("waits for a lookup in progress and returns the finished result", async () => {
-    const f = fixture([pending, pending, finished], {
-      endpoint: ENRICH,
-      toolName: "get_enrichment_results",
-    });
+  // The supplier's error words stay in the log; the model reads that the search failed (14e).
+  it.each([
+    { content: [{ type: "text", text: "No results" }], isError: true },
+    { content: [{ type: "text", text: "Request 429 was invalid" }], isError: true },
+  ])("states a non-rate-limit tool error as a fact, not retried: %j", async (result) => {
+    const f = fixture([result]);
     try {
-      const result = f.read();
-      await vi.advanceTimersByTimeAsync(10_000);
-      expect(await result).toEqual([{ type: "result", data: finished }]);
-      expect(f.calls.map(({ at }) => at)).toEqual([0, 5_000, 10_000]);
-    } finally {
-      await f.connector.close();
-    }
-  });
-
-  it("returns the in-progress status once the wait runs out", async () => {
-    const f = fixture(Array(60).fill(pending), {
-      endpoint: ENRICH,
-      toolName: "get_enrichment_results",
-    });
-    try {
-      const result = f.read();
-      await vi.advanceTimersByTimeAsync(240_000);
-      expect(await result).toEqual([{ type: "result", data: pending }]);
-      expect(f.calls.length).toBeLessThanOrEqual(48);
+      expect(await f.read()).toEqual([
+        {
+          type: "result",
+          data: {
+            content: [{ type: "text", text: platformToolFailure("people_search", "") }],
+            isError: true,
+          },
+        },
+      ]);
+      expect(f.calls).toHaveLength(1);
     } finally {
       await f.connector.close();
     }
@@ -417,19 +395,30 @@ describe("contact lookup results", () => {
 });
 
 describe("people search agent runs", () => {
-  it("offers the agent run only with a key and sends it a new people request", async () => {
+  it("offers the agent run only with a key and starts it over REST, answering at once", async () => {
+    const created: Array<{ url: string; body: unknown }> = [];
+    vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
+      created.push({ url: String(input), body: JSON.parse(String(init?.body)) });
+      return Response.json({ id: "agent_run_1", status: "queued" });
+    });
     const f = fixture([], { toolName: "agent_run" });
     const reading = f.read();
     await vi.advanceTimersByTimeAsync(1_000);
     const events = await reading;
-    expect(events.at(-1)?.type).toBe("result");
+    vi.unstubAllGlobals();
+    expect(events.at(-1)).toMatchObject({ type: "result" });
+    expect(JSON.stringify(events.at(-1))).toContain("agent_run_1");
     expect(new URL(f.urls[0]!).searchParams.get("tools")).toBe(
       "web_search_exa,web_search_advanced_exa,agent_run",
     );
-    expect(f.calls[0]).toMatchObject({
-      name: "agent_run",
-      args: { query: "test role", outputSchema: { required: ["people"] } },
-    });
+    // Nothing waits in the MCP call: the run is created at the provider and followed in the job.
+    expect(f.calls).toEqual([]);
+    expect(created).toMatchObject([
+      {
+        url: "https://api.exa.ai/agent/runs",
+        body: { query: "test role", outputSchema: { required: ["people"] } },
+      },
+    ]);
     vi.stubEnv("EXA_API_KEY", "");
     const keyless = fixture([]);
     await keyless.read();

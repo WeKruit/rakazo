@@ -60,11 +60,6 @@ const RenameSpaceDialog = lazyPanel(() =>
 const BotContextMenu = lazyOverlay(() =>
   withFeatureMessages(() => import("../BotContextMenu")).then((module) => module.BotContextMenu),
 );
-const MessagingSettingsOverlay = lazyOverlay(() =>
-  withFeatureMessages(() => import("../MessagingSettingsOverlay")).then(
-    (module) => module.MessagingSettingsOverlay,
-  ),
-);
 const SettingsOverlay = lazyOverlay(() =>
   withFeatureMessages(() => import("../SettingsOverlay")).then((module) => module.SettingsOverlay),
 );
@@ -75,11 +70,6 @@ const PeerMessagesOverlay = lazyOverlay(() =>
 );
 const PluginsOverlay = lazyOverlay(() =>
   withFeatureMessages(() => import("../PluginsOverlay")).then((module) => module.PluginsOverlay),
-);
-const McpServersOverlay = lazyOverlay(() =>
-  withFeatureMessages(() => import("../McpServersOverlay")).then(
-    (module) => module.McpServersOverlay,
-  ),
 );
 const VOICE_STATUS_REFRESH_TIMEOUT_MS = 10_000;
 function voiceStatusRefreshTimeout(): Promise<never> {
@@ -112,18 +102,10 @@ export function ShellOverlays({ model }: { model: ReturnType<typeof useShellCont
     pluginsOpen,
     setPluginsOpen,
     setRecruitingRefresh,
-    mcpOpen,
-    setMcpOpen,
     settingsOpen,
     setSettingsOpen,
     settingsSection,
     setSettingsSection,
-    messagingSettingsOpen,
-    setMessagingSettingsOpen,
-    messagingSurfaceEnabled,
-    memoryProviderConfig,
-    setMemoryProviderConfig,
-    memoryProviderConfigRevision,
     setVoiceStatus,
     setMobileSidebarOpen,
     newSpaceOpen,
@@ -616,15 +598,7 @@ export function ShellOverlays({ model }: { model: ReturnType<typeof useShellCont
               // A service connected or reconnected in the overlay changes what the pages can read.
               setRecruitingRefresh((value) => value + 1);
             }}
-            onOpenMcp={() => {
-              setPluginsOpen(false);
-              setMcpOpen(true);
-            }}
           />
-        ) : null}
-        {mcpOpen ? <McpServersOverlay onClose={() => setMcpOpen(false)} /> : null}
-        {messagingSettingsOpen ? (
-          <MessagingSettingsOverlay onClose={() => setMessagingSettingsOpen(false)} />
         ) : null}
       </Suspense>
 
@@ -643,19 +617,9 @@ export function ShellOverlays({ model }: { model: ReturnType<typeof useShellCont
             onSandboxProviderChange={(sandboxProvider) =>
               setBootstrapMe((prev) => (prev ? { ...prev, sandboxProvider } : prev))
             }
-            messagingEnabled={messagingSurfaceEnabled}
-            onOpenMessaging={() => {
-              setSettingsOpen(false);
-              setMessagingSettingsOpen(true);
-            }}
             onAvatarStyleChange={async (avatarStyle) => {
               const nextMe = await rpc.preferences.update({ avatarStyle });
               setBootstrapMe(nextMe);
-            }}
-            memoryConfig={memoryProviderConfig}
-            onMemoryConfigChange={(config) => {
-              memoryProviderConfigRevision.current += 1;
-              setMemoryProviderConfig(config);
             }}
             onVoiceStatusMaybeChanged={async () => {
               try {

@@ -1,7 +1,14 @@
-import { randomUUID } from "node:crypto";
-import { createDb, createThreadMessageInTransaction } from "@rakazo/db";
+import { randomInt, randomUUID } from "node:crypto";
+import {
+  answerRunInput,
+  createDb,
+  createThreadMessage,
+  createThreadMessageInTransaction,
+  provisionMessagingIdentity,
+  submitConversationInput,
+} from "@rakazo/db";
 import { expect, it } from "vitest";
-import { openRoleGroup } from "./role-start.js";
+import { copyRecruiterMessageToRole, openRoleGroup } from "./role-start.js";
 
 it.skipIf(process.env.VERIFY_DATABASE !== "1" || !process.env.DATABASE_URL)(
   "opens one role per title when one message asks for several in parallel (staging 11-16)",
@@ -24,7 +31,23 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !process.env.DATABASE_URL)(
           data: { id: `${id}-${bot}`, spaceId: id, userId: id, name: bot, color: "purple" },
         });
       await p.thread.create({ data: { id, spaceId: id, userId: id, botId: `${id}-main` } });
-      await p.$transaction((tx) =>
+      const original = await p.$transaction((tx) =>
+        createThreadMessageInTransaction(tx, {
+          threadId: id,
+          role: "user",
+          blocks: [
+            { kind: "text", text: "Use the attached brief." },
+            {
+              kind: "file",
+              name: "brief.pdf",
+              size: 10,
+              mimeType: "application/pdf",
+              artifactId: "synthetic-brief",
+            },
+          ],
+        }),
+      );
+      const consumed = await p.$transaction((tx) =>
         createThreadMessageInTransaction(tx, {
           threadId: id,
           role: "user",
@@ -37,9 +60,8 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !process.env.DATABASE_URL)(
           userId: id,
           threadId: id,
           title,
-          fallback: `effect-${title}`,
+          askedMessageId: consumed.id,
           botIds: [`${id}-main`, `${id}-reviewer`],
-          overruled: new Set(),
         });
       const opened = await Promise.all(["Java", "Android", "Data Engineer"].map(open));
       expect(new Set(opened.map((role) => role.group?.id)).size).toBe(3);
@@ -48,21 +70,59 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !process.env.DATABASE_URL)(
         "Data Engineer",
         "Java",
       ]);
+      // Branch play 11-28 (candidate-long-conversation 8→1): a role opened without its record
+      // failed every send after one failed save. Each conversation opens with its role linked.
+      for (const role of opened) {
+        const thread = await p.thread.findUniqueOrThrow({ where: { id: role.group!.thread!.id } });
+        const saved = await p.recruitingRole.findUniqueOrThrow({
+          where: { id: thread.activeRecruitingRoleId! },
+          include: { revisions: true },
+        });
+        expect(saved).toMatchObject({ title: role.group?.name, sourceThreadId: thread.id });
+        expect(saved.revisions[0]?.sourceRefs).toMatchObject([
+          { kind: "original_material", anchor: { kind: "message" } },
+        ]);
+        expect(saved.revisions[0]?.criteria).toEqual([]);
+      }
       // Asking again for one of them finds the same role.
-      expect((await open("Java")).group?.id).toBe(opened[0]?.group?.id);
-      // Staging 11-26: a second message arrived while the role was opening, and a call that
-      // came after it opened the same title again with only the new words.
       await p.$transaction((tx) =>
         createThreadMessageInTransaction(tx, {
           threadId: id,
           role: "user",
-          blocks: [{ kind: "text", text: "Remote is fine too" }],
+          blocks: [{ kind: "text", text: "An unread request for a different team." }],
         }),
       );
-      const again = await open("Java");
-      expect(again.group).toBeUndefined();
-      expect(again.openHere?.groupId).toBe(opened[0]?.group?.id);
+      const repeat = await open("Java");
+      expect(repeat.askedMessageId).toBe(consumed.id);
+      expect(repeat.group?.id).toBe(opened[0]?.group?.id);
+      expect(repeat.roleId).toBe(opened[0]?.roleId);
+      const teamThreadId = repeat.group.thread!.id;
+      const copy = () =>
+        copyRecruiterMessageToRole(
+          { prisma: p, events: { notify: async () => undefined } },
+          { spaceId: id, threadId: id },
+          {
+            threadId: teamThreadId,
+            botId: `${id}-main`,
+            deliveryKey: repeat.roleKey,
+            askedMessageId: consumed.id,
+            originalRequestId: original.id,
+            title: "Java",
+          },
+        );
+      const copies = await Promise.all([copy(), copy()]);
+      expect(copies[0]).toContain("brief.pdf (artifact synthetic-brief)");
+      const receipts = await p.message.findMany({
+        where: { threadId: teamThreadId, role: "user" },
+      });
+      expect(receipts).toHaveLength(1);
+      expect(receipts[0]?.blocks).toEqual([
+        ...(original.blocks as object[]),
+        ...(consumed.blocks as object[]),
+      ]);
+      expect(await p.recruitingRole.count({ where: { spaceId: id } })).toBe(3);
     } finally {
+      await p.recruitingRole.deleteMany({ where: { spaceId: id } }).catch(() => undefined);
       await p.chatGroup.deleteMany({ where: { spaceId: id } }).catch(() => undefined);
       await p.thread.deleteMany({ where: { spaceId: id } }).catch(() => undefined);
       await p.bot.deleteMany({ where: { spaceId: id } }).catch(() => undefined);
@@ -71,6 +131,126 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !process.env.DATABASE_URL)(
       await p.member.deleteMany({ where: { id } }).catch(() => undefined);
       await p.organization.deleteMany({ where: { id } }).catch(() => undefined);
       await p.user.deleteMany({ where: { id } }).catch(() => undefined);
+      await p.$disconnect();
+      await db.pool.end();
+    }
+  },
+);
+
+it.skipIf(process.env.VERIFY_DATABASE !== "1" || !process.env.DATABASE_URL)(
+  "opens a role only from the current answer to that card and preserves an already committed role",
+  async () => {
+    const db = createDb(process.env.DATABASE_URL!);
+    const p = db.prisma;
+    const address = "+1666" + randomInt(1000000, 9999999);
+    const owner = await provisionMessagingIdentity(
+      p,
+      { address, provider: "sendblue" },
+      {
+        signupsEnabled: undefined,
+        signupAllowlist: undefined,
+      },
+    );
+    const { spaceId, userId, threadId, botId } = owner;
+    try {
+      const teammate = await p.bot.create({
+        data: { spaceId, userId, name: "Reviewer", color: "blue" },
+      });
+      const original = await createThreadMessage(p, {
+        threadId,
+        role: "user",
+        blocks: [{ kind: "text", text: "Please check first." }],
+      });
+      const run = await p.run.create({
+        data: {
+          spaceId,
+          userId,
+          threadId,
+          botId,
+          sourceMessageId: original.id,
+          trigger: "user",
+          status: "waiting_input",
+        },
+      });
+      const card = await createThreadMessage(p, {
+        threadId,
+        role: "bot",
+        botId,
+        runId: run.id,
+        blocks: [
+          {
+            kind: "ask",
+            text: "Open or hold?",
+            status: "pending",
+            actions: [
+              { id: "one", label: "Open" },
+              { id: "two", label: "Hold" },
+            ],
+          },
+        ],
+      });
+      expect(
+        await answerRunInput(p, {
+          spaceId,
+          threadId,
+          runId: run.id,
+          messageId: card.id,
+          answeredByUserId: userId,
+          answer: "one",
+        }),
+      ).toBe(true);
+      const picked = await p.sessionInput.findFirstOrThrow({
+        where: { kind: "cardAnswer", session: { threadId, botId } },
+        select: { messageId: true },
+      });
+      const open = (title: string, decisionMessageId: string, askedMessageId = original.id) =>
+        openRoleGroup(p, {
+          spaceId,
+          userId,
+          threadId,
+          title,
+          askedMessageId,
+          decisionMessageId,
+          botIds: [botId, teammate.id],
+        });
+      const send = (answerTo?: string) =>
+        p.$transaction(async (tx) => {
+          const m = await createThreadMessageInTransaction(tx, {
+            threadId,
+            role: "user",
+            replyToMessageId: card.id,
+            blocks: [{ kind: "text", text: "Follow up" }],
+          });
+          await submitConversationInput(
+            tx,
+            { spaceId, userId, threadId, botId },
+            {
+              kind: "message",
+              trigger: "user",
+              messageId: m.id,
+              payload: {
+                text: "Follow up",
+                ...(answerTo ? { answeredCardId: answerTo, runId: run.id } : {}),
+              },
+            },
+          );
+          return m.id;
+        });
+      // An ordinary same-thread reply and another card's answer do not revise this decision.
+      const independent = await send();
+      await send("other-card");
+      const first = await open("First opening", picked.messageId!);
+      const corrected = await send(card.id);
+      await expect(open("Pending opening", picked.messageId!)).rejects.toThrow(/newer answer/);
+      expect((await open("First opening", picked.messageId!)).roleId).toBe(first.roleId);
+      expect(await p.recruitingRole.count({ where: { spaceId, userId } })).toBe(1);
+      expect((await open("Pending opening", corrected)).roleId).toBeTruthy();
+      expect((await open("Pending opening", independent, independent)).roleId).toBeTruthy();
+      expect(await p.recruitingRole.count({ where: { spaceId, userId } })).toBe(3);
+    } finally {
+      await p.messagingIdentity.deleteMany({ where: { address } });
+      await p.organization.deleteMany({ where: { id: spaceId } });
+      await p.user.deleteMany({ where: { id: userId } });
       await p.$disconnect();
       await db.pool.end();
     }

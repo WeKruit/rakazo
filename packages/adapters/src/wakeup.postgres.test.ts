@@ -1,4 +1,9 @@
 import type { BackgroundJobHandlers } from "@rakazo/adapter-kit";
+import {
+  RECRUITING_CHECKIN_QUEUES,
+  recruitingCheckinStartJob,
+  sessionDriveJob,
+} from "@rakazo/adapter-kit";
 import { Pool } from "pg";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { GraphileJobPublisher, GraphileJobWorkerHost } from "./wakeup.js";
@@ -19,23 +24,24 @@ afterEach(async () => {
 
 function handlers(overrides: Partial<BackgroundJobHandlers> = {}): BackgroundJobHandlers {
   return {
-    "run.continue": vi.fn(async () => undefined),
     "routine.wakeup": vi.fn(async () => undefined),
     "computer.update": vi.fn(async () => undefined),
     "computer.sleep": vi.fn(async () => undefined),
     "computer.control-expire": vi.fn(async () => undefined),
     "skill.teaching-expire": vi.fn(async () => undefined),
-    "history.compact": vi.fn(async () => undefined),
     "messaging.deliver": vi.fn(async () => undefined),
     "cloud_agent.poll": vi.fn(async () => undefined),
     "recruiting_checkin.start": vi.fn(async () => undefined),
     "recruiting_agent_run.wait": vi.fn(async () => undefined),
+    "sending_mailbox.wait": vi.fn(async () => undefined),
     "recruiting_profile.project": vi.fn(async () => undefined),
     "recruiting_inbox.project": vi.fn(async () => undefined),
     "thread.reply_check": vi.fn(async () => undefined),
     "notification.retry": vi.fn(async () => undefined),
     "poll.close": vi.fn(async () => undefined),
     "discovery.warm": vi.fn(async () => undefined),
+    "session.drive": vi.fn(async () => undefined),
+    "session.cutover": vi.fn(async () => undefined),
     ...overrides,
   };
 }
@@ -53,35 +59,39 @@ async function waitFor(assertion: () => void, timeoutMs = 10_000): Promise<void>
 }
 
 describePostgres("Graphile background jobs (PostgreSQL contract)", () => {
-  it("waits for an active handler during graceful shutdown", async () => {
+  it("runs reply check-ins once per conversation, a bounded few at a time, behind recruiters' turns", async () => {
     const publisher = new GraphileJobPublisher(testPool());
-    const host = new GraphileJobWorkerHost(testPool(), { concurrency: 1, pollInterval: 25 });
-    const entered = deferred();
+    const host = new GraphileJobWorkerHost(testPool(), { concurrency: 4, pollInterval: 25 });
+    const stamp = Date.now();
+    const threads = Array.from({ length: 6 }, (_, index) => `checkin-${stamp}-${index}`);
     const release = deferred();
-    let completed = false;
+    const started: string[] = [];
+    let running = 0;
+    let most = 0;
+    const drove = deferred();
     const target = handlers({
-      "run.continue": async () => {
-        entered.resolve();
+      "recruiting_checkin.start": async ({ threadId }) => {
+        started.push(threadId);
+        running += 1;
+        most = Math.max(most, running);
         await release.promise;
-        completed = true;
+        running -= 1;
       },
+      "session.drive": async () => drove.resolve(),
     });
-
     try {
+      // A sweep and a burst of mail notices ask for the same conversations again.
+      for (const threadId of [...threads, ...threads])
+        await publisher.enqueue(recruitingCheckinStartJob({ threadId }));
       await host.start(target);
-      await publisher.enqueue({ name: "run.continue", payload: { runId: "graceful-stop" } });
-      await entered.promise;
-
-      let stopped = false;
-      const stopping = host.stop().then(() => {
-        stopped = true;
-      });
-      await new Promise((resolve) => setTimeout(resolve, 100));
-      expect(stopped).toBe(false);
-
+      await waitFor(() => expect(started.length).toBeGreaterThan(0));
+      // A recruiter's turn still gets a worker slot while check-ins are running.
+      await publisher.enqueue(sessionDriveJob(`drive-${stamp}`));
+      await drove.promise;
+      expect(running).toBeLessThanOrEqual(RECRUITING_CHECKIN_QUEUES);
       release.resolve();
-      await stopping;
-      expect(completed).toBe(true);
+      await waitFor(() => expect([...started].sort()).toEqual([...threads].sort()));
+      expect(most).toBeLessThanOrEqual(RECRUITING_CHECKIN_QUEUES);
     } finally {
       release.resolve();
       await host.stop();
@@ -148,19 +158,129 @@ describePostgres("Graphile background jobs (PostgreSQL contract)", () => {
     }
   });
 
+  it("runs a killed worker's locked job once the sole worker starts", async () => {
+    const publisher = new GraphileJobPublisher(testPool());
+    const received: string[] = [];
+    const target = handlers({
+      "computer.sleep": async ({ computerId }) => {
+        received.push(computerId);
+      },
+    });
+    const key = `contract:dead-lock:${Date.now()}`;
+    await publisher.enqueue({
+      name: "computer.sleep",
+      payload: { computerId: "held" },
+      replaceKey: key,
+    });
+    // A worker SIGKILLed mid-job leaves its job locked.
+    await testPool().query(
+      "update graphile_worker._private_jobs set locked_by = 'killed', locked_at = now() where key = $1",
+      [key],
+    );
+    const host = new GraphileJobWorkerHost(testPool(), {
+      concurrency: 1,
+      pollInterval: 25,
+      soleWorker: true,
+    });
+    try {
+      await host.start(target);
+      await waitFor(() => expect(received).toEqual(["held"]));
+    } finally {
+      await host.stop();
+      await publisher.close();
+    }
+  });
+
+  it("keeps a failed drive's attempts and backoff when the drive is ensured again", async () => {
+    const publisher = new GraphileJobPublisher(testPool());
+    const sessionId = `contract-poison-${Date.now()}`;
+    const job = sessionDriveJob(sessionId);
+    const key = job.replaceKey ?? "";
+    const host = new GraphileJobWorkerHost(testPool(), { concurrency: 1, pollInterval: 25 });
+    try {
+      await host.start(
+        handlers({
+          "session.drive": async () => {
+            throw new Error("session open failed");
+          },
+        }),
+      );
+      await publisher.enqueue(job);
+      await waitFor(async () => {
+        const row = await keyedRow(key);
+        expect(row?.attempts).toBe(1);
+        expect(row?.lockedAt).toBeNull();
+      });
+      await host.stop();
+      const failed = await keyedRow(key);
+      // The reconciler sweep and every wake ask for the same drive again.
+      await publisher.enqueue(sessionDriveJob(sessionId));
+      await publisher.enqueue(sessionDriveJob(sessionId));
+      const after = await keyedRow(key);
+      expect(after?.attempts).toBe(1);
+      expect(after?.runAt.getTime()).toBe(failed?.runAt.getTime());
+    } finally {
+      await host.stop();
+      await publisher.cancel(key).catch(() => undefined);
+      await publisher.close();
+    }
+  });
+
+  it("fails a job still running at the shutdown deadline back to the queue, after aborting it", async () => {
+    const publisher = new GraphileJobPublisher(testPool());
+    const key = `contract:forceful:${Date.now()}`;
+    const started = deferred();
+    let aborted = false;
+    const host = new GraphileJobWorkerHost(testPool(), {
+      concurrency: 1,
+      pollInterval: 25,
+      shutdown: { abortAfterMs: 100, forceAfterMs: 300 },
+    });
+    try {
+      await host.start(
+        handlers({
+          "computer.sleep": async (_payload, signal) => {
+            started.resolve();
+            signal.addEventListener("abort", () => {
+              aborted = true;
+            });
+            // Ignores the abort, like a provider call that does not take a signal.
+            await new Promise(() => undefined);
+          },
+        }),
+      );
+      await publisher.enqueue({
+        name: "computer.sleep",
+        payload: { computerId: "stuck" },
+        replaceKey: key,
+      });
+      await started.promise;
+      await host.stop();
+      expect(aborted).toBe(true);
+      const row = await keyedRow(key);
+      expect(row?.lockedAt).toBeNull();
+      expect(row?.attempts).toBe(1);
+    } finally {
+      await publisher.cancel(key).catch(() => undefined);
+      await publisher.close();
+    }
+  }, 15_000);
+
   async function keyedRow(key: string): Promise<{
     attempts: number;
     maxAttempts: number;
     runAt: Date;
+    lockedAt: Date | null;
     payload: string;
   } | null> {
     const result = await testPool().query<{
       attempts: number;
       max_attempts: number;
       run_at: Date;
+      locked_at: Date | null;
       payload: unknown;
     }>(
-      "select attempts, max_attempts, run_at, payload from graphile_worker._private_jobs where key = $1",
+      "select attempts, max_attempts, run_at, locked_at, payload from graphile_worker._private_jobs where key = $1",
       [key],
     );
     const row = result.rows[0];
@@ -169,126 +289,8 @@ describePostgres("Graphile background jobs (PostgreSQL contract)", () => {
       attempts: Number(row.attempts),
       maxAttempts: Number(row.max_attempts),
       runAt: new Date(row.run_at),
+      lockedAt: row.locked_at,
       payload: JSON.stringify(row.payload),
     };
   }
-
-  it("keeps attempts and run_at while a keyed job is still in backoff", async () => {
-    const publisher = new GraphileJobPublisher(testPool());
-    const key = `contract:keep-backoff:${Date.now()}`;
-    const runAt = new Date(Date.now() + 60 * 60 * 1000);
-    try {
-      await publisher.enqueue({
-        name: "run.continue",
-        payload: { runId: "backed-off" },
-        availableAt: runAt,
-        replaceKey: key,
-        maxAttempts: 5,
-      });
-      await testPool().query(
-        "update graphile_worker._private_jobs set attempts = 2, run_at = $2 where key = $1",
-        [key, runAt],
-      );
-      await publisher.enqueue({
-        name: "run.continue",
-        payload: { runId: "pulled-forward" },
-        availableAt: new Date(),
-        replaceKey: key,
-        keepExisting: true,
-      });
-      const kept = await keyedRow(key);
-      expect(kept?.attempts).toBe(2);
-      expect(kept?.maxAttempts).toBe(5);
-      expect(kept?.runAt.getTime()).toBe(runAt.getTime());
-      expect(kept?.payload).toContain("backed-off");
-      expect(kept?.payload).not.toContain("pulled-forward");
-    } finally {
-      await publisher.cancel(key).catch(() => undefined);
-      await publisher.close();
-    }
-  });
-
-  it("re-enqueues an exhausted job with fresh attempts", async () => {
-    const publisher = new GraphileJobPublisher(testPool());
-    const key = `contract:keep-exhausted:${Date.now()}`;
-    const revivedAt = new Date(Date.now() + 2 * 60 * 60 * 1000);
-    try {
-      await publisher.enqueue({
-        name: "run.continue",
-        payload: { runId: "exhausted" },
-        availableAt: new Date(Date.now() + 60 * 60 * 1000),
-        replaceKey: key,
-        maxAttempts: 3,
-      });
-      await testPool().query(
-        "update graphile_worker._private_jobs set attempts = max_attempts where key = $1",
-        [key],
-      );
-      await publisher.enqueue({
-        name: "run.continue",
-        payload: { runId: "revived" },
-        availableAt: revivedAt,
-        replaceKey: key,
-        keepExisting: true,
-      });
-      const revived = await keyedRow(key);
-      expect(revived?.attempts).toBe(0);
-      expect(revived?.runAt.getTime()).toBe(revivedAt.getTime());
-      expect(revived?.payload).toContain("revived");
-    } finally {
-      await publisher.cancel(key).catch(() => undefined);
-      await publisher.close();
-    }
-  });
-
-  it("enqueues a keepExisting job when the key is missing", async () => {
-    const publisher = new GraphileJobPublisher(testPool());
-    const key = `contract:keep-missing:${Date.now()}`;
-    const runAt = new Date(Date.now() + 3 * 60 * 60 * 1000);
-    try {
-      await publisher.enqueue({
-        name: "run.continue",
-        payload: { runId: "fresh" },
-        availableAt: runAt,
-        replaceKey: key,
-        keepExisting: true,
-      });
-      const inserted = await keyedRow(key);
-      expect(inserted?.attempts).toBe(0);
-      expect(inserted?.runAt.getTime()).toBe(runAt.getTime());
-      expect(inserted?.payload).toContain("fresh");
-    } finally {
-      await publisher.cancel(key).catch(() => undefined);
-      await publisher.close();
-    }
-  });
-
-  it("persists a handler failure and retries the job successfully", async () => {
-    const publisher = new GraphileJobPublisher(testPool());
-    const host = new GraphileJobWorkerHost(testPool(), { concurrency: 1, pollInterval: 25 });
-    let attempts = 0;
-    const target = handlers({
-      "run.continue": async () => {
-        attempts += 1;
-        if (attempts === 1) throw new Error("intentional contract-test failure");
-      },
-    });
-    const key = `contract:retry:${Date.now()}`;
-
-    try {
-      await host.start(target);
-      await publisher.enqueue({
-        name: "run.continue",
-        payload: { runId: "retry" },
-        replaceKey: key,
-      });
-      await waitFor(() => expect(attempts).toBe(2), 15_000);
-      await new Promise((resolve) => setTimeout(resolve, 100));
-      expect(attempts).toBe(2);
-    } finally {
-      await host.stop();
-      await publisher.cancel(key).catch(() => undefined);
-      await publisher.close();
-    }
-  });
 });

@@ -1,6 +1,9 @@
 import { expect, it, vi } from "vitest";
 
-vi.mock("@rakazo/db", () => ({ IsolationError: class IsolationError extends Error {} }));
+vi.mock("@rakazo/db", async (original) => ({
+  ...(await original<typeof import("@rakazo/db")>()),
+  IsolationError: class IsolationError extends Error {},
+}));
 vi.mock("./recruiting-research.js", () => ({
   bestLookedUpEmail: vi.fn(),
   lookedUpContactEmails: vi.fn(),
@@ -17,7 +20,7 @@ it.each([1, 2, 3])("draft update never patches or activates status %s", async (s
     recruitingRole: {
       findFirst: vi.fn(async (_method: string) => ({ id: "role", title: "Engineer" })),
     },
-    externalEffect: draftEffects(
+    ...draftStores(
       new Map([
         [
           "instantly-role-campaign:server:role",
@@ -54,7 +57,7 @@ it("refuses an unrelated campaign before any provider call", async () => {
   const rest = vi.fn();
   const prisma = {
     recruitingRole: { findFirst: vi.fn(async () => ({ id: "role", title: "Engineer" })) },
-    externalEffect: draftEffects(
+    ...draftStores(
       new Map([
         [
           "instantly-role-campaign:server:role",
@@ -112,7 +115,7 @@ it("saves and reopens all draft steps with zero recipients and never dispatches 
   });
   const prisma = {
     recruitingRole: { findFirst: vi.fn(async () => ({ id: "role", title: "Engineer" })) },
-    externalEffect: draftEffects(
+    ...draftStores(
       new Map([
         [
           "instantly-role-campaign:server:role",
@@ -188,7 +191,7 @@ it.each([
   );
   const prisma = {
     recruitingRole: { findFirst: vi.fn(async () => ({ id: "role", title: "Engineer" })) },
-    externalEffect: draftEffects(
+    ...draftStores(
       new Map([
         [
           "instantly-role-campaign:server:role",
@@ -295,10 +298,9 @@ it.each([false, true])(
     });
     const prisma = {
       recruitingRole: { findFirst: vi.fn(async () => ({ id: "role", title: "Engineer" })) },
-      externalEffect: draftEffects(effects),
-      $transaction: async (
-        fn: (tx: { externalEffect: ReturnType<typeof draftEffects> }) => Promise<unknown>,
-      ) => fn({ externalEffect: draftEffects(effects) }),
+      ...draftStores(effects),
+      $transaction: async (fn: (tx: ReturnType<typeof draftStores>) => Promise<unknown>) =>
+        fn(draftStores(effects)),
     };
     const submit = () =>
       runInstantlyWrite(
@@ -346,13 +348,88 @@ it.each([false, true])(
   },
 );
 
+type Entry = Record<string, unknown> & {
+  spaceId?: unknown;
+  request?: { roleId?: unknown };
+  result?: Record<string, unknown>;
+};
+/** The receipts and role campaigns of one fake store, kept in the same entries. */
+function draftStores(entries = new Map<string, Record<string, unknown>>()) {
+  return {
+    externalEffect: draftEffects(entries),
+    recruitingRoleCampaign: roleCampaignsOver(entries),
+    recruitingSendingMailbox: {
+      findMany: vi.fn(async () => []),
+      findFirst: vi.fn(async () => null),
+    },
+    $executeRaw: vi.fn(async () => 1),
+  };
+}
+/** A binding key's entry, read and written as the role campaign row it now is. */
+function roleCampaignsOver(entries: Map<string, Record<string, unknown>>) {
+  const isBinding = (key: string) => key.startsWith("instantly-role-campaign:");
+  const toRow = (key: string, entry: Entry) => {
+    const { campaignId, campaignName, eaccount, ...state } = entry.result ?? {};
+    return {
+      id: key,
+      key,
+      spaceId: entry.spaceId,
+      userId: "u",
+      roleId: entry.request?.roleId ?? key.split(":")[2],
+      mcpServerId: key.split(":")[1],
+      campaignId,
+      campaignName: campaignName ?? null,
+      eaccount: eaccount ?? null,
+      state,
+    };
+  };
+  const rows = () =>
+    [...entries].filter(([key]) => isBinding(key)).map(([key, entry]) => toRow(key, entry));
+  return {
+    findUnique: vi.fn(async ({ where }: { where: { key: string } }) => {
+      const entry = entries.get(where.key);
+      return entry && isBinding(where.key) ? toRow(where.key, entry) : null;
+    }),
+    findMany: vi.fn(async ({ where }: { where: { roleId?: string; mcpServerId?: string } }) =>
+      rows().filter(
+        (row) =>
+          (!where.roleId || row.roleId === where.roleId) &&
+          (!where.mcpServerId || row.mcpServerId === where.mcpServerId),
+      ),
+    ),
+    upsert: vi.fn(
+      async ({ where, create }: { where: { key: string }; create: Record<string, unknown> }) => {
+        if (!entries.has(where.key))
+          entries.set(where.key, {
+            spaceId: create.spaceId,
+            status: "completed",
+            request: { roleId: create.roleId, serverId: create.mcpServerId },
+            result: {
+              ...(create.state as object),
+              campaignId: create.campaignId,
+              ...(create.campaignName !== null ? { campaignName: create.campaignName } : {}),
+              ...(create.eaccount !== null ? { eaccount: create.eaccount } : {}),
+            },
+          });
+        return toRow(where.key, entries.get(where.key)!);
+      },
+    ),
+  };
+}
 function draftEffects(entries = new Map<string, Record<string, unknown>>()) {
   return {
+    entries,
     findUnique: vi.fn(
       async ({ where }: { where: { idempotencyKey: string } }) =>
         entries.get(where.idempotencyKey) ?? null,
     ),
-    findMany: vi.fn(async () => [...entries.values()]),
+    findMany: vi.fn(async ({ where }: { where: { kind?: string; status?: { in: string[] } } }) =>
+      [...entries.values()].filter(
+        (entry) =>
+          (!where.kind || entry.kind === where.kind) &&
+          (!where.status || where.status.in.includes(entry.status as string)),
+      ),
+    ),
     create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
       const key = String(data.idempotencyKey);
       if (entries.has(key)) throw Object.assign(new Error("Unique key"), { code: "P2002" });
@@ -422,6 +499,12 @@ it("returns a configuration revision and rejects a second client's stale save wi
   const prisma = {
     recruitingRole: { findFirst: vi.fn(async () => ({ id: "role", title: "Engineer" })) },
     externalEffect: effects,
+    recruitingRoleCampaign: roleCampaignsOver(effects.entries),
+    recruitingSendingMailbox: {
+      findMany: vi.fn(async () => []),
+      findFirst: vi.fn(async () => null),
+    },
+    $executeRaw: vi.fn(async () => 1),
   };
   const rest = vi.fn(async (method: string, path: string, body?: unknown) => {
     if (path === "/accounts?limit=100") return { items: [{ email: "team@example.test" }] };
@@ -504,7 +587,7 @@ it.each(["create", "clone"] as const)(
     ]);
     const prisma = {
       recruitingRole: { findFirst: vi.fn(async () => ({ id: "role", title: "Engineer" })) },
-      externalEffect: draftEffects(entries),
+      ...draftStores(entries),
     };
     const rest = vi.fn(async (method: string, path: string) => {
       if (method === "POST" && path === "/campaigns")
@@ -593,6 +676,12 @@ it("refuses success when PATCH is ignored despite the old email remaining nonemp
   const prisma = {
     recruitingRole: { findFirst: vi.fn(async () => ({ id: "role", title: "Engineer" })) },
     externalEffect: effects,
+    recruitingRoleCampaign: roleCampaignsOver(effects.entries),
+    recruitingSendingMailbox: {
+      findMany: vi.fn(async () => []),
+      findFirst: vi.fn(async () => null),
+    },
+    $executeRaw: vi.fn(async () => 1),
   };
   const rest = vi.fn(async (_method: string, path: string) =>
     path.startsWith("/accounts/")

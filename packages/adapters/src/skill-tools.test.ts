@@ -1,22 +1,25 @@
-import {
-  buildSkillMd,
-  expandSkillReferencesInPrompt,
-  formatSkillsCatalogInstruction,
-  memoryTidyRoutinePrompt,
-  parseSkillMd,
-  SKILL_CATALOG_DESCRIPTION_MAX,
-} from "@rakazo/core";
+import { buildSkillMd, parseSkillMd, recruitingAgentScope } from "@rakazo/core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  expandForcedSkill,
+  expandRoutineSkills,
+  formatAgentSkillsListing,
+  skillsForAgent,
+} from "./agent-skills.js";
 import { BUILTIN_AGENT_SKILLS } from "./builtin-skills.js";
 import {
   listAgentSkillRecords,
   skillCreateFromTool,
-  skillDeleteFromTool,
-  skillReadFromTool,
+  skillFileFromTool,
   skillUpdateFromTool,
 } from "./skill-tools.js";
 
-function makePrisma(rows: Array<Record<string, unknown>> = []) {
+const at = (name: string) => `skills/${name}/SKILL.md`;
+
+function makePrisma(
+  rows: Array<Record<string, unknown>> = [],
+  taught: Array<Record<string, unknown>> = [],
+) {
   const store = [...rows];
   return {
     agentSkill: {
@@ -88,6 +91,16 @@ function makePrisma(rows: Array<Record<string, unknown>> = []) {
         return { count: 1 };
       }),
     },
+    taughtSkill: {
+      findMany: vi.fn(async ({ where }: { where: Record<string, string> }) =>
+        taught.filter(
+          (row) =>
+            row.botId === where.botId &&
+            row.spaceId === where.spaceId &&
+            row.status === where.status,
+        ),
+      ),
+    },
     _store: store,
   };
 }
@@ -101,34 +114,22 @@ describe("skill tools", () => {
     prisma = makePrisma();
   });
 
-  it("creates, reads, updates, and deletes user skills", async () => {
+  it("creates, reads and updates user skills", async () => {
     const created = await skillCreateFromTool(prisma as never, owner, {
       name: "Daily standup",
       description: "Prepare standup notes",
       body: "1. Summarize yesterday.\n2. List blockers.",
     });
     expect(created).toMatchObject({ ok: true, name: "Daily standup" });
-    expect(String(created.hint)).toContain("/Daily standup");
 
-    const read = await skillReadFromTool(prisma as never, owner, { name: "Daily standup" });
-    expect(read).toMatchObject({
-      name: "Daily standup",
-      description: "Prepare standup notes",
-      readOnly: false,
-    });
-    expect(String(read.content)).toContain("Summarize yesterday");
+    const read = await skillFileFromTool(prisma as never, owner, at("Daily standup"));
+    expect(String(read?.content)).toContain("Summarize yesterday");
 
     const updated = await skillUpdateFromTool(prisma as never, owner, {
       name: "Daily standup",
       description: "Updated when-to-use",
     });
     expect(updated).toMatchObject({ ok: true, description: "Updated when-to-use" });
-
-    const deleted = await skillDeleteFromTool(prisma as never, owner, { name: "Daily standup" });
-    expect(deleted).toEqual({ ok: true, name: "Daily standup" });
-    expect(await skillReadFromTool(prisma as never, owner, { name: "Daily standup" })).toEqual({
-      error: "Skill not found.",
-    });
   });
 
   it("preserves extra frontmatter keys on update", async () => {
@@ -143,9 +144,9 @@ describe("skill tools", () => {
       name: "Review PR",
       body: "1. Read the diff.\n2. Leave comments.",
     });
-    const read = await skillReadFromTool(prisma as never, owner, { name: "Review PR" });
-    expect(String(read.content)).toContain("compatibility: cursor");
-    expect(String(read.content)).toContain("Leave comments");
+    const read = await skillFileFromTool(prisma as never, owner, at("Review PR"));
+    expect(String(read?.content)).toContain("compatibility: cursor");
+    expect(String(read?.content)).toContain("Leave comments");
   });
 
   it("renames only via newName, not the name lookup key", async () => {
@@ -193,12 +194,62 @@ describe("skill tools", () => {
     const records = await listAgentSkillRecords(prisma as never, owner);
     expect(records.map((row) => row.name)).toContain("Daily standup");
     expect(records.map((row) => row.name)).not.toContain("Other workspace skill");
-    const catalog = formatSkillsCatalogInstruction(records);
-    expect(catalog).toContain("- Daily standup: Prepare standup notes");
-    expect(catalog).toContain("skill_read");
+    // Pi's agentskills.io listing (pi-agent-core harness/system-prompt.js).
+    const listing = formatAgentSkillsListing(records);
+    expect(listing).toContain("<name>Daily standup</name>");
+    expect(listing).toContain("<description>Prepare standup notes</description>");
+    expect(listing).toContain("<location>skills/Daily standup/SKILL.md</location>");
+    expect(formatAgentSkillsListing([])).toBeUndefined();
   });
 
-  it("rejects update/delete for plugin and builtin skills", async () => {
+  it("lists no skill marked disable-model-invocation, which only a forced /Name loads", () => {
+    // Pi: loadSkillFromFile sets disableModelInvocation, formatSkillsForSystemPrompt hides it.
+    const manual = {
+      name: "Quarterly report",
+      description: "Use when the recruiter types /Quarterly report",
+      source: "user" as const,
+      readOnly: false,
+      content: buildSkillMd({
+        name: "Quarterly report",
+        description: "Use when the recruiter types /Quarterly report",
+        body: "1. Read the roles.",
+        frontmatter: { "disable-model-invocation": true },
+      }),
+    };
+    expect(formatAgentSkillsListing([manual])).toBeUndefined();
+    expect(expandForcedSkill("/Quarterly report", [manual])).toContain("1. Read the roles.");
+  });
+
+  it("lists the user's own skills to role agents, never to the conversation across roles", () => {
+    const own = [{ name: "Follow-up template", source: "user" as const }];
+    const main = { name: "Main", spawnKey: "recruiting:space:main" };
+    expect(skillsForAgent(own, recruitingAgentScope(main, "role-group"))).toEqual(own);
+    expect(skillsForAgent(own, recruitingAgentScope(main, "recruiting-global-user"))).toEqual([]);
+  });
+
+  it("reads a listed skill at the location the listing advertises", async () => {
+    // Branch play 11-28 (step C): read_file of the listed location failed 26 times; Pi's listing
+    // tells the model to read the skill file there.
+    await skillCreateFromTool(prisma as never, owner, {
+      name: "Daily standup",
+      description: "Prepare standup notes",
+      body: "1. Summarize yesterday.",
+    });
+    const read = await skillFileFromTool(prisma as never, owner, "skills/Daily standup/SKILL.md");
+    expect(read).toMatchObject({ path: "skills/Daily standup/SKILL.md" });
+    expect(String(read?.content)).toContain("Summarize yesterday");
+    expect(
+      await skillFileFromTool(prisma as never, owner, "./skills/Daily standup/SKILL.md"),
+    ).toMatchObject({ content: read?.content });
+    expect(
+      await skillFileFromTool(prisma as never, owner, "skills/Missing/SKILL.md"),
+    ).toBeUndefined();
+    expect(
+      await skillFileFromTool(prisma as never, owner, "notes/Daily standup/SKILL.md"),
+    ).toBeUndefined();
+  });
+
+  it("rejects updates to plugin and builtin skills", async () => {
     prisma = makePrisma([
       {
         id: "plugin-1",
@@ -219,10 +270,7 @@ describe("skill tools", () => {
         name: "Plugin recipe",
         description: "hijack",
       }),
-    ).toEqual({ error: "Builtin and plugin skills are read-only." });
-    expect(await skillDeleteFromTool(prisma as never, owner, { name: "Plugin recipe" })).toEqual({
-      error: "Builtin and plugin skills are read-only.",
-    });
+    ).toEqual({ error: "This skill is read-only here." });
   });
 
   it("ships builtin skills as valid, readable, read-only SKILL.md records", async () => {
@@ -230,8 +278,8 @@ describe("skill tools", () => {
     for (const skill of BUILTIN_AGENT_SKILLS) {
       const parsed = parseSkillMd(skill.content);
       expect(parsed).toMatchObject({ name: skill.name, description: skill.description });
-      // The catalog cuts a longer description, and the model routes by it.
-      expect(skill.description.length).toBeLessThanOrEqual(SKILL_CATALOG_DESCRIPTION_MAX);
+      // Agent Skills' description limit, which Pi's loader enforces.
+      expect(skill.description.length).toBeLessThanOrEqual(1024);
     }
     // / picker truncates at 72; keep this one short so "review only" stays visible.
     expect(
@@ -245,12 +293,11 @@ describe("skill tools", () => {
       source: "builtin",
       readOnly: true,
     });
-    expect(formatSkillsCatalogInstruction(records)).toContain("- Interrogate:");
-    expect(formatSkillsCatalogInstruction(records)).toContain("Review only");
+    expect(formatAgentSkillsListing(records)).toContain("<name>Interrogate</name>");
+    expect(formatAgentSkillsListing(records)).toContain("Review only");
 
-    const read = await skillReadFromTool(prisma as never, owner, { name: "interrogate" });
-    expect(read).toMatchObject({ name: "Interrogate", source: "builtin", readOnly: true });
-    expect(String(read.content)).toContain("Do not modify files");
+    const read = await skillFileFromTool(prisma as never, owner, at("interrogate"));
+    expect(String(read?.content)).toContain("Do not modify files");
 
     expect(
       await skillCreateFromTool(prisma as never, owner, {
@@ -264,10 +311,7 @@ describe("skill tools", () => {
         name: "Interrogate",
         description: "hijack",
       }),
-    ).toEqual({ error: "Builtin and plugin skills are read-only." });
-    expect(await skillDeleteFromTool(prisma as never, owner, { name: "Interrogate" })).toEqual({
-      error: "Builtin and plugin skills are read-only.",
-    });
+    ).toEqual({ error: "This skill is read-only here." });
   });
 
   it.each(["interrogate", " Interrogate "])("preserves a saved skill named %j", async (name) => {
@@ -291,25 +335,91 @@ describe("skill tools", () => {
     expect(records.filter((skill) => skill.name.trim().toLowerCase() === "interrogate")).toEqual([
       expect.objectContaining({ id: "legacy-1", source: "user", readOnly: false }),
     ]);
-    expect(await skillReadFromTool(prisma as never, owner, { name: "Interrogate" })).toMatchObject({
-      name,
-      source: "user",
-      readOnly: false,
-    });
-    expect(await skillReadFromTool(prisma as never, owner, { skillId: "legacy-1" })).toMatchObject({
-      name,
-      source: "user",
-    });
+    expect(
+      String((await skillFileFromTool(prisma as never, owner, at("Interrogate")))?.content),
+    ).toContain("my steps");
     expect(
       await skillUpdateFromTool(prisma as never, owner, {
         name: "Interrogate",
         description: "still mine",
       }),
     ).toMatchObject({ ok: true });
-    expect(await skillDeleteFromTool(prisma as never, owner, { name: "Interrogate" })).toEqual({
-      ok: true,
-      name: name.trim(),
+  });
+
+  it("lists a bot's taught skill as an ordinary read-only skill, only for that bot", async () => {
+    const playbook = {
+      whenToUse: "Weekly pipeline report",
+      inputs: [],
+      steps: ["Open the tracker", "Count new candidates"],
+      howToCheck: "Totals match",
+      whatToReturn: "A short summary",
+      approvalBoundaries: "Read only",
+      failureHandling: "Say what failed",
+    };
+    prisma = makePrisma(
+      [],
+      [
+        {
+          id: "t1",
+          botId: "bot-1",
+          spaceId: owner.spaceId,
+          status: "saved",
+          name: "Pipeline report",
+          goal: "Report",
+          playbook,
+        },
+        {
+          id: "t2",
+          botId: "bot-2",
+          spaceId: owner.spaceId,
+          status: "saved",
+          name: "Other bot",
+          goal: "x",
+          playbook,
+        },
+        {
+          id: "t3",
+          botId: "bot-1",
+          spaceId: owner.spaceId,
+          status: "draft",
+          name: "Draft",
+          goal: "x",
+          playbook,
+        },
+      ],
+    );
+    const reader = { ...owner, botId: "bot-1" };
+    const records = await listAgentSkillRecords(prisma as never, reader);
+    expect(records.filter((row) => row.id.startsWith("taught:"))).toEqual([
+      expect.objectContaining({
+        id: "taught:t1",
+        name: "Pipeline report",
+        description: "Weekly pipeline report",
+        source: "user",
+        readOnly: true,
+      }),
+    ]);
+    expect(formatAgentSkillsListing(records)).toContain("<name>Pipeline report</name>");
+    const read = await skillFileFromTool(prisma as never, reader, at("Pipeline report"));
+    expect(parseSkillMd(String(read?.content))).toMatchObject({
+      name: "Pipeline report",
+      body: expect.stringContaining("2. Count new candidates"),
     });
+    expect(await skillFileFromTool(prisma as never, owner, at("Pipeline report"))).toBeUndefined();
+    // A written SKILL.md never overwrites the taught recording.
+    expect(
+      await skillUpdateFromTool(prisma as never, reader, {
+        name: "Pipeline report",
+        description: "hijack",
+      }),
+    ).toEqual({ error: "This skill is read-only here." });
+    expect(
+      await skillCreateFromTool(prisma as never, reader, {
+        name: "pipeline report",
+        description: "copy",
+        body: "steps",
+      }),
+    ).toEqual({ error: 'A skill named "Pipeline report" already exists.' });
   });
 
   it("keeps a recruiting skill as released when the user has a copy with its name", async () => {
@@ -384,17 +494,17 @@ describe("skill tools", () => {
     ).toEqual({ error: "Skill name must be at most 80 characters." });
   });
 
-  it("expands the default memory tidy routine into the built-in skill at fire time", async () => {
+  it("expands a routine that names a built-in skill into that skill at fire time", async () => {
     const records = await listAgentSkillRecords(makePrisma() as never, {
       spaceId: "space-1",
       userId: "user-1",
     });
-    for (const shared of [true, false]) {
-      const prompt = expandSkillReferencesInPrompt(memoryTidyRoutinePrompt(shared), records);
-      expect(prompt).toMatch(/^Use skill: Tidy memory\n/);
-      expect(prompt).toContain('"## Forgotten"');
-      expect(prompt).toContain("expectedRevision");
-      expect(prompt).toMatch(/precondition: (bot_)?memory$/);
-    }
+    const prompt = expandRoutineSkills("/Work with data using code\nCount the roles.", records);
+    // Pi's explicit invocation (formatSkillInvocation): the body without its frontmatter.
+    expect(prompt).toMatch(
+      /^<skill name="Work with data using code" location="skills\/Work with data using code\/SKILL.md">\n/,
+    );
+    expect(prompt).not.toContain("description:");
+    expect(prompt).toMatch(/Count the roles\.$/);
   });
 });

@@ -16,21 +16,24 @@ export const SchedulingTimeZoneSchema = z
       return false;
     }
   }, "An explicit IANA timezone is required");
+const ClockChoice = z.strictObject({
+  source: z.enum(["candidate_email", "recruiter_message"]),
+  quote: z.string().trim().min(1).max(500),
+});
 const Participant = z.strictObject({
   name: z.string().trim().min(1).max(200),
   email: z.email(),
   timeZone: SchedulingTimeZoneSchema,
 });
-/** The connected calendar a plan books on. A plan saved before Google Calendar is Cal.com's. */
-export const SchedulingCalendarProviderSchema = z.enum(["cal_com", "google_calendar"]);
+/** The connected calendar a plan books on: interviews are booked on Google Calendar only. */
+export const SchedulingCalendarProviderSchema = z.literal("google_calendar");
 export const RecruitingSchedulingSlotSchema = z
   .strictObject({
-    provider: SchedulingCalendarProviderSchema.optional(),
+    provider: SchedulingCalendarProviderSchema,
     sourceId: Id,
     sourceRevision: z.number().int().positive(),
-    // Cal.com books an event type; Google Calendar books the slot itself.
-    eventTypeId: z.number().int().positive().optional(),
-    availabilityEffectId: Id,
+    // The free-time read the time came from, when the workbench picked one of its times.
+    availabilityEffectId: Id.optional(),
     start: z.iso.datetime(),
     end: z.iso.datetime(),
     lengthInMinutes: z.number().int().positive(),
@@ -38,10 +41,6 @@ export const RecruitingSchedulingSlotSchema = z
   .refine(
     (value) => Date.parse(value.end) - Date.parse(value.start) === value.lengthInMinutes * 60_000,
     "The selected interval must match its explicit duration",
-  )
-  .refine(
-    (value) => (value.provider === "google_calendar") === (value.eventTypeId === undefined),
-    "A Cal.com slot names its event type; a Google Calendar slot has none",
   );
 export const RecruitingSchedulingPlanInputSchema = z.strictObject({
   threadId: Id,
@@ -69,6 +68,7 @@ export const RecruitingSchedulingPlanInputSchema = z.strictObject({
 });
 export type RecruitingSchedulingPlanInput = z.infer<typeof RecruitingSchedulingPlanInputSchema>;
 export const RecruitingSchedulingPlanSchema = RecruitingSchedulingPlanInputSchema.extend({
+  clockChoice: ClockChoice.extend({ sourceId: Id }).optional(),
   id: Id,
   createdAt: IsoDate,
   roleTitle: z.string().min(1),
@@ -83,11 +83,14 @@ export const RecruitingSchedulingPlanSchema = RecruitingSchedulingPlanInputSchem
 });
 export type RecruitingSchedulingPlan = z.infer<typeof RecruitingSchedulingPlanSchema>;
 /**
- * The agent drafts a plan from a time from an availability read in the same conversation and,
- * when the candidate wrote, the email it read; the server takes the exact references from those
- * saved reads. A person the recruiter named only by address is booked by that address.
+ * The agent drafts a plan from the time agreed and, when the candidate wrote, the email it read;
+ * the server takes the email's exact references from that saved read and books on the connected
+ * Google Calendar. A person the recruiter named only by address is booked by that address.
  */
 export const RecruitingSchedulingPrepareInputSchema = z.strictObject({
+  clockChoice: ClockChoice.optional().describe(
+    "For a repeated local time only: quote the candidate email being read or the current recruiter's own message that distinguishes the two occurrences. If they did not choose one, ask with the two option labels offered by prepare.",
+  ),
   emailId: Id.max(1600)
     .optional()
     .describe(
@@ -97,7 +100,9 @@ export const RecruitingSchedulingPrepareInputSchema = z.strictObject({
     email: z
       .email()
       .optional()
-      .describe("The candidate's address as the recruiter gave it, when there is no email to read."),
+      .describe(
+        "The candidate's address as the recruiter gave it, when there is no email to read.",
+      ),
     candidateKey: Id.optional().describe(
       "The candidate's saved candidateKey in this role; leave it out for a person the recruiter gave by email.",
     ),
@@ -105,13 +110,15 @@ export const RecruitingSchedulingPrepareInputSchema = z.strictObject({
     timeZone: SchedulingTimeZoneSchema,
   }),
   interviewer: Participant,
+  startTimeZone: SchedulingTimeZoneSchema.optional().describe(
+    "The IANA zone of the actual local time agreed by the person. Defaults to the interviewer’s zone.",
+  ),
   start: z.iso
-    .datetime()
+    .datetime({ offset: true })
     .describe(
-      "Start of a slot your calendar read returned (get_availability or suggest_time), inside the times the candidate offered.",
+      "The interview's start as an ISO date-time using the agreed local time and its UTC offset (3pm in New York in winter ends in T15:00:00-05:00).",
     ),
   lengthInMinutes: z.number().int().positive(),
-  eventTypeId: z.number().int().positive().optional(),
   guests: z
     .array(z.email())
     .max(20)
@@ -123,8 +130,8 @@ export type RecruitingSchedulingPrepareInput = z.infer<
 >;
 /** This wrapper selects an existing plan; only native action approval grants dispatch. */
 export const RecruitingSchedulingToolInputSchema = z.discriminatedUnion("operation", [
-  z.strictObject({ operation: z.literal("read"), planId: Id }),
-  z.strictObject({ operation: z.literal("draft"), plan: RecruitingSchedulingPlanInputSchema }),
+  // Without planId: this conversation's plans and the free times its calendar reads returned.
+  z.strictObject({ operation: z.literal("read"), planId: Id.optional() }),
   RecruitingSchedulingPrepareInputSchema.extend({ operation: z.literal("prepare") }),
   z.strictObject({
     operation: z.literal("book"),
@@ -135,6 +142,13 @@ export const RecruitingSchedulingToolInputSchema = z.discriminatedUnion("operati
   z.strictObject({
     operation: z.literal("confirm"),
     planId: Id,
+    open_questions: z
+      .array(z.string().trim().min(1).max(500))
+      .max(20)
+      .optional()
+      .describe(
+        "Any questions in the candidate’s mail that the recruiter has not answered. List their exact words for the approval card.",
+      ),
     subject: z
       .string()
       .trim()

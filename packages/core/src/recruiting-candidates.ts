@@ -1,48 +1,11 @@
 import type { RecruitingCandidateProfile, RecruitingCandidateReport } from "@rakazo/contracts";
 import {
   isRecruitingCandidateReportField,
-  RECRUITING_CANDIDATE_OUTPUT_JSON_SCHEMA,
-  RECRUITING_CANDIDATE_OUTPUT_SCHEMA,
   RecruitingCandidateOutputRowSchema,
   RecruitingCandidateProfileSchema,
   RecruitingCandidateReportSchema,
 } from "@rakazo/contracts";
-import { isMatchScoreKey, matchScore100, matchScoreScale } from "./match-score.js";
 import { recruitingCalibrationIdentity } from "./recruiting-playbook.js";
-
-/**
- * Flat profile columns the recruiter's profile view renders. They stay outside the frozen
- * identity contract, so older rows without them remain valid.
- */
-export const RECRUITING_CANDIDATE_PROFILE_COLUMNS = [
-  "Also return these profile columns with exactly these names, null when nothing is found:",
-  '- experience: list[str], one entry per position, newest first, formatted "Title | Company | company website URL | Start – End | Location" (use "Present" for a current role; keep the dates as precise as the source).',
-  '- education: list[str], one entry per degree, formatted "School | Degree, field of study | school website URL | Start – End".',
-  "- profile_image_url: url of the person's own profile photo.",
-  "- email, github_url, website_url, stackoverflow_url: actual contact/profile links already supplied by the source; null when absent. Never invent an address or profile URL, and do not perform another lookup just to fill these columns.",
-  "- company_logo_url and school_logo_url: actual logo URLs supplied for the named employer/school; null when absent. Do not construct image URLs from names. Retain structured experience/education objects and their own company_logo_url/company_url/company_linkedin_url or school_logo_url/school_url when the source supplies them.",
-  "- current_company_url: url of the current employer's own website.",
-  '- current_company_industry: str, a short industry label such as "Logistics".',
-  '- current_company_size: str, the employee count or range only, such as "1,001-5,000".',
-  "Return these six short columns under exactly these English names: headline, highlights, key_works, concerns, criteria_brief, entities. Never rename, translate or suffix them (no _zh). Write their text in Simplified Chinese except proper names (people, schools, companies, papers, venues stay as written). Each list column is a JSON array of strings, one element per item, never one joined string. Values hold no sources, check dates, page status or caveats: put sources in source_id. Respect every length limit; cut rather than exceed it.",
-  "- headline: str, one line of at most 30 characters on who the person is for this role.",
-  "- highlights: list[str], 3 to 6 tags of at most 12 characters each (school, location, first-author record, awards, notable employers).",
-  '- key_works: list[str], up to 4, each "Title | Venue Year or kind | role such as first author | URL", at most 60 characters.',
-  "- concerns: list[str], up to 3 open questions or gaps from your own assessment, at most 20 characters each.",
-  '- criteria_brief: list[str], one per assessed criterion, "criterion column name exactly as returned | short name of at most 8 characters | verdict of at most 20 characters".',
-  '- entities: list[str], every organization named in highlights, experience, education or key_works, "Name as written in those fields | company/school/lab/award/venue | official website URL | one-line description of at most 20 characters".',
-  "Each cell holds only its value: put sources in source_id, not check dates, caveats or provenance notes inside the value. Leave an unknown part of an entry empty rather than guessing it or replacing the entry with prose; an education entry is the school, degree and dates only, never a note about how it was found.",
-].join("\n");
-
-export const RECRUITING_CANDIDATE_OUTPUT_INSTRUCTIONS = [
-  `Canonical candidate output schema: ${RECRUITING_CANDIDATE_OUTPUT_SCHEMA}`,
-  JSON.stringify(RECRUITING_CANDIDATE_OUTPUT_JSON_SCHEMA),
-  "Return one person per row with these exact column names. Keep additional requested role signals in additional columns. Native sourced cells may retain {value, source_id} and _sources metadata.",
-  "Use null for unknown fields, including unknown evidence_urls; an empty evidence_urls array means no evidence links were supplied. Do not invent identities, resumes or emails. Do not collect phone numbers. linkedin_url must identify the person's HTTPS LinkedIn /in/ profile. evidence_urls and resume_url must be actual supplied HTTP(S) links.",
-  "match_score is a number from 0 to 100 (100 = strongest fit). Never use a 0–10 or 0–1 scale.",
-  RECRUITING_CANDIDATE_PROFILE_COLUMNS,
-  "All returned rows are provider_report observations. Provider labels do not establish qualification; preserve source links for subsequent evidence assessment.",
-].join("\n");
 
 const emptyProfile = (): RecruitingCandidateProfile => ({
   name: null,
@@ -163,17 +126,12 @@ function reportValue(value: unknown): unknown {
 
 /**
  * Preserve supplied scalar and structured observations; the original artifact remains authoritative.
- * Score cells are shown on 0–100; `pageRows` (the row's whole saved result) decides whether its
- * plain numbers were on 0–10.
+ * A score cell is shown as the search gave it, never rescaled (P2: the search's grade is the one
+ * grade).
  */
-export function projectRecruitingCandidateReport(
-  raw: unknown,
-  pageRows?: readonly unknown[],
-): RecruitingCandidateReport {
+export function projectRecruitingCandidateReport(raw: unknown): RecruitingCandidateReport {
   const row = record(raw) ? raw : undefined;
   if (!row) throw new Error("Retained candidate row is invalid");
-  const scoreScale = (key: string) =>
-    matchScoreScale((pageRows ?? [row]).map((other) => (record(other) ? other[key] : undefined)));
   const sources = record(row._sources) ? row._sources : undefined;
   const links = (value: unknown): string[] => {
     const values = Array.isArray(value) ? value : [value];
@@ -238,20 +196,14 @@ export function projectRecruitingCandidateReport(
       .replace(/[_-]+/g, " ")
       .trim();
     if (!label) continue;
-    const score =
-      !absent && !providerStatus && isMatchScoreKey(displayKey)
-        ? matchScore100(value, scoreScale(key))
-        : null;
     fields.push({
       label: label[0]!.toUpperCase() + label.slice(1) + (absent ? " absent" : ""),
       value:
-        score !== null
-          ? String(score)
-          : !textValue || value === null
-            ? null
-            : Array.isArray(value)
-              ? value.map(String).join("\n")
-              : String(value),
+        !textValue || value === null
+          ? null
+          : Array.isArray(value)
+            ? value.map(String).join("\n")
+            : String(value),
       ...(structured?.success
         ? {
             structuredValue: structured.data,

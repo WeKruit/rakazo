@@ -6,7 +6,9 @@ import type { ReactNode } from "react";
 import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { ListPager } from "../../components/ListPager";
+import { createCoalescedRefresh } from "../../lib/coalesced-refresh";
 import { retryTransientRead } from "../../lib/read-retry";
+import { subscribeRecruitingChanges } from "../../lib/recruiting-changes";
 import { isAccountRecruitingView } from "../../lib/recruiting-read-view";
 import { rpc } from "../../lib/rpc";
 import { AccountInbox } from "./AccountInbox";
@@ -16,7 +18,6 @@ import { InterviewCalendar } from "./InterviewCalendar";
 import { RecruitingRoutines } from "./RecruitingRoutines";
 import { RetryNotice } from "./RetryNotice";
 import { formatDate, TabLoading } from "./shared";
-import { useGlobalRecruitingChanges } from "./useGlobalRecruitingChanges";
 
 const GMAIL_MCP_ENDPOINT = "https://gmailmcp.googleapis.com/mcp/v1";
 
@@ -123,7 +124,18 @@ export function AccountRecruitingView({
   const [loadingMore, setLoadingMore] = useState<string>();
   const [taskError, setTaskError] = useState(false);
   const [reload, setReload] = useState(0);
-  useGlobalRecruitingChanges(groups, groupId, () => setReload((value) => value + 1));
+  // Every recruiting row written for this account announces itself on the account stream, so an
+  // open page re-reads whoever wrote it (mail sent at night, a search a role ran).
+  useEffect(() => {
+    const queue = createCoalescedRefresh(() => setReload((value) => value + 1), {
+      windowMs: 1_000,
+    });
+    const stop = subscribeRecruitingChanges(() => queue.request());
+    return () => {
+      stop();
+      queue.dispose();
+    };
+  }, []);
   const pageKey = JSON.stringify([
     accountKey,
     view,
@@ -928,9 +940,7 @@ export function AccountRecruitingView({
                     <ul className="space-y-2">
                       {item.feedback?.feedback.map((feedback) => (
                         <li key={feedback.id} className="whitespace-pre-wrap text-sm">
-                          {"summary" in feedback.feedback
-                            ? feedback.feedback.summary
-                            : feedback.feedback.intent.quote}
+                          {feedback.feedback.summary}
                         </li>
                       ))}
                     </ul>

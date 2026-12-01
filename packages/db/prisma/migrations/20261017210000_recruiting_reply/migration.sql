@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 CREATE TABLE "recruiting_replies" (
   "effectId" TEXT NOT NULL,
   "roleRevisionId" TEXT NOT NULL,

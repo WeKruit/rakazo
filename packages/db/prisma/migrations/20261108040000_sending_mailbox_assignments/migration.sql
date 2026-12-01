@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 CREATE TABLE "sending_mailbox_assignments" (
     "email" TEXT NOT NULL,
     "userId" TEXT NOT NULL,

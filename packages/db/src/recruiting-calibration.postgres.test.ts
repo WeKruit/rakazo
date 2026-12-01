@@ -1,8 +1,10 @@
+import { readFile } from "node:fs/promises";
 import type { Actor } from "@rakazo/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { PrismaClient } from "./client.js";
 import { createDb } from "./client.js";
 import * as recruiting from "./index.js";
+import { createThreadMessageInTransaction } from "./messages.js";
 
 const databaseUrl = process.env.DATABASE_URL;
 const describePostgres =
@@ -21,25 +23,20 @@ describePostgres("calibration rounds (PostgreSQL)", () => {
   let roleId: string;
   let artifactId: string;
   let pageCount = 0;
-  let messageSeq = 0;
-  const lease = { leaseOwner: "calibration-worker", leaseFence: 1 };
 
   async function liveRun(text: string) {
-    const message = await prisma.message.create({
-      data: {
+    const message = await prisma.$transaction((tx) =>
+      createThreadMessageInTransaction(tx, {
         threadId,
-        seq: ++messageSeq,
         role: "user",
         blocks: [{ kind: "text", text }],
-      },
-    });
+      }),
+    );
     await prisma.run.update({
       where: { id: runId },
       data: {
         status: "running",
         sourceMessageId: message.id,
-        leaseExpiresAt: new Date(Date.now() + 60_000),
-        ...lease,
       },
     });
     return message.id;
@@ -87,7 +84,7 @@ describePostgres("calibration rounds (PostgreSQL)", () => {
     });
   }
 
-  async function recordRound(candidateKeys: string[]) {
+  async function recordRound(candidateKeys: string[], refusePublication = false) {
     await liveRun("继续");
     const request = {
       operation: "calibration_round" as const,
@@ -107,8 +104,34 @@ describePostgres("calibration rounds (PostgreSQL)", () => {
     return recruiting.saveRecruitingCalibrationRound(
       prisma,
       actor,
-      { runId, ...lease, effectId: effect.id, effectRequest: request },
+      { runId, effectId: effect.id, effectRequest: request },
       request,
+      async (tx, recorded) => {
+        if (refusePublication) throw new Error("public message insert failed");
+        const message = await createThreadMessageInTransaction(tx, {
+          threadId,
+          runId,
+          botId,
+          role: "bot",
+          clientNonce: `recruiting-round-list:${effect.id}`,
+          blocks: [
+            {
+              kind: "text",
+              text: recorded.candidateKeys.join(", "),
+              recruitingRoundList: { roundId: effect.id },
+            },
+          ],
+        });
+        return {
+          counted: candidateKeys.length,
+          shownToRecruiter: {
+            messageId: message.id,
+            threadId,
+            roleId: recorded.roleId,
+            listed: candidateKeys.length,
+          },
+        };
+      },
     );
   }
 
@@ -132,12 +155,13 @@ describePostgres("calibration rounds (PostgreSQL)", () => {
     botId = (await prisma.bot.create({ data: { spaceId, userId, name: "Sourcer", color: "blue" } }))
       .id;
     threadId = (await prisma.thread.create({ data: { spaceId, userId, botId } })).id;
-    const message = await prisma.message.create({
-      data: { threadId, seq: 0, role: "user", blocks: [{ kind: "text", text: "Hire a manager" }] },
-    });
-    const task = await prisma.task.create({
-      data: { spaceId, userId, botId, threadId, prompt: "Synthetic", status: "running" },
-    });
+    const message = await prisma.$transaction((tx) =>
+      createThreadMessageInTransaction(tx, {
+        threadId,
+        role: "user",
+        blocks: [{ kind: "text", text: "Hire a manager" }],
+      }),
+    );
     runId = (
       await prisma.run.create({
         data: {
@@ -145,7 +169,6 @@ describePostgres("calibration rounds (PostgreSQL)", () => {
           userId,
           botId,
           threadId,
-          taskId: task.id,
           status: "running",
           trigger: "user",
           sourceMessageId: message.id,
@@ -290,7 +313,13 @@ describePostgres("calibration rounds (PostgreSQL)", () => {
     await prisma.message.create({
       data: {
         threadId,
-        seq: ++messageSeq,
+        seq:
+          (
+            await prisma.thread.update({
+              where: { id: threadId },
+              data: { nextMessageSeq: { increment: 1 } },
+            })
+          ).nextMessageSeq - 1,
         role: "user",
         createdAt: minute(4),
         blocks: [
@@ -308,6 +337,16 @@ describePostgres("calibration rounds (PostgreSQL)", () => {
         ],
       },
     });
+    // Verdicts saved before they lived on the person are carried over by the migration.
+    const migration = await readFile(
+      new URL(
+        "../prisma/migrations/20261129200000_person_verdict_and_first_grade/migration.sql",
+        import.meta.url,
+      ),
+      "utf8",
+    );
+    for (const statement of migration.split(/;\n/))
+      if (statement.replace(/--.*$/gm, "").trim()) await prisma.$executeRawUnsafe(statement);
     const quality = await recruiting.readRecruitingSearchQuality(prisma, actor, { roleId });
     expect(quality.rounds[0]).toEqual({
       round: 1,
@@ -378,6 +417,25 @@ describePostgres("calibration rounds (PostgreSQL)", () => {
       ]),
     );
     expect(patterns.allRoles).toEqual(patterns.role);
+    // A later word on a person replaces the one stored on them.
+    await recruiting.recordRecruitingVerdict(prisma, actor, {
+      roleId,
+      candidateKeys: ["first-1"],
+      fit: "good_example",
+      messageId: null,
+    });
+    expect(
+      await recruiting.readRecruiterVerdicts(prisma, actor, { roleId, candidateKeys: ["first-1"] }),
+    ).toEqual(new Map([["first-1", "good_example"]]));
+    // Another account's call changes nothing.
+    await recruiting.recordRecruitingVerdict(
+      prisma,
+      { ...actor, userId: `someone-else-${suffix}` },
+      { roleId, candidateKeys: ["first-1"], fit: "not_fit", messageId: null },
+    );
+    expect(
+      await recruiting.readRecruiterVerdicts(prisma, actor, { roleId, candidateKeys: ["first-1"] }),
+    ).toEqual(new Map([["first-1", "good_example"]]));
     await expect(
       recruiting.readRecruitingSearchQuality(
         prisma,
@@ -385,5 +443,23 @@ describePostgres("calibration rounds (PostgreSQL)", () => {
         { roleId },
       ),
     ).rejects.toThrow(recruiting.IsolationError);
+  });
+  it("rolls back the round if its public message fails and refuses overlapping published rounds", async () => {
+    const candidates = keys("publication");
+    await savePage(candidates);
+    await expect(recordRound(candidates, true)).rejects.toThrow("public message insert failed");
+    expect(
+      await prisma.recruitingCalibrationRound.count({
+        where: { roleId, candidateKeys: { hasSome: candidates } },
+      }),
+    ).toBe(0);
+    const receipt = await recordRound(candidates);
+    expect(receipt).toMatchObject({ roleId, shownToRecruiter: { threadId, roleId, listed: 10 } });
+    await expect(recordRound(candidates)).rejects.toThrow("already published");
+    expect(
+      await prisma.recruitingCalibrationRound.count({
+        where: { roleId, candidateKeys: { hasSome: candidates } },
+      }),
+    ).toBe(1);
   });
 });

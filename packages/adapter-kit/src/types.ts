@@ -3,7 +3,6 @@ import type {
   CacheCapabilities as ConnectionCacheCapabilities,
   ConnectionCatalogItem,
   RecruitingCorrespondence,
-  RecruitingPreferenceFeedbackInput,
   SandboxKind,
   UsageRecordedPayload,
 } from "@rakazo/contracts";
@@ -19,8 +18,12 @@ export interface AdapterContext {
   homeLifecycleClaim?: { computerId: string; providerRef: string | null; updatedAt: Date };
   /** Trusted: the run is in the account-wide conversation above the role teams. */
   accountWideConversation?: boolean;
+  /** The reconciler reads the verified account conversation before a candidate has woken an agent. */
+  mailboxCheckinThreadId?: string;
   /** Trusted in-process scheduling confirmation binding; never a provider argument. */
   schedulingConfirmationEffectId?: string;
+  /** Reviewed queue content; checked inside the same campaign lock as edits and dispatch. */
+  sendNowRevision?: string;
   /** Trusted native approval for creating/selecting a sending identity; never an RPC/tool argument. */
   senderConfirmationEffectId?: string;
   /** Opaque fence for releasing a graphical screen without tearing down its replacement. */
@@ -256,6 +259,8 @@ export interface ConnectorTool {
   readOnly?: boolean;
   /** In-process routing metadata. It is never exposed to the model. */
   route?: ConnectorRoute;
+  /** Offered once found with the tool search, then called by its own name. */
+  deferred?: boolean;
 }
 
 export interface ConnectorRoute {
@@ -263,7 +268,7 @@ export interface ConnectorRoute {
   toolName: string;
   resourceId?: string;
   resourceRevision?: string | number;
-  /** Source label for lazy catalog name indexes. Never exposed as a model schema field. */
+  /** Source label the tool search groups names by. Never exposed as a model schema field. */
   catalogGroup?: string;
 }
 
@@ -358,11 +363,6 @@ export interface MemoryCommitRequest {
   expectedRevision: number;
   sourceRunId?: string;
   sourceThreadId?: string;
-  /** Trusted recruiting tool provenance; identities still come from AdapterContext and the live run. */
-  recruiting?: {
-    sourceMessageId: string | null;
-    feedback: RecruitingPreferenceFeedbackInput;
-  };
 }
 
 export interface MemoryRevision {
@@ -388,65 +388,6 @@ export interface MemoryCapabilities {
   markdownPortable: boolean;
 }
 
-export type DurableMemoryScope = "isolated" | "shared";
-
-export interface SemanticMemoryCapabilities {
-  recall: true;
-  save: true;
-  purgeHistory: true;
-  sharedScope: true;
-}
-
-export interface SemanticMemoryResult {
-  memory: string;
-  score: number;
-  updatedAt?: string;
-  /** Stable provider id when the backend supports citation / forget. */
-  id?: string;
-  /** Attribution string preserved from the memory backend. */
-  provenance?: string;
-  /** Provider entity/namespace the fact was recalled from, when scoped. */
-  entity?: string;
-}
-
-export interface SemanticMemoryForgetRequest {
-  id: string;
-  reason?: string;
-  /** Entity/namespace from a prior recall citation, when the backend scopes deletes. */
-  entity?: string;
-}
-
-export type SemanticMemoryResponse<T = void> =
-  | { ok: true; value: T }
-  | { ok: false; error: string };
-
-export interface SemanticMemoryRecallRequest {
-  query: string;
-  scope: DurableMemoryScope;
-  botId: string;
-  /** Omit until a thread has compacted history; the provider can then skip that namespace. */
-  historyGeneration?: number;
-  limit: number;
-}
-
-export interface SemanticMemorySaveRequest {
-  content: string;
-  scope: DurableMemoryScope;
-  botId: string;
-  source: { kind: "durable" } | { kind: "history"; generation: number };
-}
-
-export interface SemanticMemoryPurgeHistoryRequest {
-  botId: string;
-  generations: number[];
-}
-
-export type SemanticMemoryForgetResponse = SemanticMemoryResponse<{
-  id: string;
-  expired: boolean;
-  reason: string | null;
-}>;
-
 export interface AgentInputImage {
   name: string;
   mimeType: "image/jpeg" | "image/png" | "image/webp" | "image/gif";
@@ -460,8 +401,6 @@ export interface AgentSteeringMessage {
   /** Persisted history text before attachment paths are appended. */
   historyText?: string;
   images?: AgentInputImage[];
-  /** Interject: abort the live model stream and inject now instead of at the next turn boundary. */
-  interrupt?: true;
 }
 
 /** Adapter-supplied cache policy metadata; absent fields mean unknown. */
@@ -471,9 +410,6 @@ export interface AgentRunModel {
   cacheCapabilities?: CacheCapabilities;
   provider: string;
   id: string;
-  /** Per-turn routing outcome, for stream timing logs only. */
-  routed?: "fast" | "configured";
-  routeReason?: string;
   apiKey?: string;
   /** Cloudflare account id stored with a gateway BYOK credential. */
   accountId?: string;
@@ -562,11 +498,6 @@ export interface AgentRunRequest {
   allowSilentEmpty?: boolean;
   /** Contextual fallback when a non-silent run produces no written response. */
   emptyResponseText?: string;
-  /**
-   * True while the run's consequential work has no visible report yet. The runtime then asks for
-   * one before ending and, if the model still writes none, ends empty for the host to report.
-   */
-  reportOwed?: () => boolean;
   executeTool?: (
     name: string,
     args: Record<string, unknown>,
@@ -574,15 +505,6 @@ export interface AgentRunRequest {
     route?: ConnectorRoute,
     observer?: AgentToolExecutionObserver,
   ) => Promise<unknown>;
-  /** Move a slow executing tool's native run out of the person's conversation lane. */
-  onSlowTool?: (tool: { name: string; executionId: string; durationMs: number }) => Promise<void>;
-  /**
-   * Awaited before a question card pauses the run, so work the run started finishes first.
-   * Returns the user's earlier answer when the conversation already answered this question;
-   * the run then continues with it instead of asking again. `{ instead }` returns that text to
-   * the model in place of the card, for a question the run may not ask yet.
-   */
-  beforeAsk?: (question: string) => Promise<string | { instead: string } | undefined>;
   /** The arguments of a tool call parsed so far while the model is still writing them. */
   onToolCallDelta?: (call: { id: string; name: string; args: Record<string, unknown> }) => void;
   /** Called after a tool returns; implementations must not persist raw result contents. */
@@ -597,7 +519,6 @@ export interface AgentRunRequest {
     text: string;
   }) => Promise<{ artifactId: string; length: number } | undefined>;
   /** Atomically claim durable user steering at the runtime's next safe turn boundary. */
-  claimSteering?: (seenIds: string[]) => Promise<AgentSteeringMessage[]>;
   /**
    * One short notice of memory, skills or tools changed since the run started, claimed at the
    * next turn boundary. The run's instructions stay as they were, keeping the cached prefix.
@@ -708,15 +629,6 @@ export type AgentRuntimeEvent =
       agentId?: string;
     } & AgentUsage)
   | { type: "checkpoint"; blob: string }
-  | {
-      type: "subagent";
-      agentId: string;
-      name: string;
-      task: string;
-      status: "running" | "completed" | "failed";
-      progress?: string;
-      result?: string;
-    }
   | { type: "done"; text?: string; failed?: true };
 
 export interface AgentRuntimeCapabilities {
@@ -783,13 +695,11 @@ export interface RecruitingInboxObservation {
 }
 
 export interface BackgroundJobPayloads {
-  "run.continue": { runId: string };
   "routine.wakeup": { routineId: string; scheduledFor: string };
   "computer.sleep": { computerId: string };
   "computer.update": { updateId: string };
   "computer.control-expire": { computerId: string; leaseId: string };
   "skill.teaching-expire": { skillId: string };
-  "history.compact": { threadId: string; sourceRunId?: string };
   "messaging.deliver": { runId?: string };
   /** Reconcile durable remote-agent intent; scope is loaded from the database. */
   "cloud_agent.poll": { agentId: string };
@@ -797,6 +707,14 @@ export interface BackgroundJobPayloads {
   "recruiting_checkin.start": { threadId: string };
   /** Bring a people-search agent run that outlived its turn back to the agent that started it. */
   "recruiting_agent_run.wait": { threadId: string; botId: string; agentRunId: string };
+  /** Tell a conversation once when the sending mailbox a send waited on becomes active. */
+  "sending_mailbox.wait": {
+    threadId: string;
+    botId: string;
+    serverId: string;
+    email: string;
+    since: string;
+  };
   /** Project facts from one newly saved candidate page; authorization is re-read by the worker. */
   "recruiting_profile.project": { pageEffectId: string };
   /** Normalize a canonical native mailbox receipt without blocking its caller. */
@@ -809,6 +727,10 @@ export interface BackgroundJobPayloads {
   "poll.close": { messageId: string; pollId: string };
   /** List a bot's tools ahead of its first run; scope is loaded from the database. */
   "discovery.warm": { botId: string };
+  /** Own one agent's conversation session and hand its inputs to its Pi lane. */
+  "session.drive": { sessionId: string };
+  /** One-time upgrade: turn work still live on the run harness into session inputs. */
+  "session.cutover": Record<string, never>;
 }
 
 export type BackgroundJobName = keyof BackgroundJobPayloads;
@@ -821,19 +743,24 @@ export type BackgroundJob = {
     replaceKey?: string;
     /**
      * Leave an existing job with `replaceKey` alone while it still has attempts
-     * left, including one waiting out backoff. An exhausted or missing job is
-     * replaced. Omit to replace, which is what an explicit continue does.
+     * left, including one waiting out backoff. A started, exhausted or missing
+     * job is replaced. Every "make sure this job exists" request sets it; omit it
+     * when the request carries something new, such as a changed schedule.
      */
     keepExisting?: boolean;
     /** Cap retried executions; omit to use the job queue's default. */
     maxAttempts?: number;
-    /** Jobs with the same serial key run one at a time, never side by side. */
-    serialKey?: string;
+    /** Graphile named queue: the jobs of one queue run one at a time, so a queue bounds them. */
+    queue?: string;
   };
 }[BackgroundJobName];
 
+/** `signal` is the queue's shutdown signal: it aborts when the job should exit early. */
 export type BackgroundJobHandlers = {
-  [Name in BackgroundJobName]: (payload: BackgroundJobPayloads[Name]) => Promise<void>;
+  [Name in BackgroundJobName]: (
+    payload: BackgroundJobPayloads[Name],
+    signal: AbortSignal,
+  ) => Promise<void>;
 };
 
 export interface SecretRecord {
@@ -1144,41 +1071,6 @@ export interface CloudAgentReplyRequest {
   prompt: string;
   images?: CloudAgentImage[];
   signal?: AbortSignal;
-}
-
-/**
- * Optional auto-allow check for a consequential tool call. Core still runs when
- * no hosted verifier is configured; the LLM judge is the default adapter.
- */
-export interface AutoReviewCapabilities {
-  /** True when the adapter never leaves the process (tests / Playwright). */
-  offline?: boolean;
-  /** True when a hosted vendor key is not required. */
-  keyless?: boolean;
-}
-
-export type AutoReviewDecision = "pass" | "ask" | "error";
-
-export interface AutoReviewMatchingRule {
-  effect: string;
-  matchKind: string;
-  matchValue: string;
-}
-
-export interface AutoReviewRequest {
-  toolName: string;
-  connectorKind: string;
-  /** Caller must already redact secrets and sensitive keys. */
-  args: Record<string, unknown>;
-  userTask: string;
-  botDescription: string;
-  matchingRules: AutoReviewMatchingRule[];
-}
-
-export interface AutoReviewResult {
-  decision: AutoReviewDecision;
-  reason?: string;
-  model: string;
 }
 
 /** Provider-neutral subscription state. Vendor-specific states map onto these. */

@@ -26,7 +26,6 @@ import type { ReactNode } from "react";
 import { useId, useState } from "react";
 import { connectMcpOauth } from "../lib/mcp-connect";
 import { errorText } from "../lib/user-error";
-import { AskDeadline } from "./AskDeadline";
 import { SuccessPop } from "./ai/primitives";
 import { InactiveAsk } from "./InactiveAsk";
 import { MailReplyAskContent } from "./MailReplyAskContent";
@@ -67,6 +66,9 @@ function approvalActionLabel(
   if (id === "allow" && fallback === "Create address") return t`Create address`;
   if (id === "allow" && fallback === "Use this address") return t`Use this address`;
   if (id === "deny" && fallback === "Change the address") return t`Change the address`;
+  if (id === "allow" && fallback === "Open role")
+    return t({ message: "Open role", context: "opens a new role" });
+  if (id === "deny" && fallback === "Not now") return t`Not now`;
   if (outcome === "created") return t`Create space`;
   if (outcome === "cancelled") return t`Cancel`;
   if (id === "allow" && fallback === "Allow once") return t`Allow once`;
@@ -114,14 +116,12 @@ function secretFieldLabel(purpose: AskBlock["purpose"]): string {
 export function AskCard({
   block,
   canAnswer,
-  expiresAt,
   onAnswer,
   panel,
   suggestion,
 }: {
   block: AskBlock;
   canAnswer: boolean;
-  expiresAt?: string | null;
   onAnswer: (text: AskAnswer, username?: string) => Promise<void>;
   /** Inputs the question needs beyond its choices (such as votes on people); they answer the card. */
   panel?: ReactNode;
@@ -142,7 +142,6 @@ export function AskCard({
     <QuestionAskCard
       block={block}
       canAnswer={canAnswer}
-      expiresAt={expiresAt}
       onAnswer={onAnswer}
       panel={canAnswer && block.status !== "answered" ? panel : undefined}
       suggestion={suggestion}
@@ -272,14 +271,12 @@ function ConnectionAskCard({
 function QuestionAskCard({
   block,
   canAnswer,
-  expiresAt,
   onAnswer,
   panel,
   suggestion,
 }: {
   block: AskBlock;
   canAnswer: boolean;
-  expiresAt?: string | null;
   onAnswer: (text: AskAnswer, username?: string) => Promise<void>;
   panel?: ReactNode;
   suggestion?: string;
@@ -363,12 +360,7 @@ function QuestionAskCard({
       className="min-w-0 w-full max-w-2xl rounded-2xl border border-border bg-card px-5 py-4"
     >
       {block.mailReply ? (
-        <MailReplyAskContent
-          reply={block.mailReply}
-          canAnswer={canAnswer}
-          expiresAt={expiresAt}
-          onAnswer={onAnswer}
-        />
+        <MailReplyAskContent reply={block.mailReply} canAnswer={canAnswer} onAnswer={onAnswer} />
       ) : (
         <>
           <div className="text-base leading-relaxed text-foreground">
@@ -376,13 +368,6 @@ function QuestionAskCard({
               {block.approvalEffectId ? approvalTitle(block.text) : block.text}
             </ChatMarkdown>
           </div>
-          {canAnswer && block.status === "expired" ? (
-            <p role="status" className="mt-2 text-[13.5px] font-medium text-warning">
-              <Trans>We can't continue without your answer.</Trans>
-            </p>
-          ) : canAnswer && block.status !== "answered" && expiresAt ? (
-            <AskDeadline expiresAt={expiresAt} />
-          ) : null}
           {secretInput && block.credential ? (
             <div
               data-testid="secret-ask-destination"

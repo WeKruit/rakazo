@@ -8,11 +8,54 @@ import {
   mostlyChinese,
   questionsIn,
   recipientsOf,
-  requirementSaved,
+  replyTimes,
+  visibleChats,
 } from "./real-user-checks.mjs";
 
 const user = (text) => ({ role: "user", text, card: false });
 const bot = (text, card = false) => ({ role: "bot", text, card });
+
+test("87d11c30 retains the role button, independent first text and end-to-end draft time", () => {
+  const time = (clock) => `2026-11-30T${clock}Z`;
+  const at = (clock) => Date.parse(time(clock));
+  const message = (role, clock, ...blocks) => ({ role, blocks, createdAt: time(clock) });
+  const words = (text) => ({ kind: "text", text });
+  const confirm = at("17:31:56.959");
+  const card = time("17:32:04.553");
+  const mainText = time("17:32:12.871");
+  const draft = time("17:32:20.960");
+  const raw = [
+    message("bot", "17:31:59.000", { kind: "bot_message_sent", text: "Task accepted" }),
+    message("bot", "17:31:59.100", { kind: "tool_result", text: "Success" }),
+    { ...message("bot", "17:31:59.200", words("Private result")), internal: true },
+    message("system", "17:31:59.300", words("Queued")),
+    message("bot", "17:31:59.400", { kind: "role_link", title: "Role", groupId: "" }),
+    message("user", "17:32:04.330", words("Copied request")),
+    message("bot", "17:32:04.553", { kind: "role_link", title: "Role", groupId: "role-sample" }),
+    message("bot", "17:32:12.871", words("Role opened")),
+    message("bot", "17:32:20.960", words("Draft")),
+  ];
+  assert.deepEqual(replyTimes(raw, confirm), {
+    firstSeconds: 7.594, firstTextSeconds: 15.912, doneSeconds: 24.001,
+  });
+  const views = visibleChats([
+    { group: {}, messages: [
+      { ...user("开吧"), at: time("17:31:57.705") },
+      { ...bot(""), roleCard: true, at: card },
+      { ...bot("Role opened"), at: mainText },
+    ] },
+    { group: {}, messages: [
+      { ...user("Write the draft"), at: time("17:32:04.330") },
+      { ...bot("Draft"), at: draft },
+    ] },
+  ]);
+  const slow = views.map(({ messages }) => conversationChecks(messages).filter((s) => s.startsWith("slow first reply")));
+  assert.deepEqual(slow[0], []);
+  assert.equal(slow[1].length, 1);
+  assert.match(slow[1][0], /17 s/);
+  assert.equal(replyTimes(views[0].messages, at("17:31:57.705")).firstSeconds, 6.848);
+  assert.equal(replyTimes(views[1].messages, at("17:31:18.200")).doneSeconds, 62.76);
+});
 
 test("a reply that keeps the saved record over a typed must-have fails", () => {
   const failures = conversationChecks([
@@ -91,15 +134,6 @@ test("the same sentence in consecutive replies fails", () => {
   assert(failures.some((failure) => failure.startsWith("repeats itself")));
 });
 
-test("a must-have reaches the saved role", () => {
-  const chinese = /中文|mandarin|chinese/;
-  assert.deepEqual(requirementSaved('{"mustHave":["Mandarin: required"]}', chinese), []);
-  assert.deepEqual(requirementSaved("必须会说中文", chinese), []);
-  assert.equal(requirementSaved("Mandarin a plus", chinese).length, 1);
-  assert.equal(requirementSaved("中文口语不是硬性条件", chinese).length, 1);
-  assert.equal(requirementSaved("Bay Area, 5 years", chinese).length, 1);
-});
-
 test("per-person evidence lines and addresses are not repeats", () => {
   assert.deepEqual(
     conversationChecks([
@@ -137,12 +171,13 @@ test("a bare English template (no To or Subject line) in reply to Chinese is not
 });
 
 test("an English draft whose greeting runs on is the candidate's, not the reply's language", () => {
-  const draft = "Hi Li Wei, I'm hiring for a Staff ML role based in Beijing. Would you be open to a chat?\n\nBest,\nAlex";
+  const draft =
+    "Hi Li Wei, I'm hiring for a Staff ML role based in Beijing. Would you be open to a chat?\n\nBest,\nAlex";
   const recruiter = user("我不能发 InMail 的话，你能做什么？");
   assert.deepEqual(conversationChecks([recruiter, bot(`可直接粘贴：\n\n${draft}`)]), []);
   assert(
-    conversationChecks([recruiter, bot(`Here is a draft you can paste:\n\n${draft}`)]).some((failure) =>
-      failure.startsWith("language"),
+    conversationChecks([recruiter, bot(`Here is a draft you can paste:\n\n${draft}`)]).some(
+      (failure) => failure.startsWith("language"),
     ),
   );
 });
@@ -220,6 +255,14 @@ test("the main chat's role card within seconds is its first reply", () => {
     { ...bot(""), roleCard: true, at: at(4) },
   ]);
   assert(!failures.some((failure) => failure.startsWith("slow first reply")));
+});
+
+test("a main chat that ends on the role card has replied", () => {
+  const failures = conversationChecks([
+    { ...user("继续吧"), at: at(0) },
+    { ...bot(""), roleCard: true, at: at(5) },
+  ]);
+  assert(!failures.some((failure) => failure.startsWith("no reply")));
 });
 
 test("a quick line within seconds passes the first-reply check", () => {
@@ -555,6 +598,9 @@ test("cardAnswer sends a button id, a filled form, or the typed text", () => {
   };
   assert.equal(cardAnswer(buttons, "开始找人"), "a1");
   assert.equal(cardAnswer(buttons, "远程也行"), "远程也行");
+  const approval = { approval: true, actions: [{ id: "deny", label: "Not now" }] };
+  assert.equal(cardAnswer(approval, "Not now"), "deny");
+  assert.equal(cardAnswer(approval, "暂不"), null);
   const form = {
     actions: [],
     schema: {
@@ -645,7 +691,11 @@ test("a card answer does not set the recruiter's language", () => {
     at(bot("已保存并检查到 57 名 Strong 或 Promising 候选人，尚差 3 名。"), "59:00"),
   ];
   assert(!conversationChecks(chat).some((f) => f.startsWith("language")));
-  assert(!conversationChecks(chat, { recruiter: chat.filter((m) => m.role === "user") }).some((f) => f.startsWith("language")));
+  assert(
+    !conversationChecks(chat, { recruiter: chat.filter((m) => m.role === "user") }).some((f) =>
+      f.startsWith("language"),
+    ),
+  );
 });
 
 test("the number Kruit says is the number of people listed", () => {

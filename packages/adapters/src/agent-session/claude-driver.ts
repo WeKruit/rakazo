@@ -1,0 +1,1601 @@
+import { AsyncResource } from "node:async_hooks";
+import { spawn } from "node:child_process";
+import { randomUUID, type UUID } from "node:crypto";
+import { mkdirSync, symlinkSync } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
+import { join } from "node:path";
+import {
+  type EffortLevel,
+  listSubagents,
+  type ModelUsage,
+  query,
+  type SDKUserMessage,
+  type StopHookInput,
+} from "@anthropic-ai/claude-agent-sdk";
+import {
+  RECRUITING_DEFAULT_BOTS,
+  RUN_COST_LIMIT_USD,
+  RUN_WALL_CLOCK_LIMIT_MS,
+  type RunBudgetLimit,
+  redactSecrets,
+} from "@rakazo/core";
+import {
+  acquireSessionLease,
+  type ConversationSessionKey,
+  markSessionInputDelivered,
+  type Prisma,
+  pendingSessionInputs,
+  recordTypedCardAnswers,
+  releaseSessionLease,
+  renewSessionLease,
+  sessionTopic,
+} from "@rakazo/db";
+import { getLogger } from "@rakazo/logging";
+import { closeUnusedCardConfirmations, offerCardConfirmation } from "../send-confirmation.js";
+import {
+  foldedSupervisorPrompts,
+  type NativePeerReceipt,
+  peerBodyHash,
+  publishedPeerAnswer,
+  recordSupervisorInput,
+} from "./claude-peer-inbox.js";
+import { openClaudePeer } from "./claude-peers.js";
+import { settledSpecialistResults } from "./claude-specialist-results.js";
+import { writeClaudeSkills } from "./claude-skills.js";
+import {
+  type ClaudeCardAnswer,
+  type ClaudeToolRun,
+  createClaudeToolServer,
+  listenClaudeTools,
+  specialistReadAccess,
+} from "./claude-tool-server.js";
+import { claudeTranscript } from "./claude-transcript.js";
+import { prismaCatchupSource, roomCatchup } from "./room-catchup.js";
+import { createRunProjection, publishMessage, recordRunUsage } from "./run-projection.js";
+import {
+  cancelUnavailableApproval,
+  endStoppedSessionRun,
+  NO_LONGER_AVAILABLE,
+  runApprovedCall,
+  runInputOf,
+  type SessionDriverDeps,
+} from "./session-driver.js";
+import {
+  inputMessage,
+  SESSION_HOST_TIMING,
+  type SessionHostOutcome,
+  type SessionInputRow,
+} from "./session-host.js";
+import {
+  loadSessionConfig,
+  RECRUITING_CLAUDE_MODEL,
+  recruitingClaudeEffort,
+} from "./session-load.js";
+import { isUniqueViolation } from "./tools/builtin/define.js";
+
+const STATE = "claude-agent-sdk";
+type Source = {
+  messageId: string;
+  originalRequestId?: string | null;
+  words?: string;
+};
+type Input = SessionInputRow & {
+  payload: {
+    runId?: string;
+    text?: string;
+    originalRequestId?: string;
+    answeredCardId?: string;
+    nativePeer?: NativePeerReceipt;
+  } & ClaudeCardAnswer;
+};
+type Run = {
+  id: string;
+  stopKind?: RunBudgetLimit;
+  input?: Input;
+  source?: Source;
+  answer?: ClaudeCardAnswer;
+};
+type PeerRequest = {
+  replyAddress: string;
+  sourceMessageId?: string;
+  request?: string;
+};
+type PeerReturn = PeerRequest & {
+  runId: string;
+  following?: PeerRequest;
+  callId?: string;
+  outgoingHash?: string;
+  receipt?: string;
+};
+
+function nativeMessageReceipt(result: unknown): string | undefined {
+  if (!result || typeof result !== "object") return;
+  const receipt = result as { success?: unknown; msg_id?: unknown };
+  if (receipt.success === true && typeof receipt.msg_id === "string" && receipt.msg_id)
+    return receipt.msg_id;
+}
+
+type Peer = Awaited<ReturnType<typeof openClaudePeer>>;
+
+function modelEnvironment(peer: Peer) {
+  const env: Record<string, string | undefined> = {
+    PATH: process.env.PATH,
+    LANG: process.env.LANG,
+    HOME: peer.configDir,
+    CLAUDE_CONFIG_DIR: peer.configDir,
+    XDG_RUNTIME_DIR: peer.runtimeDir,
+    ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY,
+    ANTHROPIC_DEFAULT_SONNET_MODEL: RECRUITING_CLAUDE_MODEL,
+    ANTHROPIC_DEFAULT_OPUS_MODEL: RECRUITING_CLAUDE_MODEL,
+    ANTHROPIC_DEFAULT_HAIKU_MODEL: RECRUITING_CLAUDE_MODEL,
+    CLAUDE_CODE_SUBAGENT_MODEL: RECRUITING_CLAUDE_MODEL,
+    // A deployment may connect Claude through its existing authenticated gateway.
+    ANTHROPIC_BASE_URL: process.env.ANTHROPIC_BASE_URL,
+    SSL_CERT_FILE: process.env.SSL_CERT_FILE,
+    NODE_EXTRA_CA_CERTS: process.env.NODE_EXTRA_CA_CERTS,
+    // Request the public idle event after all native background results have drained.
+    CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS: "1",
+    CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+    CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL: "1",
+  };
+  if (!env.ANTHROPIC_API_KEY)
+    throw new Error("The recruiting runtime needs its configured Anthropic credential.");
+  return env;
+}
+
+export async function driveClaudeRecruitingSession(
+  deps: SessionDriverDeps,
+  key: ConversationSessionKey & { sessionId: string },
+  signal: AbortSignal,
+): Promise<SessionHostOutcome> {
+  const db = deps.prisma;
+  const lease = await acquireSessionLease(db, key.sessionId, `${deps.workerId}:${randomUUID()}`);
+  if (!lease) return "not_owner";
+  const controller = new AbortController();
+  const allSignals = AbortSignal.any([controller.signal, signal]);
+  const queue: SDKUserMessage[] = [];
+  const submitted = new Map<string, Input>();
+  let lastAnswer: { uuid: string; text: string } | undefined;
+  let withheld: { uuid: string; text: string }[] = [];
+  const seenWhenConsumed = new Map<string, number>();
+  let resumeInput: Input | undefined;
+  let humanDecisionSent = false;
+  let humanDecisionConsumed = false;
+  const inputWritten = new Map<string, () => void>();
+  let wake: (() => void) | undefined;
+  let scheduleTimer: ReturnType<typeof setInterval> | undefined;
+  let heartbeat: ReturnType<typeof setInterval> | undefined;
+  let turnTimeout: ReturnType<typeof setTimeout> | undefined;
+  let unsub: (() => void) | undefined;
+  let client: ReturnType<typeof query> | undefined;
+  let effort: EffortLevel | undefined;
+  let peer: Peer | undefined;
+  let toolEndpoint: Awaited<ReturnType<typeof listenClaudeTools>> | undefined;
+  let skillsDir: string | undefined;
+  let lastActivity = Date.now();
+  let run: Run | undefined;
+  let openingRun: Promise<void> | undefined;
+  let admittingPeer: Promise<void> | undefined;
+  let outcome: SessionHostOutcome = "released";
+  let fatal: Error | undefined;
+  let pumping: Promise<void> | undefined;
+  let closing = false;
+  let settling = false;
+  let releaseParkedPermission: (() => void) | undefined;
+  const close = () => {
+    closing = true;
+    releaseParkedPermission?.();
+    wake?.();
+    client?.close();
+    for (const settled of inputWritten.values()) settled();
+  };
+  const onAbort = () => close();
+  allSignals.addEventListener("abort", onAbort, { once: true });
+  const secrets = [
+    ...(deps.secrets ?? []),
+    ...(process.env.ANTHROPIC_API_KEY ? [process.env.ANTHROPIC_API_KEY] : []),
+  ];
+  const projection = createRunProjection({ ...deps.projection, prisma: db, secrets }, key);
+  function fail(error: unknown) {
+    fatal ??= error instanceof Error ? error : new Error(String(error));
+    close();
+  }
+  const start = async (r: Run, configureEffort = true) => {
+    run = r;
+    lastActivity = Date.now();
+    clearTimeout(turnTimeout);
+    turnTimeout = setTimeout(() => {
+      r.stopKind = "time";
+      fail(
+        new Error(
+          `The recruiting run reached its ${RUN_WALL_CLOCK_LIMIT_MS / 60_000}-minute time limit.`,
+        ),
+      );
+    }, RUN_WALL_CLOCK_LIMIT_MS);
+    openingRun = projection.openRun(r.id, {
+      ...(r.input
+        ? runInputOf(r.input)
+        : { trigger: "bot_message", sourceMessageId: r.source?.messageId }),
+      model: { provider: "anthropic", id: RECRUITING_CLAUDE_MODEL },
+    });
+    await openingRun;
+    if (configureEffort) {
+      const next = await recruitingClaudeEffort(
+        { ...deps.load, prisma: db },
+        key,
+        r.input?.trigger ?? "bot_message",
+      );
+      if (next !== effort) {
+        if (client) await client.applyFlagSettings({ effortLevel: next ?? null });
+        effort = next;
+      }
+    }
+    return r;
+  };
+  const finish = async (error?: Error, settledReturn?: PeerReturn) => {
+    if (!run) return;
+    const { id, input, stopKind } = run;
+    // A limit is terminal for this input. A replacement worker must not start the expired
+    // request again. Inputs submitted later retain their own delivery records.
+    await projection.finishRun(
+      id,
+      error && new Error(redactSecrets(error.message, secrets)),
+      async (tx) => {
+        if (stopKind) {
+          await tx.run.update({ where: { id }, data: { stopKind } });
+          if (input) await recordDelivery(tx, input, id);
+        }
+        if (settledReturn) {
+          await tx.sessionValue.deleteMany({
+            where: {
+              ...getKey("peerReturn"),
+              session: { leaseFence: lease.fence, leaseOwner: lease.workerId },
+              value: { equals: settledReturn },
+            },
+          });
+        }
+      },
+    );
+    await closeUnusedCardConfirmations(db, key, id);
+    await deps.runner.operations?.end(id);
+    await deps
+      .afterRun?.(id)
+      .catch((error) => getLogger().error("recruiting.sdk.after_run", error, { runId: id }));
+    run = undefined;
+    clearTimeout(turnTimeout);
+  };
+  const getKey = (name: string) => ({
+    sessionId: key.sessionId,
+    namespace: STATE,
+    key: name,
+  });
+  const getValue = async (name: string) =>
+    (
+      await db.sessionValue.findUnique({
+        where: { sessionId_namespace_key: getKey(name) },
+      })
+    )?.value;
+  const setValue = async (name: string, value: unknown) => {
+    const json = JSON.parse(JSON.stringify(value));
+    await db.$transaction(async (tx) => {
+      const held = await tx.conversationSession.updateMany({
+        where: {
+          id: key.sessionId,
+          leaseFence: lease.fence,
+          leaseOwner: lease.workerId,
+        },
+        data: { nextSeq: { increment: 1 } },
+      });
+      if (!held.count) throw new Error("The recruiting session lost its lease.");
+      if (value === null) {
+        await tx.sessionValue.deleteMany({ where: getKey(name) });
+        return;
+      }
+      const { nextSeq: seq } = await tx.conversationSession.findUniqueOrThrow({
+        where: { id: key.sessionId },
+        select: { nextSeq: true },
+      });
+      await tx.sessionValue.upsert({
+        where: { sessionId_namespace_key: getKey(name) },
+        create: { ...getKey(name), value: json, seq },
+        update: { value: json, seq },
+      });
+    });
+  };
+  async function recordDelivery(tx: Prisma.TransactionClient, input: Input, operationId: string) {
+    const projected = input.payload.nativePeer
+      ? await tx.sessionInput.findFirst({
+          where: { id: input.id, sessionId: key.sessionId },
+          select: { piEntryId: true },
+        })
+      : null;
+    await markSessionInputDelivered(tx, lease!, input.id, {
+      operationId,
+      piEntryId: projected?.piEntryId ?? input.payload.nativePeer?.prompt ?? input.id,
+    });
+  }
+  async function mark(input: Input, operationId: string) {
+    await recordDelivery(db, input, operationId);
+    for (const [uuid, queued] of submitted) if (queued.id === input.id) submitted.delete(uuid);
+    const seen = seenWhenConsumed.get(input.id);
+    if (seen !== undefined) {
+      await setValue("seen", seen);
+      seenWhenConsumed.delete(input.id);
+    }
+  }
+  async function* inputs() {
+    while (!closing && !allSignals.aborted) {
+      if (!queue.length)
+        await new Promise<void>((resolve) => {
+          wake = resolve;
+        });
+      while (queue.length) {
+        const next = queue.shift()!;
+        yield next;
+        if (next.uuid) {
+          inputWritten.get(next.uuid)?.();
+          inputWritten.delete(next.uuid);
+        }
+      }
+    }
+  }
+  try {
+    const connectorAssignments = async () =>
+      JSON.stringify(
+        await db.botMcpServer.findMany({
+          where: { spaceId: key.spaceId, userId: key.userId, botId: key.botId },
+          orderBy: { serverId: "asc" },
+          select: {
+            serverId: true,
+            updatedAt: true,
+            server: { select: { revision: true, enabled: true } },
+          },
+        }),
+      );
+    const loadedAssignments = await connectorAssignments();
+    const config = await loadSessionConfig(
+      {
+        ...deps.load,
+        prisma: db,
+        runner: deps.runner,
+        registerSecrets: (values) => secrets.push(...values),
+        trigger: () => run?.input?.trigger ?? "user",
+      },
+      key,
+      "claude",
+    );
+    const hasTranscript = Boolean(
+      await db.sessionEntry.findFirst({
+        where: {
+          sessionId: key.sessionId,
+          type: "claude",
+          customType: "",
+          OR: [
+            { body: { path: ["type"], equals: "user" } },
+            { body: { path: ["type"], equals: "assistant" } },
+          ],
+        },
+        select: { id: true },
+      }),
+    );
+    const savedNativeSession = await getValue("nativeSessionId");
+    peer = await openClaudePeer({
+      ...key,
+      prisma: db,
+      nativeSessionId:
+        typeof savedNativeSession === "string"
+          ? (savedNativeSession as UUID)
+          : hasTranscript
+            ? undefined
+            : randomUUID(),
+      dataDir: deps.dataDir ?? ".rakazo",
+      wake: (id) => deps.load.events.wakeSessions([id]),
+      notify: (threadId, seq) => deps.projection.events.notify(threadId, seq),
+    });
+    const endpoint = peer;
+    if (!savedNativeSession) await setValue("nativeSessionId", peer.nativeSessionId);
+    const deferred = (await getValue("deferred")) as {
+      id: string;
+      effectId?: string;
+      runId?: string;
+      cursor?: string;
+      name?: string;
+    } | null;
+    const roleAgent = endpoint.recruiting && endpoint.title !== "kruit";
+    let owed = roleAgent ? ((await getValue("peerReturn")) as PeerReturn | null) : null;
+    let writingReturn = Promise.resolve();
+    const saveReturn = (value: PeerReturn | null) => {
+      owed = value;
+      writingReturn = writingReturn.then(() => setValue("peerReturn", value));
+      return writingReturn;
+    };
+    const confirmReturn = (current: PeerReturn, receipt: string) =>
+      saveReturn(
+        current.following
+          ? { runId: current.runId, ...current.following }
+          : { ...current, receipt },
+      );
+    const originalReceipt = async (callId: string) => {
+      const entry = await db.sessionEntry.findFirst({
+        where: {
+          sessionId: key.sessionId,
+          type: "claude",
+          customType: "",
+          AND: [
+            {
+              body: {
+                path: ["message", "content", "0", "tool_use_id"],
+                equals: callId,
+              },
+            },
+            { body: { path: ["toolUseResult", "success"], equals: true } },
+          ],
+        },
+        select: { body: true },
+      });
+      return nativeMessageReceipt(
+        (entry?.body as { toolUseResult?: unknown } | null)?.toolUseResult,
+      );
+    };
+    let awaitingBackground = false;
+    const beforeRoleStops = async (event: StopHookInput) => {
+      await admittingPeer;
+      if (event.agent_id || event.session_id !== endpoint.nativeSessionId) return {};
+      // A parent can stop between native child notifications, including when the
+      // recruiter addressed this role directly and no peer return is owed.
+      awaitingBackground = Boolean(event.background_tasks?.length);
+      if (awaitingBackground || !owed || owed.runId !== run?.id || owed.receipt) return {};
+      if (owed.callId) {
+        const receipt = await originalReceipt(owed.callId);
+        if (receipt) {
+          await confirmReturn(owed, receipt);
+          if (owed?.receipt) return {};
+        }
+      }
+      // The SDK can resume a child with a queued follow-up after this parent Stop.
+      // The settled result below checks the return receipt once all native work is drained.
+      if (event.stop_hook_active) return {};
+      return {
+        decision: "block" as const,
+        reason:
+          "This turn came from Kruit. Before ending, use native SendMessage to kruit with the requested result or what actually prevented completion. Include the answer Kruit needs for the recruiter. Use ToolSearch to find SendMessage when necessary. A local reply alone does not reach Kruit.",
+      };
+    };
+    let recoveringReturn = false;
+    const priorUsage = ((await getValue("usage")) ?? {}) as Record<string, ModelUsage>;
+    const pending = () => pendingSessionInputs(db, key.sessionId) as unknown as Promise<Input[]>;
+    const source = async (input: Input): Promise<Source | undefined> => {
+      if (!input.messageId) return undefined;
+      const cardRun =
+        (input.kind === "cardAnswer" || input.payload.answeredCardId) && input.payload.runId
+          ? await db.run.findFirst({
+              where: {
+                id: input.payload.runId,
+                threadId: key.threadId,
+                botId: key.botId,
+              },
+              select: { sourceMessageId: true },
+            })
+          : null;
+      return {
+        messageId: input.messageId,
+        originalRequestId: cardRun?.sourceMessageId ?? input.payload.originalRequestId,
+        words: input.payload.text,
+      };
+    };
+    let withdrawn: { id: string; name: string; reason: string } | undefined;
+    const humanForCard = (i: Input) =>
+      i.kind === "cardAnswer"
+        ? (i.payload.toolCallId === deferred?.id ||
+            (!i.payload.toolCallId && Boolean(i.payload.effectId))) &&
+          i.payload.effectId === deferred?.effectId
+        : i.kind === "message" &&
+          i.trigger === "user" &&
+          !!i.messageId &&
+          !(i.payload as { internal?: boolean }).internal;
+    const queued = await pending();
+    // A receipt created in this worker is already being processed by the SDK. Only
+    // redrive receipts left by a previous worker; never send the peer message a second time.
+    const interruptedInbox = new Set(queued.filter((i) => i.payload.nativePeer).map((i) => i.id));
+    // A crash after persisting a native deferral but before acknowledging the originating
+    // input is recoverable: the durable card proves this exact input has already run.
+    const parkedOriginal = deferred?.runId && queued.find((i) => i.id === deferred.runId);
+    if (parkedOriginal) await mark(parkedOriginal, parkedOriginal.id);
+    const first = queued.find(
+      (i) => i !== parkedOriginal && (deferred ? humanForCard(i) : i.kind !== "stop"),
+    );
+    const parked = Boolean(deferred && !first);
+    if (first && deferred) {
+      resumeInput = first;
+      const answer: ClaudeCardAnswer =
+        first.kind === "cardAnswer"
+          ? { ...first.payload }
+          : {
+              toolCallId: deferred.id,
+              effectId: deferred.effectId,
+              text: first.payload.text,
+              typed: true,
+            };
+      if (
+        first.kind === "cardAnswer" &&
+        answer.effectId &&
+        !answer.toolCallId &&
+        answer.effectId === deferred.effectId
+      )
+        answer.toolCallId = deferred.id;
+      const original =
+        deferred.name ??
+        (await db.sessionEntry
+          .findFirst({
+            where: {
+              sessionId: key.sessionId,
+              type: "claude",
+              customType: "",
+              body: { path: ["attachment", "toolUseID"], equals: deferred.id },
+            },
+            orderBy: { seq: "desc" },
+            select: { body: true },
+          })
+          .then(
+            (row) =>
+              (row?.body as { attachment?: { toolName?: string } } | undefined)?.attachment
+                ?.toolName,
+          ));
+      const prefix = "mcp__recruiting__";
+      if (
+        original?.startsWith(prefix) &&
+        !config.toolSet.tools.some((t) => prefix + t.name === original)
+      ) {
+        let reason = NO_LONGER_AVAILABLE;
+        if (answer.effectId && answer.approved) {
+          const where = {
+            id: answer.effectId,
+            spaceId: key.spaceId,
+            run: { threadId: key.threadId, botId: key.botId, userId: key.userId },
+          };
+          const changed = await cancelUnavailableApproval(db, where);
+          if (!changed.count) {
+            const saved = await db.externalEffect.findFirst({
+              where,
+              select: { status: true, result: true },
+            });
+            if (!saved)
+              throw new Error("The original approval is unavailable in this conversation.");
+            if (saved.status !== "cancelled")
+              reason = `The original action is recorded as ${saved.status}. This connection is no longer available.`;
+          }
+        }
+        withdrawn = { id: deferred.id, name: original.slice(prefix.length), reason };
+      }
+      if (first.kind === "cardAnswer" && answer.effectId && answer.approved) {
+        const row = await db.externalEffect.findFirst({
+          where: {
+            id: answer.effectId,
+            spaceId: key.spaceId,
+            run: {
+              userId: key.userId,
+              threadId: key.threadId,
+              botId: key.botId,
+            },
+          },
+          select: { result: true },
+        });
+        const draft = (row?.result as { mailReplyApproval?: Record<string, unknown> } | undefined)
+          ?.mailReplyApproval;
+        if (draft)
+          answer.approvedDraft = {
+            body: draft.body,
+            cc: draft.cc,
+            to: draft.to,
+            subject: draft.subject,
+          };
+      }
+      if (answer.typed && !answer.effectId && answer.text) {
+        const seq = await recordTypedCardAnswers(db, key, {
+          text: answer.text,
+          toolCallIds: [deferred.id],
+        });
+        if (seq !== null) await deps.projection.events.notify(key.threadId, seq);
+      }
+      await start({
+        id: first.id,
+        input: first,
+        source: await source(first),
+        answer,
+      });
+      if (owed && owed.runId === deferred.runId && !owed.receipt) {
+        await saveReturn({ ...owed, runId: first.id });
+      }
+      if (!withdrawn && answer.typed && deferred.effectId && first.messageId)
+        await offerCardConfirmation(db, key, {
+          runId: first.id,
+          messageId: first.messageId,
+          effectIds: [deferred.effectId],
+        });
+    }
+    const effective = async (): Promise<ClaudeToolRun> => {
+      // SDK hooks execute concurrently with user/peer stream consumption. A published
+      // in-memory turn is not writable until its scoped run transaction commits.
+      await admittingPeer;
+      await openingRun;
+      if (!run) throw new Error("A native tool call has no authenticated conversation turn.");
+      const current = run;
+      return {
+        id: current.id,
+        showRole: (role, clientNonce = "open-role:" + role.groupId) =>
+          publishMessage(
+            { prisma: db, events: deps.projection.events },
+            {
+              ...key,
+              id: current.id,
+              trigger: current.input?.trigger ?? "bot_message",
+            },
+            "bot",
+            [{ kind: "role_link", ...role }],
+            undefined,
+            clientNonce,
+          ).catch(async (error) => {
+            if (!isUniqueViolation(error)) throw error;
+            const previous = await db.message.findUnique({
+              where: { threadId_clientNonce: { threadId: key.threadId, clientNonce } },
+              select: { id: true },
+            });
+            if (!previous) throw error;
+            return previous;
+          }),
+        signal: allSignals,
+        pauseApproval: async (effectId) => {
+          const paused = await deps.load.events.pauseRunForInput({
+            ...key,
+            runId: current.id,
+            blocks: [],
+            existingApprovalEffectId: effectId,
+          });
+          if (
+            !paused &&
+            !(await db.externalEffect.count({
+              where: {
+                id: effectId,
+                spaceId: key.spaceId,
+                runId: current.id,
+                status: { in: ["approved", "denied"] },
+              },
+            }))
+          )
+            throw new Error("This approval card no longer has an active recruiting run.");
+        },
+        answer: current.answer,
+        async recordRecruiterDecision() {
+          if (humanDecisionSent || !current.input || !current.answer) return;
+          const answer = current.answer;
+          const text = answer.typed
+            ? answer.text
+            : JSON.stringify({
+                source: "recruiter_card",
+                approved: answer.approved === true,
+                originalToolCallId: answer.toolCallId,
+                ...(answer.approvedDraft ? { draft: answer.approvedDraft } : {}),
+              });
+          if (!text) return;
+          humanDecisionSent = true;
+          const written = new Promise<void>((resolve) =>
+            inputWritten.set(current.input!.id, resolve),
+          );
+          queue.push({
+            type: "user",
+            uuid: current.input.id as UUID,
+            session_id: endpoint.nativeSessionId,
+            parent_tool_use_id: null,
+            origin: { kind: "human" },
+            ...(answer.typed ? { priority: "next" as const } : { shouldQuery: false }),
+            client_composed: true,
+            message: { role: "user", content: text },
+          });
+          wake?.();
+          await written;
+        },
+        runApproved: async (effectId) => {
+          if (!current.input || current.answer?.effectId !== effectId || !current.answer.approved)
+            throw new Error("This approval does not address the original action.");
+          return runApprovedCall(
+            {
+              prisma: db,
+              services: deps.runner.services,
+              config: { ...config, toolContext: config.toolContext },
+              signal: allSignals,
+            },
+            current.id,
+            current.input,
+            effectId,
+          );
+        },
+        started: (name, id, args) => projection.startTool(current.id, name, id, args),
+        ended: (name, id, result, isError) =>
+          projection.endTool(current.id, name, id, result, isError),
+      };
+    };
+    const tools = createClaudeToolServer(
+      config,
+      db,
+      lease.fence,
+      effective,
+      endpoint,
+      () => run?.source,
+      withdrawn,
+    );
+    toolEndpoint = await listenClaudeTools(tools.server);
+    const add = async (i: Input, skip: ReadonlySet<string>) => {
+      if (i.id === resumeInput?.id || submitted.has(i.id)) return;
+      if (
+        !resumeInput &&
+        !parked &&
+        i.kind === "message" &&
+        i.trigger === "user" &&
+        (await connectorAssignments()) !== loadedAssignments
+      ) {
+        // Keep this input pending. The existing session owner reopens its native query
+        // against current grants before admitting the new request.
+        if (!run) close();
+        return;
+      }
+      if (i.payload.nativePeer) {
+        if (!interruptedInbox.has(i.id) || run || parked) return;
+        const receipt = await publishedPeerAnswer(db, key, i.id);
+        const previous = receipt.operationId
+          ? await db.run.findFirst({
+              where: { id: receipt.operationId, threadId: key.threadId, botId: key.botId },
+              select: { status: true },
+            })
+          : null;
+        if (
+          receipt.published ||
+          previous?.status === "cancelled" ||
+          previous?.status === "failed"
+        ) {
+          if (receipt.published && receipt.operationId && previous?.status === "running") {
+            await start({ id: receipt.operationId, input: i }, false);
+            await finish();
+          }
+          await mark(i, receipt.operationId ?? i.id);
+          interruptedInbox.delete(i.id);
+          return;
+        }
+        const id = previous?.status === "running" ? receipt.operationId! : i.id;
+        await start({ id, input: i });
+        await db.sessionInput.update({ where: { id: i.id }, data: { operationId: id } });
+        submitted.set(i.id, i);
+        queue.push({
+          type: "user",
+          uuid: i.id as UUID,
+          session_id: endpoint.nativeSessionId,
+          parent_tool_use_id: null,
+          origin: { kind: "coordinator" },
+          client_composed: true,
+          message: {
+            role: "user",
+            content: JSON.stringify({
+              instruction:
+                "A verified role result reached this conversation before the worker stopped. Answer the recruiter using this result and the conversation. Do not dispatch the completed work again.",
+              role: i.payload.nativePeer.sender,
+              result: i.payload.text,
+            }),
+          },
+        });
+        interruptedInbox.delete(i.id);
+        wake?.();
+        return;
+      }
+      if (i.kind === "stop") {
+        const stoppedId = i.payload.runId ?? run?.id;
+        if (stoppedId) {
+          await endStoppedSessionRun(deps, key, stoppedId);
+          if (owed?.runId === stoppedId) await saveReturn(null);
+          if (deferred?.runId === stoppedId) await setValue("deferred", null);
+          if (run?.id === stoppedId) await client?.interrupt();
+        }
+        await mark(i, stoppedId ?? i.id);
+        if (parked && stoppedId === deferred?.runId) close();
+        return;
+      }
+      if (i.kind === "cardAnswer" && !deferred) {
+        // A card issued by an older worker/driver remains actionable via its saved exact request and account.
+        if (i.payload.approved && i.payload.effectId)
+          await offerCardConfirmation(db, key, {
+            runId: run?.id ?? i.id,
+            effectIds: [i.payload.effectId],
+            press: true,
+          });
+      }
+      if (!run)
+        await start({
+          id: i.id,
+          input: i,
+          source: await source(i),
+        });
+      else if (i.messageId) await deps.runner.operations?.steered(run.id, i.messageId);
+      const seen = await getValue("seen");
+      const caught = await roomCatchup(prismaCatchupSource(db), key, {
+        messageId: i.messageId,
+        seen: typeof seen === "number" ? seen : null,
+        skip,
+      });
+      const human = inputMessage(i);
+      const facts = await config.runFacts([human], allSignals, async () => false);
+      const prior = [...caught.messages, ...facts].flatMap((m) =>
+        m.role === "user"
+          ? typeof m.content === "string"
+            ? [m.content]
+            : m.content.flatMap((p) => (p.type === "text" ? [p.text] : []))
+          : [],
+      );
+      let legacyAnswer: unknown;
+      if (i.kind === "cardAnswer" && i.payload.effectId && i.payload.approved && !deferred) {
+        legacyAnswer = await runApprovedCall(
+          {
+            prisma: db,
+            services: deps.runner.services,
+            config,
+            signal: allSignals,
+          },
+          run!.id,
+          i,
+          i.payload.effectId,
+        );
+      }
+      const text = i.payload.text ?? "";
+      const context =
+        prior.length || legacyAnswer
+          ? [
+              {
+                type: "text" as const,
+                text: JSON.stringify({
+                  conversationContext: prior,
+                  resolvedCard: legacyAnswer,
+                }),
+              },
+            ]
+          : [];
+      submitted.set(i.id, i);
+      queue.push({
+        type: "user",
+        uuid: i.id as UUID,
+        session_id: endpoint.nativeSessionId,
+        parent_tool_use_id: null,
+        ...(i.trigger === "user" && i.messageId && !(i.payload as { internal?: boolean }).internal
+          ? { origin: { kind: "human" as const } }
+          : {}),
+        message: {
+          role: "user",
+          content: [...context, { type: "text", text }],
+        },
+      });
+      seenWhenConsumed.set(i.id, caught.seenThrough);
+      wake?.();
+    };
+    const pump = () => {
+      if (recoveringReturn || settling || pumping || closing) return;
+      pumping = (async () => {
+        const rows = await pending();
+        const skip = new Set(rows.flatMap((i) => (i.messageId ? [i.messageId] : [])));
+        for (const row of rows) {
+          if (closing || settling || allSignals.aborted) return;
+          // Only a live recruiter message can steer the current turn. A queued follow-up
+          // and an independent check-in keep their source and run until this turn settles.
+          if (
+            run &&
+            run.id !== row.id &&
+            row.kind !== "stop" &&
+            (row.kind === "followUp" || row.trigger !== "user")
+          )
+            continue;
+          // The CLI replays the blocked tool as the first turn on resume. Injecting another
+          // message before this result makes the provider see a synthetic missing-tool error.
+          if (resumeInput && row.id !== resumeInput.id && row.kind !== "stop") continue;
+          // A suspended native tool accepts only its own human resolution. Other triggers
+          // keep their original durable inputs until the decision, including across restarts.
+          if (parked && row.kind !== "stop" && !humanForCard(row)) continue;
+          if (parked && humanForCard(row)) {
+            // Wake the worker anew so its native resume reads this exact human card answer.
+            close();
+            return;
+          }
+          // When the SDK is about to suspend a call, the next input resumes it in a fresh client.
+          if (!resumeInput && run && !submitted.has(row.id) && row.kind === "cardAnswer") continue;
+          if (
+            !resumeInput &&
+            run &&
+            !submitted.has(row.id) &&
+            row.kind !== "stop" &&
+            (await db.run.count({
+              where: { id: run.id, status: "waiting_input" },
+            }))
+          )
+            continue;
+          await add(row, skip);
+        }
+      })()
+        .catch(fail)
+        .finally(() => {
+          pumping = undefined;
+        });
+    };
+    const heartbeatNow = async () => {
+      if (!(await renewSessionLease(db, lease))) {
+        outcome = "lease_lost";
+        controller.abort();
+        return;
+      }
+      pump();
+      if (!run && !submitted.size && Date.now() - lastActivity >= SESSION_HOST_TIMING.idleEvictMs)
+        close();
+    };
+    heartbeat = setInterval(() => {
+      void heartbeatNow().catch(fail);
+    }, SESSION_HOST_TIMING.renewMs);
+    skillsDir = await mkdtemp(join(peer.cwd, "skills-"));
+    await writeClaudeSkills(skillsDir, config.skills);
+    const addresses = await endpoint.addresses();
+    const specialists = roleAgent
+      ? Object.fromEntries(
+          RECRUITING_DEFAULT_BOTS.filter((bot) => bot.key !== "main").map((bot) => [
+            bot.key,
+            {
+              description: bot.description,
+              prompt: bot.instructions,
+              model: "inherit",
+              tools: [
+                "Skill",
+                ...config.toolSet.tools
+                  .filter((t) => {
+                    const def = config.toolSet.byName.get(config.storedToolName(t.name));
+                    return specialistReadAccess(bot, def);
+                  })
+                  .map((t) => "mcp__recruiting__" + t.name),
+              ],
+            },
+          ]),
+        )
+      : undefined;
+    const sessionStore = claudeTranscript(
+      db,
+      lease,
+      peer.nativeSessionId,
+      resumeInput ? deferred?.cursor : undefined,
+      endpoint.title === "kruit"
+        ? (tx, entry) => recordSupervisorInput(tx, key.sessionId, entry, endpoint.verifiedPeer)
+        : undefined,
+    );
+    let pid: number | undefined;
+    client = query({
+      prompt: inputs(),
+      options: {
+        cwd: peer.cwd,
+        env: modelEnvironment(peer),
+        title: peer.title,
+        model: RECRUITING_CLAUDE_MODEL,
+        ...(effort ? { effort } : {}),
+        ...(hasTranscript ? { resume: peer.nativeSessionId } : { sessionId: peer.nativeSessionId }),
+
+        persistSession: true,
+        sessionStore,
+        sessionStoreFlush: "eager",
+        settingSources: ["user"],
+        skills: "all",
+        plugins: [{ type: "local", path: skillsDir }],
+        extraArgs: { "replay-user-messages": null },
+        tools: [
+          "Skill",
+          "ToolSearch",
+          ...(roleAgent ? ["Agent"] : []),
+          ...(peer.recruiting ? ["ListAgents", "SendMessage"] : []),
+        ],
+        agents: specialists,
+        allowedTools: [
+          "Skill",
+          "ToolSearch",
+          ...(peer.recruiting ? ["ListAgents", "SendMessage"] : []),
+          ...(roleAgent ? ["Agent"] : []),
+        ],
+        mcpServers: { recruiting: toolEndpoint.config },
+        canUseTool: async (name, args, request) => {
+          // The SDK asks again when a worker opens a suspended session. A system wake
+          // cannot supply a denial. A real decision reopens the saved tool checkpoint.
+          if (parked && request.toolUseID === deferred?.id) {
+            if (!closing && !request.signal.aborted)
+              await new Promise<void>((resolve) => {
+                releaseParkedPermission = resolve;
+                request.signal.addEventListener("abort", () => resolve(), { once: true });
+              });
+            throw new Error("The parked SDK permission closed without a human decision.");
+          }
+          await admittingPeer;
+          return (
+            (run &&
+              (await tools.resumePermission(
+                name,
+                args,
+                request.toolUseID,
+                endpoint.nativeSessionId,
+                request.signal,
+              ))) || {
+              behavior: "deny",
+              message: "This capability is outside the assigned recruiting tools.",
+            }
+          );
+        },
+        maxBudgetUsd: RUN_COST_LIMIT_USD,
+        abortController: controller,
+        systemPrompt: [
+          config.systemPrompt,
+          "Use the recruiting MCP tools for business operations, questions and confirmations. The recruiter can steer a pending draft in the conversation. Their latest instruction updates the same request. When the permission result carries their words, change the actual candidate-facing draft, remove the superseded asks and show the revised draft for approval. If they supply the complete replacement email, use their wording, including line breaks and signature. An outside send requires the recruiter's own decision on its exact draft. Load the relevant skill using its exact name in the SDK Skill catalog, including the plugin prefix. Read its instructions before acting. Use native SendMessage to communicate with a separate long-lived role or the supervisor. Use new_role for a new role, then pass the original saved request to its returned address with ListAgents and SendMessage. If the new conversation is still starting, call open_recruiting_chat on that same address and continue the handoff yourself. To contact an existing peer, first use open_recruiting_chat with its exact address from the directory below, then native ListAgents and SendMessage. Use ToolSearch to find SendMessage when it is deferred. For candidate reply cards, read_send_receipts shows the human decision and provider outcome. For a question about the recipients of earlier outreach, use recruiting_candidates sequences for campaign recipients and their send status, or read the sent messages in the sending Gmail account. Use the role’s mail history to answer what each recipient actually wrote. If a fact is missing, ask the role only for that fact. A discarded card ends the earlier request, including any copy still in transit. Report a future draft only when a later recruiter instruction and an actual active request support it. A role answering a status check reads the original decision and the actual send receipt, reports both to Kruit and creates no new draft. A role returns its actual result to Kruit once. When the role already published a draft or list in its own conversation, Kruit names that role and tells the recruiter in one sentence what is ready there. For a question about a candidate’s reply, give the requested answer here. Current peers:",
+          JSON.stringify(addresses),
+        ].join("\n"),
+        spawnClaudeCodeProcess({ command, args, cwd, env, signal }) {
+          const childEnv: Record<string, string | undefined> = modelEnvironment(endpoint);
+          // The transport adds its own entrypoint/stream flags. Never inherit credentials from API/worker.
+          for (const name of [
+            "CLAUDE_CONFIG_DIR", // SDK-owned, hydrated native transcript and settings on resume.
+            "CLAUDE_CODE_ENTRYPOINT",
+            "CLAUDE_AGENT_SDK_VERSION",
+            "CLAUDE_CODE_SDK_CLIENT",
+            "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING",
+          ]) {
+            if (env[name]) childEnv[name] = env[name];
+          }
+          // Native SessionStore restores into a private configuration per process. Its account-level
+          // peer discovery reads config/sessions; all this account's peers need that one registry.
+          if (childEnv.CLAUDE_CONFIG_DIR && childEnv.CLAUDE_CONFIG_DIR !== endpoint.configDir) {
+            const registry = join(endpoint.configDir, "sessions");
+            mkdirSync(registry, { recursive: true, mode: 0o700 });
+            symlinkSync(registry, join(childEnv.CLAUDE_CONFIG_DIR, "sessions"), "dir");
+          }
+          const child = spawn(command, args, {
+            cwd,
+            env: childEnv,
+            signal,
+            stdio: ["pipe", "pipe", "pipe"],
+          });
+          child.stderr.resume();
+          pid = child.pid;
+          return child;
+        },
+        hooks: {
+          Stop: [
+            {
+              hooks: [async (e) => (e.hook_event_name === "Stop" ? beforeRoleStops(e) : {})],
+            },
+          ],
+          PostToolUse: [
+            {
+              matcher: "^SendMessage$",
+              hooks: [
+                async (e) => {
+                  if (
+                    e.hook_event_name !== "PostToolUse" ||
+                    e.agent_id ||
+                    e.session_id !== endpoint.nativeSessionId ||
+                    !owed ||
+                    owed.callId !== e.tool_use_id
+                  )
+                    return {};
+                  const receipt = nativeMessageReceipt(e.tool_response);
+                  if (receipt) await confirmReturn(owed, receipt);
+                  return {};
+                },
+              ],
+            },
+          ],
+          PreToolUse: [
+            {
+              matcher: "mcp__recruiting__.*",
+              hooks: [
+                async (...args) => {
+                  const [event] = args;
+                  if (
+                    parked &&
+                    event.hook_event_name === "PreToolUse" &&
+                    event.tool_use_id === deferred?.id
+                  ) {
+                    return {
+                      hookSpecificOutput: {
+                        hookEventName: "PreToolUse",
+                        permissionDecision: "defer",
+                      },
+                    };
+                  }
+                  try {
+                    return await tools.before(...args);
+                  } catch (error) {
+                    const message = redactSecrets(
+                      error instanceof Error ? error.message : "Recruiting tool failed",
+                      secrets,
+                    );
+                    getLogger().warn("recruiting.sdk.tool_failed", {
+                      name: event.hook_event_name === "PreToolUse" ? event.tool_name : undefined,
+                      error: message,
+                    });
+                    return {
+                      hookSpecificOutput: {
+                        hookEventName: "PreToolUse",
+                        permissionDecision: "deny",
+                        permissionDecisionReason: message,
+                      },
+                    };
+                  }
+                },
+              ],
+            },
+            {
+              matcher: "SendMessage",
+              hooks: [
+                async (event) => {
+                  if (event.hook_event_name !== "PreToolUse") return {};
+                  if (event.agent_id || event.session_id !== endpoint.nativeSessionId)
+                    return {
+                      hookSpecificOutput: {
+                        hookEventName: "PreToolUse",
+                        permissionDecision: "deny",
+                        permissionDecisionReason:
+                          "Only this recruiting session can address a peer.",
+                      },
+                    };
+                  const raw = event.tool_input as {
+                    to?: string;
+                    message?: string;
+                  };
+                  await admittingPeer;
+                  const intendedRun = run;
+                  const target =
+                    owed?.replyAddress && raw.to === owed.replyAddress && owed.runId === run?.id
+                      ? "kruit"
+                      : raw.to;
+                  if (
+                    roleAgent &&
+                    intendedRun &&
+                    typeof target === "string" &&
+                    target !== "kruit"
+                  ) {
+                    // A child belongs to its native session. SDK delivery keeps its transcript
+                    // and original task identity; the recruiting peer directory is for other sessions.
+                    const children = await listSubagents(endpoint.nativeSessionId, { sessionStore });
+                    if (children.includes(target) && run?.id === intendedRun.id)
+                      return {
+                        hookSpecificOutput: {
+                          hookEventName: "PreToolUse",
+                          permissionDecision: "allow",
+                        },
+                      };
+                  }
+                  const online =
+                    typeof target === "string" &&
+                    typeof raw.message === "string" &&
+                    raw.message.trim().length > 0 &&
+                    (await endpoint.prepareSend(target, allSignals));
+                  // Reserve synchronously after the asynchronous endpoint check so parallel sends cannot both proceed.
+                  const returning =
+                    endpoint.title !== "kruit" && target === "kruit" && owed?.runId === run?.id
+                      ? owed
+                      : null;
+                  let reason: string | undefined;
+                  if (!intendedRun || run?.id !== intendedRun.id)
+                    reason = "The originating conversation turn is no longer active.";
+                  else if (returning?.receipt)
+                    reason = "Kruit's delivery receipt is already recorded for this result.";
+                  else if (returning?.callId)
+                    reason =
+                      "The previous native send has no confirmed outcome. Do not send it again.";
+                  const ok = online && !reason;
+                  if (ok && returning)
+                    await saveReturn({
+                      ...returning,
+                      callId: event.tool_use_id,
+                      outgoingHash: peerBodyHash(raw.message!),
+                    });
+                  const text = ok
+                    ? await endpoint.sourceFor(target!, raw.message!, intendedRun?.source)
+                    : raw.message;
+                  return {
+                    hookSpecificOutput: {
+                      hookEventName: "PreToolUse",
+                      permissionDecision: ok ? "allow" : "deny",
+                      ...(ok
+                        ? {
+                            updatedInput: { ...raw, to: target, message: text },
+                          }
+                        : {
+                            permissionDecisionReason:
+                              reason ??
+                              "This recipient is unavailable or outside your assigned conversations.",
+                          }),
+                    },
+                  };
+                },
+              ],
+            },
+          ],
+        },
+      },
+    });
+    const consume = (async () => {
+      for await (const m of settledSpecialistResults(client!)) {
+        lastActivity = Date.now();
+        if (m.type === "system" && m.subtype === "init") {
+          getLogger().info("recruiting.sdk.ready", {
+            sessionId: key.sessionId,
+            servers: m.mcp_servers,
+            toolCount: m.tools.length,
+          });
+        }
+        if (m.type === "system" && ["mirror_error", "session_writes_lost"].includes(m.subtype))
+          throw new Error("The recruiting session transcript could not be persisted.");
+        if (m.type === "user" && m.origin?.kind === "peer" && !m.parent_tool_use_id && m.uuid) {
+          const origin = m.origin;
+          const deliveryId = m.uuid;
+          admittingPeer = (async () => {
+            const incoming =
+              endpoint.title === "kruit"
+                ? await db.$transaction((tx) =>
+                    recordSupervisorInput(tx, key.sessionId, m, endpoint.verifiedPeer),
+                  )
+                : undefined;
+            if (incoming?.deliveredAt) return;
+            const input = incoming as unknown as Input | undefined;
+            const sender =
+              input?.payload.nativePeer?.sender ??
+              (await endpoint.verifiedOrigin(origin.verifiedPeerPid));
+            if (!sender)
+              throw new Error("The incoming agent message did not originate from this account.");
+            const source = await endpoint.receivedRecruiterSource(sender, origin.body);
+            const id = run?.id ?? (parked && deferred?.runId ? deferred.runId : deliveryId);
+            if (sender === "kruit" && roleAgent) {
+              const request = {
+                sourceMessageId: source?.messageId,
+                replyAddress: origin.from,
+                request: origin.body,
+              };
+              if (!owed || owed.runId !== id || owed.receipt)
+                await saveReturn({ runId: id, ...request });
+              else if (owed.callId)
+                // This request arrived after the model submitted its earlier answer.
+                await saveReturn({ ...owed, following: request });
+            }
+            if (input) {
+              submitted.set(deliveryId, input);
+              if (!run)
+                await db.sessionInput.update({
+                  where: { id: input.id },
+                  data: { operationId: id },
+                });
+            }
+            if (!run) await start({ id, input, source });
+            else if (source) await deps.runner.operations?.steered(run.id, source.messageId);
+          })();
+          await admittingPeer;
+          admittingPeer = undefined;
+        }
+        if (m.type === "assistant" && !m.parent_tool_use_id && !m.error && run) {
+          if (resumeInput?.kind === "message" && humanDecisionSent && !humanDecisionConsumed) {
+            humanDecisionConsumed =
+              m.user_message_uuid === resumeInput.id ||
+              Boolean(m.user_message_uuids?.includes(resumeInput.id));
+            if (!humanDecisionConsumed) continue;
+          }
+          const text = m.message.content
+            .flatMap((b) => (b.type === "text" ? [b.text] : []))
+            .join("");
+          if (text.trim()) {
+            lastAnswer = { uuid: m.uuid, text };
+            if ([...submitted.values()].some((i) => i.payload.nativePeer))
+              withheld.push(lastAnswer);
+            else await projection.postText(run.id, text, m.uuid);
+          }
+        }
+        if (m.type !== "result") continue;
+        if (!run) continue;
+        settling = true;
+        const id = run.id;
+        let error =
+          m.subtype === "success"
+            ? m.is_error
+              ? new Error(m.result)
+              : undefined
+            : new Error([m.subtype, ...m.errors].join(" "));
+        if (m.subtype === "error_max_budget_usd") {
+          run.stopKind = "cost";
+          error = new Error(
+            m.errors.join(" ") || `This run reached its $${RUN_COST_LIMIT_USD} spending limit.`,
+          );
+        }
+        for (const [model, usage] of Object.entries(m.modelUsage ?? {})) {
+          const last = priorUsage[model];
+          // A resumed query restores cumulative counters; a reset starts a fresh accounting period.
+          const previous = last && last.costUSD <= usage.costUSD ? last : undefined;
+          await recordRunUsage(
+            { prisma: db, events: deps.projection.events },
+            { ...key, runId: id },
+            {
+              type: "usage",
+              provider: "anthropic",
+              model,
+              callId: `${m.uuid}:${model}`,
+              inputTokens: Math.max(0, usage.inputTokens - (previous?.inputTokens ?? 0)),
+              outputTokens: Math.max(0, usage.outputTokens - (previous?.outputTokens ?? 0)),
+              cacheReadTokens: Math.max(
+                0,
+                usage.cacheReadInputTokens - (previous?.cacheReadInputTokens ?? 0),
+              ),
+              cacheWriteTokens: Math.max(
+                0,
+                usage.cacheCreationInputTokens - (previous?.cacheCreationInputTokens ?? 0),
+              ),
+              costUsd: Math.max(0, usage.costUSD - (previous?.costUSD ?? 0)),
+              costSource: "provider",
+              usageSource: "provider",
+            },
+          );
+          priorUsage[model] = usage;
+        }
+        if (Object.keys(m.modelUsage ?? {}).length) await setValue("usage", priorUsage);
+        const held = m.subtype === "success" ? m.deferred_tool_use : undefined;
+        const consumed = m.user_message_uuids ?? (m.user_message_uuid ? [m.user_message_uuid] : []);
+        // An independent peer turn echoes its native envelope ID. A folded peer can instead
+        // appear only in the assistant's persisted parent chain, inside an echoed human turn.
+        const originId =
+          m.origin?.kind === "peer" && "msg_id" in m.origin ? m.origin.msg_id : undefined;
+        const incoming: Input[] = [];
+        const pending: Input[] = [];
+        for (const [uuid, i] of submitted) {
+          const peer = i.payload.nativePeer;
+          if (!peer) continue;
+          if (consumed.includes(uuid) || peer.id === originId) incoming.push(i);
+          else pending.push(i);
+        }
+        if (pending.length && lastAnswer && m.subtype === "success" && !error && !held) {
+          const folded = await foldedSupervisorPrompts(
+            db,
+            key.sessionId,
+            lastAnswer.uuid,
+            consumed,
+            pending.map((i) => i.payload.nativePeer!.prompt),
+          );
+          incoming.push(...pending.filter((i) => folded.includes(i.payload.nativePeer!.prompt)));
+        }
+        if (incoming.length && !held && !error && m.subtype === "success" && m.result.trim()) {
+          // Bind the true final SDK answer before exposing it. A worker that dies after
+          // publication can acknowledge this exact message without asking the model again.
+          const answerId = lastAnswer?.text === m.result ? lastAnswer.uuid : m.uuid;
+          await db.sessionInput.updateMany({
+            where: {
+              sessionId: key.sessionId,
+              id: { in: incoming.map((i) => i.id) },
+              deliveredAt: null,
+            },
+            data: { piEntryId: answerId, operationId: id },
+          });
+          await projection.postText(id, m.result, answerId);
+        }
+        if (!incoming.length && !held && !error)
+          for (const frame of withheld) await projection.postText(id, frame.text, frame.uuid);
+        withheld = [];
+        lastAnswer = undefined;
+        if (!held && !error && awaitingBackground) {
+          // Native tasks wake this same live query. Their current result is an idle boundary.
+          settling = false;
+          continue;
+        }
+        if (!held && !error && owed?.runId === id && !owed.receipt) {
+          error = new Error("The delegated result has no confirmed native delivery to Kruit.");
+        }
+        getLogger().info("recruiting.sdk.result", {
+          id,
+          terminal: m.subtype === "success" ? m.terminal_reason : m.subtype,
+          toolId: held?.id,
+        });
+        if (held) {
+          const cards = await db.message.findMany({
+            where: { threadId: key.threadId, runId: id, role: "bot" },
+            select: { blocks: true },
+          });
+          const card = cards
+            .flatMap((row) => (Array.isArray(row.blocks) ? row.blocks : []))
+            .find(
+              (b) =>
+                b &&
+                typeof b === "object" &&
+                !Array.isArray(b) &&
+                b.kind === "ask" &&
+                b.toolCallId === held.id,
+            ) as { approvalEffectId?: string } | undefined;
+          if (!card)
+            throw new Error("The SDK deferred an action without its original product card.");
+          const checkpoint = await db.sessionEntry.findFirst({
+            where: {
+              sessionId: key.sessionId,
+              type: "claude",
+              customType: "",
+              body: { path: ["attachment", "toolUseID"], equals: held.id },
+            },
+            orderBy: { seq: "desc" },
+            select: { body: true },
+          });
+          const cursor = (checkpoint?.body as { uuid?: string } | undefined)?.uuid;
+          await setValue("deferred", {
+            id: held.id,
+            name: held.name,
+            effectId: card.approvalEffectId,
+            runId: id,
+            cursor,
+          });
+        }
+        // A native replay can finish before the following keyboard message runs. Both belong
+        // to the same human decision; keep its product run open until the SDK consumes it.
+        if (
+          !held &&
+          !error &&
+          resumeInput?.kind === "message" &&
+          humanDecisionSent &&
+          !consumed.includes(resumeInput.id)
+        ) {
+          settling = false;
+          continue;
+        }
+        if (!held && deferred && resumeInput) await setValue("deferred", null);
+        const acknowledgements = consumed.flatMap((uuid) =>
+          submitted.has(uuid) ? [submitted.get(uuid)!] : [],
+        );
+        if (resumeInput) acknowledgements.push(resumeInput);
+        for (const i of incoming)
+          if (!acknowledgements.some((a) => a.id === i.id)) acknowledgements.push(i);
+        // Older error/deferral frames omit the UUID. Match only an unambiguous active original.
+        if (!acknowledgements.length && (held || error) && run.input && submitted.has(run.input.id))
+          acknowledgements.push(run.input);
+        const settledReturn = owed?.runId === id && owed.receipt && !held ? owed : undefined;
+        await finish(error, settledReturn);
+        recoveringReturn = false;
+        if (settledReturn && settledReturn === owed) owed = null;
+        for (const i of acknowledgements) await mark(i, id);
+        resumeInput = undefined;
+        if (held || error) {
+          close();
+          break;
+        }
+        const next = submitted.values().next().value;
+        if (next) await start({ id: next.id, input: next, source: await source(next) });
+        settling = false;
+        pump();
+      }
+    })();
+    void consume.catch((error) => {
+      if (!closing && !allSignals.aborted) fail(error);
+    });
+    await client.initializationResult();
+    if (!pid) throw new Error("Claude did not start its recruiting process.");
+    await peer.started(pid);
+    if (
+      owed &&
+      !deferred &&
+      !run &&
+      !queued.some(
+        (i) => i.kind === "stop" && (!i.payload.runId || i.payload.runId === owed?.runId),
+      )
+    ) {
+      const previous = await db.run.findFirst({
+        where: {
+          id: owed.runId,
+          threadId: key.threadId,
+          spaceId: key.spaceId,
+          botId: key.botId,
+          userId: key.userId,
+        },
+        select: { status: true },
+      });
+      if (previous && previous.status !== "running") {
+        // A cancelled, failed or completed operation is never restarted by a peer wake.
+        await saveReturn(null);
+      } else {
+        await start({
+          id: owed.runId,
+          source: owed.sourceMessageId ? { messageId: owed.sourceMessageId } : undefined,
+        });
+        const receipt =
+          owed.receipt ?? (owed.callId ? await originalReceipt(owed.callId) : undefined);
+        const home = addresses.find((a) => a.address === "kruit");
+        const received =
+          !receipt && owed.callId && home
+            ? await db.sessionInput.findFirst({
+                where: {
+                  session: {
+                    threadId: home.threadId,
+                    userId: key.userId,
+                    spaceId: key.spaceId,
+                  },
+                  AND: [
+                    {
+                      payload: {
+                        path: ["nativePeer", "sourceSession"],
+                        equals: key.sessionId,
+                      },
+                    },
+                    {
+                      payload: { path: ["nativePeer", "sourceRun"], equals: owed.runId },
+                    },
+                    {
+                      payload: {
+                        path: ["nativePeer", "sourceCall"],
+                        equals: owed.callId,
+                      },
+                    },
+                  ],
+                },
+                select: { payload: true },
+              })
+            : null;
+        const verifiedReceipt = (received?.payload as { nativePeer?: NativePeerReceipt } | null)
+          ?.nativePeer?.id;
+        if (receipt || verifiedReceipt) await confirmReturn(owed, (receipt ?? verifiedReceipt)!);
+        if (owed.callId || owed.receipt) {
+          // A submitted tool is never retried when its native receipt cannot be recovered.
+          const settledReturn = owed;
+          await finish(
+            owed.receipt
+              ? undefined
+              : new Error(
+                  "The previous worker submitted a result to Kruit, but its delivery is unconfirmed. It was not sent again.",
+                ),
+            settledReturn,
+          );
+          if (settledReturn === owed) owed = null;
+        } else {
+          recoveringReturn = true;
+          queue.push({
+            type: "user",
+            uuid: randomUUID(),
+            session_id: endpoint.nativeSessionId,
+            parent_tool_use_id: null,
+            origin: { kind: "coordinator" },
+            client_composed: true,
+            message: {
+              role: "user",
+              content: [
+                "Resume Kruit's outstanding request from this role session. Check completed work and tool receipts in your history. Return the actual result to Kruit with SendMessage before ending. Do not repeat work that already ran.",
+                JSON.stringify({ originalPeerRequest: owed.request }),
+              ].join("\n"),
+            },
+          });
+          wake?.();
+        }
+      }
+    }
+    unsub = await deps.realtime.subscribe(sessionTopic(key.sessionId), AsyncResource.bind(pump));
+    scheduleTimer = setInterval(pump, 1000);
+    pump();
+    await consume;
+    if (fatal) throw fatal;
+    return outcome;
+  } catch (error) {
+    if ((!allSignals.aborted && !closing) || fatal) {
+      const failure = fatal ?? (error instanceof Error ? error : new Error(String(error)));
+      if (!run) {
+        const first = (await pendingSessionInputs(db, key.sessionId))[0] as unknown as
+          | Input
+          | undefined;
+        if (first) await start({ id: first.id, input: first }, false);
+      }
+      await finish(failure);
+      throw failure;
+    }
+    return outcome;
+  } finally {
+    clearTimeout(turnTimeout);
+    clearInterval(scheduleTimer);
+    clearInterval(heartbeat);
+    unsub?.();
+    close();
+    await pumping;
+    allSignals.removeEventListener("abort", onAbort);
+    if (skillsDir) await rm(skillsDir, { recursive: true, force: true });
+    await toolEndpoint?.close();
+    await peer?.closed();
+    await releaseSessionLease(db, lease);
+  }
+}

@@ -19,22 +19,19 @@ postgres("work metrics (PostgreSQL)", () => {
     pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 1 });
     prisma = new PrismaClient({ adapter: new PrismaPg(pool, { schema: "pg_temp" }) });
     await pool.query(`
-      CREATE TEMP TABLE tasks (id text PRIMARY KEY, "createdAt" timestamp(3));
-      CREATE TEMP TABLE runs (id text PRIMARY KEY, "taskId" text, "threadId" text, trigger text,
+      CREATE TEMP TABLE runs (id text PRIMARY KEY, "threadId" text, trigger text,
         status text, error text, "createdAt" timestamp(3), "startedAt" timestamp(3), "completedAt" timestamp(3));
       CREATE TEMP TABLE threads (id text PRIMARY KEY, "externalConversationId" text);
       CREATE TEMP TABLE messages (id text PRIMARY KEY, "threadId" text, seq integer, role text,
         "runId" text, blocks jsonb, "createdAt" timestamp(3));
       CREATE TEMP TABLE events (id text PRIMARY KEY, "spaceId" text, "runId" text, type text,
         payload jsonb, "createdAt" timestamp(3));
-      CREATE TEMP TABLE steering_messages (id text PRIMARY KEY, "createdAt" timestamp(3), "claimedAt" timestamp(3));
       CREATE TEMP TABLE usage_records (id text PRIMARY KEY, "runId" text, "parentRunId" text,
         "operationId" text, "operationKind" text, "createdAt" timestamp(3));
       CREATE TEMP TABLE routines (id text PRIMARY KEY, "spaceId" text);
     `);
     const run = (
       id: string,
-      task: string,
       thread: string,
       trigger: string,
       status: string,
@@ -42,9 +39,8 @@ postgres("work metrics (PostgreSQL)", () => {
       minutesAgo: number,
       seconds: number,
     ) =>
-      pool.query(`INSERT INTO runs VALUES ($1,$2,$3,$4,$5,$6,$7,$7,$8)`, [
+      pool.query(`INSERT INTO runs VALUES ($1,$2,$3,$4,$5,$6,$6,$7)`, [
         id,
-        task,
         thread,
         trigger,
         status,
@@ -52,33 +48,17 @@ postgres("work metrics (PostgreSQL)", () => {
         ago(minutesAgo),
         status === "completed" ? ago(minutesAgo - seconds / 60) : null,
       ]);
-    for (const [id, minutes] of [
-      ["t-ok", 600],
-      ["t-retry", 500],
-      ["t-stop", 400],
-      ["t-live", 5],
-    ] as const)
-      await pool.query(`INSERT INTO tasks VALUES ($1,$2)`, [id, ago(minutes)]);
-    await run("r-ok", "t-ok", "th-a", "user", "completed", null, 600, 30);
-    await run("r-fail", "t-retry", "th-a", "user", "failed", "Model timed out after 120 s", 500, 0);
-    await run("r-retry", "t-retry", "th-a", "user", "completed", null, 490, 90);
-    await run("r-stop", "t-stop", "th-a", "user", "cancelled", STOPPED_TURN, 400, 0);
-    await run("r-live", "t-live", "th-a", "user", "running", null, 5, 0);
-    await run("r-bot1", "t-x", "th-g", "bot_message", "completed", null, 300, 10);
-    await run("r-bot2", "t-x", "th-g", "bot_message", "completed", null, 290, 10);
-    await run("r-routine", "t-y", "th-a", "routine", "completed", null, 200, 10);
-    await run("r-routine-f", "t-y", "th-a", "routine", "failed", "Tool failed 3 times", 190, 0);
-    await run(
-      "r-limited",
-      "t-y",
-      "th-a",
-      "routine",
-      "cancelled",
-      AUTOMATION_RATE_LIMITED_ERROR,
-      180,
-      0,
-    );
-    await run("r-old", "t-old", "th-a", "user", "completed", null, 60 * 24 * 40, 10);
+    await run("r-ok", "th-a", "user", "completed", null, 600, 30);
+    await run("r-fail", "th-a", "user", "failed", "Model timed out after 120 s", 500, 0);
+    await run("r-retry", "th-a", "user", "completed", null, 490, 90);
+    await run("r-stop", "th-a", "user", "cancelled", STOPPED_TURN, 400, 0);
+    await run("r-live", "th-a", "user", "running", null, 5, 0);
+    await run("r-bot1", "th-g", "bot_message", "completed", null, 300, 10);
+    await run("r-bot2", "th-g", "bot_message", "completed", null, 290, 10);
+    await run("r-routine", "th-a", "routine", "completed", null, 200, 10);
+    await run("r-routine-f", "th-a", "routine", "failed", "Tool failed 3 times", 190, 0);
+    await run("r-limited", "th-a", "routine", "cancelled", AUTOMATION_RATE_LIMITED_ERROR, 180, 0);
+    await run("r-old", "th-a", "user", "completed", null, 60 * 24 * 40, 10);
     await pool.query(`
       INSERT INTO threads VALUES ('th-a', NULL), ('th-g', NULL), ('th-x', 'ext-1');
       INSERT INTO messages VALUES
@@ -95,8 +75,6 @@ postgres("work metrics (PostgreSQL)", () => {
         ('e2','s1','r-retry','run.requeued','{}','${ago(480)}'),
         ('e3','s1',NULL,'routine.fired','{"skipped":true}','${ago(170)}'),
         ('e4','s1',NULL,'routine.fired','{"skipped":false}','${ago(160)}');
-      INSERT INTO steering_messages VALUES
-        ('s-1','${ago(50)}','${ago(49.99)}'), ('s-2','${ago(40)}','${ago(39.9)}'), ('s-3','${ago(30)}',NULL);
       INSERT INTO usage_records VALUES
         ('u1','r-retry',NULL,'op-1','compaction','${ago(120)}'),
         ('u2','r-retry',NULL,'op-1','compaction','${ago(120)}'),
@@ -111,8 +89,9 @@ postgres("work metrics (PostgreSQL)", () => {
 
   it("counts every metric from stored records", async () => {
     const metrics = await summarizeWorkMetrics(prisma, { now });
-    expect(metrics.unrescuedWeeks.reduce((sum, week) => sum + week.tasks, 0)).toBe(3);
-    expect(metrics.unrescuedWeeks.reduce((sum, week) => sum + week.unrescued, 0)).toBe(1);
+    // One run per piece of work; a requeued run needed rescue, and a live one is not counted.
+    expect(metrics.unrescuedWeeks.reduce((sum, week) => sum + week.tasks, 0)).toBe(10);
+    expect(metrics.unrescuedWeeks.reduce((sum, week) => sum + week.unrescued, 0)).toBe(5);
     expect(metrics.completion).toMatchObject({
       completed: 5,
       failed: 2,
@@ -133,7 +112,6 @@ postgres("work metrics (PostgreSQL)", () => {
     // m1 and m3 answered, m5 unanswered after 10 minutes, m6 too recent, x1 external.
     expect(metrics.experience).toMatchObject({ inputs: 3, unansweredInputs: 1 });
     expect(metrics.experience.firstReply).toMatchObject({ count: 2, p50Ms: 33_000 });
-    expect(metrics.experience.interject).toMatchObject({ count: 2, p50Ms: 3_300 });
     expect(metrics.collaboration).toEqual({
       handoffs: 1,
       teammateTurns: 2,

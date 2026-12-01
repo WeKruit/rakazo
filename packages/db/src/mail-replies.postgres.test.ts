@@ -14,10 +14,13 @@ import {
   otherCampaignsThatEmailed,
   projectMailReplyCards,
   publishMailReplyCard,
+  recruitingReplyReceipts,
   roleRepliesCampaignMailbox,
 } from "./mail-replies.js";
 import { createThreadMessage } from "./messages.js";
 import { provisionMessagingIdentity } from "./messaging.js";
+import { openRecruitingRoleInTransaction } from "./recruiting.js";
+import { createRoleCampaign, roleCampaignKey } from "./role-campaigns.js";
 
 const url = process.env.DATABASE_URL;
 const pg = process.env.VERIFY_DATABASE === "1" && url ? describe.sequential : describe.skip;
@@ -50,22 +53,24 @@ pg("one persisted editable mail approval (PostgreSQL)", () => {
       await close?.();
     }
   });
-  async function fixture(keepRuns = false) {
-    const { userId, spaceId, threadId, botId } = identity;
-    if (!keepRuns)
-      await prisma.run.updateMany({
-        where: { threadId, status: { in: ["waiting_input", "queued"] } },
-        data: { status: "cancelled" },
-      });
-    const task = await prisma.task.create({
-      data: {
-        userId,
-        spaceId,
+  /** Another agent in the same conversation, with its own live run and card. */
+  async function secondAgent() {
+    const bot = await prisma.bot.create({
+      data: { spaceId: identity.spaceId, userId: identity.userId, name: "Second", color: "blue" },
+    });
+    return bot.id;
+  }
+  async function fixture(keepRuns = false, botId = identity.botId, emailId = "anchor") {
+    const { userId, spaceId, threadId } = identity;
+    // One live run per agent and conversation: this agent's earlier card run has ended (kept:
+    // it completed when the next run started). Otherwise every earlier card is cancelled.
+    await prisma.run.updateMany({
+      where: {
         threadId,
-        botId,
-        prompt: "Reply with the reviewed text",
-        status: "waiting_input",
+        ...(keepRuns ? { botId } : {}),
+        status: { in: ["waiting_input", "queued", "running"] },
       },
+      data: { status: keepRuns ? "completed" : "cancelled" },
     });
     const run = await prisma.run.create({
       data: {
@@ -73,7 +78,6 @@ pg("one persisted editable mail approval (PostgreSQL)", () => {
         spaceId,
         threadId,
         botId,
-        taskId: task.id,
         status: "waiting_input",
         trigger: "user",
       },
@@ -87,7 +91,7 @@ pg("one persisted editable mail approval (PostgreSQL)", () => {
       body: "Original draft",
       inReplyTo: {
         sourceId: "mail",
-        emailId: "anchor",
+        emailId,
         threadId: "mail-thread",
         subject: "Original",
         sender: "candidate@example.test",
@@ -98,7 +102,7 @@ pg("one persisted editable mail approval (PostgreSQL)", () => {
     const request = boundDirectApprovalRequest(
       { connectorId: "mcp", resourceId: "mail", resourceRevision: 1, toolName: "reply_to_email" },
       {
-        reply_to_uuid: "anchor",
+        reply_to_uuid: emailId,
         eaccount: draft.from,
         to: draft.to[0],
         subject: draft.subject,
@@ -201,6 +205,47 @@ pg("one persisted editable mail approval (PostgreSQL)", () => {
     });
     expect(await prisma.message.count({ where: { runId: f.run.id } })).toBe(1);
   });
+  it("projects a continued send only onto the original card whose approval the recruiter answered", async () => {
+    const f = await fixture(false, identity.botId, randomUUID());
+    expect(
+      await answerRunInput(prisma, {
+        ...f.input,
+        answer: { action: "send", body: "Yes, please send your CV.", cc: [] },
+      }),
+    ).toBe(true);
+    const original = await prisma.message.findUniqueOrThrow({ where: { id: f.message.id } });
+    const blocks = MessageBlockSchema.array().parse(original.blocks);
+    await prisma.run.update({ where: { id: f.run.id }, data: { status: "completed" } });
+    const continued = await prisma.run.create({
+      data: {
+        spaceId: f.actor.spaceId,
+        userId: f.actor.userId,
+        threadId: f.run.threadId,
+        botId: f.run.botId,
+        status: "completed",
+        trigger: "user",
+      },
+    });
+    await prisma.externalEffect.update({
+      where: { id: f.effect.id },
+      data: { runId: continued.id, status: "failed", result: { error: "send_failed" } },
+    });
+    const other = { id: randomUUID(), runId: f.run.id, blocks };
+    const [shown, unrelated] = await projectMailReplyCards(prisma, f.actor, [
+      { id: original.id, runId: f.run.id, blocks },
+      other,
+    ]);
+    expect(shown?.blocks[0]).toMatchObject({ mailReply: { status: "failed", canAnswer: false } });
+    expect(unrelated?.blocks).toEqual(blocks);
+    expect(
+      await publishMailReplyCard(prisma, { ...f.actor, userId: randomUUID() }, f.effect.id),
+    ).toBeNull();
+    const update = await publishMailReplyCard(prisma, f.actor, f.effect.id);
+    expect(update).toMatchObject({ runId: f.run.id, payload: { messageId: original.id } });
+    expect(
+      (await prisma.message.findUniqueOrThrow({ where: { id: original.id } })).blocks,
+    ).toMatchObject([{ mailReply: { status: "failed", canAnswer: false } }]);
+  });
   it.each(["valid", "stale-hash", "foreign-owner"])(
     "atomically rebinds only the owned unchanged scheduling plan: %s",
     async (mode) => {
@@ -218,18 +263,6 @@ pg("one persisted editable mail approval (PostgreSQL)", () => {
             )
           : undefined;
       try {
-        const foreignTask = foreign
-          ? await prisma.task.create({
-              data: {
-                userId: foreign.userId,
-                spaceId: foreign.spaceId,
-                threadId: foreign.threadId,
-                botId: foreign.botId,
-                prompt: "Foreign scheduling plan",
-                status: "completed",
-              },
-            })
-          : undefined;
         const foreignRun = foreign
           ? await prisma.run.create({
               data: {
@@ -237,7 +270,6 @@ pg("one persisted editable mail approval (PostgreSQL)", () => {
                 spaceId: foreign.spaceId,
                 threadId: foreign.threadId,
                 botId: foreign.botId,
-                taskId: foreignTask!.id,
                 trigger: "user",
                 status: "completed",
               },
@@ -349,9 +381,89 @@ pg("one persisted editable mail approval (PostgreSQL)", () => {
     ]);
   });
 
+  it("keeps a discarded reply closed for autonomous retries and allows a later recruiter request", async () => {
+    const f = await fixture(false, identity.botId, "anchor-discarded");
+    const block = MessageBlockSchema.array().parse(f.message.blocks)[0];
+    if (block?.kind !== "ask" || !block.mailReply) throw new Error("missing original approval");
+    const draft = block.mailReply;
+    expect(await answerRunInput(prisma, { ...f.input, answer: "deny" })).toBe(true);
+    const check = () =>
+      prisma.$transaction((tx) =>
+        findSameMailReply(tx, {
+          spaceId: identity.spaceId,
+          threadId: identity.threadId,
+          effectId: "",
+          draft,
+          match: "email",
+          requestRunId: f.run.id,
+        }),
+      );
+    await expect(check()).resolves.toEqual({ effectId: f.effect.id, status: "discarded" });
+    const source = await createThreadMessage(prisma, {
+      threadId: identity.threadId,
+      role: "user",
+      blocks: [
+        { kind: "text", text: "I changed my mind. Please draft a new reply to this candidate." },
+      ],
+    });
+    await prisma.run.update({ where: { id: f.run.id }, data: { sourceMessageId: source.id } });
+    await expect(check()).resolves.toBeUndefined();
+  });
+  it("keeps a rejection newer than the original request when Kruit forwards it late", async () => {
+    const { userId, spaceId, threadId } = identity;
+    const { recruitingGlobalGroupId } = await import("./recruiting-bootstrap.js");
+    const group = await prisma.chatGroup.create({
+      data: { id: recruitingGlobalGroupId(identity), userId, spaceId, name: "Kruit" },
+    });
+    const home = await prisma.thread.create({ data: { groupId: group.id, userId, spaceId } });
+    const humanMessage = (thread: string, nonce?: string) =>
+      createThreadMessage(prisma, {
+        threadId: thread,
+        role: "user",
+        clientNonce: nonce,
+        blocks: [{ kind: "text", text: "Please draft the requested reply for Alex." }],
+      });
+    const before = await humanMessage(home.id);
+    const f = await fixture(false, identity.botId, "anchor-delayed-handoff");
+    const block = MessageBlockSchema.array().parse(f.message.blocks)[0];
+    if (block?.kind !== "ask" || !block.mailReply) throw new Error("Missing Alex approval");
+    const draft = block.mailReply;
+    expect(await answerRunInput(prisma, { ...f.input, answer: "deny" })).toBe(true);
+    const reopen = async (original: string) => {
+      const copy = await humanMessage(threadId, "start-role:sdk-source:" + original);
+      const run = await prisma.run.create({
+        data: {
+          userId,
+          spaceId,
+          threadId,
+          botId: identity.botId,
+          status: "completed",
+          trigger: "user",
+          sourceMessageId: copy.id,
+        },
+      });
+      return prisma.$transaction((tx) =>
+        findSameMailReply(tx, {
+          spaceId,
+          threadId,
+          effectId: "",
+          draft,
+          match: "email",
+          requestRunId: run.id,
+        }),
+      );
+    };
+    await expect(reopen(before.id)).resolves.toEqual({
+      effectId: f.effect.id,
+      status: "discarded",
+    });
+    const after = await humanMessage(home.id);
+    await expect(reopen(after.id)).resolves.toBeUndefined();
+  });
+
   it("shows one card per email: a second identical draft in the conversation finds the first", async () => {
     const first = await fixture();
-    const second = await fixture(true);
+    const second = await fixture(true, await secondAgent());
     const draft = MessageBlockSchema.array().parse(second.message.blocks)[0];
     if (draft?.kind !== "ask" || !draft.mailReply) throw new Error("no draft");
     const same = (body: string) =>
@@ -373,8 +485,9 @@ pg("one persisted editable mail approval (PostgreSQL)", () => {
     expect(await same("Original draft")).toBeUndefined();
   });
   it("sends one email once: a second card for a sent reply cannot send it again", async () => {
-    const first = await fixture();
-    const second = await fixture(true);
+    // Its own candidate email: earlier tests in this conversation answered "anchor".
+    const first = await fixture(false, identity.botId, "anchor-once");
+    const second = await fixture(true, identity.botId, "anchor-once");
     const answer = { action: "send" as const, body: "Sent once", cc: [] };
     expect(await answerRunInput(prisma, { ...first.input, answer })).toBeTruthy();
     await prisma.externalEffect.update({
@@ -385,10 +498,10 @@ pg("one persisted editable mail approval (PostgreSQL)", () => {
     expect(
       await prisma.externalEffect.findUniqueOrThrow({ where: { id: second.effect.id } }),
     ).toMatchObject({ status: "intended" });
-    // A different text is a different email.
+    // A candidate's email gets one reply: a different text to the same email cannot send either.
     expect(
       await answerRunInput(prisma, { ...second.input, answer: { ...answer, body: "Another" } }),
-    ).toBeTruthy();
+    ).toBe(false);
   });
   it("finds people this account already sent a confirmed first email to from another campaign", async () => {
     const earlier = await fixture(true);
@@ -458,28 +571,68 @@ pg("one persisted editable mail approval (PostgreSQL)", () => {
     ).toBe(0);
     // A reply in another campaign this user created is the role's when the role emailed the sender.
     const tag = `${Date.now()}`;
-    for (const [key, request, result] of [
-      ["role", { roleId: "role-x", serverId: "mail" }, { campaignId: "campaign-a" }],
-      [
-        "one-off",
-        { serverId: "mail", direct: true },
-        { campaignId: "campaign-c", eaccount: "Me@Example.test" },
-      ],
-    ] as const)
-      await prisma.externalEffect.create({
+    const server = await prisma.mcpServer.create({
+      data: {
+        id: `mail-${tag}`,
+        spaceId: identity.spaceId,
+        userId: identity.userId,
+        slug: `mail-${tag}`,
+        name: "mail",
+        transport: "streamable_http",
+      },
+    });
+    const roleX = await prisma.$transaction(async (tx) => {
+      const role = await tx.recruitingRole.create({
         data: {
           spaceId: identity.spaceId,
-          runId: earlier.effect.runId,
-          kind: "instantly_role_campaign",
-          idempotencyKey: `test-${key}-${tag}`,
-          status: "completed",
-          request,
-          result,
+          userId: identity.userId,
+          sourceThreadId: identity.threadId,
+          title: "Role X",
+          revision: 1,
+          currentRevisionId: `role-x-${tag}`,
         },
       });
+      await tx.recruitingRoleRevision.create({
+        data: {
+          id: role.currentRevisionId,
+          roleId: role.id,
+          revision: 1,
+          sourceRefs: [],
+          criteria: [],
+          preferences: [],
+          definitionQuestions: [],
+        },
+      });
+      return role;
+    });
+    await createRoleCampaign(
+      prisma,
+      {
+        key: roleCampaignKey(server.id, roleX.id),
+        spaceId: identity.spaceId,
+        userId: identity.userId,
+        roleId: roleX.id,
+        mcpServerId: server.id,
+        runId: earlier.effect.runId,
+        link: "own",
+      },
+      { campaignId: "campaign-a", leads: {} },
+    );
+    // A role-less one-off campaign from before role campaigns had their own table.
+    await prisma.externalEffect.create({
+      data: {
+        spaceId: identity.spaceId,
+        runId: earlier.effect.runId,
+        kind: "instantly_role_campaign",
+        idempotencyKey: `instantly-direct-campaign:${server.id}:campaign-c`,
+        status: "completed",
+        request: { serverId: server.id, direct: true },
+        result: { campaignId: "campaign-c", eaccount: "Me@Example.test" },
+      },
+    });
     const reply = {
-      serverId: "mail",
-      roleId: "role-x",
+      serverId: server.id,
+      roleId: roleX.id,
       threadId: identity.threadId,
       campaignId: "campaign-c",
       senders: ["Noah@example.test"],
@@ -519,7 +672,8 @@ pg("one persisted editable mail approval (PostgreSQL)", () => {
 
   it("shows one card per campaign send: a second agent sending the same people finds the first", async () => {
     const first = await fixture();
-    const second = await fixture(true);
+    const other = await secondAgent();
+    const second = await fixture(true, other);
     await prisma.externalEffect.updateMany({
       where: { id: { in: [first.effect.id, second.effect.id] } },
       data: { kind: "mcp__mail__native_instantly_activate_campaign", result: {} },
@@ -606,5 +760,75 @@ pg("one persisted editable mail approval (PostgreSQL)", () => {
       data: { kind: "mcp__mail__native_instantly_activate_campaign", result: {} },
     });
     expect(await waiting(changed.effect.id, { ...card, firstEmail: "c" })).toBeUndefined();
+  });
+  it("joins an original human decision to its edited provider receipt after the effect moves to the answering run", async () => {
+    const f = await fixture(false, identity.botId, randomUUID());
+    const { threadId, userId, spaceId } = identity;
+    await prisma.$transaction((tx) =>
+      openRecruitingRoleInTransaction(tx, f.actor, { threadId, title: "Receipt verification" }),
+    );
+    const finalBody = "Please send only your preferred contact.";
+    expect(
+      await answerRunInput(prisma, {
+        ...f.input,
+        answer: { action: "send", body: finalBody, cc: [] },
+      }),
+    ).toBeTruthy();
+    const completed = await prisma.run.create({
+      data: {
+        userId,
+        spaceId,
+        threadId,
+        botId: identity.botId,
+        status: "completed",
+        trigger: "user",
+      },
+    });
+    await prisma.externalEffect.update({
+      where: { id: f.effect.id },
+      data: {
+        runId: completed.id,
+        status: "completed",
+        result: { status: "sent_recorded" },
+      },
+    });
+    const withdrawn = await fixture(false, identity.botId, randomUUID());
+    const correction = await createThreadMessage(prisma, {
+      threadId,
+      role: "user",
+      blocks: [{ kind: "text", text: "Only ask for a phone number." }],
+    });
+    await prisma.externalEffect.update({
+      where: { id: withdrawn.effect.id },
+      data: {
+        status: "failed",
+        result: { dispatched: false, cardConfirmation: { closed: true, messageId: correction.id } },
+      },
+    });
+    const filter = { recipient: "CANDIDATE@example.test" };
+    for (const scope of [
+      { userId, spaceId },
+      { userId, spaceId, threadId },
+    ]) {
+      const result = await recruitingReplyReceipts(prisma, scope, filter);
+      expect(result.receipts.find((r) => r.effectId === withdrawn.effect.id)).toMatchObject({
+        approved: null,
+        closedByRecruiterMessageId: correction.id,
+        provider: { status: "not_dispatched" },
+      });
+      expect(result.receipts.find((r) => r.effectId === f.effect.id)).toMatchObject({
+        approved: true,
+        closedByRecruiterMessageId: null,
+        cardDraft: { body: finalBody },
+        provider: { status: "sent", body: finalBody },
+      });
+    }
+    expect(
+      (await recruitingReplyReceipts(prisma, { userId, spaceId, threadId: "other-role" }, filter))
+        .receipts,
+    ).toEqual([]);
+    expect(
+      (await recruitingReplyReceipts(prisma, { userId: "another", spaceId }, filter)).receipts,
+    ).toEqual([]);
   });
 });

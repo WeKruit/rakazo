@@ -1,0 +1,79 @@
+import type { Actor } from "@rakazo/contracts";
+import { GMAIL_MCP_ENDPOINT } from "@rakazo/core";
+import { Prisma } from "./client.js";
+
+/**
+ * Adds product_mail_events(role, person, direction, at) to a query with the actor's roles
+ * CTE (id and thread_id). Only unambiguous identity and dated provider observations count.
+ */
+export function productMailSql(
+  actor: Actor,
+  roleIds: readonly string[] | undefined,
+  keys: readonly string[] | undefined,
+) {
+  return Prisma.sql`
+    mail_roles AS MATERIALIZED (
+      SELECT r.* FROM roles r
+      WHERE true
+        ${roleIds?.length ? Prisma.sql`AND r.id IN (${Prisma.join(roleIds)})` : Prisma.empty}
+        ${keys?.length ? Prisma.sql`AND EXISTS (SELECT 1 FROM recruiting_candidates c WHERE c."roleId" = r.id AND c."candidateKey" IN (${Prisma.join(keys)}))` : Prisma.empty}
+    ),
+    role_campaigns AS MATERIALIZED (
+      SELECT c.* FROM recruiting_role_campaigns c JOIN mail_roles r ON r.id = c."roleId"
+      WHERE c."spaceId" = ${actor.spaceId} AND c."userId" = ${actor.userId}
+    ),
+    candidate_addresses AS (
+      SELECT "roleId", email, min(person) AS person FROM (
+        SELECT c."roleId", lower(btrim(l.value->>'email')) AS email, l.key AS person
+        FROM role_campaigns c CROSS JOIN LATERAL jsonb_each(
+          CASE WHEN jsonb_typeof(c.state->'leads') = 'object' THEN c.state->'leads' ELSE '{}'::jsonb END
+        ) l JOIN recruiting_candidates rc ON rc."roleId" = c."roleId" AND rc."candidateKey" = l.key
+        UNION ALL
+        SELECT o."roleId", lower(btrim(o.email)), o."candidateKey"
+        FROM recruiting_candidate_occurrences o JOIN mail_roles r ON r.id = o."roleId"
+        WHERE o.email IS NOT NULL
+        UNION ALL
+        SELECT c."roleId", lower(btrim(p.profile->>'email')), c."candidateKey"
+        FROM recruiting_candidates c JOIN mail_roles r ON r.id = c."roleId"
+        JOIN recruiting_saved_profiles p ON p."personKey" = c."candidateKey"
+          AND p."ownerUserId" = ${actor.userId} AND p."spaceId" = ${actor.spaceId}
+      ) addresses WHERE email <> '' GROUP BY "roleId", email HAVING min(person) = max(person)
+    ),
+    observed_mail AS (
+      SELECT m.role_id, lower(btrim(a.email)) AS email, m.direction, m.message_at AS at
+      FROM recruiting_inbox_messages m JOIN mail_roles r ON r.id = m.role_id
+      CROSS JOIN LATERAL jsonb_array_elements_text(
+        CASE WHEN m.direction = 'received' THEN jsonb_build_array(m.email->>'sender')
+          WHEN m.direction = 'sent' AND jsonb_typeof(m.email->'recipients') = 'array'
+            THEN m.email->'recipients' ELSE '[]'::jsonb END
+      ) a(email)
+      WHERE m.user_id = ${actor.userId} AND m.space_id = ${actor.spaceId} AND m.message_at IS NOT NULL
+      UNION ALL
+      SELECT c."roleId", lower(btrim(sent.key)), 'sent',
+        CASE WHEN pg_input_is_valid(sent.value, 'timestamp with time zone') THEN sent.value::timestamptz AT TIME ZONE 'UTC' END
+      FROM role_campaigns c JOIN mail_roles r ON r.id = c."roleId"
+      JOIN runs op ON op."threadId" = r.thread_id AND op."userId" = ${actor.userId} AND op."spaceId" = ${actor.spaceId}
+      JOIN external_effects e ON e."runId" = op.id AND e."spaceId" = ${actor.spaceId} AND e.status = 'completed'
+        AND e.kind IN ('instantly__instantly__activate_campaign', 'instantly__instantly__get_campaign')
+        AND e.result#>>'{structuredContent,source}' = 'local_native_instantly_rest'
+        AND e.result#>>'{structuredContent,result,campaignId}' = c."campaignId"
+      CROSS JOIN LATERAL jsonb_each_text(CASE WHEN jsonb_typeof(e.result#>'{structuredContent,result,emailedAt}') = 'object'
+        THEN e.result#>'{structuredContent,result,emailedAt}' ELSE '{}'::jsonb END) sent
+      WHERE e.result#>'{structuredContent,result,emailed}' ? sent.key
+      UNION ALL
+      SELECT r.id, lower(btrim(g.payload->>'to')), 'sent',
+        CASE WHEN pg_input_is_valid(g.payload->>'sentAt', 'timestamp with time zone')
+          THEN (g.payload->>'sentAt')::timestamptz AT TIME ZONE 'UTC' END
+      FROM mail_roles r JOIN runs op ON op."threadId" = r.thread_id AND op."userId" = ${actor.userId} AND op."spaceId" = ${actor.spaceId}
+      JOIN external_effects e ON e."runId" = op.id AND e."spaceId" = ${actor.spaceId} AND e.status = 'completed'
+      JOIN mcp_servers s ON s."userId" = ${actor.userId} AND s."spaceId" = ${actor.spaceId}
+        AND s.endpoint = ${GMAIL_MCP_ENDPOINT} AND e.kind = 'mcp__' || s.slug || '__send_message'
+      CROSS JOIN LATERAL (SELECT coalesce(e.result#>'{structuredContent,result}', e.result->'structuredContent') AS payload) g
+      WHERE g.payload->'sent' = 'true'::jsonb AND nullif(g.payload->>'messageId', '') IS NOT NULL
+    ),
+    product_mail_events AS (
+      SELECT a."roleId" AS role, a.person, m.direction, m.at
+      FROM observed_mail m JOIN candidate_addresses a ON a."roleId" = m.role_id AND a.email = m.email
+      WHERE m.at IS NOT NULL
+    ),`;
+}

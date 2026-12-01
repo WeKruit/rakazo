@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 -- Replace the original provider-specific columns with an extensible provider configuration.
 ALTER TABLE "workspace_memory_configs"
 ADD COLUMN "provider" TEXT,

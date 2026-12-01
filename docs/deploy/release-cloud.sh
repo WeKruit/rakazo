@@ -2,7 +2,7 @@
 # Release script for rakazo production (copied from the release session; cloud copy of the Mac release-main.sh) for rakazo production (Modal app wekruit-recruiting).
 #
 #   release-cloud.sh <SHA> check    # read-only: live revision, migration/infra diff, active-run gate
-#   release-cloud.sh <SHA> deploy   # check + unit tests (red blocks) + modal deploy --strategy recreate + readiness/revision proof
+#   release-cloud.sh <SHA> deploy   # check + unit tests (red blocks) + migrate step + modal deploy --strategy recreate + readiness/revision proof
 #   release-cloud.sh <SHA> test     # unit tests only, no prod access; run while prod is busy so the deploy skips them
 #   release-cloud.sh <SHA> prebuild # build the Modal image for SHA only, nothing deployed
 #   release-cloud.sh main watch     # keep running: test and prebuild each new origin/main head as it lands (background)
@@ -22,6 +22,9 @@
 #                                   # capped searches, a restart mid-search). The one paid test run: once a
 #                                   # day after a batch deploy; it reports and does not gate.
 #   RELEASE_SKIP_TEST_ENV=<short> ... deploy  # production without a test-environment pass (emergency)
+#   RELEASE_SCHEMA_CUTOVER=<short> ... deploy  # quiesce the old app before incompatible schema
+#                                   # changes. The same mode must pass on test before production.
+#   RELEASE_ACTOR_CUTOVER=<short>   # install and verify the restricted API role policies in this schema cutover
 #   RELEASE_TEST_DATABASE_URL=postgresql://…@localhost/scratch  # also run the real-Postgres journeys
 #                                   # (pnpm test:integration) after the unit tests; local scratch DB only
 #
@@ -130,7 +133,7 @@ case "$MODE" in check|deploy|journeys) mkdir -p "$WORK"; exec > >(tee -a "$WORK/
 # everything). RELEASE_FULL_TESTS=1 always runs the whole suite. One test run at a time; a second
 # caller for the same commit waits and reuses the result.
 TREE="$WORK/testtree"
-code_same() { git -C "$REPO" diff --quiet "$1" "$2" -- . ':(exclude)docs'; }
+code_same() { git -C "$REPO" diff --quiet "$1" "$2" -- . ':(exclude)docs' && git -C "$REPO" diff --quiet "$1" "$2" -- docs/deploy; }
 module_only() { ! git -C "$REPO" diff --name-only "$1" "$2" -- . ':(exclude)docs' | grep -qvE '\.(ts|tsx|mts|cts|js|mjs|cjs|jsx)$'; }
 run_tests() {
   local TESTED="$WORK/tested/$SHA" LOG="$WORK/test-$SHORT.log" prev base="" scope
@@ -171,8 +174,9 @@ run_tests() {
 }
 # Production stays on builds that already ran on the test environment (same code outside docs/).
 passed_on_test() {
-  local prev; [ -f "$PASSED/$SHA" ] && return 0
-  for prev in $(ls -t "$PASSED" 2>/dev/null | head -80); do
+  local prev receipts="${1:-$PASSED}"; [ -f "$receipts/$SHA" ] && return 0
+  for prev in $(ls -t "$receipts" 2>/dev/null | head -80); do
+    [ -f "$receipts/$prev" ] || continue
     git -C "$REPO" cat-file -e "$prev^{commit}" 2>/dev/null || git -C "$REPO" fetch -q origin "$prev" 2>/dev/null || continue
     code_same "$prev" "$SHA" && return 0
   done
@@ -183,7 +187,8 @@ if [ "$TARGET" = prod ] && [ "$MODE" = deploy ] && [ "${RELEASE_ROLLBACK:-}" != 
   die "$SHORT has not passed on the test environment; run RELEASE_TARGET=test first (RELEASE_SKIP_TEST_ENV=$SHORT for an emergency)"
 fi
 # The recruiter's real path on the test environment, run on the deployed build. "staging-quick"
-# (sign-in, pages, Kruit memory, browser regressions) gates the deploy; "staging" adds the first question, searches with
+# is the health wave (sign-in, pages, a remembered fact, one role opened; about a minute) and gates
+# the deploy; the full gate runs once afterwards, outside the deploy. "staging" adds the first question, searches with
 # a countdown, mid-search messages and a server restart mid-search (about 20 minutes and a few
 # dollars of capped searches). Nothing is sent: the test environment has no mail or outreach
 # credentials. $1 is the release folder, $2 the suite.
@@ -231,10 +236,15 @@ N=$(containers); log "containers running: $N"
 [ "$N" = 1 ] || { [ "$TARGET" = test ] && [ "$N" = 0 ]; } || die "expected exactly 1 container (another deploy may be in progress)"
 
 # 3) Active-run gate: recreate kills in-flight runs. waiting_input cards survive recreate.
-log "checking active runs"; ACTIVE=$(db_query "$ACTIVE_SQL") || ACTIVE="unknown"
+# A stopped test app has no worker, so no run can be cut off; its DB is only reachable through a
+# container, so asking would wait the whole gap timeout on "unknown".
+if [ "$N" = 0 ]; then ACTIVE="[]"; log "no container: nothing running to protect"
+else log "checking active runs"; ACTIVE=$(db_query "$ACTIVE_SQL") || ACTIVE="unknown"; fi
 log "active runs (30 min): $ACTIVE"
 LEDGER_BEFORE=$(db_query "$LEDGER_SQL") || LEDGER_BEFORE="unknown (db query failed)"
 log "ledger before: $LEDGER_BEFORE"
+# Every migration starts with SET statement_timeout = 0 (check:standard refuses a new one
+# without it), so the release step never stops on a long data statement.
 [ "$MODE" = check ] && { log "CHECK DONE $SHORT (nothing deployed)"; exit 0; }
 [ "$MODE" = deploy ] || die "mode must be check, test, journeys or deploy"
 # The cross-role readback needs a private file listing the test copies plus a sign-in; without
@@ -255,13 +265,12 @@ if [ "${RELEASE_PREBUILD:-1}" = 1 ] && [ ! -f "$WORK/prebuilt/$SHA" ]; then
   prebuild_image "$DIR" > "$WORK/prebuild-$SHORT.log" 2>&1 &
   PREBUILD=$!; log "building image for $SHORT in the background"
 fi
-if [ "$TARGET" = test ] && [ "${RELEASE_TEST_UNITS:-}" != 1 ]; then
-  log "unit tests skipped on the test environment (RELEASE_TEST_UNITS=1 runs them)"
-  # Test runs on the test environment never hold its deploys.
-  RELEASE_ALLOW_ACTIVE=$SHORT
-else
-  run_tests
-fi
+# Unit tests run once, in the PR's own check before it merges; the deploy does not rerun them
+# (`release-cloud.sh <SHA> test` still runs them on demand). Production still refuses a build that
+# has not passed on the test environment.
+log "unit tests are the PR's check before merge; not rerun in the deploy"
+# Test runs on the test environment never hold its deploys.
+[ "$TARGET" = test ] && RELEASE_ALLOW_ACTIVE=$SHORT
 # Wait for a gap with no running work (waiting_input is excluded above); give up after RELEASE_GAP_WAIT s.
 gap_deadline=$(( $(date +%s) + ${RELEASE_GAP_WAIT:-1800} ))
 while [ "$ACTIVE" != "[]" ] && [ "${RELEASE_ALLOW_ACTIVE:-}" != "$SHORT" ] && [ "${RELEASE_ROLLBACK:-}" != 1 ]; do
@@ -271,8 +280,9 @@ while [ "$ACTIVE" != "[]" ] && [ "${RELEASE_ALLOW_ACTIVE:-}" != "$SHORT" ] && [ 
 done
 
 # Left-nav pages that already fail on the live build do not block a release; only regressions do.
+# On the test environment the health wave opens the same pages, so this runs on production only.
 BASE_VIEWS=unknown
-if [ -f "$DIR/infra/acceptance/home-load.mjs" ] && [ -n "${RAKAZO_EMAIL:-}" ] && [ -n "${RAKAZO_PASSWORD:-}" ]; then
+if [ "$TARGET" = prod ] && [ -f "$DIR/infra/acceptance/home-load.mjs" ] && [ -n "${RAKAZO_EMAIL:-}" ] && [ -n "${RAKAZO_PASSWORD:-}" ]; then
   RAKAZO_ORIGIN="$ORIGIN" RAKAZO_SESSION_FILE="$WORK/home-session.json" \
     node "$DIR/infra/acceptance/home-load.mjs" > "$WORK/home-base-$SHORT.log" 2>&1 && BASE_VIEWS=ok || {
       [ $? = 3 ] || BASE_VIEWS=failing; }
@@ -286,6 +296,63 @@ fi
 PROBE=$!; trap 'kill $PROBE 2>/dev/null || true' EXIT
 # Uses this script's own checkout, so the guard also covers older releases and rollbacks' targets.
 (cd "$(dirname "$0")/../.." && modal run -q infra/modal/db_url_check.py) || die "database URLs are misconfigured for $TARGET; fix the Secret before deploying"
+# Release phase: migrations run once here, before the new container starts; boot only checks
+# status. It refuses while a failed migration is present (resolve it first; never automatic).
+# --detach keeps it running if this client disconnects mid-migration.
+# Old workers still refer to the tables removed by an incompatible migration. Use the same
+# application stop used by sync-test-data.sh, before touching those tables. A failed cutover
+# cannot roll the old binary onto the new schema. The encrypted pre-release copy stays available.
+SCHEMA_CUTOVER=0
+ACTOR_CUTOVER=0
+if [ -n "${RELEASE_ACTOR_CUTOVER:-}" ]; then
+  [ "$RELEASE_ACTOR_CUTOVER" = "$SHORT" ] && [ "${RELEASE_SCHEMA_CUTOVER:-}" = "$SHORT" ] || die "actor policy rollout requires the named schema cutover"
+  if [ "$TARGET" = prod ]; then
+    passed_on_test "$PASSED/actor" || die "the actor policy rollout must pass on the test environment first"
+  fi
+  ACTOR_CUTOVER=1
+fi
+if [ -n "${RELEASE_SCHEMA_CUTOVER:-}" ]; then
+  [ "$RELEASE_SCHEMA_CUTOVER" = "$SHORT" ] || die "schema cutover must name the candidate revision"
+  if [ "$TARGET" = prod ]; then
+    passed_on_test "$PASSED/schema" || die "this schema cutover has not passed on the test environment"
+    previous="$WORK/releases/$LIVE"
+    if [ ! -f "$previous/.wekruit-source-revision" ]; then
+      mkdir -p "$previous"
+      git -C "$REPO" archive --format=tar "$LIVE" | tar -x -C "$previous"
+      echo "$LIVE" > "$previous/.wekruit-source-revision"
+    fi
+  fi
+  if [ ! -f "$WORK/prebuilt/$SHA" ]; then
+    prebuild_image "$DIR" || die "candidate image must build before stopping the writer"
+  fi
+  SCHEMA_CUTOVER=1
+  if [ "$TARGET" = prod ]; then
+    [ "$(db_query "$ACTIVE_SQL")" = "[]" ] || die "new work arrived before the schema cutover"
+  fi
+  log "quiescing the old $TARGET writer for the schema cutover"
+  modal app stop -y "$MODAL_APP_NAME" || die "could not stop the old writer"
+  for _ in $(seq 1 60); do [ "$(containers)" = 0 ] && break; sleep 2; done
+  [ "$(containers)" = 0 ] || die "the old writer still has a container"
+  if [ "$TARGET" = prod ]; then
+    log "verifying an encrypted backup taken after the old writer stopped"
+    if ! (cd "$DIR" && modal run -q infra/modal/backup_rehearsal.py); then
+      log "backup verification failed before migration; restoring the previous service"
+      (cd "$previous" && modal deploy --strategy recreate infra/modal/app.py) || die "could not restore the previous service"
+      for _ in $(seq 1 60); do [ "$(live_revision)" = "$LIVE" ] && break; sleep 3; done
+      [ "$(live_revision)" = "$LIVE" ] || die "the previous service failed its readiness check"
+      die "backup verification failed; previous service restored on the original schema"
+    fi
+  fi
+fi
+log "migrating for $SHORT"
+migrate_release() {
+  if [ "$ACTOR_CUTOVER" = 1 ]; then
+    modal run --detach -q infra/modal/migrate.py --activate-actor-policies
+  else
+    modal run --detach -q infra/modal/migrate.py
+  fi
+}
+(cd "$DIR" && migrate_release) || die "release migration step failed or refused for $SHORT; nothing deployed"
 log "deploying $SHORT (recreate)"
 (cd "$DIR" && modal deploy --strategy recreate infra/modal/app.py) || die "modal deploy failed for $SHORT"
 
@@ -293,6 +360,7 @@ log "deploying $SHORT (recreate)"
 #    Otherwise redeploy the previous build automatically (its release folder is kept here).
 rollback() {
   [ "$TARGET" = test ] && die "$1 (test environment; not rolled back)"
+  [ "$SCHEMA_CUTOVER" = 0 ] || die "$1; schema was migrated. Restore compatibility before redeploying the previous binary."
   local prev="$WORK/releases/$LIVE"
   [ "$LIVE" != unknown ] && [ -d "$prev" ] || die "$1; NO AUTO-ROLLBACK (no local build of previous ${LIVE:0:8})"
   log "ROLLING BACK to ${LIVE:0:8}: $1"
@@ -312,7 +380,10 @@ if [ -f "$DIR/infra/acceptance/smoke.mjs" ]; then
   log "smoke ok: $(tail -1 "$WORK/smoke-$SHORT.log")"
   # Signed-in Home and the left-nav pages (Contacts, Sequence, Inbox, Interview) must open within budget.
   # A fresh container may be cold, so it gets a second try. Needs RAKAZO_EMAIL/RAKAZO_PASSWORD.
-  if [ -f "$DIR/infra/acceptance/home-load.mjs" ] && [ -n "${RAKAZO_EMAIL:-}" ] && [ -n "${RAKAZO_PASSWORD:-}" ]; then
+  # Production only: on the test environment the health wave below opens the same pages.
+  if [ "$TARGET" = test ]; then
+    :
+  elif [ -f "$DIR/infra/acceptance/home-load.mjs" ] && [ -n "${RAKAZO_EMAIL:-}" ] && [ -n "${RAKAZO_PASSWORD:-}" ]; then
     home=1
     # A fresh container runs its startup backfills first, so later attempts wait longer.
     for attempt in 1 2 3; do
@@ -385,5 +456,10 @@ LEDGER_AFTER=$(db_query "$LEDGER_SQL") || LEDGER_AFTER="unknown (db query failed
 kill $PROBE 2>/dev/null || true
 DOWN=$(awk '$2!="200"{n++} END{print n*2+0}' "$WORK/health-$SHORT.log")
 log "ledger after: $LEDGER_AFTER"
-[ "$TARGET" = test ] && { mkdir -p "$PASSED"; touch "$PASSED/$SHA"; }
+if [ "$TARGET" = test ]; then
+  mkdir -p "$PASSED"
+  touch "$PASSED/$SHA"
+  if [ "$SCHEMA_CUTOVER" = 1 ]; then mkdir -p "$PASSED/schema"; touch "$PASSED/schema/$SHA"; fi
+  if [ "$ACTOR_CUTOVER" = 1 ]; then mkdir -p "$PASSED/actor"; touch "$PASSED/actor/$SHA"; fi
+fi
 echo "RELEASE OK ($TARGET) $SHORT live=$SHA previous=$LIVE health_non200≈${DOWN}s"

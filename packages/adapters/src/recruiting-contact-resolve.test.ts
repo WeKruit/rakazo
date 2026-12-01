@@ -1,6 +1,6 @@
 import type { ConnectorCall } from "@rakazo/adapter-kit";
 import type * as Database from "@rakazo/db";
-import { listRecruitingCandidates } from "@rakazo/db";
+import { confirmedSendRecipients, listRecruitingCandidates } from "@rakazo/db";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { agentCrmCandidatesArgs } from "./mcp-connector.js";
 import {
@@ -12,6 +12,7 @@ import {
 vi.mock("@rakazo/db", async (importOriginal) => ({
   ...(await importOriginal<typeof Database>()),
   listRecruitingCandidates: vi.fn(),
+  confirmedSendRecipients: vi.fn().mockResolvedValue(new Set()),
 }));
 
 // Same CRM shapes as apps/api recruiting.test.ts "live CRM browser reads".
@@ -93,9 +94,11 @@ function fixture(
       };
     },
   };
-  const leadBindings: { result: unknown }[] = [];
+  const leadBindings: { campaignId: string; state: unknown }[] = [];
   const prisma = {
-    externalEffect: { findMany: vi.fn(async () => leadBindings) },
+    recruitingRoleCampaign: { findMany: vi.fn(async () => leadBindings) },
+    externalEffect: { findMany: vi.fn(async () => []) },
+    recruitingCandidateOccurrence: { findMany: vi.fn(async () => []) },
     mcpServer: { findMany: vi.fn(async () => []) },
   } as never;
   const context = { runId: "run-resolve", operationId: "op", signal: new AbortController().signal };
@@ -138,7 +141,7 @@ describe("resolveRecruitingContact", () => {
       null,
     );
     expect(unresolvedContactEmailError("run-resolve", "sumeet.parekh@gmail.com", "Sumeet")).toBe(
-      "No stored email for Sumeet; resolve the contact first, never guess an address",
+      "No stored email for Sumeet in this run.",
     );
   });
 
@@ -169,12 +172,42 @@ describe("resolveRecruitingContact", () => {
   it("uses the lead address stored when a saved person was added to the role's campaign", async () => {
     const f = fixture([], [{ name: "Adam Test", linkedinUrl: "https://www.linkedin.com/in/adam" }]);
     f.leadBindings.push({
-      result: { leads: { "key-0": { leadId: "l1", email: "adam@example.test" } } },
+      campaignId: "c-1",
+      state: { leads: { "key-0": { leadId: "l1", email: "adam@example.test" } } },
     });
     expect((await f.resolve("adam")).matches).toMatchObject([
       { name: "Adam Test", email: "adam@example.test", sources: ["saved_pool"] },
     ]);
+    expect((await f.resolve("ADAM@example.test")).matches).toMatchObject([
+      {
+        name: "Adam Test",
+        email: "adam@example.test",
+        sources: ["saved_pool"],
+      },
+    ]);
     expect(unresolvedContactEmailError("run-resolve", "adam@example.test", "Adam Test")).toBeNull();
+  });
+
+  it("resolves a prior recipient by the exact address on this role's completed send", async () => {
+    const f = fixture([]);
+    f.leadBindings.push({ campaignId: "analytics", state: {} });
+    const email = "jules@example.test";
+    vi.mocked(confirmedSendRecipients).mockResolvedValueOnce(new Set([email]));
+    const result = await f.resolve("Jules@example.test");
+    expect(confirmedSendRecipients).toHaveBeenCalledWith(
+      expect.anything(),
+      actor,
+      ["analytics"],
+      [email],
+    );
+    expect(result).toMatchObject({
+      status: "resolved",
+      matches: [{ name: null, email, sources: ["confirmed_campaign_recipient"] }],
+    });
+    expect(unresolvedContactEmailError("run-resolve", email)).toBeNull();
+    expect(unresolvedContactEmailError("run-resolve", email, "Another person")).toBeTruthy();
+    expect((await f.resolve("other@example.test")).status).toBe("not_found");
+    expect((await f.resolve("Jules")).status).toBe("not_found");
   });
 
   it("returns every match for disambiguation when several people share the name", async () => {
@@ -208,6 +241,7 @@ describe("resolveRecruitingContact", () => {
       {
         prisma: {
           recruitingRole: { findMany },
+          recruitingRoleCampaign: { findMany: async () => [] },
           externalEffect: { findMany: async () => [] },
         } as never,
         connector: f.connector,
@@ -256,6 +290,7 @@ describe("resolveRecruitingContact", () => {
               { id: "data-infra", title: "Data Infra" },
             ],
           },
+          recruitingRoleCampaign: { findMany: async () => [] },
           externalEffect: { findMany: async () => [] },
         } as never,
         connector: f.connector,
@@ -276,6 +311,7 @@ describe("resolveRecruitingContact", () => {
     const deps = {
       prisma: {
         recruitingRole: { findMany: async () => [] },
+        recruitingRoleCampaign: { findMany: async () => [] },
         externalEffect: { findMany: async () => [] },
         $queryRaw: queryRaw,
       } as never,

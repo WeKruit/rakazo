@@ -171,8 +171,6 @@ function candidate(index: number): RecruitingCandidate {
       effectId: "fixture-effect",
       rowIndex: index,
       artifactRef: { artifactId: "fixture-result", sha256: "a".repeat(64) },
-      taskId: "fixture-task",
-      actionId: "fixture-action",
       requestCursor: null,
       outputId: null,
       observedAt: checkedAt,

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { saveRecruitingPeopleSearch } from "./recruiting-tools.js";
+import { savedSearchPeople, saveRecruitingPeopleSearch } from "./recruiting-tools.js";
 
 const db = vi.hoisted(() => ({
   listRunToolResults: vi.fn(),
@@ -21,8 +21,6 @@ const context = {
 const trusted = {
   actor: { userId: "user-1", spaceId: "space-1" },
   runId: "run-1",
-  leaseOwner: "worker",
-  leaseFence: 1,
   effectId: "save-2",
   effectRequest: {},
 } as never;
@@ -41,7 +39,7 @@ function call(effectId: string, minute: number, name: string) {
   };
 }
 
-type Save = { createdAt: Date; idempotencyKey: string; result: unknown };
+type Save = { id?: string; createdAt: Date; idempotencyKey: string; result: unknown };
 
 const updateMany = vi.fn(async (..._args: unknown[]) => ({ count: 1 }));
 
@@ -83,8 +81,30 @@ function deps(
       },
       // Everyone held was saved after the ask, by this search.
       recruitingCandidateOccurrence: {
-        findMany: vi.fn(async ({ where }: { where: { page: { observedAt: { lt?: Date } } } }) =>
-          where.page.observedAt.lt ? [] : held.map((candidateKey) => ({ candidateKey })),
+        findMany: vi.fn(
+          async ({
+            where,
+          }: {
+            where: { pageId?: { in: string[] }; page?: { observedAt: { lt?: Date } } };
+          }) =>
+            // The rows an autosave saved, each the person's own saved row.
+            where.pageId
+              ? autoSaves
+                  .filter((save) => save.id && where.pageId!.in.includes(save.id))
+                  .map((save) => ({
+                    pageId: save.id,
+                    rowIndex: 0,
+                    name: `Saved ${save.id}`,
+                    title: null,
+                    company: null,
+                    location: null,
+                    reason: "Why the search returned them",
+                    email: null,
+                    shown: { snippet: "From the saved row" },
+                  }))
+              : where.page?.observedAt.lt
+                ? []
+                : held.map((candidateKey) => ({ candidateKey })),
         ),
       },
       recruitingCalibrationRound: { findFirst: vi.fn(async () => null) },
@@ -131,25 +151,47 @@ describe("saveRecruitingPeopleSearch", () => {
     expect(saved()).toEqual(["second"]);
   });
 
+  it("saves a person once when two searches return the same LinkedIn profile", async () => {
+    const twice = call("search-2", 5, "first");
+    twice.result.content[0]!.text = "Title: first\nURL: https://linkedin.com/in/first/\n";
+    db.listRunToolResults.mockResolvedValue([twice, call("search-1", 1, "first")]);
+    await saveRecruitingPeopleSearch(deps(null), trusted, {} as never, context);
+    expect(saved()).toEqual(["first"]);
+  });
+
+  // An autosave's result names who it saved and where; the person's row holds the rest.
   const autoSave = (search: string, minute: number, key: string): Save => ({
+    id: `autosave-${search}`,
     createdAt: new Date(2026, 9, 26, 3, minute),
     idempotencyKey: `people-search-autosave:${search}`,
-    result: { candidateRows: [{ candidateKey: key, alreadyInPool: false, name: key }] },
+    result: { candidateRows: [{ rowIndex: 0, candidateKey: key, alreadyInPool: false }] },
   });
 
   it("returns the rows already saved as searches returned instead of saving them again", async () => {
-    const result = await saveRecruitingPeopleSearch(
-      deps(null, [autoSave("search-1", 2, "first"), autoSave("search-2", 6, "second")]),
-      trusted,
-      {} as never,
-      context,
-    );
+    const saving = deps(null, [
+      autoSave("search-1", 2, "first"),
+      autoSave("search-2", 6, "second"),
+    ]);
+    const result = await saveRecruitingPeopleSearch(saving, trusted, {} as never, context);
     expect(db.saveRecruitingCandidatePeopleSearch).not.toHaveBeenCalled();
-    expect(result).toMatchObject({
+    // The save names who it holds; each person is read back from their saved row.
+    expect(result).toEqual({
       status: "saved",
       newPeople: 2,
-      candidateRows: [{ candidateKey: "first" }, { candidateKey: "second" }],
+      candidateRows: [
+        { rowIndex: 0, candidateKey: "first", alreadyInPool: false, pageId: "autosave-search-1" },
+        { rowIndex: 0, candidateKey: "second", alreadyInPool: false, pageId: "autosave-search-2" },
+      ],
     });
+    expect(await savedSearchPeople((saving as { prisma: never }).prisma, result)).toMatchObject([
+      {
+        candidateKey: "first",
+        name: "Saved autosave-search-1",
+        reason: "Why the search returned them",
+        snippet: "From the saved row",
+      },
+      { candidateKey: "second", name: "Saved autosave-search-2" },
+    ]);
     expect(updateMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: { id: "save-2", status: "executing" } }),
     );
