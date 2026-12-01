@@ -13,14 +13,14 @@ it("validates the proposed card and its option labels against the selected human
   const original = { words: "Use the name I gave.", earlier: ["The title is Project Atlas · Evening."], files: [] };
   vi.mocked(roleRequestParts).mockResolvedValue(original);
   const check = () => reviewClaudeRoleQuestion({} as never, key, source, card, {} as never);
-  vi.mocked(readOnlyClaudeTurn).mockResolvedValueOnce({ text: "Project Atlas · Evening", uuid: "decision" });
+  vi.mocked(readOnlyClaudeTurn).mockResolvedValueOnce({ text: "Project Atlas · Evening", uuid: "00000000-0000-4000-8000-000000000001" });
   expect(await check()).toContain('"Project Atlas · Evening"');
   expect(roleRequestParts).toHaveBeenLastCalledWith({}, "current", { ...source, words: "" }, 0);
   expect(readOnlyClaudeTurn).toHaveBeenLastCalledWith({}, expect.any(String), {
     recruiter: original.words, originalRequest: original.earlier, proposedCard: card,
   });
-  vi.mocked(readOnlyClaudeTurn).mockResolvedValueOnce({ text: "Unrelated Role", uuid: "decision" });
+  vi.mocked(readOnlyClaudeTurn).mockResolvedValueOnce({ text: "Unrelated Role", uuid: "00000000-0000-4000-8000-000000000001" });
   expect(await check()).not.toContain("Unrelated Role");
-  vi.mocked(readOnlyClaudeTurn).mockResolvedValueOnce({ text: "OK", uuid: "decision" });
+  vi.mocked(readOnlyClaudeTurn).mockResolvedValueOnce({ text: "OK", uuid: "00000000-0000-4000-8000-000000000001" });
   expect(await check()).toBeUndefined();
 });
