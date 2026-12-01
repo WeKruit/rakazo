@@ -7,7 +7,7 @@ import { candidate, sourceProfile } from "./hiring-handoff-services.mjs";
 
 // A controlled Messages endpoint exercises native tools and approvals without an external model.
 export async function postInterviewProbe() {
-  let step;
+  let turn;
   const calls = [];
   const server = createServer(async (req, res) => {
     try {
@@ -19,6 +19,7 @@ export async function postInterviewProbe() {
         return;
       }
       const available = (d.tools ?? []).map((t) => t.name);
+      const step = typeof turn === "function" ? turn(d.messages) : turn;
       let block = { type: "text", text: step?.text ?? "Ready." };
       if (step && !step.done && step.tool && JSON.stringify(d.messages).includes(step.anchor)) {
         const tool = available.find((n) => n.endsWith("__" + step.tool));
@@ -57,7 +58,7 @@ export async function postInterviewProbe() {
     url: new URL("http://127.0.0.1:" + server.address().port),
     calls,
     turn(next) {
-      step = next;
+      turn = next;
     },
     close() {
       server.close();

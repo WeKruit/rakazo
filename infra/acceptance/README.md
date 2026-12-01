@@ -74,6 +74,16 @@ NODE_ENV=test LAUNCH_REPORT=mail-approval.json node --import tsx infra/acceptanc
 
 The local Messages simulator asks the native worker to draft a reply to the synthetic inbound mail. Two signed-in Chromium pages open the same pending card through the built product and a loopback HTTP/2 listener. The Inbox page goes offline while the role page approves. The report checks the previously opened email and card offline, their state after reconnection, the link to the original message, the recorded approval and one delivery after a duplicate webhook. Screenshots are saved beside the JSON in `mail-approval.json.screens/`.
 
+### Shared candidate question
+
+Set `DATABASE_URL` to a fresh migrated loopback PostgreSQL database named `product_role_*` and run:
+
+```sh
+NODE_ENV=test LAUNCH_REPORT=shared-candidate-question.json node --import tsx infra/acceptance/product-candidate-correspondence.mjs --shared-question
+```
+
+The role creates its draft campaign through the native SDK. The fixture loads ten synthetic invitation threads into the mailbox. Three candidates reply about pay, one with a private signing-bonus request. A controlled local Messages endpoint drives the SDK. The recruiter provides the public range once, then reviews the exact recipient and body of each reply. The runner replaces the worker with one reply delivered and the next awaiting approval, replays the first original under a new tool invocation, and compares the provider originals with the authenticated Inbox. A second role under the same account checks the disclosure boundary.
+
 ### Calibration CSV download
 
 Use a migrated local PostgreSQL database and run `VERIFY_DATABASE=1 DATABASE_URL="$INTEGRATION_DATABASE_URL" pnpm exec vitest run apps/api/src/recruiting-calibration-csv.postgres.test.ts`. The test publishes through the recruiting tool, downloads the attachment through the role group, and compares each numbered row with the posted chat, recorded round, saved evidence, résumé availability and unresolved requirement. It also repeats the original publication call and checks the attachment identity and owner.

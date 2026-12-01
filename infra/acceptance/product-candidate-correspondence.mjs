@@ -25,9 +25,11 @@ import { productMailTransport } from "./fixtures/product-mail-transport.mjs";
 assert.match(process.env.DATABASE_URL ?? "", /@127\.0\.0\.1:\d+\/product_role_/);
 assert.equal(process.env.NODE_ENV, "test");
 const browserMode = process.argv.includes("--browser-approval");
+const sharedQuestion = process.argv.includes("--shared-question");
+const controlled = browserMode || sharedQuestion;
 const rescheduling = process.env.LAUNCH_SCENARIO === "candidate-reschedule";
-assert.ok(!browserMode || !rescheduling);
-if (browserMode) {
+assert.ok([browserMode, sharedQuestion, rescheduling].filter(Boolean).length <= 1);
+if (controlled) {
   const dbUrl = new URL(process.env.DATABASE_URL);
   assert.equal(dbUrl.hostname, "127.0.0.1");
   assert.match(dbUrl.pathname, /^\/product_role_[a-zA-Z0-9_]+$/);
@@ -35,7 +37,7 @@ if (browserMode) {
   await import("./fixtures/handoff-loopback-only.mjs");
 }
 const browserFixture = browserMode ? await import("./fixtures/mail-approval-browser.mjs") : null;
-const localModel = browserMode
+const localModel = controlled
   ? await (await import("./fixtures/post-interview-branches.mjs")).postInterviewProbe()
   : null;
 const actorBudget = 0.12;
@@ -83,7 +85,9 @@ const emulator = await startEmulators(sender);
 emulator.instantly.addMailbox({ email: sender, first_name: "Morgan", last_name: "Reed" });
 const evidence = {
   productModel: localModel ? "controlled local Messages protocol" : model,
-  ...(browserMode ? { mode: "browser-approval", externalCostUsd: 0 } : {}),
+  ...(controlled
+    ? { mode: browserMode ? "browser-approval" : "shared-question", externalCostUsd: 0 }
+    : {}),
   actors: [],
   letters: [],
   steps: [],
@@ -106,7 +110,7 @@ async function wait(label, read, milliseconds = 140000) {
   throw Error("Timed out waiting for " + label);
 }
 async function agent(task, context) {
-  assert.ok(!browserMode, "The browser approval fixture uses only the local simulator.");
+  assert.ok(!controlled, "The controlled mail fixtures use only the local simulator.");
   if (evidence.actors.length >= 5) throw Error("Actor call limit");
   const input =
     task +
@@ -142,6 +146,7 @@ async function agent(task, context) {
   return response;
 }
 async function startWorker() {
+  workerLog = "";
   const allowed = [
     "PATH",
     "TMPDIR",
@@ -163,7 +168,7 @@ async function startWorker() {
     {
       env: {
         ...env,
-        ...(browserMode
+        ...(controlled
           ? {
               NODE_OPTIONS:
                 "--import=" + new URL("./fixtures/handoff-loopback-only.mjs", import.meta.url).href,
@@ -199,6 +204,13 @@ async function startWorker() {
       workerLog = (workerLog + String(b)).slice(-36000);
     });
   await wait("independent worker ready", () => workerLog.includes("worker ready"));
+  return worker.pid;
+}
+async function stopWorker() {
+  if (!worker || worker.exitCode !== null || worker.signalCode) return;
+  const stopped = once(worker, "exit");
+  process.kill(-worker.pid, "SIGKILL");
+  await stopped;
 }
 const rowToLetter = (m) => ({
   id: m.id,
@@ -266,44 +278,70 @@ async function runJourney() {
   const server = await app.prisma.mcpServer.findFirstOrThrow({
     where: { ...scope, endpoint: "https://mcp.instantly.ai/mcp" },
   });
-  group = await rpc("groups/duplicate", { groupId: home.groupId });
-  threadId = group.threadId;
-  const material = "Open a " + title + " role.";
-  const art = await rpc("artifacts/create", {
-    groupId: group.id,
-    name: "brief.txt",
-    mimeType: "text/plain",
-    contentBase64: Buffer.from(material).toString("base64"),
-  });
-  const role = await rpc("recruiting/createRole", {
-    sourceThreadId: threadId,
-    expectedRevision: 0,
-    title,
-    criteria: [],
-    preferences: [],
-    definitionQuestions: [],
-    sourceRefs: [
-      {
-        id: "brief",
-        kind: "original_material",
-        anchor: {
-          kind: "artifact",
-          artifact: {
-            artifactId: art.id,
-            sha256: createHash("sha256").update(material).digest("hex"),
+  async function openRole(roleTitle) {
+    const roleGroup = await rpc("groups/duplicate", { groupId: home.groupId });
+    const material = `Open a ${roleTitle} role.`;
+    const art = await rpc("artifacts/create", {
+      groupId: roleGroup.id,
+      name: "brief.txt",
+      mimeType: "text/plain",
+      contentBase64: Buffer.from(material).toString("base64"),
+    });
+    const role = await rpc("recruiting/createRole", {
+      sourceThreadId: roleGroup.threadId,
+      expectedRevision: 0,
+      title: roleTitle,
+      criteria: [],
+      preferences: [],
+      definitionQuestions: [],
+      sourceRefs: [
+        {
+          id: "brief",
+          kind: "original_material",
+          anchor: {
+            kind: "artifact",
+            artifact: {
+              artifactId: art.id,
+              sha256: createHash("sha256").update(material).digest("hex"),
+            },
+            locator: "text",
           },
-          locator: "text",
+          readState: "read",
+          readAt: new Date().toISOString(),
+          quote: material,
         },
-        readState: "read",
-        readAt: new Date().toISOString(),
-        quote: material,
-      },
-    ],
-  });
-  roleId = role.role.id;
+      ],
+    });
+    return { group: roleGroup, roleId: role.role.id };
+  }
+  const primary = await openRole(title);
+  group = primary.group;
+  threadId = group.threadId;
+  roleId = primary.roleId;
   const campaignId = randomUUID(),
     oldThread = randomUUID(),
     newThread = randomUUID();
+  if (sharedQuestion) {
+    const { checkSharedQuestion } = await import("./fixtures/shared-candidate-question.mjs");
+    await checkSharedQuestion({
+      app,
+      rpc,
+      emulator,
+      sender,
+      group,
+      serverId: server.id,
+      roleId,
+      other: await openRole("Quality Engineer"),
+      spaceId: scope.spaceId,
+      localModel,
+      evidence,
+      startWorker,
+      stopWorker,
+      wait,
+      log,
+    });
+    return;
+  }
   await createRoleCampaign(
     app.prisma,
     {
@@ -717,7 +755,7 @@ try {
     });
   }
   evidence.letters = emulator.instantly.outbox().map(rowToLetter);
-  if (!browserMode && evidence.failure && !evidence.reviewer && evidence.letters.length) {
+  if (!controlled && evidence.failure && !evidence.reviewer && evidence.letters.length) {
     try {
       evidence.reviewer = await agent(
         rescheduling
@@ -744,13 +782,9 @@ try {
       evidence.reviewerFailure = String(reviewError);
     }
   }
-  if (!browserMode) evidence.nativeReplySkill = nativeReplySkill;
+  if (!controlled) evidence.nativeReplySkill = nativeReplySkill;
   if (budget) evidence.modelBilling = budget.ledger;
-  if (worker && worker.exitCode === null && !worker.signalCode) {
-    const stopped = once(worker, "exit");
-    process.kill(-worker.pid, "SIGKILL");
-    await stopped;
-  }
+  await stopWorker();
   await browserEdge?.close();
   await app?.stop();
   emulator.close();

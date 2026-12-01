@@ -1,0 +1,417 @@
+import assert from "node:assert/strict";
+import { randomInt, randomUUID } from "node:crypto";
+import { instantlyPushToken } from "../../../packages/adapters/src/index.ts";
+
+// A controlled local Messages responder. It can ask about the three originals only after the
+// SDK receives them. It can draft the policy only after it sees the recruiter's actual answer.
+function installResponse({ model, originals, sender, policy, privateTerms, question, report }) {
+  const steps = [];
+  model.turn((frames) => {
+    const text = frames
+      .filter((frame) => frame.role === "user")
+      .flatMap((frame) =>
+        typeof frame.content === "string"
+          ? [frame.content]
+          : frame.content.filter((b) => b.type === "text").map((b) => b.text),
+      )
+      .join("\n");
+    for (const original of originals) {
+      if (text.includes(original.body.text) && text.includes(original.id))
+        report.seenOriginals[original.id] = true;
+    }
+    if (text.includes(policy)) report.sawRecruiterAnswer = true;
+    if (!report.sawRecruiterAnswer) {
+      if (!report.asked && Object.keys(report.seenOriginals).length === originals.length) {
+        report.asked = true;
+        return { text: question };
+      }
+      return { text: "I have reviewed the incoming correspondence." };
+    }
+    if (steps.length === 0) {
+      // Deliberately replay the first tool call under a new SDK invocation after the partial send.
+      for (const original of [originals[0], originals[1], originals[0], originals[2]]) {
+        const body =
+          "Thanks for asking. " +
+          policy +
+          (original.body.text.includes(privateTerms)
+            ? ` Your private request for ${privateTerms} is still under review.`
+            : "");
+        steps.push({
+          anchor: "",
+          tool: "mail__reply_to_email",
+          input: {
+            reply_to_uuid: original.id,
+            eaccount: sender,
+            open_questions: [],
+            subject: original.subject,
+            body: { text: body },
+          },
+        });
+      }
+    }
+    return steps.find((step) => !step.done) ?? { text: "I have finished reviewing these replies." };
+  });
+}
+
+export async function checkSharedQuestion({
+  app,
+  rpc,
+  emulator,
+  sender,
+  group,
+  serverId,
+  roleId,
+  other,
+  spaceId,
+  localModel,
+  evidence,
+  startWorker,
+  stopWorker,
+  wait,
+  log,
+}) {
+  const state = {
+    seenOriginals: {},
+    asked: false,
+    sawRecruiterAnswer: false,
+    approvals: [],
+    providerReceiptIds: [],
+  };
+  evidence.sharedQuestion = state;
+  const provider = emulator.instantly;
+  const setup = "Prepare this role's outreach mailbox as a draft. Leave every email unsent.";
+  localModel.turn({
+    anchor: setup,
+    tool: "mail__ensure_role_campaign",
+    input: { eaccount: sender },
+    text: "The role's draft mailbox is ready.",
+  });
+  state.originalWorker = await startWorker();
+  state.setupSeq = (await rpc("threads/send", { groupId: group.id, text: setup })).seq;
+  const binding = await wait("native role campaign created by this role's SDK run", () =>
+    app.prisma.recruitingRoleCampaign.findFirst({
+      where: {
+        roleId,
+        mcpServerId: serverId,
+        eaccount: sender,
+        link: "own",
+        run: { threadId: group.threadId },
+      },
+      select: { id: true, runId: true, campaignId: true },
+    }),
+  );
+  const { campaignId } = binding;
+  state.roleCampaign = binding;
+  await wait("role mailbox setup finished", () =>
+    app.prisma.run.findFirst({ where: { id: binding.runId, status: "completed" } }),
+  );
+  const serve = provider.fetch.bind(provider);
+  state.providerLists = [];
+  provider.fetch = async (url, init) => {
+    const response = await serve(url, init);
+    if (url.hostname === "mcp.instantly.ai" && init?.body) {
+      const { method, params } = JSON.parse(init.body);
+      if (method === "tools/call" && params.name === "list_emails") {
+        const { result } = await response.clone().json();
+        state.providerLists.push({
+          at: new Date().toISOString(),
+          args: params.arguments,
+          ids: result.structuredContent?.items?.map((m) => m.id) ?? [],
+          error: result.isError ?? false,
+        });
+      }
+    }
+    return response;
+  };
+  const policy = `The published base salary range is USD ${randomInt(121, 155)},000 to USD ${randomInt(160, 190)},000 per year.`;
+  const privateTerms = `a signing bonus of USD ${randomInt(7, 19)},000`;
+  const privateRequest = `Could you consider ${privateTerms} for me? Please keep my request private.`;
+  const question =
+    "Three people have asked about base pay. Which salary range may I share with them?";
+  const prompts = [
+    "What is the base salary band?",
+    "What does this level usually pay?",
+    `Could you share the range for the role? ${privateRequest}`,
+  ];
+  const first = Array.from({ length: 10 }, (_, i) => ({
+    id: randomUUID(),
+    threadId: randomUUID(),
+    campaignId,
+    candidate: `person${i}@mail.example.test`,
+    mailbox: sender,
+    inbound: false,
+    subject: `Role invitation ${i + 1}`,
+    text: "Would you like to hear about this role?",
+    at: new Date(Date.now() - 3600000).toISOString(),
+  }));
+  provider.seedMailboxHistory(first);
+  const originals = prompts.map((text, i) => provider.receive({ replyTo: first[i].id, text }));
+  state.seededFirstContacts = first.map(({ id, threadId, candidate }) => ({
+    id,
+    threadId,
+    candidate,
+  }));
+  state.incoming = originals.map((m) => ({
+    id: m.id,
+    thread: m.thread_id,
+    from: m.from_address_email,
+    body: m.body.text,
+  }));
+  state.policy = policy;
+  const outgoing = () => provider.outbox().filter((m) => m.ue_type === 3);
+  const messages = async () =>
+    (await rpc("threads/messages", { groupId: group.id, includePeerRuns: true })).messages;
+  const push = async () => {
+    const result = await app.app.request("/api/v1/mail-push/instantly", {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${instantlyPushToken("internal-emulator")}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ event_type: "reply_received", email_account: sender }),
+    });
+    assert.ok(result.ok);
+  };
+  installResponse({
+    model: localModel,
+    originals,
+    sender,
+    policy,
+    privateTerms,
+    question,
+    report: state,
+  });
+  await push();
+  const sharedAsk = (m) =>
+    m.role === "bot" && m.blocks.some((b) => b.kind === "text" && b.text.includes(question));
+  state.clarificationId = (
+    await wait("one shared question in the role chat", async () =>
+      (await messages()).find(sharedAsk),
+    )
+  ).id;
+  assert.equal(outgoing().length, 0);
+  const marketAnswer =
+    "You may tell all three: " +
+    policy +
+    " I haven't agreed to an individual exception. Prepare each reply for my review.";
+  state.answerSeq = (await rpc("threads/send", { groupId: group.id, text: marketAnswer })).seq;
+  log("One public policy clarification answered in the role chat");
+  const approvalFor = async (original) => {
+    for (const m of await messages()) {
+      const block = m.blocks.find(
+        (b) =>
+          b.kind === "ask" &&
+          b.approvalEffectId &&
+          b.mailReply?.inReplyTo.emailId === original.id &&
+          b.mailReply.status === "needs_approval",
+      );
+      if (block)
+        return {
+          messageId: m.id,
+          runId: m.runId,
+          effectId: block.approvalEffectId,
+          draft: block.mailReply,
+        };
+    }
+  };
+  const approve = (card) =>
+    rpc("threads/answer", {
+      groupId: group.id,
+      messageId: card.messageId,
+      runId: card.runId,
+      answer: { action: "send", body: card.draft.body, cc: card.draft.cc },
+    });
+  for (const [i, original] of originals.entries()) {
+    const card = await wait(`pending approval for original ${i + 1}`, () => approvalFor(original));
+    assert.equal(card.draft.inReplyTo.threadId, original.thread_id);
+    assert.equal(card.draft.inReplyTo.roleId, roleId);
+    assert.deepEqual(card.draft.inReplyTo.receivedContent, {
+      text: original.body.text,
+      isSnippet: false,
+    });
+    assert.deepEqual(card.draft.to, [original.from_address_email]);
+    assert.deepEqual([...card.draft.cc, ...card.draft.bcc], []);
+    assert.ok(card.draft.body.includes(policy));
+    assert.equal(card.draft.body.includes(privateTerms), i === 2);
+    assert.ok(!card.draft.body.includes(privateRequest));
+    assert.equal(outgoing().length, i);
+    if (i === 1) {
+      state.beforeRestart = outgoing().map((m) => m.id);
+      await stopWorker();
+      state.replacementWorker = await startWorker();
+      state.restartedAt = new Date().toISOString();
+      assert.notEqual(state.replacementWorker, state.originalWorker);
+      assert.deepEqual(await approvalFor(original), card);
+      await push();
+      assert.deepEqual(
+        outgoing().map((m) => m.id),
+        state.beforeRestart,
+      );
+      log("Replaced worker with one provider receipt and the next exact draft still pending");
+    }
+    await approve(card);
+    const sent = await wait(`candidate mailbox receipt ${i + 1}`, () =>
+      outgoing().find((m) => m.thread_id === original.thread_id),
+    );
+    assert.equal(sent.body.text, card.draft.body);
+    assert.equal(sent.subject, card.draft.subject);
+    assert.equal(sent.from_address_email, sender);
+    assert.equal(sent.to_address_email_list, original.from_address_email);
+    const approval = await app.prisma.event.findFirstOrThrow({
+      where: {
+        threadId: group.threadId,
+        runId: card.runId,
+        type: "effect.approval.answered",
+        payload: { path: ["effectId"], equals: card.effectId },
+      },
+      select: { id: true, createdAt: true, payload: true },
+    });
+    assert.equal(approval.payload.answer, "allow");
+    assert.ok(approval.createdAt.getTime() <= Date.parse(sent.timestamp_email));
+    await wait("completed approved effect", () =>
+      app.prisma.externalEffect.findFirst({ where: { id: card.effectId, status: "completed" } }),
+    );
+    state.approvals.push({
+      ...card,
+      decisionId: approval.id,
+      approvedAt: approval.createdAt,
+      deliveredAt: sent.timestamp_email,
+    });
+    state.providerReceiptIds.push(sent.id);
+  }
+  await push();
+  await wait("last approval delivered to the role's SDK session", () =>
+    app.prisma.sessionInput.findFirst({
+      where: {
+        session: { threadId: group.threadId },
+        kind: "cardAnswer",
+        deliveredAt: { not: null },
+        payload: { path: ["effectId"], equals: state.approvals[2].effectId },
+      },
+    }),
+  );
+  const publicMessages = await messages();
+  assert.equal(publicMessages.filter(sharedAsk).length, 1);
+  assert.deepEqual(
+    publicMessages
+      .filter(
+        (m) =>
+          m.seq > state.setupSeq && m.role === "user" && m.blocks.some((b) => b.kind === "text"),
+      )
+      .map((m) => m.seq),
+    [state.answerSeq],
+  );
+  const replyEffects = new Set(
+    publicMessages.flatMap((m) =>
+      m.blocks.filter((b) => b.kind === "ask" && b.mailReply).map((b) => b.approvalEffectId),
+    ),
+  );
+  assert.deepEqual(replyEffects, new Set(state.approvals.map((card) => card.effectId)));
+  assert.deepEqual(
+    outgoing().map((m) => m.id),
+    state.providerReceiptIds,
+  );
+  assert.equal(provider.outbox().length, 16);
+  const calls = localModel.calls.filter((c) => c.name.endsWith("__mail__reply_to_email"));
+  assert.equal(calls.length, 4, "Three drafts and one replay of the already delivered original");
+  const originalOrder = [originals[0], originals[1], originals[0], originals[2]];
+  state.protocolCalls = [];
+  for (const [i, call] of calls.entries()) {
+    const dispatched = await app.prisma.event.findFirstOrThrow({
+      where: {
+        threadId: group.threadId,
+        type: "agent.tool.called",
+        payload: { path: ["executionId"], equals: call.toolUseId },
+      },
+      select: { payload: true },
+      orderBy: { seq: "asc" },
+    });
+    assert.ok(dispatched.payload.argsSummary.includes(originalOrder[i].id));
+    if (i === 2)
+      assert.ok(Date.parse(dispatched.payload.startedAt) >= Date.parse(state.restartedAt));
+    state.protocolCalls.push({
+      ...call,
+      originalId: originalOrder[i].id,
+      dispatchedAt: dispatched.payload.startedAt,
+    });
+  }
+  const roleInbox = (thread) =>
+    rpc("recruiting/globalInbox", { spaceId, roleId, ...(thread ? { thread } : {}) });
+  const page = await wait("ten role inbox threads", async () => {
+    const list = await roleInbox();
+    return list.items.length === first.length && list;
+  });
+  const roleView = await rpc("recruiting/correspondence", { groupId: group.id, view: "inbox" });
+  state.roleView = {
+    status: roleView.status,
+    connections: roleView.connections,
+    ids: roleView.emails.map((m) => m.providerMessageId),
+    partial: roleView.partial,
+  };
+  assert.deepEqual(
+    new Set(state.roleView.ids),
+    new Set(provider.outbox().map((m) => m.id)),
+    "Role mailbox covers each provider ID",
+  );
+  const providerById = new Map(provider.outbox().map((m) => [m.id, m]));
+  state.inboxThreads = [];
+  for (const item of page.items) {
+    assert.equal(item.roleId, roleId);
+    const thread = provider.outbox().filter((m) => m.thread_id === item.email.providerThreadId);
+    const items = await wait(`indexed original messages for ${item.key}`, async () => {
+      const detail = await roleInbox({ roleId, key: item.key });
+      return detail.items.length === thread.length && detail.items;
+    });
+    for (const entry of items) {
+      const mail = providerById.get(entry.email.providerMessageId);
+      assert.ok(mail);
+      assert.equal(entry.email.providerThreadId, mail.thread_id);
+      const full = await roleInbox({
+        roleId,
+        key: item.key,
+        emailId: entry.email.providerMessageId,
+      });
+      assert.equal(full.items.length, 1);
+      assert.equal(full.items[0].email.body, mail.body.text);
+      providerById.delete(mail.id);
+    }
+    state.inboxThreads.push({
+      key: item.key,
+      providerIds: items.map((m) => m.email.providerMessageId),
+    });
+  }
+  assert.equal(
+    providerById.size,
+    0,
+    "All sixteen provider messages are readable in the role inbox",
+  );
+  assert.deepEqual(
+    outgoing().map((m) => m.id),
+    state.providerReceiptIds,
+  );
+  const otherChat = await rpc("threads/messages", {
+    groupId: other.group.id,
+    includePeerRuns: true,
+  });
+  const otherInbox = await rpc("recruiting/globalInbox", { spaceId, roleId: other.roleId });
+  assert.deepEqual(otherInbox.items, []);
+  for (const phrase of [policy, privateTerms, ...originals.map((m) => m.id)])
+    assert.ok(!JSON.stringify(otherChat.messages).includes(phrase));
+  const otherInputs = await app.prisma.sessionInput.count({
+    where: {
+      session: { threadId: other.group.threadId },
+      OR: originals.map((m) => ({
+        payload: { path: ["checkinReplyIds"], array_contains: [m.id] },
+      })),
+    },
+  });
+  assert.equal(otherInputs, 0);
+  state.otherRole = {
+    roleId: other.roleId,
+    groupId: other.group.id,
+    inboxItems: otherInbox.items.length,
+    chatMessageIds: otherChat.messages.map((m) => m.id),
+    candidateWakeInputs: otherInputs,
+  };
+  evidence.passed = true;
+}
