@@ -42,3 +42,21 @@ test("the recruiter reads the editable draft and acts only on the chosen message
     await ui.close();
   }
 });
+
+test("the recruiter can open a reply card's original email before approving", async () => {
+  const ui = await openUi({ origin: "http://localhost", cookie: "fixture=local" });
+  try {
+    await ui.page.setContent(`<main><p>Review the candidate’s original message before approving the reply.</p><article data-message-id="candidate">
+      <details><summary>Original email</summary><p>Which salary range applies?</p></details>
+      <button onclick="document.body.dataset.sent = 'yes'">Send</button>
+    </article></main>`);
+    const closed = await ui.view();
+    assert.ok(closed.buttons.includes("Original email"));
+    assert.doesNotMatch(closed.text, /Which salary range applies/);
+    assert.equal(await ui.click("Original email"), true);
+    assert.match((await ui.view()).text, /Which salary range applies/);
+    assert.equal(await ui.page.locator("body").getAttribute("data-sent"), null);
+  } finally {
+    await ui.close();
+  }
+});

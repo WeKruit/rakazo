@@ -175,7 +175,7 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
   const buttons = async (panel) =>
     (
       await (panel ?? page)
-        .locator(panel ? "button:visible, a:visible" : "main button:visible, main a:visible, section button:visible")
+        .locator(panel ? "button:visible, a:visible, summary:visible" : "main button:visible, main a:visible, section button:visible, main summary:visible, section summary:visible")
         .evaluateAll((nodes) =>
           nodes
             .map((node) => (node.getAttribute("aria-label") || node.innerText || "").trim())
@@ -245,11 +245,12 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
       // Kruit is still working, so the chat itself can show it later).
       return (await composer.inputValue().catch(() => text)).trim() === "";
     },
-    /** Presses the visible button or link with this name; false when the page has none. */
+    /** Opens a visible link or disclosure, or presses a button with this exact name. */
     async click(name) {
       const target = page
         .getByRole("button", { name, exact: true })
         .or(page.getByRole("link", { name, exact: true }))
+        .or(page.locator("summary:visible").and(page.getByText(name, { exact: true })))
         .first();
       if (!(await target.isVisible().catch(() => false))) return false;
       const newTab = (await target.getAttribute("target")) === "_blank"
