@@ -419,3 +419,5 @@ that repeats into the existing line instead of adding another.
 - Ask independent recruiters to locate and approve the actual drafts for their recipients. Count the stored review items, then verify each approved message in its original mailbox thread. A sample written in chat gives no evidence of a pending action.
 
 - 2026-12-01 招聘审批必须分别核对原卡、人审回执、原 effect 的实际执行和收件人邮箱。相邻两次批准在同一个岗位 worker 上复用 SDK 会话时也要逐封核验。单人来信触发的通知只能说明已读取的事实。
+
+- 2026-12-01 从真实岗位会话检查是否打开了写信技能。只把字段写进技能正文，仍可能得到含未知变量的面试后模板。审批恢复后另查原信、人审答复和实际收件人回执。

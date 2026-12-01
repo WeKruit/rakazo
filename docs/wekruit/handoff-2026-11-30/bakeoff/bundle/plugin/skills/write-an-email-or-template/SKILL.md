@@ -1,6 +1,6 @@
 ---
 name: write-an-email-or-template
-description: "Use when composing or revising outbound email for selected candidates, a reusable template or an outreach sequence."
+description: "Use for writing or editing any candidate-facing email, reusable template or sequence, at any stage from first contact through interview follow-up."
 ---
 
 Write the requested draft in the recruiter's voice, using the approved role facts, disclosure permissions, signature and language for the intended audience. Check the complete copy as its recipient will see it. Attribute the message using the recruiter's saved signature, or their account display name when no signature was set. Preserve a requested verbatim closing. For each named recipient, read their correspondence and current record for this role before choosing the opening or asking for material. Introduce the opportunity and ask about interest on first contact. An existing conversation continues from the person's latest answer and what they have already supplied or been asked. Personalize from evidence about this person. Keep the copy concise and human. Candidate-facing copy excludes em dashes.
