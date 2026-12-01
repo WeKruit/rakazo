@@ -1017,9 +1017,11 @@ export async function driveClaudeRecruitingSession(
             : m.content.flatMap((p) => (p.type === "text" ? [p.text] : []))
           : [],
       );
-      let legacyAnswer: unknown;
-      if (i.kind === "cardAnswer" && i.payload.effectId && i.payload.approved && !deferred) {
-        legacyAnswer = await runApprovedCall(
+      // The native resume input was excluded above. A later card press in this worker
+      // must execute its own saved effect before the model sees the answer.
+      let resolvedCard: unknown;
+      if (i.kind === "cardAnswer" && i.payload.effectId && i.payload.approved) {
+        resolvedCard = await runApprovedCall(
           {
             prisma: db,
             services: deps.runner.services,
@@ -1032,7 +1034,7 @@ export async function driveClaudeRecruitingSession(
         );
       }
       const context =
-        prior.length || legacyAnswer || personalSkills.length || recruiterMessageId
+        prior.length || resolvedCard || personalSkills.length || recruiterMessageId
           ? [
               {
                 type: "text" as const,
@@ -1046,7 +1048,7 @@ export async function driveClaudeRecruitingSession(
                           "Read the current skill before applying a personal procedure. Earlier answers may use a superseded version.",
                       }
                     : {}),
-                  resolvedCard: legacyAnswer,
+                  resolvedCard,
                 }),
               },
             ]

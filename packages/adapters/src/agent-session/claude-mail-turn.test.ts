@@ -333,6 +333,30 @@ it("keeps the next recruiter message ahead of new tools from an automatic SDK re
   );
 });
 
+it("dispatches a later approved reply in the same worker after the preceding card settled", async () => {
+  const earlier = { ...human, messageId: "show-the-second-candidate" };
+  const answer = {
+    id: "second-candidate-decision", kind: "cardAnswer", trigger: "user",
+    payload: { approved: true, text: "Send", runId: earlier.id, toolCallId: "second-call", effectId: "second-effect" },
+  };
+  const rows: { id: string }[] = [earlier];
+  const state = new Map<string, unknown>([["deferred", {
+    id: "first-question", name: "mcp__recruiting__ask_user", runId: "first-run",
+    interruptedBeforeDeferral: true,
+  }]]);
+  native.dispatch.mockResolvedValue({ content: [{ type: "text", text: "second receipt" }] });
+  await worker(rows, async function* (_stop, next) {
+    expect(await next()).toBe(earlier.id);
+    yield { type: "assistant", uuid: "review", user_message_uuid: earlier.id, message: { content: [] } };
+    rows.push(answer);
+    yield success(earlier.id);
+    expect(await next()).toBe(answer.id);
+    expect(native.dispatch.mock.calls.map((call) => [call[1], call[3]])).toEqual([[answer.id, "second-effect"]]);
+    yield success(answer.id);
+  }, state);
+  expect(new Set(native.delivered.mock.calls.map((call) => call[2]))).toEqual(new Set([earlier.id, answer.id]));
+});
+
 it("keeps a second arrival pending when only the first mail and a live steer were consumed", async () => {
   const second = { ...mail, id: "later-mail" };
   native.unresolved.mockResolvedValue({ missing: ["earlier"], pendingClarification: false });
