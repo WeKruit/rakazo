@@ -344,6 +344,9 @@ export const AskUserInputSchema = z.union([
     candidateMailInboxId: Id.describe(
       "To let the recruiter identify the person and role of an incoming email, use the inbox ID from its notification. For an unknown or changed sender, first read the original using list_mailbox_emails in this request, then use its provider email ID here. The chosen role receives the original only after the recruiter chooses.",
     ),
+    supersedesCandidateMailInboxId: Id.optional().describe(
+      "Only when this incoming letter explicitly corrects an earlier role assignment, identify that earlier email by the inbox ID on its answered role-choice card in this conversation. Omit for an independent email.",
+    ),
     sourceMessageId: Id.optional().describe(
       "If the recruiter gave instructions for this email, use that exact recruiter message ID from conversation history. The role choice shares the displayed request and its attached files with the chosen role.",
     ),
@@ -479,6 +482,7 @@ export const AskBlockSchema = z
     approvalEffectId: Id.optional(),
     mailReply: MailReplySchema.optional(),
     candidateMailInboxId: Id.optional(),
+    supersedesCandidateMailInboxId: Id.optional(),
     approvalEvidenceHash: z
       .string()
       .regex(/^[a-f0-9]{64}$/)

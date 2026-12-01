@@ -17,7 +17,11 @@ import {
   toolRequiresExplicitApproval,
 } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { approvedMailRecipients, candidateMailDispatchLock } from "@rakazo/db";
+import {
+  approvedMailRecipients,
+  candidateMailDispatchLock,
+  publishMailReplyCard,
+} from "@rakazo/db";
 import { collectLogIds } from "../../../composio-connector.js";
 import { sanitizeConnectorError } from "../../../connector-safety.js";
 import { oneAtATime } from "../../../one-at-a-time.js";
@@ -463,6 +467,7 @@ async function dispatchOnce(
             call.scope,
             approval.recipients,
             approval.createdAt,
+            approval.result,
           )) ??
           (tool.route?.toolName === "native_instantly_activate_campaign"
             ? await activationCardChanged(
@@ -498,6 +503,13 @@ async function dispatchOnce(
   const error = failureText(executed.result);
   if (error !== undefined) {
     await deps.effects.complete(effectId, "failed", executed.result as JsonValue);
+    if (
+      approval?.result &&
+      typeof approval.result === "object" &&
+      "mailReplyApproval" in approval.result
+    ) {
+      await publishMailReplyCard(deps.prisma, call.scope, effectId).catch(() => undefined);
+    }
     throw failure(deps, error);
   }
   await deps.effects.complete(effectId, "succeeded", executed.result as JsonValue);

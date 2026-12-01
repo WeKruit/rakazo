@@ -336,3 +336,5 @@ that repeats into the existing line instead of adding another.
 
 - Read each candidate’s previous messages, attachments and the questions the recruiter actually sent before drafting a reply. Review a message that combines interest with a question, then check that a later message on a new subject receives an answer without another request for the same materials.
 - Saving an email template for later and connecting an account to send it are separate recruiter actions. Check the public response at the moment of saving as well as the connection card when a send becomes eligible.
+
+- When the same candidate corrects a role assignment, review the actual earlier message the recruiter identified, then test both orders of approval. Continue on the old email thread after the correction and compare the original cards with the recipient’s mailbox after the SDK moves the effect to a new run.

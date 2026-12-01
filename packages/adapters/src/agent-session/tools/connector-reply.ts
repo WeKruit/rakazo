@@ -211,16 +211,7 @@ export function createReplySteps(deps: ReplyStepsDeps) {
       }
       const current = await deps.prisma.externalEffect.findFirst({ where: { id: effectId } });
       const state = current ? mailReplyState(draft, current) : undefined;
-      await publishMailReplyCard(
-        deps.prisma,
-        {
-          userId: call.scope.userId,
-          spaceId: call.scope.spaceId,
-          email: "",
-          isDeploymentOwner: false,
-        },
-        effectId,
-      ).catch(() => undefined);
+      await publishMailReplyCard(deps.prisma, call.scope, effectId).catch(() => undefined);
       const answered =
         state?.status === "sent"
           ? await openQuestionsForEmail(deps.prisma, {

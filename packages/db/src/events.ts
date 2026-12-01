@@ -795,6 +795,7 @@ async function commitAnswerRunInput(
           { spaceId: input.spaceId, userId: run.userId, roleId: thread.activeRecruitingRoleId },
           recipients,
           approvalEffect.createdAt,
+          approvalEffect.result,
         );
         if (arrival === "wait") throw new CandidateMailReviewPending();
       }
@@ -1139,6 +1140,7 @@ async function commitAnswerRunInput(
             pendingAsk.candidateMailInboxId,
             selectedChoice.id,
             message.replyToMessageId,
+            pendingAsk.supersedesCandidateMailInboxId,
           )
         : undefined;
     const proof = await appendEventInTransaction(tx, {

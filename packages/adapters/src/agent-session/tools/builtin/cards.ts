@@ -1,7 +1,6 @@
-import { resolveCandidateMailInboxId } from "../../../candidate-mail-choice-read.js";
-import { candidateMailChoices } from "@rakazo/db";
 import { AskUserInputSchema } from "@rakazo/contracts";
 import { recruiterConnectBlock, redactSecrets, shortQuestion } from "@rakazo/core";
+import { candidateMailChoices } from "@rakazo/db";
 import { inputPausedToolResult } from "../../../approval-effect.js";
 import {
   botSecretToolView,
@@ -11,6 +10,7 @@ import {
   sameSecretDestination,
 } from "../../../bot-secrets.js";
 import { builtinAgentTools } from "../../../builtin-tools.js";
+import { resolveCandidateMailInboxId } from "../../../candidate-mail-choice-read.js";
 import { prepareRequestSecretArguments } from "../../../pi-runtime.js";
 import { requestConnection } from "../../../request-connection.js";
 import {
@@ -61,6 +61,7 @@ export function cardTools(services: BuiltinServices): ToolDefinition[] {
                 ),
                 parsed.data.sourceMessageId ??
                   (env.run.trigger === "user" ? env.run.sourceMessageId : null),
+                parsed.data.supersedesCandidateMailInboxId,
               )
             : undefined;
         const shown = await showAskCard(services, env, {
@@ -69,8 +70,20 @@ export function cardTools(services: BuiltinServices): ToolDefinition[] {
           ...(mail && "candidateMailInboxId" in parsed.data
             ? {
                 candidateMailInboxId: mail.inboxId,
+                ...(mail.supersedes
+                  ? { supersedesCandidateMailInboxId: mail.supersedes.inboxId }
+                  : {}),
                 ...(mail.request ? { replyToMessageId: mail.request.id } : {}),
-                detail: [mail.email.sender, mail.email.subject, mail.request?.description]
+                detail: [
+                  mail.email.sender,
+                  ...(mail.supersedes
+                    ? [
+                        `Earlier assignment to ${mail.supersedes.roleTitle}: ${mail.supersedes.subject}`,
+                        `Message correcting that assignment: ${mail.email.subject}`,
+                      ]
+                    : [mail.email.subject]),
+                  mail.request?.description,
+                ]
                   .filter(Boolean)
                   .join("\n"),
                 actions: mail.roles.map((role) => ({ id: role.id, label: role.title })),
@@ -110,6 +123,9 @@ export function cardTools(services: BuiltinServices): ToolDefinition[] {
             ...(raw.candidateMailInboxId === undefined
               ? {}
               : { candidateMailInboxId: raw.candidateMailInboxId }),
+            ...(raw.supersedesCandidateMailInboxId === undefined
+              ? {}
+              : { supersedesCandidateMailInboxId: raw.supersedesCandidateMailInboxId }),
             ...(raw.multiple === undefined ? {} : { multiple: raw.multiple }),
             ...(raw.requestedSchema === undefined ? {} : { requestedSchema: raw.requestedSchema }),
           };
