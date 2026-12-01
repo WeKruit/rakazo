@@ -1,11 +1,12 @@
 import { getLogger } from "@rakazo/logging";
+import { peopleSearchRunEnded } from "./people-search-runs.js";
 
 const AGENT_RUNS = "https://api.exa.ai/agent/runs";
 const CANCEL_TIMEOUT_MS = 10_000;
 
 export interface PeopleSearchCancelOutcome {
   /** Runs the provider reports as ended (cancelled now, or already finished). */
-  ended: string[];
+  ended: Array<{ id: string; status: string }>;
   /** Runs the provider did not confirm ending, with why. */
   failed: Array<{ id: string; reason: string }>;
 }
@@ -40,8 +41,26 @@ export async function cancelPeopleSearchRuns(
           headers: { "x-api-key": apiKey },
           signal: AbortSignal.timeout(CANCEL_TIMEOUT_MS),
         });
-        if (response.ok) outcome.ended.push(id);
-        else outcome.failed.push({ id, reason: `HTTP ${response.status}` });
+        if (!response.ok) {
+          outcome.failed.push({ id, reason: `HTTP ${response.status}` });
+          return;
+        }
+        const receipt: unknown = await response.json();
+        if (
+          receipt &&
+          typeof receipt === "object" &&
+          "id" in receipt &&
+          receipt.id === id &&
+          "status" in receipt &&
+          typeof receipt.status === "string" &&
+          peopleSearchRunEnded(receipt.status)
+        )
+          outcome.ended.push({ id, status: receipt.status });
+        else
+          outcome.failed.push({
+            id,
+            reason: "The provider did not confirm a terminal status for this run.",
+          });
       } catch (error) {
         outcome.failed.push({ id, reason: error instanceof Error ? error.message : String(error) });
       }
@@ -50,6 +69,6 @@ export async function cancelPeopleSearchRuns(
   // A search that could not be ended is recorded, never dropped silently (P11).
   if (outcome.failed.length)
     getLogger().warn("people_search.cancel_failed", { failed: outcome.failed });
-  if (outcome.ended.length) getLogger().info("people_search.cancelled", { ended: outcome.ended });
+  if (outcome.ended.length) getLogger().info("people_search.ended", { ended: outcome.ended });
   return outcome;
 }

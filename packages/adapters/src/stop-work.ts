@@ -10,7 +10,7 @@ import {
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { SESSION_HOST_TIMING } from "./agent-session/session-host.js";
-import { cancelPeopleSearchRuns } from "./people-search-cancel.js";
+import { cancelPeopleSearchRuns, type PeopleSearchCancelOutcome } from "./people-search-cancel.js";
 
 type Deps = { prisma: PrismaClient; events: Pick<ThreadEvents, "wakeSessions" | "notify"> };
 
@@ -106,9 +106,8 @@ async function untilRunsEnded(prisma: PrismaClient, runIds: string[]) {
 export async function stopConversationWork(
   deps: Deps,
   run: { id: string; spaceId: string; userId: string; threadId: string },
-): Promise<{ stoppedTurns: number; stoppedJobs: string[] }> {
+) {
   const jobs = await openJobTree(deps.prisma, run.threadId);
-  let stoppedTurns = 0;
   const own = await stopIn(deps, run.threadId, async (tx) => {
     const stops = await stopRunsInTransaction(
       tx,
@@ -123,7 +122,7 @@ export async function stopConversationWork(
     });
     return { ...stops, searches: [...stops.searches, ...ended.searches] };
   });
-  stoppedTurns += own;
+  const outcomes = [own];
   const byThread = new Map<string, string[]>();
   for (const job of jobs)
     if (job.childThreadId !== run.threadId)
@@ -132,23 +131,32 @@ export async function stopConversationWork(
         ...job.messageIds,
       ]);
   for (const [threadId, messageIds] of byThread)
-    stoppedTurns += await stopIn(deps, threadId, async (tx) => {
-      const jobRuns = { threadId, sourceMessageId: { in: messageIds } };
-      const stops = await stopRunsInTransaction(
-        tx,
-        { ...jobRuns, status: { in: ["queued", "leased", "running", "waiting_input"] } },
-        { spaceId: run.spaceId, stoppedByUserId: run.userId, error: null },
-      );
-      // The searches those turns started are not collected any more.
-      const searches = await cancelRunningSearchesInTransaction(tx, run.spaceId, jobRuns);
-      return { ...stops, searches: [...stops.searches, ...searches] };
-    });
+    outcomes.push(
+      await stopIn(deps, threadId, async (tx) => {
+        const jobRuns = { threadId, sourceMessageId: { in: messageIds } };
+        const stops = await stopRunsInTransaction(
+          tx,
+          { ...jobRuns, status: { in: ["queued", "leased", "running", "waiting_input"] } },
+          { spaceId: run.spaceId, stoppedByUserId: run.userId, error: null },
+        );
+        // The searches those turns started are not collected any more.
+        const searches = await cancelRunningSearchesInTransaction(tx, run.spaceId, jobRuns);
+        return { ...stops, searches: [...stops.searches, ...searches] };
+      }),
+    );
   if (jobs.length)
     await deps.prisma.childJob.updateMany({
       where: { id: { in: jobs.map((job) => job.id) }, endedAt: null },
       data: { endedAt: new Date(), status: "stopped" },
     });
-  return { stoppedTurns, stoppedJobs: jobs.map((job) => job.id) };
+  return {
+    stoppedTurns: outcomes.reduce((total, result) => total + result.stoppedTurns, 0),
+    stoppedJobs: jobs.map((job) => job.id),
+    providerCancellation: {
+      ended: outcomes.flatMap((result) => result.providerCancellation.ended),
+      failed: outcomes.flatMap((result) => result.providerCancellation.failed),
+    },
+  };
 }
 
 /** The open jobs this conversation gave, and the open jobs given under them. */
@@ -183,17 +191,16 @@ async function stopIn(
     sessionIds: string[];
     searches: string[];
   }>,
-): Promise<number> {
+): Promise<{ stoppedTurns: number; providerCancellation: PeopleSearchCancelOutcome }> {
   const stopped = await deps.prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM threads WHERE id = ${threadId} FOR UPDATE`;
     return stop(tx);
   });
   await deps.events.wakeSessions(stopped.sessionIds);
-  // Ended here, the searches stop spending at the provider too.
-  await cancelPeopleSearchRuns(stopped.searches);
+  const providerCancellation = await cancelPeopleSearchRuns(stopped.searches);
   if (stopped.eventSeq !== null)
     await deps.events.notify(threadId, stopped.eventSeq).catch((error) => {
       getLogger().error("stop work realtime notification", error);
     });
-  return stopped.live.length;
+  return { stoppedTurns: stopped.live.length, providerCancellation };
 }

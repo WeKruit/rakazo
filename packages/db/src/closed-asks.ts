@@ -12,7 +12,13 @@ import { appendEventInTransaction } from "./events.js";
  */
 export async function closeRunAsksInTransaction(
   tx: Prisma.TransactionClient,
-  input: { spaceId: string; threadId: string; botId: string; runId: string },
+  input: {
+    spaceId: string;
+    threadId: string;
+    botId: string;
+    runId: string;
+    cancelIntendedApprovals?: boolean;
+  },
 ): Promise<number> {
   const messages = await tx.message.findMany({
     where: { threadId: input.threadId, runId: input.runId, role: "bot" },
@@ -22,6 +28,23 @@ export async function closeRunAsksInTransaction(
   for (const message of messages) {
     const parsed = MessageBlockSchema.array().safeParse(message.blocks);
     if (!parsed.success || !parsed.data.some(isOpenAskBlock)) continue;
+    if (input.cancelIntendedApprovals) {
+      const ids = parsed.data.flatMap((block) =>
+        block.kind === "ask" && isOpenAskBlock(block) && block.approvalEffectId
+          ? [block.approvalEffectId]
+          : [],
+      );
+      if (ids.length)
+        await tx.externalEffect.updateMany({
+          where: {
+            id: { in: ids },
+            spaceId: input.spaceId,
+            runId: input.runId,
+            status: "intended",
+          },
+          data: { status: "cancelled" },
+        });
+    }
     const blocks = parsed.data.map((block) =>
       isOpenAskBlock(block) && block.kind === "ask"
         ? { ...block, status: "expired" as const }

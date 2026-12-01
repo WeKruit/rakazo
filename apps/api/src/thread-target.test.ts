@@ -1689,12 +1689,24 @@ describe("stopThreadRuns", () => {
       );
       expect(tx.run.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: { threadId: "thread-1", id: runId, status: expect.anything() },
+          where: {
+            threadId: "thread-1",
+            userId: "user-1",
+            spaceId: "space-1",
+            id: runId,
+            status: expect.anything(),
+          },
         }),
       );
       expect(tx.run.updateManyAndReturn).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: { threadId: "thread-1", id: { in: cancelled }, status: expect.anything() },
+          where: {
+            threadId: "thread-1",
+            userId: "user-1",
+            spaceId: "space-1",
+            id: { in: cancelled },
+            status: expect.anything(),
+          },
         }),
       );
       expect(tx.event.create).toHaveBeenCalledTimes(cancelled.length);
@@ -2233,6 +2245,8 @@ describe("stopThreadRuns", () => {
         where: {
           threadId: "thread-1",
           status: { in: expect.arrayContaining(["queued"]) },
+          spaceId: "space-1",
+          userId: "user-1",
           id: { in: [] },
         },
       }),

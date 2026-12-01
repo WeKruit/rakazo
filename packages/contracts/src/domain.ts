@@ -1169,6 +1169,9 @@ export type BackgroundWorkTiming = z.infer<typeof BackgroundWorkTimingSchema>;
 export const ThreadBackgroundTaskSchema = z.object({
   id: Id,
   kind: z.enum(["cloud_agent", "run", "agent_run"]),
+  /** Persisted task title or original instruction, when one was saved in this conversation. */
+  description: z.string().optional(),
+  sourceMessageId: Id.optional(),
   status: z.enum(["running", "cancelling"]),
   /** When the work was first seen running; optional for older servers. */
   startedAt: IsoDate.optional(),

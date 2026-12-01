@@ -1,11 +1,5 @@
 import { ORPCError } from "@orpc/server";
-import type { JobPublisher, SandboxProvider } from "@rakazo/adapter-kit";
-import {
-  cancelComputerRunWork,
-  cancelPeopleSearchRuns,
-  screenLeaseIdForRun,
-  toComputerRef,
-} from "@rakazo/adapters";
+import type { JobPublisher } from "@rakazo/adapter-kit";
 import type {
   Actor,
   GroupMember,
@@ -15,7 +9,6 @@ import type {
   RecruitingCorrespondenceReference,
   ReplyPreview,
   RunStatus,
-  ThreadBackgroundTask,
   ThreadMessagePage,
   ThreadSnapshot,
 } from "@rakazo/contracts";
@@ -26,7 +19,6 @@ import {
 } from "@rakazo/contracts";
 import {
   ACTIVE_RUN_STATUSES,
-  AUTOMATION_RUN_TRIGGERS,
   BACKGROUND_RUN_TRIGGERS,
   callIdFromClientNonce,
   isActive,
@@ -34,7 +26,6 @@ import {
   resolveGroupTargetBotIds,
   recruitingBotKey,
   runFailureError,
-  screenIsChinese,
   takesPersonMessages,
 } from "@rakazo/core";
 import { deriveMessageQuote, messageReplyPreview } from "@rakazo/core/message-quote";
@@ -45,20 +36,13 @@ import {
   createGroupRepos,
   createRepos,
   createThreadMessageInTransaction,
-  endThreadWorkInTransaction,
-  expireComputerExecutionLeases,
   IsolationError,
   loadQueuedMessageIds,
   lockOwnedGroup,
   Prisma,
   QueuedMessageError,
-  RECRUITING_AGENT_RUN_WAIT_NONCE_PREFIX,
-  STOPPED_TURN,
   seesOperatorSpend,
-  stopRunsInTransaction,
-  stopRoleDiscovery,
   submitConversationInput,
-  threadStopRunWhere,
   touchGroupUpdatedAt,
   updateQueuedMessage,
 } from "@rakazo/db";
@@ -73,6 +57,13 @@ import { resolveBusyBotName, toComputerStatus } from "./computer-status.js";
 import { withSerializableRetry } from "./serializable-retry.js";
 import { includeWaitingAskMessages, loadMessagePage } from "./thread-message-pages.js";
 import { loadBackgroundWorkTiming } from "./thread-work-timing.js";
+
+export {
+  cancelThreadBackgroundTask,
+  listThreadBackgroundTasks,
+  stoppedNotice,
+  stopThreadRuns,
+} from "@rakazo/adapters";
 
 export type ThreadTarget =
   | {
@@ -1122,333 +1113,6 @@ export async function reactToThreadMessage(
       payload: { messageId: message.id, role: "user", blocks, replyToMessageId: parent.id },
     });
     return { eventSeq: event.seq };
-  });
-}
-
-function backgroundRunWhere(scope: {
-  spaceId: string;
-  userId: string;
-  threadId: string;
-}): Prisma.RunWhereInput {
-  return {
-    ...scope,
-    status: { in: [...ACTIVE_RUN_STATUSES] },
-    OR: [
-      { trigger: { in: [...AUTOMATION_RUN_TRIGGERS] } },
-      { sourceMessage: { is: { blocks: { array_contains: [{ kind: "handoff" }] } } } },
-    ],
-  };
-}
-
-/** The target is already authorized; every joined record must still share its thread owner. */
-export async function listThreadBackgroundTasks(
-  prisma: Pick<PrismaClient, "$queryRaw" | "run">,
-  target: ThreadTarget,
-): Promise<ThreadBackgroundTask[]> {
-  return (await conversationWork(prisma, target.threadId)).background;
-}
-
-export async function cancelThreadBackgroundTask(
-  prisma: PrismaClient,
-  actor: Actor,
-  target: ThreadTarget,
-  task: { kind: "cloud_agent" | "agent_run" | "run"; id: string },
-) {
-  const scope = { spaceId: actor.spaceId, userId: actor.userId, threadId: target.threadId };
-  return prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT id FROM threads WHERE id = ${target.threadId} FOR UPDATE`;
-    if (task.kind === "run") {
-      const owned = await tx.run.findFirst({
-        where: { ...backgroundRunWhere(scope), id: task.id },
-        select: { id: true },
-      });
-      if (!owned) throw new IsolationError();
-      return [owned.id];
-    }
-    if (task.kind === "agent_run") {
-      const owned = await tx.externalEffect.findFirst({
-        where: {
-          id: task.id,
-          kind: "work_estimate",
-          idempotencyKey: { startsWith: "work_estimate:agent_run_" },
-          spaceId: actor.spaceId,
-          run: scope,
-        },
-        select: { id: true, idempotencyKey: true },
-      });
-      if (!owned) throw new IsolationError();
-      await tx.externalEffect.updateMany({
-        where: {
-          id: task.id,
-          kind: "work_estimate",
-          status: "running",
-          idempotencyKey: { startsWith: "work_estimate:agent_run_" },
-          spaceId: actor.spaceId,
-          run: scope,
-        },
-        data: { status: "cancelled" },
-      });
-      const ref = owned.idempotencyKey.slice("work_estimate:".length);
-      await stopRoleDiscovery(tx, scope, ref);
-      const wakes = await tx.run.findMany({
-        where: {
-          ...scope,
-          status: { in: [...ACTIVE_RUN_STATUSES] },
-          clientNonce: { startsWith: `${RECRUITING_AGENT_RUN_WAIT_NONCE_PREFIX}${ref}:` },
-        },
-        select: { id: true },
-      });
-      return wakes.map((wake) => wake.id);
-    }
-    const owned = await tx.cloudAgent.findFirst({
-      where: { id: task.id, ...scope },
-      select: { id: true },
-    });
-    if (!owned) throw new IsolationError();
-    // Reuse the cloud-agent outbox: its reconciler asks the provider to cancel and only
-    // records cancellation once the provider confirms it.
-    await tx.cloudAgent.updateMany({
-      where: { id: task.id, ...scope, status: "running" },
-      data: { cancelRequested: true, version: { increment: 1 }, nextPollAt: new Date() },
-    });
-    return [];
-  });
-}
-
-/**
- * The stop line, in the language the recruiter last wrote in, like the rest of the chat: who
- * stopped, then the facts of what the stop ended and what still runs (M8).
- */
-export function stoppedNotice(
-  name: string | null | undefined,
-  chinese = false,
-  facts?: { searchStopped: boolean; stillRunning: number },
-): string {
-  const who = name?.trim();
-  const line = chinese
-    ? who
-      ? `${who} 停下了助手`
-      : "助手已停止"
-    : who
-      ? `${who} stopped the assistant`
-      : "The assistant was stopped";
-  if (!facts) return line;
-  const search = facts.searchStopped
-    ? chinese
-      ? "搜索已停止，已找到的人都保留着。"
-      : " The search was stopped; the people it already found are kept."
-    : "";
-  const running = chinese
-    ? facts.stillRunning
-      ? `后台还有 ${facts.stillRunning} 项在进行。`
-      : "后台没有别的在进行。"
-    : facts.stillRunning === 1
-      ? " 1 other task is still running in the background."
-      : facts.stillRunning
-        ? ` ${facts.stillRunning} other tasks are still running in the background.`
-        : " Nothing else is running.";
-  return chinese ? `${line}。${search}${running}` : `${line}.${search}${running}`;
-}
-
-export async function stopThreadRuns(
-  deps: {
-    prisma: PrismaClient;
-    sandbox: SandboxProvider;
-    events: ThreadEvents;
-  },
-  actor: Actor,
-  target: ThreadTarget,
-  runId?: string,
-  scope: "turn" | "all" = "turn",
-  announce = false,
-) {
-  const stopped = await deps.prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT id FROM threads WHERE id = ${target.threadId} FOR UPDATE`;
-    // A session's run is stopped by its owner; only a run no session owns ends here. With
-    // nothing running, Stop changes nothing.
-    const stops = await stopRunsInTransaction(
-      tx,
-      threadStopRunWhere(target.threadId, runId, scope),
-      {
-        spaceId: actor.spaceId,
-        stoppedByUserId: actor.userId,
-        error: runId === undefined && scope === "turn" ? STOPPED_TURN : null,
-      },
-    );
-    const searches = [...stops.searches];
-    if (announce && !runId && scope === "turn")
-      searches.push(...(await stopRoleDiscovery(tx, { ...actor, threadId: target.threadId })));
-    const { cancelled } = stops;
-    let { eventSeq } = stops;
-    const ids = cancelled.map((run) => run.id);
-    if (runId === undefined && scope === "all")
-      searches.push(
-        ...(
-          await endThreadWorkInTransaction(tx, {
-            spaceId: actor.spaceId,
-            userId: actor.userId,
-            threadId: target.threadId,
-          })
-        ).searches,
-      );
-    // Snapshot teardown coordinates before commit. Once cancellation becomes
-    // visible, a worker can release its lease / execution columns immediately; a
-    // later lookup would then miss the sandbox work this request must stop.
-    // Team ownership lives on ComputerExecutionLease; Computer.executionRunId is
-    // only a legacy secondary path and is not written by current acquisition.
-    const leases = ids.length
-      ? await tx.computerExecutionLease.findMany({
-          where: { runId: { in: ids } },
-          select: { computerId: true, botId: true, runId: true, fence: true },
-        })
-      : [];
-    const leaseComputerIds = [...new Set(leases.map((lease) => lease.computerId))];
-    const computers = ids.length
-      ? await tx.computer.findMany({
-          where:
-            leaseComputerIds.length > 0
-              ? {
-                  OR: [{ id: { in: leaseComputerIds } }, { executionRunId: { in: ids } }],
-                }
-              : { executionRunId: { in: ids } },
-          select: {
-            id: true,
-            homeKey: true,
-            kind: true,
-            providerRef: true,
-            executionBotId: true,
-            executionRunId: true,
-          },
-        })
-      : [];
-    const stoppedBotId = cancelled[0]?.botId ?? stops.owned[0]?.botId ?? null;
-    if (announce && stoppedBotId) {
-      // Everyone in the conversation sees who stopped the work, as a line in the transcript.
-      const user = await tx.user.findUnique({
-        where: { id: actor.userId },
-        select: { name: true },
-      });
-      const latest = await tx.message.findFirst({
-        where: { threadId: target.threadId, role: "user" },
-        orderBy: { seq: "desc" },
-        select: { blocks: true },
-      });
-      // What still runs once this stop lands: the runs it just stopped are ending.
-      const stoppedRuns = new Set(stops.live.map((run) => run.id));
-      const work = await conversationWork(tx, target.threadId);
-      const stillRunning = work.running.filter(
-        (item) => !(item.kind === "run" && stoppedRuns.has(item.id)),
-      ).length;
-      const blocks: MessageBlock[] = [
-        {
-          kind: "meta",
-          text: stoppedNotice(
-            user?.name,
-            screenIsChinese(
-              latest && Array.isArray(latest.blocks)
-                ? [{ role: "user", blocks: latest.blocks as MessageBlock[] }]
-                : [],
-            ),
-            { searchStopped: searches.length > 0, stillRunning },
-          ),
-          resume: true,
-        },
-      ];
-      const message = await createThreadMessageInTransaction(tx, {
-        threadId: target.threadId,
-        role: "system",
-        botId: stoppedBotId,
-        blocks,
-      });
-      const event = await appendEventInTransaction(tx, {
-        spaceId: actor.spaceId,
-        threadId: target.threadId,
-        botId: stoppedBotId,
-        type: "thread.message.created",
-        payload: { messageId: message.id, role: "system", blocks },
-      });
-      eventSeq = event.seq;
-    }
-    return { runIds: ids, computers, leases, eventSeq, sessionIds: stops.sessionIds, searches };
-  });
-  const { runIds, computers, leases, eventSeq, sessionIds, searches } = stopped;
-  if (eventSeq !== null) {
-    // The events are durable; subscribers refetch from their persisted cursor.
-    await deps.events.notify(target.threadId, eventSeq).catch((error) => {
-      getLogger().error("thread stop realtime notification", error);
-    });
-  }
-  await deps.events.wakeSessions(sessionIds);
-  // The searches this stop ended stop spending at the provider too.
-  await cancelPeopleSearchRuns(searches);
-  // Keep the DB lease until after teardown so a replacement run cannot claim the
-  // screen while we still need the cancelled run's screenLeaseId to release it.
-  const computerById = new Map(computers.map((computer) => [computer.id, computer]));
-  const teardownTargets: Array<{
-    computer: (typeof computers)[number];
-    botId: string;
-    runId: string;
-    lease: (typeof leases)[number] | null;
-  }> = [];
-  const seenTargets = new Set<string>();
-  for (const lease of leases) {
-    const computer = computerById.get(lease.computerId);
-    if (!computer) continue;
-    const key = `${computer.id}:${lease.runId}`;
-    if (seenTargets.has(key)) continue;
-    seenTargets.add(key);
-    teardownTargets.push({
-      computer,
-      botId: lease.botId,
-      runId: lease.runId,
-      lease,
-    });
-  }
-  const cancelledRunIds = new Set(runIds);
-  for (const computer of computers) {
-    if (!computer.executionBotId || !computer.executionRunId) continue;
-    // Computers may enter the snapshot via a cancelled lease while
-    // Computer.executionRunId still points at an unrelated live run. Only treat
-    // the legacy columns as a teardown target when they belong to a run we
-    // cancelled in this transaction.
-    if (!cancelledRunIds.has(computer.executionRunId)) continue;
-    const key = `${computer.id}:${computer.executionRunId}`;
-    if (seenTargets.has(key)) continue;
-    seenTargets.add(key);
-    teardownTargets.push({
-      computer,
-      botId: computer.executionBotId,
-      runId: computer.executionRunId,
-      lease: null,
-    });
-  }
-  await Promise.all(
-    teardownTargets.map(async ({ computer, botId, runId, lease }) => {
-      if (!computer.providerRef) return;
-      const context = {
-        operationId: "stop",
-        traceId: "stop",
-        spaceId: actor.spaceId,
-        userId: actor.userId,
-        botId,
-        runId,
-        screenLeaseId: screenLeaseIdForRun(lease, runId),
-        cancelRunWork: true,
-        signal: new AbortController().signal,
-      };
-      const ref = toComputerRef(computer);
-      await cancelComputerRunWork(deps.sandbox, ref, computer.id, runId, context);
-      await deps.sandbox.releaseScreen?.(ref, context).catch(() => undefined);
-    }),
-  );
-  await expireComputerExecutionLeases(deps.prisma, { runId: { in: runIds } });
-  await deps.prisma.computer.updateMany({
-    where: { executionRunId: { in: runIds } },
-    data: {
-      executionRunId: null,
-      executionBotId: null,
-      executionLeaseExpiresAt: null,
-    },
   });
 }
 

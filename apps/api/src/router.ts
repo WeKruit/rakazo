@@ -127,6 +127,7 @@ import {
   scriptedCatalogEntry,
   selectDefaultCredentialId,
   serializeModelSecret,
+  stopBackgroundTask,
   stopRuns,
   submitRoutineInput,
   takeoverLeaseMs,
@@ -382,7 +383,6 @@ import {
 } from "./thread-message-pages.js";
 import { withReplySources } from "./thread-reply-sources.js";
 import {
-  cancelThreadBackgroundTask,
   listThreadBackgroundTasks,
   reactToThreadMessage,
   isRecruitingThreadTarget,
@@ -2834,11 +2834,11 @@ export function createRouter(deps: RouterDeps) {
       }),
       cancelTask: authed.threads.cancelTask.handler(async ({ context, input }) => {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input);
-        const runs = await cancelThreadBackgroundTask(deps.prisma, context.actor, target, {
-          id: input.id,
-          kind: input.kind,
-        });
-        for (const id of runs) await stopThreadRuns(deps, context.actor, target, id);
+        await stopBackgroundTask(
+          deps,
+          { ...context.actor, threadId: target.threadId },
+          { id: input.id, kind: input.kind },
+        );
         return { ok: true as const };
       }),
       clear: authed.threads.clear.handler(async ({ context, input }) => {

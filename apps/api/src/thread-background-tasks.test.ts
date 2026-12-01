@@ -163,7 +163,7 @@ it("stops following one search and returns its active native wakes for cancellat
       id: "search-effect",
       kind: "agent_run",
     }),
-  ).toEqual(["research-wake"]);
+  ).toEqual({ runIds: ["research-wake"], searchId: "agent_run_example" });
   expect(f.tx.externalEffect.updateMany).toHaveBeenCalledExactlyOnceWith({
     where: {
       id: "search-effect",
@@ -185,38 +185,7 @@ it("stops following one search and returns its active native wakes for cancellat
   );
 });
 
-it("only selects owned native automation or handed-off tasks for cancellation", async () => {
-  const f = fixture();
-  expect(
-    await cancelThreadBackgroundTask(f.prisma, actor, target, {
-      id: "native-background",
-      kind: "run",
-    }),
-  ).toEqual(["native-background"]);
-  expect(f.tx.run.findFirst).toHaveBeenCalledWith(
-    expect.objectContaining({
-      where: expect.objectContaining({
-        ...scope,
-        id: "native-background",
-        OR: [
-          {
-            trigger: {
-              in: expect.arrayContaining([
-                "tool_background",
-                "recruiting_grade",
-                "routine",
-                "webhook",
-              ]),
-            },
-          },
-          { sourceMessage: { is: { blocks: { array_contains: [{ kind: "handoff" }] } } } },
-        ],
-      }),
-    }),
-  );
-});
-
-it.each(["cloud_agent", "agent_run", "run"] as const)(
+it.each(["cloud_agent", "agent_run"] as const)(
   "rejects another account's %s task before mutation",
   async (kind) => {
     const f = fixture(false);

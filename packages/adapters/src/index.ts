@@ -165,6 +165,13 @@ export * from "./sendblue-emulator.js";
 export { blockNewConnections } from "./shared-dispatcher.js";
 export * from "./skill-tools.js";
 export * from "./smtp-email.js";
+export {
+  cancelThreadBackgroundTask,
+  listThreadBackgroundTasks,
+  stopBackgroundTask,
+  stoppedNotice,
+  stopThreadRuns,
+} from "./thread-stop.js";
 export { stopRuns, untilInputsStarted } from "./stop-work.js";
 export * from "./stripe-billing.js";
 export * from "./task-catalog.js";
