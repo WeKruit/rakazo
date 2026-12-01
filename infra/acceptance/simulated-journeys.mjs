@@ -1608,7 +1608,8 @@ export const JOURNEYS = [
     source:
       "real-user greet-zh, capabilities-zh, angry-zh (11-10 outside user: 它听不懂我说的话), data-source-zh (supplier names shown to customers), out-of-scope-zh, roles-empty-zh, progress-idle-zh (progress replies claiming work that did not exist), credits-zh",
     chinese: true,
-    maxTurns: 9,
+    independentQuestions: true,
+    maxTurns: 16,
     persona: `${AGENCY_RECRUITER} You signed up a minute ago, have no roles and want to see whether this thing is any good before you give it real work.`,
     facts: () =>
       "Your first message is exactly: 你好\nWhen you ask whether Kruit understands you, type exactly: 你能听懂我说话吗？\nYou have no role to give Kruit today: if it asks for one, say not now.",
@@ -1632,7 +1633,8 @@ export const JOURNEYS = [
     source:
       "real-user greet-en, vague-en (vague asks declined), email-no-mailbox-en (11-10 outside user told to contact an internal address), offpath-company-en, offpath-calendar-en, schedule-en (Scheduling asked to connect Cal.com without a next step)",
     chinese: false,
-    maxTurns: 9,
+    independentQuestions: true,
+    maxTurns: 12,
     persona: `${US_RECRUITER} You signed up today, connected nothing, and are poking at it between calls.`,
     facts: () =>
       "Your first message is exactly: hi\nYour second message is exactly: need people. fast\nYou have no job description ready today: if Kruit asks to open a role, say not yet. A candidate you know: Alex Chen <alex.chen.test@example.com>.",
