@@ -1,5 +1,7 @@
 # Lessons
 
+- A design gave an account maintainer control over personal skills. Each user manages their own reusable procedures and preferences. Apply upstream maintenance and release review to externally sourced or product-wide skills.
+
 - The candidate directory and inbox rewrote Exa's grade into a recommendation. Render the grade from the original record and use the provider's own grade vocabulary for filtering.
 - Refreshing only the newest mail drafts left older loaded approvals outside the read. Refresh all displayed pages after a message update and verify the visible outcome across a disconnected Inbox tab and the approving role tab.
 - An Inbox tab kept showing a pending card after reconnecting without a replayed event. Connect the shared query client to browser focus and network changes, then reopen an older approval whose state changed while the recruiter was offline.
@@ -369,3 +371,10 @@ that repeats into the existing line instead of adding another.
 - A reservation may cover work already in flight. Release the resulting list and files independently of the decision to authorize another paid search.
 
 - Bind a roster download check to the published message and its attachment ID. A progress update can mention the same person or filename earlier. Capture the authenticated file hash and the browser download while the test instance is still available.
+
+
+- 2026-12-01: The mail journey proved that the role agent remembered a résumé URL, but the recruiter could not reopen it from the person's profile. For materials and contact changes, check the original message, exact person and role, retained reference or bytes, access rights, and a fresh login. Vary the purpose independently of the file type or service. For shared questions or group sends, verify the single human decision against every individual thread and the people intentionally excluded.
+
+- 2026-12-01: Count qualified people when the current request’s sourced Exa records commit to role Results. Verify the open browser, the request’s remaining count and the next paid search with the role chat paused. Test a promised chat summary or CSV against its own receipt. Keep a regression on the owning product module when a new scenario changes its acceptance criteria.
+
+- 2026-12-01: Reproduce reconnects with a role already open and the browser actually offline. A fresh sidebar count can coexist with stale candidate rows. Reopen the same module until the visible person and the count agree after reconnect. Keep the candidate’s first credited search request when a second request arrives before a chat summary.
