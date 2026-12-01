@@ -20,6 +20,9 @@ const ClockChoice = z.strictObject({
   source: z.enum(["candidate_email", "recruiter_message"]),
   quote: z.string().trim().min(1).max(500),
 });
+const InvitationBody = z.string().trim().min(1).max(8000).describe(
+  "Exact candidate-facing invitation text shown to all guests. Write it from the agreed role, participants and purpose. Keep private preparation notes separate.",
+);
 const Participant = z.strictObject({
   name: z.string().trim().min(1).max(200),
   email: z.email(),
@@ -43,6 +46,7 @@ export const RecruitingSchedulingSlotSchema = z
     "The selected interval must match its explicit duration",
   );
 export const RecruitingSchedulingPlanInputSchema = z.strictObject({
+  invitationBody: InvitationBody.optional(),
   threadId: Id,
   roleId: Id,
   expectedRoleRevision: z.number().int().positive(),
@@ -90,6 +94,7 @@ export type RecruitingSchedulingPlan = z.infer<typeof RecruitingSchedulingPlanSc
  * Google Calendar. A person the recruiter named only by address is booked by that address.
  */
 export const RecruitingSchedulingPrepareInputSchema = z.strictObject({
+  invitationBody: InvitationBody.optional(),
   clockChoice: ClockChoice.optional().describe(
     "For a repeated local time only: quote the candidate email being read or the current recruiter's own message that distinguishes the two occurrences. If they did not choose one, ask with the two option labels offered by prepare.",
   ),

@@ -113,7 +113,7 @@ export function schedulingPlanReview(
         ]
       : []),
     ...(plan.requests?.guests.length ? [`Also invited: ${plan.requests.guests.join(", ")}`] : []),
-    ...(operation === "book" ? [`Invitation: ${googleEventArguments(plan).summary}`] : []),
+    ...(operation === "book" ? [`Invitation: ${googleEventArguments(plan).summary}`, ...(plan.invitationBody ? [plan.invitationBody] : [])] : []),
     ...(plan.requests?.notes
       ? [`Notes for the later confirmation, verbatim: ${plan.requests.notes}`]
       : []),

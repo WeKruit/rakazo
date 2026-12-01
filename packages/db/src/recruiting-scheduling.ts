@@ -670,6 +670,7 @@ async function outcome(tx: Tx, actor: Actor, plan: RecruitingSchedulingPlan, lin
 export function googleEventArguments(plan: RecruitingSchedulingPlan) {
   return {
     summary: `${plan.candidate.name} / ${plan.interviewer.name}: ${plan.roleTitle}`,
+    ...(plan.invitationBody && { description: plan.invitationBody }),
     startTime: plan.calendar.start,
     endTime: plan.calendar.end,
     timeZone: plan.interviewer.timeZone,
@@ -687,6 +688,7 @@ export function googleEventMatches(
   event: Record<string, unknown>,
   options?: { forConfirmation: true },
 ) {
+  if (plan.invitationBody && event.description !== plan.invitationBody) return false;
   if (!Array.isArray(event.attendees) || event.attendeesOmitted === true) return false;
   const requested = new Set(
     googleEventArguments(plan).attendees.map(({ email }) => email.toLowerCase()),
@@ -913,6 +915,7 @@ export async function prepareRecruitingSchedulingPlan(
     roleId: workspace.role.id,
     expectedRoleRevision: workspace.role.revision,
     interviewer: input.interviewer,
+    ...(input.invitationBody && { invitationBody: input.invitationBody }),
     calendar: slot,
     ...(input.guests?.length ? { requests: { guests: input.guests, notes: "" } } : {}),
   };

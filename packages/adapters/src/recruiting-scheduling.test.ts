@@ -91,6 +91,14 @@ describe("explicit scheduling plan dispatch", () => {
     expect(review).toContain("Interviewer: Host <host@example.test>");
     expect(review).toContain("Invitation: Candidate / Host: Engineer");
   });
+  it("shows and dispatches the same candidate-facing invitation and binds edits to a new review", () => {
+    const { plan } = fixture();
+    const invitationBody = "We look forward to discussing your platform engineering experience.";
+    const changed = RecruitingSchedulingPlanSchema.parse({ ...plan, invitationBody });
+    expect(schedulingPlanReview(changed, "book")).toContain(invitationBody);
+    expect(schedulingBookingArguments(changed)).toMatchObject({ description: invitationBody });
+    expect(schedulingPlanHash(changed)).not.toEqual(schedulingPlanHash(plan));
+  });
   it.each([
     { startTime: "2026-11-01T06:30:00Z" },
     { endTime: "2026-11-01T07:00:00Z" },
