@@ -523,7 +523,7 @@ export async function findWaitingCampaignSend(
 }
 
 /** Read the recruiter's card decision and the same provider state shown on that card. */
-export async function recruitingReplyReceipts(
+export async function recruitingSendReceipts(
   db: PrismaClient,
   scope: { userId: string; spaceId: string; threadId?: string },
   filter: { recipient?: string; roleId?: string; before?: string },
@@ -537,6 +537,8 @@ export async function recruitingReplyReceipts(
       toolCallId: string;
       cardStatus: string;
       draft: unknown;
+      cardDetail: string | null;
+      campaign: boolean;
       status: string;
       request: Prisma.JsonValue;
       result: Prisma.JsonValue | null;
@@ -551,6 +553,7 @@ export async function recruitingReplyReceipts(
   >`
     SELECT r.id AS "roleId", r.title AS role, e.id AS "effectId",
            b->>'toolCallId' AS "toolCallId", b->>'status' AS "cardStatus", b->'mailReply' AS draft,
+           b->>'detail' AS "cardDetail", e.kind ~ '(^|_)activate_campaign$' AS campaign,
            e.status, e.request, e.result, e."updatedAt",
            CASE press.payload->>'answer' WHEN 'allow' THEN true WHEN 'always' THEN true
              WHEN 'deny' THEN false END AS decision, press."createdAt" AS "decisionAt",
@@ -576,37 +579,75 @@ export async function recruitingReplyReceipts(
       AND words."threadId"=t.id AND words.role='user' AND words."botId" IS NULL
     WHERE r."userId"=${userId} AND r."spaceId"=${spaceId} AND t."userId"=${userId}
       AND t."spaceId"=${spaceId} AND e."spaceId"=${spaceId} AND r."archivedAt" IS NULL
-      AND b->>'kind'='ask' AND b ? 'mailReply'
+      AND b->>'kind'='ask' AND (b ? 'mailReply' OR e.kind ~ '(^|_)activate_campaign$')
       AND (${scope.threadId ?? null}::text IS NULL OR t.id=${scope.threadId ?? null})
       AND (${filter.roleId ?? null}::text IS NULL OR r.id=${filter.roleId ?? null})
       AND (${filter.recipient ?? null}::text IS NULL OR EXISTS (
-        SELECT 1 FROM jsonb_array_elements_text(b->'mailReply'->'to') address
-        WHERE lower(address)=lower(${filter.recipient ?? null})))
+        SELECT 1 FROM jsonb_array_elements(
+          CASE WHEN b ? 'mailReply' THEN b->'mailReply'->'to' ELSE
+            COALESCE(e.result#>'{instantlyActivationShown,recipients}', '[]'::jsonb)
+            || COALESCE(e.request->'recipients', '[]'::jsonb)
+            || COALESCE(e.result#>'{structuredContent,result,recipients}', e.result->'recipients', '[]'::jsonb)
+          END) AS recipient(value)
+        WHERE lower(btrim(COALESCE(recipient.value->>'email',recipient.value#>>'{}')))=lower(${filter.recipient ?? null})))
       AND (${filter.before ?? null}::text IS NULL OR (e."createdAt",e.id) < (
         SELECT p."createdAt",p.id FROM external_effects p
         JOIN runs owner ON owner.id=p."runId" WHERE p.id=${filter.before ?? null}
           AND p."spaceId"=${spaceId} AND owner."userId"=${userId}
           AND (${scope.threadId ?? null}::text IS NULL OR owner."threadId"=${scope.threadId ?? null})))
     ORDER BY e."createdAt" DESC,e.id DESC LIMIT 21`;
-  const receipts = rows.slice(0, 20).flatMap((row) => {
-    const draft = MailReplySchema.safeParse(row.draft).data;
-    if (!draft) return [];
-    const result = mailReplyState(draft, row);
-    const approvedRequest = mailReplyState(draft, { ...row, result: null, status: "approved" });
-    return [
-      {
+  const receipts = rows
+    .slice(0, 20)
+    .map((row) => {
+      const card = {
         role: row.role,
         roleId: row.roleId,
         effectId: row.effectId,
         toolCallId: row.toolCallId,
         cardStatus: row.cardStatus,
+        approved: row.decision,
+        answeredAt: row.decisionAt,
+      };
+      if (row.campaign) {
+        const receipt = row.status === "completed" ? campaignSendReceipt(row.result) : undefined;
+        const body =
+          object(object(object(row.result)?.structuredContent)?.result) ?? object(row.result);
+        return {
+          ...card,
+          kind: "campaign" as const,
+          campaignId: receipt?.campaignId ?? null,
+          cardDraft: row.cardDetail,
+          effectStatus: row.status,
+          provider:
+            receipt && body
+              ? {
+                  campaignId: receipt.campaignId,
+                  recipients: receipt.recipients,
+                  delivery: body.delivery,
+                  remainingDelivery: body.remainingDelivery,
+                  emailed: body.emailed,
+                  emailedAt: body.emailedAt,
+                  notEmailedYet: body.notEmailedYet,
+                  notCreatedByProvider: body.notCreatedByProvider,
+                  unconfirmed: body.unconfirmed,
+                  sendingMailbox: body.sendingMailbox,
+                  firstEmailAt: body.firstEmailAt,
+                }
+              : null,
+        };
+      }
+      const draft = MailReplySchema.safeParse(row.draft).data;
+      if (!draft) return null;
+      const result = mailReplyState(draft, row);
+      const approvedRequest = mailReplyState(draft, { ...row, result: null, status: "approved" });
+      return {
+        ...card,
+        kind: "reply" as const,
         closedByRecruiterMessageId:
           object(object(row.result)?.cardConfirmation)?.closed === true &&
           object(row.result)?.dispatched === false
             ? row.laterMessageId
             : null,
-        approved: row.decision,
-        answeredAt: row.decisionAt,
         recruiterInstructionForThisDraft: row.requestMessageId && {
           messageId: row.requestMessageId,
           text: row.requestMessage
@@ -644,9 +685,9 @@ export async function recruitingReplyReceipts(
                 originalEmailId: draft.inReplyTo.emailId,
               }
             : null,
-      },
-    ];
-  });
+      };
+    })
+    .filter((receipt) => receipt !== null);
   return { receipts, nextCursor: rows.length > 20 ? rows[19]!.effectId : null };
 }
 

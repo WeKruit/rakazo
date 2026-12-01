@@ -19,7 +19,7 @@ import {
 } from "@modelcontextprotocol/sdk/types.js";
 import { RECRUITING_DEFAULT_BOTS, RECRUITING_SHARED_INSTRUCTIONS } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { recruitingReplyReceipts, reserveSessionSeqs } from "@rakazo/db";
+import { recruitingSendReceipts, reserveSessionSeqs } from "@rakazo/db";
 import { formatAgentSkillsListing, skillNameAtLocation, skillsForAgent } from "../agent-skills.js";
 import { pausedApprovalEffectId } from "../approval-effect.js";
 import { parseConnectorToolArgs } from "../lazy-tool-catalog.js";
@@ -173,7 +173,7 @@ export function createClaudeToolServer(
             {
               name: "read_send_receipts",
               description:
-                "Read each candidate email reply card, the recruiter's actual decision, the exact edited draft, any later recruiter message that closed it, and the provider's send record. Use this read for a status question. Scope by candidate email or role. For campaign outreach check its send records. Follow nextCursor with before for older replies.",
+                "Read first-contact campaign sends and candidate replies by recipient or role. Each receipt shows the card and its human decision. Campaign provider results record recipients emailed, their timestamps, and recipients still waiting or unconfirmed when the action ran. Reply results include the edited draft and provider send record. Follow nextCursor with before for older cards.",
               _meta: { "anthropic/alwaysLoad": true },
               inputSchema: {
                 type: "object" as const,
@@ -480,7 +480,7 @@ export function createClaudeToolServer(
     if (item.name === "read_send_receipts") {
       const scope = await config.toolContext();
       const { recipient, roleId, before } = item.args;
-      const records = await recruitingReplyReceipts(
+      const records = await recruitingSendReceipts(
         db,
         {
           userId: scope.userId,
