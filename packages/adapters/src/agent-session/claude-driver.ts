@@ -6,6 +6,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import {
   type EffortLevel,
+  listSubagents,
   type ModelUsage,
   query,
   type SDKUserMessage,
@@ -449,10 +450,9 @@ export async function driveClaudeRecruitingSession(
           if (owed?.receipt) return {};
         }
       }
-      if (event.stop_hook_active) {
-        fail(new Error("The role could not confirm its result reached Kruit."));
-        return {};
-      }
+      // The SDK can resume a child with a queued follow-up after this parent Stop.
+      // The settled result below checks the return receipt once all native work is drained.
+      if (event.stop_hook_active) return {};
       return {
         decision: "block" as const,
         reason:
@@ -946,6 +946,15 @@ export async function driveClaudeRecruitingSession(
           ]),
         )
       : undefined;
+    const sessionStore = claudeTranscript(
+      db,
+      lease,
+      peer.nativeSessionId,
+      resumeInput ? deferred?.cursor : undefined,
+      endpoint.title === "kruit"
+        ? (tx, entry) => recordSupervisorInput(tx, key.sessionId, entry, endpoint.verifiedPeer)
+        : undefined,
+    );
     let pid: number | undefined;
     client = query({
       prompt: inputs(),
@@ -958,15 +967,7 @@ export async function driveClaudeRecruitingSession(
         ...(hasTranscript ? { resume: peer.nativeSessionId } : { sessionId: peer.nativeSessionId }),
 
         persistSession: true,
-        sessionStore: claudeTranscript(
-          db,
-          lease,
-          peer.nativeSessionId,
-          resumeInput ? deferred?.cursor : undefined,
-          endpoint.title === "kruit"
-            ? (tx, entry) => recordSupervisorInput(tx, key.sessionId, entry, endpoint.verifiedPeer)
-            : undefined,
-        ),
+        sessionStore,
         sessionStoreFlush: "eager",
         settingSources: ["user"],
         skills: "all",
@@ -1138,6 +1139,23 @@ export async function driveClaudeRecruitingSession(
                     owed?.replyAddress && raw.to === owed.replyAddress && owed.runId === run?.id
                       ? "kruit"
                       : raw.to;
+                  if (
+                    roleAgent &&
+                    intendedRun &&
+                    typeof target === "string" &&
+                    target !== "kruit"
+                  ) {
+                    // A child belongs to its native session. SDK delivery keeps its transcript
+                    // and original task identity; the recruiting peer directory is for other sessions.
+                    const children = await listSubagents(endpoint.nativeSessionId, { sessionStore });
+                    if (children.includes(target) && run?.id === intendedRun.id)
+                      return {
+                        hookSpecificOutput: {
+                          hookEventName: "PreToolUse",
+                          permissionDecision: "allow",
+                        },
+                      };
+                  }
                   const online =
                     typeof target === "string" &&
                     typeof raw.message === "string" &&
