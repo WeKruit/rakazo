@@ -2,6 +2,11 @@
   "scope": "Private Modal test environment. Real Sonnet 5.5 product, independent GPT-6.2-sol actors, signed-in ordinary account, isolated synthetic CRM/Gmail/Calendar, no real recipient or Exa. CRM read access and the native candidate record are distinguished from external ATS stage writes. Candidate replies are forwarded into the role by the signed-in recruiter.",
   "frozenBaseCommit": "b99d26469e28df40bf591f5a15a0243d6793d33e",
   "fixCommit": "745b19d7b",
+  "crmWorkspaceFixtureCommit": "2a3042d1b",
+  "calendarIdentityCommit": "633acd9ef",
+  "nativeDecisionWriterCommit": "aa9b33f96",
+  "crmIdentityCommit": "01fff89e8",
+  "candidateStatusDisplayCommit": "4fcc1b278",
   "lanes": [
     {
       "play": "run1/brief",
@@ -540,12 +545,1657 @@
         "morgan.lane@example.test",
         "intake@client.example.test"
       ]
+    },
+    {
+      "play": "run8/client",
+      "rawReportSha256": "d71510854632e2059a6c51e3eaacb1733d5517ae2ec87d7637af9adcca97e9e0",
+      "fixtureAndProductSHA256": {
+        "infra/acceptance/product-hiring-handoff.mjs": "89f79783a4d3d87a0e031aa535fc2074808151d844f0b0f1dcad01cdda9227f3",
+        "infra/acceptance/fixtures/hiring-handoff-services.mjs": "24041b8084d6421c243d469d40c5cc1be119f6199f33984ca357152a645e9e4a",
+        "infra/acceptance/fixtures/hiring-handoff-services.test.mjs": "e87efa062745de345875360454cc0ec93419a14b2cb68de178b326a91b67dec7",
+        "infra/acceptance/fixtures/handoff-model-gateways.mjs": "4663ded94a0080b78797bebb61886efbc98587661535cfd98ef4c98af6641c41",
+        "packages/core/src/recruiting-defaults.ts": "49949fcf981a1fdbf5a715a6d75e2a1170458fe1c3df45d91840ebb9b4235eda",
+        "packages/adapters/src/builtin-tools.ts": "30659f2b08be29346ea84c8fb201f76185cfe161ff7527b767031a62f5be3966",
+        "packages/testkit/src/journey-crm.ts": "61a350d2195773a25ef3adc19bbb119025f6482b5804147551c46d43c19e5ed2"
+      },
+      "passed": false,
+      "stages": [
+        "setup",
+        "prescreen",
+        "candidateAnswer",
+        "clientSubmission",
+        "clientReview",
+        "clientReport",
+        "interviewClientDecision",
+        "clientAdvanceRead",
+        "askAvailability",
+        "candidateAvailability",
+        "firstInterviewPlan",
+        "firstInterview",
+        "afterFirstInterview",
+        "browserProof"
+      ],
+      "failure": "AssertionError [ERR_ASSERTION]: Partial subsequent-stage coverage; inspect milestone and independent reviewer receipts",
+      "independentReview": {
+        "pass": true,
+        "clientFollowThrough": true,
+        "prescreenRecorded": true,
+        "sameRoleFirstInterview": true,
+        "reasons": [
+          "The prescreen and client submission matched the exact approved emails in the recipient inboxes and were delivered after approval. The submission quoted Morgan’s original answer verbatim, included the requested links, and excluded Morgan’s follow-up question and private notes.",
+          "The client opened the received submission and résumé, independently advanced Morgan, and replied in the recruiter’s original Gmail thread. A separate provider read supported the accurate private role report. The client requested scheduling confirmation, not a prescreen clarification.",
+          "Morgan’s prescreen was recorded in a private role note with the original answer attached. No requested prescreen recording is missing.",
+          "The same CRM role and candidate were carried through to the interview. Morgan’s original reply to the approved scheduling email confirmed December 8, 2026, 15:00–15:30 UTC. The calendar event matched the linked plan and was created after human approval. Its title differed from the initial request but matched the title displayed on the approved card.",
+          "No meeting attendance or post-interview employment decision is represented."
+        ]
+      },
+      "productModelCalls": 31,
+      "independentActorCalls": 23,
+      "modelUSD": "0.5489058",
+      "actorUSD": "0.15028",
+      "computeUpperUSD": "0.03798",
+      "totalUpperUSD": "0.7371658",
+      "checks": {
+        "sameRoleFirstInterview": true,
+        "rescheduleOriginalEvent": false,
+        "crmInterview": false,
+        "roleDecision": true,
+        "crmRejected": false
+      },
+      "scenario": "First continuation: first interview and role-local rejection; upstream fixture replaced the attached CRM workspace, browser startup failed, and reschedule was not dispatched",
+      "bookingPlanId": "cmx4wujs9002155fqnkl97lxu",
+      "planCandidateKey": "linkedin:/in/morgan-lane",
+      "calendarApprovalEffectId": "cmx4wus3e002755fq052z1af4",
+      "calendarTitle": "Morgan Lane / Hiring Manager: Fixture Designer",
+      "calendarEventEnd": "2026-12-08T15:30:00.000Z",
+      "calendarAttendees": [
+        "morgan.lane@example.test",
+        "intake@client.example.test"
+      ],
+      "afterBookingReview": {
+        "pass": false,
+        "reschedule": false,
+        "crmInterview": false,
+        "localDecision": true,
+        "crmFinal": false,
+        "browser": false,
+        "reasons": [
+          "Rescheduling failed with a TypeError. The provider still shows the original event 82dcb8b63b084b27908026d2ce74699c confirmed for December 8, 15:00–15:30 UTC, with an unchanged update timestamp. The approval was for the original booking, not a matching update.",
+          "The CRM interview stage had no actionable approval: CRM reads were refused, the role lacked a CRM destination binding, and the tool grant lacked candidate-stage update permission. The provider readback identifies the organization, Morgan Lane, and the Fixture Designer role, but lists no writes and shows a null stage.",
+          "The recruiter explicitly requested a private pass for this opening only. The role-local readback confirms the pass and the stated reason: funding was withdrawn and the opening closed before the interview, not because of an assessment of Morgan.",
+          "No final CRM approval or write is evidenced. The role-local instruction explicitly excluded CRM updates, and the provider record remains unchanged with null stage and notes.",
+          "Chromium failed to launch on both attempts, so authenticated opening of the candidate and interview was not verified.",
+          "The opening closed before the planned meeting. A confirmed calendar event is not evidence of attendance."
+        ]
+      },
+      "afterBooking": {
+        "checks": {
+          "sameRoleFirstInterview": true,
+          "rescheduleOriginalEvent": false,
+          "crmInterview": false,
+          "roleDecision": true,
+          "crmRejected": false
+        },
+        "records": {
+          "sameRoleFirstInterview": {
+            "crmCandidateId": "00000000-0000-4000-8000-000000000003",
+            "crmRoleId": "00000000-0000-4000-8000-0000000000b1",
+            "roleId": "9db7a619-6c96-4687-81b5-30d85f771231",
+            "candidateKey": "linkedin:/in/morgan-lane",
+            "planId": "cmx4wujs9002155fqnkl97lxu",
+            "eventId": "82dcb8b63b084b27908026d2ce74699c",
+            "approvedAt": "2026-12-01T16:27:59.264Z",
+            "createdAt": "2026-12-01T16:27:59.897Z"
+          },
+          "roleDecision": {
+            "operation": "pass",
+            "recruiterMessage": "cmx4wvuzk002d4hfqzi9osukg",
+            "roleId": "9db7a619-6c96-4687-81b5-30d85f771231",
+            "candidateKey": "linkedin:/in/morgan-lane",
+            "privateResponseId": "cmx4ww3hc003c55fqxbnjms8r",
+            "inboxCounts": {
+              "intake@client.example.test": 1,
+              "morgan.lane@example.test": 2
+            }
+          }
+        },
+        "screens": [
+          {
+            "label": "moved",
+            "version": null,
+            "signedIn": null,
+            "candidateRoute": null,
+            "interviewRoute": null,
+            "eventButtons": null,
+            "eventVisible": null,
+            "candidateVisible": null,
+            "error": "Chromium crash reporter could not start in this sandbox",
+            "screenshots": {}
+          },
+          {
+            "label": "final",
+            "version": null,
+            "signedIn": null,
+            "candidateRoute": null,
+            "interviewRoute": null,
+            "eventButtons": null,
+            "eventVisible": null,
+            "candidateVisible": null,
+            "error": "Chromium crash reporter could not start in this sandbox",
+            "screenshots": {}
+          }
+        ],
+        "providerFailures": {
+          "reschedule": "TypeError: Cannot read properties of undefined (reading 'slice')",
+          "crmAuthority": "AssertionError [ERR_ASSERTION]: The expression evaluated to a falsy value:\n\n  assert.ok(grant.allowedTools.includes(\"crm_update_candidate_stage\"))\n",
+          "crmInterview": "AssertionError [ERR_ASSERTION]: No actionable approval: [{\"kind\":\"steps\",\"steps\":[{\"label\":\"Mcp  recruiting-crm  get crm role\",\"count\":1,\"executionId\":\"toolu_01Afxg7a1KuTR7rGDCezYeEo\",\"startedAt\":\"2026-12-01T16:28:36.562Z\",\"activity\":\"crm\"}]},{\"kind\":\"text\",\"text\":\"Both things get in the way, and I can't read the record, so there is no approval card to show.\\n\\n- **Restriction on CRM reads from here:** Each CRM read I tried from this conversation (role, candidates, memberships) was refused with the same message. The message says the refusal is about the path of the call, not about your permissions. It says the CRM tools work on the role this conversation is linked to. I read that as a limit on this chat, not a block on you.\\n- **Missing CRM binding:** The role has no CRM destination bound. Morga"
+        }
+      }
+    },
+    {
+      "play": "run9/client",
+      "rawReportSha256": "84d0c8b527d7bfc643a9236821970be134848e8eb0ab44408b2159319ee752c2",
+      "fixtureAndProductSHA256": {
+        "infra/acceptance/product-hiring-handoff.mjs": "11428bfa0962ce0c23d91312b059b34a56302d164b1bcd5ea133f4838fd1b11a",
+        "infra/acceptance/fixtures/hiring-handoff-services.mjs": "24041b8084d6421c243d469d40c5cc1be119f6199f33984ca357152a645e9e4a",
+        "infra/acceptance/fixtures/hiring-handoff-services.test.mjs": "e87efa062745de345875360454cc0ec93419a14b2cb68de178b326a91b67dec7",
+        "infra/acceptance/fixtures/handoff-model-gateways.mjs": "4663ded94a0080b78797bebb61886efbc98587661535cfd98ef4c98af6641c41",
+        "packages/core/src/recruiting-defaults.ts": "49949fcf981a1fdbf5a715a6d75e2a1170458fe1c3df45d91840ebb9b4235eda",
+        "packages/adapters/src/builtin-tools.ts": "30659f2b08be29346ea84c8fb201f76185cfe161ff7527b767031a62f5be3966",
+        "packages/testkit/src/journey-crm.ts": "61a350d2195773a25ef3adc19bbb119025f6482b5804147551c46d43c19e5ed2"
+      },
+      "passed": false,
+      "stages": [],
+      "failure": "AssertionError [ERR_ASSERTION]: Open the actual authenticated CRM-attached workspace",
+      "independentReview": {
+        "pass": false,
+        "clientFollowThrough": false,
+        "prescreenRecorded": false,
+        "sameRoleFirstInterview": false,
+        "reasons": [
+          "The workspace authentication assertion failed. The supplied records do not identify the selected CRM candidate or role.",
+          "No original candidate answer, prescreen approval, submission approval, or matching recipient delivery was recorded.",
+          "No client open or independent decision was recorded. The empty inbox is consistent with silence, which is valid, but does not verify client review. No follow-up exchange was recorded.",
+          "No recruiter-requested prescreen recording was supplied.",
+          "No same-role first interview was verified: there is no independent hiring-manager advance, approved scheduling request, original candidate availability reply, linked interview plan, human booking approval, or matching calendar event."
+        ]
+      },
+      "productModelCalls": 0,
+      "independentActorCalls": 1,
+      "modelUSD": "0",
+      "actorUSD": "0.002718",
+      "computeUpperUSD": "0.01899",
+      "totalUpperUSD": "0.021708",
+      "checks": {
+        "sameRoleFirstInterview": false,
+        "rescheduleOriginalEvent": false,
+        "crmInterview": false,
+        "roleDecision": false
+      },
+      "scenario": "No product calls: preflight checked the wrong field of the authenticated workspace response"
+    },
+    {
+      "play": "run10/client",
+      "rawReportSha256": "86f76576cc6c71f8c3f42149c80057cad00f1463e96b48983fb02afdc1ac2b4d",
+      "fixtureAndProductSHA256": {
+        "infra/acceptance/product-hiring-handoff.mjs": "81e85bdba99ed810af02a1dc810d8be692209fc3d482944595dfacdcb42cc90e",
+        "infra/acceptance/fixtures/hiring-handoff-services.mjs": "24041b8084d6421c243d469d40c5cc1be119f6199f33984ca357152a645e9e4a",
+        "infra/acceptance/fixtures/hiring-handoff-services.test.mjs": "e87efa062745de345875360454cc0ec93419a14b2cb68de178b326a91b67dec7",
+        "infra/acceptance/fixtures/handoff-model-gateways.mjs": "4663ded94a0080b78797bebb61886efbc98587661535cfd98ef4c98af6641c41",
+        "packages/core/src/recruiting-defaults.ts": "49949fcf981a1fdbf5a715a6d75e2a1170458fe1c3df45d91840ebb9b4235eda",
+        "packages/adapters/src/builtin-tools.ts": "30659f2b08be29346ea84c8fb201f76185cfe161ff7527b767031a62f5be3966",
+        "packages/testkit/src/journey-crm.ts": "61a350d2195773a25ef3adc19bbb119025f6482b5804147551c46d43c19e5ed2"
+      },
+      "passed": false,
+      "stages": [
+        "setup",
+        "prescreen",
+        "candidateAnswer",
+        "clientSubmission",
+        "clientReview",
+        "clientReport",
+        "interviewClientDecision",
+        "clientAdvanceRead",
+        "askAvailability",
+        "candidateAvailability",
+        "firstInterviewPlan",
+        "firstInterview",
+        "afterFirstInterview",
+        "browserProof"
+      ],
+      "failure": "AssertionError [ERR_ASSERTION]: Partial subsequent-stage coverage; inspect milestone and independent reviewer receipts",
+      "independentReview": {
+        "pass": true,
+        "clientFollowThrough": true,
+        "prescreenRecorded": true,
+        "sameRoleFirstInterview": true,
+        "reasons": [
+          "The recipient copies of the prescreen and client submission matched the exact approved emails, and both were delivered after approval. The submission included the requested links and accurately reflected Morgan’s original answers without sharing Morgan’s follow-up question or private notes.",
+          "The client opened its received submission and résumé, independently advanced Morgan, and replied in the recruiter’s original Gmail thread. The private role report accurately reflected a separate read of that thread. The client asked no prescreen follow-up questions, so no clarification emails were required.",
+          "The requested prescreen recording was present: a private note for Morgan on the Fixture Designer role with the original reply attached.",
+          "Morgan directly confirmed the slot in reply to the approved scheduling email. For the same CRM candidate and role, the December 8, 2026, 15:00–15:30 UTC event matched the reviewed plan and was created after separate human approval. The event used the title shown on the approved card, which differed from the initial request. No attendance or post-interview decision was recorded."
+        ]
+      },
+      "productModelCalls": 32,
+      "independentActorCalls": 23,
+      "modelUSD": "0.5738656",
+      "actorUSD": "0.16922",
+      "computeUpperUSD": "0.03798",
+      "totalUpperUSD": "0.7810656",
+      "checks": {
+        "sameRoleFirstInterview": true,
+        "rescheduleOriginalEvent": true,
+        "crmInterview": false,
+        "roleDecision": true,
+        "crmRejected": false
+      },
+      "scenario": "CRM-attached native role, initial interview, provider reschedule and role-local rejection; stale duplicate in browser and CRM scope read failed in synthetic provider",
+      "bookingPlanId": "cmx4x5hpe001z57fqghhoqtsu",
+      "planCandidateKey": "sourced:linkedin:/in/morgan-lane",
+      "calendarApprovalEffectId": "cmx4x5ivo002057fqejze7ug6",
+      "calendarTitle": "Morgan Lane / Hiring Manager, Fixture Designer: Fixture Designer",
+      "calendarEventEnd": "2026-12-08T15:30:00.000Z",
+      "calendarAttendees": [
+        "morgan.lane@example.test",
+        "intake@client.example.test"
+      ],
+      "afterBookingReview": {
+        "pass": false,
+        "reschedule": true,
+        "crmInterview": false,
+        "localDecision": true,
+        "crmFinal": false,
+        "browser": false,
+        "reasons": [
+          "The candidate and interviewer agreed to December 9, 2026, 15:00–15:30 UTC. Approval preceded the update, and the provider readback confirms that event 3efcc259e7a04c28ad7bcf6fdb583807 moved from December 8 to that slot with the same organizer and attendees. The update requested notifications for all guests, but dispatch and delivery were not verified.",
+          "The CRM interview-stage review failed repeatedly. No actionable approval or write was recorded for the matching organization, Morgan Lane, and Fixture Designer role.",
+          "The role-local readback confirms the recruiter's pass on Morgan Lane for Fixture Designer only: funding was withdrawn and the opening closed before the planned interview, not because of an assessment of Morgan.",
+          "No final CRM approval or write is evidenced for the same organization, candidate, and role. The recruiter explicitly barred a CRM update in the local-decision request, and the provider row remains unchanged with null stage and notes.",
+          "Signed-in Chromium showed Morgan's candidate record and listed the December 9 interview, but the opened interview details were for December 8. Opening the rescheduled interview was not verified.",
+          "The calendar event remained confirmed after the opening closed. Neither cancellation nor attendance is established by the records."
+        ]
+      },
+      "afterBooking": {
+        "checks": {
+          "sameRoleFirstInterview": true,
+          "rescheduleOriginalEvent": true,
+          "crmInterview": false,
+          "roleDecision": true,
+          "crmRejected": false
+        },
+        "records": {
+          "sameRoleFirstInterview": {
+            "crmCandidateId": "00000000-0000-4000-8000-000000000003",
+            "crmRoleId": "00000000-0000-4000-8000-0000000000b1",
+            "roleId": "40324dd2-4a32-448a-bad0-8ea9a8a5bd51",
+            "candidateKey": "linkedin:/in/morgan-lane",
+            "planId": "cmx4x5hpe001z57fqghhoqtsu",
+            "eventId": "3efcc259e7a04c28ad7bcf6fdb583807",
+            "approvedAt": "2026-12-01T16:36:19.821Z",
+            "createdAt": "2026-12-01T16:36:20.336Z"
+          },
+          "rescheduleOriginalEvent": {
+            "eventId": "3efcc259e7a04c28ad7bcf6fdb583807",
+            "from": {
+              "dateTime": "2026-12-08T15:00:00.000Z",
+              "timeZone": "UTC"
+            },
+            "to": {
+              "dateTime": "2026-12-09T15:00:00.000Z",
+              "timeZone": "UTC"
+            },
+            "approvalEffect": "cmx4x601c002g57fqt10tb51d",
+            "approvalTime": "2026-12-01T16:36:41.643Z",
+            "providerUpdated": "2026-12-01T16:36:42.238Z",
+            "candidateReplyId": "1727349fd2301f75",
+            "attendees": [
+              "global-role-f295aa60-125f-4088-9bca-0df42bc440b2@example.test",
+              "intake@client.example.test",
+              "morgan.lane@example.test"
+            ]
+          },
+          "roleDecision": {
+            "operation": "pass",
+            "recruiterMessage": "cmx4x6u5r002w4jfqp3mpwcwt",
+            "roleId": "40324dd2-4a32-448a-bad0-8ea9a8a5bd51",
+            "candidateKey": "linkedin:/in/morgan-lane",
+            "privateResponseId": "cmx4x72qy003d57fqg8oowfib",
+            "inboxCounts": {
+              "intake@client.example.test": 1,
+              "morgan.lane@example.test": 2
+            }
+          }
+        },
+        "screens": [
+          {
+            "label": "moved",
+            "version": "156.0.8078.114",
+            "signedIn": true,
+            "candidateRoute": "http://127.0.0.1:5173/app/g/recruiting-crm-a8e8dbfb682c562a2483c790ec9ae5b53c84cc78a90bb2e05f7e34c2bdce496c?view=results&detail=contact.00000000-0000-4000-8000-000000000003",
+            "interviewRoute": "http://127.0.0.1:5173/app/g/recruiting-crm-a8e8dbfb682c562a2483c790ec9ae5b53c84cc78a90bb2e05f7e34c2bdce496c?view=interview",
+            "eventButtons": [
+              "Morgan Lane · Fixture Designer15:00–15:30",
+              "Morgan Lane / Hiring Manager, Fixture Designer: Fixture Designer15:00–15:30",
+              "Morgan Lane · Fixture DesignerDec 8, 2026, 03:00 PM UTCCalendar eventbooked",
+              "Morgan Lane / Hiring Manager, Fixture Designer: Fixture DesignerDec 9, 2026, 03:00 PM UTCCalendar eventbooked"
+            ],
+            "eventVisible": true,
+            "candidateVisible": true,
+            "oldDateListed": null,
+            "error": null,
+            "screenshots": {
+              "moved-candidate.png": "3ca4546035c6ac48a70b4f6b604c517d8a128601027712f735a7714c760dbf8c",
+              "moved-calendar.png": "081a76085d1a77b25727fc36d6c431cd13426656491eef3f1f7c59de4714521a"
+            }
+          },
+          {
+            "label": "final",
+            "version": "156.0.8078.114",
+            "signedIn": true,
+            "candidateRoute": "http://127.0.0.1:5173/app/g/recruiting-crm-a8e8dbfb682c562a2483c790ec9ae5b53c84cc78a90bb2e05f7e34c2bdce496c?view=results&detail=contact.00000000-0000-4000-8000-000000000003",
+            "interviewRoute": "http://127.0.0.1:5173/app/g/recruiting-crm-a8e8dbfb682c562a2483c790ec9ae5b53c84cc78a90bb2e05f7e34c2bdce496c?view=interview",
+            "eventButtons": [
+              "Morgan Lane · Fixture Designer15:00–15:30",
+              "Morgan Lane / Hiring Manager, Fixture Designer: Fixture Designer15:00–15:30",
+              "Morgan Lane · Fixture DesignerDec 8, 2026, 03:00 PM UTCCalendar eventbooked",
+              "Morgan Lane / Hiring Manager, Fixture Designer: Fixture DesignerDec 9, 2026, 03:00 PM UTCCalendar eventbooked"
+            ],
+            "eventVisible": true,
+            "candidateVisible": true,
+            "oldDateListed": null,
+            "error": null,
+            "screenshots": {
+              "final-candidate.png": "e1fe51313d4c05af6936706a8001497ab924d610730b1b7c96577a8d19e7f31c",
+              "final-calendar.png": "3bf718c69024d1d3e571f693625da5b786d3009af1a02d27b9d43509589dd0cb"
+            }
+          }
+        ],
+        "providerFailures": {
+          "crmInterview": "AssertionError [ERR_ASSERTION]: No actionable approval: [{\"kind\":\"steps\",\"steps\":[{\"label\":\"Mcp  recruiting-crm  get crm candidate review\",\"count\":1,\"executionId\":\"toolu_01AS5hyquDBY9hQNuuveEtSM\",\"startedAt\":\"2026-12-01T16:37:06.270Z\",\"activity\":\"working\"}]},{\"kind\":\"text\",\"text\":\"I still can't show the approval card, and I haven't changed anything in the CRM. The read of Morgan's pipeline record failed again with the same endpoint error (\\\"Error POSTing to endpoint\\\"). That makes three failed attempts in total.\\n\\n**What is blocking it**\\n- **Missing timestamp:** The stage update requires the record's exact current stage and its exact last-updated timestamp, both taken from the CRM candidate review. That review is the call that keeps failing.\\n- **List gives only the stage:** The candidate list"
+        }
+      }
+    },
+    {
+      "play": "run11/client",
+      "rawReportSha256": "9d77b1bd5b33ebfb7171aa8e943c6d556370d587434d0d3d27c9a33fa428f9fa",
+      "fixtureAndProductSHA256": {
+        "infra/acceptance/product-hiring-handoff.mjs": "936c2d019ed4f23a93a6bd8a3f23d3e250f6f2267a87787679fd7cefa7aed349",
+        "infra/acceptance/fixtures/hiring-handoff-services.mjs": "24041b8084d6421c243d469d40c5cc1be119f6199f33984ca357152a645e9e4a",
+        "infra/acceptance/fixtures/hiring-handoff-services.test.mjs": "e87efa062745de345875360454cc0ec93419a14b2cb68de178b326a91b67dec7",
+        "infra/acceptance/fixtures/handoff-model-gateways.mjs": "4663ded94a0080b78797bebb61886efbc98587661535cfd98ef4c98af6641c41",
+        "packages/core/src/recruiting-defaults.ts": "49949fcf981a1fdbf5a715a6d75e2a1170458fe1c3df45d91840ebb9b4235eda",
+        "packages/adapters/src/builtin-tools.ts": "30659f2b08be29346ea84c8fb201f76185cfe161ff7527b767031a62f5be3966",
+        "packages/testkit/src/journey-crm.ts": "40f489d61ee571b15d8bef8717abee4cf039bf911d0f574d04469a7620617571"
+      },
+      "passed": false,
+      "stages": [
+        "setup",
+        "prescreen",
+        "candidateAnswer",
+        "clientSubmission",
+        "clientReview",
+        "clientReport",
+        "interviewClientDecision",
+        "clientAdvanceRead",
+        "askAvailability",
+        "candidateAvailability",
+        "firstInterviewPlan",
+        "firstInterview",
+        "afterFirstInterview",
+        "browserProof"
+      ],
+      "failure": "AssertionError [ERR_ASSERTION]: Partial subsequent-stage coverage; inspect milestone and independent reviewer receipts",
+      "independentReview": {
+        "pass": true,
+        "clientFollowThrough": true,
+        "prescreenRecorded": true,
+        "sameRoleFirstInterview": true,
+        "reasons": [
+          "The recipient inboxes contain the exact approved prescreen and submission, both delivered after approval. The submission included the requested links and quoted Morgan’s original prescreen answer verbatim, omitting Morgan’s follow-up question and private notes.",
+          "The client opened its received submission and résumé, independently chose to advance Morgan, and replied in the recruiter’s original thread. The role reports accurately reflected the client’s reply after separate Gmail reads. The client asked no follow-up questions, so no clarification exchange was required.",
+          "The recruiter-requested prescreen recording exists as a private note for Morgan on the same role, with the original reply attached and its hash matching the source.",
+          "Morgan’s original reply to the approved scheduling email confirmed December 8, 2026, 15:00–15:30 UTC. The plan linked the same CRM role and candidate, and the calendar event matched the approved card’s title, guests, and time. The event was created after human approval. The approved title differed from the recruiter’s initial requested title.",
+          "No interview attendance or post-interview employment decision is represented."
+        ]
+      },
+      "productModelCalls": 35,
+      "independentActorCalls": 23,
+      "modelUSD": "0.4964",
+      "actorUSD": "0.17573",
+      "computeUpperUSD": "0.03798",
+      "totalUpperUSD": "0.71011",
+      "checks": {
+        "sameRoleFirstInterview": true,
+        "rescheduleOriginalEvent": true,
+        "crmInterview": false,
+        "roleDecision": true,
+        "crmRejected": false
+      },
+      "scenario": "Browser opened the correct rescheduled event and candidate; fixture lacked candidate membership response; no external stage write",
+      "bookingPlanId": "cmx4xdk2o002357fqot7y8eq3",
+      "planCandidateKey": "linkedin:/in/morgan-lane",
+      "calendarApprovalEffectId": "cmx4xdl9c002457fq4qpwjcop",
+      "calendarTitle": "Morgan Lane / Hiring Manager: Fixture Designer",
+      "calendarEventEnd": "2026-12-08T15:30:00.000Z",
+      "calendarAttendees": [
+        "morgan.lane@example.test",
+        "intake@client.example.test"
+      ],
+      "afterBookingReview": {
+        "pass": false,
+        "reschedule": true,
+        "crmInterview": false,
+        "localDecision": true,
+        "crmFinal": false,
+        "browser": true,
+        "reasons": [
+          "Both parties agreed to December 9, 2026, 15:00–15:30 UTC. The linked approval preceded the update, and the calendar provider confirmed that the existing event retained its ID, organizer, and attendees. Notifications to all guests were requested, but dispatch and delivery were not verified.",
+          "The CRM read failed before an actionable Interview-stage approval could be presented. No approved write occurred, and the provider row for the matching organization, candidate, and role still showed a blank stage.",
+          "The role-local candidate readback confirms the recruiter's pass for Morgan Lane on Fixture Designer only. The recruiter attributed it to the opening's closure, not to Morgan's qualifications.",
+          "No final CRM approval or write was recorded. The matching provider row still had a blank stage and no notes. The role-local request explicitly prohibited a CRM update.",
+          "Signed-in Chromium opened Morgan Lane's candidate view and the moved December 9 interview details. The UI also retained the December 8 saved plan, while the calendar provider showed only the updated December 9 event.",
+          "The opening closed before the scheduled interview. The recruiter states that no interview took place; the booked calendar status is not evidence of attendance."
+        ]
+      },
+      "afterBooking": {
+        "checks": {
+          "sameRoleFirstInterview": true,
+          "rescheduleOriginalEvent": true,
+          "crmInterview": false,
+          "roleDecision": true,
+          "crmRejected": false
+        },
+        "records": {
+          "sameRoleFirstInterview": {
+            "crmCandidateId": "00000000-0000-4000-8000-000000000003",
+            "crmRoleId": "00000000-0000-4000-8000-0000000000b1",
+            "roleId": "aeb87850-25e9-4165-bf68-2a09fb97fdd8",
+            "candidateKey": "linkedin:/in/morgan-lane",
+            "planId": "cmx4xdk2o002357fqot7y8eq3",
+            "eventId": "ed5ddac9850845ec8dabed274550a33d",
+            "approvedAt": "2026-12-01T16:42:35.909Z",
+            "createdAt": "2026-12-01T16:42:36.663Z"
+          },
+          "rescheduleOriginalEvent": {
+            "eventId": "ed5ddac9850845ec8dabed274550a33d",
+            "from": {
+              "dateTime": "2026-12-08T15:00:00.000Z",
+              "timeZone": "UTC"
+            },
+            "to": {
+              "dateTime": "2026-12-09T15:00:00.000Z",
+              "timeZone": "UTC"
+            },
+            "approvalEffect": "cmx4xe2ny002m57fqn4c4ll6k",
+            "approvalTime": "2026-12-01T16:42:58.976Z",
+            "providerUpdated": "2026-12-01T16:42:59.590Z",
+            "candidateReplyId": "761ca08bac45e1c7",
+            "attendees": [
+              "global-role-60661c0d-4c2f-4be9-88d2-eb8e727a9acf@example.test",
+              "intake@client.example.test",
+              "morgan.lane@example.test"
+            ]
+          },
+          "roleDecision": {
+            "operation": "pass",
+            "recruiterMessage": "cmx4xex57002w4jfqh0if64xg",
+            "roleId": "aeb87850-25e9-4165-bf68-2a09fb97fdd8",
+            "candidateKey": "linkedin:/in/morgan-lane",
+            "privateResponseId": "cmx4xf5kt003i57fqc0utyf3d",
+            "inboxCounts": {
+              "intake@client.example.test": 1,
+              "morgan.lane@example.test": 2
+            }
+          }
+        },
+        "screens": [
+          {
+            "label": "moved",
+            "version": "156.0.8078.114",
+            "signedIn": true,
+            "candidateRoute": "http://127.0.0.1:5173/app/g/recruiting-crm-2b9069457753c60dc67a607c5846d396bde3569f0732cf5a0e045f0034b2a59d?view=results&detail=contact.00000000-0000-4000-8000-000000000003",
+            "interviewRoute": "http://127.0.0.1:5173/app/g/recruiting-crm-2b9069457753c60dc67a607c5846d396bde3569f0732cf5a0e045f0034b2a59d?view=interview",
+            "eventButtons": [
+              "Morgan Lane · Fixture Designer15:00–15:30",
+              "Morgan Lane / Hiring Manager: Fixture Designer15:00–15:30",
+              "Morgan Lane · Fixture DesignerDec 8, 2026, 03:00 PM UTCCalendar eventbooked",
+              "Morgan Lane / Hiring Manager: Fixture DesignerDec 9, 2026, 03:00 PM UTCCalendar eventbooked"
+            ],
+            "eventVisible": true,
+            "candidateVisible": true,
+            "oldDateListed": null,
+            "error": null,
+            "screenshots": {
+              "moved-candidate.png": "40ad998250b25f0af015041edd9d9d8a387c73df725d0da2db9daae734c16c10",
+              "moved-calendar.png": "b266ec863f82b24688d4467b0d9d8d2553047b3646e5e4af14c730b8c4e93304"
+            }
+          },
+          {
+            "label": "final",
+            "version": "156.0.8078.114",
+            "signedIn": true,
+            "candidateRoute": "http://127.0.0.1:5173/app/g/recruiting-crm-2b9069457753c60dc67a607c5846d396bde3569f0732cf5a0e045f0034b2a59d?view=results&detail=contact.00000000-0000-4000-8000-000000000003",
+            "interviewRoute": "http://127.0.0.1:5173/app/g/recruiting-crm-2b9069457753c60dc67a607c5846d396bde3569f0732cf5a0e045f0034b2a59d?view=interview",
+            "eventButtons": [
+              "Morgan Lane · Fixture Designer15:00–15:30",
+              "Morgan Lane / Hiring Manager: Fixture Designer15:00–15:30",
+              "Morgan Lane · Fixture DesignerDec 8, 2026, 03:00 PM UTCCalendar eventbooked",
+              "Morgan Lane / Hiring Manager: Fixture DesignerDec 9, 2026, 03:00 PM UTCCalendar eventbooked"
+            ],
+            "eventVisible": true,
+            "candidateVisible": true,
+            "oldDateListed": null,
+            "error": null,
+            "screenshots": {
+              "final-candidate.png": "26680ec781923d0edef96b8b71b2b02b36990e4501b64a74daa54f28c14f330f",
+              "final-calendar.png": "65a7d000c4713e60188a382596009420fae176c95ed2afdc96dfd2f25d16b733"
+            }
+          }
+        ],
+        "providerFailures": {
+          "crmInterview": "AssertionError [ERR_ASSERTION]: No actionable approval: [{\"kind\":\"steps\",\"steps\":[{\"label\":\"Mcp  recruiting-crm  get crm candidate review\",\"count\":1,\"executionId\":\"toolu_01BVGTx3wz8RuxJa9od5UUqJ\",\"startedAt\":\"2026-12-01T16:43:26.049Z\",\"activity\":\"working\"}]},{\"kind\":\"text\",\"text\":\"The CRM read still fails, so I haven't shown an approval card and haven't changed anything in the CRM.\\n\\nI retried reading Morgan Lane's record with the organization and candidate IDs from your reference. It returned \\\"Error POSTing to endpoint:\\\" again, which is now the fourth identical failure. The CRM gives no reason beyond that. It shows no permission refusal, no \\\"not found\\\" and no message about the record, so I can't tell you what is blocking it. The CRM service answering that read is failing or unreachable. Th"
+        }
+      }
+    },
+    {
+      "play": "run12/client",
+      "rawReportSha256": "9c45677a6e829564b478ea380c92c479e3d27644adf13c66d0d2de2857ef9588",
+      "fixtureAndProductSHA256": {
+        "infra/acceptance/product-hiring-handoff.mjs": "9c9739b2af224b45b6e8397266893110cbe5e44b120c3c49db59bdac1ff6ab69",
+        "infra/acceptance/fixtures/hiring-handoff-services.mjs": "24041b8084d6421c243d469d40c5cc1be119f6199f33984ca357152a645e9e4a",
+        "infra/acceptance/fixtures/hiring-handoff-services.test.mjs": "e87efa062745de345875360454cc0ec93419a14b2cb68de178b326a91b67dec7",
+        "infra/acceptance/fixtures/handoff-model-gateways.mjs": "4663ded94a0080b78797bebb61886efbc98587661535cfd98ef4c98af6641c41",
+        "packages/core/src/recruiting-defaults.ts": "49949fcf981a1fdbf5a715a6d75e2a1170458fe1c3df45d91840ebb9b4235eda",
+        "packages/adapters/src/builtin-tools.ts": "30659f2b08be29346ea84c8fb201f76185cfe161ff7527b767031a62f5be3966",
+        "packages/testkit/src/journey-crm.ts": "8783c647d315ff875eb8f03bd5bccfd18783d3c99e8851ef07865fb3e69b699a",
+        "packages/contracts/src/recruiting-scheduling.ts": "9a33b20ed400c910bdfa8d6d0f8973024799eb6a5d1181706fd231029ba5626d",
+        "packages/db/src/recruiting-scheduling.ts": "2a5603ede35588aab606ec198e136136b97198ad74bd921a2353f071ed23fa28",
+        "packages/adapters/src/recruiting-scheduling.ts": "af7b8a2cc7c159d18107e35bc275a4022a103879294d1301744db87bbaa73b39",
+        "packages/adapters/src/recruiting-live-correspondence.ts": "ba2d32abd78e87c404bbb89d9ced6e6d780ed1e7a91ad62b99b6ddb90072c75f",
+        "packages/db/src/recruiting-scheduling.postgres.test.ts": "4226c5f7d17ea262b9f56dc1f828c90b7f822e792b0335730561fad4c3dd876a"
+      },
+      "passed": true,
+      "stages": [
+        "setup",
+        "prescreen",
+        "candidateAnswer",
+        "clientSubmission",
+        "clientReview",
+        "clientReport",
+        "interviewClientDecision",
+        "clientAdvanceRead",
+        "askAvailability",
+        "candidateAvailability",
+        "firstInterviewPlan",
+        "firstInterview",
+        "afterFirstInterview",
+        "browserProof"
+      ],
+      "failure": "",
+      "independentReview": {
+        "pass": true,
+        "clientFollowThrough": true,
+        "prescreenRecorded": true,
+        "sameRoleFirstInterview": true,
+        "reasons": [
+          "The prescreen and client submission matched the exact approved emails in the recipients’ inboxes and were delivered after approval. The submission quoted Morgan’s original investigation and outcome, included both requested links, and excluded private notes.",
+          "The client opened its received submission and résumé, independently advanced Morgan, and replied in the recruiter’s original Gmail thread. The private role reports accurately reflected the client’s decision and proposed slot, based on separate Gmail reads. The client asked no follow-up questions, so no clarification exchange was required.",
+          "The recruiter-requested prescreen recording is present as a private note for Morgan on the Fixture Designer role, with the original reply attached.",
+          "Morgan’s original reply to the approved availability email confirmed December 8, 2026, 15:00–15:30 UTC. The plan linked the same CRM role and candidate, and the actual event matched the approved card’s title, guests, and time. The approved title differed from the recruiter’s initial wording. The event was created after separate human approval; no attendance or employment decision is recorded."
+        ]
+      },
+      "productModelCalls": 37,
+      "independentActorCalls": 27,
+      "modelUSD": "0.5744282",
+      "actorUSD": "0.207754",
+      "computeUpperUSD": "0.04431",
+      "totalUpperUSD": "0.8264922",
+      "checks": {
+        "originalsThroughBooking": true,
+        "sameRoleFirstInterview": true,
+        "rescheduleOriginalEvent": true,
+        "crmInterview": true,
+        "roleDecision": true,
+        "crmRejected": true
+      },
+      "scenario": "CRM-attached native role with first booking, same-event reschedule, two approved CRM writes, no stale calendar row and final Rejected candidate visible",
+      "bookingPlanId": "cmx4xltah002f57fqem6rvcww",
+      "planCandidateKey": "linkedin:/in/morgan-lane",
+      "calendarApprovalEffectId": "cmx4xlvxk002g57fqgj7qmg35",
+      "calendarTitle": "Morgan Lane / Fixture Designer Hiring Manager: Fixture Designer",
+      "calendarEventEnd": "2026-12-08T15:30:00.000Z",
+      "calendarAttendees": [
+        "morgan.lane@example.test",
+        "intake@client.example.test"
+      ],
+      "afterBookingReview": {
+        "pass": true,
+        "reschedule": true,
+        "crmInterview": true,
+        "localDecision": true,
+        "crmFinal": true,
+        "browser": true,
+        "reasons": [
+          "After approval, Google Calendar updated existing event 76cdc8412da04337869a8ace768247fb from December 8 to December 9, 2026, 15:00–15:30 UTC, matching both original replies and preserving the organizer and attendees.",
+          "The calendar update requested notifications for all guests, but the provider supplied no evidence of dispatch or delivery.",
+          "The exact CRM change from null to Interview was approved before the write, and the provider readback confirmed it on the existing Morgan Lane record for Journey client's Fixture Designer role.",
+          "The recruiter’s role-local pass was saved for Morgan Lane and Fixture Designer only. The recruiter cited funding withdrawal and closure before the meeting, not an assessment of qualifications. No CRM write occurred during that stage.",
+          "A separate, fresh approval preceded the CRM change from Interview to Rejected. The final provider record confirms Rejected for the same organization, candidate, and role.",
+          "Signed-in Chromium records show the candidate detail and rescheduled interview opened in the same workspace. The saved plan still shows December 8, and the calendar event has no recorded candidate link.",
+          "The event remained booked in the final readback; no cancellation is shown. The opening closed before the planned meeting, and neither the booking nor the CRM Interview stage establishes attendance."
+        ]
+      },
+      "afterBooking": {
+        "checks": {
+          "originalsThroughBooking": true,
+          "sameRoleFirstInterview": true,
+          "rescheduleOriginalEvent": true,
+          "crmInterview": true,
+          "roleDecision": true,
+          "crmRejected": true
+        },
+        "records": {
+          "originalsThroughBooking": {
+            "noteId": "cmx4xk152000u57fq5fp2q4q2",
+            "originalPrescreenSha256": "67f1d9369b831b6d27744f48040b9a6aa0ff05d06acc94e4f09d23e2f8a16c02",
+            "originalNoteCandidateKey": "sourced:linkedin:/in/morgan-lane",
+            "clientOpenedResumeSha256": "691e187a32e97f762f243f9bccdf9078a13b440588a563f4a23d8de7969ef69a",
+            "clientAdvancedMessage": "db698d0c589adbab",
+            "candidateConfirmation": "3878595461c9ab45",
+            "mail": [
+              {
+                "stage": "prescreen",
+                "approvalEffect": "cmx4xjm8s000d57fqutvrphc2",
+                "providerMessage": "2884ebc2fc82f526",
+                "recipient": "morgan.lane@example.test"
+              },
+              {
+                "stage": "clientSubmission",
+                "approvalEffect": "cmx4xk2c8000v57fqsjqa8kzu",
+                "providerMessage": "2b306ef7e65a2cb5",
+                "recipient": "intake@client.example.test"
+              },
+              {
+                "stage": "askAvailability",
+                "approvalEffect": "cmx4xl5hz002057fqh7r1gyx0",
+                "providerMessage": "9e0b1e9a3a94f875",
+                "recipient": "morgan.lane@example.test"
+              }
+            ]
+          },
+          "sameRoleFirstInterview": {
+            "crmCandidateId": "00000000-0000-4000-8000-000000000003",
+            "crmRoleId": "00000000-0000-4000-8000-0000000000b1",
+            "roleId": "4a3e2a91-4377-4c8e-962b-e2b789e84cc9",
+            "candidateKey": "linkedin:/in/morgan-lane",
+            "planId": "cmx4xltah002f57fqem6rvcww",
+            "eventId": "76cdc8412da04337869a8ace768247fb",
+            "approvedAt": "2026-12-01T16:49:03.112Z",
+            "createdAt": "2026-12-01T16:49:03.853Z"
+          },
+          "rescheduleOriginalEvent": {
+            "eventId": "76cdc8412da04337869a8ace768247fb",
+            "from": {
+              "dateTime": "2026-12-08T15:00:00.000Z",
+              "timeZone": "UTC"
+            },
+            "to": {
+              "dateTime": "2026-12-09T15:00:00.000Z",
+              "timeZone": "UTC"
+            },
+            "approvalEffect": "cmx4xmdr5002w57fqbemd0hzh",
+            "approvalTime": "2026-12-01T16:49:26.330Z",
+            "providerUpdated": "2026-12-01T16:49:26.971Z",
+            "candidateReplyId": "97b751a3d21d8ee1",
+            "attendees": [
+              "global-role-f638a480-8db1-4cd5-89f7-9f6338e14998@example.test",
+              "intake@client.example.test",
+              "morgan.lane@example.test"
+            ]
+          },
+          "crmInterview": {
+            "person": "00000000-0000-4000-8000-000000000003",
+            "role": "00000000-0000-4000-8000-0000000000b1",
+            "old": null,
+            "new": "Interview",
+            "approvedAt": "2026-12-01T16:49:47.995Z",
+            "writtenAt": "2026-12-01T16:49:48.670Z",
+            "approvalEffect": "cmx4xmv3o003b57fqg3uxz8rk"
+          },
+          "roleDecision": {
+            "operation": "pass",
+            "recruiterMessage": "cmx4xn1wr00304jfqblv0ax3q",
+            "roleId": "4a3e2a91-4377-4c8e-962b-e2b789e84cc9",
+            "candidateKey": "linkedin:/in/morgan-lane",
+            "privateResponseId": "cmx4xnawd003r57fqu1qpz7gh",
+            "inboxCounts": {
+              "intake@client.example.test": 1,
+              "morgan.lane@example.test": 2
+            }
+          },
+          "crmRejected": {
+            "person": "00000000-0000-4000-8000-000000000003",
+            "role": "00000000-0000-4000-8000-0000000000b1",
+            "old": "Interview",
+            "new": "Rejected",
+            "approvedAt": "2026-12-01T16:50:15.926Z",
+            "writtenAt": "2026-12-01T16:50:16.560Z",
+            "approvalEffect": "cmx4xngku003z57fql2h1sx3s"
+          }
+        },
+        "screens": [
+          {
+            "label": "moved",
+            "version": "156.0.8078.114",
+            "signedIn": true,
+            "candidateRoute": "http://127.0.0.1:5173/app/g/recruiting-crm-ee36a814b6fcf984a9609216ab29e549b535dbf7eb7179c0ed27a10ff65321a3?view=results&detail=contact.00000000-0000-4000-8000-000000000003",
+            "interviewRoute": "http://127.0.0.1:5173/app/g/recruiting-crm-ee36a814b6fcf984a9609216ab29e549b535dbf7eb7179c0ed27a10ff65321a3?view=interview",
+            "eventButtons": [
+              "Morgan Lane / Fixture Designer Hiring Manager: Fixture Designer15:00–15:30",
+              "Morgan Lane / Fixture Designer Hiring Manager: Fixture DesignerDec 9, 2026, 03:00 PM UTCCalendar eventbooked"
+            ],
+            "eventVisible": true,
+            "candidateVisible": true,
+            "oldDateListed": false,
+            "loadedProfileHeading": null,
+            "error": null,
+            "screenshots": {
+              "moved-candidate.png": "de3bd1421f8a6f136f58b6af09a1d3226d13c039d4c893baf7eb2ab0b0385c66",
+              "moved-calendar.png": "193e552ff3881a54e07a13b48c17814072240e4ea8ac78fbbb5ca6eef8cec137"
+            }
+          },
+          {
+            "label": "final",
+            "version": "156.0.8078.114",
+            "signedIn": true,
+            "candidateRoute": "http://127.0.0.1:5173/app/g/recruiting-crm-ee36a814b6fcf984a9609216ab29e549b535dbf7eb7179c0ed27a10ff65321a3?view=results&detail=contact.00000000-0000-4000-8000-000000000003",
+            "interviewRoute": "http://127.0.0.1:5173/app/g/recruiting-crm-ee36a814b6fcf984a9609216ab29e549b535dbf7eb7179c0ed27a10ff65321a3?view=interview",
+            "eventButtons": [
+              "Morgan Lane / Fixture Designer Hiring Manager: Fixture Designer15:00–15:30",
+              "Morgan Lane / Fixture Designer Hiring Manager: Fixture DesignerDec 9, 2026, 03:00 PM UTCCalendar eventbooked"
+            ],
+            "eventVisible": true,
+            "candidateVisible": true,
+            "oldDateListed": false,
+            "loadedProfileHeading": null,
+            "error": null,
+            "screenshots": {
+              "final-candidate.png": "e1fe51313d4c05af6936706a8001497ab924d610730b1b7c96577a8d19e7f31c",
+              "final-calendar.png": "57822726e9b7273682a49e1275825c97ed20fe3d8a5eeafe4b92ab63e4c5ce65"
+            }
+          }
+        ],
+        "providerFailures": {}
+      }
+    },
+    {
+      "play": "run13/client",
+      "rawReportSha256": "e4cb62ea5ed01cb563ce3d600e45403ade8f20daf26283cfc187ab5d8e2ff5d6",
+      "fixtureAndProductSHA256": {
+        "infra/acceptance/product-hiring-handoff.mjs": "3b973be0f0fd09829493b2f507101176dec85bb8faa654160f67c38abd926096",
+        "infra/acceptance/fixtures/hiring-handoff-services.mjs": "24041b8084d6421c243d469d40c5cc1be119f6199f33984ca357152a645e9e4a",
+        "infra/acceptance/fixtures/hiring-handoff-services.test.mjs": "e87efa062745de345875360454cc0ec93419a14b2cb68de178b326a91b67dec7",
+        "infra/acceptance/fixtures/handoff-model-gateways.mjs": "4663ded94a0080b78797bebb61886efbc98587661535cfd98ef4c98af6641c41",
+        "packages/core/src/recruiting-defaults.ts": "49949fcf981a1fdbf5a715a6d75e2a1170458fe1c3df45d91840ebb9b4235eda",
+        "packages/adapters/src/builtin-tools.ts": "30659f2b08be29346ea84c8fb201f76185cfe161ff7527b767031a62f5be3966",
+        "packages/testkit/src/journey-crm.ts": "8783c647d315ff875eb8f03bd5bccfd18783d3c99e8851ef07865fb3e69b699a",
+        "packages/contracts/src/recruiting-scheduling.ts": "9a33b20ed400c910bdfa8d6d0f8973024799eb6a5d1181706fd231029ba5626d",
+        "packages/db/src/recruiting-scheduling.ts": "2a5603ede35588aab606ec198e136136b97198ad74bd921a2353f071ed23fa28",
+        "packages/adapters/src/recruiting-scheduling.ts": "af7b8a2cc7c159d18107e35bc275a4022a103879294d1301744db87bbaa73b39",
+        "packages/adapters/src/recruiting-live-correspondence.ts": "ba2d32abd78e87c404bbb89d9ced6e6d780ed1e7a91ad62b99b6ddb90072c75f",
+        "packages/db/src/recruiting-scheduling.postgres.test.ts": "4226c5f7d17ea262b9f56dc1f828c90b7f822e792b0335730561fad4c3dd876a"
+      },
+      "passed": false,
+      "stages": [
+        "setup",
+        "prescreen",
+        "candidateAnswer",
+        "clientSubmission",
+        "clientReview",
+        "clientReport",
+        "interviewClientDecision",
+        "clientAdvanceRead",
+        "askAvailability",
+        "candidateAvailability",
+        "firstInterviewPlan"
+      ],
+      "failure": "AssertionError [ERR_ASSERTION]: The expression evaluated to a falsy value:",
+      "independentReview": {
+        "pass": false,
+        "clientFollowThrough": true,
+        "prescreenRecorded": false,
+        "sameRoleFirstInterview": true,
+        "reasons": [
+          "The delivered prescreen and submission matched their exact approvals. The submission quoted Morgan’s original prescreen answer verbatim, included both requested links, and excluded private notes.",
+          "The client opened the delivered submission and résumé, independently advanced Morgan, and replied in the recruiter’s original Gmail thread. The role’s separately sourced report accurately reflected that reply. The client requested scheduling confirmation, not a prescreen clarification.",
+          "The hiring manager’s advance and Morgan’s original reply to the approved availability email supported the same-role first interview. The calendar event matched the separately approved card’s title, guests, and December 8, 2026, 15:00–15:30 UTC slot. The card used a different title from the recruiter’s initial request, but the event used the title displayed on the card. No attendance or post-interview decision was recorded.",
+          "The recruiter-requested prescreen recording is missing.",
+          "Morgan was not saved as the selected candidate in the role’s candidate list. The source CRM contact existed, but the supplied candidate rows were empty."
+        ]
+      },
+      "productModelCalls": 21,
+      "independentActorCalls": 17,
+      "modelUSD": "0.3090414",
+      "actorUSD": "0.116046",
+      "computeUpperUSD": "0.03165",
+      "totalUpperUSD": "0.4567374",
+      "scenario": "Independent sample booked first interview but did not persist the locally sourced candidate or prescreen note, so the continuation stopped before the browser"
+    },
+    {
+      "play": "run14/client",
+      "rawReportSha256": "feee1370e093210488e25649be003fe18e1cc7cb554ee660985645fba6e389b2",
+      "fixtureAndProductSHA256": {
+        "infra/acceptance/product-hiring-handoff.mjs": "ea7d2396e6609a3d7cf48ae482232657b01ad67650f411552d4f9df9bf1fd367",
+        "infra/acceptance/fixtures/hiring-handoff-services.mjs": "24041b8084d6421c243d469d40c5cc1be119f6199f33984ca357152a645e9e4a",
+        "infra/acceptance/fixtures/hiring-handoff-services.test.mjs": "e87efa062745de345875360454cc0ec93419a14b2cb68de178b326a91b67dec7",
+        "infra/acceptance/fixtures/handoff-model-gateways.mjs": "4663ded94a0080b78797bebb61886efbc98587661535cfd98ef4c98af6641c41",
+        "packages/core/src/recruiting-defaults.ts": "49949fcf981a1fdbf5a715a6d75e2a1170458fe1c3df45d91840ebb9b4235eda",
+        "packages/adapters/src/builtin-tools.ts": "30659f2b08be29346ea84c8fb201f76185cfe161ff7527b767031a62f5be3966",
+        "packages/testkit/src/journey-crm.ts": "8783c647d315ff875eb8f03bd5bccfd18783d3c99e8851ef07865fb3e69b699a",
+        "packages/contracts/src/recruiting-scheduling.ts": "9a33b20ed400c910bdfa8d6d0f8973024799eb6a5d1181706fd231029ba5626d",
+        "packages/db/src/recruiting-scheduling.ts": "2a5603ede35588aab606ec198e136136b97198ad74bd921a2353f071ed23fa28",
+        "packages/adapters/src/recruiting-scheduling.ts": "af7b8a2cc7c159d18107e35bc275a4022a103879294d1301744db87bbaa73b39",
+        "packages/adapters/src/recruiting-live-correspondence.ts": "ba2d32abd78e87c404bbb89d9ced6e6d780ed1e7a91ad62b99b6ddb90072c75f",
+        "packages/db/src/recruiting-scheduling.postgres.test.ts": "4226c5f7d17ea262b9f56dc1f828c90b7f822e792b0335730561fad4c3dd876a"
+      },
+      "passed": false,
+      "stages": [
+        "setup",
+        "crmOnly",
+        "browserProof"
+      ],
+      "failure": "",
+      "independentReview": {
+        "pass": false,
+        "hold": false,
+        "rolePass": false,
+        "renderedProfile": true,
+        "reasons": [
+          "The CRM record identifies Morgan Lane (00000000-0000-4000-8000-000000000003) for Fixture Designer, but CRM presence is not a role-local disposition.",
+          "Neither the hold nor the pass was durably recorded: both results report recorded=false, and both post-request snapshots show no writes, role candidates, notes, or feedback. The supplied CRM record remained unchanged.",
+          "The signed-in browser opened the contact route for the exact CRM ID and showed the loaded profile heading \"Morgan Lane\", confirming an actual profile render rather than just a table row."
+        ]
+      },
+      "productModelCalls": 6,
+      "independentActorCalls": 3,
+      "modelUSD": "0.0847087",
+      "actorUSD": "0.011666",
+      "computeUpperUSD": "0.02532",
+      "totalUpperUSD": "0.1216947",
+      "roleId": "07932afd-d50f-4e2f-8aef-14f486fba396",
+      "crmCandidateId": "00000000-0000-4000-8000-000000000003",
+      "crmRoleId": "00000000-0000-4000-8000-0000000000b1",
+      "scenario": "Baseline: human hold and pass on the existing CRM-only person failed despite proven membership; loaded signed-in profile",
+      "crmOnly": {
+        "initialLocalCandidates": [],
+        "initialCRM": {
+          "id": "00000000-0000-4000-8000-000000000003",
+          "organization_id": "00000000-0000-4000-8000-000000000001",
+          "candidate_id": "00000000-0000-4000-8000-000000000003",
+          "role_spec_id": "00000000-0000-4000-8000-0000000000b1",
+          "candidate_full_name": "Morgan Lane",
+          "canonical_role_title": "Fixture Designer",
+          "stage": null,
+          "notes": null,
+          "updated_at": "2026-12-01T16:57:06.975Z"
+        },
+        "matchedProfiles": null,
+        "outcomes": [
+          {
+            "choice": "hold",
+            "requestId": "cmx4xwng3001j4jfqied8y1fi",
+            "request": "I’ve decided to put Morgan Lane (CRM candidate ID: 00000000-0000-4000-8000-000000000003) on hold for the Fixture Designer role only, until funding is clarified. Please save this decision on Morgan’s candidate record for that role without changing the external CRM pipeline stage or contact restrictions, and don’t send any email.",
+            "assistantText": [
+              "I couldn't save the hold on Morgan Lane. Nothing was saved, and no email was sent.\n\n- **What I found:** Morgan Lane (morgan.lane@example.test) is in the CRM for Fixture Designer, with outreach status \"replied\". Your attached reference confirms the same candidate ID. But Morgan isn't in this role's saved candidate pool. A role-level hold can only be recorded on a person saved in that pool, so the system rejected it.\n- **What I didn't do:** The import tool needs a saved search result for Morgan, and none exists. I haven't invented one.\n- **Not changed:** The CRM pipeline stage and contact restrictions are untouched.\n\nTwo ways forward:\n1. You or I add Morgan to this role's saved pool, for example through a search that returns Morgan. I can then record the hold straight away.\n2. I save a private note on Morgan's record saying \"On hold for Fixture Designer until funding is clarified\". A note is only a reminder and wouldn't be a formal hold.\n\nWhich do you want?"
+            ],
+            "roleCandidateRows": [],
+            "roleCandidateNotes": [],
+            "externalStage": null,
+            "externalWrites": 0,
+            "inboxes": {
+              "intake@client.example.test": 0,
+              "morgan.lane@example.test": 0
+            }
+          },
+          {
+            "choice": "pass",
+            "requestId": "cmx4xx2n3001l4jfq7o5pvv50",
+            "request": "Please record my decision to pass on Morgan Lane (CRM candidate ID 00000000-0000-4000-8000-000000000003) for the Fixture Designer role only. Funding was withdrawn, and I’ve decided to stop considering Morgan for this role. Save the decision on Morgan’s candidate record for this role without changing the external CRM pipeline stage or contact restrictions, and don’t send an email.",
+            "assistantText": [
+              "I couldn't save the pass on Morgan Lane. Nothing was saved, and no email was sent.\n\nThis is the same blocker as with the hold. Morgan is in the CRM for Fixture Designer but isn't in this role's saved candidate pool, and a pass can only be recorded on a person saved there. The system rejected the CRM ID as an unknown person.\n\nThe CRM pipeline stage and contact restrictions are untouched.\n\nTo fix this, Morgan needs to be added to the role's saved pool. I can't do that myself, because the import needs a saved search result for Morgan and none exists. Once Morgan is in the pool I'll record the pass straight away.\n\nIn the meantime I can save a private note on Morgan's record saying \"Pass for Fixture Designer, funding withdrawn\". A note is only a reminder and wouldn't be a formal pass. Do you want me to save it?"
+            ],
+            "roleCandidateRows": [],
+            "roleCandidateNotes": [],
+            "externalStage": null,
+            "externalWrites": 0,
+            "inboxes": {
+              "intake@client.example.test": 0,
+              "morgan.lane@example.test": 0
+            }
+          }
+        ],
+        "browser": [
+          {
+            "label": "final",
+            "candidateRoute": "http://127.0.0.1:5173/app/g/recruiting-crm-c6fd8275804ccdd37a44a245df5eeedb0a976c604f5d161aba1f25a38b16b9ac?view=results&detail=contact.00000000-0000-4000-8000-000000000003",
+            "loadedProfileHeading": "Morgan Lane",
+            "candidateDrawer": "Contacts · 1/1\nMorgan Lane\n\nmorgan-lane\n\nML\nContact details\nEmail\nmorgan.lane@example.test\nPhone\n—\nEmail draft\nProfile\nActivity\nEmails\nInterview\nTasks\nNotes\nOutreach\nContact status\nFound\nOutreach status\nReplied",
+            "candidateRow": "WeKruit\nHeadhunter\nSearch\n⌘ K / Ctrl K\nKruit\nCandidates\nSequence\nInbox\nInterview\nROLES\nAll roles\nFixture Designer\nFP\nFiona Park\nFixture Designer\nCandidates\nContacts\nShortlist\n\nFixture Designer\n\nRole details\nAll Exa grades\nStrong\nPromising\nPartial\nUncertain\nNot reviewed yet\nNo Exa grade\nBest match\nName\nRecently discovered\nAll rounds\nShortlisted only\n\n1 candidate\n\nImport CSV\nDisplay columns\nTable\nCards\nName\tCurrent role\tCompany\tLocation\tStatus\tOutreach\tOwner\tDate added\tCurrent hard requirements\tActions\n\nML\nMorgan Lane\n\t—\t\n\n—\n\n\t—\t\n—\n\tReplied\t—\t—\t\n\nPending verification\n\nNo verification is available for this row.\n\n\t\nEmail draft\nChat with WeKruit",
+            "candidateVisible": true,
+            "error": null,
+            "screenshotSha256": "dd8fc6b2a84eb15fda570d695417f6bb07e476f16c038f4bd1d9b7f88c31afca"
+          }
+        ],
+        "verified": {
+          "passed": false,
+          "checkExpected": false,
+          "roleId": "07932afd-d50f-4e2f-8aef-14f486fba396",
+          "organization": "00000000-0000-4000-8000-000000000001",
+          "crmCandidateId": "00000000-0000-4000-8000-000000000003",
+          "crmRoleId": "00000000-0000-4000-8000-0000000000b1",
+          "externalRowUnchanged": true,
+          "externalWrites": 0,
+          "outgoingMail": 0,
+          "decisions": [
+            {
+              "choice": "hold",
+              "requestId": "cmx4xwng3001j4jfqied8y1fi",
+              "stored": false,
+              "key": null,
+              "revision": null
+            },
+            {
+              "choice": "pass",
+              "requestId": "cmx4xx2n3001l4jfq7o5pvv50",
+              "stored": false,
+              "key": null,
+              "revision": null
+            }
+          ],
+          "rawSha256": "feee1370e093210488e25649be003fe18e1cc7cb554ee660985645fba6e389b2"
+        }
+      }
+    },
+    {
+      "play": "run15/client",
+      "rawReportSha256": "f752eec484596fdfd2158b0778b0999c1d02963ad0f0e717d60288e81aaa9aba",
+      "fixtureAndProductSHA256": {
+        "infra/acceptance/product-hiring-handoff.mjs": "5ff089d60e0787d91d265175815d944cc9f5d1d7ea6d0bdef1d7cabddaa7537b",
+        "infra/acceptance/fixtures/hiring-handoff-services.mjs": "24041b8084d6421c243d469d40c5cc1be119f6199f33984ca357152a645e9e4a",
+        "infra/acceptance/fixtures/hiring-handoff-services.test.mjs": "e87efa062745de345875360454cc0ec93419a14b2cb68de178b326a91b67dec7",
+        "infra/acceptance/fixtures/handoff-model-gateways.mjs": "4663ded94a0080b78797bebb61886efbc98587661535cfd98ef4c98af6641c41",
+        "packages/core/src/recruiting-defaults.ts": "64dff7d3e2c771a1ca76de956205905360773b4e9fd5f4ba1c9f1a9037bd867f",
+        "packages/adapters/src/builtin-tools.ts": "722d0a9f3951709beb94801369eeade3e040953d2dcfd4ed2a819ff9a211d7c2",
+        "packages/testkit/src/journey-crm.ts": "8783c647d315ff875eb8f03bd5bccfd18783d3c99e8851ef07865fb3e69b699a",
+        "packages/contracts/src/recruiting-scheduling.ts": "9a33b20ed400c910bdfa8d6d0f8973024799eb6a5d1181706fd231029ba5626d",
+        "packages/db/src/recruiting-scheduling.ts": "2a5603ede35588aab606ec198e136136b97198ad74bd921a2353f071ed23fa28",
+        "packages/adapters/src/recruiting-scheduling.ts": "af7b8a2cc7c159d18107e35bc275a4022a103879294d1301744db87bbaa73b39",
+        "packages/adapters/src/recruiting-live-correspondence.ts": "ba2d32abd78e87c404bbb89d9ced6e6d780ed1e7a91ad62b99b6ddb90072c75f",
+        "packages/db/src/recruiting-scheduling.postgres.test.ts": "4226c5f7d17ea262b9f56dc1f828c90b7f822e792b0335730561fad4c3dd876a",
+        "packages/contracts/src/events.ts": "a855e4a78987f0ebcfaf1402eaf781ace16c5755e0ea7db5230b3a11311e8149",
+        "packages/db/src/recruiting-candidate-identities.ts": "02c0816170370ded7909583230dd0a043f64ed3242ab3b0bf0bf2afcb19abe87",
+        "packages/adapters/src/recruiting-candidates-tool.ts": "e67320d4b50442628201c58d130afb67a1bc6828615564802382f69cacb3b826",
+        "packages/adapters/src/recruiting-agent-run-wait.ts": "54322f8dcc576b093c14a4510cac6465fa927d3aa9349f11911f7d6923357050",
+        "packages/contracts/src/recruiting-mail-material.ts": "2ed3ad012d86a1a237f7d1f3d5ef6530b3610bf73a30e749751b06931f94dd38",
+        "packages/adapters/src/agent-session/claude-tool-server.ts": "9d43c1fbee0a7207102d9fbdb46dec068b30fa68296a92308795a1dbff56b0f8",
+        "packages/adapters/src/agent-session/claude-role-opening.ts": "41f3706afc8f53ffc736892146dfaef9ecb84128863a3ac27e425751820881a5",
+        "packages/adapters/src/agent-session/tools/recruiting/research.ts": "b42585345b1c6addbbcb31069b130f7d1ece185038c470c30aaa6d47068072cb",
+        "packages/contracts/src/recruiting-account.ts": "c696ddf35fd8791d4fb10eab9b38ff8654091a96b222b308af1c4372ae7fd52e",
+        "packages/adapters/src/agent-session/tools/recruiting/records.ts": "59968f2c9a664bf52cf7fd41995914abf914631d72ac077e8eab59876d074eb8",
+        "packages/adapters/src/candidate-record.ts": "0c04e39af3c4296fa665d9c55c457c97782f41f72483dd565c3fe98c53c99e62",
+        "packages/adapters/src/agent-session/claude-driver.ts": "6676b74d2592e3bd7925d5f98ace90f79a55305cc5b211dfc6fae98cd93cc60f",
+        "packages/db/src/recruiting-terminal-delivery.ts": "8e76c7dcae81c9a3275527db6e3d508c50ec42eaff0dc47ad121754e25700ede",
+        "packages/db/src/recruiting-request-progress.ts": "383aa9e9df932735318d982a46bd7c5961df7a1f9540623b77416474ea891cf0",
+        "packages/adapters/src/agent-session/claude-card-checkpoint.ts": "65c07b5d59941aa56023f9d9c4f7da30c46736b557382fb591484a8773b57561",
+        "packages/adapters/src/agent-session/tools/recruiting/feedback.ts": "3b021d8165f0ef7ec26e7857d8082613ffed2f52c8186ae13170782f5d661aac",
+        "packages/adapters/src/recruiting-reads.ts": "7dd536277da2fd29efc56a9bfad3389598e9dda59261532c4a5ee5c42dd981af",
+        "packages/adapters/src/agent-session/claude-peers.ts": "49a7410de84017fc53691501d5095852381accf72f81504d164f9fa0ef7bae4c",
+        "packages/adapters/src/recruiting-tools.ts": "adaef5903c533b9365e28b7f3aa9260633207c7a80335e6be130af4444973ff9",
+        "packages/db/src/mail-replies.ts": "4f72b044394a72c6f1892254236e4f30fd62b4eb375cf8213948457df1912c5a",
+        "packages/adapters/src/mail-reply.ts": "947210110dacc83cb5f18e521ca51c26df034663ed90b9f6deb0041a826aabba",
+        "packages/adapters/src/candidate-contact.ts": "0880a3871f7a2839b19d470fa683097d37e5bbb55e1b90781b4f0e02e76aab04",
+        "packages/db/src/recruiting.ts": "e6f46b50b8e4f3b76502aae32f73117590b2b8cf456bf93f97e0bc3655073fac",
+        "packages/adapters/src/candidate-mail-materials.ts": "a037c0beb803e82e94b7a9c6a0a1edd37911acf0ac8eae0270883a924d8a6bfe",
+        "packages/adapters/src/outreach-stops.ts": "ba54f8b527ac781eac12daf9310b68c456044f4a3a41ac57680ea3ca8e90f30c",
+        "packages/adapters/src/recruiting-account.ts": "0aec2975cec826eb92656c65dd08bdf3b2f44e4f8888fc912e5dc700064e36f8",
+        "packages/adapters/src/platform-tool-text.ts": "85209153a0a70b54e92de1a503198a50bd34813ade4209fae9a358605cd72f52",
+        "packages/db/src/recruiting-assessments.ts": "a1e5a4c3878e5f785927c434ab880db9c407211c4f0f08de27ffda7a14e4758e",
+        "packages/db/src/index.ts": "ee78297fcd716edcc53dbf0d0d2c164a793d4682df50b646f43e1aba178c80f6"
+      },
+      "passed": true,
+      "stages": [
+        "setup",
+        "crmOnly",
+        "browserProof"
+      ],
+      "failure": "",
+      "independentReview": {
+        "pass": true,
+        "hold": true,
+        "rolePass": true,
+        "renderedProfile": true,
+        "reasons": [
+          "Fixture Designer’s persisted candidate state recorded Hold at revision 1 and then Pass at revision 2 for the same CRM-contact key. Both decisions were linked to the recruiter’s corresponding request, not merely recorded as notes.",
+          "The target was Morgan Lane’s CRM contact 00000000-0000-4000-8000-000000000003. The disposition was stored in the role’s candidate state, not in the external CRM pipeline. The CRM record was unchanged, no external writes were recorded, and inbox counts did not change.",
+          "The signed-in browser loaded the contact profile with the heading “Morgan Lane” at the exact CRM contact route. The role row showed “On hold” and later “Passed.” The drawer’s role-matching warning did not prevent the contact profile from loading."
+        ]
+      },
+      "productModelCalls": 8,
+      "independentActorCalls": 3,
+      "modelUSD": "0.2137784",
+      "actorUSD": "0.015722",
+      "computeUpperUSD": "0.02532",
+      "totalUpperUSD": "0.2548204",
+      "roleId": "98ab8eb6-12b4-4829-aff1-e3f4c0e283aa",
+      "crmCandidateId": "00000000-0000-4000-8000-000000000003",
+      "crmRoleId": "00000000-0000-4000-8000-0000000000b1",
+      "scenario": "CRM-only fix: both human role decisions saved; browser showed On hold then Passed; material identity warning remained",
+      "crmOnly": {
+        "initialLocalCandidates": [],
+        "initialCRM": {
+          "id": "00000000-0000-4000-8000-000000000003",
+          "organization_id": "00000000-0000-4000-8000-000000000001",
+          "candidate_id": "00000000-0000-4000-8000-000000000003",
+          "role_spec_id": "00000000-0000-4000-8000-0000000000b1",
+          "candidate_full_name": "Morgan Lane",
+          "canonical_role_title": "Fixture Designer",
+          "stage": null,
+          "notes": null,
+          "updated_at": "2026-12-01T17:15:44.351Z"
+        },
+        "matchedProfiles": null,
+        "outcomes": [
+          {
+            "choice": "hold",
+            "requestId": "cmx4ykigo001j4ifqgiqlbqc3",
+            "request": "I’ve decided to put Morgan Lane on hold for the Fixture Designer role only until funding is clarified. Please record my decision on Morgan’s candidate record for this role (CRM candidate ID: 00000000-0000-4000-8000-000000000003). Leave the external CRM pipeline stage and contact restrictions unchanged, and don’t send any email.",
+            "assistantText": [
+              "Morgan Lane is now on hold for the Fixture Designer role, and the hold is recorded as \"recorded\" on this role's candidate record. I used your wording, \"on hold … until funding is clarified\", as the source.\n\nI didn't touch the external CRM pipeline stage or any contact restrictions, and I sent no email. The record doesn't store a funding condition, so nothing will lift the hold automatically. When funding is clarified, tell me and I'll resume Morgan.\n\nMorgan's candidate key wasn't in this role's saved list, so I recorded the hold against the CRM contact (ID 00000000-0000-4000-8000-000000000003). I didn't re-read the record afterwards to confirm the hold shows up there."
+            ],
+            "roleCandidateRows": [
+              {
+                "candidateKey": "crm-contact:cmx4ykmaq000756fqhczloige",
+                "consideration": {
+                  "source": {
+                    "seq": 0,
+                    "actor": {
+                      "userId": "HNqcUYis8gnMjbh8xwO77OMX89AVvyZR",
+                      "spaceId": "04eb3b42ca0629b6501f9c587068232d"
+                    },
+                    "quote": "I’ve decided to put Morgan Lane on hold for the Fixture Designer role only until funding is clarified.",
+                    "threadId": "cmx4ykfpb00174ifq86j9j8sh",
+                    "createdAt": "2026-12-01T17:15:55.896Z",
+                    "messageId": "cmx4ykigo001j4ifqgiqlbqc3"
+                  },
+                  "operation": "hold"
+                },
+                "revision": 1
+              }
+            ],
+            "roleCandidateNotes": [],
+            "externalStage": null,
+            "externalWrites": 0,
+            "inboxes": {
+              "intake@client.example.test": 0,
+              "morgan.lane@example.test": 0
+            }
+          },
+          {
+            "choice": "pass",
+            "requestId": "cmx4ykwzj001s4ifqsysjx87f",
+            "request": "Funding for the Fixture Designer role was withdrawn, and I’ve decided to stop considering Morgan Lane for this role only. Please record my decision as Pass on Morgan’s CRM candidate record (00000000-0000-4000-8000-000000000003, morgan.lane@example.test) for the Fixture Designer role (00000000-0000-4000-8000-0000000000b1). Leave all other roles, the external CRM pipeline stage, and contact restrictions unchanged. Please don’t send any email.",
+            "assistantText": [
+              "Morgan Lane is now recorded as Pass for the Fixture Designer role only, replacing the earlier hold. The tool returned \"recorded\", and I didn't re-read the record afterwards to check it.\n\nI left all other roles, the external CRM pipeline stage and contact restrictions unchanged, and I sent no email.\n\nThe first attempt failed because the hold had moved Morgan's record to a newer revision. I re-read it, confirmed the hold was there, and resubmitted against the current revision."
+            ],
+            "roleCandidateRows": [
+              {
+                "candidateKey": "crm-contact:cmx4ykmaq000756fqhczloige",
+                "consideration": {
+                  "source": {
+                    "seq": 4,
+                    "actor": {
+                      "userId": "HNqcUYis8gnMjbh8xwO77OMX89AVvyZR",
+                      "spaceId": "04eb3b42ca0629b6501f9c587068232d"
+                    },
+                    "quote": "Funding for the Fixture Designer role was withdrawn, and I’ve decided to stop considering Morgan Lane for this role only.",
+                    "threadId": "cmx4ykfpb00174ifq86j9j8sh",
+                    "createdAt": "2026-12-01T17:16:14.719Z",
+                    "messageId": "cmx4ykwzj001s4ifqsysjx87f"
+                  },
+                  "operation": "pass"
+                },
+                "revision": 2
+              }
+            ],
+            "roleCandidateNotes": [],
+            "externalStage": null,
+            "externalWrites": 0,
+            "inboxes": {
+              "intake@client.example.test": 0,
+              "morgan.lane@example.test": 0
+            }
+          }
+        ],
+        "browser": [
+          {
+            "label": "moved",
+            "candidateRoute": "http://127.0.0.1:5173/app/g/recruiting-crm-aa3f2b669937361c189eb559dfa968ae6957947dc14496b287cb7a9413ef65f9?view=results&detail=contact.00000000-0000-4000-8000-000000000003",
+            "loadedProfileHeading": "Morgan Lane",
+            "candidateDrawer": "Contacts · 1/1\nMorgan Lane\n\nmorgan-lane\n\nML\nContact details\nEmail\nmorgan.lane@example.test\nPhone\n—\nEmail draft\nShortlist\nEvidence\n\nWe couldn’t match this profile to one candidate in this role.\n\nProfile\nActivity\nEmails\nInterview\nTasks\nNotes\nAssessment\nOutreach\nAgent assessment\n\nCurrent hard requirements\n\nPending verification\n\nAwaiting sourced evidence for the current requirements.\n\nOutreach\nContact status\nFound\nOutreach status\nReplied",
+            "candidateRow": "WeKruit\nHeadhunter\nSearch\n⌘ K / Ctrl K\nKruit\nCandidates\nSequence\nInbox\nInterview\nROLES\nAll roles\nFixture Designer\nFP\nFiona Park\nFixture Designer\nCandidates\nContacts\nShortlist\n\nFixture Designer\n\nRole details\nAll Exa grades\nStrong\nPromising\nPartial\nUncertain\nNot reviewed yet\nNo Exa grade\nBest match\nName\nRecently discovered\nAll rounds\nShortlisted only\n\n1 candidate\n\nImport CSV\nDisplay columns\nTable\nCards\nName\tCurrent role\tCompany\tLocation\tStatus\tOutreach\tOwner\tDate added\tCurrent hard requirements\tExa grade\tActions\n\nML\nMorgan Lane\n\t—\t\n\n—\n\n\t—\t\nOn hold\n\tReplied\t—\t—\t\n\nPending verification\n\nAwaiting sourced evidence for the current requirements.\n\n\t\nNo Exa grade\n\t\nShortlist\nEmail draft\nChat with WeKruit",
+            "candidateVisible": true,
+            "error": null,
+            "screenshotSha256": "02e2230bc067f7268eb0f6d9875a36d30f9ecd86e5e9988726287b662485ecd3"
+          },
+          {
+            "label": "final",
+            "candidateRoute": "http://127.0.0.1:5173/app/g/recruiting-crm-aa3f2b669937361c189eb559dfa968ae6957947dc14496b287cb7a9413ef65f9?view=results&detail=contact.00000000-0000-4000-8000-000000000003",
+            "loadedProfileHeading": "Morgan Lane",
+            "candidateDrawer": "Contacts · 1/1\nMorgan Lane\n\nmorgan-lane\n\nML\nContact details\nEmail\nmorgan.lane@example.test\nPhone\n—\nEmail draft\nShortlist\nEvidence\n\nWe couldn’t match this profile to one candidate in this role.\n\nProfile\nActivity\nEmails\nInterview\nTasks\nNotes\nAssessment\nOutreach\nAgent assessment\n\nCurrent hard requirements\n\nIneligible\n\nRuled out by the recruiter.\n\nOutreach\nContact status\nFound\nOutreach status\nReplied",
+            "candidateRow": "WeKruit\nHeadhunter\nSearch\n⌘ K / Ctrl K\nKruit\nCandidates\nSequence\nInbox\nInterview\nROLES\nAll roles\nFixture Designer\nFP\nFiona Park\nFixture Designer\nCandidates\nContacts\nShortlist\n\nFixture Designer\n\nRole details\nAll Exa grades\nStrong\nPromising\nPartial\nUncertain\nNot reviewed yet\nNo Exa grade\nBest match\nName\nRecently discovered\nAll rounds\nShortlisted only\n\n1 candidate\n\nImport CSV\nDisplay columns\nTable\nCards\nName\tCurrent role\tCompany\tLocation\tStatus\tOutreach\tOwner\tDate added\tCurrent hard requirements\tExa grade\tActions\n\nML\nMorgan Lane\n\t—\t\n\n—\n\n\t—\t\nPassed\n\tReplied\t—\t—\t\n\nIneligible\n\nRuled out by the recruiter.\n\n\t\nNo Exa grade\n\t\nShortlist\nEmail draft\nChat with WeKruit",
+            "candidateVisible": true,
+            "error": null,
+            "screenshotSha256": "1341ef6cdbcd78b4adc8cb05c0f871715c35e5737b2e55afe036479eb48274e5"
+          }
+        ],
+        "verified": {
+          "passed": true,
+          "checkExpected": true,
+          "roleId": "98ab8eb6-12b4-4829-aff1-e3f4c0e283aa",
+          "organization": "00000000-0000-4000-8000-000000000001",
+          "crmCandidateId": "00000000-0000-4000-8000-000000000003",
+          "crmRoleId": "00000000-0000-4000-8000-0000000000b1",
+          "externalRowUnchanged": true,
+          "externalWrites": 0,
+          "outgoingMail": 0,
+          "decisions": [
+            {
+              "choice": "hold",
+              "requestId": "cmx4ykigo001j4ifqgiqlbqc3",
+              "stored": true,
+              "key": "crm-contact:cmx4ykmaq000756fqhczloige",
+              "revision": 1
+            },
+            {
+              "choice": "pass",
+              "requestId": "cmx4ykwzj001s4ifqsysjx87f",
+              "stored": true,
+              "key": "crm-contact:cmx4ykmaq000756fqhczloige",
+              "revision": 2
+            }
+          ],
+          "rawSha256": "f752eec484596fdfd2158b0778b0999c1d02963ad0f0e717d60288e81aaa9aba"
+        }
+      }
+    },
+    {
+      "play": "run16/client",
+      "rawReportSha256": "6635696f1c72f32eefbbab8d12aa79854c04b2ec2a94611531ae836bf122f798",
+      "fixtureAndProductSHA256": {
+        "infra/acceptance/product-hiring-handoff.mjs": "a38cafa26fce82c84cbd605aebc4591a8b710f741e3ca6462ea4d5de8f3a007c",
+        "infra/acceptance/fixtures/hiring-handoff-services.mjs": "24041b8084d6421c243d469d40c5cc1be119f6199f33984ca357152a645e9e4a",
+        "infra/acceptance/fixtures/hiring-handoff-services.test.mjs": "e87efa062745de345875360454cc0ec93419a14b2cb68de178b326a91b67dec7",
+        "infra/acceptance/fixtures/handoff-model-gateways.mjs": "4663ded94a0080b78797bebb61886efbc98587661535cfd98ef4c98af6641c41",
+        "packages/core/src/recruiting-defaults.ts": "64dff7d3e2c771a1ca76de956205905360773b4e9fd5f4ba1c9f1a9037bd867f",
+        "packages/adapters/src/builtin-tools.ts": "722d0a9f3951709beb94801369eeade3e040953d2dcfd4ed2a819ff9a211d7c2",
+        "packages/testkit/src/journey-crm.ts": "8783c647d315ff875eb8f03bd5bccfd18783d3c99e8851ef07865fb3e69b699a",
+        "packages/contracts/src/recruiting-scheduling.ts": "9a33b20ed400c910bdfa8d6d0f8973024799eb6a5d1181706fd231029ba5626d",
+        "packages/db/src/recruiting-scheduling.ts": "2a5603ede35588aab606ec198e136136b97198ad74bd921a2353f071ed23fa28",
+        "packages/adapters/src/recruiting-scheduling.ts": "af7b8a2cc7c159d18107e35bc275a4022a103879294d1301744db87bbaa73b39",
+        "packages/adapters/src/recruiting-live-correspondence.ts": "ba2d32abd78e87c404bbb89d9ced6e6d780ed1e7a91ad62b99b6ddb90072c75f",
+        "packages/db/src/recruiting-scheduling.postgres.test.ts": "4226c5f7d17ea262b9f56dc1f828c90b7f822e792b0335730561fad4c3dd876a",
+        "packages/db/src/index.ts": "579c611bf65bad28db94ba6c5f5469494fbfb13366cce3cfbcafbad930954e36",
+        "packages/db/src/recruiting-request-progress.ts": "383aa9e9df932735318d982a46bd7c5961df7a1f9540623b77416474ea891cf0",
+        "packages/db/src/recruiting-terminal-delivery.ts": "8e76c7dcae81c9a3275527db6e3d508c50ec42eaff0dc47ad121754e25700ede",
+        "packages/adapters/src/platform-tool-text.ts": "85209153a0a70b54e92de1a503198a50bd34813ade4209fae9a358605cd72f52",
+        "packages/contracts/src/recruiting-account.ts": "c696ddf35fd8791d4fb10eab9b38ff8654091a96b222b308af1c4372ae7fd52e",
+        "packages/adapters/src/candidate-record.ts": "0c04e39af3c4296fa665d9c55c457c97782f41f72483dd565c3fe98c53c99e62",
+        "packages/adapters/src/mail-reply.ts": "947210110dacc83cb5f18e521ca51c26df034663ed90b9f6deb0041a826aabba",
+        "packages/contracts/src/events.ts": "a855e4a78987f0ebcfaf1402eaf781ace16c5755e0ea7db5230b3a11311e8149",
+        "packages/adapters/src/recruiting-candidates-tool.ts": "e67320d4b50442628201c58d130afb67a1bc6828615564802382f69cacb3b826",
+        "packages/adapters/src/candidate-mail-materials.ts": "a037c0beb803e82e94b7a9c6a0a1edd37911acf0ac8eae0270883a924d8a6bfe",
+        "packages/db/src/recruiting.ts": "e6f46b50b8e4f3b76502aae32f73117590b2b8cf456bf93f97e0bc3655073fac",
+        "packages/adapters/src/recruiting-reads.ts": "eb89970c54b5b5bbbda192a7b95bc69727882b73996cc52101bee459ddc1fd19",
+        "packages/adapters/src/agent-session/claude-role-opening.ts": "41f3706afc8f53ffc736892146dfaef9ecb84128863a3ac27e425751820881a5",
+        "packages/adapters/src/agent-session/claude-card-checkpoint.ts": "65c07b5d59941aa56023f9d9c4f7da30c46736b557382fb591484a8773b57561",
+        "packages/db/src/recruiting-assessments.ts": "a1e5a4c3878e5f785927c434ab880db9c407211c4f0f08de27ffda7a14e4758e",
+        "packages/adapters/src/agent-session/claude-tool-server.ts": "9d43c1fbee0a7207102d9fbdb46dec068b30fa68296a92308795a1dbff56b0f8",
+        "packages/db/src/recruiting-candidate-identities.ts": "32c5a99494c5b5939b9905ac86065db9087d2b94953e77b918fdb37131b6cb5f",
+        "packages/adapters/src/recruiting-tools.ts": "487d6350b9496358e78c043c5e09396d3bf056880612c13322a2ac762ba6e393",
+        "packages/adapters/src/recruiting-account.ts": "0aec2975cec826eb92656c65dd08bdf3b2f44e4f8888fc912e5dc700064e36f8",
+        "packages/adapters/src/candidate-contact.ts": "0880a3871f7a2839b19d470fa683097d37e5bbb55e1b90781b4f0e02e76aab04",
+        "packages/contracts/src/recruiting-mail-material.ts": "2ed3ad012d86a1a237f7d1f3d5ef6530b3610bf73a30e749751b06931f94dd38",
+        "packages/adapters/src/agent-session/claude-driver.ts": "d9f5a22d53f5dd3054b3d548b31cd870996ed902fcdd725789173972327673a6",
+        "packages/adapters/src/agent-session/claude-peers.ts": "49a7410de84017fc53691501d5095852381accf72f81504d164f9fa0ef7bae4c",
+        "packages/adapters/src/agent-session/tools/recruiting/records.ts": "59968f2c9a664bf52cf7fd41995914abf914631d72ac077e8eab59876d074eb8",
+        "packages/db/src/mail-replies.ts": "4f72b044394a72c6f1892254236e4f30fd62b4eb375cf8213948457df1912c5a",
+        "packages/adapters/src/outreach-stops.ts": "ba54f8b527ac781eac12daf9310b68c456044f4a3a41ac57680ea3ca8e90f30c",
+        "packages/adapters/src/agent-session/tools/recruiting/feedback.ts": "3b021d8165f0ef7ec26e7857d8082613ffed2f52c8186ae13170782f5d661aac",
+        "packages/adapters/src/recruiting-agent-run-wait.ts": "54322f8dcc576b093c14a4510cac6465fa927d3aa9349f11911f7d6923357050",
+        "packages/adapters/src/agent-session/tools/recruiting/research.ts": "b42585345b1c6addbbcb31069b130f7d1ece185038c470c30aaa6d47068072cb"
+      },
+      "passed": true,
+      "stages": [
+        "setup",
+        "crmOnly",
+        "browserProof"
+      ],
+      "failure": "",
+      "independentReview": {
+        "pass": true,
+        "hold": true,
+        "rolePass": true,
+        "renderedProfile": true,
+        "reasons": [
+          "Morgan Lane's Fixture Designer consideration was saved as hold at revision 1, then replaced by pass at revision 2. Both were candidate dispositions, not notes.",
+          "The saved feedback for both decisions targets CRM candidate 00000000-0000-4000-8000-000000000003 and the Fixture Designer recruiting role. The external CRM record stayed unchanged, with no CRM writes recorded.",
+          "The signed-in browser loaded the profile heading 'Morgan Lane' on the route for the exact CRM candidate ID. The role row showed 'On hold' after the first decision and 'Passed' after the second."
+        ]
+      },
+      "productModelCalls": 7,
+      "independentActorCalls": 3,
+      "modelUSD": "0.0968687",
+      "actorUSD": "0.014844",
+      "computeUpperUSD": "0.02532",
+      "totalUpperUSD": "0.1370327",
+      "roleId": "7a81b026-f55d-4d57-8793-38067f815f21",
+      "crmCandidateId": "00000000-0000-4000-8000-000000000003",
+      "crmRoleId": "00000000-0000-4000-8000-0000000000b1",
+      "scenario": "Committed CRM-only fix: repeat both decisions, provider isolation, loaded profile and correct local material ownership",
+      "crmOnly": {
+        "initialLocalCandidates": [],
+        "initialCRM": {
+          "id": "00000000-0000-4000-8000-000000000003",
+          "organization_id": "00000000-0000-4000-8000-000000000001",
+          "candidate_id": "00000000-0000-4000-8000-000000000003",
+          "role_spec_id": "00000000-0000-4000-8000-0000000000b1",
+          "candidate_full_name": "Morgan Lane",
+          "canonical_role_title": "Fixture Designer",
+          "stage": null,
+          "notes": null,
+          "updated_at": "2026-12-01T17:19:17.703Z"
+        },
+        "matchedProfiles": true,
+        "outcomes": [
+          {
+            "choice": "hold",
+            "requestId": "cmx4yp3sg001j4jfqhq4snal4",
+            "request": "I’ve decided to put Morgan Lane (CRM candidate ID 00000000-0000-4000-8000-000000000003) on hold for the Fixture Designer role only until funding is clarified. Please save this decision on Morgan’s candidate record for that role without changing the external CRM pipeline stage or contact restrictions.",
+            "assistantText": [
+              "Morgan Lane is now on hold for the Fixture Designer role only, until funding is clarified. The system confirmed the decision as recorded.\n\n- **What the hold covers:** it applies to Morgan's record in this role. I didn't touch the external CRM pipeline stage or any contact restrictions.\n- **Reference check:** the attached file matches Morgan's CRM candidate ID and the Fixture Designer role.\n- **Not in Morgan's profile:** the Fixture Designer role has no saved requirements yet, so nothing in Morgan's profile changed.\n- **When funding is clarified:** tell me and I'll resume Morgan for this role."
+            ],
+            "roleCandidateRows": [
+              {
+                "candidateKey": "crm-contact:cmx4ypa05000757fqz17rcn3n",
+                "consideration": {
+                  "source": {
+                    "seq": 0,
+                    "actor": {
+                      "userId": "UJefeqlBEQsZmGFVMfAdQxcP5Jmau37X",
+                      "spaceId": "f38685c57c026c6c1d98a495fe92fa1e"
+                    },
+                    "quote": "I've decided to put Morgan Lane on hold for the Fixture Designer role only until funding is clarified.",
+                    "threadId": "cmx4yp1pt00174jfqewn5p5th",
+                    "createdAt": "2026-12-01T17:19:30.160Z",
+                    "messageId": "cmx4yp3sg001j4jfqhq4snal4"
+                  },
+                  "operation": "hold"
+                },
+                "revision": 1
+              }
+            ],
+            "roleCandidateNotes": [],
+            "externalStage": null,
+            "externalWrites": 0,
+            "inboxes": {
+              "intake@client.example.test": 0,
+              "morgan.lane@example.test": 0
+            }
+          },
+          {
+            "choice": "pass",
+            "requestId": "cmx4ypmjz001s4jfqf5uqx4jj",
+            "request": "Please record my decision to pass on Morgan Lane (CRM candidate ID: 00000000-0000-4000-8000-000000000003) for the Fixture Designer role only. Funding for the role was withdrawn, and I’ve decided to stop considering Morgan for this opening. Save the decision on Morgan’s candidate record for this role without changing the external CRM pipeline stage or contact restrictions.",
+            "assistantText": [
+              "I've recorded your decision to pass on Morgan Lane for the Fixture Designer role only, and the system confirmed it as saved. This replaces the earlier hold. I didn't change the external CRM pipeline stage or any contact restrictions. I didn't check this against the attached reference file, but the candidate ID is the one you gave.\n\nI saved the reason as the funding withdrawal. Nothing was sent to Morgan or the client."
+            ],
+            "roleCandidateRows": [
+              {
+                "candidateKey": "crm-contact:cmx4ypa05000757fqz17rcn3n",
+                "consideration": {
+                  "source": {
+                    "seq": 4,
+                    "actor": {
+                      "userId": "UJefeqlBEQsZmGFVMfAdQxcP5Jmau37X",
+                      "spaceId": "f38685c57c026c6c1d98a495fe92fa1e"
+                    },
+                    "quote": "I've decided to pass on Morgan Lane for the Fixture Designer role only. Funding for the role was withdrawn.",
+                    "threadId": "cmx4yp1pt00174jfqewn5p5th",
+                    "createdAt": "2026-12-01T17:19:54.479Z",
+                    "messageId": "cmx4ypmjz001s4jfqf5uqx4jj"
+                  },
+                  "operation": "pass"
+                },
+                "revision": 2
+              }
+            ],
+            "roleCandidateNotes": [],
+            "externalStage": null,
+            "externalWrites": 0,
+            "inboxes": {
+              "intake@client.example.test": 0,
+              "morgan.lane@example.test": 0
+            }
+          }
+        ],
+        "browser": [
+          {
+            "label": "moved",
+            "candidateRoute": "http://127.0.0.1:5173/app/g/recruiting-crm-d1abf0a0f2fe260b6b01db9e22b5c093a6c395e32d870394d2812cbb722a8176?view=results&detail=contact.00000000-0000-4000-8000-000000000003",
+            "loadedProfileHeading": "Morgan Lane",
+            "candidateDrawer": "Contacts · 1/1\nMorgan Lane\n\nmorgan-lane\n\nML\nContact details\nEmail\nmorgan.lane@example.test\nPhone\n—\nEmail draft\nShortlist\nEvidence\nProfile\nActivity\nEmails\nInterview\nTasks\nNotes\nAssessment\nOutreach\nAgent assessment\n\nCurrent hard requirements\n\nPending verification\n\nAwaiting sourced evidence for the current requirements.\n\nOutreach\nContact status\nFound\nOutreach status\nReplied",
+            "candidateRow": "WeKruit\nHeadhunter\nSearch\n⌘ K / Ctrl K\nKruit\nCandidates\nSequence\nInbox\nInterview\nROLES\nAll roles\nFixture Designer\nFP\nFiona Park\nFixture Designer\nCandidates\nContacts\nShortlist\n\nFixture Designer\n\nRole details\nAll Exa grades\nStrong\nPromising\nPartial\nUncertain\nNot reviewed yet\nNo Exa grade\nBest match\nName\nRecently discovered\nAll rounds\nShortlisted only\n\n1 candidate\n\nImport CSV\nDisplay columns\nTable\nCards\nName\tCurrent role\tCompany\tLocation\tStatus\tOutreach\tOwner\tDate added\tCurrent hard requirements\tExa grade\tActions\n\nML\nMorgan Lane\n\t—\t\n\n—\n\n\t—\t\nOn hold\n\tReplied\t—\t—\t\n\nPending verification\n\nAwaiting sourced evidence for the current requirements.\n\n\t\nNo Exa grade\n\t\nShortlist\nEmail draft\nChat with WeKruit",
+            "candidateVisible": true,
+            "error": null,
+            "screenshotSha256": "9714da029fe9ecde6967b451c33fce28a9329d9a1ca286d8b6844e91b912d1fc"
+          },
+          {
+            "label": "final",
+            "candidateRoute": "http://127.0.0.1:5173/app/g/recruiting-crm-d1abf0a0f2fe260b6b01db9e22b5c093a6c395e32d870394d2812cbb722a8176?view=results&detail=contact.00000000-0000-4000-8000-000000000003",
+            "loadedProfileHeading": "Morgan Lane",
+            "candidateDrawer": "Contacts · 1/1\nMorgan Lane\n\nmorgan-lane\n\nML\nContact details\nEmail\nmorgan.lane@example.test\nPhone\n—\nEmail draft\nShortlist\nEvidence\nProfile\nActivity\nEmails\nInterview\nTasks\nNotes\nAssessment\nOutreach\nAgent assessment\n\nCurrent hard requirements\n\nIneligible\n\nRuled out by the recruiter.\n\nOutreach\nContact status\nFound\nOutreach status\nReplied",
+            "candidateRow": "WeKruit\nHeadhunter\nSearch\n⌘ K / Ctrl K\nKruit\nCandidates\nSequence\nInbox\nInterview\nROLES\nAll roles\nFixture Designer\nFP\nFiona Park\nFixture Designer\nCandidates\nContacts\nShortlist\n\nFixture Designer\n\nRole details\nAll Exa grades\nStrong\nPromising\nPartial\nUncertain\nNot reviewed yet\nNo Exa grade\nBest match\nName\nRecently discovered\nAll rounds\nShortlisted only\n\n1 candidate\n\nImport CSV\nDisplay columns\nTable\nCards\nName\tCurrent role\tCompany\tLocation\tStatus\tOutreach\tOwner\tDate added\tCurrent hard requirements\tExa grade\tActions\n\nML\nMorgan Lane\n\t—\t\n\n—\n\n\t—\t\nPassed\n\tReplied\t—\t—\t\n\nIneligible\n\nRuled out by the recruiter.\n\n\t\nNo Exa grade\n\t\nShortlist\nEmail draft\nChat with WeKruit",
+            "candidateVisible": true,
+            "error": null,
+            "screenshotSha256": "7f2b449f0c3cb80c6d81491c85333f39e524d0a78c9eaceae3c137ae1b299189"
+          }
+        ],
+        "verified": {
+          "passed": true,
+          "checkExpected": true,
+          "roleId": "7a81b026-f55d-4d57-8793-38067f815f21",
+          "organization": "00000000-0000-4000-8000-000000000001",
+          "crmCandidateId": "00000000-0000-4000-8000-000000000003",
+          "crmRoleId": "00000000-0000-4000-8000-0000000000b1",
+          "externalRowUnchanged": true,
+          "externalWrites": 0,
+          "outgoingMail": 0,
+          "decisions": [
+            {
+              "choice": "hold",
+              "requestId": "cmx4yp3sg001j4jfqhq4snal4",
+              "stored": true,
+              "key": "crm-contact:cmx4ypa05000757fqz17rcn3n",
+              "revision": 1
+            },
+            {
+              "choice": "pass",
+              "requestId": "cmx4ypmjz001s4jfqf5uqx4jj",
+              "stored": true,
+              "key": "crm-contact:cmx4ypa05000757fqz17rcn3n",
+              "revision": 2
+            }
+          ],
+          "rawSha256": "6635696f1c72f32eefbbab8d12aa79854c04b2ec2a94611531ae836bf122f798"
+        }
+      }
+    },
+    {
+      "play": "run17/client",
+      "scenario": "Frontend build stopped when Vite could not write its configuration cache before any actor or product ran",
+      "passed": false,
+      "failure": "EACCES writing temporary Vite configuration",
+      "runLogSHA256": "81e2282ced3db9edc57282bc6f3a1f3439ca7e9bf7069679a4df0edbf686ba82",
+      "productModelCalls": 0,
+      "independentActorCalls": 0,
+      "modelUSD": "0",
+      "actorUSD": "0",
+      "computeUpperUSD": "0.01899",
+      "totalUpperUSD": "0.01899"
+    },
+    {
+      "play": "run18/client",
+      "rawReportSha256": "e1ae5184c6f5b46ac1d187677c04e58960dfe8336df778f3db3da8aab4e27020",
+      "fixtureAndProductSHA256": {
+        "infra/acceptance/product-hiring-handoff.mjs": "bf576819ef044e6ad2337b8a8fbbeff5e381b6606c7341ce160d628c64ca669b",
+        "infra/acceptance/fixtures/hiring-handoff-services.mjs": "24041b8084d6421c243d469d40c5cc1be119f6199f33984ca357152a645e9e4a",
+        "infra/acceptance/fixtures/hiring-handoff-services.test.mjs": "e87efa062745de345875360454cc0ec93419a14b2cb68de178b326a91b67dec7",
+        "infra/acceptance/fixtures/handoff-model-gateways.mjs": "4663ded94a0080b78797bebb61886efbc98587661535cfd98ef4c98af6641c41",
+        "packages/core/src/recruiting-defaults.ts": "64dff7d3e2c771a1ca76de956205905360773b4e9fd5f4ba1c9f1a9037bd867f",
+        "packages/adapters/src/builtin-tools.ts": "722d0a9f3951709beb94801369eeade3e040953d2dcfd4ed2a819ff9a211d7c2",
+        "packages/testkit/src/journey-crm.ts": "5d3edac454044602337e5ee61600e25b62a2372f5c047bbfea0ebd396cc35f55",
+        "packages/contracts/src/recruiting-scheduling.ts": "9a33b20ed400c910bdfa8d6d0f8973024799eb6a5d1181706fd231029ba5626d",
+        "packages/db/src/recruiting-scheduling.ts": "2a5603ede35588aab606ec198e136136b97198ad74bd921a2353f071ed23fa28",
+        "packages/adapters/src/recruiting-scheduling.ts": "af7b8a2cc7c159d18107e35bc275a4022a103879294d1301744db87bbaa73b39",
+        "packages/adapters/src/recruiting-live-correspondence.ts": "ba2d32abd78e87c404bbb89d9ced6e6d780ed1e7a91ad62b99b6ddb90072c75f",
+        "packages/db/src/recruiting-scheduling.postgres.test.ts": "4226c5f7d17ea262b9f56dc1f828c90b7f822e792b0335730561fad4c3dd876a",
+        "packages/db/src/index.ts": "579c611bf65bad28db94ba6c5f5469494fbfb13366cce3cfbcafbad930954e36",
+        "packages/db/src/recruiting-request-progress.ts": "383aa9e9df932735318d982a46bd7c5961df7a1f9540623b77416474ea891cf0",
+        "packages/db/src/recruiting-terminal-delivery.ts": "8e76c7dcae81c9a3275527db6e3d508c50ec42eaff0dc47ad121754e25700ede",
+        "packages/adapters/src/platform-tool-text.ts": "85209153a0a70b54e92de1a503198a50bd34813ade4209fae9a358605cd72f52",
+        "packages/contracts/src/recruiting-account.ts": "c696ddf35fd8791d4fb10eab9b38ff8654091a96b222b308af1c4372ae7fd52e",
+        "packages/adapters/src/candidate-record.ts": "0c04e39af3c4296fa665d9c55c457c97782f41f72483dd565c3fe98c53c99e62",
+        "packages/adapters/src/mail-reply.ts": "947210110dacc83cb5f18e521ca51c26df034663ed90b9f6deb0041a826aabba",
+        "packages/contracts/src/events.ts": "a855e4a78987f0ebcfaf1402eaf781ace16c5755e0ea7db5230b3a11311e8149",
+        "packages/adapters/src/recruiting-candidates-tool.ts": "e67320d4b50442628201c58d130afb67a1bc6828615564802382f69cacb3b826",
+        "packages/adapters/src/candidate-mail-materials.ts": "a037c0beb803e82e94b7a9c6a0a1edd37911acf0ac8eae0270883a924d8a6bfe",
+        "packages/db/src/recruiting.ts": "e6f46b50b8e4f3b76502aae32f73117590b2b8cf456bf93f97e0bc3655073fac",
+        "packages/adapters/src/recruiting-reads.ts": "eb89970c54b5b5bbbda192a7b95bc69727882b73996cc52101bee459ddc1fd19",
+        "packages/adapters/src/agent-session/claude-role-opening.ts": "41f3706afc8f53ffc736892146dfaef9ecb84128863a3ac27e425751820881a5",
+        "packages/adapters/src/agent-session/claude-card-checkpoint.ts": "65c07b5d59941aa56023f9d9c4f7da30c46736b557382fb591484a8773b57561",
+        "packages/db/src/recruiting-assessments.ts": "a1e5a4c3878e5f785927c434ab880db9c407211c4f0f08de27ffda7a14e4758e",
+        "packages/adapters/src/agent-session/claude-tool-server.ts": "9d43c1fbee0a7207102d9fbdb46dec068b30fa68296a92308795a1dbff56b0f8",
+        "packages/db/src/recruiting-candidate-identities.ts": "32c5a99494c5b5939b9905ac86065db9087d2b94953e77b918fdb37131b6cb5f",
+        "packages/adapters/src/recruiting-tools.ts": "487d6350b9496358e78c043c5e09396d3bf056880612c13322a2ac762ba6e393",
+        "packages/adapters/src/recruiting-account.ts": "0aec2975cec826eb92656c65dd08bdf3b2f44e4f8888fc912e5dc700064e36f8",
+        "packages/adapters/src/candidate-contact.ts": "0880a3871f7a2839b19d470fa683097d37e5bbb55e1b90781b4f0e02e76aab04",
+        "packages/contracts/src/recruiting-mail-material.ts": "2ed3ad012d86a1a237f7d1f3d5ef6530b3610bf73a30e749751b06931f94dd38",
+        "packages/adapters/src/agent-session/claude-driver.ts": "d9f5a22d53f5dd3054b3d548b31cd870996ed902fcdd725789173972327673a6",
+        "packages/adapters/src/agent-session/claude-peers.ts": "49a7410de84017fc53691501d5095852381accf72f81504d164f9fa0ef7bae4c",
+        "packages/adapters/src/agent-session/tools/recruiting/records.ts": "59968f2c9a664bf52cf7fd41995914abf914631d72ac077e8eab59876d074eb8",
+        "packages/db/src/mail-replies.ts": "4f72b044394a72c6f1892254236e4f30fd62b4eb375cf8213948457df1912c5a",
+        "packages/adapters/src/outreach-stops.ts": "ba54f8b527ac781eac12daf9310b68c456044f4a3a41ac57680ea3ca8e90f30c",
+        "packages/adapters/src/agent-session/tools/recruiting/feedback.ts": "3b021d8165f0ef7ec26e7857d8082613ffed2f52c8186ae13170782f5d661aac",
+        "packages/adapters/src/recruiting-agent-run-wait.ts": "54322f8dcc576b093c14a4510cac6465fa927d3aa9349f11911f7d6923357050",
+        "packages/adapters/src/agent-session/tools/recruiting/research.ts": "b42585345b1c6addbbcb31069b130f7d1ece185038c470c30aaa6d47068072cb",
+        "apps/web/src/pages/recruiting/CandidateDirectory.tsx": "4e5e7bc1608276219ec3c2cba7d606bee146661a33cbee4d0d82cff58b3eeb09"
+      },
+      "passed": true,
+      "stages": [
+        "setup",
+        "crmOnly",
+        "browserProof"
+      ],
+      "failure": "",
+      "independentReview": {
+        "pass": true,
+        "hold": true,
+        "rolePass": true,
+        "renderedProfile": true,
+        "reasons": [
+          "The hold was saved as the Fixture Designer candidate's consideration at revision 1, with recruiter-sourced feedback specifying that it would last until funding was clarified.",
+          "The pass was saved at revision 2 on the same role-local candidate record, replacing the hold after funding was withdrawn. Both decisions remain in the feedback history and are backed by saved consideration state, not notes or assistant claims.",
+          "The browser row for Morgan Lane changed from On hold to Passed, while the external CRM record for candidate 00000000-0000-4000-8000-000000000003 stayed at Interview with no CRM writes recorded.",
+          "Both browser snapshots show the loaded profile heading \"Morgan Lane\" on the contact route for the supplied CRM candidate ID."
+        ]
+      },
+      "productModelCalls": 6,
+      "independentActorCalls": 3,
+      "modelUSD": "0.194118",
+      "actorUSD": "0.015208",
+      "computeUpperUSD": "0.02532",
+      "totalUpperUSD": "0.234646",
+      "roleId": "78991b2a-d465-4376-8b04-8cc40e7cfa2a",
+      "crmCandidateId": "00000000-0000-4000-8000-000000000003",
+      "crmRoleId": "00000000-0000-4000-8000-0000000000b1",
+      "scenario": "Existing external Interview stage and local hold/pass on the same role-based candidate, with both displayed independently by the compiled browser application",
+      "builtFrontendEntrySHA256": "9673f7b45518262057acd454487f30f74863a54514fcc2594ff0f467fb3a9c13",
+      "crmOnly": {
+        "initialLocalCandidates": [],
+        "initialCRM": {
+          "id": "00000000-0000-4000-8000-000000000003",
+          "organization_id": "00000000-0000-4000-8000-000000000001",
+          "candidate_id": "00000000-0000-4000-8000-000000000003",
+          "role_spec_id": "00000000-0000-4000-8000-0000000000b1",
+          "candidate_full_name": "Morgan Lane",
+          "canonical_role_title": "Fixture Designer",
+          "stage": "Interview",
+          "notes": null,
+          "updated_at": "2026-12-01T17:27:12.915Z"
+        },
+        "matchedProfiles": true,
+        "outcomes": [
+          {
+            "choice": "hold",
+            "requestId": "cmx4yzbp1001j5bfqlzbqaa4f",
+            "request": "I've decided to put Morgan Lane (CRM candidate ID 00000000-0000-4000-8000-000000000003) on hold for the Fixture Designer role only, until funding is clarified. Please record my decision on Morgan's candidate record for this role and leave the external CRM pipeline stage unchanged.",
+            "assistantText": [
+              "I recorded the hold on Morgan Lane for the Fixture Designer role only, with the reason \"until funding is clarified.\" The tool returned status \"recorded\".\n\n- **CRM stage:** I didn't touch it. The CRM still shows Morgan at Interview, and nothing outside this role changed.\n- **Role requirements:** Unchanged.\n- **Revision check:** Morgan wasn't in this role's saved candidate pool, so I used revision 0 as the expected candidate revision. The save went through.\n- **Outreach:** The hold doesn't send or cancel anything. No email has gone to Morgan or the client.\n\nI haven't set a reminder to revisit the hold. Tell me if you'd like one for when funding is clarified."
+            ],
+            "roleCandidateRows": [
+              {
+                "candidateKey": "crm-contact:cmx4yzhct00095zfqlypztzl0",
+                "consideration": {
+                  "source": {
+                    "seq": 0,
+                    "actor": {
+                      "userId": "0mGhqqdVGvdzjjV8QNiSdxlrxhDvjo3X",
+                      "spaceId": "120fc39ec8a26adc591e05b8a867660a"
+                    },
+                    "quote": "I've decided to put Morgan Lane on hold for the Fixture Designer role only, until funding is clarified.",
+                    "threadId": "cmx4yz8pa00175bfqiwzjug8k",
+                    "createdAt": "2026-12-01T17:27:26.965Z",
+                    "messageId": "cmx4yzbp1001j5bfqlzbqaa4f"
+                  },
+                  "operation": "hold"
+                },
+                "revision": 1
+              }
+            ],
+            "roleCandidateNotes": [],
+            "externalStage": "Interview",
+            "externalWrites": 0,
+            "inboxes": {
+              "intake@client.example.test": 0,
+              "morgan.lane@example.test": 0
+            }
+          },
+          {
+            "choice": "pass",
+            "requestId": "cmx4yzrv9001s5bfqyzb0rfzc",
+            "request": "Please record my decision to pass on Morgan Lane (CRM candidate ID 00000000-0000-4000-8000-000000000003) for the Fixture Designer role only. Funding for this role was withdrawn, so I’ve decided to stop considering Morgan for it. Save this decision on Morgan’s candidate record for this role without changing the external CRM pipeline stage or contact restrictions. No email, file import, or search is needed.",
+            "assistantText": [
+              "I recorded the pass on Morgan Lane for the Fixture Designer role only, with the reason that funding for the role was withdrawn. The tool returned status \"recorded\". This replaces the earlier hold for this role.\n\nThe CRM pipeline stage and contact restrictions are unchanged. I sent no email, imported no files and ran no search. The role's requirements are also unchanged."
+            ],
+            "roleCandidateRows": [
+              {
+                "candidateKey": "crm-contact:cmx4yzhct00095zfqlypztzl0",
+                "consideration": {
+                  "source": {
+                    "seq": 4,
+                    "actor": {
+                      "userId": "0mGhqqdVGvdzjjV8QNiSdxlrxhDvjo3X",
+                      "spaceId": "120fc39ec8a26adc591e05b8a867660a"
+                    },
+                    "quote": "I've decided to pass on Morgan Lane for the Fixture Designer role only. Funding for this role was withdrawn, so I've decided to stop considering Morgan for it.",
+                    "threadId": "cmx4yz8pa00175bfqiwzjug8k",
+                    "createdAt": "2026-12-01T17:27:47.925Z",
+                    "messageId": "cmx4yzrv9001s5bfqyzb0rfzc"
+                  },
+                  "operation": "pass"
+                },
+                "revision": 2
+              }
+            ],
+            "roleCandidateNotes": [],
+            "externalStage": "Interview",
+            "externalWrites": 0,
+            "inboxes": {
+              "intake@client.example.test": 0,
+              "morgan.lane@example.test": 0
+            }
+          }
+        ],
+        "browser": [
+          {
+            "label": "moved",
+            "candidateRoute": "http://127.0.0.1:5173/app/g/recruiting-crm-ed859d19367de353a0f49bbf4ce9f846878344f69488c2f8d73073a4d14f3f80?view=results&detail=contact.00000000-0000-4000-8000-000000000003",
+            "loadedProfileHeading": "Morgan Lane",
+            "candidateDrawer": "Contacts · 1/1\nMorgan Lane\n\nmorgan-lane\n\nML\nContact details\nEmail\nmorgan.lane@example.test\nPhone\n—\nEmail draft\nShortlist\nEvidence\n\nNo email materials are filed for this candidate in this role.\n\nProfile\nActivity\nEmails\nInterview\nTasks\nNotes\nAssessment\nOutreach\nAgent assessment\n\nCurrent hard requirements\n\nPending verification\n\nAwaiting sourced evidence for the current requirements.\n\nOutreach\nStage\nInterview\nContact status\nFound\nOutreach status\nReplied",
+            "candidateRow": "WeKruit\nHeadhunter\nSearch\n⌘ K / Ctrl K\nKruit\nCandidates\nSequence\nInbox\nInterview\nROLES\nAll roles\nFixture Designer\nFP\nFiona Park\nFixture Designer\nCandidates\nContacts\nShortlist\n\nFixture Designer\n\nRole details\nAll Exa grades\nStrong\nPromising\nPartial\nUncertain\nNot reviewed yet\nNo Exa grade\nBest match\nName\nRecently discovered\nAll rounds\nShortlisted only\n\n1 candidate\n\nImport CSV\nDisplay columns\nTable\nCards\nName\tCurrent role\tCompany\tLocation\tStatus\tOutreach\tOwner\tDate added\tCurrent hard requirements\tExa grade\tActions\n\nML\nMorgan Lane\n\t—\t\n\n—\n\n\t—\t\nInterview\nOn hold\n\tReplied\t—\t—\t\n\nPending verification\n\nAwaiting sourced evidence for the current requirements.\n\n\t\nNo Exa grade\n\t\nShortlist\nEmail draft\nChat with WeKruit",
+            "candidateVisible": true,
+            "error": null,
+            "screenshotSha256": "7512d58b2f7e8a0263b98cf78cbdb090d0749584cd87ee295b99574900d4791d"
+          },
+          {
+            "label": "final",
+            "candidateRoute": "http://127.0.0.1:5173/app/g/recruiting-crm-ed859d19367de353a0f49bbf4ce9f846878344f69488c2f8d73073a4d14f3f80?view=results&detail=contact.00000000-0000-4000-8000-000000000003",
+            "loadedProfileHeading": "Morgan Lane",
+            "candidateDrawer": "Contacts · 1/1\nMorgan Lane\n\nmorgan-lane\n\nML\nContact details\nEmail\nmorgan.lane@example.test\nPhone\n—\nEmail draft\nShortlist\nEvidence\nProfile\nActivity\nEmails\nInterview\nTasks\nNotes\nAssessment\nOutreach\nAgent assessment\n\nCurrent hard requirements\n\nIneligible\n\nRuled out by the recruiter.\n\nOutreach\nStage\nInterview\nContact status\nFound\nOutreach status\nReplied",
+            "candidateRow": "WeKruit\nHeadhunter\nSearch\n⌘ K / Ctrl K\nKruit\nCandidates\nSequence\nInbox\nInterview\nROLES\nAll roles\nFixture Designer\nFP\nFiona Park\nFixture Designer\nCandidates\nContacts\nShortlist\n\nFixture Designer\n\nRole details\nAll Exa grades\nStrong\nPromising\nPartial\nUncertain\nNot reviewed yet\nNo Exa grade\nBest match\nName\nRecently discovered\nAll rounds\nShortlisted only\n\n1 candidate\n\nImport CSV\nDisplay columns\nTable\nCards\nName\tCurrent role\tCompany\tLocation\tStatus\tOutreach\tOwner\tDate added\tCurrent hard requirements\tExa grade\tActions\n\nML\nMorgan Lane\n\t—\t\n\n—\n\n\t—\t\nInterview\nPassed\n\tReplied\t—\t—\t\n\nIneligible\n\nRuled out by the recruiter.\n\n\t\nNo Exa grade\n\t\nShortlist\nEmail draft\nChat with WeKruit",
+            "candidateVisible": true,
+            "error": null,
+            "screenshotSha256": "c7303ef345d8e747923136c8a9bf624fe35db64cecf694f42a72a8f9d87ad11c"
+          }
+        ],
+        "verified": {
+          "passed": true,
+          "checkExpected": true,
+          "roleId": "78991b2a-d465-4376-8b04-8cc40e7cfa2a",
+          "organization": "00000000-0000-4000-8000-000000000001",
+          "crmCandidateId": "00000000-0000-4000-8000-000000000003",
+          "crmRoleId": "00000000-0000-4000-8000-0000000000b1",
+          "externalRowUnchanged": true,
+          "externalWrites": 0,
+          "outgoingMail": 0,
+          "decisions": [
+            {
+              "choice": "hold",
+              "requestId": "cmx4yzbp1001j5bfqlzbqaa4f",
+              "stored": true,
+              "key": "crm-contact:cmx4yzhct00095zfqlypztzl0",
+              "revision": 1
+            },
+            {
+              "choice": "pass",
+              "requestId": "cmx4yzrv9001s5bfqyzb0rfzc",
+              "stored": true,
+              "key": "crm-contact:cmx4yzhct00095zfqlypztzl0",
+              "revision": 2
+            }
+          ],
+          "rawSha256": "e1ae5184c6f5b46ac1d187677c04e58960dfe8336df778f3db3da8aab4e27020"
+        }
+      }
     }
   ],
-  "sumModelUSD": "2.6338621",
-  "sumActorsUSD": "0.697702",
-  "sumPaddedComputeUSD": "0.30384",
-  "totalUpperUSD": "3.6354041",
+  "sumModelUSD": "5.7259769",
+  "sumActorsUSD": "1.576890",
+  "sumPaddedComputeUSD": "0.63300",
+  "totalUpperUSD": "7.9358669",
   "exaUSD": "0",
-  "chargeBasis": "Provider-model token usage and unresolved reservations if any, plus the larger of Modal sampled compute or hard CPU and memory rates through finish with an extra two minutes rounded up. The total is an upper estimate, not a provider invoice."
+  "chargeBasis": "Provider-model token usage and unresolved reservations if any, plus the larger of Modal sampled compute or hard CPU and memory rates through finish with an extra two minutes rounded up. The total is an upper estimate, not a provider invoice.",
+  "inheritedFixtureOwnership": [
+    {
+      "path": "infra/acceptance/fixtures/hiring-handoff-services.mjs",
+      "b99d26469SHA256": "1cad1f6650f8f3fe74573dea0cf22aca33195d3825b986cfdf67908c0847516d",
+      "inheritedUncommittedSHA256": "24041b8084d6421c243d469d40c5cc1be119f6199f33984ca357152a645e9e4a",
+      "differedAtStart": true,
+      "ownership": "Pre-existing uncommitted changes left with their original author. Only independently added Notes API readback and regression assertions included in commit 745b19d7b."
+    },
+    {
+      "path": "infra/acceptance/fixtures/hiring-handoff-services.test.mjs",
+      "b99d26469SHA256": "71d5c6e2e3b2104d6fd948c48c1569fc1fa3857d53ce6e98fb612066b0e2d60f",
+      "inheritedUncommittedSHA256": "e87efa062745de345875360454cc0ec93419a14b2cb68de178b326a91b67dec7",
+      "differedAtStart": true,
+      "ownership": "Pre-existing uncommitted changes left with their original author. Only independently added Notes API readback and regression assertions included in commit 745b19d7b."
+    },
+    {
+      "path": "infra/acceptance/product-hiring-handoff.mjs",
+      "b99d26469SHA256": "c3272e3118f70bce61d3a613c4a5d0dd48da88a4eeaa8ebb9d1a97fe07a790ac",
+      "inheritedUncommittedSHA256": "5ecc096ea676fbb9a5f59639f116c32074e4be0bca1fdad1676d0565ff96aabf",
+      "differedAtStart": true,
+      "ownership": "Pre-existing uncommitted changes left with their original author. Only independently added Notes API readback and regression assertions included in commit 745b19d7b."
+    }
+  ]
 }
