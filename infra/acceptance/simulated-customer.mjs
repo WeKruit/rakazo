@@ -544,7 +544,12 @@ function looked(turns) {
         .map((turn) => turn.move.page + (turn.move.chat ? ` (${turn.move.chat})` : "")),
     ),
   ];
+  const clicks = turns
+    .filter((turn) => turn.move?.action === "click" && !turn.invalid && turn.screen)
+    .slice(-4)
+    .map((turn) => ({ control: turn.move.text, pageAfterClick: turn.screen.url }));
   return [
+    clicks.length ? `\n\nRecent controls you already used: ${JSON.stringify(clicks)}. Read the current page after the click before choosing your next move.` : "",
     pages.length ? `\n\nPages you already looked at: ${pages.join(", ")}. Open one again only to check something that changed.` : "",
     links.length ? `\n\nLinks that opened a separate tab: ${links.join(", ")}. You observed the destination only. You can give the source to the role for verification.` : "",
   ].join("");
@@ -561,7 +566,7 @@ async function simulate(journey, turns, view, cards, screen, tag, since) {
   // A reused account's pages still show earlier tests; only this session's messages count.
   const earlier =
     journey.account && journey.account !== "restored" && screen
-      ? `\n\nAnything on your screen from before ${new Date(since).toISOString().slice(11, 16)} UTC is an earlier session, not yours: your goals count only from the conversation above.${
+      ? `\n\nAnything on your screen from before ${new Date(since).toISOString().slice(11, 16)} UTC belongs to an earlier session. Your own conversations, visible records and actions in this session count toward your goals.${
           // The screen shows no times, so a similar earlier play there reads as this one's progress.
           turns.length
             ? ""
