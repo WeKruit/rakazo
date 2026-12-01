@@ -6768,7 +6768,7 @@ describe("Gmail search in a role", () => {
   it("offers Gmail send only once Gmail is connected", async () => {
     // Staging 11-13: with Gmail not connected, the send card still showed and the recruiter was
     // told that confirming it was enough.
-    const gmail = { ...SERVER, slug: "gmail", endpoint: "https://gmailmcp.googleapis.com/mcp/v1" };
+    const gmail = { ...SERVER, secretId: null as string | null, slug: "gmail", endpoint: "https://gmailmcp.googleapis.com/mcp/v1" };
     const assignment = {
       ...ASSIGNMENT,
       allowAllTools: false,
@@ -6806,6 +6806,14 @@ describe("Gmail search in a role", () => {
       const names = tools.map((tool) => tool.name);
       expect(names).toContain("mcp__gmail__search_threads");
       expect(names).not.toContain("mcp__gmail__send_message");
+      assignment.server = { ...gmail, secretId: "connected-grant" };
+      prisma.sendingMailboxAssignment.findMany.mockResolvedValue([{ email: "outreach@example.test" }]);
+      const connected = await connector.discoverTools({
+        spaceId:"w1",userId:"u1",botId:"bot-1",signal:new AbortController().signal,
+      } as never);
+      expect(connected.find(t => t.name === "mcp__gmail__send_message")?.inputSchema).toMatchObject({
+        required: expect.arrayContaining(["attachmentArtifactId"]),
+      });
     } finally {
       await connector.close();
     }

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { GoogleCalendarEmulator } from "../../../packages/adapters/src/google-calendar-emulator.ts";
 
 export const gmailHost = "gmailmcp.googleapis.com";
@@ -10,20 +10,56 @@ const googleAuth = ["accounts.google.com", "oauth2.googleapis.com"];
 // Independent recipients retain the bytes actually accepted by Gmail's REST send endpoint.
 export function decodeSubmission(raw) {
   const mime = Buffer.from(raw, "base64url").toString("utf8");
-  const split = mime.indexOf("\r\n\r\n");
-  assert.ok(split >= 0);
-  const header = mime.slice(0, split);
-  const field = (name) => header.match(new RegExp(`^${name}: (.+)$`, "mi"))?.[1].trim();
-  assert.equal(field("Content-Transfer-Encoding"), "base64");
-  assert.equal(field("Cc"), undefined);
-  assert.equal(field("Bcc"), undefined);
+  function part(value) {
+    const split = value.indexOf("\r\n\r\n");
+    assert.ok(split >= 0, "Missing MIME header separator");
+    const headers = value.slice(0, split).replace(/\r\n[ \t]+/g, " ");
+    const field = (name) => headers.match(new RegExp(`^${name}: (.+)$`, "mi"))?.[1].trim();
+    return { field, body: value.slice(split + 4) };
+  }
+  const main = part(mime);
+  assert.equal(main.field("Cc"), undefined);
+  assert.equal(main.field("Bcc"), undefined);
+  const decoded = (item) => {
+    assert.equal(item.field("Content-Transfer-Encoding")?.toLowerCase(), "base64");
+    return Buffer.from(item.body, "base64");
+  };
+  const contentType = main.field("Content-Type") ?? "";
+  const boundary = /^multipart\/mixed;\s*boundary="([^"]+)"$/i.exec(contentType)?.[1];
+  let body;
+  const attachments = [];
+  if (boundary) {
+    const chunks = ("\r\n" + main.body).split("\r\n--" + boundary);
+    assert.equal(chunks.shift(), "");
+    assert.equal(chunks.pop()?.trim(), "--");
+    for (const chunk of chunks) {
+      assert.ok(chunk.startsWith("\r\n"));
+      const item = part(chunk.slice(2));
+      const type = item.field("Content-Type")?.split(";")[0].toLowerCase();
+      if (type === "text/plain" && !item.field("Content-Disposition")) {
+        assert.equal(body, undefined);
+        body = decoded(item).toString("utf8");
+      } else {
+        assert.equal(type, "application/pdf");
+        const filename = /^attachment;\s*filename\*=UTF-8''(.+)$/i.exec(item.field("Content-Disposition"))?.[1];
+        assert.ok(filename);
+        const bytes = decoded(item);
+        attachments.push({ name: decodeURIComponent(filename), mimeType: type, byteLength: bytes.length,
+          sha256: createHash("sha256").update(bytes).digest("hex"), bytes });
+      }
+    }
+  } else {
+    assert.match(contentType, /^text\/plain\b/i);
+    body = decoded(main).toString("utf8");
+  }
+  assert.equal(typeof body, "string");
   return {
-    from: field("From"),
-    to: field("To"),
-    subject: field("Subject").replace(/^=\?UTF-8\?B\?(.+)\?=$/i, (_, value) =>
+    from: main.field("From"),
+    to: main.field("To"),
+    subject: main.field("Subject").replace(/^=\?UTF-8\?B\?(.+)\?=$/i, (_, value) =>
       Buffer.from(value, "base64").toString(),
     ),
-    body: Buffer.from(mime.slice(split + 4), "base64").toString("utf8"),
+    body, attachments,
   };
 }
 
@@ -169,7 +205,9 @@ export function isolatedGoogle({ inbox = new Map(), clientReplies = [], gmailRea
     mailReceipts() {
       return {
         accounts: [...new Set([...grants.values()].map(grant => grant.owner))],
-        sent: [...inbox.values()].flat().map(({id, threadId, from, to, receivedAt}) => ({id, threadId, from, to, receivedAt})),
+        sent: [...inbox.values()].flat().map(({id, threadId, from, to, receivedAt, subject, body, attachments = []}) => ({
+          id, threadId, from, to, receivedAt, subject, body, attachments: attachments.map(({bytes, ...metadata}) => metadata),
+        })),
       };
     },
     handles: (host) =>

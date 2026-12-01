@@ -307,6 +307,9 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !process.env.DATABASE_URL)(
         ).toBe(true);
         return { row, job };
       };
+      await p.sendingMailboxAssignment.create({ data: {
+        email: "outreach-" + id + "@example.test", userId: id, assignedByUserId: id,
+      } });
       const first = await prepare("candidate@example.test");
       expect(posted).toEqual([]);
       const result = await send.dispatch(first.row.request as never, first.job, first.row.id);

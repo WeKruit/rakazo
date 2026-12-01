@@ -260,7 +260,7 @@
 
 > Use when seeking approval to send selected drafts, carrying out an approved send, managing a campaign or changing future contact.
 >
-> Read the authorized sending route, intended audience, chosen copy, attachments, eligibility, suppressions and sending window. Reuse verified contacts. Deduplicate against existing campaign and workspace contact records before import. Request a connection only when the account needs it for this action. For a campaign, keep it in draft until the recruiter approves the list, exclusions, copy, settings and requested import or activation. Apply the approved local calendar and budget. The standard US outreach schedule runs on weekdays from 8 a.m. to 8 p.m. Pacific, with a daily limit of 160 and a three-minute gap. For US campaigns preserve the required close of 8 p.m. Pacific or later. Verify tracking is off and follow-ups stop on reply.
+> Read the authorized sending route, intended audience, chosen copy, attachments, eligibility, suppressions and sending window. Reuse verified contacts. Deduplicate against existing campaign and workspace contact records before import. If the selected candidate needs an actual role PDF, keep the exact recipient and approved PDF version. The outreach mailbox cannot carry the file. Offer the recruiter's own Gmail for this message and explain the change of sender. If Gmail is disconnected, present its Connect card with request_connection so the recruiter can continue. After connection, show the actual Gmail sender, recipient, email and named PDF on one send approval. A connection alone cannot authorize sending. Honor an instruction to hold if the recruiter declines that sender or the exact file is unavailable. For a campaign, keep it in draft until the recruiter approves the list, exclusions, copy, settings and requested import or activation. Apply the approved local calendar and budget. The standard US outreach schedule runs on weekdays from 8 a.m. to 8 p.m. Pacific, with a daily limit of 160 and a three-minute gap. For US campaigns preserve the required close of 8 p.m. Pacific or later. Verify tracking is off and follow-ups stop on reply.
 >
 > Show one approval for the intended batch. For each person show the actual sender and recipient, resolved message, attachments and timing. A reply must identify the incoming message and thread it answers. Keep each person's email private. Use the approval for exactly the people, versions and actions it covers. Before dispatch, reconcile each item with later correspondence, address or mailbox changes, edits and stops. Keep an affected item pending a fresh decision if the approved action has changed. A later arrival gets its own review. Preserve the approval for unchanged, eligible items.
 >
@@ -270,7 +270,7 @@
 
 用于为选定的草稿取得发送批准、执行已批准的发送、管理外联活动或改变后续联系。
 
-核实获准的发件路线、目标名单、选定文稿、附件、可联系状态、禁联记录和时段。复用已核验的联系方式，导入前与活动和工作区已有联系记录去重。这一步确实需要连接才要求连接。Campaign 保持草稿，直到招聘者批准名单、排除项、文案、设置和本次要求的导入或激活。遵守获批的当地日历和预算。美国活动的标准时段为工作日太平洋时间上午八时至晚上八时，每日 160 封、间隔三分钟，结束时间保持晚上八时或更晚。核实关闭追踪、收到回复即停止后续序列。
+核实获准的发件路线、目标名单、选定文稿、附件、可联系状态、禁联记录和时段。复用已核验的联系方式，导入前与活动和工作区已有联系记录去重。这一步确实需要连接才要求连接。Campaign 保持草稿，直到招聘者批准名单、排除项、文案、设置和本次要求的导入或激活。遵守获批的当地日历和预算。美国活动的标准时段为工作日太平洋时间上午八时至晚上八时，每日 160 封、间隔三分钟，结束时间保持晚上八时或更晚。核实关闭追踪、收到回复即停止后续序列。 招聘者要求给选定候选人附上岗位 PDF 时，保留原收件人和已确认的文件版本。说明外联邮箱无法附文件，并提供用招聘者 Gmail 发送这封信的选择。未连接时显示连接卡；连接后展示真实发件地址、收件人、文案和 PDF，等招聘者批准这封信。对方不接受这个发件人或找不到确切文件时暂缓。
 
 为选定批次展示一次审批，逐人展示实际发件人、收件人、完整文稿、附件和时间。回信指明自己回答的原信和线程。每个人的邮件独立保密。此次批准只覆盖卡上列出的人员、版本和动作。投递前逐项核对后来收到的邮件、收发地址变更、修改和停联。获批动作已有变化的项目保留待决，后来新增的人另行审阅，仍符合资格且动作未变的项目保留原批准。
 

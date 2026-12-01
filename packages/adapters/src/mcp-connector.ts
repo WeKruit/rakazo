@@ -580,7 +580,7 @@ const GmailSendInput = GmailSendFields.refine((input) => input.replyThreadId || 
  * The recruiter's own Gmail sends through one route: a grant that allows send_message gets it
  * over Gmail's REST API with the same authorized connection, whatever Google's server lists.
  */
-function localGmailTools(assignment: Parameters<typeof localInstantlyTools>[0]): ConnectorTool[] {
+function localGmailTools(assignment: Parameters<typeof localInstantlyTools>[0], ownMailbox: boolean): ConnectorTool[] {
   if (
     assignment.server.transport !== "streamable_http" ||
     assignment.server.endpoint !== GMAIL_MCP ||
@@ -593,12 +593,14 @@ function localGmailTools(assignment: Parameters<typeof localInstantlyTools>[0]):
     )
   )
     return [];
+  const schema = z.toJSONSchema(GmailSendInput, { io: "input" });
+  if (!ownMailbox) schema.required = [...new Set([...(schema.required ?? []), "attachmentArtifactId"])];
   return [
     {
       name: `mcp__${assignment.server.slug}__${GMAIL_SEND}`,
       description:
         "Send one plain-text email from the recruiter's own connected Gmail to one person, signed as the recruiter (their saved signature or name), never a generic name such as Recruiting Team. The recruiter confirms each email on its own card before it goes out. To follow up, pass replyThreadId (the thread id of the earlier email) so it goes as a reply in that thread.",
-      inputSchema: z.toJSONSchema(GmailSendInput, { io: "input" }),
+      inputSchema: schema,
       readOnly: false,
       route: {
         connectorId: "mcp",
@@ -619,7 +621,7 @@ function localTools(
   return [
     ...localInstantlyTools(assignment, listed),
     ...localContactTools(assignment, listed),
-    ...(ownMailbox ? localGmailTools(assignment) : []),
+    ...localGmailTools(assignment, ownMailbox),
   ];
 }
 
@@ -2371,10 +2373,10 @@ export class McpConnector implements ConnectorProvider {
       );
       if (server.endpoint !== GMAIL_MCP || server.transport !== "streamable_http")
         throw new IsolationError();
-      if (!(await ownMailboxSendingAllowed(this.prisma, context)))
-        throw new Error(
-          "This account sends through its outreach mailbox, not the recruiter's own email.",
-        );
+      // The default outreach route cannot attach a role PDF. Gmail may review and send
+      // that exact file under its own human approval without changing the account's route.
+      if (!input.attachmentArtifactId && !(await ownMailboxSendingAllowed(this.prisma, context)))
+        throw new Error("Use the assigned outreach mailbox for email without a role PDF.");
       const provider = await this.oauth?.providerFor(server, context);
       const token = (await provider?.tokens())?.access_token;
       if (!token) throw new Error(`${server.name} is not connected, so nothing was sent.`);

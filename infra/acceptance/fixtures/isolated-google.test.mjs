@@ -1,7 +1,17 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import test from "node:test";
-import { isolatedGoogle, gmailHost } from "./isolated-google.mjs";
+import { gmailRawMessage } from "../../../packages/adapters/src/gmail-message.ts";
+import { decodeSubmission, isolatedGoogle, gmailHost } from "./isolated-google.mjs";
+
+test("a Gmail recipient can read the original text and inspect the exact named PDF bytes", () => {
+  const bytes = Buffer.from([37,80,68,70,45,49,46,55,13,10,0,128,255,10,37,37,69,79,70]);
+  const message = { from:"owner@example.test", to:"nash@example.test", subject:"岗位 JD", body:"Hi Nash,\nInterested?" };
+  const letter = decodeSubmission(gmailRawMessage({...message,attachment:{name:"工程师 JD.pdf",bytes}}));
+  assert.equal(letter.subject,message.subject); assert.equal(letter.body,message.body);
+  assert.deepEqual(letter.attachments,[{name:"工程师 JD.pdf",mimeType:"application/pdf",bytes,byteLength:bytes.length,sha256:createHash("sha256").update(bytes).digest("hex")}]);
+  assert.deepEqual(decodeSubmission(gmailRawMessage(message)).attachments,[]);
+});
 
 test("the pinned HTTP transport can exchange and refresh Gmail consent and discover tools", async () => {
   const google = isolatedGoogle();
