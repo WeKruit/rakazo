@@ -79,6 +79,29 @@ describe("closed cards", () => {
     expect(await findClosedAskAnswer(pending, { ...target, answer: "allow" })).toBeNull();
   });
 
+  it("acknowledges the saved form submission while preserving a different answer with the same displayed words", async () => {
+    const formResponse = { action: "cancel" as const };
+    const form = {
+      kind: "ask",
+      text: "Choose a location",
+      status: "answered",
+      requestedSchema: { type: "object", properties: { city: { type: "string" } } },
+      answer: "Cancelled",
+      formResponse,
+    };
+    const db = client({ runStatus: "completed", blocks: [form] }).prisma as unknown as PrismaClient;
+    await expect(
+      findClosedAskAnswer(db, { ...target, answer: formResponse }),
+    ).resolves.toMatchObject({
+      alreadyApplied: true,
+    });
+    await expect(findClosedAskAnswer(db, { ...target, answer: "Cancelled" })).resolves.toEqual({
+      botId: "sourcer",
+      text: "Cancelled",
+      recorded: "Cancelled",
+    });
+  });
+
   it("reads a press on an expired card as the message the person would have typed", async () => {
     const { prisma } = client({ runStatus: "cancelled" });
     await expect(

@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import type { AskAnswer, MessageBlock } from "@rakazo/contracts";
 import { MailReplySendAnswerSchema, MessageBlock as MessageBlockSchema } from "@rakazo/contracts";
 import type { ClosedAskAnswer } from "@rakazo/core";
@@ -178,7 +179,16 @@ export async function findClosedAskAnswer(
       : null;
   }
   const answer = closedAskAnswer(ask, input.answer);
-  return answer ? { ...answer, botId: card.botId } : null;
+  if (!answer) return null;
+  // A retry of this card's saved decision must not become a second recruiter message.
+  const alreadyApplied =
+    ask.status === "answered" &&
+    isDeepStrictEqual(ask.formResponse ?? ask.answer, answer.formResponse ?? answer.recorded);
+  return {
+    ...answer,
+    botId: card.botId,
+    ...(alreadyApplied ? { alreadyApplied: true } : {}),
+  };
 }
 
 /** Record the answer on the closed card, as a live answer records it. Returns the event seq. */
