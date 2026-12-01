@@ -625,6 +625,7 @@ export async function driveClaudeRecruitingSession(
     const nextInput = (items: Input[]) =>
       items.find((i) => i !== parkedOriginal && (deferred ? humanForCard(i) : i.kind !== "stop"));
     let first = nextInput(queued);
+    let approvesUnchangedCard = false;
     while (deferred?.effectId && deferred.runId && first?.kind === "message" && first.messageId) {
       // A side question must not resolve the native tool or open a run that retires its card.
       reviewingPendingMessage = true;
@@ -642,7 +643,8 @@ export async function driveClaudeRecruitingSession(
           recordUsage: (uuid, model, usage) => reportClaudeUsage(runId, uuid, model, usage),
         },
       );
-      if (!reply) {
+      if (reply.kind === "action") {
+        approvesUnchangedCard = reply.approveUnchanged;
         reviewingPendingMessage = false;
         break;
       }
@@ -818,12 +820,15 @@ export async function driveClaudeRecruitingSession(
       if (owed && owed.runId === deferred.runId && !currentReturnReceipt(owed)) {
         await saveReturn({ ...owed, runId: first.id });
       }
-      if (!withdrawn && answer.typed && deferred.effectId && first.messageId)
+      if (!withdrawn && answer.typed && deferred.effectId && first.messageId) {
         await offerCardConfirmation(db, key, {
           runId: first.id,
           messageId: first.messageId,
           effectIds: [deferred.effectId],
         });
+        // A request to edit or cancel cannot be used as typed consent to send the old draft.
+        if (!approvesUnchangedCard) await closeUnusedCardConfirmations(db, key, first.id);
+      }
       if (deferred.interruptedBeforeDeferral)
         await submitCardOutcome(first, deferred.id, answer);
     }
