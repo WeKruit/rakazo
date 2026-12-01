@@ -673,7 +673,8 @@ export async function recruitingSendReceipts(
       AND t."spaceId"=${spaceId} AND e."spaceId"=${spaceId} AND r."archivedAt" IS NULL
       AND b->>'kind'='ask' AND (b ? 'mailReply' OR e.kind ~ '(^|_)activate_campaign$')
       AND (${scope.threadId ?? null}::text IS NULL OR t.id=${scope.threadId ?? null})
-      AND (${filter.roleId ?? null}::text IS NULL OR r.id=${filter.roleId ?? null})
+      AND (${filter.roleId ?? null}::text IS NULL OR r.id=${filter.roleId ?? null}
+        OR concat('role-',r.id)=${filter.roleId ?? null})
       AND (${filter.recipient ?? null}::text IS NULL OR EXISTS (
         SELECT 1 FROM jsonb_array_elements(
           CASE WHEN b ? 'mailReply' THEN b->'mailReply'->'to' ELSE

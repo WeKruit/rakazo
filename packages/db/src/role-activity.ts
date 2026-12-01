@@ -36,6 +36,7 @@ export interface RoleActivity {
 
 /** People a completed outside send went to: one per Gmail send, the receipt's list for a campaign. */
 function sentTo(kind: string, request: unknown, result: unknown): number {
+  if ((result as { sent?: unknown } | null)?.sent === false) return 0;
   if (kind.endsWith("activate_campaign"))
     return campaignSendReceipt(result)?.recipients.length ?? 0;
   const to = (request as { to?: unknown } | null)?.to;

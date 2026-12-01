@@ -221,6 +221,10 @@ describePostgres("readRoleActivity (PostgreSQL)", () => {
     });
     const old = await effect("mcp__gmail__send_message", { request: { to: ["old@example.test"] } });
     await prisma.$executeRaw`UPDATE external_effects SET "updatedAt" = ${before} WHERE id = ${old.id}`;
+    // A retried candidate reply can complete its tool call by reporting that the mail already has a reply.
+    await effect("mail_reply_to_email", {
+      result: { sent: false, reason: "this email already has a reply", earlierReply: { status: "sent" } },
+    });
     // A failed send is not an email sent.
     await effect("mcp__gmail__send_message", {
       status: "failed",

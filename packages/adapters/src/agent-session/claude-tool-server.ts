@@ -7,6 +7,7 @@ import type {
   HookCallback,
   PreToolUseHookInput,
 } from "@anthropic-ai/claude-agent-sdk";
+import { z } from "zod";
 import { createSdkMcpServer } from "@anthropic-ai/claude-agent-sdk";
 import type { AgentToolResult, JsonValue } from "@earendil-works/pi-agent-core";
 import { BACKGROUND_CONTEXT } from "@earendil-works/pi-agent-core";
@@ -184,9 +185,16 @@ export function createClaudeToolServer(
               inputSchema: {
                 type: "object" as const,
                 properties: {
-                  recipient: { type: "string" },
-                  roleId: { type: "string" },
-                  before: { type: "string" },
+                  recipient: {
+                    type: "string",
+                    format: "email",
+                    description: "The candidate's complete email address.",
+                  },
+                  roleId: {
+                    type: "string",
+                    description: "The role ID or exact role-<id> directory address. Omit to read all roles available here.",
+                  },
+                  before: { type: "string", description: "The nextCursor from a previous page." },
                 },
               },
             },
@@ -499,6 +507,8 @@ export function createClaudeToolServer(
     if (item.name === "read_send_receipts") {
       const scope = await config.toolContext();
       const { recipient, roleId, before } = item.args;
+      if (typeof recipient === "string" && !z.email().safeParse(recipient.trim()).success)
+        throw new Error("Use the candidate's complete email address or omit recipient to see the available cards.");
       const records = await recruitingSendReceipts(
         db,
         {
@@ -508,7 +518,7 @@ export function createClaudeToolServer(
         },
         {
           recipient: typeof recipient === "string" ? recipient.trim() : undefined,
-          roleId: typeof roleId === "string" ? roleId : undefined,
+          roleId: typeof roleId === "string" ? roleId.trim() : undefined,
           before: typeof before === "string" ? before : undefined,
         },
       );

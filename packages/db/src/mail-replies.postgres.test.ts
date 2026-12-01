@@ -892,6 +892,8 @@ pg("one persisted editable mail approval (PostgreSQL)", () => {
       { userId, spaceId, threadId },
     ]) {
       const result = await recruitingSendReceipts(prisma, scope, filter);
+      const role = result.receipts.find((r) => r.effectId === denied.effect.id)!.roleId;
+      expect(await recruitingSendReceipts(prisma, scope, { ...filter, roleId: `role-${role}` })).toEqual(result);
       expect(result.receipts.find((r) => r.effectId === withdrawn.effect.id)).toMatchObject({
         approved: null,
         closedByRecruiterMessageId: correction.id,
