@@ -20,12 +20,8 @@ export function useWorkEstimate(options: {
 }): WorkEstimate | null {
   const { target, refreshSignal } = options;
   const read = options.read ?? defaultReader;
-  const [estimate, setEstimate] = useState<WorkEstimate | null>(null);
+  const [result, setResult] = useState<{ key: string; estimate: WorkEstimate | null } | null>(null);
   const key = target ? ("botId" in target ? `b:${target.botId}` : `g:${target.groupId}`) : "";
-
-  useEffect(() => {
-    setEstimate(null);
-  }, [key]);
 
   useEffect(() => {
     if (!target) return;
@@ -33,12 +29,12 @@ export function useWorkEstimate(options: {
     Promise.resolve()
       .then(() => read(target, abort.signal))
       .then((next) => {
-        if (!abort.signal.aborted) setEstimate(next);
+        if (!abort.signal.aborted) setResult({ key, estimate: next });
       })
       .catch(() => undefined);
     return () => abort.abort();
     // The target object is rebuilt each render; its key names it.
   }, [key, refreshSignal]);
 
-  return target ? estimate : null;
+  return target && result?.key === key ? result.estimate : null;
 }

@@ -1,3 +1,4 @@
+import { ExaRunBinding } from "@rakazo/contracts";
 import type { WorkEstimate, WorkEstimateKind } from "@rakazo/core";
 import {
   estimateWorkMs,
@@ -370,10 +371,15 @@ export async function workEstimateAfterAgentRun(
       await finishWorkEstimate(prisma, run.spaceId, id);
       return null;
     }
+    const binding = ExaRunBinding.safeParse(
+      result && typeof result === "object" && "recruitingSearchBinding" in result
+        ? result.recruitingSearchBinding
+        : undefined,
+    ).data;
     const started = await startWorkEstimate(prisma, run, {
       ref: id,
       kind: "search",
-      people: WORK_DEFAULT_PEOPLE,
+      people: binding?.runId === id && binding.maxPeople ? binding.maxPeople : WORK_DEFAULT_PEOPLE,
     });
     return started?.estimateMs ? workStartNote("search", started.estimateMs) : null;
   } catch {

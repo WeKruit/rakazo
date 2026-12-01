@@ -1015,7 +1015,10 @@ export function ShellConversation({
                         : active?.name
                   }
                   running={
-                    !emptyCrmChat && (composerRunning || Boolean(activeSnapshot?.roleSearchActive))
+                    !emptyCrmChat &&
+                    (composerRunning ||
+                      Boolean(activeSnapshot?.roleSearchActive) ||
+                      (inGroup && workEstimate?.kind === "search"))
                   }
                   disabled={
                     Boolean(recordingSkill) ||
@@ -1079,7 +1082,10 @@ export function ShellConversation({
                   }
                   onRemoveAttachment={removeAttachment}
                   onSend={sendFromComposer}
-                  onStop={stopRun}
+                  onStop={async () => {
+                    await stopRun();
+                    if (workEstimate?.kind === "search") setRecruitingRefresh((value) => value + 1);
+                  }}
                   onStopAll={() => stopRun(undefined, "all")}
                   hasBackgroundWork={
                     Boolean(activeSnapshot?.backgroundTasks?.length) ||

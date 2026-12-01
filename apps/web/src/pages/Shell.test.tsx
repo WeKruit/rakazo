@@ -76,6 +76,7 @@ const shellApi = vi.hoisted(() => ({
   /** Frames a test sends down the open account stream. */
   accountFeed: new Set<(frame: unknown) => void>(),
   recruiting: {
+    workEstimate: vi.fn().mockResolvedValue(null),
     accountView: vi.fn().mockResolvedValue({ roles: [], items: [], nextCursor: null }),
     candidateContact: vi
       .fn()
@@ -4448,6 +4449,20 @@ it.each([
     }
   },
 );
+
+it("stops the search that starts while the role chat stays open", async () => {
+  let resolveSearch!: (value: unknown) => void;
+  shellApi.recruiting.workEstimate.mockImplementation(() => new Promise((resolve) => { resolveSearch = resolve; }));
+  const view = await renderFeedbackShell("group", [], { openFeedback: false });
+  expect(document.querySelector('button[aria-label="Stop"]')).toBeNull();
+  await act(async () => resolveSearch({ kind: "search", people: 10, estimateMs: null, startedAt: new Date().toISOString() }));
+  expect(document.querySelector('button[aria-label="Stop"]')).not.toBeNull();
+  shellApi.recruiting.workEstimate.mockResolvedValue(null);
+  shellApi.stop.mockResolvedValue({ ok: true });
+  await view.click("Stop");
+  expect(shellApi.stop).toHaveBeenCalledExactlyOnceWith({ groupId: "group-1", scope: "turn", uiLocale: "en" });
+  expect(document.querySelector('button[aria-label="Stop"]')).toBeNull();
+});
 
 it("can stop a role search after the conversation's last run ended", async () => {
   const view = await renderFeedbackShell("group", [], {

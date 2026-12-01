@@ -594,10 +594,8 @@ describe("createGroup", () => {
     const updated = await repo.updateGroup(actor, { groupId: first.id, name: "Renamed role" });
     expect(updated.group).toMatchObject({ name: "Renamed role", crmRoleReference: reference });
     expect(await repo.mapGroup(actor, row)).toMatchObject({ crmRoleReference: reference });
-    const locatorReads = readLocator.mock.calls.filter(
-      (call) =>
-        !JSON.stringify(call).includes('FROM \\"messages\\"') &&
-        !JSON.stringify(call).includes("FROM threads WHERE id"),
+    const locatorReads = readLocator.mock.calls.filter((call) =>
+      JSON.stringify(call).includes("crmBindingEffectId"),
     );
     expect(locatorReads).toHaveLength(2);
   });
@@ -717,9 +715,9 @@ describe("group pending attention", () => {
       // The one work read asks for the conversations' owners; previews and the rest come back empty.
       $queryRaw: vi.fn(async (sql: unknown) => {
         const text = Array.isArray(sql) ? sql.join("?") : "";
-        return text.includes("WITH owned") || !text.includes("FROM threads WHERE id")
-          ? []
-          : [{ id: "thread", spaceId: "space", userId: "human" }];
+        return text.includes("roleSearchActive")
+          ? [{ id: "thread", spaceId: "space", userId: "human", roleSearchActive: false }]
+          : [];
       }),
     };
     const actor = {

@@ -897,6 +897,17 @@ export function useShellController() {
   refreshThreadRef.current = refreshThread;
   const refreshGroupThreadRef = useRef(refreshGroupThread);
   refreshGroupThreadRef.current = refreshGroupThread;
+  // Streaming events update turns locally. A paid search can start or finish between turns,
+  // so re-read this role's stoppable work when its own native search first appears or ends.
+  const observedSearch = useRef<{ groupId: string; startedAt: string | null } | null>(null);
+  const searchStartedAt = workEstimate?.kind === "search" ? workEstimate.startedAt : null;
+  useEffect(() => {
+    if (!groupId) return;
+    const previous = observedSearch.current;
+    observedSearch.current = { groupId, startedAt: searchStartedAt };
+    if (previous?.groupId === groupId && previous.startedAt !== searchStartedAt)
+      void refreshGroupThreadRef.current(groupId).catch(() => undefined);
+  }, [groupId, searchStartedAt]);
   const loadOlderMessagesRef = useRef(loadOlderMessages);
   loadOlderMessagesRef.current = loadOlderMessages;
   const jumpToMessageRef = useRef(jumpToMessage);
