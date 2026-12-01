@@ -133,7 +133,7 @@ export function candidateMailIntakeFixture({
           : output?.content?.map((b) => b.text).join("\n");
       const read = JSON.parse(raw);
       const sent = read.receipts.find(
-        (r) => r.provider.originalEmailId === fresh.id && r.roleId === roleId,
+        (r) => r.provider?.originalEmailId === fresh.id && r.roleId === roleId,
       );
       assert.equal(sent?.approved, true);
       assert.equal(sent?.provider.status, "sent");

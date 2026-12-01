@@ -807,6 +807,11 @@ pg("one persisted editable mail approval (PostgreSQL)", () => {
         result: { dispatched: false, cardConfirmation: { closed: true, messageId: correction.id } },
       },
     });
+    const denied = await fixture(false, identity.botId, randomUUID());
+    await prisma.externalEffect.update({
+      where: { id: denied.effect.id },
+      data: { status: "denied" },
+    });
     const filter = { recipient: "CANDIDATE@example.test" };
     for (const scope of [
       { userId, spaceId },
@@ -816,7 +821,13 @@ pg("one persisted editable mail approval (PostgreSQL)", () => {
       expect(result.receipts.find((r) => r.effectId === withdrawn.effect.id)).toMatchObject({
         approved: null,
         closedByRecruiterMessageId: correction.id,
-        provider: { status: "not_dispatched" },
+        dispatched: false,
+        provider: null,
+      });
+      expect(result.receipts.find((r) => r.effectId === denied.effect.id)).toMatchObject({
+        replyStatus: "discarded",
+        dispatched: false,
+        provider: null,
       });
       expect(result.receipts.find((r) => r.effectId === f.effect.id)).toMatchObject({
         approved: true,

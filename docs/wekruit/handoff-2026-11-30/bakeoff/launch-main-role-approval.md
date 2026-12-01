@@ -26,3 +26,19 @@
 | 附件 | 收到的唯一附件与 Analytics 岗位下载原件的 SHA-256 均为 `3f76c04f2009be8f649e0dd02983b08d595d63c6a38035b3f347ec17ded6b2a4`。Platform 的独立原件为 `4969ce433eedbfe818233e8c1782b5bffadb7b48ebce71f11bdecde968042629`。 |
 
 本轮使用真实产品前端、认证 API 和本机 PostgreSQL。夹具建立两个等待中的运行，正式 SDK 工具生成原卡并在人工批准后恢复；选岗和工具调度由测试代码驱动，邮件通过环回模拟 Gmail 服务投递。自然语言模型自主选岗、跨岗聊天改稿、互联网邮箱到达和候选人已读留待各自验收。[可重跑入口](../../../../infra/acceptance/product-main-role-mail-cards.mjs) · [浏览器与原卡记录](/private/tmp/rakazo-m1-original-cards.9zPCcMbi/frozen/evidence.json) · [独立数据库核对](/private/tmp/rakazo-m1-original-cards.9zPCcMbi/frozen/independent-db.json) · [独立 MIME 核对](/private/tmp/rakazo-m1-original-cards.9zPCcMbi/frozen/independent-mime.json)
+
+## 12 月 1 日双岗位同时交接、重启和回执
+
+两位模拟候选人分别来信。招聘者在 Kruit 主聊连续发送 Platform Engineer 和 Analytics Engineer 的要求，两次输入之间没有等待岗位回复。第一次失败回放发现，后一岗位收到了正确的交接标题和前一岗位的招聘者原文。修正后，主聊按招聘者消息 ID 选择本次转交的原文。独立 SDK 复验还确认，真正追加给同一任务的补充说明仍在原运行中消费。
+
+另一项误报来自发送状态读回。岗位的本地审批被拒时，旧返回值把“已丢弃”放在供应商状态内。现在本地决定与供应商发送记录各自有明确字段，只有可验证的发信记录会填入供应商结果。数据库集成测试覆盖被拒绝、被替代和已发三种情况。
+
+| 招聘者看到的结果 | 同轮独立核对 |
+|---|---|
+| 两个岗位各收到自己的要求 | 两条来自 Kruit 的原生 SDK 消息分别为 `c0964557-1208-466c-bbcb-335896d055c1` 和 `a09b983a-4da6-42a3-8e90-65b979e1d362`。全部可信帧中均无另一岗位的招聘者原文。候选来信也能独立唤醒岗位。 |
+| 两张不同的原卡经重启仍可操作 | worker 从 158 换为 238 后，原岗位、消息、运行、工具调用、审批 ID 和卡面字段完整匹配。此时模拟邮件服务无出站信。 |
+| Riley 的改稿只发送一次 | 招聘者在原岗位粘贴只问电话号码、署名 Morgan Reed 的全文。修订卡逐字匹配。两次同时批准产生一个完成效果 `cmx4wgrd100086mfqrj6tugn3`，对应唯一出站回执 `f10ecf35-b0c6-43c3-9a02-9c0297d995d0`。地址、主题、正文和原线程全部匹配。 |
+| Alex 拒绝后没有发送 | 原审批 `cmx4wfukp00084efql5xn3zax` 被拒绝。Riley 原卡失效，Alex 原卡已作答，双方都不能再操作旧卡。最终两个岗位均无待批草稿。 |
+| 主聊能复述实际结果 | 按招聘者状态查询 ID 在公开聊天中读回对应回答，列出 Riley 已发送的改稿及两封未发旧稿，区分供应商接受发送与收件人确认送达。独立评审通过。主聊仍花了一句解释最初的简历要求。 |
+
+本轮使用私有 Modal 新数据库、两个岗位、正常 API、实际 worker、Sonnet 5.5 和合成邮件服务。发信试验确认到模拟服务接受出站为止。产品源码及测试包指纹为 `e6c87d0fe0bc9d3d395b14050f4e9e0adc9b60db7ebb9d11bac4a2f0a994a290`。测试含 19 个已核实的 Sonnet 响应，产品模型 $0.792973，独立招募方、候选人及评审 $0.024946。[卡片和按件邮件回执](/private/tmp/rakazo-continuity-b99d.ZulK8Ckz/cards-r5/card-audit.json)

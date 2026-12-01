@@ -626,13 +626,24 @@ export async function recruitingReplyReceipts(
           subject: draft.subject,
           body: approvedRequest.body,
         },
-        provider: {
-          status: object(row.result)?.dispatched === false ? "not_dispatched" : result.status,
-          sentAt: result.sentAt,
-          body: result.status === "sent" ? result.body : undefined,
-          threadId: draft.inReplyTo.threadId,
-          originalEmailId: draft.inReplyTo.emailId,
-        },
+        replyStatus: result.status,
+        dispatched:
+          result.status === "sent"
+            ? true
+            : row.status === "denied" || object(row.result)?.dispatched === false
+              ? false
+              : null,
+        replyTo: { threadId: draft.inReplyTo.threadId, originalEmailId: draft.inReplyTo.emailId },
+        provider:
+          result.status === "sent"
+            ? {
+                status: result.status,
+                sentAt: result.sentAt,
+                body: result.body,
+                threadId: draft.inReplyTo.threadId,
+                originalEmailId: draft.inReplyTo.emailId,
+              }
+            : null,
       },
     ];
   });

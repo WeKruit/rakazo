@@ -126,6 +126,8 @@ type Run = {
   apiFailure?: string;
   input?: Input;
   source?: Source;
+  recruiterSources?: Map<string, Source>;
+  handoffSources?: Map<string, Source>;
   answer?: ClaudeCardAnswer;
 };
 function roleMailInputId(input: Input | undefined) {
@@ -445,7 +447,8 @@ export async function driveClaudeRecruitingSession(
     const endpoint = peer;
     if (!savedNativeSession) await setValue("nativeSessionId", peer.nativeSessionId);
     const savedCard = (await getValue("deferred")) as ClaudeCardCheckpoint | null;
-    const deferred = hasTranscript ? await currentClaudeCard(db, key, savedCard) : savedCard;
+    const deferred =
+      hasTranscript || savedNativeSession ? await currentClaudeCard(db, key, savedCard) : savedCard;
     if (deferred && deferred !== savedCard) await setValue("deferred", deferred);
     const roleAgent = endpoint.recruiting && endpoint.title !== "kruit";
     const activeMailInput = () =>
@@ -584,6 +587,32 @@ export async function driveClaudeRecruitingSession(
       (i) => i !== parkedOriginal && (deferred ? humanForCard(i) : i.kind !== "stop"),
     );
     const parked = Boolean(deferred && !first);
+    let outcomeInputId: string | undefined;
+    async function submitCardOutcome(decision: Input, toolCallId: string, answer: ClaudeCardAnswer) {
+      const resolution = withdrawn
+        ? { unavailable: withdrawn.reason }
+        : answer.effectId && answer.approved
+          ? await runApprovedCall(
+              { prisma: db, services: deps.runner.services, config, signal: allSignals },
+              decision.id,
+              decision,
+              answer.effectId,
+            )
+          : { text: answer.text, result: answer.result, approved: answer.approved };
+      queue.push(
+        claudeUserInput(decision, endpoint.nativeSessionId, [
+          {
+            type: "text",
+            text: JSON.stringify({
+              resolvedCard: { toolCallId, outcome: resolution },
+            }),
+          },
+        ]),
+      );
+      humanDecisionSent = true;
+      outcomeInputId = decision.id;
+      wake?.();
+    }
     if (first && deferred) {
       resumeInput = first;
       const answer: ClaudeCardAnswer =
@@ -709,31 +738,8 @@ export async function driveClaudeRecruitingSession(
           messageId: first.messageId,
           effectIds: [deferred.effectId],
         });
-      if (deferred.interruptedBeforeDeferral) {
-        // The SDK never suspended this call. Use the same exact approved request dispatcher
-        // as native resume and give the restored conversation its actual product outcome.
-        const resolution = withdrawn
-          ? { unavailable: withdrawn.reason }
-          : answer.effectId && answer.approved
-            ? await runApprovedCall(
-                { prisma: db, services: deps.runner.services, config, signal: allSignals },
-                first.id,
-                first,
-                answer.effectId,
-              )
-            : { text: answer.text, result: answer.result, approved: answer.approved };
-        queue.push(
-          claudeUserInput(first, endpoint.nativeSessionId, [
-            {
-              type: "text",
-              text: JSON.stringify({
-                resolvedCard: { toolCallId: deferred.id, outcome: resolution },
-              }),
-            },
-          ]),
-        );
-        humanDecisionSent = true;
-      }
+      if (deferred.interruptedBeforeDeferral)
+        await submitCardOutcome(first, deferred.id, answer);
     }
     const effective = async (): Promise<ClaudeToolRun> => {
       // SDK hooks execute concurrently with user/peer stream consumption. A published
@@ -836,19 +842,36 @@ export async function driveClaudeRecruitingSession(
           projection.endTool(current.id, name, id, result, isError),
       };
     };
+    // A native query can consume several recruiter messages in one model turn. The address
+    // identifies the destination, while the authenticated message ID identifies its original.
+    const handoffSource = (messageId?: string) => {
+      if (messageId)
+        return (
+          run?.recruiterSources?.get(messageId) ??
+          (run?.source?.messageId === messageId ? run.source : undefined)
+        );
+      return (run?.recruiterSources?.size ?? 0) > 1 ? undefined : run?.source;
+    };
     const tools = createClaudeToolServer(
       config,
       db,
       lease.fence,
       effective,
       endpoint,
-      () => run?.source,
+      handoffSource,
       withdrawn,
+      (runId, address, original) => {
+        if (!run || run.id !== runId) throw new Error("The originating recruiter turn has ended.");
+        (run.handoffSources ??= new Map()).set(address, original);
+      },
     );
     toolEndpoint = await listenClaudeTools(tools.server);
     skillsDir = await mkdtemp(join(peer.cwd, "skills-"));
     const skillNames = await writeClaudeSkills(skillsDir, config.skills);
     const loadedSkills = JSON.stringify(config.skills);
+    const personalSkills = config.skills.flatMap((skill, index) =>
+      skill.source === "user" ? [{ skill: skillNames[index], revision: skill.revision }] : [],
+    );
     const add = async (i: Input, skip: ReadonlySet<string>) => {
       if (i.id === resumeInput?.id || submitted.has(i.id)) return;
       if (
@@ -947,6 +970,16 @@ export async function driveClaudeRecruitingSession(
         seen: typeof seen === "number" ? seen : null,
         skip,
       });
+      const recruiterMessageId =
+        endpoint.title === "kruit" && i.trigger === "user" && !i.payload.internal && i.messageId
+          ? i.messageId
+          : undefined;
+      if (recruiterMessageId) {
+        const sources = (run!.recruiterSources ??= new Map());
+        if (run!.source) sources.set(run!.source.messageId, run!.source);
+        const admitted = await source(i);
+        if (admitted) sources.set(admitted.messageId, admitted);
+      }
       const human = inputMessage(i);
       const facts = await config.runFacts([human], allSignals, async () => false);
       const prior = [...caught.messages, ...facts].flatMap((m) =>
@@ -971,12 +1004,20 @@ export async function driveClaudeRecruitingSession(
         );
       }
       const context =
-        prior.length || legacyAnswer
+        prior.length || legacyAnswer || personalSkills.length || recruiterMessageId
           ? [
               {
                 type: "text" as const,
                 text: JSON.stringify({
                   conversationContext: prior,
+                  recruiterMessageId,
+                  ...(personalSkills.length
+                    ? {
+                        currentPersonalSkills: personalSkills,
+                        skillUse:
+                          "Read the current skill before applying a personal procedure. Earlier answers may use a superseded version.",
+                      }
+                    : {}),
                   resolvedCard: legacyAnswer,
                 }),
               },
@@ -1318,12 +1359,21 @@ export async function driveClaudeRecruitingSession(
                         : reservation && "reason" in reservation
                           ? reservation.reason
                           : undefined;
-                  const ok = online && !reason;
+                  const prepared = target && intendedRun?.handoffSources?.get(target);
+                  const original = prepared || handoffSource();
+                  const sourceError =
+                    endpoint.title === "kruit" &&
+                    !original &&
+                    (intendedRun?.recruiterSources?.size ?? 0) > 1
+                      ? "Several recruiter messages are active. Use open_recruiting_chat with this address and the recruiterMessageId of the request you intend to forward, then send it."
+                      : undefined;
+                  const ok = online && !reason && !sourceError;
                   if (ok && reservation && !("reason" in reservation))
                     await saveReturn(reservation);
                   const text = ok
-                    ? await endpoint.sourceFor(target!, raw.message!, intendedRun?.source)
+                    ? await endpoint.sourceFor(target!, raw.message!, original)
                     : raw.message;
+                  if (ok && target) intendedRun?.handoffSources?.delete(target);
                   return {
                     hookSpecificOutput: {
                       hookEventName: "PreToolUse",
@@ -1335,6 +1385,7 @@ export async function driveClaudeRecruitingSession(
                         : {
                             permissionDecisionReason:
                               reason ??
+                              sourceError ??
                               "This recipient is unavailable or outside your assigned conversations.",
                           }),
                     },
@@ -1423,6 +1474,8 @@ export async function driveClaudeRecruitingSession(
           const text = m.message.content
             .flatMap((b) => (b.type === "text" ? [b.text] : []))
             .join("");
+          if (resumeInput?.kind === "cardAnswer" && run.answer?.approved && !humanDecisionSent)
+            continue;
           if (text.trim()) {
             lastAnswer = { uuid: m.uuid, text };
             if (!activeMailInput()) {
@@ -1518,6 +1571,18 @@ export async function driveClaudeRecruitingSession(
             pending.map((i) => i.payload.nativePeer!.prompt),
           );
           incoming.push(...pending.filter((i) => folded.includes(i.payload.nativePeer!.prompt)));
+        }
+        // Some SDK restores finish without replaying the paused tool. Settle the
+        // recruiter's exact approved effect and let the SDK consume its real outcome.
+        if (!held && !error && deferred && resumeInput?.kind === "cardAnswer" &&
+          run.answer?.approved && run.answer.effectId === deferred.effectId && !humanDecisionSent) {
+          await submitCardOutcome(resumeInput, deferred.id, run.answer);
+          settling = false;
+          continue;
+        }
+        if (outcomeInputId && !held && !error && !consumed.includes(outcomeInputId)) {
+          settling = false;
+          continue;
         }
         const mailInputId = activeMailInput();
         const waitingForHumanEcho =
@@ -1623,7 +1688,7 @@ export async function driveClaudeRecruitingSession(
           settling = false;
           continue;
         }
-        const checkpointReceipt = mailInputId || deferred?.interruptedBeforeDeferral;
+        const checkpointReceipt = mailInputId || outcomeInputId || deferred?.interruptedBeforeDeferral;
         if (!held && deferred && resumeInput && !checkpointReceipt)
           await setValue("deferred", null);
         const acknowledgements = consumed.flatMap((uuid) =>
@@ -1651,6 +1716,7 @@ export async function driveClaudeRecruitingSession(
         if (settledReturn && settledReturn === owed) owed = null;
         for (const i of acknowledgements) await mark(i, id);
         resumeInput = undefined;
+        outcomeInputId = undefined;
         if (held || error) {
           close();
           break;

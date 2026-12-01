@@ -199,3 +199,11 @@ flowchart TD
 **审阅时的实际起点。** 真实隔离收件已验证 PDF、Word、TXT 从账号 Inbox 下载并与原字节一致，同名 PDF 两版各自可取。已有主聊答原岗卡、向原专员追加资料、批量首邀、单封原线程回复、内部客户邮箱收到提交、面前私信、面后暂缓和日历改约的分项证据。当前缺的是岗位邮箱一次批准三条原线程且部分成功后恢复、Drive 授权变化与客户目录回写、当前搜索实际调用专用语言 Worker、个人谈判整链、跨岗纠正与撤回后的真实模型行为，以及自主技能从发现到回退。源码还显示主聊追加预算的工具说明与主聊可调用目录不一致，设计统一到岗位提案、主聊传同一决定。外部 CRM 需要在真实绑定的隔离目标验一次。当前轮尚未完成这些产品验收。[场景清单](state-machine-user-scenarios.md) · [候选人往来](launch-candidate-correspondence.md) · [发布验收](launch-acceptance.md) · [主聊工具范围](../../../../packages/core/src/recruiting-defaults.ts) · [现有预算来源校验](../../../../packages/db/src/recruiting-budget-grant.ts)
 
 **已确定的产品决定。** 每个用户管理自己的偏好和个人 skill，决定适用的本人岗位。agent 可代理查找、起草和保存，按用户的明确意愿启用。已有技能能按一条偏好完成时只保存该偏好。产品默认技能由 WeKruit 维护，引入第三方能力须能追溯到有人维护的版本。
+
+## 12 月 1 日普通招聘者的真实技能和签名复验
+
+同一位普通招聘者只把个人汇总格式发布给 Platform Engineer。独立模拟招聘者给 Platform Engineer 和 Analytics Engineer 发了相同的自然语言请求。请求没有说技能名称、标题或格式。首次实测，目标岗位采用了个人标题，另一岗位没有采用。招聘者把标题从 `Cedar Review Notebook` 改成 `Copper Review Notebook`，替换 worker 后，目标岗位在原聊天里重复使用了旧标题。数据库中的技能版本和岗位授权均已更新。
+
+修正后，SDK 在每次适用的岗位输入中收到当前个人技能标识和版本。再次用同样的问题测试，选中岗位首次用了 Cedar，未选岗位两种私有标题均未出现。worker 从 160 换成 206 后，选中岗位读了新版并用了 Copper。三次运行均正常结束。独立评审认可范围和版本结果，也指出修订后的回答先提了一句内部版本。该场景覆盖普通用户自己发布、模型自主发现与应用、编辑及重启后的再次调用。模型主动提议新建可复用技能仍待验证。 同次本地 Chromium、真实 SDK 和独立 PostgreSQL 回归通过 16 项，另覆盖第二位普通用户隔离、停用时的已排队定时任务、恢复旧版、删除及从岗位聊天发布。[16 项范围检查](/private/tmp/rakazo-continuity-b99d.ZulK8Ckz/scope-regression/report.json)[私有测试记录](/private/tmp/rakazo-continuity-b99d.ZulK8Ckz/skills-r4/card-audit.json)
+
+另一位合成招聘者从 Chromium 的 Kruit 主聊用中文要求候选人邮件统一英文、署名 Sam Rivera。原生记忆工具写入账户偏好文件，后续 SDK 输入读到了该文件的第 1 版。招聘者又开了一个 Senior Data Engineer 岗位。新岗位能准确回答署名、生成英文面试后跟进模板，并在收到英语要求后用英文缩短模板。三名独立评审判定五项招聘者目标全部完成，综合 5/10。主要扣分包括重复追问已给出的混合办公条件、中文会话中出现英文过程说明、模板包含需要手工替换的自定义变量，以及招聘者明确要求以后回英文后又被询问是否保存。全程没有向外部地址发信。[记忆写入和读回](/private/tmp/rakazo-continuity-b99d.ZulK8Ckz/memory-r3/verified-memory-frames.json)

@@ -127,8 +127,15 @@ export function createClaudeToolServer(
   fence: number,
   active: () => Promise<ClaudeToolRun>,
   peer: Awaited<ReturnType<typeof openClaudePeer>>,
-  source: () => { messageId: string; originalRequestId?: string | null } | undefined,
+  source: (
+    messageId?: string,
+  ) => { messageId: string; originalRequestId?: string | null } | undefined,
   withdrawn?: { id: string; name: string; reason: string },
+  bindSource?: (
+    runId: string,
+    address: string,
+    source: { messageId: string; originalRequestId?: string | null },
+  ) => void,
 ) {
   const server = createSdkMcpServer({ name: "recruiting", alwaysLoad: true });
   server.instance.server.registerCapabilities({ tools: {} });
@@ -184,7 +191,18 @@ export function createClaudeToolServer(
               _meta: { "anthropic/alwaysLoad": true },
               inputSchema: {
                 type: "object" as const,
-                properties: { address: { type: "string" } },
+                properties: {
+                  address: { type: "string" },
+                  ...(peer.title === "kruit"
+                    ? {
+                        recruiterMessageId: {
+                          type: "string",
+                          description:
+                            "The original request to forward to this address. Select its recruiterMessageId from the conversation when multiple requests are active.",
+                        },
+                      }
+                    : {}),
+                },
                 required: ["address"],
               },
             },
@@ -210,7 +228,14 @@ export function createClaudeToolServer(
                 "Create a new recruiting role for the recruiter and return its native address. Use when the recruiter asks for a new role.",
               inputSchema: {
                 type: "object" as const,
-                properties: { title: { type: "string" } },
+                properties: {
+                  title: { type: "string" },
+                  recruiterMessageId: {
+                    type: "string",
+                    description:
+                      "The recruiter message requesting this role when multiple requests are active.",
+                  },
+                },
                 required: ["title"],
               },
             },
@@ -350,7 +375,7 @@ export function createClaudeToolServer(
       return decision("allow");
     }
     if ((name === "new_role" || name === "restore_role") && peer.title === "kruit") {
-      if (!source())
+      if (!source((tool_input as { recruiterMessageId?: string }).recruiterMessageId))
         return decision("deny", "This role operation needs the original recruiter request.");
       permitted.set(id, {
         name,
@@ -472,6 +497,13 @@ export function createClaudeToolServer(
       const to = item.args.address;
       if (typeof to !== "string" || !(await peer.prepareSend(to, item.run.signal)))
         throw new Error("The chosen recruiting conversation is unavailable.");
+      if (peer.title === "kruit" && item.args.recruiterMessageId !== undefined) {
+        if (typeof item.args.recruiterMessageId !== "string")
+          throw new Error("Invalid recruiterMessageId.");
+        const original = source(item.args.recruiterMessageId);
+        if (!original) throw new Error("Choose the recruiterMessageId of a request in this turn.");
+        bindSource?.(item.run.id, to, original);
+      }
       return {
         content: [
           {
@@ -497,10 +529,13 @@ export function createClaudeToolServer(
       return { content: [{ type: "text", text: JSON.stringify(role) }] };
     }
     if (item.name === "new_role") {
-      const req = source();
+      const req = source(
+        typeof item.args.recruiterMessageId === "string" ? item.args.recruiterMessageId : undefined,
+      );
       if (!req || typeof item.args.title !== "string")
         throw new Error("A role needs its title and original request.");
       const role = await peer.openRole(item.args.title, req, item.run.showRole);
+      bindSource?.(item.run.id, role.address, req);
       const ready = await peer.prepareSend(role.address, item.run.signal);
       return {
         content: [{ type: "text", text: JSON.stringify({ ...role, ready }) }],
