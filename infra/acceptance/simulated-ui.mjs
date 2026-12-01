@@ -229,7 +229,7 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
             const label = (node.getAttribute("aria-label") || node.getAttribute("placeholder") || "").trim();
             if (!label || label.length > 80) return [];
             // innerText omits the live value a person sees in an editable message form.
-            const visibleDraft = node.matches("textarea") && node.closest("[data-message-id] form, [data-testid=mail-reply-card]") &&
+            const visibleDraft = node.matches("textarea") && node.closest("[data-message-id] form, [data-testid=mail-reply-card], [data-testid=space-memory-documents]") &&
               !node.closest("[data-testid=secret-ask-card]") && node.value;
             return [visibleDraft ? `${label}: ${node.value}` : label];
           }),
@@ -456,6 +456,7 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
         text: visibleText.length > limit ? `${visibleText.slice(0, limit)}\n…` : visibleText,
         buttons: await buttons(panel),
         fields: await fields(panel),
+        chatComposerVisible: await (panel ?? page).getByTestId("composer-bar").last().isVisible(),
         ...(openedLink ? { openedLink } : {}),
         ...(loadMs === null ? {} : { loadSeconds: Math.round(loadMs / 100) / 10 }),
         ...(calls?.length ? { calls } : {}),

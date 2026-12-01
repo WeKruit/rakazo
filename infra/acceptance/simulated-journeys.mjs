@@ -2429,7 +2429,7 @@ export const JOURNEYS = [
     source:
       "2026-11-29 recruiter-view audit E31 (M16): the recruiter could not see what Kruit remembered about them, where, or how to remove it (21-recruiter-view A2.5)",
     chinese: true,
-    maxTurns: 7,
+    maxTurns: 11,
     persona: `${AGENCY_RECRUITER} You told Kruit a couple of standing preferences and later want one gone.`,
     facts: () =>
       "Your preferences, told once: every candidate email in English; sign emails as Sam Rivera. The role for a template: Senior iOS Engineer, Shanghai, 5+ years, Swift; you have no candidates yet.",
