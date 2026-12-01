@@ -6501,3 +6501,7 @@ msgstr "채용 담당자가 제공함 · 연락 완료"
 #: src/pages/recruiting/CandidateMailMaterials.tsx
 msgid "Removed from Files"
 msgstr "파일에서 삭제됨"
+
+#: src/components/AskCard.tsx
+msgid "Send approved. Delivery is confirmed separately."
+msgstr "발송이 승인되었습니다. 전달 여부는 별도로 확인됩니다."

@@ -6501,3 +6501,7 @@ msgstr "Vom Recruiting angegeben · kontaktiert"
 #: src/pages/recruiting/CandidateMailMaterials.tsx
 msgid "Removed from Files"
 msgstr "Aus Dateien entfernt"
+
+#: src/components/AskCard.tsx
+msgid "Send approved. Delivery is confirmed separately."
+msgstr "Versand genehmigt. Die Zustellung wird separat bestätigt."

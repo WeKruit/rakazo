@@ -6501,3 +6501,7 @@ msgstr "Добавлен рекрутером · контакт установл
 #: src/pages/recruiting/CandidateMailMaterials.tsx
 msgid "Removed from Files"
 msgstr "Удалено из файлов"
+
+#: src/components/AskCard.tsx
+msgid "Send approved. Delivery is confirmed separately."
+msgstr "Отправка одобрена. Доставка будет подтверждена отдельно."
