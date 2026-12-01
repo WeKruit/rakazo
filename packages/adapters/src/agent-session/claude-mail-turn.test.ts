@@ -12,6 +12,8 @@ const native = vi.hoisted(() => ({
   receipt: vi.fn(
     async (..._args: unknown[]): Promise<{ cardMessageId: string; text: string } | null> => null,
   ),
+  approvalMailbox: vi.fn(),
+  capturedInput: vi.fn(),
   beforeFinish: vi.fn(),
   post: vi.fn(),
   unresolved: vi.fn(),
@@ -26,6 +28,10 @@ vi.mock("@rakazo/db", async (load) => ({
   markSessionInputDelivered: native.delivered,
   recordTypedCardAnswers: vi.fn(async () => null),
 }));
+vi.mock("./role-mail-evidence.js", async (load) => ({
+  ...(await load<typeof import("./role-mail-evidence.js")>()),
+  readRoleMailEvidence: native.approvalMailbox,
+}));
 vi.mock("../recruiter-language.js", () => ({ recruiterScreenLanguage: async () => "zh" }));
 vi.mock("../candidate-mail-disposition.js", () => ({
   roleMailDispositionProgress: native.unresolved,
@@ -39,7 +45,7 @@ vi.mock("./session-load.js", () => ({
     skills: [],
     currentSkills: async () => [],
     runFacts: async () => [],
-    toolSet: { tools: [{ name: "ask_user" }, { name: "mail__reply_to_email" }] },
+    toolSet: { tools: [{ name: "ask_user" }, { name: "mail__reply_to_email" }, { name: "recruiting_scheduling" }] },
   }),
 }));
 vi.mock("./room-catchup.js", () => ({
@@ -118,7 +124,7 @@ function worker(rows: { id: string }[], scenario: Scenario, state = new Map<stri
   native.delivered.mockImplementation(async (_db, _lease, id: string) => received.add(id));
   const db = {
     $queryRaw: async () => (state.has("waitingCard") ? [state.get("waitingCard")] : []),
-    externalEffect: { findFirst: async () => null },
+    externalEffect: { findFirst: async () => state.get("approvedEffect") ?? null },
     botMcpServer: { findMany: async () => [] },
     sessionEntry: {
       findFirst: async () => (state.has("waitingCard") ? { id: "transcript" } : null),
@@ -158,7 +164,11 @@ function worker(rows: { id: string }[], scenario: Scenario, state = new Map<stri
         stop_hook_active: false,
         ...fields,
       });
-    const stream = scenario(stop, async () => (await prompt.next()).value.uuid);
+    const stream = scenario(stop, async () => {
+      const item = (await prompt.next()).value;
+      native.capturedInput(item);
+      return item.uuid;
+    });
     return {
       [Symbol.asyncIterator]: () => stream[Symbol.asyncIterator](),
       initializationResult: vi.fn(),
@@ -581,6 +591,24 @@ it("completes the approved action when native resume returns without replaying t
   }, state);
   expect(native.delivered.mock.calls.map((call) => call[2])).toContain(answer.id);
   expect(native.post.mock.calls).toEqual([[answer.id, "Ethan's original was sent.", "final"]]);
+});
+
+it("restores fresh role inbox facts alongside a calendar approval receipt", async () => {
+  const original = { id: "calendar-call", effectId: "calendar-effect", runId: "planning",
+    name: "mcp__recruiting__recruiting_scheduling", cursor: "pause", assistantCursor: "call" };
+  const answer = { id: "approve-event", kind: "cardAnswer", trigger: "user",
+    payload: { approved: true, toolCallId: original.id, effectId: original.effectId } };
+  native.approvalMailbox.mockResolvedValue({ scope: "stored role inbox", asOf: "2026-12-01T21:14:23Z",
+    receivedMessagesInViewBySender: { "leo@example.test": 3 } });
+  native.dispatch.mockResolvedValue({ content: [{ type: "text", text: "Calendar event booked" }] });
+  await worker([answer], async function* (_stop, next) {
+    yield success("native-resume");
+    yield success(await next());
+  }, new Map<string, unknown>([["waitingCard", original], ["approvedEffect", { result: {} }]]));
+  expect(native.approvalMailbox).toHaveBeenCalledWith(expect.anything(), key, { includeText: false });
+  const visible = JSON.stringify(native.capturedInput.mock.calls);
+  expect(visible).toContain("leo@example.test");
+  expect(visible).toContain("Calendar event booked");
 });
 
 it("inherits mail provenance only from the exact checkpoint that the recovered run continued", async () => {

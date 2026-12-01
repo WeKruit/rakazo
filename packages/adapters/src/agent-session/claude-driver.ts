@@ -38,7 +38,7 @@ import { isRequestedMailReplyEdit } from "../mail-reply-edit.js";
 import { closeUnusedCardConfirmations, offerCardConfirmation } from "../send-confirmation.js";
 import { questionBesideClaudeApproval } from "./claude-approval-question.js";
 import { confirmedReplyNotice } from "./reply-notice.js";
-import { readRoleReplyApprovalEvidence } from "./role-mail-evidence.js";
+import { readRoleMailEvidence, readRoleReplyApprovalEvidence } from "./role-mail-evidence.js";
 import { type ClaudeCardCheckpoint, currentClaudeCard } from "./claude-card-checkpoint.js";
 import {
   foldedSupervisorPrompts,
@@ -861,6 +861,13 @@ export async function driveClaudeRecruitingSession(
             recruiterHistory: { unavailable: true },
           }));
           if (evidence) Object.assign(answer, evidence);
+        } else if (roleAgent && row) {
+          // A native approval resumes past runFacts. Incoming mail can arrive while the card is open.
+          const inbox = await readRoleMailEvidence(db, key, { includeText: false }).catch(() => null);
+          answer.roleInbox = {
+            ...(inbox ?? { unavailable: true }),
+            purpose: "Report the approved action and address the recruiter's question. Give updates on other people only when requested and supported by current correspondence.",
+          };
         }
         if (draft)
           answer.approvedDraft = {
