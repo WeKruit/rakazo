@@ -1,5 +1,8 @@
 # Lessons
 
+- Verify the native message receipt when a router opens a staffed role. The new role, its saved brief, and a ready SDK peer all precede delivery of the recruiting assignment.
+- Give a simulated recruiter separate labeled fields for independently answerable decisions. Preserve an unanswered field and never manufacture an answer for another candidate.
+
 - A failed read of the current recipients cannot establish that an approved email changed. Interrupt the connector immediately after approval, restore it, and verify exactly one provider submission under the original approval. Repeat with the draft edited during the outage and verify zero sends.
 
 - Open a candidate reply card while its SDK tool is still running and try the actual Send control. The role's pending card and its intended effect already accept an approval at that point. Verify the resulting provider receipt on the original thread.
