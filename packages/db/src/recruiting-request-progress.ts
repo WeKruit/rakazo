@@ -5,7 +5,6 @@ import {
 } from "@rakazo/contracts";
 import type { PrismaClient } from "./client.js";
 import { Prisma } from "./client.js";
-import { RECRUITING_AGENT_RUN_WAIT_NONCE_PREFIX } from "./events.js";
 import { originalRecruiterMessageId } from "./messages.js";
 import {
   historicalExaEvidence,
@@ -15,6 +14,7 @@ import {
 import { recruiterDecision, resultsMark } from "./recruiting-search-quality.js";
 import {
   priorModelBlockSql,
+  RECRUITING_AGENT_RUN_WAIT_NONCE_PREFIX,
   RECRUITING_SEARCH_WAIT_MS,
   terminalDeliveryAttemptSql,
 } from "./recruiting-terminal-delivery.js";

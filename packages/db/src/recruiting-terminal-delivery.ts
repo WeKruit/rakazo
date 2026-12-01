@@ -1,5 +1,8 @@
 import { Prisma } from "./client.js";
 
+/** Run nonce of a background follow-up on a people search that outlived its turn. */
+export const RECRUITING_AGENT_RUN_WAIT_NONCE_PREFIX = "recruiting-agent-run-wait:";
+
 export const RECRUITING_SEARCH_WAIT_MS = 12 * 60 * 60_000;
 
 /** A native input is delivered to an operation before that operation necessarily succeeds.
@@ -103,4 +106,58 @@ export async function nextTerminalDeliveryKey(
     });
     if (recovered) return key + ":after:" + recovered.id;
   }
+}
+
+export type ObservedTerminalRequest = {
+  requestId: string | null;
+  creationKey: string;
+  recheck: boolean;
+};
+
+export async function canSaveTerminalResult(
+  tx: Prisma.TransactionClient,
+  role: { id: string; archivedAt: Date | null },
+  observed: ObservedTerminalRequest,
+): Promise<boolean> {
+  if (role.archivedAt) return false;
+  if (!observed.requestId) return true;
+  const current = await tx.recruitingSearchRequest.findFirst({
+    where: { roleId: role.id },
+    orderBy: { sourceSeq: "desc" },
+    select: { sourceMessageId: true, stoppedAt: true, activeSearchKey: true },
+  });
+  return (
+    current?.sourceMessageId === observed.requestId &&
+    !current.stoppedAt &&
+    (observed.recheck || current.activeSearchKey === observed.creationKey)
+  );
+}
+
+/** The public round message and its candidate keys establish delivery for this request. */
+export async function settlePublishedTerminal(
+  tx: Prisma.TransactionClient,
+  publication: {
+    roleId: string;
+    spaceId: string;
+    requestId: string;
+    threadId: string;
+    messageId: string;
+    effectId: string;
+    candidateKeys: string[];
+  },
+) {
+  await tx.$executeRaw`WITH received AS (
+    UPDATE external_effects e SET result=jsonb_set(e.result,'{recruitingCollectionEffectId}',e.result->'recruitingTerminalEffectId')
+    FROM recruiting_search_requests q
+    WHERE q."roleId"=${publication.roleId} AND q."sourceMessageId"=${publication.requestId} AND q."activeSearchKey"=e."idempotencyKey"
+      AND e."spaceId"=${publication.spaceId} AND e."recruitingExaSource" AND e.status='completed' AND e.result ? 'recruitingTerminalEffectId'
+      AND e.result#>>'{recruitingSearchBinding,roleId}'=q."roleId" AND e.result#>>'{recruitingSearchBinding,requestId}'=q."sourceMessageId"
+      AND e.result#>>'{recruitingSearchBinding,creationKey}'=q."activeSearchKey" AND e.result#>'{recruitingSearchBinding,candidateKeys}'='[]'::jsonb
+      AND EXISTS (SELECT 1 FROM messages m WHERE m.id=${publication.messageId} AND m."threadId"=${publication.threadId}
+        AND m."clientNonce"=${"recruiting-round-list:" + publication.effectId})
+      AND EXISTS (SELECT 1 FROM recruiting_candidate_occurrences o WHERE o."roleId"=q."roleId"
+        AND o."profileSourceEffectId"=e.result->>'recruitingTerminalEffectId' AND o."candidateKey"=ANY(${publication.candidateKeys}::text[]))
+    RETURNING e."idempotencyKey"
+  ) UPDATE recruiting_search_requests q SET "activeSearchKey"=NULL FROM received
+    WHERE q."roleId"=${publication.roleId} AND q."sourceMessageId"=${publication.requestId} AND q."activeSearchKey"=received."idempotencyKey"`;
 }

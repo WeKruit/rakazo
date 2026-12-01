@@ -54,8 +54,7 @@ import { withTransactionRetry } from "./transaction-retry.js";
 const EVENT_BATCH_SIZE = 200;
 /** Live-only events one follower may hold while its client is not reading. */
 export const MAX_PENDING_TRANSIENTS = 100;
-/** Run nonce of a background follow-up on a people search that outlived its turn. */
-export const RECRUITING_AGENT_RUN_WAIT_NONCE_PREFIX = "recruiting-agent-run-wait:";
+export { RECRUITING_AGENT_RUN_WAIT_NONCE_PREFIX } from "./recruiting-terminal-delivery.js";
 const PUSH_CATCH_UP_MS = 30_000;
 const POLL_ONLY_CATCH_UP_MS = 400;
 /** Without push, each sidebar wake re-lists the roster, so poll no faster than the old client did. */

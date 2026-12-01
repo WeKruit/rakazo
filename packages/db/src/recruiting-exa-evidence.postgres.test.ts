@@ -420,6 +420,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
     "prior refusal",
     "unpublished",
     "published directly",
+    "target filled",
   ] as const)(
     "recovers an unpresented terminal search after a %s model failure without another recruiter or provider POST",
     async (failure) => {
@@ -439,8 +440,9 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
           approvedAt: new Date(),
         },
       });
+      const target = failure === "target filled" ? 1 : 3;
       await prisma.$transaction((tx) =>
-        recruiting.setRoleSearchTarget(tx, scope, f.message, { asked: 3 }),
+        recruiting.setRoleSearchTarget(tx, scope, f.message, { asked: target }),
       );
       const providerId = "agent_run_terminal_" + crypto.randomUUID();
       const methods: string[] = [];
@@ -570,11 +572,17 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
         const expected = failure === "blocked" ? 1 : 2;
         expect(await wakes()).toHaveLength(expected);
         if (
-          ["recovered", "after collection", "unpublished", "published directly"].includes(failure)
+          [
+            "recovered",
+            "after collection",
+            "unpublished",
+            "published directly",
+            "target filled",
+          ].includes(failure)
         ) {
           expect(await roleRequestProgress(prisma, scope)).toMatchObject({
             counted: 0,
-            remaining: 3,
+            remaining: target,
             verifiedAwaitingPresentation: 1,
             searchDelivery: "pending",
           });
@@ -689,7 +697,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
           expect(progress).toMatchObject({
             requestId: f.message.id,
             counted: 1,
-            remaining: 2,
+            remaining: target - 1,
             verifiedAwaitingPresentation: 0,
           });
           expect(progress.searchDelivery).toBeUndefined();
@@ -699,12 +707,12 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
               where: { idempotencyKey: "work_estimate:" + providerId },
             }),
           ).toMatchObject({ status: "done" });
-          expect((await wakes()).map((w) => w.payload)).toContainEqual(
-            expect.objectContaining({
-              wakeKey: "recruiting-request:" + scope.roleId + ":" + f.message.id + ":round:2",
-            }),
+          const nextRound = (await wakes()).filter(
+            (w) =>
+              (w.payload as { wakeKey?: string }).wakeKey ===
+              "recruiting-request:" + scope.roleId + ":" + f.message.id + ":round:2",
           );
-
+          expect(nextRound).toHaveLength(target === 1 ? 0 : 1);
           expect(
             await prisma.message.count({
               where: {

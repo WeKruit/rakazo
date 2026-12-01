@@ -148,6 +148,11 @@ import {
   mergeRecruitingProfileFacts,
 } from "./recruiting-saved-profiles.js";
 import { readRecruiterVerdicts } from "./recruiting-search-quality.js";
+import {
+  canSaveTerminalResult,
+  type ObservedTerminalRequest,
+  settlePublishedTerminal,
+} from "./recruiting-terminal-delivery.js";
 import { findRoleCampaign, roleCampaignKey } from "./role-campaigns.js";
 import { IsolationError, scoped } from "./scope.js";
 
@@ -3592,7 +3597,7 @@ export async function saveRecruitingCandidatePeopleSearch(
   trusted: LiveRunRef & {
     effectId: string;
     effectRequest: unknown;
-    observedTerminal?: { requestId: string | null; creationKey: string; recheck: boolean };
+    observedTerminal?: ObservedTerminalRequest;
   },
   raw: PeopleSearchInput,
   captured: Parameters<typeof recruitingPeopleSearchReceipt>[1] & {
@@ -3631,25 +3636,11 @@ export async function saveRecruitingCandidatePeopleSearch(
     // whatever became of the run that asked (a stop, a lost lease), so the run's state is not read.
     if (saving.status !== "executing" || !thread.activeRecruitingRoleId) throw new IsolationError();
     const role = await requireRole(tx, actor, thread.activeRecruitingRoleId, true, thread);
-    if (trusted.observedTerminal) {
-      const { requestId, creationKey, recheck } = trusted.observedTerminal;
-      const current = requestId
-        ? await tx.recruitingSearchRequest.findFirst({
-            where: { roleId: role.id },
-            orderBy: { sourceSeq: "desc" },
-            select: { sourceMessageId: true, stoppedAt: true, activeSearchKey: true },
-          })
-        : null;
-      if (
-        role.archivedAt ||
-        (requestId &&
-          (!current ||
-            current.sourceMessageId !== requestId ||
-            current.stoppedAt ||
-            (!recheck && current.activeSearchKey !== creationKey)))
-      )
-        return null;
-    }
+    if (
+      trusted.observedTerminal &&
+      !(await canSaveTerminalResult(tx, role, trusted.observedTerminal))
+    )
+      return null;
     if (!role.currentRevisionId || role.revision !== input.expectedRoleRevision)
       throw new RecruitingConflictError();
     if (captured.rows.some((entry) => entry.binding && entry.binding.roleId !== role.id))
@@ -7584,31 +7575,22 @@ export async function saveRecruitingCalibrationRound(
       })),
     };
     if (input.requestId) {
-      // A session can present directly from the worker's saved Results. The published round
-      // has just committed its visible message in this transaction; only its original
-      // request and the native terminal receipt that supplied a listed person may settle.
-      await tx.$executeRaw`WITH received AS (
-        UPDATE external_effects e SET result=jsonb_set(e.result,'{recruitingCollectionEffectId}',e.result->'recruitingTerminalEffectId')
-        FROM recruiting_search_requests q
-        WHERE q."roleId"=${role.id} AND q."sourceMessageId"=${input.requestId} AND q."activeSearchKey"=e."idempotencyKey"
-          AND e."spaceId"=${actor.spaceId} AND e."recruitingExaSource" AND e.status='completed' AND e.result ? 'recruitingTerminalEffectId'
-          AND e.result#>>'{recruitingSearchBinding,roleId}'=q."roleId" AND e.result#>>'{recruitingSearchBinding,requestId}'=q."sourceMessageId"
-          AND e.result#>>'{recruitingSearchBinding,creationKey}'=q."activeSearchKey" AND e.result#>'{recruitingSearchBinding,candidateKeys}'='[]'::jsonb
-          AND EXISTS (SELECT 1 FROM messages m WHERE m.id=${result.shownToRecruiter.messageId} AND m."threadId"=${thread.id}
-            AND m."clientNonce"=${"recruiting-round-list:" + saving.id})
-          AND EXISTS (SELECT 1 FROM recruiting_candidate_occurrences o WHERE o."roleId"=q."roleId"
-            AND o."profileSourceEffectId"=e.result->>'recruitingTerminalEffectId' AND o."candidateKey"=ANY(${keys}::text[]))
-        RETURNING e."idempotencyKey"
-      ) UPDATE recruiting_search_requests q SET "activeSearchKey"=NULL FROM received
-        WHERE q."roleId"=${role.id} AND q."sourceMessageId"=${input.requestId} AND q."activeSearchKey"=received."idempotencyKey"`;
-    }
-    if (input.requestId)
+      await settlePublishedTerminal(tx, {
+        roleId: role.id,
+        spaceId: actor.spaceId,
+        requestId: input.requestId,
+        threadId: thread.id,
+        messageId: result.shownToRecruiter.messageId,
+        effectId: saving.id,
+        candidateKeys: keys,
+      });
       await continueRoleDiscovery(
         tx,
         { ...actor, roleId: role.id, threadId: thread.id, botId: run.botId },
         `round:${round.round}`,
         input.requestId,
       );
+    }
     const completed = await tx.externalEffect.updateMany({
       where: {
         id: saving.id,

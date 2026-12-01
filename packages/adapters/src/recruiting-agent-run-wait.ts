@@ -3,10 +3,12 @@ import { recruitingAgentRunWaitJob } from "@rakazo/adapter-kit";
 import type { RunTrigger } from "@rakazo/contracts";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
+  continueRoleDiscovery,
   nextTerminalDeliveryKey,
   Prisma,
   RECRUITING_AGENT_RUN_WAIT_NONCE_PREFIX,
   RECRUITING_SEARCH_WAIT_MS,
+  roleRequestFacts,
   submitConversationWakeOnce,
   uncollectedRecruitingSearches,
   wakeUnsubmittedRecruitingSearches,
@@ -274,6 +276,29 @@ export async function waitForRecruitingAgentRun(
     if (!wakeKey) {
       skipReason = "no eligible terminal redelivery";
       return null;
+    }
+    if (observed && discovery?.requestId) {
+      const role = { ...key, roleId: discovery.roleId };
+      const facts = (await roleRequestFacts(tx, role, [role.roleId])).get(role.roleId);
+      if (
+        !facts ||
+        facts.progress.requestId !== discovery.requestId ||
+        facts.progress.stopped ||
+        (!facts.progress.remaining && !facts.needsNewCalibrationSample)
+      ) {
+        skipReason = "request stopped, replaced or fulfilled";
+        return null;
+      }
+      if (!facts.progress.searchDelivery && !facts.progress.activeSearchRunId) {
+        // The source is collected and has no publishable people. The open request can continue
+        // through its ordinary discovery gate, including its calibration and budget checks.
+        return continueRoleDiscovery(
+          tx,
+          role,
+          "collected:" + discovery.creationKey,
+          discovery.requestId,
+        );
+      }
     }
     const submitted = await submitConversationWakeOnce(tx, key, {
       kind: "followUp",

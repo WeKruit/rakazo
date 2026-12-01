@@ -9,7 +9,6 @@ import { exaAssessments } from "@rakazo/core";
 import { mcpObject } from "@rakazo/core/node/approval-effect-key";
 import type { PrismaClient } from "./client.js";
 import { Prisma } from "./client.js";
-import { RECRUITING_AGENT_RUN_WAIT_NONCE_PREFIX } from "./events.js";
 import {
   continueRoleDiscovery,
   RecruitingSearchProviderRefusal,
@@ -21,7 +20,10 @@ import {
   type RecruitingSearchBudget,
   reserveRecruitingSearchBudget,
 } from "./recruiting-search-budget.js";
-import { terminalDeliveryAttemptSql } from "./recruiting-terminal-delivery.js";
+import {
+  RECRUITING_AGENT_RUN_WAIT_NONCE_PREFIX,
+  terminalDeliveryAttemptSql,
+} from "./recruiting-terminal-delivery.js";
 
 /**
  * The judge's verdicts on a person live once, in `recruiting_assessments`: one row per person per
