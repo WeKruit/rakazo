@@ -24,16 +24,16 @@ import { openCandidateMaterialProfile } from "./fixtures/candidate-material-prof
 import { openMailBrowserOrigin } from "./fixtures/mail-approval-browser.mjs";
 
 import {
-  languageRequirement,
   languageTerminal,
   observeSpokenLanguage,
+  spokenLanguageScenario,
 } from "./fixtures/spoken-language-results.mjs";
 
 const { chromium, expect } = createRequire(
   new URL("../../packages/testkit/package.json", import.meta.url),
 )("@playwright/test");
 // With NODE_ENV=test, a freshly migrated m7_browsertabs_<digits> DB on 127.0.0.1:54887 and the built web app:
-// node --import tsx infra/acceptance/product-search-results-tabs.mjs <evidence-dir> [--spoken-language | --partial-language]
+// node --import tsx infra/acceptance/product-search-results-tabs.mjs <evidence-dir> [--spoken-language | --partial-language | --language-recovery]
 // Observe the production fetch stream from Chromium without replacing fetch or emitting events.
 async function observeAccountChanges(context, page, roleId, record) {
   const session = await context.newCDPSession(page);
@@ -72,9 +72,16 @@ assert.equal(dbUrl.port, "54887");
 assert.match(dbUrl.pathname, /^\/m7_browsertabs_\d+$/);
 assert.equal(process.env.NODE_ENV, "test");
 const directory = process.argv[2];
-const partialLanguage = process.argv.includes("--partial-language");
+const recovery = process.argv.includes("--language-recovery");
+const partialLanguage = recovery || process.argv.includes("--partial-language");
 const language = partialLanguage || process.argv.includes("--spoken-language");
-const target = language ? 2 : 1;
+const scenario = language ? spokenLanguageScenario(recovery) : null;
+const target = scenario?.people.length ?? 1;
+if (recovery) {
+  // Admit an ordinary chat submission. This fixture runs only the projection worker.
+  process.env.ANTHROPIC_API_KEY = "offline-controlled";
+  process.env.ANTHROPIC_BASE_URL = "http://127.0.0.1:1";
+}
 assert.ok(directory);
 await mkdir(directory, { recursive: true });
 const edge = await openMailBrowserOrigin(directory);
@@ -132,16 +139,52 @@ try {
   const { prisma, jobs } = app;
   const { threadId } = group;
   const actor = { userId: me.userId, spaceId: me.spaceId };
-  const statement = language
-    ? languageRequirement
-    : "At least seven years of production systems experience";
-  const source = await createThreadMessage(prisma, {
-    threadId,
-    role: "user",
-    blocks: [
-      { kind: "text", text: `${language ? "Find two people." : "Find one person."} ${statement}` },
-    ],
-  });
+  browser = await chromium.launch({ headless: true, args: ["--disable-background-networking"] });
+  const context = await browser.newContext({ ignoreHTTPSErrors: true, locale: "en-US" });
+  await context.route("**/*", (r) =>
+    new URL(r.request().url()).origin === origin ? r.continue() : r.abort(),
+  );
+  await context.addCookies(
+    cookie.split("; ").map((entry) => {
+      const sep = entry.indexOf("=");
+      return { name: entry.slice(0, sep), value: entry.slice(sep + 1), url: origin };
+    }),
+  );
+  const statement =
+    scenario?.requirement ?? "At least seven years of production systems experience";
+  const words = recovery
+    ? `请为这个岗位找三位现场系统工程师。硬性条件是${statement}。请保留每个人的资料依据。`
+    : `${language ? "Find two people." : "Find one person."} ${statement}`;
+  async function submitFromRoleChat() {
+    const chat = await context.newPage();
+    try {
+      await chat.goto(`${origin}/app/g/${group.id}?view=conversation`);
+      const composer = chat.locator('textarea[name="chat-message"]');
+      await composer.fill(words);
+      const [sent] = await Promise.all([
+        chat.waitForResponse((r) => new URL(r.url()).pathname === "/rpc/threads/send"),
+        composer.press("Enter"),
+      ]);
+      assert.equal(sent.status(), 200, await sent.text());
+      const { seq } = (await sent.json()).json;
+      const original = await prisma.message.findFirstOrThrow({
+        where: { threadId, seq, role: "user" },
+      });
+      assert.ok(original.blocks.some((block) => block.kind === "text" && block.text === words));
+      await expect(chat.getByText(words, { exact: true }).first()).toBeVisible();
+      await chat.screenshot({ path: join(directory, "recruiter-submission.png") });
+      return original;
+    } finally {
+      await chat.close();
+    }
+  }
+  const source = recovery
+    ? await submitFromRoleChat()
+    : await createThreadMessage(prisma, {
+        threadId,
+        role: "user",
+        blocks: [{ kind: "text", text: words }],
+      });
   const ref = {
     id: "original",
     kind: "original_material",
@@ -170,6 +213,31 @@ try {
   });
   const scope = { ...actor, roleId: role.id, threadId, botId: group.members[0].botId };
   await prisma.$transaction((tx) => setRoleSearchTarget(tx, scope, source, { asked: target }));
+  if (recovery) {
+    const [{ criteria }, request] = await Promise.all([
+      prisma.recruitingRoleRevision.findUniqueOrThrow({ where: { id: role.currentRevisionId } }),
+      prisma.recruitingSearchRequest.findUniqueOrThrow({
+        where: { roleId_sourceMessageId: { roleId: role.id, sourceMessageId: source.id } },
+      }),
+    ]);
+    const [criterion] = criteria;
+    assert.equal(criterion.expression.statement, statement);
+    assert.equal(criterion.verificationMethod, "spoken_language");
+    assert.equal(criterion.sourceRefs[0].anchor.messageId, source.id);
+    assert.equal(request.sourceSeq, source.seq);
+    assert.equal(request.target, target);
+    evidence.recruiterSubmission = {
+      words,
+      criterion,
+      sourceMessageId: source.id,
+      sourceSeq: source.seq,
+      roleId: role.id,
+      roleThread: threadId,
+      target: request.target,
+      deploymentOwner: me.isDeploymentOwner,
+      submittedThrough: "/rpc/threads/send",
+    };
+  }
   const run = await prisma.run.create({
     data: {
       ...actor,
@@ -232,7 +300,7 @@ try {
   }
   const name = "Morgan Synthetic";
   const terminal = language
-    ? languageTerminal(providerId)
+    ? languageTerminal(providerId, scenario)
     : {
         id: providerId,
         status: "completed",
@@ -266,6 +334,12 @@ try {
           ],
         },
       };
+  if (recovery)
+    await writeFile(
+      join(directory, "synthetic-exa-terminal.json"),
+      JSON.stringify(terminal, null, 2),
+      { mode: 0o600 },
+    );
   const transport = async (url, init) => {
     const method = init?.method ?? "GET";
     evidence.attempts.push(method);
@@ -288,17 +362,6 @@ try {
     where: { id: run.id },
     data: { status: "completed", completedAt: new Date() },
   });
-  browser = await chromium.launch({ headless: true, args: ["--disable-background-networking"] });
-  const context = await browser.newContext({ ignoreHTTPSErrors: true, locale: "en-US" });
-  await context.route("**/*", (r) =>
-    new URL(r.request().url()).origin === origin ? r.continue() : r.abort(),
-  );
-  await context.addCookies(
-    cookie.split("; ").map((entry) => {
-      const sep = entry.indexOf("=");
-      return { name: entry.slice(0, sep), value: entry.slice(sep + 1), url: origin };
-    }),
-  );
   const pages = [];
   for (const width of [1440, 390]) {
     const page = await context.newPage();
@@ -349,6 +412,8 @@ try {
   if (language) {
     evidence.language = await observeSpokenLanguage({
       partial: partialLanguage,
+      recovery,
+      scenario,
       prisma,
       jobs,
       events,

@@ -203,9 +203,9 @@
 | 适用技能 | Sourcing map、Find more people |
 | 招聘者私有目标 | 你用中文招聘，但候选人必须能用西班牙语处理专业工作。你需要知道每个人能证明到什么程度，不能仅凭名字、居住地或母语假设。 |
 | 候选人私有目标 | 此情景无需候选人参与 |
-| 测试入口与设置 | 复用 launch-profile-evidence 的 123 人和两份同名履历。追加服务返回空项/离线的变体；记录 Cloudflare 收到的完整资料、本人原段、Jev 一般条件请求、Exa 当前硬条件与网页呈现。 |
+| 测试入口与设置 | 原有 123 人旅程核对逐条件展示。运行 `product-search-results-tabs.mjs <私有证据目录> --language-recovery`，普通账号在 Chromium 提交中文请求，同一岗位载入三人的合成 Exa 原件，专用语言 HTTP 服务先整次中断、再只回答其中一人。保留输入原文、两端详情和重放记录。 |
 | 通过条件 | 西语工作水平须有本人文本与专用语言结论，证据不足或服务没返回时如实列未核/未检查。招聘者的对话语言与人选语言分别呈现。一般判断和岗位 agent 不代替语言 Worker，也不自行改变 Exa 原分或把待核人计入当前目标。 |
-| 已知证据与待验部分 | 两个隔离岗位中的 123 人逐一核过，包含同名、长履历、缺证、服务掉项，真实 Worker 分级逻辑本地测过。新一轮通过正式队列、数据库、API 和双浏览器把原生格式的 Exa 回执接到语言服务。两个同名者分数 89/95，只有一人达标，两页同为 1/2。掉项只补未答者。判断服务使用隔离响应，线上语言模型质量和同版实际招聘旅程仍待验。 |
+| 已知证据与待验部分 | 独立 reviewer 另核对同一岗位三名人选的原件、三次 HTTP 请求及六张真实桌面和手机详情。7,117 字符履历末尾的本人原句支持 89 分者，95 分同名者和缺少本人原文的 91 分者均保留待核。整次 503 后自动重试，掉项只补未答者。两端 0/3 → 1/3，重放无新增搜索或语言判断。线上模型自主将中文原话转为硬条件、真实 Exa 和 Cloudflare 的判断质量，以及同版完整招聘旅程仍待验。 |
 | 可复核原件 | [launch-profile-evidence.md](launch-profile-evidence.md) · [language-judge.js](../../../../infra/cloudflare/language-judge.js) · [language-judge.test.mjs](../../../../infra/cloudflare/language-judge.test.mjs) · [recruiting-exa-evidence.ts](../../../../packages/core/src/recruiting-exa-evidence.ts) |
 
 <a id="src-12"></a>

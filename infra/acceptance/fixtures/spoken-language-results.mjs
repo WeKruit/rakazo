@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -17,30 +18,66 @@ const { expect } = createRequire(
   new URL("../../../packages/testkit/package.json", import.meta.url),
 )("@playwright/test");
 
-export const languageRequirement = "Can speak Spanish at professional working proficiency";
-const quote = "Spanish — full professional speaking proficiency.";
+const englishRequirement = "Can speak Spanish at professional working proficiency";
+const spanishQuote = "Spanish — full professional speaking proficiency.";
 const similarities =
   "Designed the Barcelona region's production service and attended engineering meetings.";
 const name = "Alex Synthetic";
-const people = [
-  {
-    profile: `Field engineer. ${similarities} Languages: ${quote}`,
-    suffix: "speaker",
-    score: 89,
-    fit: "Exa reported field engineering and Spanish proficiency.",
-  },
-  {
-    profile: `Staff engineer. ${similarities}`,
-    suffix: "namesake",
-    score: 95,
-    fit: "Exa reported regional engineering work from the profile.",
-  },
-].map((person) => ({
-  ...person,
-  url: `https://www.linkedin.com/in/synthetic-language-${person.suffix}`,
-}));
 
-export function languageTerminal(id) {
+export function spokenLanguageScenario(recovery) {
+  const requirement = recovery ? "能用西班牙语口头独立主持客户技术评审" : englishRequirement;
+  const quote = recovery ? "我用西班牙语独立主持客户技术评审，并现场回答问题。" : spanishQuote;
+  const basic = "我仅能用西班牙语完成旅行时的日常问候。";
+  const longProfile = recovery
+    ? Array.from(
+        { length: 160 },
+        (_, i) =>
+          `第${i + 1}次现场交付记录：核对系统配置、整理故障工单、记录部署变更并复核上线后的测试结果。`,
+      ).join("\n")
+    : null;
+  const entries = [
+    {
+      name,
+      profile: recovery
+        ? `${longProfile}\n${quote}`
+        : `Field engineer. ${similarities} Languages: ${quote}`,
+      suffix: "speaker",
+      score: 89,
+      fit: "Exa reported field engineering and Spanish proficiency.",
+      check: { verdict: "confirmed", evidence: quote },
+    },
+    {
+      name,
+      profile: recovery
+        ? `现场工程师，负责地区系统上线。\n${basic}`
+        : `Staff engineer. ${similarities}`,
+      suffix: "namesake",
+      score: 95,
+      fit: "Exa reported regional engineering work from the profile.",
+      check: recovery ? { verdict: "possible", evidence: basic } : { verdict: "unknown" },
+    },
+  ];
+  if (recovery) {
+    assert.ok(entries[0].profile.indexOf(quote) > 6000);
+    entries.push({
+      name: "Morgan Synthetic",
+      profile: null,
+      suffix: "no-original",
+      score: 91,
+      fit: "Exa reported field systems work without providing the person's original text.",
+      check: null,
+    });
+  }
+  return {
+    requirement,
+    people: entries.map((p) => ({
+      ...p,
+      url: `https://www.linkedin.com/in/synthetic-language-${p.suffix}`,
+    })),
+  };
+}
+
+export function languageTerminal(id, { people }) {
   return {
     id,
     status: "completed",
@@ -48,7 +85,7 @@ export function languageTerminal(id) {
     output: {
       structured: {
         people: people.map((p) => ({
-          name,
+          name: p.name,
           linkedin_url: p.url,
           match_tier: "Strong",
           match_score: p.score,
@@ -66,10 +103,12 @@ export function languageTerminal(id) {
         })),
       },
       grounding: people.flatMap((p, i) =>
-        ["source_profile_text", "hard_criteria[0]"].map((field) => ({
-          field: `structured.people[${i}].${field}`,
-          citations: [{ url: p.url }],
-        })),
+        (p.profile ? ["source_profile_text", "hard_criteria[0]"] : ["hard_criteria[0]"]).map(
+          (field) => ({
+            field: `structured.people[${i}].${field}`,
+            citations: [{ url: p.url }],
+          }),
+        ),
       ),
     },
   };
@@ -91,12 +130,17 @@ export async function observeSpokenLanguage({
   collect,
   attempts,
   partial,
+  recovery,
+  scenario: { people, requirement: languageRequirement },
 }) {
-  const expectedCalls = partial ? 2 : 1;
+  const expectedCalls = 1 + Number(partial) + Number(recovery);
+  const sourced = people.filter((p) => p.profile !== null);
+  const confirmed = people[0];
   const evidence = {
     fixture: "Synthetic grounded Exa terminal and isolated HTTP language service",
-    distinctProfiles: 2,
-    firstResponseOmitsOnePerson: partial,
+    distinctProfiles: people.length,
+    firstResponseOmitsOnePerson: partial && !recovery,
+    initialServiceUnavailable: recovery,
     retryErrors: [],
     expectedRequest: source.id,
     serviceCalls: [],
@@ -111,7 +155,7 @@ export async function observeSpokenLanguage({
       select: { candidateKey: true, exaEvidence: true },
     });
   const before = await assessments();
-  assert.equal(before.length, 2);
+  assert.equal(before.length, people.length);
   for (const { exaEvidence } of before) {
     assert.equal(exaEvidence.requestId, source.id);
     assert.equal(exaEvidence.runId, providerId);
@@ -122,13 +166,17 @@ export async function observeSpokenLanguage({
   }
   const pre = await facts();
   assert.equal(pre.verifiedAwaitingPresentation, 0);
-  assert.equal(pre.remaining, 2);
+  assert.equal(pre.remaining, people.length);
   evidence.before = pre;
   for (const [i, page] of pages.entries()) {
     const main = page.getByRole("main");
     await expect(main.getByRole("button", { name, exact: true })).toHaveCount(2);
-    await expect(main.getByText("Pending verification", { exact: true })).toHaveCount(2);
-    await expect(main.locator("p").filter({ hasText: "0 / 2 verified" })).toBeVisible();
+    await expect(main.getByText("Pending verification", { exact: true })).toHaveCount(
+      people.length,
+    );
+    await expect(
+      main.locator("p").filter({ hasText: `0 / ${people.length} verified` }),
+    ).toBeVisible();
     await page.screenshot({
       path: join(directory, `language-pending-${observations[i].width}.png`),
     });
@@ -146,35 +194,63 @@ export async function observeSpokenLanguage({
       for await (const chunk of req) chunks.push(chunk);
       const { requirement, rows } = JSON.parse(Buffer.concat(chunks));
       assert.equal(requirement, languageRequirement);
-      const retry = evidence.serviceCalls.length > 0;
-      if (retry) {
-        assert.ok(partial, "A complete batch must not trigger a second language call.");
-        assert.deepEqual(
-          rows.map((r) => r.id),
-          [recruitingLinkedinPersonKey(people[1].url)],
+      const at = evidence.serviceCalls.length;
+      if (recovery)
+        await writeFile(
+          join(directory, `language-http-request-${at + 1}.json`),
+          JSON.stringify({ requirement, rows }, null, 2),
+          { mode: 0o600 },
         );
+      const missingOnly = partial && at === expectedCalls - 1;
+      const expectedPeople = missingOnly ? [sourced[1]] : sourced;
+      const ids = rows.map((row) => row.id);
+      assert.deepEqual(
+        [...ids].sort(),
+        expectedPeople.map((p) => recruitingLinkedinPersonKey(p.url)).sort(),
+      );
+      const originals = rows.map((row) => {
+        const person = sourced.find((p) => recruitingLinkedinPersonKey(p.url) === row.id);
+        assert.equal(row.profile, person.profile);
+        const passages = Object.values(row.passages);
+        assert.ok(passages.length && passages.every((part) => row.profile.includes(part)));
+        if (person.check.evidence)
+          assert.ok(passages.some((part) => part.includes(person.check.evidence)));
+        return {
+          id: row.id,
+          url: person.url,
+          chars: row.profile.length,
+          sha256: createHash("sha256").update(row.profile).digest("hex"),
+          evidenceOffset: person.check.evidence ? row.profile.indexOf(person.check.evidence) : null,
+        };
+      });
+      if (recovery && at === 0) {
+        evidence.serviceCalls.push({
+          requirement,
+          rows: ids,
+          originals,
+          status: 503,
+          verdicts: {},
+        });
+        res.writeHead(503).end();
+        return;
+      }
+      if (missingOnly) {
         assert.equal((await facts()).verifiedAwaitingPresentation, 1);
         const completed = (await assessments()).find(
-          (a) => a.candidateKey === recruitingLinkedinPersonKey(people[0].url),
+          (a) => a.candidateKey === recruitingLinkedinPersonKey(confirmed.url),
         );
-        assert.deepEqual(completed.exaEvidence.hardCriteria[0].languageCheck, {
-          verdict: "confirmed",
-          evidence: quote,
-        });
+        assert.deepEqual(completed.exaEvidence.hardCriteria[0].languageCheck, confirmed.check);
         evidence.recoveredConfirmedAtRetry = true;
-      } else assert.equal(rows.length, 2);
-      const verdicts = {};
-      for (const row of rows) {
-        const person = people.find((p) => recruitingLinkedinPersonKey(p.url) === row.id);
-        assert.ok(person);
-        assert.equal(row.profile, person.profile);
-        assert.ok(Object.values(row.passages).some((part) => row.profile.includes(part)));
-        if (partial && !retry && person === people[1]) continue;
-        verdicts[row.id] = row.profile.includes(quote)
-          ? { verdict: "confirmed", evidence: quote }
-          : { verdict: "unknown" };
+      } else {
+        assert.equal((await facts()).verifiedAwaitingPresentation, 0);
+        assert.ok((await assessments()).every((a) => !a.exaEvidence.hardCriteria[0].languageCheck));
       }
-      evidence.serviceCalls.push({ requirement, rows: rows.map((r) => r.id), verdicts });
+      const verdicts = Object.fromEntries(
+        expectedPeople
+          .filter((p) => !partial || missingOnly || p === confirmed)
+          .map((p) => [recruitingLinkedinPersonKey(p.url), p.check]),
+      );
+      evidence.serviceCalls.push({ requirement, rows: ids, originals, status: 200, verdicts });
       res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ verdicts }));
     } catch (error) {
       evidence.serviceFailure = String(error);
@@ -246,17 +322,17 @@ export async function observeSpokenLanguage({
       },
     });
     await expect
-      .poll(async () => (await facts()).verifiedAwaitingPresentation, { timeout: 15000 })
+      .poll(async () => (await facts()).verifiedAwaitingPresentation, {
+        timeout: recovery ? 45000 : 15000,
+      })
       .toBe(1);
     await expect
       .poll(
         async () =>
           (await assessments()).filter((a) => a.exaEvidence.hardCriteria[0].languageCheck).length,
-        { timeout: 15000 },
+        { timeout: recovery ? 45000 : 15000 },
       )
-      .toBe(2);
-    const confirmed = people[0],
-      pending = people[1];
+      .toBe(sourced.length);
     const after = await assessments();
     for (const p of people) {
       const finding = after.find(
@@ -264,10 +340,7 @@ export async function observeSpokenLanguage({
       )?.exaEvidence;
       assert.equal(finding.requestId, source.id);
       const check = finding.hardCriteria[0].languageCheck;
-      assert.deepEqual(
-        check,
-        p === confirmed ? { verdict: "confirmed", evidence: quote } : { verdict: "unknown" },
-      );
+      assert.deepEqual(check, p.check ?? undefined);
     }
     evidence.requestCredits = await prisma.recruitingCandidate.findMany({
       where: { roleId: scope.roleId },
@@ -280,16 +353,20 @@ export async function observeSpokenLanguage({
       assert.equal(row.creditedRequestId, person === confirmed ? source.id : null);
     }
     evidence.after = await facts();
-    assert.equal(evidence.after.remaining, 1);
+    assert.equal(evidence.after.remaining, people.length - 1);
     assert.equal(evidence.after.counted, 0);
     assert.equal(evidence.serviceCalls.length, expectedCalls);
     await Promise.all(
       pages.map(async (page, i) => {
         const main = page.getByRole("main"),
           state = observations[i];
-        await expect(main.locator("p").filter({ hasText: "1 / 2 verified" })).toBeVisible();
+        await expect(
+          main.locator("p").filter({ hasText: `1 / ${people.length} verified` }),
+        ).toBeVisible();
         await expect(main.getByText("Verified", { exact: true })).toBeVisible();
-        await expect(main.getByText("Pending verification", { exact: true })).toBeVisible();
+        await expect(main.getByText("Pending verification", { exact: true })).toHaveCount(
+          people.length - 1,
+        );
         await expect.poll(() => state.candidateReads).toBeGreaterThan(state.pendingReads);
         await expect.poll(() => state.roleChangeFrames).toBeGreaterThan(state.pendingFrames);
         assert.equal(
@@ -300,50 +377,71 @@ export async function observeSpokenLanguage({
       }),
     );
     // The names are deliberately identical. Check the actual personal URL and grade in each clicked drawer.
-    const desktop = pages[0];
-    const rows = desktop.getByRole("main").getByRole("button", { name, exact: true });
-    for (let i = 0; i < 2; i++) {
-      await rows.nth(i).click();
-      const panel = desktop.getByTestId("recruiting-detail-panel");
-      await expect(panel.getByRole("heading", { name, exact: true })).toBeVisible();
-      const links = await panel.locator("a[href]").evaluateAll((els) => els.map((a) => a.href));
-      const person = people.find((p) => links.some((href) => href.replace(/\/$/, "") === p.url));
-      assert.ok(person, "Drawer must identify exactly which namesake is open");
-      const state = person === pending ? "Pending verification" : "Verified";
-      await expect(panel.getByText(state, { exact: true })).toBeVisible();
-      await expect(panel.getByText(person.fit, { exact: true }).first()).toBeVisible();
-      await expect(panel).toContainText(String(person.score));
-      const criterion = panel.getByRole("button").filter({ hasText: languageRequirement });
-      await expect(criterion).toHaveCount(1);
-      if ((await criterion.getAttribute("aria-expanded")) !== "true") await criterion.click();
-      const finding = criterion.locator("..");
-      await expect(
-        await finding.locator("a[href]").evaluateAll((links) => links.map((link) => link.href)),
-      ).toContain(person.url);
-      const reason = `The language requirement “${languageRequirement}” still needs confirmation from this person's profile.`;
-      if (person === confirmed) {
-        await expect(finding.getByRole("blockquote")).toHaveText(quote);
-      } else {
-        await expect(finding.getByText(reason, { exact: true })).toBeVisible();
-        await expect(finding.locator("blockquote")).toHaveCount(0);
+    for (const page of recovery ? pages : [pages[0]]) {
+      const width = page.viewportSize().width;
+      const opened = [];
+      for (const [displayName, namesakes] of Map.groupBy(people, (p) => p.name)) {
+        const rows = page.getByRole("main").getByRole("button", { name: displayName, exact: true });
+        await expect(rows).toHaveCount(namesakes.length);
+        for (let i = 0; i < namesakes.length; i++) {
+          await rows.nth(i).click();
+          const panel = page.getByTestId("recruiting-detail-panel");
+          await expect(
+            panel.getByRole("heading", { name: displayName, exact: true }),
+          ).toBeVisible();
+          const links = await panel.locator("a[href]").evaluateAll((els) => els.map((a) => a.href));
+          const person = namesakes.find((p) =>
+            links.some((href) => href.replace(/\/$/, "") === p.url),
+          );
+          assert.ok(person, "Drawer must identify exactly which namesake is open");
+          const state = person === confirmed ? "Verified" : "Pending verification";
+          await expect(panel.getByText(state, { exact: true })).toBeVisible();
+          await expect(panel.getByText(person.fit, { exact: true }).first()).toBeVisible();
+          await expect(panel).toContainText(String(person.score));
+          const criterion = panel.getByRole("button").filter({ hasText: languageRequirement });
+          await expect(criterion).toHaveCount(1);
+          if ((await criterion.getAttribute("aria-expanded")) !== "true") await criterion.click();
+          const finding = criterion.locator("..");
+          const findingSources = await finding
+            .locator("a[href]")
+            .evaluateAll((links) => links.map((link) => link.href));
+          assert.deepEqual([...new Set(findingSources)], [person.url]);
+          const reason = `The language requirement “${languageRequirement}” still needs confirmation from this person's profile.`;
+          const excerpt = person.check?.evidence ?? null;
+          if (excerpt) {
+            const citedText = finding.getByRole("blockquote");
+            await expect(citedText).toHaveText(excerpt);
+            await expect(citedText).toBeVisible();
+          } else await expect(finding.locator("blockquote")).toHaveCount(0);
+          if (person !== confirmed)
+            await expect(finding.getByText(reason, { exact: true })).toBeVisible();
+          await finding.scrollIntoViewIfNeeded();
+          opened.push(person.url);
+          evidence.drawers.push({
+            width,
+            url: person.url,
+            score: person.score,
+            state,
+            originalReason: person.fit,
+            nativeFindingSource: findingSources[0],
+            displayedLanguageEvidence: excerpt,
+            pendingReason: person === confirmed ? null : reason,
+          });
+          await page.screenshot({
+            path: join(
+              directory,
+              recovery ? `drawer-${person.suffix}-${width}.png` : `drawer-${person.suffix}.png`,
+            ),
+          });
+          await panel.getByRole("button", { name: /close/i }).first().click();
+        }
       }
-      evidence.drawers.push({
-        url: person.url,
-        score: person.score,
-        state,
-        originalReason: person.fit,
-        nativeFindingSource: person.url,
-        displayedLanguageEvidence: person === confirmed ? quote : null,
-        pendingReason: person === confirmed ? null : reason,
-      });
-      await desktop.screenshot({ path: join(directory, `drawer-${person.suffix}.png`) });
-      await panel.getByRole("button", { name: /close/i }).first().click();
+      assert.deepEqual(opened.sort(), people.map((p) => p.url).sort());
     }
-    assert.equal(new Set(evidence.drawers.map((d) => d.url)).size, 2);
     await expect.poll(() => evidence.deliveries.length).toBe(2);
-    assert.equal(evidence.started.length, partial ? 3 : 2);
+    assert.equal(evidence.started.length, expectedCalls + 1);
     assert.ok(evidence.started.every((p) => p.pageEffectId === payload.pageEffectId));
-    assert.equal(evidence.retryErrors.length, partial ? 1 : 0);
+    assert.equal(evidence.retryErrors.length, expectedCalls - 1);
     if (partial) assert.ok(evidence.recoveredConfirmedAtRetry);
     assert.deepEqual(evidence.deliveries, [payload, payload]);
     await handlers[job](evidence.deliveries[0], new AbortController().signal);
@@ -352,7 +450,7 @@ export async function observeSpokenLanguage({
     assert.equal(evidence.serviceCalls.length, expectedCalls);
     assert.equal(
       await prisma.recruitingCandidateOccurrence.count({ where: { roleId: scope.roleId } }),
-      2,
+      people.length,
     );
     assert.equal(
       await prisma.recruitingCandidatePage.count({ where: { roleId: scope.roleId } }),
@@ -368,7 +466,7 @@ export async function observeSpokenLanguage({
     evidence.replay = {
       artifactSha256: savedPage.artifactHash,
       pages: 1,
-      people: 2,
+      people: people.length,
       verified: 1,
       additionalProviderCreates: 0,
       additionalLanguageChecks: 0,

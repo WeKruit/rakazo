@@ -392,3 +392,5 @@ that repeats into the existing line instead of adding another.
 - A periodic mail preview reached the role before the full message and suppressed its delivery. Have the scan and push paths hand off the same source-scoped original. Replay both arrival orders and two mailboxes that use the same provider ID, then verify independently what reached the inbox and what the role saved in the person's profile.
 
 - Keep one owning module on each historical expectation and journey. Link a newer scenario only when the actual acceptance condition carries over. When a failure spans search, mail, or profile views, trace the same request, person, role and source across the handoff and reopen the first module that lost that record.
+
+- Review the maintainer instructions alongside the prompts that reach the product. A sourcing request starts in the current turn and may fulfill its target after that turn ends. Use the same request and verified Results count when resuming, reporting progress or deciding to stop.

@@ -116,6 +116,16 @@ NODE_ENV=test LAUNCH_REPORT=shared-candidate-question.json node --import tsx inf
 
 The role creates its draft campaign through the native SDK. The fixture loads ten synthetic invitation threads into the mailbox. Three candidates reply about pay, one with a private signing-bonus request. A controlled local Messages endpoint drives the SDK. The recruiter provides the public range once, then reviews the exact recipient and body of each reply. The runner replaces the worker with one reply delivered and the next awaiting approval, replays the first original under a new tool invocation, and compares the provider originals with the authenticated Inbox. A second role under the same account checks the disclosure boundary.
 
+### Search results and language recovery
+
+Use the built web app, Playwright Chromium and a freshly migrated local PostgreSQL database named `m7_browsertabs_<digits>` on `127.0.0.1:54887`. Set `DATABASE_URL` to that database. The first argument is a private evidence directory.
+
+```sh
+NODE_ENV=test node --import tsx infra/acceptance/product-search-results-tabs.mjs <evidence-directory> --language-recovery
+```
+
+The recovery case submits the recruiter's original Chinese message through the role chat. The fixture creates the criterion and target from that message, supplies a synthetic Exa receipt and serves the language endpoint on loopback. Graphile retries the failed batch and the missing response. An ordinary recruiter opens three candidate profiles at both widths. The evidence directory contains the original provider response, each language request, six drawer screenshots and the request progress before and after replay. Use a fresh database for each variant. Omit the flag for a general criterion, use `--spoken-language` for concurrent workers, and `--partial-language` for a response missing one person.
+
 ### Calibration CSV download
 
 Use a migrated local PostgreSQL database and run `VERIFY_DATABASE=1 DATABASE_URL="$INTEGRATION_DATABASE_URL" pnpm exec vitest run apps/api/src/recruiting-calibration-csv.postgres.test.ts`. The test publishes through the recruiting tool, downloads the attachment through the role group, and compares each numbered row with the posted chat, recorded round, saved evidence, résumé availability and unresolved requirement. It also repeats the original publication call and checks the attachment identity and owner.
