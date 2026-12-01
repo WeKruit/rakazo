@@ -440,7 +440,9 @@ export function createClaudeToolServer(
           content: [
             {
               type: "text",
-              text: JSON.stringify({ answer: answer.text, ...answer.result }),
+              text: JSON.stringify(answer.typed
+                ? { source: "recruiter_chat", recruiterMessage: answer.text }
+                : { answer: answer.text, ...answer.result }),
             },
           ],
         };
@@ -563,7 +565,7 @@ export function createClaudeToolServer(
     }
     if (item.result) {
       if (item.run.answer?.toolCallId === id) {
-        if (item.run.answer.effectId) await item.run.recordRecruiterDecision();
+        if (item.run.answer.effectId || item.run.answer.typed) await item.run.recordRecruiterDecision();
         await item.run.ended(
           item.name,
           id,
