@@ -1,5 +1,11 @@
 # 候选人附件、转发身份与重复时刻约面验收
 
+## 12 月 1 日的 Drive 原件复核
+
+复现时，连接账号可以下载 PDF 和 Word 简历，候选人档案却只保留链接。正式适配器现从已连接的 Drive 查询可下载权限。对普通文件，使用 Composio 返回的临时下载地址取原始字节，核对 Drive 的文件大小和校验和，再按原邮件、候选人、岗位保存。Google Docs 保存为标明格式的文本导出。下载不完整或校验失败时，界面保留链接与可验证的权限状态。[Google Drive 下载语义](https://developers.google.com/workspace/drive/api/guides/manage-downloads) · [Composio 文件响应](https://docs.composio.dev/docs/extending-sessions/proxy-execute)
+
+受控服务回执覆盖 PDF、DOCX、TXT 与 Google Docs，以及下载中途失去权限、字节截断和字节被替换。另从正式岗位材料工具进入，在本机隔离 PostgreSQL 验过同一操作重放只下载一次、按本人原信重开原字节、撤权回报、再次授权后读回更新文件，以及另一岗位查不到这份材料。文件服务和邮箱使用合成数据。真实 OAuth 账号、客户目录写回以及浏览器从客户目标打开原件仍待整链验收。[连接器回归](../../../../packages/adapters/src/candidate-drive-access.test.ts) · [岗位与原件回归](../../../../packages/adapters/src/candidate-mail-materials.postgres.test.ts)
+
 2026-11-30，两个独立测试账号分别跑通。两项均使用正式岗位 API、Claude Agent SDK 与 CLI、Graphile worker 和独立迁移的 PostgreSQL。邮箱和日历均为隔离的服务商模拟器。邮件场景由本轮 Codex agent 逐次读取 SDK 返回并自主选择工具。日历场景由本地协议驱动指定工具调用，再从独立的日历状态核对结果。两个场景都没有调用收费 Sonnet。
 
 ## 同名简历换版，再转发引荐

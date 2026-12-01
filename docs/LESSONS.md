@@ -378,3 +378,7 @@ that repeats into the existing line instead of adding another.
 - 2026-12-01: Count qualified people when the current request’s sourced Exa records commit to role Results. Verify the open browser, the request’s remaining count and the next paid search with the role chat paused. Test a promised chat summary or CSV against its own receipt. Keep a regression on the owning product module when a new scenario changes its acceptance criteria.
 
 - 2026-12-01: Reproduce reconnects with a role already open and the browser actually offline. A fresh sidebar count can coexist with stale candidate rows. Reopen the same module until the visible person and the count agree after reconnect. Keep the candidate’s first credited search request when a second request arrives before a chat summary.
+
+- For a résumé supplied through Drive, test the provider's file response and reopen the stored bytes under the original candidate and role. A successful permission check can precede a truncated download or a permission change. Compare the size and checksum before reporting an original saved.
+
+- Exercise a named personal skill through the ordinary conversation in each assigned and unassigned role. Use the same scoped catalog for native discovery and explicit invocation, then compare the actual model inputs for the private skill body.

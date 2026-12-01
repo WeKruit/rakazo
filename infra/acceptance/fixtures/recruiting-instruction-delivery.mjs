@@ -47,6 +47,14 @@ export async function createRecruitingInstructionProbe() {
   const inbound = "Incoming candidate correspondence " + randomUUID();
   let inboundSkill = false;
   let failure;
+  const namedRequest = "Please use this skill for the active recruiting role.";
+  const personal = {
+    name: "Summarize my intake",
+    description: "Summarize the role using the recruiter's preferred format.",
+    body: `Read the hiring brief before summarizing. Private profile marker ${randomUUID()}.`,
+  };
+  let routerNamedSkill = false;
+  let roleReceivedPersonalSkill = false;
 
   function modelBlock(request) {
     const system = request.system.map((block) => block.text).join("\n");
@@ -72,6 +80,15 @@ export async function createRecruitingInstructionProbe() {
       .join("\n")
       .replaceAll("\\n", "\n");
     try {
+      if (who === "kruit" && text.includes(namedRequest)) {
+        assert.ok(
+          !text.includes(personal.body),
+          "Router received the body of an unassigned personal skill from a slash command",
+        );
+        routerNamedSkill = true;
+      }
+      if (who === "main" && text.includes(namedRequest) && text.includes(personal.body))
+        roleReceivedPersonalSkill = true;
       assert.equal(system.split(sections[0]).length, 2, `${who}: shared instructions loaded once`);
       assert.deepEqual(
         names.filter((_, i) => system.includes(sections[i + 1])),
@@ -140,7 +157,7 @@ export async function createRecruitingInstructionProbe() {
     return answer;
   }
 
-  async function verify({ prisma, jobs, rpc, until, userId }) {
+  async function verify({ prisma, jobs, rpc, until, userId, mainGroupId }) {
     const wait = (label, read) =>
       until(label, () => {
         if (failure) throw failure;
@@ -154,6 +171,17 @@ export async function createRecruitingInstructionProbe() {
     );
     const send = (text) =>
       rpc("threads/send", { groupId: role.sourceThread.groupId, addressing: "coordinator", text });
+    const named = `/${personal.name}\n${namedRequest}`;
+    await rpc("threads/send", { groupId: mainGroupId, addressing: "coordinator", text: named });
+    await wait(
+      "main chat handles a named role skill within its assigned scope",
+      () => routerNamedSkill,
+    );
+    await send(named);
+    await wait(
+      "the same explicit request loads the personal skill in its assigned role",
+      () => roleReceivedPersonalSkill,
+    );
     await send("Review the sourcing, mail and interview references.");
     await wait("role and three native specialists read the assigned skill bodies", () =>
       names.every(
@@ -232,6 +260,8 @@ export async function createRecruitingInstructionProbe() {
         sectionsSha256: sha256(JSON.stringify(sections)),
         identities: names,
         resumed: true,
+        routerNamedRoleSkillScoped: routerNamedSkill,
+        roleReceivedPersonalSkill,
         inboundReplySkillVerified: inboundSkill,
         verifiedSkillBodies: Object.fromEntries(
           names.map((name) => [name, [...received.get(name)].sort((a, b) => a - b)]),
@@ -241,5 +271,5 @@ export async function createRecruitingInstructionProbe() {
       }),
     );
   }
-  return { modelBlock, verify };
+  return { modelBlock, verify, prepare: (rpc) => rpc("agentSkills/create", personal) };
 }

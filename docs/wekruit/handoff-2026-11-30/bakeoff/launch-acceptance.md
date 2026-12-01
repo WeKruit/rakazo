@@ -1,6 +1,6 @@
 # 招聘状态机上线验收
 
-最新共享产品实测版本为 `f23e5b31`。独立评审将 107 条招聘预期、原图转移、保护规则和后续跨步骤场景整理为 428 项。每一项都记录原始证据或具体缺少的观察。[状态机清单](state-machine-acceptance.md)
+共享环境的历史整体验收基线为 `f23e5b31`。独立评审将 107 条招聘预期、原图转移、保护规则和后续跨步骤场景整理为 428 项。12 月 1 日的新实测按模块记录源码指纹、运行条件和可复核的原件。[状态机清单](state-machine-acceptance.md)
 
 ## 12 月 1 日本轮模块复核
 
@@ -8,7 +8,8 @@
 |---|---|---|
 | 寻访与请求归属 | 来源提及者及未完成任务的部分输出不会进入候选名单。一个正式完成的合成回执返回 1,001 人，Results 恰有 1,001 个不同身份；原 R10 服务回执离线重读保留 1 人、原等级 Strong、原分数 96。已存有证人员立即影响人数与停搜。[原生回执回归](../../../../packages/adapters/src/recruiting-people-search.test.ts) · [人岗归属](../../../../packages/db/src/recruiting-exa-evidence.postgres.test.ts) | 正式适配器、冻结回执和本地合成 PostgreSQL。持续搜索的真实服务吞吐另需实测。 |
 | 长任务 | 已校准的岗位收到真实协议格式的空名单后，原请求保留一个可执行的继续任务。后台暂时失败超过 13 小时的情景重开同一个请求，重复唤醒仍只有一个新输入，原付费创建只发生一次。[后台与续搜用例](../../../../packages/db/src/recruiting-exa-evidence.postgres.test.ts) | 本机隔离 PostgreSQL、合成 Exa、注入 13 小时时钟。 |
-| 邮件 | 三项正式技能在真实 Claude SDK 的隔离会话恢复后仍可读。候选人测试参与者只在本人收到本轮信件后作答。项目邮件模拟器记录了首邀、候选人回复和第二次批准后的岗位回信，在原线程逐封核验。[双角色旅程](../../../../infra/acceptance/candidate-actors.mjs) · [邮箱原件回归](../../../../infra/acceptance/candidate-actors.test.mjs) | 正式 SDK 协议、本机模拟邮箱及受控消息。真实模型旅程另记。 |
+| 邮件 | 三项正式技能可从恢复的 SDK 会话读取。两次真实招聘者和候选人模型旅程分别为 7/10、4/10。第一轮三封原信闭合，第二轮只发出首邀。另在一次公开薪资回答和一次私人询价的受控回放中，重启后的岗位、账户和服务商共 16 封逐封一致。[双角色实跑](launch-candidate-correspondence.md) · [多人原信对账](launch-multicandidate-conversation.md) | 前两轮为 Modal test 独立模型和隔离邮箱，16 封回放使用本机正式 SDK、受控模型、合成邮箱及 PostgreSQL。 |
+| 个人技能 | 招聘者通过正式 API 新建个人 skill。修复前，主聊显式点名会向路由 agent 注入该 skill 的私有正文。修复后同一条命令在 Kruit 和岗位各执行一次，模型实际收到的记录中仅岗位含有正文。岗位十项及三位专员各自获配的技能也逐项比对。[正式 SDK 装载](../../../../infra/acceptance/fixtures/recruiting-instruction-delivery.mjs) | 隔离 PostgreSQL、正式 SDK 与 worker、受控模型端点。所验的定稿指令摘要为 `86e2c25f8cda0e24b2d079e5269760b844108936dbe4d5686f0677ae7453cdd3`。 |
 | 产品界面 | 两个已打开的同账号浏览器标签页分别自 0/1 更新为 1/1，均可打开同一人，岗位还没有发送聊天名单。手机和桌面的单独回归还核对待核、重复事件、重连后人员重读和跨岗。[双标签本机产品验收](../../../../infra/acceptance/product-search-results-tabs.mjs) · [导航与重连](../../../../apps/web/e2e/recruiting-navigation.spec.ts) | 双标签使用正式本机 API、账户事件流、worker 的终态处理和隔离 PostgreSQL。终态回执是合成数据。 |
 
 [模块看板](../../recruiting-kanban.md) · [63 个组合情景](recruiting-scenario-matrix.md) · [97 个历史旅程与 107 条原期望](recruiting-historical-coverage.csv)

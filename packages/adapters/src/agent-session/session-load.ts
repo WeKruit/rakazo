@@ -470,8 +470,9 @@ export async function loadSessionConfig(
   });
   // The run kind, memory index and, for a recruiter, the screen language and waiting cards,
   // read when each run starts (the screen language is the one their client sent with it).
+  const assignedSkills = skillsForAgent(agentSkills, assembled.agentScope);
   const runFacts = withForcedSkill(
-    agentSkills,
+    assignedSkills,
     runFactsFor(
       {
         readAccountSpend: deps.readAccountSpend,
@@ -516,7 +517,7 @@ export async function loadSessionConfig(
       afterTool,
       runFacts,
       storedToolName,
-      skills: skillsForAgent(agentSkills, assembled.agentScope),
+      skills: assignedSkills,
       requiresApproval: (id) => created.hasHeldRule(id),
     };
   }

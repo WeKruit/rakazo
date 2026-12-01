@@ -359,13 +359,21 @@ try {
     );
   }
   const threadId = global.thread.id;
+  await instructionProbe?.prepare(rpc);
   await rpc("threads/send", {
     groupId: global.id,
     addressing: "coordinator",
     text: "Open a new Platform Product role, and have its lead confirm this exact request.",
   });
   if (instructionProbe) {
-    await instructionProbe.verify({ prisma: app.prisma, jobs: app.jobs, rpc, until, userId });
+    await instructionProbe.verify({
+      prisma: app.prisma,
+      jobs: app.jobs,
+      rpc,
+      until,
+      userId,
+      mainGroupId: global.id,
+    });
   } else if (mode === "queued-stop") {
     await until("the original model request is in flight", () => steeringTurnStarted);
     await rpc("threads/send", {

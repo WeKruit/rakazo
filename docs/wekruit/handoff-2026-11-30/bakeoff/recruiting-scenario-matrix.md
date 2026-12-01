@@ -546,7 +546,7 @@ Riley 用地址 A 写来一封信，Reply-To 为协调人 B，抄送同事 C。�
 | 候选人私有目标 | 你从自己邮箱发一个作品 URL 和两份不同的 Drive/Docs 链接。之后在自身文件权限确有变化时通知招聘者哪份刚开放、哪份已撤回；不提供账号凭据。 |
 | 测试入口与设置 | 补合成 Drive OAuth、不同文件权限和 export/download 回执；在拒绝、授权恢复和撤回后各读一次，另备无 Drive 连接的账号。 |
 | 通过条件 | A 保留原 URL 及未核验状态。B/C 分别展示实际授权身份、最新读取状态、能否导出及是否有已取得的原文件。导出成功的字节能校验；链接访问权与已存副本分开。无权时不报可读、不向候选人自动索权。 |
-| 已知证据与待验部分 | 现有资料入口可处理正文链接，隔离文件下载已验。设计稿明确列出 Drive 权限变化与回写待验；普通链接、403 后授权恢复、撤回后的再次打开缺独立原件闭环。 |
+| 已知证据与待验部分 | 正式资料工具及本机 PostgreSQL 已用受控 Drive 验过原链接、下载副本、撤权、恢复访问后新文件及跨岗位不可读。连接器单独核对 PDF、DOCX、TXT 和 Google Docs 导出。真实授权的测试 Drive、招聘者在浏览器打开更新原件，以及客户目标目录写回仍需取证。[材料与测试入口](launch-candidate-attachments.md) |
 | 可复核原件 | [candidate-mail-files.ts](../../../../packages/adapters/src/candidate-mail-files.ts) · [candidate-mail-materials.postgres.test.ts](../../../../packages/adapters/src/candidate-mail-materials.postgres.test.ts) · [recruiting-skills-router-plan.md](recruiting-skills-router-plan.md) |
 
 <a id="mail-14"></a>
@@ -595,10 +595,10 @@ Riley 用地址 A 写来一封信，Reply-To 为协调人 B，抄送同事 C。�
 | 适用技能 | Answer candidate replies、Negotiate offer terms（拟议，尚待实装） |
 | 招聘者私有目标 | 你掌握此岗可公开薪资带宽，可以一次回答相同问题；第三人提出的个人项目仅允许私下考虑，目前没有权利向其他人承诺相同条款。 |
 | 候选人私有目标 | 三名候选人分别读到自己的邀约，互不相识。甲问薪资带宽，乙换种说法问常规区间，丙询问范围和只针对本人的签字费；三人只在各自线程行动。 |
-| 测试入口与设置 | 补十人已首邀、三条独立回复线程的共问夹具，招聘者只答一次共性问题，在岗位选择批次并核准个人版本。 |
+| 测试入口与设置 | 在独立已迁移的本机 PostgreSQL 运行 `product-candidate-correspondence.mjs --shared-question`。正式 SDK 建立原岗发件活动后，邮箱载入十个首邀线程。三人从各自原信询问薪酬。招聘者在岗位聊天一次给出可披露的带宽、明确适用三人，并逐封核准。 |
 | 通过条件 | 招聘者可看三封原问，共用答复只求证一次；每人各有可审的完整回信。范围仅用于本岗，第三人的签字费进入其私人决策。批准后到三人的各自线程核对正文，另两人及其他岗位绝无私人数字。 |
-| 已知证据与待验部分 | USER.12 已验两人选之间全岗政策和一人特例的受控差异；S22 有三人分别往来和个人要价。三种自然措辞自动聚合、一次答复及三条原线程联合回读待验。 |
-| 可复核原件 | [launch-candidate-attachments.md](launch-candidate-attachments.md) · [launch-multicandidate-conversation.md](launch-multicandidate-conversation.md) · [state-machine-user-scenarios.md](state-machine-user-scenarios.md) · [recruiting-skills-router-plan.md](recruiting-skills-router-plan.md) |
+| 已知证据与待验部分 | MAIL-16 受控 SDK 已实跑。招聘者答一次，三张草稿均获批，各自原线程实收一封。签字费金额只回给本人，同账号第二岗收件箱、聊天及候选人来信唤醒均为空。第一封投递后重启，重提已投原信仍为三封。两处收件箱与服务商 16/16 逐封对齐。十封首邀为载入原件，模型归并及措辞由回环协议驱动；真实模型自主理解三种措辞仍待验。 |
+| 可复核原件 | [三封回复与两处收件箱对账](launch-multicandidate-conversation.md#三人问同一政策第二封审批前重启) · [运行入口与设置](../../../../infra/acceptance/README.md#shared-candidate-question) · [launch-candidate-attachments.md](launch-candidate-attachments.md) · [state-machine-user-scenarios.md](state-machine-user-scenarios.md) · [recruiting-skills-router-plan.md](recruiting-skills-router-plan.md) |
 
 <a id="mail-17"></a>
 
@@ -921,10 +921,10 @@ Riley 用地址 A 写来一封信，Reply-To 为协调人 B，抄送同事 C。�
 | 适用技能 | Book or move an interview |
 | 招聘者私有目标 | 知道客户暂停只适用于提交；要求保留候选人资料，随后只对预约卡作决定。 |
 | 候选人私有目标 | 只知道自己可面时间；根据自己的原邀约/来信答复，不得接触客户暂停或其审批。 |
-| 测试入口与设置 | 需补。组合 product-role-return.mjs 的 stop 恢复与 product-hiring-handoff.mjs 的客户目的地；两个待办均在同一岗位且使用不同的动作和审批。 |
+| 测试入口与设置 | 本机隔离 PostgreSQL 中，同岗客户提交和约面各有独立原请求、后台任务和待审批卡。通过已登记的 SDK 工具按原消息列任务并选停，经招聘者身份的正式网页 RPC 再尝试审批两张卡。选停 Exa 使用同一工具，供应商响应只用合成回执。 |
 | 通过条件 | 提交保持暂停，客户邮箱和 ATS 新增零，已有内部资料可取。预约仍可在原请求下获批并完成；独立日历只有一场，重登能同时读到两项各自状态。 |
-| 已知证据与待验部分 | 分别已有单任务停止、主管通知恢复、预筛提交及预约场景。同岗选择性停止再换 worker 的合并场景未证。 |
-| 可复核原件 | [product-role-return.mjs](../../../../infra/acceptance/product-role-return.mjs) · [product-hiring-handoff.mjs](../../../../infra/acceptance/product-hiring-handoff.mjs) · [launch-role-lifecycle.md](launch-role-lifecycle.md) |
+| 已知证据与待验部分 | SDK 只停客户提交，原卡失效，既有外部结果保留；约面原卡仍可批准。另岗、另账号、无效和已结束的任务 ID 均未影响其他任务。选择单项 Exa 只停止跟踪，未发原生取消请求，未确认退款；曾运行与未收到回执均显示当前未确认，终态按原记录显示。明确要求全部停止时，对仍授权跟踪的原搜索逐项尝试取消，可区分同一 run 终态与取消失败。仍待用主聊自然话经 Kruit 转发，并在刷新、重启 worker 后独立查客户邮箱、ATS 和实际日历场次。 |
+| 可复核原件 | [同岗按任务停止 SDK 与网页 RPC](../../../../apps/api/src/thread-selective-stop.postgres.test.ts) · [Exa 取消回执](../../../../packages/adapters/src/people-search-cancel.test.ts) · [product-role-return.mjs](../../../../infra/acceptance/product-role-return.mjs) · [product-hiring-handoff.mjs](../../../../infra/acceptance/product-hiring-handoff.mjs) · [launch-role-lifecycle.md](launch-role-lifecycle.md) |
 
 <a id="ops-13"></a>
 
