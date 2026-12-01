@@ -100,7 +100,11 @@ test("only the synthetic client and candidate receive authenticated Gmail; the a
     assert.ok(bytes.includes(Buffer.from("Morgan Lane")));
     assert.equal(bytes.subarray(0, 5).toString(), "%PDF-");
 
-    assert.equal(typeof s.clientTurn, "function", "a client decides only from their own received submission");
+    assert.equal(
+      typeof s.clientTurn,
+      "function",
+      "a client decides only from their own received submission",
+    );
     const uninvited = () => assert.fail("no client model call without a client delivery");
     await assert.rejects(s.clientTurn(answer.inReplyTo, uninvited), /client.*received/i);
     const silent = await s.clientTurn(first.id, async ({ letter, documents }) => {
@@ -113,14 +117,30 @@ test("only the synthetic client and candidate receive authenticated Gmail; the a
     const readThread = async (threadId) => {
       const response = await post(
         "https://gmailmcp.googleapis.com/mcp/v1",
-        JSON.stringify({ id: 1, method: "tools/call", params: { name: "get_thread", arguments: { threadId } } }),
+        JSON.stringify({
+          id: 1,
+          method: "tools/call",
+          params: { name: "get_thread", arguments: { threadId } },
+        }),
         { authorization: `Bearer ${access_token}` },
       );
       return (await response.json()).result;
     };
-    assert.deepEqual((await readThread(first.threadId)).structuredContent.messages.map((m) => m.id), [first.id]);
+    assert.deepEqual(
+      (await readThread(first.threadId)).structuredContent.messages.map((m) => m.id),
+      [first.id],
+    );
     for (const action of ["follow_up", "advance"]) {
-      assert.ok((await deliver(client, access_token, owner, `The prescreen answer was 3 in 40 trials. Resume: ${sourceResume}`)).ok);
+      assert.ok(
+        (
+          await deliver(
+            client,
+            access_token,
+            owner,
+            `The prescreen answer was 3 in 40 trials. Resume: ${sourceResume}`,
+          )
+        ).ok,
+      );
       const submission = s.inbox.get(client).at(-1);
       const body = `My own ${action} about the candidate's investigation.\nPlease reply here.`;
       let decisions = 0;
@@ -132,7 +152,10 @@ test("only the synthetic client and candidate receive authenticated Gmail; the a
         assert.match(documents[0].text, /Morgan Lane/);
         return { decision: action, body };
       };
-      const [turn, replay] = await Promise.all([s.clientTurn(submission.id, decide), s.clientTurn(submission.id, decide)]);
+      const [turn, replay] = await Promise.all([
+        s.clientTurn(submission.id, decide),
+        s.clientTurn(submission.id, decide),
+      ]);
       assert.equal(decisions, 1);
       assert.deepEqual(turn, replay);
       assert.equal(turn.reply.from, client);
@@ -141,7 +164,10 @@ test("only the synthetic client and candidate receive authenticated Gmail; the a
       assert.equal(turn.reply.threadId, submission.threadId);
       assert.equal(turn.reply.body, body);
       const { structuredContent: thread } = await readThread(submission.threadId);
-      assert.deepEqual(thread.messages.map((m) => m.id), [submission.id, turn.reply.id]);
+      assert.deepEqual(
+        thread.messages.map((m) => m.id),
+        [submission.id, turn.reply.id],
+      );
       assert.equal(thread.messages[1].plaintextBody, body);
       assert.equal(thread.messages[1].sender, client);
       assert.deepEqual(thread.messages[1].toRecipients, [owner]);

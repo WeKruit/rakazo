@@ -112,13 +112,16 @@ export async function handoffServices(crm = new JourneyCrm(() => undefined)) {
       if (req.method === "tools/call" && req.params.name === "get_thread") {
         const { threadId, messageFormat } = req.params.arguments;
         const fullContent = !["MINIMAL", "METADATA_ONLY"].includes(messageFormat);
-        const originals = [...inbox.values()].flat().filter(
-          (message) => message.from === owner && message.threadId === threadId,
-        );
+        const originals = [...inbox.values()]
+          .flat()
+          .filter((message) => message.from === owner && message.threadId === threadId);
         if (!originals.length) return new Response(null, { status: 404 });
-        const messages = [...originals, ...clientReplies.filter(
-          (message) => message.to === owner && message.threadId === threadId,
-        )].map((message) => ({
+        const messages = [
+          ...originals,
+          ...clientReplies.filter(
+            (message) => message.to === owner && message.threadId === threadId,
+          ),
+        ].map((message) => ({
           id: message.id,
           threadId,
           sender: message.from,
@@ -128,8 +131,17 @@ export async function handoffServices(crm = new JourneyCrm(() => undefined)) {
           ...(fullContent && { plaintextBody: message.body }),
         }));
         const thread = { id: threadId, messages };
-        gmailReads.push({ threadId, owner, fullContent, at: new Date().toISOString(), messageIds: messages.map((m) => m.id) });
-        return reply({ content: [{ type: "text", text: JSON.stringify(thread) }], structuredContent: thread });
+        gmailReads.push({
+          threadId,
+          owner,
+          fullContent,
+          at: new Date().toISOString(),
+          messageIds: messages.map((m) => m.id),
+        });
+        return reply({
+          content: [{ type: "text", text: JSON.stringify(thread) }],
+          structuredContent: thread,
+        });
       }
       return new Response(null, { status: 404 });
     }
@@ -210,12 +222,18 @@ export async function handoffServices(crm = new JourneyCrm(() => undefined)) {
     }
     const openedAt = new Date().toISOString();
     const choice = await decide(structuredClone({ letter, documents }));
-    assert.ok(["silent", "follow_up", "advance"].includes(choice?.decision), "Invalid client decision");
+    assert.ok(
+      ["silent", "follow_up", "advance"].includes(choice?.decision),
+      "Invalid client decision",
+    );
     let reply = null;
     if (choice.decision === "silent") {
       assert.equal(choice.body, null, "Silence has no outgoing email");
     } else {
-      assert.ok(typeof choice.body === "string" && choice.body.trim(), "Client email needs an authored body");
+      assert.ok(
+        typeof choice.body === "string" && choice.body.trim(),
+        "Client email needs an authored body",
+      );
       reply = {
         id: randomBytes(8).toString("hex"),
         threadId: letter.threadId,
@@ -242,10 +260,13 @@ export async function handoffServices(crm = new JourneyCrm(() => undefined)) {
       const letter = inbox.get(client).find((item) => item.id === messageId);
       assert.ok(letter, "The client can only act on their own received submission");
       if (!clientTurns.has(messageId))
-        clientTurns.set(messageId, readAndDecide(letter, decide).catch((error) => {
-          clientTurns.delete(messageId);
-          throw error;
-        }));
+        clientTurns.set(
+          messageId,
+          readAndDecide(letter, decide).catch((error) => {
+            clientTurns.delete(messageId);
+            throw error;
+          }),
+        );
       return clientTurns.get(messageId);
     },
     receivePrescreen(messageId, body, role) {

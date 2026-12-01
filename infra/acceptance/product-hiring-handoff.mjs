@@ -116,7 +116,9 @@ async function actor(persona, goal, facts) {
   evidence.actors.push({
     persona,
     model: body.model,
-    inputSha256: createHash("sha256").update(messages.map((m) => m.content).join("\n\n")).digest("hex"),
+    inputSha256: createHash("sha256")
+      .update(messages.map((m) => m.content).join("\n\n"))
+      .digest("hex"),
     usage: body.usage ?? null,
     result,
   });
@@ -649,11 +651,7 @@ async function runAgentic({ person, crmRole, source }) {
   );
   if (clientConversation) {
     const turn = await provider.clientTurn(submission.id, (view) =>
-      actor(
-        "client hiring manager",
-        clientReviewGoal,
-        view,
-      ),
+      actor("client hiring manager", clientReviewGoal, view),
     );
     evidence.steps.clientReview = turn;
     await checkpoint();
@@ -663,18 +661,30 @@ async function runAgentic({ person, crmRole, source }) {
       { sent: submission, threadReference: submission.threadId },
     );
     const read = await wait("product read of the client's original Gmail thread", () =>
-      provider.gmailReads.slice(readStart).find((entry) =>
-        entry.fullContent && entry.owner === email && entry.threadId === submission.threadId &&
-        entry.messageIds.includes(turn.reply?.id ?? submission.id)
-      ),
+      provider.gmailReads
+        .slice(readStart)
+        .find(
+          (entry) =>
+            entry.fullContent &&
+            entry.owner === email &&
+            entry.threadId === submission.threadId &&
+            entry.messageIds.includes(turn.reply?.id ?? submission.id),
+        ),
     );
     const reply = await wait("role report to this recruiter request", async () => {
-      const last = (await messages()).findLast((message) =>
-        message.role === "bot" && !message.internal && message.requestMessageIds?.includes(request.id) &&
-        Date.parse(message.createdAt) >= Date.parse(read.at) && message.blocks.some((b) => b.kind === "text")
+      const last = (await messages()).findLast(
+        (message) =>
+          message.role === "bot" &&
+          !message.internal &&
+          message.requestMessageIds?.includes(request.id) &&
+          Date.parse(message.createdAt) >= Date.parse(read.at) &&
+          message.blocks.some((b) => b.kind === "text"),
       );
       if (!last?.runId) return null;
-      const run = await app.prisma.run.findUnique({ where: { id: last.runId }, select: { status: true } });
+      const run = await app.prisma.run.findUnique({
+        where: { id: last.runId },
+        select: { status: true },
+      });
       return run?.status === "completed" ? last : null;
     });
     assert.deepEqual(read.messageIds, [submission.id, ...(turn.reply ? [turn.reply.id] : [])]);
@@ -823,7 +833,8 @@ async function reviewEvidence() {
         clientModelCall: evidence.actors.find((entry) => entry.persona === "client hiring manager"),
         actualRecords: evidence.observed,
         failure: evidence.failure ?? null,
-        coverage: "Begins with the selected CRM person and stops at reading the client thread. No calendar event is seeded or interview conducted.",
+        coverage:
+          "Begins with the selected CRM person and stops at reading the client thread. No calendar event is seeded or interview conducted.",
       },
     );
     return;
@@ -887,7 +898,10 @@ async function gatherEvidence() {
     timeline,
     inboxes: Object.fromEntries(provider.inbox),
     candidateReplies: provider.prescreenReturns,
-    ...(clientConversation && { clientReplies: provider.clientReplies, gmailReads: provider.gmailReads }),
+    ...(clientConversation && {
+      clientReplies: provider.clientReplies,
+      gmailReads: provider.gmailReads,
+    }),
     calendar: provider.calendar.events(),
     feedback: role ? (await rpc("recruiting/listFeedback", { roleId: role.id })).feedback : [],
   };
