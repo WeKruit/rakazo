@@ -1,7 +1,7 @@
 import type { ConnectorProvider, JobPublisher } from "@rakazo/adapter-kit";
 import type { Actor, RecruitingCorrespondence } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import { IsolationError } from "@rakazo/db";
+import { IsolationError, listRecruitingSchedulingPlans } from "@rakazo/db";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   CALENDAR_FRESH_MS,
@@ -203,6 +203,71 @@ describe("live role correspondence", () => {
     events = [event("booked", "cancelled", "typed@example.test")];
     expect(await read("typed-email-cancelled-user")).toEqual([
       { id: "calendar:booked", status: "cancelled", roleAssociation: "booking" },
+    ]);
+  });
+  it("shows only the rescheduled provider event for a previously booked plan", async () => {
+    const { prisma } = fixture();
+    const start = "2026-12-09T15:00:00Z";
+    const end = "2026-12-09T15:30:00Z";
+    vi.mocked(listRecruitingSchedulingPlans).mockResolvedValueOnce({
+      plans: [
+        {
+          id: "original-plan",
+          roleTitle: "Designer",
+          candidate: {
+            name: "Morgan Lane",
+            email: "candidate@example.test",
+            timeZone: "UTC",
+          },
+          interviewer: { email: "client@example.test" },
+          calendar: {
+            sourceId: "calendar",
+            start: "2026-12-08T15:00:00Z",
+            end: "2026-12-08T15:30:00Z",
+          },
+          bookingStatus: "completed",
+          bookingEffectId: "approved-create",
+          bookingEventId: "same-event",
+        },
+      ],
+      slots: [],
+      partial: false,
+    } as never);
+    const execute = vi.fn(async function* () {
+      yield {
+        type: "result",
+        data: {
+          structuredContent: {
+            events: [
+              {
+                id: "same-event",
+                summary: "Rescheduled interview",
+                status: "confirmed",
+                start: { dateTime: start },
+                end: { dateTime: end },
+                attendees: [{ email: "candidate@example.test" }],
+              },
+            ],
+          },
+        },
+      } as const;
+    });
+    const output = empty();
+    await refreshRecruitingCorrespondence(
+      { prisma, connectors: { execute } as Pick<ConnectorProvider, "execute"> },
+      { ...actor, userId: "moved-calendar-user" },
+      { roleId: "role", threadId: "thread", view: "interview" },
+      [source("calendar")],
+      output,
+    );
+    expect(
+      output.events.map(({ id, start, roleAssociation }) => ({
+        id,
+        start,
+        roleAssociation,
+      })),
+    ).toEqual([
+      { id: "calendar:same-event", start, roleAssociation: "booking" },
     ]);
   });
   it("does not read the calendar for a role with nobody to match", async () => {

@@ -777,7 +777,7 @@ database("scheduling plan persistence (local PostgreSQL)", () => {
       where: { id: booking.id },
       data: { status: "completed", result: { structuredContent: booked } },
     });
-    expect((await read()).bookingStatus).toBe("completed");
+    expect(await read()).toMatchObject({ bookingStatus: "completed", bookingEventId: booked.id });
     const sentId = randomUUID();
     await prisma.externalEffect.update({
       where: { id: saved.confirmationEffectId! },

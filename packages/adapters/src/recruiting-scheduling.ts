@@ -15,6 +15,7 @@ export function schedulingPlanHash(plan: RecruitingSchedulingPlan) {
   const {
     id: _id,
     createdAt: _created,
+    bookingEventId: _event,
     bookingEffectId: _booking,
     confirmationEffectId: _confirmation,
     bookingStatus: _bs,

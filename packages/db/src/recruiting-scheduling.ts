@@ -655,6 +655,7 @@ async function outcome(tx: Tx, actor: Actor, plan: RecruitingSchedulingPlan, lin
   const booking = await status(plan.bookingEffectId);
   return {
     ...plan,
+    ...(booked ? { bookingEventId: booked.uid } : {}),
     bookingStatus:
       booked && (await cancelled(tx, actor, plan, booked.at, booked.uid))
         ? ("cancelled" as const)

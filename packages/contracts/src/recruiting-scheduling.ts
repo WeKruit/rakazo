@@ -78,6 +78,8 @@ export const RecruitingSchedulingPlanSchema = RecruitingSchedulingPlanInputSchem
   // Cancelled: the booking was made and a later confirmed cancellation of it completed.
   bookingStatus: z.enum(["pending", "completed", "failed", "uncertain", "cancelled"]).nullable(),
   confirmationStatus: z.enum(["pending", "completed", "failed", "uncertain"]).nullable(),
+  // The provider event identity proven by this plan’s booking receipt or calendar readback.
+  bookingEventId: Id.optional(),
   bookingEffectId: Id.nullable(),
   confirmationEffectId: Id.nullable(),
 });

@@ -403,28 +403,11 @@ export async function refreshRecruitingCorrespondence(
       : { plans: [], partial: false };
   const bookingIds = new Set<string>();
   const planBookingIds = new Map<string, string>();
-  const proofIds = plans.plans.flatMap((plan) =>
-    plan.bookingStatus === "completed" && plan.bookingEffectId ? [plan.bookingEffectId] : [],
-  );
-  if (proofIds.length) {
-    const proofs = await deps.prisma.externalEffect.findMany({
-      where: {
-        id: { in: proofIds },
-        spaceId: actor.spaceId,
-        status: "completed",
-        run: { userId: actor.userId, spaceId: actor.spaceId, threadId: scope.threadId },
-      },
-      select: { id: true, result: true },
-    });
-    for (const proof of proofs) {
-      const plan = plans.plans.find((plan) => plan.bookingEffectId === proof.id);
-      const body = mcpObject(proof.result);
-      const uid = record(body?.data)?.uid;
-      if (plan && typeof uid === "string") {
-        const eventId = `${plan.calendar.sourceId}:booking:${uid}`;
-        bookingIds.add(eventId);
-        planBookingIds.set(`plan:${plan.id}`, eventId);
-      }
+  for (const plan of plans.plans) {
+    if (plan.bookingEventId) {
+      const eventId = `${plan.calendar.sourceId}:${plan.bookingEventId}`;
+      bookingIds.add(eventId);
+      planBookingIds.set(`plan:${plan.id}`, eventId);
     }
   }
   // An interview booked from this role's conversation is the role's whoever its guests are, so a
