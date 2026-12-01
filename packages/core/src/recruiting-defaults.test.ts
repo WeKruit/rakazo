@@ -37,6 +37,13 @@ describe("maintained recruiting defaults", () => {
       expect.arrayContaining(RECRUITING_DEFAULT_SKILLS.map((s) => [s.description, s.body])),
     );
   });
+  it("loads the same shared instructions in the harness role bundle", () => {
+    const roleBundle = readFileSync(
+      new URL("../../../docs/wekruit/handoff-2026-11-30/bakeoff/bundle/CLAUDE.md", import.meta.url),
+      "utf8",
+    );
+    expect(roleBundle.startsWith(RECRUITING_SHARED_INSTRUCTIONS + "\n\n")).toBe(true);
+  });
   it("ships the approved English sections in the identity, catalog and on-demand body slots", () => {
     const approved = readFileSync(
       new URL(
