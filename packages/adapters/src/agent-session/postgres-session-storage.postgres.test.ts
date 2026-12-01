@@ -18,7 +18,6 @@ import {
 import type { PoolClient } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { stopRuns } from "../stop-work.js";
-import { claudeCardReplyResult, claudeToolSawCardMessage } from "./claude-card-checkpoint.js";
 import { PostgresSessionStorage } from "./postgres-session-storage.js";
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -76,34 +75,6 @@ describePostgres("Pi session storage (PostgreSQL)", () => {
     await prisma.organization.deleteMany({ where: { id: organizationId } });
     await prisma.user.deleteMany({ where: { id: userId } });
     await close();
-  });
-
-  it("allows the tool whose native parent chain carries the exact card edit, while other calls stay fenced", async () => {
-    const { id } = await freshSession();
-    const decision = { id: "input", text: "Call me", originalToolUseId: "original" };
-    const tool = (id: string) => ({ type: "tool_use", id });
-    const assistant = (id: string, parentUuid: string, useId: string) => ({
-      type: "assistant", uuid: id, parentUuid, message: { content: [tool(useId)] },
-    });
-    const entries = [
-      assistant("before", "none", "stale"),
-      { type: "user", uuid: "result", parentUuid: "before", message: { content: [{
-        type: "tool_result", tool_use_id: "original", content: [{ type: "text", text: claudeCardReplyResult("original", true, decision.text) }],
-      }] } },
-      assistant("after", "result", "revised"),
-      assistant("sibling", "before", "outside"),
-      { type: "attachment", uuid: "queued", parentUuid: "sibling", attachment: {
-        type: "queued_command", source_uuid: decision.id, origin: { kind: "human" }, prompt: decision.text,
-      } },
-      assistant("queued-reply", "queued", "following"),
-    ];
-    await prisma.sessionEntry.createMany({data: entries.map((body,seq) => ({
-      sessionId:id, id:JSON.stringify(["claude","",body.uuid]), seq, type:"claude", customType:"", timestamp:BigInt(Date.now()), body,
-    }))});
-    for (const tool of ["stale", "outside"]) expect(await claudeToolSawCardMessage(prisma,id,tool,decision)).toBe(false);
-    for (const tool of ["revised", "following"]) expect(await claudeToolSawCardMessage(prisma,id,tool,decision)).toBe(true);
-    expect(await claudeToolSawCardMessage(prisma,id,"revised",{...decision,text:"Other text"})).toBe(false);
-    expect(await claudeToolSawCardMessage(prisma,id,"revised",{...decision,originalToolUseId:"other"})).toBe(false);
   });
 
   describe("conformance", () => {

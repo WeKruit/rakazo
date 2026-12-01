@@ -31,10 +31,11 @@ import {
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { roleMailDispositionProgress } from "../candidate-mail-disposition.js";
+import { isRequestedMailReplyEdit } from "../mail-reply-edit.js";
 import { closeUnusedCardConfirmations, offerCardConfirmation } from "../send-confirmation.js";
 import { questionBesideClaudeApproval } from "./claude-approval-question.js";
 import { readRoleReplyApprovalEvidence } from "./role-mail-evidence.js";
-import { type ClaudeCardCheckpoint, claudeToolSawCardMessage, currentClaudeCard } from "./claude-card-checkpoint.js";
+import { type ClaudeCardCheckpoint, currentClaudeCard } from "./claude-card-checkpoint.js";
 import {
   foldedSupervisorPrompts,
   type NativePeerReceipt,
@@ -628,6 +629,7 @@ export async function driveClaudeRecruitingSession(
     let first = nextInput(queued);
     let approvesUnchangedCard = false;
     let replacementBody = false;
+    let requestedEdit: Parameters<typeof isRequestedMailReplyEdit>[0] | undefined;
     while (deferred?.effectId && deferred.runId && first?.kind === "message" && first.messageId) {
       // A side question must not resolve the native tool or open a run that retires its card.
       reviewingPendingMessage = true;
@@ -844,6 +846,18 @@ export async function driveClaudeRecruitingSession(
         });
         // A request to edit or cancel cannot be used as typed consent to send the old draft.
         if (!approvesUnchangedCard) await closeUnusedCardConfirmations(db, key, first.id);
+        if (replacementBody && first.payload.text) {
+          const original = await db.externalEffect.findFirstOrThrow({
+            where: {
+              id: deferred.effectId,
+              status: "failed",
+              spaceId: key.spaceId,
+              run: { threadId: key.threadId, botId: key.botId, userId: key.userId },
+            },
+            select: { kind: true, request: true, result: true },
+          });
+          requestedEdit = { ...original, messageId: first.messageId, body: first.payload.text };
+        }
       }
       if (deferred.interruptedBeforeDeferral)
         await submitCardOutcome(first, deferred.id, answer);
@@ -1333,10 +1347,16 @@ export async function driveClaudeRecruitingSession(
                     resumeInput?.kind === "message" &&
                     !humanDecisionConsumed &&
                     event.tool_use_id !== deferred?.id &&
-                    !(humanDecisionSent && deferred && resumeInput.payload.text &&
-                      await claudeToolSawCardMessage(db, key.sessionId, event.tool_use_id, {
-                        id: resumeInput.id, text: resumeInput.payload.text, originalToolUseId: deferred.id,
-                      }))
+                    event.prompt_id !== resumeInput.id &&
+                    !(
+                      requestedEdit &&
+                      event.tool_name.startsWith("mcp__recruiting__") &&
+                      isRequestedMailReplyEdit(
+                        requestedEdit,
+                        config.storedToolName(event.tool_name.slice("mcp__recruiting__".length)),
+                        event.tool_input,
+                      )
+                    )
                   ) {
                     return {
                       hookSpecificOutput: {
