@@ -6,6 +6,7 @@ import {
   listRecruitingSchedulingPlans,
   listRoleCampaigns,
   readRoleMailContacts,
+  readRoleDecisionPeople,
   recruitingRoleContactScope,
   roleCampaignLeadAddresses,
 } from "@rakazo/db";
@@ -102,6 +103,17 @@ export async function readCandidateRecords(
       })
     : [];
   const byKey = new Map(candidates.map((person) => [person.candidateKey, person]));
+  const joined = namedContacts.flatMap((contact) =>
+    contact.sources.length === 1 && claims.has(contact.email) ? contact.sources : [],
+  );
+  if (joined.length) {
+    for (const identity of await readRoleDecisionPeople(prisma, actor, roleId, [
+      ...new Set(joined),
+    ])) {
+      const source = byKey.get(identity.requestedKey);
+      if (source) source.consideration = identity.consideration;
+    }
+  }
   const target = role.target;
   const contacts = target
     ? await prisma.recruitingCrmContact.findMany({

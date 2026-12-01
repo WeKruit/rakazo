@@ -62,13 +62,13 @@ export function roleDirectoryMembershipSql(
 ) {
   if (contacts?.length === 0)
     return Prisma.sql`directory_people AS (
-    SELECT c.*, NULL::text AS "outreachEmail", false AS "outreachOnly"
+    SELECT c.*, NULL::text AS "outreachEmail", false AS "outreachOnly", c."candidateKey" AS "decisionKey"
     FROM "recruiting_candidates" c WHERE c."roleId" IN (${roleIds}))`;
   const named = contacts
     ? Prisma.sql`SELECT * FROM jsonb_to_recordset(${JSON.stringify(contacts)}::jsonb) AS n("roleId" text,key text,email text,sources text[])`
     : roleMailContactsSql(roleIds);
   return Prisma.sql`named_outreach AS MATERIALIZED (${named}),
-    directory_people AS (
+    directory_rows AS (
       SELECT c."roleId", c."candidateKey", c.shortlisted, c."shortlistedAt", c.revision, c.verdict, c.consideration, c.grade, c."gradedPageId",
         CASE WHEN count(DISTINCT n.email)=1 THEN min(n.email) END AS "outreachEmail",
         coalesce(bool_or(n.key=c."candidateKey"),false) AS "outreachOnly"
@@ -83,6 +83,19 @@ export function roleDirectoryMembershipSql(
       SELECT n."roleId", n.key, false, NULL::timestamp, 0, NULL::jsonb, NULL::jsonb, NULL::text, NULL::text, n.email, true
       FROM named_outreach n WHERE cardinality(n.sources)=0 AND NOT EXISTS (
         SELECT 1 FROM recruiting_candidates c WHERE c."roleId"=n."roleId" AND c."candidateKey"=n.key)
+    ), named_decision_owners AS (
+      SELECT n."roleId", n.sources[1] AS person, min(n.key) AS owner
+      FROM named_outreach n JOIN recruiting_candidates old ON old."roleId"=n."roleId" AND old."candidateKey"=n.key
+      WHERE cardinality(n.sources)=1 AND old.revision>0
+      GROUP BY n."roleId", n.sources[1] HAVING count(DISTINCT n.key)=1
+    ), directory_people AS (
+      SELECT c."roleId", c."candidateKey", coalesce(old.shortlisted,c.shortlisted) AS shortlisted,
+        CASE WHEN old."candidateKey" IS NULL THEN c."shortlistedAt" ELSE old."shortlistedAt" END AS "shortlistedAt",
+        coalesce(old.revision,c.revision) AS revision, c.verdict,
+        coalesce(old.consideration,c.consideration) AS consideration, c.grade, c."gradedPageId",
+        c."outreachEmail", c."outreachOnly", coalesce(old."candidateKey",c."candidateKey") AS "decisionKey"
+      FROM directory_rows c LEFT JOIN named_decision_owners n ON c.revision=0 AND n."roleId"=c."roleId" AND n.person=c."candidateKey"
+      LEFT JOIN recruiting_candidates old ON old."roleId"=n."roleId" AND old."candidateKey"=n.owner
     )`;
 }
 
@@ -129,6 +142,36 @@ export async function readRoleMailContacts(
     contact.sources = [...new Set([...contact.sources, ...keys.map((row) => row.candidateKey)])];
   }
   return contacts;
+}
+
+/** A unique source may appear after the first invitation already received a decision. */
+export async function readPriorMailDecisionKeys(
+  tx: Prisma.TransactionClient,
+  actor: Actor,
+  roleId: string,
+  keys: readonly string[],
+) {
+  const result = new Map<string, string>();
+  if (!keys.length) return result;
+  const prior = await tx.recruitingCandidate.findMany({
+    where: {
+      roleId,
+      role: { userId: actor.userId, spaceId: actor.spaceId },
+      candidateKey: { startsWith: "email:" },
+      revision: { gt: 0 },
+    },
+    select: { candidateKey: true },
+    take: 1,
+  });
+  if (!prior.length) return result;
+  const contacts = await readRoleMailContacts(tx, actor, roleId);
+  if (!contacts.length) return result;
+  const owners = await tx.$queryRaw<{ candidateKey: string; decisionKey: string }[]>(Prisma.sql`
+    WITH ${roleDirectoryMembershipSql(Prisma.sql`SELECT ${roleId}::text`, contacts)}
+    SELECT "candidateKey", "decisionKey" FROM directory_people
+    WHERE "decisionKey"<>"candidateKey" AND "candidateKey" IN (${Prisma.join(keys)})`);
+  for (const owner of owners) result.set(owner.candidateKey, owner.decisionKey);
+  return result;
 }
 
 /** Exact material keys proven to describe the same person in this role, including historical keys. */

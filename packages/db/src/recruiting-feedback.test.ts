@@ -13,6 +13,16 @@ import {
 import * as searchProgress from "./recruiting-request-progress.js";
 import { IsolationError } from "./scope.js";
 
+// These saved candidates have no prior mail or CRM identity. PostgreSQL covers both identity joins.
+vi.mock("./recruiting-role-mail-contacts.js", async (load) => ({
+  ...(await load<typeof import("./recruiting-role-mail-contacts.js")>()),
+  readPriorMailDecisionKeys: vi.fn(async () => new Map()),
+}));
+vi.mock("./recruiting-candidate-identities.js", async (load) => ({
+  ...(await load<typeof import("./recruiting-candidate-identities.js")>()),
+  readRoleCrmDecisionPeople: vi.fn(async () => []),
+}));
+
 // These in-memory role fixtures have no sourcing requests. The PostgreSQL suites exercise resumption.
 vi.spyOn(searchProgress, "continueChangedRoleDiscovery").mockResolvedValue(undefined);
 
@@ -516,6 +526,7 @@ describe("native recruiting feedback records", () => {
       f.tx.$queryRaw.mockResolvedValue([
         {
           id: "thread",
+          candidateKey: "avery",
           name:
             boundary === "missing name" ? null : boundary === "blank name" ? "  " : "Example Avery",
           sourcePageId: null,
@@ -787,8 +798,12 @@ describe("native recruiting feedback records", () => {
       workspace: { role: { id: "role" } },
     });
     expect(f.tx.recruitingCandidate.findMany).toHaveBeenCalledWith({
-      where: { roleId: "role", candidateKey: { in: ["avery", "blair"] } },
-      select: { candidateKey: true },
+      where: {
+        roleId: "role",
+        role: { userId: actor.userId, spaceId: actor.spaceId },
+        candidateKey: { in: ["avery", "blair"] },
+      },
+      select: expect.objectContaining({ candidateKey: true, revision: true }),
     });
   });
 
@@ -825,8 +840,12 @@ describe("native recruiting feedback records", () => {
       }),
     ).toMatchObject({ choice: "not_fit" });
     expect(f.tx.recruitingCandidate.findMany).toHaveBeenCalledWith({
-      where: { roleId: "role", candidateKey: { in: ["avery"] } },
-      select: { candidateKey: true },
+      where: {
+        roleId: "role",
+        role: { userId: actor.userId, spaceId: actor.spaceId },
+        candidateKey: { in: ["avery"] },
+      },
+      select: expect.objectContaining({ candidateKey: true, revision: true }),
     });
     f.tx.recruitingCandidate.findMany.mockResolvedValueOnce([]);
     await expect(

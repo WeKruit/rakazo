@@ -1671,6 +1671,11 @@ function crmFixture(additionalRows: readonly unknown[] = []) {
       ),
     },
   };
+  tx.recruitingCandidate.findMany.mockImplementation(async ({ where }) => {
+    if (!where.candidateKey.in?.includes(occurrence.candidateKey)) return [];
+    const person = await tx.recruitingCandidate.findUnique();
+    return person ? [person] : [];
+  });
   const prisma = {
     $executeRaw: vi.fn(async () => 0),
     $transaction: vi.fn(async (fn) => fn(tx)),

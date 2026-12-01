@@ -1,11 +1,14 @@
 import { type Actor, RecruitingCandidateConsiderationSchema } from "@rakazo/contracts";
-import { type Prisma } from "./client.js";
+import type { Prisma } from "./client.js";
 import { isNativeHumanMessage, type SourceMessage } from "./messages.js";
 import {
   isRoleCrmDecisionKey,
   readRoleCrmDecisionPeople,
 } from "./recruiting-candidate-identities.js";
-import { readRoleMailContacts } from "./recruiting-role-mail-contacts.js";
+import {
+  readRoleMailContacts,
+  readPriorMailDecisionKeys,
+} from "./recruiting-role-mail-contacts.js";
 import { continueChangedRoleDiscovery } from "./recruiting-request-progress.js";
 import { RecruitingConflictError } from "./recruiting-errors.js";
 import { IsolationError } from "./scope.js";
@@ -53,11 +56,18 @@ export async function readRoleDecisionPeople(
         !key.startsWith("crm-contact:") &&
         !isRoleCrmDecisionKey(key)),
   );
+  const targets = accepted.map((key) => known.get(key)?.candidateKey ?? key);
+  const decisionOwners = await readPriorMailDecisionKeys(
+    tx,
+    actor,
+    roleId,
+    targets.filter((key) => !key.startsWith("email:") && !isRoleCrmDecisionKey(key)),
+  );
   const stored = await tx.recruitingCandidate.findMany({
     where: {
       roleId,
       role: { userId: actor.userId, spaceId: actor.spaceId },
-      candidateKey: { in: accepted.map((key) => known.get(key)?.candidateKey ?? key) },
+      candidateKey: { in: targets.map((key) => decisionOwners.get(key) ?? key) },
     },
     select: {
       candidateKey: true,
@@ -71,13 +81,15 @@ export async function readRoleDecisionPeople(
   return accepted.flatMap((requestedKey) => {
     const member = known.get(requestedKey),
       candidateKey = member?.candidateKey ?? requestedKey;
+    const stateKey = decisionOwners.get(candidateKey) ?? candidateKey;
     const displayName = member?.displayName,
-      row = byKey.get(candidateKey);
+      row = byKey.get(stateKey);
     if (!row && !displayName) return [];
     return [
       {
         requestedKey,
         candidateKey,
+        stateKey,
         revision: row?.revision ?? 0,
         consideration: row?.consideration ?? null,
         shortlisted: row?.shortlisted ?? false,
@@ -116,7 +128,7 @@ export async function candidateDecisionTarget(
   const candidates = await readRoleDecisionPeople(tx, actor, roleId, keys);
   if (
     candidates.length !== keys.length ||
-    new Set(candidates.map((person) => person.candidateKey)).size !== keys.length
+    new Set(candidates.map((person) => person.stateKey)).size !== keys.length
   )
     throw new IsolationError();
   const existing = new Map(
@@ -186,7 +198,7 @@ export async function setCandidateDecisionInTransaction(
   await persistRoleDecisionPeople(tx, roleId, candidates);
   for (const candidate of candidates) {
     const changed = await tx.recruitingCandidate.updateMany({
-      where: { roleId, candidateKey: candidate.candidateKey, revision: candidate.revision },
+      where: { roleId, candidateKey: candidate.stateKey, revision: candidate.revision },
       data: { revision: { increment: 1 }, consideration },
     });
     if (changed.count !== 1) throw new RecruitingConflictError();

@@ -1821,9 +1821,7 @@ async function requireCandidateConsideration(
   roleId: string,
   candidateKey: string,
 ) {
-  const candidate = await tx.recruitingCandidate.findUnique({
-    where: { roleId_candidateKey: { roleId, candidateKey } },
-  });
+  const [candidate] = await readRoleDecisionPeople(tx, actor, roleId, [candidateKey]);
   if (!candidate) throw new IsolationError();
   const state = candidateConsideration(actor, candidate.consideration);
   if (state?.operation === "hold" || state?.operation === "pass")
@@ -7010,7 +7008,7 @@ async function setCandidateShortlistInTransaction(
   const changed = await tx.recruitingCandidate.updateMany({
     where: {
       roleId: role.id,
-      candidateKey: candidate.candidateKey,
+      candidateKey: candidate.stateKey,
       revision: input.expectedRevision,
     },
     data: {

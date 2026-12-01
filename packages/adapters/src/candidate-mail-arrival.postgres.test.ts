@@ -883,11 +883,36 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
     expect(await bookmark(0, true)).toMatchObject({ candidateKey, revision: 1, shortlisted: true });
     expect(await alias(original)).toEqual([original]);
     expect(await alias(original, analytics)).toBeUndefined();
+    await expect(decideMember(roleId, candidateKey, address, "hold", 1)).resolves.toMatchObject({
+      status: "recorded",
+    });
+    const gate = () =>
+      candidateMailCardRefusal(prisma, { ...scope, roleId }, [address], new Date());
+    expect(await gate()).toMatch(/on hold/i);
     const canonical = `linkedin:/in/named-${id}`;
     const addProfile = (key: string) => addSourcedProfile(roleId, key, address);
     await addProfile(canonical);
-    await expect(bookmark(1, false)).rejects.toThrow();
-    expect(await record(roleId)).toMatchObject({ candidateKey: canonical });
+    await expect(bookmark(2, false)).rejects.toThrow();
+    expect((await list()).items).toMatchObject([
+      { key: `sourced:${canonical}`, shortlisted: true },
+    ]);
+    expect(await record(roleId)).toMatchObject({
+      candidateKey: canonical,
+      decision: { operation: "hold" },
+    });
+    await expect(
+      decideMember(roleId, canonical, "Synthetic saved person", "resume", 2),
+    ).resolves.toMatchObject({ status: "recorded" });
+    expect(await gate()).toBeUndefined();
+    expect(
+      await setRecruitingCandidateShortlist(prisma, actor, {
+        threadId,
+        roleId,
+        candidateKey: canonical,
+        expectedRevision: 3,
+        shortlisted: false,
+      }),
+    ).toMatchObject({ candidateKey: canonical, revision: 4, shortlisted: false });
     expect(await alias(original)).toEqual([original, `sourced:${canonical}`]);
     expect(await alias(`sourced:${canonical}`)).toEqual([original, `sourced:${canonical}`]);
     expect((await list()).items.map((row) => row.key)).toEqual([`sourced:${canonical}`]);
