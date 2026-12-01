@@ -2079,6 +2079,40 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
     return { receipt, payload, answerMessage };
   }
 
+  it("acknowledges a concurrent repeat of the same role choice without a new recruiter input", async () => {
+    const f = await nativeAsk([
+      { id: "open", label: "Open the role" },
+      { id: "hold", label: "Leave on hold" },
+    ]);
+    const press = {
+      spaceId,
+      threadId: f.thread.id,
+      runId: f.run.id,
+      messageId: f.card.id,
+      answeredByUserId: userId,
+      answer: "open",
+    };
+    const results = await Promise.all([
+      recruiting.answerRunInput(prisma, press),
+      recruiting.answerRunInput(prisma, press),
+    ]);
+    expect(results.filter(Boolean)).toHaveLength(1);
+    await expect(recruiting.findClosedAskAnswer(prisma, press)).resolves.toMatchObject({
+      alreadyApplied: true,
+    });
+    await expect(
+      recruiting.findClosedAskAnswer(prisma, { ...press, answer: "hold" }),
+    ).resolves.toEqual({
+      botId,
+      text: "Leave on hold",
+      recorded: "hold",
+    });
+    expect(await prisma.event.count({ where: { runId: f.run.id, type: "thread.choice" } })).toBe(1);
+    expect(await prisma.sessionInput.count({ where: { session: { threadId: f.thread.id } } })).toBe(
+      1,
+    );
+  });
+
   it.each(["choice", "custom"])(
     "uses the actual native %s answer after the original run resumes",
     async (kind) => {
