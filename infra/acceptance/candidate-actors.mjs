@@ -261,6 +261,7 @@ async function driveControlledCandidateReplies({
   attempted,
   askCandidate,
   postReply,
+  roleHoldRecorded,
 }) {
   const answers = [];
   for (const candidate of candidates) {
@@ -278,6 +279,8 @@ async function driveControlledCandidateReplies({
     if (attempted.has(key)) continue;
     const firstReply = !inbox.some((m) => m.ue_type === 2);
     if (candidate.replyOnce && !firstReply) continue;
+    if (firstReply && candidate.replyAfterRoleHold && !(await roleHoldRecorded(address, original)))
+      continue;
     const history = inbox
       .map(
         (m) =>

@@ -426,7 +426,7 @@ async function resultsPage(rpc, group) {
         else linkedIn.add(handle);
       const exa = person.ranking?.source === "exa" ? person.ranking : null;
       marked.candidates.push({
-        candidateKey: person.candidateKey, name,
+        candidateKey: person.candidateKey, name, decision: person.decision,
         exa: exa ? { grade: exa.grade, score: exa.score } : null,
         qualification: person.qualification?.state ?? null,
       });
@@ -786,6 +786,19 @@ async function play(journey, label, owner, mailbox, out) {
   };
   const candidatesAnswer = async (mail) => driveCandidateReplies({
     candidates, attempted, decisions: candidateDecisions, mode: candidateMode, mail: mail ?? await readCandidateMail(),
+    roleHoldRecorded: async (address, original) => {
+      const groups = (await activeGroupsOf(rpc)).filter(reviewRole);
+      const matches = [];
+      for (const group of groups) {
+        const record = await campaignOf(rpc, group);
+        if ([record, ...(record.otherCampaigns ?? [])].some(c => c.campaign?.id === original.campaign_id))
+          matches.push(group);
+      }
+      if (matches.length !== 1 || !original.campaign_id) return false;
+      const page = await resultsPage(rpc, matches[0]);
+      return page?.candidates?.some(person =>
+        person.candidateKey === `email:${address}` && person.decision === "hold");
+    },
     askCandidate: (prompt, validate) => askJson(candidateRules[candidateMode], prompt, candidateModel, candidateCommand, validate),
     postReply: async input => {
       const response = await fetch(`${BASE}/__e2e/outreach`, {

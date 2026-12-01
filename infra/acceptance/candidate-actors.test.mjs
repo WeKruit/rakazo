@@ -51,6 +51,24 @@ test("interest journey has separate actor goals and evaluator instructions", () 
   assert.ok(j.reviewCriteria && !j.goals.join(" ").includes(j.reviewCriteria));
 });
 
+test("holds the controlled inbound until this recipient's role decision is visible, without revealing the decision to the actor", async () => {
+  let held = false;
+  const prompts = [];
+  const attempted = new Set();
+  const run = () => driveCandidateReplies({
+    mode: "controlled", candidates: [{ ...candidate, replyAfterRoleHold: true }],
+    attempted, mail: [email("intro", 1)],
+    roleHoldRecorded: async (recipient, original) => held && recipient === address && original.id === "intro",
+    askCandidate: async prompt => { prompts.push(prompt); return { reply: "I'd like to talk." }; },
+    postReply: async () => ({ id: "interested" }),
+  });
+  assert.deepEqual(await run(), []);
+  assert.equal(prompts.length, 0);
+  held = true;
+  assert.equal((await run())[0].replyTo, "intro");
+  assert.doesNotMatch(prompts[0], /on hold|挂起/i);
+});
+
 test("candidate acts only on current addressed and delivered mail, once per stimulus", async () => {
   const foreign = [
     email("foreign", 1, { campaign_id: "another-role" }),

@@ -794,7 +794,7 @@ export const JOURNEYS = [
       {
         name: "Ethan Park",
         address: twoInboxes(recipients, tag)[0],
-        replyAfterRecruiterMessage: true,
+        replyAfterRoleHold: true,
         persona:
           "Ethan Park, a senior data engineer in Portland with 8 years of Spark and Kafka. You answer that you are very interested and ask for a call this week. After that you only answer what the recruiter writes.",
       },
