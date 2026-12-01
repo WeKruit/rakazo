@@ -179,6 +179,17 @@ afterEach(() => {
   native.title = "role-one";
 });
 
+it("only projects the final answer of a recruiting SDK turn", async () => {
+  const answer = "已核实 4 人，还差 46 人。";
+  await worker([human], async function* (_stop, next) {
+    const id = await next();
+    yield { type: "assistant", uuid: "interim", message: { content: [{ type: "text", text: "Next I need to read the remaining records." }] } };
+    yield { type: "assistant", uuid: "public", message: { content: [{ type: "text", text: answer }] } };
+    yield { ...success(id), result: answer };
+  });
+  expect(native.post.mock.calls).toEqual([[human.id, answer, "public"]]);
+});
+
 it("asks for the unresolved earlier original at native Stop and accepts its recorded disposition", async () => {
   native.unresolved.mockResolvedValue({ missing: ["earlier"], pendingClarification: false });
   await worker([mail], async function* (stop, next) {
