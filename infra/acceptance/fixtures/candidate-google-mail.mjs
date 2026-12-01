@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 
 const testMailbox = (address) => typeof address === "string" && /^[^\s@]+@branch-mail\.example\.test$/i.test(address);
 
@@ -14,7 +14,7 @@ function candidateView(message, inbound) {
     timestamp_created: message.receivedAt,
     subject: message.subject,
     body: { text: message.body },
-    attachments: (message.attachments ?? []).map(({ name, mimeType, byteLength }) => ({ name, mimeType, byteLength })),
+    attachments: (message.attachments ?? []).map(({ name, mimeType, bytes }) => ({ name, mimeType, byteLength: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") })),
     provider: "gmail",
   };
 }

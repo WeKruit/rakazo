@@ -7,6 +7,7 @@ test("candidate sees the delivered PDF metadata and replies from their own Gmail
   m.register([a,b]);
   m.inbox.get(a).push({id:"original",threadId:"thread",from:owner,to:a,subject:"Role",body:"Interested?",receivedAt:new Date(0).toISOString(),attachments:[{name:"JD.pdf",mimeType:"application/pdf",byteLength:4,bytes:Buffer.from("1234")}]});
   assert.equal(m.read(a)[0].attachments[0].name,"JD.pdf");
+  assert.equal(m.read(a)[0].attachments[0].sha256,"03ac674216f3e15c761ee1a5e255f067953623c8b388b4459e13f978d7c846f4");
   assert.equal(m.read(a)[0].attachments[0].bytes,undefined);
   assert.throws(()=>m.reply(b,{replyTo:"original",text:"Yes"}));
   assert.equal(m.reply(a,{replyTo:"original",text:"Yes"}).thread_id,"thread");

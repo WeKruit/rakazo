@@ -66,6 +66,7 @@ import {
   messagesOf,
   openCards,
   recruiterCardDetail,
+  recruiterFile,
   requestCount,
   retireRoutines,
   roleChats,
@@ -1072,6 +1073,10 @@ async function play(journey, label, owner, mailbox, out) {
             move.text,
             file ? { name: move.attach, lines: file } : undefined,
           );
+        if (file && (!ui || (typed && !problems.length))) {
+          const upload = recruiterFile(move.attach, file);
+          turn.uploadedFile = { name: upload.name, size: upload.buffer.length, sha256: createHash("sha256").update(upload.buffer).digest("hex") };
+        }
       } else if (ui && move.action === "look") {
         waitForKruit = false;
         const chat = move.chat ? await chatNamed(move.chat) : null;
@@ -1504,8 +1509,14 @@ async function judge(journey, result, requests = []) {
     finalVisibleCards: result.finalVisibleCards,
     ...(journey.observeOwnGmail ? { providerMailboxAtTurn: result.turns.filter(t => t.providerMailbox).map(t => ({turn:t.turn, ...t.providerMailbox})) } : {}),
   };
+  const files = {
+    uploaded: result.turns.flatMap(turn => turn.uploadedFile ? [turn.uploadedFile] : []),
+    received: (result.mail ?? []).filter(m => m.attachments?.length).map(m => ({
+      messageId: m.id, thread: m.thread_id, recipient: m.to_address_email_list, attachments: m.attachments,
+    })),
+  };
   const observations = "\n\nCustomer controls and message source IDs at each move (the same messageId is one card):\n" +
-    JSON.stringify(cardEvidence) + (result.profileMaterials ? "\nCandidate-submitted materials fetched through the signed-in candidate profile routes:\n" + JSON.stringify(result.profileMaterials) : "") + reviewerContext(result.reviewEvidence) + (result.calendar
+    JSON.stringify(cardEvidence) + (files.uploaded.length || files.received.length ? "\nFiles selected in the recruiter composer and actual attachments at the recipient, digested independently:\n" + JSON.stringify(files) : "") + (result.profileMaterials ? "\nCandidate-submitted materials fetched through the signed-in candidate profile routes:\n" + JSON.stringify(result.profileMaterials) : "") + reviewerContext(result.reviewEvidence) + (result.calendar
     ? "\n\nCalendar service events and isolated guest invitation inboxes (UTC; a guest inbox receipt is distinct from an attendee on the event; receipt does not imply the guest opened it):\n" + JSON.stringify(result.calendar)
     : "") + (journey.requiresSearchEvidence ? "\nRecruiter disconnect intervals and dated visible request counts:\n" +
       JSON.stringify(result.turns.map(({ at, disconnectedAt, reconnectedAt, roleProgress }) => ({ at, disconnectedAt, reconnectedAt, roleProgress }))) : "");
