@@ -10,7 +10,9 @@ test("candidate sees the delivered PDF metadata and replies from their own Gmail
   assert.equal(m.read(a)[0].attachments[0].bytes,undefined);
   assert.throws(()=>m.reply(b,{replyTo:"original",text:"Yes"}));
   assert.equal(m.reply(a,{replyTo:"original",text:"Yes"}).thread_id,"thread");
-  assert.notEqual(m.reply(a,{replyTo:"original",text:"Separate",newSubject:"Another topic"}).thread_id,"thread");
+  const separate = m.reply(a,{replyTo:"original",text:"Separate",newSubject:"Another topic"});
+  assert.match(separate.id, /^[a-f0-9]{16}$/);
+  assert.match(separate.thread_id, /^[a-f0-9]{16}$/);
   assert.equal(m.read(a).length,3);
   assert.equal(m.read(b).length,0);
 });

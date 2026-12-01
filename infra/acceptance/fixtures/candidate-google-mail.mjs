@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { randomBytes } from "node:crypto";
 
 const testMailbox = (address) => typeof address === "string" && /^[^\s@]+@branch-mail\.example\.test$/i.test(address);
 
@@ -38,7 +38,7 @@ export function candidateGoogleMail() {
     reply(address, { replyTo, text, newSubject }) {
       const original = inbox.get(address)?.find(msg => msg.id === replyTo && msg.to === address);
       if (!original || !text?.trim()) throw Error("The candidate must reply to a received message.");
-      const message = { id: randomUUID(), threadId: newSubject ? randomUUID() : original.threadId,
+      const message = { id: randomBytes(8).toString("hex"), threadId: newSubject ? randomBytes(8).toString("hex") : original.threadId,
         inReplyTo: newSubject ? undefined : original.id, from: address, to: original.from,
         body: text, subject: newSubject || `Re: ${original.subject}`, receivedAt: new Date().toISOString() };
       clientReplies.push(message);
