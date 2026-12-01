@@ -47,6 +47,7 @@ import {
   peerSends,
   reservePeerReturn,
 } from "./claude-peer-return.js";
+import { reviewClaudeRoleOpening } from "./claude-role-opening.js";
 import { openClaudePeer, selectRecruiterSource } from "./claude-peers.js";
 import { writeClaudeSkills } from "./claude-skills.js";
 import { settledSpecialistResults } from "./claude-specialist-results.js";
@@ -182,6 +183,32 @@ export async function driveClaudeRecruitingSession(
   signal: AbortSignal,
 ): Promise<SessionHostOutcome> {
   const db = deps.prisma;
+  const reportClaudeUsage = (
+    runId: string, uuid: string, model: string, usage: ModelUsage, previous?: ModelUsage,
+  ) =>
+    recordRunUsage(
+      { prisma: db, events: deps.projection.events },
+      { ...key, runId },
+      {
+        type: "usage",
+        provider: "anthropic",
+        model,
+        callId: `${uuid}:${model}`,
+        inputTokens: Math.max(0, usage.inputTokens - (previous?.inputTokens ?? 0)),
+        outputTokens: Math.max(0, usage.outputTokens - (previous?.outputTokens ?? 0)),
+        cacheReadTokens: Math.max(
+          0,
+          usage.cacheReadInputTokens - (previous?.cacheReadInputTokens ?? 0),
+        ),
+        cacheWriteTokens: Math.max(
+          0,
+          usage.cacheCreationInputTokens - (previous?.cacheCreationInputTokens ?? 0),
+        ),
+        costUsd: Math.max(0, usage.costUSD - (previous?.costUSD ?? 0)),
+        costSource: "provider",
+        usageSource: "provider",
+      },
+    );
   const lease = await acquireSessionLease(db, key.sessionId, `${deps.workerId}:${randomUUID()}`);
   if (!lease) return "not_owner";
   const controller = new AbortController();
@@ -772,6 +799,13 @@ export async function driveClaudeRecruitingSession(
             return previous;
           }),
         signal: allSignals,
+        permitsNewRole: (title, original) =>
+          reviewClaudeRoleOpening(db, key, original, title, {
+            cwd: endpoint.cwd,
+            env: modelEnvironment(endpoint),
+            signal: allSignals,
+            recordUsage: (uuid, model, usage) => reportClaudeUsage(current.id, uuid, model, usage),
+          }),
         pauseApproval: async (effectId) => {
           const paused = await deps.load.events.pauseRunForInput({
             ...key,
@@ -1541,29 +1575,7 @@ export async function driveClaudeRecruitingSession(
           const last = priorUsage[model];
           // A resumed query restores cumulative counters; a reset starts a fresh accounting period.
           const previous = last && last.costUSD <= usage.costUSD ? last : undefined;
-          await recordRunUsage(
-            { prisma: db, events: deps.projection.events },
-            { ...key, runId: id },
-            {
-              type: "usage",
-              provider: "anthropic",
-              model,
-              callId: `${m.uuid}:${model}`,
-              inputTokens: Math.max(0, usage.inputTokens - (previous?.inputTokens ?? 0)),
-              outputTokens: Math.max(0, usage.outputTokens - (previous?.outputTokens ?? 0)),
-              cacheReadTokens: Math.max(
-                0,
-                usage.cacheReadInputTokens - (previous?.cacheReadInputTokens ?? 0),
-              ),
-              cacheWriteTokens: Math.max(
-                0,
-                usage.cacheCreationInputTokens - (previous?.cacheCreationInputTokens ?? 0),
-              ),
-              costUsd: Math.max(0, usage.costUSD - (previous?.costUSD ?? 0)),
-              costSource: "provider",
-              usageSource: "provider",
-            },
-          );
+          await reportClaudeUsage(id, m.uuid, model, usage, previous);
           priorUsage[model] = usage;
         }
         if (Object.keys(m.modelUsage ?? {}).length) await setValue("usage", priorUsage);

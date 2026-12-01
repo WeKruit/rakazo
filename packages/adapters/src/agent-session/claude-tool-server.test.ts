@@ -96,6 +96,7 @@ async function fixture(
     answer,
     started: vi.fn(),
     pauseApproval: vi.fn(async () => {}),
+    permitsNewRole: vi.fn(async () => false),
     ended: vi.fn(),
     showRole: vi.fn(),
     runApproved,
@@ -107,13 +108,15 @@ async function fixture(
     title: "Seattle",
     groupId: "original",
   }));
+  const openRole = vi.fn(async () => ({ title: "Seattle", groupId: "new", address: "role-new" }));
+  const selected = vi.fn(() => ({ messageId: "human" }));
   const endpoint = createClaudeToolServer(
     config,
     {} as never,
     1,
     async () => run,
-    { title: peerTitle, nativeSessionId: "native-session", archivedRoles, restoreRole } as never,
-    () => ({ messageId: "human" }),
+    { title: peerTitle, nativeSessionId: "native-session", archivedRoles, restoreRole, openRole, prepareSend: async () => true } as never,
+    selected,
     withdrawn,
   );
   const [host, worker] = InMemoryTransport.createLinkedPair();
@@ -141,6 +144,8 @@ async function fixture(
     });
   return {
     client,
+    openRole,
+    selected,
     execute,
     runApproved,
     before,
@@ -198,6 +203,24 @@ it("gives each native specialist its own prompt and an on-demand catalog of only
 });
 
 describe("product tools on the Claude SDK", () => {
+  it("opens a role only for the exact reviewed request even when another human turn arrives", async () => {
+    const f = await fixture(undefined, undefined, "kruit");
+    try {
+      const args = { title: "Seattle" };
+      const input = { tool_name: "mcp__recruiting__new_role", tool_input: args };
+      expect(await f.before("email-only", input)).toMatchObject({ permissionDecision: "deny" });
+      expect(f.openRole).not.toHaveBeenCalled();
+      f.run.permitsNewRole.mockResolvedValue(true);
+      expect(await f.before("confirmed", input)).toMatchObject({ permissionDecision: "allow" });
+      expect(f.run.permitsNewRole).toHaveBeenLastCalledWith("Seattle", { messageId: "human" });
+      f.selected.mockReturnValue({ messageId: "other" });
+      await f.client.callTool({ name: "new_role", arguments: args, _meta: { "claudecode/toolUseId": "confirmed" } });
+      expect(f.openRole).toHaveBeenCalledExactlyOnceWith("Seattle", { messageId: "human" }, f.run.showRole);
+    } finally {
+      await f.client.close();
+    }
+  });
+
   it("lets Kruit find an archived role and restore its original chat while keeping the tool out of role chats", async () => {
     const name = "restore_role";
     const main = await fixture(undefined, undefined, "kruit");

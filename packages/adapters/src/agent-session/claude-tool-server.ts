@@ -101,6 +101,10 @@ export interface ClaudeToolRun {
   id: string;
   signal: AbortSignal;
   answer?: ClaudeCardAnswer;
+  permitsNewRole(
+    title: string,
+    source: { messageId: string; originalRequestId?: string | null },
+  ): Promise<boolean>;
   runApproved(effectId: string): Promise<ApprovedCallOutcome>;
   recordRecruiterDecision(): Promise<void>;
   pauseApproval(effectId: string): Promise<void>;
@@ -150,6 +154,7 @@ export function createClaudeToolServer(
       name: string;
       args: Record<string, unknown>;
       run: ClaudeToolRun;
+      roleSource?: { messageId: string; originalRequestId?: string | null };
       approvedEffectId?: string;
       result?: CallToolResult;
     }
@@ -225,7 +230,7 @@ export function createClaudeToolServer(
               _meta: { "anthropic/alwaysLoad": true },
               name: "new_role",
               description:
-                "Create a new recruiting role for the recruiter and return its native address. Use when the recruiter asks for a new role.",
+                "Create a role after the recruiter explicitly asks to open one or agrees to your question about opening it. A role brief or a request to draft or send an email can identify the role. If it is missing, ask whether to create it before calling this tool.",
               inputSchema: {
                 type: "object" as const,
                 properties: {
@@ -375,12 +380,25 @@ export function createClaudeToolServer(
       return decision("allow");
     }
     if ((name === "new_role" || name === "restore_role") && peer.title === "kruit") {
-      if (!source((tool_input as { recruiterMessageId?: string }).recruiterMessageId))
+      const args = tool_input as { recruiterMessageId?: string; title?: string };
+      const original = source(args.recruiterMessageId);
+      if (!original)
         return decision("deny", "This role operation needs the original recruiter request.");
+      const run = await active();
+      if (
+        name === "new_role" &&
+        (typeof args.title !== "string" || !(await run.permitsNewRole(args.title, original)))
+      )
+        return decision(
+          "deny",
+          "The recruiter has not authorized opening this role. Use the existing role if one matches. Otherwise use ask_user to ask whether to open it, and continue after the recruiter agrees.",
+        );
+      run.signal.throwIfAborted();
       permitted.set(id, {
         name,
         args: tool_input as Record<string, unknown>,
-        run: await active(),
+        run,
+        roleSource: original,
       });
       return decision("allow");
     }
@@ -531,9 +549,8 @@ export function createClaudeToolServer(
       return { content: [{ type: "text", text: JSON.stringify(role) }] };
     }
     if (item.name === "new_role") {
-      const req = source(
-        typeof item.args.recruiterMessageId === "string" ? item.args.recruiterMessageId : undefined,
-      );
+      const req = item.roleSource;
+      item.run.signal.throwIfAborted();
       if (!req || typeof item.args.title !== "string")
         throw new Error("A role needs its title and original request.");
       const role = await peer.openRole(item.args.title, req, item.run.showRole);
