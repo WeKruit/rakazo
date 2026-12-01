@@ -8,8 +8,8 @@ import { Prisma } from "./client.js";
 import { roleMaterialCandidateIdentities } from "./recruiting-candidate-identities.js";
 
 /**
- * Only a named, provider-identified lead and an actual send in its own role establish this
- * identity. Staged leads, approvals, incoming mail and other roles do not create contacts.
+ * A named lead with a confirmed send, or a dated delivery to a named recipient of an approved
+ * first email, establishes an address in its own role independently of current campaign membership. Staged leads, approvals, incoming mail and other roles do not create contacts.
  * Recompute from the original records so prior sends and later person evidence use one path.
  */
 export function roleMailContactsSql(roleIds: Prisma.Sql) {
@@ -35,6 +35,18 @@ export function roleMailContactsSql(roleIds: Prisma.Sql) {
             AND e."spaceId"=r."spaceId" AND ${nativeCampaignDeliverySql}
             AND e.result#>'{structuredContent,result,emailed}' ? sent.key
             AND lower(btrim(sent.key))=lower(btrim(l.value->>'email')) AND pg_input_is_valid(sent.value,'timestamp with time zone')))
+    UNION
+    SELECT c."roleId", 'email:'||lower(btrim(sent.key)), lower(btrim(sent.key))
+    FROM recruiting_role_campaigns c
+    JOIN recruiting_roles r ON r.id=c."roleId" AND r."spaceId"=c."spaceId" AND r."userId"=c."userId"
+    JOIN mcp_servers s ON s.id=c."mcpServerId" AND s."spaceId"=r."spaceId" AND s."userId"=r."userId"
+      AND s.endpoint='https://mcp.instantly.ai/mcp'
+    JOIN runs op ON op."threadId"=r."sourceThreadId" AND op."spaceId"=r."spaceId" AND op."userId"=r."userId"
+    JOIN external_effects e ON e."runId"=op.id AND e."spaceId"=r."spaceId" AND ${nativeCampaignDeliverySql}
+    CROSS JOIN LATERAL ${nativeSentMailTimesSql} sent
+    WHERE c."roleId" IN (${roleIds}) AND r."archivedAt" IS NULL AND e.kind='instantly__instantly__activate_campaign'
+      AND e.result#>'{structuredContent,result,recipients}' ? sent.key AND e.result#>'{structuredContent,result,emailed}' ? sent.key
+      AND c.state->'drafts' ? lower(btrim(sent.key)) AND pg_input_is_valid(sent.value,'timestamp with time zone')
   )
   SELECT n.*, ARRAY(
     SELECT DISTINCT claims.person FROM (

@@ -116,7 +116,7 @@ describe("Gmail send from the recruiter's own mailbox", () => {
         ),
         // The recruiter asked that stopped@example.test never be contacted again.
         findUnique: vi.fn(async ({ where }: { where: { idempotencyKey: string } }) =>
-          where.idempotencyKey === "outreach-contact-stop:w1:stopped@example.test"
+          where.idempotencyKey === 'outreach-contact-stop:["w1","u1","stopped@example.test"]'
             ? { spaceId: "w1", kind: "outreach_contact_stop", status: "completed" }
             : where.idempotencyKey === "send"
               ? {

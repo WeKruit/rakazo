@@ -1120,6 +1120,7 @@ export function SequenceTab(
                 detail.open({
                   view: "thread",
                   person,
+                  crm: !person.searchCandidateKey,
                   role: {
                     roleId: props.roleId,
                     spaceId: props.spaceId,

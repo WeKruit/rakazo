@@ -9,6 +9,7 @@ const listCandidates = vi.hoisted(() => vi.fn());
 const crmData = vi.hoisted(() => vi.fn());
 const correspondence = vi.hoisted(() => vi.fn());
 const roleCampaign = vi.hoisted(() => vi.fn());
+const candidateContact = vi.hoisted(() => vi.fn());
 const recordView = vi.hoisted(() => vi.fn());
 vi.mock("./LazyViews", () => import("./lazy-views-eager"));
 vi.mock("../../lib/rpc", () => ({
@@ -18,6 +19,7 @@ vi.mock("../../lib/rpc", () => ({
       crmData,
       correspondence,
       roleCampaign,
+      candidateContact,
       profileActivity: { recordView },
     },
   },
@@ -87,6 +89,11 @@ let location = "";
 let goBack: () => void = () => undefined;
 const setSelectedContact = vi.fn();
 beforeEach(() => {
+  let stopped = false;
+  candidateContact.mockImplementation(async ({ command }) => {
+    if (command.action !== "read") stopped = command.action === "stop";
+    return { candidateKey: command.candidateKey, addresses: ["ada@example.test"], stopped };
+  });
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   roleCampaign.mockResolvedValue({ status: "none" });
   recordView.mockResolvedValue({ recorded: true });
@@ -209,6 +216,24 @@ it("opens a person beside the current view and tells the chat who is open", asyn
   expect(view.querySelector('section[aria-label="Contacts"]')).not.toBeNull();
   expect(location).toBe(`/app/g/group-1?view=contacts&detail=contact.${ADA}`);
   expect(setSelectedContact).toHaveBeenLastCalledWith({ name: "Ada", reference: ADA });
+});
+
+it("stops and reallows outreach from the open contact without altering their role consideration", async () => {
+  const view = await mount(<Workbench />);
+  await act(async () => button(view, "Ada")!.click());
+  await settle();
+  const click = async (label: string) => {
+    const button = [...panel(view)!.querySelectorAll("button")].find(b => b.textContent === label);
+    expect(button).toBeDefined();
+    await act(async () => button!.click());
+    await settle();
+  };
+  await click("Don't contact again");
+  expect(panel(view)?.textContent).toContain("Won't be contacted again.");
+  await click("Allow contact again");
+  expect(candidateContact.mock.calls.map(([input]) => input.command)).toEqual(
+    ["read", "stop", "allow_again"].map(action => ({ roleId: "role-1", candidateKey: ADA, action })),
+  );
 });
 
 it("reopens the person a shared link names once the list shows them", async () => {

@@ -23,8 +23,8 @@ export type OutreachStop = "do_not_contact" | "on_hold" | "passed";
 
 const KIND = "outreach_contact_stop";
 const address = (email: string) => email.trim().toLowerCase();
-const stopKey = (spaceId: string, email: string) =>
-  `outreach-contact-stop:${spaceId}:${address(email)}`;
+const stopKey = (actor: Pick<AdapterContext, "spaceId" | "userId">, email: string) =>
+  "outreach-contact-stop:" + JSON.stringify([actor.spaceId, actor.userId, address(email)]);
 
 /** Records that this person is never contacted again from this account; sends nothing. */
 export async function recordContactStop(
@@ -34,37 +34,31 @@ export async function recordContactStop(
   campaignId: string | null,
 ) {
   if (!context.runId) throw new IsolationError("A run is required to record a stop");
-  const idempotencyKey = stopKey(context.spaceId, email);
+  const idempotencyKey = stopKey(context, email);
   const result = { email: address(email), stoppedAt: new Date().toISOString(), campaignId };
-  const existing = await prisma.externalEffect.findUnique({ where: { idempotencyKey } });
-  if (existing && existing.spaceId !== context.spaceId) throw new IsolationError();
-  if (existing)
-    await prisma.externalEffect.update({
-      where: { id: existing.id },
-      data: { status: "completed", result },
-    });
-  else
-    await prisma.externalEffect.create({
-      data: {
-        spaceId: context.spaceId,
-        runId: context.runId,
-        kind: KIND,
-        idempotencyKey,
-        status: "completed",
-        request: { email: address(email) },
-        result,
-      },
-    });
+  await prisma.externalEffect.upsert({
+    where: { idempotencyKey },
+    create: {
+      spaceId: context.spaceId,
+      runId: context.runId,
+      kind: KIND,
+      idempotencyKey,
+      status: "completed",
+      request: { email: address(email) },
+      result,
+    },
+    update: { status: "completed", result },
+  });
 }
 
 /** Lifts a stop the recruiter takes back; the record stays, marked lifted. */
 export async function liftContactStop(
   prisma: Pick<PrismaClient, "externalEffect">,
-  context: Pick<AdapterContext, "spaceId">,
+  context: Pick<AdapterContext, "spaceId" | "userId">,
   email: string,
 ) {
   const existing = await prisma.externalEffect.findUnique({
-    where: { idempotencyKey: stopKey(context.spaceId, email) },
+    where: { idempotencyKey: stopKey(context, email) },
   });
   if (existing?.spaceId !== context.spaceId || existing.kind !== KIND) return false;
   if (existing.status !== "completed") return false;
@@ -89,7 +83,7 @@ export async function outreachStops(
   const stopped = await Promise.all(
     wanted.map((email) =>
       prisma.externalEffect.findUnique({
-        where: { idempotencyKey: stopKey(context.spaceId, email) },
+        where: { idempotencyKey: stopKey(context, email) },
       }),
     ),
   );

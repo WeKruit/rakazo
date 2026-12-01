@@ -43,7 +43,7 @@ function records(input: {
     recruitingCandidateOccurrence: { findMany: vi.fn(async () => []) },
     externalEffect: {
       findUnique: vi.fn(async ({ where }: { where: { idempotencyKey: string } }) => {
-        const email = where.idempotencyKey.replace("outreach-contact-stop:w1:", "");
+        const email = JSON.parse(where.idempotencyKey.slice("outreach-contact-stop:".length))[2];
         return input.stopped?.includes(email)
           ? { spaceId: "w1", kind: "outreach_contact_stop", status: "completed" }
           : null;

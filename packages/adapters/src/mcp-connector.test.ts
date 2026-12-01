@@ -4149,6 +4149,12 @@ describe("local native Instantly campaign and lead tools", () => {
       $executeRaw: vi.fn(async () => 1),
       $transaction: vi.fn(async (work: (tx: unknown) => unknown) => work(prisma)),
       externalEffect: {
+        upsert: vi.fn(async ({ where, create, update }) => {
+          const existing = state.effects.get(where.idempotencyKey);
+          const effect = existing ? { ...existing, ...update } : { id: `effect-${state.effects.size}`, ...create };
+          state.effects.set(where.idempotencyKey, effect);
+          return effect;
+        }),
         findUnique: vi.fn(async ({ where }) => state.effects.get(where.idempotencyKey) ?? null),
         findMany: vi.fn(async ({ where }) =>
           [...state.effects.values()].filter((e) => !where.kind || e.kind === where.kind),
@@ -5395,7 +5401,7 @@ describe("local native Instantly campaign and lead tools", () => {
       expect(Object.keys((binding.state as { leads: object }).leads)).not.toContain(
         "key-abe@x.test",
       );
-      expect(f.state.effects.get("outreach-contact-stop:w1:abe@x.test")).toMatchObject({
+      expect(f.state.effects.get('outreach-contact-stop:["w1","u1","abe@x.test"]')).toMatchObject({
         kind: "outreach_contact_stop",
         status: "completed",
       });

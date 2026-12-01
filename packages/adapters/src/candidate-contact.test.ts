@@ -1,8 +1,10 @@
 import { beforeEach, expect, it, vi } from "vitest";
 
-const db = vi.hoisted(() => ({ roleId: "role" as string | null }));
+const db = vi.hoisted(() => ({ selected: true, roleId: "role" as string | null }));
 vi.mock("@rakazo/db", async (original) => ({
   ...(await original<typeof import("@rakazo/db")>()),
+  readRoleDecisionPeople: vi.fn(async (_tx, _actor, _role, keys) =>
+    db.selected ? [{ candidateKey: keys[0], requestedKey: keys[0] }] : []),
   getRecruitingWorkspaceRoleId: vi.fn(async () => db.roleId),
 }));
 const stops = vi.hoisted(() => ({
@@ -37,7 +39,9 @@ function setup(options: { candidate?: boolean; mail?: boolean } = {}) {
     else stops.stopped.add(email);
     yield { type: "result" as const, data: {} };
   });
+  db.selected = options.candidate !== false;
   const prisma = {
+    $transaction: async (fn: (tx: unknown) => unknown) => fn(prisma),
     recruitingCandidate: {
       findFirst: vi.fn(async () =>
         options.candidate === false ? null : { candidateKey: "ada", occurrences: [] },

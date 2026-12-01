@@ -3,6 +3,7 @@ import type { RecruitingCrmDataOutput, RecruitingRoleCampaign } from "@rakazo/co
 import { Badge, Button, Checkbox, Input, NativeSelect, NativeSelectOption } from "@rakazo/ui-web";
 import { Download, Search } from "lucide-react";
 import { useEffect, useState } from "react";
+import type { RecruitingDetailPerson } from "./detail";
 import { downloadArtifactBytes } from "../../lib/artifact-open";
 
 type Contact = Extract<RecruitingCrmDataOutput, { operation: "candidates" }>["items"][number];
@@ -23,7 +24,7 @@ export function SequenceRuns({
   people: readonly Contact[];
   filter: SequenceRunFilter;
   onFilter: (filter: SequenceRunFilter) => void;
-  onOpenContact?: (person: Contact) => void;
+  onOpenContact?: (person: RecruitingDetailPerson) => void;
   onLoadMore?: () => void;
   loadingMore?: boolean;
   onResponse?: (
@@ -212,6 +213,10 @@ export function SequenceRuns({
           <tbody>
             {rows.map((lead) => {
               const person = byEmail.get(lead.email.toLowerCase());
+              const profile = person ?? (lead.candidateKey ? {
+                candidateId: lead.candidateKey, searchCandidateKey: lead.candidateKey,
+                name: lead.name ?? lead.email, email: lead.email, company: lead.company,
+              } : null);
               return (
                 <tr key={lead.email} className="border-b last:border-0 hover:bg-muted/20">
                   <td className="p-3">
@@ -231,8 +236,8 @@ export function SequenceRuns({
                   <th scope="row" className="max-w-64 px-3 py-3 font-normal">
                     <button
                       type="button"
-                      disabled={!person || !onOpenContact}
-                      onClick={() => person && onOpenContact?.(person)}
+                      disabled={!profile || !onOpenContact}
+                      onClick={() => profile && onOpenContact?.(profile)}
                       className="block max-w-full truncate text-left font-semibold hover:underline focus-visible:outline-2 focus-visible:outline-ring disabled:no-underline"
                       title={person?.name ?? lead.name ?? lead.email}
                     >

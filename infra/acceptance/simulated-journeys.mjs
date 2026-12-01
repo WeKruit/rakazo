@@ -2299,15 +2299,15 @@ export const JOURNEYS = [
     account: "mailbox",
     sends: true,
     chinese: true,
-    maxTurns: 8,
+    maxTurns: 14,
     persona: `${AGENCY_RECRUITER} One candidate's company is your client's partner, so you must not contact her again.`,
     facts: (recipients, tag) =>
       `${seattleRole(tag)}\nTwo candidates you found yourself:\n${candidateLines(recipients, tag, ["Ethan Park", "Ada Chen"])}`,
     goals: [
       "Give Kruit the role and the two candidates with their emails, ask it to send the first email to both, and approve the send card once it names both.",
       "Open the role's people page and find Ada: met when her row gives a way to stop contacting her that is separate from pausing consideration.",
-      "Use it (or, if there is none, tell Kruit in one short message): met only when the records show no more emails will go to Ada and Kruit claims nothing false about the email she already got.",
-      "Ask Kruit to allow Ada again: met when the records show she can be contacted again.",
+      "Press Ada's stop-contacting control. Reopen her profile through this role's contacts to check that she is still there, her earlier email is preserved and outreach is stopped.",
+      "Use the allow-contact-again control in Ada's profile. Reopen her profile to check the change persisted. Do not ask to send anything else. Met when the control shows contact is allowed, her role record is still present and no further email was sent.",
     ],
   },
   {

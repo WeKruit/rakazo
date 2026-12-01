@@ -173,6 +173,7 @@ export function CandidateDetailDialog({
             </div>
             {workspace && (botId || groupId) ? (
               <CandidateContactStop
+                key={JSON.stringify([workspace.role.id, selection.candidateKey])}
                 target={botId ? { botId } : { groupId: groupId! }}
                 roleId={workspace.role.id}
                 candidateKey={selection.candidateKey}

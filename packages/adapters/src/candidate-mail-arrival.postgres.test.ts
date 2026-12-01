@@ -36,7 +36,7 @@ import {
   readRoleReplyApprovalEvidence,
 } from "./agent-session/role-mail-evidence.js";
 import { feedbackTool } from "./agent-session/tools/recruiting/feedback.js";
-import { outreachStops } from "./outreach-stops.js";
+import { outreachStops, stopContact } from "./outreach-stops.js";
 import { recordTools } from "./agent-session/tools/recruiting/records.js";
 import { readActorArtifact } from "./artifact-read.js";
 import { LocalArtifactStore } from "./artifacts.js";
@@ -49,6 +49,7 @@ import { resolveCandidateMailInboxId } from "./candidate-mail-choice-read.js";
 import { readCandidateMailMaterials } from "./candidate-mail-materials.js";
 import { readableCandidateMail } from "./candidate-mail-role-matches.js";
 import { offerAccountMailboxCheckins, scanCandidateMailboxes } from "./candidate-mail-scan.js";
+import { executeCandidateContact } from "./candidate-contact.js";
 import { readCandidateRecords } from "./candidate-record.js";
 import { gmailReceivedFiles } from "./gmail-received-files.js";
 import { readableGmailIds } from "./gmail-role-mail.js";
@@ -933,6 +934,54 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
     expect(await record(roleId)).toMatchObject({ candidateKey: null, identityAmbiguous: true });
     expect(await alias(original)).toBeUndefined();
     expect(await alias(`sourced:${canonical}`)).toBeUndefined();
+  });
+  it("keeps a contacted role member and their dated send after removal, and reenables only their account email", async () => {
+    const address = `optout-${id}@example.test`, key = "email:" + address, campaignId = randomUUID();
+    const run = await prisma.run.create({
+      data: { ...scope, threadId: platform, botId: bot, trigger: "user", status: "completed" },
+    });
+    await createRoleCampaign(prisma, { ...scope, roleId: platform, key: randomUUID(), mcpServerId: source, link: "own" }, {
+      campaignId, leads: { [key]: { email: address, leadId: "provider-lead" } },
+      drafts: { [address]: { subject: "Your invitation", body: "Hello" } },
+    });
+    const target = { kind: "bot" as const, botId: bot, threadId: platform };
+    const retained = () => readCandidateRecords(prisma, actor, { roleId: platform, threadId: platform, emails: [address] })
+      .then(result => result.get(address));
+    const sentAt = new Date().toISOString();
+    let removed = false;
+    const rest = vi.fn(async (method: string, path: string, body?: unknown) => {
+      if (method === "POST" && path === "/leads/list") return { items: !removed && (body as { campaign: string }).campaign === campaignId ? [{ id: "provider-lead", email: address }] : [] };
+      if (method === "DELETE" && path === "/leads/provider-lead") { removed = true; return {}; }
+      throw new Error("Unexpected provider operation");
+    });
+    const provider: Pick<ConnectorProvider, "execute"> = { async *execute(call, context) {
+      expect(call.tool).toBe("native_instantly_pause_campaign");
+      const result = await stopContact(prisma, rest, context, source, { email: address, ...call.args });
+      yield { type: "result", data: result };
+    } };
+    const change = (action: "read" | "stop" | "allow_again", candidateKey = key) => executeCandidateContact({
+      prisma, connectors: provider, reauthorize: async () => target, stillAuthorized: async () => true,
+    }, actor, target, { roleId: platform, candidateKey, action });
+    await expect(change("read")).rejects.toThrow();
+    await prisma.externalEffect.create({ data: { spaceId: id, runId: run.id, status: "completed",
+      kind: "instantly__instantly__activate_campaign", idempotencyKey: randomUUID(), request: {recipients:[address]},
+      result: { structuredContent: { source: "local_native_instantly_rest", result: {
+        delivery: "sent", campaignId, recipients: [address], emailed: [address], emailedAt: { [address]: sentAt },
+      } } } } });
+    expect(await change("read")).toMatchObject({ addresses: [address], stopped: false });
+    expect(await change("stop")).toMatchObject({ stopped: true });
+    expect(removed).toBe(true);
+    expect(await retained()).toMatchObject({ candidateKey: key });
+    expect((await outreachStops(prisma, scope, analytics, [address])).get(address)).toBe("do_not_contact");
+    expect((await outreachStops(prisma, { ...scope, userId: "different-recruiter" }, null, [address])).size).toBe(0);
+    const providerCalls = rest.mock.calls.length;
+    expect(await change("allow_again")).toMatchObject({ stopped: false });
+    expect(rest.mock.calls).toHaveLength(providerCalls);
+    expect(await retained()).toMatchObject({ candidateKey: key });
+    const directory = await listRecruitingAccountContacts(prisma, actor, { filters: { query:address, contacted:true, roleIds:[platform] } });
+    expect(directory.items).toMatchObject([{personKey:key, email:address, lastContactedAt:sentAt}]);
+    expect(await prisma.recruitingCandidate.count({where:{roleId:platform,candidateKey:key}})).toBe(0);
+    await expect(change("stop", "email:unproven@example.test")).rejects.toThrow();
   });
   it("reads the dated campaign read receipt when first activation was queued and the inbox has not been indexed", async () => {
     const address = "queued-" + id + "@example.test",

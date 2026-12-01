@@ -21,6 +21,7 @@ import { SidePanelSizeContext } from "../ResizableSidePanel";
 import { useRecruitingChatContext } from "../shell/recruiting-chat-context";
 import { ActivityTab } from "./ActivityTab";
 import { AssessmentCard } from "./AssessmentCard";
+import { CandidateContactStop } from "./CandidateContactStop";
 import { CandidateMailMaterials } from "./CandidateMailMaterials";
 import { CurrentHardRequirements } from "./CurrentHardRequirements";
 import type { RecruitingDetailController, RecruitingDetailView } from "./detail";
@@ -653,6 +654,16 @@ export function RecruitingDetailPanel({
             </div>
           ) : null}
         </div>
+        {current.role?.conversation ? (
+          <div className="px-4">
+            <CandidateContactStop
+              key={JSON.stringify([current.role.roleId, person.candidateId])}
+              target={current.role.conversation}
+              roleId={current.role.roleId}
+              candidateKey={current.candidate?.candidateKey ?? person.searchCandidateKey ?? person.candidateId}
+            />
+          </div>
+        ) : null}
         {current.role && reminderKeys.length ? (
           <div className="px-4">
             <CandidateMailMaterials
