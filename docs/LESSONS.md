@@ -403,3 +403,6 @@ that repeats into the existing line instead of adding another.
 - Save the first mailbox scan window before reading the first page. Test a restart after the discovery window expires, including an item on that page that had not been visited. Check the actual role inputs as well as the inbox.
 - Verify material filing from the same role, person and original email. A successful inbox insert can precede a filing decision. Preserve identity resolution and completed filing as distinct observations through the API, the profile and the acceptance reviewer.
 - Resolve a lost database acknowledgement against the stored attachment provenance before deleting uploaded bytes. When two Drive permission reads overlap, preserve the newer observation across out-of-order completions.
+
+- Exercise shared failure conditions through each product entry point. A candidate-mail attachment survived a lost commit acknowledgement while a Files upload lost its bytes. Reopen the result via the ordinary download route after retry and after deletion.
+- Verify the scheduler around each durable cursor. A CRM page can preserve its offset while its caller discards it. For an existing provider run, observe both the next retry and what the recruiter sees. Keep the first database deadlock record when an isolated rerun passes.
