@@ -3,6 +3,7 @@ import type { PrismaClient } from "@rakazo/db";
 import {
   DELEGATED_FROM_ANOTHER_CONVERSATION,
   IsolationError,
+  nativeRecruiterNoncePrefix,
   threadStopRunWhere,
 } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
@@ -29,7 +30,13 @@ describe("stop scopes", () => {
           },
           NOT: { sourceMessage: { is: { blocks: { array_contains: [{ kind: "handoff" }] } } } },
         },
-        { trigger: "bot_message", sourceMessage: { is: DELEGATED_FROM_ANOTHER_CONVERSATION } },
+        {
+          trigger: "bot_message",
+          sourceMessage: { is: { OR: [
+            DELEGATED_FROM_ANOTHER_CONVERSATION,
+            { role: "user", threadId: "thread", clientNonce: { startsWith: nativeRecruiterNoncePrefix } },
+          ] } },
+        },
       ],
     });
     expect(threadStopRunWhere("thread", undefined, "all")).not.toHaveProperty("trigger");
