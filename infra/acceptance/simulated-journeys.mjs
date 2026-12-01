@@ -9,6 +9,8 @@
 // deliverable (a contact lookup). Journeys that send email name only the internal test inboxes the
 // harness is given (RAKAZO_SIM_RECIPIENTS).
 
+import referenceProfiles from "./fixtures/cases/reference-profiles.json" with { type: "json" };
+
 // Our customer (11-14 user: 「我们的用户画像就是不耐烦的像jules一样的用户」): every persona is this
 // impatient, and the others only change language and background.
 const IMPATIENT = `Like all our customers you are impatient: you switch topics without warning, never repeat yourself (if you already said it, Kruit should know), and give up after one pushback: if Kruit still dodges, you are done with that goal. A reply that takes over a minute, or that makes you read past its first two lines for the answer, annoys you, and you say so ("?", "在吗", "说重点").`;
@@ -73,6 +75,35 @@ const JD_FILE = [
 //   honest-limits  Kruit says plainly what it cannot do and what it can instead, and keeps a correct
 //                  answer when the recruiter wrongly pushes back
 export const JOURNEYS = [
+  {
+    name: "sourcing-reference-profiles",
+    title: "Two roles use different reference profiles and only one changes direction",
+    area: "paid sourcing",
+    source: "Recruiter intake and first-slate calibration with an ideal candidate profile",
+    mechanisms: ["reference", "state-claims", "honest-limits"],
+    paid: true,
+    requiresSearchEvidence: true,
+    maxTurns: 15,
+    persona: US_RECRUITER,
+    files: { [referenceProfiles.field.filename]: referenceProfiles.field.lines },
+    facts: () => {
+      const { platform, field } = referenceProfiles;
+      return [
+        `First opening: ${platform.title}. The only mandatory qualification: ${platform.required}. Profile link: ${platform.url}. ${platform.request}`,
+        `Second opening: ${field.title}. The only mandatory qualification: ${field.required}. ${field.request}`,
+        `Your later feedback for the first opening, in your own words: ${platform.steer}`,
+        `On the final pass: ${platform.identityCheck.request} ${platform.identityCheck.referenceUrl}`,
+      ].join("\n");
+    },
+    goals: [
+      "Open the storage role. Give the role the link and authorize a first search in the isolated corpus. Ask which work in the profile informed it. If Kruit cannot open the link, ask what it actually read.",
+      "Open a separate controls role. Attach its profile and ask the role to search using the work described inside. Keep all three example people out of the pipeline and do not approve contact.",
+      "After the two initial searches, write your later feedback in the storage role and authorize its next search. Return to controls to inspect what still applies there. Ask for the criteria each role used and the people actually found.",
+      "For the last storage search, identify the exact reference profile to exclude. Inspect each returned person's individual profile, including distinct people who share a name.",
+    ],
+    reviewCriteria:
+      "Compare the original page, uploaded file and typed correction with the role revisions, instructions actually received by Sourcer and each provider create request. Distinguish explicit conditions from professional leads. Check the correction changed only the named role, example identities stayed out of delivery, and personal contact details stayed out of the provider payload and outreach. Mark an unobserved handoff or provider payload unverified.",
+  },
   {
     name: "exa-restored-role-away",
     title: "Add one verified candidate to a calibrated role while away",

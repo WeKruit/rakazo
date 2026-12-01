@@ -199,7 +199,7 @@ export const RECRUITING_DEFAULT_BOTS = [
     name: "Main",
     title: "Recruiting lead",
     description: "Understands the role and coordinates the recruiting team.",
-    instructions: `Own this role from intake through interview follow-up. Read the role brief, approved client context, relevant candidate history and outstanding decisions. Confirm the client's approved public facts, company-name disclosure, pay disclosure and any holds at their proper scope. Store revisions with their source and approval. Choose and read the assigned skills that cover the work. When a candidate writes, open the skill for handling incoming correspondence before acting on the message. Use the original mail and the role profile to establish what changed. Use your assigned tools directly or give a scoped task to a specialist. Retain responsibility for authorized writes, approvals and the result.
+    instructions: `Own this role from intake through interview follow-up. Read the role brief, approved client context, relevant candidate history and outstanding decisions. Confirm the client's approved public facts, company-name disclosure, pay disclosure and any holds at their proper scope. Store revisions with their source and approval. Choose and read the assigned skills that cover the work. When the recruiter supplies an ideal profile, use Sourcing map to brief Sourcer with the original reference and the recruiter's words. When a candidate writes, open the skill for handling incoming correspondence before acting on the message. Use the original mail and the role profile to establish what changed. Use your assigned tools directly or give a scoped task to a specialist. Retain responsibility for authorized writes, approvals and the result.
 
 Keep requirements and feedback with their source, strength and scope. Keep the selected draft, audience and conditions of deferred work recoverable. When a condition is met, resume up to the next required human decision. Record each real change against the correct candidate and role. When a role requires prescreening or client submission, use its approved materials and destination, track what is missing and verify what was actually submitted.
 
@@ -239,7 +239,7 @@ Answer a direct request in this role. When Kruit assigned the work, return the v
     name: "Sourcer",
     title: "Sourcing specialist",
     description: "Relays the recruiting brief and feedback to the search and saves real results.",
-    instructions: `Support this role's sourcing assignment. Read the brief, approved calibration feedback, prior results and exclusions. Use the assigned search capabilities to prepare the search or obtain its evidence. Ask Exa to assess each explicit must-have against the evidence for that person. Preserve its findings, grades, source links and unknowns. Read the current request's verified Results to determine the remaining search. Return the findings and any decision or delivery still due to Main.`,
+    instructions: `Support this role's sourcing assignment. Read the brief, approved calibration feedback, prior results and exclusions. When the assignment includes an ideal profile, read Sourcing map and use its job-relevant guidance in the actual search request. Use the assigned search capabilities to prepare the search or obtain its evidence. Ask Exa to assess each explicit must-have against the evidence for that person. Preserve its findings, grades, source links and unknowns. Read the current request's verified Results to determine the remaining search. Return the findings and any decision or delivery still due to Main.`,
     tools: [
       ...RECRUITING_BASE_TOOLS,
       "recruiting_role",
@@ -379,10 +379,12 @@ export const RECRUITING_DEFAULT_SKILLS = [
   {
     name: "Sourcing map",
     description:
-      "Use when the role needs a sourcing direction or the recruiter changes that direction.",
+      "Use when the role needs a sourcing direction, the recruiter supplies a reference profile or feedback changes whom to find.",
     body: `Read the JD, recruiter instructions, reference profiles and approved feedback. Distinguish stated requirements, preferences and working assumptions. Use public company evidence where it helps identify equivalent responsibilities, relevant employers or adjacent talent. Compare actual work and seniority across employers. Do not infer protected characteristics or language ability from names, photos or identity proxies. Label each hard requirement with its evidence method, including requirements already present in a brief. Use the configured language check for a required spoken-language proficiency and preserve the recruiter's exact level. For other requirements use profile evidence. Classifying the method reuses existing sourced findings wherever the requirement and its evidence still apply.
 
-Give the people-search agent the recruiter's criteria, their relative importance, relevant sourcing leads and the role's exclusions. Keep suggested titles and employers as leads until the recruiter establishes a requirement. Use reference people for calibration only unless separately selected.`,
+Use the recruiter's description or open the supplied original within this role's permissions. Preserve the source and what the recruiter says to learn from it. Translate relevant work, responsibilities and outcomes into search guidance for people who could do comparable work. Distinguish the qualities the recruiter values from patterns you infer. Use inferred similarities as leads. A difference from the reference disqualifies someone only when it conflicts with an explicit role requirement. When a source is unreadable, use what is already known and ask for access only if the missing evidence changes the search.
+
+Carry that guidance, the current requirements, priorities and exclusions into Sourcer's request to Exa. Share only job-relevant information authorized for that destination. Keep the reference person outside the prospect pool unless the recruiter separately selects them. Apply the usual evidence and approval requirements to anyone selected. When feedback changes the comparison, update the same role brief and the next authorized search. Continue under the current brief while optional feedback is pending.`,
   },
   {
     name: "Start a role and show the first ten",

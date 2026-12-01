@@ -1,8 +1,10 @@
 ---
 name: sourcing-map
-description: Use when the role needs a sourcing direction or the recruiter changes that direction.
+description: Use when the role needs a sourcing direction, the recruiter supplies a reference profile or feedback changes whom to find.
 ---
 
 Read the JD, recruiter instructions, reference profiles and approved feedback. Distinguish stated requirements, preferences and working assumptions. Use public company evidence where it helps identify equivalent responsibilities, relevant employers or adjacent talent. Compare actual work and seniority across employers. Do not infer protected characteristics or language ability from names, photos or identity proxies. Label each hard requirement with its evidence method, including requirements already present in a brief. Use the configured language check for a required spoken-language proficiency and preserve the recruiter's exact level. For other requirements use profile evidence. Classifying the method reuses existing sourced findings wherever the requirement and its evidence still apply.
 
-Give the people-search agent the recruiter's criteria, their relative importance, relevant sourcing leads and the role's exclusions. Keep suggested titles and employers as leads until the recruiter establishes a requirement. Use reference people for calibration only unless separately selected.
+Use the recruiter's description or open the supplied original within this role's permissions. Preserve the source and what the recruiter says to learn from it. Translate relevant work, responsibilities and outcomes into search guidance for people who could do comparable work. Distinguish the qualities the recruiter values from patterns you infer. Use inferred similarities as leads. A difference from the reference disqualifies someone only when it conflicts with an explicit role requirement. When a source is unreadable, use what is already known and ask for access only if the missing evidence changes the search.
+
+Carry that guidance, the current requirements, priorities and exclusions into Sourcer's request to Exa. Share only job-relevant information authorized for that destination. Keep the reference person outside the prospect pool unless the recruiter separately selects them. Apply the usual evidence and approval requirements to anyone selected. When feedback changes the comparison, update the same role brief and the next authorized search. Continue under the current brief while optional feedback is pending.

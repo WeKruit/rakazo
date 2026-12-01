@@ -83,6 +83,12 @@ P3 要求对完整履历逐项判断，并说明依据。E47 要求人多时明�
 
 独立报告 SHA-256 为 `368db0e8e5630ca8219e0323be0860ccb7e8a454eea688f80226ac18f66cbcaa`。本机第四轮的 `two-tab-evidence.json` 在 `/private/tmp/rakazo-m2-language-XpoQk3`，SHA-256 为 `eed80b024d351811ea87b05668364bdb3c773cf801a271043ec98756d321839a`。Exa 与语言接口此次使用合成响应，中文条件由夹具显式分类。线上模型对未见请求的理解和核查质量须单独实跑。[复跑说明](../../../../infra/acceptance/README.md#search-results-and-language-recovery)
 
+### 同一搜索的来源进度和终态
+
+当前产品另有同一搜索从原生 SSE 来源到终态人员的受控浏览器回放。修前先有 A、B，重新连接时旧 A 和新 C 让旧收据累加到 4，两端还显示未翻译的消息键。修后保留原运行的事件 ID 和游标，旧的在途收据从同一运行的已有事件重建。终态或更新请求生效后，迟到的进度不能写回或发通知。同一批 103 个事件分次完整读取，重放整页仍能前进。中文和英文生产构建各验证了零更新与三条更新时侧栏和 Results 的实际文字。[原生解析回归](../../../../packages/adapters/src/people-search-runs.test.ts) · [双语浏览器回归](../../../../apps/web/e2e/recruiting-lingui.spec.ts)
+
+原件目录 `/private/tmp/rakazo-m2-language-mj0xat` 保存修前 2 → 4。修后 `/private/tmp/rakazo-m2-language-WJV0KK` 的 `source-provider-receipts.json` 与桌面和手机截图逐一对应，显示 2 → 3。第三批 D 抵达时，同一 run 的终态已提交，游标仍为 C。两条人员记录中一人达标，一人待核，手机断网后重连读回同一份结果。测试没有发出聊天总结、再次付费创建或写回客户系统。绑定岗位内的候选人目录可见本地两人，旧合成 CRM 来源因权限检查返回错误。真实客户侧读写仍在 M7 验收范围。[浏览器回放](../../../../infra/acceptance/product-search-results-tabs.mjs) · [Exa 官方事件定义](https://exa.ai/docs/agent/quickstart.md)
+
 ### 旧版真实 Exa 回执的证据范围
 
 只读复核了三份已归档的真实 Exa 终态 JSON。表中“原生引用字段”统计 `output.grounding` 的字段记录，多个字段可能引用同一个网址。

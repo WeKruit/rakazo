@@ -55,6 +55,8 @@
 | 已知证据与待验部分 | 现有计划写明 G0 和 G1 的边界，已有开岗与招聘经理资料保存的实跑。相互冲突的来源、保密范围和不妨碍先校准三项同时发生，尚无同条件原件。 |
 | 可复核原件 | [recruiting-skills-router-plan.md](recruiting-skills-router-plan.md) · [launch-acceptance.md](launch-acceptance.md) · [simulated-journeys.mjs](../../../../infra/acceptance/simulated-journeys.mjs) |
 
+这个岗位还可用理想人选的原始链接、附件或招聘者自己的描述来说明目标。复用 `sourcing-reference-profiles` 让两个岗位分别收到不同参考资料，再改变其中一个岗位的寻访方向。核对 Main 发给 Sourcer 的委托、实际交给 Exa 的查询、来源归属、硬条件、搜索线索和排除范围。被引用者的私人联络资料只留在原岗位。示范本人及另一同名人能否分别处理，要用各自身份核对。[招聘者场景](../../../../infra/acceptance/simulated-journeys.mjs)
+
 <a id="src-03"></a>
 
 ### SRC-03　S2 / G1 对外 JD 的版本与批准件
@@ -171,7 +173,7 @@
 | 候选人私有目标 | 此情景无需候选人参与 |
 | 测试入口与设置 | 让隔离传输返回 source/progress、重复或迟到的事件和同一 run 的终态。两台设备先打开岗位，暂缓岗位聊天回复；一台等待、一台断网后重连，随后打开 CRM 并切换岗位。比对原服务回执、提交后的 DB、各页面身份和数量。 |
 | 通过条件 | 预览仅更新搜索进度。服务返回正式人员后，按当前要求记录原始结论，打开的 Results 自动加入人员，重新打开读回相同身份；有证者计入目标，待核单列。岗位侧栏、主聊查询和绑定 CRM 使用各自相同范围的原事实。关掉聊天、更换标签、重复终态或晚到旧进度均不改变人数。 |
-| 已知证据与待验部分 | 既有超时后同 run 进展及终态覆盖旧观察的受控回放，另有终态已核实 1 / 已展示 0 的 R10 原件复验。流式来源事件、公开表面和同一终态三者逐帧对账尚缺。 |
+| 已知证据与待验部分 | 在正式 API、PostgreSQL 和两页浏览器受控实测，原 A、B 及回放 A、新 C 曾显示四次。修后两端依次显示两次与三次来源更新。两条人员记录在终态进入 Results，其中一人达标，手机归网后读回同一结果。终态后的旧事件和重放未重复创建或计人。同一普通招聘者换岗后看不到原岗人选。另有中英生产构建用例核对进度文案。原测试中的 CRM 来源未获信任，客户侧原件与写回须独立证明。 |
 | 可复核原件 | [launch-search-overrun.md](launch-search-overrun.md) · [launch-acceptance.md](launch-acceptance.md) · [recruiting-agent-run-wait.ts](../../../../packages/adapters/src/recruiting-agent-run-wait.ts) · [recruiting-terminal-collection.ts](../../../../packages/adapters/src/recruiting-terminal-collection.ts) · [recruiting-navigation.spec.ts](../../../../apps/web/e2e/recruiting-navigation.spec.ts) |
 
 <a id="src-10"></a>

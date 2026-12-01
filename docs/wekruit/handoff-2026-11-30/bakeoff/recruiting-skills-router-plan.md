@@ -79,6 +79,8 @@ flowchart TD
 
 **引入第三方技能看维护责任。** 产品目录只引入有上游维护者或由 WeKruit 明确接手维护的第三方版本。每项记录负责人、原仓与具体文件、固定版本、许可证、依赖和验收依据。采用前查该文件及仓库的维护记录，更新时复核。来源或复用许可不清的材料可以作阅读参考。个人亲自教给 agent 的做法由该用户自己管理，保存和启用的决定权在本人。
 
+**产品接入进度，12 月 1 日。** 原生 SDK 已按岗位身份实测加载十个 WeKruit 业务技能。Main 可读全部十个，Sourcer、Outreach、Scheduling 分别可读 3、5、3 个，Kruit 只路由。Sourcing map 把招聘者给的参考画像转为岗位和 Exa 可以实际使用的寻访简报。Exa 直接使用现有接口，供应商提供的技能是用法参考。MOVE 的接单访谈、Anthropic HR 的招聘漏斗及面试准备、offer-management 的谈判方法均已筛查来源，尚无将这些上游包原样装入客户运行环境的记录。Google 的 Workspace CLI 自带可安装的技能，现有产品通过获准的 Gmail、Drive 和日历工具处理原件与审批。技术资料筛选与真实招聘旅程并行。[定稿与实际分派](recruiting-instructions-proposed.md) · [Exa 的能力和事件契约](https://exa.ai/docs/agent/quickstart.md) · [Anthropic HR](https://github.com/anthropics/knowledge-work-plugins/tree/0f9465302d18cc503f46846404d270678dc2e971/human-resources) · [Google 支持的 Workspace CLI 与技能](https://developers.google.com/workspace/guides/workspace-cli)
+
 | 可追溯的上游 | 核对到的仓库提交及本方案的取舍 |
 |---|---|
 | Anthropic、Exa、Supabase | 优先复用供应商自己维护的能力。Anthropic 的技能创作与盲评用于开发验收，HR 包用于招聘漏斗与面试方法；Exa 提供搜索能力及官方用法；Supabase 的 Postgres skill 供数据库维护者诊断。仓库检索分别见 11 月 16 日、11 月 30 日、11 月 23 日和 10 月 2 日的提交。[Anthropic skills](https://github.com/anthropics/skills/commit/e4bb5d960d87126ff3b3a8af1a104b7db67560ba) · [Anthropic HR](https://github.com/anthropics/knowledge-work-plugins/tree/0f9465302d18cc503f46846404d270678dc2e971/human-resources) · [Exa](https://github.com/exa-labs/agent-skills/commit/53c2b03941c619606d9d4c2d619bce5c3d15a380) · [Supabase](https://github.com/supabase/agent-skills/commit/c9be0e931b7930f7d02126d04774d904c381e7d7) |
