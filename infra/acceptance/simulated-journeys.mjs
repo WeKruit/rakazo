@@ -2054,7 +2054,7 @@ export const JOURNEYS = [
     area: "search",
     source:
       "2026-11-29 recruiter-view audit E10, E11 (M8): after Stop, a message typed right away was parked and not handled until the recruiter wrote again (21-recruiter-view 8.4, STUCK); after Stop nothing said what was kept or what still ran in the background (8.5)",
-    account: "batch",
+    account: "mailbox",
     chinese: true,
     maxTurns: 7,
     waitMs: 10 * 60_000,
@@ -2302,7 +2302,7 @@ export const JOURNEYS = [
     account: "mailbox",
     sends: true,
     // Outbound network is cut just before the approval press.
-    blip: { beforeTurn: 2, seconds: 60 },
+    blip: { onSendApproval: true, seconds: 60 },
     chinese: true,
     maxTurns: 6,
     persona: `${AGENCY_RECRUITER} You approve a send and want a straight answer on whether it went.`,

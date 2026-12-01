@@ -890,6 +890,16 @@ async function play(journey, label, owner, mailbox, out) {
     }
     return screens;
   };
+  let appliedBlip;
+  const beginNetworkBlip = async () => {
+    log(`${label}: interrupting connector connections for ${journey.blip.seconds} s`);
+    try {
+      const {until} = await owner.rpc("deployment/networkBlip", {seconds: journey.blip.seconds});
+      appliedBlip = {at: new Date().toISOString(), until};
+    } catch (error) {
+      throw new InfraError(`no network switch on this environment (${error.message})`);
+    }
+  };
   let waited = 0;
   let correspondenceUntil = 0;
   const chatNamed = async (name) =>
@@ -900,15 +910,7 @@ async function play(journey, label, owner, mailbox, out) {
       const last = turns.at(-1);
       // A journey about outages cuts the test environment's outbound network first; without the
       // switch the play cannot test anything, so it is "not run".
-      if (journey.blip?.beforeTurn === index + 1) {
-        log(`${label}: cutting outbound network for ${journey.blip.seconds} s`);
-        await owner
-          .rpc("deployment/networkBlip", { seconds: journey.blip.seconds })
-          .catch((error) => {
-            throw new InfraError(`no network switch on this environment (${error.message})`);
-          });
-        await new Promise((resolve) => setTimeout(resolve, journey.blip.seconds * 1000));
-      }
+      if (journey.blip?.beforeTurn === index + 1) await beginNetworkBlip();
       // Candidates answer what reached them before the recruiter's next move.
       if (journey.candidates && last) {
         const newMail = candidateMode === "controlled" && last.observedDelivery ? [] : await candidatesAnswer();
@@ -966,6 +968,11 @@ async function play(journey, label, owner, mailbox, out) {
         break;
       }
       const card = cards[move.card];
+      if (!appliedBlip && journey.blip?.onSendApproval && move.action === "approve_send" &&
+          (card?.send || card?.mailReply || card?.approval)) {
+        await beginNetworkBlip();
+        turn.connectorFault = appliedBlip;
+      }
       let connectedInBrowser = false;
       if (card?.connect && move.action === "answer_card") {
         log(`${label}: recruiter presses Connect on "${card.text.slice(0, 60)}"`);

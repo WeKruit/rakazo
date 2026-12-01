@@ -2,6 +2,7 @@ import { execFileSync, execSync, spawn } from "node:child_process";
 import { lookup } from "node:dns/promises";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { newConnectionsBlocked } from "@rakazo/adapters";
 import { loadRootEnv } from "@rakazo/core/node/load-root-env";
 import { PostgreSqlContainer } from "@testcontainers/postgresql";
 import type { createApp } from "../../../../apps/api/src/app.ts";
@@ -624,14 +625,22 @@ function liveConnectors(
       .map((host) => host.trim())
       .filter(Boolean),
   );
-  if (!live.size) return { fetch, resolveHostname };
+  const emulatedFetch: typeof fetch = (input, init) => {
+    if (serveMode && process.env.FAULT_INJECTION === "true" && newConnectionsBlocked()) {
+      console.warn("Test connector request interrupted by the active network fault.");
+      const cause = Object.assign(new Error("Connection timed out"), { code: "ETIMEDOUT" });
+      throw new TypeError("fetch failed", { cause });
+    }
+    return fetch(input, init);
+  };
+  if (!live.size) return { fetch: emulatedFetch, resolveHostname };
   const hostOf = (input: string | URL | Request) =>
     new URL(typeof input === "string" || input instanceof URL ? input : input.url).hostname;
   return {
     fetch: ((input, init) =>
       live.has(hostOf(input))
         ? globalThis.fetch(input, init)
-        : fetch(input, init)) as typeof globalThis.fetch,
+        : emulatedFetch(input, init)) as typeof globalThis.fetch,
     resolveHostname: (hostname: string) =>
       live.has(hostname)
         ? lookup(hostname, { all: true, verbatim: true })

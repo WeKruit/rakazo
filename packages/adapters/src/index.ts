@@ -163,7 +163,7 @@ export * from "./secret-persistence.js";
 export * from "./secret-store-factory.js";
 export * from "./secrets.js";
 export * from "./sendblue-emulator.js";
-export { blockNewConnections } from "./shared-dispatcher.js";
+export { blockNewConnections, newConnectionsBlocked } from "./shared-dispatcher.js";
 export * from "./skill-tools.js";
 export * from "./smtp-email.js";
 export {
