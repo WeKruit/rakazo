@@ -1,3 +1,5 @@
+SET statement_timeout = 0;
+
 -- The original sending run identifies the recruiter who placed an existing address hold.
 UPDATE external_effects e
 SET "idempotencyKey" = 'outreach-contact-stop:[' || to_json(e."spaceId")::text || ',' ||
