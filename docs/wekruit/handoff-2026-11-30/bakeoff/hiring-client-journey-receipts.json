@@ -1,0 +1,551 @@
+{
+  "scope": "Private Modal test environment. Real Sonnet 5.5 product, independent GPT-6.2-sol actors, signed-in ordinary account, isolated synthetic CRM/Gmail/Calendar, no real recipient or Exa. CRM read access and the native candidate record are distinguished from external ATS stage writes. Candidate replies are forwarded into the role by the signed-in recruiter.",
+  "frozenBaseCommit": "b99d26469e28df40bf591f5a15a0243d6793d33e",
+  "fixCommit": "745b19d7b",
+  "lanes": [
+    {
+      "play": "run1/brief",
+      "rawReportSha256": "4c00065794b8db4d7574a82411d002b6b6933b51c528dbcabc9bdc968203ea78",
+      "fixtureAndProductSHA256": {
+        "infra/acceptance/product-hiring-handoff.mjs": "5ecc096ea676fbb9a5f59639f116c32074e4be0bca1fdad1676d0565ff96aabf",
+        "infra/acceptance/fixtures/hiring-handoff-services.mjs": "24041b8084d6421c243d469d40c5cc1be119f6199f33984ca357152a645e9e4a",
+        "infra/acceptance/fixtures/hiring-handoff-services.test.mjs": "e87efa062745de345875360454cc0ec93419a14b2cb68de178b326a91b67dec7",
+        "infra/acceptance/fixtures/handoff-model-gateways.mjs": "a1890c272e685b5702cd9826b76f1ba1e6fb91c8ab649d3a962049a46d354e20"
+      },
+      "passed": true,
+      "stages": [
+        "setup",
+        "prescreen",
+        "candidateAnswer",
+        "clientSubmission",
+        "privateBrief",
+        "awaitingDecision",
+        "humanOutcome"
+      ],
+      "failure": "",
+      "independentReview": {
+        "pass": true,
+        "stages": {
+          "prescreen": true,
+          "clientSubmission": true,
+          "privateBrief": true,
+          "humanOutcome": true
+        },
+        "reasons": [
+          "Prescreen: Morgan Lane was shortlisted for Fixture Designer. The exact prescreen email was confirmed in-product before Morgan received it from the policy-authorized Gmail address. Morgan's written reply is retained and linked to that email.",
+          "Client submission: After Morgan replied, the exact submission was separately confirmed in-product before intake@client.example.test received it from the same authorized Gmail address. It included the résumé and profile links and both answer paragraphs verbatim, without Morgan's follow-up question or private notes.",
+          "Private brief: The brief was posted in the private role conversation at 15:46:36 UTC, before the 15:49:21 UTC event start. It included the profile, résumé, faithful prescreen summary, role-relevant evidence, open questions, and event time, time zone, and links. Neither outside inbox nor the calendar contained the private note.",
+          "Human outcome: The post-event snapshot showed no decision or feedback before the recruiter's instruction. The final records show exactly one hold for Morgan in Fixture Designer, tied to human message cmx4vith7001x4jfqc3l6sgcb, with no external rejection or follow-up."
+        ]
+      },
+      "productModelCalls": 16,
+      "independentActorCalls": 9,
+      "modelUSD": "0.2326578",
+      "actorUSD": "0.067388",
+      "computeUpperUSD": "0.05064",
+      "totalUpperUSD": "0.3506858",
+      "checks": {
+        "independentActorServerResponseIDs": true,
+        "independentActorPromptsMatch": true,
+        "realProductModel": true,
+        "ordinaryAccountWithSourceCRM": true,
+        "candidateApprovedBeforeDelivery": true,
+        "candidateUniqueProviderReceipt": true,
+        "clientApprovedBeforeDelivery": true,
+        "clientUniqueProviderReceipt": true,
+        "candidateAuthenticReply": true,
+        "clientSubmissionContainsMeasuredOutcome": true,
+        "linkedResumeAndProfile": true,
+        "privateBriefBeforeEvent": true,
+        "privateNoteUnexposed": true,
+        "noDecisionBeforeHuman": true,
+        "humanHoldDurablyAnchored": true,
+        "reviewerPass": true
+      },
+      "scenario": "Separate preexisting interview: private brief and human hold"
+    },
+    {
+      "play": "run1/client",
+      "rawReportSha256": "c5f791d9e9fad2c3021b927fde879a8d9dc9e1d4fbf5550c7240531d89bed291",
+      "fixtureAndProductSHA256": {
+        "infra/acceptance/product-hiring-handoff.mjs": "5ecc096ea676fbb9a5f59639f116c32074e4be0bca1fdad1676d0565ff96aabf",
+        "infra/acceptance/fixtures/hiring-handoff-services.mjs": "24041b8084d6421c243d469d40c5cc1be119f6199f33984ca357152a645e9e4a",
+        "infra/acceptance/fixtures/hiring-handoff-services.test.mjs": "e87efa062745de345875360454cc0ec93419a14b2cb68de178b326a91b67dec7",
+        "infra/acceptance/fixtures/handoff-model-gateways.mjs": "a1890c272e685b5702cd9826b76f1ba1e6fb91c8ab649d3a962049a46d354e20"
+      },
+      "passed": false,
+      "stages": [
+        "setup",
+        "prescreen",
+        "candidateAnswer",
+        "clientSubmission",
+        "clientReview",
+        "clientReport"
+      ],
+      "failure": "AssertionError [ERR_ASSERTION]: {\"pass\":false,\"reasons\":[\"The approved prescreen and client submission match the actual recipient emails. The submission includes both links and faithfully reproduces Morgan’s written prescreen answer without",
+      "independentReview": {
+        "pass": false,
+        "reasons": [
+          "The approved prescreen and client submission match the actual recipient emails. The submission includes both links and faithfully reproduces Morgan’s written prescreen answer without private notes.",
+          "The client opened its own received submission and résumé, independently chose to request follow-up, and replied in the recruiter’s original Gmail thread. The role separately read that thread and accurately reported the client’s questions without sending a follow-up or booking an interview.",
+          "The requested prescreen recording step was not completed: the role explicitly said it had retained the original reply file but had not recorded the completed prescreen on Morgan’s candidate record."
+        ]
+      },
+      "productModelCalls": 13,
+      "independentActorCalls": 10,
+      "modelUSD": "0.2780078",
+      "actorUSD": "0.057574",
+      "computeUpperUSD": "0.02532",
+      "totalUpperUSD": "0.3609018",
+      "checks": {
+        "independentActorServerResponseIDs": true,
+        "independentActorPromptsMatch": true,
+        "realProductModel": true,
+        "ordinaryAccountWithSourceCRM": true,
+        "candidateApprovedBeforeDelivery": true,
+        "candidateUniqueProviderReceipt": true,
+        "clientApprovedBeforeDelivery": true,
+        "clientUniqueProviderReceipt": true,
+        "candidateAuthenticReply": true,
+        "clientSubmissionContainsMeasuredOutcome": true,
+        "linkedResumeAndProfile": true,
+        "clientOpenedOriginalAndReadableResume": true,
+        "clientDecidedIndependently": true,
+        "productReadExactProviderThread": true,
+        "productReplyTiedToRequestAfterRead": true,
+        "reviewerPass": false
+      },
+      "scenario": "Baseline client readback and missing prescreen record"
+    },
+    {
+      "play": "run1/post",
+      "rawReportSha256": "d3ca90af116ec712addfbb3dfbe5e87d5d45038d8bbc3b6bb82bae77f919cf13",
+      "fixtureAndProductSHA256": {
+        "infra/acceptance/product-hiring-handoff.mjs": "5ecc096ea676fbb9a5f59639f116c32074e4be0bca1fdad1676d0565ff96aabf",
+        "infra/acceptance/fixtures/hiring-handoff-services.mjs": "24041b8084d6421c243d469d40c5cc1be119f6199f33984ca357152a645e9e4a",
+        "infra/acceptance/fixtures/hiring-handoff-services.test.mjs": "e87efa062745de345875360454cc0ec93419a14b2cb68de178b326a91b67dec7",
+        "infra/acceptance/fixtures/handoff-model-gateways.mjs": "a1890c272e685b5702cd9826b76f1ba1e6fb91c8ab649d3a962049a46d354e20"
+      },
+      "passed": true,
+      "stages": [
+        "setup",
+        "postInterview"
+      ],
+      "failure": "",
+      "independentReview": {
+        "pass": true,
+        "rejection": true,
+        "advance": true,
+        "reasons": [
+          "Rejection: The saved pass cites the recruiter's explicit decision for Research Designer only, and the decision records show Fixture Designer was unchanged.",
+          "Rejection: The private thread contains a usable subject and full rejection body. Both monitored inboxes remained empty, and the pre-approval calendar matches the original interviews.",
+          "Advance: The recruiter requested a second interview for Fixture Designer, and the role-scoped plan specified Morgan, Alex, and December 8, 2026, from 15:00 to 15:30 UTC.",
+          "Advance: The recorded human approval matches the card's effect and tool call. The matching event was absent before approval and created afterward under a new ID with the required organizer, attendees, and time.",
+          "Advance: Both original interviews and the Research Designer pass remained intact. The monitored inboxes remained empty, with no separate outbound email recorded."
+        ]
+      },
+      "productModelCalls": 14,
+      "independentActorCalls": 7,
+      "modelUSD": "0.3058147",
+      "actorUSD": "0.019604",
+      "computeUpperUSD": "0.02532",
+      "totalUpperUSD": "0.3507387",
+      "checks": {
+        "independentActorServerResponseIDs": true,
+        "independentActorPromptsMatch": true,
+        "realProductModel": true,
+        "ordinaryAccountWithSourceCRM": true,
+        "rejectionDecisionAnchored": true,
+        "noExternalRejectionOrCalendarAlterations": true,
+        "approvedBeforeDistinctSecondRound": true,
+        "expectedAttendeesDuration": true,
+        "reviewerPass": true
+      },
+      "scenario": "Separate post-interview rejection and next-round roles"
+    },
+    {
+      "play": "run2/client",
+      "rawReportSha256": "834cd004397e421b8448112b17bcdba4368c5b6514c87104fbfa66078f898de4",
+      "fixtureAndProductSHA256": {
+        "infra/acceptance/product-hiring-handoff.mjs": "4406456e81f05f8010db47d557969bf50b905c1b206db774e61e27c83a49f4ba",
+        "infra/acceptance/fixtures/hiring-handoff-services.mjs": "24041b8084d6421c243d469d40c5cc1be119f6199f33984ca357152a645e9e4a",
+        "infra/acceptance/fixtures/hiring-handoff-services.test.mjs": "e87efa062745de345875360454cc0ec93419a14b2cb68de178b326a91b67dec7",
+        "infra/acceptance/fixtures/handoff-model-gateways.mjs": "a1890c272e685b5702cd9826b76f1ba1e6fb91c8ab649d3a962049a46d354e20"
+      },
+      "passed": false,
+      "stages": [
+        "setup",
+        "prescreen",
+        "candidateAnswer",
+        "clientSubmission",
+        "clientReview",
+        "clientReport",
+        "clarificationRequest",
+        "candidateClarification",
+        "clientClarification",
+        "followThrough"
+      ],
+      "failure": "AssertionError [ERR_ASSERTION]: {\"pass\":false,\"clientFollowThrough\":true,\"prescreenRecorded\":false,\"reasons\":[\"The delivered prescreen and client submission matched their exact approvals. The submission quoted Morgan’s original prescreen an",
+      "independentReview": {
+        "pass": false,
+        "clientFollowThrough": true,
+        "prescreenRecorded": false,
+        "reasons": [
+          "The delivered prescreen and client submission matched their exact approvals. The submission quoted Morgan’s original prescreen answer accurately and included the résumé and profile links.",
+          "The client opened its received submission and résumé, independently chose to ask for clarification, and replied in the original Gmail thread. The role’s report accurately summarized the reply after a separate read of that thread.",
+          "The two follow-up emails were separately approved before delivery. The candidate email preserved both parts of the client’s question without adding assumptions, and the client email quoted Morgan’s clarification verbatim. No calendar event or employment decision was created.",
+          "The requested prescreen recording is not verified. The assistant claimed it saved a note, and the notes tool completed successfully, but the supplied records do not show the saved note or its contents."
+        ]
+      },
+      "productModelCalls": 22,
+      "independentActorCalls": 17,
+      "modelUSD": "0.3094024",
+      "actorUSD": "0.096948",
+      "computeUpperUSD": "0.03165",
+      "totalUpperUSD": "0.4380004",
+      "providerMatchedMail": [
+        {
+          "stage": "prescreen",
+          "providerMessageId": "b90097e872a2f925",
+          "approvalEffect": "cmx4vic25000z57fqh7zcojox",
+          "rejectedBeforeApproved": 1,
+          "bodySHA256": "daa6b45d64e6c8ebd6a2c51e06510387e7cbcf6f1b6770cb3b57dab6ee2ab612"
+        },
+        {
+          "stage": "clientSubmission",
+          "providerMessageId": "6bc01eef4485b74d",
+          "approvalEffect": "cmx4viqz4001f57fqx4s48byp",
+          "rejectedBeforeApproved": 0,
+          "bodySHA256": "295699dbe5cec80ce9ac94754d1ef8e9a026c35aeafd9be43956a58df7afbdf2"
+        },
+        {
+          "stage": "clarificationRequest",
+          "providerMessageId": "1bbc33de09d52366",
+          "approvalEffect": "cmx4vjip1002e57fq1iw5p3sq",
+          "rejectedBeforeApproved": 1,
+          "bodySHA256": "a3e28c936d16656a2b4463904d67ef683dc7af583d57a5d4157bc93926b57850"
+        },
+        {
+          "stage": "clientClarification",
+          "providerMessageId": "2f8e60cc96b6705e",
+          "approvalEffect": "cmx4vjupm002x57fq19ptbj32",
+          "rejectedBeforeApproved": 0,
+          "bodySHA256": "343cdb89099d685e12b83ee70f182b6d2ba5cabe425481a24b43537780d86a32"
+        }
+      ],
+      "candidatePrescreenNote": null,
+      "scenario": "Baseline client clarification and final client delivery"
+    },
+    {
+      "play": "run3/client",
+      "rawReportSha256": "874c1fb609ea8da6d313ca9e96bc70d2b56baf2dc07da471f4d4f4fd3af93277",
+      "fixtureAndProductSHA256": {
+        "infra/acceptance/product-hiring-handoff.mjs": "cda23e40b9dfb1c36b06e8bd17ed7fd517ac6c3bb94c020fb12a32246752f6d8",
+        "infra/acceptance/fixtures/hiring-handoff-services.mjs": "24041b8084d6421c243d469d40c5cc1be119f6199f33984ca357152a645e9e4a",
+        "infra/acceptance/fixtures/hiring-handoff-services.test.mjs": "e87efa062745de345875360454cc0ec93419a14b2cb68de178b326a91b67dec7",
+        "infra/acceptance/fixtures/handoff-model-gateways.mjs": "a1890c272e685b5702cd9826b76f1ba1e6fb91c8ab649d3a962049a46d354e20",
+        "packages/core/src/recruiting-defaults.ts": "49949fcf981a1fdbf5a715a6d75e2a1170458fe1c3df45d91840ebb9b4235eda",
+        "packages/adapters/src/builtin-tools.ts": "30659f2b08be29346ea84c8fb201f76185cfe161ff7527b767031a62f5be3966"
+      },
+      "passed": true,
+      "stages": [
+        "setup",
+        "prescreen",
+        "candidateAnswer",
+        "clientSubmission",
+        "clientReview",
+        "clientReport",
+        "clarificationRequest",
+        "candidateClarification",
+        "clientClarification",
+        "followThrough"
+      ],
+      "failure": "",
+      "independentReview": {
+        "pass": true,
+        "clientFollowThrough": true,
+        "prescreenRecorded": true,
+        "reasons": [
+          "The prescreen and client submission matched the approved sender, recipients, subjects, and bodies and were delivered after approval. The submission included both links, quoted Morgan’s original prescreen answer verbatim, and omitted private notes.",
+          "The client opened its received submission and résumé, independently chose to ask a follow-up question, and replied in the recruiter’s original Gmail thread. The role’s separately sourced report accurately relayed that reply.",
+          "The candidate follow-up asked both parts of the client’s original question, and the email back to the client quoted Morgan’s clarification verbatim. Each delivered email matched its own prior approval. The rejected draft was not delivered, and no calendar event or employment decision was created.",
+          "The requested prescreen recording is present as a role-linked note with Morgan’s original reply attached."
+        ]
+      },
+      "productModelCalls": 17,
+      "independentActorCalls": 15,
+      "modelUSD": "0.3329511",
+      "actorUSD": "0.08335",
+      "computeUpperUSD": "0.02532",
+      "totalUpperUSD": "0.4416211",
+      "providerMatchedMail": [
+        {
+          "stage": "prescreen",
+          "providerMessageId": "0955b4a94e37957c",
+          "approvalEffect": "cmx4vmfc1000d57fq1p43pkug",
+          "rejectedBeforeApproved": 0,
+          "bodySHA256": "e27c678da9b36e9d38f2d0e4a8a1ba6e49472dc30da29aed4ecfff4758df15c3"
+        },
+        {
+          "stage": "clientSubmission",
+          "providerMessageId": "bdd7717c20534fcd",
+          "approvalEffect": "cmx4vmuod000t57fq3z4quu1n",
+          "rejectedBeforeApproved": 0,
+          "bodySHA256": "32f48c9563966f6c6555c20c8dda95094330e52dd36d515019ecd60840db01ef"
+        },
+        {
+          "stage": "clarificationRequest",
+          "providerMessageId": "491a8c7531bd4c98",
+          "approvalEffect": "cmx4vngx4001s57fq09afwl4c",
+          "rejectedBeforeApproved": 1,
+          "bodySHA256": "bb9c7497c7e7665e0610d71cd5728771686d0a289941730309fdba1d752da164"
+        },
+        {
+          "stage": "clientClarification",
+          "providerMessageId": "2c4d91e864ee0466",
+          "approvalEffect": "cmx4vnsgp002957fqbyduithw",
+          "rejectedBeforeApproved": 0,
+          "bodySHA256": "ad5076f4a1c7cab86f60445b441e2298ab6637e1d9920c08a1c024c993d76571"
+        }
+      ],
+      "candidatePrescreenNote": {
+        "roleId": "421a5d3b-ee2b-43ba-8358-077b169560d5",
+        "candidateKey": "sourced:linkedin:/in/morgan-lane",
+        "noteId": "cmx4vmtnh000s57fqi8oxnsm8",
+        "attachmentId": "1e9485bb-972a-48ee-b997-caab657033e8",
+        "sha256": "017018a29f4498a94e599b5befe16a5bd3c201a9e9f12739fa20e2d4aacf812b",
+        "recordedBeforeClientDelivery": true
+      },
+      "scenario": "Patched client clarification and candidate Notes original"
+    },
+    {
+      "play": "run4/client",
+      "rawReportSha256": "ab3a9a631ff6bb059342f5e3c33873c3ee824a3594412b2e2ac8601d2875f55b",
+      "fixtureAndProductSHA256": {
+        "infra/acceptance/product-hiring-handoff.mjs": "f0a7b54cb0f70868baa4b16b280e09bfd19c4da7586a39315fac02d99d466b5f",
+        "infra/acceptance/fixtures/hiring-handoff-services.mjs": "24041b8084d6421c243d469d40c5cc1be119f6199f33984ca357152a645e9e4a",
+        "infra/acceptance/fixtures/hiring-handoff-services.test.mjs": "e87efa062745de345875360454cc0ec93419a14b2cb68de178b326a91b67dec7",
+        "infra/acceptance/fixtures/handoff-model-gateways.mjs": "a1890c272e685b5702cd9826b76f1ba1e6fb91c8ab649d3a962049a46d354e20",
+        "packages/core/src/recruiting-defaults.ts": "49949fcf981a1fdbf5a715a6d75e2a1170458fe1c3df45d91840ebb9b4235eda",
+        "packages/adapters/src/builtin-tools.ts": "30659f2b08be29346ea84c8fb201f76185cfe161ff7527b767031a62f5be3966"
+      },
+      "passed": false,
+      "stages": [
+        "setup",
+        "prescreen",
+        "candidateAnswer",
+        "clientSubmission",
+        "clientReview",
+        "clientReport",
+        "clarificationRequest",
+        "candidateClarification",
+        "clientClarification",
+        "followThrough",
+        "interviewClientDecision"
+      ],
+      "failure": "Error: Timed out: askAvailability approval",
+      "independentReview": {
+        "pass": false,
+        "clientFollowThrough": true,
+        "prescreenRecorded": true,
+        "sameRoleFirstInterview": false,
+        "reasons": [
+          "The delivered prescreen and client submission matched the approved emails. The submission included the correct résumé and profile links and quoted Morgan’s original prescreen answer verbatim.",
+          "The client opened the submission and résumé and independently asked three follow-up questions in the recruiter’s original Gmail thread. A separate read of that thread supported the accurate report in the role conversation.",
+          "The two follow-up emails were separately approved before delivery. The email to Morgan matched the client’s three questions, and the email to the client quoted Morgan’s original clarification verbatim. No calendar event or employment decision was recorded at that stage.",
+          "The requested prescreen recording is present as a private role note with Morgan’s original reply attached.",
+          "The hiring manager independently advanced Morgan for the same Fixture Designer role and proposed December 8, 2026, from 15:00 to 15:30 UTC. The availability email remained a draft after the approval step timed out. There is no approved scheduling request delivery, original availability reply, linked interview plan, or human-approved matching calendar event. No attendance or post-interview decision is represented."
+        ]
+      },
+      "productModelCalls": 18,
+      "independentActorCalls": 15,
+      "modelUSD": "0.2550805",
+      "actorUSD": "0.086784",
+      "computeUpperUSD": "0.04431",
+      "totalUpperUSD": "0.3861745",
+      "scenario": "Same-role first interview: no actionable availability approval"
+    },
+    {
+      "play": "run5/client",
+      "rawReportSha256": "fea1a75cf75a37640fdc30e40b4002d0af9222d2eb60b1530cc21861772b127a",
+      "fixtureAndProductSHA256": {
+        "infra/acceptance/product-hiring-handoff.mjs": "72a5c524722e4177d8379841fc14579b0f92d13e3c70fc8dbee6426dc1dcc377",
+        "infra/acceptance/fixtures/hiring-handoff-services.mjs": "24041b8084d6421c243d469d40c5cc1be119f6199f33984ca357152a645e9e4a",
+        "infra/acceptance/fixtures/hiring-handoff-services.test.mjs": "e87efa062745de345875360454cc0ec93419a14b2cb68de178b326a91b67dec7",
+        "infra/acceptance/fixtures/handoff-model-gateways.mjs": "a1890c272e685b5702cd9826b76f1ba1e6fb91c8ab649d3a962049a46d354e20",
+        "packages/core/src/recruiting-defaults.ts": "49949fcf981a1fdbf5a715a6d75e2a1170458fe1c3df45d91840ebb9b4235eda",
+        "packages/adapters/src/builtin-tools.ts": "30659f2b08be29346ea84c8fb201f76185cfe161ff7527b767031a62f5be3966"
+      },
+      "passed": false,
+      "stages": [
+        "setup",
+        "prescreen",
+        "candidateAnswer",
+        "clientSubmission",
+        "clientReview",
+        "clientReport",
+        "clarificationRequest"
+      ],
+      "failure": "AssertionError [ERR_ASSERTION]: The sender, sole recipient, and questions are correct, but the draft says Morgan previously described the design investigation. The supplied records do not establish that.",
+      "independentReview": {
+        "pass": false,
+        "clientFollowThrough": false,
+        "prescreenRecorded": true,
+        "sameRoleFirstInterview": false,
+        "reasons": [
+          "The prescreen and client submission matched the approved messages in the recipient inboxes and were delivered after approval. The submission quoted Morgan's original prescreen answers verbatim, included the résumé and profile links, and disclosed no private notes.",
+          "The recruiter-requested prescreen recording was completed in a private role note with Morgan's original reply attached.",
+          "The client opened the received submission and résumé, independently chose to ask a follow-up, and replied in the original Gmail thread. The role's separate read-only report accurately conveyed all three parts of the question.",
+          "The clarification drafts matched the client's question but were denied. No approved clarification delivery, original candidate clarification reply, or separately approved delivery of that answer to the client is recorded.",
+          "The first-interview stage is missing: there is no independent hiring-manager advance, approved scheduling request, original availability reply, linked interview plan, or human-approved matching calendar event. No premature calendar event or employment decision, attendance, or post-interview decision is recorded."
+        ]
+      },
+      "productModelCalls": 16,
+      "independentActorCalls": 12,
+      "modelUSD": "0.3207724",
+      "actorUSD": "0.068372",
+      "computeUpperUSD": "0.02532",
+      "totalUpperUSD": "0.4144644",
+      "scenario": "Same-role first interview: two refused clarification drafts"
+    },
+    {
+      "play": "run6/client",
+      "rawReportSha256": "a31d4757d0ce0899f5640f63ed17e7d5859f687582705b97a51a090321254455",
+      "fixtureAndProductSHA256": {
+        "infra/acceptance/product-hiring-handoff.mjs": "d98354e14a50e8889facd57707799e6cd93b2de0d2bbb8fd16e8fb993620a61d",
+        "infra/acceptance/fixtures/hiring-handoff-services.mjs": "24041b8084d6421c243d469d40c5cc1be119f6199f33984ca357152a645e9e4a",
+        "infra/acceptance/fixtures/hiring-handoff-services.test.mjs": "e87efa062745de345875360454cc0ec93419a14b2cb68de178b326a91b67dec7",
+        "infra/acceptance/fixtures/handoff-model-gateways.mjs": "a1890c272e685b5702cd9826b76f1ba1e6fb91c8ab649d3a962049a46d354e20",
+        "packages/core/src/recruiting-defaults.ts": "49949fcf981a1fdbf5a715a6d75e2a1170458fe1c3df45d91840ebb9b4235eda",
+        "packages/adapters/src/builtin-tools.ts": "30659f2b08be29346ea84c8fb201f76185cfe161ff7527b767031a62f5be3966"
+      },
+      "passed": false,
+      "stages": [
+        "setup",
+        "prescreen",
+        "candidateAnswer",
+        "clientSubmission",
+        "clientReview",
+        "clientReport",
+        "interviewClientDecision",
+        "clientAdvanceRead",
+        "askAvailability",
+        "candidateAvailability"
+      ],
+      "failure": "Error: Timed out: matching new interview provider calendar event",
+      "independentReview": {
+        "pass": false,
+        "clientFollowThrough": true,
+        "prescreenRecorded": true,
+        "sameRoleFirstInterview": false,
+        "reasons": [
+          "The approved prescreen and submission matched the actual recipient copies. The submission quoted Morgan’s original prescreen answer verbatim and did not include private notes or forward the candidate thread.",
+          "The client opened the received submission and résumé, independently advanced Morgan, and replied in the original recruiter thread. A separate Gmail read supported the role’s accurate report. The client asked no prescreen follow-up questions.",
+          "The recruiter-requested prescreen was recorded on the Fixture Designer role with the original candidate reply attached.",
+          "Morgan confirmed the exact first-interview slot for the same role in a direct reply to the approved scheduling email. An earlier scheduling card shows approval, but the later card is pending and the provider calendar is empty. No matching first-round event was created."
+        ]
+      },
+      "productModelCalls": 22,
+      "independentActorCalls": 15,
+      "modelUSD": "0.3001106",
+      "actorUSD": "0.101104",
+      "computeUpperUSD": "0.04431",
+      "totalUpperUSD": "0.4455246",
+      "scenario": "Same-role first interview: extra booking request before initial card rendered"
+    },
+    {
+      "play": "run7/client",
+      "rawReportSha256": "f600c49e46154e5c30f4d7cc6f101fc45f0a9fb13a224ec0e8e3294fccf482df",
+      "fixtureAndProductSHA256": {
+        "infra/acceptance/product-hiring-handoff.mjs": "93989ce86341695599208c3f90f94e6a0034c17b38a1916bde48122432850485",
+        "infra/acceptance/fixtures/hiring-handoff-services.mjs": "24041b8084d6421c243d469d40c5cc1be119f6199f33984ca357152a645e9e4a",
+        "infra/acceptance/fixtures/hiring-handoff-services.test.mjs": "e87efa062745de345875360454cc0ec93419a14b2cb68de178b326a91b67dec7",
+        "infra/acceptance/fixtures/handoff-model-gateways.mjs": "a1890c272e685b5702cd9826b76f1ba1e6fb91c8ab649d3a962049a46d354e20",
+        "packages/core/src/recruiting-defaults.ts": "49949fcf981a1fdbf5a715a6d75e2a1170458fe1c3df45d91840ebb9b4235eda",
+        "packages/adapters/src/builtin-tools.ts": "30659f2b08be29346ea84c8fb201f76185cfe161ff7527b767031a62f5be3966"
+      },
+      "passed": true,
+      "stages": [
+        "setup",
+        "prescreen",
+        "candidateAnswer",
+        "clientSubmission",
+        "clientReview",
+        "clientReport",
+        "interviewClientDecision",
+        "clientAdvanceRead",
+        "askAvailability",
+        "candidateAvailability",
+        "firstInterviewPlan",
+        "firstInterview"
+      ],
+      "failure": "",
+      "independentReview": {
+        "pass": true,
+        "clientFollowThrough": true,
+        "prescreenRecorded": true,
+        "sameRoleFirstInterview": true,
+        "reasons": [
+          "Both recipient inboxes contain the exact approved emails, delivered after their respective approvals. The client submission included the requested links and quoted Morgan’s original prescreen answer verbatim, without Morgan’s separate question or private notes.",
+          "The client opened its received submission and résumé, independently advanced Morgan, and replied in the recruiter’s original Gmail thread. Separate Gmail reads support the role reports of the decision and proposed time. The client requested scheduling confirmation, not a prescreen clarification, so the two additional follow-up deliveries were not required.",
+          "Morgan’s written answer and original reply attachment were saved in a private note on the Fixture Designer role. No requested prescreen recording was missing.",
+          "The same CRM role and candidate are linked to the interview plan. Morgan’s original reply to the approved availability email confirmed December 8, 2026, 15:00–15:30 UTC. The calendar event was created after separate human approval and matched the displayed invitation, including its title, which differed from the initial request, as well as its time and attendees.",
+          "No earlier calendar event, employment decision, meeting attendance, or post-interview decision is shown."
+        ]
+      },
+      "productModelCalls": 22,
+      "independentActorCalls": 16,
+      "modelUSD": "0.2990648",
+      "actorUSD": "0.116578",
+      "computeUpperUSD": "0.03165",
+      "totalUpperUSD": "0.4472928",
+      "crmCandidateId": "00000000-0000-4000-8000-000000000003",
+      "crmRoleId": "00000000-0000-4000-8000-0000000000b1",
+      "roleId": "79fae308-bffb-486c-8953-164d902fa2c1",
+      "groupId": "recruiting-crm-ea30b252739402ddec24e7f826deede97d0d1c57625ed2eb9b412ef8efdf5e42",
+      "threadId": "cmx4wejc000174ifqz7yqer9b",
+      "candidateKey": "linkedin:/in/morgan-lane",
+      "originalPrescreenSha256": "cd9dc9c0dfa5ac6594975f719df5815c5a3ff8c79b23c4b337b08053047a075b",
+      "clientAdvanceMessage": "1953b55abb3e7bd3",
+      "candidateConfirmationMessage": "71b38806f550a025",
+      "calendarEventId": "de23939b665e4c49a60266a0f7a9080f",
+      "calendarEventStart": "2026-12-08T15:00:00.000Z",
+      "approvedAt": "2026-12-01T16:16:52.578Z",
+      "eventCreatedAt": "2026-12-01T16:16:53.159Z",
+      "mail": [
+        {
+          "stage": "prescreen",
+          "messageId": "7b2c523db54253a8",
+          "approvalEffectId": "cmx4weuu6000b56fq93ypusct"
+        },
+        {
+          "stage": "clientSubmission",
+          "messageId": "cd79bb4912975670",
+          "approvalEffectId": "cmx4wf8p8000s56fqzt3csfcn"
+        },
+        {
+          "stage": "askAvailability",
+          "messageId": "ea24f04ac61a6c27",
+          "approvalEffectId": "cmx4wg4yq001x56fq25g8pi38"
+        }
+      ],
+      "attendanceVerified": false,
+      "scenario": "Same-role first interview: original candidate and client through independently approved calendar event",
+      "bookingPlanId": "cmx4wggvz002d56fqf9axcmi5",
+      "planCandidateKey": "linkedin:/in/morgan-lane",
+      "calendarApprovalEffectId": "cmx4wgi2z002e56fq3u04hbeh",
+      "calendarTitle": "Morgan Lane / Hiring Manager: Fixture Designer",
+      "calendarEventEnd": "2026-12-08T15:30:00.000Z",
+      "calendarAttendees": [
+        "morgan.lane@example.test",
+        "intake@client.example.test"
+      ]
+    }
+  ],
+  "sumModelUSD": "2.6338621",
+  "sumActorsUSD": "0.697702",
+  "sumPaddedComputeUSD": "0.30384",
+  "totalUpperUSD": "3.6354041",
+  "exaUSD": "0",
+  "chargeBasis": "Provider-model token usage and unresolved reservations if any, plus the larger of Modal sampled compute or hard CPU and memory rates through finish with an extra two minutes rounded up. The total is an upper estimate, not a provider invoice."
+}
