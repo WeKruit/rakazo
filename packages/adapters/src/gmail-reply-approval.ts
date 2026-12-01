@@ -19,6 +19,7 @@ const ReplyHeaders = z.object({
   mailbox: z.email().optional(),
   subject: z.string(),
   inReplyTo: z.string().optional(),
+  parentMessageId: z.string().optional(),
   references: z.array(z.string()),
   threadFingerprint: z.string().optional(),
 });
@@ -49,7 +50,7 @@ export const isGmailReplySend = (
   typeof args.replyThreadId === "string";
 
 type GmailCardInput = {
-  connector: ConnectorProvider;
+  connector: Pick<ConnectorProvider, "execute">;
   context: AdapterContext;
   route: ConnectorRoute;
   args: Record<string, unknown>;
@@ -107,7 +108,7 @@ export async function gmailReplyCard(input: GmailCardInput): Promise<{
  */
 export async function gmailReplyApprovalArgs(input: {
   prisma: Pick<PrismaClient, "externalEffect">;
-  connector: ConnectorProvider;
+  connector: Pick<ConnectorProvider, "execute">;
   context: AdapterContext;
   route: ConnectorRoute;
   args: Record<string, unknown>;

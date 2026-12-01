@@ -12,6 +12,7 @@ import {
   loadVerifiedRecruitingSchedulingPlan,
   prepareRecruitingSchedulingPlan,
 } from "./recruiting-scheduling.js";
+import { projectRecruitingInboxMessages } from "./recruiting-global-inbox.js";
 import { createRoleCampaign, roleCampaignKey } from "./role-campaigns.js";
 
 const url = process.env.DATABASE_URL;
@@ -264,6 +265,178 @@ database("scheduling plan persistence (local PostgreSQL)", () => {
       mailSourceRevision: 1,
     });
   });
+  it("books from the exact role-owned Gmail original and keeps its approved confirmation in that thread", async () => {
+    const gmail = await prisma.mcpServer.create({
+      data: {
+        userId: actor.userId,
+        spaceId: actor.spaceId,
+        slug: "scheduling-gmail",
+        name: "Gmail",
+        transport: "streamable_http",
+        endpoint: "https://gmailmcp.googleapis.com/mcp/v1",
+      },
+    });
+    const assignment = await prisma.botMcpServer.create({
+      data: {
+        userId: actor.userId,
+        spaceId: actor.spaceId,
+        serverId: gmail.id,
+        botId: identity.botId,
+        allowAllTools: false,
+        allowedTools: ["get_message", "get_thread", "send_message"],
+      },
+    });
+    const providerId = "gmail-candidate-original",
+      thread = "gmail-interview-thread";
+    const sender = "ada@example.test",
+      mailbox = "owner@example.test";
+    const row = {
+      id: providerId,
+      threadId: thread,
+      sender: "Ada Example <ada@example.test>",
+      toRecipients: [mailbox],
+      date: "2026-10-09T09:00:00Z",
+      subject: "Re: Platform interview",
+      plaintextBody: "Tuesday at 10 works for me.",
+    };
+    const read = await effect(
+      gmail.id,
+      "get_thread",
+      { threadId: thread, messageFormat: "FULL_CONTENT" },
+      { id: thread, messages: [row] },
+    );
+    const prepare = (emailId: string, candidateEmail = sender, key?: string) =>
+      prepareRecruitingSchedulingPlan(prisma, actor, {
+        threadId: input.threadId,
+        runId,
+        calendar: { sourceId: calendarId, sourceRevision: 1 },
+        emailId,
+        start: "2026-12-08T10:00:00-05:00",
+        candidate: {
+          name: "Ada",
+          email: candidateEmail,
+          timeZone: "America/New_York",
+          ...(key ? { candidateKey: key } : {}),
+        },
+        interviewer: { name: "Mira", email: "mira@example.test", timeZone: "America/New_York" },
+        lengthInMinutes: 30,
+      });
+    const original = {
+      id: gmail.id + ":" + providerId,
+      sourceId: gmail.id,
+      sourceName: "Gmail",
+      eaccount: mailbox,
+      providerThreadId: thread,
+      providerMessageId: providerId,
+      sender,
+      recipients: [mailbox],
+      subject: row.subject,
+      body: row.plaintextBody,
+      direction: "received" as const,
+      date: row.date,
+      snippet: false,
+      savedRead: null,
+      url: null,
+    };
+    await expect(prepare(providerId)).rejects.toThrow();
+    await projectRecruitingInboxMessages(prisma, actor, {
+      roleId: input.roleId,
+      emails: [original],
+      observedAt: new Date(),
+    });
+    await expect(prepare(providerId, "alex@example.test")).rejects.toThrow();
+    await expect(prepare(providerId, sender, "email:alex@example.test")).rejects.toThrow();
+    const plan = await prepare(providerId);
+    expect(plan.originalEmail).toMatchObject({
+      providerMessageId: providerId,
+      providerThreadId: thread,
+      eaccount: mailbox,
+      sender,
+      sourceId: gmail.id,
+      savedRead: { effectId: read.id },
+    });
+    expect(plan.candidate.email).toBe(sender);
+    await effect(
+      gmail.id,
+      "get_message",
+      { messageId: providerId, messageFormat: "FULL_CONTENT" },
+      row,
+    );
+    expect((await prepare(providerId)).id).toBe(plan.id);
+    expect(
+      (
+        await loadVerifiedRecruitingSchedulingPlan(prisma, actor, {
+          threadId: input.threadId,
+          planId: plan.id,
+        })
+      ).originalEmail,
+    ).toEqual(plan.originalEmail);
+    const booking = await effect(calendarId, "create_event", googleEventArguments(plan));
+    const bind = (operation: "book" | "confirm", effectId: string) =>
+      bindRecruitingSchedulingOperation(prisma, actor, {
+        threadId: input.threadId,
+        planId: plan.id,
+        operation,
+        effectId,
+      });
+    await bind("book", booking.id);
+    const event = calendarEvent(plan);
+    await prisma.externalEffect.update({
+      where: { id: booking.id },
+      data: { status: "completed", result: { structuredContent: event } },
+    });
+    await effect(calendarId, "get_event", { eventId: event.id }, { ...event });
+    const args = {
+      to: [sender],
+      replyThreadId: thread,
+      subject: row.subject,
+      body: "Your interview is confirmed.",
+    };
+    for (const wrong of [
+      { ...args, to: ["alex@example.test"] },
+      { ...args, replyThreadId: "another-thread" },
+      { ...args, bcc: ["alex@example.test"] },
+    ]) {
+      const attempt = await effect(gmail.id, "send_message", wrong);
+      await expect(bind("confirm", attempt.id)).rejects.toThrow();
+    }
+    const confirmation = await effect(gmail.id, "send_message", args);
+    await bind("confirm", confirmation.id);
+    await prisma.externalEffect.update({
+      where: { id: confirmation.id },
+      data: {
+        status: "completed",
+        result: {
+          structuredContent: {
+            sent: true,
+            to: sender,
+            from: mailbox,
+            subject: row.subject,
+            threadId: thread,
+            messageId: "sent-confirmation",
+          },
+        },
+      },
+    });
+    const verified = await loadVerifiedRecruitingSchedulingPlan(prisma, actor, {
+      threadId: input.threadId,
+      planId: plan.id,
+    });
+    expect(verified).toMatchObject({
+      bookingStatus: "completed",
+      confirmationStatus: "completed",
+      confirmationEffectId: confirmation.id,
+    });
+    await expect(
+      bind("confirm", (await effect(gmail.id, "send_message", args)).id),
+    ).rejects.toThrow();
+    await prisma.botMcpServer.update({
+      where: { id: assignment.id },
+      data: { allowedTools: ["send_message"] },
+    });
+    await expect(prepare(providerId)).rejects.toThrow();
+  });
+
   it.each(["owner", "role", "source", "mailbox", "thread", "candidate"])(
     "rejects substituted %s evidence without creating a plan",
     async (field) => {

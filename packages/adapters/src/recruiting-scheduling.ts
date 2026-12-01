@@ -5,7 +5,7 @@ import {
   RecruitingSchedulingPlanInputSchema,
 } from "@rakazo/contracts";
 import { stableJsonValue } from "@rakazo/core/node/approval-effect-key";
-import { googleEventArguments } from "@rakazo/db";
+import { gmailSchedulingConfirmation, googleEventArguments } from "@rakazo/db";
 import type { z } from "zod";
 import { calendarEvidenceHash } from "./calendar-approval.js";
 
@@ -50,7 +50,8 @@ export function assertSchedulingCall(
 ) {
   if (operation === "confirm" && plan.requests?.notes) {
     const body = object(args.body);
-    if (typeof body?.text !== "string" || !body.text.includes(plan.requests.notes))
+    const text = route.toolName === "send_message" ? args.body : body?.text;
+    if (typeof text !== "string" || !text.includes(plan.requests.notes))
       throw new Error("Confirmation must preserve the reviewed notes verbatim in its text body");
   }
   if (route.connectorId !== "mcp")
@@ -69,9 +70,11 @@ export function assertSchedulingCall(
     !plan.originalEmail ||
     route.resourceId !== plan.mailSourceId ||
     route.resourceRevision !== plan.mailSourceRevision ||
-    route.toolName !== "native_instantly_reply_to_email" ||
-    args.reply_to_uuid !== plan.originalEmail.providerMessageId ||
-    args.eaccount !== plan.originalEmail.eaccount ||
+    (route.toolName === "send_message"
+      ? !gmailSchedulingConfirmation(plan, args)
+      : route.toolName !== "native_instantly_reply_to_email" ||
+        args.reply_to_uuid !== plan.originalEmail.providerMessageId ||
+        args.eaccount !== plan.originalEmail.eaccount) ||
     ["cc", "bcc", "cc_address_email_list", "bcc_address_email_list"].some((key) => key in args)
   ) {
     throw new Error(
@@ -113,7 +116,12 @@ export function schedulingPlanReview(
         ]
       : []),
     ...(plan.requests?.guests.length ? [`Also invited: ${plan.requests.guests.join(", ")}`] : []),
-    ...(operation === "book" ? [`Invitation: ${googleEventArguments(plan).summary}`, ...(plan.invitationBody ? [plan.invitationBody] : [])] : []),
+    ...(operation === "book"
+      ? [
+          `Invitation: ${googleEventArguments(plan).summary}`,
+          ...(plan.invitationBody ? [plan.invitationBody] : []),
+        ]
+      : []),
     ...(plan.requests?.notes
       ? [`Notes for the later confirmation, verbatim: ${plan.requests.notes}`]
       : []),

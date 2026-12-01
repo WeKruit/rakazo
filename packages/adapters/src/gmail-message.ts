@@ -22,6 +22,7 @@ export class GmailAnswerError extends Error {
 /** What a reply in a thread carries from its parent message. */
 export type GmailReplyHeaders = {
   mailbox?: string;
+  parentMessageId?: string;
   subject: string;
   inReplyTo?: string;
   references: string[];
@@ -87,6 +88,7 @@ export function gmailReplyHeaders(
     // RFC 2822 3.6.5: one "Re: " before the parent's subject, never a second one.
     subject: subject.slice(0, 3).toLowerCase() === "re:" ? subject : `Re: ${subject}`.trim(),
     inReplyTo: id,
+    parentMessageId: String(parent.id),
     threadFingerprint: createHash("sha256")
       .update(JSON.stringify(visible.map((message) => message.id)))
       .digest("hex"),

@@ -2479,6 +2479,8 @@ export class McpConnector implements ConnectorProvider {
         yield { type: "error", message: settled };
         return;
       }
+      if (context.schedulingConfirmationEffectId)
+        await this.assertSchedulingConfirmationDispatch(call, context, { gmailParent: reply?.parentMessageId });
       if (reply && input.replyThreadId) {
         // Gmail's unsynchronized mailbox is authoritative. Compare immediately before the POST.
         const latest = await readReply(input.replyThreadId);
@@ -2510,8 +2512,6 @@ export class McpConnector implements ConnectorProvider {
       )
         throw new Error("The PDF differs from the approved version. Review the attachment again.");
 
-      if (context.schedulingConfirmationEffectId)
-        await this.assertSchedulingConfirmationDispatch(call, context, { gmailParent: reply?.parentMessageId });
       posted = true;
       const sent = await gmail("messages/send", {
         method: "POST",

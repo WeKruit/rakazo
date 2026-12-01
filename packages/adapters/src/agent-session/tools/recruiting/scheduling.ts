@@ -1,6 +1,6 @@
 import type { JsonValue } from "@earendil-works/pi-agent-core";
 import { RecruitingSchedulingToolInputSchema } from "@rakazo/contracts";
-import { GOOGLE_CALENDAR_ENDPOINT } from "@rakazo/core";
+import { GMAIL_MCP_ENDPOINT, GOOGLE_CALENDAR_ENDPOINT } from "@rakazo/core";
 import {
   bindRecruitingSchedulingOperation,
   IsolationError,
@@ -8,6 +8,8 @@ import {
   loadVerifiedRecruitingSchedulingPlan,
   prepareRecruitingSchedulingPlan,
 } from "@rakazo/db";
+import { gmailReplyCard } from "../../../gmail-reply-approval.js";
+import { htmlToPlainText } from "@rakazo/core/node/html-text";
 import { calendarEvidenceHash } from "../../../calendar-approval.js";
 import { sanitizeConnectorError } from "../../../connector-safety.js";
 import { requireMcpToolAssignment } from "../../../mcp-connector.js";
@@ -158,6 +160,19 @@ export function schedulingTool(deps: RecruitingToolDeps, send?: ConnectorSend): 
           throw new IsolationError(
             "This candidate has no original email thread for a confirmation reply.",
           );
+        const gmail =
+          operation === "confirm" &&
+          (await deps.prisma.mcpServer.findFirst({
+            where: {
+              id: plan.mailSourceId!,
+              revision: plan.mailSourceRevision!,
+              userId: turn.actor.userId,
+              spaceId: turn.actor.spaceId,
+              enabled: true,
+              endpoint: GMAIL_MCP_ENDPOINT,
+            },
+            select: { id: true },
+          }));
         const route =
           operation === "book"
             ? {
@@ -170,18 +185,25 @@ export function schedulingTool(deps: RecruitingToolDeps, send?: ConnectorSend): 
                 connectorId: "mcp",
                 resourceId: plan.mailSourceId!,
                 resourceRevision: plan.mailSourceRevision!,
-                toolName: "native_instantly_reply_to_email",
+                toolName: gmail ? "send_message" : "native_instantly_reply_to_email",
               };
         const providerArgs =
           input.operation === "book"
             ? (input.arguments ?? schedulingBookingArguments(plan))
-            : {
-                eaccount: original!.eaccount,
-                reply_to_uuid: original!.providerMessageId,
-                subject: input.subject,
-                body: input.body,
-                open_questions: input.open_questions ?? [],
-              };
+            : gmail
+              ? {
+                  to: [plan.candidate.email],
+                  replyThreadId: original!.providerThreadId,
+                  subject: input.subject,
+                  body: input.body.text ?? htmlToPlainText(input.body.html ?? ""),
+                }
+              : {
+                  eaccount: original!.eaccount,
+                  reply_to_uuid: original!.providerMessageId,
+                  subject: input.subject,
+                  body: input.body,
+                  open_questions: input.open_questions ?? [],
+                };
         assertSchedulingCall(plan, operation, route, providerArgs);
         const assigned = await requireMcpToolAssignment(
           deps.prisma,
@@ -190,12 +212,43 @@ export function schedulingTool(deps: RecruitingToolDeps, send?: ConnectorSend): 
           route.toolName,
         );
         const url = assigned.server.endpoint ? URL.parse(assigned.server.endpoint) : null;
-        const expected = operation === "book" ? GOOGLE_CALENDAR_ENDPOINT : INSTANTLY_MCP_ENDPOINT;
+        const expected =
+          operation === "book"
+            ? GOOGLE_CALENDAR_ENDPOINT
+            : gmail
+              ? GMAIL_MCP_ENDPOINT
+              : INSTANTLY_MCP_ENDPOINT;
         if (!url || `${url.origin}${url.pathname.replace(/\/$/, "")}` !== expected)
           throw new IsolationError();
-        const resolved = await resolveSend(deps, turn.context, route, providerArgs, {
-          exactArgs: true,
-        });
+        const gmailCard =
+          gmail && deps.connector
+            ? await gmailReplyCard({
+                connector: deps.connector,
+                context: turn.context,
+                route,
+                args: providerArgs,
+                executionId: turn.context.operationId,
+              })
+            : null;
+        if (
+          gmail &&
+          (!gmailCard ||
+            gmailCard.result.gmailReplyHeaders.headers.parentMessageId !==
+              original!.providerMessageId ||
+            gmailCard.result.gmailReplyHeaders.headers.mailbox !== original!.eaccount)
+        )
+          throw new IsolationError(
+            "The selected Gmail original is no longer the current reply in this mailbox.",
+          );
+        const resolved = await resolveSend(
+          deps,
+          turn.context,
+          route,
+          gmailCard?.args ?? providerArgs,
+          {
+            exactArgs: true,
+          },
+        );
         const { args: sendArgs, open } = takeOpenQuestions(resolved.args);
         return boundSend(
           { ...resolved, args: sendArgs },
@@ -205,13 +258,20 @@ export function schedulingTool(deps: RecruitingToolDeps, send?: ConnectorSend): 
             content: [
               schedulingPlanReview(plan, operation),
               ...(input.operation === "confirm"
-                ? [input.subject, input.body.text ?? input.body.html ?? "", ...open]
+                ? [
+                    gmailCard?.result.gmailReplyHeaders.headers.subject ?? input.subject,
+                    gmailCard
+                      ? String(gmailCard.args.body)
+                      : (input.body.text ?? input.body.html ?? ""),
+                    ...(gmail ? (input.open_questions ?? []) : open),
+                  ]
                 : []),
             ].join("\n\n"),
             sendAt: plan.calendar.start,
           },
           (request) =>
             ({
+              ...gmailCard?.result,
               schedulingApprovalEvidence: SchedulingApprovalEvidenceSchema.parse({
                 kind: "recruiting_scheduling",
                 version: 1,

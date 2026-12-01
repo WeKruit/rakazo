@@ -101,7 +101,7 @@ export const RecruitingSchedulingPrepareInputSchema = z.strictObject({
   emailId: Id.max(1600)
     .optional()
     .describe(
-      "Provider id of the candidate's email you read with get_email; leave it out when the candidate never wrote.",
+      "Provider id of the candidate's email you read with get_email, or with Gmail get_message or get_thread (select the incoming message ID); leave it out when the candidate never wrote.",
     ),
   candidate: z.strictObject({
     email: z
