@@ -1,3 +1,4 @@
+import { readRoleActivity } from "./role-activity.js";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -2874,7 +2875,11 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
       });
       expect(system).toHaveLength(1);
       const text = JSON.stringify(system[0]!.blocks);
-      expect(text).toContain("已保存的人选都保留着");
+      expect(text).toContain("停止时本岗位保留了 1 位人选");
+      expect(system[0]!.blocks).toEqual([expect.objectContaining({ savedPeopleAtStop: 1 })]);
+      await prisma.recruitingCandidate.create({ data: { roleId: selected.role.role.id, candidateKey: "saved-later" } });
+      const [afterStop] = await readRoleActivity(prisma, actor, { threadId: selected.thread.id });
+      expect(afterStop?.previousSearchStop?.savedPeople).toBe(1);
       expect(text).toContain(confirmed ? "外部搜索已确认取消" : "外部搜索尚未确认结束");
       if (!confirmed) expect(text).not.toContain("后台没有别的在进行");
       expect(

@@ -186,6 +186,7 @@ export function stoppedNotice(
   chinese = false,
   facts?: {
     searchStopped: boolean;
+    savedPeople?: number;
     stillRunning: number;
     provider?: "unconfirmed" | "ended" | "cancelled";
   },
@@ -199,10 +200,13 @@ export function stoppedNotice(
       ? `${who} stopped the assistant`
       : "The assistant was stopped";
   if (!facts) return line;
+  const saved = facts.savedPeople === undefined
+    ? (chinese ? "已保存的人选都保留着。" : " People already saved have been kept.")
+    : (chinese ? `停止时本岗位保留了 ${facts.savedPeople} 位人选。` : ` At the time of the stop, ${facts.savedPeople} saved ${facts.savedPeople === 1 ? "person was" : "people were"} retained for this role.`);
   const search = facts.searchStopped
     ? chinese
-      ? "已停止本岗位的后续搜索，已保存的人选都保留着。"
-      : " Further searches for this role were stopped. People already saved have been kept."
+      ? "已停止本岗位的后续搜索。" + saved
+      : " Further searches for this role were stopped." + saved
     : "";
   const provider =
     facts.provider === "unconfirmed"
@@ -356,6 +360,7 @@ export async function stopThreadRuns(
       name?: string | null;
       chinese: boolean;
       stillRunning: number;
+      savedPeople?: number;
     } | null = null;
     if (announce && stoppedBotId) {
       // Everyone in the conversation sees who stopped the work, as a line in the transcript.
@@ -387,7 +392,9 @@ export async function stopThreadRuns(
         {
           kind: "meta",
           resume: true,
+          ...(discovery?.savedPeople === undefined ? {} : { savedPeopleAtStop: discovery.savedPeople }),
           text: stoppedNotice(user?.name, chinese, {
+            savedPeople: discovery?.savedPeople,
             searchStopped: Boolean(discovery?.stopped || searches.length),
             stillRunning,
             provider: searches.length || discovery?.awaitingReceipt ? "unconfirmed" : undefined,
@@ -413,6 +420,7 @@ export async function stopThreadRuns(
           botId: stoppedBotId,
           messageId: message.id,
           name: user?.name,
+          savedPeople: discovery?.savedPeople,
           chinese,
           stillRunning,
         };
@@ -471,7 +479,9 @@ export async function stopThreadRuns(
       {
         kind: "meta",
         resume: true,
+        ...(notice.savedPeople === undefined ? {} : { savedPeopleAtStop: notice.savedPeople }),
         text: stoppedNotice(notice.name, notice.chinese, {
+          savedPeople: notice.savedPeople,
           searchStopped: true,
           stillRunning: notice.stillRunning,
           provider,

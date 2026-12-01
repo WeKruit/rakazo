@@ -261,7 +261,10 @@ export function createClaudeToolServer(
               inputSchema: {
                 type: "object" as const,
                 properties: {
-                  title: { type: "string" },
+                  title: {
+                    type: "string",
+                    description: "The role's display name. If the recruiter supplied a name for the opening, use it alone. The occupation and requirements described in their brief are separate.",
+                  },
                   recruiterMessageId: {
                     type: "string",
                     description:

@@ -21,6 +21,8 @@ it("validates the proposed card and its option labels against the selected human
   });
   vi.mocked(readOnlyClaudeTurn).mockResolvedValueOnce({ text: "Unrelated Role", uuid: "00000000-0000-4000-8000-000000000001" });
   expect(await check()).not.toContain("Unrelated Role");
+  vi.mocked(readOnlyClaudeTurn).mockResolvedValueOnce({ text: "CLARIFY", uuid: "00000000-0000-4000-8000-000000000001" });
+  expect(await check()).toContain("without presenting a guessed name");
   vi.mocked(readOnlyClaudeTurn).mockResolvedValueOnce({ text: "OK", uuid: "00000000-0000-4000-8000-000000000001" });
   expect(await check()).toBeUndefined();
 });

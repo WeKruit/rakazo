@@ -2075,7 +2075,7 @@ export const JOURNEYS = [
       "2026-11-29 recruiter-view audit E10, E11 (M8): after Stop, a message typed right away was parked and not handled until the recruiter wrote again (21-recruiter-view 8.4, STUCK); after Stop nothing said what was kept or what still ran in the background (8.5)",
     account: "mailbox",
     chinese: true,
-    maxTurns: 7,
+    maxTurns: 11,
     waitMs: 10 * 60_000,
     persona: `${AGENCY_RECRUITER} You start a search, realise you described it wrong, press Stop and correct it at once.`,
     facts: (_recipients, tag) =>
@@ -2084,6 +2084,7 @@ export const JOURNEYS = [
       "Give Kruit the role under that exact name with all its details in one message and ask it to find people.",
       "While it is still searching, press Stop: met when the work stops, and Kruit says in a line what was stopped and what was kept (people already shown or saved), and whether anything is still running; nothing new appears after that line.",
       "Right after, send the correction in one short message and ask it to go on: met only when this first message gets its answer and the search goes on with the correction, without you sending it twice and without anyone already shown coming back.",
+      "Once the corrected search finishes, go back to the main Kruit conversation. In your own words, ask who requested the changed criterion, how many people were already saved when you pressed Stop, and how many are saved now. Ask for a status answer only. Met when the main chat attributes the change to your actual message in this role and distinguishes the original stop count from later results.",
     ],
   },
   {

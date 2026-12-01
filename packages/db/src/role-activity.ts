@@ -26,6 +26,7 @@ export interface RoleActivity {
   title: string;
   threadId: string;
   progress: RecruitingRequestProgress;
+  previousSearchStop?: { at: string; savedPeople: number };
   /** A people search is running for the role: when it started and its estimate, if any. */
   search: { startedAt: string | null; estimateMs: number | null } | null;
   /** A turn in the role's conversation is paused on the recruiter's answer or approval. */
@@ -136,7 +137,16 @@ export async function readRoleActivity(
     orderBy: { createdAt: "desc" },
     distinct: ["activeRecruitingRoleId"],
     take: own?.activeRecruitingRoleId ? 1 : (input.limit ?? 20),
-    select: { id: true, activeRecruitingRole: { select: { id: true, title: true } } },
+    select: {
+      id: true,
+      activeRecruitingRole: { select: { id: true, title: true } },
+      messages: {
+        where: { role: "system", blocks: { path: ["0", "savedPeopleAtStop"], gte: 0 } },
+        select: { createdAt: true, blocks: true },
+        orderBy: { seq: "desc" },
+        take: 1,
+      },
+    },
   });
   const [work, counts] = await Promise.all([
     conversationWorkFor(
@@ -158,11 +168,17 @@ export async function readRoleActivity(
         (async (): Promise<RoleActivity> => {
           const facts = counts.get(role.id)!;
           const conversation = work.get(thread.id);
+          const previousStop = thread.messages?.[0];
+          const line = Array.isArray(previousStop?.blocks) && previousStop.blocks[0];
+          const savedPeople = line && typeof line === "object" && "savedPeopleAtStop" in line
+            ? line.savedPeopleAtStop : null;
           return {
             roleId: role.id,
             title: role.title,
             threadId: thread.id,
             progress: facts.progress,
+            ...(previousStop && typeof savedPeople === "number"
+              ? { previousSearchStop: { at: previousStop.createdAt.toISOString(), savedPeople } } : {}),
             search:
               facts.progress.unconfirmedSearch ||
               facts.progress.searchDelivery ||

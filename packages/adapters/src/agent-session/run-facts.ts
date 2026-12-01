@@ -150,6 +150,10 @@ function roleText(role: RoleActivity, asOf: Date): string {
     ...(role.waitingOnRecruiter ? ["a card or question waits for the recruiter"] : []),
   ];
   const lines = [`- ${JSON.stringify(role.title).replace(/</g, "\\u003c")}: ${now.join("; ")}.`];
+  if (role.previousSearchStop) {
+    const stop = role.previousSearchStop;
+    lines.push(`  At the previous search stop (${minute(stop.at)}), ${stop.savedPeople} people were saved in this role. Use that count for the time of the stop, and current progress for later results.`);
+  }
   if (role.since) {
     const changes = [
       ...(role.since.verifiedPresented

@@ -643,6 +643,7 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     text: z.string(),
     /** Set on the line a stop leaves, so the newest one offers to continue the stopped work. */
     resume: z.literal(true).optional(),
+    savedPeopleAtStop: z.number().int().nonnegative().optional(),
   }),
   z.object({
     kind: z.literal("progress"),

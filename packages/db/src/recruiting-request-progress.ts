@@ -732,7 +732,7 @@ export async function stopRoleDiscovery(
   providerRunId?: string,
 ) {
   const stopped = await tx.$queryRaw<
-    { activeSearchKey: string | null; runId: string | null; botId: string | null }[]
+    { activeSearchKey: string | null; runId: string | null; botId: string | null; savedPeople: number }[]
   >`WITH stopped AS (
     UPDATE recruiting_search_requests current_request SET "stoppedAt"=CURRENT_TIMESTAMP
     WHERE ("roleId","sourceMessageId") = (SELECT q."roleId",q."sourceMessageId" FROM recruiting_search_requests q
@@ -752,7 +752,9 @@ export async function stopRoleDiscovery(
         AND e.result#>>'{recruitingSearchBinding,requestId}'=current_request."sourceMessageId"
     )`
     } RETURNING "roleId","sourceMessageId","activeSearchKey")
-    SELECT q."activeSearchKey", bound."runId", bound."botId" FROM stopped q LEFT JOIN LATERAL (
+    SELECT q."activeSearchKey", bound."runId", bound."botId",
+      (SELECT count(*)::int FROM recruiting_candidates c WHERE c."roleId"=q."roleId") AS "savedPeople"
+    FROM stopped q LEFT JOIN LATERAL (
     SELECT e.result#>>'{recruitingSearchBinding,runId}' AS "runId", n."botId" FROM external_effects e
     JOIN runs n ON n.id=e."runId" AND n."spaceId"=e."spaceId"
     WHERE e."idempotencyKey"=q."activeSearchKey" AND e."spaceId"=${scope.spaceId} AND n."threadId"=${scope.threadId} AND n."userId"=${scope.userId}
@@ -768,6 +770,7 @@ export async function stopRoleDiscovery(
         : [],
     ),
     stopped: stopped.length > 0,
+    savedPeople: stopped[0]?.savedPeople,
     awaitingReceipt: stopped.some((row) => row.activeSearchKey && !row.runId),
     searches: stopped.flatMap((row) => (row.runId ? [row.runId] : [])),
   };
