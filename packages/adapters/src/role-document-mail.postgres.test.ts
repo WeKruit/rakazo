@@ -250,7 +250,7 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !process.env.DATABASE_URL)(
         new Map([[server.id, GMAIL_MCP_ENDPOINT]]),
       )[0] as SendToolDefinition;
       const modelTools = buildToolSet([send], { services });
-      const prepare = async (to: string, replyThreadId?: string) => {
+      const prepare = async (to: string, replyThreadId?: string, attachPdf = !replyThreadId) => {
         const invocationId = randomUUID();
         const job = { ...call, invocationId };
         const input = {
@@ -259,7 +259,8 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !process.env.DATABASE_URL)(
               to: [to],
               subject: "Platform Engineer",
               body: replyThreadId ? "Thanks for your interest. Would Tuesday afternoon work?" : "Please find the approved brief attached.",
-              ...(replyThreadId ? { replyThreadId } : { attachmentArtifactId: out.artifactId }),
+              ...(replyThreadId ? { replyThreadId } : {}),
+              ...(attachPdf ? { attachmentArtifactId: out.artifactId } : {}),
             },
           ],
         };
@@ -339,7 +340,11 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !process.env.DATABASE_URL)(
       expect(followUpMime).toContain("From: recruiter@example.test");
       expect(followUpMime).toContain("To: candidate@example.test");
       expect(followUpMime).not.toContain("Content-Disposition: attachment");
-      await expect(prepare("wrong-person@example.test", "facecafe")).rejects.toThrow();
+      for (const attachPdf of [false, true]) {
+        await expect(prepare("wrong-person@example.test", "facecafe", attachPdf)).rejects.toThrow(
+          "Nothing was sent and no card was shown",
+        );
+      }
       const second = await prepare("second@example.test");
       await writeFile(join(dir, "artifacts", id, pdf.storageKey), "changed after review");
       await expect(

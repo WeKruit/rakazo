@@ -2381,8 +2381,8 @@ export class McpConnector implements ConnectorProvider {
         throw new IsolationError();
       // The default outreach route cannot attach a role PDF. Gmail may review and send
       // that exact file under its own human approval without changing the account's route.
-      const assignedOutreach = !input.attachmentArtifactId && !(await ownMailboxSendingAllowed(this.prisma, context));
-      if (assignedOutreach && !input.replyThreadId)
+      const assignedOutreach = !(await ownMailboxSendingAllowed(this.prisma, context));
+      if (assignedOutreach && !input.attachmentArtifactId && !input.replyThreadId)
         throw new Error("Use the assigned outreach mailbox for email without a role PDF.");
       const provider = await this.oauth?.providerFor(server, context);
       const token = (await provider?.tokens())?.access_token;
