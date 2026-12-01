@@ -18,7 +18,7 @@ import {
   ListToolsRequestSchema,
   ListToolsResultSchema,
 } from "@modelcontextprotocol/sdk/types.js";
-import { RECRUITING_DEFAULT_BOTS, RECRUITING_DEFAULT_SKILLS, RECRUITING_SHARED_INSTRUCTIONS } from "@rakazo/core";
+import { EMAIL_VARIABLES, unfilledPlaceholder, RECRUITING_DEFAULT_BOTS, RECRUITING_DEFAULT_SKILLS, RECRUITING_SHARED_INSTRUCTIONS } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { recruitingSendReceipts, reserveSessionSeqs } from "@rakazo/db";
 import { formatAgentSkillsListing, skillNameAtLocation, skillsForAgent } from "../agent-skills.js";
@@ -47,6 +47,16 @@ export function specialistReadAccess(
   }
   if (!(bot.tools as readonly string[]).includes(definition.name)) return false;
   return definition.effect === "read" || definition.readOperations || false;
+}
+
+/** Reports a sender capability to the SDK. The writing agent owns any revision. */
+export function reviewStandaloneDraftFields(copy: string) {
+  const field = unfilledPlaceholder(copy);
+  if (!field) return {};
+  return {
+    decision: "block" as const,
+    reason: `The sender cannot expand ${field}. Its recipient fields are ${EMAIL_VARIABLES.join(", ")}. Role facts and recruiting decisions come from the brief.`,
+  };
 }
 
 /** A standalone draft requires no job workspace, recipient lookup or sending capability. */

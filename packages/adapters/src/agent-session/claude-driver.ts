@@ -63,6 +63,7 @@ import {
   type ClaudeToolRun,
   claudeRecruitingSpecialists,
   claudeStandaloneOutreach,
+  reviewStandaloneDraftFields,
   createClaudeToolServer,
   listenClaudeTools,
 } from "./claude-tool-server.js";
@@ -1405,6 +1406,16 @@ export async function driveClaudeRecruitingSession(
           return child;
         },
         hooks: {
+          ...(endpoint.recruiting && !roleAgent ? {
+            SubagentStop: [{
+              matcher: "outreach",
+              hooks: [async (event) =>
+                event.hook_event_name === "SubagentStop" && event.agent_type === "outreach" &&
+                !event.stop_hook_active && event.last_assistant_message
+                  ? reviewStandaloneDraftFields(event.last_assistant_message)
+                  : {}],
+            }],
+          } : {}),
           Stop: [
             {
               hooks: [async (e) => (e.hook_event_name === "Stop" ? beforeRoleStops(e) : {})],
