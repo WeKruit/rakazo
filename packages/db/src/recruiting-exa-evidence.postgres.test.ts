@@ -5,7 +5,7 @@ import { saveLanguageCapacityFixture } from "../../adapters/src/testing/recruiti
 import { LocalArtifactStore } from "../../adapters/src/artifacts.js";
 import { projectRecruitingCandidateProfiles } from "../../adapters/src/recruiting-profiles.js";
 import type { Actor, RecruitingResearchToolInput, RecruitingSourceRef } from "@rakazo/contracts";
-import { boundDirectApprovalRequest } from "@rakazo/core";
+import { boundDirectApprovalRequest, catalogApprovalRequest } from "@rakazo/core";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createSendConfirmation } from "../../adapters/src/agent-session/tools/confirmation.js";
 import { connectorDefinitions } from "../../adapters/src/agent-session/tools/connector/catalog.js";
@@ -2506,11 +2506,18 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
             kind: "mcp",
             status: "completed",
             idempotencyKey: key,
-            request: boundDirectApprovalRequest(
-              route,
-              args,
-              "__rakazoCatalogTool",
-            ) as Prisma.InputJsonValue,
+            request: (race && key === creationKey
+              ? catalogApprovalRequest(
+                  "mcp_execute_tool",
+                  { arguments: args },
+                  "__rakazoCatalogTool",
+                  route,
+                )
+              : boundDirectApprovalRequest(
+                  route,
+                  args,
+                  "__rakazoCatalogTool",
+                )) as Prisma.InputJsonValue,
             result: {
               content: [{ type: "text", text: JSON.stringify(body) }],
               recruitingSearchBinding: authority,
@@ -2520,7 +2527,15 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
       const created = await native(
         creationKey,
         f.run.id,
-        { query: "Software engineers" },
+        {
+          query: "Software engineers",
+          input: {
+            exclusion: [
+              { linkedin_url: "https://uk.linkedin.com/in/OBSERVED-reference/?trk=synthetic" },
+              { name: "Synthetic Person" },
+            ],
+          },
+        },
         { id: providerId, status: "running" },
       );
       const body = {
@@ -2529,6 +2544,13 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
         output: {
           structured: {
             people: [
+              {
+                name: "Synthetic Person",
+                linkedin_url: "https://www.linkedin.com/in/observed-reference",
+                hard_criteria: [],
+                match_tier: "Strong",
+                match_score: 99,
+              },
               {
                 name: "Synthetic Person",
                 linkedin_url: "https://www.linkedin.com/in/observed-test",
@@ -2547,7 +2569,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
           },
           grounding: [
             {
-              field: "structured.people[0]",
+              field: "structured.people[1]",
               citations: [{ url: "https://example.test/experience" }],
             },
           ],
@@ -2677,6 +2699,12 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
         collect(read.id),
       ]);
       expect(concurrent).toBe("saved");
+      expect(
+        await prisma.recruitingCandidate.findMany({
+          where: { roleId: scope.roleId },
+          select: { candidateKey: true },
+        }),
+      ).toEqual([{ candidateKey: "linkedin:/in/observed-test" }]);
       expect(answer).toMatchObject({
         savedToResults: true,
         people: [{ name: "Synthetic Person" }],
@@ -2705,6 +2733,63 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
           },
         });
         expect(continuations).toBe(1);
+        // The next authorized wave returns only the excluded reference. Keep the original
+        // receipt, release the reservation and continue seeking the outstanding person.
+        const key = `all-excluded-${suffix}`;
+        await recruiting.reserveRecruitingDiscovery(prisma, scope, later.id, key);
+        const onlyReference = {
+          ...body,
+          id: `agent_run_only_reference_${suffix}`,
+          output: { structured: { people: [body.output.structured.people[0]] }, grounding: [] },
+        };
+        const isolated = await native(
+          key,
+          later.id,
+          {
+            query: "Find another person",
+            input: {
+              exclusion: [
+                { linkedin_url: onlyReference.output.structured.people[0]!.linkedin_url },
+              ],
+            },
+          },
+          onlyReference,
+          { ...binding, creationKey: key, runId: onlyReference.id },
+        );
+        const output = await normal(
+          call,
+          { route },
+          PLATFORM_PEOPLE_SEARCH_ENDPOINT,
+          isolated.id,
+          isolated.result,
+        );
+        expect(output).toMatchObject({
+          people: [],
+          note: expect.stringContaining("only profiles excluded"),
+        });
+        expect(
+          await prisma.recruitingSearchRequest.findUniqueOrThrow({
+            where: {
+              roleId_sourceMessageId: { roleId: scope.roleId, sourceMessageId: f.message.id },
+            },
+          }),
+        ).toMatchObject({ activeSearchKey: null });
+        expect(
+          await prisma.sessionInput.count({
+            where: {
+              session: { threadId: f.thread.id, botId },
+              payload: {
+                path: ["wakeKey"],
+                equals: `recruiting-request:${scope.roleId}:${f.message.id}:collected:${key}`,
+              },
+            },
+          }),
+        ).toBe(1);
+        expect(
+          (await prisma.externalEffect.findUniqueOrThrow({ where: { id: isolated.id } })).result,
+        ).toMatchObject({
+          content: [{ type: "text", text: JSON.stringify(onlyReference) }],
+        });
       }
       expect(await prisma.recruitingCandidatePage.count({ where: { roleId: scope.roleId } })).toBe(
         1,
@@ -3091,7 +3176,16 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
     const recheckQuery = second.request
       ? String(second.request.query).split("\nExplicit hard requirements")[0]!
       : "Recheck this profile.";
-    const args = { query: recheckQuery, effort: "low", recheckCandidateKeys: [candidateKey] };
+    const args = {
+      query: recheckQuery,
+      effort: "low",
+      recheckCandidateKeys: [candidateKey],
+      input: {
+        exclusion: [
+          { linkedin_url: `https://www.linkedin.com${candidateKey.slice("linkedin:".length)}` },
+        ],
+      },
+    };
     let recheck!: Omit<ExaRunBinding, "runId">;
     const beginNamed = async (key: string) => {
       await prisma.externalEffect.create({

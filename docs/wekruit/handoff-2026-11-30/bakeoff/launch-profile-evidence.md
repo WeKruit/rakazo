@@ -89,6 +89,8 @@ P3 要求对完整履历逐项判断，并说明依据。E47 要求人多时明�
 
 原件目录 `/private/tmp/rakazo-m2-language-mj0xat` 保存修前 2 → 4。修后 `/private/tmp/rakazo-m2-language-WJV0KK` 的 `source-provider-receipts.json` 与桌面和手机截图逐一对应，显示 2 → 3。第三批 D 抵达时，同一 run 的终态已提交，游标仍为 C。两条人员记录中一人达标，一人待核，手机断网后重连读回同一份结果。测试没有发出聊天总结、再次付费创建或写回客户系统。绑定岗位内的候选人目录可见本地两人，旧合成 CRM 来源因权限检查返回错误。真实客户侧读写仍在 M7 验收范围。[浏览器回放](../../../../infra/acceptance/product-search-results-tabs.mjs) · [Exa 官方事件定义](https://exa.ai/docs/agent/quickstart.md)
 
+后续在已授权的合成 CRM 组织复跑全部五种网页旅程，均完成。独立 HTTP 工具读取该客户两个岗位，目标岗保留一位 CRM 联系人和两位本地寻访结果，另一岗只显示自己的联系人。普通账号 51 次 CRM 查询均成功，实际 CRM 导入零次。该招聘者仅要求搜索。没有客户 CRM 网页或生产写回证据。五次运行原件索引 SHA-256 为 `e89bff4c6c81071624494161d735741a1f3d02b7e86db4fb8a3400126a05b854`。[复跑入口](../../../../infra/acceptance/product-search-results-tabs.mjs)
+
 ### 旧版真实 Exa 回执的证据范围
 
 只读复核了三份已归档的真实 Exa 终态 JSON。表中“原生引用字段”统计 `output.grounding` 的字段记录，多个字段可能引用同一个网址。

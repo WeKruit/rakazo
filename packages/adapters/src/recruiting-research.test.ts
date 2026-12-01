@@ -295,6 +295,16 @@ describe("people-search agent runs", () => {
     const one = { name: "Ada Fake", linkedin_url: "https://www.linkedin.com/in/ada-fake" };
     expect(searchThatFoundNobody(finished([one]), server.endpoint)).toBeNull();
     expect(searchThatFoundNobody(finished([], "running"), server.endpoint)).toBeNull();
+    const excluded = new Set(["linkedin:/in/ada-fake"]);
+    expect(searchThatFoundNobody(finished([one]), server.endpoint, excluded)).toEqual({
+      id: "agent_run_1",
+      status: "completed",
+      people: [],
+      note: "This search returned only profiles excluded from this request. No people were saved.",
+    });
+    const namesake = { ...one, linkedin_url: "https://www.linkedin.com/in/other-ada" };
+    expect(searchThatFoundNobody(finished([one, namesake]), server.endpoint, excluded)).toBeNull();
+    expect(searchThatFoundNobody(finished([one], "running"), server.endpoint, excluded)).toBeNull();
   });
 
   it("offers the agent only the options a run keeps: no own format and no people to grade", async () => {

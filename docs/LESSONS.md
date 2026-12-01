@@ -1,5 +1,8 @@
 # Lessons
 
+- Verify explicit sourcing exclusions again when collecting provider results. Keep the original response intact, and match the excluded profile identity so another person with the same name can still qualify.
+- A model-authored email establishes who wrote the words. To test autonomous correspondence, also record who chose the timing, recipient, original message and whether to answer at all.
+
 - A configured language service passed its setup probe while incoming Exa results skipped it. Trace the original person, current requirement and provider evidence through the production worker to the actual recruiter count. Replay two workers and a partial provider reply.
 - The short role form discarded the evidence method, so an old assertion could qualify someone without a language check. Preserve the method when authoring a brief and invalidate it when the requirement changes. Distinguish an outstanding check with original text from a genuine sourcing shortfall before spending again.
 - Updating the runtime correspondence skill left the distributable plugin behind. Compare the shipped plugin with all approved product skill bodies whenever either changes.

@@ -126,6 +126,8 @@ NODE_ENV=test node --import tsx infra/acceptance/product-search-results-tabs.mjs
 
 The recovery case submits the recruiter's original Chinese message through the role chat. The fixture creates the criterion and target from that message, supplies a synthetic Exa receipt and serves the language endpoint on loopback. Graphile retries the failed batch and the missing response. An ordinary recruiter opens three candidate profiles at both widths. The evidence directory contains the original provider response, each language request, six drawer screenshots and the request progress before and after replay. Use a fresh database for each variant. Omit the flag for a general criterion, use `--spoken-language` for concurrent workers, and `--partial-language` for a response missing one person.
 
+Use `--source-stream` with `LAUNCH_WEB_DIR` pointing to the built web distribution to test the live source count, completed people and mobile reconnect. A separate authenticated local CRM service owns a distinct contact in each role. Its own records and the product's Results identify which contacts came from the CRM and which came from sourcing; a search alone authorizes no CRM import.
+
 ### Calibration CSV download
 
 Use a migrated local PostgreSQL database and run `VERIFY_DATABASE=1 DATABASE_URL="$INTEGRATION_DATABASE_URL" pnpm exec vitest run apps/api/src/recruiting-calibration-csv.postgres.test.ts`. The test publishes through the recruiting tool, downloads the attachment through the role group, and compares each numbered row with the posted chat, recorded round, saved evidence, résumé availability and unresolved requirement. It also repeats the original publication call and checks the attachment identity and owner.

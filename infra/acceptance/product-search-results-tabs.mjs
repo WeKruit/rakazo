@@ -5,7 +5,11 @@ import { createRequire } from "node:module";
 import { join } from "node:path";
 import "./fixtures/handoff-loopback-only.mjs";
 import { createApp } from "../../apps/api/src/app.ts";
-import { ComposioEmulator, createArtifactStore } from "../../packages/adapters/src/index.ts";
+import {
+  ComposioEmulator,
+  createArtifactStore,
+  EmailEmulator,
+} from "../../packages/adapters/src/index.ts";
 import {
   callPeopleSearchRun,
   PLATFORM_PEOPLE_SEARCH_ENDPOINT,
@@ -24,6 +28,12 @@ import { openCandidateMaterialProfile } from "./fixtures/candidate-material-prof
 import { openMailBrowserOrigin } from "./fixtures/mail-approval-browser.mjs";
 
 import {
+  observeSourceStream,
+  openSourceReplay,
+  openStreamCrm,
+  verifyStreamCrmEmail,
+} from "./fixtures/source-stream-results.mjs";
+import {
   languageTerminal,
   observeSpokenLanguage,
   spokenLanguageScenario,
@@ -33,7 +43,7 @@ const { chromium, expect } = createRequire(
   new URL("../../packages/testkit/package.json", import.meta.url),
 )("@playwright/test");
 // With NODE_ENV=test, a freshly migrated m7_browsertabs_<digits> DB on 127.0.0.1:54887 and the built web app:
-// node --import tsx infra/acceptance/product-search-results-tabs.mjs <evidence-dir> [--spoken-language | --partial-language | --language-recovery]
+// node --import tsx infra/acceptance/product-search-results-tabs.mjs <evidence-dir> [--spoken-language | --partial-language | --language-recovery | --source-stream]
 // Observe the production fetch stream from Chromium without replacing fetch or emitting events.
 async function observeAccountChanges(context, page, roleId, record) {
   const session = await context.newCDPSession(page);
@@ -76,7 +86,8 @@ const recovery = process.argv.includes("--language-recovery");
 const partialLanguage = recovery || process.argv.includes("--partial-language");
 const language = partialLanguage || process.argv.includes("--spoken-language");
 const scenario = language ? spokenLanguageScenario(recovery) : null;
-const target = scenario?.people.length ?? 1;
+const sourceStream = process.argv.includes("--source-stream");
+const target = sourceStream ? 2 : (scenario?.people.length ?? 1);
 if (recovery) {
   // Admit an ordinary chat submission. This fixture runs only the projection worker.
   process.env.ANTHROPIC_API_KEY = "offline-controlled";
@@ -84,12 +95,27 @@ if (recovery) {
 }
 assert.ok(directory);
 await mkdir(directory, { recursive: true });
-const edge = await openMailBrowserOrigin(directory);
+let mobileStream;
+const edge = await openMailBrowserOrigin(
+  directory,
+  process.env.LAUNCH_WEB_DIR,
+  sourceStream
+    ? (stream, headers) => {
+        if (
+          headers["x-fixture-device"] === "mobile" &&
+          headers[":path"] === "/rpc/spaces/subscribe"
+        )
+          mobileStream = stream;
+      }
+    : undefined,
+);
 const { origin } = edge;
 const evidence = { provider: "local synthetic Exa transport", attempts: [], pages: [] };
-let app, browser;
+let app, browser, sourceProvider, crmService;
 try {
   const secret = randomUUID() + randomUUID();
+  const mails = new EmailEmulator();
+  if (sourceStream) crmService = await openStreamCrm(directory);
   app = await createApp({
     databaseUrl: dbUrl.href,
     realtimeDatabaseUrl: dbUrl.href,
@@ -103,6 +129,7 @@ try {
     signupsEnabled: "true",
     sandboxProvider: "fake",
     composio: new ComposioEmulator(),
+    ...(crmService ? { email: mails, remoteConnectors: crmService.transport } : {}),
   });
   await edge.attach(app.app);
   const signup = async (email) => {
@@ -121,7 +148,8 @@ try {
   const admin = address();
   await signup(admin);
   await makeDeploymentOwner(app, admin);
-  const cookie = await signup(address());
+  const cookie = await signup(crmService?.email ?? address());
+  if (crmService) await verifyStreamCrmEmail(app.app, origin, crmService.email, mails);
   async function rpc(route, input = {}) {
     const res = await app.app.request(`/rpc/${route}`, {
       method: "POST",
@@ -134,27 +162,37 @@ try {
   }
   const me = await rpc("me");
   assert.equal(me.isDeploymentOwner, false);
+  if (crmService) await rpc("bootstrap");
   const { groupId } = await rpc("onboarding/ensureRecruiting");
-  const group = await rpc("groups/duplicate", { groupId });
+  const boundRole = await crmService?.openRole(rpc, groupId);
+  const group = boundRole?.group ?? (await rpc("groups/duplicate", { groupId }));
   const { prisma, jobs } = app;
   const { threadId } = group;
   const actor = { userId: me.userId, spaceId: me.spaceId };
   browser = await chromium.launch({ headless: true, args: ["--disable-background-networking"] });
-  const context = await browser.newContext({ ignoreHTTPSErrors: true, locale: "en-US" });
-  await context.route("**/*", (r) =>
-    new URL(r.request().url()).origin === origin ? r.continue() : r.abort(),
-  );
-  await context.addCookies(
-    cookie.split("; ").map((entry) => {
-      const sep = entry.indexOf("=");
-      return { name: entry.slice(0, sep), value: entry.slice(sep + 1), url: origin };
-    }),
-  );
+  async function browserContext(extraHTTPHeaders) {
+    const context = await browser.newContext({
+      ignoreHTTPSErrors: true,
+      locale: "en-US",
+      extraHTTPHeaders,
+    });
+    await context.route("**/*", (r) =>
+      new URL(r.request().url()).origin === origin ? r.continue() : r.abort(),
+    );
+    await context.addCookies(
+      cookie.split("; ").map((entry) => {
+        const sep = entry.indexOf("=");
+        return { name: entry.slice(0, sep), value: entry.slice(sep + 1), url: origin };
+      }),
+    );
+    return context;
+  }
+  const context = await browserContext();
   const statement =
     scenario?.requirement ?? "At least seven years of production systems experience";
   const words = recovery
     ? `请为这个岗位找三位现场系统工程师。硬性条件是${statement}。请保留每个人的资料依据。`
-    : `${language ? "Find two people." : "Find one person."} ${statement}`;
+    : `${target === 2 ? "Find two people." : "Find one person."} ${statement}`;
   async function submitFromRoleChat() {
     const chat = await context.newPage();
     try {
@@ -193,10 +231,11 @@ try {
     readAt: new Date().toISOString(),
     quote: statement,
   };
-  const { role } = await rpc("recruiting/createRole", {
-    sourceThreadId: threadId,
-    expectedRevision: 0,
-    title: "Systems Engineer",
+  const { role } = await rpc(boundRole ? "recruiting/reviseRole" : "recruiting/createRole", {
+    ...(boundRole
+      ? { roleId: boundRole.workspace.role.id, expectedRevision: boundRole.workspace.role.revision }
+      : { sourceThreadId: threadId, expectedRevision: 0 }),
+    title: boundRole?.workspace.role.title ?? "Systems Engineer",
     sourceRefs: [ref],
     preferences: [],
     definitionQuestions: [],
@@ -212,6 +251,7 @@ try {
     ],
   });
   const scope = { ...actor, roleId: role.id, threadId, botId: group.members[0].botId };
+  if (boundRole) assert.equal(role.id, boundRole.workspace.role.id);
   await prisma.$transaction((tx) => setRoleSearchTarget(tx, scope, source, { asked: target }));
   if (recovery) {
     const [{ criteria }, request] = await Promise.all([
@@ -348,8 +388,12 @@ try {
     assert.ok(new URL(url).pathname.endsWith(`/${providerId}`));
     return Response.json(terminal);
   };
+  if (sourceStream) sourceProvider = await openSourceReplay(providerId, directory);
   const provider = (input) =>
-    callPeopleSearchRun(input, { apiKey: "loopback-fixture", fetch: transport });
+    callPeopleSearchRun(input, {
+      apiKey: "loopback-fixture",
+      fetch: sourceProvider?.fetch ?? transport,
+    });
   const created = await provider(prepared);
   await prisma.externalEffect.update({
     where: { id: effect.id },
@@ -364,10 +408,14 @@ try {
   });
   const pages = [];
   for (const width of [1440, 390]) {
-    const page = await context.newPage();
+    const device =
+      sourceStream && width === 390
+        ? await browserContext({ "x-fixture-device": "mobile" })
+        : context;
+    const page = await device.newPage();
     pages.push(page);
     const state = { width, stream: 0, roleChangeFrames: 0, candidateReads: 0 };
-    await observeAccountChanges(context, page, role.id, state);
+    await observeAccountChanges(device, page, role.id, state);
     evidence.pages.push(state);
     page.on("response", (res) => {
       const path = new URL(res.url()).pathname;
@@ -380,16 +428,20 @@ try {
     await page.setViewportSize({ width, height: 900 });
     await page.goto(`${origin}/app/g/${group.id}?view=results`);
     const main = page.getByRole("main");
-    await expect(main.getByText("No candidates yet", { exact: true })).toBeVisible();
+    if (boundRole) {
+      const [customer] = boundRole.before.people;
+      await expect(main.getByRole("button", { name: customer.name, exact: true })).toBeVisible();
+      await expect(main.getByRole("table").getByRole("rowheader")).toHaveCount(1);
+    } else await expect(main.getByText("No candidates yet", { exact: true })).toBeVisible();
     await expect(main.locator("p").filter({ hasText: `0 / ${target} verified` })).toBeVisible();
     await expect.poll(() => state.stream).toBe(1);
     await expect.poll(() => state.observing).toBe(true);
-    assert.ok(state.candidateReads > 0);
+    await expect.poll(() => state.candidateReads).toBeGreaterThan(0);
     state.initialReads = state.candidateReads;
     await page.screenshot({ path: join(directory, `before-${width}.png`) });
   }
   console.log(
-    "Both authenticated tabs show the same empty Results and have their own account stream.",
+    "Both authenticated tabs have their own account stream and no newly sourced candidates.",
   );
   for (const state of evidence.pages) state.initialRoleChanges = state.roleChangeFrames;
   const facts = async () =>
@@ -405,10 +457,41 @@ try {
         events,
         artifacts,
         readRun: (runId) => provider({ runId }),
+        ...(sourceProvider
+          ? {
+              readEvents: sourceProvider.readEvents,
+              notify: (threadId, seq) => events.notify(threadId, seq),
+            }
+          : {}),
       },
       { threadId, botId: scope.botId, agentRunId: providerId },
     );
-  await collect();
+  if (sourceProvider) {
+    await observeSourceStream({
+      pages,
+      observations: evidence.pages,
+      prisma,
+      scope,
+      provider: sourceProvider,
+      collect,
+      facts,
+      disconnectMobile: () => {
+        assert.ok(mobileStream);
+        mobileStream.close(8);
+      },
+      rpc,
+      group,
+      origin,
+      boundRole,
+      crmService,
+      recruiterWords: words,
+      directory,
+      effectId: effect.id,
+      evidence,
+    });
+    evidence.attempts = sourceProvider.received.map((r) => r.method);
+    evidence.after = await facts();
+  } else await collect();
   if (language) {
     evidence.language = await observeSpokenLanguage({
       partial: partialLanguage,
@@ -430,7 +513,7 @@ try {
       attempts: evidence.attempts,
     });
     evidence.after = await facts();
-  } else {
+  } else if (!sourceProvider) {
     evidence.after = await facts();
     assert.equal(evidence.after.remaining, 0);
     assert.equal(evidence.after.counted, 0);
@@ -487,15 +570,19 @@ try {
   }
   evidence.passed = true;
   console.log(
-    language
-      ? "Both original pages received the scoped spoken-language result. Each namesake kept the original Exa grade."
-      : "Both original tabs show the single verified person, without a published list or reload.",
+    sourceStream
+      ? "Both tabs show the two local search results and the existing customer CRM contact. The customer roster remains role-scoped."
+      : language
+        ? "Both original pages received the scoped spoken-language result. Each namesake kept the original Exa grade."
+        : "Both original tabs show the single verified person, without a published list or reload.",
   );
 } finally {
   await writeFile(join(directory, "two-tab-evidence.json"), JSON.stringify(evidence, null, 2), {
     mode: 0o600,
   });
+  await sourceProvider?.close();
   await browser?.close();
   await edge.close();
   await app?.stop();
+  await crmService?.close();
 }

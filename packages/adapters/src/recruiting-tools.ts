@@ -560,7 +560,12 @@ export async function saveRecruitingPeopleSearch(
   trusted: ResearchActor & {
     effectId: string;
     effectRequest: unknown;
-    observedTerminal?: { requestId: string | null; creationKey: string; recheck: boolean };
+    observedTerminal?: {
+      requestId: string | null;
+      creationKey: string;
+      recheck: boolean;
+      excludedCandidateKeys?: ReadonlySet<string>;
+    };
   },
   input: Extract<RecruitingResearchToolInput, { operation: "save_search" }>,
   context: AdapterContext,
@@ -670,6 +675,7 @@ export async function saveRecruitingPeopleSearch(
     for (const person of people) {
       const key = linkedinPersonKey(person.linkedin_url);
       if (binding?.candidateKeys.length && (!key || !binding.candidateKeys.includes(key))) continue;
+      if (key && trusted.observedTerminal?.excludedCandidateKeys?.has(key)) continue;
       if (seen.has(person.linkedin_url)) continue;
       const assessment = key && assessments ? assessments.get(key) : undefined;
       if (!binding && rows.length >= PEOPLE_SEARCH_PAGE_LIMIT) {

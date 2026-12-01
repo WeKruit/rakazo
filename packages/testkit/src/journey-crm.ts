@@ -18,6 +18,34 @@ const role = {
   jd_text: "Five years of experience",
   jd_url: null,
 };
+const otherRole = {
+  ...role,
+  role_spec_id: "00000000-0000-4000-8000-0000000000b2",
+  role_label: "Fixture Analyst",
+  summary: "Synthetic analysis role",
+};
+const contact = {
+  candidate_id: personId,
+  full_name: "Morgan Lane",
+  email,
+  phone: null,
+  linkedin_url: "https://www.linkedin.com/in/morgan-lane/",
+  stage: null,
+  contact_status: "found",
+  outreach_status: "replied",
+  role_spec_id: roleId,
+  client_label: role.client_label,
+  role_label: role.role_label,
+};
+const otherContact = {
+  ...contact,
+  candidate_id: "00000000-0000-4000-8000-000000000004",
+  full_name: "Avery Analyst",
+  email: "avery.analyst@example.test",
+  linkedin_url: "https://www.linkedin.com/in/avery-analyst/",
+  role_spec_id: otherRole.role_spec_id,
+  role_label: otherRole.role_label,
+};
 const tools = [
   "list_crm_memberships",
   "list_crm_roles",
@@ -73,6 +101,7 @@ export function journeyProviderTransport(origin: string) {
 export class JourneyCrm {
   constructor(
     private readonly campaignFor: (email: string) => { id: string; name: string } | undefined,
+    private readonly includeSecondRole = false,
   ) {}
   readonly reads = new Set<string>();
   readonly email = `global-role-${randomUUID()}@example.test`;
@@ -152,13 +181,31 @@ export class JourneyCrm {
           organizations: { name: "Journey company" },
         },
       ]);
-    if (args.p_org !== journeyCrmOrg || (args.p_role && args.p_role !== roleId))
-      return new Response(null, { status: 403 });
+    if (args.p_org !== journeyCrmOrg) return new Response(null, { status: 403 });
+    const roles = this.includeSecondRole ? [role, otherRole] : [role];
+    if (name === "list_crm_roles")
+      return result([{ client_id: clientId, client_label: role.client_label, roles }]);
+    if (name === "list_crm_candidates") {
+      const people = this.includeSecondRole ? [contact, otherContact] : [contact];
+      // CRM candidate lists use a client/role label pair; role metadata uses its immutable id.
+      const scoped = args.p_client !== undefined || args.p_role !== undefined;
+      const rows = scoped
+        ? people.filter((p) => p.client_label === args.p_client && p.role_label === args.p_role)
+        : people;
+      if (scoped && !rows.length) return new Response(null, { status: 403 });
+      const offset = args.p_offset ?? 0;
+      return result({
+        total: rows.length,
+        rows: rows.slice(offset, offset + (args.p_limit ?? rows.length)),
+      });
+    }
+    const selected = roles.find((r) => r.role_spec_id === args.p_role);
+    if (!selected) return new Response(null, { status: 403 });
     if (name === "get_crm_role" && args.p_view === "campaigns") {
-      const campaign = this.campaignFor(email);
+      const campaign = selected === role ? this.campaignFor(email) : undefined;
       return result({
         organization_id: journeyCrmOrg,
-        role_spec_id: roleId,
+        role_spec_id: selected.role_spec_id,
         campaigns:
           campaign && !args.p_offset
             ? [{ id: campaign.id, name: campaign.name, status: 1, synced_at: this.observedAt }]
@@ -168,56 +215,34 @@ export class JourneyCrm {
         next_offset: null,
       });
     }
-    if (name === "get_crm_role" && !args.p_view) return result(role);
-    if (name === "list_crm_roles")
-      return result([{ client_id: clientId, client_label: role.client_label, roles: [role] }]);
-    if (name === "list_crm_candidates")
-      return result({
-        total: 1,
-        rows: args.p_offset
-          ? []
-          : [
-              {
-                candidate_id: personId,
-                full_name: "Morgan Lane",
-                email,
-                phone: null,
-                linkedin_url: "https://www.linkedin.com/in/morgan-lane/",
-                stage: null,
-                contact_status: "found",
-                outreach_status: "replied",
-                role_spec_id: roleId,
-                client_label: role.client_label,
-                role_label: role.role_label,
-              },
-            ],
-      });
+    if (name === "get_crm_role" && !args.p_view) return result(selected);
     if (name === "list_crm_role_correspondence")
       return result({
         version: 2,
         organization_id: journeyCrmOrg,
-        role_id: roleId,
+        role_id: selected.role_spec_id,
         pagination: "offset",
         next_offset: null,
-        messages: args.p_offset
-          ? []
-          : [
-              {
-                id: "offline-crm-inbox",
-                organization_id: journeyCrmOrg,
-                candidate_id: personId,
-                lead_email: email,
-                eaccount: "recruiter@example.test",
-                thread_id: "offline-crm-thread",
-                direction: "received",
-                timestamp_email: this.observedAt,
-                campaign_id: null,
-                from_address: email,
-                to_address: "recruiter@example.test",
-                subject: "CRM role-specific reply",
-                body_text: "I am interested in the design role.",
-              },
-            ],
+        messages:
+          args.p_offset || selected !== role
+            ? []
+            : [
+                {
+                  id: "offline-crm-inbox",
+                  organization_id: journeyCrmOrg,
+                  candidate_id: personId,
+                  lead_email: email,
+                  eaccount: "recruiter@example.test",
+                  thread_id: "offline-crm-thread",
+                  direction: "received",
+                  timestamp_email: this.observedAt,
+                  campaign_id: null,
+                  from_address: email,
+                  to_address: "recruiter@example.test",
+                  subject: "CRM role-specific reply",
+                  body_text: "I am interested in the design role.",
+                },
+              ],
       });
     throw Error(`Unimplemented synthetic CRM read ${name} ${String(args.p_view)}`);
   }

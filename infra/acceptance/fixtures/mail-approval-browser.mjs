@@ -18,6 +18,7 @@ const host = "127.0.0.1";
 export async function openMailBrowserOrigin(
   directory,
   webRoot = fileURLToPath(new URL("../../../apps/web/dist/", import.meta.url)),
+  observeStream,
 ) {
   const key = join(directory, "loopback.key");
   const cert = join(directory, "loopback.crt");
@@ -49,6 +50,7 @@ export async function openMailBrowserOrigin(
   });
   edge.on("stream", (stream, headers) => {
     stream.on("error", () => {});
+    observeStream?.(stream, headers);
     if (!product) {
       stream.respond({ ":status": 503 });
       stream.end();

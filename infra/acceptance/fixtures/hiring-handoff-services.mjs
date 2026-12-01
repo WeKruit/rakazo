@@ -39,9 +39,8 @@ export function decodeSubmission(raw) {
   };
 }
 
-export async function handoffServices() {
+export async function handoffServices(crm = new JourneyCrm(() => undefined)) {
   const calendar = new GoogleCalendarEmulator();
-  const crm = new JourneyCrm(() => undefined);
   const inbox = new Map([
     [client, []],
     [candidate, []],

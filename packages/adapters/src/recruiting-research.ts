@@ -233,16 +233,27 @@ export const SEARCH_RETURNED_NOBODY = "This search returned no one, so nothing w
 export function searchThatFoundNobody(
   returned: unknown,
   endpoint: string,
+  excludedCandidateKeys?: ReadonlySet<string>,
 ): Record<string, unknown> | null {
   const body = mcpObject(returned);
   const people = record(record(body?.output)?.structured)?.people;
-  if (
-    body?.status !== "completed" ||
-    !Array.isArray(people) ||
-    people.length ||
-    peopleFromSearch(returned, endpoint).length
-  )
-    return null;
+  if (body?.status !== "completed" || !Array.isArray(people)) return null;
+  if (people.length) {
+    if (!excludedCandidateKeys?.size) return null;
+    const found = peopleFromSearch(returned, endpoint, "agent_run");
+    if (
+      !found.length ||
+      found.some((p) => !excludedCandidateKeys.has(linkedinPersonKey(p.linkedin_url)!))
+    )
+      return null;
+    return {
+      id: body.id,
+      status: body.status,
+      people: [],
+      note: "This search returned only profiles excluded from this request. No people were saved.",
+    };
+  }
+  if (peopleFromSearch(returned, endpoint).length) return null;
   return { ...record(returned), people: [], note: SEARCH_RETURNED_NOBODY };
 }
 

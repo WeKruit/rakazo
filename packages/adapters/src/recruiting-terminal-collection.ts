@@ -1,5 +1,6 @@
 import type { AdapterContext, ArtifactStore } from "@rakazo/adapter-kit";
 import { ExaCompletedPeopleRun, ExaRunBinding } from "@rakazo/contracts";
+import { boundDirectApprovalDetails, catalogApprovalDetails } from "@rakazo/core";
 import { mcpObject, stableJsonValue } from "@rakazo/core/node/approval-effect-key";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
@@ -12,6 +13,7 @@ import {
   releaseRecruitingDiscovery,
 } from "@rakazo/db";
 import { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "./people-search-runs.js";
+import { linkedinPersonKey } from "./recruiting-profiles.js";
 import { keepProfileText, searchThatFoundNobody } from "./recruiting-research.js";
 import { PEOPLE_SEARCH_AUTOSAVE_KEY, saveRecruitingPeopleSearch } from "./recruiting-tools.js";
 
@@ -75,6 +77,7 @@ export async function saveReturnedPeopleReceipt(
   sourceId: string,
   context: AdapterContext,
   binding?: ExaRunBinding,
+  excludedCandidateKeys?: ReadonlySet<string>,
 ) {
   const { prisma } = deps;
   const actor = { spaceId: run.spaceId, userId: run.userId, email: "", isDeploymentOwner: false };
@@ -134,6 +137,7 @@ export async function saveReturnedPeopleReceipt(
                   requestId: binding.requestId,
                   creationKey: binding.creationKey,
                   recheck: binding.candidateKeys.length > 0,
+                  excludedCandidateKeys,
                 },
               }
             : {}),
@@ -209,7 +213,7 @@ export async function observedRecruitingResults(
       status: "completed",
       run: { userId: run.userId, threadId: run.threadId },
     },
-    select: { id: true, result: true },
+    select: { id: true, request: true, result: true },
   });
   const original = record(origin.result);
   if (
@@ -240,7 +244,25 @@ export async function observedRecruitingResults(
     )
       throw new IsolationError();
   }
-  const empty = searchThatFoundNobody(terminal.envelope, PLATFORM_PEOPLE_SEARCH_ENDPOINT);
+  // The original create owns these exclusions even when a later GET or a worker collects it.
+  // An explicit recheck targets saved people and sends input.data instead of exclusions.
+  const marker = "__rakazoCatalogTool";
+  const args =
+    boundDirectApprovalDetails(origin.request, marker)?.args ??
+    record(catalogApprovalDetails(origin.request, marker)?.args.arguments);
+  const exclusions = binding.candidateKeys.length ? undefined : record(args?.input)?.exclusion;
+  const excludedCandidateKeys = new Set<string>();
+  if (Array.isArray(exclusions)) {
+    for (const entry of exclusions) {
+      const key = linkedinPersonKey(record(entry)?.linkedin_url);
+      if (key) excludedCandidateKeys.add(key);
+    }
+  }
+  const empty = searchThatFoundNobody(
+    terminal.envelope,
+    PLATFORM_PEOPLE_SEARCH_ENDPOINT,
+    excludedCandidateKeys,
+  );
   if (empty) return { state: "empty" as const, empty };
   const owner = terminal.effect.run;
   const context = {
@@ -259,6 +281,7 @@ export async function observedRecruitingResults(
     winner,
     context,
     binding,
+    excludedCandidateKeys,
   );
   return saved ? { state: "saved" as const, ...saved } : { state: "obsolete" as const };
 }
