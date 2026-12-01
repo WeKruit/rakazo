@@ -137,44 +137,47 @@ export function isolatedGoogle({ inbox = new Map(), clientReplies = [], gmailRea
                 : { type: "object", additionalProperties: true },
           })),
         });
-      if (req.method === "tools/call" && req.params.name === "search_threads")
-        return reply({
-          content: [{ type: "text", text: JSON.stringify({ threads: [] }) }],
-        });
-      if (req.method === "tools/call" && req.params.name === "get_thread") {
+      if (req.method === "tools/call") {
         if (!grant.scopes.includes(gmailRead)) return new Response(null, { status: 403 });
-        const { threadId, messageFormat } = req.params.arguments;
-        const fullContent = !["MINIMAL", "METADATA_ONLY"].includes(messageFormat);
-        const originals = [...inbox.values()]
-          .flat()
-          .filter((message) => message.from === owner && message.threadId === threadId);
-        if (!originals.length) return new Response(null, { status: 404 });
-        const messages = [
-          ...originals,
-          ...clientReplies.filter(
-            (message) => message.to === owner && message.threadId === threadId,
-          ),
-        ].map((message) => ({
-          id: message.id,
-          threadId,
-          sender: message.from,
-          toRecipients: [message.to],
-          subject: message.subject,
-          date: message.receivedAt,
-          ...(fullContent && { plaintextBody: message.body }),
-        }));
-        const thread = { id: threadId, messages };
-        gmailReads.push({
-          threadId,
-          owner,
-          fullContent,
-          at: new Date().toISOString(),
-          messageIds: messages.map((m) => m.id),
-        });
-        return reply({
-          content: [{ type: "text", text: JSON.stringify(thread) }],
-          structuredContent: thread,
-        });
+        const { name, arguments: args } = req.params;
+        const received = clientReplies.filter(m => m.to === owner);
+        const sent = [...inbox.values()].flat().filter(m => m.from === owner);
+        const all = [...sent, ...received].sort((a,b) => a.receivedAt.localeCompare(b.receivedAt));
+        const result = data => reply({ content: [{ type: "text", text: JSON.stringify(data) }], structuredContent: data });
+        if (name === "search_threads") {
+          const tokens = (args.query ?? "").trim().split(/\s+/).filter(Boolean);
+          const filters = [];
+          for (const token of tokens) {
+            const [key, ...rest] = token.split(":");
+            const value = rest.join(":");
+            if (key === "in" && value === "inbox") filters.push(m => m.to === owner);
+            else if (key === "in" && value === "sent") filters.push(m => m.from === owner);
+            else if (key === "from" || key === "to") filters.push(m => m[key].toLowerCase() === value.toLowerCase());
+            else if ((key === "after" || key === "before") && /^\d+$/.test(value))
+              filters.push(m => key === "after" ? Date.parse(m.receivedAt) > Number(value)*1000 : Date.parse(m.receivedAt) < Number(value)*1000);
+            else if (!value) filters.push(m => (m.subject+" "+m.body).toLowerCase().includes(token.toLowerCase()));
+            else return new Response("Unsupported mailbox test query", {status:422});
+          }
+          const matching = all.filter(m => filters.every(filter => filter(m)));
+          const ids = [...new Set(matching.map(m => m.threadId))];
+          const offset = Number(args.pageToken ?? 0);
+          const limit = Number(args.pageSize ?? args.maxResults ?? 100);
+          if (!Number.isSafeInteger(offset) || !Number.isSafeInteger(limit) || offset<0 || limit<1)
+            return new Response(null,{status:400});
+          return result({ threads: ids.slice(offset,offset+limit).map(id => ({id})),
+            ...(offset+limit<ids.length && {nextPageToken:String(offset+limit)}) });
+        }
+        if (name === "get_thread" || name === "get_message") {
+          const thread = name === "get_thread";
+          const matched = all.filter(m => thread ? m.threadId === args.threadId : m.id === args.messageId);
+          if (!matched.length) return new Response(null,{status:404});
+          const fullContent = !["MINIMAL","METADATA_ONLY"].includes(args.messageFormat);
+          const messages = matched.map(m => ({ id:m.id, threadId:m.threadId, sender:m.from,
+            toRecipients:[m.to],subject:m.subject,date:m.receivedAt,...(fullContent && {plaintextBody:m.body}) }));
+          const threadId=matched[0].threadId;
+          gmailReads.push({ threadId, owner, fullContent, at:new Date().toISOString(), messageIds:messages.map(m=>m.id) });
+          return result(thread ? {id:threadId,messages} : messages[0]);
+        }
       }
       return new Response(null, { status: 404 });
     }

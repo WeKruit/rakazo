@@ -14,7 +14,13 @@ test("a Gmail recipient can read the original text and inspect the exact named P
 });
 
 test("the pinned HTTP transport can exchange and refresh Gmail consent and discover tools", async () => {
-  const google = isolatedGoogle();
+  const owner = "recruiter@branch-mail.example.test";
+  const sender = "alder@branch-mail.example.test";
+  const letter = (id, to = owner) => ({
+    id, threadId: id + "-thread", from: sender, to,
+    subject: "Availability", body: "Thursday at noon", receivedAt: "2026-12-01T11:00:00Z",
+  });
+  const google = isolatedGoogle({ clientReplies: [letter("one"), letter("two"), letter("private", "other@example.test")] });
   const redirect = "http://localhost/mcp/oauth/callback";
   const request = (url, body, headers = {}) =>
     google.fetch(new URL(url), {
@@ -64,5 +70,21 @@ test("the pinned HTTP transport can exchange and refresh Gmail consent and disco
       { authorization: `Bearer ${token.access_token}` },
     );
     assert.ok((await tools.json()).result.tools.some((tool) => tool.name === "send_message"));
+    const callMailbox = (name, args) => request(
+      `https://${gmailHost}/mcp/v1`,
+      JSON.stringify({ id: 2, method: "tools/call", params: { name, arguments: args } }),
+      { authorization: `Bearer ${token.access_token}` },
+    );
+    const query = { query: `in:inbox from:${sender} after:1700000000`, pageSize: 1 };
+    const firstPage = (await (await callMailbox("search_threads", query)).json()).result.structuredContent;
+    assert.deepEqual(firstPage, { threads: [{ id: "one-thread" }], nextPageToken: "1" });
+    const next = (await (await callMailbox("search_threads", { ...query, pageToken: firstPage.nextPageToken })).json()).result.structuredContent;
+    assert.deepEqual(next, { threads: [{ id: "two-thread" }] });
+    const original = (await (await callMailbox("get_message", { messageId: "two" })).json()).result.structuredContent;
+    assert.equal(original.plaintextBody, "Thursday at noon");
+    assert.equal(original.threadId, "two-thread");
+    const metadata = (await (await callMailbox("get_thread", { threadId: "one-thread", messageFormat: "METADATA_ONLY" })).json()).result.structuredContent;
+    assert.deepEqual(metadata.messages.map(m => [m.id, m.plaintextBody]), [["one", undefined]]);
+    assert.equal((await callMailbox("get_message", { messageId: "private" })).status, 404);
   }
 });

@@ -728,6 +728,7 @@ async function play(journey, label, owner, mailbox, out) {
   const user = client();
   let credentials = mailbox;
   if (SHARED[journey.account]) credentials = SHARED[journey.account];
+  if (journey.candidateGmail && !credentials.fresh) throw new Error("Candidate Gmail acceptance requires a fresh isolated account");
   if (journey.account) {
     await user.auth(...credentials);
     if (journey.account === "batch") await withoutContactLookups(user.rpc);
