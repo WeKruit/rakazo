@@ -13,8 +13,7 @@ export function decodeSubmission(raw) {
   const split = mime.indexOf("\r\n\r\n");
   assert.ok(split >= 0);
   const header = mime.slice(0, split);
-  const field = (name) =>
-    header.match(new RegExp(`^${name}: (.+)$`, "mi"))?.[1].trim();
+  const field = (name) => header.match(new RegExp(`^${name}: (.+)$`, "mi"))?.[1].trim();
   assert.equal(field("Content-Transfer-Encoding"), "base64");
   assert.equal(field("Cc"), undefined);
   assert.equal(field("Bcc"), undefined);
@@ -29,13 +28,10 @@ export function decodeSubmission(raw) {
 }
 
 /** OAuth and mailbox boundaries shared by isolated browser journeys. */
-export function isolatedGoogle({
-  inbox = new Map(),
-  clientReplies = [],
-  gmailReads = [],
-} = {}) {
+export function isolatedGoogle({ inbox = new Map(), clientReplies = [], gmailReads = [] } = {}) {
   const calendar = new GoogleCalendarEmulator();
   const gmail = `https://${gmailHost}/mcp/v1`;
+  const refreshGrants = new Map();
   const codes = new Map(),
     grants = new Map();
   // The isolated identity provider issues normal PKCE grants for both Google services.
@@ -44,11 +40,14 @@ export function isolatedGoogle({
       const response = await calendar.fetch(url, init);
       if (url.hostname === "oauth2.googleapis.com" && response.ok) {
         const token = await response.clone().json();
-        const code = new URLSearchParams(init.body).get("code");
-        if (codes.has(code)) {
-          const grant = codes.get(code);
+        const form = new URLSearchParams(init.body);
+        const code = form.get("code");
+        const refreshToken = form.get("refresh_token");
+        const grant = codes.get(code) ?? refreshGrants.get(refreshToken);
+        if (grant) {
           grants.set(token.access_token, grant);
-          codes.delete(code);
+          if (code) codes.delete(code);
+          if (token.refresh_token) refreshGrants.set(token.refresh_token, grant);
           return Response.json({ ...token, scope: grant.scopes.join(" ") });
         }
       }
@@ -74,29 +73,20 @@ export function isolatedGoogle({
     const owner = grant.owner;
     if (url.hostname === gmailHost) {
       const req = JSON.parse(init.body);
-      const reply = (result) =>
-        Response.json({ jsonrpc: "2.0", id: req.id, result });
+      const reply = (result) => Response.json({ jsonrpc: "2.0", id: req.id, result });
       if (req.method === "initialize")
         return reply({
           protocolVersion: req.params.protocolVersion,
           capabilities: { tools: {} },
           serverInfo: { name: "Internal Gmail", version: "1" },
         });
-      if (req.method === "notifications/initialized")
-        return new Response(null, { status: 202 });
+      if (req.method === "notifications/initialized") return new Response(null, { status: 202 });
       if (req.method === "tools/list")
         return reply({
-          tools: [
-            "send_message",
-            "get_message",
-            "get_thread",
-            "search_threads",
-          ].map((name) => ({
+          tools: ["send_message", "get_message", "get_thread", "search_threads"].map((name) => ({
             name,
             description:
-              name === "get_thread"
-                ? "Read the messages in a selected Gmail thread."
-                : name,
+              name === "get_thread" ? "Read the messages in a selected Gmail thread." : name,
             inputSchema:
               name === "get_thread"
                 ? {
@@ -115,18 +105,12 @@ export function isolatedGoogle({
           content: [{ type: "text", text: JSON.stringify({ threads: [] }) }],
         });
       if (req.method === "tools/call" && req.params.name === "get_thread") {
-        if (!grant.scopes.includes(gmailRead))
-          return new Response(null, { status: 403 });
+        if (!grant.scopes.includes(gmailRead)) return new Response(null, { status: 403 });
         const { threadId, messageFormat } = req.params.arguments;
-        const fullContent = !["MINIMAL", "METADATA_ONLY"].includes(
-          messageFormat,
-        );
+        const fullContent = !["MINIMAL", "METADATA_ONLY"].includes(messageFormat);
         const originals = [...inbox.values()]
           .flat()
-          .filter(
-            (message) =>
-              message.from === owner && message.threadId === threadId,
-          );
+          .filter((message) => message.from === owner && message.threadId === threadId);
         if (!originals.length) return new Response(null, { status: 404 });
         const messages = [
           ...originals,
@@ -157,13 +141,10 @@ export function isolatedGoogle({
       }
       return new Response(null, { status: 404 });
     }
-    if (url.hostname !== "gmail.googleapis.com")
-      return new Response(null, { status: 404 });
-    if (url.pathname.endsWith("/profile"))
-      return Response.json({ emailAddress: owner });
+    if (url.hostname !== "gmail.googleapis.com") return new Response(null, { status: 404 });
+    if (url.pathname.endsWith("/profile")) return Response.json({ emailAddress: owner });
     if (url.pathname.endsWith("/messages/send") && init.method === "POST") {
-      if (!grant.scopes.includes(gmailSend))
-        return new Response(null, { status: 403 });
+      if (!grant.scopes.includes(gmailSend)) return new Response(null, { status: 403 });
       const message = decodeSubmission(JSON.parse(init.body).raw);
       if (message.from !== owner || !inbox.has(message.to))
         return new Response(null, { status: 403 });
@@ -180,37 +161,31 @@ export function isolatedGoogle({
         labelIds: ["SENT"],
       });
     }
-    if (url.pathname.endsWith("/messages"))
-      return Response.json({ messages: [] });
+    if (url.pathname.endsWith("/messages")) return Response.json({ messages: [] });
     return new Response(null, { status: 404 });
   };
   return {
     calendar,
     handles: (host) =>
-      [gmailHost, calendarHost, "gmail.googleapis.com", ...googleAuth].includes(
-        host,
-      ),
-    fetch: (url, init = {}) => google(url, init),
+      [gmailHost, calendarHost, "gmail.googleapis.com", ...googleAuth].includes(host),
+    async fetch(url, init = {}) {
+      const body = init.body == null ? undefined : await new Response(init.body).text();
+      return google(url, { ...init, body });
+    },
     consent(url, owner, service) {
-      const requested =
-        new URL(url).searchParams.get("scope")?.split(" ") ?? [];
+      const requested = new URL(url).searchParams.get("scope")?.split(" ") ?? [];
       const isMail =
         service === gmailHost ||
+        new URL(url).searchParams.get("resource") === gmail ||
         requested.some((scope) => [gmailRead, gmailSend].includes(scope));
-      const identity =
-        owner ?? (isMail ? "recruiter@branch-mail.example.test" : undefined);
+      const identity = owner ?? (isMail ? "recruiter@branch-mail.example.test" : undefined);
       const callback = new URL(
-        calendar.consent(
-          url,
-          isMail ? "mail-oauth@calendar.example.test" : identity,
-        ),
+        calendar.consent(url, isMail ? "mail-oauth@calendar.example.test" : identity),
       );
       if (isMail)
         codes.set(callback.searchParams.get("code"), {
           owner: identity,
-          scopes: (new URL(url).searchParams.get("scope") ?? gmailSend).split(
-            " ",
-          ),
+          scopes: (new URL(url).searchParams.get("scope") ?? gmailSend).split(" "),
         });
       return callback;
     },
