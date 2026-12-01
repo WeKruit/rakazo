@@ -282,7 +282,15 @@ export const MailReplySchema = z.strictObject({
     inboxKey: z.string().optional(),
     roleId: Id.optional(),
   }),
-  status: z.enum(["needs_approval", "sending", "sent", "discarded", "not_sent", "failed", "unknown"]),
+  status: z.enum([
+    "needs_approval",
+    "sending",
+    "sent",
+    "discarded",
+    "not_sent",
+    "failed",
+    "unknown",
+  ]),
   sentAt: IsoDate.nullable(),
   /** Provider ID of the sent reply, as recorded by the send receipt. */
   sentEmailId: Id.optional(),
@@ -965,7 +973,7 @@ export const PRODUCT_EVENT_PAYLOAD_SCHEMAS: Partial<Record<ProductEventType, z.Z
 };
 
 /** Version of the stored event and message format. Bump it with every shape change. */
-export const EVENT_FORMAT_VERSION = 25;
+export const EVENT_FORMAT_VERSION = 26;
 
 export const ProductEventSchema = z
   .object({

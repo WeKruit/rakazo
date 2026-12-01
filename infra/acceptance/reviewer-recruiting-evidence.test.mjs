@@ -94,6 +94,15 @@ test("disabled or reused accounts do no reads; an unavailable observation stays 
   assert.equal(result.account.gmailConnected, null);
   assert.equal(result.role.status, "unobserved");
 });
+test("preserves the selected person's role-scoped notes independently of shared memory", async () => {
+  const candidateNotes = [{ candidateKey: "sourced:person", body: "Use the address in the client's message" }];
+  const saved = await reviewedRole(async () => assert.fail(), alpha, {
+    groupId: alpha.group.id, memory: [], candidateNotes, referencedArtifacts: [], effects: [],
+  });
+  assert.deepEqual(saved.candidateNotes, candidateNotes);
+  assert.deepEqual(saved.memory, []);
+});
+
 test("an exact selected version can be read without providing a reference answer; wrong role, version or bytes cannot", async () => {
   const content = "Subject: rôle\r\n\r\nApproved text.  ";
   const bytes = Buffer.from(content);

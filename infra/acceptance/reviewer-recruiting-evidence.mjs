@@ -116,6 +116,7 @@ export async function reviewedRole(rpc, chat, observed) {
     role: chat.group.name,
     memory,
     referencedFiles: files,
+    candidateNotes: observed.candidateNotes,
     effects: observed.effects,
     ...(observed.search ? { search: observed.search } : {}),
     observedAt: observed.observedAt,

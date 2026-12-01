@@ -39,10 +39,17 @@ async function observation(db, { email, groupId, sessionProof, startedAt, search
     JOIN runs r ON r.id=e."runId" WHERE r."threadId"=$1 AND r."userId"=$2 AND r."spaceId"=$3 GROUP BY e.kind,e.status`,
     [role.id, role.userId, role.spaceId],
   );
+  const { rows: candidateNotes } = await db.query(
+    `SELECT id, "candidateKey", body, "artifactIds", "updatedAt" FROM recruiting_candidate_notes
+     WHERE "ownerUserId"=$1 AND "spaceId"=$2 AND "roleId"=$3 AND "deletedAt" IS NULL
+     ORDER BY "candidateKey","createdAt",id`,
+    [role.userId, role.spaceId, role.roleId],
+  );
   const record = {
     groupId,
     memory,
     referencedArtifacts,
+    candidateNotes,
     effects,
     observedAt: role.observedAt,
   };

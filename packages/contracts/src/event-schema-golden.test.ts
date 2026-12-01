@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import {
+  EffectApprovalAnsweredPayloadSchema,
   EVENT_FORMAT_VERSION,
   MessageBlock,
   PRODUCT_EVENT_PAYLOAD_SCHEMAS,
@@ -62,6 +63,7 @@ const GOLDEN_BY_VERSION: Record<number, string> = {
   // 24: a reply card can include the original received email text or its marked preview.
   24: "55083aa94fc19e807730172f78f502b82f220ec784bcad81a4d64859bcbe2ed6",
   25: "da5b76f7d66c6e60c08fa42be1f80a5810fc74e05139dfd789a769c8da40c083",
+  26: "8d8e96354a952814ccc3e6159487e62c2ac1a882c045bf3c14e057566fe08314",
 };
 
 const OLD_ROWS: unknown[] = [
@@ -191,6 +193,18 @@ describe("stored event shapes", () => {
     expect(hash, "event format changed: bump EVENT_FORMAT_VERSION").toBe(
       GOLDEN_BY_VERSION[EVENT_FORMAT_VERSION],
     );
+  });
+
+  it("reads a saved button decision without a separate typed answer message", () => {
+    const original = {
+      effectId: "effect",
+      messageId: "card",
+      askIndex: 0,
+      answeredByUserId: "recruiter",
+      answer: "allow",
+      requestHash: "a".repeat(64),
+    };
+    expect(EffectApprovalAnsweredPayloadSchema.parse(original)).toEqual(original);
   });
 
   it.each(OLD_ROWS)("still read a row written before the last change: %j", (row) => {
