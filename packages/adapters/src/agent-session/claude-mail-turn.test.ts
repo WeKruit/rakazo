@@ -9,6 +9,9 @@ const native = vi.hoisted(() => ({
   delivered: vi.fn(),
   finish: vi.fn(),
   dispatch: vi.fn(),
+  receipt: vi.fn(
+    async (..._args: unknown[]): Promise<{ cardMessageId: string; text: string } | null> => null,
+  ),
   beforeFinish: vi.fn(),
   post: vi.fn(),
   unresolved: vi.fn(),
@@ -28,6 +31,7 @@ vi.mock("../candidate-mail-disposition.js", () => ({
   roleMailDispositionProgress: native.unresolved,
 }));
 vi.mock("../send-confirmation.js", () => ({ closeUnusedCardConfirmations: vi.fn() }));
+vi.mock("./reply-notice.js", () => ({ confirmedReplyNotice: native.receipt }));
 vi.mock("./session-load.js", () => ({
   RECRUITING_CLAUDE_MODEL: "fake",
   recruitingClaudeEffort: vi.fn(),
@@ -231,6 +235,20 @@ it("shows one complete recruiter answer when mail filing interrupts an unpublish
   expect(native.post.mock.calls).toEqual([[mail.id, original, "visible"]]);
 });
 
+it("delivers a fresh candidate update without repeating an unrelated historical roster", async () => {
+  const update = "Mia has declined because she needs a visa transfer.";
+  native.unresolved.mockResolvedValue({
+    missing: [],
+    pendingClarification: false,
+    candidateUpdate: update,
+  });
+  await worker([mail], async function* (_stop, next) {
+    const id = await next();
+    yield { ...success(id), result: "Mia has declined. Other candidates have never written." };
+  });
+  expect(native.post.mock.calls).toEqual([[mail.id, update, "result"]]);
+});
+
 it("fails a successful result that bypassed Stop, keeping the consumed input's native receipt", async () => {
   native.unresolved.mockResolvedValue({
     missing: ["current", "earlier"],
@@ -391,16 +409,39 @@ it("dispatches a later approved reply in the same worker after the preceding car
     interruptedBeforeDeferral: true,
   }]]);
   native.dispatch.mockResolvedValue({ content: [{ type: "text", text: "second receipt" }] });
-  await worker(rows, async function* (_stop, next) {
-    expect(await next()).toBe(earlier.id);
-    yield { type: "assistant", uuid: "review", user_message_uuid: earlier.id, message: { content: [] } };
-    rows.push(answer);
-    yield success(earlier.id);
-    expect(await next()).toBe(answer.id);
-    expect(native.dispatch.mock.calls.map((call) => [call[1], call[3]])).toEqual([[answer.id, "second-effect"]]);
-    yield success(answer.id);
-  }, state);
-  expect(new Set(native.delivered.mock.calls.map((call) => call[2]))).toEqual(new Set([earlier.id, answer.id]));
+  native.receipt.mockResolvedValueOnce({
+    text: "Sent the reply to Ethan in the original email thread.",
+    cardMessageId: "original-card",
+  });
+  await worker(
+    rows,
+    async function* (_stop, next) {
+      expect(await next()).toBe(earlier.id);
+      yield {
+        type: "assistant",
+        uuid: "review",
+        user_message_uuid: earlier.id,
+        message: { content: [] },
+      };
+      rows.push(answer);
+      yield success(earlier.id);
+      expect(await next()).toBe(answer.id);
+      expect(native.dispatch.mock.calls.map((call) => [call[1], call[3]])).toEqual([
+        [answer.id, "second-effect"],
+      ]);
+      yield success(answer.id);
+    },
+    state,
+  );
+  expect(new Set(native.delivered.mock.calls.map((call) => call[2]))).toEqual(
+    new Set([earlier.id, answer.id]),
+  );
+  expect(native.post).toHaveBeenCalledWith(
+    answer.id,
+    "Sent the reply to Ethan in the original email thread.",
+    expect.any(String),
+    "original-card",
+  );
 });
 
 it("keeps a second arrival pending when only the first mail and a live steer were consumed", async () => {

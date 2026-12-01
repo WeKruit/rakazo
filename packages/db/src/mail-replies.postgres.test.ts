@@ -912,6 +912,29 @@ pg("one persisted editable mail approval (PostgreSQL)", () => {
         provider: { status: "sent", body: finalBody },
       });
     }
+    const exact = await recruitingSendReceipts(
+      prisma,
+      { userId, spaceId, threadId },
+      { effectId: f.effect.id },
+    );
+    expect(exact.receipts).toEqual([
+      expect.objectContaining({
+        effectId: f.effect.id,
+        cardMessageId: f.input.messageId,
+        approved: true,
+        dispatched: true,
+        replyStatus: "sent",
+      }),
+    ]);
+    expect(
+      (
+        await recruitingSendReceipts(
+          prisma,
+          { userId: "other", spaceId, threadId },
+          { effectId: f.effect.id },
+        )
+      ).receipts,
+    ).toEqual([]);
     expect(
       (await recruitingSendReceipts(prisma, { userId, spaceId, threadId: "other-role" }, filter))
         .receipts,

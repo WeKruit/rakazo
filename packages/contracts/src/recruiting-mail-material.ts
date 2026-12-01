@@ -20,6 +20,15 @@ export const MailDispositionSchema = original.extend({
   outcome: z.enum(["archived", "no_new_material", "needs_clarification"]),
   materialReceiptIds: z.array(Id),
   reason: z.string().trim().min(1).max(2000).optional(),
+  recruiterUpdate: z
+    .string()
+    .trim()
+    .min(1)
+    .max(700)
+    .optional()
+    .describe(
+      "For an incoming email, one short update in the recruiter's language about this sender's new information and any action already taken for this sender. Include a decision only if still needed. Omit other people’s progress and routine filing details.",
+    ),
   clarificationMessageId: Id.optional().describe(
     "Role conversation message displaying the existing clarification question or candidate reply approval.",
   ),

@@ -1272,6 +1272,32 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
     };
   }
 
+  it("reads the recruiter's update only from the incoming original being notified", async () => {
+    const id = randomUUID();
+    const update = "Robin declined the role because of the onsite schedule.";
+    await projectRecruitingInboxMessages(prisma, actor, {
+      roleId,
+      emails: [receipt(id, "I cannot relocate.", "2025-01-05T00:00:00Z")],
+      observedAt: new Date(),
+    });
+    const wake = await deliverOriginals(roleId, [id]);
+    await run({
+      operation: "resolve_mail_materials",
+      sourceId,
+      providerMessageId: id,
+      outcome: "no_new_material",
+      reason: "No new application materials in this reply.",
+      recruiterUpdate: update,
+    });
+    expect(await roleMailDispositionProgress(prisma, wake.session, wake.inputId)).toMatchObject({
+      candidateUpdate: update,
+      missing: [],
+      pendingClarification: false,
+    });
+    await expect(
+      roleMailDispositionProgress(prisma, { ...wake.session, userId: "other" }, wake.inputId),
+    ).rejects.toThrow();
+  });
   it("keeps a racing no-material decision from concealing a new filing", async () => {
     const providerMessageId = randomUUID();
     const original = { sourceId, providerMessageId };

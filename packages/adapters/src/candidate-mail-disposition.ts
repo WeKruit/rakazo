@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
+import { htmlToPlainText } from "@rakazo/core/node/html-text";
 import {
   type Actor,
   ArchivedMailMaterialSchema,
@@ -190,7 +191,13 @@ export async function resolveMailMaterials(
     await lockMailDisposition(tx, row.id);
     const previous = (await readDisposition(tx, turn.actor, row))?.decision;
     if (previous && previous.outcome !== "needs_clarification") {
-      if (isDeepStrictEqual(previous, decision)) return previous;
+      if (
+        isDeepStrictEqual(
+          { ...previous, recruiterUpdate: undefined },
+          { ...decision, recruiterUpdate: undefined },
+        )
+      )
+        return previous;
       throw new IsolationError("This original already has a final material disposition.");
     }
     if (
@@ -251,11 +258,19 @@ export async function roleMailDispositionProgress(
     },
     select: { sourceId: true, email: true },
   });
-  const mail = z.object({ providerMessageId: z.string() }).parse(anchor.email);
+  const mail = z
+    .object({
+      providerMessageId: z.string(),
+      sender: z.string().nullish(),
+      subject: z.string().nullish(),
+      body: z.string().nullish(),
+    })
+    .parse(anchor.email);
   if (!payload.checkinReplyIds.includes(mail.providerMessageId))
     throw new IsolationError("The wake is missing its original.");
   const missing: string[] = [];
   let pendingClarification = false;
+  let candidateUpdate: string | undefined;
   for (const providerMessageId of new Set(payload.checkinReplyIds)) {
     const row = await assignedOriginal(db, scope, {
       sourceId: anchor.sourceId,
@@ -265,7 +280,28 @@ export async function roleMailDispositionProgress(
     if (row.roleId !== roleId) continue;
     const stored = await readDisposition(db, scope, row);
     if (!stored) missing.push(providerMessageId);
-    else if (stored.decision.outcome === "needs_clarification") {
+    else if (
+      payload.checkinReplyIds.length === 1 &&
+      stored.decision.outcome !== "needs_clarification"
+    ) {
+      const original =
+        mail.body && /<\/?[a-z][^>]*>/i.test(mail.body) ? htmlToPlainText(mail.body) : mail.body;
+      const excerpt = original?.trim().slice(0, 600);
+      candidateUpdate =
+        stored.decision.recruiterUpdate ??
+        (mail.sender && excerpt
+          ? [
+              mail.sender,
+              mail.subject,
+              excerpt
+                .split("\n")
+                .map((line) => "> " + line)
+                .join("\n"),
+            ]
+              .filter(Boolean)
+              .join("\n\n")
+          : undefined);
+    } else if (stored.decision.outcome === "needs_clarification") {
       if (
         await mailClarificationMessage(db, scope, row, stored.runId, stored.decision, {
           decidingRun: stored.runId === inputId || stored.runId === wake.operationId,
@@ -276,5 +312,5 @@ export async function roleMailDispositionProgress(
       else missing.push(providerMessageId);
     }
   }
-  return { missing, pendingClarification };
+  return { missing, pendingClarification, ...(candidateUpdate ? { candidateUpdate } : {}) };
 }

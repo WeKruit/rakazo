@@ -37,6 +37,7 @@ import { roleMailDispositionProgress } from "../candidate-mail-disposition.js";
 import { isRequestedMailReplyEdit } from "../mail-reply-edit.js";
 import { closeUnusedCardConfirmations, offerCardConfirmation } from "../send-confirmation.js";
 import { questionBesideClaudeApproval } from "./claude-approval-question.js";
+import { confirmedReplyNotice } from "./reply-notice.js";
 import { readRoleReplyApprovalEvidence } from "./role-mail-evidence.js";
 import { type ClaudeCardCheckpoint, currentClaudeCard } from "./claude-card-checkpoint.js";
 import {
@@ -519,7 +520,7 @@ export async function driveClaudeRecruitingSession(
       roleAgent ? (run?.mailInputId ?? roleMailInputId(run?.input)) : undefined;
     const checkMailDisposition = async (
       inputId: string,
-    ): Promise<{ error?: Error; pendingClarification?: boolean }> => {
+    ): Promise<{ error?: Error; pendingClarification?: boolean; candidateUpdate?: string }> => {
       try {
         const progress = await roleMailDispositionProgress(db, key, inputId);
         if (progress.missing.length)
@@ -528,7 +529,10 @@ export async function driveClaudeRecruitingSession(
               `Candidate mail is missing a material disposition or its clarification receipt for these provider message IDs: ${JSON.stringify(progress.missing)}.`,
             ),
           };
-        return { pendingClarification: progress.pendingClarification };
+        return {
+          pendingClarification: progress.pendingClarification,
+          candidateUpdate: progress.candidateUpdate,
+        };
       } catch {
         return {
           error: new Error(
@@ -591,7 +595,7 @@ export async function driveClaudeRecruitingSession(
         if (error)
           reasons.push(
             error.message +
-              " Review each original and use resolve_mail_materials to record its disposition. For a clarification, use the exact question on the role's ask_user card or candidate reply approval. Reuse an existing question when it already covers this original. The recruiter has not seen the answer you just composed. After checking the mail, give them the complete answer to their request, including any originals or drafts they asked to review. Only the final answer is shown.",
+              " Review each original and use resolve_mail_materials to record its disposition. For a clarification, use the exact question on the role's ask_user card or candidate reply approval. Reuse an existing question when it already covers this original. The recruiter has not seen the answer you just composed. For this incoming email, record the change for its sender in recruiterUpdate. A current human question still needs its own full answer, including originals or drafts they just asked to review. A previously answered group question has finished.",
           );
       }
       if (owed && owed.runId === run?.id && !currentReturnReceipt(owed)) {
@@ -1346,15 +1350,21 @@ export async function driveClaudeRecruitingSession(
         abortController: controller,
         systemPrompt: [
           config.systemPrompt,
-          ...(screen ? [
-            `Address the recruiter directly in ${screen === "zh" ? "Chinese" : "English"} unless they request another language. After a decision, state the verified outcome for each intended recipient. Keep internal agent messages and routing out of user-facing replies. Preserve the language of quoted candidate mail.`,
-          ] : []),
-          ...(endpoint.recruiting ? [
-            "The recruiter receives your final answer. During long-running work, use message_user only to communicate a meaningful change in the actual recruiting records. Keep your next tool choice and private coordination inside the SDK.",
-          ] : []),
-          ...(endpoint.recruiting && !roleAgent ? [
-            "This is the recruiter’s main conversation. For standalone candidate correspondence, call Agent with subagent_type outreach for the initial wording and every requested edit. Give it the relevant human context and the exact selected draft. Use the returned copy for your reply.",
-          ] : []),
+          ...(screen
+            ? [
+                `Address the recruiter directly in ${screen === "zh" ? "Chinese" : "English"} unless they request another language. When a single-person action ends, report only its outcome for that correspondent. A summary across people needs a current request from the recruiter and a fresh role-wide read. Keep internal agent messages and routing out of user-facing replies. Preserve the language of quoted candidate mail.`,
+              ]
+            : []),
+          ...(endpoint.recruiting
+            ? [
+                "The recruiter receives your final answer. During long-running work, use message_user only to communicate a meaningful change in the actual recruiting records. Keep your next tool choice and private coordination inside the SDK.",
+              ]
+            : []),
+          ...(endpoint.recruiting && !roleAgent
+            ? [
+                "This is the recruiter’s main conversation. For standalone candidate correspondence, call Agent with subagent_type outreach for the initial wording and every requested edit. Give it the relevant human context and the exact selected draft. Use the returned copy for your reply.",
+              ]
+            : []),
           "Recruiting operations, questions and approvals are on the recruiting MCP server. When asked which emails were sent or withheld, read_send_receipts in this chat for each exact recipient address. In Kruit it covers every role. Use the actual human decisions and provider outcomes to report revised, approved, and discarded drafts. An empty filtered page cannot establish that no card or decision exists. Before attributing a role criterion to the recruiter or questioning who requested it, check their original words in the reporting role conversation. Use the verified recruiter excerpts in its report, or use search_history with scope mine and read_history with the matching threadId and messageId. A condition missing from the main chat can have been requested in the role. If the source is unresolved, describe that uncertainty. Use the native Skill tool with the listed plugin-qualified name to open the current procedure for the task before composing a result. Native ListAgents and SendMessage address persistent peers. For a new role, new_role returns its address. open_recruiting_chat starts or wakes the session at an exact directory address before ListAgents and SendMessage. ToolSearch discovers deferred tools. Current peers:",
           JSON.stringify(addresses),
         ].join("\n"),
@@ -1831,7 +1841,23 @@ export async function driveClaudeRecruitingSession(
             (!mailInputId && (answeredCard || (endpoint.recruiting && !awaitingBackground)));
           if (publicAnswer && m.subtype === "success" && m.result.trim()) {
             const answerId = lastAnswer?.text === m.result ? lastAnswer.uuid : m.uuid;
-            await projection.postText(id, m.result, answerId);
+            const effectId =
+              run.input?.kind === "cardAnswer" &&
+              run.input.payload.approved &&
+              run.input.payload.effectId;
+            const receipt =
+              effectId && !answeredSteer && !awaitingBackground
+                ? await confirmedReplyNotice(db, key, effectId, screen)
+                : null;
+            if (receipt)
+              await projection.postText(id, receipt.text, answerId, receipt.cardMessageId);
+            else {
+              const update =
+                !answeredSteer && run.input?.id === mailInputId && run.input?.kind === "followUp"
+                  ? mailProgress?.candidateUpdate
+                  : undefined;
+              await projection.postText(id, update ?? m.result, answerId);
+            }
           } else if (!mailInputId) {
             for (const frame of withheld) await projection.postText(id, frame.text, frame.uuid);
           }

@@ -620,11 +620,12 @@ export async function findWaitingCampaignSend(
 export async function recruitingSendReceipts(
   db: PrismaClient,
   scope: { userId: string; spaceId: string; threadId?: string },
-  filter: { recipient?: string; roleId?: string; before?: string },
+  filter: { recipient?: string; roleId?: string; before?: string; effectId?: string },
 ) {
   const { userId, spaceId } = scope;
   const rows = await db.$queryRaw<
     Array<{
+      cardMessageId: string;
       roleId: string;
       role: string;
       effectId: string;
@@ -651,7 +652,7 @@ export async function recruitingSendReceipts(
       recruiterWords: Array<{ kind: string; text?: string }> | null;
     }>
   >`
-    SELECT r.id AS "roleId", r.title AS role, e.id AS "effectId",
+    SELECT m.id AS "cardMessageId", r.id AS "roleId", r.title AS role, e.id AS "effectId",
            b->>'toolCallId' AS "toolCallId", b->>'status' AS "cardStatus", b->'mailReply' AS draft,
            b->>'detail' AS "cardDetail",
            COALESCE((SELECT jsonb_agg(jsonb_build_object('messageId', q.id,
@@ -693,6 +694,7 @@ export async function recruitingSendReceipts(
       AND words."threadId"=t.id AND words.role='user' AND words."botId" IS NULL
     WHERE r."userId"=${userId} AND r."spaceId"=${spaceId} AND t."userId"=${userId}
       AND t."spaceId"=${spaceId} AND e."spaceId"=${spaceId} AND r."archivedAt" IS NULL
+      AND (${filter.effectId ?? null}::text IS NULL OR e.id=${filter.effectId ?? null})
       AND b->>'kind'='ask' AND (b ? 'mailReply' OR e.kind ~ '(^|_)activate_campaign$')
       AND (${scope.threadId ?? null}::text IS NULL OR t.id=${scope.threadId ?? null})
       AND (${filter.roleId ?? null}::text IS NULL OR r.id=${filter.roleId ?? null}
@@ -720,6 +722,7 @@ export async function recruitingSendReceipts(
         effectId: row.effectId,
         toolCallId: row.toolCallId,
         cardStatus: row.cardStatus,
+        cardMessageId: row.cardMessageId,
         approved: row.decision,
         answeredAt: row.decisionAt,
         ...(row.questionsWhilePending.length

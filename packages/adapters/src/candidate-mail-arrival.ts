@@ -197,7 +197,7 @@ export async function admitCandidateArrival(
               }),
           text: [
             unique
-              ? "One candidate wrote about this role. Read the assigned skill for incoming correspondence. Handle the incoming message below for its sender. Report the new fact or action for this person once. An answered group-status question in the conversation history is complete."
+              ? "One candidate wrote about this role. Read the assigned skill for incoming correspondence. Handle the incoming message below for its sender. Record the new fact and any completed action for this sender in recruiterUpdate when filing the original. That is the update the recruiter sees for this email. If you need their decision, open the relevant question or approval card. An earlier group-status question in the conversation history is complete."
               : "A candidate wrote to this recruiter about more than one possible role. Use ask_user with candidateMailInboxId and your question so the recruiter can identify its role. If this email is part of a request the recruiter already made, use search_history/read_history to identify that exact request and include its sourceMessageId on the choice card. The recruiter sees the request and files being shared with the selected role. Wait for their choice before drafting a reply.",
             ...(unique ? [] : matches.map((r) => r.title)),
             ...(earlierChoices.length

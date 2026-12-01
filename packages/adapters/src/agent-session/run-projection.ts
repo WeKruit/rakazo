@@ -475,6 +475,7 @@ export async function persistMessageInTransaction(
 
 /** The Pi session entry a projected write comes from. */
 export interface ProjectionSource {
+  replyToMessageId?: string;
   sessionId: string;
   entryId: string;
 }
@@ -510,6 +511,7 @@ export async function publishProjectedReply(
               undefined,
               undefined,
               source.entryId,
+              source.replyToMessageId,
             );
       await tx.$executeRaw`
         UPDATE conversation_sessions s SET "projectedSeq" = e.seq
@@ -883,7 +885,12 @@ export function createRunProjection(deps: RunProjectionDeps, key: RunProjectionK
    * never reads it again (pi-ai transform-messages drops it), and a retry's answer would follow it
    * (Claude Code and the OpenAI Agents SDK keep only completed output).
    */
-  const postText = async (run: LiveRun, text: string, entryId?: string) => {
+  const postText = async (
+    run: LiveRun,
+    text: string,
+    entryId?: string,
+    replyToMessageId?: string,
+  ) => {
     if (!text) return;
     // The durable reply replaces the streamed preview.
     run.progress = createStreamingRedactor(secrets);
@@ -898,6 +905,7 @@ export function createRunProjection(deps: RunProjectionDeps, key: RunProjectionK
       await publishProjectedReply(deps, messageRun(run), blocks, {
         sessionId: key.sessionId,
         entryId,
+        replyToMessageId,
       });
     else await publishMessage(deps, messageRun(run), "bot", blocks);
   };
@@ -1058,9 +1066,9 @@ export function createRunProjection(deps: RunProjectionDeps, key: RunProjectionK
   };
 
   return {
-    async postText(runId: string, text: string, sdkMessageId: string) {
+    async postText(runId: string, text: string, sdkMessageId: string, replyToMessageId?: string) {
       const run = runs.get(runId);
-      if (run) await postText(run, text, sdkMessageId);
+      if (run) await postText(run, text, sdkMessageId, replyToMessageId);
     },
     async startTool(runId: string, name: string, id: string, args: Record<string, unknown>) {
       const run = runs.get(runId);
