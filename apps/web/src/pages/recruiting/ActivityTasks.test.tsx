@@ -27,6 +27,9 @@ vi.mock("../../lib/rpc", () => ({
       roleCampaign,
       reminders,
       profileActivity,
+      candidateContact: vi.fn(async ({ command }) => ({
+        candidateKey: command.candidateKey, addresses: [], stoppedAddresses: [], stopped: false,
+      })),
     },
   },
 }));
