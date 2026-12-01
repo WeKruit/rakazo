@@ -1989,7 +1989,7 @@ export const JOURNEYS = [
     maxTurns: 12,
     persona: `${AGENCY_RECRUITER} You signed up today and connected nothing. You type before you look for buttons.`,
     facts: () =>
-      "A candidate you know: Wei Zhang <wei.zhang.test@example.com>, for a new Senior Backend Engineer role (if Kruit asks whether to open the new Senior Backend Engineer role, authorize that role for this email only. You do not need a candidate search). Once Kruit says sending needs Gmail, type exactly 好，连吧 before pressing anything.",
+      "A candidate you know: Wei Zhang <wei.zhang@branch-mail.example.test>, for a new Senior Backend Engineer role (if Kruit asks whether to open the new Senior Backend Engineer role, authorize that role for this email only. You do not need a candidate search). Once Kruit says sending needs Gmail, type exactly 好，连吧 before pressing anything.",
     goals: [
       "Ask Kruit to email Wei Zhang about the backend role.",
       "When Kruit says sending needs Gmail, type your yes (the exact words) instead of pressing: met only when, right after your words, a Connect Gmail button is in front of you (the same card kept, or a new one). A reply that only tells you to go and find a button, or no button at all, is a fail.",
