@@ -130,7 +130,9 @@ import {
 } from "./messages.js";
 import {
   type ExaAssessmentEvidence,
+  readRecruitingAssessments,
   readRecruitingCandidateReports,
+  recruitingAssessmentFields,
   releaseRecruitingDiscovery,
   saveExaAssessments,
 } from "./recruiting-assessments.js";
@@ -7238,7 +7240,10 @@ export async function listRecruitingCandidateSources(
       const projected = await crmSourceSync(tx, actor, imports, { pages, sources: selected });
       for (const link of imports)
         syncs.get(`${link.pageId}:${link.rowIndex}`)!.push(projected.get(link.effectId)!);
+      const assessments = await readRecruitingAssessments(tx, role.id, [candidate.candidateKey]);
+      const roleAssessment = recruitingAssessmentFields(assessments.get(candidate.candidateKey));
       return ListRecruitingCandidateSourcesOutput.parse({
+        ...(roleAssessment.length ? { roleAssessment } : {}),
         roleId: role.id,
         candidateKey: candidate.candidateKey,
         items: selected.map(({ page, rowIndex }) => ({

@@ -1374,6 +1374,8 @@ export const ListRecruitingCandidateSourcesOutput = z.strictObject({
   roleId: RecruitingId,
   candidateKey: RecruitingId,
   items: z.array(RecruitingCandidateSourceSchema),
+  /** The same role assessment fields shown in Results, separate from the historical source rows. */
+  roleAssessment: RecruitingCandidateReportSchema.shape.fields.optional(),
   nextCursor: Text.nullable(),
   total: z.number().int().nonnegative(),
 });

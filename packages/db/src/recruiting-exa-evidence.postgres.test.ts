@@ -877,6 +877,31 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
           const terminal = (await wakes())[0]!.payload as { text: string };
           expect(terminal.text).toContain("1 of 1");
           expect(terminal.text).toContain("No more spending today.");
+          const sourceRead = await recruiting.listRecruitingCandidateSources(prisma, actor, {
+            roleId: scope.roleId,
+            candidateKey,
+            limit: 1,
+          });
+          const listed = await recruiting.listRecruitingCandidates(prisma, actor, {
+            roleId: scope.roleId,
+            query: "Protocol Person",
+          });
+          const field = sourceRead.roleAssessment?.find(
+            (item) => item.label === "Requirements assessment",
+          );
+          expect(field?.structuredValue).toMatchObject({
+            requirementChecks: [
+              {
+                evidence: "The profile documents eight years.",
+                level: "strong",
+                sourceUrls: [expect.stringMatching(/^https:/)],
+              },
+            ],
+          });
+          expect(
+            listed.items.find((item) => item.candidateKey === candidateKey)?.latestSource?.report
+              ?.fields,
+          ).toContainEqual(field);
           expect(terminal.text).not.toContain(providerId);
           expect(
             await prisma.recruitingCalibrationRound.count({ where: { roleId: scope.roleId } }),
@@ -3518,9 +3543,21 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
         })
       ).result,
     ).toMatchObject({ recruitingCollectionEffectId: read.id });
-    const firstGrade = (
+    const resultPerson = (
       await recruiting.listRecruitingCandidates(prisma, actor, { roleId, sort: "ranking" })
-    ).items[0]?.ranking;
+    ).items[0]!;
+    const sources = await recruiting.listRecruitingCandidateSources(prisma, actor, {
+      roleId,
+      candidateKey: originalKey,
+      limit: 1,
+    });
+    const inResults = resultPerson.latestSource?.report?.fields.find(
+      (field) => field.label === "Requirements assessment",
+    );
+    expect(inResults?.structuredValue).toMatchObject({ assessmentChecked: false });
+    expect(sources.roleAssessment).toContainEqual(inResults);
+    expect(sources.items).toHaveLength(1);
+    const firstGrade = resultPerson.ranking;
     expect(firstGrade).toMatchObject({
       source: "exa",
       grade: providerPerson.match_tier,
