@@ -1,10 +1,12 @@
 import type { ArtifactStore, BackgroundJobPayloads, JobPublisher } from "@rakazo/adapter-kit";
 import { recruitingAgentRunWaitJob } from "@rakazo/adapter-kit";
 import {
+  type MessageBlock,
   type RecruitingSearchReadIssue,
   type RunTrigger,
   verifiedRequestCount,
 } from "@rakazo/contracts";
+import { blocksToAgentHistoryText } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   appendEventInTransaction,
@@ -503,6 +505,7 @@ export async function waitForRecruitingAgentRun(
       if (!updated.count) return null;
     }
     let fulfilledInResults = false;
+    let deliveryText = text;
     if (observed && discovery?.requestId) {
       const role = { ...key, roleId: discovery.roleId };
       const facts = (await roleRequestFacts(tx, role, [role.roleId])).get(role.roleId);
@@ -511,6 +514,20 @@ export async function waitForRecruitingAgentRun(
         return null;
       }
       fulfilledInResults = facts.calibrated && facts.progress.remaining === 0;
+      if (fulfilledInResults) {
+        const request = await tx.message.findFirst({
+          where: {
+            id: discovery.requestId,
+            role: "user",
+            thread: { spaceId: key.spaceId, userId: key.userId },
+          },
+          select: { blocks: true },
+        });
+        const asked = request ? blocksToAgentHistoryText(request.blocks as MessageBlock[]) : "";
+        deliveryText = `${verifiedRequestCount(facts.progress)} of ${facts.progress.target} verified people are now visible in this role’s Results. Follow the original request below for any other deliverable. If Results was the only destination, keep names and profiles there and finish quietly.
+
+${asked}`;
+      }
       if (
         !fulfilledInResults &&
         !facts.progress.searchDelivery &&
@@ -548,7 +565,7 @@ export async function waitForRecruitingAgentRun(
             kind: "followUp",
             trigger: "recruiting_research" satisfies RunTrigger,
             payload: {
-              text,
+              text: deliveryText,
               internal: true,
               wakeKey,
               ...(observed ? { recruitingTerminalKey: originalKey } : {}),

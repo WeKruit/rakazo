@@ -110,7 +110,7 @@ export async function reserveRecruitingDiscovery(
           dispatch.budget,
         )
       : undefined;
-    if (dispatch)
+    if (dispatch) {
       await recordPendingRecruitingSearch(tx, runId, scope.spaceId, dispatch.token, {
         roleId: scope.roleId,
         requestId,
@@ -121,6 +121,21 @@ export async function reserveRecruitingDiscovery(
         creationKey,
         createdAt: dispatch.createdAt,
       });
+      // A target edit queues discovery in case its own turn stops before dispatch. Once
+      // the durable dispatch owns this work, its queued instruction would repeat it.
+      await tx.sessionInput.deleteMany({
+        where: {
+          session: { threadId: threads[0]!.id, spaceId: scope.spaceId, userId: scope.userId },
+          trigger: "recruiting_research",
+          operationId: null,
+          deliveredAt: null,
+          payload: {
+            path: ["wakeKey"],
+            string_starts_with: `recruiting-request:${scope.roleId}:${requestId}:target:`,
+          },
+        },
+      });
+    }
     return { requestId, maxPeople, ...snapshot, reservedUsd };
   });
 }

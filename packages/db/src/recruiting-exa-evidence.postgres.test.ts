@@ -552,7 +552,14 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
         });
       const start = Date.now();
       try {
+        if (failure === "fulfilled in Results") {
+          await prisma.$transaction((tx) =>
+            recruiting.continueRoleDiscovery(tx, scope, `target:${f.message.id}`, f.message.id),
+          );
+          expect(await wakes()).toHaveLength(1);
+        }
         await paidSearchCaller(connector, route)(f, "terminal-" + providerId);
+        if (failure === "fulfilled in Results") expect(await wakes()).toHaveLength(0);
         await startWorkEstimate(prisma, f.run, { ref: providerId, kind: "search", people: 3 });
 
         if (failure === "status read outage") {
@@ -824,6 +831,9 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
           const progress = await roleRequestProgress(prisma, scope);
           expect(progress.remaining).toBe(0);
           expect(progress.searchDelivery).toBeUndefined();
+          const terminal = (await wakes())[0]!.payload as { text: string };
+          expect(terminal.text).toContain("1 of 1");
+          expect(terminal.text).not.toContain(providerId);
           expect(
             await prisma.recruitingCalibrationRound.count({ where: { roleId: scope.roleId } }),
           ).toBe(1);
