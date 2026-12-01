@@ -70,6 +70,56 @@ describe("requirementRows", () => {
 });
 
 describe("candidateSections", () => {
+  it("keeps the search explanation, the person's language passage, and pending reason on their originating findings", () => {
+    const sections = candidateSections([
+      {
+        label: "Requirements assessment",
+        value: "Current requirements",
+        sourceUrls: [],
+        structuredValue: {
+          requirementChecks: [
+            {
+              label: "Conference-level interpreting",
+              level: "strong",
+              evidence: "Exa reviewed the speaking engagements.",
+              languageCheck: {
+                verdict: "confirmed",
+                evidence: "I interpret at technical conferences.",
+              },
+            },
+            {
+              label: "Client negotiation in another language",
+              level: "silent",
+              evidence: "Exa found a project.",
+              pendingReason: "The required proficiency is awaiting confirmation.",
+            },
+          ],
+        },
+      },
+    ]);
+    expect(
+      sections.requirements.map((row) => [
+        row.status,
+        row.text,
+        row.languageEvidence,
+        row.pendingReason,
+      ]),
+    ).toEqual([
+      [
+        "match",
+        "Exa reviewed the speaking engagements.",
+        "I interpret at technical conferences.",
+        undefined,
+      ],
+      [
+        "unknown",
+        "Exa found a project.",
+        undefined,
+        "The required proficiency is awaiting confirmation.",
+      ],
+    ]);
+  });
+
   it("shows the saved judge levels even when the display text says something else", () => {
     const sections = candidateSections([
       {

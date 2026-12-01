@@ -169,11 +169,21 @@ export function candidateSections(
             typeof check.level !== "string"
           )
             continue;
+          const language = check.languageCheck;
           rows.push({
             key: `row:${i}`,
             label: check.label,
             status: SAVED_LEVELS.get(check.level) ?? "unknown",
             text: typeof check.evidence === "string" ? check.evidence : "",
+            ...(typeof check.pendingReason === "string"
+              ? { pendingReason: check.pendingReason }
+              : {}),
+            ...(language &&
+            typeof language === "object" &&
+            !Array.isArray(language) &&
+            typeof language.evidence === "string"
+              ? { languageEvidence: language.evidence }
+              : {}),
             sources: Array.isArray(check.sources)
               ? check.sources.flatMap((s) =>
                   s &&
@@ -409,6 +419,8 @@ export type RequirementRow = {
   /** The search's own short name and verdict for this criterion, when it returned them. */
   brief?: { name: string | null; verdict: string | null };
   text: string;
+  pendingReason?: string;
+  languageEvidence?: string;
   sources?: readonly { url: string; scope: "person" | "finding" }[];
   sourceUrls: readonly string[];
 };

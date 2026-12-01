@@ -303,6 +303,43 @@ function criteriaFixture(crmBindingEffectId: string | null = null) {
 }
 
 describe("native human criterion editing", () => {
+  it.each([
+    { before: "profile", statement: "Can discuss technical designs in Spanish", after: undefined },
+    { before: "spoken_language", statement: "Lives near the office", after: undefined },
+    { before: "spoken_language", statement: "Works onsite", after: "spoken_language" },
+    {
+      before: "profile",
+      statement: "Can discuss technical designs in Spanish",
+      explicit: "spoken_language",
+      after: "spoken_language",
+    },
+    { before: "spoken_language", statement: "Works onsite", explicit: "profile", after: "profile" },
+  ] as const)(
+    "uses the verification method for the edited requirement: $before → $after",
+    async (example) => {
+      const f = criteriaFixture();
+      const criteria = f.revisions[0]!.criteria;
+      criteria[1] = { ...criteria[1]!, verificationMethod: example.before };
+      criteria[0] = { ...criteria[0]!, verificationMethod: "profile" };
+      const change = {
+        criterionId: "location",
+        priority:
+          "explicit" in example && example.statement === "Works onsite"
+            ? ("preferred" as const)
+            : ("hard" as const),
+        atoms: [{ atomId: "onsite", statement: example.statement }],
+        ...("explicit" in example ? { verificationMethod: example.explicit } : {}),
+      };
+      const saved = await recruiting.editRecruitingCriteria(f.prisma, actor, {
+        ...f.input,
+        criteria: [change],
+      });
+      expect(saved.revision.criteria[1]?.verificationMethod).toBe(example.after);
+      expect(saved.revision.criteria[0]?.verificationMethod).toBe("profile");
+      expect(criteria[1]?.verificationMethod).toBe(example.before);
+    },
+  );
+
   it.each([false, true])(
     "records a durable saved change in the authorized thread, group=%s",
     async (group) => {

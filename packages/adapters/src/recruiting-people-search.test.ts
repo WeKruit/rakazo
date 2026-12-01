@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { peopleFromSearch } from "./recruiting-profiles.js";
 import { savedSearchPeople, saveRecruitingPeopleSearch } from "./recruiting-tools.js";
 
 const db = vi.hoisted(() => ({
@@ -12,6 +13,50 @@ vi.mock("@rakazo/db", async (original) => ({
 }));
 
 const ENDPOINT = "https://mcp.exa.ai/mcp?tools=web_search_exa,web_search_advanced_exa";
+
+it("binds a full profile only to its own field and canonical person's native citations", () => {
+  const url = "https://www.linkedin.com/in/example-first";
+  const other = "https://www.linkedin.com/in/example-second";
+  const body = "Original profile\nAll sections, in order.";
+  const person = {
+    name: "Same Name",
+    linkedin_url: url,
+    evidence: "Exa's explanation",
+    source_profile_text: body,
+    _profile_text: "unattributed internal field",
+  };
+  function read(field: string, citations: string[]) {
+    return peopleFromSearch(
+      {
+        structuredContent: {
+          id: "agent_run_profile_binding",
+          status: "completed",
+          output: {
+            structured: { people: [person, { ...person, linkedin_url: other }] },
+            grounding: [{ field, citations: citations.map((url) => ({ url })) }],
+          },
+        },
+      },
+      ENDPOINT,
+      "agent_run",
+    );
+  }
+  expect(
+    read("structured.people[0].source_profile_text", [
+      "https://uk.linkedin.com/in/example-first?trk=profile",
+    ]).map((p) => p._profile_text),
+  ).toEqual([body, undefined]);
+  for (const citations of [[], [other], [url, other], [url, "https://example.test/about"]])
+    expect(
+      read("structured.people[0].source_profile_text", citations).every(
+        (p) => p._profile_text === undefined,
+      ),
+    ).toBe(true);
+  expect(read("structured.people[0].evidence", [url])[0]).toMatchObject({
+    snippet: "Exa's explanation",
+  });
+  expect(read("structured.people[0].evidence", [url])[0]?._profile_text).toBeUndefined();
+});
 const context = {
   userId: "user-1",
   spaceId: "space-1",

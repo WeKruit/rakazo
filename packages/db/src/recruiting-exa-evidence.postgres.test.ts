@@ -1,4 +1,9 @@
-import { readFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { saveLanguageCapacityFixture } from "../../adapters/src/testing/recruiting-language-capacity-fixture.js";
+import { LocalArtifactStore } from "../../adapters/src/artifacts.js";
+import { projectRecruitingCandidateProfiles } from "../../adapters/src/recruiting-profiles.js";
 import type { Actor, RecruitingResearchToolInput, RecruitingSourceRef } from "@rakazo/contracts";
 import { boundDirectApprovalRequest } from "@rakazo/core";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -86,7 +91,10 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
 
   async function roleRunFixture(
     text = "At least seven years",
-    hard = { id: "experience", statement: "At least seven years" },
+    hard: { id: string; statement: string; verificationMethod?: "profile" | "spoken_language" } = {
+      id: "experience",
+      statement: "At least seven years",
+    },
     owner = { actor, botId },
   ) {
     const group = await prisma.chatGroup.create({
@@ -116,6 +124,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
       criteria: [
         {
           id: hard.id,
+          verificationMethod: hard.verificationMethod ?? "profile",
           priority: "hard",
           expression: { kind: "atom", id: hard.id, statement: hard.statement },
           sourceRefs: [ref],
@@ -3154,6 +3163,118 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
     });
     expect(savedFake.shown).not.toHaveProperty("gradeSource");
     expect((await recruiting.readOriginalExaGrades(prisma, roleId)).has(originalKey)).toBe(false);
+  });
+  it("reserves only the genuine shortage while original language checks settle", async () => {
+    const hard = {
+      id: "language",
+      statement: "Professional spoken Spanish",
+      verificationMethod: "spoken_language" as const,
+    };
+    const f = await roleRunFixture("Find two people who speak Spanish", hard);
+    const scope = paidScope(f),
+      requestId = f.message.id;
+    const route = await exaRoute(userId);
+    const memberId = crypto.randomUUID(),
+      spaceMemberId = crypto.randomUUID();
+    await prisma.member.createMany({
+      skipDuplicates: true,
+      data: {
+        id: memberId,
+        organizationId,
+        userId,
+        role: "member",
+        createdAt: new Date(),
+      },
+    });
+    await prisma.spaceMember.createMany({
+      skipDuplicates: true,
+      data: {
+        id: spaceMemberId,
+        organizationId,
+        spaceId,
+        userId,
+        createdAt: new Date(),
+      },
+    });
+    await prisma.recruitingCalibrationRound.create({
+      data: {
+        roleId: scope.roleId,
+        round: 1,
+        effectId: crypto.randomUUID(),
+        ownerBotId: botId,
+        approvedAt: new Date(),
+        approvedByUserId: userId,
+        candidateKeys: Array.from({ length: 10 }, (_, i) => "prior-" + i),
+      },
+    });
+    await prisma.$transaction((tx) =>
+      recruiting.setRoleSearchTarget(tx, scope, f.message, { asked: 2 }),
+    );
+    const dir = await mkdtemp(join(tmpdir(), "language-capacity-"));
+    try {
+      const artifacts = new LocalArtifactStore(dir);
+      const saving = await saveLanguageCapacityFixture({
+        prisma,
+        artifacts,
+        actor,
+        scope,
+        route,
+        criterion: hard,
+        operationId: f.run.id,
+        requestId,
+      });
+      expect(await prisma.recruitingAssessment.count({ where: { roleId: scope.roleId } })).toBe(3);
+      const gate = () => recruiting.roleDiscoveryGate(prisma, scope);
+      const next = () =>
+        prisma.$transaction((tx) =>
+          recruiting.continueRoleDiscovery(tx, scope, "test-collection", requestId),
+        );
+      await expect(gate()).rejects.toThrow(/language check/i);
+      expect(await next()).toBeNull();
+      const reserve = () =>
+        recruiting.reserveRecruitingDiscovery(prisma, scope, f.run.id, crypto.randomUUID());
+      const events = { notify: async () => {} };
+      const project = (
+        language: NonNullable<import("../../adapters/src/judge.js").TextJudge["language"]>,
+      ) =>
+        projectRecruitingCandidateProfiles(
+          { prisma, artifacts, events, judge: { resolve: async () => ({ language }) } },
+          { pageEffectId: saving.id },
+        );
+      await expect(
+        project(async (_req, rows) => {
+          expect(rows).toHaveLength(2);
+          await expect(reserve()).rejects.toThrow(/language check/i);
+          return new Map([[rows[0]!.id, { signal: "unknown" as const }]]);
+        }),
+      ).rejects.toThrow(/awaiting its provider/);
+      await expect(gate()).resolves.toMatchObject({ remaining: 2, maxPeople: 1 });
+      const wakes = () =>
+        prisma.sessionInput.count({
+          where: {
+            session: { threadId: f.thread.id },
+            trigger: "recruiting_research",
+            payload: { path: ["recruitingRequestId"], equals: requestId },
+          },
+        });
+      expect(await wakes()).toBe(1);
+      await project(async (_req, rows) => {
+        expect(rows).toHaveLength(1);
+        return new Map([
+          [rows[0]!.id, { signal: "confirmed" as const, evidence: rows[0]!.profile }],
+        ]);
+      });
+      await expect(gate()).resolves.toMatchObject({ remaining: 1, maxPeople: 1 });
+      await expect(reserve()).resolves.toMatchObject({ maxPeople: 1 });
+      await project(async () => {
+        throw Error("completed page checked twice");
+      });
+      expect(await wakes()).toBe(1);
+    } finally {
+      await prisma.spaceMember.deleteMany({ where: { id: spaceMemberId } });
+      await prisma.member.deleteMany({ where: { id: memberId } });
+      await rm(dir, { recursive: true, force: true });
+    }
   });
   it("recovers an old deployment from its own saved service signature after the endpoint changes", async () => {
     const { run } = await roleRunFixture();

@@ -659,6 +659,33 @@ describePostgres("readRoleActivity (PostgreSQL)", () => {
           sources: [{ url, scope: "finding" }],
         },
       ]);
+      // Old receipts keep their evidence. Recording an unchanged requirement's ordinary
+      // verification method should reuse it without a new provider call or assessment.
+      expect(await roleRequestProgress(prisma, scope)).toMatchObject({ remaining: 1 });
+      const classified = await prisma.recruitingRoleRevision.create({
+        data: {
+          roleId: role.roleId,
+          revision: 3,
+          sourceRefs: [],
+          preferences: [],
+          definitionQuestions: [],
+          criteria: [
+            {
+              id: requirement.id,
+              priority: "hard",
+              verificationMethod: "profile",
+              expression: { kind: "atom", ...requirement },
+              sourceRefs: [],
+              definitionQuestions: [],
+            },
+          ],
+        },
+      });
+      await prisma.recruitingRole.update({
+        where: { id: role.roleId },
+        data: { currentRevisionId: classified.id, revision: 3 },
+      });
+      expect((await roleHardRequirementsSnapshot(prisma, scope)).revision).toBe(2);
       expect(await roleRequestProgress(prisma, scope)).toMatchObject({
         requestId: third.requestId,
         remaining: 0,
@@ -990,6 +1017,19 @@ describePostgres("readRoleActivity (PostgreSQL)", () => {
         evidence: "Native Japanese",
         sourceUrls: ["https://example.test/a"],
         sources: [{ scope: "finding", url: "https://example.test/a" }],
+      },
+    ]);
+    expect(await listed()).toMatchObject({ state: "pending" });
+    await qualify(scope.roleId, "a", 3, [
+      {
+        id: "language",
+        statement: "Japanese",
+        verificationMethod: "spoken_language",
+        status: "confirmed",
+        evidence: "Native Japanese",
+        sourceUrls: ["https://example.test/a"],
+        sources: [{ scope: "finding", url: "https://example.test/a" }],
+        languageCheck: { verdict: "confirmed", evidence: "Japanese — native." },
       },
     ]);
     expect(await roleRequestProgress(prisma, scope)).toMatchObject({ counted: 1 });

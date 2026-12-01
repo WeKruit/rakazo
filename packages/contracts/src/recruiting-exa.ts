@@ -1,6 +1,12 @@
 import { z } from "zod";
 
-const criteria = z.array(z.object({ id: z.string(), statement: z.string() }));
+const criteria = z.array(
+  z.object({
+    id: z.string(),
+    statement: z.string(),
+    verificationMethod: z.enum(["profile", "spoken_language"]).optional(),
+  }),
+);
 export const ExaRunBinding = z.object({
   roleId: z.string(),
   requestId: z.string().nullable(),
@@ -29,6 +35,7 @@ export const ExaGroundedPerson = z.object({
 });
 export const ExaRequirementFinding = z.object({
   id: z.string(),
+  verification_method: z.enum(["profile", "spoken_language"]).optional(),
   status: z.enum(["confirmed", "insufficient", "contradicted"]),
   evidence: z.string().nullable(),
   source_urls: z.array(z.string()).optional(),
@@ -39,6 +46,11 @@ export const ExaGrounding = z.object({
 });
 
 export type ExaFindingStatus = "confirmed" | "insufficient" | "contradicted";
+export const RecruitingLanguageEvidence = z.object({
+  verdict: z.enum(["confirmed", "strong", "possible", "unknown", "no sign"]),
+  evidence: z.string().optional(),
+});
+export type RecruitingLanguageEvidence = z.infer<typeof RecruitingLanguageEvidence>;
 export type ExaVerificationIssue =
   | "unmatched_requirement"
   | "missing_evidence"
@@ -56,6 +68,8 @@ export type ExaAssessmentEvidence = {
     statement: string;
     status: ExaFindingStatus;
     providerStatus?: ExaFindingStatus;
+    verificationMethod?: "profile" | "spoken_language";
+    languageCheck?: RecruitingLanguageEvidence;
     verificationIssue?: ExaVerificationIssue;
     evidence: string;
     sourceUrls: string[];

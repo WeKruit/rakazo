@@ -14,6 +14,30 @@ const messageRef = (readAt: string | null) => ({
 });
 
 describe("normalizeRecruitingRoleArgs", () => {
+  it.each(["profile", "spoken_language"] as const)(
+    "carries %s from the offered criterion shorthand into the saved tool input",
+    (verificationMethod) => {
+      const turn = messageRef(now);
+      const offered = RecruitingRoleAgentInputSchema.parse({
+        operation: "update",
+        roleId: "r1",
+        expectedRevision: 1,
+        intent: { basis: "direct", quote: turn.quote },
+        criteria: {
+          upsert: [{ id: "c", priority: "hard", statement: turn.quote, verificationMethod }],
+        },
+      });
+      const persisted = RecruitingRoleToolInputSchema.parse(
+        normalizeRecruitingRoleArgs(offered, now, turn),
+      );
+      expect(persisted).toMatchObject({
+        criteria: {
+          upsert: [{ verificationMethod, expression: { kind: "atom", statement: turn.quote } }],
+        },
+      });
+    },
+  );
+
   it("drops extra keys from a read", () => {
     expect(normalizeRecruitingRoleArgs({ operation: "read", roleId: "r1" }, now)).toEqual({
       operation: "read",

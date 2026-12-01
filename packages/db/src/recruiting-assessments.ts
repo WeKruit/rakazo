@@ -4,7 +4,11 @@ import type {
   RecruitingCriterion,
   RecruitingCriterionExpression,
 } from "@rakazo/contracts";
-import { ExaRunBinding, RecruitingCandidateReportSchema } from "@rakazo/contracts";
+import {
+  ExaRunBinding,
+  RecruitingCandidateReportSchema,
+  RecruitingLanguageEvidence,
+} from "@rakazo/contracts";
 import { exaAssessments } from "@rakazo/core";
 import { mcpObject } from "@rakazo/core/node/approval-effect-key";
 import type { PrismaClient } from "./client.js";
@@ -51,11 +55,15 @@ function criterionWords(expression: RecruitingCriterionExpression): string {
   return `(${expression.items.map(criterionWords).join(expression.kind === "all" ? " and " : " or ")})`;
 }
 
-export function savedHardCriteria(raw: unknown): { id: string; statement: string }[] {
+export function savedHardCriteria(raw: unknown): ExaRunBinding["hardCriteria"] {
   if (!Array.isArray(raw)) throw new Error("The saved requirements could not be read.");
   return (raw as RecruitingCriterion[])
     .filter((item) => item.priority === "hard")
-    .map((item) => ({ id: item.id, statement: criterionWords(item.expression) }));
+    .map((item) => ({
+      id: item.id,
+      statement: criterionWords(item.expression),
+      ...(item.verificationMethod ? { verificationMethod: item.verificationMethod } : {}),
+    }));
 }
 
 /** Admit one discovery for this request until its terminal result has been collected. */
@@ -352,6 +360,31 @@ export async function uncollectedRecruitingSearches(
   `);
 }
 
+/** The role or its bound Exa finding identifies the required evidence. An untyped
+ * historic assertion cannot establish that an ordinary profile check was sufficient. */
+export function pendingVerificationReason(
+  criterion: { statement: string; verificationMethod?: string },
+  finding?: { verificationMethod?: unknown; languageCheck?: unknown; status?: unknown },
+) {
+  if (
+    !criterion.verificationMethod &&
+    !finding?.verificationMethod &&
+    (finding?.status === "confirmed" || finding?.status === "contradicted")
+  )
+    return `The verification method for “${criterion.statement}” has not been recorded.`;
+  if (
+    criterion.verificationMethod !== "spoken_language" &&
+    finding?.verificationMethod !== "spoken_language"
+  )
+    return undefined;
+  const language = RecruitingLanguageEvidence.safeParse(finding?.languageCheck).data;
+  if (language?.verdict === "confirmed" && language.evidence?.trim()) {
+    if (finding?.status !== "contradicted") return undefined;
+    return `The profile and Exa disagree about “${criterion.statement}”.`;
+  }
+  return `The language requirement “${criterion.statement}” still needs confirmation from this person's profile.`;
+}
+
 /** Historical receipts did not retain the original status of an unsupported assertion. */
 export function pendingExaFindingReason(
   statement: string,
@@ -603,13 +636,21 @@ export async function readRecruitingAssessmentPage(
       const evidence = exaEvidence as ExaAssessmentEvidence;
       const labels = { confirmed: "Met", insufficient: "Unknown", contradicted: "Gap" };
       const levels = { confirmed: "strong", insufficient: "silent", contradicted: "opposite" };
-      const findings = evidence.hardCriteria.map((f) => ({
-        ...f,
-        level: levels[f.status],
-        ...(f.status === "insufficient"
-          ? { pendingReason: pendingExaFindingReason(f.statement, f) }
-          : {}),
-      }));
+      const methods = new Map(current?.hardCriteria.map((criterion) => [criterion.id, criterion]));
+      const findings = evidence.hardCriteria.map((f) => {
+        const verificationReason = pendingVerificationReason(methods.get(f.id) ?? f, f);
+        const status = verificationReason ? "insufficient" : f.status;
+        return {
+          ...f,
+          status,
+          level: levels[status],
+          ...(verificationReason
+            ? { pendingReason: verificationReason }
+            : status === "insufficient"
+              ? { pendingReason: pendingExaFindingReason(f.statement, f) }
+              : {}),
+        };
+      });
       const summary = !active
         ? "Not checked - requirements have changed"
         : findings.length
@@ -656,6 +697,10 @@ export function recruitingAssessmentFields(assessment: PersonAssessment | undefi
     if ("avoid" in raw && raw.avoid && raw.level !== "opposite") return [];
     const place =
       "place" in raw && typeof raw.place === "string" ? ` (${raw.place.replaceAll("_", " ")})` : "";
+    const languageCheck =
+      "languageCheck" in raw
+        ? RecruitingLanguageEvidence.safeParse(raw.languageCheck).data
+        : undefined;
     return [
       {
         label: raw.statement.replace(/\s*\n\s*/g, " ") + place,
@@ -672,6 +717,7 @@ export function recruitingAssessmentFields(assessment: PersonAssessment | undefi
         ...("verificationIssue" in raw && typeof raw.verificationIssue === "string"
           ? { verificationIssue: raw.verificationIssue }
           : {}),
+        ...(languageCheck ? { languageCheck } : {}),
         evidence: "evidence" in raw && typeof raw.evidence === "string" ? raw.evidence : "",
         ...("sources" in raw && Array.isArray(raw.sources) ? { sources: raw.sources } : {}),
         ...("sourceUrls" in raw && Array.isArray(raw.sourceUrls)

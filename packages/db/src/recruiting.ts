@@ -1278,12 +1278,18 @@ export async function editRecruitingCriteria(
           ? []
           : [`Requirement: ${original.statement} → ${updated.statement}`];
       });
-      return criterion.priority === edit.priority && !changedAtoms.length
+      const verificationMethod =
+        edit.verificationMethod ?? (changedAtoms.length ? undefined : criterion.verificationMethod);
+      const methodChanged = verificationMethod !== criterion.verificationMethod;
+      return criterion.priority === edit.priority && !changedAtoms.length && !methodChanged
         ? []
         : [
             {
-              criterion: { ...criterion, priority: edit.priority, expression },
+              criterion: { ...criterion, priority: edit.priority, expression, verificationMethod },
               description: [
+                ...(edit.verificationMethod && methodChanged
+                  ? [`Verification method: ${edit.verificationMethod}`]
+                  : []),
                 ...(criterion.priority !== edit.priority
                   ? [
                       `Priority: ${criterion.priority === "hard" ? "Required" : "Preferred"} → ${edit.priority === "hard" ? "Required" : "Preferred"}`,
@@ -3705,6 +3711,13 @@ export async function saveRecruitingCandidatePeopleSearch(
           },
           /** People never returned before for this role. */
           profileFactsVersion: 1,
+          // The projection reads this immutable artifact. Record the eligible originals when it is queued.
+          languageCheckRows: Object.fromEntries(candidateRows.flatMap(({ rowIndex }) => {
+            const { row, assessment } = captured.rows[rowIndex]!;
+            if (typeof row._profile_text !== "string" || !row._profile_text.trim()) return [];
+            const ids = assessment?.hardCriteria.filter(f => f.verificationMethod === "spoken_language" && !f.languageCheck).map(f => f.id);
+            return ids?.length ? [[rowIndex, ids]] : [];
+          })),
           newPeople: candidateRows.filter((row) => !row.alreadyInPool).length,
           outputArtifact: { artifactId: artifact.id, sha256: artifact.hash },
           candidateRows: candidateRows.map((row) => {

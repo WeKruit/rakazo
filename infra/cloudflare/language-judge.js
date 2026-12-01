@@ -2,11 +2,11 @@
 // role's required language. The server posts six rows at a time and waits for every verdict, so
 // nothing streams:
 //   POST { requirement: string, rows: [{ id, name?, profile: string, candidate?: object }] }
-//   200  { verdicts: { [id]: { verdict: "shown" | "unclear" | "no sign", p?: number } } }
+//   200  { verdicts: { [id]: { verdict: string, evidence?: string, p?: number } } }
 // `profile` is the person's whole profile text; `candidate` is the search's row for them (title,
 // company, location...), which the judge sees only if added to `state`. Leave out a row you
-// cannot judge; that person stays unjudged. Any other status judges nobody in the batch, and if
-// nobody in a search is judged the server reads the profile text itself.
+// cannot judge. The search keeps the person pending while the projection retries missing
+// answers. Only a confirmed passage about the required proficiency supplies language evidence.
 // The caller's judge key arrives as its Bearer token and is passed on, so the Worker holds no
 // secret. Turn it on by saving the Worker's URL as the judge's languageUrl
 // (integrationSetup.saveJudge; the saved key is kept when none is given).

@@ -326,6 +326,7 @@ export async function startWorker(remoteConnectors?: RemoteConnectorDependencies
   const email = process.env.SMTP_URL
     ? new SmtpEmailProvider({ url: process.env.SMTP_URL, from: process.env.EMAIL_FROM ?? "" })
     : undefined;
+  const judge = new JudgeSettings(prisma, secrets);
   const executor = createRunExecutor({
     prisma,
     runtime,
@@ -370,7 +371,7 @@ export async function startWorker(remoteConnectors?: RemoteConnectorDependencies
     messaging: messaging ? createMessagingContextLoader(prisma) : undefined,
     web: createWebProvider(),
     embedder,
-    judge: new JudgeSettings(prisma, secrets),
+    judge,
     profileReader: createExaPageReader(),
     cloudAgent,
   });
@@ -385,6 +386,7 @@ export async function startWorker(remoteConnectors?: RemoteConnectorDependencies
     workerId: process.pid.toString(),
     runtime,
     secretStore: secrets,
+    judge,
     deploymentModelKey,
     deploymentModelConfigured,
     messaging,

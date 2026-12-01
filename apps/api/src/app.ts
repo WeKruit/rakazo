@@ -612,6 +612,7 @@ export async function createApp(
     workerId: "api",
     runtime,
     secretStore: secrets,
+    judge: judgeSettings,
     deploymentModelKey: env.deploymentModelKey,
     deploymentModelConfigured: env.deploymentModelConfigured,
     messaging,

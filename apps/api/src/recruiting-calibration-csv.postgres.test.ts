@@ -101,6 +101,7 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !process.env.DATABASE_URL)(
           {
             id: "portfolio",
             priority: "hard",
+            verificationMethod: "profile",
             expression: { kind: "atom", id: "portfolio-atom", statement },
             sourceRefs: [source],
             definitionQuestions: [],

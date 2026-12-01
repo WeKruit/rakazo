@@ -1,3 +1,4 @@
+import type { ArtifactStore } from "@rakazo/adapter-kit";
 import type {
   Actor,
   RecruitingProfileEducation,
@@ -5,21 +6,33 @@ import type {
   RecruitingProfilesToolInput,
   RecruitingSavedProfile,
 } from "@rakazo/contracts";
-import { ExaCompletedPeopleRun, RecruitingSavedProfileSchema } from "@rakazo/contracts";
+import {
+  ExaCompletedPeopleRun,
+  ExaGrounding,
+  RecruitingSavedProfileSchema,
+} from "@rakazo/contracts";
 import { recruitingLinkedinPersonKey } from "@rakazo/core";
 import { mcpObject } from "@rakazo/core/node/approval-effect-key";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   appendEventInTransaction,
+  continueChangedRoleDiscovery,
   listRecruitingRolePoolRuns,
   listRecruitingSavedProfiles,
   listRunToolResults,
+  outstandingDiscoveryPlaces,
+  roleRequestFacts,
   saveRecruitingSavedProfile,
   saveRecruitingSavedProfiles,
   withTransactionRetry,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { inlineProfilePhotos, linkedinPhotoUrl } from "./profile-photo.js";
+import {
+  checkPageLanguages,
+  type LanguageService,
+  savePageLanguages,
+} from "./recruiting-language-evidence.js";
 
 /** Calls read per page when looking for a person's lookup, and how far back a save looks. */
 const LOOKUP_PAGE = 20;
@@ -600,21 +613,42 @@ function listingRows(result: unknown, toolName?: string): Record_[] {
     const completed = ExaCompletedPeopleRun.safeParse(body);
     if (!completed.success || (isRecord(result) && result.isError === true)) return [];
     // An Agent Run can mention people in progress text and citations as well as its final list.
-    return completed.data.output.structured.people
-      .filter((item): item is Record_ => isRecord(item) && Boolean(text(item.name)))
-      .map((item) => ({
-        ...item,
-        full_name: text(item.name),
-        linkedin_url: text(item.linkedin_url),
-        job_title: text(item.current_role ?? item.current_title),
-        company_name: typeof item.current_company === "string" ? item.current_company : null,
-        location: typeof item.location === "string" ? item.location : null,
-        snippet: typeof item.evidence === "string" ? snippetOf(item.evidence) : undefined,
-        why_recommended: text(item.fit_reasons),
-        ...(Array.isArray(item.education) && item.education.some(isRecord)
-          ? {}
-          : { education: educationText(item.education) }),
-      }));
+    const profileSources = new Map<string, Set<string | null>>();
+    for (const entry of completed.data.output.grounding ?? []) {
+      const source = ExaGrounding.safeParse(entry).data;
+      if (!source?.field.endsWith(".source_profile_text")) continue;
+      const identities = profileSources.get(source.field) ?? new Set();
+      for (const citation of source.citations) identities.add(linkedinPersonKey(citation.url));
+      profileSources.set(source.field, identities);
+    }
+    return completed.data.output.structured.people.flatMap((item, index) => {
+      if (!isRecord(item) || !text(item.name)) return [];
+      const identity = linkedinPersonKey(item.linkedin_url);
+      const sources = profileSources.get(`structured.people[${index}].source_profile_text`);
+      const fullText =
+        identity &&
+        sources?.size === 1 &&
+        sources.has(identity) &&
+        typeof item.source_profile_text === "string"
+          ? item.source_profile_text
+          : undefined;
+      return [
+        {
+          ...item,
+          _profile_text: fullText,
+          full_name: text(item.name),
+          linkedin_url: text(item.linkedin_url),
+          job_title: text(item.current_role ?? item.current_title),
+          company_name: typeof item.current_company === "string" ? item.current_company : null,
+          location: typeof item.location === "string" ? item.location : null,
+          snippet: typeof item.evidence === "string" ? snippetOf(item.evidence) : undefined,
+          why_recommended: text(item.fit_reasons),
+          ...(Array.isArray(item.education) && item.education.some(isRecord)
+            ? {}
+            : { education: educationText(item.education) }),
+        },
+      ];
+    });
   }
   return objects(result).flatMap((record) =>
     typeof record.text !== "string"
@@ -1008,7 +1042,12 @@ const complete = (profile: RecruitingSavedProfile | undefined) =>
 
 /** Durable, post-save projection only: candidate response paths never invoke this worker. */
 export async function projectRecruitingCandidateProfiles(
-  deps: { prisma: PrismaClient; events: Pick<ThreadEvents, "notify"> },
+  deps: {
+    prisma: PrismaClient;
+    events: Pick<ThreadEvents, "notify">;
+    artifacts?: ArtifactStore;
+    judge?: LanguageService;
+  },
   payload: { pageEffectId: string },
   fetchPhoto?: Parameters<typeof inlineProfilePhotos>[1],
 ) {
@@ -1079,9 +1118,9 @@ export async function projectRecruitingCandidateProfiles(
   const marker = await withTransactionRetry(() =>
     prisma.$transaction(async (tx) => {
       if (!(await authorized(tx))) return null;
-      const marker = await tx.externalEffect.upsert({
-        where: { idempotencyKey: key },
-        create: {
+      await tx.externalEffect.createMany({
+        skipDuplicates: true,
+        data: {
           spaceId,
           runId: run.id,
           kind: "recruiting_profile_projection",
@@ -1094,14 +1133,23 @@ export async function projectRecruitingCandidateProfiles(
             artifactHash: page.artifactHash,
           },
         },
-        update: {},
       });
+      const marker = await tx.externalEffect.findUniqueOrThrow({ where: { idempotencyKey: key } });
       if (marker.status === "completed") return null;
       await saveRecruitingSavedProfiles(tx, actor, run.id, entries);
       return marker;
     }),
   );
   if (!marker) return;
+  const scope = { roleId: page.roleId, userId, spaceId };
+  const language = await checkPageLanguages(deps, scope, {
+    markerId: marker.id,
+    artifactId: page.artifactId,
+    artifactHash: page.artifactHash,
+    runId: run.id,
+    occurrences: page.occurrences,
+  });
+  if (language.claimedElsewhere) return;
   const profiles = entries.length
     ? await prisma.recruitingSavedProfile.findMany({
         where: {
@@ -1141,12 +1189,25 @@ export async function projectRecruitingCandidateProfiles(
   const event = await withTransactionRetry(() =>
     prisma.$transaction(async (tx) => {
       if (!(await authorized(tx, true))) return null;
+      if (language.lease) {
+        const owned = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM external_effects
+          WHERE id=${marker.id} AND status='executing' AND result->>'languageLease'=${language.lease} FOR UPDATE`;
+        if (!owned.length) return null;
+      }
+      const planned = isRecord(page.effect.result) && page.effect.result.languageCheckRows;
+      const before =
+        isRecord(planned) && Object.keys(planned).length
+          ? (await roleRequestFacts(tx, scope, [scope.roleId], undefined, "discovery")).get(
+              scope.roleId,
+            )
+          : undefined;
+      await savePageLanguages(tx, scope, language.updates);
       if (copied.length)
         await tx.$executeRaw`UPDATE recruiting_saved_profiles p SET profile=jsonb_set(p.profile,'{profileImageUrl}',to_jsonb(copy.photo)),"updatedAt"=now() FROM jsonb_to_recordset(${JSON.stringify(copied)}::jsonb) AS copy("personKey" text,"sourceEffectId" text,"fetchedAt" text,source text,photo text) WHERE p."ownerUserId"=${userId} AND p."spaceId"=${spaceId} AND p."personKey"=copy."personKey" AND p."sourceEffectId"=copy."sourceEffectId" AND p."fetchedAt"=copy."fetchedAt"::timestamp AND p.profile->>'profileImageUrl'=copy.source`;
       await tx.externalEffect.update({
         where: { id: marker.id },
         data: {
-          status: "completed",
+          status: language.retry ? "executing" : "completed",
           result: {
             projected: entries.length,
             copied: copied.length,
@@ -1154,6 +1215,16 @@ export async function projectRecruitingCandidateProfiles(
           },
         },
       });
+      if (before?.calibrated && before.awaitingLanguageChecks && before.progress.requestId)
+        await continueChangedRoleDiscovery(
+          tx,
+          scope,
+          `language-check:${marker.id}:${language.lease ?? "complete"}`,
+          {
+            requestId: before.progress.requestId,
+            minimumShortage: Math.max(0, outstandingDiscoveryPlaces(before)) + 1,
+          },
+        );
       return appendEventInTransaction(tx, {
         spaceId,
         threadId: run.threadId,
@@ -1164,6 +1235,8 @@ export async function projectRecruitingCandidateProfiles(
     }),
   );
   if (event) await deps.events.notify(run.threadId, event.seq);
+  if (event && language.retry)
+    throw new Error("A candidate language check is awaiting its provider response.");
 }
 
 /**

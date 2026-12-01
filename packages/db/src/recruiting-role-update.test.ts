@@ -42,6 +42,28 @@ const current = {
 const intent = { basis: "direct" as const, quote: "Make Kafka required" };
 
 describe("partial recruiting role update", () => {
+  it("retains the saved verification method when the role is renamed or its notes change", () => {
+    const saved = {
+      ...current,
+      revision: {
+        ...current.revision,
+        criteria: current.revision.criteria.map((c) => ({
+          ...c,
+          verificationMethod: "profile" as const,
+        })),
+      },
+    };
+    const edited = mergeRecruitingRoleUpdate(saved, {
+      operation: "update",
+      roleId: "role",
+      expectedRevision: 3,
+      intent,
+      title: "Backend Lead",
+      preferences: ["Customer experience"],
+    });
+    expect(edited.criteria).toEqual(saved.revision.criteria);
+  });
+
   it("parses a changed-fields-only update", () => {
     expect(
       RecruitingRoleToolInputSchema.parse({

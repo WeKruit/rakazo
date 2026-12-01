@@ -1,12 +1,18 @@
 import { describe, expect, it } from "vitest";
 import { exaQualification } from "./recruiting-request-progress.js";
 
-const must = [{ id: "lang", statement: "Fluent in Japanese" }];
+const must = [
+  {
+    id: "cert",
+    statement: "Holds the required certification",
+    verificationMethod: "profile" as const,
+  },
+];
 const citation = "https://example.test/profile";
 const finding = {
   ...must[0],
   status: "confirmed",
-  evidence: "Japanese — native",
+  evidence: "Current certification on the public register",
   sourceUrls: [citation],
 };
 const evidence = {
@@ -17,6 +23,51 @@ const evidence = {
 };
 
 describe("Exa qualification for the current hard requirements", () => {
+  it("reuses historical evidence once the role identifies the check and keeps an unclassified claim pending", () => {
+    const [criterion] = must;
+    const { verificationMethod: _type, ...untyped } = criterion!;
+    const { verificationMethod: _recorded, ...oldFinding } = finding;
+    const oldEvidence = { ...evidence, hardCriteria: [oldFinding] };
+    expect(exaQualification(oldEvidence, [untyped]).state).toBe("pending");
+    expect(exaQualification(oldEvidence, must).state).toBe("verified");
+    expect(
+      exaQualification(
+        { ...evidence, hardCriteria: [{ ...oldFinding, verificationMethod: "profile" }] },
+        [untyped],
+      ).state,
+    ).toBe("verified");
+    expect(
+      exaQualification(
+        { ...evidence, hardCriteria: [{ ...oldFinding, verificationMethod: "spoken_language" }] },
+        [untyped],
+      ).state,
+    ).toBe("pending");
+  });
+  it("requires the specialist's evidence for a spoken-language requirement while retaining Exa's judgment", () => {
+    const language = [
+      {
+        id: "lang",
+        statement: "Fluent in Japanese",
+        verificationMethod: "spoken_language" as const,
+      },
+    ];
+    const native = { ...finding, ...language[0], evidence: "Japanese — native" };
+    expect(exaQualification({ ...evidence, hardCriteria: [native] }, language).state).toBe(
+      "pending",
+    );
+    const withCheck = (verdict: string, excerpt?: string) => ({
+      ...evidence,
+      hardCriteria: [{ ...native, languageCheck: { verdict, evidence: excerpt } }],
+    });
+    expect(exaQualification(withCheck("strong", "Japanese — native"), language).state).toBe(
+      "pending",
+    );
+    expect(exaQualification(withCheck("confirmed"), language).state).toBe("pending");
+    expect(exaQualification(withCheck("confirmed", "Japanese — native"), language).state).toBe(
+      "verified",
+    );
+  });
+
   it("accepts only the complete set of sourced, confirmed Exa findings", () => {
     expect(exaQualification(evidence, must).state).toBe("verified");
     for (const item of [
@@ -43,7 +94,7 @@ describe("Exa qualification for the current hard requirements", () => {
   it("attributes a missing assertion citation accurately, including historical receipts", () => {
     const held = { ...finding, status: "insufficient", sourceUrls: [] };
     expect(exaQualification({ ...evidence, hardCriteria: [held] }, must).reason).toBe(
-      "No source is linked to the requirement “Fluent in Japanese”.",
+      "No source is linked to the requirement “Holds the required certification”.",
     );
     expect(
       exaQualification(
@@ -55,7 +106,9 @@ describe("Exa qualification for the current hard requirements", () => {
         },
         must,
       ).reason,
-    ).toBe("Exa reported a match for “Fluent in Japanese”. No source is linked to that finding.");
+    ).toBe(
+      "Exa reported a match for “Holds the required certification”. No source is linked to that finding.",
+    );
   });
 
   it("distinguishes an explicit empty requirement set from missing Exa evidence", () => {

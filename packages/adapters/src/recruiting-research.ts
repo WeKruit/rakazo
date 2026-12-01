@@ -19,12 +19,11 @@ import { mcpObject } from "@rakazo/core/node/approval-effect-key";
 import type { McpServer, PrismaClient } from "@rakazo/db";
 import {
   accountSpend,
-  nativeMcpCreationReceipts,
-  nativeContactLookupReceipts,
-  type SavedContactLookups,
   IsolationError,
   listRunToolResults,
   lockRecruitingSearchBudget,
+  nativeContactLookupReceipts,
+  nativeMcpCreationReceipts,
   Prisma,
   readRecruitingSearchBudgets,
   reserveRecruitingDiscovery,
@@ -32,6 +31,7 @@ import {
   roleDiscoveryGate,
   roleHardRequirementsSnapshot,
   roleRequestProgress,
+  type SavedContactLookups,
   withTransactionRetry,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
@@ -45,12 +45,12 @@ import {
 } from "./recruiting-profiles.js";
 
 export { isRecruitingCandidateReportField, projectRecruitingCandidateReport } from "@rakazo/core";
+export { mcpObject } from "@rakazo/core/node/approval-effect-key";
 export {
   nativeContactLookupReceipts,
-  savedContactLookups,
   type SavedContactLookups,
+  savedContactLookups,
 } from "@rakazo/db";
-export { mcpObject } from "@rakazo/core/node/approval-effect-key";
 
 /** Schools on the public profile, so Results can show education without another lookup. */
 const EDUCATION_SCHEMA = {
@@ -101,9 +101,15 @@ export const AGENT_RUN_PEOPLE_SCHEMA = {
               "Give your judgment and explanation for each supplied hard requirement ID. Return [] for an empty set. Ground the whole person or the individual finding in your native citations.",
             items: {
               type: "object",
-              required: ["id", "status", "evidence"],
+              required: ["id", "status", "evidence", "verification_method"],
               properties: {
                 id: { type: "string" },
+                verification_method: {
+                  type: "string",
+                  enum: ["profile", "spoken_language"],
+                  description:
+                    "Classify the requirement itself. Spoken language means proficiency using a human language as required by the recruiter.",
+                },
                 source_urls: {
                   type: "array",
                   items: { type: "string", format: "uri" },
@@ -498,6 +504,15 @@ export async function prepareAgentRun(
   const { requestId, maxPeople } = admission;
   const { hardCriteria, revision } =
     "hardCriteria" in admission ? admission : await roleHardRequirementsSnapshot(prisma, scope);
+  const profileSource = hardCriteria.some((c) => c.verificationMethod !== "profile")
+    ? {
+        source_profile_text: {
+          type: ["string", "null"],
+          description:
+            "Only for an explicit spoken-language requirement, return this person's full public profile text verbatim with the exact personal profile URL as grounding for this field. Return null if you cannot read the full profile. Exclude your own assessment and biographies of other people.",
+        },
+      }
+    : {};
   prepared.query = `${args.query ?? ""}\nExplicit hard requirements for the individual judgments: ${JSON.stringify(hardCriteria)}`;
   if (targeted)
     prepared.query +=
@@ -548,11 +563,12 @@ export async function prepareAgentRun(
             maxItems: keys.length,
             items: {
               type: "object",
-              required: ["name", "linkedin_url", "hard_criteria"],
+              required: ["name", "linkedin_url", "hard_criteria", ...Object.keys(profileSource)],
               properties: {
                 name: properties.name,
                 linkedin_url: properties.linkedin_url,
                 hard_criteria: properties.hard_criteria,
+                ...profileSource,
               },
             },
           },
@@ -563,7 +579,23 @@ export async function prepareAgentRun(
   prepared.query += `\nRequested list size for this search: ${maxPeople} distinct people. Return the people supported by the evidence within the authorized budget.`;
   prepared.outputSchema = {
     ...AGENT_RUN_PEOPLE_SCHEMA,
-    properties: { people: { ...AGENT_RUN_PEOPLE_SCHEMA.properties.people, maxItems: maxPeople } },
+    properties: {
+      people: {
+        ...AGENT_RUN_PEOPLE_SCHEMA.properties.people,
+        maxItems: maxPeople,
+        items: {
+          ...AGENT_RUN_PEOPLE_SCHEMA.properties.people.items,
+          required: [
+            ...AGENT_RUN_PEOPLE_SCHEMA.properties.people.items.required,
+            ...Object.keys(profileSource),
+          ],
+          properties: {
+            ...AGENT_RUN_PEOPLE_SCHEMA.properties.people.items.properties,
+            ...profileSource,
+          },
+        },
+      },
+    },
   };
   const given = Array.isArray(input.exclusion) ? input.exclusion : [];
   const ready = exclusion.length

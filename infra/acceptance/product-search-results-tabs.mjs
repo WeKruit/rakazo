@@ -20,12 +20,20 @@ import {
   setRoleSearchTarget,
 } from "../../packages/db/src/recruiting-request-progress.ts";
 import { makeDeploymentOwner } from "../../packages/testkit/src/deployment-owner.ts";
+import { openCandidateMaterialProfile } from "./fixtures/candidate-material-profile-browser.mjs";
 import { openMailBrowserOrigin } from "./fixtures/mail-approval-browser.mjs";
+
+import {
+  languageRequirement,
+  languageTerminal,
+  observeSpokenLanguage,
+} from "./fixtures/spoken-language-results.mjs";
 
 const { chromium, expect } = createRequire(
   new URL("../../packages/testkit/package.json", import.meta.url),
 )("@playwright/test");
-// Run with a freshly migrated loopback database and a current apps/web build.
+// With NODE_ENV=test, a freshly migrated m7_browsertabs_<digits> DB on 127.0.0.1:54887 and the built web app:
+// node --import tsx infra/acceptance/product-search-results-tabs.mjs <evidence-dir> [--spoken-language | --partial-language]
 // Observe the production fetch stream from Chromium without replacing fetch or emitting events.
 async function observeAccountChanges(context, page, roleId, record) {
   const session = await context.newCDPSession(page);
@@ -64,6 +72,9 @@ assert.equal(dbUrl.port, "54887");
 assert.match(dbUrl.pathname, /^\/m7_browsertabs_\d+$/);
 assert.equal(process.env.NODE_ENV, "test");
 const directory = process.argv[2];
+const partialLanguage = process.argv.includes("--partial-language");
+const language = partialLanguage || process.argv.includes("--spoken-language");
+const target = language ? 2 : 1;
 assert.ok(directory);
 await mkdir(directory, { recursive: true });
 const edge = await openMailBrowserOrigin(directory);
@@ -121,11 +132,15 @@ try {
   const { prisma, jobs } = app;
   const { threadId } = group;
   const actor = { userId: me.userId, spaceId: me.spaceId };
-  const statement = "At least seven years of production systems experience";
+  const statement = language
+    ? languageRequirement
+    : "At least seven years of production systems experience";
   const source = await createThreadMessage(prisma, {
     threadId,
     role: "user",
-    blocks: [{ kind: "text", text: `Find one person. ${statement}` }],
+    blocks: [
+      { kind: "text", text: `${language ? "Find two people." : "Find one person."} ${statement}` },
+    ],
   });
   const ref = {
     id: "original",
@@ -144,16 +159,17 @@ try {
     definitionQuestions: [],
     criteria: [
       {
-        id: "experience",
+        id: language ? "language" : "experience",
+        ...(language ? { verificationMethod: "spoken_language" } : {}),
         priority: "hard",
-        expression: { kind: "atom", id: "experience", statement },
+        expression: { kind: "atom", id: language ? "language" : "experience", statement },
         sourceRefs: [ref],
         definitionQuestions: [],
       },
     ],
   });
   const scope = { ...actor, roleId: role.id, threadId, botId: group.members[0].botId };
-  await prisma.$transaction((tx) => setRoleSearchTarget(tx, scope, source, { asked: 1 }));
+  await prisma.$transaction((tx) => setRoleSearchTarget(tx, scope, source, { asked: target }));
   const run = await prisma.run.create({
     data: {
       ...actor,
@@ -203,38 +219,53 @@ try {
   );
   assert.equal(binding.roleId, role.id);
   assert.equal(binding.requestId, source.id);
+  if (language) {
+    assert.equal(binding.hardCriteria[0].verificationMethod, "spoken_language");
+    const row = prepared.outputSchema.properties.people.items;
+    assert.ok(row.required.includes("source_profile_text"));
+    assert.ok(row.properties.source_profile_text);
+    evidence.languageSearchSchema = {
+      boundRole: binding.roleId,
+      boundRequest: binding.requestId,
+      requiredFullSourceText: true,
+    };
+  }
   const name = "Morgan Synthetic";
-  const terminal = {
-    id: providerId,
-    status: "completed",
-    costDollars: { total: 0 },
-    output: {
-      structured: {
-        people: [
-          {
-            name,
-            linkedin_url: "https://www.linkedin.com/in/m7-synthetic",
-            match_tier: "Strong",
-            match_score: 95,
-            fit_reasons: "Eight documented years.",
-            hard_criteria: [
+  const terminal = language
+    ? languageTerminal(providerId)
+    : {
+        id: providerId,
+        status: "completed",
+        costDollars: { total: 0 },
+        output: {
+          structured: {
+            people: [
               {
-                id: "experience",
-                status: "confirmed",
-                evidence: "The supplied profile records eight years of production systems work.",
+                name,
+                linkedin_url: "https://www.linkedin.com/in/m7-synthetic",
+                match_tier: "Strong",
+                match_score: 95,
+                fit_reasons: "Eight documented years.",
+                hard_criteria: [
+                  {
+                    id: "experience",
+                    verification_method: "profile",
+                    status: "confirmed",
+                    evidence:
+                      "The supplied profile records eight years of production systems work.",
+                  },
+                ],
               },
             ],
           },
-        ],
-      },
-      grounding: [
-        {
-          field: "structured.people[0]",
-          citations: [{ url: "https://example.test/synthetic-evidence" }],
+          grounding: [
+            {
+              field: "structured.people[0]",
+              citations: [{ url: "https://example.test/synthetic-evidence" }],
+            },
+          ],
         },
-      ],
-    },
-  };
+      };
   const transport = async (url, init) => {
     const method = init?.method ?? "GET";
     evidence.attempts.push(method);
@@ -287,7 +318,7 @@ try {
     await page.goto(`${origin}/app/g/${group.id}?view=results`);
     const main = page.getByRole("main");
     await expect(main.getByText("No candidates yet", { exact: true })).toBeVisible();
-    await expect(main.locator("p").filter({ hasText: "0 / 1 verified" })).toBeVisible();
+    await expect(main.locator("p").filter({ hasText: `0 / ${target} verified` })).toBeVisible();
     await expect.poll(() => state.stream).toBe(1);
     await expect.poll(() => state.observing).toBe(true);
     assert.ok(state.candidateReads > 0);
@@ -302,52 +333,98 @@ try {
     (await roleRequestFacts(prisma, actor, [role.id])).get(role.id)?.progress;
   evidence.before = await facts();
   const artifacts = createArtifactStore(directory);
-  await waitForRecruitingAgentRun(
-    {
+  const events = createThreadEvents(prisma, undefined, { jobs });
+  const collect = () =>
+    waitForRecruitingAgentRun(
+      {
+        prisma,
+        jobs,
+        events,
+        artifacts,
+        readRun: (runId) => provider({ runId }),
+      },
+      { threadId, botId: scope.botId, agentRunId: providerId },
+    );
+  await collect();
+  if (language) {
+    evidence.language = await observeSpokenLanguage({
+      partial: partialLanguage,
       prisma,
       jobs,
-      events: createThreadEvents(prisma, undefined, { jobs }),
+      events,
       artifacts,
-      readRun: (runId) => provider({ runId }),
-    },
-    { threadId, botId: scope.botId, agentRunId: providerId },
-  );
-  evidence.after = await facts();
-  assert.equal(evidence.after.remaining, 0);
-  assert.equal(evidence.after.counted, 0);
-  assert.equal(evidence.after.verifiedAwaitingPresentation, 1);
-  const occ = await prisma.recruitingCandidateOccurrence.findFirstOrThrow({
-    where: { roleId: role.id },
-  });
-  evidence.sameTerminal =
-    (await prisma.externalEffect.findUniqueOrThrow({ where: { id: effect.id } })).result
-      .recruitingTerminalEffectId === occ.profileSourceEffectId;
-  assert.equal(evidence.sameTerminal, true);
-  assert.equal(await prisma.recruitingCandidateOccurrence.count({ where: { roleId: role.id } }), 1);
-  assert.equal(await prisma.recruitingCalibrationRound.count({ where: { roleId: role.id } }), 0);
-  await Promise.all(
-    pages.map(async (page, index) => {
-      const state = evidence.pages[index];
-      const main = page.getByRole("main");
-      const candidate = main.getByRole("button", { name, exact: true });
-      await expect(candidate).toBeVisible({ timeout: 15_000 });
-      await expect(candidate).toHaveCount(1);
-      await expect(main.getByText("Verified", { exact: true })).toBeVisible();
-      await expect(main.locator("p").filter({ hasText: "1 / 1 verified" })).toBeVisible();
-      await expect.poll(() => state.roleChangeFrames).toBeGreaterThan(state.initialRoleChanges);
-      assert.ok(state.candidateReads > state.initialReads);
-      assert.equal(state.stream, 1);
-      state.navigationCount = await page.evaluate(
-        () => performance.getEntriesByType("navigation").length,
-      );
-      assert.equal(state.navigationCount, 1);
-      await page.screenshot({ path: join(directory, `after-${state.width}.png`) });
-    }),
-  );
-  assert.deepEqual(evidence.attempts, ["POST", "GET"]);
+      dbUrl,
+      scope,
+      source,
+      providerId,
+      pages,
+      observations: evidence.pages,
+      directory,
+      facts,
+      collect,
+      attempts: evidence.attempts,
+    });
+    evidence.after = await facts();
+  } else {
+    evidence.after = await facts();
+    assert.equal(evidence.after.remaining, 0);
+    assert.equal(evidence.after.counted, 0);
+    assert.equal(evidence.after.verifiedAwaitingPresentation, 1);
+    const occ = await prisma.recruitingCandidateOccurrence.findFirstOrThrow({
+      where: { roleId: role.id },
+    });
+    evidence.sameTerminal =
+      (await prisma.externalEffect.findUniqueOrThrow({ where: { id: effect.id } })).result
+        .recruitingTerminalEffectId === occ.profileSourceEffectId;
+    assert.equal(evidence.sameTerminal, true);
+    assert.equal(
+      await prisma.recruitingCandidateOccurrence.count({ where: { roleId: role.id } }),
+      1,
+    );
+    assert.equal(await prisma.recruitingCalibrationRound.count({ where: { roleId: role.id } }), 0);
+    await Promise.all(
+      pages.map(async (page, index) => {
+        const state = evidence.pages[index];
+        const main = page.getByRole("main");
+        const candidate = main.getByRole("button", { name, exact: true });
+        await expect(candidate).toBeVisible({ timeout: 15_000 });
+        await expect(candidate).toHaveCount(1);
+        await expect(main.getByText("Verified", { exact: true })).toBeVisible();
+        await expect(main.locator("p").filter({ hasText: "1 / 1 verified" })).toBeVisible();
+        await expect.poll(() => state.roleChangeFrames).toBeGreaterThan(state.initialRoleChanges);
+        assert.ok(state.candidateReads > state.initialReads);
+        assert.equal(state.stream, 1);
+        state.navigationCount = await page.evaluate(
+          () => performance.getEntriesByType("navigation").length,
+        );
+        assert.equal(state.navigationCount, 1);
+        await page.screenshot({ path: join(directory, `after-${state.width}.png`) });
+      }),
+    );
+    const person = terminal.output.structured.people[0];
+    const drawer = await openCandidateMaterialProfile(pages[0], person.name);
+    await expect(drawer.getByText("Verified", { exact: true })).toBeVisible();
+    await expect(drawer.getByText(person.fit_reasons, { exact: true }).first()).toBeVisible();
+    await expect(drawer).toContainText(String(person.match_score));
+    const identityUrls = await drawer
+      .getByRole("link")
+      .evaluateAll((links) => links.map((link) => link.href));
+    const identityUrl = identityUrls.find((href) => href === person.linkedin_url);
+    assert.equal(identityUrl, person.linkedin_url);
+    evidence.drawer = {
+      identityUrl,
+      score: person.match_score,
+      reason: person.fit_reasons,
+      qualification: "verified",
+    };
+    await pages[0].screenshot({ path: join(directory, "drawer-profile.png") });
+    assert.deepEqual(evidence.attempts, ["POST", "GET"]);
+  }
   evidence.passed = true;
   console.log(
-    "Both original tabs show the single verified person, without a published list or reload.",
+    language
+      ? "Both original pages received the scoped spoken-language result. Each namesake kept the original Exa grade."
+      : "Both original tabs show the single verified person, without a published list or reload.",
   );
 } finally {
   await writeFile(join(directory, "two-tab-evidence.json"), JSON.stringify(evidence, null, 2), {

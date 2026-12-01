@@ -175,7 +175,9 @@ export function AssessmentCard({
               row.label ??
               (row.criterionId ? t`Criterion name unavailable` : null);
             const verdict = row.brief?.verdict ?? null;
-            const hasDetail = Boolean(row.text || row.sourceUrls.length);
+            const hasDetail = Boolean(
+              row.text || row.pendingReason || row.languageEvidence || row.sourceUrls.length,
+            );
             const expanded = hasDetail && open.has(row.key);
             return (
               <li key={row.key}>
@@ -205,7 +207,8 @@ export function AssessmentCard({
                   <span
                     className={`min-w-0 flex-1 text-muted-foreground ${expanded ? "" : "truncate"}`}
                   >
-                    {verdict ??
+                    {(expanded ? undefined : row.pendingReason) ??
+                      verdict ??
                       (expanded
                         ? null
                         : row.text ||
@@ -221,6 +224,9 @@ export function AssessmentCard({
                 </button>
                 {expanded ? (
                   <div className="space-y-0.5 pb-2 ps-6">
+                    {row.pendingReason ? (
+                      <p className="text-muted-foreground">{row.pendingReason}</p>
+                    ) : null}
                     {row.text ? (
                       <p className="break-words whitespace-pre-wrap text-muted-foreground">
                         <HighlightText
@@ -228,6 +234,16 @@ export function AssessmentCard({
                           terms={[...keywords, ...(row.label ? [row.label] : [])]}
                         />
                       </p>
+                    ) : null}
+                    {row.languageEvidence ? (
+                      <div>
+                        <span className="text-xs text-muted-foreground">
+                          <Trans>Language evidence</Trans>
+                        </span>
+                        <blockquote className="border-s-2 ps-2 whitespace-pre-wrap">
+                          {row.languageEvidence}
+                        </blockquote>
+                      </div>
                     ) : null}
                     <SourceLinks urls={row.sourceUrls} sources={row.sources} />
                   </div>

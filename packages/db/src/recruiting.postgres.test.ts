@@ -2700,6 +2700,7 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
         {
           criterionId: "compensation",
           priority: "preferred" as const,
+          verificationMethod: "profile" as const,
           atoms: [{ atomId: "salary", statement: "GBP 100,000 to 120,000" }],
         },
       ],
@@ -2764,6 +2765,24 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
     ).toEqual(saved);
     expect(await prisma.message.count({ where: { threadId: f.thread.id } })).toBe(before + 1);
     expect(await recruiting.eventsAfter(prisma, f.thread.id, cursor)).toHaveLength(1);
+    expect(saved.revision.criteria[0]?.verificationMethod).toBe("profile");
+    const rewritten = await recruiting.editRecruitingCriteria(prisma, actor, {
+      ...input,
+      expectedRevision: saved.role.revision,
+      criteria: [
+        {
+          criterionId: "compensation",
+          priority: "hard",
+          atoms: [{ atomId: "salary", statement: "Can negotiate compensation in Spanish" }],
+        },
+      ],
+    });
+    const reread = await recruiting.getRecruitingWorkspace(prisma, actor, {
+      threadId: f.thread.id,
+    });
+    expect(reread?.revision.id).toBe(rewritten.revision.id);
+    expect(reread?.revision.criteria[0]).not.toHaveProperty("verificationMethod");
+    expect(saved.revision.criteria[0]?.verificationMethod).toBe("profile");
   });
 
   // R5 (E30): the page goes back to the previous requirements; grades stay as they were.

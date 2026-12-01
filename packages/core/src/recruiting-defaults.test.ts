@@ -1,5 +1,6 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { parseSkillMd } from "./agent-skill.js";
 import {
   creditEstimateNote,
   literalEmailReady,
@@ -16,6 +17,26 @@ import {
 import { namesSupplier } from "./vendor-names.js";
 
 describe("maintained recruiting defaults", () => {
+  it("delivers the same ten approved skills in the distributable harness plugin", () => {
+    const directory = new URL(
+      "../../../docs/wekruit/handoff-2026-11-30/bakeoff/bundle/plugin/skills/",
+      import.meta.url,
+    );
+    const packed = readdirSync(directory, { withFileTypes: true })
+      .filter((file) => file.isDirectory())
+      .map((file) => {
+        const skill = parseSkillMd(
+          readFileSync(new URL(file.name + "/SKILL.md", directory), "utf8"),
+        );
+        if ("error" in skill) throw new Error(skill.error);
+        expect(skill.name).toBe(file.name);
+        return [skill.description, skill.body.trimEnd()];
+      });
+    expect(packed).toHaveLength(RECRUITING_DEFAULT_SKILLS.length);
+    expect(packed).toEqual(
+      expect.arrayContaining(RECRUITING_DEFAULT_SKILLS.map((s) => [s.description, s.body])),
+    );
+  });
   it("ships the approved English sections in the identity, catalog and on-demand body slots", () => {
     const approved = readFileSync(
       new URL(

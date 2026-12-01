@@ -141,16 +141,18 @@ export const RecruitingCriterionExpressionSchema: z.ZodType<RecruitingCriterionE
     ]),
 );
 
+const VerificationMethod = z
+  .enum(["profile", "spoken_language"])
+  .optional()
+  .describe(
+    "Classify a new requirement by its meaning. Use spoken_language when meeting it requires human language proficiency, including any stated level. Use profile for other requirements.",
+  );
+
 export const RecruitingCriterionSchema = z
   .strictObject({
     id: RecruitingId,
     priority: z.enum(["hard", "preferred"]),
-    verificationMethod: z
-      .enum(["profile", "spoken_language"])
-      .optional()
-      .describe(
-        "Classify a new requirement by its meaning. Use spoken_language when meeting it requires human language proficiency, including any stated level. Use profile for other requirements.",
-      ),
+    verificationMethod: VerificationMethod,
     expression: RecruitingCriterionExpressionSchema,
     sourceRefs: z.array(RecruitingSourceRefSchema).min(1).readonly(),
     definitionQuestions: Questions,
@@ -278,6 +280,7 @@ export const EditRecruitingCriteriaInput = z
         z.strictObject({
           criterionId: RecruitingId,
           priority: z.enum(["hard", "preferred"]),
+          verificationMethod: VerificationMethod,
           atoms: z
             .array(
               z.union([
@@ -748,6 +751,7 @@ const RecruitingAgentCriterionSchema = z.union([
     id: RecruitingId,
     priority: z.enum(["hard", "preferred"]),
     statement: Text,
+    verificationMethod: VerificationMethod,
     employmentRule: RecruitingEmploymentRuleSchema.optional(),
   }),
   RecruitingCriterionSchema.unwrap().extend({

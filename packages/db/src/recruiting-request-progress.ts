@@ -1,4 +1,4 @@
-import type { Actor, RecruitingCandidateQualification } from "@rakazo/contracts";
+import type { Actor, ExaRunBinding, RecruitingCandidateQualification } from "@rakazo/contracts";
 import {
   MIN_SEARCH_RUN_USD,
   RECRUITING_CALIBRATION_ROUND_SIZE,
@@ -10,6 +10,7 @@ import { originalRecruiterMessageId } from "./messages.js";
 import {
   historicalExaEvidence,
   pendingExaFindingReason,
+  pendingVerificationReason,
   savedHardCriteria,
 } from "./recruiting-assessments.js";
 import { readRecruitingSearchBudgets } from "./recruiting-request-budget.js";
@@ -31,7 +32,7 @@ import { accountSpend } from "./usage.js";
 type ReadDb = Pick<PrismaClient, "$queryRaw">;
 type Owner = Pick<Actor, "userId" | "spaceId">;
 type Scope = Owner & { roleId: string };
-type Criterion = { id: string; statement: string };
+type Criterion = ExaRunBinding["hardCriteria"][number];
 const record = (value: unknown): Record<string, unknown> | undefined =>
   value && typeof value === "object" && !Array.isArray(value)
     ? (value as Record<string, unknown>)
@@ -47,6 +48,27 @@ export type CandidateQualification = RecruitingCandidateQualification;
 export function exaQualification(
   raw: unknown,
   criteria: readonly Criterion[],
+): CandidateQualification {
+  return evaluateExaRequirements(raw, criteria);
+}
+
+/** Admission may wait for already running checks without crediting these people to the target. */
+function awaitsOnlyLanguageChecks(
+  raw: unknown,
+  criteria: readonly Criterion[],
+  outstanding: ReadonlySet<string>,
+) {
+  return (
+    outstanding.size > 0 &&
+    exaQualification(raw, criteria).state === "pending" &&
+    evaluateExaRequirements(raw, criteria, outstanding).state === "verified"
+  );
+}
+
+function evaluateExaRequirements(
+  raw: unknown,
+  criteria: readonly Criterion[],
+  inFlight?: ReadonlySet<string>,
 ): CandidateQualification {
   const evidence = record(raw);
   if (
@@ -68,6 +90,7 @@ export function exaQualification(
     const finding = matches.length === 1 ? matches[0] : undefined;
     if (
       finding?.status === "contradicted" &&
+      !pendingVerificationReason(criterion, finding) &&
       nonempty(finding.evidence) &&
       sourced(finding.sourceUrls)
     )
@@ -78,6 +101,13 @@ export function exaQualification(
       (f) => f?.id === criterion.id && f.statement === criterion.statement,
     );
     const finding = matches.length === 1 ? matches[0] : undefined;
+    const pendingReason = pendingVerificationReason(criterion, finding);
+    const waitingForProfile =
+      inFlight?.has(criterion.id) &&
+      !finding?.languageCheck &&
+      (criterion.verificationMethod === "spoken_language" ||
+        finding?.verificationMethod === "spoken_language");
+    if (pendingReason && !waitingForProfile) return { state: "pending", reason: pendingReason };
     if (
       finding?.status !== "confirmed" ||
       !nonempty(finding.evidence) ||
@@ -109,6 +139,7 @@ export type RoleRequestFacts = {
   candidates: Map<string, CandidateQualification>;
   verifiedPresentedSince: number;
   readyToShow: number;
+  awaitingLanguageChecks: number;
   unclaimed: string[];
   qualifiedAwaiting: Set<string>;
   usedByAnotherRequest: Set<string>;
@@ -128,6 +159,7 @@ function emptyFacts(): RoleRequestFacts {
     candidates: new Map(),
     verifiedPresentedSince: 0,
     readyToShow: 0,
+    awaitingLanguageChecks: 0,
     unclaimed: [],
     qualifiedAwaiting: new Set(),
     usedByAnotherRequest: new Set(),
@@ -151,7 +183,7 @@ function hardRevision(roleId: Prisma.Sql, current: Prisma.Sql) {
       SELECT revision, signature, lag(signature) OVER (ORDER BY revision) AS previous
       FROM (
         SELECT v.revision, coalesce((
-          SELECT jsonb_agg(jsonb_build_array(item->'id',item->'expression') ORDER BY item->>'id')
+          SELECT jsonb_agg(jsonb_build_array(item->'id',item->'expression',coalesce(item->>'verificationMethod','profile')) ORDER BY item->>'id')
           FROM jsonb_array_elements(v.criteria) item WHERE item->>'priority'='hard'
         ),'[]'::jsonb) AS signature
         FROM recruiting_role_revisions v WHERE v."roleId"=${roleId} AND v.revision<=${current}
@@ -222,6 +254,7 @@ export async function roleRequestFacts(
     verdict: unknown;
     consideration: unknown;
     exaEvidence: unknown;
+    pendingLanguageCriteria: string[] | null;
   };
   const historical = await historicalRequestOwners(db, actor, roleIds);
   const rows = await db.$queryRaw<
@@ -274,6 +307,19 @@ export async function roleRequestFacts(
       SELECT DISTINCT a."roleId",o."candidateKey",a.receipt FROM observed a JOIN recruiting_candidate_occurrences o
         ON o."profileSourceEffectId"=a.receipt AND o."roleId"=a."roleId"
       WHERE NOT EXISTS (SELECT 1 FROM shown s WHERE s."roleId"=o."roleId" AND s.key=o."candidateKey")
+    ), queued_languages AS (
+      SELECT DISTINCT ON (r.id,a."candidateKey") r.id AS "roleId",a."candidateKey",
+        saving.result->'languageCheckRows'->(o."rowIndex"::text) AS criteria
+      FROM roles r JOIN requests q ON q."roleId"=r.id
+      JOIN recruiting_assessments a ON a."roleId"=r.id AND a."requirementsRevision"=r.revision
+        AND a."exaEvidence"->>'requestId'=q."sourceMessageId"
+      JOIN recruiting_candidate_occurrences o ON o."roleId"=a."roleId" AND o."candidateKey"=a."candidateKey"
+        AND o."profileSourceEffectId"=a."exaEvidence"->>'sourceEffectId'
+      JOIN recruiting_candidate_pages p ON p."effectId"=o."pageId"
+      JOIN external_effects saving ON saving.id=p."effectId" AND saving.kind='recruiting_research' AND saving.status='completed'
+      WHERE (saving.result->'languageCheckRows') ? (o."rowIndex"::text)
+        AND NOT EXISTS (SELECT 1 FROM external_effects done WHERE done."idempotencyKey"=
+          concat('recruiting-profile-project:',p."effectId",':',p."artifactHash") AND done.status='completed')
     ), delivery AS (
       SELECT DISTINCT ON (a."roleId") a."roleId",CASE WHEN (w.status IN ('failed','completed') AND (w.blocked OR w."stopKind" IS NOT NULL))
         OR (w.id IS NULL AND ${priorModelBlockSql(Prisma.sql`a."threadId"`, Prisma.sql`a."botId"`, Prisma.sql`a."createdAt"`)})
@@ -285,6 +331,8 @@ export async function roleRequestFacts(
       SELECT s.* FROM shown s LEFT JOIN requests q ON q."roleId"=s."roleId"
       WHERE s.first_round>q."afterRound" ${Array.isArray(unshown) && unshown.length ? Prisma.sql`OR s.key IN (${Prisma.join(unshown)})` : Prisma.empty}
       UNION SELECT a."roleId",a."candidateKey",NULL,NULL FROM awaiting a
+      UNION SELECT l."roleId",l."candidateKey",NULL,NULL FROM queued_languages l
+        WHERE NOT EXISTS (SELECT 1 FROM shown s WHERE s."roleId"=l."roleId" AND s.key=l."candidateKey")
       UNION SELECT own."roleId",own."candidateKey",NULL,NULL FROM owners own
         JOIN requests q ON q."roleId"=own."roleId" AND q."sourceMessageId"=own."requestId"
         WHERE NOT EXISTS(SELECT 1 FROM shown s WHERE s."roleId"=own."roleId" AND s.key=own."candidateKey")
@@ -330,7 +378,8 @@ export async function roleRequestFacts(
       (own."requestId"=q."sourceMessageId" AND s.first_shown IS NULL) AS "awaitingPresentation",
       (own."requestId"<>q."sourceMessageId") AS "priorOwner",
       s.key AS "candidateKey", s.first_shown AS "firstShownAt", s.first_round>q."afterRound" AS "inRequest",
-      r.revision AS "requirementsRevision", c.verdict,c.consideration,a."exaEvidence"
+      r.revision AS "requirementsRevision", c.verdict,c.consideration,a."exaEvidence",
+      language.criteria AS "pendingLanguageCriteria"
     FROM roles r LEFT JOIN requests q ON q."roleId"=r.id
     LEFT JOIN external_effects active ON active."idempotencyKey"=q."activeSearchKey"
     LEFT JOIN LATERAL (SELECT c.*, ${calibrationRoundRejected(Prisma.sql`c."effectId"`)} AS rejected
@@ -338,6 +387,7 @@ export async function roleRequestFacts(
     LEFT JOIN delivery d ON d."roleId"=r.id
     LEFT JOIN limited l ON l.id=r.id
     LEFT JOIN people s ON s."roleId"=r.id
+    LEFT JOIN queued_languages language ON language."roleId"=r.id AND language."candidateKey"=s.key
     LEFT JOIN owners own ON own."roleId"=r.id AND own."candidateKey"=s.key
     LEFT JOIN recruiting_candidates c ON c."roleId"=r.id AND c."candidateKey"=s.key
     LEFT JOIN recruiting_assessments a ON a."roleId"=r.id AND a."candidateKey"=s.key AND a."requirementsRevision"=r.revision
@@ -390,14 +440,25 @@ export async function roleRequestFacts(
       role.usedByAnotherRequest.add(row.candidateKey);
       continue;
     }
+    const evidence = replayed.has(row.exaEvidence)
+      ? replayed.get(row.exaEvidence)
+      : row.exaEvidence;
+    const hardCriteria = criteria.get(row.roleId)!;
     const qualification = currentCandidateQualification(
       row.consideration,
       actor,
       record(row.verdict)?.fit,
-      replayed.has(row.exaEvidence) ? replayed.get(row.exaEvidence) : row.exaEvidence,
-      criteria.get(row.roleId)!,
+      evidence,
+      hardCriteria,
     );
     role.candidates.set(row.candidateKey, qualification);
+    if (
+      qualification.state === "pending" &&
+      row.pendingLanguageCriteria?.length &&
+      (!row.firstShownAt || row.inRequest) &&
+      awaitsOnlyLanguageChecks(evidence, hardCriteria, new Set(row.pendingLanguageCriteria))
+    )
+      role.awaitingLanguageChecks++;
     if (!row.firstShownAt && qualification.state !== "ineligible") role.availableForCalibration++;
     if (!row.firstShownAt && qualification.state === "verified") role.readyToShow++;
     if (!row.firstShownAt && !row.awaitingPresentation && qualification.state === "verified")
@@ -421,14 +482,16 @@ export async function roleRequestFacts(
   }
   const budgets = await readRecruitingSearchBudgets(db, actor, roleIds);
   for (const [roleId, budget] of budgets) {
-    const progress = facts.get(roleId)?.progress;
-    if (!progress || progress.requestId !== budget.requestId) continue;
+    const role = facts.get(roleId);
+    if (!role || role.progress.requestId !== budget.requestId) continue;
+    const progress = role.progress;
     const { requestId: _request, ...visible } = budget;
     progress.searchBudget = visible;
     if (
       progress.remaining &&
-      !facts.get(roleId)?.searching &&
-      !facts.get(roleId)?.awaitingCalibration &&
+      !role.searching &&
+      !role.awaitingCalibration &&
+      !(role.calibrated && outstandingDiscoveryPlaces(role) <= 0) &&
       !progress.unconfirmedSearch &&
       !progress.limit &&
       !progress.stopped &&
@@ -503,6 +566,12 @@ export class RecruitingSearchProviderRefusal extends Error {
   }
 }
 
+/** Paid discovery only covers places that current saved people and their queued checks cannot fill. */
+export function outstandingDiscoveryPlaces(facts: RoleRequestFacts) {
+  const ready = facts.readyToShow - (facts.progress.verifiedAwaitingPresentation ?? 0);
+  return (facts.progress.remaining ?? 0) - ready - facts.awaitingLanguageChecks;
+}
+
 export async function roleDiscoveryGate(db: ReadDb & Pick<PrismaClient, "user">, scope: Scope) {
   const facts = (await roleRequestFacts(db, scope, [scope.roleId], undefined, "discovery")).get(
     scope.roleId,
@@ -554,8 +623,12 @@ export async function roleDiscoveryGate(db: ReadDb & Pick<PrismaClient, "user">,
       `Results already contains enough additional verified people for this request. Use the saved people before starting another paid search.`,
     );
   const maxPeople = facts.calibrated
-    ? remaining - otherSaved
+    ? outstandingDiscoveryPlaces(facts)
     : RECRUITING_CALIBRATION_ROUND_SIZE - facts.availableForCalibration;
+  if (maxPeople <= 0)
+    throw new Error(
+      "Saved people have pending language checks that cover the current shortage. Wait for their results before paying for another search.",
+    );
   return { requestId, target, counted, remaining, stopped, maxPeople };
 }
 
@@ -567,14 +640,18 @@ export async function continueRoleDiscovery(
   cause: string,
   expectedRequestId?: string,
   resumeUnsubmitted = false,
+  minimumShortage = 1,
 ) {
   await assignQualifiedRequestPeople(tx, key, "discovery", expectedRequestId);
-  const facts = (await roleRequestFacts(tx, key, [key.roleId])).get(key.roleId);
+  const facts = (await roleRequestFacts(tx, key, [key.roleId], undefined, "discovery")).get(
+    key.roleId,
+  );
   if (
     !facts ||
     (!resumeUnsubmitted && !facts.calibrated && !facts.needsNewCalibrationSample) ||
     (resumeUnsubmitted && facts.awaitingCalibration) ||
     facts.searching ||
+    (facts.calibrated && outstandingDiscoveryPlaces(facts) < minimumShortage) ||
     facts.progress.stopped ||
     facts.progress.limit
   )
@@ -615,8 +692,9 @@ export async function continueChangedRoleDiscovery(
   tx: Prisma.TransactionClient,
   scope: Scope,
   cause: string,
+  change?: { requestId: string; minimumShortage: number },
 ) {
-  await assignQualifiedRequestPeople(tx, scope, undefined);
+  await assignQualifiedRequestPeople(tx, scope, undefined, change?.requestId);
   const [owner] = await tx.$queryRaw<{ threadId: string; botId: string }[]>`
     SELECT r."sourceThreadId" AS "threadId", c."ownerBotId" AS "botId" FROM recruiting_roles r
     JOIN recruiting_calibration_rounds c ON c."roleId"=r.id
@@ -624,7 +702,15 @@ export async function continueChangedRoleDiscovery(
       AND r."archivedAt" IS NULL AND c."approvedAt" IS NOT NULL AND c."ownerBotId" IS NOT NULL
       AND EXISTS(SELECT 1 FROM recruiting_search_requests q WHERE q."roleId"=r.id)
     ORDER BY c.round DESC LIMIT 1`;
-  if (owner?.botId) await continueRoleDiscovery(tx, { ...scope, ...owner }, cause);
+  if (owner?.botId)
+    await continueRoleDiscovery(
+      tx,
+      { ...scope, ...owner },
+      cause,
+      change?.requestId,
+      false,
+      change?.minimumShortage,
+    );
 }
 
 /** Stop this request and return its known native run even before the countdown exists. */

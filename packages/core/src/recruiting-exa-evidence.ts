@@ -98,7 +98,7 @@ export function exaAssessments(raw: unknown, binding: ExaRunBinding, sourceEffec
         (url) => !recruitingLinkedinPersonKey(url) || recruitingLinkedinPersonKey(url) === key,
       ),
     );
-    const hardCriteria = binding.hardCriteria.map(({ id, statement }) => {
+    const hardCriteria = binding.hardCriteria.map(({ id, statement, verificationMethod }) => {
       const matching = checks.filter(({ raw }) => raw?.id === id);
       const entry = matching.length === 1 ? matching[0] : undefined;
       const parsed = ExaRequirementFinding.safeParse(entry?.raw);
@@ -109,6 +109,11 @@ export function exaAssessments(raw: unknown, binding: ExaRunBinding, sourceEffec
       const citations = sources.map((source) => source.url);
       for (const url of citations) sourceUrls.add(url);
       const evidence = parsed.data?.evidence?.trim() ?? "";
+      const method =
+        verificationMethod === "spoken_language" ||
+        parsed.data?.verification_method === "spoken_language"
+          ? "spoken_language"
+          : (verificationMethod ?? parsed.data?.verification_method);
       const verificationIssue =
         unexpected || !parsed.success
           ? "unmatched_requirement"
@@ -123,6 +128,7 @@ export function exaAssessments(raw: unknown, binding: ExaRunBinding, sourceEffec
         evidence,
         sourceUrls: citations,
         sources,
+        ...(method ? { verificationMethod: method } : {}),
         ...(parsed.success ? { providerStatus: parsed.data.status } : {}),
         ...(verificationIssue ? { verificationIssue } : {}),
         status: verificationIssue || !parsed.success ? "insufficient" : parsed.data.status,
