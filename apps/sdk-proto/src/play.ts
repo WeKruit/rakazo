@@ -17,11 +17,12 @@ import { createDb } from "@rakazo/db";
 import { JOURNEYS } from "../../../infra/acceptance/simulated-journeys.mjs";
 import { createAccount, openRoleConversation, writePlugin } from "./account.ts";
 import { claudeHarness } from "./claude-harness.ts";
+import { kimiHarness } from "./kimi-harness.ts";
 import { startEmulators } from "./emulators.ts";
 import type { Harness, HarnessSession, HarnessSessionInput, McpEndpoint } from "./harness.ts";
 import { planFor, startRecruitingMcp } from "./recruiting-mcp.ts";
 
-const HARNESSES: Record<string, Harness> = { claude: claudeHarness };
+const HARNESSES: Record<string, Harness> = { claude: claudeHarness, kimi: kimiHarness };
 const NAME = process.argv[2] ?? "single-role-whole-flow";
 const HARNESS = HARNESSES[process.argv[3] ?? "claude"];
 const ROOT = process.env.PROTO_ROOT ?? "/tmp/claude-0/sdk-proto-run";
