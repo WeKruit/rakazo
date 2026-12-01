@@ -422,6 +422,7 @@ export function SequenceTab(
       : [];
 
   const live = campaign?.status === "ready" ? campaign.campaign : null;
+  const draftCampaign = nativeDrafts.data?.campaign;
   const sentTotal = live ? (campaign?.stats?.sent ?? null) : null;
   const currentRows = campaigns.data?.items ?? [];
   const sequenceRows = [
@@ -678,8 +679,8 @@ export function SequenceTab(
             : undefined
         }
       />
-      {live && nativeDrafts.data?.campaign?.id === live.id ? (
-        <SavedRecipientEmails emails={nativeDrafts.data.campaign.recipientEmails} />
+      {draftCampaign && live?.id && draftCampaign.id === live.id ? (
+        <SavedRecipientEmails emails={draftCampaign.recipientEmails} />
       ) : null}
       {!live && !nativeDrafts.data?.campaign && nativeDrafts.data?.savedEmail?.length ? (
         <section aria-label={t`Saved email`} className="space-y-4 rounded-xl border p-5">
