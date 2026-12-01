@@ -126,6 +126,7 @@ function fixture(
   };
   const leadBindings: { campaignId: string; state: unknown }[] = [];
   const prisma = {
+    $queryRaw: vi.fn(async () => []),
     recruitingRoleCampaign: { findMany: vi.fn(async () => leadBindings) },
     externalEffect: { findMany: vi.fn(async () => []) },
     recruitingCandidateOccurrence: { findMany: vi.fn(async () => []) },
@@ -361,6 +362,7 @@ describe("resolveRecruitingContact", () => {
       {
         prisma: {
           recruitingRole: { findMany },
+          $queryRaw: vi.fn(async () => []),
           recruitingRoleCampaign: { findMany: async () => [] },
           externalEffect: { findMany: async () => [] },
         } as never,
@@ -410,6 +412,7 @@ describe("resolveRecruitingContact", () => {
               { id: "data-infra", title: "Data Infra" },
             ],
           },
+          $queryRaw: vi.fn(async () => []),
           recruitingRoleCampaign: { findMany: async () => [] },
           externalEffect: { findMany: async () => [] },
         } as never,
