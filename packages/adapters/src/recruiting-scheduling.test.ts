@@ -97,6 +97,10 @@ describe("explicit scheduling plan dispatch", () => {
     const invitationBody = "We look forward to discussing your platform engineering experience.";
     const changed = RecruitingSchedulingPlanSchema.parse({ ...plan, invitationBody });
     expect(schedulingPlanReview(changed, "book")).toContain(invitationBody);
+    const chinese = schedulingPlanReview(changed, "book", "zh");
+    expect(chinese).toContain("批准后");
+    expect(chinese).toContain("候选人当地时间");
+    expect(chinese).toContain(invitationBody);
     expect(schedulingBookingArguments(changed)).toMatchObject({ description: invitationBody });
     expect(schedulingPlanHash(changed)).not.toEqual(schedulingPlanHash(plan));
   });
@@ -106,10 +110,16 @@ describe("explicit scheduling plan dispatch", () => {
     expect(schedulingPlanHash(video)).not.toEqual(schedulingPlanHash(plan));
     expect(schedulingPlanReview(video, "book")).toContain("Google Meet");
     expect(schedulingBookingArguments(video).addGoogleMeetUrl).toBe(true);
-    const event = { id: "booked", attendees: schedulingBookingArguments(video).attendees,
-      start: { dateTime: video.calendar.start }, end: { dateTime: video.calendar.end } };
+    const event = {
+      id: "booked",
+      attendees: schedulingBookingArguments(video).attendees,
+      start: { dateTime: video.calendar.start },
+      end: { dateTime: video.calendar.end },
+    };
     expect(googleEventMatches(video, event)).toBe(false);
-    expect(googleEventMatches(video, { ...event, conferenceUrl: "https://meet.example.test/booked" })).toBe(true);
+    expect(
+      googleEventMatches(video, { ...event, conferenceUrl: "https://meet.example.test/booked" }),
+    ).toBe(true);
   });
   it.each([
     { startTime: "2026-11-01T06:30:00Z" },

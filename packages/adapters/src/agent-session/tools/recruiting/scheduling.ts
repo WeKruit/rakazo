@@ -26,7 +26,7 @@ import { recruitingToolText } from "./definition.js";
 import type { ConnectorSend } from "./sends.js";
 import { boundSend, boundTarget, resolveSend, resultHas, storedEffect } from "./sends.js";
 import type { RecruitingToolDeps, RecruitingTurn } from "./turn.js";
-import { loadTurn } from "./turn.js";
+import { loadTurn, turnLanguage } from "./turn.js";
 
 // recruiting_scheduling: the executor's case (applyToolNow) and its booking card (the
 // `schedulingSelection` steps), moved. Reading and preparing a plan are internal; booking and
@@ -250,13 +250,21 @@ export function schedulingTool(deps: RecruitingToolDeps, send?: ConnectorSend): 
           },
         );
         const { args: sendArgs, open } = takeOpenQuestions(resolved.args);
+        const language = await turnLanguage(deps, turn);
         return boundSend(
           { ...resolved, args: sendArgs },
           {
-            title: operation === "book" ? "Interview" : "Interview confirmation",
+            title:
+              operation === "book"
+                ? language === "zh"
+                  ? "面试邀请"
+                  : "Interview"
+                : language === "zh"
+                  ? "面试确认邮件"
+                  : "Interview confirmation",
             recipients: [plan.candidate.email].filter((email): email is string => Boolean(email)),
             content: [
-              schedulingPlanReview(plan, operation),
+              schedulingPlanReview(plan, operation, language),
               ...(input.operation === "confirm"
                 ? [
                     gmailCard?.result.gmailReplyHeaders.headers.subject ?? input.subject,
