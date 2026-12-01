@@ -694,7 +694,7 @@ async function commitAnswerRunInput(
   const parsed = MessageBlockSchema.array().safeParse(message?.blocks);
   if (!message || !parsed.success) return null;
   const pendingAsk = parsed.data.find(
-    (block) => block.kind === "ask" && block.status !== "answered",
+    (block) => block.kind === "ask" && block.status !== "answered" && block.status !== "expired",
   );
   if (pendingAsk?.kind !== "ask") return null;
   const replyAnswer = pendingAsk.mailReply
@@ -783,6 +783,19 @@ async function commitAnswerRunInput(
     });
     if (!approvalEffect) return null;
     if (answerText === "allow" || answerText === "always") {
+      // A newly typed instruction may change or cancel this draft. Wait until the lane
+      // has consumed it. Side questions stay on the card’s run; a replacement run supersedes it.
+      const [unread] = await tx.$queryRaw<{ id: string }[]>`
+        SELECT newer.id FROM session_inputs i
+        JOIN conversation_sessions s ON s.id=i."sessionId"
+        JOIN messages newer ON newer.id=i."messageId" AND newer."threadId"=s."threadId"
+        WHERE s."spaceId"=${input.spaceId} AND s."threadId"=${input.threadId}
+          AND s."botId"=${run.botId} AND s."userId"=${run.userId}
+          AND i.kind='message' AND i.trigger='user'
+          AND (i."deliveredAt" IS NULL OR i."operationId" IS DISTINCT FROM ${input.runId})
+          AND newer.role='user' AND newer."botId" IS NULL AND newer.seq>${message.seq}
+        LIMIT 1`;
+      if (unread) return null;
       const recipients = approvedMailRecipients(approvalEffect.result, approvalEffect.request);
       if (recipients.length) {
         const thread = await tx.thread.findUniqueOrThrow({

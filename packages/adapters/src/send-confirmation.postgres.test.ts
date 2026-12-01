@@ -1,5 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { createDb, createThreadMessageInTransaction, type PrismaClient } from "@rakazo/db";
+import {
+  answerRunInput,
+  createDb,
+  createThreadMessageInTransaction,
+  type PrismaClient,
+  submitConversationInput,
+} from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   adoptCardConfirmation,
@@ -116,6 +122,51 @@ describe.skipIf(skip)("send confirmation (Postgres)", () => {
       toolName: "send_email",
       request,
     });
+
+  it.each(["question", "revision", "cancel"] as const)(
+    "does not accept an old card while a %s is unread; only a side question leaves it approvable",
+    async (kind) => {
+      const { effect, shown } = await card();
+      const text = {
+        question: "How long does hiring take?",
+        revision: "Change the recipient",
+        cancel: "Cancel this email",
+      }[kind];
+      const next = await p.$transaction(async (tx) => {
+        const human = await createThreadMessageInTransaction(tx, {
+          threadId: lane.threadId,
+          role: "user",
+          blocks: [{ kind: "text", text }],
+        });
+        return submitConversationInput(tx, lane, {
+          kind: "message",
+          trigger: "user",
+          messageId: human.id,
+          payload: { text },
+        });
+      });
+      const approveOriginal = () =>
+        answerRunInput(p, {
+          spaceId: id,
+          threadId: lane.threadId,
+          answeredByUserId: id,
+          runId: effect.runId,
+          messageId: shown.id,
+          answer: "allow",
+        });
+      expect(await approveOriginal()).toBe(false);
+      const operationId = kind === "question" ? effect.runId : (await run("running")).id;
+      await p.sessionInput.update({
+        where: { id: next.inputId },
+        data: { deliveredAt: new Date(), operationId },
+      });
+      expect(await approveOriginal()).toBe(kind === "question");
+      expect(await approveOriginal()).toBe(false);
+      const stored = await p.externalEffect.findUniqueOrThrow({ where: { id: effect.id } });
+      expect(stored.status).toBe(kind === "question" ? "approved" : "intended");
+      expect(stored.request).toEqual(REQUEST);
+    },
+  );
 
   it("a typed yes beside the card, offered to the run it started, confirms that card once", async () => {
     const { effect, shown } = await card();

@@ -444,6 +444,7 @@ export async function persistMessageInTransaction(
   markUnread?: boolean,
   clientNonce?: string,
   piEntryId?: string,
+  replyToMessageId?: string,
 ) {
   const message = await createThreadMessageInTransaction(tx, {
     threadId: run.threadId,
@@ -454,6 +455,7 @@ export async function persistMessageInTransaction(
     markUnread,
     clientNonce,
     piEntryId,
+    replyToMessageId,
   });
   const event = await appendEventInTransaction(tx, {
     spaceId: run.spaceId,

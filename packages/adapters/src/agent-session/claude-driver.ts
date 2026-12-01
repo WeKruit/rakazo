@@ -32,6 +32,7 @@ import {
 import { getLogger } from "@rakazo/logging";
 import { roleMailDispositionProgress } from "../candidate-mail-disposition.js";
 import { closeUnusedCardConfirmations, offerCardConfirmation } from "../send-confirmation.js";
+import { questionBesideClaudeApproval } from "./claude-approval-question.js";
 import { type ClaudeCardCheckpoint, currentClaudeCard } from "./claude-card-checkpoint.js";
 import {
   foldedSupervisorPrompts,
@@ -60,7 +61,7 @@ import {
 } from "./claude-tool-server.js";
 import { claudeTranscript } from "./claude-transcript.js";
 import { prismaCatchupSource, roomCatchup } from "./room-catchup.js";
-import { createRunProjection, publishMessage, recordRunUsage } from "./run-projection.js";
+import { createRunProjection, persistMessageInTransaction, publishMessage, recordRunUsage } from "./run-projection.js";
 import {
   cancelUnavailableApproval,
   endStoppedSessionRun,
@@ -239,6 +240,7 @@ export async function driveClaudeRecruitingSession(
   let admittingPeer: Promise<void> | undefined;
   let outcome: SessionHostOutcome = "released";
   let fatal: Error | undefined;
+  let reviewingPendingMessage = false;
   let pumping: Promise<void> | undefined;
   let closing = false;
   let settling = false;
@@ -418,6 +420,16 @@ export async function driveClaudeRecruitingSession(
       }
     }
   }
+  let afterRenew: (() => void) | undefined;
+  heartbeat = setInterval(() => {
+    void renewSessionLease(db, lease)
+      .then((held) => {
+        if (held) return afterRenew?.();
+        outcome = "lease_lost";
+        controller.abort();
+      })
+      .catch(fail);
+  }, SESSION_HOST_TIMING.renewMs);
   try {
     const connectorAssignments = async () =>
       JSON.stringify(
@@ -610,9 +622,56 @@ export async function driveClaudeRecruitingSession(
     // input is recoverable: the durable card proves this exact input has already run.
     const parkedOriginal = deferred?.runId && queued.find((i) => i.id === deferred.runId);
     if (parkedOriginal) await mark(parkedOriginal, parkedOriginal.id);
-    const first = queued.find(
-      (i) => i !== parkedOriginal && (deferred ? humanForCard(i) : i.kind !== "stop"),
-    );
+    const nextInput = (items: Input[]) =>
+      items.find((i) => i !== parkedOriginal && (deferred ? humanForCard(i) : i.kind !== "stop"));
+    let first = nextInput(queued);
+    while (deferred?.effectId && deferred.runId && first?.kind === "message" && first.messageId) {
+      // A side question must not resolve the native tool or open a run that retires its card.
+      reviewingPendingMessage = true;
+      const side = first;
+      const messageId = first.messageId;
+      const runId = deferred.runId;
+      const reply = await questionBesideClaudeApproval(
+        db,
+        key,
+        { messageId, text: side.payload.text ?? "" },
+        {
+          cwd: endpoint.cwd,
+          env: modelEnvironment(endpoint),
+          signal: allSignals,
+          recordUsage: (uuid, model, usage) => reportClaudeUsage(runId, uuid, model, usage),
+        },
+      );
+      if (!reply) {
+        reviewingPendingMessage = false;
+        break;
+      }
+      const seq = await db.$transaction(async (tx) => {
+        // Same thread-first lock order as a press. A single commit publishes and acknowledges
+        // this exact question without touching the waiting run, draft, effect, or native cursor.
+        await tx.$queryRaw`SELECT id FROM threads WHERE id = ${key.threadId} FOR UPDATE`;
+        const delivered = await markSessionInputDelivered(tx, lease, side.id, {
+          operationId: runId,
+          piEntryId: reply.uuid,
+        });
+        if (!delivered) return null;
+        const saved = await persistMessageInTransaction(
+          tx,
+          { ...key, id: runId },
+          "bot",
+          [{ kind: "text", text: redactSecrets(reply.text, secrets) }],
+          undefined,
+          `approval-question:${deferred.effectId}:${side.id}`,
+          reply.uuid,
+          messageId,
+        );
+        return saved.eventSeq;
+      });
+      if (seq === null) return "released";
+      await deps.projection.events.notify(key.threadId, seq);
+      reviewingPendingMessage = false;
+      first = nextInput(await pending());
+    }
     const parked = Boolean(deferred && !first);
     let outcomeInputId: string | undefined;
     async function submitCardOutcome(decision: Input, toolCallId: string, answer: ClaudeCardAnswer) {
@@ -1105,19 +1164,11 @@ export async function driveClaudeRecruitingSession(
           pumping = undefined;
         });
     };
-    const heartbeatNow = async () => {
-      if (!(await renewSessionLease(db, lease))) {
-        outcome = "lease_lost";
-        controller.abort();
-        return;
-      }
+    afterRenew = () => {
       pump();
       if (!run && !submitted.size && Date.now() - lastActivity >= SESSION_HOST_TIMING.idleEvictMs)
         close();
     };
-    heartbeat = setInterval(() => {
-      void heartbeatNow().catch(fail);
-    }, SESSION_HOST_TIMING.renewMs);
     const addresses = await endpoint.addresses();
     const sessionStore = claudeTranscript(
       db,
@@ -1897,6 +1948,8 @@ export async function driveClaudeRecruitingSession(
       );
     return outcome;
   } catch (error) {
+    // A failed read-only turn has no authority to retire a still-pending approval.
+    if (reviewingPendingMessage) throw error;
     if ((!allSignals.aborted && !closing) || fatal) {
       const failure = fatal ?? (error instanceof Error ? error : new Error(String(error)));
       if (!run) {

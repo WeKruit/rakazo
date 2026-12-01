@@ -37,6 +37,7 @@ export interface CatchupMessage {
   role: string;
   botId: string | null;
   runId: string | null;
+  clientNonce?: string | null;
   blocks: unknown;
   createdAt: Date;
   replyToMessageId?: string | null;
@@ -142,7 +143,9 @@ export async function roomCatchup(
       (fresh || m.seq > input.seen!) &&
       m.role !== "system" &&
       !input.skip.has(m.id) &&
-      (fresh || !(m.role === "bot" && m.botId === key.botId)),
+      (fresh ||
+        !(m.role === "bot" && m.botId === key.botId) ||
+        m.clientNonce?.startsWith("approval-question:")),
   );
   const compacted = selectCompactedHistory({
     messages: rows.map((m) => ({ id: m.id, seq: m.seq, role: "user" as const, content: "" })),
