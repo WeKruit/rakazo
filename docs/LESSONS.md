@@ -333,3 +333,6 @@ that repeats into the existing line instead of adding another.
 - A recruiter can ask Kruit to reopen a role after it disappears from the open-role directory. Exercise the archived directory, the original role and its conversation after restoration. Repeat the request and the link click, then check both the state-change count and the original people.
 
 - For a queued first email moved to an earlier time, open the real browser dialog and check the exact subject and body per recipient. Change the queued copy with that dialog open and verify the superseded confirmation leaves the outbox empty.
+
+- Read each candidate’s previous messages, attachments and the questions the recruiter actually sent before drafting a reply. Review a message that combines interest with a question, then check that a later message on a new subject receives an answer without another request for the same materials.
+- Saving an email template for later and connecting an account to send it are separate recruiter actions. Check the public response at the moment of saving as well as the connection card when a send becomes eligible.
