@@ -55,6 +55,7 @@ export function formatCampaignApproval(
       : display.recipientCount >= 100
         ? "100+"
         : String(display.recipientCount);
+  const statusLabel = display.status ? campaign[display.status] : undefined;
   const shown = display.recipients.slice(0, 20);
   const hidden = display.recipients.length - shown.length;
   const withFollowUps =
@@ -116,8 +117,8 @@ export function formatCampaignApproval(
         ? emailLines(display.firstEmail, "")
         : [text("Body: no email content yet", "正文：尚无邮件内容")]),
     ...(display.followUps ? followUps(display.followUps, "") : []),
-    ...(display.status && campaign[display.status]
-      ? [field("Campaign", "外联状态", text(...campaign[display.status]))]
+    ...(statusLabel
+      ? [field("Campaign", "外联状态", text(...statusLabel))]
       : []),
     "",
     withFollowUps
