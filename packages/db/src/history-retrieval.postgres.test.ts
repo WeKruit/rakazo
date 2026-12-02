@@ -126,6 +126,10 @@ postgres("history retrieval (PostgreSQL)", () => {
           '[{"kind":"text","text":"Private background assessment"}]');
     `);
     const original = await readRoleReport(prisma, here, "report-role");
+    const referenceRead = await readRoleReport(prisma, here, "report-role", undefined, true);
+    expect(referenceRead?.references).toEqual(original?.references);
+    expect(referenceRead?.latestPublishedReport).toBeUndefined();
+    expect(referenceRead?.latestRoleReply).toBeUndefined();
     expect(original?.latestPublishedReport).toEqual({ messageId: "published", result });
     expect(original?.latestRoleReply).toEqual({
       messageId: "role-summary", text: "The client update from the role.",

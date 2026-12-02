@@ -37,6 +37,7 @@ export const RecruitingAccountViewInputSchema = z.strictObject({
     "tasks",
     "routines",
   ]),
+  roleDirectoryOnly: z.literal(true).optional(),
   sequenceSummary: z.boolean().optional(),
   sequenceObservations: z.array(RecruitingSequenceObservationKeySchema).max(50).optional(),
   sequenceQuery: z.string().trim().max(200).optional(),

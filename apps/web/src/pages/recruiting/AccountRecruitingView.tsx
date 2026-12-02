@@ -255,6 +255,7 @@ export function AccountRecruitingView({
         const list = await rpc.recruiting.accountView(
           {
             view: "roles",
+            roleDirectoryOnly: true,
             ...(pageIndex ? { offset: pageIndex * ROLES_PER_PAGE } : {}),
             limit: ROLES_PER_PAGE,
           },

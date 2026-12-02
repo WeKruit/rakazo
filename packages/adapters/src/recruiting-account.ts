@@ -148,6 +148,7 @@ export async function readRecruitingAccountView(
       ...openRecruitingRoles(actor),
       activeThreads: { some: { userId: actor.userId, spaceId: actor.spaceId } },
     };
+    if (input.roleDirectoryOnly && input.view !== "roles") throw new ORPCError("BAD_REQUEST");
     if (input.roleId && input.groupId) throw new ORPCError("BAD_REQUEST");
     if (input.groupId) {
       const group = await createGroupRepos(deps.prisma).getGroupTarget(actor, input.groupId);
@@ -262,7 +263,7 @@ export async function readRecruitingAccountView(
       });
     }
     const statuses =
-      input.view === "roles"
+      input.view === "roles" && !input.roleDirectoryOnly
         ? await readRoleStatuses(deps.prisma, actor, page)
         : new Map<string, RoleStatusFacts>();
     const crmMemberships: CrmMembershipReads = new Map();
@@ -305,6 +306,10 @@ export async function readRecruitingAccountView(
         if (bot.thread?.id !== thread.id) throw new ORPCError("NOT_FOUND");
         return { kind: "bot", botId: bot.id, threadId: thread.id };
       };
+      if (input.roleDirectoryOnly) {
+        await authorize();
+        return { roleId: row.id };
+      }
       // Each database round trip is slow, so the workspace read starts with the check; the check's
       // answer still comes first, so a role whose conversation moved is skipped as before.
       const reading = getRecruitingWorkspace(deps.prisma, actor, { threadId: thread.id });

@@ -153,7 +153,7 @@ it("reads each role on its own, shows one calendar, role labels and a picker tha
     );
     expect(read).toHaveBeenCalledTimes(3);
     expect(read.mock.calls.map(([input]) => input)).toEqual([
-      { view: "roles", limit: 5 },
+      { view: "roles", roleDirectoryOnly: true, limit: 5 },
       { view: "interview", roleId: "one", limit: 1 },
       { view: "interview", roleId: "two", limit: 1 },
     ]);

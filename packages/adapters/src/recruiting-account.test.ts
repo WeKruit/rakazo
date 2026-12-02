@@ -233,6 +233,18 @@ beforeEach(() => {
   });
 });
 describe("account recruiting reads", () => {
+  it("lists authorized role IDs for interview pagination without reading candidate or status details", async () => {
+    const { deps, prisma } = fixture();
+    const result = await readRecruitingAccountView(deps, actor, {
+      view: "roles", roleDirectoryOnly: true, limit: 2,
+    });
+    expect(result.items).toEqual([{ roleId: "c" }, { roleId: "b" }]);
+    expect(result.nextCursor).toBe("b");
+    expect(db.createRepos).toHaveBeenCalled();
+    expect(db.getRecruitingWorkspace).not.toHaveBeenCalled();
+    expect(prisma.recruitingCandidate.groupBy).not.toHaveBeenCalled();
+    expect(reads.getRecruitingRoleCandidates).not.toHaveBeenCalled();
+  });
   it("pages all native recruiting routines across distinct bots including global Main in one owned query", async () => {
     const { deps, prisma } = fixture();
     const first = await readRecruitingAccountView(deps, actor, { view: "routines", limit: 2 });

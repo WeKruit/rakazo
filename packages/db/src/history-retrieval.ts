@@ -200,31 +200,33 @@ export async function readRoleReport(
   referencesOnly = false,
 ) {
   if (authorScope?.channelId) return null;
+  // Each kind has a different source of authority. Seek the newest eligible message for each
+  // independently; a membership or run check on every historical chat message is unnecessary.
+  const latest = (kind: "candidate_subset" | "role_reply", predicate: Prisma.Sql) => Prisma.sql`(
+    SELECT m.id AS "messageId", ${kind}::text AS kind, ${referencesOnly ? Prisma.sql`NULL::jsonb` : Prisma.sql`m.blocks`} AS blocks
+    FROM messages m WHERE m."threadId"=t.id AND m.role='bot' AND ${predicate}
+      AND EXISTS (SELECT FROM chat_group_members member WHERE member."groupId"=g.id AND member."botId"=m."botId")
+      AND NOT EXISTS (SELECT FROM external_messages x WHERE x."threadMessageId"=m.id)
+      ${authorScope ? Prisma.sql`AND ${visible(authorScope)} AND m."botId"=${authorScope.botId}` : Prisma.empty}
+    ORDER BY m.seq DESC LIMIT 1)`;
+  const subsetMessage = latest("candidate_subset", Prisma.sql`m.blocks @> jsonb_build_array(jsonb_build_object(
+    'kind','candidate_subset','result',jsonb_build_object('roleId',r.id,'roleRevisionId',r."currentRevisionId")))`);
+  const roleReply = latest("role_reply", Prisma.sql`EXISTS (
+    SELECT FROM runs n WHERE n.id=m."runId" AND n."threadId"=t.id AND n."spaceId"=r."spaceId"
+      AND n."userId"=r."userId" AND n."botId"=m."botId" AND n."initialRecruitingRoleRevisionId"=r."currentRevisionId"
+      AND n.trigger NOT IN (${Prisma.join(BACKGROUND_RUN_TRIGGERS)}))
+    AND EXISTS (SELECT FROM jsonb_array_elements(m.blocks) b WHERE b->>'kind'='text' AND length(trim(b->>'text'))>0)`);
   const messages = await db.$queryRaw<{
     messageId: string; roleId: string; roleRevisionId: string; threadId: string; groupId: string;
     kind: "candidate_subset" | "role_reply"; blocks: Prisma.JsonValue;
   }[]>(Prisma.sql`
-    SELECT DISTINCT ON (chosen.kind) m.id AS "messageId", r.id AS "roleId",
-      r."currentRevisionId" AS "roleRevisionId", t.id AS "threadId", g.id AS "groupId",
-      chosen.kind, ${referencesOnly ? Prisma.sql`NULL::jsonb` : Prisma.sql`m.blocks`} AS blocks
+    SELECT chosen."messageId", r.id AS "roleId", r."currentRevisionId" AS "roleRevisionId",
+      t.id AS "threadId", g.id AS "groupId", chosen.kind, chosen.blocks
     FROM recruiting_roles r JOIN threads t ON t.id=r."sourceThreadId" AND t."activeRecruitingRoleId"=r.id
       AND t."spaceId"=r."spaceId" AND t."userId"=r."userId"
     JOIN chat_groups g ON g.id=t."groupId" AND g."spaceId"=t."spaceId" AND g."userId"=t."userId" AND g."archivedAt" IS NULL
-    JOIN messages m ON m."threadId"=t.id AND m.role='bot'
-    JOIN chat_group_members member ON member."groupId"=g.id AND member."botId"=m."botId"
-    LEFT JOIN runs n ON n.id=m."runId" AND n."threadId"=t.id AND n."spaceId"=r."spaceId"
-      AND n."userId"=r."userId" AND n."botId"=m."botId"
-    CROSS JOIN LATERAL (
-      SELECT 'candidate_subset' AS kind WHERE EXISTS(SELECT FROM jsonb_array_elements(m.blocks) b
-        WHERE b->>'kind'='candidate_subset' AND b#>>'{result,roleId}'=r.id AND b#>>'{result,roleRevisionId}'=r."currentRevisionId")
-      UNION ALL SELECT 'role_reply' WHERE n."initialRecruitingRoleRevisionId"=r."currentRevisionId"
-        AND n.trigger NOT IN (${Prisma.join(BACKGROUND_RUN_TRIGGERS)})
-        AND EXISTS(SELECT FROM jsonb_array_elements(m.blocks) b WHERE b->>'kind'='text' AND length(trim(b->>'text'))>0)
-    ) chosen
-    WHERE r.id=${roleId} AND r."spaceId"=${actor.spaceId} AND r."userId"=${actor.userId}
-      AND r."archivedAt" IS NULL AND NOT EXISTS(SELECT FROM external_messages x WHERE x."threadMessageId"=m.id)
-      ${authorScope ? Prisma.sql`AND ${visible(authorScope)} AND m."botId"=${authorScope.botId}` : Prisma.empty}
-    ORDER BY chosen.kind, m.seq DESC`);
+    CROSS JOIN LATERAL (${subsetMessage} UNION ALL ${roleReply}) chosen
+    WHERE r.id=${roleId} AND r."spaceId"=${actor.spaceId} AND r."userId"=${actor.userId} AND r."archivedAt" IS NULL`);
   const first = messages[0];
   if (!first) return null;
   const references: RoleReportReferences = {
