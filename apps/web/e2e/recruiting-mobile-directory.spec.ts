@@ -161,6 +161,12 @@ test("phone role results show only original search grades in both layouts, profi
     "No search grade recorded",
   ]);
   const layout = page.getByRole("group", { name: "Contact layout" });
+  const count = page.getByText(/^\d+ candidates$/);
+  const display = page.getByRole("button", { name: "Display columns", exact: true });
+  await expect(count).toBeVisible();
+  const countBox = await count.boundingBox();
+  const displayBox = await display.boundingBox();
+  expect(displayBox!.y).toBeGreaterThanOrEqual(countBox!.y + countBox!.height);
   for (const mode of ["Table", "Cards"]) {
     await layout.getByRole("button", { name: mode, exact: true }).click();
     const items = page.locator(

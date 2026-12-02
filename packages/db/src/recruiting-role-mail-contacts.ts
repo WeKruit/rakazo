@@ -13,40 +13,46 @@ import { roleMaterialCandidateIdentities } from "./recruiting-candidate-identiti
  * Recompute from the original records so prior sends and later person evidence use one path.
  */
 export function roleMailContactsSql(roleIds: Prisma.Sql) {
-  return Prisma.sql`WITH named AS MATERIALIZED (
-    SELECT DISTINCT c."roleId", named.key, named.email
+  return Prisma.sql`WITH campaigns AS MATERIALIZED (
+    SELECT c.*, r."sourceThreadId"
     FROM recruiting_role_campaigns c
     JOIN recruiting_roles r ON r.id=c."roleId" AND r."userId"=c."userId" AND r."spaceId"=c."spaceId"
     JOIN mcp_servers s ON s.id=c."mcpServerId" AND s."userId"=r."userId" AND s."spaceId"=r."spaceId" AND s.endpoint='https://mcp.instantly.ai/mcp'
-    CROSS JOIN LATERAL (
-      SELECT l.key, lower(btrim(l.value->>'email')) AS email
-      FROM jsonb_each(CASE WHEN jsonb_typeof(c.state->'leads')='object' THEN c.state->'leads' ELSE '{}'::jsonb END) l
-      WHERE l.key='email:'||lower(btrim(l.value->>'email')) AND nullif(btrim(l.value->>'leadId'),'') IS NOT NULL
-      UNION ALL
-      SELECT 'email:'||lower(btrim(recipient)), lower(btrim(recipient))
-      FROM runs op JOIN external_effects e ON e."runId"=op.id AND e."spaceId"=r."spaceId"
-      CROSS JOIN LATERAL jsonb_array_elements_text(CASE
-        WHEN jsonb_typeof(e.request->'recipients')='array' THEN e.request->'recipients'
-        WHEN jsonb_typeof(e.result#>'{structuredContent,result,recipients}')='array' THEN e.result#>'{structuredContent,result,recipients}'
-        ELSE '[]'::jsonb END) recipient
-      WHERE op."threadId"=r."sourceThreadId" AND op."spaceId"=r."spaceId" AND op."userId"=r."userId"
-        AND e.kind='instantly__instantly__activate_campaign' AND ${nativeCampaignDeliverySql}
-    ) named
     WHERE c."roleId" IN (${roleIds}) AND r."archivedAt" IS NULL
-      AND (
-        EXISTS (SELECT 1 FROM recruiting_inbox_messages m
-          WHERE m.role_id=r.id AND m.space_id=r."spaceId" AND m.user_id=r."userId"
-            AND m.source_id=c."mcpServerId" AND m.source_kind='observed' AND m.direction='sent'
-            AND m.message_at IS NOT NULL AND nullif(m.email->>'providerMessageId','') IS NOT NULL
-            AND (nullif(m.email->>'campaignId','') IS NULL OR m.email->>'campaignId'=c."campaignId")
-            AND EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(m.email->'recipients')='array' THEN m.email->'recipients' ELSE '[]'::jsonb END) a
-              WHERE lower(btrim(a))=named.email))
-        OR EXISTS (SELECT 1 FROM runs op JOIN external_effects e ON e."runId"=op.id
-          CROSS JOIN LATERAL ${nativeSentMailTimesSql} sent
-          WHERE op."threadId"=r."sourceThreadId" AND op."userId"=r."userId" AND op."spaceId"=r."spaceId"
-            AND e."spaceId"=r."spaceId" AND ${nativeCampaignDeliverySql}
-            AND e.result#>'{structuredContent,result,emailed}' ? sent.key
-            AND lower(btrim(sent.key))=named.email AND pg_input_is_valid(sent.value,'timestamp with time zone')))
+  ), receipts AS MATERIALIZED (
+    SELECT c.id AS campaign, e.kind, e.request, e.result
+    FROM campaigns c JOIN runs op ON op."threadId"=c."sourceThreadId"
+      AND op."userId"=c."userId" AND op."spaceId"=c."spaceId"
+    JOIN external_effects e ON e."runId"=op.id AND e."spaceId"=c."spaceId" AND ${nativeCampaignDeliverySql}
+  ), recipients AS (
+    SELECT c.id AS campaign, l.key, lower(btrim(l.value->>'email')) AS email
+    FROM campaigns c CROSS JOIN LATERAL jsonb_each(
+      CASE WHEN jsonb_typeof(c.state->'leads')='object' THEN c.state->'leads' ELSE '{}'::jsonb END
+    ) l
+    WHERE l.key='email:'||lower(btrim(l.value->>'email')) AND nullif(btrim(l.value->>'leadId'),'') IS NOT NULL
+    UNION ALL
+    SELECT e.campaign, 'email:'||lower(btrim(recipient)), lower(btrim(recipient))
+    FROM receipts e CROSS JOIN LATERAL jsonb_array_elements_text(CASE
+      WHEN jsonb_typeof(e.request->'recipients')='array' THEN e.request->'recipients'
+      WHEN jsonb_typeof(e.result#>'{structuredContent,result,recipients}')='array' THEN e.result#>'{structuredContent,result,recipients}'
+      ELSE '[]'::jsonb END) recipient
+    WHERE e.kind='instantly__instantly__activate_campaign'
+  ), delivered AS (
+    SELECT e.campaign, lower(btrim(sent.key)) AS email
+    FROM receipts e CROSS JOIN LATERAL ${nativeSentMailTimesSql} sent
+    WHERE e.result#>'{structuredContent,result,emailed}' ? sent.key AND pg_input_is_valid(sent.value,'timestamp with time zone')
+    UNION ALL
+    SELECT c.id, lower(btrim(a.email))
+    FROM campaigns c JOIN recruiting_inbox_messages m
+      ON m.role_id=c."roleId" AND m.space_id=c."spaceId" AND m.user_id=c."userId" AND m.source_id=c."mcpServerId"
+    CROSS JOIN LATERAL jsonb_array_elements_text(CASE WHEN jsonb_typeof(m.email->'recipients')='array'
+      THEN m.email->'recipients' ELSE '[]'::jsonb END) a(email)
+    WHERE m.source_kind='observed' AND m.direction='sent' AND m.message_at IS NOT NULL
+      AND nullif(m.email->>'providerMessageId','') IS NOT NULL
+      AND (nullif(m.email->>'campaignId','') IS NULL OR m.email->>'campaignId'=c."campaignId")
+  ), named AS MATERIALIZED (
+    SELECT DISTINCT c."roleId", n.key, n.email FROM recipients n JOIN campaigns c ON c.id=n.campaign
+    WHERE EXISTS (SELECT 1 FROM delivered d WHERE d.campaign=n.campaign AND d.email=n.email)
   )
   SELECT n.*, ARRAY(
     SELECT DISTINCT claims.person FROM (

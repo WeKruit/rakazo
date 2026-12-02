@@ -9,7 +9,7 @@ import {
   DropdownMenuTrigger,
 } from "@rakazo/ui-web";
 import type { VirtualItem } from "@tanstack/react-virtual";
-import { LayoutGrid, MapPin, Table2 } from "lucide-react";
+import { Columns3, LayoutGrid, MapPin, Table2 } from "lucide-react";
 import type { ReactNode } from "react";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { preloadCandidateDetail } from "../shell/preload-detail";
@@ -396,11 +396,18 @@ export function CandidateDirectory({
   if (!rows.length) return null;
   return (
     <div className="min-w-0 space-y-2">
-      <div className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-2 bg-background py-2">
+      <div className="flex flex-wrap items-center gap-2 bg-background py-2 sm:sticky sm:top-0 sm:z-20">
         {toolbar}
         <DropdownMenu>
-          <DropdownMenuTrigger render={<Button size="sm" variant="outline" />}>
-            <Trans>Display columns</Trans>
+          <DropdownMenuTrigger
+            render={
+              <Button size="sm" variant="outline" aria-label={t`Display columns`} />
+            }
+          >
+            <Columns3 size={15} aria-hidden />
+            <span className="sr-only sm:not-sr-only">
+              <Trans>Display columns</Trans>
+            </span>
           </DropdownMenuTrigger>
           <DropdownMenuContent>
             {[
