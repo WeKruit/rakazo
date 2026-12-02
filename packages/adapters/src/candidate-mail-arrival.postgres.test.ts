@@ -2810,7 +2810,12 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
       ...payMail,
       body: "Could you confirm the base range?",
     });
-    await ingest(email(second, "Interview format", "received"));
+    const forwarded = {
+      ...email(second, "Interview format", "received"),
+      originalProviderMessageId: randomUUID(),
+      receivedFiles: [{ name: "portfolio.txt" }],
+    };
+    await ingest(forwarded);
     await ingest({
       ...email(privateAddress, "Other question", "received"),
       body: "Only visible in the other role.",
@@ -2850,7 +2855,11 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
           text: "Could you confirm the base range?",
           textIsExcerpt: false,
         }),
-        expect.objectContaining({ from: second, direction: "received", textIsExcerpt: true }),
+        expect.objectContaining({
+          from: second, direction: "received", text: forwarded.body, textIsExcerpt: false,
+          originalProviderMessageId: forwarded.originalProviderMessageId,
+          providerThreadId: forwarded.providerThreadId, receivedFiles: forwarded.receivedFiles,
+        }),
       ]),
     );
     expect(JSON.stringify(evidence)).not.toContain(privateAddress);

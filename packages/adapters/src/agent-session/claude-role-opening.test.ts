@@ -18,7 +18,7 @@ it("validates the proposed card and its option labels against the selected human
   expect(await check()).toContain('"Project Atlas · Evening"');
   expect(roleRequestParts).toHaveBeenLastCalledWith({}, "current", { ...source, words: "" }, 0);
   expect(readOnlyClaudeTurn).toHaveBeenLastCalledWith(runtime, expect.any(String), {
-    recruiter: original.words, originalRequest: original.earlier, attachedFiles: [], proposedCard: card,
+    recruiter: original.words, originalRequest: original.earlier, attachedFiles: [], existingRoles: ["Editor"], proposedCard: card,
   });
   vi.mocked(readOnlyClaudeTurn).mockResolvedValueOnce({ text: "Unrelated Role", uuid: "00000000-0000-4000-8000-000000000001" });
   expect(await check()).not.toContain("Unrelated Role");

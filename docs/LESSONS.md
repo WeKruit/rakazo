@@ -1,5 +1,7 @@
 # Lessons
 
+- Check the receiving agent’s input against the original forwarded message, including the end of the body, source thread and attachment references. A delivery receipt alone only verifies transport.
+
 - Test document intake with the role identity only in the attachment. Providing the title in chat can hide a reviewer that never received the document.
 
 - Verify the native message receipt when a router opens a staffed role. The new role, its saved brief, and a ready SDK peer all precede delivery of the recruiting assignment.

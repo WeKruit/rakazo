@@ -10,7 +10,6 @@ import addressparser from "nodemailer/lib/addressparser";
 import { readableCandidateMail } from "../candidate-mail-role-matches.js";
 
 const recentMessages = 16;
-const excerptCharacters = 600;
 
 const recentRecruiterMessages = 12;
 const recruiterTextLimit = 2400;
@@ -200,10 +199,19 @@ async function readRoleEvidence(
             from: m.sender,
             to: m.recipients,
             subject: m.subject,
+            ...(includeText && {
+              sourceId: m.sourceId,
+              providerMessageId: m.providerMessageId,
+              providerThreadId: m.providerThreadId,
+              originalProviderMessageId: m.originalProviderMessageId,
+              attachments: m.attachments,
+              receivedFiles: m.receivedFiles,
+              cc: m.cc,
+            }),
             ...(includeText && body
               ? {
-                  text: body.slice(0, excerptCharacters),
-                  textIsExcerpt: m.snippet || body.length > excerptCharacters,
+                  text: body,
+                  textIsExcerpt: m.snippet,
                 }
               : {}),
           };
