@@ -24,7 +24,9 @@ timer: polling burned the shared request quota once. Extend the session client w
 
 ## Index
 
-Use `RAKAZO_SESSION_FILE=<private stage session> node infra/acceptance/stage-mail-contacts.mjs --inspect` to verify the named QA contacts, their role and saved identities on shared stage. Use `--apply` to provision the same fixture idempotently. This creates contact records only.
+Create one new role through Kruit and one through New role in shared stage. Pass their conversation thread IDs to the read-only check:
+`RAKAZO_SESSION_FILE=<private stage session> node infra/acceptance/stage-mail-contacts.mjs --inspect <kruit-role-thread-id> <new-role-thread-id>`.
+It reads each role’s candidate directory and checks that Noah.Liu@wekruit.com, Adam.ylol@wekruit.com and Admin1@wekruit.com resolve to three separate candidate identities. Mailbox delivery and interview RSVP require separate receipts.
 
 Release gate: `smoke.mjs`, `regression.mjs`, `home-load.mjs`, `ui-regressions.mjs`
 (`ui-regressions-checks.mjs`), `simulated-customer.mjs --gate` (a journey blocks once it has
