@@ -923,6 +923,7 @@ export const JOURNEYS = [
   },
   {
     name: "candidate-shared-policy-panel",
+    isolatedPanelGmail: true,
     title: "Batch outreach, shared compensation question and one private negotiation",
     area: "sending",
     source: "Recruiter playbook: answer a common question once and keep negotiable terms with their owner",

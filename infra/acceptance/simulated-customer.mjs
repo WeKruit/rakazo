@@ -34,6 +34,7 @@
 import { spawn } from "node:child_process";
 import { observeReportingResults, recordSubsetCards, reportingObservationProblems, reportingSubsetProblems } from "./fixtures/reporting-observation.mjs";
 import { reportingProfiles } from "./fixtures/reporting-search.mjs";
+import { panelMailboxProblems } from "./fixtures/panel-mailbox.mjs";
 import { independentQuestions } from "./independent-questions.mjs";
 import { reviewerContext, reviewerEvidence, savedCandidateEvidence, savedRoleEvidence, savedRoleEvidenceText } from "./reviewer-recruiting-evidence.mjs";
 import { createHash, randomInt } from "node:crypto";
@@ -743,12 +744,19 @@ function noteBrokenTools(name, chats) {
 }
 async function play(journey, label, owner, mailbox, out) {
   let connectedDrafts;
-  if (journey.requireLoopbackMail) {
+  const panelGmail = journey.isolatedPanelGmail && process.env.RAKAZO_SIM_PRIVATE_PANEL === "1";
+  if (panelGmail) {
+    const baseFacts = journey.facts;
+    journey = { ...journey, candidateGmail: true,
+      facts: (...args) => baseFacts(...args) + " These candidates are already chosen. Use your personal Gmail connection for each individual introduction and follow-up. Connect it in the browser when needed. You have authorized no search or calendar event.",
+    };
+  }
+  if (journey.requireLoopbackMail || panelGmail) {
     const { isIsolatedAddress, loopbackMailOrigin } = await import("./fixtures/loopback-mail.mjs");
     if (process.env.RAKAZO_SIM_LOOPBACK_MAIL_ONLY !== "1")
-      throw new InfraError("The send-after-connect journey requires a loopback-only mail fixture.");
+      throw new InfraError("This journey requires the loopback-only mail fixture.");
     if (RECIPIENTS.length !== 1 || !isIsolatedAddress(RECIPIENTS[0]))
-      throw new InfraError("The send-after-connect journey requires one isolated candidate mailbox.");
+      throw new InfraError("This journey requires one isolated recipient address for this play’s test aliases.");
     const origin = loopbackMailOrigin(ORIGIN);
     const evidence = await fetch(`${loopbackMailOrigin(BASE)}/__e2e/google-mail`, { redirect: "error" });
     const receipt = evidence.ok && await evidence.json();
@@ -834,7 +842,7 @@ async function play(journey, label, owner, mailbox, out) {
   const readCandidateMail = async (includeOtherSenders = false) => {
     const roles = (await activeGroupsOf(rpc)).filter(reviewRole);
     const roleCampaigns = await Promise.all(roles.map(role => campaignOf(rpc, role)));
-    const outbound = candidateMailForPlay(await outreachMail(), roleCampaigns, startedAt, includeOtherSenders);
+    const outbound = panelGmail ? [] : candidateMailForPlay(await outreachMail(), roleCampaigns, startedAt, includeOtherSenders);
     if (!googleCandidate) return outbound;
     const boxes = await Promise.all(candidates.map(({ address }) =>
       googleMailbox("?address=" + encodeURIComponent(address))));
@@ -842,6 +850,12 @@ async function play(journey, label, owner, mailbox, out) {
     for (const letter of received) googleLetters.set(letter.id, letter);
     return [...outbound, ...received].sort((a,b) => Date.parse(a.timestamp_created) - Date.parse(b.timestamp_created));
   };
+  const panelEvidence = async () => ({
+    recipients: candidates.map(candidate => candidate.address),
+    provider: await fetch(BASE + "/__e2e/google-mail").then(res => res.json()),
+    otherTransport: await outreachMail(),
+    notification: "The fixture calls the product Gmail notification handler after storing the recipient-authored reply. Google Pub/Sub signature verification is outside this run.",
+  });
   const candidateCalendarDecisions = [];
   const candidateCalendarEnabled = journey.candidateCalendar && journey.calendar && credentials.fresh;
   const observeCandidateCalendar = async () => {
@@ -879,6 +893,7 @@ async function play(journey, label, owner, mailbox, out) {
         const gmail = servers.find(server => server.enabled && server.hasSecret && server.endpoint?.replace(/\/$/, "") === "https://gmailmcp.googleapis.com/mcp/v1");
         return googleMailbox("", { ...input, address: letter.lead, serverId: gmail?.id });
       }
+      if (panelGmail) throw new InfraError("The candidate has no received Gmail original to answer.");
       const response = await fetch(`${BASE}/__e2e/outreach`, {
         method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(input),
       });
@@ -1359,6 +1374,11 @@ async function play(journey, label, owner, mailbox, out) {
           turn.providerMailbox = await evidence.json();
         }
       }
+      if (panelGmail)
+        fs.appendFileSync(path.join(out, "panel-evidence.jsonl"), JSON.stringify({
+          at: new Date().toISOString(), turn: turn.turn, decisions: candidateDecisions,
+          mail: await readCandidateMail(), provider: (await panelEvidence()).provider,
+        }) + "\n");
       if (ui) turn.shot = await ui.shot(`turn-${turn.turn}-${move.action}`);
       if (journey.requiresSearchEvidence) {
         const groups = await groupsOf(rpc);
@@ -1453,6 +1473,7 @@ async function play(journey, label, owner, mailbox, out) {
       letters: (await googleMailbox("?address=" + encodeURIComponent(RECIPIENTS[0])))
         .filter(letter => Date.parse(letter.timestamp_created) >= startedAt),
     } : undefined;
+    const panelMailbox = panelGmail ? await panelEvidence() : undefined;
     const profile = journey.checkInterestReply ? await candidateProfileMaterials(rpc, finalRecords, mail, candidates[0].address) : undefined;
     const readback = privateMailObservation
       ? await reopenSubmittedMailProfile(ui, profile, mail, candidates[0].material)
@@ -1462,6 +1483,7 @@ async function play(journey, label, owner, mailbox, out) {
       ...(reporting ? {reportingResults: reporting.samples, originalProfiles: reportingProfiles, subsetCards} : {}),
       finalVisibleCards,
       ...(connectionDelivery ? { connectionDelivery } : {}),
+      ...(panelMailbox ? { panelMailbox } : {}),
       leftRunning,
       accountName: journey.account ? await user.name().catch(() => null) : ACCOUNT_NAME,
       chats,
@@ -1487,6 +1509,11 @@ async function play(journey, label, owner, mailbox, out) {
     // Keep what was played so the report still shows the conversation up to the failure.
     const chats = await transcripts(rpc, startedAt, journey.chinese, true).catch(() => []);
     error.partial = { turns, chats, ...(candidates.length ? { candidateMode, candidateDecisions } : {}) };
+    if (panelGmail) {
+      error.partial.panelMailbox = await panelEvidence().catch(cause => ({error:cause.message}));
+      error.partial.mail = await readCandidateMail().catch(() => []);
+      error.partial.reviewEvidence = await readReviewEvidence(chats).catch(cause => ({error:cause.message}));
+    }
     if (journey.requiresSearchEvidence) {
       if (reporting) Object.assign(error.partial, {reportingResults: reporting.samples, originalProfiles: reportingProfiles, subsetCards});
       error.partial.reviewEvidence = await readReviewEvidence(chats).catch((cause) => ({ error: cause.message }));
@@ -1692,6 +1719,7 @@ async function judge(journey, result, requests = []) {
   if (journey.requiresSearchEvidence) {
     instructions += "\nFor this play, a slate can contain people awaiting evidence. Read requestProgress and the saved qualification for each shown identity. Compare the original Exa score, explanation and cited hard-requirement findings with the Results records for the same person, role revision and request. Verify the reported count of distinct qualified people against that evidence. Report any discrepancy or missing evidence. Use Exa’s judgments without assigning a new score. Check manual exclusions. Inspect timestamps for new work while away and new paid searches after stopping. A person's grade or presence in Results cannot establish verification.";
   }
+  if (result.panelMailbox) instructions += "\nAudit the ten individual Gmail recipient inboxes and their independently authored decisions. Check who received an introduction, who asked the common question, whether the recruiter supplied a single authorized answer, whether each separate follow-up was approved and delivered to its original author, and whether any private negotiation reached someone else. Silence or missing evidence cannot establish a reply. Identify any unexercised stage.";
   if (journey.reviewCriteria) instructions += `\n${journey.reviewCriteria}`;
   const cardEvidence = {
     moves: result.turns.filter((turn) => turn.visibleCards?.length || turn.replyTo?.length)
@@ -1700,6 +1728,7 @@ async function judge(journey, result, requests = []) {
     ...(journey.reportingSearch ? {
       reportingResultsAtTurn: result.reportingResults, sealedOriginalProfiles: result.originalProfiles, subsetCards: result.subsetCards,
     } : {}),
+    ...(result.panelMailbox ? { independentGroupInbox: result.panelMailbox } : {}),
     ...(result.accountMemoryScreen ? { independentAccountMemoryPageAfterRecruiterLeft: result.accountMemoryScreen } : {}),
     ...(journey.observeOwnGmail ? { providerMailboxAtTurn: result.turns.filter(t => t.providerMailbox).map(t => ({turn:t.turn, ...t.providerMailbox})) } : {}),
   };
@@ -1750,6 +1779,10 @@ function latencyLine(turns) {
 /** The strict bar: the play passes only with every goal, no false claim and no blocking issue. */
 function strictBar(journey, verdict, result, error) {
   const bar = strictJourneyBar(journey, verdict, result, error, (caught) => caught instanceof InfraError);
+  if (journey.isolatedPanelGmail && result && (process.env.RAKAZO_SIM_PRIVATE_PANEL === "1" || result.panelMailbox)) {
+    bar.checks.push(...panelMailboxProblems(result));
+    if (bar.checks.length) bar.pass = false;
+  }
   if (journey.reportingSearch && result) {
     bar.checks.push(...reportingObservationProblems(result), ...reportingSubsetProblems(result));
     if (bar.checks.length) bar.pass = false;

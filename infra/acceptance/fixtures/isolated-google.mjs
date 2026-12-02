@@ -67,7 +67,7 @@ export function decodeSubmission(raw) {
 }
 
 /** OAuth and mailbox boundaries shared by isolated browser journeys. */
-export function isolatedGoogle({ inbox = new Map(), clientReplies = [], gmailReads = [], loopbackOrigin = undefined } = {}) {
+export function isolatedGoogle({ inbox = new Map(), clientReplies = [], gmailReads = [], loopbackOrigin = undefined, panelEvidence = process.env.RAKAZO_SIM_PRIVATE_PANEL === "1" } = {}) {
   const calendar = new GoogleCalendarEmulator();
   const gmail = `https://${gmailHost}/mcp/v1`;
   const refreshGrants = new Map();
@@ -234,7 +234,11 @@ export function isolatedGoogle({ inbox = new Map(), clientReplies = [], gmailRea
     calendar,
     mailReceipts() {
       return {
-        ...(loopbackOrigin ? { transport: "in-process mail emulator", browserOrigin: loopbackOrigin } : {}),
+        ...(loopbackOrigin ? {
+          transport: "in-process mail emulator", browserOrigin: loopbackOrigin,
+          ...(panelEvidence ? { received: clientReplies.map(({id,threadId,inReplyTo,from,to,body,receivedAt}) => ({id,threadId,inReplyTo,from,to,body,receivedAt})),
+          reads: gmailReads.map(read => ({...read})), } : {}),
+        } : {}),
         accounts: [...new Set([...grants.values()].map(grant => grant.owner))],
         sent: [...inbox.values()].flat().map(({id, threadId, from, to, receivedAt, subject, body, attachments = []}) => ({
           id, threadId, from, to, receivedAt, subject, body, attachments: attachments.map(({bytes, ...metadata}) => metadata),
