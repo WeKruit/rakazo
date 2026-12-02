@@ -126,6 +126,28 @@ async function observation(db, { email, groupId, sessionProof, startedAt, search
     ),
   };
   if (reportingSearch) {
+    // Preserve only the dated account limit the product supplied to this role.
+    // Each SDK user frame may also contain recruiter text and prior messages.
+    const frames = (await db.query(
+      `SELECT e.timestamp, e.body#>>'{message,content,0,text}' AS context
+       FROM session_entries e JOIN conversation_sessions s ON s.id=e."sessionId"
+       WHERE s."threadId"=$1 AND s."userId"=$2 AND s."spaceId"=$3
+         AND e.timestamp >= $4 AND e.type='claude' AND e.body->>'type'='user'
+         AND e.body#>>'{message,content,0,text}' LIKE '%<run_facts>%'
+       ORDER BY e.timestamp`,
+      [role.id, role.userId, role.spaceId, startedAt],
+    )).rows;
+    record.search.accountLimits = frames.flatMap(({timestamp, context}) => {
+      let envelope;
+      try { envelope = JSON.parse(context); } catch { return []; }
+      const facts = Array.isArray(envelope?.conversationContext) &&
+        envelope.conversationContext.find(part => typeof part === "string" && part.startsWith("<run_facts>\n"));
+      if (!facts) return [];
+      const limit = facts.split("\n").find(line =>
+        line.startsWith("The monthly account-wide spending cap for all paid work combined is USD ") ||
+        line === "No monthly account-wide spending cap applies to paid work on this account.");
+      return limit ? [{at: new Date(Number(timestamp)).toISOString(), limit}] : [];
+    });
     record.search.subsetMessages = (await db.query(
       `SELECT m.id,m.seq,m."createdAt",block->'result' AS report
        FROM messages m JOIN threads t ON t.id=m."threadId"
@@ -147,6 +169,56 @@ async function observation(db, { email, groupId, sessionProof, startedAt, search
        ORDER BY u."createdAt"`,
       [role.userId,role.spaceId,role.roleId],
     )).rows;
+    // A report can be opened directly from its original role message in Kruit.
+    // Bind the source and user-visible answer to the same account, role and human turn.
+    const mainReads = `
+      SELECT n.id,n."threadId",s.id AS session,g.id AS "mainGroupId",n."createdAt",n."completedAt",
+        ARRAY(SELECT m.id FROM messages m WHERE m."threadId"=n."threadId" AND m."runId"=n.id AND m.role='bot'
+          AND EXISTS (SELECT FROM jsonb_array_elements(m.blocks) block WHERE block->>'kind'='text')) AS answers
+      FROM runs n JOIN conversation_sessions s ON s."threadId"=n."threadId" AND s."botId"=n."botId"
+        AND s."spaceId"=n."spaceId" AND s."userId"=n."userId"
+      JOIN threads t ON t.id=s."threadId" AND t."userId"=s."userId" AND t."spaceId"=s."spaceId"
+      JOIN chat_groups g ON g.id=t."groupId" AND g."userId"=t."userId" AND g."spaceId"=t."spaceId"
+      JOIN messages ask ON ask.id=n."sourceMessageId" AND ask."threadId"=t.id AND ask.role='user'
+      WHERE n."userId"=$1 AND n."spaceId"=$2 AND g.id LIKE 'recruiting-global-%'
+        AND n."createdAt">=to_timestamp($3::double precision/1000)`;
+    const readArgs = [role.userId,role.spaceId,startedAt,role.id,groupId];
+    record.search.directReportReads = (await db.query(
+      `WITH main AS (${mainReads})
+       SELECT n."mainGroupId",n.answers AS "visibleMessageIds",m.id AS "linkMessageId",
+         src.id AS "sourceMessageId",'latest_report' AS method
+       FROM main n JOIN messages m ON m."threadId"=n."threadId" AND m."runId"=n.id AND m.role='bot'
+       CROSS JOIN LATERAL jsonb_array_elements(m.blocks) b
+       JOIN messages src ON src.id=b->>'messageId' AND src."threadId"=$4 AND src.role='bot'
+       WHERE m."clientNonce" LIKE 'role-report:%' AND b->>'kind'='role_link' AND b->>'groupId'=$5`,
+      readArgs,
+    )).rows;
+    const historyReads = (await db.query(
+      `WITH main AS (${mainReads})
+       SELECT n."mainGroupId",n.answers AS "visibleMessageIds",src.id AS "sourceMessageId",out->'content' AS content
+       FROM main n JOIN session_entries e ON e."sessionId"=n.session AND e.body->>'type'='assistant'
+         AND e.timestamp BETWEEN extract(epoch FROM n."createdAt")*1000 AND extract(epoch FROM n."completedAt")*1000
+       CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(e.body#>'{message,content}')='array'
+         THEN e.body#>'{message,content}' ELSE '[]'::jsonb END) call
+       JOIN messages src ON src.id=call#>>'{input,messageId}' AND src."threadId"=$4 AND src.role='bot'
+       JOIN session_entries response ON response."sessionId"=n.session AND response.seq>e.seq AND response.body->>'type'='user'
+         AND response.timestamp<=extract(epoch FROM n."completedAt")*1000
+       CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(response.body#>'{message,content}')='array'
+         THEN response.body#>'{message,content}' ELSE '[]'::jsonb END) out
+       WHERE call->>'type'='tool_use' AND call->>'name'='mcp__recruiting__read_history' AND call#>>'{input,threadId}'=$4
+         AND out->>'type'='tool_result' AND out->>'tool_use_id'=call->>'id' AND out->>'is_error' IS DISTINCT FROM 'true'`,
+      readArgs.slice(0,4),
+    )).rows;
+    for (const {content,...read} of historyReads) {
+      for (const part of Array.isArray(content) ? content : []) {
+        if (part.type !== "text") continue;
+        let original;
+        try { original = JSON.parse(part.text).messages.find(m => m.messageId === read.sourceMessageId); }
+        catch { continue; }
+        if (original?.role === "bot" && original.text && original.textOffset === 0 && original.truncated === false)
+          record.search.directReportReads.push({...read,method:"read_history",originalText:original.text});
+      }
+    }
     record.search.mainReturns = (await db.query(
       `SELECT i.id,i."operationId",i."createdAt",i."deliveredAt",i.payload->>'text' AS body,
           i.payload->'nativePeer' AS receipt, g.id AS "mainGroupId",

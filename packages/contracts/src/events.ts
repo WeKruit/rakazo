@@ -618,6 +618,7 @@ export const MessageBlock = z.discriminatedUnion("kind", [
   z.object({
     /** Opens a role's conversation from another conversation. */
     kind: z.literal("role_link"),
+    messageId: Id.optional(),
     groupId: z.string(),
     title: z.string(),
   }),

@@ -3848,7 +3848,7 @@ type RoleCandidatesInput = {
 };
 type RoleCandidatesSourcedPage = Pick<
   ListRecruitingCandidatesOutput,
-  "items" | "nextCursor" | "total" | "counts" | "crmTarget"
+  "items" | "nextCursor" | "total" | "counts" | "crmTarget" | "reportReferences"
 >;
 type RoleCandidatesCrmRow = Extract<
   RecruitingCrmDataOutput,
@@ -4086,6 +4086,7 @@ export async function mergeRoleCandidates(
       nextCursor = roleCandidatesCursor.write(scope, { o: crmOffset + crm.rows.length, k: 0 });
   }
   return {
+    ...(sourced.reportReferences ? { reportReferences: sourced.reportReferences } : {}),
     items,
     nextCursor,
     total:

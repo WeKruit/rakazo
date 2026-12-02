@@ -202,6 +202,32 @@ export function candidatesTool(
           callArgs,
           turn.context,
         );
+        if (result && "operation" in result && result.operation === "latest_report" && "original" in result) {
+          const found = result.original;
+          if (found && turn.accountWide && turn.turnMessage && !isAutomationRunTrigger(turn.run.trigger)) {
+            const { groupId, roleId, roleRevisionId } = found.references;
+            const zh = (await turnLanguage(deps, turn)) === "zh";
+            const originals = [
+              ...(found.latestPublishedReport ? [{ messageId: found.latestPublishedReport.messageId,
+                title: zh ? "岗位已发布的候选人分组" : "Published candidate report" }] : []),
+              ...(found.latestRoleReply ? [{ messageId: found.latestRoleReply.messageId,
+                title: zh ? "岗位的最新回复" : "Latest reply from the role" }] : []),
+            ];
+            if (originals.length) {
+              const nonce = `role-report:${turn.run.id}:${roleId}:${roleRevisionId}:${originals.map((r) => r.messageId).join(":")}`;
+              try {
+                await publishMessage(deps, turn.run, "bot", originals.map((original) =>
+                  ({ kind: "role_link", groupId, ...original })), undefined, nonce);
+              } catch (error) {
+                if (!isUniqueViolation(error) || !await deps.prisma.message.findFirst({
+                  where: { threadId: turn.thread.id, runId: turn.run.id, clientNonce: nonce },
+                  select: { id: true },
+                })) throw error;
+              }
+            }
+          }
+          return result as ToolOutput;
+        }
         if (
           args.operation === "subset" &&
           args.show === true &&

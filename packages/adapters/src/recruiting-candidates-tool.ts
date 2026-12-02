@@ -30,6 +30,7 @@ import { roleCandidateMailHistory } from "./candidate-mail-arrival.js";
 import { readCandidateRecords } from "./candidate-record.js";
 import { listRecruitingAccountContacts, readRecruitingAccountView } from "./recruiting-account.js";
 import { getRecruitingCorrespondence } from "./recruiting-reads.js";
+import { readRoleReport } from "@rakazo/db";
 import { readRecruitingCandidatePage } from "./recruiting-candidate-page.js";
 import {
   createRecruitingCandidateReportReader,
@@ -240,6 +241,13 @@ export async function executeRecruitingCandidatesTool(
         select: { id: true, title: true },
       }),
     });
+    if (input.operation === "latest_report") {
+      const selected = roleId ?? input.roleId;
+      if (!selected) return noCurrentRole();
+      const original = await readRoleReport(deps.prisma, trusted.actor, selected);
+      succeeded = true;
+      return { operation: "latest_report" as const, original };
+    }
     if (input.operation === "mail_history") {
       if (!roleId)
         throw new IsolationError(
@@ -571,6 +579,7 @@ export async function executeRecruitingCandidatesTool(
         });
         succeeded = true;
         return {
+          ...(result.reportReferences ? { reportReferences: result.reportReferences } : {}),
           roleId: result.roleId,
           roleRevisionId: result.roleRevisionId,
           total: result.total,

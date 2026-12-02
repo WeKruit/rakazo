@@ -5,7 +5,7 @@ import { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Prisma } from "./client.js";
 import { PrismaClient } from "./client.js";
-import { readHistory, roleMessageTextBlocks, roleReportEvidence, searchHistory } from "./history-retrieval.js";
+import { readHistory, readRoleReport, roleMessageTextBlocks, roleReportEvidence, searchHistory } from "./history-retrieval.js";
 
 // Temporary synthetic tables shadow product tables. Never inspect existing chat content.
 const enabled = process.env.VERIFY_DATABASE && process.env.DATABASE_URL;
@@ -115,6 +115,24 @@ postgres("history retrieval (PostgreSQL)", () => {
     }
     expect((await roleReportEvidence(prisma, here, "report-role")).latestPublishedReport)
       .toEqual({messageId:"published",result});
+    await pool.query(`
+      INSERT INTO runs (id,"threadId","spaceId","userId","botId","initialRecruitingRoleRevisionId")
+      VALUES ('report-run','report-thread','synthetic-space','synthetic-user','synthetic-bot','report-rev');
+      INSERT INTO messages (id,"threadId",seq,role,"botId","runId",blocks) VALUES
+        ('role-summary','report-thread',6,'bot','synthetic-bot','report-run',
+          '[{"kind":"text","text":"The client update from the role."}]');
+    `);
+    const original = await readRoleReport(prisma, here, "report-role");
+    expect(original?.latestPublishedReport).toEqual({ messageId: "published", result });
+    expect(original?.latestRoleReply).toEqual({
+      messageId: "role-summary", text: "The client update from the role.",
+    });
+    expect(original?.references).toMatchObject({ groupId: "report-group", threadId: "report-thread",
+      publishedMessageId: "published", replyMessageId: "role-summary" });
+    expect(await readRoleReport(prisma, { ...here, userId: "other" }, "report-role")).toBeNull();
+    await pool.query("DELETE FROM messages WHERE id='published'");
+    expect((await readRoleReport(prisma, here, "report-role"))?.latestPublishedReport).toBeUndefined();
+    expect((await readRoleReport(prisma, here, "report-role"))?.latestRoleReply?.messageId).toBe("role-summary");
     for (const wrong of [{ ...here, userId: "other" }, { ...here, botId: "stranger" }, scope]) {
       const evidence = await roleReportEvidence(prisma, wrong, "report-role");
       expect(evidence.sources).toEqual([]);

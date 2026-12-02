@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { type HistoryReadInput, type HistorySearchInput, type MessageBlock, RecruitingCandidateSubsetResultSchema } from "@rakazo/contracts";
+import { type HistoryReadInput, type HistorySearchInput, type MessageBlock, type RoleReportReferences, RecruitingCandidateSubsetResultSchema } from "@rakazo/contracts";
 import type { BoundApprovalRoute } from "@rakazo/core";
 import {
   BACKGROUND_RUN_TRIGGERS,
@@ -182,20 +182,68 @@ export async function roleReportEvidence(
       AND EXISTS (SELECT FROM jsonb_array_elements(m.blocks) b
         WHERE b->>'kind'='text' AND strpos(b->>'text',ref->>'quote')>0)
     ORDER BY 1,2`);
-  const [published] = await db.$queryRaw<{ messageId: string; result: Prisma.JsonValue }[]>(Prisma.sql`
-    SELECT m.id AS "messageId", b->'result' AS result
-    FROM recruiting_roles r JOIN threads t ON t.id = r."sourceThreadId" AND t."activeRecruitingRoleId" = r.id
-    JOIN messages m ON m."threadId" = t.id AND m.role = 'bot' AND m."botId" = ${scope.botId}
-    CROSS JOIN LATERAL jsonb_array_elements(m.blocks) b
-    WHERE ${visible(scope)} AND r.id = ${roleId} AND r."userId" = t."userId" AND r."spaceId" = t."spaceId"
-      AND r."archivedAt" IS NULL AND b->>'kind' = 'candidate_subset' AND b#>>'{result,roleId}' = r.id
-      AND b#>>'{result,roleRevisionId}' = r."currentRevisionId"
-    ORDER BY m.seq DESC LIMIT 1`);
-  const report = RecruitingCandidateSubsetResultSchema.safeParse(published?.result);
+  const report = await readRoleReport(db, scope, roleId, scope);
   return {
     threadId: scope.threadId,
     sources,
-    ...(published && report.success ? { latestPublishedReport: { messageId: published.messageId, result: report.data } } : {}),
+    ...(report?.latestPublishedReport ? { latestPublishedReport: report.latestPublishedReport } : {}),
+  };
+}
+
+/** The directory and the report tool address the same original messages in the active role.
+ * A text reply is the role's own wording; only a published subset can attest group membership. */
+export async function readRoleReport(
+  db: Pick<PrismaClient, "$queryRaw">,
+  actor: Pick<HistoryScope, "spaceId" | "userId">,
+  roleId: string,
+  authorScope?: HistoryScope,
+  referencesOnly = false,
+) {
+  if (authorScope?.channelId) return null;
+  const messages = await db.$queryRaw<{
+    messageId: string; roleId: string; roleRevisionId: string; threadId: string; groupId: string;
+    kind: "candidate_subset" | "role_reply"; blocks: Prisma.JsonValue;
+  }[]>(Prisma.sql`
+    SELECT DISTINCT ON (chosen.kind) m.id AS "messageId", r.id AS "roleId",
+      r."currentRevisionId" AS "roleRevisionId", t.id AS "threadId", g.id AS "groupId",
+      chosen.kind, ${referencesOnly ? Prisma.sql`NULL::jsonb` : Prisma.sql`m.blocks`} AS blocks
+    FROM recruiting_roles r JOIN threads t ON t.id=r."sourceThreadId" AND t."activeRecruitingRoleId"=r.id
+      AND t."spaceId"=r."spaceId" AND t."userId"=r."userId"
+    JOIN chat_groups g ON g.id=t."groupId" AND g."spaceId"=t."spaceId" AND g."userId"=t."userId" AND g."archivedAt" IS NULL
+    JOIN messages m ON m."threadId"=t.id AND m.role='bot'
+    JOIN chat_group_members member ON member."groupId"=g.id AND member."botId"=m."botId"
+    LEFT JOIN runs n ON n.id=m."runId" AND n."threadId"=t.id AND n."spaceId"=r."spaceId"
+      AND n."userId"=r."userId" AND n."botId"=m."botId"
+    CROSS JOIN LATERAL (
+      SELECT 'candidate_subset' AS kind WHERE EXISTS(SELECT FROM jsonb_array_elements(m.blocks) b
+        WHERE b->>'kind'='candidate_subset' AND b#>>'{result,roleId}'=r.id AND b#>>'{result,roleRevisionId}'=r."currentRevisionId")
+      UNION ALL SELECT 'role_reply' WHERE n."initialRecruitingRoleRevisionId"=r."currentRevisionId"
+        AND EXISTS(SELECT FROM jsonb_array_elements(m.blocks) b WHERE b->>'kind'='text' AND length(trim(b->>'text'))>0)
+    ) chosen
+    WHERE r.id=${roleId} AND r."spaceId"=${actor.spaceId} AND r."userId"=${actor.userId}
+      AND r."archivedAt" IS NULL AND NOT EXISTS(SELECT FROM external_messages x WHERE x."threadMessageId"=m.id)
+      ${authorScope ? Prisma.sql`AND ${visible(authorScope)} AND m."botId"=${authorScope.botId}` : Prisma.empty}
+    ORDER BY chosen.kind, m.seq DESC`);
+  const first = messages[0];
+  if (!first) return null;
+  const references: RoleReportReferences = {
+    roleId: first.roleId, roleRevisionId: first.roleRevisionId, groupId: first.groupId, threadId: first.threadId,
+  };
+  const published = messages.find((row) => row.kind === "candidate_subset");
+  const reply = messages.find((row) => row.kind === "role_reply");
+  if (published) references.publishedMessageId = published.messageId;
+  if (reply) references.replyMessageId = reply.messageId;
+  const blocks = (raw: Prisma.JsonValue | undefined) => Array.isArray(raw)
+    ? raw.filter((b): b is Prisma.JsonObject => !!b && typeof b === "object" && !Array.isArray(b)) : [];
+  const subset = blocks(published?.blocks).filter((b) => b.kind === "candidate_subset")
+    .map((b) => RecruitingCandidateSubsetResultSchema.safeParse(b.result))
+    .find((r) => r.success && r.data.roleRevisionId === first.roleRevisionId && r.data.roleId === first.roleId);
+  const text = blocks(reply?.blocks).filter((b) => b.kind === "text" && typeof b.text === "string")
+    .map((b) => b.text).join("\n\n");
+  return {
+    references,
+    ...(published && subset?.success ? { latestPublishedReport: { messageId: published.messageId, result: subset.data } } : {}),
+    ...(reply && text ? { latestRoleReply: { messageId: reply.messageId, text } } : {}),
   };
 }
 

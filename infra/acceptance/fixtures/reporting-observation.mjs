@@ -56,6 +56,28 @@ function usdLabel(value) {
     maximumFractionDigits:6}).format(value).replace(/\s+/g," ");
 }
 
+function visibleDirectReports(result, search) {
+  return (search.directReportReads ?? []).flatMap(read => {
+    const chat = result.chats.find(chat => chat.group.id === read.mainGroupId);
+    const visibleAnswer = chat?.messages.some(message => message.role === "bot" && message.text &&
+      read.visibleMessageIds.includes(message.id));
+    if (!visibleAnswer) return [];
+    const source = search.subsetMessages?.find(message => message.id === read.sourceMessageId);
+    if (!source) return [];
+    if (read.method === "latest_report")
+      return chat.messages.some(message => message.id === read.linkMessageId && message.role === "bot")
+        ? [source.report] : [];
+    if (read.method === "read_history") {
+      try {
+        const value = JSON.parse(read.originalText);
+        return value.operation === "subset" && value.criterion === source.report.criterion &&
+          matchesMembership(value, source.report) ? [value] : [];
+      } catch { return []; }
+    }
+    return [];
+  });
+}
+
 // This gate checks structured receipts, UI currency labels and identity joins.
 // The reviewers alone assess conversational answers and the meaning of source records.
 export function reportingObservationProblems(result) {
@@ -95,7 +117,7 @@ export function reportingObservationProblems(result) {
     issues.push("No matching browser and request-ledger reading while a reservation was outstanding");
   if (!readings.some(r => r.after.budget.settledUsd === reportingReceiptUsd && r.after.budget.reservedUsd === 0))
     issues.push("No matching browser and request-ledger reading after settlement");
-  if (!search.mainReturns?.some(r => r.deliveredAt && r.receipt?.id && r.body &&
+  if (!visibleDirectReports(result, search).length && !search.mainReturns?.some(r => r.deliveredAt && r.receipt?.id && r.body &&
       result.chats.some(chat => chat.group.id === r.mainGroupId &&
         chat.messages.some(m => r.visibleMessageIds.includes(m.id) && m.role === "bot" && m.text))))
     issues.push("No delivered role-to-main report tied to a recruiter-visible answer");
@@ -235,9 +257,9 @@ export function reportingSubsetProblems(result) {
       }),
     );
   const errors = [];
-  if (!native.some((value) => matchesMembership(value, expected)))
+  if (![...native, ...visibleDirectReports(result, search)].some((value) => matchesMembership(value, expected)))
     errors.push(
-      "No native role-to-main subset matches the independently identified people and remainder",
+      "No returned or directly opened role report matches the independently identified people and remainder",
     );
   const messages = search.subsetMessages ?? [];
   const rolePath = "/app/g/" + encodeURIComponent(role.groupId);

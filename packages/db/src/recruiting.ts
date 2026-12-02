@@ -1,3 +1,4 @@
+import { readRoleReport } from "./history-retrieval.js";
 import {
   type DecisionPerson,
   candidateConsideration,
@@ -6799,7 +6800,11 @@ export async function listRecruitingCandidates(
             ...mergeRecruitingProfileFacts(saved, source.data),
           });
       }
+      const report = !input.cursor && !exactKeys && !input.query
+        ? await readRoleReport(tx, actor, role.id, undefined, true)
+        : null;
       return ListRecruitingCandidatesOutput.parse({
+        ...(report ? { reportReferences: report.references } : {}),
         sortAvailability: { rank: rankAvailable, tier: tierAvailable, score: scoreAvailable },
         crmTarget: attached
           ? { bindingEffectId: null, target: attached }

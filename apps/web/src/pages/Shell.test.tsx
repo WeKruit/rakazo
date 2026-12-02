@@ -2835,6 +2835,21 @@ it("defers hidden conversation icons until revealed without remounting the draft
   expect(shellApi.send).not.toHaveBeenCalled();
 });
 
+it("opens a retrieved role report at its exact original message", async () => {
+  await renderFeedbackShell("group", undefined, {
+    openFeedback: false,
+    messages: [{
+      id: "reported", threadId: "thread-1", seq: 2, role: "bot", botId: "bot-1",
+      createdAt: "2026-01-01T00:00:00Z",
+      blocks: [{ kind: "role_link", groupId: "source-group", title: "Latest reply from the role", messageId: "source-report" }],
+    }],
+  });
+  await vi.waitFor(async () => {
+    await act(async () => {});
+    expect(container!.querySelector('a[href="/app/g/source-group?m=source-report"]')).not.toBeNull();
+  }, 5_000);
+});
+
 it("opens a saved candidate subset from the conversation message on reload", async () => {
   const message: ThreadMessage = {
     id: "subset-message",

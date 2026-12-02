@@ -1138,7 +1138,18 @@ export const RecruitingCandidateSchema = z.strictObject({
   lastDiscoveredAt: IsoDate.nullable(),
 });
 export type RecruitingCandidate = z.infer<typeof RecruitingCandidateSchema>;
+const RoleReportReferences = z.strictObject({
+  roleId: RecruitingId,
+  roleRevisionId: RecruitingId,
+  groupId: RecruitingId,
+  threadId: RecruitingId,
+  publishedMessageId: RecruitingId.optional(),
+  replyMessageId: RecruitingId.optional(),
+});
+export type RoleReportReferences = z.infer<typeof RoleReportReferences>;
+
 export const ListRecruitingCandidatesOutput = z.strictObject({
+  reportReferences: RoleReportReferences.optional(),
   sortAvailability: z.strictObject({ rank: z.boolean(), tier: z.boolean(), score: z.boolean() }),
   crmTarget: z
     .strictObject({ bindingEffectId: RecruitingId.nullable(), target: RecruitingCrmTargetSchema })
@@ -1230,6 +1241,7 @@ export const RecruitingRoleCandidateSchema = z.strictObject({
 });
 export type RecruitingRoleCandidate = z.infer<typeof RecruitingRoleCandidateSchema>;
 export const RecruitingRoleCandidatesOutputSchema = z.strictObject({
+  reportReferences: RoleReportReferences.optional(),
   items: z.array(RecruitingRoleCandidateSchema),
   nextCursor: Text.nullable(),
   total: z.number().int().nonnegative().nullable(),
@@ -1324,6 +1336,7 @@ export const RecruitingCandidateSubsetResultSchema = RecruitingCandidateSubsetSc
 export type RecruitingCandidateSubsetResult = z.infer<typeof RecruitingCandidateSubsetResultSchema>;
 
 export const RecruitingCandidatesToolInputSchema = z.discriminatedUnion("operation", [
+  z.strictObject({ operation: z.literal("latest_report"), roleId: RecruitingId.optional() }),
   ListRecruitingCandidatesInput.pick({ query: true, cursor: true, sort: true }).extend({
     operation: z.literal("list"),
     limit: z.number().int().min(1).max(200).optional(),

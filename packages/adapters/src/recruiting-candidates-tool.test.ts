@@ -14,6 +14,7 @@ import {
 const db = vi.hoisted(() => ({
   workspace: vi.fn(),
   roleId: vi.fn(),
+  report: vi.fn(),
   material: vi.fn(),
   candidates: vi.fn(),
   sources: vi.fn(),
@@ -38,6 +39,7 @@ vi.mock("./recruiting-research.js", async (original) => ({
 vi.mock("@rakazo/db", async (original) => ({
   ...(await original<object>()),
   getRecruitingWorkspace: db.workspace,
+  readRoleReport: db.report,
   getRecruitingWorkspaceRoleId: db.roleId,
   recordRecruitingWebMaterial: db.material,
   listRecruitingCandidates: db.candidates,
@@ -204,6 +206,23 @@ describe("native saved candidate reads", () => {
       async (...args: unknown[]) =>
         ((await db.workspace(...args)) as typeof workspace | null)?.role.id ?? null,
     );
+  });
+
+  it("opens a saved role reply with its original reference even when there is no published subset", async () => {
+    db.roleId.mockResolvedValue(null);
+    const original = {
+      references: { roleId: "named", roleRevisionId: "v", threadId: "source-thread",
+        groupId: "role-group", replyMessageId: "actual-message" },
+      latestRoleReply: { messageId: "actual-message", text: "The role's original answer." },
+    };
+    db.report.mockResolvedValueOnce(original).mockResolvedValueOnce(null);
+    const f = fixture();
+    const read = () => executeRecruitingCandidatesTool(
+      f.deps, trusted, { operation: "latest_report", roleId: "named" }, context,
+    );
+    expect(await read()).toEqual({ operation: "latest_report", original });
+    expect(await read()).toEqual({ operation: "latest_report", original: null });
+    expect(db.candidates).not.toHaveBeenCalled();
   });
 
   it("reads candidates with the current role id instead of the full role snapshot", async () => {

@@ -731,7 +731,7 @@ export const MessageView = memo(function MessageView({
               title={block.title}
               // A role team's card copied here opens the role's conversation at that card.
               messageId={
-                message.blocks.flatMap((other) =>
+                block.messageId ?? message.blocks.flatMap((other) =>
                   other.kind === "ask" && other.answerTarget ? [other.answerTarget.messageId] : [],
                 )[0]
               }
