@@ -6008,6 +6008,14 @@ describe("chat open latency with 300 ms reads", () => {
     expect(shellApi.get).toHaveBeenCalledWith({ botId: "bot-2" }, expect.anything());
   });
 
+  it("keeps a directly opened role in loading state before its roster and transcript arrive", async () => {
+    setToolActivityPreference("off");
+    const view = await openSlowly();
+    await view.navigate("/app/g/role-outside-first-page?view=conversation");
+    expect(container!.textContent).not.toContain("Start recruiting");
+    expect(container!.querySelector('[role="status"][aria-label="Loading…"]')).not.toBeNull();
+  });
+
   it("shows message skeletons and the composer while an unvisited chat loads", async () => {
     const view = await openSlowly();
     await view.navigate("/app/bot-2");

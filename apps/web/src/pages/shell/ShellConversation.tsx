@@ -872,7 +872,7 @@ export function ShellConversation({
                   ) : null}
                 </div>
               </div>
-              {!active && !activeGroup && initialBotsLoaded ? (
+              {!model.botId && !groupId && !active && !activeGroup && initialBotsLoaded ? (
                 <div className="grid flex-1 place-items-center">
                   <Button
                     onClick={() =>
