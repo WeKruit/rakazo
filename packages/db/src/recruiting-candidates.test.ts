@@ -117,6 +117,38 @@ function candidateProjectionRows(
 
 describe("candidate listing and shortlist boundaries", () => {
   beforeEach(() => vi.clearAllMocks());
+  it("resolves the saved evidence subset population on one current, authorized role snapshot", async () => {
+    const f = fixture();
+    f.tx.$queryRaw.mockResolvedValueOnce([
+      { candidateKey: "one", name: "Current Name", sourcePageId: null, profileSourcePageIds: [] },
+    ]);
+    expect(
+      await recruiting.readRecruitingSubsetPopulation(f.prisma, actor, {
+        roleId: "role",
+        roleRevisionId: "revision",
+      }),
+    ).toEqual([{ candidateKey: "one", name: "Current Name" }]);
+    expect(f.tx.recruitingRole.findFirst).toHaveBeenCalledWith({
+      where: { id: "role", spaceId: actor.spaceId, userId: actor.userId },
+    });
+    await expect(
+      recruiting.readRecruitingSubsetPopulation(f.prisma, actor, {
+        roleId: "role",
+        roleRevisionId: "stale",
+      }),
+    ).rejects.toThrow(/revision/i);
+    await expect(
+      recruiting.readRecruitingSubsetPopulation(f.prisma, actor, {
+        roleId: "role",
+        roleRevisionId: "revision",
+        round: 3,
+      }),
+    ).rejects.toThrow(/round/i);
+    expect(f.tx.recruitingCalibrationRound.findFirst).toHaveBeenCalledWith({
+      where: { roleId: "role", round: 3 },
+      orderBy: { round: "desc" },
+    });
+  });
   it("reads an empty filtered page with global counts in one candidate projection", async () => {
     const f = fixture();
     f.tx.$queryRaw.mockResolvedValueOnce(
@@ -5873,6 +5905,20 @@ describe("calibration round view", () => {
       "pass",
       undefined,
     ]);
+    // The round's original roster can answer a new question against the changed brief.
+    f.role.currentRevisionId = "revised";
+    const scope = { roleId: f.role.id, round: 1 };
+    await expect(
+      recruiting.readRecruitingSubsetPopulation(f.prisma, actor, {
+        ...scope,
+        roleRevisionId: "revision",
+      }),
+    ).rejects.toThrow(/revision/i);
+    const people = await recruiting.readRecruitingSubsetPopulation(f.prisma, actor, {
+      ...scope,
+      roleRevisionId: "revised",
+    });
+    expect(people.map((person) => person.candidateKey)).toEqual(["a", "b", "c"]);
     // The card that takes this round's votes is the one of the run whose call recorded it.
     expect(view.runId).toBe("round-run");
   });

@@ -17,6 +17,7 @@ const db = vi.hoisted(() => ({
   candidates: vi.fn(),
   sources: vi.fn(),
   round: vi.fn(),
+  subsetPopulation: vi.fn(),
   marks: vi.fn(async () => [] as unknown[]),
   seen: vi.fn(async (): Promise<RecruiterSeen> => ({ latestRound: null, people: new Map() })),
 }));
@@ -41,6 +42,7 @@ vi.mock("@rakazo/db", async (original) => ({
   listRecruitingCandidates: db.candidates,
   listRecruitingCandidateSources: db.sources,
   readRecruitingCalibrationRound: db.round,
+  readRecruitingSubsetPopulation: db.subsetPopulation,
   readRecruitingResultsMarks: db.marks,
   readRecruiterSeen: db.seen,
 }));
@@ -202,6 +204,113 @@ describe("native saved candidate reads", () => {
     expect(db.roleId).toHaveBeenCalledWith(f.deps.prisma, actor, { threadId: "thread" });
     expect(db.workspace).not.toHaveBeenCalled();
     expect(db.candidates).toHaveBeenCalledWith(f.deps.prisma, actor, { roleId: "role" });
+  });
+
+  describe("evidence subset", () => {
+    const people = Array.from({ length: 10 }, (_, i) => ({
+      candidateKey: `person-${i + 1}`,
+      name: `Person ${i + 1}`,
+    }));
+    const matchedKeys = people.slice(0, 8).map((person) => person.candidateKey);
+    const otherKeys = people.slice(8).map((person) => person.candidateKey);
+    const selection = {
+      operation: "subset",
+      criterion: "documented production upgrades",
+      roleId: "role",
+      roleRevisionId: "revision",
+      round: 1,
+      matchedKeys,
+      otherKeys,
+    };
+    beforeEach(() => {
+      db.subsetPopulation.mockResolvedValue(people);
+    });
+    it("counts the eight distinct selected people from the same round and revision", async () => {
+      const f = fixture();
+      expect(
+        await executeRecruitingCandidatesTool(
+          f.deps,
+          trusted,
+          {
+            ...selection,
+            matchedKeys: [...matchedKeys, matchedKeys[0]],
+          },
+          context,
+        ),
+      ).toMatchObject({
+        roleId: "role",
+        roleRevisionId: "revision",
+        round: 1,
+        criterion: selection.criterion,
+        members: people.slice(0, 8),
+        count: 8,
+        complete: true,
+        populationCount: 10,
+        unresolvedKeys: [],
+      });
+      expect(db.subsetPopulation).toHaveBeenCalledWith(f.deps.prisma, actor, {
+        roleId: "role",
+        roleRevisionId: "revision",
+        round: 1,
+      });
+    });
+    it("returns unread people and withholds the final count, including on a role-wide question", async () => {
+      const { round: _round, ...roleSelection } = selection;
+      const result = await executeRecruitingCandidatesTool(
+        fixture().deps,
+        trusted,
+        {
+          ...roleSelection,
+          otherKeys: [otherKeys[0]],
+        },
+        context,
+      );
+      expect(result).toMatchObject({
+        members: people.slice(0, 8),
+        count: null,
+        complete: false,
+        populationCount: 10,
+        unresolvedKeys: [otherKeys[1]],
+      });
+      expect(result).not.toHaveProperty("round");
+    });
+    it("can report zero when every reviewed record lacks the requested evidence", async () => {
+      const result = await executeRecruitingCandidatesTool(
+        fixture().deps,
+        trusted,
+        {
+          ...selection,
+          matchedKeys: [],
+          otherKeys: people.map((p) => p.candidateKey),
+        },
+        context,
+      );
+      expect(result).toMatchObject({ count: 0, complete: true, members: [], unresolvedKeys: [] });
+    });
+    it("can read an explicitly selected role from the account conversation", async () => {
+      db.roleId.mockResolvedValueOnce(null);
+      const result = await executeRecruitingCandidatesTool(
+        fixture().deps,
+        trusted,
+        selection,
+        context,
+      );
+      expect(result).toMatchObject({ count: 8, roleId: selection.roleId });
+    });
+    it.each([
+      { matchedKeys: ["foreign"] },
+      { matchedKeys: [otherKeys[0]] },
+      { roleId: "another-role" },
+    ])("rejects foreign, conflicting or mis-scoped selections", async (override) => {
+      await expect(
+        executeRecruitingCandidatesTool(
+          fixture().deps,
+          trusted,
+          { ...selection, ...override },
+          context,
+        ),
+      ).rejects.toThrow();
+    });
   });
 
   it("marks each listed person with what the recruiter already saw of them", async () => {

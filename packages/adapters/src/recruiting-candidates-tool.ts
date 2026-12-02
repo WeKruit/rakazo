@@ -22,6 +22,7 @@ import {
   readRecruitingActivity,
   readRecruitingCalibrationRound,
   readRecruitingResultsMarks,
+  readRecruitingSubsetPopulation,
   recordRecruitingWebMaterial,
   scoped,
 } from "@rakazo/db";
@@ -530,6 +531,35 @@ export async function executeRecruitingCandidatesTool(
           }
         : paged;
     }
+    if (input.operation === "subset") {
+      if (roleId && roleId !== input.roleId) throw new IsolationError();
+      const { operation, criterion, matchedKeys, otherKeys, ...scope } = input;
+      const population = await readRecruitingSubsetPopulation(deps.prisma, trusted.actor, scope);
+      const people = new Map(population.map((person) => [person.candidateKey, person]));
+      const matched = new Set(matchedKeys);
+      const others = new Set(otherKeys);
+      for (const key of [...matched, ...others]) {
+        if (!people.has(key)) throw new Error("A selected person is outside this population.");
+        if (matched.has(key) && others.has(key))
+          throw new Error("A person appears in both selections.");
+      }
+      const unresolvedKeys = [...people.keys()].filter(
+        (key) => !matched.has(key) && !others.has(key),
+      );
+      const members = [...matched].map((key) => people.get(key)!);
+      itemCount = members.length;
+      succeeded = true;
+      return {
+        operation,
+        ...scope,
+        criterion,
+        populationCount: people.size,
+        members,
+        unresolvedKeys,
+        complete: unresolvedKeys.length === 0,
+        count: unresolvedKeys.length === 0 ? members.length : null,
+      };
+    }
     if (input.operation === "list") {
       const {
         operation: _operation,
@@ -565,6 +595,8 @@ export async function executeRecruitingCandidatesTool(
         });
         succeeded = true;
         return {
+          roleId: result.roleId,
+          roleRevisionId: result.roleRevisionId,
           total: result.total,
           nextCursor: result.nextCursor,
           ...(result.counts ? { counts: result.counts } : {}),

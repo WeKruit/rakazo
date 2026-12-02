@@ -131,6 +131,15 @@ describe("jsonSchemaParameters", () => {
       { operation: "list" },
       { operation: "list", query: "Example Candidate", cursor: "opaque+/=", limit: 100 },
       { operation: "sources", candidateKey: "candidate", cursor: "unchanged", limit: 1 },
+      {
+        operation: "subset",
+        roleId: "role",
+        roleRevisionId: "rev",
+        round: 2,
+        criterion: "evidence of mentoring apprentices",
+        matchedKeys: [],
+        otherKeys: ["person"],
+      },
     ];
     for (const input of inputs) {
       expect(RecruitingCandidatesToolInputSchema.parse(input)).toEqual(input);

@@ -224,6 +224,26 @@ describePostgres("calibration rounds (PostgreSQL)", () => {
     expect(await prisma.recruitingCalibrationRound.count({ where: { roleId } })).toBe(0);
     const first = await recordRound(keys("first"));
     expect(first).toMatchObject({ status: "saved", round: 1 });
+    const role = await prisma.recruitingRole.findUniqueOrThrow({ where: { id: roleId } });
+    const scope = { roleId, roleRevisionId: role.currentRevisionId };
+    const roundPeople = await recruiting.readRecruitingSubsetPopulation(prisma, actor, {
+      ...scope,
+      round: 1,
+    });
+    expect(roundPeople).toEqual(
+      keys("first").map((candidateKey) => ({ candidateKey, name: `Person ${candidateKey}` })),
+    );
+    const rolePeople = await recruiting.readRecruitingSubsetPopulation(prisma, actor, scope);
+    expect(rolePeople.map((person) => person.candidateKey).sort()).toEqual(
+      [...keys("first"), "spare-0", "spare-1"].sort(),
+    );
+    await expect(
+      recruiting.readRecruitingSubsetPopulation(
+        prisma,
+        { ...actor, userId: "another-owner" },
+        scope,
+      ),
+    ).rejects.toThrow();
     await savePage(keys("second"));
     await expect(recordRound(keys("second"))).rejects.toThrow(
       /calibration|decide|decision|accept/i,

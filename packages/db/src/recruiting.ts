@@ -17,9 +17,11 @@ import {
   candidateCrmIdentities,
   candidateMatchesText,
 } from "./recruiting-candidate-identities.js";
+export { listRecruitingRoleCandidateIdentities, readRecruitingSubsetPopulation } from "./recruiting-candidate-identities.js";
 
-export { listRecruitingRoleCandidateIdentities } from "./recruiting-candidate-identities.js";
 export {
+  calibrationRoundView,
+  candidateProfilePages,
   attachedCrmTarget,
   crmBindingReceipt,
   crmSourceSync,
@@ -7245,6 +7247,7 @@ export async function listRecruitingCandidateSources(
       return ListRecruitingCandidateSourcesOutput.parse({
         ...(roleAssessment.length ? { roleAssessment } : {}),
         roleId: role.id,
+        roleRevisionId: role.currentRevisionId,
         candidateKey: candidate.candidateKey,
         items: selected.map(({ page, rowIndex }) => ({
           crmImports: syncs.get(`${page.effectId}:${rowIndex}`)!,

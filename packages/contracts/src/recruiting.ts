@@ -1292,6 +1292,21 @@ export const RecruitingCandidatesToolInputSchema = z.discriminatedUnion("operati
     // A role conversation always reads its own role; elsewhere the agent names one.
     roleId: RecruitingId.optional(),
   }),
+  z.strictObject({
+    operation: z.literal("subset"),
+    roleId: RecruitingId,
+    roleRevisionId: RecruitingId,
+    round: z.number().int().positive().optional(),
+    criterion: Text.describe("The recruiter's evidence question for this population."),
+    matchedKeys: z
+      .array(RecruitingId)
+      .describe("People whose reviewed evidence establishes the criterion."),
+    otherKeys: z
+      .array(RecruitingId)
+      .describe(
+        "Reviewed people whose records do not establish the criterion. Omit unread or unresolved people.",
+      ),
+  }),
   ListRecruitingCandidateSourcesInput.extend({
     operation: z.literal("sources"),
     /** Several people in one read, in place of candidateKey. */
@@ -1372,6 +1387,7 @@ export type RecruitingCandidatesToolInput = z.infer<typeof RecruitingCandidatesT
 
 export const ListRecruitingCandidateSourcesOutput = z.strictObject({
   roleId: RecruitingId,
+  roleRevisionId: RecruitingId,
   candidateKey: RecruitingId,
   items: z.array(RecruitingCandidateSourceSchema),
   /** The same role assessment fields shown in Results, separate from the historical source rows. */

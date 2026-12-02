@@ -9,7 +9,9 @@ import { matchRoleCandidateIdentities, recruitingLinkedinPersonKey } from "@raka
 import { Prisma, type PrismaClient } from "./client.js";
 import {
   attachedCrmTarget,
+  calibrationRoundView,
   candidateIndexQuery,
+  candidateProfilePages,
   crmBindingReceipt,
   crmSourceSync,
   requireRecruitingRoleForRead,
@@ -547,6 +549,39 @@ export async function listRecruitingRoleCandidateIdentities(
             crmCandidateIds: crm ? [crm.crmCandidateId] : [...(identityIds.get(row.key) ?? [])],
           };
         });
+    },
+    { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+  );
+}
+
+/** Read exactly the people behind the role list or numbered round at the revision the agent reviewed. */
+export async function readRecruitingSubsetPopulation(
+  prisma: PrismaClient,
+  actor: Actor,
+  scope: { roleId: string; roleRevisionId: string; round?: number },
+) {
+  return prisma.$transaction(
+    async (tx) => {
+      const role = await requireRecruitingRoleForRead(tx, actor, scope.roleId);
+      if (scope.roleRevisionId !== role.currentRevisionId) throw new RecruitingConflictError();
+      if (scope.round !== undefined) {
+        const round = await calibrationRoundView(tx, actor, role.id, scope.round);
+        if (!round)
+          throw new RecruitingConflictError("The selected round does not exist on this role.");
+        return round.candidates.map(({ candidateKey, name }) => ({ candidateKey, name }));
+      }
+      const contacts = await readRoleMailContacts(tx, actor, role.id);
+      const people = await tx.$queryRaw<
+        {
+          candidateKey: string;
+          name: string | null;
+          sourcePageId: string | null;
+          profileSourcePageIds: string[];
+        }[]
+      >(Prisma.sql`${candidateIndexQuery(role.id, undefined, undefined, undefined, contacts)}
+      SELECT "candidateKey", name, "sourcePageId", "profileSourcePageIds" FROM base ORDER BY "candidateKey"`);
+      await candidateProfilePages(tx, actor, role.id, people);
+      return people.map(({ candidateKey, name }) => ({ candidateKey, name }));
     },
     { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
   );
