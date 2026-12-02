@@ -89,48 +89,16 @@ async function fixture() {
   return { open, wake, role, message, prisma };
 }
 
-it("attaches the reporting role's current search ledger independently of amounts in the teammate note", async () => {
-  const f = await fixture();
-  const role = await f.open("role-thread");
-  const note = "The SDK shows $0.205 used of $5. Please send the status.";
-  const excerpt = { messageId: "source", quote: "delivery experience" };
-  for (const [requestId, approved, spent, held] of [
-    ["first-request", null, 0, 0.1],
-    ["first-request", null, 0.025, 0.075],
-    ["first-request", null, 0.068, 0],
-    ["next-request", 0, 0, 0],
-    ["next-request", 2.35, 0.015, 0.22],
-  ] as const) {
-    f.prisma.$queryRaw
-      .mockResolvedValueOnce([excerpt])
-      .mockResolvedValueOnce([{ roleId: f.role.id, requestId, approved, spent, held, started: null }]);
-    const body = await role.sourceFor("kruit", note);
-    expect(body).toContain(note);
-    expect(body).toContain(JSON.stringify(excerpt));
-    const record = JSON.parse(body.split("\n").at(-1)!);
-    expect(record).toMatchObject({
-      roleId: f.role.id,
-      requestId,
-      settledUsd: spent,
-      reservedUsd: held,
-      approvedTotalUsd: approved,
-    });
-    expect(new Date(record.observedAt).toISOString()).toBe(record.observedAt);
-    expect(f.prisma.$queryRaw.mock.lastCall![0].values).toEqual(
-      expect.arrayContaining([f.role.id, "space", "recruiter"]),
-    );
-  }
-});
-
-it("delivers the plain role update when no search request exists or its ledger cannot be read", async () => {
+it("delivers role updates with source evidence and without appending the private ledger", async () => {
   const f = await fixture();
   const role = await f.open("role-thread");
   const note = "The role description was updated.";
-  await expect(role.sourceFor("kruit", note)).resolves.toContain("No current search request");
-  f.prisma.$queryRaw.mockResolvedValueOnce([]).mockRejectedValueOnce(new Error("read failed"));
+  const excerpt = { messageId: "source", quote: "delivery experience" };
+  f.prisma.$queryRaw.mockResolvedValueOnce([excerpt]);
   const body = await role.sourceFor("kruit", note);
   expect(body).toContain(note);
-  expect(body).toContain("search ledger could not be read");
+  expect(body).toContain(JSON.stringify(excerpt));
+  expect(body).not.toContain("USD");
   expect(body).not.toContain("settledUsd");
   f.prisma.$queryRaw.mockClear();
   await expect(role.sourceFor("role-other", note)).rejects.toThrow("outside");

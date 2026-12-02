@@ -317,9 +317,9 @@ describe("run facts", () => {
     });
     const facts = await loadRunFacts(deps, scope, prompt("a"), new AbortController().signal);
     const text = runFactsText(facts);
-    expect(text).toContain("confirmed search fees USD 0, reserved USD 0.025");
-    expect(text).toContain("no separate spending ceiling");
-    expect(text).toContain("account-wide spending cap for all paid work combined is USD 200");
+    expect(text).not.toContain("confirmed search fees USD 0, reserved USD 0.025");
+    expect(text).not.toContain("no separate spending ceiling");
+    expect(text).not.toContain("account-wide spending cap for all paid work combined is USD 200");
     expect(text).not.toMatch(/\$200|\$0.32|\$199.68|\$5|120 minutes/);
     expect(text).toContain("previous model run in this conversation stopped at its spending limit");
   });
@@ -471,8 +471,8 @@ describe("run facts", () => {
     const text = runFactsText(facts, new Date("2026-11-30T10:22:05Z"));
     expect(text).toContain("3 / 5 verified in Results for this request");
     expect(text).toContain("recruiting_candidates operation subset and show:true");
-    expect(text).toContain("cumulative maximum USD 4 for this request");
-    expect(text).toContain("confirmed search fees USD 0.025, reserved USD 1");
+    expect(text).not.toContain("cumulative maximum USD 4 for this request");
+    expect(text).not.toContain("confirmed search fees USD 0.025, reserved USD 1");
     expect(text).toContain("22 min elapsed");
   });
 

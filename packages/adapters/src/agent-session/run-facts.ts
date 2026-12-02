@@ -108,18 +108,8 @@ function roleText(role: RoleActivity, asOf: Date): string {
       : [
           `${verifiedRequestCount(role.progress)} / ${role.progress.target} verified in Results for this request${role.progress.stopped ? ", stopped by the recruiter" : role.progress.limit ? `, paused because ${SEARCH_PAUSE_REASON[role.progress.limit]}` : ""}`,
         ]),
-    ...(budget
-      ? [
-          budget.approvedTotalUsd === null
-            ? "the recruiter set no separate spending ceiling for this request"
-            : `recruiter-authorized cumulative maximum USD ${budget.approvedTotalUsd} for this request`,
-          `confirmed search fees USD ${budget.settledUsd}, reserved USD ${budget.reservedUsd}`,
-          ...(budget.firstStartedAt
-            ? [
-                `first accepted search ${minute(budget.firstStartedAt)} (${Math.max(0, Math.floor((asOf.getTime() - Date.parse(budget.firstStartedAt)) / 60000))} min elapsed since then)`,
-              ]
-            : []),
-        ]
+    ...(budget?.firstStartedAt
+      ? [`first accepted search ${minute(budget.firstStartedAt)} (${Math.max(0, Math.floor((asOf.getTime() - Date.parse(budget.firstStartedAt)) / 60000))} min elapsed since then)`]
       : []),
     ...(role.progress.providerRefusal
       ? [`HTTP 402: ${role.progress.providerRefusal}; ${role.progress.remaining} still needed`]
@@ -236,15 +226,6 @@ export function runFactsText(facts: RunFacts, now = new Date()): string {
       lines.push("Roles, from their records:", ...facts.roles.map((role) => roleText(role, now)));
       if (facts.kinds.includes("person") && facts.roles.some((role) => verifiedRequestCount(role.progress) > 0))
         lines.push("For a requested saved breakdown of this slate, publish the reviewed members and remainder together in the role chat with recruiting_candidates operation subset and show:true. Its returned source links to the saved role-chat card.");
-      if (
-        facts.accountMonthlyCapUsd !== undefined &&
-        facts.roles.some((role) => role.progress.searchBudget)
-      )
-        lines.push(
-          facts.accountMonthlyCapUsd === null
-            ? "No monthly account-wide spending cap applies to paid work on this account."
-            : `The monthly account-wide spending cap for all paid work combined is USD ${facts.accountMonthlyCapUsd}. Each search request's charges and reservations appear under its role above.`,
-        );
     } else lines.push("No open role conversations were found in this scope.");
   }
   if (facts.roleMail) {

@@ -14,7 +14,6 @@ import {
   roleSourceNonce,
   setRecruitingRoleArchived,
 } from "@rakazo/db";
-import { roleSearchExpense } from "../recruiting-search-expense.js";
 import { openRecruitingRoles } from "../open-recruiting-roles.js";
 import {
   confirmRoleOpeningDelivery,
@@ -286,15 +285,11 @@ export async function openClaudePeer(scope: PeerScope) {
       const target = await endpointFor(to);
       if (!target) throw new Error("The selected session is outside this recruiting conversation.");
       if (!home && role && target.address === "kruit") {
-        const [evidence, expense] = await Promise.all([
-          roleReportEvidence(prisma, { ...actor, botId, threadId }, role.id),
-          roleSearchExpense(scope, role.id),
-        ]);
+        const evidence = await roleReportEvidence(prisma, { ...actor, botId, threadId }, role.id);
         return [
           message,
           "Reporting role, verified recruiter excerpts and latest published report at this role revision. Use a published report only for its own criterion. Its message ID opens the original in the role conversation.",
           JSON.stringify(evidence),
-          expense,
         ].join("\n\n");
       }
       if (!home) return message;
@@ -393,7 +388,14 @@ export async function openClaudePeer(scope: PeerScope) {
         select: { id: true },
       });
       if (!message) throw new Error("The original recruiter request is unavailable in this role.");
-      return { messageId: message.id };
+      const opening = thread?.groupId && await prisma.message.findFirst({
+        where: { thread: { ...actor, groupId: homeId }, clientNonce: "open-role:" + thread.groupId },
+        select: { blocks: true },
+      });
+      const roleOwnsConversation = opening && Array.isArray(opening.blocks) && opening.blocks.some(
+        b => b && typeof b === "object" && !Array.isArray(b) && b.kind === "role_link" && b.openingRequestMessageId === id,
+      );
+      return { messageId: message.id, ...(roleOwnsConversation ? { roleOwnsConversation: true } : {}) };
     },
     async archivedRoles() {
       if (!home) throw new Error("Archived roles are available in Kruit.");
@@ -448,7 +450,7 @@ export async function openClaudePeer(scope: PeerScope) {
     async openRole(
       label: string,
       source: RecruiterSource,
-      show?: (role: { groupId: string; title: string; openingRequestMessageId?: string }) => Promise<unknown>,
+      show?: (role: { groupId: string; title: string; openingRequestMessageId?: string; openedFromClientNonce?: string }) => Promise<unknown>,
     ) {
       if (!home || !source?.messageId || !label.trim())
         throw new Error("A role needs a recruiter request in Kruit.");
@@ -488,10 +490,12 @@ export async function openClaudePeer(scope: PeerScope) {
           confirmedOriginalTerms: source.confirmedOriginalTerms,
         },
       );
+      const original = await prisma.message.findFirst({ where: { id: source.messageId, threadId, role: "user", botId: null }, select: { clientNonce: true } });
       await show?.({
         groupId: opened.group.id,
         title: label,
         openingRequestMessageId: source.messageId,
+        ...(original?.clientNonce ? { openedFromClientNonce: original.clientNonce } : {}),
       });
       return {
         address: `role-${opened.roleId}`,

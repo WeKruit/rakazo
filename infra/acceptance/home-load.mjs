@@ -206,7 +206,7 @@ try {
       .innerText()
       .catch(() => "");
     const vendor = text.match(VENDORS)?.[0];
-    const ok = ms !== null && done !== null && !broken && !vendor;
+    const ok = ms !== null && ms <= viewBudget && done !== null && done <= completeBudget && !broken && !vendor;
     failed ||= !ok;
     console.log(
       `${ok ? "PASS" : "FAIL"} ${view} ${ms === null ? "never showed" : `shown ${ms} ms`}${ms !== null ? (done === null ? ", roles never finished loading" : `, all roles ${done} ms`) : ""}${broken ? ", shows a load error" : ""}${vendor ? `, shows supplier name "${vendor}"` : ""} (budget ${viewBudget} ms, all roles ${completeBudget} ms)`,

@@ -1,4 +1,3 @@
-import { i18n } from "@lingui/core";
 import { Trans } from "@lingui/react/macro";
 import { type RecruitingRequestProgress, verifiedRequestCount } from "@rakazo/contracts";
 
@@ -12,15 +11,6 @@ export function SearchRequestProgress({
 }) {
   const awaiting = progress.verifiedAwaitingPresentation ?? 0;
   const verified = verifiedRequestCount(progress);
-  const budget = showBudget ? progress.searchBudget : undefined;
-  const money =
-    budget &&
-    new Intl.NumberFormat(i18n.locale || "en", {
-      style: "currency",
-      currency: "USD",
-      currencyDisplay: "code",
-      maximumFractionDigits: 6,
-    });
   return (
     <>
       {progress.target !== null ? (
@@ -63,19 +53,6 @@ export function SearchRequestProgress({
             <Trans>Preparing chat update</Trans>
           )}
         </>
-      ) : null}
-      {budget && money && (budget.firstStartedAt || budget.approvedTotalUsd !== null) ? (
-        <span className="block text-sm text-muted-foreground">
-          <Trans>
-            Spent {money.format(budget.settledUsd)} · Reserved {money.format(budget.reservedUsd)}
-          </Trans>
-          {budget.approvedTotalUsd !== null ? (
-            <>
-              {" "}
-              · <Trans>Approved for this request {money.format(budget.approvedTotalUsd)}</Trans>
-            </>
-          ) : null}
-        </span>
       ) : null}
       {showBudget && progress.limit === "request_budget" ? (
         <span className="block text-sm">

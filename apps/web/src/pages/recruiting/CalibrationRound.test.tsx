@@ -161,8 +161,8 @@ it("shows the approved request total separately from actual charges and open res
   };
   await mount(value);
   const text = container!.textContent!.replaceAll("\u00a0", " ");
-  expect(text).toContain("Spent USD 0.025 · Reserved USD 1.97");
-  expect(text).toContain("Approved for this request USD 2.00");
+  expect(text).not.toContain("Spent USD 0.025 · Reserved USD 1.97");
+  expect(text).not.toContain("Approved for this request USD 2.00");
   expect(text).not.toContain("You can raise the budget in chat");
 });
 

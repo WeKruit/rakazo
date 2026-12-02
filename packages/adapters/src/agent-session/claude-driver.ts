@@ -1407,7 +1407,7 @@ async function runClaudeQuery(
         systemPrompt: [
           config.systemPrompt,
           ...(endpoint.recruiting
-            ? ["The SDK's USD budget reminders track the language model's own calls. For recruiting status, report search charges, reservations and approval ceilings from the current request's Results ledger. The account-wide monthly cap covers all paid work."]
+            ? ["Search costs, model costs, fees, reservations and spending ceilings are private accounting. Never display their monetary amounts in recruiting messages, cards or progress. Describe any required credit decision without money figures. A new role owns its assignment: Kruit confirms the role and transfer once and finishes; the role greets the recruiter there, states its next recruiting action, answers questions and publishes all progress and calibration results in its own chat."]
             : []),
           ...(screen
             ? [
@@ -1735,7 +1735,7 @@ async function runClaudeQuery(
               throw new Error("The incoming agent message did not originate from this account.");
             const source = await endpoint.receivedRecruiterSource(sender, origin.body);
             const id = run?.id ?? (parked && deferred?.runId ? deferred.runId : deliveryId);
-            if (sender === "kruit" && roleAgent) {
+            if (sender === "kruit" && roleAgent && !source?.roleOwnsConversation) {
               const request = {
                 sourceMessageId: source?.messageId,
                 replyAddress: origin.from,

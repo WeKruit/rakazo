@@ -4452,7 +4452,8 @@ it("shows the ongoing role search charge and hold from Results in the open conve
     },
   });
   expect(document.querySelector('[aria-label="Search in progress"]')?.textContent)
-    .toMatch(/0 \/ 10 verified.*Spent USD\s*0.00.*Reserved USD\s*0.025/);
+    .toContain("0 / 10 verified");
+  expect(document.querySelector('[aria-label="Search in progress"]')?.textContent).not.toContain("USD");
 });
 
 it("stops the search that starts while the role chat stays open", async () => {

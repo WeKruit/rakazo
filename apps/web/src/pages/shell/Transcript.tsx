@@ -520,7 +520,7 @@ export const Transcript = memo(function Transcript({
               following.current = false;
             }
           }}
-          className="chat-transcript rk-scroll flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-4 py-5 md:px-7 md:py-6"
+          className="chat-transcript rk-scroll flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-4 md:gap-2 md:px-7 md:py-6"
         >
           {olderCursor != null ? (
             <button

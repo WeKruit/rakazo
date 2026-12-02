@@ -29,7 +29,7 @@ export function useRoleOpening(
     for (const message of snapshot.messages) {
       if (message.role !== "bot") continue;
       for (const block of message.blocks) {
-        if (block.kind === "role_link" && block.assignmentDeliveryId && block.openedFromClientNonce === request.nonce) {
+        if (block.kind === "role_link" && block.openingRequestMessageId && block.openedFromClientNonce === request.nonce) {
           if (consumed.current === request.nonce) return;
           consumed.current = request.nonce;
           setRequest(null);

@@ -1,7 +1,7 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { ChatMarkdown, LinkifiedText } from "@rakazo/chat-ui/web-lazy";
 import type { AskAnswer, MessageReaction, ThreadMessage } from "@rakazo/contracts";
-import { canReactToThreadMessage, MESSAGE_REACTIONS, roleChatPath } from "@rakazo/contracts";
+import { canReactToThreadMessage, MESSAGE_REACTIONS } from "@rakazo/contracts";
 import {
   isPendingUserMessage,
   isToolActivityBlock,
@@ -849,7 +849,7 @@ function RoleLinkCard({
     <div className="flex justify-start">
       <div className="flex w-[min(360px,90%)] items-center justify-between gap-3 rounded-[18px] border border-border bg-muted px-[18px] py-3.5">
         <span className="flex min-w-0 flex-col">
-          <span className="truncate text-[15px] font-medium text-foreground" dir="auto">
+          <span className="break-words text-[15px] font-medium text-foreground" dir="auto">
             {title}
           </span>
           {attention ? (
@@ -862,10 +862,8 @@ function RoleLinkCard({
             </span>
           ) : null}
         </span>
-        {/* The shell opens it stacked beside this chat; a modified click opens the page. */}
         <a
-          href={roleChatPath(groupId, messageId)}
-          data-stacked-conversation
+          href={`/app/g/${encodeURIComponent(groupId)}?view=conversation${messageId ? `&m=${encodeURIComponent(messageId)}` : ""}`}
           className={buttonVariants({ size: "sm" })}
         >
           <Trans>Open role</Trans>

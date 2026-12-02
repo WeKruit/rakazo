@@ -19,7 +19,6 @@ import {
   runningAgentRunId,
 } from "../../../recruiting-agent-run-wait.js";
 import { ExaRunBinding } from "../../../recruiting-exa-evidence.js";
-import { roleSearchExpense } from "../../../recruiting-search-expense.js";
 import { isPeopleSearchEndpoint } from "../../../recruiting-profiles.js";
 import { mcpObject, searchThatFoundNobody } from "../../../recruiting-research.js";
 import {
@@ -619,25 +618,7 @@ export function peopleSearchReturned(deps: RecruitingToolDeps) {
               "The worker is already watching this search. It saves the results and notifies this role automatically. No routine or reminder is needed.",
           }
         : (saved ?? returned);
-    const output = (countdown ? withWorkNote(result, countdown) : result) as JsonValue;
-    if (
-      !binding ||
-      binding.roleId !== call.scope.roleId ||
-      binding.runId !== mcpObject(returned)?.id
-    )
-      return output;
-    const expense = await roleSearchExpense(
-      { ...call.scope, prisma: deps.prisma },
-      binding.roleId,
-      binding.requestId,
-    );
-    // The native MCP client forwards content blocks, not the receipt's envelope fields.
-    if (output && typeof output === "object" && !Array.isArray(output)) {
-      if (Array.isArray(output.content))
-        return { ...output, content: [{ type: "text", text: expense }, ...output.content] };
-      return { ...output, searchExpense: expense };
-    }
-    return output;
+    return (countdown ? withWorkNote(result, countdown) : result) as JsonValue;
   };
 }
 
