@@ -105,7 +105,7 @@ import {
 } from "./candidate-actors.mjs";
 import { PERSONAS, JOURNEYS as WRITTEN } from "./simulated-journeys.mjs";
 
-import { closeBrowser, openUi, roleForStop, SEND_BUTTON, STANDING_BUTTON } from "./simulated-ui.mjs";
+import { closeBrowser, dialogMoveProblem, openUi, roleForStop, SEND_BUTTON, STANDING_BUTTON } from "./simulated-ui.mjs";
 
 const args = process.argv.slice(2);
 const RELEASE_CANARY = args.includes("--release-canary");
@@ -593,7 +593,8 @@ async function simulate(journey, turns, view, cards, screen, tag, since) {
   const signedUp = journey.account
     ? ""
     : `\nYou signed up for Kruit as ${ACCOUNT_NAME}; unless "What you know" gives you another name, that is your name.`;
-  const independent = independentQuestions(journey, turns);
+  // A modal without a composer needs an ordinary navigation move before another question.
+  const independent = screen?.dialogOpen && !screen.chatComposerVisible ? null : independentQuestions(journey, turns);
   const prompt = `Who you are:\n${journey.persona}${signedUp}\n${journey.variation ?? ""}\n\nWhat you want, in order:\n${journey.goals.map((goal, i) => `${i + 1}. ${goal}`).join("\n")}\n\n${journey.facts ? `What you know:\n${journey.facts(RECIPIENTS, tag)}\n\n` : ""}${
     journey.files
       ? `Files you have (attach one with "attach"):\n${Object.entries(journey.files)
@@ -602,11 +603,12 @@ async function simulate(journey, turns, view, cards, screen, tag, since) {
       : ""
   }The conversation so far (times are UTC):\n${view || "(nothing yet: you open the conversation)"}\n\nOpen cards you can act on:\n${describeCards(cards)}${
     screen
-      ? `\n\nYour screen (${screen.url}):\n${screen.text}\n\nChat composer on this surface: ${screen.chatComposerVisible ? "visible" : "absent"}.\nButtons and links on it: ${screen.buttons.join(" | ") || "(none)"}${screen.fields?.length ? `\nText boxes on it: ${screen.fields.join(" | ")}` : ""}`
+      ? `\n\nYour screen (${screen.url}):\n${screen.text}\n\n${screen.dialogOpen && !screen.chatComposerVisible ? "A dialog is open. Its controls are the current surface. To return to the conversation, choose its visible navigation control.\n" : ""}Chat composer on this surface: ${screen.chatComposerVisible ? "visible" : "absent"}.\nButtons and links on it: ${screen.buttons.join(" | ") || "(none)"}${screen.fields?.length ? `\nText boxes on it: ${screen.fields.join(" | ")}` : ""}`
       : ""
   }${leaveOnSend}${earlier}${looked(turns)}${awayNote(turns)}\n\nYour moves so far: ${turns.length}. Your next move:`;
   return askJson(screen ? UI_RULES : SIMULATOR_RULES,
-    independent ? prompt + "\n\n" + independent.prompt : prompt, SIMULATOR, undefined, independent?.validate);
+    independent ? prompt + "\n\n" + independent.prompt : prompt, SIMULATOR, undefined,
+    move => dialogMoveProblem(screen, move) ?? independent?.validate(move));
 }
 
 /** The send answer the harness allows: only the internal test inboxes are ever emailed. */
@@ -984,7 +986,7 @@ async function play(journey, label, owner, mailbox, out) {
         ? await askJson(recruiterActionRules, JSON.stringify(recruiterObservation({
             persona: journey.persona, goals: journey.goals, facts: journey.facts(RECIPIENTS,tag),
             chats, cards, screen, moves: turns,
-          })), SIMULATOR)
+          })), SIMULATOR, undefined, move => dialogMoveProblem(screen, move))
         : await simulate(journey, turns, render(chats), cards, screen, tag, startedAt);
       // The planner model sometimes nests its text ({"text": {"zh": "…"}}); the recruiter types a string.
       if (move.text != null && typeof move.text !== "string")

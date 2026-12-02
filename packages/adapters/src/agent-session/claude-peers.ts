@@ -298,8 +298,8 @@ export async function openClaudePeer(scope: PeerScope) {
         ]);
         return [
           message,
-          "Reporting role conversation and verified recruiter excerpts for its current criteria: " +
-            JSON.stringify(evidence),
+          "Reporting role, verified recruiter excerpts and latest published report at this role revision. Use a published report only for its own criterion. Its message ID opens the original in the role conversation.",
+          JSON.stringify(evidence),
           expense,
         ].join("\n\n");
       }

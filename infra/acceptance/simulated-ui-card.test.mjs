@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import { closeBrowser, openUi } from "./simulated-ui.mjs";
+import { closeBrowser, dialogMoveProblem, openUi } from "./simulated-ui.mjs";
 
 after(closeBrowser);
 test("a bounded chat observation includes the message in the reopened viewport", async () => {
@@ -143,5 +143,33 @@ test("follows a saved internal record in its own browser tab and reads the focus
     assert.equal(await ui.click("Open the saved note"), true);
     assert.match(ui.page.url(), /note=mine/);
     assert.match((await ui.view(40)).text, /My interview brief/);
+  } finally { await ui.close(); }
+});
+
+test("the recruiter leaves a file preview with its visible control before composing in the role", async () => {
+  const ui = await openUi({ origin: "http://localhost", cookie: "fixture=local" });
+  try {
+    await ui.page.setContent(`<main><section data-stacked-conversation-panel><h2>Platform engineering role conversation</h2>
+      <div data-testid="composer-bar"><textarea role="combobox"></textarea>
+      <button onclick="document.body.dataset.sent=this.previousElementSibling.value;this.previousElementSibling.value=''">Send</button></div>
+      </section></main>
+      <dialog><h2>round.csv</h2><pre>Test candidate, source</pre>
+      <button onclick="this.closest('dialog').close()">Close preview</button></dialog>`);
+    await ui.page.locator("dialog").evaluate(node => node.showModal());
+    const preview = await ui.view();
+    assert.equal(preview.dialogOpen, true);
+    assert.equal(preview.chatComposerVisible, false);
+    assert.deepEqual(preview.buttons, ["Close preview"]);
+    assert.ok(dialogMoveProblem(preview, {action:"say"}));
+    assert.equal(dialogMoveProblem(preview, {action:"done"}), null);
+    assert.equal(dialogMoveProblem(preview, {action:"click",text:"Close preview"}), null);
+    assert.ok(await ui.page.locator("dialog").isVisible());
+    assert.equal(await ui.page.locator("textarea").inputValue(), "");
+    assert.equal(await ui.click("Close preview"), true);
+    const chat = await ui.view();
+    assert.equal(chat.chatComposerVisible, true);
+    assert.equal(dialogMoveProblem(chat, {action:"say"}), null);
+    assert.equal(await ui.say("Review my selected candidate"), true);
+    assert.equal(await ui.page.locator("body").getAttribute("data-sent"), "Review my selected candidate");
   } finally { await ui.close(); }
 });

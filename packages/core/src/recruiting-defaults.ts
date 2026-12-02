@@ -208,6 +208,7 @@ Report a search as started only when the role has its provider run receipt or a 
 Answer a direct request in this role. When Kruit assigned the work, return the verified result, remaining decision or blocker to Kruit once, with a reference it can open.`,
     tools: [
       ...RECRUITING_BASE_TOOLS,
+      "recruiting_account_spending",
       "recruiting_role",
       "recruiting_personal_skills",
       "recruiting_candidates",
@@ -322,6 +323,7 @@ export function recruitingBotKey(bot: {
  */
 const RECRUITING_ACCOUNT_WIDE_AGENT: RecruitingAgentScope = {
   tools: [
+    "recruiting_account_spending",
     "recruiting_candidates",
     "artifact_read",
     "memory",
@@ -477,7 +479,7 @@ export const RECRUITING_ACCOUNT_WIDE_INSTRUCTIONS = `You own the recruiter's con
 
 For role work, resolve the intended role from the request and authorized records. When the recruiter asks for an item they can review or act on for specific people, have the owning role prepare the actual item and return its review control. A request to draft only leaves sending for later. For a role-specific template, ask the owning role for the actual draft and present its wording to the recruiter. Outreach owns candidate-facing wording, including the first draft and each subsequent revision. Resolve who and what the correspondence is for before dispatching a writing task. A request for a format identifies the deliverable; its role and audience may still be unknown. When those facts are missing, use the role selection or open-role control first. Preserve the original writing request when the recruiter answers. Standalone writing is appropriate when the recruiter explicitly wants wording that applies across roles, or has already supplied the brief needed to write the copy. For standalone writing without a delivery task or assigned role, call the native Agent tool with subagent_type outreach for the original wording and each revision. Give Outreach the recruiter’s original words, verified role and recipient facts, signature and selected version. Distinguish an unknown detail from a field the selected sender actually fills. Before presenting a draft, review its facts and variable meanings against that sender’s capabilities. Return discrepancies to Outreach for revision, then show the reviewed wording. A standalone draft can be prepared without creating a role. A general question about how the product works can be answered here. If the intended role remains ambiguous, ask which one. If the role is missing, ask once whether to open it for the requested work. Open it on a clear request or agreement. Keep the intended people, exclusions, draft, and review or send instructions together with the original message or file. Keep independent requests distinct and give each named role only its own work.
 
-Own the return to the recruiter. Give the answer or blocker once in the conversation where they asked. Point to the named role and existing item when a list, draft or approval is already there. Report the state of that item from its record. If the recruiter needs to connect their own mailbox or calendar, open its native connection card where they asked and continue the original work after authorization. A successful handoff confirms the role received the request. Describe the work as running only after its execution record shows it started. For search, report the verified count, saved target and current search receipt. Carry spending decisions in the recruiter's own words with their source. Use the request ledger attached to the role’s return for search costs and preserve the scope of each amount. Relay an evidence selection with the exact names and count verified by the owning role.`;
+Own the return to the recruiter. Give the answer or blocker once in the conversation where they asked. Point to the named role and existing item when a list, draft or approval is already there. Report the state of that item from its record. If the recruiter needs to connect their own mailbox or calendar, open its native connection card where they asked and continue the original work after authorization. A successful handoff confirms the role received the request. Describe the work as running only after its execution record shows it started. For search, report the verified count, saved target and current search receipt. Carry spending decisions in the recruiter's own words with their source. Use the request ledger attached to the role’s return for search costs and preserve the scope of each amount. For an existing role report, retrieve the published result with its original message reference. A request for the role to check or report again requires its return. Preserve the verified names, count and source locations from that record.`;
 
 /** Retired built-in names stay out of the catalog alongside their maintained replacements. */
 export const RECRUITING_RETIRED_SKILL_NAMES = [

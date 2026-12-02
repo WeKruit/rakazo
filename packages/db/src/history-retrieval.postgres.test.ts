@@ -105,8 +105,21 @@ postgres("history retrieval (PostgreSQL)", () => {
     await pool.query("INSERT INTO recruiting_role_revisions VALUES ('report-rev','report-role',$1)", [JSON.stringify([{ sourceRefs: refs }])]);
     const here = { ...scope, threadId: "report-thread" };
     expect((await roleReportEvidence(prisma, here, "report-role")).sources).toEqual([{ messageId: "human", quote: "delivery experience" }]);
-    for (const wrong of [{ ...here, userId: "other" }, { ...here, botId: "stranger" }, scope])
-      expect((await roleReportEvidence(prisma, wrong, "report-role")).sources).toEqual([]);
+    const result = {operation: "subset", roleId: "report-role", roleRevisionId: "report-rev",
+      criterion: "documented experience", count: 0, populationCount: 0, complete: true,
+      members: [], otherReviewed: [], unresolvedKeys: []};
+    for (const [id, seq, revision] of [["published", 4, "report-rev"], ["older-revision", 5, "superseded"]] as const) {
+      await pool.query(`INSERT INTO messages (id, "threadId", seq, role, "botId", blocks)
+        VALUES ($1, 'report-thread', $2, 'bot', 'synthetic-bot', $3::jsonb)`,
+        [id, seq, JSON.stringify([{kind: "candidate_subset", result: {...result, roleRevisionId: revision}}])]);
+    }
+    expect((await roleReportEvidence(prisma, here, "report-role")).latestPublishedReport)
+      .toEqual({messageId:"published",result});
+    for (const wrong of [{ ...here, userId: "other" }, { ...here, botId: "stranger" }, scope]) {
+      const evidence = await roleReportEvidence(prisma, wrong, "report-role");
+      expect(evidence.sources).toEqual([]);
+      expect(evidence.latestPublishedReport).toBeUndefined();
+    }
   });
 
   it("finds a distant fact in 10,000 messages using the full text index", async () => {

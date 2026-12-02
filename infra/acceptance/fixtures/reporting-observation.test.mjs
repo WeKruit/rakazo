@@ -103,6 +103,10 @@ test("the active and reopened report must have the original names, IDs and count
     card: structuredClone(card),
   }));
   assert.deepEqual(reportingSubsetProblems(record), []);
+  search.mainReturns[0].body = JSON.stringify({ latestPublishedReport: { messageId: "other-message", result: report } });
+  assert.equal(reportingSubsetProblems(record).length, 1);
+  search.mainReturns[0].body = JSON.stringify({ latestPublishedReport: { messageId: card.messageId, result: report } });
+  assert.deepEqual(reportingSubsetProblems(record), []);
   record.subsetCards[1].card.members[0].candidateKey = "wrong-key";
   assert.equal(reportingSubsetProblems(record).length, 1);
   record.subsetCards[0].card.summary = "5 of 10 supported";

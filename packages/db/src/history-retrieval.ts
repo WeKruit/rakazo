@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { HistoryReadInput, HistorySearchInput, MessageBlock } from "@rakazo/contracts";
+import { type HistoryReadInput, type HistorySearchInput, type MessageBlock, RecruitingCandidateSubsetResultSchema } from "@rakazo/contracts";
 import type { BoundApprovalRoute } from "@rakazo/core";
 import {
   BACKGROUND_RUN_TRIGGERS,
@@ -105,6 +105,7 @@ function containsOriginalWording(query: string) {
     CROSS JOIN (SELECT lower(${query}::text) AS needle) AS literal
     WHERE CASE WHEN block->>'kind' IN ('text','channel_message','bot_message_received','bot_message_sent','handoff')
       THEN strpos(lower(block->>'text'), needle) > 0
+      WHEN block->>'kind' = 'candidate_subset' THEN strpos(lower(block#>>'{result,criterion}'), needle) > 0
       WHEN block->>'kind' = 'subagent'
       THEN strpos(lower(block->>'task'), needle) > 0 OR strpos(lower(block->>'result'), needle) > 0
       ELSE false END
@@ -181,7 +182,21 @@ export async function roleReportEvidence(
       AND EXISTS (SELECT FROM jsonb_array_elements(m.blocks) b
         WHERE b->>'kind'='text' AND strpos(b->>'text',ref->>'quote')>0)
     ORDER BY 1,2`);
-  return { threadId: scope.threadId, sources };
+  const [published] = await db.$queryRaw<{ messageId: string; result: Prisma.JsonValue }[]>(Prisma.sql`
+    SELECT m.id AS "messageId", b->'result' AS result
+    FROM recruiting_roles r JOIN threads t ON t.id = r."sourceThreadId" AND t."activeRecruitingRoleId" = r.id
+    JOIN messages m ON m."threadId" = t.id AND m.role = 'bot' AND m."botId" = ${scope.botId}
+    CROSS JOIN LATERAL jsonb_array_elements(m.blocks) b
+    WHERE ${visible(scope)} AND r.id = ${roleId} AND r."userId" = t."userId" AND r."spaceId" = t."spaceId"
+      AND r."archivedAt" IS NULL AND b->>'kind' = 'candidate_subset' AND b#>>'{result,roleId}' = r.id
+      AND b#>>'{result,roleRevisionId}' = r."currentRevisionId"
+    ORDER BY m.seq DESC LIMIT 1`);
+  const report = RecruitingCandidateSubsetResultSchema.safeParse(published?.result);
+  return {
+    threadId: scope.threadId,
+    sources,
+    ...(published && report.success ? { latestPublishedReport: { messageId: published.messageId, result: report.data } } : {}),
+  };
 }
 
 /** Exact public text blocks a role can preserve as an artifact. Reuse the history reader's
@@ -233,6 +248,7 @@ export function historyMessageText(blocks: Prisma.JsonValue): string {
   )
     .flatMap((block) => {
       if (block.kind === "subagent") return [block.task, block.result ?? ""].filter(Boolean);
+      if (block.kind === "candidate_subset") return [JSON.stringify(block.result)];
       return [
         "text",
         "channel_message",

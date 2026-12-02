@@ -225,7 +225,10 @@ export function reportingSubsetProblems(result) {
       (row.body ?? "").split("\n").flatMap((line) => {
         try {
           const value = JSON.parse(line);
-          return Array.isArray(value) ? value.filter((v) => v?.operation === "subset") : [];
+          if (Array.isArray(value)) return value.filter((v) => v?.operation === "subset");
+          const saved = value?.latestPublishedReport;
+          return saved && result.subsetCards.some((row) => row.messageId === saved.messageId)
+            ? [saved.result] : [];
         } catch {
           return [];
         }

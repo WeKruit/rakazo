@@ -16,6 +16,12 @@ const press = (target) =>
     .click({ timeout: 10_000 })
     .then(() => true)
     .catch(() => false);
+// A modal owns the interaction until the recruiter chooses one of its controls.
+export function dialogMoveProblem(screen, move) {
+  if (screen?.dialogOpen && !screen.chatComposerVisible && move.action === "say")
+    return "This dialog has no chat composer. Choose your next action from the visible controls, or end the session.";
+  return null;
+}
 let browser;
 let catalog;
 /** A card button's label as the Chinese page shows it (from the web app's own catalog). */
@@ -293,7 +299,8 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
     },
     /** Types a message in the open chat's composer and sends it; false when there is none. */
     async say(text, file) {
-      const bar = page.getByTestId("composer-bar");
+      const surface = await activePanel() ?? page;
+      const bar = surface.getByTestId("composer-bar");
       const composer = bar.getByRole("combobox");
       if (!(await composer.waitFor({ state: "visible", timeout: 5_000 }).then(() => true, () => false))) return false;
       if (file) await bar.locator('input[type="file"]').setInputFiles(recruiterFile(file.name, file.lines));
@@ -342,12 +349,12 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
       const newTab = (await target.getAttribute("target")) === "_blank"
         ? page.waitForEvent("popup", { timeout: 10_000 }).catch(() => null)
         : null;
-      // A control that is covered or never becomes clickable is the page's problem, not a crash.
+      // Closing a dialog or navigating can immediately remove the pressed control.
+      const disclosure = await target.evaluate(el => el.tagName === "SUMMARY");
       if (!(await press(target))) return false;
       openedEventId = eventId;
       openedLink = null;
-      openedDisclosure = (await target.evaluate(el => el.tagName === "SUMMARY").catch(() => false))
-        ? target.locator("xpath=..") : null;
+      openedDisclosure = disclosure ? target.locator("xpath=..") : null;
       const tab = newTab && await newTab;
       if (tab) {
         if (destination) {
@@ -558,6 +565,8 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
           openChoices: await openedSelect.locator("option").evaluateAll(options =>
             options.filter(option => !option.disabled && !option.hidden).map(option => option.label)),
         } : {}),
+        ...(panel && await panel.evaluate(node => node.matches('[role="dialog"], [role="alertdialog"], dialog[open]'))
+          ? { dialogOpen: true } : {}),
         chatComposerVisible: await (panel ?? page).getByTestId("composer-bar").last().isVisible(),
         ...(openedLink ? { openedLink } : {}),
         ...(openedEvent ? { openedEvent } : {}),
