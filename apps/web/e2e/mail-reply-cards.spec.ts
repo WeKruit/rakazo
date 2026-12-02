@@ -41,6 +41,7 @@ for (const width of [1440, 390]) {
         inboxKey: original.key,
         roleId: original.roleId,
       },
+      openQuestions: ["How does the team choose its office days?"],
       status: "needs_approval",
       sentAt: null,
       canAnswer: true,
@@ -233,6 +234,8 @@ for (const width of [1440, 390]) {
     const card = page.getByTestId("mail-reply-card").first();
     await expect(card).toHaveAttribute("data-status", "needs_approval");
     await expect(card.getByText(source.from!, { exact: true }).first()).toBeVisible();
+    await expect(card.getByText("Questions from the candidate", { exact: true })).toBeVisible();
+    await expect(card.getByText(source.openQuestions![0]!, { exact: true })).toBeVisible();
     await card.getByText("Original email text", { exact: true }).click();
     await expect(card.getByText(email.body, { exact: true })).toBeVisible();
     const addCc = card.getByRole("button", { name: "Add Cc", exact: true });

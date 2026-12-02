@@ -5274,8 +5274,8 @@ msgid "The API did not come back. Refresh this page."
 msgstr ""
 
 #: src/components/MailReplyAskContent.tsx
-msgid "The candidate asked what you haven't told me. Answer it in the reply:"
-msgstr ""
+msgid "Questions from the candidate"
+msgstr "Perguntas da pessoa candidata"
 
 #: src/lib/browser-notifications.ts
 #: src/pages/shell/useShellController.tsx

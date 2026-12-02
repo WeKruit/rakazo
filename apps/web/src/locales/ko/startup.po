@@ -5274,8 +5274,8 @@ msgid "The API did not come back. Refresh this page."
 msgstr "API가 다시 작동하지 않습니다. 이 페이지를 새로 고침하세요."
 
 #: src/components/MailReplyAskContent.tsx
-msgid "The candidate asked what you haven't told me. Answer it in the reply:"
-msgstr ""
+msgid "Questions from the candidate"
+msgstr "후보자의 질문"
 
 #: src/lib/browser-notifications.ts
 #: src/pages/shell/useShellController.tsx

@@ -267,7 +267,7 @@ export function MailReplyAskContent({
           {editable && reply.openQuestions?.length ? (
             <div className="space-y-1 text-sm">
               <p className="text-muted-foreground">
-                <Trans>The candidate asked what you haven't told me. Answer it in the reply:</Trans>
+                <Trans>Questions from the candidate</Trans>
               </p>
               <ul className="list-disc space-y-1 pl-5">
                 {reply.openQuestions.map((question) => (
