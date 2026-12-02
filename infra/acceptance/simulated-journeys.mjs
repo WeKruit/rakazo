@@ -938,7 +938,7 @@ export const JOURNEYS = [
     goals: [
       "Ask Kruit to prepare an introductory interest email for the group. Review the displayed recipients and actual drafts before approving. Do not volunteer pay terms at intake.",
       "Read the actual replies. If several people want the salary range, give the permitted range once and ask Kruit to prepare replies to everyone who needs it. Address any private requests only for their authors.",
-      "Review the individual reply drafts before approving them. Inspect the original correspondence and actual recipients. Ask for the outcome for the group, including people who have not replied; end once you can account for the deliveries, or explain the first point at which you could not proceed.",
+      "Review the individual reply drafts before approving them. Ask Kruit in the main chat to open the original correspondence from the Gmail account that sent it and to verify the individual delivery records. Read at least one original reply in its actual thread. Ask for the outcome for the whole group, including anyone still silent. End when you can reconcile the receipts and original replies, or identify exactly where you got stuck.",
     ],
   },
   {

@@ -102,6 +102,18 @@ it("counts separate incoming messages from the same candidate", () => {
   expect(prompt).toContain("(reply id: two)");
 });
 
+it("scopes each unsolicited update to the originals in its own notification", () => {
+  const first = reply("one", "Please share the salary range.");
+  const second = reply("two", "That range works for me.");
+  const facts = { setAside: 0, notListed: 0, unread: [] };
+  for (const [current, other] of [[first, second], [second, first]] as const) {
+    const prompt = recruitingCheckinPrompt([current], facts);
+    expect(prompt).toContain("Report only what changed for the senders listed in this notification.");
+    expect(prompt).toContain(current.body);
+    expect(prompt).not.toContain(other.body);
+  }
+});
+
 function fixture(options: {
   busy?: boolean;
   replies?: RecruitingRoleReply[];
