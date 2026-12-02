@@ -128,13 +128,14 @@ export interface ClaudeToolRun {
   id: string;
   signal: AbortSignal;
   answer?: ClaudeCardAnswer;
+  selectMaterialSource(currentId: string, earlierId: string | undefined, target: string): Promise<string | undefined>;
   roleOpeningSource(
     title: string,
-    source: { messageId: string; originalRequestId?: string | null },
+    source: { messageId: string; materialMessageId?: string; originalRequestId?: string | null },
   ): Promise<RoleOpeningReview>;
   roleQuestion(
     draft: Record<string, unknown>,
-    source: { messageId: string; originalRequestId?: string | null },
+    source: { messageId: string; materialMessageId?: string; originalRequestId?: string | null },
   ): Promise<string | undefined>;
   runApproved(effectId: string): Promise<ApprovedCallOutcome>;
   recordRecruiterDecision(): Promise<void>;
@@ -167,12 +168,12 @@ export function createClaudeToolServer(
   peer: Awaited<ReturnType<typeof openClaudePeer>>,
   source: (
     messageId?: string,
-  ) => { messageId: string; originalRequestId?: string | null } | undefined,
+  ) => { messageId: string; materialMessageId?: string; originalRequestId?: string | null } | undefined,
   withdrawn?: { id: string; name: string; reason: string },
   bindSource?: (
     runId: string,
     address: string,
-    source: { messageId: string; originalRequestId?: string | null },
+    source: { messageId: string; materialMessageId?: string; originalRequestId?: string | null },
     opening?: boolean,
   ) => void,
 ) {
@@ -189,11 +190,19 @@ export function createClaudeToolServer(
       name: string;
       args: Record<string, unknown>;
       run: ClaudeToolRun;
-      roleSource?: { messageId: string; originalRequestId?: string | null; confirmedOriginalTerms?: boolean; reviewedTitle?: string };
+      roleSource?: { messageId: string; materialMessageId?: string; originalRequestId?: string | null; confirmedOriginalTerms?: boolean; reviewedTitle?: string };
       approvedEffectId?: string;
       result?: CallToolResult;
     }
   >();
+  const priorMaterial = { type:"string", description:"When this request continues, retries or refers back to an earlier uploaded brief, use read_history to find its original recruiter message. Supply that message ID here so its exact attachments accompany the current instruction." };
+  const withMaterial = async (run: ClaudeToolRun, current: {messageId:string; originalRequestId?:string|null}, earlier:unknown, target:string) => {
+    if (current.originalRequestId && earlier === undefined) return current;
+    if (earlier !== undefined && typeof earlier !== "string") throw new Error("Invalid material message ID.");
+    const materialMessageId = await run.selectMaterialSource(current.messageId, earlier, target);
+    if (!materialMessageId && earlier) throw new Error("The selected earlier material is not established for this request and destination.");
+    return materialMessageId ? {...current, materialMessageId} : current;
+  };
   const catalog = {
     tools: [
       // Claude re-defers before calling permission hooks if the original name vanishes.
@@ -242,6 +251,7 @@ export function createClaudeToolServer(
                   address: { type: "string" },
                   ...(peer.title === "kruit"
                     ? {
+                        priorMaterialMessageId: priorMaterial,
                         recruiterMessageId: {
                           type: "string",
                           description:
@@ -276,6 +286,7 @@ export function createClaudeToolServer(
               inputSchema: {
                 type: "object" as const,
                 properties: {
+                  priorMaterialMessageId: priorMaterial,
                   title: {
                     type: "string",
                     description: "Use the recruiter's chosen name when supplied. Otherwise read the brief and use its actual position title. The upload filename only identifies the document.",
@@ -425,7 +436,7 @@ export function createClaudeToolServer(
       return decision("allow");
     }
     if ((name === "new_role" || name === "restore_role") && peer.title === "kruit") {
-      const args = tool_input as { recruiterMessageId?: string; title?: string };
+      const args = tool_input as { recruiterMessageId?: string; priorMaterialMessageId?: string; title?: string };
       const original = source(args.recruiterMessageId);
       if (!original)
         return decision("deny", "This role operation needs the original recruiter request.");
@@ -433,7 +444,7 @@ export function createClaudeToolServer(
       if (name === "new_role" && typeof args.title !== "string")
         return decision("deny", "A role needs its source-backed title.");
       const roleSource = name === "new_role" && typeof args.title === "string"
-        ? await run.roleOpeningSource(args.title, original) : original;
+        ? await run.roleOpeningSource(args.title, await withMaterial(run, original, args.priorMaterialMessageId, args.title)) : original;
       if ("denied" in roleSource)
         return decision("deny", roleSource.denied === "unavailable"
           ? "The role could not be opened because its source or review was unavailable. Tell the recruiter what remains undone. Keep their original request and file. Retry only when the missing evidence is available."
@@ -572,12 +583,13 @@ export function createClaudeToolServer(
       const to = item.args.address;
       if (typeof to !== "string" || !(await peer.prepareSend(to, item.run.signal)))
         throw new Error("The chosen recruiting conversation is unavailable.");
-      if (peer.title === "kruit" && item.args.recruiterMessageId !== undefined) {
-        if (typeof item.args.recruiterMessageId !== "string")
+      if (peer.title === "kruit" && (item.args.recruiterMessageId !== undefined || item.args.priorMaterialMessageId !== undefined)) {
+        if (item.args.recruiterMessageId !== undefined && typeof item.args.recruiterMessageId !== "string")
           throw new Error("Invalid recruiterMessageId.");
         const original = source(item.args.recruiterMessageId);
         if (!original) throw new Error("Choose the recruiterMessageId of a request in this turn.");
-        bindSource?.(item.run.id, to, original);
+        const destination = (await peer.addresses()).find(row => row.address === to)?.label ?? to;
+        bindSource?.(item.run.id, to, await withMaterial(item.run, original, item.args.priorMaterialMessageId, destination));
       }
       return {
         content: [

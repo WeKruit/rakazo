@@ -1,5 +1,6 @@
 interface RequestSource {
   messageId: string;
+  materialMessageId?: string;
   originalRequestId?: string | null;
   words?: string;
 }
@@ -18,7 +19,8 @@ export class RoleHandoffs {
   prepare(address: string, source: RequestSource, opening = false) {
     const previous = this.addresses.get(address);
     if (previous?.source.messageId !== source.messageId ||
-        previous.source.originalRequestId !== source.originalRequestId)
+        previous.source.originalRequestId !== source.originalRequestId ||
+        previous.source.materialMessageId !== source.materialMessageId)
       this.addresses.set(address, { source, opening });
   }
 

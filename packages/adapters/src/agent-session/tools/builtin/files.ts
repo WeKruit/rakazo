@@ -8,7 +8,7 @@ import {
 import { IsolationError, roleMessageTextBlocks } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { skillNameAtLocation } from "../../../agent-skills.js";
-import { readActorArtifact } from "../../../artifact-read.js";
+import { readActorArtifact, roleArtifactAccess } from "../../../artifact-read.js";
 import { builtinAgentTools } from "../../../builtin-tools.js";
 import { displayBotWorkspacePath, resolveBotWorkspacePath } from "../../../computer-support.js";
 import type { PlotSpec } from "../../../plot-tool.js";
@@ -107,15 +107,16 @@ export function fileTools(services: BuiltinServices): ToolDefinition[] {
     defineBuiltin(tool("write_file"), "internal", async (args, call) => {
       const { deps } = services;
       const env = await services.operation(call);
-      const { run, bot, context, computer } = env;
+      const { run, bot, context, computer, thread } = env;
       let original: Awaited<ReturnType<typeof readActorArtifact>> | undefined;
       if (typeof args.artifactId === "string") {
+        const artifactId = args.artifactId;
         if (!deps.artifacts) return { error: "Artifact storage is unavailable." };
         try {
           original = await readActorArtifact(
             { prisma: deps.prisma, artifacts: deps.artifacts },
             { spaceId: run.spaceId, userId: run.userId },
-            { artifactId: args.artifactId },
+            { artifactId, ...(thread.activeRecruitingRoleId ? { authorize: (file) => roleArtifactAccess(deps.prisma, run, thread)(file, artifactId) } : {}) },
           );
         } catch (error) {
           return {

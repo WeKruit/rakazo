@@ -1,6 +1,6 @@
 import { HistoryReadInputSchema, HistorySearchInputSchema } from "@rakazo/contracts";
 import { IsolationError, readHistory, recordUsage, searchHistory, unitVector } from "@rakazo/db";
-import { artifactReadFromTool, readActorArtifact } from "../../../artifact-read.js";
+import { artifactReadFromTool, readActorArtifact, roleArtifactAccess } from "../../../artifact-read.js";
 import { builtinAgentTools } from "../../../builtin-tools.js";
 import { redactConnectorPayload } from "../../../connector-safety.js";
 import { requireMcpToolAssignment } from "../../../mcp-connector.js";
@@ -40,7 +40,7 @@ export function memoryTools(services: BuiltinServices): ToolDefinition[] {
                     if (!artifacts) throw new Error("Artifact storage is unavailable.");
                     const { row, bytes } = await readActorArtifact({ prisma, artifacts }, run, {
                       artifactId,
-                      authorize: async (file) => file.groupId === thread.groupId,
+                      authorize: (file) => roleArtifactAccess(prisma, run, thread)(file, artifactId),
                     });
                     if (
                       !["text/markdown", "text/plain"].includes(row.mimeType.split(";")[0] ?? "") ||
@@ -96,33 +96,7 @@ export function memoryTools(services: BuiltinServices): ToolDefinition[] {
             { spaceId: run.spaceId, userId: run.userId },
             args,
             thread.activeRecruitingRoleId
-              ? async (file, artifactId) => {
-                  if (file.groupId && file.groupId === thread.groupId) return true;
-                  if (
-                    file.runId &&
-                    (await deps.prisma.run.count({
-                      where: {
-                        id: file.runId,
-                        threadId: run.threadId,
-                        spaceId: run.spaceId,
-                        userId: run.userId,
-                      },
-                    }))
-                  )
-                    return true;
-                  return Boolean(
-                    await deps.prisma.message.findFirst({
-                      where: {
-                        threadId: run.threadId,
-                        role: "user",
-                        botId: null,
-                        externalTranscriptFor: null,
-                        blocks: { array_contains: [{ artifactId }] },
-                      },
-                      select: { id: true },
-                    }),
-                  );
-                }
+              ? roleArtifactAccess(deps.prisma, run, thread)
               : undefined,
           ),
           secrets.values,

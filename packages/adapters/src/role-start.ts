@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { createHash } from "node:crypto";
 import type { MessageBlock } from "@rakazo/contracts";
 import type { Prisma, PrismaClient } from "@rakazo/db";
@@ -65,7 +66,7 @@ async function recruiterMessages(
 async function requestMessages(
   prisma: Pick<PrismaClient, "message">,
   threadId: string,
-  request: { messageId?: string | null; originalRequestId?: string | null },
+  request: { messageId?: string | null; materialMessageId?: string; originalRequestId?: string | null },
   earlierCount: number,
 ) {
   if (!request.messageId) return [];
@@ -74,6 +75,11 @@ async function requestMessages(
   if (request.originalRequestId && !messages.some(({ id }) => id === request.originalRequestId)) {
     messages.push(...(await recruiterMessages(prisma, threadId, 1, request.originalRequestId)));
   }
+  if (request.materialMessageId && !messages.some(({id}) => id === request.materialMessageId)) {
+    const [material] = await recruiterMessages(prisma, threadId, 1, request.materialMessageId);
+    if (!material) throw new Error("The selected earlier material is unavailable.");
+    messages.push(material);
+  }
   return messages;
 }
 
@@ -81,7 +87,7 @@ async function requestMessages(
 export async function roleRequestParts(
   prisma: Pick<PrismaClient, "message">,
   threadId: string,
-  request: { words: string; messageId?: string | null; originalRequestId?: string | null },
+  request: { words: string; messageId?: string | null; materialMessageId?: string; originalRequestId?: string | null },
   earlierCount: number,
 ) {
   const [latest, ...previous] = await requestMessages(prisma, threadId, request, earlierCount);
@@ -218,7 +224,7 @@ export async function copyRecruiterMessageToRole(
     earlierMessages?: number;
     /** The recruiter message the role was opened from; later messages are not copied. */
     askedMessageId: string;
-    originalRequestId?: string | null;
+    materialMessageId?: string; originalRequestId?: string | null;
     /** Only from the native review of a plain-language role-opening confirmation. */
     confirmedOriginalTerms?: boolean;
   },
@@ -226,7 +232,7 @@ export async function copyRecruiterMessageToRole(
   const own = await requestMessages(
     deps.prisma,
     run.threadId,
-    { messageId: role.askedMessageId, originalRequestId: role.originalRequestId },
+    { messageId: role.askedMessageId, originalRequestId: role.originalRequestId, materialMessageId: role.materialMessageId },
     role.earlierMessages ?? 0,
   );
   const blocks = own.reverse().flatMap((message) => message.blocks);
@@ -260,9 +266,22 @@ export async function copyRecruiterMessageToRole(
       await tx.$queryRaw`SELECT id FROM threads WHERE id = ${role.threadId} FOR UPDATE`;
       const already = await tx.message.findUnique({
         where: { threadId_clientNonce: { threadId: role.threadId, clientNonce } },
-        select: { id: true },
+        select: { id: true, blocks: true },
       });
-      if (already) return null;
+      if (already) {
+        if (!role.materialMessageId || !Array.isArray(already.blocks)) return null;
+        const previous = already.blocks;
+        const material = own.find(m => m.id === role.materialMessageId)?.blocks;
+        if (!material?.length || previous.some((_, i) =>
+          isDeepStrictEqual(previous.slice(i, i + material.length), material))) return null;
+        const amended = [...material, ...previous] as Prisma.InputJsonValue;
+        await tx.message.update({where:{id:already.id},data:{blocks:amended}});
+        const event = await appendEventInTransaction(tx,{
+          spaceId:run.spaceId,threadId:role.threadId,botId:role.botId,type:"thread.message.updated",
+          payload:{messageId:already.id,role:"user",blocks:amended},
+        });
+        return {eventSeq:event.seq};
+      }
       const message = await createThreadMessageInTransaction(tx, {
         threadId: role.threadId,
         role: "user",
@@ -274,7 +293,7 @@ export async function copyRecruiterMessageToRole(
         threadId: role.threadId,
         botId: role.botId,
         type: "thread.message.created",
-        payload: { messageId: message.id, role: "user", blocks, runIds: [],
+        payload: { messageId: message.id, role: "user", blocks, runIds: [], forwardedFromKruit: true,
           ...(role.confirmedOriginalTerms !== undefined && own.some((m) => m.id === role.originalRequestId) ? {
             confirmedOpening: { requestId: role.originalRequestId, answerId: role.askedMessageId, originalTermsUnchanged: role.confirmedOriginalTerms },
           } : {}),

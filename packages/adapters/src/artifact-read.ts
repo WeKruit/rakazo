@@ -3,9 +3,55 @@ import type { ArtifactStore } from "@rakazo/adapter-kit";
 import type { Actor } from "@rakazo/contracts";
 import { ArtifactReadInputSchema } from "@rakazo/contracts";
 import { parseCsv, readRecruitingJsonString } from "@rakazo/core";
-import { extractArchive, extractDocumentText, isExtractedDocumentMimeType, isZipMimeType } from "@rakazo/core/node/document-text";
+import {
+  extractArchive,
+  extractDocumentText,
+  isExtractedDocumentMimeType,
+  isZipMimeType,
+} from "@rakazo/core/node/document-text";
 import type { PrismaClient } from "@rakazo/db";
 import { IsolationError } from "@rakazo/db";
+
+/** A role retains access to exact versions supplied in its recruiter conversation across runs. */
+export function roleArtifactAccess(
+  prisma: Pick<PrismaClient, "message" | "run">,
+  actor: Pick<Actor, "spaceId" | "userId">,
+  thread: { id: string; groupId: string | null },
+) {
+  return async (
+    file: { groupId: string | null; runId: string | null },
+    artifactId: string,
+  ) => {
+    if (file.groupId && file.groupId === thread.groupId) return true;
+    if (
+      file.runId &&
+      (await prisma.run.count({
+        where: {
+          id: file.runId,
+          threadId: thread.id,
+          spaceId: actor.spaceId,
+          userId: actor.userId,
+        },
+      }))
+    )
+      return true;
+    return Boolean(
+      await prisma.message.findFirst({
+        where: {
+          threadId: thread.id,
+          role: "user",
+          botId: null,
+          externalTranscriptFor: null,
+          OR: [
+            { blocks: { array_contains: [{ kind: "file", artifactId }] } },
+            { blocks: { array_contains: [{ kind: "image", artifactId }] } },
+          ],
+        },
+        select: { id: true },
+      }),
+    );
+  };
+}
 
 /** Actor authorization must precede all storage access, including existence checks. */
 export async function readActorArtifact(
@@ -13,13 +59,21 @@ export async function readActorArtifact(
   actor: Pick<Actor, "spaceId" | "userId">,
   input: {
     artifactId: string;
-    authorize?: (row: { groupId: string | null; runId: string | null }) => Promise<boolean>;
+    authorize?: (row: {
+      groupId: string | null;
+      runId: string | null;
+    }) => Promise<boolean>;
   },
 ) {
   const row = await deps.prisma.artifact.findFirst({
-    where: { id: input.artifactId, spaceId: actor.spaceId, userId: actor.userId },
+    where: {
+      id: input.artifactId,
+      spaceId: actor.spaceId,
+      userId: actor.userId,
+    },
   });
-  if (!row || (input.authorize && !(await input.authorize(row)))) throw new IsolationError();
+  if (!row || (input.authorize && !(await input.authorize(row))))
+    throw new IsolationError();
   const bytes = await deps.artifacts.get(row.storageKey, {
     operationId: `artifact-get:${row.id}`,
     traceId: `artifact-get:${row.id}`,
@@ -54,7 +108,8 @@ export async function artifactReadFromTool(
       ...(authorize ? { authorize: (row) => authorize(row, artifactId) } : {}),
     });
   } catch (error) {
-    if (error instanceof IsolationError) return { error: "Artifact is unavailable." };
+    if (error instanceof IsolationError)
+      return { error: "Artifact is unavailable." };
     // Storage errors may contain paths, credentials or provider internals.
     return { error: "Saved artifact could not be read or verified." };
   }
@@ -74,25 +129,32 @@ export async function artifactReadFromTool(
     createdAt: row.createdAt.toISOString(),
   };
   const mime = row.mimeType.split(";", 1)[0]?.trim().toLowerCase() ?? "";
-  if (
-    !(
-      mime.startsWith("text/") ||
-      ["application/json", "application/xml", "application/javascript"].includes(mime) ||
-      isExtractedDocumentMimeType(mime)
-    )
-  )
-    return { artifact: metadata, error: "This artifact format does not support text reading." };
+  if (!(
+    mime.startsWith("text/") ||
+    ["application/json", "application/xml", "application/javascript"].includes(
+      mime,
+    ) ||
+    isExtractedDocumentMimeType(mime)
+  ))
+    return {
+      artifact: metadata,
+      error: "This artifact format does not support text reading.",
+    };
   if (csv && mime !== "text/csv")
     return { artifact: metadata, error: "csv requires a text/csv artifact." };
   // A JSON path on a file that is not JSON reads its text instead of costing a failed call.
   const path = mime === "application/json" ? jsonPath : undefined;
   let text: string;
-  let archiveMembers: Awaited<ReturnType<typeof extractArchive>>["members"] | undefined;
+  let archiveMembers:
+    Awaited<ReturnType<typeof extractArchive>>["members"] | undefined;
   if (path !== undefined) {
     try {
       text = readRecruitingJsonString(bytes, path);
     } catch {
-      return { artifact: metadata, error: "Artifact path does not select a valid JSON string." };
+      return {
+        artifact: metadata,
+        error: "Artifact path does not select a valid JSON string.",
+      };
     }
   } else if (isExtractedDocumentMimeType(mime)) {
     try {
@@ -104,24 +166,40 @@ export async function artifactReadFromTool(
         text = await extractDocumentText(bytes, mime);
       }
     } catch {
-      return { artifact: metadata, error: "Document text could not be read or verified." };
+      return {
+        artifact: metadata,
+        error: "Document text could not be read or verified.",
+      };
     }
   } else {
     try {
-      text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+      text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
+        bytes,
+      );
     } catch {
-      return { artifact: metadata, error: "This artifact is not valid UTF-8 text." };
+      return {
+        artifact: metadata,
+        error: "This artifact is not valid UTF-8 text.",
+      };
     }
   }
   const sourceMaterial = { artifact: { artifactId: row.id, sha256: row.hash } };
   if (csv) {
     const parsed = parseCsv(text);
-    return { artifact: metadata, csv: parsed, ...(parsed.header.length ? { sourceMaterial } : {}) };
+    return {
+      artifact: metadata,
+      csv: parsed,
+      ...(parsed.header.length ? { sourceMaterial } : {}),
+    };
   }
   // Code-point offsets never split surrogate pairs; concatenated pages preserve exact text.
   const points = Array.from(text);
-  if (offset > points.length) return { error: "Artifact offset is past the end of the text." };
-  const end = extent === "complete" ? points.length : Math.min(offset + limit, points.length);
+  if (offset > points.length)
+    return { error: "Artifact offset is past the end of the text." };
+  const end =
+    extent === "complete"
+      ? points.length
+      : Math.min(offset + limit, points.length);
   return {
     artifact: metadata,
     ...(end > offset ? { sourceMaterial } : {}),

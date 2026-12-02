@@ -58,7 +58,7 @@ import {
   peerSends,
   reservePeerReturn,
 } from "./claude-peer-return.js";
-import { reviewClaudeRoleOpening, reviewClaudeRoleQuestion, typedRoleQuestion } from "./claude-role-opening.js";
+import { reviewClaudeRoleOpening, reviewClaudeRoleQuestion, typedRoleQuestion, selectEarlierRoleMaterial } from "./claude-role-opening.js";
 import { openClaudePeer, selectRecruiterSource } from "./claude-peers.js";
 import { writeClaudeSkills } from "./claude-skills.js";
 import { settledSpecialistResults } from "./claude-specialist-results.js";
@@ -99,6 +99,7 @@ import { RoleHandoffs } from "./claude-role-handoff.js";
 
 const STATE = "claude-agent-sdk";
 type Source = {
+  materialMessageId?: string;
   messageId: string;
   originalRequestId?: string | null;
   words?: string;
@@ -1007,6 +1008,7 @@ async function runClaudeQuery(
             return previous;
           }),
         signal: allSignals,
+        selectMaterialSource: (currentId, earlierId, target) => selectEarlierRoleMaterial(db, key, currentId, earlierId, target, reviewRuntime),
         roleOpeningSource: (title, original) =>
           reviewClaudeRoleOpening(db, key, original, title, reviewRuntime),
         roleQuestion: (draft, original) =>
@@ -1671,7 +1673,13 @@ async function runClaudeQuery(
                           ? reservation.reason
                           : undefined;
                   const prepared = target && intendedRun?.handoffs?.source(target);
-                  const original = prepared || handoffSource();
+                  let original = prepared || handoffSource();
+                  if (online && endpoint.title === "kruit" && !prepared && target && original && !original.originalRequestId) {
+                    const destination = (await endpoint.addresses()).find(row => row.address === target);
+                    const runTools = await effective();
+                    const materialMessageId = await runTools.selectMaterialSource(original.messageId, undefined, destination?.label ?? target);
+                    if (materialMessageId) original = {...original,materialMessageId};
+                  }
                   const sourceError =
                     endpoint.title === "kruit" &&
                     !original &&

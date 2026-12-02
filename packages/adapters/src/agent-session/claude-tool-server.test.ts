@@ -124,6 +124,7 @@ async function fixture(
     answer,
     started: vi.fn(),
     pauseApproval: vi.fn(async () => {}),
+    selectMaterialSource: vi.fn(async (): Promise<string|undefined> => undefined),
     roleQuestion: vi.fn(async (): Promise<string | undefined> => undefined),
     roleOpeningSource: vi.fn(async (): Promise<{ messageId: string; originalRequestId?: string; reviewedTitle?: string } | { denied: "clarification" | "unavailable" }> => ({ denied: "clarification" })),
     ended: vi.fn(),
@@ -144,7 +145,7 @@ async function fixture(
     {} as never,
     1,
     async () => run,
-    { title: peerTitle, nativeSessionId: "native-session", archivedRoles, restoreRole, openRole, prepareSend: async () => true } as never,
+    { title: peerTitle, nativeSessionId: "native-session", addresses: async () => [], archivedRoles, restoreRole, openRole, prepareSend: async () => true } as never,
     selected,
     withdrawn,
   );
