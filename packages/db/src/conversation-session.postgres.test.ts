@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { PrismaClient } from "./client.js";
 import { createDb } from "./client.js";
+import { QueuedMessageError, updateQueuedMessage } from "./queued-messages.js";
 import type { SessionLease } from "./conversation-session.js";
 import {
   acquireSessionLease,
@@ -117,7 +118,19 @@ describePostgres("conversation sessions (PostgreSQL)", () => {
     });
     const input = await submitSessionInput(prisma, {sessionId: session.id, kind: "message", trigger: "user", messageId: message.id, payload: {}});
     const lease = await acquireSessionLease(prisma, session.id, "receipt-worker");
-    await expect(markSessionInputDelivered(prisma, lease!, input.inputId, {})).resolves.toBe(true);
+    const [delivery, edit] = await Promise.allSettled([
+      markSessionInputDelivered(prisma, lease!, input.inputId, {}),
+      updateQueuedMessage(prisma, {
+        spaceId, userId, threadId: thread.id, messageId: message.id,
+        change: { action: "edit", text: "Revised brief" },
+      }),
+    ]);
+    expect(delivery).toEqual({status: "fulfilled", value: true});
+    // When delivery gets the lock first, the user's edit receives the normal applied decision.
+    if (edit.status === "rejected") {
+      expect(edit.reason).toBeInstanceOf(QueuedMessageError);
+      expect(edit.reason.code).toBe("applied");
+    }
     await expect(markSessionInputDelivered(prisma, lease!, input.inputId, {})).resolves.toBe(false);
     const events = await prisma.event.findMany({where: {threadId: thread.id, type: "run.steering.claimed"}});
     expect(events.map(e => e.payload)).toEqual([{messageIds:[message.id]}]);

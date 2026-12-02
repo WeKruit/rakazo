@@ -219,10 +219,16 @@ export async function markSessionInputDelivered(
   delivery: { piEntryId?: string; operationId?: string },
 ): Promise<boolean> {
   const mark = async (tx: Prisma.TransactionClient): Promise<boolean> => {
+    // Editing a queued message also locks its thread before the input. Keep that order when
+    // recording delivery and its thread event in the same transaction.
     const [row] = await tx.$queryRaw<Array<{ messageId: string | null; kind: string }>>`
+      WITH locked_thread AS MATERIALIZED (
+        SELECT id FROM threads WHERE id = ${lease.threadId} FOR UPDATE
+      )
       UPDATE session_inputs SET "deliveredAt" = now(),
         "piEntryId" = ${delivery.piEntryId ?? null}, "operationId" = ${delivery.operationId ?? null}
       WHERE id = ${inputId} AND "sessionId" = ${lease.sessionId} AND "deliveredAt" IS NULL
+        AND EXISTS (SELECT id FROM locked_thread)
         AND EXISTS (
           SELECT 1 FROM conversation_sessions
           WHERE id = ${lease.sessionId} AND "leaseFence" = ${lease.fence}::int
