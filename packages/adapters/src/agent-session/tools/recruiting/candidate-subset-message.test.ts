@@ -1,4 +1,4 @@
-import type { RecruitingCandidateSubsetResult } from "@rakazo/contracts";
+import { RecruitingCandidateSubsetResultSchema, type RecruitingCandidateSubsetResult } from "@rakazo/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { candidatesTool } from "./candidates.js";
 import type { ToolCall } from "../contract.js";
@@ -43,7 +43,11 @@ const block = { kind: "candidate_subset", result, groupId: "group" };
 
 describe("showing a candidate evidence subset", () => {
   it("saves the same typed result into the role conversation once and restores the saved result on a duplicate publication", async () => {
-    const findFirst = vi.fn(async () => ({ blocks: [block] }));
+    const findFirst = vi.fn(async () => ({ id: "message", blocks: [block] }));
+    const published = {
+      details: result,
+      content: [{type:"text", text:JSON.stringify({...RecruitingCandidateSubsetResultSchema.parse(result), source:{surface:"role_chat", path:"/app/g/group?m=message"}})}],
+    };
     const deps = {
       artifacts: {},
       prisma: { message: { findFirst } },
@@ -53,7 +57,7 @@ describe("showing a candidate evidence subset", () => {
     mocks.publish.mockResolvedValueOnce({ id: "message" }).mockRejectedValueOnce({ code: "P2002" });
     const tool = candidatesTool(deps);
     const args = { operation: "subset", show: true };
-    expect(await tool.run(args, call)).toEqual(result);
+    expect(await tool.run(args, call)).toEqual(published);
     expect(mocks.publish).toHaveBeenCalledWith(
       deps,
       run,
@@ -62,7 +66,7 @@ describe("showing a candidate evidence subset", () => {
       undefined,
       "candidate-subset:run:invocation",
     );
-    expect(await tool.run(args, call)).toEqual(result);
+    expect(await tool.run(args, call)).toEqual(published);
     expect(findFirst).toHaveBeenCalledWith({
       where: {
         threadId: "thread",
@@ -71,7 +75,7 @@ describe("showing a candidate evidence subset", () => {
         role: "bot",
         botId: "bot",
       },
-      select: { blocks: true },
+      select: { id: true, blocks: true },
     });
   });
   it("links an account-chat report to the selected role's Results", async () => {
@@ -91,9 +95,12 @@ describe("showing a candidate evidence subset", () => {
       artifacts: {},
       prisma: { recruitingRole: { findMany } },
     } as unknown as RecruitingToolDeps;
-    expect(await candidatesTool(deps).run({ operation: "subset", show: true }, call)).toEqual(
-      result,
-    );
+    const published = await candidatesTool(deps).run({ operation: "subset", show: true }, call);
+    expect(published).toEqual({
+      details: result,
+      content: [{type:"text", text:JSON.stringify({...RecruitingCandidateSubsetResultSchema.parse(result),
+        source:{surface:"conversation",path:"/app/g/recruiting-global-account?m=global-message"}})}],
+    });
     expect(findMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: { id: { in: ["role"] }, ...actor } }),
     );

@@ -1,6 +1,55 @@
 // Executed in the staging API image by reviewer-stage-memory.py. Only a live synthetic
 // session can authorize its own newly opened role; no cookie or secret is returned.
-const { Client } = require("pg");
+
+// Mirror the role_link message anchor used by the web shell. A saved group report
+// lives in the role conversation; the Results table has its own route.
+function roleChatSource(groupId, messageId) {
+  return {surface:"role_chat",path:`/app/g/${encodeURIComponent(groupId)}?m=${encodeURIComponent(messageId)}`};
+}
+
+async function accountSpendingReads(db, role, startedAt) {
+  // The account's canonical Kruit group uses the same identity as recruitingGlobalGroupId.
+  const digest = require("node:crypto").createHash("sha256").update(JSON.stringify([role.spaceId, role.userId])).digest("hex");
+  const mainGroupId = "recruiting-global-" + digest;
+  const {rows} = await db.query(
+    `WITH calls AS (
+       SELECT e."sessionId", e.seq, call->>'id' AS id, t."groupId",
+         CASE WHEN t.id=selected.id THEN 'role_chat' ELSE 'main_chat' END AS surface
+       FROM threads selected JOIN threads t ON t."userId"=selected."userId" AND t."spaceId"=selected."spaceId"
+         AND (t.id=selected.id OR t."groupId"=$6)
+       JOIN conversation_sessions s ON s."threadId"=t.id
+         AND s."userId"=t."userId" AND s."spaceId"=t."spaceId"
+       JOIN session_entries e ON e."sessionId"=s.id AND e.type='claude' AND e.body->>'type'='assistant'
+         AND e.timestamp >= $5
+       CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(e.body#>'{message,content}')='array'
+         THEN e.body#>'{message,content}' ELSE '[]'::jsonb END) call
+       WHERE selected.id=$1 AND selected."userId"=$2 AND selected."spaceId"=$3 AND selected."activeRecruitingRoleId"=$4
+         AND call->>'type'='tool_use' AND call->>'name'='mcp__recruiting__recruiting_account_spending'
+     )
+     SELECT response.timestamp, calls.surface, calls."groupId", result->'content' AS content
+     FROM calls JOIN session_entries response ON response."sessionId"=calls."sessionId"
+       AND response.seq>calls.seq AND response.type='claude' AND response.body->>'type'='user'
+       AND response.body#>'{message,content}' @> jsonb_build_array(jsonb_build_object('type','tool_result','tool_use_id',calls.id))
+     CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(response.body#>'{message,content}')='array'
+       THEN response.body#>'{message,content}' ELSE '[]'::jsonb END) result
+     WHERE result->>'type'='tool_result' AND result->>'tool_use_id'=calls.id AND result->>'is_error' IS DISTINCT FROM 'true'
+     ORDER BY response.timestamp`,
+    [role.id, role.userId, role.spaceId, role.roleId, startedAt, mainGroupId],
+  );
+  return rows.flatMap(({timestamp, surface, groupId, content}) => (Array.isArray(content) ? content : []).flatMap(part => {
+    if (part?.type !== "text") return [];
+    let result;
+    try { result = JSON.parse(part.text); } catch { return []; }
+    if (result?.scope !== "account" || result.period !== "calendar_month_utc" || result.currency !== "USD") return [];
+    const monthly = result.monthly;
+    if (!monthly || !Number.isFinite(monthly.spentUsd) ||
+       !(monthly.capUsd === null || Number.isFinite(monthly.capUsd)) ||
+       !(monthly.remainingUsd === null || Number.isFinite(monthly.remainingUsd)) ||
+       typeof monthly.resetsAt !== "string" || !Number.isFinite(Date.parse(monthly.resetsAt))) return [];
+    return [{at:new Date(Number(timestamp)).toISOString(), conversation:{surface, groupId}, scope:"account", period:"calendar_month_utc", currency:"USD",
+      monthly:{spentUsd:monthly.spentUsd,capUsd:monthly.capUsd,remainingUsd:monthly.remainingUsd,resetsAt:new Date(monthly.resetsAt).toISOString()}}];
+  }));
+}
 
 async function observation(db, { email, groupId, sessionProof, startedAt, searchEvidence, reportingSearch }) {
   await db.query("BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY");
@@ -148,6 +197,7 @@ async function observation(db, { email, groupId, sessionProof, startedAt, search
         line === "No monthly account-wide spending cap applies to paid work on this account.");
       return limit ? [{at: new Date(Number(timestamp)).toISOString(), limit}] : [];
     });
+    record.search.accountSpendingReads = await accountSpendingReads(db, role, startedAt);
     record.search.subsetMessages = (await db.query(
       `SELECT m.id,m.seq,m."createdAt",block->'result' AS report
        FROM messages m JOIN threads t ON t.id=m."threadId"
@@ -157,7 +207,7 @@ async function observation(db, { email, groupId, sessionProof, startedAt, search
          AND block->>'kind'='candidate_subset' AND block#>>'{result,roleId}'=$5
        ORDER BY m.seq`,
       [role.id,role.userId,role.spaceId,startedAt,role.roleId],
-    )).rows;
+    )).rows.map(row => ({...row, source:roleChatSource(groupId, row.id)}));
     record.search.charges = (await db.query(
       `SELECT u."callId",u.provider,u."costUsd",u."createdAt",e.result->'recruitingSearchBinding' AS binding
        FROM usage_records u JOIN external_effects e ON e."spaceId"=u."spaceId" AND e."recruitingExaSource"
@@ -186,13 +236,13 @@ async function observation(db, { email, groupId, sessionProof, startedAt, search
     record.search.directReportReads = (await db.query(
       `WITH main AS (${mainReads})
        SELECT n."mainGroupId",n.answers AS "visibleMessageIds",m.id AS "linkMessageId",
-         src.id AS "sourceMessageId",'latest_report' AS method
+         src.id AS "sourceMessageId",b->>'groupId' AS "sourceGroupId",'latest_report' AS method
        FROM main n JOIN messages m ON m."threadId"=n."threadId" AND m."runId"=n.id AND m.role='bot'
        CROSS JOIN LATERAL jsonb_array_elements(m.blocks) b
        JOIN messages src ON src.id=b->>'messageId' AND src."threadId"=$4 AND src.role='bot'
        WHERE m."clientNonce" LIKE 'role-report:%' AND b->>'kind'='role_link' AND b->>'groupId'=$5`,
       readArgs,
-    )).rows;
+    )).rows.map(({sourceGroupId,...read}) => ({...read, source:roleChatSource(sourceGroupId, read.sourceMessageId)}));
     const historyReads = (await db.query(
       `WITH main AS (${mainReads})
        SELECT n."mainGroupId",n.answers AS "visibleMessageIds",src.id AS "sourceMessageId",out->'content' AS content
@@ -216,7 +266,8 @@ async function observation(db, { email, groupId, sessionProof, startedAt, search
         try { original = JSON.parse(part.text).messages.find(m => m.messageId === read.sourceMessageId); }
         catch { continue; }
         if (original?.role === "bot" && original.text && original.textOffset === 0 && original.truncated === false)
-          record.search.directReportReads.push({...read,method:"read_history",originalText:original.text});
+          record.search.directReportReads.push({...read,method:"read_history",originalText:original.text,
+            source:roleChatSource(groupId, read.sourceMessageId)});
       }
     }
     record.search.mainReturns = (await db.query(
@@ -286,6 +337,7 @@ async function observation(db, { email, groupId, sessionProof, startedAt, search
 }
 
 async function main() {
+  const { Client } = require("pg");
   const db = new Client({ connectionString: process.env.DATABASE_URL });
   await db.connect();
   try {
@@ -298,4 +350,4 @@ if (require.main === undefined)
   main().catch(() => {
     process.exitCode = 1;
   });
-else module.exports = { observation };
+else module.exports = { observation, accountSpendingReads, roleChatSource };

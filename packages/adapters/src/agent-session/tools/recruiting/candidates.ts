@@ -1,4 +1,4 @@
-import { MessageBlock, RecruitingCandidateSubsetResultSchema } from "@rakazo/contracts";
+import { roleChatPath, MessageBlock, RecruitingCandidateSubsetResultSchema } from "@rakazo/contracts";
 import { isAutomationRunTrigger } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import type { RecruiterListItem } from "../../../recruiting-candidates-tool.js";
@@ -245,8 +245,11 @@ export function candidatesTool(
             ...(groupId ? { groupId } : {}),
           };
           const clientNonce = `candidate-subset:${turn.run.id}:${call.invocationId}`;
+          let saved = subset;
+          let messageId: string | undefined;
           try {
-            await publishMessage(deps, turn.run, "bot", [block], undefined, clientNonce);
+            const posted = await publishMessage(deps, turn.run, "bot", [block], undefined, clientNonce);
+            messageId = posted?.id;
           } catch (error) {
             if (!isUniqueViolation(error)) throw error;
             const original = await deps.prisma.message.findFirst({
@@ -257,15 +260,24 @@ export function candidatesTool(
                 role: "bot",
                 botId: turn.run.botId,
               },
-              select: { blocks: true },
+              select: { id: true, blocks: true },
             });
             const posted = MessageBlock.array().safeParse(original?.blocks);
             const previous =
               posted.success && posted.data.find((part) => part.kind === "candidate_subset");
             if (!previous || previous.result.roleId !== subset.roleId) throw error;
-            return previous.result;
+            saved = previous.result;
+            messageId = original?.id;
           }
-          return subset;
+          if (!messageId || !turn.thread.groupId) return saved;
+          const source = {
+            surface: turn.thread.activeRecruitingRoleId === saved.roleId ? "role_chat" : "conversation",
+            path: roleChatPath(turn.thread.groupId, messageId),
+          };
+          return {
+            details: saved,
+            content: [{ type: "text", text: JSON.stringify({ ...saved, source }) }],
+          };
         }
         const shown = await showRolePeople(turn, listing, callArgs, result);
         if (shown) return shown as ToolOutput;

@@ -1138,11 +1138,20 @@ export const RecruitingCandidateSchema = z.strictObject({
   lastDiscoveredAt: IsoDate.nullable(),
 });
 export type RecruitingCandidate = z.infer<typeof RecruitingCandidateSchema>;
+/** Conversation permalink opened by a native role_link card. */
+export function roleChatPath(groupId: string, messageId?: string) {
+  return `/app/g/${encodeURIComponent(groupId)}${messageId ? `?m=${encodeURIComponent(messageId)}` : ""}`;
+}
+
 const RoleReportReferences = z.strictObject({
   roleId: RecruitingId,
   roleRevisionId: RecruitingId,
   groupId: RecruitingId,
   threadId: RecruitingId,
+  roleChatLinks: z.strictObject({
+    publishedReport: z.string().optional(),
+    latestReply: z.string().optional(),
+  }).optional(),
   publishedMessageId: RecruitingId.optional(),
   replyMessageId: RecruitingId.optional(),
 });

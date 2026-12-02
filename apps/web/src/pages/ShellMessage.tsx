@@ -1,7 +1,7 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { ChatMarkdown, LinkifiedText } from "@rakazo/chat-ui/web-lazy";
 import type { AskAnswer, MessageReaction, ThreadMessage } from "@rakazo/contracts";
-import { canReactToThreadMessage, MESSAGE_REACTIONS } from "@rakazo/contracts";
+import { canReactToThreadMessage, MESSAGE_REACTIONS, roleChatPath } from "@rakazo/contracts";
 import {
   isPendingUserMessage,
   isToolActivityBlock,
@@ -859,7 +859,7 @@ function RoleLinkCard({
         </span>
         {/* The shell opens it stacked beside this chat; a modified click opens the page. */}
         <a
-          href={`/app/g/${encodeURIComponent(groupId)}${messageId ? `?m=${encodeURIComponent(messageId)}` : ""}`}
+          href={roleChatPath(groupId, messageId)}
           data-stacked-conversation
           className={buttonVariants({ size: "sm" })}
         >

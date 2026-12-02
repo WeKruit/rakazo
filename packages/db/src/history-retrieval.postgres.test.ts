@@ -131,7 +131,12 @@ postgres("history retrieval (PostgreSQL)", () => {
       messageId: "role-summary", text: "The client update from the role.",
     });
     expect(original?.references).toMatchObject({ groupId: "report-group", threadId: "report-thread",
-      publishedMessageId: "published", replyMessageId: "role-summary" });
+      publishedMessageId: "published", replyMessageId: "role-summary",
+      roleChatLinks: {
+        publishedReport: "/app/g/report-group?m=published",
+        latestReply: "/app/g/report-group?m=role-summary",
+      },
+    });
     expect(await readRoleReport(prisma, { ...here, userId: "other" }, "report-role")).toBeNull();
     await pool.query("DELETE FROM messages WHERE id='published'");
     expect((await readRoleReport(prisma, here, "report-role"))?.latestPublishedReport).toBeUndefined();

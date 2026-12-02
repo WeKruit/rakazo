@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { type HistoryReadInput, type HistorySearchInput, type MessageBlock, type RoleReportReferences, RecruitingCandidateSubsetResultSchema } from "@rakazo/contracts";
+import { type HistoryReadInput, type HistorySearchInput, type MessageBlock, type RoleReportReferences, roleChatPath, RecruitingCandidateSubsetResultSchema } from "@rakazo/contracts";
 import type { BoundApprovalRoute } from "@rakazo/core";
 import {
   BACKGROUND_RUN_TRIGGERS,
@@ -234,6 +234,10 @@ export async function readRoleReport(
   const reply = messages.find((row) => row.kind === "role_reply");
   if (published) references.publishedMessageId = published.messageId;
   if (reply) references.replyMessageId = reply.messageId;
+  references.roleChatLinks = {
+    ...(published ? { publishedReport: roleChatPath(first.groupId, published.messageId) } : {}),
+    ...(reply ? { latestReply: roleChatPath(first.groupId, reply.messageId) } : {}),
+  };
   const blocks = (raw: Prisma.JsonValue | undefined) => Array.isArray(raw)
     ? raw.filter((b): b is Prisma.JsonObject => !!b && typeof b === "object" && !Array.isArray(b)) : [];
   const subset = blocks(published?.blocks).filter((b) => b.kind === "candidate_subset")
