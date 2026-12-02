@@ -6,6 +6,7 @@ interface RequestSource {
 
 interface Handoff {
   source: RequestSource;
+  opening: boolean;
   callId?: string;
   receipt?: string;
 }
@@ -14,11 +15,11 @@ interface Handoff {
 export class RoleHandoffs {
   private readonly addresses = new Map<string, Handoff>();
 
-  prepare(address: string, source: RequestSource) {
+  prepare(address: string, source: RequestSource, opening = false) {
     const previous = this.addresses.get(address);
     if (previous?.source.messageId !== source.messageId ||
         previous.source.originalRequestId !== source.originalRequestId)
-      this.addresses.set(address, { source });
+      this.addresses.set(address, { source, opening });
   }
 
   source(address: string) {
@@ -33,7 +34,11 @@ export class RoleHandoffs {
 
   acknowledge(callId: string, receipt: string) {
     for (const entry of this.addresses.values())
-      if (entry.callId === callId) entry.receipt = receipt;
+      if (entry.callId === callId) {
+        entry.receipt = receipt;
+        return entry.opening;
+      }
+    return false;
   }
 
   beforeStop() {

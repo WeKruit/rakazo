@@ -173,6 +173,7 @@ export function createClaudeToolServer(
     runId: string,
     address: string,
     source: { messageId: string; originalRequestId?: string | null },
+    opening?: boolean,
   ) => void,
 ) {
   const server = createSdkMcpServer({ name: "recruiting", alwaysLoad: true });
@@ -188,7 +189,7 @@ export function createClaudeToolServer(
       name: string;
       args: Record<string, unknown>;
       run: ClaudeToolRun;
-      roleSource?: { messageId: string; originalRequestId?: string | null; confirmedOriginalTerms?: boolean };
+      roleSource?: { messageId: string; originalRequestId?: string | null; confirmedOriginalTerms?: boolean; reviewedTitle?: string };
       approvedEffectId?: string;
       result?: CallToolResult;
     }
@@ -277,7 +278,7 @@ export function createClaudeToolServer(
                 properties: {
                   title: {
                     type: "string",
-                    description: "The role's display name. If the recruiter supplied a name for the opening, use it alone. The occupation and requirements described in their brief are separate.",
+                    description: "Use the recruiter's chosen name when supplied. Otherwise read the brief and use its actual position title. The upload filename only identifies the document.",
                   },
                   recruiterMessageId: {
                     type: "string",
@@ -607,8 +608,9 @@ export function createClaudeToolServer(
       item.run.signal.throwIfAborted();
       if (!req || typeof item.args.title !== "string")
         throw new Error("A role needs its title and original request.");
-      const role = await peer.openRole(item.args.title, req, item.run.showRole);
-      bindSource?.(item.run.id, role.address, req);
+      const { reviewedTitle, ...source } = req;
+      const role = await peer.openRole(reviewedTitle ?? item.args.title, source, item.run.showRole);
+      bindSource?.(item.run.id, role.address, source, true);
       const ready = await peer.prepareSend(role.address, item.run.signal);
       return {
         content: [{ type: "text", text: JSON.stringify({ ...role, ready, assignmentDispatched: false }) }],

@@ -125,7 +125,7 @@ async function fixture(
     started: vi.fn(),
     pauseApproval: vi.fn(async () => {}),
     roleQuestion: vi.fn(async (): Promise<string | undefined> => undefined),
-    roleOpeningSource: vi.fn(async (): Promise<{ messageId: string; originalRequestId?: string } | { denied: "clarification" | "unavailable" }> => ({ denied: "clarification" })),
+    roleOpeningSource: vi.fn(async (): Promise<{ messageId: string; originalRequestId?: string; reviewedTitle?: string } | { denied: "clarification" | "unavailable" }> => ({ denied: "clarification" })),
     ended: vi.fn(),
     showRole: vi.fn(),
     runApproved,
@@ -137,7 +137,7 @@ async function fixture(
     title: "Seattle",
     groupId: "original",
   }));
-  const openRole = vi.fn(async () => ({ title: "Seattle", groupId: "new", address: "role-new" }));
+  const openRole = vi.fn(async (title: string) => ({ title, groupId: "new", address: "role-new" }));
   const selected = vi.fn(() => ({ messageId: "human" }));
   const endpoint = createClaudeToolServer(
     config,
@@ -330,6 +330,20 @@ describe("product tools on the Claude SDK", () => {
         title: "Seattle", groupId: "new", address: "role-new", ready: true, assignmentDispatched: false,
       }) }]);
       expect(f.openRole).toHaveBeenCalledExactlyOnceWith("Seattle", { messageId: "human", originalRequestId: "original-brief" }, f.run.showRole);
+    } finally {
+      await f.client.close();
+    }
+  });
+
+  it("opens and links the reviewed source title when a document supplies the position", async () => {
+    const f = await fixture(undefined, undefined, "kruit");
+    try {
+      const args = { title: "Role from brief" };
+      f.run.roleOpeningSource.mockResolvedValueOnce({ messageId: "human", reviewedTitle: "Research Engineer" });
+      await f.before("source-title", { tool_name: "mcp__recruiting__new_role", tool_input: args });
+      const opened = await f.client.callTool({ name: "new_role", arguments: args, _meta: { "claudecode/toolUseId": "source-title" } });
+      expect(f.openRole).toHaveBeenCalledExactlyOnceWith("Research Engineer", { messageId: "human" }, f.run.showRole);
+      expect(opened.content).toMatchObject([{ text: expect.stringContaining("Research Engineer") }]);
     } finally {
       await f.client.close();
     }

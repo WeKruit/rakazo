@@ -1098,9 +1098,9 @@ async function runClaudeQuery(
       endpoint,
       handoffSource,
       withdrawn,
-      (runId, address, original) => {
+      (runId, address, original, opening) => {
         if (!run || run.id !== runId) throw new Error("The originating recruiter turn has ended.");
-        (run.handoffs ??= new RoleHandoffs()).prepare(address, original);
+        (run.handoffs ??= new RoleHandoffs()).prepare(address, original, opening);
       },
     );
     toolEndpoint = await listenClaudeTools(tools.server);
@@ -1480,8 +1480,12 @@ async function runClaudeQuery(
                     return {};
                   const receipt = nativeMessageReceipt(e.tool_response);
                   if (receipt) {
-                    run?.handoffs?.acknowledge(e.tool_use_id, receipt);
+                    const opened = run?.handoffs?.acknowledge(e.tool_use_id, receipt);
                     if (owed) await confirmReturn(owed, e.tool_use_id, receipt);
+                    if (opened) return { hookSpecificOutput: {
+                      hookEventName: "PostToolUse",
+                      additionalContext: "Delivery to the newly opened role is confirmed. Its card and the original assignment are visible. Complete this handoff with one brief sentence acknowledging the transfer. The role will handle the request and all follow-up in its own conversation.",
+                    } };
                   }
                   return {};
                 },

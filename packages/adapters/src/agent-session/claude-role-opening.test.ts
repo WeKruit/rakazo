@@ -1,8 +1,10 @@
 import { expect, it, vi } from "vitest";
+import { artifactReadFromTool } from "../artifact-read.js";
 import { roleRequestParts } from "../role-start.js";
 import { readOnlyClaudeTurn } from "./claude-read-only.js";
 import { reviewClaudeRoleOpening, reviewClaudeRoleQuestion } from "./claude-role-opening.js";
 
+vi.mock("../artifact-read.js", () => ({ artifactReadFromTool: vi.fn() }));
 vi.mock("../role-start.js", () => ({ roleRequestParts: vi.fn() }));
 vi.mock("./claude-read-only.js", () => ({ readOnlyClaudeTurn: vi.fn() }));
 const runtime = { openRoleTitles: async () => ["Editor"] } as never;
@@ -63,4 +65,18 @@ it("routes an already assigned opening past a redundant consent question", async
   const response = await reviewClaudeRoleQuestion({} as never, { threadId: "main" } as never,
     { messageId: "instruction" }, { question: "Open the role?" }, runtime);
   expect(response).toContain("Call new_role");
+});
+
+it("uses a reviewed title only when it occurs in this request's own verified attachment", async () => {
+  const attachment = { artifactId: "file", name: "brief.pdf", messageId: "human" };
+  const parts = { words: "Open a role from the attached brief.", earlier: [], files: [], attachments: [attachment] };
+  const receipt = { text: "Senior Systems Engineer at Quartz", sourceMaterial: { artifact: {} } };
+  vi.mocked(artifactReadFromTool).mockResolvedValue(receipt as never);
+  vi.mocked(roleRequestParts).mockResolvedValue(parts);
+  vi.mocked(readOnlyClaudeTurn).mockResolvedValue({ text: "OPEN\nSenior Systems Engineer", uuid: "00000000-0000-4000-8000-000000000001" });
+  const check = () => reviewClaudeRoleOpening({ $queryRaw: async () => [] } as never, { threadId: "home" } as never,
+    { messageId: "human" }, "Opening from brief.pdf", { openRoleTitles: async () => [], artifacts: {} } as never);
+  expect(await check()).toEqual({ messageId: "human", reviewedTitle: "Senior Systems Engineer" });
+  vi.mocked(roleRequestParts).mockResolvedValue({ ...parts, attachments: [{ ...attachment, messageId: "unrelated" }] });
+  expect(await check()).toEqual({ denied: "unavailable" });
 });
