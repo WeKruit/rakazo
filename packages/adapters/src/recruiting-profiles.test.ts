@@ -301,6 +301,20 @@ describe("prepareRecruitingProfileRows", () => {
 });
 
 describe("peopleFromSearch", () => {
+  it("projects partial and multiple structured education records from a completed run", () => {
+    const education = [
+      { school_name: null, degree: null, field_of_study: "Mathematics", start_date: null, end_date: null },
+      { school_name: "Example University", degree: "MS", field_of_study: null, start_date: null, end_date: "2022" },
+    ];
+    const result = { structuredContent: {
+      id: "agent_run_education", status: "completed",
+      output: { structured: { people: [{ name: "Ada Example", linkedin_url: record.linkedin_url, education }] } },
+    } };
+    const rows = peopleFromSearch(result, PLATFORM_SEARCH);
+    expect(prepareRecruitingProfileRows(rows)).toMatchObject([
+      { linkedin_url: "https://www.linkedin.com/in/ada-example", _profile: { education } },
+    ]);
+  });
   it("reads the people a finished agent run returned, with their education", () => {
     const body = {
       success: true,

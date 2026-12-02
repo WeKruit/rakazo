@@ -56,8 +56,18 @@ export {
 /** Schools on the public profile, so Results can show education without another lookup. */
 const EDUCATION_SCHEMA = {
   type: ["array", "null"],
-  description: 'One entry per degree, "School | Degree, field of study | Start – End"',
-  items: { type: "string" },
+  description: "One entry per documented education record. Leave individual unknown facts null.",
+  items: {
+    type: "object",
+    properties: {
+      school_name: { type: ["string", "null"] },
+      degree: { type: ["string", "null"] },
+      field_of_study: { type: ["string", "null"] },
+      start_date: { type: ["string", "null"] },
+      end_date: { type: ["string", "null"] },
+    },
+    required: ["school_name", "degree", "field_of_study", "start_date", "end_date"],
+  },
 } as const;
 
 /** The grades a search gives a person it found, in the words Results already reads. */
