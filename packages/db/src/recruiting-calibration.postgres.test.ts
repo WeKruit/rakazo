@@ -247,6 +247,8 @@ describePostgres("calibration rounds (PostgreSQL)", () => {
       filters: { query: "adam@example.test" },
     });
     expect(contacts.items.map((person) => person.email)).toEqual(["adam@example.test"]);
+    const [approvedRecipient] = await recruiting.readRoleDecisionPeople(prisma, actor, roleId, ["contact:adam@example.test"]);
+    expect(approvedRecipient?.displayName).toBe("Adam Yang");
     expect(
       await prisma.recruitingCandidate.count({
         where: { roleId, contactEmail: "adam@example.test" },

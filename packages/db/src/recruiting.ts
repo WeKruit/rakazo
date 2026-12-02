@@ -7340,7 +7340,7 @@ export async function saveRecruiterSuppliedContact(
       id &&
       (await tx.message.findFirst({
         where: { id, threadId: thread.id, role: "user", botId: null },
-        select: { id: true, blocks: true },
+        include: humanMessageInclude,
       }));
     const text =
       source && Array.isArray(source.blocks)
@@ -7361,7 +7361,7 @@ export async function saveRecruiterSuppliedContact(
     const addresses: string[] =
       text.toLowerCase().match(/[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9.-]+\.[a-z]{2,}/gu) ?? [];
     if (
-      !source ||
+      !source || !isNativeHumanMessage(source) ||
       !addresses.includes(email) ||
       (input.name && !text.toLowerCase().includes(input.name.toLowerCase()))
     )

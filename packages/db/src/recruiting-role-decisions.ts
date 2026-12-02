@@ -71,6 +71,8 @@ export async function readRoleDecisionPeople(
     },
     select: {
       candidateKey: true,
+      contactName: true,
+      contactEmail: true,
       revision: true,
       consideration: true,
       shortlisted: true,
@@ -82,8 +84,8 @@ export async function readRoleDecisionPeople(
     const member = known.get(requestedKey),
       candidateKey = member?.candidateKey ?? requestedKey;
     const stateKey = decisionOwners.get(candidateKey) ?? candidateKey;
-    const displayName = member?.displayName,
-      row = byKey.get(stateKey);
+    const row = byKey.get(stateKey);
+    const displayName = member?.displayName ?? row?.contactName ?? row?.contactEmail ?? undefined;
     if (!row && !displayName) return [];
     return [
       {
