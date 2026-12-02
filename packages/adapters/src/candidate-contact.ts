@@ -123,7 +123,7 @@ export async function executeCandidateContact(
           toolName: "native_instantly_pause_campaign",
         },
         executionId: randomUUID(),
-        args: { email, ...(input.action === "allow_again" ? { allow_again: true } : {}) },
+        args: { email, scope: "account", ...(input.action === "allow_again" ? { allow_again: true } : {}) },
       },
       context,
     ))

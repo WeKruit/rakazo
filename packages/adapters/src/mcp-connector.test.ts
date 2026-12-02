@@ -734,7 +734,7 @@ describe("local native Instantly thread history", () => {
                   campaignId: anchor.campaign_id,
                   stopOnReply: false,
                   warning: expect.stringContaining(
-                    `pause_campaign with their email and campaign_id ${anchor.campaign_id} stops only them`,
+                    `pause_campaign with scope=role, their email and campaign_id ${anchor.campaign_id} stops only them`,
                   ),
                 },
               ],
@@ -5446,7 +5446,7 @@ describe("local native Instantly campaign and lead tools", () => {
       f.state.campaign.status = 1;
       f.state.existingLeads = [{ id: ABE.id, email: ABE.email }];
       const out = f.result(
-        await f.run("pause_campaign", { email: "Abe@x.test", campaign_id: CAMPAIGN }),
+        await f.run("pause_campaign", { email: "Abe@x.test", scope: "account", campaign_id: CAMPAIGN }),
       );
       expect(out).toMatchObject({ stopped: true, stoppedInCampaigns: [CAMPAIGN] });
       expect(
@@ -5472,7 +5472,7 @@ describe("local native Instantly campaign and lead tools", () => {
       expect(sends(f)).toEqual([]);
       // Taken back only when the recruiter says so.
       expect(
-        f.result(await f.run("pause_campaign", { email: "abe@x.test", allow_again: true })),
+        f.result(await f.run("pause_campaign", { email: "abe@x.test", scope: "account", allow_again: true })),
       ).toMatchObject({ allowedAgain: true });
       expect(
         f.result(await f.run("activate_campaign", { recipients: ["abe@x.test"] })),

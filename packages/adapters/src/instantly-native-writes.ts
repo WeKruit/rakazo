@@ -176,8 +176,8 @@ const PauseCampaignInput = z
       .optional()
       .describe("With email: only when the recruiter says this person may be contacted again."),
   })
-  .refine((input) => input.email || (input.campaign_id && !input.allow_again && !input.scope), {
-    message: "Pass campaign_id to pause a campaign, or email to stop one person.",
+  .refine((input) => input.email ? Boolean(input.scope) : Boolean(input.campaign_id && !input.allow_again && !input.scope), {
+    message: "Pass campaign_id to pause a campaign, or email with explicit role/account scope to change contact for one person.",
   });
 const RoleId = z
   .string()
@@ -393,7 +393,7 @@ export const nativeInstantlyWrites = [
     "add_shortlist_leads",
     AddShortlistLeadsInput,
     false,
-    "Adds the role's candidates the recruiter asked to contact to its campaign as leads (ensuring the campaign first); no shortlist is needed. Pass each person's email, email_type, first_name, company_name and personalization (their own opening line for {{personalization}} in the sequence); a person passed without an email gets the one an earlier contact lookup saved. Skips people with no email, on hold or passed for the role, stopped for good (pause_campaign with their email), or already in the campaign; records candidate_key -> lead id. When the campaign is already sending, the people are kept ready instead and are emailed only through activate_campaign with them as recipients.",
+    "Adds the role's candidates the recruiter asked to contact to its campaign as leads (ensuring the campaign first); no shortlist is needed. Pass each person's email, email_type, first_name, company_name and personalization (their own opening line for {{personalization}} in the sequence); a person passed without an email gets the one an earlier contact lookup saved. Skips people with no email, on hold or passed for the role, stopped for good (pause_campaign with their email and account scope), or already in the campaign; records candidate_key -> lead id. When the campaign is already sending, the people are kept ready instead and are emailed only through activate_campaign with them as recipients.",
   ),
 ];
 const TOOL_NAMES = new Set(nativeInstantlyWrites.map((entry) => entry.toolName));

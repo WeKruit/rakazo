@@ -82,17 +82,17 @@ it("stops every address of the role's person through the agent's own stop, and t
   expect(calls).toEqual([
     expect.objectContaining({
       tool: "native_instantly_pause_campaign",
-      args: { email: "ada@x.test" },
+      args: { email: "ada@x.test", scope: "account" },
     }),
     expect.objectContaining({
       tool: "native_instantly_pause_campaign",
-      args: { email: "ada@work.test" },
+      args: { email: "ada@work.test", scope: "account" },
     }),
   ]);
   await expect(run("allow_again")).resolves.toMatchObject({ stopped: false, stoppedAddresses: [] });
   expect(calls.slice(2).map((call) => call.args)).toEqual([
-    { email: "ada@x.test", allow_again: true },
-    { email: "ada@work.test", allow_again: true },
+    { email: "ada@x.test", allow_again: true, scope: "account" },
+    { email: "ada@work.test", allow_again: true, scope: "account" },
   ]);
 });
 

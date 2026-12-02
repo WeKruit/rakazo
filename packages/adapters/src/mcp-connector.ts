@@ -3265,7 +3265,7 @@ export class McpConnector implements ConnectorProvider {
           ...(stopOnReply
             ? {}
             : {
-                warning: `This person replied, but ${stopOnReply === false ? "this campaign keeps sending them its follow-ups" : "whether this campaign stops their follow-ups could not be confirmed"}. pause_campaign with their email and campaign_id ${campaignId} stops only them and sends nothing.`,
+                warning: `This person replied, but ${stopOnReply === false ? "this campaign keeps sending them its follow-ups" : "whether this campaign stops their follow-ups could not be confirmed"}. pause_campaign with scope=role, their email and campaign_id ${campaignId} stops only them and sends nothing.`,
               }),
         });
       }
