@@ -151,34 +151,39 @@ const Education = memo(function Education({
 }) {
   const { school, assets } = profile;
   if (!school) return <span className="text-muted-foreground">—</span>;
+  const qualification = [school.secondary, school.detail].filter(Boolean).join(" · ");
   return (
     <div className={`flex min-w-0 items-center ${compact ? "gap-2" : "gap-2.5"}`}>
-      <span className={compact ? "shrink-0 [&>span]:size-6 [&>span]:text-[9px]" : "shrink-0"}>
-        <CompanyLogo
-          name={school.primary}
-          src={profileImageUrl(school.logoUrl) ?? organizationLogo(school.primary, assets.school)}
-          host={profile.schoolHost}
-        />
-      </span>
+      {school.organization !== null ? (
+        <span className={compact ? "shrink-0 [&>span]:size-6 [&>span]:text-[9px]" : "shrink-0"}>
+          <CompanyLogo
+            name={school.primary}
+            src={profileImageUrl(school.logoUrl) ?? organizationLogo(school.primary, assets.school)}
+            host={profile.schoolHost}
+          />
+        </span>
+      ) : null}
       <div className="min-w-0">
         <p
           className={`${compact ? "truncate" : "line-clamp-2 break-words"} text-xs font-medium`}
-          title={[school.primary, school.secondary, school.dateLabel].filter(Boolean).join(" · ")}
+          title={[school.primary, qualification, school.dateLabel].filter(Boolean).join(" · ")}
         >
-          <OrganizationName
-            name={school.primary}
-            href={
-              profileImageUrl(school.organizationUrl) ??
-              organizationLogo(school.primary, assets.schoolLink)
-            }
-          />
+          {school.organization === null ? school.primary : (
+            <OrganizationName
+              name={school.primary}
+              href={
+                profileImageUrl(school.organizationUrl) ??
+                organizationLogo(school.primary, assets.schoolLink)
+              }
+            />
+          )}
         </p>
-        {school.secondary ? (
+        {qualification ? (
           <p
             className={`mt-0.5 ${compact ? "truncate" : "line-clamp-2 break-words"} text-xs text-muted-foreground`}
-            title={school.secondary}
+            title={qualification}
           >
-            {school.secondary}
+            {qualification}
           </p>
         ) : null}
       </div>

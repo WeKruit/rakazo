@@ -413,8 +413,8 @@ it("shows education from a graded row and from the saved profile when the newest
     education: [
       {
         school_name: "Example Institute of Technology",
-        degree: "MS, Operations",
-        field_of_study: null,
+        degree: "MS",
+        field_of_study: "Operations research",
         school_url: null,
         school_logo_url: null,
         start_date: "2015",
@@ -422,12 +422,24 @@ it("shows education from a graded row and from the saved profile when the newest
       },
     ],
   };
+  const majorOnly = row("major-only", []);
+  majorOnly.sourced!.savedProfile = {
+    ...saved.sourced!.savedProfile,
+    personKey: "linkedin:/in/major-only",
+    education: [{
+      ...saved.sourced!.savedProfile.education[0]!,
+      school_name: null, degree: null, field_of_study: "Applied mathematics",
+      start_date: null, end_date: null,
+    }],
+  };
   const { view } = await mount(
-    <CandidateDirectory rows={[row("graded", graded.fields), saved]} onOpen={vi.fn()} />,
+    <CandidateDirectory rows={[row("graded", graded.fields), saved, majorOnly]} onOpen={vi.fn()} />,
   );
   const cells = [...view.querySelectorAll("tbody tr")].map((item) => item.textContent ?? "");
   expect(cells[0]).toContain("Example State University");
   expect(cells[1]).toContain("Example Institute of Technology");
+  expect(cells[1]).toContain("Operations research");
+  expect(cells[2]).toContain("Applied mathematics");
 });
 
 it("shows the same people in a board grouped only by their recorded states", async () => {

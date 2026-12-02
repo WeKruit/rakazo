@@ -662,7 +662,7 @@ export function savedProfileFields(profile: RecruitingSavedProfile | null | unde
           {
             label: "Education",
             value: profile.education
-              .map((school) => summarize([school.school_name, school.degree, school.end_date]))
+              .map((school) => summarize([school.school_name, school.degree, school.field_of_study, school.end_date]))
               .join("\n"),
             structuredValue: profile.education,
             sourceUrls: [],

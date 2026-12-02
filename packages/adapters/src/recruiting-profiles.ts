@@ -190,7 +190,7 @@ function coresignalProfile(record: Record_): Facts | null {
       start_date: date(school, "date_from") ?? text(school.start_date, 40),
       end_date: date(school, "date_to") ?? text(school.end_date, 40),
     }),
-  );
+  ).filter((school) => school.school_name || school.degree || school.field_of_study);
   const profileImageUrl = link(
     record.picture_url ?? record.profile_picture_url ?? record.profile_image_url ?? record.image,
   );
@@ -201,7 +201,7 @@ function coresignalProfile(record: Record_): Facts | null {
     profileImageUrl,
     ...contactFacts(record),
     experience: experience.filter((job) => job.title || job.company_name),
-    education: education.filter((school) => school.school_name || school.degree),
+    education,
   };
 }
 
@@ -224,8 +224,10 @@ function records(value: unknown, depth = 0, found: Record_[] = []): Record_[] {
     return found;
   }
   if (!isRecord(value)) return found;
-  if (Array.isArray(value.experience) || "picture_url" in value || "profile_picture_url" in value)
-    found.push(value);
+  if (
+    Array.isArray(value.experience) || Array.isArray(value.education) ||
+    "picture_url" in value || "profile_picture_url" in value
+  ) found.push(value);
   for (const nested of Object.values(value)) records(nested, depth + 1, found);
   return found;
 }

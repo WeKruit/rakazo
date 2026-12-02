@@ -71,6 +71,21 @@ describe("linkedinPersonKey", () => {
 });
 
 describe("profileFromLookup", () => {
+  it("retains each supplied course of study when the school or degree is unknown", () => {
+    const result = { data: {
+      linkedin_url: record.linkedin_url,
+      education: [
+        { institution_name: "Example University", degree: "MS", field_of_study: "Physics" },
+        { field_of_study: "Applied mathematics" },
+        {},
+      ],
+    } };
+    expect(profileFromLookup(result, ENDPOINT, "linkedin:/in/wrong-person")).toBeNull();
+    expect(profileFromLookup(result, ENDPOINT, KEY)?.facts.education).toMatchObject([
+      { school_name: "Example University", degree: "MS", field_of_study: "Physics" },
+      { school_name: null, degree: null, field_of_study: "Applied mathematics" },
+    ]);
+  });
   it.each(["picture_url", "profile_picture_url"])(
     "retains a photo-only %s record for the exact saved person",
     (field) => {
