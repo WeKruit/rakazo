@@ -872,6 +872,18 @@ export const RecruitingStoredGradesRequestSchema = z.strictObject({
 });
 export const RecruitingResearchToolInputSchema = z.discriminatedUnion("operation", [
   z.strictObject({
+    operation: z
+      .literal("save_contact")
+      .describe(
+        "Save a recruiter-supplied candidate or referral in this role before preparing outreach. Save each person separately, including contacts who must not be emailed. Use the returned candidateKey for correspondence. Does not send, qualify or shortlist.",
+      ),
+    email: z.email().max(320),
+    name: z.string().trim().min(1).max(300).optional(),
+    sourceMessageId: RecruitingId.optional().describe(
+      "The original recruiter message in this role containing this person's exact email and name. Defaults to the current recruiter message.",
+    ),
+  }),
+  z.strictObject({
     operation: z.literal("set_search_target"),
     initialBudget: RecruitingSearchBudgetInputSchema.pick({
       totalUsd: true,

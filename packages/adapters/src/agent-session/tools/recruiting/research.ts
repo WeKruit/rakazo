@@ -12,6 +12,7 @@ import {
   roleRequestFacts,
   saveRecruitingCalibrationRound,
   saveRoleSearchTarget,
+  saveRecruiterSuppliedContact,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import {
@@ -417,6 +418,21 @@ export function researchTool(deps: RecruitingToolDeps): ActionToolDefinition {
               .catch((error) => getLogger().error("budget question realtime notification", error));
           return output;
         }
+        if (input.operation === "save_contact")
+          return withEffect(
+            call,
+            NAME,
+            asRequest(args),
+            async (effect) =>
+              (await saveRecruiterSuppliedContact(
+                deps.prisma,
+                turn.actor,
+                turn.run.id,
+                effect.effectId,
+                input,
+              )) as ToolOutput,
+            { atomic: deps.prisma },
+          );
         if (!deps.artifacts) throw new Error("Recruiting research requires artifact storage.");
         const artifacts = deps.artifacts;
         const research = actorOf(turn);

@@ -212,6 +212,48 @@ describePostgres("calibration rounds (PostgreSQL)", () => {
     ).id;
   });
 
+  it("saves a recruiter-supplied contact once in role Results and account Contacts without an email or search", async () => {
+    const sourceMessageId = await liveRun(
+      "Adam Yang <adam@example.test> is the selected candidate. Noah Liu <noah@example.test> is a separate referral. Save both.",
+    );
+    const save = async (name: string, email: string) => {
+      const input = { operation: "save_contact" as const, name, email, sourceMessageId };
+      const effect = await prisma.externalEffect.create({
+        data: {
+          spaceId,
+          runId,
+          kind: "recruiting_research",
+          idempotencyKey: crypto.randomUUID(),
+          status: "executing",
+          request: input,
+        },
+      });
+      return recruiting.saveRecruiterSuppliedContact(prisma, actor, runId, effect.id, input);
+    };
+    const first = await save("Adam Yang", "adam@example.test");
+    expect(await save("Adam Yang", "ADAM@example.test")).toEqual(first);
+    await save("Noah Liu", "noah@example.test");
+    await expect(save("Adam Yang", "dam@example.test")).rejects.toThrow(
+      "original recruiter message",
+    );
+    const results = await recruiting.listRecruitingCandidates(prisma, actor, { roleId, limit: 20 });
+    expect(results.items.map((row) => [row.name, row.email])).toEqual(
+      expect.arrayContaining([
+        ["Adam Yang", "adam@example.test"],
+        ["Noah Liu", "noah@example.test"],
+      ]),
+    );
+    const contacts = await recruiting.listRecruitingContacts(prisma, actor, {
+      filters: { query: "adam@example.test" },
+    });
+    expect(contacts.items.map((person) => person.email)).toEqual(["adam@example.test"]);
+    expect(
+      await prisma.recruitingCandidate.count({
+        where: { roleId, contactEmail: "adam@example.test" },
+      }),
+    ).toBe(1);
+  });
+
   afterAll(async () => {
     await prisma.space.deleteMany({ where: { id: spaceId } });
     await prisma.user.deleteMany({ where: { id: userId } });

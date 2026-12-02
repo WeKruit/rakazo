@@ -493,3 +493,5 @@ that repeats into the existing line instead of adding another.
 
 - Verify attachment support through the agent’s authorized reader and a subsequent recruiting action. A successful ZIP upload previously left every member unreadable.
 - Exercise handoffs across recruiter turns: persist the selected source request and attachment in the destination role, then verify the destination can read it and that the mobile transcript clearly identifies the forwarded request.
+
+- Verify a directly supplied candidate in both the role and account Contacts before using their saved identity for Gmail. A send receipt establishes delivery, and the recruiter’s original instruction establishes role membership.

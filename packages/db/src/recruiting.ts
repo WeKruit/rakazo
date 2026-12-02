@@ -7315,6 +7315,88 @@ type CalibrationRoundInput = Extract<
   { operation: "calibration_round" }
 >;
 
+export async function saveRecruiterSuppliedContact(
+  prisma: PrismaClient,
+  actor: Actor,
+  runId: string,
+  effectId: string,
+  input: Extract<RecruitingResearchToolInput, { operation: "save_contact" }>,
+) {
+  return prisma.$transaction(async (tx) => {
+    const { run, thread } = await lockLiveRecruitingRun(tx, actor, runId, false);
+    await tx.$queryRaw`SELECT id FROM external_effects WHERE id=${effectId} FOR UPDATE`;
+    const effect = await tx.externalEffect.findFirst({
+      where: { id: effectId, runId, spaceId: actor.spaceId, kind: "recruiting_research" },
+    });
+    if (!effect || stableJsonValue(effect.request) !== stableJsonValue(input))
+      throw new IsolationError();
+    if (effect.status === "completed") return effect.result;
+    requireLiveRun(run);
+    if (effect.status !== "executing" || !thread.activeRecruitingRoleId) throw new IsolationError();
+    const role = await requireRole(tx, actor, thread.activeRecruitingRoleId, true, thread);
+    if (role.archivedAt) throw new IsolationError();
+    const id = input.sourceMessageId ?? run.sourceMessageId;
+    const source =
+      id &&
+      (await tx.message.findFirst({
+        where: { id, threadId: thread.id, role: "user", botId: null },
+        select: { id: true, blocks: true },
+      }));
+    const text =
+      source && Array.isArray(source.blocks)
+        ? source.blocks
+            .flatMap((block) =>
+              block &&
+              typeof block === "object" &&
+              "kind" in block &&
+              block.kind === "text" &&
+              "text" in block &&
+              typeof block.text === "string"
+                ? [block.text]
+                : [],
+            )
+            .join("\n")
+        : "";
+    const email = input.email.toLowerCase();
+    const addresses: string[] =
+      text.toLowerCase().match(/[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9.-]+\.[a-z]{2,}/gu) ?? [];
+    if (
+      !source ||
+      !addresses.includes(email) ||
+      (input.name && !text.toLowerCase().includes(input.name.toLowerCase()))
+    )
+      throw new Error(
+        "Identify the original recruiter message giving this role contact's name and email. Omit an unstated name.",
+      );
+    const exact = { equals: email, mode: "insensitive" as const };
+    const matches = await tx.recruitingCandidate.findMany({
+      where: {
+        roleId: role.id,
+        OR: [{ contactEmail: exact }, { occurrences: { some: { email: exact } } }],
+      },
+      select: { candidateKey: true },
+      take: 2,
+    });
+    if (matches.length > 1)
+      throw new Error(
+        "Multiple role contacts share this address. Resolve their identity before saving.",
+      );
+    const candidateKey = matches[0]?.candidateKey ?? `contact:${email}`;
+    await tx.recruitingCandidate.upsert({
+      where: { roleId_candidateKey: { roleId: role.id, candidateKey } },
+      create: { roleId: role.id, candidateKey, contactName: input.name, contactEmail: email },
+      update: { ...(input.name ? { contactName: input.name } : {}), contactEmail: email },
+    });
+    const result = { roleId: role.id, candidateKey, email, sourceMessageId: source.id };
+    await tx.externalEffect.update({
+      where: { id: effectId },
+      data: { status: "completed", result },
+    });
+    await recordRecruitingChange(tx, actor, thread, role.id);
+    return result;
+  });
+}
+
 /** The target belongs to the recruiter's actual message, including its native Kruit copy.
  * Holding the role lock also serializes request changes with round publication. */
 export async function saveRoleSearchTarget(
