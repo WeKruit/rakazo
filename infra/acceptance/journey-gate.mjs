@@ -250,8 +250,19 @@ export function strictJourneyBar(
 ) {
   const problem = readingProblem(journey, result, verdict);
   const checks = problem ? [problem] : [];
+  if (journey.requireLoopbackMail) {
+    const { drafts, letters } = result?.connectionDelivery ?? {};
+    const draft = drafts?.[0];
+    const letter = letters?.[0];
+    const approvals = result?.turns?.filter(turn => turn.approvedSend === true) ?? [];
+    if (approvals.length !== 1 || drafts?.length !== 1 || draft?.to?.length !== 1 ||
+        letters?.length !== 1 || !letter?.id || letter.to_address_email_list !== draft.to[0] ||
+        letter.subject !== draft.subject || letter.body?.text !== draft.body)
+      checks.push("The separate approval and single candidate inbox delivery of the original addressed draft could not be reconciled.");
+  }
   for (const t of Array.isArray(result?.turns) ? result.turns : []) {
     if (!t) continue;
+    if (t.guard) checks.push(`step ${t.turn}: the test guard withheld the requested action: ${t.guard}`);
     if (
       t.replyEvidenceMissing ||
       (t.expectsReply && (!t.replyTo?.length || !Number.isFinite(t.firstReplySeconds))) ||

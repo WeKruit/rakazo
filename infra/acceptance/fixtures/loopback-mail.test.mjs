@@ -45,3 +45,11 @@ test("the separate send card matches exactly one registered address and the orig
     assert.equal(matchesConnectedDraft({ ...card, ...change }, draft, recipient), false);
   assert.equal(matchesConnectedDraft(card, undefined, recipient), false);
 });
+
+test("the recruiter is given the same mailbox the send fixture enrolled", async () => {
+  const { JOURNEYS } = await import("../simulated-journeys.mjs");
+  const journey = JOURNEYS.find(item => item.requireLoopbackMail);
+  for (const address of ["first@branch-mail.example.test", "second@branch-mail.example.test"]) {
+    assert.deepEqual(journey.facts([address]).match(/[\w.+-]+@[\w.-]+/g), [address]);
+  }
+});

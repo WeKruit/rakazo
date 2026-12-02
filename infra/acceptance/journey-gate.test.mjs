@@ -347,3 +347,17 @@ test("the recruiter and full transcript read the same complete native mail card 
     unfollowAll(rpc);
   }
 });
+
+test("a withheld customer action or absent candidate delivery cannot pass an otherwise green judgement", () => {
+  const role = { ...journey, sends: true, requireLoopbackMail: true };
+  const draft = { to: ["hello@branch-mail.example.test"], subject: "Hello", body: "Original" };
+  const letter = { id: "mail1", to_address_email_list: draft.to[0], subject: draft.subject, body: { text: draft.body } };
+  const approval = { ...evidence.turns[0], approvedSend: true };
+  const read = (letters, first = approval) => strictJourneyBar(role, good, {
+    ...evidence, turns: [first, evidence.turns[1]], connectionDelivery: { drafts: [draft], letters },
+  });
+  assert.equal(read([letter]).pass, true);
+  for (const letters of [[], [letter, letter], [{ ...letter, subject: "Another" }], [{ ...letter, body: { text: "Altered" } }]])
+    assert.equal(read(letters).pass, false);
+  assert.equal(read([letter], { ...approval, guard: "receipt blocked" }).pass, false);
+});

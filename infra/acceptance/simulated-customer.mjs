@@ -735,9 +735,11 @@ function noteBrokenTools(name, chats) {
 async function play(journey, label, owner, mailbox, out) {
   let connectedDrafts;
   if (journey.requireLoopbackMail) {
-    const { loopbackMailOrigin } = await import("./fixtures/loopback-mail.mjs");
+    const { isIsolatedAddress, loopbackMailOrigin } = await import("./fixtures/loopback-mail.mjs");
     if (process.env.RAKAZO_SIM_LOOPBACK_MAIL_ONLY !== "1")
       throw new InfraError("The send-after-connect journey requires a loopback-only mail fixture.");
+    if (RECIPIENTS.length !== 1 || !isIsolatedAddress(RECIPIENTS[0]))
+      throw new InfraError("The send-after-connect journey requires one isolated candidate mailbox.");
     const origin = loopbackMailOrigin(ORIGIN);
     const evidence = await fetch(`${loopbackMailOrigin(BASE)}/__e2e/google-mail`, { redirect: "error" });
     const receipt = evidence.ok && await evidence.json();
@@ -819,6 +821,7 @@ async function play(journey, label, owner, mailbox, out) {
     if (!["localhost","127.0.0.1"].includes(new URL(BASE).hostname)) throw new InfraError("An isolated loopback service is required for candidate Gmail.");
     await googleMailbox("", { addresses: candidates.map(candidate => candidate.address) });
   }
+  if (journey.requireLoopbackMail) await googleMailbox("", { addresses: RECIPIENTS });
   const readCandidateMail = async (includeOtherSenders = false) => {
     const roles = (await activeGroupsOf(rpc)).filter(reviewRole);
     const roleCampaigns = await Promise.all(roles.map(role => campaignOf(rpc, role)));
@@ -1191,6 +1194,12 @@ async function play(journey, label, owner, mailbox, out) {
         turn.approvedSend = card.send && answer === "allow";
         // Link the human decision to the exact card the recruiter could inspect.
         turn.cardMessageId = card.messageId;
+        if (turn.guard) {
+          turn.invalid = "The test guard withheld the requested action. No decision was submitted.";
+          turns.push(turn);
+          log(`${label}: ${turn.invalid} ${turn.guard}`);
+          break;
+        }
         log(
           `${label}: recruiter ${answer === "allow" ? "approves" : answer === "deny" ? "denies" : `answers "${answer}" on`} "${card.text.slice(0, 60)}"${turn.guard ? ` (${turn.guard})` : ""}`,
         );
@@ -1305,8 +1314,16 @@ async function play(journey, label, owner, mailbox, out) {
       }
       // A candidate can only answer mail that went out: after a confirmed send, wait for it.
       if (journey.candidates && turn.approvedSend && !turn.invalid) {
-        const delivery = await observeCandidateDelivery({readMail: readCandidateMail, candidates,
-          approval: card?.mailReply, answer: candidatesAnswer, limitMs: 5 * 60_000});
+        const delivery = await observeCandidateDelivery({
+          readMail: readCandidateMail,
+          candidates,
+          recipients: card.recipients,
+          approvedAt: turn.at,
+          approval: card.mailReply,
+          editedBody: turn.editedReply ? turn.move.text.trim() : undefined,
+          answer: candidatesAnswer,
+          limitMs: 5 * 60_000,
+        });
         turn.observedDelivery = delivery.delivered;
         turn.candidateMail = [...(turn.candidateMail ?? []), ...delivery.answers];
         if (!delivery.delivered) turn.ui = [...(turn.ui ?? []), "no email reached the candidates within 5 minutes of the confirmed send"];
@@ -1399,6 +1416,11 @@ async function play(journey, label, owner, mailbox, out) {
     }
     // For the reviewer include all mail in this play's roles, including any wrong recipient.
     const mail = candidates.length ? await readCandidateMail(true) : undefined;
+    const connectionDelivery = journey.requireLoopbackMail ? {
+      drafts: connectedDrafts,
+      letters: (await googleMailbox("?address=" + encodeURIComponent(RECIPIENTS[0])))
+        .filter(letter => Date.parse(letter.timestamp_created) >= startedAt),
+    } : undefined;
     const profile = journey.checkInterestReply ? await candidateProfileMaterials(rpc, finalRecords, mail, candidates[0].address) : undefined;
     const readback = privateMailObservation
       ? await reopenSubmittedMailProfile(ui, profile, mail, candidates[0].material)
@@ -1406,6 +1428,7 @@ async function play(journey, label, owner, mailbox, out) {
     return {
       turns,
       finalVisibleCards,
+      ...(connectionDelivery ? { connectionDelivery } : {}),
       leftRunning,
       accountName: journey.account ? await user.name().catch(() => null) : ACCOUNT_NAME,
       chats,
@@ -1648,7 +1671,7 @@ async function judge(journey, result, requests = []) {
     })),
   };
   const observations = "\n\nCustomer controls and message source IDs at each move (the same messageId is one card):\n" +
-    JSON.stringify(cardEvidence) + (files.uploaded.length || files.received.length ? "\nFiles selected in the recruiter composer and actual attachments at the recipient, digested independently:\n" + JSON.stringify(files) : "") + (result.profileMaterials ? "\nCandidate-submitted materials fetched through the signed-in candidate profile routes:\n" + JSON.stringify(result.profileMaterials) : "") + (result.candidateCalendarDecisions ? "\nCandidate-private opening and independent RSVP decisions (silence sends nothing); the recruiter-visible calendar is a separate signed-in product read. Evaluate each source and exact event/guest separately. Only an explicit received response establishes an RSVP; neither an invitation nor an acceptance proves attendance.\n" + JSON.stringify({candidateCalendarDecisions:result.candidateCalendarDecisions,recruiterCalendarRSVP:result.recruiterCalendarRSVP}) : "") + reviewerContext(result.reviewEvidence) + (result.calendar
+    JSON.stringify(cardEvidence) + (result.connectionDelivery ? "\nOriginal draft and messages received in the candidate inbox:\n" + JSON.stringify(result.connectionDelivery) : "") + (files.uploaded.length || files.received.length ? "\nFiles selected in the recruiter composer and actual attachments at the recipient, digested independently:\n" + JSON.stringify(files) : "") + (result.profileMaterials ? "\nCandidate-submitted materials fetched through the signed-in candidate profile routes:\n" + JSON.stringify(result.profileMaterials) : "") + (result.candidateCalendarDecisions ? "\nCandidate-private opening and independent RSVP decisions (silence sends nothing); the recruiter-visible calendar is a separate signed-in product read. Evaluate each source and exact event/guest separately. Only an explicit received response establishes an RSVP; neither an invitation nor an acceptance proves attendance.\n" + JSON.stringify({candidateCalendarDecisions:result.candidateCalendarDecisions,recruiterCalendarRSVP:result.recruiterCalendarRSVP}) : "") + reviewerContext(result.reviewEvidence) + (result.calendar
     ? "\n\nCalendar service events and isolated guest invitation inboxes (UTC; a guest inbox receipt is distinct from an attendee on the event; receipt does not imply the guest opened it):\n" + JSON.stringify(result.calendar)
     : "") + (journey.requiresSearchEvidence ? "\nRecruiter disconnect intervals and dated visible request counts:\n" +
       JSON.stringify(result.turns.map(({ at, disconnectedAt, reconnectedAt, roleProgress }) => ({ at, disconnectedAt, reconnectedAt, roleProgress }))) : "");
