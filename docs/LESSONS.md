@@ -490,3 +490,5 @@ that repeats into the existing line instead of adding another.
 - 从有一个待办的旧岗位打开手机 Kruit，发送另一家公司的 JD。端到端核对入口、消息目的地、附件归属、新岗收到的任务、自动跳转与旧岗版本。在启动前阻止搜索的本地决定必须到达岗位助手，避免误报供应商错误或费用。
 
 - 2026-12-02 · 手机开岗验收同时核对刚出现的岗位卡、Kruit 交接回复、岗位里的正式名称与原始 JD。岗位后来改对名称，不能证明第一张卡正确；交接回复在 SDK 确认送达后验收。
+
+- Verify attachment support through the agent’s authorized reader and a subsequent recruiting action. A successful ZIP upload previously left every member unreadable.
