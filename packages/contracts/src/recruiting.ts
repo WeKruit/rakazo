@@ -1070,6 +1070,8 @@ export const RecruitingSavedProfileSchema = z.strictObject({
   stackOverflowUrl: z.httpUrl().nullable().optional(),
   experience: z.array(RecruitingProfileExperienceSchema).max(80),
   education: z.array(RecruitingProfileEducationSchema).max(40),
+  /** Public citations the source attached to this person’s education section. */
+  educationSourceUrls: z.array(z.httpUrl()).optional(),
 });
 export type RecruitingSavedProfile = z.infer<typeof RecruitingSavedProfileSchema>;
 export type RecruitingProfileExperience = z.infer<typeof RecruitingProfileExperienceSchema>;

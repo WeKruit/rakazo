@@ -7,7 +7,7 @@ import {
 } from "@rakazo/contracts";
 import { recruitingLinkedinPersonKey } from "./recruiting-playbook.js";
 
-function publicCitation(value: string) {
+export function publicCitation(value: string) {
   const url = URL.parse(value);
   return url && ["https:", "http:"].includes(url.protocol) && !url.username && !url.password
     ? url.href

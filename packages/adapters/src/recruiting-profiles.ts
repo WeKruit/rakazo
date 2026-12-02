@@ -11,7 +11,7 @@ import {
   ExaGrounding,
   RecruitingSavedProfileSchema,
 } from "@rakazo/contracts";
-import { recruitingLinkedinPersonKey } from "@rakazo/core";
+import { publicCitation, recruitingLinkedinPersonKey } from "@rakazo/core";
 import { mcpObject } from "@rakazo/core/node/approval-effect-key";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
@@ -462,6 +462,11 @@ export function peopleFromSearch(
     row.website_url = retained?.websiteUrl ?? contacts.websiteUrl;
     row.stackoverflow_url = retained?.stackOverflowUrl ?? contacts.stackOverflowUrl;
     if (retained) row._profile = retained;
+    if (listing && Array.isArray(record._educationSourceUrls) && record._educationSourceUrls.length) {
+      const facts = factsFromSearchRow(row);
+      if (facts?.education.length)
+        row._profile = { ...facts, educationSourceUrls: record._educationSourceUrls };
+    }
     if (typeof record._profile_text === "string" && record._profile_text)
       row._profile_text = record._profile_text;
     const photo = linkedinPhotoUrl(
@@ -616,9 +621,21 @@ function listingRows(result: unknown, toolName?: string): Record_[] {
     if (!completed.success || (isRecord(result) && result.isError === true)) return [];
     // An Agent Run can mention people in progress text and citations as well as its final list.
     const profileSources = new Map<string, Set<string | null>>();
+    const educationCitations = new Map<number, Set<string>>();
     for (const entry of completed.data.output.grounding ?? []) {
       const source = ExaGrounding.safeParse(entry).data;
-      if (!source?.field.endsWith(".source_profile_text")) continue;
+      if (!source) continue;
+      const field = /^structured\.people\[(\d+)\]\.education(?:\[\d+\](?:\.\w+)?)?$/.exec(source.field);
+      if (field) {
+        const index = Number(field[1]);
+        const urls = educationCitations.get(index) ?? new Set<string>();
+        for (const citation of source.citations) {
+          const url = publicCitation(citation.url);
+          if (url) urls.add(url);
+        }
+        educationCitations.set(index, urls);
+      }
+      if (!source.field.endsWith(".source_profile_text")) continue;
       const identities = profileSources.get(source.field) ?? new Set();
       for (const citation of source.citations) identities.add(linkedinPersonKey(citation.url));
       profileSources.set(source.field, identities);
@@ -638,6 +655,10 @@ function listingRows(result: unknown, toolName?: string): Record_[] {
         {
           ...item,
           _profile_text: fullText,
+          _educationSourceUrls: [...(educationCitations.get(index) ?? [])].filter((url) => {
+            const citedPerson = linkedinPersonKey(url);
+            return !citedPerson || citedPerson === identity;
+          }),
           full_name: text(item.name),
           linkedin_url: text(item.linkedin_url),
           job_title: text(item.current_role ?? item.current_title),
@@ -969,6 +990,7 @@ export function factsFromSearchRow(row: PeopleSearchRow): Facts | null {
     profileImageUrl: photo,
     experience: retained?.experience.length ? retained.experience : experience,
     education: retained?.education.length ? retained.education : education,
+    ...(retained?.educationSourceUrls?.length ? { educationSourceUrls: retained.educationSourceUrls } : {}),
     ...contacts,
   };
 }

@@ -136,6 +136,12 @@ export function mergeRecruitingProfileFacts(
     const urls = [...new Set(values.filter((value): value is string => Boolean(value)))];
     return urls.length === 1 ? urls[0]! : null;
   };
+  // The section's sources remain attached to the education actually retained below.
+  const sameEducation = incoming.educationSourceUrls?.length && incoming.education.length &&
+    incoming.education.every((entry) => previous?.education.some((saved) =>
+      (["school_name", "degree", "field_of_study", "start_date", "end_date"] as const)
+        .every((field) => name(saved[field]) === name(entry[field])),
+    ));
   const merged = previous
     ? {
         ...incoming,
@@ -168,6 +174,9 @@ export function mergeRecruitingProfileFacts(
               };
             })
           : incoming.experience,
+        educationSourceUrls: previous.education.length ? [
+          ...new Set([...(previous.educationSourceUrls ?? []), ...(sameEducation ? incoming.educationSourceUrls ?? [] : [])]),
+        ] : incoming.educationSourceUrls,
         education: previous.education.length
           ? previous.education.map((school) => {
               const matches = incoming.education.filter(

@@ -486,6 +486,15 @@ describe("shortFact", () => {
 });
 
 describe("withSavedProfile", () => {
+  it("shows native education citations on the education section", () => {
+    const education = [{ school_name: "Example School", degree: null, field_of_study: null,
+      school_url: null, school_logo_url: null, start_date: null, end_date: null }];
+    const educationSourceUrls = ["https://example.test/academic-bio"];
+    const fields = withSavedProfile({ personKey: "example", provider: "people_search",
+      fetchedAt: "2026-10-24T00:00:00.000Z", headline: null, profileImageUrl: null, experience: [], education, educationSourceUrls }, []);
+    expect(candidateSections(fields).education).toMatchObject([{ sourceUrls: educationSourceUrls, structuredValue: education }]);
+  });
+
   it("leads with the saved full profile and drops the report fields it covers", () => {
     const fields = withSavedProfile(
       {

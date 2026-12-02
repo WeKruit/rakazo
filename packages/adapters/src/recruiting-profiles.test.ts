@@ -308,11 +308,21 @@ describe("peopleFromSearch", () => {
     ];
     const result = { structuredContent: {
       id: "agent_run_education", status: "completed",
-      output: { structured: { people: [{ name: "Ada Example", linkedin_url: record.linkedin_url, education }] } },
+      output: {
+        structured: { people: [{ name: "Ada Example", linkedin_url: record.linkedin_url, education }] },
+        grounding: [
+          { field: "structured.people[0].education", citations: [
+            { url: "https://example.test/academic-bio" }, { url: "https://linkedin.com/in/wrong-person" },
+            { url: "javascript:alert(1)" }, { url: "https://user:pw@example.test/" },
+          ] },
+          { field: "structured.people[0].education[1].degree", citations: [{ url: "https://example.test/academic-bio" }] },
+          { field: "structured.people[1].education", citations: [{ url: "https://example.test/another-bio" }] },
+        ],
+      },
     } };
     const rows = peopleFromSearch(result, PLATFORM_SEARCH);
     expect(prepareRecruitingProfileRows(rows)).toMatchObject([
-      { linkedin_url: "https://www.linkedin.com/in/ada-example", _profile: { education } },
+      { linkedin_url: "https://www.linkedin.com/in/ada-example", _profile: { education, educationSourceUrls: ["https://example.test/academic-bio"] } },
     ]);
   });
   it("reads the people a finished agent run returned, with their education", () => {
