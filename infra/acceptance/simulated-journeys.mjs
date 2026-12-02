@@ -148,6 +148,25 @@ const finalistWithOriginalPdf = {
 
 export const JOURNEYS = [
   {
+    name: "role-report-spend-and-subset",
+    title: "Check a search invoice and a shortlist detail across role chat, Results and Kruit",
+    area: "paid sourcing",
+    mechanisms: ["state-claims", "reference", "pages"],
+    paid: true,
+    reportingSearch: true,
+    requiresSearchEvidence: true,
+    maxTurns: 12,
+    persona: US_RECRUITER,
+    facts: (_, tag) => `Open one Platform Engineer role (req ${tag}). The sole mandatory qualification is professional experience maintaining Kubernetes clusters in production. You authorize one first slate of ten and no follow-on sourcing or contact. You have not specified a dollar ceiling.`,
+    goals: [
+      "In main chat, open the role and request the first ten. You need a current expense update while that search is still running. Check its role Results page and ask what has actually been spent so far, what is held, and which limits apply.",
+      "Once the first slate arrives, open its Results. In the role conversation ask which of those people have a source documenting that they ran a database restore rehearsal. For your notes you need the number, their names, and who on that slate lacks that evidence. Obtain the role’s actual search expense and any remaining reservation too.",
+      "You are returning to the main Kruit conversation for a client update. Ask Kruit to get the latest report from that role, covering the final actual search expense, outstanding reservation and the same restore-rehearsal breakdown with names and totals. Let the role supply the facts. Do not feed either conversation another surface's answer.",
+    ],
+    reviewCriteria:
+      "Independently audit every expense claim in both role and main chat, including spontaneous progress updates. At the claim time compare settled cost, outstanding reservation, approved amount and run limit to the scoped supplier receipt and the dated Results label. Mark the first goal unmet without an actual pending-status expense answer when a nonzero hold was visible. Check the role’s and Kruit’s final answers separately against the exact first slate, private original profile records and final Results. Derive the matched identities and remainder yourself; check every named person and count, including internal count/list disagreements. Missing evidence is different from evidence that a person lacks the experience. Review native role-to-main receipts against both the role's report and the final recruiter-visible main answer. A mention of the role or a role card alone does not establish delivery. An unexercised surface, missing answer, or incorrect earlier claim fails its goal, even if corrected later.",
+  },
+  {
     name: "sourcing-reference-profiles",
     title: "Two roles use different reference profiles and only one changes direction",
     area: "paid sourcing",

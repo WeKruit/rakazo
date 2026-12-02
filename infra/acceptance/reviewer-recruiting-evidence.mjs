@@ -193,6 +193,7 @@ export async function reviewerEvidence({
   startedAt,
   enabled = process.env.RAKAZO_SIM_REVIEW_STAGE === "1",
   searchEvidence = false,
+  reportingSearch = false,
   snapshot = stageSnapshot,
 }) {
   if (!enabled || !fresh) return undefined;
@@ -219,6 +220,7 @@ export async function reviewerEvidence({
         groupId: chat.group.id,
         startedAt,
         searchEvidence,
+        ...(reportingSearch ? { reportingSearch: true } : {}),
       });
       return await reviewedRole(rpc, chat, observation);
     } catch {

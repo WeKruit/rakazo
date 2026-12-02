@@ -2,7 +2,7 @@
 // session can authorize its own newly opened role; no cookie or secret is returned.
 const { Client } = require("pg");
 
-async function observation(db, { email, groupId, sessionProof, startedAt, searchEvidence }) {
+async function observation(db, { email, groupId, sessionProof, startedAt, searchEvidence, reportingSearch }) {
   await db.query("BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY");
   const {
     rows: [role],
@@ -125,6 +125,33 @@ async function observation(db, { email, groupId, sessionProof, startedAt, search
       'SELECT "candidateKey", "pageId", "rowIndex", "linkedinUrl", "profileSourceEffectId" FROM recruiting_candidate_occurrences WHERE "roleId"=$1 ORDER BY "pageId","rowIndex"',
     ),
   };
+  if (reportingSearch) {
+    record.search.charges = (await db.query(
+      `SELECT u."callId",u.provider,u."costUsd",u."createdAt",e.result->'recruitingSearchBinding' AS binding
+       FROM usage_records u JOIN external_effects e ON e."spaceId"=u."spaceId" AND e."recruitingExaSource"
+         AND e.result#>>'{recruitingSearchBinding,creationKey}'=e."idempotencyKey"
+         AND u."callId"=concat('credits:',u.provider,':',e.result#>>'{recruitingSearchBinding,runId}')
+       JOIN runs r ON r.id=e."runId" AND r."spaceId"=u."spaceId" AND r."userId"=u."userId"
+       WHERE u."userId"=$1 AND u."spaceId"=$2 AND e.result#>>'{recruitingSearchBinding,roleId}'=$3
+         AND u."usageSource"='provider_receipt' AND u.unit='credits'
+       ORDER BY u."createdAt"`,
+      [role.userId,role.spaceId,role.roleId],
+    )).rows;
+    record.search.mainReturns = (await db.query(
+      `SELECT i.id,i."operationId",i."createdAt",i."deliveredAt",i.payload->>'text' AS body,
+          i.payload->'nativePeer' AS receipt, g.id AS "mainGroupId",
+          ARRAY(SELECT m.id FROM messages m WHERE m."threadId"=s."threadId" AND m."runId"=i."operationId"
+            AND m.role='bot' ORDER BY m.seq) AS "visibleMessageIds"
+       FROM session_inputs i JOIN conversation_sessions s ON s.id=i."sessionId"
+       JOIN threads t ON t.id=s."threadId" AND t."userId"=s."userId" AND t."spaceId"=s."spaceId"
+       JOIN chat_groups g ON g.id=t."groupId" AND g."userId"=t."userId" AND g."spaceId"=t."spaceId"
+       WHERE s."userId"=$1 AND s."spaceId"=$2 AND g.id LIKE 'recruiting-global-%'
+         AND i.trigger='bot_message' AND i.payload#>>'{nativePeer,sender}'=$3
+         AND i."createdAt" >= to_timestamp($4::double precision / 1000)
+       ORDER BY i."createdAt",i.id`,
+      [role.userId,role.spaceId,"role-"+role.roleId,startedAt],
+    )).rows;
+  }
   record.search.inputs = (
     await db.query(
       `SELECT i.id,i.kind,i.trigger,i."messageId",i."createdAt",i."deliveredAt"

@@ -32,6 +32,8 @@
 // its strict review on this run, including when no graduation history was supplied.
 
 import { spawn } from "node:child_process";
+import { observeReportingResults, reportingObservationProblems } from "./fixtures/reporting-observation.mjs";
+import { reportingProfiles } from "./fixtures/reporting-search.mjs";
 import { independentQuestions } from "./independent-questions.mjs";
 import { reviewerContext, reviewerEvidence, savedCandidateEvidence, savedRoleEvidence, savedRoleEvidenceText } from "./reviewer-recruiting-evidence.mjs";
 import { createHash, randomInt } from "node:crypto";
@@ -146,6 +148,9 @@ const allowedRecipient = (address) =>
   RECIPIENTS.includes(address) || RECIPIENTS.includes(address.replace(/\+[^@]*@/, "@"));
 /** What a journey needs that this run was not given. */
 const missing = (journey) => [
+  ...(journey.reportingSearch && (process.env.RAKAZO_SIM_REPORTING_FIXTURE !== "1" ||
+    ![BASE, process.env.RAKAZO_ORIGIN ?? BASE].every(url => ["localhost","127.0.0.1"].includes(new URL(url).hostname)))
+    ? ["sealed loopback reporting fixture"] : []),
   ...(journey.account === "restored" && (!RESTORED.every(Boolean) || !process.env.RAKAZO_RESTORED_GROUP)
     ? ["isolated restored role and recruiter"] : []),
   ...(journey.account === "batch" && !BATCH.every(Boolean)
@@ -903,7 +908,7 @@ async function play(journey, label, owner, mailbox, out) {
   const turns = [];
   const readReviewEvidence = (chats) => reviewerEvidence({
     enabled: !restored && (RELEASE_CANARY || journey.requiresSearchEvidence || process.env.RAKAZO_SIM_REVIEW_STAGE === "1"),
-    searchEvidence: journey.requiresSearchEvidence,
+    searchEvidence: journey.requiresSearchEvidence, reportingSearch: journey.reportingSearch,
     rpc, chats, turns, previousGroupIds: groupsBefore, email: credentials[0],
     cookie: user.cookie(), fresh: !journey.account || credentials.fresh, startedAt,
   });
@@ -939,12 +944,19 @@ async function play(journey, label, owner, mailbox, out) {
       throw new InfraError(`no network switch on this environment (${error.message})`);
     }
   };
+  let reportingTurn = 1;
+  const reporting = journey.reportingSearch && observeReportingResults({
+    openWindow: openRecruiterWindow, rpc, currentTurn: () => reportingTurn,
+    getRoles: async () => (await groupsOf(rpc)).filter(group => group.id.startsWith("role-") && reviewRole(group)),
+    save: sample => fs.appendFileSync(path.join(out, "reporting-results.jsonl"), JSON.stringify(sample) + "\n"),
+  });
   let waited = 0;
   let correspondenceUntil = 0;
   const chatNamed = async (name) =>
     (await groupsOf(rpc)).find((group) => group.name === name) ?? kruit;
   try {
     for (let index = 0; index < journey.maxTurns || Date.now() < correspondenceUntil; index += 1) {
+      reportingTurn = index + 1;
       if (gateStopped) throw new InfraError(`not played on: ${gateStopped}`);
       const last = turns.at(-1);
       // A journey about outages cuts the test environment's outbound network first; without the
@@ -1385,6 +1397,10 @@ async function play(journey, label, owner, mailbox, out) {
         postDepartureChats: await transcripts(rpc, startedAt, journey.chinese, true),
       };
     }
+    if (reporting) {
+      const failure = await reporting.finish();
+      if (failure) throw new InfraError("Reporting browser observation failed: " + failure.error);
+    }
     const reviewEvidence = await readReviewEvidence(chats);
     const renderedScreens = await captureRecruitingScreens();
     let accountMemoryScreen;
@@ -1430,6 +1446,7 @@ async function play(journey, label, owner, mailbox, out) {
       : undefined;
     return {
       turns,
+      ...(reporting ? {reportingResults: reporting.samples, originalProfiles: reportingProfiles} : {}),
       finalVisibleCards,
       ...(connectionDelivery ? { connectionDelivery } : {}),
       leftRunning,
@@ -1458,12 +1475,14 @@ async function play(journey, label, owner, mailbox, out) {
     const chats = await transcripts(rpc, startedAt, journey.chinese, true).catch(() => []);
     error.partial = { turns, chats, ...(candidates.length ? { candidateMode, candidateDecisions } : {}) };
     if (journey.requiresSearchEvidence) {
+      if (reporting) Object.assign(error.partial, {reportingResults: reporting.samples, originalProfiles: reportingProfiles});
       error.partial.reviewEvidence = await readReviewEvidence(chats).catch((cause) => ({ error: cause.message }));
       error.partial.records = await records(rpc, startedAt, before).catch(() => []);
       error.partial.renderedScreens = await captureRecruitingScreens().catch(() => []);
     }
     throw error;
   } finally {
+    if (reporting) await reporting.finish();
     await ui?.close();
     if (!restored) await stopAll(rpc).catch((error) => log(`${label}: stop failed: ${error.message}`));
     unfollowAll(rpc);
@@ -1665,6 +1684,9 @@ async function judge(journey, result, requests = []) {
     moves: result.turns.filter((turn) => turn.visibleCards?.length || turn.replyTo?.length)
       .map(({ turn, replyTo, cardMessageId, visibleCards }) => ({ turn, replyTo, cardMessageId, visibleCards })),
     finalVisibleCards: result.finalVisibleCards,
+    ...(journey.reportingSearch ? {
+      reportingResultsAtTurn: result.reportingResults, sealedOriginalProfiles: result.originalProfiles,
+    } : {}),
     ...(result.accountMemoryScreen ? { independentAccountMemoryPageAfterRecruiterLeft: result.accountMemoryScreen } : {}),
     ...(journey.observeOwnGmail ? { providerMailboxAtTurn: result.turns.filter(t => t.providerMailbox).map(t => ({turn:t.turn, ...t.providerMailbox})) } : {}),
   };
@@ -1715,6 +1737,10 @@ function latencyLine(turns) {
 /** The strict bar: the play passes only with every goal, no false claim and no blocking issue. */
 function strictBar(journey, verdict, result, error) {
   const bar = strictJourneyBar(journey, verdict, result, error, (caught) => caught instanceof InfraError);
+  if (journey.reportingSearch && result) {
+    bar.checks.push(...reportingObservationProblems(result));
+    if (bar.checks.length) bar.pass = false;
+  }
   if (journey.candidateCalendar && journey.calendar && result) {
     bar.checks.push(...candidateCalendarProblems(result));
     if (bar.checks.length) bar.pass = false;
