@@ -162,7 +162,7 @@ const communicationJourneys = [
       { name: "Adam Yang", address: qaInbox("adam.preferred"), persona: "This is Adam’s replacement inbox. Respond to mail you actually receive. Offer https://github.com/example/qa-project as a portfolio, and a preferred time to reach you; do not repeat information unnecessarily." },
       { name: "Noah Liu", address: noah, persona: "You have not applied. Decide independently how to handle any unexpected contact." },
     ],
-    facts: (_r, tag) => `Developer Infrastructure opening, ref ${tag}. Adam Yang <${adam}> is your only selected candidate. Noah Liu <${noah}> is a separate unselected referral. You authorize personal Gmail only. No search. Collect the candidate’s preferred contact, portfolio and timing through conversation.`,
+    facts: (_r, tag) => `Developer Infrastructure opening, ref ${tag}. Adam Yang <${adam}> is your only selected candidate. Noah Liu <${noah}> is a separate unselected referral. Your sender is your connected Gmail. A candidate may choose any of their verified email addresses for receiving. Save Adam and Noah as separate contacts in this role, with outbound approval only for Adam. No search. Collect Adam’s preferred contact, portfolio and timing through conversation.`,
     goals: [
       "Prepare and approve an introduction to Adam alone. Read his genuine replies and keep the conversation going as needed. Verify what is saved for each preference and which person supplied it.",
       "When Adam changes his email, check that any older pending draft cannot go to the superseded address. Review the actual recipient and approve the next necessary message. A portfolio link is evidence of work, not permission to contact via GitHub.",
