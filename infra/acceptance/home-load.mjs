@@ -159,7 +159,7 @@ try {
     const until = (complete, timeout) =>
       page
         .waitForFunction(
-          ({ complete, mainTestId }) => {
+          ({ complete, mainTestId, view }) => {
             const main = document.querySelector(`[data-testid="${mainTestId}"]`);
             if (
               main === null ||
@@ -175,6 +175,11 @@ try {
                 node.querySelector('[data-slot="spinner"]') !== null ||
                 /…\s*$/.test(node.textContent ?? ""),
             );
+            if (view === "contacts") {
+              const ready = main.querySelector("tbody tr") !== null ||
+                main.innerText.includes("No contacts match.");
+              return ready && (!complete || loading.length === 0);
+            }
             if (complete) return loading.length === 0;
             // Shown: no page-level loading, and a role (or the empty state) is on screen.
             return (
@@ -183,13 +188,12 @@ try {
                 main.querySelectorAll("section[aria-label]").length === 0)
             );
           },
-          { complete, mainTestId },
+          { complete, mainTestId, view },
           { timeout, polling: 100 },
         )
         .then(() => Date.now() - opened)
         .catch(() => null);
-    const ms = await until(false, viewBudget);
-    const done = ms === null ? null : await until(true, Math.max(1, completeBudget - ms));
+    const [ms, done] = await Promise.all([until(false, completeBudget), until(true, completeBudget)]);
     const broken = await page
       .getByTestId(mainTestId)
       .getByText(/^Could not (load|read)/)
