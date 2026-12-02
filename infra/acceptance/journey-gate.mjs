@@ -26,7 +26,7 @@ export function historyFiles(dir, depth = 3) {
 
 /** Each run's rows, one array per file; unreadable lines are skipped. */
 export function readHistory(dir) {
-  return historyFiles(dir).map((file) =>
+  return historyFiles(dir).sort((a, b) => Number(!a.endsWith("/results.jsonl")) - Number(!b.endsWith("/results.jsonl"))).map((file) =>
     fs
       .readFileSync(file, "utf8")
       .split("\n")
@@ -46,8 +46,24 @@ export function readHistory(dir) {
  * ran there and every play that ran passed.
  */
 export function graduated(runs) {
+  const executions = new Map();
+  const seenLegacyPlays = new Set();
+  for (const file of runs) {
+    // A daily bench can contain several invocations, and also copies of results.jsonl.
+    const legacyExecution = Symbol();
+    for (const row of file) {
+      if (!row.historyRunId) {
+        const identity = JSON.stringify([row.sha, row.scenario, row.sample, row.at]);
+        if (!row.at || seenLegacyPlays.has(identity)) continue;
+        seenLegacyPlays.add(identity);
+      }
+      const id = row.historyRunId ?? legacyExecution;
+      if (!executions.has(id)) executions.set(id, []);
+      executions.get(id).push(row);
+    }
+  }
   const passes = new Map();
-  for (const rows of runs) {
+  for (const rows of executions.values()) {
     const byJourney = Map.groupBy(
       rows.filter((row) => row.scenario && !row.infra),
       (row) => row.scenario,

@@ -18,7 +18,8 @@ import {
   sharedBrokenTools,
 } from "./journey-gate.mjs";
 
-const play = (scenario, pass, extra = {}) => ({ scenario, pass, ...extra });
+let sampleTime = 0;
+const play = (scenario, pass, extra = {}) => ({ scenario, pass, at: new Date(++sampleTime).toISOString(), ...extra });
 
 test("a journey blocks releases only after it has passed in two runs", () => {
   const once = [[play("a", true), play("b", true)]];
@@ -36,6 +37,15 @@ test("a run counts as passed only when every play that ran passed", () => {
   // Run one had a failed play; run two's environment failure did not decide it.
   assert.deepEqual([...graduated(runs)], ["a"]);
   assert.deepEqual([...graduated(runs.slice(0, 2))], []);
+});
+
+test("the same run in both the gate and benchmark exports earns one pass", () => {
+  const first = play("a", true, { historyRunId: "one", sha: "abc", sample: 1, at: "2026-12-01T00:00:00Z" });
+  const later = { ...first, historyRunId: "two", at: "2026-12-01T02:00:00Z" };
+  assert.deepEqual([...graduated([[first], [structuredClone(first)]])], []);
+  assert.deepEqual([...graduated([[first], [first, later]])], ["a"]);
+  const legacy = { ...first, historyRunId: undefined };
+  assert.deepEqual([...graduated([[legacy], [structuredClone(legacy)]])], []);
 });
 
 test("history is read from each run's results file and --bench files", () => {
