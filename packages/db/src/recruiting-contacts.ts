@@ -57,17 +57,23 @@ type Row = {
 
 const like = (text: string) => `%${text.replace(/[\\%_]/g, (char) => `\\${char}`)}%`;
 
-// A CRM contact's account-wide key, matching a role candidate's "linkedin:/in/<handle>".
-const STORED_PERSON_KEY = Prisma.sql`CASE
-  WHEN cc."identityKey" IS NOT NULL AND EXISTS (
-    SELECT 1 FROM recruiting_crm_contacts other
-    WHERE other."userId" = cc."userId" AND other."spaceId" = cc."spaceId"
-      AND other."identityKey" = cc."identityKey" AND other.id <> cc.id AND other."archivedAt" IS NULL
-  ) THEN 'crm:' || cc.id
-  WHEN cc."identityKey" LIKE 'li:linkedin.com/in/%' THEN 'linkedin:' || substr(cc."identityKey", 16)
-  WHEN cc."identityKey" IS NOT NULL THEN cc."identityKey"
-  ELSE 'crm:' || cc.id
-END`;
+// An account-wide index groups duplicate identities once. Narrow reads can resolve the
+// same ambiguity by probing the owner/identity index for just their matching contacts.
+function storedPersonKey(actor: Actor, accountIndex: boolean) {
+  const duplicate = accountIndex
+    ? Prisma.sql`cc."identityKey" IN (SELECT other."identityKey" FROM recruiting_crm_contacts other
+        WHERE other."userId"=${actor.userId} AND other."spaceId"=${actor.spaceId}
+          AND other."archivedAt" IS NULL AND other."identityKey" IS NOT NULL
+        GROUP BY other."identityKey" HAVING count(*) > 1)`
+    : Prisma.sql`EXISTS (SELECT 1 FROM recruiting_crm_contacts other
+        WHERE other."userId"=cc."userId" AND other."spaceId"=cc."spaceId"
+          AND other."identityKey"=cc."identityKey" AND other.id<>cc.id AND other."archivedAt" IS NULL)`;
+  return Prisma.sql`CASE
+    WHEN cc."identityKey" IS NOT NULL AND ${duplicate} THEN 'crm:' || cc.id
+    WHEN cc."identityKey" LIKE 'li:linkedin.com/in/%' THEN 'linkedin:' || substr(cc."identityKey", 16)
+    WHEN cc."identityKey" IS NOT NULL THEN cc."identityKey"
+    ELSE 'crm:' || cc.id END`;
+}
 
 /**
  * Find a page's possible CRM contacts by receipt id or the owner and identity index.
@@ -123,10 +129,12 @@ function peopleSql(actor: Actor, options: PeopleOptions) {
   const reserved = options.claimedPersonKeys.map((key) =>
     key.startsWith("linkedin:") ? `li:linkedin.com${key.slice("linkedin:".length)}` : key,
   );
+  const storedKey = storedPersonKey(actor, !keys && !query && !options.roleIds?.length);
+  const needsRoleLinks = detail || Boolean(options.roleIds?.length);
   const weakKey = reserved.length
     ? Prisma.sql`CASE WHEN cc."identityKey" IN (SELECT jsonb_array_elements_text(${JSON.stringify(reserved)}::jsonb))
-      THEN 'crm:' || cc.id ELSE ${STORED_PERSON_KEY} END`
-    : STORED_PERSON_KEY;
+      THEN 'crm:' || cc.id ELSE ${storedKey} END`
+    : storedKey;
   const personKey = hasReceipts
     ? Prisma.sql`COALESCE((SELECT key FROM receipt_keys WHERE receipt_keys.id = cc.id), ${weakKey})`
     : weakKey;
@@ -322,7 +330,7 @@ ${
         cc.name, cc.title, cc.company, cc.location, cc."linkedinUrl" AS linkedin_url, cc.email,
         COALESCE(NULLIF(cc.stage, ''), NULLIF(cc."outreachStatus", ''), cc."contactStatus") AS status,
         1 AS source_rank,
-        cl.role_id, cl.role_title, cl.group_id,
+        ${needsRoleLinks ? Prisma.sql`cl.role_id, cl.role_title, cl.group_id` : Prisma.sql`NULL::text AS role_id, NULL::text AS role_title, NULL::text AS group_id`},
         'crm:' || cc."crmCandidateId" AS role_candidate_key,
         NULL::text AS thread_id, NULL::int AS revision,
         'crm:' || cc."crmCandidateId" AS note_key,
@@ -336,7 +344,7 @@ ${
         }
         ${skills ? Prisma.sql`(cc.profile->'skills')::text` : Prisma.sql`NULL::text`} AS skills
       FROM ${matched ? Prisma.sql`matched_crm k JOIN recruiting_crm_contacts cc ON cc.id = k.id` : Prisma.sql`recruiting_crm_contacts cc`}
-      LEFT JOIN crm_links cl ON cl.contact_id = cc.id
+      ${needsRoleLinks ? Prisma.sql`LEFT JOIN crm_links cl ON cl.contact_id = cc.id` : Prisma.empty}
       ${
         activity
           ? Prisma.sql`LEFT JOIN crm_leads ld ON ld.candidate_id = cc."crmCandidateId" AND ld.server_id = cc."mcpServerId" AND ld.organization_id = cc."organizationId"

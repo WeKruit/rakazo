@@ -306,6 +306,21 @@ describePostgres("all-roles contacts (PostgreSQL)", () => {
       expect(page.items.map((row) => row.personKey).sort()).toEqual(
         [`crm:${base.id}`, `crm:${extra.id}`].sort(),
       );
+      const account = await listRecruitingContacts(prisma, actor, { filters: {} });
+      expect(
+        account.items
+          .filter((row) => row.email === base.email)
+          .map((row) => row.personKey)
+          .sort(),
+      ).toEqual([`crm:${base.id}`, `crm:${extra.id}`].sort());
+      await prisma.recruitingCrmContact.update({
+        where: { id: extra.id },
+        data: { archivedAt: new Date() },
+      });
+      const afterArchive = await listRecruitingContacts(prisma, actor, { filters: {} });
+      expect(
+        afterArchive.items.filter((row) => row.email === base.email).map((row) => row.personKey),
+      ).toEqual([base.identityKey]);
     } finally {
       await prisma.recruitingCrmContact.delete({ where: { id: extra.id } });
     }
