@@ -62,7 +62,9 @@ export type ResolveMailMaterials = z.infer<typeof ResolveMailMaterialsInput>;
 export const ReadMailFilesInput = original.extend({ operation: z.literal("read_mail_files") });
 export const ArchiveMailMaterialInput = original
   .extend({
-    operation: z.literal("archive_material"),
+    operation: z.literal("archive_material").describe(
+      "File the original on the person's role candidate profile. The recruiter sees contacts under Contact details and other filed originals under Candidate-submitted materials.",
+    ),
     ownerEmail: z.email(),
     ownerQuote: z
       .string()

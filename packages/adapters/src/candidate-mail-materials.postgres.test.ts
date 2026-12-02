@@ -19,6 +19,7 @@ import type { ToolCall } from "./agent-session/tools/contract.js";
 import { createEffectLedger } from "./agent-session/tools/effects.js";
 import { recordTools } from "./agent-session/tools/recruiting/records.js";
 import type { RecruitingToolDeps } from "./agent-session/tools/recruiting/turn.js";
+import { executeRecruitingCandidatesTool } from "./recruiting-candidates-tool.js";
 import { readActorArtifact } from "./artifact-read.js";
 import {
   readCandidateMailDisposition,
@@ -102,6 +103,10 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
       progress: vi.fn(),
       memo: { getMemo: async () => undefined, setMemo: async () => undefined },
     } satisfies ToolCall);
+  const readNamed = (query: string) => executeRecruitingCandidatesTool({ prisma, artifacts },
+    { actor, runId, threadId: roleId, botId }, { operation: "list", query, limit: 1 },
+    { ...scope, botId, runId, operationId: runId, traceId: runId, signal: new AbortController().signal },
+  );
   const item = (
     category: ArchiveMailMaterial["category"],
     source: ArchiveMailMaterial["source"],
@@ -811,11 +816,12 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
         data: { roleId: nextRole.id, contactId: otherPerson.id, syncedAt: new Date() },
       });
       const messageId = randomUUID();
+      const crmResume = "https://resume.example.test/applicant";
       await projectRecruitingInboxMessages(prisma, actor, {
         roleId,
         observedAt: new Date(),
         emails: [
-          { ...receipt(messageId, "My application.", "2025-04-01T00:00:00Z"), sender: email },
+          { ...receipt(messageId, "My application. " + crmResume, "2025-04-01T00:00:00Z"), sender: email },
         ],
       });
       const prior = await run(
@@ -826,6 +832,17 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
         ),
       );
       expect(prior).toMatchObject({ candidateKey: "crm:" + secondId });
+      const cvOnCrm = await run(item("resume", { kind: "url", url: crmResume },
+        { ownerEmail: email, providerMessageId: messageId, currentResume: true }));
+      expect(cvOnCrm).toMatchObject({ candidateKey: "crm:" + secondId });
+      const crmDecisionKey = `crm-contact:${originalContact.id}`;
+      await prisma.recruitingCandidate.create({ data: { roleId, candidateKey: crmDecisionKey } });
+      expect(await readNamed(crmDecisionKey)).toMatchObject({ items: [{
+        candidateKey: crmDecisionKey, crmCandidateIds: [secondId], roleCandidateProfile: {
+          materialsStatus: "available", currentResume: { providerMessageId: messageId, source: { kind: "url", url: crmResume } },
+        },
+      }] });
+      await prisma.recruitingCandidate.delete({ where: { roleId_candidateKey: { roleId, candidateKey: crmDecisionKey } } });
       await prisma.recruitingCandidate.create({
         data: { roleId, candidateKey: profileKey("later-source") },
       });
@@ -961,6 +978,19 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
       candidateKey: "sourced:" + profileKey("robin"),
       currentResume: true,
     });
+    const candidateKey = profileKey("robin");
+    const candidateKeys = [`sourced:${candidateKey}`];
+    const recruiterProfile = () => readCandidateMailMaterials(prisma, actor, { roleId, candidateKeys });
+    const initial = (await recruiterProfile()).items.find((m) => m.currentResume)!;
+    expect(initial).toMatchObject({ providerMessageId: old, source: { kind: "url", url: cv } });
+    expect(await run({ operation: "list_materials", candidateKeys })).toMatchObject({
+      surface: "role_candidate_profile", items: expect.arrayContaining([initial]),
+    });
+    expect(await readNamed("Robin")).toMatchObject({ items: [{ candidateKey, resumeUrl: null,
+      roleCandidateProfile: { materialsStatus: "available", currentResume: {
+        sourceId, providerMessageId: old, materialReceiptId: initial.materialReceiptId, source: initial.source,
+      } },
+    }] });
     await run(item("portfolio", { kind: "url", url: portfolio }));
     await run(item("profile", { kind: "url", url: profile }));
     await run(
@@ -1004,6 +1034,9 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
     expect(items.filter((e) => e.currentResume).map((e) => e.source)).toEqual([
       expect.objectContaining({ artifactId: second.id }),
     ]);
+    expect(await readNamed("Robin")).toMatchObject({ items: [{ roleCandidateProfile: {
+      currentResume: { providerMessageId: update, source: { kind: "attachment", artifactId: second.id } },
+    } }] });
     expect(items.filter((e) => e.preferredContact)).toHaveLength(1);
     expect(
       (

@@ -1,6 +1,8 @@
 import { RecruitingRoleAgentInputSchema, RecruitingRoleToolInputSchema } from "@rakazo/contracts";
 import { IsolationError } from "@rakazo/db";
 import { describe, expect, it } from "vitest";
+import { builtinAgentTools } from "./builtin-tools.js";
+import { parseConnectorToolArgs } from "./lazy-tool-catalog.js";
 import { normalizeRecruitingRoleArgs, repairedRoleSave } from "./recruiting-tools.js";
 
 const now = "2026-10-25T20:00:00.000Z";
@@ -14,6 +16,30 @@ const messageRef = (readAt: string | null) => ({
 });
 
 describe("normalizeRecruitingRoleArgs", () => {
+  it("admits cited statements and equivalent explicit atoms through the SDK, preserving their own sources", () => {
+    const ref = {
+      id: "brief", kind: "original_material", anchor: { kind: "artifact",
+        artifact: { artifactId: "uploaded-file", sha256: "c".repeat(64) }, locator: "text" },
+      readAt: now, readState: "read", quote: "Maintain clusters in production.",
+    };
+    const criterion = { id: "clusters", priority: "hard", statement: ref.quote, sourceRefs: [ref] };
+    const atom = { kind: "atom", id: "explicit", statement: ref.quote };
+    const request = (item: Record<string, unknown>) => ({
+      operation: "update", roleId: "role", expectedRevision: 1,
+      intent: { basis: "direct", quote: "Use the approved brief." }, sourceRefs: [ref], criteria: { upsert: [item] },
+    });
+    const schema = builtinAgentTools.find(tool => tool.name === "recruiting_role")!.inputSchema;
+    const save = (input: Record<string, unknown>) => RecruitingRoleToolInputSchema.parse(
+      normalizeRecruitingRoleArgs(parseConnectorToolArgs(schema, request(input)), now),
+    );
+    for (const input of [criterion, { ...criterion, expression: atom }]) {
+      expect(save(input)).toMatchObject({ sourceRefs: [ref], criteria: { upsert: [{
+        expression: { kind: "atom", statement: ref.quote }, sourceRefs: [ref],
+      }] } });
+    }
+    expect(() => save({ ...criterion, expression: { ...atom, statement: "Another requirement" } })).toThrow();
+    expect(() => save({ ...criterion, expression: { kind: "not", item: atom } })).toThrow();
+  });
   it.each(["profile", "spoken_language"] as const)(
     "carries %s from the offered criterion shorthand into the saved tool input",
     (verificationMethod) => {

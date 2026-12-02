@@ -757,8 +757,11 @@ const RecruitingAgentCriterionSchema = z.union([
     statement: Text,
     verificationMethod: VerificationMethod,
     employmentRule: RecruitingEmploymentRuleSchema.optional(),
+    sourceRefs: SourceRefs.optional(),
+    definitionQuestions: Questions.optional(),
   }),
   RecruitingCriterionSchema.unwrap().extend({
+    statement: Text.optional().describe("If supplied alongside an atom, repeat that atom's exact statement."),
     sourceRefs: SourceRefs,
     definitionQuestions: Questions.optional(),
   }),

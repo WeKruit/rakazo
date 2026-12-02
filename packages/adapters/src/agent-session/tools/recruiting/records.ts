@@ -132,10 +132,11 @@ export function recordTools(
       if (input.operation === "list_materials") {
         if (!turn.thread.activeRecruitingRoleId)
           throw new Error("Read materials in their assigned role conversation.");
-        return readCandidateMailMaterials(deps.prisma, actor, {
+        const materials = await readCandidateMailMaterials(deps.prisma, actor, {
           roleId: turn.thread.activeRecruitingRoleId,
           candidateKeys: input.candidateKeys,
         });
+        return { ...materials, surface: "role_candidate_profile" };
       }
       if (input.operation === "read_mail_files") return readMailFiles(deps, turn, input);
       if (input.operation === "archive_material") {

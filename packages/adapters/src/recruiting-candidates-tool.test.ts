@@ -16,6 +16,7 @@ const db = vi.hoisted(() => ({
   roleId: vi.fn(),
   report: vi.fn(),
   material: vi.fn(),
+  mailMaterials: vi.fn(),
   candidates: vi.fn(),
   sources: vi.fn(),
   round: vi.fn(),
@@ -23,6 +24,7 @@ const db = vi.hoisted(() => ({
   marks: vi.fn(async () => [] as unknown[]),
   seen: vi.fn(async (): Promise<RecruiterSeen> => ({ latestRound: null, people: new Map() })),
 }));
+vi.mock("./candidate-mail-materials.js", () => ({ readCandidateMailMaterials: db.mailMaterials }));
 const overview = vi.hoisted(() => ({ read: vi.fn() }));
 vi.mock("./recruiting-account.js", () => ({ readRecruitingAccountView: overview.read }));
 const lookups = vi.hoisted(() => ({
@@ -765,6 +767,38 @@ describe("native saved candidate reads", () => {
       expect(db.material).not.toHaveBeenCalled();
     },
   );
+
+  it("reads the current résumé from the same role profile as the recruiter for one named person", async () => {
+    const f = fixture();
+    const person = { candidateKey: "linkedin:one", name: "One", resumeUrl: null };
+    const page = { roleId: "role", items: [person], total: 1, nextCursor: null };
+    const source = { kind: "url", url: "https://resume.example.test/submitted" };
+    const resume = { category: "resume", currentResume: true, source, materialReceiptId: "receipt",
+      sourceId: "mailbox", providerMessageId: "letter" };
+    db.mailMaterials.mockResolvedValue({ status: "available", items: [
+      { ...resume, currentResume: false, source: { kind: "url", url: "https://resume.example.test/old" } }, resume,
+    ] });
+    const read = (args = {}) => executeRecruitingCandidatesTool(f.deps, trusted, {
+      operation: "list", query: "One", limit: 1, ...args,
+    }, context);
+    db.candidates.mockResolvedValue(page);
+    expect(await read()).toMatchObject({ items: [{
+      candidateKey: person.candidateKey, resumeUrl: null, roleCandidateProfile: {
+        materialsStatus: "available", currentResume: { source, materialReceiptId: "receipt", providerMessageId: "letter" },
+      },
+    }] });
+    expect(db.mailMaterials).toHaveBeenCalledWith(f.deps.prisma, actor, {
+      roleId: "role", candidateKeys: ["sourced:linkedin:one"],
+    });
+    db.mailMaterials.mockClear();
+    db.candidates.mockResolvedValue({ ...page, total: 2, nextCursor: "another" });
+    expect(await read()).not.toHaveProperty("items.0.roleCandidateProfile");
+    db.candidates.mockResolvedValue(page);
+    expect(await read({ query: undefined })).not.toHaveProperty("items.0.roleCandidateProfile");
+    db.roleId.mockResolvedValueOnce(null);
+    expect(await read({ roleId: "role" })).not.toHaveProperty("items.0.roleCandidateProfile");
+    expect(db.mailMaterials).not.toHaveBeenCalled();
+  });
 
   it("tells the agent to list without the query when a filtered list matches no one", async () => {
     const f = fixture();

@@ -249,9 +249,22 @@ export function normalizeRecruitingRoleArgs(
   };
   // A requirement written as {id, priority, statement} becomes its one-atom expression.
   const expand = (criterion: Record<string, unknown>): Record<string, unknown> => {
-    if (criterion.expression !== undefined || typeof criterion.statement !== "string")
-      return criterion;
+    if (typeof criterion.statement !== "string") return criterion;
     const { statement, employmentRule, ...rest } = criterion;
+    if (criterion.expression !== undefined) {
+      const expression = criterion.expression;
+      if (
+        !object(expression) ||
+        expression.kind !== "atom" ||
+        expression.statement !== statement ||
+        (employmentRule !== undefined &&
+          (expression.employmentRule === undefined ||
+            stableJsonValue(employmentRule) !== stableJsonValue(expression.employmentRule)))
+      ) {
+        throw new Error("The criterion's statement and expression differ. Supply the intended expression with its source references.");
+      }
+      return rest;
+    }
     return {
       ...rest,
       expression: {

@@ -5,7 +5,7 @@ import type {
   ConnectorProvider,
   WebFetchResult,
 } from "@rakazo/adapter-kit";
-import type { Actor } from "@rakazo/contracts";
+import type { Actor, RecruitingCandidate } from "@rakazo/contracts";
 import {
   RecruitingCandidatesToolInputSchema,
   RecruitingMaterialReadPayloadSchema,
@@ -26,6 +26,7 @@ import {
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { readRecruitingCandidateSubset } from "./recruiting-candidate-subset.js";
+import { readCandidateMailMaterials } from "./candidate-mail-materials.js";
 import { roleCandidateMailHistory } from "./candidate-mail-arrival.js";
 import { readCandidateRecords } from "./candidate-record.js";
 import { listRecruitingAccountContacts, readRecruitingAccountView } from "./recruiting-account.js";
@@ -195,6 +196,29 @@ function fitAccountPage(result: { items: { roleId: string }[]; nextCursor: strin
   if (kept < 0) return;
   result.items = result.items.slice(0, kept);
   result.nextCursor = result.items.at(-1)!.roleId;
+}
+
+/** Use the role profile's original mail and verified CRM identity for one selected person. */
+async function readRoleProfileResume(
+  prisma: PrismaClient,
+  actor: Actor,
+  roleId: string,
+  person: Pick<RecruitingCandidate, "candidateKey" | "crmCandidateIds">,
+) {
+  const candidateKeys = person.candidateKey.startsWith("crm-contact:") ? [] : [`sourced:${person.candidateKey}`];
+  if (person.crmCandidateIds?.length === 1) candidateKeys.push(`crm:${person.crmCandidateIds[0]}`);
+  const materials = await readCandidateMailMaterials(prisma, actor, { roleId, candidateKeys });
+  const current = materials.items.find((item) => item.currentResume);
+  return {
+    materialsStatus: materials.status,
+    currentResume: current ? {
+      sourceId: current.sourceId,
+      providerMessageId: current.providerMessageId,
+      materialReceiptId: current.materialReceiptId,
+      // list_materials returns the full original when a résumé fills the body of an email.
+      source: current.source.kind === "text" ? { kind: "text" } : current.source,
+    } : null,
+  };
 }
 
 export async function executeRecruitingCandidatesTool(
@@ -632,9 +656,17 @@ export async function executeRecruitingCandidatesTool(
       const anySeen = [...seen.people.values()].some(
         (person) => person.round !== undefined || person.seenBeforeLatestRound || person.verdict,
       );
-      if (!anySeen && !seen.latestRound) return result;
+      const namedPerson = query.query?.trim() && result.total === 1 ? result.items[0] : undefined;
+      const roleCandidateProfile = roleId && namedPerson
+        ? await readRoleProfileResume(deps.prisma, trusted.actor, roleId, namedPerson)
+        : undefined;
+      const scope = result.items.some((item) => "resumeUrl" in item)
+        ? { resumeUrlSource: "Saved candidate record. The role profile also displays candidate-submitted materials." }
+        : {};
+      if (!anySeen && !seen.latestRound && !roleCandidateProfile) return { ...result, ...scope };
       return {
         ...result,
+        ...scope,
         ...(seen.latestRound
           ? {
               latestRound: {
@@ -649,6 +681,7 @@ export async function executeRecruitingCandidatesTool(
           const person = seen.people.get(item.candidateKey);
           return {
             ...item,
+            ...(roleCandidateProfile ? { roleCandidateProfile } : {}),
             ...(person?.round !== undefined ? { shownInRound: person.round } : {}),
             // A later round may not show people a round showed. Said in words, so a person only
             // found (who a later round may show) is never called a repeat of a round.
