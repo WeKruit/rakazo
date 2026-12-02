@@ -153,9 +153,9 @@ it("does not turn missing fields or unknown criteria into matches, partial match
   expect(button(view, "Unnamed candidate")).toBeDefined();
   expect(view.textContent).toContain("Rust · Unknown");
   expect(view.textContent).not.toContain("72");
-  expect(view.textContent).toContain("No Exa grade");
+  expect(view.textContent).toContain("No search grade recorded");
   expect(view.textContent).not.toContain("Partial match");
-  expect(view.textContent).not.toContain("Match");
+  expect(view.textContent).not.toContain("Rust · Match");
   expect(view.textContent).not.toContain("No activity");
   expect(view.textContent).not.toContain("Education");
   expect(view.querySelectorAll("img")).toHaveLength(0);
@@ -369,19 +369,24 @@ it("shows a contacted recruiter's referral with its true source in a mixed searc
   const referral = button(view, contact.name!).closest("tr")!;
   expect(referral.textContent).toContain("Recruiter-provided · contacted");
   expect(referral.textContent).not.toMatch(/\bExa\b/);
-  expect(referral.querySelector('[title="Exa grade"]')).toBeNull();
+  expect(referral.querySelector('[title="Role match grade"]')).toBeNull();
 });
 
-it("shows the search grade column only once someone in the list has an assessment", async () => {
+it("shows the missing search grade even when a whole page only contains historical or imported rows", async () => {
   const { view, render } = await mount(
     <CandidateDirectory rows={[row("a"), row("b")]} onOpen={vi.fn()} />,
   );
   const headers = () => [...view.querySelectorAll("thead th")].map((th) => th.textContent);
-  expect(headers()).not.toContain("Exa grade");
+  expect(headers()).toContain("Role match grade");
+  expect(view.querySelectorAll("tbody [title='Role match grade']")).toHaveLength(2);
   await render(
     <CandidateDirectory rows={[row("a"), row("b", [field("Grade", "A")])]} onOpen={vi.fn()} />,
   );
-  expect(headers()).toContain("Exa grade");
+  const grades = [...view.querySelectorAll("tbody [title='Role match grade']")];
+  expect(grades.map((cell) => cell.textContent)).toEqual([
+    "No search grade recorded",
+    "No search grade recorded",
+  ]);
 });
 
 it("shows education from a graded row and from the saved profile when the newest row has none", async () => {
@@ -463,7 +468,7 @@ it("shows a grade made before the brief changed as it was given", async () => {
     group: "strong_match",
   };
   const { view } = await mount(<CandidateDirectory rows={[graded]} onOpen={vi.fn()} />);
-  expect(view.querySelector("tbody tr [title='Exa grade']")?.textContent).toBe("Strong");
+  expect(view.querySelector("tbody tr [title='Role match grade']")?.textContent).toBe("Strong");
   expect(view.textContent).not.toContain("Needs a new review");
 });
 
@@ -484,7 +489,7 @@ it("keeps a saved strong grade visible beside current qualification and its reas
   const verified = row("verified");
   verified.sourced!.qualification = {
     state: "verified",
-    reason: "Exa verified the current hard requirements.",
+    reason: "The search verified the current hard requirements.",
   };
   const { view } = await mount(
     <CandidateDirectory rows={[pending, declined, verified]} showQualification onOpen={vi.fn()} />,
@@ -496,12 +501,12 @@ it("keeps a saved strong grade visible beside current qualification and its reas
         mode === "Table" ? "tbody tr" : "li[data-index], ul[aria-label='Candidate cards'] > li",
       ),
     ];
-    expect(people[0]?.querySelector("[title='Exa grade']")?.textContent).toBe("Strong");
+    expect(people[0]?.querySelector("[title='Role match grade']")?.textContent).toBe("Strong");
     expect(people[0]?.textContent).toContain("Pending verification");
     expect(people[0]?.textContent).toContain("Japanese fluency");
     expect(people[1]?.textContent).toContain("Ruled out by the recruiter.");
     expect(people[2]?.textContent).toContain("Verified");
-    expect(view.textContent).toContain("Exa grade");
+    expect(view.textContent).toContain("Role match grade");
     expect(view.textContent).toContain("Current hard requirements");
   }
 });

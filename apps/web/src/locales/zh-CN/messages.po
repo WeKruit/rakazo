@@ -2467,10 +2467,6 @@ msgstr "证据"
 msgid "Evidence quote"
 msgstr "证据原文"
 
-#: src/pages/recruiting/CandidatePresentation.tsx
-msgid "Exa grade"
-msgstr "Exa 分档"
-
 #: src/pages/recruiting/RecruitingRoleTab.tsx
 #: src/pages/recruiting/RecruitingSummary.tsx
 msgid "Exclude"
@@ -3613,10 +3609,6 @@ msgstr "还没有邮件。"
 #: src/pages/recruiting/InterviewCalendar.tsx
 msgid "No events match these statuses in this date range."
 msgstr "此日期范围内没有符合这些状态的事件。"
-
-#: src/pages/recruiting/CandidatePresentation.tsx
-msgid "No Exa grade"
-msgstr "暂无 Exa 分档"
 
 #: src/pages/recruiting/AccountRecruitingView.tsx
 msgid "No feedback yet."
@@ -4944,6 +4936,10 @@ msgstr "仍需澄清的岗位信息：{0} 项"
 msgid "Role interest"
 msgstr "岗位意向"
 
+#: src/pages/recruiting/RecruitingLegacyResults.tsx
+msgid "Role match grade"
+msgstr "岗位匹配评级"
+
 #: src/components/AskCard.tsx
 msgid "Role requirements"
 msgstr "岗位要求"
@@ -5295,10 +5291,6 @@ msgstr "搜索联系人"
 #: src/pages/recruiting/RecruitingSummary.tsx
 msgid "Search Criteria"
 msgstr "搜索标准"
-
-#: src/pages/recruiting/RecruitingLegacyResults.tsx
-msgid "Search grade"
-msgstr "搜索评级"
 
 #: src/pages/recruiting/RecruitingRoleTab.tsx
 msgid "Search hint"

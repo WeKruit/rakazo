@@ -12,9 +12,9 @@ export function CurrentHardRequirements({
   const { t } = useLingui();
   const reason = qualification?.reason;
   const explanation =
-    reason === "Awaiting sourced Exa evidence for the current requirements."
+    reason === "Awaiting sourced evidence for the current requirements."
       ? t`Awaiting sourced evidence for the current requirements.`
-      : reason === "The Exa findings do not match the current requirements."
+      : reason === "The saved findings do not cover the current requirements."
         ? t`The saved findings do not cover the current requirements.`
         : reason === "Ruled out by the recruiter."
           ? t`Ruled out by the recruiter.`

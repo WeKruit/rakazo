@@ -107,7 +107,7 @@ describe("Exa qualification for the current hard requirements", () => {
         must,
       ).reason,
     ).toBe(
-      "Exa reported a match for “Holds the required certification”. No source is linked to that finding.",
+      "The search reported a match for “Holds the required certification”. No source is linked to that finding.",
     );
   });
 

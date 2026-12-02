@@ -119,7 +119,7 @@ export function RecruitingEvidenceTab({
               }
             />
             <NativeSelect
-              aria-label={t`Exa grade`}
+              aria-label={t`Role match grade`}
               value={candidateFilters.rankingGroup ?? "all"}
               onChange={(event) =>
                 setCandidateFilters((current) => ({
@@ -132,18 +132,15 @@ export function RecruitingEvidenceTab({
               }
             >
               <NativeSelectOption value="all">
-                <Trans>All Exa grades</Trans>
+                <Trans>All role match grades</Trans>
               </NativeSelectOption>
               {recruitingGradeFilters.map(({ grade, group }) => (
                 <NativeSelectOption key={group} value={group}>
                   {grade}
                 </NativeSelectOption>
               ))}
-              <NativeSelectOption value="unreviewed">
-                <Trans>Not reviewed yet</Trans>
-              </NativeSelectOption>
               <NativeSelectOption value="unscored">
-                <Trans>No Exa grade</Trans>
+                <Trans>No search grade recorded</Trans>
               </NativeSelectOption>
             </NativeSelect>
             {candidatePage ? (
@@ -278,6 +275,8 @@ export function RecruitingEvidenceTab({
                 total: candidatePage?.total ?? null,
                 hasMore: Boolean(candidatePage?.nextCursor),
                 loadMore: () => void loadMoreCandidates(),
+                unscoredThreadId:
+                  candidateFilters.rankingGroup === "unscored" ? model.threadId : undefined,
                 includeCrm:
                   (!candidateFilters.rankingGroup ||
                     candidateFilters.rankingGroup === "unscored") &&

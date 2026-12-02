@@ -472,10 +472,6 @@ msgstr "All accounts, last {0} days"
 msgid "All contacts"
 msgstr "All contacts"
 
-#: src/pages/recruiting/RecruitingEvidenceTab.tsx
-msgid "All Exa grades"
-msgstr "All Exa grades"
-
 #: src/pages/recruiting/RecruitingAnalytics.tsx
 msgid "All metrics"
 msgstr "All metrics"
@@ -487,6 +483,10 @@ msgstr "All of"
 #: src/pages/recruiting/SequenceRuns.tsx
 msgid "All responses"
 msgstr "All responses"
+
+#: src/pages/recruiting/RecruitingEvidenceTab.tsx
+msgid "All role match grades"
+msgstr "All role match grades"
 
 #: src/pages/recruiting/AccountSequences.tsx
 #: src/pages/recruiting/RecruitingAnalytics.tsx
@@ -2105,15 +2105,6 @@ msgstr "Error"
 msgid "Evidence"
 msgstr "Evidence"
 
-#: src/pages/recruiting/CandidateDirectory.tsx
-#: src/pages/recruiting/RecruitingEvidenceTab.tsx
-msgid "Exa grade"
-msgstr "Exa grade"
-
-#: src/pages/recruiting/CandidateDirectory.tsx
-msgid "Exa score"
-msgstr "Exa score"
-
 #: src/pages/recruiting/SequenceRuns.tsx
 msgid "Execution progress is not reported"
 msgstr "Execution progress is not reported"
@@ -2784,6 +2775,7 @@ msgstr "Mark unread"
 msgid "Match"
 msgstr "Match"
 
+#: src/pages/recruiting/CandidateDirectory.tsx
 #: src/pages/recruiting/RecruitingEvidenceTab.tsx
 msgid "Match score"
 msgstr "Match score"
@@ -3107,11 +3099,6 @@ msgstr "No emails sent yet."
 msgid "No evidence provided."
 msgstr "No evidence provided."
 
-#: src/pages/recruiting/CandidateDirectory.tsx
-#: src/pages/recruiting/RecruitingEvidenceTab.tsx
-msgid "No Exa grade"
-msgstr "No Exa grade"
-
 #: src/pages/recruiting/InboxTab.tsx
 msgid "No loaded candidates match these filters."
 msgstr "No loaded candidates match these filters."
@@ -3205,6 +3192,11 @@ msgstr "No saved sequences in this scope."
 msgid "No schedules returned."
 msgstr "No schedules returned."
 
+#: src/pages/recruiting/RecruitingEvidenceTab.tsx
+#: src/pages/recruiting/useRoleMatchGrade.ts
+msgid "No search grade recorded"
+msgstr "No search grade recorded"
+
 #: src/pages/recruiting/AccountSequences.tsx
 msgid "No sequences match these filters."
 msgstr "No sequences match these filters."
@@ -3297,10 +3289,6 @@ msgstr "Not interested"
 #: src/pages/recruiting/SequenceRuns.tsx
 msgid "Not reported"
 msgstr "Not reported"
-
-#: src/pages/recruiting/RecruitingEvidenceTab.tsx
-msgid "Not reviewed yet"
-msgstr "Not reviewed yet"
 
 #: src/pages/recruiting/AddToSequenceDialog.tsx
 #: src/pages/recruiting/SequenceEditor.tsx
@@ -4280,6 +4268,12 @@ msgstr "Role details"
 #: src/pages/recruiting/AccountSequences.tsx
 msgid "Role for new sequence"
 msgstr "Role for new sequence"
+
+#: src/pages/recruiting/CandidateDirectory.tsx
+#: src/pages/recruiting/RecruitingEvidenceTab.tsx
+#: src/pages/recruiting/useRoleMatchGrade.ts
+msgid "Role match grade"
+msgstr "Role match grade"
 
 #: src/pages/recruiting/RecruitingRolesDirectory.tsx
 msgid "Role pages"

@@ -7,6 +7,7 @@ import type {
   RecruitingCrmCandidateSync,
   RecruitingCrmTarget,
 } from "@rakazo/contracts";
+import { isVendorUrl, vendorNeutralServiceName } from "@rakazo/core";
 import { Badge, Checkbox } from "@rakazo/ui-web";
 import { ArrowRight, Bookmark, BriefcaseBusiness, Building2, MapPin, Sparkles } from "lucide-react";
 import type { Ref } from "react";
@@ -15,7 +16,13 @@ import type { Snapshot } from "../recruiting/workspace-types";
 import { CurrentHardRequirements } from "./CurrentHardRequirements";
 import { LinkedInIcon } from "./LinkedInIcon";
 import { ProfileMailIcon } from "./ProfileMailIcon";
+import { useRoleMatchGrade } from "./useRoleMatchGrade";
 import { VerdictLabel } from "./VerdictLabel";
+
+/** Imported evidence belongs to the recruiter. Search reports can also cite private service URLs. */
+function reportLinks(urls: readonly string[], fromSearch: boolean) {
+  return fromSearch ? urls.filter((url) => !isVendorUrl(url)) : urls;
+}
 
 export function CandidateDecision({ decision }: Pick<RecruitingCandidate, "decision">) {
   if (!decision) return null;
@@ -109,6 +116,10 @@ export function CandidateProfile({
   showDiagnostics?: boolean;
   hideResume?: boolean;
 }) {
+  const evidenceUrls = reportLinks(
+    candidate.evidenceUrls ?? [],
+    !showDiagnostics && Boolean(candidate.latestSource?.providerTaskId),
+  );
   return (
     <div className="space-y-1 text-xs">
       {!candidate.name ? (
@@ -134,7 +145,7 @@ export function CandidateProfile({
         )}
         {!hideResume && <CandidateResume candidate={candidate} showDiagnostics={showDiagnostics} />}
       </div>
-      {candidate.discoveryCount || candidate.issues.length || candidate.evidenceUrls?.length ? (
+      {candidate.discoveryCount || candidate.issues.length || evidenceUrls.length ? (
         <details>
           <summary className="cursor-pointer text-muted-foreground">
             <Trans>Profile details</Trans>
@@ -143,7 +154,7 @@ export function CandidateProfile({
             <p>{showDiagnostics ? "provider_report" : <Trans>Research findings</Trans>}</p>
           ) : null}
           {showDiagnostics ? candidate.issues.map((issue) => <p key={issue}>{issue}</p>) : null}
-          {candidate.evidenceUrls?.map((url) => (
+          {evidenceUrls.map((url) => (
             <a
               key={url}
               className="block break-all underline"
@@ -251,6 +262,7 @@ export function CandidateResearchMatch({
 }) {
   const { t } = useLingui();
   const source = candidate.latestSource;
+  const { original, summary } = useRoleMatchGrade(candidate.ranking);
   if (candidate.origin === "recruiter_outreach")
     return (
       <p className="text-xs text-muted-foreground">
@@ -290,18 +302,10 @@ export function CandidateResearchMatch({
         <Trans>Research match</Trans>
       </dt>
       <dd>
-        {candidate.ranking?.source === "exa" && candidate.ranking.grade ? (
-          <p>
-            <Trans>Exa grade</Trans> · {candidate.ranking.grade} · {candidate.ranking.score}
-            {candidate.ranking.reason ? (
-              <span className="block">{candidate.ranking.reason}</span>
-            ) : null}
-          </p>
-        ) : (
-          <p>
-            <Trans>No Exa grade</Trans>
-          </p>
-        )}
+        <p>
+          {summary}
+          {original?.reason ? <span className="block">{original.reason}</span> : null}
+        </p>
         {source && roleRevisionId && source.roleRevisionId !== roleRevisionId ? (
           <p className="text-muted-foreground">
             <Trans>Saved before latest role update</Trans>
@@ -313,7 +317,7 @@ export function CandidateResearchMatch({
           </p>
         ) : (
           <>
-            {!hasMatchRating ? (
+            {!original && !hasMatchRating ? (
               <p className="text-muted-foreground">
                 <Trans>Score / tier not returned</Trans>
               </p>
@@ -396,10 +400,7 @@ export function SourcingCandidateCard({
   const { t } = useLingui();
   const name = candidate.name ?? t`Unnamed candidate`;
   const fields = candidate.latestSource?.report?.fields ?? [];
-  const match = ["Match tier", "Grade", "Match score", "Score"]
-    .map((label) => fields.find((field) => field.label === label && field.value !== null))
-    .find(Boolean);
-  const exaRanking = candidate.ranking?.source === "exa" ? candidate.ranking : null;
+  const { original, summary } = useRoleMatchGrade(candidate.ranking);
   const employer = fields.find((field) =>
     ["Company context", "Employer context", "Employer description", "Company description"].includes(
       field.label,
@@ -445,16 +446,9 @@ export function SourcingCandidateCard({
           <span className="text-xs text-muted-foreground">
             <Trans>Recruiter-provided · contacted</Trans>
           </span>
-        ) : exaRanking?.grade ? (
-          <span className="hire-match-score">
-            <Trans>Exa grade</Trans> · {exaRanking.grade}
-            {exaRanking.score !== null ? ` · ${exaRanking.score}` : ""}
-          </span>
-        ) : match ? (
-          <span className="hire-match-score">
-            <Trans>No Exa grade</Trans>
-          </span>
-        ) : null}
+        ) : (
+          <span className="hire-match-score">{summary}</span>
+        )}
       </div>
       <CurrentHardRequirements qualification={candidate.qualification} withHeading />
       <div className="hire-card-history">
@@ -483,10 +477,10 @@ export function SourcingCandidateCard({
           </div>
         </div>
       ) : null}
-      {exaRanking?.reason ? (
+      {original?.reason ? (
         <div className="hire-card-evidence">
           <Sparkles size={14} aria-hidden />
-          <p>{exaRanking.reason}</p>
+          <p>{original.reason}</p>
         </div>
       ) : null}
       {employer ? (
@@ -495,7 +489,7 @@ export function SourcingCandidateCard({
           <div>
             <strong>{employer.label}</strong>
             <p>{employer.value ?? t`Unknown`}</p>
-            {employer.sourceUrls.map((url) => (
+            {reportLinks(employer.sourceUrls, Boolean(candidate.latestSource?.providerTaskId)).map((url) => (
               <a key={url} href={url} target="_blank" rel="noreferrer">
                 {new URL(url).hostname}
               </a>
@@ -602,7 +596,9 @@ export function CandidateReport({
   report,
   showDiagnostics = false,
   condensed = false,
+  fromSearch = false,
 }: {
+  fromSearch?: boolean;
   report: RecruitingCandidateReport;
   showDiagnostics?: boolean;
   condensed?: boolean;
@@ -634,7 +630,7 @@ export function CandidateReport({
               {field.reasoning ? (
                 <p className="whitespace-pre-wrap text-muted-foreground">{field.reasoning}</p>
               ) : null}
-              {field.sourceUrls.map((url) => (
+              {reportLinks(field.sourceUrls, fromSearch && !showDiagnostics).map((url) => (
                 <a
                   key={url}
                   className="block break-all underline"
@@ -671,7 +667,7 @@ export function CandidateReport({
           );
         })}
       </FieldList>
-      {report.sourceUrls
+      {reportLinks(report.sourceUrls, fromSearch && !showDiagnostics)
         .filter((url) => !fieldUrls.has(url))
         .map((url) => (
           <a
@@ -700,7 +696,11 @@ export const CONTACT_STATUS_LABELS = [
 export function CandidateCriteria({ candidate }: { candidate: RecruitingCandidate }) {
   const fields = candidate.latestSource?.report?.fields.filter((field) => field.providerStatus);
   return fields?.length ? (
-    <CandidateReport condensed report={{ fields, sourceUrls: [] }} />
+    <CandidateReport
+      condensed
+      report={{ fields, sourceUrls: [] }}
+      fromSearch={Boolean(candidate.latestSource?.providerTaskId)}
+    />
   ) : (
     <span className="text-muted-foreground">
       <Trans>Not returned</Trans>
@@ -773,7 +773,10 @@ export function CandidateContactFields({
   return (
     <>
       {fields.length ? (
-        <CandidateReport report={{ fields, sourceUrls: [] }} />
+        <CandidateReport
+          report={{ fields, sourceUrls: [] }}
+          fromSearch={Boolean(candidate.latestSource?.providerTaskId)}
+        />
       ) : (
         <span className="text-muted-foreground">
           <Trans>Not returned</Trans>
@@ -784,7 +787,10 @@ export function CandidateContactFields({
           <summary className="cursor-pointer text-xs text-muted-foreground">
             <Trans>Original source</Trans>
           </summary>
-          <CandidateReport report={{ fields: originalFields, sourceUrls: [] }} />
+          <CandidateReport
+            report={{ fields: originalFields, sourceUrls: [] }}
+            fromSearch={Boolean(candidate.latestSource?.providerTaskId)}
+          />
         </details>
       ) : null}
       {kind === "status"
@@ -793,7 +799,7 @@ export function CandidateContactFields({
               className="mt-2 text-xs text-muted-foreground"
               key={`${contact.source}:${contact.checkedAt}`}
             >
-              {contact.source} ·{" "}
+              {contact.imported ? contact.source : vendorNeutralServiceName(contact.source)} ·{" "}
               <time dateTime={contact.checkedAt}>
                 {new Date(contact.checkedAt).toLocaleString()}
               </time>

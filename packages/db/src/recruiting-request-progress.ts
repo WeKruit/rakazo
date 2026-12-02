@@ -81,7 +81,7 @@ function evaluateExaRequirements(
   )
     return {
       state: "pending",
-      reason: "Awaiting sourced Exa evidence for the current requirements.",
+      reason: "Awaiting sourced evidence for the current requirements.",
     };
   const findings = evidence.hardCriteria.map(record);
   for (const criterion of criteria) {
@@ -117,8 +117,8 @@ function evaluateExaRequirements(
       return { state: "pending", reason: pendingExaFindingReason(criterion.statement, finding) };
   }
   return findings.length === criteria.length
-    ? { state: "verified", reason: "Exa verified the current hard requirements." }
-    : { state: "pending", reason: "The Exa findings do not match the current requirements." };
+    ? { state: "verified", reason: "The search verified the current hard requirements." }
+    : { state: "pending", reason: "The saved findings do not cover the current requirements." };
 }
 
 /** The person can qualify on this role only while their Results mark allows it. */

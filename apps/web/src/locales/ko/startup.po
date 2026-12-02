@@ -472,10 +472,6 @@ msgstr ""
 msgid "All contacts"
 msgstr ""
 
-#: src/pages/recruiting/RecruitingEvidenceTab.tsx
-msgid "All Exa grades"
-msgstr "모든 Exa 등급"
-
 #: src/pages/recruiting/RecruitingAnalytics.tsx
 msgid "All metrics"
 msgstr ""
@@ -487,6 +483,10 @@ msgstr ""
 #: src/pages/recruiting/SequenceRuns.tsx
 msgid "All responses"
 msgstr ""
+
+#: src/pages/recruiting/RecruitingEvidenceTab.tsx
+msgid "All role match grades"
+msgstr "모든 직무 적합도 등급"
 
 #: src/pages/recruiting/AccountSequences.tsx
 #: src/pages/recruiting/RecruitingAnalytics.tsx
@@ -2105,15 +2105,6 @@ msgstr ""
 msgid "Evidence"
 msgstr ""
 
-#: src/pages/recruiting/CandidateDirectory.tsx
-#: src/pages/recruiting/RecruitingEvidenceTab.tsx
-msgid "Exa grade"
-msgstr "Exa 등급"
-
-#: src/pages/recruiting/CandidateDirectory.tsx
-msgid "Exa score"
-msgstr "Exa 점수"
-
 #: src/pages/recruiting/SequenceRuns.tsx
 msgid "Execution progress is not reported"
 msgstr ""
@@ -2784,6 +2775,7 @@ msgstr ""
 msgid "Match"
 msgstr ""
 
+#: src/pages/recruiting/CandidateDirectory.tsx
 #: src/pages/recruiting/RecruitingEvidenceTab.tsx
 msgid "Match score"
 msgstr ""
@@ -3107,11 +3099,6 @@ msgstr ""
 msgid "No evidence provided."
 msgstr ""
 
-#: src/pages/recruiting/CandidateDirectory.tsx
-#: src/pages/recruiting/RecruitingEvidenceTab.tsx
-msgid "No Exa grade"
-msgstr "Exa 등급 없음"
-
 #: src/pages/recruiting/InboxTab.tsx
 msgid "No loaded candidates match these filters."
 msgstr ""
@@ -3205,6 +3192,11 @@ msgstr ""
 msgid "No schedules returned."
 msgstr ""
 
+#: src/pages/recruiting/RecruitingEvidenceTab.tsx
+#: src/pages/recruiting/useRoleMatchGrade.ts
+msgid "No search grade recorded"
+msgstr "검색에서 기록된 등급 없음"
+
 #: src/pages/recruiting/AccountSequences.tsx
 msgid "No sequences match these filters."
 msgstr ""
@@ -3296,10 +3288,6 @@ msgstr ""
 #: src/pages/recruiting/SequenceOverview.tsx
 #: src/pages/recruiting/SequenceRuns.tsx
 msgid "Not reported"
-msgstr ""
-
-#: src/pages/recruiting/RecruitingEvidenceTab.tsx
-msgid "Not reviewed yet"
 msgstr ""
 
 #: src/pages/recruiting/AddToSequenceDialog.tsx
@@ -4280,6 +4268,12 @@ msgstr ""
 #: src/pages/recruiting/AccountSequences.tsx
 msgid "Role for new sequence"
 msgstr ""
+
+#: src/pages/recruiting/CandidateDirectory.tsx
+#: src/pages/recruiting/RecruitingEvidenceTab.tsx
+#: src/pages/recruiting/useRoleMatchGrade.ts
+msgid "Role match grade"
+msgstr "직무 적합도 등급"
 
 #: src/pages/recruiting/RecruitingRolesDirectory.tsx
 msgid "Role pages"

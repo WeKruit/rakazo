@@ -1023,6 +1023,7 @@ export async function mockRecruitingApp(
         .filter(
           (candidate) =>
             (input.shortlisted !== true || candidate.shortlisted) &&
+            (!input.rankingGroup || (candidate.ranking?.group ?? "unscored") === input.rankingGroup) &&
             (!input.query ||
               candidate.name?.toLowerCase().includes(String(input.query).toLowerCase())),
         );

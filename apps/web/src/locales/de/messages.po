@@ -2467,10 +2467,6 @@ msgstr ""
 msgid "Evidence quote"
 msgstr ""
 
-#: src/pages/recruiting/CandidatePresentation.tsx
-msgid "Exa grade"
-msgstr "Exa-Einstufung"
-
 #: src/pages/recruiting/RecruitingRoleTab.tsx
 #: src/pages/recruiting/RecruitingSummary.tsx
 msgid "Exclude"
@@ -3612,10 +3608,6 @@ msgstr ""
 #: src/pages/recruiting/InterviewCalendar.tsx
 msgid "No events match these statuses in this date range."
 msgstr ""
-
-#: src/pages/recruiting/CandidatePresentation.tsx
-msgid "No Exa grade"
-msgstr "Keine Exa-Einstufung"
 
 #: src/pages/recruiting/AccountRecruitingView.tsx
 msgid "No feedback yet."
@@ -4941,6 +4933,10 @@ msgstr ""
 msgid "Role interest"
 msgstr ""
 
+#: src/pages/recruiting/RecruitingLegacyResults.tsx
+msgid "Role match grade"
+msgstr "Bewertung zur Stellenpassung"
+
 #: src/components/AskCard.tsx
 msgid "Role requirements"
 msgstr ""
@@ -5291,10 +5287,6 @@ msgstr ""
 
 #: src/pages/recruiting/RecruitingSummary.tsx
 msgid "Search Criteria"
-msgstr ""
-
-#: src/pages/recruiting/RecruitingLegacyResults.tsx
-msgid "Search grade"
 msgstr ""
 
 #: src/pages/recruiting/RecruitingRoleTab.tsx

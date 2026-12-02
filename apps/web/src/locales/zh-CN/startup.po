@@ -472,10 +472,6 @@ msgstr "所有账号，最近 {0} 天"
 msgid "All contacts"
 msgstr "全部联系人"
 
-#: src/pages/recruiting/RecruitingEvidenceTab.tsx
-msgid "All Exa grades"
-msgstr "全部 Exa 分档"
-
 #: src/pages/recruiting/RecruitingAnalytics.tsx
 msgid "All metrics"
 msgstr "全部指标"
@@ -487,6 +483,10 @@ msgstr "全部满足"
 #: src/pages/recruiting/SequenceRuns.tsx
 msgid "All responses"
 msgstr "全部回复"
+
+#: src/pages/recruiting/RecruitingEvidenceTab.tsx
+msgid "All role match grades"
+msgstr "全部岗位匹配评级"
 
 #: src/pages/recruiting/AccountSequences.tsx
 #: src/pages/recruiting/RecruitingAnalytics.tsx
@@ -2105,15 +2105,6 @@ msgstr "错误"
 msgid "Evidence"
 msgstr "证据"
 
-#: src/pages/recruiting/CandidateDirectory.tsx
-#: src/pages/recruiting/RecruitingEvidenceTab.tsx
-msgid "Exa grade"
-msgstr "Exa 分档"
-
-#: src/pages/recruiting/CandidateDirectory.tsx
-msgid "Exa score"
-msgstr "Exa 分数"
-
 #: src/pages/recruiting/SequenceRuns.tsx
 msgid "Execution progress is not reported"
 msgstr "未提供执行进度"
@@ -2784,6 +2775,7 @@ msgstr "标为未读"
 msgid "Match"
 msgstr "符合"
 
+#: src/pages/recruiting/CandidateDirectory.tsx
 #: src/pages/recruiting/RecruitingEvidenceTab.tsx
 msgid "Match score"
 msgstr "匹配分数"
@@ -3107,11 +3099,6 @@ msgstr "还没有发出邮件。"
 msgid "No evidence provided."
 msgstr "未提供证据。"
 
-#: src/pages/recruiting/CandidateDirectory.tsx
-#: src/pages/recruiting/RecruitingEvidenceTab.tsx
-msgid "No Exa grade"
-msgstr "暂无 Exa 分档"
-
 #: src/pages/recruiting/InboxTab.tsx
 msgid "No loaded candidates match these filters."
 msgstr "已加载的候选人中没有符合这些筛选条件的结果。"
@@ -3205,6 +3192,11 @@ msgstr "此范围内没有已保存的邮件序列。"
 msgid "No schedules returned."
 msgstr "未返回日程。"
 
+#: src/pages/recruiting/RecruitingEvidenceTab.tsx
+#: src/pages/recruiting/useRoleMatchGrade.ts
+msgid "No search grade recorded"
+msgstr "暂无搜索评级记录"
+
 #: src/pages/recruiting/AccountSequences.tsx
 msgid "No sequences match these filters."
 msgstr "没有符合筛选条件的邮件序列。"
@@ -3297,10 +3289,6 @@ msgstr "不感兴趣"
 #: src/pages/recruiting/SequenceRuns.tsx
 msgid "Not reported"
 msgstr "未报告"
-
-#: src/pages/recruiting/RecruitingEvidenceTab.tsx
-msgid "Not reviewed yet"
-msgstr "还没评估"
 
 #: src/pages/recruiting/AddToSequenceDialog.tsx
 #: src/pages/recruiting/SequenceEditor.tsx
@@ -4280,6 +4268,12 @@ msgstr "岗位详情"
 #: src/pages/recruiting/AccountSequences.tsx
 msgid "Role for new sequence"
 msgstr "新邮件序列所属职位"
+
+#: src/pages/recruiting/CandidateDirectory.tsx
+#: src/pages/recruiting/RecruitingEvidenceTab.tsx
+#: src/pages/recruiting/useRoleMatchGrade.ts
+msgid "Role match grade"
+msgstr "岗位匹配评级"
 
 #: src/pages/recruiting/RecruitingRolesDirectory.tsx
 msgid "Role pages"

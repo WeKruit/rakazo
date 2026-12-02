@@ -1,9 +1,15 @@
-import type { RecruitingCandidate, RecruitingCrmDataOutput } from "@rakazo/contracts";
+import type {
+  RecruitingCandidate,
+  RecruitingCrmDataOutput,
+  RecruitingRoleCandidate,
+} from "@rakazo/contracts";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
+import { rpc } from "../../lib/rpc";
 import type { RoleCandidateRow } from "./roleCandidates";
 import { isRecordId, mergeRoleCandidates } from "./roleCandidates";
 import type { RecruitingTabProps } from "./shared";
-import { useCrmPages, useRoleCrm } from "./shared";
+import { useCrmPages, useRecruitingQueryCache, useRoleCrm } from "./shared";
 
 export type CrmCandidate = Extract<
   RecruitingCrmDataOutput,
@@ -23,10 +29,19 @@ export type SourcedCandidatesRead = {
   email?: (candidate: RecruitingCandidate) => string | null;
   /** False while a search-only filter (shortlist, round, verdict) is active. */
   includeCrm: boolean;
+  /** Request the server-joined membership when a missing-grade filter includes CRM contacts. */
+  unscoredThreadId?: string;
   query?: string;
 };
 
-export type RoleCandidate = RoleCandidateRow<RecruitingCandidate, CrmCandidate>;
+type DirectoryContact = Pick<
+  NonNullable<RecruitingRoleCandidate["crm"]>,
+  "candidateId" | "phone" | "company" | "profile" | "stage" | "contactStatus" | "outreachStatus"
+>;
+export type RoleCandidate = RoleCandidateRow<RecruitingCandidate, DirectoryContact> & {
+  /** A joined role read can establish the grade even when only the CRM profile is loaded. */
+  roleRanking?: RecruitingCandidate["ranking"] | null;
+};
 
 /**
  * The role's one candidate list. Each source renders as soon as it loads, fails and retries on
@@ -38,15 +53,48 @@ export function useRoleCandidates(props: RecruitingTabProps & { sourced?: Source
   const [reload, setReload] = useState(0);
   const crm = useRoleCrm(props);
   const query = sourced?.query?.trim();
+  const unscoredThread =
+    sourced?.includeCrm && crm.status === "ready" ? sourced.unscoredThreadId : undefined;
+  const cache = useRecruitingQueryCache(props.readCache);
+  const unscored = useInfiniteQuery(
+    {
+      queryKey: [
+        "recruiting",
+        `${props.readCacheScope ?? ""}:unscored-contacts`,
+        props.spaceId,
+        props.roleId,
+        unscoredThread,
+        props.crmTarget,
+        query,
+        props.refreshSignal,
+        reload,
+      ],
+      enabled: !!unscoredThread,
+      initialPageParam: undefined as string | undefined,
+      queryFn: ({ pageParam, signal }) =>
+        rpc.recruiting.roleCandidates(
+          {
+            threadId: unscoredThread!,
+            rankingGroup: "unscored",
+            limit: 100,
+            query,
+            cursor: pageParam,
+          },
+          { signal },
+        ),
+      getNextPageParam: (page) => page.nextCursor ?? undefined,
+    },
+    cache.client,
+  );
   const crmPages = useCrmPages(
     crm,
     "candidates",
-    crm.status === "ready" && (sourced?.includeCrm ?? true)
+    crm.status === "ready" && !unscoredThread && (sourced?.includeCrm ?? true)
       ? { crmRoleId: crm.target.crmRoleId, ...(query ? { query } : {}) }
       : null,
     { ...props, reload },
   );
-  const crmData = crmPages.data;
+  const crmData = unscoredThread ? undefined : crmPages.data;
   const sourcedItems = sourced?.items;
   const binding = crm.status === "ready" ? crm.target : null;
   const identitiesComplete =
@@ -67,7 +115,7 @@ export function useRoleCandidates(props: RecruitingTabProps & { sourced?: Source
   const emailKey = emails.join("\n");
   // Merged rows keep their identity across renders, so the table and its per-row profile
   // parsing do not redo work when only the open person or a tab changes.
-  const rows = useMemo(
+  const localRows = useMemo(
     () =>
       mergeRoleCandidates({
         sourced: (sourcedItems ?? []).map((candidate, index) => {
@@ -106,10 +154,59 @@ export function useRoleCandidates(props: RecruitingTabProps & { sourced?: Source
       }),
     [sourcedItems, crmData, binding, identitiesComplete, emailKey],
   );
+  // The missing-grade filter still includes CRM-only people. Its server pages resolve CRM
+  // identities against the whole role, including graded people outside the filtered search page.
+  const rows = useMemo((): RoleCandidate[] => {
+    if (!unscoredThread) return localRows;
+    const joined = new Map(
+      unscored.data?.pages.flatMap((page) =>
+        page.items.map((person) => [person.key, person] as const),
+      ),
+    );
+    const rows: RoleCandidate[] = localRows.map((row) => {
+      const person = joined.get(row.key);
+      joined.delete(row.key);
+      return person
+        ? {
+            ...row,
+            name: person.name,
+            title: person.title,
+            location: person.location,
+            linkedinUrl: person.linkedinUrl,
+            email: person.email ?? row.email,
+            crm: person.crm,
+          }
+        : row;
+    });
+    for (const person of joined.values()) {
+      // Once the saved search is exhausted a CRM alias may be the only text match.
+      if (!person.crm || (person.sourced && sourced?.hasMore)) continue;
+      rows.push({
+        ...person,
+        sourced: null,
+        ...(person.sourced?.origin !== "recruiter_outreach" && {
+          roleRanking: person.sourced?.ranking ?? null,
+        }),
+      });
+    }
+    return rows;
+  }, [localRows, unscoredThread, unscored.data, sourced?.hasMore]);
   const crmTotal = crmData?.total ?? null;
+  const contactsRead = unscoredThread
+    ? {
+        loading: unscored.isPending,
+        failed:
+          unscored.isError ||
+          Boolean(unscored.data?.pages.some((page) => page.crmStatus === "unavailable")),
+        hasMore: unscored.hasNextPage,
+        loadMore: () => void unscored.fetchNextPage(),
+        loadingMore: unscored.isFetchingNextPage,
+        moreFailed: unscored.isFetchNextPageError,
+      }
+    : crmPages;
   const crmRead = {
-    loading: crm.status === "loading" || crmPages.loading,
-    failed: crm.status === "failed" || crmPages.failed,
+    loading: crm.status === "loading" || contactsRead.loading,
+    failed: crm.status === "failed" || contactsRead.failed,
     retry: () => setReload((value) => value + 1),
   };
   const sourcedMore = Boolean(sourced?.hasMore);
@@ -119,8 +216,11 @@ export function useRoleCandidates(props: RecruitingTabProps & { sourced?: Source
   // Separate source totals cannot establish the union: unseen pages may contain overlaps.
   // Keep the source total for a successful single-source read, and count the merged rows
   // only after both included sources have been exhausted.
-  const total =
-    !sourcedReady || !crmReady
+  const total = unscoredThread
+    ? sourcedReady && !crmRead.failed
+      ? (unscored.data?.pages[0]?.total ?? null)
+      : null
+    : !sourcedReady || !crmReady
       ? null
       : !includeCrm
         ? (sourced?.total ?? null)
@@ -139,10 +239,10 @@ export function useRoleCandidates(props: RecruitingTabProps & { sourced?: Source
     /** Already merged visible records; not an estimate of the complete population. */
     loadedCount: rows.length,
     more: {
-      hasMore: sourcedMore || crmPages.hasMore,
-      loadMore: sourcedMore ? sourced!.loadMore : crmPages.loadMore,
-      loadingMore: crmPages.loadingMore,
-      moreFailed: crmPages.moreFailed,
+      hasMore: sourcedMore || contactsRead.hasMore,
+      loadMore: sourcedMore ? sourced!.loadMore : contactsRead.loadMore,
+      loadingMore: contactsRead.loadingMore,
+      moreFailed: contactsRead.moreFailed,
     },
   };
 }

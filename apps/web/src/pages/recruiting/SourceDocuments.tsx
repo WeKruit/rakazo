@@ -11,6 +11,7 @@ import type {
   RecruitingSourceRef,
 } from "@rakazo/contracts";
 import {
+  isVendorUrl,
   readRecruitingJsonString,
   validateRecruitingTextSelection,
   verifyRecruitingArtifactBytes,
@@ -23,6 +24,7 @@ import { rpc } from "../../lib/rpc";
 import { CrmDetails } from "../recruiting/CandidatePresentation";
 import type { SourceContent, SourceReadTarget } from "../recruiting/workspace-types";
 import { CandidateReport } from "./CandidatePresentation";
+import { useRoleMatchGrade } from "./useRoleMatchGrade";
 
 export function ArtifactReference({
   reference,
@@ -161,7 +163,11 @@ export function ArtifactReference({
             </p>
           )}
           {current?.excerpt?.kind === "report" ? (
-            <CandidateReport report={current.excerpt.report} showDiagnostics={showDiagnostics} />
+            <CandidateReport
+              report={current.excerpt.report}
+              fromSearch={source?.kind === "provider_report"}
+              showDiagnostics={showDiagnostics}
+            />
           ) : current?.excerpt?.kind === "text" ? (
             <SourceText
               text={current.excerpt.text}
@@ -246,7 +252,8 @@ export function Sources({
                 }
               />
             )}
-            {source.url ? (
+            {source.url &&
+            (showDiagnostics || source.kind !== "provider_report" || !isVendorUrl(source.url)) ? (
               <a
                 href={source.url}
                 target="_blank"
@@ -370,6 +377,7 @@ export function CandidateSources({
   showDiagnostics?: boolean;
 }) {
   const { t } = useLingui();
+  const { original, label: gradeLabel } = useRoleMatchGrade(candidate.ranking);
   const [page, setPage] = useState<Awaited<
     ReturnType<typeof rpc.recruiting.listCandidateSources>
   > | null>(null);
@@ -461,6 +469,11 @@ export function CandidateSources({
             key={`${source.artifactRef.artifactId}:${source.rowIndex}:${source.effectId}`}
             className="space-y-2 border-s border-border ps-3"
           >
+            {original?.sourceEffectId === source.effectId ? (
+              <p className="text-xs font-medium">
+                <Trans>Original source</Trans> · {gradeLabel}
+              </p>
+            ) : null}
             {source.providerTaskId === null ? (
               <p className="text-xs font-medium">
                 <Trans>Imported list</Trans>
@@ -488,6 +501,7 @@ export function CandidateSources({
                 {source.report ? (
                   <CandidateReport
                     report={source.report}
+                    fromSearch={Boolean(source.providerTaskId)}
                     showDiagnostics={showDiagnostics}
                     condensed
                   />

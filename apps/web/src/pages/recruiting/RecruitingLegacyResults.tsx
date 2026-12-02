@@ -241,7 +241,7 @@ export function RecruitingLegacyResults({
                         t`Company`,
                         t`Location`,
                         ...(presentation !== "workspace" ? [t`Profile`] : []),
-                        t`Search grade`,
+                        t`Role match grade`,
                         t`Current hard requirements`,
                         ...(candidateTableDetails ? [t`Criteria`] : []),
                         ...(candidateTableDetails ? [t`Research round`, t`Feedback`] : []),

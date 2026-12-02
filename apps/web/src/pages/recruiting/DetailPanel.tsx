@@ -63,6 +63,7 @@ import { SkillEvidence } from "./SkillEvidence";
 import { statusText } from "./shared";
 import { reminderCandidateKeys, TasksTab } from "./TasksTab";
 import { useProfileView } from "./useProfileView";
+import { useRoleMatchGrade } from "./useRoleMatchGrade";
 
 /** Stored outreach state plus the saved sequence numbers; nothing when neither exists. */
 function OutreachSection({
@@ -228,6 +229,9 @@ export function RecruitingDetailPanel({
   const current = controller.current;
   const heading = useRef<HTMLHeadingElement>(null);
   const person = current?.person;
+  const { original, summary: gradeSummary } = useRoleMatchGrade(
+    current?.candidate?.ranking ?? current?.roleRanking ?? undefined,
+  );
   const crm = Boolean(current?.role) && current?.crm !== false;
   const reminderKeys = reminderCandidateKeys(
     current?.candidate?.candidateKey ?? person?.searchCandidateKey,
@@ -288,7 +292,9 @@ export function RecruitingDetailPanel({
   ];
   const view = views.some((option) => option.view === current.view) ? current.view : "contact";
   const candidate = current.candidate;
-  const exaGrade = candidate?.ranking?.source === "exa" ? candidate.ranking : null;
+  const showRoleGrade = candidate
+    ? candidate.origin !== "recruiter_outreach"
+    : current.roleRanking !== undefined;
   const savedProfile = candidate?.savedProfile ?? person.savedProfile;
   const fields = withSavedProfile(savedProfile, [
     ...(candidate?.latestSource?.report?.fields ?? []),
@@ -364,8 +370,8 @@ export function RecruitingDetailPanel({
     (field) => !extraSections.some((section) => section.fields.includes(field)),
   );
   const anchors = [
-    candidate &&
-    (exaGrade || candidate.qualification || sections.requirements.length || sections.summary)
+    showRoleGrade ||
+    (candidate && (candidate.qualification || sections.requirements.length || sections.summary))
       ? { id: "fit", label: t`Assessment` }
       : null,
     sections.experience.length || person.title || company
@@ -378,9 +384,6 @@ export function RecruitingDetailPanel({
     stage.length ? { id: "outreach", label: t`Outreach` } : null,
   ].filter((anchor): anchor is { id: string; label: string } => anchor !== null);
   const anchorId = (id: string) => `recruiting-detail-${id}`;
-  const fitBadge = exaGrade
-    ? [exaGrade.grade, exaGrade.score].filter((value) => value != null).join(" · ")
-    : null;
   return (
     <section
       aria-label={person.name}
@@ -804,9 +807,9 @@ export function RecruitingDetailPanel({
                   {candidate?.qualification ? (
                     <CurrentHardRequirements qualification={candidate.qualification} withHeading />
                   ) : null}
-                  {exaGrade?.reason ? <p className="text-sm">{exaGrade.reason}</p> : null}
+                  {original?.reason ? <p className="text-sm">{original.reason}</p> : null}
                   <AssessmentCard
-                    score={fitBadge || null}
+                    score={showRoleGrade ? gradeSummary : null}
                     rank={sections.fit?.rank ?? null}
                     summary={sections.summary}
                     quick={sections.quick}

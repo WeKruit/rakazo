@@ -1,5 +1,6 @@
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import type { RecruitingCandidate, RecruitingCorrespondence } from "@rakazo/contracts";
+import { vendorNeutralServiceName } from "@rakazo/core";
 import { Button } from "@rakazo/ui-web";
 import { Bookmark, Sparkles, Upload } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -145,6 +146,7 @@ export function ContactsTab(
       criterionRevision: props.criterionRevision,
       crm: Boolean(crm),
       ...(candidate ? { candidate } : {}),
+      roleRanking: row.roleRanking,
       person: {
         candidateId: crm?.candidateId ?? candidate!.candidateKey,
         name: row.name ?? row.email ?? t`Unnamed candidate`,
@@ -417,7 +419,7 @@ export function ContactsTab(
                     <li>{contact.phones.map((phone) => phone.number).join(", ")}</li>
                   ) : null}
                   <li>
-                    {contact.source} · {formatDate(contact.checkedAt)}
+                    {vendorNeutralServiceName(contact.source)} · {formatDate(contact.checkedAt)}
                   </li>
                 </ul>
               </li>

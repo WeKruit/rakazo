@@ -55,6 +55,7 @@ export type RecruitingDetailTarget = {
   role: Pick<RecruitingTabProps, "roleId" | "spaceId" | "conversation"> | null;
   /** The person's search result, when they have one. */
   candidate?: RecruitingCandidate;
+  roleRanking?: RecruitingCandidate["ranking"] | null;
   /** Definitions from the opening role; only used when the source revision matches exactly. */
   criterionRevision?: ProfileCriterionRevision;
   /** False when the person has no CRM record, so `candidateId` reads no CRM mail or calendar. */

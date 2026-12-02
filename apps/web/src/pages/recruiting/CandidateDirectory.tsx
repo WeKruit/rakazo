@@ -31,6 +31,7 @@ import { parseTimeline, structuredProfileTimeline } from "./profileTimelineModel
 import { organizationHosts, organizationKey } from "./quickOutput";
 import { statusText } from "./shared";
 import type { RoleCandidate } from "./useRoleCandidates";
+import { useRoleMatchGrade } from "./useRoleMatchGrade";
 
 export type CandidateDirectoryProps = {
   showQualification?: boolean;
@@ -44,6 +45,9 @@ export type CandidateDirectoryProps = {
   onOpen: (row: RoleCandidate, index: number, trigger: HTMLElement) => void;
   renderActions?: (row: RoleCandidate, index: number) => ReactNode;
 };
+
+const hasRoleAssessment = (row: RoleCandidate) =>
+  row.sourced ? row.sourced.origin !== "recruiter_outreach" : row.roleRanking !== undefined;
 
 function directoryProfile(row: RoleCandidate, revision?: ProfileCriterionRevision) {
   const fields = withSavedProfile(
@@ -70,7 +74,7 @@ function directoryProfile(row: RoleCandidate, revision?: ProfileCriterionRevisio
   const host = (name: string | null | undefined) =>
     name ? hosts.get(organizationKey(name)) : undefined;
   return {
-    ranking: row.sourced?.ranking,
+    ranking: row.sourced?.ranking ?? row.roleRanking ?? undefined,
     company,
     companyHost: host(company),
     assets,
@@ -194,24 +198,22 @@ const Fit = memo(function Fit({
   expandEvidence?: boolean;
 }) {
   const { t } = useLingui();
-  const sourced = ranking?.source === "exa" ? ranking : undefined;
-  const score =
-    sourced?.score != null ? { label: t`Exa score`, value: sourced.score.toLocaleString() } : null;
+  const { original, label, summary } = useRoleMatchGrade(ranking);
   const criteria = sections.requirements;
   return (
     <div className={compact ? "space-y-1" : "space-y-1.5"}>
       <div className="flex flex-wrap gap-1">
-        {score ? (
-          <Badge variant="secondary" title={score.label}>
-            {score.value}
+        {original?.score != null ? (
+          <Badge variant="secondary" title={t`Match score`}>
+            {original.score}
           </Badge>
         ) : null}
-        <Badge variant="outline" title={t`Exa grade`}>
-          {sourced?.grade ?? t`No Exa grade`}
+        <Badge variant="outline" title={label} className="h-auto max-w-full whitespace-normal">
+          {original?.grade ?? summary}
         </Badge>
       </div>
-      {ranking?.source === "exa" && ranking.reason ? (
-        <p className="text-xs text-muted-foreground">{ranking.reason}</p>
+      {original?.reason ? (
+        <p className="text-xs text-muted-foreground">{original.reason}</p>
       ) : null}
       {criteria.length ? (
         <details open={!compact || expandEvidence} className="text-xs">
@@ -343,12 +345,7 @@ export function CandidateDirectory({
   const [hiddenColumns, setHiddenColumns] = useState<ReadonlySet<string>>(new Set());
   const showEducation =
     !hiddenColumns.has("education") && profiles.some((profile) => profile.school);
-  // Fit is the research provider's own assessment; people from the quick search have none yet.
-  const showFit = profiles.some(
-    (profile) =>
-      !hiddenColumns.has("fit") &&
-      (profile.ranking || profile.sections.fit || profile.sections.requirements.length),
-  );
+  const showFit = !hiddenColumns.has("fit") && rows.some(hasRoleAssessment);
   const sourceLink = (profile: DirectoryProfile, name: string) =>
     profile.profileUrl ? (
       <a
@@ -404,7 +401,7 @@ export function CandidateDirectory({
             {[
               ["education", t`Education`],
               ["location", t`Location`],
-              ["fit", t`Exa grade`],
+              ["fit", t`Role match grade`],
             ].map(([key, label]) => (
               <DropdownMenuCheckboxItem
                 key={key}
@@ -545,7 +542,7 @@ export function CandidateDirectory({
                 ) : null}
                 <th
                   scope="col"
-                  className={`sticky ${selection ? "left-10" : "left-0"} z-20 w-56 bg-muted px-3 py-2 font-medium`}
+                  className={`sticky ${selection ? "left-10" : "left-0"} z-20 w-40 bg-muted px-3 py-2 font-medium sm:w-56`}
                 >
                   <Trans>Name</Trans>
                 </th>
@@ -584,7 +581,7 @@ export function CandidateDirectory({
                 ) : null}
                 {showFit ? (
                   <th scope="col" className="w-40 px-3 py-2 font-medium">
-                    <Trans>Exa grade</Trans>
+                    <Trans>Role match grade</Trans>
                   </th>
                 ) : null}
                 {renderActions ? (
@@ -675,7 +672,7 @@ export function CandidateDirectory({
                 ) : null}
                 {showFit ? (
                   <td className="px-3 py-2">
-                    {row.sourced?.origin !== "recruiter_outreach" ? (
+                    {hasRoleAssessment(row) ? (
                       <Fit
                         ranking={profile.ranking}
                         sections={profile.sections}
@@ -751,10 +748,10 @@ export function CandidateDirectory({
                     <Education profile={profile} />
                   </div>
                 ) : null}
-                {showFit && row.sourced?.origin !== "recruiter_outreach" ? (
+                {showFit && hasRoleAssessment(row) ? (
                   <div className="mt-4 flex-1 border-t border-border pt-3">
                     <p className="mb-1 text-xs text-muted-foreground">
-                      <Trans>Exa grade</Trans>
+                      <Trans>Role match grade</Trans>
                     </p>
                     <Fit ranking={profile.ranking} sections={profile.sections} />
                   </div>

@@ -402,7 +402,7 @@ export function pendingVerificationReason(
   const language = RecruitingLanguageEvidence.safeParse(finding?.languageCheck).data;
   if (language?.verdict === "confirmed" && language.evidence?.trim()) {
     if (finding?.status !== "contradicted") return undefined;
-    return `The profile and Exa disagree about “${criterion.statement}”.`;
+    return `The profile and the search disagree about “${criterion.statement}”.`;
   }
   return `The language requirement “${criterion.statement}” still needs confirmation from this person's profile.`;
 }
@@ -419,14 +419,14 @@ export function pendingExaFindingReason(
 ) {
   const requirement = `“${statement}”`;
   if (!finding || finding.verificationIssue === "unmatched_requirement")
-    return `No matching Exa finding is available for ${requirement}.`;
+    return `No matching search finding is available for ${requirement}.`;
   const judgment =
     finding.providerStatus === "confirmed"
-      ? `Exa reported a match for ${requirement}.`
+      ? `The search reported a match for ${requirement}.`
       : finding.providerStatus === "contradicted"
-        ? `Exa reported a contradiction for ${requirement}.`
+        ? `The search reported a contradiction for ${requirement}.`
         : finding.providerStatus === "insufficient"
-          ? `Exa reported insufficient evidence for ${requirement}.`
+          ? `The search reported insufficient evidence for ${requirement}.`
           : undefined;
   if (finding.verificationIssue === "missing_evidence" || !finding.evidence)
     return judgment
