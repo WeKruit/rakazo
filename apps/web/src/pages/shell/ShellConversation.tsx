@@ -561,11 +561,13 @@ export function ShellConversation({
               onCandidateFeedback={feedbackCandidate}
               candidateFeedbackRecipients={candidateFeedbackRecipients}
             />
-            <div className="flex justify-end py-4">
-              <Button variant="outline" onClick={() => openRoleChat()}>
-                <Trans>Refine in chat</Trans>
-              </Button>
-            </div>
+            {!roleChatWorkspace ? (
+              <div className="flex justify-end py-4">
+                <Button variant="outline" onClick={() => openRoleChat()}>
+                  <Trans>Refine in chat</Trans>
+                </Button>
+              </div>
+            ) : null}
           </div>
         </div>
       ) : null}
@@ -579,7 +581,7 @@ export function ShellConversation({
           onClick={() => openRoleChat()}
         >
           <Sparkles size={17} aria-hidden />
-          <Trans>Chat with WeKruit</Trans>
+          <Trans>Open role chat</Trans>
         </Button>
       ) : null}
       <div
