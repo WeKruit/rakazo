@@ -436,7 +436,7 @@ describe("run facts", () => {
       '- "Staff Engineer": 12 / 20 verified in Results for this request; a people search is running (started 2026-11-30 08:02 UTC, estimated 3 min); a card or question waits for the recruiter.\n  Since the person\'s previous message here (2026-11-29 22:10 UTC): 4 verified people presented, 3 emails sent, 1 candidate reply received.',
     );
     expect(text).toContain(
-      '- "Designer": 0 / 5 verified in Results for this request, stopped by the recruiter.\n  Since the person\'s previous message here (2026-11-29 22:10 UTC): nothing new.',
+      '- "Designer": 0 / 5 verified in Results for this request, stopped by the recruiter.\n  Since the person\'s previous message here (2026-11-29 22:10 UTC): no new activity recorded for this role.',
     );
   });
 
@@ -532,6 +532,7 @@ describe("run facts", () => {
     expect(text).toContain("The default candidate sender is the recruiter's own Gmail.");
     expect(text).toContain("Wording alone and proposed times can be prepared without connecting an account.");
     expect(text).toContain("show every complete draft now on the Gmail Connect card");
+    expect(text).toContain("Live Gmail history is unavailable");
     expect(runFactsText({ ...facts, connections: { ...facts.connections!, gmail: true } }))
       .not.toContain("show every complete draft now on the Gmail Connect card");
     const connected = fakeDeps({

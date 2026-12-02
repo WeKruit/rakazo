@@ -162,7 +162,7 @@ function roleText(role: RoleActivity, asOf: Date): string {
         : []),
     ];
     lines.push(
-      `  Since the person's previous message here (${minute(role.since.at)}): ${changes.length ? changes.join(", ") : "nothing new"}.`,
+      `  Since the person's previous message here (${minute(role.since.at)}): ${changes.length ? changes.join(", ") : "no new activity recorded for this role"}.`,
     );
   }
   return lines.join("\n");
@@ -181,7 +181,8 @@ function connectionsText(connections: RecruiterConnections, screen: ReplyLanguag
       : []),
     "Wording alone and proposed times can be prepared without connecting an account.",
     ...(!connections.gmail
-      ? ["When the recruiter requests addressed emails for review before sending from their Gmail, show every complete draft now on the Gmail Connect card (request_connection, purpose send_email, drafts). After connection, present those drafts for separate send approval."]
+      ? ["Live Gmail history is unavailable. Stored role messages and confirmed sends establish only activity recorded here. Answer questions about dispatch from the send receipts; a mailbox-wide claim requires reading that mailbox.",
+         "When the recruiter requests addressed emails for review before sending from their Gmail, show every complete draft now on the Gmail Connect card (request_connection, purpose send_email, drafts). After connection, present those drafts for separate send approval."]
       : []),
     `The recruiter's Gmail: ${state(connections.gmail, zh ? "收件箱" : "Inbox", zh ? "连接 Gmail" : "Connect Gmail")}.`,
     `Google Calendar: ${state(connections.calendar, zh ? "面试" : "Interview", zh ? "连接日历" : "Connect calendar")}.`,
