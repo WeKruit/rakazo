@@ -140,11 +140,11 @@ export const SLOW_START_SECONDS = 30;
 
 const textPresent = (value) => typeof value === "string" && Boolean(value.trim());
 
-/** Bind both draft turns to the role that already existed when the recruiter began. */
+/** Bind the recruiter’s turns to the role that already existed when the play began. */
 export function initialRoleProblem(result) {
   const role = result?.initialRole;
   if (!role?.roleId || !role.groupId || !role.threadId || !role.requestId || !role.deliveryId)
-    return "no verified existing role before the template request";
+    return "no verified existing role before the first request";
   if (!Array.isArray(result.newRoleGroupIds) || result.newRoleGroupIds.length)
     return "an additional role was opened or the role inventory was not observed";
   const saved = result.roles;
@@ -153,19 +153,19 @@ export function initialRoleProblem(result) {
     return "the final role is missing, different or duplicated";
   const chat = result.chats?.find((entry) => entry.group.id === role.groupId);
   const requests = result.turns?.filter((turn) => turn.move?.action === "say") ?? [];
-  if (!chat || requests.length < 2) return "the original role has no observed draft and revision requests";
+  if (!chat || requests.length < 2) return "the original role has no observed recruiter requests and follow-up";
   const linked = new Set();
   for (const turn of requests) {
     const actions = turn.replyTo ?? [];
     if (!actions.length || actions.some((action) => action.groupId !== role.groupId))
-      return "a template request was not sent to the existing role";
+      return "a recruiter request was not sent to the existing role";
     for (const action of actions) {
       const received = chat.messages.find((m) => m.role === "user" && (action.messageId
         ? action.messageId === m.id && (action.seq == null || action.seq === m.seq)
         : Number.isInteger(action.seq) && action.seq === m.seq));
       if (!received || !chat.messages.some((m) => m.role === "bot" && m.requestMessageIds?.includes(received.id)))
-        return "the existing role has no reply linked to a template request";
-      if (linked.has(received.id)) return "two template requests claim the same recruiter message";
+        return "the existing role has no reply linked to a recruiter request";
+      if (linked.has(received.id)) return "two recruiter requests claim the same recruiter message";
       linked.add(received.id);
     }
   }

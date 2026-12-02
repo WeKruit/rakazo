@@ -276,16 +276,10 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
     /** Opens a chat (by group id) unless it is already the one on screen. */
     async openChat(groupId) {
       const chatPath = `/app/g/${encodeURIComponent(groupId)}`;
+      const role = groupId.startsWith("role-");
+      const url = role ? chatPath + "?view=conversation" : chatPath;
       const current = new URL(page.url());
-      if (current.pathname !== chatPath || current.searchParams.has("view"))
-        await open(chatPath);
-      // The role URL opens its workspace. The human opens the conversation drawer from there.
-      const roleChat = page.getByRole("button", { name: /^(Open role chat|打开岗位对话)$/ });
-      if (await roleChat.isVisible()) {
-        await roleChat.click();
-        await page.getByTestId("composer-bar").getByRole("combobox")
-          .waitFor({ state: "visible", timeout: 10_000 });
-      }
+      if (current.pathname + current.search !== url) await open(url);
     },
     /** Opens a page by name: home, an account page, or a page inside one role's chat. */
     async openPage(name, groupId) {

@@ -815,6 +815,9 @@ async function play(journey, label, owner, mailbox, out) {
   }
   const { rpc } = user;
   if (journey.calendar && credentials.fresh) await connectCalendar(rpc);
+  // The same role reference identifies the starting workspace, the actor's brief and its inbox aliases.
+  const tag = `${new Date().toISOString().slice(11, 16).replace(":", "")}${++playsStarted}${randomInt(1_000_000)}`;
+  if (typeof journey.initialRole === "function") journey = { ...journey, initialRole: journey.initialRole(tag) };
   const initialRole = journey.initialRole ? await prepareTemplateRole(rpc, journey.initialRole) : undefined;
   if (initialRole) {
     await settle(rpc, { quietMs: 1000, limitMs: 60000 });
@@ -832,8 +835,6 @@ async function play(journey, label, owner, mailbox, out) {
   if (restored) {
     journey = { ...journey, facts: () => `Your approved existing role is ${restored.name}. You are in this role's conversation now.` };
   }
-  // Keep role references and inbox aliases distinct across plays and runner processes.
-  const tag = `${new Date(startedAt).toISOString().slice(11, 16).replace(":", "")}${++playsStarted}${randomInt(1_000_000)}`;
   const candidates = journey.candidates?.(RECIPIENTS, tag) ?? [];
   const originals = candidates.flatMap(person => person.materialDocument ? [person.materialDocument] : []);
   const documentSource = new URL("/__e2e/candidate-documents", BASE);
@@ -1021,7 +1022,8 @@ async function play(journey, label, owner, mailbox, out) {
   let correspondenceUntil = 0;
   const chatNamed = async (name) => {
     if (initialRole && (!name || name === initialRole.title)) return { id: initialRole.groupId, name: initialRole.title };
-    return (await groupsOf(rpc)).find((group) => group.name === name) ?? kruit;
+    if (!name) return kruit;
+    return (await groupsOf(rpc)).find((group) => group.name === name);
   };
   try {
     for (let index = 0; index < journey.maxTurns || Date.now() < correspondenceUntil; index += 1) {
@@ -1090,6 +1092,14 @@ async function play(journey, label, owner, mailbox, out) {
         log(`${label}: recruiter is done: ${move.goal ?? ""}`);
         turns.push(turn);
         break;
+      }
+      const targetChat = (move.action === "say" || move.action === "look") && move.chat
+        ? await chatNamed(move.chat) : undefined;
+      if ((move.action === "say" || move.action === "look") && move.chat && !targetChat) {
+        turn.invalid = `No visible conversation named "${move.chat}".`;
+        turns.push(turn);
+        log(`${label}: ${turn.invalid}`);
+        continue;
       }
       const card = cards[move.card];
       if (!appliedBlip && journey.blip?.onSendApproval && move.action === "approve_send" &&
@@ -1193,7 +1203,7 @@ async function play(journey, label, owner, mailbox, out) {
         }
       } else if (move.action === "say") {
         const stoppedRole = !move.chat && turns.at(-1)?.stop?.acknowledged ? turns.at(-1).stop : null;
-        const chat = stoppedRole ? {id:stoppedRole.groupId, name:stoppedRole.name} : await chatNamed(move.chat);
+        const chat = stoppedRole ? {id:stoppedRole.groupId, name:stoppedRole.name} : targetChat ?? await chatNamed();
         // A file the journey gives the recruiter goes with the message, uploaded as the composer does.
         const file = move.attach && journey.files?.[move.attach];
         if (move.attach && !file) problems.push(`no file called "${move.attach}"`);
@@ -1227,7 +1237,7 @@ async function play(journey, label, owner, mailbox, out) {
         }
       } else if (ui && move.action === "look") {
         waitForKruit = false;
-        const chat = move.chat ? await chatNamed(move.chat) : null;
+        const chat = targetChat;
         log(`${label}: recruiter opens ${move.page}${chat ? ` in ${chat.name}` : ""}`);
         // Staging 11-27: the recruiter worked in the Kruit chat, asked for Results without naming
         // the role's chat, and every look failed "no page called results". A play that has

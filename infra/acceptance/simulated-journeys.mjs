@@ -781,6 +781,7 @@ export const JOURNEYS = [
   },
   {
     name: "candidate-interest-original-thread",
+    initialRole: (tag) => ({ title: `Senior Data Engineer (Seattle, ref ${tag})`, brief: seattleRole(tag) }),
     candidateMode: "controlled",
     title: "An interested prospect shares their résumé, then receives the recruiter's reply",
     source: "Recruiter and candidate correspondence design: separate participants in one original role thread",

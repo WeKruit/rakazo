@@ -12,7 +12,7 @@ export async function prepareTemplateRole(rpc, { title, brief }, wait = sleep) {
   const clientNonce = randomUUID();
   await rpc("threads/followUp", {
     groupId: home, newRole: true, clientNonce,
-    text: `Open a role named "${title}". ${brief} Save this role only. I will ask for its outreach draft later. No sourcing or sending.`,
+    text: `Open a role named "${title}". ${brief} Save this role only. I will give you the recruiting task in its conversation. No sourcing or sending.`,
   });
   do {
     const { messages } = await rpc("threads/messages", { groupId: home });
@@ -22,7 +22,7 @@ export async function prepareTemplateRole(rpc, { title, brief }, wait = sleep) {
       const { threadId } = await rpc("threads/get", { groupId: link.groupId });
       const { role } = await rpc("recruiting/getWorkspace", { threadId });
       if (!role?.id || role.title !== title || role.sourceThreadId !== threadId)
-        throw new Error("The delivered conversation does not own the requested template role.");
+        throw new Error("The delivered conversation does not own the requested role.");
       return {
         groupId: link.groupId, threadId, roleId: role.id, title, before, clientNonce,
         requestId: link.openingRequestMessageId, deliveryId: link.assignmentDeliveryId,
@@ -30,7 +30,7 @@ export async function prepareTemplateRole(rpc, { title, brief }, wait = sleep) {
     }
     await wait(1000);
   } while (Date.now() - before < 150000);
-  throw new Error("The role for this template play did not receive its opening request.");
+  throw new Error("The role for this play did not receive its opening request.");
 }
 
 /** Check both active and archived recruiting workspaces, including roles with an empty chat. */

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { JOURNEYS } from "../simulated-journeys.mjs";
 import { newRoleGroups, prepareTemplateRole } from "./template-role.mjs";
 
 test("the setup waits for the receiver's receipt on the opening request made in this account", async () => {
@@ -50,4 +51,14 @@ test("the final inventory detects even an empty or subsequently archived additio
     return { items: [{ id: "empty-extra" }], nextOffset: null };
   };
   assert.deepEqual(await newRoleGroups(rpc, new Set(["existing"])), ["empty-extra", "archived-extra"]);
+});
+
+
+test("candidate correspondence starts in the same existing role described to the recruiter", () => {
+  const journey = JOURNEYS.find(item => item.name === "candidate-interest-original-thread");
+  const tag = "unique-tag";
+  const { title, brief } = journey.initialRole(tag);
+  assert.ok(title.includes(tag));
+  assert.ok(journey.facts(["recipient@example.test"], tag).includes(title));
+  assert.ok(brief.includes(title));
 });
