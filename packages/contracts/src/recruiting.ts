@@ -1772,7 +1772,7 @@ export function recruitingInterviewStatus(value: unknown): RecruitingInterviewSt
 export const RecruitingCorrespondenceSchema = z.strictObject({
   outboundWork: z.array(z.object({
     id: z.string(), messageId: Id.optional(), recipient: z.string(), subject: z.string().nullable(), at: IsoDate,
-    state: z.enum(["requested", "approval", "approved", "queued", "sent", "closed", "not_sent", "unconfirmed"]),
+    state: z.enum(["requested", "draft", "approval", "approved", "queued", "sent", "contacted", "closed", "not_sent", "unconfirmed"]),
   })).optional(),
   history: z.array(RecruitingCandidateHistorySchema).optional(),
   /** Actual reply failures/uncertainty, not a confirmation-to-booking association. */

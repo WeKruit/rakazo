@@ -130,7 +130,9 @@ export async function readRoleMailWork(
     ORDER BY m.seq DESC LIMIT 100
   `);
   const observedSends = cards.some((card) => card.kind.endsWith("__activate_campaign"))
-    ? await prisma.$queryRaw<{ campaignId: string; recipient: string; sentMs: number }[]>(Prisma.sql`
+    ? await prisma.$queryRaw<
+        { campaignId: string; recipient: string; sentMs: number }[]
+      >(Prisma.sql`
         SELECT c."campaignId",lower(sent.key) AS recipient,(extract(epoch FROM max(sent.value::timestamptz))*1000)::double precision AS "sentMs"
         FROM recruiting_role_campaigns c JOIN recruiting_roles r ON r.id=c."roleId" AND r."userId"=c."userId" AND r."spaceId"=c."spaceId"
         JOIN runs op ON op."threadId"=r."sourceThreadId" AND op."userId"=r."userId" AND op."spaceId"=r."spaceId"
@@ -141,23 +143,54 @@ export async function readRoleMailWork(
         GROUP BY c."campaignId",lower(sent.key)
       `)
     : [];
+  const keyFor = (campaign: string, address: string) =>
+    JSON.stringify([campaign, address.toLowerCase()]);
+  const reviewed = new Set<string>();
+  const sentAt = new Map(
+    observedSends.map((receipt) => [keyFor(receipt.campaignId, receipt.recipient), receipt.sentMs]),
+  );
   const rows = cards.flatMap((card) =>
     approvedOutreachWork(card).map((row) => {
-      const campaignId = obj(obj(obj(card.result).structuredContent).result).campaignId;
-      if (
-        row.state === "queued" &&
-        card.createdAt &&
-        observedSends.some(
-          (receipt) =>
-            receipt.campaignId === campaignId &&
-            receipt.recipient === row.recipient.toLowerCase() &&
-            receipt.sentMs >= card.createdAt!.getTime(),
+      const result = obj(card.result);
+      const campaignId =
+        obj(result.instantlyActivationTarget).campaignId ??
+        obj(obj(result.structuredContent).result).campaignId;
+      if (typeof campaignId === "string") {
+        const key = keyFor(campaignId, row.recipient);
+        reviewed.add(key);
+        if (
+          row.state === "queued" &&
+          card.createdAt &&
+          (sentAt.get(key) ?? -Infinity) >= card.createdAt.getTime()
         )
-      )
-        return { ...row, state: "sent" as const };
+          return { ...row, state: "contacted" as const };
+      }
       return row;
     }),
   );
+  // A campaign can hold a selected recipient and their own draft before an approval exists.
+  const drafts = await prisma.$queryRaw<
+    { id: string; campaignId: string; recipient: string; subject: string | null; at: Date }[]
+  >(Prisma.sql`
+    SELECT DISTINCT ON (c."campaignId",lower(p.value->>'email')) c.id,c."campaignId",
+      lower(p.value->>'email') AS recipient,c.state->'drafts'->lower(p.value->>'email')->>'subject' AS subject,c."updatedAt" AS at
+    FROM recruiting_role_campaigns c JOIN recruiting_roles r ON r.id=c."roleId" AND r."userId"=c."userId" AND r."spaceId"=c."spaceId"
+    CROSS JOIN LATERAL jsonb_each(COALESCE(c.state->'leads','{}'::jsonb)||COALESCE(c.state->'staged','{}'::jsonb)) p
+    WHERE r.id=${roleId} AND r."userId"=${actor.userId} AND r."spaceId"=${actor.spaceId} AND r."sourceThreadId"=${threadId}
+      AND c.link IN ('own','sequence') AND nullif(trim(p.value->>'email'),'') IS NOT NULL
+      AND (c.state->'staged' ? p.key OR c.state->'drafts' ? lower(p.value->>'email'))
+    ORDER BY c."campaignId",lower(p.value->>'email'),c."updatedAt" DESC
+  `);
+  for (const draft of drafts) {
+    if (reviewed.has(keyFor(draft.campaignId, draft.recipient))) continue;
+    rows.push({
+      id: draft.id + ":" + draft.recipient,
+      recipient: draft.recipient,
+      subject: draft.subject,
+      at: draft.at.toISOString(),
+      state: draft.subject ? "draft" : "requested",
+    });
+  }
   for (const selection of selections) {
     // Use the address-to-candidate binding reviewed on the card. Display names can collide.
     if (

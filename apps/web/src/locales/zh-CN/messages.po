@@ -6508,3 +6508,43 @@ msgstr "通讯录电话"
 #: src/pages/recruiting/CandidateMailMaterials.tsx
 msgid "From this role’s emails"
 msgstr "来自本岗位的往来邮件"
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Outgoing emails"
+msgstr "外联邮件"
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Draft requested"
+msgstr "已请求起草"
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Awaiting your approval"
+msgstr "待你审批"
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Approved · awaiting send confirmation"
+msgstr "已批准，等待发送回执"
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Queued to send"
+msgstr "已排队，等待发送"
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Outreach confirmed"
+msgstr "已核实联系记录"
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Sent"
+msgstr "已发送"
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Closed without sending"
+msgstr "已关闭，未发送"
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Not sent"
+msgstr "未发送"
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Send unconfirmed"
+msgstr "发送结果待核实"

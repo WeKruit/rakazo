@@ -204,7 +204,8 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
     await prisma.externalEffect.update({where:{id:effect.id},data:{status:"completed",result:{emails:[{to:address,status:"sent",result:{structuredContent:{to:address,sent:true,messageId:"abc"}}}]}}});
     expect(await read()).toMatchObject([{recipient:address,state:"sent"}]);
     const campaignId=randomUUID(), other="other@example.test";
-    await createRoleCampaign(prisma,{...scope,roleId:platform,key:randomUUID(),mcpServerId:source,link:"own"},{campaignId});
+    await createRoleCampaign(prisma,{...scope,roleId:platform,key:randomUUID(),mcpServerId:source,link:"own"},{campaignId,staged:{other:{email:other}},drafts:{[other]:{subject:"Second intro"}}});
+    expect((await read()).find(row=>row.recipient===other)?.state).toBe("draft");
     const activation=await prisma.externalEffect.create({data:{spaceId:id,runId:run.id,idempotencyKey:randomUUID(),kind:"instantly__instantly__activate_campaign",status:"completed",
       request:{recipients:[other]},result:{structuredContent:{source:"local_native_instantly_rest",result:{
         campaignId,recipients:[other],activated:true,emailed:[],emailedAt:{},notEmailedYet:[other]}}}}});
@@ -213,7 +214,7 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
     await prisma.externalEffect.create({data:{spaceId:id,runId:run.id,idempotencyKey:randomUUID(),kind:"instantly__instantly__get_campaign",status:"completed",
       request:[null,null,{route:{resourceId:source}}],result:{structuredContent:{source:"local_native_instantly_rest",result:{
         id:campaignId,emailed:[other],emailedAt:{[other]:new Date(activation.createdAt.getTime()+1000).toISOString()}}}}}});
-    expect((await read()).find(row=>row.recipient===other)?.state).toBe("sent");
+    expect((await read()).find(row=>row.recipient===other)?.state).toBe("contacted");
   });
   it("delivers a new subject in full to the one role and replays the same notification once across workers", async () => {
     await projectRecruitingInboxMessages(prisma, actor, {

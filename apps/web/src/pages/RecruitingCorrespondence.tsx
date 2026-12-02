@@ -382,8 +382,8 @@ export function CorrespondenceEmails({
 
 export function OutboundWork({ rows, groupId }: { rows: NonNullable<SavedCorrespondence["outboundWork"]>; groupId?: string }) {
   const { t } = useLingui();
-  const labels = { requested: t`Draft requested`, approval: t`Awaiting your approval`,
-    approved: t`Approved · awaiting send confirmation`, queued: t`Queued to send`, sent: t`Sent`, closed: t`Closed without sending`,
+  const labels = { requested: t`Draft requested`, draft: t`Draft saved`, approval: t`Awaiting your approval`,
+    approved: t`Approved · awaiting send confirmation`, queued: t`Queued to send`, contacted: t`Outreach confirmed`, sent: t`Sent`, closed: t`Closed without sending`,
     not_sent: t`Not sent`, unconfirmed: t`Send unconfirmed` };
   if (!rows.length) return null;
   return <section aria-label={t`Outgoing emails`} className="mb-5">
