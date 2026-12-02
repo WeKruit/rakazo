@@ -175,19 +175,15 @@ export function gmailBatchDefinition(
               }
             : {}),
           content: [
-            ...batch.emails.map((email) =>
-              [
+            ...batch.emails.map((email) => {
+              const address = email.to[0];
+              const person = batch.candidateBindings?.[address];
+              const recipient = person ? `${person.name} <${address}>` : address;
+              return [
                 ...(batch.mailbox
                   ? [chinese ? `发件人：${batch.mailbox}` : `From: ${batch.mailbox}`]
                   : []),
-                ...(batch.candidateBindings?.[email.to[0]]
-                  ? [
-                      chinese
-                        ? `确认候选人联系地址：${batch.candidateBindings[email.to[0]]!.name} <${email.to[0]}>`
-                        : `Confirm candidate contact address: ${batch.candidateBindings[email.to[0]]!.name} <${email.to[0]}>`,
-                    ]
-                  : []),
-                chinese ? `收件人：${email.to[0]}` : `To: ${email.to[0]}`,
+                chinese ? `收件人：${recipient}` : `To: ${recipient}`,
                 typeof email.subject === "string"
                   ? chinese
                     ? `主题：${email.subject}`
@@ -212,8 +208,8 @@ export function gmailBatchDefinition(
                   : []),
                 "",
                 String(email.body ?? ""),
-              ].join("\n"),
-            ),
+              ].join("\n");
+            }),
             ...(batch.notSent.length
               ? [
                   `${chinese ? "未发送：" : "Not sent:"}\n${batch.notSent.map((person) => `${person.to}: ${person.reason}`).join("\n")}`,
