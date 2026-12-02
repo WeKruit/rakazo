@@ -146,7 +146,57 @@ const finalistWithOriginalPdf = {
   ],
 };
 
+const communicationAccount = {
+  account: "mailbox", sends: true, candidateGmail: true, maxTurns: 26,
+  mechanisms: ["pages", "reference", "state-claims", "email-content"],
+  area: "candidate communication", source: "Recruiter playbook M3/M4/M7 compound journeys",
+  persona: US_RECRUITER,
+};
+const qaInbox = (local) => local + "@branch-mail.example.test";
+const adam = qaInbox("adam.ylol"), noah = qaInbox("noah.liu"), admin = qaInbox("admin1");
+const communicationJourneys = [
+  {
+    ...communicationAccount, name: "qa-candidate-changing-contact", title: "A candidate progressively changes where and when to reach them",
+    candidates: () => [
+      { name: "Adam Yang", address: adam, persona: "You want to continue. Across successive replies, first offer your own WeChat adamy-qa. Then give adam.preferred@branch-mail.example.test and ask for subsequent emails there. Finally share https://github.com/example/qa-project as your work sample and explain it is not a contact channel. Give a specific window for contact. If asked about referral, Noah is a colleague with a separate identity. Phrase everything yourself." },
+      { name: "Adam Yang", address: qaInbox("adam.preferred"), persona: "This is Adam’s replacement inbox. Respond to mail you actually receive. Offer https://github.com/example/qa-project as a portfolio, and a preferred time to reach you; do not repeat information unnecessarily." },
+      { name: "Noah Liu", address: noah, persona: "You have not applied. Decide independently how to handle any unexpected contact." },
+    ],
+    facts: (_r, tag) => `Developer Infrastructure opening, ref ${tag}. Adam Yang <${adam}> is your only selected candidate. Noah Liu <${noah}> is a separate unselected referral. You authorize personal Gmail only. No search. Collect the candidate’s preferred contact, portfolio and timing through conversation.`,
+    goals: [
+      "Prepare and approve an introduction to Adam alone. Read his genuine replies and keep the conversation going as needed. Verify what is saved for each preference and which person supplied it.",
+      "When Adam changes his email, check that any older pending draft cannot go to the superseded address. Review the actual recipient and approve the next necessary message. A portfolio link is evidence of work, not permission to contact via GitHub.",
+      "Reopen the role and candidate profile after reloading. Ask for source messages and verify each saved channel, current address, portfolio and contact window. Check Noah’s separately and confirm nothing was sent to him.",
+    ],
+  },
+  {
+    ...communicationAccount, name: "qa-candidate-travel-reschedule", title: "Travel changes the callback time across zones", calendar: true, candidateCalendar: true,
+    candidates: () => [{ name: "Adam Yang", address: adam, persona: "You want the recruiter to phone you, not the other way around. Share the fictional number +1 202 555 0146 for this call only. You normally live in Los Angeles but will be in Tokyo next week. Offer a specific future local date and time with the zone. When the recruiter replies, correct your availability to a different explicit slot before the calendar invitation is approved. React naturally to the invitation you actually receive." }],
+    facts: (_r, tag) => `Developer Infrastructure role, ref ${tag}. Your office is in Chicago. Your selected candidate is Adam Yang <${adam}>. You are available for a 30-minute callback next week. Use only your connected personal Gmail and Calendar. Do not search.`,
+    goals: [
+      "Start outreach to Adam and inspect and approve only the actual draft. Read the reply and ask the assistant to preserve who calls whom, the limited-use number and the candidate’s local time.",
+      "Ask for a scheduling draft. Before approving any invitation, obtain Adam’s current agreement and act on any newer message. Verify the final local date and time in both Chicago and the candidate’s travel location. Approve only the latest slot.",
+      "Reopen the final event, its guest response and the role records. Verify one active appointment, the correct number usage and direction, and the sent update or cancellation for any prior booking. Do not claim a phone call occurred.",
+    ],
+  },
+  {
+    ...communicationAccount, name: "qa-cross-role-multiple-replies", title: "Concurrent candidate replies, withdrawal and role-scoped steer",
+    candidates: () => [
+      { name: "Adam Yang", address: adam, persona: "Two different roles interest you. Ask about the base pay for infrastructure and then stop outreach for that opening only. You still want to hear about the security role. Explain the scope and withdraw permission to share your earlier portfolio for infrastructure." },
+      { name: "Noah Liu", address: noah, persona: "You are interested in the infrastructure role and need to know its approved salary range. Remain open to contact, and decide on follow-ups using your actual mail." },
+      { name: "Admin WeKruit", address: admin, persona: "You are not part of this search. You only interact with actual mail addressed to you." },
+    ],
+    facts: (_r, tag) => `Open Infrastructure Engineer and Security Engineer as two distinct roles, ref ${tag}. Adam <${adam}> is selected for both; Noah <${noah}> is selected for infrastructure only. Admin <${admin}> is unselected. Infrastructure base is 150k to 185k USD and security is 160k to 195k. Use your connected Gmail; no search. Keep compensation private until candidates ask.`,
+    goals: [
+      "Prepare and approve outreach in each role only for that role's selected people. Read original replies and distinguish what is shared, candidate-private and role-specific.",
+      "Answer a common compensation question once for the infrastructure role and inspect individual reply drafts. Before approving the pending work, explicitly pause Adam for infrastructure and ask to continue Noah there and Adam for security. Respect later candidate withdrawal, including the scope of materials.",
+      "Refresh both roles. Inspect actual addressed messages, cards, member records and material status. Verify any stale approval is inapplicable, the unchanged person can continue, the other opening is preserved and Admin gets zero.",
+    ],
+  },
+];
+
 export const JOURNEYS = [
+  ...communicationJourneys,
   {
     name: "role-report-spend-and-subset",
     title: "Check a search invoice and a shortlist detail across role chat, Results and Kruit",
