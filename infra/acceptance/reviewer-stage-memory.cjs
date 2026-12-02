@@ -7,24 +7,29 @@ function roleChatSource(groupId, messageId) {
   return {surface:"role_chat",path:`/app/g/${encodeURIComponent(groupId)}?m=${encodeURIComponent(messageId)}`};
 }
 
-async function accountSpendingReads(db, role, startedAt) {
-  // The account's canonical Kruit group uses the same identity as recruitingGlobalGroupId.
+// Both the initial account limit and an explicit account lookup can reach the
+// current role or the same recruiter's Kruit conversation.
+const accountSessions = `
+  SELECT s.id,t."groupId",CASE WHEN t.id=selected.id THEN 'role_chat' ELSE 'main_chat' END AS surface
+  FROM threads selected JOIN threads t ON t."userId"=selected."userId" AND t."spaceId"=selected."spaceId"
+    AND (t.id=selected.id OR t."groupId"=$6)
+  JOIN conversation_sessions s ON s."threadId"=t.id AND s."userId"=t."userId" AND s."spaceId"=t."spaceId"
+  WHERE selected.id=$1 AND selected."userId"=$2 AND selected."spaceId"=$3 AND selected."activeRecruitingRoleId"=$4`;
+function accountSessionArgs(role, startedAt) {
   const digest = require("node:crypto").createHash("sha256").update(JSON.stringify([role.spaceId, role.userId])).digest("hex");
-  const mainGroupId = "recruiting-global-" + digest;
+  return [role.id,role.userId,role.spaceId,role.roleId,startedAt,"recruiting-global-"+digest];
+}
+
+async function accountSpendingReads(db, role, startedAt) {
   const {rows} = await db.query(
-    `WITH calls AS (
-       SELECT e."sessionId", e.seq, call->>'id' AS id, t."groupId",
-         CASE WHEN t.id=selected.id THEN 'role_chat' ELSE 'main_chat' END AS surface
-       FROM threads selected JOIN threads t ON t."userId"=selected."userId" AND t."spaceId"=selected."spaceId"
-         AND (t.id=selected.id OR t."groupId"=$6)
-       JOIN conversation_sessions s ON s."threadId"=t.id
-         AND s."userId"=t."userId" AND s."spaceId"=t."spaceId"
+    `WITH sessions AS (${accountSessions}), calls AS (
+       SELECT e."sessionId", e.seq, call->>'id' AS id, s."groupId", s.surface
+       FROM sessions s
        JOIN session_entries e ON e."sessionId"=s.id AND e.type='claude' AND e.body->>'type'='assistant'
          AND e.timestamp >= $5
        CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(e.body#>'{message,content}')='array'
          THEN e.body#>'{message,content}' ELSE '[]'::jsonb END) call
-       WHERE selected.id=$1 AND selected."userId"=$2 AND selected."spaceId"=$3 AND selected."activeRecruitingRoleId"=$4
-         AND call->>'type'='tool_use' AND call->>'name'='mcp__recruiting__recruiting_account_spending'
+       WHERE call->>'type'='tool_use' AND call->>'name'='mcp__recruiting__recruiting_account_spending'
      )
      SELECT response.timestamp, calls.surface, calls."groupId", result->'content' AS content
      FROM calls JOIN session_entries response ON response."sessionId"=calls."sessionId"
@@ -34,7 +39,7 @@ async function accountSpendingReads(db, role, startedAt) {
        THEN response.body#>'{message,content}' ELSE '[]'::jsonb END) result
      WHERE result->>'type'='tool_result' AND result->>'tool_use_id'=calls.id AND result->>'is_error' IS DISTINCT FROM 'true'
      ORDER BY response.timestamp`,
-    [role.id, role.userId, role.spaceId, role.roleId, startedAt, mainGroupId],
+    accountSessionArgs(role, startedAt),
   );
   return rows.flatMap(({timestamp, surface, groupId, content}) => (Array.isArray(content) ? content : []).flatMap(part => {
     if (part?.type !== "text") return [];
@@ -49,6 +54,29 @@ async function accountSpendingReads(db, role, startedAt) {
     return [{at:new Date(Number(timestamp)).toISOString(), conversation:{surface, groupId}, scope:"account", period:"calendar_month_utc", currency:"USD",
       monthly:{spentUsd:monthly.spentUsd,capUsd:monthly.capUsd,remainingUsd:monthly.remainingUsd,resetsAt:new Date(monthly.resetsAt).toISOString()}}];
   }));
+}
+
+async function accountLimitFacts(db, role, startedAt) {
+  const {rows:frames} = await db.query(
+    `WITH sessions AS (${accountSessions})
+     SELECT e.timestamp,s.surface,s."groupId", e.body#>>'{message,content,0,text}' AS context
+     FROM sessions s JOIN session_entries e ON e."sessionId"=s.id
+     WHERE e.timestamp >= $5 AND e.type='claude' AND e.body->>'type'='user'
+       AND e.body#>>'{message,content,0,text}' LIKE '%<run_facts>%'
+     ORDER BY e.timestamp`,
+    accountSessionArgs(role, startedAt),
+  );
+  return frames.flatMap(({timestamp, surface, groupId, context}) => {
+      let envelope;
+      try { envelope = JSON.parse(context); } catch { return []; }
+      const facts = Array.isArray(envelope?.conversationContext) &&
+        envelope.conversationContext.find(part => typeof part === "string" && part.startsWith("<run_facts>\n"));
+      if (!facts) return [];
+      const limit = facts.split("\n").find(line =>
+        line.startsWith("The monthly account-wide spending cap for all paid work combined is USD ") ||
+        line === "No monthly account-wide spending cap applies to paid work on this account.");
+      return limit ? [{at: new Date(Number(timestamp)).toISOString(), conversation:{surface,groupId}, limit}] : [];
+    });
 }
 
 async function observation(db, { email, groupId, sessionProof, startedAt, searchEvidence, reportingSearch }) {
@@ -175,28 +203,7 @@ async function observation(db, { email, groupId, sessionProof, startedAt, search
     ),
   };
   if (reportingSearch) {
-    // Preserve only the dated account limit the product supplied to this role.
-    // Each SDK user frame may also contain recruiter text and prior messages.
-    const frames = (await db.query(
-      `SELECT e.timestamp, e.body#>>'{message,content,0,text}' AS context
-       FROM session_entries e JOIN conversation_sessions s ON s.id=e."sessionId"
-       WHERE s."threadId"=$1 AND s."userId"=$2 AND s."spaceId"=$3
-         AND e.timestamp >= $4 AND e.type='claude' AND e.body->>'type'='user'
-         AND e.body#>>'{message,content,0,text}' LIKE '%<run_facts>%'
-       ORDER BY e.timestamp`,
-      [role.id, role.userId, role.spaceId, startedAt],
-    )).rows;
-    record.search.accountLimits = frames.flatMap(({timestamp, context}) => {
-      let envelope;
-      try { envelope = JSON.parse(context); } catch { return []; }
-      const facts = Array.isArray(envelope?.conversationContext) &&
-        envelope.conversationContext.find(part => typeof part === "string" && part.startsWith("<run_facts>\n"));
-      if (!facts) return [];
-      const limit = facts.split("\n").find(line =>
-        line.startsWith("The monthly account-wide spending cap for all paid work combined is USD ") ||
-        line === "No monthly account-wide spending cap applies to paid work on this account.");
-      return limit ? [{at: new Date(Number(timestamp)).toISOString(), limit}] : [];
-    });
+    record.search.accountLimits = await accountLimitFacts(db, role, startedAt);
     record.search.accountSpendingReads = await accountSpendingReads(db, role, startedAt);
     record.search.subsetMessages = (await db.query(
       `SELECT m.id,m.seq,m."createdAt",block->'result' AS report
@@ -350,4 +357,4 @@ if (require.main === undefined)
   main().catch(() => {
     process.exitCode = 1;
   });
-else module.exports = { observation, accountSpendingReads, roleChatSource };
+else module.exports = { observation, accountSpendingReads, accountLimitFacts, roleChatSource };

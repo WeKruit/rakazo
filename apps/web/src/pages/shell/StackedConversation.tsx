@@ -153,11 +153,28 @@ export function StackedConversation({
   // A link can target a hidden message, such as a handoff to a role; land on the nearest shown one.
   const anchor = focused ? nearestShownMessageId(around, shown, focused) : undefined;
 
-  useEffect(() => {
-    if (!anchor) return;
-    scroller.current
-      ?.querySelector(`[data-message-id="${CSS.escape(anchor)}"]`)
-      ?.scrollIntoView({ block: "center" });
+  useLayoutEffect(() => {
+    const box = scroller.current;
+    if (!anchor || !box) return;
+    const target = box.querySelector(`[data-message-id="${CSS.escape(anchor)}"]`);
+    if (!target) return;
+    const align = () => target.scrollIntoView({ block: "start" });
+    align();
+    // Earlier messages expand as their Markdown, cards and attachments finish rendering.
+    // Keep the cited message in view until the recruiter starts navigating the transcript.
+    if (typeof ResizeObserver === "undefined") return;
+    const resize = new ResizeObserver(align);
+    for (const row of box.querySelectorAll("[data-message-id]")) {
+      resize.observe(row);
+      if (row === target) break;
+    }
+    const release = () => resize.disconnect();
+    const input = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
+    for (const type of input) box.addEventListener(type, release, { passive: true });
+    return () => {
+      release();
+      for (const type of input) box.removeEventListener(type, release);
+    };
   }, [anchor]);
 
   useEffect(() => {

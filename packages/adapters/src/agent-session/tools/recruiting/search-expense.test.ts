@@ -35,6 +35,7 @@ describe("search expenses in the native tool's visible content", () => {
   it("returns the committed Results ledger after dispatch alongside the original provider result", async () => {
     const output = await view("request");
     const text = output.content.map((block) => block.type === "text" ? block.text : "").join("\n");
+    expect(text).toContain("funds held for outstanding search calls USD 0.025; cumulative spending ceiling for this request: none");
     expect(text).toContain('"reservedUsd":0.025');
     expect(text).toContain('"settledUsd":0');
     expect(text).toContain('"approvedTotalUsd":null');

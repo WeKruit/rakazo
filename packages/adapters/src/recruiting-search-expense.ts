@@ -14,7 +14,8 @@ export async function roleSearchExpense(
     if (expectedRequest !== undefined && budget.requestId !== expectedRequest)
       return "The current request differs from this search receipt. Expenses for that earlier request are unconfirmed.";
     return [
-      "For this request's search expenses use this Results ledger. settledUsd is the confirmed charge, reservedUsd is pending, and approvedTotalUsd is the recruiter's request ceiling (null means no separate ceiling). SDK usage and limits measure the model run.",
+      `Results ledger for this request: confirmed search fees USD ${budget.settledUsd}; funds held for outstanding search calls USD ${budget.reservedUsd}; cumulative spending ceiling for this request: ${budget.approvedTotalUsd === null ? "none" : "USD " + budget.approvedTotalUsd}.`,
+      "A hold covers the pending provider call. Only approvedTotalUsd authorizes a cumulative request ceiling. SDK usage and limits measure the model run.",
       JSON.stringify({ roleId, observedAt: new Date().toISOString(), ...budget }),
     ].join("\n");
   } catch (error) {

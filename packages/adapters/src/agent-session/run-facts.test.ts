@@ -470,6 +470,7 @@ describe("run facts", () => {
     const facts = await loadRunFacts(deps, scope, prompt("a"), new AbortController().signal);
     const text = runFactsText(facts, new Date("2026-11-30T10:22:05Z"));
     expect(text).toContain("3 / 5 verified in Results for this request");
+    expect(text).toContain("recruiting_candidates operation subset and show:true");
     expect(text).toContain("cumulative maximum USD 4 for this request");
     expect(text).toContain("confirmed search fees USD 0.025, reserved USD 1");
     expect(text).toContain("22 min elapsed");

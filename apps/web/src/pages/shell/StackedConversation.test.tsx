@@ -273,6 +273,39 @@ async function typeDraft(value: string) {
   });
 }
 
+it("keeps an original message in view when earlier messages expand, until the reader scrolls", async () => {
+  let layout: (() => void) | undefined;
+  const observed = vi.fn();
+  const disconnect = vi.fn();
+  const previous = globalThis.ResizeObserver;
+  vi.stubGlobal("ResizeObserver", class {
+    constructor(callback: () => void) { layout = callback; }
+    observe = observed;
+    disconnect = disconnect;
+  });
+  const align = vi.fn();
+  Element.prototype.scrollIntoView = align;
+  try {
+    const messages = ["earlier", "original", "later"].map((id, seq) => ({
+      id, seq: seq + 1, role: "user", blocks: [{kind:"text", text:id}],
+    }));
+    api.get.mockResolvedValue(snapshot);
+    api.messages.mockResolvedValue({ messages });
+    await mountFocused("original");
+    await vi.waitFor(() => expect(observed).toHaveBeenCalledWith(host!.querySelector('[data-message-id="original"]')));
+    expect(observed).toHaveBeenCalledWith(host!.querySelector('[data-message-id="earlier"]'));
+    expect(observed).not.toHaveBeenCalledWith(host!.querySelector('[data-message-id="later"]'));
+    align.mockClear();
+    layout!();
+    expect(align.mock.instances[0]).toBe(host!.querySelector('[data-message-id="original"]'));
+    expect(align).toHaveBeenCalledWith({block:"start"});
+    host!.querySelector('[data-message-id="earlier"]')!.dispatchEvent(new Event("wheel", {bubbles:true}));
+    expect(disconnect).toHaveBeenCalled();
+  } finally {
+    vi.stubGlobal("ResizeObserver", previous);
+  }
+});
+
 it("returns a focused approval to live updates after an answer", async () => {
   Element.prototype.scrollIntoView = vi.fn();
   api.get.mockResolvedValue(snapshot);

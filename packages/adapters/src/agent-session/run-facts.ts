@@ -231,6 +231,8 @@ export function runFactsText(facts: RunFacts, now = new Date()): string {
   if (facts.roles !== undefined) {
     if (facts.roles.length) {
       lines.push("Roles, from their records:", ...facts.roles.map((role) => roleText(role, now)));
+      if (facts.kinds.includes("person") && facts.roles.some((role) => verifiedRequestCount(role.progress) > 0))
+        lines.push("For a requested saved breakdown of this slate, publish the reviewed members and remainder together in the role chat with recruiting_candidates operation subset and show:true. Its returned source links to the saved role-chat card.");
       if (
         facts.accountMonthlyCapUsd !== undefined &&
         facts.roles.some((role) => role.progress.searchBudget)

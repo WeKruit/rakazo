@@ -2,7 +2,7 @@ const assert = require("node:assert/strict");
 const { createRequire } = require("node:module");
 const { resolve } = require("node:path");
 const test = require("node:test");
-const { accountSpendingReads, roleChatSource } = require("./reviewer-stage-memory.cjs");
+const { accountSpendingReads, accountLimitFacts, roleChatSource } = require("./reviewer-stage-memory.cjs");
 
 const role = { id: "thread", roleId: "role", userId: "user", spaceId: "space" };
 const timestamp = Date.parse("2026-12-02T05:31:14.016Z");
@@ -61,6 +61,14 @@ test("only a matched SDK result in the selected role or its own Kruit main conve
       {at:new Date(timestamp).toISOString(), conversation, ...envelope},
       {at:new Date(timestamp+2).toISOString(), conversation:{surface:"main_chat",groupId:mainGroupId}, ...envelope},
     ]);
+    const limit = "The monthly account-wide spending cap for all paid work combined is USD 200.";
+    const injected = {type:"text", text:JSON.stringify({conversationContext:["<run_facts>\n"+limit+"\n</run_facts>"]})};
+    await entry("main-session", 3, timestamp + 4, "user", [injected]);
+    await entry("unrelated", 4, timestamp + 5, "user", [injected]);
+    await entry("foreign", 4, timestamp + 6, "user", [injected]);
+    assert.deepEqual(await accountLimitFacts(db, role, timestamp), [{
+      at:new Date(timestamp+4).toISOString(), conversation:{surface:"main_chat",groupId:mainGroupId}, limit,
+    }]);
     for (const wrong of [{userId:"other-user"}, {spaceId:"elsewhere"}, {roleId:"another-role"}])
       assert.deepEqual(await accountSpendingReads(db, {...role,...wrong}, timestamp), []);
   } finally {
