@@ -5953,3 +5953,7 @@ msgstr "Не определено"
 #: src/pages/recruiting/CandidateSubsetReport.tsx
 msgid "Open role results"
 msgstr "Открыть результаты по вакансии"
+
+#: src/pages/ShellMessage.tsx
+msgid "Forwarded from Kruit"
+msgstr "Переслано из Kruit"

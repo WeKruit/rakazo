@@ -5953,3 +5953,7 @@ msgstr "待确认"
 #: src/pages/recruiting/CandidateSubsetReport.tsx
 msgid "Open role results"
 msgstr "打开岗位结果"
+
+#: src/pages/ShellMessage.tsx
+msgid "Forwarded from Kruit"
+msgstr "转发自 Kruit"

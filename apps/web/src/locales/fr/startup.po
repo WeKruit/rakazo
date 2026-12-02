@@ -5953,3 +5953,7 @@ msgstr "À déterminer"
 #: src/pages/recruiting/CandidateSubsetReport.tsx
 msgid "Open role results"
 msgstr "Ouvrir les résultats du poste"
+
+#: src/pages/ShellMessage.tsx
+msgid "Forwarded from Kruit"
+msgstr "Transféré depuis Kruit"

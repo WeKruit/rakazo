@@ -5953,3 +5953,7 @@ msgstr "Sin resolver"
 #: src/pages/recruiting/CandidateSubsetReport.tsx
 msgid "Open role results"
 msgstr "Abrir resultados del puesto"
+
+#: src/pages/ShellMessage.tsx
+msgid "Forwarded from Kruit"
+msgstr "Reenviado desde Kruit"

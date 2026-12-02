@@ -5953,3 +5953,7 @@ msgstr "Pendentes"
 #: src/pages/recruiting/CandidateSubsetReport.tsx
 msgid "Open role results"
 msgstr "Abrir resultados da vaga"
+
+#: src/pages/ShellMessage.tsx
+msgid "Forwarded from Kruit"
+msgstr "Encaminhado do Kruit"

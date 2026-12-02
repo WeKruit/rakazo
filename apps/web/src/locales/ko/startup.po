@@ -5953,3 +5953,7 @@ msgstr "미확인"
 #: src/pages/recruiting/CandidateSubsetReport.tsx
 msgid "Open role results"
 msgstr "채용 결과 열기"
+
+#: src/pages/ShellMessage.tsx
+msgid "Forwarded from Kruit"
+msgstr "Kruit에서 전달됨"

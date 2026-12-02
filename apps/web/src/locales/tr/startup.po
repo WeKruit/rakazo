@@ -5953,3 +5953,7 @@ msgstr "Belirsiz"
 #: src/pages/recruiting/CandidateSubsetReport.tsx
 msgid "Open role results"
 msgstr "Pozisyon sonuçlarını aç"
+
+#: src/pages/ShellMessage.tsx
+msgid "Forwarded from Kruit"
+msgstr "Kruit’ten iletildi"

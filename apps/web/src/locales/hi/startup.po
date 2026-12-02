@@ -5953,3 +5953,7 @@ msgstr "अनिर्णीत"
 #: src/pages/recruiting/CandidateSubsetReport.tsx
 msgid "Open role results"
 msgstr "पद के परिणाम खोलें"
+
+#: src/pages/ShellMessage.tsx
+msgid "Forwarded from Kruit"
+msgstr "Kruit से फ़ॉरवर्ड किया गया"
