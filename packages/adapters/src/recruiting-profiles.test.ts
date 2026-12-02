@@ -6,7 +6,10 @@ const db = vi.hoisted(() => ({
   listRunToolResults: vi.fn(),
   saveRecruitingSavedProfile: vi.fn(),
 }));
-vi.mock("@rakazo/db", () => db);
+vi.mock("@rakazo/db", async (original) => ({
+  ...db,
+  mergeRecruitingProfileFacts: (await original<typeof import("@rakazo/db")>()).mergeRecruitingProfileFacts,
+}));
 
 import {
   executeRecruitingProfilesTool,
@@ -921,8 +924,11 @@ describe("keepSearchHistory", () => {
         createdAt,
       },
     ]);
-    expect(result.filled).toEqual(new Set(["linkedin:/in/joe-example"]));
-    expect(db.saveRecruitingSavedProfile).toHaveBeenCalledTimes(1);
+    expect(result.filled).toEqual(new Set(["linkedin:/in/joe-example", "linkedin:/in/kim"]));
+    expect(db.saveRecruitingSavedProfile).toHaveBeenCalledTimes(2);
+    expect(db.saveRecruitingSavedProfile.mock.calls[1]![3].profile.education).toMatchObject([
+      { school_name: "Old U" }, { school_name: "New U", degree: "MBA" },
+    ]);
     expect(db.saveRecruitingSavedProfile.mock.calls[0]![3]).toMatchObject({
       personKey: "linkedin:/in/joe-example",
       provider: "people_search",

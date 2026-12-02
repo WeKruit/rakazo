@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import type { ArtifactStore } from "@rakazo/adapter-kit";
 import type {
   Actor,
@@ -20,6 +21,7 @@ import {
   listRecruitingRolePoolRuns,
   listRecruitingSavedProfiles,
   listRunToolResults,
+  mergeRecruitingProfileFacts,
   outstandingDiscoveryPlaces,
   roleRequestFacts,
   saveRecruitingSavedProfile,
@@ -180,7 +182,7 @@ function coresignalProfile(record: Record_): Facts | null {
       description: first(job, ["description"]),
     };
   });
-  const education = schools.slice(0, 40).map(
+  const education = schools.map(
     (school): RecruitingProfileEducation => ({
       school_name: first(school, ["institution_name", "school_name", "title"]),
       degree: first(school, ["degree"]),
@@ -1263,6 +1265,12 @@ export async function projectRecruitingCandidateProfiles(
     throw new Error("A candidate language check is awaiting its provider response.");
 }
 
+function profileChanged(before: RecruitingSavedProfile | undefined, after: Facts) {
+  return !before || (Object.keys(after) as (keyof Facts)[]).some((field) =>
+    !isDeepStrictEqual(after[field] ?? null, before[field] ?? null),
+  );
+}
+
 /**
  * Keep the history a people search returned on each person's saved profile, at no lookup cost:
  * the Results table reads education and work history from there whichever result is newest (a
@@ -1292,22 +1300,8 @@ export async function keepSearchHistory(
   let photos = 0;
   for (const { key, facts, effectId, createdAt } of keyed) {
     const before = current.get(key);
-    if (complete(before) && (before?.profileImageUrl || !facts.profileImageUrl)) continue;
-    const merged = before
-      ? {
-          headline: before.headline,
-          profileImageUrl: before.profileImageUrl ?? facts.profileImageUrl,
-          experience: before.experience.length ? before.experience : facts.experience,
-          education: before.education.length ? before.education : facts.education,
-        }
-      : facts;
-    if (
-      before &&
-      merged.experience === before.experience &&
-      merged.education === before.education &&
-      merged.profileImageUrl === before.profileImageUrl
-    )
-      continue;
+    const merged = mergeRecruitingProfileFacts(before, facts);
+    if (!profileChanged(before, merged)) continue;
     try {
       const profile = await saveRecruitingSavedProfile(prisma, actor, runId, {
         personKey: key,
@@ -1362,11 +1356,6 @@ export async function fillRecruitingRoleProfiles(
     ]),
   ) as Record<(typeof fieldNames)[number], number>;
   let sourceCalls = 0;
-  const name = (value: string | null) => value?.trim().replace(/\s+/g, " ").toLowerCase();
-  const unique = (values: (string | null)[]) => {
-    const known = [...new Set(values.filter((value): value is string => Boolean(value)))];
-    return known.length === 1 ? known[0]! : null;
-  };
   for (const runId of runIds) {
     const count = await prisma.externalEffect.count({
       where: {
@@ -1398,63 +1387,10 @@ export async function fillRecruitingRoleProfiles(
           };
           if (photo.profile_image_url && !options.dryRun)
             await inlineProfilePhotos([photo], fetchPhoto);
-          const merged: Facts = {
-            headline: before?.headline ?? facts.headline,
-            profileImageUrl: before?.profileImageUrl ?? photo.profile_image_url ?? null,
-            experience: before?.experience.length
-              ? before.experience.map((job) => {
-                  const matches = facts.experience.filter(
-                    (item) =>
-                      job.company_name &&
-                      name(item.company_name) === name(job.company_name) &&
-                      !(
-                        job.company_url &&
-                        item.company_url &&
-                        job.company_url !== item.company_url
-                      ),
-                  );
-                  return {
-                    ...job,
-                    company_logo_url:
-                      job.company_logo_url ?? unique(matches.map((item) => item.company_logo_url)),
-                    company_url: job.company_url ?? unique(matches.map((item) => item.company_url)),
-                    company_linkedin_url:
-                      job.company_linkedin_url ??
-                      unique(matches.map((item) => item.company_linkedin_url)),
-                  };
-                })
-              : facts.experience,
-            education: before?.education.length
-              ? before.education.map((school) => {
-                  const matches = facts.education.filter(
-                    (item) =>
-                      school.school_name &&
-                      name(item.school_name) === name(school.school_name) &&
-                      !(
-                        school.school_url &&
-                        item.school_url &&
-                        school.school_url !== item.school_url
-                      ),
-                  );
-                  return {
-                    ...school,
-                    school_logo_url:
-                      school.school_logo_url ?? unique(matches.map((item) => item.school_logo_url)),
-                    school_url: school.school_url ?? unique(matches.map((item) => item.school_url)),
-                  };
-                })
-              : facts.education,
-          };
-          if (
-            before &&
-            JSON.stringify({
-              headline: before.headline,
-              profileImageUrl: before.profileImageUrl,
-              experience: before.experience,
-              education: before.education,
-            }) === JSON.stringify(merged)
-          )
-            continue;
+          const merged = mergeRecruitingProfileFacts(before, {
+            ...facts, profileImageUrl: photo.profile_image_url ?? null,
+          });
+          if (!profileChanged(before, merged)) continue;
           const profile = options.dryRun
             ? {
                 ...merged,
