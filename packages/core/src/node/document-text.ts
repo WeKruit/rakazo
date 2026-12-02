@@ -164,18 +164,11 @@ async function extractArchive(bytes: Uint8Array): Promise<string> {
   return result;
 }
 
-const ENTITIES: Record<string, string> = {
-  amp: "&",
-  lt: "<",
-  gt: ">",
-  quot: '"',
-  apos: "'",
-};
+const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
 
 function docxXmlText(xml: string): string {
   const out: string[] = [];
-  const token =
-    /<w:t(?:\s[^>]*)?>([^<]*)<\/w:t>|<w:(tab|br|cr)\b[^>]*\/>|<\/w:(p|tc|tr)>/g;
+  const token = /<w:t(?:\s[^>]*)?>([^<]*)<\/w:t>|<w:(tab|br|cr)\b[^>]*\/>|<\/w:(p|tc|tr)>/g;
   for (const match of xml.matchAll(token)) {
     if (match[1] !== undefined) out.push(decodeXml(match[1]));
     else if (match[2] === "tab" || match[3] === "tc") out.push("\t");
@@ -189,17 +182,10 @@ function docxXmlText(xml: string): string {
 }
 
 function decodeXml(text: string): string {
-  return text.replace(
-    /&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos);/gi,
-    (whole, code: string) => {
-      if (code[0] !== "#") return ENTITIES[code.toLowerCase()] ?? whole;
-      const point =
-        code[1] === "x" || code[1] === "X"
-          ? parseInt(code.slice(2), 16)
-          : Number(code.slice(1));
-      return Number.isFinite(point) && point <= 0x10ffff
-        ? String.fromCodePoint(point)
-        : whole;
-    },
-  );
+  return text.replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos);/gi, (whole, code: string) => {
+    if (code[0] !== "#") return ENTITIES[code.toLowerCase()] ?? whole;
+    const point =
+      code[1] === "x" || code[1] === "X" ? parseInt(code.slice(2), 16) : Number(code.slice(1));
+    return Number.isFinite(point) && point <= 0x10ffff ? String.fromCodePoint(point) : whole;
+  });
 }
