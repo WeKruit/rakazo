@@ -1,5 +1,7 @@
 # Lessons
 
+- Test document intake with the role identity only in the attachment. Providing the title in chat can hide a reviewer that never received the document.
+
 - Verify the native message receipt when a router opens a staffed role. The new role, its saved brief, and a ready SDK peer all precede delivery of the recruiting assignment.
 - Give a simulated recruiter separate labeled fields for independently answerable decisions. Preserve an unanswered field and never manufacture an answer for another candidate.
 
