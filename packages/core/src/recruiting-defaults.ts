@@ -56,7 +56,7 @@ export type RecruitingAgentScope = {
   tools: readonly string[];
   skills: readonly string[];
   userSkills?: false;
-  /** Across roles, the only connector tools offered are reads of the recruiter's own correspondence. */
+  /** Account correspondence includes scoped mail reads and the recruiter's personal Gmail approval operation. */
   connectorTools?: "correspondence";
 };
 
@@ -313,13 +313,9 @@ export function recruitingBotKey(bot: {
   )?.key;
 }
 
-/**
- * The recruiter's own conversation across roles: Kruit only reads and hands every ask to the role
- * that owns it (the maintainer's rule, 11-27, re-confirmed 11-28), so its tools are reads, the
- * hand-off to a role and its replies, the memory tool for what holds for every role (account memory:
- * no role owns a standing preference), and ask_user for "which role?" (Claude Code's
- * AskUserQuestion; without it the main chat opened a role named after the ask), and no skill, maintained or the user's own, is listed
- * there (each is a role's own work). The same Main bot runs it with its own instruction file and this list.
+/** Kruit reads across roles, manages account preferences and routes role-owned work.
+ * Personal correspondence uses the connected mailbox's approval flow. Recruiting
+ * skills belong to the role and its specialists. Kruit has its own system instructions.
  */
 const RECRUITING_ACCOUNT_WIDE_AGENT: RecruitingAgentScope = {
   tools: [
