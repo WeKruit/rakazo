@@ -22,6 +22,7 @@ import {
   prepareNativeRecruitingCandidateDecision,
   setRecruitingCandidateShortlist,
   readRoleActivity,
+  readRoleMailWork,
   readRoleMailContactAliases,
   recruitingGlobalGroupId,
   releaseSessionLease,
@@ -185,6 +186,34 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
     await prisma.user.deleteMany({ where: { id } });
     await prisma.$disconnect();
     await pool.end();
+  });
+  it("shows the selected draft and each actual approval recipient only inside their role", async () => {
+    const run = await prisma.run.create({data:{...scope,threadId:platform,botId:bot,trigger:"user",status:"completed"}});
+    await prisma.message.create({data:{threadId:platform,seq:1000,role:"user",blocks:[{
+      kind:"text",text:"Draft an introduction",recruitingContext:{contact:{name:"Test Person",reference:"person1",intent:"email_draft"}}
+    }]}});
+    const address="selected@example.test";
+    await prisma.mcpServer.create({data:{...scope,name:"Gmail",slug:"my-mail",endpoint:GMAIL_MCP_ENDPOINT,transport:"streamable_http"}});
+    const request={emails:[{to:[address],subject:"Introduction"}],candidateBindings:{[address]:{candidateKey:"person1"}}};
+    const effect=await prisma.externalEffect.create({data:{spaceId:id,runId:run.id,kind:"mcp__my-mail__send_message",idempotencyKey:randomUUID(),status:"intended",request,result:{gmailSend:true}}});
+    const read=()=>readRoleMailWork(prisma,actor,platform,platform);
+    expect(await read()).toMatchObject([{recipient:"Test Person",state:"requested"}]);
+    await prisma.message.create({data:{threadId:platform,runId:run.id,botId:bot,seq:1001,role:"bot",blocks:[{kind:"ask",status:"pending",approvalEffectId:effect.id}]}});
+    expect(await read()).toMatchObject([{recipient:address,state:"approval"}]);
+    expect(await readRoleMailWork(prisma,actor,analytics,analytics)).toEqual([]);
+    await prisma.externalEffect.update({where:{id:effect.id},data:{status:"completed",result:{emails:[{to:address,status:"sent",result:{structuredContent:{to:address,sent:true,messageId:"abc"}}}]}}});
+    expect(await read()).toMatchObject([{recipient:address,state:"sent"}]);
+    const campaignId=randomUUID(), other="other@example.test";
+    await createRoleCampaign(prisma,{...scope,roleId:platform,key:randomUUID(),mcpServerId:source,link:"own"},{campaignId});
+    const activation=await prisma.externalEffect.create({data:{spaceId:id,runId:run.id,idempotencyKey:randomUUID(),kind:"instantly__instantly__activate_campaign",status:"completed",
+      request:{recipients:[other]},result:{structuredContent:{source:"local_native_instantly_rest",result:{
+        campaignId,recipients:[other],activated:true,emailed:[],emailedAt:{},notEmailedYet:[other]}}}}});
+    await prisma.message.create({data:{threadId:platform,runId:run.id,botId:bot,seq:1002,role:"bot",blocks:[{kind:"ask",status:"answered",answer:"allow",approvalEffectId:activation.id}]}});
+    expect((await read()).find(row=>row.recipient===other)?.state).toBe("queued");
+    await prisma.externalEffect.create({data:{spaceId:id,runId:run.id,idempotencyKey:randomUUID(),kind:"instantly__instantly__get_campaign",status:"completed",
+      request:[null,null,{route:{resourceId:source}}],result:{structuredContent:{source:"local_native_instantly_rest",result:{
+        id:campaignId,emailed:[other],emailedAt:{[other]:new Date(activation.createdAt.getTime()+1000).toISOString()}}}}}});
+    expect((await read()).find(row=>row.recipient===other)?.state).toBe("sent");
   });
   it("delivers a new subject in full to the one role and replays the same notification once across workers", async () => {
     await projectRecruitingInboxMessages(prisma, actor, {

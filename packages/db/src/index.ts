@@ -11,6 +11,7 @@ export * from "./board-live.js";
 export * from "./bootstrap-user.js";
 export * from "./cancel-runs.js";
 export * from "./candidate-mail-approval.js";
+export { readRoleMailWork } from "./role-mail-work.js";
 export * from "./candidate-mail-choice.js";
 export * from "./canvases.js";
 export * from "./client.js";

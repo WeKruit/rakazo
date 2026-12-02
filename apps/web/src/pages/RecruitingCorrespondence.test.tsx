@@ -117,6 +117,15 @@ async function mount(props: Partial<ComponentProps<typeof RecruitingCorresponden
   return { container, click, conversation, connections, render };
 }
 
+it("shows outbound work before the first sent email appears", async () => {
+  readCorrespondence.mockResolvedValue({roleId:"role-1",status:"empty",checkedAt:null,connections:[],emails:[],events:[],partial:false,
+    outboundWork:[{id:"1",recipient:"a@example.test",subject:"Intro",state:"approval",at:"2026-12-02T12:00:00Z"}]});
+  const view=await mount({view:"inbox",threadId:"role-thread"});
+  const list=view.container.querySelector('[aria-label="Outgoing emails"]');
+  expect(list?.textContent).toContain("a@example.test");
+  expect(list?.textContent).toContain("Awaiting your approval");
+});
+
 it("shows saved Outreach files by actual owner, deduplicates native attachments and preserves artifact scope", async () => {
   const draft = file("real-saved-draft", "Candidate correspondence.md");
   const second = file("another-saved-draft", "Follow-ups.md");

@@ -1234,6 +1234,8 @@ export async function getRecruitingCorrespondence(
       ),
     };
     timer?.mark("mailConnectionsMs");
+    if (view === "inbox" && workspace && !page.savedReceipts && !page.message && !page.cursor && !page.contactEmail)
+      output.outboundWork = await recruiting.readRoleMailWork(prisma, actor, workspace.role.id, target.threadId);
     if (page.contactEmail) {
       if (view !== "inbox" || !workspace || !crmReads) throw new ORPCError("BAD_REQUEST");
       await refreshRecruitingCorrespondence(

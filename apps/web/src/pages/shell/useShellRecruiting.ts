@@ -759,6 +759,7 @@ export function useShellRecruiting({
         recruitingContext: recruitingChatContext(candidate.roleTitle, {
           name: candidate.name || candidate.linkedinUrl || candidate.candidateKey,
           reference: candidate.candidateKey,
+          ...(candidate.intent === "email_draft" ? { intent: candidate.intent } : {}),
         }),
         text,
         clientNonce,

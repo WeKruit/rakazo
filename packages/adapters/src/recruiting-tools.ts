@@ -830,11 +830,11 @@ export function matchRecruitingContacts(nameOrEmail: string, crmRows: CrmRow[], 
   const email = nameOrEmail.includes("@") ? fold(nameOrEmail) : null;
   const matches: ResolvedRecruitingContact[] = [];
   const sourceMatches = (row: PoolRow) =>
-    email
+    row.candidateKey === nameOrEmail || `sourced:${row.candidateKey}` === nameOrEmail || (email
       ? [row.email, row.lookupEmail, row.campaignEmail, row.confirmedAddress].some(
           (address) => fold(address ?? "") === email,
         )
-      : personNameMatches(row.name, nameOrEmail);
+      : personNameMatches(row.name, nameOrEmail));
   const candidateKeys = matchRoleCandidateIdentities(
     pool.map((row) => ({ ...row, key: row.candidateKey })),
     crmRows.map((row) => ({

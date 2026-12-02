@@ -380,6 +380,23 @@ export function CorrespondenceEmails({
   );
 }
 
+export function OutboundWork({ rows, groupId }: { rows: NonNullable<SavedCorrespondence["outboundWork"]>; groupId?: string }) {
+  const { t } = useLingui();
+  const labels = { requested: t`Draft requested`, approval: t`Awaiting your approval`,
+    approved: t`Approved · awaiting send confirmation`, queued: t`Queued to send`, sent: t`Sent`, closed: t`Closed without sending`,
+    not_sent: t`Not sent`, unconfirmed: t`Send unconfirmed` };
+  if (!rows.length) return null;
+  return <section aria-label={t`Outgoing emails`} className="mb-5">
+    <h2 className="mb-2 font-semibold">{t`Outgoing emails`}</h2>
+    <ul className="divide-y rounded-xl border border-border">{rows.map(row =>
+      <li key={row.id} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 px-4 py-3 text-sm">
+        <span className="min-w-0 break-words"><strong>{row.recipient}</strong>{row.subject ? <span className="block break-words text-muted-foreground">{row.subject}</span> : null}</span>
+        <span className="flex items-center gap-2">{labels[row.state]}{row.state === "approval" && row.messageId && groupId ?
+          <a className="underline" href={`/app/g/${encodeURIComponent(groupId)}?view=conversation&m=${encodeURIComponent(row.messageId)}`}>{t`Review`}</a> : null}</span>
+      </li>)}</ul>
+  </section>;
+}
+
 function SavedCorrespondenceView({
   view,
   artifactTarget,
@@ -727,6 +744,7 @@ function SavedCorrespondenceView({
           </time>
         ) : null}
       </div>
+      {!interview && data?.outboundWork ? <OutboundWork rows={data.outboundWork} groupId={"groupId" in artifactTarget ? artifactTarget.groupId : undefined} /> : null}
       {data ? (
         <ul className="mb-5 flex flex-wrap gap-2 text-sm" aria-label={t`Service connections`}>
           {data.connections

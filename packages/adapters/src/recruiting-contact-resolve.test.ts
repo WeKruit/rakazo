@@ -154,6 +154,13 @@ describe("resolveRecruitingContact", () => {
     });
   });
 
+  it("resolves the candidate reference from a selected row even when the display name differs", async () => {
+    const f = fixture([], [{name: "First.Last", email: "first.last@example.test", linkedinUrl: null}]);
+    expect(await f.resolve("sourced:key-0")).toMatchObject({
+      status: "resolved", matches: [{candidateKey: "key-0", email: "first.last@example.test"}],
+    });
+  });
+
   it("reads cold CRM UUIDs once and saves only verified members of the current role", async () => {
     const first = crmRow("4", "First", "first@example.test");
     const other = crmRow("5", "Second", "second@example.test");

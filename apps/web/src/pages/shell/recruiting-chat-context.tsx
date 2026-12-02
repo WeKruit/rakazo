@@ -2,7 +2,7 @@ import type { RecruitingChatContext, RecruitingCorrespondenceReference } from "@
 import { createContext, useContext } from "react";
 
 /** A person selected in the workbench: display name plus an optional record reference. */
-export type RecruitingChatContact = { name: string; reference?: string };
+export type RecruitingChatContact = { name: string; reference?: string; intent?: "email_draft" };
 
 /**
  * Lets workbench views tell the role chat what the recruiter is looking at. The next message
@@ -52,6 +52,6 @@ export function recruitingChatContext(
   return {
     ...(schedulingPlanId ? { schedulingPlanId } : {}),
     ...(role ? { roleTitle: role } : {}),
-    ...(name ? { contact: { name, ...(reference ? { reference } : {}) } } : {}),
+    ...(name ? { contact: { name, ...(reference ? { reference } : {}), ...(contact?.intent ? { intent: contact.intent } : {}) } } : {}),
   };
 }
