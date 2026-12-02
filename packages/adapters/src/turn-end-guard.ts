@@ -331,7 +331,7 @@ export async function recruitingRoundDelivery(
     "LinkedIn",
     "Résumé",
     "Grade",
-    "Exa score",
+    "Match score",
     "Selection reason",
     "Evidence and sources",
     "Qualification",
@@ -355,7 +355,7 @@ export async function recruitingRoundDelivery(
       ...findings.map((f) =>
         [
           f.statement,
-          f.providerStatus && `Exa judgment: ${f.providerStatus}`,
+          f.providerStatus && `Search finding: ${f.providerStatus}`,
           `Evidence check: ${f.status}`,
           f.evidence,
           ...(f.sources?.map(
@@ -381,7 +381,7 @@ export async function recruitingRoundDelivery(
           ? "https://www.linkedin.com" + key.slice(9)
           : "Not on file"),
       person.resumeUrl || "Not on file",
-      person.grade ?? "No Exa grade",
+      person.grade ?? "No search grade recorded",
       person.score?.toString(),
       person.reason,
       sources.join("\n"),

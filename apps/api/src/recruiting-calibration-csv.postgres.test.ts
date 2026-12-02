@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { MessageBlock } from "@rakazo/contracts";
-import { parseCsv } from "@rakazo/core";
+import { exaAssessments, parseCsv } from "@rakazo/core";
 import {
   approveRecruitingCalibrationRound,
   createDb,
@@ -156,6 +156,54 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !process.env.DATABASE_URL)(
           endpoint: "https://mcp.exa.ai/mcp?tools=web_search_exa,web_search_advanced_exa",
         },
       });
+      const people = Array.from({ length: 11 }, (_, i) => ({
+        name: "Person " + i + ', "A"',
+        key: "linkedin:/in/person-" + i,
+        profile: "https://www.linkedin.com/in/person-" + i,
+        source: "https://profiles.example.test/" + i,
+        cv: i === 2 ? "https://cv.example.test/a.pdf" : null,
+        reason: "Led design research " + i,
+        title: "Current title " + i,
+      }));
+      const binding = {
+        roleId: role.id,
+        requirementsRevision: 1,
+        requestId: null,
+        creationKey: "test",
+        runId: "agent_run_csv",
+        createdAt: new Date().toISOString(),
+        candidateKeys: [],
+        hardCriteria: [
+          {
+            id: "portfolio",
+            statement,
+            verificationMethod: "profile" as const,
+          },
+        ],
+      };
+      const searchResult = {
+        id: binding.runId,
+        status: "completed",
+        output: {
+          structured: {
+            people: people.map((p, i) => ({
+              name: p.name,
+              linkedin_url: p.profile,
+              hard_criteria: [
+                {
+                  id: "portfolio",
+                  evidence: `Evidence for person ${i}`,
+                  status: "confirmed",
+                },
+              ],
+            })),
+          },
+          grounding: people.map((p, i) => ({
+            field: `structured.people[${i}]${i === 0 ? "" : i === 9 ? ".name" : ".hard_criteria[0]"}`,
+            citations: [{ url: p.source }],
+          })),
+        },
+      };
       const provider = await prisma.externalEffect.create({
         data: {
           spaceId: id,
@@ -177,19 +225,12 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !process.env.DATABASE_URL)(
             },
           ],
           result: {
-            recruitingSearchBinding: { roleId: role.id, candidateKeys: [], runId: "agent_run_csv" },
+            recruitingSearchBinding: binding,
+            content: [{ type: "text", text: JSON.stringify(searchResult) }],
           },
         },
       });
-      const people = Array.from({ length: 11 }, (_, i) => ({
-        name: "Person " + i + ', "A"',
-        key: "linkedin:/in/person-" + i,
-        profile: "https://www.linkedin.com/in/person-" + i,
-        source: "https://profiles.example.test/" + i,
-        cv: i === 2 ? "https://cv.example.test/a.pdf" : null,
-        reason: "Led design research " + i,
-        title: "Current title " + i,
-      }));
+      const assessments = exaAssessments(searchResult, binding, provider.id);
       for (const [i, p] of people.entries()) {
         await prisma.recruitingCandidate.create({
           data: { roleId: role.id, candidateKey: p.key, grade: "A" },
@@ -212,30 +253,13 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !process.env.DATABASE_URL)(
             issues: [],
           },
         });
-        await saveExaAssessment(prisma, role.id, p.key, 1, {
-          runId: "exa-" + i,
-          sourceEffectId: page.id,
-          creationKey: "test",
-          createdAt: new Date().toISOString(),
-          requestId: null,
-          sourceUrls: [p.source],
-          hardCriteria: [
-            {
-              id: "portfolio",
-              statement,
-              status: i === 9 ? "insufficient" : "confirmed",
-              ...(i === 9
-                ? {
-                    providerStatus: "confirmed" as const,
-                    verificationIssue: "unattributed_source" as const,
-                  }
-                : {}),
-              evidence: "Evidence for person " + i,
-              sourceUrls: i === 9 ? [] : [p.source],
-              sources: i === 9 ? [] : [{ url: p.source, scope: i === 0 ? "person" : "finding" }],
-            },
-          ],
-        });
+        await saveExaAssessment(
+          prisma,
+          role.id,
+          p.key,
+          1,
+          assessments.get(p.key)!,
+        );
       }
       // A subsequent search may revisit an already-saved person without repeating their profile.
       const later = await prisma.externalEffect.create({
@@ -341,6 +365,7 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !process.env.DATABASE_URL)(
       expect(downloadedBytes).toEqual(Buffer.from(bytes));
       const csv = parseCsv(downloadedBytes.toString("utf8"));
       expect(csv.rowCount).toBe(10);
+      expect(downloadedBytes.toString("utf8")).not.toMatch(/\bExa\b/i);
       const recorded = await prisma.recruitingCalibrationRound.findFirstOrThrow({
         where: { roleId: role.id },
       });
@@ -366,7 +391,7 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !process.env.DATABASE_URL)(
           Round: "1",
           Name: p.name,
           Grade: "Strong",
-          "Exa score": "90",
+          "Match score": "90",
           "Current title": p.title,
           LinkedIn: p.profile,
           Résumé: p.cv ?? "Not on file",
@@ -380,12 +405,12 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !process.env.DATABASE_URL)(
         );
         if (r.Qualification === "pending") {
           expect(r["Evidence and sources"]).toContain(
-            "Exa judgment: confirmed | Evidence check: insufficient",
+            "Search finding: confirmed | Evidence check: insufficient",
           );
           expect(r["Outstanding requirements"]).toContain("No source is linked to that finding.");
         } else {
           expect(r["Evidence and sources"]).toContain("Evidence check: confirmed");
-          expect(r["Evidence and sources"]).not.toContain("Exa judgment");
+          expect(r["Evidence and sources"]).toContain("Search finding: confirmed");
         }
         if (p.cv) expect(r.Company).toBe("'=formula");
       }
