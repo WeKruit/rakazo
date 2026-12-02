@@ -125,7 +125,7 @@ async function fixture(
     started: vi.fn(),
     pauseApproval: vi.fn(async () => {}),
     roleQuestion: vi.fn(async (): Promise<string | undefined> => undefined),
-    roleOpeningSource: vi.fn(async (): Promise<{ messageId: string; originalRequestId?: string } | null> => null),
+    roleOpeningSource: vi.fn(async (): Promise<{ messageId: string; originalRequestId?: string } | { denied: "clarification" | "unavailable" }> => ({ denied: "clarification" })),
     ended: vi.fn(),
     showRole: vi.fn(),
     runApproved,
@@ -313,7 +313,13 @@ describe("product tools on the Claude SDK", () => {
     try {
       const args = { title: "Seattle" };
       const input = { tool_name: "mcp__recruiting__new_role", tool_input: args };
-      expect(await f.before("email-only", input)).toMatchObject({ permissionDecision: "deny" });
+      expect(await f.before("email-only", input)).toMatchObject({
+        permissionDecision: "deny", permissionDecisionReason: expect.stringContaining("specific unresolved choice"),
+      });
+      f.run.roleOpeningSource.mockResolvedValueOnce({ denied: "unavailable" });
+      expect(await f.before("source-offline", input)).toMatchObject({
+        permissionDecision: "deny", permissionDecisionReason: expect.stringContaining("source or review was unavailable"),
+      });
       expect(f.openRole).not.toHaveBeenCalled();
       f.run.roleOpeningSource.mockResolvedValue({ messageId: "human", originalRequestId: "original-brief" });
       expect(await f.before("confirmed", input)).toMatchObject({ permissionDecision: "allow" });

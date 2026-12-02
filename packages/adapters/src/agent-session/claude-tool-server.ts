@@ -1,3 +1,4 @@
+import type { RoleOpeningReview } from "./claude-role-opening.js";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { createServer } from "node:http";
@@ -130,7 +131,7 @@ export interface ClaudeToolRun {
   roleOpeningSource(
     title: string,
     source: { messageId: string; originalRequestId?: string | null },
-  ): Promise<{ messageId: string; originalRequestId?: string | null; confirmedOriginalTerms?: boolean } | null>;
+  ): Promise<RoleOpeningReview>;
   roleQuestion(
     draft: Record<string, unknown>,
     source: { messageId: string; originalRequestId?: string | null },
@@ -270,7 +271,7 @@ export function createClaudeToolServer(
               _meta: { "anthropic/alwaysLoad": true },
               name: "new_role",
               description:
-                "Open the role for a clear new hiring assignment, an explicit opening request or the recruiter's agreement. A new client’s job description together with a request to find people is an assignment. Clarify an ambiguous role or an attachment without an instruction. Send the original assignment to the returned role address with native SendMessage when ready.",
+                "Open the role for a clear new hiring assignment, an explicit opening request or the recruiter's agreement. A request for candidates authorizes the hiring assignment even when only its attached job description names the employer or position. Identify the position from the file and use its existing role when it has one. Clarify an ambiguous role or an attachment without an instruction. Send the original assignment to the returned role address with native SendMessage when ready.",
               inputSchema: {
                 type: "object" as const,
                 properties: {
@@ -428,14 +429,14 @@ export function createClaudeToolServer(
       if (!original)
         return decision("deny", "This role operation needs the original recruiter request.");
       const run = await active();
-      const roleSource = name === "new_role"
-        ? typeof args.title === "string" && await run.roleOpeningSource(args.title, original)
-        : original;
-      if (!roleSource)
-        return decision(
-          "deny",
-          "Check the recruiter's original words for the exact requested title and consent to create it. Preserve their specified name in both the role and any opening question. If they already authorized creation, retry with that title. If consent is missing, ask whether to open it.",
-        );
+      if (name === "new_role" && typeof args.title !== "string")
+        return decision("deny", "A role needs its source-backed title.");
+      const roleSource = name === "new_role" && typeof args.title === "string"
+        ? await run.roleOpeningSource(args.title, original) : original;
+      if ("denied" in roleSource)
+        return decision("deny", roleSource.denied === "unavailable"
+          ? "The role could not be opened because its source or review was unavailable. Tell the recruiter what remains undone. Keep their original request and file. Retry only when the missing evidence is available."
+          : "This request does not establish a new role with that identity. Use an existing role if the source identifies it. Ask only about a specific unresolved choice. Keep the original request and document; another title alone is not new evidence.");
       run.signal.throwIfAborted();
       permitted.set(id, {
         name,

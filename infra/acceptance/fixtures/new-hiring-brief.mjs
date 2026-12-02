@@ -6,8 +6,7 @@ import {
   RECRUITING_DEFAULT_BOTS,
 } from "../../../packages/core/src/recruiting-defaults.ts";
 
-const text =
-  "这是新客户 Northline，请按附件的职位说明给这家公司找 100 人。";
+const text = "Find me 100 candidates.";
 const title = "Head of Data Platform";
 const result = "The role received the 100-person search and read the attached job description.";
 const say = (text) => ({ type: "text", text });
@@ -17,6 +16,7 @@ const call = (name, input) => ({ type: "tool_use", id: "toolu_" + randomUUID(), 
  * are controlled. No search is purchased or represented as completed by this handoff test. */
 export function newHiringBriefProbe() {
   let artifact,
+    identified = false,
     opened = false,
     assigned = false,
     requestedRead = false,
@@ -32,17 +32,27 @@ export function newHiringBriefProbe() {
     const content = JSON.stringify(frames);
     if (system.includes("independently check the recruiter's consent")) {
       assert.ok(content.includes(text) && content.includes(title));
-      assert.ok(
-        system.includes("new hiring assignment") || system.includes("clear assignment to recruit"),
-      );
-      trace.push({ session: "authorization", title, source: text });
+      assert.ok(content.includes("cloud data warehouses"), "the reviewer receives verified PDF text");
+      const submitted = frames.find((frame) => frame.type === "text" && frame.text.includes("proposedRole"));
+      const evidence = JSON.parse(submitted.text);
+      assert.equal(evidence.recruiter, text);
+      assert.equal(evidence.attachedFiles[0].name, "brief.pdf");
+      assert.equal(evidence.attachedFiles[0].artifactId, artifact.id);
+      assert.ok(evidence.attachedFiles[0].text.includes(title));
+      trace.push({ session: "authorization", title, evidence });
       return say("OPEN");
     }
     const has = (instructions) => system.includes(JSON.stringify(instructions).slice(1, -1));
     if (has(RECRUITING_ACCOUNT_WIDE_INSTRUCTIONS) && content.includes(text)) {
+      if (!identified) {
+        identified = true;
+        trace.push({ session: "kruit", tool: "artifact_read", source: artifact.id });
+        return call("mcp__recruiting__artifact_read", { artifactId: artifact.id });
+      }
       if (!opened) {
         opened = true;
-        assert.ok(content.includes(title), "the uploaded job document identifies the role");
+        assert.ok(content.includes("cloud data warehouses"), "the Kruit session read the uploaded original");
+        assert.ok(content.includes(title));
         assert.ok(
           !request.tools.some(
             (t) => t.name.endsWith("__web_search") || t.name.endsWith("__recruiting_research"),
@@ -108,7 +118,7 @@ export function newHiringBriefProbe() {
       const group = { groupId: mainGroupId };
       artifact = await rpc("artifacts/create", {
         ...group,
-        name: "Northline - Head of Data Platform.pdf",
+        name: "brief.pdf",
         mimeType: "application/pdf",
         contentBase64: (await pdf).toString("base64"),
       });

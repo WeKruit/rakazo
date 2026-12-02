@@ -69,6 +69,7 @@ export type SessionLoadDeps = ModelDeps &
   Pick<
     ExecutorDeps,
     | "runtime"
+    | "artifacts"
     | "events"
     | "sandbox"
     | "browser"

@@ -976,6 +976,8 @@ async function runClaudeQuery(
       if (!run) throw new Error("A native tool call has no authenticated conversation turn.");
       const current = run;
       const reviewRuntime: Parameters<typeof reviewClaudeRoleOpening>[4] = {
+        artifacts: deps.load.artifacts,
+        openRoleTitles: async () => (await endpoint.addresses()).map((role) => role.label),
         cwd: endpoint.cwd,
         env: modelEnvironment(endpoint),
         signal: allSignals,

@@ -91,17 +91,18 @@ export async function roleRequestParts(
       .join("\n")
       .trim();
   const earlier = previous.reverse();
-  const files = [...earlier, ...(latest ? [latest] : [])].flatMap((message) =>
+  const attachments = [...earlier, ...(latest ? [latest] : [])].flatMap((message) =>
     message.blocks.flatMap((block) =>
       block.kind === "file" || block.kind === "image"
-        ? [`${block.name} (artifact ${block.artifactId})`]
+        ? [{ artifactId: block.artifactId, name: block.name, messageId: message.id }]
         : [],
     ),
   );
   return {
     words: latest ? text(latest) : request.words,
     earlier: earlier.map(text).filter(Boolean),
-    files,
+    files: attachments.map((file) => `${file.name} (artifact ${file.artifactId})`),
+    attachments,
   };
 }
 
