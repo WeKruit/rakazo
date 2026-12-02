@@ -1157,7 +1157,17 @@ const RoleReportReferences = z.strictObject({
 });
 export type RoleReportReferences = z.infer<typeof RoleReportReferences>;
 
+export const OriginalRoleReportSchema = z.strictObject({
+  references: RoleReportReferences,
+  latestPublishedReport: z.strictObject({
+    messageId: RecruitingId,
+    result: z.lazy(() => RecruitingCandidateSubsetResultSchema),
+  }).optional(),
+  latestRoleReply: z.strictObject({ messageId: RecruitingId, text: z.string() }).optional(),
+});
+
 export const ListRecruitingCandidatesOutput = z.strictObject({
+  originalRoleReport: OriginalRoleReportSchema.optional(),
   reportReferences: RoleReportReferences.optional(),
   sortAvailability: z.strictObject({ rank: z.boolean(), tier: z.boolean(), score: z.boolean() }),
   crmTarget: z

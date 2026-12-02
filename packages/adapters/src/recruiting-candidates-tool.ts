@@ -579,6 +579,7 @@ export async function executeRecruitingCandidatesTool(
         });
         succeeded = true;
         return {
+          ...(result.originalRoleReport ? { originalRoleReport: result.originalRoleReport } : {}),
           ...(result.reportReferences ? { reportReferences: result.reportReferences } : {}),
           roleId: result.roleId,
           roleRevisionId: result.roleRevisionId,

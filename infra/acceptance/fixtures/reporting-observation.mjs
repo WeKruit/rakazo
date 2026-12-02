@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { setTimeout as delay } from "node:timers/promises";
 import { reportingProfiles, reportingReceiptUsd, reportingRunId } from "./reporting-search.mjs";
 
@@ -67,6 +68,11 @@ function visibleDirectReports(result, search) {
     if (read.method === "latest_report")
       return chat.messages.some(message => message.id === read.linkMessageId && message.role === "bot")
         ? [source.report] : [];
+    if (read.method === "brief_report" && isDeepStrictEqual(read.originalReport, source.report) &&
+        source.source?.path && read.source?.path === source.source.path &&
+        chat.messages.some(message => read.visibleMessageIds.includes(message.id) && message.role === "bot" &&
+          message.text?.includes("](" + source.source.path + ")")))
+      return [source.report];
     if (read.method === "read_history") {
       try {
         const value = JSON.parse(read.originalText);

@@ -2,7 +2,19 @@ const assert = require("node:assert/strict");
 const { createRequire } = require("node:module");
 const { resolve } = require("node:path");
 const test = require("node:test");
-const { accountSpendingReads, accountLimitFacts, roleChatSource } = require("./reviewer-stage-memory.cjs");
+const { accountSpendingReads, accountLimitFacts, roleChatSource, providerReceipt } = require("./reviewer-stage-memory.cjs");
+
+test("records only the native provider request maximum as the ceiling for that call", () => {
+  const args = { budget: { maxCostDollars: 999 } };
+  for (const max of [0, 100]) {
+    const native = { id: "provider-run", status: "running", request: { budget: { maxCostDollars: max } } };
+    const receipt = providerReceipt({ id: "receipt", arguments: args, envelope: { content: [{type:"text",text:JSON.stringify(native)}] } });
+    assert.equal(receipt.providerCallMaxCostUsd, max);
+    assert.equal(receipt.runId, native.id);
+  }
+  for (const request of [undefined, { budget: { maxCostDollars: "100" } }])
+    assert.equal(providerReceipt({arguments:args, envelope:{structuredContent:{request}}}).providerCallMaxCostUsd, undefined);
+});
 
 const role = { id: "thread", roleId: "role", userId: "user", spaceId: "space" };
 const timestamp = Date.parse("2026-12-02T05:31:14.016Z");

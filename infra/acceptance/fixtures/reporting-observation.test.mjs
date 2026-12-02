@@ -117,6 +117,14 @@ test("the active and reopened report must have the original names, IDs and count
   assert.deepEqual(reportingObservationProblems(record), []);
   search.directReportReads = [{...read, method:"list",originalText:JSON.stringify(report)}];
   assert.equal(reportingSubsetProblems(record).length, 1);
+  const source = { surface:"role_chat", path:"/app/g/role?m=visible-card" };
+  search.subsetMessages[0].source = source;
+  search.directReportReads = [{...read, method:"brief_report", source, originalReport:report}];
+  assert.equal(reportingSubsetProblems(record).length, 1);
+  record.chats[0].messages[0].text = "See [the original](" + source.path + ")";
+  assert.deepEqual(reportingSubsetProblems(record), []);
+  search.directReportReads[0].originalReport = {...report, roleRevisionId:"other"};
+  assert.equal(reportingSubsetProblems(record).length, 1);
   search.directReportReads = [{...read,method:"read_history",originalText:JSON.stringify(report)}];
   assert.deepEqual(reportingSubsetProblems(record), []);
   search.directReportReads[0].sourceMessageId = "foreign-message";

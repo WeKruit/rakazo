@@ -44,9 +44,11 @@ export async function readRecruitingCandidatePage(
   input: Parameters<typeof listRecruitingCandidates>[2],
   options: RecruitingCandidatePageOptions = {},
 ) {
-  const page = options.exactKeys
-    ? await listRecruitingCandidates(prisma, actor, input, options.exactKeys)
-    : await listRecruitingCandidates(prisma, actor, input);
+  const page = options.contacts === "brief"
+    ? await listRecruitingCandidates(prisma, actor, input, options.exactKeys, true)
+    : options.exactKeys
+      ? await listRecruitingCandidates(prisma, actor, input, options.exactKeys)
+      : await listRecruitingCandidates(prisma, actor, input);
   const storedTarget = options.contacts === undefined ? page.crmTarget?.target : undefined;
   const keys = page.items.map((person) => person.candidateKey);
   const crmKeys = storedTarget ? keys : keys.filter((key) => key.startsWith("crm-contact:"));

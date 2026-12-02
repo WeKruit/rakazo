@@ -6569,6 +6569,7 @@ export async function listRecruitingCandidates(
   actor: Actor,
   raw: CandidatesInput,
   exactKeys?: readonly string[],
+  includeOriginalReport = false,
 ): Promise<CandidatesOutput> {
   const input = ListRecruitingCandidatesInput.parse(raw);
   return prisma.$transaction(
@@ -6800,11 +6801,15 @@ export async function listRecruitingCandidates(
             ...mergeRecruitingProfileFacts(saved, source.data),
           });
       }
+      const readOriginal = includeOriginalReport && !input.offset && input.shortlisted === undefined &&
+        !input.sourceEffectId && !input.rankingGroup;
       const report = !input.cursor && !exactKeys && !input.query
-        ? await readRoleReport(tx, actor, role.id, undefined, true)
+        ? await readRoleReport(tx, actor, role.id, undefined, !readOriginal)
         : null;
       return ListRecruitingCandidatesOutput.parse({
         ...(report ? { reportReferences: report.references } : {}),
+        ...(readOriginal && (report?.latestPublishedReport || report?.latestRoleReply)
+          ? { originalRoleReport: report } : {}),
         sortAvailability: { rank: rankAvailable, tier: tierAvailable, score: scoreAvailable },
         crmTarget: attached
           ? { bindingEffectId: null, target: attached }

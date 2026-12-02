@@ -415,6 +415,21 @@ describe("native saved candidate reads", () => {
   // Staging 2d92e0d2 and branch plays 11-25: the brief list took its grade from the ranking, which
   // only the default sort carries and which a brief change marks outdated, so the lead's
   // `sort:"tier", brief:true` read returned no grade for anyone it had already had checked.
+  it("delivers the original fetched with a brief candidate page without recalculating it", async () => {
+    const f = fixture();
+    db.roleId.mockResolvedValueOnce(null);
+    const originalRoleReport = { references: { roleId: "named", roleRevisionId: "rev", replyMessageId: "message",
+      threadId: "thread", groupId: "group", roleChatLinks: { latestReply: "/app/g/group?m=message" } },
+      latestRoleReply: { messageId: "message", text: "The role's own report." } };
+    db.candidates.mockResolvedValueOnce({ roleId: "named", roleRevisionId: "rev", items: [], total: 0,
+      nextCursor: null, reportReferences: originalRoleReport.references, originalRoleReport });
+    db.seen.mockResolvedValueOnce({ latestRound: null, people: new Map() });
+    const result = await executeRecruitingCandidatesTool(f.deps, trusted,
+      { operation: "list", roleId: "named", brief: true }, context);
+    expect(result).toMatchObject({ originalRoleReport });
+    expect(db.candidates).toHaveBeenCalledWith(f.deps.prisma, actor, { roleId: "named", limit: 200 }, undefined, true);
+  });
+
   it("returns only proven Exa grades in the brief list, including score, reason and source", async () => {
     const f = fixture();
     db.roleId.mockResolvedValueOnce("role");

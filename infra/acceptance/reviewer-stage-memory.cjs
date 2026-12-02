@@ -250,27 +250,46 @@ async function observation(db, { email, groupId, sessionProof, startedAt, search
        WHERE m."clientNonce" LIKE 'role-report:%' AND b->>'kind'='role_link' AND b->>'groupId'=$5`,
       readArgs,
     )).rows.map(({sourceGroupId,...read}) => ({...read, source:roleChatSource(sourceGroupId, read.sourceMessageId)}));
-    const historyReads = (await db.query(
+    const originalReads = (await db.query(
       `WITH main AS (${mainReads})
-       SELECT n."mainGroupId",n.answers AS "visibleMessageIds",src.id AS "sourceMessageId",out->'content' AS content
+       SELECT n."mainGroupId",n.answers AS "visibleMessageIds",src.id AS "sourceMessageId",call->>'name' AS tool,out->'content' AS content
        FROM main n JOIN session_entries e ON e."sessionId"=n.session AND e.body->>'type'='assistant'
          AND e.timestamp BETWEEN extract(epoch FROM n."createdAt")*1000 AND extract(epoch FROM n."completedAt")*1000
        CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(e.body#>'{message,content}')='array'
          THEN e.body#>'{message,content}' ELSE '[]'::jsonb END) call
-       JOIN messages src ON src.id=call#>>'{input,messageId}' AND src."threadId"=$4 AND src.role='bot'
+       LEFT JOIN messages src ON src.id=call#>>'{input,messageId}' AND src."threadId"=$4 AND src.role='bot'
        JOIN session_entries response ON response."sessionId"=n.session AND response.seq>e.seq AND response.body->>'type'='user'
          AND response.timestamp<=extract(epoch FROM n."completedAt")*1000
        CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(response.body#>'{message,content}')='array'
          THEN response.body#>'{message,content}' ELSE '[]'::jsonb END) out
-       WHERE call->>'type'='tool_use' AND call->>'name'='mcp__recruiting__read_history' AND call#>>'{input,threadId}'=$4
+       WHERE call->>'type'='tool_use' AND (
+         (call->>'name'='mcp__recruiting__read_history' AND call#>>'{input,threadId}'=$4 AND src.id IS NOT NULL)
+         OR (call->>'name'='mcp__recruiting__recruiting_candidates' AND call#>>'{input,operation}'='list'
+           AND call#>'{input,brief}'='true'::jsonb AND call#>>'{input,roleId}'=$5))
          AND out->>'type'='tool_result' AND out->>'tool_use_id'=call->>'id' AND out->>'is_error' IS DISTINCT FROM 'true'`,
-      readArgs.slice(0,4),
+      [...readArgs.slice(0,4),role.roleId],
     )).rows;
-    for (const {content,...read} of historyReads) {
+    for (const {content,tool,...read} of originalReads) {
       for (const part of Array.isArray(content) ? content : []) {
         if (part.type !== "text") continue;
         let original;
-        try { original = JSON.parse(part.text).messages.find(m => m.messageId === read.sourceMessageId); }
+        try {
+          const output = JSON.parse(part.text);
+          if (tool === "mcp__recruiting__recruiting_candidates") {
+            const original = output.originalRoleReport;
+            const published = original?.latestPublishedReport;
+            if (published && original.references?.roleId === role.roleId && original.references.groupId === groupId &&
+                original.references.threadId === role.id && original.references.publishedMessageId === published.messageId &&
+                original.references.roleRevisionId === output.roleRevisionId && published.result?.roleId === role.roleId &&
+                published.result.roleRevisionId === output.roleRevisionId &&
+                original.references.roleChatLinks?.publishedReport === roleChatSource(groupId, published.messageId).path) {
+              record.search.directReportReads.push({...read,method:"brief_report",sourceMessageId:published.messageId,
+                originalReport:published.result,source:roleChatSource(groupId,published.messageId)});
+            }
+            continue;
+          }
+          original = output.messages.find(m => m.messageId === read.sourceMessageId);
+        }
         catch { continue; }
         if (original?.role === "bot" && original.text && original.textOffset === 0 && original.truncated === false)
           record.search.directReportReads.push({...read,method:"read_history",originalText:original.text,
@@ -316,31 +335,35 @@ async function observation(db, { email, groupId, sessionProof, startedAt, search
       ORDER BY e."createdAt", e.id`,
       [role.id, role.userId, role.spaceId, role.roleId],
     )
-  ).rows.map(({ envelope, arguments: args, ...receipt }) => {
-    let body = envelope?.structuredContent;
-    if (!body) {
-      const value = envelope?.content?.find((part) => part.type === "text")?.text;
-      try {
-        body = value ? JSON.parse(value) : envelope;
-      } catch {
-        body = null;
-      }
-    }
-    return {
-      ...receipt,
-      input: args?.input,
-      requestedRunId: args?.runId,
-      binding: envelope?.recruitingSearchBinding,
-      runId: body?.id,
-      providerStatus: body?.status,
-      costDollars: body?.costDollars,
-      output: body?.output && {
-        structured: body.output.structured,
-        grounding: body.output.grounding,
-      },
-    };
-  });
+  ).rows.map(providerReceipt);
   return record;
+}
+
+function providerReceipt({ envelope, arguments: args, ...receipt }) {
+  let body = envelope?.structuredContent;
+  if (!body) {
+    const value = envelope?.content?.find((part) => part.type === "text")?.text;
+    try {
+      body = value ? JSON.parse(value) : envelope;
+    } catch {
+      body = null;
+    }
+  }
+  return {
+    ...receipt,
+    input: args?.input,
+    requestedRunId: args?.runId,
+    binding: envelope?.recruitingSearchBinding,
+    runId: body?.id,
+    providerStatus: body?.status,
+    ...(Number.isFinite(body?.request?.budget?.maxCostDollars)
+      ? { providerCallMaxCostUsd: body.request.budget.maxCostDollars } : {}),
+    costDollars: body?.costDollars,
+    output: body?.output && {
+      structured: body.output.structured,
+      grounding: body.output.grounding,
+    },
+  };
 }
 
 async function main() {
@@ -357,4 +380,4 @@ if (require.main === undefined)
   main().catch(() => {
     process.exitCode = 1;
   });
-else module.exports = { observation, accountSpendingReads, accountLimitFacts, roleChatSource };
+else module.exports = { observation, accountSpendingReads, accountLimitFacts, roleChatSource, providerReceipt };

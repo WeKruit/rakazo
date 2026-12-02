@@ -261,6 +261,31 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
 
   // Staging 11-10: the recruiter wrote "must speak Mandarin" while the round was still running; the
   // brief update citing it was refused three times because that message belonged to the next run.
+  it("reads the original role message and structured grouping in the selected first brief page", async () => {
+    const f = await roleRunFixture();
+    const roleId = f.role.role.id;
+    await prisma.thread.update({ where: { id: f.thread.id }, data: { activeRecruitingRoleId: roleId } });
+    const result = {
+      operation: "subset" as const, roleId, roleRevisionId: f.role.revision.id, criterion: "Restore rehearsal",
+      members: [{ candidateKey: "one", name: "One" }], otherReviewed: [], unresolvedKeys: [],
+      count: 1, populationCount: 1, complete: true,
+    };
+    const message = await recruiting.createThreadMessage(prisma, {
+      threadId: f.thread.id, role: "bot", botId, runId: f.run.id, blocks: [{ kind: "candidate_subset", result }],
+    });
+    const read = () => recruiting.listRecruitingCandidates(prisma, actor, { roleId }, undefined, true);
+    expect((await read()).originalRoleReport).toMatchObject({
+      references: { roleRevisionId: f.role.revision.id, publishedMessageId: message.id,
+        roleChatLinks: { publishedReport: `/app/g/${f.group.id}?m=${message.id}` } },
+      latestPublishedReport: { messageId: message.id, result },
+    });
+    expect((await recruiting.listRecruitingCandidates(prisma, actor, { roleId })).originalRoleReport).toBeUndefined();
+    expect((await recruiting.listRecruitingCandidates(prisma, actor, { roleId, offset: 10 }, undefined, true))
+      .originalRoleReport).toBeUndefined();
+    await prisma.message.delete({ where: { id: message.id } });
+    expect((await read()).originalRoleReport).toBeUndefined();
+  });
+
   it("updates a saved role when the words it notes are in a message for the next run", async () => {
     const f = await roleMutationFixture();
     const quote = "Must speak Mandarin";
