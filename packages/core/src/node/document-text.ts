@@ -7,11 +7,11 @@ export function isExtractedDocumentMimeType(mimeType: string): boolean {
   return (
     mimeType === "application/pdf" ||
     mimeType === DOCX_MIME_TYPE ||
-    isZip(mimeType)
+    isZipMimeType(mimeType)
   );
 }
 
-function isZip(type: string): boolean {
+export function isZipMimeType(type: string): boolean {
   return type === "application/zip" || type === "application/x-zip-compressed";
 }
 
@@ -19,7 +19,7 @@ export async function extractDocumentText(
   bytes: Uint8Array,
   mimeType: string,
 ): Promise<string> {
-  if (isZip(mimeType)) return extractArchive(bytes);
+  if (isZipMimeType(mimeType)) return (await extractArchive(bytes)).text;
   if (mimeType === DOCX_MIME_TYPE) return extractDocxText(bytes);
   return extractPdfText(bytes);
 }
@@ -125,15 +125,19 @@ function readDocx(bytes: Uint8Array, budget: { remaining: number }): string {
   return text;
 }
 
-async function extractArchive(bytes: Uint8Array): Promise<string> {
+export async function extractArchive(bytes: Uint8Array) {
   const budget = { remaining: MAX_EXPANDED_BYTES };
-  const sections = [];
+  const sections: string[] = [];
+  const members: { name: string; offset: number; endOffset: number; readable: boolean }[] = [];
+  let offset = 0;
   let readable = 0;
   let textBytes = 0;
   for (const entry of zipDirectory(bytes)) {
     if (entry.name.endsWith("/")) continue;
     const label = JSON.stringify(entry.name);
     const ext = entry.name.toLowerCase().split(".").pop();
+    let section: string;
+    let memberReadable = false;
     try {
       if (!ext || !["txt", "md", "csv", "tsv", "pdf", "docx"].includes(ext))
         throw new Error("Unsupported file type.");
@@ -149,19 +153,20 @@ async function extractArchive(bytes: Uint8Array): Promise<string> {
       textBytes += Buffer.byteLength(text);
       if (textBytes > MAX_EXPANDED_BYTES)
         throw new Error("Extracted text exceeds the size limit.");
-      sections.push(label + "\n" + text);
+      section = label + "\n" + text;
+      memberReadable = true;
       readable++;
     } catch (error) {
-      sections.push(
-        label +
-          " (unread): " +
-          (error instanceof Error ? error.message : "Extraction failed."),
-      );
+      section = label + " (unread): " + (error instanceof Error ? error.message : "Extraction failed.");
     }
+    const endOffset = offset + Array.from(section).length;
+    members.push({ name: entry.name, offset, endOffset, readable: memberReadable });
+    sections.push(section);
+    offset = endOffset + 2;
   }
   const result = sections.join("\n\n");
   if (!readable) throw new Error("No readable files in ZIP. " + result);
-  return result;
+  return { text: result, members };
 }
 
 const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };

@@ -3,7 +3,7 @@ import type { ArtifactStore } from "@rakazo/adapter-kit";
 import type { Actor } from "@rakazo/contracts";
 import { ArtifactReadInputSchema } from "@rakazo/contracts";
 import { parseCsv, readRecruitingJsonString } from "@rakazo/core";
-import { extractDocumentText, isExtractedDocumentMimeType } from "@rakazo/core/node/document-text";
+import { extractArchive, extractDocumentText, isExtractedDocumentMimeType, isZipMimeType } from "@rakazo/core/node/document-text";
 import type { PrismaClient } from "@rakazo/db";
 import { IsolationError } from "@rakazo/db";
 
@@ -87,6 +87,7 @@ export async function artifactReadFromTool(
   // A JSON path on a file that is not JSON reads its text instead of costing a failed call.
   const path = mime === "application/json" ? jsonPath : undefined;
   let text: string;
+  let archiveMembers: Awaited<ReturnType<typeof extractArchive>>["members"] | undefined;
   if (path !== undefined) {
     try {
       text = readRecruitingJsonString(bytes, path);
@@ -95,7 +96,13 @@ export async function artifactReadFromTool(
     }
   } else if (isExtractedDocumentMimeType(mime)) {
     try {
-      text = await extractDocumentText(bytes, mime);
+      if (isZipMimeType(mime)) {
+        const archive = await extractArchive(bytes);
+        text = archive.text;
+        if (offset === 0) archiveMembers = archive.members;
+      } else {
+        text = await extractDocumentText(bytes, mime);
+      }
     } catch {
       return { artifact: metadata, error: "Document text could not be read or verified." };
     }
@@ -119,6 +126,7 @@ export async function artifactReadFromTool(
     artifact: metadata,
     ...(end > offset ? { sourceMaterial } : {}),
     ...(path === undefined ? {} : { jsonPath: path }),
+    ...(archiveMembers ? { archiveMembers } : {}),
     text: points.slice(offset, end).join(""),
     offset,
     endOffset: end,

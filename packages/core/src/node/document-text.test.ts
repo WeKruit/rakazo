@@ -2,6 +2,7 @@ import { crc32, deflateRawSync } from "node:zlib";
 import { DOCX_MIME_TYPE } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
 import {
+  extractArchive,
   extractDocumentText,
   extractDocxText,
   isExtractedDocumentMimeType,
@@ -116,4 +117,12 @@ it("rejects oversized declarations and archives with nothing readable", async ()
   await expect(extractDocumentText(zip({}), "application/zip")).rejects.toThrow(
     /No readable files/,
   );
+});
+
+
+it("locates a requested ZIP member after long Unicode content using artifact page offsets", async () => {
+  const archive = await extractArchive(zip({ "refs.csv": "😀".repeat(18000), "brief.md": "Read me" }));
+  const brief = archive.members[1]!;
+  expect(brief.readable).toBe(true);
+  expect(Array.from(archive.text).slice(brief.offset, brief.endOffset).join("")).toBe('"brief.md"\nRead me');
 });
