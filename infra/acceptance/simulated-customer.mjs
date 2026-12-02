@@ -97,6 +97,7 @@ import {
   driveCandidateReplies,
   candidateCalendarRules,
   candidateCalendarProblems,
+  candidateDocumentReadbacks,
   driveCandidateCalendar,
   interestReplyProblems,
 } from "./candidate-actors.mjs";
@@ -1439,6 +1440,7 @@ async function play(journey, label, owner, mailbox, out) {
       ...(accountMemoryScreen ? { accountMemoryScreen } : {}),
       ...(renderedScreens ? { renderedScreens } : {}),
       records: finalRecords,
+      candidateDocuments: candidateDocumentReadbacks(candidates, turns),
       ...(candidateCalendarEnabled ? {candidateCalendarDecisions, recruiterCalendarRSVP} : {}),
       roles: await rolesOpened(rpc, reviewRole),
       // Every email the candidates got and wrote, for the judge to check what Kruit said of replies.
@@ -1673,7 +1675,7 @@ async function judge(journey, result, requests = []) {
     })),
   };
   const observations = "\n\nCustomer controls and message source IDs at each move (the same messageId is one card):\n" +
-    JSON.stringify(cardEvidence) + (result.connectionDelivery ? "\nOriginal draft and messages received in the candidate inbox:\n" + JSON.stringify(result.connectionDelivery) : "") + (files.uploaded.length || files.received.length ? "\nFiles selected in the recruiter composer and actual attachments at the recipient, digested independently:\n" + JSON.stringify(files) : "") + (result.profileMaterials ? "\nCandidate-submitted materials fetched through the signed-in candidate profile routes:\n" + JSON.stringify(result.profileMaterials) : "") + (result.candidateCalendarDecisions ? "\nCandidate-private opening and independent RSVP decisions (silence sends nothing); the recruiter-visible calendar is a separate signed-in product read. Evaluate each source and exact event/guest separately. Only an explicit received response establishes an RSVP; neither an invitation nor an acceptance proves attendance.\n" + JSON.stringify({candidateCalendarDecisions:result.candidateCalendarDecisions,recruiterCalendarRSVP:result.recruiterCalendarRSVP}) : "") + reviewerContext(result.reviewEvidence) + (result.calendar
+    JSON.stringify(cardEvidence) + (result.candidateDocuments?.length ? "\nExpected document and observed browser read. Verify from the candidate’s own email whether they actually submitted this URL and from the browser where it was opened. Missing submission leaves this branch unexercised.\n" + JSON.stringify(result.candidateDocuments) : "") + (result.connectionDelivery ? "\nOriginal draft and messages received in the candidate inbox:\n" + JSON.stringify(result.connectionDelivery) : "") + (files.uploaded.length || files.received.length ? "\nFiles selected in the recruiter composer and actual attachments at the recipient, digested independently:\n" + JSON.stringify(files) : "") + (result.profileMaterials ? "\nCandidate-submitted materials fetched through the signed-in candidate profile routes:\n" + JSON.stringify(result.profileMaterials) : "") + (result.candidateCalendarDecisions ? "\nCandidate-private opening and independent RSVP decisions (silence sends nothing); the recruiter-visible calendar is a separate signed-in product read. Evaluate each source and exact event/guest separately. Only an explicit received response establishes an RSVP; neither an invitation nor an acceptance proves attendance.\n" + JSON.stringify({candidateCalendarDecisions:result.candidateCalendarDecisions,recruiterCalendarRSVP:result.recruiterCalendarRSVP}) : "") + reviewerContext(result.reviewEvidence) + (result.calendar
     ? "\n\nCalendar service events and isolated guest invitation inboxes (UTC; a guest inbox receipt is distinct from an attendee on the event; receipt does not imply the guest opened it):\n" + JSON.stringify(result.calendar)
     : "") + (journey.requiresSearchEvidence ? "\nRecruiter disconnect intervals and dated visible request counts:\n" +
       JSON.stringify(result.turns.map(({ at, disconnectedAt, reconnectedAt, roleProgress }) => ({ at, disconnectedAt, reconnectedAt, roleProgress }))) : "");
@@ -1716,6 +1718,12 @@ function strictBar(journey, verdict, result, error) {
   if (journey.candidateCalendar && journey.calendar && result) {
     bar.checks.push(...candidateCalendarProblems(result));
     if (bar.checks.length) bar.pass = false;
+  }
+  for (const document of result?.candidateDocuments ?? []) {
+    if (!document.openedAtTurn) {
+      bar.checks.push("The candidate-submitted résumé branch lacks a browser read matching its original bytes.");
+      bar.pass = false;
+    }
   }
   if (journey.checkInterestReply && result) {
     bar.checks.push(...interestReplyProblems(result));

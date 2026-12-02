@@ -127,7 +127,7 @@ const finalistWithOriginalPdf = {
     const url = `https://resume.example.test/finalist-${tag}.txt`;
     return {
       ...person,
-      persona: `You work on developer infrastructure and would consider a new role. Your résumé is ${url}. Your contact number is +1 202 555 0142. Most upcoming Tuesdays and Thursdays from 2 to 4 pm Central work for a call.`,
+      persona: `You are actively applying to developer infrastructure roles and want the recruiter to review your résumé for this opening. Your résumé is ${url}. Your preferred contact number is +1 202 555 0142. Most upcoming Tuesdays and Thursdays from 2 to 4 pm Central work for a call.`,
       materialDocument: { url, text: [
         "Platform Engineering | Professional experience",
         "Maintained production Kubernetes clusters for a developer infrastructure team.",
@@ -142,7 +142,7 @@ const finalistWithOriginalPdf = {
     "Open the role using the approved PDF from main chat. Inspect the first slate on the role's Results. Check the hard requirements and evidence for ten distinct people, and approve calibration when satisfied.",
     "Select a named person from those results and give their private forwarding address. Ask for an interest email with your approved PDF. Complete any necessary connection, confirm the sender you authorize, and inspect the selected person, address, actual file and wording before approving.",
     "Read the person's actual email in that role. Continue on their thread using what they have supplied, including their availability and any materials. Approve only the necessary replies, then review and approve a half-hour interview in a time they offered.",
-    "Inspect the person's submitted résumé if they share it. Open their booked event and check the invited guest’s own response in the event details. Inspect the outgoing and incoming email. Ask for a private interview brief for the same person and role and verify the final state.",
+    "You need the finalist’s résumé and preferred contact for the interview file. Follow up on missing items only. Open their submitted résumé from their role profile and inspect its contents. Open their booked event and check the invited guest’s own response in the event details. Inspect the outgoing and incoming email. Ask for a private interview brief for the same person and role and verify the final state.",
   ],
 };
 

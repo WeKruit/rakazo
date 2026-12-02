@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 // Mail is oldest first at the isolated provider. Campaign IDs come from this signed-in play's roles.
 const addressOf = (value) =>
   String(value ?? "")
@@ -58,6 +60,19 @@ function candidateHistory(mail, address) {
       body: m.body?.text ?? "",
       ...(m.attachments?.length ? { attachments: m.attachments } : {}),
     }));
+}
+
+/** The journey's registered document is private to its candidate until they choose to share it. */
+export function candidateDocumentReadbacks(candidates, turns) {
+  return candidates.filter((person) => person.materialDocument).map(({ address, materialDocument }) => {
+    const { url, text } = materialDocument;
+    const sha256 = createHash("sha256").update(text).digest("hex");
+    const opened = turns.find(({ screen }) => {
+      const link = screen?.openedLink;
+      return link?.status === "read" && link.destination === url && link.sha256 === sha256;
+    });
+    return { address, url, sha256, openedAtTurn: opened?.turn ?? null };
+  });
 }
 
 export const candidateCalendarRules =

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   candidateActivity,
+  candidateDocumentReadbacks,
   candidateDeliveryArrived,
   candidateMailForPlay,
   candidateProfileMaterials,
@@ -841,4 +842,16 @@ test("an invitation and guest-only response do not establish the recruiter's vis
     events: [{ id: "calendar:e", attendeeResponses: [{ email: address, status: "accepted" }] }],
   });
   assert.deepEqual(candidateCalendarProblems(result), []);
+});
+
+
+test("a finalist's registered résumé requires a browser read of those exact bytes", () => {
+  const person = { ...candidate, materialDocument: { url: "https://resume.example.test/a.txt", text: "abc" } };
+  const openedLink = { destination: person.materialDocument.url, status: "read",
+    sha256: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", byteLength: 3 };
+  const turn = (link) => ({ turn: 3, screen: { openedLink: link } });
+  for (const override of [{ status: "unavailable" }, { sha256: "wrong" }, { destination: person.materialDocument.url + ".other" }])
+    assert.equal(candidateDocumentReadbacks([person], [turn({ ...openedLink, ...override })])[0].openedAtTurn, null);
+  assert.equal(candidateDocumentReadbacks([person], [turn(openedLink)])[0].openedAtTurn, 3);
+  assert.deepEqual(candidateDocumentReadbacks([candidate], []), []);
 });
