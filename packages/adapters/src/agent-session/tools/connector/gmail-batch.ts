@@ -1,6 +1,5 @@
 import type { JsonValue } from "@earendil-works/pi-agent-core";
 import type { ConnectorTool } from "@rakazo/adapter-kit";
-import { GMAIL_MCP_ENDPOINT } from "@rakazo/core";
 import { Prisma } from "@rakazo/db";
 import {
   candidateAddressForCard,
@@ -25,15 +24,6 @@ import type { ConnectorCatalogDeps } from "./catalog.js";
 
 /** At most a day of own-mailbox sends (`OWN_MAILBOX_DAILY_SENDS`). */
 const MAX_EMAILS = 50;
-
-/** The recruiter's own Gmail `send_message`, at Gmail's official endpoint. */
-export function isOwnGmailSend(tool: ConnectorTool, endpoint?: string | null): boolean {
-  return (
-    tool.route?.connectorId === "mcp" &&
-    tool.route.toolName === "send_message" &&
-    endpoint === GMAIL_MCP_ENDPOINT
-  );
-}
 
 type Email = Record<string, unknown> & { to: [string] };
 interface NotSent {

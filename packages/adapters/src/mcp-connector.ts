@@ -66,7 +66,7 @@ import {
   GmailAnswerError,
   gmailSignalHeaders,
 } from "./gmail-message.js";
-import { GmailSendInput, sendGmail } from "./gmail-send.js";
+import { GmailSendInput, isOwnGmailSend, sendGmail } from "./gmail-send.js";
 import { GMAIL_RECEIVED_FILES, readRoleGmailFiles } from "./gmail-received-files.js";
 import {
   GMAIL_REPLY_HEADERS,
@@ -664,13 +664,8 @@ const endpointBase = (endpoint: string | null | undefined) => {
 };
 /** The people-search tools. */
 const PEOPLE_SEARCH_TOOLS = ["web_search_exa", "web_search_advanced_exa", "agent_run"];
-/**
- * The account-wide conversation only reads: every operation on a role (its people searches and
- * contact lookups, its mail, bookings and record changes) runs in that role's conversation, so
- * here an agent is listed a connection's reads and nothing else. A reply sent from both places
- * reached one candidate twice (branch play 11-27); the user's rule 11-27: the main chat does no
- * operations, it hands them to the role.
- */
+/** Role lookups stay in the role. Account-wide discovery includes reads and the
+ * recruiter's own Gmail review operation for addressed drafts prepared in that chat. */
 const ROLE_LOOKUPS = new Set([...PEOPLE_SEARCH_TOOLS, "find_emails"]);
 const accountWideRead = (tool: ConnectorTool) =>
   !ROLE_LOOKUPS.has(coreName(tool)) &&
@@ -971,7 +966,9 @@ export class McpConnector implements ConnectorProvider {
             if (tool.route?.toolName === planOnly) planOnlyTools.add(tool);
           }
           if (!context.accountWideConversation) return tools;
-          return tools.filter(accountWideRead);
+          return tools.filter(
+            (tool) => accountWideRead(tool) || isOwnGmailSend(tool, assignment.server.endpoint),
+          );
         };
         // A grant of no tools needs no listing call.
         if (

@@ -10,6 +10,7 @@ import type {
   ListRecruitingCandidatesOutput,
   ProductEvent,
   Routine,
+  RecruitingRequestProgress,
   ThreadMessage,
 } from "@rakazo/contracts";
 import type { ComposerMention } from "@rakazo/core";
@@ -418,6 +419,7 @@ async function renderFeedbackShell(
     crmTarget?: ListRecruitingCandidatesOutput["crmTarget"];
     groupName?: string;
     groupNeedsInput?: boolean;
+    progress?: RecruitingRequestProgress;
     roleSearchActive?: boolean;
     approvalVerificationActive?: boolean;
     groupAttention?: "approval" | "question";
@@ -484,6 +486,7 @@ async function renderFeedbackShell(
     id: "group-1",
     spaceId: "space-1",
     name: options.groupName ?? "Recruiting crew",
+    progress: options.progress,
     ...(options.groupNeedsInput ? { needsInput: true } : {}),
     ...(options.groupAttention ? { attention: options.groupAttention } : {}),
     crmRoleReference: options.crmRoleReference,
@@ -4503,6 +4506,23 @@ it.each([
     }
   },
 );
+
+it("shows the ongoing role search charge and hold from Results in the open conversation", async () => {
+  await renderFeedbackShell("group", [], {
+    openFeedback: false,
+    roleSearchActive: true,
+    progress: {
+      requestId: "rq", target: 10, counted: 0, remaining: 10, stopped: false,
+      activeSearchRunId: "agent_run_1",
+      searchBudget: {
+        approvedTotalUsd: null, settledUsd: 0, reservedUsd: 0.025,
+        firstStartedAt: "2026-12-02T04:12:07.319Z",
+      },
+    },
+  });
+  expect(document.querySelector('[aria-label="Search in progress"]')?.textContent)
+    .toMatch(/0 \/ 10 verified.*Spent USD\s*0.00.*Reserved USD\s*0.025/);
+});
 
 it("stops the search that starts while the role chat stays open", async () => {
   let resolveSearch!: (value: unknown) => void;

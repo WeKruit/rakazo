@@ -53,7 +53,8 @@ import type {
 import type { Ledger } from "../effects.js";
 import { effectKey, failureText, storedOutcome } from "../effects.js";
 import { normalizeAgentToolNames, parametersFor } from "../parameters.js";
-import { gmailBatchDefinition, isOwnGmailSend } from "./gmail-batch.js";
+import { isOwnGmailSend } from "../../../gmail-send.js";
+import { gmailBatchDefinition } from "./gmail-batch.js";
 
 // The connector family (plan step 5, workstream C): every `ConnectorTool` discovery returns (MCP,
 // Gmail, Google Calendar, Composio, Pipedream, Instantly) becomes one definition through this one

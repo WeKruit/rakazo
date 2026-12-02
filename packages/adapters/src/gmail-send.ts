@@ -3,6 +3,7 @@ import type {
   ArtifactStore,
   ConnectorCall,
   ConnectorEvent,
+  ConnectorTool,
 } from "@rakazo/adapter-kit";
 import { GMAIL_MCP_ENDPOINT, LITERAL_EMAIL_NOTE, literalEmailReady } from "@rakazo/core";
 import type { McpServer, PrismaClient } from "@rakazo/db";
@@ -22,6 +23,15 @@ import { ownMailboxSendingAllowed } from "./instantly-senders.js";
 import { recordOwnMailboxSend, settleUnknownOwnMailboxSends } from "./own-mailbox-sends.js";
 import { createSafeRemoteFetch, type RemoteTransportDependencies } from "./remote-mcp.js";
 import { writeOutcomeUnknown } from "./send-outcome.js";
+
+/** The recruiter's own Gmail `send_message`, at Gmail's official endpoint. */
+export function isOwnGmailSend(tool: ConnectorTool, endpoint?: string | null): boolean {
+  return (
+    tool.route?.connectorId === "mcp" &&
+    tool.route.toolName === "send_message" &&
+    endpoint === GMAIL_MCP_ENDPOINT
+  );
+}
 
 const GmailSendFields = z.strictObject({
   attachmentArtifactId: z

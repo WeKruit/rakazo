@@ -8,13 +8,12 @@ import {
   ensureConversationSession,
   nativeRecruiterDeliveryKey,
   type PrismaClient,
-  readRecruitingSearchBudgets,
   recruitingGlobalGroupId,
   roleReportEvidence,
   roleSourceNonce,
   setRecruitingRoleArchived,
 } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import { roleSearchExpense } from "../recruiting-search-expense.js";
 import { openRecruitingRoles } from "../open-recruiting-roles.js";
 import { copyRecruiterMessageToRole, openRoleGroup } from "../role-start.js";
 
@@ -47,25 +46,6 @@ export function selectRecruiterSource(
 }
 
 const sourceFooter = "\n\nRecruiter source reference: ";
-
-async function roleSearchExpense(scope: PeerScope, roleId: string) {
-  try {
-    const budgets = await readRecruitingSearchBudgets(scope.prisma, scope, [roleId]);
-    const budget = budgets.get(roleId);
-    if (!budget)
-      return "No current search request was recorded for this role. Its search expenses are unconfirmed.";
-    return [
-      "For this request's search expenses use this Results ledger. settledUsd is the confirmed charge, reservedUsd is pending, and approvedTotalUsd is the recruiter's request ceiling (null means no separate ceiling). SDK usage and limits measure the model run.",
-      JSON.stringify({ roleId, observedAt: new Date().toISOString(), ...budget }),
-    ].join("\n");
-  } catch (error) {
-    getLogger().warn("recruiting.role_report.search_ledger_unavailable", {
-      threadId: scope.threadId,
-      error: error instanceof Error ? error.message : String(error),
-    });
-    return "The search ledger could not be read. Search expenses are unconfirmed.";
-  }
-}
 
 type Endpoint = { address: string; label: string; threadId: string };
 const settings = JSON.stringify({

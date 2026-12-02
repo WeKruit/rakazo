@@ -50,6 +50,7 @@ import {
 } from "../recruiting/dashboard-drilldown";
 import { KruitWorkMenu } from "../recruiting/KruitWorkMenu";
 import { RetryNotice } from "../recruiting/RetryNotice";
+import { SearchRequestProgress } from "../recruiting/SearchRequestProgress";
 import { RoleDetailsMenu } from "../recruiting/RoleDetailsMenu";
 
 import type { SchedulingPlanHandoff } from "../recruiting/SchedulingPlan";
@@ -901,6 +902,18 @@ export function ShellConversation({
               ) : (
                 <AskPanelContext.Provider value={askPanel}>
                   <AskSuggestionContext.Provider value={askSuggestion}>
+                    {inGroup &&
+                    activeGroup?.id === activeSnapshot.groupId &&
+                    activeGroup?.progress?.activeSearchRunId &&
+                    activeGroup.progress.searchBudget ? (
+                      <div
+                        role="status"
+                        aria-label={t`Search in progress`}
+                        className="px-4 py-2 text-sm text-muted-foreground"
+                      >
+                        <SearchRequestProgress progress={activeGroup.progress} showBudget />
+                      </div>
+                    ) : null}
                     <Transcript
                       key={emptyCrmChat ? composerDraftKey : activeSnapshot?.threadId}
                       narrow={roleChatWorkspace || !showToolActivity}

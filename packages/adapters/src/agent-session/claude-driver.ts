@@ -1401,6 +1401,9 @@ async function runClaudeQuery(
         abortController: controller,
         systemPrompt: [
           config.systemPrompt,
+          ...(endpoint.recruiting
+            ? ["The SDK's USD budget reminders track the language model's own calls. For recruiting status, report search charges, reservations and approval ceilings from the current request's Results ledger. The account-wide monthly cap covers all paid work."]
+            : []),
           ...(screen
             ? [
                 `Address the recruiter directly in ${screen === "zh" ? "Chinese" : "English"} unless they request another language. When a single-person action ends, report only its outcome for that correspondent. A summary across people needs a current request from the recruiter and a fresh role-wide read. Keep internal agent messages and routing out of user-facing replies. Preserve the language of quoted candidate mail.`,

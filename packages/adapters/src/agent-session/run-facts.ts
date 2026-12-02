@@ -41,6 +41,8 @@ export interface RunFacts {
   memory?: string;
   /** True when the monthly account cap currently prevents new paid work. */
   accountSpendingBlocked?: boolean;
+  /** Account-wide cap applicable to a paid search. Null for exempt accounts, omitted on read failure. */
+  accountMonthlyCapUsd?: number | null;
   /** The limit the previous finished run in this conversation stopped at. */
   previousRunLimit?: RunBudgetLimit;
   /**
@@ -227,9 +229,18 @@ export function runFactsText(facts: RunFacts, now = new Date()): string {
     );
   if (facts.connections) lines.push(...connectionsText(facts.connections, facts.screen));
   if (facts.roles !== undefined) {
-    if (facts.roles.length)
+    if (facts.roles.length) {
       lines.push("Roles, from their records:", ...facts.roles.map((role) => roleText(role, now)));
-    else lines.push("No open role conversations were found in this scope.");
+      if (
+        facts.accountMonthlyCapUsd !== undefined &&
+        facts.roles.some((role) => role.progress.searchBudget)
+      )
+        lines.push(
+          facts.accountMonthlyCapUsd === null
+            ? "No monthly account-wide spending cap applies to paid work on this account."
+            : `The monthly account-wide spending cap for all paid work combined is USD ${facts.accountMonthlyCapUsd}. Each search request's charges and reservations appear under its role above.`,
+        );
+    } else lines.push("No open role conversations were found in this scope.");
   }
   if (facts.roleMail) {
     lines.push(
@@ -487,6 +498,7 @@ export async function loadRunFacts(
     ...(newRoleForm ? { newRoleForm } : {}),
     waitingCards,
     ...(memory ? { memory } : {}),
+    ...(spend !== undefined ? { accountMonthlyCapUsd: spend?.capUsd ?? null } : {}),
     ...(spend?.reached ? { accountSpendingBlocked: true } : {}),
     ...(previousRunLimit ? { previousRunLimit } : {}),
     ...(roles !== undefined ? { roles } : {}),

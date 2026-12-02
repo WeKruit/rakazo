@@ -34,6 +34,7 @@ import {
   RECORD_TOOLS,
   withinDeadline,
 } from "../deadline.js";
+import { isOwnGmailSend } from "../gmail-send.js";
 import { filterImageReturningComputerTools } from "../model-vision.js";
 import type { ToolHost } from "../pi-runtime.js";
 import {
@@ -372,8 +373,7 @@ export async function assembleRunTools(input: RunToolsInput) {
       where: { spaceId: run.spaceId, roleId: thread.activeRecruitingRoleId ?? "" },
       select: { id: true },
     }));
-  // Kruit's own conversation manages roles; the work's connector tools belong to the roles
-  // (branch play 11-28: woken by a role's answer, it read the role's campaign itself).
+  // The account chat can read correspondence and present the recruiter's own Gmail drafts for approval.
   // One route per capability (P18): outside the owner's account an agent gets only services from
   // `recruiterService`; anything else connected before stays stored, unused.
   const correspondenceOnly = agentScope?.connectorTools === "correspondence";
@@ -384,6 +384,7 @@ export async function assembleRunTools(input: RunToolsInput) {
   const exposedConnectorTools = discovered.filter(
     (tool) =>
       (!correspondenceOnly ||
+        isOwnGmailSend(tool, recruiterServers?.get(tool.route?.resourceId ?? "")) ||
         (tool.readOnly === true &&
           tool.route?.connectorId === "mcp" &&
           recruiterServers?.get(tool.route.resourceId ?? "") === INSTANTLY_MCP_ENDPOINT &&

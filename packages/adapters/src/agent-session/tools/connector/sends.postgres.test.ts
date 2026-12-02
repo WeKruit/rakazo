@@ -15,6 +15,7 @@ import type {
   ConnectorProvider,
   ConnectorTool,
 } from "@rakazo/adapter-kit";
+import { MessageBlock } from "@rakazo/contracts";
 import { GMAIL_MCP_ENDPOINT } from "@rakazo/core";
 import {
   answerRunInput,
@@ -762,6 +763,45 @@ describe.skipIf(skip)("connector sends (Postgres)", () => {
           },
         ];
   const email = (to: string) => ({ to: [to], subject: "Backend role", body: `Hello ${to}` });
+
+  it.each([1, 10])(
+    "opens one Gmail approval with all %i literal drafts before any send",
+    async (count) => {
+      const { set, execute } = harness(
+        gmailSent,
+        gmail,
+        new Map([["gmail-server", GMAIL_MCP_ENDPOINT]]),
+      );
+      const current = await run();
+      const drafts = Array.from({ length: count }, (_, i) => ({
+        to: [`recipient-${i}@example.test`],
+        subject: `Subject ${i}`,
+        body: `Hello recipient ${i},\n\nThis is draft ${i}.\n\nRecruiter`,
+      }));
+      const result = await set.tools[0]!.execute(
+        "review",
+        { emails: drafts },
+        () => undefined,
+        scope,
+        invocation(current.id),
+        context,
+      );
+      expect(result.details).toMatchObject({ approval: "paused" });
+      const cards = await p.message.findMany({ where: { runId: current.id, role: "bot" } });
+      expect(cards).toHaveLength(1);
+      const effects = await p.externalEffect.findMany({ where: { runId: current.id } });
+      expect(effects).toHaveLength(1);
+      expect(effects[0]!.request).toMatchObject({ emails: drafts });
+      const [card] = MessageBlock.array().parse(cards[0]!.blocks);
+      if (card?.kind !== "ask") throw new Error("Expected an approval card");
+      expect(card).toMatchObject({ status: "pending", approvalEffectId: effects[0]!.id });
+      for (const draft of drafts)
+        expect(card.detail).toContain(
+          `To: ${draft.to[0]}\nSubject: ${draft.subject}\n\n${draft.body}`,
+        );
+      expect(execute.mock.calls.map(([call]) => call.tool)).toEqual(["native_gmail_sender"]);
+    },
+  );
 
   it("a Gmail list shows one card for every person, then sends once to each", async () => {
     const { set, execute, services } = harness(

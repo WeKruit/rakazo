@@ -287,7 +287,7 @@ describe("run facts", () => {
     expect(text).toContain("The recruiter's screen is in Chinese.");
   });
 
-  it("keeps model-run and monthly account amounts out of search status; reports an actual stop", async () => {
+  it("states the applicable account-wide ceiling separately from request fees and any actual model stop", async () => {
     const deps = fakeDeps({
       inputs: [person("a")],
       spend: { owner: false, capUsd: 200, ledgerUsd: 0.32, lookupsUsd: 0 },
@@ -319,6 +319,7 @@ describe("run facts", () => {
     const text = runFactsText(facts);
     expect(text).toContain("confirmed search fees USD 0, reserved USD 0.025");
     expect(text).toContain("no separate spending ceiling");
+    expect(text).toContain("account-wide spending cap for all paid work combined is USD 200");
     expect(text).not.toMatch(/\$200|\$0.32|\$199.68|\$5|120 minutes/);
     expect(text).toContain("previous model run in this conversation stopped at its spending limit");
   });
