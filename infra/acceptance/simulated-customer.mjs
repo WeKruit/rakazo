@@ -1038,9 +1038,10 @@ async function play(journey, label, owner, mailbox, out) {
         if (newMail.length) await changeOrTimeout(rpc, 20_000);
       }
       const belongsToPlay = id => !journey.checkInterestReply || id === kruit.id || reviewRole({ id });
+      const screen = ui ? await ui.view() : null;
+      await activeGroupsOf(rpc, { refresh: true });
       const chats = (await transcripts(rpc, startedAt, journey.chinese)).filter(({group}) => belongsToPlay(group.id));
       noteBrokenTools(journey.name, chats);
-      const screen = ui ? await ui.view() : null;
       if (reporting && ui) await recordSubsetCards(ui, subsetCards, "active");
       // A card can arrive while Chromium waits for the new role drawer to settle.
       // Resolve actionable IDs after reading the page shown to the recruiter.

@@ -518,15 +518,15 @@ const lively = (group, since) =>
   group.needsInput ||
   Date.parse(group.updatedAt) >= since ||
   Date.parse(group.createdAt) >= since;
-export async function activeGroupsOf(rpc) {
+export async function activeGroupsOf(rpc, { refresh = false } = {}) {
   const play = watched.get(rpc);
   if (!play) {
     const groups = await groupsOf(rpc);
     follows(rpc, groups);
     return groups;
   }
-  // The chat list is read again at most every 30 s (a new role chat shows up within that).
-  if (!play.groups || Date.now() - play.listedAt > 30_000) {
+  // Background polls share the sidebar cache. A new recruiter decision reads current roles.
+  if (refresh || !play.groups || Date.now() - play.listedAt > 30_000) {
     play.groups = await groupsOf(rpc);
     play.listedAt = Date.now();
   }

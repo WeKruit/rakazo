@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { actionReplyTimes, unfollowAll } from "./real-user-session.mjs";
+import { actionReplyTimes, activeGroupsOf, unfollowAll, watchFrom } from "./real-user-session.mjs";
 
 test("87d11c30 main-to-role times exclude unrelated outputs, including a late output from an old run in the same role", async () => {
   const at = (clock) => "2026-11-30T" + clock + "Z";
@@ -109,6 +109,30 @@ test("87d11c30 main-to-role times exclude unrelated outputs, including a late ou
         doneSeconds: null,
       },
     );
+  } finally {
+    unfollowAll(rpc);
+  }
+});
+
+
+test("the recruiter's next decision includes a newly opened role even while the sidebar poll is cached", async () => {
+  const main = { id: "recruiting-global-test" };
+  const role = { id: "role-new", needsInput: true };
+  const groups = [main];
+  let reads = 0;
+  const rpc = async (route) => {
+    if (route === "threads/head") return new Promise(() => {});
+    assert.equal(route, "groups/page");
+    reads++;
+    return { items: [...groups], nextOffset: null };
+  };
+  try {
+    watchFrom(rpc, Date.now());
+    assert.deepEqual(await activeGroupsOf(rpc), [main]);
+    groups.push(role);
+    assert.deepEqual(await activeGroupsOf(rpc, { refresh: true }), [main, role]);
+    assert.deepEqual(await activeGroupsOf(rpc), [main, role]);
+    assert.equal(reads, 2);
   } finally {
     unfollowAll(rpc);
   }
