@@ -69,5 +69,5 @@ export function platformToolFailure(group: string, raw: string): string {
   const service = SERVICE[group] ?? "The service";
   return isOutOfCredits(raw)
     ? `${service} is out of credits; the call did nothing.`
-    : `${service} returned an error; the details are kept for the account owner.`;
+    : `${service} did not return a successful result.`;
 }

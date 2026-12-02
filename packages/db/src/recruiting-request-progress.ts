@@ -584,6 +584,9 @@ export function outstandingDiscoveryPlaces(facts: RoleRequestFacts) {
   return (facts.progress.remaining ?? 0) - ready - facts.awaitingLanguageChecks;
 }
 
+/** A local recruiting decision made before any paid provider call is dispatched. */
+export class RecruitingDiscoveryDeferred extends Error {}
+
 export async function roleDiscoveryGate(db: ReadDb & Pick<PrismaClient, "user">, scope: Scope) {
   const facts = (await roleRequestFacts(db, scope, [scope.roleId], undefined, "discovery")).get(
     scope.roleId,
@@ -592,53 +595,53 @@ export async function roleDiscoveryGate(db: ReadDb & Pick<PrismaClient, "user">,
   const { requestId, target, remaining, stopped } = facts.progress;
   const counted = verifiedRequestCount(facts.progress);
   if (requestId === null || target === null || remaining === null)
-    throw new Error(
+    throw new RecruitingDiscoveryDeferred(
       "Save the recruiter's request with recruiting_research set_search_target before discovery.",
     );
   if (stopped)
-    throw new Error(
+    throw new RecruitingDiscoveryDeferred(
       `This search was stopped by the recruiter (${counted} / ${target} verified in Results).`,
     );
   if (!remaining && (facts.calibrated || facts.awaitingCalibration))
-    throw new Error(`Request complete (${counted} / ${target} verified in Results).`);
+    throw new RecruitingDiscoveryDeferred(`Request complete (${counted} / ${target} verified in Results).`);
   if (facts.progress.providerRefusal)
     throw new RecruitingSearchProviderRefusal(facts.progress.providerRefusal, facts.progress);
   if (facts.progress.limit === "account")
-    throw new Error(
+    throw new RecruitingDiscoveryDeferred(
       `The account spending limit has been reached (${counted} / ${target} verified in Results).`,
     );
   if (facts.progress.limit === "request_budget")
-    throw new Error(
+    throw new RecruitingDiscoveryDeferred(
       "The cumulative USD authorization for this search request is exhausted. Deliver available results and clarify any additional spend with the recruiter before another paid search.",
     );
   if (facts.progress.limit)
-    throw new Error(
+    throw new RecruitingDiscoveryDeferred(
       `The previous sourcing run reached its ${facts.progress.limit} limit (${counted} / ${target} verified in Results). A new recruiter instruction is required to resume.`,
     );
   if (facts.awaitingCalibration)
-    throw new Error(
+    throw new RecruitingDiscoveryDeferred(
       `Awaiting the recruiter's acceptance of the calibration round (${counted} / ${target} verified in Results).`,
     );
   if (facts.progress.unconfirmedSearch)
-    throw new Error(
+    throw new RecruitingDiscoveryDeferred(
       "The previous search has no confirmed provider receipt. Reconcile it before starting another.",
     );
   if (facts.searching)
-    throw new Error("A search is already in flight. Collect its result before starting another.");
+    throw new RecruitingDiscoveryDeferred("A search is already in flight. Collect its result before starting another.");
   if (!facts.calibrated && facts.availableForCalibration >= RECRUITING_CALIBRATION_ROUND_SIZE)
-    throw new Error(
+    throw new RecruitingDiscoveryDeferred(
       `Results contains a complete calibration sample. Publish ${RECRUITING_CALIBRATION_ROUND_SIZE} distinct saved people, identifying any pending evidence, before starting another search.`,
     );
   const otherSaved = facts.readyToShow - (facts.progress.verifiedAwaitingPresentation ?? 0);
   if (facts.calibrated && otherSaved >= remaining)
-    throw new Error(
+    throw new RecruitingDiscoveryDeferred(
       `Results already contains enough additional verified people for this request. Use the saved people before starting another paid search.`,
     );
   const maxPeople = facts.calibrated
     ? outstandingDiscoveryPlaces(facts)
     : RECRUITING_CALIBRATION_ROUND_SIZE - facts.availableForCalibration;
   if (maxPeople <= 0)
-    throw new Error(
+    throw new RecruitingDiscoveryDeferred(
       "Saved people have pending language checks that cover the current shortage. Wait for their results before paying for another search.",
     );
   return { requestId, target, counted, remaining, stopped, maxPeople };

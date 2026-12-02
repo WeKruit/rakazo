@@ -38,6 +38,7 @@ import {
   googleEventMatches,
   IsolationError,
   loadVerifiedRecruitingSchedulingPlan,
+  RecruitingDiscoveryDeferred,
   RecruitingSearchProviderRefusal,
   recruitingGlobalGroupId,
   releaseRefusedRecruitingSearch,
@@ -1834,6 +1835,7 @@ export class McpConnector implements ConnectorProvider {
       // A caller that stopped waiting (a page closed or ran out of time) leaves the session
       // healthy; closing it would also fail every other call still running on it.
       if (
+        error instanceof RecruitingDiscoveryDeferred ||
         error instanceof RecruitingSearchProviderRefusal ||
         error instanceof PeopleSearchReadDeferred
       ) {
