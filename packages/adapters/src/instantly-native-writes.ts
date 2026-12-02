@@ -167,15 +167,16 @@ const PauseCampaignInput = z
     campaign_id: Uuid.optional().describe(
       "The campaign to pause; with email, the campaign that emailed that person, when known.",
     ),
+    scope: z.enum(["role", "account"]).optional().describe("With email, choose role for a pause limited to this role or account for a general do-not-contact request."),
     email: Email.optional().describe(
-      "Stop only this person for good: takes them out of every campaign of this account that holds them and records that they are not contacted again. A reply already ends their follow-ups.",
+      "The address whose follow-ups and future sends should stop within the requested scope.",
     ),
     allow_again: z
       .boolean()
       .optional()
       .describe("With email: only when the recruiter says this person may be contacted again."),
   })
-  .refine((input) => input.email || (input.campaign_id && !input.allow_again), {
+  .refine((input) => input.email || (input.campaign_id && !input.allow_again && !input.scope), {
     message: "Pass campaign_id to pause a campaign, or email to stop one person.",
   });
 const RoleId = z
@@ -368,7 +369,7 @@ export const nativeInstantlyWrites = [
     "pause_campaign",
     PauseCampaignInput,
     false,
-    "Pauses a campaign; stops further sends. With email instead, stops only that person: no follow-up or later email from this account reaches them, everyone else keeps going; it records that they are not contacted again, so later sends to them are refused, sends nothing and needs no confirmation. allow_again lifts that stop.",
+    "Pauses a campaign; stops further sends. With email and scope=role, stop that person only for the current role, including queued follow-ups. Use scope=account for account-wide opt-out. Report the returned outcome before claiming they are paused. allow_again lifts that stop.",
   ),
   tool(
     "get_email",
@@ -4110,7 +4111,7 @@ export async function runInstantlyWrite(
         return oneAtATime(
           prisma,
           [candidateMailDispatchLock(context), ["instantly-send", context.spaceId, serverId]],
-          () => stopContact(prisma, rest, context, serverId, { ...input, email }, owned?.campaigns),
+          async () => stopContact(prisma, rest, context, serverId, { ...input, email }, owned?.campaigns, input.scope === "role" ? (await requireRole(prisma, context)).id : undefined),
         );
       return {
         ...(await rest("POST", `/campaigns/${input.campaign_id}/pause`)),

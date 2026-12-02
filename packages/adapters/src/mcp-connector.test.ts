@@ -4091,6 +4091,7 @@ describe("local native Instantly campaign and lead tools", () => {
         email_list: ["sender@x.test"],
         sequences: [{ steps: [{ variants: [{ subject: "Hi", body: "Hello" }] }] }],
       } as Record<string, unknown>,
+      retainDeletedLead: false,
       existingLeads: [] as { id: string; email: string }[],
       /** The people the role's imported campaign holds. */
       importedLeads: [] as { id: string; email: string }[],
@@ -4245,6 +4246,8 @@ describe("local native Instantly campaign and lead tools", () => {
         if (lead && request.method === "DELETE") {
           const index = state.campaignLeads.findIndex((entry) => entry.id === lead[1]);
           if (index < 0) return new Response("{}", { status: 404 });
+          if (state.retainDeletedLead) return Response.json({});
+          state.existingLeads = state.existingLeads.filter((entry) => entry.id !== lead[1]);
           return Response.json(state.campaignLeads.splice(index, 1)[0]);
         }
         if (lead && request.method === "PATCH") {
@@ -5405,6 +5408,35 @@ describe("local native Instantly campaign and lead tools", () => {
         sentFrom: { "abe@x.test": "Senior Data Engineer Seattle" },
         state: expect.stringContaining("unsent draft, not the send"),
       });
+    });
+
+    it("removes only the selected role's queued recipient and blocks future dispatch for that role", async () => {
+      const { f } = await roleWithSixteen();
+      const otherCampaign = "223e4567-e89b-42d3-a456-4266141740c2";
+      f.roles.seed(`instantly-role-campaign:${SERVER.id}:role-2`, {
+        campaignId: otherCampaign, leads: { abe: { leadId: "other-abe", email: ABE.email } },
+      });
+      f.state.existingLeads = [{ id: ABE.id, email: ABE.email }];
+      const result = f.result(await f.run("pause_campaign", { email: ABE.email, scope: "role" }));
+      expect(result).toMatchObject({ roleId: "role-1", stopped: true, stoppedInCampaigns: [CAMPAIGN] });
+      expect(f.state.campaignLeads.map(person => person.email)).toEqual(OTHERS.map(person => person.email));
+      expect(f.state.effects.has('outreach-contact-stop:["w1","u1","abe@x.test"]')).toBe(false);
+      expect(f.roles.rows.get(`instantly-role-campaign:${SERVER.id}:role-2`)?.state).toMatchObject({leads: { abe: { email: ABE.email } }});
+      f.state.campaignLeads.push({ ...ABE });
+      const denied = await f.run("activate_campaign", { recipients: [ABE.email] });
+      expect((denied[0] as {message: string}).message).toContain("on hold for this role");
+      expect(sends(f)).toEqual([]);
+    });
+
+    it("keeps dispatch blocked without confirming a provider removal that did not happen", async () => {
+      const { f } = await roleWithSixteen();
+      f.state.existingLeads = [{ id: ABE.id, email: ABE.email }];
+      f.state.retainDeletedLead = true;
+      const events = await f.run("pause_campaign", { email: ABE.email, scope: "role" });
+      expect((events[0] as { message: string }).message).toContain("has not been verified");
+      expect(f.state.effects.get('outreach-contact-stop:["w1","u1","abe@x.test","role-1"]')).toMatchObject({status: "completed"});
+      f.state.retainDeletedLead = false;
+      expect(f.result(await f.run("pause_campaign", { email: ABE.email, scope: "role" }))).toMatchObject({ stopped: true, stoppedInCampaigns: [CAMPAIGN] });
     });
 
     it("stops one person for good without sending anything, and refuses a later send to them", async () => {
