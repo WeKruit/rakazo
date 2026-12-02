@@ -109,6 +109,8 @@ it("scopes each unsolicited update to the originals in its own notification", ()
   for (const [current, other] of [[first, second], [second, first]] as const) {
     const prompt = recruitingCheckinPrompt([current], facts);
     expect(prompt).toContain("Report only what changed for the senders listed in this notification.");
+    expect(prompt).toContain("report the incoming request and leave that action on hold");
+    expect(prompt).toContain("once across the people it affects");
     expect(prompt).toContain(current.body);
     expect(prompt).not.toContain(other.body);
   }

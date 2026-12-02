@@ -102,16 +102,18 @@ it("renders the connect card from a connection ask with a fallback icon and the 
   expect(container.querySelector("textarea")).toBeNull();
 });
 
-it("shows the complete addressed email before connecting without a send control", () => {
-  const draft = {
-    to: ["wei@example.test"],
-    subject: "Backend opportunity",
-    body: "Hi Wei,\nCould we talk?\nAlex",
-  };
-  render({ ...block, connection: { ...block.connection!, drafts: [draft] } });
-  const article = container.querySelector("article")!;
-  for (const text of [...draft.to, draft.subject, draft.body])
-    expect(article.textContent).toContain(text);
+it("shows every complete addressed draft on the connection card before any send approval", () => {
+  const drafts = [
+    { to: ["wei@example.test"], subject: "Backend opportunity", body: "Hi Wei,\nCould we talk?\nAlex" },
+    { to: ["jo@example.test"], subject: "Platform opportunity", body: "Hi Jo,\nThanks for your interest!\nAlex" },
+  ];
+  render({ ...block, connection: { ...block.connection!, drafts } });
+  const articles = [...container.querySelectorAll("article")];
+  expect(articles).toHaveLength(drafts.length);
+  for (const [index, draft] of drafts.entries()) {
+    for (const text of [...draft.to, draft.subject, draft.body])
+      expect(articles[index]?.textContent).toContain(text);
+  }
   expect(button("Connect")).toBeDefined();
   expect(button("Send")).toBeUndefined();
 });

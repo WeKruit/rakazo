@@ -530,7 +530,10 @@ describe("run facts", () => {
       "Google Calendar: not connected (the Interview page shows a Connect calendar button).",
     );
     expect(text).toContain("The default candidate sender is the recruiter's own Gmail.");
-    expect(text).toContain("A draft or a proposed time can be prepared without connecting an account.");
+    expect(text).toContain("Wording alone and proposed times can be prepared without connecting an account.");
+    expect(text).toContain("show every complete draft now on the Gmail Connect card");
+    expect(runFactsText({ ...facts, connections: { ...facts.connections!, gmail: true } }))
+      .not.toContain("show every complete draft now on the Gmail Connect card");
     const connected = fakeDeps({
       inputs: [person("a")],
       mailboxes: 1,
