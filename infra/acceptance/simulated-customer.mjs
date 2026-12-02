@@ -2167,16 +2167,18 @@ if (!MAILBOXES.length && !FRESH_SENDER) {
 const freeMailboxes = [...MAILBOXES];
 const waiting = [];
 let senders = 0;
-async function freshMailbox() {
+async function freshMailbox(route = "outreach") {
   const email = `kruit-sim-sender-${Date.now()}-${Math.random().toString(36).slice(2, 6)}@example.com`;
   const password = `Sim-${crypto.randomUUID()}`;
   await owner.rpc("deployment/createAccount", { email, name: "Noah Reed", password });
-  senders += 1;
-  await owner.rpc("deployment/assignSendingMailbox", {
-    accountEmail: email,
-    mailbox: FRESH_SENDER.replace("{n}", String(senders)),
-    displayName: "Noah Reed",
-  });
+  if (route === "outreach") {
+    senders += 1;
+    await owner.rpc("deployment/assignSendingMailbox", {
+      accountEmail: email,
+      mailbox: FRESH_SENDER.replace("{n}", String(senders)),
+      displayName: "Noah Reed",
+    });
+  }
   return Object.assign([email, password], { fresh: true });
 }
 const takeMailbox = () =>
@@ -2249,11 +2251,12 @@ await Promise.all(
         rows.push(await runOne(journey, sample, owner));
         continue;
       }
-      const mailbox = await takeMailbox();
+      const personalGmail = journey.isolatedPanelGmail && process.env.RAKAZO_SIM_PRIVATE_PANEL === "1";
+      const mailbox = personalGmail ? await freshMailbox("own_gmail") : await takeMailbox();
       try {
         rows.push(await runOne(journey, sample, owner, mailbox));
       } finally {
-        giveBack(mailbox);
+        if (!personalGmail) giveBack(mailbox);
       }
     }
   }),
