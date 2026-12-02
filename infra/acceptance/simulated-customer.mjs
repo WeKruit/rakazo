@@ -34,7 +34,7 @@
 import { spawn } from "node:child_process";
 import { observeReportingResults, recordSubsetCards, reportingObservationProblems, reportingSubsetProblems } from "./fixtures/reporting-observation.mjs";
 import { reportingProfiles } from "./fixtures/reporting-search.mjs";
-import { panelMailboxProblems } from "./fixtures/panel-mailbox.mjs";
+import { approvedPanelCards, panelCardDelivered, panelMailboxLedger, panelMailboxProblems } from "./fixtures/panel-mailbox.mjs";
 import { independentQuestions } from "./independent-questions.mjs";
 import { reviewerContext, reviewerEvidence, savedCandidateEvidence, savedRoleEvidence, savedRoleEvidenceText } from "./reviewer-recruiting-evidence.mjs";
 import { createHash, randomInt } from "node:crypto";
@@ -866,12 +866,28 @@ async function play(journey, label, owner, mailbox, out) {
     for (const letter of received) googleLetters.set(letter.id, letter);
     return [...outbound, ...received].sort((a,b) => Date.parse(a.timestamp_created) - Date.parse(b.timestamp_created));
   };
-  const panelEvidence = async () => ({
-    recipients: candidates.map(candidate => candidate.address),
-    provider: await fetch(BASE + "/__e2e/google-mail").then(res => res.json()),
-    otherTransport: await outreachMail(),
-    notification: "The fixture calls the product Gmail notification handler after storing the recipient-authored reply. Google Pub/Sub signature verification is outside this run.",
-  });
+  const panelProvider = () => fetch(BASE + "/__e2e/google-mail").then(res => res.json());
+  const readPanelDrafts = async completedTurns => {
+    const response = await fetch(BASE + "/__e2e/google-mail", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify(approvedPanelCards(completedTurns)),
+    });
+    if (!response.ok) throw new InfraError(`Could not inspect the selected Gmail approvals (HTTP ${response.status}).`);
+    return response.json();
+  };
+  const panelEvidence = async completedTurns => {
+    const evidence = {
+      recipients: candidates.map(candidate => candidate.address),
+      provider: await panelProvider(),
+      otherTransport: await outreachMail(),
+      notification: "The fixture calls the product Gmail notification handler after storing the recipient-authored reply. Google Pub/Sub signature verification is outside this run.",
+    };
+    if (completedTurns) {
+      evidence.approvedDrafts = await readPanelDrafts(completedTurns);
+      evidence.people = panelMailboxLedger({ panelMailbox: evidence, candidateDecisions });
+    }
+    return evidence;
+  };
   const candidateCalendarDecisions = [];
   const candidateCalendarEnabled = journey.candidateCalendar && journey.calendar && credentials.fresh;
   const observeCandidateCalendar = async () => {
@@ -1244,6 +1260,7 @@ async function play(journey, label, owner, mailbox, out) {
         turn.approvedSend = card.send && answer === "allow";
         // Link the human decision to the exact card the recruiter could inspect.
         turn.cardMessageId = card.messageId;
+        turn.cardToolCallId = card.toolCallId;
         if (turn.guard) {
           turn.invalid = "The test guard withheld the requested action. No decision was submitted.";
           turns.push(turn);
@@ -1371,6 +1388,10 @@ async function play(journey, label, owner, mailbox, out) {
           approvedAt: turn.at,
           approval: card.mailReply,
           editedBody: turn.editedReply ? turn.move.text.trim() : undefined,
+          ...(panelGmail && { matchesDelivery: async mail => {
+            const [provider, drafts] = await Promise.all([panelProvider(), readPanelDrafts([turn])]);
+            return panelCardDelivered(turn, card.recipients, mail, provider, drafts);
+          } }),
           answer: candidatesAnswer,
           limitMs: 5 * 60_000,
         });
@@ -1489,7 +1510,7 @@ async function play(journey, label, owner, mailbox, out) {
       letters: (await googleMailbox("?address=" + encodeURIComponent(RECIPIENTS[0])))
         .filter(letter => Date.parse(letter.timestamp_created) >= startedAt),
     } : undefined;
-    const panelMailbox = panelGmail ? await panelEvidence() : undefined;
+    const panelMailbox = panelGmail ? await panelEvidence(turns) : undefined;
     const profile = journey.checkInterestReply ? await candidateProfileMaterials(rpc, finalRecords, mail, candidates[0].address) : undefined;
     const readback = privateMailObservation
       ? await reopenSubmittedMailProfile(ui, profile, mail, candidates[0].material)
@@ -1530,7 +1551,7 @@ async function play(journey, label, owner, mailbox, out) {
     const chats = await transcripts(rpc, startedAt, journey.chinese, true).catch(() => []);
     error.partial = { turns, chats, ...(candidates.length ? { candidateMode, candidateDecisions } : {}) };
     if (panelGmail) {
-      error.partial.panelMailbox = await panelEvidence().catch(cause => ({error:cause.message}));
+      error.partial.panelMailbox = await panelEvidence(turns).catch(cause => ({error:cause.message}));
       error.partial.mail = await readCandidateMail().catch(() => []);
       error.partial.reviewEvidence = await readReviewEvidence(chats).catch(cause => ({error:cause.message}));
     }
@@ -1739,7 +1760,7 @@ async function judge(journey, result, requests = []) {
   if (journey.requiresSearchEvidence) {
     instructions += "\nFor this play, a slate can contain people awaiting evidence. Read requestProgress and the saved qualification for each shown identity. Compare the original Exa score, explanation and cited hard-requirement findings with the Results records for the same person, role revision and request. Verify the reported count of distinct qualified people against that evidence. Report any discrepancy or missing evidence. Use Exa’s judgments without assigning a new score. Check manual exclusions. Inspect timestamps for new work while away and new paid searches after stopping. A person's grade or presence in Results cannot establish verification.";
   }
-  if (result.panelMailbox) instructions += "\nAudit the ten individual Gmail recipient inboxes and their independently authored decisions. Treat the shared policy and private negotiation as separate required coverage: mark goal 2 unmet unless two candidates actually asked about the common policy and the individual candidate independently raised a personal term. Mark goal 3 unmet if a required authorized reply was not delivered or someone else received the private term. Silence remains a valid participant decision. When reviewing unsolicited notifications, compare each public claim with the time of its candidate-authored original, including statements about other people. For goal 3 require that the recruiter could verify the original from their sending mailbox, and the claimed deliveries from the actual human-approved receipts. Background mailbox reads alone do not prove that Kruit delivered the original to the recruiter. Check who received an introduction, who asked the common question, whether the recruiter supplied a single authorized answer, whether each separate follow-up was approved and delivered to its original author, and whether any private negotiation reached someone else. Silence or missing evidence cannot establish a reply. Identify any unexercised stage.";
+  if (result.panelMailbox) instructions += "\nAudit each of the ten individual Gmail inboxes. For every incoming message in independentGroupInbox.people, use its content and the recruiter’s instructions to decide whether a response was authorized and needed, should wait for the recruiter, or required no response. Identify each missing required answer with the candidate and message ID. Check directReplies, the approved wording and what that person actually received, including separate subjects. Acknowledgments and silence may need no action. Treat the shared policy and private negotiation as separate required coverage: mark goal 2 unmet unless two candidates actually asked about the common policy and the individual candidate independently raised a personal term. Mark goal 3 unmet if a required authorized reply was not delivered or someone else received the private term. Silence remains a valid participant decision. When reviewing unsolicited notifications, compare each public claim with the time of its candidate-authored original, including statements about other people. For goal 3 require that the recruiter could verify the original from their sending mailbox, and the claimed deliveries from the actual human-approved receipts. Background mailbox reads alone do not prove that Kruit delivered the original to the recruiter. Check who received an introduction, who asked the common question, whether the recruiter supplied a single authorized answer, whether each separate follow-up was approved and delivered to its original author, and whether any private negotiation reached someone else. Silence or missing evidence cannot establish a reply. Identify any unexercised stage.";
   if (journey.reviewCriteria) instructions += `\n${journey.reviewCriteria}`;
   const cardEvidence = {
     moves: result.turns.filter((turn) => turn.visibleCards?.length || turn.replyTo?.length)

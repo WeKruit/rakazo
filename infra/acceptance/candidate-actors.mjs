@@ -265,13 +265,15 @@ export async function observeCandidateDelivery({
   recipients,
   approvedAt,
   editedBody,
+  matchesDelivery,
   answer,
   limitMs,
 }) {
   const until = Date.now() + limitMs;
   do {
     const mail = await readMail();
-    if (candidateDeliveryArrived(mail, candidates, { approval, recipients, approvedAt, editedBody }))
+    if (matchesDelivery ? await matchesDelivery(mail) :
+        candidateDeliveryArrived(mail, candidates, { approval, recipients, approvedAt, editedBody }))
       return { delivered: true, answers: await answer(mail) };
     const remaining = until - Date.now();
     if (remaining <= 0) break;

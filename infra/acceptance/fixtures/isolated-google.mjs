@@ -10,6 +10,7 @@ const gmailRead = "https://www.googleapis.com/auth/gmail.readonly";
 const gmailReadIds = new Map([["get_message", "messageId"], ["get_thread", "threadId"]]);
 const calendarHost = "calendarmcp.googleapis.com";
 const googleAuth = ["accounts.google.com", "oauth2.googleapis.com"];
+const messageIdHeader = id => `<${id}@branch-mail.example.test>`;
 // Independent recipients retain the bytes actually accepted by Gmail's REST send endpoint.
 export function decodeSubmission(raw) {
   const mime = Buffer.from(raw, "base64url").toString("utf8");
@@ -194,7 +195,6 @@ export function isolatedGoogle({ inbox = new Map(), clientReplies = [], gmailRea
       ...[...inbox.values()].flat().filter(m => m.threadId === threadId && m.from === owner),
       ...clientReplies.filter(m => m.threadId === threadId && m.to === owner),
     ].sort((a,b) => Date.parse(a.receivedAt) - Date.parse(b.receivedAt));
-    const messageId = (m) => `<${m.id}@branch-mail.example.test>`;
     const threadPath = /^\/gmail\/v1\/users\/me\/threads\/([^/]+)$/.exec(url.pathname);
     if (threadPath && (!init.method || init.method === "GET")) {
       if (!grant.scopes.includes(gmailRead)) return new Response(null, { status: 403 });
@@ -202,8 +202,8 @@ export function isolatedGoogle({ inbox = new Map(), clientReplies = [], gmailRea
       const originals = threadMessages(threadId);
       if (!originals.length) return new Response(null, { status: 404 });
       const messages = originals.map(m => ({ id:m.id,threadId,labelIds:[m.from===owner?"SENT":"INBOX"],
-        payload:{headers:[{name:"Message-ID",value:messageId(m)},{name:"Subject",value:m.subject},
-          {name:"From",value:m.from},{name:"To",value:m.to}, ...(m.inReplyTo?[{name:"In-Reply-To",value:m.inReplyTo.startsWith("<")?m.inReplyTo:`<${m.inReplyTo}@branch-mail.example.test>`}]:[])]} }));
+        payload:{headers:[{name:"Message-ID",value:messageIdHeader(m.id)},{name:"Subject",value:m.subject},
+          {name:"From",value:m.from},{name:"To",value:m.to}, ...(m.inReplyTo?[{name:"In-Reply-To",value:m.inReplyTo.startsWith("<")?m.inReplyTo:messageIdHeader(m.inReplyTo)}]:[])]} }));
       return Response.json({id:threadId,messages});
     }
     if (url.pathname === "/gmail/v1/users/me/messages/send" && init.method === "POST") {
@@ -216,8 +216,8 @@ export function isolatedGoogle({ inbox = new Map(), clientReplies = [], gmailRea
       if (submission.threadId) {
         const chain = threadMessages(submission.threadId);
         const last = chain.at(-1);
-        if (!last || !chain.some(m => m.from === owner && m.to === message.to) ||
-            message.inReplyTo !== messageId(last)) return new Response(null, {status:409});
+        if (!last || (last.from === owner ? last.to : last.from) !== message.to ||
+            message.inReplyTo !== messageIdHeader(last.id)) return new Response(null, {status:409});
       }
       const delivery = {
         id: randomBytes(8).toString("hex"),
@@ -241,12 +241,14 @@ export function isolatedGoogle({ inbox = new Map(), clientReplies = [], gmailRea
       return {
         ...(loopbackOrigin ? {
           transport: "in-process mail emulator", browserOrigin: loopbackOrigin,
-          ...(panelEvidence ? { received: clientReplies.map(({id,threadId,inReplyTo,from,to,body,receivedAt}) => ({id,threadId,inReplyTo,from,to,body,receivedAt})),
+          ...(panelEvidence ? { received: clientReplies.map(({id,threadId,inReplyTo,from,to,subject,body,receivedAt}) => ({id,rfcMessageId:messageIdHeader(id),threadId,inReplyTo,from,to,subject,body,receivedAt})),
           reads: gmailReads.map(read => ({...read})), } : {}),
         } : {}),
         accounts: [...new Set([...grants.values()].map(grant => grant.owner))],
-        sent: [...inbox.values()].flat().map(({id, threadId, from, to, receivedAt, subject, body, attachments = []}) => ({
-          id, threadId, from, to, receivedAt, subject, body, attachments: attachments.map(({bytes, ...metadata}) => metadata),
+        sent: [...inbox.values()].flat().map(({id, threadId, from, to, receivedAt, subject, body, inReplyTo, references, attachments = []}) => ({
+          id, threadId, from, to, receivedAt, subject, body,
+          ...(panelEvidence ? { rfcMessageId:messageIdHeader(id), inReplyTo:inReplyTo ?? null, references:references ?? null } : {}),
+          attachments: attachments.map(({bytes, ...metadata}) => metadata),
         })),
       };
     },

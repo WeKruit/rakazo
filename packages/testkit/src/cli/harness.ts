@@ -423,6 +423,16 @@ async function main() {
         if (serveMode && request.method === "GET" && path === "/__e2e/google-mail") {
           return Response.json(google!.mailReceipts(), { headers: { "cache-control": "no-store" } });
         }
+        if (candidateInbox && loopbackMail && process.env.RAKAZO_SIM_PRIVATE_PANEL === "1" &&
+            request.method === "POST" && path === "/__e2e/google-mail") {
+          const cards = await request.json();
+          if (!Array.isArray(cards) || !cards.every(card => typeof card?.messageId === "string" &&
+              typeof card.groupId === "string" && typeof card.toolCallId === "string"))
+            return new Response(null, { status: 400 });
+          const { panelApprovalDrafts } = await import("../../../../infra/acceptance/fixtures/panel-mailbox.mjs");
+          return Response.json(await panelApprovalDrafts(handles.prisma, cards, google!.mailReceipts().accounts,
+            new Set(candidateInbox.inbox.keys())), { headers: { "cache-control": "no-store" } });
+        }
         // A served backend's calendar: a play allows access on the emulated consent screen (POST
         // {authorizationUrl} → the redirect back with its code) and reads what was booked (GET).
         if (serveMode && new URL(request.url).pathname === "/__e2e/calendar") {
