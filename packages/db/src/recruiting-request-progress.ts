@@ -150,6 +150,7 @@ export type RoleRequestFacts = {
   awaitingCalibration: boolean;
   needsNewCalibrationSample: boolean;
   replacementCalibration: boolean;
+  /** The request can expand beyond its first sample. Human decisions remain on the round. */
   calibrated: boolean;
   searching: boolean;
 };
@@ -289,6 +290,14 @@ export async function roleRequestFacts(
       ORDER BY r.id, COALESCE(n."completedAt",n."createdAt") DESC
     ), rounds AS (
       SELECT c.* FROM recruiting_calibration_rounds c JOIN roles r ON r.id=c."roleId"
+    ), expansion AS (
+      SELECT DISTINCT c."roleId" FROM rounds c JOIN requests q ON q."roleId"=c."roleId"
+      WHERE c."approvedAt" IS NOT NULL OR (
+        q.target > ${RECRUITING_CALIBRATION_ROUND_SIZE}
+        AND (SELECT count(DISTINCT key) FROM unnest(c."candidateKeys") key)=${RECRUITING_CALIBRATION_ROUND_SIZE}
+        AND NOT EXISTS (SELECT 1 FROM rounds later WHERE later."roleId"=c."roleId" AND later.round>=c.round
+          AND ${calibrationRoundRejected(Prisma.sql`later."effectId"`)})
+      )
     ), shown AS (
       SELECT c."roleId", p.key, min(c.round) AS first_round, min(c."createdAt") AS first_shown
       FROM rounds c CROSS JOIN LATERAL unnest(c."candidateKeys") AS p(key) GROUP BY c."roleId",p.key
@@ -348,7 +357,7 @@ export async function roleRequestFacts(
           unshown === "discovery"
             ? Prisma.sql`(EXISTS (SELECT 1 FROM recruiting_assessments a WHERE a."roleId"=r.id
               AND a."candidateKey"=c."candidateKey" AND a."requirementsRevision"=r.revision AND a."exaEvidence" IS NOT NULL)
-              OR (NOT EXISTS (SELECT 1 FROM rounds x WHERE x."roleId"=r.id AND x."approvedAt" IS NOT NULL)
+              OR (NOT EXISTS (SELECT 1 FROM expansion x WHERE x."roleId"=r.id)
                 AND EXISTS (SELECT 1 FROM recruiting_candidate_occurrences o WHERE o."roleId"=r.id AND o."candidateKey"=c."candidateKey")))`
             : Prisma.sql`c."candidateKey" IN (${Prisma.join([...unshown])})`
         }
@@ -363,7 +372,7 @@ export async function roleRequestFacts(
         AND (SELECT count(DISTINCT key) FROM unnest(latest."candidateKeys") key)=${RECRUITING_CALIBRATION_ROUND_SIZE})
         AS "awaitingCalibration",
       COALESCE(latest.rejected,false) AS "replacementCalibration",
-      EXISTS (SELECT 1 FROM rounds c WHERE c."roleId"=r.id AND c."approvedAt" IS NOT NULL) AS calibrated,
+      EXISTS (SELECT 1 FROM expansion c WHERE c."roleId"=r.id) AS calibrated,
       (q."activeSearchKey" IS NOT NULL OR EXISTS (SELECT 1 FROM external_effects e JOIN runs n ON n.id=e."runId"
         WHERE n."threadId"=r."sourceThreadId" AND e.kind='work_estimate' AND e.status='running'
           AND starts_with(e."idempotencyKey",'work_estimate:agent_run_'))) AS searching,
@@ -691,9 +700,9 @@ export async function continueRoleDiscovery(
         recruitingRequestId: requestId,
         wakeKey: `recruiting-request:${key.roleId}:${requestId}:${cause}`,
         text: facts.replacementCalibration
-          ? `The recruiter rejected the current calibration profile on request ${requestId} and requested a replacement. Use the recorded round feedback and publish a new sample of ten different people. The replacement still needs a calibration decision.`
+          ? `The recruiter rejected the current calibration profile on request ${requestId} and requested a replacement. Use the recorded round feedback and publish a new sample of ten different people. Show the replacement to the recruiter and check the current request before continuing.`
           : facts.needsNewCalibrationSample
-            ? `The original calibration on request ${requestId} contains fewer than ten different people. Complete a new sample of ten previously unshown people for a recruiter decision.`
+            ? `The original calibration on request ${requestId} contains fewer than ten different people. Complete a new sample of ten previously unshown people for the recruiter to review.`
             : `The recruiter authorized sourcing on request ${requestId}. At this update ${counted} / ${target} were verified in Results, with ${remaining} still needed. Optional feedback is open. Check the current request, saved people and running work before continuing.`,
       },
     },
@@ -714,7 +723,7 @@ export async function continueChangedRoleDiscovery(
     SELECT r."sourceThreadId" AS "threadId", c."ownerBotId" AS "botId" FROM recruiting_roles r
     JOIN recruiting_calibration_rounds c ON c."roleId"=r.id
     WHERE r.id=${scope.roleId} AND r."spaceId"=${scope.spaceId} AND r."userId"=${scope.userId}
-      AND r."archivedAt" IS NULL AND c."approvedAt" IS NOT NULL AND c."ownerBotId" IS NOT NULL
+      AND r."archivedAt" IS NULL AND c."ownerBotId" IS NOT NULL
       AND EXISTS(SELECT 1 FROM recruiting_search_requests q WHERE q."roleId"=r.id)
     ORDER BY c.round DESC LIMIT 1`;
   if (owner?.botId)

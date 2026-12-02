@@ -251,6 +251,35 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
     return run.id;
   }
 
+  it("continues a larger search after its first ten are shown without a recruiter decision", async () => {
+    const role = await roleRunFixture();
+    const scope = paidScope(role);
+    await prisma.$transaction((tx) =>
+      recruiting.setRoleSearchTarget(tx, scope, role.message, { asked: 25 }),
+    );
+    expect(await recruiting.roleDiscoveryGate(prisma, scope)).toMatchObject({ maxPeople: 10 });
+    const sample = await prisma.recruitingCalibrationRound.create({
+      data: {
+        roleId: scope.roleId, round: 1, ownerBotId: botId, effectId: crypto.randomUUID(),
+        candidateKeys: Array.from({ length: 10 }, (_, i) => `unverified-sample-${i}`),
+      },
+    });
+    const resume = () => prisma.$transaction((tx) =>
+      recruiting.continueRoleDiscovery(tx, scope, "round:1", role.message.id),
+    );
+    await resume();
+    await resume();
+    expect(await prisma.sessionInput.count({ where: {
+      session: { threadId: role.thread.id },
+      payload: { path: ["wakeKey"], equals: `recruiting-request:${scope.roleId}:${role.message.id}:round:1` },
+    } })).toBe(1);
+    expect(await recruiting.roleDiscoveryGate(prisma, scope)).toMatchObject({
+      target: 25, counted: 0, remaining: 25, maxPeople: 25,
+    });
+    expect(await prisma.recruitingCalibrationRound.findUniqueOrThrow({ where: { id: sample.id } }))
+      .toMatchObject({ approvedAt: null });
+  });
+
   it("keeps a REST 402 on its request, suppresses automatic POSTs, and resumes that same request once", async () => {
     const original = await roleRunFixture();
     const other = await roleRunFixture();

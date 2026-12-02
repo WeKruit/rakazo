@@ -154,7 +154,7 @@ export function requestPresentationPeople(
   const calibrating = !facts.calibrated || facts.replacementCalibration;
   if (calibrating && candidateKeys.length !== RECRUITING_CALIBRATION_ROUND_SIZE)
     throw new RecruitingCalibrationRoundError(
-      `Calibration requires exactly ${RECRUITING_CALIBRATION_ROUND_SIZE} distinct saved people. Keep the current people in Results, report verified progress separately, and complete the sample before publishing it for approval.`,
+      `Calibration requires exactly ${RECRUITING_CALIBRATION_ROUND_SIZE} distinct saved people. Keep the current people in Results, report verified progress separately, and complete the sample before presenting it to the recruiter.`,
     );
   const keys: string[] = [];
   let slots = presentationSlots;
