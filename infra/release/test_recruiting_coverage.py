@@ -30,7 +30,7 @@ class RecruitingCoverage(unittest.TestCase):
         self.assertCountEqual(
             requests, [key for _, keys in self.cards for key in keys.split("、")]
         )
-        status_table = re.search(r"^\|[^\n]*(?:\n\|[^\n]*)+", self.board, re.M).group()
+        status_table = re.search(r"^\| 进行中 \|[^\n]*(?:\n\|[^\n]*)+", self.board, re.M).group()
         self.assertCountEqual(self.modules, re.findall(r"\bM\d+\b", status_table))
 
     def test_status_cards_open_their_evidence_and_local_links_resolve(self):
