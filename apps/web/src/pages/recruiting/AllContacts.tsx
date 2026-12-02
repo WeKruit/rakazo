@@ -270,10 +270,10 @@ export function AllContacts({
       .join("\n");
 
   /** Hands work that needs the assistant (sending, importing) to it as a draft to review. */
-  const askAssistant = (message: string) => {
-    if (!globalGroup) return;
-    writeComposerDraft(`group:${globalGroup.id}`, message);
-    navigate(`/app/g/${encodeURIComponent(globalGroup.id)}?view=conversation`);
+  const askAssistant = (message: string, groupId = globalGroup?.id) => {
+    if (!groupId) return;
+    writeComposerDraft(`group:${groupId}`, message);
+    navigate(`/app/g/${encodeURIComponent(groupId)}?view=conversation`);
   };
 
   const run = async (work: () => Promise<string>) => {
@@ -657,10 +657,7 @@ export function AllContacts({
                 ))}
               </DropdownMenuSubContent>
             </DropdownMenuSub>
-            <DropdownMenuItem
-              disabled={!people.length || !globalGroup}
-              onClick={() => setEnroll(true)}
-            >
+            <DropdownMenuItem disabled={!people.length} onClick={() => setEnroll(true)}>
               <Trans>Add to sequence</Trans>
             </DropdownMenuItem>
             <DropdownMenuItem disabled={!people.length} onClick={() => setDialog("activity")}>
@@ -679,12 +676,7 @@ export function AllContacts({
           <span className="text-sm">
             <Trans>{people.length} selected</Trans>
           </span>
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={!globalGroup || busy}
-            onClick={() => setEnroll(true)}
-          >
+          <Button size="sm" variant="outline" disabled={busy} onClick={() => setEnroll(true)}>
             <Trans>Add to sequence</Trans>
           </Button>
           <Button size="sm" variant="outline" disabled={busy} onClick={() => setDialog("tag")}>
@@ -949,13 +941,10 @@ export function AllContacts({
                           <td className="px-3 py-2">
                             <div className="flex items-center gap-1">
                               {person.email ? (
-                                <a
-                                  className="flex size-8 shrink-0 items-center justify-center rounded text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
-                                  href={`mailto:${encodeURIComponent(person.email)}`}
-                                  aria-label={t`Email ${name}`}
-                                >
-                                  <ProfileMailIcon className="size-4" />
-                                </a>
+                                <span className="inline-flex items-center gap-1 text-muted-foreground">
+                                  <ProfileMailIcon className="size-4 shrink-0" />
+                                  {person.email}
+                                </span>
                               ) : null}
                               {linkedinUrl ? (
                                 <a

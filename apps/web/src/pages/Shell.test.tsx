@@ -3657,6 +3657,13 @@ it("starts an unsent email draft from Contacts while preserving the current comp
   expect(shellApi.followUp).toHaveBeenCalledExactlyOnceWith({
     groupId: "group-1",
     text: expect.stringContaining("Prepare a personalized first email and follow-ups"),
+    recruitingContext: {
+      roleTitle: expect.any(String),
+      contact: {
+        name: "Synthetic Avery Keep original evidence",
+        reference: view.candidate.candidateKey,
+      },
+    },
     clientNonce: expect.any(String),
   });
   expect(shellApi.followUp.mock.calls[0]![0].text).toContain(

@@ -1,7 +1,7 @@
 import type { RecruitingChatContext, RecruitingCorrespondenceReference } from "@rakazo/contracts";
 import { createContext, useContext } from "react";
 
-/** A person selected in the workbench: display name plus an optional short record reference. */
+/** A person selected in the workbench: display name plus an optional record reference. */
 export type RecruitingChatContact = { name: string; reference?: string };
 
 /**
@@ -47,7 +47,7 @@ export function recruitingChatContext(
 ): RecruitingChatContext | undefined {
   const role = bounded(roleTitle);
   const name = bounded(contact?.name);
-  const reference = bounded(contact?.reference);
+  const reference = contact?.reference?.trim() ? contact.reference : undefined;
   if (!role && !name && !schedulingPlanId) return undefined;
   return {
     ...(schedulingPlanId ? { schedulingPlanId } : {}),

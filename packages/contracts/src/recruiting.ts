@@ -1563,7 +1563,7 @@ export const RecruitingChatContextSchema = z
     schedulingPlanId: Id.max(200).optional(),
     roleTitle: ChatContextText.optional(),
     contact: z
-      .strictObject({ name: ChatContextText, reference: ChatContextText.optional() })
+      .strictObject({ name: ChatContextText, reference: RecruitingId.optional() })
       .optional(),
   })
   .refine(

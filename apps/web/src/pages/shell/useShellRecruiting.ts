@@ -751,6 +751,10 @@ export function useShellRecruiting({
       candidateRequests.current.set(key, clientNonce);
       await rpc.threads.followUp({
         ...(inGroup ? { groupId: groupId! } : { botId: active!.id }),
+        recruitingContext: recruitingChatContext(candidate.roleTitle, {
+          name: candidate.name || candidate.linkedinUrl || candidate.candidateKey,
+          reference: candidate.candidateKey,
+        }),
         text,
         clientNonce,
       });
