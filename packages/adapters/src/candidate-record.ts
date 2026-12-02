@@ -69,7 +69,15 @@ export async function readCandidateRecords(
     email: { equals: email, mode: "insensitive" as const },
   }));
   const lookups = await nativeContactLookupReceipts(prisma, actor);
-  const [occurrences, campaigns, namedContacts, reviewed] = await Promise.all([
+  const [contactsByAddress, occurrences, campaigns, namedContacts, reviewed] = await Promise.all([
+    prisma.recruitingCandidate.findMany({
+      where: {
+        roleId,
+        role: owner,
+        OR: emails.map((email) => ({ contactEmail: { equals: email, mode: "insensitive" } })),
+      },
+      select: { candidateKey: true, contactEmail: true },
+    }),
     prisma.recruitingCandidateOccurrence.findMany({
       where: { roleId, candidate: { role: owner }, OR: whereEmail },
       select: { candidateKey: true, email: true },
@@ -83,6 +91,7 @@ export async function readCandidateRecords(
   const claims = new Map(emails.map((email) => [email, new Set<string>()]));
   const claim = (candidateKey: string, email: string | null) =>
     email && claims.get(email.trim().toLowerCase())?.add(candidateKey);
+  for (const contact of contactsByAddress) claim(contact.candidateKey, contact.contactEmail);
   for (const binding of reviewed) claim(binding.candidateKey, binding.address);
   for (const occurrence of occurrences) claim(occurrence.candidateKey, occurrence.email);
   for (const [key, rows] of lookups.emails)

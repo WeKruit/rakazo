@@ -50,7 +50,7 @@ import {
 } from "./candidate-mail-arrival.js";
 import { resolveCandidateMailInboxId } from "./candidate-mail-choice-read.js";
 import { readCandidateMailMaterials } from "./candidate-mail-materials.js";
-import { readableCandidateMail } from "./candidate-mail-role-matches.js";
+import { matchingCandidateMailRoles, readableCandidateMail } from "./candidate-mail-role-matches.js";
 import { offerAccountMailboxCheckins, scanCandidateMailboxes } from "./candidate-mail-scan.js";
 import { executeCandidateContact } from "./candidate-contact.js";
 import { readCandidateRecords } from "./candidate-record.js";
@@ -641,6 +641,38 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
     ).toMatchObject({ candidateKey: null, identityAmbiguous: true });
     expect(await progress()).toEqual(before);
   });
+  it("reads one registered address per person and resolves shared addresses by the original role thread", async () => {
+    const contactEmail = "Adam.ylol@wekruit.com";
+    const key = "contact:" + contactEmail.toLowerCase();
+    await prisma.recruitingCandidate.createMany({
+      data: [platform, analytics].map((roleId) => ({
+        roleId, candidateKey: key, contactEmail, contactName: "Adam.ylol",
+      })),
+    });
+    const page = await correspondence.getRecruitingRoleCandidates(
+      { prisma } as never, actor, { threadId: platform } as never,
+      { threadId: platform, query: contactEmail },
+    );
+    expect(page.items.map((person) => [person.key, person.email?.toLowerCase()])).toEqual([
+      ["sourced:" + key, contactEmail.toLowerCase()],
+    ]);
+    const record = await readCandidateRecords(prisma, actor, {
+      roleId: platform, threadId: platform, emails: [contactEmail],
+    });
+    expect(record.get(contactEmail.toLowerCase())?.candidateKey).toBe(key);
+    const first = email(contactEmail, "Invitation", "sent");
+    const incoming = email(contactEmail, "Re: Invitation", "received");
+    const newThreadRoles = await matchingCandidateMailRoles(prisma, actor, incoming);
+    expect(newThreadRoles.map(r => r.id).sort()).toEqual([platform, analytics].sort());
+    await projectRecruitingInboxMessages(prisma, actor, {
+      roleId: platform, observedAt: new Date(), emails: [first],
+    });
+    const inOriginal = await matchingCandidateMailRoles(prisma, actor, {
+      ...incoming, providerThreadId: first.providerThreadId,
+    });
+    expect(inOriginal.map(r => r.id)).toEqual([platform]);
+  });
+
   async function addSourcedProfile(roleId: string, personKey: string, address: string) {
     const run = await prisma.run.create({
       data: { ...scope, botId: bot, threadId: roleId, trigger: "user", status: "completed" },

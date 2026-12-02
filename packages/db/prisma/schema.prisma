@@ -1808,6 +1808,9 @@ model RecruitingCandidate {
   roleId String
   role RecruitingRole @relation(fields: [roleId], references: [id], onDelete: Cascade)
   candidateKey String
+  /// Directly registered role contact. Independent of search and delivery receipts.
+  contactName String?
+  contactEmail String?
   /// One durable sourcing credit per person on a role. Qualification is evaluated separately.
   creditedRequestId String?
   creditedRequest RecruitingSearchRequest? @relation(fields: [roleId, creditedRequestId], references: [roleId, sourceMessageId], onDelete: NoAction)

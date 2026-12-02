@@ -574,6 +574,21 @@ async function createRoleInTransaction(tx: Tx, actor: Actor, input: CreateRoleIn
       currentRevisionId: randomUUID(),
     },
   });
+  if (process.env.RAKAZO_INTERNAL_DELIVERY_ONLY === "true") {
+    const names = ["Noah.Liu", "Adam.ylol", "Admin1"];
+    await tx.recruitingCandidate.createMany({
+      data: names.map((name) => {
+        const email = `${name}@wekruit.com`;
+        return {
+          roleId: role.id,
+          candidateKey: `contact:${email.toLowerCase()}`,
+          contactName: name,
+          contactEmail: email,
+        };
+      }),
+      skipDuplicates: true,
+    });
+  }
   await tx.recruitingRoleRevision.create({
     data: { id: role.currentRevisionId, roleId: role.id, revision: 1, ...definitionData(input) },
   });
@@ -4117,14 +4132,16 @@ export function candidateIndexQuery(
       c."revision", c.verdict->>'fit' AS "recruiterVerdict", c."consideration",
       ${includeMatches ? Prisma.sql`${displayMatches},reviewer."pageId" AS "reviewerPageId", provider."pageId" AS "providerPageId", reviewer."roleRevisionId" AS "reviewerRoleRevisionId", reviewer.grade AS "reviewerGrade", reviewer.score AS "reviewerScore",reviewer.reason AS "gradeReason",reviewer."providerEffectId" AS "gradeProviderEffectId", provider.score AS "providerScore", provider."roleRevisionId" AS "providerRoleRevisionId", ${rankingValue} AS "rankingValue",` : Prisma.empty}
       ${matchSort ? Prisma.sql`${sortMatch} AS "matchValue",` : Prisma.empty}
-      COALESCE(NULLIF(btrim(p.email),''),c."outreachEmail") AS email,
+      COALESCE(NULLIF(btrim(p.email),''),c."contactEmail",c."outreachEmail") AS email,
       CASE WHEN c."outreachOnly" THEN 'recruiter_outreach' END AS origin,
       p."pageId" AS "sourcePageId", p."rowIndex" AS "sourceRowIndex",
       ${Prisma.join(
         fields.map(([column]) =>
-          column === "evidenceUrls"
-            ? Prisma.sql`profile.${Prisma.raw(`"${column}"`)}->'value' AS ${Prisma.raw(`"${column}"`)}`
-            : Prisma.sql`profile.${Prisma.raw(`"${column}"`)}->>'value' AS ${Prisma.raw(`"${column}"`)}`,
+          column === "name"
+            ? Prisma.sql`COALESCE(profile."name"->>'value', c."contactName") AS name`
+            : column === "evidenceUrls"
+              ? Prisma.sql`profile.${Prisma.raw(`"${column}"`)}->'value' AS ${Prisma.raw(`"${column}"`)}`
+              : Prisma.sql`profile.${Prisma.raw(`"${column}"`)}->>'value' AS ${Prisma.raw(`"${column}"`)}`,
         ),
       )},
       ${explicitSource ? Prisma.sql`profile."identifiedLinkedinUrl"` : Prisma.sql`profile."linkedinUrl"->>'value'`} IS NOT NULL AS "countIdentified",

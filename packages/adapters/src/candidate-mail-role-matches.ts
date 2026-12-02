@@ -159,9 +159,10 @@ async function matchMailbox(db: Db, actor: Actor, mails: MailIdentity[], sender:
           ...openRecruitingRoles(actor),
           candidates: {
             some: {
-              occurrences: {
-                some: { email: { equals: sender, mode: "insensitive" } },
-              },
+              OR: [
+                { contactEmail: { equals: sender, mode: "insensitive" } },
+                { occurrences: { some: { email: { equals: sender, mode: "insensitive" } } } },
+              ],
             },
           },
         },

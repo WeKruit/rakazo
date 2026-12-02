@@ -1,6 +1,7 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { PrismaClient } from "./client.js";
 import { createDb } from "./client.js";
+import { listRecruitingCandidates, openRecruitingRoleInTransaction } from "./recruiting.js";
 import { readRecruitingActivity } from "./recruiting-analytics.js";
 import {
   listRecruitingContacts,
@@ -643,9 +644,7 @@ describePostgres("all-roles contacts (PostgreSQL)", () => {
         key: campaignId,
         link: "own",
         campaignId,
-        state: {
-          leads: { a: { email: "a@example.test" }, c: { email: "c@example.test" } },
-        },
+        state: { leads: { a: { email: "a@example.test" }, c: { email: "c@example.test" } } },
       },
     });
     const send = (email: string, sent: boolean) => ({
@@ -765,5 +764,53 @@ describePostgres("all-roles contacts (PostgreSQL)", () => {
     });
     expect((await replies()).total).toBe(0);
     expect((await contacts(first, true)).total).toBe(1);
+  });
+  it("registers three individual contacts in each new shared-stage role without any sourcing credit", async () => {
+    const names = ["Adam.ylol", "Admin1", "Noah.Liu"];
+    const open = async (key: string) => {
+      const threadId = `${suffix}-direct-${key}`;
+      const botId = `${threadId}-bot`;
+      await prisma.bot.create({ data: { id: botId, name: key, color: "blue", userId, spaceId } });
+      await prisma.thread.create({ data: { id: threadId, userId, spaceId, botId } });
+      return (
+        await prisma.$transaction((tx) =>
+          openRecruitingRoleInTransaction(tx, actor, { threadId, title: key }),
+        )
+      ).role.id;
+    };
+    try {
+      vi.stubEnv("RAKAZO_INTERNAL_DELIVERY_ONLY", "true");
+      const stage = [await open("stage-one"), await open("stage-two")];
+      for (const roleId of stage) {
+        const list = await listRecruitingCandidates(prisma, actor, { roleId });
+        expect(list.items.map((p) => p.name).sort()).toEqual(names);
+        for (const name of names) {
+          const email = `${name}@wekruit.com`;
+          const matches = await listRecruitingCandidates(prisma, actor, { roleId, query: email });
+          expect(matches.items).toHaveLength(1);
+          expect(matches.items[0]).toMatchObject({ name, email, discoveryCount: 0 });
+          expect(matches.items[0]?.qualification?.state).not.toBe("verified");
+        }
+        expect(
+          await prisma.recruitingCandidate.count({
+            where: { roleId, creditedRequestId: { not: null } },
+          }),
+        ).toBe(0);
+      }
+      for (const name of names) {
+        const contacts = await listRecruitingContacts(prisma, actor, {
+          filters: { query: `${name}@wekruit.com` },
+        });
+        expect(contacts.items.map((c) => c.name)).toEqual([name]);
+        expect(contacts.items[0]!.roles.map((r) => r.id).sort()).toEqual([...stage].sort());
+      }
+      vi.stubEnv("RAKAZO_INTERNAL_DELIVERY_ONLY", "false");
+      const productionProfileRole = await open("production");
+      expect(
+        await prisma.recruitingCandidate.count({ where: { roleId: productionProfileRole } }),
+      ).toBe(0);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });

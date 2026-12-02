@@ -43,6 +43,10 @@ export function productMailSql(
         ) l JOIN recruiting_candidates rc ON rc."roleId" = c."roleId" AND rc."candidateKey" = l.key
         UNION ALL
         ${directory ? Prisma.sql`SELECT d."roleId", d."outreachEmail", d."candidateKey" FROM directory_people d JOIN mail_roles r ON r.id=d."roleId" WHERE d."outreachEmail" IS NOT NULL UNION ALL` : Prisma.empty}
+        SELECT c."roleId", lower(c."contactEmail"), c."candidateKey"
+        FROM recruiting_candidates c JOIN mail_roles r ON r.id=c."roleId"
+        WHERE c."contactEmail" IS NOT NULL
+        UNION ALL
         SELECT o."roleId", lower(btrim(o.email)), o."candidateKey"
         FROM recruiting_candidate_occurrences o JOIN mail_roles r ON r.id = o."roleId"
         WHERE o.email IS NOT NULL

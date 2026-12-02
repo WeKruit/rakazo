@@ -187,7 +187,8 @@ function peopleSql(actor: Actor, options: PeopleOptions) {
       WHERE o."roleId" IN (SELECT id FROM roles)
         AND concat_ws(' ',o.name,o.title,o.company,o.location,o.email) ILIKE ${pattern}
       UNION
-      SELECT d."candidateKey" FROM directory_people d WHERE d."outreachEmail" ILIKE ${pattern}
+      SELECT d."candidateKey" FROM directory_people d WHERE
+        (d."outreachEmail" ILIKE ${pattern} OR d."contactName" ILIKE ${pattern} OR d."contactEmail" ILIKE ${pattern})
       UNION
       SELECT sp."personKey" FROM recruiting_saved_profiles sp
       WHERE sp."ownerUserId"=${user} AND sp."spaceId"=${space} AND sp.profile->>'email' ILIKE ${pattern}
@@ -246,8 +247,8 @@ function peopleSql(actor: Actor, options: PeopleOptions) {
     product AS (
       SELECT
         c."candidateKey" AS person_key,
-        occ.name, occ.title, occ.company, occ.location, occ."linkedinUrl" AS linkedin_url,
-        COALESCE(NULLIF(btrim(occ.email), ''), c."outreachEmail") AS email,
+        COALESCE(occ.name, c."contactName") AS name, occ.title, occ.company, occ.location, occ."linkedinUrl" AS linkedin_url,
+        COALESCE(NULLIF(btrim(occ.email), ''), c."contactEmail", c."outreachEmail") AS email,
         CASE
           WHEN c.shortlisted THEN 'shortlisted'
           WHEN c.consideration->>'operation' = 'pass' THEN 'passed'

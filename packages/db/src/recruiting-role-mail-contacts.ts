@@ -60,6 +60,9 @@ export function roleMailContactsSql(roleIds: Prisma.Sql) {
         WHERE o."roleId"=n."roleId" AND lower(btrim(o.email))=n.email
       UNION ALL
       SELECT rc."candidateKey" FROM recruiting_candidates rc
+        WHERE rc."roleId"=n."roleId" AND lower(rc."contactEmail")=n.email
+      UNION ALL
+      SELECT rc."candidateKey" FROM recruiting_candidates rc
         JOIN recruiting_roles r ON r.id=rc."roleId"
         JOIN recruiting_saved_profiles sp ON sp."ownerUserId"=r."userId" AND sp."spaceId"=r."spaceId" AND sp."personKey"=rc."candidateKey"
         WHERE rc."roleId"=n."roleId" AND lower(btrim(sp.profile->>'email'))=n.email
@@ -87,7 +90,7 @@ export function roleDirectoryMembershipSql(
     : roleMailContactsSql(roleIds);
   return Prisma.sql`named_outreach AS MATERIALIZED (${named}),
     directory_rows AS (
-      SELECT c."roleId", c."candidateKey", c.shortlisted, c."shortlistedAt", c.revision, c.verdict, c.consideration, c.grade, c."gradedPageId",
+      SELECT c."roleId", c."candidateKey", c.shortlisted, c."shortlistedAt", c.revision, c.verdict, c.consideration, c.grade, c."gradedPageId", c."contactName", c."contactEmail",
         CASE WHEN count(DISTINCT n.email)=1 THEN min(n.email) END AS "outreachEmail",
         coalesce(bool_or(n.key=c."candidateKey"),false) AS "outreachOnly"
       FROM recruiting_candidates c
@@ -98,7 +101,7 @@ export function roleDirectoryMembershipSql(
         SELECT 1 FROM named_outreach old WHERE old."roleId"=c."roleId" AND old.key=c."candidateKey" AND cardinality(old.sources)>0)
       GROUP BY c."roleId", c."candidateKey"
       UNION ALL
-      SELECT n."roleId", n.key, false, NULL::timestamp, 0, NULL::jsonb, NULL::jsonb, NULL::text, NULL::text, n.email, true
+      SELECT n."roleId", n.key, false, NULL::timestamp, 0, NULL::jsonb, NULL::jsonb, NULL::text, NULL::text, NULL::text, NULL::text, n.email, true
       FROM named_outreach n WHERE cardinality(n.sources)=0 AND NOT EXISTS (
         SELECT 1 FROM recruiting_candidates c WHERE c."roleId"=n."roleId" AND c."candidateKey"=n.key)
     ), named_decision_owners AS (
@@ -111,7 +114,7 @@ export function roleDirectoryMembershipSql(
         CASE WHEN old."candidateKey" IS NULL THEN c."shortlistedAt" ELSE old."shortlistedAt" END AS "shortlistedAt",
         coalesce(old.revision,c.revision) AS revision, c.verdict,
         coalesce(old.consideration,c.consideration) AS consideration, c.grade, c."gradedPageId",
-        c."outreachEmail", c."outreachOnly", coalesce(old."candidateKey",c."candidateKey") AS "decisionKey"
+        c."contactName", c."contactEmail", c."outreachEmail", c."outreachOnly", coalesce(old."candidateKey",c."candidateKey") AS "decisionKey"
       FROM directory_rows c LEFT JOIN named_decision_owners n ON c.revision=0 AND n."roleId"=c."roleId" AND n.person=c."candidateKey"
       LEFT JOIN recruiting_candidates old ON old."roleId"=n."roleId" AND old."candidateKey"=n.owner
     )`;

@@ -2424,22 +2424,26 @@ async function addSavedRecipients(
     where: { roleId },
     select: {
       candidateKey: true,
+      contactName: true,
+      contactEmail: true,
       occurrences: { select: { name: true, company: true, linkedinUrl: true } },
     },
   });
   const found = await lookedUpContactEmails(prisma, context);
   const people = rows.map((row) => {
-    const name = row.occurrences.map((o) => text(o.name)).find(Boolean) ?? "";
+    const name = row.occurrences.map((o) => text(o.name)).find(Boolean) ?? row.contactName ?? "";
     const profiles = [row.candidateKey, ...row.occurrences.map((o) => o.linkedinUrl)];
-    const emails = [...new Set(profiles.map((value) => linkedinPersonKey(value)))]
+    const keys = new Set(profiles.flatMap((value) => [linkedinPersonKey(value), value]));
+    const emails: { address: string; type?: FoundEmail["type"] }[] = [...keys]
       .filter((key): key is string => Boolean(key))
       .flatMap((key) => found.get(key) ?? []);
+    if (row.contactEmail) emails.push({ address: row.contactEmail });
     return {
       key: row.candidateKey,
       name,
       company: row.occurrences.map((o) => text(o.company)).find(Boolean),
       emails,
-      best: bestLookedUpEmail(found, ...profiles),
+      best: bestLookedUpEmail(found, ...profiles) ?? emails[0],
     };
   });
   const unknown: string[] = [];
@@ -2757,6 +2761,7 @@ async function addShortlistLeads(
     select: {
       candidateKey: true,
       consideration: true,
+      contactEmail: true,
       occurrences: { select: { linkedinUrl: true } },
     },
   });
@@ -2765,8 +2770,13 @@ async function addShortlistLeads(
     ? await lookedUpContactEmails(prisma, context)
     : new Map<string, FoundEmail[]>();
   const candidates = input.candidates.map((candidate) => {
-    if (candidate.email) return candidate;
     const row = saved.find((entry) => entry.candidateKey === candidate.candidate_key);
+    if (row?.contactEmail) {
+      if (candidate.email && !sameAddress(row.contactEmail, candidate.email))
+        throw new IsolationError("The requested address does not match the selected role contact.");
+      return { ...candidate, email: row.contactEmail };
+    }
+    if (candidate.email) return candidate;
     const best = bestLookedUpEmail(
       found,
       candidate.candidate_key,
