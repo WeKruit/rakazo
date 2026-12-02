@@ -596,7 +596,7 @@ export async function prepareAgentRun(
       },
     };
   }
-  prepared.query += "\nFor each person, check available public profile sources for education and return the documented school, degree, field of study or dates in education. Preserve partial records. Return null when the sources do not establish any education history. This is profile information; use only the recruiter’s explicit requirements to assess fit.";
+  prepared.query += "\nFor each person, look for education on their own public LinkedIn profile when accessible. If it is unavailable or incomplete, check other public professional sources clearly belonging to that person. Return the documented school, degree, field of study or dates in education. Preserve partial records. Return null when the sources do not establish any education history. This is profile information; use only the recruiter’s explicit requirements to assess fit.";
   prepared.query += `\nRequested list size for this search: ${maxPeople} distinct people. Return the people supported by the evidence within the authorized budget.`;
   prepared.outputSchema = {
     ...AGENT_RUN_PEOPLE_SCHEMA,
