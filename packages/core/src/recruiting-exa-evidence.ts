@@ -40,6 +40,9 @@ function findingSources(
       ? [...direct].map((url) => ({ url, scope: "finding" }))
       : [...row].map((url) => ({ url, scope: "person" }));
   }
+  // Exa may cite the whole criteria array. The specific finding must name the same
+  // URL before that collection-level citation can support it.
+  const criteriaSources = fields.get(`${personPath}.hard_criteria`);
   const sources = new Map<string, "finding" | "person">();
   for (const [i, value] of attributed.entries()) {
     const url = publicCitation(value);
@@ -50,7 +53,7 @@ function findingSources(
       fields.get(`${findingPath}.source_urls[${i}]`)?.has(url)
     )
       sources.set(url, "finding");
-    else if (row.has(url)) sources.set(url, "person");
+    else if (row.has(url) || criteriaSources?.has(url)) sources.set(url, "person");
     else return [];
   }
   return [...sources].map(([url, scope]) => ({ url, scope }));

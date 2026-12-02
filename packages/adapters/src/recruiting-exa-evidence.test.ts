@@ -38,6 +38,19 @@ describe("Exa hard requirement evidence", () => {
     });
     expect(check?.sourceEffectId).toBe("read");
   });
+  it("matches a provider citation on the candidate's criteria array to the finding that named it", () => {
+    const url = "https://board.example/cpa/ann";
+    const places = [cite("structured.people[0].hard_criteria")];
+    const other = { id: "b", status: "confirmed", evidence: "Second credential", source_urls: ["https://other.example/board"] };
+    const p = { ...person, hard_criteria: [{ ...person.hard_criteria[0], source_urls: [url] }, other] };
+    const bound = { ...binding, hardCriteria: [...binding.hardCriteria, { id: "b", statement: "Second credential" }] };
+    const results = byKey(receipt(places, [p]), bound)?.hardCriteria;
+    expect(results?.map(f => [f.id, f.status, f.sourceUrls])).toEqual([
+      ["a", "confirmed", [url]], ["b", "insufficient", []],
+    ]);
+    expect(byKey(receipt([cite("structured.people[1].hard_criteria")], [p]), bound)?.hardCriteria[0]?.status)
+      .toBe("insufficient");
+  });
   it("holds unsupported or duplicate judgments, including citations attached to a different person", () => {
     expect(
       byKey(receipt([cite("structured.people[1].hard_criteria[0].evidence")]))?.hardCriteria[0]

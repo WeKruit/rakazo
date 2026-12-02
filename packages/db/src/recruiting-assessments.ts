@@ -557,7 +557,9 @@ export async function historicalExaEvidence(
     return row.candidateKey &&
       evidence?.sourceEffectId &&
       Array.isArray(evidence.hardCriteria) &&
-      evidence.hardCriteria.some((finding) => !Array.isArray(finding.sources))
+      evidence.hardCriteria.some((finding) =>
+        !Array.isArray(finding.sources) || finding.verificationIssue === "unattributed_source",
+      )
       ? [{ ...row, candidateKey: row.candidateKey, evidence }]
       : [];
   });

@@ -2648,12 +2648,12 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
                 name: "Person",
                 linkedin_url: linkedin,
                 hard_criteria: [
-                  { id: req.id, status: "confirmed", evidence: "Eight years of experience." },
+                  { id: req.id, status: "confirmed", evidence: "Eight years of experience.", source_urls: [linkedin] },
                 ],
               },
             ],
           },
-          grounding: [{ field: "structured.people[0]", citations: [{ url: linkedin }] }],
+          grounding: [{ field: index ? "structured.people[0]" : "structured.people[0].hard_criteria", citations: [{ url: linkedin }] }],
         },
       };
       const effect = await prisma.externalEffect.create({
@@ -2690,6 +2690,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
             status: index ? "confirmed" : "insufficient",
             evidence: "Eight years of experience.",
             sourceUrls: index ? [linkedin] : [],
+            ...(index ? {} : { sources: [], providerStatus: "confirmed", verificationIssue: "unattributed_source" }),
           },
         ],
       });
