@@ -2,7 +2,7 @@ const assert = require("node:assert/strict");
 const { createRequire } = require("node:module");
 const { resolve } = require("node:path");
 const test = require("node:test");
-const { accountSpendingReads, accountLimitFacts, roleChatSource, providerReceipt } = require("./reviewer-stage-memory.cjs");
+const { readRoleMemory, accountSpendingReads, accountLimitFacts, roleChatSource, providerReceipt } = require("./reviewer-stage-memory.cjs");
 
 test("records only the native provider request maximum as the ceiling for that call", () => {
   const args = { budget: { maxCostDollars: 999 } };
@@ -86,4 +86,26 @@ test("only a matched SDK result in the selected role or its own Kruit main conve
   } finally {
     await db.end();
   }
+});
+
+test("a role's saved template and linked text artifact are observable regardless of the memory filename", {skip:!local}, async () => {
+  const { Client } = createRequire(resolve(__dirname, "../../packages/db/package.json"))("pg");
+  const db = new Client({connectionString: dbUrl});
+  await db.connect();
+  try {
+    await db.query(`CREATE TEMP TABLE memory_documents("userId" text, "spaceId" text, scope text, path text, revision int, content text, "updatedAt" timestamptz);
+      CREATE TEMP TABLE artifacts(id text, version int, hash text, size int, "userId" text, "spaceId" text, "groupId" text, "mimeType" text);
+      INSERT INTO memory_documents VALUES
+      ('user','space','group:role-a','outreach-template.md',1,'Approved draft in asset-a',now()),
+      ('user','space','group:role-b','MEMORY.md',1,'Other role in asset-b',now()),
+      ('user','space','user','MEMORY.md',1,'Personal memory',now()),
+      ('foreign','space','group:role-a','outreach-template.md',1,'Another user',now());
+      INSERT INTO artifacts VALUES
+      ('asset-a',1,'hash-a',10,'user','space','role-a','text/plain'),
+      ('asset-b',2,'hash-b',10,'user','space','role-b','text/plain');`);
+    const result = await readRoleMemory(db, role, "role-a");
+    assert.deepEqual(result.memory.map(({path,content}) => ({path,content})),
+      [{path:"outreach-template.md",content:"Approved draft in asset-a"}]);
+    assert.deepEqual(result.referencedArtifacts.map(row=>row.id), ["asset-a"]);
+  } finally { await db.end(); }
 });
