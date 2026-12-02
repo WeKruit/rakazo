@@ -483,6 +483,9 @@ async function runClaudeQuery(
         }),
       );
     const loadedAssignments = await connectorAssignments();
+    const assignmentsChanged = async () => (await connectorAssignments()) !== loadedAssignments;
+    const staleConnectionCatalog = (input: Input) =>
+      input.kind === "cardAnswer" && input.payload.result?.connected === true && assignmentsChanged();
     const config = await loadSessionConfig(
       {
         ...deps.load,
@@ -792,6 +795,8 @@ async function runClaudeQuery(
       wake?.();
     }
     if (first && deferred) {
+      // OAuth may commit while this query loads. Resume the same durable decision with its grant.
+      if (await staleConnectionCatalog(first)) return "reload_tools";
       resumeInput = first;
       const answer: ClaudeCardAnswer =
         first.kind === "cardAnswer"
@@ -1093,7 +1098,6 @@ async function runClaudeQuery(
     const personalSkills = config.skills.flatMap((skill, index) =>
       skill.source === "user" ? [{ skill: skillNames[index], revision: skill.revision }] : [],
     );
-    const assignmentsChanged = async () => (await connectorAssignments()) !== loadedAssignments;
     const add = async (i: Input, skip: ReadonlySet<string>) => {
       if (i.id === resumeInput?.id || submitted.has(i.id)) return;
       if (
@@ -1274,6 +1278,13 @@ async function runClaudeQuery(
           // A suspended native tool accepts only its own human resolution. Other triggers
           // keep their original durable inputs until the decision, including across restarts.
           if (parked && row.kind !== "stop" && !humanForCard(row)) continue;
+          if (!run && await staleConnectionCatalog(row)) {
+            // A typed reply can settle request_connection before OAuth finishes. The verified
+            // answer still carries the original work and must reach a query with the new tools.
+            outcome = "reload_tools";
+            close();
+            return;
+          }
           if (parked && humanForCard(row)) {
             // Wake the worker anew so its native resume reads this exact human card answer.
             close();

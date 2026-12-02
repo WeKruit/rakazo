@@ -1,6 +1,7 @@
 import { tmpdir } from "node:os";
 import { afterEach, expect, it, vi } from "vitest";
 import { driveClaudeRecruitingSession } from "./claude-driver.js";
+import { createClaudeToolServer } from "./claude-tool-server.js";
 
 const native = vi.hoisted(() => ({
   query: vi.fn(),
@@ -13,6 +14,7 @@ const native = vi.hoisted(() => ({
     async (..._args: unknown[]): Promise<{ cardMessageId: string; text: string } | null> => null,
   ),
   approvalMailbox: vi.fn(),
+  connectorTools: vi.fn((): { name: string }[] => []),
   capturedInput: vi.fn(),
   beforeFinish: vi.fn(),
   post: vi.fn(),
@@ -45,7 +47,7 @@ vi.mock("./session-load.js", () => ({
     skills: [],
     currentSkills: async () => [],
     runFacts: async () => [],
-    toolSet: { tools: [{ name: "ask_user" }, { name: "mail__reply_to_email" }, { name: "recruiting_scheduling" }] },
+    toolSet: { tools: [{ name: "ask_user" }, { name: "mail__reply_to_email" }, { name: "recruiting_scheduling" }, ...native.connectorTools()] },
   }),
 }));
 vi.mock("./room-catchup.js", () => ({
@@ -118,7 +120,7 @@ const success = (id: string) => ({
   uuid: "result",
 });
 type Stop = (fields?: object) => Promise<Record<string, unknown>>;
-type Scenario = (stop: Stop, next: () => Promise<string>) => AsyncIterable<object>;
+type Scenario = (stop: Stop, next: () => Promise<string>, readInput: () => Promise<{ done?: boolean }>) => AsyncIterable<object>;
 function worker(rows: { id: string }[], scenario: Scenario, state = new Map<string, unknown>()) {
   vi.stubEnv("ANTHROPIC_API_KEY", "local-test-only");
   const received = new Set<string>();
@@ -170,7 +172,7 @@ function worker(rows: { id: string }[], scenario: Scenario, state = new Map<stri
       const item = (await prompt.next()).value;
       native.capturedInput(item);
       return item.uuid;
-    });
+    }, () => prompt.next());
     return {
       [Symbol.asyncIterator]: () => stream[Symbol.asyncIterator](),
       initializationResult: vi.fn(),
@@ -679,4 +681,60 @@ it("reloads newly granted tools for an idle role receiving the original native h
   const resumed = native.capturedInput.mock.calls[0]?.[0];
   expect(resumed?.message.content).toContain("contact the selected person");
   expect(state.get("peerReturn")).toMatchObject({ runId: "delivery", sourceMessageId: "original" });
+});
+
+it("reloads the granted catalog before delivering a verified connection after its native call finished", async () => {
+  const state = new Map<string, unknown>();
+  const earlier = { ...human, id: "earlier" };
+  const drafts = [{ to: ["person@example.test"], subject: "Introduction", body: "Hello" }];
+  const connected = {
+    id: "connection-result", kind: "cardAnswer", trigger: "user",
+    payload: { text: "connected", toolCallId: "original-call", result: { connected: true, app: "Mail", drafts } },
+  };
+  const rows: { id: string }[] = [earlier];
+  const grantedTool = { name: "account_mail_send" };
+  native.connectorTools.mockImplementationOnce(() => []).mockImplementationOnce(() => [grantedTool]);
+  let queries = 0;
+  await worker(rows, async function* (_stop, next, readInput) {
+    if (++queries === 1) {
+      const id = await next();
+      state.set("connectorAssignments", [{ serverId: "mail", server: { revision: 2 } }]);
+      rows.push(connected);
+      yield success(id);
+      expect((await readInput()).done).toBe(true);
+      return;
+    }
+    expect(vi.mocked(createClaudeToolServer).mock.lastCall?.[0].toolSet.tools).toContainEqual(grantedTool);
+    expect(await next()).toBe(connected.id);
+    const input = native.capturedInput.mock.lastCall?.[0];
+    expect(JSON.parse(input.message.content[0].text)).toMatchObject({
+      preservedEmailDrafts: drafts, sendingRequiresSeparateApproval: true,
+    });
+    yield success(connected.id);
+  }, state);
+  expect(queries).toBe(2);
+  expect(native.delivered.mock.calls.filter((call) => call[2] === connected.id)).toHaveLength(1);
+  expect(native.dispatch).not.toHaveBeenCalled();
+});
+
+it("reopens the same suspended connection when authorization commits during catalog loading", async () => {
+  const checkpoint = { id: "connect", name: "mcp__recruiting__request_connection", runId: "prior" };
+  const state = new Map<string, unknown>([["deferred", checkpoint]]);
+  const connected = {
+    id: "authorized", kind: "cardAnswer", trigger: "user",
+    payload: { toolCallId: checkpoint.id, runId: checkpoint.runId, result: { connected: true, app: "Calendar" } },
+  };
+  const connect = { name: "request_connection" };
+  const granted = { name: "calendar_list" };
+  native.connectorTools.mockImplementationOnce(() => {
+    state.set("connectorAssignments", [{ serverId: "calendar", server: { revision: 2 } }]);
+    return [connect];
+  }).mockImplementationOnce(() => [connect, granted]);
+  await worker([connected], async function* () {
+    expect(vi.mocked(createClaudeToolServer).mock.lastCall?.[0].toolSet.tools).toContainEqual(granted);
+    yield success(connected.id);
+  }, state);
+  expect(native.query).toHaveBeenCalledTimes(1);
+  expect(native.delivered.mock.calls.filter((call) => call[2] === connected.id)).toHaveLength(1);
+  expect(native.dispatch).not.toHaveBeenCalled();
 });
