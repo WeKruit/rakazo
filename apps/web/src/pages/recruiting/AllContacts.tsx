@@ -82,7 +82,7 @@ export function AllContacts({
   const [filters, setFilters] = useState<RecruitingContactFilters>({});
   const [text, setText] = useState<Partial<Record<TextKey, string>>>({});
   const [days, setDays] = useState<Partial<Record<DateKey, number>>>({});
-  const [offset, setOffset] = useState(0);
+  const [page, setPage] = useState<{ filterKey: string; offset: number }>();
   const [reload, setReload] = useState(0);
   const [extraColumns, setExtraColumns] = useState<ReadonlySet<string>>(new Set(["profiles"]));
   const cache = useContext(RecruitingReadCacheContext);
@@ -100,7 +100,7 @@ export function AllContacts({
     setText({});
     setDebouncedText({});
     setDays({});
-    setOffset(0);
+    setPage(undefined);
   }, [location.key]);
 
   useEffect(() => {
@@ -132,26 +132,26 @@ export function AllContacts({
     } satisfies RecruitingContactFilters;
   }, [filters, debouncedText, debouncedQuery, days]);
   const filterKey = JSON.stringify(request);
+  const offset = page?.filterKey === filterKey ? page.offset : 0;
   const readKey = JSON.stringify([accountKey, filterKey, offset, reload, refreshSignal]);
 
   // A new filter starts from the first page with nothing selected.
   useEffect(() => {
-    setOffset(0);
+    setPage(undefined);
     setSelected(new Map());
   }, [filterKey]);
   const { data, loading, failed } = useKeyedRead(
-    readKey,
-    () =>
-      rpc.recruiting.contacts.list({
-        filters: request,
-        limit: PAGE_SIZE,
-        ...(offset ? { cursor: String(offset) } : {}),
-      }),
+    spaceId ? readKey : null,
+    (signal) =>
+      rpc.recruiting.contacts.list(
+        { filters: request, limit: PAGE_SIZE, ...(offset ? { cursor: String(offset) } : {}) },
+        { signal, context: { spaceId } },
+      ),
     { cache, key: `contacts:${JSON.stringify([accountKey, filterKey, offset])}` },
   );
   const { data: facets } = useKeyedRead(
-    JSON.stringify([accountKey, refreshSignal, reload]),
-    () => rpc.recruiting.contacts.facets({}),
+    spaceId ? JSON.stringify([accountKey, refreshSignal, reload]) : null,
+    (signal) => rpc.recruiting.contacts.facets({}, { signal, context: { spaceId } }),
     { cache, key: `contact-facets:${accountKey}` },
   );
 
@@ -756,7 +756,7 @@ export function AllContacts({
           <Trans>Could not load contacts.</Trans>
         </RetryNotice>
       ) : null}
-      {loading && !data ? <TabLoading /> : null}
+      {(!spaceId || loading) && !data ? <TabLoading /> : null}
 
       {data ? (
         <>
@@ -1092,7 +1092,7 @@ export function AllContacts({
               <ListPager
                 page={Math.floor(offset / PAGE_SIZE)}
                 pageCount={Math.ceil(data.total / PAGE_SIZE)}
-                onPage={(next) => setOffset(next * PAGE_SIZE)}
+                onPage={(next) => setPage({ filterKey, offset: next * PAGE_SIZE })}
                 disabled={loading}
               />
             </div>

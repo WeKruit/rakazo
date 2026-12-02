@@ -98,13 +98,13 @@ export function tabCacheSlot(
  * was cleared (sign-out, lost access) is discarded. Transient failures retry with backoff while
  * the cached or loading state stays on screen.
  */
-export function useKeyedRead<T>(key: string | null, load: () => Promise<T>, slot: CacheSlot = {}) {
+export function useKeyedRead<T>(key: string | null, load: (signal: AbortSignal) => Promise<T>, slot: CacheSlot = {}) {
   const cache = useRecruitingQueryCache(slot.cache);
   const read = useQuery(
     {
       queryKey: ["recruiting", slot.key ?? key, key],
       enabled: key !== null,
-      queryFn: ({ signal }) => retryTransientRead(load, signal),
+      queryFn: ({ signal }) => retryTransientRead(() => load(signal), signal),
     },
     cache.client,
   );

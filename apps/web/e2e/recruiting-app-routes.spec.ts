@@ -778,3 +778,63 @@ for (const surface of ["role", "drawer", "new-role form"] as const) {
     await expect(status).toHaveCount(0);
   });
 }
+
+for (const width of [390, 1440]) {
+  test(`account Contacts opens once in the verified workspace at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await mockRecruitingApp(page);
+    let releaseBootstrap!: () => void;
+    let releaseFacets!: () => void;
+    const bootstrap = new Promise<void>((resolve) => { releaseBootstrap = resolve; });
+    const facets = new Promise<void>((resolve) => { releaseFacets = resolve; });
+    const listSpaces: (string | undefined)[] = [];
+    const facetSpaces: (string | undefined)[] = [];
+    const inputs: { filters: { query?: string }; cursor?: string }[] = [];
+    await page.route("**/rpc/bootstrap", async (route) => {
+      await bootstrap;
+      await route.fallback();
+    });
+    await page.route("**/rpc/recruiting/contacts/facets", async (route) => {
+      facetSpaces.push(route.request().headers()["x-rakazo-space-id"]);
+      await facets;
+      await route.fulfill({ json: { json: { roles: [], statuses: [], tags: [] } } });
+    });
+    await page.route("**/rpc/recruiting/contacts/list", async (route) => {
+      listSpaces.push(route.request().headers()["x-rakazo-space-id"]);
+      inputs.push(route.request().postDataJSON().json);
+      const person = {
+        personKey: "test-person", noteKey: "test-person", name: "Fixture Contact", title: null,
+        company: null, location: null, school: null, savedProfile: null, profileImageUrl: null,
+        companyLogoUrl: null, companyWebsiteUrl: null, schoolLogoUrl: null, schoolWebsiteUrl: null,
+        linkedinUrl: null, email: null, status: "saved", roles: [], tags: [], addedAt: null,
+        lastContactedAt: null, lastRepliedAt: null,
+      };
+      await route.fulfill({ json: { json: { items: [person], total: 51, nextCursor: inputs.at(-1)?.cursor ? null : "50" } } });
+    });
+    try {
+      await page.goto("/app?view=contacts&role=all");
+      const contacts = page.getByRole("region", { name: "All contacts" });
+      await expect(contacts.getByRole("status", { name: "Loading…" })).toBeVisible();
+      expect(listSpaces).toEqual([]);
+      expect(facetSpaces).toEqual([]);
+      releaseBootstrap();
+      await expect(contacts.getByText("Fixture Contact", { exact: true })).toBeVisible();
+      await expect.poll(() => facetSpaces).toEqual(["fixture-space"]);
+      expect(listSpaces).toEqual(["fixture-space"]);
+      releaseFacets();
+      await expect(contacts.getByRole("status", { name: "Loading…" })).toHaveCount(0);
+      expect(listSpaces).toHaveLength(1);
+      await contacts.getByRole("button", { name: "Next page" }).click();
+      await expect.poll(() => inputs.at(-1)?.cursor).toBe("50");
+      await contacts.getByRole("textbox", { name: "Search contacts" }).fill("Fixture");
+      await expect.poll(() => inputs.at(-1)?.filters.query).toBe("Fixture");
+      expect(inputs.map(({ filters, cursor }) => [filters.query, cursor])).toEqual([
+        [undefined, undefined], [undefined, "50"], ["Fixture", undefined],
+      ]);
+      expect(facetSpaces).toHaveLength(1);
+    } finally {
+      releaseBootstrap();
+      releaseFacets();
+    }
+  });
+}

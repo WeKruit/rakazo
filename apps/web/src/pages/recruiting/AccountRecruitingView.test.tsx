@@ -978,7 +978,8 @@ it("lists every role's people in one server-paged table", async () => {
       ),
     );
     expect(read).not.toHaveBeenCalled();
-    expect(listContacts).toHaveBeenCalledWith({ filters: {}, limit: 50 });
+    const requestOptions = { context: { spaceId: "space" }, signal: expect.any(AbortSignal) };
+    expect(listContacts).toHaveBeenCalledWith({ filters: {}, limit: 50 }, requestOptions);
     await vi.waitFor(async () => {
       await act(async () => {});
       expect(container.textContent).toContain("Ada Lovelace");
@@ -1000,7 +1001,7 @@ it("lists every role's people in one server-paged table", async () => {
     );
     await vi.waitFor(async () => {
       await act(async () => {});
-      expect(listContacts).toHaveBeenLastCalledWith({ filters: {}, limit: 50, cursor: "50" });
+      expect(listContacts).toHaveBeenLastCalledWith({ filters: {}, limit: 50, cursor: "50" }, requestOptions);
       expect(container.textContent).toContain("51–52 of 120");
     });
     await act(async () =>
@@ -1008,7 +1009,7 @@ it("lists every role's people in one server-paged table", async () => {
     );
     await vi.waitFor(async () => {
       await act(async () => {});
-      expect(listContacts).toHaveBeenLastCalledWith({ filters: {}, limit: 50, cursor: "100" });
+      expect(listContacts).toHaveBeenLastCalledWith({ filters: {}, limit: 50, cursor: "100" }, requestOptions);
     });
   } finally {
     await act(async () => pageRoot.unmount());

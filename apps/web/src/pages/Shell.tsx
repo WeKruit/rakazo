@@ -364,11 +364,13 @@ export function ShellPage() {
         readCacheScope={recruitingCacheScope}
       />
     ) : null;
+  const accountSpace = userId && bootstrapMe?.userId === userId ? bootstrapMe.spaceId : undefined;
+  const accountKey = JSON.stringify([userId, accountSpace]);
   const accountPage = (
     <AccountRecruitingView
-      key={JSON.stringify([userId, bootstrapMe?.spaceId])}
-      accountKey={JSON.stringify([userId, bootstrapMe?.spaceId])}
-      spaceId={bootstrapMe?.spaceId}
+      key={accountKey}
+      accountKey={accountKey}
+      spaceId={accountSpace}
       groupId={model.groupId}
       groups={groups}
       bots={bots}
