@@ -15,6 +15,7 @@ function Material({ item }: { item: ListedMailMaterial }) {
     other: t`Other material`,
   }[item.category];
   const source = item.source;
+  const drive = source.kind === "url" ? source.driveAccess : undefined;
   return (
     <li className="space-y-1">
       <div className="text-sm font-medium">
@@ -44,29 +45,31 @@ function Material({ item }: { item: ListedMailMaterial }) {
           <a href={source.url} target="_blank" rel="noreferrer" className="break-all underline">
             {source.url}
           </a>
-          <p className="text-xs text-muted-foreground">
-            {source.driveAccess?.copyRemoved
-              ? t`Removed from Files`
-              : source.driveAccess?.status === "download_permitted"
-                ? source.driveAccess.savedCopy
-                  ? t`Connected Drive permitted this saved copy.`
-                  : t`Connected Drive permits download. No copy was saved.`
-                : source.driveAccess?.status === "metadata_visible"
-                  ? t`Connected Drive can see the file’s details.`
-                  : source.driveAccess?.status === "access_denied"
-                    ? t`Connected Drive was denied access.`
-                    : source.driveAccess?.status === "not_found_or_private"
-                      ? t`Connected Drive could not find or access this file.`
-                      : t`Link access has not been verified.`}
-          </p>
-          {source.driveAccess?.savedCopy ? (
+          {drive && (
+            <p className="text-xs text-muted-foreground">
+              {drive.copyRemoved
+                ? t`Removed from Files`
+                : drive.status === "download_permitted"
+                  ? drive.savedCopy
+                    ? t`Connected Drive permitted this saved copy.`
+                    : t`Connected Drive permits download. No copy was saved.`
+                  : drive.status === "metadata_visible"
+                    ? t`Connected Drive can see the file’s details.`
+                    : drive.status === "access_denied"
+                      ? t`Connected Drive was denied access.`
+                      : drive.status === "not_found_or_private"
+                        ? t`Connected Drive could not find or access this file.`
+                        : t`Link access has not been verified.`}
+            </p>
+          )}
+          {drive?.savedCopy ? (
             <>
-              {source.driveAccess.savedCopy.format === "document_export" && (
+              {drive.savedCopy.format === "document_export" && (
                 <p>
                   <Trans>Google Docs text export</Trans>
                 </p>
               )}
-              <ArtifactFileCard {...source.driveAccess.savedCopy} />
+              <ArtifactFileCard {...drive.savedCopy} />
             </>
           ) : null}
         </>
@@ -77,23 +80,70 @@ function Material({ item }: { item: ListedMailMaterial }) {
     </li>
   );
 }
+export function useCandidateMailMaterials(
+  roleId: string | undefined,
+  candidateKeys: string[],
+  refreshSignal?: number,
+) {
+  return useKeyedRead(
+    roleId && candidateKeys.length
+      ? JSON.stringify(["mail-materials", roleId, candidateKeys, refreshSignal])
+      : null,
+    () => rpc.recruiting.notes.materials({ roleId: roleId!, candidateKeys }),
+  );
+}
+
+function MaterialList({ items }: { items: readonly ListedMailMaterial[] }) {
+  return (
+    <ul className="space-y-3">
+      {items.map((item, index) => (
+        <Material
+          key={
+            item.materialReceiptId ??
+            JSON.stringify([
+              item.inboxId,
+              item.category,
+              item.source.kind,
+              item.source.kind === "attachment"
+                ? item.source.artifactId
+                : item.source.kind === "url"
+                  ? item.source.url
+                  : item.source.kind === "text"
+                    ? item.source.text
+                    : index,
+            ])
+          }
+          item={item}
+        />
+      ))}
+    </ul>
+  );
+}
+
+export function CandidateMailContacts({ items }: { items: readonly ListedMailMaterial[] }) {
+  if (!items.length) return null;
+  return (
+    <div className="mt-3 space-y-2">
+      <h4 className="text-sm font-medium">
+        <Trans>From this role’s emails</Trans>
+      </h4>
+      <MaterialList items={items} />
+    </div>
+  );
+}
+
 export function CandidateMailMaterials({
-  roleId,
-  candidateKeys,
+  read,
   existingResume,
-  refreshSignal,
+  contactsShown = false,
 }: {
-  roleId: string;
-  candidateKeys: string[];
+  read: ReturnType<typeof useCandidateMailMaterials>;
   existingResume?: ReactNode;
-  refreshSignal?: number;
+  contactsShown?: boolean;
 }) {
   const { t } = useLingui();
-  const read = useKeyedRead(
-    JSON.stringify(["mail-materials", roleId, candidateKeys, refreshSignal]),
-    () => rpc.recruiting.notes.materials({ roleId, candidateKeys }),
-  );
-  const items = read.data?.items ?? [];
+  const items =
+    read.data?.items.filter((item) => !contactsShown || item.category !== "contact") ?? [];
   return (
     <>
       {!items.some((m) => m.currentResume) ? existingResume : null}
@@ -117,25 +167,7 @@ export function CandidateMailMaterials({
           <h3 className="font-medium">
             <Trans>Candidate-submitted materials</Trans>
           </h3>
-          <ul className="space-y-3">
-            {items.map((item, index) => (
-              <Material
-                key={JSON.stringify([
-                  item.inboxId,
-                  item.source.kind,
-                  item.source.kind === "attachment"
-                    ? item.source.artifactId
-                    : item.source.kind === "url"
-                      ? item.source.url
-                      : item.source.kind === "text"
-                        ? item.source.text
-                        : index,
-                  item.category,
-                ])}
-                item={item}
-              />
-            ))}
-          </ul>
+          <MaterialList items={items} />
         </section>
       ) : null}
     </>

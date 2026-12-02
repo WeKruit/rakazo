@@ -6505,3 +6505,11 @@ msgstr "파일에서 삭제됨"
 #: src/components/AskCard.tsx
 msgid "Send approved. Delivery is confirmed separately."
 msgstr "발송이 승인되었습니다. 전달 여부는 별도로 확인됩니다."
+
+#: src/pages/recruiting/DetailPanel.tsx
+msgid "Directory phone"
+msgstr "주소록 전화번호"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "From this role’s emails"
+msgstr "이 포지션과 관련해 주고받은 이메일"

@@ -6505,3 +6505,11 @@ msgstr "Supprimé des fichiers"
 #: src/components/AskCard.tsx
 msgid "Send approved. Delivery is confirmed separately."
 msgstr "Envoi approuvé. La livraison sera confirmée séparément."
+
+#: src/pages/recruiting/DetailPanel.tsx
+msgid "Directory phone"
+msgstr "Téléphone de l’annuaire"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "From this role’s emails"
+msgstr "E-mails concernant ce poste"

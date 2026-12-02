@@ -6505,3 +6505,11 @@ msgstr "Dosyalardan kaldırıldı"
 #: src/components/AskCard.tsx
 msgid "Send approved. Delivery is confirmed separately."
 msgstr "Gönderim onaylandı. Teslimat ayrıca doğrulanacak."
+
+#: src/pages/recruiting/DetailPanel.tsx
+msgid "Directory phone"
+msgstr "Rehberdeki telefon numarası"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "From this role’s emails"
+msgstr "Bu pozisyonla ilgili e-postalardan"

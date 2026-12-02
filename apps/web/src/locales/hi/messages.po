@@ -6505,3 +6505,11 @@ msgstr "फ़ाइलों से हटाया गया"
 #: src/components/AskCard.tsx
 msgid "Send approved. Delivery is confirmed separately."
 msgstr "भेजने की मंज़ूरी मिल गई है। डिलीवरी की पुष्टि अलग से होगी।"
+
+#: src/pages/recruiting/DetailPanel.tsx
+msgid "Directory phone"
+msgstr "डायरेक्टरी में दर्ज फ़ोन"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "From this role’s emails"
+msgstr "इस पद से जुड़े ईमेल से"

@@ -4,7 +4,7 @@ import { X } from "lucide-react";
 import { clearRecruitingReads } from "../../lib/recruiting-read-cache";
 import { CandidateContactStop } from "./CandidateContactStop";
 import { CandidateFeedbackForm, FeedbackHistory } from "./CandidateFeedback";
-import { CandidateMailMaterials } from "./CandidateMailMaterials";
+import { CandidateMailMaterials, useCandidateMailMaterials } from "./CandidateMailMaterials";
 import {
   CandidateDecision,
   CandidateProfile,
@@ -51,6 +51,11 @@ export function CandidateDetailDialog({
     selectedCrm,
     selectedCrmTarget,
   } = model;
+  const mailMaterials = useCandidateMailMaterials(
+    candidateDetailOpen ? selection?.roleId : undefined,
+    selection ? ["sourced:" + selection.candidateKey] : [],
+    refreshSignal,
+  );
   return (
     <Dialog
       open={candidateDetailOpen && !!selection}
@@ -103,9 +108,7 @@ export function CandidateDetailDialog({
             ) : null}
             <CandidateProfile candidate={selection} showDiagnostics={showDiagnostics} hideResume />
             <CandidateMailMaterials
-              roleId={selection.roleId}
-              candidateKeys={["sourced:" + selection.candidateKey]}
-              refreshSignal={refreshSignal}
+              read={mailMaterials}
               existingResume={
                 <CandidateResume candidate={selection} showDiagnostics={showDiagnostics} />
               }

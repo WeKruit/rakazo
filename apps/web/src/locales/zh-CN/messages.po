@@ -6508,3 +6508,11 @@ msgstr "已从文件中移除"
 #: src/components/AskCard.tsx
 msgid "Send approved. Delivery is confirmed separately."
 msgstr "已批准发送。投递状态以随后的回执为准。"
+
+#: src/pages/recruiting/DetailPanel.tsx
+msgid "Directory phone"
+msgstr "通讯录电话"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "From this role’s emails"
+msgstr "来自本岗位的往来邮件"

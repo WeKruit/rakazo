@@ -11,6 +11,7 @@ const correspondence = vi.hoisted(() => vi.fn());
 const roleCampaign = vi.hoisted(() => vi.fn());
 const candidateContact = vi.hoisted(() => vi.fn());
 const recordView = vi.hoisted(() => vi.fn());
+const materials = vi.hoisted(() => vi.fn());
 vi.mock("./LazyViews", () => import("./lazy-views-eager"));
 vi.mock("../../lib/rpc", () => ({
   rpc: {
@@ -21,6 +22,7 @@ vi.mock("../../lib/rpc", () => ({
       roleCampaign,
       candidateContact,
       profileActivity: { recordView },
+      notes: { materials },
     },
   },
 }));
@@ -97,6 +99,7 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   roleCampaign.mockResolvedValue({ status: "none" });
   recordView.mockResolvedValue({ recorded: true });
+  materials.mockResolvedValue({ status: "no_archived_materials", items: [] });
   listCandidates.mockResolvedValue({ crmTarget: { bindingEffectId: "binding", target } });
   correspondence.mockResolvedValue({
     roleId: "role-1",
@@ -216,6 +219,42 @@ it("opens a person beside the current view and tells the chat who is open", asyn
   expect(view.querySelector('section[aria-label="Contacts"]')).not.toBeNull();
   expect(location).toBe(`/app/g/group-1?view=contacts&detail=contact.${ADA}`);
   expect(setSelectedContact).toHaveBeenLastCalledWith({ name: "Ada", reference: ADA });
+});
+
+it.each(["+1 202 555 0123", null])("shows all email contacts and observed link access with directory phone %s", async directoryPhone => {
+  const items = [
+    { category: "contact", channel: "phone", preferredContact: true, source: { kind: "text", text: "You can call my work number +1 202 555 0101." } },
+    { category: "contact", channel: "email", source: { kind: "text", text: "Email me at ada@example.test for scheduling." } },
+    { category: "resume", currentResume: true, source: { kind: "url", url: "https://resume.example.test/ada" } },
+    { category: "portfolio", source: { kind: "url", url: "https://drive.google.com/example", driveAccess: { status: "access_denied" } } },
+    { category: "other", source: { kind: "url", url: "https://drive.google.com/unknown", driveAccess: { status: "unverified" } } },
+  ].map(item => ({ ...item, receivedAt: checkedAt, subject: "My application", inboxId: "ada-inbound" }));
+  materials.mockResolvedValue({ status: "available", items });
+  crmData.mockImplementation(async input => page(input.operation, input.operation === "candidates"
+    ? [{ ...ada, phone: directoryPhone }] : [], { scope: "organization", selectedRole: null }));
+  const view = await mount(<Workbench />);
+  await act(async () => button(view, "Ada")!.click());
+  await settle();
+  const drawer = panel(view)!;
+  const details = drawer.querySelector("details")!;
+  if (directoryPhone) {
+    expect(details.textContent).toContain("Directory phone");
+    expect(details.textContent).toContain(directoryPhone);
+  } else {
+    expect(details.textContent).not.toContain("—");
+  }
+  expect(details.textContent).toContain("From this role’s emails");
+  expect(details.textContent).toContain("Preferred contact · phone");
+  expect(details.textContent).toContain("You can call my work number +1 202 555 0101.");
+  expect(details.textContent).toContain("Email me at ada@example.test for scheduling.");
+  expect(details.textContent).toContain("My application");
+  expect(materials).toHaveBeenCalledWith({ roleId: "role-1", candidateKeys: [`crm:${ADA}`] });
+  const link = (url: string) => drawer.querySelector(`a[href="${url}"]`)!.closest("li")!;
+  expect(link("https://resume.example.test/ada").textContent).toContain("Current résumé");
+  expect(link("https://resume.example.test/ada").textContent).not.toMatch(/verified|Drive/i);
+  expect(link("https://drive.google.com/example").textContent).toContain("Connected Drive was denied access.");
+  expect(link("https://drive.google.com/unknown").textContent).toContain("Link access has not been verified.");
+  expect(drawer.textContent?.split("You can call my work number")).toHaveLength(2);
 });
 
 it("stops and reallows outreach from the open contact without altering their role consideration", async () => {

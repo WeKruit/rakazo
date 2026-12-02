@@ -22,7 +22,11 @@ import { useRecruitingChatContext } from "../shell/recruiting-chat-context";
 import { ActivityTab } from "./ActivityTab";
 import { AssessmentCard } from "./AssessmentCard";
 import { CandidateContactStop } from "./CandidateContactStop";
-import { CandidateMailMaterials } from "./CandidateMailMaterials";
+import {
+  CandidateMailContacts,
+  CandidateMailMaterials,
+  useCandidateMailMaterials,
+} from "./CandidateMailMaterials";
 import { CurrentHardRequirements } from "./CurrentHardRequirements";
 import type { RecruitingDetailController, RecruitingDetailView } from "./detail";
 import { HighlightText } from "./evidence";
@@ -224,6 +228,12 @@ export function RecruitingDetailPanel({
   const current = controller.current;
   const heading = useRef<HTMLHeadingElement>(null);
   const person = current?.person;
+  const crm = Boolean(current?.role) && current?.crm !== false;
+  const reminderKeys = reminderCandidateKeys(
+    current?.candidate?.candidateKey ?? person?.searchCandidateKey,
+    crm && person?.candidateId,
+  );
+  const mailMaterials = useCandidateMailMaterials(current?.role?.roleId, reminderKeys);
   const profileView = useProfileView({
     spaceId: current?.role?.spaceId,
     roleId: current?.role?.roleId,
@@ -257,11 +267,6 @@ export function RecruitingDetailPanel({
   }, [depth, person?.candidateId]);
 
   if (!current || !person) return null;
-  const crm = Boolean(current.role) && current.crm !== false;
-  const reminderKeys = reminderCandidateKeys(
-    current.candidate?.candidateKey ?? person.searchCandidateKey,
-    crm && person.candidateId,
-  );
   const reminderKey = current.role ? (reminderKeys[0] ?? null) : null;
   const views: { view: RecruitingDetailView; label: string }[] = [
     { view: "contact", label: t`Profile` },
@@ -316,7 +321,10 @@ export function RecruitingDetailPanel({
     if (href && href !== person.linkedinUrl && !socialLinks.has(href))
       socialLinks.set(href, label!);
   }
-  const phone = person.phone ?? sections.phone;
+  const directoryPhones = [
+    ...new Set([person.phone, sections.phone].filter((phone): phone is string => !!phone)),
+  ];
+  const mailContacts = mailMaterials.data?.items.filter((item) => item.category === "contact") ?? [];
   const sizeFact = shortFact(sections.company.size);
   const companySize =
     sizeFact && !/employee|员工|人/i.test(sizeFact) ? t`${sizeFact} employees` : sizeFact;
@@ -583,12 +591,19 @@ export function RecruitingDetailPanel({
                   </Button>
                 ) : null}
               </dd>
-              <dt className="flex items-center gap-1.5 text-muted-foreground">
-                <Phone size={14} aria-hidden />
-                <Trans>Phone</Trans>
-              </dt>
-              <dd className="break-all">{phone || "—"}</dd>
+              {(directoryPhones.length > 0 || !mailContacts.length) && (
+                <>
+                  <dt className="flex items-center gap-1.5 text-muted-foreground">
+                    <Phone size={14} aria-hidden />
+                    <Trans>Directory phone</Trans>
+                  </dt>
+                  <dd className="break-all">
+                    {directoryPhones.length ? directoryPhones.map((phone) => <div key={phone}>{phone}</div>) : "—"}
+                  </dd>
+                </>
+              )}
             </dl>
+            <CandidateMailContacts items={mailContacts} />
           </details>
           {shortlistFailed === shortlistKey ? (
             <p role="alert" className="text-sm text-destructive">
@@ -667,8 +682,8 @@ export function RecruitingDetailPanel({
         {current.role && reminderKeys.length ? (
           <div className="px-4">
             <CandidateMailMaterials
-              roleId={current.role.roleId}
-              candidateKeys={reminderKeys}
+              read={mailMaterials}
+              contactsShown
               existingResume={
                 resumeUrl ? (
                   <a href={resumeUrl} target="_blank" rel="noreferrer" className="underline">
