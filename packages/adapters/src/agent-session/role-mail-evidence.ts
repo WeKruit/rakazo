@@ -12,7 +12,7 @@ import { readableCandidateMail } from "../candidate-mail-role-matches.js";
 const recentMessages = 16;
 
 const recentRecruiterMessages = 12;
-const recruiterTextLimit = 2400;
+
 
 async function recruiterHistory(tx: Prisma.TransactionClient, threadId: string) {
   // Card presses that answer an ordinary question write a native user message. Mail,
@@ -45,18 +45,19 @@ async function recruiterHistory(tx: Prisma.TransactionClient, threadId: string) 
     earlierMessagesOmitted:
       latest.length > recentRecruiterMessages && latest.at(-1)?.seq !== first?.seq,
     messages: originals.flatMap((m) => {
-      const words = MessageBlock.array()
-        .parse(m.blocks)
-        .filter((b) => b.kind === "text");
+      const blocks = MessageBlock.array().parse(m.blocks);
+      const words = blocks.filter((b) => b.kind === "text");
+      const attachments = blocks.filter((b) => b.kind === "file" || b.kind === "image");
       const text = words.map((block) => block.text).join("\n");
-      return text
+      return text || attachments.length
         ? [
             {
               at: m.createdAt.toISOString(),
               kind: words.some((b) => b.cardAnswer) ? "submitted card answer" : "recruiter message",
               ...(m.replies.length ? { alreadyAnsweredInChat: true } : {}),
-              text: text.slice(0, recruiterTextLimit),
-              textIsExcerpt: text.length > recruiterTextLimit,
+              text,
+              textIsExcerpt: false,
+              ...(attachments.length ? { attachments } : {}),
             },
           ]
         : [];

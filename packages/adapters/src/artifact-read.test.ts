@@ -59,6 +59,16 @@ describe("native saved artifact reading", () => {
     expect(read).toHaveBeenCalledOnce();
   });
 
+  it("delivers the final paragraph beyond the first tool page to a reader without paging tools", async () => {
+    const text = "原文😀".repeat(7000) + "Only the last paragraph identifies the position.";
+    const f = fixture(text);
+    const input = { artifactId: f.row.id };
+    expect(await artifactReadFromTool(f.deps, actor, input)).toMatchObject({ hasMore: true });
+    expect(await artifactReadFromTool(f.deps, actor, input, undefined, "complete")).toMatchObject({
+      text, hasMore: false, sourceMaterial: { artifact: { sha256: f.row.hash } },
+    });
+  });
+
   it.each([
     ["another space", { spaceId: "other-space", userId: "owner" }],
     ["the same space", { spaceId: "space", userId: "other-user" }],

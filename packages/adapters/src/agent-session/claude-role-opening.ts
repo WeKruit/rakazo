@@ -26,7 +26,7 @@ async function reviewContext(
 ) {
   const attachedFiles = await Promise.all(request.attachments.map(async ({ artifactId, name, messageId }) => {
     const file = runtime.artifacts && await artifactReadFromTool(
-      { prisma: db, artifacts: runtime.artifacts }, key, { artifactId, limit: 16000 },
+      { prisma: db, artifacts: runtime.artifacts }, key, { artifactId }, undefined, "complete",
     );
     if (file && "text" in file && file.sourceMaterial)
       return { messageId, name, ...file.sourceMaterial.artifact, text: file.text, hasMore: file.hasMore };

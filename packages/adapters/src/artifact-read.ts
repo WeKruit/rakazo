@@ -42,6 +42,7 @@ export async function artifactReadFromTool(
     row: { groupId: string | null; runId: string | null },
     artifactId: string,
   ) => Promise<boolean>,
+  extent: "page" | "complete" = "page",
 ) {
   const parsed = ArtifactReadInputSchema.safeParse(raw);
   if (!parsed.success) return { error: "Invalid artifact_read arguments." };
@@ -113,7 +114,7 @@ export async function artifactReadFromTool(
   // Code-point offsets never split surrogate pairs; concatenated pages preserve exact text.
   const points = Array.from(text);
   if (offset > points.length) return { error: "Artifact offset is past the end of the text." };
-  const end = Math.min(offset + limit, points.length);
+  const end = extent === "complete" ? points.length : Math.min(offset + limit, points.length);
   return {
     artifact: metadata,
     ...(end > offset ? { sourceMaterial } : {}),
