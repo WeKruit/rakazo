@@ -1,11 +1,10 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { AskAnswer, MailReply } from "@rakazo/contracts";
-import { MailReplySendAnswerSchema } from "@rakazo/contracts";
+import { inboxMessagePath, MailReplySendAnswerSchema } from "@rakazo/contracts";
 import { Badge, Button, Input, Textarea } from "@rakazo/ui-web";
 import { ChevronDown, Mail } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { inboxMessagePath } from "../lib/inbox-message-path";
 import { LoadingState } from "./ai/primitives";
 import { InactiveAsk } from "./InactiveAsk";
 

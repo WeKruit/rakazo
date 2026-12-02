@@ -1086,6 +1086,22 @@ pg("one persisted editable mail approval (PostgreSQL)", () => {
         expect(emails.find(email => email.to === to)).toMatchObject({ status: "sent", provider: original });
     }
     const first = expected[0]!;
+    const { receipts } = await read({ ...owner, threadId: home.id }, { recipient: first.to });
+    const card = receipts.find(row => row.kind === "gmail");
+    const link = card?.kind === "gmail" && card.emails[0]?.provider?.inboxUrl;
+    expect(link).toBeTruthy();
+    const params = new URL(String(link), "https://product.example.test").searchParams;
+    const anchor = { roleId: params.get("role")!, key: params.get("mailThread")!, emailId: params.get("mailMessage")! };
+    expect(anchor).toEqual({
+      roleId: home.id, key: inboxThreadKey({ sourceId: server.id, organizationId: null, mailbox, threadId: first.threadId }), emailId: first.messageId,
+    });
+    const open = (scope: typeof owner, thread: typeof anchor) =>
+      readGlobalRecruitingInbox(prisma, { ...scope, email:"recruiter@example.test", isDeploymentOwner:false }, { thread, limit: 10 });
+    expect((await open(owner, anchor)).items.map(row => row.email.providerMessageId)).toEqual([first.messageId]);
+    for (const other of [{ ...anchor, roleId: identity.threadId }, { ...anchor, emailId: expected[1]!.messageId }]) {
+      expect((await open(owner, other)).items).toEqual([]);
+    }
+    expect((await open({ ...owner, userId: randomUUID() }, anchor)).items).toEqual([]);
     const filter = { recipient: first.to };
     expect((await read(owner, filter)).receipts).toMatchObject([{kind: "gmail", emails: [{to: first.to}]}]);
     expect((await read(owner, {...filter, roleId: "another-role"})).receipts).toEqual([]);

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { Actor, MailReply, MailReplySendAnswer, ThreadMessage } from "@rakazo/contracts";
 import {
   inboxThreadKey,
+  inboxMessagePath,
   MailReplyErrorCodeSchema,
   MailReplySchema,
   MailReplySendAnswerSchema,
@@ -632,7 +633,7 @@ export async function recruitingSendReceipts(
       role: string | null;
       threadId: string;
       gmailSourceId: string | null;
-      sentOriginals: Record<string, Prisma.JsonValue>;
+      sentOriginals: Record<string, { result: Prisma.JsonValue; inboxKey: string | null }>;
       effectId: string;
       toolCallId: string;
       cardStatus: string;
@@ -660,7 +661,7 @@ export async function recruitingSendReceipts(
   >`
     SELECT m.id AS "cardMessageId", r.id AS "roleId", r.title AS role, t.id AS "threadId", e.id AS "effectId",
            gmail.id AS "gmailSourceId",
-           COALESCE((SELECT jsonb_object_agg(lower(receipt->>'to'), outcome->'result')
+           COALESCE((SELECT jsonb_object_agg(lower(receipt->>'to'), jsonb_build_object('result',outcome->'result','inboxKey',sent.thread_key))
              FROM jsonb_array_elements(CASE WHEN direct.gmail AND jsonb_typeof(e.result->'emails')='array'
                THEN e.result->'emails' ELSE '[]'::jsonb END) AS outcome
              CROSS JOIN LATERAL (SELECT outcome#>'{result,structuredContent}' AS receipt) provider
@@ -802,12 +803,20 @@ export async function recruitingSendReceipts(
           const to = Array.isArray(draft?.to) ? draft.to[0] : null;
           if (typeof to !== "string" || (filter.recipient && to.toLowerCase() !== filter.recipient.trim().toLowerCase())) return [];
           const outcome = byRecipient.get(to.toLowerCase());
-          const delivery = outcome?.status === "sent" ? gmailDelivery(row.sentOriginals[to.toLowerCase()]) : null;
+          const original = row.sentOriginals[to.toLowerCase()];
+          const delivery = outcome?.status === "sent" ? gmailDelivery(original?.result) : null;
           const provider = row.decision === true && delivery && delivery.to.toLowerCase() === to.toLowerCase() &&
             delivery.subject === draft?.subject && typeof request?.mailbox === "string" &&
             delivery.from.toLowerCase() === request.mailbox.toLowerCase() &&
             row.gmailSourceId && (row.status === "completed" || row.status === "uncertain")
-            ? { ...delivery, sourceId: row.gmailSourceId } : null;
+            ? {
+                ...delivery,
+                sourceId: row.gmailSourceId,
+                inboxUrl: original?.inboxKey
+                  ? inboxMessagePath(row.roleId ?? row.threadId, original.inboxKey, delivery.messageId)
+                  : null,
+              }
+            : null;
           const status = provider ? "sent"
             : row.decision === false || row.status === "denied" || row.status === "cancelled" ||
               outcome?.status === "not_sent" || outcome?.status === "failed" ? "not_sent"

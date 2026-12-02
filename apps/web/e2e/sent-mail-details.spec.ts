@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { inboxThreadKey, RecruitingCrmDataOutputSchema } from "@rakazo/contracts";
+import { inboxMessagePath, inboxThreadKey, RecruitingCrmDataOutputSchema } from "@rakazo/contracts";
 import {
   appGroupId,
   appRoleId,
@@ -64,7 +64,37 @@ async function loadMailbox(page: Page) {
       },
     ],
   }));
-  const snapshot = { ...bootstrap.thread, messages };
+  const inboxOwner = bootstrap.thread.threadId as string;
+  const originals = recipients.map(({ email, original, person }) => ({
+    ...email,
+    id: email.sourceId + ":" + original.emailId,
+    providerMessageId: original.emailId,
+    sender: person.email,
+    recipients: [email.eaccount],
+    direction: "received",
+    body: original.receivedContent.text,
+    subject: original.subject,
+    date: new Date(Date.parse(email.date) - 1000).toISOString(),
+  }));
+  const report = {
+    ...messages[0]!,
+    id: "recruiter-mail-report",
+    seq: messages.length + 1,
+    blocks: [
+      {
+        kind: "text",
+        text: [
+          "| Person | Original |",
+          "| --- | --- |",
+          ...recipients.map(
+            ({ original, person }) =>
+              `| ${person.name} | [Open ${person.name}'s thread](${inboxMessagePath(inboxOwner, original.inboxKey, original.emailId)}) |`,
+          ),
+        ].join("\n"),
+      },
+    ],
+  };
+  const snapshot = { ...bootstrap.thread, messages: [...messages, report] };
   await page.route("**/rpc/bootstrap", (r) =>
     r.fulfill({ json: { json: { ...bootstrap, thread: snapshot } } }),
   );
@@ -74,7 +104,7 @@ async function loadMailbox(page: Page) {
       json: {
         json: {
           threadId: snapshot.threadId,
-          messages: r.request().postDataJSON().json.mailReplyFor ? [] : messages,
+          messages: r.request().postDataJSON().json.mailReplyFor ? [] : snapshot.messages,
           olderCursor: null,
         },
       },
@@ -141,13 +171,15 @@ async function loadMailbox(page: Page) {
   await page.route("**/rpc/recruiting/globalInbox", (r) => {
     const { thread } = r.request().postDataJSON().json;
     const items = recipients
-      .map(({ original, email }) => ({
-        roleId: appRoleId,
-        key: original.inboxKey,
-        email,
-        latestIncomingAt: null,
-        person: null,
-      }))
+      .flatMap(({ original, email }, index) =>
+        (thread?.roleId === inboxOwner ? [originals[index]!, email] : [email]).map((email) => ({
+          roleId: thread?.roleId === inboxOwner ? inboxOwner : appRoleId,
+          key: original.inboxKey,
+          email,
+          latestIncomingAt: null,
+          person: null,
+        })),
+      )
       .filter(
         (row) =>
           !thread ||
@@ -160,6 +192,7 @@ async function loadMailbox(page: Page) {
         json: {
           items,
           roles: accountRolesData(),
+          conversations: [{ id: inboxOwner, title: "Kruit", groupId: appGroupId }],
           total: items.length,
           nextCursor: null,
           unread: { count: 0, unknownThreads: 0, scope: "indexed_stored_mail" },
@@ -227,3 +260,27 @@ for (const width of [1440, 390]) {
     }
   });
 }
+
+test("opens a person's original from the account chat's report and keeps its sent reply after reload", async ({
+  page,
+}) => {
+  await loadMailbox(page);
+  await page.goto(`/app/g/${appGroupId}?view=conversation`);
+  const { person, original, email } = recipients[0]!;
+  const link = page.getByRole("link", { name: `Open ${person.name}'s thread` });
+  const destination = await link.getAttribute("href");
+  expect(destination).toBeTruthy();
+  await link.click();
+  await expect(page).toHaveURL((url) => url.pathname + url.search === destination);
+  const thread = page.getByTestId("email-conversation");
+  for (const reload of [false, true]) {
+    if (reload) await page.reload();
+    await expect(
+      thread.getByRole("article").getByText(original.receivedContent.text, { exact: true }),
+    ).toBeVisible();
+    const sent = thread.locator("details summary").filter({ hasText: email.subject });
+    await sent.click();
+    await expect(thread.getByRole("article").getByText(email.body, { exact: true })).toBeVisible();
+    await expect(thread).not.toContainText(recipients[1]!.person.email);
+  }
+});

@@ -1,10 +1,9 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { inboxThreadKey, needsInboxAttachmentRead } from "@rakazo/contracts";
+import { inboxMessagePath, inboxThreadKey, needsInboxAttachmentRead } from "@rakazo/contracts";
 import { Badge, Button, NativeSelect, NativeSelectOption } from "@rakazo/ui-web";
 import { ChevronDown, Mail, Reply, UserRound } from "lucide-react";
 import { Fragment, useContext, useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { inboxMessagePath } from "../../lib/inbox-message-path";
 import { ArtifactFileCard } from "../../components/ArtifactFileCard";
 import type { ArtifactTarget } from "../../lib/artifact-open";
 import { rememberRecruitingRead, savedRecruitingRead } from "../../lib/recruiting-read-cache";

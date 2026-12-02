@@ -94,3 +94,8 @@ export function inboxMessageKey(
     email.providerMessageId || email.id,
   ]);
 }
+
+/** Open an original within its owning role or conversation and its exact stored mailbox thread. */
+export function inboxMessagePath(ownerId: string, mailThread: string, mailMessage: string) {
+  return `/app?${new URLSearchParams({ view: "inbox", role: ownerId, mailThread, mailMessage })}`;
+}

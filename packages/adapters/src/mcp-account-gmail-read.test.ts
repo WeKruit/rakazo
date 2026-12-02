@@ -1,4 +1,5 @@
 import type { AdapterContext, ConnectorEvent } from "@rakazo/adapter-kit";
+import { inboxThreadKey, inboxMessagePath } from "@rakazo/contracts";
 import { GMAIL_MCP_ENDPOINT } from "@rakazo/core";
 import { IsolationError, type PrismaClient, recruitingGlobalGroupId } from "@rakazo/db";
 import { afterEach, expect, it, vi } from "vitest";
@@ -36,12 +37,19 @@ it.each([
     );
     const chatId = "account-chat";
     const mailbox = "recruiter@example.test";
+    const key = inboxThreadKey({
+      sourceId: f.server.id,
+      organizationId: null,
+      mailbox,
+      threadId: "gmail-thread",
+    });
     const records = ["sent", "received"].map((id) => ({
       userId: scenario === "different account" ? "other-user" : f.context.userId,
       spaceId: f.context.spaceId,
       sourceId: scenario === "different connector" ? "other-gmail" : f.server.id,
       sourceKind: "observed",
       organizationId: null,
+      threadKey: key,
       threadId: scenario === "different chat" ? "other-chat" : chatId,
       roleId: id === "received" && scenario === "mixed role" ? "other-role" : null,
       email: { providerThreadId: "gmail-thread", providerMessageId: id, eaccount: mailbox },
@@ -128,7 +136,17 @@ it.each([
         expect(events).toContainEqual(
           expect.objectContaining({
             type: "result",
-            data: expect.objectContaining({ structuredContent: response }),
+            data: expect.objectContaining({
+              structuredContent: thread
+                ? {
+                    id: "gmail-thread",
+                    messages: messages.map((m) => ({
+                      ...m,
+                      inboxUrl: inboxMessagePath(chatId, key, m.id),
+                    })),
+                  }
+                : { ...response, inboxUrl: inboxMessagePath(chatId, key, id) },
+            }),
           }),
         );
       else {

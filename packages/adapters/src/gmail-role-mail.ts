@@ -1,14 +1,15 @@
+import { inboxMessagePath } from "@rakazo/contracts";
 import type { AdapterContext } from "@rakazo/adapter-kit";
 import { IsolationError, type PrismaClient, recruitingGlobalGroupId } from "@rakazo/db";
 
 export const accountGmailOriginalTools: ReadonlyMap<string, string> = new Map([
   [
     "get_message",
-    "Read one sent or received Gmail original by its exact provider messageId from this recruiting conversation's Inbox or send receipt.",
+    "Read one sent or received Gmail original by its exact provider messageId from this recruiting conversation's Inbox or send receipt. Its inboxUrl opens the original in the signed-in Inbox.",
   ],
   [
     "get_thread",
-    "Read a Gmail thread by its exact provider threadId from this recruiting conversation's Inbox or send receipt. Each returned message must belong to this conversation.",
+    "Read a Gmail thread by its exact provider threadId from this recruiting conversation's Inbox or send receipt. Each returned message must belong to this conversation. Each original includes its signed-in Inbox link (inboxUrl); use that link when showing the thread to the recruiter.",
   ],
 ]);
 
@@ -91,14 +92,14 @@ export async function gmailReadScope(
 
 /** A choice leaves its original record in Kruit. It grants that very email to its selected role.
  * Mixed-role provider threads can only be opened message by message in the role's history. */
-export async function readableGmailIds(
+async function readableGmailRecords(
   prisma: PrismaClient,
   { spaceId, userId, roleId, conversationId, sourceId, mailbox }: MailScope,
   key: HeaderKey,
   ids: string[],
   providerThreadId?: string,
 ) {
-  if (!ids.length) return new Set<string>();
+  if (!ids.length) return new Map<string, string | null>();
   const rows = await prisma.recruitingInboxMessage.findMany({
     where: {
       spaceId,
@@ -108,10 +109,11 @@ export async function readableGmailIds(
       organizationId: null,
       OR: ids.map((id) => ({ email: { path: [key], equals: id } })),
     },
-    select: { roleId: true, threadId: true, email: true },
+    select: { roleId: true, threadId: true, threadKey: true, email: true },
   });
   const expected = conversationId ? `chat:${conversationId}` : `role:${roleId}`;
   const claims = new Map<string, Map<string, Set<string>>>();
+  const threadKeys = new Map<string, Set<string>>();
   for (const row of rows) {
     const mail = row.email as {
       eaccount?: string | null;
@@ -129,14 +131,30 @@ export async function readableGmailIds(
     else if (conversationId) roles.add(`chat:${row.threadId}`);
     messages.set(messageId, roles);
     claims.set(id, messages);
+    if (row.threadKey) {
+      const keys = threadKeys.get(id) ?? new Set<string>();
+      keys.add(row.threadKey);
+      threadKeys.set(id, keys);
+    }
   }
-  return new Set(
-    [...claims]
-      .filter(([, messages]) =>
-        [...messages.values()].every((roles) => roles.size === 1 && roles.has(expected)),
-      )
-      .map(([id]) => id),
-  );
+  const allowed = new Map<string, string | null>();
+  for (const [id, messages] of claims) {
+    if ([...messages.values()].every((roles) => roles.size === 1 && roles.has(expected))) {
+      const keys = threadKeys.get(id);
+      allowed.set(id, keys?.size === 1 ? [...keys][0]! : null);
+    }
+  }
+  return allowed;
+}
+
+export async function readableGmailIds(
+  prisma: PrismaClient,
+  scope: MailScope,
+  key: HeaderKey,
+  ids: string[],
+  providerThreadId?: string,
+) {
+  return new Set((await readableGmailRecords(prisma, scope, key, ids, providerThreadId)).keys());
 }
 
 export async function requireGmailMailId(
@@ -172,10 +190,15 @@ export async function accountGmailOriginal(
       throw new IsolationError();
     return message.id as string;
   });
-  const allowed = await readableGmailIds(prisma, scope, "providerMessageId", ids, threadId);
+  const allowed = await readableGmailRecords(prisma, scope, "providerMessageId", ids, threadId);
   if (ids.some((id) => !allowed.has(id)))
     throw new IsolationError(
       "This Gmail thread includes a message outside this recruiting conversation. Read its recorded messages individually.",
     );
-  return thread ? { id: threadId, messages } : body;
+  const owner = scope.conversationId ?? scope.roleId;
+  const originals = messages.map((message) => {
+    const key = allowed.get(message.id);
+    return { ...message, inboxUrl: owner && key ? inboxMessagePath(owner, key, message.id) : null };
+  });
+  return thread ? { id: threadId, messages: originals } : originals[0]!;
 }

@@ -83,7 +83,9 @@ export function ConfirmableAnchor({ href, ...props }: React.ComponentPropsWithou
   const request = useContext(ConfirmLinkContext);
   const origin = pageOrigin();
   const destination = href && origin ? URL.parse(href, origin) : null;
-  const workspacePage = destination?.origin === origin && destination?.pathname.startsWith("/app/");
+  const workspacePage =
+    destination?.origin === origin &&
+    (destination?.pathname === "/app" || destination?.pathname.startsWith("/app/"));
   return (
     <a
       {...props}
