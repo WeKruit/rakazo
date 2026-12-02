@@ -261,16 +261,23 @@ if (privateMailObservation && system !== recruiterActionRules && !Object.values(
     child.stderr.on("data", (chunk) => {
       err += chunk;
     });
+    child.on("error", (error) => reject(new InfraError("Simulation model could not start: " + error.message)));
+    child.stdin.on("error", (error) => reject(new InfraError("Simulation model input failed: " + error.message)));
     child.stdin.end(custom ? `${system}\n\n${prompt}` : prompt);
     child.on("close", (code) => {
       usage.calls += 1;
-      if (custom) return code === 0 ? resolve(out) : reject(new Error(err.slice(0, 300)));
+      if (code !== 0) {
+        const diagnostic = err.trim().split("\n").at(-1)?.slice(0, 300) || "no diagnostic";
+        reject(new InfraError(`Simulation model exited with ${code}: ${diagnostic}`));
+        return;
+      }
+      if (custom) return resolve(out);
       try {
         const result = JSON.parse(out);
         usage.usd += result.total_cost_usd ?? 0;
         resolve(result.result ?? "");
       } catch {
-        reject(new Error(`model: ${(out || err).slice(0, 300)}`));
+        reject(new InfraError("Simulation model returned an unreadable response"));
       }
     });
   });

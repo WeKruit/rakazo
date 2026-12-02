@@ -1,5 +1,7 @@
 # Lessons
 
+- Classify failed simulator and reviewer commands at the process boundary. A missing actor turn leaves the product journey untested and must keep the release gate closed.
+
 - Measure the signed-in home greeting independently of its analytics drill-down. Loading the drill-down should start when the recruiter opens it.
 
 - Exercise full-message replies and selected-text replies separately. Put decisive text past the old cutoff and check the receiving agent’s input, including tool results replayed from storage.
