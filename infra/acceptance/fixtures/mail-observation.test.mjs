@@ -84,12 +84,16 @@ test("participant projection includes only the recruiter's facts and public cont
         },
       ],
       screen: { text: "hello", buttons: ["send"], fields: [], url: hidden },
-      moves: [{ move: { action: "look", secret: hidden }, candidateMail: hidden }],
+      moves: [
+        { move: { action: "look", secret: hidden }, candidateMail: hidden },
+        { move: { action: "click", text: "Shared subject" }, invalid: "Matches 2 visible controls.", sourceId: hidden },
+      ],
       privateCandidate: hidden,
       sql: hidden,
       reviewer: hidden,
     });
   assert.deepEqual(o.conversations[0].messages, [{ role: "bot", text: "public" }]);
+  assert.equal(o.previousMoves[1].clickProblem, "Matches 2 visible controls.");
   assert.ok(!JSON.stringify(o).includes(hidden));
 });
 

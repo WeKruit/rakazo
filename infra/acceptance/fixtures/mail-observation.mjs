@@ -20,14 +20,15 @@ export function recruiterObservation({ persona, facts, goals, chats, cards, scre
       buttons: (actions ?? []).map((action) => action.label),
     })),
     screen: { text: screen.text, buttons: screen.buttons, fields: screen.fields },
-    previousMoves: moves.map(({ move }) => ({
+    previousMoves: moves.map(({ move, invalid }) => ({
       action: move.action,
       chat: move.chat,
       page: move.page,
+      ...(move.action === "click" && invalid ? { clickProblem: invalid } : {}),
     })),
   };
 }
-export const recruiterActionRules = `Act as the hiring manager described below. Use only your own facts and this account's visible conversations, screen and controls. Choose your next action in your own words. Return one JSON object. To type, use {"action":"say","chat":"visible chat name","text":"your words"}. To inspect a page, use {"action":"look","page":"home|roles|inbox|results","chat":"visible chat name"}. To submit a card use {"action":"answer_card","card":0,"text":"answer"}. To approve or decline a displayed draft use {"action":"approve_send","card":0} or {"action":"deny_send","card":0}. To finish, use {"action":"done"}. The card number is the index in openCards.`;
+export const recruiterActionRules = `Act as the hiring manager described below. Use only your own facts and this account's visible conversations, screen and controls. Choose your next action in your own words. Return one JSON object. To type, use {"action":"say","chat":"visible chat name","text":"your words"}. To inspect a page, use {"action":"look","page":"home|roles|inbox|results","chat":"visible chat name"}. To open a visible link or disclosure, use {"action":"click","text":"its visible label"}. To submit a card use {"action":"answer_card","card":0,"text":"answer"}. To approve or decline a displayed draft use {"action":"approve_send","card":0} or {"action":"deny_send","card":0}. To finish, use {"action":"done"}. The card number is the index in openCards.`;
 
 // The emulated provider already registered/signed the actual callback. Hold that request,
 // observe the scheduler's persisted input for that same email, then let the app receive it.

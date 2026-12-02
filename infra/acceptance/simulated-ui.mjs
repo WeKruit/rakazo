@@ -17,6 +17,10 @@ const press = (target) =>
     .click({ timeout: 10_000 })
     .then(() => true)
     .catch(() => false);
+// The recruiter can select any rendered control label, including a long mail subject, sender and date.
+function renderedControlNames(nodes) {
+  return nodes.map(node => (node.getAttribute("aria-label") || node.innerText || "").trim().replace(/\s+/g, " "));
+}
 // A modal owns the interaction until the recruiter chooses one of its controls.
 export function dialogMoveProblem(screen, move) {
   if (screen?.dialogOpen && !screen.chatComposerVisible && move.action === "say")
@@ -156,6 +160,7 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
   let shots = 0;
   // How long the last page took to show, for the judge (slow or stuck pages are a UX failure).
   let loadMs = null;
+  let clickProblem;
   let openedLink = null;
   let openedDisclosure = null;
   let openedEventId = null;
@@ -231,19 +236,12 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
     }
     return null;
   };
-  const buttons = async (panel) =>
-    (
-      await (panel ?? page)
-        .locator(panel ? "button:visible, a:visible, summary:visible" : "main button:visible, main a:visible, section button:visible, main summary:visible, section summary:visible")
-        .evaluateAll((nodes) =>
-          nodes
-            .flatMap(node => {
-              const name = (node.getAttribute("aria-label") || node.innerText || "").trim().replace(/\s+/g, " ");
-              return name && (name.length <= 80 || node.matches("[data-event-id], [data-saved-event-id]")) ? [name] : [];
-            }),
-        )
-        .catch(() => [])
-    ).filter((name, index, all) => all.indexOf(name) === index);
+  const buttons = async (panel) => {
+    const controls = (panel ?? page).locator(panel
+      ? ":is(button, a, summary):visible"
+      : ":is(main, section) :is(button, a, summary):visible");
+    return (await controls.evaluateAll(renderedControlNames)).filter(Boolean);
+  };
   // Gate 8856cf75 (mobile-first-look): page text leaves out input boxes, so a search box on the
   // screen read as missing and Kruit's true "you can search" was graded a false claim.
   const fields = async (panel) =>
@@ -308,7 +306,9 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
       return (await composer.inputValue().catch(() => text)).trim() === "";
     },
     /** Opens a visible link or disclosure, or presses a button with this exact name. */
+    get clickProblem() { return clickProblem; },
     async click(name) {
+      clickProblem = undefined;
       const scope = await activePanel() ?? page;
       if (openedSelect && await openedSelect.isVisible().catch(() => false)) {
         const choices = await openedSelect.locator("option").evaluateAll(options =>
@@ -327,17 +327,23 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
         openedSelect = selector;
         return true;
       }
-      let target = scope
-        .getByRole("button", { name, exact: true })
-        .or(scope.getByRole("link", { name, exact: true }))
-        .or(scope.locator("summary:visible").and(scope.getByText(name, { exact: true })))
-        .first();
-      if (!(await target.isVisible().catch(() => false))) {
-        const rows = scope.getByTestId("account-inbox").locator("li button:visible").filter({
-          has: page.getByText(name, { exact: true }).and(page.locator(":visible")),
-        });
-        if (await rows.count() !== 1) return false;
-        target = rows;
+      const visible = scope.locator(":visible");
+      let target = scope.getByRole("button", { name, exact: true })
+        .or(scope.getByRole("link", { name, exact: true })).and(visible);
+      // Chromium exposes native summaries separately from buttons. A subject or correspondent
+      // can be a nested span; the full visible heading may span several lines.
+      const headings = scope.locator("summary:visible, [data-testid=account-inbox] li button:visible");
+      const headingNames = await headings.evaluateAll(renderedControlNames);
+      for (const [index, label] of headingNames.entries())
+        if (label === name) target = target.or(headings.nth(index));
+      const row = headings.filter({ has: page.getByText(name, { exact: true }).and(page.locator(":visible")) });
+      target = target.or(row);
+      const matches = await target.count();
+      if (matches !== 1) {
+        clickProblem = matches
+          ? `“${name}” matches ${matches} visible controls. Choose a unique label from this page.`
+          : `No visible control matches “${name}”.`;
+        return false;
       }
       const href = await target.getAttribute("href");
       const eventId = await target.getAttribute("data-event-id") ?? await target.getAttribute("data-saved-event-id");

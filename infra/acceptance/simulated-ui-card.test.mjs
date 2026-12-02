@@ -131,6 +131,38 @@ test("the recruiter can open a unique visible inbox correspondent and distinguis
   } finally { await ui.close(); }
 });
 
+test("long original-mail links and native disclosures are selectable using their public labels", async () => {
+  const ui = await openUi({origin:"http://localhost",cookie:"fixture=local"});
+  try {
+    const subject = "Re: Platform engineering — technical interview and production database recovery exercise";
+    const senders = ["Hazel Vale", "Kira Reed"];
+    await ui.page.setContent(`<main>
+      ${senders.map((sender, i) => `<a href="#read-${i}" data-message-id="hidden-${i}">Original email · ${subject} · ${sender} · Dec ${i + 1}</a>`).join("")}
+      ${senders.map(sender => `<details><summary><span style="display:block">${sender}</span><span style="display:block">${subject}</span></summary>
+        <p>Original from ${sender}</p></details>`).join("")}
+    </main>`);
+    const screen = await ui.view();
+    const link = "Original email · " + subject + " · Kira Reed · Dec 2";
+    assert.ok(screen.buttons.includes(link));
+    assert.ok(screen.buttons.includes("Kira Reed " + subject));
+    assert.doesNotMatch(JSON.stringify(screen.buttons), /hidden-/);
+    assert.equal(await ui.click(link), true);
+    assert.ok(ui.page.url().endsWith("#read-1"));
+    assert.equal(await ui.click(subject), false);
+    assert.match(ui.clickProblem, /2 visible controls/);
+    assert.equal(await ui.page.locator("details[open]").count(), 0);
+    assert.equal(await ui.click("Kira Reed " + subject), true);
+    assert.match((await ui.view()).text, /Original from Kira Reed/);
+    await ui.page.locator("details").first().evaluate(el => el.remove());
+    assert.equal(await ui.click(subject), true);
+    assert.equal(await ui.page.locator("details[open]").count(), 0);
+    await ui.page.setContent('<main><a href="#one">Same message</a><a href="#two">Same message</a><a hidden href="#private">Same message</a></main>');
+    assert.equal(await ui.click("Same message"), false);
+    assert.match(ui.clickProblem, /2 visible controls/);
+    assert.ok(!ui.page.url().endsWith("#one"));
+  } finally { await ui.close(); }
+});
+
 test("the recruiter can open a reply card's original email before approving", async () => {
   const ui = await openUi({ origin: "http://localhost", cookie: "fixture=local" });
   try {

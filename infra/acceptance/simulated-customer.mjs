@@ -564,6 +564,8 @@ function looked(turns) {
     .slice(-4)
     .map((turn) => ({ control: turn.move.text, pageAfterClick: turn.screen.url }));
   return [
+    turns.at(-1)?.move?.action === "click" && turns.at(-1).invalid
+      ? `\n\nLast click: ${turns.at(-1).invalid}` : "",
     clicks.length ? `\n\nRecent controls you already used: ${JSON.stringify(clicks)}. Read the current page after the click before choosing your next move.` : "",
     pages.length ? `\n\nPages you already looked at: ${pages.join(", ")}. Open one again only to check something that changed.` : "",
     links.length ? `\n\nLinks that opened a separate tab: ${links.join(", ")}. You observed the destination only. You can give the source to the role for verification.` : "",
@@ -1226,8 +1228,10 @@ async function play(journey, label, owner, mailbox, out) {
           continue;
         }
         log(`${label}: recruiter presses "${move.text}"`);
-        if (!(await ui.click(move.text)))
-          problems.push(`no button or link "${move.text}" on the page`);
+        if (!(await ui.click(move.text))) {
+          turn.invalid = ui.clickProblem ?? `Could not press "${move.text}".`;
+          problems.push(turn.invalid);
+        }
         await sleep(3_000);
         // Pressing a card's button or a page's control may start Kruit working; wait only then.
         waitForKruit = (await ui.actionsSince(at)).length > 0;
