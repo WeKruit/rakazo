@@ -33,7 +33,7 @@
 
 import { spawn } from "node:child_process";
 import { independentQuestions } from "./independent-questions.mjs";
-import { reviewerContext, reviewerEvidence, savedRoleEvidence, savedRoleEvidenceText } from "./reviewer-recruiting-evidence.mjs";
+import { reviewerContext, reviewerEvidence, savedCandidateEvidence, savedRoleEvidence, savedRoleEvidenceText } from "./reviewer-recruiting-evidence.mjs";
 import { createHash, randomInt } from "node:crypto";
 import fs from "node:fs";
 import { recruiterActionRules, recruiterObservation, reopenSubmittedMailProfile } from "./fixtures/mail-observation.mjs";
@@ -436,12 +436,7 @@ async function resultsPage(rpc, group) {
       for (const handle of profilesIn(person.linkedinUrl ?? ""))
         if (linkedIn.has(handle)) marked.sameLinkedIn = (marked.sameLinkedIn ?? 0) + 1;
         else linkedIn.add(handle);
-      const exa = person.ranking?.source === "exa" ? person.ranking : null;
-      marked.candidates.push({
-        candidateKey: person.candidateKey, name, decision: person.decision,
-        exa: exa ? { grade: exa.grade, score: exa.score } : null,
-        qualification: person.qualification?.state ?? null,
-      });
+      marked.candidates.push(savedCandidateEvidence(person));
       if (person.decision === "hold") marked.onHold.push(name);
       else if (
         person.decision === "pass" ||
@@ -1661,7 +1656,7 @@ async function judge(journey, result, requests = []) {
     ? JUDGE_RULES + "\nInclude separate short Chinese findings in review.business and review.wording. Describe what the records establish and the wording the customer saw. Score earlier turns against evidence available at that time. The measured reply times are reported separately."
     : JUDGE_RULES;
   if (journey.requiresSearchEvidence) {
-    instructions += "\nFor this play, a slate can contain people awaiting evidence. Recompute achievement of each search target by distinct shown identities with all current hard requirements confirmed by sourced Exa findings. Check manual exclusions. Inspect timestamps for new work while away and new paid searches after stopping. A person's grade or presence in Results cannot establish verification.";
+    instructions += "\nFor this play, a slate can contain people awaiting evidence. Read requestProgress and the saved qualification for each shown identity. Compare the original Exa score, explanation and cited hard-requirement findings with the Results records for the same person, role revision and request. Verify the reported count of distinct qualified people against that evidence. Report any discrepancy or missing evidence. Use Exa’s judgments without assigning a new score. Check manual exclusions. Inspect timestamps for new work while away and new paid searches after stopping. A person's grade or presence in Results cannot establish verification.";
   }
   if (journey.reviewCriteria) instructions += `\n${journey.reviewCriteria}`;
   const cardEvidence = {

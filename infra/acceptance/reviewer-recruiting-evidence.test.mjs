@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import test from "node:test";
 import {
+  savedCandidateEvidence,
   observedGmail,
   reviewedRole,
   reviewerEvidence,
@@ -181,4 +182,17 @@ test("reads each confirmed candidate's actual profile once in the authenticated 
   assert.equal(result.candidateProfiles[0].items[0].materialReceiptId,"filed");
   assert.equal(result.candidateProfiles[0].originals[0].disposition.outcome,"archived");
   await assert.rejects(()=>reviewedRole(()=>{throw Error("unexpected read")},beta,{groupId:alpha.group.id}),/Role scope mismatch/);
+});
+
+
+test("a search review reads the product ranking and qualification with their original provenance", () => {
+  const ranking = { source: "exa", state: "current", grade: "Strong", score: 0,
+    reason: "The original finding.", sourceEffectId: "assessment-effect", providerEffectId: "exa-receipt", roleRevisionId: "rev-1" };
+  const qualification = { state: "pending", reason: "One hard requirement awaits evidence." };
+  const person = { name: "A", candidateKey: "person-a", decision: null, ranking, qualification };
+  const stored = savedCandidateEvidence(person);
+  assert.deepEqual(stored.exa, ranking);
+  assert.deepEqual(stored.qualification, qualification);
+  assert.equal(savedCandidateEvidence({ ...person, ranking: { ...ranking, source: "reviewer" } }).exa, null);
+  assert.equal(savedCandidateEvidence({ candidateKey: "person-b" }).qualification, null);
 });

@@ -14,6 +14,17 @@ export function savedRoleEvidence(name, workspace) {
   };
 }
 
+/** Keep the authorized Results response intact for fields the judge checks against the receipt. */
+export function savedCandidateEvidence(person) {
+  return {
+    candidateKey: person.candidateKey,
+    name: person.name ?? person.candidateKey,
+    decision: person.decision,
+    exa: person.ranking?.source === "exa" ? person.ranking : null,
+    qualification: person.qualification ?? null,
+  };
+}
+
 export function savedRoleEvidenceText(role) {
   return JSON.stringify({
     name: role.name,
