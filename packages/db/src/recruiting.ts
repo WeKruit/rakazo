@@ -7658,18 +7658,37 @@ async function calibrationRoundView(
   actor: Actor,
   roleId: string,
   number?: number,
+  publicationId?: string,
 ): Promise<RecruitingCalibrationRound | null> {
   const round = await tx.recruitingCalibrationRound.findFirst({
     where: { roleId, ...(number ? { round: number } : {}) },
     orderBy: { round: "desc" },
   });
   if (!round) return null;
+  const publications = publicationId ? await tx.$queryRaw<Array<{
+    candidateKeys: string[]; createdAt: Date;
+  }>>`
+    SELECT sibling."candidateKeys", sibling."createdAt"
+    FROM recruiting_calibration_rounds original
+    JOIN external_effects effect ON effect.id = original."effectId"
+    JOIN recruiting_search_requests request ON request."roleId" = original."roleId"
+      AND request."sourceMessageId" = effect.request->>'requestId'
+    JOIN recruiting_calibration_rounds sibling ON sibling."roleId" = original."roleId"
+    JOIN external_effects other ON other.id = sibling."effectId"
+      AND other.request->>'requestId' = request."sourceMessageId"
+    WHERE original."roleId" = ${roleId} AND original."effectId" = ${publicationId} AND request.target > 10
+    ORDER BY sibling.round` : [];
+  const shownAt = new Map<string, Date>();
+  for (const publication of publications.length ? publications : [round])
+    for (const key of publication.candidateKeys)
+      if (!shownAt.has(key)) shownAt.set(key, publication.createdAt);
+  const candidateKeys = [...shownAt.keys()];
   // Each person as the round's list in chat showed them: the newest row saved by the time the
   // round was recorded. A later save (a grade's reading of the full profile) can name another
   // employer, and the page must not disagree with the chat. A person with no row by then falls
   // back to their newest row.
   const rows = await tx.recruitingCandidateOccurrence.findMany({
-    where: { roleId, candidateKey: { in: round.candidateKeys } },
+    where: { roleId, candidateKey: { in: candidateKeys } },
     select: {
       candidateKey: true,
       name: true,
@@ -7683,7 +7702,7 @@ async function calibrationRoundView(
   });
   const latest = new Map<string, (typeof rows)[number]>();
   for (const row of rows)
-    if (row.page.observedAt <= round.createdAt && !latest.has(row.candidateKey))
+    if (row.page.observedAt <= shownAt.get(row.candidateKey)! && !latest.has(row.candidateKey))
       latest.set(row.candidateKey, row);
   for (const row of rows) if (!latest.has(row.candidateKey)) latest.set(row.candidateKey, row);
   const decisions = new Map(
@@ -7691,7 +7710,7 @@ async function calibrationRoundView(
       await tx.recruitingCandidate.findMany({
         where: {
           roleId,
-          candidateKey: { in: round.candidateKeys },
+          candidateKey: { in: candidateKeys },
           consideration: { not: Prisma.DbNull },
         },
         select: { candidateKey: true, consideration: true },
@@ -7703,19 +7722,20 @@ async function calibrationRoundView(
   );
   const verdicts = await readRecruiterVerdicts(tx, actor, {
     roleId,
-    candidateKeys: round.candidateKeys,
+    candidateKeys: candidateKeys,
   });
   const [rejected, shortlistedCount] = await Promise.all([
     readCalibrationRejection(tx, round.effectId),
     tx.recruitingCandidate.count({ where: { roleId, shortlisted: true } }),
   ]);
   return {
+    ...(publications.length ? { requestTable: true } : {}),
     shortlistedCount,
     round: round.round,
     ...(rejected ? { rejected: true } : {}),
     createdAt: round.createdAt.toISOString(),
     approvedAt: round.approvedAt?.toISOString() ?? null,
-    candidates: round.candidateKeys.map((candidateKey, index) => {
+    candidates: candidateKeys.map((candidateKey, index) => {
       const row = latest.get(candidateKey);
       const decision = decisions.get(candidateKey);
       return {
@@ -7754,7 +7774,7 @@ export async function readRecruitingCalibrationRound(
       where: { effectId: input.roundId, roleId: role.id }, select: { round: true },
     });
     if (input.roundId && !publication) return { roleId: role.id, round: null, runId: null };
-    const round = await calibrationRoundView(tx, actor, role.id, publication ? publication.round : input.round);
+    const round = await calibrationRoundView(tx, actor, role.id, publication ? publication.round : input.round, input.roundId);
     const facts = await roleRequestFacts(
       tx,
       actor,

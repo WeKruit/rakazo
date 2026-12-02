@@ -222,3 +222,13 @@ it("opens the role's exact profile and can send feedback after an earlier publis
     "👎 Person 0 (https://www.linkedin.com/in/person-0)",
   );
 });
+
+it("shows an interactive table from the first batch of a large request", async () => {
+  const { onSendFeedback } = await mount({ ...round(), requestTable: true }, "role-group");
+  const table = container!.querySelector("table")!;
+  expect(table.querySelectorAll("tbody tr")).toHaveLength(10);
+  expect(table.querySelectorAll("tbody a")).toHaveLength(10);
+  await act(async () => button("Good example: Person 9").click());
+  await act(async () => button("Send feedback").click());
+  expect(onSendFeedback.mock.calls[0]?.[0]).toContain("👍 Person 9 (https://www.linkedin.com/in/person-9)");
+});

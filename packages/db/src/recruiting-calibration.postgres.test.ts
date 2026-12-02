@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { PrismaClient } from "./client.js";
 import { createDb } from "./client.js";
 import * as recruiting from "./index.js";
+import { calibrationRoundView } from "./recruiting.js";
 import { createThreadMessageInTransaction } from "./messages.js";
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -380,6 +381,27 @@ describePostgres("calibration rounds (PostgreSQL)", () => {
     await prisma.recruitingCandidate.updateMany({where:{roleId,shortlisted:true},data:{shortlisted:false}});
     expect(historic.round?.candidates.map(c=>c.candidateKey)).toEqual(keys("first"));
     expect((await recruiting.readRecruitingCalibrationRound(prisma,actor,{threadId,roundId:"unknown"})).round).toBeNull();
+    await expect(prisma.$transaction(async (tx) => {
+      const requestId = "test-request";
+      const request = await tx.recruitingSearchRequest.create({
+        data: { roleId, sourceMessageId: requestId, sourceSeq: 1, target: 10, afterRound: 0 },
+      });
+      const publications = await tx.recruitingCalibrationRound.findMany({ where: { roleId }, orderBy: { round: "asc" } });
+      const firstId = publications[0]!.effectId;
+      const secondId = publications[1]!.effectId;
+      await tx.externalEffect.update({ where: { id: firstId }, data: { request: { requestId } } });
+      const read = () => calibrationRoundView(tx, actor, roleId, 1, firstId);
+      expect((await read())?.requestTable).toBeUndefined();
+      for (const target of [11, 40]) {
+        await tx.recruitingSearchRequest.update({ where: { roleId_sourceMessageId: { roleId, sourceMessageId: request.sourceMessageId } }, data: { target } });
+        expect(await read()).toMatchObject({ requestTable: true, candidates: keys("first").map(candidateKey => ({ candidateKey })) });
+      }
+      await tx.externalEffect.update({ where: { id: secondId }, data: { request: { requestId } } });
+      expect((await read())?.candidates.map(c => c.candidateKey)).toEqual([...keys("first"), ...keys("second")]);
+      await tx.externalEffect.update({ where: { id: secondId }, data: { request: { requestId: "other-request" } } });
+      expect((await read())?.candidates.map(c => c.candidateKey)).toEqual(keys("first"));
+      throw new Error("rollback request-table fixture");
+    })).rejects.toThrow("rollback request-table fixture");
     expect(view.round).toMatchObject({ round: 2, approvedAt: null });
     expect(view.round?.candidates.map((candidate) => candidate.candidateKey)).toEqual(
       keys("second"),

@@ -52,23 +52,16 @@ export function CalibrationRoundView({
     const vote = draft.votes[candidate.candidateKey];
     const note = draft.notes[candidate.candidateKey]?.trim();
     if (!vote && !note) return [];
-    const name =
-      candidate.name ?? candidate.linkedinUrl ?? t`Unnamed candidate`;
+    const name = candidate.name ?? candidate.linkedinUrl ?? t`Unnamed candidate`;
     const mark = vote === "up" ? "👍" : vote === "down" ? "👎" : "•";
-    const identity = published
-      ? ` (${candidate.linkedinUrl ?? candidate.candidateKey})`
-      : "";
+    const identity = published ? ` (${candidate.linkedinUrl ?? candidate.candidateKey})` : "";
     return [`${mark} ${name}${identity}${note ? `: ${note}` : ""}`];
   });
   const direction = draft.direction.trim();
   const canReview = published || !approved;
-  const canSend =
-    canReview && pending === null && (lines.length > 0 || direction.length > 0);
+  const canSend = canReview && pending === null && (lines.length > 0 || direction.length > 0);
 
-  async function run(
-    kind: "feedback" | "approve",
-    action: () => Promise<boolean>,
-  ) {
+  async function run(kind: "feedback" | "approve", action: () => Promise<boolean>) {
     setPending(kind);
     setFailed(false);
     try {
@@ -85,6 +78,131 @@ export function CalibrationRoundView({
     }
   }
 
+  const people = round.candidates.map((candidate) => {
+    const key = candidate.candidateKey;
+    const vote = draft.votes[key];
+    const name = candidate.name ?? t`Unnamed candidate`;
+    const detail = [candidate.title, candidate.company].filter(Boolean).join(" · ");
+    const setVote = (next: Vote, pressed: boolean) =>
+      setDraft((current) => {
+        const votes = { ...current.votes };
+        if (pressed) votes[key] = next;
+        else delete votes[key];
+        return { ...current, votes };
+      });
+    const profile = (
+      <>
+        {" "}
+        {groupId ? (
+          <a
+            className="font-medium underline underline-offset-2"
+            href={roleCandidateProfilePath(groupId, key)}
+          >
+            {name}
+          </a>
+        ) : candidate.linkedinUrl ? (
+          <a
+            href={candidate.linkedinUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="font-medium underline-offset-2 hover:underline"
+          >
+            {name}
+          </a>
+        ) : (
+          <span className="font-medium">{name}</span>
+        )}
+      </>
+    );
+    const details = (
+      <>
+        {" "}
+        {candidate.qualification && candidate.qualification.state !== "verified" ? (
+          <p className="text-muted-foreground">
+            {candidate.qualification.state === "pending" ? (
+              <Trans>Pending verification</Trans>
+            ) : (
+              <Trans>Does not qualify</Trans>
+            )}
+          </p>
+        ) : null}
+        {detail ? <p className="truncate text-muted-foreground">{detail}</p> : null}
+      </>
+    );
+    const feedback = (
+      <>
+        {" "}
+        {candidate.decision ? (
+          <Badge variant="outline" className="ml-auto shrink-0">
+            {candidate.decision === "pass" ? <Trans>Passed</Trans> : <Trans>On hold</Trans>}
+          </Badge>
+        ) : null}
+        {!canReview ? null : (
+          <div className="flex shrink-0 gap-1">
+            <Toggle
+              size="sm"
+              aria-label={t`Good example: ${name}`}
+              pressed={vote === "up" || (!vote && candidate.recruiterVerdict === "good_example")}
+              onPressedChange={(pressed) => setVote("up", pressed)}
+            >
+              <ThumbsUp aria-hidden />
+            </Toggle>
+            <Toggle
+              size="sm"
+              aria-label={t`Not a fit: ${name}`}
+              pressed={vote === "down" || (!vote && candidate.recruiterVerdict === "not_fit")}
+              onPressedChange={(pressed) => setVote("down", pressed)}
+            >
+              <ThumbsDown aria-hidden />
+            </Toggle>
+          </div>
+        )}
+      </>
+    );
+    const reason = (
+      <>
+        {" "}
+        {vote ? (
+          <Input
+            className="text-base md:text-sm"
+            aria-label={t`Reason: ${name}`}
+            placeholder={t`Reason`}
+            value={draft.notes[key] ?? ""}
+            onChange={(event) =>
+              setDraft((current) => ({
+                ...current,
+                notes: { ...current.notes, [key]: event.target.value },
+              }))
+            }
+          />
+        ) : null}
+      </>
+    );
+    return round.requestTable ? (
+      <tr key={key} className="border-t align-top">
+        <td className="break-words px-1 py-2">
+          {profile}
+          {details}
+        </td>
+        <td className="w-24 px-1 py-2">
+          {feedback}
+          {reason}
+        </td>
+      </tr>
+    ) : (
+      <li key={key} className="space-y-2 py-2">
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            {profile}
+            {details}
+          </div>
+          {feedback}
+        </div>
+        {reason}
+      </li>
+    );
+  });
+
   return (
     <section aria-label={t`People to review`} className="space-y-3 text-sm">
       <h2 className="text-base font-medium">
@@ -96,7 +214,9 @@ export function CalibrationRoundView({
         )}
       </h2>
       {round.shortlistedCount !== undefined ? (
-        <p className="text-muted-foreground"><Trans>{round.shortlistedCount} shortlisted candidates</Trans></p>
+        <p className="text-muted-foreground">
+          <Trans>{round.shortlistedCount} shortlisted candidates</Trans>
+        </p>
       ) : null}
       {approved ? (
         <p role="status" className="text-muted-foreground">
@@ -107,112 +227,23 @@ export function CalibrationRoundView({
           <Trans>A replacement calibration sample was requested.</Trans>
         </p>
       ) : null}
-      <ol className="divide-y divide-border">
-        {round.candidates.map((candidate) => {
-          const key = candidate.candidateKey;
-          const vote = draft.votes[key];
-          const name = candidate.name ?? t`Unnamed candidate`;
-          const detail = [candidate.title, candidate.company]
-            .filter(Boolean)
-            .join(" · ");
-          const setVote = (next: Vote, pressed: boolean) =>
-            setDraft((current) => {
-              const votes = { ...current.votes };
-              if (pressed) votes[key] = next;
-              else delete votes[key];
-              return { ...current, votes };
-            });
-          return (
-            <li key={key} className="space-y-2 py-2">
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  {groupId ? (
-                    <a
-                      className="font-medium underline underline-offset-2"
-                      href={roleCandidateProfilePath(groupId, key)}
-                    >
-                      {name}
-                    </a>
-                  ) : candidate.linkedinUrl ? (
-                    <a
-                      href={candidate.linkedinUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="font-medium underline-offset-2 hover:underline"
-                    >
-                      {name}
-                    </a>
-                  ) : (
-                    <span className="font-medium">{name}</span>
-                  )}
-                  {candidate.qualification &&
-                  candidate.qualification.state !== "verified" ? (
-                    <p className="text-muted-foreground">
-                      {candidate.qualification.state === "pending" ? (
-                        <Trans>Pending verification</Trans>
-                      ) : (
-                        <Trans>Does not qualify</Trans>
-                      )}
-                    </p>
-                  ) : null}
-                  {detail ? (
-                    <p className="truncate text-muted-foreground">{detail}</p>
-                  ) : null}
-                </div>
-                {candidate.decision ? (
-                  <Badge variant="outline" className="ml-auto shrink-0">
-                    {candidate.decision === "pass" ? (
-                      <Trans>Passed</Trans>
-                    ) : (
-                      <Trans>On hold</Trans>
-                    )}
-                  </Badge>
-                ) : null}
-                {!canReview ? null : (
-                  <div className="flex shrink-0 gap-1">
-                    <Toggle
-                      size="sm"
-                      aria-label={t`Good example: ${name}`}
-                      pressed={
-                        vote === "up" ||
-                        (!vote && candidate.recruiterVerdict === "good_example")
-                      }
-                      onPressedChange={(pressed) => setVote("up", pressed)}
-                    >
-                      <ThumbsUp aria-hidden />
-                    </Toggle>
-                    <Toggle
-                      size="sm"
-                      aria-label={t`Not a fit: ${name}`}
-                      pressed={
-                        vote === "down" ||
-                        (!vote && candidate.recruiterVerdict === "not_fit")
-                      }
-                      onPressedChange={(pressed) => setVote("down", pressed)}
-                    >
-                      <ThumbsDown aria-hidden />
-                    </Toggle>
-                  </div>
-                )}
-              </div>
-              {vote ? (
-                <Input
-                  className="text-base md:text-sm"
-                  aria-label={t`Reason: ${name}`}
-                  placeholder={t`Reason`}
-                  value={draft.notes[key] ?? ""}
-                  onChange={(event) =>
-                    setDraft((current) => ({
-                      ...current,
-                      notes: { ...current.notes, [key]: event.target.value },
-                    }))
-                  }
-                />
-              ) : null}
-            </li>
-          );
-        })}
-      </ol>
+      {round.requestTable ? (
+        <table className="w-full table-fixed text-left text-sm">
+          <thead>
+            <tr>
+              <th scope="col" className="px-1 py-2">
+                <Trans>Name</Trans>
+              </th>
+              <th scope="col" className="w-24 px-1 py-2">
+                <Trans>Feedback</Trans>
+              </th>
+            </tr>
+          </thead>
+          <tbody>{people}</tbody>
+        </table>
+      ) : (
+        <ol className="divide-y divide-border">{people}</ol>
+      )}
       {!canReview ? null : (
         <form
           className="space-y-2"
@@ -246,9 +277,7 @@ export function CalibrationRoundView({
                 variant="outline"
                 disabled={pending !== null}
                 onClick={() =>
-                  void run("approve", () =>
-                    onApprove(t`These people look good. Find more.`),
-                  )
+                  void run("approve", () => onApprove(t`These people look good. Find more.`))
                 }
               >
                 {pending === "approve" ? (
@@ -259,11 +288,7 @@ export function CalibrationRoundView({
               </Button>
             ) : null}
             <Button type="submit" disabled={!canSend}>
-              {pending === "feedback" ? (
-                <Trans>Sending…</Trans>
-              ) : (
-                <Trans>Send feedback</Trans>
-              )}
+              {pending === "feedback" ? <Trans>Sending…</Trans> : <Trans>Send feedback</Trans>}
             </Button>
           </div>
           {failed ? (
@@ -303,18 +328,10 @@ export function CalibrationRoundCard({
   ...cache
 }: Scope) {
   const target =
-    "groupId" in conversation
-      ? { groupId: conversation.groupId }
-      : { botId: conversation.botId };
+    "groupId" in conversation ? { groupId: conversation.groupId } : { botId: conversation.botId };
   const [approvals, setApprovals] = useState(0);
   const read = useKeyedRead(
-    JSON.stringify([
-      "calibrationRound",
-      target,
-      roundId,
-      refreshSignal,
-      approvals,
-    ]),
+    JSON.stringify(["calibrationRound", target, roundId, refreshSignal, approvals]),
     () => rpc.recruiting.calibrationRound({ ...target, roundId }),
     tabCacheSlot(cache, ["calibrationRound", target, roundId]),
   );
