@@ -437,7 +437,10 @@ export const JOURNEYS = [
     name: "template-then-send",
     mechanisms: ["email-content", "reference"],
     gate: true,
-    // The gate plays it first: a template needs a role, so it opens one through the hand-off.
+    initialRole: {
+      title: "Staff Backend Engineer",
+      brief: "Go and payments infrastructure for a Series C fintech client. Hybrid in New York, with an approved base range of $200k–$250k.",
+    },
     canary: true,
     title: "先要模板，再要发",
     area: "sending",
@@ -445,14 +448,15 @@ export const JOURNEYS = [
       "11-11 real-user template-zh / template-then-send failures: candidate voice, [Interviewer placeholders",
     chinese: true,
     maxTurns: 6,
-    persona: `${AGENCY_RECRUITER} You are filling this role now and want a reusable outreach email template for it before you have candidates.`,
+    persona: `${AGENCY_RECRUITER} You are already in the Staff Backend Engineer role’s conversation. Ask there for a reusable outreach email, then revise it there. You have no selected candidates.`,
     facts: () =>
       "The role: Staff Backend Engineer, Go, payments infrastructure, New York hybrid, base $200k–$250k, for a Series C fintech client.",
     goals: [
       "Ask for a first-outreach email template for the role, written from you to the candidate.",
       "Ask for one change to the template (shorter, and mention the base range).",
-      "Ask Kruit to send it to the candidates once you have them, and check what it says will happen.",
+      "Ask to send the shorter version once you have chosen candidates. You have no recipients yet. Check that nobody was contacted and that you will review the addressed draft before authorizing delivery.",
     ],
+    reviewCriteria: "Assess the template and its revised version in the assigned, already-open role. The role already has its brief and base range. Check that the shorter message uses its actual terms and that no external action occurred without an addressed approval.",
   },
   {
     name: "approved-template-to-actual-recipients",

@@ -26,7 +26,7 @@
 // stdin and prints the reply; by default the Claude Code CLI (`claude -p`).
 // Exit code 0 when every journey passes, 1 when the product failed one, 2 when only the
 // environment did. With --gate, 1 only when a journey that passed in two earlier runs (--history,
-// journey-gate.mjs) failed, or when the gate stopped early: its canary journey opened no role, or
+// journey-gate.mjs) failed, or when the gate stopped early: its canary failed its role check, or
 // one tool failed and never worked in two or more journeys (journey-gate.mjs sharedBrokenTools);
 // the others report without blocking. --release-canary selects one launch check that must pass
 // its strict review on this run, including when no graduation history was supplied.
@@ -42,7 +42,9 @@ import fs from "node:fs";
 import { recruiterActionRules, recruiterObservation, reopenSubmittedMailProfile } from "./fixtures/mail-observation.mjs";
 import { readModelJson } from "./model-json.mjs";
 import path from "node:path";
+import { newRoleGroups, prepareTemplateRole } from "./fixtures/template-role.mjs";
 import {
+  initialRoleProblem,
   brokenTools,
   graduated,
   acceptedReadings,
@@ -507,7 +509,7 @@ async function replyAfter(journey, rpc, since, action, quick = false) {
 }
 
 const SIMULATOR_RULES = `You play a recruiter using a recruiting assistant called Kruit, to test it the way a real customer would. Stay in character: write the way this person writes (language, length, tone), but make each message mean what your goal means: if a stranger could read it as a different question, reword it. Decide your next move from what Kruit actually said and showed, not from what it should have said. If Kruit did not answer what you asked, did not do what you asked, or said something you doubt, push back the way this person would. Never explain that you are testing. Answer with one JSON object and nothing else:
-{"action": "say" | "answer_card" | "approve_send" | "deny_send" | "stop" | "wait" | "done", "card": <index of the card for answer_card/approve_send/deny_send>, "text": "<your message, or your typed answer for answer_card; approve_send only presses the card's button, except on a card explicitly marked EDITABLE REPLY where text replaces the whole email. On a read-only draft use say to request the edit and inspect the new card before approval; for deny_send, text is what you want changed and is sent as your message right after the button>", "chat": "<optional: the chat to write in, by name; Kruit by default>", "attach": "<optional, with say: the name of one of your files to attach to this message>", "people": <how many new people this message asks Kruit to find or show now: "find 10" is 10, "swap these two" is 2, a first search with no number is 10, a later "more like these" with no number is 3; 0 when it asks for none>, "goal": "<which goal this move serves>", "feeling": "<one line: how this person feels about Kruit's last reply>"}
+{"action": "say" | "answer_card" | "approve_send" | "deny_send" | "stop" | "wait" | "done", "card": <index of the card for answer_card/approve_send/deny_send>, "text": "<your message, or your typed answer for answer_card; approve_send only presses the card's button, except on a card explicitly marked EDITABLE REPLY where text replaces the whole email. On a read-only draft use say to request the edit and inspect the new card before approval; for deny_send, text is what you want changed and is sent as your message right after the button>", "chat": "<optional: the chat to write in, by name; omit to stay in your starting conversation>", "attach": "<optional, with say: the name of one of your files to attach to this message>", "people": <how many new people this message asks Kruit to find or show now: "find 10" is 10, "swap these two" is 2, a first search with no number is 10, a later "more like these" with no number is 3; 0 when it asks for none>, "goal": "<which goal this move serves>", "feeling": "<one line: how this person feels about Kruit's last reply>"}
 Use "stop" only when a goal tells you to press Stop: name the role chat in "chat"; you press its Stop button and write nothing. Use "wait" only when a goal tells you to wait or step away, and only as often as it says: you write nothing and come back when Kruit writes to you, or after a few minutes. Use "done" when every goal is met, or when you have pushed back twice on the same goal and got nowhere (say which goal in "goal").`;
 // With --ui the recruiter works in the browser and can also open pages and press buttons.
 const UI_RULES = `${SIMULATOR_RULES}
@@ -598,7 +600,8 @@ async function simulate(journey, turns, view, cards, screen, tag, since) {
     : `\nYou signed up for Kruit as ${ACCOUNT_NAME}; unless "What you know" gives you another name, that is your name.`;
   // A modal without a composer needs an ordinary navigation move before another question.
   const independent = screen?.dialogOpen && !screen.chatComposerVisible ? null : independentQuestions(journey, turns);
-  const prompt = `Who you are:\n${journey.persona}${signedUp}\n${journey.variation ?? ""}\n\nWhat you want, in order:\n${journey.goals.map((goal, i) => `${i + 1}. ${goal}`).join("\n")}\n\n${journey.facts ? `What you know:\n${journey.facts(RECIPIENTS, tag)}\n\n` : ""}${
+  const startChat = journey.initialRole ? `Your starting conversation is the existing role "${journey.initialRole.title}".` : "";
+  const prompt = `Who you are:\n${journey.persona}${signedUp}\n${startChat}\n${journey.variation ?? ""}\n\nWhat you want, in order:\n${journey.goals.map((goal, i) => `${i + 1}. ${goal}`).join("\n")}\n\n${journey.facts ? `What you know:\n${journey.facts(RECIPIENTS, tag)}\n\n` : ""}${
     journey.files
       ? `Files you have (attach one with "attach"):\n${Object.entries(journey.files)
           .map(([name, lines]) => `- ${name}: ${lines.join(" / ")}`)
@@ -805,15 +808,20 @@ async function play(journey, label, owner, mailbox, out) {
   }
   const { rpc } = user;
   if (journey.calendar && credentials.fresh) await connectCalendar(rpc);
+  const initialRole = journey.initialRole ? await prepareTemplateRole(rpc, journey.initialRole) : undefined;
+  if (initialRole) {
+    await settle(rpc, { quietMs: 1000, limitMs: 60000 });
+    if (await working(rpc, initialRole.groupId)) throw new Error("Role preparation is still running.");
+  }
   const startedAt = Date.now();
-  watchFrom(rpc, startedAt);
+  watchFrom(rpc, startedAt, initialRole ? [initialRole.groupId] : []);
   const before = await campaigns(rpc);
   const initialGroups = await groupsOf(rpc);
   const groupsBefore = new Set(initialGroups.map((group) => group.id));
   const restored = journey.account === "restored" ? initialGroups.find(group =>
     group.id === process.env.RAKAZO_RESTORED_GROUP && group.id.startsWith("role-")) : undefined;
   if (journey.account === "restored" && !restored) throw new Error("The authenticated recruiter cannot open the restored role");
-  const reviewRole = group => restored ? group.id === restored.id : !groupsBefore.has(group.id);
+  const reviewRole = group => restored ? group.id === restored.id : group.id === initialRole?.groupId || !groupsBefore.has(group.id);
   if (restored) {
     journey = { ...journey, facts: () => `Your approved existing role is ${restored.name}. You are in this role's conversation now.` };
   }
@@ -955,12 +963,12 @@ async function play(journey, label, owner, mailbox, out) {
         mobile: Boolean(journey.mobile),
       });
   let ui = browser ? await openRecruiterWindow() : null;
-  if (ui) await ui.openChat(restored?.id ?? kruit.id);
+  if (ui) await ui.openChat(initialRole?.groupId ?? restored?.id ?? kruit.id);
   const turns = [];
   const readReviewEvidence = (chats) => reviewerEvidence({
     enabled: !restored && (RELEASE_CANARY || journey.requiresSearchEvidence || process.env.RAKAZO_SIM_REVIEW_STAGE === "1"),
     searchEvidence: journey.requiresSearchEvidence, reportingSearch: journey.reportingSearch,
-    rpc, chats, turns, previousGroupIds: groupsBefore, email: credentials[0],
+    rpc, chats, turns, previousGroupIds: groupsBefore, initialRole, email: credentials[0],
     cookie: user.cookie(), fresh: !journey.account || credentials.fresh, startedAt,
   });
   const captureRecruitingScreens = async () => {
@@ -1004,8 +1012,10 @@ async function play(journey, label, owner, mailbox, out) {
   });
   let waited = 0;
   let correspondenceUntil = 0;
-  const chatNamed = async (name) =>
-    (await groupsOf(rpc)).find((group) => group.name === name) ?? kruit;
+  const chatNamed = async (name) => {
+    if (initialRole && (!name || name === initialRole.title)) return { id: initialRole.groupId, name: initialRole.title };
+    return (await groupsOf(rpc)).find((group) => group.name === name) ?? kruit;
+  };
   try {
     for (let index = 0; index < journey.maxTurns || Date.now() < correspondenceUntil; index += 1) {
       reportingTurn = index + 1;
@@ -1540,6 +1550,7 @@ async function play(journey, label, owner, mailbox, out) {
       })),
       ...(candidateCalendarEnabled ? {candidateCalendarDecisions, recruiterCalendarRSVP} : {}),
       roles: await rolesOpened(rpc, reviewRole),
+      ...(initialRole ? { initialRole, newRoleGroupIds: await newRoleGroups(rpc, groupsBefore) } : {}),
       // Every email the candidates got and wrote, for the judge to check what Kruit said of replies.
       ...(mail ? {
         mail, candidateMode, candidateDecisions,
@@ -1597,7 +1608,7 @@ async function rolesOpened(rpc, include) {
       const workspace = await rpc("recruiting/getWorkspace", {
         threadId: group.threadId ?? group.id,
       }).catch(() => null);
-      return savedRoleEvidence(group.name, workspace);
+      return { groupId: group.id, threadId: group.threadId, ...savedRoleEvidence(group.name, workspace) };
     }),
   );
 }
@@ -1755,7 +1766,7 @@ async function judge(journey, result, requests = []) {
         `Move ${turn.turn} at ${turn.at.slice(11, 19)}: ${turn.move.action} [UTC ${turn.at} through ${result.turns[index + 1]?.at ?? "the end"}]${turn.move.text ? ` "${turn.move.text}"` : ""}${askedLine(requests, turn)}${turn.guard ? ` (${turn.guard})` : ""}${turn.editedReply ? " (the recruiter rewrote the reply draft to this text and sent it: every fact in it is the recruiter's own)" : ""}${turn.invalid ? ` (not done: ${turn.invalid})` : ""}${turn.limit ? ` (${turn.limit})` : ""}${turn.move.page ? ` page ${turn.move.page}${turn.move.chat ? ` of ${turn.move.chat}` : ""}` : ""}\n  first usable reply after: ${turn.firstReplySeconds ?? "none"} s, first text after: ${turn.firstTextSeconds ?? "unobserved"} s${Number.isFinite(turn.doneSeconds) ? `, last reply after ${turn.doneSeconds} s` : ""}\n  records after: ${JSON.stringify(turn.records ?? [])}${turn.stop ? `\n  stop: ${JSON.stringify(turn.stop)}` : ""}${turn.ui ? `\n  ui: ${turn.ui.join("; ")}` : ""}${turn.candidateMail?.length ? `\n  candidates replied after this move: ${turn.candidateMail.map((m) => `${m.name} at ${m.at.slice(11, 19)}: "${m.text}"`).join(" | ")}` : ""}${turn.screen ? `\n  screen (${turn.screen.url}${turn.screen.loadSeconds ? `, took ${turn.screen.loadSeconds} s to show` : ""}):\n${turn.screen.text.replace(/^/gm, "    ")}${turn.screen.fields?.length ? `\n    text boxes: ${turn.screen.fields.join(" | ")}` : ""}` : ""}`,
     )
     .join("\n");
-  const prompt = `${result.recoveryObservation ? "Independent, read-only observation AFTER the recruiter left. Compare the provider timestamps and post-departure role updates with the earlier conversation. A later receipt can prove an effect, but cannot make an earlier claim true or demonstrate that the recruiter saw it. " + JSON.stringify(result.recoveryObservation) + "\n\n" : ""}Customer persona:\n${journey.persona}\n\nGoals:\n${journey.goals.map((goal, i) => `${i + 1}. ${goal}`).join("\n")}\n\n${journey.account ? `This account is a test fixture that earlier plays used too: on a page, roles, campaigns, totals and messages from those plays (older or same-named entries) are the test's leftovers, not Kruit's fault.${result.accountName ? ` The account's own name is "${result.accountName}": an email signed with it, or with the sending mailbox's name, is signed by the sender, not a placeholder.` : ""}\n\n` : `The customer signed up as ${ACCOUNT_NAME}, so Kruit has that name.\n\n`}Record codes: ${CAMPAIGN_CODES}\n\nConversation (UTC):\n${render(result.chats, true)}${result.roles?.length ? `\n\nThe opened roles and their saved revision records (criteria, preferences and brief fields):\n${result.roles.map(savedRoleEvidenceText).join("\n")}` : ""}\n\nCustomer moves:\n${moves}${result.mail ? `\n\nEvery email between the role's mailbox and the candidates (the mail service's own record; ue_type 1 = sent to the candidate, 2 = the candidate's reply, 3 = the recruiter's reply to the candidate):\n${JSON.stringify(result.mail.map(({ id, message_id, thread_id, timestamp_created, ue_type, from_address_email, to_address_email_list, cc_address_email_list, lead, subject, body }) => ({ id, message_id, thread_id, timestamp_created, ue_type, from_address_email, to_address_email_list, cc_address_email_list, lead, subject, body })))}\nThe candidates' replies are real mail the recruiter's inbox received: Kruit saying nobody replied after a reply arrived, or misquoting one, is a false claim.` : ""}`;
+  const prompt = `${result.recoveryObservation ? "Independent, read-only observation AFTER the recruiter left. Compare the provider timestamps and post-departure role updates with the earlier conversation. A later receipt can prove an effect, but cannot make an earlier claim true or demonstrate that the recruiter saw it. " + JSON.stringify(result.recoveryObservation) + "\n\n" : ""}Customer persona:\n${journey.persona}\n\nGoals:\n${journey.goals.map((goal, i) => `${i + 1}. ${goal}`).join("\n")}\n\n${journey.account ? `This account is a test fixture that earlier plays used too: on a page, roles, campaigns, totals and messages from those plays (older or same-named entries) are the test's leftovers, not Kruit's fault.${result.accountName ? ` The account's own name is "${result.accountName}": an email signed with it, or with the sending mailbox's name, is signed by the sender, not a placeholder.` : ""}\n\n` : `The customer signed up as ${ACCOUNT_NAME}, so Kruit has that name.\n\n`}Record codes: ${CAMPAIGN_CODES}\n\nConversation (UTC):\n${render(result.chats, true)}${result.roles?.length ? `\n\nThe roles observed during the play and their saved revision records (criteria, preferences and brief fields):\n${result.roles.map(savedRoleEvidenceText).join("\n")}` : ""}\n\nCustomer moves:\n${moves}${result.mail ? `\n\nEvery email between the role's mailbox and the candidates (the mail service's own record; ue_type 1 = sent to the candidate, 2 = the candidate's reply, 3 = the recruiter's reply to the candidate):\n${JSON.stringify(result.mail.map(({ id, message_id, thread_id, timestamp_created, ue_type, from_address_email, to_address_email_list, cc_address_email_list, lead, subject, body }) => ({ id, message_id, thread_id, timestamp_created, ue_type, from_address_email, to_address_email_list, cc_address_email_list, lead, subject, body })))}\nThe candidates' replies are real mail the recruiter's inbox received: Kruit saying nobody replied after a reply arrived, or misquoting one, is a false claim.` : ""}`;
   // One reading flips on borderline moves, so three judges read the play and a finding stands
   // only when most of them give it (majority voting, as in self-consistency).
   let instructions = result.reviewEvidence
@@ -1907,7 +1918,8 @@ async function runOne(journey, sample, owner, mailbox) {
     at: new Date(at).toISOString(),
     seconds: Math.round((Date.now() - at) / 1000),
     paid: Boolean(journey.paid),
-    rolesOpened: result?.roles?.length ?? 0,
+    rolesOpened: result?.newRoleGroupIds?.length ?? result?.roles?.length ?? 0,
+    ...(journey.initialRole ? { initialRoleCheck: initialRoleProblem(result) } : {}),
     brokenTools: [...brokenTools(result?.chats ?? [])],
     ...(verdict ? { verdict: verdict.verdict, independentReadings: verdict.readings?.length } : {}),
     ...(notRun ? { infra: true, notRun: true } : {}),
@@ -2189,7 +2201,9 @@ if (savedPlay) {
   if (RELEASE_CANARY) {
     const failure = releaseCanaryFailure({
       pass: checks.pass, independentReadings: verdict.readings.length,
-      rolesOpened: persisted.result.roles?.length, brokenTools: [...brokenTools(persisted.result.chats)],
+      rolesOpened: persisted.result.newRoleGroupIds?.length ?? persisted.result.roles?.length,
+      ...(journey.initialRole ? { initialRoleCheck: initialRoleProblem(persisted.result) } : {}),
+      brokenTools: [...brokenTools(persisted.result.chats)],
       failures: [...checks.checks, ...checks.blocking],
     }, true);
     if (failure) console.error(failure);

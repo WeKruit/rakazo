@@ -45,6 +45,9 @@ test("only the last action's newly opened role, including a request-linked main-
   assert.equal(selectedReviewChat(chats, actions("main"), new Set()), beta);
   assert.equal(selectedReviewChat(chats, actions(alpha.group.id), new Set()), alpha);
   assert.equal(selectedReviewChat(chats, actions(alpha.group.id), new Set([alpha.group.id])), null);
+  const initial = { groupId: alpha.group.id };
+  assert.equal(selectedReviewChat(chats, actions(alpha.group.id), new Set([alpha.group.id]), initial), alpha);
+  assert.equal(selectedReviewChat(chats, actions(beta.group.id), new Set([alpha.group.id]), initial), null);
   assert.equal(selectedReviewChat(chats, actions(alpha.group.id, beta.group.id), new Set()), null);
   assert.equal(
     selectedReviewChat(chats, [...actions(alpha.group.id), ...actions("unknown")], new Set()),

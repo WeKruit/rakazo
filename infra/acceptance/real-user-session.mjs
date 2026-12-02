@@ -470,6 +470,7 @@ export async function transcripts(rpc, since, chinese = false, includeReplySourc
       )
       .map((message) => ({
         id: message.id,
+        ...(includeReplySources ? { seq: message.seq } : {}),
         ...(includeReplySources && message.role === "bot"
           ? { requestMessageIds: message.requestMessageIds ?? [] }
           : {}),
@@ -508,8 +509,8 @@ export async function transcripts(rpc, since, chinese = false, includeReplySourc
 // is watched once it is created or written in after the play began, works, or waits on the
 // recruiter; the Kruit chat always. Without watchFrom, every chat is read.
 const watched = new WeakMap();
-export function watchFrom(rpc, since) {
-  watched.set(rpc, { since, ids: new Set(), groups: null, listedAt: 0 });
+export function watchFrom(rpc, since, startingGroups = []) {
+  watched.set(rpc, { since, ids: new Set(startingGroups), groups: null, listedAt: 0 });
 }
 const lively = (group, since) =>
   group.id.startsWith("recruiting-global-") ||

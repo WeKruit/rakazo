@@ -44,9 +44,9 @@ const gmailEndpoint = "https://gmailmcp.googleapis.com/mcp/v1";
 const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
 // The reviewer gets evidence after the play finishes. No evidence enters a customer's turn.
-export function selectedReviewChat(chats, turns, previousGroupIds) {
+export function selectedReviewChat(chats, turns, previousGroupIds, initialRole) {
   const roles = chats.filter(
-    ({ group }) => group.id.startsWith("role-") && !previousGroupIds.has(group.id),
+    ({ group }) => group.id.startsWith("role-") && (initialRole ? group.id === initialRole.groupId : !previousGroupIds.has(group.id)),
   );
   for (const turn of [...turns].reverse()) {
     const actions = turn.replyTo ?? [];
@@ -148,6 +148,7 @@ export async function reviewedRole(rpc, chat, observed) {
   }
   return {
     groupId: chat.group.id,
+    roleId: observed.roleId,
     role: chat.group.name,
     memory,
     referencedFiles: files,
@@ -187,6 +188,7 @@ export async function reviewerEvidence({
   chats,
   turns,
   previousGroupIds,
+  initialRole,
   email,
   cookie,
   fresh,
@@ -200,7 +202,7 @@ export async function reviewerEvidence({
   const account = {
     gmailConnected: await observedGmail(rpc).catch(() => null),
   };
-  const chat = selectedReviewChat(chats, turns, previousGroupIds);
+  const chat = selectedReviewChat(chats, turns, previousGroupIds, initialRole);
   const roles = searchEvidence
     ? chats.filter(({ group }) => group.id.startsWith("role-") && !previousGroupIds.has(group.id))
     : chat
@@ -218,7 +220,7 @@ export async function reviewerEvidence({
         email,
         sessionProof: digest(token),
         groupId: chat.group.id,
-        startedAt,
+        startedAt: initialRole?.before ?? startedAt,
         searchEvidence,
         ...(reportingSearch ? { reportingSearch: true } : {}),
       });

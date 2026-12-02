@@ -140,6 +140,41 @@ export const SLOW_START_SECONDS = 30;
 
 const textPresent = (value) => typeof value === "string" && Boolean(value.trim());
 
+/** Bind both draft turns to the role that already existed when the recruiter began. */
+export function initialRoleProblem(result) {
+  const role = result?.initialRole;
+  if (!role?.roleId || !role.groupId || !role.threadId || !role.requestId || !role.deliveryId)
+    return "no verified existing role before the template request";
+  if (!Array.isArray(result.newRoleGroupIds) || result.newRoleGroupIds.length)
+    return "an additional role was opened or the role inventory was not observed";
+  const saved = result.roles;
+  if (!Array.isArray(saved) || saved.length !== 1 || saved[0].roleId !== role.roleId ||
+      saved[0].groupId !== role.groupId || saved[0].threadId !== role.threadId)
+    return "the final role is missing, different or duplicated";
+  const chat = result.chats?.find((entry) => entry.group.id === role.groupId);
+  const requests = result.turns?.filter((turn) => turn.move?.action === "say") ?? [];
+  if (!chat || requests.length < 2) return "the original role has no observed draft and revision requests";
+  const linked = new Set();
+  for (const turn of requests) {
+    const actions = turn.replyTo ?? [];
+    if (!actions.length || actions.some((action) => action.groupId !== role.groupId))
+      return "a template request was not sent to the existing role";
+    for (const action of actions) {
+      const received = chat.messages.find((m) => m.role === "user" && (action.messageId
+        ? action.messageId === m.id && (action.seq == null || action.seq === m.seq)
+        : Number.isInteger(action.seq) && action.seq === m.seq));
+      if (!received || !chat.messages.some((m) => m.role === "bot" && m.requestMessageIds?.includes(received.id)))
+        return "the existing role has no reply linked to a template request";
+      if (linked.has(received.id)) return "two template requests claim the same recruiter message";
+      linked.add(received.id);
+    }
+  }
+  const observed = result.reviewEvidence?.role;
+  if (result.reviewEvidence && (observed?.groupId !== role.groupId || observed?.roleId !== role.roleId))
+    return "review evidence belongs to a different or unobserved role";
+  return null;
+}
+
 /** The template launch check uses the same authenticated observations its independent reader sees. */
 export function missingCanaryObservation(result) {
   const observation = result?.reviewEvidence;
@@ -246,7 +281,10 @@ export function acceptedReadings(journey, result, samples) {
 
 export function releaseCanaryFailure(row, strict) {
   if (!row || row.infra) return `did not run: ${row?.failures?.[0] ?? "no play"}`;
-  if (!row.rolesOpened) return "opened no role";
+  if ("initialRoleCheck" in row) {
+    if (row.initialRoleCheck !== null) return row.initialRoleCheck || "the starting role was not verified";
+    if (row.rolesOpened !== 0) return "opened an extra role during the template play";
+  } else if (!row.rolesOpened) return "opened no role";
   if (!Array.isArray(row.brokenTools)) return "has no observed tool outcomes";
   if (row.brokenTools.length) return `had broken tools: ${row.brokenTools.join(", ")}`;
   if (
@@ -266,6 +304,10 @@ export function strictJourneyBar(
 ) {
   const problem = readingProblem(journey, result, verdict);
   const checks = problem ? [problem] : [];
+  if (journey.initialRole) {
+    const scoped = initialRoleProblem(result);
+    if (scoped) checks.push(scoped);
+  }
   if (journey.requireLoopbackMail) {
     const { drafts, letters } = result?.connectionDelivery ?? {};
     const draft = drafts?.[0];

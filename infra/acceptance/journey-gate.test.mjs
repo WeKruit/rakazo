@@ -8,6 +8,7 @@ import {
   acceptedReadings,
   brokenTools,
   missingCanaryObservation,
+  initialRoleProblem,
   readingProblem,
   releaseCanaryFailure,
   strictJourneyBar,
@@ -370,4 +371,38 @@ test("a withheld customer action or absent candidate delivery cannot pass an oth
   for (const letters of [[], [letter, letter], [{ ...letter, subject: "Another" }], [{ ...letter, body: { text: "Altered" } }]])
     assert.equal(read(letters).pass, false);
   assert.equal(read([letter], { ...approval, guard: "receipt blocked" }).pass, false);
+});
+
+test("the template starts and stays with the pre-existing role, including its actual replies", () => {
+  const initialRole = {
+    roleId: "role-id", groupId: "role-group", threadId: "thread", requestId: "opening", deliveryId: "receipt",
+  };
+  const turns = ["draft", "revision"].map((id, seq) => ({
+    move: { action: "say" }, replyTo: [{ groupId: initialRole.groupId, seq }],
+  }));
+  const messages = ["draft", "revision"].flatMap((id, seq) => [
+    { id, seq, role: "user" }, { role: "bot", requestMessageIds: [id] },
+  ]);
+  const result = {
+    initialRole, newRoleGroupIds: [], roles: [{ ...initialRole }], turns,
+    chats: [{ group: { id: initialRole.groupId }, messages }],
+    reviewEvidence: { role: { groupId: initialRole.groupId, roleId: initialRole.roleId } },
+  };
+  const row = { rolesOpened: 0, brokenTools: [], independentReadings: 1, pass: true };
+  assert.equal(initialRoleProblem(result), null);
+  assert.equal(releaseCanaryFailure({ ...row, initialRoleCheck: initialRoleProblem(result) }, true), null);
+  for (const patch of [
+    { initialRole: undefined }, { initialRole: { ...initialRole, deliveryId: null } },
+    { turns: [turns[0], turns[0]] },
+    { turns: [turns[0], { ...turns[1], replyTo: [{ groupId: initialRole.groupId, seq: 1, messageId: "unrelated" }] }] },
+    { roles: [] }, { roles: [{ ...initialRole, roleId: "other" }] }, { newRoleGroupIds: ["archived-extra"] },
+    { chats: [{ group: { id: initialRole.groupId }, messages: messages.slice(0, 3) }] },
+    { turns: [turns[0], { ...turns[1], replyTo: [{ groupId: "other", seq: 1 }] }] },
+    { reviewEvidence: { role: { roleId: "other", groupId: initialRole.groupId } } },
+  ]) {
+    const check = initialRoleProblem({ ...result, ...patch });
+    assert.ok(check, JSON.stringify(patch));
+    assert.ok(releaseCanaryFailure({ ...row, initialRoleCheck: check }, true));
+  }
+  assert.match(releaseCanaryFailure({ ...row, initialRoleCheck: null, independentReadings: 0 }, true), /strict review/);
 });
