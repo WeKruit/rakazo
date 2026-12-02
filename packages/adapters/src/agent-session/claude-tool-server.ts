@@ -267,7 +267,7 @@ export function createClaudeToolServer(
               _meta: { "anthropic/alwaysLoad": true },
               name: "new_role",
               description:
-                "Create a role after the recruiter explicitly asks to open one or agrees to your question about opening it. A role brief or a request to draft or send an email can identify the role. If it is missing, ask whether to create it before calling this tool.",
+                "Create a role after the recruiter explicitly asks to open one or agrees to your question about opening it. A role brief or a request to draft or send an email can identify the role. If it is missing, ask whether to create it before calling this tool. A ready result binds this original request to the returned address for native SendMessage.",
               inputSchema: {
                 type: "object" as const,
                 properties: {

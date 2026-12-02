@@ -319,7 +319,10 @@ describe("product tools on the Claude SDK", () => {
       expect(await f.before("confirmed", input)).toMatchObject({ permissionDecision: "allow" });
       expect(f.run.roleOpeningSource).toHaveBeenLastCalledWith("Seattle", { messageId: "human" });
       f.selected.mockReturnValue({ messageId: "other" });
-      await f.client.callTool({ name: "new_role", arguments: args, _meta: { "claudecode/toolUseId": "confirmed" } });
+      const opened = await f.client.callTool({ name: "new_role", arguments: args, _meta: { "claudecode/toolUseId": "confirmed" } });
+      expect(opened.content).toEqual([{ type: "text", text: JSON.stringify({
+        title: "Seattle", groupId: "new", address: "role-new", ready: true, assignmentDispatched: false,
+      }) }]);
       expect(f.openRole).toHaveBeenCalledExactlyOnceWith("Seattle", { messageId: "human", originalRequestId: "original-brief" }, f.run.showRole);
     } finally {
       await f.client.close();
