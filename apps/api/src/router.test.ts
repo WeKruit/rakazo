@@ -18,7 +18,7 @@ import {
 } from "@rakazo/adapters";
 import * as nativeAuth from "@rakazo/auth";
 import type { Actor, Bot, ProductEvent } from "@rakazo/contracts";
-import { ATTACHMENT_MAX_COUNT, REPLY_QUOTE_MAX_LENGTH } from "@rakazo/contracts";
+import { ATTACHMENT_MAX_COUNT } from "@rakazo/contracts";
 import { openScreenCapability } from "@rakazo/core/node/screen-capability";
 import type { PrismaClient } from "@rakazo/db";
 import { recruitingPresetId } from "@rakazo/db";
@@ -662,25 +662,7 @@ describe("model setup gate", () => {
     });
   });
 
-  it("rejects an over-length reply quote", async () => {
-    const { actor, handler } = modelGateDeps({ agentRuntime: "scripted" });
 
-    const response = await call(handler, actor, "threads/send", {
-      botId: "bot-1",
-      text: "hello",
-      replyToMessageId: "parent-1",
-      replyQuote: "x".repeat(REPLY_QUOTE_MAX_LENGTH + 1),
-    });
-
-    expect(response.status).toBe(400);
-    await expect(response.json()).resolves.toEqual({
-      json: expect.objectContaining({
-        data: expect.objectContaining({
-          issues: expect.arrayContaining([expect.objectContaining({ path: ["replyQuote"] })]),
-        }),
-      }),
-    });
-  });
 });
 
 describe("thread stream authorization", () => {

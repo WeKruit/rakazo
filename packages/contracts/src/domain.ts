@@ -4,8 +4,6 @@ import { RecruitingRequestProgressSchema } from "./recruiting-request-progress.j
 export {
   GROUP_MEMBER_MAX,
   GROUP_MEMBER_MIN,
-  REPLY_QUOTE_MAX_LENGTH,
-  truncateReplyQuote,
 } from "./conversation-limits.js";
 
 import * as z from "zod";

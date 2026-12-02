@@ -254,7 +254,7 @@ describe("searchRowForAgent", () => {
       name: "A",
       grade: "Strong",
       reason: "All requirements shown",
-      snippet: "x".repeat(160),
+      snippet: row.snippet,
     });
   });
 });

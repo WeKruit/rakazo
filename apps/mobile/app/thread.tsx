@@ -192,7 +192,6 @@ import {
   messagePresentationSegments,
   quotableMessageSegments,
   recruiterMessageBlocks,
-  truncateQuoteExcerpt,
 } from "../lib/message-presentation";
 import { native, useMobileTokens, useResolvedAppearance, useThemedStyles } from "../lib/native";
 import { iosAtLeast } from "../lib/native-controls";
@@ -2910,7 +2909,7 @@ function QuoteSheet({
   const start = selection ? Math.min(selection.start, selection.end) : 0;
   const end = selection ? Math.max(selection.start, selection.end) : 0;
   const excerpt =
-    selectedText === undefined ? "" : truncateQuoteExcerpt(selectedText.slice(start, end).trim());
+    selectedText === undefined ? "" : selectedText.slice(start, end).trim();
 
   return (
     <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={onCancel}>

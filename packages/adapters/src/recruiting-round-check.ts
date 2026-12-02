@@ -278,9 +278,7 @@ export function searchRowForAgent(row: Record<string, unknown>): Record<string, 
     : {
         ...person,
         ...(reason !== undefined ? { reason } : {}),
-        ...(snippet !== undefined
-          ? { snippet: typeof snippet === "string" ? snippet.slice(0, 160) : snippet }
-          : {}),
+        ...(snippet !== undefined ? { snippet } : {}),
       };
 }
 

@@ -390,11 +390,10 @@ async function nativeRecruitingCorrespondence(
           sender: email.from_address_email ?? null,
           recipients: [email.to_address_email_list],
           subject: email.subject,
-          body: text!.slice(0, 50_000),
+          body: text!,
           snippet:
             email.body_fallback_reason != null ||
-            !(email.body.text || email.body.html) ||
-            text!.length > 50_000,
+            !(email.body.text || email.body.html),
           date: email.timestamp_email,
           url: null,
         },
@@ -2303,8 +2302,8 @@ export async function getRecruitingCorrespondence(
             sender: row.sender ?? null,
             recipients: row.toRecipients ?? [],
             subject: row.subject ?? "",
-            body: text.slice(0, 50_000),
-            snippet: typeof plain !== "string" || text.length > 50_000,
+            body: text,
+            snippet: typeof plain !== "string",
             date: row.date ?? null,
             url: row.viewUrl ?? null,
           });
@@ -2415,12 +2414,10 @@ export async function getRecruitingCorrespondence(
           snippet:
             (listRead && !native) ||
             email.body_fallback_reason != null ||
-            !fullText ||
-            text.length > 50_000,
+            !fullText,
           date: email.timestamp_email,
           url: null,
         });
-        message.body = message.body.slice(0, 50_000);
         emails.set(id, message);
       }
     }

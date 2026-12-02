@@ -104,12 +104,10 @@ export function instantlyInboxRow(
     snippet:
       !!email.body_fallback_reason ||
       (!(email.body.text || email.body.html) &&
-        (!!email.content_preview || !email.attachment_json?.files.length)) ||
-      (!full && text.length > 50000),
+        (!!email.content_preview || !email.attachment_json?.files.length)),
     date: email.timestamp_email,
     url: null,
   });
-  if (!full) row.body = row.body.slice(0, 50000);
   return row;
 }
 /** The calendar writes that put an interview on the recruiter's Google Calendar. */

@@ -1,5 +1,4 @@
 import type { MessageBlock } from "@rakazo/contracts";
-import { REPLY_QUOTE_MAX_LENGTH } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
 import {
   deriveMessageQuote,
@@ -119,10 +118,10 @@ describe("deriveMessageQuote", () => {
     expect(deriveMessageQuote(blocks, "alpha beta", "markdown")).toBeUndefined();
   });
 
-  it("declines oversized parent text before parsing it", () => {
+  it("matches a selection at the end of a long parent", () => {
     expect(
-      deriveMessageQuote(textBlock(`needle${"x".repeat(100_000)}`), "needle", "markdown"),
-    ).toBeUndefined();
+      deriveMessageQuote(textBlock(`${"x".repeat(100_000)}needle`), "needle", "markdown"),
+    ).toBe("needle");
   });
 
   it("sees the same table-cell text the web renderer shows", () => {
@@ -133,20 +132,18 @@ describe("deriveMessageQuote", () => {
     expect(deriveMessageQuote(blocks, "chart", "markdown")).toBe("chart");
   });
 
-  it("truncates a whitespace-heavy excerpt to the cap instead of dropping it", () => {
-    // 1000 single-char tokens survive the normalized hint, but their source
-    // slice keeps the blank lines and cleans to more than the cap.
+  it("retains every selected word across whitespace", () => {
     const parent = Array.from({ length: 1200 }, () => "a").join("\n\n\n");
     const hint = Array.from({ length: 1200 }, () => "a").join(" ");
     const quote = deriveMessageQuote(textBlock(parent), hint, "markdown");
     expect(quote).toBeDefined();
-    expect(quote?.length).toBe(REPLY_QUOTE_MAX_LENGTH);
+    expect(quote?.match(/a/g)).toHaveLength(1200);
   });
 
-  it("does not split a surrogate pair when the hint hits the cap", () => {
-    const parent = "a".repeat(REPLY_QUOTE_MAX_LENGTH - 1);
-    const quote = deriveMessageQuote(textBlock(parent), `${parent}😀`, "markdown");
-    expect(quote).toBe(parent);
+  it("preserves the emoji at the end of a long selection", () => {
+    const parent = "a".repeat(1999);
+    const quote = deriveMessageQuote(textBlock(`${parent}😀`), `${parent}😀`, "markdown");
+    expect(quote).toBe(`${parent}😀`);
   });
 });
 

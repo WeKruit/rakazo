@@ -124,7 +124,7 @@ async function readRoleStatuses(
           shortlisted: count(shortlisted, role.id),
           lastActivityAt: at ? at.toISOString() : null,
           waitingOnYou:
-            kind && typeof ask?.text === "string" ? { kind, text: ask.text.slice(0, 500) } : null,
+            kind && typeof ask?.text === "string" ? { kind, text: ask.text } : null,
         },
       ];
     }),

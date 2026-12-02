@@ -1,13 +1,13 @@
 import type { MessageBlock, ReplyPreview } from "@rakazo/contracts";
-import { droppedTableHtmlText, truncateReplyQuote } from "@rakazo/contracts";
+import { droppedTableHtmlText } from "@rakazo/contracts";
 import { toText } from "hast-util-to-text";
 import { toHast } from "mdast-util-to-hast";
 import { blocksToAgentHistoryText } from "./attachments.js";
 import { markdownParser } from "./document-markdown.js";
 import { replyAttachment } from "./message-replies.js";
 
-/** Past this much source text in one message, quote derivation refuses to run. */
-export const MAX_QUOTABLE_SOURCE_LENGTH = 100_000;
+/** A preview displays only the first visible line. */
+const MAX_PREVIEW_SOURCE_LENGTH = 100_000;
 
 type MdastNode = { type?: string; value?: string; children?: MdastNode[] };
 
@@ -88,18 +88,12 @@ export function deriveMessageQuote(
   quoteHint: string,
   format: "markdown" | "plain-text",
 ): string | undefined {
-  const hint = normalizeWithOffsets(truncateReplyQuote(quoteHint.trim())).text;
+  const hint = normalizeWithOffsets(quoteHint.trim()).text;
   if (!hint) return undefined;
 
   const textBlocks = blocks.filter(
     (block): block is Extract<MessageBlock, { kind: "text" }> => block.kind === "text",
   );
-  let sourceLength = 0;
-  for (const block of textBlocks) {
-    sourceLength += block.text.length;
-    if (sourceLength > MAX_QUOTABLE_SOURCE_LENGTH) return undefined;
-  }
-
   for (const block of textBlocks) {
     const visible = (
       format === "markdown" ? visibleTextFromMarkdown(block.text) : block.text
@@ -111,9 +105,7 @@ export function deriveMessageQuote(
     const start = canonical.starts[match];
     const end = canonical.ends[match + hint.length - 1];
     if (start === undefined || end === undefined) continue;
-    // The cleaned slice can exceed the cap when the hint collapsed whitespace
-    // runs; cap rather than drop, matching capture-time truncation.
-    return truncateReplyQuote(cleanVisibleExcerpt(visible.slice(start, end)));
+    return cleanVisibleExcerpt(visible.slice(start, end));
   }
   return undefined;
 }
@@ -124,7 +116,7 @@ export function messageReplyExcerpt(blocks: MessageBlock[], role: string): strin
     ...blocks.filter((block) => block.kind === "text"),
     ...blocks.filter((block) => block.kind !== "text"),
   ]) {
-    const source = replyBlockText(block).slice(0, MAX_QUOTABLE_SOURCE_LENGTH);
+    const source = replyBlockText(block).slice(0, MAX_PREVIEW_SOURCE_LENGTH);
     const visible =
       block.kind === "text" && role !== "user" ? visibleTextFromMarkdown(source) : source;
     const first = visible

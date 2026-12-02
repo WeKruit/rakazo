@@ -2876,7 +2876,7 @@ export class McpConnector implements ConnectorProvider {
         context,
       )) {
         if (event.type === "error") text = `could not be read: ${event.message}`;
-        if (event.type === "result") text = JSON.stringify(event.data).slice(0, 12_000);
+        if (event.type === "result") text = JSON.stringify(event.data);
       }
     } catch (error) {
       context.signal.throwIfAborted();

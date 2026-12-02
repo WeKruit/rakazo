@@ -155,7 +155,7 @@ function sendCard(result: unknown, toolName: string) {
   };
   const subject = card.firstEmail?.subject ?? card.recipients?.[0]?.firstEmail?.subject;
   return typeof subject === "string"
-    ? `The cancelled card's subject was "${subject.slice(0, 200)}".`
+    ? `The cancelled card's subject was "${subject}".`
     : "";
 }
 

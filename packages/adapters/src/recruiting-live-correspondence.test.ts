@@ -902,7 +902,7 @@ it("recognizes a shortened provider list as a preview and reads only the selecte
     [source("instantly")],
     bounded,
   );
-  expect(bounded.emails[0]).toMatchObject({ body: fullBody.slice(0, 50000), snippet: true });
+  expect(bounded.emails[0]).toMatchObject({ body: fullBody, snippet: false });
   expect(enqueue).toHaveBeenCalledWith(
     expect.objectContaining({
       payload: {
