@@ -334,6 +334,12 @@ it("lists sent emails nobody has answered yet, named by their recipient", async 
     const card = container.querySelector('button[aria-label^="ada@example.test"]');
     expect(card?.textContent).toContain("Sent");
     expect(card?.textContent).not.toContain("Received");
+    await act(async () => root.render(
+      <AccountInbox roles={[]} items={records} pending={[]} requestedThread="exact-thread" requestedEmail="missing-original"
+        onLoadMore={vi.fn()} onRetry={vi.fn()} onOpenRole={vi.fn()}/>
+    ));
+    expect(container.querySelector("article")).toBeNull();
+    expect(container.textContent).toContain("requested original email is unavailable");
   } finally {
     await act(async () => root.unmount());
     vi.unstubAllGlobals();

@@ -6,7 +6,7 @@ import type {
   ListedMailMaterial,
   RecruitingCorrespondence,
 } from "@rakazo/contracts";
-import { ArchivedMailMaterialSchema, RecruitingCorrespondenceSchema } from "@rakazo/contracts";
+import { ArchivedMailMaterialSchema, RecruitingCorrespondenceSchema, inboxMessagePath } from "@rakazo/contracts";
 import { extractLinksFromText } from "@rakazo/core";
 import {
   IsolationError,
@@ -35,6 +35,7 @@ async function readMaterialOriginals(
     id: string;
     mail: RecruitingCorrespondence["emails"][number];
     observedAt: Date;
+    threadKey: string | null;
   };
   const originals = new Map<string, OriginalRow>();
   if (!requested.length) return originals;
@@ -50,9 +51,9 @@ async function readMaterialOriginals(
     ).values(),
   ];
   const rows = await db.$queryRaw<
-    { id: string; email: unknown; observedAt: Date; sourceId: string; messageId: string }[]
+    { id: string; email: unknown; observedAt: Date; threadKey: string | null; sourceId: string; messageId: string }[]
   >`
-    SELECT i.id, i.email, i.observed_at AS "observedAt", q.source AS "sourceId", q.message AS "messageId"
+    SELECT i.id, i.email, i.thread_key AS "threadKey", i.observed_at AS "observedAt", q.source AS "sourceId", q.message AS "messageId"
     FROM jsonb_to_recordset(${JSON.stringify(wanted)}::jsonb) AS q(source text,message text)
     JOIN recruiting_inbox_messages i ON i.source_id=q.source AND i.email->>'providerMessageId'=q.message
     WHERE i.user_id=${actor.userId} AND i.space_id=${actor.spaceId} AND i.role_id=${roleId}
@@ -74,7 +75,7 @@ async function readMaterialOriginals(
       mail.sender &&
       mail.eaccount
     )
-      originals.set(key, { id: row.id, mail, observedAt: row.observedAt });
+      originals.set(key, { id: row.id, mail, observedAt: row.observedAt, threadKey: row.threadKey });
   }
   const readable = await readableCandidateMail(
     db,
@@ -84,6 +85,10 @@ async function readMaterialOriginals(
   );
   for (const [key, original] of originals) if (!readable.has(original.mail)) originals.delete(key);
   return originals;
+}
+
+function mailOriginalLink(roleId: string, key: string | null | undefined, messageId: string) {
+  return key ? {inboxUrl:inboxMessagePath(roleId, key, messageId)} : {};
 }
 
 export async function materialMail(
@@ -106,8 +111,8 @@ export async function verifyMailMaterial(
   actor: Actor,
   scope: { roleId: string; threadId: string; groupId: string | null; botId: string },
   input: ArchiveMailMaterial,
-): Promise<ArchivedMailMaterial> {
-  const { mail, id, observedAt } = await materialMail(prisma, actor, scope.roleId, input);
+) {
+  const { mail, id, observedAt, threadKey } = await materialMail(prisma, actor, scope.roleId, input);
   if (mail.snippet && (input.source.kind !== "attachment" || input.ownerQuote))
     throw new IsolationError("Read the full original email before filing a body reference.");
   const email = input.ownerEmail.toLowerCase();
@@ -206,7 +211,7 @@ export async function verifyMailMaterial(
       throw new IsolationError("The selected text is absent from the original message.");
     source = input.source;
   }
-  return ArchivedMailMaterialSchema.parse({
+  const material = ArchivedMailMaterialSchema.parse({
     candidateKey,
     inboxId: id,
     sourceId: input.sourceId,
@@ -219,6 +224,7 @@ export async function verifyMailMaterial(
     currentResume: input.currentResume === true,
     source,
   });
+  return {material, originalLink:mailOriginalLink(scope.roleId, threadKey, input.providerMessageId)};
 }
 
 export function materialReceiptInScope(
@@ -417,7 +423,7 @@ export async function readCandidateMailMaterialsInTransaction(
     }
   }
   // File an older letter after a newer one without silently rolling back the current résumé.
-  visible.sort((a, b) => b.receivedAt.localeCompare(a.receivedAt));
+  visible.sort((a, b) => Date.parse(b.receivedAt) - Date.parse(a.receivedAt));
   const current = new Set<string>();
   for (const material of visible)
     if (material.currentResume) {
@@ -425,7 +431,25 @@ export async function readCandidateMailMaterialsInTransaction(
       material.currentResume = !current.has(person);
       current.add(person);
     }
-  const items = await projectMailMaterialFiles(tx, actor, visible);
+  // A newer explicit preference replaces an older one. Keep co-preferred contacts
+  // stated in the same original and preserve every historical source for inspection.
+  const preferenceDates = new Map<string, number>();
+  for (const {material} of scoped) {
+    if (!material.preferredContact || origins.get(originalKey(material))?.id !== material.inboxId) continue;
+    const person = identities.matches.get(material.candidateKey) ?? material.candidateKey;
+    const latest = preferenceDates.get(person);
+    const received = Date.parse(material.receivedAt);
+    if (latest === undefined || received > latest) preferenceDates.set(person, received);
+  }
+  for (const material of visible) {
+    const person = identities.matches.get(material.candidateKey) ?? material.candidateKey;
+    if (material.preferredContact && preferenceDates.get(person) !== Date.parse(material.receivedAt))
+      material.preferredContact = false;
+  }
+  const items = (await projectMailMaterialFiles(tx, actor, visible)).map(item => {
+    const key = origins.get(originalKey(item))?.threadKey;
+    return {...item, ...mailOriginalLink(input.roleId,key,item.providerMessageId)};
+  });
   return {
     status: items.some((item) => item.source.kind !== "removed_attachment")
       ? "available"

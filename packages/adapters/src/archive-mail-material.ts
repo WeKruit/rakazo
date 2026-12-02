@@ -32,7 +32,7 @@ export async function archiveMailMaterial(
 ) {
   const { prisma } = deps;
   const { actor, thread, run } = turn;
-  const material = await verifyMailMaterial(
+  const {material, originalLink} = await verifyMailMaterial(
     prisma,
     actor,
     {
@@ -81,6 +81,7 @@ export async function archiveMailMaterial(
         throw new IsolationError();
       return {
         ...(await projectMailMaterialFiles(prisma, actor, [previous]))[0]!,
+        ...originalLink,
         materialReceiptId: original.id,
       };
     }
@@ -159,6 +160,7 @@ export async function archiveMailMaterial(
         ArchivedMailMaterialSchema.parse(winner.result),
       ])
     )[0]!,
+    ...originalLink,
     materialReceiptId: winner.id,
   };
 }

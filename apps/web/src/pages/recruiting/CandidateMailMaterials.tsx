@@ -23,7 +23,9 @@ function Material({ item }: { item: ListedMailMaterial }) {
           ? t`Current résumé`
           : item.preferredContact
             ? t`Preferred contact`
-            : label}
+            : item.category === "contact" && item.preferredContact === false
+              ? t`Reported contact`
+              : label}
         {item.channel ? ` · ${item.channel}` : ""}
       </div>
       {source.kind === "attachment" ? (
@@ -75,7 +77,9 @@ function Material({ item }: { item: ListedMailMaterial }) {
         </>
       )}
       <p className="text-xs text-muted-foreground">
-        {item.subject} · {new Date(item.receivedAt).toLocaleDateString()}
+        {item.inboxUrl ? (
+          <a className="underline" href={item.inboxUrl}>{item.subject || t`Open original email`}</a>
+        ) : item.subject} · <time dateTime={item.receivedAt}>{new Date(item.receivedAt).toLocaleString()}</time>
       </p>
     </li>
   );

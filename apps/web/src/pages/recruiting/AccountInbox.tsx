@@ -341,13 +341,10 @@ export function AccountInbox({
   const email =
     conversationEmails.find((item) => item.id === selectedEmail) ??
     selected?.emails.find((item) => item.id === selectedEmail) ??
-    conversationEmails.find(
-      (item) =>
-        requestedEmail && (item.providerMessageId === requestedEmail || item.id === requestedEmail),
-    ) ??
-    conversationEmails.find((item) => item.id === selected?.emails[0]?.id) ??
-    conversationEmails[0] ??
-    selected?.emails[0];
+    (requestedEmail
+      ? conversationEmails.find(item => item.providerMessageId === requestedEmail || item.id === requestedEmail)
+      : conversationEmails.find((item) => item.id === selected?.emails[0]?.id) ??
+        conversationEmails[0] ?? selected?.emails[0]);
   const roleTitle = (id: string) =>
     roles.find((role) => role.id === id)?.title ?? t`Role unavailable`;
   return (
@@ -793,7 +790,7 @@ export function AccountInbox({
           </>
         ) : (
           <p className="p-8 text-sm text-muted-foreground">
-            <Trans>Select a conversation.</Trans>
+            {requestedEmail ? (detailLoading ? <Trans>Loading original email…</Trans> : <Trans>The requested original email is unavailable.</Trans>) : <Trans>Select a conversation.</Trans>}
           </p>
         )}
       </div>

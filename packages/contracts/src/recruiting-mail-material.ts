@@ -75,13 +75,13 @@ export const ArchiveMailMaterialInput = original
         "Exact original passage establishing ownership for a referral, including their saved email address",
       ),
     category,
-    preferredContact: z.literal(true).optional(),
+    preferredContact: z.boolean().optional(),
     channel: z.string().trim().min(1).max(80).optional(),
     source: z.discriminatedUnion("kind", [link, attachment, excerpt, textRange]),
     currentResume: z.literal(true).optional(),
   })
   .refine(
-    (x) => !(x.preferredContact || x.channel) || x.category === "contact",
+    (x) => !(x.preferredContact !== undefined || x.channel) || x.category === "contact",
     "Contact preferences require contact material",
   )
   .refine(
@@ -106,7 +106,7 @@ export const ArchivedMailMaterialSchema = original.extend({
   subject: z.string(),
   category,
   currentResume: z.boolean(),
-  preferredContact: z.literal(true).optional(),
+  preferredContact: z.boolean().optional(),
   channel: z.string().optional(),
   source: z.discriminatedUnion("kind", [
     link.extend({
@@ -141,6 +141,7 @@ export const ListCandidateMaterialsInput = z.strictObject({
 });
 const listedMaterial = ArchivedMailMaterialSchema.extend({
   materialReceiptId: Id.optional(),
+  inboxUrl: z.string().startsWith("/app?").optional(),
   source: z.discriminatedUnion("kind", [
     ...ArchivedMailMaterialSchema.shape.source.options,
     savedFile

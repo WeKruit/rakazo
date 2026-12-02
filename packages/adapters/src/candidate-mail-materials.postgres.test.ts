@@ -1038,6 +1038,24 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
       currentResume: { providerMessageId: update, source: { kind: "attachment", artifactId: second.id } },
     } }] });
     expect(items.filter((e) => e.preferredContact)).toHaveLength(1);
+    for (const m of items) {
+      const url = new URL(m.inboxUrl!, "https://app.test");
+      expect(url.searchParams.get("mailMessage")).toBe(m.providerMessageId);
+      expect(url.searchParams.get("role")).toBe(roleId);
+      expect(url.searchParams.get("mailThread")).toBeTruthy();
+    }
+    const replacement = randomUUID();
+    await projectRecruitingInboxMessages(prisma, actor, {roleId, emails:[
+      receipt(replacement,"Please use my new handle @robin2 instead.","2025-01-03T00:00:00.000Z"),
+    ],observedAt:new Date()});
+    const latestContact = item("contact",{kind:"text",text:"@robin2"},{providerMessageId:replacement, channel:"work chat",preferredContact:true});
+    await run(latestContact);
+    await run(item("contact",{kind:"url",url:profile},{channel:"GitHub",preferredContact:true}));
+    const changed = await recruiterProfile();
+    expect(changed.items.filter(entry=>entry.preferredContact).map(entry=>entry.providerMessageId)).toEqual([replacement]);
+    expect(changed.items.find(entry=>entry.channel==="GitHub")?.preferredContact).toBe(false);
+    await run({...latestContact,preferredContact:false});
+    expect((await recruiterProfile()).items.filter(entry=>entry.preferredContact)).toHaveLength(0);
     expect(
       (
         await readCandidateMailMaterials(prisma, actor, {
