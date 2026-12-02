@@ -218,6 +218,7 @@ export async function readRoleReport(
       SELECT 'candidate_subset' AS kind WHERE EXISTS(SELECT FROM jsonb_array_elements(m.blocks) b
         WHERE b->>'kind'='candidate_subset' AND b#>>'{result,roleId}'=r.id AND b#>>'{result,roleRevisionId}'=r."currentRevisionId")
       UNION ALL SELECT 'role_reply' WHERE n."initialRecruitingRoleRevisionId"=r."currentRevisionId"
+        AND n.trigger NOT IN (${Prisma.join(BACKGROUND_RUN_TRIGGERS)})
         AND EXISTS(SELECT FROM jsonb_array_elements(m.blocks) b WHERE b->>'kind'='text' AND length(trim(b->>'text'))>0)
     ) chosen
     WHERE r.id=${roleId} AND r."spaceId"=${actor.spaceId} AND r."userId"=${actor.userId}

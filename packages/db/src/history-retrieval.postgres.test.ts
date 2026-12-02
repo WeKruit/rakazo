@@ -116,11 +116,14 @@ postgres("history retrieval (PostgreSQL)", () => {
     expect((await roleReportEvidence(prisma, here, "report-role")).latestPublishedReport)
       .toEqual({messageId:"published",result});
     await pool.query(`
-      INSERT INTO runs (id,"threadId","spaceId","userId","botId","initialRecruitingRoleRevisionId")
-      VALUES ('report-run','report-thread','synthetic-space','synthetic-user','synthetic-bot','report-rev');
+      INSERT INTO runs (id,"threadId","spaceId","userId","botId","initialRecruitingRoleRevisionId",trigger)
+      VALUES ('report-run','report-thread','synthetic-space','synthetic-user','synthetic-bot','report-rev','user'),
+        ('grade-run','report-thread','synthetic-space','synthetic-user','synthetic-bot','report-rev','recruiting_grade');
       INSERT INTO messages (id,"threadId",seq,role,"botId","runId",blocks) VALUES
         ('role-summary','report-thread',6,'bot','synthetic-bot','report-run',
-          '[{"kind":"text","text":"The client update from the role."}]');
+          '[{"kind":"text","text":"The client update from the role."}]'),
+        ('grading','report-thread',7,'bot','synthetic-bot','grade-run',
+          '[{"kind":"text","text":"Private background assessment"}]');
     `);
     const original = await readRoleReport(prisma, here, "report-role");
     expect(original?.latestPublishedReport).toEqual({ messageId: "published", result });
