@@ -111,6 +111,17 @@ describe("account conversation mailbox permissions", () => {
         discovered: [
           ...discovered,
           gmail,
+          ...["get_thread", "get_message", "search_threads"].map((name) => ({
+            ...gmail,
+            name: `personal_gmail_${name}`,
+            readOnly: undefined,
+            route: { ...gmail.route, toolName: name },
+          })),
+          {
+            ...gmail,
+            name: "forged_get_thread",
+            route: { ...gmail.route, resourceId: "other", toolName: "get_thread" },
+          },
           { ...gmail, name: "forged_send", route: { ...gmail.route, resourceId: "other" } },
           {
             ...gmail,
@@ -134,6 +145,8 @@ describe("account conversation mailbox permissions", () => {
       expect(
         [...assembled.connectorTools.values()].map((tool) => tool.route?.toolName).sort(),
       ).toEqual([
+        "get_message",
+        "get_thread",
         "native_instantly_list_mailbox_emails",
         "native_instantly_search_contact_emails",
         "send_message",

@@ -72,7 +72,7 @@ import {
   GMAIL_REPLY_HEADERS,
   GMAIL_SENDER,
 } from "./gmail-reply-approval.js";
-import { gmailRoleScope, readableGmailIds, requireGmailMailId } from "./gmail-role-mail.js";
+import { accountGmailOriginal, accountGmailOriginalTools, gmailReadScope, gmailRoleScope, readableGmailIds, requireGmailMailId } from "./gmail-role-mail.js";
 import { googleCalendarToolResult, readCalendarResult } from "./google-calendar-approval.js";
 import {
   InstantlyRestError,
@@ -1063,9 +1063,13 @@ export class McpConnector implements ConnectorProvider {
                 platformToolGroup(assignment.server.endpoint),
                 tool.name,
               );
+              const gmailOriginal =
+                context.accountWideConversation && assignment.server.endpoint === GMAIL_MCP
+                  ? accountGmailOriginalTools.get(tool.name)
+                  : undefined;
               return {
                 name: `mcp__${assignment.server.slug}__${tool.name}`,
-                description: ours ?? tool.description ?? tool.name,
+                description: gmailOriginal ?? ours ?? tool.description ?? tool.name,
                 inputSchema: ours ? withoutProviderText(schema) : schema,
                 route: {
                   connectorId: "mcp",
@@ -1301,8 +1305,12 @@ export class McpConnector implements ConnectorProvider {
       const mailRole =
         assignment.server.endpoint === GMAIL_MCP &&
         ["search_threads", "get_thread", "get_message"].includes(call.route.toolName)
-          ? await gmailRoleScope(this.prisma, context, assignment.server.id)
+          ? await gmailReadScope(this.prisma, context, assignment.server.id)
           : null;
+      if (mailRole?.conversationId && call.route.toolName === "search_threads")
+        throw new IsolationError(
+          "Use the exact Gmail message or thread ID from the recruiting conversation.",
+        );
       const gmailRole = mailRole
         ? { ...mailRole, mailbox: await this.connectedGmailMailbox(assignment.server, context) }
         : null;
@@ -1713,14 +1721,27 @@ export class McpConnector implements ConnectorProvider {
           };
         } else {
           const thread = call.route.toolName === "get_thread";
-          if (body?.id !== (thread ? call.args.threadId : call.args.messageId))
+          if (!body || body.id !== (thread ? call.args.threadId : call.args.messageId))
             throw new IsolationError();
-          await requireGmailMailId(
-            this.prisma,
-            gmailRole,
-            thread ? "providerThreadId" : "providerMessageId",
-            body?.id,
-          );
+          if (gmailRole.conversationId) {
+            const scope = await gmailReadScope(this.prisma, context, assignment.server.id);
+            if (!scope?.conversationId || scope.conversationId !== gmailRole.conversationId)
+              throw new IsolationError();
+            const mailbox = await this.connectedGmailMailbox(assignment.server, context);
+            if (mailbox !== gmailRole.mailbox) throw new IsolationError();
+            const checked = await accountGmailOriginal(this.prisma, gmailRole, body, thread);
+            result = {
+              structuredContent: checked,
+              content: [{ type: "text", text: JSON.stringify(checked) }],
+            };
+          } else {
+            await requireGmailMailId(
+              this.prisma,
+              gmailRole,
+              thread ? "providerThreadId" : "providerMessageId",
+              body?.id,
+            );
+          }
         }
       }
       if (result.isError && providerRefusesConnection(mcpErrorText(result))) {

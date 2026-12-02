@@ -3,6 +3,7 @@ import type { AgentToolCompletion, ConnectorTool } from "@rakazo/adapter-kit";
 import { AskUserInputSchema, disabledBuiltinToolSet } from "@rakazo/contracts";
 import type { ActionApprovalRule } from "@rakazo/core";
 import {
+  GMAIL_MCP_ENDPOINT,
   INSTANTLY_MCP_ENDPOINT,
   isBackgroundRunTrigger,
   recruiterService,
@@ -34,6 +35,7 @@ import {
   RECORD_TOOLS,
   withinDeadline,
 } from "../deadline.js";
+import { accountGmailOriginalTools } from "../gmail-role-mail.js";
 import { isOwnGmailSend } from "../gmail-send.js";
 import { filterImageReturningComputerTools } from "../model-vision.js";
 import type { ToolHost } from "../pi-runtime.js";
@@ -385,6 +387,9 @@ export async function assembleRunTools(input: RunToolsInput) {
     (tool) =>
       (!correspondenceOnly ||
         isOwnGmailSend(tool, recruiterServers?.get(tool.route?.resourceId ?? "")) ||
+        (tool.route?.connectorId === "mcp" &&
+          recruiterServers?.get(tool.route.resourceId ?? "") === GMAIL_MCP_ENDPOINT &&
+          accountGmailOriginalTools.has(tool.route.toolName)) ||
         (tool.readOnly === true &&
           tool.route?.connectorId === "mcp" &&
           recruiterServers?.get(tool.route.resourceId ?? "") === INSTANTLY_MCP_ENDPOINT &&

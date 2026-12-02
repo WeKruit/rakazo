@@ -12,6 +12,7 @@ import {
   boundDirectApprovalRequest,
   catalogApprovalDetails,
   catalogApprovalRequest,
+  GMAIL_MCP_ENDPOINT,
 } from "@rakazo/core";
 import { stableJsonValue } from "@rakazo/core/node/approval-effect-key";
 import { htmlToPlainText } from "@rakazo/core/node/html-text";
@@ -627,8 +628,11 @@ export async function recruitingSendReceipts(
   const rows = await db.$queryRaw<
     Array<{
       cardMessageId: string;
-      roleId: string;
-      role: string;
+      roleId: string | null;
+      role: string | null;
+      threadId: string;
+      gmailSourceId: string | null;
+      sentOriginals: Record<string, Prisma.JsonValue>;
       effectId: string;
       toolCallId: string;
       cardStatus: string;
@@ -654,7 +658,22 @@ export async function recruitingSendReceipts(
       recruiterWords: Array<{ kind: string; text?: string }> | null;
     }>
   >`
-    SELECT m.id AS "cardMessageId", r.id AS "roleId", r.title AS role, e.id AS "effectId",
+    SELECT m.id AS "cardMessageId", r.id AS "roleId", r.title AS role, t.id AS "threadId", e.id AS "effectId",
+           gmail.id AS "gmailSourceId",
+           COALESCE((SELECT jsonb_object_agg(lower(receipt->>'to'), outcome->'result')
+             FROM jsonb_array_elements(CASE WHEN direct.gmail AND jsonb_typeof(e.result->'emails')='array'
+               THEN e.result->'emails' ELSE '[]'::jsonb END) AS outcome
+             CROSS JOIN LATERAL (SELECT outcome#>'{result,structuredContent}' AS receipt) provider
+             JOIN recruiting_inbox_messages sent ON sent.user_id=t."userId" AND sent.space_id=t."spaceId"
+               AND sent.source_kind='observed' AND sent.direction='sent' AND sent.source_id=gmail.id
+               AND ((r.id IS NOT NULL AND sent.role_id=r.id) OR (r.id IS NULL AND sent.thread_id=t.id))
+               AND sent.email->>'providerMessageId'=receipt->>'messageId'
+               AND sent.email->>'providerThreadId'=receipt->>'threadId'
+               AND lower(sent.email->>'eaccount')=lower(receipt->>'from')
+               AND sent.email->>'subject'=receipt->>'subject'
+               AND sent.email->'recipients'=jsonb_build_array(receipt->>'to')
+             WHERE outcome->>'status'='sent' AND lower(outcome->>'to')=lower(receipt->>'to')
+               AND nullif(btrim(receipt->>'threadId'),'') IS NOT NULL), '{}'::jsonb) AS "sentOriginals",
            b->>'toolCallId' AS "toolCallId", b->>'status' AS "cardStatus", b->'mailReply' AS draft,
            b->>'detail' AS "cardDetail",
            COALESCE((SELECT jsonb_agg(jsonb_build_object('messageId', q.id,
@@ -676,15 +695,20 @@ export async function recruitingSendReceipts(
              WHEN 'deny' THEN false END AS decision, press."createdAt" AS "decisionAt",
            source.id AS "requestMessageId", source.blocks AS "requestMessage",
            words.id AS "laterMessageId", words.blocks AS "recruiterWords"
-    FROM recruiting_roles r
-    JOIN threads t ON t.id=r."sourceThreadId" AND t."activeRecruitingRoleId"=r.id
+    FROM threads t
+    LEFT JOIN recruiting_roles r ON r."sourceThreadId"=t.id AND t."activeRecruitingRoleId"=r.id
+      AND r."userId"=t."userId" AND r."spaceId"=t."spaceId" AND r."archivedAt" IS NULL
     JOIN messages m ON m."threadId"=t.id AND m.role='bot'
     CROSS JOIN LATERAL jsonb_array_elements(m.blocks) b
     JOIN external_effects e ON e.id=b->>'approvalEffectId'
     CROSS JOIN LATERAL (SELECT e.kind ~ '^mcp__.+__send_message$'
       AND jsonb_typeof(e.request->'emails')='array' AND jsonb_typeof(e.request->'notSent')='array' AS gmail) direct
-    JOIN runs run ON run.id=e."runId" AND run."threadId"=t.id AND run."userId"=${userId}
+    LEFT JOIN mcp_servers gmail ON direct.gmail AND gmail."userId"=t."userId" AND gmail."spaceId"=t."spaceId"
+      AND gmail.endpoint=${GMAIL_MCP_ENDPOINT} AND e.kind='mcp__'||gmail.slug||'__send_message'
+    JOIN runs run ON run.id=e."runId" AND run."threadId"=t.id AND run."userId"=t."userId"
+      AND run."spaceId"=t."spaceId" AND run."botId"=m."botId"
     JOIN runs original ON original.id=m."runId" AND original."threadId"=t.id
+      AND original."userId"=t."userId" AND original."spaceId"=t."spaceId" AND original."botId"=m."botId"
     LEFT JOIN messages source ON source.id=original."sourceMessageId" AND source."threadId"=t.id
       AND source.role='user' AND source."botId" IS NULL
     LEFT JOIN LATERAL (
@@ -696,13 +720,14 @@ export async function recruitingSendReceipts(
     ) press ON true
     LEFT JOIN messages words ON words.id=e.result->'cardConfirmation'->>'messageId'
       AND words."threadId"=t.id AND words.role='user' AND words."botId" IS NULL
-    WHERE r."userId"=${userId} AND r."spaceId"=${spaceId} AND t."userId"=${userId}
-      AND t."spaceId"=${spaceId} AND e."spaceId"=${spaceId} AND r."archivedAt" IS NULL
+    WHERE t."userId"=${userId} AND t."spaceId"=${spaceId} AND e."spaceId"=${spaceId}
+      AND (r.id IS NOT NULL OR (t."groupId"=${recruitingGlobalGroupId(scope)}
+        AND t."activeRecruitingRoleId" IS NULL AND gmail.id IS NOT NULL))
       AND (${filter.effectId ?? null}::text IS NULL OR e.id=${filter.effectId ?? null})
       AND b->>'kind'='ask' AND (b ? 'mailReply' OR e.kind ~ '(^|_)activate_campaign$' OR direct.gmail)
       AND (${scope.threadId ?? null}::text IS NULL OR t.id=${scope.threadId ?? null})
       AND (${filter.roleId ?? null}::text IS NULL OR r.id=${filter.roleId ?? null}
-        OR concat('role-',r.id)=${filter.roleId ?? null})
+        OR 'role-'||r.id=${filter.roleId ?? null})
       AND (${filter.recipient ?? null}::text IS NULL OR EXISTS (
         SELECT 1 FROM jsonb_array_elements(
           CASE WHEN b ? 'mailReply' THEN b->'mailReply'->'to'
@@ -724,6 +749,7 @@ export async function recruitingSendReceipts(
       const card = {
         role: row.role,
         roleId: row.roleId,
+        threadId: row.threadId,
         effectId: row.effectId,
         toolCallId: row.toolCallId,
         cardStatus: row.cardStatus,
@@ -776,11 +802,12 @@ export async function recruitingSendReceipts(
           const to = Array.isArray(draft?.to) ? draft.to[0] : null;
           if (typeof to !== "string" || (filter.recipient && to.toLowerCase() !== filter.recipient.trim().toLowerCase())) return [];
           const outcome = byRecipient.get(to.toLowerCase());
-          const delivery = outcome?.status === "sent" ? gmailDelivery(outcome.result) : null;
-          const provider = delivery && delivery.to.toLowerCase() === to.toLowerCase() &&
-            delivery.subject === draft?.subject &&
-            (typeof request?.mailbox !== "string" || delivery.from.toLowerCase() === request.mailbox.toLowerCase())
-            ? delivery : null;
+          const delivery = outcome?.status === "sent" ? gmailDelivery(row.sentOriginals[to.toLowerCase()]) : null;
+          const provider = row.decision === true && delivery && delivery.to.toLowerCase() === to.toLowerCase() &&
+            delivery.subject === draft?.subject && typeof request?.mailbox === "string" &&
+            delivery.from.toLowerCase() === request.mailbox.toLowerCase() &&
+            row.gmailSourceId && (row.status === "completed" || row.status === "uncertain")
+            ? { ...delivery, sourceId: row.gmailSourceId } : null;
           const status = provider ? "sent"
             : row.decision === false || row.status === "denied" || row.status === "cancelled" ||
               outcome?.status === "not_sent" || outcome?.status === "failed" ? "not_sent"

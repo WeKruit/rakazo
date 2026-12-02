@@ -208,7 +208,7 @@ export function createClaudeToolServer(
             {
               name: "read_send_receipts",
               description:
-                "Read direct Gmail sends, first-contact campaign sends and candidate replies by recipient or role. Direct Gmail cards return each matching draft and its individual mailbox delivery receipt. Each receipt shows the card, questions asked while it was pending, when they were answered, and the human decision. Campaign provider results record recipients emailed, their timestamps, and recipients still waiting or unconfirmed when the action ran. Reply results include the edited draft and provider send record. Follow nextCursor with before for older cards.",
+                "Read direct Gmail sends, first-contact campaign sends and candidate replies by recipient or role. Kruit includes its own sends and the account’s active roles. Each confirmed Gmail delivery identifies the original sending connection (provider.sourceId), messageId and threadId. Use that connection and those IDs to open the exact original or its conversation. Each receipt shows the card, questions asked while it was pending, when they were answered, and the human decision. Campaign provider results record recipients emailed, their timestamps, and recipients still waiting or unconfirmed when the action ran. Reply results include the edited draft and provider send record. Follow nextCursor with before for older cards.",
               _meta: { "anthropic/alwaysLoad": true },
               inputSchema: {
                 type: "object" as const,
@@ -220,7 +220,7 @@ export function createClaudeToolServer(
                   },
                   roleId: {
                     type: "string",
-                    description: "The role ID or exact role-<id> directory address. Omit to read all roles available here.",
+                    description: "The role ID or exact role-<id> directory address. Omit to include all available chats, including Kruit’s own sends when in Kruit.",
                   },
                   before: { type: "string", description: "The nextCursor from a previous page." },
                 },

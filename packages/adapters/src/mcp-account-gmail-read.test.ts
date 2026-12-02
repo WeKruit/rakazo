@@ -1,0 +1,143 @@
+import type { AdapterContext, ConnectorEvent } from "@rakazo/adapter-kit";
+import { GMAIL_MCP_ENDPOINT } from "@rakazo/core";
+import { recruitingGlobalGroupId } from "@rakazo/db";
+import { afterEach, expect, it, vi } from "vitest";
+import { connectorToolEffect } from "./agent-session/tools/connector/catalog.js";
+import { createInstantlyMailboxFixture } from "./testing/mcp-connector-fixture.js";
+
+afterEach(() => vi.unstubAllGlobals());
+
+it.each([
+  "sent",
+  "received",
+  "thread",
+  "unknown",
+  "mixed role",
+  "new private message",
+  "different chat",
+  "different account",
+  "different mailbox",
+  "different connector",
+  "revoked grant",
+  "switched after provider read",
+] as const)(
+  "opens only authorized Gmail originals from the account chat (%s)",
+  async (scenario) => {
+    const f = createInstantlyMailboxFixture(GMAIL_MCP_ENDPOINT);
+    f.assignment.allowedTools = ["get_thread", "get_message"];
+    f.state.tools = f.assignment.allowedTools.map((name) => ({
+      name,
+      inputSchema: { type: "object" },
+    }));
+    const context = { ...f.context, runId: "run", accountWideConversation: true } as AdapterContext;
+    const thread = ["thread", "mixed role", "new private message"].some(
+      (name) => name === scenario,
+    );
+    const chatId = "account-chat";
+    const mailbox = "recruiter@example.test";
+    const records = ["sent", "received"].map((id) => ({
+      userId: scenario === "different account" ? "other-user" : f.context.userId,
+      spaceId: f.context.spaceId,
+      sourceId: scenario === "different connector" ? "other-gmail" : f.server.id,
+      sourceKind: "observed",
+      organizationId: null,
+      threadId: scenario === "different chat" ? "other-chat" : chatId,
+      roleId: id === "received" && scenario === "mixed role" ? "other-role" : null,
+      email: { providerThreadId: "gmail-thread", providerMessageId: id, eaccount: mailbox },
+    }));
+    Object.assign(f.prisma, {
+      sendingMailboxAssignment: { findMany: async () => [] },
+      recruitingSendingMailbox: { findMany: async () => [] },
+      run: {
+        findFirst: async ({ where }: { where: object }) => {
+          expect(where).toEqual({
+            id: "run",
+            spaceId: f.context.spaceId,
+            userId: f.context.userId,
+            botId: f.context.botId,
+            thread: {
+              spaceId: f.context.spaceId,
+              userId: f.context.userId,
+              groupId: recruitingGlobalGroupId(f.context),
+              activeRecruitingRoleId: null,
+              group: { archivedAt: null },
+            },
+          });
+          return {
+            thread: {
+              id: chatId,
+              activeRecruitingRoleId: null,
+              groupId: recruitingGlobalGroupId(f.context),
+            },
+          };
+        },
+      },
+      recruitingInboxMessage: {
+        findMany: async ({ where }: { where: Record<string, unknown> }) => {
+          const { OR, ...owner } = where;
+          expect(owner).toEqual({
+            spaceId: f.context.spaceId,
+            userId: f.context.userId,
+            sourceKind: "observed",
+            organizationId: null,
+            sourceId: f.server.id,
+          });
+          const predicates = OR as {
+            email: { path: ["providerThreadId" | "providerMessageId"]; equals: string };
+          }[];
+          return records.filter(
+            (r) =>
+              Object.entries(owner).every(([k, v]) => r[k as keyof typeof r] === v) &&
+              predicates.some(({ email }) => r.email[email.path[0]] === email.equals),
+          );
+        },
+      },
+    });
+    vi.spyOn(
+      f.connector as unknown as { connectedGmailMailbox(): Promise<string> },
+      "connectedGmailMailbox",
+    ).mockImplementation(async () =>
+      scenario === "different mailbox" ||
+      (scenario === "switched after provider read" && f.state.calls.length > 0)
+        ? "switched@example.test"
+        : mailbox,
+    );
+    const messages = (
+      scenario === "new private message" ? ["sent", "received", "private"] : ["sent", "received"]
+    ).map((id) => ({ id, threadId: "gmail-thread", plaintextBody: id + " original" }));
+    const name = thread ? "get_thread" : "get_message";
+    const id = scenario === "sent" ? "sent" : scenario === "unknown" ? "private" : "received";
+    const args = thread ? { threadId: "gmail-thread" } : { messageId: id };
+    const response = thread ? { id: "gmail-thread", messages } : messages.find((m) => m.id === id);
+    f.state.callResult = { content: [], structuredContent: response } as never;
+    try {
+      const discovered = await f.connector.discoverTools(context);
+      const tool = discovered.find((t) => t.route?.toolName === name);
+      expect(tool?.route).toBeDefined();
+      expect(connectorToolEffect(tool!, GMAIL_MCP_ENDPOINT)).toBe("read");
+      expect(tool?.description).toContain("send receipt");
+      if (scenario === "revoked grant") f.state.available = false;
+      const events: ConnectorEvent[] = [];
+      for await (const event of f.connector.execute(
+        { tool: tool!.name, route: tool!.route!, executionId: "read", args },
+        context,
+      ))
+        events.push(event);
+      if (scenario === "sent" || scenario === "received" || scenario === "thread")
+        expect(events).toContainEqual(
+          expect.objectContaining({
+            type: "result",
+            data: expect.objectContaining({ structuredContent: response }),
+          }),
+        );
+      else {
+        expect(events).toContainEqual(expect.objectContaining({ type: "error" }));
+        expect(JSON.stringify(events)).not.toMatch(
+          /sent original|received original|private original/,
+        );
+      }
+    } finally {
+      await f.connector.close();
+    }
+  },
+);

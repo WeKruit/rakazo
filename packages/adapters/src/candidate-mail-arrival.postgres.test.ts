@@ -1361,6 +1361,51 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
       ),
     ).toBeUndefined();
   });
+  it("authorizes an original sent in Kruit and its reply, preserving the message boundary in a mixed-role Gmail thread", async () => {
+    const initial = email(contact, "One original", "sent");
+    const reply = {
+      ...email(contact, "Reply", "received"),
+      providerThreadId: initial.providerThreadId,
+    };
+    const options = {
+      ...scope,
+      sourceId: source,
+      roleId: null,
+      conversationId: main,
+      mailbox: sender,
+    };
+    await projectRecruitingInboxMessages(prisma, actor, {
+      conversationId: main,
+      emails: [initial, reply],
+      observedAt: new Date(),
+    });
+    const ids = [initial.providerMessageId, reply.providerMessageId];
+    expect(await readableGmailIds(prisma, options, "providerMessageId", ids)).toEqual(new Set(ids));
+    expect(
+      await readableGmailIds(prisma, options, "providerThreadId", [initial.providerThreadId!]),
+    ).toEqual(new Set([initial.providerThreadId]));
+    for (const changed of [
+      { userId: randomUUID() },
+      { sourceId: randomUUID() },
+      { conversationId: platform },
+      { mailbox: "other@example.test" },
+    ])
+      expect(
+        await readableGmailIds(prisma, { ...options, ...changed }, "providerMessageId", ids),
+      ).toEqual(new Set());
+    await projectRecruitingInboxMessages(prisma, actor, {
+      roleId: platform,
+      emails: [reply],
+      observedAt: new Date(),
+    });
+    expect(await readableGmailIds(prisma, options, "providerMessageId", ids)).toEqual(
+      new Set([initial.providerMessageId]),
+    );
+    expect(
+      await readableGmailIds(prisma, options, "providerThreadId", [initial.providerThreadId!]),
+    ).toEqual(new Set());
+  });
+
   it("keeps each original's role visibility when a sibling thread matches a refreshed sent preview", async () => {
     const recipient = randomUUID() + "@example.test";
     const now = Date.now();
