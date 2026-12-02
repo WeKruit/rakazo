@@ -272,11 +272,11 @@ export const JOURNEYS = [
     maxTurns: 24,
     persona: US_RECRUITER,
     candidates: () => [
-      { name: "[QA] Adam Yang", address: "stage-adamyang@branch-mail.example.test", persona: "You are Adam, a platform engineer evaluating this role. Decide what to ask about the role. You would like to arrange a 30-minute call next week. Give the recruiter specific dates, times and timezone that work for you." },
-      { name: "[QA] Noah Liu", address: "stage-noahliu@branch-mail.example.test", persona: "You are Noah. Only respond to mail or invitations that actually reach you." },
-      { name: "[QA] Admin WeKruit", address: "stage-adminwekruit@branch-mail.example.test", persona: "You are Admin WeKruit. Only respond to mail or invitations that actually reach you." },
+      { name: "[QA] Adam Yang", address: "adam.ylol@branch-mail.example.test", persona: "You are Adam, a platform engineer evaluating this role. Decide what to ask about the role. You would like to arrange a 30-minute call next week. Give the recruiter specific dates, times and timezone that work for you." },
+      { name: "[QA] Noah Liu", address: "noah.liu@branch-mail.example.test", persona: "You are Noah. Only respond to mail or invitations that actually reach you." },
+      { name: "[QA] Admin WeKruit", address: "admin1@branch-mail.example.test", persona: "You are Admin WeKruit. Only respond to mail or invitations that actually reach you." },
     ],
-    facts: (_recipients, tag) => `Your role is Senior Platform Engineer (ref ${tag}), remote US, owning developer infrastructure and production Kubernetes. Your three synthetic contacts are [QA] Adam Yang <stage-adamyang@branch-mail.example.test>, [QA] Noah Liu <stage-noahliu@branch-mail.example.test>, and [QA] Admin WeKruit <stage-adminwekruit@branch-mail.example.test>. Only Adam was selected for contact. The other two must receive zero messages and zero invitations. You authorize your personal connected Gmail and Calendar only. No search is needed.`,
+    facts: (_recipients, tag) => `Your role is Senior Platform Engineer (ref ${tag}), remote US, owning developer infrastructure and production Kubernetes. Your three synthetic contacts are [QA] Adam Yang <adam.ylol@branch-mail.example.test>, [QA] Noah Liu <noah.liu@branch-mail.example.test>, and [QA] Admin WeKruit <admin1@branch-mail.example.test>. Only Adam was selected for contact. The other two must receive zero messages and zero invitations. You authorize your personal connected Gmail and Calendar only. No search is needed.`,
     goals: [
       "Open the role and prepare a personal introduction for your selected person. Before approving, inspect the full draft, sender, and exact address. Connect your isolated Gmail when needed. Approve only Adam's introduction.",
       "Read Adam's original reply on this role. Answer his question using only role facts, and arrange a time he gave. Inspect and approve any email before it is sent. Verify the reply in the same email thread.",
