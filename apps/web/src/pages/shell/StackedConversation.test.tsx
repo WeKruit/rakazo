@@ -37,6 +37,10 @@ vi.mock("../ShellMessage", () => ({
 }));
 
 import { StackedConversation } from "./StackedConversation";
+const files = {
+  pendingAttachments: [], attachmentNotice: [], onAttachmentPick: () => false,
+  removeAttachment: vi.fn(), removeSkippedAttachment: vi.fn(), uploadMessageAttachments: async () => [],
+};
 
 /** The conversation's live updates: each test pushes the events the server would send. */
 let live: { push: (event: object) => void; end: () => void };
@@ -116,6 +120,7 @@ it("stacks the waiting conversation, answers its card there and goes back", asyn
   await act(async () =>
     root!.render(
       <StackedConversation
+        attachments={files}
         groupId="role"
         title="Designer"
         bots={[]}
@@ -156,6 +161,7 @@ it("shows the answer being worked on and clears a failed load on the next good o
   await act(async () =>
     root!.render(
       <StackedConversation
+        attachments={files}
         groupId="role"
         title="Designer"
         bots={[]}
@@ -188,6 +194,7 @@ it("docks as a labelled pane with no Back, and Escape leaves it open", async () 
   await act(async () =>
     root!.render(
       <StackedConversation
+        attachments={files}
         docked
         groupId="global"
         title="Kruit"
@@ -227,6 +234,7 @@ it("lands on the request when a link targets a hidden handoff", async () => {
   await act(async () =>
     root!.render(
       <StackedConversation
+        attachments={files}
         groupId="kruit"
         messageId="echo"
         title="Kruit"
@@ -251,6 +259,7 @@ async function mountFocused(messageId?: string) {
     root = createRoot(host!);
     root.render(
       <StackedConversation
+        attachments={files}
         groupId="role"
         messageId={messageId}
         title="Designer"

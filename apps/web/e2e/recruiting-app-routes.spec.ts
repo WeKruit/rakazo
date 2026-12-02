@@ -457,3 +457,70 @@ test("candidate detail takes the chat pane and keeps the unsent draft", async ({
   await expect(composer).toHaveValue(draft);
   expect(fixture.unknown).toEqual([]);
 });
+
+for (const inRole of [false, true]) {
+  test(`attaches and reopens a local PDF in the mobile ${inRole ? "role" : "Kruit"} chat drawer`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await mockRecruitingApp(page, { kruitHandoff: true, roleNeedsInput: inRole });
+    const { readFile } = await import("node:fs/promises");
+    const { fileURLToPath } = await import("node:url");
+    const file = fileURLToPath(new URL("../../../infra/acceptance/fixtures/cases/handoff-resume.pdf", import.meta.url));
+    const content = await readFile(file);
+    const groupId = inRole ? appGroupId : "recruiting-global-fixture";
+    const uploads: Record<string, unknown>[] = [];
+    const sends: Record<string, unknown>[] = [];
+    await page.route("**/rpc/artifacts/create", (route) => {
+      uploads.push(route.request().postDataJSON().json);
+      return route.fulfill({ json: { json: { id: "mobile-attachment" } } });
+    });
+    await page.route("**/rpc/threads/send", (route) => {
+      sends.push(route.request().postDataJSON().json);
+      return route.fulfill({ json: { json: { runId: "mobile-run" } } });
+    });
+    await page.goto("/app?view=inbox&role=all");
+    const openDrawer = async () => {
+      if (inRole) {
+        await page.getByRole("button", { name: "Kruit, 1 waiting", exact: true }).click();
+      } else await page.getByRole("button", { name: "Kruit", exact: true }).last().click();
+    };
+    await openDrawer();
+    const drawer = page.locator("[data-stacked-conversation-panel]");
+    const draft = drawer.getByRole("textbox", { name: "Message", exact: true });
+    await draft.fill("Read the attached résumé");
+    const chooser = page.waitForEvent("filechooser");
+    await drawer.getByRole("button", { name: "Attach file" }).click();
+    await (await chooser).setFiles(file);
+    await expect(drawer.getByText("handoff-resume.pdf", { exact: true })).toBeVisible();
+    await expect(draft).toHaveValue("Read the attached résumé");
+    expect(uploads).toHaveLength(0);
+    await drawer.getByRole("button", { name: "Send", exact: true }).click();
+    await expect.poll(() => sends.length).toBe(1);
+    expect(uploads).toEqual([expect.objectContaining({
+      groupId, name: "handoff-resume.pdf", mimeType: "application/pdf", contentBase64: content.toString("base64"),
+    })]);
+    expect(sends[0]).toMatchObject({ groupId, text: "Read the attached résumé", artifactIds: ["mobile-attachment"] });
+    await expect(drawer.getByRole("button", { name: "Remove handoff-resume.pdf" })).toHaveCount(0);
+    await drawer.getByRole("button", { name: "Back", exact: true }).click();
+    await page.route("**/rpc/threads/get", (route) => {
+      if (route.request().postDataJSON().json.groupId !== groupId) return route.fallback();
+      return route.fulfill({ json: { json: {
+        groupId, threadId: "mobile-thread", cursor: 1, members: [], olderCursor: null, run: null,
+        messages: [{ id: "mobile-message", seq: 1, threadId: "mobile-thread", role: "user", createdAt: checkedAt,
+          blocks: [{ kind: "text", text: sends[0]!.text }, { kind: "file", artifactId: "mobile-attachment",
+            name: uploads[0]!.name, mimeType: uploads[0]!.mimeType, size: content.length }] }],
+      } } });
+    });
+    await page.route("**/rpc/artifacts/get", (route) => {
+      expect(route.request().postDataJSON().json).toMatchObject({ groupId, artifactId: "mobile-attachment" });
+      return route.fulfill({ json: { json: { contentBase64: uploads[0]!.contentBase64 } } });
+    });
+    await openDrawer();
+    await drawer.getByRole("button", { name: "Preview handoff-resume.pdf" }).click();
+    const viewer = page.getByRole("dialog").locator('iframe[title="handoff-resume.pdf"]');
+    await expect(viewer).toBeVisible();
+    const bytes = await viewer.evaluate(async (iframe: HTMLIFrameElement) =>
+      Array.from(new Uint8Array(await (await fetch(iframe.src)).arrayBuffer())));
+    expect(Buffer.from(bytes).equals(content)).toBe(true);
+    await expect(page).toHaveURL(/view=inbox/);
+  });
+}

@@ -458,6 +458,7 @@ export function ShellPage() {
       )}
       {stackedGroup ? (
         <StackedConversation
+          attachments={model}
           key={`${stackedGroup.id}:${stacked?.messageId ?? ""}`}
           groupId={stackedGroup.id}
           messageId={stacked?.messageId}
@@ -607,6 +608,7 @@ export function ShellPage() {
         <>
           {kruitBesideRole ? (
             <StackedConversation
+              attachments={model}
               key={kruitBesideRole.id}
               docked
               groupId={kruitBesideRole.id}

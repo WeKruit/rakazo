@@ -275,7 +275,7 @@ export function useShellMessages({
           continue;
         }
         next.push({
-          id: `${file.name}-${file.size}-${file.lastModified}-${crypto.randomUUID()}`,
+          id: newClientId(),
           threadKey,
           file,
           previewUrl: mimeType.startsWith("image/") ? URL.createObjectURL(file) : undefined,
@@ -299,6 +299,10 @@ export function useShellMessages({
       ),
     );
   }, []);
+  const uploadMessageAttachments = (items: PendingAttachment[], target: { groupId: string } | { botId: string }) =>
+    Promise.all(items.map((item) => attachmentUploads.current.resolveOne(
+      { id: attachmentUploadKey(item), file: item.file }, target, { clientNonce: item.id },
+    )));
   const sendMessage = useCallback(
     async (text: string, mentions: ComposerMention[], clientNonce: string, retry = false) => {
       const initialBotTarget = activeBotId.current;
@@ -538,6 +542,7 @@ export function useShellMessages({
     answerMessage,
     reactToMessage,
     attachmentUploads,
+    uploadMessageAttachments,
     onAttachmentPick,
     removeAttachment,
     sendMessage,

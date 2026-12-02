@@ -473,6 +473,7 @@ export async function mockRecruitingApp(
     candidateReport?: RecruitingCandidateReport;
     sourcedCandidates?: () => RecruitingCandidate[];
     workingRole?: boolean;
+    roleNeedsInput?: boolean;
     unboundChat?: boolean;
     searchProgress?: RecruitingRequestProgress;
     kruitHandoff?: boolean;
@@ -487,6 +488,7 @@ export async function mockRecruitingApp(
   const roleGroups = bootstrap.groups.map((item) => ({
     ...item,
     ...(options.workingRole && { working: true }),
+    ...(options.roleNeedsInput && { needsInput: true }),
     ...(options.searchProgress && { progress: options.searchProgress, searching: true }),
   }));
   // Kruit's own conversation, which hands work to the role.
