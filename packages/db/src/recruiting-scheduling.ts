@@ -24,6 +24,7 @@ import { getRecruitingWorkspace } from "./recruiting.js";
 import { roleCampaignBinding, roleCampaignKey } from "./role-campaigns.js";
 import { confirmInterviewClock } from "./scheduling-clock.js";
 import { assertSpaceMembership, IsolationError } from "./scope.js";
+import { reviewedCandidateAddresses } from "./recruiting-gmail-contact-addresses.js";
 
 type Tx = Prisma.TransactionClient;
 const KIND = "recruiting_scheduling_plan";
@@ -439,15 +440,26 @@ async function verify(
       original.sourceId !== native.route.resourceId ||
       original.providerThreadId !== email.thread_id ||
       (original.eaccount && original.eaccount !== email.eaccount) ||
-      input.candidate.email.toLowerCase() !== email.from_address_email ||
-      (key &&
-        key !== email.candidateKey &&
-        key !== `email:${email.from_address_email}` &&
-        key !== email.from_address_email)
+      input.candidate.email.toLowerCase() !== email.from_address_email
     )
       throw new IsolationError(
         "The Gmail original does not match this role, mailbox and candidate.",
       );
+    if (
+      key && key !== email.candidateKey &&
+      key !== `email:${email.from_address_email}` && key !== email.from_address_email
+    ) {
+      const reviewed = email.candidateKey ? [] : await reviewedCandidateAddresses(
+        tx, actor, input.roleId, [email.from_address_email],
+        { sourceId: original.sourceId, providerThreadId: email.thread_id, eaccount: email.eaccount },
+      );
+      if (!reviewed.some((binding) =>
+        !binding.ambiguous && binding.candidateKey === key &&
+        binding.sourceId === original.sourceId &&
+        binding.threadId === email.thread_id && binding.mailbox === email.eaccount
+      ))
+        throw new IsolationError("The selected candidate is not verified on this Gmail conversation.");
+    }
     // The agent booking now must still be allowed to read this exact original.
     await grantSource(tx, actor, native.route, run.botId, [native.route.toolName]);
     return {

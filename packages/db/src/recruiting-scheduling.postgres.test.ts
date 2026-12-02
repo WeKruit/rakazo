@@ -358,7 +358,38 @@ database("scheduling plan persistence (local PostgreSQL)", () => {
     ).rejects.toThrow(providerId);
     await expect(prepare(providerId, "alex@example.test")).rejects.toThrow();
     await expect(prepare(providerId, sender, "email:alex@example.test")).rejects.toThrow();
-    const plan = await prepare(providerId);
+    expect((await prepare(providerId)).candidate.email).toBe(sender);
+    const key = "linkedin:/in/ada-example";
+    const sentId = "reviewed-outreach";
+    await prisma.recruitingCandidate.create({ data: { roleId: input.roleId, candidateKey: key } });
+    await prisma.externalEffect.create({
+      data: {
+        spaceId: actor.spaceId, runId, kind: `mcp__${gmail.slug}__send_message`,
+        idempotencyKey: randomUUID(), status: "completed",
+        request: { mailbox, emails: [{ to: [sender] }], candidateBindings: {
+          [sender]: { roleId: input.roleId, sourceId: gmail.id, candidateKey: key, name: "Ada" },
+        } },
+        result: { emails: [{ to: sender, status: "sent", result: { structuredContent: {
+          sent: true, from: mailbox, to: sender, messageId: sentId, threadId: thread,
+        } } }] },
+      },
+    });
+    await expect(prepare(providerId, sender, key)).rejects.toThrow();
+    await projectRecruitingInboxMessages(prisma, actor, {
+      roleId: input.roleId, observedAt: new Date(),
+      emails: [{ ...original, id: gmail.id + ":" + sentId, providerMessageId: sentId,
+        sender: mailbox, recipients: [sender], direction: "sent" }],
+    });
+    await expect(prepare(providerId, sender, "linkedin:/in/other-person")).rejects.toThrow();
+    const unrelated = { ...row, id: "other-incoming", threadId: "another-thread" };
+    await effect(gmail.id, "get_message", { messageId: unrelated.id }, unrelated);
+    await projectRecruitingInboxMessages(prisma, actor, {
+      roleId: input.roleId, observedAt: new Date(),
+      emails: [{ ...original, id: gmail.id + ":" + unrelated.id,
+        providerMessageId: unrelated.id, providerThreadId: unrelated.threadId }],
+    });
+    await expect(prepare(unrelated.id, sender, key)).rejects.toThrow("not verified on this Gmail conversation");
+    const plan = await prepare(providerId, sender, key);
     expect(plan.originalEmail).toMatchObject({
       providerMessageId: providerId,
       providerThreadId: thread,
@@ -374,7 +405,7 @@ database("scheduling plan persistence (local PostgreSQL)", () => {
       { messageId: providerId, messageFormat: "FULL_CONTENT" },
       row,
     );
-    expect((await prepare(providerId)).id).toBe(plan.id);
+    expect((await prepare(providerId, sender, key)).id).toBe(plan.id);
     expect(
       (
         await loadVerifiedRecruitingSchedulingPlan(prisma, actor, {

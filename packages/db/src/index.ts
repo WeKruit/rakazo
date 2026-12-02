@@ -51,6 +51,7 @@ export * from "./recruiting-contacts.js";
 export * from "./recruiting-crm-sync.js";
 export * from "./recruiting-exa-grades.js";
 export * from "./recruiting-global-inbox.js";
+export { reviewedGmailDeliveriesSql, reviewedCandidateAddresses, roleContactAddressRows } from "./recruiting-gmail-contact-addresses.js";
 export { recordRoleGmailOriginal } from "./recruiting-gmail-original.js";
 export * from "./recruiting-history-import.js";
 export * from "./recruiting-inbox.js";
