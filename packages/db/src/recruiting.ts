@@ -1,3 +1,4 @@
+import { registerStageRoleContacts } from "./recruiting-stage-contacts.js";
 import { readRoleReport } from "./history-retrieval.js";
 import {
   type DecisionPerson,
@@ -574,21 +575,7 @@ async function createRoleInTransaction(tx: Tx, actor: Actor, input: CreateRoleIn
       currentRevisionId: randomUUID(),
     },
   });
-  if (process.env.RAKAZO_INTERNAL_DELIVERY_ONLY === "true") {
-    const names = ["Noah.Liu", "Adam.ylol", "Admin1"];
-    await tx.recruitingCandidate.createMany({
-      data: names.map((name) => {
-        const email = `${name}@wekruit.com`;
-        return {
-          roleId: role.id,
-          candidateKey: `contact:${email.toLowerCase()}`,
-          contactName: name,
-          contactEmail: email,
-        };
-      }),
-      skipDuplicates: true,
-    });
-  }
+  await registerStageRoleContacts(tx, actor, role.id);
   await tx.recruitingRoleRevision.create({
     data: { id: role.currentRevisionId, roleId: role.id, revision: 1, ...definitionData(input) },
   });
@@ -6877,11 +6864,16 @@ export async function listRecruitingCandidates(
             consideration,
             ...profile
           }) => {
+            const savedProfile = savedProfiles.get(profile.candidateKey) ?? null;
+            const currentJob = savedProfile?.experience.find((job) => job.is_current === true);
             const decision = candidateConsideration(actor, consideration);
             const numeric = (value: unknown) =>
               value === null || value === undefined ? null : Number(value);
             return {
               ...profile,
+              title: profile.title ?? currentJob?.title ?? null,
+              company: profile.company ?? currentJob?.company_name ?? null,
+              location: profile.location ?? currentJob?.location ?? null,
               ...(origin ? { origin } : {}),
               qualification: origin
                 ? undefined
@@ -6912,7 +6904,7 @@ export async function listRecruitingCandidates(
               ...(identityIds.has(profile.candidateKey)
                 ? { crmCandidateIds: [...identityIds.get(profile.candidateKey)!] }
                 : {}),
-              savedProfile: savedProfiles.get(profile.candidateKey) ?? null,
+              savedProfile,
               decision: decision?.operation ?? null,
               decisionReason: decision?.source.quote ?? null,
               decisionAt: decision?.source.createdAt ?? null,

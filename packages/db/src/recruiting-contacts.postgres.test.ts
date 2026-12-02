@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { PrismaClient } from "./client.js";
 import { createDb } from "./client.js";
+import { ensureStageCandidateProfiles } from "./recruiting-stage-contacts.js";
 import { listRecruitingCandidates, openRecruitingRoleInTransaction } from "./recruiting.js";
 import { readRecruitingActivity } from "./recruiting-analytics.js";
 import {
@@ -790,6 +791,15 @@ describePostgres("all-roles contacts (PostgreSQL)", () => {
           expect(matches.items).toHaveLength(1);
           expect(matches.items[0]).toMatchObject({ name, email, discoveryCount: 0 });
           expect(matches.items[0]?.qualification?.state).not.toBe("verified");
+          expect(matches.items[0]).toMatchObject({
+            title: expect.any(String), location: expect.any(String), company: expect.stringContaining("QA Fixture"),
+            savedProfile: {
+              provider: "synthetic_stage_fixture", email, summary: expect.stringContaining("Synthetic"),
+              experience: [expect.objectContaining({is_current: true}), expect.objectContaining({is_current: false})],
+              education: [expect.objectContaining({school_name: expect.stringContaining("QA Fixture"), degree: expect.any(String)})],
+              skills: expect.arrayContaining([expect.any(String)]),
+            },
+          });
         }
         expect(
           await prisma.recruitingCandidate.count({
@@ -804,6 +814,10 @@ describePostgres("all-roles contacts (PostgreSQL)", () => {
         expect(contacts.items.map((c) => c.name)).toEqual([name]);
         expect(contacts.items[0]!.roles.map((r) => r.id).sort()).toEqual([...stage].sort());
       }
+      expect(await ensureStageCandidateProfiles(prisma, [actor, other, other])).toBe(3);
+      expect(await ensureStageCandidateProfiles(prisma, [actor, other])).toBe(0);
+      const [adam] = (await listRecruitingContacts(prisma, actor, {filters:{skills:"PyTorch"}})).items;
+      expect(adam).toMatchObject({name:"Adam.ylol", school:"QA Fixture School of Engineering", location:"Seattle, WA"});
       vi.stubEnv("RAKAZO_INTERNAL_DELIVERY_ONLY", "false");
       const productionProfileRole = await open("production");
       expect(

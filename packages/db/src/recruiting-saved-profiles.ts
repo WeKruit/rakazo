@@ -167,6 +167,10 @@ export function mergeRecruitingProfileFacts(
     ? {
         ...incoming,
         headline: previous.headline ?? incoming.headline,
+        ...(previous.summary || incoming.summary ? { summary: previous.summary ?? incoming.summary } : {}),
+        ...(previous.skills?.length || incoming.skills?.length
+          ? { skills: [...new Set([...(previous.skills ?? []), ...(incoming.skills ?? [])])] }
+          : {}),
         profileImageUrl: previous.profileImageUrl ?? incoming.profileImageUrl,
         email: previous.email ?? incoming.email ?? null,
         githubUrl: previous.githubUrl ?? incoming.githubUrl ?? null,

@@ -642,6 +642,8 @@ export function savedProfileFields(profile: RecruitingSavedProfile | null | unde
   return [
     ...field("Profile image url", profile.profileImageUrl),
     ...field("Email", profile.email),
+    ...field("Summary", profile.summary),
+    ...field("Skills", profile.skills?.join(", ")),
     ...field("Current company url", current?.company_url),
     ...field("Current company industry", current?.company_industry),
     ...field("Current company size", current?.company_size),

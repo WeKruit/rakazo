@@ -1062,6 +1062,8 @@ export const RecruitingSavedProfileSchema = z.strictObject({
   provider: Text,
   fetchedAt: IsoDate,
   headline: ProfileText,
+  summary: ProfileText.optional(),
+  skills: z.array(z.string()).optional(),
   profileImageUrl: ProfileText,
   /** Historical profiles may predate these facts; every new save writes explicit nulls. */
   email: z.email().nullable().optional(),

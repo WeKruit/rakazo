@@ -486,6 +486,17 @@ describe("shortFact", () => {
 });
 
 describe("withSavedProfile", () => {
+  it("puts an explicitly saved summary and skills in their candidate detail sections", () => {
+    const fields = withSavedProfile({
+      personKey: "contact:test@example.test", provider: "synthetic_stage_fixture",
+      fetchedAt: "2026-01-01T00:00:00Z", headline: null, profileImageUrl: null,
+      experience: [], education: [], summary: "Synthetic stage candidate.", skills: ["Python", "PyTorch"],
+    }, []);
+    const sections = candidateSections(fields);
+    expect(sections.skills).toEqual(["Python", "PyTorch"]);
+    expect(sections.findings).toContainEqual(expect.objectContaining({ label: "Summary", value: "Synthetic stage candidate." }));
+    expect(sections.summary).toBeNull();
+  });
   it("shows native education citations on the education section", () => {
     const education = [{ school_name: "Example School", degree: null, field_of_study: null,
       school_url: null, school_logo_url: null, start_date: null, end_date: null }];

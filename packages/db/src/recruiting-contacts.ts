@@ -453,7 +453,7 @@ function filterSql(actor: Actor, filters: RecruitingContactFilters) {
     const pattern = like(filters.skills);
     where.push(
       Prisma.sql`(p.skills ILIKE ${pattern} OR ${profile(
-        Prisma.sql`(sp.profile->>'headline' ILIKE ${pattern} OR (sp.profile->'experience')::text ILIKE ${pattern})`,
+        Prisma.sql`(sp.profile->>'headline' ILIKE ${pattern} OR (sp.profile->'skills')::text ILIKE ${pattern} OR (sp.profile->'experience')::text ILIKE ${pattern})`,
       )})`,
     );
   }
@@ -687,7 +687,7 @@ export async function listRecruitingContactsInTransaction(
         name: row.name,
         title: row.title ?? currentJob?.title ?? null,
         company,
-        location: row.location,
+        location: row.location ?? currentJob?.location ?? null,
         school: school?.school_name ?? null,
         savedProfile: parsed?.success ? parsed.data : null,
         profileImageUrl: profile?.profileImageUrl ?? null,
