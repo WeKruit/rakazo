@@ -492,3 +492,4 @@ that repeats into the existing line instead of adding another.
 - 2026-12-02 · 手机开岗验收同时核对刚出现的岗位卡、Kruit 交接回复、岗位里的正式名称与原始 JD。岗位后来改对名称，不能证明第一张卡正确；交接回复在 SDK 确认送达后验收。
 
 - Verify attachment support through the agent’s authorized reader and a subsequent recruiting action. A successful ZIP upload previously left every member unreadable.
+- Exercise handoffs across recruiter turns: persist the selected source request and attachment in the destination role, then verify the destination can read it and that the mobile transcript clearly identifies the forwarded request.
