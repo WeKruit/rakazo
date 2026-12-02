@@ -27,6 +27,7 @@ type RoleCreationAttempt = {
 };
 
 export function useShellCreation({
+  followRoleOpening,
   pendingAttachments,
   newRoleAttachmentKey,
   botsRefreshUser,
@@ -69,6 +70,7 @@ export function useShellCreation({
   setCreatingGroup: Dispatch<SetStateAction<boolean>>;
   setGroups: Dispatch<SetStateAction<Group[]>>;
   attachmentUploads: ReturnType<typeof useShellMessages>["attachmentUploads"];
+  followRoleOpening: (groupId: string, nonce: string, visit: string) => void;
   navigate: NavigateFunction;
   setPanel: (next: Panel | ((current: Panel) => Panel)) => void;
   setNewRoleSourceId: Dispatch<SetStateAction<string | null>>;
@@ -135,7 +137,8 @@ export function useShellCreation({
     pendingRoleCreation.current = attempt;
     setCreatingGroup(true);
     setRoleCreationError(null);
-    navigate(`/app/g/${groupId}?view=conversation`);
+    followRoleOpening(groupId, attempt.clientNonce, attempt.clientNonce);
+    navigate(`/app/g/${groupId}?view=conversation`, { state: { roleOpeningVisit: attempt.clientNonce } });
     setPanel(null);
     setNewRoleSourceId(null);
     setNewRoleDescription("");

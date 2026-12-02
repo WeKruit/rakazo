@@ -4,6 +4,7 @@ import { useShellRecruitingRefresh } from "./useShellRecruitingRefresh";
 export { eventChangesRecruitingPanel } from "./useShellRecruitingRefresh";
 
 import type { SkippedAttachment } from "./skipped-attachments";
+import { useRoleOpening } from "./useRoleOpening";
 import { useShellCreation } from "./useShellCreation";
 import { useShellMessages } from "./useShellMessages";
 import { useShellNotifications } from "./useShellNotifications";
@@ -107,7 +108,7 @@ import { FALLBACK_BOT_COLOR } from "../shell/constants";
 import { useTranscriptLookups } from "./use-transcript-lookups";
 import { useShellComputer } from "./useShellComputer";
 
-export function useShellController() {
+export function useShellController(visit: string | null) {
   const { t } = useLingui();
   const linkFavicons = useContext(LinkFaviconsContext);
   const { botId, groupId } = useParams();
@@ -1037,7 +1038,16 @@ export function useShellController() {
     activeSnapshot?.threadId,
   ]);
 
+  const openDeliveredRole = (id: string) => {
+    // Delivery can reach the chat before the sidebar has received the new group.
+    if (!groups.some((group) => group.id === id)) void refreshBots().catch(() => undefined);
+    setPanel(null);
+    setMobileSidebarOpen(false);
+    navigate(`/app/g/${encodeURIComponent(id)}?view=conversation`);
+  };
+  const followRoleOpening = useRoleOpening(visit, activeSnapshot, openDeliveredRole);
   const shellMessages = useShellMessages({
+    followRoleOpening,
     navigate,
     loadOlderMessagesRef,
     jumpGeneration,
@@ -1116,6 +1126,7 @@ export function useShellController() {
     roleSourceGroup?.id,
   ]);
   const shellCreation = useShellCreation({
+    followRoleOpening,
     pendingAttachments,
     newRoleAttachmentKey,
     botsRefreshUser,
@@ -1312,6 +1323,7 @@ export function useShellController() {
 
   const newRoleAttachments = attachmentsForThread(pendingAttachments, newRoleAttachmentKey);
   return {
+    openDeliveredRole,
     ...shellAgentActions,
     ...shellCreation,
     ...shellNotifications,

@@ -48,6 +48,7 @@ export function attachmentUploadKey(attachment: Pick<PendingAttachment, "id" | "
 }
 
 export function useShellMessages({
+  followRoleOpening,
   navigate,
   loadOlderMessagesRef,
   jumpGeneration,
@@ -91,6 +92,7 @@ export function useShellMessages({
   terminalRunReceipts,
   refreshBots,
 }: {
+  followRoleOpening: (groupId: string, nonce: string) => void;
   navigate: NavigateFunction;
   loadOlderMessagesRef: RefObject<() => Promise<void>>;
   jumpGeneration: RefObject<number>;
@@ -352,6 +354,7 @@ export function useShellMessages({
         const permissionRequest = requestBrowserNotificationPermission();
         if (permissionRequest) void permissionRequest.then(flushPendingBrowserNotifications);
       }
+      if (plan.shouldSend && groupTarget === initialGroupTarget && groupTarget) followRoleOpening(groupTarget, clientNonce);
       const trimmed = plan.trimmed;
       sendingRef.current = true;
       setSending(true);
@@ -523,6 +526,7 @@ export function useShellMessages({
       composerRef,
       bootstrapMe?.spaceId,
       flushPendingBrowserNotifications,
+      followRoleOpening,
       navigate,
       pendingAttachments,
       sending,

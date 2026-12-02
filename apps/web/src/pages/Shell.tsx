@@ -28,7 +28,7 @@ import { AvatarStyleProvider, BotAvatar, Button } from "@rakazo/ui-web";
 import { X } from "lucide-react";
 import type { ComponentProps } from "react";
 import { useCallback, useEffect, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useLocation, useSearchParams } from "react-router-dom";
 import { isAccountRecruitingView } from "../lib/recruiting-read-view";
 import { rpc } from "../lib/rpc";
 
@@ -124,7 +124,18 @@ const MOBILE_SIDEBAR_SWIPE_EDGE_PX = 32;
 const MOBILE_SIDEBAR_SWIPE_DISTANCE_PX = 56;
 
 export function ShellPage() {
-  const model = useShellController();
+  // A waiting conversation opened from the corner, stacked over the current page.
+  const [stacked, setStacked] = useState<{
+    groupId: string;
+    messageId?: string;
+  } | null>(null);
+  const location = useLocation();
+  const visit = (location.state as { roleOpeningVisit?: string } | null)?.roleOpeningVisit ?? location.key;
+  const model = useShellController(stacked ? null : visit);
+  const openDeliveredRole = (id: string) => {
+    setStacked(null);
+    model.openDeliveredRole(id);
+  };
   const [accountParams] = useSearchParams();
   const accountView =
     !model.showToolActivity &&
@@ -149,11 +160,6 @@ export function ShellPage() {
     !accountParams.has("role") &&
     model.recruitingWorkspaceView === "inbox";
   const { t } = useLingui();
-  // A waiting conversation opened from the corner, stacked over the current page.
-  const [stacked, setStacked] = useState<{
-    groupId: string;
-    messageId?: string;
-  } | null>(null);
   const openStacked = useCallback(
     (groupId: string, messageId?: string) =>
       setStacked(messageId ? { groupId, messageId } : { groupId }),
@@ -459,6 +465,8 @@ export function ShellPage() {
       {stackedGroup ? (
         <StackedConversation
           attachments={model}
+          visit={visit}
+          onRoleDelivered={openDeliveredRole}
           key={`${stackedGroup.id}:${stacked?.messageId ?? ""}`}
           groupId={stackedGroup.id}
           messageId={stacked?.messageId}
@@ -609,6 +617,8 @@ export function ShellPage() {
           {kruitBesideRole ? (
             <StackedConversation
               attachments={model}
+              visit={stacked ? null : visit}
+              onRoleDelivered={openDeliveredRole}
               key={kruitBesideRole.id}
               docked
               groupId={kruitBesideRole.id}

@@ -24,6 +24,7 @@ import { isThreadSnapshotEvent, reduceThreadSnapshot } from "../../lib/thread-ev
 import { transcriptIsNearEnd } from "../../lib/transcript-scroll";
 import { errorText } from "../../lib/user-error";
 
+import { useRoleOpening } from "./useRoleOpening";
 import type { useShellController } from "./useShellController";
 import { SkippedAttachmentChips } from "./skipped-attachments";
 type AttachmentControls = Pick<ReturnType<typeof useShellController>,
@@ -44,6 +45,8 @@ const asyncNoop = async () => undefined;
 export function StackedConversation({
   groupId,
   attachments,
+  visit = null,
+  onRoleDelivered,
   messageId,
   title,
   subtitle,
@@ -54,6 +57,8 @@ export function StackedConversation({
 }: {
   groupId: string;
   attachments: AttachmentControls;
+  visit?: string | null;
+  onRoleDelivered?: (groupId: string) => void;
   /** Opens at this message instead of the latest ones, until the recruiter sends or answers. */
   messageId?: string;
   title: string;
@@ -66,6 +71,7 @@ export function StackedConversation({
 }) {
   const { t } = useLingui();
   const [snapshot, setSnapshot] = useState<ThreadSnapshot | null>(null);
+  const followRoleOpening = useRoleOpening(visit, snapshot, onRoleDelivered);
   const acceptedSnapshot = useRef<ThreadSnapshot | null>(null);
   const [focused, setFocused] = useState(messageId);
   const [around, setAround] = useState<ThreadSnapshot["messages"] | null>(null);
@@ -226,6 +232,7 @@ export function StackedConversation({
     if ((!text && !picked.length) || sending) return;
     const revision = editRevision.current;
     const clientNonce = newClientId();
+    followRoleOpening(groupId, clientNonce);
     const echo = (change: (thread: ThreadSnapshot) => ThreadSnapshot) => {
       const accepted = acceptedSnapshot.current;
       if (accepted && current.current === groupId) commit(change(accepted));

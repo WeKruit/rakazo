@@ -6214,10 +6214,12 @@ it("keeps the resolved CRM role context in primary navigation links", async () =
     isDeploymentOwner: false,
     openFeedback: false,
     initialPath: `/app/g/group-1?view=contacts&${query}`,
+    kruitChat: true,
     crmTarget: boundCrmTarget,
   });
   const nav = document.querySelector('nav[aria-label="Recruiting workspace"]')!;
-  for (const label of ["Candidates", "Sequence", "Interview", "Kruit"]) {
+  expect(nav.querySelector('a[aria-label="Kruit"]')?.getAttribute("href")).toBe("/app/g/recruiting-global-test?view=conversation");
+  for (const label of ["Candidates", "Sequence", "Interview"]) {
     const link = [...nav.querySelectorAll("a")].find((item) => item.textContent?.trim() === label)!;
     const url = new URL(link.href);
     expect(url.pathname).toBe(new URL(view.getPath(), "http://localhost").pathname);

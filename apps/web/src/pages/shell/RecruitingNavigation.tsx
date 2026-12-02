@@ -103,6 +103,7 @@ export const RecruitingNavigation = memoWithLatestHandlers(function RecruitingNa
   onGlobalChat,
   viewHref,
   kruitHref,
+  kruitCurrent,
   kruitDisabled,
   inboxUnread,
   onAllRoles,
@@ -115,7 +116,8 @@ export const RecruitingNavigation = memoWithLatestHandlers(function RecruitingNa
   loading?: boolean;
   onGlobalChat?: () => void;
   viewHref: (view: RecruitingWorkspaceView) => string;
-  kruitHref: string;
+  kruitHref?: string;
+  kruitCurrent?: boolean;
   kruitDisabled?: boolean;
   inboxUnread?:
     | { status: "loading" | "failed" }
@@ -409,7 +411,7 @@ export const RecruitingNavigation = memoWithLatestHandlers(function RecruitingNa
       <nav aria-label={t`Recruiting workspace`} className="hire-nav">
         <Button
           variant="ghost"
-          aria-current={workspaceView ? undefined : "page"}
+          aria-current={kruitCurrent ? "page" : undefined}
           role="link"
           aria-label={RECRUITING_GLOBAL_AGENT_NAME}
           title={RECRUITING_GLOBAL_AGENT_NAME}

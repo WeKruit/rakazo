@@ -55,6 +55,7 @@ it("distinguishes duplicate role titles by creation time without showing interna
       root.render(
         <RecruitingNavigation
           viewHref={(view) => `/app?view=${view}`}
+          kruitCurrent
           kruitHref="/app?view=conversation"
           groups={[
             ...groups,

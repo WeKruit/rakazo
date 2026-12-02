@@ -480,7 +480,7 @@ for (const inRole of [false, true]) {
     await page.goto("/app?view=inbox&role=all");
     const openDrawer = async () => {
       if (inRole) {
-        await page.getByRole("button", { name: "Kruit, 1 waiting", exact: true }).click();
+        await page.getByRole("button", { name: "Needs your attention", exact: true }).click();
       } else await page.getByRole("button", { name: "Kruit", exact: true }).last().click();
     };
     await openDrawer();
@@ -522,5 +522,91 @@ for (const inRole of [false, true]) {
       Array.from(new Uint8Array(await (await fetch(iframe.src)).arrayBuffer())));
     expect(Buffer.from(bytes).equals(content)).toBe(true);
     await expect(page).toHaveURL(/view=inbox/);
+  });
+}
+
+for (const entry of ["drawer", "sidebar", "new-role form", "leave"] as const) {
+  test(`follows only this phone's delivered new role from Kruit (${entry})`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const deliveredRole: { current?: { id: string; name: string } } = {};
+    await mockRecruitingApp(page, { kruitHandoff: true, roleNeedsInput: true, deliveredRole });
+    const home = "recruiting-global-fixture";
+    const threadId = "fixture-kruit-thread";
+    const title = "Synthetic Engineering Lead";
+    const newGroupId = "newly-created-role";
+    const card = (groupId: string, nonce: string) => ({
+      kind: "role_link", title, groupId, assignmentDeliveryId: "delivery-" + groupId, openedFromClientNonce: nonce,
+    });
+    const history = { id: "old-card", role: "bot", threadId, seq: 1, createdAt: checkedAt,
+      blocks: [card("old-delivery", "earlier-request")] };
+    await page.route("**/rpc/threads/get", route => {
+      if (route.request().postDataJSON().json.groupId !== home) return route.fallback();
+      return route.fulfill({ json: { json: { groupId: home, threadId, cursor: 1, members: [],
+        messages: [history], olderCursor: null, run: null, activeRuns: [] } } });
+    });
+    let release!: () => void;
+    const deliver = new Promise<void>(resolve => { release = resolve; });
+    let sent: { groupId: string; clientNonce: string } | undefined;
+    await page.route(entry === "new-role form" ? "**/rpc/threads/followUp" : "**/rpc/threads/send", route => {
+      sent = route.request().postDataJSON().json;
+      return route.fulfill({ json: { json: entry === "new-role form" ? { ok: true } : { seq: 2, runId: null } } });
+    });
+    await page.route("**/rpc/threads/subscribe", async route => {
+      const query = route.request().postDataJSON().json;
+      if (query.groupId !== home || query.cursor >= 5) return route.fallback();
+      await deliver;
+      const events = [
+        { messageId: "another-card", type: "thread.message.created", block: card("another-browser-role", "another-browser") },
+        { messageId: "new-card", type: "thread.message.created", block: { kind: "role_link", groupId: newGroupId, title } },
+        { messageId: "new-card", type: "thread.message.updated", block: card(newGroupId, sent!.clientNonce) },
+      ];
+      const data = events.map(({ messageId, type, block }, i) => {
+          const event = { id: `receipt-${i}`, spaceId: "fixture", threadId, seq: i + 3,
+            role: "bot", type, createdAt: checkedAt,
+            payload: { messageId, role: "bot", blocks: [block] } };
+          return `event: message\ndata: ${JSON.stringify({ json: event })}\n\n`;
+        }).join("");
+      await route.fulfill({ contentType: "text/event-stream", body: data + "event: done\ndata: {}\n\n" }).catch(() => {});
+    });
+    await page.goto(`/app/g/${appGroupId}?view=contacts`);
+    let chat: Locator;
+    if (entry === "sidebar" || entry === "new-role form") {
+      await page.getByRole("button", { name: "Open navigation", exact: true }).first().click();
+      const kruitLink = page.getByRole("link", { name: "Kruit", exact: true });
+      await expect(kruitLink).toHaveAttribute("href", `/app/g/${home}?view=conversation`);
+      if (entry === "new-role form") {
+        await page.getByRole("button", { name: "New role", exact: true }).first().click();
+        await page.getByRole("textbox", { name: "Job description" }).fill("Open a new synthetic role.");
+        await page.getByRole("button", { name: "Continue", exact: true }).click();
+      } else await kruitLink.click();
+      chat = page.locator("main");
+    } else {
+      await page.getByRole("button", { name: "Kruit", exact: true }).last().click();
+      chat = page.locator("[data-stacked-conversation-panel]");
+    }
+    await expect(chat.getByText(title, { exact: true }).first()).toBeVisible();
+    if (entry !== "new-role form") {
+      const input = entry === "sidebar"
+        ? chat.getByRole("combobox", { name: "Message Kruit", exact: true })
+        : chat.getByRole("textbox", { name: "Message", exact: true });
+      await input.fill("Open a new synthetic role.");
+      await chat.getByRole("button", { name: "Send", exact: true }).click();
+    }
+    await expect.poll(() => sent?.groupId).toBe(home);
+    if (entry === "leave") {
+      await chat.getByRole("button", { name: "Back", exact: true }).click();
+      await expect(chat).toHaveCount(0);
+    }
+    deliveredRole.current = { id: newGroupId, name: title };
+    release();
+    if (entry === "leave") {
+      await page.getByRole("button", { name: "Kruit", exact: true }).last().click();
+      await expect(page.locator(`[data-stacked-conversation-panel] a[href="/app/g/${newGroupId}"]`)).toBeVisible();
+      await expect(page).toHaveURL(/view=contacts$/);
+    } else {
+      await expect(page).toHaveURL(new RegExp(`/app/g/${newGroupId}\\?view=conversation$`));
+      await expect(page.locator("[data-stacked-conversation-panel]")).toHaveCount(0);
+      await expect(page.getByRole("combobox", { name: "Message " + title })).toBeVisible();
+    }
   });
 }

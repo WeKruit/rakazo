@@ -477,6 +477,7 @@ export async function mockRecruitingApp(
     unboundChat?: boolean;
     searchProgress?: RecruitingRequestProgress;
     kruitHandoff?: boolean;
+    deliveredRole?: { current?: { id: string; name: string } };
     liveSearch?: {
       streamOrigin: string;
       rows: RecruitingCandidate[];
@@ -485,8 +486,12 @@ export async function mockRecruitingApp(
     };
   } = {},
 ) {
+  const recruiterBots = options.deliveredRole
+    ? [...bootstrap.bots, { ...bot, id: "fixture-sourcer", name: "Sourcer", threadId: "sourcer-thread" }]
+    : bootstrap.bots;
   const roleGroups = bootstrap.groups.map((item) => ({
     ...item,
+    ...(options.deliveredRole && { members: recruiterBots.map(b => ({ botId: b.id, name: b.name, color: b.color, status: b.status })) }),
     ...(options.workingRole && { working: true }),
     ...(options.roleNeedsInput && { needsInput: true }),
     ...(options.searchProgress && { progress: options.searchProgress, searching: true }),
@@ -717,15 +722,19 @@ export async function mockRecruitingApp(
     const role = other ? otherRole : firstRole;
     const revision = other ? otherRevision : firstRevision;
     const progress = live ? (other ? live.otherProgress : live.progress) : options.searchProgress;
+    const delivered = options.deliveredRole?.current;
+    const newRole = delivered && { ...group, id: delivered.id, name: delivered.name,
+      roleId: "new-role-id", threadId: "new-role-thread" };
     const groups = live
       ? [
           { ...group, progress: live.progress, searching: !!live.progress.sourceProgress },
           { ...otherGroup, progress: live.otherProgress },
         ]
-      : baseGroups;
+      : newRole ? [newRole, ...baseGroups] : baseGroups;
     const spaces = bootstrap.spaces.map((space) => ({ ...space, groups }));
-    const requestedSnapshot =
-      options.sequenceDraft && (input.botId === bot.id || input.threadId === bot.threadId)
+    const requestedSnapshot = newRole && input.groupId === newRole.id
+      ? { ...snapshot, groupId: newRole.id, threadId: newRole.threadId, groupName: newRole.name }
+      : options.sequenceDraft && (input.botId === bot.id || input.threadId === bot.threadId)
         ? {
             threadId: bot.threadId!,
             botId: bot.id,
@@ -926,13 +935,13 @@ export async function mockRecruitingApp(
         };
       } else value = { roles, items, nextCursor: null };
     } else if (method === "bootstrap")
-      value = { ...bootstrap, groups, spaces, thread: other ? requestedSnapshot : initialSnapshot };
+      value = { ...bootstrap, bots: recruiterBots, groups, spaces, thread: other ? requestedSnapshot : initialSnapshot };
     else if (method === "me") value = bootstrap.me;
     else if (method === "links/companySite") value = { host: null };
     else if (method === "links/companySites")
       value = { sites: (input.names as string[]).map(() => ({ host: null })) };
     else if (method === "bots/page")
-      value = { items: input.archived ? [] : bootstrap.bots, nextOffset: null };
+      value = { items: input.archived ? [] : recruiterBots, nextOffset: null };
     else if (method === "groups/page")
       value = { items: input.archived ? [] : groups, nextOffset: null };
     else if (method === "spaces/list")
@@ -940,7 +949,7 @@ export async function mockRecruitingApp(
         spaces,
         current: {
           id: "fixture-space",
-          bots: bootstrap.bots,
+          bots: recruiterBots,
           groups,
           botSections: [],
         },
