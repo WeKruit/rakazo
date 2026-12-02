@@ -3,6 +3,58 @@ import { after, test } from "node:test";
 import { closeBrowser, openUi } from "./simulated-ui.mjs";
 
 after(closeBrowser);
+test("a selected candidate document is readable only at its registered public link", async () => {
+  const document = {
+    url: "https://resume.example.test/selected-person.txt",
+    text: "Selected candidate CV\nRecovered a production service after a failed upgrade.",
+  };
+  const ui = await openUi({ origin: "http://127.0.0.1", cookie: "fixture=local", candidateMaterials: [document] });
+  try {
+    await ui.page.context().route("http://127.0.0.1/app/source", route => route.fulfill({
+      contentType: "text/html; charset=utf-8",
+      body: `<main>The candidate provided these links in their original email.
+        <a href="${document.url}" target="_blank">Submitted résumé</a>
+        <a href="https://resume.example.test/withdrawn.html" target="_blank">Other link</a></main>`,
+    }));
+    await ui.open("/app/source");
+    assert.doesNotMatch((await ui.view()).text, /failed upgrade/);
+    assert.equal(await ui.click("Submitted résumé"), true);
+    const read = await ui.view();
+    assert.equal(read.openedLink.status, "read");
+    assert.match(read.text, /Recovered a production service/);
+    assert.match(read.openedLink.sha256, /^[a-f0-9]{64}$/);
+    assert.equal(read.openedLink.destination, document.url);
+    assert.equal(await ui.click("Other link"), true);
+    const missing = await ui.view();
+    assert.equal(missing.openedLink.status, "unavailable");
+    assert.doesNotMatch(missing.text, /failed upgrade/);
+    assert.equal(missing.openedLink.sha256, undefined);
+  } finally { await ui.close(); }
+});
+
+test("a selected long calendar event exposes its rendered attendee response, distinct from the status filter", async () => {
+  const ui = await openUi({ origin: "http://localhost", cookie: "fixture=local" });
+  const event = "Technical conversation · Thursday, December 10, 2026, 2:00 PM – Thursday, December 10, 2026, 2:30 PM";
+  try {
+    await ui.page.setContent(`<main><p>${"Calendar hours ".repeat(100)}</p>
+      <button>Event status</button>
+      <button data-event-id="selected" aria-label="${event}" onclick="document.querySelector('aside').hidden=false">Technical conversation</button>
+      <aside hidden aria-label="Event details"><h4>Technical conversation</h4><dl>
+        <dt>Attendees</dt><dd>candidate@example.test · Tentatively accepted</dd></dl></aside></main>`);
+    const calendar = await ui.view();
+    assert.ok(calendar.buttons.includes(event));
+    await ui.click("Event status");
+    const filter = await ui.view();
+    assert.doesNotMatch(filter.text, /Tentatively accepted/);
+    assert.equal(filter.openedEvent, undefined);
+    assert.ok(await ui.click(event));
+    const detail = await ui.view(120);
+    assert.match(detail.text, /candidate@example.test · Tentatively accepted/);
+    assert.equal(detail.openedEvent.id, "selected");
+    assert.equal(detail.openedEvent.attendees, "candidate@example.test · Tentatively accepted");
+  } finally { await ui.close(); }
+});
+
 test("the recruiter reads the editable draft and acts only on the chosen message", async () => {
   const ui = await openUi({ origin: "http://localhost", cookie: "fixture=local" });
   try {

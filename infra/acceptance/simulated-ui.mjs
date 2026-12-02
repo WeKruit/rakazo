@@ -5,6 +5,7 @@ import { fillRecruiterForm } from "./recruiter-form.mjs";
 // pages such as Sequence, Inbox and Contacts and reads what they show, and every step leaves a
 // screenshot. A missing action remains visible to the recruiter and reviewer.
 import fs from "node:fs";
+import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { edgeDetail, recruiterFile, sleep } from "./real-user-session.mjs";
@@ -52,7 +53,7 @@ export const STANDING_BUTTON = /(Send when I say send|always|一律|总是|以�
 
 // `cookie` is the API client's session for the same account: the browser reuses it instead of
 // signing in again (sign-ins are rate limited across every test on the environment).
-export async function openUi({ origin, email, password, cookie, chinese, out, mobile = false }) {
+export async function openUi({ origin, email, password, cookie, chinese, out, mobile = false, candidateMaterials = [] }) {
   const testkit = createRequire(new URL("../../packages/testkit/package.json", import.meta.url));
   const loopbackMail = process.env.RAKAZO_SIM_LOOPBACK_MAIL_ONLY === "1";
   if (loopbackMail) loopbackMailOrigin(origin);
@@ -73,6 +74,24 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
     await context.route("**/*", route => loopbackBrowserRequest(route.request().url(), origin)
       ? route.continue() : route.abort("blockedbyclient"));
   }
+  // This isolated public host serves only documents supplied by candidates in this play.
+  // An unregistered path has no material. No requests to the host leave Chromium.
+  const materialOrigin = "https://resume.example.test";
+  const documents = new Map(candidateMaterials.map(({ url, text }) => {
+    if (new URL(url).origin !== materialOrigin || typeof text !== "string" || !text.trim())
+      throw Error("Candidate public document requires its isolated URL and content");
+    return [url, text];
+  }));
+  await context.route(url => url.origin === materialOrigin, route => {
+    const request = route.request();
+    const body = request.method() === "GET" && documents.get(request.url());
+    return route.fulfill({
+      status: body ? 200 : 404,
+      contentType: "text/plain; charset=utf-8",
+      headers: { "content-security-policy": "default-src 'none'", "cache-control": "no-store" },
+      body: body || "",
+    });
+  });
   if (cookie)
     await context.addCookies(
       cookie.split("; ").map((pair) => {
@@ -138,6 +157,7 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
   let loadMs = null;
   let openedLink = null;
   let openedDisclosure = null;
+  let openedEventId = null;
   let openedSelect = null;
   // The slowest server calls of the last page open, so a slow page shows where its time went.
   let calls = null;
@@ -168,6 +188,7 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
   const open = async (url) => {
     openedLink = null;
     openedDisclosure = null;
+    openedEventId = null;
     openedSelect = null;
     const at = Date.now();
     const seen = [];
@@ -215,8 +236,10 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
         .locator(panel ? "button:visible, a:visible, summary:visible" : "main button:visible, main a:visible, section button:visible, main summary:visible, section summary:visible")
         .evaluateAll((nodes) =>
           nodes
-            .map((node) => (node.getAttribute("aria-label") || node.innerText || "").trim())
-            .filter((name) => name && name.length <= 80),
+            .flatMap(node => {
+              const name = (node.getAttribute("aria-label") || node.innerText || "").trim().replace(/\s+/g, " ");
+              return name && (name.length <= 80 || node.matches("[data-event-id], [data-saved-event-id]")) ? [name] : [];
+            }),
         )
         .catch(() => [])
     ).filter((name, index, all) => all.indexOf(name) === index);
@@ -308,23 +331,43 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
         .or(scope.locator("summary:visible").and(scope.getByText(name, { exact: true })))
         .first();
       if (!(await target.isVisible().catch(() => false))) return false;
+      const href = await target.getAttribute("href");
+      const eventId = await target.getAttribute("data-event-id") ?? await target.getAttribute("data-saved-event-id");
+      const destination = href ? new URL(href, page.url()) : null;
+      const isMaterial = destination?.origin === materialOrigin;
+      const materialResponse = isMaterial && context.waitForEvent("response", {
+        predicate: response => response.url() === destination.href && response.request().isNavigationRequest(),
+        timeout: 10_000,
+      }).catch(() => null);
       const newTab = (await target.getAttribute("target")) === "_blank"
         ? page.waitForEvent("popup", { timeout: 10_000 }).catch(() => null)
         : null;
       // A control that is covered or never becomes clickable is the page's problem, not a crash.
       if (!(await press(target))) return false;
+      openedEventId = eventId;
       openedLink = null;
       openedDisclosure = (await target.evaluate(el => el.tagName === "SUMMARY").catch(() => false))
         ? target.locator("xpath=..") : null;
       const tab = newTab && await newTab;
       if (tab) {
-        const href = await target.getAttribute("href");
-        if (href) {
-          const destination = new URL(href, page.url());
+        if (destination) {
           openedLink = { label: name, destination: destination.origin + destination.pathname };
         }
-        const destination = new URL(tab.url());
-        if (destination.origin === new URL(origin).origin && destination.pathname.startsWith("/app/")) {
+        const actual = new URL(tab.url());
+        if (isMaterial) {
+          openedLink.status = "unavailable";
+          const response = await materialResponse;
+          if (response?.ok() && actual.href === destination.href && documents.has(destination.href)) {
+            await tab.waitForLoadState("domcontentloaded");
+            const text = await tab.locator("body").innerText();
+            const bytes = await response.body();
+            if (text.trim() && bytes.toString("utf8") === text) {
+              Object.assign(openedLink, { status: "read", text, byteLength: bytes.length,
+                sha256: createHash("sha256").update(bytes).digest("hex") });
+            }
+          }
+          await tab.close();
+        } else if (actual.origin === new URL(origin).origin && actual.pathname.startsWith("/app/")) {
           page = tab;
           await page.bringToFront();
         } else await tab.close();
@@ -468,8 +511,21 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
       const disclosure = openedDisclosure && await openedDisclosure.isVisible() &&
         await openedDisclosure.getAttribute("open") !== null
         ? await openedDisclosure.innerText() : "";
-      const visibleText = disclosure && !text.slice(0, limit).includes(disclosure)
-        ? disclosure + "\n\n" + text : text;
+      const detail = (panel ?? page).getByRole("complementary", {
+        name: chinese ? inChinese("Event details") : "Event details", exact: true,
+      });
+      const eventDetails = await detail.isVisible().catch(() => false) ? await detail.innerText() : "";
+      let openedEvent;
+      if (openedEventId && eventDetails) {
+        const term = detail.getByText(chinese ? inChinese("Attendees") : "Attendees", { exact: true }).and(detail.locator("dt"));
+        const attendees = term.locator("xpath=following-sibling::dd[1]");
+        openedEvent = { id: openedEventId, text: eventDetails,
+          attendees: await attendees.isVisible().catch(() => false) ? await attendees.innerText() : null };
+      }
+      const document = openedLink?.status === "read" ? `${openedLink.destination}\n${openedLink.text}`
+        : openedLink?.status === "unavailable" ? `Document unavailable: ${openedLink.destination}` : "";
+      const visibleText = [document, eventDetails, disclosure].filter(part =>
+        part && !text.slice(0, limit).includes(part)).concat(text).join("\n\n");
       const seen = {
         url: page.url().replace(origin, ""),
         text: visibleText.length > limit ? `${visibleText.slice(0, limit)}\n…` : visibleText,
@@ -481,6 +537,7 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
         } : {}),
         chatComposerVisible: await (panel ?? page).getByTestId("composer-bar").last().isVisible(),
         ...(openedLink ? { openedLink } : {}),
+        ...(openedEvent ? { openedEvent } : {}),
         ...(loadMs === null ? {} : { loadSeconds: Math.round(loadMs / 100) / 10 }),
         ...(calls?.length ? { calls } : {}),
       };

@@ -203,6 +203,7 @@ const PAID = args.includes("--paid");
 const UI = args.includes("--ui");
 const privateMailObservation = args.includes("--observe-mail");
 const ORIGIN = (process.env.RAKAZO_ORIGIN ?? BASE).replace(/\/$/, "");
+const historyRunId = crypto.randomUUID();
 const OUT = option("--out", `simulated-${new Date().toISOString().replace(/[:.]/g, "-")}`);
 fs.mkdirSync(OUT, { recursive: true });
 const started = Date.now();
@@ -214,7 +215,12 @@ const log = (text) =>
 // --- The two models ---------------------------------------------------------------------------
 const usage = { calls: 0, usd: 0 };
 function model(system, prompt, name, actorCommand) {
-  if (privateMailObservation && system !== recruiterActionRules && !Object.values(candidateRules).includes(system))
+  if (option("--journeys")) {
+  const unavailable = JOURNEYS.filter(journey => named.includes(journey.name) && missing(journey).length);
+  if (unavailable.length)
+    throw new InfraError(unavailable.map(journey => `${journey.name} requires ${missing(journey).join(", ")}`).join("; "));
+}
+if (privateMailObservation && system !== recruiterActionRules && !Object.values(candidateRules).includes(system))
     throw new Error("This observation accepts only the two isolated participants");
 
   const custom = actorCommand ?? process.env.RAKAZO_SIM_MODEL_COMMAND;
@@ -887,6 +893,7 @@ async function play(journey, label, owner, mailbox, out) {
   const screenLocale = journey.chinese ? "zh-CN" : "en";
   const browser = UI || journey.mechanisms?.includes("pages");
   const openRecruiterWindow = () => openUi({
+    candidateMaterials: candidates.flatMap(person => person.materialDocument ? [person.materialDocument] : []),
         origin: ORIGIN,
         email: credentials[0],
         password: credentials[1],
@@ -1750,6 +1757,7 @@ async function runOne(journey, sample, owner, mailbox) {
     request.outcome = verdict?.turns?.find((turn) => turn.turn === request.turn)?.requestOutcome ?? "unobserved";
   const row = {
     suite: "simulated",
+    historyRunId,
     scenario: journey.name,
     ...(journey.candidates ? {
       candidateMode: journey.candidateMode ?? "autonomous",
