@@ -156,7 +156,8 @@ it("waits for the verified workspace and aborts its unfinished reads when leavin
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   list.mockClear().mockImplementation(() => new Promise(() => {}));
   facets.mockClear().mockImplementationOnce(() => new Promise(() => {}));
-  const root = createRoot(document.createElement("div"));
+  const view = document.createElement("div");
+  const root = createRoot(view);
   const render = (spaceId?: string) => act(async () => root.render(
     <MemoryRouter>
       <AllContacts accountKey={JSON.stringify(["user", spaceId])} spaceId={spaceId} groups={[]} refreshSignal={0} />
@@ -169,6 +170,9 @@ it("waits for the verified workspace and aborts its unfinished reads when leavin
     await render("first");
     const options = { context: { spaceId: "first" }, signal: expect.any(AbortSignal) };
     expect(list).toHaveBeenCalledExactlyOnceWith({ filters: {}, limit: 50 }, options);
+    expect(facets).not.toHaveBeenCalled();
+    const filter = [...view.querySelectorAll("button")].find((button) => button.textContent === "Filter")!;
+    await act(async () => filter.click());
     expect(facets).toHaveBeenCalledExactlyOnceWith({}, options);
     const firstListSignal = list.mock.calls[0]![1].signal;
     const firstFacetSignal = facets.mock.calls[0]![1].signal;
@@ -176,7 +180,7 @@ it("waits for the verified workspace and aborts its unfinished reads when leavin
     expect(firstListSignal.aborted).toBe(true);
     expect(firstFacetSignal.aborted).toBe(true);
     expect(list).toHaveBeenCalledTimes(2);
-    expect(facets).toHaveBeenCalledTimes(2);
+    expect(facets).toHaveBeenCalledTimes(1);
   } finally {
     await act(async () => root.unmount());
     vi.unstubAllGlobals();

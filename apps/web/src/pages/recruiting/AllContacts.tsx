@@ -79,6 +79,7 @@ export function AllContacts({
   const [query, setQuery] = useState(urlQuery);
   const [debouncedQuery, setDebouncedQuery] = useState(urlQuery.trim());
   useEffect(() => setQuery(urlQuery), [urlQuery]);
+  const [filterMenuAccount, setFilterMenuAccount] = useState<string>();
   const [filters, setFilters] = useState<RecruitingContactFilters>({});
   const [text, setText] = useState<Partial<Record<TextKey, string>>>({});
   const [days, setDays] = useState<Partial<Record<DateKey, number>>>({});
@@ -149,12 +150,14 @@ export function AllContacts({
       ),
     { cache, key: `contacts:${JSON.stringify([accountKey, filterKey, offset])}` },
   );
-  const { data: facets } = useKeyedRead(
-    spaceId ? JSON.stringify([accountKey, refreshSignal, reload]) : null,
+  const needsFacets = filterMenuAccount === accountKey || selected.size > 0;
+  const facetRead = useKeyedRead(
+    spaceId && needsFacets ? JSON.stringify([accountKey, refreshSignal, reload]) : null,
     (signal) => rpc.recruiting.contacts.facets({}, { signal, context: { spaceId } }),
     { cache, key: `contact-facets:${accountKey}` },
   );
 
+  const facets = facetRead.data;
   const rows = data?.items ?? [];
   const allOnPage = rows.length > 0 && rows.every((row) => selected.has(row.personKey));
   function profileTarget(index: number): RecruitingDetailTarget | undefined {
@@ -458,12 +461,20 @@ export function AllContacts({
         >
           <RefreshCw size={15} aria-hidden />
         </Button>
-        <DropdownMenu>
+        <DropdownMenu onOpenChange={(open) => { if (open) setFilterMenuAccount(accountKey); }}>
           <DropdownMenuTrigger render={<Button variant="outline" />}>
             <ListFilter size={15} aria-hidden />
             <Trans>Filter</Trans>
           </DropdownMenuTrigger>
           <DropdownMenuContent className="min-w-56">
+            {facetRead.loading && !facets ? (
+              <DropdownMenuItem disabled><Trans>Loading…</Trans></DropdownMenuItem>
+            ) : null}
+            {facetRead.failed ? (
+              <DropdownMenuItem onClick={() => setReload((value) => value + 1)}>
+                <Trans>Retry</Trans>
+              </DropdownMenuItem>
+            ) : null}
             <DropdownMenuSub>
               <DropdownMenuSubTrigger>
                 <Trans>Status</Trans>
