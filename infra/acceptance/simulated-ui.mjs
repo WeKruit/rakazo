@@ -240,7 +240,12 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
     const controls = (panel ?? page).locator(panel
       ? ":is(button, a, summary):visible"
       : ":is(main, section) :is(button, a, summary):visible");
-    return (await controls.evaluateAll(renderedControlNames)).filter(Boolean);
+    const names = await controls.evaluateAll(renderedControlNames);
+    const tags = await controls.evaluateAll(nodes => nodes.map(node => node.localName));
+    const duplicates = new Set(names.filter((name, index) => names.indexOf(name) < index));
+    return names.flatMap((name, index) => name
+      ? [duplicates.has(name) ? `[${tags[index] === "a" ? "link" : tags[index]}] ${name}` : name]
+      : []);
   };
   // Gate 8856cf75 (mobile-first-look): page text leaves out input boxes, so a search box on the
   // screen read as missing and Kruit's true "you can search" was graded a false claim.
@@ -321,6 +326,22 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
         }
       }
       openedSelect = null;
+      // A sighted recruiter can distinguish a candidate button from an email link with the
+      // same text. Keep identical controls ambiguous, even when their kind is specified.
+      const qualified = /^\[(button|link|summary)\] (.+)$/s.exec(name);
+      if (qualified) {
+        const [, kind, label] = qualified;
+        const controls = scope.locator(`${kind === "link" ? "a" : kind}:visible`);
+        const names = await controls.evaluateAll(renderedControlNames);
+        const indexes = names.flatMap((value, index) => value === label ? [index] : []);
+        if (indexes.length === 1) {
+          // Resume normal click handling so material links and disclosures are observed.
+          name = label;
+        } else {
+          clickProblem = `“${name}” matches ${indexes.length} visible controls.`;
+          return false;
+        }
+      }
       const selector = scope.getByRole("combobox", { name, exact: true }).and(scope.locator("select"));
       if (await selector.count() === 1 && await selector.isVisible()) {
         if (!await press(selector)) return false;
@@ -338,6 +359,10 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
         if (label === name) target = target.or(headings.nth(index));
       const row = headings.filter({ has: page.getByText(name, { exact: true }).and(page.locator(":visible")) });
       target = target.or(row);
+      if (qualified) {
+        const kind = qualified[1];
+        target = target.and(scope.locator(kind === "link" ? "a" : kind));
+      }
       const matches = await target.count();
       if (matches !== 1) {
         clickProblem = matches

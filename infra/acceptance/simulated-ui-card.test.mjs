@@ -131,6 +131,20 @@ test("the recruiter can open a unique visible inbox correspondent and distinguis
   } finally { await ui.close(); }
 });
 
+test("a profile button remains selectable beside two email links with the same label", async () => {
+  const ui = await openUi({ origin: "http://localhost", cookie: "fixture=local" });
+  try {
+    await ui.page.setContent(`<main><button onclick="this.dataset.open='yes'">same@example.test</button>
+      <a href="mailto:same@example.test">same@example.test</a>
+      <a href="mailto:same@example.test">same@example.test</a></main>`);
+    assert.ok((await ui.view()).buttons.includes("[button] same@example.test"));
+    assert.equal(await ui.click("same@example.test"), false);
+    assert.equal(await ui.click("[link] same@example.test"), false);
+    assert.equal(await ui.click("[button] same@example.test"), true);
+    assert.equal(await ui.page.locator("button").getAttribute("data-open"), "yes");
+  } finally { await ui.close(); }
+});
+
 test("long original-mail links and native disclosures are selectable using their public labels", async () => {
   const ui = await openUi({origin:"http://localhost",cookie:"fixture=local"});
   try {
