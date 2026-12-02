@@ -57,6 +57,9 @@ export async function* nativeMcpCreationReceipts(
         ${scope.threadId ? Prisma.sql`AND r."threadId" = ${scope.threadId}` : Prisma.empty}
         ${scope.since ? Prisma.sql`AND e."createdAt" >= ${scope.since}` : Prisma.empty}
         ${before ? Prisma.sql`AND (e."createdAt", e."id") < (${before.createdAt}, ${before.id})` : Prisma.empty}
+        ${toolName === "native_find_emails"
+          ? Prisma.sql`AND usage_catalog_route(e.request)->>'toolName' = 'native_find_emails'`
+          : Prisma.empty}
         AND (${routeIs("direct")} OR ${routeIs("catalog")})
       ORDER BY e."createdAt" DESC, e."id" DESC
       LIMIT ${pageSize}`);

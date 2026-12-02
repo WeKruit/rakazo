@@ -104,10 +104,11 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !url)(
         SELECT c.relname AS name, i.indisvalid AS valid FROM pg_index i
         JOIN pg_class c ON c.oid = i.indexrelid
         WHERE c.relname IN ('external_effects_direct_tool_receipts_idx',
-          'external_effects_catalog_tool_receipts_idx') ORDER BY 1`;
+          'external_effects_catalog_tool_receipts_idx','external_effects_native_email_receipts_idx') ORDER BY 1`;
       expect(indexes).toEqual([
         { name: "external_effects_catalog_tool_receipts_idx", valid: true },
         { name: "external_effects_direct_tool_receipts_idx", valid: true },
+        { name: "external_effects_native_email_receipts_idx", valid: true },
       ]);
     } finally {
       await prisma.space.deleteMany({ where: { id: `${id}-space` } });
