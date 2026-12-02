@@ -2,6 +2,18 @@ import { GMAIL_MCP_ENDPOINT } from "@rakazo/core";
 import type { PrismaClient } from "./client.js";
 import { Prisma } from "./generated/prisma/client.js";
 
+/** The per-message receipt returned by a direct Gmail send. A batch summary is not a second delivery. */
+export function gmailDelivery(result: unknown) {
+  const receipt = (result as { structuredContent?: Record<string, unknown> } | null)?.structuredContent;
+  if (receipt?.sent !== true || typeof receipt.messageId !== "string" || !receipt.messageId ||
+      typeof receipt.from !== "string" || typeof receipt.to !== "string" ||
+      typeof receipt.subject !== "string" || typeof receipt.sentAt !== "string") return null;
+  return {
+    messageId: receipt.messageId, threadId: typeof receipt.threadId === "string" ? receipt.threadId : null,
+    from: receipt.from, to: receipt.to, subject: receipt.subject, sentAt: receipt.sentAt,
+  };
+}
+
 type Conversation = { id: string; userId: string; spaceId: string };
 type Selection =
   | { conversation: Conversation }

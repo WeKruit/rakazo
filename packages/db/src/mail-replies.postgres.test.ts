@@ -943,6 +943,63 @@ pg("one persisted editable mail approval (PostgreSQL)", () => {
       (await recruitingSendReceipts(prisma, { userId: "another", spaceId }, filter)).receipts,
     ).toEqual([]);
   });
+  it("reads direct Gmail decisions and individual delivery receipts once from their original approved card", async () => {
+    const f = await fixture(false, identity.botId, randomUUID());
+    const { threadId, userId, spaceId } = identity;
+    const { role } = await prisma.$transaction((tx) =>
+      openRecruitingRoleInTransaction(tx, f.actor, { threadId, title: "Direct send receipt" }),
+    );
+    const mailbox = "owner@example.test";
+    const to = "first-direct@example.test";
+    const second = "unconfirmed-direct@example.test";
+    const email = { to: [to], subject: "Hello", body: "An introduction." };
+    const other = { ...email, to: [second] };
+    const request = { mailbox, emails: [email, other], notSent: [] };
+    const kind = "mcp__gmail__send_message";
+    await prisma.message.update({ where: { id: f.message.id }, data: { blocks: [{
+      kind: "ask", text: "Send these emails?", approvalEffectId: f.effect.id, toolCallId: "direct",
+      status: "pending", actions: [{ id: "allow", label: "Send" }, { id: "deny", label: "Discard" }],
+    }] } });
+    await prisma.externalEffect.update({ where: { id: f.effect.id }, data: {
+      kind, request, result: { gmailSend: true },
+    } });
+    const read = (recipient: string, scope: { spaceId: string; userId: string; threadId?: string } = { userId, spaceId }) =>
+      recruitingSendReceipts(prisma, scope, { roleId: role.id, recipient });
+    expect((await read(to)).receipts).toMatchObject([{
+      kind: "gmail", approved: null, emails: [{ to, status: "pending", provider: null }],
+    }]);
+    expect(await answerRunInput(prisma, { ...f.input, answer: "allow" })).toBeTruthy();
+    const provider = {
+      sent: true, from: mailbox, to, subject: email.subject, threadId: "gmail-thread",
+      messageId: "gmail-message", sentAt: "2026-12-02T00:01:00Z",
+    };
+    await prisma.externalEffect.create({ data: {
+      spaceId, runId: f.run.id, kind, idempotencyKey: randomUUID(), status: "completed", request: email,
+      result: { structuredContent: provider },
+    } });
+    await prisma.externalEffect.update({ where: { id: f.effect.id }, data: {
+      status: "uncertain",
+      result: { emails: [{ to, status: "sent", result: { structuredContent: provider } }, { to: second, status: "unknown" }] },
+    } });
+    for (const scope of [{ spaceId, userId }, { spaceId, userId, threadId }]) {
+      expect((await read(to.toUpperCase(), scope)).receipts).toMatchObject([{
+        kind: "gmail", effectId: f.effect.id, approved: true, emails: [{
+          to, subject: email.subject, body: email.body, status: "sent", provider: { messageId: provider.messageId, sentAt: provider.sentAt },
+        }],
+      }]);
+    }
+    expect((await read(second)).receipts).toMatchObject([{ emails: [{ to: second, status: "unknown", provider: null }] }]);
+    expect((await read("absent@example.test")).receipts).toEqual([]);
+    expect((await read(to, { spaceId, userId, threadId: "another-role" })).receipts).toEqual([]);
+    expect((await read(to, { spaceId, userId: "another" })).receipts).toEqual([]);
+    // A provider result for another recipient cannot verify the card’s intended delivery.
+    await prisma.externalEffect.update({ where: { id: f.effect.id }, data: {
+      result: { emails: [{ to, status: "sent", result: { structuredContent: { ...provider, to: second } } }] },
+    } });
+    expect((await read(to)).receipts).toMatchObject([{ emails: [{ to, status: "unknown", provider: null }] }]);
+    await prisma.externalEffect.update({ where: { id: f.effect.id }, data: { kind: "mcp__calendar__create_event" } });
+    expect((await read(to)).receipts).toEqual([]);
+  });
   it("reads the batch card, its human approval, and the provider outcome for each first-contact recipient", async () => {
     const f = await fixture(false, identity.botId, randomUUID());
     const { threadId, userId, spaceId } = identity;

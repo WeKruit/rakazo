@@ -214,8 +214,22 @@ describePostgres("readRoleActivity (PostgreSQL)", () => {
         effectId: roundEffects[1]!.id,
       },
     });
-    // Sends after the recruiter left: one Gmail email, one campaign to two people; one before.
-    await effect("mcp__gmail__send_message", { request: { to: ["noah@example.test"] } });
+    // Two distinct Gmail messages in one thread, a campaign to two people and one older send.
+    const email = { to: ["noah@example.test"], subject: "Hello", body: "Hello there." };
+    const delivery = { sent: true, from: "owner@example.test", subject: email.subject,
+      to: email.to[0], messageId: "provider-mail-one", threadId: "provider-thread", sentAt: new Date().toISOString() };
+    const result = { structuredContent: delivery };
+    await effect("mcp__gmail__send_message", { request: email, result });
+    // The approved parent and a repeated observation of the same provider message are one email.
+    await effect("mcp__gmail__send_message", { request: email, result });
+    await effect("mcp__gmail__send_message", {
+      request: { mailbox: delivery.from, emails: [email], notSent: [] },
+      result: { emails: [{ to: delivery.to, status: "sent", result }] },
+    });
+    await effect("mcp__gmail__send_message", { request: email, result: {
+      structuredContent: { ...delivery, messageId: "provider-mail-follow-up" },
+    } });
+    await effect("mcp__gmail__send_message", { request: email, result: { structuredContent: { sent: false } } });
     await effect("instantly_activate_campaign", {
       result: { campaignId: "c1", recipients: ["a@example.test", "b@example.test"] },
     });
@@ -256,7 +270,7 @@ describePostgres("readRoleActivity (PostgreSQL)", () => {
       progress: { target: 10, counted: 3, remaining: 7 },
       search: null,
       waitingOnRecruiter: false,
-      since: { at: away.toISOString(), verifiedPresented: 1, emailsSent: 3, repliesReceived: 3 },
+      since: { at: away.toISOString(), verifiedPresented: 1, emailsSent: 4, repliesReceived: 3 },
     });
     expect(all.find((row) => row.roleId === other.roleId)?.since).toMatchObject({
       verifiedPresented: 0,

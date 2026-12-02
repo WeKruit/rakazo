@@ -2,6 +2,7 @@ import type { Actor } from "@rakazo/contracts";
 import type { ConversationWork } from "./background-work.js";
 import { conversationWorkFor } from "./background-work.js";
 import type { PrismaClient } from "./client.js";
+import { gmailDelivery } from "./recruiting-gmail-send-records.js";
 import { campaignSendReceipt } from "./mail-replies.js";
 import { type RecruitingRequestProgress, roleRequestFacts } from "./recruiting-request-progress.js";
 
@@ -36,7 +37,15 @@ export interface RoleActivity {
 }
 
 /** People a completed outside send went to: one per Gmail send, the receipt's list for a campaign. */
-function sentTo(kind: string, request: unknown, result: unknown): number {
+function sentTo(kind: string, request: unknown, result: unknown, messages: Set<string>): number {
+  if (kind.startsWith("mcp__") && kind.endsWith("__send_message")) {
+    const receipt = gmailDelivery(result);
+    if (!receipt) return 0;
+    const id = JSON.stringify([receipt.from.toLowerCase(), receipt.messageId]);
+    if (messages.has(id)) return 0;
+    messages.add(id);
+    return 1;
+  }
   if ((result as { sent?: unknown } | null)?.sent === false) return 0;
   if (kind.endsWith("activate_campaign"))
     return campaignSendReceipt(result)?.recipients.length ?? 0;
@@ -102,10 +111,11 @@ async function sinceFacts(
           AND NOT EXISTS (SELECT 1 FROM resolved r WHERE r.provider_id=m.provider_id)))::int AS count
       FROM resolved`,
   ]);
+  const sentMessages = new Set<string>();
   return {
     at: since.toISOString(),
     verifiedPresented,
-    emailsSent: sends.reduce((sum, send) => sum + sentTo(send.kind, send.request, send.result), 0),
+    emailsSent: sends.reduce((sum, send) => sum + sentTo(send.kind, send.request, send.result, sentMessages), 0),
     repliesReceived: replies!.count,
   };
 }

@@ -21,6 +21,7 @@ import { appendEventInTransaction } from "./events.js";
 import { originalRecruiterMessageId } from "./messages.js";
 import { recruitingGlobalGroupId } from "./recruiting-bootstrap.js";
 import { projectRecruitingInboxInTransaction } from "./recruiting-global-inbox.js";
+import { gmailDelivery } from "./recruiting-gmail-send-records.js";
 import { readGmailOriginals } from "./recruiting-gmail-original.js";
 import { IsolationError } from "./scope.js";
 
@@ -640,6 +641,7 @@ export async function recruitingSendReceipts(
         answeredAt: string;
       }[];
       campaign: boolean;
+      gmailBatch: boolean;
       status: string;
       request: Prisma.JsonValue;
       result: Prisma.JsonValue | null;
@@ -668,7 +670,7 @@ export async function recruitingSendReceipts(
              WHERE lane."spaceId"=${spaceId} AND lane."userId"=${userId} AND lane."threadId"=t.id
                AND lane."botId"=m."botId" AND i."operationId"=m."runId" AND i.kind='message'
                AND i."deliveredAt" IS NOT NULL), '[]'::jsonb) AS "questionsWhilePending",
-           e.kind ~ '(^|_)activate_campaign$' AS campaign,
+           e.kind ~ '(^|_)activate_campaign$' AS campaign, direct.gmail AS "gmailBatch",
            e.status, e.request, e.result, e."updatedAt",
            CASE press.payload->>'answer' WHEN 'allow' THEN true WHEN 'always' THEN true
              WHEN 'deny' THEN false END AS decision, press."createdAt" AS "decisionAt",
@@ -679,6 +681,8 @@ export async function recruitingSendReceipts(
     JOIN messages m ON m."threadId"=t.id AND m.role='bot'
     CROSS JOIN LATERAL jsonb_array_elements(m.blocks) b
     JOIN external_effects e ON e.id=b->>'approvalEffectId'
+    CROSS JOIN LATERAL (SELECT e.kind ~ '^mcp__.+__send_message$'
+      AND jsonb_typeof(e.request->'emails')='array' AND jsonb_typeof(e.request->'notSent')='array' AS gmail) direct
     JOIN runs run ON run.id=e."runId" AND run."threadId"=t.id AND run."userId"=${userId}
     JOIN runs original ON original.id=m."runId" AND original."threadId"=t.id
     LEFT JOIN messages source ON source.id=original."sourceMessageId" AND source."threadId"=t.id
@@ -695,13 +699,14 @@ export async function recruitingSendReceipts(
     WHERE r."userId"=${userId} AND r."spaceId"=${spaceId} AND t."userId"=${userId}
       AND t."spaceId"=${spaceId} AND e."spaceId"=${spaceId} AND r."archivedAt" IS NULL
       AND (${filter.effectId ?? null}::text IS NULL OR e.id=${filter.effectId ?? null})
-      AND b->>'kind'='ask' AND (b ? 'mailReply' OR e.kind ~ '(^|_)activate_campaign$')
+      AND b->>'kind'='ask' AND (b ? 'mailReply' OR e.kind ~ '(^|_)activate_campaign$' OR direct.gmail)
       AND (${scope.threadId ?? null}::text IS NULL OR t.id=${scope.threadId ?? null})
       AND (${filter.roleId ?? null}::text IS NULL OR r.id=${filter.roleId ?? null}
         OR concat('role-',r.id)=${filter.roleId ?? null})
       AND (${filter.recipient ?? null}::text IS NULL OR EXISTS (
         SELECT 1 FROM jsonb_array_elements(
-          CASE WHEN b ? 'mailReply' THEN b->'mailReply'->'to' ELSE
+          CASE WHEN b ? 'mailReply' THEN b->'mailReply'->'to'
+            WHEN direct.gmail THEN jsonb_path_query_array(e.request, '$.emails[*].to[*]') ELSE
             COALESCE(e.result#>'{instantlyActivationShown,recipients}', '[]'::jsonb)
             || COALESCE(e.request->'recipients', '[]'::jsonb)
             || COALESCE(e.result#>'{structuredContent,result,recipients}', e.result->'recipients', '[]'::jsonb)
@@ -756,6 +761,34 @@ export async function recruitingSendReceipts(
                 }
               : null,
         };
+      }
+      if (row.gmailBatch && !row.draft) {
+        const request = object(row.request);
+        const drafts = Array.isArray(request?.emails) ? request.emails : [];
+        const outcomes = object(row.result)?.emails;
+        const byRecipient = new Map<string, Record<string, unknown>>();
+        for (const value of Array.isArray(outcomes) ? outcomes : []) {
+          const outcome = object(value);
+          if (typeof outcome?.to === "string") byRecipient.set(outcome.to.toLowerCase(), outcome);
+        }
+        const emails = drafts.flatMap((value) => {
+          const draft = object(value);
+          const to = Array.isArray(draft?.to) ? draft.to[0] : null;
+          if (typeof to !== "string" || (filter.recipient && to.toLowerCase() !== filter.recipient.trim().toLowerCase())) return [];
+          const outcome = byRecipient.get(to.toLowerCase());
+          const delivery = outcome?.status === "sent" ? gmailDelivery(outcome.result) : null;
+          const provider = delivery && delivery.to.toLowerCase() === to.toLowerCase() &&
+            delivery.subject === draft?.subject &&
+            (typeof request?.mailbox !== "string" || delivery.from.toLowerCase() === request.mailbox.toLowerCase())
+            ? delivery : null;
+          const status = provider ? "sent"
+            : row.decision === false || row.status === "denied" || row.status === "cancelled" ||
+              outcome?.status === "not_sent" || outcome?.status === "failed" ? "not_sent"
+            : row.status === "intended" || row.status === "approved" ? "pending"
+            : "unknown";
+          return [{ to, subject: draft?.subject, body: draft?.body, replyToThreadId: draft?.replyThreadId ?? null, status, provider }];
+        });
+        return { ...card, kind: "gmail" as const, from: request?.mailbox ?? null, effectStatus: row.status, emails };
       }
       const draft = MailReplySchema.safeParse(row.draft).data;
       if (!draft) return null;
