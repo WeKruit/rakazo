@@ -1093,7 +1093,14 @@ export type RecruitingCandidateQualification = z.infer<
   typeof RecruitingCandidateQualificationSchema
 >;
 
+const CandidateEmailEvidence = {
+  emailSource: z.enum(["live_crm", "saved_crm", "candidate_record", "contact_lookup"]).optional(),
+  /** Independently observed role-record address when another source supplies the primary address. */
+  observedEmail: z.string().optional(),
+};
+
 export const RecruitingCandidateSchema = z.strictObject({
+  ...CandidateEmailEvidence,
   origin: z.literal("recruiter_outreach").optional(),
   email: z.string().nullable().optional(),
   contactLookup: z.union([
@@ -1174,6 +1181,7 @@ export const RecruitingCrmProfileSchema = z.object({
   ),
 });
 export const RecruitingRoleCandidateSchema = z.strictObject({
+  ...CandidateEmailEvidence,
   key: Text,
   name: z.string().nullable(),
   title: z.string().nullable(),

@@ -4105,6 +4105,77 @@ describe("live CRM browser reads", () => {
     };
     return { server, assignment, results, execute, deps, reauthorize, mockPrisma };
   }
+  it("reads account contact history once across the sourced page and the live CRM identity join", async () => {
+    const f = browserFixture();
+    const binding = {
+      mcpServerId: "crm",
+      serverRevision: 3,
+      organizationId: org,
+      crmRoleId: roleId,
+      crmClientId: clientId,
+      clientLabel: "Actual client",
+      roleLabel: "Actual role",
+    };
+    vi.mocked(db.getRecruitingWorkspaceRoleId).mockResolvedValue("role");
+    vi.mocked(db.getRecruitingWorkspaceCrmTarget).mockResolvedValue(binding);
+    vi.mocked(db.listRecruitingCandidates).mockResolvedValue({
+      items: [{ candidateKey: "source", email: "observed@example.test" }],
+      counts: { shortlisted: 0 },
+      total: 1,
+      nextCursor: null,
+      crmTarget: { target: binding },
+    } as never);
+    vi.mocked(db.listRecruitingRoleCandidateIdentities).mockResolvedValue([
+      { key: "source", crmCandidateIds: [candidateId] },
+    ] as never);
+    const listed = f.results.list_crm_candidates as {
+      total: number;
+      rows: Record<string, unknown>[];
+    };
+    listed.rows[0]!.email = "crm@example.test";
+    listed.total = 1;
+    const accountHistory = vi.fn(async () => [
+      {
+        candidateKey: "source",
+        linkedinUrl: null,
+        email: "learned@example.test",
+      },
+    ]);
+    const database = {
+      ...f.mockPrisma,
+      recruitingCandidateOccurrence: { findMany: accountHistory },
+      mcpServer: {
+        ...f.mockPrisma.mcpServer,
+        findMany: (query: { where: { endpoint?: string } }) =>
+          query.where.endpoint === "https://mcp.fullenrich.com/mcp"
+            ? []
+            : f.mockPrisma.mcpServer.findMany(),
+      },
+    } as unknown as PrismaClient;
+    const page = await api.getRecruitingRoleCandidates(
+      { ...f.deps, prisma: database, artifacts: {} as ArtifactStore },
+      actor,
+      target,
+      { threadId: target.threadId },
+    );
+    expect(page.crmStatus).toBe("ok");
+    expect(db.listRecruitingRoleCandidateIdentities).toHaveBeenCalledWith(
+      database,
+      actor,
+      "role",
+      binding,
+      undefined,
+    );
+    expect(page.items).toMatchObject([
+      {
+        key: "sourced:source",
+        email: "crm@example.test",
+        emailSource: "live_crm",
+        observedEmail: "observed@example.test",
+      },
+    ]);
+    expect(accountHistory).toHaveBeenCalledTimes(1);
+  });
   it("reports no optional CRM sources when the product role has no CRM configured", async () => {
     const f = browserFixture();
     vi.mocked(db.getRecruitingWorkspaceCrmTarget).mockResolvedValue(null);

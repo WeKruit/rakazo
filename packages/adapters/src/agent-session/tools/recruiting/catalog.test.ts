@@ -204,6 +204,7 @@ describe("recruitingCatalog", () => {
     });
     const names = (await catalog.load(scope, [])).map((definition) => definition.name).sort();
     expect(names).toEqual([
+      "recruiting_account_spending",
       "recruiting_candidates",
       "recruiting_crm_import",
       "recruiting_crm_target",
@@ -216,6 +217,30 @@ describe("recruitingCatalog", () => {
       "recruiting_scheduling",
       "recruiting_shortlist",
     ]);
+  });
+
+  it("reads the authenticated account's monthly totals only on demand", async () => {
+    const prisma = prismaWith({ name: "Helper", spawnKey: null, disabledBuiltinTools: [] });
+    const readAccountSpend = vi.fn<NonNullable<import("./turn.js").RecruitingToolDeps["readAccountSpend"]>>()
+      .mockResolvedValueOnce({ spentUsd: 0.32, capUsd: 200, reached: false })
+      .mockResolvedValueOnce(null)
+      .mockRejectedValueOnce(Error("ledger unavailable"));
+    const catalog = recruitingCatalog({ prisma, events: {} as never, readAccountSpend });
+    const tool = (await catalog.load(scope, [])).find(
+      (item) => item.name === "recruiting_account_spending",
+    );
+    expect(readAccountSpend).not.toHaveBeenCalled();
+    if (tool?.effect !== "read") throw Error("missing account spending read");
+    const result = await tool.run({}, callWith(ledger()));
+    expect(result).toMatchObject({
+      scope: "account",
+      period: "calendar_month_utc",
+      currency: "USD",
+      monthly: { capUsd: 200, spentUsd: 0.32, remainingUsd: 199.68, resetsAt: expect.any(String) },
+    });
+    expect(readAccountSpend).toHaveBeenCalledWith("user", expect.any(Date));
+    await expect(tool.run({}, callWith(ledger()))).resolves.toMatchObject({ monthly: null });
+    await expect(tool.run({}, callWith(ledger()))).rejects.toThrow("ledger unavailable");
   });
 
   it("leaves out the tools a bot's owner turned off", async () => {

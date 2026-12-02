@@ -7,7 +7,7 @@ import { ROUTINE_PROBE_TIMEOUT_MS, runRoutineProbe } from "../../routine-probe.j
 import { storeToolOutputArtifact } from "../../thread-artifacts.js";
 import { createWebProvider } from "../../web-provider-factory.js";
 import { withWorkNote } from "../../work-estimate.js";
-import type { SessionRunnerTools } from "../session-load.js";
+import type { SessionLoadDeps, SessionRunnerTools } from "../session-load.js";
 import { adapterContextFor } from "./adapter-context.js";
 import { builtinCatalogs, builtinDefinitions } from "./builtin/catalog.js";
 import type { BuiltinServices } from "./builtin/services.js";
@@ -32,7 +32,10 @@ import { boundToolResult } from "./results.js";
 /** A model's context window when its configuration names none (Pi's default for an unknown one). */
 const DEFAULT_CONTEXT_WINDOW = 128_000;
 
-export function createSessionRunner(deps: ExecutorDeps): SessionRunnerTools {
+export function createSessionRunner(
+  deps: ExecutorDeps,
+  readAccountSpend: NonNullable<SessionLoadDeps["readAccountSpend"]>,
+): SessionRunnerTools {
   const effects = createEffectLedger(deps.prisma);
   const confirmation = createSendConfirmation({
     prisma: deps.prisma,
@@ -54,6 +57,7 @@ export function createSessionRunner(deps: ExecutorDeps): SessionRunnerTools {
     secrets: deps.secrets,
   });
   const recruitingDeps = {
+    readAccountSpend,
     prisma: deps.prisma,
     events: deps.events,
     jobs: deps.jobs,

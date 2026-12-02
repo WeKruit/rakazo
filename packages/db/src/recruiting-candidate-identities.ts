@@ -22,7 +22,12 @@ import { IsolationError } from "./scope.js";
 type Tx = Prisma.TransactionClient;
 
 /** Resolve the two profile keys against this role's current stored CRM membership. */
-export async function roleMaterialCandidateIdentities(tx: Tx, actor: Actor, roleId: string) {
+export async function roleMaterialCandidateIdentities(
+  tx: Tx,
+  actor: Actor,
+  roleId: string,
+  expectedTarget?: RecruitingCrmTarget,
+) {
   const role = await requireRecruitingRoleForRead(tx, actor, roleId);
   const matches = new Map<string, string>();
   const crm = new Map<
@@ -54,6 +59,14 @@ export async function roleMaterialCandidateIdentities(tx: Tx, actor: Actor, role
     throw error;
   }
   if (!target) return result;
+  if (
+    expectedTarget &&
+    (target.mcpServerId !== expectedTarget.mcpServerId ||
+      target.serverRevision !== expectedTarget.serverRevision ||
+      target.organizationId !== expectedTarget.organizationId ||
+      target.crmRoleId !== expectedTarget.crmRoleId)
+  )
+    throw new RecruitingConflictError("The role CRM binding changed during this read.");
   const scope = {
     userId: actor.userId,
     spaceId: actor.spaceId,
@@ -171,6 +184,8 @@ export async function readRoleCrmDecisionPeople(
   actor: Actor,
   roleId: string,
   keys: readonly string[],
+  /** A display read includes matched sourced people without requiring a CRM decision row. */
+  displayTarget?: RecruitingCrmTarget,
 ) {
   const selected = keys.filter(
     (key) =>
@@ -188,9 +203,9 @@ export async function readRoleCrmDecisionPeople(
     },
     select: { candidateKey: true },
   });
-  if (!materialized.length && !selected.some(isRoleCrmDecisionKey)) return [];
+  if (!displayTarget && !materialized.length && !selected.some(isRoleCrmDecisionKey)) return [];
   const existing = new Set(materialized.map((row) => row.candidateKey));
-  const { crm, matches } = await roleMaterialCandidateIdentities(tx, actor, roleId);
+  const { crm, matches } = await roleMaterialCandidateIdentities(tx, actor, roleId, displayTarget);
   const contacts = new Map(
     [...crm.entries()].map(([key, person]) => [crmDecisionKey(person.id), key]),
   );
@@ -198,12 +213,15 @@ export async function readRoleCrmDecisionPeople(
     [...matches]
       .filter(([raw]) => {
         const contact = crm.get(raw);
-        return contact && existing.has(crmDecisionKey(contact.id));
+        return contact && (displayTarget || existing.has(crmDecisionKey(contact.id)));
       })
       .map(([raw, source]) => [source, raw]),
   );
   return selected.flatMap((requestedKey) => {
-    const raw = isRoleCrmDecisionKey(requestedKey)
+    const crmKey = displayTarget
+      ? requestedKey.startsWith("crm-contact:")
+      : isRoleCrmDecisionKey(requestedKey);
+    const raw = crmKey
       ? (contacts.get(requestedKey.replace(/^crm:(c[a-z0-9]+)$/, "crm-contact:$1")) ??
         (requestedKey.startsWith("crm:") ? requestedKey : `crm:${requestedKey}`))
       : sources.get(`sourced:${requestedKey}`);

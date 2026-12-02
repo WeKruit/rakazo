@@ -63,6 +63,18 @@ function pagedSources() {
 }
 
 describe("mergeRoleCandidates pages the CRM instead of reading it all", () => {
+  it("displays a live role CRM match over observed and learned addresses", async () => {
+    const { sources } = pagedSources();
+    const saved = await sources.sourced(undefined, 1);
+    Object.assign(saved.items[0]!, {
+      email: "observed@example.test", emailSource: "candidate_record",
+      contactLookup: { address: "learned@example.test", type: "work", status: "DELIVERABLE" },
+    });
+    const result = await mergeRoleCandidates({ threadId: "thread" }, { ...sources, sourced: async () => saved });
+    expect(result.items[0]).toMatchObject({
+      email: "person0@example.test", emailSource: "live_crm", observedEmail: "observed@example.test",
+    });
+  });
   it("does not report the CRM raw row count as a unique-person total for incomplete coverage", async () => {
     const { sources } = pagedSources();
     const saved = await sources.sourced(undefined, 1);

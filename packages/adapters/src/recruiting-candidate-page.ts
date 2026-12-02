@@ -1,0 +1,94 @@
+import type { Actor, RecruitingCandidate } from "@rakazo/contracts";
+import type { PrismaClient, SavedContactLookups } from "@rakazo/db";
+import { listRecruitingCandidates, readRoleCrmDecisionPeople } from "@rakazo/db";
+import { linkedinPersonKey } from "./recruiting-profiles.js";
+import { bestLookedUpEmail, lookedUpContacts } from "./recruiting-research.js";
+
+/** Use the authorized CRM observation when present. Retain a different observed role address. */
+export function primaryCandidateEmail(
+  candidate: Pick<RecruitingCandidate, "email" | "emailSource" | "observedEmail">,
+  learned?: string | null,
+  crm?: { address: string | null; source: "saved_crm" | "live_crm" },
+): Pick<RecruitingCandidate, "email" | "emailSource" | "observedEmail"> {
+  const observed =
+    candidate.observedEmail ??
+    (candidate.emailSource && candidate.emailSource !== "candidate_record"
+      ? null
+      : candidate.email);
+  if (crm?.address)
+    return {
+      email: crm.address,
+      emailSource: crm.source,
+      ...(observed && observed !== crm.address ? { observedEmail: observed } : {}),
+    };
+  if (candidate.email)
+    return {
+      email: candidate.email,
+      emailSource: candidate.emailSource ?? "candidate_record",
+      ...(candidate.observedEmail ? { observedEmail: candidate.observedEmail } : {}),
+    };
+  if (learned) return { email: learned, emailSource: "contact_lookup" };
+  return {};
+}
+
+export type RecruitingCandidatePageOptions = {
+  exactKeys?: readonly string[];
+  /** Directory reads join their own live CRM page; brief reads return no email fields. */
+  contacts?: "brief" | "directory";
+  lookups?: () => Promise<SavedContactLookups>;
+};
+
+export async function readRecruitingCandidatePage(
+  prisma: PrismaClient,
+  actor: Actor,
+  input: Parameters<typeof listRecruitingCandidates>[2],
+  options: RecruitingCandidatePageOptions = {},
+) {
+  const page = options.exactKeys
+    ? await listRecruitingCandidates(prisma, actor, input, options.exactKeys)
+    : await listRecruitingCandidates(prisma, actor, input);
+  const storedTarget = options.contacts === undefined ? page.crmTarget?.target : undefined;
+  const keys = page.items.map((person) => person.candidateKey);
+  const crmKeys = storedTarget ? keys : keys.filter((key) => key.startsWith("crm-contact:"));
+  const people = crmKeys.length
+    ? await prisma.$transaction((tx) =>
+        readRoleCrmDecisionPeople(tx, actor, input.roleId, crmKeys, storedTarget),
+      )
+    : [];
+  const byKey = new Map(people.map((person) => [person.requestedKey, person]));
+  page.items = page.items.filter(
+    (person) => !person.candidateKey.startsWith("crm-contact:") || byKey.has(person.candidateKey),
+  );
+  if (!page.items.length) return page;
+  const lookups =
+    options.contacts === "brief"
+      ? null
+      : await (options.lookups?.() ?? lookedUpContacts(prisma, actor));
+  for (const candidate of page.items) {
+    const crm = byKey.get(candidate.candidateKey);
+    if (crm && candidate.candidateKey.startsWith("crm-contact:")) {
+      candidate.name = crm.displayName;
+      candidate.linkedinUrl = crm.linkedinUrl;
+      candidate.crmCandidateIds = [crm.crmCandidateId];
+    }
+    if (!lookups) continue;
+    const found = bestLookedUpEmail(lookups.emails, candidate.linkedinUrl, candidate.candidateKey);
+    Object.assign(
+      candidate,
+      primaryCandidateEmail(
+        candidate,
+        found?.address,
+        crm ? { address: crm.email, source: "saved_crm" } : undefined,
+      ),
+    );
+    if (found) {
+      candidate.contactLookup = { address: found.address, type: found.type, status: found.status };
+    } else {
+      const searched = [linkedinPersonKey(candidate.linkedinUrl), candidate.candidateKey].some(
+        (key) => key && lookups.searched.has(key),
+      );
+      candidate.contactLookup = searched ? "none_found" : "not_looked_up";
+    }
+  }
+  return page;
+}

@@ -29,7 +29,8 @@ import { readRecruitingCandidateSubset } from "./recruiting-candidate-subset.js"
 import { roleCandidateMailHistory } from "./candidate-mail-arrival.js";
 import { readCandidateRecords } from "./candidate-record.js";
 import { listRecruitingAccountContacts, readRecruitingAccountView } from "./recruiting-account.js";
-import { readRecruitingCandidatePage, getRecruitingCorrespondence } from "./recruiting-reads.js";
+import { getRecruitingCorrespondence } from "./recruiting-reads.js";
+import { readRecruitingCandidatePage } from "./recruiting-candidate-page.js";
 import {
   createRecruitingCandidateReportReader,
 } from "./recruiting-research.js";
@@ -553,10 +554,12 @@ export async function executeRecruitingCandidatesTool(
         succeeded = true;
         return noCurrentRole();
       }
-      const result = await readRecruitingCandidatePage(deps.prisma, trusted.actor, {
-        roleId: listRoleId,
-        ...query,
-      });
+      const result = await readRecruitingCandidatePage(
+        deps.prisma,
+        trusted.actor,
+        { roleId: listRoleId, ...query },
+        brief ? { contacts: "brief" } : {},
+      );
       queryMs = Math.round(performance.now() - queryStarted);
       itemCount = result.items.length;
       // A whole role in one read: 179 people at ten full rows a page took a helper 172 reads
@@ -595,7 +598,7 @@ export async function executeRecruitingCandidatesTool(
             email: item.email,
             linkedinUrl: item.linkedinUrl ?? null,
             sources: ["saved_pool" as const],
-            crmCandidateId: item.crmCandidateIds?.[0] ?? null,
+            crmCandidateId: item.crmCandidateIds?.length === 1 ? item.crmCandidateIds[0]! : null,
             candidateKey: item.candidateKey,
             stage: null, outreachStatus: null,
           }] : [],

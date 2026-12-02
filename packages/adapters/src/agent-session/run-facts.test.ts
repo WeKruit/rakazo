@@ -287,32 +287,74 @@ describe("run facts", () => {
     expect(text).toContain("The recruiter's screen is in Chinese.");
   });
 
-  // R5 (E28): asked about credit, Kruit answers from these facts; after a stop it knows why.
-  it("states the run limit, the account's monthly cap and what is left", async () => {
+  it("keeps model-run and monthly account amounts out of search status; reports an actual stop", async () => {
     const deps = fakeDeps({
       inputs: [person("a")],
-      spend: { owner: false, capUsd: 200, ledgerUsd: 150.5, lookupsUsd: 0 },
+      spend: { owner: false, capUsd: 200, ledgerUsd: 0.32, lookupsUsd: 0 },
       previousStopKind: "cost",
+      roles: [
+        {
+          roleId: "r",
+          title: "Researcher",
+          threadId: "thread",
+          progress: {
+            requestId: "rq",
+            counted: 0,
+            target: 5,
+            remaining: 5,
+            stopped: false,
+            searchBudget: {
+              approvedTotalUsd: null,
+              settledUsd: 0,
+              reservedUsd: 0.025,
+              firstStartedAt: null,
+            },
+          },
+          search: null,
+          waitingOnRecruiter: false,
+        },
+      ],
     });
     const facts = await loadRunFacts(deps, scope, prompt("a"), new AbortController().signal);
-    const text = runFactsText(facts, new Date("2026-11-29T12:00:00Z"));
-    expect(text).toContain("once it has cost $5 or run 120 minutes.");
-    expect(text).toContain(
-      "monthly cap is $200.00: $150.50 spent this month, $49.50 left; it resets on 2026-12-01 (UTC).",
-    );
-    expect(text).toContain("The previous run in this conversation stopped at its spending limit.");
+    const text = runFactsText(facts);
+    expect(text).toContain("confirmed search fees USD 0, reserved USD 0.025");
+    expect(text).toContain("no separate spending ceiling");
+    expect(text).not.toMatch(/\$200|\$0.32|\$199.68|\$5|120 minutes/);
+    expect(text).toContain("previous model run in this conversation stopped at its spending limit");
   });
 
-  it("says an exempt account has no monthly cap and an ordinary end is not a stop", async () => {
+  it("identifies which limit actually paused the request", () => {
+    const role = {
+      roleId: "role",
+      title: "Engineer",
+      threadId: "thread",
+      progress: { requestId: "rq", counted: 1, target: 5, remaining: 4, stopped: false },
+      search: null,
+      waitingOnRecruiter: false,
+    };
+    for (const [limit, explanation] of [
+      ["cost", "previous model run reached its spending limit"],
+      ["time", "previous model run reached its time limit"],
+      ["request_budget", "current search request reached its authorized spending ceiling"],
+    ] as const) {
+      const text = runFactsText({
+        kinds: ["person"],
+        waitingCards: [],
+        unread: [],
+        roles: [{ ...role, progress: { ...role.progress, limit } }],
+      });
+      expect(text).toContain(explanation);
+    }
+  });
+
+  it("identifies an actual monthly spending block when it prevents further paid work", async () => {
     const deps = fakeDeps({
       inputs: [person("a")],
-      spend: { owner: true, capUsd: 200, ledgerUsd: 900, lookupsUsd: 0 },
-      previousStopKind: null,
+      spend: { owner: false, capUsd: 200, ledgerUsd: 201, lookupsUsd: 0 },
     });
     const facts = await loadRunFacts(deps, scope, prompt("a"), new AbortController().signal);
-    expect(facts.spend).toBeNull();
+    expect(runFactsText(facts)).toContain("The monthly account spending cap has been reached");
     expect(facts.previousRunLimit).toBeUndefined();
-    expect(runFactsText(facts)).toContain("This account has no monthly spending cap.");
   });
 
   // R3b (E16, E17): what each role is doing and what changed since the person last wrote, from

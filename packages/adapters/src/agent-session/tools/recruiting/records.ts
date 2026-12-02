@@ -5,6 +5,7 @@ import {
   RecruitingRemindersToolInputSchema,
 } from "@rakazo/contracts";
 import {
+  accountSpend,
   executeNativeRecruitingShortlist,
   executeRecruitingCrmBinding,
   executeRecruitingNotesTool,
@@ -68,6 +69,32 @@ export function recordTools(
 ): ActionToolDefinition[] {
   const actorOf = async (call: ToolCall) => (await loadTurn(deps, call)).actor;
   return [
+    {
+      name: "recruiting_account_spending",
+      ...recruitingToolText("recruiting_account_spending"),
+      family: "recruiting",
+      effect: "read",
+      async run(_args, call) {
+        const now = new Date();
+        const userId = call.scope.userId;
+        const spend = await (deps.readAccountSpend
+          ? deps.readAccountSpend(userId, now)
+          : accountSpend(deps.prisma, userId, now));
+        const resetsAt = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
+        return {
+          scope: "account",
+          period: "calendar_month_utc",
+          currency: "USD",
+          monthly: spend
+            ? {
+                ...spend,
+                remainingUsd: Number(Math.max(0, spend.capUsd - spend.spentUsd).toFixed(4)),
+                resetsAt: resetsAt.toISOString(),
+              }
+            : null,
+        };
+      },
+    },
     internal("recruiting_notes", async (args, call) => {
       const turn = await loadTurn(deps, call);
       const input = RecruitingNotesToolInputSchema.parse(args);

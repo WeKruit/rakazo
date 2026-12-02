@@ -24,6 +24,7 @@ import {
   readCandidateMailDisposition,
   roleMailDispositionProgress,
 } from "./candidate-mail-disposition.js";
+import { readRoleCrmDecisionPeople } from "@rakazo/db";
 import { readCandidateMailMaterials } from "./candidate-mail-materials.js";
 import { resolveRecruitingContact } from "./recruiting-tools.js";
 import { roleAddressBook } from "./outreach-stops.js";
@@ -759,6 +760,14 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
     try {
       const robin = await contact(crmId, "robin", sender);
       const same = await contact(randomUUID(), "someone-else", sender);
+      const crmKey = profileKey("robin");
+      const observed = (binding: typeof target, key = crmKey) =>
+        prisma.$transaction((tx) => readRoleCrmDecisionPeople(tx, actor, roleId, [key], binding));
+      expect(await observed(target)).toMatchObject([
+        { requestedKey: crmKey, email: sender, crmCandidateId: crmId },
+      ]);
+      expect(await observed(target, same.crmCandidateId)).toEqual([]);
+      await expect(observed({ ...target, serverRevision: 2 })).rejects.toThrow(/binding changed/i);
       expect(await read(["crm:" + crmId])).toContainEqual(archived);
       expect(await read([sourceKey, "crm:" + crmId])).toContainEqual(archived);
       expect(await materials([sourceKey, `crm:${same.crmCandidateId}`])).toEqual(unresolved);

@@ -7,7 +7,7 @@ import type {
 import type { MessageBlock } from "@rakazo/contracts";
 import type { ReplyLanguage } from "@rakazo/core";
 import { screenLanguage } from "@rakazo/core";
-import type { PrismaClient } from "@rakazo/db";
+import type { accountSpend, PrismaClient } from "@rakazo/db";
 import { recruiterScreenLanguage } from "../../../recruiter-language.js";
 import type { RunProjectionDeps } from "../../run-projection.js";
 import type { ToolCall } from "../contract.js";
@@ -23,6 +23,7 @@ import type { ToolCall } from "../contract.js";
  */
 export interface RecruitingToolDeps {
   prisma: PrismaClient;
+  readAccountSpend?: (userId: string, now: Date) => ReturnType<typeof accountSpend>;
   artifacts?: ArtifactStore;
   connector?: Pick<ConnectorProvider, "execute" | "resolveCall">;
   events: RunProjectionDeps["events"];

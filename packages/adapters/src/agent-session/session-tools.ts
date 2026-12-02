@@ -166,6 +166,7 @@ export function selectBuiltinToolsForRun(options: {
       (!options.messagingChannelRun ||
         (![
           "memory",
+          "recruiting_account_spending",
           "recruiting_role",
           "recruiting_candidates",
           "recruiting_shortlist",

@@ -3,16 +3,14 @@ import type { AdapterContext, MemoryStore } from "@rakazo/adapter-kit";
 import { type MessageBlock, verifiedRequestCount } from "@rakazo/contracts";
 import type { ReplyLanguage, RunBudgetLimit } from "@rakazo/core";
 import {
-  RUN_COST_LIMIT_USD,
-  RUN_WALL_CLOCK_LIMIT_MS,
   screenLanguage,
   screenNote,
   userConnectionAt,
   waitingApprovalCards,
 } from "@rakazo/core";
-import type { AccountSpend, PrismaClient, RoleActivity } from "@rakazo/db";
+import type { PrismaClient, RoleActivity } from "@rakazo/db";
 import type { readRoleMailEvidence, readRoleRecruiterHistory } from "./role-mail-evidence.js";
-import { accountSpend, accountSpendPeriodStart, waitingCardBlocks } from "@rakazo/db";
+import { accountSpend, waitingCardBlocks } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { formatCurrentTimeInstruction } from "../current-time.js";
 import { accountSendRoute } from "../instantly-senders.js";
@@ -41,11 +39,8 @@ export interface RunFacts {
   waitingCards: string[];
   /** The agent's memory as each run starts with it (`loadAgentMemoryContext`, facts only). */
   memory?: string;
-  /**
-   * A recruiter's spending: the account's monthly cap this month, or null when the account has
-   * none (the deployment owner and operators); undefined when not read.
-   */
-  spend?: AccountSpend | null;
+  /** True when the monthly account cap currently prevents new paid work. */
+  accountSpendingBlocked?: boolean;
   /** The limit the previous finished run in this conversation stopped at. */
   previousRunLimit?: RunBudgetLimit;
   /**
@@ -94,6 +89,14 @@ const KIND_TEXT: Record<RunKind, string> = {
 const minute = (iso: string) => `${iso.slice(0, 16).replace("T", " ")} UTC`;
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
+const SEARCH_PAUSE_REASON: Record<NonNullable<RoleActivity["progress"]["limit"]>, string> = {
+  cost: "the previous model run reached its spending limit",
+  time: "the previous model run reached its time limit",
+  account: "the monthly account spending cap has been reached",
+  request_budget: "the current search request reached its authorized spending ceiling",
+  provider: "the search provider declined the request",
+};
+
 /** One role's line: counts and states read from its records, never a stage (P9). */
 function roleText(role: RoleActivity, asOf: Date): string {
   const budget = role.progress.searchBudget;
@@ -101,12 +104,12 @@ function roleText(role: RoleActivity, asOf: Date): string {
     ...(role.progress.target === null
       ? ["no saved search target"]
       : [
-          `${verifiedRequestCount(role.progress)} / ${role.progress.target} verified in Results for this request${role.progress.stopped ? ", stopped by the recruiter" : role.progress.limit ? `, paused at the ${role.progress.limit} limit` : ""}`,
+          `${verifiedRequestCount(role.progress)} / ${role.progress.target} verified in Results for this request${role.progress.stopped ? ", stopped by the recruiter" : role.progress.limit ? `, paused because ${SEARCH_PAUSE_REASON[role.progress.limit]}` : ""}`,
         ]),
     ...(budget
       ? [
           budget.approvedTotalUsd === null
-            ? "existing account authorization applies"
+            ? "the recruiter set no separate spending ceiling for this request"
             : `recruiter-authorized cumulative maximum USD ${budget.approvedTotalUsd} for this request`,
           `confirmed search fees USD ${budget.settledUsd}, reserved USD ${budget.reservedUsd}`,
           ...(budget.firstStartedAt
@@ -173,16 +176,6 @@ function roleText(role: RoleActivity, asOf: Date): string {
   return lines.join("\n");
 }
 
-function spendText(spend: AccountSpend | null, now: Date): string {
-  const run = `Spending limits: a run starts no more tools once it has cost $${RUN_COST_LIMIT_USD} or run ${RUN_WALL_CLOCK_LIMIT_MS / 60_000} minutes.`;
-  if (!spend) return `${run} This account has no monthly spending cap.`;
-  const resets = accountSpendPeriodStart(
-    new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)),
-  );
-  const left = Math.max(0, spend.capUsd - spend.spentUsd);
-  return `${run} This account's monthly cap is $${spend.capUsd.toFixed(2)}: $${spend.spentUsd.toFixed(2)} spent this month, $${left.toFixed(2)} left; it resets on ${resets.toISOString().slice(0, 10)} (UTC).`;
-}
-
 /** The connect buttons as the recruiter's screen names them (the web app's own labels). */
 function connectionsText(connections: RecruiterConnections, screen: ReplyLanguage | undefined) {
   const zh = screen === "zh";
@@ -226,10 +219,11 @@ export function runFactsText(facts: RunFacts, now = new Date()): string {
       "Approval cards waiting for the person's press:",
       ...facts.waitingCards.map((title) => `- ${title}`),
     );
-  if (facts.spend !== undefined) lines.push(spendText(facts.spend, now));
+  if (facts.accountSpendingBlocked)
+    lines.push("The monthly account spending cap has been reached. New paid work is paused.");
   if (facts.previousRunLimit)
     lines.push(
-      `The previous run in this conversation stopped at its ${facts.previousRunLimit === "cost" ? "spending" : "time"} limit.`,
+      `The previous model run in this conversation stopped at its ${facts.previousRunLimit === "cost" ? "spending" : "time"} limit.`,
     );
   if (facts.connections) lines.push(...connectionsText(facts.connections, facts.screen));
   if (facts.roles !== undefined) {
@@ -493,7 +487,7 @@ export async function loadRunFacts(
     ...(newRoleForm ? { newRoleForm } : {}),
     waitingCards,
     ...(memory ? { memory } : {}),
-    ...(spend !== undefined ? { spend } : {}),
+    ...(spend?.reached ? { accountSpendingBlocked: true } : {}),
     ...(previousRunLimit ? { previousRunLimit } : {}),
     ...(roles !== undefined ? { roles } : {}),
     ...(roleMail ? { roleMail } : {}),

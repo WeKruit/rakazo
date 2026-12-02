@@ -579,7 +579,9 @@ export function bindSessionRunner(deps: {
   const sessionLoadDeps = deps.actor
     ? { ...deps.executor.sessionLoadDeps, ...deps.actor }
     : deps.executor.sessionLoadDeps;
-  const runner = createSessionRunner(sessionLoadDeps);
+  const readAccountSpend = (userId: string, now?: Date) =>
+    accountSpend(deps.executor.sessionLoadDeps.prisma, userId, now);
+  const runner = createSessionRunner(sessionLoadDeps, readAccountSpend);
   const { prisma, secrets, ...load } = sessionLoadDeps;
   const drive = createSessionDriver({
     prisma,
@@ -590,8 +592,7 @@ export function bindSessionRunner(deps: {
       ...load,
       isAccountOperator: (userId) =>
         seesOperatorSpend(deps.executor.sessionLoadDeps.prisma, userId),
-      readAccountSpend: (userId, now) =>
-        accountSpend(deps.executor.sessionLoadDeps.prisma, userId, now),
+      readAccountSpend,
       readAccountName: (userId) =>
         deps.executor.sessionLoadDeps.prisma.user.findUnique({
           where: { id: userId },

@@ -50,6 +50,7 @@ import {
   peopleFromSearch,
   prepareRecruitingProfileRows,
 } from "./recruiting-profiles.js";
+import { primaryCandidateEmail } from "./recruiting-candidate-page.js";
 import { bestLookedUpEmail, lookedUpContactEmails } from "./recruiting-research.js";
 
 const object = (value: unknown): value is Record<string, unknown> =>
@@ -806,6 +807,7 @@ type PoolRow = {
   linkedinUrl: string | null;
   email?: string | null;
   campaignEmail?: string | null;
+  lookupEmail?: string;
   confirmedAddress?: string;
   crmCandidateIds?: string[];
 };
@@ -816,7 +818,7 @@ export function matchRecruitingContacts(nameOrEmail: string, crmRows: CrmRow[], 
   const matches: ResolvedRecruitingContact[] = [];
   const sourceMatches = (row: PoolRow) =>
     email
-      ? [row.email, row.campaignEmail, row.confirmedAddress].some(
+      ? [row.email, row.lookupEmail, row.campaignEmail, row.confirmedAddress].some(
           (address) => fold(address ?? "") === email,
         )
       : personNameMatches(row.name, nameOrEmail);
@@ -1006,12 +1008,16 @@ export async function resolveRecruitingContact(
   const result = matchRecruitingContacts(
     input.nameOrEmail,
     crmRows,
-    pool.map((row) => ({
-      ...row,
-      campaignEmail: leadEmails.get(row.candidateKey),
-      ...(email && viaAddress.has(row.candidateKey) ? { confirmedAddress: email } : {}),
-      email: bestLookedUpEmail(found, row.linkedinUrl, row.candidateKey)?.address,
-    })),
+    pool.map((row) => {
+      const lookupEmail = bestLookedUpEmail(found, row.linkedinUrl, row.candidateKey)?.address;
+      return {
+        ...row,
+        ...primaryCandidateEmail(row, lookupEmail),
+        lookupEmail,
+        campaignEmail: leadEmails.get(row.candidateKey),
+        ...(email && viaAddress.has(row.candidateKey) ? { confirmedAddress: email } : {}),
+      };
+    }),
   );
   if (confirmed.some((row) => row.ambiguous) && result.matches.length) result.status = "ambiguous";
   const resolved = result.status === "resolved" ? result.matches[0] : undefined;

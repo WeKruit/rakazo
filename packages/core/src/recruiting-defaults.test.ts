@@ -136,6 +136,7 @@ describe("recruitingAgentScope", () => {
     const kruit = recruitingAgentScope(key("main"), "recruiting-global-abc");
     // Staging handoff3: "Write an email or template" listed there had Kruit draft in the main chat.
     expect(kruit?.skills).toEqual([]);
+    expect(kruit?.tools).toContain("recruiting_account_spending");
     // Staging-quick memory check, 11-29: a standing preference told here had no tool to be saved.
     expect(kruit?.tools).toEqual(expect.arrayContaining(["delegate_work", "memory", "request_connection"]));
     for (const work of ["recruiting_feedback", "recruiting_role", "shell", "write_file"])
@@ -147,6 +148,7 @@ describe("recruitingAgentScope", () => {
     for (const bot of RECRUITING_DEFAULT_BOTS) {
       const scope = recruitingAgentScope(key(bot.key), "role-group");
       expect(scope).toBe(bot);
+      expect(scope?.tools.includes("recruiting_account_spending")).toBe(bot.key === "main");
       for (const name of scope?.skills ?? []) expect(skills, name).toContain(name);
     }
     expect(recruitingAgentScope(key("scheduling"), "role-group")?.tools).not.toContain(

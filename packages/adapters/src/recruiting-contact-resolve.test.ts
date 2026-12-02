@@ -57,6 +57,7 @@ function fixture(
   rows: ReturnType<typeof crmRow>[],
   pool: {
     name: string;
+    email?: string;
     linkedinUrl: string | null;
     crmCandidateIds?: string[];
     crm?: { target: typeof target };
@@ -145,6 +146,13 @@ function fixture(
 
 describe("resolveRecruitingContact", () => {
   beforeEach(() => vi.clearAllMocks());
+
+  it("retains the sourced address for a named person without a CRM membership or lookup", async () => {
+    const f = fixture([], [{ name: "Sourced Person", email: "observed@example.test", linkedinUrl: null }]);
+    expect(await f.resolve("Sourced Person")).toMatchObject({
+      status: "resolved", matches: [{ email: "observed@example.test" }],
+    });
+  });
 
   it("reads cold CRM UUIDs once and saves only verified members of the current role", async () => {
     const first = crmRow("4", "First", "first@example.test");
