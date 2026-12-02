@@ -3,7 +3,7 @@ import {
   type RecruitingCorrespondence,
   RecruitingCorrespondenceSchema,
 } from "@rakazo/contracts";
-import { GMAIL_MCP_ENDPOINT, INSTANTLY_MCP_ENDPOINT } from "@rakazo/core";
+import { GMAIL_MCP_ENDPOINT, INSTANTLY_MCP_ENDPOINT, recruitingMailSourceRead } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   candidateMailDispatchLock,
@@ -45,6 +45,27 @@ export async function roleCandidateMailHistory(
     }))
   )
     throw Error("The page does not belong to this role and contact");
+  const page = async (nextCursor: string | null) => {
+    const sources = await prisma.mcpServer.findMany({
+      where: {
+        ...scope(actor),
+        enabled: true,
+        id: { in: [...new Set(messages.map((mail) => mail.sourceId))] },
+      },
+      select: { id: true, endpoint: true },
+    });
+    const endpoints = new Map(sources.map((source) => [source.id, source.endpoint]));
+    return {
+      messages: messages.map((mail) => {
+        const sourceRead =
+          mail.providerMessageId && !mail.imported && !mail.crm
+            ? recruitingMailSourceRead(endpoints.get(mail.sourceId) ?? null, mail.providerMessageId)
+            : null;
+        return sourceRead ? { ...mail, sourceRead } : mail;
+      }),
+      nextCursor,
+    };
+  };
   const target = email.toLowerCase();
   for (;;) {
     const rows = await prisma.recruitingInboxMessage.findMany({
@@ -68,9 +89,9 @@ export async function roleCandidateMailHistory(
         )
       )
         messages.push(mail);
-      if (messages.length === 10) return { messages, nextCursor: row.id };
+      if (messages.length === 10) return page(row.id);
     }
-    if (rows.length < 25) return { messages, nextCursor: null };
+    if (rows.length < 25) return page(null);
     position = rows[rows.length - 1]!.id;
   }
 }
@@ -212,6 +233,7 @@ export async function admitCandidateArrival(
               sourceId,
               providerMessageId: mail.providerMessageId,
               providerThreadId: mail.providerThreadId,
+              sourceRead: recruitingMailSourceRead(server.endpoint, mail.providerMessageId!),
               from: mail.sender,
               to: mail.recipients,
               subject: mail.subject,

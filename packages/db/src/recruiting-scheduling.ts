@@ -13,9 +13,11 @@ import {
 } from "@rakazo/contracts";
 import {
   GMAIL_MCP_ENDPOINT,
+  INSTANTLY_MCP_ENDPOINT,
   boundDirectApprovalDetails,
   catalogApprovalDetails,
   parseRecruitingCrmImportReceipt,
+  recruitingMailSourceRead,
 } from "@rakazo/core";
 import { mcpObject, stableJsonValue } from "@rakazo/core/node/approval-effect-key";
 import type { PrismaClient } from "./client.js";
@@ -1061,6 +1063,7 @@ export async function prepareRecruitingSchedulingPlan(
       if (!row.run.sourceMessageId && row.run.trigger !== "recruiting_checkin") continue;
       try {
         const native = call(row.request);
+        if (input.mailSourceId && native.route.resourceId !== input.mailSourceId) continue;
         if (
           ["get_email", "native_instantly_get_email"].includes(native.route.toolName) &&
           native.args.id === input.emailId
@@ -1092,27 +1095,45 @@ export async function prepareRecruitingSchedulingPlan(
     const selected = matches.values().next().value;
     mail = selected?.mail;
     gmail = selected?.gmail ?? null;
-    if (!mail)
-      throw new IsolationError(
-        "No read of the candidate's email with this id is saved in this conversation",
-      );
-  } else if (!input.candidate.email)
+  } else if (!input.candidate.email || input.mailSourceId) {
     throw new IsolationError(
-      "Neither the candidate's emailId nor their address (candidate.email) was given",
+      "Provide the original emailId with its mailSourceId, or candidate.email as supplied by the recruiter when there is no original.",
     );
-  if (!input.emailId && input.candidate.email) {
-    const originals = await prisma.$queryRaw<{ messageId: string; sourceId: string }[]>`
-      SELECT email->>'providerMessageId' AS "messageId", source_id AS "sourceId"
-      FROM recruiting_inbox_messages
-      WHERE role_id=${workspace.role.id} AND user_id=${actor.userId} AND space_id=${actor.spaceId}
-        AND source_kind='observed' AND direction='received' AND organization_id IS NULL
-        AND lower(email->>'sender')=${input.candidate.email.trim().toLowerCase()}
-        AND NULLIF(email->>'providerMessageId','') IS NOT NULL
-      ORDER BY message_at DESC NULLS LAST, id LIMIT 5`;
-    if (originals.length)
+  }
+  if (!mail) {
+    const originals = await prisma.$queryRaw<{
+      sourceId: string;
+      providerMessageId: string;
+      endpoint: string | null;
+    }[]>(Prisma.sql`
+      SELECT i.source_id AS "sourceId", i.email->>'providerMessageId' AS "providerMessageId",
+        CASE WHEN a."allowAllTools"
+          OR (s.endpoint=${GMAIL_MCP_ENDPOINT} AND a."allowedTools" ? 'get_message')
+          OR (s.endpoint=${INSTANTLY_MCP_ENDPOINT} AND a."allowedTools" ?& ARRAY['get_email','list_emails'])
+          THEN s.endpoint END AS endpoint
+      FROM recruiting_inbox_messages i
+      JOIN runs n ON n.id=${input.runId} AND n."threadId"=${input.threadId}
+        AND n."userId"=i.user_id AND n."spaceId"=i.space_id AND n."initialRecruitingRoleRevisionId"=${workspace.role.currentRevisionId}
+      LEFT JOIN mcp_servers s ON s.id=i.source_id AND s."userId"=i.user_id AND s."spaceId"=i.space_id AND s.enabled
+      LEFT JOIN bot_mcp_servers a ON a."serverId"=s.id AND a."botId"=n."botId" AND a."userId"=i.user_id AND a."spaceId"=i.space_id
+      WHERE i.role_id=${workspace.role.id} AND i.user_id=${actor.userId} AND i.space_id=${actor.spaceId}
+        AND i.source_kind='observed' AND i.direction='received' AND i.organization_id IS NULL
+        AND NULLIF(i.email->>'providerMessageId','') IS NOT NULL
+        AND ${input.emailId ? Prisma.sql`i.email->>'providerMessageId'=${input.emailId}` :
+          Prisma.sql`lower(i.email->>'sender')=${input.candidate.email!.trim().toLowerCase()}`}
+        ${input.mailSourceId ? Prisma.sql`AND i.source_id=${input.mailSourceId}` : Prisma.empty}
+      ORDER BY i.message_at DESC NULLS LAST, i.id LIMIT 5`);
+    if (originals.length || input.emailId) {
+      const references = originals.flatMap(({ endpoint, sourceId, providerMessageId }) => {
+        const sourceRead = recruitingMailSourceRead(endpoint, providerMessageId);
+        return sourceRead ? [{ sourceId, providerMessageId, sourceRead }] : [];
+      });
       throw new IsolationError(
-        `This person has incoming correspondence in the selected role. Read the agreed message and prepare with its emailId. Available original references: ${JSON.stringify(originals)}`,
+        references.length
+          ? `Read the agreed incoming message on its assigned mailbox, then prepare with its sourceId as mailSourceId and its providerMessageId as emailId. Available original references: ${JSON.stringify(references)}`
+          : "No authorized read of the candidate's email is available in this conversation.",
       );
+    }
   }
   const received = gmail ?? (mail && successful(mail));
   const body = obj(received?.body);

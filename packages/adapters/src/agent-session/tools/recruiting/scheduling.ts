@@ -114,12 +114,13 @@ export function schedulingTool(deps: RecruitingToolDeps, send?: ConnectorSend): 
               },
               prepare.interviewer.email,
             );
-          return await prepareRecruitingSchedulingPlan(deps.prisma, turn.actor, {
+          const plan = await prepareRecruitingSchedulingPlan(deps.prisma, turn.actor, {
             ...prepare,
             threadId: turn.thread.id,
             runId: turn.run.id,
             calendar: { sourceId: calendar.id, sourceRevision: calendar.revision },
           });
+          return { ...plan, invitationApproval: { operation: "book", planId: plan.id } };
         }
         if (input.operation === "read" && input.planId) return await planOf(turn, input.planId);
         // Bounded: the full plans and reads are many kilobytes each; read one by planId.

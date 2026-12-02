@@ -7,6 +7,7 @@ import {
   claimRecruitingCrmImport,
   IsolationError,
   loadVerifiedRecruitingSchedulingPlan,
+  prepareRecruitingSchedulingPlan,
   resolveRecruitingCrmImport,
 } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
@@ -39,6 +40,7 @@ vi.mock("@rakazo/db", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@rakazo/db")>()),
   fillRecruitingRoleArgs: vi.fn(async (_prisma, _actor, _thread, args) => args),
   loadVerifiedRecruitingSchedulingPlan: vi.fn(),
+  prepareRecruitingSchedulingPlan: vi.fn(),
   bindRecruitingSchedulingOperation: vi.fn(),
   resolveRecruitingCrmImport: vi.fn(),
   admitRecruitingCrmImport: vi.fn(),
@@ -393,6 +395,25 @@ describe("recruiting_scheduling", () => {
     { summary: "Interview" },
     BOUND_REQUEST_MARKER,
   );
+
+  it("returns the native invitation approval for the prepared plan without sending", async () => {
+    vi.mocked(prepareRecruitingSchedulingPlan).mockResolvedValueOnce(plan as never);
+    const prisma = Object.assign(turnPrisma(), {
+      mcpServer: { findFirst: vi.fn(async () => ({ id: "cal", revision: 1 })) },
+    });
+    const send = vi.fn();
+    const scheduling = (await definitionNamed("recruiting_scheduling", prisma, send as never)) as SendToolDefinition;
+    const args = { operation: "prepare", mailSourceId: "gmail", emailId: "original",
+      start: "2026-12-03T14:30:00-06:00", lengthInMinutes: 30,
+      candidate: { name: "Alder", email: "alder@example.test", timeZone: "America/Chicago" },
+      interviewer: { name: "Sam", email: "sam@example.test", timeZone: "UTC" },
+      interviewerIsOrganizer: false };
+    await expect(scheduling.run!(args, callWith(ledger()))).resolves.toMatchObject({
+      invitationApproval: { operation: "book", planId: plan.id },
+    });
+    expect(scheduling.confirms?.({ operation: "book", planId: plan.id })).toBe(true);
+    expect(send).not.toHaveBeenCalled();
+  });
 
   it("asks for a card only to book or confirm, and claims only cards with plan evidence", async () => {
     const scheduling = (await definitionNamed(

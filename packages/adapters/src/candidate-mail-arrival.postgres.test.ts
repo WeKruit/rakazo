@@ -1951,6 +1951,15 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
     expect(wake).toHaveLength(1);
     expect(wake[0]!.payload).toMatchObject({ text: expect.stringContaining(body) });
     expect(wake[0]!.payload).toMatchObject({ text: expect.stringContaining("Resume.pdf") });
+    const originalRead = { provider: "gmail", tool: "get_message", arguments: { messageId: incoming.id } };
+    expect(wake[0]!.payload).toMatchObject({
+      text: expect.stringContaining(JSON.stringify(originalRead)),
+    });
+    const stored = await roleCandidateMailHistory(prisma, actor, platform, candidate);
+    expect(stored.messages.find((mail) => mail.providerMessageId === incoming.id)).toMatchObject({
+      sourceId: gmail,
+      sourceRead: originalRead,
+    });
     for (const key of ["providerThreadId", "providerMessageId"] as const) {
       const item = key === "providerThreadId" ? "new-thread" : incoming.id;
       expect(

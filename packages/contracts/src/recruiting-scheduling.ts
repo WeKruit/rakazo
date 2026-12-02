@@ -112,6 +112,7 @@ export const RecruitingSchedulingPrepareInputSchema = z.strictObject({
   clockChoice: ClockChoice.optional().describe(
     "For a repeated local time only: quote the candidate email being read or the current recruiter's own message that distinguishes the two occurrences. If they did not choose one, ask with the two option labels offered by prepare.",
   ),
+  mailSourceId: Id.optional().describe("The sourceId of the observed incoming message in this role, when preparing with emailId."),
   emailId: Id.max(1600)
     .optional()
     .describe(

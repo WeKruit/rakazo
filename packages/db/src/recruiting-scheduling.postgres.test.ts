@@ -305,12 +305,13 @@ database("scheduling plan persistence (local PostgreSQL)", () => {
       { threadId: thread, messageFormat: "FULL_CONTENT" },
       { id: thread, messages: [row] },
     );
-    const prepare = (emailId: string, candidateEmail = sender, key?: string) =>
+    const prepare = (emailId: string, candidateEmail = sender, key?: string, mailSourceId?: string) =>
       prepareRecruitingSchedulingPlan(prisma, actor, {
         threadId: input.threadId,
         runId,
         calendar: { sourceId: calendarId, sourceRevision: 1 },
         emailId,
+        mailSourceId,
         start: "2026-12-08T10:00:00-05:00",
         candidate: {
           name: "Ada",
@@ -356,6 +357,23 @@ database("scheduling plan persistence (local PostgreSQL)", () => {
         interviewer: input.interviewer,
       }),
     ).rejects.toThrow(providerId);
+    // An unopened Gmail original identifies the exact read and mailbox, including when
+    // the provider ID is already known but the original read is still missing.
+    const openedLater = { ...original, id: gmail.id + ":unopened", providerMessageId: "unopened" };
+    await projectRecruitingInboxMessages(prisma, actor, {
+      roleId: input.roleId,
+      emails: [openedLater],
+      observedAt: new Date(),
+    });
+    await expect(prepare("unopened", sender, undefined, gmail.id)).rejects.toThrow(
+      JSON.stringify({
+        sourceId: gmail.id,
+        providerMessageId: "unopened",
+        sourceRead: { provider: "gmail", tool: "get_message", arguments: { messageId: "unopened" } },
+      }),
+    );
+    await expect(prepare(providerId, sender, undefined, calendarId)).rejects.toThrow("No authorized read");
+    expect((await prepare(providerId, sender, undefined, gmail.id)).originalEmail?.sourceId).toBe(gmail.id);
     await expect(prepare(providerId, "alex@example.test")).rejects.toThrow();
     await expect(prepare(providerId, sender, "email:alex@example.test")).rejects.toThrow();
     expect((await prepare(providerId)).candidate.email).toBe(sender);
