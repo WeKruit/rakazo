@@ -7,6 +7,7 @@ import { checkMailConsent, isIsolatedAddress } from "./loopback-mail.mjs";
 export const gmailHost = "gmailmcp.googleapis.com";
 const gmailSend = "https://www.googleapis.com/auth/gmail.send";
 const gmailRead = "https://www.googleapis.com/auth/gmail.readonly";
+const gmailReadIds = new Map([["get_message", "messageId"], ["get_thread", "threadId"]]);
 const calendarHost = "calendarmcp.googleapis.com";
 const googleAuth = ["accounts.google.com", "oauth2.googleapis.com"];
 // Independent recipients retain the bytes actually accepted by Gmail's REST send endpoint.
@@ -122,22 +123,19 @@ export function isolatedGoogle({ inbox = new Map(), clientReplies = [], gmailRea
       if (req.method === "notifications/initialized") return new Response(null, { status: 202 });
       if (req.method === "tools/list")
         return reply({
-          tools: ["send_message", "get_message", "get_thread", "search_threads"].map((name) => ({
-            name,
-            description:
-              name === "get_thread" ? "Read the messages in a selected Gmail thread." : name,
-            inputSchema:
-              name === "get_thread"
-                ? {
-                    type: "object",
-                    properties: {
-                      threadId: { type: "string" },
-                      messageFormat: { type: "string" },
-                    },
-                    required: ["threadId"],
-                  }
-                : { type: "object", additionalProperties: true },
-          })),
+          tools: ["send_message", "get_message", "get_thread", "search_threads"].map((name) => {
+            const idField = gmailReadIds.get(name);
+            return {
+              name,
+              description: idField ? `Read the selected Gmail ${idField === "messageId" ? "message" : "thread"}.` : name,
+              inputSchema: idField ? {
+                type: "object",
+                properties: { [idField]: { type: "string", minLength: 1 }, messageFormat: { type: "string" } },
+                required: [idField],
+                additionalProperties: false,
+              } : { type: "object", additionalProperties: true },
+            };
+          }),
         });
       if (req.method === "tools/call") {
         if (!grant.scopes.includes(gmailRead)) return new Response(null, { status: 403 });
@@ -169,9 +167,16 @@ export function isolatedGoogle({ inbox = new Map(), clientReplies = [], gmailRea
           return result({ threads: ids.slice(offset,offset+limit).map(id => ({id})),
             ...(offset+limit<ids.length && {nextPageToken:String(offset+limit)}) });
         }
-        if (name === "get_thread" || name === "get_message") {
+        const idField = gmailReadIds.get(name);
+        if (idField) {
+          const id = args?.[idField];
+          if (typeof id !== "string" || !id.length ||
+              (args.messageFormat !== undefined && typeof args.messageFormat !== "string") ||
+              Object.keys(args).some(key => key !== idField && key !== "messageFormat")) {
+            return new Response(`Expected ${idField} and optional messageFormat`, { status: 400 });
+          }
           const thread = name === "get_thread";
-          const matched = all.filter(m => thread ? m.threadId === args.threadId : m.id === args.messageId);
+          const matched = all.filter(m => (thread ? m.threadId : m.id) === id);
           if (!matched.length) return new Response(null,{status:404});
           const fullContent = !["MINIMAL","METADATA_ONLY"].includes(args.messageFormat);
           const messages = matched.map(m => ({ id:m.id, threadId:m.threadId, sender:m.from,

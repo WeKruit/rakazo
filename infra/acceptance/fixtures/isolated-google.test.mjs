@@ -22,7 +22,8 @@ test("the pinned HTTP transport can exchange and refresh Gmail consent and disco
   });
   const inbox = new Map([[sender, []], ["outside@example.org", []]]);
   const origin = "http://127.0.0.1:5180";
-  const google = isolatedGoogle({ inbox, loopbackOrigin: origin, clientReplies: [letter("one"), letter("two"), letter("private", "other@example.test")] });
+  const gmailReads = [];
+  const google = isolatedGoogle({ inbox, gmailReads, loopbackOrigin: origin, clientReplies: [letter("one"), letter("two"), letter("private", "other@example.test")] });
   const redirect = `${origin}/mcp/oauth/callback`;
   const request = (url, body, headers = {}) =>
     google.fetch(new URL(url), {
@@ -80,20 +81,38 @@ test("the pinned HTTP transport can exchange and refresh Gmail consent and disco
       JSON.stringify({ id: 1, method: "tools/list" }),
       { authorization: `Bearer ${token.access_token}` },
     );
-    assert.ok((await tools.json()).result.tools.some((tool) => tool.name === "send_message"));
+    const listed = (await tools.json()).result.tools;
+    assert.ok(listed.some((tool) => tool.name === "send_message"));
     const callMailbox = (name, args) => request(
       `https://${gmailHost}/mcp/v1`,
       JSON.stringify({ id: 2, method: "tools/call", params: { name, arguments: args } }),
       { authorization: `Bearer ${token.access_token}` },
     );
+    for (const [name, field, id] of [
+      ["get_message", "messageId", "two"],
+      ["get_thread", "threadId", "one-thread"],
+    ]) {
+      const schema = listed.find(tool => tool.name === name).inputSchema;
+      assert.deepEqual(schema.required, [field]);
+      assert.equal(schema.properties[field].type, "string");
+      assert.equal(schema.properties.messageFormat.type, "string");
+      assert.equal(schema.additionalProperties, false);
+      const readCount = gmailReads.length;
+      for (const malformed of [{}, { id }, { [field]: id, id }]) {
+        assert.equal((await callMailbox(name, malformed)).status, 400);
+      }
+      assert.equal(gmailReads.length, readCount);
+    }
     const query = { query: `in:inbox from:${sender} after:1700000000`, pageSize: 1 };
     const firstPage = (await (await callMailbox("search_threads", query)).json()).result.structuredContent;
     assert.deepEqual(firstPage, { threads: [{ id: "one-thread" }], nextPageToken: "1" });
     const next = (await (await callMailbox("search_threads", { ...query, pageToken: firstPage.nextPageToken })).json()).result.structuredContent;
     assert.deepEqual(next, { threads: [{ id: "two-thread" }] });
     const original = (await (await callMailbox("get_message", { messageId: "two" })).json()).result.structuredContent;
+    assert.equal(original.id, "two");
     assert.equal(original.plaintextBody, "Thursday at noon");
     assert.equal(original.threadId, "two-thread");
+    assert.deepEqual(gmailReads.at(-1).messageIds, ["two"]);
     const metadata = (await (await callMailbox("get_thread", { threadId: "one-thread", messageFormat: "METADATA_ONLY" })).json()).result.structuredContent;
     assert.deepEqual(metadata.messages.map(m => [m.id, m.plaintextBody]), [["one", undefined]]);
     assert.equal((await callMailbox("get_message", { messageId: "private" })).status, 404);
