@@ -6286,7 +6286,6 @@ it("opens the account Inbox filtered to the open role from primary navigation", 
 });
 
 it("opens preserved Work actions from a role through the actual account task and routine routes", async () => {
-  await import("../components/DeferredPopoverSurface");
   await import("./recruiting/AccountRecruitingView");
   const view = await renderFeedbackShell("group", undefined, {
     isDeploymentOwner: false,
