@@ -1,5 +1,7 @@
 # Lessons
 
+- Measure the signed-in home greeting independently of its analytics drill-down. Loading the drill-down should start when the recruiter opens it.
+
 - Exercise full-message replies and selected-text replies separately. Put decisive text past the old cutoff and check the receiving agent’s input, including tool results replayed from storage.
 
 - Check the receiving agent’s input against the original forwarded message, including the end of the body, source thread and attachment references. A delivery receipt alone only verifies transport.

@@ -70,6 +70,7 @@ const HostComputerPrompt = lazyPanel(() =>
 
 import { ServerRetryStatus } from "../components/ServerRetryStatus";
 import { ResizableSidePanel } from "./ResizableSidePanel";
+import { RecruitingAnalyticsPanel as RecruitingAnalytics } from "./recruiting/RecruitingAnalyticsPanel";
 import { writeShortlistWeekFilter } from "./recruiting/dashboard-drilldown";
 import { RecruitingDetailProvider } from "./recruiting/detail";
 import type { SchedulingPlanHandoff } from "./recruiting/SchedulingPlan";
@@ -95,12 +96,6 @@ const ComputerWorkspace = lazyPanel(() =>
 const HomeDashboard = lazyPanel(() =>
   withFeatureMessages(() => import("./recruiting/HomeDashboard")).then(
     (module) => module.HomeDashboard,
-  ),
-);
-
-const RecruitingAnalytics = lazyPanel(() =>
-  withFeatureMessages(() => import("./recruiting/RecruitingAnalytics")).then(
-    (module) => module.RecruitingAnalytics,
   ),
 );
 

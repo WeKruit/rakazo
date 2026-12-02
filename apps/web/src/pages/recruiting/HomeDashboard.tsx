@@ -32,7 +32,7 @@ import {
 } from "./dashboard";
 import type { ShortlistWeekFilter } from "./dashboard-drilldown";
 import { KruitWorkMenu } from "./KruitWorkMenu";
-import { RecruitingAnalytics } from "./RecruitingAnalytics";
+import { RecruitingAnalyticsPanel as RecruitingAnalytics } from "./RecruitingAnalyticsPanel";
 import { RetryNotice } from "./RetryNotice";
 import { useKeyedRead } from "./shared";
 
