@@ -3289,6 +3289,7 @@ it.each(["view", "thread", "user", "space", "unmount"] as const)(
       openFeedback: false,
       initialPath: "/app/g/group-1?view=inbox",
     });
+    await act(async () => vi.dynamicImportSettled());
     await act(async () =>
       props.onEmailSelection?.({
         threadId: "thread-1",
@@ -3878,6 +3879,7 @@ it("keeps the original chat attachment when the same file is removed with a canc
   await act(async () => original.dispatchEvent(new Event("change", { bubbles: true })));
   expect(container?.textContent).toContain("same-role.txt");
   await view.click("New role");
+  await act(async () => vi.dynamicImportSettled());
   const roleInput = container!.querySelector<HTMLInputElement>(
     'input[aria-label="Attach role files"]',
   )!;
@@ -3923,7 +3925,7 @@ it("retries a New role request to Kruit with the same message and upload nonces"
     await vi.waitFor(() => expect(shellApi.followUp).toHaveBeenCalledOnce());
   });
   await vi.waitFor(() =>
-    expect(container?.querySelector('[role="alert"]')?.textContent).toBe(
+    expect(container?.querySelector('.hire-new [role="alert"]')?.textContent).toBe(
       "Connection lost after dispatch",
     ),
   );
@@ -3998,7 +4000,7 @@ it("uploads New Role files concurrently and retries only a failed file with its 
     failFirst(new Error("first upload failed"));
   });
   await vi.waitFor(() =>
-    expect(container?.querySelector('[role="alert"]')?.textContent).toBe("first upload failed"),
+    expect(container?.querySelector('.hire-new [role="alert"]')?.textContent).toBe("first upload failed"),
   );
   expect(shellApi.followUp).not.toHaveBeenCalled();
 
