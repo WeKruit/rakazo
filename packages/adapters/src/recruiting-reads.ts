@@ -1786,6 +1786,8 @@ export async function getRecruitingCorrespondence(
         output.checkedAt ??= effect.updatedAt.toISOString();
         return [];
       }
+      const gmailId =
+        call.route.toolName === "get_message" ? call.args.messageId : call.args.threadId;
       const key = stableJsonValue([
         source.id,
         call.route.toolName,
@@ -1796,10 +1798,10 @@ export async function getRecruitingCorrespondence(
             : query
           : source.provider?.kind === "crm"
             ? { p_org: call.args.p_org, p_candidate: call.args.p_candidate }
-            : source.provider?.kind === "gmail" && call.route.toolName !== "search_threads"
-              ? call.route.toolName === "get_message"
-                ? { messageId: call.args.messageId }
-                : { threadId: call.args.threadId }
+            : source.provider?.kind === "gmail" &&
+                call.route.toolName !== "search_threads" &&
+                typeof gmailId === "string"
+              ? gmailId
               : query,
       ]);
       // ponytail: Inbox shows the latest campaign check, not accumulated mailbox history; native cursor coverage stays explicit.

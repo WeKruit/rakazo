@@ -2292,6 +2292,28 @@ describe("saved recruiting correspondence", () => {
     ]);
     expect((await get()).emails).toEqual([saved]);
   });
+  it.each([
+    { tool: "get_message", args: {}, failed: true },
+    { tool: "get_message", args: { id: "unselected" }, failed: true },
+    { tool: "get_thread", args: {}, failed: false },
+  ])(
+    "keeps verified mail visible beside a $tool receipt without its selected ID: $args",
+    async ({ tool, args, failed }) => {
+      const result = await gmailObservation(
+        tool,
+        args,
+        { ...gmailMessage, id: "unselected" },
+        { tool: "get_message", args: { messageId: gmailMessage.id }, body: gmailMessage },
+        failed,
+      );
+      expect(result).toMatchObject({
+        status: "ready",
+        partial: true,
+        connections: [{ checkIssue: { status: failed ? "failed" : "unsupported" } }],
+      });
+      expect(result.emails.map((email) => email.providerMessageId)).toEqual([gmailMessage.id]);
+    },
+  );
   it("does not report a superseded Gmail check issue after the latest observation succeeds", async () => {
     const result = await gmailObservation(
       "get_message",
