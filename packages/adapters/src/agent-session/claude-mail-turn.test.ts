@@ -63,6 +63,8 @@ vi.mock("./claude-peers.js", () => ({
     started: vi.fn(),
     closed: vi.fn(),
     addresses: async () => [],
+    verifiedOrigin: async () => "kruit",
+    receivedRecruiterSource: async () => ({ messageId: "original" }),
   }),
 }));
 vi.mock("./claude-tool-server.js", () => ({
@@ -125,12 +127,12 @@ function worker(rows: { id: string }[], scenario: Scenario, state = new Map<stri
   const db = {
     $queryRaw: async () => (state.has("waitingCard") ? [state.get("waitingCard")] : []),
     externalEffect: { findFirst: async () => state.get("approvedEffect") ?? null },
-    botMcpServer: { findMany: async () => [] },
+    botMcpServer: { findMany: async () => state.get("connectorAssignments") ?? [] },
     sessionEntry: {
       findFirst: async () => (state.has("waitingCard") ? { id: "transcript" } : null),
     },
     sessionInput: { findFirst: async () => null },
-    run: { count: async () => 0 },
+    run: { count: async () => 0, findFirst: async () => null },
     message: { findMany: async () => [{ blocks: [{ kind: "ask", toolCallId: "ask" }] }] },
     conversationSession: {
       updateMany: async () => ({ count: 1 }),
@@ -657,3 +659,24 @@ it.each(["error", "end"])(
     expect(native.post).not.toHaveBeenCalled();
   },
 );
+
+
+it("reloads newly granted tools for an idle role receiving the original native handoff", async () => {
+  const state = new Map<string, unknown>();
+  let attempts = 0;
+  await worker([], async function* (_stop, next) {
+    if (++attempts === 1) {
+      state.set("connectorAssignments", [{ serverId: "new-account-connector", revision: 1 }]);
+      yield {
+        type: "user", uuid: "delivery", message: { role: "user", content: "contact the selected person" },
+        origin: { kind: "peer", from: "kruit", verifiedPeerPid: 17, body: "contact the selected person" },
+      };
+      return;
+    }
+    await next();
+  }, state);
+  expect(attempts).toBe(2);
+  const resumed = native.capturedInput.mock.calls[0]?.[0];
+  expect(resumed?.message.content).toContain("contact the selected person");
+  expect(state.get("peerReturn")).toMatchObject({ runId: "delivery", sourceMessageId: "original" });
+});

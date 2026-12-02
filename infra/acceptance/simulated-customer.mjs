@@ -298,6 +298,7 @@ async function cardsOpen(rpc) {
           approval: Boolean(block.approvalEffectId),
           connect: Boolean(block.connection),
           serverId: block.connection?.serverId,
+          connectionDrafts: block.connection?.drafts,
           text,
           options: (block.actions ?? []).map((action) => action.label),
           actions: block.actions ?? [],
@@ -732,6 +733,7 @@ function noteBrokenTools(name, chats) {
   }
 }
 async function play(journey, label, owner, mailbox, out) {
+  let connectedDrafts;
   if (journey.requireLoopbackMail) {
     const { loopbackMailOrigin } = await import("./fixtures/loopback-mail.mjs");
     if (process.env.RAKAZO_SIM_LOOPBACK_MAIL_ONLY !== "1")
@@ -1022,6 +1024,7 @@ async function play(journey, label, owner, mailbox, out) {
         } else {
           await signIn(rpc, card.serverId);
         }
+        connectedDrafts = card.connectionDrafts;
         move.text = "connected";
       }
       const stepAway = async (previous) => {
@@ -1177,6 +1180,14 @@ async function play(journey, label, owner, mailbox, out) {
               ? "allow"
               : move.text;
         if (card.send) answer = guardSend(journey, card, answer, turn, candidates);
+        if (answer === "allow" && card.send && journey.requireLoopbackMail) {
+          const { matchesConnectedDraft } = await import("./fixtures/loopback-mail.mjs");
+          if (turns.some(prior => prior.approvedSend) || RECIPIENTS.length !== 1 ||
+              !matchesConnectedDraft(card, connectedDrafts, RECIPIENTS[0])) {
+            answer = "deny";
+            turn.guard = "The isolated send requires one separate approval of the original addressed draft.";
+          }
+        }
         turn.approvedSend = card.send && answer === "allow";
         // Link the human decision to the exact card the recruiter could inspect.
         turn.cardMessageId = card.messageId;

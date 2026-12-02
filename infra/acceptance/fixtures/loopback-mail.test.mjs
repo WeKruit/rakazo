@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { checkMailConsent, checkMailHarness, loopbackBrowserRequest, loopbackMailOrigin } from "./loopback-mail.mjs";
+import { checkMailConsent, checkMailHarness, loopbackBrowserRequest, loopbackMailOrigin, matchesConnectedDraft } from "./loopback-mail.mjs";
 
 const origin = "http://127.0.0.1:5180";
 const callback = `${origin}/mcp/oauth/callback`;
@@ -33,4 +33,15 @@ test("browser navigation can reach only the configured local application", () =>
     "https://mail.google.com/", "http://127.0.0.1:9999/", "https://127.0.0.1.evil.example/"])
     assert.equal(loopbackBrowserRequest(url, origin), false);
   assert.throws(() => loopbackMailOrigin("https://mail.google.com/"));
+});
+
+test("the separate send card matches exactly one registered address and the original draft", () => {
+  const recipient = "wei@branch-mail.example.test";
+  const draft = [{ to: [recipient], subject: "Backend", body: "Hi Wei,\nInterested?" }];
+  const card = { recipients: [recipient], text: `To: ${recipient}\nSubject: Backend\n\n${draft[0].body}` };
+  assert.equal(matchesConnectedDraft(card, draft, recipient), true);
+  for (const change of [{ text: card.text.replace("Backend", "Other") }, { text: card.text + " added" },
+    { recipients: [recipient, "someone@branch-mail.example.test"] }])
+    assert.equal(matchesConnectedDraft({ ...card, ...change }, draft, recipient), false);
+  assert.equal(matchesConnectedDraft(card, undefined, recipient), false);
 });

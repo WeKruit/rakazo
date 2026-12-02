@@ -28,3 +28,13 @@ export function checkMailHarness({ webOrigin, liveHosts, candidateInbox, crm }) 
 export function loopbackBrowserRequest(requestUrl, origin) {
   return new URL(requestUrl).origin === loopbackMailOrigin(origin);
 }
+
+/** Only the selected recipient and complete addressed draft can advance the synthetic send play. */
+export function matchesConnectedDraft(card, drafts, recipient) {
+  if (!isIsolatedAddress(recipient) || card.recipients.length !== 1 || card.recipients[0] !== recipient || drafts?.length !== 1) return false;
+  const [draft] = drafts;
+  if (draft.to?.length !== 1 || draft.to[0] !== recipient || !draft.subject || !draft.body) return false;
+  const beforeBody = card.text.slice(0, -draft.body.length).trimEnd();
+  return card.text.endsWith(`\n\n${draft.body}`) &&
+    (beforeBody.endsWith(`：${draft.subject}`) || beforeBody.endsWith(`: ${draft.subject}`));
+}

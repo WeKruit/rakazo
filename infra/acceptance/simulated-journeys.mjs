@@ -1980,6 +1980,7 @@ export const JOURNEYS = [
   {
     name: "connect-card-after-typing",
     requireLoopbackMail: true,
+    sends: true,
     mechanisms: ["guard-dead-end", "honest-limits"],
     gate: true,
     title: "要发信但没连 Gmail，打字说“好，连吧”：连接按钮不能因此消失",

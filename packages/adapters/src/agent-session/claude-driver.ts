@@ -210,6 +210,18 @@ export async function driveClaudeRecruitingSession(
   key: ConversationSessionKey & { sessionId: string },
   signal: AbortSignal,
 ): Promise<SessionHostOutcome> {
+  for (;;) {
+    const outcome = await runClaudeQuery(deps, key, signal);
+    if (outcome !== "reload_tools") return outcome;
+    if (signal.aborted) return "released";
+  }
+}
+
+async function runClaudeQuery(
+  deps: SessionDriverDeps,
+  key: ConversationSessionKey & { sessionId: string },
+  signal: AbortSignal,
+): Promise<SessionHostOutcome | "reload_tools"> {
   const db = deps.prisma;
   const reportClaudeUsage = (
     runId: string, uuid: string, model: string, usage: ModelUsage, previous?: ModelUsage,
@@ -265,7 +277,7 @@ export async function driveClaudeRecruitingSession(
   let run: Run | undefined;
   let openingRun: Promise<void> | undefined;
   let admittingPeer: Promise<void> | undefined;
-  let outcome: SessionHostOutcome = "released";
+  let outcome: SessionHostOutcome | "reload_tools" = "released";
   let fatal: Error | undefined;
   let reviewingPendingMessage = false;
   let pumping: Promise<void> | undefined;
@@ -1072,13 +1084,14 @@ export async function driveClaudeRecruitingSession(
     const personalSkills = config.skills.flatMap((skill, index) =>
       skill.source === "user" ? [{ skill: skillNames[index], revision: skill.revision }] : [],
     );
+    const assignmentsChanged = async () => (await connectorAssignments()) !== loadedAssignments;
     const add = async (i: Input, skip: ReadonlySet<string>) => {
       if (i.id === resumeInput?.id || submitted.has(i.id)) return;
       if (
         !resumeInput &&
         !parked &&
-        i.kind === "message" &&
-        ((await connectorAssignments()) !== loadedAssignments ||
+        (i.kind === "message" || i.kind === "followUp") &&
+        ((await assignmentsChanged()) ||
           JSON.stringify(await config.currentSkills()) !== loadedSkills)
       ) {
         // Keep this input pending. The existing session owner reopens its native query
@@ -1697,8 +1710,15 @@ export async function driveClaudeRecruitingSession(
                   data: { operationId: id },
                 });
             }
-            if (!run) await start({ id, input, source });
-            else if (source) await deps.runner.operations?.steered(run.id, source.messageId);
+            if (!run) {
+              await start({ id, input, source });
+              // The native handoff bypasses the ordinary input queue. Its saved request or
+              // supervisor receipt lets a fresh SDK query continue with the current grants.
+              if (!parked && !deferred && (input || owed?.runId === id) && await assignmentsChanged()) {
+                outcome = "reload_tools";
+                close();
+              }
+            } else if (source) await deps.runner.operations?.steered(run.id, source.messageId);
           })();
           await admittingPeer;
           admittingPeer = undefined;
