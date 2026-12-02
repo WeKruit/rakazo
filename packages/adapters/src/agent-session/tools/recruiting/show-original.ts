@@ -1,0 +1,52 @@
+import { createHash } from "node:crypto";
+import { inboxMessagePath } from "@rakazo/contracts";
+import { isAutomationRunTrigger } from "@rakazo/core";
+import { mcpObject } from "@rakazo/core/node/approval-effect-key";
+import { publishMessage } from "../../run-projection.js";
+import { isUniqueViolation } from "../builtin/define.js";
+import type { ToolCall } from "../contract.js";
+import { loadTurn, turnLanguage, type RecruitingToolDeps } from "./turn.js";
+
+/** Show only the one original the agent explicitly selected in the recruiter's foreground turn. */
+export async function showGmailOriginal(
+  deps: RecruitingToolDeps,
+  call: ToolCall,
+  id: string,
+  result: unknown,
+) {
+  const source = mcpObject(result);
+  if (source?.id !== id || typeof source.inboxUrl !== "string") return null;
+  const turn = await loadTurn(deps, call);
+  if (!turn.accountWide || !turn.turnMessage || isAutomationRunTrigger(turn.run.trigger))
+    return null;
+  const key = URL.parse(source.inboxUrl, "https://app.invalid")?.searchParams.get("mailThread");
+  if (!key || source.inboxUrl !== inboxMessagePath(turn.thread.id, key, id)) return null;
+  const title = (await turnLanguage(deps, turn)) === "zh" ? "打开原邮件" : "Open original email";
+  const nonce = `gmail-original:${turn.run.id}:${createHash("sha256").update(source.inboxUrl).digest("hex")}`;
+  // A product-authored Markdown link uses the existing chat and Inbox renderers.
+  try {
+    const posted = await publishMessage(
+      deps,
+      turn.run,
+      "bot",
+      [{ kind: "text", text: `[${title}](${source.inboxUrl})` }],
+      undefined,
+      nonce,
+    );
+    if (!posted) return null;
+  } catch (error) {
+    if (!isUniqueViolation(error)) throw error;
+    const posted = await deps.prisma.message.findFirst({
+      where: {
+        threadId: turn.thread.id,
+        runId: turn.run.id,
+        botId: turn.run.botId,
+        role: "bot",
+        clientNonce: nonce,
+      },
+      select: { id: true },
+    });
+    if (!posted) throw error;
+  }
+  return { inboxUrl: source.inboxUrl, messageId: id, label: title };
+}

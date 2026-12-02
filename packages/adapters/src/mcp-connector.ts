@@ -1070,7 +1070,26 @@ export class McpConnector implements ConnectorProvider {
               return {
                 name: `mcp__${assignment.server.slug}__${tool.name}`,
                 description: gmailOriginal ?? ours ?? tool.description ?? tool.name,
-                inputSchema: ours ? withoutProviderText(schema) : schema,
+                inputSchema:
+                  gmailOriginal && tool.name === "get_message"
+                    ? {
+                        ...schema,
+                        properties: {
+                          ...(schema.properties as Record<string, unknown>),
+                          show: {
+                            type: "boolean",
+                            description:
+                              "Show this exact original as a clickable link in the recruiter's chat. Choose true when they ask to open or see it; false for a private read.",
+                          },
+                        },
+                        required: [
+                          ...(Array.isArray(schema.required) ? schema.required : []),
+                          "show",
+                        ],
+                      }
+                    : ours
+                      ? withoutProviderText(schema)
+                      : schema,
                 route: {
                   connectorId: "mcp",
                   resourceId: assignment.serverId,

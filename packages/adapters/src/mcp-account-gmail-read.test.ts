@@ -125,6 +125,12 @@ it.each([
       expect(tool?.route).toBeDefined();
       expect(connectorToolEffect(tool!, GMAIL_MCP_ENDPOINT)).toBe("read");
       expect(tool?.description).toContain("send receipt");
+      if (name === "get_message") {
+        expect(tool?.inputSchema.required).toContain("show");
+        expect(tool?.inputSchema.properties).toMatchObject({ show: { type: "boolean" } });
+      } else {
+        expect(tool?.inputSchema.properties ?? {}).not.toHaveProperty("show");
+      }
       if (scenario === "revoked grant") f.state.available = false;
       const events: ConnectorEvent[] = [];
       for await (const event of f.connector.execute(

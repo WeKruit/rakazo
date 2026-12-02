@@ -1,0 +1,59 @@
+import { inboxMessagePath, inboxThreadKey } from "@rakazo/contracts";
+import { beforeEach, it, expect, vi } from "vitest";
+import type { ToolCall } from "../contract.js";
+import type { RecruitingToolDeps } from "./turn.js";
+import { showGmailOriginal } from "./show-original.js";
+
+const mocks = vi.hoisted(() => ({ turn: vi.fn(), publish: vi.fn() }));
+vi.mock("./turn.js", () => ({ loadTurn: mocks.turn, turnLanguage: async () => "en" }));
+vi.mock("../../run-projection.js", () => ({ publishMessage: mocks.publish }));
+const deps = {
+  prisma: { message: { findFirst: async () => ({ id: "shown" }) } },
+} as unknown as RecruitingToolDeps;
+const call = { operationId: "run" } as ToolCall;
+const id = "c47a187dedf746c7",
+  owner = "account-chat";
+const key = inboxThreadKey({
+  sourceId: "gmail",
+  organizationId: null,
+  mailbox: "recruiter@example.test",
+  threadId: "958c118f00303ea5",
+});
+const path = inboxMessagePath(owner, key, id);
+const original = (id: string, inboxUrl: string) => ({ structuredContent: { id, inboxUrl } });
+const run = { id: "run", trigger: "user", botId: "bot" };
+const turn = { run, accountWide: true, turnMessage: { role: "user" }, thread: { id: owner } };
+beforeEach(() => {
+  vi.clearAllMocks();
+  mocks.turn.mockResolvedValue(turn);
+  mocks.publish.mockResolvedValue({ id: "shown" });
+});
+it("publishes the selected authorized original as a durable clickable chat link and recognizes replays", async () => {
+  const shown = await showGmailOriginal(deps, call, id, original(id, path));
+  expect(shown).toEqual({ messageId: id, inboxUrl: path, label: "Open original email" });
+  const invocation = mocks.publish.mock.calls[0]!;
+  expect(invocation[3]).toEqual([{ kind: "text", text: `[Open original email](${path})` }]);
+  mocks.publish.mockRejectedValueOnce({ code: "P2002" });
+  expect(await showGmailOriginal(deps, call, id, original(id, path))).toEqual(shown);
+  expect(mocks.publish.mock.calls[1]![5]).toBe(invocation[5]);
+});
+it("leaves private and background work out of the chat and refuses mismatched anchors", async () => {
+  for (const changed of [
+    { accountWide: false },
+    { turnMessage: null },
+    { run: { ...run, trigger: "recruiting_checkin" } },
+  ]) {
+    mocks.turn.mockResolvedValueOnce({ ...turn, ...changed });
+    expect(await showGmailOriginal(deps, call, id, original(id, path))).toBeNull();
+  }
+  for (const result of [
+    original("latest-reply", path),
+    original(id, inboxMessagePath("other", key, id)),
+    original(id, path + "#other"),
+    original(id, "https://elsewhere.example" + path),
+    { structuredContent: { messages: [] } },
+  ]) {
+    expect(await showGmailOriginal(deps, call, id, result)).toBeNull();
+  }
+  expect(mocks.publish).not.toHaveBeenCalled();
+});

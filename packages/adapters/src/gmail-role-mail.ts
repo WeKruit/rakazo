@@ -5,11 +5,11 @@ import { IsolationError, type PrismaClient, recruitingGlobalGroupId } from "@rak
 export const accountGmailOriginalTools: ReadonlyMap<string, string> = new Map([
   [
     "get_message",
-    "Read one sent or received Gmail original by its exact provider messageId from this recruiting conversation's Inbox or send receipt. Its inboxUrl opens the original in the signed-in Inbox.",
+    "Read one sent or received Gmail original by its exact provider messageId from this recruiting conversation's Inbox or send receipt. To open it for the recruiter, set show to true. This displays a clickable original in the current chat. Use show false to read it privately.",
   ],
   [
     "get_thread",
-    "Read a Gmail thread by its exact provider threadId from this recruiting conversation's Inbox or send receipt. Each returned message must belong to this conversation. Each original includes its signed-in Inbox link (inboxUrl); use that link when showing the thread to the recruiter.",
+    "Read a Gmail thread by its exact provider threadId from this recruiting conversation's Inbox or send receipt. Each returned message must belong to this conversation. For a link the recruiter can click, use get_message with the original's id and show true. Each original also has an inboxUrl for linking from a report.",
   ],
 ]);
 

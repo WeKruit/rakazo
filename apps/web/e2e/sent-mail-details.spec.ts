@@ -94,7 +94,21 @@ async function loadMailbox(page: Page) {
       },
     ],
   };
-  const snapshot = { ...bootstrap.thread, messages: [...messages, report] };
+  const alex = recipients[1]!;
+  const path = inboxMessagePath(inboxOwner, alex.original.inboxKey, alex.original.emailId);
+  const shown = {
+    ...report,
+    id: "shown-original",
+    seq: report.seq + 1,
+    blocks: [{ kind: "text", text: `[Open original email](${path})` }],
+  };
+  const recap = {
+    ...report,
+    id: "original-recap",
+    seq: shown.seq + 1,
+    blocks: [{ kind: "text", text: "You can open it here: `" + path + "`" }],
+  };
+  const snapshot = { ...bootstrap.thread, messages: [...messages, report, shown, recap] };
   await page.route("**/rpc/bootstrap", (r) =>
     r.fulfill({ json: { json: { ...bootstrap, thread: snapshot } } }),
   );
@@ -283,4 +297,27 @@ test("opens a person's original from the account chat's report and keeps its sen
     await expect(thread.getByRole("article").getByText(email.body, { exact: true })).toBeVisible();
     await expect(thread).not.toContainText(recipients[1]!.person.email);
   }
+});
+
+test("opens the product-shown original in the same tab when the model puts its path in code", async ({
+  page,
+}) => {
+  await loadMailbox(page);
+  await page.goto(`/app/g/${appGroupId}?view=conversation`);
+  const source = recipients[1]!;
+  const button = page.getByRole("link", { name: "Open original email", exact: true });
+  const destination = await button.getAttribute("href");
+  expect(new URL(destination!, page.url()).searchParams.get("mailMessage")).toBe(
+    source.original.emailId,
+  );
+  await button.click();
+  await expect(page).toHaveURL((url) => url.pathname + url.search === destination);
+  const thread = page.getByTestId("email-conversation");
+  await expect(
+    thread.getByRole("article").getByText(source.original.receivedContent.text, { exact: true }),
+  ).toBeVisible();
+  await thread.locator("details summary").filter({ hasText: source.email.subject }).click();
+  await expect(
+    thread.getByRole("article").getByText(source.email.body, { exact: true }),
+  ).toBeVisible();
 });

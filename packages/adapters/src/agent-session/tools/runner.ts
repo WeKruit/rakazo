@@ -20,6 +20,7 @@ import type { ToolCall } from "./contract.js";
 import { createEffectLedger } from "./effects.js";
 import { createRunOperations } from "./operation.js";
 import { recruitingCatalog } from "./recruiting/catalog.js";
+import { showGmailOriginal } from "./recruiting/show-original.js";
 import { peopleSearchReturned } from "./recruiting/research.js";
 import { boundToolResult } from "./results.js";
 
@@ -108,6 +109,15 @@ export function createSessionRunner(
             read.result,
             saved ?? read.result,
           );
+          if (read.showMessageId) {
+            const shown = await showGmailOriginal(
+              recruitingDeps,
+              call,
+              read.showMessageId,
+              read.result,
+            );
+            if (shown) return { original: done as JsonValue, shownToRecruiter: shown };
+          }
           // A lookup's countdown, else the note its start gave (the executor's order).
           return (
             read.note && done === (saved ?? read.result) ? withWorkNote(done, read.note) : done

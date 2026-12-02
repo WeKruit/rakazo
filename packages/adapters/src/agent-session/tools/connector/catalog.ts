@@ -13,6 +13,7 @@ import {
   boundDirectApprovalRequest,
   connectorToolRequiresApproval,
   exposedConnectorToolName,
+  GMAIL_MCP_ENDPOINT,
   GOOGLE_CALENDAR_ENDPOINT,
   GOOGLE_CALENDAR_READ_TOOLS,
   internalMcpWriteEndpoint,
@@ -98,6 +99,7 @@ export interface ConnectorCatalogDeps {
       endpoint: string | undefined;
       effectId: string;
       result: unknown;
+      showMessageId?: string;
       /** What `beforeRead` noted (a lookup's countdown). */
       note?: string;
     },
@@ -238,7 +240,13 @@ export function readDefinition(
     ...base(tool, exposedName),
     effect: "read",
     async run(given, call) {
-      const before = deps.beforeRead ? await deps.beforeRead(call, tool, given) : { args: given };
+      const gmailOriginal =
+        endpoint === GMAIL_MCP_ENDPOINT && tool.route?.toolName === "get_message";
+      const { show, ...providerArgs } = given;
+      const argsForRead = gmailOriginal ? providerArgs : given;
+      const before = deps.beforeRead
+        ? await deps.beforeRead(call, tool, argsForRead)
+        : { args: argsForRead };
       if ("result" in before) return before.result;
       const { args, note } = before;
       // Stored like every connector call, so a read already done is never paid for again.
@@ -257,6 +265,8 @@ export function readDefinition(
               endpoint,
               effectId: claimed.effectId,
               result,
+              ...(gmailOriginal && show === true && typeof args.messageId === "string"
+                ? { showMessageId: args.messageId } : {}),
               ...(note ? { note } : {}),
             })
           : (result as JsonValue);

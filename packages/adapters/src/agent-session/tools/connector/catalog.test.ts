@@ -328,6 +328,39 @@ describe("a connector read through the runner", () => {
     afterRead,
   });
 
+  it.each([true, false])(
+    "keeps the local decision to show a Gmail original out of the provider call (%s)",
+    async (show) => {
+      const world = setup();
+      const afterRead = vi.fn(async () => ({ ok: true }));
+      const [definition] = connectorDefinitions(
+        {
+          prisma: world.prisma as never,
+          connector: world.connector,
+          effects: world.effects as never,
+          context: async () => ({}) as AdapterContext,
+          afterRead,
+        },
+        [tool("get_message")],
+        new Map([["server", GMAIL_MCP_ENDPOINT]]),
+      );
+      if (definition?.effect !== "read") throw Error("expected get_message");
+      await definition.run({ messageId: "original", show }, call() as never);
+      expect([...world.rows.values()][0]!.request).toMatchObject([
+        "__rakazoCatalogTool",
+        "direct",
+        { args: { messageId: "original" } },
+      ]);
+      const request = JSON.stringify([...world.rows.values()][0]!.request);
+      expect(request).not.toContain('"show"');
+      expect(afterRead).toHaveBeenCalledTimes(1);
+      const read = vi.mocked(afterRead).mock.calls[0] as unknown as [
+        unknown,
+        { showMessageId?: string },
+      ];
+      expect(read[1].showMessageId).toBe(show ? "original" : undefined);
+    },
+  );
   it("stores the call with its route, and a replay reads the stored result without a second call", async () => {
     const world = setup();
     const replaced: unknown[] = [];
