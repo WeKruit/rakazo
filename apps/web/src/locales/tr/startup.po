@@ -5931,3 +5931,31 @@ msgstr "Davet kabul edildi"
 #: src/pages/recruiting/InterviewAttendees.tsx
 msgid "Declined"
 msgstr ""
+
+#: src/pages/recruiting/CandidateSubsetReport.tsx
+msgid "{count} of {populationCount} supported"
+msgstr "{populationCount} kişiden {count} kişi için kanıt var"
+
+#: src/pages/recruiting/CandidateSubsetReport.tsx
+msgid "Review incomplete"
+msgstr "İnceleme tamamlanmadı"
+
+#: src/pages/recruiting/CandidateSubsetReport.tsx
+msgid "Supported"
+msgstr "Kanıtla desteklenenler"
+
+#: src/pages/recruiting/CandidateSubsetReport.tsx
+msgid "Reviewed without supporting evidence"
+msgstr "İncelenen ancak destekleyici kanıt bulunmayanlar"
+
+#: src/pages/recruiting/CandidateSubsetReport.tsx
+msgid "None"
+msgstr "Yok"
+
+#: src/pages/recruiting/CandidateSubsetReport.tsx
+msgid "Unresolved"
+msgstr "Belirsiz"
+
+#: src/pages/recruiting/CandidateSubsetReport.tsx
+msgid "Open role results"
+msgstr "Pozisyon sonuçlarını aç"

@@ -5931,3 +5931,31 @@ msgstr "已接受邀请"
 #: src/pages/recruiting/InterviewAttendees.tsx
 msgid "Declined"
 msgstr "已拒绝"
+
+#: src/pages/recruiting/CandidateSubsetReport.tsx
+msgid "{count} of {populationCount} supported"
+msgstr "共 {populationCount} 人，{count} 人有证据支持"
+
+#: src/pages/recruiting/CandidateSubsetReport.tsx
+msgid "Review incomplete"
+msgstr "审阅尚未完成"
+
+#: src/pages/recruiting/CandidateSubsetReport.tsx
+msgid "Supported"
+msgstr "有证据支持"
+
+#: src/pages/recruiting/CandidateSubsetReport.tsx
+msgid "Reviewed without supporting evidence"
+msgstr "已审阅，未找到支持证据"
+
+#: src/pages/recruiting/CandidateSubsetReport.tsx
+msgid "None"
+msgstr "无"
+
+#: src/pages/recruiting/CandidateSubsetReport.tsx
+msgid "Unresolved"
+msgstr "待确认"
+
+#: src/pages/recruiting/CandidateSubsetReport.tsx
+msgid "Open role results"
+msgstr "打开岗位结果"

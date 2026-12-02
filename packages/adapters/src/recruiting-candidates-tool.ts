@@ -16,26 +16,22 @@ import {
   getRecruitingWorkspaceRoleId,
   IsolationError,
   listRecruitingCandidateSources,
-  listRecruitingCandidates,
   projectRecruitingInboxMessages,
   readRecruiterSeen,
   readRecruitingActivity,
   readRecruitingCalibrationRound,
   readRecruitingResultsMarks,
-  readRecruitingSubsetPopulation,
   recordRecruitingWebMaterial,
   scoped,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { readRecruitingCandidateSubset } from "./recruiting-candidate-subset.js";
 import { roleCandidateMailHistory } from "./candidate-mail-arrival.js";
 import { readCandidateRecords } from "./candidate-record.js";
 import { listRecruitingAccountContacts, readRecruitingAccountView } from "./recruiting-account.js";
-import { linkedinPersonKey } from "./recruiting-profiles.js";
-import { getRecruitingCorrespondence } from "./recruiting-reads.js";
+import { readRecruitingCandidatePage, getRecruitingCorrespondence } from "./recruiting-reads.js";
 import {
-  bestLookedUpEmail,
   createRecruitingCandidateReportReader,
-  lookedUpContacts,
 } from "./recruiting-research.js";
 import {
   feedbackBeforeRound,
@@ -533,32 +529,10 @@ export async function executeRecruitingCandidatesTool(
     }
     if (input.operation === "subset") {
       if (roleId && roleId !== input.roleId) throw new IsolationError();
-      const { operation, criterion, matchedKeys, otherKeys, ...scope } = input;
-      const population = await readRecruitingSubsetPopulation(deps.prisma, trusted.actor, scope);
-      const people = new Map(population.map((person) => [person.candidateKey, person]));
-      const matched = new Set(matchedKeys);
-      const others = new Set(otherKeys);
-      for (const key of [...matched, ...others]) {
-        if (!people.has(key)) throw new Error("A selected person is outside this population.");
-        if (matched.has(key) && others.has(key))
-          throw new Error("A person appears in both selections.");
-      }
-      const unresolvedKeys = [...people.keys()].filter(
-        (key) => !matched.has(key) && !others.has(key),
-      );
-      const members = [...matched].map((key) => people.get(key)!);
-      itemCount = members.length;
+      const result = await readRecruitingCandidateSubset(deps.prisma, trusted.actor, input);
+      itemCount = result.members.length;
       succeeded = true;
-      return {
-        operation,
-        ...scope,
-        criterion,
-        populationCount: people.size,
-        members,
-        unresolvedKeys,
-        complete: unresolvedKeys.length === 0,
-        count: unresolvedKeys.length === 0 ? members.length : null,
-      };
+      return result;
     }
     if (input.operation === "list") {
       const {
@@ -579,11 +553,10 @@ export async function executeRecruitingCandidatesTool(
         succeeded = true;
         return noCurrentRole();
       }
-      const listed = await listRecruitingCandidates(deps.prisma, trusted.actor, {
+      const result = await readRecruitingCandidatePage(deps.prisma, trusted.actor, {
         roleId: listRoleId,
         ...query,
       });
-      const result = listed;
       queryMs = Math.round(performance.now() - queryStarted);
       itemCount = result.items.length;
       // A whole role in one read: 179 people at ten full rows a page took a helper 172 reads
@@ -615,31 +588,20 @@ export async function executeRecruitingCandidatesTool(
           }),
         };
       }
-      // Every agent sees the emails earlier contact lookups saved, in any later turn.
-      const lookups = result.items.length
-        ? await lookedUpContacts(deps.prisma, trusted.actor)
-        : { emails: new Map(), searched: new Map() };
-      const found = lookups.emails;
-      const enriched = found.size
-        ? result.items.flatMap((item) => {
-            const email = bestLookedUpEmail(found, item.linkedinUrl, item.candidateKey);
-            return email ? [{ item, email }] : [];
-          })
-        : [];
-      if (context.runId && enriched.length)
-        rememberResolvedContactEmails(
-          context.runId,
-          enriched.map(({ item, email }) => ({
+      if (context.runId) {
+        const contacts = result.items.flatMap((item) =>
+          item.email && typeof item.contactLookup === "object" && item.contactLookup.address === item.email ? [{
             name: item.name ?? null,
-            email: email.address,
+            email: item.email,
             linkedinUrl: item.linkedinUrl ?? null,
             sources: ["saved_pool" as const],
-            crmCandidateId: null,
+            crmCandidateId: item.crmCandidateIds?.[0] ?? null,
             candidateKey: item.candidateKey,
-            stage: null,
-            outreachStatus: null,
-          })),
+            stage: null, outreachStatus: null,
+          }] : [],
         );
+        if (contacts.length) rememberResolvedContactEmails(context.runId, contacts);
+      }
       succeeded = true;
       // The query only filters people; a role name passed as one matches no one. Gates eec6adf0,
       // 386f6a46, 808f4f31 (one-off-email): "nothing saved" read as a blocker, and a draft for a
@@ -649,7 +611,6 @@ export async function executeRecruitingCandidatesTool(
           ...result,
           next: "No saved person matched this query.",
         };
-      const emails = new Map(enriched.map(({ item, email }) => [item, email]));
       // Every list carries what the recruiter already saw of each person, from the one record.
       const seen = await readRecruiterSeen(deps.prisma, trusted.actor, {
         roleId: listRoleId,
@@ -658,18 +619,7 @@ export async function executeRecruitingCandidatesTool(
       const anySeen = [...seen.people.values()].some(
         (person) => person.round !== undefined || person.seenBeforeLatestRound || person.verdict,
       );
-      // Team-has-no-email (245ab70b, 2/10): "who has no email" had only a missing field to go on.
-      const noEmail = (item: (typeof result.items)[number]) =>
-        [linkedinPersonKey(item.linkedinUrl), item.candidateKey].some(
-          (key) => key && lookups.searched.has(key),
-        )
-          ? ("none_found" as const)
-          : ("not_looked_up" as const);
-      if (!enriched.length && !anySeen && !seen.latestRound)
-        return {
-          ...result,
-          items: result.items.map((item) => ({ ...item, email: noEmail(item) })),
-        };
+      if (!anySeen && !seen.latestRound) return result;
       return {
         ...result,
         ...(seen.latestRound
@@ -683,13 +633,9 @@ export async function executeRecruitingCandidatesTool(
             }
           : {}),
         items: result.items.map((item) => {
-          const email = emails.get(item);
           const person = seen.people.get(item.candidateKey);
           return {
             ...item,
-            email: email
-              ? { address: email.address, type: email.type, status: email.status }
-              : noEmail(item),
             ...(person?.round !== undefined ? { shownInRound: person.round } : {}),
             // A later round may not show people a round showed. Said in words, so a person only
             // found (who a later round may show) is never called a repeat of a round.

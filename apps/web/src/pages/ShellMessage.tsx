@@ -23,6 +23,7 @@ const AskCard = lazyPanel(() =>
   withFeatureMessages(() => import("../components/AskCard")).then((m) => m.AskCard),
 );
 
+import { CandidateSubsetReport } from "./recruiting/CandidateSubsetReport";
 import { CollaborationMarker } from "../components/ai/CollaborationMarker";
 
 const CloudAgentCard = lazyPanel(() =>
@@ -720,6 +721,8 @@ export const MessageView = memo(function MessageView({
             </div>
           );
         }
+        if (block.kind === "candidate_subset" && message.role === "bot")
+          return <CandidateSubsetReport key={i} result={block.result} groupId={block.groupId} />;
         if (block.kind === "role_link")
           return (
             <RoleLinkCard

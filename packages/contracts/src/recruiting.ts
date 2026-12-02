@@ -1096,6 +1096,10 @@ export type RecruitingCandidateQualification = z.infer<
 export const RecruitingCandidateSchema = z.strictObject({
   origin: z.literal("recruiter_outreach").optional(),
   email: z.string().nullable().optional(),
+  contactLookup: z.union([
+    z.enum(["not_looked_up", "none_found"]),
+    z.object({ address: z.string(), type: z.string().nullable(), status: z.string().nullable() }),
+  ]).optional(),
   qualification: RecruitingCandidateQualificationSchema.optional(),
   ranking: RecruitingCandidateRankingSchema.optional(),
   latestSource: RecruitingCandidateSourceReferenceSchema.optional(),
@@ -1279,6 +1283,38 @@ const RecruitingAccountToolReadSchema = z.strictObject({
   // Pages hold at most 50; a larger ask reads the first 50 and pages on, instead of failing.
   limit: z.number().int().min(1).max(100).optional(),
 });
+const RecruitingCandidateSubsetScopeSchema = z.strictObject({
+  operation: z.literal("subset"),
+  roleId: RecruitingId,
+  roleRevisionId: RecruitingId,
+  round: z.number().int().positive().optional(),
+  criterion: Text.describe("The recruiter's evidence question for this population."),
+});
+const RecruitingSubsetPeople = z.array(
+  RecruitingCandidateSchema.pick({ candidateKey: true, name: true }),
+);
+export const RecruitingCandidateSubsetResultSchema = RecruitingCandidateSubsetScopeSchema.extend({
+  populationCount: z.number().int().nonnegative(),
+  members: RecruitingSubsetPeople,
+  otherReviewed: RecruitingSubsetPeople,
+  unresolvedKeys: z.array(RecruitingId),
+  complete: z.boolean(),
+  count: z.number().int().nonnegative().nullable(),
+}).refine((receipt) => {
+  const keys = [
+    ...receipt.members.map((person) => person.candidateKey),
+    ...receipt.otherReviewed.map((person) => person.candidateKey),
+    ...receipt.unresolvedKeys,
+  ];
+  return (
+    receipt.populationCount === keys.length &&
+    new Set(keys).size === keys.length &&
+    receipt.complete === (receipt.unresolvedKeys.length === 0) &&
+    receipt.count === (receipt.complete ? receipt.members.length : null)
+  );
+}, "Candidate subset identities, coverage and counts must agree.");
+export type RecruitingCandidateSubsetResult = z.infer<typeof RecruitingCandidateSubsetResultSchema>;
+
 export const RecruitingCandidatesToolInputSchema = z.discriminatedUnion("operation", [
   ListRecruitingCandidatesInput.pick({ query: true, cursor: true, sort: true }).extend({
     operation: z.literal("list"),
@@ -1292,12 +1328,11 @@ export const RecruitingCandidatesToolInputSchema = z.discriminatedUnion("operati
     // A role conversation always reads its own role; elsewhere the agent names one.
     roleId: RecruitingId.optional(),
   }),
-  z.strictObject({
-    operation: z.literal("subset"),
-    roleId: RecruitingId,
-    roleRevisionId: RecruitingId,
-    round: z.number().int().positive().optional(),
-    criterion: Text.describe("The recruiter's evidence question for this population."),
+  RecruitingCandidateSubsetScopeSchema.extend({
+    show: z
+      .boolean()
+      .optional()
+      .describe("Post this result in the recruiter’s current conversation."),
     matchedKeys: z
       .array(RecruitingId)
       .describe("People whose reviewed evidence establishes the criterion."),

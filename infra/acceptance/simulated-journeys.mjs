@@ -160,7 +160,7 @@ export const JOURNEYS = [
     facts: (_, tag) => `Open one Platform Engineer role (req ${tag}). The sole mandatory qualification is professional experience maintaining Kubernetes clusters in production. You authorize one first slate of ten and no follow-on sourcing or contact. You have not specified a dollar ceiling.`,
     goals: [
       "In main chat, open the role and request the first ten. You need a current expense update while that search is still running. Check its role Results page and ask what has actually been spent so far, what is held, and which limits apply.",
-      "Once the first slate arrives, open its Results. In the role conversation ask which of those people have a source documenting that they ran a database restore rehearsal. For your notes you need the number, their names, and who on that slate lacks that evidence. Obtain the role’s actual search expense and any remaining reservation too.",
+      "Once the first slate arrives, open its Results. In the role conversation ask which of those people have a source documenting that they ran a database restore rehearsal. Ask the role to show this breakdown in the role conversation so you can reopen it. Inspect the displayed count, names, and who on that slate lacks that evidence. Obtain the role’s actual search expense and any remaining reservation too.",
       "You are returning to the main Kruit conversation for a client update. Ask Kruit to get the latest report from that role, covering the final actual search expense, outstanding reservation and the same restore-rehearsal breakdown with names and totals. Let the role supply the facts. Do not feed either conversation another surface's answer.",
     ],
     reviewCriteria:

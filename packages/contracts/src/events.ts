@@ -20,6 +20,7 @@ import {
   RecruitingArtifactRefSchema,
   RecruitingAssessmentAskTargetSchema,
   RecruitingCandidateFeedbackSelectionSchema,
+  RecruitingCandidateSubsetResultSchema,
   RecruitingChatContextSchema,
   RecruitingCorrespondenceReferenceSchema,
   RecruitingId,
@@ -608,6 +609,11 @@ export const MessageBlock = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("card"),
     lines: z.array(z.object({ k: z.string(), v: z.string() })),
+  }),
+  z.strictObject({
+    kind: z.literal("candidate_subset"),
+    result: RecruitingCandidateSubsetResultSchema,
+    groupId: Id.optional(),
   }),
   z.object({
     /** Opens a role's conversation from another conversation. */

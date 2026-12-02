@@ -5931,3 +5931,31 @@ msgstr "Accepted invitation"
 #: src/pages/recruiting/InterviewAttendees.tsx
 msgid "Declined"
 msgstr "Declined"
+
+#: src/pages/recruiting/CandidateSubsetReport.tsx
+msgid "{count} of {populationCount} supported"
+msgstr "{count} of {populationCount} supported"
+
+#: src/pages/recruiting/CandidateSubsetReport.tsx
+msgid "Review incomplete"
+msgstr "Review incomplete"
+
+#: src/pages/recruiting/CandidateSubsetReport.tsx
+msgid "Supported"
+msgstr "Supported"
+
+#: src/pages/recruiting/CandidateSubsetReport.tsx
+msgid "Reviewed without supporting evidence"
+msgstr "Reviewed without supporting evidence"
+
+#: src/pages/recruiting/CandidateSubsetReport.tsx
+msgid "None"
+msgstr "None"
+
+#: src/pages/recruiting/CandidateSubsetReport.tsx
+msgid "Unresolved"
+msgstr "Unresolved"
+
+#: src/pages/recruiting/CandidateSubsetReport.tsx
+msgid "Open role results"
+msgstr "Open role results"

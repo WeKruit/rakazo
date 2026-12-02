@@ -1,4 +1,6 @@
+export { readRecruitingCandidateSubset } from "./recruiting-candidate-subset.js";
 import { randomUUID } from "node:crypto";
+import { linkedinPersonKey } from "./recruiting-profiles.js";
 import { isDeepStrictEqual } from "node:util";
 import { ORPCError } from "@orpc/server";
 import type {
@@ -92,6 +94,7 @@ import {
   bestLookedUpEmail,
   createRecruitingCandidateReportReader,
   lookedUpContactEmails,
+  lookedUpContacts,
 } from "./recruiting-research.js";
 
 /**
@@ -2617,6 +2620,54 @@ async function hydrateRecruitingCandidateReports(
   }
 }
 
+export async function readRecruitingCandidatePage(
+  prisma: PrismaClient,
+  actor: Actor,
+  input: Parameters<typeof recruiting.listRecruitingCandidates>[2],
+  exactKeys?: readonly string[],
+) {
+  const page = exactKeys
+    ? await recruiting.listRecruitingCandidates(prisma, actor, input, exactKeys)
+    : await recruiting.listRecruitingCandidates(prisma, actor, input);
+  const crmKeys = page.items
+    .map((person) => person.candidateKey)
+    .filter((key) => key.startsWith("crm-contact:"));
+  if (crmKeys.length) {
+    const people = await prisma.$transaction((tx) =>
+      recruiting.readRoleCrmDecisionPeople(tx, actor, input.roleId, crmKeys),
+    );
+    const byKey = new Map(people.map((person) => [person.requestedKey, person]));
+    for (const candidate of page.items) {
+      const crm = byKey.get(candidate.candidateKey);
+      if (crm) {
+        candidate.name = crm.displayName;
+        candidate.email = crm.email;
+        candidate.linkedinUrl = crm.linkedinUrl;
+        candidate.crmCandidateIds = [crm.crmCandidateId];
+      }
+    }
+    page.items = page.items.filter(
+      (candidate) =>
+        !candidate.candidateKey.startsWith("crm-contact:") || byKey.has(candidate.candidateKey),
+    );
+  }
+  if (!page.items.length) return page;
+  const lookups = await lookedUpContacts(prisma, actor);
+  for (const candidate of page.items) {
+    const found = bestLookedUpEmail(lookups.emails, candidate.linkedinUrl, candidate.candidateKey);
+    if (found) {
+      candidate.contactLookup = { address: found.address, type: found.type, status: found.status };
+      candidate.email ??= found.address;
+    } else {
+      const searched = [linkedinPersonKey(candidate.linkedinUrl), candidate.candidateKey].some(
+        (key) => key && lookups.searched.has(key),
+      );
+      candidate.contactLookup = searched ? "none_found" : "not_looked_up";
+    }
+  }
+  return page;
+}
+
 export const listRecruitingCandidates = (
   deps: RecruitingReadDeps,
   actor: Actor,
@@ -2624,31 +2675,7 @@ export const listRecruitingCandidates = (
   options: { reports?: false; exactKeys?: readonly string[] } = {},
 ) =>
   authenticated(async () => {
-    const page = options.exactKeys
-      ? await recruiting.listRecruitingCandidates(deps.prisma, actor, input, options.exactKeys)
-      : await recruiting.listRecruitingCandidates(deps.prisma, actor, input);
-    const crmKeys = page.items
-      .map((person) => person.candidateKey)
-      .filter((key) => key.startsWith("crm-contact:"));
-    if (crmKeys.length) {
-      const people = await deps.prisma.$transaction((tx) =>
-        recruiting.readRoleCrmDecisionPeople(tx, actor, input.roleId, crmKeys),
-      );
-      const byKey = new Map(people.map((person) => [person.requestedKey, person]));
-      for (const candidate of page.items) {
-        const crm = byKey.get(candidate.candidateKey);
-        if (crm) {
-          candidate.name = crm.displayName;
-          candidate.email = crm.email;
-          candidate.linkedinUrl = crm.linkedinUrl;
-          candidate.crmCandidateIds = [crm.crmCandidateId];
-        }
-      }
-      page.items = page.items.filter(
-        (candidate) =>
-          !candidate.candidateKey.startsWith("crm-contact:") || byKey.has(candidate.candidateKey),
-      );
-    }
+    const page = await readRecruitingCandidatePage(deps.prisma, actor, input, options.exactKeys);
     if (options.reports === false) {
       for (const candidate of page.items) delete candidate.latestSource?.report;
     } else {
@@ -4226,7 +4253,7 @@ export async function getRecruitingRoleCandidates(
           ]);
           return rows.map((row) => ({
             ...row,
-            email: bestLookedUpEmail(found, row.linkedinUrl, row.key)?.address ?? row.email,
+            email: row.email ?? bestLookedUpEmail(found, row.linkedinUrl, row.key)?.address ?? null,
           }));
         }),
       ),

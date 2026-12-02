@@ -5931,3 +5931,31 @@ msgstr "초대 수락"
 #: src/pages/recruiting/InterviewAttendees.tsx
 msgid "Declined"
 msgstr ""
+
+#: src/pages/recruiting/CandidateSubsetReport.tsx
+msgid "{count} of {populationCount} supported"
+msgstr "{populationCount}명 중 {count}명에 대한 근거 확인"
+
+#: src/pages/recruiting/CandidateSubsetReport.tsx
+msgid "Review incomplete"
+msgstr "검토 미완료"
+
+#: src/pages/recruiting/CandidateSubsetReport.tsx
+msgid "Supported"
+msgstr "근거 확인"
+
+#: src/pages/recruiting/CandidateSubsetReport.tsx
+msgid "Reviewed without supporting evidence"
+msgstr "검토했으나 뒷받침할 근거 없음"
+
+#: src/pages/recruiting/CandidateSubsetReport.tsx
+msgid "None"
+msgstr "없음"
+
+#: src/pages/recruiting/CandidateSubsetReport.tsx
+msgid "Unresolved"
+msgstr "미확인"
+
+#: src/pages/recruiting/CandidateSubsetReport.tsx
+msgid "Open role results"
+msgstr "채용 결과 열기"

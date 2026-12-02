@@ -5931,3 +5931,31 @@ msgstr "निमंत्रण स्वीकार किया"
 #: src/pages/recruiting/InterviewAttendees.tsx
 msgid "Declined"
 msgstr ""
+
+#: src/pages/recruiting/CandidateSubsetReport.tsx
+msgid "{count} of {populationCount} supported"
+msgstr "{populationCount} में से {count} के लिए प्रमाण है"
+
+#: src/pages/recruiting/CandidateSubsetReport.tsx
+msgid "Review incomplete"
+msgstr "समीक्षा अधूरी है"
+
+#: src/pages/recruiting/CandidateSubsetReport.tsx
+msgid "Supported"
+msgstr "प्रमाण उपलब्ध है"
+
+#: src/pages/recruiting/CandidateSubsetReport.tsx
+msgid "Reviewed without supporting evidence"
+msgstr "समीक्षा के बाद भी समर्थन का प्रमाण नहीं मिला"
+
+#: src/pages/recruiting/CandidateSubsetReport.tsx
+msgid "None"
+msgstr "कोई नहीं"
+
+#: src/pages/recruiting/CandidateSubsetReport.tsx
+msgid "Unresolved"
+msgstr "अनिर्णीत"
+
+#: src/pages/recruiting/CandidateSubsetReport.tsx
+msgid "Open role results"
+msgstr "पद के परिणाम खोलें"

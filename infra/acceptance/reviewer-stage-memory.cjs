@@ -126,6 +126,16 @@ async function observation(db, { email, groupId, sessionProof, startedAt, search
     ),
   };
   if (reportingSearch) {
+    record.search.subsetMessages = (await db.query(
+      `SELECT m.id,m.seq,m."createdAt",block->'result' AS report
+       FROM messages m JOIN threads t ON t.id=m."threadId"
+       CROSS JOIN LATERAL jsonb_array_elements(m.blocks) block
+       WHERE t.id=$1 AND t."userId"=$2 AND t."spaceId"=$3 AND m.role='bot'
+         AND m."createdAt">=to_timestamp($4::double precision / 1000)
+         AND block->>'kind'='candidate_subset' AND block#>>'{result,roleId}'=$5
+       ORDER BY m.seq`,
+      [role.id,role.userId,role.spaceId,startedAt,role.roleId],
+    )).rows;
     record.search.charges = (await db.query(
       `SELECT u."callId",u.provider,u."costUsd",u."createdAt",e.result->'recruitingSearchBinding' AS binding
        FROM usage_records u JOIN external_effects e ON e."spaceId"=u."spaceId" AND e."recruitingExaSource"

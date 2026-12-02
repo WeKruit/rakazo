@@ -8,11 +8,13 @@ import {
   ensureConversationSession,
   nativeRecruiterDeliveryKey,
   type PrismaClient,
+  readRecruitingSearchBudgets,
   recruitingGlobalGroupId,
   roleReportEvidence,
   roleSourceNonce,
   setRecruitingRoleArchived,
 } from "@rakazo/db";
+import { getLogger } from "@rakazo/logging";
 import { openRecruitingRoles } from "../open-recruiting-roles.js";
 import { copyRecruiterMessageToRole, openRoleGroup } from "../role-start.js";
 
@@ -45,6 +47,25 @@ export function selectRecruiterSource(
 }
 
 const sourceFooter = "\n\nRecruiter source reference: ";
+
+async function roleSearchExpense(scope: PeerScope, roleId: string) {
+  try {
+    const budgets = await readRecruitingSearchBudgets(scope.prisma, scope, [roleId]);
+    const budget = budgets.get(roleId);
+    if (!budget)
+      return "No current search request was recorded for this role. Its search expenses are unconfirmed.";
+    return [
+      "For this request's search expenses use this Results ledger. settledUsd is the confirmed charge, reservedUsd is pending, and approvedTotalUsd is the recruiter's request ceiling (null means no separate ceiling). SDK usage and limits measure the model run.",
+      JSON.stringify({ roleId, observedAt: new Date().toISOString(), ...budget }),
+    ].join("\n");
+  } catch (error) {
+    getLogger().warn("recruiting.role_report.search_ledger_unavailable", {
+      threadId: scope.threadId,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return "The search ledger could not be read. Search expenses are unconfirmed.";
+  }
+}
 
 type Endpoint = { address: string; label: string; threadId: string };
 const settings = JSON.stringify({
@@ -271,9 +292,16 @@ export async function openClaudePeer(scope: PeerScope) {
       const target = await endpointFor(to);
       if (!target) throw new Error("The selected session is outside this recruiting conversation.");
       if (!home && role && target.address === "kruit") {
-        const evidence = await roleReportEvidence(prisma, { ...actor, botId, threadId }, role.id);
-        return message + "\n\nReporting role conversation and verified recruiter excerpts for its current criteria: " +
-          JSON.stringify(evidence);
+        const [evidence, expense] = await Promise.all([
+          roleReportEvidence(prisma, { ...actor, botId, threadId }, role.id),
+          roleSearchExpense(scope, role.id),
+        ]);
+        return [
+          message,
+          "Reporting role conversation and verified recruiter excerpts for its current criteria: " +
+            JSON.stringify(evidence),
+          expense,
+        ].join("\n\n");
       }
       if (!home) return message;
       // The native sender always supplies the final source reference, even on an autonomous

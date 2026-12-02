@@ -32,7 +32,7 @@
 // its strict review on this run, including when no graduation history was supplied.
 
 import { spawn } from "node:child_process";
-import { observeReportingResults, reportingObservationProblems } from "./fixtures/reporting-observation.mjs";
+import { observeReportingResults, recordSubsetCards, reportingObservationProblems, reportingSubsetProblems } from "./fixtures/reporting-observation.mjs";
 import { reportingProfiles } from "./fixtures/reporting-search.mjs";
 import { independentQuestions } from "./independent-questions.mjs";
 import { reviewerContext, reviewerEvidence, savedCandidateEvidence, savedRoleEvidence, savedRoleEvidenceText } from "./reviewer-recruiting-evidence.mjs";
@@ -944,6 +944,7 @@ async function play(journey, label, owner, mailbox, out) {
       throw new InfraError(`no network switch on this environment (${error.message})`);
     }
   };
+  const subsetCards = [];
   let reportingTurn = 1;
   const reporting = journey.reportingSearch && observeReportingResults({
     openWindow: openRecruiterWindow, rpc, currentTurn: () => reportingTurn,
@@ -972,6 +973,7 @@ async function play(journey, label, owner, mailbox, out) {
       const chats = (await transcripts(rpc, startedAt, journey.chinese)).filter(({group}) => belongsToPlay(group.id));
       noteBrokenTools(journey.name, chats);
       const screen = ui ? await ui.view() : null;
+      if (reporting && ui) await recordSubsetCards(ui, subsetCards, "active");
       // A card can arrive while Chromium waits for the new role drawer to settle.
       // Resolve actionable IDs after reading the page shown to the recruiter.
       const cards = (await cardsOpen(rpc)).filter(card => belongsToPlay(card.groupId));
@@ -1400,6 +1402,15 @@ async function play(journey, label, owner, mailbox, out) {
     if (reporting) {
       const failure = await reporting.finish();
       if (failure) throw new InfraError("Reporting browser observation failed: " + failure.error);
+      await recordSubsetCards(ui, subsetCards, "active");
+      const reopened = await openRecruiterWindow();
+      try {
+        for (const role of (await groupsOf(rpc)).filter(group => group.id.startsWith("role-") && reviewRole(group))) {
+          await reopened.openChat(role.id);
+          await reopened.view();
+          await recordSubsetCards(reopened, subsetCards, "reopened");
+        }
+      } finally { await reopened.close(); }
     }
     const reviewEvidence = await readReviewEvidence(chats);
     const renderedScreens = await captureRecruitingScreens();
@@ -1446,7 +1457,7 @@ async function play(journey, label, owner, mailbox, out) {
       : undefined;
     return {
       turns,
-      ...(reporting ? {reportingResults: reporting.samples, originalProfiles: reportingProfiles} : {}),
+      ...(reporting ? {reportingResults: reporting.samples, originalProfiles: reportingProfiles, subsetCards} : {}),
       finalVisibleCards,
       ...(connectionDelivery ? { connectionDelivery } : {}),
       leftRunning,
@@ -1475,7 +1486,7 @@ async function play(journey, label, owner, mailbox, out) {
     const chats = await transcripts(rpc, startedAt, journey.chinese, true).catch(() => []);
     error.partial = { turns, chats, ...(candidates.length ? { candidateMode, candidateDecisions } : {}) };
     if (journey.requiresSearchEvidence) {
-      if (reporting) Object.assign(error.partial, {reportingResults: reporting.samples, originalProfiles: reportingProfiles});
+      if (reporting) Object.assign(error.partial, {reportingResults: reporting.samples, originalProfiles: reportingProfiles, subsetCards});
       error.partial.reviewEvidence = await readReviewEvidence(chats).catch((cause) => ({ error: cause.message }));
       error.partial.records = await records(rpc, startedAt, before).catch(() => []);
       error.partial.renderedScreens = await captureRecruitingScreens().catch(() => []);
@@ -1685,7 +1696,7 @@ async function judge(journey, result, requests = []) {
       .map(({ turn, replyTo, cardMessageId, visibleCards }) => ({ turn, replyTo, cardMessageId, visibleCards })),
     finalVisibleCards: result.finalVisibleCards,
     ...(journey.reportingSearch ? {
-      reportingResultsAtTurn: result.reportingResults, sealedOriginalProfiles: result.originalProfiles,
+      reportingResultsAtTurn: result.reportingResults, sealedOriginalProfiles: result.originalProfiles, subsetCards: result.subsetCards,
     } : {}),
     ...(result.accountMemoryScreen ? { independentAccountMemoryPageAfterRecruiterLeft: result.accountMemoryScreen } : {}),
     ...(journey.observeOwnGmail ? { providerMailboxAtTurn: result.turns.filter(t => t.providerMailbox).map(t => ({turn:t.turn, ...t.providerMailbox})) } : {}),
@@ -1738,7 +1749,7 @@ function latencyLine(turns) {
 function strictBar(journey, verdict, result, error) {
   const bar = strictJourneyBar(journey, verdict, result, error, (caught) => caught instanceof InfraError);
   if (journey.reportingSearch && result) {
-    bar.checks.push(...reportingObservationProblems(result));
+    bar.checks.push(...reportingObservationProblems(result), ...reportingSubsetProblems(result));
     if (bar.checks.length) bar.pass = false;
   }
   if (journey.candidateCalendar && journey.calendar && result) {

@@ -2832,6 +2832,58 @@ it("defers hidden conversation icons until revealed without remounting the draft
   expect(shellApi.send).not.toHaveBeenCalled();
 });
 
+it("opens a saved candidate subset from the conversation message on reload", async () => {
+  const message: ThreadMessage = {
+    id: "subset-message",
+    threadId: "thread-1",
+    role: "bot",
+    botId: "bot-1",
+    seq: 2,
+    createdAt: "2026-01-01T00:00:00Z",
+    blocks: [
+      {
+        kind: "candidate_subset",
+        groupId: "group-1",
+        result: {
+          operation: "subset",
+          roleId: "internal-role",
+          roleRevisionId: "revision-2",
+          round: 1,
+          criterion: "Documented rollout work",
+          count: 1,
+          populationCount: 2,
+          complete: true,
+          members: [{ candidateKey: "person-a", name: "Casey" }],
+          otherReviewed: [{ candidateKey: "person-b", name: "Sam" }],
+          unresolvedKeys: [],
+        },
+      },
+    ],
+  };
+  await renderFeedbackShell("group", undefined, {
+    initialPath: "/app/g/group-1?view=conversation",
+    openFeedback: false,
+    messages: [JSON.parse(JSON.stringify(message))],
+  });
+  await vi.waitFor(async () => {
+    await act(async () => {});
+    expect(container!.querySelector('[data-testid="candidate-subset"]')).not.toBeNull();
+  }, 5_000);
+  const card = container!.querySelector(
+    '[data-message-id="subset-message"] [data-testid="candidate-subset"]',
+  );
+  expect(card?.getAttribute("data-role-revision-id")).toBe("revision-2");
+  expect(card?.querySelector('[data-testid="subset-count"]')?.textContent).toBe("1 of 2 supported");
+  expect(
+    card?.querySelector('[data-group="members"] [data-candidate-key="person-a"]')?.textContent,
+  ).toBe("Casey");
+  expect(
+    card?.querySelector('[data-group="otherReviewed"] [data-candidate-key="person-b"]')
+      ?.textContent,
+  ).toBe("Sam");
+  expect(card?.querySelector("a")?.getAttribute("href")).toBe("/app/g/group-1?view=results");
+});
+
 it("replaces role chat with candidate detail and restores the same draft on return", async () => {
   setToolActivityPreference("off");
   const view = await renderFeedbackShell("group", undefined, {

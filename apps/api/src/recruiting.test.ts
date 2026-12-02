@@ -3393,6 +3393,7 @@ describe("native recruiting RPC", () => {
     });
     const sources = {
       roleId: "role",
+      roleRevisionId: "revision",
       candidateKey: "candidate",
       items: [],
       nextCursor: null,
@@ -3649,7 +3650,7 @@ describe("retained candidate report API", () => {
       outputId: null,
       observedAt: "2026-10-17T00:00:00.000Z",
     };
-    const page = { ...input, items: [occurrence], nextCursor: null, total: 1 };
+    const page = { ...input, roleRevisionId: "revision", items: [occurrence], nextCursor: null, total: 1 };
     vi.mocked(db.listRecruitingCandidateSources).mockResolvedValue(page);
     const get = vi.fn(async () => bytes);
     const findFirst = vi.fn(async () => ({
@@ -3663,7 +3664,11 @@ describe("retained candidate report API", () => {
       size: bytes.length,
     }));
     const deps = {
-      prisma: { artifact: { findFirst } } as unknown as PrismaClient,
+      prisma: {
+        artifact: { findFirst },
+        mcpServer: { findMany: async () => [] },
+        recruitingCandidateOccurrence: { findMany: async () => [] },
+      } as unknown as PrismaClient,
       artifacts: { get } as unknown as ArtifactStore,
     };
     return { deps, get, findFirst, page, occurrence, bytes, snapshot };
@@ -6866,9 +6871,14 @@ describe("role candidates (search results + CRM merged list)", () => {
       botId: "bot",
       threadId: "thread",
     } as unknown as Parameters<typeof api.getRecruitingRoleCandidates>[2];
+    const candidateDb = {
+      ...prisma,
+      mcpServer: { findMany: async () => [] },
+      recruitingCandidateOccurrence: { findMany: async () => [] },
+    } as unknown as PrismaClient;
     const page = await api.getRecruitingRoleCandidates(
       {
-        prisma,
+        prisma: candidateDb,
         artifacts: {} as ArtifactStore,
         connectors: { execute },
         reauthorize: async () => target,
@@ -6877,7 +6887,7 @@ describe("role candidates (search results + CRM merged list)", () => {
       target,
       { threadId: "thread", query: "a", shortlistedOnly: true },
     );
-    expect(db.listRecruitingCandidates).toHaveBeenCalledWith(prisma, actor, {
+    expect(db.listRecruitingCandidates).toHaveBeenCalledWith(candidateDb, actor, {
       roleId: "role",
       limit: 25,
       sort: "ranking",

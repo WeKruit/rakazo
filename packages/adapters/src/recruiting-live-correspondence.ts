@@ -12,6 +12,7 @@ import { mcpObject } from "@rakazo/core/node/approval-effect-key";
 import type { PrismaClient } from "@rakazo/db";
 import {
   confirmedSendRecipients,
+  googleEventArguments,
   IsolationError,
   listRecruitingSchedulingPlans,
   listRoleCampaigns,
@@ -438,7 +439,7 @@ export async function refreshRecruitingCorrespondence(
       start: plan.calendar.start,
       end: plan.calendar.end,
       timeZone: plan.candidate.timeZone,
-      attendees: [plan.candidate.email, plan.interviewer.email],
+      attendees: googleEventArguments(plan).attendees.map(({ email }) => email),
       status: plan.bookingStatus === "completed" ? "booked" : (plan.bookingStatus ?? "planned"),
       location: null,
       url: null,

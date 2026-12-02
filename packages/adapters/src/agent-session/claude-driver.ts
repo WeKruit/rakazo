@@ -13,6 +13,10 @@ import {
   type StopHookInput,
 } from "@anthropic-ai/claude-agent-sdk";
 import {
+  type RecruitingCandidateSubsetResult,
+  RecruitingCandidateSubsetResultSchema,
+} from "@rakazo/contracts";
+import {
   RUN_COST_LIMIT_USD,
   RUN_WALL_CLOCK_LIMIT_MS,
   type RunBudgetLimit,
@@ -157,6 +161,7 @@ type Run = {
   source?: Source;
   recruiterSources?: Map<string, Source>;
   handoffs?: RoleHandoffs;
+  candidateSubsets?: Map<string, RecruitingCandidateSubsetResult>;
   answer?: ClaudeCardAnswer;
 };
 function roleMailInputId(input: Input | undefined) {
@@ -1070,8 +1075,13 @@ async function runClaudeQuery(
           );
         },
         started: (name, id, args) => projection.startTool(current.id, name, id, args),
-        ended: (name, id, result, isError) =>
-          projection.endTool(current.id, name, id, result, isError),
+        ended: async (name, id, result, isError) => {
+          await projection.endTool(current.id, name, id, result, isError);
+          if (!roleAgent || isError || config.storedToolName(name) !== "recruiting_candidates") return;
+          const subset = RecruitingCandidateSubsetResultSchema.safeParse(result.details);
+          if (subset.success && endpoint.title === `role-${subset.data.roleId}`)
+            (current.candidateSubsets ??= new Map()).set(id, subset.data);
+        },
       };
     };
     // A native query can consume several recruiter messages in one model turn. The address
@@ -1619,10 +1629,17 @@ async function runClaudeQuery(
                     roleAgent &&
                     target === "kruit" &&
                     (await originalReceipt(event.tool_use_id));
-                  const roleBody =
-                    online && !recorded && roleAgent && target === "kruit"
-                      ? await endpoint.sourceFor(target, raw.message!)
-                      : raw.message;
+                  let roleBody = raw.message;
+                  if (online && !recorded && roleAgent && target === "kruit") {
+                    const subsets = intendedRun?.candidateSubsets;
+                    if (subsets?.size)
+                      roleBody = [
+                        roleBody,
+                        "Candidate subset results from this role and turn, in completion order. Use the members and count returned for each criterion.",
+                        JSON.stringify([...subsets.values()]),
+                      ].join("\n\n");
+                    roleBody = await endpoint.sourceFor(target, roleBody!);
+                  }
                   // Reserve the native call before another hook can observe the same ID.
                   const returning =
                     endpoint.title !== "kruit" && target === "kruit" && owed?.runId === run?.id

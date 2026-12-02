@@ -158,6 +158,8 @@ function replyBlockText(block: MessageBlock): string {
       return block.title;
     case "view":
       return block.title ?? "";
+    case "candidate_subset":
+      return block.result.criterion;
     case "card":
       return block.lines.map((line) => `${line.k}: ${line.v}`).join(" · ");
     case "steps":

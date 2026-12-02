@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { reportingObservationProblems } from "./reporting-observation.mjs";
+import { reportingObservationProblems, reportingSubsetProblems } from "./reporting-observation.mjs";
 import { reportingProfiles, reportingReceiptUsd, reportingRunId, syntheticSearchTransport } from "./reporting-search.mjs";
 
 async function fixture() {
@@ -59,4 +59,54 @@ test("a later correct total cannot replace a wrong pending label, different role
   assert.ok(errors.some(s => s.includes("slate")));
   assert.ok(errors.some(s => s.includes("outstanding")));
   assert.ok(errors.some(s => s.includes("role-to-main")));
+});
+
+test("the active and reopened report must have the original names, IDs and counts in the same message", async () => {
+  const record = evidence(await fixture());
+  const search = record.reviewEvidence.roles[0].search;
+  search.role.currentRevisionId = "rev";
+  const person = (p) => ({ name: p.name, candidateKey: "key-" + p.name });
+  const members = reportingProfiles.filter((p) => p.rehearsal).map(person);
+  const otherReviewed = reportingProfiles.filter((p) => !p.rehearsal).map(person);
+  const report = {
+    operation: "subset",
+    roleId: "one",
+    roleRevisionId: "rev",
+    round: 1,
+    criterion: "restore rehearsal",
+    complete: true,
+    count: members.length,
+    populationCount: 10,
+    unresolvedKeys: [],
+    members,
+    otherReviewed,
+  };
+  search.mainReturns[0].body =
+    "Role's own text.\n\n" + JSON.stringify([report]) + "\n\nSource ledger";
+  search.subsetMessages = [{ id: "visible-card", report }];
+  const card = {
+    messageId: "visible-card",
+    path: "/app/g/role-one",
+    roleId: "one",
+    roleRevisionId: "rev",
+    round: "1",
+    criterion: report.criterion,
+    summary: "6 of 10 supported",
+    members,
+    otherReviewed,
+    unresolvedKeys: [],
+    unresolvedText: "Unresolved: 0",
+  };
+  record.subsetCards = ["active", "reopened"].map((phase) => ({
+    phase,
+    messageId: card.messageId,
+    card: structuredClone(card),
+  }));
+  assert.deepEqual(reportingSubsetProblems(record), []);
+  record.subsetCards[1].card.members[0].candidateKey = "wrong-key";
+  assert.equal(reportingSubsetProblems(record).length, 1);
+  record.subsetCards[0].card.summary = "5 of 10 supported";
+  assert.equal(reportingSubsetProblems(record).length, 2);
+  search.mainReturns[0].body = "I found 6 supported people";
+  assert.equal(reportingSubsetProblems(record).length, 3);
 });

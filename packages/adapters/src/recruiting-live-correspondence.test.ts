@@ -205,6 +205,45 @@ describe("live role correspondence", () => {
       { id: "calendar:booked", status: "cancelled", roleAssociation: "booking" },
     ]);
   });
+  it.each([true, false])(
+    "lists the planned invitees when the interviewer is organizer: %s",
+    async (organizer) => {
+      const { prisma } = fixture();
+      const candidate = "person@example.test";
+      const interviewer = "interviewer@example.test";
+      const guest = "reviewer@example.test";
+      vi.mocked(listRecruitingSchedulingPlans).mockResolvedValueOnce({
+        plans: [
+          {
+            id: "with-guest",
+            roleTitle: "Designer",
+            candidate: { name: "Morgan", email: candidate, timeZone: "UTC" },
+            interviewer: { name: "Quinn", email: interviewer, timeZone: "UTC" },
+            interviewerIsOrganizer: organizer,
+            requests: { guests: [guest], notes: "" },
+            calendar: { start: "2026-12-08T15:00:00Z", end: "2026-12-08T15:30:00Z" },
+          },
+        ],
+        slots: [],
+        partial: false,
+      } as never);
+      const output = empty();
+      await refreshRecruitingCorrespondence(
+        { prisma, connectors: { execute: vi.fn() } },
+        actor,
+        { roleId: "role", threadId: "thread", view: "interview" },
+        [],
+        output,
+      );
+      expect(output.events).toHaveLength(1);
+      expect(output.events[0]).toMatchObject({
+        id: "plan:with-guest",
+        status: "planned",
+        attendees: organizer ? [candidate, guest] : [candidate, interviewer, guest],
+      });
+      expect(output.events[0]).not.toHaveProperty("attendeeResponses");
+    },
+  );
   it("shows only the rescheduled provider event for a previously booked plan", async () => {
     const { prisma } = fixture();
     const start = "2026-12-09T15:00:00Z";
@@ -220,6 +259,7 @@ describe("live role correspondence", () => {
             timeZone: "UTC",
           },
           interviewer: { email: "client@example.test" },
+          requests: { guests: ["original-guest@example.test"], notes: "" },
           calendar: {
             sourceId: "calendar",
             start: "2026-12-08T15:00:00Z",
@@ -245,7 +285,7 @@ describe("live role correspondence", () => {
                 status: "confirmed",
                 start: { dateTime: start },
                 end: { dateTime: end },
-                attendees: [{ email: "candidate@example.test" }],
+                attendees: [{ email: "candidate@example.test", responseStatus: "accepted" }],
               },
             ],
           },
@@ -260,15 +300,14 @@ describe("live role correspondence", () => {
       [source("calendar")],
       output,
     );
-    expect(
-      output.events.map(({ id, start, roleAssociation }) => ({
-        id,
-        start,
-        roleAssociation,
-      })),
-    ).toEqual([
-      { id: "calendar:same-event", start, roleAssociation: "booking" },
-    ]);
+    expect(output.events).toHaveLength(1);
+    expect(output.events[0]).toMatchObject({
+      id: "calendar:same-event",
+      start,
+      roleAssociation: "booking",
+      attendees: ["candidate@example.test"],
+      attendeeResponses: [{ email: "candidate@example.test", status: "accepted" }],
+    });
   });
   it("does not read the calendar for a role with nobody to match", async () => {
     const { prisma } = fixture();

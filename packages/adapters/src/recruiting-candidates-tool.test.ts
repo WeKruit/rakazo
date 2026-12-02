@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { AdapterContext, ArtifactStore } from "@rakazo/adapter-kit";
 import type { Actor } from "@rakazo/contracts";
+import { RecruitingCandidateSubsetResultSchema } from "@rakazo/contracts";
 import type { PrismaClient, RecruiterSeen } from "@rakazo/db";
 import { createLogger, createTestSink, getLogger, installLogger } from "@rakazo/logging";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -121,6 +122,15 @@ function fixture() {
 }
 
 describe("native saved candidate reads", () => {
+  it("keeps the saved role contact's address when there is no enrichment receipt", async () => {
+    const f = fixture();
+    db.candidates.mockResolvedValueOnce({
+      roleId: "role", total: 1, nextCursor: null,
+      items: [{ candidateKey: "candidate-saved", email: "saved@example.test" }],
+    });
+    const page = await executeRecruitingCandidatesTool(f.deps, trusted, { operation: "list", roleId: "role" }, context);
+    expect(page).toMatchObject({items: [{candidateKey: "candidate-saved", email: "saved@example.test"}]});
+  });
   function sourceFixture() {
     const f = fixture();
     const snapshot = {
@@ -227,22 +237,23 @@ describe("native saved candidate reads", () => {
     });
     it("counts the eight distinct selected people from the same round and revision", async () => {
       const f = fixture();
-      expect(
-        await executeRecruitingCandidatesTool(
-          f.deps,
-          trusted,
-          {
-            ...selection,
-            matchedKeys: [...matchedKeys, matchedKeys[0]],
-          },
-          context,
-        ),
-      ).toMatchObject({
+      const receipt = await executeRecruitingCandidatesTool(
+        f.deps,
+        trusted,
+        {
+          ...selection,
+          matchedKeys: [...matchedKeys, matchedKeys[0]],
+          otherKeys: [...otherKeys, otherKeys[0]],
+        },
+        context,
+      );
+      expect(RecruitingCandidateSubsetResultSchema.parse(receipt)).toMatchObject({
         roleId: "role",
         roleRevisionId: "revision",
         round: 1,
         criterion: selection.criterion,
         members: people.slice(0, 8),
+        otherReviewed: people.slice(8),
         count: 8,
         complete: true,
         populationCount: 10,
@@ -267,6 +278,7 @@ describe("native saved candidate reads", () => {
       );
       expect(result).toMatchObject({
         members: people.slice(0, 8),
+        otherReviewed: [people[8]],
         count: null,
         complete: false,
         populationCount: 10,
@@ -285,7 +297,13 @@ describe("native saved candidate reads", () => {
         },
         context,
       );
-      expect(result).toMatchObject({ count: 0, complete: true, members: [], unresolvedKeys: [] });
+      expect(result).toMatchObject({
+        count: 0,
+        complete: true,
+        members: [],
+        otherReviewed: people,
+        unresolvedKeys: [],
+      });
     });
     it("can read an explicitly selected role from the account conversation", async () => {
       db.roleId.mockResolvedValueOnce(null);
@@ -697,7 +715,7 @@ describe("native saved candidate reads", () => {
       );
       expect(result).toEqual({
         ...page,
-        items: page.items.map((item) => ({ ...item, email: "not_looked_up" })),
+        items: page.items.map((item) => ({ ...item, contactLookup: "not_looked_up" })),
       });
       expect(db.workspace).toHaveBeenCalledWith(f.deps.prisma, actor, { threadId: "thread" });
       expect(db.candidates).toHaveBeenCalledWith(f.deps.prisma, actor, {
@@ -774,9 +792,9 @@ describe("native saved candidate reads", () => {
     );
     expect(result).toMatchObject({
       items: [
-        { candidateKey: "candidate-one", email: { address: "person@example.test", type: "work" } },
-        { candidateKey: "candidate-two", email: "none_found" },
-        { candidateKey: "candidate-three", email: "not_looked_up" },
+        { candidateKey: "candidate-one", email: "person@example.test", contactLookup: { address: "person@example.test", type: "work" } },
+        { candidateKey: "candidate-two", contactLookup: "none_found" },
+        { candidateKey: "candidate-three", contactLookup: "not_looked_up" },
       ],
     });
   });

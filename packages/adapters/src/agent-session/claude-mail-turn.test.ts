@@ -45,6 +45,7 @@ vi.mock("./session-load.js", () => ({
   recruitingClaudeEffort: vi.fn(),
   loadSessionConfig: async () => ({
     skills: [],
+    storedToolName: (name: string) => name,
     currentSkills: async () => [],
     runFacts: async () => [],
     toolSet: { tools: [{ name: "ask_user" }, { name: "mail__reply_to_email" }, { name: "recruiting_scheduling" }, ...native.connectorTools()] },
@@ -54,7 +55,8 @@ vi.mock("./room-catchup.js", () => ({
   prismaCatchupSource: vi.fn(),
   roomCatchup: async () => ({ messages: [], seenThrough: 1 }),
 }));
-vi.mock("./claude-peers.js", () => ({
+vi.mock("./claude-peers.js", async (load) => ({
+  ...(await load<typeof import("./claude-peers.js")>()),
   openClaudePeer: async () => ({
     recruiting: true,
     title: native.title,
@@ -65,6 +67,8 @@ vi.mock("./claude-peers.js", () => ({
     started: vi.fn(),
     closed: vi.fn(),
     addresses: async () => [],
+    prepareSend: async (to: string) => to === "kruit",
+    sourceFor: async (_to: string, message: string) => message,
     verifiedOrigin: async () => "kruit",
     receivedRecruiterSource: async () => ({ messageId: "original" }),
   }),
@@ -80,6 +84,7 @@ vi.mock("./claude-transcript.js", () => ({ claudeTranscript: vi.fn() }));
 vi.mock("./run-projection.js", () => ({
   createRunProjection: () => ({
     openRun: vi.fn(),
+    endTool: vi.fn(),
     finishRun: native.finish,
     postText: native.post,
   }),
@@ -207,6 +212,72 @@ it("only projects the final answer of a recruiting SDK turn", async () => {
     yield { ...success(id), result: answer };
   });
   expect(native.post.mock.calls).toEqual([[human.id, answer, "public"]]);
+});
+
+it("returns each successful candidate subset from this role and run on its native message", async () => {
+  const rows = [human];
+  const nextHuman = { ...human, id: "next-human" };
+  const first = {
+    operation: "subset",
+    roleId: "one",
+    roleRevisionId: "rev",
+    round: 2,
+    criterion: "direct delivery experience",
+    populationCount: 2,
+    members: [{ candidateKey: "a", name: "Aya" }],
+    otherReviewed: [{ candidateKey: "b", name: "Bea" }],
+    count: 1,
+    unresolvedKeys: [],
+    complete: true,
+  };
+  const second = {
+    ...first,
+    criterion: "speaking experience",
+    members: [],
+    otherReviewed: first.members,
+    count: null,
+    unresolvedKeys: ["b"],
+    complete: false,
+  };
+  const output = (details: unknown) => ({
+    content: [{ type: "text" as const, text: "A model summary of unrelated amounts and counts." }],
+    details,
+  });
+  const reports: string[] = [];
+  await worker(rows, async function* (_stop, next) {
+    expect(await next()).toBe(human.id);
+    const active = vi.mocked(createClaudeToolServer).mock.lastCall![3];
+    const oldRun = await active();
+    await oldRun.ended("recruiting_candidates", "a", output(first), false);
+    await oldRun.ended("recruiting_candidates", "b", output(second), false);
+    await oldRun.ended("recruiting_candidates", "c", output({ ...first, roleId: "other" }), false);
+    await oldRun.ended("recruiting_candidates", "d", output(first), true);
+    await oldRun.ended("another_tool", "e", output(first), false);
+    const config = native.query.mock.lastCall![0].options;
+    const send = config.hooks.PreToolUse.find(
+      (rule: { matcher?: string }) => rule.matcher === "SendMessage",
+    ).hooks[0];
+    const report = async (id: string) => {
+      const result = await send({
+        hook_event_name: "PreToolUse",
+        session_id: "native",
+        tool_name: "SendMessage",
+        tool_use_id: id,
+        tool_input: { to: "kruit", message: "Role update." },
+      });
+      expect(result.hookSpecificOutput.permissionDecision).toBe("allow");
+      reports.push(result.hookSpecificOutput.updatedInput.message);
+    };
+    await report("first-report");
+    rows.push(nextHuman);
+    yield success(human.id);
+    expect(await next()).toBe(nextHuman.id);
+    await oldRun.ended("recruiting_candidates", "late", output(first), false);
+    await report("later-report");
+    yield success(nextHuman.id);
+  });
+  expect(JSON.parse(reports[0]!.split("\n").at(-1)!)).toEqual([first, second]);
+  expect(reports[1]).toBe("Role update.");
 });
 
 it("asks for the unresolved earlier original at native Stop and accepts its recorded disposition", async () => {

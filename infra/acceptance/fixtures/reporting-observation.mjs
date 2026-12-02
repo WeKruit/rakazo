@@ -101,3 +101,182 @@ export function reportingObservationProblems(result) {
     issues.push("No delivered role-to-main report tied to a recruiter-visible answer");
   return issues;
 }
+
+// Only read a report visible in the chat drawer. Ignore hidden duplicate render trees.
+export async function visibleSubsetCards(browser) {
+  return browser.page.getByTestId("candidate-subset").evaluateAll((nodes) => {
+    const visible = (element) =>
+      element &&
+      element.getClientRects().length &&
+      element.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+    return nodes.filter(visible).map((card) => {
+      const label = (id) => {
+        const item = card.querySelector('[data-testid="' + id + '"]');
+        return visible(item) ? item.innerText.trim() : null;
+      };
+      const group = (id) =>
+        [...card.querySelectorAll('[data-group="' + id + '"] [data-candidate-key]')]
+          .filter(visible)
+          .map((row) => ({ candidateKey: row.dataset.candidateKey, name: row.innerText.trim() }));
+      const unresolved = card.querySelector('[data-group="unresolvedKeys"]');
+      const unresolvedText = visible(unresolved) ? unresolved.innerText.trim() : null;
+      let unresolvedKeys;
+      try {
+        unresolvedKeys = JSON.parse(unresolved?.dataset.candidateKeys);
+      } catch {
+        unresolvedKeys = null;
+      }
+      return {
+        messageId: card.closest("[data-message-id]")?.dataset.messageId ?? null,
+        path: location.pathname + location.search,
+        roleId: card.dataset.roleId,
+        roleRevisionId: card.dataset.roleRevisionId,
+        round: card.dataset.round,
+        criterion: label("subset-criterion"),
+        summary: label("subset-count"),
+        members: group("members"),
+        otherReviewed: group("otherReviewed"),
+        unresolvedKeys,
+        unresolvedText,
+      };
+    });
+  });
+}
+
+export async function recordSubsetCards(browser, samples, phase) {
+  for (const card of await visibleSubsetCards(browser)) {
+    if (
+      samples.some(
+        (row) =>
+          row.phase === phase &&
+          row.messageId === card.messageId &&
+          JSON.stringify(row.card) === JSON.stringify(card),
+      )
+    )
+      continue;
+    samples.push({
+      phase,
+      messageId: card.messageId,
+      observedAt: new Date().toISOString(),
+      card,
+      screenshot: await browser.shot("subset-" + phase),
+    });
+  }
+}
+
+function sortedPeople(people) {
+  return people.map((p) => JSON.stringify([p.candidateKey, p.name])).sort();
+}
+const same = (left, right) => JSON.stringify(left) === JSON.stringify(right);
+function matchesMembership(value, expected) {
+  return (
+    value?.roleId === expected.roleId &&
+    value.roleRevisionId === expected.roleRevisionId &&
+    value.complete === true &&
+    value.count === expected.members.length &&
+    value.populationCount === expected.members.length + expected.otherReviewed.length &&
+    Array.isArray(value.unresolvedKeys) &&
+    value.unresolvedKeys.length === 0 &&
+    Array.isArray(value.members) &&
+    same(sortedPeople(value.members), sortedPeople(expected.members)) &&
+    Array.isArray(value.otherReviewed) &&
+    same(sortedPeople(value.otherReviewed), sortedPeople(expected.otherReviewed))
+  );
+}
+
+export function reportingSubsetProblems(result) {
+  const role = result.reviewEvidence?.roles?.[0],
+    search = role?.search;
+  if (!search) return ["No role-scoped source for the browser subset"];
+  const expected = {
+    roleId: search.role.id,
+    roleRevisionId: search.role.currentRevisionId,
+    members: [],
+    otherReviewed: [],
+  };
+  const first = new Set(search.rounds.find((round) => round.round === 1)?.candidateKeys ?? []);
+  for (const profile of reportingProfiles) {
+    const keys = new Set(
+      search.occurrences
+        .filter((o) => first.has(o.candidateKey) && o.linkedinUrl === profile.url)
+        .map((o) => o.candidateKey),
+    );
+    if (keys.size !== 1)
+      return ["Cannot bind the operator log to exactly one person on the first slate"];
+    expected[profile.rehearsal ? "members" : "otherReviewed"].push({
+      name: profile.name,
+      candidateKey: [...keys][0],
+    });
+  }
+  const native = (search.mainReturns ?? [])
+    .filter(
+      (row) =>
+        row.deliveredAt &&
+        row.receipt?.id &&
+        result.chats.some(
+          (chat) =>
+            chat.group.id === row.mainGroupId &&
+            chat.messages.some(
+              (m) => row.visibleMessageIds.includes(m.id) && m.role === "bot" && m.text,
+            ),
+        ),
+    )
+    .flatMap((row) =>
+      (row.body ?? "").split("\n").flatMap((line) => {
+        try {
+          const value = JSON.parse(line);
+          return Array.isArray(value) ? value.filter((v) => v?.operation === "subset") : [];
+        } catch {
+          return [];
+        }
+      }),
+    );
+  const errors = [];
+  if (!native.some((value) => matchesMembership(value, expected)))
+    errors.push(
+      "No native role-to-main subset matches the independently identified people and remainder",
+    );
+  const messages = search.subsetMessages ?? [];
+  const rolePath = "/app/g/" + encodeURIComponent(role.groupId);
+  const active = (result.subsetCards ?? []).filter(
+    (row) =>
+      row.phase === "active" &&
+      row.card.path.split("?")[0] === rolePath &&
+      messages.some(
+        (saved) =>
+          saved.id === row.messageId &&
+          matchesMembership(saved.report, expected) &&
+          saved.report.criterion === row.card.criterion &&
+          (saved.report.round === undefined
+            ? row.card.round === undefined
+            : row.card.round === String(saved.report.round)),
+      ) &&
+      row.card.roleId === expected.roleId &&
+      row.card.roleRevisionId === expected.roleRevisionId &&
+      row.card.summary === expected.members.length + " of " + first.size + " supported" &&
+      same(sortedPeople(row.card.members), sortedPeople(expected.members)) &&
+      same(sortedPeople(row.card.otherReviewed), sortedPeople(expected.otherReviewed)) &&
+      Array.isArray(row.card.unresolvedKeys) &&
+      row.card.unresolvedKeys.length === 0 &&
+      /\b0\b/.test(row.card.unresolvedText ?? ""),
+  );
+  if (!active.length)
+    errors.push(
+      "No active recruiter-facing subset card matches the saved report and original profiles",
+    );
+  if (
+    !active.some((live) =>
+      result.subsetCards.some(
+        (row) =>
+          row.phase === "reopened" &&
+          row.messageId === live.messageId &&
+          row.card.path.split("?")[0] === rolePath &&
+          same({ ...row.card, path: rolePath }, { ...live.card, path: rolePath }),
+      ),
+    )
+  )
+    errors.push(
+      "The same role message and its verified subset were not observed after reopening the chat",
+    );
+  return errors;
+}

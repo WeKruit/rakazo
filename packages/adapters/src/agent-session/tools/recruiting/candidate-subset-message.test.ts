@@ -1,0 +1,125 @@
+import type { RecruitingCandidateSubsetResult } from "@rakazo/contracts";
+import { describe, expect, it, vi } from "vitest";
+import { candidatesTool } from "./candidates.js";
+import type { ToolCall } from "../contract.js";
+import type { RecruitingToolDeps } from "./turn.js";
+
+const mocks = vi.hoisted(() => ({ read: vi.fn(), turn: vi.fn(), publish: vi.fn() }));
+vi.mock("../../../recruiting-candidates-tool.js", () => ({
+  executeRecruitingCandidatesTool: mocks.read,
+}));
+vi.mock("./turn.js", () => ({ loadTurn: mocks.turn }));
+vi.mock("../../run-projection.js", () => ({ publishMessage: mocks.publish }));
+
+const result: RecruitingCandidateSubsetResult = {
+  operation: "subset",
+  roleId: "role",
+  roleRevisionId: "r2",
+  criterion: "covered an incident",
+  round: 1,
+  count: 0,
+  complete: true,
+  members: [],
+  otherReviewed: [{ candidateKey: "one", name: "One" }],
+  unresolvedKeys: [],
+  populationCount: 1,
+};
+const run = {
+  id: "run",
+  threadId: "thread",
+  userId: "user",
+  botId: "bot",
+  spaceId: "space",
+  trigger: "user",
+};
+const turn = {
+  run,
+  thread: { id: "thread", activeRecruitingRoleId: "role", groupId: "group" },
+  turnMessage: { role: "user" },
+  accountWide: false,
+};
+const call = { invocationId: "invocation", operationId: "run" } as ToolCall;
+const block = { kind: "candidate_subset", result, groupId: "group" };
+
+describe("showing a candidate evidence subset", () => {
+  it("saves the same typed result into the role conversation once and restores the saved result on a duplicate publication", async () => {
+    const findFirst = vi.fn(async () => ({ blocks: [block] }));
+    const deps = {
+      artifacts: {},
+      prisma: { message: { findFirst } },
+    } as unknown as RecruitingToolDeps;
+    mocks.turn.mockResolvedValue(turn);
+    mocks.read.mockResolvedValue(result);
+    mocks.publish.mockResolvedValueOnce({ id: "message" }).mockRejectedValueOnce({ code: "P2002" });
+    const tool = candidatesTool(deps);
+    const args = { operation: "subset", show: true };
+    expect(await tool.run(args, call)).toEqual(result);
+    expect(mocks.publish).toHaveBeenCalledWith(
+      deps,
+      run,
+      "bot",
+      [block],
+      undefined,
+      "candidate-subset:run:invocation",
+    );
+    expect(await tool.run(args, call)).toEqual(result);
+    expect(findFirst).toHaveBeenCalledWith({
+      where: {
+        threadId: "thread",
+        clientNonce: "candidate-subset:run:invocation",
+        runId: "run",
+        role: "bot",
+        botId: "bot",
+      },
+      select: { blocks: true },
+    });
+  });
+  it("links an account-chat report to the selected role's Results", async () => {
+    const actor = { userId: "user", spaceId: "space" };
+    mocks.turn.mockResolvedValue({
+      ...turn,
+      actor,
+      accountWide: true,
+      thread: { id: "thread", activeRecruitingRoleId: null, groupId: "recruiting-global-account" },
+    });
+    mocks.read.mockResolvedValue(result);
+    mocks.publish.mockResolvedValue({ id: "global-message" });
+    const findMany = vi.fn(async () => [
+      { id: "role", title: "Role", sourceThread: { groupId: "role-group" } },
+    ]);
+    const deps = {
+      artifacts: {},
+      prisma: { recruitingRole: { findMany } },
+    } as unknown as RecruitingToolDeps;
+    expect(await candidatesTool(deps).run({ operation: "subset", show: true }, call)).toEqual(
+      result,
+    );
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: { in: ["role"] }, ...actor } }),
+    );
+    expect(mocks.publish).toHaveBeenLastCalledWith(
+      deps,
+      run,
+      "bot",
+      [{ ...block, groupId: "role-group" }],
+      undefined,
+      "candidate-subset:run:invocation",
+    );
+  });
+  it.each([
+    { show: false, trigger: "user", turnMessage: { role: "user" } },
+    { show: true, trigger: "bot_message", turnMessage: { role: "user" } },
+    { show: true, trigger: "recruiting_research", turnMessage: { role: "user" } },
+    { show: true, trigger: "follow_up", turnMessage: undefined },
+  ])(
+    "keeps ordinary and private reads out of the visible conversation",
+    async ({ show, trigger, turnMessage }) => {
+      mocks.publish.mockClear();
+      mocks.turn.mockResolvedValue({ ...turn, run: { ...run, trigger }, turnMessage });
+      mocks.read.mockResolvedValue(result);
+      const deps = { artifacts: {}, prisma: {} } as unknown as RecruitingToolDeps;
+      expect(await candidatesTool(deps).run({ operation: "subset", show }, call)).toEqual(result);
+      expect(mocks.publish).not.toHaveBeenCalled();
+    },
+  );
+});

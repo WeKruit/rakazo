@@ -17,12 +17,15 @@ import {
   candidateCrmIdentities,
   candidateMatchesText,
 } from "./recruiting-candidate-identities.js";
-export { listRecruitingRoleCandidateIdentities, readRecruitingSubsetPopulation } from "./recruiting-candidate-identities.js";
+export {
+  listRecruitingRoleCandidateIdentities,
+  readRecruitingSubsetPopulation,
+} from "./recruiting-candidate-identities.js";
 
 export {
+  attachedCrmTarget,
   calibrationRoundView,
   candidateProfilePages,
-  attachedCrmTarget,
   crmBindingReceipt,
   crmSourceSync,
   requireRole as requireRecruitingRoleForRead,

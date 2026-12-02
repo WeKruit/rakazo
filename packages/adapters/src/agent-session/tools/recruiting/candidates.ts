@@ -1,3 +1,5 @@
+import { MessageBlock, RecruitingCandidateSubsetResultSchema } from "@rakazo/contracts";
+import { isAutomationRunTrigger } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import type { RecruiterListItem } from "../../../recruiting-candidates-tool.js";
 import {
@@ -8,6 +10,7 @@ import { requestCounts } from "../../../recruiting-round-check.js";
 import { roleLinkBlocks } from "../../../role-links.js";
 import { recruitingRoundListText } from "../../../turn-end-guard.js";
 import { publishMessage } from "../../run-projection.js";
+import { isUniqueViolation } from "../builtin/define.js";
 import type { ActionToolDefinition, ToolCall, ToolOutput } from "../contract.js";
 import { recruitingToolText } from "./definition.js";
 import { recruitingToolError } from "./errors.js";
@@ -199,6 +202,45 @@ export function candidatesTool(
           callArgs,
           turn.context,
         );
+        if (
+          args.operation === "subset" &&
+          args.show === true &&
+          turn.turnMessage &&
+          !isAutomationRunTrigger(turn.run.trigger)
+        ) {
+          const subset = RecruitingCandidateSubsetResultSchema.parse(result);
+          const groupId =
+            turn.thread.activeRecruitingRoleId === subset.roleId
+              ? turn.thread.groupId
+              : (await roleLinkBlocks(deps.prisma, turn.actor, [subset.roleId]))[0]?.groupId;
+          const block = {
+            kind: "candidate_subset" as const,
+            result: subset,
+            ...(groupId ? { groupId } : {}),
+          };
+          const clientNonce = `candidate-subset:${turn.run.id}:${call.invocationId}`;
+          try {
+            await publishMessage(deps, turn.run, "bot", [block], undefined, clientNonce);
+          } catch (error) {
+            if (!isUniqueViolation(error)) throw error;
+            const original = await deps.prisma.message.findFirst({
+              where: {
+                threadId: turn.thread.id,
+                clientNonce,
+                runId: turn.run.id,
+                role: "bot",
+                botId: turn.run.botId,
+              },
+              select: { blocks: true },
+            });
+            const posted = MessageBlock.array().safeParse(original?.blocks);
+            const previous =
+              posted.success && posted.data.find((part) => part.kind === "candidate_subset");
+            if (!previous || previous.result.roleId !== subset.roleId) throw error;
+            return previous.result;
+          }
+          return subset;
+        }
         const shown = await showRolePeople(turn, listing, callArgs, result);
         if (shown) return shown as ToolOutput;
         // Asked about earlier roles, Kruit shows each one's card, which opens it in the drawer. A

@@ -45,6 +45,7 @@ async function fixture() {
     blocks: [{ kind: "text", text: "  原话\n  第二行  " }],
   };
   const prisma = {
+    $queryRaw: vi.fn<(sql: Prisma.Sql) => Promise<unknown[]>>().mockResolvedValue([]),
     bot: { findFirst: vi.fn(async () => ({ name: "Kruit", spawnKey: "recruiting:owner:main" })) },
     thread: {
       findFirst: vi.fn(async ({ where }) =>
@@ -87,6 +88,55 @@ async function fixture() {
     });
   return { open, wake, role, message, prisma };
 }
+
+it("attaches the reporting role's current search ledger independently of amounts in the teammate note", async () => {
+  const f = await fixture();
+  const role = await f.open("role-thread");
+  const note = "The SDK shows $0.205 used of $5. Please send the status.";
+  const excerpt = { messageId: "source", quote: "delivery experience" };
+  for (const [requestId, approved, spent, held] of [
+    ["first-request", null, 0, 0.1],
+    ["first-request", null, 0.025, 0.075],
+    ["first-request", null, 0.068, 0],
+    ["next-request", 0, 0, 0],
+    ["next-request", 2.35, 0.015, 0.22],
+  ] as const) {
+    f.prisma.$queryRaw
+      .mockResolvedValueOnce([excerpt])
+      .mockResolvedValueOnce([{ roleId: f.role.id, requestId, approved, spent, held, started: null }]);
+    const body = await role.sourceFor("kruit", note);
+    expect(body).toContain(note);
+    expect(body).toContain(JSON.stringify(excerpt));
+    const record = JSON.parse(body.split("\n").at(-1)!);
+    expect(record).toMatchObject({
+      roleId: f.role.id,
+      requestId,
+      settledUsd: spent,
+      reservedUsd: held,
+      approvedTotalUsd: approved,
+    });
+    expect(new Date(record.observedAt).toISOString()).toBe(record.observedAt);
+    expect(f.prisma.$queryRaw.mock.lastCall![0].values).toEqual(
+      expect.arrayContaining([f.role.id, "space", "recruiter"]),
+    );
+  }
+});
+
+it("delivers the plain role update when no search request exists or its ledger cannot be read", async () => {
+  const f = await fixture();
+  const role = await f.open("role-thread");
+  const note = "The role description was updated.";
+  await expect(role.sourceFor("kruit", note)).resolves.toContain("No current search request");
+  f.prisma.$queryRaw.mockResolvedValueOnce([]).mockRejectedValueOnce(new Error("read failed"));
+  const body = await role.sourceFor("kruit", note);
+  expect(body).toContain(note);
+  expect(body).toContain("search ledger could not be read");
+  expect(body).not.toContain("settledUsd");
+  f.prisma.$queryRaw.mockClear();
+  await expect(role.sourceFor("role-other", note)).rejects.toThrow("outside");
+  expect(f.prisma.$queryRaw).not.toHaveBeenCalled();
+});
+
 it("wakes the chosen idle role and authenticates the OS process in the same account", async () => {
   const f = await fixture();
   const lead = await f.open("lead-thread"),
