@@ -1,7 +1,7 @@
 import { expect, it, vi } from "vitest";
 import { roleRequestParts } from "../role-start.js";
 import { readOnlyClaudeTurn } from "./claude-read-only.js";
-import { reviewClaudeRoleQuestion } from "./claude-role-opening.js";
+import { reviewClaudeRoleOpening, reviewClaudeRoleQuestion } from "./claude-role-opening.js";
 
 vi.mock("../role-start.js", () => ({ roleRequestParts: vi.fn() }));
 vi.mock("./claude-read-only.js", () => ({ readOnlyClaudeTurn: vi.fn() }));
@@ -25,4 +25,24 @@ it("validates the proposed card and its option labels against the selected human
   expect(await check()).toContain("without presenting a guessed name");
   vi.mocked(readOnlyClaudeTurn).mockResolvedValueOnce({ text: "OK", uuid: "00000000-0000-4000-8000-000000000001" });
   expect(await check()).toBeUndefined();
+});
+
+it("reviews an ordinary composer reply with the native question it resumed and the original brief", async () => {
+  const source = {
+    messageId: "typed-answer",
+    originalRequestId: "brief",
+    typedQuestion: { question: "Open this role for the requested work?", options: [{ id: "yes", label: "Open" }] },
+  };
+  const brief = "Prepare an introduction for the position.";
+  const words = "Yes, only for this introduction.";
+  vi.mocked(roleRequestParts).mockResolvedValue({ words, earlier: [brief], files: [] });
+  vi.mocked(readOnlyClaudeTurn).mockResolvedValue({ text: "CONFIRM", uuid: "00000000-0000-4000-8000-000000000001" });
+  const db = { $queryRaw: vi.fn(async () => []) };
+  const check = () => reviewClaudeRoleOpening(db as never, { threadId: "current" } as never, source, "Editor", {} as never);
+  expect(await check()).toMatchObject({ messageId: "typed-answer", originalRequestId: "brief", confirmedOriginalTerms: true });
+  expect(readOnlyClaudeTurn).toHaveBeenLastCalledWith({}, expect.any(String), expect.objectContaining({
+    card: source.typedQuestion, originalRequest: [brief], recruiter: words,
+  }));
+  vi.mocked(readOnlyClaudeTurn).mockResolvedValue({ text: "ASK", uuid: "00000000-0000-4000-8000-000000000001" });
+  expect(await check()).toBeNull();
 });

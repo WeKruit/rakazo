@@ -684,6 +684,7 @@ export async function mockRecruitingApp(
     let method = url.pathname.slice(5);
     let input = (route.request().postDataJSON()?.json ?? {}) as Record<string, unknown>;
     calls.push({ method, input });
+    const command = input.command as { action?: string; candidateKey?: string } | undefined;
     const live = options.liveSearch;
     if (live && (method === "spaces/subscribe" || method === "threads/subscribe"))
       return route.continue({ url: `${live.streamOrigin}${url.pathname}` });
@@ -1038,6 +1039,13 @@ export async function mockRecruitingApp(
         total: 3,
         counts: { shortlisted: 1, replied: 1 },
         crmStatus: "ok",
+      };
+    else if (method === "recruiting/candidateContact" && command?.action === "read")
+      value = {
+        candidateKey: command.candidateKey,
+        addresses: [],
+        stoppedAddresses: [],
+        stopped: false,
       };
     else if (method === "recruiting/listResearch") value = { observations: [] };
     else if (method === "recruiting/listFeedback") value = [];

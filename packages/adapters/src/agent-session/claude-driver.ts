@@ -54,7 +54,7 @@ import {
   peerSends,
   reservePeerReturn,
 } from "./claude-peer-return.js";
-import { reviewClaudeRoleOpening, reviewClaudeRoleQuestion } from "./claude-role-opening.js";
+import { reviewClaudeRoleOpening, reviewClaudeRoleQuestion, typedRoleQuestion } from "./claude-role-opening.js";
 import { openClaudePeer, selectRecruiterSource } from "./claude-peers.js";
 import { writeClaudeSkills } from "./claude-skills.js";
 import { settledSpecialistResults } from "./claude-specialist-results.js";
@@ -914,11 +914,20 @@ async function runClaudeQuery(
       const mailInputId = deferred.mailInputId ?? priorMailId?.id;
       if (mailInputId && deferred.resumingInputId !== first.id)
         await setValue("deferred", { ...deferred, mailInputId, resumingInputId: first.id });
+      const recruiterSource = await source(first);
+      const resumedQuestion =
+        endpoint.title === "kruit" && !withdrawn && recruiterSource && answer.typed &&
+        !answer.effectId && deferred.runId && original === prefix + "ask_user"
+          ? await typedRoleQuestion(db, key, recruiterSource.messageId, {
+              runId: deferred.runId,
+              toolCallId: deferred.id,
+            })
+          : undefined;
       await start({
         mailInputId,
         id: first.id,
         input: first,
-        source: await source(first),
+        source: resumedQuestion ? { ...recruiterSource!, ...resumedQuestion } : recruiterSource,
         answer,
       });
       if (owed && owed.runId === deferred.runId && !currentReturnReceipt(owed)) {
