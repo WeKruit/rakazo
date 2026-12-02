@@ -290,6 +290,24 @@ describe("local native Instantly thread history", () => {
       await f.connector.close();
     }
   });
+  it("keeps an authorized REST send discoverable when the Gmail MCP catalog is unavailable", async () => {
+    const f = fixture("https://gmailmcp.googleapis.com/mcp/v1");
+    f.assignment.allowedTools = ["get_message", "send_message"];
+    Object.assign(f.prisma, {
+      sendingMailboxAssignment: { findMany: vi.fn(async () => []) },
+      recruitingSendingMailbox: { findMany: vi.fn(async () => []) },
+    });
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("catalog unavailable")));
+    try {
+      const names = async () => (await f.connector.discoverTools(f.context as never)).map(tool => tool.name);
+      expect(await names()).toEqual(["mcp__demo__send_message"]);
+      expect(await names()).toEqual(["mcp__demo__send_message"]);
+      f.assignment.allowedTools = ["get_message"];
+      expect(await names()).toEqual([]);
+    } finally {
+      await f.connector.close();
+    }
+  });
   it("offers the recruiter's own Gmail one send route, whatever Google's server lists", async () => {
     const f = fixture("https://gmailmcp.googleapis.com/mcp/v1");
     f.state.tools = ["get_message", "send_message", "reply", "forward"].map((name) => ({

@@ -554,18 +554,6 @@ function localGmailTools(assignment: Parameters<typeof localInstantlyTools>[0], 
   ];
 }
 
-function localTools(
-  assignment: Parameters<typeof localInstantlyTools>[0],
-  listed: readonly { name: string }[],
-  ownMailbox: boolean,
-): ConnectorTool[] {
-  return [
-    ...localInstantlyTools(assignment, listed),
-    ...localContactTools(assignment, listed),
-    ...localGmailTools(assignment, ownMailbox),
-  ];
-}
-
 /** Runtime MCP connector. Authorization is re-checked against the bot assignment on every call. */
 /**
  * Stale allowlist entries are filtered out below with no error. Discovery already has the
@@ -992,6 +980,12 @@ export class McpConnector implements ConnectorProvider {
           !assignment.allowedTools.length
         )
           return withCore([]);
+        // Gmail sends over REST with the account grant. The remote MCP catalog only
+        // describes remote tools, so its availability cannot certify or hide this route.
+        const gmail = localGmailTools(
+          assignment,
+          assignment.server.endpoint === GMAIL_MCP && !!assignment.server.secretId && (await ownMailbox()),
+        );
         const startedAt = Date.now();
         const failureKey = this.sessionKey(assignment.server, context);
         // The prewarm retries a remembered failure; success then serves the next run.
@@ -1015,7 +1009,7 @@ export class McpConnector implements ConnectorProvider {
                 untilMs: failed.until,
               });
             }
-            return withCore(localInstantlyTools(assignment, []));
+            return withCore([...localInstantlyTools(assignment, []), ...(failed.refused ? [] : gmail)]);
           }
           this.discoveryFailures.delete(failureKey);
         }
@@ -1030,11 +1024,11 @@ export class McpConnector implements ConnectorProvider {
               : listed.tools,
             context,
           );
-          const local = localTools(
-            assignment,
-            listed.tools,
-            assignment.server.endpoint === GMAIL_MCP && (await ownMailbox()),
-          );
+          const local = [
+            ...localInstantlyTools(assignment, listed.tools),
+            ...localContactTools(assignment, listed.tools),
+            ...gmail,
+          ];
           // One route per capability: a send or read the local integration serves (the reply with
           // its uncertain outcome and thread headers, the email read) is never offered twice.
           const served = new Set(local.map((tool) => tool.name.split("__").at(-1)));
@@ -1118,7 +1112,7 @@ export class McpConnector implements ConnectorProvider {
             material ? oauthMaterialSecrets(material) : [],
           );
           // The local mail tools call the REST API directly, so a remote outage keeps them.
-          return withCore(localInstantlyTools(assignment, []));
+          return withCore([...localInstantlyTools(assignment, []), ...gmail]);
         }
       }),
     );
