@@ -1,3 +1,4 @@
+import { isRoleConversation } from "../../lib/role-conversation";
 import { i18n } from "@lingui/core";
 import { Trans, useLingui } from "@lingui/react/macro";
 import { LinkFaviconsContext } from "@rakazo/chat-ui/web-lazy";
@@ -737,7 +738,7 @@ export function ShellConversation({
                         </span>
                       </div>
                     </div>
-                  ) : inGroup && groupId && !groupId.startsWith("recruiting-global-") ? (
+                  ) : isRoleConversation(activeGroup) ? (
                     <div className="min-w-0">
                       <p className="text-xs leading-snug text-muted-foreground">
                         <Trans>Role conversation</Trans>
@@ -763,10 +764,7 @@ export function ShellConversation({
                 </div>
                 <div className="flex shrink-0 items-center gap-1">
                   {!showToolActivity ? <KruitWorkMenu onOpen={openRecruitingView} /> : null}
-                  {!showToolActivity &&
-                  inGroup &&
-                  groupId &&
-                  !groupId.startsWith("recruiting-global-") ? (
+                  {!showToolActivity && isRoleConversation(activeGroup) ? (
                     <RoleDetailsMenu />
                   ) : null}
                   {roleChatWorkspace ? (

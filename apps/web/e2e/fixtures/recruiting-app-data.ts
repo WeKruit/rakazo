@@ -303,6 +303,7 @@ const bot: AppBootstrap["bots"][number] = {
 };
 const group: AppBootstrap["groups"][number] = {
   id: appGroupId,
+  roleId: appRoleId,
   spaceId: "fixture-space",
   name: crmTarget.roleLabel,
   pinned: false,
@@ -368,6 +369,7 @@ const bootstrap: AppBootstrap = {
 const otherGroup = {
   ...group,
   id: "fixture-other-group",
+  roleId: "fixture-other-role",
   name: "Design Engineer",
   threadId: "fixture-other-thread",
 };
@@ -471,6 +473,7 @@ export async function mockRecruitingApp(
     candidateReport?: RecruitingCandidateReport;
     sourcedCandidates?: () => RecruitingCandidate[];
     workingRole?: boolean;
+    unboundChat?: boolean;
     searchProgress?: RecruitingRequestProgress;
     kruitHandoff?: boolean;
     liveSearch?: {
@@ -490,10 +493,26 @@ export async function mockRecruitingApp(
   const kruitGroup = {
     ...group,
     id: "recruiting-global-fixture",
+    roleId: undefined,
     name: "Kruit",
     threadId: "fixture-kruit-thread",
   };
-  const baseGroups = options.kruitHandoff ? [...roleGroups, kruitGroup] : roleGroups;
+  const baseGroups = [
+    ...roleGroups,
+    ...(options.kruitHandoff ? [kruitGroup] : []),
+    ...(options.unboundChat
+      ? [
+          {
+            ...group,
+            roleId: undefined,
+            id: "old-chat",
+            threadId: "old-thread",
+            name: "New role",
+            preview: "A saved message.",
+          },
+        ]
+      : []),
+  ];
   const initialSnapshot: NonNullable<AppBootstrap["thread"]> = options.sequenceDraft
     ? {
         ...snapshot,

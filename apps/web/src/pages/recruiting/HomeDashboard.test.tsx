@@ -47,6 +47,7 @@ const group = (id: string, name: string, updatedAt: string) =>
     id,
     name,
     threadId: `thread-${id}`,
+    roleId: `role-thread-${id}`,
     updatedAt,
     archivedAt: null,
   }) as Group;
@@ -205,7 +206,7 @@ it("reads every role in one request and keeps the numbers on screen through a re
 it("shows each role as it streams in, with partial totals until the read ends", async () => {
   const role = {
     groupId: "g1",
-    roleId: "r1",
+    roleId: "role-thread-g1",
     shortlisted: 3,
     shortlistedDates: [],
     contacted: null,
@@ -232,7 +233,7 @@ it("does not report a failure while saved numbers wait for their sources", async
       kind: "role",
       role: {
         groupId: "g1",
-        roleId: "r1",
+        roleId: "role-thread-g1",
         shortlisted: 3,
         shortlistedDates: [],
         contacted: null,
@@ -268,7 +269,9 @@ it("shows an error with retry when no role can be read", async () => {
   expect(container.querySelector('[role="alert"]')?.textContent).toContain(
     "Could not load your overview.",
   );
-  getWorkspace.mockResolvedValue({ role: { id: "role" } });
+  getWorkspace.mockImplementation(async ({ threadId }: { threadId: string }) => ({
+    role: { id: `role-${threadId}` },
+  }));
   await act(async () => button("Retry").click());
   expect(container.querySelector('[aria-label="Outreach funnel"]')).not.toBeNull();
 });

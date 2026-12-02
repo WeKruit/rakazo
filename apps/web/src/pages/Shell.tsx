@@ -1,4 +1,4 @@
-import { isEmptyHomeTeam } from "../lib/home-team";
+import { isRoleConversation } from "../lib/role-conversation";
 import { withFeatureMessages } from "../lib/i18n";
 import { computerLabel, DesktopKindEmptyState } from "./shell/computer-presentation";
 
@@ -136,7 +136,7 @@ export function ShellPage() {
   const analyticsView =
     !model.showToolActivity &&
     model.panel !== "create-group" &&
-    accountParams.get("view") === "analytics";
+    model.recruitingWorkspaceView === "analytics";
   const rolesDirectoryView =
     !model.showToolActivity &&
     model.panel !== "create-group" &&
@@ -147,7 +147,7 @@ export function ShellPage() {
     !model.crmMode &&
     Boolean(model.groupId) &&
     !accountParams.has("role") &&
-    accountParams.get("view") === "inbox";
+    model.recruitingWorkspaceView === "inbox";
   const { t } = useLingui();
   // A waiting conversation opened from the corner, stacked over the current page.
   const [stacked, setStacked] = useState<{
@@ -244,8 +244,7 @@ export function ShellPage() {
   const kruitBesideRole =
     !showToolActivity &&
     model.recruitingWorkspaceView === "conversation" &&
-    model.groupId &&
-    !model.groupId.startsWith("recruiting-global-")
+    isRoleConversation(activeGroup)
       ? groups.find((group) => group.id.startsWith("recruiting-global-"))
       : undefined;
   const handoffSource = useCallback(
@@ -538,9 +537,7 @@ export function ShellPage() {
         <HomeDashboard
           userName={session.data?.user.name}
           onOpenWork={model.openRecruitingView}
-          groups={groups.filter(
-            (group) => !group.id.startsWith("recruiting-global-") && !isEmptyHomeTeam(group),
-          )}
+          groups={groups}
           readCache={recruitingReadCache.current}
           readCacheScope={
             userId && bootstrapMe?.spaceId

@@ -303,6 +303,8 @@ export const SidebarBotStateSchema = z.object({
   botId: Id.optional(),
   /** A role's conversation; its frame carries `working` and `needsInput` instead of `status`. */
   groupId: Id.optional(),
+  roleId: Id.nullable().optional(),
+  crmRoleReference: GroupSchema.shape.crmRoleReference.nullable(),
   /** The bot's or role's current name; a rename (such as a new role's saved title) shows at once. */
   name: z.string().optional(),
   status: z.enum(["idle", "queued", "running", "waiting"]).optional(),
@@ -537,7 +539,7 @@ export const appContract = {
   },
   groups: {
     create: oc.input(CreateGroupInput).output(GroupSchema),
-    page: oc.input(sidebarPage).output(
+    page: oc.input(sidebarPage.extend({ rolesOnly: z.boolean().optional() })).output(
       z.object({
         items: z.array(GroupSchema).max(200),
         nextOffset: z.number().int().nullable(),

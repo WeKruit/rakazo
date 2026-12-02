@@ -95,6 +95,13 @@ describe("account stream frames", () => {
     expect(next.groups).toEqual([{ ...group, progress, searching: true }]);
   });
 
+  it("adds and removes a role binding on the same chat across live roster frames", () => {
+    const bound = applyAccountFrame(lists, { groupId: group.id, roleId: "role", updatedAt: at });
+    expect(bound.groups[0]).toMatchObject({ id: group.id, roleId: "role" });
+    const unbound = applyAccountFrame(bound, { groupId: group.id, roleId: null, updatedAt: at });
+    expect(unbound.groups[0]).toEqual(group);
+  });
+
   it("says when a frame names a bot or role the lists do not have", () => {
     expect(applyAccountFrame(lists, { groupId: "new", updatedAt: at }).known).toBe(false);
     expect(applyAccountFrame(lists, { botId: "new", updatedAt: at }).known).toBe(false);

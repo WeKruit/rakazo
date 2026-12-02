@@ -443,6 +443,28 @@ test("a search needing more budget keeps the role Results open and shows the cos
   expect(fixture.unknown).toEqual([]);
 });
 
+test("Home and the sidebar offer only linked roles after reopening the account", async ({
+  page,
+}, info) => {
+  await mockRecruitingApp(page, { unboundChat: true });
+  await page.goto(`/app/g/${appGroupId}?view=home`);
+  const picker = page.getByRole("combobox", { name: "Project", exact: true });
+  for (const visit of ["first", "reopen"]) {
+    if (visit === "reopen") await page.reload();
+    await expect(picker.locator("option")).toHaveText(["All projects", "Staff Platform Engineer"]);
+    await expect(page.getByRole("list", { name: "Recents" }).getByRole("button")).toHaveCount(1);
+    const roles = page.getByRole("navigation", { name: "Role conversations" });
+    await expect(
+      roles.getByRole("button", { name: "Staff Platform Engineer", exact: true }),
+    ).toBeVisible();
+    await expect(roles.locator(".hire-role-button").filter({ hasText: "New role" })).toHaveCount(0);
+  }
+  await info.attach("home-role-directory", {
+    body: await page.screenshot(),
+    contentType: "image/png",
+  });
+});
+
 test("collapsed recruiting navigation retains destinations, unread, search and account", async ({
   page,
 }, info) => {

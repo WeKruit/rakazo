@@ -124,6 +124,8 @@ export const GroupSchema = z.object({
   archivedAt: z.string().nullable(),
   members: z.array(GroupMemberSchema),
   threadId: Id,
+  /** The owned recruiting role whose active source conversation this is. */
+  roleId: Id.optional(),
   crmRoleReference: RecruitingCrmRoleReferenceSchema.optional(),
   preview: z.string(),
   unread: z.boolean(),

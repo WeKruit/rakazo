@@ -69,6 +69,7 @@ import {
   CreateRecruitingRoleInput,
   EditRecruitingCriteriaInput,
   EffectApprovalAnsweredPayloadSchema,
+  GROUP_MEMBER_MIN,
   ListRecruitingCandidateSourcesInput,
   ListRecruitingCandidateSourcesOutput,
   ListRecruitingCandidatesInput,
@@ -672,16 +673,20 @@ export function recruitingCrmConversationId(
     .digest("hex")}`;
 }
 
-/** Display locators only. Actual workspace reads still validate the complete binding and current access. */
-export async function getRecruitingGroupCrmReferences(
+/** Directory identities for owned role conversations, including saved CRM locators from before native binding. */
+export async function getRecruitingGroupLinks(
   prisma: Pick<PrismaClient, "$queryRaw">,
   actor: Actor,
-  groupIds: string[],
-): Promise<Map<string, RecruitingCrmRoleReference>> {
-  if (!groupIds.length) return new Map();
+  selection: string[] | { archived: boolean },
+) {
+  type Link = { threadId: string; roleId?: string; crmRoleReference?: RecruitingCrmRoleReference };
+  const result = new Map<string, Link>();
+  if (Array.isArray(selection) && !selection.length) return result;
   const rows = await prisma.$queryRaw<
     Array<{
       groupId: string;
+      threadId: string;
+      directoryRoleId: string | null;
       roleId: string | null;
       bindingEffectId: string | null;
       bindingResult: unknown;
@@ -690,7 +695,9 @@ export async function getRecruitingGroupCrmReferences(
       sourceRevision: number | null;
     }>
   >(Prisma.sql`
-    SELECT g.id AS "groupId", r.id AS "roleId", r."crmBindingEffectId" AS "bindingEffectId",
+    SELECT g.id AS "groupId", t.id AS "threadId",
+      CASE WHEN r."sourceThreadId"=t.id AND (r."archivedAt" IS NULL OR g."archivedAt" IS NOT NULL)
+        THEN r.id END AS "directoryRoleId", r.id AS "roleId", r."crmBindingEffectId" AS "bindingEffectId",
       e.result AS "bindingResult",
       COALESCE(e.kind='recruiting_crm_target' AND e.status='completed'
         AND er."userId"=${actor.userId} AND er."spaceId"=${actor.spaceId}, false) AS "ownerMatches",
@@ -710,30 +717,40 @@ export async function getRecruitingGroupCrmReferences(
       AND s."userId"=${actor.userId} AND s."spaceId"=${actor.spaceId}
     WHERE g."userId"=${actor.userId} AND g."spaceId"=${actor.spaceId}
       AND t."userId"=${actor.userId} AND t."spaceId"=${actor.spaceId}
-      AND g.id IN (${Prisma.join(groupIds)})
+      AND ${
+        Array.isArray(selection)
+          ? Prisma.sql`g.id IN (${Prisma.join(selection)})`
+          : Prisma.sql`g."archivedAt" IS ${selection.archived ? Prisma.sql`NOT NULL` : Prisma.sql`NULL`}
+            AND (SELECT count(*) FROM chat_group_members m JOIN bots b ON b.id=m."botId"
+                 WHERE m."groupId"=g.id AND b."archivedAt" IS NULL) >= ${GROUP_MEMBER_MIN}`
+      }
+      ORDER BY g.pinned DESC, g."updatedAt" DESC, g.id
   `);
-  const result = new Map<string, RecruitingCrmRoleReference>();
   for (const row of rows) {
+    const link: Link = { threadId: row.threadId };
+    if (row.directoryRoleId) link.roleId = row.directoryRoleId;
     if (row.bindingEffectId) {
       const saved = row.bindingResult as { roleId?: unknown; target?: unknown } | null;
       const parsed = RecruitingCrmTargetSchema.safeParse(saved?.target);
-      if (!row.ownerMatches || saved?.roleId !== row.roleId || !parsed.success) continue;
-      const target = parsed.data;
-      result.set(row.groupId, {
-        sourceId: target.mcpServerId,
-        serverRevision: target.serverRevision,
-        organizationId: target.organizationId,
-        crmRoleId: target.crmRoleId,
-      });
+      if (row.ownerMatches && saved?.roleId === row.roleId && parsed.success) {
+        const target = parsed.data;
+        link.crmRoleReference = {
+          sourceId: target.mcpServerId,
+          serverRevision: target.serverRevision,
+          organizationId: target.organizationId,
+          crmRoleId: target.crmRoleId,
+        };
+      }
     } else {
       const reference = RecruitingCrmRoleReferenceSchema.safeParse(row.reference);
       if (reference.success && recruitingCrmConversationId(actor, reference.data) === row.groupId)
         // This UI locator follows its source epoch; actual binding proofs above remain unchanged.
-        result.set(row.groupId, {
+        link.crmRoleReference = {
           ...reference.data,
           serverRevision: row.sourceRevision ?? reference.data.serverRevision,
-        });
+        };
     }
+    if (link.roleId || link.crmRoleReference) result.set(row.groupId, link);
   }
   return result;
 }
@@ -747,9 +764,9 @@ export async function authorizeRecruitingCrmRoleReference(
   const thread = await requireThread(tx, actor, threadId);
   if (!thread.groupId) throw new IsolationError();
   if (recruitingCrmConversationId(actor, reference) === thread.groupId) return;
-  const current = (await getRecruitingGroupCrmReferences(tx, actor, [thread.groupId])).get(
+  const current = (await getRecruitingGroupLinks(tx, actor, [thread.groupId])).get(
     thread.groupId,
-  );
+  )?.crmRoleReference;
   if (
     !current ||
     current.sourceId !== reference.sourceId ||

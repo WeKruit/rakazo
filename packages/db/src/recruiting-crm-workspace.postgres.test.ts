@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { boundDirectApprovalRequest } from "@rakazo/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createDb } from "./client.js";
-import { createGroupInTransaction } from "./groups.js";
+import { createGroupInTransaction, createGroupRepos } from "./groups.js";
 import {
   getRecruitingWorkspace,
   getRecruitingWorkspaceCrmSourceMaterial,
@@ -140,6 +140,11 @@ suite("verified legacy CRM workspace", () => {
         crmRoleReference: reference,
       }),
     );
+    const before = (await createGroupRepos(prisma).listGroups(actor)).find(
+      (group) => group.id === earlier.id,
+    );
+    expect(before?.roleId).toBeUndefined();
+    expect(before?.crmRoleReference).toMatchObject(reference);
     const opened = await open(crmRoleId);
     expect(opened.groupId).toBe(earlier.id);
     expect(opened.threadId).toBe(earlier.thread!.id);

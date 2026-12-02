@@ -235,6 +235,7 @@ async function renderFeedbackShell(
     favicons?: LinkFavicons;
     crmTarget?: ListRecruitingCandidatesOutput["crmTarget"];
     groupName?: string;
+    unboundChat?: boolean;
     groupNeedsInput?: boolean;
     progress?: RecruitingRequestProgress;
     roleSearchActive?: boolean;
@@ -303,6 +304,7 @@ async function renderFeedbackShell(
     id: "group-1",
     spaceId: "space-1",
     name: options.groupName ?? "Recruiting crew",
+    roleId: "internal-role",
     progress: options.progress,
     ...(options.groupNeedsInput ? { needsInput: true } : {}),
     ...(options.groupAttention ? { attention: options.groupAttention } : {}),
@@ -369,10 +371,28 @@ async function renderFeedbackShell(
   }
   const bots = [bot, { ...bot, id: "bot-2", name: "Sourcer", threadId: "thread-2" }];
   const archivedGroup = { ...group, archivedAt: "2026-01-02T00:00:00Z" };
-  const kruit = { ...group, id: "recruiting-global-test", name: "Kruit", threadId: "thread-kruit" };
+  const kruit = {
+    ...group,
+    id: "recruiting-global-test",
+    name: "Kruit",
+    threadId: "thread-kruit",
+    roleId: undefined,
+  };
   const activeGroups = [
     ...(options.allGroupsArchived ? [] : [group]),
     ...(options.kruitChat ? [kruit] : []),
+    ...(options.unboundChat
+      ? [
+          {
+            ...group,
+            id: "unbound",
+            threadId: "unbound-thread",
+            roleId: undefined,
+            name: "New role",
+            preview: "A saved message",
+          },
+        ]
+      : []),
   ];
   const archivedGroups = options.allGroupsArchived ? [archivedGroup] : [];
   const navigation = {
@@ -417,19 +437,53 @@ async function renderFeedbackShell(
         }
       : bootstrap;
   });
-  shellApi.get.mockImplementation(async ({ botId }: { botId?: string }) => {
-    if (options.threadReady) await options.threadReady;
-    return botId === "bot-2"
-      ? { ...thread, botId, threadId: "thread-2", messages: [], run: null }
-      : thread;
-  });
+  shellApi.get.mockImplementation(
+    async ({ botId, groupId }: { botId?: string; groupId?: string }) => {
+      if (options.threadReady) await options.threadReady;
+      const otherGroup =
+        options.unboundChat &&
+        groupId === "unbound" &&
+        activeGroups.find((row) => row.id === groupId);
+      if (otherGroup)
+        return {
+          ...thread,
+          groupId,
+          groupName: otherGroup.name,
+          threadId: otherGroup.threadId,
+          messages: otherGroup.preview
+            ? [
+                {
+                  ...pending,
+                  threadId: otherGroup.threadId,
+                  role: "user",
+                  blocks: [{ kind: "text", text: otherGroup.preview }],
+                },
+              ]
+            : [],
+          run: null,
+        };
+      return botId === "bot-2"
+        ? { ...thread, botId, threadId: "thread-2", messages: [], run: null }
+        : thread;
+    },
+  );
   shellApi.listSpaces.mockResolvedValue(navigation);
   shellApi.messages.mockResolvedValue({
     threadId: thread.threadId,
     messages: thread.messages,
     olderCursor: null,
   });
-  shellApi.createGroup.mockResolvedValue({ ...group, id: "group-new" });
+  shellApi.createGroup.mockImplementation(async (input) => {
+    const created = {
+      ...group,
+      id: "group-new",
+      threadId: "thread-new",
+      roleId: undefined,
+      crmRoleReference: input.crmRoleReference,
+    };
+    activeGroups.push(created);
+    return created;
+  });
   shellApi.archiveGroup.mockResolvedValue({ ok: true });
   shellApi.restoreGroup.mockResolvedValue({ ok: true });
   shellApi.listArchivedGroups.mockResolvedValue(archivedGroups);
@@ -489,7 +543,9 @@ async function renderFeedbackShell(
     ],
     nextCursor: null,
   }));
-  shellApi.recruiting.getWorkspace.mockImplementation(async () => {
+  shellApi.recruiting.getWorkspace.mockImplementation(async ({ threadId }) => {
+    const conversation = activeGroups.find((item) => item.threadId === threadId);
+    if (conversation && !conversation.roleId) return null;
     if (options.workspaceReady) await options.workspaceReady;
     if (options.workspaceFailure) throw new Error("Workspace unavailable");
     return recruitingWorkspace;
@@ -2518,6 +2574,35 @@ it("archives and restores an ordinary role through the native lifecycle without 
   expect(shellApi.answer).not.toHaveBeenCalled();
 });
 
+it("lists only role conversations on Home and in navigation, and keeps an unbound chat readable", async () => {
+  const view = await renderFeedbackShell("group", undefined, {
+    isDeploymentOwner: false,
+    openFeedback: false,
+    kruitChat: true,
+    groupName: "New role",
+    unboundChat: true,
+    initialPath: "/app/g/group-1?view=home",
+  });
+  await act(async () => vi.dynamicImportSettled());
+  await vi.waitFor(() => {
+    const project = container!.querySelector<HTMLSelectElement>('select[aria-label="Project"]');
+    expect(Array.from(project!.options, (option) => option.value)).toEqual(["", "group-1"]);
+    expect(container!.querySelectorAll('ul[aria-label="Recents"] li')).toHaveLength(1);
+    const nav = container!.querySelector('nav[aria-label="Role conversations"]')!;
+    expect(
+      [...nav.querySelectorAll(".hire-role-button")].filter((row) =>
+        row.textContent?.includes("New role"),
+      ),
+    ).toHaveLength(1);
+  });
+  for (const suffix of ["", "?view=results", "?view=inbox", "?view=analytics"]) {
+    await view.navigate(`/app/g/unbound${suffix}`);
+    expect(container!.querySelector('textarea[name="chat-message"]')).not.toBeNull();
+    expect(container!.textContent).toContain("A saved message");
+    expect(container!.querySelector('button[aria-label="Role details"]')).toBeNull();
+  }
+});
+
 it("posts a New role description to Kruit as the recruiter's message", async () => {
   setToolActivityPreference("off");
   const view = await renderFeedbackShell("bot", undefined, {
@@ -2532,6 +2617,16 @@ it("posts a New role description to Kruit as the recruiter's message", async () 
     container!.querySelector<HTMLTextAreaElement>('textarea[aria-label="Job description"]')!,
     "Fresh systems role",
   );
+  await view.click("Cancel new role");
+  expect(shellApi.createGroup).not.toHaveBeenCalled();
+  expect(shellApi.followUp).not.toHaveBeenCalled();
+  expect(shellApi.send).not.toHaveBeenCalled();
+  await view.click("New role");
+  const fresh = container!.querySelector<HTMLTextAreaElement>(
+    'textarea[aria-label="Job description"]',
+  )!;
+  expect(fresh.value).toBe("");
+  type(fresh, "Fresh systems role");
   await view.click("Continue");
   // Kruit opens the role from the message (new_role); the form opens no conversation itself.
   expect(shellApi.createGroup).not.toHaveBeenCalled();

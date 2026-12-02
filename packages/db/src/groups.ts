@@ -15,7 +15,7 @@ import type { Prisma, PrismaClient } from "./client.js";
 import { expireComputerExecutionLeases } from "./computers.js";
 import { appendEventInTransaction } from "./events.js";
 import {
-  getRecruitingGroupCrmReferences,
+  getRecruitingGroupLinks,
   openRecruitingRoleInTransaction,
   recruitingCrmConversationId,
 } from "./recruiting.js";
@@ -344,16 +344,14 @@ export async function createGroupInTransaction(
 
 export function createGroupRepos(prisma: PrismaClient) {
   async function mapOwnedGroup(actor: Actor, group: GroupRecord): Promise<Group> {
-    const reference = (await getRecruitingGroupCrmReferences(prisma, actor, [group.id])).get(
-      group.id,
-    );
+    const link = (await getRecruitingGroupLinks(prisma, actor, [group.id])).get(group.id);
     const [previews, work] = await Promise.all([
       groupPreviews(prisma, [group]),
       conversationWorkFor(prisma, group.thread ? [group.thread.id] : []),
     ]);
     return {
       ...mapGroup(group, previews, work),
-      ...(reference ? { crmRoleReference: reference } : {}),
+      ...link,
     };
   }
   async function listSpaceGroupsForSpaces(
@@ -391,13 +389,14 @@ export function createGroupRepos(prisma: PrismaClient) {
   return {
     async listGroups(
       actor: Actor,
-      options: { archived?: boolean; offset?: number; limit?: number } = {},
+      options: { archived?: boolean; offset?: number; limit?: number; ids?: string[] } = {},
     ): Promise<Group[]> {
       const groups = await prisma.chatGroup.findMany({
         where: {
           spaceId: actor.spaceId,
           userId: actor.userId,
           archivedAt: options.archived ? { not: null } : null,
+          ...(options.ids ? { id: { in: options.ids } } : {}),
         },
         include: groupInclude,
         orderBy: [{ pinned: "desc" }, { updatedAt: "desc" }, { id: "asc" }],
@@ -438,7 +437,7 @@ export function createGroupRepos(prisma: PrismaClient) {
             select: { threadId: true, blocks: true },
           })
         : [];
-      const references = await getRecruitingGroupCrmReferences(
+      const links = await getRecruitingGroupLinks(
         prisma,
         actor,
         groups.map((group) => group.id),
@@ -453,7 +452,7 @@ export function createGroupRepos(prisma: PrismaClient) {
               kind === "approval" || next === "approval" ? "approval" : (next ?? kind),
             null,
           ),
-        ...(references.has(group.id) ? { crmRoleReference: references.get(group.id)! } : {}),
+        ...links.get(group.id),
         // The same facts the run facts read for a role (readRoleActivity), so every place agrees.
         ...(roleOf(group)
           ? {
@@ -509,7 +508,7 @@ export function createGroupRepos(prisma: PrismaClient) {
       },
     ): Promise<Group> {
       const { role, ...group } = input;
-      const created = await prisma.$transaction(async (tx) => {
+      return prisma.$transaction(async (tx) => {
         const opened = await createGroupInTransaction(tx, actor, {
           ...group,
           ...(input.crmRoleReference
@@ -517,17 +516,21 @@ export function createGroupRepos(prisma: PrismaClient) {
             : {}),
         });
         // A role and its conversation are one object; a repeat finds both.
-        if (role && opened.thread && !opened.thread.activeRecruitingRoleId)
-          await openRecruitingRoleInTransaction(tx, actor, {
+        const dto = mapGroup(opened as GroupRecord, new Map());
+        if (opened.thread?.activeRecruitingRoleId) {
+          const links = await getRecruitingGroupLinks(tx, actor, [opened.id]);
+          return { ...dto, ...links.get(opened.id) };
+        }
+        if (role && opened.thread) {
+          const workspace = await openRecruitingRoleInTransaction(tx, actor, {
             threadId: opened.thread.id,
             title: input.name,
           });
-        return opened;
+          dto.roleId = workspace.role.id;
+        }
+        if (input.crmRoleReference) dto.crmRoleReference = input.crmRoleReference;
+        return dto;
       });
-      return {
-        ...mapGroup(created as GroupRecord, new Map()),
-        ...(input.crmRoleReference ? { crmRoleReference: input.crmRoleReference } : {}),
-      };
     },
 
     async updateGroup(

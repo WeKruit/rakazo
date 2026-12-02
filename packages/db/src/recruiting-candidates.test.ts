@@ -1746,6 +1746,8 @@ describe("canonical CRM conversation locators", () => {
     const groupId = recruiting.recruitingCrmConversationId(actor, reference);
     const bound = {
       groupId: "existing-group",
+      threadId: "bound-thread",
+      directoryRoleId: f.role.id,
       roleId: f.role.id,
       bindingEffectId: f.binding.id,
       bindingResult: f.binding.result,
@@ -1753,15 +1755,23 @@ describe("canonical CRM conversation locators", () => {
       reference: null,
       sourceRevision: 3,
     };
-    const selected = { ...bound, groupId, roleId: null, bindingEffectId: null, reference };
+    const selected = {
+      ...bound,
+      groupId,
+      threadId: "crm-thread",
+      directoryRoleId: null,
+      roleId: null,
+      bindingEffectId: null,
+      reference,
+    };
     const $queryRaw = vi.fn(async (_query: unknown) => [bound, selected]);
-    const result = await recruiting.getRecruitingGroupCrmReferences({ $queryRaw } as never, actor, [
+    const result = await recruiting.getRecruitingGroupLinks({ $queryRaw } as never, actor, [
       bound.groupId,
       groupId,
     ]);
     expect([...result]).toEqual([
-      [bound.groupId, reference],
-      [groupId, { ...reference, serverRevision: 3 }],
+      [bound.groupId, { threadId: "bound-thread", roleId: f.role.id, crmRoleReference: reference }],
+      [groupId, { threadId: "crm-thread", crmRoleReference: { ...reference, serverRevision: 3 } }],
     ]);
     expect($queryRaw).toHaveBeenCalledOnce();
     const sql = $queryRaw.mock.calls[0]![0] as { sql: string; values: unknown[] };
@@ -1790,6 +1800,8 @@ describe("canonical CRM conversation locators", () => {
       };
       const row = {
         groupId: "existing-group",
+        threadId: "bound-thread",
+        directoryRoleId: f.role.id,
         roleId: f.role.id,
         bindingEffectId: f.binding.id as string | null,
         bindingResult: f.binding.result,
@@ -1806,13 +1818,10 @@ describe("canonical CRM conversation locators", () => {
         row.bindingResult = { ...(f.binding.result as object), roleId: "other-role" };
       if (boundary === "group") row.bindingEffectId = null;
       const $queryRaw = vi.fn(async () => [row]);
-      expect(
-        (
-          await recruiting.getRecruitingGroupCrmReferences({ $queryRaw } as never, actor, [
-            row.groupId,
-          ])
-        ).size,
-      ).toBe(0);
+      const links = await recruiting.getRecruitingGroupLinks({ $queryRaw } as never, actor, [
+        row.groupId,
+      ]);
+      expect(links.get(row.groupId)).toEqual({ threadId: row.threadId, roleId: row.roleId });
     },
   );
 });

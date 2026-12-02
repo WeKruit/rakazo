@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { PrismaClient } from "./client.js";
 import { createDb, Prisma } from "./client.js";
 import { createGroupRepos } from "./groups.js";
-import { listRecruitingCandidates } from "./recruiting.js";
+import { getRecruitingGroupLinks, listRecruitingCandidates } from "./recruiting.js";
 import {
   markRecruitingSearchCollected,
   releaseRecruitingDiscovery,
@@ -171,6 +171,48 @@ describePostgres("readRoleActivity (PostgreSQL)", () => {
     await prisma.organization.deleteMany({ where: { id: organizationId } });
     await prisma.user.deleteMany({ where: { id: userId } });
     await close();
+  });
+
+  it("keeps a role and an ordinary chat with the same name distinct through archive and restore", async () => {
+    const owner = { ...actor, email: "fixture@example.test", isDeploymentOwner: false };
+    await prisma.member.create({
+      data: {
+        id: `member-${suffix}`,
+        organizationId,
+        userId,
+        role: "owner",
+        createdAt: new Date(),
+      },
+    });
+    const repos = createGroupRepos(prisma);
+    const input = { name: "New role", botIds: [botId, secondBotId] };
+    const chat = await repos.createGroup(owner, input);
+    await prisma.message.create({
+      data: {
+        threadId: chat.threadId,
+        seq: 1,
+        role: "user",
+        blocks: [{ kind: "text", text: "Keep this conversation" }],
+      },
+    });
+    const role = await repos.createGroup(owner, { ...input, role: true });
+    expect(role.roleId).toEqual(expect.any(String));
+    const active = await repos.listGroups(owner);
+    expect(active.find((g) => g.id === chat.id)).toMatchObject({
+      preview: "Keep this conversation",
+    });
+    expect(active.find((g) => g.id === chat.id)?.roleId).toBeUndefined();
+    expect(active.find((g) => g.id === role.id)?.roleId).toBe(role.roleId);
+    for (const group of [chat, role]) await repos.archiveGroup(owner, group.id);
+    const archive = await getRecruitingGroupLinks(prisma, owner, { archived: true });
+    expect([...archive.keys()]).toEqual([role.id]);
+    expect(
+      await getRecruitingGroupLinks(prisma, { ...owner, userId: "another-user" }, [role.id]),
+    ).toEqual(new Map());
+    await repos.restoreGroup(owner, role.id);
+    const reopened = await getRecruitingGroupLinks(prisma, owner, { archived: false });
+    expect(reopened.get(role.id)).toMatchObject({ roleId: role.roleId, threadId: role.threadId });
+    for (const group of [chat, role]) await repos.removeGroup(owner, group.id);
   });
 
   it("counts people shown, emails sent and replies received since a time, per role", async () => {
@@ -419,6 +461,7 @@ describePostgres("readRoleActivity (PostgreSQL)", () => {
       isDeploymentOwner: false,
     } as never);
     expect(groups.find((group) => group.threadId === role.threadId)).toMatchObject({
+      roleId: role.roleId,
       progress: { counted: 2, target: 10, remaining: 8 },
       searching: false,
     });

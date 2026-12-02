@@ -18,6 +18,7 @@ import { ListPager } from "../../components/ListPager";
 import { retryTransientRead } from "../../lib/read-retry";
 import type { RecruitingReadCache } from "../../lib/recruiting-read-cache";
 import { rememberRecruitingRead, savedRecruitingRead } from "../../lib/recruiting-read-cache";
+import { isRoleConversation } from "../../lib/role-conversation";
 import { rpc } from "../../lib/rpc";
 import type { DashboardRoleView, FunnelStageKey, RoleSummary } from "./dashboard";
 import {
@@ -87,15 +88,22 @@ function storeOverview(scope: string | undefined, reads: RoleReads) {
   }
 }
 
-function overviewFrom(groupIds: readonly string[], state: OverviewState): Overview | undefined {
+function overviewFrom(
+  rolesByGroup: ReadonlyMap<string, string>,
+  state: OverviewState,
+): Overview | undefined {
+  const groupIds = [...rolesByGroup.keys()];
   const known = groupIds.flatMap((id) => {
     const read = state.reads.get(id);
-    return read ? [read] : [];
+    return read === "failed" || (read && read.roleId === rolesByGroup.get(id)) ? [read] : [];
   });
   if (!known.length && !state.done) return undefined;
   const roles = known.filter((read) => read !== "failed");
   const missingGroups = groupIds.filter((id) => state.reads.get(id) === "failed");
-  const pendingGroups = state.done ? [] : groupIds.filter((id) => !state.reads.has(id));
+  const reported = new Set(roles.map((role) => role.groupId));
+  const pendingGroups = state.done
+    ? []
+    : groupIds.filter((id) => !reported.has(id) && state.reads.get(id) !== "failed");
   return {
     roles,
     missingGroups,
@@ -129,11 +137,10 @@ function useOverview(
 ) {
   const [retry, setRetry] = useState(0);
   // The sidebar reorders roles as they get busy; only which roles exist matters here.
-  const groupIds = groups
-    .filter((group) => !group.archivedAt)
-    .map((group) => group.id)
-    .sort();
-  const key = JSON.stringify([scope, groupIds, refreshSignal, retry]);
+  const rolesByGroup = new Map(
+    groups.flatMap((group) => (group.roleId ? [[group.id, group.roleId] as const] : [])),
+  );
+  const key = JSON.stringify([scope, [...rolesByGroup].sort(), refreshSignal, retry]);
   const slot = scope ? `${scope}:home` : undefined;
   const saved = (): OverviewState => ({
     scope,
@@ -150,7 +157,12 @@ function useOverview(
     let cancelled = false;
     const abort = new AbortController();
     const previous = latest.current.scope === scope ? latest.current.reads : saved().reads;
-    let reads = new Map(previous);
+    let reads = new Map(
+      [...previous].filter(
+        ([id, read]) =>
+          rolesByGroup.has(id) && (read === "failed" || rolesByGroup.get(id) === read.roleId),
+      ),
+    );
     const fresh = new Set<string>();
     setState({ scope, reads, done: false });
     void (async () => {
@@ -194,7 +206,7 @@ function useOverview(
   }, [key]);
   const current = state.scope === scope ? state : saved();
   const failed = Boolean(current.failed);
-  const data = failed ? undefined : overviewFrom(groupIds, current);
+  const data = failed ? undefined : overviewFrom(rolesByGroup, current);
   return {
     data,
     loading: !data && !failed,
@@ -640,13 +652,13 @@ export function HomeDashboard({
   navigationCollapsed?: boolean;
 }) {
   const { t } = useLingui();
-  const overview = useOverview(groups, readCache, readCacheScope, refreshSignal);
+  const activeGroups = groups.filter((group) => !group.archivedAt && isRoleConversation(group));
+  const overview = useOverview(activeGroups, readCache, readCacheScope, refreshSignal);
   const [analyticsOpen, setAnalyticsOpen] = useState(false);
   const [selection, setSelection] = useState<{ scope: string | undefined; id: string | null }>({
     scope: readCacheScope,
     id: null,
   });
-  const activeGroups = groups.filter((group) => !group.archivedAt);
   const project =
     selection.scope === readCacheScope && activeGroups.some((group) => group.id === selection.id)
       ? selection.id
@@ -664,10 +676,7 @@ export function HomeDashboard({
   const recents = recentRoles(selectedGroups);
   const name = firstName(userName);
   const roleGroups = new Map(
-    (overview.data?.roles ?? []).flatMap((role) => {
-      const group = groups.find((item) => item.id === role.groupId);
-      return group ? [[role.roleId, group] as const] : [];
-    }),
+    activeGroups.flatMap((group) => (group.roleId ? [[group.roleId, group] as const] : [])),
   );
   if (analyticsOpen)
     return (

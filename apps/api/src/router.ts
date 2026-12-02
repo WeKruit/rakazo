@@ -218,7 +218,7 @@ import {
   findDefaultModelCredential,
   findDefaultVoiceCredential,
   findModelCredential,
-  getRecruitingGroupCrmReferences,
+  getRecruitingGroupLinks,
   getRecruitingWorkspaceRoleId,
   hasConversationNotificationReservation,
   InvalidSpaceNameError,
@@ -988,8 +988,8 @@ export function createRouter(deps: RouterDeps) {
     )
       return;
     const reference = (
-      await getRecruitingGroupCrmReferences(deps.prisma, context.actor, [target.groupId])
-    ).get(target.groupId);
+      await getRecruitingGroupLinks(deps.prisma, context.actor, [target.groupId])
+    ).get(target.groupId)?.crmRoleReference;
     if (!reference) return;
     try {
       await openCrmRoleWorkspace(
@@ -2447,6 +2447,17 @@ export function createRouter(deps: RouterDeps) {
       }),
       page: authed.groups.page.handler(async ({ context, input }) => {
         const limit = input.limit ?? 200;
+        if (input.rolesOnly) {
+          const links = await getRecruitingGroupLinks(deps.prisma, context.actor, {
+            archived: input.archived,
+          });
+          const next = input.offset + limit;
+          const ids = [...links.keys()].slice(input.offset, next);
+          const items = ids.length
+            ? await groupRepos.listGroups(context.actor, { archived: input.archived, ids })
+            : [];
+          return { items, nextOffset: next < links.size ? next : null, total: links.size };
+        }
         const [items, total] = await Promise.all([
           groupRepos.listGroups(context.actor, { ...input, limit }),
           deps.prisma.chatGroup.count({
@@ -4114,12 +4125,10 @@ export function createRouter(deps: RouterDeps) {
       }),
       overview: authed.recruiting.overview.handler(async function* ({ context }) {
         const actor = context.actor;
-        const groups = [];
-        for (let offset = 0; ; offset += 200) {
-          const page = await groupRepos.listGroups(actor, { limit: 200, offset });
-          groups.push(...page);
-          if (page.length < 200) break;
-        }
+        const links = await getRecruitingGroupLinks(deps.prisma, actor, { archived: false });
+        const groups = [...links].flatMap(([id, link]) =>
+          link.roleId ? [{ id, threadId: link.threadId }] : [],
+        );
         const targets = new Map<string, ReturnType<typeof resolveThreadTarget>>();
         const targetOf = (group: { id: string }) => {
           let target = targets.get(group.id);
@@ -4146,10 +4155,7 @@ export function createRouter(deps: RouterDeps) {
         const events = streamRecruitingOverview(
           groups,
           {
-            roleId: async (group) =>
-              (await targetOf(group)).threadId === group.threadId
-                ? getRecruitingWorkspaceRoleId(deps.prisma, actor, { threadId: group.threadId })
-                : null,
+            roleId: async (group) => links.get(group.id)?.roleId ?? null,
             shortlist: (roleId) => listRecruitingShortlistDates(deps.prisma, actor, roleId),
             candidates: async (group, signal) => {
               const { target, ...read } = await readDeps(group, signal);
@@ -6764,6 +6770,8 @@ function mapUpdaterError(error: unknown): never {
 function sidebarGroupState(group: Group, updatedAt: string): SidebarBotState {
   return {
     groupId: group.id,
+    roleId: group.roleId ?? null,
+    crmRoleReference: group.crmRoleReference ?? null,
     name: group.name,
     working: group.working === true,
     needsInput: group.needsInput === true,

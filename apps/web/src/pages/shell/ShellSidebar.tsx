@@ -8,7 +8,7 @@ import { lazyPanel } from "../../components/ErrorBoundary";
 import { PaneResizeHandle } from "../../components/PaneResizeHandle";
 import { authClient } from "../../lib/auth";
 import { desktopBridge } from "../../lib/desktop";
-import { isEmptyHomeTeam } from "../../lib/home-team";
+import { isRoleConversation } from "../../lib/role-conversation";
 import { withFeatureMessages } from "../../lib/i18n";
 import { forgetSavedRecruitingReads } from "../../lib/recruiting-read-cache";
 import { clearSpaceSelection, rpc } from "../../lib/rpc";
@@ -95,8 +95,8 @@ export function ShellSidebar({ model }: { model: ReturnType<typeof useShellContr
   const global = groups.find((group) => group.id.startsWith("recruiting-global-"));
   const roleGroup = selectedRoleId
     ? selectedRole?.groupId
-    : groupId && !groupId.startsWith("recruiting-global-")
-      ? groupId
+    : isRoleConversation(activeGroup)
+      ? activeGroup?.id
       : undefined;
   const crmChatParams = new URLSearchParams(model.searchParams);
   crmChatParams.set("view", "conversation");
@@ -177,12 +177,8 @@ export function ShellSidebar({ model }: { model: ReturnType<typeof useShellContr
                   : "results",
               )
             }
-            groups={groups.filter(
-              (group) =>
-                !group.id.startsWith("recruiting-global-") &&
-                !(isEmptyHomeTeam(group) && group.id !== roleGroup),
-            )}
-            archivedGroups={archivedGroups}
+            groups={groups.filter(isRoleConversation)}
+            archivedGroups={archivedGroups.filter(isRoleConversation)}
             archivedGroupTotal={archivedGroupTotal}
             archivedGroupPage={archivedGroupPage}
             onArchivedGroupPage={(page) => void openArchivedGroupPage(page).catch(() => undefined)}
@@ -223,7 +219,9 @@ export function ShellSidebar({ model }: { model: ReturnType<typeof useShellContr
             canOpenDashboard={Boolean(activeSnapshot?.threadId)}
             canCreateRole={
               Boolean(newRoleSource && canCreateRoleFrom(newRoleSource.id)) ||
-              archivedGroups.some((group) => canCreateRoleFrom(group.id))
+              archivedGroups.some(
+                (group) => isRoleConversation(group) && canCreateRoleFrom(group.id),
+              )
             }
             canCreateRoleFrom={canCreateRoleFrom}
             onQueryChange={setQuery}
