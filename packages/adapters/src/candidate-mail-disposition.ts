@@ -286,14 +286,14 @@ export async function roleMailDispositionProgress(
     ) {
       const original =
         mail.body && /<\/?[a-z][^>]*>/i.test(mail.body) ? htmlToPlainText(mail.body) : mail.body;
-      const excerpt = original?.trim().slice(0, 600);
+      const quotedBody = original?.trim();
       candidateUpdate =
         stored.decision.recruiterUpdate ??
-        (mail.sender && excerpt
+        (mail.sender && quotedBody
           ? [
               mail.sender,
               mail.subject,
-              excerpt
+              quotedBody
                 .split("\n")
                 .map((line) => "> " + line)
                 .join("\n"),

@@ -1314,6 +1314,21 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
     };
   }
 
+  it("quotes the complete incoming original when forwarding without a recruiter update", async () => {
+    const id = randomUUID();
+    const body = "Background information. ".repeat(80) + "My answer is at the end.";
+    await projectRecruitingInboxMessages(prisma, actor, {
+      roleId, emails: [receipt(id, body, "2025-01-05T00:00:00Z")], observedAt: new Date(),
+    });
+    const wake = await deliverOriginals(roleId, [id]);
+    await run({
+      operation: "resolve_mail_materials", sourceId, providerMessageId: id,
+      outcome: "no_new_material", reason: "The candidate provided a written answer.",
+    });
+    const result = await roleMailDispositionProgress(prisma, wake.session, wake.inputId);
+    expect(result?.candidateUpdate).toContain(body);
+  });
+
   it("reads the recruiter's update only from the incoming original being notified", async () => {
     const id = randomUUID();
     const update = "Robin declined the role because of the onsite schedule.";
