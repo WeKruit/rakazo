@@ -490,22 +490,40 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
       await settle();
       const panel = await activePanel();
       const surface = panel ?? page.locator("main, body:not(:has(main))").first();
-      const text = await surface.evaluate((surface) => {
-        let text = surface.innerText;
+      const { text, chatMessage } = await surface.evaluate(async (surface, limit) => {
+        const readText = element => {
+          let text = element.innerText;
+          // Chromium includes every option of a closed native dropdown in innerText.
+          for (const select of element.querySelectorAll("select")) {
+            if (select.multiple || select.size > 1 || !select.getClientRects().length) continue;
+            const options = select.innerText.trim();
+            if (options) text = text.replace(options, () => select.selectedOptions[0]?.label ?? "");
+          }
+          return text.replace(/\n{3,}/g, "\n\n").trim();
+        };
+        let text = readText(surface);
         const focused = document.activeElement;
         if (focused instanceof HTMLElement && surface.contains(focused) &&
             focused.matches("li[tabindex], article[tabindex], section[tabindex]") &&
             focused.innerText && focused.getClientRects().length) {
-          text = focused.innerText + "\n" + text.replace(focused.innerText, "");
+          const focusedText = readText(focused);
+          text = focusedText + "\n" + text.replace(focusedText, "");
         }
-        // Chromium includes every option of a closed native dropdown in innerText.
-        for (const select of surface.querySelectorAll("select")) {
-          if (select.multiple || select.size > 1 || !select.getClientRects().length) continue;
-          const options = select.innerText.trim();
-          if (options) text = text.replace(options, () => select.selectedOptions[0]?.label ?? "");
-        }
-        return text.replace(/\n{3,}/g, "\n\n").trim();
-      });
+        const messages = surface.querySelectorAll("[data-message-id]");
+        if (text.length <= limit || !messages.length) return { text };
+        // innerText starts at the top of the history even when the transcript is scrolled.
+        const chatMessage = await new Promise(resolve => {
+          const observer = new IntersectionObserver(entries => {
+            observer.disconnect();
+            const last = entries.findLast(entry => entry.intersectionRatio > 0 &&
+              entry.target.checkVisibility({ opacityProperty: true, visibilityProperty: true }) &&
+              entry.target.innerText.trim());
+            resolve(last ? readText(last.target) : "");
+          });
+          messages.forEach(message => observer.observe(message));
+        });
+        return { text, chatMessage };
+      }, limit);
       // An expanded original can be below a long transcript. The actor and judge
       // should see the disclosure the recruiter opened, in its current DOM state.
       const disclosure = openedDisclosure && await openedDisclosure.isVisible() &&
@@ -526,9 +544,14 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
         : openedLink?.status === "unavailable" ? `Document unavailable: ${openedLink.destination}` : "";
       const visibleText = [document, eventDetails, disclosure].filter(part =>
         part && !text.slice(0, limit).includes(part)).concat(text).join("\n\n");
+      let excerpt = visibleText.slice(0, limit);
+      const inView = chatMessage?.slice(0, Math.floor(limit / 2));
+      if (inView && !excerpt.includes(inView)) {
+        excerpt = `${excerpt.slice(0, limit - inView.length - 3)}\n…\n${inView}`;
+      }
       const seen = {
         url: page.url().replace(origin, ""),
-        text: visibleText.length > limit ? `${visibleText.slice(0, limit)}\n…` : visibleText,
+        text: visibleText.length > limit ? `${excerpt}\n[Excerpt truncated]` : visibleText,
         buttons: await buttons(panel),
         fields: await fields(panel),
         ...(openedSelect && await openedSelect.isVisible().catch(() => false) ? {

@@ -3,6 +3,23 @@ import { after, test } from "node:test";
 import { closeBrowser, openUi } from "./simulated-ui.mjs";
 
 after(closeBrowser);
+test("a bounded chat observation includes the message in the reopened viewport", async () => {
+  const ui = await openUi({ origin: "http://localhost", cookie: "fixture=local" });
+  try {
+    await ui.page.setContent(`<main>Workspace overview behind the conversation</main>
+      <section data-stacked-conversation-panel><h2>Selected conversation</h2>
+        <div id="history" style="height:100px;overflow:auto">
+          <div data-message-id="older" style="height:300px">Earlier discussion. ${"Old text. ".repeat(150)}</div>
+          <div data-message-id="recent" style="height:100px">The revised proposal is ready for review.</div>
+        </div></section>`);
+    const history = ui.page.locator("#history");
+    await history.evaluate(node => { node.scrollTop = node.scrollHeight; });
+    assert.match((await ui.view(150)).text, /The revised proposal is ready for review/);
+    await history.evaluate(node => { node.scrollTop = 0; });
+    assert.doesNotMatch((await ui.view(150)).text, /revised proposal|Workspace overview/);
+  } finally { await ui.close(); }
+});
+
 test("a selected candidate document is readable only at its registered public link", async () => {
   const document = {
     url: "https://resume.example.test/selected-person.txt",
