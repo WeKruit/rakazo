@@ -37,6 +37,36 @@ it("publishes the selected authorized original as a durable clickable chat link 
   expect(await showGmailOriginal(deps, call, id, original(id, path))).toEqual(shown);
   expect(mocks.publish.mock.calls[1]![5]).toBe(invocation[5]);
 });
+it("identifies separate originals in the same thread by their actual sender and time", async () => {
+  const link = (messageId: string, sender: string, date: string) =>
+    showGmailOriginal(deps, call, messageId, {
+      structuredContent: {
+        id: messageId,
+        sender,
+        date,
+        inboxUrl: inboxMessagePath(owner, key, messageId),
+      },
+    });
+  const sent = await link("sent", "owner@example.test", "2026-12-02T07:15:27Z");
+  const reply = await link(
+    "reply",
+    "Candidate [Recruiting] <reply@example.test>",
+    "2026-12-02T07:16:49Z",
+  );
+  expect(sent?.label).toBe(
+    "Open email from owner@example.test · 2026-12-02 07:15:27 UTC",
+  );
+  expect(reply?.label).toBe(
+    "Open email from Candidate [Recruiting] <reply@example.test> · 2026-12-02 07:16:49 UTC",
+  );
+  expect(mocks.publish.mock.calls[1]![3]).toEqual([
+    {
+      kind: "text",
+      text: `[Open email from Candidate \\[Recruiting\\] \\<reply@example.test\\> · 2026-12-02 07:16:49 UTC](${reply?.inboxUrl})`,
+    },
+  ]);
+});
+
 it("leaves private and background work out of the chat and refuses mismatched anchors", async () => {
   for (const changed of [
     { accountWide: false },

@@ -180,7 +180,7 @@ export function cardTools(services: BuiltinServices): ToolDefinition[] {
     defineBuiltin(tool("request_connection"), "internal", async (args, call) => {
       const { deps } = services;
       const env = await services.operation(call);
-      const { run, bot, thread, computer, recruiterMessage, steeredMessage } = env;
+      const { run, bot, thread, computer } = env;
       const hideVendors = call.scope.hideVendors;
       const result = await requestConnection(
         deps.prisma,
@@ -206,7 +206,6 @@ export function cardTools(services: BuiltinServices): ToolDefinition[] {
             threadId: thread.id,
           });
         },
-        [recruiterMessage?.text ?? "", steeredMessage?.text ?? ""].join("\n"),
       );
       if (result) return result;
       return inputPausedToolResult();

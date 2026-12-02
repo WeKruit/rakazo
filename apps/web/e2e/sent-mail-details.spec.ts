@@ -28,7 +28,7 @@ const source = {
   organizationId: crmTarget.organizationId,
 };
 
-async function loadMailbox(page: Page) {
+async function loadMailbox(page: Page, showConnect = false) {
   await mockRecruitingApp(page, { sourcedCandidates: () => [] });
   const boot = page.waitForResponse(
     (response) => new URL(response.url()).pathname === "/rpc/bootstrap",
@@ -96,19 +96,66 @@ async function loadMailbox(page: Page) {
   };
   const alex = recipients[1]!;
   const path = inboxMessagePath(inboxOwner, alex.original.inboxKey, alex.original.emailId);
-  const shown = {
+  const published = [
+    {
+      sender: alex.email.sender,
+      at: "2026-12-01 18:13:08",
+      id: alex.email.providerMessageId,
+    },
+    {
+      sender: alex.person.email,
+      at: "2026-12-01 18:13:07",
+      id: alex.original.emailId,
+    },
+  ].map(({ sender, at, id }, index) => ({
     ...report,
-    id: "shown-original",
-    seq: report.seq + 1,
-    blocks: [{ kind: "text", text: `[Open original email](${path})` }],
-  };
+    id: `shown-original-${index}`,
+    seq: report.seq + 1 + index,
+    blocks: [
+      {
+        kind: "text",
+        text: `[Open email from ${sender} · ${at} UTC](${inboxMessagePath(inboxOwner, alex.original.inboxKey, id)})`,
+      },
+    ],
+  }));
   const recap = {
     ...report,
     id: "original-recap",
-    seq: shown.seq + 1,
+    seq: report.seq + 3,
     blocks: [{ kind: "text", text: "You can open it here: `" + path + "`" }],
   };
-  const snapshot = { ...bootstrap.thread, messages: [...messages, report, shown, recap] };
+  const connect = {
+    ...report,
+    id: "connect-gmail",
+    seq: recap.seq + 1,
+    blocks: [
+      {
+        kind: "ask",
+        text: "Connect Gmail",
+        status: "pending",
+        connection: {
+          serverId: "gmail",
+          name: "Gmail",
+          reason: "Review the emails from this mailbox.",
+          drafts: Array.from({ length: 10 }, (_, i) => ({
+            to: [`candidate.in.the.review+${i}@example.test`],
+            subject: `Role for person ${i}`,
+            body: `Hi person ${i}, please let me know if you are interested.`,
+          })),
+        },
+      },
+    ],
+  };
+  const snapshot = {
+    ...bootstrap.thread,
+    messages: [
+      ...messages,
+      report,
+      ...published,
+      recap,
+      ...(showConnect ? [connect] : []),
+    ],
+  };
   await page.route("**/rpc/bootstrap", (r) =>
     r.fulfill({ json: { json: { ...bootstrap, thread: snapshot } } }),
   );
@@ -305,7 +352,16 @@ test("opens the product-shown original in the same tab when the model puts its p
   await loadMailbox(page);
   await page.goto(`/app/g/${appGroupId}?view=conversation`);
   const source = recipients[1]!;
-  const button = page.getByRole("link", { name: "Open original email", exact: true });
+  const sent = page.getByRole("link", {
+    name: `Open email from ${source.email.sender} · 2026-12-01 18:13:08 UTC`,
+    exact: true,
+  });
+  const button = page.getByRole("link", {
+    name: `Open email from ${source.person.email} · 2026-12-01 18:13:07 UTC`,
+    exact: true,
+  });
+  await expect(sent).toHaveCount(1);
+  await expect(button).toHaveCount(1);
   const destination = await button.getAttribute("href");
   expect(new URL(destination!, page.url()).searchParams.get("mailMessage")).toBe(
     source.original.emailId,
@@ -320,4 +376,23 @@ test("opens the product-shown original in the same tab when the model puts its p
   await expect(
     thread.getByRole("article").getByText(source.email.body, { exact: true }),
   ).toBeVisible();
+});
+
+test("shows all ten separately addressed drafts before connecting Gmail", async ({
+  page,
+}) => {
+  await loadMailbox(page, true);
+  await page.goto(`/app/g/${appGroupId}?view=conversation`);
+  const card = page.getByTestId("connection-ask-card");
+  await expect(card.getByRole("article")).toHaveCount(10);
+  for (let i = 0; i < 10; i++) {
+    const row = card.getByRole("article").nth(i);
+    await expect(row).toHaveText(
+      `candidate.in.the.review+${i}@example.testRole for person ${i}Hi person ${i}, please let me know if you are interested.`,
+    );
+  }
+  await expect(
+    card.getByRole("button", { name: "Connect", exact: true }),
+  ).toBeVisible();
+  await expect(card.getByRole("button", { name: /send/i })).toHaveCount(0);
 });

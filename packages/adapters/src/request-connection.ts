@@ -1,5 +1,5 @@
 import { ConnectionEmailDrafts } from "@rakazo/contracts";
-import { sendRecipients, USER_CONNECTIONS, userConnectionAt } from "@rakazo/core";
+import { USER_CONNECTIONS, userConnectionAt } from "@rakazo/core";
 import {
   connectAskBlock,
   findAccountConnectAsk,
@@ -69,25 +69,12 @@ async function resolveProvider(prisma: PrismaClient, scope: Scope, provider: str
   }
 }
 
-/**
- * A mail connect card keeps the agent's own reason and adds any address the recruiter typed that
- * the reason leaves out (gate 9fd9c2ff: the card never showed the address). A fixed line here
- * replaced the agent's "not sent yet" and claimed a kept draft even when none existed.
- */
-function mailReason(reason: string, recruiterText: string) {
-  const missing = sendRecipients({ text: recruiterText }).filter(
-    (address) => !reason.toLowerCase().includes(address),
-  );
-  return missing.length ? `${reason} (${missing.join(", ")})` : reason;
-}
-
 /** request_connection: connected → result; otherwise one pending connect card per server and thread. */
 export async function requestConnection(
   prisma: PrismaClient,
   scope: Scope,
   args: Record<string, unknown>,
   pause: (block: ConnectBlock) => Promise<boolean | void>,
-  recruiterText = "",
 ) {
   let serverId = typeof args.serverId === "string" ? args.serverId.trim() : "";
   const provider = typeof args.provider === "string" ? args.provider.trim() : "";
@@ -150,7 +137,7 @@ export async function requestConnection(
       serverId,
       name: server.name.slice(0, 80),
       ...(drafts.success ? { drafts: drafts.data } : {}),
-      reason: mail ? mailReason(reason, recruiterText) : reason,
+      reason,
     }),
   );
   if (shown === false)

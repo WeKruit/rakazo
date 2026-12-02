@@ -21,7 +21,31 @@ export async function showGmailOriginal(
     return null;
   const key = URL.parse(source.inboxUrl, "https://app.invalid")?.searchParams.get("mailThread");
   if (!key || source.inboxUrl !== inboxMessagePath(turn.thread.id, key, id)) return null;
-  const title = (await turnLanguage(deps, turn)) === "zh" ? "打开原邮件" : "Open original email";
+  const zh = (await turnLanguage(deps, turn)) === "zh";
+  const sender =
+    typeof source.sender === "string"
+      ? source.sender.replace(/\s+/g, " ").trim()
+      : "";
+  const when = typeof source.date === "string" ? Date.parse(source.date) : NaN;
+  const subject =
+    typeof source.subject === "string"
+      ? source.subject.replace(/\s+/g, " ").trim()
+      : "";
+  const title = [
+    sender
+      ? zh
+        ? `打开来自 ${sender} 的邮件`
+        : `Open email from ${sender}`
+      : zh
+        ? "打开原邮件"
+        : "Open original email",
+    Number.isFinite(when)
+      ? new Date(when).toISOString().slice(0, 19).replace("T", " ") + " UTC"
+      : subject,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const markdownTitle = title.replace(/[\\`*_{}\[\]<>~&]/g, "\\$&");
   const nonce = `gmail-original:${turn.run.id}:${createHash("sha256").update(source.inboxUrl).digest("hex")}`;
   // A product-authored Markdown link uses the existing chat and Inbox renderers.
   try {
@@ -29,7 +53,7 @@ export async function showGmailOriginal(
       deps,
       turn.run,
       "bot",
-      [{ kind: "text", text: `[${title}](${source.inboxUrl})` }],
+      [{ kind: "text", text: `[${markdownTitle}](${source.inboxUrl})` }],
       undefined,
       nonce,
     );
