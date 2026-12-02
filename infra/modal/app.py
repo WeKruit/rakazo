@@ -105,6 +105,7 @@ image = (
     volumes={"/data": files},
     env={"MODAL_APP_NAME": APP_NAME, "MODAL_SECRET_NAME": SECRET_NAME, "MODAL_VOLUME_NAME": VOLUME_NAME,
          "MODAL_ENVIRONMENT": MODAL_ENVIRONMENT,
+         "RAKAZO_INTERNAL_DELIVERY_ONLY": "true" if TEST_ENVIRONMENT or RELEASE_PROFILE == "staging" else "false",
          "RAKAZO_RELEASE_PROFILE": RELEASE_PROFILE, "RAKAZO_GIT_SHA": SOURCE_REVISION,
          # Only the test environment lets the owner inject a network blip for reliability plays.
          "FAULT_INJECTION": "true" if MODAL_ENVIRONMENT == "test" else "false",

@@ -1,3 +1,4 @@
+import { ORDINARY_CRM_WRITES, NATIVE_CRM_WRITES } from "../../crm-write-operations.js";
 import type { HookHandler } from "@earendil-works/pi-agent-core";
 import type { ConnectorRoute } from "@rakazo/adapter-kit";
 import type { ActionApprovalRule } from "@rakazo/core";
@@ -53,13 +54,6 @@ export const CARD_NOT_AVAILABLE_REFUSAL =
 const BUILTIN_AGENT_TOOL_NAMES = new Set(builtinAgentTools.map((tool) => tool.name));
 /** One window per process for every lane. */
 const runEgressWindow = new RateWindow(RUN_EGRESS_PER_MINUTE, 60_000);
-
-const ORDINARY_CRM_WRITES = new Set([
-  "crm_bind_candidate_role",
-  "crm_update_candidate_stage",
-  "crm_append_candidate_note",
-]);
-const NATIVE_CRM_WRITES = new Set(["crm_import_candidate", ...ORDINARY_CRM_WRITES]);
 
 const sameEndpoint = (endpoint: string | null | undefined, expected: string | undefined) => {
   const url = endpoint ? URL.parse(endpoint) : null;

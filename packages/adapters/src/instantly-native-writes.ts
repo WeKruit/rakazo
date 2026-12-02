@@ -1,3 +1,4 @@
+import { checkDeliveryCopies, requireInternalRecipients, stageDeliveryRestricted } from "./stage-delivery.js";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type { AdapterContext } from "@rakazo/adapter-kit";
@@ -483,7 +484,36 @@ export function instantlyRest(
   key: string,
   signal: AbortSignal,
 ): InstantlyRest {
-  return async (method, path, body) => {
+  const dispatch: InstantlyRest = async (method, path, body) => {
+    if (stageDeliveryRestricted() && method === "POST") {
+      const campaign = /^\/campaigns\/([^/]+)\/activate$/.exec(path);
+      if (campaign) {
+        const settings = await dispatch("GET", `/campaigns/${campaign[1]}`);
+        if (settings.id !== campaign[1]) throw new Error("Cannot verify campaign settings.");
+        checkDeliveryCopies(settings);
+        await readCampaignPeople(async paging => {
+          const page = await dispatch("POST", "/leads/list", { campaign: campaign[1], ...paging });
+          if (!Array.isArray(page.items)) throw new Error("Cannot verify campaign recipients.");
+          requireInternalRecipients(page.items.map(row => row?.email));
+          return page;
+        });
+      } else if (path === "/leads/add") {
+        const payload = body as { campaign_id?: string; leads?: { email?: unknown }[] };
+        const leads = payload?.leads;
+        if (!Array.isArray(leads)) throw new Error("Cannot verify campaign recipients.");
+        requireInternalRecipients(leads.map(row => row?.email));
+        if (!payload.campaign_id) throw new Error("Cannot verify campaign settings.");
+        const settings = await dispatch("GET", `/campaigns/${payload.campaign_id}`);
+        if (settings.id !== payload.campaign_id) throw new Error("Cannot verify campaign settings.");
+        checkDeliveryCopies(settings);
+      } else if (path === "/emails/reply") {
+        const payload = body as { reply_to_uuid: string; cc_address_email_list?: string };
+        const original = await readEmail(dispatch, payload.reply_to_uuid);
+        checkDeliveryCopies(payload);
+        requireInternalRecipients([original.from_address_email]);
+        if (original.reply_to) requireInternalRecipients([original.reply_to]);
+      }
+    }
     const deadline = Date.now() + RATE_LIMIT_BUDGET_MS;
     for (let attempt = 0; ; attempt++) {
       signal.throwIfAborted();
@@ -513,6 +543,7 @@ export function instantlyRest(
       return parseRestResponse(response, text, truncated);
     }
   };
+  return dispatch;
 }
 
 function parseRestResponse(response: Response, text: string, truncated: boolean) {

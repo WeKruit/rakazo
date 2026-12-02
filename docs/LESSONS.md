@@ -1,5 +1,7 @@
 # Lessons
 
+- Test recipient restrictions at the delivery provider, including all pages of a campaign, automatic copies, and existing calendar guests. Verify the policy on the environment that actually serves the shared staging hostname.
+
 - Classify failed simulator and reviewer commands at the process boundary. A missing actor turn leaves the product journey untested and must keep the release gate closed.
 
 - Measure the signed-in home greeting independently of its analytics drill-down. Loading the drill-down should start when the recruiter opens it.

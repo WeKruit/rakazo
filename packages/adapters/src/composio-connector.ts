@@ -1,3 +1,4 @@
+import { requireStageConnectorRead, stageDeliveryRestricted } from "./stage-delivery.js";
 import { Composio } from "@composio/core";
 import type {
   AdapterContext,
@@ -528,6 +529,8 @@ export class ComposioConnector implements ComposioProvider {
         return;
       }
       const planned = expandComposioMultiExecute(call.tool, call.args ?? {});
+      if (stageDeliveryRestricted())
+        for (const item of planned) requireStageConnectorRead(item.tool);
       for (const item of planned) {
         const result = await session.execute(
           item.tool,

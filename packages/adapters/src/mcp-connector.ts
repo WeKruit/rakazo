@@ -1,3 +1,5 @@
+import { NATIVE_CRM_WRITES } from "./crm-write-operations.js";
+import { checkStageCalendarGuests, requireStageConnectorRead, stageDeliveryRestricted } from "./stage-delivery.js";
 import { randomUUID } from "node:crypto";
 import { SdkHttpError } from "@modelcontextprotocol/client";
 import type {
@@ -25,6 +27,8 @@ import {
   abortableDelay,
   boundDirectApprovalDetails,
   catalogApprovalDetails,
+  GMAIL_DRAFT_TOOLS,
+  GOOGLE_CALENDAR_SCHEDULING_TOOLS,
   GMAIL_SEND_TOOLS,
   GOOGLE_CALENDAR_ENDPOINT,
   platformToolGroup,
@@ -1484,6 +1488,30 @@ export class McpConnector implements ConnectorProvider {
       ) {
         await this.assertInstantlyScope(context, assignment.server.id, emailScope);
         await requireMcpToolAssignment(this.prisma, context, call.route, call.route.toolName);
+      }
+      if (stageDeliveryRestricted()) {
+        const endpoint = endpointBase(assignment.server.endpoint);
+        const tool = call.route.toolName;
+        if ((endpoint === GMAIL_MCP && !GMAIL_DRAFT_TOOLS.includes(tool)) ||
+            (endpoint === INSTANTLY_MCP && !SHARED_INSTANTLY_REMOTE.includes(tool)) ||
+            (endpoint === GOOGLE_CALENDAR_ENDPOINT && !GOOGLE_CALENDAR_SCHEDULING_TOOLS.includes(tool))) {
+          throw new IsolationError("This delivery route cannot verify staging recipients.");
+        }
+        if (endpoint !== GOOGLE_CALENDAR_ENDPOINT && endpoint !== GMAIL_MCP && endpoint !== INSTANTLY_MCP &&
+            !peopleSearch && !searchRead && !(crmTarget && NATIVE_CRM_WRITES.has(tool))) {
+          const catalog = await (await remoteSession()).listTools({ signal: context.signal });
+          const advertised = catalog.tools.find(item => item.name === tool);
+          if (advertised?.annotations?.readOnlyHint !== true && !crmTarget) throw new IsolationError("This integration cannot verify staging recipients.");
+          requireStageConnectorRead(tool, advertised?.annotations?.readOnlyHint);
+        }
+        if (endpoint === GOOGLE_CALENDAR_ENDPOINT) {
+          const route = call.route;
+          await checkStageCalendarGuests(tool, args, () => readCalendarResult(this, {
+            tool: "get_event", route: { ...route, toolName: "get_event" },
+            args: { eventId: args.eventId, ...(args.calendarId ? { calendarId: args.calendarId } : {}) },
+            executionId: `${context.operationId}:stage-event-guests`,
+          }, context));
+        }
       }
       callStarted = true;
       calledAt = Date.now();

@@ -1,3 +1,4 @@
+import { requireInternalRecipients } from "./stage-delivery.js";
 import type {
   AdapterContext,
   ArtifactStore,
@@ -114,6 +115,7 @@ export async function* sendGmail(
   let posted = false;
   try {
     const input = GmailSendInput.parse(call.args);
+    requireInternalRecipients(input.to);
     const server = await deps.authorize();
     if (server.endpoint !== GMAIL_MCP_ENDPOINT || server.transport !== "streamable_http")
       throw new IsolationError();
