@@ -102,6 +102,7 @@ export function ShellConversation({
   const { t } = useLingui();
   const [mountedOutreachThread, setMountedOutreachThread] = useState<string>();
   const { setReplyTarget, setReplyQuote, workEstimate } = model;
+  const sendingHere = model.sending || (!!model.groupId && model.submittingRoleGroup === model.groupId);
   // Stable handlers keep the memoized transcript from re-rendering when a panel changes.
   const replyTo = useCallback(
     (message: ThreadMessage) => {
@@ -890,7 +891,7 @@ export function ShellConversation({
               ) : !showToolActivity &&
                 groupId?.startsWith("recruiting-global-") &&
                 !transcriptMessages.length &&
-                !transcriptRunning &&
+                !transcriptRunning && !sendingHere &&
                 !activeSnapshot.olderCursor ? (
                 <KruitWelcome
                   onExample={(text) =>
@@ -927,7 +928,7 @@ export function ShellConversation({
                       answerableAskMessageIds={emptyCrmChat ? NO_ITEMS : transcriptAskIds}
                       running={!emptyCrmChat && transcriptRunning}
                       tailPhase={
-                        emptyCrmChat ? null : threadTailPhase(activeSnapshot ?? null, { sending })
+                        emptyCrmChat ? null : threadTailPhase(activeSnapshot ?? null, { sending: sendingHere })
                       }
                       workingBots={emptyCrmChat ? NO_ITEMS : workingBots}
                       workRuns={emptyCrmChat ? NO_ITEMS : workingRuns}

@@ -1,3 +1,7 @@
+export function pendingMessageFiles(items: readonly { id: string; file: File }[]) {
+  return items.map(({ id, file }) => ({ id, name: file.name, mimeType: file.type, size: file.size }));
+}
+
 export type PendingAttachmentPreview = {
   previewUrl?: string;
 };

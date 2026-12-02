@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { appendEventInTransaction } from "./events.js";
 import type { Prisma, PrismaClient } from "./client.js";
 
 /** A session owner that stops renewing loses the session to the next worker after this. */
@@ -212,19 +213,38 @@ export async function pendingSessionInputs(
 
 /** Record that the owner handed an input to Pi. False when the lease's fence is no longer current. */
 export async function markSessionInputDelivered(
-  db: Sql,
+  db: PrismaClient | Prisma.TransactionClient,
   lease: SessionLease,
   inputId: string,
   delivery: { piEntryId?: string; operationId?: string },
 ): Promise<boolean> {
-  const count = await db.$executeRaw`
-    UPDATE session_inputs SET "deliveredAt" = now(),
-      "piEntryId" = ${delivery.piEntryId ?? null}, "operationId" = ${delivery.operationId ?? null}
-    WHERE id = ${inputId} AND "sessionId" = ${lease.sessionId} AND "deliveredAt" IS NULL
-      AND EXISTS (
-        SELECT 1 FROM conversation_sessions
-        WHERE id = ${lease.sessionId} AND "leaseFence" = ${lease.fence}::int
-        FOR SHARE
-      )`;
-  return count === 1;
+  const mark = async (tx: Prisma.TransactionClient): Promise<boolean> => {
+    const [row] = await tx.$queryRaw<Array<{ messageId: string | null; kind: string }>>`
+      UPDATE session_inputs SET "deliveredAt" = now(),
+        "piEntryId" = ${delivery.piEntryId ?? null}, "operationId" = ${delivery.operationId ?? null}
+      WHERE id = ${inputId} AND "sessionId" = ${lease.sessionId} AND "deliveredAt" IS NULL
+        AND EXISTS (
+          SELECT 1 FROM conversation_sessions
+          WHERE id = ${lease.sessionId} AND "leaseFence" = ${lease.fence}::int
+          FOR SHARE
+        ) RETURNING "messageId", kind`;
+    if (!row) return false;
+    if (row.messageId && (row.kind === "message" || row.kind === "followUp")) {
+      const message = await tx.message.findFirst({
+        where: { id: row.messageId, threadId: lease.threadId, role: "user" },
+        select: { thread: { select: { spaceId: true } } },
+      });
+      if (message)
+        await appendEventInTransaction(tx, {
+          spaceId: message.thread.spaceId,
+          threadId: lease.threadId,
+          botId: lease.botId,
+          type: "run.steering.claimed",
+          payload: { messageIds: [row.messageId] },
+        });
+    }
+    return true;
+  };
+  const client = db as PrismaClient;
+  return typeof client.$transaction === "function" ? client.$transaction(mark) : mark(db);
 }

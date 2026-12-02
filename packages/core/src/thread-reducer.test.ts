@@ -175,6 +175,23 @@ describe("shared thread reducer", () => {
     ]);
   });
 
+  it("takes a file-only submission from its local filename through its queued event to its own run", () => {
+    const pending = addPendingUserMessage(base, {
+      clientNonce: "upload", text: "", createdAt: "t",
+      files: [{ id: "local-file", name: "brief.pdf", mimeType: "application/pdf", size: 120 }],
+    });
+    expect(pending.messages.at(-1)?.blocks).toMatchObject([{kind: "file", name: "brief.pdf"}]);
+    const received = reduceThreadEvent(pending, event(11, "thread.message.created", {
+      messageId: "durable", clientNonce: "upload", role: "user", queued: true,
+      blocks: [{kind: "file", artifactId: "server-file", name: "brief.pdf", mimeType: "application/pdf", size: 120}],
+    }));
+    expect(received.messages.some(m => m.id === "pending:upload")).toBe(false);
+    expect(received.queuedMessageIds).toEqual(["durable"]);
+    const started = reduceThreadEvent(received, event(12, "run.started", {trigger: "user", sourceMessageId: "durable"}));
+    expect(started.queuedMessageIds).toEqual([]);
+    expect(started.run?.status).toBe("running");
+  });
+
   it("settles the echo by its send's nonce, never by matching text", () => {
     // Two sends with the same words, confirmed out of order.
     const two = addPendingUserMessage(

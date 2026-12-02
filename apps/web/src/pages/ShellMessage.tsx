@@ -637,6 +637,11 @@ export const MessageView = memo(function MessageView({
           );
         }
         if (block.kind === "file") {
+          if (isPendingUserMessage(message)) return (
+            <div key={i} className="flex justify-end">
+              <span className="min-w-0 max-w-full truncate rounded-2xl border border-border px-4 py-3 text-sm">{block.name}</span>
+            </div>
+          );
           return (
             <div
               key={i}

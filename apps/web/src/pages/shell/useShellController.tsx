@@ -1126,6 +1126,7 @@ export function useShellController(visit: string | null) {
     roleSourceGroup?.id,
   ]);
   const shellCreation = useShellCreation({
+    refreshRoleChat: (id) => refreshGroupThreadRef.current(id),
     followRoleOpening,
     pendingAttachments,
     newRoleAttachmentKey,

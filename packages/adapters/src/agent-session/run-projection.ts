@@ -857,7 +857,7 @@ export function createRunProjection(deps: RunProjectionDeps, key: RunProjectionK
         return appendEventInTransaction(tx, {
           ...target(run),
           type: "run.started",
-          payload: { trigger: input.trigger },
+          payload: { trigger: input.trigger, ...(sourceMessageId ? { sourceMessageId } : {}) },
         });
       }),
     );

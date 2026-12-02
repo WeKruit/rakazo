@@ -3032,7 +3032,7 @@ export function createRouter(deps: RouterDeps) {
             threadId: target.threadId,
             botId: botIds[0]!,
             type: "thread.message.created",
-            payload: { messageId: message.id, role: "user", blocks },
+            payload: { messageId: message.id, role: "user", blocks, queued: true, clientNonce: input.clientNonce },
           });
           await touchGroupUpdatedAt(tx, target.groupId);
           return { sessionIds, eventSeq: event.seq };

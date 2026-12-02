@@ -1,3 +1,4 @@
+import { pendingMessageFiles } from "../../lib/pending-attachments";
 import { i18n } from "@lingui/core";
 import { useLingui } from "@lingui/react/macro";
 import type {
@@ -360,7 +361,7 @@ export function useShellMessages({
       setSending(true);
       setSendError(null);
       // Echo the message right away; the durable message.created event replaces it.
-      const echoed = plan.shouldSend && !reroutedToGroup && Boolean(trimmed);
+      const echoed = plan.shouldSend && !reroutedToGroup && Boolean(trimmed || attachments.length);
       if (echoed) {
         turnTimer.submit(clientNonce);
         updateSnapshot(
@@ -369,6 +370,7 @@ export function useShellMessages({
             addPendingUserMessage(current, {
               clientNonce,
               text: trimmed,
+              files: pendingMessageFiles(attachments),
               createdAt: new Date().toISOString(),
               replyToMessageId: retry ? undefined : activeReplyTarget?.id,
               replyQuote: retry ? undefined : (activeReplyQuote ?? undefined),

@@ -610,3 +610,171 @@ for (const entry of ["drawer", "sidebar", "new-role form", "leave"] as const) {
     }
   });
 }
+
+for (const surface of ["role", "drawer", "new-role form"] as const) {
+  test(`keeps the mobile conversation visible throughout a delayed PDF send (${surface})`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await mockRecruitingApp(page, { kruitHandoff: true, deliveredRole: {} });
+    const groupId = surface === "role" ? appGroupId : "recruiting-global-fixture";
+    const threadId = surface === "role" ? "fixture-thread" : "fixture-kruit-thread";
+    const gates = Array.from({ length: 6 }, () => {
+      let release!: () => void;
+      const wait = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return { release, wait };
+    });
+    let nonce = "";
+    const name = "handoff-resume.pdf";
+    const file = {
+      kind: "file",
+      name,
+      artifactId: "persisted-pdf",
+      size: 694,
+      mimeType: "application/pdf",
+    };
+    const original = {
+      id: "saved-user",
+      threadId,
+      seq: 1,
+      role: "user",
+      blocks: [file],
+      createdAt: checkedAt,
+    };
+    let cursor = 10;
+    const snap = () => ({
+      threadId,
+      groupId,
+      cursor,
+      members: [],
+      messages: cursor > 10 ? [original] : [],
+      queuedMessageIds: cursor === 11 ? ["saved-user"] : [],
+      olderCursor: null,
+      run: null,
+      activeRuns: [],
+    });
+    await page.route("**/rpc/threads/get", (route) =>
+      route.request().postDataJSON().json.groupId === groupId
+        ? route.fulfill({ json: { json: snap() } })
+        : route.fallback(),
+    );
+    await page.route("**/rpc/threads/head", (route) =>
+      route.request().postDataJSON().json.groupId === groupId
+        ? route.fulfill({ json: { json: { threadId, cursor } } })
+        : route.fallback(),
+    );
+    await page.route("**/rpc/artifacts/create", async (route) => {
+      await gates[0]!.wait;
+      await route.fulfill({ json: { json: { id: "persisted-pdf" } } });
+    });
+    await page.route(
+      surface === "new-role form" ? "**/rpc/threads/followUp" : "**/rpc/threads/send",
+      async (route) => {
+        nonce = route.request().postDataJSON().json.clientNonce;
+        await gates[1]!.wait;
+        await route.fulfill({
+          json: { json: surface === "new-role form" ? { ok: true } : { seq: 1, runId: null } },
+        });
+      },
+    );
+    await page.route("**/rpc/threads/subscribe", async (route) => {
+      const query = route.request().postDataJSON().json;
+      if (query.groupId !== groupId || query.cursor >= 14) return route.fallback();
+      const i = Math.max(0, query.cursor - 10);
+      await gates[i + 2]!.wait;
+      const events = [
+        {
+          type: "thread.message.created",
+          payload: {
+            role: "user",
+            messageId: "saved-user",
+            blocks: [file],
+            queued: true,
+            clientNonce: nonce,
+          },
+        },
+        {
+          type: "run.started",
+          runId: "pdf-run",
+          payload: { trigger: "user", sourceMessageId: "saved-user" },
+        },
+        {
+          type: "thread.message.created",
+          runId: "pdf-run",
+          payload: {
+            role: "bot",
+            messageId: "reply",
+            blocks: [{ kind: "text", text: "I read your PDF." }],
+          },
+        },
+        { type: "run.completed", runId: "pdf-run", payload: {} },
+      ];
+      cursor = Math.max(cursor, i + 11);
+      const event = {
+        id: "pdf-event-" + i,
+        spaceId: "fixture-space",
+        threadId,
+        seq: i + 11,
+        createdAt: checkedAt,
+        ...events[i],
+      };
+      await route
+        .fulfill({
+          contentType: "text/event-stream",
+          body: `event: message\ndata: ${JSON.stringify({ json: event })}\n\nevent: done\ndata: {}\n\n`,
+        })
+        .catch(() => {});
+    });
+    const { fileURLToPath } = await import("node:url");
+    const filePath = fileURLToPath(
+      new URL("../../../infra/acceptance/fixtures/cases/handoff-resume.pdf", import.meta.url),
+    );
+    await page.goto(`/app/g/${appGroupId}?view=conversation`);
+    let chat = page.locator("main");
+    if (surface === "drawer") {
+      await page.getByRole("button", { name: "Kruit", exact: true }).last().click();
+      chat = page.locator("[data-stacked-conversation-panel]");
+    }
+    if (surface === "new-role form") {
+      await page.getByRole("button", { name: "Open navigation", exact: true }).first().click();
+      await page.getByRole("button", { name: "New role", exact: true }).first().click();
+      await page.getByRole("textbox", { name: "Job description" }).fill("Open the attached role.");
+    }
+    const form = surface === "new-role form" ? page : chat;
+    const chooser = page.waitForEvent("filechooser");
+    await form
+      .getByRole("button", {
+        name: surface === "new-role form" ? "Attach file or screenshot" : "Attach file",
+        exact: true,
+      })
+      .last()
+      .click();
+    await (await chooser).setFiles(filePath);
+    await form
+      .getByRole("button", { name: surface === "new-role form" ? "Continue" : "Send", exact: true })
+      .last()
+      .click();
+    const status = chat.getByText(/^(Thinking…|Queued)$/).last();
+    await expect(status).toBeVisible();
+    if (surface !== "new-role form")
+      await expect(chat.locator('[data-message-id^="pending:"]').getByText(name)).toBeVisible();
+    gates[0]!.release();
+    await expect.poll(() => Boolean(nonce)).toBe(true);
+    await expect(status).toBeVisible();
+    // A committed input is already in threads.get even when realtime notification is delayed.
+    if (surface === "new-role form") cursor = 11;
+    gates[1]!.release();
+    await expect(status).toBeVisible();
+    gates[2]!.release();
+    await expect(chat.getByRole("button", { name: "Preview " + name, exact: true })).toBeVisible();
+    await expect(status).toBeVisible();
+    gates[3]!.release();
+    await expect(chat.getByText("Thinking…", { exact: true }).last()).toBeVisible();
+    gates[4]!.release();
+    await expect(chat.getByText("I read your PDF.", { exact: true })).toBeVisible();
+    gates[5]!.release();
+    await expect(status).toHaveCount(0);
+  });
+}

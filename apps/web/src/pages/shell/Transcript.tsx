@@ -712,14 +712,14 @@ export const Transcript = memo(function Transcript({
           !(
             tailPhase !== "starting" &&
             isRunPhase(tailPhase) &&
-            messages.some(
+            reactionView.visibleMessages.slice(reactionView.visibleMessages.findLastIndex(m => m.role === "user") + 1).some(
               (message) =>
                 message.id.startsWith("progress:") &&
                 message.blocks.some(
                   (block) =>
                     block.kind === "progress" &&
                     !isToolActivityBlock(block) &&
-                    Boolean(block.text) &&
+                    Boolean(block.text?.trim()) &&
                     !block.phase,
                 ),
             )

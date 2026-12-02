@@ -109,6 +109,20 @@ describePostgres("conversation sessions (PostgreSQL)", () => {
     await expect(markSessionInputDelivered(prisma, current, inputId, {})).resolves.toBe(true);
   });
 
+  it("publishes a single claim to the thread when its actual input is received", async () => {
+    const thread = await prisma.thread.findUniqueOrThrow({ where: { id: await newThread() } });
+    const session = await ensureConversationSession(prisma, { spaceId, userId, threadId: thread.id, botId: thread.botId! });
+    const message = await prisma.message.create({
+      data: {threadId: thread.id, seq: 0, role: "user", blocks: [{kind: "text", text: "My brief"}]},
+    });
+    const input = await submitSessionInput(prisma, {sessionId: session.id, kind: "message", trigger: "user", messageId: message.id, payload: {}});
+    const lease = await acquireSessionLease(prisma, session.id, "receipt-worker");
+    await expect(markSessionInputDelivered(prisma, lease!, input.inputId, {})).resolves.toBe(true);
+    await expect(markSessionInputDelivered(prisma, lease!, input.inputId, {})).resolves.toBe(false);
+    const events = await prisma.event.findMany({where: {threadId: thread.id, type: "run.steering.claimed"}});
+    expect(events.map(e => e.payload)).toEqual([{messageIds:[message.id]}]);
+  });
+
   it("second acquire while live returns null", async () => {
     const { id } = await freshSession();
     const lease = await acquireSessionLease(prisma, id, "worker-a");

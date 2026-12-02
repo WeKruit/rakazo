@@ -24,6 +24,7 @@ import { isThreadSnapshotEvent, reduceThreadSnapshot } from "../../lib/thread-ev
 import { transcriptIsNearEnd } from "../../lib/transcript-scroll";
 import { errorText } from "../../lib/user-error";
 
+import { pendingMessageFiles } from "../../lib/pending-attachments";
 import { useRoleOpening } from "./useRoleOpening";
 import type { useShellController } from "./useShellController";
 import { SkippedAttachmentChips } from "./skipped-attachments";
@@ -240,13 +241,12 @@ export function StackedConversation({
     setSending(true);
     setActionError(null);
     try {
-      const artifactIds = await attachments.uploadMessageAttachments(picked, { groupId });
-      await answering.current;
-      // The echo shows until the server's own copy of the message, matched by nonce, replaces it.
-      if (text) echo((thread) =>
-        addPendingUserMessage(thread, { clientNonce, text, createdAt: new Date().toISOString() }),
+      echo((thread) =>
+        addPendingUserMessage(thread, { clientNonce, text, files: pendingMessageFiles(picked), createdAt: new Date().toISOString() }),
       );
       jumpToLatest();
+      const artifactIds = await attachments.uploadMessageAttachments(picked, { groupId });
+      await answering.current;
       await sendThreadMessage(
         rpc.threads.send,
         { groupId, clientNonce, text, artifactIds, uiLocale: i18n.locale || undefined },

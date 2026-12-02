@@ -890,6 +890,7 @@ export async function sendThreadMessage(
               replyToMessageId,
               replyQuote,
               replyPreview,
+              queued: true,
               // The sender's echo is matched by this, never by its text.
               clientNonce: input.clientNonce,
             },
@@ -998,6 +999,7 @@ export async function sendThreadMessage(
             replyToMessageId,
             replyQuote,
             replyPreview,
+            queued: true,
             // The sender's echo is matched by this, never by its text.
             clientNonce: input.clientNonce,
           },
