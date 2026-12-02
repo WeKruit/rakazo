@@ -2335,7 +2335,16 @@ await Promise.all(
         rows.push(await runOne(journey, sample, owner));
         continue;
       }
-      const personalGmail = journey.isolatedPanelGmail && process.env.RAKAZO_SIM_PRIVATE_PANEL === "1";
+      const personalGmail = journey.isolatedPersonalGmail ||
+        (journey.isolatedPanelGmail && process.env.RAKAZO_SIM_PRIVATE_PANEL === "1");
+      if (journey.isolatedPersonalGmail) {
+        const { isIsolatedAddress, loopbackMailOrigin } = await import("./fixtures/loopback-mail.mjs");
+        loopbackMailOrigin(ORIGIN);
+        const proof = await fetch(loopbackMailOrigin(BASE) + "/__e2e/google-mail", { redirect: "error" });
+        if (!RECIPIENTS.length || !RECIPIENTS.every(isIsolatedAddress) || !proof.ok ||
+            (await proof.json()).transport !== "in-process mail emulator")
+          throw new Error("The isolated personal Gmail journey requires a confirmed emulated mailbox.");
+      }
       const mailbox = personalGmail ? await freshMailbox("own_gmail") : await takeMailbox();
       try {
         rows.push(await runOne(journey, sample, owner, mailbox));

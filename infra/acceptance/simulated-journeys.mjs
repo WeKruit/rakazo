@@ -147,7 +147,7 @@ const finalistWithOriginalPdf = {
 };
 
 const communicationAccount = {
-  account: "mailbox", sends: true, candidateGmail: true, maxTurns: 26,
+  account: "mailbox", sends: true, candidateGmail: true, isolatedPersonalGmail: true, maxTurns: 26,
   mechanisms: ["pages", "reference", "state-claims", "email-content"],
   area: "candidate communication", source: "Recruiter playbook M3/M4/M7 compound journeys",
   persona: US_RECRUITER,
