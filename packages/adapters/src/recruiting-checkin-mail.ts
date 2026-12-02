@@ -200,6 +200,7 @@ export type GmailSend = {
   threadId: string;
   messageId: string;
   to: string;
+  mailbox?: string | null;
 };
 
 /** A saved tool call's route, arguments and result body, from its record. */
@@ -221,7 +222,12 @@ const sentRecord = (call: SavedCall) =>
   typeof call.result.threadId === "string" &&
   typeof call.result.messageId === "string" &&
   typeof call.result.to === "string"
-    ? { threadId: call.result.threadId, messageId: call.result.messageId, to: call.result.to }
+    ? {
+        threadId: call.result.threadId,
+        messageId: call.result.messageId,
+        to: call.result.to,
+        mailbox: typeof call.result.from === "string" ? call.result.from : null,
+      }
     : undefined;
 
 /** Conversations that sent email from a recruiter's own Gmail since `since`, newest first. */
@@ -425,6 +431,16 @@ export async function gmailSends(
 export const mailHeaderAddress = (value: unknown) =>
   typeof value === "string" ? addressparser(value)[0]?.address?.trim().toLowerCase() : undefined;
 
+/** Mailbox addresses as delivered in the original To, Cc and Bcc headers. */
+export function gmailRecipientAddresses(message: Record<string, unknown>): string[] {
+  const headers = [message.toRecipients, message.ccRecipients, message.bccRecipients]
+    .flatMap((header) => Array.isArray(header) ? header : [])
+    .filter((line): line is string => typeof line === "string");
+  return addressparser(headers.join(",")).flatMap((entry) =>
+    entry.address ? [entry.address.trim().toLowerCase()] : [],
+  );
+}
+
 /** Original Gmail fields shared by the mailbox scan and the conversation that emailed the thread. */
 export function gmailEnvelopeFields(message: Record<string, unknown>) {
   const body =
@@ -486,7 +502,6 @@ export async function gmailRepliesSince(
   );
   for (const group of threads.values()) {
     const { serverId, threadId } = group[0]!;
-    const sent = new Set(group.map((send) => send.messageId));
     const fresh: CheckinReply[] = [];
     const thread = record(
       await readTool(
@@ -501,18 +516,42 @@ export async function gmailRepliesSince(
     );
     const messages = thread?.messages;
     if (thread?.id !== threadId || !Array.isArray(messages)) throw new Error("unreadable thread");
-    // The recruiter's mailbox is the address our own email in this thread was sent from.
-    const mailbox = messages
-      .map((value) => record(value))
-      .find((message) => typeof message?.id === "string" && sent.has(message.id))?.sender;
-    const own = mailHeaderAddress(mailbox);
+    // Bind the live thread to the saved send before admitting any new original from it.
+    const sent = new Map<string, string>();
+    for (const value of messages) {
+      const message = record(value);
+      const mailbox = mailHeaderAddress(message?.sender);
+      if (
+        !mailbox ||
+        typeof message?.id !== "string" ||
+        (message.threadId && message.threadId !== threadId)
+      )
+        continue;
+      const recipients = gmailRecipientAddresses(message);
+      if (
+        group.some(
+          (send) =>
+            send.messageId === message.id &&
+            (!send.mailbox || mailHeaderAddress(send.mailbox) === mailbox) &&
+            recipients.includes(mailHeaderAddress(send.to) ?? ""),
+        )
+      )
+        sent.set(message.id, mailbox);
+    }
+    if (!sent.size) throw new Error("Gmail did not return the recorded original send.");
+    const mailboxes = new Set(sent.values());
     const name = names.get(serverId);
     for (const value of messages) {
       const message = record(value);
       const from = mailHeaderAddress(message?.sender);
       const at = typeof message?.date === "string" ? Date.parse(message.date) : Number.NaN;
-      if (typeof message?.id !== "string") continue;
+      if (typeof message?.id !== "string" || (message.threadId && message.threadId !== threadId))
+        continue;
       const ours = sent.has(message.id);
+      const own =
+        sent.get(message.id) ??
+        gmailRecipientAddresses(message).find((address) => mailboxes.has(address));
+      if (!from || !own) continue;
       // Without labels, mail from any address but the recruiter's own is received mail.
       const theirs =
         !ours &&

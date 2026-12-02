@@ -38,7 +38,26 @@ export async function gmailReadScope(
   sourceId: string,
 ) {
   if (!context.runId) {
-    if (context.accountWideConversation) throw new IsolationError();
+    if (context.accountWideConversation) {
+      // The private ingress worker checks new originals before any Inbox row or agent run exists.
+      const { spaceId, userId, botId, mailboxCheckinThreadId } = context;
+      if (
+        !botId ||
+        !mailboxCheckinThreadId ||
+        !(await prisma.thread.findFirst({
+          where: {
+            id: mailboxCheckinThreadId,
+            spaceId,
+            userId,
+            groupId: recruitingGlobalGroupId(context),
+            activeRecruitingRoleId: null,
+            group: { archivedAt: null, members: { some: { botId, bot: { archivedAt: null } } } },
+          },
+          select: { id: true },
+        }))
+      )
+        throw new IsolationError();
+    }
     return null;
   }
   const { spaceId, userId } = context;

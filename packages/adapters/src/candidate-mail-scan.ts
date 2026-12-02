@@ -4,13 +4,12 @@ import { recruitingCheckinStartJob } from "@rakazo/adapter-kit";
 import type { Actor, RecruitingCorrespondence } from "@rakazo/contracts";
 import { GMAIL_MCP_ENDPOINT, INSTANTLY_MCP_ENDPOINT } from "@rakazo/core";
 import { type PrismaClient, recruitingGlobalGroupId, type ThreadEvents } from "@rakazo/db";
-import addressparser from "nodemailer/lib/addressparser";
 import { admitCandidateArrival, matchingCandidateMailRoles } from "./candidate-mail-arrival.js";
 import { GMAIL_MAILBOX_PROFILE } from "./gmail-message.js";
 import { readInstantlyEmail, readInstantlyEmailPage } from "./instantly-reply.js";
 import { readMailboxCursor, advanceMailboxCursor } from "./mailbox-cursor.js";
 import { receivingMailboxes } from "./receiving-mailboxes.js";
-import { gmailEnvelopeFields, readTool } from "./recruiting-checkin-mail.js";
+import { gmailEnvelopeFields, gmailRecipientAddresses, readTool } from "./recruiting-checkin-mail.js";
 import { instantlyInboxRow } from "./recruiting-live-correspondence.js";
 
 type Scope = Pick<Actor, "spaceId" | "userId">;
@@ -199,6 +198,7 @@ export async function scanCandidateMailboxes(
                   date = typeof m?.date === "string" ? Date.parse(m.date) : NaN;
                 if (
                   !m ||
+                  (m.threadId && m.threadId !== id) ||
                   !Number.isFinite(date) ||
                   date < Date.parse(from) ||
                   date > Date.parse(until) ||
@@ -210,12 +210,8 @@ export async function scanCandidateMailboxes(
                 const to = Array.isArray(m.toRecipients)
                   ? m.toRecipients.filter((x): x is string => typeof x === "string")
                   : [];
-                const addresses = to
-                  .flatMap((t) => addressparser(t))
-                  .map((t) => t.address?.toLowerCase());
-                const addr =
-                  ownGmail.find((m) => addresses.includes(m.mailbox))?.mailbox ??
-                  (ownGmail.length === 1 ? ownGmail[0]!.mailbox : undefined);
+                const addresses = gmailRecipientAddresses(m);
+                const addr = ownGmail.find((m) => addresses.includes(m.mailbox))?.mailbox;
                 if (typeof m.id !== "string" || typeof m.sender !== "string" || !addr) continue;
                 const mail: RecruitingCorrespondence["emails"][number] = {
                   id: source.id + ":" + m.id,

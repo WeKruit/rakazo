@@ -3,6 +3,9 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type ConnectorProvider, sessionDriveJob } from "@rakazo/adapter-kit";
+import { GMAIL_MCP_ENDPOINT } from "@rakazo/core";
+import { McpConnector } from "./mcp-connector.js";
+import { TEST_NETWORK, mcpFetch } from "./testing/mcp-connector-fixture.js";
 import type { RecruitingCorrespondence } from "@rakazo/contracts";
 import {
   acquireSessionLease,
@@ -1361,10 +1364,167 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
       ),
     ).toBeUndefined();
   });
+  it("a scheduled Kruit Gmail check-in indexes a new reply before its first agent read and wakes the conversation once", async () => {
+    const gmail = randomUUID();
+    await prisma.mcpServer.create({
+      data: {
+        ...scope,
+        id: gmail,
+        name: "Gmail",
+        slug: "gmail-" + gmail,
+        transport: "streamable_http",
+        endpoint: GMAIL_MCP_ENDPOINT,
+      },
+    });
+    await prisma.botMcpServer.create({
+      data: { ...scope, botId: bot, serverId: gmail, allowAllTools: true },
+    });
+    const now = Date.now();
+    const outbound = {
+      ...email(contact, "Recruiter introduction", "sent"),
+      sourceId: gmail,
+      sourceName: "Gmail",
+    };
+    await projectRecruitingInboxMessages(prisma, actor, {
+      conversationId: main,
+      emails: [outbound],
+      observedAt: new Date(now),
+    });
+    const knownThread = outbound.providerThreadId!;
+    const unrelatedThread = randomUUID();
+    const received = randomUUID();
+    const privateId = randomUUID();
+    const original = (
+      id: string,
+      threadId: string,
+      from: string,
+      to: string,
+      plaintextBody: string,
+    ) => ({
+      id,
+      threadId,
+      sender: from,
+      toRecipients: [to],
+      subject: "Re: Interview",
+      plaintextBody,
+      date: new Date(now).toISOString(),
+      labelIds: [from === sender ? "SENT" : "INBOX"],
+    });
+    const threads = new Map([
+      [
+        knownThread,
+        [
+          original(outbound.providerMessageId, knownThread, sender, contact, outbound.body),
+          original(received, knownThread, contact, sender, "Yes, I am interested."),
+          original(
+            randomUUID(),
+            knownThread,
+            contact,
+            "unrelated-mailbox@example.test",
+            "Private same-thread original",
+          ),
+        ],
+      ],
+      [
+        unrelatedThread,
+        [original(privateId, unrelatedThread, "stranger@example.test", sender, "Private mail")],
+      ],
+    ]);
+    const api = {
+      failNext: false,
+      initializations: 0,
+      tools: ["get_thread", "search_threads"].map((name) => ({
+        name,
+        inputSchema: { type: "object" },
+      })),
+      callResult: { content: [] as never[], structuredContent: {} as Record<string, unknown> },
+    };
+    const transport = mcpFetch(api, GMAIL_MCP_ENDPOINT);
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      if (request.method === "POST") {
+        const rpc = await request.clone().json();
+        if (rpc.method === "tools/call") {
+          const cmd = rpc.params;
+          const threadId = cmd.arguments.threadId;
+          const result =
+            cmd.name === "search_threads"
+              ? { threads: [{ id: knownThread }, { id: unrelatedThread }] }
+              : { id: threadId, messages: threads.get(threadId) };
+          api.callResult = { content: [], structuredContent: result };
+        }
+      }
+      return transport(request);
+    });
+    const provider = new McpConnector(prisma, {} as never, { network: TEST_NETWORK });
+    const connector: Pick<ConnectorProvider, "execute"> = {
+      async *execute(call, context) {
+        if (
+          call.route?.resourceId === gmail &&
+          ["search_threads", "get_thread"].includes(call.tool)
+        ) {
+          yield* provider.execute(call, context);
+        } else if (call.route?.resourceId === gmail) {
+          yield { type: "result", data: { threadId: knownThread, messages: [] } };
+        } else {
+          yield { type: "result", data: { structuredContent: { page: { items: [] } } } };
+        }
+      },
+    };
+    try {
+      const run = (time: number) =>
+        startRecruitingCheckin(
+          {
+            prisma,
+            events: { wakeSessions: notify },
+            jobs: { enqueue: vi.fn() } as never,
+            connector,
+          },
+          { threadId: main },
+          time,
+        );
+      await run(now + 1_000);
+      await run(now + 2_000);
+      const arrivals = await prisma.recruitingInboxMessage.findMany({
+        where: { ...scope, sourceId: gmail, direction: "received" },
+        select: { threadId: true, roleId: true, email: true },
+      });
+      expect(arrivals).toEqual([
+        {
+          threadId: main,
+          roleId: null,
+          email: expect.objectContaining({
+            providerMessageId: received,
+            body: "Yes, I am interested.",
+          }),
+        },
+      ]);
+      const wakes = await prisma.sessionInput.findMany({
+        where: {
+          session: { ...scope, threadId: main },
+          payload: { path: ["checkinReplyIds"], array_contains: [received] },
+        },
+      });
+      expect(wakes).toHaveLength(1);
+      expect(JSON.stringify(wakes[0]!.payload)).not.toMatch(
+        /Private mail|Private same-thread original/,
+      );
+    } finally {
+      await provider.close();
+      vi.unstubAllGlobals();
+      await prisma.sessionInput.deleteMany({
+        where: { session: { ...scope, threadId: main }, payload: { path: ["checkinReplyIds"], array_contains: [received] } },
+      });
+      await prisma.recruitingInboxMessage.deleteMany({ where: { ...scope, sourceId: gmail } });
+      await prisma.mcpServer.delete({ where: { id: gmail } });
+    }
+  });
+
   it("authorizes an original sent in Kruit and its reply, preserving the message boundary in a mixed-role Gmail thread", async () => {
-    const initial = email(contact, "One original", "sent");
+    const recipient = randomUUID() + "@example.test";
+    const initial = email(recipient, "One original", "sent");
     const reply = {
-      ...email(contact, "Reply", "received"),
+      ...email(recipient, "Reply", "received"),
       providerThreadId: initial.providerThreadId,
     };
     const options = {

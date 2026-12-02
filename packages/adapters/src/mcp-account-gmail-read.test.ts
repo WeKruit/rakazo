@@ -1,8 +1,9 @@
 import type { AdapterContext, ConnectorEvent } from "@rakazo/adapter-kit";
 import { GMAIL_MCP_ENDPOINT } from "@rakazo/core";
-import { recruitingGlobalGroupId } from "@rakazo/db";
+import { IsolationError, type PrismaClient, recruitingGlobalGroupId } from "@rakazo/db";
 import { afterEach, expect, it, vi } from "vitest";
 import { connectorToolEffect } from "./agent-session/tools/connector/catalog.js";
+import { gmailReadScope } from "./gmail-role-mail.js";
 import { createInstantlyMailboxFixture } from "./testing/mcp-connector-fixture.js";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -141,3 +142,46 @@ it.each([
     }
   },
 );
+
+it("authorizes a runless Gmail scan only for the active bot in the account's Kruit chat", async () => {
+  const { context } = createInstantlyMailboxFixture(GMAIL_MCP_ENDPOINT);
+  const worker = {
+    ...context,
+    operationId: "worker",
+    traceId: "mailbox-scan",
+    accountWideConversation: true,
+    mailboxCheckinThreadId: "kruit",
+  };
+  const expected = {
+    id: "kruit",
+    userId: worker.userId,
+    spaceId: worker.spaceId,
+    groupId: recruitingGlobalGroupId(worker),
+    activeRecruitingRoleId: null,
+    group: {
+      archivedAt: null,
+      members: { some: { botId: worker.botId, bot: { archivedAt: null } } },
+    },
+  };
+  const findFirst = vi.fn(async ({ where }: { where: typeof expected }) =>
+    where.id === expected.id &&
+    where.userId === expected.userId &&
+    where.group.members.some.botId === worker.botId
+      ? { id: where.id }
+      : null,
+  );
+  const prisma = { thread: { findFirst } } as unknown as PrismaClient;
+  await expect(gmailReadScope(prisma, worker, "gmail")).resolves.toBeNull();
+  expect(findFirst).toHaveBeenCalledWith({ where: expected, select: { id: true } });
+  for (const changed of [
+    { botId: undefined },
+    { mailboxCheckinThreadId: undefined },
+    { userId: "other-user" },
+    { botId: "other-bot" },
+    { mailboxCheckinThreadId: "other-chat" },
+  ]) {
+    await expect(gmailReadScope(prisma, { ...worker, ...changed }, "gmail")).rejects.toBeInstanceOf(
+      IsolationError,
+    );
+  }
+});

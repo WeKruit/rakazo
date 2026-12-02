@@ -515,6 +515,33 @@ describe("startRecruitingCheckin reads every reply", () => {
     expect(woke()).toBeUndefined();
   });
 
+  it.each(["mailbox", "recipient", "thread"])(
+    "withholds mail when the live original's %s conflicts with the send receipt",
+    async (field) => {
+      const send = gmailSend(1);
+      const receipt = {
+        ...send,
+        result: {
+          structuredContent: { ...send.result.structuredContent, from: "recruiter@agency.test" },
+        },
+      };
+      const thread = gmailThread(1, [inbound("r1", "p1@example.test", "Private reply")]);
+      Object.assign(
+        thread.structuredContent.result.messages[0]!,
+        field === "mailbox"
+          ? { sender: "other@example.test" }
+          : field === "recipient"
+            ? { toRecipients: ["other@example.test"] }
+            : { threadId: "other-thread" },
+      );
+      const read = vi.fn(() => thread);
+      await start(fixture({ direct: [], calls: [receipt] }), read);
+      expect(read).toHaveBeenCalledWith(expect.objectContaining({ tool: "get_thread" }));
+      expect(woke()).toBeUndefined();
+      expect(JSON.stringify(projectRecruitingInboxMessages.mock.calls)).not.toContain("Private reply");
+    },
+  );
+
   it("collects a reply from another address and a bounce in an emailed Gmail thread", async () => {
     const deps = fixture({ direct: [], calls: [gmailSend(1)] });
     await start(deps, (call) =>

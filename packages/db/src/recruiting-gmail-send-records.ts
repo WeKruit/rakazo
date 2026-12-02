@@ -25,6 +25,7 @@ export type GmailSendRecord = {
   messageId: string;
   threadId: string;
   to: string;
+  mailbox: string | null;
 };
 
 /** Sent originals as recorded by the mailbox. The same account must own the connection, mail and conversation. */
@@ -58,10 +59,10 @@ export async function readRecruitingGmailSends(
     limit = Prisma.sql`LIMIT ${selection.take}`;
   }
   return prisma.$queryRaw<GmailSendRecord[]>`
-    SELECT "conversationId", "serverId", "messageId", "threadId", "to" FROM (
+    SELECT "conversationId", "serverId", "messageId", "threadId", "to", mailbox FROM (
       SELECT DISTINCT ON (${distinct}) t.id AS "conversationId", m.source_id AS "serverId",
         m.email->>'providerMessageId' AS "messageId", m.email->>'providerThreadId' AS "threadId",
-        recipient.address AS "to", m.observed_at
+        recipient.address AS "to", m.email->>'eaccount' AS mailbox, m.observed_at
       FROM recruiting_inbox_messages m
       JOIN mcp_servers s ON s.id=m.source_id AND s."userId"=m.user_id AND s."spaceId"=m.space_id
       LEFT JOIN recruiting_roles r ON r.id=m.role_id AND r."userId"=m.user_id AND r."spaceId"=m.space_id
