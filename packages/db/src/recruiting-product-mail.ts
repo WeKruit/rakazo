@@ -4,6 +4,7 @@ import { Prisma } from "./client.js";
 
 /** A native activation names campaignId; subsequent campaign reads use the supplier's id. */
 export const nativeCampaignDeliverySql = Prisma.sql`e.status='completed'
+  AND e.kind IN ('instantly__instantly__activate_campaign', 'instantly__instantly__get_campaign')
   AND e.result#>>'{structuredContent,source}'='local_native_instantly_rest'
   AND CASE e.kind WHEN 'instantly__instantly__activate_campaign' THEN e.result#>>'{structuredContent,result,campaignId}'
     WHEN 'instantly__instantly__get_campaign' THEN COALESCE(e.result#>>'{structuredContent,result,id}',e.result#>>'{structuredContent,result,campaignId}') END=c."campaignId"

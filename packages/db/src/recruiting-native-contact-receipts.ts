@@ -23,8 +23,8 @@ const LOOKUP_RECEIPT_PAGE = 500;
  * This person's native creation receipts on one connection, newest first, read one page at a
  * time so a caller that finds what it needs in the newest receipts never loads the whole history.
  *
- * The route is matched with literal JSON paths so the external_effects_*_tool_receipts indexes
- * find the receipts; a JSON filter with bound paths read every one of the account's effects.
+ * The literal resource paths match the receipt indexes. On an actor-scoped scan, rejecting
+ * absent paths early also avoids inspecting the typed route fields of unrelated effects.
  */
 export async function* nativeMcpCreationReceipts(
   prisma: Pick<Prisma.TransactionClient, "$queryRaw">,
@@ -39,7 +39,7 @@ export async function* nativeMcpCreationReceipts(
       Prisma.raw(`e."request" #> '{${path === "direct" ? "2,route" : "3"},${field}}'`);
     const text = (field: string) =>
       Prisma.raw(`e."request" #>> '{${path === "direct" ? "2,route" : "3"},${field}}'`);
-    return Prisma.sql`(${text("resourceId")} = ${server.id} AND ${text("toolName")} = ${toolName}
+    return Prisma.sql`(${text("resourceId")} IS NOT NULL AND ${text("resourceId")} = ${server.id} AND ${text("toolName")} = ${toolName}
       AND ${at("connectorId")} = '"mcp"'::jsonb AND ${at("resourceId")} = to_jsonb(${server.id}::text)
       AND ${at("toolName")} = to_jsonb(${toolName}::text)
       AND ${at("resourceRevision")} = to_jsonb(${server.revision}::int))`;
