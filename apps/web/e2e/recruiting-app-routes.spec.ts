@@ -526,7 +526,7 @@ for (const inRole of [false, true]) {
 }
 
 for (const entry of ["drawer", "sidebar", "new-role form", "leave"] as const) {
-  test(`follows only this phone's delivered new role from Kruit (${entry})`, async ({ page }) => {
+  test(`opens only this phone's new role in its full conversation (${entry})`, async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     const deliveredRole: { current?: { id: string; name: string } } = {};
     await mockRecruitingApp(page, { kruitHandoff: true, roleNeedsInput: true, deliveredRole });
@@ -535,7 +535,7 @@ for (const entry of ["drawer", "sidebar", "new-role form", "leave"] as const) {
     const title = "Synthetic Engineering Lead";
     const newGroupId = "newly-created-role";
     const card = (groupId: string, nonce: string) => ({
-      kind: "role_link", title, groupId, assignmentDeliveryId: "delivery-" + groupId, openedFromClientNonce: nonce,
+      kind: "role_link", title, groupId, openingRequestMessageId: "opening-" + nonce, openedFromClientNonce: nonce,
     });
     const history = { id: "old-card", role: "bot", threadId, seq: 1, createdAt: checkedAt,
       blocks: [card("old-delivery", "earlier-request")] };
@@ -601,13 +601,16 @@ for (const entry of ["drawer", "sidebar", "new-role form", "leave"] as const) {
     release();
     if (entry === "leave") {
       await page.getByRole("button", { name: "Kruit", exact: true }).last().click();
-      await expect(page.locator(`[data-stacked-conversation-panel] a[href="/app/g/${newGroupId}"]`)).toBeVisible();
+      const cardLink = page.locator(`[data-stacked-conversation-panel] a[href="/app/g/${newGroupId}?view=conversation"]`);
+      await expect(cardLink).toBeVisible();
       await expect(page).toHaveURL(/view=contacts$/);
-    } else {
-      await expect(page).toHaveURL(new RegExp(`/app/g/${newGroupId}\\?view=conversation$`));
-      await expect(page.locator("[data-stacked-conversation-panel]")).toHaveCount(0);
-      await expect(page.getByRole("combobox", { name: "Message " + title })).toBeVisible();
+      await cardLink.click();
     }
+    await expect(page).toHaveURL(new RegExp(`/app/g/${newGroupId}\\?view=conversation$`));
+    await expect(page.locator("[data-stacked-conversation-panel]")).toHaveCount(0);
+    const fullConversation = page.getByRole("region", { name: "Role conversation" });
+    await expect(fullConversation.getByRole("combobox", { name: "Message " + title })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Collapse role chat" })).toHaveCount(0);
   });
 }
 

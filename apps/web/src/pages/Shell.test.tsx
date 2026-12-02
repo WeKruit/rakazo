@@ -2758,7 +2758,9 @@ it("opens a retrieved role report at its exact original message", async () => {
   });
   await vi.waitFor(async () => {
     await act(async () => {});
-    expect(container!.querySelector('a[href="/app/g/source-group?m=source-report"]')).not.toBeNull();
+    const link = container!.querySelector('a[href="/app/g/source-group?view=conversation&m=source-report"]');
+    expect(link?.textContent).toBe("Open role");
+    expect(link?.hasAttribute("data-stacked-conversation")).toBe(false);
   }, 5_000);
 });
 
