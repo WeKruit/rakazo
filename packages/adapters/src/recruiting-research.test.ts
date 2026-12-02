@@ -21,6 +21,7 @@ import { receiptQuery, receiptScope } from "./testing/receipt-query.js";
 
 describe("agent run output schemas", () => {
   it("ask for education, so Results can show it for found and graded people", () => {
+    expect(AGENT_RUN_PEOPLE_SCHEMA.properties.people.items.required).toContain("education");
     expect(AGENT_RUN_PEOPLE_SCHEMA.properties.people.items.properties.education.items).toEqual({
       type: "string",
     });
