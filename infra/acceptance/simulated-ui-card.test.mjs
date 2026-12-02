@@ -115,6 +115,22 @@ test("the recruiter reads the editable draft and acts only on the chosen message
   }
 });
 
+test("the recruiter can open a unique visible inbox correspondent and distinguish two conversations for the same person", async () => {
+  const ui = await openUi({ origin: "http://localhost", cookie: "fixture=local" });
+  try {
+    await ui.page.setContent(`<main data-testid="account-inbox"><ul><li>
+      <button aria-label="person@example.test · Platform · Interview" onclick="document.querySelector('output').textContent='Interview thread'">
+        <span>person@example.test</span><span>Interview</span>
+      </button></li></ul><output></output></main>`);
+    assert.equal(await ui.click("person@example.test"), true);
+    assert.equal(await ui.page.locator("output").textContent(), "Interview thread");
+    await ui.page.locator("ul").evaluate(list => list.insertAdjacentHTML("beforeend",
+      '<li><button aria-label="person@example.test · Research · Portfolio"><span>person@example.test</span></button></li>'));
+    assert.equal(await ui.click("person@example.test"), false);
+    assert.equal(await ui.click("person@example.test · Platform · Interview"), true);
+  } finally { await ui.close(); }
+});
+
 test("the recruiter can open a reply card's original email before approving", async () => {
   const ui = await openUi({ origin: "http://localhost", cookie: "fixture=local" });
   try {

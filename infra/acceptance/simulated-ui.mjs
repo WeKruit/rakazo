@@ -327,12 +327,18 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
         openedSelect = selector;
         return true;
       }
-      const target = scope
+      let target = scope
         .getByRole("button", { name, exact: true })
         .or(scope.getByRole("link", { name, exact: true }))
         .or(scope.locator("summary:visible").and(scope.getByText(name, { exact: true })))
         .first();
-      if (!(await target.isVisible().catch(() => false))) return false;
+      if (!(await target.isVisible().catch(() => false))) {
+        const rows = scope.getByTestId("account-inbox").locator("li button:visible").filter({
+          has: page.getByText(name, { exact: true }).and(page.locator(":visible")),
+        });
+        if (await rows.count() !== 1) return false;
+        target = rows;
+      }
       const href = await target.getAttribute("href");
       const eventId = await target.getAttribute("data-event-id") ?? await target.getAttribute("data-saved-event-id");
       const destination = href ? new URL(href, page.url()) : null;

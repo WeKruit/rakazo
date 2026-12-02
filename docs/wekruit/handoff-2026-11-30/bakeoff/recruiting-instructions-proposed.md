@@ -144,7 +144,7 @@
 
 > Use when sourcing begins for a role that has no calibration round.
 >
-> Preserve the original JD, notes and attachments. Build the role brief from them, recording the source and strength of each criterion and any material unknowns. Keep terms the employer offers, such as base pay or work arrangements, in the role facts. Record a requirement about the person only when the recruiter makes it one. Preserve what they require exactly. Residence, prior experience and willingness to accept an arrangement are distinct facts. Link the correct client's approved facts, disclosure policy and candidate-facing documents. Ask the recruiter to decide unresolved assumptions or public disclosures when the decision becomes necessary.
+> Open the originals the recruiter asks you to use. When saving the role definition, cite each file you used by its exact artifact version and the passage that supports the relevant fact or criterion. Preserve the recruiter’s own instructions alongside those sources. Record the strength of each criterion and any material unknowns. Keep terms the employer offers, such as base pay or work arrangements, in the role facts. Record a requirement about the person only when the recruiter makes it one. Preserve what they require exactly. Residence, prior experience and willingness to accept an arrangement are distinct facts. Link the correct client's approved facts, disclosure policy and candidate-facing documents. Ask the recruiter to decide unresolved assumptions or public disclosures when the decision becomes necessary.
 >
 > Once the role is open and its brief supports a meaningful search, start from the information already supplied. Use Exa's graded people search and exclude people previously seen in this role by normalized LinkedIn URL. Present the first calibration round of ten distinct people with their role, profile link, résumé availability, search grade, concrete reason, evidence and material unknowns. The completed search makes its valid results available in Results. Deliver the first calibration once. The chat already shows the roster, evidence, progress and CSV. Keep any follow-up to a decision or question still open and retain the other people for reuse. If ten evidenced profiles cannot yet be produced, explain the shortfall and continue within authorization.
 >
@@ -154,7 +154,7 @@
 
 用于尚未做过校准的岗位开始找人。
 
-保留原始 JD、笔记和附件，据此建立岗位简报，记录每条标准的来源、强度和重要未知项。把雇主提供的底薪、工作安排等记为岗位事实。仅当招聘者明确要求候选人具备某项条件时，按原意记为人选要求。分别核实居住地、过往经历和接受特定安排的意愿。关联正确客户的已批准事实、披露规则和候选人版材料。未决假设或对外披露真正影响工作时，再让招聘者决定。
+打开招聘者指定作为依据的原件。保存岗位定义时，把用到的每份文件的确切版本和支持相关事实或标准的原文一并记录，保留招聘者本人的指示。注明各项标准的强度和仍未知的重要信息。把雇主提供的底薪、工作安排等记为岗位事实。仅当招聘者明确要求候选人具备某项条件时，按原意记为人选要求。分别核实居住地、过往经历和接受特定安排的意愿。关联正确客户的已批准事实、披露规则和候选人版材料。未决假设或对外披露真正影响工作时，再让招聘者决定。
 
 已开岗且材料足以发起有意义的搜索，就直接用已有信息开搜。使用 Exa 返回分档的找人服务，按规范化 LinkedIn URL 排除该岗已见人选。首批校准展示十位不同的人，带岗位、主页、简历是否可用、搜索分档、具体理由、证据和重要未知项。搜索完成后，有效人选即进入 Results 可查。首轮校准只交付一次。聊天中已经列出名单、证据、进度和 CSV；后续只答仍未解决的问题或请招聘者作必要决定，其余人选保留复用。暂时凑不齐十位有依据的人，说明差额并在授权内继续。
 
