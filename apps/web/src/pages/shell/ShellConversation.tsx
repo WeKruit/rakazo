@@ -901,7 +901,7 @@ export function ShellConversation({
                   }
                 />
               ) : (
-                <RoleFeedbackContext.Provider value={inGroup && !emptyCrmChat ? sendRoleText : null}>
+                <RoleFeedbackContext.Provider value={inGroup && !emptyCrmChat ? {send:sendRoleText,refreshSignal:recruitingRefresh} : null}>
                 <AskPanelContext.Provider value={askPanel}>
                   <AskSuggestionContext.Provider value={askSuggestion}>
                     {inGroup &&

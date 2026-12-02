@@ -20,5 +20,5 @@ export const AskSuggestionContext = createContext<{ messageId: string; text: str
 
 /** Sends candidate feedback from a published list into its role's own conversation. */
 export const RoleFeedbackContext = createContext<
-  ((text: string) => Promise<boolean>) | null
+  { send: (text: string) => Promise<boolean>; refreshSignal: number } | null
 >(null);

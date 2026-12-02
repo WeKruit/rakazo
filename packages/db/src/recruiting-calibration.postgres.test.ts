@@ -374,7 +374,10 @@ describePostgres("calibration rounds (PostgreSQL)", () => {
 
     const view = await recruiting.readRecruitingCalibrationRound(prisma, actor, { threadId });
     const firstPublication = await prisma.recruitingCalibrationRound.findFirstOrThrow({where:{roleId,round:1}});
+    await prisma.recruitingCandidate.updateMany({where:{roleId,candidateKey:{in:["first-0","second-0"]}},data:{shortlisted:true}});
     const historic = await recruiting.readRecruitingCalibrationRound(prisma,actor,{threadId,roundId:firstPublication.effectId});
+    expect(historic.round?.shortlistedCount).toBe(2);
+    await prisma.recruitingCandidate.updateMany({where:{roleId,shortlisted:true},data:{shortlisted:false}});
     expect(historic.round?.candidates.map(c=>c.candidateKey)).toEqual(keys("first"));
     expect((await recruiting.readRecruitingCalibrationRound(prisma,actor,{threadId,roundId:"unknown"})).round).toBeNull();
     expect(view.round).toMatchObject({ round: 2, approvedAt: null });

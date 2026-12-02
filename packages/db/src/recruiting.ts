@@ -7705,8 +7705,12 @@ async function calibrationRoundView(
     roleId,
     candidateKeys: round.candidateKeys,
   });
-  const rejected = await readCalibrationRejection(tx, round.effectId);
+  const [rejected, shortlistedCount] = await Promise.all([
+    readCalibrationRejection(tx, round.effectId),
+    tx.recruitingCandidate.count({ where: { roleId, shortlisted: true } }),
+  ]);
   return {
+    shortlistedCount,
     round: round.round,
     ...(rejected ? { rejected: true } : {}),
     createdAt: round.createdAt.toISOString(),

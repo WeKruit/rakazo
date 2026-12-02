@@ -709,7 +709,7 @@ export const MessageView = memo(function MessageView({
           );
         }
         if (block.kind === "text" && block.recruitingRoundList?.roundId && message.role === "bot" && "groupId" in artifactTarget && sendRoleFeedback)
-          return <PublishedRound key={i} conversation={artifactTarget} roundId={block.recruitingRoundList.roundId} onSend={sendRoleFeedback} original={<ChatMarkdown>{block.text}</ChatMarkdown>} />;
+          return <PublishedRound key={i} conversation={artifactTarget} roundId={block.recruitingRoundList.roundId} onSend={sendRoleFeedback.send} refreshSignal={sendRoleFeedback.refreshSignal} original={<ChatMarkdown>{block.text}</ChatMarkdown>} />;
         if (block.kind === "text") {
           return (
             <div

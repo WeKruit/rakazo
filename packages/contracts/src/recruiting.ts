@@ -2869,6 +2869,7 @@ export const RecruitingNotesToolInputSchema = z.discriminatedUnion("operation", 
 ]);
 export type RecruitingNotesToolInput = z.infer<typeof RecruitingNotesToolInputSchema>;
 export const RecruitingCalibrationRoundSchema = z.strictObject({
+  shortlistedCount: z.number().int().nonnegative().optional(),
   round: z.number().int().positive(),
   createdAt: IsoDate,
   approvedAt: IsoDate.nullable(),

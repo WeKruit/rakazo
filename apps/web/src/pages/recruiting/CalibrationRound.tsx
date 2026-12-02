@@ -90,16 +90,13 @@ export function CalibrationRoundView({
       <h2 className="text-base font-medium">
         {/* The round is a sample to react to; the role's full list can be longer. */}
         {published ? (
-          <Trans>People in this round</Trans>
+          <Trans>Candidates</Trans>
         ) : (
           <Trans>Review these {round.candidates.length} people first</Trans>
         )}
       </h2>
-      {round.progress &&
-      (round.progress.target !== null || round.progress.searchDelivery) ? (
-        <p>
-          <SearchRequestProgress progress={round.progress} showBudget />
-        </p>
+      {round.shortlistedCount !== undefined ? (
+        <p className="text-muted-foreground"><Trans>{round.shortlistedCount} shortlisted candidates</Trans></p>
       ) : null}
       {approved ? (
         <p role="status" className="text-muted-foreground">
@@ -156,8 +153,6 @@ export function CalibrationRoundView({
                       ) : (
                         <Trans>Does not qualify</Trans>
                       )}
-                      {" · "}
-                      {candidate.qualification.reason}
                     </p>
                   ) : null}
                   {detail ? (
@@ -356,7 +351,7 @@ export function CalibrationRoundCard({
       {original && (
         <details>
           <summary>
-            <Trans>Round details</Trans>
+            <Trans>Evidence</Trans>
           </summary>
           {original}
         </details>

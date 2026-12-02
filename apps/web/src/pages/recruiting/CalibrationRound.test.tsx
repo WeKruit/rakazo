@@ -24,6 +24,7 @@ afterEach(() => container?.remove());
 
 const round = (approvedAt: string | null = null): RecruitingCalibrationRound => ({
   round: 2,
+  shortlistedCount: 3,
   createdAt: "2026-10-23T16:00:00.000Z",
   approvedAt,
   candidates: Array.from({ length: 10 }, (_, index) => ({
@@ -109,13 +110,15 @@ it("marks a person the recruiter already passed on", async () => {
   expect(rows.filter((row) => row.textContent?.includes("Passed"))).toHaveLength(1);
 });
 
-it("shows zero verified and the missing requirement beside the calibration sample", async () => {
+it("shows the role shortlist count and a concise status for unverified candidates", async () => {
   const value = round();
   value.progress = { requestId: "first", target: 12, counted: 0, remaining: 12, stopped: false };
   value.candidates[0]!.qualification = { state: "pending", reason: "Japanese fluency" };
   await mount(value);
-  expect(container!.textContent).toContain("0 / 12 verified");
-  expect(container!.textContent).toContain("Pending verification · Japanese fluency");
+  expect(container!.textContent).toContain("3 shortlisted candidates");
+  expect(container!.textContent).not.toContain("verified");
+  expect(container!.textContent).toContain("Pending verification");
+  expect(container!.textContent).not.toContain("Japanese fluency");
   expect(container!.querySelectorAll("a")).toHaveLength(10);
 });
 
@@ -126,7 +129,7 @@ it("shows a rejected calibration and prevents approval of the superseded sample"
   expect(container?.textContent).toContain("Person 0");
 });
 
-it("shows the saved Results count immediately even when the chat update pauses", async () => {
+it("keeps the shortlist count independent of pending publication", async () => {
   const value = round();
   value.progress = {
     requestId: "additional",
@@ -138,8 +141,8 @@ it("shows the saved Results count immediately even when the chat update pauses",
     verifiedAwaitingPresentation: 1,
   };
   await mount(value);
-  expect(container!.textContent).toContain("1 / 1 verified");
-  expect(container!.textContent).toContain("Chat update paused");
+  expect(container!.textContent).toContain("3 shortlisted candidates");
+  expect(container!.textContent).not.toContain("Chat update paused");
   expect(container!.textContent).not.toContain("0 shared");
 });
 
@@ -166,7 +169,7 @@ it("shows the approved request total separately from actual charges and open res
   expect(text).not.toContain("You can raise the budget in chat");
 });
 
-it("keeps incoming source events separate from verified progress", async () => {
+it("keeps service event counts off the candidate card", async () => {
   const value = round();
   value.progress = {
     requestId: "sources",
@@ -177,11 +180,11 @@ it("keeps incoming source events separate from verified progress", async () => {
     sourceProgress: { started: true, sources: 37 },
   };
   await mount(value);
-  expect(container!.textContent).toContain("1 / 1001 verified");
-  expect(container!.textContent).toContain("Source updates received: 37");
+  expect(container!.textContent).toContain("3 shortlisted candidates");
+  expect(container!.textContent).not.toContain("Source updates received: 37");
 });
 
-it("keeps the verified count visible when status checks need service access", async () => {
+it("keeps the shortlist count visible when search status is unavailable", async () => {
   const value = round();
   value.progress = {
     requestId: "existing",
@@ -198,8 +201,8 @@ it("keeps the verified count visible when status checks need service access", as
     sourceProgress: { started: true, sources: 0 },
   };
   await mount(value);
-  expect(container!.textContent).toContain("2 / 6 verified");
-  expect(container!.textContent).toContain(
+  expect(container!.textContent).toContain("3 shortlisted candidates");
+  expect(container!.textContent).not.toContain(
     "Search status unavailable. Service access needs attention.",
   );
   expect(container!.textContent).not.toContain("Search in progress");
