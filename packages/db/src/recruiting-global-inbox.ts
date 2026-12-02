@@ -19,6 +19,7 @@ import {
 import type { PrismaClient } from "./client.js";
 import { Prisma } from "./generated/prisma/client.js";
 import { candidateIndexQuery } from "./recruiting.js";
+import { reviewedGmailDeliveriesSql } from "./recruiting-gmail-contact-addresses.js";
 import { listRecruitingSavedProfiles } from "./recruiting-saved-profiles.js";
 import { IsolationError } from "./scope.js";
 
@@ -459,15 +460,42 @@ function corpus(actor: Actor, scope = Prisma.empty, roleThreadId?: string) {
 }
 
 // Attachments with distinct IDs may arrive through separate observations of one message.
-const pageFiles = Prisma.sql`page_files AS (
-      SELECT role_id,dedupe_key,jsonb_agg(file) AS attachments FROM (
-        SELECT DISTINCT ON(alias.role_id,alias.dedupe_key,file->>'id') alias.role_id,alias.dedupe_key,file
-        FROM origins alias JOIN page ON page.role_id=alias.role_id AND page.dedupe_key=alias.dedupe_key
-        JOIN recruiting_inbox_messages stored ON stored.id=alias.id
-        CROSS JOIN LATERAL jsonb_array_elements(COALESCE(stored.email->'attachments','[]'::jsonb)) file
-        ORDER BY alias.role_id,alias.dedupe_key,file->>'id',alias.observed_at DESC
-      ) exact_files GROUP BY role_id,dedupe_key
+function pageFiles(actor: Actor) {
+  return Prisma.sql`stored_files AS (
+      SELECT DISTINCT ON(alias.role_id,alias.dedupe_key,file->>'id') alias.role_id,alias.dedupe_key,file
+      FROM origins alias JOIN page ON page.role_id=alias.role_id AND page.dedupe_key=alias.dedupe_key
+      JOIN recruiting_inbox_messages stored ON stored.id=alias.id
+      CROSS JOIN LATERAL jsonb_array_elements(COALESCE(stored.email->'attachments','[]'::jsonb)) file
+      ORDER BY alias.role_id,alias.dedupe_key,file->>'id',alias.observed_at DESC
+    ), submitted_files AS (
+      SELECT p.role_id,p.dedupe_key,jsonb_build_object('id',a.id,'name',a.name,'mimeType',a."mimeType",'size',a.size) AS file
+      FROM (${reviewedGmailDeliveriesSql(actor, undefined, true)}) d
+      JOIN page p ON p.id=d.inbox_id AND p.direction='sent'
+      JOIN recruiting_role_revisions dispatch_role ON dispatch_role.id=d.dispatch_revision_id AND dispatch_role."roleId"=p.role_id
+      JOIN artifacts a ON a.id=d.submitted->>'id' AND a."userId"=${actor.userId} AND a."spaceId"=${actor.spaceId}
+        AND a."mimeType"='application/pdf'
+        AND d.submitted=jsonb_build_object('id',a.id,'name',a.name,'hash',a.hash,'version',a.version,'size',a.size)
+      WHERE d.request->'attachments'->d.address=d.submitted AND d.request->'emails' @>
+        jsonb_build_array(jsonb_build_object('to',jsonb_build_array(d.address),'attachmentArtifactId',a.id))
+        AND EXISTS (
+          SELECT 1 FROM messages card JOIN runs origin ON origin.id=card."runId" AND origin."threadId"=card."threadId"
+            AND origin."userId"=${actor.userId} AND origin."spaceId"=${actor.spaceId} AND origin."botId"=card."botId"
+          JOIN recruiting_role_revisions card_role ON card_role.id=origin."initialRecruitingRoleRevisionId" AND card_role."roleId"=p.role_id
+          JOIN LATERAL (SELECT e.payload FROM events e WHERE e.type='effect.approval.answered'
+            AND e."spaceId"=${actor.spaceId} AND e."threadId"=card."threadId" AND e."runId"=card."runId"
+            AND e.payload->>'effectId'=d.effect_id AND e.payload->>'messageId'=card.id ORDER BY e.seq DESC LIMIT 1) decision ON true
+          WHERE card."threadId"=d."sourceThreadId" AND card.role='bot'
+            AND decision.payload->>'answeredByUserId'=${actor.userId} AND decision.payload->>'answer' IN ('allow','always')
+            AND card.blocks @> jsonb_build_array(
+              jsonb_build_object('kind','ask','approvalEffectId',d.effect_id,'status','answered','answer',decision.payload->>'answer'),
+              jsonb_build_object('kind','file','artifactId',a.id,'name',a.name,'mimeType',a."mimeType",'size',a.size)))
+    ), page_files AS (
+      SELECT role_id,dedupe_key,jsonb_agg(file ORDER BY file->>'id') AS attachments
+      FROM (SELECT DISTINCT ON(role_id,dedupe_key,file->>'id') role_id,dedupe_key,file FROM (
+        SELECT *,1 AS priority FROM stored_files UNION ALL SELECT *,0 AS priority FROM submitted_files
+      ) files ORDER BY role_id,dedupe_key,file->>'id',priority) exact_files GROUP BY role_id,dedupe_key
     )`;
+}
 
 // A later provider read can refresh the body without repeating the verified mailbox
 // or direction. Both Inbox views use the facts already indexed for this exact original.
@@ -496,7 +524,7 @@ export async function readObservedRoleMail(
   );
   const rows = await prisma.$queryRaw<{ email: unknown; observedAt: Date }[]>(Prisma.sql`${base},
     page AS MATERIALIZED (SELECT * FROM mail ORDER BY message_at DESC NULLS LAST FETCH FIRST ${input.limit} ROWS WITH TIES),
-    ${pageFiles}
+    ${pageFiles(actor)}
     SELECT ${displayEmail} AS email, page.observed_at AS "observedAt"
     FROM page JOIN recruiting_inbox_messages original ON original.id=page.id
     LEFT JOIN page_files files ON files.role_id=page.role_id AND files.dedupe_key=page.dedupe_key
@@ -612,7 +640,7 @@ export async function readGlobalRecruitingInbox(
     ), page AS MATERIALIZED (
       SELECT *, count(*) OVER() AS total FROM selected WHERE true ${cursor ? Prisma.sql`AND (COALESCE(message_at,'-infinity'::timestamp),id)<(COALESCE(${date(cursor.at)},'-infinity'::timestamp),${cursor.id})` : Prisma.empty}
       ORDER BY message_at DESC NULLS LAST,id DESC LIMIT ${input.limit + 1} OFFSET ${input.offset ?? 0}
-    ), ${pageFiles} SELECT page.*, original.email,original.person,
+    ), ${pageFiles(actor)} SELECT page.*, original.email,original.person,
       ${displayEmail} AS display_email
     FROM page JOIN recruiting_inbox_messages original ON original.id=page.id
     LEFT JOIN page_files files ON files.role_id=page.role_id AND files.dedupe_key=page.dedupe_key

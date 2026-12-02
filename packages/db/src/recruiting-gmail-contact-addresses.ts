@@ -16,10 +16,21 @@ type Binding = {
 type AddressDb = Pick<Prisma.TransactionClient, "$queryRaw">;
 
 /** Independent per-recipient delivery and its Sent original in this account, role and mailbox. */
-export function reviewedGmailDeliveriesSql(owner: Owner, addresses?: readonly string[]) {
+export function reviewedGmailDeliveriesSql(
+  owner: Owner,
+  addresses?: readonly string[],
+  includeSubmittedAttachment = false,
+) {
+  const mailbox = includeSubmittedAttachment
+    ? Prisma.sql`COALESCE(m.email->>'eaccount', CASE WHEN m.thread_key::jsonb->>0=m.source_id
+        AND m.thread_key::jsonb->>1 IS NOT DISTINCT FROM m.organization_id
+        AND m.thread_key::jsonb->>3=m.email->>'providerThreadId' THEN m.thread_key::jsonb->>2 END)`
+    : Prisma.sql`m.email->>'eaccount'`;
   return Prisma.sql`SELECT r.id AS "roleId",r."sourceThreadId",m.source_id AS "sourceId",m.email->>'providerThreadId' AS "threadId",
-        m.email->>'providerMessageId' AS "sentId",m.email->>'eaccount' AS mailbox,delivery->>'to' AS address,
+        m.email->>'providerMessageId' AS "sentId",${mailbox} AS mailbox,delivery->>'to' AS address,
         e.request->'candidateBindings'->(delivery->>'to') AS selected
+        ${includeSubmittedAttachment ? Prisma.sql`,m.id AS inbox_id,e.id AS effect_id,op."initialRecruitingRoleRevisionId" AS dispatch_revision_id,
+          e.request,delivery#>'{result,structuredContent,attachment}' AS submitted` : Prisma.empty}
       FROM recruiting_roles r JOIN runs op ON op."threadId"=r."sourceThreadId" AND op."userId"=r."userId" AND op."spaceId"=r."spaceId"
       JOIN external_effects e ON e."runId"=op.id AND e."spaceId"=op."spaceId"
       CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(e.result->'emails')='array' THEN e.result->'emails' ELSE '[]'::jsonb END) delivery
@@ -27,14 +38,14 @@ export function reviewedGmailDeliveriesSql(owner: Owner, addresses?: readonly st
         AND m.source_kind='observed' AND m.direction='sent'
         AND m.email->>'providerMessageId'=delivery#>>'{result,structuredContent,messageId}'
         AND m.email->>'providerThreadId'=delivery#>>'{result,structuredContent,threadId}'
-        AND m.email->>'eaccount'=delivery#>>'{result,structuredContent,from}'
+        AND ${mailbox}=delivery#>>'{result,structuredContent,from}'
         AND m.email->'recipients'=jsonb_build_array(delivery->>'to')
       JOIN mcp_servers s ON s.id=m.source_id AND s."userId"=m.user_id AND s."spaceId"=m.space_id AND s.endpoint=${GMAIL_MCP_ENDPOINT}
       WHERE r."userId"=${owner.userId} AND r."spaceId"=${owner.spaceId} AND r."archivedAt" IS NULL
         AND e.kind='mcp__'||s.slug||'__send_message' AND e.request ? 'emails' AND e.result ? 'emails'
         ${addresses ? Prisma.sql`AND delivery->>'to'=ANY(${[...addresses]}::text[])` : Prisma.empty} AND e.status IN ('completed','uncertain')
         AND delivery->>'status'='sent' AND delivery#>'{result,structuredContent,sent}'='true'::jsonb
-        AND delivery#>>'{result,structuredContent,to}'=delivery->>'to' AND e.request->>'mailbox'=m.email->>'eaccount'
+        AND delivery#>>'{result,structuredContent,to}'=delivery->>'to' AND e.request->>'mailbox'=delivery#>>'{result,structuredContent,from}'
         AND EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(e.request->'emails')='array' THEN e.request->'emails' ELSE '[]'::jsonb END) item WHERE item->'to'=jsonb_build_array(delivery->>'to'))`;
 }
 

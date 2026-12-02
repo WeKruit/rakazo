@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { performance } from "node:perf_hooks";
 import type { Actor, RecruitingCorrespondence } from "@rakazo/contracts";
 import { GlobalRecruitingInboxOutputSchema, inboxThreadKey } from "@rakazo/contracts";
+import { GMAIL_MCP_ENDPOINT } from "@rakazo/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createDb } from "./client.js";
 import { createThreadMessageInTransaction } from "./messages.js";
@@ -159,6 +160,232 @@ suite("stored global Inbox projection", () => {
     expect(
       await readObservedRoleMail(prisma, actor, { ...scope, sourceIds: ["unrelated"] }),
     ).toEqual([]);
+  });
+  it("attaches only the approved immutable file delivered with each historical sent Gmail original", async () => {
+    const owner = { spaceId: actor.spaceId, userId: actor.userId };
+    const server = await prisma.mcpServer.create({
+      data: {
+        ...owner,
+        slug: "gmail-files",
+        name: "Gmail",
+        transport: "streamable_http",
+        endpoint: GMAIL_MCP_ENDPOINT,
+      },
+    });
+    const run = await prisma.run.create({
+      data: {
+        ...owner,
+        threadId: roleId,
+        botId: roleId,
+        trigger: "user",
+        status: "completed",
+        initialRecruitingRoleRevisionId: roleId,
+      },
+    });
+    const files = await Promise.all(
+      [1, 2].map((version) =>
+        prisma.artifact.create({
+          data: {
+            ...owner,
+            botId: roleId,
+            name: "Original.pdf",
+            version,
+            size: 20 + version,
+            mimeType: "application/pdf",
+            hash: createHash("sha256").update(String(version)).digest("hex"),
+            storageKey: randomUUID(),
+          },
+        }),
+      ),
+    );
+    const descriptor = ({ id, hash, size, version, name }: (typeof files)[number]) => ({
+      id,
+      hash,
+      size,
+      version,
+      name,
+    });
+    const cardFile = ({ id, size, name, mimeType }: (typeof files)[number]) => ({
+      kind: "file",
+      artifactId: id,
+      size,
+      name,
+      mimeType,
+    });
+    const mailbox = "owner@example.test";
+    const sent = files.map((file, i) =>
+      message(`sent-file-${i}`, {
+        sourceId: server.id,
+        direction: "sent",
+        sender: mailbox,
+        eaccount: mailbox,
+        recipients: [`candidate-${i}@example.test`],
+        body: "Please see the attached role.",
+      }),
+    );
+    const request = {
+      mailbox,
+      notSent: [],
+      emails: sent.map((mail, i) => ({
+        to: mail.recipients,
+        subject: mail.subject,
+        body: mail.body,
+        attachmentArtifactId: files[i]!.id,
+      })),
+      attachments: Object.fromEntries(
+        sent.map((mail, i) => [mail.recipients[0]!, descriptor(files[i]!)]),
+      ),
+    };
+    const deliveries = sent.map((mail, i) => ({
+      to: mail.recipients[0]!,
+      status: "sent",
+      result: {
+        structuredContent: {
+          to: mail.recipients[0]!,
+          from: mailbox,
+          sent: true,
+          subject: mail.subject,
+          threadId: mail.providerThreadId,
+          messageId: mail.providerMessageId,
+          attachment: descriptor(files[i]!),
+        },
+      },
+    }));
+    const effect = await prisma.externalEffect.create({
+      data: {
+        spaceId: actor.spaceId,
+        runId: run.id,
+        kind: "mcp__gmail-files__send_message",
+        idempotencyKey: randomUUID(),
+        status: "completed",
+        request,
+        result: { emails: deliveries },
+      },
+    });
+    const ask = { kind: "ask", status: "answered", answer: "allow", approvalEffectId: effect.id };
+    const card = await prisma.message.create({
+      data: {
+        threadId: roleId,
+        runId: run.id,
+        botId: roleId,
+        role: "bot",
+        seq: 200,
+        blocks: [ask, ...files.map(cardFile)],
+      },
+    });
+    const decision = {
+      messageId: card.id,
+      effectId: effect.id,
+      answer: "allow",
+      answeredByUserId: actor.userId,
+    };
+    const press = await prisma.event.create({
+      data: {
+        threadId: roleId,
+        spaceId: actor.spaceId,
+        botId: roleId,
+        runId: run.id,
+        type: "effect.approval.answered",
+        seq: 200,
+        payload: decision,
+      },
+    });
+    await projectRecruitingInboxMessages(prisma, actor, {
+      roleId,
+      emails: sent,
+      observedAt: new Date(),
+    });
+    const scope = { roleId, threadId: roleId, sourceIds: [server.id], limit: 10 };
+    async function attachments() {
+      const rows = await readObservedRoleMail(prisma, actor, scope);
+      return sent.map(
+        (mail) =>
+          rows.find((row) => row.email.id === mail.id)?.email.attachments?.map((file) => file.id) ??
+          [],
+      );
+    }
+    const [first, second] = files;
+    await prisma.run.update({
+      where: { id: run.id },
+      data: { initialRecruitingRoleRevisionId: actors[1]!.userId },
+    });
+    expect(await attachments()).toEqual([[], []]);
+    await prisma.run.update({
+      where: { id: run.id },
+      data: { initialRecruitingRoleRevisionId: roleId },
+    });
+    expect(await attachments()).toEqual([[first!.id], [second!.id]]);
+    const exact = await read({
+      thread: {
+        roleId,
+        emailId: sent[0]!.providerMessageId!,
+        key: inboxThreadKey({
+          sourceId: server.id,
+          organizationId: null,
+          mailbox,
+          threadId: sent[0]!.providerThreadId!,
+        }),
+      },
+    });
+    expect(exact.items[0]?.email.attachments).toEqual([
+      { id: first!.id, size: first!.size, name: first!.name, mimeType: first!.mimeType },
+    ]);
+    expect(await readObservedRoleMail(prisma, actors[1]!, scope)).toEqual([]);
+    await prisma.event.update({
+      where: { id: press.id },
+      data: { payload: { ...decision, answeredByUserId: actors[1]!.userId } },
+    });
+    expect(await attachments()).toEqual([[], []]);
+    await prisma.event.update({ where: { id: press.id }, data: { payload: decision } });
+    await prisma.message.update({
+      where: { id: card.id },
+      data: { blocks: [{ ...ask, answer: "deny" }, ...files.map(cardFile)] },
+    });
+    expect(await attachments()).toEqual([[], []]);
+    await prisma.message.update({
+      where: { id: card.id },
+      data: { blocks: [ask, ...files.map(cardFile)] },
+    });
+    for (const mismatch of [
+      { from: "other@example.test" },
+      { messageId: "other-message" },
+      { threadId: "other-thread" },
+      { to: sent[1]!.recipients[0] },
+      { attachment: descriptor(second!) },
+    ]) {
+      const changed = {
+        ...deliveries[0]!,
+        result: { structuredContent: { ...deliveries[0]!.result.structuredContent, ...mismatch } },
+      };
+      await prisma.externalEffect.update({
+        where: { id: effect.id },
+        data: { result: { emails: [changed, deliveries[1]!] } },
+      });
+      expect(await attachments()).toEqual([[], [second!.id]]);
+    }
+    await prisma.externalEffect.update({
+      where: { id: effect.id },
+      data: { result: { emails: deliveries } },
+    });
+    await prisma.artifact.update({ where: { id: first!.id }, data: { hash: second!.hash } });
+    expect(await attachments()).toEqual([[], [second!.id]]);
+    await prisma.externalEffect.update({
+      where: { id: effect.id },
+      data: { result: { emails: [] } },
+    });
+    expect(await attachments()).toEqual([[], []]);
+    await prisma.artifact.update({ where: { id: first!.id }, data: { hash: first!.hash } });
+    await prisma.externalEffect.update({
+      where: { id: effect.id },
+      data: { result: { emails: deliveries } },
+    });
+    const indexed = { id: "second-indexed-file", name: "Details.csv", size: 42, mimeType: "text/csv" };
+    await projectRecruitingInboxMessages(prisma, actor, {
+      roleId,
+      observedAt: new Date(),
+      emails: [{ ...sent[0]!, attachments: [indexed] }],
+    });
+    expect(await attachments()).toEqual([[first!.id, indexed.id].sort(), [second!.id]]);
   });
   it("returns the saved thread mailbox and direction after a sparse reread of the same original", async () => {
     const source = "scope-from-index";

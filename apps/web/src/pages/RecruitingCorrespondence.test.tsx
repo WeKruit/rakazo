@@ -764,6 +764,13 @@ it("opens both sent originals in a campaign-free conversation without including 
     recipients: [direction === "sent" ? person : sender],
     subject: index === 3 ? "The opening" : "Re: The opening",
     body: `Exact original body ${index}`,
+    ...(index === 3
+      ? {
+          attachments: [
+            { id: "approved-v1", name: "Role.pdf", mimeType: "application/pdf", size: 794 },
+          ],
+        }
+      : {}),
     savedRead: null,
     snippet: false,
     date: null,
@@ -796,7 +803,13 @@ it("opens both sent originals in a campaign-free conversation without including 
     expect(selected().textContent).toContain(emails[i]!.body);
     expect(selected().textContent).toContain(sender);
     expect(selected().textContent).toContain(person);
+    expect(selected().querySelector('[data-artifact-id="approved-v1"]')?.textContent ?? null).toBe(
+      i === 3 ? "Role.pdf" : null,
+    );
   }
+  expect(preview).toHaveBeenCalledWith(
+    expect.objectContaining({ artifactId: "approved-v1", target: { groupId: "role-group" } }),
+  );
   expect(thread.textContent).not.toContain(emails[4]!.body);
 });
 
