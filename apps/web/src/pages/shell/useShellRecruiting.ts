@@ -442,7 +442,12 @@ export function useShellRecruiting({
     workspaceNewRole ||
     workspaceCandidates ||
     workspaceCorrespondence;
-  const recruitingDetail = useRecruitingDetailController(activeSnapshot?.threadId);
+  // The underlying page changes on navigation. Its background chat can finish loading
+  // after someone has already opened a candidate from the account directory.
+  const detailScope = JSON.stringify([
+    userId, bootstrapMe?.spaceId, groupId, routeBotId, requestedWorkspaceView, searchParams.get("role"),
+  ]);
+  const recruitingDetail = useRecruitingDetailController(detailScope);
   const roleChatWorkspace = workspaceFull && !workspaceNewRole && Boolean(activeSnapshot?.threadId);
   // Hidden and inert together: a closed role chat's composer must not be reachable or typed into.
   const roleChatHidden =
