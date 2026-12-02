@@ -24,6 +24,8 @@ timer: polling burned the shared request quota once. Extend the session client w
 
 ## Index
 
+Use `RAKAZO_SESSION_FILE=<private stage session> node infra/acceptance/stage-mail-contacts.mjs --inspect` to verify the named QA contacts, their role and saved identities on shared stage. Use `--apply` to provision the same fixture idempotently. This creates contact records only.
+
 Release gate: `smoke.mjs`, `regression.mjs`, `home-load.mjs`, `ui-regressions.mjs`
 (`ui-regressions-checks.mjs`), `simulated-customer.mjs --gate` (a journey blocks once it has
 passed in two earlier gate runs, `journey-gate.mjs`), `card-e2e.mjs`, `card-deadlines.mjs`,
@@ -39,7 +41,7 @@ For a staging release review, set `RAKAZO_SIM_REVIEW_STAGE=1` and, if needed,
 default. After the play it checks the throwaway recruiter's Gmail connection through their
 authenticated API. For the newly opened role associated with their final action, a read-only
 transaction in `test/wekruit-recruiting-test` verifies their live session and reads that role's
-`MEMORY.md` and effect counts. The same recruiter's `artifacts/get` verifies the exact bytes
+memory files and effect counts. The same recruiter's `artifacts/get` verifies the exact bytes
 and version of any referenced text file. Only independent reviewers receive these observations.
 A missing session, unavailable read, or ambiguous role is recorded as unobserved. Existing
 shared and customer accounts are excluded.

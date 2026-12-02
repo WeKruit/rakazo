@@ -95,13 +95,16 @@ export function requireStageConnectorRead(
   }
 }
 
+const copyRecipientFields = new Set([
+  "cc", "cc_address_email_list", "cc_list", "cc_emails", "cc_recipients",
+  "bcc", "bcc_address_email_list", "bcc_list", "bcc_emails", "bcc_recipients",
+]);
+
 /** Campaign defaults and reply envelopes can add copy recipients independently of their lead list. */
 export function checkDeliveryCopies(fields: Record<string, unknown>): void {
   for (const [key, raw] of Object.entries(fields)) {
     if (
-      !/^(?:cc|bcc)(?:_address_email_list|_list|_emails|_recipients)?$/i.test(
-        key,
-      ) ||
+      !copyRecipientFields.has(key.toLowerCase()) ||
       raw == null ||
       raw === ""
     )
