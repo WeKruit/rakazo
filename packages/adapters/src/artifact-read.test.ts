@@ -96,6 +96,7 @@ describe("native saved artifact reading", () => {
       artifactReadFromTool(f.deps, actor, { artifactId: f.row.id, csv: true }),
     ).resolves.toMatchObject({
       artifact: { id: f.row.id },
+      sourceMaterial: { artifact: { artifactId: f.row.id, sha256: f.row.hash } },
       csv: {
         header: ["Name", "Email"],
         rows: [["Doe, Jane", "j@x.com"]],
@@ -114,6 +115,9 @@ describe("native saved artifact reading", () => {
     const original = "First page: Python evidence.\nSecond page: geometry 😀.\n";
     const extract = vi.spyOn(pdfText, "extractPdfText").mockResolvedValue(original);
     const f = fixture("%PDF-1.4\nsynthetic converter input");
+    f.row.id = "uploaded-v2";
+    f.row.rootArtifactId = "uploaded-v1";
+    f.row.version = 2;
     f.row.mimeType = "application/pdf";
     expect(
       await artifactReadFromTool(f.deps, { ...actor, userId: "foreign" }, { artifactId: f.row.id }),
@@ -134,7 +138,8 @@ describe("native saved artifact reading", () => {
         limit: 7,
       });
       expect(result).toMatchObject({
-        artifact: { id: f.row.id, hash, mimeType: "application/pdf", size: f.row.size },
+        artifact: { id: f.row.id, hash, version: 2, mimeType: "application/pdf", size: f.row.size },
+        sourceMaterial: { artifact: { artifactId: f.row.id, sha256: hash } },
         totalLength: Array.from(original).length,
         offsetUnit: "unicode_code_point",
       });
@@ -156,6 +161,7 @@ describe("native saved artifact reading", () => {
     const failed = await artifactReadFromTool(f.deps, actor, { artifactId: f.row.id });
     expect(failed).toHaveProperty("error", "Document text could not be read or verified.");
     expect(failed).not.toHaveProperty("text");
+    expect(failed).not.toHaveProperty("sourceMaterial");
     expect(JSON.stringify(failed)).not.toContain("secret-value");
   });
   it("reads one exact candidate evidence string instead of preceding JD text", async () => {
@@ -274,6 +280,12 @@ describe("native saved artifact reading", () => {
       offset = result.nextOffset ?? null;
     }
     expect(combined).toBe(original);
+    const end = await artifactReadFromTool(f.deps, actor, {
+      artifactId: f.row.id,
+      offset: Array.from(original).length,
+    });
+    expect(end).toMatchObject({ text: "", hasMore: false });
+    expect(end).not.toHaveProperty("sourceMaterial");
   });
   it("rejects corrupted bytes and lengths without leaking storage details", async () => {
     const f = fixture();

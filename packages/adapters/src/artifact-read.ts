@@ -105,13 +105,18 @@ export async function artifactReadFromTool(
       return { artifact: metadata, error: "This artifact is not valid UTF-8 text." };
     }
   }
-  if (csv) return { artifact: metadata, csv: parseCsv(text) };
+  const sourceMaterial = { artifact: { artifactId: row.id, sha256: row.hash } };
+  if (csv) {
+    const parsed = parseCsv(text);
+    return { artifact: metadata, csv: parsed, ...(parsed.header.length ? { sourceMaterial } : {}) };
+  }
   // Code-point offsets never split surrogate pairs; concatenated pages preserve exact text.
   const points = Array.from(text);
   if (offset > points.length) return { error: "Artifact offset is past the end of the text." };
   const end = Math.min(offset + limit, points.length);
   return {
     artifact: metadata,
+    ...(end > offset ? { sourceMaterial } : {}),
     ...(path === undefined ? {} : { jsonPath: path }),
     text: points.slice(offset, end).join(""),
     offset,
