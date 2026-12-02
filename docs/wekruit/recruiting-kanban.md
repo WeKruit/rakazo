@@ -18,7 +18,7 @@
 | 项目 | 约定 | 验收 |
 |---|---|---|
 | 发件环境 | 发布开关 `RAKAZO_INTERNAL_DELIVERY_ONLY` 在共享 stage 为 `true`、生产为 `false`。共享 stage 的收件人域名必须精确等于 `wekruit.com`。生产可以联系其他域名。两边每次实际发件和发面试邀请都需要招聘者确认。 | 核对应用和 worker 使用的发布配置。测试单发、混合域名批量、抄送、回复、转发及日历来宾，检查被拒请求未触发供应商发送。生产策略用离线测试核对。 |
-| 人工试用 | 通过 stage 的 Contacts 选择带 QA 标识的 adamyang、noahliu 或 adminwekruit。三个联系人已在 admin1 工作区的独立 QA 岗落库。390px 手机逐一打开核对邮箱；重复应用后身份相同。仅勾选 Adam 时 Noah 和 Admin 未被选中。[打开共享 stage 测试联系人](https://headhunter-stage.wekruit.com/app?view=contacts&role=all&query=stage-) | 外发、原线程来信、再次审批、预约和收件回执都属于所选联系人；同时核对未选者没有收到。联系人建档与拥有可收发的测试邮箱分别验收。 |
+| 人工试用 | 每个新建 stage 岗位应自带三个独立联系人。Noah.Liu@wekruit.com、Adam.ylol@wekruit.com、Admin1@wekruit.com 各有一个邮箱，可逐个选取，不占找人目标。 | 先前只在一个 QA 岗位核对了三个带 stage- 前缀的联系人。新要求须通过 Kruit 和 New role 两个入口建岗，再核对岗位名单、审批收件人及投递。 |
 
 ## Heliant 本轮实测
 
