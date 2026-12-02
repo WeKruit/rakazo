@@ -877,6 +877,8 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
           expect(progress.searchDelivery).toBeUndefined();
           const terminal = (await wakes())[0]!.payload as { text: string };
           expect(terminal.text).toContain("1 of 1");
+          expect(terminal.text).toContain("Published chat rounds account for 0 of those verified people.");
+          expect(terminal.text).toContain("Results contains 1 verified outside those rounds.");
           expect(terminal.text).toContain("No more spending today.");
           const sourceRead = await recruiting.listRecruitingCandidateSources(prisma, actor, {
             roleId: scope.roleId,

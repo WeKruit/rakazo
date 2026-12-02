@@ -534,7 +534,10 @@ export async function waitForRecruitingAgentRun(
       const next = fulfilledInResults
         ? "If Results was the only destination, keep names and profiles there and finish quietly."
         : "Complete any outstanding delivery from the saved evidence. Report only new information. Respect the recruiter's current spending decision and its duration.";
-      deliveryText = `${verifiedRequestCount(progress)} of ${progress.target} verified people are now visible in this role’s Results. Follow the original request below for any other deliverable. ${next}
+      const breakdown = progress.verifiedAwaitingPresentation === undefined
+        ? ""
+        : ` Published chat rounds account for ${progress.counted} of those verified people. Results contains ${progress.verifiedAwaitingPresentation} verified outside those rounds.`;
+      deliveryText = `${verifiedRequestCount(progress)} of ${progress.target} verified people are now visible in this role’s Results.${breakdown} Follow the original request below for any other deliverable. ${next}
 
 ${asked}`;
       if (
