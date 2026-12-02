@@ -749,6 +749,57 @@ it("shows adjacent half-hour slots as one range per day with the time zone once"
   expect(view.container.querySelectorAll("article")).toHaveLength(0);
 });
 
+it("opens both sent originals in a campaign-free conversation without including another mailbox", async () => {
+  const sender = "recruiter@example.test",
+    person = "candidate@example.test";
+  const emails = ["received", "sent", "received", "sent", "sent"].map((direction, index) => ({
+    id: `message-${index}`,
+    providerMessageId: `provider-${index}`,
+    sourceId: "work-mail",
+    sourceName: "Email",
+    providerThreadId: "thread",
+    eaccount: index === 4 ? "other@example.test" : sender,
+    direction,
+    sender: direction === "sent" ? sender : person,
+    recipients: [direction === "sent" ? person : sender],
+    subject: index === 3 ? "The opening" : "Re: The opening",
+    body: `Exact original body ${index}`,
+    savedRead: null,
+    snippet: false,
+    date: null,
+    url: null,
+  }));
+  readCorrespondence.mockResolvedValue({
+    roleId: "role-1",
+    status: "ready",
+    checkedAt: null,
+    connections: [],
+    emails,
+    events: [],
+    partial: false,
+  });
+  const view = await mount({ view: "inbox", threadId: "role-thread" });
+  expect(
+    view.container.querySelectorAll('section[aria-label="Candidate conversations"] button'),
+  ).toHaveLength(2);
+  const thread = view.container.querySelector('[data-testid="email-conversation"]')!;
+  const selected = () => thread.querySelector("article")!;
+  expect(selected().textContent).toContain(emails[0]!.body);
+  for (const i of [1, 3]) {
+    const history = [...thread.querySelectorAll("details")].find((element) =>
+      element.textContent?.includes(emails[i]!.body),
+    )!;
+    await act(async () => {
+      history.open = true;
+      history.dispatchEvent(new Event("toggle"));
+    });
+    expect(selected().textContent).toContain(emails[i]!.body);
+    expect(selected().textContent).toContain(sender);
+    expect(selected().textContent).toContain(person);
+  }
+  expect(thread.textContent).not.toContain(emails[4]!.body);
+});
+
 it("keeps canonical mailbox, campaign and recorded thread selections exact in the shared conversation", async () => {
   const selection = vi.fn();
   const crm = {

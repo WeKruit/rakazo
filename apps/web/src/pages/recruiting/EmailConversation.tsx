@@ -235,7 +235,7 @@ export function EmailConversation({
   // Only provider-supplied thread IDs group emails; an unthreaded message is its own choice.
   const hasThreads = messages.some((email) => email.threadId);
   const groupKey = (email: EmailConversationItem) =>
-    email.threadId && email.sourceId && email.eaccount && email.campaignId !== undefined
+    email.threadId && email.sourceId && email.eaccount
       ? JSON.stringify([
           "thread",
           email.sourceId,

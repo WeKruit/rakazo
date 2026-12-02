@@ -1100,6 +1100,11 @@ export function phaseTimer(): PhaseTimer {
   };
 }
 
+function mailReceiptFields(email: RecruitingCorrespondence["emails"][number]) {
+  const { eaccount, direction, observedAt, attachments, ...receipt } = email;
+  return receipt;
+}
+
 export async function getRecruitingCorrespondence(
   prisma: PrismaClient,
   actor: Actor,
@@ -1366,6 +1371,20 @@ export async function getRecruitingCorrespondence(
           limit: end + 1,
         });
         hasObservedMail = saved.length > 0;
+        // A saved tool result can repeat the exact indexed original without its mailbox
+        // fields. Give it the indexed scope only when its message and receipt match uniquely.
+        const indexedById = new Map<string, RecruitingCorrespondence["emails"][number] | null>();
+        for (const { email } of saved)
+          if (email.eaccount) indexedById.set(email.id, indexedById.has(email.id) ? null : email);
+        for (const read of output.emails) {
+          if (read.eaccount || !read.providerThreadId) continue;
+          const indexed = indexedById.get(read.id);
+          if (!indexed || (read.direction && indexed.direction !== read.direction)) continue;
+          if (isDeepStrictEqual(mailReceiptFields(indexed), mailReceiptFields(read))) {
+            read.eaccount = indexed.eaccount;
+            read.direction ??= indexed.direction;
+          }
+        }
         for (const row of saved) {
           output.emails.push(row.email);
           if (!output.checkedAt || row.checkedAt > output.checkedAt)

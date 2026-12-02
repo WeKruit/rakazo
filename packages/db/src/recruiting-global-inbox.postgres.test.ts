@@ -160,6 +160,40 @@ suite("stored global Inbox projection", () => {
       await readObservedRoleMail(prisma, actor, { ...scope, sourceIds: ["unrelated"] }),
     ).toEqual([]);
   });
+  it("returns the saved thread mailbox and direction after a sparse reread of the same original", async () => {
+    const source = "scope-from-index";
+    const original = message("sparse-reply", {
+      sourceId: source,
+      providerThreadId: "known-thread",
+      body: "Sparse reread of the role correspondence",
+    });
+    const { direction, eaccount, ...sparse } = original;
+    await projectRecruitingInboxMessages(prisma, actor, {
+      roleId,
+      emails: [original],
+      observedAt: new Date("2026-10-01"),
+    });
+    await projectRecruitingInboxMessages(prisma, actor, {
+      roleId,
+      emails: [sparse],
+      observedAt: new Date("2026-10-02"),
+    });
+    const thread = {
+      sourceId: source,
+      organizationId: null,
+      mailbox: eaccount!,
+      threadId: original.providerThreadId!,
+    };
+    const role = await readObservedRoleMail(prisma, actor, {
+      roleId,
+      threadId: actor.userId,
+      sourceIds: [source],
+      limit: 10,
+    });
+    const account = await read({ thread: { roleId, key: inboxThreadKey(thread) } });
+    expect(role.map((r) => r.email)).toEqual([original]);
+    expect(account.items.map((r) => r.email)).toEqual([original]);
+  });
   it("preserves complete bodies and attachments after a later partial observation, with bounded search", async () => {
     const full = message("retained", {
       attachments: [{ id: "file", name: "resume.pdf", mimeType: "application/pdf", size: 40 }],

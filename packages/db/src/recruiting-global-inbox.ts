@@ -469,6 +469,19 @@ const pageFiles = Prisma.sql`page_files AS (
       ) exact_files GROUP BY role_id,dedupe_key
     )`;
 
+// A later provider read can refresh the body without repeating the verified mailbox
+// or direction. Both Inbox views use the facts already indexed for this exact original.
+const displayEmail = Prisma.sql`original.email
+  || jsonb_strip_nulls(jsonb_build_object(
+    'direction', original.direction,
+    'eaccount', CASE WHEN original.email->>'eaccount' IS NULL
+      AND original.thread_key::jsonb->>0 = original.email->>'sourceId'
+      AND original.thread_key::jsonb->>1 IS NOT DISTINCT FROM original.organization_id
+      AND original.thread_key::jsonb->>3 = original.email->>'providerThreadId'
+      THEN original.thread_key::jsonb->>2 END))
+  || CASE WHEN files.attachments IS NULL THEN '{}'::jsonb
+    ELSE jsonb_build_object('attachments',files.attachments) END`;
+
 export async function readObservedRoleMail(
   prisma: PrismaClient,
   actor: Actor,
@@ -484,8 +497,7 @@ export async function readObservedRoleMail(
   const rows = await prisma.$queryRaw<{ email: unknown; observedAt: Date }[]>(Prisma.sql`${base},
     page AS MATERIALIZED (SELECT * FROM mail ORDER BY message_at DESC NULLS LAST FETCH FIRST ${input.limit} ROWS WITH TIES),
     ${pageFiles}
-    SELECT original.email || CASE WHEN files.attachments IS NULL THEN '{}'::jsonb
-      ELSE jsonb_build_object('attachments',files.attachments) END AS email, page.observed_at AS "observedAt"
+    SELECT ${displayEmail} AS email, page.observed_at AS "observedAt"
     FROM page JOIN recruiting_inbox_messages original ON original.id=page.id
     LEFT JOIN page_files files ON files.role_id=page.role_id AND files.dedupe_key=page.dedupe_key
     ORDER BY page.message_at DESC NULLS LAST,page.id DESC`);
@@ -601,8 +613,7 @@ export async function readGlobalRecruitingInbox(
       SELECT *, count(*) OVER() AS total FROM selected WHERE true ${cursor ? Prisma.sql`AND (COALESCE(message_at,'-infinity'::timestamp),id)<(COALESCE(${date(cursor.at)},'-infinity'::timestamp),${cursor.id})` : Prisma.empty}
       ORDER BY message_at DESC NULLS LAST,id DESC LIMIT ${input.limit + 1} OFFSET ${input.offset ?? 0}
     ), ${pageFiles} SELECT page.*, original.email,original.person,
-      original.email || CASE WHEN files.attachments IS NULL THEN '{}'::jsonb
-        ELSE jsonb_build_object('attachments',files.attachments) END AS display_email
+      ${displayEmail} AS display_email
     FROM page JOIN recruiting_inbox_messages original ON original.id=page.id
     LEFT JOIN page_files files ON files.role_id=page.role_id AND files.dedupe_key=page.dedupe_key
     ORDER BY page.message_at DESC NULLS LAST,page.id DESC`);

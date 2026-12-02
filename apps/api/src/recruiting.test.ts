@@ -2275,6 +2275,23 @@ describe("saved recruiting correspondence", () => {
     });
     expect(JSON.stringify(result)).not.toContain("untrusted()");
   });
+  it("shows one complete Gmail original when its selected read lacks the verified mailbox", async () => {
+    const get = () =>
+      gmailObservation(
+        "get_thread",
+        { threadId: gmailMessage.threadId },
+        {
+          id: gmailMessage.threadId,
+          messages: [gmailMessage],
+        },
+      );
+    const receipt = (await get()).emails[0]!;
+    const saved = { ...receipt, eaccount: "team@example.test", direction: "received" as const };
+    vi.mocked(db.readObservedRoleMail).mockResolvedValueOnce([
+      { email: saved, checkedAt: gmailMessage.date },
+    ]);
+    expect((await get()).emails).toEqual([saved]);
+  });
   it("does not report a superseded Gmail check issue after the latest observation succeeds", async () => {
     const result = await gmailObservation(
       "get_message",

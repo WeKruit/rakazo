@@ -579,10 +579,7 @@ function SavedCorrespondenceView({
       ? `candidate:${email.crm!.candidateId}`
       : email.imported && email.candidateKey
         ? `imported-candidate:${email.candidateKey}`
-        : email.sourceId &&
-            email.eaccount &&
-            email.campaignId !== undefined &&
-            email.providerThreadId
+        : email.sourceId && email.eaccount && email.providerThreadId
           ? JSON.stringify([
               "unidentified-thread",
               email.sourceId,
@@ -627,7 +624,7 @@ function SavedCorrespondenceView({
       email.crm?.crmRoleId,
       email.crm?.candidateId,
       email.campaignId ?? null,
-      email.sourceId && email.eaccount && email.campaignId !== undefined && email.providerThreadId
+      email.sourceId && email.eaccount && email.providerThreadId
         ? ["thread", email.providerThreadId]
         : ["message", email.id],
     ]);
@@ -1132,7 +1129,9 @@ function SavedCorrespondenceView({
                   {event.timeZone ? ` · ${event.timeZone}` : ""}
                 </p>
                 {event.attendees.length ? (
-                  <p className="mt-2 break-words text-sm"><InterviewAttendees event={event} /></p>
+                  <p className="mt-2 break-words text-sm">
+                    <InterviewAttendees event={event} />
+                  </p>
                 ) : null}
                 {event.location ? <p className="mt-2 text-sm">{event.location}</p> : null}
                 {event.url ? (
