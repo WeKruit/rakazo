@@ -191,13 +191,16 @@ async function main() {
     }
 
     const [
-      { ComposioEmulator, EmailEmulator, PipedreamConnector, ThirdPartyConnectorEmulator },
+      { ComposioEmulator, createWebProvider, EmailEmulator, PipedreamConnector, ThirdPartyConnectorEmulator },
       { createApp },
     ] = await Promise.all([import("@rakazo/adapters"), import("../../../../apps/api/src/app.ts")]);
     const { serve } = await import("@hono/node-server");
     // A replay backend's mail goes out at once instead of the real two-minute pickup.
     const candidateInbox = serveMode && process.env.RAKAZO_SIM_GOOGLE_CANDIDATES === "1"
       ? (await import("../../../../infra/acceptance/fixtures/candidate-google-mail.mjs")).candidateGoogleMail()
+      : undefined;
+    const candidateDocuments = candidateInbox
+      ? (await import("../../../../infra/acceptance/fixtures/candidate-public-documents.mjs")).candidatePublicDocuments()
       : undefined;
     const loopbackMail = process.env.RAKAZO_SIM_LOOPBACK_MAIL_ONLY === "1";
     const google = serveMode
@@ -244,6 +247,7 @@ async function main() {
     const email = new EmailEmulator();
     const handles = await createApp({
       databaseUrl,
+      web: candidateDocuments?.web(createWebProvider),
       prisma: undefined,
       composio: new ComposioEmulator(),
       pipedream,
@@ -290,6 +294,8 @@ async function main() {
     const server = serve({
       fetch: async (request) => {
         const path = new URL(request.url).pathname;
+        if (candidateDocuments && path === "/__e2e/candidate-documents")
+          return candidateDocuments.handle(request, handles.prisma);
         if (sweep && path === "/__e2e/outreach-observation") return Response.json(sweep.receipts());
         if (sweep && path === "/api/v1/mail-push/instantly" && request.method === "POST") {
           const { isInstantlyPush } = await import("@rakazo/adapters");

@@ -1,4 +1,5 @@
 import { loopbackBrowserRequest, loopbackMailOrigin } from "./fixtures/loopback-mail.mjs";
+import { candidateMaterialOrigin } from "./fixtures/candidate-public-documents.mjs";
 import { fillRecruiterForm } from "./recruiter-form.mjs";
 // The simulated customer's browser (simulated-customer.mjs --ui): the recruiter uses the real
 // pages instead of the API. It types in the chat composer, presses the buttons on cards, opens
@@ -59,7 +60,7 @@ export const STANDING_BUTTON = /(Send when I say send|always|一律|总是|以�
 
 // `cookie` is the API client's session for the same account: the browser reuses it instead of
 // signing in again (sign-ins are rate limited across every test on the environment).
-export async function openUi({ origin, email, password, cookie, chinese, out, mobile = false, candidateMaterials = [] }) {
+export async function openUi({ origin, email, password, cookie, chinese, out, mobile = false, readCandidateDocument }) {
   const testkit = createRequire(new URL("../../packages/testkit/package.json", import.meta.url));
   const loopbackMail = process.env.RAKAZO_SIM_LOOPBACK_MAIL_ONLY === "1";
   if (loopbackMail) loopbackMailOrigin(origin);
@@ -82,20 +83,14 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
   }
   // This isolated public host serves only documents supplied by candidates in this play.
   // An unregistered path has no material. No requests to the host leave Chromium.
-  const materialOrigin = "https://resume.example.test";
-  const documents = new Map(candidateMaterials.map(({ url, text }) => {
-    if (new URL(url).origin !== materialOrigin || typeof text !== "string" || !text.trim())
-      throw Error("Candidate public document requires its isolated URL and content");
-    return [url, text];
-  }));
-  await context.route(url => url.origin === materialOrigin, route => {
+  await context.route(url => url.origin === candidateMaterialOrigin, async route => {
     const request = route.request();
-    const body = request.method() === "GET" && documents.get(request.url());
+    const response = request.method() === "GET" && readCandidateDocument
+      ? await readCandidateDocument(request.url()) : new Response(null, { status: 404 });
     return route.fulfill({
-      status: body ? 200 : 404,
-      contentType: "text/plain; charset=utf-8",
-      headers: { "content-security-policy": "default-src 'none'", "cache-control": "no-store" },
-      body: body || "",
+      status: response.status,
+      headers: Object.fromEntries(response.headers),
+      body: Buffer.from(await response.arrayBuffer()),
     });
   });
   if (cookie)
@@ -341,7 +336,7 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
       const href = await target.getAttribute("href");
       const eventId = await target.getAttribute("data-event-id") ?? await target.getAttribute("data-saved-event-id");
       const destination = href ? new URL(href, page.url()) : null;
-      const isMaterial = destination?.origin === materialOrigin;
+      const isMaterial = destination?.origin === candidateMaterialOrigin;
       const materialResponse = isMaterial && context.waitForEvent("response", {
         predicate: response => response.url() === destination.href && response.request().isNavigationRequest(),
         timeout: 10_000,
@@ -364,12 +359,12 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
         if (isMaterial) {
           openedLink.status = "unavailable";
           const response = await materialResponse;
-          if (response?.ok() && actual.href === destination.href && documents.has(destination.href)) {
+          if (response?.ok() && actual.href === destination.href) {
             await tab.waitForLoadState("domcontentloaded");
             const text = await tab.locator("body").innerText();
             const bytes = await response.body();
             if (text.trim() && bytes.toString("utf8") === text) {
-              Object.assign(openedLink, { status: "read", text, byteLength: bytes.length,
+              Object.assign(openedLink, { status: "read", destination: destination.href, text, byteLength: bytes.length,
                 sha256: createHash("sha256").update(bytes).digest("hex") });
             }
           }

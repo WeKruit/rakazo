@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { closeBrowser, dialogMoveProblem, openUi } from "./simulated-ui.mjs";
+import { candidatePublicDocuments } from "./fixtures/candidate-public-documents.mjs";
 
 after(closeBrowser);
 test("a bounded chat observation includes the message in the reopened viewport", async () => {
@@ -25,7 +26,9 @@ test("a selected candidate document is readable only at its registered public li
     url: "https://resume.example.test/selected-person.txt",
     text: "Selected candidate CV\nRecovered a production service after a failed upgrade.",
   };
-  const ui = await openUi({ origin: "http://127.0.0.1", cookie: "fixture=local", candidateMaterials: [document] });
+  const source = candidatePublicDocuments();
+  source.register([document]);
+  const ui = await openUi({ origin: "http://127.0.0.1", cookie: "fixture=local", readCandidateDocument: url => source.response(url, "GET") });
   try {
     await ui.page.context().route("http://127.0.0.1/app/source", route => route.fulfill({
       contentType: "text/html; charset=utf-8",
