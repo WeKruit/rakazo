@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { MessageBlock } from "@rakazo/contracts";
-import type { PrismaClient } from "@rakazo/db";
+import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
   appendEventInTransaction,
   createGroupInTransaction,
@@ -8,6 +8,7 @@ import {
   lockSpaceForContentCreation,
   openRecruitingRoleInTransaction,
   roleSourceNonce,
+  nativeRecruiterDeliveryKey,
   withTransactionRetry,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
@@ -286,4 +287,69 @@ export async function copyRecruiterMessageToRole(
       getLogger().error("role start realtime notification", error);
     });
   return request;
+}
+
+/** Only the verified role SDK receiving its opening request can mark its existing Kruit link.
+ * Reading a role, preparing a destination and posting a source copy do not confirm delivery. */
+export async function confirmRoleOpeningDelivery(
+  tx: Prisma.TransactionClient,
+  input: {
+    spaceId: string;
+    userId: string;
+    botId: string;
+    sourceThreadId: string;
+    roleThreadId: string;
+    roleGroupId: string;
+    sourceMessageId: string;
+    deliveryId: string;
+  },
+) {
+  const {
+    spaceId, userId, botId, sourceThreadId, roleThreadId, roleGroupId, sourceMessageId, deliveryId,
+  } = input;
+  const sourceNonce = roleSourceNonce(nativeRecruiterDeliveryKey(sourceMessageId));
+  const [link] = await tx.$queryRaw<{
+    id: string;
+    blocks: MessageBlock[];
+    sourceNonce: string | null;
+  }[]>`
+    SELECT link.id, link.blocks, human."clientNonce" AS "sourceNonce"
+    FROM messages link
+    JOIN threads home ON home.id = link."threadId"
+      AND home."spaceId" = ${spaceId} AND home."userId" = ${userId}
+    JOIN messages human ON human.id = ${sourceMessageId} AND human."threadId" = home.id
+      AND human.role = 'user' AND human."botId" IS NULL
+    JOIN threads receiver ON receiver.id = ${roleThreadId} AND receiver."groupId" = ${roleGroupId}
+      AND receiver."userId" = home."userId" AND receiver."spaceId" = home."spaceId"
+    JOIN messages copied ON copied."threadId" = receiver.id AND copied.role = 'user'
+      AND copied."botId" IS NULL AND copied."clientNonce" = ${sourceNonce}
+    WHERE home.id = ${sourceThreadId} AND link."botId" = ${botId} AND link.role = 'bot'
+      AND link."clientNonce" = ${"open-role:" + roleGroupId}
+      AND NOT EXISTS (SELECT 1 FROM external_messages WHERE "threadMessageId" = human.id)
+      AND link.blocks @> jsonb_build_array(jsonb_build_object(
+        'kind', 'role_link', 'groupId', ${roleGroupId}::text, 'openingRequestMessageId', ${sourceMessageId}::text))
+    FOR UPDATE OF link`;
+  if (!link) return;
+  const opening = link.blocks.find(
+    (b) => b.kind === "role_link" && b.groupId === roleGroupId && b.openingRequestMessageId === sourceMessageId,
+  );
+  if (opening?.kind !== "role_link" || opening.assignmentDeliveryId) return;
+  const delivered = {
+    ...opening,
+    assignmentDeliveryId: deliveryId,
+    ...(link.sourceNonce ? { openedFromClientNonce: link.sourceNonce } : {}),
+  };
+  const blocks = link.blocks.map((block) => block === opening ? delivered : block);
+  await tx.message.update({
+    where: { id: link.id },
+    data: { blocks: blocks as Prisma.InputJsonValue },
+  });
+  const event = await appendEventInTransaction(tx, {
+    spaceId,
+    threadId: sourceThreadId,
+    botId,
+    type: "thread.message.updated",
+    payload: { messageId: link.id, role: "bot", blocks },
+  });
+  return { threadId: sourceThreadId, seq: event.seq };
 }

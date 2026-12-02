@@ -618,6 +618,12 @@ export const MessageBlock = z.discriminatedUnion("kind", [
   z.object({
     /** Opens a role's conversation from another conversation. */
     kind: z.literal("role_link"),
+    /** Present only for a role created for this authenticated human message. */
+    openingRequestMessageId: Id.optional(),
+    /** Native receipt in the new role, tied to the opening request. */
+    assignmentDeliveryId: Id.optional(),
+    /** The opening request's own client nonce, published after native receipt. */
+    openedFromClientNonce: z.string().optional(),
     messageId: Id.optional(),
     groupId: z.string(),
     title: z.string(),
@@ -998,7 +1004,7 @@ export const PRODUCT_EVENT_PAYLOAD_SCHEMAS: Partial<Record<ProductEventType, z.Z
 };
 
 /** Version of the stored event and message format. Bump it with every shape change. */
-export const EVENT_FORMAT_VERSION = 28;
+export const EVENT_FORMAT_VERSION = 29;
 
 export const ProductEventSchema = z
   .object({

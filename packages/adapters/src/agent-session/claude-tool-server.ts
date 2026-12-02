@@ -138,7 +138,10 @@ export interface ClaudeToolRun {
   runApproved(effectId: string): Promise<ApprovedCallOutcome>;
   recordRecruiterDecision(): Promise<void>;
   pauseApproval(effectId: string): Promise<void>;
-  showRole(role: { groupId: string; title: string }, clientNonce?: string): Promise<unknown>;
+  showRole(
+    role: { groupId: string; title: string; openingRequestMessageId?: string },
+    clientNonce?: string,
+  ): Promise<unknown>;
   started(name: string, id: string, args: Record<string, unknown>): Promise<void>;
   ended(name: string, id: string, output: AgentToolResult<unknown>, error: boolean): Promise<void>;
 }
@@ -267,7 +270,7 @@ export function createClaudeToolServer(
               _meta: { "anthropic/alwaysLoad": true },
               name: "new_role",
               description:
-                "Create a role after the recruiter explicitly asks to open one or agrees to your question about opening it. A role brief or a request to draft or send an email can identify the role. If it is missing, ask whether to create it before calling this tool. A ready result binds this original request to the returned address for native SendMessage.",
+                "Open the role for a clear new hiring assignment, an explicit opening request or the recruiter's agreement. A new client’s job description together with a request to find people is an assignment. Clarify an ambiguous role or an attachment without an instruction. Send the original assignment to the returned role address with native SendMessage when ready.",
               inputSchema: {
                 type: "object" as const,
                 properties: {

@@ -17,7 +17,7 @@ it("validates the proposed card and its option labels against the selected human
   expect(await check()).toContain('"Project Atlas · Evening"');
   expect(roleRequestParts).toHaveBeenLastCalledWith({}, "current", { ...source, words: "" }, 0);
   expect(readOnlyClaudeTurn).toHaveBeenLastCalledWith({}, expect.any(String), {
-    recruiter: original.words, originalRequest: original.earlier, proposedCard: card,
+    recruiter: original.words, originalRequest: original.earlier, attachedFiles: original.files, proposedCard: card,
   });
   vi.mocked(readOnlyClaudeTurn).mockResolvedValueOnce({ text: "Unrelated Role", uuid: "00000000-0000-4000-8000-000000000001" });
   expect(await check()).not.toContain("Unrelated Role");
@@ -45,4 +45,18 @@ it("reviews an ordinary composer reply with the native question it resumed and t
   }));
   vi.mocked(readOnlyClaudeTurn).mockResolvedValue({ text: "ASK", uuid: "00000000-0000-4000-8000-000000000001" });
   expect(await check()).toBeNull();
+});
+
+it("routes an already assigned opening past a redundant consent question", async () => {
+  vi.mocked(roleRequestParts).mockResolvedValue({
+    words: "Find 100 people for this new client's job.",
+    earlier: [],
+    files: ["Data Platform.pdf (artifact example)"],
+  });
+  vi.mocked(readOnlyClaudeTurn).mockResolvedValueOnce({
+    text: "ASSIGNED", uuid: "00000000-0000-4000-8000-000000000001",
+  });
+  const response = await reviewClaudeRoleQuestion({} as never, { threadId: "main" } as never,
+    { messageId: "instruction" }, { question: "Open the role?" }, {} as never);
+  expect(response).toContain("Call new_role");
 });

@@ -21,6 +21,25 @@ type Frame = {
   attachment?: { type?: string; source_uuid?: string; origin?: Origin };
 };
 
+export function nativePeerEnvelope(frame: Frame) {
+  const queued =
+    frame.attachment?.type === "queued_command" ? frame.attachment : undefined;
+  const origin = frame.origin ?? queued?.origin;
+  const prompt = queued?.source_uuid ?? frame.uuid;
+  if (
+    origin?.kind !== "peer" ||
+    !origin.verifiedLocal ||
+    !origin.msg_id ||
+    !origin.body ||
+    !prompt
+  )
+    return;
+  return {
+    origin: { ...origin, body: origin.body, msg_id: origin.msg_id },
+    prompt,
+  };
+}
+
 /** Only this role's SDK process, authenticated by the existing account directory, can
  * register a received message. The native journal and the product input commit together.
  * A previously committed live receipt can also be looked up after the sender exits. */
@@ -32,11 +51,9 @@ export async function recordSupervisorInput(
     pid: number | undefined,
   ) => Promise<{ title: string; threadId: string; nativeSessionId: string } | undefined>,
 ) {
-  const queued = frame.attachment?.type === "queued_command" ? frame.attachment : undefined;
-  const origin = frame.origin ?? queued?.origin;
-  const prompt = queued?.source_uuid ?? frame.uuid;
-  if (origin?.kind !== "peer" || !origin.verifiedLocal || !origin.msg_id || !origin.body || !prompt)
-    return;
+  const envelope = nativePeerEnvelope(frame);
+  if (!envelope) return;
+  const { origin, prompt } = envelope;
   await tx.$queryRaw`SELECT id FROM conversation_sessions WHERE id=${sessionId} FOR UPDATE`;
   const saved = await tx.sessionInput.findFirst({
     where: { sessionId, payload: { path: ["nativePeer", "id"], equals: origin.msg_id } },

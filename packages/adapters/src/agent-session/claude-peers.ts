@@ -7,6 +7,7 @@ import { recruitingBotKey } from "@rakazo/core";
 import {
   ensureConversationSession,
   nativeRecruiterDeliveryKey,
+  type Prisma,
   type PrismaClient,
   recruitingGlobalGroupId,
   roleReportEvidence,
@@ -15,7 +16,12 @@ import {
 } from "@rakazo/db";
 import { roleSearchExpense } from "../recruiting-search-expense.js";
 import { openRecruitingRoles } from "../open-recruiting-roles.js";
-import { copyRecruiterMessageToRole, openRoleGroup } from "../role-start.js";
+import {
+  confirmRoleOpeningDelivery,
+  copyRecruiterMessageToRole,
+  openRoleGroup,
+} from "../role-start.js";
+import { nativePeerEnvelope } from "./claude-peer-inbox.js";
 
 type PeerScope = {
   nativeSessionId?: UUID;
@@ -46,6 +52,14 @@ export function selectRecruiterSource(
 }
 
 const sourceFooter = "\n\nRecruiter source reference: ";
+
+function originalHandoffId(body?: string) {
+  if (!body) return;
+  const at = body.lastIndexOf(sourceFooter);
+  if (at < 0) return;
+  const id = body.slice(at + sourceFooter.length);
+  return id && id !== "none" ? id : undefined;
+}
 
 type Endpoint = { address: string; label: string; threadId: string };
 const settings = JSON.stringify({
@@ -343,12 +357,30 @@ export async function openClaudePeer(scope: PeerScope) {
         source.messageId
       );
     },
+    async recordOpeningReceipt(
+      tx: Prisma.TransactionClient,
+      entry: Parameters<typeof nativePeerEnvelope>[0],
+    ) {
+      if (home || !role || !thread?.groupId) return;
+      const envelope = nativePeerEnvelope(entry);
+      const original = originalHandoffId(envelope?.origin.body);
+      if (!envelope || envelope.origin.name !== "kruit" || !original) return;
+      const sender = await verifiedPeer(envelope.origin.verifiedPeerPid);
+      if (sender?.title !== "kruit") return;
+      return confirmRoleOpeningDelivery(tx, {
+        ...actor,
+        botId,
+        sourceThreadId: sender.threadId,
+        roleGroupId: thread.groupId,
+        roleThreadId: threadId,
+        sourceMessageId: original,
+        deliveryId: envelope.origin.msg_id,
+      });
+    },
     async receivedRecruiterSource(sender: string, body?: string) {
-      if (home || !recruiting || sender !== "kruit" || !body) return undefined;
-      const at = body.lastIndexOf(sourceFooter);
-      if (at < 0) return undefined;
-      const id = body.slice(at + sourceFooter.length);
-      if (!id || id === "none") return undefined;
+      if (home || !recruiting || sender !== "kruit") return;
+      const id = originalHandoffId(body);
+      if (!id) return;
       const message = await prisma.message.findFirst({
         where: {
           threadId,
@@ -416,7 +448,7 @@ export async function openClaudePeer(scope: PeerScope) {
     async openRole(
       label: string,
       source: RecruiterSource,
-      show?: (role: { groupId: string; title: string }) => Promise<unknown>,
+      show?: (role: { groupId: string; title: string; openingRequestMessageId?: string }) => Promise<unknown>,
     ) {
       if (!home || !source?.messageId || !label.trim())
         throw new Error("A role needs a recruiter request in Kruit.");
@@ -456,7 +488,11 @@ export async function openClaudePeer(scope: PeerScope) {
           confirmedOriginalTerms: source.confirmedOriginalTerms,
         },
       );
-      await show?.({ groupId: opened.group.id, title: label });
+      await show?.({
+        groupId: opened.group.id,
+        title: label,
+        openingRequestMessageId: source.messageId,
+      });
       return {
         address: `role-${opened.roleId}`,
         label,

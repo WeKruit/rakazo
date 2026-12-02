@@ -68,6 +68,8 @@ const GOLDEN_BY_VERSION: Record<number, string> = {
   27: "dc4069e0474ffd336bbc3a42aa8c02eb0325838e8eee7744f0519fc1e066f955",
   // 28: a connection card can retain addressed email drafts for review before OAuth.
   28: "9d82a7371270db37f2b4b83edf3a05fa8ab4c22487bacadff8e0b5a497e29798",
+  // 29: a new role link records the request and its receiving SDK delivery.
+  29: "a4bc1efc6bde6c3874b3b810a3d469cc4696364ee268e5e7a7cb660b4763ba3c",
 };
 
 const OLD_ROWS: unknown[] = [

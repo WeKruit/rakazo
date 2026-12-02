@@ -10,6 +10,7 @@ import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { journeyModelResponse } from "../../packages/testkit/src/journey-model.ts";
+import { newHiringBriefProbe } from "./fixtures/new-hiring-brief.mjs";
 import { createPersonalSkillProbe } from "./fixtures/personal-skill-scope.mjs";
 import { createRecruitingInstructionProbe } from "./fixtures/recruiting-instruction-delivery.mjs";
 
@@ -71,15 +72,15 @@ assert.ok(
     "double",
     "instructions",
     "personal-skills",
+    "new-hiring-brief",
   ].includes(mode),
   "choose a supported scenario",
 );
 const instructionProbe =
-  mode === "personal-skills"
-    ? createPersonalSkillProbe()
-    : mode === "instructions"
-      ? await createRecruitingInstructionProbe()
-      : undefined;
+  mode === "new-hiring-brief" ? newHiringBriefProbe()
+    : mode === "personal-skills" ? createPersonalSkillProbe()
+    : mode === "instructions" ? await createRecruitingInstructionProbe()
+    : undefined;
 const cardMode = ["edit", "withdraw", "stop"].includes(mode);
 const wakeText = "Independent research update " + randomUUID();
 const typedText = "Use the corrected schedule in my latest note.";
@@ -374,7 +375,7 @@ try {
   }
   const threadId = global.thread.id;
   await instructionProbe?.prepare(rpc);
-  if (mode !== "personal-skills")
+  if (mode !== "personal-skills" && mode !== "new-hiring-brief")
     await rpc("threads/send", {
       groupId: global.id,
       addressing: "coordinator",

@@ -1336,8 +1336,11 @@ async function runClaudeQuery(
       peer.nativeSessionId,
       resumeInput ? deferred?.cursor : undefined,
       endpoint.title === "kruit"
-        ? (tx, entry) => recordSupervisorInput(tx, key.sessionId, entry, endpoint.verifiedPeer)
-        : undefined,
+        ? async (tx, entry) => {
+            await recordSupervisorInput(tx, key.sessionId, entry, endpoint.verifiedPeer);
+          }
+        : roleAgent ? endpoint.recordOpeningReceipt : undefined,
+      (threadId, seq) => deps.projection.events.notify(threadId, seq),
     );
     let pid: number | undefined;
     client = query({
