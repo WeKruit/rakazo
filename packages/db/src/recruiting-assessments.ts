@@ -72,7 +72,12 @@ export async function reserveRecruitingDiscovery(
   scope: { roleId: string; userId: string; spaceId: string },
   runId: string,
   creationKey: string,
-  dispatch?: { token: string; createdAt: string; budget: RecruitingSearchBudget },
+  dispatch?: {
+    token: string;
+    createdAt: string;
+    budget: RecruitingSearchBudget;
+    sourceExclusionEffectId?: string;
+  },
 ) {
   return prisma.$transaction(async (tx) => {
     const threads = await tx.$queryRaw<
@@ -118,6 +123,9 @@ export async function reserveRecruitingDiscovery(
         requirementsRevision: snapshot.revision,
         hardCriteria: snapshot.hardCriteria,
         candidateKeys: [],
+        ...(dispatch.sourceExclusionEffectId
+          ? { sourceExclusionEffectId: dispatch.sourceExclusionEffectId }
+          : {}),
         creationKey,
         createdAt: dispatch.createdAt,
       });
@@ -153,6 +161,7 @@ export async function recordPendingRecruitingSearch(
     requirementsRevision: number;
     hardCriteria: { id: string; statement: string }[];
     candidateKeys: string[];
+    sourceExclusionEffectId?: string;
     creationKey: string;
     createdAt: string;
   },

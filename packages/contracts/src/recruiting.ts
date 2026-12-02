@@ -873,6 +873,26 @@ export const RecruitingStoredGradesRequestSchema = z.strictObject({
 export const RecruitingResearchToolInputSchema = z.discriminatedUnion("operation", [
   z.strictObject({
     operation: z
+      .literal("set_exclusion_sources")
+      .describe(
+        "Before discovery, register lists the recruiter designated as previously seen or excluded. For reference-only examples leave exclusions unchanged. Replace the role's historical lists on an explicit change; an empty list clears them.",
+      ),
+    sourceMessageId: RecruitingId.describe(
+      "Recruiter's original instruction in this role, including its forwarded copy.",
+    ),
+    sources: z.array(
+      z.strictObject({
+        artifactId: RecruitingId,
+        member: z.string().min(1).optional().describe("Exact CSV member path when inside a ZIP."),
+        linkedinColumn: z
+          .string()
+          .min(1)
+          .describe("Exact CSV header containing personal LinkedIn profiles."),
+      }),
+    ),
+  }),
+  z.strictObject({
+    operation: z
       .literal("save_contact")
       .describe(
         "Save a recruiter-supplied candidate or referral in this role before preparing outreach. Save each person separately, including contacts who must not be emailed. Use the returned candidateKey for correspondence. Does not send, qualify or shortlist.",

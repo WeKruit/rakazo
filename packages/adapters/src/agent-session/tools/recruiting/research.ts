@@ -48,6 +48,7 @@ import { effectKey } from "../effects.js";
 import { savedCandidateKeyForm } from "./candidate-keys.js";
 import { asRequest, recruitingToolText } from "./definition.js";
 import { withEffect } from "./effects.js";
+import { registerSearchExclusions } from "../../../recruiting-source-exclusions.js";
 import { recruitingToolError } from "./errors.js";
 import type { RecruitingToolDeps, RecruitingTurn } from "./turn.js";
 import { loadTurn, turnLanguage } from "./turn.js";
@@ -435,6 +436,12 @@ export function researchTool(deps: RecruitingToolDeps): ActionToolDefinition {
           );
         if (!deps.artifacts) throw new Error("Recruiting research requires artifact storage.");
         const artifacts = deps.artifacts;
+        if (input.operation === "set_exclusion_sources") {
+          const registered = await withEffect(call, NAME, asRequest(args), async () =>
+            registerSearchExclusions(deps.prisma, artifacts, turn, input));
+          const { candidateKeys, ...receipt } = registered as Awaited<ReturnType<typeof registerSearchExclusions>>;
+          return { ...receipt, excludedProfiles: candidateKeys.length };
+        }
         const research = actorOf(turn);
         let postedSeq: number | undefined;
         const output = await withEffect(

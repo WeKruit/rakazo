@@ -1,3 +1,4 @@
+import { roleExclusionSource } from "./recruiting-source-exclusions.js";
 import type { AdapterContext, ArtifactStore } from "@rakazo/adapter-kit";
 import { ExaCompletedPeopleRun, ExaRunBinding } from "@rakazo/contracts";
 import { boundDirectApprovalDetails, catalogApprovalDetails } from "@rakazo/core";
@@ -251,7 +252,10 @@ export async function observedRecruitingResults(
     boundDirectApprovalDetails(origin.request, marker)?.args ??
     record(catalogApprovalDetails(origin.request, marker)?.args.arguments);
   const exclusions = binding.candidateKeys.length ? undefined : record(args?.input)?.exclusion;
-  const excludedCandidateKeys = new Set<string>();
+  const historical = binding.sourceExclusionEffectId
+    ? await roleExclusionSource(prisma, run, binding.roleId, binding.sourceExclusionEffectId)
+    : undefined;
+  const excludedCandidateKeys = new Set<string>(historical?.keys);
   if (Array.isArray(exclusions)) {
     for (const entry of exclusions) {
       const key = linkedinPersonKey(record(entry)?.linkedin_url);

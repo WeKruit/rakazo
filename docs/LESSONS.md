@@ -495,3 +495,5 @@ that repeats into the existing line instead of adding another.
 - Exercise handoffs across recruiter turns: persist the selected source request and attachment in the destination role, then verify the destination can read it and that the mobile transcript clearly identifies the forwarded request.
 
 - Verify a directly supplied candidate in both the role and account Contacts before using their saved identity for Gmail. A send receipt establishes delivery, and the recruiter’s original instruction establishes role membership.
+
+- Verify search history exclusions against the original structured identities in both the outgoing request and the persisted results. Reading an attachment preview or mentioning its filename does not establish exclusion.

@@ -3075,7 +3075,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
       const { collectRecruitingTerminalPeople } = await import(
         "../../adapters/src/recruiting-terminal-collection.js"
       );
-      const f = await roleRunFixture();
+      const f = await roleRunFixture("Use the attached historical roster to exclude previous candidates. Reference profiles are examples only.");
       const scope = paidScope(f);
       const route = await exaRoute(userId);
       const creationKey = "observed-" + suffix;
@@ -3087,9 +3087,93 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
           sourceSeq: f.message.seq,
           target: race ? 2 : 1,
           afterRound: 0,
-          activeSearchKey: creationKey,
+          activeSearchKey: race ? null : creationKey,
         },
       });
+      let sourceExclusionEffectId: string | undefined;
+      if (race) {
+        const bytes = Buffer.from(
+          "Profile,Note\nhttps://uk.linkedin.com/in/OBSERVED-reference/?trk=test,old\nhttps://linkedin.com/in/observed-reference,duplicate",
+        );
+        const { createHash } = await import("node:crypto");
+        const artifact = await prisma.artifact.create({
+          data: {
+            userId,
+            spaceId,
+            groupId: f.thread.groupId,
+            name: "independently named.csv",
+            mimeType: "text/csv",
+            hash: createHash("sha256").update(bytes).digest("hex"),
+            size: bytes.length,
+            storageKey: "synthetic/" + suffix,
+          },
+        });
+        const effects = createEffectLedger(prisma);
+        const tool = researchTool({
+          prisma,
+          artifacts: { get: async () => bytes } as never,
+          events: {} as never,
+        });
+        const call = {
+          scope,
+          operationId: f.run.id,
+          invocationId: "register-" + suffix,
+          signal: new AbortController().signal,
+          services: { effects, confirmation: createSendConfirmation({ prisma, effects }) },
+          memo: { getMemo: async () => undefined, setMemo: async () => {} },
+          progress: () => {},
+        };
+        const registration = await tool.run(
+          {
+            operation: "set_exclusion_sources",
+            sourceMessageId: f.message.id,
+            sources: [{ artifactId: artifact.id, linkedinColumn: "Profile" }],
+          },
+          call,
+        );
+        expect(registration).toMatchObject({
+          excludedProfiles: 1,
+          sources: [{ rows: 2, missingProfiles: 0 }],
+        });
+        expect(await prisma.recruitingCandidate.count({ where: { roleId: scope.roleId } })).toBe(0);
+        const prepared = await prepareAgentRun(
+          prisma,
+          { spaceId, userId, runId: f.run.id },
+          {
+            id: route.resourceId,
+            revision: route.resourceRevision,
+            transport: "streamable_http",
+            endpoint: PLATFORM_PEOPLE_SEARCH_ENDPOINT,
+          },
+          "agent_run",
+          { query: "Find new engineers", effort: "low" },
+          {
+            creationKey,
+            bind: (b) => {
+              sourceExclusionEffectId = b.sourceExclusionEffectId;
+            },
+          },
+        );
+        expect(prepared.input).toEqual({
+          exclusion: [{ linkedin_url: "https://www.linkedin.com/in/observed-reference" }],
+        });
+        expect(sourceExclusionEffectId).toBeTruthy();
+        // An in-flight run keeps the exact roster it sent, even after the recruiter clears it.
+        const clear = await recruiting.createThreadMessage(prisma, {
+          threadId: f.thread.id,
+          role: "user",
+          blocks: [{ kind: "text", text: "Use no historical exclusions for future searches." }],
+        });
+        const cleared = await tool.run(
+          {
+            operation: "set_exclusion_sources",
+            sourceMessageId: clear.id,
+            sources: [],
+          },
+          { ...call, invocationId: "clear-" + suffix },
+        );
+        expect(cleared).toMatchObject({ excludedProfiles: 0 });
+      }
       const binding = {
         roleId: scope.roleId,
         requestId: f.message.id,
@@ -3098,6 +3182,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
         createdAt: new Date().toISOString(),
         requirementsRevision: 1,
         candidateKeys: [],
+        ...(sourceExclusionEffectId ? {sourceExclusionEffectId} : {}),
         hardCriteria: [{ id: "experience", statement: "At least seven years" }],
       };
       const native = (
@@ -3138,7 +3223,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
         {
           query: "Software engineers",
           input: {
-            exclusion: [
+            exclusion: race ? [] : [
               { linkedin_url: "https://uk.linkedin.com/in/OBSERVED-reference/?trk=synthetic" },
               { name: "Synthetic Person" },
             ],

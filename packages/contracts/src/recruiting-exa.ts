@@ -17,6 +17,7 @@ export const ExaRunBinding = z.object({
   runId: z.string(),
   hardCriteria: criteria,
   candidateKeys: z.array(z.string()),
+  sourceExclusionEffectId: z.string().optional(),
 });
 export type ExaRunBinding = z.infer<typeof ExaRunBinding>;
 

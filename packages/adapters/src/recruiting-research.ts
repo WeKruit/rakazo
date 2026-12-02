@@ -35,6 +35,7 @@ import {
   withTransactionRetry,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { roleExclusionSource } from "./recruiting-source-exclusions.js";
 import { readActorArtifact } from "./artifact-read.js";
 import type { FoundEmail } from "./contact-lookup.js";
 import { PeopleSearchReadDeferred } from "./people-search-runs.js";
@@ -515,7 +516,9 @@ export async function prepareAgentRun(
     },
     select: { candidateKey: true },
   });
-  const exclusion = saved.flatMap(({ candidateKey }) =>
+  const history = targeted ? undefined : await roleExclusionSource(prisma, actor, roleId);
+  const exclusionKeys = new Set([...saved.map(row => row.candidateKey), ...(history?.keys ?? [])]);
+  const exclusion = [...exclusionKeys].flatMap((candidateKey) =>
     candidateKey.startsWith("linkedin:")
       ? [{ linkedin_url: `https://www.linkedin.com${candidateKey.slice("linkedin:".length)}` }]
       : [],
@@ -528,7 +531,7 @@ export async function prepareAgentRun(
           scope,
           actor.runId,
           receipt.creationKey,
-          receipt.dispatch && { ...receipt.dispatch, budget },
+          receipt.dispatch && { ...receipt.dispatch, budget, sourceExclusionEffectId: history?.id },
         )
       : await roleDiscoveryGate(prisma, scope);
   const { requestId, maxPeople } = admission;
@@ -556,6 +559,7 @@ export async function prepareAgentRun(
       requirementsRevision: revision,
       hardCriteria,
       candidateKeys: keys,
+      ...(history ? { sourceExclusionEffectId: history.id } : {}),
       ...(!targeted ? { maxPeople } : {}),
       creationKey: receipt.creationKey,
       createdAt: receipt.dispatch?.createdAt ?? new Date().toISOString(),
