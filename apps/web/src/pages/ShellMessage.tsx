@@ -9,7 +9,7 @@ import {
   vendorNeutralServiceName,
 } from "@rakazo/core";
 import { BotAvatar, Button, buttonVariants, cn, resolvePersonaColorDef } from "@rakazo/ui-web";
-import { Copy, MoreHorizontal, Reply, Smile } from "lucide-react";
+import { Copy, Forward, MoreHorizontal, Reply, Smile } from "lucide-react";
 import { memo, useContext, useMemo, useState } from "react";
 import { AskPanelContext, AskSuggestionContext } from "../components/ask-panel";
 import { DeferredMenu, DeferredPopover } from "../components/DeferredPopover";
@@ -265,6 +265,12 @@ export const MessageView = memo(function MessageView({
   );
   const messageContext = (
     <>
+      {message.role === "user" && message.forwardedFromKruit ? (
+        <div className="mb-1 flex items-center justify-end gap-1.5 text-sm font-medium text-muted-foreground">
+          <Forward aria-hidden="true" className="size-4" />
+          <Trans>Forwarded from Kruit</Trans>
+        </div>
+      ) : null}
       {speakerName ? (
         <div
           className="mb-1.5 flex items-center gap-2 text-[13px] font-semibold tracking-tight"

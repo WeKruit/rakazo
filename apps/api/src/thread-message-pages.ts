@@ -27,7 +27,7 @@ import {
 } from "@rakazo/core";
 import { messageReplyPreview } from "@rakazo/core/message-quote";
 import type { Prisma, PrismaClient } from "@rakazo/db";
-import { projectMailReplyCards } from "@rakazo/db";
+import { originalRecruiterMessageId, projectMailReplyCards } from "@rakazo/db";
 import { serveCardState, serveRunEndCards } from "./card-state.js";
 
 type MessageDb = PrismaClient | Prisma.TransactionClient;
@@ -621,6 +621,8 @@ function toThreadMessage(row: {
     replyQuote: row.replyQuote ?? undefined,
     replyPreview,
     runId: row.runId ?? undefined,
+    ...(row.role === "user" && originalRecruiterMessageId(row.clientNonce ?? null)
+      ? { forwardedFromKruit: true as const } : {}),
     callId: callIdFromClientNonce(row.clientNonce),
     createdAt: row.createdAt.toISOString(),
   };

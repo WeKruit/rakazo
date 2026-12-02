@@ -37,6 +37,7 @@ export type LiveThreadMessage = {
   botId?: string;
   runId?: string;
   callId?: string;
+  forwardedFromKruit?: true;
   replyToMessageId?: string;
   replyQuote?: string;
   replyPreview?: ReplyPreview | null;
@@ -676,6 +677,7 @@ function reduce(prev: LiveThread, event: LiveThreadEvent): LiveThread {
       // An update can leave the call id out (the end_call marker does), so keep the one
       // the message already carries instead of dropping it out of its call.
       callId: typeof payload.callId === "string" ? payload.callId : known?.callId,
+      ...(payload.forwardedFromKruit === true || known?.forwardedFromKruit ? { forwardedFromKruit: true } : {}),
       ...replyMetadata(payload, known),
       createdAt: known?.createdAt ?? event.createdAt,
       ...(payload.internal === true || known?.internal ? { internal: true } : {}),
