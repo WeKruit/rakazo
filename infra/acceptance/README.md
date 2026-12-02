@@ -24,8 +24,8 @@ timer: polling burned the shared request quota once. Extend the session client w
 
 ## Index
 
-Create one new role through Kruit and one through New role in shared stage. Pass their conversation thread IDs to the read-only check:
-`RAKAZO_SESSION_FILE=<private stage session> node infra/acceptance/stage-mail-contacts.mjs --inspect <kruit-role-thread-id> <new-role-thread-id>`.
+Create one new role through Kruit and one through New role in shared stage. Pass their conversation group IDs from /app/g/<group-id> to the read-only check:
+`RAKAZO_SESSION_FILE=<private stage session> node infra/acceptance/stage-mail-contacts.mjs --inspect <kruit-role-group-id> <new-role-group-id>`.
 It reads each role’s candidate directory and checks that Noah.Liu@wekruit.com, Adam.ylol@wekruit.com and Admin1@wekruit.com resolve to three separate candidate identities. Mailbox delivery and interview RSVP require separate receipts.
 
 Release gate: `smoke.mjs`, `regression.mjs`, `home-load.mjs`, `ui-regressions.mjs`
