@@ -1,3 +1,7 @@
+import { randomUUID } from "node:crypto";
+import { bootstrapUserSpace } from "./bootstrap-user.js";
+import { openRecruitingRoleInTransaction } from "./recruiting.js";
+import { ensureStageCandidateProfiles } from "./recruiting-stage-contacts.js";
 import { readFile } from "node:fs/promises";
 import { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -675,6 +679,46 @@ suite("first-batch RLS with a real restricted role", () => {
       await sql.query(`DROP OWNED BY ${role}`);
       await sql.query(`DROP ROLE ${role}`);
       await sql.end();
+    }
+  });
+  it("opens a new stage role as a restricted actor using workspace-provisioned profiles", async () => {
+    vi.stubEnv("RAKAZO_INTERNAL_DELIVERY_ONLY", "true");
+    const userId = randomUUID();
+    const email = userId + "@example.test";
+    let spaceId: string | undefined;
+    try {
+      await admin.prisma.user.create({ data: { id: userId, name: "Stage recruiter", email } });
+      ({ spaceId } = await bootstrapUserSpace(admin.prisma, { id: userId },
+        { signupsEnabled: "false", signupAllowlist: "" }, { claimDeploymentOwner: false }));
+      const actor = { userId, spaceId, email, isDeploymentOwner: false };
+      const sibling = await createSpaceForMember(admin.prisma, { userId, currentSpaceId: spaceId, name: "Second" });
+      for (const scope of [actor, { ...actor, spaceId: sibling.id }]) {
+        const threadId = randomUUID();
+        await admin.prisma.bot.create({data: {id: threadId, userId, spaceId: scope.spaceId, name: "Role", color: "blue"}});
+        await admin.prisma.thread.create({data: {id: threadId, userId, spaceId: scope.spaceId, botId: threadId}});
+        await withDatabaseActor(scope, async () => {
+          const db = restricted.prisma;
+          await expect(ensureStageCandidateProfiles(db, [scope])).rejects.toThrow(/row-level security/);
+          const { role } = await db.$transaction((tx) =>
+            openRecruitingRoleInTransaction(tx, scope, { threadId, title: "New stage role" }),
+          );
+          const contacts = await db.recruitingCandidate.findMany({ where: {roleId: role.id} });
+          expect(contacts).toHaveLength(3);
+          const profiles = await db.recruitingSavedProfile.findMany({
+            where: { personKey: { in: contacts.map((person) => person.candidateKey) } },
+          });
+          expect(profiles).toHaveLength(3);
+          for (const profile of profiles) {
+            expect(profile).toMatchObject({ ownerUserId: userId, spaceId: scope.spaceId,
+              profile: { education: [expect.objectContaining({ school_name: expect.any(String) })] } });
+          }
+          return {output: true};
+        });
+      }
+    } finally {
+      vi.unstubAllEnvs();
+      if (spaceId) await admin.prisma.organization.deleteMany({where: {id: spaceId}});
+      await admin.prisma.user.deleteMany({where: {id:userId}});
     }
   });
   it("keeps qualified search requests and their human sources in the actor account", async () => {

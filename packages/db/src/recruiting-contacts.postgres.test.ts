@@ -781,6 +781,7 @@ describePostgres("all-roles contacts (PostgreSQL)", () => {
     };
     try {
       vi.stubEnv("RAKAZO_INTERNAL_DELIVERY_ONLY", "true");
+      await ensureStageCandidateProfiles(prisma, [actor]);
       const stage = [await open("stage-one"), await open("stage-two")];
       for (const roleId of stage) {
         const list = await listRecruitingCandidates(prisma, actor, { roleId });

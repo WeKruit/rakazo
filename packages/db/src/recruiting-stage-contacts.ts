@@ -102,7 +102,7 @@ function profileFor(
   };
 }
 
-/** One owner-scoped profile per test person, shared by all their role memberships. */
+/** System-owned workspace provisioning. Actor profile writes require an observed provider effect. */
 export async function ensureStageCandidateProfiles(tx: Pick<Tx, "$executeRaw">, owners: readonly Scope[]) {
   if (!owners.length || process.env.RAKAZO_INTERNAL_DELIVERY_ONLY !== "true") return 0;
   const scopes = owners.map(({ spaceId, userId }) => ({ spaceId, userId }));
@@ -124,9 +124,8 @@ export async function ensureStageCandidateProfiles(tx: Pick<Tx, "$executeRaw">, 
       AND recruiting_saved_profiles.profile IS DISTINCT FROM EXCLUDED.profile`;
 }
 
-export async function registerStageRoleContacts(tx: Tx, actor: Scope, roleId: string) {
+export async function registerStageRoleContacts(tx: Tx, roleId: string) {
   if (process.env.RAKAZO_INTERNAL_DELIVERY_ONLY !== "true") return;
-  await ensureStageCandidateProfiles(tx, [actor]);
   await tx.recruitingCandidate.createMany({
     data: contacts.map((c) => ({
       roleId,

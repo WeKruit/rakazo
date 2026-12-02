@@ -575,7 +575,7 @@ async function createRoleInTransaction(tx: Tx, actor: Actor, input: CreateRoleIn
       currentRevisionId: randomUUID(),
     },
   });
-  await registerStageRoleContacts(tx, actor, role.id);
+  await registerStageRoleContacts(tx, role.id);
   await tx.recruitingRoleRevision.create({
     data: { id: role.currentRevisionId, roleId: role.id, revision: 1, ...definitionData(input) },
   });
