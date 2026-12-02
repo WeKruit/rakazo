@@ -37,7 +37,7 @@ const round = (approvedAt: string | null = null): RecruitingCalibrationRound => 
   })),
 });
 
-async function mount(value: RecruitingCalibrationRound) {
+async function mount(value: RecruitingCalibrationRound, groupId?: string) {
   const onSendFeedback = vi.fn(async (_text: string) => true);
   const onApprove = vi.fn(async (_text: string) => true);
   container = document.createElement("div");
@@ -45,7 +45,7 @@ async function mount(value: RecruitingCalibrationRound) {
   const root = createRoot(container);
   await act(async () =>
     root.render(
-      <CalibrationRoundView round={value} onSendFeedback={onSendFeedback} onApprove={onApprove} />,
+      <CalibrationRoundView groupId={groupId} published={Boolean(groupId)} round={value} onSendFeedback={onSendFeedback} onApprove={onApprove} />,
     ),
   );
   return { onSendFeedback, onApprove };
@@ -203,4 +203,19 @@ it("keeps the verified count visible when status checks need service access", as
     "Search status unavailable. Service access needs attention.",
   );
   expect(container!.textContent).not.toContain("Search in progress");
+});
+
+it("opens the role's exact profile and can send feedback after an earlier published round was accepted", async () => {
+  const value = round("2026-10-23T17:00:00.000Z");
+  const { onSendFeedback } = await mount(value, "role-group");
+  const link = container!.querySelector("a")!;
+  expect(link.pathname).toBe("/app/g/role-group");
+  expect(new URL(link.href).searchParams.get("detail")).toBe(
+    "contact.sourced:person-0",
+  );
+  await act(async () => button("Not a fit: Person 0").click());
+  await act(async () => button("Send feedback").click());
+  expect(onSendFeedback.mock.calls[0]?.[0]).toContain(
+    "👎 Person 0 (https://www.linkedin.com/in/person-0)",
+  );
 });

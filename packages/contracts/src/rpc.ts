@@ -850,7 +850,7 @@ export const appContract = {
       )
       .output(RecruitingRoleCampaignSchema),
     /** The latest calibration review round of the thread's role (the ten people it showed). */
-    calibrationRound: oc.input(threadTarget).output(RecruitingCalibrationRoundOutput),
+    calibrationRound: oc.input(threadTarget.safeExtend({ roundId: Id.optional() })).output(RecruitingCalibrationRoundOutput),
     /** The recruiter accepts that round; the role moves on to finding more people. */
     approveCalibrationRound: oc
       .input(threadTarget.safeExtend({ round: z.number().int().positive() }))

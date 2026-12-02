@@ -106,3 +106,10 @@ export function isRecordId(value: string | null | undefined) {
     value?.trim() ?? "",
   );
 }
+
+export function roleCandidateProfilePath(
+  groupId: string,
+  candidateKey: string,
+) {
+  return `/app/g/${encodeURIComponent(groupId)}?${new URLSearchParams({ view: "contacts", detail: `contact.sourced:${candidateKey}` })}`;
+}

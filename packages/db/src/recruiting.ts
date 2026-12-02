@@ -7733,7 +7733,7 @@ async function calibrationRoundView(
 export async function readRecruitingCalibrationRound(
   prisma: PrismaClient,
   actor: Actor,
-  input: { threadId: string; roleId?: string; round?: number },
+  input: { threadId: string; roleId?: string; round?: number; roundId?: string },
 ): Promise<{
   roleId: string | null;
   round: RecruitingCalibrationRound | null;
@@ -7746,7 +7746,11 @@ export async function readRecruitingCalibrationRound(
     const roleId = thread.activeRecruitingRoleId ?? input.roleId;
     if (!roleId) return { roleId: null, round: null, runId: null };
     const role = await requireRole(tx, actor, roleId, false, thread);
-    const round = await calibrationRoundView(tx, actor, role.id, input.round);
+    const publication = input.roundId && await tx.recruitingCalibrationRound.findFirst({
+      where: { effectId: input.roundId, roleId: role.id }, select: { round: true },
+    });
+    if (input.roundId && !publication) return { roleId: role.id, round: null, runId: null };
+    const round = await calibrationRoundView(tx, actor, role.id, publication ? publication.round : input.round);
     const facts = await roleRequestFacts(
       tx,
       actor,

@@ -28,7 +28,7 @@ import type { ComponentProps, CSSProperties } from "react";
 import { useCallback, useMemo, useState } from "react";
 import { MessageSkeleton } from "../../components/ai/primitives";
 import type { AskPanel } from "../../components/ask-panel";
-import { AskPanelContext, AskSuggestionContext } from "../../components/ask-panel";
+import { AskPanelContext, AskSuggestionContext, RoleFeedbackContext } from "../../components/ask-panel";
 import { lazyPanel } from "../../components/ErrorBoundary";
 import { PaneResizeHandle } from "../../components/PaneResizeHandle";
 import { startCall } from "../../lib/call-session";
@@ -266,13 +266,14 @@ export function ShellConversation({
       calibrationRound &&
       calibrationRound.approvedAt === null &&
       calibrationRunId &&
+      !transcriptMessages.some(m => m.runId === calibrationRunId && m.blocks.some(b => b.kind === "text" && b.recruitingRoundList?.roundId)) &&
       message.runId === calibrationRunId &&
       transcriptAskIds.includes(message.id) &&
       block.actions?.length &&
       !isApprovalAskBlock(block) ? (
         <CalibrationRoundView round={calibrationRound} onSendFeedback={answer} />
       ) : null,
-    [calibrationRound, calibrationRunId, transcriptAskIds],
+    [calibrationRound, calibrationRunId, transcriptAskIds, transcriptMessages],
   );
   // The same gray suggestion fills the newest card's answer box with Tab.
   const composerSuggestion =
@@ -900,6 +901,7 @@ export function ShellConversation({
                   }
                 />
               ) : (
+                <RoleFeedbackContext.Provider value={inGroup && !emptyCrmChat ? sendRoleText : null}>
                 <AskPanelContext.Provider value={askPanel}>
                   <AskSuggestionContext.Provider value={askSuggestion}>
                     {inGroup &&
@@ -964,6 +966,7 @@ export function ShellConversation({
                     />
                   </AskSuggestionContext.Provider>
                 </AskPanelContext.Provider>
+                </RoleFeedbackContext.Provider>
               )}
               {showToolActivity && inGroup && composerRunning ? (
                 <div className="flex flex-wrap gap-1 px-6 pb-2">

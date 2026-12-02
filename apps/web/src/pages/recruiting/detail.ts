@@ -100,6 +100,7 @@ export function pendingDetailTarget(
     "roles",
   ];
   const sourced = target.candidate?.candidateKey ?? target.person.searchCandidateKey;
+  if (sourced && pending === `contact.sourced:${sourced}`) return { ...target, view: "contact" };
   if (
     (sourced && pending === `notes.sourced:${sourced}`) ||
     (target.crm && pending === `notes.crm:${target.person.candidateId}`)

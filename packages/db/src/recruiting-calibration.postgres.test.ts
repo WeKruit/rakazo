@@ -254,6 +254,9 @@ describePostgres("calibration rounds (PostgreSQL)", () => {
         where: { roleId, contactEmail: "adam@example.test" },
       }),
     ).toBe(1);
+    await prisma.recruitingCandidate.deleteMany({
+      where: {roleId, candidateKey: {in: ["contact:adam@example.test","contact:noah@example.test"]}},
+    });
   });
 
   afterAll(async () => {
@@ -370,6 +373,10 @@ describePostgres("calibration rounds (PostgreSQL)", () => {
     expect(second).toMatchObject({ status: "saved", round: 2 });
 
     const view = await recruiting.readRecruitingCalibrationRound(prisma, actor, { threadId });
+    const firstPublication = await prisma.recruitingCalibrationRound.findFirstOrThrow({where:{roleId,round:1}});
+    const historic = await recruiting.readRecruitingCalibrationRound(prisma,actor,{threadId,roundId:firstPublication.effectId});
+    expect(historic.round?.candidates.map(c=>c.candidateKey)).toEqual(keys("first"));
+    expect((await recruiting.readRecruitingCalibrationRound(prisma,actor,{threadId,roundId:"unknown"})).round).toBeNull();
     expect(view.round).toMatchObject({ round: 2, approvedAt: null });
     expect(view.round?.candidates.map((candidate) => candidate.candidateKey)).toEqual(
       keys("second"),

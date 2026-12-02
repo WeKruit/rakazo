@@ -1,3 +1,4 @@
+import { roleCandidateProfilePath } from "./roleCandidates";
 import { useLingui } from "@lingui/react/macro";
 import type { RecruitingCandidateSubsetResult } from "@rakazo/contracts";
 
@@ -26,18 +27,38 @@ export function CandidateSubsetReport({
         {criterion}
       </p>
       <p data-testid="subset-count" className="text-base font-semibold">
-        {count === null ? t`Review incomplete` : t`${count} of ${populationCount} supported`}
+        {count === null
+          ? t`Review incomplete`
+          : t`${count} of ${populationCount} supported`}
       </p>
       {(["members", "otherReviewed"] as const).map((group) => (
         <div key={group} data-group={group}>
           <p className="font-medium">
-            {group === "members" ? t`Supported` : t`Reviewed without supporting evidence`}
+            {group === "members"
+              ? t`Supported`
+              : t`Reviewed without supporting evidence`}
           </p>
           {result[group].length ? (
             <ul className="mt-1 list-inside list-disc text-muted-foreground">
               {result[group].map((person) => (
-                <li key={person.candidateKey} data-candidate-key={person.candidateKey} dir="auto">
-                  {person.name ?? t`Unnamed candidate`}
+                <li
+                  key={person.candidateKey}
+                  data-candidate-key={person.candidateKey}
+                  dir="auto"
+                >
+                  {groupId ? (
+                    <a
+                      className="underline"
+                      href={roleCandidateProfilePath(
+                        groupId,
+                        person.candidateKey,
+                      )}
+                    >
+                      {person.name ?? t`Unnamed candidate`}
+                    </a>
+                  ) : (
+                    (person.name ?? t`Unnamed candidate`)
+                  )}
                 </li>
               ))}
             </ul>

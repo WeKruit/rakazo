@@ -11,13 +11,16 @@ import {
 import { BotAvatar, Button, buttonVariants, cn, resolvePersonaColorDef } from "@rakazo/ui-web";
 import { Copy, Forward, MoreHorizontal, Reply, Smile } from "lucide-react";
 import { memo, useContext, useMemo, useState } from "react";
-import { AskPanelContext, AskSuggestionContext } from "../components/ask-panel";
+import { AskPanelContext, AskSuggestionContext, RoleFeedbackContext } from "../components/ask-panel";
 import { DeferredMenu, DeferredPopover } from "../components/DeferredPopover";
 import { lazyPanel } from "../components/ErrorBoundary";
 import { withFeatureMessages } from "../lib/i18n";
 
 const ArtifactFileCard = lazyPanel(() =>
   import("../components/ArtifactFileCard").then((m) => m.ArtifactFileCard),
+);
+const PublishedRound = lazyPanel(() =>
+  withFeatureMessages(() => import("./recruiting/CalibrationRound")).then(m => m.CalibrationRoundCard),
 );
 const AskCard = lazyPanel(() =>
   withFeatureMessages(() => import("../components/AskCard")).then((m) => m.AskCard),
@@ -246,12 +249,13 @@ export const MessageView = memo(function MessageView({
   const { t } = useLingui();
   const handoffSource = useHandoffSource();
   const askPanel = useContext(AskPanelContext);
+  const sendRoleFeedback = useContext(RoleFeedbackContext);
   const askSuggestion = useContext(AskSuggestionContext);
   const isNarration =
     message.role === "bot" &&
     message.blocks.length > 0 &&
     message.blocks.every(
-      (block) => block.kind === "text" || block.kind === "progress" || block.kind === "steps",
+      (block) => (block.kind === "text" && !block.recruitingRoundList?.roundId) || block.kind === "progress" || block.kind === "steps",
     );
   const isLive = message.id.startsWith("progress:");
   const quoteMessageId = message.id.includes(":") ? undefined : message.id;
@@ -704,6 +708,8 @@ export const MessageView = memo(function MessageView({
             </div>
           );
         }
+        if (block.kind === "text" && block.recruitingRoundList?.roundId && message.role === "bot" && "groupId" in artifactTarget && sendRoleFeedback)
+          return <PublishedRound key={i} conversation={artifactTarget} roundId={block.recruitingRoundList.roundId} onSend={sendRoleFeedback} original={<ChatMarkdown>{block.text}</ChatMarkdown>} />;
         if (block.kind === "text") {
           return (
             <div

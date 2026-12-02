@@ -4316,6 +4316,7 @@ export function createRouter(deps: RouterDeps) {
       },
       calibrationRound: authed.recruiting.calibrationRound.handler(async ({ context, input }) =>
         readRecruitingCalibrationRound(deps.prisma, context.actor, {
+          roundId: input.roundId,
           threadId: (await resolveThreadTarget(deps.prisma, context.actor, input)).threadId,
         }),
       ),

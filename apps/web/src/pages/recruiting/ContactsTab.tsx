@@ -4,6 +4,7 @@ import { vendorNeutralServiceName } from "@rakazo/core";
 import { Button } from "@rakazo/ui-web";
 import { Bookmark, Sparkles, Upload } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { rpc } from "../../lib/rpc";
 import { CandidateDirectory } from "./CandidateDirectory";
 import type { ShortlistWeekFilter } from "./dashboard-drilldown";
 import { isInShortlistWeek } from "./dashboard-drilldown";
@@ -24,6 +25,7 @@ import {
   TabLoading,
   TabNotice,
   useSavedCorrespondence,
+  useKeyedRead,
 } from "./shared";
 import type { RoleCandidate, SourcedCandidatesRead } from "./useRoleCandidates";
 import { useRoleCandidates } from "./useRoleCandidates";
@@ -132,8 +134,7 @@ export function ContactsTab(
   const empty = !loading && !failures.length && !rows.length;
   const role = { roleId: props.roleId, spaceId: props.spaceId, conversation: props.conversation };
 
-  function target(index: number): RecruitingDetailTarget | undefined {
-    const row = rows[index];
+  function target(index: number, row = rows[index]): RecruitingDetailTarget | undefined {
     if (!row) return undefined;
     const crm = row.crm;
     const candidate = row.sourced;
@@ -141,7 +142,7 @@ export function ContactsTab(
     const sections = candidateSections(candidate?.latestSource?.report?.fields);
     return {
       view: "contact",
-      collection: { label: t`Contacts`, index, total: rows.length },
+      ...(index >= 0 ? { collection: { label: t`Contacts`, index, total: rows.length } } : {}),
       role,
       criterionRevision: props.criterionRevision,
       crm: Boolean(crm),
@@ -177,7 +178,7 @@ export function ContactsTab(
             },
           }
         : {}),
-      walk: (step) => target(index + step),
+      ...(index >= 0 ? { walk: (step: number) => target(index + step) } : {}),
     };
   }
   const openRow = (index: number, trigger: HTMLElement) => {
@@ -189,6 +190,22 @@ export function ContactsTab(
   const openId = detail?.current?.person.candidateId;
   // A shared or reloaded link reopens its person once the list shows them.
   const pendingDetail = detail?.pending;
+  const prefix = "contact.sourced:";
+  const key = pendingDetail?.startsWith(prefix) ? pendingDetail.slice(prefix.length) : undefined;
+  const offPage = key && !rows.some(row=>row.sourced?.candidateKey===key);
+  const profile = useKeyedRead(
+    offPage ? JSON.stringify(["publishedCandidate",props.spaceId,props.roleId,key]) : null,
+    async signal => {
+      let cursor: string | undefined;
+      do {
+        const page = await rpc.recruiting.listCandidates({roleId:props.roleId,query:key!.slice(0,240),limit:30,cursor},{signal});
+        const candidate = page.items.find(item=>item.candidateKey===key && item.roleId===props.roleId);
+        if (candidate) return candidate;
+        cursor=page.nextCursor ?? undefined;
+      } while(cursor);
+      return null;
+    },
+  );
   useEffect(() => {
     if (!pendingDetail || !detail) return;
     for (let index = 0; index < rows.length; index += 1) {
@@ -196,7 +213,13 @@ export function ContactsTab(
       const restored = candidate && pendingDetailTarget(candidate, pendingDetail);
       if (restored) return detail.restore(restored);
     }
-  }, [pendingDetail, rows]);
+    const person = profile.data;
+    if (key && person?.candidateKey === key && person.roleId === props.roleId) {
+      const found = target(-1, {key:"sourced:"+key, name:person.name, title:person.title, location:person.location,
+        email:person.email ?? null, linkedinUrl:person.linkedinUrl, sourced:person, crm:null});
+      if (found) detail.restore(found);
+    }
+  }, [pendingDetail, rows, profile.data, props.roleId]);
 
   const toolbar = (
     <div className="flex w-full min-w-0 flex-wrap items-center gap-x-3 gap-y-2 sm:w-auto sm:flex-1 text-xs text-muted-foreground">
