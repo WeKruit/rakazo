@@ -2215,7 +2215,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
     }
   });
 
-  it("reserves the final dollar once across discovery and a named recheck, including uncertain dispatch", async () => {
+  it("reserves the remaining account balance once across discovery and a named recheck, including uncertain dispatch", async () => {
     const roles = await Promise.all([roleRunFixture(), roleRunFixture()]);
     const candidateKey = "linkedin:/in/budget-person";
     for (const f of roles) {
@@ -2239,7 +2239,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
         provider: "test",
         model: "prior-cost",
         unit: "credits",
-        costUsd: spend!.capUsd - spend!.spentUsd - 1,
+        costUsd: spend!.capUsd - spend!.spentUsd - 7.25,
       },
     });
     const server = {
@@ -2295,7 +2295,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
         /budget/i,
       );
       const winner = successful[0]!.value;
-      expect(winner.args.budget).toEqual({ maxCostDollars: 1 });
+      expect(winner.args.budget).toEqual({ maxCostDollars: 7.25 });
       const other = 1 - winner.index;
       await prisma.externalEffect.update({
         where: { idempotencyKey: winner.key },
@@ -2324,7 +2324,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
         );
       await cost("cancelled");
       await expect(create(other, other === 1, "no-final-fee", "low")).rejects.toThrow(/budget/i);
-      await Promise.all([cost("cancelled", 0.4), cost("cancelled", 0.4)]);
+      await Promise.all([cost("cancelled", 6.65), cost("cancelled", 6.65)]);
       await expect(create(other, other === 1, "too-expensive")).rejects.toThrow(/budget/i);
       const affordable = await create(other, other === 1, "affordable", "low");
       const held = async (key: string) =>

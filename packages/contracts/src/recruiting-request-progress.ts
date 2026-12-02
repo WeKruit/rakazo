@@ -1,6 +1,5 @@
 import * as z from "zod";
 
-export const DEFAULT_SEARCH_WAVE_MAX_USD = 2;
 export const MIN_SEARCH_RUN_USD = 0.012;
 const budgetTerms = {
   requestId: z.string().min(1),
@@ -66,7 +65,6 @@ export const RecruitingSearchBudgetInputSchema = z.strictObject({
     ),
 });
 export const RecruitingRequestBudgetSchema = z.object({
-  defaultWaveMaxUsd: z.number(),
   approvedTotalUsd: z.number().nullable(),
   settledUsd: z.number(),
   reservedUsd: z.number(),

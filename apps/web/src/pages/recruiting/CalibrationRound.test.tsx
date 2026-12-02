@@ -154,7 +154,6 @@ it("shows the approved request total separately from actual charges and open res
     activeSearchRunId: "reserved-search",
     searchBudget: {
       approvedTotalUsd: 2,
-      defaultWaveMaxUsd: 2,
       settledUsd: 0.025,
       reservedUsd: 1.97,
       firstStartedAt: "2026-10-23T17:00:00Z",

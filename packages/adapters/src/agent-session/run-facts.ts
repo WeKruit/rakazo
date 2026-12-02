@@ -106,7 +106,7 @@ function roleText(role: RoleActivity, asOf: Date): string {
     ...(budget
       ? [
           budget.approvedTotalUsd === null
-            ? `default maximum USD ${budget.defaultWaveMaxUsd} per metered search wave`
+            ? "existing account authorization applies"
             : `recruiter-authorized cumulative maximum USD ${budget.approvedTotalUsd} for this request`,
           `confirmed search fees USD ${budget.settledUsd}, reserved USD ${budget.reservedUsd}`,
           ...(budget.firstStartedAt

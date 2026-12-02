@@ -1,4 +1,4 @@
-import { DEFAULT_SEARCH_WAVE_MAX_USD, type RecruitingRequestBudget } from "@rakazo/contracts";
+import type { RecruitingRequestBudget } from "@rakazo/contracts";
 import { Prisma, type PrismaClient } from "./client.js";
 
 type Reader = Pick<PrismaClient, "$queryRaw">;
@@ -51,7 +51,6 @@ export async function readRecruitingSearchBudgets(
       {
         requestId: r.requestId,
         approvedTotalUsd: r.approved,
-        defaultWaveMaxUsd: DEFAULT_SEARCH_WAVE_MAX_USD,
         settledUsd: r.spent,
         reservedUsd: r.held,
         firstStartedAt: r.started?.toISOString() ?? null,

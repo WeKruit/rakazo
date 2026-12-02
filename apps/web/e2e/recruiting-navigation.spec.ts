@@ -422,7 +422,6 @@ test("a search needing more budget keeps the role Results open and shows the cos
       limit: "request_budget",
       searchBudget: {
         approvedTotalUsd: 3.5,
-        defaultWaveMaxUsd: 2,
         settledUsd: 3.494,
         reservedUsd: 0,
         firstStartedAt: "2026-10-23T10:40:00Z",

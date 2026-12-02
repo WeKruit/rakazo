@@ -6,7 +6,6 @@ import type {
   RecruitingResearchObservation,
 } from "@rakazo/contracts";
 import {
-  DEFAULT_SEARCH_WAVE_MAX_USD,
   MIN_SEARCH_RUN_USD,
   RecruitingResearchReadArtifactSchema,
   RecruitingSearchReadIssueSchema,
@@ -148,8 +147,6 @@ export const AGENT_RUN_PEOPLE_SCHEMA = {
     },
   },
 } as const;
-/** Most one deeper search for people may spend; observed deeper runs cost $0.3 to $1.4. */
-export const AGENT_RUN_FIND_MAX_COST_USD = DEFAULT_SEARCH_WAVE_MAX_USD;
 // Fixed Agent research fees (https://exa.ai/docs/admin/pricing).
 const FIXED_EFFORT_PRICE: Record<string, number> = {
   minimal: MIN_SEARCH_RUN_USD,
@@ -420,39 +417,39 @@ export async function prepareAgentRun(
         );
   }
   if (args.runId !== undefined) return { runId: args.runId };
+  if (receipt?.dispatch && (!roleId || !actor.runId))
+    throw new IsolationError(PEOPLE_SEARCH_NEEDS_SAVED_ROLE);
   const effort = args.effort;
   const metered = effort === undefined || effort === "auto" || effort === "ultra";
-  const spend = roleId ? await accountSpend(prisma, actor.userId) : null;
+  const minimum = metered ? 1 : FIXED_EFFORT_PRICE[String(effort)];
+  const asked = record(args.budget)?.maxCostDollars;
+  if (minimum === undefined) throw new Error("The selected search effort is unavailable.");
+  if (
+    asked !== undefined &&
+    (typeof asked !== "number" || !Number.isFinite(asked) || asked < minimum)
+  )
+    throw new Error("The supplied search budget does not cover this search effort.");
+  const spend = await accountSpend(prisma, actor.userId);
   const budgetRecord = roleId
     ? (await readRecruitingSearchBudgets(prisma, actor, [roleId])).get(roleId)
     : undefined;
-  const waveCeiling =
+  const remaining =
     budgetRecord?.approvedTotalUsd != null
-      ? Math.max(
-          0,
-          budgetRecord.approvedTotalUsd - budgetRecord.settledUsd - budgetRecord.reservedUsd,
-        )
-      : DEFAULT_SEARCH_WAVE_MAX_USD;
-  const available = spend ? Math.max(0, spend.capUsd - spend.spentUsd) : Number.POSITIVE_INFINITY;
-  // Exa accepts a per-run ceiling of at most USD 100. The request keeps its full authorization.
-  const cap = Math.min(available, waveCeiling, 100);
-  const minimum = metered ? 1 : FIXED_EFFORT_PRICE[String(effort)];
-  if (
-    budgetRecord?.approvedTotalUsd != null &&
-    minimum !== undefined &&
-    waveCeiling + 1e-8 < minimum
-  ) {
+      ? budgetRecord.approvedTotalUsd - budgetRecord.settledUsd - budgetRecord.reservedUsd
+      : Number.POSITIVE_INFINITY;
+  if (remaining + 1e-8 < minimum) {
     if (roleId && args.recheckCandidateKeys === undefined)
       await roleDiscoveryGate(prisma, { ...actor, roleId });
     throw new Error(
-      "The remaining authorized USD total for this request does not cover this search effort. Deliver available results and clarify additional spend with the recruiter.",
+      "The remaining authorized USD total for this request does not cover this search effort.",
     );
   }
-  if (minimum === undefined || cap + 1e-8 < minimum)
+  const available = spend ? spend.capUsd - spend.spentUsd : Number.POSITIVE_INFINITY;
+  if (available + 1e-8 < minimum)
     throw new Error("The remaining account budget does not cover this search effort.");
-  const asked = Number(record(args.budget)?.maxCostDollars);
+  // Exa accepts at most USD 100 on a metered run. Reserve within all applicable authorizations.
   const maximum = metered
-    ? Math.min(Number.isFinite(asked) && asked >= 1 ? asked : waveCeiling, cap)
+    ? Math.min(asked ?? Number.POSITIVE_INFINITY, 100, remaining, available)
     : minimum;
   const budget = { minimum, maximum };
   // The agent's own system prompt for the search is left out: the one staging run that carried one
@@ -471,7 +468,6 @@ export async function prepareAgentRun(
     ...rest,
     ...(args.input !== undefined ? { input } : {}),
     ...(effort !== undefined ? { effort } : {}),
-    // The recruiter's spending limit for one wave; a lower limit the agent set still applies.
     ...(metered
       ? {
           budget: {

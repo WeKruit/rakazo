@@ -2,7 +2,6 @@ import { createHash } from "node:crypto";
 import type { RecruitingSourceRef } from "@rakazo/contracts";
 import { describe, expect, it, vi } from "vitest";
 import {
-  AGENT_RUN_FIND_MAX_COST_USD,
   AGENT_RUN_PEOPLE_SCHEMA,
   bestLookedUpEmail,
   classifyRecruitingResearchResult,
@@ -135,7 +134,7 @@ describe("people-search agent runs", () => {
       prepare(db, { query: "Find 50 people", input: { exclusion: [{ name: "Given" }] } }),
     ).resolves.toEqual({
       query: expect.stringContaining("Requested list size for this search: 10 distinct people"),
-      budget: { maxCostDollars: 2 },
+      budget: { maxCostDollars: 100 },
       outputSchema: {
         ...AGENT_RUN_PEOPLE_SCHEMA,
         properties: { people: { ...AGENT_RUN_PEOPLE_SCHEMA.properties.people, maxItems: 10 } },
@@ -157,7 +156,7 @@ describe("people-search agent runs", () => {
       prepare(fixture(null), { query: "Find", outputSchema: { type: "object" } }),
     ).resolves.toEqual({
       query: "Find",
-      budget: { maxCostDollars: 2 },
+      budget: { maxCostDollars: 100 },
       outputSchema: AGENT_RUN_PEOPLE_SCHEMA,
     });
   });
@@ -182,19 +181,22 @@ describe("people-search agent runs", () => {
     expect(AGENT_RUN_PEOPLE_SCHEMA.properties.people).not.toHaveProperty("maxItems");
     await expect(prepare(db, { query: "Find", effort: "auto" })).resolves.toMatchObject({
       effort: "auto",
-      budget: { maxCostDollars: AGENT_RUN_FIND_MAX_COST_USD },
+      budget: { maxCostDollars: 100 },
       outputSchema: AGENT_RUN_PEOPLE_SCHEMA,
     });
     await expect(
       prepare(db, { query: "Find 5,000 people", effort: "ultra", budget: { maxCostDollars: 50 } }),
     ).resolves.toMatchObject({
       effort: "ultra",
-      budget: { maxCostDollars: 2 },
+      budget: { maxCostDollars: 50 },
       outputSchema: AGENT_RUN_PEOPLE_SCHEMA,
     });
     await expect(
       prepare(db, { query: "Find", effort: "auto", budget: { maxCostDollars: 1.5 } }),
     ).resolves.toMatchObject({ budget: { maxCostDollars: 1.5 } });
+    await expect(
+      prepare(db, { query: "Find", effort: "auto", budget: { maxCostDollars: 0.5 } }),
+    ).rejects.toThrow(/budget/i);
     // Fixed-price efforts take no budget; one the agent sent anyway is dropped.
     const low = await prepare(db, { query: "Find", effort: "low", budget: { maxCostDollars: 3 } });
     expect(low).not.toHaveProperty("budget");
@@ -205,7 +207,7 @@ describe("people-search agent runs", () => {
     const args = await prepare(db, { query: "Find people matching the brief", effort: "ultra" });
     expect(args).toMatchObject({
       effort: "ultra",
-      budget: { maxCostDollars: 2 },
+      budget: { maxCostDollars: 100 },
       outputSchema: { properties: { people: { maxItems: 1001 } } },
     });
     expect(String(args.query)).toContain("1001");
@@ -343,7 +345,7 @@ describe("people-search agent runs", () => {
     expect(prepared).toEqual({
       query: "Find",
       input: {},
-      budget: { maxCostDollars: 2 },
+      budget: { maxCostDollars: 100 },
       outputSchema: AGENT_RUN_PEOPLE_SCHEMA,
     });
   });
