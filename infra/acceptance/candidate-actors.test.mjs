@@ -230,8 +230,18 @@ test("mail receipt check requires the original thread, two acted-on approvals an
     recipients: [address],
     approvedAt: result.turns[1].at,
   };
-  assert.equal(candidateDeliveryArrived([base, incoming], [candidate], expectedDelivery), false);
-  assert.equal(candidateDeliveryArrived([base, incoming, outgoing], [candidate], expectedDelivery), true);
+  assert.equal(
+    candidateDeliveryArrived([base, incoming], [candidate], expectedDelivery),
+    false,
+  );
+  assert.equal(
+    candidateDeliveryArrived(
+      [base, incoming, outgoing],
+      [candidate],
+      expectedDelivery,
+    ),
+    true,
+  );
   const foreignSender = email("wrong-sender", 1, {
     eaccount: "other@company.test",
     from_address_email: "other@company.test",
@@ -368,8 +378,15 @@ test("the branch provider delivers the initial outreach and accepts only an orig
     },
   };
   const decision = new Date(now).toISOString();
-  const expectedDelivery = { approval: reply.mailReply, recipients: card.recipients, approvedAt: decision };
-  assert.equal(candidateDeliveryArrived(read(), [prospect], expectedDelivery), false);
+  const expectedDelivery = {
+    approval: reply.mailReply,
+    recipients: card.recipients,
+    approvedAt: decision,
+  };
+  assert.equal(
+    candidateDeliveryArrived(read(), [prospect], expectedDelivery),
+    false,
+  );
   now += 1000;
   await post("emails/reply", {
     reply_to_uuid: inbound.id,
@@ -438,14 +455,30 @@ test("each initial approval requires fresh delivery to every addressed candidate
   const other = { address: "two@candidate.example.test" };
   const approvedAt = "2026-01-01T00:00:30Z";
   const one = email("one", 1);
-  const two = email("two", 1, { lead: other.address, to_address_email_list: other.address });
-  const observe = async (mail, recipients) => (await observeCandidateDelivery({
-    readMail: async () => mail, candidates: [candidate, other], recipients, approvedAt,
-    answer: async () => [], limitMs: 0,
-  })).delivered;
+  const two = email("two", 1, {
+    lead: other.address,
+    to_address_email_list: other.address,
+  });
+  const observe = async (mail, recipients) =>
+    (
+      await observeCandidateDelivery({
+        readMail: async () => mail,
+        candidates: [candidate, other],
+        recipients,
+        approvedAt,
+        answer: async () => [],
+        limitMs: 0,
+      })
+    ).delivered;
   assert.equal(await observe([one], [other.address]), false);
   assert.equal(await observe([one], [address, other.address]), false);
-  assert.equal(await observe([one, { ...two, timestamp_created: "2026-01-01T00:00:29Z" }], [address, other.address]), false);
+  assert.equal(
+    await observe(
+      [one, { ...two, timestamp_created: "2026-01-01T00:00:29Z" }],
+      [address, other.address],
+    ),
+    false,
+  );
   assert.equal(await observe([one, two], [address, other.address]), true);
 });
 
@@ -454,25 +487,50 @@ test("a reply receipt matches its approval time, original conversation and edite
   const anchor = email("inbound", 2);
   const approval = {
     inReplyTo: { emailId: anchor.id, threadId: anchor.thread_id },
-    from: sender, to: [address], subject: "Our reply", body: "First draft",
+    from: sender,
+    to: [address],
+    subject: "Our reply",
+    body: "First draft",
   };
   const outgoing = email("outbound", 3, {
-    subject: approval.subject, body: { text: "Approved edit" }, timestamp_created: approvedAt,
+    subject: approval.subject,
+    body: { text: "Approved edit" },
+    timestamp_created: approvedAt,
   });
-  const observe = async (changes, anchorChanges = {}) => (await observeCandidateDelivery({
-    readMail: async () => [{ ...anchor, ...anchorChanges }, { ...outgoing, ...changes }],
-    candidates: [candidate], recipients: [address], approval, approvedAt, editedBody: "Approved edit",
-    answer: async () => [], limitMs: 0,
-  })).delivered;
+  const observe = async (changes, anchorChanges = {}) =>
+    (
+      await observeCandidateDelivery({
+        readMail: async () => [
+          { ...anchor, ...anchorChanges },
+          { ...outgoing, ...changes },
+        ],
+        candidates: [candidate],
+        recipients: [address],
+        approval,
+        approvedAt,
+        editedBody: "Approved edit",
+        answer: async () => [],
+        limitMs: 0,
+      })
+    ).delivered;
   for (const changes of [
     { timestamp_created: "2026-01-01T00:00:59Z" },
-    { body: { text: approval.body } }, { subject: "Different" },
-    { thread_id: "wrong thread" }, { campaign_id: "wrong campaign" },
+    { body: { text: approval.body } },
+    { subject: "Different" },
+    { thread_id: "wrong thread" },
+    { campaign_id: "wrong campaign" },
     { cc_address_email_list: "other@example.test" },
     { to_address_email_list: [address, "other@example.test"] },
-    { eaccount: "wrong@example.test", from_address_email: "wrong@example.test" },
-  ]) assert.equal(await observe(changes), false, JSON.stringify(changes));
-  assert.equal(await observe({}, { from_address_email: "other@example.test" }), false);
+    {
+      eaccount: "wrong@example.test",
+      from_address_email: "wrong@example.test",
+    },
+  ])
+    assert.equal(await observe(changes), false, JSON.stringify(changes));
+  assert.equal(
+    await observe({}, { from_address_email: "other@example.test" }),
+    false,
+  );
   assert.equal(await observe({}), true);
 });
 

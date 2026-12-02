@@ -177,37 +177,68 @@ export function candidateCalendarProblems(result) {
 function sameAddresses(actual, expected) {
   const left = addresses(actual).filter(Boolean).sort();
   const right = addresses(expected).filter(Boolean).sort();
-  return left.length === right.length && left.every((value, index) => value === right[index]);
+  return (
+    left.length === right.length &&
+    left.every((value, index) => value === right[index])
+  );
 }
 
-export function candidateDeliveryArrived(mail, candidates, { approval, recipients, approvedAt, editedBody }) {
+export function candidateDeliveryArrived(
+  mail,
+  candidates,
+  { approval, recipients, approvedAt, editedBody },
+) {
   const start = Date.parse(approvedAt);
   const expected = addresses(recipients).filter(Boolean);
   if (!Number.isFinite(start) || !expected.length) return false;
   const current = mail.filter((m) => Date.parse(m.timestamp_created) >= start);
   const people = new Set(candidates.map((c) => addressOf(c.address)));
   if (!approval) {
-    return expected.every((address) => people.has(address) && current.some((m) =>
-      m.ue_type === 1 && candidateReceived(m, address) &&
-      sameAddresses(m.to_address_email_list, [address]) &&
-      sameAddresses(m.cc_address_email_list, []) && sameAddresses(m.bcc_address_email_list, []),
-    ));
+    return expected.every(
+      (address) =>
+        people.has(address) &&
+        current.some(
+          (m) =>
+            m.ue_type === 1 &&
+            candidateReceived(m, address) &&
+            sameAddresses(m.to_address_email_list, [address]) &&
+            sameAddresses(m.cc_address_email_list, []) &&
+            sameAddresses(m.bcc_address_email_list, []),
+        ),
+    );
   }
 
   const anchor = mail.find((m) => m.id === approval.inReplyTo?.emailId);
   const author = addressOf(anchor?.from_address_email);
   const sender = addressOf(approval.from);
-  if (!anchor || !people.has(author) || !candidateWrote(anchor, author) ||
-      !anchor.thread_id || anchor.thread_id !== approval.inReplyTo.threadId ||
-      sender !== addressOf(anchor.eaccount) || !addresses(approval.to).includes(author) ||
-      !sameAddresses(expected, [...approval.to, ...(approval.cc ?? []), ...(approval.bcc ?? [])])) return false;
-  return current.some((m) =>
-    m.ue_type === 3 && m.thread_id === anchor.thread_id && m.campaign_id === anchor.campaign_id &&
-    addressOf(m.eaccount) === sender && candidateReceived(m, author) &&
-    Date.parse(m.timestamp_created) >= Date.parse(anchor.timestamp_created) &&
-    sameAddresses(m.to_address_email_list, approval.to) &&
-    sameAddresses(m.cc_address_email_list, approval.cc) && sameAddresses(m.bcc_address_email_list, approval.bcc) &&
-    m.subject === approval.subject && m.body?.text === (editedBody ?? approval.body),
+  if (
+    !anchor ||
+    !people.has(author) ||
+    !candidateWrote(anchor, author) ||
+    !anchor.thread_id ||
+    anchor.thread_id !== approval.inReplyTo.threadId ||
+    sender !== addressOf(anchor.eaccount) ||
+    !addresses(approval.to).includes(author) ||
+    !sameAddresses(expected, [
+      ...approval.to,
+      ...(approval.cc ?? []),
+      ...(approval.bcc ?? []),
+    ])
+  )
+    return false;
+  return current.some(
+    (m) =>
+      m.ue_type === 3 &&
+      m.thread_id === anchor.thread_id &&
+      m.campaign_id === anchor.campaign_id &&
+      addressOf(m.eaccount) === sender &&
+      candidateReceived(m, author) &&
+      Date.parse(m.timestamp_created) >= Date.parse(anchor.timestamp_created) &&
+      sameAddresses(m.to_address_email_list, approval.to) &&
+      sameAddresses(m.cc_address_email_list, approval.cc) &&
+      sameAddresses(m.bcc_address_email_list, approval.bcc) &&
+      m.subject === approval.subject &&
+      m.body?.text === (editedBody ?? approval.body),
   );
 }
 
