@@ -49,15 +49,8 @@ export function formatCampaignApproval(
         text(`Follow-up ${i + 1}, ${step.after}:`, `第 ${i + 1} 封跟进邮件（${step.after}）：`),
       ...emailLines(step, indent),
     ]);
-  const count =
-    display.recipientCount === null
-      ? missing
-      : display.recipientCount >= 100
-        ? "100+"
-        : String(display.recipientCount);
+  const count = display.recipientCount === null ? missing : String(display.recipientCount);
   const statusLabel = display.status ? campaign[display.status] : undefined;
-  const shown = display.recipients.slice(0, 20);
-  const hidden = display.recipients.length - shown.length;
   const withFollowUps =
     display.followUps?.length || display.recipients.some((r) => r.followUps?.length);
   return [
@@ -74,7 +67,7 @@ export function formatCampaignApproval(
         ]
       : []),
     text(`To (${count}):`, `收件人（${count}）：`),
-    ...shown.flatMap((r) => [
+    ...display.recipients.flatMap((r) => [
       `- ${r.name ? `${r.name} <${r.email}>` : r.email}` +
         (r.emailType
           ? text(
@@ -96,7 +89,6 @@ export function formatCampaignApproval(
       ...(r.firstEmail ? emailLines(r.firstEmail, "  ") : []),
       ...(r.followUps ? followUps(r.followUps, "  ") : []),
     ]),
-    ...(hidden ? [text(`- and ${hidden} more`, `- 另有 ${hidden} 人`)] : []),
     ...(display.takenOut?.length
       ? [
           field(

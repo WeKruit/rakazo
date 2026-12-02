@@ -40,7 +40,7 @@ function formatAnsweredState(
   actions?: AskBlock["actions"],
 ): string {
   if (secret) return t`Saved`;
-  if (outcome === "send_approved") return t`Send approved. Delivery is confirmed separately.`;
+  if (outcome === "send_approved") return t`Approved`;
   if (!answer) return t`Answered`;
   if (!approval) return t`Answered: ${selectedAskActionLabel(answer, actions)}`;
   const label = actions?.find((action) => action.id === answer)?.label;
@@ -365,7 +365,7 @@ function QuestionAskCard({
     <fieldset
       data-testid={secretInput ? "secret-ask-card" : undefined}
       aria-label={block.mailReply ? t`Mail` : block.text}
-      className="min-w-0 w-full max-w-2xl rounded-2xl border border-border bg-card px-5 py-4"
+      className="min-w-0 w-full max-w-2xl rounded-2xl border border-border bg-card px-3 py-3 sm:px-5 sm:py-4"
     >
       {block.mailReply ? (
         <MailReplyAskContent reply={block.mailReply} canAnswer={canAnswer} onAnswer={onAnswer} />
@@ -386,15 +386,15 @@ function QuestionAskCard({
                 : block.credential.origin}
             </div>
           ) : null}
-          {block.detail && !secretInput && (canAnswer || block.status === "answered") ? (
-            <pre className="mt-3 max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-xl bg-muted px-3.5 py-3 font-sans text-sm leading-relaxed text-foreground">
+          {block.detail && !secretInput && (block.approvalEffectId ? canAnswer && block.status !== "answered" : canAnswer || block.status === "answered") ? (
+            <pre className="mt-3 min-w-0 max-w-full whitespace-pre-wrap [overflow-wrap:anywhere] rounded-xl bg-muted px-3 py-3 font-sans text-sm leading-relaxed text-foreground">
               {block.detail}
             </pre>
           ) : null}
-          {!canAnswer && block.status !== "answered" && block.approvalEffectId && block.detail && !secretInput ? (
+          {(!canAnswer || block.status === "answered") && block.approvalEffectId && block.detail && !secretInput ? (
             <details className="mt-3 text-sm">
               <summary className="cursor-pointer"><Trans>View details</Trans></summary>
-              <pre className="mt-2 max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-xl bg-muted px-3.5 py-3 font-sans">{block.detail}</pre>
+              <pre className="mt-2 min-w-0 max-w-full whitespace-pre-wrap [overflow-wrap:anywhere] rounded-xl bg-muted px-3 py-3 font-sans">{block.detail}</pre>
             </details>
           ) : null}
           {panel ? <div className="mt-3.5">{panel}</div> : null}

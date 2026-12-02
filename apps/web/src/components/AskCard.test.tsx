@@ -348,7 +348,7 @@ it.each([
     id: "allow",
     label: "Confirm and send",
     outcome: "send_approved" as const,
-    expected: "Send approved. Delivery is confirmed separately.",
+    expected: "Approved",
   },
   { id: "allow", label: "Allow once", expected: "Allowed once" },
   { id: "always", label: "Always allow this tool", expected: "Always allowed" },

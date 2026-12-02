@@ -497,3 +497,5 @@ that repeats into the existing line instead of adding another.
 - Verify a directly supplied candidate in both the role and account Contacts before using their saved identity for Gmail. A send receipt establishes delivery, and the recruiter’s original instruction establishes role membership.
 
 - Verify search history exclusions against the original structured identities in both the outgoing request and the persisted results. Reading an attachment preview or mentioning its filename does not establish exclusion.
+
+- Test the last line of long approval copy in a narrow viewport and the last recipient in a large batch. Recruiters must be able to inspect every message before authorizing the send.

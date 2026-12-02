@@ -417,6 +417,15 @@ describe("buildApprovalAskBlock", () => {
     expect(block.detail?.match(/Warmup: warming up/g)).toHaveLength(1);
   });
 
+  it("exposes every recipient and the complete personalized copy for approval", () => {
+    const recipients = Array.from({length:101}, (_,index)=>({name:`Person ${index}`, email:`candidate-${index}@example.test`,
+      firstEmail:{subject:`Subject ${index}`,body:"long paragraph ".repeat(40)+`end of message ${index}`}}));
+    const block=buildApprovalAskBlock("effect","instantly__demo__activate_campaign",{},[],{
+      oneTimeOnly:true,instantlyActivation:{campaignName:"Engineer",status:"Draft",mailbox:"from@example.test",
+        recipients,recipientCount:recipients.length,stopOnReply:true,schedule:"Now"}});
+    expect(block.detail).toContain("To (101)");
+    for(const person of recipients) expect(block.detail).toContain(person.firstEmail.body);
+  });
   it("shows the first email on the activation card, or that there is none", () => {
     const display = {
       campaignName: "Founding Engineer",
