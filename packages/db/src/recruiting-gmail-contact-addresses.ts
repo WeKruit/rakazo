@@ -68,11 +68,12 @@ export async function reviewedCandidateAddresses(
   roleId: string,
   addresses: readonly string[],
   original?: Thread,
+  roleChosenByRecruiter = false,
 ) {
   if (!addresses.length) return [];
   const found = await db.$queryRaw<Binding[]>`${addressBindings(owner, addresses)}`;
   return addresses.flatMap((address) => {
-    const claims = found.filter((b) => b.address === address);
+    const claims = found.filter((b) => b.address === address && (!roleChosenByRecruiter || b.roleId===roleId));
     const exact = original
       ? claims.filter(
           (b) =>

@@ -76,6 +76,7 @@ export * from "./role-campaigns.js";
 export * from "./routines-read.js";
 export * from "./scope.js";
 export * from "./session-inputs.js";
+export * from "./candidate-correspondence.js";
 export * from "./sessions.js";
 export * from "./spaces.js";
 export * from "./stop-runs.js";

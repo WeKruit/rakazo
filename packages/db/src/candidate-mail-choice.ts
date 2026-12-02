@@ -1,3 +1,4 @@
+import { bindCandidateOriginal } from "./candidate-correspondence.js";
 import type { Actor, MessageBlock } from "@rakazo/contracts";
 import {
   MessageBlock as MessageBlockSchema,
@@ -381,6 +382,24 @@ export async function selectCandidateMailRole(
       });
     }
   }
+  const candidateCorrespondence = await bindCandidateOriginal(tx, owner, roleId, admitted.id, email,{humanSelectedRole:true});
+  if (original) {
+    await tx.recruitingCandidateConversationMessage.updateMany({
+      where:{deliveredAt:null,withdrawnAt:null,conversation:{roleId:{not:roleId},role:owner},
+        original:{...owner,sourceId:original.sourceId,direction:"received",email:{path:["providerMessageId"],equals:original.providerMessageId}}},
+      data:{withdrawnAt:new Date()},
+    });
+    const earlierInRole = await tx.recruitingInboxMessage.findFirst({
+      where: { ...owner, roleId, sourceId: original.sourceId, direction:"received",
+        email:{path:["providerMessageId"],equals:original.providerMessageId} },select:{id:true},
+    });
+    if (earlierInRole && candidateCorrespondence) {
+      const selectedPerson = await tx.recruitingCandidateConversation.findUniqueOrThrow({
+        where:{id:candidateCorrespondence.conversationId},select:{candidateKey:true},
+      });
+      await bindCandidateOriginal(tx, owner, roleId, earlierInRole.id, original, {candidateKey:selectedPerson.candidateKey});
+    }
+  }
   const wake = await submitConversationWakeOnce(
     tx,
     { ...owner, threadId: selected.sourceThreadId, botId: key.botId },
@@ -391,6 +410,7 @@ export async function selectCandidateMailRole(
       payload: {
         internal: true,
         wakeKey,
+        ...(candidateCorrespondence ? {candidateCorrespondence} : {}),
         checkinReplyIds: original
           ? [email.providerMessageId!, original.providerMessageId!]
           : [email.providerMessageId!],

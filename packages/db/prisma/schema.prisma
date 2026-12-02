@@ -1684,6 +1684,7 @@ model TicketComment {
 
 
 model RecruitingRole {
+  correspondence RecruitingCandidateConversation[]
   inboxMessages RecruitingInboxMessage[]
   campaigns RecruitingRoleCampaign[]
   crmWorkspaceAttachment RecruitingCrmWorkspaceAttachment?
@@ -2359,6 +2360,7 @@ model RecruitingInboxCursor {
 
 /// Queryable display copy; original receipts, imported corrections and artifacts stay authoritative.
 model RecruitingInboxMessage {
+  candidateDelivery RecruitingCandidateConversationMessage[]
   id String @id
   userId String @map("user_id")
   spaceId String @map("space_id")
@@ -2389,6 +2391,42 @@ model RecruitingInboxMessage {
   @@index([userId, spaceId, threadId, messageAt, id], map: "recruiting_inbox_messages_conversation_page")
   @@index([userId, spaceId, sourceKind, receiptId])
   @@map("recruiting_inbox_messages")
+}
+
+/// A native child transcript belongs to a single candidate in a single recruiter's role.
+model RecruitingCandidateConversation {
+  id String @id @default(uuid())
+  roleId String @map("role_id")
+  role RecruitingRole @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  candidateKey String @map("candidate_key")
+  sessionOwnerId String? @map("session_owner_id")
+  nativeParentId String? @map("native_parent_id")
+  agentId String? @map("agent_id")
+  startupInvocation String? @map("startup_invocation")
+  startupFence Int? @map("startup_fence")
+  messages RecruitingCandidateConversationMessage[]
+  @@unique([roleId, candidateKey])
+  @@unique([nativeParentId, agentId])
+  @@map("recruiting_candidate_conversations")
+}
+
+/// An original stays in the role Inbox. This row records its delivery to the candidate transcript.
+model RecruitingCandidateConversationMessage {
+  conversationId String @map("conversation_id")
+  conversation RecruitingCandidateConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  inboxId String @map("inbox_id")
+  original RecruitingInboxMessage @relation(fields: [inboxId], references: [id], onDelete: Cascade)
+  sourceId String @map("source_id")
+  mailbox String
+  address String
+  providerThreadId String @map("provider_thread_id")
+  invocationId String? @map("invocation_id")
+  invocationFence Int? @map("invocation_fence")
+  deliveredAt DateTime? @map("delivered_at")
+  withdrawnAt DateTime? @map("withdrawn_at")
+  @@id([conversationId, inboxId])
+  @@index([sourceId, mailbox, providerThreadId, address], map: "recruiting_candidate_correspondence_thread_idx")
+  @@map("recruiting_candidate_conversation_messages")
 }
 
 /// Background projection coverage, independent of the person's first-enable read baseline.

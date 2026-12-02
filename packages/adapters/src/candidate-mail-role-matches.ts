@@ -1,4 +1,4 @@
-import type { Actor, RecruitingCorrespondence } from "@rakazo/contracts";
+import { inboxThreadKey, type Actor, type RecruitingCorrespondence } from "@rakazo/contracts";
 import {
   otherCampaignsThatEmailed,
   recruitingGlobalGroupId,
@@ -220,6 +220,24 @@ export async function matchingCandidateMailRoles(
 ): Promise<Role[]> {
   const sender = address(mail.sender ?? "");
   if (!sender || !mail.providerMessageId || !mail.eaccount) return [];
+  // A verified person and mailbox thread have a durable address. Older, forwarded and
+  // multiply owned sources still use their original evidence and the recruiter's role choice.
+  if (mail.providerThreadId && !mail.originalProviderMessageId) {
+    const known=await db.recruitingCandidateConversationMessage.findMany({
+      where:{sourceId:mail.sourceId,mailbox:mail.eaccount.trim().toLowerCase(),address:sender,
+        providerThreadId:mail.providerThreadId,withdrawnAt:null,conversation:{role:openRecruitingRoles(actor)}},
+      distinct:["conversationId"],take:2,select:{conversation:{select:{role:{select:roleFields}}}},
+    });
+    if(known.length===1) {
+      const role=known[0]!.conversation.role;
+      const threadKey=inboxThreadKey({sourceId:mail.sourceId,organizationId:null,mailbox:mail.eaccount,threadId:mail.providerThreadId});
+      const otherOwner=await db.recruitingInboxMessage.findFirst({
+        where:{userId:actor.userId,spaceId:actor.spaceId,sourceId:mail.sourceId,sourceKind:"observed",threadKey,
+          OR:[{roleId:null},{roleId:{not:role.id}}]},select:{id:true},
+      });
+      if(!otherOwner)return [role];
+    }
+  }
   return (await matchMailbox(db, actor, [mail], sender))[0]!;
 }
 

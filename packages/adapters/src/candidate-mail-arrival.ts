@@ -1,3 +1,4 @@
+import { bindCandidateOriginal } from "@rakazo/db";
 import {
   type Actor,
   type RecruitingCorrespondence,
@@ -198,6 +199,9 @@ export async function admitCandidateArrival(
     const earlierChoices = unique
       ? []
       : await previousCandidateMailChoices(tx, { ...owner, threadId: targetThreadId }, saved.id);
+    const candidateCorrespondence = unique
+      ? await bindCandidateOriginal(tx, owner, unique.id, saved.id, mail)
+      : undefined;
     const wake = await submitConversationWakeOnce(
       tx,
       { ...owner, threadId: targetThreadId, botId: bot.id },
@@ -208,6 +212,7 @@ export async function admitCandidateArrival(
           internal: true,
           wakeKey: "inbound-mail:" + saved.id,
           checkinReplyIds: [mail.providerMessageId!],
+          ...(candidateCorrespondence ? {candidateCorrespondence} : {}),
           ...(unique
             ? {}
             : {

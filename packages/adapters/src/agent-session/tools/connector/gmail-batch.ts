@@ -1,3 +1,5 @@
+import { recordSentCandidateConversations, wakeSessions } from "@rakazo/db";
+import {getLogger} from "@rakazo/logging";
 import type { JsonValue } from "@earendil-works/pi-agent-core";
 import type { ConnectorTool } from "@rakazo/adapter-kit";
 import { Prisma } from "@rakazo/db";
@@ -276,7 +278,18 @@ export function gmailBatchDefinition(
           `Nothing was sent: ${people.map((person) => `${person.to}: ${person.reason}`).join(" ")}`,
         );
       }
-      await deps.effects.complete(effectId, unknown ? "unknown" : "succeeded", result);
+      const status = unknown ? "unknown" : "succeeded";
+      await deps.effects.complete(effectId,status,result);
+      if (sent && (batch.candidateBindings || batch.emails.some(email=>email.replyThreadId))) {
+        // The provider receipt remains authoritative. The role check-in recovers outstanding
+        // originals if this worker stops after recording the send and before waking the role.
+        try {
+          const ids=await deps.prisma.$transaction(tx=>recordSentCandidateConversations(tx,call.scope,{effectId}));
+          await wakeSessions({jobs:deps.jobs},ids);
+        } catch(error) {
+          getLogger().warn("candidate.correspondence.pending",{effectId,error:error instanceof Error?error.name:"Unknown error"});
+        }
+      }
       return { status: unknown ? "unknown" : "sent", result };
     },
   };

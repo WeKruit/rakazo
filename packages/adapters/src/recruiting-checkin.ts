@@ -12,6 +12,10 @@ import { recruitingBotKey } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   projectRecruitingInboxMessages,
+  projectRecruitingInboxInTransaction,
+  recordCampaignCandidateConversations,
+  recordSentCandidateConversations,
+  wakeSessions,
   recruitingGlobalGroupId,
   recruitingRoleContactScope,
   submitConversationWakeOnce,
@@ -266,6 +270,7 @@ async function mailboxRepliesSince(
   actor: Actor,
   target: RecruitingThreadTarget,
   roleId: string,
+  session: {threadId:string;botId:string},
   since: string,
   signal: AbortSignal,
 ): Promise<{ replies: CheckinReply[]; complete: boolean }> {
@@ -285,11 +290,15 @@ async function mailboxRepliesSince(
     if (read.roleId !== roleId) throw new Error("The mailbox read belongs to another role.");
     const history = read.emails.filter((email) => !observedInbound(email));
     if (history.length) {
-      await projectRecruitingInboxMessages(deps.prisma, actor, {
-        roleId,
-        emails: history,
-        observedAt: new Date(read.checkedAt ?? Date.now()),
-      });
+      const input={roleId,emails:history,observedAt:new Date(read.checkedAt ?? Date.now())};
+      if(history.some(mail=>mail.direction==="sent" && mail.campaignId && !mail.imported && !mail.crm)) {
+        const ids=await deps.prisma.$transaction(async tx=>{
+          await tx.$queryRaw`SELECT id FROM threads WHERE id=${session.threadId} FOR UPDATE`;
+          await projectRecruitingInboxInTransaction(tx,actor,input);
+          return recordCampaignCandidateConversations(tx,actor,roleId,session.threadId,session.botId,history);
+        });
+        await wakeSessions({jobs:deps.jobs},ids);
+      }else await projectRecruitingInboxMessages(deps.prisma,actor,input);
     }
     complete &&= read.status !== "not_checked";
     const inWindow = read.emails.filter(
@@ -375,7 +384,7 @@ export async function startRecruitingCheckin(
       userId: true,
       botId: true,
       groupId: true,
-      activeRecruitingRole: { select: { id: true, userId: true, archivedAt: true } },
+      activeRecruitingRole: { select: { id: true, userId: true, archivedAt: true,campaigns:{take:1,select:{id:true}} } },
     },
   });
   if (!thread) return skipped("no conversation");
@@ -413,6 +422,10 @@ export async function startRecruitingCheckin(
     email: "",
     isDeploymentOwner: false,
   };
+  if (role && gmail.length) {
+    const ids=await deps.prisma.$transaction(tx=>recordSentCandidateConversations(tx,actor,{roleId:role.id}));
+    if(ids.length) await deps.events.wakeSessions(ids);
+  }
   const target = role
     ? (await recruitingRoleContactScope(deps.prisma, actor, role.id)).target
     : undefined;
@@ -470,7 +483,8 @@ export async function startRecruitingCheckin(
         return readRecruitingRoleRepliesSince(connector, target, context(), since);
       },
     });
-  } else if (role) {
+  }
+  if (role && (!target || role.campaigns.length)) {
     const conversation: RecruitingThreadTarget = thread.groupId
       ? { kind: "group", groupId: thread.groupId, threadId: thread.id, memberBotIds: members.ids }
       : { kind: "bot", botId: bots.speaker, threadId: thread.id };
@@ -483,11 +497,12 @@ export async function startRecruitingCheckin(
           actor,
           conversation,
           role.id,
+          {threadId:thread.id,botId:members.speaker},
           since,
           context().signal,
         ),
     });
-  } else {
+  } else if (!role) {
     for (const campaign of direct)
       sources.push({
         kind: "mailbox",

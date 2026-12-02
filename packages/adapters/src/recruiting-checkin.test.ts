@@ -153,7 +153,7 @@ function fixture(options: {
         groupId: "group",
         activeRecruitingRole: options.direct
           ? null
-          : { id: "role", userId: "user", archivedAt: null },
+          : { id: "role", userId: "user", archivedAt: null,campaigns:[] },
       })),
     },
     externalEffect: {

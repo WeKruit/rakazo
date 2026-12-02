@@ -1,3 +1,5 @@
+import { candidateAgentType, recordCandidateNativeReceipt, type CandidateConversationNotice } from "@rakazo/db";
+import {candidateCorrespondenceAgent, candidateCorrespondenceHooks} from "./claude-candidate-correspondence.js";
 import { AsyncResource } from "node:async_hooks";
 import { spawn } from "node:child_process";
 import { randomUUID, type UUID } from "node:crypto";
@@ -105,6 +107,7 @@ type Source = {
 };
 type Input = SessionInputRow & {
   payload: {
+    candidateCorrespondence?: CandidateConversationNotice;
     runId?: string;
     text?: string;
     originalRequestId?: string;
@@ -537,6 +540,7 @@ async function runClaudeQuery(
       hasTranscript || savedNativeSession ? await currentClaudeCard(db, key, savedCard) : savedCard;
     if (deferred && deferred !== savedCard) await setValue("deferred", deferred);
     const roleAgent = endpoint.recruiting && endpoint.title !== "kruit";
+    const correspondence = roleAgent ? candidateCorrespondenceHooks(db,key,endpoint.nativeSessionId,lease.fence) : undefined;
     const activeMailInput = () =>
       roleAgent ? (run?.mailInputId ?? roleMailInputId(run?.input)) : undefined;
     const checkMailDisposition = async (
@@ -610,6 +614,7 @@ async function runClaudeQuery(
       if (awaitingBackground) return {};
       const pendingHandoff = run?.handoffs?.beforeStop();
       const reasons: string[] = pendingHandoff ? [pendingHandoff] : [];
+      if (correspondence && !event.stop_hook_active) reasons.push(...await correspondence.beforeStop());
       const mailInputId = activeMailInput();
       if (mailInputId && !event.stop_hook_active) {
         const { error } = await checkMailDisposition(mailInputId);
@@ -1261,6 +1266,10 @@ async function runClaudeQuery(
               },
             ]
           : [];
+      if (correspondence && i.payload.candidateCorrespondence) {
+        const instruction = await correspondence.instruction(i.payload.candidateCorrespondence);
+        if (instruction) context.push({type:"text",text:instruction});
+      }
       submitted.set(i.id, i);
       queue.push(claudeUserInput(i, endpoint.nativeSessionId, context));
       seenWhenConsumed.set(i.id, caught.seenThrough);
@@ -1337,7 +1346,7 @@ async function runClaudeQuery(
       resumeInput ? deferred?.cursor : undefined,
       endpoint.title === "kruit"
         ? (tx, entry) => recordSupervisorInput(tx, key.sessionId, entry, endpoint.verifiedPeer)
-        : undefined,
+        : roleAgent ? (tx,entry) => recordCandidateNativeReceipt(tx,key,endpoint.nativeSessionId,entry) : undefined,
     );
     let pid: number | undefined;
     client = query({
@@ -1363,7 +1372,10 @@ async function runClaudeQuery(
           ...(endpoint.recruiting ? ["Agent"] : []),
           ...(peer.recruiting ? ["ListAgents", "SendMessage"] : []),
         ],
-        agents: roleAgent ? claudeRecruitingSpecialists(config) : endpoint.recruiting ? claudeStandaloneOutreach() : undefined,
+        agents: roleAgent ? {
+          ...claudeRecruitingSpecialists(config),
+          [candidateAgentType]: candidateCorrespondenceAgent,
+        } : endpoint.recruiting ? claudeStandaloneOutreach() : undefined,
         allowedTools: [
           "Skill",
           "ToolSearch",
@@ -1447,6 +1459,7 @@ async function runClaudeQuery(
           return child;
         },
         hooks: {
+          ...(correspondence ? {SubagentStart:[{matcher:candidateAgentType,hooks:[correspondence.start]}]} : {}),
           ...(endpoint.recruiting && !roleAgent ? {
             SubagentStop: [{
               matcher: "outreach",
@@ -1489,6 +1502,10 @@ async function runClaudeQuery(
                 async (...args) => {
                   const [event] = args;
                   if (event.hook_event_name !== "PreToolUse") return {};
+                  if (correspondence && event.tool_name!=="SendMessage") {
+                    const result=await correspondence.beforeTool(event);
+                    if(result) return result;
+                  }
                   // The SDK evaluates matching hooks concurrently. Check the queued human
                   // message before a recruiting tool can publish a card or prepare an effect.
                   if (
@@ -1584,6 +1601,10 @@ async function runClaudeQuery(
               hooks: [
                 async (event) => {
                   if (event.hook_event_name !== "PreToolUse") return {};
+                  if (correspondence) {
+                    const result=await correspondence.beforeTool(event);
+                    if(result) return result;
+                  }
                   if (event.agent_id || event.session_id !== endpoint.nativeSessionId)
                     return {
                       hookSpecificOutput: {
@@ -1882,6 +1903,15 @@ async function runClaudeQuery(
           mailInputId && !held && !error && !awaitingBackground && !waitingForHumanEcho;
         const mailProgress = mailSettled ? await checkMailDisposition(mailInputId) : undefined;
         error ??= mailProgress?.error;
+        if (correspondence && !error && !held && !awaitingBackground && !waitingForHumanEcho) {
+          const candidateInputs=[run.input,...consumed.map(uuid=>submitted.get(uuid))];
+          for (const input of candidateInputs) {
+            if(input?.payload.candidateCorrespondence && await correspondence.instruction(input.payload.candidateCorrespondence)) {
+              error=new Error("The candidate’s original has no delivery receipt from their private correspondence conversation.");
+              break;
+            }
+          }
+        }
         if (incoming.length && !held && !error && m.subtype === "success" && m.result.trim()) {
           // Bind the true final SDK answer before exposing it. A worker that dies after
           // publication can acknowledge this exact message without asking the model again.

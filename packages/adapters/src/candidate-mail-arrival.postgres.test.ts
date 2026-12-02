@@ -2597,6 +2597,19 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
     expect(await roleMayReadCandidateMail(prisma, actor, platform, privateInOldThread)).toBe(true);
     expect(await receivedBy(analytics)).toContain(later.providerMessageId);
     expect(await receivedBy(platform)).not.toContain(later.providerMessageId);
+    const candidateHistory=async(roleId:string)=>{
+      const conversation=await prisma.recruitingCandidateConversation.findUniqueOrThrow({
+        where:{roleId_candidateKey:{roleId,candidateKey:"email:"+person}},include:{messages:{include:{original:true}}},
+      });
+      return {conversation, pending:conversation.messages.filter(m=>!m.withdrawnAt).map(m=>
+        (m.original.email as {providerMessageId:string}).providerMessageId)};
+    };
+    const newHistory=await candidateHistory(analytics),oldHistory=await candidateHistory(platform);
+    expect(newHistory.conversation.id).not.toBe(oldHistory.conversation.id);
+    expect(newHistory.pending).toEqual(expect.arrayContaining([first.mail.providerMessageId,later.providerMessageId]));
+    expect(newHistory.pending).not.toContain(privateInOldThread.providerMessageId);
+    expect(oldHistory.pending).not.toContain(first.mail.providerMessageId);
+    expect(oldHistory.pending).not.toContain(later.providerMessageId);
     const wakesFor = (providerId: string) =>
       prisma.sessionInput.findMany({
         where: {
