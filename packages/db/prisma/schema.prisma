@@ -1828,6 +1828,7 @@ model RecruitingCandidate {
 
   @@id([roleId, candidateKey])
   @@index([roleId, creditedRequestId])
+  @@index([shortlistMessageId])
   @@map("recruiting_candidates")
 }
 
@@ -1850,6 +1851,7 @@ model RecruitingCandidatePage {
   occurrences RecruitingCandidateOccurrence[]
 
   @@index([roleId, observedAt, effectId])
+  @@index([artifactId])
   @@map("recruiting_candidate_pages")
 }
 

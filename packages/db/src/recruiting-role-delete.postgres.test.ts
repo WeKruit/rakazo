@@ -32,6 +32,21 @@ suite("deleting a conversation that holds a role", () => {
     return { userId: k("u"), groupId: k("g") };
   }
 
+  it("can look up each deleted message and file's dependent rows by foreign key", async () => {
+    const present = await prisma.$queryRaw<{ dependent: string; column: string }[]>`
+      SELECT child.relname AS dependent, attr.attname AS column
+      FROM pg_index idx JOIN pg_class child ON child.oid=idx.indrelid
+      JOIN pg_attribute attr ON attr.attrelid=child.oid AND attr.attnum=idx.indkey[0]
+      WHERE child.relnamespace='public'::regnamespace AND idx.indisvalid AND idx.indisready
+        AND (child.relname, attr.attname) IN (
+          ('recruiting_candidates','shortlistMessageId'), ('recruiting_candidate_pages','artifactId'))
+      ORDER BY child.relname`;
+    expect(present).toEqual([
+      { dependent: "recruiting_candidate_pages", column: "artifactId" },
+      { dependent: "recruiting_candidates", column: "shortlistMessageId" },
+    ]);
+  });
+
   it("could not delete the conversation while the role's saved pages remained", async () => {
     const { groupId, userId } = await seed();
     await expect(prisma.chatGroup.delete({ where: { id: groupId } })).rejects.toMatchObject({
