@@ -421,19 +421,6 @@ if (import.meta.main) {
             { status: 402 },
           );
       }
-      const fixedPriceCap = process.env.RAKAZO_LAUNCH_EXA_FIXED_MAX_USD;
-      if (fixedPriceCap !== undefined) {
-        const fee = { minimal: 0.012, low: 0.025, medium: 0.1, high: 0.5, xhigh: 1 }[body?.effort];
-        const cap = Number(fixedPriceCap);
-        if (!Number.isFinite(cap) || cap <= 0 || fee === undefined || fee > cap) {
-          search.denied++;
-          console.log("launch-search-receipt", JSON.stringify(search));
-          return Response.json(
-            { message: "The authorized fixed-price Exa limit was reached" },
-            { status: 402 },
-          );
-        }
-      }
       if (
         search.created >= searchRunLimit ||
         !reserveAcceptanceSearchTargets(
