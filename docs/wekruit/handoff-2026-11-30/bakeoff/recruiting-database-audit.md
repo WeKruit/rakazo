@@ -130,6 +130,22 @@
 
 ## Kruit 主聊的故障归属
 
+### 可复用的原件读取、展示与审批流程
+
+`79025e99b` 的多人邮件专项得 2/3。先前的 3/3 和本轮用的都是隔离邮箱，两个结果均保留。十封首邀和三封跟进全部送达正确收件人，本轮丢分发生在招聘者重新打开指定来信时。按原始回执可以拆成三个动作。
+
+| 动作 | 最早可证实的差异 | 谁负责 |
+|---|---|---|
+| 选择招聘者所指的信 | 第 221 个 SDK 事件打开招聘者发出的首邀。纠正后，第 260 个事件读到 Kira 的来信，发件人和正文均正确。 | agent 依据意图确定候选人及来往方向，邮件工具返回该账号下的消息标识、发件人、时间、主题及正文。 |
+| 让招聘者看见那一封 | 产品先后生成两个不同的原信链接，界面给了同一名称。测试浏览器第二次依名称默认点第一条，再次展示旧首邀。 | 界面让用户能区分发件人和具体信件，测试点击用户可识别的唯一入口，用展开的信件及正文验收。工具已取到正文时只能证实读取成功。 |
+| 审批前逐封展示 | Kruit 三次把十份完整草稿交给邮箱连接工具。连接说明超过 240 字符，校验在发卡前拒绝整批。 | 产品工具的输入约束。招聘者要批准的正文、实际收件人与回复原信应完整保留。 |
+
+岗位报告同版为 2/3。首次简表这次交付了实际原岗位卡，之后岗位另行回传。模型同时收到请求账本和供应商本次调用上限。两者都为 $100 时，口头答复将预留与上限混为一谈；后续又否认上一轮数字来自岗位原文。两处所需信息均已进入上下文，偏差发生在生成答复时。
+
+Gmail 用邮箱和消息 ID 读取单封原件，线程提供上下文；googleworkspace/cli 项目的回复 skill 接受原消息 ID 和正文，helper 填入回复引用，并支持先建草稿。Kruit 可沿用已有 Gmail 工具、招聘者批准记录和逐人回执。招聘者的本次授权、候选人的私人条件和人岗归属由招聘产品负责。[Gmail 单封邮件](https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages/get) · [Gmail 线程](https://developers.google.com/workspace/gmail/api/guides/threads) · [社区维护的 Gmail 回复 skill](https://github.com/googleworkspace/cli/blob/main/skills/gws-gmail-reply/SKILL.md)
+
+Claude 用工具调用 ID 关联原请求与结果。工作流可以把读取到的原件直接交给界面，也可以按招聘者批准的同一份草稿执行。资格判断、共同问题和私人谈判的理解仍由 agent 完成。Playwright 对单目标点击默认要求匹配唯一元素，明确指出强选第一项可能误点。本项目的验收须核对原件身份与用户实际看到的内容。[Claude 工具调用协议](https://platform.claude.com/docs/en/agents-and-tools/tool-use/handle-tool-calls) · [Anthropic 工作流与 agent](https://www.anthropic.com/research/building-effective-agents) · [Playwright 严格定位](https://playwright.dev/docs/locators#strictness)
+
 ### 12 月 2 日按原工具记录核对的三处偏差
 
 以下三项来自 `44e99a2c6` 的独立招聘者、候选人和评审。在岗位对话与主聊分别定位首次偏差。
