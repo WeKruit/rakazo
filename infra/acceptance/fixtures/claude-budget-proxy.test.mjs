@@ -278,6 +278,10 @@ test("a shared-stage model lease requires its enrollment credential before conta
   try {
     const res = await fetch(gateway.endpoint + "/v1/messages", { method: "POST", body: "{}" });
     assert.equal(res.status, 401);
+    const health = gateway.endpoint + "/lease-health";
+    assert.equal((await fetch(health)).status, 401);
+    assert.equal((await fetch(health, {headers: {"x-api-key":"test-account-token"}})).status, 204);
+    assert.equal((await fetch(health, {headers: {"x-api-key":"foreign-token"}})).status, 401);
     assert.equal(gateway.ledger.requested, 0);
     assert.equal(gateway.ledger.estimatedUsd, 0);
   } finally { gateway.close(); }

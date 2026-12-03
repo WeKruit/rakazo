@@ -82,6 +82,14 @@ if (action === "start") {
 } else if (action === "stop") {
   await writeFile(join(dir, "stop"), "", { mode: 0o600 });
   console.log("MODEL_GATEWAY_CLOSING");
+} else if (action === "verify") {
+  const route = await read(routeFile);
+  assert.ok(Number.isInteger(route.port) && route.port >= 1024 && route.port <= 65535);
+  const response = await fetch(`http://127.0.0.1:${route.port}/lease-health`, {
+    headers: { "x-api-key": route.token }, redirect: "error", signal: AbortSignal.timeout(5000),
+  });
+  assert.equal(response.status, 204, "The enrolled model gateway is unavailable");
+  console.log("MODEL_GATEWAY_HEALTHY");
 } else if (action === "status") {
   const final = await read(join(dir, "final.json")).catch((error) => {
     if (error.code !== "ENOENT") throw error;

@@ -504,12 +504,17 @@ function render(chats, review = false) {
 
 // --- One journey --------------------------------------------------------------------------------
 /** Polling and settling only observe the replies. The original customer clock keeps running. */
-async function replyAfter(journey, rpc, since, action, quick = false) {
+async function replyAfter(journey, rpc, since, action, quick = false, verifyModel) {
   const until = Date.now() + 3 * 60_000;
+  let nextVerification = Date.now() + 15_000;
   let times = await actionReplyTimes(rpc, since, action);
   while (times.firstSeconds === null && Date.now() < until) {
     await changeOrTimeout(rpc, 15_000);
     times = await actionReplyTimes(rpc, since, action);
+    if (verifyModel && times.firstSeconds === null && Date.now() >= nextVerification) {
+      verifyModel();
+      nextVerification = Date.now() + 60_000;
+    }
   }
   if (quick) return { ...times, doneSeconds: null };
   await settle(rpc, { quietMs: 5_000, limitMs: journey.waitMs ?? 6 * 60_000 });
@@ -779,6 +784,7 @@ async function play(journey, label, owner, mailbox, out) {
   if (journey.checkInterestReply) await outreachMail();
   const user = client();
   let credentials = mailbox;
+  let verifyModel;
   if (SHARED[journey.account]) credentials = SHARED[journey.account];
   if (journey.candidateGmail && !credentials.fresh) throw new Error("Candidate Gmail acceptance requires a fresh isolated account");
   if (journey.account) {
@@ -812,7 +818,13 @@ async function play(journey, label, owner, mailbox, out) {
     const password = `Sim-${crypto.randomUUID()}`;
     if (RELEASE_CANARY) releaseModelAccount("begin", email);
     const account = await owner.rpc("deployment/createAccount", { email, name: ACCOUNT_NAME, password });
-    if (RELEASE_CANARY) releaseModelAccount("enroll", email, account.userId);
+    if (RELEASE_CANARY) {
+      releaseModelAccount("enroll", email, account.userId);
+      if (process.env.RAKAZO_STAGE_MODEL_ENROLL_COMMAND) verifyModel = () => {
+        try { releaseModelAccount("verify", email); }
+        catch { throw new InfraError("Could not verify the active model budget gateway for this release account."); }
+      };
+    }
     await user.auth(email, password);
     if (RELEASE_CANARY) await restrictReleaseIntegrations(user.rpc, account, email);
     credentials = [email, password];
@@ -1407,7 +1419,7 @@ async function play(journey, label, owner, mailbox, out) {
         const quick =
           (journey.interrupt && move.action === "say" && !turns.some((item) => item.move.action === "say")) ||
           (journey.interruptSearch && !turns.some((item) => item.stop?.acknowledged));
-        const { firstSeconds, firstTextSeconds, doneSeconds } = await replyAfter(journey, rpc, at, action, quick);
+        const { firstSeconds, firstTextSeconds, doneSeconds } = await replyAfter(journey, rpc, at, action, quick, verifyModel);
         turn.firstReplySeconds = firstSeconds;
         if (action.length === 1 && Number.isFinite(action[0].requestedAt) && Number.isFinite(firstSeconds)) {
           turn.requestToUsableReplySeconds = Math.max(0, (at + firstSeconds * 1000 - action[0].requestedAt) / 1000);

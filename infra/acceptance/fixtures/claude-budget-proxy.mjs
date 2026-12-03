@@ -215,6 +215,10 @@ export async function startTestModelBudget(
         return;
       }
       const path = new URL(req.url, "http://localhost").pathname;
+      if (clientToken && req.method === "GET" && path === "/lease-health") {
+        res.writeHead(204).end();
+        return;
+      }
       if (req.method !== "POST" || !["/v1/messages", "/v1/messages/count_tokens"].includes(path)) {
         res.writeHead(404).end();
         return;
