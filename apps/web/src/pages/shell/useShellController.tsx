@@ -810,13 +810,14 @@ export function useShellController(visit: string | null) {
       ? (snapshotRef.current?.messages ?? [])
       : [],
   );
-  // A waiting question or confirmation reopens a collapsed role chat once per new card.
+  // A pending card can open the side-by-side chat. On narrow screens this would cover the requested workspace.
   const pendingAskKey = currentAnswerableAskIds.join(",");
   // Same cards keep the same list, so the transcript does not re-render for unrelated changes.
   const answerableAskIds = useMemo(() => currentAnswerableAskIds, [pendingAskKey]);
+  const sideBySideChat = viewportWidth > 940;
   useEffect(() => {
-    if (pendingAskKey && roleChatWorkspace) setRoleChatOpen(true);
-  }, [pendingAskKey, roleChatWorkspace]);
+    if (pendingAskKey && roleChatWorkspace && sideBySideChat) setRoleChatOpen(true);
+  }, [pendingAskKey, roleChatWorkspace, sideBySideChat]);
   const currentWorkingRuns = currentRuns.filter((run) =>
     ["running", "queued", "leased"].includes(run.status),
   );

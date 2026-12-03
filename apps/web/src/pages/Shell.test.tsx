@@ -2889,6 +2889,29 @@ it("opens a saved candidate subset from the conversation message on reload", asy
   expect(allResults?.getAttribute("href")).toBe("/app/g/group-1?view=results");
 });
 
+it("opens the requested mobile role inbox with its pending approval available in chat", async () => {
+  const previousWidth = window.innerWidth;
+  Object.defineProperty(window, "innerWidth", { configurable: true, value: 390 });
+  try {
+    setToolActivityPreference("off");
+    const view = await renderFeedbackShell("group", undefined, {
+      isDeploymentOwner: false, openFeedback: false, initialPath: "/app/g/group-1?view=inbox",
+    });
+    const chat = container!.querySelector<HTMLElement>('section[aria-label="Role conversation"]')!;
+    expect(container!.querySelector('[data-message-id="pending-main"]')).not.toBeNull();
+    expect(chat.hidden).toBe(true);
+    expect(container!.querySelector("main")?.classList.contains("hire-role-chat-open")).toBe(false);
+    await view.openRoleChat();
+    expect(chat.hidden).toBe(false);
+    expect(chat.querySelector('[data-message-id="pending-main"]')).not.toBeNull();
+    await view.click("Collapse role chat");
+    expect(chat.hidden).toBe(true);
+    expect(shellApi.answer).not.toHaveBeenCalled();
+  } finally {
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: previousWidth });
+  }
+});
+
 it("replaces role chat with candidate detail and restores the same draft on return", async () => {
   setToolActivityPreference("off");
   const view = await renderFeedbackShell("group", undefined, {
