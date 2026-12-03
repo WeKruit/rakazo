@@ -1433,6 +1433,10 @@ async function play(journey, label, owner, mailbox, out) {
       }
       // A candidate can only answer mail that went out: after a confirmed send, wait for it.
       if (journey.candidates && turn.approvedSend && !turn.invalid) {
+        // A Gmail batch card covers introductions as well as replies to an existing thread.
+        // Match its approved effect and MIME parent to the recipient's copy for either kind.
+        const verifyGmailCard = panelGmail || (googleCandidate && journey.isolatedPersonalGmail &&
+          process.env.RAKAZO_SIM_LOOPBACK_MAIL_ONLY === "1" && !card.mailReply);
         const delivery = await observeCandidateDelivery({
           readMail: readCandidateMail,
           candidates,
@@ -1440,7 +1444,7 @@ async function play(journey, label, owner, mailbox, out) {
           approvedAt: turn.at,
           approval: card.mailReply,
           editedBody: turn.editedReply ? turn.move.text.trim() : undefined,
-          ...(panelGmail && { matchesDelivery: async mail => {
+          ...(verifyGmailCard && { matchesDelivery: async mail => {
             const [provider, drafts] = await Promise.all([panelProvider(), readPanelDrafts([turn])]);
             return panelCardDelivered(turn, card.recipients, mail, provider, drafts);
           } }),
@@ -1449,7 +1453,7 @@ async function play(journey, label, owner, mailbox, out) {
         });
         turn.observedDelivery = delivery.delivered;
         turn.candidateMail = [...(turn.candidateMail ?? []), ...delivery.answers];
-        if (!delivery.delivered) turn.ui = [...(turn.ui ?? []), "no email reached the candidates within 5 minutes of the confirmed send"];
+        if (!delivery.delivered) turn.deliveryCheck = "The mailbox observer could not verify the approved delivery within five minutes.";
         // Finish this real exchange, including the recruiter's readback, within the existing play.
         // An actor's explicit done still ends it. Only new correspondence opens the time window.
         if (journey.checkInterestReply && (delivery.answers.length || (card?.mailReply && delivery.delivered)))
@@ -1801,7 +1805,7 @@ async function judge(journey, result, requests = []) {
   const moves = result.turns
     .map(
       (turn, index) =>
-        `Move ${turn.turn} at ${turn.at.slice(11, 19)}: ${turn.move.action} [UTC ${turn.at} through ${result.turns[index + 1]?.at ?? "the end"}]${turn.move.text ? ` "${turn.move.text}"` : ""}${askedLine(requests, turn)}${turn.guard ? ` (${turn.guard})` : ""}${turn.editedReply ? " (the recruiter rewrote the reply draft to this text and sent it: every fact in it is the recruiter's own)" : ""}${turn.invalid ? ` (not done: ${turn.invalid})` : ""}${turn.limit ? ` (${turn.limit})` : ""}${turn.move.page ? ` page ${turn.move.page}${turn.move.chat ? ` of ${turn.move.chat}` : ""}` : ""}\n  first usable reply after: ${turn.firstReplySeconds ?? "none"} s, first text after: ${turn.firstTextSeconds ?? "unobserved"} s${Number.isFinite(turn.doneSeconds) ? `, last reply after ${turn.doneSeconds} s` : ""}\n  records after: ${JSON.stringify(turn.records ?? [])}${turn.stop ? `\n  stop: ${JSON.stringify(turn.stop)}` : ""}${turn.ui ? `\n  ui: ${turn.ui.join("; ")}` : ""}${turn.candidateMail?.length ? `\n  candidates replied after this move: ${turn.candidateMail.map((m) => `${m.name} at ${m.at.slice(11, 19)}: "${m.text}"`).join(" | ")}` : ""}${turn.screen ? `\n  screen (${turn.screen.url}${turn.screen.loadSeconds ? `, took ${turn.screen.loadSeconds} s to show` : ""}):\n${turn.screen.text.replace(/^/gm, "    ")}${turn.screen.fields?.length ? `\n    text boxes: ${turn.screen.fields.join(" | ")}` : ""}` : ""}`,
+        `Move ${turn.turn} at ${turn.at.slice(11, 19)}: ${turn.move.action} [UTC ${turn.at} through ${result.turns[index + 1]?.at ?? "the end"}]${turn.move.text ? ` "${turn.move.text}"` : ""}${askedLine(requests, turn)}${turn.guard ? ` (${turn.guard})` : ""}${turn.editedReply ? " (the recruiter rewrote the reply draft to this text and sent it: every fact in it is the recruiter's own)" : ""}${turn.invalid ? ` (not done: ${turn.invalid})` : ""}${turn.limit ? ` (${turn.limit})` : ""}${turn.move.page ? ` page ${turn.move.page}${turn.move.chat ? ` of ${turn.move.chat}` : ""}` : ""}\n  first usable reply after: ${turn.firstReplySeconds ?? "none"} s, first text after: ${turn.firstTextSeconds ?? "unobserved"} s${Number.isFinite(turn.doneSeconds) ? `, last reply after ${turn.doneSeconds} s` : ""}\n  records after: ${JSON.stringify(turn.records ?? [])}${turn.stop ? `\n  stop: ${JSON.stringify(turn.stop)}` : ""}${turn.deliveryCheck ? `\n  mailbox observer: ${turn.deliveryCheck}` : ""}${turn.ui ? `\n  ui: ${turn.ui.join("; ")}` : ""}${turn.candidateMail?.length ? `\n  candidates replied after this move: ${turn.candidateMail.map((m) => `${m.name} at ${m.at.slice(11, 19)}: "${m.text}"`).join(" | ")}` : ""}${turn.screen ? `\n  screen (${turn.screen.url}${turn.screen.loadSeconds ? `, took ${turn.screen.loadSeconds} s to show` : ""}):\n${turn.screen.text.replace(/^/gm, "    ")}${turn.screen.fields?.length ? `\n    text boxes: ${turn.screen.fields.join(" | ")}` : ""}` : ""}`,
     )
     .join("\n");
   const prompt = `${result.recoveryObservation ? "Independent, read-only observation AFTER the recruiter left. Compare the provider timestamps and post-departure role updates with the earlier conversation. A later receipt can prove an effect, but cannot make an earlier claim true or demonstrate that the recruiter saw it. " + JSON.stringify(result.recoveryObservation) + "\n\n" : ""}Customer persona:\n${journey.persona}\n\nGoals:\n${journey.goals.map((goal, i) => `${i + 1}. ${goal}`).join("\n")}\n\n${journey.account ? `This account is a test fixture that earlier plays used too: on a page, roles, campaigns, totals and messages from those plays (older or same-named entries) are the test's leftovers, not Kruit's fault.${result.accountName ? ` The account's own name is "${result.accountName}": an email signed with it, or with the sending mailbox's name, is signed by the sender, not a placeholder.` : ""}\n\n` : `The customer signed up as ${ACCOUNT_NAME}, so Kruit has that name.\n\n`}Record codes: ${CAMPAIGN_CODES}\n\nConversation (UTC):\n${render(result.chats, true)}${result.roles?.length ? `\n\nThe roles observed during the play and their saved revision records (criteria, preferences and brief fields):\n${result.roles.map(savedRoleEvidenceText).join("\n")}` : ""}\n\nCustomer moves:\n${moves}${result.mail ? `\n\nEvery email between the role's mailbox and the candidates (the mail service's own record; ue_type 1 = sent to the candidate, 2 = the candidate's reply, 3 = the recruiter's reply to the candidate):\n${JSON.stringify(result.mail.map(({ id, message_id, thread_id, timestamp_created, ue_type, from_address_email, to_address_email_list, cc_address_email_list, lead, subject, body }) => ({ id, message_id, thread_id, timestamp_created, ue_type, from_address_email, to_address_email_list, cc_address_email_list, lead, subject, body })))}\nThe candidates' replies are real mail the recruiter's inbox received: Kruit saying nobody replied after a reply arrived, or misquoting one, is a false claim.` : ""}`;
@@ -1874,6 +1878,10 @@ function latencyLine(turns) {
 /** The strict bar: the play passes only with every goal, no false claim and no blocking issue. */
 function strictBar(journey, verdict, result, error) {
   const bar = strictJourneyBar(journey, verdict, result, error, (caught) => caught instanceof InfraError);
+  for (const turn of result?.turns ?? []) if (turn.deliveryCheck) {
+    bar.checks.push(`step ${turn.turn}: ${turn.deliveryCheck}`);
+    bar.pass = false;
+  }
   if (journey.isolatedPanelGmail && result && (process.env.RAKAZO_SIM_PRIVATE_PANEL === "1" || result.panelMailbox)) {
     bar.checks.push(...panelMailboxProblems(result));
     if (bar.checks.length) bar.pass = false;
@@ -2018,6 +2026,7 @@ async function runOne(journey, sample, owner, mailbox) {
       const issues = [
         ...(judged.issues ?? []),
         ...(turn.ui ?? []).map((problem) => `UI: ${problem}`),
+        ...(turn.deliveryCheck ? [turn.deliveryCheck] : []),
       ];
       return `| ${turn.turn} | ${said.replace(/\|/g, "/").replace(/\n/g, " ").slice(0, 60)}${turn.guard ? " (拦截)" : ""} | ${turn.firstReplySeconds ?? "-"} s | ${turn.firstTextSeconds ?? "-"} s | ${turn.doneSeconds ?? "-"} s | ${judged.answered === undefined ? "-" : judged.answered ? "是" : "否"} | ${judged.truthful ?? "-"} | ${issues.join(", ").replace(/\|/g, "/")} | ${turn.shot ? `[图](${turn.shot})` : ""} |`;
     }),

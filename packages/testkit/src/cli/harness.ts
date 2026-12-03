@@ -423,7 +423,7 @@ async function main() {
         if (serveMode && request.method === "GET" && path === "/__e2e/google-mail") {
           return Response.json(google!.mailReceipts(), { headers: { "cache-control": "no-store" } });
         }
-        if (candidateInbox && loopbackMail && process.env.RAKAZO_SIM_PRIVATE_PANEL === "1" &&
+        if (candidateInbox && loopbackMail &&
             request.method === "POST" && path === "/__e2e/google-mail") {
           const cards = await request.json();
           if (!Array.isArray(cards) || !cards.every(card => typeof card?.messageId === "string" &&
