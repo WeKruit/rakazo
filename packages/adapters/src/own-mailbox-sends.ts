@@ -8,7 +8,7 @@ import { outreachStopRefusal, outreachStops } from "./outreach-stops.js";
 /**
  * One-off emails from the recruiter's own mailbox get the same checks as a campaign send, from
  * records: nobody stopped, on hold or passed, and no second first email to someone this account
- * already emailed unless the recruiter asks. Each send leaves its record keyed by the mailbox's own
+ * already emailed for this role unless the recruiter asks. Each send leaves its record keyed by the mailbox's own
  * message and thread ids, which role pages and the reply wake read.
  */
 
@@ -35,6 +35,24 @@ async function runRoleId(
   context: Pick<AdapterContext, "runId" | "spaceId" | "userId">,
 ) {
   return (await runConversation(prisma, context))?.activeRecruitingRoleId ?? null;
+}
+
+/** A proved send for another opening cannot consume this opening's first introduction.
+ * Older sends without a frozen revision use the originating role conversation. Unassigned
+ * sends retain their existing duplicate protection because their opening is unknown. */
+function sendingRunScope(userId: string, roleId: string | null): Prisma.RunWhereInput {
+  if (!roleId) return { userId };
+  return {
+    userId,
+    OR: [
+      { initialRecruitingRoleRevision: { roleId } },
+      {
+        initialRecruitingRoleRevisionId: null,
+        thread: { sourcedRecruitingRoles: { some: { id: roleId } } },
+      },
+      { initialRecruitingRoleRevisionId: null, thread: { sourcedRecruitingRoles: { none: {} } } },
+    ],
+  };
 }
 
 /** The record an own-mailbox send leaves on its effect, or undefined for a failed or other one. */
@@ -64,11 +82,12 @@ async function earlierOwnMailboxSend(
   prisma: Pick<PrismaClient, "externalEffect">,
   context: Pick<AdapterContext, "spaceId" | "userId">,
   to: string,
+  roleId: string | null,
 ) {
   const rows = await prisma.externalEffect.findMany({
     where: {
       spaceId: context.spaceId,
-      run: { userId: context.userId },
+      run: sendingRunScope(context.userId, roleId),
       status: { in: ["completed", "uncertain"] },
       kind: { endsWith: "__send_message" },
     },
@@ -92,8 +111,8 @@ async function earlierOwnMailboxSend(
  * why. Not there: it becomes failed (it never went out) and this one goes ahead.
  */
 export async function settleUnknownOwnMailboxSends(
-  prisma: Pick<PrismaClient, "externalEffect">,
-  context: Pick<AdapterContext, "spaceId" | "userId">,
+  prisma: Pick<PrismaClient, "externalEffect" | "run">,
+  context: Pick<AdapterContext, "spaceId" | "userId" | "runId">,
   to: string,
   sentSince: (to: string, after: Date) => Promise<{ id: string; threadId?: unknown } | undefined>,
 ): Promise<string | undefined> {
@@ -101,7 +120,7 @@ export async function settleUnknownOwnMailboxSends(
   const rows = await prisma.externalEffect.findMany({
     where: {
       spaceId: context.spaceId,
-      run: { userId: context.userId },
+      run: sendingRunScope(context.userId, await runRoleId(prisma, context)),
       status: "uncertain",
       kind: { endsWith: "__send_message" },
     },
@@ -199,18 +218,24 @@ export async function ownMailboxSendRefusal(
   input: { to: string; replyThreadId?: string | undefined; resend?: boolean | undefined },
 ): Promise<string | undefined> {
   const to = input.to.trim().toLowerCase();
-  const stops = await outreachStops(prisma, context, await runRoleId(prisma, context), [to]);
+  const roleId = await runRoleId(prisma, context);
+  const stops = await outreachStops(prisma, context, roleId, [to]);
   if (stops.size) return outreachStopRefusal(stops);
   if (input.resend) return undefined;
-  const fromMailbox = await earlierOwnMailboxSend(prisma, context, to);
+  const fromMailbox = await earlierOwnMailboxSend(prisma, context, to, roleId);
   // A follow-up waits too while the email before it may or may not have gone out.
   if (fromMailbox?.unknown)
     return `Nothing was sent and no card was shown: the earlier email to ${to} (${fromMailbox.at.slice(0, 16).replace("T", " ")} UTC) has an unknown outcome: the request was sent to Gmail and no confirmation came back.`;
   if (input.replyThreadId) return undefined;
-  const fromCampaign = (await earlierConfirmedSends(prisma, context.spaceId, "", [to])).get(to);
+  const fromCampaign = (
+    await earlierConfirmedSends(prisma, context.spaceId, "", [to], {
+      userId: context.userId,
+      roleId,
+    })
+  ).get(to);
   const at = [fromCampaign, fromMailbox?.at].filter(Boolean).sort().at(-1);
   if (!at) return undefined;
-  return `Nothing was sent and no card was shown: this account already emailed ${to} (${at.slice(0, 16).replace("T", " ")} UTC, confirmed by the recruiter).`;
+  return `Nothing was sent and no card was shown: ${roleId ? "this role" : "this account"} already emailed ${to} (${at.slice(0, 16).replace("T", " ")} UTC, confirmed by the recruiter).`;
 }
 
 /**

@@ -160,9 +160,10 @@ async function activationCard(
   // Someone this account already sent a first email from another campaign: refused without
   // resend; with it, the card shows when.
   const repeats = emails.length
-    ? await earlierConfirmedSends(input.prisma, input.context.spaceId, campaignId, emails).catch(
-        () => new Map<string, string>(),
-      )
+    ? await earlierConfirmedSends(input.prisma, input.context.spaceId, campaignId, emails, {
+        userId: input.context.userId,
+        roleId: input.roleId,
+      })
     : new Map<string, string>();
   display.recipients = display.recipients.map((recipient) => {
     const at = repeats.get(recipient.email.toLowerCase());

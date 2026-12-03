@@ -27,7 +27,11 @@ import {
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { calendarEvidenceHash } from "../../../calendar-approval.js";
 import { recordContactStop } from "../../../outreach-stops.js";
-import { beginOwnMailboxDelivery } from "../../../own-mailbox-sends.js";
+import {
+  beginOwnMailboxDelivery,
+  ownMailboxSendRefusal,
+  settleUnknownOwnMailboxSends,
+} from "../../../own-mailbox-sends.js";
 import { offerCardConfirmation, sendRequestHash } from "../../../send-confirmation.js";
 import { createSendConfirmation } from "../confirmation.js";
 import type { SendToolDefinition, ToolCall, ToolScope, ToolServices } from "../contract.js";
@@ -976,6 +980,101 @@ describe.skipIf(skip)("connector sends (Postgres)", () => {
         { to: eligible, status: "sent" },
       ],
     });
+  });
+
+  it("keys a first introduction by role while keeping an uncertain send with its originating role", async () => {
+    const address = `candidate-${randomUUID()}@example.test`;
+    async function roleRun() {
+      const role = randomUUID();
+      const bot = await p.bot.create({
+        data: { spaceId: id, userId: id, color: "blue", name: "Synthetic hiring team" },
+      });
+      const thread = await p.thread.create({ data: { spaceId: id, userId: id, botId: bot.id } });
+      await p.$transaction(async (tx) => {
+        await tx.recruitingRole.create({
+          data: {
+            id: role,
+            spaceId: id,
+            userId: id,
+            sourceThreadId: thread.id,
+            title: "Synthetic opening",
+            revision: 1,
+            currentRevisionId: role,
+          },
+        });
+        await tx.recruitingRoleRevision.create({
+          data: {
+            id: role,
+            roleId: role,
+            revision: 1,
+            sourceRefs: [],
+            criteria: [],
+            preferences: [],
+            definitionQuestions: [],
+          },
+        });
+        await tx.thread.update({
+          where: { id: thread.id },
+          data: { activeRecruitingRoleId: role },
+        });
+      });
+      const run = await p.run.create({
+        data: {
+          spaceId: id,
+          userId: id,
+          botId: scope.botId,
+          threadId: thread.id,
+          status: "completed",
+          trigger: "user",
+          initialRecruitingRoleRevisionId: role,
+        },
+      });
+      return { runId: run.id, spaceId: id, userId: id };
+    }
+    const infra = await roleRun();
+    const security = await roleRun();
+    const effect = await p.externalEffect.create({
+      data: {
+        spaceId: id,
+        runId: infra.runId,
+        kind: gmail.name,
+        status: "completed",
+        idempotencyKey: randomUUID(),
+        request: email(address),
+        result: {
+          structuredContent: { sent: true, to: address, messageId: "infrastructure-email" },
+        },
+      },
+    });
+    await expect(ownMailboxSendRefusal(p, infra, { to: address })).resolves.toMatch(
+      /this role already emailed/,
+    );
+    await expect(ownMailboxSendRefusal(p, security, { to: address })).resolves.toBeUndefined();
+    const fromCampaign = `campaign-${address}`;
+    await p.externalEffect.create({
+      data: {
+        spaceId: id,
+        runId: infra.runId,
+        kind: "native_instantly_activate_campaign",
+        status: "completed",
+        idempotencyKey: randomUUID(),
+        request: {},
+        result: { campaignId: "other-campaign", recipients: [fromCampaign] },
+      },
+    });
+    await expect(ownMailboxSendRefusal(p, infra, { to: fromCampaign })).resolves.toMatch(
+      /this role already emailed/,
+    );
+    await expect(ownMailboxSendRefusal(p, security, { to: fromCampaign })).resolves.toBeUndefined();
+    await p.externalEffect.update({ where: { id: effect.id }, data: { status: "uncertain" } });
+    const lookup = vi.fn(async () => undefined);
+    await expect(
+      settleUnknownOwnMailboxSends(p, security, address, lookup),
+    ).resolves.toBeUndefined();
+    expect(lookup).not.toHaveBeenCalled();
+    await expect(ownMailboxSendRefusal(p, infra, { to: address })).resolves.toMatch(
+      /unknown outcome/,
+    );
   });
 
   it("a person this mailbox already emailed is left off the card", async () => {

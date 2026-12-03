@@ -68,7 +68,7 @@ const GmailSendFields = z.strictObject({
     .boolean()
     .optional()
     .describe(
-      "Only when the recruiter asks for a new separate email to someone this account already emailed, or asks to send again after an earlier email to them had an unknown outcome; that earlier email is looked up in the Sent folder first, and nothing goes out when it is there.",
+      "Only when the recruiter asks for a new separate email to someone this role already emailed (or this account in an unassigned chat), or asks to send again after an earlier email to them had an unknown outcome; that earlier email is looked up in the Sent folder first, and nothing goes out when it is there.",
     ),
 });
 export const GmailSendInput = GmailSendFields.refine(

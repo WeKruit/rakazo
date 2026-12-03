@@ -1253,14 +1253,22 @@ export async function earlierConfirmedSends(
   spaceId: string,
   campaignId: string,
   emails: string[],
+  scope?: { userId: string; roleId: string | null },
 ): Promise<Map<string, string>> {
   const wanted = [...new Set(emails.map((email) => email.trim().toLowerCase()))];
   const found = new Map<string, string>();
   if (!wanted.length) return found;
   const rows = await prisma.$queryRaw<{ result: unknown; updatedAt: Date }[]>`
-    SELECT result, "updatedAt" FROM external_effects
+    SELECT result, "updatedAt" FROM external_effects e
     WHERE "spaceId" = ${spaceId} AND status = 'completed'
       AND kind LIKE '%activate_campaign'
+      ${scope ? Prisma.sql`AND EXISTS (
+        SELECT 1 FROM runs r LEFT JOIN recruiting_role_revisions rev ON rev.id=r."initialRecruitingRoleRevisionId"
+        WHERE r.id=e."runId" AND r."userId"=${scope.userId} AND r."spaceId"=${spaceId}
+          ${scope.roleId ? Prisma.sql`AND (rev."roleId"=${scope.roleId} OR
+            (rev.id IS NULL AND (EXISTS (SELECT 1 FROM recruiting_roles role WHERE role."sourceThreadId"=r."threadId" AND role.id=${scope.roleId})
+              OR NOT EXISTS (SELECT 1 FROM recruiting_roles role WHERE role."sourceThreadId"=r."threadId"))))` : Prisma.empty}
+      )` : Prisma.empty}
       AND ${CAMPAIGN_SEND_RECEIPT_ID_SQL} <> ${campaignId}
       AND EXISTS (
         SELECT 1 FROM jsonb_array_elements_text(
