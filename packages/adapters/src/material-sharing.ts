@@ -66,6 +66,14 @@ function includesOriginal(draft: Draft, item: ArchivedMailMaterial) {
     : source.kind === "text" && draft.body.includes(source.text);
 }
 
+/** The candidate's verified permission excerpt can identify the link even when no
+ * separate material receipt has been filed. Never scan the rest of the email. */
+function linksInPermission(material: Pick<ListedMailMaterial, "sharing" | "source">) {
+  return material.sharing && material.source.kind === "text"
+    ? extractLinksFromText(material.source.text)
+    : [];
+}
+
 function coversOriginal(
   permission: NonNullable<ArchivedMailMaterial["sharing"]>,
   id: string | undefined,
@@ -85,13 +93,26 @@ export function sharingEvidence(items: ListedMailMaterial[]) {
       item.candidateKey === statement.candidateKey && coversOriginal(permission, item.materialReceiptId, item.category));
     return [{ permissionReceiptId: statement.materialReceiptId, decision: permission.decision,
       receivedAt: statement.receivedAt, target: permission.target, recipients: permission.recipients,
+      referencedUrls: linksInPermission(statement),
       matchingOriginalReceiptIds: originals.map((item) => item.materialReceiptId),
     }];
   });
 }
 
 export function sharingRefusal(draft: Draft, materials: Receipt[], statements: Receipt[]) {
-  for (const { id, material, ownerEmail } of materials) {
+  const referenced = statements.flatMap(({ material, ownerEmail }) => {
+    const target = material.sharing?.target;
+    if (!target || !("category" in target)) return [];
+    return linksInPermission(material).flatMap((url) => {
+      if (materials.some((row) =>
+        row.material.candidateKey === material.candidateKey && row.material.category === target.category &&
+        row.material.source.kind === "url" && row.material.source.url === url)) return [];
+      return [{ id: undefined, ownerEmail, material: {
+        ...material, category: target.category, source: { kind: "url" as const, url },
+      } }];
+    });
+  });
+  for (const { id, material, ownerEmail } of [...materials, ...referenced]) {
     if (!includesOriginal(draft, material)) continue;
     for (const recipient of draft.recipients) {
       if (recipient.toLowerCase() === ownerEmail?.toLowerCase()) continue;

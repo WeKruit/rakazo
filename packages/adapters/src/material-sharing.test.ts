@@ -90,3 +90,23 @@ it("distinguishes a saved withdrawal from its known originals in the role profil
   expect(sharingEvidence([withdrawal, portfolio, { ...portfolio, candidateKey: "another" }]))
     .toMatchObject([{ matchingOriginalReceiptIds: [item.id] }]);
 });
+
+it("enforces an exact portfolio link quoted by a withdrawal before any separate filing", () => {
+  const material = {
+    ...requested.material,
+    source: { kind: "text" as const, text: "I withdraw permission for my portfolio (https://portfolio.example.test/adam/work) for this opening." },
+    sharing: { decision: "withdraw" as const, target: { category: "portfolio" as const } },
+  };
+  const withdraw = { id: "withdraw-original", material, ownerEmail: "adam@example.test" };
+  const forward = { recipients: ["hiring-lead@example.test"], body: "Portfolio: https://portfolio.example.test/adam/work" };
+  expect(sharingRefusal(forward, [], [withdraw])).toMatch(/withdrew/);
+  expect(sharingRefusal({ ...forward, body: forward.body + "-other" }, [], [withdraw])).toBeUndefined();
+  expect(sharingRefusal({ ...forward, recipients: [withdraw.ownerEmail] }, [], [withdraw])).toBeUndefined();
+  expect(sharingEvidence([{ ...material, materialReceiptId: withdraw.id }])).toMatchObject([
+    { referencedUrls: ["https://portfolio.example.test/adam/work"], matchingOriginalReceiptIds: [] },
+  ]);
+  const allow = { ...withdraw, id: "later", material: { ...material, receivedAt: "2026-12-03T00:00:00Z",
+    sharing: { ...material.sharing, decision: "allow" as const, recipients: forward.recipients } } };
+  expect(sharingRefusal(forward, [], [withdraw, allow])).toBeUndefined();
+  expect(sharingRefusal({ ...forward, recipients: ["other@example.test"] }, [], [withdraw, allow])).toMatch(/withdrew/);
+});

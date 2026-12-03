@@ -1,3 +1,4 @@
+import { gmailBatchDefinition } from "./gmail-batch.js";
 import {
   reconcileApprovalVerifications,
   verifyDeferredApproval,
@@ -703,7 +704,7 @@ describe.skipIf(skip)("connector sends (Postgres)", () => {
     ).rejects.toThrow(/never be contacted again/);
     expect(execute.mock.calls.map(([command]) => command.tool)).not.toContain(gmail.name);
   });
-  it("checks the candidate's current portfolio permission before any provider call on an approved client email", async () => {
+  it.each([true, false])("checks portfolio withdrawal at Gmail card creation and dispatch, separate filing: %s", async (filed) => {
     const gmail: ConnectorTool = {
       name:"mcp__gmail__send_message", description:"Send",inputSchema:{type:"object"},
       route:{connectorId:"mcp",toolName:"send_message",resourceId:"g"},
@@ -719,15 +720,21 @@ describe.skipIf(skip)("connector sends (Postgres)", () => {
     const material={candidateKey:"sourced:one",receivedAt:new Date().toISOString(),inboxId:"origin",
       sourceId:"sender",providerMessageId:"message",subject:"Work",currentResume:false};
     for (const result of [
-      {...material,category:"portfolio",source:{kind:"url",url}},
-      {...material,category:"sharing_permission",source:{kind:"text",text:"Do not send my portfolio to this client."},
+      ...(filed ? [{...material,category:"portfolio",source:{kind:"url",url}}] : []),
+      {...material,category:"sharing_permission",source:{kind:"text",text:"Do not send my portfolio ("+url+") to this client."},
         sharing:{decision:"withdraw",target:{category:"portfolio"},recipients:["client@example.test"]}},
     ]) await p.externalEffect.create({data:{runId:current.id,spaceId:id,kind:"recruiting_mail_material",
       status:"completed",idempotencyKey:randomUUID(),request:{ownerEmail:"candidate@example.test"},result}});
     const send=createConnectorSend({prisma:p,connector:{describe:()=>({}) as never,discoverTools:async()=>[],execute},
       effects:createEffectLedger(p),context:async()=>({operationId:"op",traceId:"trace",...scope,runId:current.id,signal:new AbortController().signal})});
     const original=call(services,current.id);
-    await expect(send({...original,scope:{...original.scope,roleId:"selected-role"}},{tool:gmail,args:draft},effect.id)).rejects.toThrow("withdrew permission");
+    const scoped = {...original,scope:{...original.scope,roleId:"selected-role"}};
+    const batch = gmailBatchDefinition({
+      prisma: p, context: async () => ({ ...scope, runId: current.id, signal: scoped.signal }),
+      connector: { async *execute() { yield { type: "result", data: { mailbox: "recruiter@example.test" } }; } },
+    } as never, gmail, "gmail_send", vi.fn(), vi.fn());
+    await expect(batch.prepareSend({ emails: [draft] }, scoped)).rejects.toThrow("withdrew permission");
+    await expect(send(scoped,{tool:gmail,args:draft},effect.id)).rejects.toThrow("withdrew permission");
     expect(execute).not.toHaveBeenCalled();
   });
   it("a write its domain service already took is sent once, under that effect", async () => {

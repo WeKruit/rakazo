@@ -520,3 +520,5 @@ that repeats into the existing line instead of adding another.
 - Confirm a mailbox-check action creates a role request. Compare each original in its mailbox and provider thread against both archival and later tool receipts, including differing read formats, before counting visible conversations.
 
 - Validate a material-sharing restriction with the actual referenced original and the requested recipient. A saved withdrawal establishes what the candidate asked for. A blocked forwarding attempt establishes what the product enforced.
+
+- Exercise both Gmail approval creation and approved dispatch with a withdrawal that names the link inside the original permission statement. A separate portfolio filing is optional.
