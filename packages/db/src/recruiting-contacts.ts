@@ -568,7 +568,7 @@ export async function listRecruitingContactsInTransaction(
     nativeBindings,
   );
   const named = await readRoleMailContacts(prisma, actor, undefined, lookups);
-  for (const [id, person] of await accountMailContactKeys(prisma, actor, named)) {
+  for (const [id, person] of await accountMailContactKeys(prisma, actor, named, boundRoles)) {
     const receipt = receiptKeys[id];
     receiptKeys[id] = person && (!receipt || receipt === person) ? person : `crm:${id}`;
   }

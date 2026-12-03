@@ -22,7 +22,7 @@ export function roleMailContactsSql(roleIds: Prisma.Sql) {
   ), delivery_receipts AS MATERIALIZED (
     ${nativeCampaignReceiptsSql(Prisma.sql`SELECT DISTINCT "spaceId" FROM campaigns`)}
   ), receipts AS MATERIALIZED (
-    SELECT c.id AS campaign, e.kind, e.request, e.result
+    SELECT c.id AS campaign, e."campaignContactReceipt"
     FROM campaigns c JOIN runs op ON op."threadId"=c."sourceThreadId"
       AND op."userId"=c."userId" AND op."spaceId"=c."spaceId"
     JOIN delivery_receipts e ON e."runId"=op.id AND e."spaceId"=c."spaceId" AND ${nativeCampaignDeliverySql}
@@ -34,15 +34,10 @@ export function roleMailContactsSql(roleIds: Prisma.Sql) {
     WHERE l.key='email:'||lower(btrim(l.value->>'email')) AND nullif(btrim(l.value->>'leadId'),'') IS NOT NULL
     UNION ALL
     SELECT e.campaign, 'email:'||lower(btrim(recipient)), lower(btrim(recipient))
-    FROM receipts e CROSS JOIN LATERAL jsonb_array_elements_text(CASE
-      WHEN jsonb_typeof(e.request->'recipients')='array' THEN e.request->'recipients'
-      WHEN jsonb_typeof(e.result#>'{structuredContent,result,recipients}')='array' THEN e.result#>'{structuredContent,result,recipients}'
-      ELSE '[]'::jsonb END) recipient
-    WHERE e.kind='instantly__instantly__activate_campaign'
+    FROM receipts e CROSS JOIN LATERAL jsonb_array_elements_text(e."campaignContactReceipt"->'named') recipient
   ), delivered AS (
     SELECT e.campaign, lower(btrim(sent.key)) AS email
     FROM receipts e CROSS JOIN LATERAL ${nativeSentMailTimesSql} sent
-    WHERE e.result#>'{structuredContent,result,emailed}' ? sent.key AND pg_input_is_valid(sent.value,'timestamp with time zone')
     UNION ALL
     SELECT c.id, lower(btrim(a.email))
     FROM campaigns c JOIN recruiting_inbox_messages m
@@ -252,9 +247,31 @@ export async function accountMailContactKeys(
   tx: Prisma.TransactionClient,
   actor: Actor,
   contacts: readonly RoleMailContact[],
+  boundRoles: readonly { storedRoleId: string; roleId: string }[],
 ) {
   const result = new Map<string, string | null>();
-  for (const roleId of new Set(contacts.map((row) => row.roleId))) {
+  const possible = contacts.filter((row) => row.sources.length < 2);
+  if (!possible.length) return result;
+  // A role without a current CRM member at any of these addresses cannot have a CRM alias.
+  // Full identity and authorization checks below remain authoritative where a member exists.
+  const roles = await tx.$queryRaw<{ roleId: string }[]>(Prisma.sql`
+    WITH named AS (
+      SELECT * FROM jsonb_to_recordset(${JSON.stringify(possible.map(({roleId,email}) => ({roleId,email})))}::jsonb)
+        AS n("roleId" text,email text)
+    ), targets AS (
+      SELECT * FROM jsonb_to_recordset(${JSON.stringify(boundRoles)}::jsonb) AS b("storedRoleId" text,"roleId" text)
+      UNION
+      SELECT cr.id, a."roleId" FROM recruiting_crm_workspace_attachments a
+      JOIN recruiting_crm_roles cr ON cr."mcpServerId"=a."mcpServerId" AND cr."organizationId"=a."organizationId"
+        AND cr."crmRoleId"=a."crmRoleId" AND cr."userId"=a."userId" AND cr."spaceId"=a."spaceId" AND cr."archivedAt" IS NULL
+      WHERE a."userId"=${actor.userId} AND a."spaceId"=${actor.spaceId} AND a."roleId" IN (SELECT "roleId" FROM named)
+    )
+    SELECT DISTINCT n."roleId" FROM named n JOIN targets t ON t."roleId"=n."roleId"
+    JOIN recruiting_crm_role_contacts rc ON rc."roleId"=t."storedRoleId" AND rc."archivedAt" IS NULL
+    JOIN recruiting_crm_contacts cc ON cc.id=rc."contactId" AND cc."userId"=${actor.userId} AND cc."spaceId"=${actor.spaceId}
+      AND cc."archivedAt" IS NULL AND lower(btrim(cc.email))=n.email
+  `);
+  for (const { roleId } of roles) {
     const named = contacts.filter((row) => row.roleId === roleId);
     const identities = await roleMaterialCandidateIdentities(tx, actor, roleId);
     const refs = named.map((row) => `sourced:${row.key}`);
