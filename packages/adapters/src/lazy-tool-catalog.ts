@@ -150,6 +150,24 @@ export function searchCatalog(
   return { tools };
 }
 
+/** The SDK can flatten a root union into a single list of inputs. Preserve the
+ * selected operation's field contract for its model-facing description and errors. */
+export function operationParameterVariants(schema: Record<string, unknown>) {
+  const variants = schema.oneOf ?? schema.anyOf;
+  if (!Array.isArray(variants)) return [];
+  return variants.flatMap((variant: {
+    properties?: Record<string, { const?: unknown }>;
+    required?: string[];
+    additionalProperties?: boolean;
+  } | null) => {
+    const name = variant?.properties?.operation?.const;
+    if (!variant || typeof name !== "string" || variant.additionalProperties !== false) return [];
+    const fields = Object.keys(variant.properties!).filter(key => key !== "operation");
+    const signature = fields.map(key => variant.required?.includes(key) ? key : key + "?").join(", ");
+    return [{ name, signature: name + "(" + signature + ")", variant }];
+  });
+}
+
 export function parseConnectorToolArgs(
   inputSchema: Record<string, unknown>,
   args: Record<string, unknown>,
@@ -165,6 +183,13 @@ export function parseConnectorToolArgs(
   const schema = z.fromJSONSchema(inputSchema as never);
   const parsed = schema.safeParse(args);
   if (!parsed.success) {
+    const match = operationParameterVariants(inputSchema).filter(item => item.name === args.operation);
+    if (match.length === 1) {
+      const { signature, variant } = match[0]!;
+      const selected = z.fromJSONSchema({ ...variant, $defs: inputSchema.$defs } as never).safeParse(args);
+      if (!selected.success)
+        throw new Error(`Expected ${signature}. ${z.prettifyError(selected.error)}`);
+    }
     throw new Error(`Tool arguments are invalid: ${z.prettifyError(parsed.error)}`);
   }
   return parsed.data as Record<string, unknown>;

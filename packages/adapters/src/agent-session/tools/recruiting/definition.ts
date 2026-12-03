@@ -1,6 +1,7 @@
 import type { JsonValue } from "@earendil-works/pi-agent-core";
 import type { TSchema } from "@earendil-works/pi-ai";
 import { Type } from "@earendil-works/pi-ai";
+import { operationParameterVariants } from "../../../lazy-tool-catalog.js";
 import { builtinAgentTools } from "../../../builtin-tools.js";
 
 /**
@@ -10,8 +11,11 @@ import { builtinAgentTools } from "../../../builtin-tools.js";
 export function recruitingToolText(name: string): { description: string; parameters: TSchema } {
   const tool = builtinAgentTools.find((candidate) => candidate.name === name);
   if (!tool) throw new Error(`No built-in tool ${name}`);
+  const signatures = operationParameterVariants(tool.inputSchema).map(item => item.signature);
   return {
-    description: tool.description,
+    description: signatures.length
+      ? tool.description + "\nUse only the fields listed for the selected operation (? means optional). " + signatures.join(" | ")
+      : tool.description,
     parameters: Type.Unsafe(tool.inputSchema as Record<string, unknown>) as unknown as TSchema,
   };
 }
