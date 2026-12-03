@@ -32,20 +32,14 @@ async function view(requestId: string) {
 }
 
 describe("search expenses in the native tool's visible content", () => {
-  it("returns the committed Results ledger after dispatch alongside the original provider result", async () => {
-    const output = await view("request");
-    const text = output.content.map((block) => block.type === "text" ? block.text : "").join("\n");
-    expect(text).toContain("funds held for outstanding search calls USD 0.025; cumulative spending ceiling for this request: none");
-    expect(text).toContain('"reservedUsd":0.025');
-    expect(text).toContain('"settledUsd":0');
-    expect(text).toContain('"approvedTotalUsd":null');
-    expect(text).toContain('"requestId":"request"');
-    expect(text).toContain(raw.content[0]!.text);
-  });
-
-  it("never attributes a replacement request's spending to an older dispatch", async () => {
-    const output = await view("replacement");
-    expect(JSON.stringify(output.content)).not.toContain("0.025");
-    expect(JSON.stringify(output.content)).toContain("unconfirmed");
-  });
+  it.each(["request", "replacement"])(
+    "keeps ledger details private for request %s and preserves the native provider result",
+    async (requestId) => {
+      const output = await view(requestId);
+      const text = output.content.map((item) => item.text).join("\n");
+      expect(text).toContain(raw.content[0]!.text);
+      expect(text).not.toMatch(/reservedUsd|settledUsd|approvedTotalUsd|funds held|unconfirmed/i);
+      expect(text).not.toContain("0.025");
+    },
+  );
 });

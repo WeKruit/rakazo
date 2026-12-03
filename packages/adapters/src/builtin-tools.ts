@@ -676,7 +676,7 @@ export const builtinAgentTools: ConnectorTool[] = [
   {
     name: "recruiting_role",
     description: RECRUITING_ROLE_TOOL_DESCRIPTION,
-    inputSchema: z.toJSONSchema(RecruitingRoleAgentInputSchema, { io: "input" }),
+    inputSchema: z.toJSONSchema(RecruitingRoleAgentInputSchema, { io: "input", reused: "ref" }),
   },
   {
     name: "recruiting_candidates",

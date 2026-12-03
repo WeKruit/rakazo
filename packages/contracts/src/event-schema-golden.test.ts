@@ -70,9 +70,12 @@ const GOLDEN_BY_VERSION: Record<number, string> = {
   28: "9d82a7371270db37f2b4b83edf3a05fa8ab4c22487bacadff8e0b5a497e29798",
   // 29: a new role link records the request and its receiving SDK delivery.
   29: "a4bc1efc6bde6c3874b3b810a3d469cc4696364ee268e5e7a7cb660b4763ba3c",
+  // 30: contact chat context accepts full references and an optional email-draft intent.
+  30: "4d36f862e5c8e2c4775fe180d19210233f9f67843e301e58aa2f806720523be3",
 };
 
 const OLD_ROWS: unknown[] = [
+  { kind: "text", text: "Open this contact", recruitingContext: { contact: { name: "Example", reference: "contact:example" } } },
   {
     kind: "ask",
     text: "Connect Gmail",
