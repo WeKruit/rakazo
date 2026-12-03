@@ -36,7 +36,8 @@ const parkedRestart = process.argv.includes("--parked-restart");
 const beforeNativeCall = process.argv.includes("--before-native-call");
 assert.ok(!beforeNativeCall || (sharedQuestion && !parkedRestart));
 assert.ok(!parkedRestart || sharedQuestion, "--parked-restart requires --shared-question");
-const controlled = browserMode || sharedQuestion;
+const newTenant = process.argv.includes("--new-tenant");
+const controlled = browserMode || sharedQuestion || newTenant;
 const rescheduling = process.env.LAUNCH_SCENARIO === "candidate-reschedule";
 assert.ok([browserMode, sharedQuestion, rescheduling].filter(Boolean).length <= 1);
 if (controlled) {
@@ -100,7 +101,7 @@ emulator.instantly.addMailbox({ email: sender, first_name: "Morgan", last_name: 
 const evidence = {
   productModel: localModel ? "controlled local Messages protocol" : model,
   ...(controlled
-    ? { mode: browserMode ? "browser-approval" : "shared-question", externalCostUsd: 0 }
+    ? { mode: newTenant ? "new-tenant" : browserMode ? "browser-approval" : "shared-question", externalCostUsd: 0 }
     : {}),
   actors: [],
   letters: [],
@@ -264,11 +265,11 @@ async function runJourney() {
     body: JSON.stringify({ email: owner, name: "Morgan Reed", password: randomUUID() }),
   });
   assert.ok(signup.ok);
-  const cookie = signup.headers
+  let cookie = signup.headers
     .getSetCookie()
     .map((c) => c.split(";")[0])
     .join("; ");
-  const userId = await makeDeploymentOwner(app, owner);
+  let userId = await makeDeploymentOwner(app, owner);
   async function rpc(route, json = {}) {
     const res = await app.app.request("/rpc/" + route, {
       method: "POST",
@@ -279,17 +280,37 @@ async function runJourney() {
     assert.ok(res.ok, route + " " + JSON.stringify(body));
     return body.json;
   }
+  const tenant = newTenant ? "tenant-" + randomUUID() + "@example.test" : owner;
+  const operatorCookie = cookie;
+  if (newTenant) {
+    const password = randomUUID();
+    await rpc("deployment/createAccount", { email: tenant, name: "Morgan Reed", password });
+    const signin = await app.app.request("/api/auth/sign-in/email", {
+      method: "POST", headers: { origin, "content-type": "application/json" },
+      body: JSON.stringify({ email: tenant, password }),
+    });
+    assert.ok(signin.ok);
+    cookie = signin.headers.getSetCookie().map((row) => row.split(";")[0]).join("; ");
+    const me = await rpc("me");
+    assert.equal(me.isDeploymentOwner, false);
+    userId = me.userId;
+    assert.equal(await app.prisma.sendingMailboxAssignment.count({ where: { userId } }), 0);
+  }
   await rpc("bootstrap");
   const home = await rpc("onboarding/ensureRecruiting");
   const main = await app.prisma.chatGroup.findFirstOrThrow({
     where: { userId, id: { startsWith: "recruiting-global-" } },
   });
   scope = { spaceId: main.spaceId, userId };
-  await rpc("deployment/assignSendingMailbox", {
-    accountEmail: owner,
+  const tenantCookie = cookie;
+  cookie = operatorCookie;
+  const assigned = await rpc("deployment/assignSendingMailbox", {
+    accountEmail: tenant,
     mailbox: sender,
     displayName: "Morgan Reed",
   });
+  cookie = tenantCookie;
+  assert.equal(assigned.userId, userId);
   const server = await app.prisma.mcpServer.findFirstOrThrow({
     where: { ...scope, endpoint: "https://mcp.instantly.ai/mcp" },
   });
@@ -336,6 +357,11 @@ async function runJourney() {
   const campaignId = randomUUID(),
     oldThread = randomUUID(),
     newThread = randomUUID();
+  if (newTenant) {
+    const { checkNewTenantMailbox } = await import("./fixtures/new-tenant-mailbox.mjs");
+    await checkNewTenantMailbox({ app, rpc, emulator, sender, candidate, group, roleId, scope, serverId: server.id, localModel, evidence, startWorker, wait });
+    return;
+  }
   if (sharedQuestion) {
     const { checkSharedQuestion } = await import("./fixtures/shared-candidate-question.mjs");
     await checkSharedQuestion({
