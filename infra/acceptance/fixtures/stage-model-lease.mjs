@@ -61,8 +61,10 @@ if (action === "start") {
   // Write completely before publishing it to the SDK.
   await mkdir(target + ".claim", { mode: 0o700 });
   await atomic(target, route);
+  console.log("MODEL_ACCOUNT_ENROLLED");
 } else if (action === "stop") {
   await writeFile(join(dir, "stop"), "", { mode: 0o600 });
+  console.log("MODEL_GATEWAY_CLOSING");
 } else if (action === "status") {
   const final = await read(join(dir, "final.json")).catch((error) => {
     if (error.code !== "ENOENT") throw error;

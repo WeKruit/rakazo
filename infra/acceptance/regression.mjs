@@ -44,7 +44,7 @@
 
 import { AsyncLocalStorage } from "node:async_hooks";
 import { spawn } from "node:child_process";
-import { releaseModelAccount } from "./fixtures/stage-model-enrollment.mjs";
+import { releaseModelAccount, restrictReleaseIntegrations } from "./fixtures/stage-model-enrollment.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -1526,6 +1526,7 @@ try {
     releaseModelAccount("enroll", email, account.userId);
     const user = client();
     await user.auth(email, password);
+    await restrictReleaseIntegrations(user.rpc);
     await asAccount.run(user.rpc, () => memoryCase(failures));
   });
 
