@@ -70,9 +70,12 @@ export function productMailSql(
     campaign_delivery_receipts AS MATERIALIZED (${nativeCampaignReceiptsSql(Prisma.sql`${actor.spaceId}::text`)}),
     gmail_delivery_receipts AS MATERIALIZED (
       SELECT e."runId", coalesce(e.result#>'{structuredContent,result}',e.result->'structuredContent') AS payload
-      FROM mcp_servers s JOIN external_effects e ON e."spaceId"=s."spaceId"
-        AND e.kind='mcp__' || s.slug || '__send_message' AND e.status='completed'
-      WHERE s."userId"=${actor.userId} AND s."spaceId"=${actor.spaceId} AND s.endpoint=${GMAIL_MCP_ENDPOINT}
+      FROM external_effects e
+      WHERE e."spaceId"=${actor.spaceId} AND e.status='completed'
+        AND e.kind=ANY(ARRAY(
+          SELECT 'mcp__' || s.slug || '__send_message' FROM mcp_servers s
+          WHERE s."userId"=${actor.userId} AND s."spaceId"=${actor.spaceId} AND s.endpoint=${GMAIL_MCP_ENDPOINT}
+        ))
     ),
     observed_mail AS (
       SELECT m.role_id, lower(btrim(a.email)) AS email, m.direction, m.message_at AS at
