@@ -324,6 +324,17 @@ describe("run facts", () => {
     expect(text).toContain("previous model run in this conversation stopped at its spending limit");
   });
 
+  it("distinguishes saved contacts from an unstarted search and confirmed sends", () => {
+    const text = runFactsText({ kinds: ["person"], waitingCards: [], unread: [], roles: [{
+      roleId: "r", threadId: "t", title: "Engineer", search: null, waitingOnRecruiter: false,
+      hasSavedCandidates: true,
+      progress: { requestId: null, counted: 0, target: null, remaining: null, stopped: false },
+    }] });
+    expect(text).toContain("no saved search target");
+    expect(text).toContain("This role already has saved people");
+    expect(text).toContain("for completed sends use read_send_receipts");
+  });
+
   it("identifies which limit actually paused the request", () => {
     const role = {
       roleId: "role",

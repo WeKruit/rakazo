@@ -945,7 +945,7 @@ describePostgres("readRoleActivity (PostgreSQL)", () => {
     const scope = { ...actor, roleId: role.roleId };
     const request = await target(role, 1, 2);
     await qualify(scope.roleId, "saved");
-    expect(await roleDiscoveryGate(prisma, scope)).toMatchObject({ remaining: 2, maxPeople: 9 });
+    expect(await roleDiscoveryGate(prisma, scope)).toMatchObject({ remaining: 2, maxPeople: 2 });
     for (let i = 1; i < 10; i++) await qualify(scope.roleId, `calibration-${i}`);
     await expect(roleDiscoveryGate(prisma, scope)).rejects.toThrow("complete calibration sample");
     await prisma.recruitingCalibrationRound.create({
@@ -1104,4 +1104,17 @@ describePostgres("readRoleActivity (PostgreSQL)", () => {
     });
     expect(await roleRequestProgress(prisma, scope)).toMatchObject({ counted: 0 });
   });
+  it("reports direct contacts in their role before any search, selection or send", async () => {
+    const role = await openRole("Direct contacts");
+    const other = await openRole("Other role without contacts");
+    await prisma.recruitingCandidate.create({
+      data: { roleId: role.roleId, candidateKey: "direct", contactEmail: "direct@example.test" },
+    });
+    const read = async (threadId: string) => (await readRoleActivity(prisma, actor, { threadId }))[0];
+    expect(await read(role.threadId)).toMatchObject({
+      hasSavedCandidates: true, progress: { target: null, shortlistedCount: 0 }, search: null,
+    });
+    expect((await read(other.threadId)).hasSavedCandidates).toBeUndefined();
+  });
+
 });

@@ -512,3 +512,5 @@ that repeats into the existing line instead of adding another.
 - A provider may flatten many operation variants into one tool. Publish the accepted fields for each operation from its actual schema and name the misplaced fields on an invalid call so the agent can correct it without asking the recruiter.
 
 - A card's own terminal state acknowledges its decision. Verify the conversation can finish the native tool without publishing a second unsolicited answer, including when a separate user question arrives in the same turn.
+
+- Ground each role status in its own records. A search with no target establishes nothing about saved contacts, recipient selection or completed outreach.

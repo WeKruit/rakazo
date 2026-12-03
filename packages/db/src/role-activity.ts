@@ -27,6 +27,7 @@ export interface RoleActivity {
   title: string;
   threadId: string;
   progress: RecruitingRequestProgress;
+  hasSavedCandidates?: true;
   previousSearchStop?: { at: string; savedPeople: number };
   /** A people search is running for the role: when it started and its estimate, if any. */
   search: { startedAt: string | null; estimateMs: number | null } | null;
@@ -187,6 +188,7 @@ export async function readRoleActivity(
             title: role.title,
             threadId: thread.id,
             progress: facts.progress,
+            ...(facts.hasSavedCandidates ? { hasSavedCandidates: true } : {}),
             ...(previousStop && typeof savedPeople === "number"
               ? { previousSearchStop: { at: previousStop.createdAt.toISOString(), savedPeople } } : {}),
             search:

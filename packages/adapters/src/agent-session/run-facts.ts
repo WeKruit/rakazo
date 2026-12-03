@@ -145,6 +145,7 @@ function roleText(role: RoleActivity, asOf: Date): string {
     ...(role.waitingOnRecruiter ? ["a card or question waits for the recruiter"] : []),
   ];
   const lines = [`- ${JSON.stringify(role.title).replace(/</g, "\\u003c")}: ${now.join("; ")}.`];
+  if (role.hasSavedCandidates) lines.push("  This role already has saved people.");
   if (role.previousSearchStop) {
     const stop = role.previousSearchStop;
     lines.push(`  At the previous search stop (${minute(stop.at)}), ${stop.savedPeople} people were saved in this role. Use that count for the time of the stop, and current progress for later results.`);
@@ -225,6 +226,7 @@ export function runFactsText(facts: RunFacts, now = new Date()): string {
   if (facts.roles !== undefined) {
     if (facts.roles.length) {
       lines.push("Roles, from their records:", ...facts.roles.map((role) => roleText(role, now)));
+      lines.push("Search progress describes only the search request. Answer the status the recruiter asked about. For role membership use recruiting_candidates directory; for completed sends use read_send_receipts. Saved people, selected recipients and confirmed sends are distinct.");
       if (facts.kinds.includes("person") && facts.roles.some((role) => verifiedRequestCount(role.progress) > 0))
         lines.push("For a requested saved breakdown of this slate, publish the reviewed members and remainder together in the role chat with recruiting_candidates operation subset and show:true. Its returned source links to the saved role-chat card.");
     } else lines.push("No open role conversations were found in this scope.");

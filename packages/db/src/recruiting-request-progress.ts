@@ -137,6 +137,7 @@ export function currentCandidateQualification(
 
 export type RecruitingRequestProgress = import("@rakazo/contracts").RecruitingRequestProgress;
 export type RoleRequestFacts = {
+  hasSavedCandidates: boolean;
   progress: RecruitingRequestProgress;
   candidates: Map<string, CandidateQualification>;
   verifiedPresentedSince: number;
@@ -160,6 +161,7 @@ function emptyFacts(): RoleRequestFacts {
   return {
     progress: { requestId: null, target: null, counted: 0, remaining: null, stopped: false },
     candidates: new Map(),
+    hasSavedCandidates: false,
     verifiedPresentedSince: 0,
     readyToShow: 0,
     awaitingLanguageChecks: 0,
@@ -255,6 +257,7 @@ export async function roleRequestFacts(
     unconfirmedSearch: boolean;
     searchDelivery: "pending" | "blocked" | null;
     shortlistedCount: number;
+    hasSavedCandidates: boolean;
     resultsSaved: boolean;
     awaitingPresentation: boolean;
     priorOwner: boolean;
@@ -272,6 +275,7 @@ export async function roleRequestFacts(
   >(Prisma.sql`
     WITH roles AS (
       SELECT r.id, ${hardRevision(Prisma.sql`r.id`, Prisma.sql`rev.revision`)} AS revision, r."sourceThreadId", rev.criteria,
+        EXISTS (SELECT 1 FROM recruiting_candidates saved WHERE saved."roleId"=r.id) AS "hasSavedCandidates",
         (SELECT count(*)::int FROM recruiting_candidates sc WHERE sc."roleId"=r.id AND sc.shortlisted) AS "shortlistedCount"
         FROM recruiting_roles r JOIN recruiting_role_revisions rev ON rev.id=r."currentRevisionId"
        WHERE r.id IN (${Prisma.join([...new Set(roleIds)])}) AND r."spaceId"=${actor.spaceId} AND r."userId"=${actor.userId}
@@ -373,7 +377,7 @@ export async function roleRequestFacts(
           : Prisma.empty
       }
     )
-    SELECT r.id AS "roleId", r.criteria, r."shortlistedCount", q."sourceMessageId" AS "requestId", q.target,
+    SELECT r.id AS "roleId", r.criteria, r."shortlistedCount", r."hasSavedCandidates", q."sourceMessageId" AS "requestId", q.target,
       q."stoppedAt" IS NOT NULL AS stopped, q."providerRefusal", l."stopKind" AS "limit",l.at AS "limitedAt",
       latest.round IS NOT NULL AS "hasRound",
       (latest.round IS NOT NULL AND NOT latest.rejected AND latest."approvedAt" IS NULL
@@ -419,6 +423,7 @@ export async function roleRequestFacts(
     let role = facts.get(row.roleId);
     if (!role) {
       role = emptyFacts();
+      role.hasSavedCandidates = row.hasSavedCandidates;
       const issue = RecruitingSearchReadIssueSchema.safeParse(row.searchReadIssue).data;
       role.progress = {
         requestId: row.requestId,
