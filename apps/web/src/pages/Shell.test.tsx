@@ -2813,7 +2813,12 @@ it("opens a saved candidate subset from the conversation message on reload", asy
     card?.querySelector('[data-group="otherReviewed"] [data-candidate-key="person-b"]')
       ?.textContent,
   ).toBe("Sam");
-  expect(card?.querySelector("a")?.getAttribute("href")).toBe("/app/g/group-1?view=results");
+  for (const key of ["person-a", "person-b"]) {
+    const person = card?.querySelector(`[data-candidate-key="${key}"] a`);
+    expect(person?.getAttribute("href")).toBe(`/app/g/group-1?view=contacts&detail=contact.sourced%3A${key}`);
+  }
+  const allResults = [...card!.querySelectorAll("a")].find((link) => link.textContent === "Open role results");
+  expect(allResults?.getAttribute("href")).toBe("/app/g/group-1?view=results");
 });
 
 it("replaces role chat with candidate detail and restores the same draft on return", async () => {
@@ -3611,6 +3616,13 @@ it("opens a normal recruiting role on native candidate results and restores coll
   expect(shellApi.followUp).toHaveBeenCalledExactlyOnceWith({
     groupId: "group-1",
     text: expect.stringContaining("Find this person's work email from saved evidence"),
+    recruitingContext: {
+      roleTitle: "Systems engineer",
+      contact: {
+        name: "Synthetic Avery Keep original evidence",
+        reference: view.candidate.candidateKey,
+      },
+    },
     clientNonce: expect.any(String),
   });
   const request = shellApi.followUp.mock.calls[0]![0].text;
@@ -3658,8 +3670,9 @@ it("starts an unsent email draft from Contacts while preserving the current comp
     groupId: "group-1",
     text: expect.stringContaining("Prepare a personalized first email and follow-ups"),
     recruitingContext: {
-      roleTitle: expect.any(String),
+      roleTitle: "Systems engineer",
       contact: {
+        intent: "email_draft",
         name: "Synthetic Avery Keep original evidence",
         reference: view.candidate.candidateKey,
       },
