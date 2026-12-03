@@ -84,14 +84,14 @@ export const ArchiveMailMaterialInput = original
       ),
     category,
     sharing: sharing.optional(),
-    preferredContact: z.boolean().optional(),
-    channel: z.string().trim().min(1).max(80).optional(),
+    preferredContact: z.boolean().optional().describe("For category contact only. Omit for all other categories."),
+    channel: z.string().trim().min(1).max(80).optional().describe("For category contact only. The contact method supplied by the candidate. Omit for every other category."),
     source: z.discriminatedUnion("kind", [link, attachment, excerpt, textRange]),
     currentResume: z.literal(true).optional(),
   })
   .refine(
     (x) => !(x.preferredContact !== undefined || x.channel) || x.category === "contact",
-    "Contact preferences require contact material",
+    "Omit channel and preferredContact for this category, then retry filing the original with its unchanged source and owner.",
   )
   .refine(
     (x) => x.category !== "resume" || x.source.kind !== "text",

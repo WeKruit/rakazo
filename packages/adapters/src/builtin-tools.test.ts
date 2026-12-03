@@ -1,4 +1,5 @@
 import {
+  ArchiveMailMaterialInput,
   DisabledBuiltinToolsSchema,
   disabledBuiltinToolSet,
   RecruitingCandidatesToolInputSchema,
@@ -20,6 +21,17 @@ import { builtinAgentTools } from "./builtin-tools.js";
 import { normalizeOpenAiToolParameters } from "./openai-tool-parameters.js";
 
 describe("native recruiting approval tool", () => {
+  it("gives an actionable correction for an email transport passed as a candidate contact channel", () => {
+    const original = {
+      operation: "archive_material", category: "sharing_permission", sourceId: "connected-mailbox",
+      providerMessageId: "original-message", ownerEmail: "person@example.test",
+      source: { kind: "text", text: "Please keep my work private for this role." },
+      sharing: { decision: "withdraw", target: { category: "portfolio" } },
+    };
+    expect(() => ArchiveMailMaterialInput.parse({ ...original, channel: "email" })).toThrow("Omit channel and preferredContact");
+    expect(ArchiveMailMaterialInput.parse(original).sharing?.decision).toBe("withdraw");
+  });
+
   it("offers scoped saved candidate reads as a disableable read-only tool", () => {
     const tool = builtinAgentTools.find((entry) => entry.name === "recruiting_candidates");
     expect(tool).toBeDefined();
