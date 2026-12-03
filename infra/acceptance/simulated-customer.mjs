@@ -36,6 +36,7 @@ import { spawn } from "node:child_process";
 import { releaseModelAccount, restrictReleaseIntegrations } from "./fixtures/stage-model-enrollment.mjs";
 import { observeReportingResults, recordSubsetCards, reportingObservationProblems, reportingSubsetProblems } from "./fixtures/reporting-observation.mjs";
 import { reportingProfiles } from "./fixtures/reporting-search.mjs";
+import { observeRecipientInboxes } from "./fixtures/candidate-google-mail.mjs";
 import { approvedPanelCards, panelCardDelivered, panelMailboxLedger, panelMailboxProblems } from "./fixtures/panel-mailbox.mjs";
 import { independentQuestions } from "./independent-questions.mjs";
 import { reviewerContext, reviewerEvidence, savedCandidateEvidence, savedRoleEvidence, savedRoleEvidenceText } from "./reviewer-recruiting-evidence.mjs";
@@ -887,7 +888,7 @@ async function play(journey, label, owner, mailbox, out) {
   }
   if (googleCandidate) {
     if (!["localhost","127.0.0.1"].includes(new URL(BASE).hostname)) throw new InfraError("An isolated loopback service is required for candidate Gmail.");
-    await googleMailbox("", { addresses: candidates.map(candidate => candidate.address) });
+    await googleMailbox("", { addresses: [...new Set([...candidates.map(candidate => candidate.address), ...(journey.observeRecipientInboxes ?? [])])] });
   }
   if (journey.requireLoopbackMail) await googleMailbox("", { addresses: RECIPIENTS });
   const readCandidateMail = async (includeOtherSenders = false) => {
@@ -1566,6 +1567,9 @@ async function play(journey, label, owner, mailbox, out) {
     }
     // For the reviewer include all mail in this play's roles, including any wrong recipient.
     const mail = candidates.length ? await readCandidateMail(true) : undefined;
+    const recipientInboxes = journey.observeRecipientInboxes && await observeRecipientInboxes(
+      journey.observeRecipientInboxes, address => googleMailbox("?address=" + encodeURIComponent(address)), startedAt,
+    );
     const connectionDelivery = journey.requireLoopbackMail ? {
       drafts: connectedDrafts,
       letters: (await googleMailbox("?address=" + encodeURIComponent(RECIPIENTS[0])))
@@ -1580,6 +1584,7 @@ async function play(journey, label, owner, mailbox, out) {
       turns,
       ...(reporting ? {reportingResults: reporting.samples, originalProfiles: reportingProfiles, subsetCards} : {}),
       finalVisibleCards,
+      ...(recipientInboxes ? { recipientInboxes } : {}),
       ...(connectionDelivery ? { connectionDelivery } : {}),
       ...(panelMailbox ? { panelMailbox } : {}),
       leftRunning,
@@ -1829,6 +1834,7 @@ async function judge(journey, result, requests = []) {
     moves: result.turns.filter((turn) => turn.visibleCards?.length || turn.replyTo?.length)
       .map(({ turn, replyTo, cardMessageId, visibleCards }) => ({ turn, replyTo, cardMessageId, visibleCards })),
     finalVisibleCards: result.finalVisibleCards,
+    ...(result.recipientInboxes ? { independentlyObservedRecipientInboxes: result.recipientInboxes } : {}),
     ...(journey.reportingSearch ? {
       reportingResultsAtTurn: result.reportingResults, sealedOriginalProfiles: result.originalProfiles, subsetCards: result.subsetCards,
     } : {}),

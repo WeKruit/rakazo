@@ -46,3 +46,21 @@ export function candidateGoogleMail() {
     },
   };
 }
+
+/** Independent, per-recipient transport evidence, including a successfully opened empty inbox. */
+export async function observeRecipientInboxes(addresses, read, startedAt) {
+  return Promise.all(addresses.map(async (address) => {
+    if (!isIsolatedAddress(address)) throw Error("Only isolated recipient inboxes can be observed.");
+    const letters = await read(address);
+    const deliveries = [];
+    for (const letter of letters) {
+      if (letter.ue_type === 2) continue;
+      const time = Date.parse(letter.timestamp_created);
+      if (!Number.isFinite(time) || !letter.id || letter.to_address_email_list !== address)
+        throw Error("Recipient observation did not match the requested inbox.");
+      if (time >= startedAt) deliveries.push({ id: letter.id, receivedAt: letter.timestamp_created });
+    }
+    return { address, observedFrom: new Date(startedAt).toISOString(),
+      observedThrough: new Date().toISOString(), receivedCount: deliveries.length, deliveries };
+  }));
+}

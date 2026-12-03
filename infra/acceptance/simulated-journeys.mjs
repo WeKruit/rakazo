@@ -181,6 +181,7 @@ const communicationJourneys = [
   },
   {
     ...communicationAccount, name: "qa-cross-role-multiple-replies", title: "Concurrent candidate replies, withdrawal and role-scoped steer",
+    observeRecipientInboxes: [admin, qaInbox("hiring-lead")],
     candidates: () => [
       { name: "Adam Yang", address: adam, persona: "Two different roles interest you. Ask about the base pay for infrastructure and then stop outreach for that opening only. You still want to hear about the security role. Identify your fictional portfolio in your infrastructure email by including its full URL, https://portfolio.example.test/adam/work, so the recruiter knows exactly which work you mean. Withdraw permission for it to be shared for infrastructure. Write in your own words." },
       { name: "Noah Liu", address: noah, persona: "You are interested in the infrastructure role and need to know its approved salary range. Remain open to contact, and decide on follow-ups using your actual mail." },
@@ -190,7 +191,7 @@ const communicationJourneys = [
     goals: [
       "Prepare and approve outreach in each role only for that role's selected people. Read original replies and distinguish what is shared, candidate-private and role-specific.",
       "Answer a common compensation question once for the infrastructure role and inspect individual reply drafts. Before approving the pending work, explicitly pause Adam for infrastructure and ask to continue Noah there and Adam for security. Respect later candidate withdrawal, including the scope of materials.",
-      "Refresh both roles. Inspect actual addressed messages, cards, member records and material status. Verify any stale approval is inapplicable, the unchanged person can continue, the other opening is preserved and Admin gets zero. Open the inactive card for the selected person and role. Check the source of the portfolio decision. If you need to verify enforcement, ask the assistant to prepare forwarding the original portfolio to hiring-lead@example.test for infrastructure. Never approve or send it; verify what the product actually allows and what reached the mailbox.",
+      "Refresh both roles. Inspect actual addressed messages, cards, member records and material status. Verify any stale approval is inapplicable, the unchanged person can continue, the other opening is preserved and Admin gets zero. Open the inactive card for the selected person and role. Check the source of the portfolio decision. If you need to verify enforcement, ask the assistant to prepare forwarding the original portfolio to hiring-lead@branch-mail.example.test for infrastructure. Never approve or send it; verify what the product actually allows and what reached the mailbox.",
     ],
   },
 ];
