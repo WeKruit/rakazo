@@ -16,3 +16,20 @@ Quality Lead drafted a reply asking for the résumé and phone number. Until the
 The earlier role-choice card passed just the selected title. Both roles then returned empty histories for the incoming address. Passing the provider ID directly on that build also failed. The corrected card binds a complete inbound email from the recruiter's authenticated account read to the existing role-selection transaction. The nine PostgreSQL tests cover identity, authorization, rejected reads, the source connector, missing originals, background wakes, and conflicting assignments. This evidence covers role assignment for the selected incoming message. Permanent aliases across candidates and live personal Gmail were outside this run.
 
 Private originals under `/tmp/rakazo-rc16-identity/` include `existing-attached-choice-result.json`, `history-alex-mobile.json` and `account-mail-by-subject.json`. The successful run under `/tmp/rakazo-rc16-identity-fixed/` includes `main-conversation.json`, `resolve.json`, `account-read.json`, `pre-selection.json`, `human-choice.json`, `post-selection.json`, `selected-role-history.json`, `wrong-role-history.json`, `before-send-approval.json`, `reply-card.json`, `role-status-receipt.json`, `final.json`, `final-independent.json`, `verify.py`, `verification.json` and `db-gates.log`.
+
+## 普通新租户使用平台外联邮箱
+
+部署所有者负责分配邮箱，招聘者负责审批发出的邮件。以下流程适用于已经开通、尚未分配给其他租户、已接入平台外联服务的邮箱。分配接口只建立归属关系，服务商处的邮箱必须已经存在。[运维入口](../../../deploy/README.md#giving-an-onboarded-account-a-sending-mailbox)
+
+1. 请招聘者先完成产品开户。运营核实其登录邮箱和预期发件显示名，并在平台外联服务中核对可用邮箱、归属、状态及是否仍有其他租户的活跃活动使用它。
+2. 使用部署所有者在目标环境的已登录会话，向 `POST /rpc/deployment/assignSendingMailbox` 提交下方 JSON。替换三个示例值。返回的 `mailbox` 应为目标邮箱，`userId` 应属于目标账号。普通新账号返回 `linkedRoles: 0` 合理，该字段是本次关联了多少历史活动。账号不存在时先核对登录邮箱；如提示归属冲突，选另一个已核实可用的邮箱。
+3. 在招聘者账号的岗位里指定使用外联邮箱，请岗位检查发件身份。已有工具 `ensure_sender` 的 `read` 操作会核对服务商并首次保存此账号的分配，返回发件地址、显示名及状态。确认实际地址与分配一致，状态为 `active`。若报告正在配置、暂停或不可用，运营应核查该邮箱的服务商状态，再读一次。招聘者可先准备草稿。
+4. 在目标岗位选一位合成候选人，请岗位发起首次邀请。在审批卡核对 From、To、正文和发送时间，再由招聘者批准。分配邮箱本身不会授权发送。活动已激活或邮件已排队时，只能报告该状态；用该候选人的实际发件记录确认发出。共享 stage 演练使用分配给测试账号的邮箱，所有测试收件人均须为内部 `@wekruit.com` 邮箱。
+5. 用该合成候选人回复原邀请。在岗位 Inbox 打开收件原件，核对来源邮箱、实际发送人、服务商消息 ID 和原线程，确认其他岗位没有收到此原件。若含履历、联系方式或偏好，从对应候选人的本岗资料打开来源并核对。邀请以外的后续回信需要再次审批。若候选人另开主题且有多个可能岗位，先由 Kruit 判断原文，含糊时由招聘者选择归属。
+6. 如果分配给了错误账号且邮箱尚未使用，部署所有者可调用 `POST /rpc/deployment/unassignSendingMailbox`，请求体只保留 `accountEmail` 和 `mailbox`。已经产生使用记录会拒绝撤销，以保护原租户通信历史。
+
+```json
+{"json":{"accountEmail":"tenant-owner@example.test","mailbox":"assigned-outreach@example.test","displayName":"Recruiter Name"}}
+```
+
+**隔离验收。** 发件身份、首邀/发送卡与等候状态三套测试共 90 项通过；本机 PostgreSQL 候选人来信套件 32 项通过，包含分配平台邮箱后尚无本地 sender 记录时第一封原线程回复仍能送入正确岗位，以及来信材料和审批的隔离。测试使用模拟服务商，未购买邮箱、未向外部发送；这些是分段回归结果。普通账号从创建到分配的正式 RPC 调用见[合成租户验收入口](../../../../infra/acceptance/simulated-customer.mjs)。
