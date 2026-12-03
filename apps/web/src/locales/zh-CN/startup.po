@@ -5960,3 +5960,11 @@ msgstr "转发自 Kruit"
 #: src/components/MailReplyAskContent.tsx
 msgid "Candidate replied"
 msgstr "候选人已回复"
+
+#: src/pages/recruiting/CurrentHardRequirements.tsx
+msgid "Meets requirements"
+msgstr "符合要求"
+
+#: src/pages/recruiting/CurrentHardRequirements.tsx
+msgid "More evidence needed"
+msgstr "需要更多佐证"

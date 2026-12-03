@@ -5960,3 +5960,11 @@ msgstr "Kruit से फ़ॉरवर्ड किया गया"
 #: src/components/MailReplyAskContent.tsx
 msgid "Candidate replied"
 msgstr "उम्मीदवार ने जवाब दिया"
+
+#: src/pages/recruiting/CurrentHardRequirements.tsx
+msgid "Meets requirements"
+msgstr "आवश्यकताओं को पूरा करता है"
+
+#: src/pages/recruiting/CurrentHardRequirements.tsx
+msgid "More evidence needed"
+msgstr "और प्रमाण चाहिए"

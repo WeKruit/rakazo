@@ -5960,3 +5960,11 @@ msgstr "Forwarded from Kruit"
 #: src/components/MailReplyAskContent.tsx
 msgid "Candidate replied"
 msgstr "Candidate replied"
+
+#: src/pages/recruiting/CurrentHardRequirements.tsx
+msgid "Meets requirements"
+msgstr "Meets requirements"
+
+#: src/pages/recruiting/CurrentHardRequirements.tsx
+msgid "More evidence needed"
+msgstr "More evidence needed"

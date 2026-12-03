@@ -5960,3 +5960,11 @@ msgstr "Encaminhado do Kruit"
 #: src/components/MailReplyAskContent.tsx
 msgid "Candidate replied"
 msgstr "A pessoa candidata respondeu"
+
+#: src/pages/recruiting/CurrentHardRequirements.tsx
+msgid "Meets requirements"
+msgstr "Atende aos requisitos"
+
+#: src/pages/recruiting/CurrentHardRequirements.tsx
+msgid "More evidence needed"
+msgstr "São necessárias mais evidências"

@@ -433,7 +433,7 @@ try {
       await expect(main.getByRole("button", { name: customer.name, exact: true })).toBeVisible();
       await expect(main.getByRole("table").getByRole("rowheader")).toHaveCount(1);
     } else await expect(main.getByText("No candidates yet", { exact: true })).toBeVisible();
-    await expect(main.locator("p").filter({ hasText: `0 / ${target} verified` })).toBeVisible();
+    await expect(main.locator("p").filter({ hasText: "0 shortlisted candidates" })).toBeVisible();
     await expect.poll(() => state.stream).toBe(1);
     await expect.poll(() => state.observing).toBe(true);
     await expect.poll(() => state.candidateReads).toBeGreaterThan(0);
@@ -537,8 +537,8 @@ try {
         const candidate = main.getByRole("button", { name, exact: true });
         await expect(candidate).toBeVisible({ timeout: 15_000 });
         await expect(candidate).toHaveCount(1);
-        await expect(main.getByText("Verified", { exact: true })).toBeVisible();
-        await expect(main.locator("p").filter({ hasText: "1 / 1 verified" })).toBeVisible();
+        await expect(main.getByText("Meets requirements", { exact: true })).toBeVisible();
+        await expect(main.locator("p").filter({ hasText: "0 shortlisted candidates" })).toBeVisible();
         await expect.poll(() => state.roleChangeFrames).toBeGreaterThan(state.initialRoleChanges);
         assert.ok(state.candidateReads > state.initialReads);
         assert.equal(state.stream, 1);
@@ -551,7 +551,7 @@ try {
     );
     const person = terminal.output.structured.people[0];
     const drawer = await openCandidateMaterialProfile(pages[0], person.name);
-    await expect(drawer.getByText("Verified", { exact: true })).toBeVisible();
+    await expect(drawer.getByText("Meets requirements", { exact: true })).toBeVisible();
     await expect(drawer.getByText(person.fit_reasons, { exact: true }).first()).toBeVisible();
     await expect(drawer).toContainText(String(person.match_score));
     const identityUrls = await drawer

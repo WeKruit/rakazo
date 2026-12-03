@@ -5960,3 +5960,11 @@ msgstr "Antwort der Bewerberin oder des Bewerbers"
 #: src/pages/ShellMessage.tsx
 msgid "Forwarded from Kruit"
 msgstr "Von Kruit weitergeleitet"
+
+#: src/pages/recruiting/CurrentHardRequirements.tsx
+msgid "Meets requirements"
+msgstr "Erfüllt die Anforderungen"
+
+#: src/pages/recruiting/CurrentHardRequirements.tsx
+msgid "More evidence needed"
+msgstr "Weitere Nachweise erforderlich"

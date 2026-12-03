@@ -5960,3 +5960,11 @@ msgstr "Kruit에서 전달됨"
 #: src/components/MailReplyAskContent.tsx
 msgid "Candidate replied"
 msgstr "후보자가 답장했습니다"
+
+#: src/pages/recruiting/CurrentHardRequirements.tsx
+msgid "Meets requirements"
+msgstr "요건 충족"
+
+#: src/pages/recruiting/CurrentHardRequirements.tsx
+msgid "More evidence needed"
+msgstr "추가 근거 필요"

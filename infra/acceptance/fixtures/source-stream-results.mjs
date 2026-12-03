@@ -384,7 +384,7 @@ export async function observeSourceStream({
   const progress = (page) =>
     view(page)
       .locator("p")
-      .filter({ hasText: /\d \/ \d verified/ });
+      .filter({ hasText: /\d+ shortlisted candidates/ });
   const roleRows = async () => ({
     pages: await prisma.recruitingCandidatePage.count({ where: { roleId: scope.roleId } }),
     occurrences: await prisma.recruitingCandidateOccurrence.count({
@@ -407,7 +407,7 @@ export async function observeSourceStream({
     assert.equal(state.sourceProgress.sources, native.sources);
     for (const [i, page] of pages.entries()) {
       await expect.poll(() => observations[i].candidateReads).toBeGreaterThan(priorReads[i]);
-      await expect(progress(page)).toContainText("0 / 2 verified");
+      await expect(progress(page)).toContainText("0 shortlisted candidates");
       if (expected === 2) await expect(progress(page)).toContainText(" · ");
       for (const title of previews)
         await expect(view(page).getByText(title, { exact: true })).toHaveCount(0);
@@ -461,13 +461,13 @@ export async function observeSourceStream({
     await late;
   }
   const showFinal = async (page) => {
-    await expect(progress(page)).toContainText("1 / 2 verified", { timeout: 15000 });
+    await expect(progress(page)).toContainText("0 shortlisted candidates", { timeout: 15000 });
     await expect(progress(page)).not.toContainText("Source updates");
     for (const name of finalNames)
       await expect(view(page).getByRole("button", { name, exact: true })).toBeVisible();
     for (const [name, status] of [
-      [finalNames[0], "Verified"],
-      [finalNames[1], "Pending verification"],
+      [finalNames[0], "Meets requirements"],
+      [finalNames[1], "More evidence needed"],
     ]) {
       const row = view(page)
         .getByRole("row")

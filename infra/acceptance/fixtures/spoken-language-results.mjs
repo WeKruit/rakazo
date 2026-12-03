@@ -171,11 +171,11 @@ export async function observeSpokenLanguage({
   for (const [i, page] of pages.entries()) {
     const main = page.getByRole("main");
     await expect(main.getByRole("button", { name, exact: true })).toHaveCount(2);
-    await expect(main.getByText("Pending verification", { exact: true })).toHaveCount(
+    await expect(main.getByText("More evidence needed", { exact: true })).toHaveCount(
       people.length,
     );
     await expect(
-      main.locator("p").filter({ hasText: `0 / ${people.length} verified` }),
+      main.locator("p").filter({ hasText: "0 shortlisted candidates" }),
     ).toBeVisible();
     await page.screenshot({
       path: join(directory, `language-pending-${observations[i].width}.png`),
@@ -361,10 +361,10 @@ export async function observeSpokenLanguage({
         const main = page.getByRole("main"),
           state = observations[i];
         await expect(
-          main.locator("p").filter({ hasText: `1 / ${people.length} verified` }),
+          main.locator("p").filter({ hasText: "0 shortlisted candidates" }),
         ).toBeVisible();
-        await expect(main.getByText("Verified", { exact: true })).toBeVisible();
-        await expect(main.getByText("Pending verification", { exact: true })).toHaveCount(
+        await expect(main.getByText("Meets requirements", { exact: true })).toBeVisible();
+        await expect(main.getByText("More evidence needed", { exact: true })).toHaveCount(
           people.length - 1,
         );
         await expect.poll(() => state.candidateReads).toBeGreaterThan(state.pendingReads);
@@ -394,7 +394,7 @@ export async function observeSpokenLanguage({
             links.some((href) => href.replace(/\/$/, "") === p.url),
           );
           assert.ok(person, "Drawer must identify exactly which namesake is open");
-          const state = person === confirmed ? "Verified" : "Pending verification";
+          const state = person === confirmed ? "Meets requirements" : "More evidence needed";
           await expect(panel.getByText(state, { exact: true })).toBeVisible();
           await expect(panel.getByText(person.fit, { exact: true }).first()).toBeVisible();
           await expect(panel).toContainText(String(person.score));

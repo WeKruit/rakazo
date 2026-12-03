@@ -5960,3 +5960,11 @@ msgstr "Reenviado desde Kruit"
 #: src/components/MailReplyAskContent.tsx
 msgid "Candidate replied"
 msgstr "La persona candidata ha respondido"
+
+#: src/pages/recruiting/CurrentHardRequirements.tsx
+msgid "Meets requirements"
+msgstr "Cumple los requisitos"
+
+#: src/pages/recruiting/CurrentHardRequirements.tsx
+msgid "More evidence needed"
+msgstr "Se necesitan más pruebas"

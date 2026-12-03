@@ -5960,3 +5960,11 @@ msgstr "Kruit’ten iletildi"
 #: src/components/MailReplyAskContent.tsx
 msgid "Candidate replied"
 msgstr "Aday yanıt verdi"
+
+#: src/pages/recruiting/CurrentHardRequirements.tsx
+msgid "Meets requirements"
+msgstr "Gereksinimleri karşılıyor"
+
+#: src/pages/recruiting/CurrentHardRequirements.tsx
+msgid "More evidence needed"
+msgstr "Daha fazla kanıt gerekiyor"

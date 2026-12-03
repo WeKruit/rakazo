@@ -1,3 +1,4 @@
+import { parseCsv } from "../../core/src/csv.js";
 import { recruitingSearchBriefMarkdown } from "@rakazo/contracts";
 import { readRoleActivity } from "./role-activity.js";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
@@ -642,11 +643,16 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
         throw new Error("Unexpected search operation");
       });
       const connector = new McpConnector(prisma, {} as never, { network: TEST_NETWORK });
+      const deliveredCsv = new Map<string, string>();
       const deps = {
         prisma,
         jobs: { enqueue: vi.fn(async () => {}) },
         events: { wakeSessions: vi.fn(async () => {}) },
-        artifacts: { put: async () => ({ id: crypto.randomUUID() }) } as never,
+        artifacts: { put: async (file: {mimeType: string; bytes: Uint8Array}) => {
+          const id = crypto.randomUUID();
+          if (file.mimeType === "text/csv") deliveredCsv.set(id, Buffer.from(file.bytes).toString("utf8"));
+          return {id};
+        } } as never,
       };
       const check = (now: number) =>
         waitForRecruitingAgentRun(
@@ -1244,6 +1250,32 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
             remaining: target - 1,
             verifiedAwaitingPresentation: 0,
           });
+          const message = await prisma.message.findFirstOrThrow({
+            where: {threadId: f.thread.id, clientNonce: {startsWith: "recruiting-round-list:"}},
+          });
+          const blocks = message.blocks as {kind: string; text?: string; artifactId?: string}[];
+          const file = blocks.find(b=>b.kind==="file");
+          const storedFile = await prisma.artifact.findUniqueOrThrow({where: {id: file!.artifactId!}});
+          const csv = parseCsv(deliveredCsv.get(storedFile.storageKey)!);
+          const chat = blocks.find(b=>b.kind==="text")!.text!;
+          const members = await prisma.recruitingCandidateOccurrence.findMany({where:{roleId:scope.roleId}});
+          for (const person of output.structured.people) {
+            expect(members.find(row=>row.linkedinUrl === person.linkedin_url)?.name).toBe(person.name);
+            const row = csv.rows.find(cells=>cells[csv.header.indexOf("LinkedIn")] === person.linkedin_url);
+            if (person.hard_criteria[0]!.status !== "confirmed") {
+              expect(row).toBeUndefined();
+              expect(chat).not.toContain(person.linkedin_url);
+              continue;
+            }
+            expect(row).toBeDefined();
+            expect(row![csv.header.indexOf("Name")]).toBe(person.name);
+            expect(row![csv.header.indexOf("Grade")]).toBe(person.match_tier);
+            expect(row![csv.header.indexOf("Match score")]).toBe(String(person.match_score));
+            expect(row![csv.header.indexOf("Selection reason")]).toBe(person.fit_reasons);
+            expect(chat).toContain(person.name);
+            expect(chat).toContain(person.linkedin_url);
+          }
+          expect(csv.rows).toHaveLength(progress.counted);
           expect(progress.searchDelivery).toBeUndefined();
           expect(progress.activeSearchRunId).toBeNull();
           expect(
