@@ -467,7 +467,7 @@ try {
   const staleView = await context.newPage();
   await staleView.goto(`/app/g/${second.groupId}?view=results`);
   await expect(
-    staleView.getByRole("main").getByRole("button", { name: formerMember.name, exact: true }),
+    staleView.getByRole("main").getByRole("button", { name: `View ${formerMember.name}`, exact: true }),
   ).toBeVisible();
   await prisma.recruitingCandidate.delete({
     where: {
@@ -574,7 +574,17 @@ try {
       c.expected.resume.bytes,
     );
     const region = candidateMaterialsRegion(page);
-    await expect(region.getByRole("listitem")).toHaveCount(items.length);
+    const source = region.getByRole("link").filter({ hasText: c.subject });
+    await expect(source).toHaveCount(1);
+    const [mailPage] = await Promise.all([
+      context.waitForEvent("page"),
+      source.click({ modifiers: ["ControlOrMeta"] }),
+    ]);
+    const originalArticle = mailPage.getByTestId("email-conversation").getByRole("article", { name: c.subject, exact: true });
+    await expect(originalArticle.getByText(c.body, { exact: true })).toBeVisible();
+    await expect(originalArticle.locator("dd").filter({ hasText: c.p.email })).toHaveText(c.p.email);
+    await mailPage.screenshot({ path: join(dir, `${label}-source.png`) });
+    await mailPage.close();
     for (const other of cases.filter((other) => other !== c)) {
       await expect(region).not.toContainText(other.expected.contact.value);
       await expect(region).not.toContainText(other.subject);

@@ -8,7 +8,7 @@ const { expect } = createRequire(
 )("@playwright/test");
 
 export async function openCandidateMaterialProfile(page, displayName) {
-  const row = page.getByRole("main").getByRole("button", { name: displayName, exact: true });
+  const row = page.getByRole("main").getByRole("button", { name: `View ${displayName}`, exact: true });
   await row.click();
   const panel = page.getByTestId("recruiting-detail-panel");
   await expect(panel.getByRole("heading", { name: displayName, exact: true })).toBeVisible();
@@ -31,7 +31,7 @@ export async function readCandidateMaterialProfile(
   const item = (label) => region.getByRole("listitem").filter({ has: page.getByText(label) });
   const current = item(/^(Current résumé|当前简历)$/);
   const preferredLabel = /^(Preferred contact|首选联系方式)(?: · |$)/;
-  const preferred = item(preferredLabel);
+  const preferred = page.getByTestId("recruiting-detail-panel").getByRole("listitem").filter({ has: page.getByText(preferredLabel) });
   await expect(current).toHaveCount(1);
   await expect(preferred).toHaveCount(1);
   const value = preferred.getByText(contact.value, { exact: true });
