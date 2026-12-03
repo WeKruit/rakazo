@@ -224,7 +224,7 @@ import {
   InvalidSpaceNameError,
   IsolationError,
   listRecruitingInbox,
-  listRecruitingShortlistDates,
+  recruitingOverviewRoster,
   listRoutinesDto,
   lockOwnedGroup,
   mapRoutine,
@@ -4127,10 +4127,9 @@ export function createRouter(deps: RouterDeps) {
       }),
       overview: authed.recruiting.overview.handler(async function* ({ context }) {
         const actor = context.actor;
-        const links = await getRecruitingGroupLinks(deps.prisma, actor, { archived: false });
-        const groups = [...links].flatMap(([id, link]) =>
-          link.roleId ? [{ id, threadId: link.threadId }] : [],
-        );
+        const groups = await recruitingOverviewRoster(deps.prisma, actor);
+        const byGroup = new Map(groups.map((group) => [group.id, group.roleId]));
+        const byRole = new Map(groups.map((group) => [group.roleId, group.shortlist]));
         const targets = new Map<string, ReturnType<typeof resolveThreadTarget>>();
         const targetOf = (group: { id: string }) => {
           let target = targets.get(group.id);
@@ -4157,8 +4156,8 @@ export function createRouter(deps: RouterDeps) {
         const events = streamRecruitingOverview(
           groups,
           {
-            roleId: async (group) => links.get(group.id)?.roleId ?? null,
-            shortlist: (roleId) => listRecruitingShortlistDates(deps.prisma, actor, roleId),
+            roleId: async (group) => byGroup.get(group.id) ?? null,
+            shortlist: async (roleId) => byRole.get(roleId)!,
             candidates: async (group, signal) => {
               const { target, ...read } = await readDeps(group, signal);
               return getRecruitingRoleCandidates(

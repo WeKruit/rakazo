@@ -6940,6 +6940,32 @@ export async function listRecruitingCandidates(
   );
 }
 
+/** Saved Home totals for the recruiter's active role conversations, from a single snapshot. */
+export async function recruitingOverviewRoster(prisma: Pick<PrismaClient, "$queryRaw">, actor: Actor) {
+  const groups = await prisma.$queryRaw<{
+    id: string;
+    roleId: string;
+    threadId: string;
+    dates: (Date | null)[];
+  }[]>(Prisma.sql`
+    SELECT g.id, r.id AS "roleId", t.id AS "threadId",
+      ARRAY(SELECT c."shortlistedAt" FROM recruiting_candidates c
+            WHERE c."roleId"=r.id AND c.shortlisted) AS dates
+    FROM chat_groups g
+    JOIN threads t ON t."groupId"=g.id AND t."spaceId"=g."spaceId" AND t."userId"=g."userId"
+    JOIN recruiting_roles r ON r.id=t."activeRecruitingRoleId" AND r."sourceThreadId"=t.id
+      AND r."spaceId"=g."spaceId" AND r."userId"=g."userId" AND r."archivedAt" IS NULL
+    WHERE g."userId"=${actor.userId} AND g."spaceId"=${actor.spaceId} AND g."archivedAt" IS NULL
+      AND (SELECT count(*) FROM chat_group_members m JOIN bots b ON b.id=m."botId"
+           WHERE m."groupId"=g.id AND b."archivedAt" IS NULL) >= ${GROUP_MEMBER_MIN}
+    ORDER BY g.pinned DESC, g."updatedAt" DESC, g.id
+  `);
+  return groups.map(({ dates, ...group }) => ({
+    ...group,
+    shortlist: { total: dates.length, dates: dates.map((date) => date?.toISOString() ?? null) },
+  }));
+}
+
 /** Shortlisted people's shortlist dates for one role; one narrow indexed read, no reports. */
 export async function listRecruitingShortlistDates(
   prisma: PrismaClient,

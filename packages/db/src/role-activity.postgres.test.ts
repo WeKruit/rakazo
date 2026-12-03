@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { PrismaClient } from "./client.js";
 import { createDb, Prisma } from "./client.js";
 import { createGroupRepos } from "./groups.js";
-import { getRecruitingGroupLinks, listRecruitingCandidates } from "./recruiting.js";
+import { getRecruitingGroupLinks, listRecruitingCandidates, recruitingOverviewRoster } from "./recruiting.js";
 import {
   markRecruitingSearchCollected,
   releaseRecruitingDiscovery,
@@ -203,7 +203,20 @@ describePostgres("readRoleActivity (PostgreSQL)", () => {
     });
     expect(active.find((g) => g.id === chat.id)?.roleId).toBeUndefined();
     expect(active.find((g) => g.id === role.id)?.roleId).toBe(role.roleId);
+    const when = new Date("2026-10-01T10:00:00.000Z");
+    await prisma.recruitingCandidate.createMany({ data: [
+      { roleId: role.roleId!, candidateKey: "dated", shortlisted: true, shortlistedAt: when },
+      { roleId: role.roleId!, candidateKey: "undated", shortlisted: true },
+      { roleId: role.roleId!, candidateKey: "saved" },
+    ] });
+    const overview = await recruitingOverviewRoster(prisma, owner);
+    expect(overview.find((item) => item.id === role.id)?.shortlist).toEqual({
+      total: 2, dates: expect.arrayContaining([when.toISOString(), null]),
+    });
+    expect(overview.some((item) => item.id === chat.id)).toBe(false);
+    expect(await recruitingOverviewRoster(prisma, { ...owner, userId: "another-user" })).toEqual([]);
     for (const group of [chat, role]) await repos.archiveGroup(owner, group.id);
+    expect((await recruitingOverviewRoster(prisma, owner)).some((item) => item.id === role.id)).toBe(false);
     const archive = await getRecruitingGroupLinks(prisma, owner, { archived: true });
     expect([...archive.keys()]).toEqual([role.id]);
     expect(
