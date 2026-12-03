@@ -571,6 +571,10 @@ export async function prepareAgentRun(
     : {};
   prepared.query = `${args.query ?? ""}\nExplicit hard requirements for the individual judgments: ${JSON.stringify(hardCriteria)}`;
   if (searchBrief) prepared.query += `\nUse this current role brief when earlier search wording conflicts. Preferences guide discovery only.\n${searchBrief}`;
+  const roundDirections = "roundDirections" in admission ? admission.roundDirections : [];
+  if (roundDirections.length) {
+    prepared.query += `\nRecruiter direction for this discovery only, in chronological order. Later corrections supersede earlier wording on the same point. Keep the saved hard requirements for grading.\n${JSON.stringify(roundDirections.map(({ quote, summary }) => ({ recruiterWords: quote, direction: summary })))}`;
+  }
   if (targeted)
     prepared.query +=
       "\nVerify only the people in input.data. Preserve their identities. Return no new people.";
@@ -584,6 +588,7 @@ export async function prepareAgentRun(
       hardCriteria,
       candidateKeys: keys,
       ...(history ? { sourceExclusionEffectId: history.id } : {}),
+      ...(roundDirections.length ? { roundDirections } : {}),
       ...(!targeted ? { maxPeople } : {}),
       creationKey: receipt.creationKey,
       createdAt: receipt.dispatch?.createdAt ?? new Date().toISOString(),

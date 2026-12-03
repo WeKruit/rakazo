@@ -1939,6 +1939,7 @@ export async function readRecruitingFeedbackContext(
     expectedRoleRevision?: number;
     sourceRefs: readonly RecruitingSourceRef[];
     candidateKeys?: readonly string[];
+    verifyRoundDirection?: boolean;
   },
 ): Promise<{
   source: RecruitingSourceRef;
@@ -1948,7 +1949,12 @@ export async function readRecruitingFeedbackContext(
   choice?: RecruitingCandidateFeedbackSelection["choice"];
 }> {
   return prisma.$transaction(async (tx) => {
-    const { message: _message, ...result } = await feedbackContextInTransaction(tx, actor, input);
+    const { message, ...result } = await feedbackContextInTransaction(tx, actor, input);
+    if (input.verifyRoundDirection &&
+        (!isNativeHumanMessage(message) || !MessageBlockSchema.array().parse(message.blocks)
+          .some(block => block.kind === "text" && block.text.includes(input.intent.quote)))) {
+      throw new RecruitingSourceCheckError(result.source.id, "Quote the recruiter's actual next-round instruction from this message.");
+    }
     return result;
   });
 }

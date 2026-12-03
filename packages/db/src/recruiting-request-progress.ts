@@ -1,3 +1,4 @@
+import { pendingRoundDirections } from "./recruiting-round-direction.js";
 import type { RecruitingBriefDraft, RecruitingCriterion, Actor, ExaRunBinding, RecruitingCandidateQualification } from "@rakazo/contracts";
 import {
   recruitingSearchBriefMarkdown,
@@ -704,6 +705,7 @@ export async function continueRoleDiscovery(
   )
     return null;
   const { spaceId, userId, threadId, botId } = key;
+  const directions = await pendingRoundDirections(tx, key);
   const notice = await submitConversationWakeOnce(
     tx,
     { spaceId, userId, threadId, botId },
@@ -714,11 +716,11 @@ export async function continueRoleDiscovery(
         internal: true,
         recruitingRequestId: requestId,
         wakeKey: `recruiting-request:${key.roleId}:${requestId}:${cause}`,
-        text: facts.replacementCalibration
+        text: (facts.replacementCalibration
           ? `The recruiter rejected the current calibration profile on request ${requestId} and requested a replacement. Use the recorded round feedback and publish a new sample of ten different people. Show the replacement to the recruiter and check the current request before continuing.`
           : facts.needsNewCalibrationSample
             ? `The original calibration on request ${requestId} contains fewer than ten different people. Complete a new sample of ten previously unshown people for the recruiter to review.`
-            : `The recruiter authorized sourcing on request ${requestId}. At this update ${counted} / ${target} were verified in Results, with ${remaining} still needed. Optional feedback is open. Check the current request, saved people and running work before continuing.`,
+            : `The recruiter authorized sourcing on request ${requestId}. At this update ${counted} / ${target} were verified in Results, with ${remaining} still needed. Optional feedback is open. Check the current request, saved people and running work before continuing.`) + (directions.length ? "\nPending recruiter guidance for the next discovery, oldest first: " + JSON.stringify(directions.map(({ quote, summary }) => ({ quote, summary }))) : ""),
       },
     },
   );

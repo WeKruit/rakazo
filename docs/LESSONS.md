@@ -526,3 +526,5 @@ that repeats into the existing line instead of adding another.
 - For every recruiting gap, record the recruiter-visible expectation, the first observed mismatch, the evidence on each side, the owner and the proposed fix. Trace the same original, role, run and revision from input through what the agent actually received, tool arguments, persisted record, downstream receipt and UI. Label missing evidence explicitly. A saved message, a tool saying “recorded”, and application of the change by the next search are separate claims.
 
 - When the source request, later material, and a confirmation are separate messages, deliver them in original conversation sequence. A confirmation that explicitly references an unavailable original cannot establish a complete handoff. Verify this using the destination message blocks.
+
+- For a next-round sourcing instruction, compare its native recruiter receipt with the resumed sourcer input and the outgoing provider request. Check a failed run, a later correction and the first successful collection before deciding whether the instruction has been used.

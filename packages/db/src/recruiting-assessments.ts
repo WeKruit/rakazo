@@ -1,3 +1,4 @@
+import { pendingRoundDirections } from "./recruiting-round-direction.js";
 import { recruitingCriterionText } from "@rakazo/contracts";
 import type {
   ExaAssessmentEvidence,
@@ -106,6 +107,7 @@ export async function reserveRecruitingDiscovery(
       WHERE "roleId"=${scope.roleId} AND "sourceMessageId"=${requestId} AND "activeSearchKey" IS NULL AND "stoppedAt" IS NULL`;
     if (changed !== 1) throw new Error("The search changed or is already in flight.");
     const snapshot = await roleSearchRequirementsSnapshot(tx, scope);
+    const roundDirections = await pendingRoundDirections(tx, scope);
     const reservedUsd = dispatch
       ? await reserveRecruitingSearchBudget(
           tx,
@@ -123,6 +125,7 @@ export async function reserveRecruitingDiscovery(
         requirementsRevision: snapshot.revision,
         hardCriteria: snapshot.hardCriteria,
         candidateKeys: [],
+        ...(roundDirections.length ? { roundDirections } : {}),
         ...(dispatch.sourceExclusionEffectId
           ? { sourceExclusionEffectId: dispatch.sourceExclusionEffectId }
           : {}),
@@ -143,7 +146,7 @@ export async function reserveRecruitingDiscovery(
         },
       });
     }
-    return { requestId, maxPeople, ...snapshot, reservedUsd };
+    return { requestId, maxPeople, ...snapshot, reservedUsd, roundDirections };
   });
 }
 
@@ -161,6 +164,7 @@ export async function recordPendingRecruitingSearch(
     hardCriteria: { id: string; statement: string }[];
     candidateKeys: string[];
     sourceExclusionEffectId?: string;
+    roundDirections?: ExaRunBinding["roundDirections"];
     creationKey: string;
     createdAt: string;
   },
@@ -328,9 +332,11 @@ export async function markRecruitingSearchCollected(
   db: Pick<PrismaClient, "$executeRaw">,
   binding: { roleId: string; creationKey: string; runId: string },
   terminalEffectId: string,
+  directionsApplied = false,
 ) {
   await db.$executeRaw`UPDATE external_effects SET result =
-    result || jsonb_build_object('recruitingCollectionEffectId', ${terminalEffectId}::text)
+    result || jsonb_build_object('recruitingCollectionEffectId', ${terminalEffectId}::text) ||
+      CASE WHEN ${directionsApplied}::boolean THEN '{"roundDirectionsApplied":true}'::jsonb ELSE '{}'::jsonb END
     WHERE "idempotencyKey"=${binding.creationKey} AND status='completed'
     AND result #>> '{recruitingSearchBinding,roleId}'=${binding.roleId}
     AND result #>> '{recruitingSearchBinding,runId}'=${binding.runId}
