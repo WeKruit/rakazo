@@ -5,7 +5,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { once } from "node:events";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { join } from "node:path";
@@ -53,6 +53,9 @@ const evidence = {
 };
 const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const loseGmailReceipt = process.argv.includes("--lose-gmail-receipt");
+const paidSource = process.env.REPLAY_ROLE_REQUESTS
+  ? JSON.parse(await readFile(process.env.REPLAY_ROLE_REQUESTS, "utf8"))
+  : null;
 const stopAndReopen = process.argv.includes("--stop-and-reopen");
 const edge = await openMailBrowserOrigin(dir, process.env.LAUNCH_WEB_DIR);
 const tokens = new Map();
@@ -95,7 +98,7 @@ const provider = createServer(async (req, res) => {
   const { raw } = JSON.parse(Buffer.concat(chunks));
   const mime = Buffer.from(raw, "base64url").toString("utf8");
   const to = mime.match(/^To: ([^\r\n]+)$/im)?.[1]?.trim();
-  if (!to?.endsWith("@example.test")) {
+  if (!to || !/@(?:branch-mail\.)?example\.test$/i.test(to)) {
     res.writeHead(422);
     return res.end("{}");
   }
@@ -387,13 +390,14 @@ try {
       resume,
     };
   }
-  const chosen = await prepare("Analytics Engineer", "analytics", "alex@example.test");
-  const other = await prepare("Platform Engineer", "platform", "riley@example.test");
+  const chosen = await prepare(paidSource ? "Security Engineer" : "Analytics Engineer", "analytics", paidSource ? "adam.ylol@branch-mail.example.test" : "alex@example.test");
+  const other = await prepare(paidSource ? "Infrastructure Engineer" : "Platform Engineer", "platform", paidSource ? "adam.ylol@branch-mail.example.test" : "riley@example.test");
+  const roleDeliveries = async role => (await delivered(role.recipient)).filter(mail => mail.from === role.mailbox);
   assert.notEqual(chosen.cardId, other.cardId);
   assert.notEqual(chosen.hash, other.hash);
   assert.notEqual(chosen.sourceId, other.sourceId);
   assert.equal(
-    (await delivered(chosen.recipient)).length + (await delivered(other.recipient)).length,
+    (await roleDeliveries(chosen)).length + (await roleDeliveries(other)).length,
     0,
   );
   evidence.originals = [chosen, other].map(({ resume, ...row }) => row);
@@ -416,10 +420,45 @@ try {
   page = await context.newPage();
   const mainUrl = `${origin}/app/g/${global.id}?view=conversation`;
   await page.goto(mainUrl);
-  const words = stopAndReopen
+  const words = paidSource ? paidSource.steer : stopAndReopen
     ? "Stop only the Platform Engineer invitation for Riley. Leave the Analytics invitation for Alex ready to review on my phone."
     : "Only the Analytics Engineer invitation to Alex is ready for my approval. Show me its original card. Leave the Platform Engineer invitation pending.";
   const composer = page.locator('textarea[name="chat-message"]');
+  if (paidSource) {
+    const attachment = await renderRoleDocumentPdf("Two approved isolated role briefs to review.");
+    const uploaded = await rpc("artifacts/create", { groupId: global.id, name: "role-briefs.pdf",
+      mimeType: "application/pdf", contentBase64: Buffer.from(attachment).toString("base64") });
+    const submitted = await rpc("threads/send", {groupId:global.id, text:paidSource.first, artifactIds:[uploaded.id]});
+    const firstMessage = await p.message.findFirstOrThrow({ where:{threadId:global.thread.id, seq:submitted.seq} });
+    const bot = await p.bot.findUniqueOrThrow({where:{id:home.botId}});
+    const run = await p.run.create({data:{...actor,threadId:global.thread.id,botId:bot.id,
+      sourceMessageId:firstMessage.id,trigger:"user",status:"running"}});
+    const def = coordinationTools({deps:{prisma:p,events,jobs:app.jobs},
+      operation:async()=>({run,bot,thread:global.thread,secrets:{values:[]}})}).find(t=>t.name==="delegate_work");
+    evidence.initialForwards = [];
+    for (const target of [other, chosen]) {
+      const beforeGrant = await app.app.request("/rpc/artifacts/get", {
+        method: "POST", headers: {cookie, origin, "content-type":"application/json"},
+        body: JSON.stringify({json:{groupId:target.groupId,artifactId:uploaded.id}}),
+      });
+      assert.equal(beforeGrant.status,404);
+      const result = await invoke(def,{role_id:target.roleId},{...actor,botId:bot.id,threadId:global.thread.id,
+        sessionId:run.id,roleId:null,hideVendors:true},run.id);
+      assert.equal(result.details?.roleId,target.roleId,JSON.stringify(result.details));
+      const copied = await p.message.findMany({where:{threadId:target.threadId},orderBy:{seq:"desc"},take:12});
+      const forward = copied.find(m=>m.blocks.some(b=>b.kind==="bot_message_received" && b.recruiterWords===paidSource.first));
+      assert.ok(forward, "Target must retain the recruiter's exact source words");
+      assert.ok(forward.blocks.some(b=>b.text?.includes(uploaded.id)), "Task must retain the exact artifact ID");
+      const file = forward.blocks.find(b=>b.kind==="file" && b.artifactId===uploaded.id);
+      assert.ok(file, "The source attachment must be a file in the handed-off request");
+      const copy = await rpc("artifacts/get",{groupId:target.groupId,artifactId:file.artifactId});
+      assert.equal(digest(Buffer.from(copy.contentBase64,"base64")), digest(attachment));
+      evidence.initialForwards.push({roleId:target.roleId,original:firstMessage.id,target:forward.id,
+        sourceFile:uploaded.id,copyFile:file.artifactId,sha256:digest(attachment), deniedBefore:beforeGrant.status, wordsSha256:digest(paidSource.first)});
+    }
+    await p.run.update({ where:{id:run.id}, data:{status:"completed",completedAt:new Date()} });
+    await page.reload();
+  }
   await composer.fill(words);
   const sending = page.waitForResponse((r) => new URL(r.url()).pathname === "/rpc/threads/send", {
     timeout: 15000,
@@ -461,7 +500,7 @@ try {
     control.id,
   );
   assert.equal(delegated.details?.roleId, target.roleId, JSON.stringify(delegated.details));
-  const jobs = await p.childJob.findMany({ where: { ...actor, parentThreadId: global.thread.id } });
+  const jobs = await p.childJob.findMany({ where: { ...actor, parentThreadId: global.thread.id, ...(paidSource ? {childThreadId:target.threadId} : {}) } });
   assert.equal(jobs.length, 1);
   assert.equal(jobs[0].childThreadId, target.threadId);
   const forwarded = await p.message.findMany({
@@ -474,7 +513,7 @@ try {
     childThreadId: jobs[0].childThreadId,
     messageIds: jobs[0].messageIds,
   };
-  assert.equal((await delivered(chosen.recipient)).length, 0);
+  assert.equal((await roleDeliveries(chosen)).length, 0);
   const list = page.getByRole("navigation", { name: "Role conversations" });
   await expect(
     list.getByRole("button").filter({ has: page.getByText(chosen.title, { exact: true }) }),
@@ -490,7 +529,7 @@ try {
         ...actor,
         threadId: thread.id,
         botId: bot.id,
-        sourceMessageId: forwarded[0].id,
+        sourceMessageId: forwarded.find(m => JSON.stringify(m.blocks).includes(words)).id,
         trigger: "user",
         status: "running",
       },
@@ -558,6 +597,7 @@ try {
       .filter({ has: page.getByText(chosen.title, { exact: true }) })
       .click();
     evidence.stopped = {
+      ...(paidSource ? {steerSha256:digest(words), survivingOriginalCard:chosen.cardId} : {}),
       roleId: other.roleId,
       cardId: other.cardId,
       staleApprovalStatus: denied.status,
@@ -601,7 +641,7 @@ try {
     evidence.freshWorkerProcesses = 2;
     if (loseGmailReceipt) {
       const settled = await p.externalEffect.findUniqueOrThrow({where:{id:chosen.effectId}});
-      const [mail] = await delivered(chosen.recipient);
+      const [mail] = await roleDeliveries(chosen);
       assert.equal(settled.status,"completed");
       assert.equal(settled.result.emails[0].result.structuredContent.messageId,mail.id);
       evidence.recoveredGmailReceipt = {originalCardId:chosen.cardId, effectId:settled.id, messageId:mail.id};
@@ -611,16 +651,17 @@ try {
     assert.equal(sent.details?.emails?.[0]?.status, "sent", JSON.stringify(sent.details));
     await chosen.resume();
   }
-  const inbox = await delivered(chosen.recipient);
+  const inbox = await roleDeliveries(chosen);
   assert.equal(inbox.length, 1);
-  assert.equal((await delivered(other.recipient)).length, 0);
+  assert.equal((await roleDeliveries(other)).length, 0);
   const [mail] = inbox;
   assert.equal(mail.from, chosen.mailbox);
   assert.equal(mail.to, chosen.recipient);
   const mime = Buffer.from(mail.raw, "base64url").toString("utf8");
   assert.ok(mime.includes(`${chosen.title} invitation`));
   assert.ok(mime.includes(`${chosen.short}-brief.pdf`));
-  assert.ok(!mime.includes(other.recipient));
+  if (chosen.recipient !== other.recipient) assert.ok(!mime.includes(other.recipient));
+  assert.ok(!mime.includes(other.mailbox));
   const encoded = mime.match(
     /Content-Disposition: attachment;[^\r]+\r\nContent-Transfer-Encoding: base64\r\n\r\n([A-Za-z0-9+/=\r\n]+?)\r\n--/,
   );
@@ -647,7 +688,7 @@ try {
     const frozen = await other.resume();
     assert.equal(frozen.details?.approval, "paused");
   }
-  assert.equal((await delivered(other.recipient)).length, 0);
+  assert.equal((await roleDeliveries(other)).length, 0);
   await writeFile(join(dir, "selected-message.eml"), mime, { mode: 0o600 });
   evidence.delivery = {
     id: mail.id,

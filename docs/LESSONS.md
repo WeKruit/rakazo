@@ -531,3 +531,4 @@ that repeats into the existing line instead of adding another.
 - A reusable procedure can be read correctly and still produce the wrong deliverable when publication adds an unrequested step. Compare the published body with the approved method, then exercise it in a different role.
 
 - 2026-12-03 · A sent-folder search by recipient and time can select a different email. Bind a provider-supported identifier to each approved dispatch before sending, verify that exact sent item, and preserve uncertainty when the identifier or positive proof is unavailable.
+- A cross-role handoff that includes a valid artifact ID can still return 404. Commit the recruiter-supplied file block on the receiving task in the same transaction, then open the file under the receiving role and compare its bytes.

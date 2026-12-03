@@ -110,6 +110,8 @@ export async function roleRequestParts(
   return {
     words: latest ? text(latest) : request.words,
     earlier: earlier.map(text).filter(Boolean),
+    ...(attachments.length ? { fileBlocks: [...earlier, ...(latest ? [latest] : [])].flatMap(message =>
+      message.blocks.filter(block => block.kind === "file" || block.kind === "image")) } : {}),
     files: attachments.map((file) => `${file.name} (artifact ${file.artifactId})`),
     attachments,
   };
