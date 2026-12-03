@@ -3679,7 +3679,13 @@ describe("retained candidate report API", () => {
       outputId: null,
       observedAt: "2026-10-17T00:00:00.000Z",
     };
-    const page = { ...input, roleRevisionId: "revision", items: [occurrence], nextCursor: null, total: 1 };
+    const page = {
+      ...input,
+      roleRevisionId: "revision",
+      items: [occurrence],
+      nextCursor: null,
+      total: 1,
+    };
     vi.mocked(db.listRecruitingCandidateSources).mockResolvedValue(page);
     const get = vi.fn(async () => bytes);
     const findFirst = vi.fn(async () => ({
@@ -5226,6 +5232,38 @@ describe("live CRM browser reads", () => {
     else await read.catch(() => undefined);
     const tools = f.execute.mock.calls.map(([call]) => call.route!.toolName);
     expect(tools.filter((tool) => tool === "list_crm_memberships")).toHaveLength(calls);
+  });
+  it("leaves an uncertain sync page for the next checkpoint retry", async () => {
+    const f = browserFixture();
+    const original = f.execute.getMockImplementation()!;
+    let pages = 0;
+    f.execute.mockImplementation(async function* (call, context) {
+      if (call.route?.toolName === "list_crm_candidates" && ++pages === 1) {
+        yield { type: "error", message: "Connection closed", outcome: "uncertain" };
+        return;
+      }
+      yield* original(call, context);
+    });
+    const readPage = () =>
+      api.getRecruitingCrmData(
+        f.deps,
+        actor,
+        target,
+        {
+          operation: "candidates",
+          organizationId: org,
+          serverId: "crm",
+          serverRevision: 3,
+          limit: 50,
+          offset: 0,
+          includeArchived: true,
+        },
+        { retryUncertain: false },
+      );
+    await expect(readPage()).rejects.toMatchObject({ code: "SERVICE_UNAVAILABLE" });
+    expect(pages).toBe(1);
+    await expect(readPage()).resolves.toMatchObject({ operation: "candidates" });
+    expect(pages).toBe(2);
   });
   it("discovers only assigned first-party sources and returns actual stored correspondence identities", async () => {
     const f = browserFixture();

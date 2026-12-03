@@ -327,4 +327,4 @@
 | 登录连通性、岗位记忆 | 本版 smoke 和 memory 两个验收模块通过。 | 已通过 |
 
 - 手机 Candidates 内打开岗位聊天：原布局固定占 55dvh，审批卡可读区域过小。b99c92d79 改为小屏聊天覆盖岗位工作区，关闭返回原名单。390px 和 1440px 本地浏览器回归通过，待 stage 部署。
-- headhunter-test I/O 告警：项目状态 ACTIVE_HEALTHY。本次只读累计统计中，带 include_archived 的 crm_list_candidates 调用形状有 129,799,512 个临时块写入。需对照告警时间段增量与 Dashboard Disk IO Balance，再归因本次告警；排查期间不发起共享库压测。
+- headhunter-test I/O 告警：项目状态 ACTIVE_HEALTHY。本次只读累计统计中，带 include_archived 的 crm_list_candidates 调用形状有 129,799,512 个临时块写入。需对照告警时间段增量与 Dashboard Disk IO Balance，再归因本次告警；排查期间不发起共享库压测。 本地定位到包含归档联系人的调用来自组织级 CRM 同步，每页 50 人。连接中断且执行结果未知时，旧调用方会立即重发同页。已改为由同步游标恢复，交互式查询保留原重试行为。两次采样之间临时写入没有增加，本次告警的时间关联仍待核对。

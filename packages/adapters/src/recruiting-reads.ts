@@ -391,9 +391,7 @@ async function nativeRecruitingCorrespondence(
           recipients: [email.to_address_email_list],
           subject: email.subject,
           body: text!,
-          snippet:
-            email.body_fallback_reason != null ||
-            !(email.body.text || email.body.html),
+          snippet: email.body_fallback_reason != null || !(email.body.text || email.body.html),
           date: email.timestamp_email,
           url: null,
         },
@@ -1234,8 +1232,20 @@ export async function getRecruitingCorrespondence(
       ),
     };
     timer?.mark("mailConnectionsMs");
-    if (view === "inbox" && workspace && !page.savedReceipts && !page.message && !page.cursor && !page.contactEmail)
-      output.outboundWork = await recruiting.readRoleMailWork(prisma, actor, workspace.role.id, target.threadId);
+    if (
+      view === "inbox" &&
+      workspace &&
+      !page.savedReceipts &&
+      !page.message &&
+      !page.cursor &&
+      !page.contactEmail
+    )
+      output.outboundWork = await recruiting.readRoleMailWork(
+        prisma,
+        actor,
+        workspace.role.id,
+        target.threadId,
+      );
     if (page.contactEmail) {
       if (view !== "inbox" || !workspace || !crmReads) throw new ORPCError("BAD_REQUEST");
       await refreshRecruitingCorrespondence(
@@ -2413,10 +2423,7 @@ export async function getRecruitingCorrespondence(
           recipients: email.to_address_email_list ? [email.to_address_email_list] : [],
           subject: email.subject,
           body: text,
-          snippet:
-            (listRead && !native) ||
-            email.body_fallback_reason != null ||
-            !fullText,
+          snippet: (listRead && !native) || email.body_fallback_reason != null || !fullText,
           date: email.timestamp_email,
           url: null,
         });
@@ -2715,7 +2722,7 @@ type RecruitingCrmRoleLookup = { operation: "role"; reference: RecruitingCrmRole
  * `allPages` returns every candidate of the role in one result: the role binding is checked once,
  * then only the candidate pages are read, instead of re-reading memberships and the role per page.
  */
-type CrmReadOptions = { source?: "projection"; allPages?: true };
+type CrmReadOptions = { source?: "projection"; allPages?: true; retryUncertain?: false };
 export function getRecruitingCrmData(
   deps: RecruitingCrmReadDeps,
   actor: Actor,
@@ -2866,9 +2873,10 @@ export async function getRecruitingCrmData(
       await sourceFence(server, tool);
       let results: unknown[] = [];
       let failed = false;
-      // These are all reads. A connection that broke mid-call (a server restart closes pooled
-      // sessions) gets one more try; the connector already dropped that session.
-      for (let attempt = 0; attempt < 2; attempt++) {
+      // A checkpointed sync retries from its saved cursor. The original provider query
+      // may still be running after a transport disconnect.
+      const attempts = options?.retryUncertain === false ? 1 : 2;
+      for (let attempt = 0; attempt < attempts; attempt++) {
         results = [];
         failed = false;
         let broken = false;

@@ -146,8 +146,7 @@ async function syncSlice(
   const dryRun = input.dryRun === true;
   const read: CrmRead =
     options.read ??
-    ((request) =>
-      getRecruitingCrmData(deps, actor, target, request) as Promise<RecruitingCrmDataOutput>);
+    ((request) => getRecruitingCrmData(deps, actor, target, request, { retryUncertain: false }));
   const prisma: PrismaClient = deps.prisma;
   const owner = { userId: actor.userId, spaceId: actor.spaceId };
   const targetKey = JSON.stringify([target.kind, target.threadId]);
