@@ -170,7 +170,6 @@ export function ContactsTab(
               ...(candidate.origin !== "recruiter_outreach" && {
                 shortlist: {
                   shortlisted: candidate.shortlisted,
-                  disabled: !sourced.ready,
                   set: (value: boolean) => sourced.setShortlist(candidate, value),
                 },
                 openEvidence: (trigger: HTMLElement) => sourced.openEvidence(candidate, trigger),

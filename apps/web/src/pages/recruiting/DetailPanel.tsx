@@ -626,7 +626,7 @@ export function RecruitingDetailPanel({
                   size="sm"
                   variant="outline"
                   aria-pressed={Boolean(isShortlisted)}
-                  disabled={shortlist.disabled || shortlistPending === shortlistKey}
+                  disabled={shortlistPending === shortlistKey}
                   onClick={async () => {
                     setShortlistPending(shortlistKey);
                     setShortlistFailed(undefined);

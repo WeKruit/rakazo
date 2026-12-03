@@ -480,7 +480,7 @@ it("shows shortlist success only after persistence and lets a failed change retr
     role: null,
     crm: false,
     person: ada,
-    actions: { shortlist: { shortlisted: false, disabled: false, set } },
+    actions: { shortlist: { shortlisted: false, set } },
   };
   const controller: RecruitingDetailController = {
     stack: [target],

@@ -17,6 +17,7 @@ import {
   searchSchemaForAgent,
   searchThatFoundNobody,
 } from "./recruiting-research.js";
+import { callPeopleSearchRun } from "./people-search-runs.js";
 import { receiptQuery, receiptScope } from "./testing/receipt-query.js";
 
 describe("agent run output schemas", () => {
@@ -204,6 +205,24 @@ describe("people-search agent runs", () => {
     expect(low).not.toHaveProperty("budget");
   });
 
+  it.each([
+    [10, 1, 1],
+    [1, undefined, 1],
+    [3, 20, 3],
+  ] as const)("sends role target %i and requested batch %s to the provider with capacity %i", async (target, requestedPeople, expected) => {
+    const db = fixture("role-1", undefined, { target, calibrated: false });
+    const args = await prepare(db, { query: "Find storage engineers", requestedPeople });
+    const transport = vi.fn<typeof fetch>(async () => Response.json({ id: "agent_run_one", status: "running" }));
+    await callPeopleSearchRun(args, { apiKey: "synthetic", fetch: transport });
+    const [url, init] = transport.mock.calls[0]!;
+    expect(url).toBe("https://api.exa.ai/agent/runs");
+    expect(init?.method).toBe("POST");
+    const wire = JSON.parse(String(init?.body));
+    expect(wire.outputSchema.properties.people.maxItems).toBe(expected);
+    expect(wire.query).toContain(`Requested list size for this search: ${expected} distinct people`);
+    expect(wire).not.toHaveProperty("requestedPeople");
+  });
+
   it("passes the authorized outstanding list size to Exa after calibration", async () => {
     const db = fixture("role-1", undefined, { target: 1001, calibrated: true });
     const args = await prepare(db, { query: "Find people matching the brief", effort: "ultra" });
@@ -242,7 +261,8 @@ describe("people-search agent runs", () => {
     });
     const check = (db: unknown, tool: string, args: Record<string, unknown>) =>
       requireRoleForPeopleSearch(db as never, actor, server, tool, args);
-    const people = { query: "Senior SRE Austin" };
+    const people = { query: "Senior SRE Austin", requestedPeople: 1 };
+    await expect(check(inChat("role-abc", "role-1"), "agent_run", { query: "Find exactly one" })).rejects.toThrow(/requestedPeople/);
     await expect(check(inChat("role-abc"), "agent_run", people)).rejects.toThrow(/Not searched/);
     // A saved role, a company search, reading a running agent run, or another chat go ahead.
     await expect(check(inChat("role-abc", "role-1"), "agent_run", people)).resolves.toBeUndefined();
@@ -331,9 +351,11 @@ describe("people-search agent runs", () => {
       type: "object",
       properties: {
         query: { type: "string" },
+        requestedPeople: { type: "integer", minimum: 1 },
         effort: { type: "string", enum: ["low", "auto", "ultra"] },
         input: { type: "object", properties: { exclusion: { type: "array" } }, required: [] },
       },
+      allOf: [{ anyOf: [{ required: ["runId"] }, { required: ["requestedPeople"] }] }],
       required: ["query"],
     });
     expect(searchSchemaForAgent(server, "web_search_exa", schema)).toBe(schema);

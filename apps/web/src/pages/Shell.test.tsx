@@ -1157,6 +1157,36 @@ it("refreshes a failed current-role CRM connection before reading its history", 
   expect(view.getPath()).not.toContain("crmServer");
 });
 
+it("allows shortlisting when a recruiter opens the profile while saved results refresh", async () => {
+  vi.spyOn(CoreModule, "runThreadSubscription").mockImplementation(async (options) => {
+    await options.loadInitial();
+  });
+  const view = await renderFeedbackShell("group", undefined, {
+    openFeedback: false, isDeploymentOwner: false, initialPath: "/app/g/group-1?view=results",
+  });
+  const read = shellApi.recruiting.listCandidates.getMockImplementation()!;
+  const current = await shellApi.recruiting.listCandidates({ roleId: view.candidate.roleId });
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  shellApi.recruiting.listCandidates.mockImplementation(async (...args) => {
+    await pending;
+    return read(...args);
+  });
+  await sendAccountFrame({ recruiting: { roleId: view.candidate.roleId } });
+  await view.click(view.candidate.name);
+  const button = await vi.waitFor(() => {
+    const control = document.querySelector<HTMLButtonElement>('[data-testid="recruiting-detail-panel"] button[aria-pressed]');
+    expect(control?.textContent).toBe("Shortlist");
+    expect(control?.disabled).toBe(false);
+    return control!;
+  });
+  shellApi.recruiting.setCandidateShortlist.mockResolvedValue({ ...current.items[0]!, shortlisted: true });
+  await act(async () => button.click());
+  expect(shellApi.recruiting.setCandidateShortlist).not.toHaveBeenCalled();
+  await act(async () => release());
+  await vi.waitFor(() => expect(shellApi.recruiting.setCandidateShortlist).toHaveBeenCalledTimes(1));
+});
+
 it("keeps an open profile working after a shortlist save refreshes the role", async () => {
   vi.spyOn(CoreModule, "runThreadSubscription").mockImplementation(async (options) => {
     await options.loadInitial();

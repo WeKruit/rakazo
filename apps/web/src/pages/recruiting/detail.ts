@@ -66,7 +66,6 @@ export type RecruitingDetailTarget = {
     findEmail?: () => void;
     shortlist?: {
       shortlisted: boolean;
-      disabled: boolean;
       set: (shortlisted: boolean) => Promise<boolean>;
     };
     openEvidence?: (trigger: HTMLElement) => void;

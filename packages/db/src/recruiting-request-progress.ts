@@ -620,7 +620,7 @@ export async function roleDiscoveryGate(db: ReadDb & Pick<PrismaClient, "user">,
     throw new RecruitingDiscoveryDeferred(
       `This search was stopped by the recruiter (${counted} / ${target} verified in Results).`,
     );
-  if (!remaining && (facts.calibrated || facts.awaitingCalibration))
+  if (!remaining && !facts.replacementCalibration)
     throw new RecruitingDiscoveryDeferred(`Request complete (${counted} / ${target} verified in Results).`);
   if (facts.progress.providerRefusal)
     throw new RecruitingSearchProviderRefusal(facts.progress.providerRefusal, facts.progress);
@@ -655,9 +655,10 @@ export async function roleDiscoveryGate(db: ReadDb & Pick<PrismaClient, "user">,
     throw new RecruitingDiscoveryDeferred(
       `Results already contains enough additional verified people for this request. Use the saved people before starting another paid search.`,
     );
+  const calibrationPlaces = RECRUITING_CALIBRATION_ROUND_SIZE - facts.availableForCalibration;
   const maxPeople = facts.calibrated
     ? outstandingDiscoveryPlaces(facts)
-    : RECRUITING_CALIBRATION_ROUND_SIZE - facts.availableForCalibration;
+    : Math.min(facts.replacementCalibration ? calibrationPlaces : remaining, calibrationPlaces);
   if (maxPeople <= 0)
     throw new RecruitingDiscoveryDeferred(
       "Saved people have pending language checks that cover the current shortage. Wait for their results before paying for another search.",

@@ -2575,10 +2575,8 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
         },
       ],
     });
-    expect(await recruiting.roleDiscoveryGate(prisma, scope)).toMatchObject({
-      counted: 1,
-      remaining: 0,
-    });
+    // The original one-person request is full. A new sample needs a recruiter decision.
+    await expect(recruiting.roleDiscoveryGate(prisma, scope)).rejects.toThrow("Request complete");
     const keys = Array.from({ length: 10 }, (_, i) => `linkedin:/in/recalibrate-${suffix}-${i}`);
     const full = await publish(2, keys);
     const quote = "The calibration profile is off. Please redo the entire sample.";
@@ -3651,6 +3649,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
       signal: new AbortController().signal,
     };
     let binding!: Omit<ExaRunBinding, "runId">;
+    const batch = original?.request?.outputSchema?.properties?.people?.maxItems ?? 1;
     const create = async (key: string) => {
       await prisma.externalEffect.create({
         data: {
@@ -3661,7 +3660,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
           idempotencyKey: key,
           request: boundDirectApprovalRequest(
             route,
-            { query, effort: "low" },
+            { query, effort: "low", requestedPeople: batch },
             "__rakazoCatalogTool",
           ) as Prisma.InputJsonValue,
         },
@@ -3671,7 +3670,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
         context,
         server,
         "agent_run",
-        { query, effort: "low" },
+        { query, effort: "low", requestedPeople: batch },
         {
           creationKey: key,
           dispatch: { createdAt: new Date().toISOString(), token: `token-${key}` },
@@ -3692,18 +3691,18 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
       .mockResolvedValue(Response.json({ id: "agent_run_local", status: "running" }));
     await callPeopleSearchRun(admitted.value, { fetch: transport, apiKey: "local-test" });
     const outbound = JSON.parse(String(transport.mock.calls[0]?.[1]?.body));
-    expect(outbound.outputSchema.properties.people.maxItems).toBe(10);
+    expect(outbound.outputSchema.properties.people.maxItems).toBe(batch);
     expect(binding).toMatchObject({
       roleId,
       requestId: f.message.id,
       requirementsRevision: 1,
-      maxPeople: 10,
+      maxPeople: batch,
     });
     const pending = await prisma.externalEffect.findUniqueOrThrow({
       where: { idempotencyKey: binding.creationKey },
     });
     expect(pending.result).toMatchObject({
-      pendingRecruitingSearch: { binding: { maxPeople: 10 } },
+      pendingRecruitingSearch: { binding: { maxPeople: batch } },
     });
     if (original)
       expect(started.find((r) => r.status === "fulfilled")).toMatchObject({

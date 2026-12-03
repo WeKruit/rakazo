@@ -507,3 +507,5 @@ that repeats into the existing line instead of adding another.
 - When a second read of an email omits mailbox identity, verify that the original remains readable and can still open a reply approval for the same role and connected mailbox. Exercise the existing provider thread through the send tool.
 
 - Verify the assistant's next reply after a recruiter declines a card. A decline closes that item and supplies no evidence about other pending approvals.
+- Carry the requested discovery batch size through the role tool, saved dispatch binding and provider output schema. A calibration sample and the full role target can both be larger than the latest requested batch.
+- A profile stays open while candidate lists refresh. Evaluate shortlist mutations against current data when clicked and keep transient list-loading state out of the saved profile target.

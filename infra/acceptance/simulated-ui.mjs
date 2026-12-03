@@ -377,7 +377,12 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
         : null;
       // Closing a dialog or navigating can immediately remove the pressed control.
       const disclosure = await target.evaluate(el => el.tagName === "SUMMARY");
-      if (!(await press(target))) return false;
+      try {
+        await target.click({ timeout: 10_000 });
+      } catch (error) {
+        clickProblem = `Could not press “${name}”. ${error.message}`;
+        return false;
+      }
       openedLink = null;
       openedDisclosure = disclosure ? target.locator("xpath=..") : null;
       const tab = newTab && await newTab;

@@ -73,6 +73,7 @@ export async function reserveRecruitingDiscovery(
     budget: RecruitingSearchBudget;
     sourceExclusionEffectId?: string;
   },
+  requestedPeople?: number,
 ) {
   return prisma.$transaction(async (tx) => {
     const threads = await tx.$queryRaw<
@@ -83,7 +84,11 @@ export async function reserveRecruitingDiscovery(
       WHERE id=${scope.roleId} AND "spaceId"=${scope.spaceId} AND "userId"=${scope.userId} FOR UPDATE`;
     if (threads.length !== 1 || roles.length !== 1)
       throw new Error("This search's role is no longer available.");
-    const { requestId, maxPeople } = await roleDiscoveryGate(tx, scope);
+    const gate = await roleDiscoveryGate(tx, scope);
+    const { requestId } = gate;
+    if (requestedPeople !== undefined && (!Number.isSafeInteger(requestedPeople) || requestedPeople < 1))
+      throw new Error("Discovery requires a positive whole number of people.");
+    const maxPeople = Math.min(requestedPeople ?? gate.maxPeople, gate.maxPeople);
     const stale = await tx.sessionInput.findFirst({
       where: {
         operationId: runId,

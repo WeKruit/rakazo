@@ -215,7 +215,12 @@ export async function requireRoleForPeopleSearch(
     where: { id: actor.runId, spaceId: actor.spaceId, userId: actor.userId },
     select: { thread: { select: { activeRecruitingRoleId: true, groupId: true } } },
   });
-  if (!run || run.thread.activeRecruitingRoleId) return;
+  if (!run) return;
+  if (run.thread.activeRecruitingRoleId) {
+    if (args.requestedPeople === undefined && args.recheckCandidateKeys === undefined)
+      throw new IsolationError("Supply requestedPeople for this search batch using the latest recruiter request.");
+    return;
+  }
   if (run.thread.groupId?.startsWith("role-"))
     throw new IsolationError(PEOPLE_SEARCH_NEEDS_SAVED_ROLE);
 }
@@ -362,7 +367,15 @@ export function searchSchemaForAgent(
     const { data: _data, ...rest } = inputProperties;
     offered.input = { ...input, properties: rest, ...withoutRequired(input.required, "data") };
   }
-  return { ...schema, properties: offered, ...withoutRequired(schema.required, "outputSchema") };
+  return {
+    ...schema,
+    properties: { ...offered, requestedPeople: { type: "integer", minimum: 1 } },
+    ...withoutRequired(schema.required, "outputSchema"),
+    allOf: [
+      ...(Array.isArray(schema.allOf) ? schema.allOf : []),
+      { anyOf: [{ required: ["runId"] }, { required: ["requestedPeople"] }] },
+    ],
+  };
 }
 
 function isPeopleSearchServer(server: Pick<McpServer, "transport" | "endpoint">) {
@@ -476,6 +489,7 @@ export async function prepareAgentRun(
     systemPrompt: _steer,
     metadata: _metadata,
     recheckCandidateKeys,
+    requestedPeople,
     ...rest
   } = args;
   // One people search (decided 2026-11-27): a run finds and grades people in one go, so people
@@ -511,6 +525,8 @@ export async function prepareAgentRun(
       !recheckCandidateKeys.every((k) => typeof k === "string" && k.startsWith("linkedin:/in/")))
   )
     throw new IsolationError("Recheck requires up to twenty saved LinkedIn identities.");
+  if (requestedPeople !== undefined && (typeof requestedPeople !== "number" || !Number.isSafeInteger(requestedPeople) || requestedPeople < 1 || targeted))
+    throw new IsolationError("For a new discovery batch, supply a positive whole number of people.");
   const keys = targeted ? [...new Set(recheckCandidateKeys as string[])] : [];
 
   const saved = await prisma.recruitingCandidate.findMany({
@@ -537,9 +553,11 @@ export async function prepareAgentRun(
           actor.runId,
           receipt.creationKey,
           receipt.dispatch && { ...receipt.dispatch, budget, sourceExclusionEffectId: history?.id },
+          requestedPeople,
         )
       : await roleDiscoveryGate(prisma, scope);
-  const { requestId, maxPeople } = admission;
+  const { requestId } = admission;
+  const maxPeople = Math.min(requestedPeople ?? admission.maxPeople, admission.maxPeople);
   const { hardCriteria, revision, searchBrief } =
     "hardCriteria" in admission ? admission : await roleSearchRequirementsSnapshot(prisma, scope);
   const profileSource = hardCriteria.some((c) => c.verificationMethod !== "profile")

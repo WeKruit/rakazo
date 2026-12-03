@@ -91,7 +91,6 @@ export function ShortlistDirectory({
       actions: {
         shortlist: {
           shortlisted: candidate.shortlisted,
-          disabled: !candidateFresh || shortlistPending !== null,
           set: (value) => model.setShortlist(candidate, value),
         },
       },
