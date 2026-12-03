@@ -509,6 +509,8 @@ export const AskBlockSchema = z
     /** Original model tool call which displayed this card. */
     toolCallId: Id.optional(),
     approvalEffectId: Id.optional(),
+    /** Addressed drafts as reviewed on this card; batch subjects belong to their own recipients. */
+    reviewedEmails: z.array(z.object({ to: z.array(z.string()), subject: z.string().optional() })).optional(),
     mailReply: MailReplySchema.optional(),
     candidateMailInboxId: Id.optional(),
     supersedesCandidateMailInboxId: Id.optional(),

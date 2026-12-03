@@ -108,17 +108,6 @@ function approvalTitle(text: string): string {
   return title ? title + target : text;
 }
 
-/** Existing send approvals store the reviewed envelope before the message body. */
-function approvalContext(detail: string | undefined): string {
-  const paragraphs = detail?.trim().split(/\r?\n\s*\r?\n/, 3) ?? [];
-  const envelope = paragraphs[0]?.match(/^(?:To: |收件人：)([^\n]+)$/);
-  const firstHeader = envelope ? 1 : 0;
-  const headers = paragraphs[paragraphs[firstHeader]?.startsWith("When: ") ? firstHeader + 1 : firstHeader] ?? "";
-  const recipient = envelope?.[1] ?? headers.match(/^(?:To: |收件人：)(.+)$/m)?.[1];
-  const subject = headers.match(/^(?:Subject: |主题：)(.+)$/m)?.[1];
-  return [recipient, subject].filter(Boolean).join(" · ");
-}
-
 function secretFieldLabel(purpose: AskBlock["purpose"]): string {
   if (purpose === "password") return t`Password`;
   if (purpose === "api_key") return t`API key`;
@@ -311,7 +300,10 @@ function QuestionAskCard({
   );
   const formId = useId();
   const title = block.approvalEffectId ? approvalTitle(block.text) : block.text;
-  const context = block.approvalEffectId ? approvalContext(block.detail) : "";
+  const drafts = block.mailReply ? [block.mailReply] : block.reviewedEmails;
+  const context = drafts
+    ?.map(({ to, subject }) => [to.join(", "), subject].filter(Boolean).join(" · "))
+    .join(" / ");
   const reviewTitle = context ? `${title} · ${context}` : title;
   const submitting = pendingAction !== null;
   const approvalActions = isApprovalAskBlock(block) ? block.actions : undefined;

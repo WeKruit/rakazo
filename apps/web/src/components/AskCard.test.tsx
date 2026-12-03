@@ -461,7 +461,8 @@ it("distinguishes reopened approvals by the reviewed recipients and subject", ()
     act(() => root.render(<>{deliveries.map(([person, role], index) => (
       <AskCard key={index} canAnswer={false} onAnswer={vi.fn()} block={{
         kind: "ask", status: "answered", answer: "allow", approvalEffectId: String(index),
-        text: "Send this email", detail: `To: ${person}\n\nFrom: Recruiter\nTo: ${person}\nSubject: ${role}\n\nOriginal message ${index}`,
+        text: "Send this email", reviewedEmails: [{ to: [person!], subject: role }],
+        detail: `Original message ${index}\nTo: unrelated quoted text\nSubject: unrelated subject`,
       }} />
     ))}</>));
     const cards = [...container.querySelectorAll("details")];

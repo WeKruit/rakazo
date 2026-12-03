@@ -826,6 +826,7 @@ describe.skipIf(skip)("connector sends (Postgres)", () => {
       const [card] = MessageBlock.array().parse(cards[0]!.blocks);
       if (card?.kind !== "ask") throw new Error("Expected an approval card");
       expect(card).toMatchObject({ status: "pending", approvalEffectId: effects[0]!.id });
+      expect(card.reviewedEmails).toEqual(drafts.map(({ to, subject }) => ({ to, subject })));
       for (const draft of drafts)
         expect(card.detail).toContain(
           `To: ${draft.to[0]}\nSubject: ${draft.subject}\n\n${draft.body}`,

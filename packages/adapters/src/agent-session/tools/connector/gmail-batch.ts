@@ -172,6 +172,10 @@ export function gmailBatchDefinition(
               ? "Send this email from your Gmail"
               : `Send ${batch.emails.length} emails from your Gmail`,
           recipients: batch.emails.map((email) => email.to[0]),
+          reviewedEmails: batch.emails.map((email) => ({
+            to: email.to,
+            ...(typeof email.subject === "string" ? { subject: email.subject } : {}),
+          })),
           ...(files.size
             ? {
                 files: [...files.values()].map(({ id, name, size }) => ({

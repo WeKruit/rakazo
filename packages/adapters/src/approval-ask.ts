@@ -118,10 +118,31 @@ export function buildApprovalAskBlock(
   const outboundAction = outboundTitle(toolName);
   const outboundTarget =
     outboundAction && (bookingAttendee(toolName, args)?.name ?? pickScopeLabel(args));
+  const activation = options?.instantlyActivation;
+  const reply = options?.instantlyReply;
+  const reviewedEmails = activation
+    ? activation.recipients.map((person) => ({
+        to: [person.email],
+        subject: (person.firstEmail ?? activation.firstEmail)?.subject,
+      }))
+    : reply?.to
+      ? [{ to: [reply.to], subject: reply.subject }]
+      : options?.emailSend && gmailSendOperation(toolName) && Array.isArray(args.to)
+        ? [{
+            to: args.to.filter((address): address is string => typeof address === "string"),
+            subject: typeof args.subject === "string" ? args.subject : undefined,
+          }]
+        : undefined;
   const outbound = outboundTarget ? `${outboundAction} → ${outboundTarget}` : outboundAction;
   return {
     kind: "ask",
     approvalEffectId: effectId,
+    ...(reviewedEmails?.length && {
+      reviewedEmails: reviewedEmails.map(({ to, subject }) => ({
+        to: to.map((address) => redactSecrets(address, secrets)),
+        ...(subject ? { subject: redactSecrets(subject, secrets) } : {}),
+      })),
+    }),
     text: truncate(
       redactSecrets(
         scheduleUpdate
@@ -367,10 +388,16 @@ function formatApprovalDetail(
 }
 
 /** A send from the recruiter's own Gmail, written out as the email itself: who, subject, body. */
-function formatGmailSend(toolName: string, args: Record<string, unknown>, mailbox?: string) {
+function gmailSendOperation(toolName: string) {
   const operation = toolName.split("__").at(-1);
   if (!toolName.toLowerCase().includes("gmail") || !operation) return undefined;
   if (!["send_message", "reply", "forward"].includes(operation)) return undefined;
+  return operation;
+}
+
+function formatGmailSend(toolName: string, args: Record<string, unknown>, mailbox?: string) {
+  const operation = gmailSendOperation(toolName);
+  if (!operation) return undefined;
   const list = (value: unknown) =>
     Array.isArray(value) ? value.filter((item) => typeof item === "string").join(", ") : "";
   const body =

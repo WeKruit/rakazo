@@ -120,6 +120,7 @@ export interface SendRequest {
   card: {
     title: string;
     recipients: string[];
+    reviewedEmails?: Extract<MessageBlock, { kind: "ask" }>["reviewedEmails"];
     content: string;
     sendAt?: string;
     /** Exact saved versions the recruiter can preview on the same approval message. */
