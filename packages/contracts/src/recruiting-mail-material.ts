@@ -1,7 +1,7 @@
 import * as z from "zod";
 import { Id, IsoDate } from "./ids.js";
 
-const category = z.enum(["resume", "portfolio", "profile", "contact", "other"]);
+const category = z.enum(["resume", "portfolio", "profile", "contact", "sharing_permission", "other"]);
 const link = z.strictObject({ kind: z.literal("url"), url: z.httpUrl().max(8192) });
 const filedText = z.strictObject({ kind: z.literal("text"), text: z.string().min(1) });
 const excerpt = filedText.extend({ text: z.string().min(1).max(2000) });
@@ -87,6 +87,10 @@ export const ArchiveMailMaterialInput = original
   .refine(
     (x) => x.category !== "resume" || x.source.kind !== "text",
     "Use a text_range covering every section of an inline résumé in the original email.",
+  )
+  .refine(
+    (x) => x.category !== "sharing_permission" || x.source.kind === "text" || x.source.kind === "text_range",
+    "File the exact original statement of sharing permission",
   )
   .refine((x) => !x.currentResume || x.category === "resume", "Only a résumé can be current");
 export type ArchiveMailMaterial = z.infer<typeof ArchiveMailMaterialInput>;

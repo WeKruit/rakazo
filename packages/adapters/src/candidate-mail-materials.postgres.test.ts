@@ -1704,6 +1704,27 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
       ),
     ).rejects.toThrow();
   });
+  it("files an exact sharing withdrawal in the originating role profile only", async () => {
+    const providerMessageId = randomUUID();
+    const text = "Please stop sharing my portfolio with this role's hiring manager.";
+    await projectRecruitingInboxMessages(prisma, actor, {
+      roleId, observedAt: new Date(), emails: [{
+        ...receipt(providerMessageId, text, "2025-01-07T00:00:00Z"),
+        sender: inlineOwner, providerThreadId: providerMessageId,
+      }],
+    });
+    const args = {
+      operation: "archive_material", category: "sharing_permission",
+      ownerEmail: inlineOwner, sourceId, providerMessageId,
+    };
+    await expect(run({ ...args, source: { kind: "text", text: "All roles are withdrawn." } })).rejects.toThrow();
+    const saved = await run({ ...args, source: { kind: "text", text } });
+    const candidateKeys = ["sourced:" + profileKey("erin")];
+    const selected = await readCandidateMailMaterials(prisma, actor, { roleId, candidateKeys });
+    expect(selected.items).toContainEqual(saved);
+    const separate = await readCandidateMailMaterials(prisma, actor, { roleId: other, candidateKeys });
+    expect(separate.items.some(x => x.providerMessageId === providerMessageId)).toBe(false);
+  });
   it("copies the complete selected résumé directly from its original, keeping the contact and negotiation separate", async () => {
     const providerMessageId = randomUUID();
     const first = "Platform engineer with five years of experience.";

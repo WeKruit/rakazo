@@ -10,6 +10,7 @@ function Material({ item }: { item: ListedMailMaterial }) {
   const label = {
     resume: t`Résumé`,
     portfolio: t`Portfolio`,
+    sharing_permission: t`Permission to share materials`,
     profile: t`Profile link`,
     contact: t`Contact`,
     other: t`Other material`,
