@@ -912,7 +912,16 @@ model CloudAgent {
   @@map("cloud_agents")
 }
 
+model RecruitingSequenceReceipt {
+  effectId String @id @map("effect_id")
+  effect ExternalEffect @relation(fields: [effectId], references: [id], onDelete: Cascade)
+  spaceId String @map("space_id")
+  @@index([spaceId], map: "recruiting_sequence_receipts_space")
+  @@map("recruiting_sequence_receipts")
+}
+
 model ExternalEffect {
+  sequenceReceipt RecruitingSequenceReceipt?
   foundEmailFacts RecruitingFoundEmailFact[]
   recruitingReply RecruitingReply? @relation("RecruitingReplyEffect")
   recruitingReplyEmailProofs RecruitingReply[] @relation("RecruitingReplyEmailProof")

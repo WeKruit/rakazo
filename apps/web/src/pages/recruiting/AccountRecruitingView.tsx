@@ -502,6 +502,7 @@ export function AccountRecruitingView({
   if (view === "sequence")
     return (
       <AccountSequences
+        spaceId={spaceId}
         accountKey={accountKey}
         refreshSignal={refreshSignal}
         initialQuery={urlQuery}
