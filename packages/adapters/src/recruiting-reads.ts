@@ -4309,7 +4309,7 @@ export const deleteRecruitingCandidateNote = (
 export const readRecruitingCalibrationRound = (
   prisma: PrismaClient,
   actor: Actor,
-  input: { threadId: string },
+  input: Parameters<typeof recruiting.readRecruitingCalibrationRound>[2],
 ) => authenticated(() => recruiting.readRecruitingCalibrationRound(prisma, actor, input));
 
 /** The panel's "start finding more" control: the signed-in recruiter accepts the latest round. */
