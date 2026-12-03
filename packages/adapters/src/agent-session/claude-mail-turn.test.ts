@@ -350,7 +350,8 @@ it("shows one complete recruiter answer when mail filing interrupts an unpublish
 
 it("publishes the complete SDK reply under its own ID when the original also has a shorter filing note", async () => {
   const update = "Mia asked about visa support.";
-  const reply = update + "\n\nDraft for Mia: Thanks for checking. We can support the transfer.";
+  const reply = [update, "Draft for Mia:", "Long original paragraph. ".repeat(45), "Final line: we can support the transfer."].join("\n\n");
+  expect(reply.length).toBeGreaterThan(700);
   native.unresolved.mockResolvedValue({
     missing: [],
     pendingClarification: false,
