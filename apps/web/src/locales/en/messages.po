@@ -6512,3 +6512,11 @@ msgstr "From this role’s emails"
 #: src/pages/recruiting/CandidateMailMaterials.tsx
 msgid "Permission to share materials"
 msgstr "Permission to share materials"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Sharing withdrawn"
+msgstr "Sharing withdrawn"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Sharing permitted"
+msgstr "Sharing permitted"

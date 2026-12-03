@@ -6509,3 +6509,11 @@ msgstr "Dos e-mails sobre esta vaga"
 #: src/pages/recruiting/CandidateMailMaterials.tsx
 msgid "Permission to share materials"
 msgstr "Permissão para compartilhar materiais"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Sharing withdrawn"
+msgstr "Permissão retirada"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Sharing permitted"
+msgstr "Compartilhamento permitido"

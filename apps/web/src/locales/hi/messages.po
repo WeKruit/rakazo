@@ -6509,3 +6509,11 @@ msgstr "इस पद से जुड़े ईमेल से"
 #: src/pages/recruiting/CandidateMailMaterials.tsx
 msgid "Permission to share materials"
 msgstr "सामग्री साझा करने की अनुमति"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Sharing withdrawn"
+msgstr "साझा करने की अनुमति वापस ली गई"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Sharing permitted"
+msgstr "साझा करने की अनुमति है"

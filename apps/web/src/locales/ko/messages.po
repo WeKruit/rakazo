@@ -6509,3 +6509,11 @@ msgstr "이 포지션과 관련해 주고받은 이메일"
 #: src/pages/recruiting/CandidateMailMaterials.tsx
 msgid "Permission to share materials"
 msgstr "자료 공유 권한"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Sharing withdrawn"
+msgstr "공유 동의 철회"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Sharing permitted"
+msgstr "공유 허용"

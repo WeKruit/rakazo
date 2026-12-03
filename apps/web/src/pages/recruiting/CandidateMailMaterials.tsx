@@ -28,6 +28,8 @@ function Material({ item }: { item: ListedMailMaterial }) {
               ? t`Reported contact`
               : label}
         {item.channel ? ` · ${item.channel}` : ""}
+        {item.sharing?.decision === "withdraw" && <> · <Trans>Sharing withdrawn</Trans></>}
+        {item.sharing?.decision === "allow" && <> · <Trans>Sharing permitted</Trans></>}
       </div>
       {source.kind === "attachment" ? (
         <ArtifactFileCard

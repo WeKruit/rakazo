@@ -117,6 +117,7 @@ export async function verifyMailMaterial(
     throw new IsolationError("Read the full original email before filing a body reference.");
   const email = input.ownerEmail.toLowerCase();
   const sender = addressparser(mail.sender ?? "")[0]?.address?.toLowerCase();
+  if (input.sharing && sender !== email) throw new IsolationError("The sharing decision must come from the material owner.");
   if (sender !== email) {
     const quote = input.ownerQuote;
     const quotedAddresses = quote?.match(/[\w.!#$%&'*+/=?^_`{|}~-]+@[\w.-]+\.[\w-]+/gu) ?? [];
@@ -145,6 +146,17 @@ export async function verifyMailMaterial(
       : null;
   if (!candidateKey || person?.identityAmbiguous)
     throw new IsolationError("The owner is not uniquely identified among this role’s candidates.");
+  const sharingTarget = input.sharing?.target;
+  if (sharingTarget && "materialReceiptId" in sharingTarget) {
+    const original = await prisma.externalEffect.findFirst({
+      where: { id:sharingTarget.materialReceiptId, spaceId:actor.spaceId, kind:MATERIAL_EFFECT, status:"completed",
+        run:{userId:actor.userId,threadId:scope.threadId}, result:{path:["candidateKey"],equals:candidateKey} },
+      select:{result:true},
+    });
+    const filed=ArchivedMailMaterialSchema.safeParse(original?.result).data;
+    if (!filed || filed.category === "sharing_permission")
+      throw new IsolationError("Select this person's original material in the same role.");
+  }
   let source: ArchivedMailMaterial["source"];
   if (input.source.kind === "attachment") {
     const file = await prisma.artifact.findFirst({
@@ -219,6 +231,7 @@ export async function verifyMailMaterial(
     subject: mail.subject,
     receivedAt: mail.date ?? observedAt.toISOString(),
     category: input.category,
+    ...(input.sharing ? { sharing: input.sharing } : {}),
     preferredContact: input.preferredContact,
     channel: input.channel,
     currentResume: input.currentResume === true,

@@ -1,0 +1,84 @@
+import type { ArchivedMailMaterial } from "@rakazo/contracts";
+import { expect, it } from "vitest";
+import { sharingRefusal } from "./material-sharing.js";
+
+const original: ArchivedMailMaterial = {
+  sourceId: "mail",
+  providerMessageId: "p",
+  candidateKey: "sourced:adam",
+  inboxId: "in",
+  receivedAt: "2026-12-01T00:00:00.000Z",
+  subject: "Work",
+  category: "portfolio",
+  currentResume: false,
+  source: { kind: "url", url: "https://portfolio.example.test/adam" },
+};
+const item = { id: "work", material: original, ownerEmail: "adam@example.test" };
+const statement = (decision: "withdraw" | "allow", receivedAt: string) => ({
+  id: decision,
+  material: {
+    ...original,
+    category: "sharing_permission" as const,
+    receivedAt,
+    sharing: {
+      decision,
+      target: { materialReceiptId: item.id },
+      recipients: ["client@example.test"],
+    },
+  },
+});
+const requested = statement("withdraw", "2026-12-02T00:00:00.000Z");
+const draft = {
+  recipients: ["client@example.test"],
+  body: "See https://portfolio.example.test/adam",
+};
+it("applies the latest owner decision to the exact material and recipient", () => {
+  expect(sharingRefusal(draft, [item], [requested])).toMatch(/withdrew/);
+  expect(
+    sharingRefusal({ ...draft, recipients: ["colleague@example.test"] }, [item], [requested]),
+  ).toBeUndefined();
+  expect(
+    sharingRefusal({ ...draft, body: draft.body + "-other" }, [item], [requested]),
+  ).toBeUndefined();
+  expect(
+    sharingRefusal(draft, [item], [statement("allow", "2026-12-03T00:00:00.000Z"), requested]),
+  ).toBeUndefined();
+  expect(
+    sharingRefusal(
+      draft,
+      [item],
+      [{ ...requested, material: { ...requested.material, candidateKey: "sourced:noah" } }],
+    ),
+  ).toBeUndefined();
+});
+it("checks an attached copy by hash without blocking other files", () => {
+  const attachment = {
+    ...item,
+    material: {
+      ...original,
+      source: {
+        kind: "attachment" as const,
+        artifactId: "version-1",
+        name: "samples.pdf",
+        mimeType: "application/pdf",
+        size: 12,
+        sha256: "a".repeat(64),
+        target: { groupId: "role" },
+      },
+    },
+  };
+  expect(
+    sharingRefusal(
+      { ...draft, body: "Attached.", attachmentHash: "a".repeat(64) },
+      [attachment],
+      [requested],
+    ),
+  ).toMatch(/withdrew/);
+  expect(
+    sharingRefusal(
+      { ...draft, body: "Attached.", attachmentHash: "b".repeat(64) },
+      [attachment],
+      [requested],
+    ),
+  ).toBeUndefined();
+});

@@ -2,6 +2,14 @@ import * as z from "zod";
 import { Id, IsoDate } from "./ids.js";
 
 const category = z.enum(["resume", "portfolio", "profile", "contact", "sharing_permission", "other"]);
+const sharing = z.strictObject({
+  decision: z.enum(["allow", "withdraw"]),
+  target: z.union([
+    z.strictObject({ category: category.exclude(["sharing_permission"]) }),
+    z.strictObject({ materialReceiptId: Id }),
+  ]),
+  recipients: z.array(z.email()).min(1).optional().describe("Exact addresses only when the candidate limited the decision to those recipients. Omit for all third parties."),
+});
 const link = z.strictObject({ kind: z.literal("url"), url: z.httpUrl().max(8192) });
 const filedText = z.strictObject({ kind: z.literal("text"), text: z.string().min(1) });
 const excerpt = filedText.extend({ text: z.string().min(1).max(2000) });
@@ -75,6 +83,7 @@ export const ArchiveMailMaterialInput = original
         "Exact original passage establishing ownership for a referral, including their saved email address",
       ),
     category,
+    sharing: sharing.optional(),
     preferredContact: z.boolean().optional(),
     channel: z.string().trim().min(1).max(80).optional(),
     source: z.discriminatedUnion("kind", [link, attachment, excerpt, textRange]),
@@ -92,6 +101,7 @@ export const ArchiveMailMaterialInput = original
     (x) => x.category !== "sharing_permission" || x.source.kind === "text" || x.source.kind === "text_range",
     "File the exact original statement of sharing permission",
   )
+  .refine((x) => !x.sharing || x.category === "sharing_permission", "Only a sharing statement carries permission")
   .refine((x) => !x.currentResume || x.category === "resume", "Only a résumé can be current");
 export type ArchiveMailMaterial = z.infer<typeof ArchiveMailMaterialInput>;
 
@@ -109,6 +119,7 @@ export const ArchivedMailMaterialSchema = original.extend({
   receivedAt: IsoDate,
   subject: z.string(),
   category,
+  sharing: sharing.optional(),
   currentResume: z.boolean(),
   preferredContact: z.boolean().optional(),
   channel: z.string().optional(),

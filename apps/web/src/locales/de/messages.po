@@ -6509,3 +6509,11 @@ msgstr "Aus dem E-Mail-Verkehr zu dieser Stelle"
 #: src/pages/recruiting/CandidateMailMaterials.tsx
 msgid "Permission to share materials"
 msgstr "Einwilligung zur Weitergabe von Unterlagen"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Sharing withdrawn"
+msgstr "Einwilligung widerrufen"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Sharing permitted"
+msgstr "Weitergabe erlaubt"

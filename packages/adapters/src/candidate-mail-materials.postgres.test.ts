@@ -1715,6 +1715,7 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
     });
     const args = {
       operation: "archive_material", category: "sharing_permission",
+      sharing: { decision:"withdraw", target:{category:"portfolio"} },
       ownerEmail: inlineOwner, sourceId, providerMessageId,
     };
     await expect(run({ ...args, source: { kind: "text", text: "All roles are withdrawn." } })).rejects.toThrow();
@@ -1722,6 +1723,7 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
     const candidateKeys = ["sourced:" + profileKey("erin")];
     const selected = await readCandidateMailMaterials(prisma, actor, { roleId, candidateKeys });
     expect(selected.items).toContainEqual(saved);
+    expect(saved).toMatchObject({sharing:{decision:"withdraw",target:{category:"portfolio"}}});
     const separate = await readCandidateMailMaterials(prisma, actor, { roleId: other, candidateKeys });
     expect(separate.items.some(x => x.providerMessageId === providerMessageId)).toBe(false);
   });

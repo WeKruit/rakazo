@@ -6509,3 +6509,11 @@ msgstr "Bu pozisyonla ilgili e-postalardan"
 #: src/pages/recruiting/CandidateMailMaterials.tsx
 msgid "Permission to share materials"
 msgstr "Belgeleri paylaşma izni"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Sharing withdrawn"
+msgstr "Paylaşım izni geri çekildi"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Sharing permitted"
+msgstr "Paylaşım izni verildi"
