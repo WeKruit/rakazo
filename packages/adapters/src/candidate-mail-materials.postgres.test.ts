@@ -907,7 +907,7 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
         candidateKeys: [`sourced:${key}`],
       });
     expect(await namedIdentity()).toEqual({ status: "identity_unresolved", items: [] });
-    await expect(run(command)).rejects.toThrow(/uniquely identified/);
+    await expect(run(command)).rejects.toThrow(/no saved candidate.*save_contact/);
     await projectRecruitingInboxMessages(prisma, actor, {
       roleId,
       observedAt: new Date(),

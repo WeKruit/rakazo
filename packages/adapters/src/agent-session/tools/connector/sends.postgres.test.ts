@@ -745,8 +745,10 @@ describe.skipIf(skip)("connector sends (Postgres)", () => {
       prisma: p, context: async () => ({ ...scope, runId: current.id, signal: scoped.signal }),
       connector: { async *execute() { yield { type: "result", data: { mailbox: "recruiter@example.test" } }; } },
     } as never, gmail, "gmail_send", vi.fn(), vi.fn());
-    await expect(batch.prepareSend({ emails: [draft] }, scoped)).rejects.toThrow("withdrew permission");
-    await expect(batch.prepareSend({ emails: [draft] }, scoped)).rejects.toThrow("withdrew permission");
+    await expect(batch.prepareSend({ emails: [draft] }, scoped)).rejects.toThrow("save_contact");
+    await expect(batch.prepareSend({ emails: [{ ...draft, recipientKind: "candidate" }] }, scoped)).rejects.toThrow("save_contact");
+    await expect(batch.prepareSend({ emails: [{ ...draft, recipientKind: "other" }] }, scoped)).rejects.toThrow("withdrew permission");
+    await expect(batch.prepareSend({ emails: [{ ...draft, recipientKind: "other" }] }, scoped)).rejects.toThrow("withdrew permission");
     await expect(send(scoped,{tool:gmail,args:draft},effect.id)).rejects.toThrow("withdrew permission");
     const receipts = await p.message.findMany({ where: { threadId: scope.threadId, runId: current.id, clientNonce: { startsWith: "material-sharing-review:" } }, orderBy: { seq: "asc" } });
     expect(receipts).toHaveLength(2);
@@ -756,6 +758,16 @@ describe.skipIf(skip)("connector sends (Postgres)", () => {
       [expect.objectContaining({ kind: "view", title: "Sharing blocked before delivery" }), ...links],
     ]);
     expect(JSON.stringify(receipts.map((row) => row.blocks))).not.toContain(url);
+    const candidate = await p.recruitingCandidate.create({ data: {
+      roleId: selectedRole, candidateKey: "contact:person@example.test", contactEmail: "person@example.test",
+    } });
+    const prepared = await batch.prepareSend({ emails: [{
+      to: [candidate.contactEmail], subject: "Opening", body: "Are you interested?",
+      candidateKey: candidate.candidateKey, recipientKind: "candidate",
+    }] }, scoped);
+    expect(prepared).toMatchObject({ request: { candidateBindings: {
+      "person@example.test": { candidateKey: candidate.candidateKey, roleId: selectedRole },
+    } } });
     expect(execute).not.toHaveBeenCalled();
     await p.thread.update({ where: { id: scope.threadId }, data: { activeRecruitingRoleId: null } });
     await p.recruitingRole.delete({ where: { id: selectedRole } });

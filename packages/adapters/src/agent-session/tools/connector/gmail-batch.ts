@@ -101,7 +101,7 @@ export function gmailBatchDefinition(
     name: tool.name,
     ...(exposedName !== tool.name ? { exposedName } : {}),
     description:
-      "Send plain-text emails from the recruiter's own connected Gmail, one email per person in `emails`, each signed as the recruiter (their saved signature or name), never a generic name such as Recruiting Team. The recruiter confirms the whole list on one card before any goes out; each person then gets their own email. When preparing candidate outreach, resolve the selected person in this role. If the recruiter supplied a new candidate directly in chat, save them with recruiting_research save_contact and use its candidateKey. Other correspondents such as clients and coordinators do not become candidates. Supply the saved role candidateKey when the recipient is the selected candidate's own address, including a forwarding address the recruiter explicitly designates for them. Omit candidateKey for a coordinator or another person's mailbox. Their verified profile name and this address will be shown together for approval. For a role PDF pass its precise attachmentArtifactId on the intended email. To follow up, pass that person's replyThreadId (the thread id of the earlier email) so it goes as a reply in that thread.",
+      "Send plain-text emails from the recruiter's own connected Gmail, one email per person in `emails`, each signed as the recruiter (their saved signature or name), never a generic name such as Recruiting Team. The recruiter confirms the whole list on one card before any goes out; each person then gets their own email. When preparing candidate outreach, resolve the selected person in this role. If the recruiter supplied a new candidate directly in chat, save them with recruiting_research save_contact and use its candidateKey. Other correspondents such as clients and coordinators do not become candidates. Supply the saved role candidateKey when the recipient is the selected candidate's own address, including a forwarding address the recruiter explicitly designates for them. For a coordinator, client, or other noncandidate, set recipientKind to other and omit candidateKey. Their verified profile name and this address will be shown together for approval. For a role PDF pass its precise attachmentArtifactId on the intended email. To follow up, pass that person's replyThreadId (the thread id of the earlier email) so it goes as a reply in that thread.",
     parameters: parametersFor({
       ...tool,
       inputSchema: {
@@ -116,6 +116,7 @@ export function gmailBatchDefinition(
               ...tool.inputSchema,
               properties: {
                 ...(tool.inputSchema.properties as object),
+                recipientKind: { type: "string", enum: ["candidate", "other"], description: "In a role, identify a noncandidate correspondent as other. A candidate requires the saved candidateKey." },
                 candidateKey: {
                   type: "string",
                   description:
@@ -309,12 +310,16 @@ export function gmailBatchDefinition(
     const limit = await ownMailboxDailyLimitRefusal(deps.prisma, await context(call));
     for (const email of Array.isArray(args.emails) ? args.emails : []) {
       const raw = object(email);
-      const { candidateKey, ...fields } = raw ?? {};
+      const { candidateKey, recipientKind, ...fields } = raw ?? {};
       const to = address(fields);
       if (!raw || !to)
         throw new Error(
           "Each emails entry must be an object with to as an array containing one recipient email address.",
         );
+      if (call.scope.roleId && !candidateKey && recipientKind !== "other")
+        throw new Error("For candidate outreach, resolve the role candidate or use recruiting_research save_contact with the original recruiter message and pass its candidateKey. For a noncandidate recipient set recipientKind to other.");
+      if (recipientKind === "other" && candidateKey !== undefined)
+        throw new Error("A noncandidate recipient cannot use another person’s candidateKey.");
       if (listed.has(to)) {
         notSent.push({ to, reason: `${to} is listed twice; one email goes to them.` });
         continue;

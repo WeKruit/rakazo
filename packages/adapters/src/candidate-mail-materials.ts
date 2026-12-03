@@ -144,8 +144,10 @@ export async function verifyMailMaterial(
     : person?.crm?.candidateId
       ? `crm:${person.crm.candidateId}`
       : null;
-  if (!candidateKey || person?.identityAmbiguous)
-    throw new IsolationError("The owner is not uniquely identified among this role’s candidates.");
+  if (person?.identityAmbiguous)
+    throw new IsolationError("Multiple identities match this address within the role. Clarify which person owns the material.");
+  if (!candidateKey)
+    throw new IsolationError("This address has no saved candidate in this role. For a recruiter-supplied candidate, reopen the original recruiter message identifying this person for this role and use recruiting_research save_contact with its sourceMessageId and exact address. Then retry filing the original. If a different address was designated for an existing candidate, use confirm_contact_address with its reviewed delivery instead.");
   const sharingTarget = input.sharing?.target;
   if (sharingTarget && "materialReceiptId" in sharingTarget) {
     const original = await prisma.externalEffect.findFirst({
