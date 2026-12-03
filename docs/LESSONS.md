@@ -501,3 +501,5 @@ that repeats into the existing line instead of adding another.
 - Test the last line of long approval copy in a narrow viewport and the last recipient in a large batch. Recruiters must be able to inspect every message before authorizing the send.
 
 - Exercise first contact with the same person in two roles. Check the originating role on sent and uncertain receipts before suppressing a new introduction, while honoring account-wide do-not-contact instructions.
+
+- When a recruiting search uses past employment as a preference, verify the original provider schema, the preserved work history and the recruiter’s final grouping together. Exercise delivery in a conversation language that differs from the browser locale, and confirm that a candidate record and its external source have distinct accessible actions.

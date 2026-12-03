@@ -101,6 +101,7 @@ it("uses supplied assets and links in both layouts without changing row order or
   name.focus();
   expect(document.activeElement).toBe(name);
   expect(name.type).toBe("button");
+  expect(name.getAttribute("aria-label")).toBe("View Candidate second");
   expect(name.getAttribute("aria-current")).toBe("true");
   await act(async () => name.click());
   expect(onOpen).toHaveBeenLastCalledWith(rows[0], 0, name);

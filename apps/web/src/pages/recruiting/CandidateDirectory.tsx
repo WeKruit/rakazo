@@ -373,26 +373,28 @@ export function CandidateDirectory({
         : row.sourced?.shortlisted
           ? t`Shortlisted`
           : t`Saved`);
-  const nameButton = (row: RoleCandidate, index: number) => (
-    <>
+  const nameButton = (row: RoleCandidate, index: number) => {
+    const name = row.name ?? row.email ?? t`Unnamed candidate`;
+    return (<>
       <button
         type="button"
         data-candidate-name
+        aria-label={t`View ${name}`}
         aria-haspopup="dialog"
         aria-current={selectedKey === row.key ? "true" : undefined}
         className={`${view === "table" ? "truncate" : "line-clamp-2 break-words"} w-full text-left font-semibold hover:underline focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2`}
         title={row.name ?? row.email ?? undefined}
         onClick={(event) => onOpen(row, index, event.currentTarget)}
       >
-        {row.name ?? row.email ?? t`Unnamed candidate`}
+        {name}
       </button>
       {row.sourced?.origin === "recruiter_outreach" ? (
         <span className="block text-xs text-muted-foreground">
           <Trans>Recruiter-provided · contacted</Trans>
         </span>
       ) : null}
-    </>
-  );
+    </>);
+  };
   if (!rows.length) return null;
   return (
     <div className="min-w-0 space-y-2">

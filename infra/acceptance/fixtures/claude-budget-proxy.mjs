@@ -161,6 +161,7 @@ export async function startTestModelBudget(
   const stop = new AbortController();
   const protocolFrames = [];
   const server = createServer(async (req, res) => {
+    let phase = "read-request";
     let reserve = null;
     let charge = 0;
     const disconnected = new AbortController();
@@ -192,6 +193,7 @@ export async function startTestModelBudget(
       });
       if (req.headers["anthropic-beta"])
         headers.set("anthropic-beta", req.headers["anthropic-beta"]);
+      phase = "count-input";
       if (path.endsWith("/count_tokens")) {
         const result = await fetch(`https://api.anthropic.com${path}`, {
           method: "POST",
@@ -278,6 +280,7 @@ export async function startTestModelBudget(
       ledger.requested++;
       // After dispatch even a broken connection can represent paid work.
       charge = reserve;
+      phase = "model-request";
       const result = await fetch("https://api.anthropic.com/v1/messages", {
         method: "POST",
         headers,
@@ -293,6 +296,7 @@ export async function startTestModelBudget(
         res.end(await result.text());
         return;
       }
+      phase = "model-stream";
       const chunks = [];
       for await (const chunk of Readable.fromWeb(result.body)) {
         chunks.push(chunk);
@@ -326,7 +330,9 @@ export async function startTestModelBudget(
       if (reportedModel)
         ledger.responseModels[reportedModel] = (ledger.responseModels[reportedModel] ?? 0) + 1;
       charge = usageCharge(usage, inputPrice) ?? reserve;
-    } catch {
+    } catch (error) {
+      // Log only transport codes. Provider messages and request bodies can contain recruiter data.
+      console.warn("test-model-transport", { phase, aborted: signal.aborted, code: error?.cause?.code ?? null });
       if (!res.headersSent) res.writeHead(502);
       res.end();
     } finally {

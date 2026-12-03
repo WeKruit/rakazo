@@ -90,6 +90,7 @@ export const AGENT_RUN_PEOPLE_SCHEMA = {
           "name",
           "linkedin_url",
           "education",
+          "experience",
           "evidence",
           "match_score",
           "match_tier",
@@ -101,6 +102,10 @@ export const AGENT_RUN_PEOPLE_SCHEMA = {
           linkedin_url: { type: ["string", "null"], format: "uri" },
           current_role: { type: ["string", "null"] },
           current_company: { type: ["string", "null"] },
+          experience: {
+            type: ["string", "null"],
+            description: "Publicly documented employment history relevant to the brief, including current and prior employers when the recruiter asks about either. One position per line: Title | Company | | Start – End | Location. Ground employment in sources for this person, distinguish current from former, and leave unknown details empty. Return null if unavailable.",
+          },
           location: { type: ["string", "null"] },
           education: EDUCATION_SCHEMA,
           evidence: {

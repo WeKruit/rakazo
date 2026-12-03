@@ -98,10 +98,10 @@ export async function proposeRecruitingSearchBudget(
     throw new Error(
       "Read the current request and committed spend before proposing a cumulative search budget.",
     );
-  const marker = "{{totalUsd}}";
+  const marker = "{{totalCredits}}";
   if (input.question.split(marker).length !== 2)
     throw new Error(
-      "Place the proposed cumulative amount in the question using {{totalUsd}} once.",
+      "Place the proposed cumulative amount in the question using {{totalCredits}} once.",
     );
   const prior = await tx.externalEffect.findFirst({
     where: {
@@ -145,8 +145,13 @@ export async function proposeRecruitingSearchBudget(
       return result;
     }
   }
+  const pricing = await tx.deploymentSettings.findUnique({
+    where: { id: "default" },
+    select: { usageCreditsPerUsd: true, usageGrossMargin: true },
+  });
+  const credits = input.totalUsd * (pricing?.usageCreditsPerUsd ?? 100) / (1 - (pricing?.usageGrossMargin ?? 0.5));
   const blocks = [
-    { kind: "text" as const, text: input.question.replace(marker, `USD ${input.totalUsd}`) },
+    { kind: "text" as const, text: input.question.replace(marker, String(Number(credits.toFixed(6)))) },
   ];
   const message = await createThreadMessageInTransaction(tx, {
     threadId: scope.threadId,

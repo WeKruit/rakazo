@@ -20,7 +20,7 @@ export const RecruitingSearchBudgetProposalSchema = z.strictObject({
     .min(1)
     .max(4000)
     .describe(
-      "Write the ordinary question in the recruiter's language. Insert {{totalUsd}} once for the cumulative amount. The product displays the amount from the proposal itself.",
+      "Write the ordinary question in the recruiter's language. Insert {{totalCredits}} once for the cumulative amount. Follow it with the localized word for product credits. The product converts the proposed cumulative amount to credits; keep internal currency and cost figures private.",
     ),
 });
 export const RecruitingSearchBudgetInputSchema = z.strictObject({

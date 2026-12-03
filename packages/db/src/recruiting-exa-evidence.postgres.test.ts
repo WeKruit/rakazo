@@ -1215,6 +1215,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
             publish.run(
               {
                 operation: "calibration_round",
+                replyLanguage: "zh",
                 requestId: f.message.id,
                 candidateKeys: [candidateKey],
               },
@@ -1258,6 +1259,8 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
           const storedFile = await prisma.artifact.findUniqueOrThrow({where: {id: file!.artifactId!}});
           const csv = parseCsv(deliveredCsv.get(storedFile.storageKey)!);
           const chat = blocks.find(b=>b.kind==="text")!.text!;
+          expect(chat).toContain("本轮");
+          expect(chat).toContain("本次请求已核实达标");
           const members = await prisma.recruitingCandidateOccurrence.findMany({where:{roleId:scope.roleId}});
           for (const person of output.structured.people) {
             expect(members.find(row=>row.linkedinUrl === person.linkedin_url)?.name).toBe(person.name);
@@ -1922,7 +1925,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
       currency: "USD" as const,
       previousTotalUsd: 12,
       totalUsd: 13,
-      question: "在原请求内再加一美元，累计最多 {{totalUsd}}，可以吗？",
+      question: "继续这次搜索，总计最多 {{totalCredits}} 积分，可以吗？",
     };
     await expect(
       invoke({ ...ask, totalUsd: 500, question: "提高到五美元好吗？" }),
@@ -1930,7 +1933,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
     const proposal = (await invoke(ask)) as { messageId: string };
     const question = await prisma.message.findUniqueOrThrow({ where: { id: proposal.messageId } });
     expect(question.blocks).toEqual([
-      { kind: "text", text: ask.question.replace("{{totalUsd}}", "USD 13") },
+      { kind: "text", text: ask.question.replace("{{totalCredits}}", "2600") },
     ]);
     expect(await invoke(ask)).toMatchObject({ messageId: proposal.messageId });
     expect(await prisma.message.count({ where: { threadId: f.thread.id, role: "bot" } })).toBe(1);
@@ -2036,13 +2039,13 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
         ...base,
         operation: "propose_search_budget",
         roleId: scope.roleId,
-        question: "May I use a total of {{totalUsd}} for this search?",
+        question: "May I use a total of {{totalCredits}} credits for this search?",
       });
       const question = await prisma.message.findFirstOrThrow({
         where: { threadId: thread.id, role: "bot", runId: run.id },
       });
       expect(question.blocks).toEqual([
-        { kind: "text", text: "May I use a total of USD 7.25 for this search?" },
+        { kind: "text", text: "May I use a total of 1450 credits for this search?" },
       ]);
       expect(events.notify).toHaveBeenCalledWith(thread.id, expect.any(Number));
       expect((await roleRequestProgress(prisma, scope)).searchBudget?.approvedTotalUsd).toBeNull();

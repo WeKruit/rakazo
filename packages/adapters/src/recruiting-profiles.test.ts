@@ -343,6 +343,7 @@ describe("peopleFromSearch", () => {
               current_role: "Payments Engineer",
               current_company: "Acme",
               location: "New York, NY",
+              experience: "Engineer | Previous Co | | 2017 – 2020 | Boston",
               education: ["State University | BS, Computer Science | 2012 – 2016"],
               evidence: "Built the ledger service in Go.",
               match_score: 91,
@@ -362,6 +363,7 @@ describe("peopleFromSearch", () => {
         current_title: "Payments Engineer",
         current_company: "Acme",
         location: "New York, NY",
+        experience: "Engineer | Previous Co | | 2017 – 2020 | Boston",
         snippet: "Built the ledger service in Go.",
         education: "State University | BS, Computer Science | 2012 – 2016",
         // The run graded her as it found her: the grade and its reason stay on the row.

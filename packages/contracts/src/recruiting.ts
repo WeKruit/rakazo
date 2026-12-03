@@ -951,6 +951,7 @@ export const RecruitingResearchToolInputSchema = z.discriminatedUnion("operation
   // Marks the exact saved people this round shows the recruiter.
   z.strictObject({
     operation: z.literal("calibration_round"),
+    replyLanguage: z.enum(["zh", "en"]).optional().describe("Language of the recruiter conversation for this delivered round; use zh when replying in Chinese, including when the browser menus are English."),
     expectedRoleRevision: Revision,
     candidateKeys: z
       .array(RecruitingId)

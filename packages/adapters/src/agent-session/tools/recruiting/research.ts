@@ -457,7 +457,7 @@ export function researchTool(deps: RecruitingToolDeps): ActionToolDefinition {
             if (input.operation === "calibration_round") {
               if (isBackgroundRunTrigger(turn.run.trigger))
                 throw new Error("This operation requires a visible role conversation.");
-              const chinese = (await turnLanguage(deps, turn)) === "zh";
+              const chinese = (input.replyLanguage ?? await turnLanguage(deps, turn)) === "zh";
               let storageKey: string | undefined;
               return (await saveRecruitingCalibrationRound(
                 deps.prisma,
