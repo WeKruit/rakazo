@@ -102,6 +102,25 @@ describe("copyRecruiterMessageToRole", () => {
     ]);
   });
 
+  it("delivers separately referenced instructions and material in their original order", async () => {
+    const message = (id: string, seq: number) => ({
+      ...mine, id, seq, blocks: [{ kind: "text", text: id }],
+    });
+    const { deps: d } = deps([message("now", 7), message("file", 4), message("original", 2)]);
+    await copyRecruiterMessageToRole(d as never, run, {
+      ...role, askedMessageId: "now", materialMessageId: "file", originalRequestId: "original",
+    });
+    expect(copiedBlocks()).toEqual(["original", "file", "now"].map(text => ({ kind: "text", text })));
+  });
+
+  it("does not forward a confirmation alone if its original request is unavailable", async () => {
+    const { deps: d } = deps({ ...mine, blocks: [{ kind: "text", text: "go ahead" }] });
+    await expect(copyRecruiterMessageToRole(d as never, run, {
+      ...role, originalRequestId: "missing",
+    })).rejects.toThrow("original recruiter request");
+    expect(createThreadMessageInTransaction).not.toHaveBeenCalled();
+  });
+
   it("names the role when the message asks for several at once (simulated 2026-11-16, honest-limits)", async () => {
     const { deps: d } = deps({
       ...mine,

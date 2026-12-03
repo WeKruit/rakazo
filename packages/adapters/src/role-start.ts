@@ -39,7 +39,7 @@ async function recruiterMessages(
   count: number,
   /** The newest message to count from; messages written after it are left out. */
   upToId: string,
-): Promise<{ id: string; blocks: MessageBlock[] }[]> {
+): Promise<{ id: string; seq: number; blocks: MessageBlock[] }[]> {
   const recent = await prisma.message.findMany({
     where: { threadId, role: "user", botId: null },
     orderBy: { seq: "desc" },
@@ -47,6 +47,7 @@ async function recruiterMessages(
     take: 10 + count,
     select: {
       id: true,
+      seq: true,
       role: true,
       botId: true,
       clientNonce: true,
@@ -56,7 +57,7 @@ async function recruiterMessages(
   });
   const own = recent.flatMap((message) => {
     const blocks = message.externalTranscriptFor ? undefined : recruiterBlocks(message);
-    return blocks ? [{ id: message.id, blocks }] : [];
+    return blocks ? [{ id: message.id, seq: message.seq, blocks }] : [];
   });
   const from = own.findIndex((message) => message.id === upToId);
   return from < 0 ? [] : own.slice(from, from + count);
@@ -73,14 +74,16 @@ async function requestMessages(
   const messages = await recruiterMessages(prisma, threadId, earlierCount + 1, request.messageId);
   if (!messages.length) return [];
   if (request.originalRequestId && !messages.some(({ id }) => id === request.originalRequestId)) {
-    messages.push(...(await recruiterMessages(prisma, threadId, 1, request.originalRequestId)));
+    const [original] = await recruiterMessages(prisma, threadId, 1, request.originalRequestId);
+    if (!original) throw new Error("The original recruiter request is unavailable.");
+    messages.push(original);
   }
   if (request.materialMessageId && !messages.some(({id}) => id === request.materialMessageId)) {
     const [material] = await recruiterMessages(prisma, threadId, 1, request.materialMessageId);
     if (!material) throw new Error("The selected earlier material is unavailable.");
     messages.push(material);
   }
-  return messages;
+  return messages.sort((a, b) => b.seq - a.seq);
 }
 
 /** The human messages and attachments that belong to one delivered request. */
