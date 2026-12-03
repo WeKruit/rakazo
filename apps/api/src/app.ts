@@ -354,6 +354,7 @@ export async function createApp(
     {
       artifacts,
       deferSequenceObservation,
+      webOrigin: env.webOrigin,
       apiUrl: env.apiUrl,
       jobs,
       stdioEnabled: env.mcpStdioEnabled,

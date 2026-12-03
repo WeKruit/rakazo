@@ -23,6 +23,7 @@ export function googleCalendarToolResult(
   toolName: string,
   args: Row,
   result: CallToolResult,
+  roleCalendar?: { path: string; sourceId: string },
 ): CallToolResult {
   const read = toolName === "get_event";
   if (result.isError || (!read && !GOOGLE_CALENDAR_EVENT_WRITES.includes(toolName))) return result;
@@ -39,6 +40,17 @@ export function googleCalendarToolResult(
   const receipt = {
     event: event && {
       id: event.id,
+      ...(roleCalendar
+        ? {
+            eventPage:
+              roleCalendar.path +
+              "?" +
+              new URLSearchParams({
+                view: "interview",
+                event: roleCalendar.sourceId + ":" + event.id,
+              }),
+          }
+        : {}),
       status: event.status ?? null,
       start: event.start ?? null,
       end: event.end ?? null,

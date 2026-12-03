@@ -501,6 +501,7 @@ export function ShellConversation({
                 </>
               ) : (
                 <InterviewTab
+                  eventId={searchParams.get("event") ?? undefined}
                   onReviewSchedulingPlan={reviewSchedulingPlan}
                   threadId={knownThreadId}
                   roleId={currentBindingRead.workspace.role.id}

@@ -883,6 +883,7 @@ export class McpConnector implements ConnectorProvider {
     private readonly secrets: SecretStore,
     private readonly options: {
       apiUrl?: string;
+      webOrigin?: string;
       artifacts?: ArtifactStore;
       deferSequenceObservation?: (work: () => Promise<void>) => void;
       /** Queues the wait that tells a conversation once its refused send's mailbox is active. */
@@ -1817,8 +1818,31 @@ export class McpConnector implements ConnectorProvider {
         setupMs: calledAt - startedAt,
         callMs: Date.now() - calledAt,
       });
-      if (endpointBase(assignment.server.endpoint) === GOOGLE_CALENDAR_ENDPOINT)
-        result = googleCalendarToolResult(call.route.toolName, args, result);
+      if (endpointBase(assignment.server.endpoint) === GOOGLE_CALENDAR_ENDPOINT) {
+        const linkEvent = this.options.webOrigin && context.runId && !result.isError &&
+          ["get_event", "create_event", "update_event"].includes(call.route.toolName);
+        const roleRun = linkEvent
+          ? await this.prisma.run.findFirst({
+              where: {
+                id: context.runId,
+                spaceId: context.spaceId,
+                userId: context.userId,
+                thread: { activeRecruitingRoleId: { not: null } },
+              },
+              select: { thread: { select: { groupId: true, botId: true } } },
+            })
+          : null;
+        const thread = roleRun?.thread;
+        const path = thread?.groupId
+          ? "/app/g/" + encodeURIComponent(thread.groupId)
+          : thread?.botId ? "/app/" + encodeURIComponent(thread.botId) : null;
+        result = googleCalendarToolResult(
+          call.route.toolName, args, result,
+          path && this.options.webOrigin
+            ? { path: new URL(path, this.options.webOrigin).href, sourceId: assignment.server.id }
+            : undefined,
+        );
+      }
       const roleMail =
         assignment.server.endpoint?.replace(/\/$/, "") === GMAIL_MCP &&
         call.route.toolName === "search_threads" &&

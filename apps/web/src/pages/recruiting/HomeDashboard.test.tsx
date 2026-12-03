@@ -612,7 +612,7 @@ it.each(["booked"])(
     expect(list.querySelectorAll("li")).toHaveLength(2);
     expect(list.textContent).not.toMatch(/Cancelled|Pending|Free slot|Unknown status|Past/);
     await act(async () => list.querySelectorAll<HTMLButtonElement>("button")[1]!.click());
-    expect(onOpenRole).toHaveBeenLastCalledWith("g2", "interview");
+    expect(onOpenRole).toHaveBeenLastCalledWith("g2", "interview", undefined, "confirmed");
     expect(text()).toContain("Some calendars are unavailable.");
     await select("Project", "g1");
     expect(list.querySelectorAll("li")).toHaveLength(1);

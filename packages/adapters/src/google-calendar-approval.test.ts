@@ -144,6 +144,18 @@ describe("calendar evidence on the native MCP route", () => {
     await expect(read()).rejects.toThrow("unassigned calendar");
   });
 
+  it("links only a verified event on the role's specific calendar connection", () => {
+    const result = evidence(
+      googleCalendarToolResult("get_event", { eventId: event.id }, raw, {
+        path: "https://example.test/app/g/role-group",
+        sourceId: "calendar-A",
+      }),
+    );
+    const page = new URL(result.event.eventPage);
+    expect(page.pathname).toBe("/app/g/role-group");
+    expect(page.searchParams.get("view")).toBe("interview");
+    expect(page.searchParams.get("event")).toBe("calendar-A:" + event.id);
+  });
   it("does not infer an event, guest, or notification scope from unsupplied or conflicting provider data", () => {
     const args = { eventId: event.id, addedAttendees: [{ email: "unproven@example.test" }] };
     expect(evidence(googleCalendarToolResult("update_event", args, { content: [] }))).toMatchObject(

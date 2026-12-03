@@ -217,7 +217,12 @@ function useOverview(
 
 type DashboardDrilldown = {
   roleGroups: ReadonlyMap<string, Group>;
-  onOpenRole: (groupId: string, view?: DashboardRoleView, filter?: ShortlistWeekFilter) => void;
+  onOpenRole: (
+    groupId: string,
+    view?: DashboardRoleView,
+    filter?: ShortlistWeekFilter,
+    eventId?: string,
+  ) => void;
 };
 
 function RoleBreakdown({
@@ -502,7 +507,12 @@ function YourTasks({
   refreshSignal: number;
   /** Role id → its conversation and name, for reminders tied to a role. */
   roleGroups: ReadonlyMap<string, Group>;
-  onOpenRole: (groupId: string, view?: DashboardRoleView, filter?: ShortlistWeekFilter) => void;
+  onOpenRole: (
+    groupId: string,
+    view?: DashboardRoleView,
+    filter?: ShortlistWeekFilter,
+    eventId?: string,
+  ) => void;
   project: string | null;
 }) {
   const { t } = useLingui();
@@ -646,7 +656,12 @@ export function HomeDashboard({
   /** User and Space the cached overview belongs to. */
   readCacheScope?: string;
   refreshSignal?: number;
-  onOpenRole: (groupId: string, view?: DashboardRoleView, filter?: ShortlistWeekFilter) => void;
+  onOpenRole: (
+    groupId: string,
+    view?: DashboardRoleView,
+    filter?: ShortlistWeekFilter,
+    eventId?: string,
+  ) => void;
   onOpenNavigation?: () => void;
   onOpenWork?: (view: "tasks" | "routines") => void;
   navigationCollapsed?: boolean;
@@ -855,7 +870,9 @@ export function HomeDashboard({
                         <Button
                           variant="ghost"
                           className="h-auto w-full justify-between gap-3 whitespace-normal text-start"
-                          onClick={() => onOpenRole(booking.groupId, "interview")}
+                          onClick={() =>
+                            onOpenRole(booking.groupId, "interview", undefined, booking.event.id)
+                          }
                         >
                           <span>
                             <span className="block">{booking.event.title || t`Interview`}</span>

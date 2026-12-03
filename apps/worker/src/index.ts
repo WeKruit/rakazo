@@ -225,6 +225,7 @@ export async function startWorker(remoteConnectors?: RemoteConnectorDependencies
     secrets,
     {
       artifacts,
+      webOrigin: process.env.WEB_ORIGIN ?? "http://127.0.0.1:5173",
       apiUrl: process.env.API_URL,
       // The queue is made below; a refused send's mailbox wait is queued only once jobs run.
       jobs: { enqueue: (job) => jobs.enqueue(job) },

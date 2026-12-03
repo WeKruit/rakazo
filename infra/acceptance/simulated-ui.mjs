@@ -163,7 +163,6 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
   let clickProblem;
   let openedLink = null;
   let openedDisclosure = null;
-  let openedEventId = null;
   let openedSelect = null;
   // The slowest server calls of the last page open, so a slow page shows where its time went.
   let calls = null;
@@ -194,7 +193,6 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
   const open = async (url) => {
     openedLink = null;
     openedDisclosure = null;
-    openedEventId = null;
     openedSelect = null;
     const at = Date.now();
     const seen = [];
@@ -365,7 +363,6 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
         return false;
       }
       const href = await target.getAttribute("href");
-      const eventId = await target.getAttribute("data-event-id") ?? await target.getAttribute("data-saved-event-id");
       const destination = href ? new URL(href, page.url()) : null;
       const isMaterial = destination?.origin === candidateMaterialOrigin;
       const materialResponse = isMaterial && context.waitForEvent("response", {
@@ -378,7 +375,6 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
       // Closing a dialog or navigating can immediately remove the pressed control.
       const disclosure = await target.evaluate(el => el.tagName === "SUMMARY");
       if (!(await press(target))) return false;
-      openedEventId = eventId;
       openedLink = null;
       openedDisclosure = disclosure ? target.locator("xpath=..") : null;
       const tab = newTab && await newTab;
@@ -566,6 +562,7 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
         name: chinese ? inChinese("Event details") : "Event details", exact: true,
       });
       const eventDetails = await detail.isVisible().catch(() => false) ? await detail.innerText() : "";
+      const openedEventId = eventDetails ? await detail.getAttribute("data-selected-event-id") : null;
       let openedEvent;
       if (openedEventId && eventDetails) {
         const term = detail.getByText(chinese ? inChinese("Attendees") : "Attendees", { exact: true }).and(detail.locator("dt"));

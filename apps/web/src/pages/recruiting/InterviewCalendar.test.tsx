@@ -304,3 +304,17 @@ it("returns to today after selecting a later day in the current window", async (
   expect(days[0]!.getAttribute("aria-pressed")).toBe("true");
   expect(button("Today").disabled).toBe(true);
 });
+
+it("opens the linked source event with its actual guest response even outside the current week", async () => {
+  const id = "calendar-b:provider-event";
+  const tracked = source({
+    id,
+    start: "2026-12-02T09:00:00Z",
+    end: "2026-12-02T09:30:00Z",
+    attendeeResponses: [{ email: "candidate@example.test", status: "tentative" }],
+  });
+  await mount([source({ id: "calendar-a:provider-event" }), tracked], { initialEventId: id });
+  const details = element.querySelector('[data-selected-event-id="calendar-b:provider-event"]');
+  expect(details?.textContent).toContain("Tentatively accepted");
+  expect(details?.querySelector("time")?.dateTime).toBe(tracked.start);
+});

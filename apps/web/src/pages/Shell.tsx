@@ -551,9 +551,9 @@ export function ShellPage() {
               : undefined
           }
           refreshSignal={recruitingRefresh}
-          onOpenRole={(id, view = "results", filter) =>
+          onOpenRole={(id, view = "results", filter, eventId) =>
             navigate(
-              `/app/g/${id}?${writeShortlistWeekFilter(new URLSearchParams({ view }), filter)}`,
+              `/app/g/${id}?${writeShortlistWeekFilter(new URLSearchParams({ view, ...(eventId ? { event: eventId } : {}) }), filter)}`,
             )
           }
           navigationCollapsed={botsSidebarCollapsed}

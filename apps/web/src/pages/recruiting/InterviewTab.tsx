@@ -30,6 +30,7 @@ type Row = Extract<RecruitingCrmDataOutput, { operation: "candidates" }>["items"
 /** Interview negotiation and booking state for the role as stored in the CRM and calendar reads. */
 export function InterviewTab({
   candidateId,
+  eventId,
   candidateEmail,
   threadId,
   onReviewSchedulingPlan,
@@ -37,6 +38,7 @@ export function InterviewTab({
 }: RecruitingTabProps & {
   /** Shows only this candidate's interview state and calendar events (the detail panel). */
   candidateId?: string;
+  eventId?: string;
   candidateEmail?: string | null;
   threadId?: string;
   onReviewSchedulingPlan?: (handoff: SchedulingPlanHandoff) => void;
@@ -148,6 +150,8 @@ export function InterviewTab({
             </p>
           ) : null}
           <InterviewCalendar
+            key={eventId}
+            initialEventId={eventId}
             events={events}
             contextLabel={ready ? `${ready.roleLabel} · ${ready.clientLabel}` : undefined}
           />

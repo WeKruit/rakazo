@@ -59,7 +59,7 @@ test("a selected long calendar event exposes its rendered attendee response, dis
     await ui.page.setContent(`<main><p>${"Calendar hours ".repeat(100)}</p>
       <button>Event status</button>
       <button data-event-id="selected" aria-label="${event}" onclick="document.querySelector('aside').hidden=false">Technical conversation</button>
-      <aside hidden aria-label="Event details"><h4>Technical conversation</h4><dl>
+      <aside hidden data-selected-event-id="selected" aria-label="Event details"><h4>Technical conversation</h4><dl>
         <dt>Attendees</dt><dd>candidate@example.test · Tentatively accepted</dd></dl></aside></main>`);
     const calendar = await ui.view();
     assert.ok(calendar.buttons.includes(event));
