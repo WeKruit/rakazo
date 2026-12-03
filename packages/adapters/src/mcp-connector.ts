@@ -1760,6 +1760,7 @@ export class McpConnector implements ConnectorProvider {
           const allowed = await readableGmailIds(this.prisma, gmailRole, "providerThreadId", ids);
           // A Gmail search result can quote any message in a thread. Return only scoped thread IDs.
           const filtered = {
+            scope: { kind: "role", roleId: gmailRole.roleId, sourceId: gmailRole.sourceId },
             threads: ids.filter((id) => allowed.has(id)).map((id) => ({ id })),
             ...(typeof body?.nextPageToken === "string"
               ? { nextPageToken: body.nextPageToken }
