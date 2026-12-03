@@ -2,6 +2,14 @@ import type { Actor } from "@rakazo/contracts";
 import { GMAIL_MCP_ENDPOINT } from "@rakazo/core";
 import { Prisma } from "./client.js";
 
+/** Narrow completed deliveries by the indexed space/kind/status before joining role runs. */
+export function nativeCampaignReceiptsSql(spaces: Prisma.Sql) {
+  return Prisma.sql`SELECT e."runId",e."spaceId",e.kind,e.status,e.request,e.result FROM external_effects e
+      WHERE e."spaceId" IN (${spaces}) AND e.status='completed'
+        AND e.kind IN ('instantly__instantly__activate_campaign','instantly__instantly__get_campaign')
+        AND e.result#>>'{structuredContent,source}'='local_native_instantly_rest'`;
+}
+
 /** A native activation names campaignId; subsequent campaign reads use the supplier's id. */
 export const nativeCampaignDeliverySql = Prisma.sql`e.status='completed'
   AND e.kind IN ('instantly__instantly__activate_campaign', 'instantly__instantly__get_campaign')
@@ -59,12 +67,7 @@ export function productMailSql(
     ),
     -- Scope the two kinds of dated send receipts using the space/kind/status index before joining
     -- role runs. Most runs contain no mail and must not probe their whole effect history.
-    campaign_delivery_receipts AS MATERIALIZED (
-      SELECT e."runId",e."spaceId",e.kind,e.status,e.request,e.result FROM external_effects e
-      WHERE e."spaceId"=${actor.spaceId} AND e.status='completed'
-        AND e.kind IN ('instantly__instantly__activate_campaign','instantly__instantly__get_campaign')
-        AND e.result#>>'{structuredContent,source}'='local_native_instantly_rest'
-    ),
+    campaign_delivery_receipts AS MATERIALIZED (${nativeCampaignReceiptsSql(Prisma.sql`${actor.spaceId}::text`)}),
     gmail_delivery_receipts AS MATERIALIZED (
       SELECT e."runId", coalesce(e.result#>'{structuredContent,result}',e.result->'structuredContent') AS payload
       FROM mcp_servers s JOIN external_effects e ON e."spaceId"=s."spaceId"

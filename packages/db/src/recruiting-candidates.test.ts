@@ -1144,6 +1144,7 @@ function observationFixture(rows: readonly unknown[] | undefined) {
     threadId: "thread",
     botId: "bot",
     bot: actor,
+    thread: { ...actor, botId: "bot", groupId: null, bot: actor, group: null, externalConversation: null },
     status: "completed",
   };
   const human = {
@@ -5088,37 +5089,10 @@ describe("native candidate source provenance", () => {
       otherBinding.id,
     ]);
     expect(f.tx.run.findMany).toHaveBeenCalledOnce();
-    expect(f.tx.run.findMany).toHaveBeenCalledWith({
-      where: {
-        spaceId: actor.spaceId,
-        userId: actor.userId,
-        id: { in: [f.run.id] },
-        bot: { spaceId: actor.spaceId, userId: actor.userId },
-        thread: {
-          spaceId: actor.spaceId,
-          userId: actor.userId,
-          OR: [
-            { botId: { not: null }, bot: { spaceId: actor.spaceId, userId: actor.userId } },
-            {
-              botId: null,
-              groupId: { not: null },
-              group: { spaceId: actor.spaceId, userId: actor.userId },
-            },
-            {
-              botId: null,
-              groupId: null,
-              externalConversationId: { not: null },
-              externalConversation: {
-                spaceId: actor.spaceId,
-                userId: actor.userId,
-                bot: { spaceId: actor.spaceId, userId: actor.userId },
-              },
-            },
-          ],
-        },
-      },
-      select: { id: true, spaceId: true, userId: true, status: true },
-    });
+    expect(f.tx.run.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { userId: actor.userId, spaceId: actor.spaceId, id: { in: [f.run.id] } },
+      select: expect.objectContaining({ bot: expect.anything(), thread: expect.anything() }),
+    }));
     expect(f.tx.run.findUniqueOrThrow).not.toHaveBeenCalled();
     expect(f.tx.recruitingCandidateOccurrence.findUnique).not.toHaveBeenCalled();
     expect(f.nativeProofs).toHaveBeenCalledOnce();
@@ -5131,6 +5105,21 @@ describe("native candidate source provenance", () => {
     );
     await expect(nativeCandidateListRead(f)).rejects.toThrow(IsolationError);
     expect(f.tx.externalEffect.updateMany).not.toHaveBeenCalled();
+  });
+  it.each(["bot", "thread", "group", "externalBot"])("checks the scoped %s on a CRM receipt run", async (missing) => {
+    const f = await nativeImportReadFixture();
+    const other = { ...actor, userId: "other-user" };
+    const thread = {
+      ...actor,
+      ...(missing === "thread" ? other : {}),
+      botId: missing === "group" || missing === "externalBot" ? null : "bot",
+      bot: actor,
+      groupId: missing === "group" ? "group" : null,
+      group: missing === "group" ? other : null,
+      externalConversation: missing === "externalBot" ? { ...actor, bot: other } : null,
+    };
+    f.tx.run.findMany.mockResolvedValue([{ ...f.run, bot: missing === "bot" ? other : actor, thread }] as never);
+    await expect(nativeCandidateListRead(f)).rejects.toThrow(IsolationError);
   });
   it("does not reuse the current binding for an import from another binding", async () => {
     const f = await nativeImportReadFixture();

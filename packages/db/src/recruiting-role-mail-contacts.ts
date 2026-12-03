@@ -1,4 +1,4 @@
-import { nativeCampaignDeliverySql, nativeSentMailTimesSql } from "./recruiting-product-mail.js";
+import { nativeCampaignReceiptsSql, nativeCampaignDeliverySql, nativeSentMailTimesSql } from "./recruiting-product-mail.js";
 import {
   nativeContactLookupReceipts,
   type SavedContactLookups,
@@ -19,11 +19,13 @@ export function roleMailContactsSql(roleIds: Prisma.Sql) {
     JOIN recruiting_roles r ON r.id=c."roleId" AND r."userId"=c."userId" AND r."spaceId"=c."spaceId"
     JOIN mcp_servers s ON s.id=c."mcpServerId" AND s."userId"=r."userId" AND s."spaceId"=r."spaceId" AND s.endpoint='https://mcp.instantly.ai/mcp'
     WHERE c."roleId" IN (${roleIds}) AND r."archivedAt" IS NULL
+  ), delivery_receipts AS MATERIALIZED (
+    ${nativeCampaignReceiptsSql(Prisma.sql`SELECT DISTINCT "spaceId" FROM campaigns`)}
   ), receipts AS MATERIALIZED (
     SELECT c.id AS campaign, e.kind, e.request, e.result
     FROM campaigns c JOIN runs op ON op."threadId"=c."sourceThreadId"
       AND op."userId"=c."userId" AND op."spaceId"=c."spaceId"
-    JOIN external_effects e ON e."runId"=op.id AND e."spaceId"=c."spaceId" AND ${nativeCampaignDeliverySql}
+    JOIN delivery_receipts e ON e."runId"=op.id AND e."spaceId"=c."spaceId" AND ${nativeCampaignDeliverySql}
   ), recipients AS (
     SELECT c.id AS campaign, l.key, lower(btrim(l.value->>'email')) AS email
     FROM campaigns c CROSS JOIN LATERAL jsonb_each(

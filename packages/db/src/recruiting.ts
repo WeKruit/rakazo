@@ -6423,31 +6423,36 @@ async function crmSourceSync(
   await candidatePageArtifacts(tx, actor, [...missing.values()]);
   for (const [id, page] of missing) pages.set(id, page);
   const ownerScope = { spaceId: actor.spaceId, userId: actor.userId };
-  const owners = new Map(
-    (
-      await tx.run.findMany({
-        where: {
-          ...ownerScope,
-          id: { in: [...new Set(links.map((link) => link.effect.runId))] },
-          bot: ownerScope,
-          thread: {
-            ...ownerScope,
-            OR: [
-              { botId: { not: null }, bot: ownerScope },
-              { botId: null, groupId: { not: null }, group: ownerScope },
-              {
-                botId: null,
-                groupId: null,
-                externalConversationId: { not: null },
-                externalConversation: { ...ownerScope, bot: ownerScope },
-              },
-            ],
-          },
+  const identity = { userId: true, spaceId: true } as const;
+  const runs = await tx.run.findMany({
+    where: { ...ownerScope, id: { in: [...new Set(links.map((link) => link.effect.runId))] } },
+    select: {
+      ...identity,
+      id: true,
+      status: true,
+      bot: { select: identity },
+      thread: {
+        select: {
+          ...identity,
+          botId: true,
+          groupId: true,
+          bot: { select: identity },
+          group: { select: identity },
+          externalConversation: { select: { ...identity, bot: { select: identity } } },
         },
-        select: { id: true, spaceId: true, userId: true, status: true },
-      })
-    ).map((run) => [run.id, run]),
-  );
+      },
+    },
+  });
+  const owned = (row: typeof ownerScope | null | undefined) =>
+    row?.userId === actor.userId && row.spaceId === actor.spaceId;
+  // Look up only these receipts' runs and related primary keys. Searching all three possible
+  // owner relations in a predicate scans unrelated bots, groups, and external conversations.
+  const owners = new Map(runs.filter(({ bot, thread }) => {
+    if (!owned(bot) || !owned(thread)) return false;
+    if (thread.botId) return owned(thread.bot);
+    if (thread.groupId) return owned(thread.group);
+    return owned(thread.externalConversation) && owned(thread.externalConversation?.bot);
+  }).map((run) => [run.id, run]));
   const bindings = new Map<string, Awaited<ReturnType<typeof crmBindingReceipt>>>();
   for (const link of links) {
     const input = {
