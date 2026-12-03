@@ -494,7 +494,7 @@ function wallTimeIn(wall: string, zone: string): string | undefined {
 type CalendarGuest = { email: string; name?: string };
 
 /** The guests of a calendar request or event: plain addresses or attendee rows, organizer left out. */
-function calendarGuests(...values: unknown[]): CalendarGuest[] {
+export function calendarGuests(...values: unknown[]): CalendarGuest[] {
   return values.flatMap((value) =>
     Array.isArray(value)
       ? value.flatMap((item): CalendarGuest[] => {

@@ -24,6 +24,7 @@ function approvedReply(shown: unknown) {
 
 export function approvedMailRecipients(shown: unknown, request?: unknown): string[] {
   const evidence = shown as {
+    standaloneCalendarGuests?: string[];
     gmailSend?: boolean;
     gmailReplyHeaders?: { replyThreadId?: string };
     instantlyActivationShown?: { recipients?: { email: string }[] };
@@ -31,7 +32,7 @@ export function approvedMailRecipients(shown: unknown, request?: unknown): strin
   const reply = approvedReply(shown);
   let recipients = reply
     ? [...reply.to, ...reply.cc, ...reply.bcc]
-    : (evidence?.instantlyActivationShown?.recipients ?? []).map((person) => person.email);
+    : evidence?.standaloneCalendarGuests ?? (evidence?.instantlyActivationShown?.recipients ?? []).map((person) => person.email);
   if (evidence?.gmailSend || evidence?.gmailReplyHeaders) {
     const args =
       boundDirectApprovalDetails(request, "__rakazoCatalogTool")?.args ??

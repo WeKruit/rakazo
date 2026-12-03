@@ -63,7 +63,7 @@ import { receiveInstantlyPush } from "./mail-push.js";
 import { listRecruitingAccountContacts } from "./recruiting-account.js";
 import { startRecruitingCheckin } from "./recruiting-checkin.js";
 import * as correspondence from "./recruiting-reads.js";
-import { candidateMailCardRefusal } from "./send-cards.js";
+import { candidateMailCardRefusal, requireStandaloneCorrespondence } from "./send-cards.js";
 
 const url = process.env.INBOX_TEST_DATABASE_URL;
 (url ? describe.sequential : describe.skip)("candidate mail arrives with no open chat", () => {
@@ -1394,6 +1394,23 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
     } finally {
       await prisma.recruitingCrmWorkspaceAttachment.delete({ where: { roleId: analytics } });
     }
+  });
+  it("binds a personal interview to the guest’s actual correspondence and keeps role mail in its role", async () => {
+    const guest = "travel-guest@interview.example.test";
+    const inbound = email(guest, "Available for the callback", "received");
+    const check = (threadId: string, userId = actor.userId) =>
+      requireStandaloneCorrespondence(prisma, { ...actor, userId }, threadId, [guest]);
+    await expect(check(main)).rejects.toThrow();
+    await projectRecruitingInboxMessages(prisma, actor, {
+      conversationId: main, emails: [inbound], observedAt: new Date(),
+    });
+    await expect(check(main)).resolves.toBeUndefined();
+    await expect(check(platform)).rejects.toThrow();
+    await expect(check(main, randomUUID())).rejects.toThrow();
+    await projectRecruitingInboxMessages(prisma, actor, {
+      roleId: platform, emails: [inbound], observedAt: new Date(),
+    });
+    await expect(check(main)).rejects.toThrow();
   });
   it("requires a fresh approval only for a later inbound from the same recipient on this role", async () => {
     // An explicit sender/role puts this input on a single lane. Other roles should

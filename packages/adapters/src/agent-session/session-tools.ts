@@ -4,6 +4,8 @@ import { AskUserInputSchema, disabledBuiltinToolSet } from "@rakazo/contracts";
 import type { ActionApprovalRule } from "@rakazo/core";
 import {
   GMAIL_MCP_ENDPOINT,
+  GOOGLE_CALENDAR_ENDPOINT,
+  GOOGLE_CALENDAR_READ_TOOLS,
   INSTANTLY_MCP_ENDPOINT,
   isBackgroundRunTrigger,
   recruiterService,
@@ -387,6 +389,9 @@ export async function assembleRunTools(input: RunToolsInput) {
     (tool) =>
       (!correspondenceOnly ||
         isOwnGmailSend(tool, recruiterServers?.get(tool.route?.resourceId ?? "")) ||
+        (tool.route?.connectorId === "mcp" &&
+          recruiterServers?.get(tool.route.resourceId ?? "") === GOOGLE_CALENDAR_ENDPOINT &&
+          (GOOGLE_CALENDAR_READ_TOOLS.includes(tool.route.toolName) || tool.route.toolName === "create_event")) ||
         (tool.route?.connectorId === "mcp" &&
           recruiterServers?.get(tool.route.resourceId ?? "") === GMAIL_MCP_ENDPOINT &&
           accountGmailOriginalTools.has(tool.route.toolName)) ||

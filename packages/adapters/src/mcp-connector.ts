@@ -658,8 +658,8 @@ export function firstPartyMcpUrl(value: string | undefined): string | undefined 
 /** Tools listed outside the lazy catalog even when an agent has many connected tools. */
 const directTools = new WeakSet<ConnectorTool>();
 /**
- * The calendar's own create, which only a reviewed booking plan calls (recruiting_scheduling book
- * resolves it): never listed to an agent, so the one booking route is the only one it sees.
+ * Role bookings use their scheduling plan. The independent correspondence conversation
+ * has its own recipient-bound approval for an invitation on the recruiter's calendar.
  */
 const planOnlyTools = new WeakSet<ConnectorTool>();
 const PLAN_ONLY = { [GOOGLE_CALENDAR_ENDPOINT]: "create_event" } as Record<string, string>;
@@ -968,11 +968,12 @@ export class McpConnector implements ConnectorProvider {
         const withCore = (tools: ConnectorTool[]) => {
           for (const tool of tools) {
             if (core.has(coreName(tool))) directTools.add(tool);
-            if (tool.route?.toolName === planOnly) planOnlyTools.add(tool);
+            if (!context.accountWideConversation && tool.route?.toolName === planOnly) planOnlyTools.add(tool);
           }
           if (!context.accountWideConversation) return tools;
           return tools.filter(
-            (tool) => accountWideRead(tool) || isOwnGmailSend(tool, assignment.server.endpoint),
+            (tool) => accountWideRead(tool) || isOwnGmailSend(tool, assignment.server.endpoint) ||
+              (assignment.server.endpoint === GOOGLE_CALENDAR_ENDPOINT && tool.route?.toolName === "create_event"),
           );
         };
         // A grant of no tools needs no listing call.

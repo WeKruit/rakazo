@@ -39,6 +39,7 @@ import {
   ApprovalSourceUnavailable,
   candidateMailCardRefusal,
   prepareSendCard,
+  requireStandaloneCorrespondence,
 } from "../../../send-cards.js";
 import type { ReplySteps } from "../connector-reply.js";
 import type {
@@ -528,6 +529,10 @@ async function dispatchOnce(
     let refusal: string | undefined;
     if (approval) {
       try {
+        if (tool.route?.toolName === "create_event" && !call.scope.roleId &&
+            Array.isArray((approval.result as { standaloneCalendarGuests?: unknown } | null)?.standaloneCalendarGuests)) {
+          await requireStandaloneCorrespondence(deps.prisma, call.scope, call.scope.threadId, approval.recipients);
+        }
         refusal =
           (await candidateMailCardRefusal(
             deps.prisma,
