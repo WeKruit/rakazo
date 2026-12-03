@@ -5,7 +5,7 @@ import type { PrismaClient } from "./client.js";
 import { createDb } from "./client.js";
 import * as recruiting from "./index.js";
 import { calibrationRoundView } from "./recruiting.js";
-import { createThreadMessageInTransaction } from "./messages.js";
+import { createThreadMessageInTransaction, nativeRecruiterDeliveryKey, roleSourceNonce } from "./messages.js";
 
 const databaseUrl = process.env.DATABASE_URL;
 const describePostgres =
@@ -237,6 +237,25 @@ describePostgres("calibration rounds (PostgreSQL)", () => {
     await expect(save("Adam Yang", "dam@example.test")).rejects.toThrow(
       "original recruiter message",
     );
+    const router = await prisma.bot.create({ data: { spaceId, userId, name: "Router", color: "blue" } });
+    const originalThread = await prisma.thread.create({ data: { spaceId, userId, botId: router.id } });
+    const original = await prisma.$transaction((tx) => createThreadMessageInTransaction(tx, {
+      threadId: originalThread.id, role: "user",
+      blocks: [{ kind: "text", text: "Add Alex <alex@example.test> to this role." }],
+    }));
+    const forwarded = async () => {
+      const input = { operation: "save_contact" as const, name: "Alex", email: "alex@example.test", sourceMessageId: original.id };
+      const effect = await prisma.externalEffect.create({ data: {
+        spaceId, runId, kind: "recruiting_research", idempotencyKey: crypto.randomUUID(), status: "executing", request: input,
+      } });
+      return recruiting.saveRecruiterSuppliedContact(prisma, actor, runId, effect.id, input);
+    };
+    await expect(forwarded()).rejects.toThrow("original recruiter message");
+    const copy = await prisma.$transaction((tx) => createThreadMessageInTransaction(tx, {
+      threadId, role: "user", clientNonce: roleSourceNonce(nativeRecruiterDeliveryKey(original.id)),
+      blocks: [{ kind: "text", text: "Add Alex <alex@example.test> to this role." }],
+    }));
+    expect(await forwarded()).toMatchObject({ email: "alex@example.test", sourceMessageId: copy.id });
     const results = await recruiting.listRecruitingCandidates(prisma, actor, { roleId, limit: 20 });
     expect(results.items.map((row) => [row.name, row.email])).toEqual(
       expect.arrayContaining([

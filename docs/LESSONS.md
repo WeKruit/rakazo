@@ -514,3 +514,5 @@ that repeats into the existing line instead of adding another.
 - A card's own terminal state acknowledges its decision. Verify the conversation can finish the native tool without publishing a second unsolicited answer, including when a separate user question arrives in the same turn.
 
 - Ground each role status in its own records. A search with no target establishes nothing about saved contacts, recipient selection or completed outreach.
+
+- Resolve a forwarded recruiter message by its original ID or its delivered copy within the destination role. Verify both names for the same evidence and reject a source never delivered to that role.

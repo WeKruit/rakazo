@@ -922,7 +922,7 @@ export const RecruitingResearchToolInputSchema = z.discriminatedUnion("operation
     email: z.email().max(320),
     name: z.string().trim().min(1).max(300).optional(),
     sourceMessageId: RecruitingId.optional().describe(
-      "The original recruiter message in this role containing this person's exact email and name. Defaults to the current recruiter message.",
+      "The recruiter message that supplied this address. For a forwarded assignment, use its original message ID or its local role copy. Include only a name the recruiter supplied. Defaults to the current message.",
     ),
   }),
   z.strictObject({

@@ -134,6 +134,8 @@ import {
   createThreadMessageInTransaction,
   humanMessageInclude,
   isNativeHumanMessage,
+  nativeRecruiterDeliveryKey,
+  roleSourceNonce,
   loadRunHumanSources,
 } from "./messages.js";
 import {
@@ -7370,7 +7372,12 @@ export async function saveRecruiterSuppliedContact(
     const source =
       id &&
       (await tx.message.findFirst({
-        where: { id, threadId: thread.id, role: "user", botId: null },
+        where: {
+          threadId: thread.id,
+          role: "user",
+          botId: null,
+          OR: [{ id }, { clientNonce: roleSourceNonce(nativeRecruiterDeliveryKey(id)) }],
+        },
         include: humanMessageInclude,
       }));
     const text =
