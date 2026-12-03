@@ -5957,3 +5957,6 @@ msgstr "Ouvrir les résultats du poste"
 #: src/pages/ShellMessage.tsx
 msgid "Forwarded from Kruit"
 msgstr "Transféré depuis Kruit"
+#: src/components/MailReplyAskContent.tsx
+msgid "Candidate replied"
+msgstr "Le candidat a répondu"

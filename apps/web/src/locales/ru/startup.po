@@ -5957,3 +5957,6 @@ msgstr "Открыть результаты по вакансии"
 #: src/pages/ShellMessage.tsx
 msgid "Forwarded from Kruit"
 msgstr "Переслано из Kruit"
+#: src/components/MailReplyAskContent.tsx
+msgid "Candidate replied"
+msgstr "Кандидат ответил"

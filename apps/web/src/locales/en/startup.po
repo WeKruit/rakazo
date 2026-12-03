@@ -5957,3 +5957,6 @@ msgstr "Open role results"
 #: src/pages/ShellMessage.tsx
 msgid "Forwarded from Kruit"
 msgstr "Forwarded from Kruit"
+#: src/components/MailReplyAskContent.tsx
+msgid "Candidate replied"
+msgstr "Candidate replied"

@@ -5953,3 +5953,6 @@ msgstr "Ungeklärt"
 #: src/pages/recruiting/CandidateSubsetReport.tsx
 msgid "Open role results"
 msgstr "Ergebnisse der Stelle öffnen"
+#: src/components/MailReplyAskContent.tsx
+msgid "Candidate replied"
+msgstr "Antwort der Bewerberin oder des Bewerbers"

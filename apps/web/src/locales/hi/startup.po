@@ -5957,3 +5957,6 @@ msgstr "पद के परिणाम खोलें"
 #: src/pages/ShellMessage.tsx
 msgid "Forwarded from Kruit"
 msgstr "Kruit से फ़ॉरवर्ड किया गया"
+#: src/components/MailReplyAskContent.tsx
+msgid "Candidate replied"
+msgstr "उम्मीदवार ने जवाब दिया"

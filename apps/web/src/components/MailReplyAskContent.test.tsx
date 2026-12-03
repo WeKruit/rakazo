@@ -85,6 +85,21 @@ async function type(element: HTMLInputElement | HTMLTextAreaElement, value: stri
     element.dispatchEvent(new Event("input", { bubbles: true }));
   });
 }
+it("shows the candidate's reply before approval and links the same original", async () => {
+  const view = await mount({ ...reply, inReplyTo: {
+    ...reply.inReplyTo, receivedContent: { text: "Can you share the salary range?", isSnippet: false },
+  } });
+  try {
+    expect(view.container.textContent).toContain("Candidate replied");
+    const preview = view.container.querySelector("blockquote");
+    expect(preview?.textContent).toBe("Can you share the salary range?");
+    expect(preview?.closest("details")).toBeNull();
+    expect(view.container.querySelector("a")?.getAttribute("href")).toContain("mailMessage=private-email-id");
+    expect(view.onAnswer).not.toHaveBeenCalled();
+  } finally {
+    await view.close();
+  }
+});
 it("edits only body and Cc, submits once on Send, then shows actual persisted sent content", async () => {
   const view = await mount();
   try {

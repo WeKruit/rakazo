@@ -5957,3 +5957,6 @@ msgstr "打开岗位结果"
 #: src/pages/ShellMessage.tsx
 msgid "Forwarded from Kruit"
 msgstr "转发自 Kruit"
+#: src/components/MailReplyAskContent.tsx
+msgid "Candidate replied"
+msgstr "候选人已回复"
