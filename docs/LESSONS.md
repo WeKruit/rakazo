@@ -503,3 +503,5 @@ that repeats into the existing line instead of adding another.
 - Exercise first contact with the same person in two roles. Check the originating role on sent and uncertain receipts before suppressing a new introduction, while honoring account-wide do-not-contact instructions.
 
 - When a recruiting search uses past employment as a preference, verify the original provider schema, the preserved work history and the recruiter’s final grouping together. Exercise delivery in a conversation language that differs from the browser locale, and confirm that a candidate record and its external source have distinct accessible actions.
+
+- When a second read of an email omits mailbox identity, verify that the original remains readable and can still open a reply approval for the same role and connected mailbox. Exercise the existing provider thread through the send tool.

@@ -1,4 +1,4 @@
-import { inboxMessagePath } from "@rakazo/contracts";
+import { inboxMessagePath, inboxThreadKey } from "@rakazo/contracts";
 import type { AdapterContext } from "@rakazo/adapter-kit";
 import { IsolationError, type PrismaClient, recruitingGlobalGroupId } from "@rakazo/db";
 
@@ -120,7 +120,14 @@ async function readableGmailRecords(
       providerThreadId?: string;
       providerMessageId?: string;
     };
-    if (mailbox && mail.eaccount?.toLowerCase() !== mailbox.toLowerCase()) continue;
+    if (mailbox) {
+      const sameMailbox = mail.eaccount
+        ? mail.eaccount.toLowerCase() === mailbox.toLowerCase()
+        : mail.providerThreadId && row.threadKey === inboxThreadKey({
+            sourceId, organizationId: null, mailbox, threadId: mail.providerThreadId,
+          });
+      if (!sameMailbox) continue;
+    }
     const id = mail[key],
       messageId = mail.providerMessageId;
     if (!id || !messageId || (providerThreadId && mail.providerThreadId !== providerThreadId))

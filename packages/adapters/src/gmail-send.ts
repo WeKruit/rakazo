@@ -6,6 +6,7 @@ import type {
   ConnectorEvent,
   ConnectorTool,
 } from "@rakazo/adapter-kit";
+import { inboxThreadKey } from "@rakazo/contracts";
 import { GMAIL_MCP_ENDPOINT, LITERAL_EMAIL_NOTE, literalEmailReady } from "@rakazo/core";
 import type { McpServer, PrismaClient } from "@rakazo/db";
 import { IsolationError } from "@rakazo/db";
@@ -192,7 +193,12 @@ export async function* sendGmail(
               sourceKind: "observed",
               AND: [
                 { email: { path: ["providerThreadId"], equals: input.replyThreadId } },
-                { email: { path: ["eaccount"], equals: mailbox } },
+                { OR: [
+                  { email: { path: ["eaccount"], equals: mailbox } },
+                  { threadKey: inboxThreadKey({
+                    sourceId: server.id, organizationId: null, mailbox, threadId: input.replyThreadId,
+                  }) },
+                ] },
                 { email: { path: ["recipients"], array_contains: [input.to[0]!.toLowerCase()] } },
               ],
             },

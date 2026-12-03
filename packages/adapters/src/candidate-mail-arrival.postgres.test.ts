@@ -1648,6 +1648,10 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
       emails: [initial, reply],
       observedAt: new Date(),
     });
+    // Older full-content reads omitted the mailbox but retained its verified thread key.
+    await prisma.$executeRaw`UPDATE recruiting_inbox_messages SET email=email-'eaccount'
+      WHERE space_id=${scope.spaceId} AND user_id=${scope.userId} AND source_id=${source}
+      AND email->>'providerThreadId'=${initial.providerThreadId}`;
     const ids = [initial.providerMessageId, reply.providerMessageId];
     expect(await readableGmailIds(prisma, options, "providerMessageId", ids)).toEqual(new Set(ids));
     expect(

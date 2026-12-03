@@ -411,6 +411,10 @@ suite("stored global Inbox projection", () => {
       mailbox: eaccount!,
       threadId: original.providerThreadId!,
     };
+    const stored = await prisma.recruitingInboxMessage.findFirstOrThrow({
+      where: { roleId, sourceId: source, sourceKind: "observed" },
+    });
+    expect(stored.email).toHaveProperty("eaccount", eaccount);
     const role = await readObservedRoleMail(prisma, actor, {
       roleId,
       threadId: actor.userId,
