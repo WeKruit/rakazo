@@ -2,6 +2,8 @@
 // Run with a fresh local m1_original_cards_* database, current web build and an output directory as the first argument.
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { once } from "node:events";
 import { mkdir, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -50,7 +52,8 @@ const evidence = {
   passed: false,
 };
 const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
-const edge = await openMailBrowserOrigin(dir);
+const stopAndReopen = process.argv.includes("--stop-and-reopen");
+const edge = await openMailBrowserOrigin(dir, process.env.LAUNCH_WEB_DIR);
 const tokens = new Map();
 const inboxes = new Map();
 const provider = createServer(async (req, res) => {
@@ -111,11 +114,11 @@ try {
     composio: new ComposioEmulator(),
   });
   await edge.attach(app.app);
-  async function signup(email) {
+  async function signup(email, password = randomUUID()) {
     const result = await app.app.request("/api/auth/sign-up/email", {
       method: "POST",
       headers: { origin, "content-type": "application/json" },
-      body: JSON.stringify({ email, name: "Synthetic Recruiter", password: randomUUID() }),
+      body: JSON.stringify({ email, name: "Synthetic Recruiter", password }),
     });
     assert.ok(result.ok, await result.text());
     return result.headers
@@ -126,7 +129,9 @@ try {
   const admin = `${randomUUID()}@example.test`;
   await signup(admin);
   await makeDeploymentOwner(app, admin);
-  const cookie = await signup(`${randomUUID()}@example.test`);
+  const recruiter = `${randomUUID()}@example.test`;
+  const password = randomUUID();
+  const cookie = await signup(recruiter, password);
   async function rpc(route, json = {}) {
     const result = await app.app.request(`/rpc/${route}`, {
       method: "POST",
@@ -212,7 +217,13 @@ try {
         },
       ],
     });
-    const botId = home.botId,
+    const sender =
+      stopAndReopen && short === "platform"
+        ? await p.chatGroupMember.findFirstOrThrow({
+            where: { groupId: group.id, bot: { name: "Outreach" } },
+          })
+        : { botId: home.botId };
+    const botId = sender.botId,
       threadId = group.threadId,
       mailbox = `${short}-team@example.test`;
     const pdf = await renderRoleDocumentPdf(`${title}\nApproved candidate brief for ${short}.`);
@@ -222,6 +233,22 @@ try {
       mimeType: "application/pdf",
       contentBase64: Buffer.from(pdf).toString("base64"),
     });
+    const taskSource =
+      botId === home.botId
+        ? source
+        : await createThreadMessage(p, {
+            threadId,
+            role: "bot",
+            botId: home.botId,
+            blocks: [
+              {
+                kind: "handoff",
+                fromBotId: home.botId,
+                toBotId: botId,
+                text: `Prepare the ${title} invitation for ${recipient}.`,
+              },
+            ],
+          });
     // Seed the two waiting operations. Their actual registered mail calls create the cards and effects.
     const run = await p.run.create({
       data: {
@@ -229,7 +256,7 @@ try {
         threadId,
         botId,
         trigger: "user",
-        sourceMessageId: source.id,
+        sourceMessageId: taskSource.id,
         status: "waiting_input",
       },
     });
@@ -287,11 +314,20 @@ try {
       sessionId: run.id,
       hideVendors: true,
     };
+    const person = await p.recruitingCandidate.create({
+      data: {
+        roleId: role.id,
+        candidateKey: `contact:${recipient}`,
+        contactEmail: recipient,
+        contactName: recipient.split("@")[0],
+      },
+    });
     const invocationId = randomUUID(),
       input = {
         emails: [
           {
             to: [recipient],
+            candidateKey: person.candidateKey,
             subject: `${title} invitation`,
             body: `Please review our ${short} role brief.`,
             attachmentArtifactId: file.id,
@@ -365,8 +401,9 @@ try {
   page = await context.newPage();
   const mainUrl = `${origin}/app/g/${global.id}?view=conversation`;
   await page.goto(mainUrl);
-  const words =
-    "Only the Analytics Engineer invitation to Alex is ready for my approval. Show me its original card. Leave the Platform Engineer invitation pending.";
+  const words = stopAndReopen
+    ? "Stop only the Platform Engineer invitation for Riley. Leave the Analytics invitation for Alex ready to review on my phone."
+    : "Only the Analytics Engineer invitation to Alex is ready for my approval. Show me its original card. Leave the Platform Engineer invitation pending.";
   const composer = page.locator('textarea[name="chat-message"]');
   await composer.fill(words);
   const sending = page.waitForResponse((r) => new URL(r.url()).pathname === "/rpc/threads/send", {
@@ -394,9 +431,10 @@ try {
     deps: { prisma: p, events, jobs: app.jobs },
     operation: async () => ({ run: control, bot, thread: global.thread, secrets: { values: [] } }),
   }).find((t) => t.name === "delegate_work");
+  const target = stopAndReopen ? other : chosen;
   const delegated = await invoke(
     def,
-    { role_id: chosen.roleId },
+    { role_id: target.roleId },
     {
       ...actor,
       botId: bot.id,
@@ -407,12 +445,12 @@ try {
     },
     control.id,
   );
-  assert.equal(delegated.details?.roleId, chosen.roleId, JSON.stringify(delegated.details));
+  assert.equal(delegated.details?.roleId, target.roleId, JSON.stringify(delegated.details));
   const jobs = await p.childJob.findMany({ where: { ...actor, parentThreadId: global.thread.id } });
   assert.equal(jobs.length, 1);
-  assert.equal(jobs[0].childThreadId, chosen.threadId);
+  assert.equal(jobs[0].childThreadId, target.threadId);
   const forwarded = await p.message.findMany({
-    where: { threadId: chosen.threadId, id: { in: jobs[0].messageIds } },
+    where: { threadId: target.threadId, id: { in: jobs[0].messageIds } },
   });
   assert.ok(forwarded.some((m) => JSON.stringify(m.blocks).includes(words)));
   evidence.handoff = {
@@ -422,13 +460,98 @@ try {
     messageIds: jobs[0].messageIds,
   };
   assert.equal((await delivered(chosen.recipient)).length, 0);
-  await page.getByRole("button", { name: "Kruit, 2 waiting" }).click({ timeout: 20000 });
-  const list = page
-    .getByRole("list")
-    .filter({ has: page.getByRole("button", { name: new RegExp(chosen.title) }) });
-  await expect(list.getByRole("button", { name: new RegExp(other.title) })).toBeVisible();
+  const list = page.getByRole("navigation", { name: "Role conversations" });
+  await expect(
+    list.getByRole("button").filter({ has: page.getByText(chosen.title, { exact: true }) }),
+  ).toContainText("Needs confirmation");
+  await expect(
+    list.getByRole("button").filter({ has: page.getByText(other.title, { exact: true }) }),
+  ).toBeVisible();
   await page.screenshot({ path: join(dir, "two-originals.png") });
-  await list.getByRole("button", { name: new RegExp(chosen.title) }).click();
+  if (stopAndReopen) {
+    const thread = await p.thread.findUniqueOrThrow({ where: { id: target.threadId } });
+    const roleRun = await p.run.create({
+      data: {
+        ...actor,
+        threadId: thread.id,
+        botId: bot.id,
+        sourceMessageId: forwarded[0].id,
+        trigger: "user",
+        status: "running",
+      },
+    });
+    const stop = coordinationTools({
+      deps: { prisma: p, events, jobs: app.jobs },
+      operation: async () => ({ run: roleRun, thread, bot }),
+    }).find((t) => t.name === "stop_work");
+    const scope = {
+      ...actor,
+      botId: bot.id,
+      threadId: thread.id,
+      sessionId: roleRun.id,
+      roleId: target.roleId,
+    };
+    const listed = await invoke(stop, { operation: "list" }, scope, roleRun.id);
+    assert.ok(listed.details.tasks.some((t) => t.kind === "run" && t.id === target.runId));
+    await invoke(stop, { operation: "stop", kind: "run", id: target.runId }, scope, roleRun.id);
+    assert.equal(
+      (await p.externalEffect.findUniqueOrThrow({ where: { id: other.effectId } })).status,
+      "cancelled",
+    );
+    const denied = await app.app.request("/rpc/threads/answer", {
+      method: "POST",
+      headers: { cookie, origin, "content-type": "application/json" },
+      body: JSON.stringify({
+        json: {
+          groupId: other.groupId,
+          messageId: other.cardId,
+          runId: other.runId,
+          answer: "allow",
+        },
+      }),
+    });
+    assert.equal(denied.status, 409);
+    await browser.close();
+    browser = await chromium.launch({ headless: true, args: ["--disable-background-networking"] });
+    const phone = await browser.newContext({
+      ignoreHTTPSErrors: true,
+      locale: "en-US",
+      viewport: { width: 390, height: 844 },
+    });
+    await phone.route("**/*", (route) =>
+      new URL(route.request().url()).origin === origin ? route.continue() : route.abort(),
+    );
+    page = await phone.newPage();
+    await page.goto(origin + "/health");
+    const status = await page.evaluate(
+      async ({ email, password }) =>
+        (
+          await fetch("/api/auth/sign-in/email", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ email, password }),
+          })
+        ).status,
+      { email: recruiter, password },
+    );
+    assert.equal(status, 200);
+    await page.goto(mainUrl);
+    await page.getByRole("button", { name: /^(Open|Show) navigation$/ }).click();
+    await page
+      .getByRole("navigation", { name: "Role conversations" })
+      .getByRole("button")
+      .filter({ has: page.getByText(chosen.title, { exact: true }) })
+      .click();
+    evidence.stopped = {
+      roleId: other.roleId,
+      cardId: other.cardId,
+      staleApprovalStatus: denied.status,
+    };
+  } else
+    await list
+      .getByRole("button")
+      .filter({ has: page.getByText(chosen.title, { exact: true }) })
+      .click();
   const send = page.getByRole("button", { name: "Confirm and send", exact: true });
   await expect(send).toBeVisible();
   await expect(page.getByText(`${chosen.short}-brief.pdf`, { exact: true }).first()).toBeVisible();
@@ -443,13 +566,28 @@ try {
   assert.equal(decision.messageId, chosen.cardId);
   assert.equal(decision.runId, chosen.runId);
   assert.equal(decision.answer, "allow");
-  assert.equal(new URL(page.url()).pathname, new URL(mainUrl).pathname);
+  assert.equal(new URL(page.url()).pathname, `/app/g/${chosen.groupId}`);
   const approved = await p.externalEffect.findUniqueOrThrow({ where: { id: chosen.effectId } });
   assert.equal(approved.status, "approved");
   evidence.humanDecision = decision;
-  const sent = await chosen.resume();
-  assert.equal(sent.details?.emails?.[0]?.status, "sent", JSON.stringify(sent.details));
-  await chosen.resume();
+  if (stopAndReopen) {
+    const filename = new URL("./fixtures/resume-original-card.mjs", import.meta.url).pathname;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      await promisify(execFile)(process.execPath, [
+        "--import",
+        "tsx",
+        filename,
+        dir,
+        mailboxBase,
+        chosen.effectId,
+      ]);
+    }
+    evidence.freshWorkerProcesses = 2;
+  } else {
+    const sent = await chosen.resume();
+    assert.equal(sent.details?.emails?.[0]?.status, "sent", JSON.stringify(sent.details));
+    await chosen.resume();
+  }
   const inbox = await delivered(chosen.recipient);
   assert.equal(inbox.length, 1);
   assert.equal((await delivered(other.recipient)).length, 0);
@@ -466,10 +604,10 @@ try {
   assert.ok(encoded);
   assert.equal(digest(Buffer.from(encoded[1], "base64")), chosen.hash);
   const otherCard = await p.message.findUniqueOrThrow({ where: { id: other.cardId } });
-  assert.equal(digest(JSON.stringify(otherCard.blocks)), other.blocksDigest);
+  if (!stopAndReopen) assert.equal(digest(JSON.stringify(otherCard.blocks)), other.blocksDigest);
   assert.equal(
     (await p.externalEffect.findUniqueOrThrow({ where: { id: other.effectId } })).status,
-    "intended",
+    stopAndReopen ? "cancelled" : "intended",
   );
   const downloads = [];
   for (const original of [chosen, other]) {
@@ -482,8 +620,10 @@ try {
     downloads.push({ roleId: original.roleId, artifactId: file.id, sha256 });
   }
   evidence.originalFiles = downloads;
-  const frozen = await other.resume();
-  assert.equal(frozen.details?.approval, "paused");
+  if (!stopAndReopen) {
+    const frozen = await other.resume();
+    assert.equal(frozen.details?.approval, "paused");
+  }
   assert.equal((await delivered(other.recipient)).length, 0);
   await writeFile(join(dir, "selected-message.eml"), mime, { mode: 0o600 });
   evidence.delivery = {
@@ -495,11 +635,11 @@ try {
     attachmentSha256: chosen.hash,
     selectedDeliveries: 1,
     otherDeliveries: 0,
-    otherOriginalUnchanged: true,
+    otherOriginalUnchanged: !stopAndReopen,
   };
   evidence.passed = true;
   console.log(
-    "Kruit original-card click, approved mailbox MIME and pending sibling independently matched.",
+    stopAndReopen ? "Stopped task rejected stale approval; phone approved the surviving original; two fresh processes delivered once." : "Kruit original-card click, approved mailbox MIME and pending sibling independently matched.",
   );
 } catch (error) {
   if (page) {
