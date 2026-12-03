@@ -16,7 +16,6 @@ import { stableJsonValue } from "@rakazo/core/node/approval-effect-key";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
   campaignSendCardHash,
-  candidateMailDispatchLock,
   createRoleCampaign,
   findRoleCampaign,
   IsolationError,
@@ -4108,11 +4107,8 @@ export async function runInstantlyWrite(
       const input = PauseCampaignInput.parse(args);
       const { email } = input;
       if (email)
-        return oneAtATime(
-          prisma,
-          [candidateMailDispatchLock(context), ["instantly-send", context.spaceId, serverId]],
-          async () => stopContact(prisma, rest, context, serverId, { ...input, email }, owned?.campaigns, input.scope === "role" ? (await requireRole(prisma, context)).id : undefined),
-        );
+        return stopContact(prisma, rest, context, serverId, { ...input, email }, owned?.campaigns,
+          input.scope === "role" ? (await requireRole(prisma, context)).id : undefined);
       return {
         ...(await rest("POST", `/campaigns/${input.campaign_id}/pause`)),
         state: PAUSED_STATE,

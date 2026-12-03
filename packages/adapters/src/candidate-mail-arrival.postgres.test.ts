@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -40,7 +41,8 @@ import {
   readRoleReplyApprovalEvidence,
 } from "./agent-session/role-mail-evidence.js";
 import { feedbackTool } from "./agent-session/tools/recruiting/feedback.js";
-import { outreachStops, recordContactStop, stopContact } from "./outreach-stops.js";
+import { runInstantlyWrite } from "./instantly-native-writes.js";
+import { outreachStops, stopContact } from "./outreach-stops.js";
 import { recordTools } from "./agent-session/tools/recruiting/records.js";
 import { readActorArtifact } from "./artifact-read.js";
 import { LocalArtifactStore } from "./artifacts.js";
@@ -3208,10 +3210,14 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
       where: { blocks: { array_contains: [{ approvalEffectId: effectId }] } },
     });
     const original = await approval(infra, adam), other = await approval(security, adam), next = await approval(infra, noah, true);
-    const receipt = await recordContactStop(prisma, { ...scope, runId: infra.id }, adam, null, platform);
-    expect(receipt.cancelledApprovalIds).toEqual([original]);
-    const repeated = await recordContactStop(prisma, { ...scope, runId: infra.id }, adam, null, platform);
-    expect(repeated).toEqual({ ...receipt, cancelledApprovalIds: [] });
+    const request = () => runInstantlyWrite(prisma, async () => ({ items: [] }),
+      { ...scope, botId: bot, runId: infra.id, signal: new AbortController().signal, traceId: randomUUID(), operationId: randomUUID() }, source,
+      "native_instantly_pause_campaign", { scope: "role", email: adam });
+    const parseReceipt = z.object({ stopReceiptId: z.string(), stoppedAt: z.string(), cancelledApprovalIds: z.array(z.string()) });
+    const results = (await Promise.all([request(), request()])).map(value => parseReceipt.parse(value));
+    expect(results.flatMap(row => row.cancelledApprovalIds)).toEqual([original]);
+    const receipt = results[0]!;
+    expect(results[1]).toMatchObject({ stopReceiptId: receipt.stopReceiptId, stoppedAt: receipt.stoppedAt });
     for (const [effect, status] of [[original,"expired"],[other,"pending"],[next,"pending"]] as const)
       expect((await inspect(effect)).blocks).toEqual([expect.objectContaining({ approvalEffectId: effect, status })]);
     expect(await answerRunInput(prisma,{ spaceId:id, threadId:platform, runId:infra.id, messageId:(await inspect(original)).id,

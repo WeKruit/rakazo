@@ -10,6 +10,7 @@ import {
   readRoleCrmDecisionPeople,
   saveRoleCampaign,
 } from "@rakazo/db";
+import { oneAtATime } from "./one-at-a-time.js";
 import { z } from "zod";
 import { roleContactAddressRows } from "./candidate-contact-address.js";
 import { linkedinPersonKey } from "./recruiting-profiles.js";
@@ -36,23 +37,33 @@ export async function recordContactStop(
   campaignId: string | null,
   roleId?: string,
 ) {
+  return prisma.$transaction(async tx => {
+    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${JSON.stringify(candidateMailDispatchLock(context))}, 0))::text`;
+    return saveLockedContactStop(tx, context, email, campaignId, roleId);
+  });
+}
+
+// Both callers already own the account dispatch lock. The provider path commits this
+// write before removing queued leads so an unavailable mailbox cannot undo the stop.
+async function saveLockedContactStop(
+  tx: Prisma.TransactionClient,
+  context: Pick<AdapterContext, "spaceId" | "userId" | "runId">,
+  email: string, campaignId: string | null, roleId?: string,
+) {
   if (!context.runId) throw new IsolationError("A run is required to record a stop");
   const idempotencyKey = stopKey(context, email, roleId);
   const runId = context.runId;
-  return prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${JSON.stringify(candidateMailDispatchLock(context))}, 0))::text`;
-    const previous = await tx.externalEffect.findUnique({ where: { idempotencyKey }, select: { status: true } });
-    const result = { email: address(email), stoppedAt: new Date().toISOString(), campaignId };
-    const stop = await tx.externalEffect.upsert({
-      where: { idempotencyKey },
-      create: { spaceId: context.spaceId, runId, kind: KIND, idempotencyKey, status: "completed",
-        request: { email: address(email), ...(roleId ? { roleId } : {}) }, result },
-      update: previous?.status === "completed" ? {} : { status: "completed", runId, result },
-      select: { id: true, result: true },
-    });
-    const cancelledApprovalIds = await cancelStoppedMailApprovals(tx, { ...context, roleId: roleId ?? null }, address(email), stop.id);
-    return { stopReceiptId: stop.id, stoppedAt: (stop.result as typeof result).stoppedAt, cancelledApprovalIds };
+  const previous = await tx.externalEffect.findUnique({ where: { idempotencyKey }, select: { status: true } });
+  const result = { email: address(email), stoppedAt: new Date().toISOString(), campaignId };
+  const stop = await tx.externalEffect.upsert({
+    where: { idempotencyKey },
+    create: { spaceId: context.spaceId, runId, kind: KIND, idempotencyKey, status: "completed",
+      request: { email: address(email), ...(roleId ? { roleId } : {}) }, result },
+    update: previous?.status === "completed" ? {} : { status: "completed", runId, result },
+    select: { id: true, result: true },
   });
+  const cancelledApprovalIds = await cancelStoppedMailApprovals(tx, { ...context, roleId: roleId ?? null }, address(email), stop.id);
+  return { stopReceiptId: stop.id, stoppedAt: (stop.result as typeof result).stoppedAt, cancelledApprovalIds };
 }
 
 /** Lifts a stop the recruiter takes back; the record stays, marked lifted. */
@@ -234,6 +245,19 @@ export async function stopContact(
   ownedCampaigns?: ReadonlySet<string>,
   roleId?: string,
 ) {
+  return oneAtATime(prisma, [candidateMailDispatchLock(context), ["instantly-send", context.spaceId, serverId]],
+    () => stopContactUnderDispatchLock(prisma, rest, context, serverId, input, ownedCampaigns, roleId));
+}
+
+async function stopContactUnderDispatchLock(
+  prisma: PrismaClient,
+  rest: Rest,
+  context: AdapterContext,
+  serverId: string,
+  input: { email: string; campaign_id?: string | undefined; allow_again?: boolean | undefined },
+  ownedCampaigns?: ReadonlySet<string>,
+  roleId?: string,
+) {
   const email = address(input.email);
   if (input.allow_again) {
     const lifted = await liftContactStop(prisma, context, email, roleId);
@@ -271,7 +295,7 @@ export async function stopContact(
   }
   if (roleId && input.campaign_id && !campaigns.has(input.campaign_id))
     throw new Error("The campaign does not belong to this role.");
-  const receipt = await recordContactStop(prisma, context, email, input.campaign_id ?? null, roleId);
+  const receipt = await prisma.$transaction(tx => saveLockedContactStop(tx, context, email, input.campaign_id ?? null, roleId));
   if (roleId && allBindings.some(row => row.roleId !== roleId && campaigns.has((row.result as Binding).campaignId as string)))
     throw new Error("New sends are blocked for this role. An existing campaign is shared with another role; its queued follow-ups could not be stopped independently.");
   const stoppedIn: string[] = [];

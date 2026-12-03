@@ -536,3 +536,4 @@ that repeats into the existing line instead of adding another.
 - A known sender can start a new subject about a different opening. Preserve the provider thread and confirmed assignment as evidence, and compare fresh correspondence against all authorized open roles before filing or enabling role reads.
 
 - When a contact stop invalidates a pending send, expire that original card in the same transaction, resume its parked call with the stop receipt, and surface the next eligible card. A later manual rejection is not evidence that the stop itself retired the approval.
+- Exercise the native connector entry point against PostgreSQL for recipient stops. A transaction already holding the account dispatch lock must not wait for a second transaction to acquire the same lock. Commit the stop and card change together before provider cleanup.
