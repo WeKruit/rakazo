@@ -268,7 +268,7 @@ export async function candidateMailChoices(
   };
 }
 
-/** Called in the same transaction as the recruiter's original selected card answer. */
+/** Deliver the exact original in the same transaction as its routing decision. */
 export async function selectCandidateMailRole(
   tx: Prisma.TransactionClient,
   key: Owner,
@@ -276,6 +276,7 @@ export async function selectCandidateMailRole(
   roleId: string,
   requestId?: string | null,
   supersedesCandidateMailInboxId?: string,
+  sourceQuote?: string,
 ) {
   const { roles, email, request, supersedes } = await candidateMailChoices(
     tx,
@@ -284,6 +285,9 @@ export async function selectCandidateMailRole(
     requestId,
     supersedesCandidateMailInboxId,
   );
+  if (sourceQuote !== undefined && (!sourceQuote.trim() ||
+    ![email.subject, email.body].some((text) => text?.includes(sourceQuote))))
+    throw new IsolationError("The role evidence must quote this original email.");
   const selected = roles.find((r) => r.id === roleId);
   if (!selected) throw new IsolationError("This role is unavailable for this candidate email");
   const owner = { userId: key.userId, spaceId: key.spaceId };
@@ -395,7 +399,7 @@ export async function selectCandidateMailRole(
           ? [email.providerMessageId!, original.providerMessageId!]
           : [email.providerMessageId!],
         text: [
-          "The recruiter assigned the following candidate email to this role.",
+          sourceQuote ? "Kruit matched this original to this role using the following quoted evidence: " + JSON.stringify(sourceQuote) : "The recruiter assigned the following candidate email to this role.",
           ...(request ? [request.wakeText] : []),
           ...(original
             ? [

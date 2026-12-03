@@ -88,7 +88,7 @@ async function matchMailbox(db: Db, actor: Actor, mails: MailIdentity[], sender:
   ];
   const references = [
     ...new Set(
-      mails.flatMap((m) => (m.originalProviderMessageId ? [m.originalProviderMessageId] : [])),
+      mails.flatMap((m) => [m.providerMessageId, m.originalProviderMessageId].filter((id): id is string => !!id)),
     ),
   ];
   const rows = await db.$queryRaw<(Prior & { senderSearch: boolean })[]>`
@@ -144,6 +144,7 @@ async function matchMailbox(db: Db, actor: Actor, mails: MailIdentity[], sender:
     const linked = [
       ...(byThread.get(m.providerThreadId ?? "") ?? []),
       ...(byId.get(m.originalProviderMessageId ?? "") ?? []),
+      ...(byId.get(m.providerMessageId ?? "") ?? []),
     ];
     const same = linked.filter((r) => r.email.providerMessageId === m.providerMessageId);
     return new Set((same.length ? same : linked).map((r) => r.roleId));
@@ -194,23 +195,29 @@ async function matchMailbox(db: Db, actor: Actor, mails: MailIdentity[], sender:
     ...exact.flatMap((s) => [...s]),
     ...bindings.flatMap((b) => (b.roleId ? [b.roleId] : [])),
   ]);
-  const roles = possible.size
+  const weak = new Set([
+    ...sentRoles,
+    ...directory.map((r) => r.id),
+    ...bindings.flatMap((b) => b.roleId && sharedCampaigns.includes(b.campaignId) ? [b.roleId] : []),
+  ]);
+  const needOpenRoles = unresolved.length > 0 && (weak.size > 0 || bindings.length > 0);
+  const roles = needOpenRoles || possible.size
     ? await db.recruitingRole.findMany({
-        where: { ...openRecruitingRoles(actor), id: { in: [...possible] } },
+        where: { ...openRecruitingRoles(actor), ...(needOpenRoles ? {} : { id: { in: [...possible] } }) },
         select: roleFields,
       })
     : [];
-  const roleById = new Map([...roles, ...directory].map((r) => [r.id, r]));
+  const roleById = new Map(roles.map((r) => [r.id, r]));
+  const history = new Set([...weak].filter((id) => roleById.has(id)));
   return mails.map((m, i) => {
-    const ids = exact[i]!;
-    if (!ids.size) {
-      for (const id of sentRoles) ids.add(id);
-      for (const role of directory) ids.add(role.id);
-      for (const b of bindings)
-        if (b.roleId && (sharedCampaigns.includes(b.campaignId) || b.campaignId === m.campaignId))
-          ids.add(b.roleId);
-    }
-    return [...ids].flatMap((id) => roleById.get(id) ?? []);
+    const linked = exact[i]!;
+    if (linked.size) return [...linked].flatMap((id) => roleById.get(id) ?? []);
+    const campaign = bindings.flatMap((b) =>
+      b.campaignId === m.campaignId && b.roleId ? roleById.get(b.roleId) ?? [] : []);
+    if (campaign.length && history.size <= 1 && campaign.every((r) => !history.size || history.has(r.id)))
+      return campaign;
+    // A known address establishes a correspondent. Its new subject may concern another open role.
+    return history.size || campaign.length ? roles : [];
   });
 }
 
@@ -234,43 +241,17 @@ export async function readableCandidateMail<T extends MailIdentity>(
   const groups = new Map<string, { sender: string; mails: T[] }>();
   for (const mail of mails) {
     const sender = address(mail.sender ?? "");
-    if (mail.direction !== "received" || !sender || !mail.sourceId) {
+    if (mail.direction !== "received") {
       readable.add(mail);
       continue;
     }
+    if (!sender || !mail.sourceId) continue;
     const key = JSON.stringify([sender, mail.sourceId, mail.eaccount?.toLowerCase()]);
     const group = groups.get(key);
     if (group) group.mails.push(mail);
     else groups.set(key, { sender, mails: [mail] });
   }
   for (const { sender, mails: group } of groups.values()) {
-    const other = await db.recruitingRole.findFirst({
-      where: {
-        ...openRecruitingRoles(actor),
-        id: { not: roleId },
-        OR: [
-          {
-            candidates: {
-              some: { occurrences: { some: { email: { equals: sender, mode: "insensitive" } } } },
-            },
-          },
-          {
-            inboxMessages: {
-              some: {
-                sourceId: group[0]!.sourceId,
-                sourceKind: "observed",
-                searchText: { contains: sender, mode: "insensitive" },
-              },
-            },
-          },
-        ],
-      },
-      select: { id: true },
-    });
-    if (!other) {
-      for (const m of group) readable.add(m);
-      continue;
-    }
     const valid = group.filter((m) => m.providerMessageId && m.eaccount);
     if (!valid.length) continue;
     const matches = await matchMailbox(db, actor, valid, sender);

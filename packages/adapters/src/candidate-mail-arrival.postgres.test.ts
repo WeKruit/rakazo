@@ -263,7 +263,40 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
         id:campaignId,emailed:[other],emailedAt:{[other]:new Date(activation.createdAt.getTime()+1000).toISOString()}}}}}});
     expect((await read()).find(row=>row.recipient===other)?.state).toBe("contacted");
   });
+  it("holds a fresh subject in Kruit when only another role knows the sender", async () => {
+    const address = randomUUID() + "@example.test";
+    const previous = email(address, "Security opening", "sent");
+    await projectRecruitingInboxMessages(prisma, actor, {
+      roleId: platform, emails: [previous], observedAt: new Date(),
+    });
+    const incoming = { ...email(address, "Another opening", "received"), body: "I'd like to discuss your Infrastructure opening." };
+    await ingest(incoming);
+    const rows = await prisma.recruitingInboxMessage.findMany({
+      where: { ...scope, email: { path: ["providerMessageId"], equals: incoming.providerMessageId } },
+      select: { threadId: true, roleId: true },
+    });
+    expect(rows).toEqual([{ threadId: main, roleId: null }]);
+    expect(await roleMayReadCandidateMail(prisma, actor, platform, incoming)).toBe(false);
+    const key = { ...scope, botId: bot, threadId: main };
+    const review = await prisma.sessionInput.findFirstOrThrow({ where: {
+      session: key, payload: { path: ["checkinReplyIds"], array_contains: [incoming.providerMessageId] },
+    } });
+    const { inboxId } = (review.payload as { candidateMailChoice: { inboxId: string } }).candidateMailChoice;
+    const run = await prisma.run.create({ data: { ...key, status: "running", trigger: "recruiting_checkin" } });
+    await prisma.sessionInput.update({ where: { id: review.id }, data: { operationId: run.id } });
+    const tool = cardTools({ deps, operation: async () => ({ run }) } as never)
+      .find((t) => t.name === "route_candidate_mail")!;
+    const route = (roleId: string, sourceQuote: string) => tool.run!({ inboxId, roleId, sourceQuote }, {} as never);
+    await expect(route(randomUUID(), "Infrastructure opening")).rejects.toThrow(/unavailable/);
+    await expect(route(analytics, "absent from the original")).rejects.toThrow(/quote/);
+    await route(analytics, "Infrastructure opening");
+    await route(analytics, "Infrastructure opening");
+    await prisma.run.update({ where: { id: run.id }, data: { status: "completed" } });
+    expect(await roleMayReadCandidateMail(prisma, actor, analytics, incoming)).toBe(true);
+    expect(await roleMayReadCandidateMail(prisma, actor, platform, incoming)).toBe(false);
+  });
   it("delivers a new subject in full to the one role and replays the same notification once across workers", async () => {
+    await prisma.recruitingRole.updateMany({ where: { id: { in: [analytics, approvalRole] } }, data: { archivedAt: new Date() } });
     await projectRecruitingInboxMessages(prisma, actor, {
       roleId: platform,
       emails: [email(contact, "First outreach", "sent")],
@@ -285,6 +318,7 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
         where: { session: { threadId: platform } },
       }),
     ).toBe(1);
+    await prisma.recruitingRole.updateMany({ where: { id: { in: [analytics, approvalRole] } }, data: { archivedAt: null } });
   });
   it("files distinct same-name parts once across delivery, interrupted filing and concurrent new runs", async () => {
     const dir = await mkdtemp(join(tmpdir(), "mail-parts-"));
@@ -539,8 +573,10 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
       observedAt: new Date(),
     });
 
+    const outgoing = await prisma.recruitingInboxMessage.findFirstOrThrow({ where: { roleId: platform, searchText: { contains: address } } });
     const incoming = {
       ...email(address, "My resume", "received"),
+      originalProviderMessageId: (outgoing.email as { providerMessageId: string }).providerMessageId,
       campaignId,
       body: "Here is my resume https://example.test/candidate-resume.",
     };
@@ -740,7 +776,7 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
     const first = email(contactEmail, "Invitation", "sent");
     const incoming = email(contactEmail, "Re: Invitation", "received");
     const newThreadRoles = await matchingCandidateMailRoles(prisma, actor, incoming);
-    expect(newThreadRoles.map(r => r.id).sort()).toEqual([platform, analytics].sort());
+    expect(newThreadRoles.map(r => r.id).sort()).toEqual([platform, analytics, approvalRole].sort());
     await projectRecruitingInboxMessages(prisma, actor, {
       roleId: platform, observedAt: new Date(), emails: [first],
     });
@@ -1479,7 +1515,8 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
       emails: [email(contact, "Earlier outreach for this opening", "sent")],
       observedAt: new Date(),
     });
-    await ingest(email(contact, "A new subject", "received"));
+    const sent = await prisma.recruitingInboxMessage.findFirstOrThrow({ where: { roleId: platform, searchText: { contains: contact } } });
+    await ingest({ ...email(contact, "A new subject", "received"), originalProviderMessageId: (sent.email as { providerMessageId: string }).providerMessageId });
     const other = { ...scope, roleId: analytics };
     const before = new Date(Date.now() - 60_000);
     const after = new Date(Date.now() + 60_000);
@@ -1751,7 +1788,7 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
       const alone = await Promise.all(
         letters.map((m) => roleMayReadCandidateMail(prisma, actor, roleId, m)),
       );
-      expect(alone).toEqual(roleId === platform ? [true, false] : [false, true]);
+      expect(alone).toEqual(roleId === platform ? [true, false] : [false, false]);
       for (const order of [letters, [...letters].reverse()]) {
         const batch = await readableCandidateMail(prisma, actor, roleId, order);
         expect(letters.map((m) => batch.has(m))).toEqual(alone);
@@ -1766,7 +1803,7 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
     });
     const inbound = email(contact, "Fwd: checking in", "received");
     await ingest(inbound);
-    const inputs = await prisma.sessionInput.findMany({ where: { session: { threadId: main } } });
+    const inputs = await prisma.sessionInput.findMany({ where: { session: { threadId: main }, payload: { path: ["checkinReplyIds"], array_contains: [inbound.providerMessageId] } } });
     expect(inputs).toHaveLength(1);
     expect(inputs[0]!.payload).toMatchObject({
       text: expect.stringContaining(inbound.body),
@@ -1787,7 +1824,7 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
     };
     const key = { ...scope, botId: bot, threadId: main };
     const { roles } = await candidateMailChoices(prisma, key, candidateMailChoice.inboxId);
-    expect(new Set(roles.map((r) => r.id))).toEqual(new Set([platform, analytics]));
+    expect(new Set(roles.map((r) => r.id))).toEqual(new Set([platform, analytics, approvalRole]));
     const run = await prisma.run.create({
       data: { ...key, status: "running", trigger: "recruiting_checkin" },
     });
@@ -1944,7 +1981,7 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
       }),
     ).toBe(0);
     expect(roleInput[0]!.payload).toMatchObject({ text: expect.stringContaining(inbound.body) });
-    expect(await prisma.sessionInput.count({ where: { session: { threadId: analytics } } })).toBe(
+    expect(await prisma.sessionInput.count({ where: { session: { threadId: analytics }, payload: { path: ["checkinReplyIds"], array_contains: [inbound.providerMessageId] } } })).toBe(
       0,
     );
     const history = await roleCandidateMailHistory(prisma, actor, platform, contact);
@@ -2179,6 +2216,7 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
     });
     const previous = {
       ...email(candidate, "Earlier Gmail conversation", "sent"),
+      providerThreadId: "new-thread",
       sourceId: gmail,
       eaccount: to,
     };
@@ -2440,6 +2478,7 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
     });
     const arrived = {
       ...email(person, "Fresh first reply", "received"),
+      originalProviderMessageId: earlier.providerMessageId,
       sourceId,
       eaccount: assigned,
       recipients: [assigned],
@@ -3019,8 +3058,8 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
     await projectRecruitingInboxMessages(prisma, actor, {
       roleId: platform,
       emails: [
-        email(first, "First invitation", "sent"),
-        email(second, "Second invitation", "sent"),
+        { ...email(first, "First invitation", "sent"), providerThreadId: "queued-first" },
+        { ...email(second, "Second invitation", "sent"), providerThreadId: "queued-second" },
       ],
       observedAt: new Date(),
     });
@@ -3029,13 +3068,14 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
       emails: [email(privateAddress, "Other opening", "sent")],
       observedAt: new Date(),
     });
-    const payMail = email(first, "Pay question", "received");
+    const payMail = { ...email(first, "Pay question", "received"), providerThreadId: "queued-first" };
     await ingest({
       ...payMail,
       body: "Could you confirm the base range?",
     });
     const forwarded = {
       ...email(second, "Interview format", "received"),
+      providerThreadId: "queued-second",
       originalProviderMessageId: randomUUID(),
       receivedFiles: [{ name: "portfolio.txt" }],
     };

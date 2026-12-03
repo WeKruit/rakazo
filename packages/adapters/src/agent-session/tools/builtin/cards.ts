@@ -1,6 +1,6 @@
 import { AskUserInputSchema } from "@rakazo/contracts";
 import { recruiterConnectBlock, redactSecrets, shortQuestion } from "@rakazo/core";
-import { candidateMailChoices } from "@rakazo/db";
+import { candidateMailChoices, selectCandidateMailRole } from "@rakazo/db";
 import { inputPausedToolResult } from "../../../approval-effect.js";
 import {
   botSecretToolView,
@@ -35,6 +35,23 @@ const tool = (name: string) => sourceTool(builtinAgentTools, name);
 
 export function cardTools(services: BuiltinServices): ToolDefinition[] {
   return [
+    defineBuiltin(tool("route_candidate_mail"), "internal", async (args, call) => {
+      const { run } = await services.operation(call);
+      const { inboxId, roleId, sourceQuote } = args;
+      if (typeof inboxId !== "string" || typeof roleId !== "string" || typeof sourceQuote !== "string" || !sourceQuote.trim())
+        throw Error("Select a role and quote the exact original.");
+      const arrival = await services.deps.prisma.sessionInput.findFirst({
+        where: { operationId: run.id, trigger: "recruiting_checkin",
+          session: { threadId: run.threadId, botId: run.botId, spaceId: run.spaceId, userId: run.userId },
+          payload: { path: ["candidateMailChoice", "inboxId"], equals: inboxId } },
+        select: { id: true },
+      });
+      if (!arrival) throw Error("This original is not the current Kruit mailbox review.");
+      const sessionId = await services.deps.prisma.$transaction((tx) =>
+        selectCandidateMailRole(tx, run, inboxId, roleId, undefined, undefined, sourceQuote));
+      if (sessionId) await services.deps.events.wakeSessions([sessionId]);
+      return { content: [{ type: "text", text: "Original filed in the selected role." }] };
+    }),
     defineBuiltin(
       tool("ask_user"),
       "internal",
@@ -82,6 +99,7 @@ export function cardTools(services: BuiltinServices): ToolDefinition[] {
                         `Message correcting that assignment: ${mail.email.subject}`,
                       ]
                     : [mail.email.subject]),
+                  mail.email.body,
                   mail.request?.description,
                 ]
                   .filter(Boolean)
