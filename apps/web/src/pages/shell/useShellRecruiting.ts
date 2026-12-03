@@ -205,8 +205,8 @@ export function useShellRecruiting({
     !showToolActivity &&
     !workspaceNewRole &&
     !crmMode &&
-    recruitingWorkspaceView === "home" &&
-    groups.length > 0;
+    (recruitingWorkspaceView === "home" ||
+      (Boolean(userId) && !initialBotsLoaded && !groupId && !routeBotId && !searchParams.size));
   const crmRevision = Number(searchParams.get("crmRevision"));
   const crmSelection: CrmBrowseSelection | undefined =
     crmMode &&

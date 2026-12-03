@@ -1926,6 +1926,11 @@ it("settles a reload's route from the saved sidebar so the server read cannot un
     }),
   });
   expect(view.getPath()).toBe("/app");
+  await vi.waitFor(async () => {
+    await act(async () => {});
+    expect(document.querySelector('[data-testid="home-greeting"]')).not.toBeNull();
+  });
+  expect(document.body.textContent).not.toContain("No roles yet");
   const { me, bots, botSections, groups, spaces } = view.bootstrap;
   await act(async () =>
     resolveSaved({ me, bots, botSections, groups, spaces } as unknown as SavedShell),

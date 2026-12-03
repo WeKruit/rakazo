@@ -147,6 +147,17 @@ async function select(label: string, value: string) {
   });
 }
 
+it("opens Home while the roster is pending and only confirms an empty roster after loading", async () => {
+  await render({ groups: [], loadingRoles: true });
+  expect(text()).toContain("Hello, Ada");
+  expect(text()).not.toContain("No roles yet");
+  expect(container.querySelector('[data-testid="home-overview"]')?.getAttribute("data-state")).toBe(
+    "loading",
+  );
+  await render({ groups: [], loadingRoles: false });
+  expect(text()).toContain("No roles yet");
+});
+
 it("shows skeletons while the overview loads", async () => {
   getWorkspace.mockReturnValue(new Promise(() => undefined));
   listReminders.mockReturnValue(new Promise(() => undefined));

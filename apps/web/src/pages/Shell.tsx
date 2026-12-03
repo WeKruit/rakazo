@@ -542,6 +542,7 @@ export function ShellPage() {
       {homeView && !accountView && !analyticsView ? (
         <HomeDashboard
           userName={session.data?.user.name}
+          loadingRoles={!bootstrapMe && groups.length === 0}
           onOpenWork={model.openRecruitingView}
           groups={groups}
           readCache={recruitingReadCache.current}

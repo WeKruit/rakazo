@@ -641,6 +641,7 @@ function OverviewSkeleton() {
 /** The recruiting Home: a greeting, shortlist and outreach numbers, and recent roles. */
 export function HomeDashboard({
   userName,
+  loadingRoles = false,
   groups,
   readCache,
   readCacheScope,
@@ -651,6 +652,7 @@ export function HomeDashboard({
   navigationCollapsed = false,
 }: {
   userName?: string | null;
+  loadingRoles?: boolean;
   groups: readonly Group[];
   readCache?: RecruitingReadCache;
   /** User and Space the cached overview belongs to. */
@@ -763,7 +765,9 @@ export function HomeDashboard({
               </CardTitle>
             </CardHeader>
             <CardContent className="px-2">
-              {recents.length ? (
+              {loadingRoles ? (
+                <OverviewSkeleton />
+              ) : recents.length ? (
                 <ul aria-label={t`Recents`}>
                   {recents.map((group) => (
                     <li key={group.id}>
@@ -790,14 +794,18 @@ export function HomeDashboard({
               )}
             </CardContent>
           </Card>
-          <YourTasks
-            key={readCacheScope}
-            scope={readCacheScope}
-            refreshSignal={refreshSignal}
-            roleGroups={roleGroups}
-            onOpenRole={onOpenRole}
-            project={project}
-          />
+          {loadingRoles ? (
+            <OverviewSkeleton />
+          ) : (
+            <YourTasks
+              key={readCacheScope}
+              scope={readCacheScope}
+              refreshSignal={refreshSignal}
+              roleGroups={roleGroups}
+              onOpenRole={onOpenRole}
+              project={project}
+            />
+          )}
         </div>
         <Card>
           <CardHeader>
@@ -810,15 +818,19 @@ export function HomeDashboard({
           <CardContent
             data-testid="home-overview"
             data-state={
-              overview.failed ||
-              (overview.data && selectedRoles.length === 0 && !pending && missing)
-                ? "error"
-                : !overview.data || (selectedRoles.length === 0 && pending)
-                  ? "loading"
-                  : "ready"
+              loadingRoles
+                ? "loading"
+                : overview.failed ||
+                    (overview.data && selectedRoles.length === 0 && !pending && missing)
+                  ? "error"
+                  : !overview.data || (selectedRoles.length === 0 && pending)
+                    ? "loading"
+                    : "ready"
             }
           >
-            {overview.failed ? (
+            {loadingRoles ? (
+              <OverviewSkeleton />
+            ) : overview.failed ? (
               <RetryNotice onRetry={overview.retry}>
                 <Trans>Could not load your overview.</Trans>
               </RetryNotice>
