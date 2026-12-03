@@ -260,7 +260,7 @@ export async function copyRecruiterMessageToRole(
       : [],
   );
   const request = [
-    `New role${title ? `: ${title}` : ""}. The recruiter's message above, copied from the main conversation, is the request${title ? "; any other roles it mentions have their own conversations" : ""}.`,
+    `New role${title ? `: ${title}` : ""}. The recruiter's message above, copied from the main conversation, is the request${title ? "; any other roles it mentions have their own conversations. Act on and report only the portion assigned to this role; Kruit coordinates the other assignments" : ""}.`,
     ...(files.length ? [`Files the recruiter attached: ${files.join(", ")}.`] : []),
   ].join("\n\n");
   const clientNonce = roleSourceNonce(role.deliveryKey);

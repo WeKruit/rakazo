@@ -128,7 +128,7 @@ describe("copyRecruiterMessageToRole", () => {
     });
     const request = await copyRecruiterMessageToRole(d as never, run, { ...role, title: "Java" });
     expect(request).toContain("New role: Java.");
-    expect(request).toContain("other roles it mentions have their own conversations");
+    expect(request).toContain("Act on and report only the portion assigned to this role");
   });
 
   it("starts the role from a JD sent only as a file", async () => {
