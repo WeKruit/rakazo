@@ -1264,7 +1264,7 @@ async function runClaudeQuery(
                     ? {
                         currentPersonalSkills: personalSkills,
                         skillUse:
-                          "Read the current skill before applying a personal procedure. For a requested output with a specified ending, the entire visible reply is that output. Before publishing, compare the final sentence of your reply with the agreed ending; finish on the requested content. Add a separate remark or offer only if the recruiter asks for it. Apply the recruiter’s latest explicit changes. Earlier answers may use a superseded version.",
+                          "Read the current skill before applying a personal procedure. Apply clarification steps only when an unresolved fact prevents the requested work. A stated requirement is usable at the level of detail the recruiter gave. When the method closes with open decisions, put necessary questions there and finish the deliverable at that point. Honor any other requested ending in the complete visible reply. Apply the recruiter’s latest explicit changes. Earlier answers may use a superseded version.",
                       }
                     : {}),
                   resolvedCard,
