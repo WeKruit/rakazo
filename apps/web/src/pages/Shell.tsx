@@ -352,6 +352,11 @@ export function ShellPage() {
         onConversation={(text) => {
           openRoleChat(text);
         }}
+        onCheckService={async (text) => {
+          const accepted = await model.sendRoleText(text);
+          if (accepted) openRoleChat();
+          return accepted;
+        }}
         onOpenConnections={openConnections}
         onSaveDraft={saveSequenceDraft}
         refreshSignal={recruitingRefresh}

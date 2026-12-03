@@ -6517,3 +6517,39 @@ msgstr "साझा करने की अनुमति वापस ली 
 #: src/pages/recruiting/CandidateMailMaterials.tsx
 msgid "Sharing permitted"
 msgstr "साझा करने की अनुमति है"
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Outgoing emails"
+msgstr "भेजे जाने वाले ईमेल"
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Closed without sending"
+msgstr "बिना भेजे बंद किया गया"
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Draft requested"
+msgstr "मसौदा माँगा गया"
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Queued to send"
+msgstr "भेजने की कतार में"
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Outreach confirmed"
+msgstr "संपर्क की पुष्टि हुई"
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Not sent"
+msgstr "नहीं भेजा गया"
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Send unconfirmed"
+msgstr "भेजने की पुष्टि नहीं हुई"
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Approved · awaiting send confirmation"
+msgstr "स्वीकृत · भेजने की पुष्टि बाकी है"
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Awaiting your approval"
+msgstr "आपकी स्वीकृति की प्रतीक्षा है"

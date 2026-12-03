@@ -6520,3 +6520,39 @@ msgstr "Sharing withdrawn"
 #: src/pages/recruiting/CandidateMailMaterials.tsx
 msgid "Sharing permitted"
 msgstr "Sharing permitted"
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Outgoing emails"
+msgstr "Outgoing emails"
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Closed without sending"
+msgstr "Closed without sending"
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Draft requested"
+msgstr "Draft requested"
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Queued to send"
+msgstr "Queued to send"
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Outreach confirmed"
+msgstr "Outreach confirmed"
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Not sent"
+msgstr "Not sent"
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Send unconfirmed"
+msgstr "Send unconfirmed"
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Approved · awaiting send confirmation"
+msgstr "Approved · awaiting send confirmation"
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Awaiting your approval"
+msgstr "Awaiting your approval"

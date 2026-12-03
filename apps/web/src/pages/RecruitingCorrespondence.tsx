@@ -65,6 +65,7 @@ type Props = {
   threadId?: string;
   outreachBotIds?: readonly string[];
   onConversation: (text?: string) => void;
+  onCheckService: (text: string) => Promise<boolean>;
   onEmailSelection?: (reference: RecruitingCorrespondenceReference | undefined) => void;
   onReviewSchedulingPlan?: (handoff: SchedulingPlanHandoff) => void;
   onOpenConnections: () => void;
@@ -402,6 +403,7 @@ function SavedCorrespondenceView({
   artifactTarget,
   threadId,
   onConversation,
+  onCheckService,
   onOpenConnections,
   onEmailSelection,
   onReviewSchedulingPlan,
@@ -413,6 +415,7 @@ function SavedCorrespondenceView({
   Props,
   | "artifactTarget"
   | "threadId"
+  | "onCheckService"
   | "onConversation"
   | "onOpenConnections"
   | "onEmailSelection"
@@ -708,12 +711,18 @@ function SavedCorrespondenceView({
   }, [parsed, onEmailSelection]);
   const planKey = parsed?.success ? JSON.stringify(parsed.data) : undefined;
   const interview = view === "interview";
-  const check = () =>
-    onConversation(
+  const [queryState, setQueryState] = useState<{ scope: string; phase: "sending" | "failed" }>();
+  const querying = queryState?.scope === scopeKey && queryState.phase === "sending";
+  const check = async () => {
+    if (querying) return;
+    setQueryState({ scope: scopeKey, phase: "sending" });
+    const accepted = await onCheckService(
       interview
         ? t`Check the connected calendar for interview availability for this role. Show the actual available times, time zone and any missing scheduling details. Don't send invitations, create events or contact candidates.`
         : t`Read the latest candidate email replies for this role using the connected mailbox. Show the sender, subject, date and original reply. Don't send, label, archive or modify any messages.`,
-    );
+    ).catch(() => false);
+    setQueryState(accepted ? undefined : { scope: scopeKey, phase: "failed" });
+  };
   return (
     <div className="hire-standard-view">
       <header className="hire-section-header">
@@ -723,7 +732,7 @@ function SavedCorrespondenceView({
         <h1>{interview ? <Trans>Interview</Trans> : <Trans>Inbox</Trans>}</h1>
       </header>
       <div className="mb-5 flex flex-wrap items-center gap-3">
-        <button type="button" className="hire-black-button" onClick={check}>
+        <button type="button" className="hire-black-button" disabled={querying} onClick={check}>
           {interview ? <Trans>Check availability</Trans> : <Trans>Check inbox</Trans>}
           <ArrowRight size={15} aria-hidden />
         </button>
@@ -744,6 +753,9 @@ function SavedCorrespondenceView({
           <Settings2 size={15} aria-hidden />
           <Trans>Manage connections</Trans>
         </button>
+        {queryState?.scope === scopeKey && queryState.phase === "failed" && (
+          <p role="alert"><Trans>The last check failed</Trans></p>
+        )}
         {data?.checkedAt ? (
           <time className="text-xs text-muted-foreground" dateTime={data.checkedAt}>
             <Trans>Last checked</Trans>
@@ -913,7 +925,7 @@ function SavedCorrespondenceView({
                       <li key={id}>
                         <button
                           type="button"
-                          aria-label={name}
+                          aria-label={row.email && !row.person ? undefined : name}
                           aria-pressed={candidateKey === id}
                           className="w-full space-y-2 p-4 text-start text-sm hover:bg-muted aria-pressed:bg-muted"
                           onClick={(event) => {
@@ -941,6 +953,8 @@ function SavedCorrespondenceView({
                           {row.email ? (
                             <span className="block text-xs text-muted-foreground">
                               {row.email.subject || t`No subject`}
+                              {row.email.direction === "sent" ? ` · ${t`Sent`}` : row.email.direction === "received" ? ` · ${t`Received`}` : ""}
+                              {row.email.date ? ` · ${new Date(row.email.date).toLocaleString()}` : ""}
                             </span>
                           ) : null}
                         </button>
@@ -1042,6 +1056,8 @@ function SavedCorrespondenceView({
               (data.emails.length && !data.partial && !data.nextCursor && mailFilter === "all") ? (
                 <EmailConversation
                   readState={inboxReadState}
+                  roleId={data.roleId ?? undefined}
+                  linkToInbox
                   artifactTarget={artifactTarget}
                   candidateName={selectedPerson?.name}
                   candidateTitle={selectedPerson?.title}
@@ -1185,6 +1201,7 @@ export function RecruitingCorrespondence({
   threadId,
   outreachBotIds = [],
   onConversation,
+  onCheckService,
   onOpenConnections,
   onEmailSelection,
   onReviewSchedulingPlan,
@@ -1430,6 +1447,7 @@ export function RecruitingCorrespondence({
       artifactTarget={artifactTarget}
       threadId={threadId}
       onConversation={onConversation}
+      onCheckService={onCheckService}
       onOpenConnections={onOpenConnections}
       onEmailSelection={onEmailSelection}
       onReviewSchedulingPlan={onReviewSchedulingPlan}

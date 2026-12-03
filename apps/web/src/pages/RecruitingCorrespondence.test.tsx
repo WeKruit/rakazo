@@ -85,6 +85,7 @@ async function mount(props: Partial<ComponentProps<typeof RecruitingCorresponden
   document.body.append(container);
   const root = createRoot(container);
   const conversation = vi.fn();
+  const checkService = vi.fn().mockResolvedValue(true);
   const connections = vi.fn();
   let currentProps = props;
   async function render(next: typeof props = {}) {
@@ -96,6 +97,7 @@ async function mount(props: Partial<ComponentProps<typeof RecruitingCorresponden
           messages={[]}
           artifactTarget={{ groupId: "role-group" }}
           onConversation={conversation}
+          onCheckService={checkService}
           onOpenConnections={connections}
           {...currentProps}
         />,
@@ -114,7 +116,7 @@ async function mount(props: Partial<ComponentProps<typeof RecruitingCorresponden
     expect(button).toBeDefined();
     await act(async () => button!.click());
   }
-  return { container, click, conversation, connections, render };
+  return { container, click, conversation, checkService, connections, render };
 }
 
 it("shows outbound work before the first sent email appears", async () => {
@@ -174,7 +176,8 @@ it.each(["inbox", "interview"] as const)(
     expect(view.container.textContent).not.toContain("Sent and interview scheduled");
     expect(view.container.querySelector("textarea,input,select")).toBeNull();
     await view.click(kind === "inbox" ? "Check inbox" : "Check availability");
-    expect(view.conversation).toHaveBeenCalledExactlyOnceWith(
+    expect(view.conversation).not.toHaveBeenCalled();
+    expect(view.checkService).toHaveBeenCalledExactlyOnceWith(
       expect.stringContaining("Don't send"),
     );
     await view.click("Manage connections");
@@ -380,7 +383,8 @@ it.each([
     );
     expect(view.container.textContent).not.toMatch(/No saved results|Connect account/);
     await view.click(kind === "inbox" ? "Check inbox" : "Check availability");
-    expect(view.conversation).toHaveBeenCalledExactlyOnceWith(
+    expect(view.conversation).not.toHaveBeenCalled();
+    expect(view.checkService).toHaveBeenCalledExactlyOnceWith(
       expect.stringContaining("Don't send"),
     );
   },
@@ -831,6 +835,9 @@ it("opens both sent originals in a campaign-free conversation without including 
       history.dispatchEvent(new Event("toggle"));
     });
     expect(selected().textContent).toContain(emails[i]!.body);
+    const original = selected().querySelector("a[href*=mailMessage]") as HTMLAnchorElement;
+    expect(new URL(original.href).searchParams.get("mailMessage")).toBe(emails[i]!.providerMessageId);
+    expect(new URL(original.href).searchParams.get("role")).toBe("role-1");
     expect(selected().textContent).toContain(sender);
     expect(selected().textContent).toContain(person);
     expect(selected().querySelector('[data-artifact-id="approved-v1"]')?.textContent ?? null).toBe(
@@ -1040,7 +1047,7 @@ it.each(["source", "revision", "organization", "role"])(
     ).toBe(false);
     // The row names the address the mail came from, never a guessed person.
     expect(
-      view.container.querySelector('[aria-label="Do not infer <person@example.test>"]'),
+      [...view.container.querySelectorAll("button")].find((button) => button.textContent?.includes("Do not infer <person@example.test>")) ?? null,
     ).not.toBeNull();
     expect(openDetail).not.toHaveBeenCalled();
   },

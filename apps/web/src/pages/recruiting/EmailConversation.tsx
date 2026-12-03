@@ -3,7 +3,6 @@ import { inboxMessagePath, inboxThreadKey, needsInboxAttachmentRead } from "@rak
 import { Badge, Button, NativeSelect, NativeSelectOption } from "@rakazo/ui-web";
 import { ChevronDown, Mail, Reply, UserRound } from "lucide-react";
 import { Fragment, useContext, useEffect, useId, useRef, useState } from "react";
-import { Link } from "react-router-dom";
 import { ArtifactFileCard } from "../../components/ArtifactFileCard";
 import type { ArtifactTarget } from "../../lib/artifact-open";
 import { rememberRecruitingRead, savedRecruitingRead } from "../../lib/recruiting-read-cache";
@@ -416,18 +415,17 @@ export function EmailConversation({
                   {linkToInbox &&
                   selectedIdentity &&
                   roleId &&
-                  email.providerMessageId &&
-                  email.direction === "sent" ? (
-                    <Link
+                  email.providerMessageId ? (
+                    <a
                       className="mx-4 mb-3 inline-block text-sm underline underline-offset-2"
-                      to={inboxMessagePath(
+                      href={inboxMessagePath(
                         roleId,
                         inboxThreadKey(selectedIdentity),
                         email.providerMessageId,
                       )}
                     >
-                      <Trans>Sent email</Trans>
-                    </Link>
+                      {email.direction === "sent" ? <Trans>Sent email</Trans> : <Trans>Open original email</Trans>}
+                    </a>
                   ) : null}
                   {bodyStatus?.key === bodyKey ? (
                     bodyStatus.failed ? (

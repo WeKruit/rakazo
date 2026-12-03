@@ -6517,3 +6517,39 @@ msgstr "공유 동의 철회"
 #: src/pages/recruiting/CandidateMailMaterials.tsx
 msgid "Sharing permitted"
 msgstr "공유 허용"
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Outgoing emails"
+msgstr "발신 이메일"
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Closed without sending"
+msgstr "보내지 않고 종료됨"
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Draft requested"
+msgstr "초안 요청됨"
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Queued to send"
+msgstr "발송 대기 중"
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Outreach confirmed"
+msgstr "연락 확인됨"
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Not sent"
+msgstr "보내지 않음"
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Send unconfirmed"
+msgstr "발송 미확인"
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Approved · awaiting send confirmation"
+msgstr "승인됨 · 발송 확인 대기 중"
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Awaiting your approval"
+msgstr "승인 대기 중"

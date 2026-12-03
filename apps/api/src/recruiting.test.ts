@@ -2300,6 +2300,21 @@ describe("saved recruiting correspondence", () => {
     ]);
     expect((await get()).emails).toEqual([saved]);
   });
+  it("joins archived originals to a later same-role read without equating their receipt or body format", async () => {
+    const original = (await gmailObservation("get_message", { messageId: gmailMessage.id }, gmailMessage)).emails[0]!;
+    const archived = { ...original, savedRead: null, url: null, eaccount: "team@example.test", direction: "received" as const };
+    const get = () => gmailObservation("get_thread", { threadId: gmailMessage.threadId }, {
+      id: gmailMessage.threadId, messages: [gmailMessage],
+    });
+    vi.mocked(db.readObservedRoleMail).mockResolvedValueOnce([{ email: archived, checkedAt: gmailMessage.date }]);
+    expect((await get()).emails).toEqual([expect.objectContaining({ eaccount: archived.eaccount, direction: archived.direction, body: archived.body })]);
+    vi.mocked(db.readObservedRoleMail).mockResolvedValueOnce([
+      { email: archived, checkedAt: gmailMessage.date },
+      { email: { ...archived, eaccount: "other@example.test" }, checkedAt: gmailMessage.date },
+    ]);
+    expect((await get()).emails).toHaveLength(3);
+  });
+
   it.each([
     { tool: "get_message", args: {}, failed: true },
     { tool: "get_message", args: { id: "unselected" }, failed: true },

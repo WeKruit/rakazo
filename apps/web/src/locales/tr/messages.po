@@ -6517,3 +6517,39 @@ msgstr "Paylaşım izni geri çekildi"
 #: src/pages/recruiting/CandidateMailMaterials.tsx
 msgid "Sharing permitted"
 msgstr "Paylaşım izni verildi"
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Outgoing emails"
+msgstr "Giden e-postalar"
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Closed without sending"
+msgstr "Gönderilmeden kapatıldı"
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Draft requested"
+msgstr "Taslak istendi"
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Queued to send"
+msgstr "Gönderim sırasında"
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Outreach confirmed"
+msgstr "İletişim kurulduğu doğrulandı"
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Not sent"
+msgstr "Gönderilmedi"
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Send unconfirmed"
+msgstr "Gönderim doğrulanmadı"
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Approved · awaiting send confirmation"
+msgstr "Onaylandı · gönderim onayı bekleniyor"
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Awaiting your approval"
+msgstr "Onayınız bekleniyor"

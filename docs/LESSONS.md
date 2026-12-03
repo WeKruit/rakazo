@@ -516,3 +516,5 @@ that repeats into the existing line instead of adding another.
 - Ground each role status in its own records. A search with no target establishes nothing about saved contacts, recipient selection or completed outreach.
 
 - Resolve a forwarded recruiter message by its original ID or its delivered copy within the destination role. Verify both names for the same evidence and reject a source never delivered to that role.
+
+- Confirm a mailbox-check action creates a role request. Compare each original in its mailbox and provider thread against both archival and later tool receipts, including differing read formats, before counting visible conversations.

@@ -1110,6 +1110,22 @@ function mailReceiptFields(email: RecruitingCorrespondence["emails"][number]) {
   return receipt;
 }
 
+/** A message selected in a Gmail read and the original indexed for this role share immutable
+ * provider headers. Body format, observation time and the read invocation can differ. */
+function sameGmailOriginal(
+  observed: RecruitingCorrespondence["emails"][number],
+  indexed: RecruitingCorrespondence["emails"][number],
+) {
+  if (!observed.providerThreadId || !observed.date || !observed.sender || !observed.recipients.length)
+    return false;
+  return observed.sourceId === indexed.sourceId &&
+    observed.providerMessageId === indexed.providerMessageId &&
+    observed.providerThreadId === indexed.providerThreadId &&
+    Date.parse(observed.date) === Date.parse(indexed.date ?? "") &&
+    observed.sender === indexed.sender && observed.subject === indexed.subject &&
+    isDeepStrictEqual(observed.recipients, indexed.recipients);
+}
+
 export async function getRecruitingCorrespondence(
   prisma: PrismaClient,
   actor: Actor,
@@ -1387,7 +1403,11 @@ export async function getRecruitingCorrespondence(
           if (read.eaccount || !read.providerThreadId) continue;
           const indexed = indexedById.get(read.id);
           if (!indexed || (read.direction && indexed.direction !== read.direction)) continue;
-          if (isDeepStrictEqual(mailReceiptFields(indexed), mailReceiptFields(read))) {
+          const gmail = sources.some((source) => source.id === read.sourceId && source.provider?.kind === "gmail");
+          if (
+            isDeepStrictEqual(mailReceiptFields(indexed), mailReceiptFields(read)) ||
+            (gmail && sameGmailOriginal(read, indexed))
+          ) {
             read.eaccount = indexed.eaccount;
             read.direction ??= indexed.direction;
           }
