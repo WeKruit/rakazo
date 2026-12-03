@@ -169,7 +169,7 @@ it.each(["inbox", "interview"] as const)(
     expect(readCorrespondence).toHaveBeenCalledExactlyOnceWith({
       groupId: "role-group",
       view: kind,
-    });
+    }, { signal: expect.any(AbortSignal) });
     expect(view.container.textContent).toContain("Not checked yet");
     expect(view.container.textContent).not.toContain("Sent and interview scheduled");
     expect(view.container.querySelector("textarea,input,select")).toBeNull();
@@ -490,6 +490,23 @@ it.each(["empty", "failed", "unsupported"])(
     expect(view.conversation).not.toHaveBeenCalled();
   },
 );
+
+it("refreshes a preloaded role inbox and confirms only the completed read", async () => {
+  const saved = { status: "empty" as const, checkedAt: null, connections: [], emails: [], events: [], partial: false };
+  const view = await mount({ view: "inbox", page: { roleId: "role-a", correspondence: saved } });
+  expect(readCorrespondence).not.toHaveBeenCalled();
+  let finish!: (value: typeof saved) => void;
+  readCorrespondence.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+  await view.click("Refresh saved results");
+  expect(readCorrespondence).toHaveBeenCalledOnce();
+  expect(view.container.textContent).toContain("Refreshing…");
+  expect(view.container.textContent).not.toContain("Updated");
+  await act(async () => finish(saved));
+  expect(view.container.querySelector('[role="status"]')?.textContent).toBe("Updated");
+  await view.render({ artifactTarget: { groupId: "other-group" }, page: { roleId: "role-b", correspondence: saved } });
+  expect(view.container.textContent).not.toContain("Updated");
+  expect(readCorrespondence).toHaveBeenCalledOnce();
+});
 
 it("discards late mail from the previous role and refreshes after native completion, not streamed messages", async () => {
   const selection = vi.fn();

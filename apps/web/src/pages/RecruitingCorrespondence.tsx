@@ -426,7 +426,10 @@ function SavedCorrespondenceView({
 }) {
   const { t } = useLingui();
   const diagnostics = artifactTarget.includeDiagnostics === true;
-  const [refresh, setRefresh] = useState(0);
+  const scopeKey = JSON.stringify([readCacheScope, artifactTarget, view, threadId, page?.roleId]);
+  const [requested, setRequested] = useState<{ scope: string; count: number }>();
+  const refresh = requested?.scope === scopeKey ? requested.count : 0;
+  const initialPage = refresh ? undefined : page;
   const [selectedId, setSelectedId] = useState<string>();
   const [planningKey, setPlanningKey] = useState<string>();
   const [selectedSource, setSelectedSource] = useState<string>();
@@ -445,7 +448,6 @@ function SavedCorrespondenceView({
     } else railTrigger.current?.focus();
   }, [mobileConversation]);
   const key = JSON.stringify([artifactTarget, view, refreshSignal, refresh]);
-  const scopeKey = JSON.stringify([readCacheScope, artifactTarget, view]);
   const savedWorkspace = readCacheScope
     ? (savedRecruitingRead(readCache, `${readCacheScope}:workspace`) as
         | { workspace: Awaited<ReturnType<typeof rpc.recruiting.getWorkspace>> }
@@ -463,7 +465,7 @@ function SavedCorrespondenceView({
     fresh?: boolean;
   }>();
   useEffect(() => {
-    if (page) return;
+    if (initialPage) return;
     let cancelled = false;
     const abort = new AbortController();
     const cacheEpoch = readCache?.epoch;
@@ -476,7 +478,7 @@ function SavedCorrespondenceView({
           : undefined) ?? (readCache && current?.scopeKey === scopeKey ? current?.data : undefined),
     }));
     void retryTransientRead(
-      () => rpc.recruiting.correspondence({ ...artifactTarget, view }),
+      () => rpc.recruiting.correspondence({ ...artifactTarget, view }, { signal: abort.signal }),
       abort.signal,
     )
       .then((data) => {
@@ -509,9 +511,9 @@ function SavedCorrespondenceView({
       cancelled = true;
       abort.abort();
     };
-  }, [key, cacheKey, readCache, readCacheScope, scopeKey, page]);
-  const current = page
-    ? { key, scopeKey, data: page.correspondence, fresh: true, failed: false }
+  }, [key, cacheKey, readCache, readCacheScope, scopeKey, initialPage]);
+  const current = initialPage
+    ? { key, scopeKey, data: initialPage.correspondence, fresh: true, failed: false }
     : read?.key === key && read.scopeKey === scopeKey
       ? read
       : undefined;
@@ -728,10 +730,16 @@ function SavedCorrespondenceView({
         <button
           type="button"
           className="hire-outline-button"
-          onClick={() => setRefresh((value) => value + 1)}
+          disabled={refresh > 0 && !current?.fresh && !current?.failed}
+          onClick={() => setRequested({ scope: scopeKey, count: refresh + 1 })}
         >
-          <Trans>Refresh saved results</Trans>
+          {refresh > 0 && !current?.fresh && !current?.failed
+            ? <Trans>Refreshing…</Trans>
+            : <Trans>Refresh saved results</Trans>}
         </button>
+        {refresh > 0 && current?.fresh && (
+          <span role="status" className="text-xs text-muted-foreground"><Trans>Updated</Trans></span>
+        )}
         <button type="button" className="hire-outline-button" onClick={() => onOpenConnections()}>
           <Settings2 size={15} aria-hidden />
           <Trans>Manage connections</Trans>
