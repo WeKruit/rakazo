@@ -81,7 +81,7 @@ export function ShellSidebar({ model }: { model: ReturnType<typeof useShellContr
     !showToolActivity && model.userId && bootstrapMe?.spaceId
       ? JSON.stringify([inboxScope, recruitingRefresh])
       : null,
-    () => rpc.recruiting.globalInboxSummary({ spaceId: bootstrapMe!.spaceId }),
+    (signal) => rpc.recruiting.globalInboxSummary({ spaceId: bootstrapMe!.spaceId }, { signal }),
     { cache: recruitingReadCache.current, key: `global-inbox:${inboxScope}` },
   );
   const selectedRoleId = model.searchParams.get("role");
@@ -89,7 +89,7 @@ export function ShellSidebar({ model }: { model: ReturnType<typeof useShellContr
     selectedRoleId && selectedRoleId !== "all" && bootstrapMe?.spaceId
       ? JSON.stringify([model.userId, bootstrapMe.spaceId, "nav-role", selectedRoleId])
       : null,
-    () => rpc.recruiting.accountView({ view: "roles", roleId: selectedRoleId!, limit: 1 }),
+    (signal) => rpc.recruiting.accountView({ view: "roles", roleId: selectedRoleId!, limit: 1 }, { signal }),
   );
   const selectedRole = roleScope.data?.roles.find((role) => role.id === selectedRoleId);
   const global = groups.find((group) => group.id.startsWith("recruiting-global-"));
