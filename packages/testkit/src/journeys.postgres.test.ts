@@ -2332,6 +2332,20 @@ describeJourneys("required product journeys", () => {
       }),
     ]);
 
+    const replayNonce = `group-replay-${stamp}`;
+    const firstSend = await rpc<ThreadSent>(app, ada, "threads/send", {
+      groupId: group.id,
+      text: "@BotA gather updates. @BotB compare them.",
+      mentions: chips([botA.id, botB.id]),
+      clientNonce: replayNonce,
+    });
+    // Both recipients must finish the send whose nonce will be replayed. Removing BotB
+    // earlier can legitimately cancel its model turn before it consumes the fixture.
+    for (const member of [botA, botB]) {
+      const id = await groupRunOf(group.id, firstSend, member.id);
+      await waitForDatabase(async () => (await prisma.run.findUnique({ where: { id } }))?.status === "completed");
+    }
+    // A separate, genuinely open turn must be cancelled when its member is removed.
     const staleRun = await prisma.run.create({
       data: {
         spaceId: botB.spaceId,
@@ -2341,13 +2355,6 @@ describeJourneys("required product journeys", () => {
         status: "running",
         trigger: "user",
       },
-    });
-    const replayNonce = `group-replay-${stamp}`;
-    const firstSend = await rpc<ThreadSent>(app, ada, "threads/send", {
-      groupId: group.id,
-      text: "@BotA gather updates. @BotB compare them.",
-      mentions: chips([botA.id, botB.id]),
-      clientNonce: replayNonce,
     });
     await rpc(app, ada, "groups/update", {
       groupId: group.id,
