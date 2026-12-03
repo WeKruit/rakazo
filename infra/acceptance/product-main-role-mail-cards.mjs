@@ -52,6 +52,8 @@ const evidence = {
   passed: false,
 };
 const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
+const reviseFromMain = process.argv.includes("--revise-from-main");
+const revisedBody = "Would you be available for a short conversation about the attached role brief on Tuesday?";
 const loseGmailReceipt = process.argv.includes("--lose-gmail-receipt");
 const paidSource = process.env.REPLAY_ROLE_REQUESTS
   ? JSON.parse(await readFile(process.env.REPLAY_ROLE_REQUESTS, "utf8"))
@@ -210,6 +212,7 @@ try {
       { abortSignal: new AbortController().signal },
     );
   }
+  const replaceDrafts = new Map();
   async function prepare(title, short, recipient) {
     const group = await rpc("groups/duplicate", { groupId: home.groupId });
     const source = await createThreadMessage(p, {
@@ -312,7 +315,7 @@ try {
       toolName: "send_message",
     };
     const definition = connectorDefinitions(
-      { prisma: p, artifacts, effects, connector, context: async () => ctx },
+      { prisma: p, artifacts, effects, connector, context: async (_scope, call) => ({...ctx,runId:call.operationId,operationId:call.operationId}) },
       [
         {
           name: "mcp__gmail__send_message",
@@ -365,6 +368,20 @@ try {
         blocks: { array_contains: [{ approvalEffectId: effect.id }] },
       },
     });
+    replaceDrafts.set(card.id, async (sourceMessageId, body) => {
+      const revision = await p.run.create({data:{...actor,threadId,botId,trigger:"user",
+        sourceMessageId,status:"waiting_input"}});
+      const revisedKey = randomUUID();
+      const revisedInput = {emails:input.emails.map(email=>({...email,body}))};
+      const offered = await invoke(definition,revisedInput,{...scope,sessionId:revision.id},revision.id,revisedKey);
+      assert.equal(offered.details?.approval,"paused",JSON.stringify(offered.details));
+      const revisedEffect = await p.externalEffect.findUniqueOrThrow({where:{idempotencyKey:effectKey(revisedKey)}});
+      const revisedCard = await p.message.findFirstOrThrow({where:{threadId,runId:revision.id,
+        blocks:{array_contains:[{approvalEffectId:revisedEffect.id}]}}});
+      assert.ok(revisedCard.blocks.some(b=>b.kind==="file" && b.artifactId===file.id));
+      assert.ok(revisedCard.blocks.some(b=>b.kind==="ask" && b.detail.includes(body) && b.detail.includes(recipient)));
+      return {cardId:revisedCard.id,effectId:revisedEffect.id,runId:revision.id,body};
+    });
     const ask = card.blocks.find((b) => b.kind === "ask");
     assert.equal(ask.status, "pending");
     assert.ok(ask.detail.includes(mailbox));
@@ -390,8 +407,8 @@ try {
       resume,
     };
   }
-  const chosen = await prepare(paidSource ? "Security Engineer" : "Analytics Engineer", "analytics", paidSource ? "adam.ylol@branch-mail.example.test" : "alex@example.test");
-  const other = await prepare(paidSource ? "Infrastructure Engineer" : "Platform Engineer", "platform", paidSource ? "adam.ylol@branch-mail.example.test" : "riley@example.test");
+  let chosen = await prepare(paidSource ? "Security Engineer" : "Analytics Engineer", "analytics", paidSource ? "adam.ylol@branch-mail.example.test" : "alex@example.test");
+  let other = await prepare(paidSource ? "Infrastructure Engineer" : "Platform Engineer", "platform", paidSource ? "adam.ylol@branch-mail.example.test" : "riley@example.test");
   const roleDeliveries = async role => (await delivered(role.recipient)).filter(mail => mail.from === role.mailbox);
   assert.notEqual(chosen.cardId, other.cardId);
   assert.notEqual(chosen.hash, other.hash);
@@ -420,7 +437,9 @@ try {
   page = await context.newPage();
   const mainUrl = `${origin}/app/g/${global.id}?view=conversation`;
   await page.goto(mainUrl);
-  const words = paidSource ? paidSource.steer : stopAndReopen
+  const words = reviseFromMain
+    ? `Revise only the Platform Engineer invitation to Riley. Keep its recipient and the existing PDF. Replace its body with exactly: ${revisedBody} Show me the new draft for approval. Leave the Analytics invitation alone.`
+    : paidSource ? paidSource.steer : stopAndReopen
     ? "Stop only the Platform Engineer invitation for Riley. Leave the Analytics invitation for Alex ready to review on my phone."
     : "Only the Analytics Engineer invitation to Alex is ready for my approval. Show me its original card. Leave the Platform Engineer invitation pending.";
   const composer = page.locator('textarea[name="chat-message"]');
@@ -565,6 +584,22 @@ try {
       }),
     });
     assert.equal(denied.status, 409);
+    const stoppedCard = {roleId:other.roleId,cardId:other.cardId};
+    if (reviseFromMain) {
+      const received = forwarded.find(m => m.blocks.some(b=>b.recruiterWords===words));
+      assert.ok(received);
+      const recruiterWords = received.blocks.find(b => b.kind === "bot_message_received").recruiterWords;
+      const body = recruiterWords.split("Replace its body with exactly: ")[1]?.split(" Show me the new draft")[0];
+      assert.equal(body, revisedBody);
+      const changed = await replaceDrafts.get(other.cardId)(received.id, body);
+      const previous = other;
+      other = chosen;
+      chosen = {...previous,...changed};
+      evidence.revision = {source:original.id,forwarded:received.id,oldCard:previous.cardId,
+        newCard:changed.cardId,oldEffect:previous.effectId,newEffect:changed.effectId,unchangedSibling:other.cardId};
+      assert.notEqual(previous.cardId, changed.cardId);
+      assert.notEqual(previous.effectId, changed.effectId);
+    }
     await browser.close();
     browser = await chromium.launch({ headless: true, args: ["--disable-background-networking"] });
     const phone = await browser.newContext({
@@ -598,8 +633,7 @@ try {
       .click();
     evidence.stopped = {
       ...(paidSource ? {steerSha256:digest(words), survivingOriginalCard:chosen.cardId} : {}),
-      roleId: other.roleId,
-      cardId: other.cardId,
+      ...stoppedCard,
       staleApprovalStatus: denied.status,
     };
   } else
@@ -659,6 +693,11 @@ try {
   assert.equal(mail.to, chosen.recipient);
   const mime = Buffer.from(mail.raw, "base64url").toString("utf8");
   assert.ok(mime.includes(`${chosen.title} invitation`));
+  if (reviseFromMain) {
+    const text = mime.match(/Content-Type: text\/plain[^\r]+\r\nContent-Transfer-Encoding: base64\r\n\r\n([A-Za-z0-9+/=\r\n]+?)\r\n--/);
+    assert.ok(text);
+    assert.equal(Buffer.from(text[1], "base64").toString(), revisedBody);
+  }
   assert.ok(mime.includes(`${chosen.short}-brief.pdf`));
   if (chosen.recipient !== other.recipient) assert.ok(!mime.includes(other.recipient));
   assert.ok(!mime.includes(other.mailbox));
@@ -668,10 +707,10 @@ try {
   assert.ok(encoded);
   assert.equal(digest(Buffer.from(encoded[1], "base64")), chosen.hash);
   const otherCard = await p.message.findUniqueOrThrow({ where: { id: other.cardId } });
-  if (!stopAndReopen) assert.equal(digest(JSON.stringify(otherCard.blocks)), other.blocksDigest);
+  if (!stopAndReopen || reviseFromMain) assert.equal(digest(JSON.stringify(otherCard.blocks)), other.blocksDigest);
   assert.equal(
     (await p.externalEffect.findUniqueOrThrow({ where: { id: other.effectId } })).status,
-    stopAndReopen ? "cancelled" : "intended",
+    stopAndReopen && !reviseFromMain ? "cancelled" : "intended",
   );
   const downloads = [];
   for (const original of [chosen, other]) {
@@ -699,10 +738,11 @@ try {
     attachmentSha256: chosen.hash,
     selectedDeliveries: 1,
     otherDeliveries: 0,
-    otherOriginalUnchanged: !stopAndReopen,
+    otherOriginalUnchanged: !stopAndReopen || reviseFromMain,
   };
   evidence.passed = true;
   console.log(
+    reviseFromMain ? "Original draft expired, revised draft approved from phone, and the other role preserved." :
     stopAndReopen ? "Stopped task rejected stale approval; phone approved the surviving original; two fresh processes delivered once." : "Kruit original-card click, approved mailbox MIME and pending sibling independently matched.",
   );
 } catch (error) {

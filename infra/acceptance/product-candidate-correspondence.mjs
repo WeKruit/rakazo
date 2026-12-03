@@ -625,7 +625,7 @@ async function runJourney() {
   );
   assert.equal(sent.to_address_email_list, candidate);
   assert.equal(sent.thread_id, newThread);
-  assert.equal(sent.body.text, pending.block.mailReply.body);
+  assert.equal(sent.body.text, browserMode ? evidence.browser.approvedBody : pending.block.mailReply.body);
   const effect = await wait("same role committed send", async () => {
     const e = await app.prisma.externalEffect.findFirst({
       where: { id: pending.block.approvalEffectId, run: { threadId }, status: "completed" },
@@ -683,16 +683,17 @@ async function runJourney() {
     assert.equal(evidence.approvalInputs.length, 1);
     assert.ok(evidence.approvalInputs[0].deliveredAt);
     const report = evidence.materialStop;
-    await wait(
-      "approved delivery reported in the role chat",
-      async () =>
-        report.finalText &&
-        (await rpc("threads/messages", { groupId: group.id, includePeerRuns: true })).messages.some(
-          (m) =>
-            m.role === "bot" &&
-            m.blocks.some((b) => b.kind === "text" && b.text === report.finalText),
-        ),
-    );
+    const statusMessage = await wait("approved delivery reported in the role chat", async () => {
+      const messages = (await rpc("threads/messages", {groupId:group.id,includePeerRuns:true})).messages;
+      return messages.find(message =>
+        message.role === "bot" &&
+        message.blocks.some(block => block.kind === "steps" &&
+          block.steps.some(step => step.executionId === pending.block.toolCallId)) &&
+        message.blocks.some(block => block.kind === "text" &&
+          block.text.includes(candidate) && /sent/i.test(block.text)));
+    });
+    report.visibleReceipt = {messageId:statusMessage.id, toolCallId:pending.block.toolCallId,
+      text:statusMessage.blocks.find(block=>block.kind==="text" && block.text.includes(candidate)).text};
     assert.equal(report.sendReceipt?.effectId, effect.id);
     assert.equal(report.sendReceipt.provider.threadId, newThread);
     assert.equal(report.sendReceipt.provider.body, sent.body.text);
@@ -704,7 +705,7 @@ async function runJourney() {
     );
     assert.ok(!texts.includes(report.premature), "A premature completion escaped into role chat");
     assert.ok(
-      texts.includes(report.finalText),
+      texts.includes(report.visibleReceipt.text),
       "The receipt-backed final status is absent from role chat",
     );
     evidence.protocolCalls = localModel.calls;

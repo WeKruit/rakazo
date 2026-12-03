@@ -242,6 +242,10 @@ export async function approveInTwoTabs({ origin, cookie, groupId, pending, evide
       }
     });
     assert.equal(result.offlineProbeFailed, true);
+    const approvedBody = "Thanks for your interest. Which phone number or email would you prefer for our next conversation?";
+    assert.notEqual(approvedBody, card.body);
+    await roleCard.getByRole("textbox", {name:"Reply body",exact:true}).fill(approvedBody);
+    result.approvedBody = approvedBody;
     await roleCard.getByRole("button", { name: "Send", exact: true }).click();
     await expect(roleCard).toHaveAttribute("data-status", "sent", { timeout: 45_000 });
     await capture(role, "role-sent");
@@ -276,7 +280,7 @@ export async function approveInTwoTabs({ origin, cookie, groupId, pending, evide
         groupId,
         messageId: pending.messageId,
         runId: pending.runId,
-        answer: { action: "send", body: card.body, cc: card.cc },
+        answer: { action: "send", body: approvedBody, cc: card.cc },
       },
     });
     if (!(await roleCard.getByRole("link").isVisible()))
