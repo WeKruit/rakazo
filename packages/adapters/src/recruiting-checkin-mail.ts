@@ -487,12 +487,13 @@ export async function gmailRepliesSince(
   context: AdapterContext,
   since: string,
   reported: ReadonlySet<string>,
-): Promise<Reads> {
+): Promise<Reads & { complete: boolean }> {
   const threads = new Map<string, GmailSend[]>();
   for (const send of sends) {
     const key = `${send.serverId}\n${send.threadId}`;
     threads.set(key, [...(threads.get(key) ?? []), send]);
   }
+  let complete = true;
   const replies: CheckinReply[] = [];
   const rows: InboxRow[] = [];
   const names = await serverNames(
@@ -539,19 +540,26 @@ export async function gmailRepliesSince(
         sent.set(message.id, mailbox);
     }
     if (!sent.size) throw new Error("Gmail did not return the recorded original send.");
+    if (thread?.nextPageToken || group.some((send) => !sent.has(send.messageId)))
+      complete = false;
     const mailboxes = new Set(sent.values());
     const name = names.get(serverId);
     for (const value of messages) {
       const message = record(value);
       const from = mailHeaderAddress(message?.sender);
       const at = typeof message?.date === "string" ? Date.parse(message.date) : Number.NaN;
-      if (typeof message?.id !== "string" || (message.threadId && message.threadId !== threadId))
+      if (typeof message?.id !== "string" || (message.threadId && message.threadId !== threadId)) {
+        complete = false;
         continue;
+      }
       const ours = sent.has(message.id);
       const own =
         sent.get(message.id) ??
         gmailRecipientAddresses(message).find((address) => mailboxes.has(address));
-      if (!from || !own) continue;
+      if (!from || !own) {
+        if (!from || !gmailRecipientAddresses(message).length) complete = false;
+        continue;
+      }
       // Without labels, mail from any address but the recruiter's own is received mail.
       const theirs =
         !ours &&
@@ -579,6 +587,7 @@ export async function gmailRepliesSince(
           })
         : undefined;
       if (row?.success) rows.push(row.data);
+      if (!row?.success || envelope.snippet || !Number.isFinite(at)) complete = false;
       if (!theirs || !(at >= Date.parse(since))) continue;
       fresh.push({
         id: message.id,
@@ -614,5 +623,5 @@ export async function gmailRepliesSince(
       replies.push(headers ? { ...reply, automatic: automaticReplyKind(headers) } : reply);
     }
   }
-  return { replies, rows };
+  return { replies, rows, complete };
 }

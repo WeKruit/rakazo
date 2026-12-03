@@ -16,7 +16,7 @@ export function gmailDelivery(result: unknown) {
 
 type Conversation = { id: string; userId: string; spaceId: string };
 type Selection =
-  | { conversation: Conversation }
+  | { conversation: Conversation; recipient?: string }
   | { threads?: ReadonlyMap<string, ReadonlySet<string>>; take: number };
 
 export type GmailSendRecord = {
@@ -42,6 +42,8 @@ export async function readRecruitingGmailSends(
     conditions.push(
       Prisma.sql`t.id = ${id} AND t."userId" = ${userId} AND t."spaceId" = ${spaceId}`,
     );
+    if (selection.recipient)
+      conditions.push(Prisma.sql`lower(trim(COALESCE(substring(recipient.address from '<([^<>]+)>[[:space:]]*$'), recipient.address))) = ${selection.recipient.trim().toLowerCase()}`);
     distinct = Prisma.sql`m.source_id, m.email->>'providerMessageId', recipient.address`;
   } else {
     if (selection.threads) {

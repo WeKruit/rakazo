@@ -54,6 +54,7 @@ import { resolveCandidateMailInboxId } from "./candidate-mail-choice-read.js";
 import { readCandidateMailMaterials } from "./candidate-mail-materials.js";
 import { matchingCandidateMailRoles, readableCandidateMail } from "./candidate-mail-role-matches.js";
 import { offerAccountMailboxCheckins, scanCandidateMailboxes } from "./candidate-mail-scan.js";
+import { executeRecruitingCandidatesTool } from "./recruiting-candidates-tool.js";
 import { executeCandidateContact } from "./candidate-contact.js";
 import { readCandidateRecords } from "./candidate-record.js";
 import { gmailReceivedFiles } from "./gmail-received-files.js";
@@ -188,6 +189,46 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
     await prisma.$disconnect();
     await pool.end();
   });
+  it("reads an unindexed reply from the candidate's original Gmail thread, preserving scope and replay", async () => {
+    const gmail = randomUUID();
+    const person = "candidate-live-history@example.test";
+    await prisma.mcpServer.create({ data: { ...scope, id: gmail, name: "Live Gmail", slug: gmail, endpoint: GMAIL_MCP_ENDPOINT, transport: "streamable_http" } });
+    await prisma.botMcpServer.create({ data: { ...scope, serverId: gmail, botId: bot, allowAllTools: true } });
+    const original = { ...email(person, "Original outreach", "sent"), sourceId: gmail };
+    await projectRecruitingInboxMessages(prisma, actor, { roleId: platform, emails: [original], observedAt: new Date() });
+    const inbound = randomUUID(), threadId = original.providerThreadId;
+    const messages = [
+      { id: original.providerMessageId, threadId, sender, toRecipients: [person], subject: original.subject, plaintextBody: original.body, date: original.date, labelIds: ["SENT"] },
+      { id: inbound, threadId, sender: person, toRecipients: [sender], subject: "My question", plaintextBody: "Can you share the salary range?", date: new Date().toISOString(), labelIds: ["INBOX"] },
+    ];
+    let nextPageToken: string | undefined;
+    const connector: Pick<ConnectorProvider, "execute"> = {
+      async *execute(call) {
+        if (call.route?.resourceId === gmail && call.route.toolName === "get_thread") {
+          expect(call.args.threadId).toBe(threadId);
+          yield { type: "result", data: { structuredContent: { id: threadId, messages, nextPageToken } } };
+          return;
+        }
+        yield { type: "error", message: "No other connected original" };
+      },
+    };
+    const run = await prisma.run.create({ data: { ...scope, threadId: platform, botId: bot, trigger: "user", status: "running" } });
+    const read = () => executeRecruitingCandidatesTool(
+      { prisma, artifacts: {} as never, connector },
+      { actor, runId: run.id, threadId: platform, botId: bot },
+      { operation: "mail_history", email: person },
+      { ...scope, botId: bot, runId: run.id, operationId: run.id, traceId: run.id, signal: new AbortController().signal },
+    );
+    for (let i = 0; i < 2; i++) expect(await read()).toMatchObject({
+      coverage: { gmail: { status: "checked_threads", threads: 1 } },
+      messages: expect.arrayContaining([expect.objectContaining({ providerMessageId: inbound, body: "Can you share the salary range?" })]),
+    });
+    nextPageToken = "source-did-not-return-entire-thread";
+    expect(await read()).toMatchObject({ coverage: { gmail: { status: "read_incomplete" } } });
+    expect(await prisma.recruitingInboxMessage.count({ where: { sourceId: gmail, roleId: platform, direction: "received" } })).toBe(1);
+    expect((await roleCandidateMailHistory(prisma, actor, analytics, person)).messages).toEqual([]);
+  });
+
   it("shows the selected draft and each actual approval recipient only inside their role", async () => {
     const run = await prisma.run.create({data:{...scope,threadId:platform,botId:bot,trigger:"user",status:"completed"}});
     await prisma.message.create({data:{threadId:platform,seq:1000,role:"user",blocks:[{
@@ -2006,7 +2047,13 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
     ).toBe(1);
     expect(queued).toEqual([main, main]);
     const date = new Date();
-    const inbound = email(contact, "Outside a campaign", "received");
+    // The role is unresolved because this independently writing person has history in both jobs.
+    const returning = "both-roles-page-resume@example.test";
+    for (const roleId of [platform, analytics])
+      await projectRecruitingInboxMessages(prisma, actor, {
+        roleId, emails: [email(returning, "Earlier outreach", "sent")], observedAt: date,
+      });
+    const inbound = email(returning, "Outside a campaign", "received");
     const row = {
       id: inbound.providerMessageId,
       thread_id: inbound.providerThreadId,
@@ -2014,7 +2061,7 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
       timestamp_email: date.toISOString(),
       subject: inbound.subject,
       body: { text: inbound.body },
-      from_address_email: contact,
+      from_address_email: returning,
       to_address_email_list: sender,
       eaccount: sender,
       campaign_id: null,

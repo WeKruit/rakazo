@@ -18,6 +18,7 @@ import {
   listRecruitingCandidateSources,
   projectRecruitingInboxMessages,
   readRecruiterSeen,
+  readRecruitingGmailSends,
   readRecruitingActivity,
   readRecruitingCalibrationRound,
   readRecruitingResultsMarks,
@@ -27,6 +28,8 @@ import {
 import { getLogger } from "@rakazo/logging";
 import { readRecruitingCandidateSubset } from "./recruiting-candidate-subset.js";
 import { readCandidateMailMaterials } from "./candidate-mail-materials.js";
+import { matchingCandidateMailRoles } from "./candidate-mail-role-matches.js";
+import { gmailRepliesSince, mailHeaderAddress } from "./recruiting-checkin-mail.js";
 import { roleCandidateMailHistory } from "./candidate-mail-arrival.js";
 import { readCandidateRecords } from "./candidate-record.js";
 import { listRecruitingAccountContacts, readRecruitingAccountView } from "./recruiting-account.js";
@@ -277,6 +280,10 @@ export async function executeRecruitingCandidatesTool(
         throw new IsolationError(
           "Read candidate correspondence in the selected role's conversation",
         );
+      let gmailMailbox:
+        | { status: "checked_threads"; threads: number; checkedAt: string }
+        | { status: "no_recorded_thread" | "read_incomplete" }
+        | undefined;
       let outreachMailbox:
         | Pick<
             Awaited<ReturnType<typeof getRecruitingCorrespondence>>,
@@ -289,6 +296,44 @@ export async function executeRecruitingCandidatesTool(
           await requireRecruitingRun(deps.prisma, trusted, context);
           return target;
         };
+        const conversation = { ...trusted.actor, id: trusted.threadId };
+        const sends = await readRecruitingGmailSends(deps.prisma, new Date(0), {
+          conversation, recipient: input.email,
+        });
+        if (sends.length) {
+          try {
+            const source = await gmailRepliesSince(
+              { prisma: deps.prisma, connector: deps.connector }, conversation, [trusted.botId],
+              sends, context, new Date(0).toISOString(), new Set(),
+            );
+            let complete = source.complete;
+            const owned = [];
+            for (const row of source.rows) {
+              if (row.direction === "sent") continue; // Already persisted as the verified send anchor.
+              if (mailHeaderAddress(row.sender) !== input.email.toLowerCase() || row.snippet) continue;
+              const matches = await matchingCandidateMailRoles(deps.prisma, trusted.actor, row);
+              if (matches.length === 1 && matches[0]?.id === roleId) owned.push(row);
+              else if (matches.some((match) => match.id === roleId)) complete = false;
+            }
+            await reauthorize();
+            const now = new Date();
+            for (let i = 0; i < owned.length; i += 200)
+              await projectRecruitingInboxMessages(deps.prisma, trusted.actor, {
+                roleId, emails: owned.slice(i, i + 200), observedAt: now,
+              });
+            gmailMailbox = complete
+              ? {
+                  status: "checked_threads",
+                  threads: new Set(sends.map((s) => JSON.stringify([s.serverId, s.threadId]))).size,
+                  checkedAt: now.toISOString(),
+                }
+              : { status: "read_incomplete" };
+          } catch (error) {
+            context.signal.throwIfAborted();
+            if (error instanceof IsolationError) throw error;
+            gmailMailbox = { status: "read_incomplete" };
+          }
+        } else gmailMailbox = { status: "no_recorded_thread" };
         const fresh = await getRecruitingCorrespondence(
           deps.prisma,
           trusted.actor,
@@ -331,7 +376,7 @@ export async function executeRecruitingCandidatesTool(
       succeeded = true;
       return {
         ...result,
-        coverage: { roleId, contactEmail: input.email, gmail: "saved_messages_only" },
+        coverage: { roleId, contactEmail: input.email, gmail: gmailMailbox ?? { status: "saved_page" } },
         ...(outreachMailbox ? { outreachMailbox } : {}),
       };
     }

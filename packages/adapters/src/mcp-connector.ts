@@ -1333,10 +1333,6 @@ export class McpConnector implements ConnectorProvider {
         ["search_threads", "get_thread", "get_message"].includes(call.route.toolName)
           ? await gmailReadScope(this.prisma, context, assignment.server.id)
           : null;
-      if (mailRole?.conversationId && call.route.toolName === "search_threads")
-        throw new IsolationError(
-          "Use the exact Gmail message or thread ID from the recruiting conversation.",
-        );
       const gmailRole = mailRole
         ? { ...mailRole, mailbox: await this.connectedGmailMailbox(assignment.server, context) }
         : null;
@@ -1554,7 +1550,14 @@ export class McpConnector implements ConnectorProvider {
             !(platformAgentRun && args.runId === undefined) &&
             !(error instanceof SdkHttpError) &&
             !context.signal.aborted;
-          if (!reconnected && sessionKey && (neverSent || readDropped)) {
+          const gmailReadDropped = assignment.server.endpoint === GMAIL_MCP &&
+            accountGmailOriginalTools.has(call.route.toolName) &&
+            (error instanceof SdkHttpError
+              ? [502, 503, 504].includes(error.status)
+              : error instanceof TypeError || (error instanceof Error && ["ECONNRESET", "EPIPE", "ETIMEDOUT"].includes(String((error as NodeJS.ErrnoException).code))));
+          if (!reconnected && sessionKey && (neverSent || readDropped || gmailReadDropped)) {
+            if (gmailReadDropped)
+              await requireMcpToolAssignment(this.prisma, context, call.route, call.route.toolName);
             reconnected = true;
             getLogger().warn("mcp.call.reconnect", {
               tool: call.route.toolName,
@@ -1754,13 +1757,20 @@ export class McpConnector implements ConnectorProvider {
         await requireMcpToolAssignment(this.prisma, context, call.route, call.route.toolName);
         const body = mcpObject(result);
         if (call.route.toolName === "search_threads") {
-          const ids = Array.isArray(body?.threads)
-            ? body.threads.map((t) => t?.id).filter((id): id is string => typeof id === "string")
-            : [];
+          if (!body || (body.threads !== undefined &&
+              (!Array.isArray(body.threads) || body.threads.some((t) => typeof t?.id !== "string"))))
+            throw Error("Gmail returned an unreadable search page");
+          const scope = await gmailReadScope(this.prisma, context, assignment.server.id);
+          if (!scope || scope.roleId !== gmailRole.roleId || scope.conversationId !== gmailRole.conversationId ||
+              (await this.connectedGmailMailbox(assignment.server, context)) !== gmailRole.mailbox)
+            throw new IsolationError();
+          const ids: string[] = body.threads?.map((t: { id: string }) => t.id) ?? [];
           const allowed = await readableGmailIds(this.prisma, gmailRole, "providerThreadId", ids);
           // A Gmail search result can quote any message in a thread. Return only scoped thread IDs.
           const filtered = {
-            scope: { kind: "role", roleId: gmailRole.roleId, sourceId: gmailRole.sourceId },
+            scope: gmailRole.conversationId
+              ? { kind: "conversation", conversationId: gmailRole.conversationId, sourceId: gmailRole.sourceId }
+              : { kind: "role", roleId: gmailRole.roleId, sourceId: gmailRole.sourceId },
             threads: ids.filter((id) => allowed.has(id)).map((id) => ({ id })),
             ...(typeof body?.nextPageToken === "string"
               ? { nextPageToken: body.nextPageToken }
@@ -1847,6 +1857,7 @@ export class McpConnector implements ConnectorProvider {
       const roleMail =
         assignment.server.endpoint?.replace(/\/$/, "") === GMAIL_MCP &&
         call.route.toolName === "search_threads" &&
+        !gmailRole?.conversationId &&
         !result.isError
           ? await this.roleMailboxFor(call, context)
           : undefined;

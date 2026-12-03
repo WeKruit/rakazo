@@ -11,6 +11,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 it.each([
   "sent",
+  "sent folder",
   "received",
   "thread",
   "unknown",
@@ -26,7 +27,7 @@ it.each([
   "opens only authorized Gmail originals from the account chat (%s)",
   async (scenario) => {
     const f = createInstantlyMailboxFixture(GMAIL_MCP_ENDPOINT);
-    f.assignment.allowedTools = ["get_thread", "get_message"];
+    f.assignment.allowedTools = ["get_thread", "get_message", "search_threads"];
     f.state.tools = f.assignment.allowedTools.map((name) => ({
       name,
       inputSchema: { type: "object" },
@@ -114,17 +115,33 @@ it.each([
     const messages = (
       scenario === "new private message" ? ["sent", "received", "private"] : ["sent", "received"]
     ).map((id) => ({ id, threadId: "gmail-thread", plaintextBody: id + " original" }));
-    const name = thread ? "get_thread" : "get_message";
+    const search = scenario === "sent folder";
+    const name = search ? "search_threads" : thread ? "get_thread" : "get_message";
     const id = scenario === "sent" ? "sent" : scenario === "unknown" ? "private" : "received";
-    const args = thread ? { threadId: "gmail-thread" } : { messageId: id };
-    const response = thread ? { id: "gmail-thread", messages } : messages.find((m) => m.id === id);
+    const args = search ? { query: "in:sent to:candidate@example.test", pageToken: "second" } : thread ? { threadId: "gmail-thread" } : { messageId: id };
+    const response = search ? { threads: [{ id: "gmail-thread" }, { id: "private-thread" }], nextPageToken: "third" } : thread ? { id: "gmail-thread", messages } : messages.find((m) => m.id === id);
     f.state.callResult = { content: [], structuredContent: response } as never;
+    let searchReads = 0;
+    if (search) {
+      const transport = globalThis.fetch;
+      vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+        const req = new Request(input, init);
+        if (req.method === "POST") {
+          const rpc = await req.clone().json();
+          if (rpc.method === "tools/call" && rpc.params.name === "search_threads") {
+            expect(rpc.params.arguments).toEqual(args);
+            if (++searchReads === 1) return new Response("Temporary gateway failure", { status: 503 });
+          }
+        }
+        return transport(input, init);
+      });
+    }
     try {
       const discovered = await f.connector.discoverTools(context);
       const tool = discovered.find((t) => t.route?.toolName === name);
       expect(tool?.route).toBeDefined();
       expect(connectorToolEffect(tool!, GMAIL_MCP_ENDPOINT)).toBe("read");
-      expect(tool?.description).toContain("send receipt");
+      expect(tool?.description).toContain(search ? "in:sent" : "send receipt");
       if (name === "get_message") {
         expect(tool?.inputSchema.required).toContain("show");
         expect(tool?.inputSchema.properties).toMatchObject({ show: { type: "boolean" } });
@@ -138,7 +155,16 @@ it.each([
         context,
       ))
         events.push(event);
-      if (scenario === "sent" || scenario === "received" || scenario === "thread")
+      if (search) {
+        expect(searchReads).toBe(2);
+        expect(events).toContainEqual(expect.objectContaining({ type: "result", data: expect.objectContaining({
+          structuredContent: {
+            scope: { kind: "conversation", conversationId: chatId, sourceId: f.server.id },
+            threads: [{ id: "gmail-thread" }], nextPageToken: "third",
+          },
+        }) }));
+        expect(JSON.stringify(events)).not.toContain("private-thread");
+      } else if (scenario === "sent" || scenario === "received" || scenario === "thread")
         expect(events).toContainEqual(
           expect.objectContaining({
             type: "result",
