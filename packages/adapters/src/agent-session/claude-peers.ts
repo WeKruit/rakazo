@@ -1,3 +1,4 @@
+import { stageModelGateway } from "./stage-model-gateway.js";
 import { createHash, randomUUID, type UUID } from "node:crypto";
 import { lstat, mkdir, readdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -253,6 +254,7 @@ export async function openClaudePeer(scope: PeerScope) {
 
   return {
     title,
+    stageGateway: await stageModelGateway(userId),
     configDir,
     cwd,
     runtimeDir,

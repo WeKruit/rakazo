@@ -272,3 +272,13 @@ test("a final SSE receipt settles actual usage and broken or ambiguous responses
     assert.equal(f.ledger.reservedUsd, 0);
   }
 });
+
+test("a shared-stage model lease requires its enrollment credential before contacting the provider", async () => {
+  const gateway = await startTestModelBudget("unused", 1, false, undefined, "test-account-token");
+  try {
+    const res = await fetch(gateway.endpoint + "/v1/messages", { method: "POST", body: "{}" });
+    assert.equal(res.status, 401);
+    assert.equal(gateway.ledger.requested, 0);
+    assert.equal(gateway.ledger.estimatedUsd, 0);
+  } finally { gateway.close(); }
+});

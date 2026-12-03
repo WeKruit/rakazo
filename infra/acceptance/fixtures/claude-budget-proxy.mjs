@@ -160,6 +160,7 @@ export async function startTestModelBudget(
   limitUsd,
   captureProtocol = false,
   observeMessages,
+  clientToken,
 ) {
   const limit = Math.floor(limitUsd * unitsPerDollar);
   if (!apiKey || !Number.isSafeInteger(limit) || limit <= 0)
@@ -209,6 +210,10 @@ export async function startTestModelBudget(
     });
     const signal = AbortSignal.any([disconnected.signal, stop.signal]);
     try {
+      if (clientToken && req.headers["x-api-key"] !== clientToken) {
+        res.writeHead(401).end();
+        return;
+      }
       const path = new URL(req.url, "http://localhost").pathname;
       if (req.method !== "POST" || !["/v1/messages", "/v1/messages/count_tokens"].includes(path)) {
         res.writeHead(404).end();
@@ -278,7 +283,7 @@ export async function startTestModelBudget(
       const { input_tokens: input } = await count.json();
       if (!tokens(input) || !tokens(body.max_tokens))
         throw Error("Provider token count unavailable");
-      body.max_tokens = Math.min(body.max_tokens, 6000);
+      if (!clientToken) body.max_tokens = Math.min(body.max_tokens, 6000);
       const inputPrice = inputRate(body);
       const amount = input * inputPrice + body.max_tokens * rate.output;
       const allowed = await admit(amount, signal);

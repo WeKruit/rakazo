@@ -195,13 +195,13 @@ function modelEnvironment(peer: Peer) {
     HOME: peer.configDir,
     CLAUDE_CONFIG_DIR: peer.configDir,
     XDG_RUNTIME_DIR: peer.runtimeDir,
-    ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY,
+    ANTHROPIC_API_KEY: peer.stageGateway?.token ?? process.env.ANTHROPIC_API_KEY,
     ANTHROPIC_DEFAULT_SONNET_MODEL: RECRUITING_CLAUDE_MODEL,
     ANTHROPIC_DEFAULT_OPUS_MODEL: RECRUITING_CLAUDE_MODEL,
     ANTHROPIC_DEFAULT_HAIKU_MODEL: RECRUITING_CLAUDE_MODEL,
     CLAUDE_CODE_SUBAGENT_MODEL: RECRUITING_CLAUDE_MODEL,
     // A deployment may connect Claude through its existing authenticated gateway.
-    ANTHROPIC_BASE_URL: process.env.ANTHROPIC_BASE_URL,
+    ANTHROPIC_BASE_URL: peer.stageGateway?.baseUrl ?? process.env.ANTHROPIC_BASE_URL,
     SSL_CERT_FILE: process.env.SSL_CERT_FILE,
     NODE_EXTRA_CA_CERTS: process.env.NODE_EXTRA_CA_CERTS,
     // Request the public idle event after all native background results have drained.

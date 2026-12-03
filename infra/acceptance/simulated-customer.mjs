@@ -32,6 +32,7 @@
 // its strict review on this run, including when no graduation history was supplied.
 
 import { spawn } from "node:child_process";
+import { releaseModelAccount } from "./fixtures/stage-model-enrollment.mjs";
 import { observeReportingResults, recordSubsetCards, reportingObservationProblems, reportingSubsetProblems } from "./fixtures/reporting-observation.mjs";
 import { reportingProfiles } from "./fixtures/reporting-search.mjs";
 import { approvedPanelCards, panelCardDelivered, panelMailboxLedger, panelMailboxProblems } from "./fixtures/panel-mailbox.mjs";
@@ -809,7 +810,9 @@ async function play(journey, label, owner, mailbox, out) {
   if (!journey.account) {
     const email = `kruit-sim-${journey.name}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}@example.com`;
     const password = `Sim-${crypto.randomUUID()}`;
-    await owner.rpc("deployment/createAccount", { email, name: ACCOUNT_NAME, password });
+    if (RELEASE_CANARY) releaseModelAccount("begin", email);
+    const account = await owner.rpc("deployment/createAccount", { email, name: ACCOUNT_NAME, password });
+    if (RELEASE_CANARY) releaseModelAccount("enroll", email, account.userId);
     await user.auth(email, password);
     credentials = [email, password];
   }

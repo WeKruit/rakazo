@@ -44,6 +44,7 @@
 
 import { AsyncLocalStorage } from "node:async_hooks";
 import { spawn } from "node:child_process";
+import { releaseModelAccount } from "./fixtures/stage-model-enrollment.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -1520,7 +1521,9 @@ try {
     // run's test name, and the model then asked which one to keep (staging 11-29 and 11-30).
     const email = `kruit-sim-memory-${Date.now()}-${Math.random().toString(36).slice(2, 6)}@example.com`;
     const password = `Sim-${crypto.randomUUID()}`;
-    await rpc("deployment/createAccount", { email, name: "Alex Morgan", password });
+    releaseModelAccount("begin", email);
+    const account = await rpc("deployment/createAccount", { email, name: "Alex Morgan", password });
+    releaseModelAccount("enroll", email, account.userId);
     const user = client();
     await user.auth(email, password);
     await asAccount.run(user.rpc, () => memoryCase(failures));
