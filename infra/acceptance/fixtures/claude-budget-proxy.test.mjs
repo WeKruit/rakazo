@@ -5,6 +5,8 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import {
+  admitSearchDispatch,
+  recordSearchConnectFailure,
   isAcceptanceExaDiscovery,
   reserveAcceptanceSearchTargets,
   startTestModelBudget,
@@ -23,6 +25,27 @@ test("the product's buffered MCP discovery works and a paid tool call is never d
     false,
   );
   assert.equal(await isAcceptanceExaDiscovery(url, { body: "not JSON" }), false);
+});
+
+test("logical dispatch seats survive retries and ambiguous deliveries stay locked", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "exa-retry-"));
+  const request = (token, n) => ({ metadata: { recruitingDispatch: token }, outputSchema: { properties: { people: { maxItems: n } } } });
+  try {
+    const first = request("one", 10);
+    const admission = admitSearchDispatch(dir, first, 20, true);
+    assert.ok(admission.first);
+    assert.equal(admitSearchDispatch(dir, first, 20, true), null);
+    recordSearchConnectFailure(admission, { cause: { code: "ECONNREFUSED" } });
+    assert.equal(admitSearchDispatch(dir, request("one", 3), 20, true), null);
+    const retry = admitSearchDispatch(dir, first, 20, false);
+    assert.equal(retry.first, false);
+    recordSearchConnectFailure(retry, { cause: { code: "ECONNRESET" } });
+    assert.equal(admitSearchDispatch(dir, first, 20, true), null);
+    assert.ok(admitSearchDispatch(dir, request("two", 10), 20, true));
+    assert.equal(admitSearchDispatch(dir, request("three", 1), 20, true), null);
+  } finally {
+    await rm(dir, { recursive: true });
+  }
 });
 
 test("one twenty-person target allowance covers every paid call and restart in the round", async () => {

@@ -1,7 +1,8 @@
 // Model-only test proxy. Reserve the worst-case charge before forwarding so parallel
 // product workers share the same authorized test budget. No access token is logged.
+import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { closeSync, mkdirSync, openSync, unlinkSync } from "node:fs";
+import { closeSync, mkdirSync, openSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { join } from "node:path";
@@ -59,6 +60,44 @@ export function reserveAcceptanceSearchTargets(directory, body, limit = 20) {
   // This request will never be sent. Keep allocations for every request already forwarded.
   for (const path of held) unlinkSync(path);
   return false;
+}
+
+// Admit a retry only after a confirmed failure to establish a connection. A lost HTTP
+// response leaves the original dispatch locked, including across a worker restart.
+export function admitSearchDispatch(directory, body, targetLimit, mayStart) {
+  const token = body?.metadata?.recruitingDispatch;
+  if (!token) {
+    if (!mayStart || !reserveAcceptanceSearchTargets(directory, body, targetLimit)) return null;
+    return { first: true };
+  }
+  const hash = (value) => createHash("sha256").update(value).digest("hex");
+  const key = join(directory, hash(token));
+  const fingerprint = hash(JSON.stringify(body));
+  mkdirSync(directory, { recursive: true, mode: 0o700 });
+  const retry = key + ".retry";
+  const active = key + ".active";
+  try {
+    if (readFileSync(retry, "utf8") !== fingerprint) return null;
+    unlinkSync(retry);
+    return { first: false, active, retry };
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+  }
+  if (!mayStart) return null;
+  try {
+    writeFileSync(active, fingerprint, { flag: "wx", mode: 0o600 });
+  } catch (error) {
+    if (error.code === "EEXIST") return null;
+    throw error;
+  }
+  if (reserveAcceptanceSearchTargets(directory, body, targetLimit)) return { first: true, active, retry };
+  unlinkSync(active);
+  return null;
+}
+
+export function recordSearchConnectFailure(admission, error) {
+  if (admission?.retry && ["EAI_AGAIN", "ECONNREFUSED", "UND_ERR_CONNECT_TIMEOUT"].includes(error?.cause?.code))
+    writeFileSync(admission.retry, readFileSync(admission.active), { flag: "wx", mode: 0o600 });
 }
 
 // https://platform.claude.com/docs/en/build-with-claude/prompt-caching
@@ -406,6 +445,7 @@ if (import.meta.main) {
       !(method.toUpperCase() === "POST" && /^\/agent\/runs\/[^/]+\/cancel$/.test(path))
     )
       return Response.json({ message: "Unknown Exa write in this bounded test" }, { status: 403 });
+    let admission;
     if (creating) {
       const body = await exaRequestJson(input, init);
       if (authDb) {
@@ -427,14 +467,8 @@ if (import.meta.main) {
             { status: 402 },
           );
       }
-      if (
-        search.created >= searchRunLimit ||
-        !reserveAcceptanceSearchTargets(
-          "/app/test-report/authorized-exa-targets",
-          body,
-          targetLimit,
-        )
-      ) {
+      admission = admitSearchDispatch("/app/test-report/authorized-exa-targets", body, targetLimit, search.created < searchRunLimit);
+      if (!admission) {
         search.denied++;
         console.log("launch-search-receipt", JSON.stringify(search));
         return Response.json(
@@ -442,7 +476,8 @@ if (import.meta.main) {
           { status: 402 },
         );
       }
-      search.created++;
+      if (admission.first) search.created++;
+      search.attempts = (search.attempts ?? 0) + 1;
       console.log(
         "launch-search-targets",
         JSON.stringify({
@@ -451,7 +486,10 @@ if (import.meta.main) {
         }),
       );
     }
-    const result = await providerFetch(input, init);
+    const result = await providerFetch(input, init).catch((error) => {
+      recordSearchConnectFailure(admission, error);
+      throw error;
+    });
     const receipt = await result
       .clone()
       .json()

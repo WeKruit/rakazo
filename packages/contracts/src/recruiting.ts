@@ -939,9 +939,6 @@ export const RecruitingResearchToolInputSchema = z.discriminatedUnion("operation
         "Use null for a request to find people when the recruiter gave no spending cap. A model-session USD reminder or teammate's estimate is not their instruction. Otherwise supply the USD ceiling and exact words from the original recruiter input. Target and limit take effect together before paid discovery.",
       ),
     asked: z.number().int().positive().max(RECRUITING_SEARCH_TARGET_MAX),
-    sourceMessageId: RecruitingId.optional().describe(
-      "Original recruiter message ID, if supplied. The server binds the current human input, including one forwarded from Kruit.",
-    ),
   }),
   z.strictObject({ operation: z.literal("resume_search") }),
   RecruitingSearchBudgetInputSchema.extend({ operation: z.literal("set_search_budget") }).strict(),

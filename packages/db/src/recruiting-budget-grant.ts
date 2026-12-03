@@ -442,13 +442,6 @@ export async function applyRecruitingSearchInstruction(
     throw new IsolationError("This action requires the recruiter's own message for this role.");
   if (input.operation === "set_search_budget")
     return grantRecruitingSearchBudget(tx, scope, message, effectId, input);
-  if (
-    input.operation === "set_search_target" &&
-    input.sourceMessageId &&
-    input.sourceMessageId !== message.id &&
-    input.sourceMessageId !== originalRecruiterMessageId(message.clientNonce)
-  )
-    throw new IsolationError("The named message is not the recruiter's current input.");
   if (input.operation !== "set_search_target" || !input.initialBudget)
     await currentSearchSource(tx, scope, message);
   let progress = await setRoleSearchTarget(

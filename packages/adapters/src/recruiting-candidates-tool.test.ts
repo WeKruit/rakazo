@@ -442,6 +442,8 @@ describe("native saved candidate reads", () => {
         {
           candidateKey: "b",
           name: "B",
+          company: "Example",
+          shortlisted: true,
           ranking: {
             source: "exa",
             state: "current",
@@ -465,10 +467,13 @@ describe("native saved candidate reads", () => {
       context,
     );
     expect(result).toMatchObject({
+      matchingPopulation: { people: 3, shortlisted: 1, currentCompanies: [{ company: null, people: 2 }, { company: "Example", people: 1 }] },
       items: [
         { candidateKey: "a", grade: null },
         {
           candidateKey: "b",
+          currentCompany: "Example",
+          shortlisted: true,
           grade: "Promising",
           score: 70,
           gradeReason: "Confirmed duties",

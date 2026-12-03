@@ -601,6 +601,14 @@ export async function executeRecruitingCandidatesTool(
           roleId: listRoleId,
           candidateKeys: result.items.map((item) => item.candidateKey),
         });
+        const complete = !query.cursor && (page ?? 1) === 1 && !result.nextCursor && result.items.length === result.total;
+        const companyCounts = new Map<string | null, number>();
+        if (complete) {
+          for (const candidate of result.items) {
+            const company = candidate.company?.trim() || null;
+            companyCounts.set(company, (companyCounts.get(company) ?? 0) + 1);
+          }
+        }
         succeeded = true;
         return {
           ...(result.originalRoleReport ? { originalRoleReport: result.originalRoleReport } : {}),
@@ -608,6 +616,13 @@ export async function executeRecruitingCandidatesTool(
           roleId: result.roleId,
           roleRevisionId: result.roleRevisionId,
           total: result.total,
+          ...(complete ? {
+            matchingPopulation: {
+              people: result.total,
+              shortlisted: result.items.filter((item) => item.shortlisted).length,
+              currentCompanies: Array.from(companyCounts, ([company, people]) => ({ company, people })),
+            },
+          } : {}),
           nextCursor: result.nextCursor,
           ...(result.counts ? { counts: result.counts } : {}),
           items: result.items.map((item) => {
@@ -615,6 +630,8 @@ export async function executeRecruitingCandidatesTool(
             return {
               candidateKey: item.candidateKey,
               name: item.name ?? null,
+              currentCompany: item.company ?? null,
+              shortlisted: item.shortlisted,
               grade: item.ranking?.source === "exa" ? item.ranking.grade : null,
               score: item.ranking?.source === "exa" ? item.ranking.score : null,
               gradeReason: item.ranking?.source === "exa" ? item.ranking.reason : null,
