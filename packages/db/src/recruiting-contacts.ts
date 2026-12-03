@@ -105,7 +105,7 @@ type PeopleOptions = {
   /** Each role entry, for display. */
   detail: boolean;
   /** Name, title, company, location, LinkedIn and note key, for display, name order or text filters. */
-  display: boolean;
+  display: "name" | "fields" | false;
   skills: boolean;
   query?: string;
   verifiedAddresses?: Record<string, string>;
@@ -225,12 +225,16 @@ function peopleSql(actor: Actor, options: PeopleOptions) {
     }
     -- Query matches narrow identities, not observations: canonical row selection still sees
     -- every occurrence/source for each identity and the final predicate remains authoritative.
+    ${!keys && !narrow ? Prisma.sql`visible_pages AS MATERIALIZED (
+      SELECT p."effectId", p."observedAt" FROM recruiting_candidate_pages p
+      WHERE p."roleId" IN (SELECT id FROM roles)
+    ),` : Prisma.empty}
     occ AS (
       SELECT DISTINCT ON (o."roleId", o."candidateKey")
         o."roleId", o."candidateKey", o.name, o.title, o.company, o.location, o."linkedinUrl", o.email,
         min(p."observedAt") OVER (PARTITION BY o."roleId", o."candidateKey") AS first_seen
       FROM recruiting_candidate_occurrences o
-      JOIN recruiting_candidate_pages p ON p."effectId" = o."pageId"
+      JOIN ${!keys && !narrow ? Prisma.sql`visible_pages` : Prisma.sql`recruiting_candidate_pages`} p ON p."effectId" = o."pageId"
       WHERE o."roleId" IN (SELECT id FROM roles) ${only(Prisma.sql`o."candidateKey"`)}
       ORDER BY o."roleId", o."candidateKey", (o.name IS NULL), p."observedAt" DESC, o."rowIndex"
     ),
@@ -368,8 +372,9 @@ ${
           display
             ? Prisma.join(
                 ["name", "title", "company", "location", "linkedin_url", "note_key"].map(
-                  (column) =>
-                    Prisma.sql`(array_agg(${Prisma.raw(column)} ORDER BY source_rank, (name IS NULL), added_at DESC NULLS LAST, note_key))[1] AS ${Prisma.raw(column)}`,
+                  (column) => display === "name" && column !== "name"
+                    ? Prisma.sql`NULL::text AS ${Prisma.raw(column)}`
+                    : Prisma.sql`(array_agg(${Prisma.raw(column)} ORDER BY source_rank, (name IS NULL), added_at DESC NULLS LAST, note_key))[1] AS ${Prisma.raw(column)}`,
                 ),
                 ",\n        ",
               )
@@ -588,9 +593,8 @@ export async function listRecruitingContactsInTransaction(
       boundRoles,
       activity,
       detail: false,
-      display:
-        input.sort === "name" ||
-        Boolean(filters.query || filters.location || filters.company || filters.title),
+      display: filters.query || filters.location || filters.company || filters.title
+        ? "fields" : input.sort === "name" ? "name" : false,
       skills: Boolean(filters.skills),
       query: filters.query,
       verifiedAddresses: matching,
@@ -620,7 +624,7 @@ export async function listRecruitingContactsInTransaction(
           roleIds: filters.roleIds,
           activity: true,
           detail: true,
-          display: true,
+          display: "fields",
           skills: false,
         })}
         SELECT p.person_key, p.name, p.title, p.company, p.location, p.linkedin_url, p.email,
