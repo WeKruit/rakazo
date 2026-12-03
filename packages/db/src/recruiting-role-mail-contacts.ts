@@ -98,7 +98,7 @@ export function roleDirectoryMembershipSql(
       FROM (${named}) n
     ),
     directory_rows AS (
-      SELECT c."roleId", c."candidateKey", c.shortlisted, c."shortlistedAt", c.revision, c.verdict, c.consideration, c.grade, c."gradedPageId", c."contactName", c."contactEmail",
+      SELECT c."roleId", c."candidateKey", c.shortlisted, c."shortlistedAt", c.revision, c.verdict, c.consideration, c.grade, c."gradedPageId", c."contactName", c."contactEmail", c."sourcingName", c."sourcingFirstSeenAt",
         CASE WHEN count(DISTINCT n.email)=1 THEN min(n.email) END AS "outreachEmail",
         coalesce(bool_or(n.key=c."candidateKey"),false) AS "outreachOnly"
       FROM recruiting_candidates c
@@ -107,7 +107,7 @@ export function roleDirectoryMembershipSql(
         SELECT 1 FROM named_outreach old WHERE old."roleId"=c."roleId" AND old.key=c."candidateKey" AND cardinality(old.sources)>0)
       GROUP BY c."roleId", c."candidateKey"
       UNION ALL
-      SELECT n."roleId", n.key, false, NULL::timestamp, 0, NULL::jsonb, NULL::jsonb, NULL::text, NULL::text, NULL::text, NULL::text, n.email, true
+      SELECT n."roleId", n.key, false, NULL::timestamp, 0, NULL::jsonb, NULL::jsonb, NULL::text, NULL::text, NULL::text, NULL::text, NULL::text, NULL::timestamp, n.email, true
       FROM named_outreach n WHERE cardinality(n.sources)=0 ${only(Prisma.sql`n.key`)} AND NOT EXISTS (
         SELECT 1 FROM recruiting_candidates c WHERE c."roleId"=n."roleId" AND c."candidateKey"=n.key)
     ), named_decision_owners AS (
@@ -120,7 +120,7 @@ export function roleDirectoryMembershipSql(
         CASE WHEN old."candidateKey" IS NULL THEN c."shortlistedAt" ELSE old."shortlistedAt" END AS "shortlistedAt",
         coalesce(old.revision,c.revision) AS revision, c.verdict,
         coalesce(old.consideration,c.consideration) AS consideration, c.grade, c."gradedPageId",
-        c."contactName", c."contactEmail", c."outreachEmail", c."outreachOnly", coalesce(old."candidateKey",c."candidateKey") AS "decisionKey"
+        c."contactName", c."contactEmail", c."sourcingName", c."sourcingFirstSeenAt", c."outreachEmail", c."outreachOnly", coalesce(old."candidateKey",c."candidateKey") AS "decisionKey"
       FROM directory_rows c LEFT JOIN named_decision_owners n ON c.revision=0 AND n."roleId"=c."roleId" AND n.person=c."candidateKey"
       LEFT JOIN recruiting_candidates old ON old."roleId"=n."roleId" AND old."candidateKey"=n.owner
     )`;

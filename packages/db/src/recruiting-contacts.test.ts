@@ -130,10 +130,10 @@ it("reads only the filtered roles' people instead of the whole account", async (
   );
   const page = query.mock.calls[1]![0] as { sql: string; values: unknown[] };
   expect(page.sql).toMatch(/matching_keys AS MATERIALIZED/);
-  // Every source of people is narrowed to those keys before it is merged and sorted.
-  expect(
-    page.sql.match(/IN \(SELECT person_key FROM matching_keys\)/g)?.length,
-  ).toBeGreaterThanOrEqual(3);
+  expect(page.sql).toContain('c."candidateKey" IN (SELECT person_key FROM matching_keys)');
+  expect(page.sql).toMatch(/matched_crm AS MATERIALIZED[\s\S]+IN \(SELECT person_key FROM matching_keys\)/);
+  expect(page.sql).toContain('COALESCE(c."sourcingName", c."contactName")');
+  expect(page.sql).not.toContain('FROM recruiting_candidate_occurrences o');
   expect(page.values).toEqual(expect.arrayContaining(["role-a", "crm:role-b"]));
 });
 

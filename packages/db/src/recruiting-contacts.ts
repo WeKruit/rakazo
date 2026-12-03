@@ -121,6 +121,7 @@ function peopleSql(actor: Actor, options: PeopleOptions) {
   const user = actor.userId;
   const space = actor.spaceId;
   const { keys, activity, detail, display, skills, query } = options;
+  const readOccurrence = detail || display === "fields" || skills;
   const mappedRoleJoin = options.boundRoles.length
     ? Prisma.sql`LEFT JOIN jsonb_to_recordset(${JSON.stringify(options.boundRoles)}::jsonb) br("storedRoleId" text, "roleId" text) ON br."storedRoleId" = cr.id
         LEFT JOIN roles ar ON ar.id = COALESCE(a."roleId", br."roleId")`
@@ -225,15 +226,15 @@ function peopleSql(actor: Actor, options: PeopleOptions) {
     }
     -- Query matches narrow identities, not observations: canonical row selection still sees
     -- every occurrence/source for each identity and the final predicate remains authoritative.
-    occ AS (
+    ${readOccurrence ? Prisma.sql`occ AS (
       SELECT DISTINCT ON (o."roleId", o."candidateKey")
         o."roleId", o."candidateKey", o.name, o.title, o.company, o.location, o."linkedinUrl", o.email,
         min(p."observedAt") OVER (PARTITION BY o."roleId", o."candidateKey") AS first_seen
       FROM recruiting_candidate_occurrences o
       JOIN recruiting_candidate_pages p ON p."effectId" = o."pageId"
       WHERE o."roleId" IN (SELECT id FROM roles) ${only(Prisma.sql`o."candidateKey"`)}
-      ORDER BY o."roleId", o."candidateKey", (o.name IS NULL), p."observedAt" DESC, o."rowIndex"
-    ),
+      ORDER BY o."roleId", o."candidateKey", (o.name IS NULL), p."observedAt" DESC, o."rowIndex", o."pageId" COLLATE "C"
+    ),` : Prisma.empty}
     ${
       activity
         ? Prisma.sql`${productMailSql(actor, options.roleIds, keys, true)}
@@ -247,8 +248,10 @@ function peopleSql(actor: Actor, options: PeopleOptions) {
     product AS (
       SELECT
         c."candidateKey" AS person_key,
-        COALESCE(occ.name, c."contactName") AS name, occ.title, occ.company, occ.location, occ."linkedinUrl" AS linkedin_url,
-        COALESCE(NULLIF(btrim(occ.email), ''), c."contactEmail", c."outreachEmail") AS email,
+        ${readOccurrence ? Prisma.sql`COALESCE(occ.name, c."contactName") AS name, occ.title, occ.company, occ.location, occ."linkedinUrl" AS linkedin_url,
+        COALESCE(NULLIF(btrim(occ.email), ''), c."contactEmail", c."outreachEmail") AS email`
+          : Prisma.sql`COALESCE(c."sourcingName", c."contactName") AS name,
+          NULL::text AS title, NULL::text AS company, NULL::text AS location, NULL::text AS linkedin_url, NULL::text AS email`},
         CASE
           WHEN c.shortlisted THEN 'shortlisted'
           WHEN c.consideration->>'operation' = 'pass' THEN 'passed'
@@ -261,13 +264,13 @@ function peopleSql(actor: Actor, options: PeopleOptions) {
         r.thread_id, c.revision,
         'sourced:' || c."candidateKey" AS note_key,
         c.shortlisted,
-        occ.first_seen AS added_at,
+        ${readOccurrence ? Prisma.sql`occ.first_seen` : Prisma.sql`c."sourcingFirstSeenAt"`} AS added_at,
         ${activity ? Prisma.sql`pm.contacted AS last_contacted, pm.replied AS last_replied,` : Prisma.sql`NULL::timestamp AS last_contacted, NULL::timestamp AS last_replied,`}
         NULL::text AS skills
       FROM directory_people c
       JOIN roles r ON r.id = c."roleId"
       ${activity ? Prisma.sql`LEFT JOIN product_mail pm ON pm.role = c."roleId" AND pm.person = c."candidateKey"` : Prisma.empty}
-      LEFT JOIN occ ON occ."roleId" = c."roleId" AND occ."candidateKey" = c."candidateKey"
+      ${readOccurrence ? Prisma.sql`LEFT JOIN occ ON occ."roleId" = c."roleId" AND occ."candidateKey" = c."candidateKey"` : Prisma.empty}
       WHERE true ${only(Prisma.sql`c."candidateKey"`)}
     ),
     crm_links AS (
