@@ -207,7 +207,7 @@ export async function runPostInterviewBranches({
         input: {
           operation: "import_csv",
           roleId: entry.role.id,
-          expectedRoleRevision: 1,
+          expectedRoleRevision: entry.role.revision,
           artifactId: source.id,
           mapping: { name: "name", email: "email", linkedinUrl: "linkedin" },
         },
@@ -216,6 +216,8 @@ export async function runPostInterviewBranches({
       [source.id],
     );
     await reply(entry, imported);
+    assert.ok((await members(entry)).some(row => row.candidateKey === key),
+      `The selected person must be saved under ${entry.role.title} before its interview`);
     existing.push(
       provider.calendar.seedEvent(ownerEmail, {
         summary: entry.role.title + " first interview with " + person.name,
@@ -343,6 +345,7 @@ export async function runPostInterviewBranches({
         timeZone: "UTC",
       },
       interviewer: { name: "Alex", email: host, timeZone: "UTC" },
+      interviewerIsOrganizer: false,
       start: start.toISOString(),
       lengthInMinutes: 30,
     },

@@ -1564,8 +1564,33 @@ describeJourneys("required product journeys", () => {
     const snap = await rpc<Snap>(app, cookie, "threads/get", { botId: bot.id });
     expect(JSON.stringify(snap)).not.toContain(secret);
     const inspect = await fetch(`http://127.0.0.1:${connector.port}/records`);
-    const records = (await inspect.json()) as unknown[];
-    expect(records.length).toBeGreaterThan(0);
+    const records = (await inspect.json()) as Array<{
+      id: string;
+      collection: string;
+      title: string;
+      body: string;
+    }>;
+    const [newRecord] = records.slice(before);
+    expect(records).toHaveLength(before + 1);
+    expect(newRecord).toMatchObject({
+      collection: "notes",
+      title: "Rakazo result",
+      body: crmAsk,
+    });
+    const actions = await prisma.externalEffect.findMany({
+      where: { run: { botId: bot.id }, status: "completed" },
+      select: { result: true },
+    });
+    const writes = actions.flatMap(({ result }) => {
+      const payload = result as { id?: string; written?: boolean } | null;
+      return payload?.written && payload.id ? [payload.id] : [];
+    });
+    expect(writes).toEqual([newRecord!.id]);
+    const stored = await fetch(
+      `http://127.0.0.1:${connector.port}/records/${writes[0]}`,
+    );
+    expect(stored.status).toBe(200);
+    expect(await stored.json()).toEqual(newRecord);
   });
 
   it("8: retrying a completed effect does not duplicate the destination write", async () => {
