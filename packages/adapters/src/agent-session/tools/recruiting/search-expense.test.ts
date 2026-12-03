@@ -36,7 +36,7 @@ describe("search expenses in the native tool's visible content", () => {
     "keeps ledger details private for request %s and preserves the native provider result",
     async (requestId) => {
       const output = await view(requestId);
-      const text = output.content.map((item) => item.text).join("\n");
+      const text = output.content.flatMap((item) => item.type === "text" ? [item.text] : []).join("\n");
       expect(text).toContain(raw.content[0]!.text);
       expect(text).not.toMatch(/reservedUsd|settledUsd|approvedTotalUsd|funds held|unconfirmed/i);
       expect(text).not.toContain("0.025");
