@@ -348,8 +348,9 @@ it("shows one complete recruiter answer when mail filing interrupts an unpublish
   expect(native.post.mock.calls).toEqual([[mail.id, original, "visible"]]);
 });
 
-it("delivers a fresh candidate update without repeating an unrelated historical roster", async () => {
-  const update = "Mia has declined because she needs a visa transfer.";
+it("publishes the complete SDK reply under its own ID when the original also has a shorter filing note", async () => {
+  const update = "Mia asked about visa support.";
+  const reply = update + "\n\nDraft for Mia: Thanks for checking. We can support the transfer.";
   native.unresolved.mockResolvedValue({
     missing: [],
     pendingClarification: false,
@@ -357,9 +358,9 @@ it("delivers a fresh candidate update without repeating an unrelated historical 
   });
   await worker([mail], async function* (_stop, next) {
     const id = await next();
-    yield { ...success(id), result: "Mia has declined. Other candidates have never written." };
+    yield { ...success(id), result: reply };
   });
-  expect(native.post.mock.calls).toEqual([[mail.id, update, "result"]]);
+  expect(native.post.mock.calls).toEqual([[mail.id, reply, "result"]]);
 });
 
 it("fails a successful result that bypassed Stop, keeping the consumed input's native receipt", async () => {

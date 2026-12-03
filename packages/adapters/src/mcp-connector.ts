@@ -357,14 +357,14 @@ function instantlyErrorCode(text: string) {
   }
 }
 
-/** Nothing was ever sent from this scope (the account, or the conversation's role). */
+/** No campaign is assigned to this scope in the outreach service. */
 export class NoOutreachCampaignError extends IsolationError {
   constructor(readonly scope: "account" | "role" = "account") {
     super(`This ${scope} has no outreach campaign yet`);
   }
 }
 export const noEmailHistoryYet = (scope: "account" | "role" = "account") =>
-  `No emails yet: this ${scope} has not emailed anyone, so there is no history with this person.`;
+  `No outreach campaign exists for this ${scope}. This lookup covers only campaign mail. Check the connected Gmail thread or recruiting_candidates mail_history for the role before reporting correspondence.`;
 export const NO_EMAIL_HISTORY_YET = noEmailHistoryYet();
 const nativeInstantlyReads = [
   {
@@ -379,7 +379,7 @@ const nativeInstantlyReads = [
     toolName: CONTACT_EMAILS,
     inputSchema: z.toJSONSchema(ContactEmailsInput, { io: "input" }),
     description:
-      "Looks up one bounded page of emails sent to or received from an exact contact email, optionally within one of your connected sending mailboxes (eaccount), whichever side sent the mail. Uses the official lead filter and verifies each returned contact address. Returns the raw REST page, exact query, provider email IDs and honest page/body coverage; continue with the returned cursor and the same email/account. An exhausted page is not a full-thread receipt; use get_email and get_thread_history for the selected provider email before replying. No computer or credentials are needed in arguments. Does not send email.",
+      "Reads campaign mail only. For Gmail or mixed correspondence, use recruiting_candidates mail_history in the role. Looks up one bounded page of emails sent to or received from an exact contact email, optionally within one of your connected sending mailboxes (eaccount), whichever side sent the mail. Uses the official lead filter and verifies each returned contact address. Returns the raw REST page, exact query, provider email IDs and honest page/body coverage; continue with the returned cursor and the same email/account. An exhausted page is not a full-thread receipt; use get_email and get_thread_history for the selected provider email before replying. No computer or credentials are needed in arguments. Does not send email.",
   },
   {
     name: "list_mailbox_emails",
@@ -3008,7 +3008,10 @@ export class McpConnector implements ConnectorProvider {
             structuredContent: {
               source: "local_native_instantly_rest",
               page: { items: [] },
-              coverage: { returnedCount: 0, pageExhausted: true },
+              coverage: { returnedCount: 0, pageExhausted: true, mailbox: "outreach_campaigns", gmail: "unchecked" },
+              ...(contactInput && error.scope === "role" ? {
+                nextRead: { tool: "recruiting_candidates", arguments: { operation: "mail_history", email: contactInput.email } },
+              } : {}),
               note: noEmailHistoryYet(error.scope),
             },
           },

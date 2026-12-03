@@ -542,7 +542,10 @@ describe("local native Instantly thread history", () => {
       await f.connector.discoverTools(f.context as never);
       const result = await f.collect({ email: "alex@example.test" }, contactRoute);
       expect(result).toMatchObject([
-        { type: "result", data: { structuredContent: { note: noEmailHistoryYet("role") } } },
+        { type: "result", data: { structuredContent: {
+          note: noEmailHistoryYet("role"), coverage: { gmail: "unchecked" },
+          nextRead: { tool: "recruiting_candidates", arguments: { operation: "mail_history", email: "alex@example.test" } },
+        } } },
       ]);
     } finally {
       await f.connector.close();

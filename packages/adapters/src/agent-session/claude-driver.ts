@@ -545,7 +545,7 @@ async function runClaudeQuery(
       roleAgent ? (run?.mailInputId ?? roleMailInputId(run?.input)) : undefined;
     const checkMailDisposition = async (
       inputId: string,
-    ): Promise<{ error?: Error; pendingClarification?: boolean; candidateUpdate?: string }> => {
+    ): Promise<{ error?: Error; pendingClarification?: boolean }> => {
       try {
         const progress = await roleMailDispositionProgress(db, key, inputId);
         if (progress.missing.length)
@@ -556,7 +556,6 @@ async function runClaudeQuery(
           };
         return {
           pendingClarification: progress.pendingClarification,
-          candidateUpdate: progress.candidateUpdate,
         };
       } catch {
         return {
@@ -620,7 +619,7 @@ async function runClaudeQuery(
         if (error)
           reasons.push(
             error.message +
-              " Review each original and use resolve_mail_materials to record its disposition. For a clarification, use the exact question on the role's ask_user card or candidate reply approval. Reuse an existing question when it already covers this original. The recruiter has not seen the answer you just composed. For this incoming email, record the change for its sender in recruiterUpdate. A current human question still needs its own full answer, including originals or drafts they just asked to review. A previously answered group question has finished.",
+              " Review each original and use resolve_mail_materials to record its disposition. For a clarification, use the exact question on the role's ask_user card or candidate reply approval. Reuse an existing question when it already covers this original. The recruiter has not seen the answer you just composed. For this incoming email, record the change for its sender in recruiterUpdate. In your final response include the actual wording of any draft or original the recruiter just asked to review. Earlier assistant working text is private until its final response or a review card is posted. A previously answered group question has finished.",
           );
       }
       if (owed && owed.runId === run?.id && !currentReturnReceipt(owed)) {
@@ -1954,13 +1953,7 @@ async function runClaudeQuery(
                 : null;
             if (receipt)
               await projection.postText(id, receipt.text, answerId, receipt.cardMessageId);
-            else {
-              const update =
-                !answeredSteer && run.input?.id === mailInputId && run.input?.kind === "followUp"
-                  ? mailProgress?.candidateUpdate
-                  : undefined;
-              await projection.postText(id, update ?? m.result, answerId);
-            }
+            else await projection.postText(id, m.result, answerId);
           } else if (!mailInputId) {
             for (const frame of withheld) await projection.postText(id, frame.text, frame.uuid);
           }
