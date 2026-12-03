@@ -1111,7 +1111,7 @@ async function runClaudeQuery(
     const skillNames = await writeClaudeSkills(skillsDir, config.skills);
     const loadedSkills = JSON.stringify(config.skills);
     const personalSkills = config.skills.flatMap((skill, index) =>
-      skill.source === "user" ? [{ skill: skillNames[index], revision: skill.revision }] : [],
+      skill.source === "user" ? [{ name: skill.name, skill: skillNames[index], revision: skill.revision }] : [],
     );
     const add = async (i: Input, skip: ReadonlySet<string>) => {
       if (i.id === resumeInput?.id || submitted.has(i.id)) return;
