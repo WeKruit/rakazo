@@ -1526,7 +1526,7 @@ try {
     releaseModelAccount("enroll", email, account.userId);
     const user = client();
     await user.auth(email, password);
-    await restrictReleaseIntegrations(user.rpc);
+    await restrictReleaseIntegrations(user.rpc, account, email);
     await asAccount.run(user.rpc, () => memoryCase(failures));
   });
 

@@ -814,7 +814,7 @@ async function play(journey, label, owner, mailbox, out) {
     const account = await owner.rpc("deployment/createAccount", { email, name: ACCOUNT_NAME, password });
     if (RELEASE_CANARY) releaseModelAccount("enroll", email, account.userId);
     await user.auth(email, password);
-    if (RELEASE_CANARY) await restrictReleaseIntegrations(user.rpc);
+    if (RELEASE_CANARY) await restrictReleaseIntegrations(user.rpc, account, email);
     credentials = [email, password];
   }
   const { rpc } = user;

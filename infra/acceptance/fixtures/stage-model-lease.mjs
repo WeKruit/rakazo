@@ -7,7 +7,7 @@ import { createRequire } from "node:module";
 import { setTimeout as delay } from "node:timers/promises";
 import { startTestModelBudget } from "./claude-budget-proxy.mjs";
 
-const [, , action, lease, argument, email] = process.argv;
+const [, , action, lease, argument, email, spaceId] = process.argv;
 assert.equal(process.env.MODAL_ENVIRONMENT, "test");
 assert.match(lease ?? "", /^[a-f0-9]{32}$/);
 const root = join(process.env.DATA_DIR ?? "/data", "stage-model-acceptance");
@@ -44,24 +44,41 @@ if (action === "start") {
   // Stop admission first. A pending request retains its full reservation in the final receipt.
   gateway.close();
   await atomic(join(dir, "final.json"), { ...gateway.ledger, cap, closedAt: Date.now() });
-} else if (action === "enroll") {
+} else if (action === "enroll" || action === "restrict") {
   const route = await read(routeFile);
   assert.ok(Date.now() - route.started < 45 * 60_000);
   assert.match(email ?? "", /^kruit-sim-(?:memory|template-then-send)-\d+-[a-z0-9]+@example\.com$/);
   const { Pool } = createRequire(new URL("../../../packages/db/package.json", import.meta.url))("pg");
   const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 1 });
-  try {
-    const user = await pool.query('SELECT id FROM "user" WHERE id=$1 AND email=$2 AND "createdAt">=$3',
-      [argument, email, new Date(route.started)]);
-    assert.equal(user.rowCount, 1, "Only a newly created account in this release can be enrolled");
-  } finally { await pool.end(); }
   const id = createHash("sha256").update(argument).digest("hex");
   const target = join(actors, id);
-  // Exclusive registration. An existing actor cannot enroll in another release lease.
-  // Write completely before publishing it to the SDK.
-  await mkdir(target + ".claim", { mode: 0o700 });
-  await atomic(target, route);
-  console.log("MODEL_ACCOUNT_ENROLLED");
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const user = await client.query('SELECT id FROM "user" WHERE id=$1 AND email=$2 AND "createdAt">=$3 FOR SHARE',
+      [argument, email, new Date(route.started)]);
+    assert.equal(user.rowCount, 1, "Only a newly created account in this release can be enrolled");
+    if (action === "enroll") {
+      await mkdir(target + ".claim", { mode: 0o700 });
+      await atomic(target, route);
+    } else {
+      assert.deepEqual(await read(target), route, "Account is outside this lease");
+      const membership = await client.query(
+        `SELECT s.id FROM spaces s JOIN space_members m ON m."spaceId"=s.id AND m."userId"=$1
+           WHERE s.id=$2 AND s."createdByUserId"=$1 AND s."isDefault" AND s."deletingAt" IS NULL
+             AND m.role='owner' AND NOT EXISTS (SELECT 1 FROM space_members o WHERE o."spaceId"=s.id AND o."userId"<>$1)
+             AND NOT EXISTS (SELECT 1 FROM space_members o WHERE o."userId"=$1 AND o."spaceId"<>s.id)
+           FOR SHARE OF s,m`, [argument, spaceId]);
+      assert.equal(membership.rowCount, 1, "Requires this new account’s own single private space");
+      await client.query('UPDATE mcp_servers SET enabled=false,revision=revision+1,"updatedAt"=now() WHERE "userId"=$1 AND "spaceId"=$2 AND enabled',
+        [argument, spaceId]);
+    }
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally { client.release(); await pool.end(); }
+  console.log(action === "enroll" ? "MODEL_ACCOUNT_ENROLLED" : "MODEL_ACCOUNT_RESTRICTED");
 } else if (action === "stop") {
   await writeFile(join(dir, "stop"), "", { mode: 0o600 });
   console.log("MODEL_GATEWAY_CLOSING");

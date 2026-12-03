@@ -8,24 +8,26 @@ test("official synthetic accounts disable and recheck each enabled integration t
   try {
     const services = [{ id: "search", slug: "search", enabled: true }, { id: "mail", slug: "mail", enabled: true }];
     let calls = 0;
-    let apply = true;
-    const rpc = async (route, input) => {
+    const account = { userId: "test-user" };
+    const rpc = async (route) => {
       calls++;
       if (route === "mcp/servers/list") return services;
-      if (route === "mcp/servers/update") {
-        assert.equal(input.config.enabled, false);
-        if (apply) services.find((s) => s.id === input.id).enabled = false;
-      } else assert.equal(route, "onboarding/ensureRecruiting");
+      if (route === "me") return { ...account, spaceId: "test-space" };
+      assert.equal(route, "onboarding/ensureRecruiting");
     };
     delete process.env[key];
-    await restrictReleaseIntegrations(rpc);
+    await restrictReleaseIntegrations(rpc, account, "test");
     assert.equal(calls, 0);
     process.env[key] = "private-test-enroller";
-    await restrictReleaseIntegrations(rpc);
+    const operator = (action, email, userId, spaceId) => {
+      assert.deepEqual([action, email, userId, spaceId], ["restrict", "test", "test-user", "test-space"]);
+      for (const service of services) service.enabled = false;
+    };
+    await restrictReleaseIntegrations(rpc, account, "test", operator);
     assert.deepEqual(services.map((s) => s.enabled), [false, false]);
-    apply = false;
     services[0].enabled = true;
-    await assert.rejects(restrictReleaseIntegrations(rpc), /still has an external integration/);
+    await assert.rejects(restrictReleaseIntegrations(rpc, account, "test", () => {}), /still has an external integration/);
+    await assert.rejects(restrictReleaseIntegrations(rpc, {userId: "mismatch"}, "test", operator), /identity/);
   } finally {
     if (previous === undefined) delete process.env[key]; else process.env[key] = previous;
   }
