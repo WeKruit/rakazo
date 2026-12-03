@@ -139,7 +139,6 @@ export async function readRoleMailWork(
         JOIN external_effects e ON e."runId"=op.id AND e."spaceId"=op."spaceId" AND ${nativeCampaignDeliverySql}
         CROSS JOIN LATERAL ${nativeSentMailTimesSql} sent
         WHERE r.id=${roleId} AND r."userId"=${actor.userId} AND r."spaceId"=${actor.spaceId} AND r."sourceThreadId"=${threadId}
-          AND e.result#>'{structuredContent,result,emailed}' ? sent.key AND pg_input_is_valid(sent.value,'timestamp with time zone')
         GROUP BY c."campaignId",lower(sent.key)
       `)
     : [];

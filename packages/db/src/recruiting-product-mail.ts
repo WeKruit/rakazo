@@ -2,25 +2,20 @@ import type { Actor } from "@rakazo/contracts";
 import { GMAIL_MCP_ENDPOINT } from "@rakazo/core";
 import { Prisma } from "./client.js";
 
-/** Narrow completed deliveries by the indexed space/kind/status before joining role runs. */
+/** The original effect owns its compact, rebuilt recipient evidence and its access policy. */
 export function nativeCampaignReceiptsSql(spaces: Prisma.Sql) {
-  return Prisma.sql`SELECT e."runId",e."spaceId",e.kind,e.status,e.request,e.result FROM external_effects e
+  return Prisma.sql`SELECT e."runId",e."spaceId",e."campaignContactReceipt" FROM external_effects e
       WHERE e."spaceId" IN (${spaces}) AND e.status='completed'
         AND e.kind IN ('instantly__instantly__activate_campaign','instantly__instantly__get_campaign')
-        AND e.result#>>'{structuredContent,source}'='local_native_instantly_rest'`;
+        AND e."campaignContactReceipt" IS NOT NULL`;
 }
 
-/** A native activation names campaignId; subsequent campaign reads use the supplier's id. */
-export const nativeCampaignDeliverySql = Prisma.sql`e.status='completed'
-  AND e.kind IN ('instantly__instantly__activate_campaign', 'instantly__instantly__get_campaign')
-  AND e.result#>>'{structuredContent,source}'='local_native_instantly_rest'
-  AND CASE e.kind WHEN 'instantly__instantly__activate_campaign' THEN e.result#>>'{structuredContent,result,campaignId}'
-    WHEN 'instantly__instantly__get_campaign' THEN COALESCE(e.result#>>'{structuredContent,result,id}',e.result#>>'{structuredContent,result,campaignId}') END=c."campaignId"
-  AND (e.kind<>'instantly__instantly__get_campaign' OR
-    COALESCE(e.request#>>'{2,route,resourceId}',e.request#>>'{3,resourceId}')=c."mcpServerId")`;
+export const nativeCampaignDeliverySql = Prisma.sql`e."campaignContactReceipt" IS NOT NULL
+  AND e."campaignContactReceipt"->>'campaign'=c."campaignId"
+  AND (e."campaignContactReceipt"->>'connection' IS NULL
+       OR e."campaignContactReceipt"->>'connection'=c."mcpServerId")`;
 
-export const nativeSentMailTimesSql = Prisma.sql`jsonb_each_text(CASE WHEN jsonb_typeof(e.result#>'{structuredContent,result,emailedAt}') = 'object'
-  THEN e.result#>'{structuredContent,result,emailedAt}' ELSE '{}'::jsonb END)`;
+export const nativeSentMailTimesSql = Prisma.sql`jsonb_each_text(e."campaignContactReceipt"->'delivered')`;
 
 /**
  * Adds product_mail_events(role, person, direction, at) to a query with the actor's roles
@@ -88,12 +83,11 @@ export function productMailSql(
       WHERE m.user_id = ${actor.userId} AND m.space_id = ${actor.spaceId} AND m.message_at IS NOT NULL
       UNION ALL
       SELECT c."roleId", lower(btrim(sent.key)), 'sent',
-        CASE WHEN pg_input_is_valid(sent.value, 'timestamp with time zone') THEN sent.value::timestamptz AT TIME ZONE 'UTC' END
+        sent.value::timestamptz AT TIME ZONE 'UTC'
       FROM role_campaigns c JOIN mail_roles r ON r.id = c."roleId"
       JOIN runs op ON op."threadId" = r.thread_id AND op."userId" = ${actor.userId} AND op."spaceId" = ${actor.spaceId}
       JOIN campaign_delivery_receipts e ON e."runId" = op.id AND ${nativeCampaignDeliverySql}
       CROSS JOIN LATERAL ${nativeSentMailTimesSql} sent
-      WHERE e.result#>'{structuredContent,result,emailed}' ? sent.key
       UNION ALL
       SELECT r.id, lower(btrim(g.payload->>'to')), 'sent',
         CASE WHEN pg_input_is_valid(g.payload->>'sentAt', 'timestamp with time zone')

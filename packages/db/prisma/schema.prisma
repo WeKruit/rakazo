@@ -932,6 +932,8 @@ model ExternalEffect {
   result         Json?
   /// Server-owned origin of this native agent_run route at its exact registration revision.
   recruitingExaSource Boolean @default(false)
+  /// Named recipients and dated delivery evidence projected from this campaign receipt.
+  campaignContactReceipt Json?
   /// Authorized Exa spend on this native create, held until a definitive refusal or final cost.
   recruitingReservedUsd Float?
   reviewDecision String?

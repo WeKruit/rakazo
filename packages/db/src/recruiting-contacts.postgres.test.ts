@@ -703,6 +703,18 @@ describePostgres("all-roles contacts (PostgreSQL)", () => {
         limit: 1,
         cursor,
       });
+    const effectKey = `${first}-effect-0`;
+    const receipt = async () => {
+      const [row] = await prisma.$queryRaw<{ projected: unknown }[]>`
+        SELECT "campaignContactReceipt" AS projected FROM external_effects WHERE "idempotencyKey"=${effectKey}`;
+      return row.projected;
+    };
+    expect(await receipt()).toEqual({ campaign: campaignId, delivered: { "a@example.test": at } });
+    await prisma.externalEffect.update({ where: { idempotencyKey: effectKey }, data: { status: "uncertain" } });
+    expect(await receipt()).toBeNull();
+    expect((await contacts(first, true)).total).toBe(1);
+    await prisma.externalEffect.update({ where: { idempotencyKey: effectKey }, data: { status: "completed" } });
+    expect(await receipt()).toEqual({ campaign: campaignId, delivered: { "a@example.test": at } });
     const one = await contacts(first, true);
     const activity = await readRecruitingActivity(prisma, actor, {
       roleId: first,
