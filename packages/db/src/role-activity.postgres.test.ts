@@ -1123,7 +1123,11 @@ describePostgres("readRoleActivity (PostgreSQL)", () => {
     await prisma.recruitingCandidate.create({
       data: { roleId: role.roleId, candidateKey: "direct", contactEmail: "direct@example.test" },
     });
-    const read = async (threadId: string) => (await readRoleActivity(prisma, actor, { threadId }))[0];
+    const read = async (threadId: string) => {
+      const [activity] = await readRoleActivity(prisma, actor, { threadId });
+      if (!activity) throw new Error("Expected the scoped role activity");
+      return activity;
+    };
     expect(await read(role.threadId)).toMatchObject({
       hasSavedCandidates: true, progress: { target: null, shortlistedCount: 0 }, search: null,
     });

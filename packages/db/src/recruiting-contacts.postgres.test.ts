@@ -708,6 +708,7 @@ describePostgres("all-roles contacts (PostgreSQL)", () => {
     const receipt = async () => {
       const [row] = await prisma.$queryRaw<{ projected: unknown }[]>`
         SELECT "campaignContactReceipt" AS projected FROM external_effects WHERE "idempotencyKey"=${effectKey}`;
+      if (!row) throw new Error("Expected the original delivery receipt");
       return row.projected;
     };
     expect(await receipt()).toEqual({ campaign: campaignId, delivered: { "a@example.test": at } });
