@@ -877,6 +877,36 @@ describe.skipIf(skip)("connector sends (Postgres)", () => {
     },
   );
 
+  it("advances two independent recipient approvals after a decision and sends only the approved email", async () => {
+    const { set, services, execute } = harness(gmailSent, gmail, new Map([["gmail-server", GMAIL_MCP_ENDPOINT]]));
+    const current = await run();
+    const recipients = ["first", "second"].map(label => label + "-" + randomUUID() + "@example.test");
+    const calls = recipients.map(() => invocation(current.id));
+    const prepare = (i: number) => set.tools[0]!.execute("call-" + i, { emails: [email(recipients[i]!)] },
+      () => undefined, scope, calls[i]!, context);
+    await prepare(0);
+    await prepare(1);
+    await prepare(1);
+    const cards = () => p.message.findMany({ where: { runId: current.id, role: "bot" }, orderBy: { seq: "asc" } });
+    const before = await cards();
+    expect(before).toHaveLength(1);
+    const press = (messageId: string, answer: string) => answerRunInput(p, {
+      spaceId: scope.spaceId, threadId: scope.threadId, runId: current.id, answeredByUserId: scope.userId, messageId, answer,
+    });
+    await press(before[0]!.id, "deny");
+    const after = await cards();
+    expect(after).toHaveLength(2);
+    expect(JSON.stringify(after[1]!.blocks)).toContain(recipients[1]!);
+    expect(JSON.stringify(after[1]!.blocks)).not.toContain(recipients[0]!);
+    await press(after[1]!.id, "allow");
+    const second = await p.externalEffect.findUniqueOrThrow({ where: { idempotencyKey: effectKey(calls[1]!.invocationId) } });
+    expect(second.result).toMatchObject({ gmailSend: true });
+    expect(second.status).toBe("approved");
+    execute.mockClear();
+    await dispatchApproved(set, { id: second.id, kind: second.kind, request: second.request as never }, call(services, current.id));
+    expect(execute.mock.calls.map(([sent]) => sent.args.to)).toEqual([[recipients[1]]]);
+  });
+
   it("a Gmail list shows one card for every person, then sends once to each", async () => {
     const { set, execute, services } = harness(
       gmailSent,

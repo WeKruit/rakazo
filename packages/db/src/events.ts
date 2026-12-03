@@ -1201,6 +1201,24 @@ export async function commitAnswerRunInput(
     };
   }
   if (approvalAsk) {
+    // The thread row lock covers both creating individual cards and advancing this queue.
+    const [next] = await tx.$queryRaw<Array<{ id: string; queued: { blocks: unknown; evidence: Prisma.InputJsonValue | null } }>>`
+      SELECT id, result->'queuedApproval' AS queued FROM external_effects
+      WHERE "runId"=${input.runId} AND "spaceId"=${input.spaceId} AND status='intended'
+        AND result ? 'queuedApproval' ORDER BY "createdAt", id LIMIT 1 FOR UPDATE`;
+    if (next?.queued) {
+      const nextBlocks = MessageBlockSchema.array().parse(next.queued.blocks);
+      if (!nextBlocks.some(b => b.kind === "ask" && b.approvalEffectId === next.id && b.status === "pending"))
+        throw new Error("Queued approval does not match its original request.");
+      await tx.$executeRaw`UPDATE external_effects SET result=result->'queuedApproval'->'evidence' WHERE id=${next.id}`;
+      const published = await createThreadMessageInTransaction(tx, {
+        threadId: input.threadId, role: "bot", botId: run.botId, runId: input.runId, blocks: nextBlocks,
+      });
+      await appendEventInTransaction(tx, {
+        spaceId: input.spaceId, threadId: input.threadId, botId: run.botId, runId: input.runId,
+        type: "thread.message.created", payload: { messageId: published.id, role: "bot", blocks: nextBlocks },
+      });
+    }
     const proof = await appendEventInTransaction(tx, {
       spaceId: input.spaceId,
       threadId: input.threadId,
