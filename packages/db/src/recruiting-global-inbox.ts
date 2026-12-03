@@ -758,14 +758,14 @@ export async function readGlobalRecruitingInboxSummary(
   actor: Actor,
   authorize?: () => Promise<void>,
 ) {
-  return prisma.$transaction(async (tx) => {
+  await authorize?.();
+  const summary = await prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SET TRANSACTION READ ONLY`;
-    await authorize?.();
     const baseline = await tx.recruitingInboxInitialization.findUnique({
       where: { userId_spaceId: owned(actor) },
     });
-    const summary = await inboxSummary(tx, actor, baseline?.initializedAt ?? new Date());
-    await authorize?.();
-    return summary;
+    return inboxSummary(tx, actor, baseline?.initializedAt ?? new Date());
   });
+  await authorize?.();
+  return summary;
 }

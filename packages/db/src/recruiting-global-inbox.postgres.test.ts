@@ -126,6 +126,21 @@ suite("stored global Inbox projection", () => {
     input: Partial<Parameters<typeof readGlobalRecruitingInbox>[2]> = {},
     a: Actor = actor,
   ) => readGlobalRecruitingInbox(prisma, a, { limit: 50, ...input });
+  it("releases the summary connection before rechecking the recruiter's session", async () => {
+    const only = createDb(url!, { poolMax: 1 });
+    const checks: boolean[] = [];
+    try {
+      await readGlobalRecruitingInboxSummary(only.prisma, actor, async () => {
+        const result = await only.pool.query("SELECT true AS authorized");
+        checks.push(result.rows[0].authorized);
+      });
+      expect(checks).toEqual([true, true]);
+    } finally {
+      await only.prisma.$disconnect();
+      await only.pool.end();
+    }
+  });
+
   it("shows the full sent and received mail of the active role only to the owning reader", async () => {
     const source = "role-mail-source";
     const original = message("first-contact", {
