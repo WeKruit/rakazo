@@ -1,5 +1,5 @@
 import { type AgentSkill, PersonalSkillsToolInput } from "@rakazo/contracts";
-import { recruitingBotKey, withoutRecruitingSkillCopies } from "@rakazo/core";
+import { buildSkillMd, recruitingBotKey, withoutRecruitingSkillCopies } from "@rakazo/core";
 import {
   humanMessageInclude,
   isNativeHumanMessage,
@@ -60,6 +60,7 @@ export function personalSkillsTool(deps: RecruitingToolDeps): ActionToolDefiniti
       });
       if (!containsRequest(source, input.sourceQuote))
         throw new Error("Quote the recruiter's original request.");
+      let approval = source;
       const forwardedId = originalRecruiterMessageId(source.clientNonce);
       if (forwardedId) {
         const global = await deps.prisma.message.findFirst({
@@ -75,6 +76,7 @@ export function personalSkillsTool(deps: RecruitingToolDeps): ActionToolDefiniti
         });
         if (!containsRequest(global, input.sourceQuote))
           throw new Error("The original request in Kruit does not match.");
+        approval = global;
       } else if (
         turn.run.trigger !== "user" ||
         source.clientNonce?.startsWith(roleSourceNonce(""))
@@ -120,7 +122,51 @@ export function personalSkillsTool(deps: RecruitingToolDeps): ActionToolDefiniti
           nextOffset: rows.length > 50 ? (input.offset ?? 0) + 50 : null,
         };
       }
-      if (input.operation === "create") return publication(await skills.create(turn.actor, input));
+      if (input.operation === "publish") {
+        const message =
+          input.procedureSource === "currentRequest"
+            ? approval
+            : await deps.prisma.message.findFirst({
+                where: {
+                  threadId: approval.threadId,
+                  seq: { lt: approval.seq },
+                  ...(approval.replyToMessageId ? { id: approval.replyToMessageId } : {}),
+                  role: { in: ["user", "bot"] },
+                },
+                orderBy: { seq: "desc" },
+                include: humanMessageInclude,
+              });
+        const blocks = message?.blocks;
+        if (
+          !message ||
+          !Array.isArray(blocks) ||
+          (input.procedureSource === "approvedProposal" &&
+            (message.role !== "bot" || !message.botId || message.externalTranscriptFor)) ||
+          !blocks.some(
+            (block) =>
+              block &&
+              typeof block === "object" &&
+              !Array.isArray(block) &&
+              block.kind === "text" &&
+              typeof block.text === "string" &&
+              block.text.includes(input.procedureQuote),
+          )
+        ) {
+          throw new Error(
+            "Quote the complete procedure from the recruiter's message or the proposal they approved in that chat.",
+          );
+        }
+        const content = buildSkillMd({
+          name: input.name,
+          description: input.description,
+          body: input.procedureQuote,
+          frontmatter: { approvalMessageId: approval.id, procedureMessageId: message.id },
+        });
+        return publication(
+          await skills.create(turn.actor, { roleScope: input.roleScope, content }),
+        );
+      }
+      if (input.operation === "author") return publication(await skills.create(turn.actor, input));
       const current = await skills.get(turn.actor, { skillId: input.skillId });
       if (
         current.readOnly ||

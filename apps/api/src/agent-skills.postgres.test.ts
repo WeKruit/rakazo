@@ -189,7 +189,8 @@ suite("personal skill publication in the recruiter's role conversations", () => 
     expect(
       (await catalog.load({ ...scope, threadId: home.id }, [])).map((entry) => entry.name),
     ).not.toContain(tool.name);
-    const sourceQuote = "Save my intake procedure for this role.";
+    const procedure = "List evidence first. Close with open questions.";
+    const sourceQuote = "Publish this for this role: " + procedure;
     const blocks = [{ kind: "text", text: sourceQuote }];
     const original = await prisma.message.create({
       data: { threadId, seq: 2, role: "user", blocks },
@@ -212,18 +213,58 @@ suite("personal skill publication in the recruiter's role conversations", () => 
       signal: new AbortController().signal,
     } as ToolCall;
     const args = {
-      operation: "create",
+      operation: "publish",
+      procedureSource: "currentRequest",
+      procedureQuote: procedure,
       sourceQuote,
       name: "Chat intake",
       description: "Prepare intake",
-      body: "Secret steps",
       roleScope: { kind: "selected", roleIds: [roleId] },
     };
     await expect(tool.run({ ...args, sourceQuote: "A different request" }, call)).rejects.toThrow();
     const result = (await tool.run(args, call)) as { id: string; revision: number };
     expect(result.revision).toBe(1);
     expect(result).not.toHaveProperty("content");
-    expect((await service.get(owner, { skillId: result.id })).content).toContain("Secret steps");
+    const stored = (await service.get(owner, { skillId: result.id })).content;
+    expect(stored.trimEnd().endsWith(procedure)).toBe(true);
+    expect(stored).toContain(original.id);
+    await expect(
+      tool.run({ ...args, procedureQuote: procedure + " Also start sourcing." }, call),
+    ).rejects.toThrow();
+    const proposed = await prisma.message.create({
+      data: {
+        threadId,
+        seq: 3,
+        role: "bot",
+        botId: bot.id,
+        blocks: [{ kind: "text", text: "I can save this procedure for all roles:\n" + procedure }],
+      },
+    });
+    const yes = await prisma.message.create({
+      data: {
+        threadId,
+        seq: 4,
+        role: "user",
+        blocks: [{ kind: "text", text: "Yes, save it." }],
+      },
+    });
+    await prisma.run.update({ where: { id: run.id }, data: { sourceMessageId: yes.id } });
+    const approved = (await tool.run(
+      {
+        ...args,
+        name: "Accepted offer",
+        sourceQuote: "Yes, save it.",
+        roleScope: { kind: "all" },
+        procedureSource: "approvedProposal",
+      },
+      call,
+    )) as { id: string };
+    const skill = await service.get(owner, { skillId: approved.id });
+    expect(skill.content.trimEnd().endsWith(procedure)).toBe(true);
+    expect(skill.content).toContain(yes.id);
+    expect(skill.content).toContain(proposed.id);
+    expect(skill.roleScope).toEqual({ kind: "all" });
+    await prisma.run.update({ where: { id: run.id }, data: { sourceMessageId: original.id } });
     const mutate = {
       operation: "update",
       sourceQuote,

@@ -768,8 +768,17 @@ export const PersonalSkillsToolInput = z.discriminatedUnion("operation", [
     offset: z.number().int().nonnegative().optional(),
     ...personalSkillRequest,
   }),
+  z.strictObject({
+    operation: z.literal("publish"),
+    name: z.string().trim().min(1).max(80),
+    description: z.string().trim().min(1).max(2000),
+    roleScope: AgentSkillRoleScopeSchema,
+    procedureSource: z.enum(["currentRequest", "approvedProposal"]),
+    procedureQuote: z.string().trim().min(1).max(100_000),
+    ...personalSkillRequest,
+  }),
   CreateAgentSkillInput.safeExtend({
-    operation: z.literal("create"),
+    operation: z.literal("author"),
     roleScope: AgentSkillRoleScopeSchema,
     ...personalSkillRequest,
   }),
