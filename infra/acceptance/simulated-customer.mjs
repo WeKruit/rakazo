@@ -1078,8 +1078,9 @@ async function play(journey, label, owner, mailbox, out) {
       const problems = [];
       const action = [];
       const sendTracked = async (groupId, text, file) => {
+        const requestedAt = Date.now();
         const result = await send(rpc, groupId, text, file, screenLocale);
-        action.push({ groupId, seq: result.seq });
+        action.push({ groupId, seq: result.seq, requestedAt });
       };
       // Done before asking anything is the recruiter reading an earlier session, not a result.
       if (move.action === "done" && !turns.some((item) => !item.invalid)) {
@@ -1404,6 +1405,9 @@ async function play(journey, label, owner, mailbox, out) {
           (journey.interruptSearch && !turns.some((item) => item.stop?.acknowledged));
         const { firstSeconds, firstTextSeconds, doneSeconds } = await replyAfter(journey, rpc, at, action, quick);
         turn.firstReplySeconds = firstSeconds;
+        if (action.length === 1 && Number.isFinite(action[0].requestedAt) && Number.isFinite(firstSeconds)) {
+          turn.requestToUsableReplySeconds = Math.max(0, (at + firstSeconds * 1000 - action[0].requestedAt) / 1000);
+        }
         if (firstSeconds === null) turn.replyEvidenceMissing = true;
         turn.firstTextSeconds = firstTextSeconds;
         turn.doneSeconds = doneSeconds;

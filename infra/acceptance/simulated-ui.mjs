@@ -268,7 +268,10 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
     get page() { return page; },
     open,
     async actionsSince(since) {
-      const receipts = actionReceipts.filter((a) => a.at >= since).map((a) => a.receipt);
+      const receipts = actionReceipts.filter((a) => a.at >= since).map(async ({ at, receipt }) => {
+        const result = await receipt;
+        return result && { ...result, requestedAt: at };
+      });
       return (await Promise.all(receipts)).filter(Boolean);
     },
     /** Opens a chat (by group id) unless it is already the one on screen. */
