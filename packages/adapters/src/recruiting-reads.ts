@@ -391,7 +391,9 @@ async function nativeRecruitingCorrespondence(
           recipients: [email.to_address_email_list],
           subject: email.subject,
           body: text!,
-          snippet: email.body_fallback_reason != null || !(email.body.text || email.body.html),
+          snippet:
+            email.body_fallback_reason != null ||
+            !(email.body.text || email.body.html),
           date: email.timestamp_email,
           url: null,
         },
@@ -1232,20 +1234,8 @@ export async function getRecruitingCorrespondence(
       ),
     };
     timer?.mark("mailConnectionsMs");
-    if (
-      view === "inbox" &&
-      workspace &&
-      !page.savedReceipts &&
-      !page.message &&
-      !page.cursor &&
-      !page.contactEmail
-    )
-      output.outboundWork = await recruiting.readRoleMailWork(
-        prisma,
-        actor,
-        workspace.role.id,
-        target.threadId,
-      );
+    if (view === "inbox" && workspace && !page.savedReceipts && !page.message && !page.cursor && !page.contactEmail)
+      output.outboundWork = await recruiting.readRoleMailWork(prisma, actor, workspace.role.id, target.threadId);
     if (page.contactEmail) {
       if (view !== "inbox" || !workspace || !crmReads) throw new ORPCError("BAD_REQUEST");
       await refreshRecruitingCorrespondence(
@@ -2423,7 +2413,10 @@ export async function getRecruitingCorrespondence(
           recipients: email.to_address_email_list ? [email.to_address_email_list] : [],
           subject: email.subject,
           body: text,
-          snippet: (listRead && !native) || email.body_fallback_reason != null || !fullText,
+          snippet:
+            (listRead && !native) ||
+            email.body_fallback_reason != null ||
+            !fullText,
           date: email.timestamp_email,
           url: null,
         });

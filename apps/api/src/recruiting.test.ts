@@ -3679,13 +3679,7 @@ describe("retained candidate report API", () => {
       outputId: null,
       observedAt: "2026-10-17T00:00:00.000Z",
     };
-    const page = {
-      ...input,
-      roleRevisionId: "revision",
-      items: [occurrence],
-      nextCursor: null,
-      total: 1,
-    };
+    const page = { ...input, roleRevisionId: "revision", items: [occurrence], nextCursor: null, total: 1 };
     vi.mocked(db.listRecruitingCandidateSources).mockResolvedValue(page);
     const get = vi.fn(async () => bytes);
     const findFirst = vi.fn(async () => ({
