@@ -366,7 +366,15 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
         return false;
       }
       const href = await target.getAttribute("href");
-      const destination = href ? new URL(href, page.url()) : null;
+      const destination = href ? URL.parse(href, page.url()) : null;
+      if (href && !destination) {
+        clickProblem = "This link has an invalid destination.";
+        return false;
+      }
+      if (destination && !href.startsWith("#") && !["http:", "https:"].includes(destination.protocol)) {
+        clickProblem = "This link opens an external application. Choose a control inside the product.";
+        return false;
+      }
       const isMaterial = destination?.origin === candidateMaterialOrigin;
       const materialResponse = isMaterial && context.waitForEvent("response", {
         predicate: response => response.url() === destination.href && response.request().isNavigationRequest(),
@@ -390,11 +398,11 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
         if (destination) {
           openedLink = { label: name, destination: destination.origin + destination.pathname };
         }
-        const actual = new URL(tab.url());
+        const actual = URL.parse(tab.url());
         if (isMaterial) {
           openedLink.status = "unavailable";
           const response = await materialResponse;
-          if (response?.ok() && actual.href === destination.href) {
+          if (response?.ok() && actual?.href === destination.href) {
             await tab.waitForLoadState("domcontentloaded");
             const text = await tab.locator("body").innerText();
             const bytes = await response.body();
@@ -404,7 +412,7 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
             }
           }
           await tab.close();
-        } else if (actual.origin === new URL(origin).origin && actual.pathname.startsWith("/app/")) {
+        } else if (actual?.origin === new URL(origin).origin && actual.pathname.startsWith("/app/")) {
           page = tab;
           await page.bringToFront();
         } else await tab.close();

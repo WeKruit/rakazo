@@ -238,3 +238,17 @@ test("the recruiter leaves a file preview with its visible control before compos
     assert.equal(await ui.page.locator("body").getAttribute("data-sent"), "Review my selected candidate");
   } finally { await ui.close(); }
 });
+
+test("pressing an email address leaves the isolated recruiter in the product", async () => {
+  const ui = await openUi({ origin: "http://localhost", cookie: "fixture=local" });
+  try {
+    await ui.page.context().route("http://localhost/app/role", route => route.fulfill({
+      contentType: "text/html",
+      body: '<main><a href="mailto:hiring-lead@branch-mail.example.test" target="_blank">hiring-lead@branch-mail.example.test</a></main>',
+    }));
+    await ui.open("/app/role");
+    assert.equal(await ui.click("hiring-lead@branch-mail.example.test"), false);
+    assert.match(ui.clickProblem, /external application/);
+    assert.equal(ui.page.url(), "http://localhost/app/role");
+  } finally { await ui.close(); }
+});
