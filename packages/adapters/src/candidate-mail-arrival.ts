@@ -3,7 +3,7 @@ import {
   type RecruitingCorrespondence,
   RecruitingCorrespondenceSchema,
 } from "@rakazo/contracts";
-import { GMAIL_MCP_ENDPOINT, INSTANTLY_MCP_ENDPOINT, recruitingMailSourceRead } from "@rakazo/core";
+import { GMAIL_MCP_ENDPOINT, INSTANTLY_MCP_ENDPOINT, recruitingBotKey, recruitingMailSourceRead } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   candidateMailDispatchLock,
@@ -179,18 +179,19 @@ export async function admitCandidateArrival(
     if (mail.snippet) throw Error("The provider has not returned the full candidate email");
     const unique = matches.length === 1 ? matches[0] : undefined;
     const targetThreadId = unique?.sourceThreadId ?? globalThreadId;
-    const bot = await tx.bot.findFirst({
+    const members = await tx.bot.findMany({
       where: {
         ...owner,
         archivedAt: null,
-        spawnKey: "recruiting:" + actor.userId + ":main",
         OR: [
           { thread: { id: targetThreadId } },
           { groupMembers: { some: { group: { thread: { id: targetThreadId } } } } },
         ],
       },
-      select: { id: true },
+      select: { id: true, name: true, spawnKey: true },
     });
+    const leads = members.filter((member) => recruitingBotKey(member) === "main");
+    const bot = leads.length === 1 ? leads[0] : undefined;
     if (!bot) throw Error("The receiving recruiting conversation has no active lead");
     const recipient = unique ? { roleId: unique.id } : { conversationId: globalThreadId };
     // The wake writes the thread, so take its write lock before the Inbox takes its share lock.

@@ -2024,15 +2024,21 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
     await projectRecruitingInboxMessages(prisma, actor, {
       roleId: platform, emails: [sent, incoming, auto], observedAt: new Date(),
     });
-    for (let i = 0; i < 2; i++) {
-      await reconcileSavedCandidateReplies(deps, actor, main, new Date(Date.now() - 60_000));
+    // Older managed groups still have the original onboarding identity for their Main bot.
+    await prisma.bot.update({ where: { id: bot }, data: { name: "Main", spawnKey: "onboarding" } });
+    try {
+      for (let i = 0; i < 2; i++) {
+        await reconcileSavedCandidateReplies(deps, actor, main, new Date(Date.now() - 60_000));
+      }
+      const wakes = (messageId: string) => prisma.sessionInput.findMany({ where: {
+        session: { thread: { activeRecruitingRoleId: platform } },
+        payload: { path: ["checkinReplyIds"], array_contains: [messageId] },
+      } });
+      expect(await wakes(incoming.providerMessageId!)).toHaveLength(1);
+      expect(await wakes(auto.providerMessageId)).toHaveLength(0);
+    } finally {
+      await prisma.bot.update({ where: { id: bot }, data: { name: "Kruit", spawnKey: "recruiting:" + id + ":main" } });
     }
-    const wakes = (messageId: string) => prisma.sessionInput.findMany({ where: {
-      session: { thread: { activeRecruitingRoleId: platform } },
-      payload: { path: ["checkinReplyIds"], array_contains: [messageId] },
-    } });
-    expect(await wakes(incoming.providerMessageId!)).toHaveLength(1);
-    expect(await wakes(auto.providerMessageId)).toHaveLength(0);
   });
   it("advances an independent mailbox when a different mailbox fails in the same sweep", async () => {
     const other = `healthy-${id}@sender.example.test`;

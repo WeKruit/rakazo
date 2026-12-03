@@ -31,9 +31,11 @@ export async function offerAccountMailboxCheckins(
   prisma: PrismaClient,
   jobs: Pick<JobPublisher, "enqueue">,
   owners?: readonly Scope[],
+  alreadyQueued: readonly string[] = [],
 ) {
   const threads = await prisma.thread.findMany({
     where: {
+      ...(alreadyQueued.length ? { id: { notIn: [...alreadyQueued] } } : {}),
       ...(owners ? { OR: owners.map((o) => ({ spaceId: o.spaceId, userId: o.userId })) } : {}),
       groupId: { startsWith: "recruiting-global-" },
       group: {
