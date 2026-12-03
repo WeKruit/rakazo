@@ -1259,7 +1259,7 @@ async function runClaudeQuery(
                     ? {
                         currentPersonalSkills: personalSkills,
                         skillUse:
-                          "Read the current skill before applying a personal procedure. Earlier answers may use a superseded version.",
+                          "Read the current skill before applying a personal procedure. Follow its requested structure through the final line of the deliverable. If it specifies how to finish, end there; add a recap or offer of further work only when requested. Apply the recruiter’s latest explicit changes. Earlier answers may use a superseded version.",
                       }
                     : {}),
                   resolvedCard,
