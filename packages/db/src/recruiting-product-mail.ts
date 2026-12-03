@@ -57,6 +57,20 @@ export function productMailSql(
           AND p."ownerUserId" = ${actor.userId} AND p."spaceId" = ${actor.spaceId}
       ) addresses WHERE email <> '' GROUP BY "roleId", email HAVING min(person) = max(person)
     ),
+    -- Scope the two kinds of dated send receipts using the space/kind/status index before joining
+    -- role runs. Most runs contain no mail and must not probe their whole effect history.
+    campaign_delivery_receipts AS MATERIALIZED (
+      SELECT e."runId",e."spaceId",e.kind,e.status,e.request,e.result FROM external_effects e
+      WHERE e."spaceId"=${actor.spaceId} AND e.status='completed'
+        AND e.kind IN ('instantly__instantly__activate_campaign','instantly__instantly__get_campaign')
+        AND e.result#>>'{structuredContent,source}'='local_native_instantly_rest'
+    ),
+    gmail_delivery_receipts AS MATERIALIZED (
+      SELECT e."runId", coalesce(e.result#>'{structuredContent,result}',e.result->'structuredContent') AS payload
+      FROM mcp_servers s JOIN external_effects e ON e."spaceId"=s."spaceId"
+        AND e.kind='mcp__' || s.slug || '__send_message' AND e.status='completed'
+      WHERE s."userId"=${actor.userId} AND s."spaceId"=${actor.spaceId} AND s.endpoint=${GMAIL_MCP_ENDPOINT}
+    ),
     observed_mail AS (
       SELECT m.role_id, lower(btrim(a.email)) AS email, m.direction, m.message_at AS at
       FROM recruiting_inbox_messages m JOIN mail_roles r ON r.id = m.role_id
@@ -71,7 +85,7 @@ export function productMailSql(
         CASE WHEN pg_input_is_valid(sent.value, 'timestamp with time zone') THEN sent.value::timestamptz AT TIME ZONE 'UTC' END
       FROM role_campaigns c JOIN mail_roles r ON r.id = c."roleId"
       JOIN runs op ON op."threadId" = r.thread_id AND op."userId" = ${actor.userId} AND op."spaceId" = ${actor.spaceId}
-      JOIN external_effects e ON e."runId" = op.id AND e."spaceId" = ${actor.spaceId} AND ${nativeCampaignDeliverySql}
+      JOIN campaign_delivery_receipts e ON e."runId" = op.id AND ${nativeCampaignDeliverySql}
       CROSS JOIN LATERAL ${nativeSentMailTimesSql} sent
       WHERE e.result#>'{structuredContent,result,emailed}' ? sent.key
       UNION ALL
@@ -79,10 +93,7 @@ export function productMailSql(
         CASE WHEN pg_input_is_valid(g.payload->>'sentAt', 'timestamp with time zone')
           THEN (g.payload->>'sentAt')::timestamptz AT TIME ZONE 'UTC' END
       FROM mail_roles r JOIN runs op ON op."threadId" = r.thread_id AND op."userId" = ${actor.userId} AND op."spaceId" = ${actor.spaceId}
-      JOIN external_effects e ON e."runId" = op.id AND e."spaceId" = ${actor.spaceId} AND e.status = 'completed'
-      JOIN mcp_servers s ON s."userId" = ${actor.userId} AND s."spaceId" = ${actor.spaceId}
-        AND s.endpoint = ${GMAIL_MCP_ENDPOINT} AND e.kind = 'mcp__' || s.slug || '__send_message'
-      CROSS JOIN LATERAL (SELECT coalesce(e.result#>'{structuredContent,result}', e.result->'structuredContent') AS payload) g
+      JOIN gmail_delivery_receipts g ON g."runId" = op.id
       WHERE g.payload->'sent' = 'true'::jsonb AND nullif(g.payload->>'messageId', '') IS NOT NULL
     ),
     product_mail_events AS (
