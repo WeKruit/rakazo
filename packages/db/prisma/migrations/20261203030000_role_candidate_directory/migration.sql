@@ -1,5 +1,5 @@
+SET statement_timeout = 0;
 BEGIN;
-SET LOCAL statement_timeout = 0;
 
 -- Stop source writes while installing maintenance and taking the backfill snapshot.
 LOCK TABLE recruiting_candidate_pages, recruiting_candidate_occurrences IN SHARE ROW EXCLUSIVE MODE;
