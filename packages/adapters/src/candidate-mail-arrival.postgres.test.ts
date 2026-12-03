@@ -1958,6 +1958,12 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
         queued.push((j.payload as { threadId: string }).threadId);
       },
     };
+    await prisma.recruitingSendingMailbox.update({ where: { email: sender }, data: { mcpServerId: null } });
+    try {
+      expect(await offerAccountMailboxCheckins(prisma, jobs, [scope])).toBe(0);
+    } finally {
+      await prisma.recruitingSendingMailbox.update({ where: { email: sender }, data: { mcpServerId: source } });
+    }
     expect(await offerAccountMailboxCheckins(prisma, jobs, [scope])).toBe(1);
     expect(
       await receiveInstantlyPush(
@@ -2071,10 +2077,12 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
     const to = "recruiter@example.test";
     const candidate = "casey@example.test";
     const now = new Date();
+    const credential = await prisma.secret.create({ data: { ...scope, kind: "oauth", ciphertext: "fixture" } });
     await prisma.mcpServer.create({
       data: {
         ...scope,
         id: gmail,
+        secretId: credential.id,
         name: "Gmail",
         slug: "gmail",
         transport: "streamable_http",

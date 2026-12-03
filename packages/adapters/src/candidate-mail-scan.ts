@@ -26,6 +26,20 @@ const DAY = 24 * 60 * 60 * 1000;
 export const CHECKIN_ACTIVE_WITHIN_MS = 14 * DAY;
 const OVERLAP = 5 * 60 * 1000;
 
+// Every recruiting account has a connector catalog. Poll only a connected Gmail mailbox,
+// a registered sender or a platform mailbox assigned to this account.
+const receivingSource = {
+  enabled: true,
+  OR: [
+    { endpoint: GMAIL_MCP_ENDPOINT, secretId: { not: null } },
+    { endpoint: INSTANTLY_MCP_ENDPOINT, recruitingSendingMailboxes: { some: {} } },
+    {
+      endpoint: INSTANTLY_MCP_ENDPOINT, slug: "instantly", secretId: null,
+      user: { sendingMailboxAssignments: { some: {} } },
+    },
+  ],
+};
+
 /** Account check-ins supplement the campaign and same-thread notifications for independent mail. */
 export async function offerAccountMailboxCheckins(
   prisma: PrismaClient,
@@ -46,10 +60,7 @@ export async function offerAccountMailboxCheckins(
               archivedAt: null,
               mcpServers: {
                 some: {
-                  server: {
-                    enabled: true,
-                    endpoint: { in: [GMAIL_MCP_ENDPOINT, INSTANTLY_MCP_ENDPOINT] },
-                  },
+                  server: receivingSource,
                 },
               },
             },
@@ -87,12 +98,12 @@ export async function scanCandidateMailboxes(
   const sources = await prisma.mcpServer.findMany({
     where: {
       ...owner,
-      enabled: true,
-      endpoint: { in: [GMAIL_MCP_ENDPOINT, INSTANTLY_MCP_ENDPOINT] },
+      ...receivingSource,
       assignments: { some: { botId: { in: botIds } } },
     },
     select: { id: true, name: true, endpoint: true, slug: true, secretId: true },
   });
+  if (!sources.length) return;
   const settled = await Promise.allSettled([
     reconcileSavedCandidateReplies(deps, actor, threadId, new Date(now - CHECKIN_ACTIVE_WITHIN_MS)),
     ...sources.map(async (source) => {
