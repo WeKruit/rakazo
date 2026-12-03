@@ -663,6 +663,7 @@ export function AccountInbox({
                 <EmailConversation
                   spaceId={spaceId}
                   roleId={selected.roleId}
+                  roleTitle={roles.find(role => role.id === selected.roleId)?.title}
                   key={selected.key}
                   artifactTarget={
                     roles.find((role) => role.id === selected.roleId)?.groupId

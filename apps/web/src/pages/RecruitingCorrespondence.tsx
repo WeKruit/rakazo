@@ -334,13 +334,13 @@ export function CorrespondenceEmails({
           <button
             key={email.id}
             type="button"
-            aria-label={email.subject || t`No subject`}
             aria-pressed={selected?.id === email.id}
             className="block w-full border-b border-border p-4 text-start hover:bg-muted aria-pressed:bg-muted"
             onClick={() => onSelect(email.id)}
           >
             <strong className="block truncate">{email.sender ?? t`Sender unavailable`}</strong>
             <span className="block truncate text-sm">{email.subject || t`No subject`}</span>
+            {email.recipients.length > 0 && <span className="block break-words text-xs text-muted-foreground">{t`To`} {email.recipients.join(", ")}</span>}
             {email.date ? (
               <time className="text-xs text-muted-foreground" dateTime={email.date}>
                 {new Date(email.date).toLocaleString()}
@@ -1055,6 +1055,7 @@ function SavedCorrespondenceView({
               {threadEmails.length ||
               (data.emails.length && !data.partial && !data.nextCursor && mailFilter === "all") ? (
                 <EmailConversation
+                  roleTitle={workspace?.role.title}
                   readState={inboxReadState}
                   roleId={data.roleId ?? undefined}
                   linkToInbox

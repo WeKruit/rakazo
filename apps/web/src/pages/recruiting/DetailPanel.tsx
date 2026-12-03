@@ -336,6 +336,7 @@ export function RecruitingDetailPanel({
     sizeFact && !/employee|员工|人/i.test(sizeFact) ? t`${sizeFact} employees` : sizeFact;
   const role =
     person.title && company ? t`${person.title} at ${company}` : (person.title ?? company);
+  const materialContext = { candidateName: person.name, roleTitle: person.roles?.find(item => item.id === current.role?.roleId)?.title };
   const resumeUrl = candidate?.resumeUrl ?? sections.resumeUrl;
   const handle = linkedinHandle(person.linkedinUrl);
   const previous = current.walk?.(-1);
@@ -606,7 +607,7 @@ export function RecruitingDetailPanel({
                 </>
               )}
             </dl>
-            <CandidateMailContacts items={mailContacts} />
+            <CandidateMailContacts items={mailContacts} {...materialContext} />
           </details>
           {shortlistFailed === shortlistKey ? (
             <p role="alert" className="text-sm text-destructive">
@@ -686,6 +687,7 @@ export function RecruitingDetailPanel({
           <div className="px-4">
             <CandidateMailMaterials
               read={mailMaterials}
+              {...materialContext}
               contactsShown
               existingResume={
                 resumeUrl ? (

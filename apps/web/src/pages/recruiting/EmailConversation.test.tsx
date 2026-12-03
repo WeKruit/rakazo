@@ -15,6 +15,8 @@ vi.mock("@lingui/react/macro", () => ({
 const globalInbox = vi.hoisted(() => vi.fn());
 vi.mock("../../lib/rpc", () => ({ rpc: { recruiting: { globalInbox } } }));
 
+import type { ListedMailMaterial } from "@rakazo/contracts";
+import { CandidateMailContacts } from "./CandidateMailMaterials";
 import type { EmailConversationItem } from "./EmailConversation";
 import { EmailConversation } from "./EmailConversation";
 
@@ -61,6 +63,26 @@ async function mount(node: ReactNode) {
 }
 const button = (view: HTMLElement, name: string) =>
   [...view.querySelectorAll("button")].find((entry) => entry.textContent === name)!;
+
+it("shows all filed items with one link per original and distinguishes another email with the same subject", async () => {
+  const original: ListedMailMaterial = {
+    inboxId: "observed", sourceId: "mailbox", providerMessageId: "first",
+    inboxUrl: "/app?email=first", subject: "Re: Availability", receivedAt: "2026-10-22T12:00:00Z",
+    candidateKey: "sourced:person", currentResume: false, category: "portfolio",
+    source: { kind: "url", url: "https://example.test/work" },
+  };
+  const { view } = await mount(<CandidateMailContacts candidateName="Avery" roleTitle="Infrastructure" items={[
+    original,
+    { ...original, category: "sharing_permission", source: { kind: "text", text: "Keep the portfolio private." } },
+    { ...original, providerMessageId: "second", inboxId: "next", inboxUrl: "/app?email=second", receivedAt: "2026-10-23T12:00:00Z" },
+  ]} />);
+  const links = [...view.querySelectorAll<HTMLAnchorElement>('a[href^="/app?"]')];
+  expect(links.map(link => link.getAttribute("href"))).toEqual(["/app?email=first", "/app?email=second"]);
+  expect(links[0]?.textContent).toContain("Avery · Infrastructure");
+  expect(links[0]?.textContent).not.toBe(links[1]?.textContent);
+  expect(view.textContent).toContain("Keep the portfolio private.");
+  expect(view.querySelector('a[href="https://example.test/work"]')).not.toBeNull();
+});
 
 it("shows the selected real message and folds history without inventing reply or thread facts", async () => {
   const { view } = await mount(

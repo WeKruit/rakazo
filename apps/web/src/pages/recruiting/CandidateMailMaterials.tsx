@@ -18,7 +18,7 @@ function Material({ item }: { item: ListedMailMaterial }) {
   const source = item.source;
   const drive = source.kind === "url" ? source.driveAccess : undefined;
   return (
-    <li className="space-y-1">
+    <div className="space-y-1">
       <div className="text-sm font-medium">
         {item.currentResume
           ? t`Current résumé`
@@ -79,12 +79,7 @@ function Material({ item }: { item: ListedMailMaterial }) {
           ) : null}
         </>
       )}
-      <p className="text-xs text-muted-foreground">
-        {item.inboxUrl ? (
-          <a className="underline" href={item.inboxUrl}>{item.subject || t`Open original email`}</a>
-        ) : item.subject} · <time dateTime={item.receivedAt}>{new Date(item.receivedAt).toLocaleString()}</time>
-      </p>
-    </li>
+    </div>
   );
 }
 export function useCandidateMailMaterials(
@@ -100,41 +95,43 @@ export function useCandidateMailMaterials(
   );
 }
 
-function MaterialList({ items }: { items: readonly ListedMailMaterial[] }) {
+type OriginalContext = { candidateName?: string | null; roleTitle?: string | null };
+
+function MaterialList({ items, candidateName, roleTitle }: { items: readonly ListedMailMaterial[] } & OriginalContext) {
+  const { t } = useLingui();
+  const originals = new Map<string, ListedMailMaterial[]>();
+  for (const item of items) {
+    const key = JSON.stringify([item.sourceId, item.providerMessageId]);
+    const group = originals.get(key);
+    if (group) group.push(item);
+    else originals.set(key, [item]);
+  }
   return (
     <ul className="space-y-3">
-      {items.map((item, index) => (
-        <Material
-          key={
-            item.materialReceiptId ??
-            JSON.stringify([
-              item.inboxId,
-              item.category,
-              item.source.kind,
-              item.source.kind === "attachment"
-                ? item.source.artifactId
-                : item.source.kind === "url"
-                  ? item.source.url
-                  : item.source.kind === "text"
-                    ? item.source.text
-                    : index,
-            ])
-          }
-          item={item}
-        />
-      ))}
+      {[...originals].map(([key, materials]) => {
+        const first = materials[0]!;
+        const href = materials.find(item => item.inboxUrl)?.inboxUrl;
+        const label = [first.subject || t`Open original email`, candidateName, roleTitle,
+          new Date(first.receivedAt).toLocaleString()].filter(Boolean).join(" · ");
+        return <li key={key} className="space-y-2">
+          {materials.map((item, index) => <Material key={item.materialReceiptId ?? index} item={item} />)}
+          <p className="break-words text-xs text-muted-foreground">
+            {href ? <a className="underline" href={href}>{label}</a> : label}
+          </p>
+        </li>;
+      })}
     </ul>
   );
 }
 
-export function CandidateMailContacts({ items }: { items: readonly ListedMailMaterial[] }) {
+export function CandidateMailContacts({ items, ...context }: { items: readonly ListedMailMaterial[] } & OriginalContext) {
   if (!items.length) return null;
   return (
     <div className="mt-3 space-y-2">
       <h4 className="text-sm font-medium">
         <Trans>From this role’s emails</Trans>
       </h4>
-      <MaterialList items={items} />
+      <MaterialList items={items} {...context} />
     </div>
   );
 }
@@ -143,11 +140,12 @@ export function CandidateMailMaterials({
   read,
   existingResume,
   contactsShown = false,
+  ...context
 }: {
   read: ReturnType<typeof useCandidateMailMaterials>;
   existingResume?: ReactNode;
   contactsShown?: boolean;
-}) {
+} & OriginalContext) {
   const { t } = useLingui();
   const items =
     read.data?.items.filter((item) => !contactsShown || item.category !== "contact") ?? [];
@@ -174,7 +172,7 @@ export function CandidateMailMaterials({
           <h3 className="font-medium">
             <Trans>Candidate-submitted materials</Trans>
           </h3>
-          <MaterialList items={items} />
+          <MaterialList items={items} {...context} />
         </section>
       ) : null}
     </>

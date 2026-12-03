@@ -21,6 +21,7 @@ export type EmailConversationItem = RecruitingInboxEmail["email"] & { candidateI
 export type EmailConversationProps = {
   spaceId?: string;
   roleId?: string;
+  roleTitle?: string;
   readState?: InboxReadControls;
   artifactTarget?: ArtifactTarget;
   /** Caller owns the source read, message order, and any real thread scope. */
@@ -116,6 +117,7 @@ function MessageHeading({ email }: { email: EmailConversationItem }) {
         </span>
         <MessageTime date={email.date} />
       </span>
+      {email.recipients.length > 0 && <span className="block break-words text-xs text-muted-foreground">{t`To`} {email.recipients.join(", ")}</span>}
       <span className="flex flex-wrap items-center gap-2">
         <span className="min-w-0 break-words text-sm">{email.subject || t`No subject`}</span>
         {email.direction === "sent" ? (
@@ -139,6 +141,7 @@ function MessageHeading({ email }: { email: EmailConversationItem }) {
 export function EmailConversation({
   spaceId,
   roleId,
+  roleTitle,
   readState,
   artifactTarget,
   items,
@@ -424,7 +427,7 @@ export function EmailConversation({
                         email.providerMessageId,
                       )}
                     >
-                      {email.direction === "sent" ? <Trans>Sent email</Trans> : <Trans>Open original email</Trans>}
+                      {[email.direction === "sent" ? t`Sent email` : t`Open original email`, email.subject, email.sender, email.recipients.join(", "), roleTitle, email.date && Number.isFinite(Date.parse(email.date)) && formatDate(email.date)].filter(Boolean).join(" · ")}
                     </a>
                   ) : null}
                   {bodyStatus?.key === bodyKey ? (
