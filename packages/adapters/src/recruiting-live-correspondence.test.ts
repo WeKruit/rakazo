@@ -47,6 +47,7 @@ const campaignId = "00000000-0000-4000-8000-000000000001";
 const roleCampaign = (key: string, campaign: string, state: Record<string, unknown> = {}) => ({
   key,
   campaignId: campaign,
+  roleId: "role",
   campaignName: null,
   eaccount: null,
   state,
@@ -54,7 +55,10 @@ const roleCampaign = (key: string, campaign: string, state: Record<string, unkno
 function fixture() {
   const assignment = vi.fn(async () => ({ botId: "main", allowAllTools: true, allowedTools: [] }));
   const prisma = {
-    recruitingRole: { findFirst: vi.fn(async () => null) },
+    recruitingRole: {
+      findFirst: vi.fn(async () => null),
+      findMany: vi.fn(async () => [{ id: "role", title: "Data role", sourceThreadId: "thread" }]),
+    },
     recruitingRoleCampaign: {
       findFirst: vi.fn(async () => null),
       findMany: vi.fn(async () => [
@@ -562,10 +566,12 @@ describe("live role correspondence", () => {
       eaccount: "recruiter@example.test",
       ue_type,
     });
-    vi.mocked(prisma.$queryRaw)
-      .mockResolvedValueOnce([{ campaign_id: oneOff }] as never)
-      // The role's own confirmed send emailed Ada.
-      .mockResolvedValueOnce([{ email: "ada@example.test" }] as never);
+    vi.mocked(prisma.$queryRaw).mockImplementation(async (statement) => {
+      const sql = Array.from(statement as TemplateStringsArray).join("?");
+      if (sql.includes("AS campaign_id FROM external_effects")) return [{ campaign_id: oneOff }] as never;
+      if (sql.includes("AS email FROM external_effects")) return [{ email: "ada@example.test" }] as never;
+      return [] as never;
+    });
     const jobs = { enqueue: vi.fn(async (_job: { payload: unknown }) => undefined) };
     const execute = vi.fn(async function* (call: { args: Record<string, unknown> }) {
       const items =

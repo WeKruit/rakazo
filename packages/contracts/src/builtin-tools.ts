@@ -17,6 +17,7 @@ export const BUILTIN_TOOL_NAMES = [
   "launch_app",
   "request_takeover",
   "ask_user",
+  "route_candidate_mail",
   "create_poll",
   "vote_poll",
   "request_connection",
