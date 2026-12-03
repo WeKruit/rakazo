@@ -5418,13 +5418,13 @@ describe("local native Instantly campaign and lead tools", () => {
       });
       f.state.existingLeads = [{ id: ABE.id, email: ABE.email }];
       const result = f.result(await f.run("pause_campaign", { email: ABE.email, scope: "role" }));
-      expect(result).toMatchObject({ roleId: "role-1", stopped: true, stoppedInCampaigns: [CAMPAIGN] });
+      expect(result).toMatchObject({ roleId: "role-1", stopped: true, contactScope: "person_in_role", changesCandidateConsideration: false, stoppedInCampaigns: [CAMPAIGN] });
       expect(f.state.campaignLeads.map(person => person.email)).toEqual(OTHERS.map(person => person.email));
       expect(f.state.effects.has('outreach-contact-stop:["w1","u1","abe@x.test"]')).toBe(false);
       expect(f.roles.rows.get(`instantly-role-campaign:${SERVER.id}:role-2`)?.state).toMatchObject({leads: { abe: { email: ABE.email } }});
       f.state.campaignLeads.push({ ...ABE });
       const denied = await f.run("activate_campaign", { recipients: [ABE.email] });
-      expect((denied[0] as {message: string}).message).toContain("on hold for this role");
+      expect((denied[0] as {message: string}).message).toContain("outreach to this address is stopped for this role");
       expect(sends(f)).toEqual([]);
     });
 

@@ -64,7 +64,7 @@ const ROLE_STATUS_NOTE =
  * email belonged to a role) lives only in the mailbox.
  */
 export const ONE_OFF_REPLIES_NOTE =
-  "Covers replies to role email sequences only. A reply to any other email is in the mailbox: search_contact_emails on that person's address finds it.";
+  "Role sequence and stored correspondence records do not establish the absence of a reply. Check the mailbox that sent the message: Gmail search_threads for a Gmail exchange or search_contact_emails for the outreach mailbox.";
 
 /**
  * An account with no open role: the roles it closed, so an empty list is known to be the whole
@@ -329,7 +329,11 @@ export async function executeRecruitingCandidatesTool(
       );
       itemCount = result.messages.length;
       succeeded = true;
-      return { ...result, ...(outreachMailbox ? { outreachMailbox } : {}) };
+      return {
+        ...result,
+        coverage: { roleId, contactEmail: input.email, gmail: "saved_messages_only" },
+        ...(outreachMailbox ? { outreachMailbox } : {}),
+      };
     }
     if (input.operation === "resolve") {
       // A role conversation resolves in its own role; elsewhere a named role narrows it.
@@ -394,7 +398,7 @@ export async function executeRecruitingCandidatesTool(
         since: input.since,
         until,
         ...result,
-        note: `Roles not listed had nothing new (quietRoles counts them). emailedPeople and repliedPeople come from the role's stored email; mail "none_stored" means those two are unknown for that role, not zero; mail "no_outreach" means no email was ever set up for that role, so it sent none and has 0 replies. ${ONE_OFF_REPLIES_NOTE}`,
+        note: `Roles not listed had nothing new (quietRoles counts them). emailedPeople and repliedPeople come from the role's stored email; mail "none_stored" means those two are unknown for that role, not zero; mail "no_outreach" means no indexed mail, campaign or CRM attachment for that role. A Gmail message may still be awaiting indexing. ${ONE_OFF_REPLIES_NOTE}`,
       };
     }
     if (input.operation === "directory") {

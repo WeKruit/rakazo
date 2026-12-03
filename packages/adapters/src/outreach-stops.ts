@@ -19,7 +19,7 @@ import { lookedUpContactEmails } from "./recruiting-research.js";
  * passed. Every send path (campaign and own-mailbox) checks the same facts before its card and
  * again before it sends.
  */
-export type OutreachStop = "do_not_contact" | "on_hold" | "passed";
+export type OutreachStop = "do_not_contact" | "role_contact_stopped" | "on_hold" | "passed";
 
 const KIND = "outreach_contact_stop";
 const address = (email: string) => email.trim().toLowerCase();
@@ -99,7 +99,7 @@ export async function outreachStops(
     if (stops.has(email)) return;
     const row = await prisma.externalEffect.findUnique({ where: { idempotencyKey: stopKey(context, email, roleId) } });
     if (row?.spaceId === context.spaceId && row.kind === KIND && row.status === "completed")
-      stops.set(email, "on_hold");
+      stops.set(email, "role_contact_stopped");
   }));
   const decided = await prisma.recruitingCandidate.findMany({
     where: {
@@ -197,6 +197,7 @@ export function outreachStopRefusal(
 ): string {
   const why: Record<OutreachStop, string> = {
     do_not_contact: "the recruiter asked that they never be contacted again",
+    role_contact_stopped: "outreach to this address is stopped for this role",
     on_hold: "they are on hold for this role",
     passed: "they were passed on for this role",
   };
@@ -313,8 +314,10 @@ export async function stopContact(
   return {
     email,
     stopped: true,
+    contactScope: roleId ? "person_in_role" : "person_across_account",
+    changesCandidateConsideration: false,
     stoppedInCampaigns: stoppedIn,
     ...(roleId ? { roleId } : {}),
-    state: roleId ? `Paused ${email} for this role. No queued follow-up for this address remains in its campaigns. Nothing was sent.` : `Recorded: ${email} is not contacted again from this account, and no follow-up goes to them${stoppedIn.length ? "" : " (no campaign of this account was emailing them)"}. Nothing was sent; emails already sent cannot be taken back.`,
+    state: roleId ? `Stopped outreach to ${email} for this role. No queued follow-up for this address remains in its campaigns. Nothing was sent.` : `Recorded: ${email} is not contacted again from this account, and no follow-up goes to them${stoppedIn.length ? "" : " (no campaign of this account was emailing them)"}. Nothing was sent; emails already sent cannot be taken back.`,
   };
 }
