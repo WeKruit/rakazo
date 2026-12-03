@@ -449,6 +449,33 @@ it("points a replaced card to the card that waits now", () => {
   }
 });
 
+it("distinguishes reopened approvals by the reviewed recipients and subject", () => {
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const deliveries = [
+    ["Adam", "Infrastructure"],
+    ["Adam", "Security"],
+    ["Noah", "Infrastructure"],
+  ];
+  try {
+    act(() => root.render(<>{deliveries.map(([person, role], index) => (
+      <AskCard key={index} canAnswer={false} onAnswer={vi.fn()} block={{
+        kind: "ask", status: "answered", answer: "allow", approvalEffectId: String(index),
+        text: "Send this email", detail: `To: ${person}\n\nFrom: Recruiter\nTo: ${person}\nSubject: ${role}\n\nOriginal message ${index}`,
+      }} />
+    ))}</>));
+    const cards = [...container.querySelectorAll("details")];
+    expect(cards.map(card => card.querySelector("summary")?.textContent)).toEqual(
+      deliveries.map(([person, role]) => `View details · ${person} · ${role}`),
+    );
+    cards[0]?.querySelector("summary")?.click();
+    expect(cards.map(card => card.open)).toEqual([true, false, false]);
+    expect(cards[0]?.querySelector("pre")?.textContent).toContain("Original message 0");
+  } finally {
+    act(() => root.unmount());
+  }
+});
+
 it("closes an expired card even before its run ends, then shows the answer a message gave it", () => {
   const container = document.createElement("div");
   const root = createRoot(container);
@@ -471,7 +498,7 @@ it("closes an expired card even before its run ends, then shows the answer a mes
 
     render({ kind: "ask", text: "Send first email", status: "expired", actions, approvalEffectId: "send", detail: "Ada <ada@example.test>\nOriginal subject and body" });
     const original = container.querySelector("details")!;
-    expect(original.querySelector("summary")?.textContent).toBe("View details");
+    expect(original.querySelector("summary")?.textContent).toBe("View details · Send first email");
     expect(original.querySelector("pre")?.textContent).toBe("Ada <ada@example.test>\nOriginal subject and body");
     expect(container.querySelectorAll("button")).toHaveLength(0);
 

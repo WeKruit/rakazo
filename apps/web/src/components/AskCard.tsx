@@ -108,6 +108,17 @@ function approvalTitle(text: string): string {
   return title ? title + target : text;
 }
 
+/** Existing send approvals store the reviewed envelope before the message body. */
+function approvalContext(detail: string | undefined): string {
+  const paragraphs = detail?.trim().split(/\r?\n\s*\r?\n/, 3) ?? [];
+  const envelope = paragraphs[0]?.match(/^(?:To: |收件人：)([^\n]+)$/);
+  const firstHeader = envelope ? 1 : 0;
+  const headers = paragraphs[paragraphs[firstHeader]?.startsWith("When: ") ? firstHeader + 1 : firstHeader] ?? "";
+  const recipient = envelope?.[1] ?? headers.match(/^(?:To: |收件人：)(.+)$/m)?.[1];
+  const subject = headers.match(/^(?:Subject: |主题：)(.+)$/m)?.[1];
+  return [recipient, subject].filter(Boolean).join(" · ");
+}
+
 function secretFieldLabel(purpose: AskBlock["purpose"]): string {
   if (purpose === "password") return t`Password`;
   if (purpose === "api_key") return t`API key`;
@@ -299,6 +310,9 @@ function QuestionAskCard({
     block.requestedSchema ? askFormDefaults(block.requestedSchema) : {},
   );
   const formId = useId();
+  const title = block.approvalEffectId ? approvalTitle(block.text) : block.text;
+  const context = block.approvalEffectId ? approvalContext(block.detail) : "";
+  const reviewTitle = context ? `${title} · ${context}` : title;
   const submitting = pendingAction !== null;
   const approvalActions = isApprovalAskBlock(block) ? block.actions : undefined;
   const askActions = block.actions;
@@ -364,7 +378,7 @@ function QuestionAskCard({
   return (
     <fieldset
       data-testid={secretInput ? "secret-ask-card" : undefined}
-      aria-label={block.mailReply ? t`Mail` : block.text}
+      aria-label={block.mailReply ? t`Mail` : reviewTitle}
       className="min-w-0 w-full max-w-2xl rounded-2xl border border-border bg-card px-3 py-3 sm:px-5 sm:py-4"
     >
       {block.mailReply ? (
@@ -373,7 +387,7 @@ function QuestionAskCard({
         <>
           <div className="text-base leading-relaxed text-foreground">
             <ChatMarkdown>
-              {block.approvalEffectId ? approvalTitle(block.text) : block.text}
+              {title}
             </ChatMarkdown>
           </div>
           {secretInput && block.credential ? (
@@ -393,7 +407,9 @@ function QuestionAskCard({
           ) : null}
           {(!canAnswer || block.status === "answered") && block.approvalEffectId && block.detail && !secretInput ? (
             <details className="mt-3 text-sm">
-              <summary className="cursor-pointer"><Trans>View details</Trans></summary>
+              <summary className="cursor-pointer [overflow-wrap:anywhere]">
+                <Trans>View details</Trans> · {context || title}
+              </summary>
               <pre className="mt-2 min-w-0 max-w-full whitespace-pre-wrap [overflow-wrap:anywhere] rounded-xl bg-muted px-3 py-3 font-sans">{block.detail}</pre>
             </details>
           ) : null}
