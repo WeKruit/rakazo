@@ -413,7 +413,15 @@ it("shows exact candidate native correspondence with CRM history without treatin
   expect(view.container.textContent).not.toContain("Instantly");
   expect(view.container.textContent).toContain("Send outcome unknown");
   expect(view.container.querySelectorAll('[aria-label="Saved emails"] button')).toHaveLength(4);
-  await view.click("sent_recorded");
+  const openSavedEmail = async (subject: string, sender: string, recipient: string, date: string) => {
+    const matches = [...view.container.querySelectorAll<HTMLButtonElement>('[aria-label="Saved emails"] button')]
+      .filter(button => button.querySelector("strong")?.textContent === sender &&
+        [...button.querySelectorAll("span")].some(span => span.textContent === subject) &&
+        button.textContent?.includes(recipient) && button.querySelector("time")?.dateTime === date);
+    expect(matches).toHaveLength(1);
+    await act(async () => matches[0]!.click());
+  };
+  await openSavedEmail("sent_recorded", "team@example.test", "person@example.test", "2026-10-22T00:00:00Z");
   expect(view.container.textContent).toContain("Send recorded");
   expect(view.container.textContent).toContain("sent_recorded full body");
   native.push({
@@ -443,10 +451,10 @@ it("shows exact candidate native correspondence with CRM history without treatin
   expect(JSON.stringify(onDraftReply.mock.calls)).not.toMatch(
     /instantly-source|source-message|native:|stored-mail/,
   );
-  await view.click("scheduled");
+  await openSavedEmail("scheduled", "team@example.test", "person@example.test", "2026-10-22T00:00:00Z");
   expect(view.container.textContent).toContain("Scheduled");
   expect(view.container.textContent).not.toContain("Send recorded");
-  await view.click("Historical email");
+  await openSavedEmail("Historical email", "person@example.test", "team@example.test", "2026-10-21T00:00:00Z");
   expect(view.container.textContent).toContain("Historical original body");
   expect(onDraftReply).toHaveBeenCalledOnce();
   const originalRead = api.crmData.getMockImplementation()!;

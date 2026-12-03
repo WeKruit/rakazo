@@ -228,7 +228,7 @@ it.each(["+1 202 555 0123", null])("shows all email contacts and observed link a
     { category: "resume", currentResume: true, source: { kind: "url", url: "https://resume.example.test/ada" } },
     { category: "portfolio", source: { kind: "url", url: "https://drive.google.com/example", driveAccess: { status: "access_denied" } } },
     { category: "other", source: { kind: "url", url: "https://drive.google.com/unknown", driveAccess: { status: "unverified" } } },
-  ].map(item => ({ ...item, receivedAt: checkedAt, subject: "My application", inboxId: "ada-inbound" }));
+  ].map(item => ({ ...item, receivedAt: checkedAt, subject: "My application", inboxId: "ada-inbound", sourceId: "ada-mailbox", providerMessageId: "phone-original" }));
   materials.mockResolvedValue({ status: "available", items });
   crmData.mockImplementation(async input => page(input.operation, input.operation === "candidates"
     ? [{ ...ada, phone: directoryPhone }] : [], { scope: "organization", selectedRole: null }));
@@ -249,9 +249,11 @@ it.each(["+1 202 555 0123", null])("shows all email contacts and observed link a
   expect(details.textContent).toContain("Reported contact · email");
   expect(details.textContent).toContain("Email me at ada@example.test for scheduling.");
   expect(details.textContent).toContain("My application");
-  expect(details.querySelector('a[href*="mailMessage=phone-original"]')?.textContent).toBe("My application");
+  expect(details.querySelector('a[href*="mailMessage=phone-original"]')?.textContent).toBe(
+    `My application · Ada · ${new Date(checkedAt).toLocaleString()}`,
+  );
   expect(materials).toHaveBeenCalledWith({ roleId: "role-1", candidateKeys: [`crm:${ADA}`] });
-  const link = (url: string) => drawer.querySelector(`a[href="${url}"]`)!.closest("li")!;
+  const link = (url: string) => drawer.querySelector(`a[href="${url}"]`)!.parentElement!;
   expect(link("https://resume.example.test/ada").textContent).toContain("Current résumé");
   expect(link("https://resume.example.test/ada").textContent).not.toMatch(/verified|Drive/i);
   expect(link("https://drive.google.com/example").textContent).toContain("Connected Drive was denied access.");
