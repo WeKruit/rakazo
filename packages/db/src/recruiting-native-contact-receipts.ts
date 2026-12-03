@@ -192,3 +192,5 @@ function record(value: unknown): Record<string, unknown> | undefined {
 function nonblank(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0;
 }
+
+export { nativeDirectoryContactLookups } from "./recruiting-directory-lookups.js";

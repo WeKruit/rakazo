@@ -913,6 +913,7 @@ model CloudAgent {
 }
 
 model ExternalEffect {
+  foundEmailFacts RecruitingFoundEmailFact[]
   recruitingReply RecruitingReply? @relation("RecruitingReplyEffect")
   recruitingReplyEmailProofs RecruitingReply[] @relation("RecruitingReplyEmailProof")
   recruitingReplyCrmProofs RecruitingReply[] @relation("RecruitingReplyCrmProof")
@@ -2143,6 +2144,24 @@ model RecruitingSavedProfile {
 }
 
 /// A recruiter's own label on one person across all roles, owner-scoped like notes.
+/// One person's nonempty address observations in an exact native lookup effect.
+model RecruitingFoundEmailFact {
+  effectId String @map("effect_id")
+  effect ExternalEffect @relation(fields: [effectId], references: [id], onDelete: Cascade)
+  ordinal Int
+  spaceId String @map("space_id")
+  userId String @map("user_id")
+  threadId String @map("thread_id")
+  serverId String @map("server_id")
+  serverRevision Int @map("server_revision")
+  createdAt DateTime @map("created_at")
+  linkedinUrl String @map("linkedin_url")
+  emails Json
+  @@id([effectId, ordinal])
+  @@index([spaceId, userId, serverId, serverRevision, createdAt(sort: Desc), effectId(sort: Desc), ordinal], map: "recruiting_found_email_owner_idx")
+  @@map("recruiting_found_email_facts")
+}
+
 /// personKey is the person's account-wide key: "linkedin:/in/<handle>", a role candidate key,
 /// "em:<email>" or "crm:<contact id>".
 model RecruitingContactTag {

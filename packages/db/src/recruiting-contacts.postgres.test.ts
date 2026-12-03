@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { PrismaClient } from "./client.js";
 import { createDb } from "./client.js";
+import { nativeDirectoryContactLookups, nativeContactLookupReceipts } from "./recruiting-native-contact-receipts.js";
 import { ensureStageCandidateProfiles } from "./recruiting-stage-contacts.js";
 import { listRecruitingCandidates, openRecruitingRoleInTransaction } from "./recruiting.js";
 import { readRecruitingActivity } from "./recruiting-analytics.js";
@@ -884,6 +885,49 @@ describePostgres("all-roles contacts (PostgreSQL)", () => {
     await projection(null, null);
     expect((await prisma.recruitingCandidate.findUniqueOrThrow({ where: membership })).contactName)
       .toBe("Direct");
+  });
+
+  it("projects only trusted native email receipts and honors changes to their source or registration", async () => {
+    const server = await prisma.mcpServer.create({ data: {
+      spaceId, userId, slug: "find", name: "Find", transport: "streamable_http",
+      endpoint: "https://mcp.fullenrich.com/mcp",
+    } });
+    const route = { connectorId: "mcp", resourceId: server.id, resourceRevision: 1, toolName: "native_find_emails" };
+    const url = "https://www.linkedin.com/in/lookup-owner";
+    const email = { address: "owner@example.test", type: "work", status: "DELIVERABLE" };
+    const body = { people: [{ linkedin_url: { value: url }, emails: [email] }] };
+    const input = { kind: "connector", spaceId, runId: `${suffix}-backend-run`, status: "completed",
+      request: ["__rakazoCatalogTool", "direct", { route, args: {} }],
+      result: { providerResult: { structuredContent: body } } };
+    const create = (label: string) => prisma.externalEffect.create({data:{...input, idempotencyKey:`${suffix}-proof-${label}`}});
+    const first = await create("first");
+    const newer = await create("newer");
+    const read = () => nativeDirectoryContactLookups(prisma, actor);
+    async function compare() {
+      expect((await read()).emails).toEqual((await nativeContactLookupReceipts(prisma, actor)).emails);
+    }
+    const key = "linkedin:/in/lookup-owner";
+    expect((await read()).emails.get(key)).toEqual([email]);
+    expect((await nativeDirectoryContactLookups(prisma, other)).emails.size).toBe(0);
+    const alternate = { ...email, status: "UNDELIVERABLE" };
+    const updated = { people: [{ linkedin_url: url, emails: [alternate] }] };
+    await prisma.externalEffect.update({where:{id:newer.id},data:{
+      request:["__rakazoCatalogTool","connectors_execute_tool",{arguments:{}},route],
+      result:{content:[{type:"text",text:JSON.stringify(updated)}]},
+    }});
+    expect((await read()).emails.get(key)).toEqual([alternate]);
+    await compare();
+    await prisma.externalEffect.update({where:{id:newer.id},data:{
+      result:{structuredContent:body,content:[{type:"text",text:JSON.stringify(updated)}]},
+    }});
+    expect((await read()).emails.get(key)).toEqual([email]);
+    await compare();
+    await prisma.externalEffect.delete({where:{id:first.id}});
+    expect((await read()).emails.size).toBe(0);
+    await prisma.externalEffect.update({where:{id:newer.id},data:{result:input.result}});
+    await prisma.mcpServer.update({where:{id:server.id},data:{revision:2}});
+    await compare();
+    expect((await read()).emails.size).toBe(0);
   });
 
 });
