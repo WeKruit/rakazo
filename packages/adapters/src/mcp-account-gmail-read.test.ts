@@ -150,16 +150,24 @@ it.each([
       }
       if (scenario === "revoked grant") f.state.available = false;
       const events: ConnectorEvent[] = [];
+      const readStarted = Date.now();
       for await (const event of f.connector.execute(
         { tool: tool!.name, route: tool!.route!, executionId: "read", args },
         context,
       ))
         events.push(event);
+      const observation = { checkedAt: expect.stringMatching(/^\d{4}-/), scope: { kind: "conversation", conversationId: chatId, sourceId: f.server.id } };
+      if (search || ["sent", "received", "thread"].includes(scenario)) {
+        const result = events.find((event) => event.type === "result");
+        const checked = (result?.data as { structuredContent: { checkedAt: string } }).structuredContent.checkedAt;
+        expect(Date.parse(checked)).toBeGreaterThanOrEqual(readStarted);
+        expect(Date.parse(checked)).toBeLessThanOrEqual(Date.now());
+      }
       if (search) {
         expect(searchReads).toBe(2);
         expect(events).toContainEqual(expect.objectContaining({ type: "result", data: expect.objectContaining({
           structuredContent: {
-            scope: { kind: "conversation", conversationId: chatId, sourceId: f.server.id },
+            ...observation,
             threads: [{ id: "gmail-thread" }], nextPageToken: "third",
           },
         }) }));
@@ -171,13 +179,14 @@ it.each([
             data: expect.objectContaining({
               structuredContent: thread
                 ? {
+                    ...observation,
                     id: "gmail-thread",
                     messages: messages.map((m) => ({
                       ...m,
                       inboxUrl: inboxMessagePath(chatId, key, m.id),
                     })),
                   }
-                : { ...response, inboxUrl: inboxMessagePath(chatId, key, id) },
+                : { ...response, ...observation, inboxUrl: inboxMessagePath(chatId, key, id) },
             }),
           }),
         );

@@ -1770,9 +1770,6 @@ export class McpConnector implements ConnectorProvider {
           const allowed = await readableGmailIds(this.prisma, gmailRole, "providerThreadId", ids);
           // A Gmail search result can quote any message in a thread. Return only scoped thread IDs.
           const filtered = {
-            scope: gmailRole.conversationId
-              ? { kind: "conversation", conversationId: gmailRole.conversationId, sourceId: gmailRole.sourceId }
-              : { kind: "role", roleId: gmailRole.roleId, sourceId: gmailRole.sourceId },
             threads: ids.filter((id) => allowed.has(id)).map((id) => ({ id })),
             ...(typeof body?.nextPageToken === "string"
               ? { nextPageToken: body.nextPageToken }
@@ -1806,6 +1803,13 @@ export class McpConnector implements ConnectorProvider {
             );
           }
         }
+        // Timestamp this successful checked provider read, independently of when an email arrived.
+        const original = mcpObject(result);
+        if (!original) throw Error("Gmail returned an unreadable response");
+        const observed = { ...original, checkedAt: new Date().toISOString(), scope: gmailRole.conversationId
+          ? { kind: "conversation", conversationId: gmailRole.conversationId, sourceId: gmailRole.sourceId }
+          : { kind: "role", roleId: gmailRole.roleId, sourceId: gmailRole.sourceId } };
+        result = { ...result, structuredContent: observed, content: [{ type: "text", text: JSON.stringify(observed) }] };
       }
       if (result.isError && providerRefusesConnection(mcpErrorText(result))) {
         getLogger().warn("mcp.call.refused", {
