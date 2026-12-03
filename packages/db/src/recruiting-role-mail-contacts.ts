@@ -13,12 +13,12 @@ import { roleMaterialCandidateIdentities } from "./recruiting-candidate-identiti
  * Recompute from the original records so prior sends and later person evidence use one path.
  */
 export function roleMailContactsSql(roleIds: Prisma.Sql) {
-  return Prisma.sql`WITH campaigns AS MATERIALIZED (
+  return Prisma.sql`WITH visible_role_ids AS MATERIALIZED (${roleIds}), campaigns AS MATERIALIZED (
     SELECT c.*, r."sourceThreadId"
     FROM recruiting_role_campaigns c
     JOIN recruiting_roles r ON r.id=c."roleId" AND r."userId"=c."userId" AND r."spaceId"=c."spaceId"
     JOIN mcp_servers s ON s.id=c."mcpServerId" AND s."userId"=r."userId" AND s."spaceId"=r."spaceId" AND s.endpoint='https://mcp.instantly.ai/mcp'
-    WHERE c."roleId" IN (${roleIds}) AND r."archivedAt" IS NULL
+    WHERE c."roleId" IN (SELECT * FROM visible_role_ids) AND r."archivedAt" IS NULL
   ), delivery_receipts AS MATERIALIZED (
     ${campaignReceiptThreadsSql(Prisma.sql`SELECT DISTINCT "spaceId" FROM campaigns`)}
   ), receipts AS MATERIALIZED (
@@ -58,15 +58,23 @@ export function roleMailContactsSql(roleIds: Prisma.Sql) {
       SELECT rc."candidateKey" FROM recruiting_candidates rc
         WHERE rc."roleId"=n."roleId" AND lower(rc."contactEmail")=n.email
       UNION ALL
-      SELECT rc."candidateKey" FROM recruiting_candidates rc
-        JOIN recruiting_roles r ON r.id=rc."roleId"
-        JOIN recruiting_saved_profiles sp ON sp."ownerUserId"=r."userId" AND sp."spaceId"=r."spaceId" AND sp."personKey"=rc."candidateKey"
-        WHERE rc."roleId"=n."roleId" AND sp.profile->>'email' IS NOT NULL AND md5(lower(btrim(sp.profile->>'email')))=md5(n.email) AND lower(btrim(sp.profile->>'email'))=n.email
+      SELECT rc."candidateKey" FROM recruiting_roles owner
+        CROSS JOIN LATERAL (
+          SELECT sp."personKey" FROM recruiting_saved_profiles sp
+          WHERE sp."ownerUserId"=owner."userId" AND sp."spaceId"=owner."spaceId"
+            AND sp.profile->>'email' IS NOT NULL AND md5(lower(btrim(sp.profile->>'email')))=md5(n.email)
+            AND lower(btrim(sp.profile->>'email'))=n.email
+          OFFSET 0
+        ) matched
+        JOIN recruiting_candidates rc ON rc."roleId"=n."roleId" AND rc."candidateKey"=matched."personKey"
+        WHERE owner.id=n."roleId"
       UNION ALL
-      SELECT rc."candidateKey" FROM recruiting_candidates rc
-        JOIN recruiting_role_campaigns c ON c."roleId"=rc."roleId"
-        WHERE rc."roleId"=n."roleId" AND lower(btrim(c.state->'leads'->rc."candidateKey"->>'email'))=n.email
-          AND nullif(c.state->'leads'->rc."candidateKey"->>'leadId','') IS NOT NULL
+      SELECT lead.key FROM recruiting_role_campaigns c
+        CROSS JOIN LATERAL jsonb_each(CASE WHEN jsonb_typeof(c.state->'leads')='object'
+          THEN c.state->'leads' ELSE '{}'::jsonb END) lead
+        JOIN recruiting_candidates rc ON rc."roleId"=c."roleId" AND rc."candidateKey"=lead.key
+        WHERE c."roleId"=n."roleId" AND lower(btrim(lead.value->>'email'))=n.email
+          AND nullif(lead.value->>'leadId','') IS NOT NULL
     ) claims WHERE claims.person<>n.key ORDER BY claims.person
   ) AS sources
   FROM named n`;
@@ -130,10 +138,17 @@ export async function readRoleMailContacts(
 ) {
   const contacts = await tx.$queryRaw<RoleMailContact[]>(
     roleMailContactsSql(Prisma.sql`
-    SELECT r.id FROM recruiting_roles r JOIN threads t ON t.id=r."sourceThreadId"
+    WITH visible_threads AS MATERIALIZED (
+      SELECT t.id FROM chat_groups g JOIN threads t ON t."groupId"=g.id
+      WHERE g."userId"=${actor.userId} AND g."spaceId"=${actor.spaceId} AND g."archivedAt" IS NULL
+        AND t."userId"=${actor.userId} AND t."spaceId"=${actor.spaceId}
+      UNION ALL
+      SELECT t.id FROM threads t WHERE t."userId"=${actor.userId} AND t."spaceId"=${actor.spaceId}
+        AND t."groupId" IS NULL
+    )
+    SELECT r.id FROM visible_threads t JOIN recruiting_roles r ON r."sourceThreadId"=t.id
     WHERE r."userId"=${actor.userId} AND r."spaceId"=${actor.spaceId} AND r."archivedAt" IS NULL
       ${roleId ? Prisma.sql`AND r.id=${roleId}` : Prisma.empty}
-      AND NOT EXISTS (SELECT 1 FROM chat_groups g WHERE g.id=t."groupId" AND g."archivedAt" IS NOT NULL)
   `),
   );
   if (!contacts.length) return contacts;
@@ -266,9 +281,16 @@ export async function accountMailContactKeys(
       WHERE a."userId"=${actor.userId} AND a."spaceId"=${actor.spaceId} AND a."roleId" IN (SELECT "roleId" FROM named)
     )
     SELECT DISTINCT n."roleId" FROM named n JOIN targets t ON t."roleId"=n."roleId"
-    JOIN recruiting_crm_role_contacts rc ON rc."roleId"=t."storedRoleId" AND rc."archivedAt" IS NULL
-    JOIN recruiting_crm_contacts cc ON cc.id=rc."contactId" AND cc."userId"=${actor.userId} AND cc."spaceId"=${actor.spaceId}
-      AND cc."archivedAt" IS NULL AND cc.email IS NOT NULL AND md5(lower(btrim(cc.email)))=md5(n.email) AND lower(btrim(cc.email))=n.email
+    CROSS JOIN LATERAL (
+      SELECT rc."contactId" FROM recruiting_crm_role_contacts rc
+      WHERE rc."roleId"=t."storedRoleId" AND rc."archivedAt" IS NULL
+      OFFSET 0
+    ) member CROSS JOIN LATERAL (
+      SELECT cc.email FROM recruiting_crm_contacts cc
+      WHERE cc.id=member."contactId" AND cc."userId"=${actor.userId} AND cc."spaceId"=${actor.spaceId}
+        AND cc."archivedAt" IS NULL AND cc.email IS NOT NULL
+      OFFSET 0
+    ) matched WHERE lower(btrim(matched.email))=n.email
   `);
   for (const { roleId } of roles) {
     const named = contacts.filter((row) => row.roleId === roleId);
