@@ -13,8 +13,9 @@ import { IsolationError } from "@rakazo/db";
 import { z } from "zod";
 import { readBoundedText } from "./connector-http.js";
 import { sanitizeConnectorError, scopeRefusal } from "./connector-safety.js";
-import { GmailAnswerError, gmailRawMessage, gmailReplyHeaders } from "./gmail-message.js";
+import { GmailAnswerError, gmailDispatchMessageId, gmailRawMessage, gmailReplyHeaders } from "./gmail-message.js";
 import {
+  GMAIL_SENT_RECEIPT,
   GMAIL_REPLY_HEADERS,
   GMAIL_SENDER,
   savedGmailReplyHeaders,
@@ -149,6 +150,38 @@ export async function* sendGmail(
       yield { type: "result", data: { mailbox } };
       return;
     }
+    const findSent = async (key: string, original: { runId?: string; body: string }) => {
+      const marker = gmailDispatchMessageId(server.id, mailbox, key);
+      const page = await gmail(`messages?q=${encodeURIComponent("rfc822msgid:" + marker)}&labelIds=SENT&maxResults=2`);
+      const hits = z.array(z.object({ id: z.string().min(1) })).safeParse(page.messages);
+      if (!hits.success || hits.data.length !== 1 || page.nextPageToken) return undefined;
+      const id = hits.data[0]!.id;
+      const record = await gmail(`messages/${encodeURIComponent(id)}?format=metadata&metadataHeaders=Message-ID&metadataHeaders=Subject`);
+      const parsed = z.object({ id: z.literal(id), threadId: z.string().min(1),
+        labelIds: z.array(z.string()), payload: z.object({ headers: z.array(z.object({
+          name: z.string(), value: z.string(),
+        })) }),
+      }).safeParse(record);
+      if (!parsed.success || !parsed.data.labelIds.includes("SENT")) return undefined;
+      const ids = parsed.data.payload.headers.filter(header => header.name.toLowerCase() === "message-id");
+      if (ids.length !== 1 || ids[0]!.value.trim() !== marker) return undefined;
+      const timestamp = Number(record.internalDate);
+      if (original.runId && Number.isFinite(timestamp) && timestamp > 0) {
+        await recordOwnMailboxSend(deps.prisma, { ...context, runId: original.runId }, {
+          sourceId: server.id, sourceName: server.name, mailbox, to: input.to[0]!,
+          subject: parsed.data.payload.headers.find(header => header.name.toLowerCase() === "subject")?.value ?? "",
+          body: original.body, messageId: id, threadId: parsed.data.threadId,
+          sentAt: new Date(timestamp).toISOString(),
+        });
+      }
+      return { id, threadId: parsed.data.threadId };
+    };
+    if (call.route!.toolName === GMAIL_SENT_RECEIPT) {
+      const found = await findSent(call.executionId, {runId: context.runId, body: input.body});
+      yield { type: "result", data: found ? { structuredContent: { sent: true, to: input.to[0],
+        from: mailbox, messageId: found.id, threadId: found.threadId } } : {} };
+      return;
+    }
     const readReply = async (threadId: string) =>
       gmailReplyHeaders(
         await gmail(
@@ -217,12 +250,7 @@ export async function* sendGmail(
       deps.prisma,
       context,
       input.to[0]!,
-      async (to, after) =>
-        (
-          (await gmail(
-            `messages?q=${encodeURIComponent(`in:sent to:${to} after:${Math.floor(after.getTime() / 1000)}`)}&maxResults=1`,
-          )) as { messages?: { id: string; threadId?: unknown }[] }
-        ).messages?.[0],
+      findSent,
     );
     if (settled) {
       yield { type: "error", message: settled };
@@ -266,6 +294,7 @@ export async function* sendGmail(
       method: "POST",
       body: JSON.stringify({
         raw: gmailRawMessage({
+          messageId: gmailDispatchMessageId(server.id, mailbox, call.executionId),
           from: mailbox,
           to: input.to[0]!,
           subject,

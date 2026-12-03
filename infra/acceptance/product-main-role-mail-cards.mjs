@@ -52,6 +52,7 @@ const evidence = {
   passed: false,
 };
 const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
+const loseGmailReceipt = process.argv.includes("--lose-gmail-receipt");
 const stopAndReopen = process.argv.includes("--stop-and-reopen");
 const edge = await openMailBrowserOrigin(dir, process.env.LAUNCH_WEB_DIR);
 const tokens = new Map();
@@ -72,6 +73,19 @@ const provider = createServer(async (req, res) => {
     return res.end("{}");
   }
   if (url.pathname.endsWith("/profile")) return res.end(JSON.stringify({ emailAddress: mailbox }));
+  const sent = [...inboxes.values()].flat().filter(m => m.from === mailbox);
+  const marker = m => Buffer.from(m.raw, "base64url").toString().match(/^Message-ID: ([^\r\n]+)/im)?.[1];
+  if (url.pathname.endsWith("/messages") && req.method === "GET") {
+    assert.equal(url.searchParams.get("labelIds"), "SENT");
+    const matches = sent.filter(m => url.searchParams.get("q") === "rfc822msgid:" + marker(m));
+    return res.end(JSON.stringify({ messages: matches.map(({id, threadId}) => ({id, threadId})) }));
+  }
+  if (req.method === "GET" && url.pathname.includes("/messages/")) {
+    const m = sent.find(m => m.id === url.pathname.split("/").pop());
+    if (!m) { res.writeHead(404); return res.end("{}"); }
+    return res.end(JSON.stringify({id:m.id,threadId:m.threadId,labelIds:["SENT"],internalDate:String(Date.now()),
+      payload:{headers:[{name:"Message-ID",value:marker(m)}]} }));
+  }
   if (!url.pathname.endsWith("/messages/send") || req.method !== "POST") {
     res.writeHead(404);
     return res.end("{}");
@@ -88,6 +102,7 @@ const provider = createServer(async (req, res) => {
   const id = randomUUID(),
     threadId = randomUUID();
   inboxes.set(to, [...(inboxes.get(to) ?? []), { id, threadId, from: mailbox, to, raw }]);
+  if (loseGmailReceipt) return res.destroy();
   res.end(JSON.stringify({ id, threadId }));
 });
 provider.listen(0, "127.0.0.1");
@@ -580,9 +595,17 @@ try {
         dir,
         mailboxBase,
         chosen.effectId,
+        ...(loseGmailReceipt && attempt === 0 ? ["--expect-unknown"] : []),
       ]);
     }
     evidence.freshWorkerProcesses = 2;
+    if (loseGmailReceipt) {
+      const settled = await p.externalEffect.findUniqueOrThrow({where:{id:chosen.effectId}});
+      const [mail] = await delivered(chosen.recipient);
+      assert.equal(settled.status,"completed");
+      assert.equal(settled.result.emails[0].result.structuredContent.messageId,mail.id);
+      evidence.recoveredGmailReceipt = {originalCardId:chosen.cardId, effectId:settled.id, messageId:mail.id};
+    }
   } else {
     const sent = await chosen.resume();
     assert.equal(sent.details?.emails?.[0]?.status, "sent", JSON.stringify(sent.details));

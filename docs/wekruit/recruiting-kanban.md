@@ -6,6 +6,8 @@
 
 同日另用正式 worker、队列和独立合成邮箱验证了邮件在途崩溃。招聘者批准后，邮箱已接收原文，worker 尚未收到响应，数据库仍显示执行中，此时终止整个 worker 进程组。替代 worker 恢复到同一审批，隔离邮箱只收到一次。原卡保留所回复的来信，显示送达待确认且无法再次批准。供应商的发送 ID 随响应丢失，本轮没有验证自动补回该 ID 的能力。[在途宕机验收入口](../../infra/acceptance/product-candidate-correspondence.mjs)（`--shared-question --crash-after-send`）
 
+Gmail 原审批可以凭发送前生成的 RFC Message-ID 核回。受控邮箱接收首邀和 PDF 后断开连接。第二个进程用原卡、原发信账号和该标识查询 Sent，再读取唯一命中邮件的实际标头。原效果转为已发送，对上邮箱里的同一条 Gmail 记录，第二位已停候选人零封。未命中、标头有误、多个结果及非 Sent 记录均保留待确认。旧版邮件没有该标头时也保留待确认。Instantly 的回复接口接收来信 UUID，发出邮件的 ID 和 Message-ID 都是只读，回执丢失时仍在同一原卡显示待确认。[Gmail 发送契约](https://developers.google.com/workspace/gmail/api/guides/sending) · [Gmail 精确查询](https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages/list) · [Instantly 官方回复契约](https://github.com/Instantly-ai/instantly-starter-kit/blob/main/docs/api/emails.md) · [Instantly 邮件字段](https://developer.instantly.ai/api-reference/schemas/email) · [原卡复验入口](../../infra/acceptance/product-main-role-mail-cards.mjs)（`--stop-and-reopen --lose-gmail-receipt`）
+
 ## M3 / M4 / M7 · 新主题、跨岗转发与 CRM 原信
 
 12 月 3 日在本机隔离库重跑 31 项来信归属回归。单岗候选人的新主题进入本岗。地址关联两岗时，转发先留给 Kruit；招聘者选岗后，只有所选岗位获得正文与附带的用户材料，重放只交付一次。独立 Chromium 旅程用普通招聘者打开两岗三封合成 Gmail 原件，再从档案首次打开、刷新、换人、返回、换岗五次实际点击来源，逐次核对发件人、全文与下载的同名简历字节。首次同版验收发现测试仍按旧按钮名和旧材料布局查找，已改为使用实际的「查看姓名」按钮并点击材料原信。两组实测分别覆盖路由和浏览器，使用受控邮件与工具选择。[归属回归](../../packages/adapters/src/candidate-mail-arrival.postgres.test.ts) · [档案到原信的浏览器旅程](../../infra/acceptance/product-candidate-material-profile.mjs)

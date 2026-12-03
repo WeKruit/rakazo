@@ -103,18 +103,12 @@ async function earlierOwnMailboxSend(
   return sent && { at: sent.updatedAt.toISOString(), unknown: sent.status === "uncertain" };
 }
 
-/**
- * Settles this account's earlier own-mailbox sends to this address whose outcome is unknown, from
- * the mailbox's own Sent folder, before another email goes to them. Stripe's idempotency rules
- * (docs.stripe.com/api/idempotent_requests): an unknown result is resolved from the provider's
- * state, never by sending blind. Found there: that send becomes sent and this one stops, returning
- * why. Not there: it becomes failed (it never went out) and this one goes ahead.
- */
+/** Only a positive match for the original dispatch can settle a lost send receipt. */
 export async function settleUnknownOwnMailboxSends(
   prisma: Pick<PrismaClient, "externalEffect" | "run">,
   context: Pick<AdapterContext, "spaceId" | "userId" | "runId">,
   to: string,
-  sentSince: (to: string, after: Date) => Promise<{ id: string; threadId?: unknown } | undefined>,
+  findSent: (key: string, original: { runId?: string; body: string }) => Promise<{ id: string; threadId: string } | undefined>,
 ): Promise<string | undefined> {
   const address = to.trim().toLowerCase();
   const rows = await prisma.externalEffect.findMany({
@@ -125,31 +119,20 @@ export async function settleUnknownOwnMailboxSends(
       kind: { endsWith: "__send_message" },
     },
     orderBy: { createdAt: "asc" },
-    take: 50,
-    select: { id: true, status: true, request: true, createdAt: true },
+    select: { id: true, idempotencyKey: true, request: true, runId: true },
   });
-  for (const row of rows) {
-    if (requestedTo(row.request) !== address) continue;
-    // A minute before the attempt, so a clock gap between us and the mailbox never hides it.
-    const found = await sentSince(address, new Date(row.createdAt.getTime() - 60_000));
+  const row = rows.find(row => requestedTo(row.request) === address);
+  if (row) {
+    const body = object(row.request)?.body;
+    const found = await findSent(row.idempotencyKey, {runId:row.runId, body:typeof body === "string" ? body : ""});
+    if (!found) return `An earlier email to ${address} is awaiting delivery confirmation. No new email was sent.`;
     await prisma.externalEffect.updateMany({
       where: { id: row.id, spaceId: context.spaceId, status: "uncertain" },
-      data: found
-        ? {
-            status: "completed",
-            result: {
-              structuredContent: {
-                sent: true,
-                to: address,
-                messageId: found.id,
-                threadId: typeof found.threadId === "string" ? found.threadId : null,
-              },
-            },
-          }
-        : { status: "failed" },
+      data: { status: "completed", result: { structuredContent: {
+        sent: true, to: address, messageId: found.id, threadId: found.threadId,
+      } } },
     });
-    if (found)
-      return `Nothing was sent: the earlier email to ${address} (${row.createdAt.toISOString().slice(0, 16).replace("T", " ")} UTC) went out; it is in the mailbox's Sent folder.`;
+    return `The mailbox confirms the earlier email to ${address} was sent. No new email was sent.`;
   }
   return undefined;
 }

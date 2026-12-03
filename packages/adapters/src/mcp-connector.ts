@@ -74,6 +74,7 @@ import {
 import { GmailSendInput, isOwnGmailSend, sendGmail } from "./gmail-send.js";
 import { GMAIL_RECEIVED_FILES, readRoleGmailFiles } from "./gmail-received-files.js";
 import {
+  GMAIL_SENT_RECEIPT,
   GMAIL_REPLY_HEADERS,
   GMAIL_SENDER,
 } from "./gmail-reply-approval.js";
@@ -1242,6 +1243,7 @@ export class McpConnector implements ConnectorProvider {
       }
       if (
         (call.route.toolName === GMAIL_SEND ||
+          call.route.toolName === GMAIL_SENT_RECEIPT ||
           call.route.toolName === GMAIL_REPLY_HEADERS ||
           call.route.toolName === GMAIL_SENDER ||
           call.route.toolName === GMAIL_THREAD_SIGNALS ||

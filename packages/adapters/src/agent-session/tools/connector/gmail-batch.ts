@@ -243,6 +243,7 @@ export function gmailBatchDefinition(
       });
       if (effect.spaceId !== call.scope.spaceId)
         throw new Error("This send does not belong to this space.");
+      let earlierDeliveries: Map<string, Record<string, unknown>> | undefined;
       if (!(await deps.effects.begin(effectId, "approved"))) {
         // Another call took the batch, or it finished: the people already done keep their
         // outcome below and the rest go once; a finished batch returns what it stored.
@@ -250,13 +251,20 @@ export function gmailBatchDefinition(
           where: { id: effectId },
           select: { status: true, result: true },
         });
-        if (current.status !== "executing") {
+        if (current.status === "uncertain") {
+          const deliveries = object(current.result)?.emails;
+          if (!Array.isArray(deliveries))
+            return { status: "unknown", result: current.result as JsonValue };
+          earlierDeliveries = new Map(deliveries.flatMap(value => {
+            const delivery = object(value);
+            return delivery && typeof delivery.to === "string" ? [[delivery.to, delivery] as const] : [];
+          }));
+        }
+        if (current.status !== "executing" && current.status !== "uncertain") {
           const stored = storedOutcome(
             { status: current.status, result: (current.result ?? null) as JsonValue },
             tool.name,
           );
-          if (current.status === "uncertain")
-            return { status: "unknown", result: (current.result ?? null) as JsonValue };
           if ("result" in stored) return { status: "sent", result: stored.result };
           throw new Error(
             `The ${tool.name} send is ${current.status}; it was not dispatched again.`,
@@ -265,6 +273,22 @@ export function gmailBatchDefinition(
       }
       const people: Array<Record<string, unknown>> = [];
       for (const email of batch.emails) {
+        if (earlierDeliveries) {
+          const prior = earlierDeliveries.get(email.to[0]);
+          if (!prior || prior.status !== "unknown") {
+            people.push(prior ?? { to: email.to[0], status: "unknown" });
+            continue;
+          }
+          // A finished batch may only recover a recipient's existing dispatch.
+          const child = await deps.prisma.externalEffect.findUnique({
+            where: { idempotencyKey: personKey(effect.idempotencyKey, email.to[0]) },
+            select: { status: true },
+          });
+          if (!child || !["completed", "executing", "uncertain"].includes(child.status)) {
+            people.push(prior);
+            continue;
+          }
+        }
         people.push(
           await sendPerson(
             deps,

@@ -31,7 +31,8 @@ import {
 import { collectLogIds } from "../../../composio-connector.js";
 import { sanitizeConnectorError } from "../../../connector-safety.js";
 import { oneAtATime } from "../../../one-at-a-time.js";
-import { beginOwnMailboxDelivery } from "../../../own-mailbox-sends.js";
+import { GMAIL_SENT_RECEIPT } from "../../../gmail-reply-approval.js";
+import { ownMailboxSendRecord, beginOwnMailboxDelivery } from "../../../own-mailbox-sends.js";
 import { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "../../../people-search-runs.js";
 import { retryWhileOutOfCredits } from "../../../provider-credits.js";
 import { isPeopleSearchEndpoint } from "../../../recruiting-profiles.js";
@@ -494,7 +495,7 @@ export function createConnectorSend(deps: ConnectorCatalogDeps): ConnectorSend {
     // A row the caller did not actually take reads its stored outcome instead of sending.
     const from = options.begun && effect.status === "executing" ? "begun" : "approved";
     if (from !== "begun" && effect.status !== "approved")
-      return dispatchOnce(deps, tool, args, call, effectId, effect.idempotencyKey, from, extra);
+      return dispatchOnce(deps, tool, args, call, effectId, effect.idempotencyKey, from, extra, undefined, ownGmail);
     return dispatchOnce(deps, tool, args, call, effectId, effect.idempotencyKey, from, extra, {
       result: effect.result,
       createdAt: effect.createdAt,
@@ -521,6 +522,7 @@ async function dispatchOnce(
   from: "approved" | "intended" | "begun",
   extra: Partial<AdapterContext> = {},
   approval?: { result: unknown; createdAt: Date; recipients: string[]; ownGmail?: boolean },
+  gmailRecovery = false,
 ): Promise<SendOutcome> {
   const begin = async () =>
     from === "begun" ||
@@ -589,6 +591,15 @@ async function dispatchOnce(
   if ("previous" in executed) {
     // Another call took this effect: its stored outcome is this call's, and nothing is resent.
     const current = await deps.effects.outcome(effectId, tool.name);
+    if (current.status === "uncertain" && tool.route?.toolName === "send_message" &&
+        tool.route.connectorId === "mcp" && (approval?.ownGmail || gmailRecovery)) {
+      const verifier = { ...tool, route: { ...tool.route, toolName: GMAIL_SENT_RECEIPT } };
+      const receipt = await execute(deps, verifier, args, call, key).catch(() => undefined);
+      if (receipt && "result" in receipt && ownMailboxSendRecord(receipt.result)?.messageId) {
+        await deps.effects.complete(effectId, "succeeded", receipt.result as JsonValue);
+        return { status: "sent", result: receipt.result as JsonValue };
+      }
+    }
     if (current.status === "uncertain") return { status: "unknown", result: current.result };
     const stored = storedOutcome(current, tool.name);
     if ("result" in stored) return { status: "sent", result: stored.result };

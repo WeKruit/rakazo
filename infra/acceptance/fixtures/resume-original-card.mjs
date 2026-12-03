@@ -100,7 +100,11 @@ try {
     progress() {},
     memo: { async getMemo() {}, async setMemo() {} },
   });
-  assert.equal(result.details?.emails?.[0]?.status, "sent", JSON.stringify(result.details));
+    if (process.argv.includes("--expect-unknown")) {
+    assert.equal(result.details?.deliveryStatus, "unknown", JSON.stringify(result.details));
+  } else {
+    assert.equal(result.details?.emails?.[0]?.status, "sent", JSON.stringify(result.details));
+  }
 } finally {
   await connector.close();
   await prisma.$disconnect();

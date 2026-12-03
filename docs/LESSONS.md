@@ -529,3 +529,5 @@ that repeats into the existing line instead of adding another.
 
 - For a next-round sourcing instruction, compare its native recruiter receipt with the resumed sourcer input and the outgoing provider request. Check a failed run, a later correction and the first successful collection before deciding whether the instruction has been used.
 - A reusable procedure can be read correctly and still produce the wrong deliverable when publication adds an unrequested step. Compare the published body with the approved method, then exercise it in a different role.
+
+- 2026-12-03 · A sent-folder search by recipient and time can select a different email. Bind a provider-supported identifier to each approved dispatch before sending, verify that exact sent item, and preserve uncertainty when the identifier or positive proof is unavailable.

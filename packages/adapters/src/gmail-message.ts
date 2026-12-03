@@ -96,15 +96,22 @@ export function gmailReplyHeaders(
   };
 }
 
+export function gmailDispatchMessageId(sourceId: string, mailbox: string, executionId: string) {
+  const digest = createHash("sha256").update(JSON.stringify([sourceId, mailbox.toLowerCase(), executionId])).digest("hex");
+  return `<${digest}@mail.wekruit.com>`;
+}
+
 export function gmailRawMessage(input: {
   from: string;
   to: string;
   subject: string;
   body: string;
+  messageId?: string;
   reply?: Omit<GmailReplyHeaders, "subject">;
   attachment?: { name: string; bytes: Uint8Array };
 }): string {
   const headers = [
+    ...(input.messageId ? [`Message-ID: ${input.messageId}`] : []),
     `From: ${input.from}`,
     `To: ${input.to}`,
     `Subject: ${mimeHeader(input.subject)}`,
