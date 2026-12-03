@@ -229,6 +229,14 @@ async function readRoleEvidence(
         const address = addressparser(message.from)[0]?.address?.trim().toLowerCase();
         if (address) receivedCounts.set(address, (receivedCounts.get(address) ?? 0) + 1);
       }
+      const addresses = new Set([...receivedCounts.keys(), ...(sender ? [sender] : [])]);
+      const stopKeys = [...addresses].flatMap(email =>
+        [JSON.stringify([key.spaceId, key.userId, email]), ...(role ? [JSON.stringify([key.spaceId, key.userId, email, role.id])] : [])]
+          .map(value => "outreach-contact-stop:" + value));
+      const contactStops = stopKeys.length ? await tx.externalEffect.findMany({
+        where: { spaceId: key.spaceId, kind: "outreach_contact_stop", status: "completed", idempotencyKey: { in: stopKeys }, run: { userId: key.userId } },
+        select: { id: true, request: true, result: true },
+      }) : [];
       return {
         roleInbox: {
           asOf,
@@ -242,6 +250,13 @@ async function readRoleEvidence(
                   "Report this reply’s actual delivery outcome. Other conversations have their own notifications.",
               }
             : {}),
+          ...(contactStops.length ? { contactStopEvidence: "These completed receipts are current contact restrictions. Apply their recorded scope even when earlier correspondence describes a different state." } : {}),
+          activeContactStops: contactStops.map(row => ({
+            receiptId: row.id,
+            email: (row.request as { email: string }).email,
+            roleId: (row.request as { roleId?: string }).roleId ?? null,
+            stoppedAt: (row.result as { stoppedAt: string }).stoppedAt,
+          })),
           receivedMessagesInViewBySender: Object.fromEntries(receivedCounts),
           hasEarlierMessages: rows.length > recentMessages,
           messages,

@@ -534,3 +534,5 @@ that repeats into the existing line instead of adding another.
 - A cross-role handoff that includes a valid artifact ID can still return 404. Commit the recruiter-supplied file block on the receiving task in the same transaction, then open the file under the receiving role and compare its bytes.
 
 - A known sender can start a new subject about a different opening. Preserve the provider thread and confirmed assignment as evidence, and compare fresh correspondence against all authorized open roles before filing or enabling role reads.
+
+- When a contact stop invalidates a pending send, expire that original card in the same transaction, resume its parked call with the stop receipt, and surface the next eligible card. A later manual rejection is not evidence that the stop itself retired the approval.

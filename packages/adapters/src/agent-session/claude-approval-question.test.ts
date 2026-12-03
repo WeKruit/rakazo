@@ -67,6 +67,7 @@ describe("the product's authority after the read-only card turn", () => {
       scope: "stored role inbox" as const,
       asOf: original.at,
       messages: [original],
+      activeContactStops: [],
       receivedMessagesInViewBySender: { [original.from]: 1 },
       hasEarlierMessages: false,
     };

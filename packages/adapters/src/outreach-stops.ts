@@ -2,6 +2,8 @@ import type { AdapterContext } from "@rakazo/adapter-kit";
 import type { PrismaClient, RoleCampaignBinding } from "@rakazo/db";
 import {
   IsolationError,
+  candidateMailDispatchLock,
+  cancelStoppedMailApprovals,
   isRoleCrmDecisionKey,
   listRoleCampaigns,
   Prisma,
@@ -28,7 +30,7 @@ const stopKey = (actor: Pick<AdapterContext, "spaceId" | "userId">, email: strin
 
 /** Records that this person is never contacted again from this account; sends nothing. */
 export async function recordContactStop(
-  prisma: Pick<PrismaClient, "externalEffect">,
+  prisma: PrismaClient,
   context: Pick<AdapterContext, "spaceId" | "userId" | "runId">,
   email: string,
   campaignId: string | null,
@@ -36,19 +38,20 @@ export async function recordContactStop(
 ) {
   if (!context.runId) throw new IsolationError("A run is required to record a stop");
   const idempotencyKey = stopKey(context, email, roleId);
-  const result = { email: address(email), stoppedAt: new Date().toISOString(), campaignId };
-  await prisma.externalEffect.upsert({
-    where: { idempotencyKey },
-    create: {
-      spaceId: context.spaceId,
-      runId: context.runId,
-      kind: KIND,
-      idempotencyKey,
-      status: "completed",
-      request: { email: address(email), ...(roleId ? { roleId } : {}) },
-      result,
-    },
-    update: { status: "completed", result },
+  const runId = context.runId;
+  return prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${JSON.stringify(candidateMailDispatchLock(context))}, 0))::text`;
+    const previous = await tx.externalEffect.findUnique({ where: { idempotencyKey }, select: { status: true } });
+    const result = { email: address(email), stoppedAt: new Date().toISOString(), campaignId };
+    const stop = await tx.externalEffect.upsert({
+      where: { idempotencyKey },
+      create: { spaceId: context.spaceId, runId, kind: KIND, idempotencyKey, status: "completed",
+        request: { email: address(email), ...(roleId ? { roleId } : {}) }, result },
+      update: previous?.status === "completed" ? {} : { status: "completed", runId, result },
+      select: { id: true, result: true },
+    });
+    const cancelledApprovalIds = await cancelStoppedMailApprovals(tx, { ...context, roleId: roleId ?? null }, address(email), stop.id);
+    return { stopReceiptId: stop.id, stoppedAt: (stop.result as typeof result).stoppedAt, cancelledApprovalIds };
   });
 }
 
@@ -268,7 +271,7 @@ export async function stopContact(
   }
   if (roleId && input.campaign_id && !campaigns.has(input.campaign_id))
     throw new Error("The campaign does not belong to this role.");
-  await recordContactStop(prisma, context, email, input.campaign_id ?? null, roleId);
+  const receipt = await recordContactStop(prisma, context, email, input.campaign_id ?? null, roleId);
   if (roleId && allBindings.some(row => row.roleId !== roleId && campaigns.has((row.result as Binding).campaignId as string)))
     throw new Error("New sends are blocked for this role. An existing campaign is shared with another role; its queued follow-ups could not be stopped independently.");
   const stoppedIn: string[] = [];
@@ -313,6 +316,7 @@ export async function stopContact(
   }
   return {
     email,
+    ...receipt,
     stopped: true,
     contactScope: roleId ? "person_in_role" : "person_across_account",
     changesCandidateConsideration: false,

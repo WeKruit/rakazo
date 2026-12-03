@@ -32,6 +32,12 @@ export interface SessionInputPayload {
   recruitingTerminalKey?: string;
   /** For a card answer: the paused call's result (a takeover's hand-back outcome). */
   result?: Record<string, unknown>;
+  /** The exact pending native approval resolved by this input. */
+  effectId?: string;
+  approved?: boolean;
+  cancellationShownOnCard?: boolean;
+  stopReceiptId?: string;
+  toolCallId?: string;
   /** For a card answer: the person handed back the computer a takeover asked for. */
   takeover?: true;
   /** For a recruiting check-in: the replies it reports. */

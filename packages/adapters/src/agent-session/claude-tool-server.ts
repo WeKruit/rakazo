@@ -113,6 +113,7 @@ const PREFIX = "mcp__recruiting__";
 const PEER_TOOLS = new Set(["delegate_work", "stop_work", "wait_for_work"]);
 
 export interface ClaudeCardAnswer {
+  stopReceiptId?: string;
   typed?: boolean;
   toolCallId?: string;
   effectId?: string;
@@ -503,8 +504,9 @@ export function createClaudeToolServer(
             {
               type: "text",
               text: JSON.stringify({
-                source: answer.typed ? "recruiter_chat" : "recruiter_card",
-                decision: answer.typed ? "recruiter_replied" : "recruiter_declined",
+                source: answer.stopReceiptId ? "saved_contact_stop" : answer.typed ? "recruiter_chat" : "recruiter_card",
+                decision: answer.stopReceiptId ? "approval_expired" : answer.typed ? "recruiter_replied" : "recruiter_declined",
+                ...(answer.stopReceiptId ? { stopReceiptId: answer.stopReceiptId } : {}),
                 effectId: answer.effectId,
                 ...(answer.typed ? {} : { cardStatus: "closed" }),
                 toolCallId: id,

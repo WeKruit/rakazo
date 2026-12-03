@@ -40,7 +40,7 @@ import {
   readRoleReplyApprovalEvidence,
 } from "./agent-session/role-mail-evidence.js";
 import { feedbackTool } from "./agent-session/tools/recruiting/feedback.js";
-import { outreachStops, stopContact } from "./outreach-stops.js";
+import { outreachStops, recordContactStop, stopContact } from "./outreach-stops.js";
 import { recordTools } from "./agent-session/tools/recruiting/records.js";
 import { readActorArtifact } from "./artifact-read.js";
 import { LocalArtifactStore } from "./artifacts.js";
@@ -3182,4 +3182,44 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
     ).toBeNull();
     expect(await readRoleMailEvidence(prisma, key)).not.toHaveProperty("recruiterHistory");
   });
+  it("expires the stopped person's original card, advances its queued sibling, and preserves the other role", async () => {
+    const adam = "selective-adam@example.test";
+    const noah = "selective-noah@example.test";
+    const setup = async (roleId: string) => prisma.run.create({
+      data: { ...scope, threadId: roleId, botId: bot, trigger: "user", status: "completed" },
+    });
+    const [infra, security] = await Promise.all([setup(platform), setup(analytics)]);
+    async function approval(run: typeof infra, to: string, queued = false) {
+      const approval = await prisma.externalEffect.create({ data: { spaceId: id, runId: run.id,
+        kind: "mcp__gmail__send_message", idempotencyKey: randomUUID(), status: "intended",
+        request: { emails: [{ to: [to], body: "Interested?" }] }, result: { gmailSend: true } } });
+      const blocks = [{ kind: "ask" as const, text: "Send?", status: "pending" as const,
+        actions: [{ id: "allow", label: "Send" }, { id: "deny", label: "Discard" }],
+        approvalEffectId: approval.id, toolCallId: randomUUID() }];
+      if (queued) await prisma.externalEffect.update({ where: { id: approval.id }, data: {
+        result: { queuedApproval: { blocks, evidence: { gmailSend: true } } },
+      } });
+      else await prisma.$transaction(tx => createThreadMessageInTransaction(tx, {
+        threadId: run.threadId, role: "bot", runId: run.id, botId: bot, blocks,
+      }));
+      return approval.id;
+    }
+    const inspect = async (effectId: string) => prisma.message.findFirstOrThrow({
+      where: { blocks: { array_contains: [{ approvalEffectId: effectId }] } },
+    });
+    const original = await approval(infra, adam), other = await approval(security, adam), next = await approval(infra, noah, true);
+    const receipt = await recordContactStop(prisma, { ...scope, runId: infra.id }, adam, null, platform);
+    expect(receipt.cancelledApprovalIds).toEqual([original]);
+    const repeated = await recordContactStop(prisma, { ...scope, runId: infra.id }, adam, null, platform);
+    expect(repeated).toEqual({ ...receipt, cancelledApprovalIds: [] });
+    for (const [effect, status] of [[original,"expired"],[other,"pending"],[next,"pending"]] as const)
+      expect((await inspect(effect)).blocks).toEqual([expect.objectContaining({ approvalEffectId: effect, status })]);
+    expect(await answerRunInput(prisma,{ spaceId:id, threadId:platform, runId:infra.id, messageId:(await inspect(original)).id,
+      answeredByUserId:id, answer:"allow" })).toBe(false);
+    const restored = await prisma.sessionInput.findMany({ where: { session: { threadId: platform },
+      payload: { path: ["effectId"], equals: original } } });
+    expect(restored).toHaveLength(1);
+    expect(restored[0]!.payload).toMatchObject({ approved: false, runId: infra.id, stopReceiptId: receipt.stopReceiptId });
+  });
+
 });

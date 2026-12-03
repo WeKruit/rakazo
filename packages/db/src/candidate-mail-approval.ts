@@ -1,5 +1,7 @@
-import { MailReplySchema } from "@rakazo/contracts";
+import { MailReplySchema, MessageBlock } from "@rakazo/contracts";
 import { boundDirectApprovalDetails, catalogApprovalDetails } from "@rakazo/core";
+import { appendEventInTransaction, publishNextQueuedApproval } from "./events.js";
+import { submitConversationInput } from "./session-inputs.js";
 import type { Prisma } from "./client.js";
 
 type Scope = { spaceId: string; userId: string; roleId: string | null };
@@ -60,6 +62,54 @@ export function approvedMailRecipients(shown: unknown, request?: unknown): strin
       ),
     ),
   ];
+}
+
+/** Close only approvals whose entire recipient list is stopped. A partially eligible batch retains
+ * its reviewed audience and the per-recipient dispatch check. Caller holds the contact dispatch lock. */
+export async function cancelStoppedMailApprovals(tx: Prisma.TransactionClient, scope: Scope, email: string, stopReceiptId: string) {
+  const candidates = await tx.externalEffect.findMany({
+    where: { spaceId: scope.spaceId, status: "intended",
+      run: { userId: scope.userId, spaceId: scope.spaceId,
+        ...(scope.roleId ? { thread: { activeRecruitingRoleId: scope.roleId } } : {}) },
+      OR: [{ kind: { endsWith: "__send_message" } }, { kind: { endsWith: "__reply_to_email" } }, { kind: { endsWith: "__activate_campaign" } }] },
+    select: { id: true, result: true, request: true, run: { select: { id: true, threadId: true, botId: true, trigger: true } } },
+    orderBy: [{ run: { threadId: "asc" } }, { id: "asc" }],
+  });
+  const matched = candidates.filter((effect) => {
+    const queued = (effect.result as { queuedApproval?: { evidence?: unknown } } | null)?.queuedApproval;
+    const recipients = approvedMailRecipients(queued?.evidence ?? effect.result, effect.request);
+    return recipients.length === 1 && recipients[0] === email;
+  });
+  const closed: string[] = [];
+  const advances = new Map<string, (typeof matched)[number]["run"]>();
+  for (const { id, run } of matched) {
+    await tx.$queryRaw`SELECT id FROM threads WHERE id=${run.threadId} FOR UPDATE`;
+    const changed = await tx.externalEffect.updateMany({ where: { id, status: "intended" }, data: { status: "cancelled" } });
+    if (!changed.count) continue;
+    closed.push(id);
+    const messages = await tx.message.findMany({ where: { threadId: run.threadId, runId: run.id,
+      role: "bot", blocks: { array_contains: [{ approvalEffectId: id }] } }, select: { id: true, blocks: true } });
+    for (const message of messages) {
+      const saved = MessageBlock.array().parse(message.blocks);
+      const ask = saved.find(b => b.kind === "ask" && b.status === "pending" && b.approvalEffectId === id);
+      if (ask?.kind !== "ask") continue;
+      const blocks = saved.map(b => b === ask ? { ...ask, status: "expired" as const,
+        ...(ask.mailReply ? { mailReply: { ...ask.mailReply, status: "discarded" as const } } : {}) } : b);
+      await tx.message.update({ where: { id: message.id }, data: { blocks } });
+      await appendEventInTransaction(tx, { spaceId: scope.spaceId, threadId: run.threadId, botId: run.botId,
+        type: "thread.message.updated", runId: run.id, allowCancelledRun: true,
+        payload: { messageId: message.id, role: "bot", blocks } });
+      await submitConversationInput(tx, { spaceId: scope.spaceId, userId: scope.userId, threadId: run.threadId, botId: run.botId }, {
+        kind: "cardAnswer", trigger: run.trigger, payload: { effectId: id, approved: false, cancellationShownOnCard: true, stopReceiptId,
+          runId: run.id, ...(ask.toolCallId ? { toolCallId: ask.toolCallId } : {}),
+          text: "Outreach was stopped for this recipient. This approval expired without sending." },
+      });
+      advances.set(run.id, run);
+    }
+  }
+  for (const run of advances.values())
+    await publishNextQueuedApproval(tx, { ...run, runId: run.id, spaceId: scope.spaceId });
+  return closed;
 }
 
 /** Role mail remains private. Only a recruiter's explicit correction of a previously

@@ -682,15 +682,19 @@ describe.skipIf(skip)("connector sends (Postgres)", () => {
       where: { threadId: scope.threadId, runId: current.id, role: "bot" },
     });
     expect(JSON.stringify(card.blocks)).toContain("Re: Backend role");
-    await recordContactStop(p, { ...scope, runId: current.id }, "gmail-stop@example.test", null);
-    await answerRunInput(p, {
+    const receipt = await recordContactStop(p, { ...scope, runId: current.id }, "gmail-stop@example.test", null);
+    expect(receipt.cancelledApprovalIds).toEqual([effect.id]);
+    expect(await p.message.findUnique({ where: { id: card.id } })).toMatchObject({
+      blocks: expect.arrayContaining([expect.objectContaining({ approvalEffectId: effect.id, status: "expired" })]),
+    });
+    expect(await answerRunInput(p, {
       spaceId: scope.spaceId,
       threadId: scope.threadId,
       runId: current.id,
       messageId: card.id,
       answeredByUserId: scope.userId,
       answer: "allow",
-    });
+    })).toBe(false);
     await expect(
       dispatchApproved(
         set,
@@ -701,7 +705,7 @@ describe.skipIf(skip)("connector sends (Postgres)", () => {
         },
         call(services, current.id),
       ),
-    ).rejects.toThrow(/never be contacted again/);
+    ).rejects.toThrow(/cancelled/);
     expect(execute.mock.calls.map(([command]) => command.tool)).not.toContain(gmail.name);
   });
   it.each([true, false])("checks portfolio withdrawal at Gmail card creation and dispatch, separate filing: %s", async (filed) => {
