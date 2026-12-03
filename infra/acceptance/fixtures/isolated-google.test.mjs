@@ -109,12 +109,17 @@ test("the pinned HTTP transport can exchange and refresh Gmail consent and disco
     const next = (await (await callMailbox("search_threads", { ...query, pageToken: firstPage.nextPageToken })).json()).result.structuredContent;
     assert.deepEqual(next, { threads: [{ id: "two-thread" }] });
     const original = (await (await callMailbox("get_message", { messageId: "two" })).json()).result.structuredContent;
+    assert.deepEqual(gmailReads.at(-1).messageIds, ["two"]);
     assert.equal(original.id, "two");
     assert.equal(original.plaintextBody, "Thursday at noon");
     assert.equal(original.threadId, "two-thread");
-    assert.deepEqual(gmailReads.at(-1).messageIds, ["two"]);
+    assert.deepEqual(original.labelIds, ["INBOX"]);
+    const sentThread = inbox.get(sender)[0].threadId;
+    const sent = (await (await callMailbox("get_thread", { threadId: sentThread, messageFormat: "FULL_CONTENT" })).json()).result.structuredContent;
+    assert.deepEqual(sent.messages[0].labelIds, ["SENT"]);
+
     const metadata = (await (await callMailbox("get_thread", { threadId: "one-thread", messageFormat: "METADATA_ONLY" })).json()).result.structuredContent;
-    assert.deepEqual(metadata.messages.map(m => [m.id, m.plaintextBody]), [["one", undefined]]);
+    assert.deepEqual(metadata.messages.map(m => [m.id, m.plaintextBody, m.labelIds]), [["one", undefined, ["INBOX"]]]);
     assert.equal((await callMailbox("get_message", { messageId: "private" })).status, 404);
   }
 });

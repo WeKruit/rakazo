@@ -10,6 +10,7 @@ const gmailRead = "https://www.googleapis.com/auth/gmail.readonly";
 const gmailReadIds = new Map([["get_message", "messageId"], ["get_thread", "threadId"]]);
 const calendarHost = "calendarmcp.googleapis.com";
 const googleAuth = ["accounts.google.com", "oauth2.googleapis.com"];
+const mailboxLabels = (message, owner) => [message.from === owner ? "SENT" : "INBOX"];
 const messageIdHeader = id => `<${id}@branch-mail.example.test>`;
 // Independent recipients retain the bytes actually accepted by Gmail's REST send endpoint.
 export function decodeSubmission(raw) {
@@ -181,7 +182,7 @@ export function isolatedGoogle({ inbox = new Map(), clientReplies = [], gmailRea
           if (!matched.length) return new Response(null,{status:404});
           const fullContent = !["MINIMAL","METADATA_ONLY"].includes(args.messageFormat);
           const messages = matched.map(m => ({ id:m.id, threadId:m.threadId, sender:m.from,
-            toRecipients:[m.to],subject:m.subject,date:m.receivedAt,...(fullContent && {plaintextBody:m.body}) }));
+            toRecipients:[m.to],subject:m.subject,date:m.receivedAt,labelIds:mailboxLabels(m,owner),...(fullContent && {plaintextBody:m.body}) }));
           const threadId=matched[0].threadId;
           gmailReads.push({ threadId, owner, fullContent, at:new Date().toISOString(), messageIds:messages.map(m=>m.id) });
           return result(thread ? {id:threadId,messages} : messages[0]);
@@ -201,7 +202,7 @@ export function isolatedGoogle({ inbox = new Map(), clientReplies = [], gmailRea
       const threadId = decodeURIComponent(threadPath[1]);
       const originals = threadMessages(threadId);
       if (!originals.length) return new Response(null, { status: 404 });
-      const messages = originals.map(m => ({ id:m.id,threadId,labelIds:[m.from===owner?"SENT":"INBOX"],
+      const messages = originals.map(m => ({ id:m.id,threadId,labelIds:mailboxLabels(m,owner),
         payload:{headers:[{name:"Message-ID",value:messageIdHeader(m.id)},{name:"Subject",value:m.subject},
           {name:"From",value:m.from},{name:"To",value:m.to}, ...(m.inReplyTo?[{name:"In-Reply-To",value:m.inReplyTo.startsWith("<")?m.inReplyTo:messageIdHeader(m.inReplyTo)}]:[])]} }));
       return Response.json({id:threadId,messages});
