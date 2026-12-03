@@ -93,15 +93,16 @@ export function roleDirectoryMembershipSql(
   const named = contacts
     ? Prisma.sql`SELECT * FROM jsonb_to_recordset(${JSON.stringify(contacts)}::jsonb) AS n("roleId" text,key text,email text,sources text[])`
     : roleMailContactsSql(roleIds);
-  return Prisma.sql`named_outreach AS MATERIALIZED (${named}),
+  return Prisma.sql`named_outreach AS MATERIALIZED (
+      SELECT n.*, CASE cardinality(n.sources) WHEN 0 THEN n.key WHEN 1 THEN n.sources[1] END AS person
+      FROM (${named}) n
+    ),
     directory_rows AS (
       SELECT c."roleId", c."candidateKey", c.shortlisted, c."shortlistedAt", c.revision, c.verdict, c.consideration, c.grade, c."gradedPageId", c."contactName", c."contactEmail",
         CASE WHEN count(DISTINCT n.email)=1 THEN min(n.email) END AS "outreachEmail",
         coalesce(bool_or(n.key=c."candidateKey"),false) AS "outreachOnly"
       FROM recruiting_candidates c
-      LEFT JOIN named_outreach n ON n."roleId"=c."roleId" AND (
-        (cardinality(n.sources)=0 AND n.key=c."candidateKey") OR
-        (cardinality(n.sources)=1 AND n.sources[1]=c."candidateKey"))
+      LEFT JOIN named_outreach n ON n."roleId"=c."roleId" AND n.person=c."candidateKey"
       WHERE c."roleId" IN (${roleIds}) ${only(Prisma.sql`c."candidateKey"`)} AND NOT EXISTS (
         SELECT 1 FROM named_outreach old WHERE old."roleId"=c."roleId" AND old.key=c."candidateKey" AND cardinality(old.sources)>0)
       GROUP BY c."roleId", c."candidateKey"
