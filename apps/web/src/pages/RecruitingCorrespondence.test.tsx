@@ -498,13 +498,14 @@ it("refreshes a preloaded role inbox and confirms only the completed read", asyn
   };
   const view = await mount({ view: "inbox", page: { roleId: "role-a", correspondence: saved } });
   expect(readCorrespondence).not.toHaveBeenCalled();
-  let finish!: (value: typeof saved) => void;
+  let finish!: (value: Omit<typeof saved, "checkedAt"> & { checkedAt: string | null }) => void;
   readCorrespondence.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
   await view.click("Refresh saved results");
   expect(readCorrespondence).toHaveBeenCalledOnce();
   expect(view.container.textContent).toContain("Refreshing…");
   expect(view.container.textContent).not.toContain("Updated");
-  await act(async () => finish(saved));
+  await act(async () => finish({ ...saved, checkedAt: "2026-12-03T12:00:00Z" }));
+  expect(view.container.querySelector("time")?.dateTime).toBe("2026-12-03T12:00:00Z");
   expect(view.container.querySelector('[role="status"]')?.textContent).toBe("Updated");
   await view.render({ artifactTarget: { groupId: "other-group" }, page: { roleId: "role-b", correspondence: { ...saved, roleId: "role-b" } } });
   expect(view.container.textContent).not.toContain("Updated");
