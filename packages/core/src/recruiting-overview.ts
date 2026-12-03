@@ -251,14 +251,17 @@ async function bookingsRole(
 export async function* streamRecruitingOverview(
   groups: readonly OverviewGroup[],
   reads: OverviewReads,
-  signal: AbortSignal,
+  requestSignal: AbortSignal,
   { now = Date.now(), sourceMs = OVERVIEW_SOURCE_MS }: { now?: number; sourceMs?: number } = {},
 ): AsyncGenerator<RecruitingOverviewEvent> {
+  const consumer = new AbortController();
+  const signal = AbortSignal.any([requestSignal, consumer.signal]);
   const external = limiter(EXTERNAL_CONCURRENCY);
   const ready: RecruitingOverviewEvent[] = [];
   let wake: (() => void) | undefined;
   let finished = false;
   const push = (event: RecruitingOverviewEvent) => {
+    if (signal.aborted) return;
     ready.push(event);
     wake?.();
   };
@@ -268,9 +271,11 @@ export async function* streamRecruitingOverview(
   const sources: Promise<void>[] = [];
   const run = mapWithConcurrency(groups, OVERVIEW_CONCURRENCY, async (group) => {
     try {
+      if (signal.aborted) return;
       const roleId = await reads.roleId(group, signal);
-      if (!roleId) return;
+      if (!roleId || signal.aborted) return;
       const list = await reads.shortlist(roleId, signal);
+      if (signal.aborted) return;
       const base = savedRole(group, roleId, list);
       push({ kind: "role", role: base });
       const funnel = funnelRole(base, group, reads, signal, sourceMs, external);
@@ -300,14 +305,23 @@ export async function* streamRecruitingOverview(
       finished = true;
       wake?.();
     });
-  for (;;) {
-    while (ready.length) yield ready.shift()!;
-    if (finished) break;
-    await new Promise<void>((resolve) => {
-      wake = resolve;
-    });
-    wake = undefined;
+  const onAbort = () => wake?.();
+  signal.addEventListener("abort", onAbort);
+  try {
+    while (!signal.aborted) {
+      while (ready.length && !signal.aborted) yield ready.shift()!;
+      if (finished || signal.aborted) break;
+      await new Promise<void>((resolve) => {
+        wake = resolve;
+      });
+      wake = undefined;
+    }
+    if (!signal.aborted) {
+      await run;
+      yield { kind: "done" };
+    }
+  } finally {
+    signal.removeEventListener("abort", onAbort);
+    consumer.abort();
   }
-  await run;
-  if (!signal.aborted) yield { kind: "done" };
 }

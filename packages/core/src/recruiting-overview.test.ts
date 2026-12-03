@@ -167,6 +167,27 @@ describe("streamRecruitingOverview", () => {
     ...patch,
   });
 
+  it("stops queued role reads when the recruiter closes the overview", async () => {
+    const all = Array.from({ length: 30 }, (_, i) => ({ id: String(i), threadId: String(i) }));
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const started: string[] = [];
+    const stream = streamRecruitingOverview(all, reads({
+      roleId: async (group) => {
+        started.push(group.id);
+        if (group.id !== "0") await held;
+        return group.id;
+      },
+    }), new AbortController().signal);
+    expect((await stream.next()).value).toMatchObject({kind: "role"});
+    await stream.return(undefined);
+    const atClose = started.length;
+    release();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(started).toHaveLength(atClose);
+    expect(atClose).toBeLessThan(all.length);
+  });
+
   it("reads every bound role once, with its shortlist dates and future bookings", async () => {
     const overview = await getRecruitingOverview(groups, reads(), new AbortController().signal);
     expect(overview.failedGroups).toEqual([]);

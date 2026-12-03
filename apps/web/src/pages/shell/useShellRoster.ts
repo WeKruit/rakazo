@@ -494,7 +494,7 @@ export function useShellRoster({
         if (!applyBotLists) return;
         // The shell can paint the role list before reading each role’s full sourcing progress.
         if (bootstrap.roleProgressDeferred) {
-          void rpc.spaces.list().then((navigation) => {
+          void rpc.spaces.list(undefined, { signal: bootstrapAbort.signal }).then((navigation) => {
             if (cancelled || botsRefreshUser.current !== user || botsRefreshApplied.current !== appliedAtStart) return;
             const byId = new Map(navigation.current.groups.map((group) => [group.id, group]));
             setGroups((groups) => groups.map((group) => {
