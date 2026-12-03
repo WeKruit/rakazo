@@ -90,6 +90,24 @@ export function completedSearchFacts(
     roleShortlisted: progress.shortlistedCount, budgetStatus: recruitingSearchBudgetStatus(progress.searchBudget) };
 }
 
+export function recruitingCompletionMessage(
+  progress: RecruitingRequestProgress,
+  completion: ReturnType<typeof completedSearchFacts> | undefined,
+  fulfilledInResults: boolean,
+  asked: string,
+) {
+  const next = fulfilledInResults
+    ? "If Results was the only destination, keep names and profiles there and finish quietly."
+    : "Complete any outstanding delivery from the saved evidence. Report only new information. Respect the recruiter's current spending decision and its duration.";
+  const breakdown = progress.verifiedAwaitingPresentation === undefined
+    ? ""
+    : ` Published chat rounds account for ${progress.counted} of those verified people. Results contains ${progress.verifiedAwaitingPresentation} verified outside those rounds.`;
+  const saved = completion ? `Committed Results: ${JSON.stringify(completion)}. added counts newly saved people even when qualification is pending. roleShortlisted is the role’s actual shortlist. Ending an authorized run does not imply a spent ceiling. ` : "";
+  return `${saved}${verifiedRequestCount(progress)} of ${progress.target} verified people are now visible in this role’s Results.${breakdown} Use the recruiter's own language in the original message below for any reply. Follow that request for any other deliverable. ${next}
+
+${asked}`;
+}
+
 export function recruitingAgentRunEndedPrompt(agentRunId: string, status: string): string {
   // Facts only, like a background-task notification: what to do with it is the skill's.
   return `Your people-search agent run ${agentRunId} has ended at the provider with status ${status}. Nobody asked for this message: it is a notice about your own work.`;
@@ -550,16 +568,7 @@ export async function waitForRecruitingAgentRun(
         block.kind === "text" ? [block.text] : []).join("\n");
       if (observed.rows) completion = completedSearchFacts(observed.rows, facts.candidates, facts.progress);
       const progress = facts.progress;
-      const next = fulfilledInResults
-        ? "If Results was the only destination, keep names and profiles there and finish quietly."
-        : "Complete any outstanding delivery from the saved evidence. Report only new information. Respect the recruiter's current spending decision and its duration.";
-      const breakdown = progress.verifiedAwaitingPresentation === undefined
-        ? ""
-        : ` Published chat rounds account for ${progress.counted} of those verified people. Results contains ${progress.verifiedAwaitingPresentation} verified outside those rounds.`;
-      const saved = completion ? `Committed Results: ${JSON.stringify(completion)}. added counts newly saved people even when qualification is pending. roleShortlisted is the role’s actual shortlist. Ending an authorized run does not imply a spent ceiling. ` : "";
-      deliveryText = `${saved}${verifiedRequestCount(progress)} of ${progress.target} verified people are now visible in this role’s Results.${breakdown} Use the recruiter's own language in the original message below for any reply. Follow that request for any other deliverable. ${next}
-
-${asked}`;
+      deliveryText = recruitingCompletionMessage(progress, completion, fulfilledInResults, asked);
       if (
         !fulfilledInResults &&
         !completion?.added &&
