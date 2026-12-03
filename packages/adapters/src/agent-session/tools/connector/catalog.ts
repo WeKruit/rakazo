@@ -1,4 +1,5 @@
-import { reviewedMaterialDrafts, roleMaterialSharingRefusal } from "../../../material-sharing.js";
+import { reviewRoleMaterialShare } from "./material-review.js";
+import { reviewedMaterialDrafts } from "../../../material-sharing.js";
 import { deferApprovalVerification } from "../../../approval-verification.js";
 import type { JsonValue } from "@earendil-works/pi-agent-core";
 import type {
@@ -537,7 +538,7 @@ async function dispatchOnce(
         const drafts = reviewedMaterialDrafts(approval.result, approval.recipients, args);
         refusal =
           (call.scope.roleId
-            ? await roleMaterialSharingRefusal(deps.prisma, call.scope, call.scope.threadId, drafts)
+            ? await reviewRoleMaterialShare(deps, call, drafts, "dispatch")
             : undefined) ??
           (await candidateMailCardRefusal(
             deps.prisma,

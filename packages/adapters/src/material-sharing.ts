@@ -99,7 +99,7 @@ export function sharingEvidence(items: ListedMailMaterial[]) {
   });
 }
 
-export function sharingRefusal(draft: Draft, materials: Receipt[], statements: Receipt[]) {
+function blockedMaterial(draft: Draft, materials: Receipt[], statements: Receipt[]) {
   const referenced = statements.flatMap(({ material, ownerEmail }) => {
     const target = material.sharing?.target;
     if (!target || !("category" in target)) return [];
@@ -131,14 +131,23 @@ export function sharingRefusal(draft: Draft, materials: Receipt[], statements: R
         .sort((a, b) => Date.parse(b.material.receivedAt) - Date.parse(a.material.receivedAt));
       if (!applicable.length) continue;
       const latest = applicable[0]!.material.receivedAt;
-      for (const { material: s } of applicable.filter((r) => r.material.receivedAt === latest)) {
-        if (!s.sharing)
-          return "Review the candidate’s original sharing instructions for this material before sending.";
-        if (s.sharing.decision === "withdraw")
-          return "The candidate withdrew permission to share this material for this role. Nothing was sent.";
+      for (const statement of applicable.filter((r) => r.material.receivedAt === latest)) {
+        if (!statement.material.sharing || statement.material.sharing.decision === "withdraw") {
+          const withdrawn = statement.material.sharing?.decision === "withdraw";
+          return {
+            withdrawn, recipient, statement,
+            reason: withdrawn
+              ? "The candidate withdrew permission to share this material for this role. Nothing was sent."
+              : "Review the candidate’s original sharing instructions for this material before sending.",
+          };
+        }
       }
     }
   }
+}
+
+export function sharingRefusal(draft: Draft, materials: Receipt[], statements: Receipt[]) {
+  return blockedMaterial(draft, materials, statements)?.reason;
 }
 
 export async function roleMaterialSharingRefusal(
@@ -187,7 +196,7 @@ export async function roleMaterialSharingRefusal(
     .flatMap(parse)
     .filter((r) => r.material.category !== "sharing_permission");
   for (const draft of drafts) {
-    const refusal = sharingRefusal(draft, materials, statements);
+    const refusal = blockedMaterial(draft, materials, statements);
     if (refusal) return refusal;
   }
 }

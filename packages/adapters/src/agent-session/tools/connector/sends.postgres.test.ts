@@ -711,14 +711,26 @@ describe.skipIf(skip)("connector sends (Postgres)", () => {
     };
     const { execute, services }=harness(()=>[{type:"result",data:{sent:true}}],gmail);
     const current=await run();
+    const selectedRole = randomUUID();
+    await p.$transaction(async (tx) => {
+      await tx.recruitingRole.create({ data: { id: selectedRole, spaceId: id, userId: id, title: "Portfolio role", currentRevisionId: selectedRole, revision: 1, sourceThreadId: scope.threadId } });
+      await tx.recruitingRoleRevision.create({ data: { id: selectedRole, roleId: selectedRole, revision: 1, sourceRefs: [], criteria: [], preferences: [], definitionQuestions: [] } });
+      await tx.thread.update({ where: { id: scope.threadId }, data: { activeRecruitingRoleId: selectedRole } });
+    });
     const effect=await p.externalEffect.create({data:{
       runId:current.id,spaceId:id,kind:gmail.name,status:"approved",idempotencyKey:randomUUID(),
       request:{},result:{gmailSend:true},
     }});
     const url="https://work.example.test/original";
     const draft={to:["client@example.test"],subject:"Submission",body:"The portfolio is "+url};
-    const material={candidateKey:"sourced:one",receivedAt:new Date().toISOString(),inboxId:"origin",
+    const material={candidateKey:"sourced:one",receivedAt:new Date().toISOString(),inboxId:randomUUID(),
       sourceId:"sender",providerMessageId:"message",subject:"Work",currentResume:false};
+    if (filed) await p.recruitingInboxMessage.create({ data: {
+      id: material.inboxId, userId: id, spaceId: id, roleId: selectedRole,
+      originKey: selectedRole, dedupeKey: material.inboxId, threadKey: "original-thread",
+      sourceId: material.sourceId, sourceKind: "observed", observedAt: new Date(),
+      direction: "received", searchText: "Work", email: { providerMessageId: material.providerMessageId },
+    } });
     for (const result of [
       ...(filed ? [{...material,category:"portfolio",source:{kind:"url",url}}] : []),
       {...material,category:"sharing_permission",source:{kind:"text",text:"Do not send my portfolio ("+url+") to this client."},
@@ -728,14 +740,25 @@ describe.skipIf(skip)("connector sends (Postgres)", () => {
     const send=createConnectorSend({prisma:p,connector:{describe:()=>({}) as never,discoverTools:async()=>[],execute},
       effects:createEffectLedger(p),context:async()=>({operationId:"op",traceId:"trace",...scope,runId:current.id,signal:new AbortController().signal})});
     const original=call(services,current.id);
-    const scoped = {...original,scope:{...original.scope,roleId:"selected-role"}};
+    const scoped = {...original,scope:{...original.scope,roleId:selectedRole}};
     const batch = gmailBatchDefinition({
       prisma: p, context: async () => ({ ...scope, runId: current.id, signal: scoped.signal }),
       connector: { async *execute() { yield { type: "result", data: { mailbox: "recruiter@example.test" } }; } },
     } as never, gmail, "gmail_send", vi.fn(), vi.fn());
     await expect(batch.prepareSend({ emails: [draft] }, scoped)).rejects.toThrow("withdrew permission");
+    await expect(batch.prepareSend({ emails: [draft] }, scoped)).rejects.toThrow("withdrew permission");
     await expect(send(scoped,{tool:gmail,args:draft},effect.id)).rejects.toThrow("withdrew permission");
+    const receipts = await p.message.findMany({ where: { threadId: scope.threadId, runId: current.id, clientNonce: { startsWith: "material-sharing-review:" } }, orderBy: { seq: "asc" } });
+    expect(receipts).toHaveLength(2);
+    const links = filed ? [expect.objectContaining({ kind: "text", text: expect.stringContaining("original-thread") })] : [];
+    expect(receipts.map((row) => row.blocks)).toEqual([
+      [expect.objectContaining({ kind: "view", title: "Sharing blocked before send approval", rows: [{ recipient: draft.to[0], reason: expect.stringContaining("withdrew permission") }] }), ...links],
+      [expect.objectContaining({ kind: "view", title: "Sharing blocked before delivery" }), ...links],
+    ]);
+    expect(JSON.stringify(receipts.map((row) => row.blocks))).not.toContain(url);
     expect(execute).not.toHaveBeenCalled();
+    await p.thread.update({ where: { id: scope.threadId }, data: { activeRecruitingRoleId: null } });
+    await p.recruitingRole.delete({ where: { id: selectedRole } });
   });
   it("a write its domain service already took is sent once, under that effect", async () => {
     const { execute, services } = harness(() => [{ type: "result", data: { imported: 1 } }]);

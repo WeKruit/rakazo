@@ -1,4 +1,4 @@
-import {roleMaterialSharingRefusal} from "../../../material-sharing.js";
+import { reviewRoleMaterialShare } from "./material-review.js";
 import type { JsonValue } from "@earendil-works/pi-agent-core";
 import type { ConnectorTool } from "@rakazo/adapter-kit";
 import { Prisma } from "@rakazo/db";
@@ -147,11 +147,11 @@ export function gmailBatchDefinition(
           `Nothing was sent and no card was shown: ${batch.notSent.map((person) => person.reason).join(" ")}`,
         );
       if (call.scope.roleId) {
-        const refusal=await roleMaterialSharingRefusal(deps.prisma,call.scope,call.scope.threadId,batch.emails.map(email=>({
+        const refusal=await reviewRoleMaterialShare(deps,call,batch.emails.map(email=>({
           recipients:email.to, body:[email.subject,email.body].join("\n"),
           attachmentArtifactId:typeof email.attachmentArtifactId === "string" ? email.attachmentArtifactId : undefined,
           attachmentHash:batch.attachments?.[email.to[0]]?.hash,
-        })));
+        })), "prepare");
         if (refusal) throw new Error(refusal);
       }
       const language = await recruiterScreenLanguage(deps.prisma, call.scope);
