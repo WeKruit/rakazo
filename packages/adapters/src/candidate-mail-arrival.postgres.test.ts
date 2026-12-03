@@ -213,20 +213,25 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
       },
     };
     const run = await prisma.run.create({ data: { ...scope, threadId: platform, botId: bot, trigger: "user", status: "running" } });
-    const read = () => executeRecruitingCandidatesTool(
-      { prisma, artifacts: {} as never, connector },
-      { actor, runId: run.id, threadId: platform, botId: bot },
-      { operation: "mail_history", email: person },
-      { ...scope, botId: bot, runId: run.id, operationId: run.id, traceId: run.id, signal: new AbortController().signal },
-    );
-    for (let i = 0; i < 2; i++) expect(await read()).toMatchObject({
-      coverage: { gmail: { status: "checked_threads", threads: 1 } },
-      messages: expect.arrayContaining([expect.objectContaining({ providerMessageId: inbound, body: "Can you share the salary range?" })]),
-    });
-    nextPageToken = "source-did-not-return-entire-thread";
-    expect(await read()).toMatchObject({ coverage: { gmail: { status: "read_incomplete" } } });
-    expect(await prisma.recruitingInboxMessage.count({ where: { sourceId: gmail, roleId: platform, direction: "received" } })).toBe(1);
-    expect((await roleCandidateMailHistory(prisma, actor, analytics, person)).messages).toEqual([]);
+    try {
+      const read = () => executeRecruitingCandidatesTool(
+        { prisma, artifacts: {} as never, connector },
+        { actor, runId: run.id, threadId: platform, botId: bot },
+        { operation: "mail_history", email: person },
+        { ...scope, botId: bot, runId: run.id, operationId: run.id, traceId: run.id, signal: new AbortController().signal },
+      );
+      for (let i = 0; i < 2; i++) expect(await read()).toMatchObject({
+        coverage: { gmail: { status: "checked_threads", threads: 1 } },
+        messages: expect.arrayContaining([expect.objectContaining({ providerMessageId: inbound, body: "Can you share the salary range?" })]),
+      });
+      nextPageToken = "source-did-not-return-entire-thread";
+      expect(await read()).toMatchObject({ coverage: { gmail: { status: "read_incomplete" } } });
+      expect(await prisma.recruitingInboxMessage.count({ where: { sourceId: gmail, roleId: platform, direction: "received" } })).toBe(1);
+      expect((await roleCandidateMailHistory(prisma, actor, analytics, person)).messages).toEqual([]);
+    } finally {
+      await prisma.run.update({ where: { id: run.id }, data: { status: "completed" } });
+      await prisma.mcpServer.delete({ where: { id: gmail } });
+    }
   });
 
   it("shows the selected draft and each actual approval recipient only inside their role", async () => {
