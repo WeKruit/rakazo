@@ -1811,6 +1811,9 @@ model RecruitingCandidate {
   /// Directly registered role contact. Independent of search and delivery receipts.
   contactName String?
   contactEmail String?
+  /// Directory projection of immutable sourcing rows, independently of direct contact details.
+  sourcingName String?
+  sourcingFirstSeenAt DateTime?
   /// One durable sourcing credit per person on a role. Qualification is evaluated separately.
   creditedRequestId String?
   creditedRequest RecruitingSearchRequest? @relation(fields: [roleId, creditedRequestId], references: [roleId, sourceMessageId], onDelete: NoAction)

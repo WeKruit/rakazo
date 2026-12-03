@@ -828,4 +828,50 @@ describePostgres("all-roles contacts (PostgreSQL)", () => {
       vi.unstubAllEnvs();
     }
   });
+  it("maintains the canonical name and first observation through concurrent receipts, retries and withdrawal", async () => {
+    const roleId = `${suffix}-projection`;
+    const candidateKey = "linkedin:/in/projection";
+    const rows = [{ key: candidateKey, name: "First" }];
+    const membership = { roleId_candidateKey: { roleId, candidateKey } };
+    await role(userId, roleId, "Directory projection test");
+    const first = `${roleId}-old`, latest = `${roleId}-new`;
+    await prisma.recruitingCandidate.create({ data: { roleId, candidateKey, contactName: "Direct" } });
+    await Promise.all([
+      saved(roleId, first, "2026-01-01T00:00:00Z", rows),
+      saved(roleId, latest, "2026-02-01T00:00:00Z", [{ key: candidateKey, name: "Latest" }]),
+    ]);
+    async function projection(name: string | null, date: string | null) {
+      const [row] = await prisma.$queryRaw<{name: string|null; first: Date|null}[]>`
+        SELECT "sourcingName" AS name, "sourcingFirstSeenAt" AS first
+        FROM recruiting_candidates WHERE "roleId"=${roleId} AND "candidateKey"=${candidateKey}`;
+      expect(row).toEqual({ name, first: date ? new Date(date) : null });
+      const differences = await prisma.$queryRaw<{ n: bigint }[]>`
+        SELECT count(*) AS n FROM recruiting_candidates c
+        LEFT JOIN recruiting_candidate_directory_sources() d USING ("roleId","candidateKey")
+        WHERE (c."sourcingName", c."sourcingFirstSeenAt") IS DISTINCT FROM (d.name,d.first_seen)`;
+      expect(differences[0]?.n).toBe(0n);
+    }
+    await projection("Latest", "2026-01-01");
+    const duplicate = await prisma.recruitingCandidateOccurrence.createMany({
+      data: [{ pageId: latest, rowIndex: 0, roleId, candidateKey, name: "Retry", issues: [] }],
+      skipDuplicates: true,
+    });
+    expect(duplicate.count).toBe(0);
+    await projection("Latest", "2026-01-01");
+    await prisma.recruitingCandidateOccurrence.update({
+      where: { pageId_rowIndex: { pageId: latest, rowIndex: 0 } }, data: { name: null },
+    });
+    await projection("First", "2026-01-01");
+    await prisma.recruitingCandidatePage.update({
+      where: { effectId: latest }, data: { observedAt: new Date("2025-12-01") },
+    });
+    await projection("First", "2025-12-01");
+    await prisma.recruitingCandidatePage.delete({ where: { effectId: latest } });
+    await projection("First", "2026-01-01");
+    await prisma.recruitingCandidatePage.delete({ where: { effectId: first } });
+    await projection(null, null);
+    expect((await prisma.recruitingCandidate.findUniqueOrThrow({ where: membership })).contactName)
+      .toBe("Direct");
+  });
+
 });
