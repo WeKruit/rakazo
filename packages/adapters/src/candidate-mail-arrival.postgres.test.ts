@@ -1395,6 +1395,18 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
       await prisma.recruitingCrmWorkspaceAttachment.delete({ where: { roleId: analytics } });
     }
   });
+  it("gives an account-chat approval question the latest independent original and excludes other roles", async () => {
+    const address = "recent-approval@example.test";
+    const own = email(address, "Confirmed the new time", "received");
+    const other = email(address, "Other role private update", "received");
+    await projectRecruitingInboxMessages(prisma, actor, { conversationId: main, emails: [own], observedAt: new Date() });
+    await projectRecruitingInboxMessages(prisma, actor, { roleId: platform, emails: [other], observedAt: new Date() });
+    const key = { ...scope, botId: bot, threadId: main };
+    const view = await readRoleMailEvidence(prisma, key);
+    expect(view?.messages.map(row => row.providerMessageId)).toContain(own.providerMessageId);
+    expect(view?.messages.map(row => row.providerMessageId)).not.toContain(other.providerMessageId);
+    expect(await readRoleMailEvidence(prisma, { ...key, botId: randomUUID() })).toBeNull();
+  });
   it("binds a personal interview to the guest’s actual correspondence and keeps role mail in its role", async () => {
     const guest = "travel-guest@interview.example.test";
     const inbound = email(guest, "Available for the callback", "received");

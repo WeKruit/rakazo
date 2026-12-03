@@ -6,6 +6,7 @@ import {
 } from "@rakazo/contracts";
 import { htmlToPlainText } from "@rakazo/core/node/html-text";
 import type { ConversationSessionKey, Prisma, PrismaClient } from "@rakazo/db";
+import { recruitingGlobalGroupId } from "@rakazo/db";
 import addressparser from "nodemailer/lib/addressparser";
 import { readableCandidateMail } from "../candidate-mail-role-matches.js";
 
@@ -137,19 +138,24 @@ async function readRoleEvidence(
   return db.$transaction(
     async (tx) => {
       const role = await ownedEvidenceRole(tx, key);
-      if (!role) return null;
+      const accountConversation = !role && !approval && await tx.thread.findFirst({
+        where: { ...owner, id: key.threadId, groupId: recruitingGlobalGroupId(owner),
+          group: { ...owner, archivedAt: null, members: { some: { botId: key.botId } } } },
+        select: { id: true },
+      });
+      if (!role && !accountConversation) return null;
       const asOf = new Date().toISOString();
       const anchor = approval?.anchor;
       const sender = anchor?.sender
         ? addressparser(anchor.sender)[0]?.address?.trim().toLowerCase()
         : undefined;
       const rows =
-        approval && (!anchor || !sender || (anchor.roleId && anchor.roleId !== role.id))
+        approval && (!anchor || !sender || (anchor.roleId && anchor.roleId !== role?.id))
           ? []
           : await tx.recruitingInboxMessage.findMany({
               where: {
                 ...owner,
-                roleId: role.id,
+                ...(role ? { roleId: role.id } : { roleId: null, threadId: key.threadId }),
                 sourceKind: "observed",
                 ...(anchor
                   ? {
@@ -175,12 +181,12 @@ async function readRoleEvidence(
           return true;
         })
         .map((row) => RecruitingCorrespondenceSchema.shape.emails.element.parse(row.email));
-      const visible = await readableCandidateMail(
+      const visible = role ? await readableCandidateMail(
         tx,
         { ...owner, email: "", isDeploymentOwner: false },
         role.id,
         originals,
-      );
+      ) : new Set(originals);
       const messages = originals
         .filter((m) => visible.has(m))
         .filter(
@@ -228,7 +234,7 @@ async function readRoleEvidence(
           asOf,
           scope: approval
             ? ("original correspondence for this reply approval" as const)
-            : ("stored role inbox" as const),
+            : role ? ("stored role inbox" as const) : ("stored correspondence in this account conversation" as const),
           ...(approval
             ? {
                 correspondent: sender ?? null,

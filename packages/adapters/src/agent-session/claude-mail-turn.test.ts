@@ -21,7 +21,7 @@ const native = vi.hoisted(() => ({
   unresolved: vi.fn(),
   title: "role-one",
 }));
-vi.mock("@anthropic-ai/claude-agent-sdk", () => ({ query: native.query }));
+vi.mock("@anthropic-ai/claude-agent-sdk", async (load) => ({ ...(await load<typeof import("@anthropic-ai/claude-agent-sdk")>()), query: native.query }));
 vi.mock("@rakazo/db", async (load) => ({
   ...(await load<typeof import("@rakazo/db")>()),
   acquireSessionLease: async () => ({ fence: 1 }),
@@ -89,7 +89,8 @@ vi.mock("./run-projection.js", () => ({
     postText: native.post,
   }),
 }));
-vi.mock("./session-driver.js", () => ({
+vi.mock("./session-driver.js", async (load) => ({
+  ...(await load<typeof import("./session-driver.js")>()),
   runApprovedCall: native.dispatch,
   runInputOf: () => ({ trigger: "recruiting_checkin" }),
 }));

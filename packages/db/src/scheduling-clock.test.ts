@@ -1,8 +1,19 @@
 import { describe, expect, it } from "vitest";
 import type { PrismaClient } from "./client.js";
-import { confirmInterviewClock, interviewClock } from "./scheduling-clock.js";
+import { confirmInterviewClock, convertInterviewTime, interviewClock } from "./scheduling-clock.js";
 
 describe("the local time proposed for an interview", () => {
+  it("converts the source wall time across dates and preserves DST ambiguity", () => {
+    expect(convertInterviewTime("2026-12-09T10:00", "Asia/Tokyo", ["America/Chicago"])).toMatchObject({
+      needsClockChoice: false, options: [{ utc: "2026-12-09T01:00:00Z", clocks: [
+        { dateTime: "2026-12-09T10:00:00" }, { dateTime: "2026-12-08T19:00:00" },
+      ] }],
+    });
+    const repeated = convertInterviewTime("2026-11-01T01:30", "America/New_York", []);
+    expect(repeated.needsClockChoice).toBe(true);
+    expect(repeated.options.map(row => row.utc)).toEqual(["2026-11-01T05:30:00Z", "2026-11-01T06:30:00Z"]);
+    expect(() => convertInterviewTime("2026-03-08T02:30", "America/New_York", [])).toThrow("does not exist");
+  });
   const zone = "America/New_York";
   it("rejects a missing spring time and an impossible summer offset", () => {
     expect(() => interviewClock("2027-03-14T02:30:00-05:00", zone)).toThrow("does not exist");

@@ -87,6 +87,7 @@ describe("the product's authority after the read-only card turn", () => {
       {},
       expect.stringContaining("establish that condition"),
       expect.objectContaining({ roleInbox: inbox, recruiter }),
+      { useInterviewClock: true },
     );
     expect(result).toEqual({ kind: "reply", text, uuid: "00000000-0000-4000-8000-000000000041" });
   });
@@ -121,6 +122,7 @@ describe("the product's authority after the read-only card turn", () => {
       {},
       expect.stringContaining("quote each available original verbatim"),
       expect.objectContaining({ roleInbox: inbox }),
+      { useInterviewClock: true },
     );
   });
   it("marks unavailable role mail as unverified in an informational answer", async () => {
@@ -141,6 +143,7 @@ describe("the product's authority after the read-only card turn", () => {
       {},
       expect.stringContaining("never infer"),
       expect.objectContaining({ roleInbox: { unavailable: true } }),
+      { useInterviewClock: true },
     );
   });
   it("keeps an ambiguous model result from issuing a decision", async () => {

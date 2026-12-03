@@ -1,3 +1,4 @@
+import { clockToolName, recruitingClockServer } from "./claude-clock.js";
 import { AsyncResource } from "node:async_hooks";
 import { spawn } from "node:child_process";
 import { randomUUID, type UUID } from "node:crypto";
@@ -1373,12 +1374,13 @@ async function runClaudeQuery(
         ],
         agents: roleAgent ? claudeRecruitingSpecialists(config) : endpoint.recruiting ? claudeStandaloneOutreach() : undefined,
         allowedTools: [
+          ...(endpoint.recruiting ? [clockToolName] : []),
           "Skill",
           "ToolSearch",
           ...(peer.recruiting ? ["ListAgents", "SendMessage"] : []),
           ...(endpoint.recruiting ? ["Agent"] : []),
         ],
-        mcpServers: { recruiting: toolEndpoint.config },
+        mcpServers: { recruiting: toolEndpoint.config, ...(endpoint.recruiting ? { clock: recruitingClockServer() } : {}) },
         canUseTool: async (name, args, request) => {
           // The SDK asks again when a worker opens a suspended session. A system wake
           // cannot supply a denial. A real decision reopens the saved tool checkpoint.
@@ -1422,7 +1424,7 @@ async function runClaudeQuery(
                 "The recruiter receives your final answer. During long-running work, use message_user only to communicate a meaningful change in the actual recruiting records. Keep your next tool choice and private coordination inside the SDK.",
               ]
             : []),
-          "Recruiting operations, questions and approvals are on the recruiting MCP server. When asked which emails were sent or withheld, read_send_receipts in this chat for each exact recipient address. In Kruit it covers sends approved in this chat and in the account’s active roles. For a confirmed Gmail send, its receipt identifies the outgoing message and thread on provider.sourceId. To show a correspondent’s replies, read that thread, select the incoming original by its author and requested time, and call get_message with its messageId and show true. For a particular outgoing original, select that sent message instead. shownToRecruiter confirms the link is in the chat; the recruiter opens the email by clicking it. Use get_thread or show false for background reconciliation. Use the actual human decisions and provider outcomes to report revised, approved, and discarded drafts. An empty filtered page cannot establish that no card or decision exists. Before attributing a role criterion to the recruiter or questioning who requested it, check their original words in the reporting role conversation. Use the verified recruiter excerpts in its report, or use search_history with scope mine and read_history with the matching threadId and messageId. A condition missing from the main chat can have been requested in the role. If the source is unresolved, describe that uncertainty. Use the native Skill tool with the listed plugin-qualified name to open the current procedure for the task before composing a result. Native ListAgents and SendMessage address persistent peers. new_role binds the selected recruiter message and returns the role address and its readiness. When ready, send the assignment directly to that address with native SendMessage. For an existing chat or a different recruiter message, open_recruiting_chat prepares the exact address and binds the selected request. ToolSearch discovers deferred tools. Current peers:",
+          "Use convert_interview_time with the originally stated local date and IANA zone before reporting a different local or UTC date/time. Recruiting operations, questions and approvals are on the recruiting MCP server. When asked which emails were sent or withheld, read_send_receipts in this chat for each exact recipient address. In Kruit it covers sends approved in this chat and in the account’s active roles. For a confirmed Gmail send, its receipt identifies the outgoing message and thread on provider.sourceId. To show a correspondent’s replies, read that thread, select the incoming original by its author and requested time, and call get_message with its messageId and show true. For a particular outgoing original, select that sent message instead. shownToRecruiter confirms the link is in the chat; the recruiter opens the email by clicking it. Use get_thread or show false for background reconciliation. Use the actual human decisions and provider outcomes to report revised, approved, and discarded drafts. An empty filtered page cannot establish that no card or decision exists. Before attributing a role criterion to the recruiter or questioning who requested it, check their original words in the reporting role conversation. Use the verified recruiter excerpts in its report, or use search_history with scope mine and read_history with the matching threadId and messageId. A condition missing from the main chat can have been requested in the role. If the source is unresolved, describe that uncertainty. Use the native Skill tool with the listed plugin-qualified name to open the current procedure for the task before composing a result. Native ListAgents and SendMessage address persistent peers. new_role binds the selected recruiter message and returns the role address and its readiness. When ready, send the assignment directly to that address with native SendMessage. For an existing chat or a different recruiter message, open_recruiting_chat prepares the exact address and binds the selected request. ToolSearch discovers deferred tools. Current peers:",
           JSON.stringify(addresses),
         ].join("\n"),
         spawnClaudeCodeProcess({ command, args, cwd, env, signal }) {
