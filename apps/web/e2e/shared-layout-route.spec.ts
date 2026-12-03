@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { appGroupId, mockRecruitingApp } from "./fixtures/recruiting-app-data";
 
-for (const width of [1440, 390]) {
+for (const [width, detailWidth] of [[1440, 720], [1024, 464], [390, 390]] as const) {
   test(`actual Contacts layout keeps chat and detail usable at ${width}px`, async ({
     page,
   }, testInfo) => {
@@ -43,14 +43,30 @@ for (const width of [1440, 390]) {
       await expect.poll(async () => Math.round((await chat.boundingBox())!.height)).toBe(
         Math.round((await workspace.boundingBox())!.height),
       );
+    } else {
+      const directory = page.locator(".hire-role-chat-open > .recruiting-workspace-main");
+      const chat = page.getByRole("region", { name: "Role conversation", exact: true });
+      const tableBox = await directory.boundingBox();
+      const chatBox = await chat.boundingBox();
+      expect(tableBox!.x + tableBox!.width).toBeLessThanOrEqual(chatBox!.x + 1);
+      await page.getByRole("button", { name: "Avery Example", exact: true }).first().click();
+      const overlay = page.locator('[data-panel="recruiting-detail"]');
+      await expect(overlay).toBeVisible();
+      await expect.poll(() => overlay.evaluate((panel) => panel.contains(document.activeElement))).toBe(true);
+      await page.keyboard.press("Escape");
+      await expect(overlay).toBeHidden();
+      await expect(collapse).toBeVisible();
     }
     await collapse.click();
     await page.getByRole("button", { name: "Avery Example", exact: true }).first().click();
     const detail = page.locator('[data-panel="recruiting-detail"]');
     await expect(detail).toBeVisible();
-    await expect
-      .poll(async () => Math.round((await detail.boundingBox())!.width))
-      .toBe(width === 1440 ? 720 : 390);
+    await expect.poll(async () => Math.round((await detail.boundingBox())!.width)).toBe(
+      detailWidth,
+    );
+    const detailBox = (await detail.boundingBox())!;
+    expect(detailBox.x).toBeGreaterThanOrEqual(0);
+    expect(detailBox.x + detailBox.width).toBeLessThanOrEqual(width + 1);
     expect(
       await page.evaluate(
         () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
