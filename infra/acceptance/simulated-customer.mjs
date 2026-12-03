@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { loopbackMailOrigin } from "./fixtures/loopback-mail.mjs";
 // A simulated customer: a language model plays a recruiter from a persona and talks to Kruit on
 // the test environment through a whole journey, choosing each next message from what Kruit
 // actually said. A second model then judges the experience turn by turn, checking every claim
@@ -770,7 +771,7 @@ async function play(journey, label, owner, mailbox, out) {
     };
   }
   if (journey.requireLoopbackMail || panelGmail) {
-    const { isIsolatedAddress, loopbackMailOrigin } = await import("./fixtures/loopback-mail.mjs");
+    const { isIsolatedAddress } = await import("./fixtures/loopback-mail.mjs");
     if (process.env.RAKAZO_SIM_LOOPBACK_MAIL_ONLY !== "1")
       throw new InfraError("This journey requires the loopback-only mail fixture.");
     if (RECIPIENTS.length !== 1 || !isIsolatedAddress(RECIPIENTS[0]))
@@ -2371,7 +2372,7 @@ await Promise.all(
       const personalGmail = journey.isolatedPersonalGmail ||
         (journey.isolatedPanelGmail && process.env.RAKAZO_SIM_PRIVATE_PANEL === "1");
       if (journey.isolatedPersonalGmail) {
-        const { isIsolatedAddress, loopbackMailOrigin } = await import("./fixtures/loopback-mail.mjs");
+        const { isIsolatedAddress } = await import("./fixtures/loopback-mail.mjs");
         loopbackMailOrigin(ORIGIN);
         const proof = await fetch(loopbackMailOrigin(BASE) + "/__e2e/google-mail", { redirect: "error" });
         if (!RECIPIENTS.length || !RECIPIENTS.every(isIsolatedAddress) || !proof.ok ||
