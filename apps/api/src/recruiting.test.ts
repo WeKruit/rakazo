@@ -41,6 +41,7 @@ vi.mock("@rakazo/db", async (importOriginal) => {
     listSyncedRecruitingCrmRoleContacts: vi.fn(),
     getRecruitingCrmTarget: vi.fn(),
     getRecruitingCrmCandidateSyncs: vi.fn(),
+    readRoleMailWork: vi.fn(async () => []),
     readObservedRoleMail: vi.fn(async () => []),
     readRecruitingNativeCorrespondence: vi.fn(async () => null),
     readRecruitingImportedCorrespondence: vi.fn(async () => null),
@@ -2398,14 +2399,14 @@ describe("saved recruiting correspondence", () => {
       emails: [{ body: gmailMessage.snippet, snippet: true }],
     });
   });
-  it("bounds Gmail body display without claiming a truncated body is complete", async () => {
+  it("keeps the complete Gmail body including content beyond the former display limit", async () => {
+    const body = "a".repeat(50_000) + "End of message";
     const result = await gmailObservation(
       "get_message",
       { messageId: gmailMessage.id },
-      { ...gmailMessage, plaintextBody: "a".repeat(50_001) },
+      { ...gmailMessage, plaintextBody: body },
     );
-    expect(result.emails[0]?.body).toHaveLength(50_000);
-    expect(result.emails[0]?.snippet).toBe(true);
+    expect(result.emails[0]).toMatchObject({ body, snippet: false });
   });
   it("keeps missing Gmail metadata unknown and bounds selected thread display", async () => {
     const metadata = await gmailObservation(
