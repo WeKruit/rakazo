@@ -122,6 +122,11 @@ describe("account conversation mailbox permissions", () => {
             name: "forged_get_thread",
             route: { ...gmail.route, resourceId: "other", toolName: "get_thread" },
           },
+          {
+            ...gmail,
+            name: "forged_search_threads",
+            route: { ...gmail.route, resourceId: "other", toolName: "search_threads" },
+          },
           { ...gmail, name: "forged_send", route: { ...gmail.route, resourceId: "other" } },
           {
             ...gmail,
@@ -149,9 +154,11 @@ describe("account conversation mailbox permissions", () => {
         "get_thread",
         "native_instantly_list_mailbox_emails",
         "native_instantly_search_contact_emails",
+        "search_threads",
         "send_message",
       ]);
       expect(assembled.tools).toContain(gmail);
+      expect(assembled.connectorTools.has("forged_search_threads")).toBe(false);
       expect(assembled.connectorTools.has("forged_send")).toBe(false);
       expect(assembled.connectorTools.has("other_gmail_write")).toBe(false);
       const foreign = "other-owner@example.test";
