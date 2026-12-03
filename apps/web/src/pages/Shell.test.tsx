@@ -1908,6 +1908,22 @@ it("shows an archived role's link as archived instead of opening another role", 
   expect(container!.textContent).toContain("Recruiting crew is archived.");
 });
 
+it("opens Tasks from Home before the roster arrives and keeps that destination", async () => {
+  setToolActivityPreference("off");
+  let ready!: () => void;
+  const view = await renderFeedbackShell("group", undefined, {
+    isDeploymentOwner: false,
+    openFeedback: false,
+    initialPath: "/app",
+    bootstrapReady: new Promise((resolve) => { ready = resolve; }),
+  });
+  await view.click("Work");
+  await view.click("Tasks");
+  expect(view.getPath()).toBe("/app?view=tasks&role=all");
+  await act(async () => ready());
+  expect(view.getPath()).toBe("/app?view=tasks&role=all");
+});
+
 it("settles a reload's route from the saved sidebar so the server read cannot undo a click", async () => {
   setToolActivityPreference("off");
   let resolveSaved!: (shell: SavedShell) => void;
