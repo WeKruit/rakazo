@@ -78,7 +78,18 @@ export async function candidateMailSinceApproval(
              email.email->>'providerMessageId' AS provider_id, s."threadId" AS thread_id,
              (i."createdAt" AT TIME ZONE current_setting('TimeZone')) >=
                (${createdAt}::timestamp AT TIME ZONE 'UTC') AS newer,
-             r.status IS DISTINCT FROM 'completed' AS pending,
+             r.status IS DISTINCT FROM 'completed' AND NOT EXISTS (
+               SELECT 1 FROM external_effects disposition
+               JOIN runs reviewer ON reviewer.id=disposition."runId"
+                 AND reviewer."threadId"=s."threadId" AND reviewer."userId"=s."userId"
+                 AND reviewer."spaceId"=s."spaceId"
+               WHERE disposition."spaceId"=s."spaceId" AND disposition.status='completed'
+                 AND disposition.kind='recruiting_mail_disposition'
+                 AND disposition."idempotencyKey"='["recruiting_mail_disposition",' || to_json(email.id)::text || ']'
+                 AND disposition.result->>'sourceId'=email.source_id
+                 AND disposition.result->>'providerMessageId'=email.email->>'providerMessageId'
+                 AND disposition.result->>'outcome' IN ('archived','no_new_material')
+             ) AS pending,
              EXISTS (SELECT 1 FROM jsonb_array_elements(
                COALESCE(i.payload->'candidateMailChoice'->'roles', '[]'::jsonb)) role
                WHERE role->>'id'=${scope.roleId}) AS offered,

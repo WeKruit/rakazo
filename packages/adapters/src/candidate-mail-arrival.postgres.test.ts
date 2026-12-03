@@ -1039,6 +1039,7 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
     expect(removed).toBe(true);
     expect(await retained()).toMatchObject({ candidateKey: key });
     expect((await outreachStops(prisma, scope, analytics, [address])).get(address)).toBe("do_not_contact");
+    expect(await candidateMailCardRefusal(prisma, { ...scope, roleId: analytics }, [address], new Date())).toMatch(/never be contacted again/);
     expect((await outreachStops(prisma, { ...scope, userId: "different-recruiter" }, null, [address])).size).toBe(0);
     const providerCalls = rest.mock.calls.length;
     expect(await change("allow_again")).toMatchObject({ stoppedAddresses: [], stopped: false });
@@ -1417,6 +1418,22 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
     expect(await candidateMailCardRefusal(prisma, other, [contact], after)).toMatch(
       /awaiting review/,
     );
+    // The owning agent can finish this original while its run continues with other work.
+    const reviewed = await prisma.recruitingInboxMessage.findFirstOrThrow({
+      where: { ...scope, roleId: platform, direction: "received", email: { path: ["sender"], equals: contact } },
+    });
+    const original = reviewed.email as { providerMessageId: string };
+    const reviewer = await prisma.run.create({
+      data: { ...scope, threadId: platform, botId: bot, trigger: "user", status: "running" },
+    });
+    await prisma.externalEffect.create({ data: {
+      spaceId: scope.spaceId, runId: reviewer.id, kind: "recruiting_mail_disposition",
+      idempotencyKey: JSON.stringify(["recruiting_mail_disposition", reviewed.id]),
+      status: "completed", request: {}, result: { sourceId: reviewed.sourceId,
+        providerMessageId: original.providerMessageId, outcome: "no_new_material", materialReceiptIds: [] },
+    } });
+    expect(await candidateMailCardRefusal(prisma, other, [contact], before)).toBeUndefined();
+    expect(await consider(contact, before)).toMatch(/recipient sent another message/);
     expect(await consider("unrelated@example.test", before)).toBeUndefined();
     expect(
       await candidateMailCardRefusal(
