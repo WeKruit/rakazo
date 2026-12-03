@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   transcriptCanSnapAfterFrame,
   transcriptIsNearEnd,
+  transcriptLandingOffset,
   transcriptMovedDown,
 } from "./transcript-scroll.js";
 
@@ -36,5 +37,25 @@ describe("transcriptMovedDown", () => {
     expect(transcriptMovedDown(null, 920)).toBe(false);
     expect(transcriptMovedDown(950, 920)).toBe(false);
     expect(transcriptMovedDown(920, 950)).toBe(true);
+  });
+});
+
+describe("transcriptLandingOffset", () => {
+  it("keeps the latest pending card heading in view as earlier messages grow", () => {
+    const card = { getBoundingClientRect: () => ({ top: 968 }) };
+    const message = { hasAttribute: () => true, querySelector: () => card };
+    const pane = {
+      scrollHeight: 19_188,
+      clientHeight: 654,
+      scrollTop: 17_434,
+      getBoundingClientRect: () => ({ top: 100 }),
+      querySelectorAll: () => [message],
+    };
+    expect(transcriptLandingOffset(pane as unknown as HTMLElement)).toBe(18_302);
+    card.getBoundingClientRect = () => ({ top: 1500 });
+    expect(transcriptLandingOffset(pane as unknown as HTMLElement)).toBe(18_534);
+    message.hasAttribute = () => false;
+    card.getBoundingClientRect = () => ({ top: 968 });
+    expect(transcriptLandingOffset(pane as unknown as HTMLElement)).toBe(18_534);
   });
 });
