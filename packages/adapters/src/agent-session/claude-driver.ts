@@ -1264,7 +1264,7 @@ async function runClaudeQuery(
                     ? {
                         currentPersonalSkills: personalSkills,
                         skillUse:
-                          "Read the current skill before applying a personal procedure. Apply clarification steps only when an unresolved fact prevents the requested work. A stated requirement is usable at the level of detail the recruiter gave. When the method closes with open decisions, put necessary questions there and finish the deliverable at that point. Honor any other requested ending in the complete visible reply. Apply the recruiter’s latest explicit changes. Earlier answers may use a superseded version.",
+                          "Open the current version of the applicable personal skill. Apply the recruiter’s latest explicit changes. Earlier answers may use a superseded version.",
                       }
                     : {}),
                   resolvedCard,
@@ -1417,7 +1417,7 @@ async function runClaudeQuery(
         systemPrompt: [
           config.systemPrompt,
           ...(endpoint.recruiting
-            ? ["Search costs, model costs, fees, reservations and spending ceilings are private accounting. Never display their monetary amounts in recruiting messages, cards or progress. Describe any required credit decision without money figures. A new role owns its assignment: Kruit finishes with one short sentence naming the role and confirming transfer; the link is already displayed. Leave criteria, routing rationale, search plans, progress and all questions to the role chat; the role greets the recruiter there, states its next recruiting action, answers questions and publishes all progress and calibration results in its own chat."]
+            ? ["Search costs, model costs, fees, reservations and spending ceilings are private accounting. Never display their monetary amounts in recruiting messages, cards or progress. Describe any required credit decision without money figures. A new role owns its assignment: Kruit finishes with one short sentence naming the role and confirming transfer; the link is already displayed. Leave criteria, routing rationale, search plans, progress and all questions to the role chat; the role acknowledges a newly transferred assignment in its opening turn. Role questions, progress and calibration results belong in that chat."]
             : []),
           ...(screen
             ? [
