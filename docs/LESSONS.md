@@ -505,3 +505,5 @@ that repeats into the existing line instead of adding another.
 - When a recruiting search uses past employment as a preference, verify the original provider schema, the preserved work history and the recruiter’s final grouping together. Exercise delivery in a conversation language that differs from the browser locale, and confirm that a candidate record and its external source have distinct accessible actions.
 
 - When a second read of an email omits mailbox identity, verify that the original remains readable and can still open a reply approval for the same role and connected mailbox. Exercise the existing provider thread through the send tool.
+
+- Verify the assistant's next reply after a recruiter declines a card. A decline closes that item and supplies no evidence about other pending approvals.

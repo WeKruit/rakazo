@@ -505,6 +505,8 @@ export function createClaudeToolServer(
               text: JSON.stringify({
                 source: answer.typed ? "recruiter_chat" : "recruiter_card",
                 decision: answer.typed ? "recruiter_replied" : "recruiter_declined",
+                effectId: answer.effectId,
+                ...(answer.typed ? {} : { cardStatus: "closed" }),
                 toolCallId: id,
                 dispatched: false,
                 recruiterMessage: answer.text,

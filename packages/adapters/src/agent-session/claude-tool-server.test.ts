@@ -555,6 +555,25 @@ describe("product tools on the Claude SDK", () => {
     }
   });
 
+  it("returns the closed card's own decision on cancel without dispatching", async () => {
+    const f = await fixture({
+      toolCallId: "toolu_original", effectId: "declined-effect", approved: false, text: "Cancel",
+    });
+    try {
+      await f.before(f.id);
+      const result = await f.send(f.id);
+      expect(result.content).toEqual([{ type: "text", text: expect.any(String) }]);
+      expect(JSON.parse((result.content as { text: string }[])[0]!.text)).toEqual({
+        source: "recruiter_card", decision: "recruiter_declined", effectId: "declined-effect",
+        cardStatus: "closed", toolCallId: f.id, dispatched: false, recruiterMessage: "Cancel",
+      });
+      expect(f.runApproved).not.toHaveBeenCalled();
+      expect(f.execute).not.toHaveBeenCalled();
+    } finally {
+      await f.client.close();
+    }
+  });
+
   it("carries a denied card's exact edit back to the model", async () => {
     const f = await fixture({
       toolCallId: "toolu_original",
