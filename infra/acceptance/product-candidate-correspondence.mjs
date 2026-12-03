@@ -30,6 +30,8 @@ assert.match(process.env.DATABASE_URL ?? "", /@127\.0\.0\.1:\d+\/product_role_/)
 assert.equal(process.env.NODE_ENV, "test");
 const browserMode = process.argv.includes("--browser-approval");
 const sharedQuestion = process.argv.includes("--shared-question");
+const crashAfterSend = process.argv.includes("--crash-after-send");
+assert.ok(!crashAfterSend || sharedQuestion);
 const parkedRestart = process.argv.includes("--parked-restart");
 const beforeNativeCall = process.argv.includes("--before-native-call");
 assert.ok(!beforeNativeCall || (sharedQuestion && !parkedRestart));
@@ -157,7 +159,7 @@ async function agent(task, context) {
   evidence.actors.push({ model: actorModel, task, usage: body.usage, response });
   return response;
 }
-async function startWorker() {
+async function startWorker(holdReply = false) {
   workerLog = "";
   const allowed = [
     "PATH",
@@ -194,6 +196,7 @@ async function startWorker() {
         NODE_ENV: "test",
         AGENT_RUNTIME: "claude",
         LAUNCH_MAIL_PROVIDER_URL: emulator.base,
+        ...(holdReply ? { FIXTURE_HOLD_ACCEPTED_REPLY: "1" } : {}),
         INSTANTLY_API_KEY: "internal-emulator",
         PI_DEFAULT_PROVIDER: "anthropic",
         PI_DEFAULT_MODEL: model,
@@ -348,6 +351,7 @@ async function runJourney() {
       userId: scope.userId,
       localModel,
       parkedRestart,
+      crashAfterSend,
       beforeNativeCall,
       evidence,
       startWorker,

@@ -20,7 +20,17 @@ export function productMailTransport(origin) {
       if (!path) throw Error("No synthetic provider exists for " + hostname);
       const headers = new Headers(init?.headers);
       headers.delete("host");
-      return fetch(origin + path + original.search, { ...init, headers });
+      const response = await fetch(origin + path + original.search, { ...init, headers });
+      if (
+        process.env.FIXTURE_HOLD_ACCEPTED_REPLY === "1" &&
+        response.ok &&
+        (path.endsWith("/emails/reply") ||
+          (path === "/mail" && String(init?.body).includes('"name":"reply_to_email"')))
+      ) {
+        // The synthetic service has accepted the email. The worker cannot see its receipt.
+        await new Promise(() => {});
+      }
+      return response;
     },
   };
 }

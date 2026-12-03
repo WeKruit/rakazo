@@ -140,6 +140,7 @@ export async function checkSharedQuestion({
   userId,
   localModel,
   parkedRestart,
+  crashAfterSend,
   beforeNativeCall,
   evidence,
   startWorker,
@@ -163,7 +164,7 @@ export async function checkSharedQuestion({
     input: { eaccount: sender },
     text: "The role's draft mailbox is ready.",
   });
-  state.originalWorker = await startWorker();
+  state.originalWorker = await startWorker(crashAfterSend);
   state.setupSeq = (await rpc("threads/send", { groupId: group.id, text: setup })).seq;
   const binding = await wait("native role campaign created by this role's SDK run", () =>
     app.prisma.recruitingRoleCampaign.findFirst({
@@ -289,7 +290,7 @@ export async function checkSharedQuestion({
     assert.equal(decision?.outcome, "no_new_material");
     assert.deepEqual(decision.materialReceiptIds, []);
   }
-  const releaseDeferral = parkedRestart ? null : await holdSecondDeferral(originals[1].id, beforeNativeCall);
+  const releaseDeferral = parkedRestart || crashAfterSend ? null : await holdSecondDeferral(originals[1].id, beforeNativeCall);
   state.answerSeq = (await rpc("threads/send", { groupId: group.id, text: marketAnswer })).seq;
   log("One public policy clarification answered in the role chat");
   const approvalFor = async (original) => {
@@ -393,6 +394,49 @@ export async function checkSharedQuestion({
     const sent = await wait(`candidate mailbox receipt ${i + 1}`, () =>
       outgoing().find((m) => m.thread_id === original.thread_id),
     );
+    if (crashAfterSend && i === 0) {
+      const read = () =>
+        app.prisma.externalEffect.findUniqueOrThrow({ where: { id: card.effectId } });
+      const before = await read();
+      assert.equal(before.status, "executing");
+      assert.equal(before.result.mailReplyApproval.sentAt, null);
+      assert.equal(sent.body.text, card.draft.body);
+      assert.equal(sent.subject, card.draft.subject);
+      assert.equal(sent.from_address_email, sender);
+      assert.equal(sent.to_address_email_list, original.from_address_email);
+      const approval = await app.prisma.event.findFirstOrThrow({
+        where: { type: "effect.approval.answered", runId: card.runId,
+          payload: { path: ["effectId"], equals: card.effectId } },
+      });
+      assert.equal(approval.payload.answer, "allow");
+      assert.ok(approval.createdAt.getTime() <= Date.parse(sent.timestamp_email));
+      await stopWorker();
+      const restarted = await startWorker();
+      assert.notEqual(state.originalWorker, restarted);
+      state.crash = {
+        original: card, approvalId: approval.id, received: sent.id,
+        originalWorker: state.originalWorker, restarted, statusAtKill: before.status,
+        resultAtKill: before.result,
+      };
+      await push();
+      const recovered = await wait("original dispatch settled after losing its receipt", async () => {
+        const effect = await read();
+        return ["completed", "uncertain"].includes(effect.status) && effect;
+      }, 90000);
+      state.crash.finalStatus = recovered.status;
+      state.crash.finalResult = recovered.result;
+      const visible = await wait("same original card reflects the recovered outcome", async () => {
+        const persisted = (await messages()).find(m => m.id === card.messageId);
+        const block = persisted?.blocks.find(b => b.approvalEffectId === card.effectId);
+        return block?.mailReply?.canAnswer === false &&
+          block.mailReply.status === (recovered.status === "completed" ? "sent" : "unknown") && block;
+      });
+      assert.deepEqual(visible.mailReply.inReplyTo, card.draft.inReplyTo);
+      state.crash.finalCardStatus = visible.mailReply.status;
+      assert.deepEqual(outgoing().map(m => m.id), [sent.id]);
+      evidence.passed = true;
+      return;
+    }
     assert.equal(sent.body.text, card.draft.body);
     assert.equal(sent.subject, card.draft.subject);
     assert.equal(sent.from_address_email, sender);
