@@ -257,6 +257,28 @@ export const RecruitingBriefDraftSchema = z.strictObject({
     ),
 });
 export type RecruitingBriefDraft = z.infer<typeof RecruitingBriefDraftSchema>;
+
+export function recruitingCriterionText(expression: RecruitingCriterionExpression): string {
+  if (expression.kind === "atom") return expression.statement;
+  if (expression.kind === "not") return `not (${recruitingCriterionText(expression.item)})`;
+  return `(${expression.items.map(recruitingCriterionText).join(expression.kind === "all" ? " and " : " or ")})`;
+}
+
+/** The sourcing portion of a saved role revision, shared by the role agent and search provider. */
+export function recruitingSearchBriefMarkdown(role: {
+  criteria: readonly RecruitingCriterion[];
+  brief?: Pick<RecruitingBriefDraft, "fields" | "searchFilters"> | null;
+}): string {
+  const sections = [
+    ["Requirements", role.criteria.filter(c => c.priority === "hard").map(c => recruitingCriterionText(c.expression))],
+    ["Preferences", role.criteria.filter(c => c.priority === "preferred").map(c => recruitingCriterionText(c.expression))],
+    ["Search filters", (role.brief?.searchFilters ?? []).map(f => `${f.mode}: ${f.statement}`)],
+    ["Search context", (role.brief?.fields ?? []).filter(f => f.consequential && f.state === "known" && f.value).map(f => `${f.key}: ${f.value}`)],
+  ] as const;
+  return sections.filter(([, lines]) => lines.length).map(([title, lines]) =>
+    `## ${title}\n${lines.map(line => `- ${line}`).join("\n")}`
+  ).join("\n\n");
+}
 /**
  * A saved brief. Briefs saved while a confirmation step existed carry a `confirmation` field;
  * it is dropped on read so those roles still load.

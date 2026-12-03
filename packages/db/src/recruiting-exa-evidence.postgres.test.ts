@@ -1,3 +1,4 @@
+import { recruitingSearchBriefMarkdown } from "@rakazo/contracts";
 import { readRoleActivity } from "./role-activity.js";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -215,6 +216,47 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
       });
     };
   }
+
+  it("carries an explicit chat correction through its saved role brief into the next provider POST", async () => {
+    const f = await roleRunFixture();
+    const next = "For this role require production Kubernetes. Prefer observability experience.";
+    const chat = await recruiting.createThreadMessage(prisma, {
+      threadId: f.thread.id, role: "user", blocks: [{ kind: "text", text: next }],
+    });
+    await prisma.run.update({ where: {id: f.run.id}, data: {sourceMessageId: chat.id} });
+    const ref = source(chat.id);
+    const criteria = [
+      { id: "k8s", priority: "hard" as const, expression: {kind: "atom" as const, id: "k", statement: "Production Kubernetes"}, sourceRefs: [ref], definitionQuestions: [] },
+      { id: "obs", priority: "preferred" as const, expression: {kind: "atom" as const, id: "o", statement: "Observability experience"}, sourceRefs: [ref], definitionQuestions: [] },
+    ];
+    const mutation = {
+      operation: "revise" as const, roleId: f.role.role.id, expectedRevision: 1,
+      title: f.role.role.title, sourceRefs: [ref], criteria, preferences: [], definitionQuestions: [],
+      intent: {basis: "direct" as const, quote: next},
+    };
+    const effect = await prisma.externalEffect.create({data: {
+      spaceId, runId: f.run.id, kind: "recruiting_role", idempotencyKey: "feedback-brief-" + suffix,
+      request: mutation, status: "executing",
+    }});
+    const changed = await recruiting.executeRecruitingRoleMutation(prisma, actor, {
+      threadId: f.thread.id, botId, runId: f.run.id, sourceMessageId: chat.id, effectId: effect.id, effectRequest: mutation,
+    }, mutation);
+    expect(changed.source?.anchor).toMatchObject({messageId: chat.id});
+    const saved = await recruiting.getRecruitingRoleSnapshot(prisma, actor, {threadId: f.thread.id});
+    const markdown = recruitingSearchBriefMarkdown(saved!.revision);
+    expect(markdown).toBe("## Requirements\n- Production Kubernetes\n\n## Preferences\n- Observability experience");
+    await prisma.$transaction(tx=>recruiting.setRoleSearchTarget(tx, {...actor, roleId: f.role.role.id}, f.message, {asked: 3}));
+    const prepared = await prepareAgentRun(prisma, {...actor,runId:f.run.id}, {
+      id: "test-provider",revision:1,transport:"streamable_http",endpoint:PLATFORM_PEOPLE_SEARCH_ENDPOINT,
+    }, "agent_run", {query:"Find engineers",effort:"low"});
+    const transport = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) =>
+      Response.json({ id: "agent_run_offline_feedback", status: "running" }));
+    await callPeopleSearchRun(prepared, {fetch: transport, apiKey: "offline-test"});
+    const payload = JSON.parse(String(transport.mock.calls[0]?.[1]?.body));
+    expect(payload.query).toContain(markdown);
+    expect(payload.query).not.toContain("At least seven years");
+    expect(transport).toHaveBeenCalledTimes(1);
+  });
 
   async function acceptWake(f: Awaited<ReturnType<typeof roleRunFixture>>, previousRunId: string) {
     const wake = await prisma.sessionInput.findFirstOrThrow({

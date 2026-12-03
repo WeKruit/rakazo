@@ -1,5 +1,6 @@
-import type { Actor, ExaRunBinding, RecruitingCandidateQualification } from "@rakazo/contracts";
+import type { RecruitingBriefDraft, RecruitingCriterion, Actor, ExaRunBinding, RecruitingCandidateQualification } from "@rakazo/contracts";
 import {
+  recruitingSearchBriefMarkdown,
   MIN_SEARCH_RUN_USD,
   RECRUITING_CALIBRATION_ROUND_SIZE,
   RecruitingSearchReadIssueSchema,
@@ -195,13 +196,18 @@ function hardRevision(roleId: Prisma.Sql, current: Prisma.Sql) {
 }
 
 export async function roleHardRequirementsSnapshot(db: ReadDb, scope: Scope | { roleId: string }) {
-  const [row] = await db.$queryRaw<{ revision: number; criteria: unknown }[]>(Prisma.sql`
-    SELECT ${hardRevision(Prisma.sql`r.id`, Prisma.sql`v.revision`)} AS revision, v.criteria
+  const {revision, hardCriteria} = await roleSearchRequirementsSnapshot(db, scope);
+  return {revision, hardCriteria};
+}
+
+export async function roleSearchRequirementsSnapshot(db: ReadDb, scope: Scope | { roleId: string }) {
+  const [row] = await db.$queryRaw<{ revision: number; criteria: RecruitingCriterion[]; brief: RecruitingBriefDraft | null }[]>(Prisma.sql`
+    SELECT ${hardRevision(Prisma.sql`r.id`, Prisma.sql`v.revision`)} AS revision, v.criteria, v.brief
     FROM recruiting_roles r JOIN recruiting_role_revisions v ON v.id=r."currentRevisionId"
     WHERE r.id=${scope.roleId} ${"userId" in scope ? Prisma.sql`AND r."userId"=${scope.userId} AND r."spaceId"=${scope.spaceId}` : Prisma.empty}
   `);
   if (!row) throw new IsolationError();
-  return { revision: row.revision, hardCriteria: savedHardCriteria(row.criteria) };
+  return { revision: row.revision, hardCriteria: savedHardCriteria(row.criteria), searchBrief: recruitingSearchBriefMarkdown(row) };
 }
 
 /** Only a completed native decision identifying the exact published round can authorize its replacement. */

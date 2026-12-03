@@ -1,8 +1,8 @@
+import { recruitingCriterionText } from "@rakazo/contracts";
 import type {
   ExaAssessmentEvidence,
   RecruitingCandidateReport,
   RecruitingCriterion,
-  RecruitingCriterionExpression,
 } from "@rakazo/contracts";
 import {
   ExaRunBinding,
@@ -18,6 +18,7 @@ import {
   RecruitingSearchProviderRefusal,
   roleDiscoveryGate,
   roleHardRequirementsSnapshot,
+  roleSearchRequirementsSnapshot,
   roleRequestProgress,
 } from "./recruiting-request-progress.js";
 import {
@@ -49,19 +50,13 @@ export type PersonAssessment = {
   historicalSummary?: string;
 };
 
-function criterionWords(expression: RecruitingCriterionExpression): string {
-  if (expression.kind === "atom") return expression.statement;
-  if (expression.kind === "not") return `not (${criterionWords(expression.item)})`;
-  return `(${expression.items.map(criterionWords).join(expression.kind === "all" ? " and " : " or ")})`;
-}
-
 export function savedHardCriteria(raw: unknown): ExaRunBinding["hardCriteria"] {
   if (!Array.isArray(raw)) throw new Error("The saved requirements could not be read.");
   return (raw as RecruitingCriterion[])
     .filter((item) => item.priority === "hard")
     .map((item) => ({
       id: item.id,
-      statement: criterionWords(item.expression),
+      statement: recruitingCriterionText(item.expression),
       ...(item.verificationMethod ? { verificationMethod: item.verificationMethod } : {}),
     }));
 }
@@ -105,7 +100,7 @@ export async function reserveRecruitingDiscovery(
       await tx.$executeRaw`UPDATE recruiting_search_requests SET "activeSearchKey"=${creationKey}
       WHERE "roleId"=${scope.roleId} AND "sourceMessageId"=${requestId} AND "activeSearchKey" IS NULL AND "stoppedAt" IS NULL`;
     if (changed !== 1) throw new Error("The search changed or is already in flight.");
-    const snapshot = await roleHardRequirementsSnapshot(tx, scope);
+    const snapshot = await roleSearchRequirementsSnapshot(tx, scope);
     const reservedUsd = dispatch
       ? await reserveRecruitingSearchBudget(
           tx,

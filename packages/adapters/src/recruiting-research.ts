@@ -29,7 +29,7 @@ import {
   reserveRecruitingDiscovery,
   reserveRecruitingRecheck,
   roleDiscoveryGate,
-  roleHardRequirementsSnapshot,
+  roleSearchRequirementsSnapshot,
   roleRequestProgress,
   type SavedContactLookups,
   withTransactionRetry,
@@ -535,8 +535,8 @@ export async function prepareAgentRun(
         )
       : await roleDiscoveryGate(prisma, scope);
   const { requestId, maxPeople } = admission;
-  const { hardCriteria, revision } =
-    "hardCriteria" in admission ? admission : await roleHardRequirementsSnapshot(prisma, scope);
+  const { hardCriteria, revision, searchBrief } =
+    "hardCriteria" in admission ? admission : await roleSearchRequirementsSnapshot(prisma, scope);
   const profileSource = hardCriteria.some((c) => c.verificationMethod !== "profile")
     ? {
         source_profile_text: {
@@ -547,6 +547,7 @@ export async function prepareAgentRun(
       }
     : {};
   prepared.query = `${args.query ?? ""}\nExplicit hard requirements for the individual judgments: ${JSON.stringify(hardCriteria)}`;
+  if (searchBrief) prepared.query += `\nUse this current role brief when earlier search wording conflicts. Preferences guide discovery only.\n${searchBrief}`;
   if (targeted)
     prepared.query +=
       "\nVerify only the people in input.data. Preserve their identities. Return no new people.";
