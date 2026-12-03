@@ -18,7 +18,7 @@ import {
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { admitCandidateArrival } from "./candidate-mail-arrival.js";
-import { scanCandidateMailboxes } from "./candidate-mail-scan.js";
+import { CHECKIN_ACTIVE_WITHIN_MS, scanCandidateMailboxes } from "./candidate-mail-scan.js";
 import type { CandidateRecord } from "./candidate-record.js";
 import { candidateRecordLine, readCandidateRecords } from "./candidate-record.js";
 import {
@@ -54,7 +54,7 @@ import { readRecruitingRoleRepliesSince } from "./recruiting-tools.js";
 export const RECRUITING_CHECKIN_NONCE_PREFIX = "recruiting-checkin:";
 export const RECRUITING_CHECKIN_INTERVAL_MS = 5 * 60_000;
 /** Roles nobody has worked on for this long are not checked. */
-export const CHECKIN_ACTIVE_WITHIN_MS = 14 * 24 * 60 * 60_000;
+export { CHECKIN_ACTIVE_WITHIN_MS };
 /** The first check-in on a role looks back this far, so it never replays a role's history. */
 const FIRST_LOOKBACK_MS = 24 * 60 * 60_000;
 /** Each check-in re-reads this much before the last one, for mail the CRM stored late. */

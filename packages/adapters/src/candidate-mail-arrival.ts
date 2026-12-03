@@ -96,6 +96,34 @@ export async function roleCandidateMailHistory(
   }
 }
 
+/** A role inbox read can persist a provider original independently of its notification.
+ * Reconcile actual replies to our sent threads against the durable delivery ledger. */
+export async function reconcileSavedCandidateReplies(deps: Deps, actor: Actor, globalThreadId: string, since: Date) {
+  const rows = await deps.prisma.$queryRaw<{ email: unknown }[]>`
+    SELECT m.email FROM recruiting_inbox_messages m
+    JOIN recruiting_roles r ON r.id=m.role_id AND r."archivedAt" IS NULL
+    WHERE m.space_id=${actor.spaceId} AND m.user_id=${actor.userId} AND m.message_at>=${since}
+      AND m.source_kind='observed' AND m.direction='received'
+      AND coalesce(m.email->>'snippet','false')='false'
+      AND coalesce(m.email->>'automaticReply','false')='false'
+      AND nullif(m.email->>'providerMessageId','') IS NOT NULL
+      AND EXISTS (SELECT 1 FROM recruiting_inbox_messages sent WHERE sent.role_id=m.role_id
+        AND sent.source_id=m.source_id AND sent.source_kind='observed' AND sent.direction='sent'
+        AND lower(sent.email->>'eaccount')=lower(m.email->>'eaccount')
+        AND sent.email->>'providerThreadId'=m.email->>'providerThreadId')
+      AND NOT EXISTS (SELECT 1 FROM session_inputs i JOIN conversation_sessions s ON s.id=i."sessionId"
+        WHERE s."spaceId"=m.space_id AND s."userId"=m.user_id AND i.trigger='recruiting_checkin'
+          AND (i.payload->>'wakeKey'='inbound-mail:'||m.id OR
+            (i.payload->'checkinReplyIds' ? (m.email->>'providerMessageId')
+             AND EXISTS(SELECT 1 FROM recruiting_inbox_messages anchor WHERE
+               i.payload->>'wakeKey'='inbound-mail:'||anchor.id AND anchor.source_id=m.source_id))))
+    ORDER BY m.message_at, m.id`;
+  for (const row of rows) {
+    const mail = RecruitingCorrespondenceSchema.shape.emails.element.parse(row.email);
+    await admitCandidateArrival(deps, actor, globalThreadId, mail.sourceId, mail);
+  }
+}
+
 /** Provider observations admit one durable input. The selected role gets the original body and
  * identity. Ambiguous correspondence stays exclusively in the recruiter's own Kruit conversation. */
 export async function admitCandidateArrival(
@@ -107,6 +135,7 @@ export async function admitCandidateArrival(
 ) {
   if (
     mail.direction !== "received" ||
+    mail.automaticReply ||
     mail.imported ||
     mail.crm ||
     mail.sourceId !== sourceId ||

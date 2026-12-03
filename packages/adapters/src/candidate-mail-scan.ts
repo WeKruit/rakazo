@@ -4,7 +4,7 @@ import { recruitingCheckinStartJob } from "@rakazo/adapter-kit";
 import type { Actor, RecruitingCorrespondence } from "@rakazo/contracts";
 import { GMAIL_MCP_ENDPOINT, INSTANTLY_MCP_ENDPOINT } from "@rakazo/core";
 import { type PrismaClient, recruitingGlobalGroupId, type ThreadEvents } from "@rakazo/db";
-import { admitCandidateArrival, matchingCandidateMailRoles } from "./candidate-mail-arrival.js";
+import { admitCandidateArrival, matchingCandidateMailRoles, reconcileSavedCandidateReplies } from "./candidate-mail-arrival.js";
 import { GMAIL_MAILBOX_PROFILE } from "./gmail-message.js";
 import { readInstantlyEmail, readInstantlyEmailPage } from "./instantly-reply.js";
 import { readMailboxCursor, advanceMailboxCursor } from "./mailbox-cursor.js";
@@ -23,6 +23,7 @@ const obj = (v: unknown) =>
     ? (v as Record<string, unknown>)
     : undefined;
 const DAY = 24 * 60 * 60 * 1000;
+export const CHECKIN_ACTIVE_WITHIN_MS = 14 * DAY;
 const OVERLAP = 5 * 60 * 1000;
 
 /** Account check-ins supplement the campaign and same-thread notifications for independent mail. */
@@ -90,8 +91,9 @@ export async function scanCandidateMailboxes(
     },
     select: { id: true, name: true, endpoint: true, slug: true, secretId: true },
   });
-  const settled = await Promise.allSettled(
-    sources.map(async (source) => {
+  const settled = await Promise.allSettled([
+    reconcileSavedCandidateReplies(deps, actor, threadId, new Date(now - CHECKIN_ACTIVE_WITHIN_MS)),
+    ...sources.map(async (source) => {
       const instantly = source.endpoint === INSTANTLY_MCP_ENDPOINT;
       const ownGmail = instantly
         ? []
@@ -110,7 +112,7 @@ export async function scanCandidateMailboxes(
         ownGmail.push({ mailbox: profile.emailAddress.toLowerCase() });
       }
       const mailboxes = instantly ? await receivingMailboxes(prisma, owner, source) : ["gmail"];
-      for (const mailbox of mailboxes) {
+      const mailboxResults = await Promise.allSettled(mailboxes.map(async (mailbox) => {
         const key = JSON.stringify([source.id, mailbox]);
         let old = await readMailboxCursor(prisma, owner, key);
         if (!old) {
@@ -120,7 +122,7 @@ export async function scanCandidateMailboxes(
             through: new Date(now - DAY).toISOString(),
             until: new Date(now).toISOString(),
           };
-          if (!(await advanceMailboxCursor(prisma, owner, key, null, first))) continue;
+          if (!(await advanceMailboxCursor(prisma, owner, key, null, first))) return;
           old = first;
         }
         const through = old.through;
@@ -240,9 +242,11 @@ export async function scanCandidateMailboxes(
           old = state;
           after = next;
         }
-      }
+      }));
+      const failedMailbox = mailboxResults.find((result) => result.status === "rejected");
+      if (failedMailbox?.status === "rejected") throw failedMailbox.reason;
     }),
-  );
+  ]);
   const failed = settled.find((r) => r.status === "rejected");
   if (failed?.status === "rejected") throw failed.reason;
 }

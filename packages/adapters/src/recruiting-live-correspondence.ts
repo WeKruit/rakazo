@@ -96,6 +96,7 @@ export function instantlyInboxRow(
     savedRead: null,
     direction:
       email.ue_type === 2 ? "received" : email.ue_type === 1 || email.ue_type === 3 ? "sent" : null,
+    ...(email.is_auto_reply ? { automaticReply: true } : {}),
     ...receivedEmailFiles(email, full),
     sender: email.from_address_email ?? null,
     recipients: [email.to_address_email_list],

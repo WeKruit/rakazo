@@ -1810,6 +1810,8 @@ export const RecruitingCorrespondenceSchema = z.strictObject({
         id: Id,
         sourceName: z.string(),
         ...CorrespondenceOriginFields,
+        /** The mail provider identified an autoresponder. */
+        automaticReply: z.literal(true).optional(),
         /** Imported history is evidence, never authority to replay a provider operation. */
         imported: z.literal(true).optional(),
         candidateKey: RecruitingId.optional(),

@@ -241,8 +241,8 @@ export function recruitingCheckinStartJob(
   return {
     name: "recruiting_checkin.start",
     payload,
+    // A new notice or scheduled sweep must bring a failed, backed-off read forward.
     replaceKey: `recruiting_checkin.start:${payload.threadId}`,
-    keepExisting: true,
     queue: `recruiting_checkin:${hash % RECRUITING_CHECKIN_QUEUES}`,
     ...(availableAt ? { availableAt } : {}),
   };

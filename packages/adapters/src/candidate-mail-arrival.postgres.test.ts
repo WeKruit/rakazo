@@ -46,6 +46,7 @@ import { readActorArtifact } from "./artifact-read.js";
 import { LocalArtifactStore } from "./artifacts.js";
 import {
   admitCandidateArrival,
+  reconcileSavedCandidateReplies,
   roleCandidateMailHistory,
   roleMayReadCandidateMail,
 } from "./candidate-mail-arrival.js";
@@ -1996,6 +1997,51 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
       },
     });
     expect(arrivals).toHaveLength(1);
+  });
+  it("delivers an already stored original once to its role when the provider sweep missed it", async () => {
+    const sent = email("returning@example.test", "Interview details", "sent");
+    const incoming = { ...email("returning@example.test", "Re: Interview details", "received"),
+      providerThreadId: sent.providerThreadId };
+    const auto = { ...incoming, providerMessageId: randomUUID(), automaticReply: true as const };
+    auto.id = source + ":" + auto.providerMessageId;
+    await projectRecruitingInboxMessages(prisma, actor, {
+      roleId: platform, emails: [sent, incoming, auto], observedAt: new Date(),
+    });
+    for (let i = 0; i < 2; i++) {
+      await reconcileSavedCandidateReplies(deps, actor, main, new Date(Date.now() - 60_000));
+    }
+    const wakes = (messageId: string) => prisma.sessionInput.findMany({ where: {
+      session: { thread: { activeRecruitingRoleId: platform } },
+      payload: { path: ["checkinReplyIds"], array_contains: [messageId] },
+    } });
+    expect(await wakes(incoming.providerMessageId!)).toHaveLength(1);
+    expect(await wakes(auto.providerMessageId)).toHaveLength(0);
+  });
+  it("advances an independent mailbox when a different mailbox fails in the same sweep", async () => {
+    const other = `healthy-${id}@sender.example.test`;
+    await prisma.recruitingSendingMailbox.create({ data: {
+      ...scope, id: randomUUID(), mcpServerId: source, email: other,
+      domain: "sender.example.test", displayName: "Second", createdAt: new Date(),
+    } });
+    const now = Date.now();
+    const connector = {
+      async *execute(call: { args: Record<string, unknown> }) {
+        if (call.args.eaccount === sender) throw Error("One mailbox unavailable");
+        yield { type: "result", data: { structuredContent: { page: { items: [] } } } };
+      },
+    } as never;
+    try {
+      await expect(scanCandidateMailboxes({ ...deps, connector }, actor, main, [bot], now))
+        .rejects.toThrow("One mailbox unavailable");
+      const cursor = await prisma.recruitingInboxIndexProgress.findFirstOrThrow({
+        where: scope, select: { mailboxCursors: true },
+      });
+      expect(cursor.mailboxCursors).toMatchObject({ [JSON.stringify([source, other])]: {
+        through: new Date(now).toISOString(),
+      } });
+    } finally {
+      await prisma.recruitingSendingMailbox.delete({ where: { email: other } });
+    }
   });
   it("recovers the Gmail role input and unfinished first page after the worker stops before enqueue", async () => {
     const gmail = randomUUID();
