@@ -80,11 +80,14 @@ export function roleMailContactsSql(roleIds: Prisma.Sql) {
 export function roleDirectoryMembershipSql(
   roleIds: Prisma.Sql,
   contacts?: readonly RoleMailContact[],
+  keys?: readonly string[],
 ) {
+  const only = (column: Prisma.Sql) =>
+    keys?.length ? Prisma.sql`AND ${column} IN (${Prisma.join([...keys])})` : Prisma.empty;
   if (contacts?.length === 0)
     return Prisma.sql`directory_people AS (
     SELECT c.*, NULL::text AS "outreachEmail", false AS "outreachOnly", c."candidateKey" AS "decisionKey"
-    FROM "recruiting_candidates" c WHERE c."roleId" IN (${roleIds}))`;
+    FROM "recruiting_candidates" c WHERE c."roleId" IN (${roleIds}) ${only(Prisma.sql`c."candidateKey"`)})`;
   const named = contacts
     ? Prisma.sql`SELECT * FROM jsonb_to_recordset(${JSON.stringify(contacts)}::jsonb) AS n("roleId" text,key text,email text,sources text[])`
     : roleMailContactsSql(roleIds);
@@ -97,12 +100,12 @@ export function roleDirectoryMembershipSql(
       LEFT JOIN named_outreach n ON n."roleId"=c."roleId" AND (
         (cardinality(n.sources)=0 AND n.key=c."candidateKey") OR
         (cardinality(n.sources)=1 AND n.sources[1]=c."candidateKey"))
-      WHERE c."roleId" IN (${roleIds}) AND NOT EXISTS (
+      WHERE c."roleId" IN (${roleIds}) ${only(Prisma.sql`c."candidateKey"`)} AND NOT EXISTS (
         SELECT 1 FROM named_outreach old WHERE old."roleId"=c."roleId" AND old.key=c."candidateKey" AND cardinality(old.sources)>0)
       GROUP BY c."roleId", c."candidateKey"
       UNION ALL
       SELECT n."roleId", n.key, false, NULL::timestamp, 0, NULL::jsonb, NULL::jsonb, NULL::text, NULL::text, NULL::text, NULL::text, n.email, true
-      FROM named_outreach n WHERE cardinality(n.sources)=0 AND NOT EXISTS (
+      FROM named_outreach n WHERE cardinality(n.sources)=0 ${only(Prisma.sql`n.key`)} AND NOT EXISTS (
         SELECT 1 FROM recruiting_candidates c WHERE c."roleId"=n."roleId" AND c."candidateKey"=n.key)
     ), named_decision_owners AS (
       SELECT n."roleId", n.sources[1] AS person, min(n.key) AS owner

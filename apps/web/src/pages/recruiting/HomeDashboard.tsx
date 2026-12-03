@@ -722,7 +722,11 @@ export function HomeDashboard({
               <PanelLeftOpen size={19} aria-hidden="true" />
             </Button>
           ) : null}
-          <h1 className="text-2xl font-semibold tracking-tight" dir="auto">
+          <h1
+            data-testid="home-greeting"
+            className="text-2xl font-semibold tracking-tight"
+            dir="auto"
+          >
             {name ? <Trans>Hello, {name}</Trans> : <Trans>Hello</Trans>}
           </h1>
           {onOpenWork ? <KruitWorkMenu onOpen={onOpenWork} /> : null}
@@ -803,7 +807,17 @@ export function HomeDashboard({
               </h2>
             </CardTitle>
           </CardHeader>
-          <CardContent>
+          <CardContent
+            data-testid="home-overview"
+            data-state={
+              overview.failed ||
+              (overview.data && selectedRoles.length === 0 && !pending && missing)
+                ? "error"
+                : !overview.data || (selectedRoles.length === 0 && pending)
+                  ? "loading"
+                  : "ready"
+            }
+          >
             {overview.failed ? (
               <RetryNotice onRetry={overview.retry}>
                 <Trans>Could not load your overview.</Trans>

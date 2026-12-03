@@ -120,7 +120,7 @@ try {
       .then(() => Date.now() - start)
       .catch(() => null);
   const [shell, roles, overview] = await Promise.all([
-    mark(() => /^Hello\b/.test(document.querySelector("h1")?.textContent?.trim() ?? "")),
+    mark(() => document.querySelector('[data-testid="home-greeting"]') !== null),
     mark(
       () =>
         document.querySelector('nav[aria-label="Role conversations"] button') !== null &&
@@ -128,12 +128,13 @@ try {
     ),
     mark(
       () =>
-        document.querySelector('[aria-label="Outreach funnel"]') !== null ||
-        /No saved overview|Could not load your overview/.test(document.body.innerText),
+        document.querySelector(
+          '[data-testid="home-overview"][data-state="ready"], [data-testid="home-overview"][data-state="error"]',
+        ) !== null,
     ),
   ]);
   const overviewFailed = await page
-    .getByText("Could not load your overview.")
+    .locator('[data-testid="home-overview"][data-state="error"]')
     .isVisible()
     .catch(() => false);
   const results = { shell, roles, overview };

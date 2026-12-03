@@ -173,7 +173,7 @@ function peopleSql(actor: Actor, options: PeopleOptions) {
         AND NOT EXISTS (
           SELECT 1 FROM chat_groups g WHERE g.id = t."groupId" AND g."archivedAt" IS NOT NULL)
     ),
-    ${roleDirectoryMembershipSql(Prisma.sql`SELECT id FROM roles`, options.named)},
+    ${roleDirectoryMembershipSql(Prisma.sql`SELECT id FROM roles`, options.named, keys)},
     ${
       narrow
         ? Prisma.sql`matching_keys AS MATERIALIZED (
