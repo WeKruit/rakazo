@@ -134,6 +134,7 @@ function useOverview(
   cache: RecruitingReadCache | undefined,
   scope: string | undefined,
   refreshSignal: number,
+  loadingRoles: boolean,
 ) {
   const [retry, setRetry] = useState(0);
   // The sidebar reorders roles as they get busy; only which roles exist matters here.
@@ -154,6 +155,7 @@ function useOverview(
   const latest = useRef(state);
   latest.current = state;
   useEffect(() => {
+    if (loadingRoles) return;
     let cancelled = false;
     const abort = new AbortController();
     const previous = latest.current.scope === scope ? latest.current.reads : saved().reads;
@@ -203,7 +205,7 @@ function useOverview(
       abort.abort();
     };
     // The key is the read's identity.
-  }, [key]);
+  }, [key, loadingRoles]);
   const current = state.scope === scope ? state : saved();
   const failed = Boolean(current.failed);
   const data = failed ? undefined : overviewFrom(rolesByGroup, current);
@@ -670,7 +672,7 @@ export function HomeDashboard({
 }) {
   const { t } = useLingui();
   const activeGroups = groups.filter((group) => !group.archivedAt && isRoleConversation(group));
-  const overview = useOverview(activeGroups, readCache, readCacheScope, refreshSignal);
+  const overview = useOverview(activeGroups, readCache, readCacheScope, refreshSignal, loadingRoles);
   const [analyticsOpen, setAnalyticsOpen] = useState(false);
   const [selection, setSelection] = useState<{ scope: string | undefined; id: string | null }>({
     scope: readCacheScope,

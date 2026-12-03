@@ -151,11 +151,13 @@ it("opens Home while the roster is pending and only confirms an empty roster aft
   await render({ groups: [], loadingRoles: true });
   expect(text()).toContain("Hello, Ada");
   expect(text()).not.toContain("No roles yet");
+  expect(overview).not.toHaveBeenCalled();
   expect(container.querySelector('[data-testid="home-overview"]')?.getAttribute("data-state")).toBe(
     "loading",
   );
   await render({ groups: [], loadingRoles: false });
   expect(text()).toContain("No roles yet");
+  expect(overview).toHaveBeenCalledTimes(1);
 });
 
 it("shows skeletons while the overview loads", async () => {
