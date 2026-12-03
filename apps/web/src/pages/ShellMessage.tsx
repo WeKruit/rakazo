@@ -763,7 +763,7 @@ export const MessageView = memo(function MessageView({
                     <span className="text-success">✓</span>
                     <span className="font-semibold text-foreground">{line.k}</span>
                     <span className="text-muted-foreground">→</span>
-                    <span>{line.v}</span>
+                    <span className="min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]">{line.v}</span>
                   </div>
                 ))}
               </div>

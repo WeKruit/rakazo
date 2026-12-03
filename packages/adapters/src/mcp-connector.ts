@@ -1087,7 +1087,7 @@ export class McpConnector implements ConnectorProvider {
                           show: {
                             type: "boolean",
                             description:
-                              "Show this exact original as a clickable link in the recruiter's chat. Choose true when they ask to open or see it; false for a private read.",
+                              "Show the selected original in the recruiter's chat with its source link and any full plain-text body returned. Choose true when they ask to open or see it; false for a private read.",
                           },
                         },
                         required: [

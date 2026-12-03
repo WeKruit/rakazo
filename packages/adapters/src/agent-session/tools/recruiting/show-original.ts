@@ -47,13 +47,16 @@ export async function showGmailOriginal(
     .join(" · ");
   const markdownTitle = title.replace(/[\\`*_{}\[\]<>~&]/g, "\\$&");
   const nonce = `gmail-original:${turn.run.id}:${createHash("sha256").update(source.inboxUrl).digest("hex")}`;
-  // A product-authored Markdown link uses the existing chat and Inbox renderers.
+  const body = typeof source.plaintextBody === "string" && !source.partial ? source.plaintextBody : "";
   try {
     const posted = await publishMessage(
       deps,
       turn.run,
       "bot",
-      [{ kind: "text", text: `[${markdownTitle}](${source.inboxUrl})` }],
+      [
+        { kind: "text", text: `[${markdownTitle}](${source.inboxUrl})` },
+        ...(body ? [{ kind: "card" as const, lines: [{ k: zh ? "邮件原文" : "Original email", v: body }] }] : []),
+      ],
       undefined,
       nonce,
     );

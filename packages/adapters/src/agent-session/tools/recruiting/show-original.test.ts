@@ -87,3 +87,16 @@ it("leaves private and background work out of the chat and refuses mismatched an
   }
   expect(mocks.publish).not.toHaveBeenCalled();
 });
+
+it("projects full provider plaintext literally and never promotes a partial preview to an original", async () => {
+  const body = "Hi — team,\n\n  [portfolio](https://example.test) <draft>…\nCheers,\nAdam\n";
+  for (const partial of [false, true]) {
+    await showGmailOriginal(deps, call, id, {
+      structuredContent: { id, inboxUrl: path, plaintextBody: body, partial },
+    });
+    const blocks = mocks.publish.mock.lastCall![3];
+    expect(blocks.slice(1)).toEqual(partial ? [] : [
+      { kind: "card", lines: [{ k: "Original email", v: body }] },
+    ]);
+  }
+});
