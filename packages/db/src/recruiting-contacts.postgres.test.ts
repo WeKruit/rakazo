@@ -730,6 +730,21 @@ describePostgres("all-roles contacts (PostgreSQL)", () => {
       repliedPeople: 0,
       mail: "stored",
     });
+    for (const sort of ["contacted", "replied"] as const) {
+      const full = await listRecruitingContacts(prisma, actor, { sort, limit: 100 });
+      const expected = full.items.filter((row) => sort === "contacted" ? row.lastContactedAt : row.lastRepliedAt);
+      const filters = { [sort]: true };
+      const firstPage = await listRecruitingContacts(prisma, actor, { filters, sort, limit: 1 });
+      expect(firstPage.total).toBe(expected.length);
+      expect(firstPage.items).toEqual(expected.slice(0, 1));
+      if (expected.length > 1) {
+        expect(firstPage.nextCursor).toBe("1");
+        const rest = await listRecruitingContacts(prisma, actor, {
+          filters, sort, limit: 100, cursor: firstPage.nextCursor!,
+        });
+        expect(rest.items).toEqual(expected.slice(1));
+      }
+    }
     expect(one.total).toBe(2);
     expect(one.items.map((p) => [p.name, p.lastContactedAt])).toEqual([["Candidate B", later]]);
     expect(
