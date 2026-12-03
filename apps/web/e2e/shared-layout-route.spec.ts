@@ -36,6 +36,14 @@ for (const width of [1440, 390]) {
     });
     await launcher.click();
     await expect(collapse).toBeVisible();
+    if (width === 390) {
+      const workspace = page.locator(".hire-role-chat-workspace");
+      const chat = page.getByRole("region", { name: "Role conversation", exact: true });
+      await expect(page.getByRole("heading", { name: "Candidates", exact: true })).toBeHidden();
+      await expect.poll(async () => Math.round((await chat.boundingBox())!.height)).toBe(
+        Math.round((await workspace.boundingBox())!.height),
+      );
+    }
     await collapse.click();
     await page.getByRole("button", { name: "Avery Example", exact: true }).first().click();
     const detail = page.locator('[data-panel="recruiting-detail"]');
