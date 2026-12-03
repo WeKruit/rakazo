@@ -492,7 +492,10 @@ it.each(["empty", "failed", "unsupported"])(
 );
 
 it("refreshes a preloaded role inbox and confirms only the completed read", async () => {
-  const saved = { status: "empty" as const, checkedAt: null, connections: [], emails: [], events: [], partial: false };
+  const saved = {
+    roleId: "role-a", status: "empty" as const, checkedAt: null, connectionChanged: false,
+    contacts: [], connections: [], emails: [], events: [], partial: false, nextCursor: null,
+  };
   const view = await mount({ view: "inbox", page: { roleId: "role-a", correspondence: saved } });
   expect(readCorrespondence).not.toHaveBeenCalled();
   let finish!: (value: typeof saved) => void;
@@ -503,7 +506,7 @@ it("refreshes a preloaded role inbox and confirms only the completed read", asyn
   expect(view.container.textContent).not.toContain("Updated");
   await act(async () => finish(saved));
   expect(view.container.querySelector('[role="status"]')?.textContent).toBe("Updated");
-  await view.render({ artifactTarget: { groupId: "other-group" }, page: { roleId: "role-b", correspondence: saved } });
+  await view.render({ artifactTarget: { groupId: "other-group" }, page: { roleId: "role-b", correspondence: { ...saved, roleId: "role-b" } } });
   expect(view.container.textContent).not.toContain("Updated");
   expect(readCorrespondence).toHaveBeenCalledOnce();
 });
