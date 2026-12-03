@@ -389,7 +389,7 @@ export function createGroupRepos(prisma: PrismaClient) {
   return {
     async listGroups(
       actor: Actor,
-      options: { archived?: boolean; offset?: number; limit?: number; ids?: string[] } = {},
+      options: { archived?: boolean; offset?: number; limit?: number; ids?: string[]; deferRoleProgress?: boolean } = {},
     ): Promise<Group[]> {
       const groups = await prisma.chatGroup.findMany({
         where: {
@@ -415,7 +415,7 @@ export function createGroupRepos(prisma: PrismaClient) {
         roleRequestFacts(
           prisma,
           actor,
-          shown.flatMap((group) => roleOf(group) ?? []),
+          options.deferRoleProgress ? [] : shown.flatMap((group) => roleOf(group) ?? []),
         ),
       ]);
       const waitingRunIds = [...work.values()].flatMap((thread) =>
@@ -454,7 +454,7 @@ export function createGroupRepos(prisma: PrismaClient) {
           ),
         ...links.get(group.id),
         // The same facts the run facts read for a role (readRoleActivity), so every place agrees.
-        ...(roleOf(group)
+        ...(roleOf(group) && !options.deferRoleProgress
           ? {
               progress: requestFacts.get(roleOf(group)!)?.progress,
               searching:

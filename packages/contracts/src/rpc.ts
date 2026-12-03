@@ -378,6 +378,8 @@ export const appContract = {
           offset: z.number().int().min(0).max(1000000).optional(),
           /** Leave archived bots and roles for a later read, so first paint skips them. */
           activeOnly: z.boolean().optional(),
+          /** Load the sidebar before its account-wide sourcing progress. */
+          deferRoleProgress: z.boolean().optional(),
         })
         .refine((input) => !(input.botId && input.groupId), {
           message: "Provide at most one of botId or groupId",

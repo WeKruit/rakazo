@@ -1690,6 +1690,7 @@ export const BillingStatusSchema = z.object({
 export type BillingStatus = z.infer<typeof BillingStatusSchema>;
 
 export const AppBootstrapSchema = z.object({
+  roleProgressDeferred: z.boolean().optional(),
   me: MeSchema,
   bots: z.array(BotSchema).max(200),
   groups: z.array(GroupSchema).max(200),

@@ -1386,7 +1386,7 @@ export function createRouter(deps: RouterDeps) {
       const [me, navigation, archivedBots, archivedGroups, groupThread, active] = await Promise.all(
         [
           meDto(deps, actor, ownProfile),
-          spaceNavigationDto(deps, actor, repos, groupRepos, input.offset ?? 0),
+          spaceNavigationDto(deps, actor, repos, groupRepos, input.offset ?? 0, input.deferRoleProgress),
           input.activeOnly
             ? []
             : repos.listBots(actor, { archived: true, limit: 200, offset: input.offset ?? 0 }),
@@ -1429,6 +1429,7 @@ export function createRouter(deps: RouterDeps) {
             ])
           : [null, []];
       const result = {
+        ...(input.deferRoleProgress && groups.length ? { roleProgressDeferred: true } : {}),
         me,
         bots,
         groups,
@@ -6813,6 +6814,7 @@ async function spaceNavigationDto(
   repos: ReturnType<typeof createRepos>,
   groupRepos: ReturnType<typeof createGroupRepos>,
   offset = 0,
+  deferRoleProgress = false,
 ): Promise<SpaceNavigation> {
   const currentSpace = await deps.prisma.space.findUnique({
     where: { id: actor.spaceId },
@@ -6841,7 +6843,7 @@ async function spaceNavigationDto(
     contentGroups,
   ] = await Promise.all([
     repos.listBots(actor, { limit: 200, offset }),
-    groupRepos.listGroups(actor, { limit: 200, offset }),
+    groupRepos.listGroups(actor, { limit: 200, offset, ...(deferRoleProgress ? { deferRoleProgress } : {}) }),
     repos.listSpaceBotsForSpaces(actor, inactiveSpaceIds, { offset }),
     groupRepos.listSpaceGroupsForSpaces(actor, inactiveSpaceIds, { offset }),
     repos.listBotSectionsForSpaces(actor, spaceIds, { offset }),

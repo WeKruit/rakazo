@@ -63,7 +63,7 @@ function requestBootstrap(botId?: string, groupId?: string) {
   return (
     rpc
       // Archived bots and roles load after first paint (see useShellRoster).
-      .bootstrap({ activeOnly: true, ...(botId ? { botId } : {}), ...(groupId ? { groupId } : {}) })
+      .bootstrap({ activeOnly: true, deferRoleProgress: true, ...(botId ? { botId } : {}), ...(groupId ? { groupId } : {}) })
       .then((bootstrap) => {
         markOnce("rk:renderer:bootstrap-response");
         return bootstrap;

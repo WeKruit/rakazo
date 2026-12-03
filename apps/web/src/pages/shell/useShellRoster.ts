@@ -492,6 +492,17 @@ export function useShellRoster({
         }
         releaseThread();
         if (!applyBotLists) return;
+        // The shell can paint the role list before reading each role’s full sourcing progress.
+        if (bootstrap.roleProgressDeferred) {
+          void rpc.spaces.list().then((navigation) => {
+            if (cancelled || botsRefreshUser.current !== user || botsRefreshApplied.current !== appliedAtStart) return;
+            const byId = new Map(navigation.current.groups.map((group) => [group.id, group]));
+            setGroups((groups) => groups.map((group) => {
+              const detail = byId.get(group.id);
+              return detail ? { ...group, progress: detail.progress, searching: detail.searching } : group;
+            }));
+          }).catch(() => undefined);
+        }
         // The archived lists were left out of the first read and fill in behind it.
         const routedArchived =
           groupId && !groupList.some((group) => group.id === groupId) ? groupId : null;

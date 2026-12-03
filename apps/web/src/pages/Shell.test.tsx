@@ -229,6 +229,7 @@ async function renderFeedbackShell(
     openFeedback?: boolean;
     bootstrapReady?: Promise<void>;
     bootstrapGroup?: boolean;
+    roleProgressDeferred?: boolean;
     threadReady?: Promise<void>;
     allGroupsArchived?: boolean;
     initialPath?: string;
@@ -413,6 +414,7 @@ async function renderFeedbackShell(
   };
   shellApi.listRoutines.mockResolvedValue(options.routines ?? []);
   const bootstrap = {
+    roleProgressDeferred: options.roleProgressDeferred,
     me: {
       userId: "user-1",
       spaceId: "space-1",
@@ -2031,6 +2033,20 @@ it("loads a cold group from its own snapshot when bootstrap has no DM snapshot",
   expect(shellApi.recruiting.getWorkspace).toHaveBeenCalledWith({ threadId: "thread-1" });
 });
 
+it("opens a role and requests its deferred navigation progress", async () => {
+  vi.spyOn(CoreModule, "runThreadSubscription").mockImplementation(async (options) => {
+    await options.loadInitial();
+  });
+  const view = await renderFeedbackShell("group", undefined, {
+    openFeedback: false,
+    bootstrapGroup: true,
+    roleProgressDeferred: true,
+  });
+  expect(container?.textContent).toContain("Recruiting crew");
+  expect(shellApi.listSpaces).toHaveBeenCalledTimes(1);
+  expect(view.bootstrap.groups).toHaveLength(1);
+});
+
 it("uses the authorized group bootstrap without fetching the same thread again", async () => {
   vi.spyOn(CoreModule, "runThreadSubscription").mockImplementation(async (options) => {
     await options.loadInitial();
@@ -2041,6 +2057,7 @@ it("uses the authorized group bootstrap without fetching the same thread again",
   });
   expect(shellApi.bootstrap).toHaveBeenCalledExactlyOnceWith({
     activeOnly: true,
+    deferRoleProgress: true,
     groupId: "group-1",
   });
   expect(shellApi.get).not.toHaveBeenCalled();
