@@ -330,7 +330,7 @@ ${
     : Prisma.empty
 }    crm AS (
       SELECT
-        ${personKey} AS person_key,
+        ${hasReceipts ? Prisma.sql`COALESCE(bound.key, ${weakKey})` : weakKey} AS person_key,
         cc.name, cc.title, cc.company, cc.location, cc."linkedinUrl" AS linkedin_url, cc.email,
         COALESCE(NULLIF(cc.stage, ''), NULLIF(cc."outreachStatus", ''), cc."contactStatus") AS status,
         1 AS source_rank,
@@ -348,6 +348,7 @@ ${
         }
         ${skills ? Prisma.sql`(cc.profile->'skills')::text` : Prisma.sql`NULL::text`} AS skills
       FROM ${matched ? Prisma.sql`matched_crm k JOIN recruiting_crm_contacts cc ON cc.id = k.id` : Prisma.sql`recruiting_crm_contacts cc`}
+      ${hasReceipts ? Prisma.sql`LEFT JOIN receipt_keys bound ON bound.id = cc.id` : Prisma.empty}
       ${needsRoleLinks ? Prisma.sql`LEFT JOIN crm_links cl ON cl.contact_id = cc.id` : Prisma.empty}
       ${
         activity
@@ -501,7 +502,7 @@ const JUNK_PREFIX =
 const NAME_KEY = Prisma.sql`lower(regexp_replace(coalesce(p.name, ''), ${JUNK_PREFIX}, ''))`;
 
 const ORDER = {
-  name: Prisma.sql`(${NAME_KEY} = '') ASC, ${NAME_KEY} ASC, p.person_key`,
+  name: Prisma.sql`NULLIF(${NAME_KEY}, '') ASC NULLS LAST, p.person_key`,
   added: Prisma.sql`p.added_at DESC NULLS LAST, p.person_key`,
   contacted: Prisma.sql`p.last_contacted DESC NULLS LAST, p.person_key`,
   replied: Prisma.sql`p.last_replied DESC NULLS LAST, p.person_key`,
