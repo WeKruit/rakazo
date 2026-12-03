@@ -421,7 +421,9 @@ async function main() {
           }
         }
         if (serveMode && request.method === "GET" && path === "/__e2e/google-mail") {
-          return Response.json(google!.mailReceipts(), { headers: { "cache-control": "no-store" } });
+          const deliveryEvidence = new URL(request.url).searchParams.get("view") === "delivery";
+          if (deliveryEvidence && !(candidateInbox && loopbackMail)) return new Response(null, { status: 403 });
+          return Response.json(google!.mailReceipts({ deliveryEvidence }), { headers: { "cache-control": "no-store" } });
         }
         if (candidateInbox && loopbackMail &&
             request.method === "POST" && path === "/__e2e/google-mail") {

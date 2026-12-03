@@ -238,17 +238,18 @@ export function isolatedGoogle({ inbox = new Map(), clientReplies = [], gmailRea
   };
   return {
     calendar,
-    mailReceipts() {
+    mailReceipts({ deliveryEvidence = false } = {}) {
+      const includeOriginals = panelEvidence || (deliveryEvidence && Boolean(loopbackOrigin));
       return {
         ...(loopbackOrigin ? {
           transport: "in-process mail emulator", browserOrigin: loopbackOrigin,
-          ...(panelEvidence ? { received: clientReplies.map(({id,threadId,inReplyTo,from,to,subject,body,receivedAt}) => ({id,rfcMessageId:messageIdHeader(id),threadId,inReplyTo,from,to,subject,body,receivedAt})),
+          ...(includeOriginals ? { received: clientReplies.map(({id,threadId,inReplyTo,from,to,subject,body,receivedAt}) => ({id,rfcMessageId:messageIdHeader(id),threadId,inReplyTo,from,to,subject,body,receivedAt})),
           reads: gmailReads.map(read => ({...read})), } : {}),
         } : {}),
         accounts: [...new Set([...grants.values()].map(grant => grant.owner))],
         sent: [...inbox.values()].flat().map(({id, threadId, from, to, receivedAt, subject, body, inReplyTo, references, attachments = []}) => ({
           id, threadId, from, to, receivedAt, subject, body,
-          ...(panelEvidence ? { rfcMessageId:messageIdHeader(id), inReplyTo:inReplyTo ?? null, references:references ?? null } : {}),
+          ...(includeOriginals ? { rfcMessageId:messageIdHeader(id), inReplyTo:inReplyTo ?? null, references:references ?? null } : {}),
           attachments: attachments.map(({bytes, ...metadata}) => metadata),
         })),
       };

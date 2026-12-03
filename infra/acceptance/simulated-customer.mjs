@@ -900,7 +900,11 @@ async function play(journey, label, owner, mailbox, out) {
     for (const letter of received) googleLetters.set(letter.id, letter);
     return [...outbound, ...received].sort((a,b) => Date.parse(a.timestamp_created) - Date.parse(b.timestamp_created));
   };
-  const panelProvider = () => fetch(BASE + "/__e2e/google-mail").then(res => res.json());
+  const panelProvider = async () => {
+    const response = await fetch(loopbackMailOrigin(BASE) + "/__e2e/google-mail?view=delivery", { redirect: "error" });
+    if (!response.ok) throw new InfraError(`Could not inspect private Gmail delivery evidence (HTTP ${response.status}).`);
+    return response.json();
+  };
   const readPanelDrafts = async completedTurns => {
     const response = await fetch(BASE + "/__e2e/google-mail", {
       method: "POST", headers: { "content-type": "application/json" },

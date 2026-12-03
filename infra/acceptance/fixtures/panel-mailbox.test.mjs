@@ -15,7 +15,7 @@ test("ten isolated personal inboxes preserve independent replies, silence, origi
   const boxes = candidateGoogleMail();
   boxes.register(addresses);
   const origin = "http://127.0.0.1:5180", owner = "recruiter@branch-mail.example.test";
-  const google = isolatedGoogle({...boxes, loopbackOrigin: origin, panelEvidence:true});
+  const google = isolatedGoogle({...boxes, loopbackOrigin: origin, panelEvidence:false});
   const request = (url, body, token) => google.fetch(new URL(url), {
     method:"POST", body, headers: token ? {authorization:"Bearer "+token} : {},
   });
@@ -85,8 +85,10 @@ test("ten isolated personal inboxes preserve independent replies, silence, origi
   await request("https://"+gmailHost+"/mcp/v1",JSON.stringify({id:3,method:"tools/call",params:{name:"get_message",arguments:{messageId:again.id}}}),token);
   assert.equal((await send(first.address,"Obsolete parent",earlier)).status,409);
   assert.equal((await send(first.address,"The second authorized reply",again)).status,200);
+  assert.equal(google.mailReceipts().received, undefined);
+  const provider = await Response.json(google.mailReceipts({deliveryEvidence:true})).json();
   const result = {mail:readAll(),candidateDecisions:decisions,turns,panelMailbox:{
-    recipients:addresses,provider:google.mailReceipts(),otherTransport:[],approvedDrafts,
+    recipients:addresses,provider,otherTransport:[],approvedDrafts,
   }};
   assert.deepEqual(panelMailboxProblems(result),[]);
   const people = panelMailboxLedger(result);
