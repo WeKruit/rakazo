@@ -225,16 +225,12 @@ function peopleSql(actor: Actor, options: PeopleOptions) {
     }
     -- Query matches narrow identities, not observations: canonical row selection still sees
     -- every occurrence/source for each identity and the final predicate remains authoritative.
-    ${!keys && !narrow ? Prisma.sql`visible_pages AS MATERIALIZED (
-      SELECT p."effectId", p."observedAt" FROM recruiting_candidate_pages p
-      WHERE p."roleId" IN (SELECT id FROM roles)
-    ),` : Prisma.empty}
     occ AS (
       SELECT DISTINCT ON (o."roleId", o."candidateKey")
         o."roleId", o."candidateKey", o.name, o.title, o.company, o.location, o."linkedinUrl", o.email,
         min(p."observedAt") OVER (PARTITION BY o."roleId", o."candidateKey") AS first_seen
       FROM recruiting_candidate_occurrences o
-      JOIN ${!keys && !narrow ? Prisma.sql`visible_pages` : Prisma.sql`recruiting_candidate_pages`} p ON p."effectId" = o."pageId"
+      JOIN recruiting_candidate_pages p ON p."effectId" = o."pageId"
       WHERE o."roleId" IN (SELECT id FROM roles) ${only(Prisma.sql`o."candidateKey"`)}
       ORDER BY o."roleId", o."candidateKey", (o.name IS NULL), p."observedAt" DESC, o."rowIndex"
     ),
