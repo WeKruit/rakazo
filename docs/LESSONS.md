@@ -528,3 +528,4 @@ that repeats into the existing line instead of adding another.
 - When the source request, later material, and a confirmation are separate messages, deliver them in original conversation sequence. A confirmation that explicitly references an unavailable original cannot establish a complete handoff. Verify this using the destination message blocks.
 
 - For a next-round sourcing instruction, compare its native recruiter receipt with the resumed sourcer input and the outgoing provider request. Check a failed run, a later correction and the first successful collection before deciding whether the instruction has been used.
+- A reusable procedure can be read correctly and still produce the wrong deliverable when publication adds an unrequested step. Compare the published body with the approved method, then exercise it in a different role.

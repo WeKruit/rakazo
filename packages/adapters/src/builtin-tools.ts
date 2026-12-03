@@ -664,7 +664,7 @@ export const builtinAgentTools: ConnectorTool[] = [
   MEMORY_TOOL,
   {
     name: "recruiting_personal_skills",
-    description: "Manage the recruiter's own reusable procedures when they explicitly ask in this role. Quote the request in sourceQuote. For a new procedure use their chosen roleScope, all current and future roles or exact selected role IDs. List this role’s personal procedures for their IDs and revisions, then update the content, scope or enabled status, restore a saved revision, or remove one on request. A suggestion stays a draft until the recruiter requests publication. Store simple preferences in memory. This operation returns publication metadata. Read an enabled procedure using the assigned skill catalog.",
+    description: "Manage the recruiter's own reusable procedures when they explicitly ask in this role. Quote the request in sourceQuote. For a new procedure use their chosen roleScope, all current and future roles or exact selected role IDs. List this role’s personal procedures for their IDs and revisions, then update the content, scope or enabled status, restore a saved revision, or remove one on request. A suggestion stays a draft until the recruiter requests publication. Use the approved procedure as the source for its body. Preserve the recruiter's ordering, scope and stopping condition. Include a step or prerequisite only when it was part of that procedure. Facts missing from one assignment belong to that assignment. Store simple preferences in memory. This operation returns publication metadata. Read an enabled procedure using the assigned skill catalog.",
     inputSchema: z.toJSONSchema(PersonalSkillsToolInput, { io: "input" }),
   },
   {
