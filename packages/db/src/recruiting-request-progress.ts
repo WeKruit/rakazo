@@ -248,6 +248,7 @@ export async function roleRequestFacts(
     sourceStarted: boolean | null;
     unconfirmedSearch: boolean;
     searchDelivery: "pending" | "blocked" | null;
+    shortlistedCount: number;
     resultsSaved: boolean;
     awaitingPresentation: boolean;
     priorOwner: boolean;
@@ -264,7 +265,8 @@ export async function roleRequestFacts(
     (Row & { limit: "cost" | "time" | null; limitedAt: Date | null })[]
   >(Prisma.sql`
     WITH roles AS (
-      SELECT r.id, ${hardRevision(Prisma.sql`r.id`, Prisma.sql`rev.revision`)} AS revision, r."sourceThreadId", rev.criteria
+      SELECT r.id, ${hardRevision(Prisma.sql`r.id`, Prisma.sql`rev.revision`)} AS revision, r."sourceThreadId", rev.criteria,
+        (SELECT count(*)::int FROM recruiting_candidates sc WHERE sc."roleId"=r.id AND sc.shortlisted) AS "shortlistedCount"
         FROM recruiting_roles r JOIN recruiting_role_revisions rev ON rev.id=r."currentRevisionId"
        WHERE r.id IN (${Prisma.join([...new Set(roleIds)])}) AND r."spaceId"=${actor.spaceId} AND r."userId"=${actor.userId}
     ), owners AS (
@@ -365,7 +367,7 @@ export async function roleRequestFacts(
           : Prisma.empty
       }
     )
-    SELECT r.id AS "roleId", r.criteria, q."sourceMessageId" AS "requestId", q.target,
+    SELECT r.id AS "roleId", r.criteria, r."shortlistedCount", q."sourceMessageId" AS "requestId", q.target,
       q."stoppedAt" IS NOT NULL AS stopped, q."providerRefusal", l."stopKind" AS "limit",l.at AS "limitedAt",
       latest.round IS NOT NULL AS "hasRound",
       (latest.round IS NOT NULL AND NOT latest.rejected AND latest."approvedAt" IS NULL
@@ -415,6 +417,7 @@ export async function roleRequestFacts(
       role.progress = {
         requestId: row.requestId,
         target: row.target,
+        shortlistedCount: row.shortlistedCount,
         counted: 0,
         remaining: row.target,
         stopped: row.stopped,

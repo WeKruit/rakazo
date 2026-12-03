@@ -117,7 +117,7 @@ it("shows the role shortlist count and a concise status for unverified candidate
   await mount(value);
   expect(container!.textContent).toContain("3 shortlisted candidates");
   expect(container!.textContent).not.toContain("verified");
-  expect(container!.textContent).toContain("Pending verification");
+  expect(container!.textContent).toContain("More evidence needed");
   expect(container!.textContent).not.toContain("Japanese fluency");
   expect(container!.querySelectorAll("a")).toHaveLength(10);
 });

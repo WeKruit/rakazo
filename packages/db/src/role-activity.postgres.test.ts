@@ -613,10 +613,11 @@ describePostgres("readRoleActivity (PostgreSQL)", () => {
       data: { verdict: { fit: "not_fit" } },
     });
     await prisma.recruitingCandidate.create({
-      data: { roleId: role.roleId, candidateKey: "waiting" },
+      data: { roleId: role.roleId, candidateKey: "waiting", shortlisted: true },
     });
     expect(await roleRequestProgress(prisma, scope)).toMatchObject({
       requestId: null,
+      shortlistedCount: 1,
       counted: 0,
       remaining: null,
     });

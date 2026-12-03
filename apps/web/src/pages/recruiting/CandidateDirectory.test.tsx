@@ -514,10 +514,10 @@ it("keeps a saved strong grade visible beside current qualification and its reas
       ),
     ];
     expect(people[0]?.querySelector("[title='Role match grade']")?.textContent).toBe("Strong");
-    expect(people[0]?.textContent).toContain("Pending verification");
+    expect(people[0]?.textContent).toContain("More evidence needed");
     expect(people[0]?.textContent).toContain("Japanese fluency");
     expect(people[1]?.textContent).toContain("Ruled out by the recruiter.");
-    expect(people[2]?.textContent).toContain("Verified");
+    expect(people[2]?.textContent).toContain("Meets requirements");
     expect(view.textContent).toContain("Role match grade");
     expect(view.textContent).toContain("Current hard requirements");
   }

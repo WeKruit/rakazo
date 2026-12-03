@@ -81,6 +81,8 @@ export type RecruitingSearchReadIssue = z.infer<typeof RecruitingSearchReadIssue
 export const RecruitingRequestProgressSchema = z.object({
   requestId: z.string().min(1).nullable(),
   target: z.number().int().positive().nullable(),
+  /** Current saved shortlist for the role, independent of this request. */
+  shortlistedCount: z.number().int().nonnegative().optional(),
   /** Verified people already included in a chat round for this request. */
   counted: z.number().int().nonnegative(),
   /** Remaining sourcing need after all verified people in Results, including the unshared ones. */

@@ -28,14 +28,14 @@ export function CurrentHardRequirements({
       ) : null}
       <p className="font-medium">
         {qualification?.state === "verified"
-          ? t`Verified`
+          ? t`Meets requirements`
           : qualification?.state === "ineligible"
             ? t`Ineligible`
-            : t`Pending verification`}
+            : t`More evidence needed`}
       </p>
       {qualification?.state !== "verified" ? (
         <p className="text-muted-foreground">
-          {explanation ?? t`No verification is available for this row.`}
+          {explanation ?? t`Evidence for the current requirements is unavailable.`}
         </p>
       ) : null}
     </div>

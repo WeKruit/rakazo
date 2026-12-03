@@ -1,7 +1,7 @@
 import { Trans } from "@lingui/react/macro";
-import { type RecruitingRequestProgress, verifiedRequestCount } from "@rakazo/contracts";
+import type { RecruitingRequestProgress } from "@rakazo/contracts";
 
-/** Display the current request's provider-confirmed people and its separate publication receipt. */
+/** Show the saved role shortlist alongside current search activity. */
 export function SearchRequestProgress({
   progress,
   showBudget = false,
@@ -9,20 +9,13 @@ export function SearchRequestProgress({
   progress: RecruitingRequestProgress;
   showBudget?: boolean;
 }) {
-  const awaiting = progress.verifiedAwaitingPresentation ?? 0;
-  const verified = verifiedRequestCount(progress);
+  const hasCount = progress.shortlistedCount !== undefined;
   return (
     <>
-      {progress.target !== null ? (
-        <Trans>
-          {verified} / {progress.target} verified
-        </Trans>
-      ) : awaiting > 0 ? (
-        <Trans>{verified} verified</Trans>
-      ) : null}
+      {hasCount ? <Trans>{progress.shortlistedCount} shortlisted candidates</Trans> : null}
       {progress.searchReadIssue ? (
         <>
-          {" · "}
+          {hasCount ? " · " : ""}
           {progress.searchReadIssue.reason === "access" ? (
             <Trans>Search status unavailable. Service access needs attention.</Trans>
           ) : progress.searchReadIssue.reason === "unknown_run" ||
@@ -36,7 +29,7 @@ export function SearchRequestProgress({
       {progress.sourceProgress &&
       (progress.sourceProgress.sources > 0 || !progress.searchReadIssue) ? (
         <>
-          {" · "}
+          {hasCount || progress.searchReadIssue ? " · " : ""}
           {progress.sourceProgress.sources ? (
             <Trans>Source updates received: {progress.sourceProgress.sources}</Trans>
           ) : (
@@ -46,7 +39,7 @@ export function SearchRequestProgress({
       ) : null}
       {progress.searchDelivery ? (
         <>
-          {progress.target !== null || awaiting > 0 ? " · " : ""}
+          {hasCount || progress.searchReadIssue || progress.sourceProgress ? " · " : ""}
           {progress.searchDelivery === "blocked" ? (
             <Trans>Chat update paused</Trans>
           ) : (

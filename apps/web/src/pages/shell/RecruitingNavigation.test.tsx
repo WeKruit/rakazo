@@ -370,15 +370,15 @@ it("gives each role one line of what it is doing, from the same facts as the cha
           kruitHref="/app?view=conversation"
           groups={[
             group("searching", "Engineer", {
-              progress: { requestId: "e", counted: 12, target: 20, remaining: 8, stopped: false },
+              progress: { requestId: "e", shortlistedCount: 7, counted: 12, target: 20, remaining: 8, stopped: false },
               searching: true,
             }),
             group("waiting", "Designer", {
-              progress: { requestId: "d", counted: 1, target: 10, remaining: 9, stopped: false },
+              progress: { requestId: "d", shortlistedCount: 2, counted: 1, target: 10, remaining: 9, stopped: false },
               attention: "approval",
             }),
             group("asking", "Analyst", {
-              progress: { requestId: "a", counted: 0, target: 5, remaining: 5, stopped: false },
+              progress: { requestId: "a", shortlistedCount: 0, counted: 0, target: 5, remaining: 5, stopped: false },
               needsInput: true,
             }),
             group("quiet", "Writer", { searching: false }),
@@ -415,9 +415,9 @@ it("gives each role one line of what it is doing, from the same facts as the cha
       ),
     );
     expect(lines).toEqual({
-      Designer: "Needs confirmation · 1 / 10 verified",
-      Analyst: "Needs input · 0 / 5 verified",
-      Engineer: "Searching… · 12 / 20 verified",
+      Designer: "Needs confirmation · 2 shortlisted candidates",
+      Analyst: "Needs input · 0 shortlisted candidates",
+      Engineer: "Searching… · 7 shortlisted candidates",
       Writer: null,
     });
   } finally {

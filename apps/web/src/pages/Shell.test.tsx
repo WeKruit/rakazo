@@ -4450,7 +4450,7 @@ it("shows the ongoing role search charge and hold from Results in the open conve
     openFeedback: false,
     roleSearchActive: true,
     progress: {
-      requestId: "rq", target: 10, counted: 0, remaining: 10, stopped: false,
+      requestId: "rq", shortlistedCount: 2, target: 10, counted: 0, remaining: 10, stopped: false,
       activeSearchRunId: "agent_run_1",
       searchBudget: {
         approvedTotalUsd: null, settledUsd: 0, reservedUsd: 0.025,
@@ -4459,7 +4459,7 @@ it("shows the ongoing role search charge and hold from Results in the open conve
     },
   });
   expect(document.querySelector('[aria-label="Search in progress"]')?.textContent)
-    .toContain("0 / 10 verified");
+    .toContain("2 shortlisted candidates");
   expect(document.querySelector('[aria-label="Search in progress"]')?.textContent).not.toContain("USD");
 });
 

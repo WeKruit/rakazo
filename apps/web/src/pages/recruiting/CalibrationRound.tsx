@@ -120,7 +120,7 @@ export function CalibrationRoundView({
         {candidate.qualification && candidate.qualification.state !== "verified" ? (
           <p className="text-muted-foreground">
             {candidate.qualification.state === "pending" ? (
-              <Trans>Pending verification</Trans>
+              <Trans>More evidence needed</Trans>
             ) : (
               <Trans>Does not qualify</Trans>
             )}
