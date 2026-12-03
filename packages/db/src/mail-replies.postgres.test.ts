@@ -464,6 +464,10 @@ pg("one persisted editable mail approval (PostgreSQL)", () => {
     if (block?.kind !== "ask" || !block.mailReply) throw new Error("missing original approval");
     const draft = block.mailReply;
     expect(await answerRunInput(prisma, { ...f.input, answer: "deny" })).toBe(true);
+    const decision = await prisma.sessionInput.findFirstOrThrow({
+      where: { kind: "cardAnswer", payload: { path: ["effectId"], equals: f.effect.id } },
+    });
+    expect(decision.payload).toMatchObject({ approved: false, cancellationShownOnCard: true });
     const check = () =>
       prisma.$transaction((tx) =>
         findSameMailReply(tx, {

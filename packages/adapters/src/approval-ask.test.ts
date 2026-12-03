@@ -546,7 +546,7 @@ describe("buildApprovalAskBlock", () => {
     expect(copied.detail).toContain("To: ada@example.test\nCc: lead@client.test\n");
     expect(block.actions).toEqual([
       { id: "allow", label: "Confirm and send" },
-      { id: "deny", label: "Cancel" },
+      { id: "deny", label: "Cancel", outcome: "cancelled" },
     ]);
   });
 

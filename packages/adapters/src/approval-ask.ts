@@ -175,7 +175,7 @@ export function buildApprovalAskBlock(
               label: calendarEvent(toolName) ? "Confirm calendar change" : "Confirm and send",
               ...(options?.instantlyActivation ? { outcome: "send_approved" as const } : {}),
             },
-            { id: "deny", label: "Cancel" },
+            { id: "deny", label: "Cancel", outcome: "cancelled" },
           ]
         : !crmOperation && toolName === "create_space"
           ? [

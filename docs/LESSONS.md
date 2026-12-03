@@ -510,3 +510,5 @@ that repeats into the existing line instead of adding another.
 - Carry the requested discovery batch size through the role tool, saved dispatch binding and provider output schema. A calibration sample and the full role target can both be larger than the latest requested batch.
 - A profile stays open while candidate lists refresh. Evaluate shortlist mutations against current data when clicked and keep transient list-loading state out of the saved profile target.
 - A provider may flatten many operation variants into one tool. Publish the accepted fields for each operation from its actual schema and name the misplaced fields on an invalid call so the agent can correct it without asking the recruiter.
+
+- A card's own terminal state acknowledges its decision. Verify the conversation can finish the native tool without publishing a second unsolicited answer, including when a separate user question arrives in the same turn.

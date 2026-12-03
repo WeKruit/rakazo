@@ -112,6 +112,7 @@ type Input = SessionInputRow & {
     originalRequestId?: string;
     internal?: boolean;
     answeredCardId?: string;
+    cancellationShownOnCard?: boolean;
     wakeKey?: string;
     candidateMailChoice?: unknown;
     nativePeer?: NativePeerReceipt;
@@ -157,6 +158,7 @@ export function claudeUserInput(
 type Run = {
   id: string;
   mailInputId?: string;
+  continuedAfterCancellation?: boolean;
   stopKind?: RunBudgetLimit | "model_blocked";
   apiFailure?: string;
   input?: Input;
@@ -1079,7 +1081,11 @@ async function runClaudeQuery(
             effectId,
           );
         },
-        started: (name, id, args) => projection.startTool(current.id, name, id, args),
+        started: (name, id, args) => {
+          if (current.input?.payload.cancellationShownOnCard && id !== current.input.payload.toolCallId)
+            current.continuedAfterCancellation = true;
+          return projection.startTool(current.id, name, id, args);
+        },
         ended: async (name, id, result, isError) => {
           await projection.endTool(current.id, name, id, result, isError);
           if (!roleAgent || isError || config.storedToolName(name) !== "recruiting_candidates") return;
@@ -1930,8 +1936,12 @@ async function runClaudeQuery(
           const resolvedMail = mailSettled &&
             (!mailProgress?.pendingClarification || answeredSteer || m.origin?.kind === "peer");
           const answeredCard = run.input?.kind === "cardAnswer" && run.input.payload.effectId;
-          const publicAnswer = resolvedMail ||
-            (!mailInputId && (answeredCard || (endpoint.recruiting && !awaitingBackground)));
+          // A button press has its own persistent UI outcome. The SDK still consumes the
+          // denied tool result so pending work, an explicit message, or a peer can continue.
+          const cardOnlyCancellation = answeredCard && run.input?.payload.cancellationShownOnCard &&
+            !answeredSteer && !mailInputId && !owed && !awaitingBackground && !run.continuedAfterCancellation;
+          const publicAnswer = !cardOnlyCancellation && (resolvedMail ||
+            (!mailInputId && (answeredCard || (endpoint.recruiting && !awaitingBackground))));
           if (publicAnswer && m.subtype === "success" && m.result.trim()) {
             const answerId = lastAnswer?.text === m.result ? lastAnswer.uuid : m.uuid;
             const effectId =

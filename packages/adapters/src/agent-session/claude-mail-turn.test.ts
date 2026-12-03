@@ -215,6 +215,33 @@ it("only projects the final answer of a recruiting SDK turn", async () => {
   expect(native.post.mock.calls).toEqual([[human.id, answer, "public"]]);
 });
 
+it("keeps a plain send cancellation on the answered card and replies to the next user request", async () => {
+  const cancel = { id: "cancel", kind: "cardAnswer", trigger: "user",
+    payload: { effectId: "mail", toolCallId: "send", approved: false, cancellationShownOnCard: true } };
+  const nextRequest = { ...human, messageId: "explicit-question" };
+  const rows: { id: string }[] = [cancel];
+  await worker(rows, async function* (_stop, next) {
+    const first = await next();
+    rows.push(nextRequest);
+    yield { ...success(first), result: "Should I revise the cancelled message?" };
+    const second = await next();
+    yield { ...success(second), result: "Your requested inbox update." };
+  });
+  expect(native.post.mock.calls.map((call) => call[1])).toEqual(["Your requested inbox update."]);
+  expect(native.dispatch).not.toHaveBeenCalled();
+});
+
+it("publishes the requested answer when a human question reached the same cancelled-card turn", async () => {
+  const cancel = { id: "cancel", kind: "cardAnswer", trigger: "user",
+    payload: { effectId: "mail", toolCallId: "send", approved: false, cancellationShownOnCard: true } };
+  const other = { ...human, messageId: "pending-work-question" };
+  await worker([cancel, other], async function* (_stop, next) {
+    const card = await next(), question = await next();
+    yield { ...success(card), user_message_uuids: [card, question], result: "The interview is tomorrow." };
+  });
+  expect(native.post.mock.calls.map((call) => call[1])).toEqual(["The interview is tomorrow."]);
+});
+
 it("returns each successful candidate subset from this role and run on its native message", async () => {
   const rows = [human];
   const nextHuman = { ...human, id: "next-human" };

@@ -1114,6 +1114,9 @@ export async function commitAnswerRunInput(
       ...(answerMessageId ? { messageId: answerMessageId } : {}),
       payload: {
         ...cardResult,
+        ...(approvalAsk && answerText === "deny" && !answerMessageId &&
+          approvedMailRecipients(approvalEffect!.result, approvalEffect!.request).length > 0
+          ? { cancellationShownOnCard: true } : {}),
         ...(pendingAsk.toolCallId ? { toolCallId: pendingAsk.toolCallId } : {}),
         runId: input.runId,
         // The recruiter's own words for the card, used when the conversation moved on past it.
