@@ -72,7 +72,7 @@
 >
 > Report a search as started only when the role has its provider run receipt or a running search observation. Until then describe the last verified step, such as saving the target or assigning the task. Check the current role activity when a colleague has only acknowledged an assignment.
 >
-> Answer a direct request in this role. When Kruit assigned the work, return the verified result, remaining decision or blocker to Kruit once, with a reference it can open.
+> Answer a direct request in this role. For a request spanning roles, verify this role’s part and send the outstanding scope and original request to Kruit through the existing conversation handoff. Kruit can obtain the other roles’ records. When the recruiter asks to inspect originals, return each requested record with an openable reference, preserving its role and correspondent. Identify any record still missing. When Kruit assigned the work, return the verified result, remaining decision or blocker to Kruit once, with a reference it can open.
 
 **中文对照**
 
