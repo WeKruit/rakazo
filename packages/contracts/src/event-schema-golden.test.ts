@@ -72,9 +72,16 @@ const GOLDEN_BY_VERSION: Record<number, string> = {
   29: "a4bc1efc6bde6c3874b3b810a3d469cc4696364ee268e5e7a7cb660b4763ba3c",
   // 30: contact chat context accepts full references and an optional email-draft intent.
   30: "4d36f862e5c8e2c4775fe180d19210233f9f67843e301e58aa2f806720523be3",
+  // 31: email approval cards may persist the reviewed recipients and subject of each draft.
+  31: "f520ed96e02fd20f06a3e6f5a0aec5fcdbfb42c6ee4850b888a0e3463d2e7218",
 };
 
 const OLD_ROWS: unknown[] = [
+  {
+    kind: "ask", text: "Approve these two emails?", status: "answered", answer: "deny",
+    toolCallId: "gmail-batch", approvalEffectId: "reviewed-batch",
+    actions: [{ id: "allow", label: "Send" }, { id: "deny", label: "Cancel" }],
+  },
   { kind: "text", text: "Open this contact", recruitingContext: { contact: { name: "Example", reference: "contact:example" } } },
   {
     kind: "ask",
