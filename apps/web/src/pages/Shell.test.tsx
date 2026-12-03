@@ -3406,7 +3406,7 @@ it("follows the latest messages on role chat reveal while preserving a manually 
       if (typeof options === "object") transcript.scrollTop = options.top ?? 0;
     });
   await view.openRoleChat();
-  expect(scroll).toHaveBeenCalledExactlyOnceWith({ top: 2_000, behavior: "auto" });
+  expect(scroll).toHaveBeenCalledExactlyOnceWith({ top: 1_800, behavior: "auto" });
   scroll.mockClear();
   await view.click("Collapse role chat");
   act(() => {
@@ -3415,7 +3415,7 @@ it("follows the latest messages on role chat reveal while preserving a manually 
   });
   expect(scroll).not.toHaveBeenCalled();
   await view.openRoleChat();
-  expect(scroll).toHaveBeenCalledExactlyOnceWith({ top: 2_000, behavior: "auto" });
+  expect(scroll).toHaveBeenCalledExactlyOnceWith({ top: 1_800, behavior: "auto" });
   scroll.mockClear();
   await view.navigate("/app/g/group-1?view=contacts");
   expect(scroll).not.toHaveBeenCalled();

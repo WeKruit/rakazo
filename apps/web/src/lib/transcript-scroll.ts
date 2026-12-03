@@ -5,8 +5,9 @@ export function transcriptLandingOffset(element: HTMLElement): number {
   const latest = rows[rows.length - 1];
   const decision = latest?.hasAttribute("data-awaiting-answer") && latest.querySelector("fieldset");
   if (!decision) return bottom;
-  const top =
-    element.scrollTop + decision.getBoundingClientRect().top - element.getBoundingClientRect().top;
+  const bounds = decision.getBoundingClientRect();
+  if (bounds.height === 0) return bottom;
+  const top = element.scrollTop + bounds.top - element.getBoundingClientRect().top;
   return Math.max(0, Math.min(bottom, top));
 }
 

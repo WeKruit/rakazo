@@ -42,7 +42,7 @@ describe("transcriptMovedDown", () => {
 
 describe("transcriptLandingOffset", () => {
   it("keeps the latest pending card heading in view as earlier messages grow", () => {
-    const card = { getBoundingClientRect: () => ({ top: 968 }) };
+    const card = { getBoundingClientRect: () => ({ top: 968, height: 812 }) };
     const message = { hasAttribute: () => true, querySelector: () => card };
     const pane = {
       scrollHeight: 19_188,
@@ -52,10 +52,12 @@ describe("transcriptLandingOffset", () => {
       querySelectorAll: () => [message],
     };
     expect(transcriptLandingOffset(pane as unknown as HTMLElement)).toBe(18_302);
-    card.getBoundingClientRect = () => ({ top: 1500 });
+    card.getBoundingClientRect = () => ({ top: 1500, height: 812 });
+    expect(transcriptLandingOffset(pane as unknown as HTMLElement)).toBe(18_534);
+    card.getBoundingClientRect = () => ({ top: 0, height: 0 });
     expect(transcriptLandingOffset(pane as unknown as HTMLElement)).toBe(18_534);
     message.hasAttribute = () => false;
-    card.getBoundingClientRect = () => ({ top: 968 });
+    card.getBoundingClientRect = () => ({ top: 968, height: 812 });
     expect(transcriptLandingOffset(pane as unknown as HTMLElement)).toBe(18_534);
   });
 });
