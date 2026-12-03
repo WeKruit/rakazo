@@ -1,6 +1,6 @@
 import type { ArchivedMailMaterial } from "@rakazo/contracts";
 import { expect, it } from "vitest";
-import { sharingRefusal } from "./material-sharing.js";
+import { sharingEvidence, sharingRefusal } from "./material-sharing.js";
 
 const original: ArchivedMailMaterial = {
   sourceId: "mail",
@@ -81,4 +81,12 @@ it("checks an attached copy by hash without blocking other files", () => {
       [requested],
     ),
   ).toBeUndefined();
+});
+
+it("distinguishes a saved withdrawal from its known originals in the role profile", () => {
+  const withdrawal = { ...requested.material, materialReceiptId: requested.id };
+  const portfolio = { ...original, materialReceiptId: item.id };
+  expect(sharingEvidence([withdrawal])).toMatchObject([{ decision: "withdraw", matchingOriginalReceiptIds: [] }]);
+  expect(sharingEvidence([withdrawal, portfolio, { ...portfolio, candidateKey: "another" }]))
+    .toMatchObject([{ matchingOriginalReceiptIds: [item.id] }]);
 });

@@ -16,6 +16,7 @@ import {
   confirmCandidateAddress,
   listCandidateContactAddresses,
 } from "../../../candidate-contact-address.js";
+import { sharingEvidence } from "../../../material-sharing.js";
 import { archiveMailMaterial } from "../../../archive-mail-material.js";
 import {
   readCandidateMailDisposition,
@@ -136,7 +137,7 @@ export function recordTools(
           roleId: turn.thread.activeRecruitingRoleId,
           candidateKeys: input.candidateKeys,
         });
-        return { ...materials, surface: "role_candidate_profile" };
+        return { ...materials, sharingEvidence: sharingEvidence(materials.items), surface: "role_candidate_profile" };
       }
       if (input.operation === "read_mail_files") return readMailFiles(deps, turn, input);
       if (input.operation === "archive_material") {

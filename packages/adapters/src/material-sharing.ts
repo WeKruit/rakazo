@@ -1,4 +1,4 @@
-import { ArchivedMailMaterialSchema, type ArchivedMailMaterial } from "@rakazo/contracts";
+import { ArchivedMailMaterialSchema, type ArchivedMailMaterial, type ListedMailMaterial } from "@rakazo/contracts";
 import { extractLinksFromText } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import type { InstantlyActivationDisplay } from "./instantly-native-writes.js";
@@ -66,6 +66,30 @@ function includesOriginal(draft: Draft, item: ArchivedMailMaterial) {
     : source.kind === "text" && draft.body.includes(source.text);
 }
 
+function coversOriginal(
+  permission: NonNullable<ArchivedMailMaterial["sharing"]>,
+  id: string | undefined,
+  category: ArchivedMailMaterial["category"],
+) {
+  return "category" in permission.target
+    ? permission.target.category === category
+    : permission.target.materialReceiptId === id;
+}
+
+/** Report the filed originals covered by each decision, using the outgoing review's matching rule. */
+export function sharingEvidence(items: ListedMailMaterial[]) {
+  return items.flatMap((statement) => {
+    const permission = statement.sharing;
+    if (!permission) return [];
+    const originals = items.filter((item) => item.category !== "sharing_permission" &&
+      item.candidateKey === statement.candidateKey && coversOriginal(permission, item.materialReceiptId, item.category));
+    return [{ permissionReceiptId: statement.materialReceiptId, decision: permission.decision,
+      receivedAt: statement.receivedAt, target: permission.target, recipients: permission.recipients,
+      matchingOriginalReceiptIds: originals.map((item) => item.materialReceiptId),
+    }];
+  });
+}
+
 export function sharingRefusal(draft: Draft, materials: Receipt[], statements: Receipt[]) {
   for (const { id, material, ownerEmail } of materials) {
     if (!includesOriginal(draft, material)) continue;
@@ -81,9 +105,7 @@ export function sharingRefusal(draft: Draft, materials: Receipt[], statements: R
             !p.recipients.some((e) => e.toLowerCase() === recipient.toLowerCase())
           )
             return false;
-          return "category" in p.target
-            ? p.target.category === material.category
-            : p.target.materialReceiptId === id;
+          return coversOriginal(p, id, material.category);
         })
         .sort((a, b) => Date.parse(b.material.receivedAt) - Date.parse(a.material.receivedAt));
       if (!applicable.length) continue;
