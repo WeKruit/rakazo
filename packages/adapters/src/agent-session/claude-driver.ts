@@ -327,18 +327,16 @@ async function runClaudeQuery(
         : { trigger: "bot_message", sourceMessageId: r.source?.messageId }),
       model: { provider: "anthropic", id: RECRUITING_CLAUDE_MODEL },
     });
-    await openingRun;
     if (configureEffort) {
-      const next = await recruitingClaudeEffort(
-        { ...deps.load, prisma: db },
-        key,
-        r.input?.trigger ?? "bot_message",
-      );
+      const [, next] = await Promise.all([
+        openingRun,
+        recruitingClaudeEffort({ ...deps.load, prisma: db }, key, r.input?.trigger ?? "bot_message"),
+      ]);
       if (next !== effort) {
         if (client) await client.applyFlagSettings({ effortLevel: next ?? null });
         effort = next;
       }
-    }
+    } else await openingRun;
     return r;
   };
   const finish = async (
@@ -492,19 +490,19 @@ async function runClaudeQuery(
     const assignmentsChanged = async () => (await connectorAssignments()) !== loadedAssignments;
     const staleConnectionCatalog = (input: Input) =>
       input.kind === "cardAnswer" && input.payload.result?.connected === true && assignmentsChanged();
-    const config = await loadSessionConfig(
-      {
-        ...deps.load,
-        prisma: db,
-        runner: deps.runner,
-        registerSecrets: (values) => secrets.push(...values),
-        trigger: () => run?.input?.trigger ?? "user",
-      },
-      key,
-      "claude",
-    );
-    const hasTranscript = Boolean(
-      await db.sessionEntry.findFirst({
+    const [config, transcriptEntry, savedNativeSession, card] = await Promise.all([
+      loadSessionConfig(
+        {
+          ...deps.load,
+          prisma: db,
+          runner: deps.runner,
+          registerSecrets: (values) => secrets.push(...values),
+          trigger: () => run?.input?.trigger ?? "user",
+        },
+        key,
+        "claude",
+      ),
+      db.sessionEntry.findFirst({
         where: {
           sessionId: key.sessionId,
           type: "claude",
@@ -516,8 +514,10 @@ async function runClaudeQuery(
         },
         select: { id: true },
       }),
-    );
-    const savedNativeSession = await getValue("nativeSessionId");
+      getValue("nativeSessionId"),
+      getValue("deferred"),
+    ]);
+    const hasTranscript = Boolean(transcriptEntry);
     peer = await openClaudePeer({
       ...key,
       prisma: db,
@@ -533,7 +533,7 @@ async function runClaudeQuery(
     });
     const endpoint = peer;
     if (!savedNativeSession) await setValue("nativeSessionId", peer.nativeSessionId);
-    const savedCard = (await getValue("deferred")) as ClaudeCardCheckpoint | null;
+    const savedCard = card as ClaudeCardCheckpoint | null;
     const deferred =
       hasTranscript || savedNativeSession ? await currentClaudeCard(db, key, savedCard) : savedCard;
     if (deferred && deferred !== savedCard) await setValue("deferred", deferred);
@@ -1204,12 +1204,6 @@ async function runClaudeQuery(
           source: await source(i),
         });
       else if (i.messageId) await deps.runner.operations?.steered(run.id, i.messageId);
-      const seen = await getValue("seen");
-      const caught = await roomCatchup(prismaCatchupSource(db), key, {
-        messageId: i.messageId,
-        seen: typeof seen === "number" ? seen : null,
-        skip,
-      });
       const recruiterMessageId =
         endpoint.title === "kruit" && i.trigger === "user" && !i.payload.internal && i.messageId
           ? i.messageId
@@ -1217,11 +1211,18 @@ async function runClaudeQuery(
       if (recruiterMessageId) {
         const sources = (run!.recruiterSources ??= new Map());
         if (run!.source) sources.set(run!.source.messageId, run!.source);
-        const admitted = await source(i);
+        const admitted = run!.source?.messageId === i.messageId ? run!.source : await source(i);
         if (admitted) sources.set(admitted.messageId, admitted);
       }
       const human = inputMessage(i);
-      const facts = await config.runFacts([human], allSignals, async () => false);
+      const [caught, facts] = await Promise.all([
+        getValue("seen").then((seen) => roomCatchup(prismaCatchupSource(db), key, {
+          messageId: i.messageId,
+          seen: typeof seen === "number" ? seen : null,
+          skip,
+        })),
+        config.runFacts([human], allSignals, async () => false),
+      ]);
       const prior = [...caught.messages, ...facts].flatMap((m) =>
         m.role === "user"
           ? typeof m.content === "string"
