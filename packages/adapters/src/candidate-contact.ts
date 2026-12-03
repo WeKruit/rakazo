@@ -59,12 +59,15 @@ export async function executeCandidateContact(
     ...byKey(candidate), ...byKey({ ...candidate, candidateKey: candidate.requestedKey }),
   ])];
   const read = async () => {
-    const stops = await outreachStops(deps.prisma, actor, null, addresses);
+    const stops = await outreachStops(deps.prisma, actor, input.roleId, addresses);
+    const stoppedAddresses = addresses.filter(email => stops.get(email) === "do_not_contact");
+    const roleStoppedAddresses = addresses.filter(email => stops.has(email) && stops.get(email) !== "do_not_contact");
     return {
       candidateKey: input.candidateKey,
       addresses,
-      stoppedAddresses: addresses.filter(email => stops.has(email)),
-      stopped: addresses.length > 0 && addresses.every((email) => stops.has(email)),
+      stoppedAddresses,
+      ...(roleStoppedAddresses.length ? { roleStoppedAddresses } : {}),
+      stopped: addresses.length > 0 && stoppedAddresses.length === addresses.length,
     };
   };
   if (input.action === "read" || !addresses.length) return read();

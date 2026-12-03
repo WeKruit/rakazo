@@ -71,7 +71,8 @@ it("shows nothing for a person the role has no address for", async () => {
 it("shows each address's permission when the selected person has both permitted and stopped addresses", async () => {
   contact.mockResolvedValueOnce({
     candidateKey: "ada",
-    addresses: ["ada@x.test", "other@x.test"],
+    addresses: ["ada@x.test", "other@x.test", "paused@x.test"],
+    roleStoppedAddresses: ["paused@x.test"],
     stoppedAddresses: ["other@x.test"],
     stopped: false,
   });
@@ -83,6 +84,7 @@ it("shows each address's permission when the selected person has both permitted 
   expect([...host.querySelectorAll("li")].map(item => item.textContent)).toEqual([
     "ada@x.test · Email contact allowed",
     "other@x.test · Won't be contacted again.",
+    "paused@x.test · Outreach stopped for this role.",
   ]);
   expect(host.querySelectorAll("button")).toHaveLength(2);
   await act(async () => root.unmount());

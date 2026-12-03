@@ -47,6 +47,8 @@ export function CandidateContactStop(props: {
           <li className="break-all" key={address}>
             {address} · {state.stoppedAddresses.includes(address) ? (
               <Trans>Won't be contacted again.</Trans>
+            ) : state.roleStoppedAddresses?.includes(address) ? (
+              <Trans>Outreach stopped for this role.</Trans>
             ) : (
               <Trans>Email contact allowed</Trans>
             )}

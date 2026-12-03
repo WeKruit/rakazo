@@ -26,6 +26,7 @@ vi.mock("./outreach-stops.js", () => ({
   liftContactStop: stops.liftContactStop,
 }));
 
+import { outreachStops } from "./outreach-stops.js";
 import { executeCandidateContact } from "./candidate-contact.js";
 
 const actor = { userId: "user", spaceId: "space" } as never;
@@ -112,4 +113,14 @@ it("refuses a person outside this conversation's role, or another role", async (
   await expect(other.run("stop")).rejects.toThrow();
   expect(other.calls).toEqual([]);
   expect(other.prisma.recruitingCandidate.findFirst).not.toHaveBeenCalled();
+});
+
+it("shows a role-only hold without offering to lift an account-wide stop", async () => {
+  vi.mocked(outreachStops).mockResolvedValueOnce(new Map([["ada@x.test", "on_hold"]]));
+  const f = setup();
+  await expect(f.run("read")).resolves.toMatchObject({
+    stopped: false, stoppedAddresses: [], roleStoppedAddresses: ["ada@x.test"],
+  });
+  expect(outreachStops).toHaveBeenCalledWith(f.prisma, actor, "role", expect.any(Array));
+  expect(f.calls).toHaveLength(0);
 });
