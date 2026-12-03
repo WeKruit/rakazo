@@ -102,8 +102,8 @@ export function recruitingCompletionMessage(
   const breakdown = progress.verifiedAwaitingPresentation === undefined
     ? ""
     : ` Published chat rounds account for ${progress.counted} of those verified people. Results contains ${progress.verifiedAwaitingPresentation} verified outside those rounds.`;
-  const saved = completion ? `Committed Results: ${JSON.stringify(completion)}. added counts newly saved people even when qualification is pending. roleShortlisted is the role’s actual shortlist. Ending an authorized run does not imply a spent ceiling. ` : "";
-  return `${saved}${verifiedRequestCount(progress)} of ${progress.target} verified people are now visible in this role’s Results.${breakdown} Use the recruiter's own language in the original message below for any reply. Follow that request for any other deliverable. ${next}
+  const saved = completion ? `Committed Results: ${JSON.stringify(completion)}. This search added ${completion.added} people to Results. All of these profiles are available to open now, including ${completion.addedQualification.pending} pending verification. roleShortlisted is the role’s actual shortlist. Ending an authorized run does not imply a spent ceiling. ` : "";
+  return `${saved}${verifiedRequestCount(progress)} of ${progress.target} verified people count toward the requested target.${breakdown} Use the recruiter's own language in the original message below for any reply. Follow that request for any other deliverable. ${next}
 
 ${asked}`;
 }
