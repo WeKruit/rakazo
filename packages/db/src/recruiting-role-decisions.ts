@@ -37,8 +37,11 @@ export async function readRoleDecisionPeople(
   tx: Tx,
   actor: Actor,
   roleId: string,
-  keys: readonly string[],
+  inputKeys: readonly string[],
 ) {
+  // Directory rows qualify source identities for display. Resolve decisions against the
+  // role's stored identity, retaining the caller's key for correlating the result.
+  const keys = inputKeys.map(key => key.replace(/^sourced:/, ""));
   const known = new Map<string, { candidateKey: string; displayName: string }>();
   if (keys.some((key) => key.startsWith("email:"))) {
     for (const contact of await readRoleMailContacts(tx, actor, roleId)) {
@@ -48,15 +51,15 @@ export async function readRoleDecisionPeople(
   }
   for (const member of await readRoleCrmDecisionPeople(tx, actor, roleId, keys))
     known.set(member.requestedKey, member);
-  const accepted = keys.filter(
+  const accepted = new Set(keys.filter(
     (key) =>
       known.has(key) ||
       (!key.startsWith("email:") &&
         !key.startsWith("crm:") &&
         !key.startsWith("crm-contact:") &&
         !isRoleCrmDecisionKey(key)),
-  );
-  const targets = accepted.map((key) => known.get(key)?.candidateKey ?? key);
+  ));
+  const targets = Array.from(accepted).map((key) => known.get(key)?.candidateKey ?? key);
   const decisionOwners = await readPriorMailDecisionKeys(
     tx,
     actor,
@@ -80,7 +83,9 @@ export async function readRoleDecisionPeople(
     },
   });
   const byKey = new Map(stored.map((row) => [row.candidateKey, row]));
-  return accepted.flatMap((requestedKey) => {
+  return inputKeys.flatMap((inputKey) => {
+    const requestedKey = inputKey.replace(/^sourced:/, "");
+    if (!accepted.has(requestedKey)) return [];
     const member = known.get(requestedKey),
       candidateKey = member?.candidateKey ?? requestedKey;
     const stateKey = decisionOwners.get(candidateKey) ?? candidateKey;
@@ -89,7 +94,7 @@ export async function readRoleDecisionPeople(
     if (!row && !displayName) return [];
     return [
       {
-        requestedKey,
+        requestedKey: inputKey,
         candidateKey,
         stateKey,
         revision: row?.revision ?? 0,

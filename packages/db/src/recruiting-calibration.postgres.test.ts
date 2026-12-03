@@ -269,13 +269,26 @@ describePostgres("calibration rounds (PostgreSQL)", () => {
     expect(contacts.items.map((person) => person.email)).toEqual(["adam@example.test"]);
     const [approvedRecipient] = await recruiting.readRoleDecisionPeople(prisma, actor, roleId, ["contact:adam@example.test"]);
     expect(approvedRecipient?.displayName).toBe("Adam Yang");
+    for (const email of ["adam@example.test", "noah@example.test"]) {
+      const candidateKey = "contact:" + email;
+      const input = { roleId, candidateKey: "sourced:" + candidateKey, expectedRevision: 0,
+        expectedRoleRevision: (await prisma.recruitingRole.findUniqueOrThrow({ where: { id: roleId } })).revision,
+        shortlisted: true };
+      const effect = await prisma.externalEffect.create({ data: { spaceId, runId, kind: "recruiting_shortlist",
+        status: "executing", request: input, idempotencyKey: crypto.randomUUID() } });
+      const apply = () => recruiting.executeNativeRecruitingShortlist(prisma, actor,
+        { runId, botId, threadId, effectId: effect.id, effectRequest: input }, input);
+      const result = await apply();
+      expect(result).toMatchObject({ roleId, shortlisted: true, candidateKey });
+      expect(await apply()).toEqual(result);
+    }
     expect(
       await prisma.recruitingCandidate.count({
         where: { roleId, contactEmail: "adam@example.test" },
       }),
     ).toBe(1);
     await prisma.recruitingCandidate.deleteMany({
-      where: {roleId, candidateKey: {in: ["contact:adam@example.test","contact:noah@example.test"]}},
+      where: {roleId, candidateKey: {in: ["contact:adam@example.test","contact:noah@example.test","contact:alex@example.test"]}},
     });
   });
 
@@ -620,6 +633,7 @@ describePostgres("calibration rounds (PostgreSQL)", () => {
     ).rejects.toThrow(recruiting.IsolationError);
   });
   it("rolls back the round if its public message fails and refuses overlapping published rounds", async () => {
+    await recruiting.approveRecruitingCalibrationRound(prisma, actor, { threadId, round: 3 });
     const candidates = keys("publication");
     await savePage(candidates);
     await expect(recordRound(candidates, true)).rejects.toThrow("public message insert failed");

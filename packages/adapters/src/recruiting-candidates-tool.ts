@@ -473,7 +473,9 @@ export async function executeRecruitingCandidatesTool(
       if (!directory) throw new IsolationError("The role directory could not be read.");
       succeeded = true;
       itemCount = directory.items.length;
-      return { operation: "directory", roleId: selected, ...directory };
+      return { operation: "directory", roleId: selected, ...directory,
+        evidenceScope: { roleIdsChecked: [selected], otherRolesChecked: false,
+          ...(roleId ? { crossRoleStatus: "Kruit can verify another role through its own directory. Report this role’s result here." } : {}) } };
     }
     if (input.operation === "contacts") {
       // Simulated 11-14: "which roles have people not emailed yet" got "cannot verify" on an

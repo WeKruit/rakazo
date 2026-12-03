@@ -537,3 +537,4 @@ that repeats into the existing line instead of adding another.
 
 - When a contact stop invalidates a pending send, expire that original card in the same transaction, resume its parked call with the stop receipt, and surface the next eligible card. A later manual rejection is not evidence that the stop itself retired the approval.
 - Exercise the native connector entry point against PostgreSQL for recipient stops. A transaction already holding the account dispatch lock must not wait for a second transaction to acquire the same lock. Commit the stop and card change together before provider cleanup.
+- Replay role decisions with the identity emitted by the recruiter’s actual directory. A directory row and a saved-contact receipt can name the same person differently. A single-role directory result establishes facts only for that role.

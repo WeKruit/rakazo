@@ -1247,7 +1247,8 @@ describe("native cross-role recruiting reads", () => {
       limit: 1,
       itemCursor: "prior",
     });
-    expect(result).toEqual({ operation: "directory", roleId: "role", ...directory });
+    expect(result).toEqual({ operation: "directory", roleId: "role", ...directory,
+      evidenceScope: { roleIdsChecked: ["role"], otherRolesChecked: false } });
   });
 
   it("pages a read too large for the model's context at the roles that fit", async () => {
