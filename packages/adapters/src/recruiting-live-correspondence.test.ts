@@ -54,6 +54,7 @@ const roleCampaign = (key: string, campaign: string, state: Record<string, unkno
 });
 function fixture() {
   const assignment = vi.fn(async () => ({ botId: "main", allowAllTools: true, allowedTools: [] }));
+  const rawQuery = vi.fn(async (_statement: TemplateStringsArray): Promise<unknown[]> => []);
   const prisma = {
     recruitingRole: {
       findFirst: vi.fn(async () => null),
@@ -71,9 +72,9 @@ function fixture() {
     botMcpServer: { findFirst: assignment },
     thread: { findFirst: vi.fn(async () => ({ id: "thread" })) },
     // The account's other campaigns that emailed the role's people; none unless a test says so.
-    $queryRaw: vi.fn(async () => [] as { campaign_id: string }[]),
+    $queryRaw: rawQuery,
   } as unknown as PrismaClient;
-  return { prisma, assignment };
+  return { prisma, assignment, rawQuery };
 }
 afterEach(() => vi.useRealTimers());
 describe("live role correspondence", () => {
@@ -549,7 +550,7 @@ describe("live role correspondence", () => {
   it("shows a reply the mail service filed under another of the account's campaigns when the role emailed that person", async () => {
     // The service files a person's reply under their newest campaign: Ada, emailed by the role and
     // then by a one-off from the main conversation, answered there, and the role's Inbox was empty.
-    const { prisma } = fixture();
+    const { prisma, rawQuery } = fixture();
     const oneOff = "00000000-0000-4000-8000-0000000000c2";
     const email = (id: number, campaign: string, ue_type: 1 | 2, lead: string) => ({
       id: `00000000-0000-4000-8000-${String(id).padStart(12, "0")}`,
@@ -566,11 +567,11 @@ describe("live role correspondence", () => {
       eaccount: "recruiter@example.test",
       ue_type,
     });
-    vi.mocked(prisma.$queryRaw).mockImplementation(async (statement) => {
-      const sql = Array.from(statement as TemplateStringsArray).join("?");
-      if (sql.includes("AS campaign_id FROM external_effects")) return [{ campaign_id: oneOff }] as never;
-      if (sql.includes("AS email FROM external_effects")) return [{ email: "ada@example.test" }] as never;
-      return [] as never;
+    rawQuery.mockImplementation(async (statement) => {
+      const sql = statement.join("?");
+      if (sql.includes("AS campaign_id FROM external_effects")) return [{ campaign_id: oneOff }];
+      if (sql.includes("AS email FROM external_effects")) return [{ email: "ada@example.test" }];
+      return [];
     });
     const jobs = { enqueue: vi.fn(async (_job: { payload: unknown }) => undefined) };
     const execute = vi.fn(async function* (call: { args: Record<string, unknown> }) {
