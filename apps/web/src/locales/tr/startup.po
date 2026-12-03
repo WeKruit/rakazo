@@ -5968,3 +5968,7 @@ msgstr "Gereksinimleri karşılıyor"
 #: src/pages/recruiting/CurrentHardRequirements.tsx
 msgid "More evidence needed"
 msgstr "Daha fazla kanıt gerekiyor"
+
+#: src/pages/recruiting/CandidateContactStop.tsx
+msgid "Outreach stopped for this role."
+msgstr "Bu pozisyon için iletişim durduruldu."

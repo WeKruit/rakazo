@@ -48,13 +48,14 @@ export async function executeCandidateContact(
     if (!member) throw new IsolationError();
     const saved = await tx.recruitingCandidate.findFirst({
       where: { roleId: input.roleId, candidateKey: member.candidateKey },
-      select: { occurrences: { select: { linkedinUrl: true } } },
+      select: { contactEmail: true, occurrences: { select: { linkedinUrl: true } } },
     });
-    return { ...member, occurrences: saved?.occurrences ?? [] };
+    return { ...member, contactEmail: saved?.contactEmail, occurrences: saved?.occurrences ?? [] };
   });
   const byKey = await roleAddressBook(deps.prisma, actor, input.roleId, [candidate.requestedKey, candidate.candidateKey]);
   // An email key is admitted above only from the selected role's verified original delivery.
   const addresses = [...new Set([
+    ...(candidate.contactEmail ? [candidate.contactEmail.trim().toLowerCase()] : []),
     ...(candidate.candidateKey.startsWith("email:") ? [candidate.candidateKey.slice(6)] : []),
     ...byKey(candidate), ...byKey({ ...candidate, candidateKey: candidate.requestedKey }),
   ])];

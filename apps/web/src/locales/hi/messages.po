@@ -6505,3 +6505,7 @@ msgstr "डायरेक्टरी में दर्ज फ़ोन"
 #: src/pages/recruiting/CandidateMailMaterials.tsx
 msgid "From this role’s emails"
 msgstr "इस पद से जुड़े ईमेल से"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Permission to share materials"
+msgstr "सामग्री साझा करने की अनुमति"

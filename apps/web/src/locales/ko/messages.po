@@ -6505,3 +6505,7 @@ msgstr "주소록 전화번호"
 #: src/pages/recruiting/CandidateMailMaterials.tsx
 msgid "From this role’s emails"
 msgstr "이 포지션과 관련해 주고받은 이메일"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Permission to share materials"
+msgstr "자료 공유 권한"

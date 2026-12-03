@@ -6548,3 +6548,7 @@ msgstr "未发送"
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Send unconfirmed"
 msgstr "发送结果待核实"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Permission to share materials"
+msgstr "材料分享许可"

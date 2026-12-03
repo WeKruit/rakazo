@@ -5968,3 +5968,7 @@ msgstr "符合要求"
 #: src/pages/recruiting/CurrentHardRequirements.tsx
 msgid "More evidence needed"
 msgstr "需要更多佐证"
+
+#: src/pages/recruiting/CandidateContactStop.tsx
+msgid "Outreach stopped for this role."
+msgstr "已停止此岗位的联系。"

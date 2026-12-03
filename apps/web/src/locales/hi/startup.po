@@ -5968,3 +5968,7 @@ msgstr "आवश्यकताओं को पूरा करता है"
 #: src/pages/recruiting/CurrentHardRequirements.tsx
 msgid "More evidence needed"
 msgstr "और प्रमाण चाहिए"
+
+#: src/pages/recruiting/CandidateContactStop.tsx
+msgid "Outreach stopped for this role."
+msgstr "इस पद के लिए संपर्क रोक दिया गया है।"

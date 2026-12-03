@@ -6505,3 +6505,7 @@ msgstr "Téléphone de l’annuaire"
 #: src/pages/recruiting/CandidateMailMaterials.tsx
 msgid "From this role’s emails"
 msgstr "E-mails concernant ce poste"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Permission to share materials"
+msgstr "Autorisation de partager les documents"

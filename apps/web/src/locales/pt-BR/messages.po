@@ -6505,3 +6505,7 @@ msgstr "Telefone no diretório"
 #: src/pages/recruiting/CandidateMailMaterials.tsx
 msgid "From this role’s emails"
 msgstr "Dos e-mails sobre esta vaga"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Permission to share materials"
+msgstr "Permissão para compartilhar materiais"

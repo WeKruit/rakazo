@@ -5968,3 +5968,7 @@ msgstr "Erfüllt die Anforderungen"
 #: src/pages/recruiting/CurrentHardRequirements.tsx
 msgid "More evidence needed"
 msgstr "Weitere Nachweise erforderlich"
+
+#: src/pages/recruiting/CandidateContactStop.tsx
+msgid "Outreach stopped for this role."
+msgstr "Kontaktaufnahme für diese Stelle gestoppt."

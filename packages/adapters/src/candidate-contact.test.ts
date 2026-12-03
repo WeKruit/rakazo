@@ -26,7 +26,7 @@ vi.mock("./outreach-stops.js", () => ({
   liftContactStop: stops.liftContactStop,
 }));
 
-import { outreachStops } from "./outreach-stops.js";
+import { outreachStops, roleAddressBook } from "./outreach-stops.js";
 import { executeCandidateContact } from "./candidate-contact.js";
 
 const actor = { userId: "user", spaceId: "space" } as never;
@@ -123,4 +123,16 @@ it("shows a role-only hold without offering to lift an account-wide stop", async
   });
   expect(outreachStops).toHaveBeenCalledWith(f.prisma, actor, "role", expect.any(Array));
   expect(f.calls).toHaveLength(0);
+});
+
+it("reads a direct role contact's stored address when there are no campaign or enrichment addresses", async () => {
+  const f = setup();
+  f.prisma.recruitingCandidate.findFirst.mockResolvedValueOnce({
+    candidateKey: "contact:ada@x.test", occurrences: [], contactEmail: "Ada@x.test",
+  } as never);
+  vi.mocked(roleAddressBook).mockResolvedValueOnce(() => []);
+  vi.mocked(outreachStops).mockResolvedValueOnce(new Map([["ada@x.test", "on_hold"]]));
+  await expect(f.run("read", "contact:ada@x.test")).resolves.toMatchObject({
+    addresses: ["ada@x.test"], roleStoppedAddresses: ["ada@x.test"], stopped: false,
+  });
 });
