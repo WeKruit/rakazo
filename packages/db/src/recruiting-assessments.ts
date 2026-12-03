@@ -350,9 +350,9 @@ export async function uncollectedRecruitingSearches(
       JOIN threads t ON t.id=r."threadId" AND t."activeRecruitingRoleId"=e.result #>> '{recruitingSearchBinding,roleId}'
      WHERE e.status='completed' AND e.result ? 'recruitingSearchBinding'
        AND e.result #>> '{recruitingSearchBinding,creationKey}'=e."idempotencyKey"
+       AND (NOT e.result ? 'recruitingCollectionEffectId' OR e.result ? 'recruitingTerminalEffectId')
        AND (NOT e.result ? 'recruitingCollectionEffectId' OR (
-         e.result ? 'recruitingTerminalEffectId'
-         AND EXISTS (SELECT 1 FROM (${terminalDeliveryAttemptSql(
+         EXISTS (SELECT 1 FROM (${terminalDeliveryAttemptSql(
            Prisma.sql`r."threadId"`,
            Prisma.sql`r."botId"`,
            Prisma.sql`concat(${RECRUITING_AGENT_RUN_WAIT_NONCE_PREFIX}::text,e.result#>>'{recruitingSearchBinding,runId}',':ended')`,
