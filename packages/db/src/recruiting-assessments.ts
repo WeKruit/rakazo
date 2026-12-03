@@ -129,7 +129,7 @@ export async function reserveRecruitingDiscovery(
         creationKey,
         createdAt: dispatch.createdAt,
       });
-      // A target edit queues discovery in case its own turn stops before dispatch. Once
+      // A target or budget edit queues discovery in case its own turn stops before dispatch. Once
       // the durable dispatch owns this work, its queued instruction would repeat it.
       await tx.sessionInput.deleteMany({
         where: {
@@ -137,10 +137,9 @@ export async function reserveRecruitingDiscovery(
           trigger: "recruiting_research",
           operationId: null,
           deliveredAt: null,
-          payload: {
-            path: ["wakeKey"],
-            string_starts_with: `recruiting-request:${scope.roleId}:${requestId}:target:`,
-          },
+          OR: ["target", "budget"].map(reason => ({
+            payload: { path: ["wakeKey"], string_starts_with: `recruiting-request:${scope.roleId}:${requestId}:${reason}:` },
+          })),
         },
       });
     }

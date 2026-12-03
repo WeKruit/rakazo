@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import type { JsonValue } from "@earendil-works/pi-agent-core";
 import type { ArtifactStore, ConnectorTool } from "@rakazo/adapter-kit";
 import { recruitingAgentRunWaitJob } from "@rakazo/adapter-kit";
-import { RecruitingResearchToolInputSchema, verifiedRequestCount } from "@rakazo/contracts";
+import { RecruitingRequestProgressSchema, recruitingSearchBudgetStatus, RecruitingResearchToolInputSchema, verifiedRequestCount } from "@rakazo/contracts";
 import { isBackgroundRunTrigger, messageBlockForArtifact } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import {
@@ -417,6 +417,13 @@ export function researchTool(deps: RecruitingToolDeps): ActionToolDefinition {
             await deps.events
               .notify(turn.run.threadId, output.eventSeq)
               .catch((error) => getLogger().error("budget question realtime notification", error));
+          if (input.operation === "set_search_target" || input.operation === "resume_search") {
+            const progress = RecruitingRequestProgressSchema.safeParse(output);
+            if (progress.success) {
+              const { searchBudget, ...facts } = progress.data;
+              return { ...facts, budgetStatus: recruitingSearchBudgetStatus(searchBudget) };
+            }
+          }
           return output;
         }
         if (input.operation === "save_contact")
@@ -633,14 +640,15 @@ export function peopleSearchReturned(deps: RecruitingToolDeps) {
         ),
       );
     }
+    const publicRun = working ? { content: [{ type: "text", text: JSON.stringify({ id: working, status }) }] } : returned;
     const result =
-      backgroundCollection && returned && typeof returned === "object"
+      backgroundCollection && publicRun && typeof publicRun === "object"
         ? {
-            ...returned,
+            ...publicRun,
             backgroundCollection:
               "The worker is already watching this search. It saves the results and notifies this role automatically. No routine or reminder is needed.",
           }
-        : (saved ?? returned);
+        : (saved ?? publicRun);
     return (countdown ? withWorkNote(result, countdown) : result) as JsonValue;
   };
 }

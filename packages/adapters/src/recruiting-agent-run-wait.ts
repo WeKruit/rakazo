@@ -4,9 +4,11 @@ import {
   type MessageBlock,
   type RecruitingSearchReadIssue,
   type RunTrigger,
+  recruitingSearchBudgetStatus,
+  type RecruitingRequestProgress,
+  type RecruitingCandidateQualification,
   verifiedRequestCount,
 } from "@rakazo/contracts";
-import { blocksToAgentHistoryText } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   appendEventInTransaction,
@@ -72,6 +74,20 @@ export function runningAgentRunId(result: unknown): string | undefined {
     STILL_RUNNING.has(body.status)
     ? body.id
     : undefined;
+}
+
+/** Summarize the committed result page at completion, independently of the role-wide target. */
+export function completedSearchFacts(
+  rows: readonly { candidateKey: string; alreadyInPool: boolean }[],
+  candidates: ReadonlyMap<string, RecruitingCandidateQualification>,
+  progress: RecruitingRequestProgress,
+) {
+  const people = new Map(rows.map(row => [row.candidateKey, row]));
+  const added = [...people.values()].filter(row => !row.alreadyInPool);
+  const states = { verified: 0, pending: 0, ineligible: 0, unknown: 0 };
+  for (const person of added) states[candidates.get(person.candidateKey)?.state ?? "unknown"]++;
+  return { added: added.length, alreadySaved: people.size - added.length, addedQualification: states,
+    roleShortlisted: progress.shortlistedCount, budgetStatus: recruitingSearchBudgetStatus(progress.searchBudget) };
 }
 
 export function recruitingAgentRunEndedPrompt(agentRunId: string, status: string): string {
@@ -508,6 +524,7 @@ export async function waitForRecruitingAgentRun(
     }
     let fulfilledInResults = false;
     let deliveryText = text;
+    let completion: ReturnType<typeof completedSearchFacts> | undefined;
     if (observed && discovery?.requestId && status === "completed") {
       const role = { ...key, roleId: discovery.roleId };
       const facts = (await roleRequestFacts(tx, role, [role.roleId])).get(role.roleId);
@@ -529,7 +546,9 @@ export async function waitForRecruitingAgentRun(
         },
         select: { blocks: true },
       });
-      const asked = request ? blocksToAgentHistoryText(request.blocks as MessageBlock[]) : "";
+      const asked = ((request?.blocks ?? []) as MessageBlock[]).flatMap(block =>
+        block.kind === "text" ? [block.text] : []).join("\n");
+      if (observed.rows) completion = completedSearchFacts(observed.rows, facts.candidates, facts.progress);
       const progress = facts.progress;
       const next = fulfilledInResults
         ? "If Results was the only destination, keep names and profiles there and finish quietly."
@@ -537,11 +556,13 @@ export async function waitForRecruitingAgentRun(
       const breakdown = progress.verifiedAwaitingPresentation === undefined
         ? ""
         : ` Published chat rounds account for ${progress.counted} of those verified people. Results contains ${progress.verifiedAwaitingPresentation} verified outside those rounds.`;
-      deliveryText = `${verifiedRequestCount(progress)} of ${progress.target} verified people are now visible in this role’s Results.${breakdown} Follow the original request below for any other deliverable. ${next}
+      const saved = completion ? `Committed Results: ${JSON.stringify(completion)}. added counts newly saved people even when qualification is pending. roleShortlisted is the role’s actual shortlist. Ending an authorized run does not imply a spent ceiling. ` : "";
+      deliveryText = `${saved}${verifiedRequestCount(progress)} of ${progress.target} verified people are now visible in this role’s Results.${breakdown} Use the recruiter's own language in the original message below for any reply. Follow that request for any other deliverable. ${next}
 
 ${asked}`;
       if (
         !fulfilledInResults &&
+        !completion?.added &&
         !facts.progress.searchDelivery &&
         !facts.progress.activeSearchRunId
       ) {
@@ -581,15 +602,16 @@ ${asked}`;
               internal: true,
               wakeKey,
               ...(observed ? { recruitingTerminalKey: originalKey } : {}),
+              ...(completion ? { recruitingSearchCompletion: completion } : {}),
               ...(binding?.requestId ? { recruitingRequestId: binding.requestId } : {}),
             },
           });
     if (observed && discovery && (status === "cancelled" || status === "failed"))
-      await settleRecruitingSearchReceipt(tx, key, discovery, observed, false);
+      await settleRecruitingSearchReceipt(tx, key, discovery, observed.effectId, false);
     if ((submitted || wakeKey === null) && fulfilledInResults && observed && discovery) {
-      await settleRecruitingSearchReceipt(tx, key, discovery, observed, true);
+      await settleRecruitingSearchReceipt(tx, key, discovery, observed.effectId, true);
       await tx.$executeRaw`UPDATE external_effects SET result=result || '{"recruitingTargetMetInResults":true}'::jsonb
-        WHERE "idempotencyKey"=${discovery.creationKey} AND result->>'recruitingCollectionEffectId'=${observed}`;
+        WHERE "idempotencyKey"=${discovery.creationKey} AND result->>'recruitingCollectionEffectId'=${observed.effectId}`;
     }
     return submitted?.sessionId ?? null;
   });

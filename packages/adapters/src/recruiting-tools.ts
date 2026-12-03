@@ -506,7 +506,7 @@ type SavedSearchRow = {
   pageId?: string;
 };
 
-function savedRows(result: unknown): SavedSearchRow[] {
+export function savedRows(result: unknown): SavedSearchRow[] {
   const rows =
     result && typeof result === "object" && !Array.isArray(result)
       ? (result as { candidateRows?: unknown }).candidateRows

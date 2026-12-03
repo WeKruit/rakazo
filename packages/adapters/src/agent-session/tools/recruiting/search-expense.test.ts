@@ -10,7 +10,7 @@ const binding = {
   creationKey: "effect", createdAt: "2026-12-02T04:12:07.319Z", maxPeople: 10,
   candidateKeys: [], hardCriteria: [],
 };
-const provider = { id: binding.runId, status: "running", costDollars: { total: 0 } };
+const provider = { id: binding.runId, status: "running", costDollars: { total: 0.025 } };
 const raw = {
   content: [{ type: "text", text: JSON.stringify(provider) }],
   recruitingSearchBinding: binding,
@@ -33,11 +33,13 @@ async function view(requestId: string) {
 
 describe("search expenses in the native tool's visible content", () => {
   it.each(["request", "replacement"])(
-    "keeps ledger details private for request %s and preserves the native provider result",
+    "keeps ledger details private for request %s and preserves the active run identity and status",
     async (requestId) => {
       const output = await view(requestId);
       const text = output.content.flatMap((item) => item.type === "text" ? [item.text] : []).join("\n");
-      expect(text).toContain(raw.content[0]!.text);
+      expect(text).toContain(binding.runId);
+      expect(text).toContain("running");
+      expect(text).not.toContain("costDollars");
       expect(text).not.toMatch(/reservedUsd|settledUsd|approvedTotalUsd|funds held|unconfirmed/i);
       expect(text).not.toContain("0.025");
     },

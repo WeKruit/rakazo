@@ -9,9 +9,10 @@ import { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "./people-search-runs.js";
 import { ExaRunBinding } from "./recruiting-exa-evidence.js";
 import { mcpObject, recordAgentRunCost } from "./recruiting-research.js";
 import {
-  collectRecruitingTerminalPeople,
+  observedRecruitingResults,
   settleRecruitingSearchReceipt,
 } from "./recruiting-terminal-collection.js";
+import { savedRows } from "./recruiting-tools.js";
 import { finishWorkEstimate } from "./work-estimate.js";
 
 const marker = "__rakazoCatalogTool";
@@ -143,17 +144,19 @@ export async function observeRecruitingTerminal(
       settleRecruitingSearchReceipt(tx, scope, receipt.binding, receipt.winner.id, false),
     );
   } else if (observer.kind === "worker" && mcpObject(provider)?.status === "completed") {
-    const outcome = await collectRecruitingTerminalPeople(
+    const collection = await observedRecruitingResults(
       { prisma, artifacts: observer.artifacts },
       receipt.winner.id,
     );
-    if (outcome !== "obsolete")
+    if (collection.state !== "obsolete")
       await prisma.$transaction(async (tx) => {
-        if (outcome === "empty")
+        if (collection.state === "empty")
           await settleRecruitingSearchReceipt(tx, scope, receipt.binding, receipt.winner.id, true);
         await tx.$executeRaw`UPDATE external_effects SET result=result || '{"recruitingResultsSaved":true}'::jsonb
           WHERE id=${receipt.creationId} AND result->>'recruitingTerminalEffectId'=${receipt.winner.id} AND NOT result ? 'recruitingResultsSaved'`;
       });
+    if (collection.state === "saved" || collection.state === "empty")
+      return { effectId: receipt.winner.id, rows: collection.state === "saved" ? savedRows(collection.output) : [] };
   }
-  return receipt.winner.id;
+  return { effectId: receipt.winner.id };
 }

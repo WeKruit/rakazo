@@ -71,6 +71,14 @@ export const RecruitingRequestBudgetSchema = z.object({
   firstStartedAt: z.string().nullable(),
 });
 export type RecruitingRequestBudget = z.infer<typeof RecruitingRequestBudgetSchema>;
+/** Public spend state for recruiting updates; accounting amounts remain on the financial receipt. */
+export function recruitingSearchBudgetStatus(budget: RecruitingRequestBudget | undefined) {
+  if (!budget) return "unconfirmed";
+  if (budget.approvedTotalUsd == null) return "no_request_ceiling";
+  if (budget.settledUsd + 1e-8 >= budget.approvedTotalUsd) return "ceiling_spent";
+  return budget.reservedUsd > 0 ? "funds_reserved" : "below_ceiling";
+}
+
 export const RecruitingSearchReadIssueSchema = z.object({
   reason: z.enum(["access", "unknown_run", "rate_limited", "temporary", "unrecognized"]),
   lastStatus: z.string(),

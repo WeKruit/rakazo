@@ -185,7 +185,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
       id: string,
       runId = f.run.id,
       signal = new AbortController().signal,
-      args: Record<string, unknown> = { query: "People matching the role", effort: "low" },
+      args: Record<string, unknown> = { query: "People matching the role", effort: "low", requestedPeople: 10 },
     ) => {
       const ctx = {
         ...actor,
@@ -942,6 +942,11 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
         expect(notice.text).toContain("At least seven years");
         expect(notice.text).not.toContain(providerId);
         const id = await acceptWake(f, f.run.id);
+        expect((await wakes())[0]!.payload).toMatchObject({
+          recruitingSearchCompletion: {
+            added: 2, alreadySaved: 0, addedQualification: { verified: 1, pending: 1 }, roleShortlisted: 0,
+          },
+        });
         if (failure === "fulfilled in Results") {
           await prisma.run.update({
             where: { id },
@@ -1789,7 +1794,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
     const call = paidSearchCaller(connector, route);
     try {
       const signal = new AbortController().signal;
-      const wave = { query: "Find verified people", effort: "auto" };
+      const wave = { query: "Find verified people", effort: "auto", requestedPeople: 10 };
       await call(f, "budget-wave-" + suffix, workerRun, signal, wave);
       await call(f, "budget-wave-" + suffix, workerRun, signal, wave);
       expect(charges).toEqual([5.5]);

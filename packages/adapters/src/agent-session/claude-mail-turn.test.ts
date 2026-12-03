@@ -472,7 +472,8 @@ it("keeps the next recruiter message ahead of new tools from an automatic SDK re
     async function* (_stop, next) {
       await next();
       const config = native.query.mock.calls.at(-1)![0].options;
-      expect(config.systemPrompt).toContain("Address the recruiter directly in Chinese");
+      expect(config.systemPrompt).toContain("in the language of their original message");
+      expect(config.systemPrompt).toContain("screen language (Chinese)");
       const toolName = "mcp__recruiting__mail__reply_to_email";
       // The SDK invokes all matching PreToolUse hooks together.
       const hooks = config.hooks.PreToolUse

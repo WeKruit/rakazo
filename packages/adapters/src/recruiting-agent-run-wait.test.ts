@@ -2,12 +2,27 @@ import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import {
   agentRunWaitTarget,
+  completedSearchFacts,
   RECRUITING_AGENT_RUN_POLL_MS,
   RECRUITING_AGENT_RUN_WAIT_NONCE_PREFIX,
   rearmRecruitingAgentRunWaits,
   runningAgentRunId,
   waitForRecruitingAgentRun,
 } from "./recruiting-agent-run-wait.js";
+
+it("preserves a new pending person, an existing shortlist, and the unused ceiling at completion", () => {
+  const rows = [
+    { candidateKey: "new", alreadyInPool: false }, { candidateKey: "old", alreadyInPool: true },
+  ];
+  const facts = completedSearchFacts(rows, new Map([
+    ["new", { state: "pending", reason: "Production replication ownership lacks a source." }],
+  ]), {
+    requestId: "request", target: 1, counted: 0, remaining: 1, stopped: false, shortlistedCount: 1,
+    searchBudget: { approvedTotalUsd: .10, reservedUsd: 0, settledUsd: .025, firstStartedAt: null },
+  });
+  expect(facts).toEqual({ added: 1, alreadySaved: 1, roleShortlisted: 1,
+    addedQualification: { verified: 0, pending: 1, ineligible: 0, unknown: 0 }, budgetStatus: "below_ceiling" });
+});
 
 const now = Date.parse("2026-10-30T20:00:00Z");
 const payload = { threadId: "thread", botId: "sourcer", agentRunId: "agent_run_1" };
