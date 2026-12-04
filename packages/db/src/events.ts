@@ -1190,7 +1190,7 @@ export async function commitAnswerRunInput(
     // Only a recruiter-selected eligible role on this particular email card grants the role access.
     const recipientSessionId =
       pendingAsk.candidateMailInboxId && selectedChoice?.id
-        ? await selectCandidateMailRole(
+        ? (await selectCandidateMailRole(
             tx,
             {
               spaceId: input.spaceId,
@@ -1202,7 +1202,7 @@ export async function commitAnswerRunInput(
             selectedChoice.id,
             message.replyToMessageId,
             pendingAsk.supersedesCandidateMailInboxId,
-          )
+          )).sessionId
         : undefined;
     const proof = await appendEventInTransaction(tx, {
       spaceId: input.spaceId,

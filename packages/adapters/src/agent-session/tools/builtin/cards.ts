@@ -41,16 +41,16 @@ export function cardTools(services: BuiltinServices): ToolDefinition[] {
       if (typeof inboxId !== "string" || typeof roleId !== "string" || typeof sourceQuote !== "string" || !sourceQuote.trim())
         throw Error("Select a role and quote the exact original.");
       const arrival = await services.deps.prisma.sessionInput.findFirst({
-        where: { operationId: run.id, trigger: "recruiting_checkin",
+        where: { ...(run.trigger === "user" ? {} : { operationId: run.id }), trigger: "recruiting_checkin",
           session: { threadId: run.threadId, botId: run.botId, spaceId: run.spaceId, userId: run.userId },
           payload: { path: ["candidateMailChoice", "inboxId"], equals: inboxId } },
         select: { id: true },
       });
       if (!arrival) throw Error("This original is not the current Kruit mailbox review.");
-      const sessionId = await services.deps.prisma.$transaction((tx) =>
+      const { sessionId, receipt } = await services.deps.prisma.$transaction((tx) =>
         selectCandidateMailRole(tx, run, inboxId, roleId, undefined, undefined, sourceQuote));
       if (sessionId) await services.deps.events.wakeSessions([sessionId]);
-      return { content: [{ type: "text", text: "Original filed in the selected role." }] };
+      return { content: [{ type: "text", text: JSON.stringify(receipt) }] };
     }),
     defineBuiltin(
       tool("ask_user"),

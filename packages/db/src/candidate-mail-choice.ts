@@ -348,6 +348,10 @@ export async function selectCandidateMailRole(
     },
     select: { id: true },
   });
+  const receipt = {
+    status: "filed", sourceId: email.sourceId, providerMessageId: email.providerMessageId,
+    originInboxId: inboxId, roleInboxId: admitted.id, roleId, threadId: selected.sourceThreadId,
+  };
   const wakeKey = "inbound-mail:" + admitted.id;
   if (
     await tx.sessionInput.findFirst({
@@ -358,7 +362,7 @@ export async function selectCandidateMailRole(
       select: { id: true },
     })
   )
-    return;
+    return { sessionId: undefined, receipt };
   let sharedId: string | undefined;
   if (request) {
     const threadId = selected.sourceThreadId;
@@ -431,5 +435,5 @@ export async function selectCandidateMailRole(
       },
     },
   );
-  return wake?.sessionId;
+  return { sessionId: wake?.sessionId, receipt };
 }

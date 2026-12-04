@@ -284,15 +284,22 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
       session: key, payload: { path: ["checkinReplyIds"], array_contains: [incoming.providerMessageId] },
     } });
     const { inboxId } = (review.payload as { candidateMailChoice: { inboxId: string } }).candidateMailChoice;
-    const run = await prisma.run.create({ data: { ...key, status: "running", trigger: "recruiting_checkin" } });
-    await prisma.sessionInput.update({ where: { id: review.id }, data: { operationId: run.id } });
+    const run = await prisma.run.create({ data: { ...key, status: "running", trigger: "user" } });
+    expect(review.operationId).not.toBe(run.id);
     const tool = cardTools({ deps, operation: async () => ({ run }) } as never)
       .find((t) => t.name === "route_candidate_mail")!;
     const route = (roleId: string, sourceQuote: string) => tool.run!({ inboxId, roleId, sourceQuote }, {} as never);
     await expect(route(randomUUID(), "Infrastructure opening")).rejects.toThrow(/unavailable/);
     await expect(route(analytics, "absent from the original")).rejects.toThrow(/quote/);
-    await route(analytics, "Infrastructure opening");
-    await route(analytics, "Infrastructure opening");
+    const first = await route(analytics, "Infrastructure opening");
+    const replay = await route(analytics, "Infrastructure opening");
+    expect(replay).toEqual(first);
+    const filed = await prisma.recruitingInboxMessage.findFirstOrThrow({ where: {
+      ...scope, roleId: analytics, sourceId: incoming.sourceId,
+      email: { path: ["providerMessageId"], equals: incoming.providerMessageId },
+    } });
+    expect(first).toMatchObject({ content: [{ text: expect.stringContaining(filed.id) }] });
+    expect(first).toMatchObject({ content: [{ text: expect.stringContaining(incoming.providerMessageId!) }] });
     await prisma.run.update({ where: { id: run.id }, data: { status: "completed" } });
     expect(await roleMayReadCandidateMail(prisma, actor, analytics, incoming)).toBe(true);
     expect(await roleMayReadCandidateMail(prisma, actor, platform, incoming)).toBe(false);
