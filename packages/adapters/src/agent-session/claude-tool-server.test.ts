@@ -555,6 +555,22 @@ describe("product tools on the Claude SDK", () => {
     }
   });
 
+  it("binds a final answer to its original clarification when another candidate has pending work", async () => {
+    const question = "Change the paused contact decision for Adam on Infrastructure?";
+    const answer = "Leave it stopped. Send nothing.";
+    const f = await fixture({ toolCallId: "toolu_original", text: answer });
+    try {
+      await f.before(f.id, { tool_name: "mcp__recruiting__ask_user", tool_input: { question } });
+      const reply = await f.client.callTool({
+        name: "ask_user", arguments: { question }, _meta: { "claudecode/toolUseId": f.id },
+      });
+      expect(JSON.parse((reply.content as { text: string }[])[0]!.text)).toMatchObject({
+        source: "recruiter_card", cardStatus: "answered", toolCallId: f.id, question, answer,
+      });
+      expect(f.runApproved).not.toHaveBeenCalled();
+    } finally { await f.client.close(); }
+  });
+
   it("returns the closed card's own decision on cancel without dispatching", async () => {
     const f = await fixture({
       toolCallId: "toolu_original", effectId: "declined-effect", approved: false, text: "Cancel",

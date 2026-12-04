@@ -525,7 +525,8 @@ export function createClaudeToolServer(
               type: "text",
               text: JSON.stringify(answer.typed
                 ? { source: "recruiter_chat", recruiterMessage: answer.text }
-                : { answer: answer.text, ...answer.result }),
+                : { ...answer.result, source: "recruiter_card", toolCallId: id, cardStatus: "answered",
+                    question: args.question, answer: answer.text }),
             },
           ],
         };

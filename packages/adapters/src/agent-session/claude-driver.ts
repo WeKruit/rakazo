@@ -43,7 +43,7 @@ import { isRequestedMailReplyEdit } from "../mail-reply-edit.js";
 import { closeUnusedCardConfirmations, offerCardConfirmation } from "../send-confirmation.js";
 import { questionBesideClaudeApproval } from "./claude-approval-question.js";
 import { confirmedReplyNotice } from "./reply-notice.js";
-import { readRoleMailEvidence, readRoleReplyApprovalEvidence } from "./role-mail-evidence.js";
+import { readRoleReplyApprovalEvidence } from "./role-mail-evidence.js";
 import { type ClaudeCardCheckpoint, currentClaudeCard } from "./claude-card-checkpoint.js";
 import {
   foldedSupervisorPrompts,
@@ -789,6 +789,7 @@ async function runClaudeQuery(
             type: "text",
             text: JSON.stringify({
               resolvedCard: {
+                scope: "The recorded decision settles this card. Report its outcome once. Other tasks retain their own decisions and notifications.",
                 toolCallId,
                 outcome: resolution,
                 roleInbox: answer.roleInbox,
@@ -887,14 +888,9 @@ async function runClaudeQuery(
             recruiterHistory: { unavailable: true },
           }));
           if (evidence) Object.assign(answer, evidence);
-        } else if (roleAgent && row) {
-          // A native approval resumes past runFacts. Incoming mail can arrive while the card is open.
-          const inbox = await readRoleMailEvidence(db, key, { includeText: false }).catch(() => null);
-          answer.roleInbox = {
-            ...(inbox ?? { unavailable: true }),
-            purpose: "Report the approved action and address the recruiter's question. Give updates on other people only when requested and supported by current correspondence.",
-          };
         }
+        // A standalone approval has its exact dispatch result. Each separate incoming
+        // message already wakes its owner, and a role-wide query is available on request.
         if (draft)
           answer.approvedDraft = {
             body: draft.body,
