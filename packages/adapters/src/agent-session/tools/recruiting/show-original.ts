@@ -17,10 +17,11 @@ export async function showGmailOriginal(
   const source = mcpObject(result);
   if (source?.id !== id || typeof source.inboxUrl !== "string") return null;
   const turn = await loadTurn(deps, call);
-  if (!turn.accountWide || !turn.turnMessage || isAutomationRunTrigger(turn.run.trigger))
+  const inboxOwner = turn.accountWide ? turn.thread.id : turn.thread.activeRecruitingRoleId;
+  if (!inboxOwner || !turn.turnMessage || isAutomationRunTrigger(turn.run.trigger))
     return null;
   const key = URL.parse(source.inboxUrl, "https://app.invalid")?.searchParams.get("mailThread");
-  if (!key || source.inboxUrl !== inboxMessagePath(turn.thread.id, key, id)) return null;
+  if (!key || source.inboxUrl !== inboxMessagePath(inboxOwner, key, id)) return null;
   const zh = (await turnLanguage(deps, turn)) === "zh";
   const sender =
     typeof source.sender === "string"

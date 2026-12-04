@@ -9,7 +9,7 @@ export const accountGmailOriginalTools: ReadonlyMap<string, string> = new Map([
   ],
   [
     "get_message",
-    "Read one sent or received Gmail original by its exact provider messageId from this recruiting conversation's Inbox or send receipt. The send receipt identifies the outgoing original. For a correspondent's reply, select their incoming message from get_thread by sender and requested time. Set show to true to post a link the recruiter can click. Use show false to read it privately.",
+    "Read one sent or received Gmail original by its exact provider messageId from this recruiting conversation's Inbox or send receipt. The send receipt identifies the outgoing original. For a correspondent's reply, select their incoming message from get_thread by sender and requested time. Resolve the original from the saved Inbox record, sender and time, reusing its providerMessageId. When a named original is still in Kruit, ask Kruit to verify its filing and route it to the authorized role. Set show to true to post a link the recruiter can click. Use show false to read it privately.",
   ],
   [
     "get_thread",

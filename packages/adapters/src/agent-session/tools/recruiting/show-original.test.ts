@@ -67,6 +67,20 @@ it("identifies separate originals in the same thread by their actual sender and 
   ]);
 });
 
+it("shows the admitted original inside its assigned role while rejecting links owned by another conversation", async () => {
+  const sourceRole = "infra-role";
+  const thread = { id: "infra-chat", activeRecruitingRoleId: sourceRole };
+  const roleTurn = { ...turn, accountWide: false, thread };
+  const roleUrl = inboxMessagePath(sourceRole, key, id);
+  mocks.turn.mockResolvedValue(roleTurn);
+  expect(await showGmailOriginal(deps, call, id, original(id, path))).toBeNull();
+  expect(await showGmailOriginal(deps, call, id, original(id, inboxMessagePath("security-role", key, id)))).toBeNull();
+  expect(await showGmailOriginal(deps, call, id, original(id, roleUrl))).toMatchObject({
+    messageId: id, inboxUrl: roleUrl,
+  });
+  expect(mocks.publish).toHaveBeenCalledTimes(1);
+});
+
 it("leaves private and background work out of the chat and refuses mismatched anchors", async () => {
   for (const changed of [
     { accountWide: false },
