@@ -56,6 +56,26 @@ const page = (id: string, nextCursor: string | null): RecruitingAccountViewOutpu
   ],
   nextCursor,
 });
+it("reads the sequence list once the recruiter's workspace is known", async () => {
+  const read = vi.fn().mockResolvedValue(page("first", null));
+  const root = createRoot(document.createElement("div"));
+  const show = (spaceId?: string) => act(async () => root.render(
+    <MemoryRouter>
+      <AccountSequences accountKey={JSON.stringify(["owner", spaceId])} spaceId={spaceId}
+        refreshSignal={0} onOpenNavigation={() => {}} read={read} />
+    </MemoryRouter>,
+  ));
+  try {
+    await show();
+    expect(read).not.toHaveBeenCalled();
+    await show("space");
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(read.mock.calls[0]?.[2]).toBe("space");
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
 it("renders one campaign page and its full saved totals before any later page is requested", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const host = document.createElement("div");
@@ -87,6 +107,7 @@ it("renders one campaign page and its full saved totals before any later page is
       root.render(
         <MemoryRouter>
           <AccountSequences
+            spaceId="space"
             accountKey="account"
             refreshSignal={0}
             onOpenNavigation={() => {}}
@@ -138,6 +159,7 @@ it("renders one honest empty overview when there are no retained metrics", async
       root.render(
         <MemoryRouter>
           <AccountSequences
+            spaceId="space"
             accountKey="account"
             refreshSignal={0}
             onOpenNavigation={() => {}}
@@ -164,6 +186,7 @@ it("sends role/status/sort and contact search to the server and resets the campa
       root.render(
         <MemoryRouter>
           <AccountSequences
+            spaceId="space"
             accountKey="account"
             refreshSignal={0}
             onOpenNavigation={() => {}}
@@ -248,6 +271,7 @@ it.each(["current", "foreign-account", "stale-revision"])(
           <MemoryRouter>
             <RecruitingReadCacheContext.Provider value={cache}>
               <AccountSequences
+                spaceId="space"
                 accountKey={JSON.stringify(["owner", "space"])}
                 refreshSignal={0}
                 onOpenNavigation={() => {}}
@@ -327,6 +351,7 @@ it.each(["active-filter", "renamed-search"])(
           <MemoryRouter>
             <RecruitingReadCacheContext.Provider value={cache}>
               <AccountSequences
+                spaceId="space"
                 accountKey={JSON.stringify(["owner", "space"])}
                 refreshSignal={0}
                 onOpenNavigation={() => {}}

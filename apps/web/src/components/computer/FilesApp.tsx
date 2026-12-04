@@ -14,6 +14,7 @@ import {
 } from "../../lib/computer-workspace";
 import { isFileDrag, readFileAsBase64 } from "../../lib/pending-attachments";
 import { rpc } from "../../lib/rpc";
+import { subscribeRunChanges } from "../../lib/run-changes";
 import { useObjectUrl } from "../../lib/use-object-url";
 import { errorText } from "../../lib/user-error";
 
@@ -21,8 +22,6 @@ type Entry = ComputerFileEntry;
 type Preview =
   | { path: string; kind: "text"; content: string }
   | { path: string; kind: "image"; bytes: Uint8Array; mimeType: string };
-
-const FILES_REFRESH_MS = 3_000;
 
 const IMAGE_TYPES: Record<string, string> = {
   gif: "image/gif",
@@ -84,21 +83,23 @@ export function FilesApp({
     if (!visible || preview) return;
     let cancelled = false;
     const refresh = async () => {
-      if (document.visibilityState !== "visible") return;
       const generation = loadGeneration.current;
       const listed = await rpc.computer.files({ botId, path }).catch(() => null);
       if (cancelled || !listed || generation !== loadGeneration.current) return;
       const next = sortEntries(listed);
       setEntries((current) => (JSON.stringify(current) === JSON.stringify(next) ? current : next));
     };
-    const timer = window.setInterval(() => void refresh(), FILES_REFRESH_MS);
-    const unsubscribe = subscribeComputerCommands((eventBotId, command) => {
+    // Files change through a finished command or a run's own tools; both arrive as live updates.
+    const unsubscribeCommands = subscribeComputerCommands((eventBotId, command) => {
       if (eventBotId === botId && command.status === "done") void refresh();
+    });
+    const unsubscribeRuns = subscribeRunChanges((eventBotId) => {
+      if (eventBotId === botId) void refresh();
     });
     return () => {
       cancelled = true;
-      window.clearInterval(timer);
-      unsubscribe();
+      unsubscribeCommands();
+      unsubscribeRuns();
     };
   }, [botId, path, preview, visible]);
 

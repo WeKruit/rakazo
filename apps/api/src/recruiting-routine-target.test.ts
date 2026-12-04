@@ -14,7 +14,7 @@ function fixture(thread: unknown = { id: "group-thread" }) {
   const row = {
     id: "routine",
     botId: "main",
-    threadId: "group-thread",
+    threadId: "group-thread" as string | null,
     name: "Interview digest",
     prompt: "List interviews",
     crons: ["0 9 * * *"],
@@ -43,7 +43,7 @@ function fixture(thread: unknown = { id: "group-thread" }) {
     jobs: { enqueue: vi.fn() },
   } as unknown as RouterDeps;
   const client = createRouterClient(createRouter(deps), { context: { actor } });
-  return { prisma, client, row };
+  return { prisma, client, row, append: deps.events.append };
 }
 describe("recruiting routine targets", () => {
   it("keeps the existing native thread target in create and list inputs", () => {
@@ -80,6 +80,33 @@ describe("recruiting routine targets", () => {
       expect.objectContaining({ data: expect.objectContaining({ threadId: "group-thread" }) }),
     );
     expect(result.threadId).toBe("group-thread");
+    expect(f.append).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ threadId: result.threadId, type: "routine.created" }),
+    );
+  });
+  it("publishes a routine edit to its saved role thread for a shared bot", async () => {
+    const f = fixture();
+    Object.assign(f.prisma.routine, {
+      findFirst: vi.fn().mockResolvedValue(f.row),
+      update: vi.fn().mockResolvedValue({ ...f.row, name: "Updated digest" }),
+    });
+    const updated = await f.client.routines.update({ routineId: f.row.id, name: "Updated digest" });
+    expect(f.append).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ threadId: updated.threadId, type: "routine.updated" }),
+    );
+  });
+  it("keeps personal routine notifications in the bot conversation", async () => {
+    const f = fixture();
+    f.prisma.routine.create.mockResolvedValue({ ...f.row, threadId: null });
+    await f.client.routines.create({
+      botId: "main",
+      name: "Personal digest",
+      prompt: "Review my tasks",
+      crons: ["0 9 * * *"],
+    });
+    expect(f.append).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ threadId: "dm-thread", type: "routine.created" }),
+    );
   });
   it("rejects a foreign target before saving anything", async () => {
     const f = fixture(null);

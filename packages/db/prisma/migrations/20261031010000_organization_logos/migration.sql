@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 -- CreateTable
 CREATE TABLE "organization_logos" (
     "key" TEXT NOT NULL,

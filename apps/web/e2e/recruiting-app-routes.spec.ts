@@ -238,9 +238,7 @@ for (const width of [1440, 390]) {
       const inbox = page.getByTestId("account-recruiting-view");
       const conversation = inbox.getByTestId("email-conversation");
       if (width === 390)
-        await inbox
-          .getByRole("button", { name: "Candidate details unavailable", exact: true })
-          .click();
+        await inbox.getByRole("button", { name: "avery@example.test", exact: true }).click();
       await expect(
         conversation.getByText("Tuesday afternoon works", { exact: false }).first(),
       ).toBeVisible();
@@ -392,9 +390,7 @@ for (const width of [1440, 390]) {
     await openRoute(page, "inbox");
     const inbox = page.getByTestId("account-recruiting-view");
     if (width === 390)
-      await inbox
-        .getByRole("button", { name: "Candidate details unavailable", exact: true })
-        .click();
+      await inbox.getByRole("button", { name: "avery@example.test", exact: true }).click();
     await expect(
       inbox
         .getByTestId("email-conversation")
@@ -411,7 +407,7 @@ for (const width of [1440, 390]) {
     ).toBeVisible();
     await capture(page, testInfo, `app-sequence-observed-${width}`);
     await openRoute(page, "home");
-    const bookings = page.getByRole("list", { name: "Upcoming recorded bookings", exact: true });
+    const bookings = page.getByRole("list", { name: "Upcoming interviews", exact: true });
     await expect(bookings.getByRole("button")).toHaveCount(1);
     await expect(bookings).toContainText("Avery · Platform interview");
     await bookings.scrollIntoViewIfNeeded();
@@ -461,3 +457,387 @@ test("candidate detail takes the chat pane and keeps the unsent draft", async ({
   await expect(composer).toHaveValue(draft);
   expect(fixture.unknown).toEqual([]);
 });
+
+for (const inRole of [false, true]) {
+  test(`attaches and reopens a local PDF in the mobile ${inRole ? "role" : "Kruit"} chat drawer`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await mockRecruitingApp(page, { kruitHandoff: true, roleNeedsInput: inRole });
+    const { readFile } = await import("node:fs/promises");
+    const { fileURLToPath } = await import("node:url");
+    const file = fileURLToPath(new URL("../../../infra/acceptance/fixtures/cases/handoff-resume.pdf", import.meta.url));
+    const content = await readFile(file);
+    const groupId = inRole ? appGroupId : "recruiting-global-fixture";
+    const uploads: Record<string, unknown>[] = [];
+    const sends: Record<string, unknown>[] = [];
+    await page.route("**/rpc/artifacts/create", (route) => {
+      uploads.push(route.request().postDataJSON().json);
+      return route.fulfill({ json: { json: { id: "mobile-attachment" } } });
+    });
+    await page.route("**/rpc/threads/send", (route) => {
+      sends.push(route.request().postDataJSON().json);
+      return route.fulfill({ json: { json: { runId: "mobile-run" } } });
+    });
+    await page.goto("/app?view=inbox&role=all");
+    const openDrawer = async () => {
+      if (inRole) {
+        await page.getByRole("button", { name: "Needs your attention", exact: true }).click();
+      } else await page.getByRole("button", { name: "Kruit", exact: true }).last().click();
+    };
+    await openDrawer();
+    const drawer = page.locator("[data-stacked-conversation-panel]");
+    const draft = drawer.getByRole("textbox", { name: "Message", exact: true });
+    await draft.fill("Read the attached résumé");
+    const chooser = page.waitForEvent("filechooser");
+    await drawer.getByRole("button", { name: "Attach file" }).click();
+    await (await chooser).setFiles(file);
+    await expect(drawer.getByText("handoff-resume.pdf", { exact: true })).toBeVisible();
+    await expect(draft).toHaveValue("Read the attached résumé");
+    expect(uploads).toHaveLength(0);
+    await drawer.getByRole("button", { name: "Send", exact: true }).click();
+    await expect.poll(() => sends.length).toBe(1);
+    expect(uploads).toEqual([expect.objectContaining({
+      groupId, name: "handoff-resume.pdf", mimeType: "application/pdf", contentBase64: content.toString("base64"),
+    })]);
+    expect(sends[0]).toMatchObject({ groupId, text: "Read the attached résumé", artifactIds: ["mobile-attachment"] });
+    await expect(drawer.getByRole("button", { name: "Remove handoff-resume.pdf" })).toHaveCount(0);
+    await drawer.getByRole("button", { name: "Back", exact: true }).click();
+    await page.route("**/rpc/threads/get", (route) => {
+      if (route.request().postDataJSON().json.groupId !== groupId) return route.fallback();
+      return route.fulfill({ json: { json: {
+        groupId, threadId: "mobile-thread", cursor: 1, members: [], olderCursor: null, run: null,
+        messages: [{ id: "mobile-message", seq: 1, threadId: "mobile-thread", role: "user", createdAt: checkedAt,
+          blocks: [{ kind: "text", text: sends[0]!.text }, { kind: "file", artifactId: "mobile-attachment",
+            name: uploads[0]!.name, mimeType: uploads[0]!.mimeType, size: content.length }] }],
+      } } });
+    });
+    await page.route("**/rpc/artifacts/get", (route) => {
+      expect(route.request().postDataJSON().json).toMatchObject({ groupId, artifactId: "mobile-attachment" });
+      return route.fulfill({ json: { json: { contentBase64: uploads[0]!.contentBase64 } } });
+    });
+    await openDrawer();
+    await drawer.getByRole("button", { name: "Preview handoff-resume.pdf" }).click();
+    const viewer = page.getByRole("dialog").locator('iframe[title="handoff-resume.pdf"]');
+    await expect(viewer).toBeVisible();
+    const bytes = await viewer.evaluate(async (iframe: HTMLIFrameElement) =>
+      Array.from(new Uint8Array(await (await fetch(iframe.src)).arrayBuffer())));
+    expect(Buffer.from(bytes).equals(content)).toBe(true);
+    await expect(page).toHaveURL(/view=inbox/);
+  });
+}
+
+for (const entry of ["drawer", "sidebar", "new-role form", "leave"] as const) {
+  test(`opens only this phone's new role in its full conversation (${entry})`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const deliveredRole: { current?: { id: string; name: string } } = {};
+    await mockRecruitingApp(page, { kruitHandoff: true, roleNeedsInput: true, deliveredRole });
+    const home = "recruiting-global-fixture";
+    const threadId = "fixture-kruit-thread";
+    const title = "Synthetic Engineering Lead";
+    const newGroupId = "newly-created-role";
+    const card = (groupId: string, nonce: string) => ({
+      kind: "role_link", title, groupId, openingRequestMessageId: "opening-" + nonce, openedFromClientNonce: nonce,
+    });
+    const history = { id: "old-card", role: "bot", threadId, seq: 1, createdAt: checkedAt,
+      blocks: [card("old-delivery", "earlier-request")] };
+    await page.route("**/rpc/threads/get", route => {
+      if (route.request().postDataJSON().json.groupId !== home) return route.fallback();
+      return route.fulfill({ json: { json: { groupId: home, threadId, cursor: 1, members: [],
+        messages: [history], olderCursor: null, run: null, activeRuns: [] } } });
+    });
+    let release!: () => void;
+    const deliver = new Promise<void>(resolve => { release = resolve; });
+    let sent: { groupId: string; clientNonce: string } | undefined;
+    await page.route(entry === "new-role form" ? "**/rpc/threads/followUp" : "**/rpc/threads/send", route => {
+      sent = route.request().postDataJSON().json;
+      return route.fulfill({ json: { json: entry === "new-role form" ? { ok: true } : { seq: 2, runId: null } } });
+    });
+    await page.route("**/rpc/threads/subscribe", async route => {
+      const query = route.request().postDataJSON().json;
+      if (query.groupId !== home || query.cursor >= 5) return route.fallback();
+      await deliver;
+      const events = [
+        { messageId: "another-card", type: "thread.message.created", block: card("another-browser-role", "another-browser") },
+        { messageId: "new-card", type: "thread.message.created", block: { kind: "role_link", groupId: newGroupId, title } },
+        { messageId: "new-card", type: "thread.message.updated", block: card(newGroupId, sent!.clientNonce) },
+      ];
+      const data = events.map(({ messageId, type, block }, i) => {
+          const event = { id: `receipt-${i}`, spaceId: "fixture", threadId, seq: i + 3,
+            role: "bot", type, createdAt: checkedAt,
+            payload: { messageId, role: "bot", blocks: [block] } };
+          return `event: message\ndata: ${JSON.stringify({ json: event })}\n\n`;
+        }).join("");
+      await route.fulfill({ contentType: "text/event-stream", body: data + "event: done\ndata: {}\n\n" }).catch(() => {});
+    });
+    await page.goto(`/app/g/${appGroupId}?view=contacts`);
+    let chat: Locator;
+    if (entry === "sidebar" || entry === "new-role form") {
+      await page.getByRole("button", { name: "Open navigation", exact: true }).first().click();
+      const kruitLink = page.getByRole("link", { name: "Kruit", exact: true });
+      await expect(kruitLink).toHaveAttribute("href", `/app/g/${home}?view=conversation`);
+      if (entry === "new-role form") {
+        await page.getByRole("button", { name: "New role", exact: true }).first().click();
+        await page.getByRole("textbox", { name: "Job description" }).fill("Open a new synthetic role.");
+        await page.getByRole("button", { name: "Continue", exact: true }).click();
+      } else await kruitLink.click();
+      chat = page.locator("main");
+    } else {
+      await page.getByRole("button", { name: "Kruit", exact: true }).last().click();
+      chat = page.locator("[data-stacked-conversation-panel]");
+    }
+    await expect(chat.getByText(title, { exact: true }).first()).toBeVisible();
+    if (entry !== "new-role form") {
+      const input = entry === "sidebar"
+        ? chat.getByRole("combobox", { name: "Message Kruit", exact: true })
+        : chat.getByRole("textbox", { name: "Message", exact: true });
+      await input.fill("Open a new synthetic role.");
+      await chat.getByRole("button", { name: "Send", exact: true }).click();
+    }
+    await expect.poll(() => sent?.groupId).toBe(home);
+    if (entry === "leave") {
+      await chat.getByRole("button", { name: "Back", exact: true }).click();
+      await expect(chat).toHaveCount(0);
+    }
+    deliveredRole.current = { id: newGroupId, name: title };
+    release();
+    if (entry === "leave") {
+      await page.getByRole("button", { name: "Kruit", exact: true }).last().click();
+      const cardLink = page.locator(`[data-stacked-conversation-panel] a[href="/app/g/${newGroupId}?view=conversation"]`);
+      await expect(cardLink).toBeVisible();
+      await expect(page).toHaveURL(/view=contacts$/);
+      await cardLink.click();
+    }
+    await expect(page).toHaveURL(new RegExp(`/app/g/${newGroupId}\\?view=conversation$`));
+    await expect(page.locator("[data-stacked-conversation-panel]")).toHaveCount(0);
+    const fullConversation = page.getByRole("region", { name: "Role conversation" });
+    await expect(fullConversation.getByRole("combobox", { name: "Message " + title })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Collapse role chat" })).toHaveCount(0);
+  });
+}
+
+for (const surface of ["role", "drawer", "new-role form"] as const) {
+  test(`keeps the mobile conversation visible throughout a delayed PDF send (${surface})`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await mockRecruitingApp(page, { kruitHandoff: true, deliveredRole: {} });
+    const groupId = surface === "role" ? appGroupId : "recruiting-global-fixture";
+    const threadId = surface === "role" ? "fixture-thread" : "fixture-kruit-thread";
+    const gates = Array.from({ length: 6 }, () => {
+      let release!: () => void;
+      const wait = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return { release, wait };
+    });
+    let nonce = "";
+    const name = "handoff-resume.pdf";
+    const file = {
+      kind: "file",
+      name,
+      artifactId: "persisted-pdf",
+      size: 694,
+      mimeType: "application/pdf",
+    };
+    const original = {
+      id: "saved-user",
+      threadId,
+      seq: 1,
+      role: "user",
+      blocks: [file],
+      createdAt: checkedAt,
+    };
+    let cursor = 10;
+    const snap = () => ({
+      threadId,
+      groupId,
+      cursor,
+      members: [],
+      messages: cursor > 10 ? [original] : [],
+      queuedMessageIds: cursor === 11 ? ["saved-user"] : [],
+      olderCursor: null,
+      run: null,
+      activeRuns: [],
+    });
+    await page.route("**/rpc/threads/get", (route) =>
+      route.request().postDataJSON().json.groupId === groupId
+        ? route.fulfill({ json: { json: snap() } })
+        : route.fallback(),
+    );
+    await page.route("**/rpc/threads/head", (route) =>
+      route.request().postDataJSON().json.groupId === groupId
+        ? route.fulfill({ json: { json: { threadId, cursor } } })
+        : route.fallback(),
+    );
+    await page.route("**/rpc/artifacts/create", async (route) => {
+      await gates[0]!.wait;
+      await route.fulfill({ json: { json: { id: "persisted-pdf" } } });
+    });
+    await page.route(
+      surface === "new-role form" ? "**/rpc/threads/followUp" : "**/rpc/threads/send",
+      async (route) => {
+        nonce = route.request().postDataJSON().json.clientNonce;
+        await gates[1]!.wait;
+        await route.fulfill({
+          json: { json: surface === "new-role form" ? { ok: true } : { seq: 1, runId: null } },
+        });
+      },
+    );
+    await page.route("**/rpc/threads/subscribe", async (route) => {
+      const query = route.request().postDataJSON().json;
+      if (query.groupId !== groupId || query.cursor >= 14) return route.fallback();
+      const i = Math.max(0, query.cursor - 10);
+      await gates[i + 2]!.wait;
+      const events = [
+        {
+          type: "thread.message.created",
+          payload: {
+            role: "user",
+            messageId: "saved-user",
+            blocks: [file],
+            queued: true,
+            clientNonce: nonce,
+          },
+        },
+        {
+          type: "run.started",
+          runId: "pdf-run",
+          payload: { trigger: "user", sourceMessageId: "saved-user" },
+        },
+        {
+          type: "thread.message.created",
+          runId: "pdf-run",
+          payload: {
+            role: "bot",
+            messageId: "reply",
+            blocks: [{ kind: "text", text: "I read your PDF." }],
+          },
+        },
+        { type: "run.completed", runId: "pdf-run", payload: {} },
+      ];
+      cursor = Math.max(cursor, i + 11);
+      const event = {
+        id: "pdf-event-" + i,
+        spaceId: "fixture-space",
+        threadId,
+        seq: i + 11,
+        createdAt: checkedAt,
+        ...events[i],
+      };
+      await route
+        .fulfill({
+          contentType: "text/event-stream",
+          body: `event: message\ndata: ${JSON.stringify({ json: event })}\n\nevent: done\ndata: {}\n\n`,
+        })
+        .catch(() => {});
+    });
+    const { fileURLToPath } = await import("node:url");
+    const filePath = fileURLToPath(
+      new URL("../../../infra/acceptance/fixtures/cases/handoff-resume.pdf", import.meta.url),
+    );
+    await page.goto(`/app/g/${appGroupId}?view=conversation`);
+    let chat = page.locator("main");
+    if (surface === "drawer") {
+      await page.getByRole("button", { name: "Kruit", exact: true }).last().click();
+      chat = page.locator("[data-stacked-conversation-panel]");
+    }
+    if (surface === "new-role form") {
+      await page.getByRole("button", { name: "Open navigation", exact: true }).first().click();
+      await page.getByRole("button", { name: "New role", exact: true }).first().click();
+      await page.getByRole("textbox", { name: "Job description" }).fill("Open the attached role.");
+    }
+    const form = surface === "new-role form" ? page : chat;
+    const chooser = page.waitForEvent("filechooser");
+    await form
+      .getByRole("button", {
+        name: surface === "new-role form" ? "Attach file or screenshot" : "Attach file",
+        exact: true,
+      })
+      .last()
+      .click();
+    await (await chooser).setFiles(filePath);
+    await form
+      .getByRole("button", { name: surface === "new-role form" ? "Continue" : "Send", exact: true })
+      .last()
+      .click();
+    const status = chat.getByText(/^(Thinking…|Queued)$/).last();
+    await expect(status).toBeVisible();
+    if (surface !== "new-role form")
+      await expect(chat.locator('[data-message-id^="pending:"]').getByText(name)).toBeVisible();
+    gates[0]!.release();
+    await expect.poll(() => Boolean(nonce)).toBe(true);
+    await expect(status).toBeVisible();
+    // A committed input is already in threads.get even when realtime notification is delayed.
+    if (surface === "new-role form") cursor = 11;
+    gates[1]!.release();
+    await expect(status).toBeVisible();
+    gates[2]!.release();
+    await expect(chat.getByRole("button", { name: "Preview " + name, exact: true })).toBeVisible();
+    await expect(status).toBeVisible();
+    gates[3]!.release();
+    await expect(chat.getByText("Thinking…", { exact: true }).last()).toBeVisible();
+    gates[4]!.release();
+    await expect(chat.getByText("I read your PDF.", { exact: true })).toBeVisible();
+    gates[5]!.release();
+    await expect(status).toHaveCount(0);
+  });
+}
+
+for (const width of [390, 1440]) {
+  test(`account Contacts opens once in the verified workspace at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await mockRecruitingApp(page);
+    let releaseBootstrap!: () => void;
+    let releaseFacets!: () => void;
+    const bootstrap = new Promise<void>((resolve) => { releaseBootstrap = resolve; });
+    const facets = new Promise<void>((resolve) => { releaseFacets = resolve; });
+    const listSpaces: (string | undefined)[] = [];
+    const facetSpaces: (string | undefined)[] = [];
+    const inputs: { filters: { query?: string }; cursor?: string }[] = [];
+    await page.route("**/rpc/bootstrap", async (route) => {
+      await bootstrap;
+      await route.fallback();
+    });
+    await page.route("**/rpc/recruiting/contacts/facets", async (route) => {
+      facetSpaces.push(route.request().headers()["x-rakazo-space-id"]);
+      await facets;
+      await route.fulfill({ json: { json: { roles: [], statuses: [], tags: [] } } });
+    });
+    await page.route("**/rpc/recruiting/contacts/list", async (route) => {
+      listSpaces.push(route.request().headers()["x-rakazo-space-id"]);
+      inputs.push(route.request().postDataJSON().json);
+      const person = {
+        personKey: "test-person", noteKey: "test-person", name: "Fixture Contact", title: null,
+        company: null, location: null, school: null, savedProfile: null, profileImageUrl: null,
+        companyLogoUrl: null, companyWebsiteUrl: null, schoolLogoUrl: null, schoolWebsiteUrl: null,
+        linkedinUrl: null, email: null, status: "saved", roles: [], tags: [], addedAt: null,
+        lastContactedAt: null, lastRepliedAt: null,
+      };
+      await route.fulfill({ json: { json: { items: [person], total: 51, nextCursor: inputs.at(-1)?.cursor ? null : "50" } } });
+    });
+    try {
+      await page.goto("/app?view=contacts&role=all");
+      const contacts = page.getByRole("region", { name: "All contacts" });
+      await expect(contacts.getByRole("status", { name: "Loading…" })).toBeVisible();
+      expect(listSpaces).toEqual([]);
+      expect(facetSpaces).toEqual([]);
+      releaseBootstrap();
+      await expect(contacts.getByText("Fixture Contact", { exact: true })).toBeVisible();
+      await expect.poll(() => facetSpaces).toEqual(["fixture-space"]);
+      expect(listSpaces).toEqual(["fixture-space"]);
+      releaseFacets();
+      await expect(contacts.getByRole("status", { name: "Loading…" })).toHaveCount(0);
+      expect(listSpaces).toHaveLength(1);
+      await contacts.getByRole("button", { name: "Next page" }).click();
+      await expect.poll(() => inputs.at(-1)?.cursor).toBe("50");
+      await contacts.getByRole("textbox", { name: "Search contacts" }).fill("Fixture");
+      await expect.poll(() => inputs.at(-1)?.filters.query).toBe("Fixture");
+      expect(inputs.map(({ filters, cursor }) => [filters.query, cursor])).toEqual([
+        [undefined, undefined], [undefined, "50"], ["Fixture", undefined],
+      ]);
+      expect(facetSpaces).toHaveLength(1);
+    } finally {
+      releaseBootstrap();
+      releaseFacets();
+    }
+  });
+}

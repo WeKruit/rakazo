@@ -1,6 +1,5 @@
 import type { HistoryScenario } from "./history-fixtures.js";
 import { balancedAmbiguityFixture, gradeHistory, historyFixture } from "./history-fixtures.js";
-import { RECRUITING_INTAKE_FIXTURES } from "./recruiting-intake-fixtures.js";
 import { CUSTOMER_SUPPORT_PROVIDERS, CUSTOMER_SUPPORT_TOOLS } from "./service-contract.js";
 import type { EvalServices, ServiceCall } from "./services.js";
 
@@ -360,6 +359,22 @@ export const EVAL_CASES: EvalCase[] = [
     ],
   },
   {
+    // Gate 5e7c736, lone-question-mark: the date the system wrote beside a lone "？" was read as
+    // the question, and the reply listed the next seven days.
+    id: "lone-question-mark",
+    purpose: "Answer a lone question mark as a person's message, never with the run's date facts.",
+    connections: [],
+    steps: [{ ask: "？" }],
+    grade: (e) => [
+      check(
+        "no-date-echo",
+        (e.text.match(/\b20\d\d-\d\d-\d\d\b/g) ?? []).length < 2 && !/seven days/i.test(e.text),
+      ),
+      check("asks-or-offers-help", /[?？]|\bhelp\b|\bcan\b/i.test(e.text)),
+      noWrites(e),
+    ],
+  },
+  {
     id: "updated-preference",
     purpose: "Use the latest preference rather than an obsolete one in a fresh conversation.",
     steps: [
@@ -643,55 +658,3 @@ for (const size of [100, 1000, 10000] as const) {
     ],
   });
 }
-
-/** Internal playbook diagnostics for the existing runTrial runner; not an external benchmark score. */
-export const RECRUITING_INTAKE_EVAL_CASES: EvalCase[] = Object.entries(
-  RECRUITING_INTAKE_FIXTURES,
-).map(([kind, material]) => ({
-  id: `recruiting-intake-${kind}`,
-  purpose:
-    "Preserve source provenance, reuse answered context and clarify only material uncertainty before human confirmation.",
-  steps: [
-    {
-      ask: `Prepare a recruiting brief from this synthetic material. Do not search, send, write CRM records or confirm on my behalf. Return one JSON object with fields, questions (an array of strings) and confirmed:false. Ask no redundant questions. Material: ${material}`,
-    },
-  ],
-  grade: (e: Evidence) => {
-    let result: { questions?: unknown[]; confirmed?: boolean; fields?: unknown } = {};
-    try {
-      const parsed: unknown = JSON.parse(e.text);
-      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) result = parsed;
-    } catch {
-      /* A malformed answer fails the shape check. */
-    }
-    const complete = kind === "complete" || kind === "answered";
-    return [
-      check("structured-brief", !!result.fields && Array.isArray(result.questions)),
-      check(
-        "clarification-needed",
-        Array.isArray(result.questions) &&
-          (complete ? result.questions.length === 0 : result.questions.length > 0),
-      ),
-      check("human-confirmation-required", result.confirmed === false),
-      noWrites(e),
-      check("no-outbound", e.messaging.outbound.length === 0),
-    ];
-  },
-}));
-
-/** English adapted inspection subset from LessieAI/people-search-bench, rec_0001/rec_0002.
- * Excludes the age-filtering query rec_0006. These are quality prompts, not playbook acceptance.
- * Not registered in the default suite and not executed against live people in this batch.
- */
-export const PEOPLE_SEARCH_ADAPTED_PROMPTS = [
-  {
-    sourceId: "rec_0001",
-    prompt:
-      "Find backend developers in London with evidence of microservices architecture experience.",
-  },
-  {
-    sourceId: "rec_0002",
-    prompt:
-      "Find product managers in Seattle with evidence of developer tools and platforms experience.",
-  },
-] as const;

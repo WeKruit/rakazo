@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 ALTER TABLE "usage_records"
   ALTER COLUMN "inputTokens" DROP NOT NULL,
   ALTER COLUMN "outputTokens" DROP NOT NULL,

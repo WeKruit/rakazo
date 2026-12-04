@@ -5,9 +5,6 @@ import type {
   AgentRuntimeCapabilities,
   AgentRuntimeEvent,
   ArtifactPut,
-  AutoReviewCapabilities,
-  AutoReviewRequest,
-  AutoReviewResult,
   BackgroundJob,
   BackgroundJobHandlers,
   BillingCheckoutRequest,
@@ -63,13 +60,6 @@ import type {
   SecretContext,
   SecretPutOptions,
   SecretRecord,
-  SemanticMemoryCapabilities,
-  SemanticMemoryForgetRequest,
-  SemanticMemoryPurgeHistoryRequest,
-  SemanticMemoryRecallRequest,
-  SemanticMemoryResponse,
-  SemanticMemoryResult,
-  SemanticMemorySaveRequest,
   SnapshotRef,
   SpeechClip,
   TerminalRequest,
@@ -196,7 +186,7 @@ export interface SandboxProvider {
 export interface ConnectorProvider {
   describe(): AdapterDescriptor<ConnectorCapabilities>;
   discoverTools(context: AdapterContext): Promise<ConnectorTool[]>;
-  /** Resolve a lazy catalog call to its authoritative authorized tool before approval. */
+  /** The authorized tool a call's route names, with the call's arguments parsed by its schema. */
   resolveCall?(
     call: ConnectorCall,
     context: AdapterContext,
@@ -240,28 +230,6 @@ export interface MemoryStore {
     files: AsyncIterable<MemoryImportFile>,
     context: AdapterContext,
   ): Promise<MemoryRevision>;
-}
-
-/** Optional semantic memory. Durable Markdown memory remains owned by MemoryStore. */
-export interface SemanticMemoryProvider {
-  describe(): AdapterDescriptor<SemanticMemoryCapabilities>;
-  recall(
-    request: SemanticMemoryRecallRequest,
-    context: AdapterContext,
-  ): Promise<SemanticMemoryResponse<SemanticMemoryResult[]>>;
-  save(
-    request: SemanticMemorySaveRequest,
-    context: AdapterContext,
-  ): Promise<SemanticMemoryResponse>;
-  purgeHistory(
-    request: SemanticMemoryPurgeHistoryRequest,
-    context: AdapterContext,
-  ): Promise<SemanticMemoryResponse>;
-  /** Optional durable forget. Providers without a forget verb omit this. */
-  forget?(
-    request: SemanticMemoryForgetRequest,
-    context: AdapterContext,
-  ): Promise<SemanticMemoryResponse<{ id: string; expired: boolean; reason: string | null }>>;
 }
 
 export interface AgentRuntime {
@@ -509,14 +477,4 @@ export interface CloudAgentProvider {
     context: AdapterContext,
   ): Promise<CloudAgentHandle>;
   cancel(id: string, context: AdapterContext, runId?: string): Promise<CloudAgentSnapshot>;
-}
-
-/**
- * Provider-neutral "is this tool call safe to auto-allow?" check. First used by
- * Auto Review; swap vendors without changing approval UX (pass → run, ask → card).
- * Core runs with none configured and falls back to the LLM adapter.
- */
-export interface AutoReviewProvider {
-  describe(): AdapterDescriptor<AutoReviewCapabilities>;
-  review(request: AutoReviewRequest, context: AdapterContext): Promise<AutoReviewResult>;
 }

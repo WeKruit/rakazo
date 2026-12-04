@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { ArtifactStore } from "@rakazo/adapter-kit";
 import { readActorArtifact } from "@rakazo/adapters";
 import type {
@@ -47,7 +47,7 @@ export async function createOwnedArtifact(
   },
 ) {
   const replayed = await findReplayedArtifact(deps.prisma, actor, input);
-  if (replayed) return createdArtifact(replayed);
+  if (replayed) return replayOwnedUpload(deps, actor, replayed, input.contentBase64);
   const mimeType =
     inferAttachmentMimeType(input.name, input.mimeType) === "application/zip"
       ? "application/zip"
@@ -57,7 +57,8 @@ export async function createOwnedArtifact(
   const context = adapterContext(actor, input.botId, `artifact-create:${input.botId}`);
   const stored = await deps.artifacts.put({ name: input.name, mimeType, bytes }, context);
   const hash = createHash("sha256").update(bytes).digest("hex");
-  const { row, replay } = await withResolvedArtifactVersion(
+  const artifactId = randomUUID();
+  const row = await withResolvedArtifactVersion(
     deps.prisma,
     {
       spaceId: actor.spaceId,
@@ -69,9 +70,10 @@ export async function createOwnedArtifact(
     async (tx, { rootArtifactId, version }) => {
       // A retry of the same upload has the same name and target, so it waits on the same lock.
       const raced = await findReplayedArtifact(tx, actor, input);
-      if (raced) return { row: raced, replay: true };
-      const created = await tx.artifact.create({
+      if (raced) return raced;
+      return tx.artifact.create({
         data: {
+          id: artifactId,
           spaceId: actor.spaceId,
           userId: actor.userId,
           botId: input.botId,
@@ -87,14 +89,117 @@ export async function createOwnedArtifact(
           clientNonce: input.clientNonce,
         },
       });
-      return { row: created, replay: false };
     },
   ).catch(async (error) => {
-    await deps.artifacts.remove(stored.id, context).catch(() => undefined);
+    // COMMIT may have reached PostgreSQL even if its acknowledgement never reached us.
+    const committed = await deps.prisma.artifact.findFirst({
+      where: {
+        id: artifactId,
+        spaceId: actor.spaceId,
+        userId: actor.userId,
+        botId: input.botId,
+        groupId: input.groupId ?? null,
+        storageKey: stored.id,
+      },
+    });
+    if (committed) {
+      await readVerifiedUpload(deps.artifacts, actor, committed);
+      return committed;
+    }
+    const winner = await findReplayedArtifact(deps.prisma, actor, input).catch(
+      async (lookupError) => {
+        if (lookupError instanceof IsolationError)
+          await deps.artifacts.remove(stored.id, context).catch(() => undefined);
+        throw lookupError;
+      },
+    );
+    if (winner) return winner;
+    if (
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      ["P2002", "P2003"].includes(error.code)
+    )
+      await deps.artifacts.remove(stored.id, context).catch(() => undefined);
     throw error;
   });
-  if (replay) await deps.artifacts.remove(stored.id, context).catch(() => undefined);
+  if (row.id !== artifactId) {
+    if (row.storageKey !== stored.id)
+      await deps.artifacts.remove(stored.id, context).catch(() => undefined);
+    return replayOwnedUpload(deps, actor, row, input.contentBase64);
+  }
   return createdArtifact(row);
+}
+
+type UploadRow = Prisma.ArtifactGetPayload<Record<string, never>>;
+
+async function readVerifiedUpload(artifacts: ArtifactStore, actor: Actor, row: UploadRow) {
+  const bytes = await artifacts.get(
+    row.storageKey,
+    adapterContext(actor, row.botId ?? row.id, `artifact-get:${row.id}`),
+  );
+  if (
+    bytes.byteLength !== row.size ||
+    createHash("sha256").update(bytes).digest("hex") !== row.hash
+  )
+    throw Error("The stored upload does not match its recorded content.");
+}
+
+async function replayOwnedUpload(
+  deps: { prisma: PrismaClient; artifacts: ArtifactStore },
+  actor: Actor,
+  row: UploadRow,
+  contentBase64: string,
+) {
+  try {
+    await readVerifiedUpload(deps.artifacts, actor, row);
+    return createdArtifact(row);
+  } catch (error) {
+    if (!isAlreadyRemoved(error)) throw error;
+  }
+  // Older uploads can have a committed nonce and a missing object. Only the original bytes can repair it.
+  const bytes = decodeAttachmentBase64(contentBase64);
+  if (
+    bytes.byteLength !== row.size ||
+    createHash("sha256").update(bytes).digest("hex") !== row.hash
+  )
+    throw new AttachmentValidationError("This upload is missing. Retry with its original file.");
+  const context = adapterContext(actor, row.botId ?? row.id, `artifact-repair:${row.id}`);
+  const stored = await deps.artifacts.put(
+    { name: row.name, mimeType: row.mimeType, bytes },
+    context,
+  );
+  const repaired = { ...row, storageKey: stored.id };
+  const identity = {
+    id: row.id,
+    spaceId: actor.spaceId,
+    userId: actor.userId,
+    groupId: row.groupId,
+    botId: row.botId,
+  };
+  try {
+    await readVerifiedUpload(deps.artifacts, actor, repaired);
+  } catch (error) {
+    await deps.artifacts.remove(stored.id, context).catch(() => undefined);
+    throw error;
+  }
+  const switched = await deps.prisma.artifact
+    .updateMany({
+      where: { ...identity, storageKey: row.storageKey, hash: row.hash },
+      data: { storageKey: stored.id },
+    })
+    .catch(async (error) => {
+      const committed = await deps.prisma.artifact.findFirst({
+        where: { ...identity, storageKey: stored.id },
+      });
+      if (!committed) throw error;
+      return { count: 1 };
+    });
+  if (switched.count) return createdArtifact(repaired);
+  // Another repair or a deletion won. Never reinsert the artifact after the user's deletion.
+  await deps.artifacts.remove(stored.id, context).catch(() => undefined);
+  const winner = await deps.prisma.artifact.findFirst({ where: identity });
+  if (!winner) throw new IsolationError();
+  await readVerifiedUpload(deps.artifacts, actor, winner);
+  return createdArtifact(winner);
 }
 
 /** The artifact an earlier upload with this nonce created; a nonce reused for another chat is refused. */
@@ -154,13 +259,10 @@ function internalRecruitingFamily() {
         EXISTS (
           SELECT 1 FROM "events" event
           WHERE event."runId" = internal."runId"
-            AND event.type IN ('recruiting.context.adopted', 'recruiting.material.read', 'recruiting.read', 'recruiting.candidates.saved')
+            AND event.type IN ('recruiting.material.read', 'recruiting.read', 'recruiting.candidates.saved')
             AND event."spaceId" = internal."spaceId" AND event."botId" = internal."botId"
             AND (
-              (event.type = 'recruiting.context.adopted'
-                AND event.payload->'contextArtifact'->>'artifactId' = internal.id
-                AND event.payload->'contextArtifact'->>'sha256' = internal.hash)
-              OR (event.type = 'recruiting.material.read' AND event.payload->>'reader' = 'web_fetch'
+              (event.type = 'recruiting.material.read' AND event.payload->>'reader' = 'web_fetch'
                 AND event.payload->'artifact'->>'artifactId' = internal.id
                 AND event.payload->'artifact'->>'sha256' = internal.hash)
               OR (event.type IN ('recruiting.read', 'recruiting.candidates.saved')
@@ -168,12 +270,6 @@ function internalRecruitingFamily() {
                 AND event.payload->'outputArtifact'->>'artifactId' = internal.id
                 AND event.payload->'outputArtifact'->>'sha256' = internal.hash)
             )
-        ) OR EXISTS (
-          SELECT 1 FROM "recruiting_research_actions" action
-          WHERE (action."contextArtifactId" = internal.id AND action."contextArtifactHash" = internal.hash)
-            OR (action."requestArtifactId" = internal.id AND action."requestArtifactHash" = internal.hash)
-            OR (action."receiptArtifactId" = internal.id AND action."receiptArtifactHash" = internal.hash)
-            OR action."outputArtifacts" @> jsonb_build_array(jsonb_build_object('artifactId', internal.id, 'sha256', internal.hash))
         ) OR EXISTS (
           SELECT 1 FROM "recruiting_candidate_pages" page
           WHERE page."artifactId" = internal.id AND page."artifactHash" = internal.hash
@@ -256,13 +352,33 @@ export async function getSpaceArtifact(
   const row = await deps.prisma.artifact.findFirst({
     where: {
       id: input.artifactId,
-      groupId: input.groupId,
       spaceId: actor.spaceId,
       userId: actor.userId,
     },
   });
   if (!row) throw new IsolationError();
   await assertArtifactVisible(deps.prisma, actor, input);
+  if (row.groupId !== input.groupId) {
+    // A role receives the recruiter's original file by reference when Kruit hands off the request.
+    const supplied = await deps.prisma.message.findFirst({
+      where: {
+        role: "user",
+        botId: null,
+        externalTranscriptFor: null,
+        thread: {
+          groupId: input.groupId,
+          spaceId: actor.spaceId,
+          userId: actor.userId,
+          activeRecruitingRoleId: { not: null },
+        },
+        OR: ["file", "image"].map((kind) => ({
+          blocks: { array_contains: [{ kind, artifactId: input.artifactId }] },
+        })),
+      },
+      select: { id: true },
+    });
+    if (!supplied) throw new IsolationError();
+  }
   return readArtifact(deps.artifacts, actor, row, input.contextBotId);
 }
 
@@ -514,7 +630,7 @@ export async function deleteArtifactFamily(
 ) {
   const anchor = await deps.prisma.artifact.findFirst({
     where: { id: input.familyId, spaceId: actor.spaceId, userId: actor.userId },
-    select: { id: true, rootArtifactId: true, botId: true },
+    select: { id: true, rootArtifactId: true },
   });
   if (!anchor) throw new IsolationError();
   await assertArtifactVisible(deps.prisma, actor, { artifactId: input.familyId });
@@ -527,58 +643,30 @@ export async function deleteArtifactFamily(
         userId: actor.userId,
         OR: [{ id: rootId }, { rootArtifactId: rootId }],
       },
-      select: { id: true, storageKey: true, botId: true },
-    });
-    if (members.length === 0) return { ok: true as const };
-    const child = members.find((row) => row.id !== rootId);
-    if (child) {
-      await removeArtifactBlob(deps.artifacts, actor, child);
-      await deleteArtifactRowIfPresent(deps.prisma, child.id);
-      continue;
-    }
-    const root = members.find((row) => row.id === rootId);
-    if (!root) throw new IsolationError();
-    const outcome = await deleteArtifactRootIfChildless(deps, actor, root);
-    if (outcome === "has-child") continue;
-    return { ok: true as const };
-  }
-}
-
-async function deleteArtifactRootIfChildless(
-  deps: { prisma: PrismaClient; artifacts: ArtifactStore },
-  actor: Actor,
-  root: ArtifactMember,
-): Promise<"deleted" | "gone" | "has-child"> {
-  let outcome: "deleted" | "gone" | "has-child" = "gone";
-  await deps.prisma.$transaction(async (tx) => {
-    const locked = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
-      SELECT id FROM "artifacts" WHERE id = ${root.id} FOR UPDATE
-    `);
-    if (locked.length === 0) {
-      outcome = "gone";
-      return;
-    }
-    const child = await tx.artifact.findFirst({
-      where: { rootArtifactId: root.id },
       select: { id: true },
     });
-    if (child) {
-      outcome = "has-child";
-      return;
-    }
-    await removeArtifactBlob(deps.artifacts, actor, root);
-    try {
-      await tx.artifact.delete({ where: { id: root.id } });
-    } catch (error) {
-      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025") {
-        outcome = "gone";
-        return;
-      }
-      throw error;
-    }
-    outcome = "deleted";
-  });
-  return outcome;
+    if (members.length === 0) return { ok: true as const };
+    const member = members.find((row) => row.id !== rootId) ?? members[0]!;
+    const root = member.id === rootId;
+    const deleted = await deps.prisma.$transaction(async (tx) => {
+      // A retry can repair a missing upload between the family scan and the delete.
+      const [locked] = await tx.$queryRaw<ArtifactMember[]>(Prisma.sql`
+        SELECT id, "storageKey", "botId" FROM artifacts
+        WHERE id = ${member.id} AND "spaceId" = ${actor.spaceId} AND "userId" = ${actor.userId}
+        FOR UPDATE
+      `);
+      if (!locked) return false;
+      if (
+        root &&
+        (await tx.artifact.findFirst({ where: { rootArtifactId: rootId }, select: { id: true } }))
+      )
+        return false;
+      await removeArtifactBlob(deps.artifacts, actor, locked);
+      await tx.artifact.delete({ where: { id: locked.id } });
+      return true;
+    });
+    if (root && deleted) return { ok: true as const };
+  }
 }
 
 async function removeArtifactBlob(
@@ -608,18 +696,6 @@ function isAlreadyRemoved(error: unknown): boolean {
     name === "NotFound" ||
     name === "NoSuchKey"
   );
-}
-
-async function deleteArtifactRowIfPresent(
-  prisma: Pick<PrismaClient, "artifact">,
-  id: string,
-): Promise<void> {
-  try {
-    await prisma.artifact.delete({ where: { id } });
-  } catch (error) {
-    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025") return;
-    throw error;
-  }
 }
 
 type SendAttachmentRow = {
@@ -722,7 +798,7 @@ export function buildUserMessageBlocks(
 
 export function buildSendPrompt(
   text: string | undefined,
-  artifacts: Array<{ name: string; mimeType: string; size: number }>,
+  artifacts: Array<{ id: string; name: string; mimeType: string; size: number }>,
   connectorNames: string[] = [],
   correspondenceReference?: RecruitingCorrespondenceReference,
   recruitingContext?: RecruitingChatContext,

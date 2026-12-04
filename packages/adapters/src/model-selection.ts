@@ -371,29 +371,6 @@ export type ModelChoice = {
   thinkingLevel: string | null;
 };
 
-/**
- * The model a queued run will use. `modelPinned` is the choice captured when the
- * run was created. Model columns written later only record the attempt, so a
- * routine that follows its bot still follows the bot after a resume.
- */
-export function runModelChoice(
-  run: ModelChoice & { modelPinned?: boolean },
-  bot: ModelChoice,
-): ModelChoice {
-  if (run.modelPinned && run.modelProvider && usableModelId(run.modelId)) {
-    return {
-      modelProvider: run.modelProvider,
-      modelId: run.modelId,
-      thinkingLevel: run.thinkingLevel,
-    };
-  }
-  return {
-    modelProvider: bot.modelProvider,
-    modelId: bot.modelId,
-    thinkingLevel: bot.thinkingLevel,
-  };
-}
-
 /** The model columns a routine's run starts with; empty when it follows the bot. */
 export function routineRunModelPin(routine: ModelChoice): {
   modelProvider?: string;
@@ -426,27 +403,6 @@ export function inboundRoutineModelPin(routines: readonly ModelChoice[]) {
       (pin.thinkingLevel ?? null) === (first.thinkingLevel ?? null),
   );
   return agreed ? first : {};
-}
-
-/** Why a pinned model cannot run on the credential that was found for it. */
-export function pinnedModelCredentialError(
-  choice: ModelChoice,
-  credential: { defaultModel: string | null } | null,
-  deployment?: { provider: string } | null,
-): string | undefined {
-  if (!choice.modelProvider || !usableModelId(choice.modelId)) return undefined;
-  if (!credential && isDeploymentModelChoice(choice.modelProvider, choice.modelId!, deployment))
-    return undefined;
-  if (!credential) return "Connect that model provider first";
-  const modelId = usableModelId(choice.modelId);
-  if (
-    modelId &&
-    !isCatalogModelChoice(choice.modelProvider, modelId) &&
-    credential.defaultModel !== modelId
-  ) {
-    return "Unknown model for that provider";
-  }
-  return undefined;
 }
 
 /** Select configuration without loading secrets or applying a runtime-specific fallback. */

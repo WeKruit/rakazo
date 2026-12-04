@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 -- Some imported CRM sources stored a mail workspace id (a UUID) as the person's company.
 -- It names no employer: drop it from saved sources and use the first source with a real
 -- company instead, or none. New reads skip such ids the same way.

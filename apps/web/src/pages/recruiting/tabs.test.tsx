@@ -4,6 +4,7 @@ import { ORPCError } from "@orpc/client";
 import type { ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const listCandidates = vi.hoisted(() => vi.fn());
@@ -117,7 +118,7 @@ async function mount(node: ReactNode) {
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
-  await act(async () => root.render(node));
+  await act(async () => root.render(<MemoryRouter>{node}</MemoryRouter>));
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
@@ -127,7 +128,7 @@ async function mount(node: ReactNode) {
   };
   return Object.assign(container, {
     rerender: async (next: ReactNode) => {
-      await act(async () => root.render(next));
+      await act(async () => root.render(<MemoryRouter>{next}</MemoryRouter>));
       await settle();
     },
   });
@@ -1315,7 +1316,6 @@ function sourcedRead(overrides: Record<string, unknown> = {}) {
     total: null,
     hasMore: false,
     loadMore: vi.fn(),
-    sortByScore: true,
     includeCrm: true,
     ready: true,
     shortlistFailedKey: null,
@@ -1326,6 +1326,15 @@ function sourcedRead(overrides: Record<string, unknown> = {}) {
 }
 const sourcedAda = {
   candidateKey: "sourced-ada",
+  ranking: {
+    source: "exa",
+    state: "current",
+    roleRevisionId: "sourced-revision",
+    sourceEffectId: "exa-result",
+    grade: "Strong",
+    score: 92,
+    group: "strong_match",
+  },
   name: "Ada",
   title: "Staff Engineer",
   company: "Acme",

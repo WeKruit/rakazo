@@ -74,14 +74,12 @@ describe("local settings authority", () => {
     for (const procedure of [
       "models/connect",
       "models/setDefault",
-      "models/backups",
-      "models/setBackups",
       "integrationSetup/get",
       "integrationSetup/save",
     ]) {
       expect((await f.request(procedure)).status).toBe(200);
     }
-    expect(f.queryRaw).toHaveBeenCalledTimes(6);
+    expect(f.queryRaw).toHaveBeenCalledTimes(4);
     for (const [query] of f.queryRaw.mock.calls) {
       expect(query.values).toEqual(["default", "owner"]);
       expect(query.sql).not.toContain('AND sm."spaceId" = ?');

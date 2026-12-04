@@ -3,16 +3,28 @@ import { isDeepStrictEqual } from "node:util";
 import type { AdapterContext, ConnectorProvider } from "@rakazo/adapter-kit";
 import type { Actor, RecruitingSequenceInput, RecruitingSequenceOutput } from "@rakazo/contracts";
 import { RecruitingSequenceInputSchema, RecruitingSequenceOutputSchema } from "@rakazo/contracts";
-import type { PrismaClient } from "@rakazo/db";
+import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
+  createRoleCampaign,
   getRecruitingWorkspace,
   IsolationError,
   rememberRecruitingSequenceObservation,
+  roleCampaignKey,
+  roleSequenceKey,
 } from "@rakazo/db";
+import { confirmedRecipients } from "./campaign-send-record.js";
+import { describeCampaignActivation, queuedEmailPreview } from "./instantly-native-writes.js";
 import type { RecruitingThreadTarget } from "./recruiting-reads.js";
 import { getRecruitingRoleCampaign } from "./recruiting-reads.js";
 
-/** Web drafts share native REST authorization. This closed operation set cannot activate or send. */
+/** The mail service's status for a lead whose email bounced. */
+const BOUNCED = -1;
+
+/**
+ * Web drafts share native REST authorization. This closed operation set cannot activate or send,
+ * except send_now: people already confirmed on a send card and waiting in the campaign go now,
+ * confirmed by the recruiter's press on the page's dialog that listed them.
+ */
 export async function executeRecruitingSequence(
   deps: {
     prisma: PrismaClient;
@@ -66,7 +78,10 @@ export async function executeRecruitingSequence(
       throw new IsolationError();
   };
   const run =
-    input.operation === "create" || input.operation === "clone" || input.operation === "save"
+    input.operation === "create" ||
+    input.operation === "clone" ||
+    input.operation === "save" ||
+    input.operation === "send_now"
       ? await deps.prisma.run.findFirst({
           where: {
             threadId: target.threadId,
@@ -122,11 +137,13 @@ export async function executeRecruitingSequence(
   };
   const call = async (
     tool:
+      | "get_campaign"
       | "get_role_draft"
       | "create_role_draft"
       | "update_role_draft"
       | "clone_role_draft"
       | "pause_campaign"
+      | "activate_campaign"
       | "list_leads"
       | "update_lead_interest",
     args: Record<string, unknown>,
@@ -206,13 +223,14 @@ export async function executeRecruitingSequence(
     });
   }
   if (input.operation === "read" && input.campaignId) {
-    const key = `instantly-role-campaign:${input.serverId}:${input.roleId}`;
-    const primary = await deps.prisma.externalEffect.findUnique({ where: { idempotencyKey: key } });
+    const primary = await deps.prisma.recruitingRoleCampaign.findUnique({
+      where: { key: roleCampaignKey(input.serverId, input.roleId) },
+    });
     const secondary =
-      (primary?.result as { campaignId?: string } | null)?.campaignId === input.campaignId
+      primary?.campaignId === input.campaignId
         ? primary
-        : await deps.prisma.externalEffect.findUnique({
-            where: { idempotencyKey: `${key}:campaign:${input.campaignId}` },
+        : await deps.prisma.recruitingRoleCampaign.findUnique({
+            where: { key: roleSequenceKey(input.serverId, input.roleId, input.campaignId) },
           });
     if (!secondary) {
       const source = await getRecruitingRoleCampaign(deps, actor, target, {
@@ -255,20 +273,117 @@ export async function executeRecruitingSequence(
     if (current.campaign?.id !== input.campaignId) throw new IsolationError();
     await call("pause_campaign", { campaign_id: input.campaignId });
   }
+  if (input.operation === "preview_send_now" || input.operation === "send_now") {
+    const source = await getRecruitingRoleCampaign(deps, actor, target, {
+      serverId: input.serverId,
+      campaignId: input.campaignId,
+    });
+    await guard();
+    if (
+      source.status !== "ready" ||
+      source.serverId !== input.serverId ||
+      source.campaign?.id !== input.campaignId
+    )
+      throw new IsolationError();
+    const lower = (email: string) => email.trim().toLowerCase();
+    const queued = source.leads
+      .filter((lead) => !lead.contactedAt && lead.status !== BOUNCED)
+      .map((lead) => lower(lead.email));
+    if (
+      source.nextLeadCursor ||
+      source.leadsComplete === false ||
+      source.leads.some((lead) => lead.contactedAt === undefined)
+    )
+      throw new Error("The whole queue could not be read.");
+    const confirmed = await confirmedRecipients(deps.prisma, actor, input.campaignId);
+    const unconfirmed = queued.filter((email) => !confirmed.has(email));
+    if (unconfirmed.length)
+      throw new Error(
+        `Nothing was sent: no send card confirmed ${unconfirmed.join(", ")} for this campaign.`,
+      );
+    if (input.operation === "preview_send_now") {
+      const display = await describeCampaignActivation(
+        async (tool, args) =>
+          (await call(
+            tool === "native_instantly_get_campaign" ? "get_campaign" : "list_leads",
+            args,
+          )) as Record<string, unknown> | undefined,
+        input.campaignId,
+        null,
+        null,
+        undefined,
+        true,
+      );
+      const preview = queuedEmailPreview(input.campaignId, display);
+      const emails = new Set(preview.emails.map((row) => lower(row.email)));
+      if (emails.size !== queued.length || queued.some((email) => !emails.has(email)))
+        throw new Error("The queue changed while reading the emails.");
+      return RecruitingSequenceOutputSchema.parse({
+        roleId: input.roleId,
+        roleTitle: workspace.role.title,
+        campaign: null,
+        mailboxes: [],
+        sendNowPreview: preview,
+      });
+    }
+    if (!run) throw new IsolationError();
+    const shown = new Set(input.recipients.map(lower));
+    if (queued.length !== shown.size || queued.some((email) => !shown.has(email)))
+      throw new Error("Nothing was sent: the people waiting are not the ones the page showed.");
+    context.sendNowRevision = input.expectedRevision;
+    // One press, one send-now: the same press arriving again changes nothing.
+    const idempotencyKey = `instantly-send-now:${actor.spaceId}:${input.campaignId}:${input.clientNonce}`;
+    const pressed = await deps.prisma.externalEffect.findUnique({ where: { idempotencyKey } });
+    if (pressed && pressed.spaceId !== actor.spaceId) throw new IsolationError();
+    if (pressed && pressed.status !== "completed")
+      throw new Error("This press did not complete. Review the queue again.");
+    if (!pressed) {
+      await deps.prisma.externalEffect.create({
+        data: {
+          spaceId: actor.spaceId,
+          runId: run.id,
+          kind: "instantly_send_now",
+          status: "executing",
+          idempotencyKey,
+          request: {
+            serverId: input.serverId,
+            campaignId: input.campaignId,
+            recipients: queued,
+            expectedRevision: input.expectedRevision,
+            confirmedOn: "page",
+          },
+        },
+      });
+      try {
+        const sent = await call("activate_campaign", {
+          campaign_id: input.campaignId,
+          send_now: true,
+        });
+        await deps.prisma.externalEffect.update({
+          where: { idempotencyKey },
+          data: { status: "completed", result: (sent ?? {}) as Prisma.InputJsonValue },
+        });
+      } catch (error) {
+        await deps.prisma.externalEffect.update({
+          where: { idempotencyKey },
+          data: { status: "failed" },
+        });
+        throw error;
+      }
+    }
+  }
   if (input.operation === "clone") {
     // Existing imported campaigns must first prove the exact role association through the
     // same authorized read used by Sequence. Persist that proof, never infer it from a name.
-    const baseKey = `instantly-role-campaign:${input.serverId}:${input.roleId}`;
-    const primary = await deps.prisma.externalEffect.findUnique({
-      where: { idempotencyKey: baseKey },
+    const primary = await deps.prisma.recruitingRoleCampaign.findUnique({
+      where: { key: roleCampaignKey(input.serverId, input.roleId) },
     });
-    const primaryResult = primary?.result as { campaignId?: string } | null;
-    const selectedKey = `${baseKey}:campaign:${input.campaignId}`;
+    const selectedKey = roleSequenceKey(input.serverId, input.roleId, input.campaignId);
     const secondary =
-      primaryResult?.campaignId === input.campaignId
+      primary?.campaignId === input.campaignId
         ? null
-        : await deps.prisma.externalEffect.findUnique({ where: { idempotencyKey: selectedKey } });
-    if (primaryResult?.campaignId !== input.campaignId && !secondary) {
+        : await deps.prisma.recruitingRoleCampaign.findUnique({ where: { key: selectedKey } });
+    if (primary?.campaignId !== input.campaignId && !secondary) {
       const source = await getRecruitingRoleCampaign(deps, actor, target, {
         serverId: input.serverId,
         campaignId: input.campaignId,
@@ -281,22 +396,24 @@ export async function executeRecruitingSequence(
         source.campaign?.id !== input.campaignId
       )
         throw new IsolationError();
-      await deps.prisma.externalEffect.create({
-        data: {
+      await createRoleCampaign(
+        deps.prisma,
+        {
+          key: selectedKey,
           spaceId: actor.spaceId,
+          userId: actor.userId,
+          roleId: input.roleId,
+          mcpServerId: input.serverId,
           runId: run.id,
-          kind: "instantly_role_campaign",
-          status: "completed",
-          idempotencyKey: selectedKey,
-          request: { roleId: input.roleId, serverId: input.serverId },
-          result: {
-            campaignId: input.campaignId,
-            campaignName: source.campaign.name,
-            eaccount: source.campaign.eaccount ?? "",
-            leads: {},
-          },
+          link: "sequence",
         },
-      });
+        {
+          campaignId: input.campaignId,
+          campaignName: source.campaign.name,
+          eaccount: source.campaign.eaccount ?? "",
+          leads: {},
+        },
+      );
     }
 
     return remember(

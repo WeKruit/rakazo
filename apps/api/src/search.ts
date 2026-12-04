@@ -33,25 +33,18 @@ export async function queryRecruitingSearchTargets(
         "groupId", "botId", NULL::text AS "campaignId", NULL::text AS "serverId"
       FROM owned_roles WHERE title ILIKE ${pattern} ORDER BY title,id LIMIT 8
     ), sequence_observations AS (
-      SELECT DISTINCT ON (r.id, e.request->>'serverId', e.result->>'campaignId')
-        'sequence'::text kind, e.result->>'campaignName' AS title,
+      SELECT DISTINCT ON (r.id, c."mcpServerId", c."campaignId")
+        'sequence'::text kind, c."campaignName" AS title,
         r.id AS "roleId", r.title AS "roleTitle", r."groupId", r."botId",
-        e.result->>'campaignId' AS "campaignId", e.request->>'serverId' AS "serverId"
+        c."campaignId", c."mcpServerId" AS "serverId"
       FROM owned_roles r JOIN runs run ON run."threadId"=r."sourceThreadId"
-      -- ponytail: keep the existing runId index path; unrelated Space effects never enter deduplication.
-      JOIN LATERAL (
-        SELECT e.* FROM external_effects e
-        WHERE e."runId"=run.id AND e.request->>'roleId'=r.id
-          AND e."spaceId"=${actor.spaceId} AND e.kind='instantly_role_campaign'
-          AND e.status='completed'
-        OFFSET 0
-      ) e ON true
-      JOIN mcp_servers s ON s.id=e.request->>'serverId'
+      JOIN recruiting_role_campaigns c ON c."runId"=run.id AND c."roleId"=r.id
+        AND c."spaceId"=${actor.spaceId} AND c."userId"=${actor.userId}
+      JOIN mcp_servers s ON s.id=c."mcpServerId"
       WHERE run."userId"=${actor.userId} AND run."spaceId"=${actor.spaceId}
         AND s."userId"=${actor.userId}
         AND s."spaceId"=${actor.spaceId} AND s.enabled
-        AND e.result->>'campaignId' IS NOT NULL
-      ORDER BY r.id,e.request->>'serverId',e.result->>'campaignId',e."updatedAt" DESC
+      ORDER BY r.id,c."mcpServerId",c."campaignId",c."updatedAt" DESC
     ), mirror_sequences AS (
       SELECT 'sequence'::text kind, c.name AS title, r.id AS "roleId", r.title AS "roleTitle",
         r."groupId", r."botId", c."crmCampaignId" AS "campaignId", NULL::text AS "serverId"

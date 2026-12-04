@@ -8,7 +8,7 @@ export function combineSignals(...signals: Array<AbortSignal | undefined>): Abor
 
 /** What a tool step that collided with another write says; the database's own text never shows. */
 export const DATABASE_CONFLICT_TEXT =
-  "This step collided with another change being saved at the same moment and was not done. Nothing is wrong with the request: run the same step again.";
+  "This step collided with another change being saved at the same moment and was not done. The request itself is valid.";
 
 /**
  * A deadlock or serialization failure carries SQL and a database code (staging 11-26: a role
@@ -95,4 +95,18 @@ export function providerSignedOut(text: string): boolean {
  */
 export function providerRefusesConnection(text: string): boolean {
   return SETUP_ERROR.test(text) || (ACCESS_ERROR.test(text) && !ARGUMENT_ERROR.test(text));
+}
+
+/**
+ * Model-facing: a scope refusal is about the path a call took, never a permission the recruiter
+ * lacks. "Check the assigned connection and requested scope" read as one, and on 11-12 a one-off
+ * email outside a role ended as "the current permission does not support this email".
+ */
+export const PATH_REFUSAL_NOTE =
+  "This is about this call's path, not a permission the recruiter lacks or can change.";
+
+/** What the agent reads when a call is refused for its scope: the server's reason, then the way on. */
+export function scopeRefusal(error: Error): string {
+  const reason = error.message && error.message !== "Resource not found" ? error.message : "";
+  return `${reason ? `${reason.replace(/[.\s]+$/, "")}. ` : ""}${PATH_REFUSAL_NOTE}`;
 }

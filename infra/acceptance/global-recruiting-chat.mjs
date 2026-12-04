@@ -196,7 +196,7 @@ export async function verifyGlobalRecruitingChat(rpc, fixture, { say, readEvents
       const calls = fresh.filter((event) => event.type === "agent.tool.called");
       assert(
         calls.every((event) =>
-          ["recruiting_candidates", "skill_read", "read_memory"].includes(event.payload?.name),
+          ["recruiting_candidates", "read_file"].includes(event.payload?.name),
         ),
         "Global read invoked an unexpected search, write or delegation tool",
       );

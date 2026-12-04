@@ -1,9 +1,30 @@
 import type { ArtifactStore } from "@rakazo/adapter-kit";
 import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
-import { attachWorkspaceFileToThread, storeToolOutputArtifact } from "./thread-artifacts.js";
+import {
+  attachWorkspaceFileToThread,
+  selectMessageText,
+  storeToolOutputArtifact,
+} from "./thread-artifacts.js";
 
 describe("current-turn thread files", () => {
+  it("copies the selected lines from one published block without reformatting them", () => {
+    const original =
+      "**Subject:** Backend é\r\n\r\nHi {{firstName}},  \r\n• Base $200k–$250k\n\nAlex Morgan";
+    const selection = { firstLine: "**Subject:** Backend é", lastLine: "Alex Morgan" };
+    expect(
+      selectMessageText(["Earlier text", `Draft follows\n${original}\nRecruiter note`], selection),
+    ).toBe(original);
+    expect(selectMessageText([`${original}\n`])).toBe(`${original}\n`);
+    expect(() => selectMessageText([original, original], selection)).toThrow(/more than one/);
+    expect(() => selectMessageText(["Alex Morgan\n**Subject:** Backend é"], selection)).toThrow(
+      /not found/,
+    );
+    expect(() => selectMessageText(["**Subject:** Backend é", "Alex Morgan"], selection)).toThrow(
+      /not found/,
+    );
+  });
+
   it("removes stored bytes when artifact metadata cannot be created", async () => {
     const remove = vi.fn().mockResolvedValue(undefined);
     const failure = new Error("database unavailable");

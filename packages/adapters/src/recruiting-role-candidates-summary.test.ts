@@ -19,7 +19,7 @@ const crmRow = (n: number) =>
   }) as never;
 
 describe("mergeRoleCandidates with a first-page CRM read", () => {
-  it("counts the CRM's unread people and offers the next page", async () => {
+  it("keeps the union unknown until a complete role identity read and offers the next page", async () => {
     const sources: RoleCandidatesSources = {
       sourced: async () =>
         ({
@@ -29,7 +29,7 @@ describe("mergeRoleCandidates with a first-page CRM read", () => {
           counts: { shortlisted: 0 },
           crmTarget: { target: {} },
         }) as never,
-      sourcedLinkedinUrls: async () => [],
+      sourcedIdentities: async () => [],
       crm: async () => ({
         status: "ok",
         rows: Array.from({ length: 50 }, (_, n) => crmRow(n)),
@@ -38,7 +38,7 @@ describe("mergeRoleCandidates with a first-page CRM read", () => {
     };
     const page = await mergeRoleCandidates({ threadId: "thread", limit: 50 }, sources);
     expect(page.items).toHaveLength(50);
-    expect(page.total).toBe(3 + 882);
+    expect(page.total).toBeNull();
     expect(page.nextCursor).not.toBeNull();
   });
 });
@@ -80,7 +80,7 @@ it("retains the already-owned saved profile in a role candidate summary without 
           counts: { shortlisted: 0 },
           crmTarget: null,
         }) as never,
-      sourcedLinkedinUrls: async () => [],
+      sourcedIdentities: async () => [],
       crm: async () => ({ status: "ok", rows: [] }),
     },
   );

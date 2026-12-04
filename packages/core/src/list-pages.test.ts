@@ -74,12 +74,11 @@ describe("aggregate page continuation", () => {
 });
 
 it("drains differently sized structured lists without duplicate or dropped rows", async () => {
-  const tasks = Array.from({ length: 1000 }, (_, id) => ({ id }));
-  const actions = tasks.slice(0, 250);
-  const result = await collectOffsetListPages("recruiting/listResearch", async (offset) => ({
-    tasks: tasks.slice(offset, offset + 200),
-    actions: actions.slice(offset, offset + 200),
-    observations: [],
+  const plans = Array.from({ length: 1000 }, (_, id) => ({ id }));
+  const slots = plans.slice(0, 250);
+  const result = await collectOffsetListPages("recruiting/schedulingPlans", async (offset) => ({
+    plans: plans.slice(offset, offset + 200),
+    slots: slots.slice(offset, offset + 200),
   }));
-  expect(result).toEqual({ tasks, actions, observations: [] });
+  expect(result).toEqual({ plans, slots });
 });

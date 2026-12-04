@@ -351,7 +351,7 @@ describe("local history retrieval", () => {
     );
     const statement = sql(mock);
     const branches = statement.sql.split("UNION ALL");
-    expect(branches).toHaveLength(2);
+    expect(branches).toHaveLength(3);
     for (const branch of branches) {
       expect(branch).toContain('SELECT m.id FROM messages m JOIN threads t ON t.id = m."threadId"');
       for (const predicate of [
@@ -376,8 +376,10 @@ describe("local history retrieval", () => {
     expect(statement.sql).toContain("WHERE m.id IN (");
     expect(statement.sql.match(/ORDER BY m.seq DESC LIMIT/g)).toHaveLength(1);
     const branchValues = statement.values.slice(0, -1);
-    const firstValues = branchValues.slice(0, branchValues.length / 2);
-    expect(firstValues).toEqual(branchValues.slice(branchValues.length / 2));
+    const branchSize = branchValues.length / 3;
+    const firstValues = branchValues.slice(0, branchSize);
+    expect(firstValues).toEqual(branchValues.slice(branchSize, 2 * branchSize));
+    expect(firstValues).toEqual(branchValues.slice(2 * branchSize));
     expect(firstValues).toEqual(
       expect.arrayContaining([
         "space",

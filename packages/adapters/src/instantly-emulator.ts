@@ -6,7 +6,8 @@ import { nextSendWindow } from "./instantly-native-writes.js";
  * for a test backend that plays send journeys without the real account: campaigns, people and
  * mailboxes are kept in memory, and an active campaign "sends" its queued people over time, one
  * per email_gap minutes inside its sending hours, after a short pickup. Nothing leaves the
- * process. Only the requests this product makes are answered; anything else is a 404.
+ * process except reply notices to the webhooks it was given. Only the requests this product makes
+ * are answered; anything else is a 404.
  */
 export type InstantlyMailbox = { email: string; first_name?: string; last_name?: string };
 
@@ -29,12 +30,16 @@ export class InstantlyEmulator {
   private readonly leads = new Map<string, Lead>();
   private readonly mailboxes = new Map<string, Row>();
   private readonly emails: Row[] = [];
+  /** Webhooks set up through the API; a candidate's reply is delivered to each, as the service does. */
+  private readonly webhooks: Row[] = [];
   /** When each active campaign may send its next email. */
   private readonly nextSend = new Map<string, number>();
 
   constructor(
     mailboxes: InstantlyMailbox[] = [],
     private readonly now: () => Date = () => new Date(),
+    /** A replay backend sends at once: the real pickup and gap only make a play wait. */
+    private readonly atOnce = false,
   ) {
     for (const mailbox of mailboxes) this.addMailbox(mailbox);
   }
@@ -77,6 +82,17 @@ export class InstantlyEmulator {
     if (resource === "leads") return this.lead(method, id, body);
     if (resource === "accounts") return this.account(method, id, action, query, body);
     if (resource === "emails") return this.email(method, id, query, body);
+    if (resource === "webhooks") {
+      if (!id && method === "GET") return { items: [...this.webhooks], next_starting_after: null };
+      if (!id && method === "POST") {
+        const hook = { ...body, id: randomUUID(), organization: ORGANIZATION, status: 1 };
+        this.webhooks.push(hook);
+        return hook;
+      }
+      const at = this.webhooks.findIndex((hook) => hook.id === id);
+      if (at < 0) throw new Refused(404, "Webhook not found");
+      if (method === "DELETE") return this.webhooks.splice(at, 1)[0];
+    }
     if (resource === "dfy-email-account-orders") {
       if (method === "GET") return { items: [], next_starting_after: null };
       throw new Refused(400, "Buying mailboxes is not available here.");
@@ -132,7 +148,10 @@ export class InstantlyEmulator {
     }
     if (method === "POST" && action === "activate") {
       if (campaign.status !== 1)
-        this.nextSend.set(campaign.id, this.now().getTime() + PICKUP_MINUTES * 60_000);
+        this.nextSend.set(
+          campaign.id,
+          this.now().getTime() + (this.atOnce ? 0 : PICKUP_MINUTES * 60_000),
+        );
       campaign.status = 1;
       return campaign;
     }
@@ -303,7 +322,7 @@ export class InstantlyEmulator {
       const original = this.emails.find((email) => email.id === body.reply_to_uuid);
       if (!original) throw new Refused(404, "Email not found");
       const reply = this.sent(
-        String(original.campaign_id),
+        typeof original.campaign_id === "string" ? original.campaign_id : null,
         String(original.lead),
         String(body.eaccount ?? original.eaccount),
         String(body.subject ?? ""),
@@ -327,6 +346,24 @@ export class InstantlyEmulator {
     return email;
   }
 
+  /** Load an existing test mailbox, including inbound messages whose sender started a new thread. */
+  seedMailboxHistory(rows: readonly {
+    id: string; threadId: string; campaignId: string | null; candidate: string; mailbox: string;
+    inbound: boolean; subject: string; text: string; at: string;
+  }[]) {
+    for (const row of rows) {
+      this.emails.push({
+        id: row.id, thread_id: row.threadId, campaign_id: row.campaignId,
+        message_id: `<${row.id}@emulated.invalid>`, organization_id: ORGANIZATION,
+        timestamp_created: row.at, timestamp_email: row.at,
+        lead: row.candidate, eaccount: row.mailbox, ue_type: row.inbound ? 2 : 1,
+        from_address_email: row.inbound ? row.candidate : row.mailbox,
+        to_address_email_list: row.inbound ? row.mailbox : row.candidate,
+        subject: row.subject, body: { text: row.text }, is_unread: row.inbound ? 1 : 0,
+      });
+    }
+  }
+
   /** Every email so far, sent and received, oldest first (a test harness reads what went out). */
   outbox() {
     this.advance();
@@ -337,7 +374,7 @@ export class InstantlyEmulator {
    * A candidate's answer to an email this service sent them: received mail in the same thread and
    * campaign (or another campaign, as the real service files a reply under the lead's latest one).
    */
-  receive(input: { replyTo: string; text: string; campaignId?: string }) {
+  receive(input: { replyTo: string; text: string; campaignId?: string; newSubject?: string }) {
     const original = this.emails.find((email) => email.id === input.replyTo);
     if (!original || ![1, 3].includes(Number(original.ue_type)))
       throw new Refused(404, "Email not found");
@@ -350,7 +387,8 @@ export class InstantlyEmulator {
       timestamp_created: at,
       timestamp_email: at,
       message_id: `<${id}@emulated.invalid>`,
-      subject: /^re:/i.test(subject) ? subject : `Re: ${subject}`,
+      thread_id: input.newSubject ? id : original.thread_id,
+      subject: input.newSubject || (/^re:/i.test(subject) ? subject : `Re: ${subject}`),
       from_address_email: original.lead,
       to_address_email_list: original.eaccount,
       body: { text: input.text },
@@ -365,6 +403,27 @@ export class InstantlyEmulator {
         // stop_on_reply: a person who answered gets no further sequence email.
         lead.status = 3;
       }
+    for (const hook of this.webhooks)
+      if (
+        ["reply_received", "all_events"].includes(String(hook.event_type)) &&
+        (!hook.campaign || hook.campaign === reply.campaign_id)
+      )
+        void fetch(String(hook.target_hook_url), {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            ...(hook.headers as Record<string, string>),
+          },
+          body: JSON.stringify({
+            timestamp: reply.timestamp_created,
+            event_type: "reply_received",
+            workspace: ORGANIZATION,
+            campaign_id: reply.campaign_id,
+            lead_email: original.lead,
+            email_account: original.eaccount,
+            reply_subject: reply.subject,
+          }),
+        }).catch(() => undefined);
     return reply;
   }
 
@@ -373,13 +432,16 @@ export class InstantlyEmulator {
     const now = this.now();
     for (const campaign of this.campaigns.values()) {
       if (campaign.status !== 1) continue;
-      const window = nextSendWindow(campaign, now);
-      if (window && !window.now) continue;
-      const gap = (Number(campaign.email_gap) > 0 ? Number(campaign.email_gap) : 10) * 60_000;
+      const gap = this.atOnce
+        ? 0
+        : (Number(campaign.email_gap) > 0 ? Number(campaign.email_gap) : 10) * 60_000;
       const mailbox = Array.isArray(campaign.email_list) ? String(campaign.email_list[0]) : "";
       let next = this.nextSend.get(campaign.id) ?? now.getTime();
       for (const lead of this.leads.values()) {
         if (lead.campaign !== campaign.id || lead.timestamp_last_contact) continue;
+        if (next > now.getTime()) break;
+        const window = nextSendWindow(campaign, new Date(next));
+        if (window && !window.now) next = Date.parse(window.at);
         if (next > now.getTime()) break;
         const first = firstStep(campaign);
         const at = new Date(next).toISOString();
@@ -400,7 +462,7 @@ export class InstantlyEmulator {
   }
 
   private sent(
-    campaign: string,
+    campaign: string | null,
     lead: string,
     eaccount: string,
     subject: string,

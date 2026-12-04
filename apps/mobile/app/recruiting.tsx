@@ -196,11 +196,28 @@ export default function RecruitingScreen() {
           const campaignFailed =
             item.campaign?.status === "unavailable" ||
             campaigns.some((campaign) => campaign.status === "unavailable");
+          const entry = page.roles.find((saved) => saved.id === item.roleId);
+          // The role's own conversation, the same thread and composer as every other chat.
+          const chat = entry?.groupId
+            ? { groupId: entry.groupId }
+            : entry?.botId
+              ? { botId: entry.botId }
+              : undefined;
           return (
             <View key={item.roleId} style={styles.section}>
-              <Text style={styles.title}>
-                {page.roles.find((entry) => entry.id === item.roleId)?.title}
-              </Text>
+              <Text style={styles.title}>{entry?.title}</Text>
+              {entry && chat ? (
+                <NativeActionButton
+                  label={t("Open role chat")}
+                  prominence="secondary"
+                  onPress={() =>
+                    router.push({
+                      pathname: "/thread",
+                      params: { ...chat, threadId: entry.threadId, name: entry.title },
+                    })
+                  }
+                />
+              ) : null}
               {view === "interview" ? (
                 <>
                   {needsCalendar ? (

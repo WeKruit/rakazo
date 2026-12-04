@@ -3,13 +3,10 @@ import type { AdapterContext } from "@rakazo/adapter-kit";
 import { boundDirectApprovalRequest } from "@rakazo/core";
 import { stableJsonValue } from "@rakazo/core/node/approval-effect-key";
 import type { PrismaClient } from "@rakazo/db";
+import { fakeRoleCampaigns, fakeSendingMailboxes } from "@rakazo/db/test-support";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { InstantlyRest } from "./instantly-native-writes.js";
-import {
-  InstantlyRestError,
-  nativeInstantlyWrites,
-  runInstantlyWrite,
-} from "./instantly-native-writes.js";
+import { InstantlyRestError, runInstantlyWrite } from "./instantly-native-writes.js";
 import {
   adoptAssignedSenders,
   adoptLegacySender,
@@ -102,6 +99,7 @@ function fixture(limit = 2, senderSelfSetup = true) {
     create: vi.fn(async ({ data }: any) => {
       const row: Row = {
         id: `effect-${rows.length}`,
+        createdAt: new Date(rows.length),
         ...data,
         run: { userId: context.userId, spaceId: context.spaceId },
       };
@@ -129,8 +127,12 @@ function fixture(limit = 2, senderSelfSetup = true) {
       return effect.create({ data: create });
     }),
   };
+  const roles = fakeRoleCampaigns();
+  const senders = fakeSendingMailboxes();
   const fake = {
     externalEffect: effect,
+    recruitingRoleCampaign: roles.delegate,
+    recruitingSendingMailbox: senders.delegate,
     sendingMailboxAssignment: {
       findMany: vi.fn(async ({ where }: any) =>
         assignments.filter((row) => row.userId === where.userId),
@@ -245,6 +247,8 @@ function fixture(limit = 2, senderSelfSetup = true) {
     prisma: fake as unknown as PrismaClient,
     effect,
     rows,
+    roles,
+    senders,
     assignments,
     rest,
     observed,
@@ -383,14 +387,20 @@ it("blocks unprovisioned, paused, unknown or changed senders using real state, w
     display_name: "Acme",
   });
   f.accounts.get(email)!.setup_pending = true;
-  await expect(requireSendingMailboxReady(f.prisma, f.rest, context, email)).rejects.toThrow(
-    "must wait",
-  );
+  // The refusal names the mailbox that is pending and what is ready now (E23).
+  await expect(requireSendingMailboxReady(f.prisma, f.rest, context, email)).rejects.toMatchObject({
+    code: "sender_not_ready",
+    email,
+    message: expect.stringContaining(
+      `Nothing was sent: the sending address ${email} is not active yet (provisioning). The draft is saved`,
+    ),
+  });
   f.accounts.get(email)!.setup_pending = false;
   f.accounts.get(email)!.status = 2;
-  await expect(requireSendingMailboxReady(f.prisma, f.rest, context, email)).rejects.toThrow(
-    "must wait",
-  );
+  await expect(requireSendingMailboxReady(f.prisma, f.rest, context, email)).rejects.toMatchObject({
+    code: "sender_not_ready",
+    email,
+  });
   f.accounts.get(email)!.status = 1;
   f.accounts.get(email)!.first_name = "Changed";
   await expect(requireSendingMailboxReady(f.prisma, f.rest, context, email)).rejects.toThrow(
@@ -450,7 +460,7 @@ it("keeps a confirmed pending sender's zero-recipient draft editable while refus
     owned,
   );
   expect(campaign).toMatchObject({ email_list: [], status: 0 });
-  expect(f.rows.find((row) => row.kind === "instantly_role_campaign")?.result.eaccount).toBe(email);
+  expect([...f.roles.rows.values()][0]?.eaccount).toBe(email);
   await expect(
     runInstantlyWrite(
       f.prisma,
@@ -461,7 +471,7 @@ it("keeps a confirmed pending sender's zero-recipient draft editable while refus
       { campaign_id: id },
       { campaigns: new Set([id]), mailboxes: new Set([email]) },
     ),
-  ).rejects.toThrow("must wait");
+  ).rejects.toMatchObject({ code: "sender_not_ready", email });
   expect(
     rest.mock.calls.some(([method, path]) => method === "POST" && path.endsWith("/activate")),
   ).toBe(false);
@@ -602,6 +612,7 @@ it("keeps an account's exclusively used campaign mailbox as its sender without a
   });
   vi.mocked(f.prisma.$queryRaw)
     .mockResolvedValueOnce([{ email }])
+    .mockResolvedValueOnce([{ held: false }])
     .mockResolvedValueOnce([{ owned: true, foreign: false }]);
   expect(await adoptLegacySender(f.prisma, f.rest, context, "source")).toBe(email);
   expect(await defaultSendingMailbox(f.prisma, context)).toBe(email);
@@ -617,6 +628,7 @@ it("never adopts a campaign mailbox another account also used", async () => {
   const f = fixture();
   vi.mocked(f.prisma.$queryRaw)
     .mockResolvedValueOnce([{ email: "shared@product.test" }])
+    .mockResolvedValueOnce([{ held: false }])
     .mockResolvedValueOnce([{ owned: true, foreign: true }]);
   expect(await adoptLegacySender(f.prisma, f.rest, context, "source")).toBeNull();
   expect(f.rows.some((row) => row.kind === "instantly_sender_account")).toBe(false);
@@ -624,7 +636,9 @@ it("never adopts a campaign mailbox another account also used", async () => {
 it("refuses a legacy sender shared with another owner before altering its display name", async () => {
   const f = fixture();
   const email = "ambiguous@product.test";
-  vi.mocked(f.prisma.$queryRaw).mockResolvedValueOnce([{ owned: true, foreign: true }]);
+  vi.mocked(f.prisma.$queryRaw)
+    .mockResolvedValueOnce([{ held: false }])
+    .mockResolvedValueOnce([{ owned: true, foreign: true }]);
   await expect(
     ensureSendingIdentity(f.prisma, f.rest, context, "source", {
       operation: "propose",
@@ -636,6 +650,19 @@ it("refuses a legacy sender shared with another owner before altering its displa
   expect(f.orders()).toBe(0);
 });
 
+it("refuses an address another account holds even when row-level security hides its receipt", async () => {
+  const f = fixture();
+  vi.mocked(f.prisma.$queryRaw).mockResolvedValueOnce([{ held: true }]);
+  await expect(
+    ensureSendingIdentity(f.prisma, f.rest, context, "source", {
+      operation: "propose",
+      display_name: "Acme",
+      existing_email: "taken@product.test",
+    }),
+  ).rejects.toThrow("belongs to another account");
+  expect(f.rest).not.toHaveBeenCalled();
+});
+
 it("never lets a recruiter set up or buy a sender unless the deployment allows self setup", async () => {
   const f = fixture(2, false);
   expect(
@@ -643,19 +670,15 @@ it("never lets a recruiter set up or buy a sender unless the deployment allows s
   ).toMatchObject({
     senders: [],
     selfSetup: false,
-    missingSender: true,
-    next: expect.stringContaining("No sending email yet"),
+    // Without an outreach mailbox the account sends from the recruiter's own Gmail (11-29).
+    sendsFrom: "own_gmail",
   });
-  const read = (await ensureSendingIdentity(f.prisma, f.rest, context, "source", {
-    operation: "read",
-  })) as { next: string };
-  expect(read.next).not.toMatch(/@|contact us|emailing/);
   await expect(
     ensureSendingIdentity(f.prisma, f.rest, context, "source", {
       operation: "propose",
       display_name: "Acme",
     }),
-  ).rejects.toThrow("No sending email yet");
+  ).rejects.toThrow("own Gmail");
   approve("chosen@product.test");
   await expect(
     ensureSendingIdentity(f.prisma, f.rest, context, "source", {
@@ -663,7 +686,7 @@ it("never lets a recruiter set up or buy a sender unless the deployment allows s
       email: "chosen@product.test",
       display_name: "Acme",
     }),
-  ).rejects.toThrow("No sending email yet");
+  ).rejects.toThrow("own Gmail");
   expect(f.rest).not.toHaveBeenCalled();
   expect(f.orders()).toBe(0);
   expect(f.rows).toHaveLength(0);
@@ -671,75 +694,53 @@ it("never lets a recruiter set up or buy a sender unless the deployment allows s
 
 it("tells an account with a product mailbox that it never sends from the recruiter's own email", async () => {
   const f = fixture();
-  vi.mocked(f.prisma.externalEffect.findMany).mockImplementation((async (args: {
-    where: { kind?: string };
-  }) =>
-    args.where.kind === "instantly_sender_account"
-      ? [
-          {
-            result: {
-              email: "jo@send.example.test",
-              displayName: "Jo",
-              domain: "send.example.test",
-              attached: true,
-            },
-          },
-        ]
-      : []) as never);
+  f.senders.seed({ email: "jo@send.example.test", displayName: "Jo", attached: true });
   const read = await ensureSendingIdentity(f.prisma, f.rest, context, "source", {
     operation: "read",
   });
-  expect(read).toMatchObject({ next: expect.stringContaining("never the recruiter's own email") });
+  expect(read).toMatchObject({ sendsFrom: "outreach_mailbox" });
 });
 
-it("tells a self-signup account without a mailbox to send from its own email", async () => {
+it("tells an account without a mailbox to send from its own email", async () => {
   const f = fixture(2, false);
-  vi.mocked(f.prisma.user.findUnique).mockResolvedValue({ usageCreditLimit: 10_000 } as never);
+  vi.mocked(f.prisma.user.findUnique).mockResolvedValue({} as never);
   const read = await ensureSendingIdentity(f.prisma, f.rest, context, "source", {
     operation: "read",
   });
-  expect(read).toMatchObject({ senders: [], next: expect.stringContaining("own connected email") });
+  expect(read).toMatchObject({ senders: [], sendsFrom: "own_gmail" });
   expect(JSON.stringify(read)).not.toContain("No sending email yet");
   expect(JSON.stringify(read)).not.toContain("Integrations");
 });
 
-it("does not send a credit account with a hand-assigned mailbox to its own Gmail", async () => {
+it("does not send an account with a hand-assigned mailbox to its own Gmail", async () => {
   // gate 63c860bb, send-through-blip: a new account's first line said Gmail was needed while its
   // assigned mailbox, adopted later that turn, sent the campaign.
   const prisma = (assigned: number) => ({
-    user: {
-      findUnique: vi.fn(async () => ({
-        usageCreditLimit: 10_000,
-        _count: { sendingMailboxAssignments: assigned },
-      })),
+    sendingMailboxAssignment: {
+      findMany: vi.fn(async () => (assigned ? [{ email: "recruiter@example.test" }] : [])),
     },
-    externalEffect: { findMany: vi.fn(async () => []) },
+    recruitingSendingMailbox: { findMany: vi.fn(async () => []) },
   });
   const scope = { userId: "user", spaceId: "space" };
   expect(await ownMailboxSendingAllowed(prisma(1) as never, scope)).toBe(false);
   expect(await ownMailboxSendingAllowed(prisma(0) as never, scope)).toBe(true);
 });
 
-it("recognizes a read of the sending email and tells the model to read first", () => {
+it("sends from the recruiter's own Gmail whenever no outreach mailbox is set up", async () => {
+  // Staging one-off-email 11-29: an account without a mailbox was told it had none, while its
+  // connected Gmail could send. The maintainer's rule: send with whichever is connected.
+  const prisma = {
+    sendingMailboxAssignment: { findMany: vi.fn(async () => []) },
+    recruitingSendingMailbox: { findMany: vi.fn(async () => []) },
+  };
+  expect(
+    await ownMailboxSendingAllowed(prisma as never, { userId: "user", spaceId: "space" }),
+  ).toBe(true);
+});
+
+it("recognizes a read of the sending email", () => {
   expect(isSenderRead("instantly__mail__ensure_sender", { operation: "read" })).toBe(true);
-  expect(
-    isSenderRead("connectors_execute_tool", {
-      id: "srv:native_instantly_ensure_sender",
-      operation: "read",
-    }),
-  ).toBe(true);
-  expect(
-    isSenderRead("connectors_execute_tool", {
-      id: "srv:native_instantly_ensure_sender",
-      arguments: { operation: "read" },
-    }),
-  ).toBe(true);
   expect(isSenderRead("instantly__mail__ensure_sender", { operation: "propose" })).toBe(false);
-  const description = nativeInstantlyWrites.find(
-    (tool) => tool.name === "ensure_sender",
-  )?.description;
-  expect(description).toContain("Always call read first");
-  expect(description).not.toContain("First ask the company name");
 });
 
 it("records an owner-assigned mailbox as this account's sender on its first read", async () => {

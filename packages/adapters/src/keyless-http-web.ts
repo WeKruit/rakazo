@@ -7,10 +7,12 @@ import type {
   WebSearchHit,
   WebSearchRequest,
 } from "@rakazo/adapter-kit";
+import { extractDocumentText, isExtractedDocumentMimeType } from "@rakazo/core/node/document-text";
 import { JSDOM } from "jsdom";
-import { clampMaxChars, clampMaxResults } from "./web-limits.js";
 import { HttpStatusError } from "./undici-fetch.js";
-import { fetchSafeWebText, type ResolveHostname } from "./web-ssrf.js";
+import { clampMaxChars, clampMaxResults } from "./web-limits.js";
+import type { ResolveHostname } from "./web-ssrf.js";
+import { fetchSafeWebBytes, fetchSafeWebText } from "./web-ssrf.js";
 
 export {
   clampMaxChars,
@@ -121,9 +123,9 @@ export class KeylessHttpWebProvider implements WebProvider {
   async fetch(request: WebFetchRequest, context: AdapterContext): Promise<WebFetchResult> {
     const maxChars = clampMaxChars(request.maxChars);
     const signal = request.signal ?? context.signal;
-    let page: { url: string; body: string };
+    let page: { url: string; body: Uint8Array; contentType: string | null };
     try {
-      page = await fetchSafeWebText(request.url, {
+      page = await fetchSafeWebBytes(request.url, {
         fetch: this.fetchImpl,
         resolveHostname: this.resolveHostname,
         timeoutMs: this.fetchTimeoutMs,
@@ -139,7 +141,20 @@ export class KeylessHttpWebProvider implements WebProvider {
       const truncated = read.text.length >= maxChars;
       return { ...read, text: read.text.slice(0, maxChars), truncated };
     }
-    const { url, body } = page;
+    const { url } = page;
+    const mime = page.contentType?.split(";", 1)[0]?.trim().toLowerCase() ?? "";
+    // A linked PDF or Word file (often the JD itself) is read on the server, never in a shell.
+    if (isExtractedDocumentMimeType(mime)) {
+      const text = await extractDocumentText(page.body, mime);
+      const truncated = text.length > maxChars;
+      return {
+        url,
+        title: documentName(url),
+        text: truncated ? `${text.slice(0, maxChars)}\n\n[Content truncated]` : text,
+        truncated,
+      };
+    }
+    const body = new TextDecoder().decode(page.body);
     if (!body.trim()) throw new Error(`Failed to fetch content from ${url}`);
     const extracted = extractReadableText(body, url);
     const truncated = extracted.text.length > maxChars;
@@ -152,6 +167,12 @@ export class KeylessHttpWebProvider implements WebProvider {
       truncated,
     };
   }
+}
+
+/** The file name a document link ends in, as the page title. */
+function documentName(url: string): string {
+  const path = new URL(url).pathname;
+  return decodeURIComponent(path.slice(path.lastIndexOf("/") + 1)) || new URL(url).hostname;
 }
 
 export function parseDuckDuckGoResults(html: string, maxResults: number): WebSearchHit[] {

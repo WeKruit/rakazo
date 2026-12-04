@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 CREATE TABLE "model_oauth_sessions" (
   "id" TEXT NOT NULL PRIMARY KEY,
   "userId" TEXT NOT NULL REFERENCES "user"("id") ON DELETE CASCADE ON UPDATE CASCADE,

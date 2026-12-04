@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 -- AlterTable
 ALTER TABLE "bots" ADD COLUMN "parentBotId" TEXT;
 

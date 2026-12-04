@@ -39,7 +39,7 @@ export function activeThreadRuns(
  */
 export function applyThreadSendReceipt(
   snapshot: ThreadSnapshot | null,
-  receipt: { botId: string; runId: string; taskId: string; createdAt?: string },
+  receipt: { botId: string; runId: string; createdAt?: string },
   terminalRunIds: ReadonlySet<string> = new Set(),
 ): ThreadSnapshot | null {
   if (
@@ -58,7 +58,6 @@ export function applyThreadSendReceipt(
     id: receipt.runId,
     botId: receipt.botId,
     threadId: snapshot.threadId,
-    taskId: receipt.taskId,
     status: "queued",
     trigger: "user",
     routineId: null,
@@ -81,36 +80,6 @@ export function threadRunError(
   const run = snapshot?.run;
   if (run?.status !== "failed" || dismissedRunIds?.has(run.id)) return null;
   return run.error ?? null;
-}
-
-export function clearActiveThreadRuns(snapshot: ThreadSnapshot, runId?: string): ThreadSnapshot {
-  const runs = activeThreadRuns(snapshot);
-  const stopped = runs.filter((run) => runId === undefined || run.id === runId);
-  if (runId !== undefined && stopped.length === 0) return snapshot;
-  const runIds = new Set(stopped.map((run) => run.id));
-  const activeRuns = runs.filter((run) => !runIds.has(run.id));
-  const computer =
-    !activeRuns.length && snapshot.computer?.busyBotName
-      ? { ...snapshot.computer, busyBotName: null }
-      : snapshot.computer;
-  return {
-    ...snapshot,
-    run: runId !== undefined && snapshot.run?.id !== runId ? snapshot.run : (activeRuns[0] ?? null),
-    activeRuns,
-    members: snapshot.members?.map((member) =>
-      stopped.some((run) => run.botId === member.botId)
-        ? {
-            ...member,
-            status: activeRuns.find((run) => run.botId === member.botId)?.status ?? "idle",
-          }
-        : member,
-    ),
-    messages: snapshot.messages.filter(
-      (message) =>
-        !message.runId || !runIds.has(message.runId) || !message.id.startsWith("progress:"),
-    ),
-    computer,
-  };
 }
 
 export function mergeThreadSnapshot(

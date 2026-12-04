@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 -- Space-owner managed agent environment secrets (provider-neutral).
 -- Distinct from bot_secrets, which are HTTP destination credentials.
 

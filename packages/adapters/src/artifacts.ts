@@ -203,13 +203,15 @@ export class SupabaseArtifactStore implements ArtifactStore {
     if (!response.ok) {
       const body = await response.text().catch(() => "");
       // Storage answers a missing object with 404, or with 400 and a not_found body.
+      const error = new Error(`Artifact storage request failed (${response.status})`);
       if (
-        options.missingOk &&
+        init.method === "GET" &&
         (response.status === 404 || (response.status === 400 && /not.?found/i.test(body)))
       ) {
-        return null;
+        if (options.missingOk) return null;
+        throw Object.assign(error, { code: "ENOENT" });
       }
-      throw new Error(`Artifact storage request failed (${response.status})`);
+      throw error;
     }
     return response;
   }

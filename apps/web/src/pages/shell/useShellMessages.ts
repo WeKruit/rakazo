@@ -1,3 +1,4 @@
+import { pendingMessageFiles } from "../../lib/pending-attachments";
 import { i18n } from "@lingui/core";
 import { useLingui } from "@lingui/react/macro";
 import type {
@@ -13,15 +14,13 @@ import { ATTACHMENT_MAX_BYTES, ATTACHMENT_MAX_COUNT } from "@rakazo/contracts";
 import type { ComposerMention } from "@rakazo/core";
 import {
   addPendingUserMessage,
-  answerableAskMessageIds,
   attachmentsForThread,
   inferAttachmentMimeType,
   isXlsxFileName,
   pendingUserMessageId,
   removePendingUserMessage,
-  reopenedAskMessageIds,
   resolveComposerSendPlan,
-  retrySend,
+  sendThreadMessage,
 } from "@rakazo/core";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import { useCallback, useEffect, useRef } from "react";
@@ -50,6 +49,7 @@ export function attachmentUploadKey(attachment: Pick<PendingAttachment, "id" | "
 }
 
 export function useShellMessages({
+  followRoleOpening,
   navigate,
   loadOlderMessagesRef,
   jumpGeneration,
@@ -90,10 +90,10 @@ export function useShellMessages({
   cancelFocusPrompt,
   clearReply,
   bootstrapMe,
-  showToolActivity,
   terminalRunReceipts,
   refreshBots,
 }: {
+  followRoleOpening: (groupId: string, nonce: string) => void;
   navigate: NavigateFunction;
   loadOlderMessagesRef: RefObject<() => Promise<void>>;
   jumpGeneration: RefObject<number>;
@@ -151,7 +151,6 @@ export function useShellMessages({
   cancelFocusPrompt: () => void;
   clearReply: () => void;
   bootstrapMe: Me | null | undefined;
-  showToolActivity: boolean;
   terminalRunReceipts: RefObject<Set<string>>;
   refreshBots: (includeArchived?: boolean, replaceBotOrder?: boolean) => Promise<void>;
 }) {
@@ -198,8 +197,6 @@ export function useShellMessages({
         !current ||
         current.threadId !== message.threadId ||
         (groupId ? current.groupId !== groupId : current.botId !== botId) ||
-        (!answerableAskMessageIds(current).includes(message.id) &&
-          !reopenedAskMessageIds(current).includes(message.id)) ||
         !current.messages.some((item) => item.id === message.id && item.runId === message.runId)
       )
         return;
@@ -211,12 +208,8 @@ export function useShellMessages({
         ...(username ? { username } : {}),
       });
       answering.current = answered.catch(() => undefined);
+      // The server decides what the press does; its events update the card and the run.
       await answered;
-      if (groupId && activeGroupId.current === groupId) {
-        await refreshGroupThreadRef.current(groupId);
-      } else if (botId && activeBotId.current === botId) {
-        await refreshThreadRef.current(botId);
-      }
     },
     [],
   );
@@ -285,7 +278,7 @@ export function useShellMessages({
           continue;
         }
         next.push({
-          id: `${file.name}-${file.size}-${file.lastModified}-${crypto.randomUUID()}`,
+          id: newClientId(),
           threadKey,
           file,
           previewUrl: mimeType.startsWith("image/") ? URL.createObjectURL(file) : undefined,
@@ -309,6 +302,10 @@ export function useShellMessages({
       ),
     );
   }, []);
+  const uploadMessageAttachments = (items: PendingAttachment[], target: { groupId: string } | { botId: string }) =>
+    Promise.all(items.map((item) => attachmentUploads.current.resolveOne(
+      { id: attachmentUploadKey(item), file: item.file }, target, { clientNonce: item.id },
+    )));
   const sendMessage = useCallback(
     async (text: string, mentions: ComposerMention[], clientNonce: string, retry = false) => {
       const initialBotTarget = activeBotId.current;
@@ -358,12 +355,13 @@ export function useShellMessages({
         const permissionRequest = requestBrowserNotificationPermission();
         if (permissionRequest) void permissionRequest.then(flushPendingBrowserNotifications);
       }
+      if (plan.shouldSend && groupTarget === initialGroupTarget && groupTarget) followRoleOpening(groupTarget, clientNonce);
       const trimmed = plan.trimmed;
       sendingRef.current = true;
       setSending(true);
       setSendError(null);
       // Echo the message right away; the durable message.created event replaces it.
-      const echoed = plan.shouldSend && !reroutedToGroup && Boolean(trimmed);
+      const echoed = plan.shouldSend && !reroutedToGroup && Boolean(trimmed || attachments.length);
       if (echoed) {
         turnTimer.submit(clientNonce);
         updateSnapshot(
@@ -372,6 +370,7 @@ export function useShellMessages({
             addPendingUserMessage(current, {
               clientNonce,
               text: trimmed,
+              files: pendingMessageFiles(attachments),
               createdAt: new Date().toISOString(),
               replyToMessageId: retry ? undefined : activeReplyTarget?.id,
               replyQuote: retry ? undefined : (activeReplyQuote ?? undefined),
@@ -441,65 +440,38 @@ export function useShellMessages({
           withdrawEcho();
           return false;
         }
-        if (groupTarget) {
-          // A role opened from its proxy takes messages once the server has created it.
-          await pendingGroupCreations.current.get(groupTarget);
-          // A network failure retries the same send (same nonce) before the draft comes back.
-          const sent = await retrySend(
-            () =>
-              rpc.threads.send({
-                groupId: groupTarget,
-                interrupt: true,
-                addressing: showToolActivity ? undefined : "coordinator",
-                clientNonce,
-                text: trimmed || undefined,
-                uiLocale: i18n.locale || undefined,
-                ...(correspondenceReference ? { correspondenceReference } : {}),
-                ...(recruitingContext ? { recruitingContext } : {}),
-                mentions: plan.mentionPayload.length ? plan.mentionPayload : undefined,
-                connectorNames: plan.connectorNames.length ? plan.connectorNames : undefined,
-                artifactIds: artifactIds.length ? artifactIds : undefined,
-                replyToMessageId: retry || reroutedToGroup ? undefined : activeReplyTarget?.id,
-                replyQuote: retry || reroutedToGroup ? undefined : (activeReplyQuote ?? undefined),
-              }),
-            { keepTrying: stillSubmitted },
+        // A role opened from its proxy takes messages once the server has created it.
+        if (groupTarget) await pendingGroupCreations.current.get(groupTarget);
+        const quoted = !retry && !reroutedToGroup;
+        // A network failure retries the same send (same nonce) before the draft comes back.
+        const sent = await sendThreadMessage(
+          rpc.threads.send,
+          {
+            ...(groupTarget ? { groupId: groupTarget } : { botId: botTarget! }),
+            clientNonce,
+            text: trimmed,
+            uiLocale: i18n.locale || undefined,
+            correspondenceReference,
+            recruitingContext,
+            mentions: plan.mentionPayload,
+            connectorNames: plan.connectorNames,
+            artifactIds,
+            replyToMessageId: quoted ? activeReplyTarget?.id : undefined,
+            replyQuote: quoted ? (activeReplyQuote ?? undefined) : undefined,
+          },
+          { keepTrying: stillSubmitted },
+        );
+        accepted = true;
+        if (echoed) turnTimer.accepted(clientNonce, sent.runId);
+        const { runId } = sent;
+        if (!groupTarget && botTarget && activeBotId.current === botTarget && runId) {
+          updateSnapshot((current) =>
+            applyThreadSendReceipt(
+              current,
+              { botId: botTarget, runId },
+              terminalRunReceipts.current,
+            ),
           );
-          accepted = true;
-          if (echoed) turnTimer.accepted(clientNonce, sent.runId);
-        } else if (botTarget) {
-          const sent = await retrySend(
-            () =>
-              rpc.threads.send({
-                botId: botTarget,
-                interrupt: true,
-                clientNonce,
-                text: trimmed || undefined,
-                uiLocale: i18n.locale || undefined,
-                ...(correspondenceReference ? { correspondenceReference } : {}),
-                ...(recruitingContext ? { recruitingContext } : {}),
-                mentions: plan.mentionPayload.length ? plan.mentionPayload : undefined,
-                connectorNames: plan.connectorNames.length ? plan.connectorNames : undefined,
-                artifactIds: artifactIds.length ? artifactIds : undefined,
-                replyToMessageId: retry ? undefined : activeReplyTarget?.id,
-                replyQuote: retry ? undefined : (activeReplyQuote ?? undefined),
-              }),
-            { keepTrying: stillSubmitted },
-          );
-          accepted = true;
-          if (echoed) turnTimer.accepted(clientNonce, sent.runId);
-          if (activeBotId.current === botTarget) {
-            updateSnapshot((current) =>
-              applyThreadSendReceipt(
-                current,
-                {
-                  botId: botTarget,
-                  runId: sent.runId,
-                  taskId: sent.taskId,
-                },
-                terminalRunReceipts.current,
-              ),
-            );
-          }
         }
         dropDelayedSetup();
         if (!retry) {
@@ -556,6 +528,7 @@ export function useShellMessages({
       composerRef,
       bootstrapMe?.spaceId,
       flushPendingBrowserNotifications,
+      followRoleOpening,
       navigate,
       pendingAttachments,
       sending,
@@ -564,7 +537,6 @@ export function useShellMessages({
       knownThreadId,
       selectedContact,
       chatRoleTitle,
-      showToolActivity,
       t,
     ],
   );
@@ -576,6 +548,7 @@ export function useShellMessages({
     answerMessage,
     reactToMessage,
     attachmentUploads,
+    uploadMessageAttachments,
     onAttachmentPick,
     removeAttachment,
     sendMessage,

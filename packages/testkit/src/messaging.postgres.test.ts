@@ -9,6 +9,8 @@ import {
 } from "@rakazo/adapters";
 import { formatMessagingLinkCode, issueMessagingLinkCode } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { waitForBotIntro } from "./bot-intro.js";
+import { startModelEmulator } from "./model-emulator.js";
 
 process.env.WAKEUP_DRIVER = "memory";
 process.env.SANDBOX_PROVIDER = "fake";
@@ -24,6 +26,7 @@ describeMessaging("messaging surface journeys", () => {
   let app: App;
   let stop: () => Promise<void>;
   let prisma: any;
+  let model: Awaited<ReturnType<typeof startModelEmulator>> | undefined;
   const emulator = new SendBlueEmulator();
   const platform = createEmulatedSendbluePlatform(emulator);
   const dataDir = mkdtempSync(path.join(tmpdir(), "rakazo-messaging-"));
@@ -45,6 +48,17 @@ describeMessaging("messaging surface journeys", () => {
     });
 
   beforeAll(async () => {
+    // An account the open line provisions brings no model; the deployment's model answers its
+    // bot (here a local OpenAI-compatible fixture). Each turn says the same thing.
+    model = await startModelEmulator({
+      introReply: "Ready.",
+      steps: Array.from({ length: 50 }, () => ({
+        expect() {},
+        response: { type: "text" as const, text: "Got it." },
+      })),
+    });
+    process.env.RAKAZO_LOCAL_MODELS_URL = model.baseUrl;
+    process.env.RAKAZO_LOCAL_MODELS = model.model.id;
     const { createApp } = await import("../../../apps/api/src/app.ts");
     const handles = await createApp({
       databaseUrl: process.env.DATABASE_URL!,
@@ -59,10 +73,18 @@ describeMessaging("messaging surface journeys", () => {
     app = handles.app;
     stop = handles.stop;
     prisma = handles.prisma;
+    await prisma.deploymentSettings.upsert({
+      where: { id: "default" },
+      create: { id: "default", defaultModelProvider: "local", defaultModelId: model.model.id },
+      update: { defaultModelProvider: "local", defaultModelId: model.model.id },
+    });
   });
 
   afterAll(async () => {
     await stop?.();
+    await model?.close();
+    delete process.env.RAKAZO_LOCAL_MODELS_URL;
+    delete process.env.RAKAZO_LOCAL_MODELS;
   });
 
   it("provisions on first text, runs the bot, and mirrors the reply back out", async () => {
@@ -268,6 +290,8 @@ describeMessaging("messaging surface journeys", () => {
     );
     expect(provision.status).toBe(200);
     const identity = await waitForDatabase(async () => findIdentity(owner));
+    // The provisioning text's own turn finishes first, so only a later wake would count.
+    await waitForBotIntro({ prisma }, identity.botId);
     const runsBefore = await prisma.run.count({ where: { botId: identity.botId } });
 
     const discovery = await app.request(

@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 -- AlterTable
 ALTER TABLE "recruiting_research_actions" ADD COLUMN     "candidateOutputSchema" TEXT;
 

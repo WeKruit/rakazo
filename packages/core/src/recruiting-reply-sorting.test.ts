@@ -1,93 +1,51 @@
 import { describe, expect, it } from "vitest";
-import type { AutomaticReplyKind, CandidateReplyText } from "./recruiting-reply-sorting.js";
-import { automaticReplyVerdict } from "./recruiting-reply-sorting.js";
+import type { AutomaticReplyKind, MailHeaders } from "./recruiting-reply-sorting.js";
+import { automaticReplyKind } from "./recruiting-reply-sorting.js";
 
-/**
- * A small labelled set of candidate replies (synthetic people and companies). `rule` is what the
- * free first stage must decide; null means the reply must reach the agent, which sorts it.
- */
-const LABELLED: Array<CandidateReplyText & { label: string; rule: AutomaticReplyKind | null }> = [
+/** Header sets a mail system sets (RFC 3834, RFC 3464 / 6522) and what they mean. */
+const LABELLED: Array<{ label: string; headers: MailHeaders; kind: AutomaticReplyKind | null }> = [
   {
-    label: "bounce from mailer-daemon",
-    from: "Mail Delivery System <MAILER-DAEMON@mail.example.test>",
-    subject: "Delivery Status Notification (Failure)",
-    body: "Address not found.",
-    rule: "bounce",
+    label: "a delivery status notification",
+    headers: {
+      "content-type": 'multipart/report; report-type="delivery-status"; boundary="b1"',
+      "auto-submitted": "auto-replied",
+    },
+    kind: "delivery_report",
   },
   {
-    label: "undeliverable subject",
-    from: "postmaster@example.test",
-    subject: "Undeliverable: Quick question about a staff engineer role",
-    body: "",
-    rule: "bounce",
+    label: "a report that is not about delivery",
+    headers: { "content-type": "multipart/report; report-type=disposition-notification" },
+    kind: null,
   },
   {
-    label: "outlook automatic reply",
-    from: "Avery Stone <avery@example.test>",
-    subject: "Automatic reply: Staff engineer role at Northwind",
-    body: "I am out of the office until Monday with limited access to email.",
-    rule: "automatic_reply",
+    label: "an RFC 3834 auto-reply",
+    headers: { "auto-submitted": "auto-replied" },
+    kind: "automatic_reply",
   },
   {
-    label: "out of office subject",
-    from: "jordan@example.test",
-    subject: "Out of Office Re: Platform lead",
-    body: "Back on the 4th.",
-    rule: "automatic_reply",
+    label: "auto-generated with a comment",
+    headers: { "auto-submitted": "Auto-Generated (vacation)" },
+    kind: "automatic_reply",
   },
+  { label: "Auto-Submitted: no", headers: { "auto-submitted": "no" }, kind: null },
+  { label: "X-Autoreply", headers: { "x-autoreply": "yes" }, kind: "automatic_reply" },
+  { label: "X-Autorespond", headers: { "x-autorespond": "1" }, kind: "automatic_reply" },
   {
-    label: "chinese automatic reply",
-    from: "lin@example.test",
-    subject: "自动回复: 关于平台负责人职位",
-    body: "我正在休假，下周回复。",
-    rule: "automatic_reply",
+    label: "Precedence: auto_reply",
+    headers: { precedence: "auto_reply" },
+    kind: "automatic_reply",
   },
+  { label: "Precedence: bulk", headers: { precedence: "bulk" }, kind: null },
   {
-    label: "interested",
-    from: "Casey Park <casey@example.test>",
-    subject: "Re: Staff engineer role at Northwind",
-    body: "Thanks for reaching out! I'd be open to a call this week. Does Thursday work?",
-    rule: null,
+    label: "a person's reply",
+    headers: { "content-type": "text/plain; charset=utf-8" },
+    kind: null,
   },
-  {
-    label: "interested but mentions a holiday",
-    from: "morgan@example.test",
-    subject: "Re: Platform lead",
-    body: "Sounds interesting. I'm on vacation next week but happy to talk after. What's the range?",
-    rule: null,
-  },
-  {
-    label: "not interested",
-    from: "taylor@example.test",
-    subject: "Re: Staff engineer role",
-    body: "Appreciate it, but I'm happy where I am for now.",
-    rule: null,
-  },
-  {
-    label: "asks to stop contact",
-    from: "quinn@example.test",
-    subject: "Re: Platform lead",
-    body: "Please remove me from your list.",
-    rule: null,
-  },
-  {
-    label: "sends a resume",
-    from: "drew@example.test",
-    subject: "Re: Staff engineer role — resume attached",
-    body: "Here is my resume. I'm out of the office Friday, so Monday works best for a call.",
-    rule: null,
-  },
+  { label: "no headers read", headers: {}, kind: null },
 ];
 
-describe("automaticReplyVerdict", () => {
-  it.each(LABELLED)("$label", ({ label: _label, rule, ...reply }) => {
-    expect(automaticReplyVerdict(reply)?.kind ?? null).toBe(rule);
-  });
-
-  it("gives a reason with every verdict", () => {
-    for (const { label: _label, rule: _rule, ...reply } of LABELLED) {
-      const verdict = automaticReplyVerdict(reply);
-      if (verdict) expect(verdict.reason).toMatch(/\w/);
-    }
+describe("automaticReplyKind", () => {
+  it.each(LABELLED)("$label", ({ headers, kind }) => {
+    expect(automaticReplyKind(headers)).toBe(kind);
   });
 });

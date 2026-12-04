@@ -1,7 +1,7 @@
 import type { ConnectorProvider, JobPublisher } from "@rakazo/adapter-kit";
 import type { Actor, RecruitingCorrespondence } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import { IsolationError } from "@rakazo/db";
+import { IsolationError, listRecruitingSchedulingPlans } from "@rakazo/db";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   CALENDAR_FRESH_MS,
@@ -43,23 +43,38 @@ const empty = (): RecruitingCorrespondence => ({
   nextCursor: null,
 });
 const campaignId = "00000000-0000-4000-8000-000000000001";
+/** A role campaign row as the table holds it. */
+const roleCampaign = (key: string, campaign: string, state: Record<string, unknown> = {}) => ({
+  key,
+  campaignId: campaign,
+  roleId: "role",
+  campaignName: null,
+  eaccount: null,
+  state,
+});
 function fixture() {
   const assignment = vi.fn(async () => ({ botId: "main", allowAllTools: true, allowedTools: [] }));
+  const rawQuery = vi.fn(async (_statement: TemplateStringsArray): Promise<unknown[]> => []);
   const prisma = {
-    externalEffect: {
+    recruitingRole: {
+      findFirst: vi.fn(async () => null),
+      findMany: vi.fn(async () => [{ id: "role", title: "Data role", sourceThreadId: "thread" }]),
+    },
+    recruitingRoleCampaign: {
+      findFirst: vi.fn(async () => null),
       findMany: vi.fn(async () => [
-        {
-          idempotencyKey: "instantly-role-campaign:instantly:role",
-          result: { campaignId, leads: { person: { email: "candidate@example.test" } } },
-        },
+        roleCampaign("instantly-role-campaign:instantly:role", campaignId, {
+          leads: { person: { email: "candidate@example.test" } },
+        }),
       ]),
     },
+    externalEffect: { findMany: vi.fn(async () => []) },
     botMcpServer: { findFirst: assignment },
     thread: { findFirst: vi.fn(async () => ({ id: "thread" })) },
     // The account's other campaigns that emailed the role's people; none unless a test says so.
-    $queryRaw: vi.fn(async () => [] as { campaign_id: string }[]),
+    $queryRaw: rawQuery,
   } as unknown as PrismaClient;
-  return { prisma, assignment };
+  return { prisma, assignment, rawQuery };
 }
 afterEach(() => vi.useRealTimers());
 describe("live role correspondence", () => {
@@ -195,9 +210,113 @@ describe("live role correspondence", () => {
       { id: "calendar:booked", status: "cancelled", roleAssociation: "booking" },
     ]);
   });
+  it.each([true, false])(
+    "lists the planned invitees when the interviewer is organizer: %s",
+    async (organizer) => {
+      const { prisma } = fixture();
+      const candidate = "person@example.test";
+      const interviewer = "interviewer@example.test";
+      const guest = "reviewer@example.test";
+      vi.mocked(listRecruitingSchedulingPlans).mockResolvedValueOnce({
+        plans: [
+          {
+            id: "with-guest",
+            roleTitle: "Designer",
+            candidate: { name: "Morgan", email: candidate, timeZone: "UTC" },
+            interviewer: { name: "Quinn", email: interviewer, timeZone: "UTC" },
+            interviewerIsOrganizer: organizer,
+            requests: { guests: [guest], notes: "" },
+            calendar: { start: "2026-12-08T15:00:00Z", end: "2026-12-08T15:30:00Z" },
+          },
+        ],
+        slots: [],
+        partial: false,
+      } as never);
+      const output = empty();
+      await refreshRecruitingCorrespondence(
+        { prisma, connectors: { execute: vi.fn() } },
+        actor,
+        { roleId: "role", threadId: "thread", view: "interview" },
+        [],
+        output,
+      );
+      expect(output.events).toHaveLength(1);
+      expect(output.events[0]).toMatchObject({
+        id: "plan:with-guest",
+        status: "planned",
+        attendees: organizer ? [candidate, guest] : [candidate, interviewer, guest],
+      });
+      expect(output.events[0]).not.toHaveProperty("attendeeResponses");
+    },
+  );
+  it("shows only the rescheduled provider event for a previously booked plan", async () => {
+    const { prisma } = fixture();
+    const start = "2026-12-09T15:00:00Z";
+    const end = "2026-12-09T15:30:00Z";
+    vi.mocked(listRecruitingSchedulingPlans).mockResolvedValueOnce({
+      plans: [
+        {
+          id: "original-plan",
+          roleTitle: "Designer",
+          candidate: {
+            name: "Morgan Lane",
+            email: "candidate@example.test",
+            timeZone: "UTC",
+          },
+          interviewer: { email: "client@example.test" },
+          requests: { guests: ["original-guest@example.test"], notes: "" },
+          calendar: {
+            sourceId: "calendar",
+            start: "2026-12-08T15:00:00Z",
+            end: "2026-12-08T15:30:00Z",
+          },
+          bookingStatus: "completed",
+          bookingEffectId: "approved-create",
+          bookingEventId: "same-event",
+        },
+      ],
+      slots: [],
+      partial: false,
+    } as never);
+    const execute = vi.fn(async function* () {
+      yield {
+        type: "result",
+        data: {
+          structuredContent: {
+            events: [
+              {
+                id: "same-event",
+                summary: "Rescheduled interview",
+                status: "confirmed",
+                start: { dateTime: start },
+                end: { dateTime: end },
+                attendees: [{ email: "candidate@example.test", responseStatus: "accepted" }],
+              },
+            ],
+          },
+        },
+      } as const;
+    });
+    const output = empty();
+    await refreshRecruitingCorrespondence(
+      { prisma, connectors: { execute } as Pick<ConnectorProvider, "execute"> },
+      { ...actor, userId: "moved-calendar-user" },
+      { roleId: "role", threadId: "thread", view: "interview" },
+      [source("calendar")],
+      output,
+    );
+    expect(output.events).toHaveLength(1);
+    expect(output.events[0]).toMatchObject({
+      id: "calendar:same-event",
+      start,
+      roleAssociation: "booking",
+      attendees: ["candidate@example.test"],
+      attendeeResponses: [{ email: "candidate@example.test", status: "accepted" }],
+    });
+  });
   it("does not read the calendar for a role with nobody to match", async () => {
     const { prisma } = fixture();
-    vi.mocked(prisma.externalEffect.findMany).mockResolvedValue([] as never);
+    vi.mocked(prisma.recruitingRoleCampaign.findMany).mockResolvedValue([] as never);
     const execute = vi.fn();
     const output = empty();
     await refreshRecruitingCorrespondence(
@@ -280,15 +399,9 @@ describe("live role correspondence", () => {
       [source("calendar"), source("instantly")],
       empty(),
     );
-    expect(prisma.externalEffect.findMany).toHaveBeenCalledWith({
-      where: {
-        spaceId: actor.spaceId,
-        kind: "instantly_role_campaign",
-        status: "completed",
-        request: { path: ["roleId"], equals: "role" },
-      },
+    expect(prisma.recruitingRoleCampaign.findMany).toHaveBeenCalledWith({
+      where: { spaceId: actor.spaceId, roleId: "role" },
       orderBy: { createdAt: "asc" },
-      select: { idempotencyKey: true, result: true },
     });
   });
   it("reads the account calendar once for all roles opened together", async () => {
@@ -337,61 +450,55 @@ describe("live role correspondence", () => {
     );
     expect(execute).toHaveBeenCalledTimes(2);
   });
-  it.each(["calendar", "cal"] as const)(
-    "follows %s calendar continuation when the role's interview is on a later provider page",
-    async (kind) => {
-      const { prisma } = fixture();
-      const execute = vi.fn(async function* (call: { args: Record<string, unknown> }) {
-        const later = kind === "calendar" ? call.args.pageToken === "next" : call.args.skip === 1;
-        const row = {
-          id: later ? "interview" : "unrelated",
-          uid: later ? "interview" : "unrelated",
-          summary: "Interview",
-          title: "Interview",
-          start:
-            kind === "calendar" ? { dateTime: "2026-10-31T12:00:00Z" } : "2026-10-31T12:00:00Z",
-          end: kind === "calendar" ? { dateTime: "2026-10-31T13:00:00Z" } : "2026-10-31T13:00:00Z",
-          attendees: [{ email: later ? "candidate@example.test" : "unrelated@example.test" }],
-        };
-        yield {
-          type: "result",
-          data: {
-            structuredContent:
-              kind === "calendar"
-                ? { events: later ? [row] : [], ...(later ? {} : { nextPageToken: "next" }) }
-                : { status: "success", data: [row], pagination: { hasNextPage: !later } },
-          },
-        } as const;
-      });
-      const output = empty();
-      const calendar = {
-        ...source("calendar"),
-        id: `pagination-${kind}`,
-        provider: { kind, tools: [] },
+  it("follows calendar continuation when the role's interview is on a later provider page", async () => {
+    const { prisma } = fixture();
+    const execute = vi.fn(async function* (call: { args: Record<string, unknown> }) {
+      const later = call.args.pageToken === "next";
+      const row = {
+        id: later ? "interview" : "unrelated",
+        summary: "Interview",
+        start: { dateTime: "2026-10-31T12:00:00Z" },
+        end: { dateTime: "2026-10-31T13:00:00Z" },
+        attendees: [{ email: later ? "candidate@example.test" : "unrelated@example.test" }],
       };
-      await refreshRecruitingCorrespondence(
-        { prisma, connectors: { execute } },
-        actor,
-        { roleId: "role", threadId: "thread", view: "interview" },
-        [calendar],
-        output,
-      );
-      expect(execute).toHaveBeenCalledTimes(2);
-      expect(output.events.map((event) => event.id)).toEqual([
-        kind === "calendar" ? `${calendar.id}:interview` : `${calendar.id}:booking:interview`,
-      ]);
-      expect(output.partial).toBe(false);
-    },
-  );
+      yield {
+        type: "result",
+        data: {
+          structuredContent: {
+            events: later ? [row] : [],
+            ...(later ? {} : { nextPageToken: "next" }),
+          },
+        },
+      } as const;
+    });
+    const output = empty();
+    const calendar = {
+      ...source("calendar"),
+      id: "pagination-calendar",
+      provider: { kind: "calendar", tools: [] },
+    };
+    await refreshRecruitingCorrespondence(
+      { prisma, connectors: { execute } },
+      actor,
+      { roleId: "role", threadId: "thread", view: "interview" },
+      [calendar],
+      output,
+    );
+    expect(execute).toHaveBeenCalledTimes(2);
+    expect(output.events.map((event) => event.id)).toEqual([`${calendar.id}:interview`]);
+    expect(output.partial).toBe(false);
+  });
   it("follows campaign mail pagination and keeps definitive received direction", async () => {
     const { prisma } = fixture();
+    let includeOtherContact = false;
     const email = (index: number) => ({
       id: `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
       timestamp_created: "2026-10-30T12:00:00Z",
       timestamp_email: "2026-10-30T12:00:00Z",
       message_id: `msg-${index}`,
       subject: `Reply ${index}`,
-      from_address_email: "candidate@example.test",
+      from_address_email:
+        includeOtherContact && index === 15 ? "another@example.test" : "candidate@example.test",
       to_address_email_list: "recruiter@example.test",
       body: { text: "Interested" },
       organization_id: "00000000-0000-4000-8000-000000000002",
@@ -424,11 +531,26 @@ describe("live role correspondence", () => {
     expect(output.emails.every((email) => email.direction === "received")).toBe(true);
     expect(execute).toHaveBeenCalledTimes(3);
     expect(execute.mock.calls[1]?.[0].args.starting_after).toBe("100");
+    includeOtherContact = true;
+    execute.mockClear();
+    const exact = empty();
+    await refreshRecruitingCorrespondence(
+      { prisma, connectors: { execute } as Pick<ConnectorProvider, "execute"> },
+      actor,
+      { roleId: "role", threadId: "thread", view: "inbox", contactEmail: "candidate@example.test" },
+      [source("instantly")],
+      exact,
+    );
+    expect(execute.mock.calls.every(([call]) => call.args.lead === "candidate@example.test")).toBe(
+      true,
+    );
+    expect(exact.emails).toHaveLength(204);
+    expect(exact.emails.every((mail) => mail.sender === "candidate@example.test")).toBe(true);
   });
   it("shows a reply the mail service filed under another of the account's campaigns when the role emailed that person", async () => {
     // The service files a person's reply under their newest campaign: Ada, emailed by the role and
     // then by a one-off from the main conversation, answered there, and the role's Inbox was empty.
-    const { prisma } = fixture();
+    const { prisma, rawQuery } = fixture();
     const oneOff = "00000000-0000-4000-8000-0000000000c2";
     const email = (id: number, campaign: string, ue_type: 1 | 2, lead: string) => ({
       id: `00000000-0000-4000-8000-${String(id).padStart(12, "0")}`,
@@ -445,10 +567,12 @@ describe("live role correspondence", () => {
       eaccount: "recruiter@example.test",
       ue_type,
     });
-    vi.mocked(prisma.$queryRaw)
-      .mockResolvedValueOnce([{ campaign_id: oneOff }] as never)
-      // The role's own confirmed send emailed Ada.
-      .mockResolvedValueOnce([{ email: "ada@example.test" }] as never);
+    rawQuery.mockImplementation(async (statement) => {
+      const sql = statement.join("?");
+      if (sql.includes("AS campaign_id FROM external_effects")) return [{ campaign_id: oneOff }];
+      if (sql.includes("AS email FROM external_effects")) return [{ email: "ada@example.test" }];
+      return [];
+    });
     const jobs = { enqueue: vi.fn(async (_job: { payload: unknown }) => undefined) };
     const execute = vi.fn(async function* (call: { args: Record<string, unknown> }) {
       const items =
@@ -496,12 +620,9 @@ describe("live role correspondence", () => {
   it("reads the role's imported campaign beside its own", async () => {
     const { prisma } = fixture();
     const imported = "00000000-0000-4000-8000-000000000009";
-    vi.mocked(prisma.externalEffect.findMany).mockResolvedValueOnce([
-      { idempotencyKey: "instantly-role-campaign:instantly:role", result: { campaignId } },
-      {
-        idempotencyKey: "instantly-role-campaign:instantly:role:history",
-        result: { campaignId: imported },
-      },
+    vi.mocked(prisma.recruitingRoleCampaign.findMany).mockResolvedValueOnce([
+      roleCampaign("instantly-role-campaign:instantly:role", campaignId),
+      roleCampaign("instantly-role-campaign:instantly:role:history", imported),
     ] as never);
     const execute = vi.fn(async function* () {
       yield { type: "result", data: { structuredContent: { items: [] } } } as const;
@@ -521,20 +642,14 @@ describe("live role correspondence", () => {
     // never reached the Inbox.
     const { prisma } = fixture();
     const clone = "00000000-0000-4000-8000-000000000010";
-    vi.mocked(prisma.externalEffect.findMany).mockResolvedValueOnce([
-      { idempotencyKey: "instantly-role-campaign:instantly:role", result: { campaignId } },
-      {
-        idempotencyKey: `instantly-role-campaign:instantly:role:campaign:${campaignId}`,
-        result: { campaignId },
-      },
-      {
-        idempotencyKey: `instantly-role-campaign:instantly:role:campaign:${clone}`,
-        result: { campaignId: clone },
-      },
-      {
-        idempotencyKey: "instantly-role-campaign:elsewhere:role:campaign:x",
-        result: { campaignId: "00000000-0000-4000-8000-000000000011" },
-      },
+    vi.mocked(prisma.recruitingRoleCampaign.findMany).mockResolvedValueOnce([
+      roleCampaign("instantly-role-campaign:instantly:role", campaignId),
+      roleCampaign(`instantly-role-campaign:instantly:role:campaign:${campaignId}`, campaignId),
+      roleCampaign(`instantly-role-campaign:instantly:role:campaign:${clone}`, clone),
+      roleCampaign(
+        "instantly-role-campaign:elsewhere:role:campaign:x",
+        "00000000-0000-4000-8000-000000000011",
+      ),
     ] as never);
     const execute = vi.fn(async function* () {
       yield { type: "result", data: { structuredContent: { items: [] } } } as const;
@@ -549,56 +664,40 @@ describe("live role correspondence", () => {
     const calls = execute.mock.calls as unknown as [{ args: Record<string, unknown> }][];
     expect(calls.map((call) => call[0].args.campaign_id)).toEqual([campaignId, clone]);
   });
-  it.each(["calendar", "cal"] as const)(
-    "rejects malformed %s provider identities before generating event keys",
-    async (provider) => {
-      const { prisma } = fixture();
-      const identity = provider === "calendar" ? "id" : "uid";
-      const base = {
-        title: "Interview",
-        summary: "Interview",
-        start:
-          provider === "calendar" ? { dateTime: "2026-10-31T12:00:00Z" } : "2026-10-31T12:00:00Z",
-        end:
-          provider === "calendar" ? { dateTime: "2026-10-31T13:00:00Z" } : "2026-10-31T13:00:00Z",
-        attendees: [{ email: "candidate@example.test" }],
-      };
-      const rows = [undefined, null, 17, {}, "", "   ", "valid-a", "valid-b"].map((id) => ({
-        ...base,
-        [identity]: id,
-      }));
-      const execute = async function* () {
-        yield {
-          type: "result",
-          data: {
-            structuredContent:
-              provider === "calendar"
-                ? { events: rows }
-                : { status: "success", data: rows, pagination: { hasNextPage: false } },
-          },
-        } as const;
-      };
-      const calendar = {
-        ...source("calendar"),
-        id: `malformed-${provider}`,
-        provider: { kind: provider, tools: [] },
-      };
-      const output = empty();
-      await refreshRecruitingCorrespondence(
-        { prisma, connectors: { execute } },
-        actor,
-        { roleId: "role", threadId: "thread", view: "interview" },
-        [calendar],
-        output,
-      );
-      const prefix = provider === "calendar" ? calendar.id : `${calendar.id}:booking`;
-      expect(output.events.map((event) => event.id)).toEqual([
-        `${prefix}:valid-a`,
-        `${prefix}:valid-b`,
-      ]);
-      expect(output.partial).toBe(true);
-    },
-  );
+  it("rejects malformed calendar event identities before generating event keys", async () => {
+    const { prisma } = fixture();
+    const base = {
+      summary: "Interview",
+      start: { dateTime: "2026-10-31T12:00:00Z" },
+      end: { dateTime: "2026-10-31T13:00:00Z" },
+      attendees: [{ email: "candidate@example.test" }],
+    };
+    const rows = [undefined, null, 17, {}, "", "   ", "valid-a", "valid-b"].map((id) => ({
+      ...base,
+      id,
+    }));
+    const execute = async function* () {
+      yield { type: "result", data: { structuredContent: { events: rows } } } as const;
+    };
+    const calendar = {
+      ...source("calendar"),
+      id: "malformed-calendar",
+      provider: { kind: "calendar", tools: [] },
+    };
+    const output = empty();
+    await refreshRecruitingCorrespondence(
+      { prisma, connectors: { execute } },
+      actor,
+      { roleId: "role", threadId: "thread", view: "interview" },
+      [calendar],
+      output,
+    );
+    expect(output.events.map((event) => event.id)).toEqual([
+      `${calendar.id}:valid-a`,
+      `${calendar.id}:valid-b`,
+    ]);
+    expect(output.partial).toBe(true);
+  });
   it("reports provider failures instead of a fabricated connection requirement", async () => {
     const { prisma } = fixture();
     const execute = async function* () {
@@ -618,7 +717,7 @@ describe("live role correspondence", () => {
   });
   it("shows no replies for a role without a campaign instead of an unknown count", async () => {
     const { prisma } = fixture();
-    vi.mocked(prisma.externalEffect.findMany).mockResolvedValueOnce([] as never);
+    vi.mocked(prisma.recruitingRoleCampaign.findMany).mockResolvedValueOnce([] as never);
     const execute = vi.fn(async function* () {});
     const output = empty();
     await refreshRecruitingCorrespondence(
@@ -810,7 +909,7 @@ it("recognizes a shortened provider list as a preview and reads only the selecte
     [source("instantly")],
     bounded,
   );
-  expect(bounded.emails[0]).toMatchObject({ body: fullBody.slice(0, 50000), snippet: true });
+  expect(bounded.emails[0]).toMatchObject({ body: fullBody, snippet: false });
   expect(enqueue).toHaveBeenCalledWith(
     expect.objectContaining({
       payload: {

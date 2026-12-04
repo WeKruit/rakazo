@@ -154,6 +154,7 @@ it("server-pages the same stored cards, filters each block, and clears accumulat
           emailIds: ["anchor"],
         },
       }),
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
     );
     await render("role-b");
     expect(container.textContent).not.toContain("Role A");
@@ -182,7 +183,7 @@ it("updates a loaded older card from its terminal event beyond the latest fifty 
   const latest = Array.from({ length: 50 }, (_, index) =>
     message(`recent-${index}`, index + 51, [block(`Recent ${index}`)]),
   );
-  const older = message("old-card", 1, [block("Older pending reply")]);
+  let older = message("old-card", 1, [block("Older pending reply")]);
   messages.mockImplementation(async (input: { before?: number }) => ({
     threadId: "chat",
     messages: input.before === undefined ? latest : [older],
@@ -219,11 +220,11 @@ it("updates a loaded older card from its terminal event beyond the latest fifty 
         .find((button) => button.textContent?.includes("Older pending reply"))!
         .click(),
     );
-    expect(messages).toHaveBeenLastCalledWith(expect.objectContaining({ before: undefined }));
     const sent = block("Edited reply");
     sent.mailReply!.status = "sent";
     sent.mailReply!.canAnswer = false;
     sent.mailReply!.sentAt = "2026-11-01T12:01:00Z";
+    older = { ...older, blocks: [sent] };
     await act(async () =>
       events.onEvent!({
         type: "thread.message.updated",
@@ -231,12 +232,56 @@ it("updates a loaded older card from its terminal event beyond the latest fifty 
         payload: { messageId: "old-card", blocks: [sent] },
       }),
     );
-    expect(container.textContent).toContain("Edited reply sent");
+    await vi.waitFor(
+      async () => {
+        await act(async () => {});
+        expect(container.textContent).toContain("Edited reply sent");
+      },
+      { timeout: 3000 },
+    );
     expect(container.textContent).not.toContain("Older pending reply needs_approval");
     expect(answer).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ messageId: "old-card" }),
     );
   } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
+it("reads the current card after coming back online even without a thread event", async () => {
+  let sent = false;
+  messages.mockImplementation(async () => {
+    const draft = block("Candidate response");
+    if (sent) {
+      draft.mailReply!.status = "sent";
+      draft.mailReply!.canAnswer = false;
+    }
+    return { threadId: "chat", messages: [message("card", 1, [draft])], olderCursor: null };
+  });
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => {
+      root.render(
+        <MailReplyCards
+          conversation={{ groupId: "role-online" }}
+          filter={{ sourceId: "mail", mailbox: "sender@example.test", threadId: "email-thread" }}
+        />,
+      );
+    });
+    await vi.waitFor(() => expect(container.textContent).toContain("needs_approval"));
+    await act(async () => {
+      window.dispatchEvent(new Event("offline"));
+    });
+    sent = true;
+    await act(async () => {
+      window.dispatchEvent(new Event("online"));
+    });
+    await vi.waitFor(() => expect(container.textContent).toContain("Candidate response sent"));
+  } finally {
+    window.dispatchEvent(new Event("online"));
     await act(async () => root.unmount());
     container.remove();
   }

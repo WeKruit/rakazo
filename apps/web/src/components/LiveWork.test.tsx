@@ -134,21 +134,6 @@ it("shows the phase without a clock before any run executes", () => {
   expect(container.textContent).toBe("");
 });
 
-it("shows business progress beside the step in flight", () => {
-  const session = observeWorkSession(
-    null,
-    { runs: [{ id: "r1", status: "running", startedAt: at(0) }], messages: [liveRow] },
-    at(42),
-  );
-  act(() =>
-    root.render(<LiveWork session={session} live label="Working…" detail="12 people added" />),
-  );
-  expect(container.querySelector('[data-testid="live-work-detail"]')?.textContent).toBe(
-    "12 people added",
-  );
-  expect(container.textContent).toContain("Searching candidates…");
-});
-
 it("opens and cancels only the selected handed-off stage, keeping its transcript after completion", async () => {
   const onOpenStage = vi.fn();
   const onCancelStage = vi.fn(async () => {});
@@ -158,7 +143,7 @@ it("opens and cancels only the selected handed-off stage, keeping its transcript
     seq: 6,
     role: "bot",
     blocks: [
-      { kind: "steps", steps: [{ label: "Recruiting research", count: 2 }] },
+      { kind: "steps", steps: [{ label: "Mcp  autumn  research", count: 2 }] },
     ] as MessageBlock[],
   };
   let session = observeWorkSession(

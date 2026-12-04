@@ -1,3 +1,4 @@
+import type { RecruitingChatContext, RecruitingCorrespondenceReference } from "@rakazo/contracts";
 import { isServerUnreachable } from "./user-error.js";
 
 /** Waits between tries: seven tries over about a minute. */
@@ -47,4 +48,38 @@ export async function retrySend<T>(
       if (options.keepTrying && !options.keepTrying()) throw error;
     }
   }
+}
+
+/** One message from any composer: where it goes and what the recruiter wrote or picked. */
+export type ThreadMessageSend = ({ botId: string } | { groupId: string }) & {
+  clientNonce: string;
+  text?: string;
+  uiLocale?: string;
+  mentions?: Array<string | { kind: "bot" | "group" | "routine" | "connector"; id: string }>;
+  connectorNames?: string[];
+  artifactIds?: string[];
+  replyToMessageId?: string;
+  replyQuote?: string;
+  correspondenceReference?: RecruitingCorrespondenceReference;
+  recruitingContext?: RecruitingChatContext;
+};
+
+/**
+ * The one send every composer uses (web, the docked Kruit pane, mobile). The body is the
+ * recruiter's words and chips only; the server decides who takes it. A nonce makes a retry,
+ * here or after a reload, the same send.
+ */
+export function sendThreadMessage<T>(
+  request: (input: ThreadMessageSend) => Promise<T>,
+  message: ThreadMessageSend,
+  options: Parameters<typeof retrySend>[1] = {},
+): Promise<T> {
+  const input: ThreadMessageSend = {
+    ...message,
+    text: message.text?.trim() ? message.text : undefined,
+    mentions: message.mentions?.length ? message.mentions : undefined,
+    connectorNames: message.connectorNames?.length ? message.connectorNames : undefined,
+    artifactIds: message.artifactIds?.length ? message.artifactIds : undefined,
+  };
+  return retrySend(() => request(input), options);
 }

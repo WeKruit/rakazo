@@ -17,3 +17,8 @@ export const AskPanelContext = createContext<AskPanel | null>(null);
 
 /** The gray suggested answer for the newest card; Tab in its answer box accepts it. */
 export const AskSuggestionContext = createContext<{ messageId: string; text: string } | null>(null);
+
+/** Sends candidate feedback from a published list into its role's own conversation. */
+export const RoleFeedbackContext = createContext<
+  { send: (text: string) => Promise<boolean>; refreshSignal: number } | null
+>(null);

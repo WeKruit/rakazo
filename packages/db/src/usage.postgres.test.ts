@@ -76,9 +76,6 @@ describePostgres("usage ledger (PostgreSQL)", () => {
     const message = await prisma.message.create({
       data: { threadId, seq: 0, role: "user", blocks: [{ kind: "text", text: "Hire" }] },
     });
-    const task = await prisma.task.create({
-      data: { spaceId, userId, botId, threadId, prompt: "Synthetic", status: "running" },
-    });
     runId = (
       await prisma.run.create({
         data: {
@@ -86,7 +83,6 @@ describePostgres("usage ledger (PostgreSQL)", () => {
           userId,
           botId,
           threadId,
-          taskId: task.id,
           status: "running",
           trigger: "user",
           sourceMessageId: message.id,
@@ -182,8 +178,6 @@ describePostgres("usage ledger (PostgreSQL)", () => {
 
     const costs = await db.summarizeUsageCosts(prisma, actor);
     expect(costs.total).toEqual({ credits: 257.8, pending: true });
-    // A new account starts with $50 of cost at the default 200 credits per dollar.
-    expect(costs.remaining).toBe(10_000 - 257.8);
     expect(costs.canViewInternalCosts).toBe(false);
     expect(JSON.stringify(costs)).not.toMatch(/costUsd|tokens|services|accounts/);
     const [role] = costs.roles;
@@ -209,7 +203,7 @@ describePostgres("usage ledger (PostgreSQL)", () => {
       where: { id: userId },
       data: { email: `${userId}@WeKruit.com`, emailVerified: true },
     });
-    expect(await db.remainingUsageCredits(prisma, userId)).toBeNull();
+    expect((await db.summarizeUsageCosts(prisma, actor)).canViewInternalCosts).toBe(true);
     // An enrichment job reports its credits once finished; reading it again is not new spend.
     const finished = {
       content: [
@@ -331,6 +325,142 @@ describePostgres("usage ledger (PostgreSQL)", () => {
     // A changed catalog cannot reprice finalized token history.
     const again = await db.summarizeInternalUsageCosts(prisma, { priceTokens: () => 99 });
     expect(again.accounts.find((value) => value.userId === userId)!.credits).toBe(account.credits);
+  });
+
+  it("sums an account's spend this month against the deployment's cap", async () => {
+    const capUserId = `usage-cap-${suffix}`;
+    await prisma.user.create({
+      data: { id: capUserId, name: "Recruiter", email: `${capUserId}@x.test` },
+    });
+    const capBot = await prisma.bot.create({
+      data: { spaceId, userId: capUserId, name: "Main", color: "blue" },
+    });
+    const thread = await prisma.thread.create({
+      data: { spaceId, userId: capUserId, botId: capBot.id },
+    });
+    const capRun = await prisma.run.create({
+      data: {
+        spaceId,
+        userId: capUserId,
+        botId: capBot.id,
+        threadId: thread.id,
+        status: "running",
+        trigger: "user",
+      },
+    });
+    const now = new Date();
+    const model = (costUsd: number, createdAt: Date) =>
+      prisma.usageRecord.create({
+        data: {
+          spaceId,
+          userId: capUserId,
+          runId: capRun.id,
+          provider: "openai",
+          model: "gpt-test",
+          costUsd,
+          createdAt,
+        },
+      });
+    const call = async (serverId: string, toolName: string, result?: Record<string, unknown>) => {
+      const effect = await prisma.externalEffect.create({
+        data: {
+          spaceId,
+          runId: capRun.id,
+          kind: "connector",
+          idempotencyKey: `cap:${suffix}:${seq++}`,
+          status: "executing",
+          request: [
+            "__rakazoCatalogTool",
+            `${toolName}_execute_tool`,
+            {},
+            { connectorId: "mcp", resourceId: serverId, toolName },
+          ],
+        },
+      });
+      await prisma.externalEffect.update({
+        where: { id: effect.id },
+        data: {
+          status: "completed",
+          ...(result ? { result: result as never } : {}),
+        },
+      });
+    };
+    // Model spend this month, and a month earlier that no longer counts.
+    await model(50, now);
+    await model(500, new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1) - 1));
+    // A people-search run's provider-reported dollars, and one priced search call.
+    await prisma.usageRecord.create({
+      data: {
+        spaceId,
+        userId: capUserId,
+        runId: capRun.id,
+        provider: "people-search",
+        model: "agent_run",
+        unit: "credits",
+        quantity: 30,
+        costUsd: 30,
+        costSource: "provider-reported",
+        callId: `cap-agent-${suffix}`,
+      },
+    });
+    await call(searchServerId, "web_search_advanced_exa");
+    // A contact lookup that paid for ten people.
+    await call(enrichServerId, "native_find_emails", {
+      structuredContent: {
+        source: "local_contact_lookup",
+        people: [],
+        summary: { paid_lookups: 10 },
+      },
+    });
+
+    const settings = await prisma.deploymentSettings.findUnique({
+      where: { id: "default" },
+    });
+    try {
+      await prisma.deploymentSettings.upsert({
+        where: { id: "default" },
+        create: { id: "default" },
+        update: { ownerUserId: null, accountMonthlySpendCapUsd: 200 },
+      });
+      // 50 model + 30 search run + 7/1000 search call + 10 lookups at 29/500.
+      expect(await db.accountSpend(prisma, capUserId, now)).toEqual({
+        spentUsd: 80.587,
+        capUsd: 200,
+        reached: false,
+      });
+      await prisma.deploymentSettings.update({
+        where: { id: "default" },
+        data: { accountMonthlySpendCapUsd: 80 },
+      });
+      expect(await db.accountSpend(prisma, capUserId, now)).toMatchObject({
+        reached: true,
+      });
+      // Next month starts again from nothing spent.
+      const nextMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 2));
+      expect(await db.accountSpend(prisma, capUserId, nextMonth)).toMatchObject({
+        spentUsd: 0,
+        reached: false,
+      });
+      await prisma.deploymentSettings.update({
+        where: { id: "default" },
+        data: { ownerUserId: capUserId },
+      });
+      expect(await db.accountSpend(prisma, capUserId, now)).toBeNull();
+    } finally {
+      if (settings)
+        await prisma.deploymentSettings.update({
+          where: { id: "default" },
+          data: {
+            ownerUserId: settings.ownerUserId,
+            accountMonthlySpendCapUsd: settings.accountMonthlySpendCapUsd,
+          },
+        });
+      else
+        await prisma.deploymentSettings.deleteMany({
+          where: { id: "default" },
+        });
+      await prisma.user.deleteMany({ where: { id: capUserId } });
+    }
   });
 
   it("does not charge a search surcharge for agent runs or status polling", async () => {

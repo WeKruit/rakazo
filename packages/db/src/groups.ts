@@ -8,18 +8,25 @@ import {
   type SpaceGroup,
 } from "@rakazo/contracts";
 import { pendingInputAttention } from "@rakazo/core";
+import type { ConversationWork } from "./background-work.js";
+import { conversationWorkFor } from "./background-work.js";
 import { cancelRunsInTransaction } from "./cancel-runs.js";
 import type { Prisma, PrismaClient } from "./client.js";
 import { expireComputerExecutionLeases } from "./computers.js";
 import { appendEventInTransaction } from "./events.js";
-import { getRecruitingGroupCrmReferences, recruitingCrmConversationId } from "./recruiting.js";
+import {
+  getRecruitingGroupLinks,
+  openRecruitingRoleInTransaction,
+  recruitingCrmConversationId,
+} from "./recruiting.js";
+import { roleRequestFacts } from "./recruiting-request-progress.js";
 import { deleteRecruitingRoles } from "./recruiting-role-delete.js";
+import { roleSearch } from "./role-activity.js";
 import { IsolationError } from "./scope.js";
 import { lockSpaceForContentCreation } from "./spaces.js";
 import {
   activeRunSelection,
   activeRunStatuses,
-  backgroundRunTriggers,
   latestThreadMessages,
   previewFromBlocks,
 } from "./thread-listing.js";
@@ -38,7 +45,6 @@ type GroupRecord = {
   thread: {
     id: string;
     unread: boolean;
-    runs?: Array<{ id: string; status: string }>;
   } | null;
   members: Array<{
     bot: {
@@ -69,7 +75,11 @@ function mapGroupMembers(members: GroupRecord["members"]): GroupMember[] {
   }));
 }
 
-function mapGroup(group: GroupRecord, previews: LatestPreviews): Group {
+function mapGroup(
+  group: GroupRecord,
+  previews: LatestPreviews,
+  work?: Map<string, ConversationWork>,
+): Group {
   if (!group.thread) throw new IsolationError("Group is missing its thread");
   const preview = previewFromBlocks(previews.get(group.thread.id)?.[0]?.blocks);
   return {
@@ -83,10 +93,10 @@ function mapGroup(group: GroupRecord, previews: LatestPreviews): Group {
     threadId: group.thread.id,
     preview,
     unread: group.thread.unread,
-    ...(group.thread.runs
+    ...(work
       ? {
-          needsInput: group.thread.runs.some((run) => run.status === "waiting_input"),
-          working: group.thread.runs.some((run) => run.status !== "waiting_input"),
+          needsInput: work.get(group.thread.id)?.waitingInput ?? false,
+          working: work.get(group.thread.id)?.working ?? false,
         }
       : {}),
     updatedAt: group.updatedAt.toISOString(),
@@ -168,27 +178,12 @@ function groupPreviews(
   return latestThreadMessages(
     db,
     groups.flatMap((group) => (group.thread ? [group.thread.id] : [])),
-    { take: 1, hideAutocontinue: true },
+    { take: 1 },
   );
 }
 
-const workingRunStatuses = ["queued", "leased", "running"];
-
 const groupInclude = {
-  thread: {
-    include: {
-      // Runs paused on the user's answer or approval, and replies running, in this conversation.
-      runs: {
-        where: {
-          OR: [
-            { status: "waiting_input" },
-            { status: { in: workingRunStatuses }, trigger: { notIn: backgroundRunTriggers } },
-          ] as Prisma.RunWhereInput[],
-        },
-        select: { id: true, status: true },
-      },
-    },
-  },
+  thread: true,
   members: {
     where: { bot: { archivedAt: null } },
     include: {
@@ -349,11 +344,15 @@ export async function createGroupInTransaction(
 
 export function createGroupRepos(prisma: PrismaClient) {
   async function mapOwnedGroup(actor: Actor, group: GroupRecord): Promise<Group> {
-    const reference = (await getRecruitingGroupCrmReferences(prisma, actor, [group.id])).get(
-      group.id,
-    );
-    const previews = await groupPreviews(prisma, [group]);
-    return { ...mapGroup(group, previews), ...(reference ? { crmRoleReference: reference } : {}) };
+    const link = (await getRecruitingGroupLinks(prisma, actor, [group.id])).get(group.id);
+    const [previews, work] = await Promise.all([
+      groupPreviews(prisma, [group]),
+      conversationWorkFor(prisma, group.thread ? [group.thread.id] : []),
+    ]);
+    return {
+      ...mapGroup(group, previews, work),
+      ...link,
+    };
   }
   async function listSpaceGroupsForSpaces(
     actor: Actor,
@@ -390,13 +389,14 @@ export function createGroupRepos(prisma: PrismaClient) {
   return {
     async listGroups(
       actor: Actor,
-      options: { archived?: boolean; offset?: number; limit?: number } = {},
+      options: { archived?: boolean; offset?: number; limit?: number; ids?: string[]; deferRoleProgress?: boolean } = {},
     ): Promise<Group[]> {
       const groups = await prisma.chatGroup.findMany({
         where: {
           spaceId: actor.spaceId,
           userId: actor.userId,
           archivedAt: options.archived ? { not: null } : null,
+          ...(options.ids ? { id: { in: options.ids } } : {}),
         },
         include: groupInclude,
         orderBy: [{ pinned: "desc" }, { updatedAt: "desc" }, { id: "asc" }],
@@ -404,15 +404,27 @@ export function createGroupRepos(prisma: PrismaClient) {
           ? {}
           : { take: Math.min(200, Math.max(1, options.limit)), skip: options.offset ?? 0 }),
       });
-      const waitingRunIds = groups.flatMap(
-        (group) => group.thread?.runs.map((run) => run.id) ?? [],
+      const shown = groups.filter((group) => hasMinimumActiveMembers(group.members));
+      const roleOf = (group: (typeof shown)[number]) => group.thread?.activeRecruitingRoleId;
+      const [previews, work, requestFacts] = await Promise.all([
+        groupPreviews(prisma, shown),
+        conversationWorkFor(
+          prisma,
+          shown.flatMap((group) => (group.thread ? [group.thread.id] : [])),
+        ),
+        roleRequestFacts(
+          prisma,
+          actor,
+          options.deferRoleProgress ? [] : shown.flatMap((group) => roleOf(group) ?? []),
+        ),
+      ]);
+      const waitingRunIds = [...work.values()].flatMap((thread) =>
+        thread.turns.map((run) => run.id),
       );
       // messages has no runId index; the waiting threads' ids keep this on (threadId, seq).
-      const waitingThreadIds = groups.flatMap((group) =>
-        group.thread?.runs.length ? [group.thread.id] : [],
+      const waitingThreadIds = [...work.values()].flatMap((thread) =>
+        thread.turns.length ? [thread.threadId] : [],
       );
-      const shown = groups.filter((group) => hasMinimumActiveMembers(group.members));
-      const previews = await groupPreviews(prisma, shown);
       const pendingCards = waitingRunIds.length
         ? await prisma.message.findMany({
             where: {
@@ -425,13 +437,13 @@ export function createGroupRepos(prisma: PrismaClient) {
             select: { threadId: true, blocks: true },
           })
         : [];
-      const references = await getRecruitingGroupCrmReferences(
+      const links = await getRecruitingGroupLinks(
         prisma,
         actor,
         groups.map((group) => group.id),
       );
       return shown.map((group) => ({
-        ...mapGroup(group as GroupRecord, previews),
+        ...mapGroup(group as GroupRecord, previews, work),
         attention: pendingCards
           .filter((card) => card.threadId === group.thread?.id)
           .map((card) => pendingInputAttention(card.blocks))
@@ -440,7 +452,18 @@ export function createGroupRepos(prisma: PrismaClient) {
               kind === "approval" || next === "approval" ? "approval" : (next ?? kind),
             null,
           ),
-        ...(references.has(group.id) ? { crmRoleReference: references.get(group.id)! } : {}),
+        ...links.get(group.id),
+        // The same facts the run facts read for a role (readRoleActivity), so every place agrees.
+        ...(roleOf(group) && !options.deferRoleProgress
+          ? {
+              progress: requestFacts.get(roleOf(group)!)?.progress,
+              searching:
+                !requestFacts.get(roleOf(group)!)?.progress.unconfirmedSearch &&
+                !requestFacts.get(roleOf(group)!)?.progress.searchReadIssue &&
+                (Boolean(requestFacts.get(roleOf(group)!)?.progress.activeSearchRunId) ||
+                  roleSearch(work.get(group.thread!.id)) !== null),
+            }
+          : {}),
       }));
     },
 
@@ -481,20 +504,33 @@ export function createGroupRepos(prisma: PrismaClient) {
         name: string;
         botIds: string[];
         crmRoleReference?: RecruitingCrmRoleReference;
+        role?: boolean;
       },
     ): Promise<Group> {
-      const created = await prisma.$transaction((tx) =>
-        createGroupInTransaction(tx, actor, {
-          ...input,
+      const { role, ...group } = input;
+      return prisma.$transaction(async (tx) => {
+        const opened = await createGroupInTransaction(tx, actor, {
+          ...group,
           ...(input.crmRoleReference
             ? { id: recruitingCrmConversationId(actor, input.crmRoleReference) }
             : {}),
-        }),
-      );
-      return {
-        ...mapGroup(created as GroupRecord, new Map()),
-        ...(input.crmRoleReference ? { crmRoleReference: input.crmRoleReference } : {}),
-      };
+        });
+        // A role and its conversation are one object; a repeat finds both.
+        const dto = mapGroup(opened as GroupRecord, new Map());
+        if (opened.thread?.activeRecruitingRoleId) {
+          const links = await getRecruitingGroupLinks(tx, actor, [opened.id]);
+          return { ...dto, ...links.get(opened.id) };
+        }
+        if (role && opened.thread) {
+          const workspace = await openRecruitingRoleInTransaction(tx, actor, {
+            threadId: opened.thread.id,
+            title: input.name,
+          });
+          dto.roleId = workspace.role.id;
+        }
+        if (input.crmRoleReference) dto.crmRoleReference = input.crmRoleReference;
+        return dto;
+      });
     },
 
     async updateGroup(
@@ -546,7 +582,7 @@ export function createGroupRepos(prisma: PrismaClient) {
                   in: ["queued", "leased", "running", "waiting_input", "waiting_takeover"],
                 },
               },
-              select: { id: true, taskId: true },
+              select: { id: true },
             })
           : [];
         if (activeRuns.length) {
@@ -612,7 +648,7 @@ export function createGroupRepos(prisma: PrismaClient) {
               threadId: current.thread.id,
               status: { in: activeRunStatuses },
             },
-            select: { id: true, taskId: true },
+            select: { id: true },
           });
           const runIds = activeRuns.map((run) => run.id);
           const now = new Date();

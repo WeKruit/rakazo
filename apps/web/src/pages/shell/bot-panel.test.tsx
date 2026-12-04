@@ -61,7 +61,6 @@ vi.mock("@rakazo/ui-web", () => ({
   ),
 }));
 vi.mock("./avatar-studio-popover", () => ({ AvatarStudioPopover: () => null }));
-vi.mock("./bot-credentials", () => ({ BotCredentialsSection: () => null }));
 vi.mock("../ScratchpadSection", () => ({ ScratchpadSection: () => null }));
 vi.mock("../KnowledgeSection", () => ({ KnowledgeSection: () => null }));
 
@@ -118,7 +117,6 @@ async function render(description = "Billing", instructions = longInstructions) 
     root.render(
       <BotSettings
         bot={{ ...bot(description), instructions }}
-        memoryProviderConfigured={false}
         onSkillsChange={() => undefined}
         onSave={onSave}
         onExport={async () => undefined}

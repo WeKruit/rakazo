@@ -8,9 +8,10 @@ import { MemoryRouter, useLocation } from "react-router-dom";
 import { expect, it, vi } from "vitest";
 
 const list = vi.hoisted(() => vi.fn());
+const facets = vi.hoisted(() => vi.fn(async (_input: object, _options: { signal: AbortSignal }) => ({ roles: [], statuses: [], tags: [] })));
 vi.mock("../../lib/rpc", () => ({
   rpc: {
-    recruiting: { contacts: { list, facets: async () => ({ roles: [], statuses: [], tags: [] }) } },
+    recruiting: { contacts: { list, facets } },
   },
 }));
 vi.mock("@lingui/react/macro", () => ({
@@ -61,7 +62,7 @@ it("reveals secondary fields without refetching contacts and retains them when p
     await act(async () =>
       root.render(
         <MemoryRouter>
-          <AllContacts accountKey="test" groups={[]} refreshSignal={0} />
+          <AllContacts accountKey="test" spaceId="space-test" groups={[]} refreshSignal={0} />
         </MemoryRouter>,
       ),
     );
@@ -95,7 +96,9 @@ it("reveals secondary fields without refetching contacts and retains them when p
       view.querySelector<HTMLButtonElement>('[aria-label="Next page"]')!.click(),
     );
     await settle();
-    expect(list).toHaveBeenLastCalledWith({ filters: {}, limit: 50, cursor: "50" });
+    expect(list).toHaveBeenLastCalledWith({ filters: {}, limit: 50, cursor: "50" }, {
+      signal: expect.any(AbortSignal), context: { spaceId: "space-test" },
+    });
     expect(headers()).toContain("Location");
   } finally {
     await act(async () => root.unmount());
@@ -122,7 +125,7 @@ it("leads an empty new account to Kruit instead of a bare empty list", async () 
         <MemoryRouter>
           <Where />
           <AllContacts
-            accountKey="test"
+            accountKey="test" spaceId="space-test"
             groups={[
               { id: "recruiting-global-abc" } as ComponentProps<
                 typeof AllContacts
@@ -146,5 +149,40 @@ it("leads an empty new account to Kruit instead of a bare empty list", async () 
   } finally {
     await act(async () => root.unmount());
     view.remove();
+  }
+});
+
+it("waits for the verified workspace and aborts its unfinished reads when leaving", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  list.mockClear().mockImplementation(() => new Promise(() => {}));
+  facets.mockClear().mockImplementationOnce(() => new Promise(() => {}));
+  const view = document.createElement("div");
+  const root = createRoot(view);
+  const render = (spaceId?: string) => act(async () => root.render(
+    <MemoryRouter>
+      <AllContacts accountKey={JSON.stringify(["user", spaceId])} spaceId={spaceId} groups={[]} refreshSignal={0} />
+    </MemoryRouter>,
+  ));
+  try {
+    await render();
+    expect(list).not.toHaveBeenCalled();
+    expect(facets).not.toHaveBeenCalled();
+    await render("first");
+    const options = { context: { spaceId: "first" }, signal: expect.any(AbortSignal) };
+    expect(list).toHaveBeenCalledExactlyOnceWith({ filters: {}, limit: 50 }, options);
+    expect(facets).not.toHaveBeenCalled();
+    const filter = [...view.querySelectorAll("button")].find((button) => button.textContent === "Filter")!;
+    await act(async () => filter.click());
+    expect(facets).toHaveBeenCalledExactlyOnceWith({}, options);
+    const firstListSignal = list.mock.calls[0]![1].signal;
+    const firstFacetSignal = facets.mock.calls[0]![1].signal;
+    await render("second");
+    expect(firstListSignal.aborted).toBe(true);
+    expect(firstFacetSignal.aborted).toBe(true);
+    expect(list).toHaveBeenCalledTimes(2);
+    expect(facets).toHaveBeenCalledTimes(1);
+  } finally {
+    await act(async () => root.unmount());
+    vi.unstubAllGlobals();
   }
 });

@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 -- CreateTable
 CREATE TABLE "agent_skills" (
     "id" TEXT NOT NULL,

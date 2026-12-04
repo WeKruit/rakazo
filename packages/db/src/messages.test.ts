@@ -61,7 +61,6 @@ function humanSources() {
     { seq: 13, type: "thread.choice", payload: proof("card-2", "answer-2") },
   ];
   const tx = {
-    steeringMessage: { findMany: vi.fn().mockResolvedValue([]) },
     event: { findMany: vi.fn(async () => events) },
     message: {
       findMany: vi.fn(async ({ where }: { where: { id: { in: string[] } } }) =>
@@ -91,8 +90,7 @@ describe("native ordinary Ask continuation", () => {
     );
     expect(f.tx.event.findMany).not.toHaveBeenCalled();
     expect(f.tx.message.findMany).not.toHaveBeenCalled();
-    const { steering: _steering, ...loaded } = await f.load();
-    expect(preloaded).toEqual(loaded);
+    expect(preloaded).toEqual(await f.load());
   });
   it("loads original goal and ordered cards outside recent history, including shared-run composer answers", async () => {
     const f = humanSources();
@@ -147,7 +145,7 @@ describe("native ordinary Ask continuation", () => {
     expect((await f.load()).currentAnswer?.blocks).toEqual([{ kind: "text", text: " seoul " }]);
   });
 
-  it("does not query original sources or steering on an initial continuation probe", async () => {
+  it("does not query original sources on an initial continuation probe", async () => {
     const f = humanSources();
     f.events.length = 0;
     const result = await loadRunHumanSources(
@@ -158,7 +156,6 @@ describe("native ordinary Ask continuation", () => {
     );
     expect(result.currentAnswer).toBeNull();
     expect(f.tx.message.findMany).not.toHaveBeenCalled();
-    expect(f.tx.steeringMessage.findMany).not.toHaveBeenCalled();
   });
 
   it.each(["run.waiting_input", "computer.takeover.requested"])(
@@ -291,21 +288,6 @@ describe("createThreadMessage", () => {
 });
 
 describe("run history isolation", () => {
-  it("keeps a follow-up out of model history until the continuation releases it", async () => {
-    const findMany = vi.fn().mockResolvedValue([]);
-    await loadRunHistoryMessages(
-      { message: { findMany } } as never,
-      { id: "run", threadId: "thread" },
-      10,
-    );
-    expect(findMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: expect.objectContaining({
-          steeringMessages: { none: { originTrigger: "follow_up" } },
-        }),
-      }),
-    );
-  });
   it("only reads the run's own thread, so two users' threads never merge", async () => {
     const table = [
       { id: "m-a", threadId: "thread-a", role: "user", seq: 1 },
@@ -324,16 +306,4 @@ describe("run history isolation", () => {
       expect(call[0].where.threadId).toEqual(expect.any(String));
     }
   });
-});
-
-it("never treats a synthetic continuation as human approval evidence", () => {
-  const row = {
-    role: "user",
-    botId: null,
-    externalTranscriptFor: null,
-    blocks: [{ kind: "text", text: "Continue" }],
-  };
-  expect(isNativeHumanMessage(row as never)).toBe(true);
-  expect(isNativeHumanMessage({ ...row, clientNonce: "autocontinue:run:1" } as never)).toBe(false);
-  expect(isNativeHumanMessage({ ...row, role: "system" } as never)).toBe(false);
 });

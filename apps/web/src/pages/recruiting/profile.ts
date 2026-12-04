@@ -5,7 +5,7 @@ import type {
   RecruitingSavedProfile,
 } from "@rakazo/contracts";
 import { recruitingCandidateSourceText } from "@rakazo/contracts";
-import { hideVendorNames, isVendorUrl } from "@rakazo/core";
+import { isVendorUrl } from "@rakazo/core";
 import type { TimelineEntry } from "./profileTimelineModel";
 import { storedExperienceTimeline, structuredProfileTimeline } from "./profileTimelineModel";
 import { quickOutput } from "./quickOutput";
@@ -102,7 +102,7 @@ function recruiterField(field: Field): Field[] {
   if (field.providerStatus === undefined && /^(?:true|false)$/i.test(field.value?.trim() ?? ""))
     return [];
   const text = (value: string | undefined) =>
-    value ? hideVendorNames(value.replace(PROVENANCE_NOTE, "")).trim() : value;
+    value ? value.replace(PROVENANCE_NOTE, "").trim() : value;
   return [
     {
       ...field,
@@ -140,10 +140,86 @@ export function candidateSections(
   const summary = SUMMARY_LABELS.map((label) =>
     all.find((field) => field.structuredValue === undefined && field.label === label),
   ).find(Boolean);
-  const assessment = take(
-    (field) => field.structuredValue === undefined && ASSESSMENT.test(field.label.trim()),
-  );
-  const assessed = assessment.map((field) => requirementRows(fieldText(field), criterionContext));
+  const assessment = take((field) => ASSESSMENT.test(field.label.trim()) && Boolean(field.value));
+  const assessed = assessment.map((field) => {
+    const value = field.structuredValue;
+    if (value && typeof value === "object" && !Array.isArray(value)) {
+      if (value.assessmentChecked === false) {
+        return {
+          rows: [
+            {
+              key: "unchecked",
+              label: null,
+              status: "not_checked" as const,
+              text: field.value ?? "",
+              sourceUrls: field.sourceUrls,
+            },
+          ],
+          sourceUrls: [],
+        };
+      }
+      if (Array.isArray(value.requirementChecks)) {
+        const rows: RequirementRow[] = [];
+        for (const [i, check] of value.requirementChecks.entries()) {
+          if (
+            !check ||
+            typeof check !== "object" ||
+            Array.isArray(check) ||
+            typeof check.label !== "string" ||
+            typeof check.level !== "string"
+          )
+            continue;
+          const language = check.languageCheck;
+          rows.push({
+            key: `row:${i}`,
+            label: check.label,
+            status: SAVED_LEVELS.get(check.level) ?? "unknown",
+            text: typeof check.evidence === "string" ? check.evidence : "",
+            ...(typeof check.pendingReason === "string"
+              ? { pendingReason: check.pendingReason }
+              : {}),
+            ...(language &&
+            typeof language === "object" &&
+            !Array.isArray(language) &&
+            typeof language.evidence === "string"
+              ? { languageEvidence: language.evidence }
+              : {}),
+            sources: Array.isArray(check.sources)
+              ? check.sources.flatMap((s) =>
+                  s &&
+                  typeof s === "object" &&
+                  !Array.isArray(s) &&
+                  typeof s.url === "string" &&
+                  (s.scope === "person" || s.scope === "finding")
+                    ? [{ url: s.url, scope: s.scope }]
+                    : [],
+                )
+              : undefined,
+            sourceUrls: Array.isArray(check.sourceUrls)
+              ? check.sourceUrls.filter((url): url is string => typeof url === "string")
+              : [],
+          });
+        }
+        if (rows.length) return { rows, sourceUrls: [...field.sourceUrls] };
+      }
+    }
+    const result = requirementRows(fieldText(field), criterionContext);
+    const quotes =
+      value && typeof value === "object" && !Array.isArray(value) ? value.requirementQuotes : null;
+    if (!Array.isArray(quotes) || quotes.length !== result.rows.length) return result;
+    for (const [i, row] of result.rows.entries()) {
+      const quote = quotes[i];
+      if (
+        quote &&
+        typeof quote === "object" &&
+        !Array.isArray(quote) &&
+        quote.label === row.label &&
+        typeof quote.evidence === "string"
+      )
+        row.text = quote.evidence;
+    }
+    return result;
+  });
   const scope = all.find(
     (field) => field.structuredValue === undefined && SCOPE_LABELS.has(field.label.trim()),
   );
@@ -318,7 +394,7 @@ export function candidateSections(
   };
 }
 
-export type RequirementStatus = "match" | "gap" | "partial" | "unknown";
+export type RequirementStatus = "match" | "gap" | "partial" | "unknown" | "not_checked";
 
 /** Saved source context, not evidence of qualification inferred from a skill mention. */
 export type SkillEvidenceSource = {
@@ -343,9 +419,24 @@ export type RequirementRow = {
   /** The search's own short name and verdict for this criterion, when it returned them. */
   brief?: { name: string | null; verdict: string | null };
   text: string;
+  pendingReason?: string;
+  languageEvidence?: string;
+  sources?: readonly { url: string; scope: "person" | "finding" }[];
   sourceUrls: readonly string[];
 };
 
+const SAVED_LEVELS = new Map<string, RequirementStatus>([
+  ["strong", "match"],
+  ["partial", "partial"],
+  ["medium", "partial"],
+  ["weak", "partial"],
+  ["opposite", "gap"],
+  ["silent", "unknown"],
+  ["not_checked", "not_checked"],
+]);
+
+// Earlier report exports serialized their status as a localized column before the dash.
+const UNCHECKED_COLUMN = new Set(["not checked", "未核查", "未检查"]);
 const STATUS_WORDS: [RegExp, RequirementStatus][] = [
   [
     /^(?:unclear|unknown|uncertain|unverified|not assessed|no evidence|not enough evidence|未知|不确定|未评估|无证据)$/i,
@@ -364,6 +455,7 @@ const LINK = /https?:\/\/[^\s,;\]]+/g;
 
 function statusOf(word: string): RequirementStatus | null {
   const clean = word.trim();
+  if (UNCHECKED_COLUMN.has(clean.toLowerCase())) return "not_checked";
   return STATUS_WORDS.find(([pattern]) => pattern.test(clean))?.[1] ?? null;
 }
 
@@ -550,6 +642,8 @@ export function savedProfileFields(profile: RecruitingSavedProfile | null | unde
   return [
     ...field("Profile image url", profile.profileImageUrl),
     ...field("Email", profile.email),
+    ...field("Summary", profile.summary),
+    ...field("Skills", profile.skills?.join(", ")),
     ...field("Current company url", current?.company_url),
     ...field("Current company industry", current?.company_industry),
     ...field("Current company size", current?.company_size),
@@ -570,10 +664,10 @@ export function savedProfileFields(profile: RecruitingSavedProfile | null | unde
           {
             label: "Education",
             value: profile.education
-              .map((school) => summarize([school.school_name, school.degree, school.end_date]))
+              .map((school) => summarize([school.school_name, school.degree, school.field_of_study, school.end_date]))
               .join("\n"),
             structuredValue: profile.education,
-            sourceUrls: [],
+            sourceUrls: profile.educationSourceUrls ?? [],
           },
         ]
       : []),

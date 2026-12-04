@@ -37,6 +37,7 @@ export type LiveThreadMessage = {
   botId?: string;
   runId?: string;
   callId?: string;
+  forwardedFromKruit?: true;
   replyToMessageId?: string;
   replyQuote?: string;
   replyPreview?: ReplyPreview | null;
@@ -214,7 +215,6 @@ function newRun(
     id: runId,
     botId: event.botId,
     threadId: event.threadId,
-    taskId: previous?.taskId ?? runId,
     status,
     trigger,
     routineId: previous?.routineId ?? null,
@@ -415,7 +415,7 @@ function reduce(prev: LiveThread, event: LiveThreadEvent): LiveThread {
     // A person's new turn can run beside background work in bot and group conversations.
     const activeRuns = [...without, run];
     return {
-      ...prev,
+      ...withoutQueued(prev, [payload.sourceMessageId]),
       cursor,
       members: updateMemberStatus(prev.members, event.botId, "running"),
       // A group failure lives only in run; keep it until dismiss so a late member start
@@ -512,10 +512,20 @@ function reduce(prev: LiveThread, event: LiveThreadEvent): LiveThread {
     // it up in activeRuns as well or its error would be dropped with it.
     const endedRun =
       primaryEnded ?? prev.activeRuns?.find((candidate) => candidate.id === event.runId) ?? null;
+    // The server closes the cards the ended run still showed open and sends them with the end.
+    const closedCards = new Map(
+      (Array.isArray(payload.closedCards) ? payload.closedCards : []).flatMap((card) =>
+        card && typeof card.messageId === "string" && Array.isArray(card.blocks)
+          ? [[card.messageId, card.blocks as MessageBlock[]] as const]
+          : [],
+      ),
+    );
     return {
       ...prev,
       cursor,
       messages: prev.messages.flatMap((message) => {
+        const closed = closedCards.get(message.id);
+        if (closed) return [{ ...message, blocks: closed }];
         if (message.id !== progressMessageId(event)) return [message];
         const marker = message.blocks.at(-1);
         let blocks = closeAllToolCalls(message).blocks.filter((block) => block.kind === "steps");
@@ -657,7 +667,7 @@ function reduce(prev: LiveThread, event: LiveThreadEvent): LiveThread {
     const blocks = (payload.blocks as MessageBlock[] | undefined) ?? [];
     const base =
       event.type === "thread.message.created" && payload.role === "user"
-        ? settlePendingUserMessage(prev, blocks)
+        ? settlePendingUserMessage(prev, payload.clientNonce)
         : prev;
     const id = String(payload.messageId ?? event.id ?? `msg:${event.seq ?? 0}`);
     const known = base.messages.find((message) => message.id === id);
@@ -667,6 +677,7 @@ function reduce(prev: LiveThread, event: LiveThreadEvent): LiveThread {
       // An update can leave the call id out (the end_call marker does), so keep the one
       // the message already carries instead of dropping it out of its call.
       callId: typeof payload.callId === "string" ? payload.callId : known?.callId,
+      ...(payload.forwardedFromKruit === true || known?.forwardedFromKruit ? { forwardedFromKruit: true } : {}),
       ...replyMetadata(payload, known),
       createdAt: known?.createdAt ?? event.createdAt,
       ...(payload.internal === true || known?.internal ? { internal: true } : {}),
@@ -712,20 +723,26 @@ export function addPendingUserMessage<S extends LiveThread>(
   input: {
     clientNonce: string;
     text: string;
+    files?: Array<{ id: string; name: string; mimeType: string; size: number }>;
     createdAt: string;
     replyToMessageId?: string;
     replyQuote?: string;
   },
 ): S {
   const id = pendingUserMessageId(input.clientNonce);
-  if (!input.text.trim() || thread.messages.some((message) => message.id === id)) return thread;
+  if ((!input.text.trim() && !input.files?.length) || thread.messages.some((message) => message.id === id)) return thread;
   const message: LiveThreadMessage = {
     id,
     threadId: thread.threadId,
     // Sorts with the newest durable message until the server assigns the real seq.
     seq: thread.messages.at(-1)?.seq ?? 0,
     role: "user",
-    blocks: [{ kind: "text", text: input.text }],
+    blocks: [
+      ...(input.text.trim() ? [{ kind: "text" as const, text: input.text }] : []),
+      ...(input.files ?? []).map(file => ({
+        kind: "file" as const, artifactId: file.id, name: file.name, mimeType: file.mimeType, size: file.size,
+      })),
+    ],
     createdAt: input.createdAt,
     ...(input.replyToMessageId ? { replyToMessageId: input.replyToMessageId } : {}),
     ...(input.replyQuote ? { replyQuote: input.replyQuote } : {}),
@@ -743,18 +760,7 @@ export function hasPendingUserMessage(thread: Pick<LiveThread, "messages"> | nul
   return Boolean(thread?.messages.some(isPendingUserMessage));
 }
 
-function messageText(blocks: readonly MessageBlock[]): string {
-  return blocks
-    .flatMap((block) => (block.kind === "text" ? [block.text] : []))
-    .join("\n")
-    .trim();
-}
-
-/** The durable user message replaces its echo: same text first, else the oldest echo. */
-function settlePendingUserMessage(thread: LiveThread, blocks: readonly MessageBlock[]): LiveThread {
-  const pending = thread.messages.filter(isPendingUserMessage);
-  if (!pending.length) return thread;
-  const text = messageText(blocks);
-  const settled = pending.find((message) => messageText(message.blocks) === text) ?? pending[0];
-  return { ...thread, messages: thread.messages.filter((message) => message !== settled) };
+/** The durable user message replaces the echo the same send made, matched by its nonce. */
+function settlePendingUserMessage(thread: LiveThread, clientNonce: unknown): LiveThread {
+  return typeof clientNonce === "string" ? removePendingUserMessage(thread, clientNonce) : thread;
 }

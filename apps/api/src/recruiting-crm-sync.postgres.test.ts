@@ -6,11 +6,17 @@ import {
   listSyncedRecruitingCrmRoleContacts,
   listSyncedRecruitingSequenceStats,
   listSyncedRecruitingUnassignedSequences,
+  recruitingGlobalGroupId,
 } from "@rakazo/db";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { dueRecruitingCrmOwners } from "./recruiting-crm-autosync.js";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import * as recruitingReads from "./recruiting.js";
+import {
+  dueRecruitingCrmOwners,
+  syncDueRecruitingCrmOwners,
+  syncRecruitingCrmOwner,
+} from "./recruiting-crm-autosync.js";
 import { recordCrmRoleRead, syncRecruitingCrm } from "./recruiting-crm-sync.js";
-import type { ThreadTarget } from "./thread-target.js";
+import { resolveThreadTarget, type ThreadTarget } from "./thread-target.js";
 
 const databaseUrl = process.env.DATABASE_URL;
 const describePostgres =
@@ -272,7 +278,6 @@ describePostgres("CRM sync (PostgreSQL)", () => {
     let calls = 0;
     for (;;) {
       calls++;
-      // A zero budget forces one read per call, so the cursor carries every step.
       const result = await syncRecruitingCrm(
         {
           prisma,
@@ -286,7 +291,7 @@ describePostgres("CRM sync (PostgreSQL)", () => {
         who,
         target,
         { dryRun, ...(cursor ? { cursor } : {}) },
-        { read, budgetMs: 0 },
+        { read },
       );
       if (!result.nextCursor) return { ...result, calls };
       cursor = result.nextCursor;
@@ -311,7 +316,7 @@ describePostgres("CRM sync (PostgreSQL)", () => {
       who,
       chosenTarget,
       input,
-      { read, budgetMs: 0 },
+      { read },
     );
   const scoped = (who: Actor) => ({ userId: who.userId, spaceId: who.spaceId });
 
@@ -332,6 +337,42 @@ describePostgres("CRM sync (PostgreSQL)", () => {
       data: { id: organizationId, name: "Synthetic", slug: organizationId, createdAt: new Date() },
     });
     await prisma.space.create({ data: { id: spaceId, organizationId, name: "Space" } });
+    for (const who of [actor, other]) {
+      await prisma.member.create({
+        data: {
+          id: `m-${who.userId}`,
+          organizationId,
+          userId: who.userId,
+          role: "member",
+          createdAt: new Date(),
+        },
+      });
+      await prisma.spaceMember.create({
+        data: {
+          id: `sm-${who.userId}`,
+          spaceId,
+          organizationId,
+          userId: who.userId,
+          role: "member",
+          createdAt: new Date(),
+        },
+      });
+      const group = await prisma.chatGroup.create({
+        data: {
+          id: recruitingGlobalGroupId(who),
+          userId: who.userId,
+          spaceId,
+          name: "Kruit",
+        },
+      });
+      for (const name of ["Coordinator", "Recruiter"]) {
+        const bot = await prisma.bot.create({
+          data: { userId: who.userId, spaceId, name, color: "amber" },
+        });
+        await prisma.chatGroupMember.create({ data: { groupId: group.id, botId: bot.id } });
+      }
+      await prisma.thread.create({ data: { groupId: group.id, userId: who.userId, spaceId } });
+    }
     const server = (owner: string, slug: string) =>
       prisma.mcpServer.create({
         data: { spaceId, userId: owner, slug, name: "CRM", transport: "streamable_http" },
@@ -341,6 +382,8 @@ describePostgres("CRM sync (PostgreSQL)", () => {
   });
   beforeEach(async () => {
     for (const who of [userId, otherUserId]) {
+      await prisma.recruitingCrmSyncProgress.deleteMany({ where: { userId: who } });
+      await prisma.recruitingCrmSyncPass.deleteMany({ where: { userId: who } });
       await prisma.recruitingCrmLead.deleteMany({ where: { userId: who } });
       await prisma.recruitingCrmCampaign.deleteMany({ where: { userId: who } });
       await prisma.recruitingCrmMessage.deleteMany({ where: { userId: who } });
@@ -355,6 +398,177 @@ describePostgres("CRM sync (PostgreSQL)", () => {
     await prisma?.organization.deleteMany({ where: { id: organizationId } });
     await close?.();
   });
+
+  it("keeps unreadable initial memberships due and completes a verified empty read", async () => {
+    const key = { where: { userId_spaceId: scoped(actor) } };
+    const memberships = async (status: "unavailable" | "ready") => {
+      const result = await crm.read({ operation: "memberships" });
+      if (result.operation !== "memberships") throw new Error("Expected memberships");
+      return {
+        ...result,
+        sources: result.sources.map((source) => ({ ...source, status, memberships: [] })),
+      };
+    };
+    await expect(slice(actor, {}, () => memberships("unavailable"))).rejects.toMatchObject({
+      code: "SERVICE_UNAVAILABLE",
+    });
+    expect(await prisma.recruitingCrmSyncPass.findUnique(key)).toBeNull();
+    expect(await slice(actor, {}, () => memberships("ready"))).toMatchObject({
+      organizations: 0,
+      nextCursor: null,
+      skipped: [],
+    });
+    expect(await prisma.recruitingCrmSyncPass.findUnique(key)).not.toBeNull();
+  });
+
+  it.each(["same target", "other target", "dry run", "completed pass"])(
+    "resolves the automatic start under the owner lock after a concurrent %s",
+    async (kind) => {
+      const endpoint = `https://crm-overlap-${suffix}.example.test/mcp`;
+      await prisma.mcpServer.update({ where: { id: serverId }, data: { endpoint, enabled: true } });
+      const backgroundTarget = await resolveThreadTarget(prisma, actor, {
+        groupId: recruitingGlobalGroupId(actor),
+      });
+      const manualTarget = kind === "other target" ? target : backgroundTarget;
+      const deps = { prisma, connectors: { execute: vi.fn() }, firstPartyMcpUrl: endpoint };
+      const key = { where: { userId_spaceId: scoped(actor) } };
+      const entered = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
+      const operations: string[] = [];
+      const provider = vi
+        .spyOn(recruitingReads, "getRecruitingCrmData")
+        .mockImplementation(async (_deps, _actor, _target, request) => {
+          operations.push(request.operation);
+          if (request.operation === "memberships") return crm.read(request);
+          throw new ORPCError("SERVICE_UNAVAILABLE");
+        });
+      try {
+        const [due] = await dueRecruitingCrmOwners(prisma, endpoint, new Date());
+        expect(due?.userId).toBe(actor.userId);
+        const manual = syncRecruitingCrm(
+          { ...deps, reauthorize: async () => manualTarget },
+          actor,
+          manualTarget,
+          { dryRun: kind === "dry run" },
+          {
+            read: async (request) => {
+              entered.resolve();
+              await release.promise;
+              const page = await crm.read(request);
+              return kind === "completed pass" && page.operation === "memberships"
+                ? { ...page, sources: page.sources.map((s) => ({ ...s, memberships: [] })) }
+                : page;
+            },
+          },
+        );
+        await entered.promise;
+        const automatic = syncRecruitingCrmOwner(deps, due!).then(
+          () => "finished",
+          () => "failed",
+        );
+        try {
+          await vi.waitFor(
+            async () => {
+              const [row] = await prisma.$queryRaw<{ waiting: boolean }[]>`
+              SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database()
+                AND wait_event='advisory' AND query LIKE '%pg_advisory_xact_lock%') AS waiting`;
+              expect(row?.waiting).toBe(true);
+            },
+            { timeout: 5000 },
+          );
+        } finally {
+          release.resolve();
+        }
+        const winner = await manual;
+        const outcome = await automatic;
+        expect(operations).toEqual(kind === "same target" ? ["roles"] : []);
+        expect(outcome).toBe(kind === "same target" ? "failed" : "finished");
+        if (kind === "completed pass") {
+          expect(winner.nextCursor).toBeNull();
+          expect(await prisma.recruitingCrmSyncProgress.findUnique(key)).toBeNull();
+          expect(await prisma.recruitingCrmSyncPass.findUnique(key)).not.toBeNull();
+        } else {
+          expect(await prisma.recruitingCrmSyncProgress.findUniqueOrThrow(key)).toMatchObject({
+            token: winner.nextCursor,
+            targetKey: JSON.stringify([manualTarget.kind, manualTarget.threadId]),
+          });
+          expect(await prisma.recruitingCrmSyncPass.findUnique(key)).toBeNull();
+        }
+      } finally {
+        release.resolve();
+        provider.mockRestore();
+        await prisma.mcpServer.update({ where: { id: serverId }, data: { endpoint: null } });
+      }
+    },
+  );
+
+  it("continues to the next owner and resumes exactly the failed mail page on subsequent checks", async () => {
+    const endpoint = `https://crm-two-${suffix}.example.test/mcp`;
+    const databases = new Map([
+      [userId, crm],
+      [otherUserId, fakeCrm(otherServerId)],
+    ]);
+    for (const source of databases.values()) {
+      const message = source.state.mail[0]!;
+      source.state.mail.push({ ...message, id: "mail-2" }, { ...message, id: "mail-3" });
+    }
+    const attempts: { userId: string; operation: string; offset: number }[] = [];
+    let failingOwner: string | undefined;
+    let down = true;
+    const provider = vi
+      .spyOn(recruitingReads, "getRecruitingCrmData")
+      .mockImplementation(async (_deps, who, _target, request) => {
+        if (request.operation === "role") throw new Error("Unexpected lookup");
+        failingOwner ??= who.userId;
+        const offset = "offset" in request ? (request.offset ?? 0) : 0;
+        attempts.push({ userId: who.userId, operation: request.operation, offset });
+        if (who.userId === failingOwner && down && request.operation === "roleMail" && offset === 2)
+          throw new ORPCError("SERVICE_UNAVAILABLE");
+        return databases.get(who.userId)!.read(request);
+      });
+    const servers = { id: { in: [serverId, otherServerId] } };
+    const check = () =>
+      syncDueRecruitingCrmOwners({
+        prisma,
+        firstPartyMcpUrl: endpoint,
+        connectors: { execute: vi.fn() },
+        signal: new AbortController().signal,
+      });
+    try {
+      await prisma.mcpServer.updateMany({ where: servers, data: { endpoint, enabled: true } });
+      await check();
+      const failed = failingOwner === actor.userId ? actor : other;
+      const succeeded = failingOwner === actor.userId ? other : actor;
+      const key = { where: { userId_spaceId: scoped(failed) } };
+      const checkpoint = await prisma.recruitingCrmSyncProgress.findUniqueOrThrow(key);
+      expect(checkpoint.progress).toMatchObject({ at: { step: "mail", offset: 2 } });
+      expect(await prisma.recruitingCrmSyncPass.findUnique(key)).toBeNull();
+      expect(await prisma.recruitingCrmMessage.count({ where: scoped(failed) })).toBe(2);
+      expect(await prisma.recruitingCrmMessage.count({ where: scoped(succeeded) })).toBe(3);
+      expect(await prisma.recruitingCrmSyncPass.count({ where: scoped(succeeded) })).toBe(1);
+      const failedRead = { userId: failed.userId, operation: "roleMail", offset: 2 };
+      expect(
+        attempts.filter(
+          (read) => read.userId === failed.userId && read.operation === "memberships",
+        ),
+      ).toHaveLength(1);
+      attempts.length = 0;
+      await check();
+      expect(attempts).toEqual([failedRead]);
+      expect(await prisma.recruitingCrmSyncProgress.findUnique(key)).toEqual(checkpoint);
+      attempts.length = 0;
+      down = false;
+      await check();
+      expect(attempts[0]).toEqual(failedRead);
+      expect(attempts.every((read) => read.userId === failed.userId)).toBe(true);
+      expect(await prisma.recruitingCrmSyncProgress.findUnique(key)).toBeNull();
+      expect(await prisma.recruitingCrmSyncPass.count({ where: scoped(failed) })).toBe(1);
+      expect(await prisma.recruitingCrmMessage.count({ where: scoped(failed) })).toBe(3);
+    } finally {
+      provider.mockRestore();
+      await prisma.mcpServer.updateMany({ where: servers, data: { endpoint: null } });
+    }
+  }, 45_000);
 
   it.each(["unsupported", "missing", "denied", "read-failure"])(
     "keeps the required mail phase retryable after %s",
@@ -542,19 +756,6 @@ describePostgres("CRM sync (PostgreSQL)", () => {
   it("reads an owner's CRM again after a day, or a week when it had nothing to copy", async () => {
     const endpoint = `https://crm-${suffix}.example.test/mcp`;
     await prisma.mcpServer.update({ where: { id: serverId }, data: { endpoint, enabled: true } });
-    await prisma.member.create({
-      data: { id: `m-${suffix}`, organizationId, userId, role: "member", createdAt: new Date() },
-    });
-    await prisma.spaceMember.create({
-      data: {
-        id: `sm-${suffix}`,
-        spaceId,
-        organizationId,
-        userId,
-        role: "member",
-        createdAt: new Date(),
-      },
-    });
     const day = 24 * 60 * 60 * 1000;
     const due = async (inDays: number) =>
       (await dueRecruitingCrmOwners(prisma, endpoint, new Date(Date.now() + inDays * day))).map(
@@ -603,11 +804,7 @@ describePostgres("CRM sync (PostgreSQL)", () => {
     await runAll(actor, crm.read);
     crm.state.members = { [ROLE_A]: [], [ROLE_B]: [person(3)] };
     crm.state.failLinks = ROLE_A;
-    const result = await runAll(actor, crm.read);
-    expect(result.skipped).toEqual([
-      { organizationId: ORG, crmRoleId: ROLE_A, step: "links", reason: "Ambiguous role" },
-    ]);
-    expect(result.links.archived).toBe(0);
+    await expect(runAll(actor, crm.read)).rejects.toMatchObject({ code: "CONFLICT" });
     expect(
       await prisma.recruitingCrmRoleContact.count({
         where: { archivedAt: null, contact: scoped(actor) },
@@ -633,13 +830,11 @@ describePostgres("CRM sync (PostgreSQL)", () => {
 
   it("finishes roles, contacts and mail when the stored campaigns cannot be read", async () => {
     crm.state.failCampaigns = true;
-    const result = await runAll(actor, crm.read);
-    expect(result.skipped).toEqual([
-      { organizationId: ORG, crmRoleId: null, step: "campaigns", reason: "Campaigns unavailable" },
-    ]);
-    expect(result).toMatchObject({ contacts: { created: 3 }, messages: { created: 1 } });
-    // Only the leads without a sequence, which need no campaign list.
-    expect(await prisma.recruitingCrmLead.count({ where: scoped(actor) })).toBe(1);
+    await expect(runAll(actor, crm.read)).rejects.toMatchObject({ code: "SERVICE_UNAVAILABLE" });
+    expect(await prisma.recruitingCrmContact.count({ where: scoped(actor) })).toBe(3);
+    expect(await prisma.recruitingCrmMessage.count({ where: scoped(actor) })).toBe(1);
+    expect(await prisma.recruitingCrmLead.count({ where: scoped(actor) })).toBe(0);
+    expect(await prisma.recruitingCrmSyncPass.count({ where: scoped(actor) })).toBe(0);
   });
 
   it("keeps a campaign row when it leaves the CRM, and updates changed lead stats", async () => {
@@ -684,7 +879,7 @@ describePostgres("CRM sync (PostgreSQL)", () => {
       actor,
       target,
       { dryRun: true },
-      { read: crm.read, budgetMs: 0 },
+      { read: crm.read },
     );
     await expect(
       syncRecruitingCrm(
@@ -764,6 +959,41 @@ describePostgres("CRM sync (PostgreSQL)", () => {
     expect(await prisma.recruitingCrmContact.count({ where: scoped(actor) })).toBe(0);
   });
 
+  it("restarts an expired current cursor while leaving a competing current pass intact", async () => {
+    const first = await slice(actor);
+    const key = { where: { userId_spaceId: scoped(actor) } };
+    const saved = await prisma.recruitingCrmSyncProgress.findUniqueOrThrow(key);
+    await prisma.recruitingCrmSyncProgress.update({
+      ...key,
+      data: { progress: { ...(saved.progress as object), startedAt: "2020-01-01T00:00:00.000Z" } },
+    });
+    await expect(slice(actor, { cursor: first.nextCursor! })).rejects.toMatchObject({
+      code: "BAD_REQUEST",
+    });
+    const resume = (cursor: string) =>
+      syncRecruitingCrm(
+        { prisma, connectors: { execute: vi.fn() }, reauthorize: async () => target },
+        actor,
+        target,
+        { cursor },
+        { read: crm.read, recheckDue: async () => true },
+      );
+    const restarted = await resume(first.nextCursor!);
+    if (!restarted) throw new Error("Expired checkpoint did not restart");
+    expect(restarted.nextCursor).toBeTruthy();
+    expect(restarted.nextCursor).not.toBe(first.nextCursor);
+    expect(await prisma.recruitingCrmSyncProgress.findUniqueOrThrow(key)).toMatchObject({
+      token: restarted.nextCursor,
+      progress: { at: { step: "roles" } },
+    });
+    const reads = crm.state.reads;
+    await expect(resume(first.nextCursor!)).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(crm.state.reads).toBe(reads);
+    expect(await prisma.recruitingCrmSyncProgress.findUniqueOrThrow(key)).toMatchObject({
+      token: restarted.nextCursor,
+    });
+  });
+
   it("allows exactly one concurrent consumer of a progress token", async () => {
     const first = await slice(actor, { dryRun: true });
     const results = await Promise.allSettled([
@@ -821,9 +1051,7 @@ describePostgres("CRM sync (PostgreSQL)", () => {
         throw new ORPCError("SERVICE_UNAVAILABLE", { message: "Unavailable" });
       return crm.read(input);
     };
-    const result = await runAll(actor, read);
-    expect(result.contacts.archived).toBe(0);
-    expect(result.skipped).toContainEqual(expect.objectContaining({ step: "contacts" }));
+    await expect(runAll(actor, read)).rejects.toMatchObject({ code: "SERVICE_UNAVAILABLE" });
     expect(
       await prisma.recruitingCrmContact.count({ where: { ...scoped(actor), archivedAt: null } }),
     ).toBe(55);

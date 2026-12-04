@@ -8,13 +8,9 @@ import * as pdfText from "@rakazo/core/node/pdf-text";
 import type { PrismaClient } from "@rakazo/db";
 import { IsolationError } from "@rakazo/db";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import {
-  artifactReadFromTool,
-  INTERNAL_ARTIFACT_ERROR,
-  readActorArtifact,
-} from "./artifact-read.js";
+import { selectBuiltinToolsForRun } from "./agent-session/session-tools.js";
+import { artifactReadFromTool, readActorArtifact } from "./artifact-read.js";
 import { LocalArtifactStore } from "./artifacts.js";
-import { selectBuiltinToolsForRun } from "./executor.js";
 
 const actor = { spaceId: "space", userId: "owner" };
 afterEach(() => vi.restoreAllMocks());
@@ -41,37 +37,38 @@ function fixture(text = "\uFEFF中文😀\r\nend 🧑‍💻") {
   const findFirst = vi.fn(async ({ where }) =>
     where.spaceId === row.spaceId && where.userId === row.userId ? row : null,
   );
-  const queryRaw = vi.fn(async (_query: unknown) => [] as Array<{ id: string }>);
   const deps = {
-    prisma: { artifact: { findFirst }, $queryRaw: queryRaw } as unknown as PrismaClient,
+    prisma: { artifact: { findFirst } } as unknown as PrismaClient,
     artifacts: { get } as unknown as ArtifactStore,
   };
-  return { deps, row, get, findFirst, queryRaw };
+  return { deps, row, get, findFirst };
 }
 describe("native saved artifact reading", () => {
-  it.each(["bot", "other-bot", null])(
-    "denies adopted private-memory context from %s before any tool storage read",
-    async (botId) => {
-      const marker = "synthetic private-memory marker";
-      const f = fixture(JSON.stringify({ memory: { documents: [{ includedContent: marker }] } }));
-      f.row.botId = botId;
-      f.row.mimeType = "application/json";
-      f.queryRaw.mockResolvedValue([{ id: f.row.id }]);
-      expect(
-        await artifactReadFromTool(f.deps, actor, {
-          artifactId: f.row.id,
-          jsonPath: ["memory", "documents", 0, "includedContent"],
-        }),
-      ).toEqual({ error: INTERNAL_ARTIFACT_ERROR });
-      expect(f.queryRaw).toHaveBeenCalledOnce();
-      expect(f.get).not.toHaveBeenCalled();
+  it("enforces the role's file grant before opening storage", async () => {
+    const f = fixture("only the chosen role can read this source");
+    const access = vi.fn(async () => false);
+    const read = vi.spyOn(f.deps.artifacts, "get");
+    expect(await artifactReadFromTool(f.deps, actor, { artifactId: f.row.id }, access)).toEqual({
+      error: "Artifact is unavailable.",
+    });
+    expect(read).not.toHaveBeenCalled();
+    access.mockResolvedValueOnce(true);
+    expect(
+      await artifactReadFromTool(f.deps, actor, { artifactId: f.row.id }, access),
+    ).toMatchObject({ text: "only the chosen role can read this source" });
+    expect(read).toHaveBeenCalledOnce();
+  });
 
-      // Native human diagnostics retain the immutable original through their own authorization.
-      const saved = await readActorArtifact(f.deps, actor, { artifactId: f.row.id });
-      expect(saved.bytes.toString()).toContain(marker);
-      expect(f.queryRaw).toHaveBeenCalledOnce();
-    },
-  );
+  it("delivers the final paragraph beyond the first tool page to a reader without paging tools", async () => {
+    const text = "原文😀".repeat(7000) + "Only the last paragraph identifies the position.";
+    const f = fixture(text);
+    const input = { artifactId: f.row.id };
+    expect(await artifactReadFromTool(f.deps, actor, input)).toMatchObject({ hasMore: true });
+    expect(await artifactReadFromTool(f.deps, actor, input, undefined, "complete")).toMatchObject({
+      text, hasMore: false, sourceMaterial: { artifact: { sha256: f.row.hash } },
+    });
+  });
+
   it.each([
     ["another space", { spaceId: "other-space", userId: "owner" }],
     ["the same space", { spaceId: "space", userId: "other-user" }],
@@ -84,60 +81,9 @@ describe("native saved artifact reading", () => {
       error: "Artifact is unavailable.",
     });
     expect(f.get).not.toHaveBeenCalled();
-    expect(f.queryRaw).not.toHaveBeenCalled();
     expect(
       (await readActorArtifact(f.deps, actor, { artifactId: f.row.id })).bytes.toString(),
     ).toBe("owner only");
-  });
-  it("denies a renamed version in an adopted context family", async () => {
-    const f = fixture("private snapshot version");
-    f.row.name = "renamed.txt";
-    f.row.rootArtifactId = "adopted-context-root";
-    f.queryRaw.mockResolvedValue([{ id: f.row.rootArtifactId }]);
-    expect(await artifactReadFromTool(f.deps, actor, { artifactId: f.row.id })).toEqual({
-      error: INTERNAL_ARTIFACT_ERROR,
-    });
-    expect(f.get).not.toHaveBeenCalled();
-  });
-  it("explains an internal role-context/request record and points to the readable tools", async () => {
-    const f = fixture("formal research request");
-    f.queryRaw.mockResolvedValue([{ id: f.row.id }]);
-    const result = await artifactReadFromTool(f.deps, actor, { artifactId: f.row.id });
-    expect(result.error).toMatch(/internal recruiting/);
-    expect(result.error).toContain("recruiting_role");
-    expect(result.error).toContain("recruiting_candidates");
-    expect(f.get).not.toHaveBeenCalled();
-  });
-  it("binds actor and family while matching authoritative adoption and formal request hashes", async () => {
-    const f = fixture();
-    f.row.rootArtifactId = "context-family";
-    await artifactReadFromTool(f.deps, actor, { artifactId: f.row.id });
-    const query = f.queryRaw.mock.calls[0]![0] as { strings: string[]; values: unknown[] };
-    const sql = query.strings.join("?").replace(/\s+/g, " ");
-    expect(query.values).toEqual([actor.spaceId, actor.userId, "context-family", "context-family"]);
-    expect(sql).toContain('internal."spaceId" = ? AND internal."userId" = ?');
-    expect(sql).toContain('(internal.id = ? OR internal."rootArtifactId" = ?)');
-    for (const predicate of [
-      'event."runId" = internal."runId"',
-      'event."spaceId" = internal."spaceId"',
-      '(internal."botId" IS NULL OR event."botId" = internal."botId")',
-      "event.type = 'recruiting.context.adopted'",
-      "event.payload->'contextArtifact'->>'artifactId' = internal.id",
-      "event.payload->'contextArtifact'->>'sha256' = internal.hash",
-      'FROM "recruiting_research_actions" action',
-      '(action."contextArtifactId" = internal.id AND action."contextArtifactHash" = internal.hash)',
-      '(action."requestArtifactId" = internal.id AND action."requestArtifactHash" = internal.hash)',
-    ])
-      expect(sql).toContain(predicate);
-    // Candidate/source results and receipts contain no automatic contextText copy.
-    for (const field of [
-      "receiptArtifactId",
-      "outputArtifacts",
-      "recruiting_candidate_pages",
-      "name",
-      "clientNonce",
-    ])
-      expect(sql).not.toContain(field);
   });
   it("keeps ordinary cross-bot group attachments readable without trusting their names", async () => {
     const f = fixture("ordinary shared attachment");
@@ -148,12 +94,10 @@ describe("native saved artifact reading", () => {
       text: "ordinary shared attachment",
       artifact: { botId: "other-bot", groupId: "shared-group" },
     });
-    expect(f.queryRaw).toHaveBeenCalledOnce();
     expect(f.get).toHaveBeenCalledOnce();
     expect(f.findFirst.mock.invocationCallOrder[0]).toBeLessThan(
-      f.queryRaw.mock.invocationCallOrder[0]!,
+      f.get.mock.invocationCallOrder[0]!,
     );
-    expect(f.queryRaw.mock.invocationCallOrder[0]).toBeLessThan(f.get.mock.invocationCallOrder[0]!);
   });
   it("parses a CSV artifact into header and rows when csv is requested", async () => {
     const f = fixture('\uFEFFName,Email\r\n"Doe, Jane",j@x.com\r\n');
@@ -162,6 +106,7 @@ describe("native saved artifact reading", () => {
       artifactReadFromTool(f.deps, actor, { artifactId: f.row.id, csv: true }),
     ).resolves.toMatchObject({
       artifact: { id: f.row.id },
+      sourceMaterial: { artifact: { artifactId: f.row.id, sha256: f.row.hash } },
       csv: {
         header: ["Name", "Email"],
         rows: [["Doe, Jane", "j@x.com"]],
@@ -180,6 +125,9 @@ describe("native saved artifact reading", () => {
     const original = "First page: Python evidence.\nSecond page: geometry 😀.\n";
     const extract = vi.spyOn(pdfText, "extractPdfText").mockResolvedValue(original);
     const f = fixture("%PDF-1.4\nsynthetic converter input");
+    f.row.id = "uploaded-v2";
+    f.row.rootArtifactId = "uploaded-v1";
+    f.row.version = 2;
     f.row.mimeType = "application/pdf";
     expect(
       await artifactReadFromTool(f.deps, { ...actor, userId: "foreign" }, { artifactId: f.row.id }),
@@ -200,7 +148,8 @@ describe("native saved artifact reading", () => {
         limit: 7,
       });
       expect(result).toMatchObject({
-        artifact: { id: f.row.id, hash, mimeType: "application/pdf", size: f.row.size },
+        artifact: { id: f.row.id, hash, version: 2, mimeType: "application/pdf", size: f.row.size },
+        sourceMaterial: { artifact: { artifactId: f.row.id, sha256: hash } },
         totalLength: Array.from(original).length,
         offsetUnit: "unicode_code_point",
       });
@@ -222,6 +171,7 @@ describe("native saved artifact reading", () => {
     const failed = await artifactReadFromTool(f.deps, actor, { artifactId: f.row.id });
     expect(failed).toHaveProperty("error", "Document text could not be read or verified.");
     expect(failed).not.toHaveProperty("text");
+    expect(failed).not.toHaveProperty("sourceMaterial");
     expect(JSON.stringify(failed)).not.toContain("secret-value");
   });
   it("reads one exact candidate evidence string instead of preceding JD text", async () => {
@@ -313,7 +263,6 @@ describe("native saved artifact reading", () => {
         error: "Artifact is unavailable.",
       });
     expect(f.get).not.toHaveBeenCalled();
-    expect(f.queryRaw).not.toHaveBeenCalled();
   });
   it("returns exact metadata and lossless contiguous Unicode pages of the stored version", async () => {
     const original = "\uFEFF中文😀\r\nend 🧑‍💻";
@@ -341,6 +290,12 @@ describe("native saved artifact reading", () => {
       offset = result.nextOffset ?? null;
     }
     expect(combined).toBe(original);
+    const end = await artifactReadFromTool(f.deps, actor, {
+      artifactId: f.row.id,
+      offset: Array.from(original).length,
+    });
+    expect(end).toMatchObject({ text: "", hasMore: false });
+    expect(end).not.toHaveProperty("sourceMaterial");
   });
   it("rejects corrupted bytes and lengths without leaking storage details", async () => {
     const f = fixture();
@@ -416,7 +371,6 @@ describe("native saved artifact reading", () => {
       graphicalToolsAllowed: false,
       groupId: null,
       trigger: "user",
-      semanticMemoryEnabled: false,
       messagingChannelRun: false,
     };
     expect(

@@ -181,6 +181,13 @@ const flagged = rows.flatMap(({ case: label, run, report }) =>
   (report.violations ?? []).map((v) => `${label} run ${run}: ${v.kind} — ${v.detail}`),
 );
 if (flagged.length) lines.push("", "Flagged for review:", ...flagged.map((line) => `- ${line}`));
+// Report-only until the 60-second check has passed twice in the gate; it does not set the exit code.
+const withinMinute = rows.filter(({ report }) => report.first10 && !report.advisories?.length);
+lines.push("", `All ten within 60 s: ${withinMinute.length} of ${rows.length} runs (report-only).`);
+const advised = rows.flatMap(({ case: label, run, report }) =>
+  (report.advisories ?? []).map((a) => `${label} run ${run}: ${a.kind} — ${a.detail}`),
+);
+if (advised.length) lines.push(...advised.map((line) => `- ${line}`));
 const summary = `${lines.join("\n")}\n`;
 fs.writeFileSync(path.join(OUT, "summary.md"), summary);
 fs.writeFileSync(path.join(OUT, "report.html"), renderHtml());

@@ -56,7 +56,8 @@ export function KruitDock({
   const showList = expanded && waiting.length > 0;
   const showReminder = !showList && !minimized && waiting.length > 0;
   useAttentionToasts(groups, savedCopy, groupId, kruit?.id, onOpen);
-  const hidden = chatting ? !waiting.length : !kruit && !waiting.length;
+  const showKruit = Boolean(kruit && (!chatting || kruit.id !== groupId));
+  const hidden = !showKruit && !waiting.length;
   const dock = useFloatingDock(hidden, `${minimized}:${showList}:${waiting.length}`);
   if (hidden) return <Toaster position="top-right" />;
   // One click reaches the content: a single wait opens straight away, several show the list.
@@ -132,36 +133,32 @@ export function KruitDock({
             </button>
             {minimizeButton}
           </div>
-        ) : (
-          <button
-            type="button"
-            aria-label={
-              waiting.length
-                ? t`${RECRUITING_GLOBAL_AGENT_NAME}, ${waiting.length} waiting`
-                : RECRUITING_GLOBAL_AGENT_NAME
-            }
-            className={`relative grid size-12 touch-none place-items-center rounded-full shadow-xl hover:bg-accent ${SURFACE}`}
-            {...dock.drag}
-            onClick={() => {
-              // With something waiting the button opens it; otherwise it opens Kruit.
-              if (showList) setExpanded(false);
-              else if (waiting.length) reveal();
-              else if (kruit && kruit.id !== groupId) onOpen(kruit.id);
-            }}
-          >
-            <img
-              src="/wekruit-logo.png"
-              alt=""
-              draggable={false}
-              className="pointer-events-none size-8 select-none object-contain"
-            />
-            {waiting.length ? (
-              <span className="absolute -end-1 -top-1 grid min-w-5 place-items-center rounded-full bg-destructive px-1 text-xs font-medium text-destructive-foreground">
-                {waiting.length}
-              </span>
-            ) : null}
-          </button>
-        )}
+        ) : null}
+        <div className="flex items-center gap-1">
+          {!showReminder && waiting.length > 0 ? (
+            <button
+              type="button"
+              aria-label={t`Needs your attention`}
+              aria-expanded={showList}
+              className="grid min-h-11 min-w-11 place-items-center rounded-full bg-card text-sm font-semibold text-card-foreground shadow-md ring-1 ring-border"
+              onClick={() => showList ? setExpanded(false) : reveal()}
+            >
+              {waiting.length}
+            </button>
+          ) : null}
+          {showKruit && kruit ? (
+            <button
+              type="button"
+              aria-label={RECRUITING_GLOBAL_AGENT_NAME}
+              className={`grid size-12 touch-none place-items-center rounded-full shadow-xl hover:bg-accent ${SURFACE}`}
+              {...dock.drag}
+              onClick={() => { setExpanded(false); onOpen(kruit.id); }}
+            >
+              <img src="/wekruit-logo.png" alt="" draggable={false}
+                className="pointer-events-none size-8 select-none object-contain" />
+            </button>
+          ) : null}
+        </div>
       </div>
     </>
   );

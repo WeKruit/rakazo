@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 -- CreateTable
 CREATE TABLE "message_thinking" (
     "messageId" TEXT NOT NULL,

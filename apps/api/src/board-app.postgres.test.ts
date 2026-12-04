@@ -63,10 +63,6 @@ describePostgres("ticket board app wiring", () => {
       expect(await bootstrap.json()).toMatchObject({
         json: { me: { ticketBoardEnabled: enabled } },
       });
-      const boards = await call("boards/list");
-      expect(boards.status).toBe(enabled ? 200 : 404);
-      if (enabled) expect(await boards.json()).toMatchObject({ json: expect.any(Array) });
-      else expect(await boards.json()).toMatchObject({ json: { code: "NOT_FOUND" } });
     } finally {
       await handles.stop();
       await rm(dataDir, { recursive: true, force: true });

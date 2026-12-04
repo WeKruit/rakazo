@@ -4,12 +4,11 @@ import type {
   ThreadMessage,
   ThreadSnapshot,
 } from "@rakazo/contracts";
-import { answerableAskMessageIds, withLiveStreamingProgress } from "@rakazo/core";
+import { withLiveStreamingProgress } from "@rakazo/core";
 import { describe, expect, it } from "vitest";
 import {
   activeThreadRuns,
   applyThreadSendReceipt,
-  clearActiveThreadRuns,
   computerPanelAutoBoot,
   computerPanelAutoUsesBoot,
   computerPanelNeedsMaintenance,
@@ -31,13 +30,11 @@ describe("thread event reduction", () => {
     const next = applyThreadSendReceipt(initial, {
       botId: "bot-1",
       runId: "run-receipt",
-      taskId: "task-receipt",
       createdAt: "2026-09-03T21:29:52.000Z",
     });
 
     expect(next?.run).toMatchObject({
       id: "run-receipt",
-      taskId: "task-receipt",
       status: "queued",
     });
     expect(next?.activeRuns).toEqual([next?.run]);
@@ -48,7 +45,7 @@ describe("thread event reduction", () => {
     const active = threadRun("run-active");
     const direct: ThreadSnapshot = { ...snapshot([]), run: active, activeRuns: [active] };
     const group: ThreadSnapshot = { ...snapshot([]), groupId: "group-1" };
-    const receipt = { botId: "bot-1", runId: "run-new", taskId: "task-new" };
+    const receipt = { botId: "bot-1", runId: "run-new" };
     const completed = { ...threadRun(receipt.runId), status: "completed" as const };
 
     expect(applyThreadSendReceipt(direct, receipt)).toBe(direct);
@@ -437,7 +434,6 @@ describe("thread event reduction", () => {
       id: "run-1",
       botId: "bot-1",
       threadId: "thread-1",
-      taskId: "task-1",
       status: "running",
       trigger: "user",
       routineId: null,
@@ -759,62 +755,6 @@ describe("thread event reduction", () => {
     expect(reconciled.computer?.busyBotName).toBe("Chief");
   });
 
-  it("clears active runs and their transient progress after stop", () => {
-    const run = threadRun("run-1");
-    const durable = message("message-1", [{ kind: "text", text: "Keep me" }]);
-    const progress = {
-      ...message("progress:run-1", [{ kind: "progress" as const, text: "Still working" }]),
-      runId: run.id,
-    };
-    const stopped = clearActiveThreadRuns({
-      ...snapshot([durable, progress]),
-      run,
-      activeRuns: [run],
-      computer: computer({ state: "running", busyBotName: "Chief" }),
-    });
-
-    expect(stopped.run).toBeNull();
-    expect(stopped.activeRuns).toEqual([]);
-    expect(stopped.messages).toEqual([durable]);
-    expect(stopped.computer?.busyBotName).toBeNull();
-  });
-
-  it("clears only the selected member run and keeps the other waiting card answerable", () => {
-    const first = { ...threadRun("run-a"), botId: "bot-a", status: "waiting_input" as const };
-    const second = { ...threadRun("run-b"), botId: "bot-b", status: "waiting_input" as const };
-    const cards = [first, second].map((run) => ({
-      ...message(`ask:${run.id}`, [
-        { kind: "ask" as const, text: "Choose", status: "pending" as const },
-      ]),
-      runId: run.id,
-      botId: run.botId,
-    }));
-    const progress = [first, second].map((run) => ({
-      ...message(`progress:${run.id}`, [{ kind: "progress" as const, text: "Working" }]),
-      runId: run.id,
-    }));
-    const initial = {
-      ...snapshot([...cards, ...progress]),
-      run: first,
-      activeRuns: [first, second],
-      members: [first, second].map((run) => ({
-        botId: run.botId,
-        name: run.botId,
-        color: "ink",
-        status: run.status,
-      })),
-      computer: computer({ state: "running", busyBotName: "Crew" }),
-    };
-    const stopped = clearActiveThreadRuns(initial, "run-a");
-    expect(stopped.run).toBe(second);
-    expect(stopped.activeRuns).toEqual([second]);
-    expect(stopped.messages).toEqual([...cards, progress[1]]);
-    expect(answerableAskMessageIds(stopped)).toEqual(["ask:run-b"]);
-    expect(stopped.members?.map((member) => member.status)).toEqual(["idle", "waiting_input"]);
-    expect(stopped.computer).toBe(initial.computer);
-    expect(clearActiveThreadRuns(initial, "run-unknown")).toBe(initial);
-  });
-
   it("keeps an optimistic stop clear when an older cursor refresh still looks busy", () => {
     // Stop has no terminal event, so progress can leave the local cursor ahead of threads.get.
     // After the shell clears run/busy locally, that older get must not restore Stop / Take control block.
@@ -1043,7 +983,6 @@ describe("thread event reduction", () => {
         id: "run-1",
         botId: "bot-1",
         threadId: "thread-1",
-        taskId: "task-1",
         status: "running",
         trigger: "user",
         routineId: null,
@@ -1454,7 +1393,6 @@ describe("thread event reduction", () => {
       id: "run-a",
       botId: "bot-a",
       threadId: "thread-1",
-      taskId: "task-a",
       status: "running" as const,
       trigger: "user" as const,
       routineId: null,
@@ -1570,7 +1508,6 @@ describe("thread event reduction", () => {
       id: "run-newer",
       botId: "bot-a",
       threadId: "thread-1",
-      taskId: "task-a",
       status: "running" as const,
       trigger: "user" as const,
       routineId: null,
@@ -1582,7 +1519,7 @@ describe("thread event reduction", () => {
       createdAt: "2026-08-16T00:00:00.000Z",
       updatedAt: "2026-08-16T00:00:00.000Z",
     };
-    const waitingRun = { ...newerRun, id: "run-waiting", botId: "bot-b", taskId: "task-b" };
+    const waitingRun = { ...newerRun, id: "run-waiting", botId: "bot-b" };
     const initial: ThreadSnapshot = {
       ...snapshot([]),
       run: newerRun,
@@ -1888,7 +1825,6 @@ function threadRun(id: string, botId = "bot-1"): NonNullable<ThreadSnapshot["run
     id,
     botId,
     threadId: "thread-1",
-    taskId: `task-${id}`,
     status: "running",
     trigger: "user",
     routineId: null,

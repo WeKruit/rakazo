@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 -- CreateEnum
 CREATE TYPE "RecruitingReminderStatus" AS ENUM ('open', 'done', 'dismissed');
 

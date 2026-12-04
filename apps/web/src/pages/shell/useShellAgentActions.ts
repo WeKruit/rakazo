@@ -2,7 +2,6 @@ import { useLingui } from "@lingui/react/macro";
 import type {
   AgentSkillCatalogEntry,
   Bot,
-  ComputerStatus,
   Routine,
   TaughtSkill,
   ThreadMessage,
@@ -12,9 +11,9 @@ import type {
 import { speechFromBlocks } from "@rakazo/core";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { readAgentSkillCatalog } from "../../lib/agent-skill-catalog";
 import type { Panel } from "../../lib/right-panel-state";
 import { rpc } from "../../lib/rpc";
-import { clearActiveThreadRuns } from "../../lib/thread-events";
 import { speaker } from "../../lib/tts";
 import { errorText } from "../../lib/user-error";
 import type { RoutineDraftState } from "../routine-draft";
@@ -22,6 +21,8 @@ import { emptyRoutineDraft } from "../routine-draft";
 
 export function useShellAgentActions({
   showToolActivity,
+  skillThreadId,
+  skillAccountScope,
   active,
   snapshot,
   callBotId,
@@ -31,11 +32,8 @@ export function useShellAgentActions({
   activeBotId,
   activeGroupId,
   setSendError,
-  updateSnapshot,
   refreshThreadRef,
   refreshGroupThreadRef,
-  computerRef,
-  commitComputer,
   teachBusy,
   taughtSkills,
   taughtSkillsBotId,
@@ -49,6 +47,8 @@ export function useShellAgentActions({
   setPanel,
 }: {
   showToolActivity: boolean;
+  skillThreadId?: string | null;
+  skillAccountScope: string;
   active: Bot | undefined;
   snapshot: ThreadSnapshot | null;
   callBotId: string | undefined;
@@ -58,11 +58,8 @@ export function useShellAgentActions({
   activeBotId: RefObject<string | undefined>;
   activeGroupId: RefObject<string | undefined>;
   setSendError: Dispatch<SetStateAction<string | null>>;
-  updateSnapshot: (update: (prev: ThreadSnapshot | null) => ThreadSnapshot | null) => void;
   refreshThreadRef: RefObject<(id: string) => Promise<ThreadSnapshot>>;
   refreshGroupThreadRef: RefObject<(id: string) => Promise<ThreadSnapshot>>;
-  computerRef: RefObject<ComputerStatus | null>;
-  commitComputer: (next: ComputerStatus | null) => void;
   teachBusy: boolean;
   taughtSkills: TaughtSkill[];
   taughtSkillsBotId: string | null;
@@ -75,36 +72,41 @@ export function useShellAgentActions({
   setEditingRoutine: Dispatch<SetStateAction<Routine | null>>;
   setPanel: (next: Panel | ((current: Panel) => Panel)) => void;
 }) {
-  const { t } = useLingui();
-  const [agentSkills, setAgentSkills] = useState<AgentSkillCatalogEntry[]>([]);
+  const { i18n, t } = useLingui();
+  const scope = skillThreadId ? JSON.stringify([skillAccountScope, skillThreadId]) : null;
+  const currentScope = useRef(scope);
+  currentScope.current = scope;
+  const catalogRequest = useRef(0);
+  const [catalog, setCatalog] = useState<{
+    scope: string;
+    skills: AgentSkillCatalogEntry[];
+  } | null>(null);
+  const agentSkills = catalog && catalog.scope === scope ? catalog.skills : [];
 
   const [voiceStatus, setVoiceStatus] = useState<VoiceStatus | null>(null);
   const [speakingMessageId, setSpeakingMessageId] = useState<string | null>(null);
 
   const autoSpoken = useRef<string | null>(null);
   const autoSpokenBotId = useRef<string | null>(null);
-  useEffect(() => {
-    if (!showToolActivity) return;
-    let cancelled = false;
-    void rpc.agentSkills
-      .list()
+  const refreshAgentSkills = useCallback(() => {
+    if (!scope || !skillThreadId || currentScope.current !== scope) return;
+    const request = ++catalogRequest.current;
+    setCatalog(null);
+    void readAgentSkillCatalog(skillThreadId)
       .then((skills) => {
-        if (!cancelled) setAgentSkills(skills);
+        if (currentScope.current === scope && catalogRequest.current === request)
+          setCatalog({ scope, skills });
       })
       .catch(() => {
-        if (!cancelled) setAgentSkills([]);
+        if (currentScope.current === scope && catalogRequest.current === request) setCatalog(null);
       });
+  }, [scope, skillThreadId]);
+  useEffect(() => {
+    if (showToolActivity) refreshAgentSkills();
     return () => {
-      cancelled = true;
+      catalogRequest.current += 1;
     };
-  }, [showToolActivity]);
-
-  const refreshAgentSkills = useCallback(() => {
-    void rpc.agentSkills
-      .list()
-      .then(setAgentSkills)
-      .catch(() => undefined);
-  }, []);
+  }, [showToolActivity, refreshAgentSkills]);
 
   useEffect(() => {
     void rpc.voice
@@ -160,6 +162,7 @@ export function useShellAgentActions({
             await rpc.threads.stop({
               groupId: groupTarget,
               scope,
+              uiLocale: i18n.locale || undefined,
               ...(runId !== undefined ? { runId } : {}),
             });
           } catch (error) {
@@ -168,12 +171,7 @@ export function useShellAgentActions({
             }
             return;
           }
-          // Clear run UI ahead of the run.cancelled event so refresh races with in-flight gets.
-          if (activeGroupId.current === groupTarget && (runId !== undefined || scope === "all")) {
-            updateSnapshot((prev) =>
-              prev && prev.groupId === groupTarget ? clearActiveThreadRuns(prev, runId) : prev,
-            );
-          }
+          // The run UI clears on the run's own end event: a stopped run may still be finishing.
           await refreshGroupThreadRef.current(groupTarget).catch(() => undefined);
           return;
         }
@@ -183,6 +181,7 @@ export function useShellAgentActions({
           await rpc.threads.stop({
             botId: botTarget,
             scope,
+            uiLocale: i18n.locale || undefined,
             ...(runId !== undefined ? { runId } : {}),
           });
         } catch (error) {
@@ -191,27 +190,15 @@ export function useShellAgentActions({
           }
           return;
         }
-        // Clear local run/busy immediately rather than waiting for run.cancelled so a
-        // superseded in-flight refresh (older cursor) cannot leave Stop enabled / Take control
-        // blocked while the API is already idle.
-        if (activeBotId.current === botTarget && (runId !== undefined || scope === "all")) {
-          updateSnapshot((prev) =>
-            !prev || (prev.botId !== botTarget && prev.botId)
-              ? prev
-              : clearActiveThreadRuns(prev, runId),
-          );
-          const currentComputer = computerRef.current;
-          if (runId === undefined && currentComputer?.busyBotName) {
-            commitComputer({ ...currentComputer, busyBotName: null });
-          }
-        }
+        // The run UI clears on the run's own end event (run.cancelled), not here: a session's
+        // stopped run is still ending its tools when Stop returns (appendix 3 row 15).
         await refreshThreadRef.current(botTarget).catch(() => undefined);
       } finally {
         sendingRef.current = false;
         setSending(false);
       }
     },
-    [sending, t],
+    [sending, i18n, t],
   );
   const stopTeaching = useCallback(async () => {
     const id = activeBotId.current;
@@ -273,7 +260,6 @@ export function useShellAgentActions({
 
   return {
     agentSkills,
-    setAgentSkills,
     voiceStatus,
     setVoiceStatus,
     speakingMessageId,

@@ -1,6 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { RecruitingCrmDataOutput } from "@rakazo/contracts";
-import { hideVendorNames } from "@rakazo/core";
+import { vendorNeutralServiceName } from "@rakazo/core";
 import { Button } from "@rakazo/ui-web";
 import { useRecruitingDetail } from "./detail";
 import { InterviewCalendar } from "./InterviewCalendar";
@@ -30,6 +30,7 @@ type Row = Extract<RecruitingCrmDataOutput, { operation: "candidates" }>["items"
 /** Interview negotiation and booking state for the role as stored in the CRM and calendar reads. */
 export function InterviewTab({
   candidateId,
+  eventId,
   candidateEmail,
   threadId,
   onReviewSchedulingPlan,
@@ -37,6 +38,7 @@ export function InterviewTab({
 }: RecruitingTabProps & {
   /** Shows only this candidate's interview state and calendar events (the detail panel). */
   candidateId?: string;
+  eventId?: string;
   candidateEmail?: string | null;
   threadId?: string;
   onReviewSchedulingPlan?: (handoff: SchedulingPlanHandoff) => void;
@@ -148,6 +150,8 @@ export function InterviewTab({
             </p>
           ) : null}
           <InterviewCalendar
+            key={eventId}
+            initialEventId={eventId}
             events={events}
             contextLabel={ready ? `${ready.roleLabel} · ${ready.clientLabel}` : undefined}
           />
@@ -186,7 +190,8 @@ export function InterviewTab({
                 </span>
                 <span className="text-muted-foreground">
                   {" "}
-                  · {hideVendorNames(operation.sourceName)} · {formatDate(operation.checkedAt)}
+                  · {vendorNeutralServiceName(operation.sourceName)} ·{" "}
+                  {formatDate(operation.checkedAt)}
                 </span>
               </li>
             ))}

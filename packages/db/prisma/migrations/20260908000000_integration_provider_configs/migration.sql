@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 CREATE TABLE "integration_provider_configs" (
   "id" TEXT NOT NULL,
   "ciphertext" TEXT NOT NULL,

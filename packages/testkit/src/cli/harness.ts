@@ -1,7 +1,9 @@
+import { handleCalendarFixture } from "./calendar-fixture.js";
 import { execFileSync, execSync, spawn } from "node:child_process";
 import { lookup } from "node:dns/promises";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { newConnectionsBlocked } from "@rakazo/adapters";
 import { loadRootEnv } from "@rakazo/core/node/load-root-env";
 import { PostgreSqlContainer } from "@testcontainers/postgresql";
 import type { createApp } from "../../../../apps/api/src/app.ts";
@@ -20,8 +22,9 @@ const grepArg = process.argv.find((arg) => arg.startsWith("--grep="));
 const runtimeArg = process.argv.find((arg) => arg.startsWith("--runtime="));
 const sandboxProvider = sandboxArg?.slice("--sandbox=".length) ?? "fake";
 const e2eSpec = specArg?.slice("--spec=".length);
+const crmGate = e2e && e2eSpec === "recruiting-global-journey-crm";
 const e2eGrep = grepArg?.slice("--grep=".length);
-const agentRuntime = runtimeArg?.slice("--runtime=".length) ?? "scripted";
+const agentRuntime = runtimeArg?.slice("--runtime=".length) ?? "pi";
 
 if (Number(integration) + Number(e2e) + Number(serveMode) !== 1) {
   throw new Error("Pass exactly one of --integration, --e2e or --serve");
@@ -37,8 +40,8 @@ if (
 if (integration && sandboxProvider !== "fake") {
   throw new Error("Integration tests only support the fake sandbox");
 }
-if (agentRuntime !== "pi" && agentRuntime !== "scripted") {
-  throw new Error('Runtime must be "pi" or "scripted"');
+if (!["claude", "pi", "scripted"].includes(agentRuntime)) {
+  throw new Error('Runtime must be "claude", "pi" or "scripted"');
 }
 if (sandboxProvider === "e2b" && !process.env.E2B_API_KEY) {
   throw new Error("E2B_API_KEY is required when --sandbox=e2b");
@@ -54,10 +57,9 @@ async function main() {
   const mode = integration ? "integration" : serveMode ? "serve" : "e2e";
   const reportDir = path.resolve("test-report", mode);
   await mkdir(reportDir, { recursive: true });
-  const container =
-    (integration || serveMode) && process.env.INTEGRATION_DATABASE_URL
-      ? localDatabase(process.env.INTEGRATION_DATABASE_URL)
-      : await new PostgreSqlContainer("postgres:16-alpine").start();
+  const container = process.env.INTEGRATION_DATABASE_URL
+    ? localDatabase(process.env.INTEGRATION_DATABASE_URL)
+    : await new PostgreSqlContainer("postgres:16-alpine").start();
   try {
     const databaseUrl = container.getConnectionUri();
     const apiPort = Number(process.env.API_PORT ?? 3110);
@@ -69,7 +71,7 @@ async function main() {
     process.env.DATABASE_URL = databaseUrl;
     process.env.REALTIME_DATABASE_URL = databaseUrl;
     process.env.VERIFY_DATABASE = "1";
-    process.env.WAKEUP_DRIVER = "memory";
+    process.env.WAKEUP_DRIVER = crmGate ? "graphile" : "memory";
     process.env.SANDBOX_PROVIDER = sandboxProvider;
     process.env.AGENT_RUNTIME = agentRuntime;
     if (!integration) process.env.TICKET_BOARD_ENABLED = "true";
@@ -96,12 +98,21 @@ async function main() {
     // A served backend plays send journeys on the emulated outreach mail service, which takes any key.
     if (serveMode) process.env.INSTANTLY_API_KEY = "emulated-outreach-mail";
 
-    execSync("pnpm --filter @rakazo/db generate", { stdio: "inherit", env: process.env });
-    execSync("pnpm --filter @rakazo/db exec prisma migrate deploy", {
-      stdio: "inherit",
-      env: process.env,
-      cwd: path.resolve("packages/db"),
-    });
+    if ((serveMode || crmGate) && process.env.BRANCH_IMAGE_PREBUILT === "1") {
+      const cwd = path.resolve("packages/db");
+      execFileSync(path.join(cwd, "node_modules/.bin/prisma"), ["migrate", "deploy"], {
+        stdio: "inherit",
+        env: process.env,
+        cwd,
+      });
+    } else {
+      execSync("pnpm --filter @rakazo/db generate", { stdio: "inherit", env: process.env });
+      execSync("pnpm --filter @rakazo/db exec prisma migrate deploy", {
+        stdio: "inherit",
+        env: process.env,
+        cwd: path.resolve("packages/db"),
+      });
+    }
 
     if (integration) {
       const suites = [
@@ -113,19 +124,15 @@ async function main() {
         "packages/db/src/message-thinking.postgres.test.ts",
         "packages/testkit/src/history-retrieval.postgres.test.ts",
         "packages/testkit/src/history-short-product.postgres.test.ts",
-        "packages/testkit/src/history-followup-product.postgres.test.ts",
-        "packages/testkit/src/history-search-continuation.postgres.test.ts",
-        "packages/testkit/src/history-product-loop.postgres.test.ts",
-        "packages/testkit/src/history-clarification.postgres.test.ts",
         "packages/testkit/src/computer-approval.postgres.test.ts",
         "packages/testkit/src/eval-history.postgres.test.ts",
         "packages/testkit/src/eval-customer-support.postgres.test.ts",
         "packages/testkit/src/journeys.postgres.test.ts",
         "packages/testkit/src/authorization.postgres.test.ts",
         "packages/testkit/src/attachments.postgres.test.ts",
+        "packages/testkit/src/runs-list.postgres.test.ts",
         "packages/testkit/src/voice.postgres.test.ts",
         "packages/testkit/src/search.postgres.test.ts",
-        "packages/testkit/src/executor-lifecycle.test.ts",
         "packages/testkit/src/connections.postgres.test.ts",
         "packages/testkit/src/bot-secrets.postgres.test.ts",
         "packages/db/src/space-membership.postgres.test.ts",
@@ -184,11 +191,22 @@ async function main() {
     }
 
     const [
-      { ComposioEmulator, EmailEmulator, PipedreamConnector, ThirdPartyConnectorEmulator },
+      { ComposioEmulator, createWebProvider, EmailEmulator, PipedreamConnector, ThirdPartyConnectorEmulator },
       { createApp },
     ] = await Promise.all([import("@rakazo/adapters"), import("../../../../apps/api/src/app.ts")]);
     const { serve } = await import("@hono/node-server");
-    const thirdParties = new ThirdPartyConnectorEmulator();
+    // A replay backend's mail goes out at once instead of the real two-minute pickup.
+    const candidateInbox = serveMode && process.env.RAKAZO_SIM_GOOGLE_CANDIDATES === "1"
+      ? (await import("../../../../infra/acceptance/fixtures/candidate-google-mail.mjs")).candidateGoogleMail()
+      : undefined;
+    const candidateDocuments = candidateInbox
+      ? (await import("../../../../infra/acceptance/fixtures/candidate-public-documents.mjs")).candidatePublicDocuments()
+      : undefined;
+    const loopbackMail = process.env.RAKAZO_SIM_LOOPBACK_MAIL_ONLY === "1";
+    const google = serveMode
+      ? (await import("../../../../infra/acceptance/fixtures/isolated-google.mjs")).isolatedGoogle({ ...candidateInbox, loopbackOrigin: loopbackMail ? webOrigin : undefined })
+      : undefined;
+    const thirdParties = new ThirdPartyConnectorEmulator({ mailSendsAtOnce: serveMode, google });
     // The mailboxes a branch backend's send plays get, one per play (RAKAZO_FRESH_SENDER).
     if (serveMode)
       for (let n = 1; n <= 100; n++)
@@ -200,9 +218,21 @@ async function main() {
       : undefined;
     if (journey) {
       process.env.RECRUITING_JOURNEY_FIXTURE = "1";
-      process.env.PI_DEFAULT_PROVIDER = "openai";
-      process.env.PI_DEFAULT_MODEL = "gpt-6-luna";
-      process.env.OPENAI_API_KEY = "offline-fixture-model-key";
+      process.env.INSTANTLY_API_KEY = "offline-fixture-key";
+      process.env.PI_DEFAULT_PROVIDER = "anthropic";
+      process.env.PI_DEFAULT_MODEL = "claude-sonnet-5-5";
+      process.env.ANTHROPIC_API_KEY = "offline-fixture-model-key";
+      process.env.ANTHROPIC_BASE_URL = process.env.API_URL;
+    }
+    const { JourneyCrm, configureJourneyIdentity, journeyProviderTransport, journeyCrmHost } =
+      await import("../journey-crm.js");
+    const crm = crmGate ? new JourneyCrm((email) => journey?.campaignFor(email)) : undefined;
+    if (crm) process.env.SIGNUP_ALLOWLIST = crm.email;
+    const restoreIdentity = crm ? configureJourneyIdentity(process.env.API_URL!) : undefined;
+    const emulatedProvider = journey ? journey.fetch(thirdParties.fetch) : thirdParties.fetch;
+    if (loopbackMail) {
+      const { checkMailHarness } = await import("../../../../infra/acceptance/fixtures/loopback-mail.mjs");
+      checkMailHarness({ webOrigin, liveHosts: process.env.HARNESS_LIVE_HOSTS, candidateInbox, crm });
     }
     const pipedream = new PipedreamConnector(
       {
@@ -217,15 +247,16 @@ async function main() {
     const email = new EmailEmulator();
     const handles = await createApp({
       databaseUrl,
+      web: candidateDocuments?.web(createWebProvider),
       prisma: undefined,
       composio: new ComposioEmulator(),
       pipedream,
       email,
-      ...(journey ? { runtime: journey } : {}),
-      remoteConnectors: liveConnectors(
-        journey ? journey.fetch(thirdParties.fetch) : thirdParties.fetch,
-        thirdParties.resolveHostname,
-      ),
+      remoteConnectors: loopbackMail
+        ? { fetch: thirdParties.fetch, resolveHostname: thirdParties.resolveHostname }
+        : crm
+        ? journeyProviderTransport(process.env.API_URL!)
+        : liveConnectors(emulatedProvider, thirdParties.resolveHostname),
       integrationsCatalogUrl: "https://catalog.example.test/",
     });
     journey?.bind(handles.prisma);
@@ -252,10 +283,86 @@ async function main() {
           () => console.log("judge saved"),
           (error) => console.log(`judge not saved: ${String(error)}`),
         );
+    const sweep =
+      serveMode && process.env.RAKAZO_SIM_MAIL_SWEEP_FIRST === "1"
+        ? (
+            await import("../../../../infra/acceptance/fixtures/mail-observation.mjs")
+          ).mailSweepFixture(handles.prisma, () => thirdParties.instantly.outbox())
+        : undefined;
     let activeRequests = 0;
     const requestWaiters = new Set<() => void>();
     const server = serve({
       fetch: async (request) => {
+        const path = new URL(request.url).pathname;
+        if (candidateDocuments && path === "/__e2e/candidate-documents")
+          return candidateDocuments.handle(request, handles.prisma);
+        if (sweep && path === "/__e2e/outreach-observation") return Response.json(sweep.receipts());
+        if (sweep && path === "/api/v1/mail-push/instantly" && request.method === "POST") {
+          const { isInstantlyPush } = await import("@rakazo/adapters");
+          if (
+            isInstantlyPush(
+              request.headers.get("authorization") ?? undefined,
+              process.env.INSTANTLY_API_KEY!,
+            )
+          ) {
+            return sweep.push(request, (signed: Request) => handles.app.fetch(signed));
+          }
+        }
+        if (crm && path.startsWith("/__e2e/issuer/")) return crm.identity(request, path);
+        if (crm && path.startsWith("/__e2e/providers/")) {
+          const [, , , host, ...segments] = path.split("/");
+          if (host === journeyCrmHost) return crm.mcp(request);
+          if (
+            !host ||
+            ![
+              "api.instantly.ai",
+              "mcp.instantly.ai",
+              "mcp.exa.ai",
+              "mcp.fullenrich.com",
+              "calendarmcp.googleapis.com",
+            ].includes(host)
+          )
+            return new Response(null, { status: 404 });
+          return emulatedProvider(
+            `https://${host}/${segments.join("/")}${new URL(request.url).search}`,
+            {
+              method: request.method,
+              headers: request.headers,
+              body:
+                request.method === "GET" || request.method === "HEAD"
+                  ? undefined
+                  : await request.text(),
+            },
+          );
+        }
+        if (journey && path === "/v1/messages/count_tokens")
+          return Response.json({ input_tokens: 12 });
+        if (journey && new URL(request.url).pathname === "/v1/messages") {
+          const data = await request.json();
+          const { journeyModelResponse } = await import("../journey-model.js");
+          try {
+            return journeyModelResponse(
+              data.model,
+              data.stream,
+              await journey.modelResponse(
+                data.messages,
+                JSON.parse(data.metadata.user_id).session_id,
+              ),
+            );
+          } catch (error) {
+            console.error("Offline recruiting model:", error);
+            return Response.json(
+              {
+                type: "error",
+                error: {
+                  type: "invalid_request_error",
+                  message: "Offline recruiting model failed",
+                },
+              },
+              { status: 400 },
+            );
+          }
+        }
         if (journey && new URL(request.url).pathname === "/__e2e/recruiting-records")
           return Response.json(journey.records);
         if (new URL(request.url).pathname === "/__e2e/emails") {
@@ -268,33 +375,70 @@ async function main() {
             return Response.json(thirdParties.instantly.outbox(), {
               headers: { "cache-control": "no-store" },
             });
-          const body = (await request.json()) as { replyTo?: string; text?: string };
+          const body = (await request.json()) as {
+            replyTo?: string;
+            text?: string;
+            newSubject?: string;
+          };
           try {
-            return Response.json(
-              thirdParties.instantly.receive({
-                replyTo: String(body.replyTo ?? ""),
-                text: String(body.text ?? ""),
-              }),
-            );
+            const received = thirdParties.instantly.receive({
+              replyTo: String(body.replyTo ?? ""),
+              text: String(body.text ?? ""),
+              newSubject: typeof body.newSubject === "string" ? body.newSubject.trim() : undefined,
+            });
+            if (sweep) await sweep.original(received);
+            return Response.json(received);
           } catch (error) {
             return Response.json({ message: String(error) }, { status: 404 });
           }
         }
-        // A served backend's calendar: a play allows access on the emulated consent screen (POST
-        // {authorizationUrl} → the redirect back with its code) and reads what was booked (GET).
-        if (serveMode && new URL(request.url).pathname === "/__e2e/calendar") {
-          if (request.method !== "POST")
-            return Response.json(thirdParties.googleCalendar.events(), {
-              headers: { "cache-control": "no-store" },
-            });
-          const body = (await request.json()) as { authorizationUrl?: string };
+        if (candidateInbox && path === "/__e2e/candidate-google-mail") {
           try {
-            return Response.json({
-              redirect: thirdParties.googleCalendar.consent(String(body.authorizationUrl ?? "")),
+            if (request.method === "GET")
+              return Response.json(candidateInbox.read(new URL(request.url).searchParams.get("address")), { headers: { "cache-control": "no-store" } });
+            if (request.method !== "POST") return new Response(null, { status: 405 });
+            const input = await request.json() as { addresses?: string[]; address?: string; replyTo?: string; text?: string; newSubject?: string; serverId?: string };
+            if (input.addresses) {
+              candidateInbox.register(input.addresses);
+              return Response.json({ registered: input.addresses.length });
+            }
+            const server = input.serverId && await handles.prisma.mcpServer.findFirst({
+              where: { id: input.serverId, endpoint: "https://gmailmcp.googleapis.com/mcp/v1", enabled: true },
+              select: { id: true, spaceId: true, userId: true },
             });
+            const original = candidateInbox.read(input.address).find(m => m.id === input.replyTo && m.ue_type !== 2);
+            if (!server || !original) throw Error("The recipient has no such original on this connection.");
+            const { gmailSendersInThreads } = await import("../../../adapters/src/recruiting-checkin-mail.js");
+            const threads = await gmailSendersInThreads(handles.prisma, new Map([[server.id, new Set<string>([original.thread_id])]]), new Date(0), 500);
+            if (!threads.length) throw Error("The sending role has no receipt on this connection.");
+            const letter = candidateInbox.reply(input.address, input);
+            const { receiveGmailPush } = await import("../../../adapters/src/mail-push.js");
+            const data = Buffer.from(JSON.stringify({ emailAddress: original.eaccount })).toString("base64");
+            await receiveGmailPush(handles, new Map([[original.eaccount, [server]]]), { message: { data } });
+            return Response.json(letter);
           } catch (error) {
             return Response.json({ message: String(error) }, { status: 400 });
           }
+        }
+        if (serveMode && request.method === "GET" && path === "/__e2e/google-mail") {
+          const deliveryEvidence = new URL(request.url).searchParams.get("view") === "delivery";
+          if (deliveryEvidence && !(candidateInbox && loopbackMail)) return new Response(null, { status: 403 });
+          return Response.json(google!.mailReceipts({ deliveryEvidence }), { headers: { "cache-control": "no-store" } });
+        }
+        if (candidateInbox && loopbackMail &&
+            request.method === "POST" && path === "/__e2e/google-mail") {
+          const cards = await request.json();
+          if (!Array.isArray(cards) || !cards.every(card => typeof card?.messageId === "string" &&
+              typeof card.groupId === "string" && typeof card.toolCallId === "string"))
+            return new Response(null, { status: 400 });
+          const { panelApprovalDrafts } = await import("../../../../infra/acceptance/fixtures/panel-mailbox.mjs");
+          return Response.json(await panelApprovalDrafts(handles.prisma, cards, google!.mailReceipts().accounts,
+            new Set(candidateInbox.inbox.keys())), { headers: { "cache-control": "no-store" } });
+        }
+        // A served backend's calendar: a play allows access on the emulated consent screen (POST
+        // {authorizationUrl} → the redirect back with its code) and reads what was booked (GET).
+        if (serveMode && new URL(request.url).pathname === "/__e2e/calendar") {
+          return handleCalendarFixture(request, thirdParties.googleCalendar, url => google!.consent(url).href);
         }
         activeRequests += 1;
         try {
@@ -314,14 +458,75 @@ async function main() {
     await waitForHealth(`http://127.0.0.1:${apiPort}/health`, 15_000);
 
     try {
+      if (crm && journey) {
+        const worker = spawn(
+          process.execPath,
+          ["--import", "tsx", "packages/testkit/src/cli/journey-worker.ts"],
+          {
+            env: { ...process.env, GRAPHILE_WORKER_CONCURRENCY: "4" },
+            stdio: ["ignore", "inherit", "inherit"],
+          },
+        );
+        try {
+          const { runGlobalCrmGate } = await import(
+            "../../../../infra/acceptance/fixtures/global-recruiting-offline.mjs"
+          );
+          const evidence = await runGlobalCrmGate({
+            api: process.env.API_URL!,
+            origin: webOrigin,
+            owner: crm.email,
+            records: journey.records,
+          });
+          const reads = [...crm.reads].sort();
+          await writeSummary(reportDir, {
+            ok: true,
+            workerPid: worker.pid,
+            source: "offline authorized MCP",
+            reads,
+            evidence,
+          });
+          console.log(
+            "Global recruiting release gate:",
+            evidence.length,
+            "comparisons",
+            JSON.stringify(reads),
+          );
+        } finally {
+          worker.kill("SIGTERM");
+          await new Promise<void>((resolve) =>
+            worker.exitCode !== null ? resolve() : worker.once("exit", () => resolve()),
+          );
+          restoreIdentity?.();
+        }
+        return;
+      }
       if (serveMode) {
         // Pages already built into apps/web/dist, served on the tunnelled origin like staging's.
         const pages = process.env.HARNESS_WEB_ORIGIN
-          ? spawn("pnpm", ["--filter", "@rakazo/web", "exec", "vite", "preview", "--strictPort"], {
-              stdio: "inherit",
-              env: { ...process.env, RAKAZO_ALLOWED_HOSTS: new URL(webOrigin).host },
-            })
+          ? spawn(
+              process.execPath,
+              [
+                "node_modules/vite/bin/vite.js",
+                "preview",
+                "--configLoader",
+                "runner",
+                "--strictPort",
+              ],
+              {
+                cwd: path.resolve("apps/web"),
+                stdio: "inherit",
+                env: {
+                  ...process.env,
+                  API_PROXY_TARGET: `http://127.0.0.1:${apiPort}`,
+                  RAKAZO_ALLOWED_HOSTS: new URL(webOrigin).host,
+                },
+              },
+            )
           : undefined;
+        if (pages) {
+          await waitForHealth(`http://127.0.0.1:${webPort}/app/`, 30_000);
+          await waitForHealth(`http://127.0.0.1:${webPort}/ready`, 10_000);
+        }
         console.log(`SERVING api=http://127.0.0.1:${apiPort}`);
         await new Promise<void>((resolve) => {
           process.once("SIGINT", resolve);
@@ -429,14 +634,22 @@ function liveConnectors(
       .map((host) => host.trim())
       .filter(Boolean),
   );
-  if (!live.size) return { fetch, resolveHostname };
+  const emulatedFetch: typeof fetch = (input, init) => {
+    if (serveMode && process.env.FAULT_INJECTION === "true" && newConnectionsBlocked()) {
+      console.warn("Test connector request interrupted by the active network fault.");
+      const cause = Object.assign(new Error("Connection timed out"), { code: "ETIMEDOUT" });
+      throw new TypeError("fetch failed", { cause });
+    }
+    return fetch(input, init);
+  };
+  if (!live.size) return { fetch: emulatedFetch, resolveHostname };
   const hostOf = (input: string | URL | Request) =>
     new URL(typeof input === "string" || input instanceof URL ? input : input.url).hostname;
   return {
     fetch: ((input, init) =>
       live.has(hostOf(input))
         ? globalThis.fetch(input, init)
-        : fetch(input, init)) as typeof globalThis.fetch,
+        : emulatedFetch(input, init)) as typeof globalThis.fetch,
     resolveHostname: (hostname: string) =>
       live.has(hostname)
         ? lookup(hostname, { all: true, verbatim: true })

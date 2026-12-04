@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 -- Mail a conversation sends outside a role (a one-off campaign or an email from the recruiter's
 -- own mailbox) is kept under that conversation, so the account Inbox lists it. Each row belongs to
 -- exactly one role or one conversation. Every existing row has a role, so the check holds without

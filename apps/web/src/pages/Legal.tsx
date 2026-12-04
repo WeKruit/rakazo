@@ -4,7 +4,7 @@ import { useSupportEmail } from "../lib/support";
 
 type Section = { heading: string; body: string[] };
 
-const UPDATED = "November 5, 2026";
+const UPDATED = "November 29, 2026";
 
 const TERMS: Section[] = [
   {
@@ -22,7 +22,7 @@ const TERMS: Section[] = [
   {
     heading: "Credits and payment",
     body: [
-      "Searches, contact lookups and AI work use credits. New accounts receive starting credits. When credits run out, new work pauses until more credits are added. Credits have no cash value and are not refundable except where the law requires.",
+      "Searches, contact lookups and AI work use credits. Each account has a monthly spending limit; once it is reached, searches and contact lookups pause until the next calendar month. Credits have no cash value and are not refundable except where the law requires.",
     ],
   },
   {

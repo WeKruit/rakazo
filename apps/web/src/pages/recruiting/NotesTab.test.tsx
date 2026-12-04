@@ -22,6 +22,7 @@ vi.mock("../../lib/rpc", () => ({
     artifacts,
     recruiting: {
       notes,
+      candidateContact: vi.fn(async () => ({ addresses: [], stopped: false })),
       reminders: { list: vi.fn(async () => ({ items: [], overdueCount: 0 })) },
     },
   },
@@ -108,19 +109,32 @@ const tab = () => <NotesTab roleId="role-1" candidateKeys={keys} createKey="sour
 
 it("lists notes newest first with author and relative time", async () => {
   const api = notesMock([
-    note("Older", { createdAt: ago(3) }),
+    note("Older", { createdAt: ago(3), roleId: null }),
+    note("Other role only", { roleId: "other-role" }),
     note("From the agent", { createdBy: "agent", authorName: "Sourcer", createdAt: ago(0.5) }),
     note("Newer", { createdAt: ago(1) }),
   ]);
   const view = await mount(tab());
   expect(api.list).toHaveBeenCalledWith({ candidateKeys: keys });
   const items = [...view.querySelectorAll("li")].map((item) => item.textContent);
+  expect(items).toHaveLength(3);
+  expect(items.join(" ")).not.toContain("Other role only");
   expect(items[0]).toContain("Assistant");
   expect(items[0]).not.toContain("Sourcer");
   expect(items[1]).toMatch(/Riley.*yesterday.*Newer/);
   expect(items[2]).toContain("3 days ago");
 });
 
+it("focuses the requested role note after it loads, even alongside newer notes", async () => {
+  const original = window.location.href;
+  window.history.replaceState(null, "", "?note=saved");
+  try {
+    notesMock([note("newer"), note("saved", { body: "Private interview preparation" })]);
+    await mount(tab());
+    expect(document.activeElement?.id).toBe("candidate-note-saved");
+    expect(document.activeElement?.textContent).toContain("Private interview preparation");
+  } finally { window.history.replaceState(null, "", original); }
+});
 it("adds a note once it has text and clears the box", async () => {
   const api = notesMock([]);
   const view = await mount(tab());

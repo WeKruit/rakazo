@@ -144,6 +144,7 @@ describe("answering a card whose wait expired", () => {
         text: "Onsite only",
         replyToMessageId: "ask-1",
         clientNonce: "closed-ask:ask-1",
+        answeredCard: { messageId: "ask-1", runId: "run-1" },
       },
       expect.any(Function),
     );
@@ -176,21 +177,27 @@ describe("answering a card whose wait expired", () => {
       expect.objectContaining({ kind: "group", groupId: "group-1" }),
       {
         groupId: "group-1",
-        addressing: "mentions",
         mentions: [{ kind: "bot", id: "sourcer" }],
         text: "Remote is fine",
         replyToMessageId: "ask-1",
         clientNonce: "closed-ask:ask-1",
+        answeredCard: { messageId: "ask-1", runId: "run-1" },
       },
       undefined,
     );
   });
 
-  it("keeps the conflict when the card cannot be answered by a message", async () => {
+  it("passes a press the waiting call could not take on as the person's words", async () => {
     const { handler } = setup({ runStatus: "waiting_input" });
     const response = await answer(handler, { botId: "sourcer", answer: "onsite" });
 
-    expect(response.status).toBe(409);
-    expect(sendThreadMessage).not.toHaveBeenCalled();
+    expect(response.status).toBe(200);
+    expect(sendThreadMessage).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.anything(),
+      expect.objectContaining({ text: "Onsite only", replyToMessageId: "ask-1" }),
+      expect.any(Function),
+    );
   });
 });

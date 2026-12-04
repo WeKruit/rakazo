@@ -1,22 +1,14 @@
-import type {
-  MessageBlock,
-  RecruitingCrmTarget,
-  RecruitingPreferenceFeedbackInput,
-} from "@rakazo/contracts";
-import {
-  RecruitingCrmImportArgsSchema,
-  RecruitingCrmTargetSchema,
-  RecruitingPreferenceFeedbackSchema,
-} from "@rakazo/contracts";
+import type { ReplyLanguage } from "@rakazo/core";
+import { formatCampaignApproval } from "./campaign-approval-detail.js";
+import type { MessageBlock, RecruitingCrmTarget } from "@rakazo/contracts";
+import { RecruitingCrmImportArgsSchema, RecruitingCrmTargetSchema } from "@rakazo/contracts";
 import { formatCron, humanizeToolName, redactSecrets } from "@rakazo/core";
-import { redactToolArgsForReview } from "./auto-review.js";
-import { sharedMemorySaveError } from "./builtin-tools.js";
+import { redactToolArgsForReview } from "./approval-args.js";
 import type {
   InstantlyActivationDisplay,
   InstantlyReplyDisplay,
 } from "./instantly-native-writes.js";
 import { htmlToPlainText } from "./keyless-http-web.js";
-import { nativeMemorySaveError } from "./memory-tools.js";
 
 const MAX_APPROVAL_SUMMARY_LENGTH = 500;
 const MAX_APPROVAL_DETAIL_LENGTH = 4_000;
@@ -25,16 +17,28 @@ type CrmApprovalOperation =
   | "crm_update_candidate_stage"
   | "crm_append_candidate_note";
 
+/** A send card's structured body: the campaign it sends, the reply, or the sending address. */
+export type SendCardDisplay = {
+  language?: ReplyLanguage;
+  calendar?: Record<string, unknown>;
+  gmailMailbox?: string;
+  instantlyActivation?: InstantlyActivationDisplay;
+  instantlyReply?: InstantlyReplyDisplay;
+  instantlySender?: { email: string; displayName: string; select: boolean };
+};
+
 export function buildApprovalAskBlock(
   effectId: string,
   toolName: string,
   args: Record<string, unknown>,
   secrets: string[],
   options?: {
+    language?: ReplyLanguage;
     reviewReason?: string;
     oneTimeOnly?: boolean;
     /** An email send: confirmed on its card each time. */
     emailSend?: boolean;
+    gmailMailbox?: string;
     crmOperation?: CrmApprovalOperation;
     crmImportTarget?: RecruitingCrmTarget;
     instantlyActivation?: InstantlyActivationDisplay;
@@ -94,48 +98,51 @@ export function buildApprovalAskBlock(
     throw new Error("CRM import approval requires verified candidate facts and destination.");
   const crmOperation = options?.crmOperation;
   const oneTimeOnly = Boolean(crmTarget || crmImport || crmOperation || options?.oneTimeOnly);
-  const parsedPreference = RecruitingPreferenceFeedbackSchema.safeParse(
-    toolName === "recruiting_feedback"
-      ? args
-      : ["remember", "save_memory", "save_shared_memory"].includes(toolName)
-        ? args.recruitingFeedback
-        : undefined,
-  );
-  const preference = parsedPreference.success ? parsedPreference.data : undefined;
-  const nativeMemory =
-    args.recruitingFeedback === undefined &&
-    ["remember", "save_shared_memory", "save_group_memory"].includes(toolName) &&
-    !nativeMemorySaveError(args) &&
-    (toolName === "remember" || !sharedMemorySaveError(args));
-  const summary = preference
-    ? `${{ add: "saving", replace: "updating", revoke: "removing" }[preference.operation]} a recruiting preference`
-    : nativeMemory
-      ? `saving ${{ save_shared_memory: "shared", save_group_memory: "group" }[toolName] ?? "private"} memory`
-      : describeApprovalAction(toolName, args, redactSecrets(toolName, secrets));
+  const summary = describeApprovalAction(toolName, args, redactSecrets(toolName, secrets));
   const detail = options?.instantlySender
     ? `${options.instantlySender.displayName} <${options.instantlySender.email}>`
     : options?.instantlyActivation
-      ? formatInstantlyActivation(options.instantlyActivation)
+      ? formatCampaignApproval(options.instantlyActivation, options.language)
       : options?.instantlyReply
         ? formatInstantlyReply(options.instantlyReply)
         : formatApprovalDetail(
             toolName,
             redactToolArgsForReview(args, secrets),
             options?.reviewReason,
-            preference,
-            nativeMemory,
             crmOperation,
             considerationOperation,
             options?.crmImportTarget,
+            options?.gmailMailbox,
           );
   const safeDetail = detail ? redactSecrets(detail, secrets) : undefined;
   const outboundAction = outboundTitle(toolName);
   const outboundTarget =
     outboundAction && (bookingAttendee(toolName, args)?.name ?? pickScopeLabel(args));
+  const activation = options?.instantlyActivation;
+  const reply = options?.instantlyReply;
+  const reviewedEmails = activation
+    ? activation.recipients.map((person) => ({
+        to: [person.email],
+        subject: (person.firstEmail ?? activation.firstEmail)?.subject,
+      }))
+    : reply?.to
+      ? [{ to: [reply.to], subject: reply.subject }]
+      : options?.emailSend && gmailSendOperation(toolName) && Array.isArray(args.to)
+        ? [{
+            to: args.to.filter((address): address is string => typeof address === "string"),
+            subject: typeof args.subject === "string" ? args.subject : undefined,
+          }]
+        : undefined;
   const outbound = outboundTarget ? `${outboundAction} → ${outboundTarget}` : outboundAction;
   return {
     kind: "ask",
     approvalEffectId: effectId,
+    ...(reviewedEmails?.length && {
+      reviewedEmails: reviewedEmails.map(({ to, subject }) => ({
+        to: to.map((address) => redactSecrets(address, secrets)),
+        ...(subject ? { subject: redactSecrets(subject, secrets) } : {}),
+      })),
+    }),
     text: truncate(
       redactSecrets(
         scheduleUpdate
@@ -168,12 +175,7 @@ export function buildApprovalAskBlock(
       MAX_APPROVAL_SUMMARY_LENGTH,
     ),
     detail:
-      safeDetail &&
-      !scheduleUpdate &&
-      !considerationOperation &&
-      !preference &&
-      !nativeMemory &&
-      !oneTimeOnly
+      safeDetail && !scheduleUpdate && !considerationOperation && !oneTimeOnly
         ? truncate(safeDetail, MAX_APPROVAL_DETAIL_LENGTH)
         : safeDetail,
     status: "pending",
@@ -189,8 +191,12 @@ export function buildApprovalAskBlock(
         ]
       : options?.emailSend || options?.instantlyActivation || options?.instantlyReply
         ? [
-            { id: "allow", label: "Confirm and send" },
-            { id: "deny", label: "Cancel" },
+            {
+              id: "allow",
+              label: calendarEvent(toolName) ? "Confirm calendar change" : "Confirm and send",
+              ...(options?.instantlyActivation ? { outcome: "send_approved" as const } : {}),
+            },
+            { id: "deny", label: "Cancel", outcome: "cancelled" },
           ]
         : !crmOperation && toolName === "create_space"
           ? [
@@ -203,100 +209,6 @@ export function buildApprovalAskBlock(
               { id: "deny", label: "Deny" },
             ],
   };
-}
-
-const MAX_RECIPIENT_LINES = 20;
-/** Plain words for the sending address, the campaign and its warmup, never the stored states. */
-const SENDER_WORDS: Record<string, string> = {
-  active: "ready to send",
-  provisioning: "still being set up, cannot send yet",
-  setup_pending: "still being set up, cannot send yet",
-  unavailable: "cannot send right now",
-};
-const WARMUP_WORDS: Record<string, string> = {
-  active: "warming up",
-  starting: "starting to warm up",
-  paused: "not warming up",
-};
-const CAMPAIGN_WORDS: Record<string, string> = {
-  Active: "already sending to others",
-  Paused: "paused; this send resumes it",
-  Completed: "finished earlier; this send starts it again",
-};
-/** One email as the card shows it: subject (or the thread it replies in) and full body. */
-function emailLines(
-  email: { subject: string; body: string },
-  indent: string,
-  heading?: string,
-): string[] {
-  return [
-    ...(heading ? [`${indent}${heading}`] : []),
-    `${indent}Subject: ${email.subject || "(a reply in the same thread)"}`,
-    `${indent}Body:`,
-    ...htmlToPlainText(email.body)
-      .split("\n")
-      .map((line) => (line && indent ? `${indent}${line}` : line)),
-  ];
-}
-const followUpLines = (
-  followUps: readonly { after: string; subject: string; body: string }[],
-  indent: string,
-) =>
-  followUps.flatMap((step, index) =>
-    emailLines(step, indent, `Follow-up ${index + 1}, ${step.after}:`),
-  );
-/** The send-confirmation card body: no ids, only what the human is approving. */
-function formatInstantlyActivation(display: InstantlyActivationDisplay) {
-  const unknown = (value: string | number | null) => (value === null ? "unknown" : String(value));
-  const count =
-    display.recipientCount === null
-      ? "unknown"
-      : display.recipientCount >= 100
-        ? "100+"
-        : String(display.recipientCount);
-  const shown = display.recipients.slice(0, MAX_RECIPIENT_LINES);
-  return [
-    `Role: ${display.campaignName ?? "this role"}`,
-    `From: ${unknown(display.mailbox)}`,
-    ...(display.senderState
-      ? [
-          `Sending address: ${SENDER_WORDS[display.senderState.state] ?? "not known"}`,
-          `Warmup: ${WARMUP_WORDS[display.senderState.warmup] ?? "not known"}`,
-        ]
-      : []),
-    `To (${count}):`,
-    ...shown.flatMap((r) => [
-      `- ${r.name ? `${r.name} <${r.email}>` : r.email}${r.emailType ? ` (${r.emailType} email)` : ""}`,
-      ...(r.personalization ? [`  Opening: ${r.personalization}`] : []),
-      ...(r.alreadyEmailedAt
-        ? [
-            `  First email already confirmed: ${r.alreadyEmailedAt.slice(0, 16).replace("T", " ")} UTC`,
-          ]
-        : []),
-      ...(r.firstEmail ? emailLines(r.firstEmail, "  ") : []),
-      ...(r.followUps ? followUpLines(r.followUps, "  ") : []),
-    ]),
-    ...(display.recipients.length > shown.length
-      ? [`- and ${display.recipients.length - shown.length} more`]
-      : []),
-    ...(display.takenOut?.length
-      ? [`Taken out of the queue, not emailed: ${display.takenOut.join(", ")}`]
-      : []),
-    `Send time: ${unknown(display.schedule)}`,
-    ...(display.firstEmail === undefined
-      ? []
-      : display.firstEmail
-        ? emailLines(display.firstEmail, "")
-        : ["Body: no email content yet"]),
-    ...(display.followUps ? followUpLines(display.followUps, "") : []),
-    ...(display.status && CAMPAIGN_WORDS[display.status]
-      ? [`Campaign: ${CAMPAIGN_WORDS[display.status]}`]
-      : []),
-    "",
-    display.followUps?.length || display.recipients.some((r) => r.followUps?.length)
-      ? "Confirm sending these emails to these recipients"
-      : "Confirm sending the first email to these recipients",
-  ].join("\n");
 }
 
 // Recruiter-facing titles for outbound mail and calendar actions; never the
@@ -313,9 +225,6 @@ const OUTBOUND_TITLES: Record<string, string> = {
   gmail_forward: "Confirm forwarding email",
   create_lead: "Confirm adding candidates to the campaign",
   add_leads_to_campaign_or_list_bulk: "Confirm adding candidates to the campaign",
-  create_booking: "Confirm interview booking",
-  reschedule_booking: "Confirm interview change",
-  cancel_booking: "Confirm interview cancellation",
   googlecalendar_create_event: "Confirm interview booking",
   googlecalendar_quick_add: "Confirm interview booking",
   googlecalendar_events_import: "Confirm interview booking",
@@ -383,15 +292,14 @@ function formatApprovalDetail(
   toolName: string,
   args: Record<string, unknown>,
   reviewReason?: string,
-  preference?: RecruitingPreferenceFeedbackInput,
-  nativeMemory = false,
   crmOperation?: CrmApprovalOperation,
   considerationOperation?: "hold" | "pass" | "resume",
   crmImportTarget?: RecruitingCrmTarget,
+  gmailMailbox?: string,
 ): string | undefined {
-  const booking = formatBooking(toolName, args) ?? formatBookingChange(toolName, args);
+  const booking = formatCalendarEvent(toolName, args);
   if (booking) return booking;
-  const mail = formatGmailSend(toolName, args);
+  const mail = formatGmailSend(toolName, args, gmailMailbox);
   if (mail) return mail;
   if (toolName === "allow_computer_site") return String(args.reason ?? "") || undefined;
   if (toolName === "recruiting_crm_target") {
@@ -464,28 +372,6 @@ function formatApprovalDetail(
           : `Stage: ${args.currentStage ?? "None"} → ${args.newStage ?? "None"}`,
     ].join("\n");
   }
-  if (preference) {
-    lines.push(
-      `Applies to: ${preference.scope === "user" ? "your bots in this space" : "this bot"}`,
-    );
-    if (preference.operation !== "add")
-      lines.push(`Current preference:\n${preference.anchor.quote}`);
-    if (preference.operation !== "revoke")
-      lines.push(
-        `${preference.operation === "replace" ? "New preference" : "Preference"}:\n${preference.content}`,
-      );
-    return lines.join("\n\n");
-  }
-  if (nativeMemory) {
-    lines.push(
-      `Memory note: ${typeof args.path === "string" ? args.path.trim() : "MEMORY.md"}`,
-      `Applies to: ${{ save_shared_memory: "your bots in this space", save_group_memory: "the assistants in this group" }[toolName] ?? "this bot"}`,
-      args.edit !== undefined
-        ? `Replace:\n${(args.edit as { find: string }).find}\n\nWith:\n${(args.edit as { replace: string }).replace}`
-        : `Content:\n${args.content}`,
-    );
-    return lines.join("\n\n");
-  }
   if (toolName === "create_space") {
     lines.push(
       "Bots, groups, chats, files, memory, and integrations in this space stay separate from other spaces.",
@@ -502,10 +388,16 @@ function formatApprovalDetail(
 }
 
 /** A send from the recruiter's own Gmail, written out as the email itself: who, subject, body. */
-function formatGmailSend(toolName: string, args: Record<string, unknown>) {
+function gmailSendOperation(toolName: string) {
   const operation = toolName.split("__").at(-1);
   if (!toolName.toLowerCase().includes("gmail") || !operation) return undefined;
   if (!["send_message", "reply", "forward"].includes(operation)) return undefined;
+  return operation;
+}
+
+function formatGmailSend(toolName: string, args: Record<string, unknown>, mailbox?: string) {
+  const operation = gmailSendOperation(toolName);
+  if (!operation) return undefined;
   const list = (value: unknown) =>
     Array.isArray(value) ? value.filter((item) => typeof item === "string").join(", ") : "";
   const body =
@@ -515,6 +407,7 @@ function formatGmailSend(toolName: string, args: Record<string, unknown>) {
         ? htmlToPlainText(args.htmlBody)
         : "";
   return [
+    ...(mailbox ? [`From: ${mailbox}`] : []),
     ...(operation === "send_message" || list(args.to) ? [`To: ${list(args.to) || "unknown"}`] : []),
     ...(list(args.cc) ? [`Cc: ${list(args.cc)}`] : []),
     ...(list(args.bcc) ? [`Bcc: ${list(args.bcc)}`] : []),
@@ -532,30 +425,20 @@ function formatGmailSend(toolName: string, args: Record<string, unknown>) {
 
 type BookingAttendee = { name?: string; email?: string; timeZone?: string };
 
-/** The invitee of a calendar booking request, or of the booking a change or cancellation targets. */
+/** The invitee of a calendar event, or of the event a change or cancellation targets. */
 function bookingAttendee(
   toolName: string,
   args: Record<string, unknown>,
 ): BookingAttendee | undefined {
-  const original = args.originalBooking as { attendees?: unknown } | undefined;
+  if (!calendarEvent(toolName)) return undefined;
   // A move or cancellation names the event's own guests before any it adds.
-  if (calendarEvent(toolName)) {
-    const guests = calendarGuests(
-      args.attendees,
-      args.attendeeEmails,
-      (args.originalEvent as { attendees?: unknown } | null | undefined)?.attendees,
-      args.addedAttendees,
-    );
-    return guests.find((guest) => guest.name) ?? guests[0];
-  }
-  const attendee = /create_booking$/i.test(toolName)
-    ? args.attendee
-    : /(reschedule|cancel)_booking$/i.test(toolName) && Array.isArray(original?.attendees)
-      ? original.attendees[0]
-      : undefined;
-  return attendee && typeof attendee === "object" && !Array.isArray(attendee)
-    ? (attendee as BookingAttendee)
-    : undefined;
+  const guests = calendarGuests(
+    args.attendees,
+    args.attendeeEmails,
+    (args.originalEvent as { attendees?: unknown } | null | undefined)?.attendees,
+    args.addedAttendees,
+  );
+  return guests.find((guest) => guest.name) ?? guests[0];
 }
 
 function bookingTime(value: string, zone: string) {
@@ -577,54 +460,7 @@ function bookingTime(value: string, zone: string) {
   }
 }
 
-/**
- * A change or cancellation card: who, the current time and the new one in the candidate's zone,
- * then the full original booking the approval is bound to.
- */
-function formatBookingChange(toolName: string, args: Record<string, unknown>) {
-  const cancel = /cancel_booking$/i.test(toolName);
-  if (!cancel && !/reschedule_booking$/i.test(toolName)) return undefined;
-  const attendee = bookingAttendee(toolName, args);
-  const original = args.originalBooking as { start?: unknown } | undefined;
-  if (!attendee || typeof original?.start !== "string") return undefined;
-  const zone = attendee.timeZone ?? "UTC";
-  const reason = args.cancellationReason ?? args.reschedulingReason;
-  const known = new Set([
-    "bookingUid",
-    "start",
-    "originalBooking",
-    "cancellationReason",
-    "reschedulingReason",
-    "lengthInMinutes",
-  ]);
-  return [
-    `Candidate: ${attendee.name ?? "unknown"}${attendee.email ? ` <${attendee.email}>` : ""}`,
-    cancel
-      ? `Cancel: ${bookingTime(original.start, zone)}`
-      : `From: ${bookingTime(original.start, zone)}`,
-    ...(!cancel && typeof args.start === "string" ? [`To: ${bookingTime(args.start, zone)}`] : []),
-    ...(typeof args.lengthInMinutes === "number" ? [`Length: ${args.lengthInMinutes} min`] : []),
-    ...(typeof reason === "string" && reason ? [`Reason: ${reason}`] : []),
-    ...Object.entries(args)
-      .filter(([key, value]) => !known.has(key) && value !== undefined)
-      .map(
-        ([key, value]) => `${key}: ${typeof value === "string" ? value : JSON.stringify(value)}`,
-      ),
-    "",
-    cancel
-      ? "The candidate is told the interview is cancelled once you confirm."
-      : "The candidate gets the new time once you confirm.",
-    "",
-    "Original booking:",
-    JSON.stringify(args.originalBooking, null, 2),
-  ].join("\n");
-}
-
-/**
- * A booking card in the recruiter's terms: who is invited, when in their time zone, and what the
- * invite says. Every other field is still listed, so the card shows all that will be sent.
- */
-/** A calendar app's own event create, update or delete tool, as opposed to a booking page's. */
+/** A calendar app's own event create, update or delete tool. */
 function calendarEvent(toolName: string) {
   return /calendar.*__(create|update|patch|delete)_event$|^googlecalendar_(create|update|patch|delete)_event$/i.test(
     toolName,
@@ -685,7 +521,7 @@ function wallTimeIn(wall: string, zone: string): string | undefined {
 type CalendarGuest = { email: string; name?: string };
 
 /** The guests of a calendar request or event: plain addresses or attendee rows, organizer left out. */
-function calendarGuests(...values: unknown[]): CalendarGuest[] {
+export function calendarGuests(...values: unknown[]): CalendarGuest[] {
   return values.flatMap((value) =>
     Array.isArray(value)
       ? value.flatMap((item): CalendarGuest[] => {
@@ -703,8 +539,7 @@ const guestLabel = (guest: CalendarGuest) =>
   guest.name ? `${guest.name} <${guest.email}>` : guest.email;
 
 /**
- * A calendar event the recruiter confirms, without the calendar's name or ids: every guest who
- * gets the invitation, the time (a move shows the current time and the new one, a cancellation
+ * A calendar event the recruiter confirms, without the calendar's name or ids: the listed guests, the time (a move shows the current time and the new one, a cancellation
  * what is cancelled), what the invite says and what the calendar already holds then.
  */
 function formatCalendarEvent(toolName: string, args: Record<string, unknown>) {
@@ -796,57 +631,13 @@ function formatCalendarEvent(toolName: string, args: Record<string, unknown>) {
           : ["Your calendar is free then."]
         : []),
     "",
-    args.notificationLevel === "NONE"
-      ? "Guests are not notified."
-      : operation === "delete"
-        ? "Every guest is told it is cancelled once you confirm."
-        : operation === "update"
-          ? "Every guest gets the change once you confirm."
-          : "Every guest gets a calendar invitation once you confirm.",
-  ].join("\n");
-}
-
-function formatBooking(toolName: string, args: Record<string, unknown>) {
-  const event = formatCalendarEvent(toolName, args);
-  if (event) return event;
-  if (!/create_booking$/i.test(toolName)) return undefined;
-  const attendee = bookingAttendee(toolName, args);
-  if (!attendee || typeof args.start !== "string") return undefined;
-  if (Number.isNaN(Date.parse(args.start))) return undefined;
-  const when = bookingTime(args.start, attendee.timeZone ?? "UTC");
-  const fields =
-    args.bookingFieldsResponses && typeof args.bookingFieldsResponses === "object"
-      ? (args.bookingFieldsResponses as Record<string, unknown>)
-      : {};
-  const location = args.location as { type?: unknown; integration?: unknown } | undefined;
-  const meeting =
-    location?.type === "integration" || /video/i.test(String(location?.integration ?? ""))
-      ? "Video call"
-      : location
-        ? JSON.stringify(location)
-        : undefined;
-  const known = new Set([
-    "eventTypeId",
-    "start",
-    "attendee",
-    "bookingFieldsResponses",
-    "location",
-    "lengthInMinutes",
-  ]);
-  const other = Object.entries(args).filter(([key]) => !known.has(key));
-  const otherFields = Object.entries(fields).filter(([key]) => key !== "title" && key !== "notes");
-  return [
-    `Candidate: ${attendee.name ?? "unknown"}${attendee.email ? ` <${attendee.email}>` : ""}`,
-    `When: ${when}`,
-    ...(typeof args.lengthInMinutes === "number" ? [`Length: ${args.lengthInMinutes} min`] : []),
-    ...(fields.title ? [`Title: ${String(fields.title)}`] : []),
-    ...(fields.notes ? [`Notes: ${String(fields.notes)}`] : []),
-    ...(meeting ? [`Meeting: ${meeting}`] : []),
-    ...[...otherFields, ...other].map(
-      ([key, value]) => `${key}: ${typeof value === "string" ? value : JSON.stringify(value)}`,
-    ),
-    "",
-    "The candidate gets a calendar invitation once you confirm.",
+    args.notificationLevel === "ALL"
+      ? "Ask the calendar to notify all guests."
+      : args.notificationLevel === "EXTERNAL_ONLY"
+        ? "Ask the calendar to notify external guests only."
+        : args.notificationLevel === "NONE"
+          ? "Guest notifications are turned off for this change."
+          : "Use the calendar’s default guest notification setting.",
   ].join("\n");
 }
 

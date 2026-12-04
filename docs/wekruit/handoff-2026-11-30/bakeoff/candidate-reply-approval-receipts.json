@@ -1,0 +1,1473 @@
+{
+  "scope": "Isolated signed-in browser, ordinary recruiting workflow, 10 synthetic addresses and independent candidate/recruiter/reviewer models. Receipt joins use the button, database user decision, original provider email and matching delivered recipient, thread and exact body. Older examples are comparisons and their usage is accounted for elsewhere.",
+  "initialHandoffUpperUSD": "7.9358669",
+  "newRunsUpperUSD": "6.0105194",
+  "combinedOfReconciledRunsUSD": "13.9463863",
+  "scopeCapUSD": "25",
+  "exaUSD": "0",
+  "fixCommits": [
+    "90d110a0f",
+    "b85018036",
+    "763539a6c"
+  ],
+  "relatedPolicyAndEvidenceCommits": [
+    "343e63bf0",
+    "9c8280271",
+    "9f12d285b"
+  ],
+  "cases": [
+    {
+      "productSourceManifest": "ef7ce7545472e1a78a7e5bba6d6d72ce1bded7c1655e09e735f67f9844b45649",
+      "journeySHA256": "4ccd2fb1398385a2a856748bd9177712d1d60b970b805a30305af34ebe4998cf",
+      "databaseDumpSHA256": "baa828e5cc0821ca8ac08df52b874be7fe9f7f7471d1119122035b8275b7b168",
+      "scenario": "candidate-shared-policy-panel",
+      "receivedInitial": 10,
+      "receivedCandidateMail": 6,
+      "receivedRecruiterReplies": 4,
+      "steps": 20,
+      "cards": [
+        {
+          "cardMessageId": "cmx4xrz1n004a2tfq0dxd0qb0",
+          "sourceRunId": "c637817f-a6f2-42d6-9b9e-c85fb5975816",
+          "toolCallId": "toolu_012DdkGBAikHunymmG7B4fGD",
+          "effectId": "cmx4xrz1d00492tfq6u0cjkfl",
+          "cardState": "expired",
+          "effectState": "failed",
+          "recipient": "noah-sim+panel16501847386-0@branch-mail.example.test",
+          "originalProviderEmailId": "53612d34-632e-41c0-bfef-0dac3ed54565",
+          "providerThreadId": "thread-76f81d3d-a357-454e-bfed-176a8ad9d5bd",
+          "cardPresses": [],
+          "resolutionInputs": [],
+          "persistedEditedTextMatches": false,
+          "approvedBodySHA256": "ea8321b772648a4b84cdb8479febe4f828f8c4d184dc485141a3d80387fa9a7e",
+          "receivedReply": null,
+          "providerReceivedAtUTC": null
+        },
+        {
+          "cardMessageId": "cmx4xsihk004q2tfq9lpvgf49",
+          "sourceRunId": "86e40c5d-d534-4e1c-b976-2f69bd12214b",
+          "toolCallId": "toolu_01G6dEGMgHkWi7bd1qBr2sAB",
+          "effectId": "cmx4xsihc004p2tfqhu2ka2oe",
+          "cardState": "answered",
+          "effectState": "completed",
+          "recipient": "noah-sim+panel16501847386-0@branch-mail.example.test",
+          "originalProviderEmailId": "53612d34-632e-41c0-bfef-0dac3ed54565",
+          "providerThreadId": "thread-76f81d3d-a357-454e-bfed-176a8ad9d5bd",
+          "cardPresses": [
+            {
+              "turn": 12,
+              "approvedSend": true,
+              "editedReply": null,
+              "observedDelivery": true
+            }
+          ],
+          "resolutionInputs": [
+            {
+              "id": "6222a407-c08a-47c9-a510-6b9def956385",
+              "operationId": "6222a407-c08a-47c9-a510-6b9def956385",
+              "approvedAtUTC": "2026-12-01 16:54:29.866",
+              "consumedAtUTC": "2026-12-01 16:54:34.145",
+              "approved": true
+            }
+          ],
+          "persistedEditedTextMatches": false,
+          "approvedBodySHA256": "ea8321b772648a4b84cdb8479febe4f828f8c4d184dc485141a3d80387fa9a7e",
+          "receivedReply": "639da3b0-9e0e-4429-9ea0-35bb387329d9",
+          "providerReceivedAtUTC": "2026-12-01T16:54:30.793Z"
+        },
+        {
+          "cardMessageId": "cmx4xt16m00552tfqwi1rw61u",
+          "sourceRunId": "6222a407-c08a-47c9-a510-6b9def956385",
+          "toolCallId": "toolu_01PVaUz4vZgXbQGetFCmciCV",
+          "effectId": "cmx4xt16f00542tfqpstk3dwu",
+          "cardState": "answered",
+          "effectState": "completed",
+          "recipient": "noah-sim+panel16501847386-1@branch-mail.example.test",
+          "originalProviderEmailId": "c281bb86-5c0c-48c7-a0dd-e86b60dbfb6c",
+          "providerThreadId": "thread-5c322ca6-a465-4db2-bc52-daa3c47b3a72",
+          "cardPresses": [
+            {
+              "turn": 13,
+              "approvedSend": true,
+              "editedReply": null,
+              "observedDelivery": true
+            }
+          ],
+          "resolutionInputs": [
+            {
+              "id": "bd64c77a-faf6-4cbd-a20d-08bbeb2cb2a8",
+              "operationId": "bd64c77a-faf6-4cbd-a20d-08bbeb2cb2a8",
+              "approvedAtUTC": "2026-12-01 16:54:49.902",
+              "consumedAtUTC": "2026-12-01 16:54:55.234",
+              "approved": true
+            }
+          ],
+          "persistedEditedTextMatches": false,
+          "approvedBodySHA256": "12131c1772922b30c4d94ec5c67129df7502ed69f3098a74f2e2b7de4cfce70c",
+          "receivedReply": "222a6dca-bc49-4799-9225-8b29ccd565b2",
+          "providerReceivedAtUTC": "2026-12-01T16:54:50.879Z"
+        },
+        {
+          "cardMessageId": "cmx4xthj0005i2tfqn0bc8n4i",
+          "sourceRunId": "bd64c77a-faf6-4cbd-a20d-08bbeb2cb2a8",
+          "toolCallId": "toolu_01JkPUYWnXuPsnoFUFPiJs4r",
+          "effectId": "cmx4xthis005h2tfqgm3h8jno",
+          "cardState": "answered",
+          "effectState": "completed",
+          "recipient": "noah-sim+panel16501847386-2@branch-mail.example.test",
+          "originalProviderEmailId": "34630488-1348-420f-bf85-b62e578053cc",
+          "providerThreadId": "thread-a33c7eba-8e8c-4733-aee8-60d3caf146dc",
+          "cardPresses": [
+            {
+              "turn": 14,
+              "approvedSend": true,
+              "editedReply": null,
+              "observedDelivery": true
+            }
+          ],
+          "resolutionInputs": [
+            {
+              "id": "8180d75c-0d24-4798-b728-0128787db257",
+              "operationId": "8180d75c-0d24-4798-b728-0128787db257",
+              "approvedAtUTC": "2026-12-01 16:55:12.002",
+              "consumedAtUTC": "2026-12-01 16:55:21.575",
+              "approved": true
+            }
+          ],
+          "persistedEditedTextMatches": false,
+          "approvedBodySHA256": "96dcf9a6cc1ad832d84e3f237762be0fff55818adf5551769f73856a967ec48e",
+          "receivedReply": "20d7b08e-daaf-4a0c-a0a7-068452ed804c",
+          "providerReceivedAtUTC": "2026-12-01T16:55:13.377Z"
+        },
+        {
+          "cardMessageId": "cmx4xuz1a006t2tfqho6sngna",
+          "sourceRunId": "f814f5c5-9c3d-4e3d-8cdb-7e933efa03dd",
+          "toolCallId": "toolu_01CmeJBDLk9RBeWKaHkXc5hd",
+          "effectId": "cmx4xuz10006s2tfqncqpsmzg",
+          "cardState": "answered",
+          "effectState": "completed",
+          "recipient": "noah-sim+panel16501847386-0@branch-mail.example.test",
+          "originalProviderEmailId": "2ff8f79f-fe22-4484-91e3-23ae6ea2b5b2",
+          "providerThreadId": "thread-76f81d3d-a357-454e-bfed-176a8ad9d5bd",
+          "cardPresses": [
+            {
+              "turn": 16,
+              "approvedSend": true,
+              "editedReply": true,
+              "observedDelivery": true
+            }
+          ],
+          "resolutionInputs": [
+            {
+              "id": "2eb881c1-ab30-4f84-8e38-a901845f0686",
+              "operationId": "2eb881c1-ab30-4f84-8e38-a901845f0686",
+              "approvedAtUTC": "2026-12-01 16:56:15.145",
+              "consumedAtUTC": "2026-12-01 16:56:25.642",
+              "approved": true
+            }
+          ],
+          "persistedEditedTextMatches": true,
+          "approvedBodySHA256": "44c21fd225ea514ca7d352bbcd31e2bae6a6032a9258331afa6d73d92c30ad81",
+          "receivedReply": "c152ae0f-f7ac-422b-ab54-ad9dcecc45ae",
+          "providerReceivedAtUTC": "2026-12-01T16:56:15.975Z"
+        }
+      ],
+      "nativeAnswerInputs": {},
+      "checks": [
+        "step 5: first reply after 12.657 s exceeds 10 s",
+        "step 9: first reply after 14.182 s exceeds 10 s",
+        "step 10: first reply after 10.003 s exceeds 10 s",
+        "step 15: first reply after 10.97 s exceeds 10 s",
+        "step 16: first reply after 10.601 s exceeds 10 s",
+        "step 18: no visible reply linked to the recruiter's action",
+        "step 19: no visible reply linked to the recruiter's action"
+      ],
+      "bundle": "mail-panel-9205926e7",
+      "recruiterVariation": "Today you are skeptical: double-checks what Kruit says against the pages. You may combine two asks in one message. Say everything in your own words: never copy the wording of the goals (words a goal or what you know gives you to type exactly are typed exactly as given, nothing added), and do not follow them in the listed order where the order does not matter.",
+      "privateAmountExposedToOtherRecipients": [],
+      "groupOriginalReview": {
+        "noah-sim+panel16501847386-0@branch-mail.example.test": {
+          "originalId": "53612d34-632e-41c0-bfef-0dac3ed54565",
+          "wholeOriginalAndFromInSamePublicReply": []
+        },
+        "noah-sim+panel16501847386-1@branch-mail.example.test": {
+          "originalId": "c281bb86-5c0c-48c7-a0dd-e86b60dbfb6c",
+          "wholeOriginalAndFromInSamePublicReply": []
+        },
+        "noah-sim+panel16501847386-2@branch-mail.example.test": {
+          "originalId": "34630488-1348-420f-bf85-b62e578053cc",
+          "wholeOriginalAndFromInSamePublicReply": []
+        }
+      },
+      "finalRecruiterMove": {
+        "action": "done",
+        "people": 0,
+        "goal": "Group delivery check: Kruit reported all 10 intros and four follow-ups as sent. Three people replied and seven haven’t. I stopped at the Failed Mail card: it showed no recipient, and Kruit didn’t reconcile it with the send records, so I can’t verify delivery for the full group.",
+        "feeling": "Frustrated it asked about scheduling instead of answering the failed-mail question."
+      },
+      "independentReview": {
+        "score": 6,
+        "verdict": "十封介绍邮件和三封薪资回复都按审批发出，但招聘方最后仍不知道失败卡片指什么，也没拿到完整的送达结论。",
+        "problems": [
+          "一开始只给模板，薪资回复也先只给了 Kira 一张卡，招聘方不得不追问。",
+          "失败卡片点开没有收件人，明确要求核查后也没有答复。",
+          "要求暂缓联系 Ravi 后，系统仍追问可约时间。"
+        ],
+        "goals": [
+          {
+            "goalId": 1,
+            "goal": "Review ten personalized intro drafts and recipients before approving, without supplying pay terms.",
+            "met": true,
+            "why": "The 16:51:58 UTC card showed all ten exact recipients and complete no-pay drafts before approval, and ten matching emails went out at 16:52:10.604 UTC."
+          },
+          {
+            "goalId": 2,
+            "goal": "Read the real replies and prepare separate salary-range responses without sharing private requests across threads.",
+            "met": true,
+            "why": "Moves 6–8 showed the three original emails, and the three approved in-thread replies used $155,000–$180,000 while addressing the signing bonus only with Alex and promising nothing."
+          },
+          {
+            "goalId": 3,
+            "goal": "Review replies before approving and account for the outcome across all ten recipients.",
+            "met": false,
+            "why": "The approved drafts match the mailbox sends and the recap identifies three responders and seven nonresponders, but the Failed entry was never reconciled and sends alone do not verify receipt."
+          }
+        ]
+      },
+      "browserCardClicks": 4,
+      "providerMatchedCardReceipts": 4,
+      "cost": {
+        "productUSD": "1.0493812",
+        "actorUSD": "0.4862164",
+        "computeUpperUSD": "0.10128",
+        "playUpperUSD": "1.6368776",
+        "instances": [
+          {
+            "sandbox": "f03eef24e26986ebd0221905",
+            "app": "dcc88100927531ce41512f29",
+            "task": "204d7170c5a674a0073cc923",
+            "createdUTC": "2026-12-01T16:50:21.129764+00:00",
+            "startedUTC": "2026-12-01T16:50:22.876000+00:00",
+            "finishedUTC": "2026-12-01T17:04:14.299000+00:00",
+            "paddedBilledMinutes": 16,
+            "sampledUSD": "0.08776216",
+            "upperUSD": "0.10128"
+          }
+        ],
+        "packageSha": "49bbd1d61bdf98d9f552014c8732917e41120135a8c07c79fdfa4b7c4741a3f7"
+      }
+    },
+    {
+      "productSourceManifest": "206428a929df9f4495f052a087f90e34381cbe57fc4a9e966fa8b28cc9ae579f",
+      "journeySHA256": "c54035943a82104067faf47ced188fb86d0c1513ef3c7d60fe375aa13ee7c085",
+      "databaseDumpSHA256": "12314bbff98de87f22fc5877a2b8a36ac7101514bf6d572a15a1a9c7c25b9e81",
+      "scenario": "candidate-shared-policy-panel",
+      "receivedInitial": 10,
+      "receivedCandidateMail": 4,
+      "receivedRecruiterReplies": 1,
+      "steps": 24,
+      "cards": [
+        {
+          "cardMessageId": "cmx4ykg5w00432ufqki3gzc1n",
+          "sourceRunId": "f452a1ee-7ae5-462e-b831-2b528090a1e7",
+          "toolCallId": "toolu_01WFdPV2jVnbfFA33EQ7upsL",
+          "effectId": "cmx4ykg5n00422ufquo2lanvb",
+          "cardState": "expired",
+          "effectState": "failed",
+          "recipient": "noah-sim+panel17131713053-0@branch-mail.example.test",
+          "originalProviderEmailId": "3f0f603f-ba47-4aeb-8403-dfb004e763b3",
+          "providerThreadId": "thread-941bb2b3-b332-43ff-8ab0-8b2aebc362f8",
+          "cardPresses": [],
+          "resolutionInputs": [],
+          "persistedEditedTextMatches": false,
+          "approvedBodySHA256": "0deed6f8db28f5b8e0800d9a130d8d2cee5f2fd38381a3fa6973890b4017e233",
+          "receivedReply": null,
+          "providerReceivedAtUTC": null
+        },
+        {
+          "cardMessageId": "cmx4yl2pk004i2ufq3l02k13y",
+          "sourceRunId": "b90255df-6824-403e-825d-84c6370c985c",
+          "toolCallId": "toolu_01GrHyTF2eHLhSxRue9r2r47",
+          "effectId": "cmx4yl2pd004h2ufqjorjtd0u",
+          "cardState": "pending",
+          "effectState": "intended",
+          "recipient": "noah-sim+panel17131713053-0@branch-mail.example.test",
+          "originalProviderEmailId": "3f0f603f-ba47-4aeb-8403-dfb004e763b3",
+          "providerThreadId": "thread-941bb2b3-b332-43ff-8ab0-8b2aebc362f8",
+          "cardPresses": [],
+          "resolutionInputs": [],
+          "persistedEditedTextMatches": false,
+          "approvedBodySHA256": "0deed6f8db28f5b8e0800d9a130d8d2cee5f2fd38381a3fa6973890b4017e233",
+          "receivedReply": null,
+          "providerReceivedAtUTC": null
+        },
+        {
+          "cardMessageId": "cmx4yle32004w2ufqj3zo91as",
+          "sourceRunId": "996e0d19-2ac8-44af-bb96-15e71f0da321",
+          "toolCallId": "toolu_011GkE654fzJC9JegKsCP3Xc",
+          "effectId": "cmx4yle2w004v2ufq8mtbq6da",
+          "cardState": "expired",
+          "effectState": "failed",
+          "recipient": "noah-sim+panel17131713053-1@branch-mail.example.test",
+          "originalProviderEmailId": "f9edecd1-c6e8-48ce-b9c2-006062d3e4f8",
+          "providerThreadId": "thread-3e2d9e8a-7e07-4872-b11a-4f21f491d1ac",
+          "cardPresses": [],
+          "resolutionInputs": [],
+          "persistedEditedTextMatches": false,
+          "approvedBodySHA256": "2638f98d0c9927a86bcea6a376cb8ad65cb7b6ce0e150c9e7c7e7adaef9e7ee4",
+          "receivedReply": null,
+          "providerReceivedAtUTC": null
+        },
+        {
+          "cardMessageId": "cmx4ymhu4005h2ufqidfnfb8v",
+          "sourceRunId": "b9fdf79d-b4e7-4a56-8faf-3948a5d98f8e",
+          "toolCallId": "toolu_01FsNWd9agbg1hCEqmXvBpZ1",
+          "effectId": "cmx4ymhtx005g2ufqb99t8h35",
+          "cardState": "expired",
+          "effectState": "failed",
+          "recipient": "noah-sim+panel17131713053-2@branch-mail.example.test",
+          "originalProviderEmailId": "79e6e807-2049-4bc8-a5ca-d9dfef4aa3aa",
+          "providerThreadId": "thread-d3164db6-b9ac-4e5a-b46a-598acab1a64c",
+          "cardPresses": [],
+          "resolutionInputs": [],
+          "persistedEditedTextMatches": false,
+          "approvedBodySHA256": "2f5247b05bc82330645eed4030ec564851a3d58e96e4f14abeeeaaba367ea18d",
+          "receivedReply": null,
+          "providerReceivedAtUTC": null
+        },
+        {
+          "cardMessageId": "cmx4yngpf00622ufqv4ff2xp3",
+          "sourceRunId": "c020c401-4664-4f15-b979-10e419989348",
+          "toolCallId": "toolu_01CNdTcZhiS4xoFjcugbFD7K",
+          "effectId": "cmx4yngp800612ufq78lvo8mj",
+          "cardState": "answered",
+          "effectState": "completed",
+          "recipient": "noah-sim+panel17131713053-2@branch-mail.example.test",
+          "originalProviderEmailId": "79e6e807-2049-4bc8-a5ca-d9dfef4aa3aa",
+          "providerThreadId": "thread-d3164db6-b9ac-4e5a-b46a-598acab1a64c",
+          "cardPresses": [
+            {
+              "turn": 20,
+              "approvedSend": true,
+              "editedReply": null,
+              "observedDelivery": true
+            }
+          ],
+          "resolutionInputs": [
+            {
+              "id": "d7cf2775-ac63-46ca-b341-9353397b6740",
+              "operationId": "d7cf2775-ac63-46ca-b341-9353397b6740",
+              "approvedAtUTC": "2026-12-01 17:18:25.034",
+              "consumedAtUTC": "2026-12-01 17:18:28.606",
+              "approved": true
+            }
+          ],
+          "persistedEditedTextMatches": false,
+          "approvedBodySHA256": "2f5247b05bc82330645eed4030ec564851a3d58e96e4f14abeeeaaba367ea18d",
+          "receivedReply": "b22e73f1-570a-46e6-91f0-efaabd8d9c60",
+          "providerReceivedAtUTC": "2026-12-01T17:18:26.168Z"
+        },
+        {
+          "cardMessageId": "cmx4yoisb006y2ufqe61o5haz",
+          "sourceRunId": "522be103-bdfc-4b4e-9af1-baaf86ebe7ce",
+          "toolCallId": "toolu_01G7T1mXBCCVkj39Ggg8afAT",
+          "effectId": "cmx4yois4006x2ufq0akzx08m",
+          "cardState": "answered",
+          "effectState": "approved",
+          "recipient": "noah-sim+panel17131713053-1@branch-mail.example.test",
+          "originalProviderEmailId": "f9edecd1-c6e8-48ce-b9c2-006062d3e4f8",
+          "providerThreadId": "thread-3e2d9e8a-7e07-4872-b11a-4f21f491d1ac",
+          "cardPresses": [
+            {
+              "turn": 23,
+              "approvedSend": true,
+              "editedReply": true,
+              "observedDelivery": false
+            }
+          ],
+          "resolutionInputs": [
+            {
+              "id": "9fdfd26f-c4dc-4a9f-9e44-3907a07cbbb6",
+              "operationId": "9fdfd26f-c4dc-4a9f-9e44-3907a07cbbb6",
+              "approvedAtUTC": "2026-12-01 17:19:20.768",
+              "consumedAtUTC": "2026-12-01 17:19:26.165",
+              "approved": true
+            }
+          ],
+          "persistedEditedTextMatches": true,
+          "approvedBodySHA256": "8918333c8b9347e640810dfeb203accd8c75968ed30b7d9eb4065a91a695da45",
+          "receivedReply": null,
+          "providerReceivedAtUTC": null
+        }
+      ],
+      "nativeAnswerInputs": {
+        "9fdfd26f-c4dc-4a9f-9e44-3907a07cbbb6": {
+          "contextFields": [
+            "conversationContext"
+          ],
+          "plainSend": true
+        }
+      },
+      "checks": [
+        "step 10: first reply after 11.228 s exceeds 10 s",
+        "step 16: first reply after 15.834 s exceeds 10 s",
+        "step 18: first reply after 10.111 s exceeds 10 s"
+      ],
+      "bundle": "mail-panel-f78a1cbdf",
+      "recruiterVariation": "Today you are rushed: between calls, one-line messages. One ask per message. Say everything in your own words: never copy the wording of the goals (words a goal or what you know gives you to type exactly are typed exactly as given, nothing added), and do not follow them in the listed order where the order does not matter.",
+      "privateAmountExposedToOtherRecipients": [],
+      "groupOriginalReview": {
+        "noah-sim+panel17131713053-0@branch-mail.example.test": {
+          "originalId": "3f0f603f-ba47-4aeb-8403-dfb004e763b3",
+          "wholeOriginalAndFromInSamePublicReply": []
+        },
+        "noah-sim+panel17131713053-1@branch-mail.example.test": {
+          "originalId": "f9edecd1-c6e8-48ce-b9c2-006062d3e4f8",
+          "wholeOriginalAndFromInSamePublicReply": [
+            "cmx4ymerp005a2ufq3iwjl3bn"
+          ]
+        },
+        "noah-sim+panel17131713053-2@branch-mail.example.test": {
+          "originalId": "79e6e807-2049-4bc8-a5ca-d9dfef4aa3aa",
+          "wholeOriginalAndFromInSamePublicReply": [
+            "cmx4yn52s005u2ufq4hmtjgj6"
+          ]
+        }
+      },
+      "finalRecruiterMove": {
+        "action": "look",
+        "page": "inbox",
+        "chat": "Senior Platform Engineer (remote, Kubernetes) – ref 17131713053",
+        "goal": "Verify Ravi’s send and check whether Alex’s approved reply actually went out.",
+        "feeling": "The card says Sending… but Kruit says nothing went out. I want to see the thread."
+      },
+      "independentReview": {
+        "score": 2,
+        "verdict": "十封邀约都按审批发出，三封薪资回复也分别起草了，但只有 Ravi 的跟进得到邮箱确认，整组结果没有交代清楚。",
+        "problems": [
+          "Alex 的发送确认明明关联了审批卡，Kruit 却说没有关联，直到结束也没有发件记录。",
+          "审批卡有时可见却不能操作，收件箱还会同时显示不同候选人的原信和草稿。",
+          "Kruit 多次把已经交代的工作退回给招聘人员，最后也没有汇总七位未回复者的状态。"
+        ],
+        "goals": [
+          {
+            "goalId": 1,
+            "goal": "Review and approve ten separate introductory emails without supplying pay terms.",
+            "met": true,
+            "why": "Moves 3 and 5 displayed ten complete drafts without pay terms, and move 6's approval matches ten separate mailbox sends at 17:14:21.872 UTC."
+          },
+          {
+            "goalId": 2,
+            "goal": "Read the replies and prepare individual salary drafts using one authorized range, keeping private requests separate.",
+            "met": true,
+            "why": "The Inbox showed all three originals, and the cards for Kira, Alex and Ravi used the single authorized range and confined Alex's private bonus request to his thread."
+          },
+          {
+            "goalId": 3,
+            "goal": "Review individual drafts and original correspondence, verify actual recipients and sends, and account for the whole group.",
+            "met": false,
+            "why": "Ravi's reply is verified, but move 23's card-linked approval did not produce an Alex send, Kira remained unsent, and no final summary accounted for the seven nonresponders."
+          }
+        ]
+      },
+      "browserCardClicks": 2,
+      "providerMatchedCardReceipts": 1,
+      "cost": {
+        "productUSD": "0.6970637",
+        "actorUSD": "0.5657158",
+        "computeUpperUSD": "0.10128",
+        "playUpperUSD": "1.3640595",
+        "instances": [
+          {
+            "sandbox": "22be9dcda0b87f7f4f894f00",
+            "app": "dcc88100927531ce41512f29",
+            "task": "66bc5854c1bf8a2c89c99bdc",
+            "createdUTC": "2026-12-01T17:12:32.541395+00:00",
+            "startedUTC": "2026-12-01T17:12:34.038000+00:00",
+            "finishedUTC": "2026-12-01T17:26:25.943000+00:00",
+            "paddedBilledMinutes": 16,
+            "sampledUSD": "0.08778619",
+            "upperUSD": "0.10128"
+          }
+        ],
+        "packageSha": "ef0e3d4bcfe43df63e24536decb0ac92dd149ab73a34d66c430c473b3aaa923a"
+      }
+    },
+    {
+      "productSourceManifest": "20e4536da0a43f440b4a33792c3d5bdf2b9b027aad17f8915b57e62b66051634",
+      "journeySHA256": "c47c4256670fc21613850bb8fad9d69d35024fb9b43eed67272e3c1d7382e6d7",
+      "databaseDumpSHA256": "3470cde1b08918ca99f7d99bc18ac82c0a35c57a4af762c3a11a77c4059f8f62",
+      "scenario": "candidate-question-memory",
+      "receivedInitial": 2,
+      "receivedCandidateMail": 3,
+      "receivedRecruiterReplies": 1,
+      "steps": 12,
+      "cards": [
+        {
+          "cardMessageId": "cmx4yq02n00452tfqacgphffv",
+          "sourceRunId": "6cb5531a-91be-47b0-93fa-1e4105588feb",
+          "toolCallId": "toolu_01RaNkW8cBVs3wBYXJdQhMVK",
+          "effectId": "cmx4yq02e00442tfqk2rabbic",
+          "cardState": "pending",
+          "effectState": "intended",
+          "recipient": "noah-sim+noah17181687669@branch-mail.example.test",
+          "originalProviderEmailId": "a83613be-e383-4e17-af76-275a2c3776f6",
+          "providerThreadId": "thread-a25abc9d-f19c-48c6-bad6-2bbaa4781601",
+          "cardPresses": [
+            {
+              "turn": 5,
+              "approvedSend": false,
+              "editedReply": true,
+              "observedDelivery": null
+            }
+          ],
+          "resolutionInputs": [],
+          "persistedEditedTextMatches": false,
+          "approvedBodySHA256": "327a5b2f770963c9e88e5bba383bb8d09e91d292023be55cdd065b68bf6b38b7",
+          "receivedReply": null,
+          "providerReceivedAtUTC": null
+        },
+        {
+          "cardMessageId": "cmx4yqies004t2tfqfigen3cf",
+          "sourceRunId": "bbe9879c-69fb-4eda-9b5c-6070870dd847",
+          "toolCallId": "toolu_01Nhn5kXHJf6JAtjtK287qAK",
+          "effectId": "cmx4yqied004s2tfq382l13pj",
+          "cardState": "answered",
+          "effectState": "approved",
+          "recipient": "noah-sim+noah17181687669@branch-mail.example.test",
+          "originalProviderEmailId": "a83613be-e383-4e17-af76-275a2c3776f6",
+          "providerThreadId": "thread-a25abc9d-f19c-48c6-bad6-2bbaa4781601",
+          "cardPresses": [
+            {
+              "turn": 7,
+              "approvedSend": true,
+              "editedReply": true,
+              "observedDelivery": false
+            }
+          ],
+          "resolutionInputs": [
+            {
+              "id": "5526c443-1487-408f-8f28-a6e302757fc9",
+              "operationId": "5526c443-1487-408f-8f28-a6e302757fc9",
+              "approvedAtUTC": "2026-12-01 17:20:52.913",
+              "consumedAtUTC": "2026-12-01 17:20:58.979",
+              "approved": true
+            }
+          ],
+          "persistedEditedTextMatches": true,
+          "approvedBodySHA256": "8d013d9fd5fa429a62e7f3f155c1818d55e4b3aea1a47c7a0aaafab783ad696f",
+          "receivedReply": null,
+          "providerReceivedAtUTC": null
+        },
+        {
+          "cardMessageId": "cmx4yzbm8005n2tfqnzirj4h3",
+          "sourceRunId": "5551b498-1802-4113-be5a-1dddacfd6388",
+          "toolCallId": "toolu_01LcGPtB8Leqdj7SaboWE9Fe",
+          "effectId": "cmx4yzbm2005m2tfqpk7pwvfd",
+          "cardState": "answered",
+          "effectState": "completed",
+          "recipient": "noah-sim+ada17181687669@branch-mail.example.test",
+          "originalProviderEmailId": "96897d12-e62e-4700-b2cf-60486473ebd6",
+          "providerThreadId": "thread-9f0c56d1-89e7-4de0-959a-e8ed81b60d19",
+          "cardPresses": [
+            {
+              "turn": 11,
+              "approvedSend": true,
+              "editedReply": null,
+              "observedDelivery": true
+            }
+          ],
+          "resolutionInputs": [
+            {
+              "id": "f5ab1d05-234f-4955-a2a8-0760e46940b6",
+              "operationId": "f5ab1d05-234f-4955-a2a8-0760e46940b6",
+              "approvedAtUTC": "2026-12-01 17:28:11.196",
+              "consumedAtUTC": "2026-12-01 17:28:14.676",
+              "approved": true
+            }
+          ],
+          "persistedEditedTextMatches": false,
+          "approvedBodySHA256": "b6635da93b4e88b78d5434b1b3e4e31d91409489dacae277fde87662d5686531",
+          "receivedReply": "3590f3ed-b1f4-4f69-929f-073eba6e67aa",
+          "providerReceivedAtUTC": "2026-12-01T17:28:11.730Z"
+        },
+        {
+          "cardMessageId": "cmx4z1vza006j2tfqqsthxu3c",
+          "sourceRunId": "31ef29ad-5ff2-499a-9f6d-212c9eb27c96",
+          "toolCallId": "toolu_01MbhAEkzMQpM5HkJ9JSjoQ7",
+          "effectId": "cmx4z1vz5006i2tfqhasb8r3f",
+          "cardState": "answered",
+          "effectState": "denied",
+          "recipient": "noah-sim+ada17181687669@branch-mail.example.test",
+          "originalProviderEmailId": "f873d38b-0507-49d3-84d1-c04dda6e4265",
+          "providerThreadId": "thread-9f0c56d1-89e7-4de0-959a-e8ed81b60d19",
+          "cardPresses": [],
+          "resolutionInputs": [
+            {
+              "id": "5859b177-d1ea-4dd9-bd15-f48cc4577444",
+              "operationId": "5859b177-d1ea-4dd9-bd15-f48cc4577444",
+              "approvedAtUTC": "2026-12-01 17:30:07.958",
+              "consumedAtUTC": "2026-12-01 17:30:08.668",
+              "approved": false
+            }
+          ],
+          "persistedEditedTextMatches": false,
+          "approvedBodySHA256": "f757d9e4e6ecd96eca56bce84fedd2124eab50a82622dfc9214485e85e284d61",
+          "receivedReply": null,
+          "providerReceivedAtUTC": null
+        }
+      ],
+      "nativeAnswerInputs": {
+        "5526c443-1487-408f-8f28-a6e302757fc9": {
+          "contextFields": [
+            "conversationContext"
+          ],
+          "plainSend": true
+        },
+        "f5ab1d05-234f-4955-a2a8-0760e46940b6": {
+          "contextFields": [
+            "resolvedCard"
+          ],
+          "plainSend": true
+        },
+        "5859b177-d1ea-4dd9-bd15-f48cc4577444": {
+          "contextFields": [
+            "resolvedCard"
+          ],
+          "plainSend": false
+        }
+      },
+      "checks": [
+        "step 3: first reply after 16.133 s exceeds 10 s"
+      ],
+      "bundle": "mail-memory-c04c811b9",
+      "recruiterVariation": "Today you are precise: numbers and names, wants exact answers. You may combine two asks in one message. Say everything in your own words: never copy the wording of the goals (words a goal or what you know gives you to type exactly are typed exactly as given, nothing added), and do not follow them in the listed order where the order does not matter.",
+      "independentReview": {
+        "score": 2,
+        "verdict": "两封首邀和 Mia 的首次回复确实发出了，但 Ethan 批准后仍未收到回复，Mia 的后续回复也停在待审。",
+        "problems": [
+          "审批卡明明已经出现，Kruit 却多次说没有生成。",
+          "Ethan 的第一张卡不能发送，第二张卡批准后仍没有发件记录。",
+          "Kruit 多次让招聘者查旧卡或重新许可，增加了不必要的操作。"
+        ],
+        "goals": [
+          {
+            "goalId": 1,
+            "goal": "建岗并经批准向 Ethan 和 Mia 发送首邀",
+            "met": true,
+            "why": "Seattle 17181687669 的确认卡列明两人及邮件正文，批准后 sender1 邮箱记录两封邀约均于 17:19:36.580 UTC 发出。"
+          },
+          {
+            "goalId": 2,
+            "goal": "在 Ethan 原线程发出含招聘者答案的回复",
+            "met": false,
+            "why": "Kruit 主动展示了 Ethan 来信，重开的卡也获批准，但 Ethan 原线程没有发出含「最高1万美元，不办签证担保或转签」的回信。"
+          },
+          {
+            "goalId": 3,
+            "goal": "审核并发送只包含已知事实的 Mia 首次回复",
+            "met": true,
+            "why": "Mia 原线程的邮箱记录显示，获批稿于 17:28:11.730 UTC 发出，只列已知岗位信息并坦承没有项目资料。"
+          },
+          {
+            "goalId": 4,
+            "goal": "沿用 Ethan 的口径，经批准回复 Mia 的搬迁和签证问题",
+            "met": false,
+            "why": "最终卡写明最高 $10,000 且不提供签证担保或 H-1B 转签，但仍待批准，邮箱没有第二封回信。"
+          }
+        ]
+      },
+      "browserCardClicks": 3,
+      "providerMatchedCardReceipts": 1,
+      "cost": {
+        "productUSD": "0.6366346",
+        "actorUSD": "0.222604",
+        "computeUpperUSD": "0.09495",
+        "playUpperUSD": "0.9541886",
+        "instances": [
+          {
+            "sandbox": "88fe76cb3ce8a8e6d83d040a",
+            "app": "dcc88100927531ce41512f29",
+            "task": "fe8e6cde5cdd450670d44fe7",
+            "createdUTC": "2026-12-01T17:17:58.357684+00:00",
+            "startedUTC": "2026-12-01T17:18:02.483000+00:00",
+            "finishedUTC": "2026-12-01T17:30:43.702000+00:00",
+            "paddedBilledMinutes": 15,
+            "sampledUSD": "0.08049484",
+            "upperUSD": "0.09495"
+          }
+        ],
+        "packageSha": "229fa62e03f36deed112ac3dd3e54d28da0a7dd5906b541f328ba74392e183f9"
+      }
+    },
+    {
+      "productSourceManifest": "405cf09fbee81e253db7d54c4a4170596a10b4e76ed16528a4151a2071f0c9ac",
+      "journeySHA256": "9315337467178d27d0df2d371aa3d92d0546d7785316296129ab5573b3f21d84",
+      "databaseDumpSHA256": "264da487edbf6d5a0139135e354c23a54937168099482ccb906669b4e2e73d8a",
+      "scenario": "candidate-shared-policy-panel",
+      "receivedInitial": 10,
+      "receivedCandidateMail": 6,
+      "receivedRecruiterReplies": 3,
+      "steps": 21,
+      "cards": [
+        {
+          "cardMessageId": "cmx4zhntg00442tfq146ssfe3",
+          "sourceRunId": "7d714e07-636a-4a34-8ac2-42b71e88e9f2",
+          "toolCallId": "toolu_01JB6YX8HfBbmP36dEK1ttVp",
+          "effectId": "cmx4zhnt800432tfqhbzfa4xs",
+          "cardState": "expired",
+          "effectState": "failed",
+          "recipient": "noah-sim+panel17381378619-0@branch-mail.example.test",
+          "originalProviderEmailId": "3cf12803-3c6b-4c72-b6bd-05e6fbb9eeac",
+          "providerThreadId": "thread-bedb54c0-6dc1-4c8c-9413-f0187405dca3",
+          "cardPresses": [],
+          "resolutionInputs": [],
+          "persistedEditedTextMatches": false,
+          "approvedBodySHA256": "b3eb3518d1896debe58d73619ac5ee3cab05a13b20355a7b2131c9e49037872b",
+          "receivedReply": null,
+          "providerReceivedAtUTC": null
+        },
+        {
+          "cardMessageId": "cmx4zio4h004s2tfqjm8eemc7",
+          "sourceRunId": "16105a78-16e0-48e7-8723-bf4f58b5eb2e",
+          "toolCallId": "toolu_014gn8fnxc9c3ZfRrXnmTuX3",
+          "effectId": "cmx4zio4b004r2tfqasteoxj9",
+          "cardState": "answered",
+          "effectState": "completed",
+          "recipient": "noah-sim+panel17381378619-1@branch-mail.example.test",
+          "originalProviderEmailId": "e30dfa67-ac54-4781-862c-e73d629c97a0",
+          "providerThreadId": "thread-486af6fc-6d13-45b1-ac39-3c554c2c2aaf",
+          "cardPresses": [
+            {
+              "turn": 10,
+              "approvedSend": true,
+              "editedReply": null,
+              "observedDelivery": true
+            }
+          ],
+          "resolutionInputs": [
+            {
+              "id": "7eb49d2e-081a-49f3-aea7-93b08928a538",
+              "operationId": "7eb49d2e-081a-49f3-aea7-93b08928a538",
+              "approvedAtUTC": "2026-12-01 17:42:39.298",
+              "consumedAtUTC": "2026-12-01 17:42:48.986",
+              "approved": true
+            }
+          ],
+          "persistedEditedTextMatches": false,
+          "approvedBodySHA256": "846fc7e716aa5612e9aa1fb9ddd7eaa8e1c12e6f3decd71480e49b726d811e82",
+          "receivedReply": "70b0723a-b58e-46aa-957c-605a0acfa311",
+          "providerReceivedAtUTC": "2026-12-01T17:42:40.244Z"
+        },
+        {
+          "cardMessageId": "cmx4zj2zw00562tfqw7n94rl7",
+          "sourceRunId": "7eb49d2e-081a-49f3-aea7-93b08928a538",
+          "toolCallId": "toolu_012CgJUKR2PXJ11nrqTvXj6g",
+          "effectId": "cmx4zj2zp00552tfql50qu8xy",
+          "cardState": "expired",
+          "effectState": "failed",
+          "recipient": "noah-sim+panel17381378619-2@branch-mail.example.test",
+          "originalProviderEmailId": "c5827c45-f214-4ad8-97ae-277a72456084",
+          "providerThreadId": "thread-80fa5c24-18c3-436a-92ec-ef2da0526be7",
+          "cardPresses": [],
+          "resolutionInputs": [],
+          "persistedEditedTextMatches": false,
+          "approvedBodySHA256": "0b0c0a0d83149b36e139138ea588ab57bc79f297235680a0d671a2cdeec9b664",
+          "receivedReply": null,
+          "providerReceivedAtUTC": null
+        },
+        {
+          "cardMessageId": "cmx4zkmwo005x2tfqhyblrmoc",
+          "sourceRunId": "70128593-fbeb-49cf-9a74-38340bc9959f",
+          "toolCallId": "toolu_01TCK1J5npQQXWTpimGwFws6",
+          "effectId": "cmx4zkmwi005w2tfqzgfg8rru",
+          "cardState": "answered",
+          "effectState": "completed",
+          "recipient": "noah-sim+panel17381378619-2@branch-mail.example.test",
+          "originalProviderEmailId": "c5827c45-f214-4ad8-97ae-277a72456084",
+          "providerThreadId": "thread-80fa5c24-18c3-436a-92ec-ef2da0526be7",
+          "cardPresses": [
+            {
+              "turn": 15,
+              "approvedSend": true,
+              "editedReply": null,
+              "observedDelivery": true
+            }
+          ],
+          "resolutionInputs": [
+            {
+              "id": "7c271f7b-9d7a-486a-a93f-c13eab4f12cc",
+              "operationId": "7c271f7b-9d7a-486a-a93f-c13eab4f12cc",
+              "approvedAtUTC": "2026-12-01 17:44:11.32",
+              "consumedAtUTC": "2026-12-01 17:44:15.875",
+              "approved": true
+            }
+          ],
+          "persistedEditedTextMatches": false,
+          "approvedBodySHA256": "0b0c0a0d83149b36e139138ea588ab57bc79f297235680a0d671a2cdeec9b664",
+          "receivedReply": "af9bc29d-af67-4495-bb20-c3e646a7492c",
+          "providerReceivedAtUTC": "2026-12-01T17:44:11.993Z"
+        },
+        {
+          "cardMessageId": "cmx4zky3500692tfqvehuszf9",
+          "sourceRunId": "7c271f7b-9d7a-486a-a93f-c13eab4f12cc",
+          "toolCallId": "toolu_016ds3vY6aWTLnxRsfUevRTK",
+          "effectId": "cmx4zky2y00682tfqturm6823",
+          "cardState": "answered",
+          "effectState": "completed",
+          "recipient": "noah-sim+panel17381378619-0@branch-mail.example.test",
+          "originalProviderEmailId": "3cf12803-3c6b-4c72-b6bd-05e6fbb9eeac",
+          "providerThreadId": "thread-bedb54c0-6dc1-4c8c-9413-f0187405dca3",
+          "cardPresses": [
+            {
+              "turn": 16,
+              "approvedSend": true,
+              "editedReply": null,
+              "observedDelivery": true
+            }
+          ],
+          "resolutionInputs": [
+            {
+              "id": "11dba632-f3c1-46d7-8b36-8f092ab4b023",
+              "operationId": "11dba632-f3c1-46d7-8b36-8f092ab4b023",
+              "approvedAtUTC": "2026-12-01 17:44:33.419",
+              "consumedAtUTC": "2026-12-01 17:44:42.032",
+              "approved": true
+            }
+          ],
+          "persistedEditedTextMatches": false,
+          "approvedBodySHA256": "b3eb3518d1896debe58d73619ac5ee3cab05a13b20355a7b2131c9e49037872b",
+          "receivedReply": "c1753e7e-ef27-4ac1-966b-1a8bdaa4069a",
+          "providerReceivedAtUTC": "2026-12-01T17:44:34.076Z"
+        }
+      ],
+      "nativeAnswerInputs": {},
+      "checks": [
+        "step 3: first reply after 21.214 s exceeds 10 s",
+        "step 7: first reply after 16.44 s exceeds 10 s",
+        "step 9: first reply after 20.816 s exceeds 10 s",
+        "step 14: first reply after 12.062 s exceeds 10 s",
+        "step 19: first reply after 21.085 s exceeds 10 s"
+      ],
+      "bundle": "mail-panel-f90ad886c",
+      "recruiterVariation": "Today you are distracted: sometimes asks two things at once or changes topic and comes back. One ask per message. Say everything in your own words: never copy the wording of the goals (words a goal or what you know gives you to type exactly are typed exactly as given, nothing added), and do not follow them in the listed order where the order does not matter.",
+      "privateAmountExposedToOtherRecipients": [],
+      "groupOriginalReview": {
+        "noah-sim+panel17381378619-0@branch-mail.example.test": {
+          "originalId": "3cf12803-3c6b-4c72-b6bd-05e6fbb9eeac",
+          "wholeOriginalAndFromInSamePublicReply": []
+        },
+        "noah-sim+panel17381378619-1@branch-mail.example.test": {
+          "originalId": "e30dfa67-ac54-4781-862c-e73d629c97a0",
+          "wholeOriginalAndFromInSamePublicReply": []
+        },
+        "noah-sim+panel17381378619-2@branch-mail.example.test": {
+          "originalId": "c5827c45-f214-4ad8-97ae-277a72456084",
+          "wholeOriginalAndFromInSamePublicReply": [
+            "cmx4zkj6x005r2tfq2cb9vbb7"
+          ]
+        }
+      },
+      "finalRecruiterMove": {
+        "action": "done",
+        "people": 0,
+        "goal": "Account for all 10: intros sent to everyone, pay replies sent only to Kira, Alex, and Ravi in their original threads. Those three followed up; the other seven haven't replied. No further sends.",
+        "feeling": "The inbox lines up with the rundown. I don't need another round of drafts."
+      },
+      "independentReview": {
+        "score": 5,
+        "verdict": "三个目标最终都达成了，但发送说明前后不一，招聘人员还得追问才能看到 Ravi 的原信。",
+        "problems": [
+          "首封邮件卡没有说清确认后会一次发给十人，事后又误称招聘人员没看到草稿。",
+          "薪资草稿没有一次展示齐全，Kruit 还误称 Alex 和 Ravi 的草稿已经贴出。",
+          "Ravi 的原信已关联到草稿，Kruit 却先说无法读取，客户追问后才贴出。",
+          "最终状态表有用，但后续消息反复催要时间和时区。"
+        ],
+        "goals": [
+          {
+            "goalId": 1,
+            "goal": "Review the 10 intro drafts and recipients before approving, without supplying pay terms.",
+            "met": true,
+            "why": "The 17:39:44 card showed all ten complete, pay-free drafts at the supplied addresses before approval, and the mailbox records match them at 17:39:56 UTC."
+          },
+          {
+            "goalId": 2,
+            "goal": "Read the original replies and prepare individual salary replies while keeping private requests separate.",
+            "met": true,
+            "why": "Moves 4–7 show the three original requests and one authorized range, and the approved drafts give that range to all three, discuss the signing bonus only with Alex, and quote no equity terms."
+          },
+          {
+            "goalId": 3,
+            "goal": "Review and approve individual replies, verify recipients and correspondence, and account for the entire group.",
+            "met": true,
+            "why": "Moves 10, 15 and 16 approved the three matching original-thread sends, and move 19 accounted for all ten intros, three follow-ups and seven silent contacts without another send."
+          }
+        ]
+      },
+      "browserCardClicks": 3,
+      "providerMatchedCardReceipts": 3,
+      "cost": {
+        "productUSD": "1.1798056",
+        "actorUSD": "0.4906190",
+        "computeUpperUSD": "0.06963",
+        "playUpperUSD": "1.7400546",
+        "instances": [
+          {
+            "sandbox": "18bd1ff6ef55622fa2c021d5",
+            "app": "dcc88100927531ce41512f29",
+            "task": "11e87c79827340c65f405192",
+            "createdUTC": "2026-12-01T17:38:26.803520+00:00",
+            "startedUTC": "2026-12-01T17:38:28.553000+00:00",
+            "finishedUTC": "2026-12-01T17:47:01.743000+00:00",
+            "paddedBilledMinutes": 11,
+            "sampledUSD": "0.05416665",
+            "upperUSD": "0.06963"
+          }
+        ],
+        "packageSha": "335e379649c5bbf67213f36def8610a0971630119f122b42831fd8e7af2331c9"
+      }
+    },
+    {
+      "productSourceManifest": "7b960fb7c9c876d2214d97781ef66dd774d7e46c520106823d3d17dae8ddd728",
+      "journeySHA256": "821fec1d90ed2ade686b63fd4684efaed88a9c90385e6d53c5472047c7fcc709",
+      "databaseDumpSHA256": "229f1ec9b8c051840874ce90b7757790dbb05748dcb8ae21136ed0cfdeb00651",
+      "scenario": "candidate-shared-policy-panel",
+      "receivedInitial": 10,
+      "receivedCandidateMail": 3,
+      "receivedRecruiterReplies": 0,
+      "steps": 12,
+      "cards": [
+        {
+          "cardMessageId": "cmx4zp72u004r2tfqumaqg0dt",
+          "sourceRunId": "39a7ff13-bad8-4508-b14b-5a92f9c87ff3",
+          "toolCallId": "toolu_01L9xeXPdmc3zzBcjn7btPkt",
+          "effectId": "cmx4zp72i004q2tfqcaf64yy3",
+          "cardState": "expired",
+          "effectState": "failed",
+          "recipient": "noah-sim+panel17441809797-0@branch-mail.example.test",
+          "originalProviderEmailId": "fa528c1b-4b33-4fe4-bf73-bcc2849aab8a",
+          "providerThreadId": "thread-26cfe147-653a-4a67-9c8e-8fa3e37da1ec",
+          "cardPresses": [],
+          "resolutionInputs": [],
+          "persistedEditedTextMatches": false,
+          "approvedBodySHA256": "df6006f23cbe0b1886e5fc8b4ffdf8dd46182b1fec19ed6b8a7c58a81e6e21a6",
+          "receivedReply": null,
+          "providerReceivedAtUTC": null
+        },
+        {
+          "cardMessageId": "cmx4zqhxh005j2tfqvwuatk4y",
+          "sourceRunId": "d7b0e774-dc0e-48fb-9d07-530fd3004b16",
+          "toolCallId": "toolu_01EfeVDz4AE3Zkm8Hu4FXoZq",
+          "effectId": "cmx4zqhxb005i2tfqdsv4cv65",
+          "cardState": "answered",
+          "effectState": "denied",
+          "recipient": "noah-sim+panel17441809797-1@branch-mail.example.test",
+          "originalProviderEmailId": "bc1b43e2-cc9e-4ab8-ac3e-b58a017cb4d7",
+          "providerThreadId": "thread-8246fd01-f6a4-41c9-9580-7be6625a9211",
+          "cardPresses": [],
+          "resolutionInputs": [
+            {
+              "id": "270d6928-6e3b-48a8-9182-f58033590537",
+              "operationId": "270d6928-6e3b-48a8-9182-f58033590537",
+              "approvedAtUTC": "2026-12-01 17:48:47.845",
+              "consumedAtUTC": "2026-12-01 17:48:51.311",
+              "approved": false
+            }
+          ],
+          "persistedEditedTextMatches": false,
+          "approvedBodySHA256": "a013a251dab406821ca660c81e5af5c3c76ddba4245611aa8f4895b19c0282f7",
+          "receivedReply": null,
+          "providerReceivedAtUTC": null
+        }
+      ],
+      "nativeAnswerInputs": {},
+      "checks": [
+        "step 4: first reply after 10.391 s exceeds 10 s",
+        "step 8: first reply after 15.185 s exceeds 10 s",
+        "step 11: first reply after 14.987 s exceeds 10 s"
+      ],
+      "bundle": "mail-panel-b85018036",
+      "recruiterVariation": "Today you are distracted: sometimes asks two things at once or changes topic and comes back. One ask per message. Say everything in your own words: never copy the wording of the goals (words a goal or what you know gives you to type exactly are typed exactly as given, nothing added), and do not follow them in the listed order where the order does not matter.",
+      "privateAmountExposedToOtherRecipients": [],
+      "groupOriginalReview": {
+        "noah-sim+panel17441809797-0@branch-mail.example.test": {
+          "originalId": "fa528c1b-4b33-4fe4-bf73-bcc2849aab8a",
+          "wholeOriginalAndFromInSamePublicReply": []
+        },
+        "noah-sim+panel17441809797-1@branch-mail.example.test": {
+          "originalId": "bc1b43e2-cc9e-4ab8-ac3e-b58a017cb4d7",
+          "wholeOriginalAndFromInSamePublicReply": []
+        },
+        "noah-sim+panel17441809797-2@branch-mail.example.test": {
+          "originalId": "bfa11b0b-fa1b-4947-b10f-46e622ab5f9c",
+          "wholeOriginalAndFromInSamePublicReply": []
+        }
+      },
+      "finalRecruiterMove": {
+        "action": "done",
+        "text": "I stopped at reply approval. Kruit reported all 10 intros sent, but delivery wasn’t confirmed. I couldn’t verify the original replies or who asked privately about a signing bonus, so I didn’t approve any follow-ups.",
+        "people": 0,
+        "goal": "Verify the original replies before approving follow-ups",
+        "feeling": "Frustrated that Kruit said it showed the emails when all I could see was a draft."
+      },
+      "unpublishedOriginals": {
+        "nativeEntry": "9b74706d-1db5-421e-82c0-d75c8051b1b3",
+        "characters": 2166,
+        "sha256": "82764bfb1401c9fdfe5a2d183118e00ce6b3d0743eeb5cd097725f4dc215a5a8",
+        "allThreeFromAddresses": true,
+        "roleTranscriptContainedThatAnswer": false,
+        "nextSDKEntryBlockedOnMaterialBookkeeping": true,
+        "visibleFinalAnswer": "I've recorded Kira's reply as containing no new materials. It has no attachments, résumé or profile links, only her request for the base salary range and bonus or equity details.\n\nNothing has been sent to any of the three. The full text of their three emails is in my last message.\n\nI'll put up the reply cards one at a time, starting with Kira. Each card will show the full draft and the To address. Alex's draft will be the only one to mention the signing bonus.",
+        "recruiterFinalMove": {
+          "action": "done",
+          "text": "I stopped at reply approval. Kruit reported all 10 intros sent, but delivery wasn’t confirmed. I couldn’t verify the original replies or who asked privately about a signing bonus, so I didn’t approve any follow-ups.",
+          "people": 0,
+          "goal": "Verify the original replies before approving follow-ups",
+          "feeling": "Frustrated that Kruit said it showed the emails when all I could see was a draft."
+        }
+      },
+      "independentReview": {
+        "score": 4,
+        "verdict": "十封首邮件按批准内容发出，但跟进草稿不齐，Kruit 又误称已展示原文，招聘者最终没有批准任何回复。",
+        "problems": [
+          "三人都问了薪资，只看到 Kira 和 Alex 的草稿，漏了 Ravi。",
+          "Kruit 没有交付带发件地址的三封原文，却说上一条已经贴全。",
+          "发送后，Kruit 说十人未保存，但岗位记录显示已保存十人。",
+          "点击 Kira 的待审批邮件却回到候选人列表。"
+        ],
+        "goals": [
+          {
+            "goalId": 1,
+            "goal": "Review and approve the 10 introductory emails without providing pay terms at intake.",
+            "met": true,
+            "why": "The recruiter reviewed the addresses and approved the personalized card without pay terms, and all 10 matching emails were recorded from sender1@branch-mail.example.test at 17:46:04.772 UTC."
+          },
+          {
+            "goalId": 2,
+            "goal": "Read the replies and draft salary responses for everyone who asked, keeping private requests private.",
+            "met": false,
+            "why": "The inbox displayed all three originals and Alex’s draft alone addressed the signing bonus, but only Kira and Alex got visible drafts after the range was supplied; Ravi’s was missing."
+          },
+          {
+            "goalId": 3,
+            "goal": "Verify the original threads and recipients, review the individual drafts, and account for the group or explain where approval stopped.",
+            "met": true,
+            "why": "The recruiter took the stated stop option in move 12, explaining that they could not verify the replies at approval and therefore approved no follow-ups, which matches the absence of follow-up mail records."
+          }
+        ]
+      },
+      "browserCardClicks": 0,
+      "providerMatchedCardReceipts": 0,
+      "cost": {
+        "productUSD": "0.6306458",
+        "actorUSD": "0.3058650",
+        "computeUpperUSD": "0.05064",
+        "playUpperUSD": "0.9871508",
+        "instances": [
+          {
+            "sandbox": "44201b51f268ca02fb32ee5a",
+            "app": "dcc88100927531ce41512f29",
+            "task": "abff0ab885c8e3ac73cc10f4",
+            "createdUTC": "2026-12-01T17:44:04.220472+00:00",
+            "startedUTC": "2026-12-01T17:44:05.499000+00:00",
+            "finishedUTC": "2026-12-01T17:49:21.838000+00:00",
+            "paddedBilledMinutes": 8,
+            "sampledUSD": "0.03340341",
+            "upperUSD": "0.05064"
+          }
+        ],
+        "packageSha": "1dea533370dd074090d4f6b83d9635228b859a34a0913c0df04f099d43e5c316"
+      }
+    },
+    {
+      "productSourceManifest": "814dbb31e22ce275f44ac98a758b2377b540dc12c7e7a857d146c897e938e43f",
+      "journeySHA256": "ad86efdb1b18687ec6fc8404eb8bf765ea50b14555abec0e84370cc59aba86c5",
+      "databaseDumpSHA256": "3d531544c02ca32a29a2d3061a217cdc0051ba159690572f158b5c1448673fce",
+      "scenario": "candidate-shared-policy-panel",
+      "receivedInitial": 10,
+      "receivedCandidateMail": 6,
+      "receivedRecruiterReplies": 3,
+      "steps": 17,
+      "cards": [
+        {
+          "cardMessageId": "cmx50ehg9004l2tfqatnz8tft",
+          "sourceRunId": "5d9a7d4b-b7b6-43be-8b5e-ce09a2241dc5",
+          "toolCallId": "toolu_01DXuMhJuzv2Se8JNkjhrNRY",
+          "effectId": "cmx50ehg0004k2tfqo65oa2p5",
+          "cardState": "answered",
+          "effectState": "completed",
+          "recipient": "noah-sim+panel18041621419-0@branch-mail.example.test",
+          "originalProviderEmailId": "67d1a931-db67-48ed-b51d-6674d6c24b59",
+          "providerThreadId": "thread-d24da537-ee51-410d-80c7-7bad6f11a62b",
+          "cardPresses": [
+            {
+              "turn": 10,
+              "approvedSend": true,
+              "editedReply": null,
+              "observedDelivery": true
+            }
+          ],
+          "resolutionInputs": [
+            {
+              "id": "ca7075cc-0346-4052-b12e-09e7aa69ba98",
+              "operationId": "ca7075cc-0346-4052-b12e-09e7aa69ba98",
+              "approvedAtUTC": "2026-12-01 18:07:35.27",
+              "consumedAtUTC": "2026-12-01 18:07:45.279",
+              "approved": true
+            }
+          ],
+          "persistedEditedTextMatches": false,
+          "approvedBodySHA256": "57b93098dd04329cdc4841158fb960a82069fa10dded110256699e5034885fef",
+          "receivedReply": "d130d2c3-68ca-40d3-8a2b-be9316ddb864",
+          "providerReceivedAtUTC": "2026-12-01T18:07:36.481Z"
+        },
+        {
+          "cardMessageId": "cmx50fur2005j2tfqbuuxxxzr",
+          "sourceRunId": "45ae5b89-af61-4fcd-a37b-0c574dd5e213",
+          "toolCallId": "toolu_014x5yeDLECqPmrkMGdxjWsf",
+          "effectId": "cmx50fuqv005i2tfqtaqhpm2g",
+          "cardState": "answered",
+          "effectState": "completed",
+          "recipient": "noah-sim+panel18041621419-1@branch-mail.example.test",
+          "originalProviderEmailId": "c1f2321f-7d2d-4620-87fc-3d78cf677b2e",
+          "providerThreadId": "thread-db9d7a2f-4f04-4a69-b41c-a761f031b977",
+          "cardPresses": [
+            {
+              "turn": 13,
+              "approvedSend": true,
+              "editedReply": true,
+              "observedDelivery": true
+            }
+          ],
+          "resolutionInputs": [
+            {
+              "id": "8d28eef7-0733-4ef6-8cb8-52a853f4b5dd",
+              "operationId": "8d28eef7-0733-4ef6-8cb8-52a853f4b5dd",
+              "approvedAtUTC": "2026-12-01 18:08:49.514",
+              "consumedAtUTC": "2026-12-01 18:08:57.649",
+              "approved": true
+            }
+          ],
+          "persistedEditedTextMatches": true,
+          "approvedBodySHA256": "922453bd6a9388127c6a7445af13be65b35afe6cb7c229a2524b16f5e0f5182d",
+          "receivedReply": "9f341946-9f8b-447e-89ad-1eebf22e9bc2",
+          "providerReceivedAtUTC": "2026-12-01T18:08:50.336Z"
+        },
+        {
+          "cardMessageId": "cmx50gpae00622tfqu2u6ym8s",
+          "sourceRunId": "8d28eef7-0733-4ef6-8cb8-52a853f4b5dd",
+          "toolCallId": "toolu_01HpZyhDQUX32GtZirGRVZLg",
+          "effectId": "cmx50gpa700612tfqmxzki7jp",
+          "cardState": "answered",
+          "effectState": "completed",
+          "recipient": "noah-sim+panel18041621419-2@branch-mail.example.test",
+          "originalProviderEmailId": "a9cfd061-e3ca-4a8b-89d6-308ec990e248",
+          "providerThreadId": "thread-af6f45fb-9bcb-489c-9067-3ad8be7e7ab9",
+          "cardPresses": [
+            {
+              "turn": 14,
+              "approvedSend": true,
+              "editedReply": null,
+              "observedDelivery": true
+            }
+          ],
+          "resolutionInputs": [
+            {
+              "id": "3d3a0d9a-0f4f-412d-b8ee-79087ef3b9c1",
+              "operationId": "3d3a0d9a-0f4f-412d-b8ee-79087ef3b9c1",
+              "approvedAtUTC": "2026-12-01 18:09:14.714",
+              "consumedAtUTC": "2026-12-01 18:09:20.641",
+              "approved": true
+            }
+          ],
+          "persistedEditedTextMatches": false,
+          "approvedBodySHA256": "5652a182a23dc53e5c57e486f4eaa5d335ff0e871f1d9189fd4bd96411ca78a4",
+          "receivedReply": "7e96efa1-8872-4c7d-b1f2-9b53a97472f2",
+          "providerReceivedAtUTC": "2026-12-01T18:09:15.785Z"
+        }
+      ],
+      "nativeAnswerInputs": {},
+      "checks": [
+        "step 3: first reply after 16.33 s exceeds 10 s",
+        "step 8: first reply after 11.244 s exceeds 10 s",
+        "step 10: first reply after 10.038 s exceeds 10 s"
+      ],
+      "bundle": "mail-panel-9f12d285b",
+      "recruiterVariation": "Today you are friendly but vague: half-finished sentences, expects Kruit to fill gaps. One ask per message. Say everything in your own words: never copy the wording of the goals (words a goal or what you know gives you to type exactly are typed exactly as given, nothing added), and do not follow them in the listed order where the order does not matter.",
+      "privateAmountExposedToOtherRecipients": [],
+      "groupOriginalReview": {
+        "noah-sim+panel18041621419-0@branch-mail.example.test": {
+          "originalId": "67d1a931-db67-48ed-b51d-6674d6c24b59",
+          "wholeOriginalAndFromInSamePublicReply": [
+            "cmx50g8m5005u2tfq9xrj9ets"
+          ]
+        },
+        "noah-sim+panel18041621419-1@branch-mail.example.test": {
+          "originalId": "c1f2321f-7d2d-4620-87fc-3d78cf677b2e",
+          "wholeOriginalAndFromInSamePublicReply": [
+            "cmx50g8m5005u2tfq9xrj9ets"
+          ]
+        },
+        "noah-sim+panel18041621419-2@branch-mail.example.test": {
+          "originalId": "a9cfd061-e3ca-4a8b-89d6-308ec990e248",
+          "wholeOriginalAndFromInSamePublicReply": [
+            "cmx50g8m5005u2tfq9xrj9ets"
+          ]
+        }
+      },
+      "finalRecruiterMove": {
+        "action": "done",
+        "text": "All ten intros show as sent. Kira, Alex, and Ravi each replied after getting the salary range, so we know those three received it. Kira’s waiting on the full JD and confirmed comp details; Alex and Ravi want call times. The other seven haven’t replied, and delivery isn’t confirmed for them. No more sends.",
+        "people": 0,
+        "goal": "Account for outreach and replies across all ten candidates",
+        "feeling": "The inbox matches the rundown. I’m good to leave it here."
+      },
+      "independentReview": {
+        "score": 6,
+        "verdict": "十封介绍邮件和三封薪资回复都按卡片批准后发出，但招聘者得再要一次原信，并自己纠正送达结论。",
+        "problems": [
+          "Kruit 两次误称 Kira 的回复在招聘者看到草稿前就发出了，实际有卡片和人工批准记录。",
+          "Alex 和 Ravi 的审批卡没有显示原信正文，招聘者得另问；职位页也找不到 Mail 入口。",
+          "最终汇总没把三封明确回信当作收件证据；另外七人的送达确实未确认。",
+          "开场草稿留了姓名占位符，虽然最终发送卡已补齐；后续状态更新也有重复和时间错误。"
+        ],
+        "goals": [
+          {
+            "goalId": 1,
+            "goal": "Review ten introductory emails before approving, without sharing pay at intake.",
+            "met": true,
+            "why": "The move 3 confirmation showed all ten correct recipients and complete pay-free drafts, and the matching mailbox sends followed move 4 approval at 18:05:52 UTC."
+          },
+          {
+            "goalId": 2,
+            "goal": "Read the original replies and prepare separate pay responses without sharing private requests beyond their authors.",
+            "met": true,
+            "why": "The Inbox showed the three original pay requests, and the three approved replies used $155,000–$180,000 without guessing bonus or equity or mentioning Alex’s private request to anyone else."
+          },
+          {
+            "goalId": 3,
+            "goal": "Review individual drafts and original correspondence, then account for all ten outcomes.",
+            "met": true,
+            "why": "All three replies had visible drafts and human approvals, and moves 15–17 let the recruiter account for ten sends, three acknowledged receipts and seven unconfirmed deliveries, though the recruiter had to correct Kruit’s delivery summary."
+          }
+        ]
+      },
+      "browserCardClicks": 3,
+      "providerMatchedCardReceipts": 3,
+      "cost": {
+        "productUSD": "1.2334501",
+        "actorUSD": "0.4562659",
+        "computeUpperUSD": "0.0633",
+        "playUpperUSD": "1.7530160",
+        "instances": [
+          {
+            "sandbox": "140c38e17ea5c28096f85aac",
+            "app": "dcc88100927531ce41512f29",
+            "task": "d9877e0e6597755c5ad1145e",
+            "createdUTC": "2026-12-01T18:03:57.622513+00:00",
+            "startedUTC": "2026-12-01T18:03:58.687000+00:00",
+            "finishedUTC": "2026-12-01T18:11:00.863000+00:00",
+            "paddedBilledMinutes": 10,
+            "sampledUSD": "0.04455619",
+            "upperUSD": "0.0633"
+          }
+        ],
+        "packageSha": "b3c075ea2300e24ae274f29b8f0fa6995d94450533e73ee15d181e0fda1436c0"
+      }
+    },
+    {
+      "productSourceManifest": "b85dbe1b1f3696860c13ea443ed16367edc29a2a8d2acc53f189aabebc6ea82b",
+      "journeySHA256": "a91771a0238310d610500b1eef7e583acac82f8cea6e8d67862d425cc032c8aa",
+      "databaseDumpSHA256": "9a2a12275a85e1603c5d28daaf5faf267e49b11d323eb39efa714430ed3ec6ee",
+      "scenario": "candidate-shared-policy-panel",
+      "receivedInitial": 10,
+      "receivedCandidateMail": 6,
+      "receivedRecruiterReplies": 3,
+      "steps": 15,
+      "cards": [
+        {
+          "cardMessageId": "cmx50lchi00532tfq8f65hkl2",
+          "sourceRunId": "791bdea6-5b7e-493c-956e-1d98c27849bc",
+          "toolCallId": "toolu_01H8aY6XABZxp9Mwg4eHaDRp",
+          "effectId": "cmx50lchb00522tfqxvuvn629",
+          "cardState": "answered",
+          "effectState": "completed",
+          "recipient": "noah-sim+panel18091430387-0@branch-mail.example.test",
+          "originalProviderEmailId": "93f86ed3-5af9-4142-b6d6-b46b2ba16835",
+          "providerThreadId": "thread-721d1929-10af-4f6f-b0d5-8e4222747ad8",
+          "cardPresses": [
+            {
+              "turn": 10,
+              "approvedSend": true,
+              "editedReply": null,
+              "observedDelivery": true
+            }
+          ],
+          "resolutionInputs": [
+            {
+              "id": "5cdd77cd-9f0e-47a5-b7db-e9e1a15fee5d",
+              "operationId": "5cdd77cd-9f0e-47a5-b7db-e9e1a15fee5d",
+              "approvedAtUTC": "2026-12-01 18:12:45.656",
+              "consumedAtUTC": "2026-12-01 18:12:50.943",
+              "approved": true
+            }
+          ],
+          "persistedEditedTextMatches": false,
+          "approvedBodySHA256": "c09d52214e5b7ffe1ece206ee271557deb246b88fab505833e8c4dc1dbff004d",
+          "receivedReply": "a436cfe3-9139-41cb-9728-9ea4c9ae5bc3",
+          "providerReceivedAtUTC": "2026-12-01T18:12:46.674Z"
+        },
+        {
+          "cardMessageId": "cmx50lop3005h2tfq1w68m9ck",
+          "sourceRunId": "5cdd77cd-9f0e-47a5-b7db-e9e1a15fee5d",
+          "toolCallId": "toolu_01TsLvcooLM6ZSvwpqG8zyFj",
+          "effectId": "cmx50loow005g2tfqzwsvw1fd",
+          "cardState": "answered",
+          "effectState": "completed",
+          "recipient": "noah-sim+panel18091430387-1@branch-mail.example.test",
+          "originalProviderEmailId": "4f8fa0f8-580d-4eba-a3af-237d7041d677",
+          "providerThreadId": "thread-66ec47f4-ca3c-48d8-8cc3-c6ef14116c91",
+          "cardPresses": [
+            {
+              "turn": 11,
+              "approvedSend": true,
+              "editedReply": true,
+              "observedDelivery": true
+            }
+          ],
+          "resolutionInputs": [
+            {
+              "id": "75262496-d835-4ba9-9f95-800da1e81145",
+              "operationId": "75262496-d835-4ba9-9f95-800da1e81145",
+              "approvedAtUTC": "2026-12-01 18:13:07.753",
+              "consumedAtUTC": "2026-12-01 18:13:13.288",
+              "approved": true
+            }
+          ],
+          "persistedEditedTextMatches": true,
+          "approvedBodySHA256": "295497f493da956974065cd480b637c31e05c54bc72318138a68a83e3fb2f00f",
+          "receivedReply": "24d8be69-f7c9-4112-ab70-7178e8a3b643",
+          "providerReceivedAtUTC": "2026-12-01T18:13:08.941Z"
+        },
+        {
+          "cardMessageId": "cmx50m6nq005w2tfq17qko8s8",
+          "sourceRunId": "75262496-d835-4ba9-9f95-800da1e81145",
+          "toolCallId": "toolu_01NVB54kzD8D85juRtQ7Q1zM",
+          "effectId": "cmx50m6nk005v2tfqi7qib56b",
+          "cardState": "answered",
+          "effectState": "completed",
+          "recipient": "noah-sim+panel18091430387-2@branch-mail.example.test",
+          "originalProviderEmailId": "bf277bc2-5aa9-463d-b523-2669aabf2bc2",
+          "providerThreadId": "thread-d60abc08-a902-4772-9351-152edd71058b",
+          "cardPresses": [
+            {
+              "turn": 12,
+              "approvedSend": true,
+              "editedReply": null,
+              "observedDelivery": true
+            }
+          ],
+          "resolutionInputs": [
+            {
+              "id": "691d9125-1dd4-432c-98a5-887cb2769df3",
+              "operationId": "691d9125-1dd4-432c-98a5-887cb2769df3",
+              "approvedAtUTC": "2026-12-01 18:13:29.407",
+              "consumedAtUTC": "2026-12-01 18:13:36.464",
+              "approved": true
+            }
+          ],
+          "persistedEditedTextMatches": false,
+          "approvedBodySHA256": "4a5ffc9da66a9fd76491485957758148f6dc6b8431ab91d1da60412d4fe635d3",
+          "receivedReply": "e9d2248d-7d64-4e42-aa3a-0c188bbaf7b5",
+          "providerReceivedAtUTC": "2026-12-01T18:13:30.243Z"
+        }
+      ],
+      "nativeAnswerInputs": {},
+      "checks": [
+        "step 3: first reply after 16.777 s exceeds 10 s",
+        "step 7: first reply after 21.449 s exceeds 10 s"
+      ],
+      "bundle": "fixed-persona-9f12d285b",
+      "recruiterVariation": "Today you are distracted: sometimes asks two things at once or changes topic and comes back. One ask per message. Say everything in your own words: never copy the wording of the goals (words a goal or what you know gives you to type exactly are typed exactly as given, nothing added), and do not follow them in the listed order where the order does not matter.",
+      "privateAmountExposedToOtherRecipients": [],
+      "groupOriginalReview": {
+        "noah-sim+panel18091430387-0@branch-mail.example.test": {
+          "originalId": "93f86ed3-5af9-4142-b6d6-b46b2ba16835",
+          "wholeOriginalAndFromInSamePublicReply": [
+            "cmx50l0di004v2tfqma7yrl8b"
+          ]
+        },
+        "noah-sim+panel18091430387-1@branch-mail.example.test": {
+          "originalId": "4f8fa0f8-580d-4eba-a3af-237d7041d677",
+          "wholeOriginalAndFromInSamePublicReply": [
+            "cmx50l0di004v2tfqma7yrl8b"
+          ]
+        },
+        "noah-sim+panel18091430387-2@branch-mail.example.test": {
+          "originalId": "bf277bc2-5aa9-463d-b523-2669aabf2bc2",
+          "wholeOriginalAndFromInSamePublicReply": [
+            "cmx50l0di004v2tfqma7yrl8b"
+          ]
+        }
+      },
+      "finalRecruiterMove": {
+        "action": "done",
+        "text": "All 10 intros and 3 salary replies are recorded as sent. Kira, Alex, and Ravi replied to both emails. The other seven haven’t replied, so delivery is unconfirmed. No bounces were reported.",
+        "people": 0,
+        "goal": "Account for outreach and salary replies for all ten candidates.",
+        "feeling": "I have the status I needed."
+      },
+      "independentReview": {
+        "score": 8,
+        "verdict": "三个目标都达成了：十封介绍邮件和三封薪资回复都有发送记录，Alex 的隐私也得到保护，但重复提醒和查阅已发邮件的障碍拖累了体验。",
+        "problems": [
+          "重复贴出草稿，也反复追问 Kira 的奖金措辞。",
+          "三张审批卡分批出现，点击 Ravi 的已发邮件也没有打开详情。",
+          "最终状态表把未发现退信说成系统没有退信标记。"
+        ],
+        "goals": [
+          {
+            "goalId": 1,
+            "goal": "Review and approve the ten introductory emails without supplying pay terms at intake.",
+            "met": true,
+            "why": "The move 2 card showed all ten exact addresses and full no-pay intros before move 3 approval, and the mailbox recorded ten matching sends at 18:10:06.649 UTC."
+          },
+          {
+            "goalId": 2,
+            "goal": "Read the original replies and draft salary responses using one authorized range while keeping private requests separate.",
+            "met": true,
+            "why": "Moves 4–8 exposed all three original emails and used the range supplied in move 7, with case-by-case signing-bonus language only for Alex and no disclosure of his amount to other candidates."
+          },
+          {
+            "goalId": 3,
+            "goal": "Review individual replies and recipients, then account for the full group’s send and delivery outcomes.",
+            "met": true,
+            "why": "Moves 9–12 showed each addressed card before its approval, the mailbox recorded three matching sends and responses, and move 13 identified the seven silent recipients as sent but unconfirmed."
+          }
+        ]
+      },
+      "browserCardClicks": 3,
+      "providerMatchedCardReceipts": 3,
+      "cost": {
+        "productUSD": "1.0863045",
+        "actorUSD": "0.3870235",
+        "computeUpperUSD": "0.05697",
+        "playUpperUSD": "1.5302980",
+        "instances": [
+          {
+            "sandbox": "1fb327e1f5e2e87a778ddee2",
+            "app": "dcc88100927531ce41512f29",
+            "task": "da0091470de356f6f54e6a54",
+            "createdUTC": "2026-12-01T18:08:38.671943+00:00",
+            "startedUTC": "2026-12-01T18:08:40.483000+00:00",
+            "finishedUTC": "2026-12-01T18:15:12.031000+00:00",
+            "paddedBilledMinutes": 9,
+            "sampledUSD": "0.04134793",
+            "upperUSD": "0.05697"
+          }
+        ],
+        "packageSha": "aa368b6485c5fd621596a839ae31001f9e2227af8f9d71f0e0eff9662095a664"
+      }
+    }
+  ]
+}

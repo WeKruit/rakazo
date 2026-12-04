@@ -2,14 +2,18 @@ import { randomUUID } from "node:crypto";
 import type { AdapterContext, ConnectorProvider } from "@rakazo/adapter-kit";
 import type { RecruitingCorrespondence } from "@rakazo/contracts";
 import { RecruitingCorrespondenceSchema } from "@rakazo/contracts";
+import type { MailHeaders } from "@rakazo/core";
 import {
+  automaticReplyKind,
   boundDirectApprovalDetails,
   catalogApprovalDetails,
   GMAIL_MCP_ENDPOINT,
 } from "@rakazo/core";
 import { mcpObject } from "@rakazo/core/node/approval-effect-key";
-import type { PrismaClient } from "@rakazo/db";
+import { readRecruitingGmailSends, type PrismaClient } from "@rakazo/db";
+import { getLogger } from "@rakazo/logging";
 import addressparser from "nodemailer/lib/addressparser";
+import { GMAIL_THREAD_SIGNALS, gmailThreadSignals } from "./gmail-message.js";
 import { readInstantlyEmailPage } from "./instantly-reply.js";
 import { htmlToPlainText } from "./keyless-http-web.js";
 import { instantlyInboxRow } from "./recruiting-live-correspondence.js";
@@ -23,19 +27,22 @@ import type { RecruitingRoleReply } from "./recruiting-tools.js";
 
 type Conversation = { id: string; spaceId: string; userId: string };
 type InboxRow = RecruitingCorrespondence["emails"][number];
-/** Replies to report, and the mail read (sent and received) as rows the account Inbox stores. */
-type Reads = { replies: RecruitingRoleReply[]; complete: boolean; rows: InboxRow[] };
+/**
+ * Replies to report, and the mail read (sent and received) as rows the account Inbox stores.
+ * These reads page to the end, so they always cover the whole window or throw.
+ */
+export type CheckinReply = RecruitingRoleReply & { original?: InboxRow };
+type Reads = { replies: CheckinReply[]; rows: InboxRow[] };
 const CATALOG_TOOL = "__rakazoCatalogTool";
-/** Newest saved tool calls of a conversation looked through for its Gmail sends. */
-const SAVED_CALLS = 200;
-const GMAIL_THREADS = 20;
+/** Saved tool calls are read in pages of this size, to the end of the window. */
+const CALLS_PAGE = 200;
 
 const record = (value: unknown): Record<string, unknown> | undefined =>
   value && typeof value === "object" && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : undefined;
 
-async function readTool(
+export async function readTool(
   deps: { prisma: PrismaClient; connector: Pick<ConnectorProvider, "execute"> },
   conversation: Conversation,
   memberBotIds: readonly string[],
@@ -71,10 +78,14 @@ async function readTool(
     { ...context, botId: assignment.botId },
   )) {
     if (event.type === "error") throw new Error("mail read failed");
-    if (event.type === "result") result = event.data;
+    if (event.type === "result") {
+      if (record(event.data)?.isError === true) throw Error("The mail provider refused this read");
+      result = event.data;
+    }
   }
   const structured = record(record(result)?.structuredContent);
-  return structured?.result ?? mcpObject(result) ?? structured;
+  // The connector's own reads (not a remote MCP tool) answer with the object itself.
+  return structured?.result ?? mcpObject(result) ?? structured ?? record(result);
 }
 
 /** The campaigns this conversation created to email people outside a role. */
@@ -113,48 +124,58 @@ export async function directRepliesSince(
   context: AdapterContext,
   since: string,
 ): Promise<Reads> {
-  const replies: RecruitingRoleReply[] = [];
+  const replies: CheckinReply[] = [];
   const rows: InboxRow[] = [];
-  let complete = true;
   const names = await serverNames(
     deps.prisma,
     conversation,
     campaigns.map((campaign) => campaign.serverId),
   );
   for (const { serverId, campaignId } of campaigns) {
-    const page = readInstantlyEmailPage(
-      await readTool(
-        deps,
-        conversation,
-        memberBotIds,
-        serverId,
-        "list_emails",
-        { campaign_id: campaignId, limit: 50 },
-        context,
-      ),
-    );
-    if (!page) throw new Error("unreadable mail page");
-    complete &&= !page.next_starting_after;
     const name = names.get(serverId);
-    for (const email of page.items) {
-      if (email.campaign_id !== campaignId) continue;
-      if (name) rows.push(instantlyInboxRow({ id: serverId, name }, email, campaignId, false));
-      if (email.ue_type === 2 && Date.parse(email.timestamp_email) >= Date.parse(since))
-        replies.push({
-          id: email.id,
-          crmCandidateId: "",
-          name: null,
-          email: email.from_address_email ?? email.lead ?? null,
-          at: email.timestamp_email,
-          from: email.from_address_email ?? null,
-          subject: email.subject,
-          body:
-            email.body.text ||
-            (email.body.html ? htmlToPlainText(email.body.html) : (email.content_preview ?? "")),
-        });
+    const cursors = new Set<string>();
+    let after: string | undefined;
+    // Newest first: page on until a page reaches past the window or the list ends.
+    for (let inWindow = true; inWindow; ) {
+      const page = readInstantlyEmailPage(
+        await readTool(
+          deps,
+          conversation,
+          memberBotIds,
+          serverId,
+          "list_emails",
+          { campaign_id: campaignId, limit: 50, ...(after ? { starting_after: after } : {}) },
+          context,
+        ),
+      );
+      if (!page) throw new Error("unreadable mail page");
+      for (const email of page.items) {
+        if (email.campaign_id !== campaignId) continue;
+        if (name) rows.push(instantlyInboxRow({ id: serverId, name }, email, campaignId, false));
+        if (Date.parse(email.timestamp_email) < Date.parse(since)) inWindow = false;
+        else if (email.ue_type === 2)
+          replies.push({
+            id: email.id,
+            crmCandidateId: "",
+            name: null,
+            email: email.from_address_email ?? email.lead ?? null,
+            at: email.timestamp_email,
+            from: email.from_address_email ?? null,
+            subject: email.subject,
+            body:
+              email.body.text ||
+              (email.body.html ? htmlToPlainText(email.body.html) : (email.content_preview ?? "")),
+            // Instantly's own flag for mail an autoresponder sent.
+            automatic: email.is_auto_reply ? "automatic_reply" : null,
+          });
+      }
+      after = page.next_starting_after;
+      if (!after) break;
+      if (cursors.has(after)) throw new Error("mail pages repeat");
+      cursors.add(after);
     }
   }
-  return { replies, complete, rows };
+  return { replies, rows };
 }
 
 /** The names of this user's connections, as the Inbox shows a message's source. */
@@ -179,6 +200,7 @@ export type GmailSend = {
   threadId: string;
   messageId: string;
   to: string;
+  mailbox?: string | null;
 };
 
 /** A saved tool call's route, arguments and result body, from its record. */
@@ -200,7 +222,12 @@ const sentRecord = (call: SavedCall) =>
   typeof call.result.threadId === "string" &&
   typeof call.result.messageId === "string" &&
   typeof call.result.to === "string"
-    ? { threadId: call.result.threadId, messageId: call.result.messageId, to: call.result.to }
+    ? {
+        threadId: call.result.threadId,
+        messageId: call.result.messageId,
+        to: call.result.to,
+        mailbox: typeof call.result.from === "string" ? call.result.from : null,
+      }
     : undefined;
 
 /** Conversations that sent email from a recruiter's own Gmail since `since`, newest first. */
@@ -215,6 +242,39 @@ export async function recentGmailSenders(
   });
   const gmail = new Set(servers.map((server) => server.id));
   if (!gmail.size) return [];
+  const [archived, recorded] = await Promise.all([
+    readRecruitingGmailSends(prisma, since, { take }),
+    gmailSenders(prisma, since, take, (call) => gmail.has(call.route.resourceId)),
+  ]);
+  return [...new Set([...archived.map((row) => row.conversationId), ...recorded])].slice(0, take);
+}
+
+/**
+ * Conversations that emailed people in these Gmail threads, by connection: the ones a mailbox
+ * notice's changed threads belong to.
+ */
+export async function gmailSendersInThreads(
+  prisma: PrismaClient,
+  threads: ReadonlyMap<string, ReadonlySet<string>>,
+  since: Date,
+  take: number,
+): Promise<string[]> {
+  if (!threads.size) return [];
+  const [archived, recorded] = await Promise.all([
+    readRecruitingGmailSends(prisma, since, { threads, take }),
+    gmailSenders(prisma, since, take, (call, sent) =>
+      Boolean(threads.get(call.route.resourceId)?.has(sent.threadId)),
+    ),
+  ]);
+  return [...new Set([...archived.map((row) => row.conversationId), ...recorded])].slice(0, take);
+}
+
+async function gmailSenders(
+  prisma: PrismaClient,
+  since: Date,
+  take: number,
+  wanted: (call: SavedCall, sent: NonNullable<ReturnType<typeof sentRecord>>) => boolean,
+): Promise<string[]> {
   // The send's route names the Gmail connection, whichever tool the agent called it through.
   const effects = await prisma.externalEffect.findMany({
     where: {
@@ -231,9 +291,8 @@ export async function recentGmailSenders(
     ...new Set(
       effects.flatMap((effect) => {
         const call = savedCall(effect);
-        return call && gmail.has(call.route.resourceId) && sentRecord(call)
-          ? [effect.run.threadId]
-          : [];
+        const sent = call && sentRecord(call);
+        return call && sent && wanted(call, sent) ? [effect.run.threadId] : [];
       }),
     ),
   ];
@@ -245,26 +304,31 @@ export async function conversationCalls(
   conversation: Conversation,
   since: Date,
 ): Promise<SavedCall[]> {
-  const effects = await prisma.externalEffect.findMany({
-    where: {
-      spaceId: conversation.spaceId,
-      status: "completed",
-      updatedAt: { gte: since },
-      request: { path: ["0"], equals: CATALOG_TOOL },
-      run: {
-        threadId: conversation.id,
-        userId: conversation.userId,
+  const calls: SavedCall[] = [];
+  for (let skip = 0; ; skip += CALLS_PAGE) {
+    const effects = await prisma.externalEffect.findMany({
+      where: {
         spaceId: conversation.spaceId,
+        status: "completed",
+        updatedAt: { gte: since },
+        request: { path: ["0"], equals: CATALOG_TOOL },
+        run: {
+          threadId: conversation.id,
+          userId: conversation.userId,
+          spaceId: conversation.spaceId,
+        },
       },
-    },
-    orderBy: { updatedAt: "desc" },
-    take: SAVED_CALLS,
-    select: { request: true, result: true },
-  });
-  return effects.flatMap((effect) => {
-    const call = savedCall(effect);
-    return call ? [call] : [];
-  });
+      orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
+      skip,
+      take: CALLS_PAGE,
+      select: { request: true, result: true },
+    });
+    for (const effect of effects) {
+      const call = savedCall(effect);
+      if (call) calls.push(call);
+    }
+    if (effects.length < CALLS_PAGE) return calls;
+  }
 }
 
 /**
@@ -339,12 +403,14 @@ export async function gmailSends(
   prisma: PrismaClient,
   conversation: Conversation,
   calls: readonly SavedCall[],
+  since: Date,
 ): Promise<GmailSend[]> {
+  const archived = await readRecruitingGmailSends(prisma, since, { conversation });
   const sends = calls.flatMap((call): GmailSend[] => {
     const sent = sentRecord(call);
     return sent ? [{ serverId: call.route.resourceId, ...sent }] : [];
   });
-  if (!sends.length) return [];
+  if (!sends.length) return archived;
   const gmail = await prisma.mcpServer.findMany({
     where: {
       id: { in: [...new Set(sends.map((send) => send.serverId))] },
@@ -356,15 +422,62 @@ export async function gmailSends(
     select: { id: true },
   });
   const ids = new Set(gmail.map((server) => server.id));
-  return sends.filter((send) => ids.has(send.serverId));
+  const unique = new Map<string, GmailSend>();
+  for (const send of [...sends.filter((send) => ids.has(send.serverId)), ...archived])
+    unique.set(JSON.stringify([send.serverId, send.messageId, send.to]), send);
+  return [...unique.values()];
 }
 
-const address = (value: unknown) =>
+export const mailHeaderAddress = (value: unknown) =>
   typeof value === "string" ? addressparser(value)[0]?.address?.trim().toLowerCase() : undefined;
 
+/** Mailbox addresses as delivered in the original To, Cc and Bcc headers. */
+export function gmailRecipientAddresses(message: Record<string, unknown>): string[] {
+  const headers = [message.toRecipients, message.ccRecipients, message.bccRecipients]
+    .flatMap((header) => Array.isArray(header) ? header : [])
+    .filter((line): line is string => typeof line === "string");
+  return addressparser(headers.join(",")).flatMap((entry) =>
+    entry.address ? [entry.address.trim().toLowerCase()] : [],
+  );
+}
+
+/** Original Gmail fields shared by the mailbox scan and the conversation that emailed the thread. */
+export function gmailEnvelopeFields(message: Record<string, unknown>) {
+  const body =
+    typeof message.plaintextBody === "string"
+      ? message.plaintextBody
+      : typeof message.htmlBody === "string"
+        ? htmlToPlainText(message.htmlBody)
+        : null;
+  const files = Array.isArray(message.attachments)
+    ? message.attachments.flatMap((raw: unknown) => {
+        const file = record(raw);
+        return typeof file?.filename === "string"
+          ? [
+              {
+                name: file.filename,
+                ...(typeof file.mimeType === "string" ? { mimeType: file.mimeType } : {}),
+              },
+            ]
+          : [];
+      })
+    : undefined;
+  return {
+    body: body ?? (typeof message.snippet === "string" ? message.snippet : ""),
+    snippet: body === null && typeof message.snippet === "string" && message.snippet.length > 0,
+    ...(files ? { receivedFiles: files } : {}),
+    ...(typeof message.originalMessageId === "string"
+      ? { originalProviderMessageId: message.originalMessageId }
+      : {}),
+  };
+}
+
 /**
- * Messages from `since` on in the Gmail threads this conversation emailed people from, written by
- * the person each thread's email went to. The id is Gmail's message id, the one the agent reads.
+ * Messages from `since` on in the Gmail threads this conversation emailed people from that the
+ * mailbox received: from the person the email went to, another address of theirs, a colleague
+ * or the mail system's bounce (Gmail labels every message the mailbox sent SENT). The id is
+ * Gmail's message id, the one the agent reads. Mail not yet `reported` has its automatic-mail
+ * headers read, one metadata read per thread.
  */
 export async function gmailRepliesSince(
   deps: { prisma: PrismaClient; connector: Pick<ConnectorProvider, "execute"> },
@@ -373,23 +486,24 @@ export async function gmailRepliesSince(
   sends: readonly GmailSend[],
   context: AdapterContext,
   since: string,
-): Promise<Reads> {
-  const sent = new Set(sends.map((send) => send.messageId));
+  reported: ReadonlySet<string>,
+): Promise<Reads & { complete: boolean }> {
   const threads = new Map<string, GmailSend[]>();
   for (const send of sends) {
     const key = `${send.serverId}\n${send.threadId}`;
     threads.set(key, [...(threads.get(key) ?? []), send]);
   }
-  const replies: RecruitingRoleReply[] = [];
+  let complete = true;
+  const replies: CheckinReply[] = [];
   const rows: InboxRow[] = [];
   const names = await serverNames(
     deps.prisma,
     conversation,
     sends.map((send) => send.serverId),
   );
-  for (const group of [...threads.values()].slice(0, GMAIL_THREADS)) {
+  for (const group of threads.values()) {
     const { serverId, threadId } = group[0]!;
-    const recipients = new Set(group.map((send) => send.to.trim().toLowerCase()));
+    const fresh: CheckinReply[] = [];
     const thread = record(
       await readTool(
         deps,
@@ -403,25 +517,55 @@ export async function gmailRepliesSince(
     );
     const messages = thread?.messages;
     if (thread?.id !== threadId || !Array.isArray(messages)) throw new Error("unreadable thread");
-    // The recruiter's mailbox is the address our own email in this thread was sent from.
-    const mailbox = messages
-      .map((value) => record(value))
-      .find((message) => typeof message?.id === "string" && sent.has(message.id))?.sender;
+    // Bind the live thread to the saved send before admitting any new original from it.
+    const sent = new Map<string, string>();
+    for (const value of messages) {
+      const message = record(value);
+      const mailbox = mailHeaderAddress(message?.sender);
+      if (
+        !mailbox ||
+        typeof message?.id !== "string" ||
+        (message.threadId && message.threadId !== threadId)
+      )
+        continue;
+      const recipients = gmailRecipientAddresses(message);
+      if (
+        group.some(
+          (send) =>
+            send.messageId === message.id &&
+            (!send.mailbox || mailHeaderAddress(send.mailbox) === mailbox) &&
+            recipients.includes(mailHeaderAddress(send.to) ?? ""),
+        )
+      )
+        sent.set(message.id, mailbox);
+    }
+    if (!sent.size) throw new Error("Gmail did not return the recorded original send.");
+    if (thread?.nextPageToken || group.some((send) => !sent.has(send.messageId)))
+      complete = false;
+    const mailboxes = new Set(sent.values());
     const name = names.get(serverId);
     for (const value of messages) {
       const message = record(value);
-      const from = address(message?.sender);
+      const from = mailHeaderAddress(message?.sender);
       const at = typeof message?.date === "string" ? Date.parse(message.date) : Number.NaN;
-      if (typeof message?.id !== "string") continue;
+      if (typeof message?.id !== "string" || (message.threadId && message.threadId !== threadId)) {
+        complete = false;
+        continue;
+      }
       const ours = sent.has(message.id);
-      const theirs = !ours && !!from && recipients.has(from);
+      const own =
+        sent.get(message.id) ??
+        gmailRecipientAddresses(message).find((address) => mailboxes.has(address));
+      if (!from || !own) {
+        if (!from || !gmailRecipientAddresses(message).length) complete = false;
+        continue;
+      }
+      // Without labels, mail from any address but the recruiter's own is received mail.
+      const theirs =
+        !ours &&
+        (Array.isArray(message.labelIds) ? !message.labelIds.includes("SENT") : from !== own);
       if (!ours && !theirs) continue;
-      const body =
-        typeof message.plaintextBody === "string"
-          ? message.plaintextBody
-          : typeof message.snippet === "string"
-            ? message.snippet
-            : "";
+      const envelope = gmailEnvelopeFields(message);
       const row = name
         ? RecruitingCorrespondenceSchema.shape.emails.element.safeParse({
             id: `${serverId}:${message.id}`,
@@ -429,7 +573,7 @@ export async function gmailRepliesSince(
             sourceId: serverId,
             providerMessageId: message.id,
             providerThreadId: threadId,
-            ...(address(mailbox) ? { eaccount: address(mailbox) } : {}),
+            ...(own ? { eaccount: own } : {}),
             savedRead: null,
             direction: ours ? "sent" : "received",
             sender: typeof message.sender === "string" ? message.sender : null,
@@ -437,30 +581,47 @@ export async function gmailRepliesSince(
               ? message.toRecipients.filter((to): to is string => typeof to === "string")
               : [],
             subject: typeof message.subject === "string" ? message.subject : "",
-            body: body.slice(0, 50_000),
-            snippet: typeof message.plaintextBody !== "string" || body.length > 50_000,
+            ...envelope,
             date: Number.isFinite(at) ? new Date(at).toISOString() : null,
             url: null,
           })
         : undefined;
       if (row?.success) rows.push(row.data);
+      if (!row?.success || envelope.snippet || !Number.isFinite(at)) complete = false;
       if (!theirs || !(at >= Date.parse(since))) continue;
-      replies.push({
+      fresh.push({
         id: message.id,
+        ...(row?.success ? { original: row.data } : {}),
         crmCandidateId: "",
         name: null,
-        email: from,
+        email: from ?? null,
         at: new Date(at).toISOString(),
-        from,
+        from: from ?? null,
         subject: typeof message.subject === "string" ? message.subject : null,
-        body:
-          typeof message.plaintextBody === "string"
-            ? message.plaintextBody
-            : typeof message.snippet === "string"
-              ? message.snippet
-              : null,
+        body: envelope.body,
       });
     }
+    const signals = fresh.some((reply) => !reported.has(reply.id))
+      ? await readTool(
+          deps,
+          conversation,
+          memberBotIds,
+          serverId,
+          GMAIL_THREAD_SIGNALS,
+          { threadId },
+          context,
+        )
+          .then((result) => gmailThreadSignals(result, threadId))
+          .catch(() => {
+            // Unread headers mark nothing automatic: the agent reads the mail itself.
+            getLogger().warn("recruiting.checkin.signals_unread", { threadId });
+            return new Map<string, MailHeaders>();
+          })
+      : undefined;
+    for (const reply of fresh) {
+      const headers = signals?.get(reply.id);
+      replies.push(headers ? { ...reply, automatic: automaticReplyKind(headers) } : reply);
+    }
   }
-  return { replies, complete: threads.size <= GMAIL_THREADS, rows };
+  return { replies, rows, complete };
 }

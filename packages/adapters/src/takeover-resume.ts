@@ -22,14 +22,12 @@ export function takeoverResumeFromRelease(reason: unknown): {
   if (reason === "skipped" || reason === "expired") {
     return {
       checkpoint: "takeover-skipped",
-      promptNote:
-        "The user skipped the login. Continue without treating the login as complete. Do not request takeover again unless you still cannot proceed.",
+      promptNote: "The user skipped the login; it is not complete.",
     };
   }
   return {
     checkpoint: "takeover",
-    promptNote:
-      "The user finished the login. Continue from where you left off. Do not request takeover again.",
+    promptNote: "The user finished the login and handed the computer back.",
   };
 }
 
@@ -54,22 +52,4 @@ export function takeoverContinuePlan(run: {
       ? takeoverResumeFromRelease(resumeCheckpoint === "takeover-skipped" ? "skipped" : "done")
       : null,
   };
-}
-
-/** Observed status and checkpoint so a concurrent release cannot be claimed away. */
-export function continueRunClaimFence(run: { status: string; checkpoint: string | null }) {
-  return {
-    status: run.status,
-    checkpoint: run.checkpoint,
-  };
-}
-
-/** If release stamped a checkpoint while this continue was held, rebuild the plan from it. */
-export function refreshTakeoverContinuePlan(
-  plan: TakeoverContinuePlan,
-  current: { status: string; checkpoint: string | null },
-): TakeoverContinuePlan {
-  if (!plan.heldForTakeover) return plan;
-  if (!takeoverCheckpointOf(current.checkpoint)) return plan;
-  return takeoverContinuePlan(current);
 }

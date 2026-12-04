@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 -- A recruiter's own labels on people across all roles. Additive only.
 CREATE TABLE "recruiting_contact_tags" (
     "spaceId" TEXT NOT NULL,

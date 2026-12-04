@@ -13,7 +13,7 @@ const ROLE_CAMPAIGN_WRITES = new Set([
 
 /** The saved role a campaign write is for, by its role_id or the role its campaign is bound to. */
 async function campaignRole(
-  prisma: Pick<PrismaClient, "externalEffect" | "recruitingRole">,
+  prisma: Pick<PrismaClient, "recruitingRoleCampaign" | "recruitingRole">,
   actor: { spaceId: string; userId: string },
   call: { toolName: string; args: Record<string, unknown> },
 ): Promise<{ id: string; title: string } | null> {
@@ -21,17 +21,11 @@ async function campaignRole(
   let roleId = typeof call.args.role_id === "string" ? call.args.role_id : undefined;
   const campaignId = typeof call.args.campaign_id === "string" ? call.args.campaign_id : undefined;
   if (!roleId && campaignId) {
-    const binding = await prisma.externalEffect.findFirst({
-      where: {
-        spaceId: actor.spaceId,
-        kind: "instantly_role_campaign",
-        status: "completed",
-        result: { path: ["campaignId"], equals: campaignId },
-      },
-      select: { request: true },
+    const binding = await prisma.recruitingRoleCampaign.findFirst({
+      where: { spaceId: actor.spaceId, campaignId },
+      select: { roleId: true },
     });
-    const bound = (binding?.request as { roleId?: unknown } | null)?.roleId;
-    roleId = typeof bound === "string" ? bound : undefined;
+    roleId = binding?.roleId ?? undefined;
   }
   if (!roleId) return null;
   const role = await prisma.recruitingRole.findFirst({
@@ -46,7 +40,7 @@ async function campaignRole(
  * 「全停掉」 in one role's conversation also paused two other roles' campaigns.
  */
 export async function otherRoleWriteRefusal(
-  prisma: Pick<PrismaClient, "externalEffect" | "recruitingRole">,
+  prisma: Pick<PrismaClient, "recruitingRoleCampaign" | "recruitingRole">,
   actor: { spaceId: string; userId: string },
   activeRoleId: string,
   call: { toolName: string; args: Record<string, unknown> },
@@ -64,6 +58,9 @@ export function delegatedRequestMessage(
   words: string,
   people: readonly RoleReferent[],
   round?: number,
+  files: readonly string[] = [],
+  /** The recruiter's earlier messages that belong to the request, oldest first, as written. */
+  earlier: readonly string[] = [],
 ): string {
   const named = people.map((person) =>
     [person.name?.trim() || person.candidateKey, person.linkedinUrl].filter(Boolean).join(", "),
@@ -71,24 +68,17 @@ export function delegatedRequestMessage(
   const refers = [
     ...(named.length ? [`People they refer to: ${named.join("; ")}.`] : []),
     ...(round ? [`Round they refer to: round ${round}.`] : []),
+    ...(files.length ? [`Files the recruiter attached: ${files.join(", ")}.`] : []),
   ];
-  return [`The recruiter wrote, word for word:\n"${words}"`, ...refers].join("\n\n");
-}
-
-/**
- * What a hand-off inside a role's conversation tells a teammate: the recruiter's newest words
- * first, exactly as written, then the teammate's note (play s165: a brief quoted the role's
- * opening "找10人" as the request after a turn-down).
- */
-export function roleRequestMessage(input: { recruiterWords: string; brief: string }): string {
-  const words = input.recruiterWords.trim();
-  if (!words) return input.brief;
-  const quoted = `The recruiter wrote, word for word:\n"${words}"`;
-  // team-has-no-email 11-16: with the brief dropped, 「没存的话现在怎么办？」 reached the team
-  // without the person named, and it answered about someone else.
-  return input.brief.trim()
-    ? `${quoted}\n\nTeammate's note (not the recruiter's words):\n${input.brief}`
-    : quoted;
+  return [
+    ...(earlier.length
+      ? [
+          `Earlier, the recruiter wrote, word for word:\n${earlier.map((text) => `"${text}"`).join("\n\n")}`,
+        ]
+      : []),
+    `${earlier.length ? "Then the" : "The"} recruiter wrote, word for word:\n"${words}"`,
+    ...refers,
+  ].join("\n\n");
 }
 
 /**
@@ -103,16 +93,25 @@ export async function newestRecruiterWords(
   prisma: Pick<PrismaClient, "message">,
   threadId: string,
 ): Promise<string> {
+  return (await newestRecruiterMessage(prisma, threadId))?.text ?? "";
+}
+
+/** The same newest words with the message that holds them (a card's answer: the card's message). */
+export async function newestRecruiterMessage(
+  prisma: Pick<PrismaClient, "message">,
+  threadId: string,
+): Promise<{ messageId: string; text: string } | undefined> {
   const recent = await prisma.message.findMany({
     where: { threadId },
     orderBy: { seq: "desc" },
     take: 30,
-    select: { role: true, blocks: true, createdAt: true, updatedAt: true },
+    select: { id: true, role: true, blocks: true, createdAt: true, updatedAt: true },
   });
-  let newest: { at: number; text: string } | undefined;
-  const consider = (at: Date, text: string | undefined) => {
+  let newest: { at: number; messageId: string; text: string } | undefined;
+  const consider = (message: { id: string }, at: Date, text: string | undefined) => {
     const words = text?.trim();
-    if (words && (!newest || at.getTime() > newest.at)) newest = { at: at.getTime(), text: words };
+    if (words && (!newest || at.getTime() > newest.at))
+      newest = { at: at.getTime(), messageId: message.id, text: words };
   };
   for (const message of recent) {
     const blocks = Array.isArray(message.blocks)
@@ -120,6 +119,7 @@ export async function newestRecruiterWords(
       : [];
     if (message.role === "user")
       consider(
+        message,
         message.createdAt,
         blocks
           .map((block) =>
@@ -140,7 +140,7 @@ export async function newestRecruiterWords(
           block.status === "answered" &&
           typeof block.answer === "string"
         )
-          consider(message.updatedAt, block.answer);
+          consider(message, message.updatedAt, block.answer);
   }
-  return newest?.text ?? "";
+  return newest && { messageId: newest.messageId, text: newest.text };
 }

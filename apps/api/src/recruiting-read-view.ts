@@ -59,7 +59,6 @@ export async function readRecruitingView(
   return {
     kind: "research" as const,
     workspace,
-    data:
-      matches(workspace) && data.tasks.every((task) => task.roleId === input.roleId) ? data : null,
+    data: matches(workspace) ? data : null,
   };
 }

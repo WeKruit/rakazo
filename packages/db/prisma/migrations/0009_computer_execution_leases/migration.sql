@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 -- Per-bot Team Computer execution leases so two Team bots can run at once
 -- without sharing one computer-wide fence.
 CREATE TABLE "computer_execution_leases" (

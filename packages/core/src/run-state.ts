@@ -113,14 +113,10 @@ export function isConversationalRun(trigger: string | null | undefined): boolean
   return !NON_CONVERSATIONAL_RUN_TRIGGERS.has(trigger ?? "");
 }
 
-export function nextFence(current: number): number {
-  return current + 1;
-}
-
 /**
- * Per-run guardrails. A run that crosses either stops opening model calls and ends with a
- * reply naming the limit. Conservative constants until shared deployment settings carry
- * them; no persisted setting exists today without a migration.
+ * Per-run guardrails. A run that crosses either starts no more tools and ends with its next
+ * answer. Conservative constants until shared deployment settings carry them; no persisted
+ * setting exists today without a migration.
  */
 export const RUN_COST_LIMIT_USD = 5;
 export const RUN_WALL_CLOCK_LIMIT_MS = 120 * 60_000;
@@ -139,14 +135,9 @@ export function runBudgetExceeded(
   return null;
 }
 
-/** User-facing reply for a run stopped by a budget guardrail. */
-export function runBudgetStopText(
-  limit: RunBudgetLimit,
-  spent: { costUsd: number; elapsedMs: number; toolCalls: number },
-): string {
-  const reason =
-    limit === "cost"
-      ? `this run reached its cost limit (about $${spent.costUsd.toFixed(2)} spent)`
-      : `this run reached its time limit (${Math.round(spent.elapsedMs / 60_000)} minutes)`;
-  return `I stopped early because ${reason} after ${spent.toolCalls} tool call${spent.toolCalls === 1 ? "" : "s"}. Everything completed so far is above and stays done. Nothing after this point was started. Tell me to continue if you want me to pick up where I left off.`;
-}
+/**
+ * The reply posted when a run past its limit kept calling tools and was aborted, so it wrote no
+ * last answer of its own. Plain words only: no amounts, counts of calls or limit names (P13).
+ */
+export const RUN_LIMIT_ABORT_TEXT =
+  "I paused here because this task reached its limit. Everything done so far stays done. Tell me to continue if you want me to keep going.";

@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import type { ThreadMessage } from "@rakazo/contracts";
+import type { ProductEvent, ThreadMessage } from "@rakazo/contracts";
 
 // Exercises the real App and Shell routes. All records are synthetic; every API
 // request is intercepted here, and external resources are blocked.
@@ -42,6 +42,7 @@ export async function recruitingChatFixture(
   const members = [{ botId: bot.id, name: bot.name, color: bot.color, status: bot.status }];
   const group = {
     id: "group-fixture",
+    roleId: "role-fixture",
     spaceId: bot.spaceId,
     name: "Senior Perception Engineer",
     pinned: false,
@@ -149,7 +150,6 @@ export async function recruitingChatFixture(
       id: "run-fixture",
       botId: bot.id,
       threadId: bot.threadId,
-      taskId: "task-fixture",
       status: options.failed ? "failed" : options.running ? "running" : "waiting_input",
       trigger: "user",
       routineId: null,
@@ -212,6 +212,7 @@ export async function recruitingChatFixture(
   };
   const calls: { procedure: string; input: Record<string, unknown> }[] = [];
   const unexpected: string[] = [];
+  const events: ProductEvent[] = [];
   let releaseSend: (() => void) | undefined;
   const sendReady = new Promise<void>((resolve) => {
     releaseSend = resolve;
@@ -274,8 +275,6 @@ export async function recruitingChatFixture(
     switch (procedure) {
       case "approvalRules/list":
         return reply([]);
-      case "autoReview/get":
-        return reply({ enabled: false });
       case "bootstrap":
         return reply(bootstrap);
       case "me":
@@ -308,8 +307,15 @@ export async function recruitingChatFixture(
       case "threads/markRead":
         return reply({ ok: true });
       case "threads/head":
-        return reply(null);
+        return reply({ threadId: thread.threadId, cursor: thread.cursor });
       case "threads/subscribe":
+        return route.fulfill({
+          contentType: "text/event-stream",
+          body: events.filter((event) => event.seq > input.cursor)
+            .map((event) => `event: message\ndata: ${JSON.stringify({ json: event })}\n\n`)
+            .join("") + "event: done\ndata: {}\n\n",
+        });
+      case "spaces/subscribe":
       case "events/subscribe":
         return route.fulfill({ contentType: "text/event-stream", body: ": fixture\n\n" });
       case "threads/send":
@@ -374,12 +380,10 @@ export async function recruitingChatFixture(
           source: null,
         });
       case "recruiting/listResearch":
-        return reply({ tasks: [], actions: [], observations: [] });
+        return reply({ observations: [] });
       case "recruiting/crmData":
         return reply({ operation: "memberships", sources: [] });
       case "voice/status":
-        return reply(null);
-      case "memory/providerConfig":
         return reply(null);
       case "messaging/status":
         return reply({ enabled: false, providers: [] });
@@ -412,10 +416,14 @@ export async function recruitingChatFixture(
       releaseFeedback?.();
     },
     appendReply: () => {
-      thread.messages.push(
-        message("new-reply", "bot", "The saved criteria are ready for your review."),
-      );
-      thread.cursor += 1;
+      const next = message("new-reply", "bot", "The saved criteria are ready for your review.");
+      next.seq = ++thread.cursor;
+      thread.messages.push(next);
+      events.push({
+        id: "event-new-reply", spaceId: bot.spaceId, threadId: thread.threadId,
+        botId: bot.id, seq: next.seq, createdAt, type: "thread.message.created",
+        payload: { messageId: next.id, role: next.role, blocks: next.blocks },
+      });
     },
   };
 }

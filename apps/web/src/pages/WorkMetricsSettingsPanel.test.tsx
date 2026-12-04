@@ -47,7 +47,6 @@ const data: WorkMetrics = {
   },
   experience: {
     firstReply: { count: 5, p50Ms: 900, p95Ms: 4_000 },
-    interject: { count: 2, p50Ms: 1_500, p95Ms: 2_000 },
     unansweredInputs: 1,
     inputs: 6,
   },

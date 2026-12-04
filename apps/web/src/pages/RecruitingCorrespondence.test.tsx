@@ -85,6 +85,7 @@ async function mount(props: Partial<ComponentProps<typeof RecruitingCorresponden
   document.body.append(container);
   const root = createRoot(container);
   const conversation = vi.fn();
+  const checkService = vi.fn().mockResolvedValue(true);
   const connections = vi.fn();
   let currentProps = props;
   async function render(next: typeof props = {}) {
@@ -96,6 +97,7 @@ async function mount(props: Partial<ComponentProps<typeof RecruitingCorresponden
           messages={[]}
           artifactTarget={{ groupId: "role-group" }}
           onConversation={conversation}
+          onCheckService={checkService}
           onOpenConnections={connections}
           {...currentProps}
         />,
@@ -114,8 +116,17 @@ async function mount(props: Partial<ComponentProps<typeof RecruitingCorresponden
     expect(button).toBeDefined();
     await act(async () => button!.click());
   }
-  return { container, click, conversation, connections, render };
+  return { container, click, conversation, checkService, connections, render };
 }
+
+it("shows outbound work before the first sent email appears", async () => {
+  readCorrespondence.mockResolvedValue({roleId:"role-1",status:"empty",checkedAt:null,connections:[],emails:[],events:[],partial:false,
+    outboundWork:[{id:"1",recipient:"a@example.test",subject:"Intro",state:"approval",at:"2026-12-02T12:00:00Z"}]});
+  const view=await mount({view:"inbox",threadId:"role-thread"});
+  const list=view.container.querySelector('[aria-label="Outgoing emails"]');
+  expect(list?.textContent).toContain("a@example.test");
+  expect(list?.textContent).toContain("Awaiting your approval");
+});
 
 it("shows saved Outreach files by actual owner, deduplicates native attachments and preserves artifact scope", async () => {
   const draft = file("real-saved-draft", "Candidate correspondence.md");
@@ -160,12 +171,13 @@ it.each(["inbox", "interview"] as const)(
     expect(readCorrespondence).toHaveBeenCalledExactlyOnceWith({
       groupId: "role-group",
       view: kind,
-    });
+    }, { signal: expect.any(AbortSignal) });
     expect(view.container.textContent).toContain("Not checked yet");
     expect(view.container.textContent).not.toContain("Sent and interview scheduled");
     expect(view.container.querySelector("textarea,input,select")).toBeNull();
     await view.click(kind === "inbox" ? "Check inbox" : "Check availability");
-    expect(view.conversation).toHaveBeenCalledExactlyOnceWith(
+    expect(view.conversation).not.toHaveBeenCalled();
+    expect(view.checkService).toHaveBeenCalledExactlyOnceWith(
       expect.stringContaining("Don't send"),
     );
     await view.click("Manage connections");
@@ -371,7 +383,8 @@ it.each([
     );
     expect(view.container.textContent).not.toMatch(/No saved results|Connect account/);
     await view.click(kind === "inbox" ? "Check inbox" : "Check availability");
-    expect(view.conversation).toHaveBeenCalledExactlyOnceWith(
+    expect(view.conversation).not.toHaveBeenCalled();
+    expect(view.checkService).toHaveBeenCalledExactlyOnceWith(
       expect.stringContaining("Don't send"),
     );
   },
@@ -481,6 +494,27 @@ it.each(["empty", "failed", "unsupported"])(
     expect(view.conversation).not.toHaveBeenCalled();
   },
 );
+
+it("refreshes a preloaded role inbox and confirms only the completed read", async () => {
+  const saved = {
+    roleId: "role-a", status: "empty" as const, checkedAt: null, connectionChanged: false,
+    contacts: [], connections: [], emails: [], events: [], partial: false, nextCursor: null,
+  };
+  const view = await mount({ view: "inbox", page: { roleId: "role-a", correspondence: saved } });
+  expect(readCorrespondence).not.toHaveBeenCalled();
+  let finish!: (value: Omit<typeof saved, "checkedAt"> & { checkedAt: string | null }) => void;
+  readCorrespondence.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+  await view.click("Refresh saved results");
+  expect(readCorrespondence).toHaveBeenCalledOnce();
+  expect(view.container.textContent).toContain("Refreshing…");
+  expect(view.container.textContent).not.toContain("Updated");
+  await act(async () => finish({ ...saved, checkedAt: "2026-12-03T12:00:00Z" }));
+  expect(view.container.querySelector("time")?.dateTime).toBe("2026-12-03T12:00:00Z");
+  expect(view.container.querySelector('[role="status"]')?.textContent).toBe("Updated");
+  await view.render({ artifactTarget: { groupId: "other-group" }, page: { roleId: "role-b", correspondence: { ...saved, roleId: "role-b" } } });
+  expect(view.container.textContent).not.toContain("Updated");
+  expect(readCorrespondence).toHaveBeenCalledOnce();
+});
 
 it("discards late mail from the previous role and refreshes after native completion, not streamed messages", async () => {
   const selection = vi.fn();
@@ -749,6 +783,73 @@ it("shows adjacent half-hour slots as one range per day with the time zone once"
   expect(view.container.querySelectorAll("article")).toHaveLength(0);
 });
 
+it("opens both sent originals in a campaign-free conversation without including another mailbox", async () => {
+  const sender = "recruiter@example.test",
+    person = "candidate@example.test";
+  const emails = ["received", "sent", "received", "sent", "sent"].map((direction, index) => ({
+    id: `message-${index}`,
+    providerMessageId: `provider-${index}`,
+    sourceId: "work-mail",
+    sourceName: "Email",
+    providerThreadId: "thread",
+    eaccount: index === 4 ? "other@example.test" : sender,
+    direction,
+    sender: direction === "sent" ? sender : person,
+    recipients: [direction === "sent" ? person : sender],
+    subject: index === 3 ? "The opening" : "Re: The opening",
+    body: `Exact original body ${index}`,
+    ...(index === 3
+      ? {
+          attachments: [
+            { id: "approved-v1", name: "Role.pdf", mimeType: "application/pdf", size: 794 },
+          ],
+        }
+      : {}),
+    savedRead: null,
+    snippet: false,
+    date: null,
+    url: null,
+  }));
+  readCorrespondence.mockResolvedValue({
+    roleId: "role-1",
+    status: "ready",
+    checkedAt: null,
+    connections: [],
+    emails,
+    events: [],
+    partial: false,
+  });
+  const view = await mount({ view: "inbox", threadId: "role-thread" });
+  expect(
+    view.container.querySelectorAll('section[aria-label="Candidate conversations"] button'),
+  ).toHaveLength(2);
+  const thread = view.container.querySelector('[data-testid="email-conversation"]')!;
+  const selected = () => thread.querySelector("article")!;
+  expect(selected().textContent).toContain(emails[0]!.body);
+  for (const i of [1, 3]) {
+    const history = [...thread.querySelectorAll("details")].find((element) =>
+      element.textContent?.includes(emails[i]!.body),
+    )!;
+    await act(async () => {
+      history.open = true;
+      history.dispatchEvent(new Event("toggle"));
+    });
+    expect(selected().textContent).toContain(emails[i]!.body);
+    const original = selected().querySelector("a[href*=mailMessage]") as HTMLAnchorElement;
+    expect(new URL(original.href).searchParams.get("mailMessage")).toBe(emails[i]!.providerMessageId);
+    expect(new URL(original.href).searchParams.get("role")).toBe("role-1");
+    expect(selected().textContent).toContain(sender);
+    expect(selected().textContent).toContain(person);
+    expect(selected().querySelector('[data-artifact-id="approved-v1"]')?.textContent ?? null).toBe(
+      i === 3 ? "Role.pdf" : null,
+    );
+  }
+  expect(preview).toHaveBeenCalledWith(
+    expect.objectContaining({ artifactId: "approved-v1", target: { groupId: "role-group" } }),
+  );
+  expect(thread.textContent).not.toContain(emails[4]!.body);
+});
+
 it("keeps canonical mailbox, campaign and recorded thread selections exact in the shared conversation", async () => {
   const selection = vi.fn();
   const crm = {
@@ -946,7 +1047,7 @@ it.each(["source", "revision", "organization", "role"])(
     ).toBe(false);
     // The row names the address the mail came from, never a guessed person.
     expect(
-      view.container.querySelector('[aria-label="Do not infer <person@example.test>"]'),
+      [...view.container.querySelectorAll("button")].find((button) => button.textContent?.includes("Do not infer <person@example.test>")) ?? null,
     ).not.toBeNull();
     expect(openDetail).not.toHaveBeenCalled();
   },

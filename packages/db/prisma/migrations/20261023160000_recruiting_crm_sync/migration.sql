@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 -- CreateTable
 CREATE TABLE "recruiting_crm_roles" (
     "id" TEXT NOT NULL,

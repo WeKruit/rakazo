@@ -1,4 +1,5 @@
-// Compare the same synthetic artifact RPC with the first-batch actor database off/on.
+// Compare the same synthetic RPCs (files, role drawer, role candidates) with the actor database
+// off/on.
 // Requires the local account-isolation fixture and the explicit RLS policy/role setup.
 import { mkdtemp, rm } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
@@ -48,7 +49,7 @@ const [{ createApp }, { ComposioEmulator, EmailEmulator }, { serve }] = await Pr
   import("@hono/node-server"),
 ]);
 const results = [];
-const traces: Array<{ sample: number; mode: string; durationsMs: number[] }> = [];
+const traces: Array<{ sample: number; mode: string; rpc: string; durationsMs: number[] }> = [];
 try {
   for (const [sample, mode] of (
     ["baseline", "rls", "rls", "baseline", "baseline", "rls"] as const
@@ -88,48 +89,64 @@ try {
         .getSetCookie()
         .map((entry) => entry.split(";")[0])
         .join("; ");
-      const read = async () => {
-        const start = performance.now();
-        const response = await fetch(`${origin}/rpc/artifacts/listSpace`, {
-          method: "POST",
-          headers: { origin, cookie, "content-type": "application/json" },
-          body: JSON.stringify({ json: { limit: 60 } }),
-        });
-        await response.arrayBuffer();
-        if (!response.ok) throw new Error(`Synthetic RPC failed: ${response.status}`);
-        return performance.now() - start;
-      };
-      for (let index = 0; index < 20; index += warmupConcurrency)
-        await Promise.all(Array.from({ length: warmupConcurrency }, read));
-      const warmedSessions = await handles.prisma.$queryRaw<
-        Array<{ application: string; sessions: number }>
-      >`
-        SELECT application_name AS application, count(*)::int AS sessions
-        FROM pg_stat_activity WHERE datname=current_database()
-          AND application_name IN ('rakazo-api', 'rakazo-api-actor')
-        GROUP BY application_name ORDER BY application_name
-      `;
-      const timings: number[] = [];
-      for (let index = 0; index < 200; index += 5)
-        timings.push(...(await Promise.all(Array.from({ length: 5 }, read))));
-      // Preserve acquisition order for tail diagnosis; sorting only the summary
-      // must not discard the raw samples or permit selecting a favorable subset.
-      traces.push({ sample: sample + 1, mode, durationsMs: [...timings] });
-      timings.sort((a, b) => a - b);
-      results.push({
-        sample: sample + 1,
-        mode,
-        warmup: 20,
-        warmupConcurrency,
-        queryPoolMax: 4,
-        warmedSessions,
-        requests: 200,
-        concurrency: 5,
-        p50Ms: +timings[99]!.toFixed(2),
-        p95Ms: +timings[189]!.toFixed(2),
-        maxMs: +timings[199]!.toFixed(2),
-        errors: 0,
+      const role = await handles.prisma.recruitingRole.findFirstOrThrow({
+        where: {
+          userId: (
+            await handles.prisma.user.findFirstOrThrow({ where: { email: "a@isolation.test" } })
+          ).id,
+        },
+        select: { id: true, sourceThreadId: true },
       });
+      const reads = [
+        ["artifacts/listSpace", { limit: 60 }],
+        ["recruiting/getWorkspace", { threadId: role.sourceThreadId }],
+        ["recruiting/listCandidates", { roleId: role.id, limit: 50 }],
+      ] as const;
+      for (const [rpc, input] of reads) {
+        const read = async () => {
+          const start = performance.now();
+          const response = await fetch(`${origin}/rpc/${rpc}`, {
+            method: "POST",
+            headers: { origin, cookie, "content-type": "application/json" },
+            body: JSON.stringify({ json: input }),
+          });
+          await response.arrayBuffer();
+          if (!response.ok) throw new Error(`Synthetic RPC ${rpc} failed: ${response.status}`);
+          return performance.now() - start;
+        };
+        for (let index = 0; index < 20; index += warmupConcurrency)
+          await Promise.all(Array.from({ length: warmupConcurrency }, read));
+        const warmedSessions = await handles.prisma.$queryRaw<
+          Array<{ application: string; sessions: number }>
+        >`
+          SELECT application_name AS application, count(*)::int AS sessions
+          FROM pg_stat_activity WHERE datname=current_database()
+            AND application_name IN ('rakazo-api', 'rakazo-api-actor')
+          GROUP BY application_name ORDER BY application_name
+        `;
+        const timings: number[] = [];
+        for (let index = 0; index < 200; index += 5)
+          timings.push(...(await Promise.all(Array.from({ length: 5 }, read))));
+        // Preserve acquisition order for tail diagnosis; sorting only the summary
+        // must not discard the raw samples or permit selecting a favorable subset.
+        traces.push({ sample: sample + 1, mode, rpc, durationsMs: [...timings] });
+        timings.sort((a, b) => a - b);
+        results.push({
+          sample: sample + 1,
+          mode,
+          rpc,
+          warmup: 20,
+          warmupConcurrency,
+          queryPoolMax: 4,
+          warmedSessions,
+          requests: 200,
+          concurrency: 5,
+          p50Ms: +timings[99]!.toFixed(2),
+          p95Ms: +timings[189]!.toFixed(2),
+          maxMs: +timings[199]!.toFixed(2),
+          errors: 0,
+        });
+      }
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
       await handles.stop();

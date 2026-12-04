@@ -1,11 +1,11 @@
 import type { ProductEvent } from "@rakazo/contracts";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import {
+  applyAccountFrame,
   applyBotStatus,
   applyGroupRunStatus,
   botStatusFromRunEvent,
   groupIsWorking,
-  openBotStatusChannel,
 } from "./bot-run-status";
 
 const event = (type: string, payload: Record<string, unknown> = {}) =>
@@ -48,19 +48,62 @@ describe("role status", () => {
   });
 });
 
-describe("bot status across tabs", () => {
-  it("reaches another tab of the same user and space, and no one else", async () => {
-    const scope = { userId: "user", spaceId: "space" };
-    const sameUser = vi.fn();
-    const otherUser = vi.fn();
-    const sender = openBotStatusChannel(scope, () => {});
-    const receiver = openBotStatusChannel(scope, sameUser);
-    const stranger = openBotStatusChannel({ userId: "other", spaceId: "space" }, otherUser);
-    sender.post({ botId: "bot", status: "running" });
-    await vi.waitFor(() =>
-      expect(sameUser).toHaveBeenCalledWith({ botId: "bot", status: "running" }),
-    );
-    expect(otherUser).not.toHaveBeenCalled();
-    for (const channel of [sender, receiver, stranger]) channel.close();
+describe("account stream frames", () => {
+  const at = "2026-11-30T00:00:00.000Z";
+  const bot = {
+    id: "b",
+    status: "idle",
+    name: "Kruit",
+    unread: false,
+    preview: "",
+    runErrorId: null,
+  };
+  const group = { id: "g", name: "New role", unread: false, preview: "", working: false };
+  const lists = { bots: [bot], groups: [group] };
+
+  it("applies a bot's and a role's state, and keeps the lists when nothing changed", () => {
+    const running = applyAccountFrame(lists, { botId: "b", status: "waiting", updatedAt: at });
+    expect(running).toMatchObject({ known: true, bots: [{ status: "waiting_input" }] });
+    expect(running.groups).toBe(lists.groups);
+    const renamed = applyAccountFrame(lists, {
+      groupId: "g",
+      name: "Robotics lead",
+      working: true,
+      needsInput: false,
+      updatedAt: at,
+    });
+    expect(renamed.groups).toEqual([
+      { ...group, name: "Robotics lead", working: true, needsInput: false },
+    ]);
+    const same = applyAccountFrame(lists, {
+      botId: "b",
+      status: "idle",
+      unread: false,
+      updatedAt: at,
+    });
+    expect(same.bots).toBe(lists.bots);
+  });
+
+  it("carries a role's verified progress and running search to its sidebar line", () => {
+    const progress = { requestId: "r", target: 10, remaining: 6, counted: 4, stopped: false };
+    const next = applyAccountFrame(lists, {
+      groupId: "g",
+      progress,
+      searching: true,
+      updatedAt: at,
+    });
+    expect(next.groups).toEqual([{ ...group, progress, searching: true }]);
+  });
+
+  it("adds and removes a role binding on the same chat across live roster frames", () => {
+    const bound = applyAccountFrame(lists, { groupId: group.id, roleId: "role", updatedAt: at });
+    expect(bound.groups[0]).toMatchObject({ id: group.id, roleId: "role" });
+    const unbound = applyAccountFrame(bound, { groupId: group.id, roleId: null, updatedAt: at });
+    expect(unbound.groups[0]).toEqual(group);
+  });
+
+  it("says when a frame names a bot or role the lists do not have", () => {
+    expect(applyAccountFrame(lists, { groupId: "new", updatedAt: at }).known).toBe(false);
+    expect(applyAccountFrame(lists, { botId: "new", updatedAt: at }).known).toBe(false);
   });
 });

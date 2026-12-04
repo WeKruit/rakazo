@@ -4,8 +4,10 @@ import path from "node:path";
 import { SCRIPTED_MPEG, SCRIPTED_TRANSCRIPT, SCRIPTED_VOICE_ID } from "@rakazo/adapters";
 import type { PrismaClient } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { BotIntroHarness } from "./discard-bot-intro.js";
-import { discardBotIntroFromCreate } from "./discard-bot-intro.js";
+import type { BotIntroHarness } from "./bot-intro.js";
+import { waitForBotIntroFromCreate } from "./bot-intro.js";
+import type { DeploymentOwnerHarness } from "./deployment-owner.js";
+import { makeDeploymentOwner } from "./deployment-owner.js";
 import { sessionCookieHeader } from "./index.js";
 
 type App = { request: (input: string, init?: RequestInit) => Promise<Response> };
@@ -16,7 +18,7 @@ process.env.AGENT_RUNTIME = "scripted";
 
 const hasDb = process.env.VERIFY_DATABASE === "1" && Boolean(process.env.DATABASE_URL);
 const describeVoice = hasDb ? describe : describe.skip;
-let botIntroHarness: BotIntroHarness | undefined;
+let botIntroHarness: (BotIntroHarness & DeploymentOwnerHarness) | undefined;
 
 describeVoice("voice credentials and speech HTTP", () => {
   let app: App;
@@ -44,8 +46,11 @@ describeVoice("voice credentials and speech HTTP", () => {
   });
 
   it("connects a scripted key, speaks, and transcribes without leaking the secret", async () => {
-    const cookie = await signup(app, `voice-${stamp}@rakazo.test`, "Voice User");
+    const email = `voice-${stamp}@rakazo.test`;
+    const cookie = await signup(app, email, "Voice User");
     const other = await signup(app, `voice-other-${stamp}@rakazo.test`, "Other Voice");
+    // The scenario builds with the first account.
+    await makeDeploymentOwner(botIntroHarness!, email);
 
     const before = await rpc<{ ready: boolean; utterances: string[] }>(
       app,
@@ -137,13 +142,16 @@ describeVoice("voice credentials and speech HTTP", () => {
     expect(unauth.status).toBe(401);
   });
 
-  it("disconnects the actor credential and leaves another user's key in place", async () => {
-    const cookie = await signup(app, `voice-disconnect-${stamp}@rakazo.test`, "Voice Disconnect");
+  it("disconnects the owner's credential; another account cannot touch it", async () => {
+    const email = `voice-disconnect-${stamp}@rakazo.test`;
+    const cookie = await signup(app, email, "Voice Disconnect");
     const other = await signup(
       app,
       `voice-disconnect-other-${stamp}@rakazo.test`,
       "Other Voice Disconnect",
     );
+    // Voice keys are the deployment owner's (recruiters bring no voice).
+    await makeDeploymentOwner(botIntroHarness!, email);
     const me = await rpc<{ userId: string }>(app, cookie, "me");
 
     await rpc(app, cookie, "voice/connect", {
@@ -154,9 +162,7 @@ describeVoice("voice credentials and speech HTTP", () => {
       where: { userId: me.userId, provider: "scripted" },
     });
 
-    await expect(rpc(app, other, "voice/disconnect", { provider: "scripted" })).resolves.toEqual({
-      ok: true,
-    });
+    expect((await raw(app, other, "voice/disconnect", { provider: "scripted" })).status).toBe(403);
     await expect(
       prisma.userVoiceCredential.findUnique({ where: { id: stored.id } }),
     ).resolves.toMatchObject({ id: stored.id });
@@ -196,6 +202,8 @@ async function signup(app: App, email: string, name: string) {
     body: JSON.stringify({ email, password: "test-password-123", name }),
   });
   expect(response.status).toBeLessThan(400);
+  // The new account is the one the scenario builds bots and spaces with.
+  if (botIntroHarness) await makeDeploymentOwner(botIntroHarness, email);
   return sessionCookieHeader(response);
 }
 
@@ -206,7 +214,7 @@ async function rpc<T>(app: App, cookie: string, proc: string, body: unknown = {}
   if (res.status >= 400 || parsed.error) {
     throw new Error(`${proc} ${res.status}: ${parsed.error?.message ?? text}`);
   }
-  return discardBotIntroFromCreate(botIntroHarness, cookie, proc, parsed.json as T);
+  return waitForBotIntroFromCreate(botIntroHarness, proc, parsed.json as T);
 }
 
 async function raw(app: App, cookie: string, proc: string, body: unknown) {

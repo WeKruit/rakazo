@@ -4,7 +4,9 @@
 //
 //   ids        Home and Contacts show no raw internal IDs ("YaUqUV" chips), supplier names or
 //              internal tool names.
-//   multi      A multi-select question card from Kruit takes several picks before it is sent.
+//   multi      A multi-select question card from Kruit takes several picks before it is sent. It
+//              runs on a new account each time, so no card an earlier check left open in the shared
+//              Kruit chat takes its request (gate 5e7c736 answered a waiting team-name card).
 //   people     Kruit lists people in the LinkedIn format the role teams use, itself rather than
 //              through the role team.
 //   aftercard  A request typed right after answering a card is answered too, not skipped or
@@ -65,26 +67,29 @@ async function check(name, body) {
   const failures = [];
   const started = Date.now();
   const page = await context.newPage();
+  let notRun;
   try {
-    await body(page, failures);
+    const outcome = await body(page, failures);
+    if (typeof outcome === "string") notRun = outcome;
   } catch (error) {
     failures.push(`error: ${error.message.split("\n")[0]}`);
   }
-  if (failures.length)
+  if (failures.length || notRun)
     await page.screenshot({ path: path.join(OUT, `${name}.png`), fullPage: false }).catch(() => {});
   await page.close();
   const seconds = Math.round((Date.now() - started) / 1000);
-  results.push({ name, pass: !failures.length, seconds, failures });
+  const pass = !failures.length && !notRun;
+  results.push({ name, pass, seconds, failures, ...(notRun && { notRun }) });
   console.log(
-    `${failures.length ? "FAIL" : "PASS"} ${name} (${seconds} s)${failures.map((f) => `\n  - ${f}`).join("")}`,
+    `${failures.length ? "FAIL" : notRun ? "NOT RUN" : "PASS"} ${name} (${seconds} s)${notRun ? `\n  - ${notRun}` : ""}${failures.map((f) => `\n  - ${f}`).join("")}`,
   );
 }
 
-async function rpc(route, json) {
+async function rpc(route, json, signedIn = context) {
   // A read that failed on the server side is safe to ask again; a write is not.
   const read = /\/(get|messages|page|list)$/.test(route);
   for (let attempt = 0; ; attempt += 1) {
-    const response = await context.request.post(`${ORIGIN}/rpc/${route}`, {
+    const response = await signedIn.request.post(`${ORIGIN}/rpc/${route}`, {
       headers: { "content-type": "application/json", origin: ORIGIN },
       data: { json },
       failOnStatusCode: false,
@@ -106,18 +111,20 @@ async function groups() {
 }
 const textOf = (message) =>
   (message.blocks ?? []).map((block) => block.text ?? block.question ?? "").join("\n");
-async function messages(groupId) {
-  return (await rpc("threads/messages", { groupId, includePeerRuns: true })).messages ?? [];
+async function messages(groupId, signedIn = context) {
+  return (
+    (await rpc("threads/messages", { groupId, includePeerRuns: true }, signedIn)).messages ?? []
+  );
 }
 /** Sends to a chat and waits until `until(newBotMessages)` holds; returns those messages. */
-async function ask(groupId, text, until, limitMs = 3 * 60_000) {
-  const before = new Set((await messages(groupId)).map((message) => message.id));
-  await rpc("threads/send", { groupId, addressing: "coordinator", text });
+async function ask(groupId, text, until, limitMs = 3 * 60_000, signedIn = context) {
+  const before = new Set((await messages(groupId, signedIn)).map((message) => message.id));
+  await rpc("threads/send", { groupId, addressing: "coordinator", text }, signedIn);
   const end = Date.now() + limitMs;
   let replies = [];
   while (Date.now() < end) {
     await sleep(3_000);
-    replies = (await messages(groupId).catch(() => [])).filter(
+    replies = (await messages(groupId, signedIn).catch(() => [])).filter(
       (message) => !before.has(message.id) && message.role !== "user",
     );
     if (until(replies)) break;
@@ -160,9 +167,11 @@ async function savedPeople(group) {
   const threadId = (await rpc("groups/get", { groupId: group.id }).catch(() => null))?.threadId;
   if (!threadId) return 0;
   return (
-    (await rpc("recruiting/roleCandidates", { groupId: group.id, threadId, limit: 1 }).catch(
-      () => null,
-    ))?.total ?? 0
+    (
+      await rpc("recruiting/roleCandidates", { groupId: group.id, threadId, limit: 1 }).catch(
+        () => null,
+      )
+    )?.total ?? 0
   );
 }
 // The checks ask for saved people, so the fixture is the test role with the most of them, never one
@@ -174,6 +183,30 @@ if (!fixtureRole) {
     const people = await savedPeople(group);
     if (people > most) [most, fixtureRole] = [people, group];
   }
+}
+
+/**
+ * A new account signed in in its own browser context, with its Kruit chat: the way the memory
+ * check starts (#2047), so nothing an earlier check or run left in a shared chat answers for it.
+ */
+async function freshAccount() {
+  const email = `kruit-sim-ui-${Date.now()}-${Math.random().toString(36).slice(2, 6)}@example.com`;
+  const password = `Sim-${crypto.randomUUID()}`;
+  await rpc("deployment/createAccount", { email, name: "Alex Morgan", password });
+  const own = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const response = await own.request.post(`${ORIGIN}/api/auth/sign-in/email`, {
+    headers: { origin: ORIGIN },
+    data: { email, password },
+    failOnStatusCode: false,
+  });
+  if (response.status() !== 200) throw new Error(`the new account's sign-in ${response.status()}`);
+  for (const end = Date.now() + 60_000; Date.now() < end; await sleep(3_000)) {
+    const page = await rpc("groups/page", { offset: 0, archived: false }, own);
+    const chat = page.items.find((group) => group.id.startsWith("recruiting-global-"));
+    if (chat) return { context: own, kruit: chat };
+  }
+  await own.close();
+  throw new Error("the new account has no Kruit chat within 60 s");
 }
 
 try {
@@ -198,13 +231,22 @@ try {
     }
   });
 
-  await check("multi", async (page, failures) => {
-    if (!kruit) return failures.push("no Kruit chat on this account");
+  await check("multi", async (_shared, failures) => {
+    const own = await freshAccount();
+    try {
+      await multiCase(own, failures);
+    } finally {
+      await own.context.close();
+    }
+  });
+  async function multiCase({ context: signedIn, kruit }, failures) {
+    const page = await signedIn.newPage();
     const replies = await ask(
       kruit.id,
       `测试 ${tag}：请只发一张可以多选的问题卡片问我测试岗位 ${tag} 接受哪些城市，问题里写上 ${tag}，选项 Atlanta、Dallas、Houston、Chicago。不要做别的事。`,
       (items) => items.some((message) => message.blocks?.some((block) => block.kind === "ask")),
       2 * 60_000,
+      signedIn,
     );
     const card = replies
       .flatMap((message) => message.blocks ?? [])
@@ -234,11 +276,16 @@ try {
     await boxes.nth(1).click();
     await cardBox.getByRole("button", { name: /^(Send answer|Submit|Send|提交|发送)$/ }).click();
     await sleep(3_000);
-    const answer = (await messages(kruit.id)).filter((message) => message.role === "user").at(-1);
+    const answer = (await messages(kruit.id, signedIn))
+      .filter((message) => message.role === "user")
+      .at(-1);
     const picked = textOf(answer ?? {});
     if (!(/Atlanta|Dallas|Houston|Chicago/.test(picked) && /[,，、;；]|\band\b/.test(picked)))
       failures.push(`the sent answer does not hold two picks: "${picked.slice(0, 80)}"`);
-  });
+    // A failed check's screenshot is of the shared page; this one shows the new account's.
+    if (failures.length)
+      await page.screenshot({ path: path.join(OUT, "multi-own.png") }).catch(() => {});
+  }
 
   await check("people", async (_page, failures) => {
     if (!kruit) return failures.push("no Kruit chat on this account");
@@ -435,42 +482,42 @@ try {
       await discard(new RegExp(`Regression check ${mailTag}\\.`));
     }
     async function sendAndCount() {
-    await rpc("threads/send", {
-      groupId: kruit.id,
-      addressing: "coordinator",
-      text: `在「${roleName}」里，回复 ${to} 那封邮件（同一个线程），正文只写：\nRegression check ${mailTag}. Test note, no action needed.\n只发给这个测试邮箱。`,
-    });
-    let found = [];
-    for (let end = Date.now() + 5 * 60_000; Date.now() < end && !found.length; await sleep(5_000))
-      found = await cards();
-    if (!found.length) return failures.push("no Send card for the reply within 5 min");
-    // The duplicate came from a second run about 1.5 min after the first card.
-    await sleep(150_000);
-    found = await recount();
-    if (found.length !== 1) failures.push(`${found.length} Send cards for one email, not 1`);
-    for (let attempt = 0; attempt < 12; attempt += 1, await sleep(10_000)) {
-      await page.goto(`${ORIGIN}/app/g/${role.id}`).catch(() => {});
-      if (
-        !/no upstreams available/.test(
-          await page
-            .locator("body")
-            .innerText()
-            .catch(() => ""),
+      await rpc("threads/send", {
+        groupId: kruit.id,
+        addressing: "coordinator",
+        text: `在「${roleName}」里，回复 ${to} 那封邮件（同一个线程），正文只写：\nRegression check ${mailTag}. Test note, no action needed.\n只发给这个测试邮箱。`,
+      });
+      let found = [];
+      for (let end = Date.now() + 5 * 60_000; Date.now() < end && !found.length; await sleep(5_000))
+        found = await cards();
+      if (!found.length) return failures.push("no Send card for the reply within 5 min");
+      // The duplicate came from a second run about 1.5 min after the first card.
+      await sleep(150_000);
+      found = await recount();
+      if (found.length !== 1) failures.push(`${found.length} Send cards for one email, not 1`);
+      for (let attempt = 0; attempt < 12; attempt += 1, await sleep(10_000)) {
+        await page.goto(`${ORIGIN}/app/g/${role.id}`).catch(() => {});
+        if (
+          !/no upstreams available/.test(
+            await page
+              .locator("body")
+              .innerText()
+              .catch(() => ""),
+          )
         )
-      )
-        break;
-    }
-    await page.waitForLoadState("networkidle", { timeout: 15_000 }).catch(() => {});
-    await sleep(3_000);
-    // The screenshot shows this run's card, not older ones above it.
-    await page.evaluate((mark) => {
-      const area = [...document.querySelectorAll("textarea")].find((item) =>
-        item.value.includes(mark),
-      );
-      area?.scrollIntoView({ block: "center" });
-    }, mailTag);
-    await sleep(1_000);
-    await page.screenshot({ path: path.join(OUT, "onemail.png") }).catch(() => {});
+          break;
+      }
+      await page.waitForLoadState("networkidle", { timeout: 15_000 }).catch(() => {});
+      await sleep(3_000);
+      // The screenshot shows this run's card, not older ones above it.
+      await page.evaluate((mark) => {
+        const area = [...document.querySelectorAll("textarea")].find((item) =>
+          item.value.includes(mark),
+        );
+        area?.scrollIntoView({ block: "center" });
+      }, mailTag);
+      await sleep(1_000);
+      await page.screenshot({ path: path.join(OUT, "onemail.png") }).catch(() => {});
     }
   });
 
@@ -517,22 +564,17 @@ try {
     await box.waitFor({ timeout: 20_000 });
     await box.fill(jd);
     await page.getByRole("button", { name: "Continue", exact: true }).click();
-    // The page moves to the new role's chat; its id names the role this check made.
-    await page
-      .waitForURL(/\/app\/g\/(?!recruiting-global)[^/?]+/, { timeout: 30_000 })
-      .catch(() => {});
-    const id = page.url().match(/\/app\/g\/((?!recruiting-global)[^/?]+)/)?.[1];
+    // The form posts the JD to the main chat as the recruiter's message; Kruit opens the role
+    // from it (new_role), so the role this check made is the one new conversation.
     let created;
-    for (let end = Date.now() + 90_000; Date.now() < end; await sleep(3_000)) {
+    for (let end = Date.now() + 150_000; Date.now() < end; await sleep(3_000)) {
       const now = await groups().catch(() => []);
-      created = id
-        ? now.find((group) => group.id === id)
-        : now.find((group) => !before.has(group.id));
+      created = now.find((group) => !before.has(group.id));
       if (created && !/^new role$/i.test(created.name.trim())) break;
     }
-    if (!created) return failures.push("no new role chat appeared within 90 s");
+    if (!created) return failures.push("no new role chat appeared within 150 s");
     if (/^new role$/i.test(created.name.trim()))
-      failures.push('the new role is still called "New role" after 90 s');
+      failures.push('the new role is still called "New role" after 150 s');
     // Older untitled roles can still be listed, so look for this role's own name. Kruit names the
     // role from the JD itself (gate 76f64c91 saved "仓库主管" for the pasted first line), so the
     // sidebar is checked for the name the role was saved with, not the pasted line.
@@ -603,6 +645,7 @@ try {
 
   await check("reminder", async (page, failures) => {
     if (!fixtureRole) return failures.push(`no ${FIXTURE_MARK}role on this account`);
+    const missing = [];
     // Desktop and phone: the composer reaches the right edge on a phone, where the dock is most
     // likely to land on it.
     for (const [label, viewport] of [
@@ -618,9 +661,11 @@ try {
       const dock = page
         .locator('[role="status"]', { hasText: /need(s)? your attention/i })
         .or(page.getByRole("button", { name: /^Kruit/ }));
+      let measured = false;
       for (const item of await dock.all()) {
         const corner = await item.boundingBox();
         if (!box || !corner) continue;
+        measured = true;
         const overlap =
           corner.x < box.x + box.width &&
           corner.x + corner.width > box.x &&
@@ -628,17 +673,16 @@ try {
           corner.y + corner.height > box.y;
         if (overlap) failures.push(`the corner reminder covers the composer (${label})`);
       }
+      if (!measured) missing.push(label);
     }
+    if (missing.length) return `No visible reminder or dock beside the composer on ${missing.join(", ")}.`;
   });
 
   await check("dock", async (page, failures) => {
-    if (!fixtureRole) return failures.push(`no ${FIXTURE_MARK}role on this account`);
-    await page.goto(`${ORIGIN}/app/g/${fixtureRole.id}`);
-    await openComposer(page);
-    await sleep(3_000);
+    // The account-wide Contacts view exposes the dock even when no other role is waiting.
+    await page.goto(`${ORIGIN}/app?view=contacts&role=all`);
+    await page.getByRole("heading", { name: /Candidates|Contacts/i }).first().waitFor();
     const logo = page.getByRole("button", { name: /^Kruit/ });
-    // Without anything waiting there is no corner entry in a chat; nothing to drag.
-    if (!(await logo.count())) return;
     await page.evaluate(() => localStorage.removeItem("kruit-dock-position"));
     // While another chat waits on the recruiter, a reload can open the dock as the reminder pill;
     // its Minimize turns it back into the logo this check drags.
@@ -649,6 +693,9 @@ try {
         await pill.getByRole("button", { name: "Minimize" }).click();
       await logo.first().waitFor({ timeout: 20_000 });
     };
+    const waiting = page.getByRole("status").filter({ hasText: /needs? your attention/ });
+    if (!(await logo.count()) && !(await waiting.count()))
+      return "No pending reminder or visible dock to drag on this account.";
     await page.reload();
     await showLogo();
     const center = async () => {
@@ -684,6 +731,10 @@ try {
     await page.reload();
     await showLogo();
     const remembered = await center();
+    fs.writeFileSync(
+      path.join(OUT, "dock-positions.json"),
+      JSON.stringify({ first, afterFirst, second, afterSecond, remembered }),
+    );
     if (
       afterSecond &&
       remembered &&

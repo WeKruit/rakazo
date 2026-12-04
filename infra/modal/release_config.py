@@ -38,8 +38,8 @@ def public_origin(environ, modal_origin):
     return f"https://{url.hostname}", urlsplit(modal_origin).hostname or ""
 
 
-def staging_environment(environ, origin, revision):
-    """No production credentials, persisted provider configuration or dotenv inheritance."""
+def staging_database_environment(environ):
+    """Only the dedicated staging database, for the release migration step and the runtime."""
     if release_profile(environ) != "staging":
         raise ValueError("Staging profile required")
     for key in ("DATABASE_URL", "REALTIME_DATABASE_URL", "BETTER_AUTH_SECRET", "ENCRYPTION_KEY", "SMTP_URL"):
@@ -53,6 +53,17 @@ def staging_environment(environ, origin, revision):
             or parsed.fragment or query.get("sslmode") not in (["require"], ["verify-full"])
             or set(query) - {"sslmode", "sslrootcert"}):
         raise ValueError("Dedicated rakazo_staging database/role and TLS are required")
+    return {
+        "PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": "/tmp/rakazo-staging-home", "LANG": "C.UTF-8",
+        "NODE_EXTRA_CA_CERTS": "/usr/local/share/ca-certificates/supabase.crt",
+        "NODE_ENV": "production", "RAKAZO_RELEASE_PROFILE": "staging",
+        "DATABASE_URL": database, "REALTIME_DATABASE_URL": database,
+    }
+
+
+def staging_environment(environ, origin, revision):
+    """No production credentials, persisted provider configuration or dotenv inheritance."""
+    base = staging_database_environment(environ)
     auth = environ.get("STAGING_BETTER_AUTH_SECRET", "")
     encryption = environ.get("STAGING_ENCRYPTION_KEY", "")
     if len(auth) < 32 or len(encryption) < 32:
@@ -63,10 +74,7 @@ def staging_environment(environ, origin, revision):
     if url.scheme != "https" or not url.hostname or url.username or url.password or url.path or url.query or url.fragment:
         raise ValueError("Staging requires an HTTPS origin")
     return {
-        "PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": "/tmp/rakazo-staging-home", "LANG": "C.UTF-8",
-        "NODE_EXTRA_CA_CERTS": "/usr/local/share/ca-certificates/supabase.crt",
-        "NODE_ENV": "production", "RAKAZO_RELEASE_PROFILE": "staging", "RAKAZO_GIT_SHA": revision,
-        "DATABASE_URL": database, "REALTIME_DATABASE_URL": database,
+        **base, "RAKAZO_GIT_SHA": revision,
         "BETTER_AUTH_SECRET": auth, "ENCRYPTION_KEY": encryption,
         "DATA_DIR": "/data", "BETTER_AUTH_URL": origin, "WEB_ORIGIN": origin, "API_URL": origin,
         "RAKAZO_HOST": url.hostname, "API_HOST": "127.0.0.1", "API_PORT": "3100", "WEB_PORT": "8000",

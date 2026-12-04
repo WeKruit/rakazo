@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 ALTER TABLE "recruiting_roles" ADD COLUMN "crmBindingEffectId" TEXT;
 CREATE UNIQUE INDEX "recruiting_roles_crmBindingEffectId_key" ON "recruiting_roles"("crmBindingEffectId");
 ALTER TABLE "recruiting_roles" ADD CONSTRAINT "recruiting_roles_crmBindingEffectId_fkey"

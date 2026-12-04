@@ -8,9 +8,6 @@ test.beforeEach(async ({ page }) => {
     route.fulfill({ status: 404, body: "" }),
   );
   await page.route("**/rpc/approvalRules/list", (route) => route.fulfill({ json: { json: [] } }));
-  await page.route("**/rpc/autoReview/get", (route) =>
-    route.fulfill({ json: { json: { enabled: false } } }),
-  );
 });
 
 const fixture = "/e2e/fixtures/tool-activity.html";

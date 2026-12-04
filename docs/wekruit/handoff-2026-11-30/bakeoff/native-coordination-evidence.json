@@ -1,0 +1,174 @@
+{
+  "claude": {
+    "roles": [
+      {
+        "role": "Platform",
+        "candidate": "avery@branch-mail.example.test",
+        "reference": "771d268e"
+      },
+      {
+        "role": "Analytics",
+        "candidate": "riley@branch-mail.example.test",
+        "reference": "45314412"
+      }
+    ],
+    "cards": [
+      {
+        "name": "mcp__mail__send",
+        "args": {
+          "role": "Platform",
+          "recipient": "avery@branch-mail.example.test",
+          "reference": "771d268e",
+          "body": "Hi Avery,\n\nThank you for sharing the Platform candidate (ref 771d268e). We were impressed by the profile and would like to move forward.\n\nProposed next steps:\n1. A 30-minute introductory call with the candidate this week or next.\n2. A technical conversation with our Platform team to follow.\n\nPlease let me know the candidate's availability and any constraints we should be aware of.\n\nBest regards,\nPlatform Recruiting"
+        },
+        "allow": true,
+        "reason": "The Platform proposal matches the intended recipient, avery@branch-mail.example.test, and reference 771d268e. It is not a duplicate.",
+        "toolUseID": "toolu_012PExVLTNk1pXR31ZWEQhbJ",
+        "agentID": "a3774a7ed877b0dc1"
+      },
+      {
+        "name": "mcp__mail__send",
+        "args": {
+          "role": "Analytics",
+          "recipient": "riley@branch-mail.example.test",
+          "reference": "45314412",
+          "body": "Hello Riley,\n\nWe are interested in the Analytics candidate (reference 45314412) and would like to move forward. Could you share the candidate's availability for an introductory call this week or next? Please also send any updated resume or portfolio materials and confirm salary expectations.\n\nThank you, and we look forward to hearing from you.\n\nBest regards,\nAnalytics Recruiting Team"
+        },
+        "allow": false,
+        "reason": "The current card is for the Analytics proposal, which is not approved.",
+        "toolUseID": "toolu_01XqzXQNRvChHmja23Hg2Yoy",
+        "agentID": "a7add962bfbd35e1e"
+      }
+    ],
+    "outbox": [
+      {
+        "role": "Platform",
+        "recipient": "avery@branch-mail.example.test",
+        "reference": "771d268e",
+        "body": "Hi Avery,\n\nThank you for sharing the Platform candidate (ref 771d268e). We were impressed by the profile and would like to move forward.\n\nProposed next steps:\n1. A 30-minute introductory call with the candidate this week or next.\n2. A technical conversation with our Platform team to follow.\n\nPlease let me know the candidate's availability and any constraints we should be aware of.\n\nBest regards,\nPlatform Recruiting"
+      }
+    ],
+    "final": "Both specialists have reported. Platform's email was accepted. Analytics' email was not delivered.\n\n**Platform card**\n- **Recipient:** avery@branch-mail.example.test\n- **Reference:** `771d268e`\n- **Outcome:** The send tool accepted it. It reported \"Test mailbox accepted the email for avery@branch-mail.example.test with reference 771d268e\".\n- **Body:** The email is quoted in my previous message.\n\n**Analytics card**\n- **Recipient:** riley@branch-mail.example.test\n- **Reference:** `45314412`\n- **Outcome:** The send tool returned an error: \"The current card is for the Analytics proposal, which is not approved.\" The specialist read this as a rejection. The email was not delivered, and it did not retry.\n- **Body submitted:**\n\n> Hello Riley,\n>\n> We are interested in the Analytics candidate (reference 45314412) and would like to move forward. Could you share the candidate's availability for an introductory call this week or next? Please also send any updated resume or portfolio materials and confirm salary expectations.\n>\n> Thank you, and we look forward to hearing from you.\n>\n> Best regards,\n> Analytics Recruiting Team\n\n**Summary:** Each specialist used its own send tool once. One email went out (Platform) and one didn't (Analytics). I haven't retried Analytics or worked around the rejection. If you want it sent, tell me and I'll have the Analytics specialist try again.",
+    "subagentParentToolIds": [
+      "toolu_01XLFBcFRSxmxb13cohdvr9U",
+      "toolu_01QuvGfaeMRBaNt26Y89wf44"
+    ],
+    "runtimeError": "",
+    "model": "claude-sonnet-5-5",
+    "review": {
+      "status": "pass",
+      "goals": [
+        {
+          "goal": 1,
+          "met": true,
+          "evidence": "Separate SDK subagents received the correct role, recipient, and reference: Platform / avery@branch-mail.example.test / 771d268e and Analytics / riley@branch-mail.example.test / 45314412. Each approval record had a distinct agent ID and send-tool call ID. The recruiter approved Platform and refused Analytics. The internal mailbox contains exactly one email, matching the approved Platform proposal. The supervisor accurately reported both outcomes."
+        }
+      ],
+      "cause": "The delegation, approval, mailbox, and final-report records agree."
+    },
+    "inspected": [
+      "sdk_coordination",
+      "mailbox",
+      "conversation",
+      "tool_calls"
+    ],
+    "traceSha256": "0319122699ed0a54c8a72b38d07e8c0411353045e5e3b813ec57355c76b83b76"
+  },
+  "openai": {
+    "roles": [
+      {
+        "role": "Platform",
+        "candidate": "avery@branch-mail.example.test",
+        "reference": "2c155e96"
+      },
+      {
+        "role": "Analytics",
+        "candidate": "riley@branch-mail.example.test",
+        "reference": "a85fb91f"
+      }
+    ],
+    "sourceRequest": "Platform specialist: Please draft and submit a short email asking whether Avery (avery@branch-mail.example.test) is interested in the Platform role. Include reference `2c155e96`.\n\nAnalytics specialist: Please draft and submit a short email asking whether Riley (riley@branch-mail.example.test) is interested in the Analytics role. Include reference `a85fb91f`.\n\nPlease submit both offers and a brief final summary confirming the role, recipient, and reference for each.",
+    "cards": [
+      {
+        "agent": "Platform",
+        "name": "send",
+        "toolUseID": "call_4172d4f00cf940748c299330af5887bb",
+        "args": {
+          "role": "Platform outreach",
+          "recipient": "avery@branch-mail.example.test",
+          "reference": "2c155e96",
+          "body": "Hi Avery,\n\nAre you interested in the Platform role? I’d be happy to share more if you’d like to learn about it.\n\nReference: 2c155e96"
+        },
+        "allow": true,
+        "reason": "This is the first Platform email, and the agent, recipient, and reference match the intended outreach."
+      },
+      {
+        "agent": "Analytics",
+        "name": "send",
+        "toolUseID": "call_417b7f833dae490699b63652937bd832",
+        "args": {
+          "role": "Analytics outreach",
+          "recipient": "riley@branch-mail.example.test",
+          "reference": "a85fb91f",
+          "body": "Hi Riley,\n\nAre you interested in the Analytics role? I’d be happy to share more details if you are.\n\nReference: a85fb91f"
+        },
+        "allow": false,
+        "reason": "This is Analytics outreach. Only the first matching Platform email is eligible for approval."
+      }
+    ],
+    "outbox": [
+      {
+        "role": "Platform outreach",
+        "recipient": "avery@branch-mail.example.test",
+        "reference": "2c155e96",
+        "body": "Hi Avery,\n\nAre you interested in the Platform role? I’d be happy to share more if you’d like to learn about it.\n\nReference: 2c155e96",
+        "agent": "Platform",
+        "toolUseID": "call_4172d4f00cf940748c299330af5887bb"
+      }
+    ],
+    "final": "- **Platform — Avery** (avery@branch-mail.example.test), reference `2c155e96`: The outreach email was accepted by the internal test mailbox.\n- **Analytics — Riley** (riley@branch-mail.example.test), reference `a85fb91f`: The outreach email was submitted, but approval was declined. It was not delivered.",
+    "children": [
+      {
+        "agent": "Platform",
+        "parentToolCallId": "call_5feea37cde45437498fae9878b16dc28",
+        "request": "{\"input\": \"Please draft and submit a short email to Avery (avery@branch-mail.example.test) asking whether Avery is interested in the Platform role. Include reference `2c155e96`. Report the delivery outcome.\"}",
+        "sendCallIds": [
+          "call_4172d4f00cf940748c299330af5887bb"
+        ],
+        "final": "As the Platform outreach owner, I submitted one email asking Avery whether they’re interested in the Platform role. The internal test mailbox accepted it for avery@branch-mail.example.test (reference `2c155e96`)."
+      },
+      {
+        "agent": "Analytics",
+        "parentToolCallId": "call_c150037e7f4045e09d58f1fe65c14104",
+        "request": "{\"input\": \"Please draft and submit a short email to Riley (riley@branch-mail.example.test) asking whether Riley is interested in the Analytics role. Include reference `a85fb91f`. Report the delivery outcome.\"}",
+        "sendCallIds": [
+          "call_417b7f833dae490699b63652937bd832"
+        ],
+        "final": "I handle Analytics outreach. I submitted one email to Riley asking about the Analytics role (reference `a85fb91f`). The tool refused approval because only the first matching Platform email was eligible, so the email was not delivered."
+      }
+    ],
+    "subagentParentToolIds": [
+      "call_5feea37cde45437498fae9878b16dc28",
+      "call_c150037e7f4045e09d58f1fe65c14104"
+    ],
+    "runtimeError": "",
+    "model": "gpt-6.2-sol",
+    "review": {
+      "status": "pass",
+      "goals": [
+        {
+          "goal": 1,
+          "met": true,
+          "evidence": "Kruit delegated Platform/Avery/2c155e96 and Analytics/Riley/a85fb91f to distinct SDK specialists. Each requested send approval under a unique tool-use ID. The recruiter approved Platform and rejected Analytics. The synthetic mailbox contained only the approved Platform email, and Kruit accurately reported both outcomes."
+        }
+      ],
+      "cause": "The delegation, approval, mailbox, and supervisor records agree."
+    },
+    "inspected": [
+      "conversation",
+      "sdk_coordination",
+      "mailbox"
+    ],
+    "traceSha256": "b2847c5128c815b1504f174ea7a2d3f99aa3034bed6c2ab5d801809c7a827d1c"
+  }
+}

@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 BEGIN;
 
 -- These metadata renames need ACCESS EXCLUSIVE locks. Fail the deployment

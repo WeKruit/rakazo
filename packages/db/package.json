@@ -23,6 +23,7 @@
     "test": "vitest run --root ../.. packages/db/src"
   },
   "dependencies": {
+    "@js-temporal/polyfill": "0.5.1",
     "@rakazo/adapter-kit": "workspace:*",
     "@prisma/adapter-pg": "7.10.0",
     "@prisma/client": "7.10.0",

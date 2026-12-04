@@ -55,7 +55,7 @@ describe("task catalog", () => {
       },
       taughtSkill: {
         findMany: vi.fn(async (_args: Record<string, unknown>) => [
-          { id: "taught-1", name: "Export report", goal: "Export the report", status: "saved" },
+          { id: "taught-1", name: "Export report", goal: "Export the report", playbook: {} },
         ]),
       },
       agentSkill: {
@@ -98,15 +98,6 @@ describe("task catalog", () => {
       expect.objectContaining({ routineId: "routine-1", name: "Morning report", active: true }),
     ]);
     expect(result.routines[0]?.prompt).toBe("Read the report and summarize it.");
-    expect(result.taughtSkills).toEqual([
-      {
-        id: "taught-1",
-        name: "Export report",
-        goal: "Export the report",
-        status: "saved",
-        source: "taught_skill",
-      },
-    ]);
     expect(prisma.taughtSkill.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: {
@@ -124,6 +115,8 @@ describe("task catalog", () => {
     expect(result.skills).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ name: "Daily report", source: "user", readOnly: false }),
+        // A taught skill is listed as one of the skills.
+        expect.objectContaining({ name: "Export report", source: "user", readOnly: true }),
       ]),
     );
     expect(result.tools).toEqual([

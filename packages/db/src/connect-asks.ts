@@ -1,4 +1,4 @@
-import { type AskConnection, MessageBlock as MessageBlockSchema } from "@rakazo/contracts";
+import { type AskConnection } from "@rakazo/contracts";
 import type { Prisma } from "./client.js";
 
 type Db = Pick<Prisma.TransactionClient, "mcpServer" | "botMcpServer" | "message">;
@@ -38,83 +38,27 @@ export async function loadConnectServer(
   };
 }
 
-/** An unanswered connect card for this server in the thread, so a retry reuses it. */
-export async function findPendingConnectAsk(
-  db: Pick<Prisma.TransactionClient, "message" | "run">,
-  input: { threadId: string; serverId: string },
-) {
-  const messages = await db.message.findMany({
-    where: {
-      threadId: input.threadId,
-      role: "bot",
-      blocks: { array_contains: [{ kind: "ask", connection: { serverId: input.serverId } }] },
-    },
-    orderBy: { seq: "desc" },
-    take: 5,
-    select: { id: true, runId: true, blocks: true },
-  });
-  const waiting = new Set(
-    (
-      await db.run.findMany({
-        where: {
-          id: { in: messages.flatMap((message) => (message.runId ? [message.runId] : [])) },
-          threadId: input.threadId,
-          status: "waiting_input",
-        },
-        select: { id: true },
-      })
-    ).map((run) => run.id),
-  );
-  for (const message of messages) {
-    if (!message.runId || !waiting.has(message.runId)) continue;
-    if (holdsOpenConnectAsk(message.blocks, input.serverId))
-      return { askId: message.id, runId: message.runId };
-  }
-  return null;
-}
-
-function holdsOpenConnectAsk(value: unknown, serverId: string) {
-  const blocks = MessageBlockSchema.array().safeParse(value);
-  return (
-    blocks.success &&
-    blocks.data.some(
-      (block) =>
-        block.kind === "ask" &&
-        block.status !== "answered" &&
-        block.connection?.serverId === serverId,
-    )
-  );
-}
-
-/**
- * An unanswered connect card for this server in any of the user's conversations. Team-stuck
- * 11-16: Kruit showed the calendar card, handed the booking to the role team, and the team showed
- * its own card for the same calendar, which reached the recruiter as a second card.
- */
+/** The same connection card stays actionable after its SDK turn has ended. */
 export async function findAccountConnectAsk(
-  db: Pick<Prisma.TransactionClient, "message" | "run">,
+  db: Pick<Prisma.TransactionClient, "message">,
   input: { spaceId: string; userId: string; serverId: string },
 ) {
-  const runs = await db.run.findMany({
-    where: { spaceId: input.spaceId, userId: input.userId, status: "waiting_input" },
-    orderBy: { updatedAt: "desc" },
-    take: 20,
-    select: { id: true, threadId: true },
-  });
-  if (!runs.length) return null;
-  const messages = await db.message.findMany({
+  const card = { kind: "ask", connection: { serverId: input.serverId } };
+  return db.message.findFirst({
     where: {
-      threadId: { in: [...new Set(runs.map((run) => run.threadId))] },
-      runId: { in: runs.map((run) => run.id) },
+      thread: {
+        spaceId: input.spaceId,
+        userId: input.userId,
+        OR: [{ groupId: null }, { group: { archivedAt: null } }],
+      },
       role: "bot",
-      blocks: { array_contains: [{ kind: "ask", connection: { serverId: input.serverId } }] },
+      runId: { not: null },
+      blocks: { array_contains: [card] },
+      NOT: { blocks: { array_contains: [{ ...card, status: "answered", answer: "connected" }] } },
     },
     orderBy: { createdAt: "desc" },
-    take: 5,
-    select: { id: true, threadId: true, blocks: true },
+    select: { id: true, threadId: true },
   });
-  const open = messages.find((message) => holdsOpenConnectAsk(message.blocks, input.serverId));
-  return open ? { askId: open.id, threadId: open.threadId } : null;
 }
 
 export function connectAskBlock(connection: AskConnection) {

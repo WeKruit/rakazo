@@ -35,7 +35,7 @@ const POOL_CALLERS_LOGGED = 8;
 const SLOW_QUERY_P90_MS = 100;
 
 const poolSessions = new WeakMap<Pool, Set<Client>>();
-/** The container is killed 8 s after SIGTERM; sessions still open when this passes are ended. */
+/** The API's stop ends the pool sessions still open this long after it begins. */
 export const SESSION_RELEASE_MS = 4_000;
 
 export function createPool(connectionString: string, options: DbClientOptions = {}): Pool {

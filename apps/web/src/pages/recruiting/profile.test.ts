@@ -41,6 +41,21 @@ describe("requirementRows", () => {
     ]);
   });
 
+  it("keeps an unchecked requirement separate from checked or inconclusive requirements", () => {
+    const { rows } = requirementRows(
+      "Met - Led industrial robot safety certification\nNot checked - Professional Spanish fluency\nUnknown - Four years of experience",
+    );
+    expect(rows.map((row) => [row.label, row.status])).toEqual([
+      ["Led industrial robot safety certification", "match"],
+      ["Professional Spanish fluency", "not_checked"],
+      ["Four years of experience", "unknown"],
+    ]);
+    expect(requirementRows("Not checked - profile not read").rows[0]).toMatchObject({
+      label: "profile not read",
+      status: "not_checked",
+    });
+  });
+
   it("reads Chinese status words", () => {
     const { rows } = requirementRows("R1：符合 - 斯坦福博士；R2：缺口 - 没有仿真经验");
     expect(rows.map((row) => row.status)).toEqual(["match", "gap"]);
@@ -55,6 +70,107 @@ describe("requirementRows", () => {
 });
 
 describe("candidateSections", () => {
+  it("keeps the search explanation, the person's language passage, and pending reason on their originating findings", () => {
+    const sections = candidateSections([
+      {
+        label: "Requirements assessment",
+        value: "Current requirements",
+        sourceUrls: [],
+        structuredValue: {
+          requirementChecks: [
+            {
+              label: "Conference-level interpreting",
+              level: "strong",
+              evidence: "Exa reviewed the speaking engagements.",
+              languageCheck: {
+                verdict: "confirmed",
+                evidence: "I interpret at technical conferences.",
+              },
+            },
+            {
+              label: "Client negotiation in another language",
+              level: "silent",
+              evidence: "Exa found a project.",
+              pendingReason: "The required proficiency is awaiting confirmation.",
+            },
+          ],
+        },
+      },
+    ]);
+    expect(
+      sections.requirements.map((row) => [
+        row.status,
+        row.text,
+        row.languageEvidence,
+        row.pendingReason,
+      ]),
+    ).toEqual([
+      [
+        "match",
+        "Exa reviewed the speaking engagements.",
+        "I interpret at technical conferences.",
+        undefined,
+      ],
+      [
+        "unknown",
+        "Exa found a project.",
+        undefined,
+        "The required proficiency is awaiting confirmation.",
+      ],
+    ]);
+  });
+
+  it("shows the saved judge levels even when the display text says something else", () => {
+    const sections = candidateSections([
+      {
+        label: "Requirements assessment",
+        value: "Met - Spanish",
+        sourceUrls: [],
+        structuredValue: {
+          requirementChecks: [
+            { label: "Spanish", level: "not_checked", evidence: "" },
+            { label: "Certification", level: "opposite", evidence: "The record is explicit." },
+          ],
+        },
+      },
+    ]);
+    expect(sections.requirements.map(({ label, status, text }) => [label, status, text])).toEqual([
+      ["Spanish", "not_checked", ""],
+      ["Certification", "gap", "The record is explicit."],
+    ]);
+    const unchecked = candidateSections([
+      {
+        label: "Requirements assessment",
+        value: "Met - example text",
+        sourceUrls: [],
+        structuredValue: { assessmentChecked: false },
+      },
+    ]);
+    expect(unchecked.requirements[0]?.status).toBe("not_checked");
+  });
+
+  it("shows exact per-requirement evidence without attaching another row's quote", () => {
+    const sections = candidateSections([
+      {
+        label: "Requirements assessment",
+        value: "Met - Robot certification\nUnknown - Spanish\nNot checked - Mandarin",
+        structuredValue: {
+          requirementQuotes: [
+            { label: "Robot certification", evidence: "主持了最后的认证。" },
+            null,
+            { label: "Spanish", evidence: "Wrong row" },
+          ],
+        },
+        sourceUrls: [],
+      },
+    ]);
+    expect(sections.requirements.map((row) => [row.label, row.status, row.text])).toEqual([
+      ["Robot certification", "match", "主持了最后的认证。"],
+      ["Spanish", "unknown", ""],
+      ["Mandarin", "not_checked", ""],
+    ]);
+  });
+
   it("reads the photo and current company facts out of research findings", () => {
     const field = (label: string, value: string) => ({ label, value, sourceUrls: [] });
     const sections = candidateSections([
@@ -370,6 +486,26 @@ describe("shortFact", () => {
 });
 
 describe("withSavedProfile", () => {
+  it("puts an explicitly saved summary and skills in their candidate detail sections", () => {
+    const fields = withSavedProfile({
+      personKey: "contact:test@example.test", provider: "synthetic_stage_fixture",
+      fetchedAt: "2026-01-01T00:00:00Z", headline: null, profileImageUrl: null,
+      experience: [], education: [], summary: "Synthetic stage candidate.", skills: ["Python", "PyTorch"],
+    }, []);
+    const sections = candidateSections(fields);
+    expect(sections.skills).toEqual(["Python", "PyTorch"]);
+    expect(sections.findings).toContainEqual(expect.objectContaining({ label: "Summary", value: "Synthetic stage candidate." }));
+    expect(sections.summary).toBeNull();
+  });
+  it("shows native education citations on the education section", () => {
+    const education = [{ school_name: "Example School", degree: null, field_of_study: null,
+      school_url: null, school_logo_url: null, start_date: null, end_date: null }];
+    const educationSourceUrls = ["https://example.test/academic-bio"];
+    const fields = withSavedProfile({ personKey: "example", provider: "people_search",
+      fetchedAt: "2026-10-24T00:00:00.000Z", headline: null, profileImageUrl: null, experience: [], education, educationSourceUrls }, []);
+    expect(candidateSections(fields).education).toMatchObject([{ sourceUrls: educationSourceUrls, structuredValue: education }]);
+  });
+
   it("leads with the saved full profile and drops the report fields it covers", () => {
     const fields = withSavedProfile(
       {
@@ -418,7 +554,7 @@ describe("withSavedProfile", () => {
 });
 
 describe("research findings", () => {
-  it("hides provider names, links, bookkeeping and column names", () => {
+  it("drops provider links, bookkeeping and column names", () => {
     const sections = candidateSections([
       {
         label: "Company logo url",
@@ -436,9 +572,9 @@ describe("research findings", () => {
     ]);
     const findings = sections.findings.map((field) => [field.label, field.value, field.sourceUrls]);
     expect(findings).toEqual([
-      ["Fit rationale", "The search: weak on ops", []],
-      ["Review rationale", "未核实线索（人才搜索排名 #7）", []],
-      ["Selection basis", "Selected by existing search rank order", ["https://example.test/p"]],
+      ["Fit rationale", "Autumn: weak on ops", []],
+      ["Review rationale", "未核实线索（Autumn 排名 #7）", []],
+      ["Selection basis", "Selected by existing Autumn rank order", ["https://example.test/p"]],
     ]);
   });
 });

@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 CREATE TABLE IF NOT EXISTS "agent_connections" (
     "id" TEXT NOT NULL,
     "requesterBotId" TEXT NOT NULL,

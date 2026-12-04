@@ -29,7 +29,7 @@ export interface RunningShellCommand extends ShellCommandSnapshot {
 
 export type ShellCommandResult = FinishedShellCommand | RunningShellCommand;
 
-export function isRunningShellCommand(result: unknown): result is RunningShellCommand {
+function isRunningShellCommand(result: unknown): result is RunningShellCommand {
   return (
     !!result &&
     typeof result === "object" &&

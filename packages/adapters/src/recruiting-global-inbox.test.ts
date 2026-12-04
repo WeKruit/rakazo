@@ -64,7 +64,7 @@ const input: GlobalRecruitingInboxInput = {
 const deps = () => ({
   prisma: {
     thread: { findFirst: mocks.thread },
-    externalEffect: { findMany: mocks.bindings },
+    recruitingRoleCampaign: { findMany: mocks.bindings },
   } as never,
   connectors: { execute: vi.fn() } as never,
   jobs: { enqueue: vi.fn() } as never,
@@ -109,6 +109,22 @@ it("resolves the exact owned stored message and current role before its targeted
   );
   expect(result.items[0]!.email.body).toBe("The actual complete body");
 });
+it.each([undefined, [{ name: "Resume.pdf", mimeType: "application/pdf" }]])(
+  "opens an incoming message with a complete body and unresolved files (%j)",
+  async (receivedFiles) => {
+    const original = { ...email, direction: "received", snippet: false, receivedFiles };
+    const file = {
+      id: "saved-original",
+      name: "Resume.pdf",
+      mimeType: "application/pdf",
+      size: 681,
+    };
+    mocks.read.mockResolvedValue({ ...page(), items: [{ ...page().items[0], email: original }] });
+    mocks.detail.mockResolvedValue({ emails: [{ ...original, attachments: [file] }] });
+    const result = await getGlobalRecruitingInbox(deps(), actor, input);
+    expect(result.items[0]?.email.attachments).toEqual([file]);
+  },
+);
 it.each(["list", "thread", "complete", "missing"])(
   "does no provider/detail read for %s",
   async (kind) => {
@@ -148,7 +164,7 @@ it("does not publish a body if the role group changes while the provider read is
 // Gate b2005684, send-at-night: both emails had gone out and showed in the role's inbox, while the
 // account Inbox, stored only from earlier reads, was empty.
 it("reads the newest mail of a sending role behind the list, at most once in two minutes", async () => {
-  mocks.bindings.mockResolvedValue([{ request: { roleId: "role" } }]);
+  mocks.bindings.mockResolvedValue([{ roleId: "role" }]);
   mocks.detail.mockResolvedValue({ emails: [] });
   const list = { ...page(), roles: [{ ...page().roles[0]!, id: "role-sending" }, ...page().roles] };
   mocks.read.mockResolvedValue(list);

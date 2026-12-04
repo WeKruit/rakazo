@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 CREATE TABLE recruiting_inbox_messages (
   id TEXT PRIMARY KEY,
   user_id TEXT NOT NULL REFERENCES "user"(id) ON DELETE CASCADE,

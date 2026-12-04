@@ -1,4 +1,4 @@
-import { buildSkillMd, MEMORY_TIDY_SKILL, RECRUITING_DEFAULT_SKILLS } from "@rakazo/core";
+import { buildSkillMd, RECRUITING_DEFAULT_SKILLS } from "@rakazo/core";
 
 /**
  * Built-in Agent Skills (SKILL.md recipes) available to every user.
@@ -7,7 +7,6 @@ import { buildSkillMd, MEMORY_TIDY_SKILL, RECRUITING_DEFAULT_SKILLS } from "@rak
  */
 const SKILLS: Array<{ name: string; description: string; body: string }> = [
   ...RECRUITING_DEFAULT_SKILLS,
-  MEMORY_TIDY_SKILL,
   {
     // How Claude Code and Pi agents handle data too big to read by eye: keep it in a file and let
     // code do the counting, so every number reported comes from a program's output.
@@ -20,6 +19,21 @@ const SKILLS: Array<{ name: string; description: string; body: string }> = [
 3. Write a short python3 script in a file (write_file), run it with shell, and print only the answer: counts, a short table, the matching names. Never print the whole file back into the conversation.
 4. Report only numbers and names the script printed, and say which data it read (for example "20 roles, all pages"). If a page failed or the data stops early, say what is missing instead of estimating.
 5. Keep reusable results as files (data/, reports/); attach one with attach_file when the person should see it. Changing the person's records is still done with the tools that own them, never by editing a copied file.`,
+  },
+  {
+    // The essentials of Anthropic's skill-creator and the Agent Skills spec
+    // (https://code.claude.com/docs/en/skills, https://agentskills.io/specification): a name, a
+    // description saying when to use it, a short body of steps; progressive disclosure keeps it
+    // out of the prompt until its description matches.
+    name: "Write or improve a skill",
+    description: "Use when a how-to should be saved as a skill or a saved one fixed.",
+    body: `Use this when the person asks to save a way of working, when they correct the same how-to a second time, or when a saved skill of theirs led you wrong.
+
+1. Check first: read the closest skill of theirs at its listed location and improve that file instead of adding a second one. A built-in skill cannot be changed; save their own variation under a new name.
+2. Name it for the task in a few plain words. Its description starts "Use when" and names the requests and situations it is for, in under 200 characters: it is all that is listed until the skill is read, so it decides whether the skill is ever used.
+3. Keep the body short: the steps that differ from what you would do anyway, in the order you take them, each one line, with the person's own wording for anything they insisted on. No names, addresses, candidate data, credentials, or one role's facts: those stay in the role and in memory.
+4. Save it by writing skills/<name>/SKILL.md with write_file, with name and description frontmatter. Add disable-model-invocation: true when it should run only when they type /<name>.
+5. Read it back with read_file, tell the person in one line what it does and when it is used, and use it the next time its description matches.`,
   },
   {
     name: "Interrogate",

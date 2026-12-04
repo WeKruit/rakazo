@@ -112,8 +112,6 @@ async function assertOwner(
               userId: context.userId,
               botId: context.botId,
               status: "running",
-              leaseFence: lease.fence,
-              leaseExpiresAt: { gt: now },
             },
           });
     if (valid !== 1) throw new Error("Run home publication fence is stale");

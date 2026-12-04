@@ -1,12 +1,11 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { isVendorUrl } from "@rakazo/core";
 import { Badge, Button } from "@rakazo/ui-web";
 import { ChevronDown, CircleCheck, CircleHelp, CircleX, Scale } from "lucide-react";
 import { useState } from "react";
 import { HighlightText } from "./evidence";
 import { OrgBadge } from "./OrgBadge";
 import type { RequirementRow, RequirementStatus } from "./profile";
-import { sourceLabel } from "./profile";
+import { RequirementEvidence, SourceLinks } from "./RequirementEvidence";
 import type { QuickOutput } from "./quickOutput";
 
 const ICONS: Record<RequirementStatus, { Icon: typeof CircleCheck; className: string }> = {
@@ -14,6 +13,7 @@ const ICONS: Record<RequirementStatus, { Icon: typeof CircleCheck; className: st
   gap: { Icon: CircleX, className: "text-destructive" },
   partial: { Icon: Scale, className: "text-warning" },
   unknown: { Icon: CircleHelp, className: "text-muted-foreground" },
+  not_checked: { Icon: CircleHelp, className: "text-muted-foreground" },
 };
 
 /** The longest returned organization whose name the tag mentions. */
@@ -55,8 +55,9 @@ export function AssessmentCard({
     gap: t`Gap`,
     partial: t`Partial match`,
     unknown: t`Unknown`,
+    not_checked: t`Not checked`,
   };
-  const counts = (["match", "partial", "gap", "unknown"] as const)
+  const counts = (["match", "partial", "gap", "unknown", "not_checked"] as const)
     .map((status) => ({ status, count: rows.filter((row) => row.status === status).length }))
     .filter((item) => item.count);
   const toggle = (key: string) =>
@@ -173,8 +174,10 @@ export function AssessmentCard({
               row.label ??
               (row.criterionId ? t`Criterion name unavailable` : null);
             const verdict = row.brief?.verdict ?? null;
-            const expanded = open.has(row.key);
-            const hasDetail = Boolean(row.text || row.sourceUrls.length);
+            const hasDetail = Boolean(
+              row.text || row.pendingReason || row.languageEvidence || row.sourceUrls.length,
+            );
+            const expanded = hasDetail && open.has(row.key);
             return (
               <li key={row.key}>
                 <button
@@ -203,7 +206,12 @@ export function AssessmentCard({
                   <span
                     className={`min-w-0 flex-1 text-muted-foreground ${expanded ? "" : "truncate"}`}
                   >
-                    {verdict ?? (expanded ? null : row.text || (name ? null : t`No evidence provided.`))}
+                    {(expanded ? undefined : row.pendingReason) ??
+                      verdict ??
+                      (expanded
+                        ? null
+                        : row.text ||
+                          (row.status === "not_checked" ? null : t`No evidence provided.`))}
                   </span>
                   {hasDetail ? (
                     <ChevronDown
@@ -213,19 +221,7 @@ export function AssessmentCard({
                     />
                   ) : null}
                 </button>
-                {expanded ? (
-                  <div className="space-y-0.5 pb-2 ps-6">
-                    {row.text ? (
-                      <p className="break-words whitespace-pre-wrap text-muted-foreground">
-                        <HighlightText
-                          text={row.text}
-                          terms={[...keywords, ...(row.label ? [row.label] : [])]}
-                        />
-                      </p>
-                    ) : null}
-                    <SourceLinks urls={row.sourceUrls} />
-                  </div>
-                ) : null}
+                {expanded ? <RequirementEvidence row={row} keywords={keywords} /> : null}
               </li>
             );
           })}
@@ -270,20 +266,5 @@ export function AssessmentCard({
         </p>
       ) : null}
     </div>
-  );
-}
-
-export function SourceLinks({ urls: allUrls }: { urls: readonly string[] }) {
-  // A provider's own link (its app or file storage) is not a source a recruiter can read.
-  const urls = allUrls.filter((url) => !isVendorUrl(url));
-  if (!urls.length) return null;
-  return (
-    <span className="flex flex-wrap gap-x-2 text-xs">
-      {urls.map((url) => (
-        <a key={url} href={url} target="_blank" rel="noreferrer" className="underline">
-          {sourceLabel(url)}
-        </a>
-      ))}
-    </span>
   );
 }

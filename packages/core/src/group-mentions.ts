@@ -27,32 +27,19 @@ export function parseMentionNames(text: string): string[] {
   return [...names];
 }
 
+/**
+ * Who a group message wakes: the members the sender picked as mention chips, else the first
+ * member (the coordinator). The message body is the recruiter's words and never routes.
+ */
 export function resolveGroupTargetBotIds(input: {
-  text: string;
   members: GroupMemberRef[];
   /** Bot ids from typed mention chips (non-members are ignored for wake). */
   explicitMentions?: string[];
 }): string[] {
-  const membersById = new Map(input.members.map((member) => [member.id, member]));
-  const targetIds = new Set<string>();
-
-  for (const mentionId of input.explicitMentions ?? []) {
-    // Out-of-chat bots stay as @Name in the prompt; only members are woken here.
-    if (membersById.has(mentionId)) targetIds.add(mentionId);
-  }
-
-  if (hasMentionToken(input.text, "everyone")) {
-    for (const member of input.members) targetIds.add(member.id);
-  } else {
-    for (const member of input.members) {
-      if (hasMentionToken(input.text, member.name)) targetIds.add(member.id);
-    }
-  }
-
-  if (targetIds.size === 0 && input.members[0]) {
-    targetIds.add(input.members[0].id);
-  }
-
+  const memberIds = new Set(input.members.map((member) => member.id));
+  // Out-of-chat bots stay as @Name in the prompt; only members are woken here.
+  const targetIds = new Set((input.explicitMentions ?? []).filter((id) => memberIds.has(id)));
+  if (targetIds.size === 0 && input.members[0]) targetIds.add(input.members[0].id);
   return [...targetIds];
 }
 

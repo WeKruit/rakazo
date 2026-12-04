@@ -172,7 +172,9 @@ export function SchedulingPlanHistory({
         plans.map((plan) => (
           <article className="space-y-3 rounded-lg border p-3" key={plan.id}>
             <p className="text-sm font-medium">
-              {plan.originalEmail ? `${plan.roleTitle} · ${plan.originalEmail.subject}` : plan.roleTitle}
+              {plan.originalEmail
+                ? `${plan.roleTitle} · ${plan.originalEmail.subject}`
+                : plan.roleTitle}
             </p>
             <p className="text-xs text-muted-foreground">
               {plan.originalEmail?.eaccount ?? t`Mailbox not recorded`}
@@ -318,7 +320,6 @@ export function SchedulingPlanForm({
         provider: slot.provider,
         sourceId: slot.sourceId,
         sourceRevision: slot.sourceRevision,
-        eventTypeId: slot.eventTypeId,
         availabilityEffectId: slot.availabilityEffectId,
         start: slot.start,
         end: slot.end,

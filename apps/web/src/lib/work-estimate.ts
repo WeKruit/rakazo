@@ -2,9 +2,6 @@ import type { WorkEstimate } from "@rakazo/core";
 import { useEffect, useState } from "react";
 import { rpc } from "./rpc";
 
-/** While work is waiting in the background, look again this often for its end. */
-const POLL_MS = 30_000;
-
 type Target = { botId: string } | { groupId: string };
 type Reader = (target: Target, signal: AbortSignal) => Promise<WorkEstimate | null>;
 
@@ -12,7 +9,8 @@ const defaultReader: Reader = (target, signal) => rpc.recruiting.workEstimate(ta
 
 /**
  * The big search or contact lookup this conversation is waiting on, from the server's estimate.
- * Read again when the conversation changes and, while something is waiting, every half minute.
+ * Read again when the conversation's live updates change its runs or its Results; the work's end
+ * arrives the same way, so nothing is read on a timer.
  */
 export function useWorkEstimate(options: {
   target: Target | undefined;
@@ -22,13 +20,8 @@ export function useWorkEstimate(options: {
 }): WorkEstimate | null {
   const { target, refreshSignal } = options;
   const read = options.read ?? defaultReader;
-  const [estimate, setEstimate] = useState<WorkEstimate | null>(null);
-  const [tick, setTick] = useState(0);
+  const [result, setResult] = useState<{ key: string; estimate: WorkEstimate | null } | null>(null);
   const key = target ? ("botId" in target ? `b:${target.botId}` : `g:${target.groupId}`) : "";
-
-  useEffect(() => {
-    setEstimate(null);
-  }, [key]);
 
   useEffect(() => {
     if (!target) return;
@@ -36,18 +29,12 @@ export function useWorkEstimate(options: {
     Promise.resolve()
       .then(() => read(target, abort.signal))
       .then((next) => {
-        if (!abort.signal.aborted) setEstimate(next);
+        if (!abort.signal.aborted) setResult({ key, estimate: next });
       })
       .catch(() => undefined);
     return () => abort.abort();
     // The target object is rebuilt each render; its key names it.
-  }, [key, refreshSignal, tick]);
+  }, [key, refreshSignal]);
 
-  useEffect(() => {
-    if (!estimate) return;
-    const timer = setInterval(() => setTick((value) => value + 1), POLL_MS);
-    return () => clearInterval(timer);
-  }, [estimate]);
-
-  return target ? estimate : null;
+  return target && result?.key === key ? result.estimate : null;
 }

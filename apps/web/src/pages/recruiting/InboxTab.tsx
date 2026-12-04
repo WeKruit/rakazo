@@ -43,6 +43,7 @@ export type RecruitingInboxEmail = Omit<CrmReplyDraftContext, "threadId" | "emai
     direction: Direction;
     partial: boolean;
     imported?: true;
+    receivedFiles?: RecruitingCorrespondence["emails"][number]["receivedFiles"];
     attachments?: RecruitingCorrespondence["emails"][number]["attachments"];
     cc?: string[];
     bcc?: string[];
@@ -533,6 +534,7 @@ export function InboxTab({
             {selected ? (
               <>
                 <EmailConversation
+                  linkToInbox
                   spaceId={props.spaceId}
                   roleId={props.roleId}
                   readState={inboxReadState}

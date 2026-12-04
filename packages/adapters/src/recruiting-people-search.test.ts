@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { saveRecruitingPeopleSearch } from "./recruiting-tools.js";
+import { peopleFromSearch } from "./recruiting-profiles.js";
+import { savedSearchPeople, saveRecruitingPeopleSearch } from "./recruiting-tools.js";
 
 const db = vi.hoisted(() => ({
   listRunToolResults: vi.fn(),
@@ -12,6 +13,50 @@ vi.mock("@rakazo/db", async (original) => ({
 }));
 
 const ENDPOINT = "https://mcp.exa.ai/mcp?tools=web_search_exa,web_search_advanced_exa";
+
+it("binds a full profile only to its own field and canonical person's native citations", () => {
+  const url = "https://www.linkedin.com/in/example-first";
+  const other = "https://www.linkedin.com/in/example-second";
+  const body = "Original profile\nAll sections, in order.";
+  const person = {
+    name: "Same Name",
+    linkedin_url: url,
+    evidence: "Exa's explanation",
+    source_profile_text: body,
+    _profile_text: "unattributed internal field",
+  };
+  function read(field: string, citations: string[]) {
+    return peopleFromSearch(
+      {
+        structuredContent: {
+          id: "agent_run_profile_binding",
+          status: "completed",
+          output: {
+            structured: { people: [person, { ...person, linkedin_url: other }] },
+            grounding: [{ field, citations: citations.map((url) => ({ url })) }],
+          },
+        },
+      },
+      ENDPOINT,
+      "agent_run",
+    );
+  }
+  expect(
+    read("structured.people[0].source_profile_text", [
+      "https://uk.linkedin.com/in/example-first?trk=profile",
+    ]).map((p) => p._profile_text),
+  ).toEqual([body, undefined]);
+  for (const citations of [[], [other], [url, other], [url, "https://example.test/about"]])
+    expect(
+      read("structured.people[0].source_profile_text", citations).every(
+        (p) => p._profile_text === undefined,
+      ),
+    ).toBe(true);
+  expect(read("structured.people[0].evidence", [url])[0]).toMatchObject({
+    snippet: "Exa's explanation",
+  });
+  expect(read("structured.people[0].evidence", [url])[0]?._profile_text).toBeUndefined();
+});
 const context = {
   userId: "user-1",
   spaceId: "space-1",
@@ -21,8 +66,6 @@ const context = {
 const trusted = {
   actor: { userId: "user-1", spaceId: "space-1" },
   runId: "run-1",
-  leaseOwner: "worker",
-  leaseFence: 1,
   effectId: "save-2",
   effectRequest: {},
 } as never;
@@ -41,7 +84,7 @@ function call(effectId: string, minute: number, name: string) {
   };
 }
 
-type Save = { createdAt: Date; idempotencyKey: string; result: unknown };
+type Save = { id?: string; createdAt: Date; idempotencyKey: string; result: unknown };
 
 const updateMany = vi.fn(async (..._args: unknown[]) => ({ count: 1 }));
 
@@ -83,8 +126,30 @@ function deps(
       },
       // Everyone held was saved after the ask, by this search.
       recruitingCandidateOccurrence: {
-        findMany: vi.fn(async ({ where }: { where: { page: { observedAt: { lt?: Date } } } }) =>
-          where.page.observedAt.lt ? [] : held.map((candidateKey) => ({ candidateKey })),
+        findMany: vi.fn(
+          async ({
+            where,
+          }: {
+            where: { pageId?: { in: string[] }; page?: { observedAt: { lt?: Date } } };
+          }) =>
+            // The rows an autosave saved, each the person's own saved row.
+            where.pageId
+              ? autoSaves
+                  .filter((save) => save.id && where.pageId!.in.includes(save.id))
+                  .map((save) => ({
+                    pageId: save.id,
+                    rowIndex: 0,
+                    name: `Saved ${save.id}`,
+                    title: null,
+                    company: null,
+                    location: null,
+                    reason: "Why the search returned them",
+                    email: null,
+                    shown: { snippet: "From the saved row" },
+                  }))
+              : where.page?.observedAt.lt
+                ? []
+                : held.map((candidateKey) => ({ candidateKey })),
         ),
       },
       recruitingCalibrationRound: { findFirst: vi.fn(async () => null) },
@@ -111,6 +176,81 @@ describe("saveRecruitingPeopleSearch", () => {
       }
     ).rows.map(({ row }) => row.name);
 
+  function nativeRun(status: string, people: unknown[]) {
+    const source = { name: "Source author", linkedin_url: "https://linkedin.com/in/source-author" };
+    const body = {
+      id: "agent_run_large",
+      status,
+      output: {
+        text: "Title: Progress mention\nURL: https://linkedin.com/in/progress-mention",
+        structured: { sources: [source], people },
+      },
+    };
+    return {
+      ...call("native-search", 1, "ignore"),
+      toolName: "agent_run",
+      recruitingExaSource: true,
+      result: {
+        content: [{ type: "text", text: JSON.stringify(body) }],
+        recruitingSearchBinding: {
+          runId: body.id,
+          roleId: "role-1",
+          requestId: "request-1",
+          creationKey: "creation-1",
+          createdAt: "2026-11-30T00:00:00.000Z",
+          maxPeople: 1001,
+          candidateKeys: [],
+          requirementsRevision: 1,
+          hardCriteria: [],
+        },
+      },
+    };
+  }
+
+  it.each(["running", "failed", "cancelled"])(
+    "keeps the %s provider's partial output and source previews out of Results",
+    async (status) => {
+      db.listRunToolResults.mockResolvedValue([
+        nativeRun(status, [
+          { name: "Provisional", linkedin_url: "https://linkedin.com/in/provisional" },
+        ]),
+      ]);
+      await expect(
+        saveRecruitingPeopleSearch(deps(null), trusted, {} as never, context),
+      ).rejects.toThrow(/No people with a name/);
+      expect(db.saveRecruitingCandidatePeopleSearch).not.toHaveBeenCalled();
+    },
+  );
+
+  it("saves all 1,001 authorized final people from one native run and no preview or source author", async () => {
+    const people = Array.from({ length: 1001 }, (_, index) => ({
+      name: `Candidate ${index}`,
+      linkedin_url: `https://linkedin.com/in/candidate-${index}`,
+      hard_criteria: [],
+    }));
+    db.listRunToolResults.mockResolvedValue([nativeRun("completed", people)]);
+    await saveRecruitingPeopleSearch(deps(null), trusted, {} as never, context);
+    expect(saved()).toEqual(people.map((person) => person.name));
+  });
+
+  it("leaves inconsistent native receipt copies out of Results", async () => {
+    const person = { name: "Provisional", linkedin_url: "https://linkedin.com/in/provisional" };
+    const receipt = nativeRun("completed", [person]);
+    db.listRunToolResults.mockResolvedValue([
+      {
+        ...receipt,
+        result: {
+          ...receipt.result,
+          structuredContent: { id: "agent_run_large", status: "running" },
+        },
+      },
+    ]);
+    await expect(
+      saveRecruitingPeopleSearch(deps(null), trusted, {} as never, context),
+    ).rejects.toThrow(/No people with a name/);
+    expect(db.saveRecruitingCandidatePeopleSearch).not.toHaveBeenCalled();
+  });
+
   it("saves every search of the run on its first save", async () => {
     await saveRecruitingPeopleSearch(deps(null), trusted, {} as never, context);
     expect(saved()).toEqual(["first", "second"]);
@@ -131,25 +271,47 @@ describe("saveRecruitingPeopleSearch", () => {
     expect(saved()).toEqual(["second"]);
   });
 
+  it("saves a person once when two searches return the same LinkedIn profile", async () => {
+    const twice = call("search-2", 5, "first");
+    twice.result.content[0]!.text = "Title: first\nURL: https://linkedin.com/in/first/\n";
+    db.listRunToolResults.mockResolvedValue([twice, call("search-1", 1, "first")]);
+    await saveRecruitingPeopleSearch(deps(null), trusted, {} as never, context);
+    expect(saved()).toEqual(["first"]);
+  });
+
+  // An autosave's result names who it saved and where; the person's row holds the rest.
   const autoSave = (search: string, minute: number, key: string): Save => ({
+    id: `autosave-${search}`,
     createdAt: new Date(2026, 9, 26, 3, minute),
     idempotencyKey: `people-search-autosave:${search}`,
-    result: { candidateRows: [{ candidateKey: key, alreadyInPool: false, name: key }] },
+    result: { candidateRows: [{ rowIndex: 0, candidateKey: key, alreadyInPool: false }] },
   });
 
   it("returns the rows already saved as searches returned instead of saving them again", async () => {
-    const result = await saveRecruitingPeopleSearch(
-      deps(null, [autoSave("search-1", 2, "first"), autoSave("search-2", 6, "second")]),
-      trusted,
-      {} as never,
-      context,
-    );
+    const saving = deps(null, [
+      autoSave("search-1", 2, "first"),
+      autoSave("search-2", 6, "second"),
+    ]);
+    const result = await saveRecruitingPeopleSearch(saving, trusted, {} as never, context);
     expect(db.saveRecruitingCandidatePeopleSearch).not.toHaveBeenCalled();
-    expect(result).toMatchObject({
+    // The save names who it holds; each person is read back from their saved row.
+    expect(result).toEqual({
       status: "saved",
       newPeople: 2,
-      candidateRows: [{ candidateKey: "first" }, { candidateKey: "second" }],
+      candidateRows: [
+        { rowIndex: 0, candidateKey: "first", alreadyInPool: false, pageId: "autosave-search-1" },
+        { rowIndex: 0, candidateKey: "second", alreadyInPool: false, pageId: "autosave-search-2" },
+      ],
     });
+    expect(await savedSearchPeople((saving as { prisma: never }).prisma, result)).toMatchObject([
+      {
+        candidateKey: "first",
+        name: "Saved autosave-search-1",
+        reason: "Why the search returned them",
+        snippet: "From the saved row",
+      },
+      { candidateKey: "second", name: "Saved autosave-search-2" },
+    ]);
     expect(updateMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: { id: "save-2", status: "executing" } }),
     );

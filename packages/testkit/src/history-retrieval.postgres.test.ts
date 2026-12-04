@@ -4,10 +4,13 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { ComposioEmulator } from "@rakazo/adapters";
 import { describe, expect, it } from "vitest";
-import { discardBotIntroRun } from "./discard-bot-intro.js";
+import { waitForBotIntro } from "./bot-intro.js";
+import { makeDeploymentOwner } from "./deployment-owner.js";
 import { sessionCookieHeader } from "./index.js";
 import type { ModelEmulatorRequest } from "./model-emulator.js";
 import { startModelEmulator } from "./model-emulator.js";
+import type { ThreadSent } from "./sent-run.js";
+import { runOfSend } from "./sent-run.js";
 
 const enabled = process.env.VERIFY_DATABASE === "1" && Boolean(process.env.DATABASE_URL);
 const origin = "http://127.0.0.1:5173";
@@ -24,9 +27,10 @@ describe.skipIf(!enabled)("history retrieval through executor", () => {
       const groupMessageId = `synthetic-group-history-${randomUUID()}`;
       const assertActiveState = (request: ModelEmulatorRequest) => {
         const serialized = JSON.stringify(request.messages);
+        // The bot's MEMORY.md is loaded at the start of each run; open work is read on demand
+        // through task_catalog. A new session imports the thread's saved history as it is, and
+        // Pi compacts only near the context window, so the filler is not compacted here.
         expect(serialized).toContain("Aurora batch size must remain 37");
-        expect(serialized).toContain("Approval pending: only prepare a proposal");
-        expect(serialized).not.toContain("old-filler-1:");
       };
       const assertRedacted = (request: ModelEmulatorRequest) => {
         assertActiveState(request);
@@ -43,6 +47,7 @@ describe.skipIf(!enabled)("history retrieval through executor", () => {
       const model = await startModelEmulator({
         // The 101-message fixture thread correctly queues background history compaction.
         compactionSummary: "Earlier filler exchanges.",
+        introReply: "Ready to check history.",
         steps: [
           {
             expect: assertActiveState,
@@ -185,17 +190,20 @@ describe.skipIf(!enabled)("history retrieval through executor", () => {
           cursorApiKey: fakeSecrets[2],
         });
         stop = handles.stop;
+        const email = `history-${randomUUID()}@rakazo.test`;
         const signup = await handles.app.request("/api/auth/sign-up/email", {
           method: "POST",
           headers: { "content-type": "application/json", origin },
           body: JSON.stringify({
-            email: `history-${randomUUID()}@rakazo.test`,
+            email,
             password: "password12",
             name: "History fixture",
           }),
         });
         expect(signup.status).toBeLessThan(400);
         const cookie = sessionCookieHeader(signup);
+        // This account builds its own bot, which only the deployment owner may do.
+        await makeDeploymentOwner(handles, email);
         const rpc = async <T>(procedure: string, input: unknown): Promise<T> => {
           const response = await handles.app.request(`/rpc/${procedure}`, {
             method: "POST",
@@ -223,32 +231,39 @@ describe.skipIf(!enabled)("history retrieval through executor", () => {
           instructions: "Inspect original history without revealing credentials.",
           notifyOnFinish: false,
         });
-        await discardBotIntroRun(handles, cookie, bot.id);
+        await waitForBotIntro(handles, bot.id);
         await handles.awaitIdle?.();
         await rpc("bots/update", {
           botId: bot.id,
           modelProvider: model.model.provider,
           modelId: model.model.id,
         });
+        // The intro opened the bot's session; clearing ends it with its transcript, so the seeded
+        // messages are the thread's history when the first ask opens a new one (room-catchup.ts).
+        await rpc("threads/clear", { botId: bot.id });
         const thread = await handles.prisma.thread.findFirstOrThrow({ where: { botId: bot.id } });
+        const base = thread.nextMessageSeq;
         await handles.prisma.$transaction([
           handles.prisma.message.create({
             data: {
               id: messageId,
               threadId: thread.id,
-              seq: 0,
+              seq: base,
               role: "user",
               blocks: [
                 { kind: "text", text: `history redaction canary: ${fakeSecrets.join(" | ")}` },
               ],
             },
           }),
-          handles.prisma.thread.update({ where: { id: thread.id }, data: { nextMessageSeq: 101 } }),
+          handles.prisma.thread.update({
+            where: { id: thread.id },
+            data: { nextMessageSeq: base + 101 },
+          }),
         ]);
         await handles.prisma.message.createMany({
           data: Array.from({ length: 100 }, (_, index) => ({
             threadId: thread.id,
-            seq: index + 1,
+            seq: base + index + 1,
             role: "user",
             blocks: [
               {
@@ -258,16 +273,9 @@ describe.skipIf(!enabled)("history retrieval through executor", () => {
             ],
           })),
         });
-        await handles.prisma.memoryDocument.create({
-          data: {
-            spaceId: thread.spaceId,
-            userId: thread.userId,
-            botId: bot.id,
-            scope: "bot",
-            path: "constraints.md",
-            content: "Aurora batch size must remain 37",
-            revision: 1,
-          },
+        await handles.prisma.memoryDocument.updateMany({
+          where: { botId: bot.id, scope: "bot", path: "MEMORY.md" },
+          data: { content: "# History fixture\n\nAurora batch size must remain 37\n" },
         });
         const openWork = await handles.prisma.scratchpadItem.create({
           data: {
@@ -279,10 +287,16 @@ describe.skipIf(!enabled)("history retrieval through executor", () => {
             status: "open",
           },
         });
-        const run = await rpc<{ runId: string }>("threads/send", {
-          botId: bot.id,
-          text: "incoming-exclusive-canary: Check the redaction canary using both history tools, then write notes/proposal.txt following saved constraints.",
-        });
+        const run = {
+          runId: await runOfSend(
+            handles,
+            await rpc<ThreadSent>("threads/send", {
+              botId: bot.id,
+              text: "incoming-exclusive-canary: Check the redaction canary using both history tools, then write notes/proposal.txt following saved constraints.",
+            }),
+            { botId: bot.id },
+          ),
+        };
         await expect
           .poll(
             async () => {
@@ -314,7 +328,7 @@ describe.skipIf(!enabled)("history retrieval through executor", () => {
           instructions: "",
           notifyOnFinish: false,
         });
-        await discardBotIntroRun(handles, cookie, peer.id);
+        await waitForBotIntro(handles, peer.id);
         const group = await rpc<{ id: string; threadId: string }>("groups/create", {
           name: "History group",
           botIds: [bot.id, peer.id],
@@ -327,33 +341,23 @@ describe.skipIf(!enabled)("history retrieval through executor", () => {
             data: {
               id: groupMessageId,
               threadId: group.threadId,
-              seq: 0,
+              // After whatever creating the group already posted.
+              seq: groupThread.nextMessageSeq,
               role: "user",
               blocks: [{ kind: "text", text: "Group history canary" }],
             },
           }),
           handles.prisma.thread.update({
             where: { id: group.threadId },
-            data: { nextMessageSeq: 1 },
+            data: { nextMessageSeq: groupThread.nextMessageSeq + 1 },
           }),
         ]);
-        const historicalTask = await handles.prisma.task.create({
-          data: {
-            spaceId: groupThread.spaceId,
-            userId: groupThread.userId,
-            botId: peer.id,
-            threadId: group.threadId,
-            prompt: "Synthetic investigation",
-            status: "completed",
-          },
-        });
         const historicalRun = await handles.prisma.run.create({
           data: {
             spaceId: groupThread.spaceId,
             userId: groupThread.userId,
             botId: peer.id,
             threadId: group.threadId,
-            taskId: historicalTask.id,
             status: "completed",
             trigger: "user",
             sourceMessageId: groupMessageId,
@@ -419,6 +423,8 @@ describe.skipIf(!enabled)("history retrieval through executor", () => {
         await rm(dataDir, { recursive: true, force: true });
       }
     },
-    30000,
+    // A session releases its lease 30 s after its last activity (SESSION_HOST_TIMING), and the
+    // group turn waits for the direct chat's session to let go of the bot.
+    90_000,
   );
 });

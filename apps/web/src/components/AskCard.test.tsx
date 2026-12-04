@@ -1,10 +1,6 @@
 // @vitest-environment jsdom
 
-import {
-  answerableAskMessageIds,
-  selectedAskActionLabel,
-  timedOutAskMessageId,
-} from "@rakazo/core";
+import { answerableAskMessageIds, selectedAskActionLabel } from "@rakazo/core";
 import type { ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -26,52 +22,6 @@ import { AskCard } from "./AskCard";
 import { JumpToActiveAskContext } from "./InactiveAsk";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
-it.each([false, true])(
-  "shows the persisted deadline for a question or approval (%s) and removes it on answer",
-  (approval) => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date("2026-10-30T12:00:00.000Z"));
-    const container = document.createElement("div");
-    document.body.append(container);
-    const root = createRoot(container);
-    const expiresAt = "2026-10-31T12:00:00.000Z";
-    const block: AskBlock = {
-      kind: "ask",
-      text: "Confirm requirements",
-      status: "pending",
-      ...(approval
-        ? { approvalEffectId: "effect", actions: [{ id: "allow", label: "Allow once" }] }
-        : {}),
-    };
-    try {
-      act(() =>
-        root.render(<AskCard block={block} canAnswer expiresAt={expiresAt} onAnswer={vi.fn()} />),
-      );
-      expect(container.querySelector("time")).toBeNull();
-      act(() => vi.advanceTimersByTime(23 * 60 * 60_000 + 60_000));
-      expect(container.querySelector("time")?.dateTime).toBe(expiresAt);
-      expect(container.textContent).toContain("Expires in 59m");
-      act(() => vi.advanceTimersByTime(60 * 60_000));
-      expect(container.querySelector("time")?.textContent).toBe("Expired");
-      act(() =>
-        root.render(
-          <AskCard
-            block={{ ...block, status: "answered", answer: "Yes" }}
-            canAnswer={false}
-            expiresAt={expiresAt}
-            onAnswer={vi.fn()}
-          />,
-        ),
-      );
-      expect(container.querySelector("time")).toBeNull();
-    } finally {
-      act(() => root.unmount());
-      container.remove();
-      vi.useRealTimers();
-    }
-  },
-);
 
 it("renders native form fields, validates URL and submits typed multi-select on the same card", async () => {
   const container = document.createElement("div");
@@ -394,6 +344,12 @@ it.each([
 });
 
 it.each([
+  {
+    id: "allow",
+    label: "Confirm and send",
+    outcome: "send_approved" as const,
+    expected: "Approved",
+  },
   { id: "allow", label: "Allow once", expected: "Allowed once" },
   { id: "always", label: "Always allow this tool", expected: "Always allowed" },
   { id: "deny", label: "Deny", expected: "Denied" },
@@ -493,6 +449,36 @@ it("points a replaced card to the card that waits now", () => {
   }
 });
 
+it("distinguishes reopened approvals by the reviewed recipients and subject", () => {
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const deliveries = [
+    ["Adam", "Infrastructure"],
+    ["Adam", "Security"],
+    ["Noah", "Infrastructure"],
+    ["Noah", "Infrastructure"],
+  ];
+  try {
+    act(() => root.render(<>{deliveries.map(([person, role], index) => (
+      <AskCard key={index} messageSequence={index + 78} canAnswer={false} onAnswer={vi.fn()} block={{
+        kind: "ask", status: "answered", answer: "allow", approvalEffectId: String(index),
+        text: "Send this email", reviewedEmails: [{ to: [person!], subject: role }],
+        detail: `Original message ${index}\nTo: unrelated quoted text\nSubject: unrelated subject`,
+      }} />
+    ))}</>));
+    const cards = [...container.querySelectorAll("details")];
+    expect(cards.map(card => card.querySelector("summary")?.textContent)).toEqual(
+      deliveries.map(([person, role], index) => `View details · #${index + 78} · Allowed once · ${person} · ${role}`),
+    );
+    expect(cards[2]?.dataset.approvalId).toBe("2");
+    cards[2]?.querySelector("summary")?.click();
+    expect(cards.map(card => card.open)).toEqual([false, false, true, false]);
+    expect(cards[2]?.querySelector("pre")?.textContent).toContain("Original message 2");
+  } finally {
+    act(() => root.unmount());
+  }
+});
+
 it("closes an expired card even before its run ends, then shows the answer a message gave it", () => {
   const container = document.createElement("div");
   const root = createRoot(container);
@@ -511,6 +497,12 @@ it("closes an expired card even before its run ends, then shows the answer a mes
   try {
     render({ kind: "ask", text: "Remote or onsite?", status: "expired", actions });
     expect(container.textContent).toContain("No longer active");
+    expect(container.querySelectorAll("button")).toHaveLength(0);
+
+    render({ kind: "ask", text: "Send first email", status: "expired", actions, approvalEffectId: "send", detail: "Ada <ada@example.test>\nOriginal subject and body" });
+    const original = container.querySelector("details")!;
+    expect(original.querySelector("summary")?.textContent).toBe("View details · No longer active · Send first email");
+    expect(original.querySelector("pre")?.textContent).toBe("Ada <ada@example.test>\nOriginal subject and body");
     expect(container.querySelectorAll("button")).toHaveLength(0);
 
     render({
@@ -611,34 +603,6 @@ it.each(["Create address", "Use this address"])(
     }
   },
 );
-
-it("keeps the newest timed-out question answerable and says the work waits on it", async () => {
-  const container = document.createElement("div");
-  document.body.append(container);
-  const root = createRoot(container);
-  const onAnswer = vi.fn().mockResolvedValue(undefined);
-  const block: AskBlock = {
-    kind: "ask",
-    text: "Remote or onsite?",
-    status: "expired",
-    actions: [{ id: "remote", label: "Remote is fine" }],
-  };
-  // The transcript's rule for the newest timed-out card.
-  const canAnswer =
-    timedOutAskMessageId({ messages: [{ id: "ask-1", role: "bot", blocks: [block] }] }) === "ask-1";
-  try {
-    act(() => root.render(<AskCard block={block} canAnswer={canAnswer} onAnswer={onAnswer} />));
-    expect(container.textContent).toContain("We can't continue without your answer.");
-    expect(container.textContent).not.toContain("No longer active");
-    const remote = [...container.querySelectorAll("button")].find(
-      (button) => button.textContent === "Remote is fine",
-    );
-    await act(async () => remote!.click());
-    expect(onAnswer).toHaveBeenCalledWith("remote", undefined);
-  } finally {
-    act(() => root.unmount());
-  }
-});
 
 it("shows a card's extra inputs in place of the typed answer while it waits", () => {
   const container = document.createElement("div");

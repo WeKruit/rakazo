@@ -82,7 +82,7 @@ describe("call session", () => {
     listen.mockResolvedValue(undefined);
     answer.mockResolvedValue({ ok: true } as never);
     getThread.mockResolvedValue(snapshot([]) as never);
-    send.mockResolvedValue({ runId: "run-1", taskId: "task-1" } as never);
+    send.mockResolvedValue({ runId: "run-1" } as never);
     endCallRpc.mockResolvedValue({ ok: true } as never);
   });
 
@@ -217,7 +217,7 @@ describe("call session", () => {
   });
 
   it("drops a send that finishes after the same bot is called again", async () => {
-    let finishSend: (value: { runId: string; taskId: string }) => void = () => undefined;
+    let finishSend: (value: { runId: string }) => void = () => undefined;
     let failSend: (error: Error) => void = () => undefined;
     send.mockImplementation(
       () =>
@@ -235,7 +235,7 @@ describe("call session", () => {
     startCall({ botId: "call-bot", botName: "Ada", transcribe: false });
     const listens = listen.mock.calls.length;
     getThread.mockClear();
-    finishSend({ runId: "run-old", taskId: "task-old" });
+    finishSend({ runId: "run-old" });
     await first;
 
     expect(getThread).not.toHaveBeenCalled();
@@ -507,14 +507,14 @@ describe("call session", () => {
   });
 
   it("does not submit an earlier owner's delayed hang-up after auth changes", async () => {
-    const pendingSend = deferred<{ runId: string; taskId: string }>();
+    const pendingSend = deferred<{ runId: string }>();
     send.mockReturnValueOnce(pendingSend.promise as never);
     startCall({ botId: "call-bot", botName: "Ada", transcribe: false });
     listen.mock.calls.at(-1)?.[0]?.onFinal("private recruiting notes");
     endCall();
     discardCall();
     startCall({ botId: "next-bot", botName: "Next", transcribe: false });
-    pendingSend.resolve({ runId: "run-1", taskId: "task-1" });
+    pendingSend.resolve({ runId: "run-1" });
     await pendingSend.promise;
     await flushMicrotasks();
 
@@ -533,7 +533,7 @@ describe("call session", () => {
   });
 
   it("waits for an in-flight spoken turn before closing the call server-side", async () => {
-    const pendingSend = deferred<{ runId: string; taskId: string }>();
+    const pendingSend = deferred<{ runId: string }>();
     send.mockReturnValueOnce(pendingSend.promise as never);
     startCall({ botId: "call-bot", botName: "Ada", transcribe: false });
     listen.mock.calls.at(-1)?.[0]?.onFinal("book the flight");
@@ -543,7 +543,7 @@ describe("call session", () => {
     await flushMicrotasks();
     expect(endCallRpc).not.toHaveBeenCalled();
 
-    pendingSend.resolve({ runId: "run-1", taskId: "task-1" });
+    pendingSend.resolve({ runId: "run-1" });
     await pendingSend.promise;
     await flushMicrotasks();
     expect(endCallRpc).toHaveBeenCalledOnce();
@@ -957,7 +957,6 @@ const runningRun = {
   id: "run-1",
   botId: "call-bot",
   threadId: "thread-1",
-  taskId: "task-1",
   status: "running",
   trigger: "user",
   routineId: null,

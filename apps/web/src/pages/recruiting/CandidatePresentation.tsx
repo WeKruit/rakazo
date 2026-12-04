@@ -6,17 +6,23 @@ import type {
   RecruitingCorrespondence,
   RecruitingCrmCandidateSync,
   RecruitingCrmTarget,
-  RecruitingResearchAction,
 } from "@rakazo/contracts";
-import { isVendorUrl } from "@rakazo/core";
+import { isVendorUrl, vendorNeutralServiceName } from "@rakazo/core";
 import { Badge, Checkbox } from "@rakazo/ui-web";
 import { ArrowRight, Bookmark, BriefcaseBusiness, Building2, MapPin, Sparkles } from "lucide-react";
 import type { Ref } from "react";
 import { quickOutput } from "../recruiting/quickOutput";
 import type { Snapshot } from "../recruiting/workspace-types";
+import { CurrentHardRequirements } from "./CurrentHardRequirements";
 import { LinkedInIcon } from "./LinkedInIcon";
 import { ProfileMailIcon } from "./ProfileMailIcon";
+import { useRoleMatchGrade } from "./useRoleMatchGrade";
 import { VerdictLabel } from "./VerdictLabel";
+
+/** Imported evidence belongs to the recruiter. Search reports can also cite private service URLs. */
+function reportLinks(urls: readonly string[], fromSearch: boolean) {
+  return fromSearch ? urls.filter((url) => !isVendorUrl(url)) : urls;
+}
 
 export function CandidateDecision({ decision }: Pick<RecruitingCandidate, "decision">) {
   if (!decision) return null;
@@ -70,7 +76,7 @@ export function CandidateResumeStatus({ value }: { value: string }) {
   }
 }
 
-export function CandidateProfile({
+export function CandidateResume({
   candidate,
   showDiagnostics = false,
 }: {
@@ -80,6 +86,40 @@ export function CandidateProfile({
   const resumeStatus = candidate.latestSource?.report?.fields
     .find((field) => field.label === "Resume status")
     ?.value?.trim();
+  return candidate.resumeUrl ? (
+    <a className="underline" href={candidate.resumeUrl} target="_blank" rel="noreferrer">
+      <Trans>Resume</Trans>
+      {resumeStatus ? (
+        <> ({showDiagnostics ? resumeStatus : <CandidateResumeStatus value={resumeStatus} />})</>
+      ) : null}
+    </a>
+  ) : (
+    <span className="text-muted-foreground">
+      {resumeStatus ? (
+        <>
+          <Trans>Resume</Trans>:{" "}
+          {showDiagnostics ? resumeStatus : <CandidateResumeStatus value={resumeStatus} />}
+        </>
+      ) : (
+        <Trans>Resume missing</Trans>
+      )}
+    </span>
+  );
+}
+
+export function CandidateProfile({
+  candidate,
+  showDiagnostics = false,
+  hideResume = false,
+}: {
+  candidate: RecruitingCandidate;
+  showDiagnostics?: boolean;
+  hideResume?: boolean;
+}) {
+  const evidenceUrls = reportLinks(
+    candidate.evidenceUrls ?? [],
+    !showDiagnostics && Boolean(candidate.latestSource?.providerTaskId),
+  );
   return (
     <div className="space-y-1 text-xs">
       {!candidate.name ? (
@@ -103,30 +143,9 @@ export function CandidateProfile({
             <Trans>LinkedIn missing</Trans>
           </span>
         )}
-        {candidate.resumeUrl ? (
-          <a className="underline" href={candidate.resumeUrl} target="_blank" rel="noreferrer">
-            <Trans>Resume</Trans>
-            {resumeStatus ? (
-              <>
-                {" "}
-                ({showDiagnostics ? resumeStatus : <CandidateResumeStatus value={resumeStatus} />})
-              </>
-            ) : null}
-          </a>
-        ) : (
-          <span className="text-muted-foreground">
-            {resumeStatus ? (
-              <>
-                <Trans>Resume</Trans>:{" "}
-                {showDiagnostics ? resumeStatus : <CandidateResumeStatus value={resumeStatus} />}
-              </>
-            ) : (
-              <Trans>Resume missing</Trans>
-            )}
-          </span>
-        )}
+        {!hideResume && <CandidateResume candidate={candidate} showDiagnostics={showDiagnostics} />}
       </div>
-      {candidate.discoveryCount || candidate.issues.length || candidate.evidenceUrls?.length ? (
+      {candidate.discoveryCount || candidate.issues.length || evidenceUrls.length ? (
         <details>
           <summary className="cursor-pointer text-muted-foreground">
             <Trans>Profile details</Trans>
@@ -135,7 +154,7 @@ export function CandidateProfile({
             <p>{showDiagnostics ? "provider_report" : <Trans>Research findings</Trans>}</p>
           ) : null}
           {showDiagnostics ? candidate.issues.map((issue) => <p key={issue}>{issue}</p>) : null}
-          {candidate.evidenceUrls?.map((url) => (
+          {evidenceUrls.map((url) => (
             <a
               key={url}
               className="block break-all underline"
@@ -243,6 +262,13 @@ export function CandidateResearchMatch({
 }) {
   const { t } = useLingui();
   const source = candidate.latestSource;
+  const { original, summary } = useRoleMatchGrade(candidate.ranking);
+  if (candidate.origin === "recruiter_outreach")
+    return (
+      <p className="text-xs text-muted-foreground">
+        <Trans>Recruiter-provided · contacted</Trans>
+      </p>
+    );
   const hasHigherRank = source?.report?.fields.some((field) =>
     ["Updated rank", "Overall rank", "Rank"].includes(field.label),
   );
@@ -276,6 +302,10 @@ export function CandidateResearchMatch({
         <Trans>Research match</Trans>
       </dt>
       <dd>
+        <p>
+          {summary}
+          {original?.reason ? <span className="block">{original.reason}</span> : null}
+        </p>
         {source && roleRevisionId && source.roleRevisionId !== roleRevisionId ? (
           <p className="text-muted-foreground">
             <Trans>Saved before latest role update</Trans>
@@ -287,54 +317,59 @@ export function CandidateResearchMatch({
           </p>
         ) : (
           <>
-            {!hasMatchRating ? (
+            {!original && !hasMatchRating ? (
               <p className="text-muted-foreground">
                 <Trans>Score / tier not returned</Trans>
               </p>
             ) : null}
             {fields?.length ? (
-              <dl>
-                {fields.map((field) => (
-                  <div
-                    key={field.label}
-                    className={`flex flex-wrap gap-x-2 ${field.providerStatus ? "hire-candidate-criterion" : ""}`}
-                  >
-                    <dt className="text-muted-foreground">{field.label}</dt>
-                    <dd
-                      className={`wrap-anywhere ${
-                        compact
-                          ? showDiagnostics &&
-                            ["Recommendation", "Match judgment"].includes(field.label)
-                            ? "line-clamp-2"
-                            : ""
-                          : "whitespace-pre-wrap text-base"
-                      }`}
+              <div>
+                <p className="text-muted-foreground">
+                  <Trans>Saved source report</Trans>
+                </p>
+                <dl>
+                  {fields.map((field) => (
+                    <div
+                      key={field.label}
+                      className={`flex flex-wrap gap-x-2 ${field.providerStatus ? "hire-candidate-criterion" : ""}`}
                     >
-                      {field.providerStatus ? (
-                        <CandidateReportValue
-                          label={field.label}
-                          value={field.value}
-                          providerStatus={field.providerStatus}
-                          compact={compact}
-                        />
-                      ) : field.value === null ? (
-                        <Trans>Unknown</Trans>
-                      ) : showDiagnostics ||
-                        !["Recommendation", "Match judgment", "Fit reasons"].includes(
-                          field.label,
-                        ) ? (
-                        field.value
-                      ) : (
-                        <CandidateReportValue
-                          label={field.label}
-                          value={recruitingMatchSummaryText(field.value)}
-                          compact={compact}
-                        />
-                      )}
-                    </dd>
-                  </div>
-                ))}
-              </dl>
+                      <dt className="text-muted-foreground">{field.label}</dt>
+                      <dd
+                        className={`wrap-anywhere ${
+                          compact
+                            ? showDiagnostics &&
+                              ["Recommendation", "Match judgment"].includes(field.label)
+                              ? "line-clamp-2"
+                              : ""
+                            : "whitespace-pre-wrap text-base"
+                        }`}
+                      >
+                        {field.providerStatus ? (
+                          <CandidateReportValue
+                            label={field.label}
+                            value={field.value}
+                            providerStatus={field.providerStatus}
+                            compact={compact}
+                          />
+                        ) : field.value === null ? (
+                          <Trans>Unknown</Trans>
+                        ) : showDiagnostics ||
+                          !["Recommendation", "Match judgment", "Fit reasons"].includes(
+                            field.label,
+                          ) ? (
+                          field.value
+                        ) : (
+                          <CandidateReportValue
+                            label={field.label}
+                            value={recruitingMatchSummaryText(field.value)}
+                            compact={compact}
+                          />
+                        )}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              </div>
             ) : null}
           </>
         )}
@@ -357,7 +392,7 @@ export function SourcingCandidateCard({
   selected: boolean;
   triggerRef?: Ref<HTMLButtonElement>;
   onOpen: (trigger: HTMLButtonElement) => void;
-  onShortlist: () => void;
+  onShortlist?: () => void;
   shortlistPending: boolean;
   shortlistFailed: boolean;
   onEmailDraft?: () => void;
@@ -365,12 +400,7 @@ export function SourcingCandidateCard({
   const { t } = useLingui();
   const name = candidate.name ?? t`Unnamed candidate`;
   const fields = candidate.latestSource?.report?.fields ?? [];
-  const match = ["Match tier", "Grade", "Match score", "Score"]
-    .map((label) => fields.find((field) => field.label === label && field.value !== null))
-    .find(Boolean);
-  const summary = ["Fit reasons", "Recommendation", "Match judgment"]
-    .map((label) => fields.find((field) => field.label === label && field.value))
-    .find(Boolean);
+  const { original, summary } = useRoleMatchGrade(candidate.ranking);
   const employer = fields.find((field) =>
     ["Company context", "Employer context", "Employer description", "Company description"].includes(
       field.label,
@@ -380,12 +410,14 @@ export function SourcingCandidateCard({
   return (
     <article className="hire-candidate-card" data-selected={selected || undefined}>
       <div className="hire-card-top">
-        <Checkbox
-          aria-label={t`Shortlist ${name}`}
-          checked={candidate.shortlisted}
-          disabled={shortlistPending}
-          onCheckedChange={onShortlist}
-        />
+        {onShortlist ? (
+          <Checkbox
+            aria-label={t`Shortlist ${name}`}
+            checked={candidate.shortlisted}
+            disabled={shortlistPending}
+            onCheckedChange={onShortlist}
+          />
+        ) : null}
         <button
           type="button"
           ref={triggerRef}
@@ -410,12 +442,15 @@ export function SourcingCandidateCard({
             </small>
           </span>
         </button>
-        {match ? (
-          <span className="hire-match-score">
-            {match.label}: {match.value}
+        {candidate.origin === "recruiter_outreach" ? (
+          <span className="text-xs text-muted-foreground">
+            <Trans>Recruiter-provided · contacted</Trans>
           </span>
-        ) : null}
+        ) : (
+          <span className="hire-match-score">{summary}</span>
+        )}
       </div>
+      <CurrentHardRequirements qualification={candidate.qualification} withHeading />
       <div className="hire-card-history">
         <span>
           <BriefcaseBusiness size={16} aria-hidden />
@@ -441,19 +476,11 @@ export function SourcingCandidateCard({
             ) : null}
           </div>
         </div>
-      ) : summary ? (
+      ) : null}
+      {original?.reason ? (
         <div className="hire-card-evidence">
           <Sparkles size={14} aria-hidden />
-          <div>
-            <p>{recruitingMatchSummaryText(summary.value!)}</p>
-            {summary.sourceUrls
-              .filter((url) => !isVendorUrl(url))
-              .map((url) => (
-                <a key={url} href={url} target="_blank" rel="noreferrer">
-                  {new URL(url).hostname}
-                </a>
-              ))}
-          </div>
+          <p>{original.reason}</p>
         </div>
       ) : null}
       {employer ? (
@@ -462,7 +489,7 @@ export function SourcingCandidateCard({
           <div>
             <strong>{employer.label}</strong>
             <p>{employer.value ?? t`Unknown`}</p>
-            {employer.sourceUrls.map((url) => (
+            {reportLinks(employer.sourceUrls, Boolean(candidate.latestSource?.providerTaskId)).map((url) => (
               <a key={url} href={url} target="_blank" rel="noreferrer">
                 {new URL(url).hostname}
               </a>
@@ -477,17 +504,23 @@ export function SourcingCandidateCard({
         </p>
       ) : null}
       <div className="hire-card-actions">
-        <button
-          type="button"
-          disabled={shortlistPending}
-          onClick={onShortlist}
-          aria-label={
-            candidate.shortlisted ? t`Remove ${name} from shortlist` : t`Add ${name} to shortlist`
-          }
-        >
-          <Bookmark size={16} aria-hidden fill={candidate.shortlisted ? "currentColor" : "none"} />
-          {candidate.shortlisted ? <Trans>Shortlisted</Trans> : <Trans>Shortlist</Trans>}
-        </button>
+        {onShortlist ? (
+          <button
+            type="button"
+            disabled={shortlistPending}
+            onClick={onShortlist}
+            aria-label={
+              candidate.shortlisted ? t`Remove ${name} from shortlist` : t`Add ${name} to shortlist`
+            }
+          >
+            <Bookmark
+              size={16}
+              aria-hidden
+              fill={candidate.shortlisted ? "currentColor" : "none"}
+            />
+            {candidate.shortlisted ? <Trans>Shortlisted</Trans> : <Trans>Shortlist</Trans>}
+          </button>
+        ) : null}
         {onEmailDraft ? (
           <button type="button" onClick={onEmailDraft}>
             <ProfileMailIcon className="size-4" />
@@ -505,28 +538,6 @@ export function SourcingCandidateCard({
         </button>
       </div>
     </article>
-  );
-}
-
-export function ResearchActionStatus({ action }: { action: RecruitingResearchAction }) {
-  return (
-    <>
-      {action.kind === "create" ? <Trans>New search</Trans> : <Trans>Search follow-up</Trans>}
-      {" · "}
-      {action.deliveryState === "prepared" ? (
-        <Trans>Prepared</Trans>
-      ) : action.deliveryState === "sending" ? (
-        <Trans>Submitting</Trans>
-      ) : action.deliveryState === "accepted" ? (
-        <Trans>Submitted</Trans>
-      ) : action.deliveryState === "rejected" ? (
-        <Trans>Not accepted</Trans>
-      ) : action.deliveryState === "superseded" ? (
-        <Trans>Replaced</Trans>
-      ) : (
-        <Trans>Outcome unknown</Trans>
-      )}
-    </>
   );
 }
 
@@ -585,7 +596,9 @@ export function CandidateReport({
   report,
   showDiagnostics = false,
   condensed = false,
+  fromSearch = false,
 }: {
+  fromSearch?: boolean;
   report: RecruitingCandidateReport;
   showDiagnostics?: boolean;
   condensed?: boolean;
@@ -617,7 +630,7 @@ export function CandidateReport({
               {field.reasoning ? (
                 <p className="whitespace-pre-wrap text-muted-foreground">{field.reasoning}</p>
               ) : null}
-              {field.sourceUrls.map((url) => (
+              {reportLinks(field.sourceUrls, fromSearch && !showDiagnostics).map((url) => (
                 <a
                   key={url}
                   className="block break-all underline"
@@ -654,7 +667,7 @@ export function CandidateReport({
           );
         })}
       </FieldList>
-      {report.sourceUrls
+      {reportLinks(report.sourceUrls, fromSearch && !showDiagnostics)
         .filter((url) => !fieldUrls.has(url))
         .map((url) => (
           <a
@@ -683,7 +696,11 @@ export const CONTACT_STATUS_LABELS = [
 export function CandidateCriteria({ candidate }: { candidate: RecruitingCandidate }) {
   const fields = candidate.latestSource?.report?.fields.filter((field) => field.providerStatus);
   return fields?.length ? (
-    <CandidateReport condensed report={{ fields, sourceUrls: [] }} />
+    <CandidateReport
+      condensed
+      report={{ fields, sourceUrls: [] }}
+      fromSearch={Boolean(candidate.latestSource?.providerTaskId)}
+    />
   ) : (
     <span className="text-muted-foreground">
       <Trans>Not returned</Trans>
@@ -701,10 +718,6 @@ export function CandidateSourceRound({
 }) {
   const source = candidate.latestSource;
   if (source && source.providerTaskId === null) return <Trans>Imported list</Trans>;
-  const index = source?.actionId
-    ? (research?.actions.findIndex((action) => action.id === source.actionId) ?? -1)
-    : -1;
-  if (index >= 0) return <Trans>Search update {index + 1}</Trans>;
   const observation = research?.observations.find((item) => item.effectId === source?.effectId);
   return observation ? (
     <>
@@ -760,7 +773,10 @@ export function CandidateContactFields({
   return (
     <>
       {fields.length ? (
-        <CandidateReport report={{ fields, sourceUrls: [] }} />
+        <CandidateReport
+          report={{ fields, sourceUrls: [] }}
+          fromSearch={Boolean(candidate.latestSource?.providerTaskId)}
+        />
       ) : (
         <span className="text-muted-foreground">
           <Trans>Not returned</Trans>
@@ -771,7 +787,10 @@ export function CandidateContactFields({
           <summary className="cursor-pointer text-xs text-muted-foreground">
             <Trans>Original source</Trans>
           </summary>
-          <CandidateReport report={{ fields: originalFields, sourceUrls: [] }} />
+          <CandidateReport
+            report={{ fields: originalFields, sourceUrls: [] }}
+            fromSearch={Boolean(candidate.latestSource?.providerTaskId)}
+          />
         </details>
       ) : null}
       {kind === "status"
@@ -780,7 +799,7 @@ export function CandidateContactFields({
               className="mt-2 text-xs text-muted-foreground"
               key={`${contact.source}:${contact.checkedAt}`}
             >
-              {contact.source} ·{" "}
+              {contact.imported ? contact.source : vendorNeutralServiceName(contact.source)} ·{" "}
               <time dateTime={contact.checkedAt}>
                 {new Date(contact.checkedAt).toLocaleString()}
               </time>

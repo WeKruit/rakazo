@@ -13,6 +13,8 @@ function store(input: {
   emails: Record<string, unknown>[];
   assigned: string[];
   taken?: boolean;
+  /** Another account's role is bound to the campaign, hidden by row-level security. */
+  boundElsewhere?: boolean;
   earlier?: Record<string, unknown>;
 }) {
   const created: Record<string, unknown>[] = [];
@@ -31,22 +33,26 @@ function store(input: {
             ]
           : [],
       ),
+    },
+    recruitingRoleCampaign: {
       findFirst: vi.fn(async () => (input.taken ? { id: "someone-else" } : null)),
       findUnique: vi.fn(async () => input.earlier ?? null),
       update: vi.fn(async (args: Record<string, unknown>) => {
         updated.push(args);
         return args;
       }),
-      create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
-        created.push(data);
-        return data;
+      upsert: vi.fn(async ({ create }: { create: Record<string, unknown> }) => {
+        created.push(create);
+        return create;
       }),
     },
     sendingMailboxAssignment: {
       findMany: vi.fn(async () => input.assigned.map((email) => ({ email }))),
     },
+    recruitingSendingMailbox: { findMany: vi.fn(async () => []) },
     recruitingRole: { findFirst: vi.fn(async () => ({ title: "Backend Engineer" })) },
     mcpServer: { findMany: vi.fn(async () => [{ id: "server-1" }]) },
+    $queryRaw: vi.fn(async () => (input.boundElsewhere ? [{ id: campaign }] : [])),
   };
   return { prisma: prisma as never, created, updated };
 }
@@ -62,16 +68,15 @@ describe("bindImportedCampaigns", () => {
       expect.objectContaining({
         runId: "run-1",
         spaceId: "space-1",
-        kind: "instantly_role_campaign",
-        idempotencyKey: "instantly-role-campaign:server-1:role-1:history",
-        request: { roleId: "role-1", serverId: "server-1", importedHistory: true },
-        result: {
-          campaignId: campaign,
-          campaignName: "Backend Engineer",
-          eaccount: "a@x.com",
-          leads: {},
-          created: false,
-        },
+        userId: "user-1",
+        roleId: "role-1",
+        mcpServerId: "server-1",
+        link: "history",
+        key: "instantly-role-campaign:server-1:role-1:history",
+        campaignId: campaign,
+        campaignName: "Backend Engineer",
+        eaccount: "a@x.com",
+        state: { leads: {}, created: false, importedHistory: true },
       }),
     ]);
   });
@@ -79,8 +84,10 @@ describe("bindImportedCampaigns", () => {
   it("turns an earlier link nobody was added through into history, so new people get the role's own campaign", async () => {
     const earlier = {
       id: "binding-1",
-      request: { roleId: "role-1", serverId: "server-1", importedHistory: true },
-      result: { campaignId: campaign, leads: {} },
+      campaignId: campaign,
+      campaignName: null,
+      eaccount: null,
+      state: { leads: {}, importedHistory: true } as Record<string, unknown>,
     };
     const { prisma, created, updated } = store({
       emails: [mail(campaign, "a@x.com")],
@@ -92,14 +99,17 @@ describe("bindImportedCampaigns", () => {
     expect(updated).toEqual([
       {
         where: { id: "binding-1" },
-        data: { idempotencyKey: "instantly-role-campaign:server-1:role-1:history" },
+        data: { key: "instantly-role-campaign:server-1:role-1:history", link: "history" },
       },
     ]);
     // Someone was already added through it: it stays the role's own campaign.
     const used = store({
       emails: [mail(campaign, "a@x.com")],
       assigned: ["a@x.com"],
-      earlier: { ...earlier, result: { campaignId: campaign, leads: { k: { email: "p@y.com" } } } },
+      earlier: {
+        ...earlier,
+        state: { importedHistory: true, leads: { k: { email: "p@y.com" } } },
+      },
       taken: true,
     });
     await expect(bindImportedCampaigns(used.prisma, "user-1")).resolves.toBe(0);
@@ -111,6 +121,7 @@ describe("bindImportedCampaigns", () => {
       { emails: [mail(campaign, "a@x.com"), mail(campaign, "c@x.com")], assigned: ["a@x.com"] },
       { emails: [mail(campaign, "a@x.com"), mail(other, "a@x.com")], assigned: ["a@x.com"] },
       { emails: [mail(campaign, "a@x.com")], assigned: ["a@x.com"], taken: true },
+      { emails: [mail(campaign, "a@x.com")], assigned: ["a@x.com"], boundElsewhere: true },
     ]) {
       const { prisma, created } = store(input);
       await expect(bindImportedCampaigns(prisma, "user-1")).resolves.toBe(0);

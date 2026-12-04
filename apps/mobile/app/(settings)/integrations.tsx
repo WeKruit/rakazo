@@ -26,6 +26,7 @@ import { NativeActionButton } from "../../components/native-action-button";
 import { Chevron } from "../../components/row-accessories";
 import { rpc } from "../../lib/api";
 import { mobileTokens } from "../../lib/appearance";
+import { useDeploymentOwner } from "../../lib/deployment-owner";
 import { useI18n } from "../../lib/i18n";
 import type { IntegrationsCacheScope, IntegrationsSnapshot } from "../../lib/integrations-cache";
 import {
@@ -53,6 +54,7 @@ export default function Integrations() {
   const { t } = useI18n();
   const { width } = useWindowDimensions();
   const catalogColumns = width >= 480 ? 2 : 1;
+  const owner = useDeploymentOwner();
   const [catalog, setCatalog] = useState<ConnectionCatalogItem[]>([]);
   const [connections, setConnections] = useState<Connection[]>([]);
   const [query, setQuery] = useState("");
@@ -147,9 +149,19 @@ export default function Integrations() {
     });
   }
 
-  const featuredTiles = useMemo(() => buildFeaturedConnectorTiles(catalog), [catalog]);
+  // A recruiter connects only their Gmail and calendar (P18); the rest of the catalog is the owner's.
+  const featuredTiles = useMemo(
+    () =>
+      buildFeaturedConnectorTiles(catalog).filter(
+        (tile) => owner || tile.id === "gmail" || tile.id === "google-calendar",
+      ),
+    [catalog, owner],
+  );
   const showFeatured = !query.trim();
-  const catalogApps = useMemo(() => filterConnectionCatalogItems(catalog, query), [catalog, query]);
+  const catalogApps = useMemo(
+    () => (owner ? filterConnectionCatalogItems(catalog, query) : []),
+    [catalog, query, owner],
+  );
   const renderedApps = catalogApps.slice(0, visibleCount);
 
   const detailItem = useMemo(() => {
@@ -718,7 +730,7 @@ export default function Integrations() {
         contentInsetAdjustmentBehavior="automatic"
         keyboardShouldPersistTaps="handled"
       >
-        {!detailItem ? (
+        {!detailItem && owner ? (
           <TextInput
             value={query}
             onChangeText={(value) => {
@@ -825,21 +837,23 @@ export default function Integrations() {
               />
             ) : null}
 
-            <Pressable
-              accessibilityRole="button"
-              accessibilityState={{ expanded: advancedOpen }}
-              testID="integrations-advanced"
-              onPress={() => {
-                if (advancedOpen) closeAdvanced();
-                else setAdvancedOpen(true);
-              }}
-              style={styles.advancedToggle}
-            >
-              <Text style={styles.advancedLabel}>{t("Advanced")}</Text>
-              <Chevron expanded={advancedOpen} />
-            </Pressable>
+            {owner ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ expanded: advancedOpen }}
+                testID="integrations-advanced"
+                onPress={() => {
+                  if (advancedOpen) closeAdvanced();
+                  else setAdvancedOpen(true);
+                }}
+                style={styles.advancedToggle}
+              >
+                <Text style={styles.advancedLabel}>{t("Advanced")}</Text>
+                <Chevron expanded={advancedOpen} />
+              </Pressable>
+            ) : null}
 
-            {advancedOpen ? (
+            {owner && advancedOpen ? (
               <View style={styles.advancedBody}>
                 <View style={styles.accountActions}>
                   {(["mcp", "api", "graphql", "executor", "treg"] as const).map((kind) => (

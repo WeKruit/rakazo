@@ -1,10 +1,9 @@
 import { GROUP_MEMBER_MAX, GROUP_MEMBER_MIN } from "./conversation-limits.js";
+import { RecruitingRequestProgressSchema } from "./recruiting-request-progress.js";
 
 export {
   GROUP_MEMBER_MAX,
   GROUP_MEMBER_MIN,
-  REPLY_QUOTE_MAX_LENGTH,
-  truncateReplyQuote,
 } from "./conversation-limits.js";
 
 import * as z from "zod";
@@ -123,6 +122,8 @@ export const GroupSchema = z.object({
   archivedAt: z.string().nullable(),
   members: z.array(GroupMemberSchema),
   threadId: Id,
+  /** The owned recruiting role whose active source conversation this is. */
+  roleId: Id.optional(),
   crmRoleReference: RecruitingCrmRoleReferenceSchema.optional(),
   preview: z.string(),
   unread: z.boolean(),
@@ -132,6 +133,10 @@ export const GroupSchema = z.object({
   working: z.boolean().optional(),
   /** What the user owes: a confirmation of an exact action, or an answer to a question. */
   attention: z.enum(["approval", "question"]).nullable().optional(),
+  /** Unique, Exa-verified people shown for the current recruiter request. */
+  progress: RecruitingRequestProgressSchema.optional(),
+  /** For a role's conversation: a people search is running for the role. */
+  searching: z.boolean().optional(),
   updatedAt: z.string(),
   createdAt: z.string(),
 });
@@ -653,6 +658,18 @@ export type TaughtSkill = z.infer<typeof TaughtSkillSchema>;
 export const AgentSkillSourceSchema = z.enum(["user", "builtin", "plugin"]);
 export type AgentSkillSource = z.infer<typeof AgentSkillSourceSchema>;
 
+export const AgentSkillRoleScopeSchema = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("all") }),
+  z.strictObject({
+    kind: z.literal("selected"),
+    roleIds: z
+      .array(Id)
+      .min(1)
+      .refine((ids) => new Set(ids).size === ids.length, "Duplicate role"),
+  }),
+]);
+export type AgentSkillRoleScope = z.infer<typeof AgentSkillRoleScopeSchema>;
+
 export const AgentSkillSchema = z.object({
   id: Id,
   name: z.string(),
@@ -660,6 +677,9 @@ export const AgentSkillSchema = z.object({
   content: z.string(),
   source: AgentSkillSourceSchema,
   readOnly: z.boolean(),
+  enabled: z.boolean(),
+  roleScope: AgentSkillRoleScopeSchema,
+  revision: z.number().int().positive(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });
@@ -671,6 +691,9 @@ export const AgentSkillCatalogEntrySchema = AgentSkillSchema.pick({
   description: true,
   source: true,
   readOnly: true,
+  enabled: true,
+  roleScope: true,
+  revision: true,
 }).extend({
   /** A requirement the skill declares that this account is missing, e.g. "needs connection gmail". */
   unavailable: z.string().optional(),
@@ -679,6 +702,8 @@ export type AgentSkillCatalogEntry = z.infer<typeof AgentSkillCatalogEntrySchema
 
 export const CreateAgentSkillInput = z
   .object({
+    roleScope: AgentSkillRoleScopeSchema.optional(),
+    enabled: z.boolean().optional(),
     content: z.string().min(1).max(100_000).optional(),
     name: z.string().min(1).max(80).optional(),
     description: z.string().min(1).max(2000).optional(),
@@ -698,6 +723,10 @@ export const CreateAgentSkillInput = z
 export const UpdateAgentSkillInput = z
   .object({
     skillId: Id,
+    roleScope: AgentSkillRoleScopeSchema.optional(),
+    enabled: z.boolean().optional(),
+    expectedRevision: z.number().int().positive().optional(),
+    restoreRevision: z.number().int().positive().optional(),
     content: z.string().min(1).max(100_000).optional(),
     name: z.string().min(1).max(80).optional(),
     description: z.string().min(1).max(2000).optional(),
@@ -708,7 +737,10 @@ export const UpdateAgentSkillInput = z
       input.content === undefined &&
       input.name === undefined &&
       input.description === undefined &&
-      input.body === undefined
+      input.body === undefined &&
+      input.roleScope === undefined &&
+      input.enabled === undefined &&
+      input.restoreRevision === undefined
     ) {
       ctx.addIssue({
         code: "custom",
@@ -716,7 +748,52 @@ export const UpdateAgentSkillInput = z
         path: ["content"],
       });
     }
+    if (
+      input.restoreRevision !== undefined &&
+      [input.content, input.name, input.description, input.body].some(
+        (value) => value !== undefined,
+      )
+    )
+      ctx.addIssue({
+        code: "custom",
+        path: ["restoreRevision"],
+        message: "Choose a saved revision or edited content.",
+      });
   });
+
+const personalSkillRequest = { sourceQuote: z.string().trim().min(1).max(4000) };
+export const PersonalSkillsToolInput = z.discriminatedUnion("operation", [
+  z.strictObject({
+    operation: z.literal("list"),
+    offset: z.number().int().nonnegative().optional(),
+    ...personalSkillRequest,
+  }),
+  z.strictObject({
+    operation: z.literal("publish"),
+    name: z.string().trim().min(1).max(80),
+    description: z.string().trim().min(1).max(2000),
+    roleScope: AgentSkillRoleScopeSchema,
+    procedureSource: z.enum(["currentRequest", "approvedProposal"]),
+    procedureQuote: z.string().trim().min(1).max(100_000),
+    ...personalSkillRequest,
+  }),
+  CreateAgentSkillInput.safeExtend({
+    operation: z.literal("author"),
+    roleScope: AgentSkillRoleScopeSchema,
+    ...personalSkillRequest,
+  }),
+  UpdateAgentSkillInput.safeExtend({
+    operation: z.literal("update"),
+    expectedRevision: z.number().int().positive(),
+    ...personalSkillRequest,
+  }),
+  z.strictObject({
+    operation: z.literal("remove"),
+    skillId: Id,
+    expectedRevision: z.number().int().positive(),
+    ...personalSkillRequest,
+  }),
+]);
 
 export const MemoryDocumentSchema = z.object({
   id: Id,
@@ -769,12 +846,6 @@ export const ActionApprovalRuleSchema = z.object({
   createdAt: z.string(),
 });
 export type ActionApprovalRule = z.infer<typeof ActionApprovalRuleSchema>;
-
-export const ActionAutoReviewSettingsSchema = z.object({
-  enabled: z.boolean(),
-  checkerAvailable: z.boolean(),
-});
-export type ActionAutoReviewSettings = z.infer<typeof ActionAutoReviewSettingsSchema>;
 
 export const CapabilityInstallSchema = z.object({
   id: Id,
@@ -946,8 +1017,6 @@ export type UsageAmounts = z.infer<typeof UsageAmountsSchema>;
 
 export const UsageCostsSchema = z.object({
   canViewInternalCosts: z.boolean(),
-  /** Credits left from the account's grant; null when the account is not limited. */
-  remaining: z.number().nonnegative().nullable(),
   total: UsageAmountsSchema,
   month: UsageAmountsSchema,
   days: z.array(UsageAmountsSchema.extend({ day: z.string() })),
@@ -1043,7 +1112,6 @@ export const WorkMetricsSchema = z.object({
   }),
   experience: z.object({
     firstReply: LatencySchema,
-    interject: LatencySchema,
     unansweredInputs: z.number().int(),
     inputs: z.number().int(),
   }),
@@ -1135,21 +1203,10 @@ export const MessagingChannelMembershipSchema = z.object({
 });
 export type MessagingChannelMembership = z.infer<typeof MessagingChannelMembershipSchema>;
 
-export const MessagingAgentConnectionSchema = z.object({
-  id: Id,
-  peerBotName: z.string(),
-  peerOwnerLabel: z.string(),
-  status: z.enum(["pending", "approved", "declined", "revoked"]),
-  /** true when the caller's bot is the target (only the target can respond). */
-  incoming: z.boolean(),
-});
-export type MessagingAgentConnection = z.infer<typeof MessagingAgentConnectionSchema>;
-
 export const RunSchema = z.object({
   id: Id,
   botId: Id,
   threadId: Id,
-  taskId: Id,
   status: RunStatus,
   trigger: RunTriggerSchema,
   routineId: Id.nullable(),
@@ -1184,6 +1241,9 @@ export type BackgroundWorkTiming = z.infer<typeof BackgroundWorkTimingSchema>;
 export const ThreadBackgroundTaskSchema = z.object({
   id: Id,
   kind: z.enum(["cloud_agent", "run", "agent_run"]),
+  /** Persisted task title or original instruction, when one was saved in this conversation. */
+  description: z.string().optional(),
+  sourceMessageId: Id.optional(),
   status: z.enum(["running", "cancelling"]),
   /** When the work was first seen running; optional for older servers. */
   startedAt: IsoDate.optional(),
@@ -1200,6 +1260,8 @@ export const ThreadSnapshotSchema = z.object({
   queuedMessageIds: z.array(Id).optional(),
   backgroundWork: z.array(BackgroundWorkTimingSchema).optional(),
   backgroundTasks: z.array(ThreadBackgroundTaskSchema).optional(),
+  roleSearchActive: z.boolean().optional(),
+  approvalVerificationActive: z.boolean().optional(),
   olderCursor: z.number().int().nonnegative().nullable(),
   /** Oldest seq of the latest-message window (excludes merged waiting cards); null when empty. */
   messagesCursor: z.number().int().nonnegative().nullable().optional(),
@@ -1317,30 +1379,6 @@ export const ModelCredentialSchema = z.object({
 });
 export type ModelCredential = z.infer<typeof ModelCredentialSchema>;
 
-export const MAX_MODEL_BACKUPS = 10;
-export const ModelBackupChoiceSchema = z.object({
-  provider: z.string().trim().min(1).max(128),
-  modelId: z.string().trim().min(1).max(512),
-});
-export type ModelBackupChoice = z.infer<typeof ModelBackupChoiceSchema>;
-export const ModelBackupListSchema = z
-  .array(ModelBackupChoiceSchema)
-  .max(MAX_MODEL_BACKUPS)
-  .superRefine((choices, ctx) => {
-    const seen = new Set<string>();
-    for (const [index, choice] of choices.entries()) {
-      const key = JSON.stringify([choice.provider, choice.modelId]);
-      if (seen.has(key)) {
-        ctx.addIssue({
-          code: "custom",
-          message: "Backup models must be unique",
-          path: [index],
-        });
-      }
-      seen.add(key);
-    }
-  });
-
 export const OPENAI_COMPATIBLE_PROVIDER_ID = "openai-compatible";
 
 export const ModelConnectInputSchema = z
@@ -1440,14 +1478,6 @@ export const ModelOAuthBeginSchema = z.discriminatedUnion("mode", [
   ModelOAuthBeginBaseSchema.extend({ mode: z.literal("auth-url") }),
 ]);
 export type ModelOAuthBegin = z.infer<typeof ModelOAuthBeginSchema>;
-
-export const SpaceMemoryConfigSchema = z.object({
-  provider: z.string(),
-  settings: z.record(z.string(), z.string()),
-  defaultMemoryScope: MemoryScopeSchema,
-  updatedAt: z.string(),
-});
-export type SpaceMemoryConfig = z.infer<typeof SpaceMemoryConfigSchema>;
 
 export const ModelCatalogEntrySchema = z.object({
   provider: z.string(),
@@ -1669,6 +1699,7 @@ export const BillingStatusSchema = z.object({
 export type BillingStatus = z.infer<typeof BillingStatusSchema>;
 
 export const AppBootstrapSchema = z.object({
+  roleProgressDeferred: z.boolean().optional(),
   me: MeSchema,
   bots: z.array(BotSchema).max(200),
   groups: z.array(GroupSchema).max(200),

@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 -- CreateTable
 CREATE TABLE "recruiting_saved_profiles" (
     "id" TEXT NOT NULL,

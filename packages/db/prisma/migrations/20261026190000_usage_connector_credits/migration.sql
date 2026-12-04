@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 -- Connector results that report their own credit cost (contact enrichment) also count as credits.
 
 -- The JSON body of an MCP tool result: structured content, else the first JSON text block.

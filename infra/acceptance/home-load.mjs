@@ -120,7 +120,7 @@ try {
       .then(() => Date.now() - start)
       .catch(() => null);
   const [shell, roles, overview] = await Promise.all([
-    mark(() => /^Hello\b/.test(document.querySelector("h1")?.textContent?.trim() ?? "")),
+    mark(() => document.querySelector('[data-testid="home-greeting"]') !== null),
     mark(
       () =>
         document.querySelector('nav[aria-label="Role conversations"] button') !== null &&
@@ -128,12 +128,13 @@ try {
     ),
     mark(
       () =>
-        document.querySelector('[aria-label="Outreach funnel"]') !== null ||
-        /No saved overview|Could not load your overview/.test(document.body.innerText),
+        document.querySelector(
+          '[data-testid="home-overview"][data-state="ready"], [data-testid="home-overview"][data-state="error"]',
+        ) !== null,
     ),
   ]);
   const overviewFailed = await page
-    .getByText("Could not load your overview.")
+    .locator('[data-testid="home-overview"][data-state="error"]')
     .isVisible()
     .catch(() => false);
   const results = { shell, roles, overview };
@@ -159,7 +160,7 @@ try {
     const until = (complete, timeout) =>
       page
         .waitForFunction(
-          ({ complete, mainTestId }) => {
+          ({ complete, mainTestId, view }) => {
             const main = document.querySelector(`[data-testid="${mainTestId}"]`);
             if (
               main === null ||
@@ -175,6 +176,11 @@ try {
                 node.querySelector('[data-slot="spinner"]') !== null ||
                 /…\s*$/.test(node.textContent ?? ""),
             );
+            if (view === "contacts") {
+              const ready = main.querySelector("tbody tr") !== null ||
+                main.innerText.includes("No contacts match.");
+              return ready && (!complete || loading.length === 0);
+            }
             if (complete) return loading.length === 0;
             // Shown: no page-level loading, and a role (or the empty state) is on screen.
             return (
@@ -183,13 +189,12 @@ try {
                 main.querySelectorAll("section[aria-label]").length === 0)
             );
           },
-          { complete, mainTestId },
+          { complete, mainTestId, view },
           { timeout, polling: 100 },
         )
         .then(() => Date.now() - opened)
         .catch(() => null);
-    const ms = await until(false, viewBudget);
-    const done = ms === null ? null : await until(true, Math.max(1, completeBudget - ms));
+    const [ms, done] = await Promise.all([until(false, completeBudget), until(true, completeBudget)]);
     const broken = await page
       .getByTestId(mainTestId)
       .getByText(/^Could not (load|read)/)
@@ -202,7 +207,7 @@ try {
       .innerText()
       .catch(() => "");
     const vendor = text.match(VENDORS)?.[0];
-    const ok = ms !== null && done !== null && !broken && !vendor;
+    const ok = ms !== null && ms <= viewBudget && done !== null && done <= completeBudget && !broken && !vendor;
     failed ||= !ok;
     console.log(
       `${ok ? "PASS" : "FAIL"} ${view} ${ms === null ? "never showed" : `shown ${ms} ms`}${ms !== null ? (done === null ? ", roles never finished loading" : `, all roles ${done} ms`) : ""}${broken ? ", shows a load error" : ""}${vendor ? `, shows supplier name "${vendor}"` : ""} (budget ${viewBudget} ms, all roles ${completeBudget} ms)`,

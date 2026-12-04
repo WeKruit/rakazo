@@ -1,0 +1,887 @@
+import { pendingRoundDirections } from "./recruiting-round-direction.js";
+import type { RecruitingBriefDraft, RecruitingCriterion, Actor, ExaRunBinding, RecruitingCandidateQualification } from "@rakazo/contracts";
+import {
+  recruitingSearchBriefMarkdown,
+  MIN_SEARCH_RUN_USD,
+  RECRUITING_CALIBRATION_ROUND_SIZE,
+  RecruitingSearchReadIssueSchema,
+  verifiedRequestCount,
+} from "@rakazo/contracts";
+import type { PrismaClient } from "./client.js";
+import { Prisma } from "./client.js";
+import { originalRecruiterMessageId } from "./messages.js";
+import {
+  historicalExaEvidence,
+  pendingExaFindingReason,
+  pendingVerificationReason,
+  savedHardCriteria,
+} from "./recruiting-assessments.js";
+import { readRecruitingSearchBudgets } from "./recruiting-request-budget.js";
+import {
+  historicalRequestOwners,
+  lockRequestOwners,
+  persistRequestOwners,
+} from "./recruiting-request-ownership.js";
+import { recruiterDecision, resultsMark } from "./recruiting-search-quality.js";
+import {
+  priorModelBlockSql,
+  RECRUITING_AGENT_RUN_WAIT_NONCE_PREFIX,
+  terminalDeliveryAttemptSql,
+} from "./recruiting-terminal-delivery.js";
+import { IsolationError } from "./scope.js";
+import { submitConversationWakeOnce } from "./session-inputs.js";
+import { accountSpend } from "./usage.js";
+
+type ReadDb = Pick<PrismaClient, "$queryRaw">;
+type Owner = Pick<Actor, "userId" | "spaceId">;
+type Scope = Owner & { roleId: string };
+type Criterion = ExaRunBinding["hardCriteria"][number];
+const record = (value: unknown): Record<string, unknown> | undefined =>
+  value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+const nonempty = (value: unknown): value is string => typeof value === "string" && !!value.trim();
+const sourced = (urls: unknown) =>
+  Array.isArray(urls) &&
+  urls.some((url: unknown) => typeof url === "string" && /^https?:\/\/[^\s/]+/i.test(url));
+
+export type CandidateQualification = RecruitingCandidateQualification;
+
+/** Exa owns the semantic finding. The product checks only its identity, coverage and citations. */
+export function exaQualification(
+  raw: unknown,
+  criteria: readonly Criterion[],
+): CandidateQualification {
+  return evaluateExaRequirements(raw, criteria);
+}
+
+/** Admission may wait for already running checks without crediting these people to the target. */
+function awaitsOnlyLanguageChecks(
+  raw: unknown,
+  criteria: readonly Criterion[],
+  outstanding: ReadonlySet<string>,
+) {
+  return (
+    outstanding.size > 0 &&
+    exaQualification(raw, criteria).state === "pending" &&
+    evaluateExaRequirements(raw, criteria, outstanding).state === "verified"
+  );
+}
+
+function evaluateExaRequirements(
+  raw: unknown,
+  criteria: readonly Criterion[],
+  inFlight?: ReadonlySet<string>,
+): CandidateQualification {
+  const evidence = record(raw);
+  if (
+    !evidence ||
+    !nonempty(evidence.runId) ||
+    !nonempty(evidence.sourceEffectId) ||
+    !sourced(evidence.sourceUrls) ||
+    !Array.isArray(evidence.hardCriteria)
+  )
+    return {
+      state: "pending",
+      reason: "Awaiting sourced evidence for the current requirements.",
+    };
+  const findings = evidence.hardCriteria.map(record);
+  for (const criterion of criteria) {
+    const matches = findings.filter(
+      (f) => f?.id === criterion.id && f.statement === criterion.statement,
+    );
+    const finding = matches.length === 1 ? matches[0] : undefined;
+    if (
+      finding?.status === "contradicted" &&
+      !pendingVerificationReason(criterion, finding) &&
+      nonempty(finding.evidence) &&
+      sourced(finding.sourceUrls)
+    )
+      return { state: "ineligible", reason: criterion.statement };
+  }
+  for (const criterion of criteria) {
+    const matches = findings.filter(
+      (f) => f?.id === criterion.id && f.statement === criterion.statement,
+    );
+    const finding = matches.length === 1 ? matches[0] : undefined;
+    const pendingReason = pendingVerificationReason(criterion, finding);
+    const waitingForProfile =
+      inFlight?.has(criterion.id) &&
+      !finding?.languageCheck &&
+      (criterion.verificationMethod === "spoken_language" ||
+        finding?.verificationMethod === "spoken_language");
+    if (pendingReason && !waitingForProfile) return { state: "pending", reason: pendingReason };
+    if (
+      finding?.status !== "confirmed" ||
+      !nonempty(finding.evidence) ||
+      !sourced(finding.sourceUrls)
+    )
+      return { state: "pending", reason: pendingExaFindingReason(criterion.statement, finding) };
+  }
+  return findings.length === criteria.length
+    ? { state: "verified", reason: "The search verified the current hard requirements." }
+    : { state: "pending", reason: "The saved findings do not cover the current requirements." };
+}
+
+/** The person can qualify on this role only while their Results mark allows it. */
+export function currentCandidateQualification(
+  consideration: unknown,
+  actor: Owner,
+  verdict: unknown,
+  evidence: unknown,
+  hardCriteria: readonly Criterion[],
+): CandidateQualification {
+  return resultsMark(recruiterDecision(consideration, actor), verdict === "not_fit") === "not a fit"
+    ? { state: "ineligible", reason: "Ruled out by the recruiter." }
+    : exaQualification(evidence, hardCriteria);
+}
+
+export type RecruitingRequestProgress = import("@rakazo/contracts").RecruitingRequestProgress;
+export type RoleRequestFacts = {
+  hasSavedCandidates: boolean;
+  progress: RecruitingRequestProgress;
+  candidates: Map<string, CandidateQualification>;
+  verifiedPresentedSince: number;
+  readyToShow: number;
+  awaitingLanguageChecks: number;
+  unclaimed: string[];
+  qualifiedAwaiting: Set<string>;
+  usedByAnotherRequest: Set<string>;
+  availableForCalibration: number;
+  limitedAt: Date | null;
+  hasRound: boolean;
+  awaitingCalibration: boolean;
+  needsNewCalibrationSample: boolean;
+  replacementCalibration: boolean;
+  /** The request can expand beyond its first sample. Human decisions remain on the round. */
+  calibrated: boolean;
+  searching: boolean;
+};
+
+function emptyFacts(): RoleRequestFacts {
+  return {
+    progress: { requestId: null, target: null, counted: 0, remaining: null, stopped: false },
+    candidates: new Map(),
+    hasSavedCandidates: false,
+    verifiedPresentedSince: 0,
+    readyToShow: 0,
+    awaitingLanguageChecks: 0,
+    unclaimed: [],
+    qualifiedAwaiting: new Set(),
+    usedByAnotherRequest: new Set(),
+    availableForCalibration: 0,
+    limitedAt: null,
+    hasRound: false,
+    awaitingCalibration: false,
+    needsNewCalibrationSample: false,
+    replacementCalibration: false,
+    calibrated: false,
+    searching: false,
+  };
+}
+
+/** The first revision in the current uninterrupted set of hard requirements. An unrelated
+ * brief edit preserves valid evidence, while undoing a material change starts a fresh check. */
+function hardRevision(roleId: Prisma.Sql, current: Prisma.Sql) {
+  return Prisma.sql`(
+    SELECT max(revision) FILTER (WHERE signature IS DISTINCT FROM previous)
+    FROM (
+      SELECT revision, signature, lag(signature) OVER (ORDER BY revision) AS previous
+      FROM (
+        SELECT v.revision, coalesce((
+          SELECT jsonb_agg(jsonb_build_array(item->'id',item->'expression',coalesce(item->>'verificationMethod','profile')) ORDER BY item->>'id')
+          FROM jsonb_array_elements(v.criteria) item WHERE item->>'priority'='hard'
+        ),'[]'::jsonb) AS signature
+        FROM recruiting_role_revisions v WHERE v."roleId"=${roleId} AND v.revision<=${current}
+      ) signatures
+    ) changes
+  )`;
+}
+
+export async function roleHardRequirementsSnapshot(db: ReadDb, scope: Scope | { roleId: string }) {
+  const {revision, hardCriteria} = await roleSearchRequirementsSnapshot(db, scope);
+  return {revision, hardCriteria};
+}
+
+export async function roleSearchRequirementsSnapshot(db: ReadDb, scope: Scope | { roleId: string }) {
+  const [row] = await db.$queryRaw<{ revision: number; criteria: RecruitingCriterion[]; brief: RecruitingBriefDraft | null }[]>(Prisma.sql`
+    SELECT ${hardRevision(Prisma.sql`r.id`, Prisma.sql`v.revision`)} AS revision, v.criteria, v.brief
+    FROM recruiting_roles r JOIN recruiting_role_revisions v ON v.id=r."currentRevisionId"
+    WHERE r.id=${scope.roleId} ${"userId" in scope ? Prisma.sql`AND r."userId"=${scope.userId} AND r."spaceId"=${scope.spaceId}` : Prisma.empty}
+  `);
+  if (!row) throw new IsolationError();
+  return { revision: row.revision, hardCriteria: savedHardCriteria(row.criteria), searchBrief: recruitingSearchBriefMarkdown(row) };
+}
+
+/** Only a completed native decision identifying the exact published round can authorize its replacement. */
+function calibrationRoundRejected(roundEffectId: Prisma.Sql) {
+  return Prisma.sql`EXISTS (SELECT 1 FROM external_effects f WHERE f.kind='recruiting_feedback'
+    AND f.status='completed' AND f.request @> '{"target":"round","operation":"reject","intent":{"basis":"direct"}}'::jsonb
+    AND f.result->>'status' IN ('recorded','already_recorded') AND f.result->>'roundEffectId'=${roundEffectId})`;
+}
+
+export async function readCalibrationRejection(db: ReadDb, roundEffectId: string) {
+  const [decision] = await db.$queryRaw<{ rejected: boolean }[]>(Prisma.sql`
+    SELECT ${calibrationRoundRejected(Prisma.sql`${roundEffectId}`)} AS rejected`);
+  return decision?.rejected ?? false;
+}
+
+/** One SQL snapshot across roles, the current human request, first presentation, current
+ * requirements, recruiter marks and Exa evidence. Presentation in a previous request can
+ * never earn a second place. No historical cardinality is treated as a verified count. */
+export async function roleRequestFacts(
+  db: ReadDb & Pick<PrismaClient, "user">,
+  actor: Owner,
+  roleIds: readonly string[],
+  since?: Date,
+  unshown?: readonly string[] | "discovery",
+) {
+  const facts = new Map<string, RoleRequestFacts>();
+  if (!roleIds.length) return facts;
+  type Row = {
+    roleId: string;
+    requirementsRevision: number;
+    criteria: unknown;
+    requestId: string | null;
+    target: number | null;
+    stopped: boolean;
+    providerRefusal: string | null;
+    hasRound: boolean;
+    awaitingCalibration: boolean;
+    replacementCalibration: boolean;
+    calibrated: boolean;
+    searching: boolean;
+    activeSearchRunId: string | null;
+    searchReadIssue: unknown;
+    sourceUpdates: number | null;
+    sourceStarted: boolean | null;
+    unconfirmedSearch: boolean;
+    searchDelivery: "pending" | "blocked" | null;
+    shortlistedCount: number;
+    hasSavedCandidates: boolean;
+    resultsSaved: boolean;
+    awaitingPresentation: boolean;
+    priorOwner: boolean;
+    candidateKey: string | null;
+    firstShownAt: Date | null;
+    inRequest: boolean;
+    verdict: unknown;
+    consideration: unknown;
+    exaEvidence: unknown;
+    pendingLanguageCriteria: string[] | null;
+  };
+  const historical = await historicalRequestOwners(db, actor, roleIds);
+  const rows = await db.$queryRaw<
+    (Row & { limit: "cost" | "time" | null; limitedAt: Date | null })[]
+  >(Prisma.sql`
+    WITH roles AS (
+      SELECT r.id, ${hardRevision(Prisma.sql`r.id`, Prisma.sql`rev.revision`)} AS revision, r."sourceThreadId", rev.criteria,
+        EXISTS (SELECT 1 FROM recruiting_candidates saved WHERE saved."roleId"=r.id) AS "hasSavedCandidates",
+        (SELECT count(*)::int FROM recruiting_candidates sc WHERE sc."roleId"=r.id AND sc.shortlisted) AS "shortlistedCount"
+        FROM recruiting_roles r JOIN recruiting_role_revisions rev ON rev.id=r."currentRevisionId"
+       WHERE r.id IN (${Prisma.join([...new Set(roleIds)])}) AND r."spaceId"=${actor.spaceId} AND r."userId"=${actor.userId}
+    ), owners AS (
+      SELECT c."roleId",c."candidateKey",c."creditedRequestId" AS "requestId" FROM recruiting_candidates c
+      JOIN roles r ON r.id=c."roleId" WHERE c."creditedRequestId" IS NOT NULL
+      UNION ALL SELECT h.* FROM jsonb_to_recordset(${JSON.stringify(historical)}::jsonb) AS h("roleId" text,"candidateKey" text,"requestId" text)
+      WHERE NOT EXISTS(SELECT 1 FROM recruiting_candidates c WHERE c."roleId"=h."roleId" AND c."candidateKey"=h."candidateKey" AND c."creditedRequestId" IS NOT NULL)
+    ), requests AS (
+      SELECT DISTINCT ON (q."roleId") q.* FROM recruiting_search_requests q
+        JOIN roles r ON r.id=q."roleId" ORDER BY q."roleId", q."sourceSeq" DESC
+    ), limited AS (
+      SELECT DISTINCT ON (r.id) r.id,n."stopKind",COALESCE(n."completedAt",n."createdAt") AS at
+      FROM requests q JOIN roles r ON r.id=q."roleId" JOIN runs n ON n."threadId"=r."sourceThreadId"
+      WHERE n."stopKind" IN ('cost','time')
+        AND COALESCE(n."completedAt",CURRENT_TIMESTAMP) > COALESCE((
+          SELECT max(e."updatedAt") FROM external_effects e JOIN runs owner ON owner.id=e."runId"
+          WHERE owner."threadId"=r."sourceThreadId" AND e.kind='recruiting_research' AND e.status='completed'
+          AND e.request->>'operation'='resume_search' AND e.result->>'requestId'=q."sourceMessageId"
+        ),q."createdAt")
+        AND (EXISTS(SELECT 1 FROM session_inputs i WHERE i."operationId"=n.id AND i.payload->>'recruitingRequestId'=q."sourceMessageId")
+          OR EXISTS(SELECT 1 FROM external_effects e WHERE e."runId"=n.id AND e.status='completed'
+            AND (e.result->>'requestId'=q."sourceMessageId" OR e.result#>>'{recruitingSearchBinding,requestId}'=q."sourceMessageId")))
+      ORDER BY r.id, COALESCE(n."completedAt",n."createdAt") DESC
+    ), rounds AS (
+      SELECT c.* FROM recruiting_calibration_rounds c JOIN roles r ON r.id=c."roleId"
+    ), expansion AS (
+      SELECT DISTINCT c."roleId" FROM rounds c JOIN requests q ON q."roleId"=c."roleId"
+      WHERE c."approvedAt" IS NOT NULL OR (
+        q.target > ${RECRUITING_CALIBRATION_ROUND_SIZE}
+        AND (SELECT count(DISTINCT key) FROM unnest(c."candidateKeys") key)=${RECRUITING_CALIBRATION_ROUND_SIZE}
+        AND NOT EXISTS (SELECT 1 FROM rounds later WHERE later."roleId"=c."roleId" AND later.round>=c.round
+          AND ${calibrationRoundRejected(Prisma.sql`later."effectId"`)})
+      )
+    ), shown AS (
+      SELECT c."roleId", p.key, min(c.round) AS first_round, min(c."createdAt") AS first_shown
+      FROM rounds c CROSS JOIN LATERAL unnest(c."candidateKeys") AS p(key) GROUP BY c."roleId",p.key
+    ), observed AS (
+      SELECT r.id AS "roleId", n."threadId",n."botId",e.result->>'recruitingTerminalEffectId' AS receipt,
+        e.result ? 'recruitingResultsSaved' AS saved,
+        e."idempotencyKey"=q."activeSearchKey" AS active,
+        concat(${RECRUITING_AGENT_RUN_WAIT_NONCE_PREFIX}::text,e.result#>>'{recruitingSearchBinding,runId}',':ended') AS key,
+        e."createdAt"
+      FROM requests q JOIN roles r ON r.id=q."roleId"
+      JOIN runs n ON n."threadId"=r."sourceThreadId" AND n."userId"=${actor.userId} AND n."spaceId"=${actor.spaceId}
+      JOIN external_effects e ON e."runId"=n.id AND e."spaceId"=n."spaceId" AND e."recruitingExaSource"
+      WHERE e.status='completed' AND e.result ? 'recruitingTerminalEffectId'
+        AND e.result#>>'{recruitingSearchBinding,creationKey}'=e."idempotencyKey"
+        AND e.result#>>'{recruitingSearchBinding,roleId}'=r.id AND e.result#>>'{recruitingSearchBinding,requestId}'=q."sourceMessageId"
+        AND e.result#>'{recruitingSearchBinding,candidateKeys}'='[]'::jsonb
+    ), awaiting AS (
+      SELECT DISTINCT a."roleId",o."candidateKey",a.receipt FROM observed a JOIN recruiting_candidate_occurrences o
+        ON o."profileSourceEffectId"=a.receipt AND o."roleId"=a."roleId"
+      WHERE NOT EXISTS (SELECT 1 FROM shown s WHERE s."roleId"=o."roleId" AND s.key=o."candidateKey")
+    ), queued_languages AS (
+      SELECT DISTINCT ON (r.id,a."candidateKey") r.id AS "roleId",a."candidateKey",
+        saving.result->'languageCheckRows'->(o."rowIndex"::text) AS criteria
+      FROM roles r JOIN requests q ON q."roleId"=r.id
+      JOIN recruiting_assessments a ON a."roleId"=r.id AND a."requirementsRevision"=r.revision
+        AND a."exaEvidence"->>'requestId'=q."sourceMessageId"
+      JOIN recruiting_candidate_occurrences o ON o."roleId"=a."roleId" AND o."candidateKey"=a."candidateKey"
+        AND o."profileSourceEffectId"=a."exaEvidence"->>'sourceEffectId'
+      JOIN recruiting_candidate_pages p ON p."effectId"=o."pageId"
+      JOIN external_effects saving ON saving.id=p."effectId" AND saving.kind='recruiting_research' AND saving.status='completed'
+      WHERE (saving.result->'languageCheckRows') ? (o."rowIndex"::text)
+        AND NOT EXISTS (SELECT 1 FROM external_effects done WHERE done."idempotencyKey"=
+          concat('recruiting-profile-project:',p."effectId",':',p."artifactHash") AND done.status='completed')
+    ), delivery AS (
+      SELECT DISTINCT ON (a."roleId") a."roleId",CASE WHEN (w.status IN ('failed','completed') AND (w.blocked OR w."stopKind" IS NOT NULL))
+        OR (w.id IS NULL AND ${priorModelBlockSql(Prisma.sql`a."threadId"`, Prisma.sql`a."botId"`, Prisma.sql`a."createdAt"`)})
+        THEN 'blocked' ELSE 'pending' END AS state
+      FROM observed a LEFT JOIN LATERAL (${terminalDeliveryAttemptSql(Prisma.sql`a."threadId"`, Prisma.sql`a."botId"`, Prisma.sql`a.key`)}) w ON true
+      WHERE a.active OR EXISTS(SELECT 1 FROM awaiting p WHERE p.receipt=a.receipt)
+      ORDER BY a."roleId",a."createdAt" DESC
+    ), people AS (
+      SELECT s.* FROM shown s LEFT JOIN requests q ON q."roleId"=s."roleId"
+      WHERE s.first_round>q."afterRound" ${Array.isArray(unshown) && unshown.length ? Prisma.sql`OR s.key IN (${Prisma.join(unshown)})` : Prisma.empty}
+      UNION SELECT a."roleId",a."candidateKey",NULL,NULL FROM awaiting a
+      UNION SELECT l."roleId",l."candidateKey",NULL,NULL FROM queued_languages l
+        WHERE NOT EXISTS (SELECT 1 FROM shown s WHERE s."roleId"=l."roleId" AND s.key=l."candidateKey")
+      UNION SELECT own."roleId",own."candidateKey",NULL,NULL FROM owners own
+        JOIN requests q ON q."roleId"=own."roleId" AND q."sourceMessageId"=own."requestId"
+        WHERE NOT EXISTS(SELECT 1 FROM shown s WHERE s."roleId"=own."roleId" AND s.key=own."candidateKey")
+      ${
+        unshown === "discovery" || unshown?.length
+          ? Prisma.sql`
+        UNION SELECT c."roleId",c."candidateKey",NULL,NULL FROM recruiting_candidates c
+        JOIN roles r ON r.id=c."roleId"
+        WHERE NOT EXISTS (SELECT 1 FROM shown s WHERE s."roleId"=r.id AND s.key=c."candidateKey")
+        AND ${
+          unshown === "discovery"
+            ? Prisma.sql`(EXISTS (SELECT 1 FROM recruiting_assessments a WHERE a."roleId"=r.id
+              AND a."candidateKey"=c."candidateKey" AND a."requirementsRevision"=r.revision AND a."exaEvidence" IS NOT NULL)
+              OR (NOT EXISTS (SELECT 1 FROM expansion x WHERE x."roleId"=r.id)
+                AND EXISTS (SELECT 1 FROM recruiting_candidate_occurrences o WHERE o."roleId"=r.id AND o."candidateKey"=c."candidateKey")))`
+            : Prisma.sql`c."candidateKey" IN (${Prisma.join([...unshown])})`
+        }
+      `
+          : Prisma.empty
+      }
+    )
+    SELECT r.id AS "roleId", r.criteria, r."shortlistedCount", r."hasSavedCandidates", q."sourceMessageId" AS "requestId", q.target,
+      q."stoppedAt" IS NOT NULL AS stopped, q."providerRefusal", l."stopKind" AS "limit",l.at AS "limitedAt",
+      latest.round IS NOT NULL AS "hasRound",
+      (latest.round IS NOT NULL AND NOT latest.rejected AND latest."approvedAt" IS NULL
+        AND (SELECT count(DISTINCT key) FROM unnest(latest."candidateKeys") key)=${RECRUITING_CALIBRATION_ROUND_SIZE})
+        AS "awaitingCalibration",
+      COALESCE(latest.rejected,false) AS "replacementCalibration",
+      EXISTS (SELECT 1 FROM expansion c WHERE c."roleId"=r.id) AS calibrated,
+      (q."activeSearchKey" IS NOT NULL OR EXISTS (SELECT 1 FROM external_effects e JOIN runs n ON n.id=e."runId"
+        WHERE n."threadId"=r."sourceThreadId" AND e.kind='work_estimate' AND e.status='running'
+          AND starts_with(e."idempotencyKey",'work_estimate:agent_run_'))) AS searching,
+      CASE WHEN active.status='completed' AND active."recruitingExaSource"
+        AND active.result#>>'{recruitingSearchBinding,roleId}'=q."roleId"
+        AND active.result#>>'{recruitingSearchBinding,requestId}'=q."sourceMessageId"
+        AND active.result#>>'{recruitingSearchBinding,creationKey}'=q."activeSearchKey"
+        AND starts_with(active.result#>>'{recruitingSearchBinding,runId}','agent_run_')
+        THEN active.result#>>'{recruitingSearchBinding,runId}' END AS "activeSearchRunId",
+      CASE WHEN NOT active.result ? 'recruitingTerminalEffectId' THEN active.result#>'{recruitingSearchRead,issue}' END AS "searchReadIssue",
+      CASE WHEN jsonb_typeof(active.result#>'{recruitingSearchPreview,eventIds}')='array' THEN
+        (active.result#>>'{recruitingSearchPreview,sources}')::integer END AS "sourceUpdates",
+      (active.result#>>'{recruitingSearchPreview,started}')::boolean AS "sourceStarted",
+      active.status='uncertain' AS "unconfirmedSearch", d.state AS "searchDelivery",
+      EXISTS(SELECT 1 FROM observed a WHERE a."roleId"=r.id AND a.saved) AS "resultsSaved",
+      (own."requestId"=q."sourceMessageId" AND s.first_shown IS NULL) AS "awaitingPresentation",
+      (own."requestId"<>q."sourceMessageId") AS "priorOwner",
+      s.key AS "candidateKey", s.first_shown AS "firstShownAt", s.first_round>q."afterRound" AS "inRequest",
+      r.revision AS "requirementsRevision", c.verdict,c.consideration,a."exaEvidence",
+      language.criteria AS "pendingLanguageCriteria"
+    FROM roles r LEFT JOIN requests q ON q."roleId"=r.id
+    LEFT JOIN external_effects active ON active."idempotencyKey"=q."activeSearchKey"
+    LEFT JOIN LATERAL (SELECT c.*, ${calibrationRoundRejected(Prisma.sql`c."effectId"`)} AS rejected
+      FROM rounds c WHERE c."roleId"=r.id ORDER BY c.round DESC LIMIT 1) latest ON true
+    LEFT JOIN delivery d ON d."roleId"=r.id
+    LEFT JOIN limited l ON l.id=r.id
+    LEFT JOIN people s ON s."roleId"=r.id
+    LEFT JOIN queued_languages language ON language."roleId"=r.id AND language."candidateKey"=s.key
+    LEFT JOIN owners own ON own."roleId"=r.id AND own."candidateKey"=s.key
+    LEFT JOIN recruiting_candidates c ON c."roleId"=r.id AND c."candidateKey"=s.key
+    LEFT JOIN recruiting_assessments a ON a."roleId"=r.id AND a."candidateKey"=s.key AND a."requirementsRevision"=r.revision
+  `);
+  const replayed = await historicalExaEvidence(db, rows);
+  const criteria = new Map<string, Criterion[]>();
+  for (const row of rows) {
+    let role = facts.get(row.roleId);
+    if (!role) {
+      role = emptyFacts();
+      role.hasSavedCandidates = row.hasSavedCandidates;
+      const issue = RecruitingSearchReadIssueSchema.safeParse(row.searchReadIssue).data;
+      role.progress = {
+        requestId: row.requestId,
+        target: row.target,
+        shortlistedCount: row.shortlistedCount,
+        counted: 0,
+        remaining: row.target,
+        stopped: row.stopped,
+        activeSearchRunId: row.activeSearchRunId,
+        ...(row.activeSearchRunId && !row.stopped && !row.searchDelivery && issue
+          ? { searchReadIssue: issue }
+          : {}),
+        ...(row.activeSearchRunId &&
+        !row.stopped &&
+        !row.searchDelivery &&
+        (row.sourceUpdates || row.sourceStarted)
+          ? {
+              sourceProgress: {
+                sources: row.sourceUpdates ?? 0,
+                started: Boolean(row.sourceStarted),
+              },
+            }
+          : {}),
+        ...(row.searchDelivery && !row.stopped ? { searchDelivery: row.searchDelivery } : {}),
+        ...(row.resultsSaved ? { verifiedAwaitingPresentation: 0 } : {}),
+        ...(row.providerRefusal
+          ? { limit: "provider", providerRefusal: row.providerRefusal }
+          : row.limit
+            ? { limit: row.limit }
+            : {}),
+        ...(row.unconfirmedSearch ? { unconfirmedSearch: true } : {}),
+      };
+      role.limitedAt = row.limitedAt;
+      role.hasRound = row.hasRound;
+      role.awaitingCalibration = row.awaitingCalibration && !row.calibrated;
+      role.replacementCalibration = row.replacementCalibration && !row.calibrated;
+      role.needsNewCalibrationSample = row.hasRound && !row.calibrated && !role.awaitingCalibration;
+      role.calibrated = row.calibrated;
+      role.searching = row.searching;
+      facts.set(row.roleId, role);
+      criteria.set(row.roleId, savedHardCriteria(row.criteria));
+    }
+    if (!row.candidateKey) continue;
+    if (row.priorOwner) {
+      role.usedByAnotherRequest.add(row.candidateKey);
+      continue;
+    }
+    const evidence = replayed.has(row.exaEvidence)
+      ? replayed.get(row.exaEvidence)
+      : row.exaEvidence;
+    const hardCriteria = criteria.get(row.roleId)!;
+    const qualification = currentCandidateQualification(
+      row.consideration,
+      actor,
+      record(row.verdict)?.fit,
+      evidence,
+      hardCriteria,
+    );
+    role.candidates.set(row.candidateKey, qualification);
+    if (
+      qualification.state === "pending" &&
+      row.pendingLanguageCriteria?.length &&
+      (!row.firstShownAt || row.inRequest) &&
+      awaitsOnlyLanguageChecks(evidence, hardCriteria, new Set(row.pendingLanguageCriteria))
+    )
+      role.awaitingLanguageChecks++;
+    if (!row.firstShownAt && qualification.state !== "ineligible") role.availableForCalibration++;
+    if (!row.firstShownAt && qualification.state === "verified") role.readyToShow++;
+    if (!row.firstShownAt && !row.awaitingPresentation && qualification.state === "verified")
+      role.unclaimed.push(row.candidateKey);
+    if (row.awaitingPresentation && qualification.state === "verified") {
+      role.qualifiedAwaiting.add(row.candidateKey);
+      role.progress.verifiedAwaitingPresentation = role.qualifiedAwaiting.size;
+    }
+    if (row.inRequest && qualification.state === "verified") {
+      role.progress.counted++;
+      if (since && row.firstShownAt && row.firstShownAt > since) role.verifiedPresentedSince++;
+    }
+  }
+  for (const { progress, calibrated } of facts.values()) {
+    if (progress.target !== null)
+      progress.remaining = Math.max(0, progress.target - verifiedRequestCount(progress));
+    if (
+      calibrated &&
+      !progress.activeSearchRunId &&
+      (progress.remaining === 0 || progress.verifiedAwaitingPresentation === 0)
+    ) {
+      // After calibration, verified Results fulfill sourcing independently of a chat list.
+      delete progress.searchDelivery;
+    }
+  }
+  const budgets = await readRecruitingSearchBudgets(db, actor, roleIds);
+  for (const [roleId, budget] of budgets) {
+    const role = facts.get(roleId);
+    if (!role || role.progress.requestId !== budget.requestId) continue;
+    const progress = role.progress;
+    const { requestId: _request, ...visible } = budget;
+    progress.searchBudget = visible;
+    if (
+      progress.remaining &&
+      !role.searching &&
+      !role.awaitingCalibration &&
+      !(role.calibrated && outstandingDiscoveryPlaces(role) <= 0) &&
+      !progress.unconfirmedSearch &&
+      !progress.limit &&
+      !progress.stopped &&
+      budget.approvedTotalUsd !== null &&
+      budget.approvedTotalUsd - budget.settledUsd - budget.reservedUsd < MIN_SEARCH_RUN_USD - 1e-8
+    )
+      progress.limit = "request_budget";
+  }
+  const open = [...facts.values()].filter(
+    ({ progress, needsNewCalibrationSample }) =>
+      (progress.remaining || needsNewCalibrationSample) && !progress.stopped && !progress.limit,
+  );
+  if (open.length && (await accountSpend(db, actor.userId))?.reached)
+    for (const { progress } of open) progress.limit = "account";
+  return facts;
+}
+
+/** Assign free stock only at the human request, or specific candidates at their native receipt.
+ * The candidate owner is immutable; its current eligibility can rise or fall independently. */
+export async function assignQualifiedRequestPeople(
+  tx: Prisma.TransactionClient,
+  scope: Scope,
+  source: "discovery" | readonly string[] | undefined,
+  expected?: string,
+) {
+  if (Array.isArray(source) && !source.length) return;
+  await lockRequestOwners(tx, scope);
+  const facts = (await roleRequestFacts(tx, scope, [scope.roleId], undefined, source)).get(
+    scope.roleId,
+  );
+  const progress = facts?.progress;
+  if (
+    !facts ||
+    !progress?.requestId ||
+    progress.stopped ||
+    !progress.remaining ||
+    (expected && expected !== progress.requestId)
+  )
+    return;
+  const eligible = new Set(facts.unclaimed);
+  const ordered =
+    source && source !== "discovery"
+      ? [...new Set(source)].filter((key) => eligible.has(key))
+      : [...eligible].sort();
+  const keys = ordered.slice(0, progress.remaining);
+  const requestId = progress.requestId;
+  await persistRequestOwners(
+    tx,
+    keys.map((candidateKey) => ({ roleId: scope.roleId, requestId, candidateKey })),
+  );
+}
+
+export async function roleRequestProgress(
+  db: ReadDb & Pick<PrismaClient, "user">,
+  scope: Scope,
+): Promise<RecruitingRequestProgress> {
+  const facts = (await roleRequestFacts(db, scope, [scope.roleId])).get(scope.roleId);
+  if (!facts) throw new IsolationError();
+  return facts.progress;
+}
+
+/** The upstream HTTP receipt remains distinct from the recruiter's account spending cap. */
+export class RecruitingSearchProviderRefusal extends Error {
+  constructor(reason: string, progress?: RecruitingRequestProgress) {
+    const counts =
+      progress?.remaining != null
+        ? ` ${verifiedRequestCount(progress)} / ${progress.target} verified in Results; ${progress.remaining} still needed.`
+        : "";
+    super(
+      `People search creation refused (HTTP 402): ${reason}.${counts} Resume the same request after the limit changes or on a new recruiter instruction to continue.`,
+    );
+  }
+}
+
+/** Paid discovery only covers places that current saved people and their queued checks cannot fill. */
+export function outstandingDiscoveryPlaces(facts: RoleRequestFacts) {
+  const ready = facts.readyToShow - (facts.progress.verifiedAwaitingPresentation ?? 0);
+  return (facts.progress.remaining ?? 0) - ready - facts.awaitingLanguageChecks;
+}
+
+/** A local recruiting decision made before any paid provider call is dispatched. */
+export class RecruitingDiscoveryDeferred extends Error {}
+
+export async function roleDiscoveryGate(db: ReadDb & Pick<PrismaClient, "user">, scope: Scope) {
+  const facts = (await roleRequestFacts(db, scope, [scope.roleId], undefined, "discovery")).get(
+    scope.roleId,
+  );
+  if (!facts) throw new IsolationError();
+  const { requestId, target, remaining, stopped } = facts.progress;
+  const counted = verifiedRequestCount(facts.progress);
+  if (requestId === null || target === null || remaining === null)
+    throw new RecruitingDiscoveryDeferred(
+      "Save the recruiter's request with recruiting_research set_search_target before discovery.",
+    );
+  if (stopped)
+    throw new RecruitingDiscoveryDeferred(
+      `This search was stopped by the recruiter (${counted} / ${target} verified in Results).`,
+    );
+  if (!remaining && !facts.replacementCalibration)
+    throw new RecruitingDiscoveryDeferred(`Request complete (${counted} / ${target} verified in Results).`);
+  if (facts.progress.providerRefusal)
+    throw new RecruitingSearchProviderRefusal(facts.progress.providerRefusal, facts.progress);
+  if (facts.progress.limit === "account")
+    throw new RecruitingDiscoveryDeferred(
+      `The account spending limit has been reached (${counted} / ${target} verified in Results).`,
+    );
+  if (facts.progress.limit === "request_budget")
+    throw new RecruitingDiscoveryDeferred(
+      "The cumulative USD authorization for this search request is exhausted. Deliver available results and clarify any additional spend with the recruiter before another paid search.",
+    );
+  if (facts.progress.limit)
+    throw new RecruitingDiscoveryDeferred(
+      `The previous sourcing run reached its ${facts.progress.limit} limit (${counted} / ${target} verified in Results). A new recruiter instruction is required to resume.`,
+    );
+  if (facts.awaitingCalibration)
+    throw new RecruitingDiscoveryDeferred(
+      `Awaiting the recruiter's acceptance of the calibration round (${counted} / ${target} verified in Results).`,
+    );
+  if (facts.progress.unconfirmedSearch)
+    throw new RecruitingDiscoveryDeferred(
+      "The previous search has no confirmed provider receipt. Reconcile it before starting another.",
+    );
+  if (facts.searching)
+    throw new RecruitingDiscoveryDeferred("A search is already in flight. Collect its result before starting another.");
+  if (!facts.calibrated && facts.availableForCalibration >= RECRUITING_CALIBRATION_ROUND_SIZE)
+    throw new RecruitingDiscoveryDeferred(
+      `Results contains a complete calibration sample. Publish ${RECRUITING_CALIBRATION_ROUND_SIZE} distinct saved people, identifying any pending evidence, before starting another search.`,
+    );
+  const otherSaved = facts.readyToShow - (facts.progress.verifiedAwaitingPresentation ?? 0);
+  if (facts.calibrated && otherSaved >= remaining)
+    throw new RecruitingDiscoveryDeferred(
+      `Results already contains enough additional verified people for this request. Use the saved people before starting another paid search.`,
+    );
+  const calibrationPlaces = RECRUITING_CALIBRATION_ROUND_SIZE - facts.availableForCalibration;
+  const maxPeople = facts.calibrated
+    ? outstandingDiscoveryPlaces(facts)
+    : Math.min(facts.replacementCalibration ? calibrationPlaces : remaining, calibrationPlaces);
+  if (maxPeople <= 0)
+    throw new RecruitingDiscoveryDeferred(
+      "Saved people have pending language checks that cover the current shortage. Wait for their results before paying for another search.",
+    );
+  return { requestId, target, counted, remaining, stopped, maxPeople };
+}
+
+/** In the same transaction as a partial publication or human calibration acceptance, place a
+ * follow-up on the role's existing session. Its outbox is driven even if every browser closes. */
+export async function continueRoleDiscovery(
+  tx: Prisma.TransactionClient,
+  key: Scope & { threadId: string; botId: string },
+  cause: string,
+  expectedRequestId?: string,
+  resumeUnsubmitted = false,
+  minimumShortage = 1,
+) {
+  await assignQualifiedRequestPeople(tx, key, "discovery", expectedRequestId);
+  const facts = (await roleRequestFacts(tx, key, [key.roleId], undefined, "discovery")).get(
+    key.roleId,
+  );
+  if (
+    !facts ||
+    (!resumeUnsubmitted && !facts.calibrated && !facts.needsNewCalibrationSample) ||
+    (resumeUnsubmitted && facts.awaitingCalibration) ||
+    facts.searching ||
+    (facts.calibrated && outstandingDiscoveryPlaces(facts) < minimumShortage) ||
+    facts.progress.stopped ||
+    facts.progress.limit
+  )
+    return null;
+  const { requestId, remaining, target } = facts.progress;
+  const counted = verifiedRequestCount(facts.progress);
+  if (
+    !requestId ||
+    (!remaining && !facts.needsNewCalibrationSample) ||
+    (expectedRequestId && expectedRequestId !== requestId)
+  )
+    return null;
+  const { spaceId, userId, threadId, botId } = key;
+  const directions = await pendingRoundDirections(tx, key);
+  const notice = await submitConversationWakeOnce(
+    tx,
+    { spaceId, userId, threadId, botId },
+    {
+      kind: "followUp",
+      trigger: "recruiting_research",
+      payload: {
+        internal: true,
+        recruitingRequestId: requestId,
+        wakeKey: `recruiting-request:${key.roleId}:${requestId}:${cause}`,
+        text: (facts.replacementCalibration
+          ? `The recruiter rejected the current calibration profile on request ${requestId} and requested a replacement. Use the recorded round feedback and publish a new sample of ten different people. Show the replacement to the recruiter and check the current request before continuing.`
+          : facts.needsNewCalibrationSample
+            ? `The original calibration on request ${requestId} contains fewer than ten different people. Complete a new sample of ten previously unshown people for the recruiter to review.`
+            : `The recruiter authorized sourcing on request ${requestId}. At this update ${counted} / ${target} were verified in Results, with ${remaining} still needed. Optional feedback is open. Check the current request, saved people and running work before continuing.`) + (directions.length ? "\nPending recruiter guidance for the next discovery, oldest first: " + JSON.stringify(directions.map(({ quote, summary }) => ({ quote, summary }))) : ""),
+      },
+    },
+  );
+  return notice?.sessionId ?? null;
+}
+
+/** A recruiter edit can reopen an authorized request that had already been filled. Keep
+ * working in the role's original calibration owner's session, including for an edit in the UI. */
+export async function continueChangedRoleDiscovery(
+  tx: Prisma.TransactionClient,
+  scope: Scope,
+  cause: string,
+  change?: { requestId: string; minimumShortage: number },
+) {
+  await assignQualifiedRequestPeople(tx, scope, undefined, change?.requestId);
+  const [owner] = await tx.$queryRaw<{ threadId: string; botId: string }[]>`
+    SELECT r."sourceThreadId" AS "threadId", c."ownerBotId" AS "botId" FROM recruiting_roles r
+    JOIN recruiting_calibration_rounds c ON c."roleId"=r.id
+    WHERE r.id=${scope.roleId} AND r."spaceId"=${scope.spaceId} AND r."userId"=${scope.userId}
+      AND r."archivedAt" IS NULL AND c."ownerBotId" IS NOT NULL
+      AND EXISTS(SELECT 1 FROM recruiting_search_requests q WHERE q."roleId"=r.id)
+    ORDER BY c.round DESC LIMIT 1`;
+  if (owner?.botId)
+    await continueRoleDiscovery(
+      tx,
+      { ...scope, ...owner },
+      cause,
+      change?.requestId,
+      false,
+      change?.minimumShortage,
+    );
+}
+
+/** Stop this request and return its known native run even before the countdown exists. */
+export async function stopRoleDiscovery(
+  tx: Pick<Prisma.TransactionClient, "$queryRaw">,
+  scope: Owner & { threadId: string },
+  providerRunId?: string,
+) {
+  const stopped = await tx.$queryRaw<
+    { activeSearchKey: string | null; runId: string | null; botId: string | null; savedPeople: number }[]
+  >`WITH stopped AS (
+    UPDATE recruiting_search_requests current_request SET "stoppedAt"=CURRENT_TIMESTAMP
+    WHERE ("roleId","sourceMessageId") = (SELECT q."roleId",q."sourceMessageId" FROM recruiting_search_requests q
+      JOIN recruiting_roles r ON r.id=q."roleId" JOIN threads t ON t."activeRecruitingRoleId"=r.id
+      WHERE t.id=${scope.threadId} AND t."spaceId"=${scope.spaceId} AND t."userId"=${scope.userId}
+        AND r."sourceThreadId"=t.id AND r."spaceId"=t."spaceId" AND r."userId"=t."userId"
+      ORDER BY q."sourceSeq" DESC LIMIT 1) AND "stoppedAt" IS NULL
+    ${
+      providerRunId === undefined
+        ? Prisma.empty
+        : Prisma.sql`AND EXISTS (
+      SELECT 1 FROM external_effects e JOIN runs n ON n.id=e."runId"
+      WHERE e."spaceId"=${scope.spaceId} AND n."threadId"=${scope.threadId} AND n."userId"=${scope.userId}
+        AND e.status='completed' AND e.result#>>'{recruitingSearchBinding,creationKey}'=e."idempotencyKey"
+        AND e.result#>>'{recruitingSearchBinding,runId}'=${providerRunId}
+        AND e.result#>>'{recruitingSearchBinding,roleId}'=current_request."roleId"
+        AND e.result#>>'{recruitingSearchBinding,requestId}'=current_request."sourceMessageId"
+    )`
+    } RETURNING "roleId","sourceMessageId","activeSearchKey")
+    SELECT q."activeSearchKey", bound."runId", bound."botId",
+      (SELECT count(*)::int FROM recruiting_candidates c WHERE c."roleId"=q."roleId") AS "savedPeople"
+    FROM stopped q LEFT JOIN LATERAL (
+    SELECT e.result#>>'{recruitingSearchBinding,runId}' AS "runId", n."botId" FROM external_effects e
+    JOIN runs n ON n.id=e."runId" AND n."spaceId"=e."spaceId"
+    WHERE e."idempotencyKey"=q."activeSearchKey" AND e."spaceId"=${scope.spaceId} AND n."threadId"=${scope.threadId} AND n."userId"=${scope.userId}
+      AND e.status='completed' AND e."recruitingExaSource" AND NOT e.result ? 'recruitingCollectionEffectId'
+      AND e.result#>>'{recruitingSearchBinding,creationKey}'=e."idempotencyKey"
+      AND e.result#>>'{recruitingSearchBinding,roleId}'=q."roleId"
+      AND e.result#>>'{recruitingSearchBinding,requestId}'=q."sourceMessageId"
+      AND starts_with(e.result#>>'{recruitingSearchBinding,runId}', 'agent_run_')) bound ON true`;
+  return {
+    bindings: stopped.flatMap((row) =>
+      row.runId && row.botId && row.activeSearchKey
+        ? [{ providerRunId: row.runId, botId: row.botId, creationKey: row.activeSearchKey }]
+        : [],
+    ),
+    stopped: stopped.length > 0,
+    savedPeople: stopped[0]?.savedPeople,
+    awaitingReceipt: stopped.some((row) => row.activeSearchKey && !row.runId),
+    searches: stopped.flatMap((row) => (row.runId ? [row.runId] : [])),
+  };
+}
+
+/** Caller owns the locked role and verified the human message in its conversation. */
+export async function setRoleSearchTarget(
+  tx: Prisma.TransactionClient,
+  scope: Scope,
+  source: { id: string; clientNonce: string | null; seq: number; createdAt: Date },
+  input: { asked: number } | { resume: true },
+) {
+  await lockRequestOwners(tx, scope);
+  const key = originalRecruiterMessageId(source.clientNonce) ?? source.id;
+  const latest = await tx.recruitingSearchRequest.findFirst({
+    where: { roleId: scope.roleId },
+    orderBy: { sourceSeq: "desc" },
+  });
+  if ("resume" in input) {
+    if (!latest) throw new Error("This role has no saved search request.");
+    const limit = (await roleRequestFacts(tx, scope, [scope.roleId])).get(scope.roleId)?.limitedAt;
+    if (limit && source.createdAt <= limit)
+      throw new Error("Resuming after a limit requires a new recruiter instruction.");
+    if (latest.providerRefusedThroughSeq != null) {
+      if (source.seq <= latest.providerRefusedThroughSeq)
+        throw new Error("Resuming after a provider refusal requires a new recruiter instruction.");
+      await tx.recruitingSearchRequest.update({
+        where: {
+          roleId_sourceMessageId: { roleId: scope.roleId, sourceMessageId: latest.sourceMessageId },
+        },
+        data: { providerRefusal: null, providerRefusedThroughSeq: null },
+      });
+    }
+    if (latest.stoppedAt) {
+      if (source.createdAt <= latest.stoppedAt)
+        throw new Error("Resuming a stopped request requires a new recruiter instruction.");
+      await tx.recruitingSearchRequest.update({
+        where: {
+          roleId_sourceMessageId: { roleId: scope.roleId, sourceMessageId: latest.sourceMessageId },
+        },
+        data: { stoppedAt: null },
+      });
+      // Resume observation of this request's existing provider run. Its terminal receipt
+      // releases the original reservation even when the earlier external cancel was uncertain.
+      if (latest.activeSearchKey)
+        await tx.$executeRaw`UPDATE external_effects estimate SET status='running'
+          FROM external_effects creation JOIN runs owner ON owner.id=creation."runId"
+          JOIN threads t ON t.id=owner."threadId"
+          WHERE creation."idempotencyKey"=${latest.activeSearchKey} AND creation.status='completed'
+            AND creation."spaceId"=${scope.spaceId} AND owner."spaceId"=${scope.spaceId}
+            AND owner."userId"=${scope.userId} AND t."activeRecruitingRoleId"=${scope.roleId}
+            AND creation.result#>>'{recruitingSearchBinding,creationKey}'=creation."idempotencyKey"
+            AND creation.result#>>'{recruitingSearchBinding,roleId}'=${scope.roleId}
+            AND creation.result#>>'{recruitingSearchBinding,requestId}'=${latest.sourceMessageId}
+            AND NOT creation.result ? 'recruitingCollectionEffectId'
+            AND estimate."spaceId"=creation."spaceId" AND estimate.kind='work_estimate'
+            AND estimate.status='cancelled' AND estimate."idempotencyKey"=
+              concat('work_estimate:', creation.result#>>'{recruitingSearchBinding,runId}')
+            AND EXISTS (SELECT 1 FROM runs observer WHERE observer.id=estimate."runId"
+              AND observer."threadId"=owner."threadId" AND observer."userId"=owner."userId")`;
+    }
+  } else if (latest?.sourceMessageId === key) {
+    if (latest.target !== input.asked)
+      throw new Error("This recruiter message already has a different saved target.");
+  } else {
+    if (latest && latest.sourceSeq >= source.seq)
+      throw new Error("A later recruiter request is already current.");
+    const lastRound = await tx.recruitingCalibrationRound.findFirst({
+      where: { roleId: scope.roleId },
+      orderBy: { round: "desc" },
+      select: { round: true },
+    });
+    await tx.recruitingSearchRequest.create({
+      data: {
+        roleId: scope.roleId,
+        sourceMessageId: key,
+        sourceSeq: source.seq,
+        target: input.asked,
+        afterRound: lastRound?.round ?? 0,
+      },
+    });
+  }
+  await assignQualifiedRequestPeople(tx, scope, "discovery");
+  return roleRequestProgress(tx, scope);
+}

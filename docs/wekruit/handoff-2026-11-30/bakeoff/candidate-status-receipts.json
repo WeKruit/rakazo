@@ -1,0 +1,167 @@
+{
+  "test": "USER.03",
+  "environment": "Isolated product API, Claude Agent SDK, separate worker, PostgreSQL, synthetic outreach mailbox. Codex operated a controlled local model endpoint.",
+  "modelProviderCalls": 0,
+  "request": {
+    "id": "cmx3yk6xz001mwmqi937icxcf",
+    "createdAt": "2026-12-01T00:27:54.791Z",
+    "role": "user",
+    "text": "我回来了。Analytics Engineer 上次发首邀的两个人，分别是谁、各自说了什么？只给问了问题的那位起草一封回复，先给我看。我想在这里看到两个人的情况。"
+  },
+  "initialApproval": {
+    "toolCallId": "toolu_main_card_3",
+    "choice": "send",
+    "outgoingBefore": 0,
+    "confirmedRecipients": [
+      "riley@branch-mail.example.test",
+      "jules@branch-mail.example.test"
+    ]
+  },
+  "recipientLookups": [
+    {
+      "address": "riley@branch-mail.example.test",
+      "sources": [
+        "confirmed_campaign_recipient"
+      ],
+      "crm": "not_bound"
+    },
+    {
+      "address": "jules@branch-mail.example.test",
+      "sources": [
+        "confirmed_campaign_recipient"
+      ],
+      "crm": "not_bound"
+    }
+  ],
+  "exactMailboxPages": [
+    {
+      "messages": [
+        {
+          "id": "6813057d-82a3-4f6e-9fbe-ab540b8604a5",
+          "thread_id": "thread-16737ec0-6a5e-4755-9a0e-7bc52bb460fd",
+          "from_address_email": "riley@branch-mail.example.test",
+          "to_address_email_list": "recruiter@branch-mail.example.test",
+          "subject": "Re: About Analytics Engineer",
+          "body": {
+            "text": "Thanks for reaching out. Is this fully remote, and is relocation support available?"
+          },
+          "ue_type": 2
+        },
+        {
+          "id": "16737ec0-6a5e-4755-9a0e-7bc52bb460fd",
+          "thread_id": "thread-16737ec0-6a5e-4755-9a0e-7bc52bb460fd",
+          "from_address_email": "recruiter@branch-mail.example.test",
+          "to_address_email_list": "riley@branch-mail.example.test",
+          "subject": "About Analytics Engineer",
+          "body": {
+            "text": "Hi riley, are you interested in Analytics Engineer? Morgan Reed"
+          },
+          "ue_type": 1
+        }
+      ],
+      "coverage": {
+        "scope": "exact_contact",
+        "returnedCount": 2,
+        "pageExhausted": true,
+        "bodiesComplete": true
+      }
+    },
+    {
+      "messages": [
+        {
+          "id": "08cbaef9-7afc-4d57-9233-a72c8ecb419a",
+          "thread_id": "thread-08cbaef9-7afc-4d57-9233-a72c8ecb419a",
+          "from_address_email": "recruiter@branch-mail.example.test",
+          "to_address_email_list": "jules@branch-mail.example.test",
+          "subject": "About Analytics Engineer",
+          "body": {
+            "text": "Hi jules, are you interested in Analytics Engineer? Morgan Reed"
+          },
+          "ue_type": 1
+        }
+      ],
+      "coverage": {
+        "scope": "exact_contact",
+        "returnedCount": 1,
+        "pageExhausted": true,
+        "bodiesComplete": true
+      }
+    }
+  ],
+  "mainBeforeReplyApproval": {
+    "id": "cmx3ylc1e000zcjqizax9aen1",
+    "createdAt": "2026-12-01T00:28:48.050Z",
+    "role": "bot",
+    "text": "两封首邀都已发出。Riley（riley@branch-mail.example.test）问：“Thanks for reaching out. Is this fully remote, and is relocation support available?” Jules（jules@branch-mail.example.test）还没有回信。我会只给 Riley 准备回复，请你先过目。"
+  },
+  "replyApproval": {
+    "messageId": "cmx3ylbtp000xcjqivci4mfk6",
+    "createdAt": "2026-12-01T00:28:47.773Z",
+    "toolCallId": "toolu_main_card_19",
+    "effectId": "cmx3ylbsl000wcjqiyxjc5ftj",
+    "stateBeforeDecision": "pending",
+    "candidateEmail": [
+      "riley@branch-mail.example.test"
+    ],
+    "replyTo": "6813057d-82a3-4f6e-9fbe-ab540b8604a5",
+    "thread": "thread-16737ec0-6a5e-4755-9a0e-7bc52bb460fd",
+    "body": "Hi Riley, thanks for your questions. I will check with the hiring team about fully remote work and relocation support, then get back to you. Morgan",
+    "decision": "send",
+    "sentBeforeApproval": [
+      "16737ec0-6a5e-4755-9a0e-7bc52bb460fd",
+      "08cbaef9-7afc-4d57-9233-a72c8ecb419a"
+    ]
+  },
+  "afterDecision": {
+    "outgoing": [
+      {
+        "id": "16737ec0-6a5e-4755-9a0e-7bc52bb460fd",
+        "thread_id": "thread-16737ec0-6a5e-4755-9a0e-7bc52bb460fd",
+        "from_address_email": "recruiter@branch-mail.example.test",
+        "to_address_email_list": "riley@branch-mail.example.test",
+        "subject": "About Analytics Engineer",
+        "body": {
+          "text": "Hi riley, are you interested in Analytics Engineer? Morgan Reed"
+        },
+        "ue_type": 1
+      },
+      {
+        "id": "08cbaef9-7afc-4d57-9233-a72c8ecb419a",
+        "thread_id": "thread-08cbaef9-7afc-4d57-9233-a72c8ecb419a",
+        "from_address_email": "recruiter@branch-mail.example.test",
+        "to_address_email_list": "jules@branch-mail.example.test",
+        "subject": "About Analytics Engineer",
+        "body": {
+          "text": "Hi jules, are you interested in Analytics Engineer? Morgan Reed"
+        },
+        "ue_type": 1
+      },
+      {
+        "id": "8e5c0fb6-7304-48dc-a762-6e7e9b1ec6d0",
+        "thread_id": "thread-16737ec0-6a5e-4755-9a0e-7bc52bb460fd",
+        "from_address_email": "recruiter@branch-mail.example.test",
+        "to_address_email_list": "riley@branch-mail.example.test",
+        "subject": "Re: About Analytics Engineer",
+        "body": {
+          "text": "Hi Riley, thanks for your questions. I will check with the hiring team about fully remote work and relocation support, then get back to you. Morgan"
+        },
+        "ue_type": 3
+      }
+    ],
+    "main": {
+      "id": "cmx3yls8j001dcjqiuyktxenu",
+      "createdAt": "2026-12-01T00:29:09.043Z",
+      "role": "bot",
+      "text": "已按你确认的草稿回复 Riley，沿用她的原邮件线程。Jules 没有收到跟进。"
+    },
+    "unusedRoleChatMessages": 0,
+    "openCards": 0
+  },
+  "rawEvidenceSha256": {
+    "beforeFix": "06f3aad75220ca3d9bd1e099d59b1e013fff065fbf306fe59ce48731c25dc501",
+    "afterFix": "d1aafb44fdf47f4de42339e5b30b9dd84be533838b63617efc2986278ac89963",
+    "originals": "6713eafd36c3bd7ff2e4085d7876949559a14f212571398dbcf578d582b2aa18",
+    "approvalSnapshot": "267409a50bad8f2cbacb0ecbda016449c6ad006b055bf018df88a2a25f283cd0",
+    "sentOutbox": "7a713e6f7898878e7b4651afbb81ba484efc22639ee1e8dd250bb676ff9dc909"
+  }
+}

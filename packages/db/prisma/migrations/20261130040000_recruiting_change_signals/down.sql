@@ -1,0 +1,25 @@
+-- Reverse of migration.sql: screens fall back to the events the code appends.
+DROP TRIGGER IF EXISTS "recruiting_roles_signal_change" ON "recruiting_roles";
+DROP TRIGGER IF EXISTS "recruiting_role_revisions_signal_change" ON "recruiting_role_revisions";
+DROP TRIGGER IF EXISTS "recruiting_calibration_rounds_signal_change" ON "recruiting_calibration_rounds";
+DROP TRIGGER IF EXISTS "recruiting_candidates_signal_change" ON "recruiting_candidates";
+DROP TRIGGER IF EXISTS "recruiting_candidate_pages_signal_change" ON "recruiting_candidate_pages";
+DROP TRIGGER IF EXISTS "recruiting_candidate_occurrences_signal_change" ON "recruiting_candidate_occurrences";
+DROP TRIGGER IF EXISTS "recruiting_candidate_notes_signal_change" ON "recruiting_candidate_notes";
+DROP TRIGGER IF EXISTS "recruiting_reminders_signal_change" ON "recruiting_reminders";
+DROP TRIGGER IF EXISTS "recruiting_saved_profiles_signal_change" ON "recruiting_saved_profiles";
+DROP TRIGGER IF EXISTS "recruiting_contact_tags_signal_change" ON "recruiting_contact_tags";
+DROP TRIGGER IF EXISTS "recruiting_crm_roles_signal_change" ON "recruiting_crm_roles";
+DROP TRIGGER IF EXISTS "recruiting_crm_contacts_signal_change" ON "recruiting_crm_contacts";
+DROP TRIGGER IF EXISTS "recruiting_crm_messages_signal_change" ON "recruiting_crm_messages";
+DROP TRIGGER IF EXISTS "recruiting_crm_imports_signal_change" ON "recruiting_crm_imports";
+DROP TRIGGER IF EXISTS "recruiting_crm_workspace_attachments_signal_change" ON "recruiting_crm_workspace_attachments";
+DROP TRIGGER IF EXISTS "recruiting_crm_campaigns_signal_change" ON "recruiting_crm_campaigns";
+DROP TRIGGER IF EXISTS "recruiting_crm_leads_signal_change" ON "recruiting_crm_leads";
+DROP TRIGGER IF EXISTS "recruiting_role_campaigns_signal_change" ON "recruiting_role_campaigns";
+DROP TRIGGER IF EXISTS "recruiting_sending_mailboxes_signal_change" ON "recruiting_sending_mailboxes";
+DROP TRIGGER IF EXISTS "recruiting_inbox_messages_signal_change" ON "recruiting_inbox_messages";
+DROP TRIGGER IF EXISTS "recruiting_replies_signal_change" ON "recruiting_replies";
+DROP TRIGGER IF EXISTS "external_effects_signal_change" ON "external_effects";
+DROP TRIGGER IF EXISTS "memory_documents_signal_change" ON "memory_documents";
+DROP FUNCTION IF EXISTS rakazo_signal_recruiting_change();

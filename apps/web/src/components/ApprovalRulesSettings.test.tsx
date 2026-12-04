@@ -5,11 +5,10 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 
-const api = vi.hoisted(() => ({ list: vi.fn(), set: vi.fn(), autoReview: vi.fn() }));
+const api = vi.hoisted(() => ({ list: vi.fn(), set: vi.fn() }));
 vi.mock("../lib/rpc", () => ({
   rpc: {
     approvalRules: { list: api.list, set: api.set },
-    autoReview: { get: api.autoReview },
   },
 }));
 vi.mock("@lingui/react/macro", () => ({
@@ -44,7 +43,6 @@ afterEach(() => vi.unstubAllGlobals());
 it("requires approval for an exact tool and keeps failed edits retryable without changing presets", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   api.list.mockReset().mockResolvedValue([]);
-  api.autoReview.mockReset().mockResolvedValue({ enabled: false, checkerAvailable: false });
   api.set.mockReset().mockImplementation(async (input) => ({ id: input.matchValue, ...input }));
   const container = document.createElement("div");
   document.body.append(container);
@@ -124,10 +122,11 @@ it("requires approval for an exact tool and keeps failed edits retryable without
 
 it("limits the computer to allowed sites and adds a site", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  api.list.mockReset().mockResolvedValue([
-    { id: "lock", effect: "block", matchKind: "egress", matchValue: "*", createdAt: "" },
-  ]);
-  api.autoReview.mockReset().mockResolvedValue({ enabled: false, checkerAvailable: false });
+  api.list
+    .mockReset()
+    .mockResolvedValue([
+      { id: "lock", effect: "block", matchKind: "egress", matchValue: "*", createdAt: "" },
+    ]);
   api.set.mockReset().mockImplementation(async (input) => ({ id: input.matchValue, ...input }));
   const container = document.createElement("div");
   document.body.append(container);

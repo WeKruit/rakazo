@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 -- A routine can run on its own model instead of the bot's. The run keeps the
 -- choice it was created with, so editing the routine cannot swap the model of a
 -- run that is already queued.

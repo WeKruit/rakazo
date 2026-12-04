@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 ALTER TABLE "bots" ADD COLUMN "position" INTEGER NOT NULL DEFAULT 0;
 
 WITH ranked AS (

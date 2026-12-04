@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 ALTER TABLE "bots" ADD COLUMN "pinned" BOOLEAN NOT NULL DEFAULT false;
 
 DROP INDEX "bots_workspaceId_userId_idx";

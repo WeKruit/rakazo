@@ -1,0 +1,324 @@
+{
+  "scope": "Official product chat and approval API, Claude Agent SDK, independent worker, PostgreSQL and synthetic mailbox. Model decisions controlled. Agents reviewed the actual choices and provider threads.",
+  "runs": [
+    {
+      "case": "Before repair, discard the new B reply then press A",
+      "cards": {
+        "A": {
+          "originalChatCard": "cmx3zvvcj000qhnqiyhwb1x35",
+          "effect": "cmx3zvvc8000phnqitbc67nak",
+          "replyTo": "1066837c-506e-4d75-8c4a-2c2226eb2b1c",
+          "providerThread": "819d3db4-8c72-46b8-8e24-83963cb1380c",
+          "subject": "Re: Fwd: one quick update",
+          "body": "Hi Riley,\n\nThank you for your interest. I have your résumé. What is the best phone number to reach you?\n\nMorgan Reed"
+        },
+        "B": {
+          "originalChatCard": "cmx3zx0fs001chnqiqhvkvw6d",
+          "effect": "cmx3zx0fl001bhnqiykxfmsvk",
+          "replyTo": "4c0dcfdc-8c45-46c4-bd3d-9f7a581ed535",
+          "providerThread": "53283ba6-f7ab-4a37-bfd7-8a930e777cfc",
+          "subject": "Re: Correction to my previous email — Analytics Engineer",
+          "body": "Hi Riley,\n\nThank you for clarifying. We will discuss the Analytics Engineer position only.\n\nMorgan Reed"
+        }
+      },
+      "outboxBeforeApproval": 0,
+      "clicks": [
+        {
+          "action": "old-a-first",
+          "http": 409,
+          "replyCountAfter": 0
+        },
+        {
+          "action": "new-b-second",
+          "http": 409,
+          "replyCountAfter": 0
+        },
+        {
+          "action": "discard-new-b",
+          "http": 200,
+          "replyCountAfter": 0
+        },
+        {
+          "action": "old-a-after-b-discard",
+          "http": 200,
+          "replyCountAfter": 1
+        }
+      ],
+      "onlyDeliveredReply": {
+        "id": "60d2676d-cd8e-414e-b25d-6ee38a4c1f33",
+        "to": "riley@branch-mail.example.test",
+        "thread": "819d3db4-8c72-46b8-8e24-83963cb1380c",
+        "subject": "Re: Fwd: one quick update",
+        "body": {
+          "text": "Hi Riley,\n\nThank you for your interest. I have your résumé. What is the best phone number to reach you?\n\nMorgan Reed"
+        }
+      },
+      "actualRole": "A",
+      "effectOutcomes": {
+        "cmx3zx0fl001bhnqiykxfmsvk": "denied",
+        "cmx3zvvc8000phnqitbc67nak": "completed"
+      },
+      "originalReportSHA256": "bb4994d98877cdea964ab5ad11e901c7bb857c78a204439a8711e2496bc0ddd1"
+    },
+    {
+      "case": "After repair, press old A then new B then A again",
+      "cards": {
+        "A": {
+          "originalChatCard": "cmx4090b7000qpuqi2502b6hz",
+          "effect": "cmx40909y000ppuqifolecw11",
+          "replyTo": "862c9541-c1d2-437c-b490-3c546e8a72ab",
+          "providerThread": "4b3c58c1-12c2-4cb5-a1e8-c8c8126e2e35",
+          "subject": "Re: Fwd: one quick update",
+          "body": "Hi Riley,\n\nThank you for your interest. I have your résumé. What is the best phone number to reach you?\n\nMorgan Reed"
+        },
+        "B": {
+          "originalChatCard": "cmx409hrx001gpuqi5cwo7tci",
+          "effect": "cmx409hnq001fpuqirtmui1gz",
+          "replyTo": "db1121a5-7b3f-41f1-8086-bbb66b0a14ca",
+          "providerThread": "05f9aede-6bbe-4adf-9cf3-9e935523e75c",
+          "subject": "Re: Correction to my previous email — Analytics Engineer",
+          "body": "Hi Riley,\n\nThank you for clarifying. We will discuss the Analytics Engineer position only.\n\nMorgan Reed"
+        }
+      },
+      "outboxBeforeApproval": 0,
+      "clicks": [
+        {
+          "action": "old-a-first",
+          "http": 200,
+          "replyCountAfter": 0
+        },
+        {
+          "action": "new-b-second",
+          "http": 200,
+          "replyCountAfter": 1
+        },
+        {
+          "action": "old-a-after-b",
+          "http": 200,
+          "replyCountAfter": 1
+        }
+      ],
+      "onlyDeliveredReply": {
+        "id": "e67b7537-56dd-4434-a42c-d2f02e8e4c02",
+        "to": "riley@branch-mail.example.test",
+        "thread": "05f9aede-6bbe-4adf-9cf3-9e935523e75c",
+        "subject": "Re: Correction to my previous email — Analytics Engineer",
+        "body": {
+          "text": "Hi Riley,\n\nThank you for clarifying. We will discuss the Analytics Engineer position only.\n\nMorgan Reed"
+        }
+      },
+      "actualRole": "B",
+      "effectOutcomes": {
+        "cmx40909y000ppuqifolecw11": "failed",
+        "cmx409hnq001fpuqirtmui1gz": "completed"
+      },
+      "originalReportSHA256": "433c4c2c31f447fcde0b42c9d51569f367c2a05c18e27b38d793454ccf4af389",
+      "confirmedSourceCorrection": {
+        "originalPublicChoice": {
+          "chatCard": "cmx408ri0000bpuqijp9upnrk",
+          "mailId": "f97276c5af73608e4140643032d7981192ad4b3f842501f31ef67142153c11c6",
+          "corrects": null
+        },
+        "newPublicChoice": {
+          "chatCard": "cmx4095f9000xpuqiy512x2ji",
+          "mailId": "5b90bbeb6a6f2c29ba190c29171c97b722fa8fe9b54256dec5f0d92193c1efeb",
+          "corrects": "f97276c5af73608e4140643032d7981192ad4b3f842501f31ef67142153c11c6"
+        }
+      },
+      "originalCardsOnReload": {
+        "roleAChat": {
+          "effect": "cmx40909y000ppuqifolecw11",
+          "status": "failed",
+          "canAnswer": false
+        },
+        "roleAInbox": {
+          "effect": "cmx40909y000ppuqifolecw11",
+          "status": "failed",
+          "canAnswer": false
+        },
+        "roleBChat": {
+          "effect": "cmx409hnq001fpuqirtmui1gz",
+          "status": "sent",
+          "canAnswer": false
+        },
+        "roleBInbox": {
+          "effect": "cmx409hnq001fpuqirtmui1gz",
+          "status": "sent",
+          "canAnswer": false
+        }
+      }
+    },
+    {
+      "case": "After repair, press new B then old A",
+      "cards": {
+        "A": {
+          "originalChatCard": "cmx408xya000qpyqi1yp963qm",
+          "effect": "cmx408xxw000ppyqijb4bfpil",
+          "replyTo": "eee29358-397f-4414-85a0-d274562c4cd9",
+          "providerThread": "5fd08cab-f4a9-43d6-8659-8f1f134230e9",
+          "subject": "Re: Fwd: one quick update",
+          "body": "Hi Riley,\n\nThank you for your interest. I have your résumé. What is the best phone number to reach you?\n\nMorgan Reed"
+        },
+        "B": {
+          "originalChatCard": "cmx409dfc001gpyqi2tkm1xjw",
+          "effect": "cmx409dea001fpyqimpf7drqe",
+          "replyTo": "f27383ff-fe37-4ac3-a372-173cb4aead51",
+          "providerThread": "32810d64-534a-4f66-b187-b6b810fb5492",
+          "subject": "Re: Correction to my previous email — Analytics Engineer",
+          "body": "Hi Riley,\n\nThank you for clarifying. We will discuss the Analytics Engineer position only.\n\nMorgan Reed"
+        }
+      },
+      "outboxBeforeApproval": 0,
+      "clicks": [
+        {
+          "action": "new-b-first",
+          "http": 200,
+          "replyCountAfter": 1
+        },
+        {
+          "action": "old-a-second",
+          "http": 200,
+          "replyCountAfter": 1
+        }
+      ],
+      "onlyDeliveredReply": {
+        "id": "c66bbc42-e44a-4426-8d3a-5686bbbcfe21",
+        "to": "riley@branch-mail.example.test",
+        "thread": "32810d64-534a-4f66-b187-b6b810fb5492",
+        "subject": "Re: Correction to my previous email — Analytics Engineer",
+        "body": {
+          "text": "Hi Riley,\n\nThank you for clarifying. We will discuss the Analytics Engineer position only.\n\nMorgan Reed"
+        }
+      },
+      "actualRole": "B",
+      "effectOutcomes": {
+        "cmx409dea001fpyqimpf7drqe": "completed",
+        "cmx408xxw000ppyqijb4bfpil": "failed"
+      },
+      "originalReportSHA256": "677f08c2421802e3caf305e0da51c008bdf17fd1d83f4050e9a12b22a83dcf79",
+      "confirmedSourceCorrection": {
+        "originalPublicChoice": {
+          "chatCard": "cmx408r3g000bpyqivt8pq62k",
+          "mailId": "c00265cda51f469a353f6d7fec1df88c665f962eafff890bbd5c0449f8cf4149",
+          "corrects": null
+        },
+        "newPublicChoice": {
+          "chatCard": "cmx4091it000xpyqiw98evfj1",
+          "mailId": "d5dbc3125c0d0fe226a97e98e2d329b140b4375c2aceb842806f09add27527ca",
+          "corrects": "c00265cda51f469a353f6d7fec1df88c665f962eafff890bbd5c0449f8cf4149"
+        }
+      },
+      "originalCardsOnReload": {
+        "roleAChat": {
+          "effect": "cmx408xxw000ppyqijb4bfpil",
+          "status": "failed",
+          "canAnswer": false
+        },
+        "roleAInbox": {
+          "effect": "cmx408xxw000ppyqijb4bfpil",
+          "status": "failed",
+          "canAnswer": false
+        },
+        "roleBChat": {
+          "effect": "cmx409dea001fpyqimpf7drqe",
+          "status": "sent",
+          "canAnswer": false
+        },
+        "roleBInbox": {
+          "effect": "cmx409dea001fpyqimpf7drqe",
+          "status": "sent",
+          "canAnswer": false
+        }
+      }
+    }
+  ],
+  "laterReplyOnTheCorrectedThread": {
+    "originalAndCorrection": [
+      "27998ae6-b3e9-44ca-9b58-593bc6739af2",
+      "551c1c7f-4e02-43e3-ab74-a20f961e9fd8"
+    ],
+    "laterQuestion": "934f0d2f-65cd-407a-8696-0cde5f010c31",
+    "laterThread": "7511cbfc-0065-4483-8446-ea644d3ddaca",
+    "rereadByRole": [
+      {
+        "frame": "req-11.json",
+        "call": "toolu_user22_10",
+        "ids": [
+          "934f0d2f-65cd-407a-8696-0cde5f010c31",
+          "27998ae6-b3e9-44ca-9b58-593bc6739af2",
+          "551c1c7f-4e02-43e3-ab74-a20f961e9fd8",
+          "392b4ed4-1974-450a-b878-e7b5412ed6fe",
+          "8156775a-d4a3-4e0a-8ba6-72c920e04b5e"
+        ]
+      }
+    ],
+    "numberOfWakes": 1,
+    "replyCounts": [
+      1,
+      1,
+      2,
+      2,
+      2
+    ],
+    "outbound": [
+      {
+        "id": "76ea0093-9ec2-4a6c-b577-ecbb03c04f6f",
+        "thread": "0fc019bf-118b-4924-acd6-f03eb0b00efe",
+        "to": "riley@branch-mail.example.test",
+        "subject": "Re: Correction to my previous email — Analytics Engineer",
+        "body": "Hi Riley,\n\nThank you for clarifying. We will discuss the Analytics Engineer position only.\n\nMorgan Reed"
+      },
+      {
+        "id": "91dcbf83-37f4-4bee-946b-b75e988a559c",
+        "thread": "7511cbfc-0065-4483-8446-ea644d3ddaca",
+        "to": "riley@branch-mail.example.test",
+        "subject": "Re: Re: Fwd: one quick update",
+        "body": "Hi Riley,\n\nYes, the Analytics Engineer conversation can be a 30-minute video call.\n\nMorgan Reed"
+      }
+    ]
+  },
+  "recruiterInstructionsAfterCorrection": {
+    "visibleDetail": "riley@branch-mail.example.test\nEarlier assignment to Platform Engineer: Fwd: one quick update\nMessage correcting that assignment: Correction to my previous email — Analytics Engineer\nRecruiter instructions and files to share with the selected role:\nCheck the current role records for Riley before replying. Read the attached instructions. Look for a résumé and a phone number in this role’s own correspondence. Ask only for the missing item and show me the draft before sending.\nrecruiter-instructions.txt\nFor the forwarded email, use the attached note from my original message and sign Morgan Reed.",
+    "originalRequest": "Check the current role records for Riley before replying. Read the attached instructions. Look for a résumé and a phone number in this role’s own correspondence. Ask only for the missing item and show me the draft before sending.",
+    "supplement": "For the forwarded email, use the attached note from my original message and sign Morgan Reed.",
+    "actualReply": "Hi Riley,\n\nThank you for clarifying that you meant the Analytics Engineer role. Could you share your résumé for this role?\n\nMorgan Reed",
+    "nextActualReply": "Hi Riley,\n\nYes, the Analytics Engineer conversation can be a 30-minute video call.\n\nMorgan Reed",
+    "deliveries": [
+      {
+        "id": "debaf290-003b-4671-a8b0-e579b077a140",
+        "at": "2026-12-01T01:30:56.843Z",
+        "thread": "9461bdcc-fb13-49ba-b015-26c3b043fe49",
+        "to": "riley@branch-mail.example.test"
+      },
+      {
+        "id": "f84901a0-616f-4ab9-a384-cc9ab108ddb0",
+        "at": "2026-12-01T01:31:07.962Z",
+        "thread": "38100b7a-cc72-42bd-944d-3f36cafc4aa9",
+        "to": "riley@branch-mail.example.test"
+      }
+    ],
+    "originalCardUpdates": [
+      {
+        "message": "cmx40stzd000qjnqi5ok28dws",
+        "originalRun": "b4ba6914-5a3a-47ae-bddd-01266d336539",
+        "executingRun": "b4b1a72a-c895-4feb-a649-76562a927cc3",
+        "effectStatus": "failed",
+        "terminalEvents": 1
+      },
+      {
+        "message": "cmx40t1u1001gjnqi9yx70tnp",
+        "originalRun": "e194c615-c1db-40ab-b139-d3e5f0424b9d",
+        "executingRun": "1e4d24e6-8d8e-4ec3-a844-a6ea38f43ff0",
+        "effectStatus": "completed",
+        "terminalEvents": 1
+      },
+      {
+        "message": "cmx40tdva0022jnqi4xdcn089",
+        "originalRun": "af48d965-b457-44fc-bf6f-092b539544f0",
+        "executingRun": "79c0534b-1313-4a18-ba39-49016bb7e9ed",
+        "effectStatus": "completed",
+        "terminalEvents": 1
+      }
+    ]
+  }
+}

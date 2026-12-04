@@ -1,0 +1,180 @@
+import { Trans, useLingui } from "@lingui/react/macro";
+import type { ListedMailMaterial } from "@rakazo/contracts";
+import type { ReactNode } from "react";
+import { ArtifactFileCard } from "../../components/ArtifactFileCard";
+import { rpc } from "../../lib/rpc";
+import { useKeyedRead } from "./shared";
+
+function Material({ item }: { item: ListedMailMaterial }) {
+  const { t } = useLingui();
+  const label = {
+    resume: t`Résumé`,
+    portfolio: t`Portfolio`,
+    sharing_permission: t`Permission to share materials`,
+    profile: t`Profile link`,
+    contact: t`Contact`,
+    other: t`Other material`,
+  }[item.category];
+  const source = item.source;
+  const drive = source.kind === "url" ? source.driveAccess : undefined;
+  return (
+    <div className="space-y-1">
+      <div className="text-sm font-medium">
+        {item.currentResume
+          ? t`Current résumé`
+          : item.preferredContact
+            ? t`Preferred contact`
+            : item.category === "contact" && item.preferredContact === false
+              ? t`Reported contact`
+              : label}
+        {item.channel ? ` · ${item.channel}` : ""}
+        {item.sharing?.decision === "withdraw" && <> · <Trans>Sharing withdrawn</Trans></>}
+        {item.sharing?.decision === "allow" && <> · <Trans>Sharing permitted</Trans></>}
+      </div>
+      {source.kind === "attachment" ? (
+        <ArtifactFileCard
+          target={source.target}
+          artifactId={source.artifactId}
+          name={source.name}
+          mimeType={source.mimeType}
+          size={source.size}
+        />
+      ) : source.kind === "removed_attachment" ? (
+        <p className="text-sm">
+          {source.name} · <Trans>Removed from Files</Trans>
+        </p>
+      ) : source.kind === "text" ? (
+        <p className="whitespace-pre-wrap">{source.text}</p>
+      ) : (
+        <>
+          <a href={source.url} target="_blank" rel="noreferrer" className="break-all underline">
+            {source.url}
+          </a>
+          {drive && (
+            <p className="text-xs text-muted-foreground">
+              {drive.copyRemoved
+                ? t`Removed from Files`
+                : drive.status === "download_permitted"
+                  ? drive.savedCopy
+                    ? t`Connected Drive permitted this saved copy.`
+                    : t`Connected Drive permits download. No copy was saved.`
+                  : drive.status === "metadata_visible"
+                    ? t`Connected Drive can see the file’s details.`
+                    : drive.status === "access_denied"
+                      ? t`Connected Drive was denied access.`
+                      : drive.status === "not_found_or_private"
+                        ? t`Connected Drive could not find or access this file.`
+                        : t`Link access has not been verified.`}
+            </p>
+          )}
+          {drive?.savedCopy ? (
+            <>
+              {drive.savedCopy.format === "document_export" && (
+                <p>
+                  <Trans>Google Docs text export</Trans>
+                </p>
+              )}
+              <ArtifactFileCard {...drive.savedCopy} />
+            </>
+          ) : null}
+        </>
+      )}
+    </div>
+  );
+}
+export function useCandidateMailMaterials(
+  roleId: string | undefined,
+  candidateKeys: string[],
+  refreshSignal?: number,
+) {
+  return useKeyedRead(
+    roleId && candidateKeys.length
+      ? JSON.stringify(["mail-materials", roleId, candidateKeys, refreshSignal])
+      : null,
+    () => rpc.recruiting.notes.materials({ roleId: roleId!, candidateKeys }),
+  );
+}
+
+type OriginalContext = { candidateName?: string | null; roleTitle?: string | null };
+
+function MaterialList({ items, candidateName, roleTitle }: { items: readonly ListedMailMaterial[] } & OriginalContext) {
+  const { t } = useLingui();
+  const originals = new Map<string, ListedMailMaterial[]>();
+  for (const item of items) {
+    const key = JSON.stringify([item.sourceId, item.providerMessageId]);
+    const group = originals.get(key);
+    if (group) group.push(item);
+    else originals.set(key, [item]);
+  }
+  return (
+    <ul className="space-y-3">
+      {[...originals].map(([key, materials]) => {
+        const first = materials[0]!;
+        const href = materials.find(item => item.inboxUrl)?.inboxUrl;
+        const label = [first.subject || t`Open original email`, candidateName, roleTitle,
+          new Date(first.receivedAt).toLocaleString()].filter(Boolean).join(" · ");
+        return <li key={key} className="space-y-2">
+          {materials.map((item, index) => <Material key={item.materialReceiptId ?? index} item={item} />)}
+          <p className="break-words text-xs text-muted-foreground">
+            {href ? <a className="underline" href={href}>{label}</a> : label}
+          </p>
+        </li>;
+      })}
+    </ul>
+  );
+}
+
+export function CandidateMailContacts({ items, ...context }: { items: readonly ListedMailMaterial[] } & OriginalContext) {
+  if (!items.length) return null;
+  return (
+    <div className="mt-3 space-y-2">
+      <h4 className="text-sm font-medium">
+        <Trans>From this role’s emails</Trans>
+      </h4>
+      <MaterialList items={items} {...context} />
+    </div>
+  );
+}
+
+export function CandidateMailMaterials({
+  read,
+  existingResume,
+  contactsShown = false,
+  ...context
+}: {
+  read: ReturnType<typeof useCandidateMailMaterials>;
+  existingResume?: ReactNode;
+  contactsShown?: boolean;
+} & OriginalContext) {
+  const { t } = useLingui();
+  const items =
+    read.data?.items.filter((item) => !contactsShown || item.category !== "contact") ?? [];
+  return (
+    <>
+      {!items.some((m) => m.currentResume) ? existingResume : null}
+      {read.failed ? (
+        <p className="text-xs text-muted-foreground">
+          <Trans>Could not read the candidate’s submitted materials.</Trans>
+        </p>
+      ) : null}
+      {read.data?.status === "identity_unresolved" && (
+        <p className="text-xs text-muted-foreground">
+          <Trans>We couldn’t match this profile to one candidate in this role.</Trans>
+        </p>
+      )}
+      {read.data?.status === "no_archived_materials" && (
+        <p className="text-xs text-muted-foreground">
+          <Trans>No email materials are filed for this candidate in this role.</Trans>
+        </p>
+      )}
+      {items.length ? (
+        <section aria-label={t`Candidate-submitted materials`} className="space-y-2">
+          <h3 className="font-medium">
+            <Trans>Candidate-submitted materials</Trans>
+          </h3>
+          <MaterialList items={items} {...context} />
+        </section>
+      ) : null}
+    </>
+  );
+}

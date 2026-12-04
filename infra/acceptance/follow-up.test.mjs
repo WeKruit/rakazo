@@ -124,7 +124,7 @@ test("a reply from the teammate the input's turn handed off to counts", async ()
       payload: { role: "user", messageId: "input" },
     },
     { type: "run.started", seq: 11, runId: "main-turn", payload: { trigger: "user" } },
-    { type: "agent.tool.called", seq: 12, runId: "main-turn", payload: { name: "handoff_to_bot" } },
+    { type: "agent.tool.called", seq: 12, runId: "main-turn", payload: { name: "delegate_work" } },
     { type: "run.started", seq: 13, runId: "teammate-turn", payload: { trigger: "follow_up" } },
     {
       type: "thread.message.created",

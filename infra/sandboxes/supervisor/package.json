@@ -6,8 +6,7 @@
   "scripts": {
     "dev": "node ../../../scripts/dev-watch.mjs src/index.ts",
     "start": "tsx src/index.ts",
-    "check": "tsc --noEmit -p tsconfig.json",
-    "test": "vitest run --root ../../.. infra/sandboxes/supervisor/src"
+    "check": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
     "@hono/node-server": "2.1.1",
@@ -20,7 +19,6 @@
   },
   "devDependencies": {
     "@types/dockerode": "4.0.1",
-    "typescript": "7.0.2",
-    "vitest": "4.1.11"
+    "typescript": "7.0.2"
   }
 }

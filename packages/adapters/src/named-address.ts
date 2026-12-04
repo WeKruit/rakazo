@@ -4,8 +4,10 @@ import { editDistance } from "./edit-distance.js";
 const fold = (text: string) =>
   text.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/\s+/g, " ").trim();
 
+// CJK punctuation (、。！？ and full-width forms) separates addresses as a comma does (branch play
+// 11-28, candidate-conversation: "ethan@…、ada@…" read Ada's address as "、ada@…").
 const TYPED_ADDRESS =
-  /[^\s\p{Script=Han}@<>()[\]{}"'`，,;；:：「」『』（）]+@[^\s\p{Script=Han}@<>()[\]{}"'`，,;；:：「」『』（）]+\.[a-z]{2,}/giu;
+  /[^\s\p{Script=Han}\u3000-\u303f\uff00-\uffef@<>()[\]{}"'`，,;；:：「」『』（）]+@[^\s\p{Script=Han}\u3000-\u303f\uff00-\uffef@<>()[\]{}"'`，,;；:：「」『』（）]+\.[a-z]{2,}/giu;
 
 const RECENT_MS = 7 * 24 * 60 * 60 * 1000;
 

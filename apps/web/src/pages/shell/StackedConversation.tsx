@@ -2,26 +2,39 @@ import { i18n } from "@lingui/core";
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { AskAnswer, Bot, ThreadSnapshot } from "@rakazo/contracts";
 import {
-  answerableAskMessageIds,
-  reopenedAskMessageIds,
+  ATTACHMENT_ACCEPT,
+  addPendingUserMessage,
+  attachmentsForThread,
+  openAskMessageIds,
+  removePendingUserMessage,
+  runThreadSubscription,
+  sendThreadMessage,
   threadTailPhase,
   userVisibleMessages,
 } from "@rakazo/core";
 import { Button, cn, Textarea } from "@rakazo/ui-web";
-import { ArrowDown, ArrowLeft, Maximize2 } from "lucide-react";
+import { ArrowDown, ArrowLeft, Maximize2, Paperclip, X } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { LoadingState, Shimmer } from "../../components/ai/primitives";
 import { lazyPanel } from "../../components/ErrorBoundary";
+import { newClientId } from "../../lib/client-id";
 import { isRunPhase, threadTailLabel } from "../../lib/roster-status";
 import { rpc } from "../../lib/rpc";
+import { isThreadSnapshotEvent, reduceThreadSnapshot } from "../../lib/thread-events";
 import { transcriptIsNearEnd } from "../../lib/transcript-scroll";
 import { errorText } from "../../lib/user-error";
 
+import { pendingMessageFiles } from "../../lib/pending-attachments";
+import { useRoleOpening } from "./useRoleOpening";
+import type { useShellController } from "./useShellController";
+import { SkippedAttachmentChips } from "./skipped-attachments";
+type AttachmentControls = Pick<ReturnType<typeof useShellController>,
+  "pendingAttachments" | "onAttachmentPick" | "removeAttachment" | "uploadMessageAttachments" |
+  "attachmentNotice" | "removeSkippedAttachment"
+>;
+
 const MessageView = lazyPanel(() => import("../ShellMessage").then((module) => module.MessageView));
 
-const REFRESH_MS = 3000;
-/** How long a sent answer shows as starting while the run has not been seen yet. */
-const PENDING_MS = 30_000;
 const noop = () => undefined;
 const asyncNoop = async () => undefined;
 
@@ -32,6 +45,9 @@ const asyncNoop = async () => undefined;
  */
 export function StackedConversation({
   groupId,
+  attachments,
+  visit = null,
+  onRoleDelivered,
   messageId,
   title,
   subtitle,
@@ -41,6 +57,9 @@ export function StackedConversation({
   onOpenFull,
 }: {
   groupId: string;
+  attachments: AttachmentControls;
+  visit?: string | null;
+  onRoleDelivered?: (groupId: string) => void;
   /** Opens at this message instead of the latest ones, until the recruiter sends or answers. */
   messageId?: string;
   title: string;
@@ -53,6 +72,7 @@ export function StackedConversation({
 }) {
   const { t } = useLingui();
   const [snapshot, setSnapshot] = useState<ThreadSnapshot | null>(null);
+  const followRoleOpening = useRoleOpening(visit, snapshot, onRoleDelivered);
   const acceptedSnapshot = useRef<ThreadSnapshot | null>(null);
   const [focused, setFocused] = useState(messageId);
   const [around, setAround] = useState<ThreadSnapshot["messages"] | null>(null);
@@ -60,10 +80,12 @@ export function StackedConversation({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const error = actionError ?? loadError;
-  // From a send or answer until its run shows, so the recruiter sees it was taken.
-  const [pendingSince, setPendingSince] = useState<number | null>(null);
+  // From an answer until the run it resumes shows; a sent message shows as its own echo instead.
+  const [answerInFlight, setAnswerInFlight] = useState(false);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const picked = attachmentsForThread(attachments.pendingAttachments, groupId);
   const editRevision = useRef(0);
   const following = useRef(!messageId);
   const [atEnd, setAtEnd] = useState(!messageId);
@@ -73,20 +95,29 @@ export function StackedConversation({
   const current = useRef(groupId);
   current.current = groupId;
 
-  const load = useCallback(async () => {
-    const next = await rpc.threads.get({ groupId });
-    if (current.current !== groupId) return;
-    // Polls and action refreshes can arrive out of order; the cursor is a durable event sequence.
-    const accepted = acceptedSnapshot.current;
-    if (accepted?.threadId === next.threadId && next.cursor < accepted.cursor) return;
+  const commit = useCallback((next: ThreadSnapshot) => {
     acceptedSnapshot.current = next;
     setSnapshot(next);
-    const latest = new Map(next.messages.map((message) => [message.id, message]));
-    setAround((previous) => previous?.map((message) => latest.get(message.id) ?? message) ?? null);
+    if (isRunPhase(threadTailPhase(next))) setAnswerInFlight(false);
+  }, []);
+
+  const load = useCallback(async () => {
+    const next = await rpc.threads.get({ groupId });
+    if (current.current !== groupId) return next;
+    // A read can land after events that are newer; the cursor is a durable event sequence.
+    const accepted = acceptedSnapshot.current;
+    if (accepted?.threadId === next.threadId && next.cursor < accepted.cursor) return accepted;
+    commit(next);
     setLoadError(null);
-    const phase = threadTailPhase(next);
-    if (isRunPhase(phase)) setPendingSince(null);
-  }, [groupId]);
+    return next;
+  }, [groupId, commit]);
+
+  // A message shown around a link follows the live copy of it.
+  useEffect(() => {
+    if (!snapshot) return;
+    const latest = new Map(snapshot.messages.map((message) => [message.id, message]));
+    setAround((previous) => previous?.map((message) => latest.get(message.id) ?? message) ?? null);
+  }, [snapshot]);
 
   useEffect(() => {
     if (!focused) return;
@@ -104,22 +135,37 @@ export function StackedConversation({
     };
   }, [groupId, focused]);
 
+  // One read, then the conversation's live updates from its cursor, like the full conversation.
   useEffect(() => {
     setSnapshot(null);
+    acceptedSnapshot.current = null;
     setLoadError(null);
     setActionError(null);
-    let alive = true;
-    const tick = () =>
+    const abort = new AbortController();
+    const read = () =>
       load().catch((err: unknown) => {
-        if (alive) setLoadError(errorText(err, t`Could not load this conversation`));
+        if (!abort.signal.aborted)
+          setLoadError(errorText(err, t`Could not load this conversation`));
+        throw err;
       });
-    void tick();
-    const timer = setInterval(tick, REFRESH_MS);
-    return () => {
-      alive = false;
-      clearInterval(timer);
-    };
-  }, [load]);
+    void runThreadSubscription({
+      signal: abort.signal,
+      loadInitial: read,
+      loadHead: () => rpc.threads.head({ groupId }, { signal: abort.signal }),
+      refresh: read,
+      currentSnapshot: () => acceptedSnapshot.current,
+      subscribe: (cursor) => rpc.threads.subscribe({ groupId, cursor }, { signal: abort.signal }),
+      applyEvent: (event) => {
+        if (!isThreadSnapshotEvent(event)) return;
+        const next = reduceThreadSnapshot(acceptedSnapshot.current, event);
+        if (next && current.current === groupId) commit(next);
+      },
+      onEvent: (_event, _initial, sync) => {
+        if (sync?.snapshotStale) void read().catch(noop);
+      },
+    });
+    return () => abort.abort();
+  }, [groupId, load, commit]);
 
   // Same filter as the full conversation: internal continuations and peer chatter stay hidden.
   const source = focused ? around : (snapshot?.messages ?? null);
@@ -127,11 +173,28 @@ export function StackedConversation({
   // A link can target a hidden message, such as a handoff to a role; land on the nearest shown one.
   const anchor = focused ? nearestShownMessageId(around, shown, focused) : undefined;
 
-  useEffect(() => {
-    if (!anchor) return;
-    scroller.current
-      ?.querySelector(`[data-message-id="${CSS.escape(anchor)}"]`)
-      ?.scrollIntoView({ block: "center" });
+  useLayoutEffect(() => {
+    const box = scroller.current;
+    if (!anchor || !box) return;
+    const target = box.querySelector(`[data-message-id="${CSS.escape(anchor)}"]`);
+    if (!target) return;
+    const align = () => target.scrollIntoView({ block: "start" });
+    align();
+    // Earlier messages expand as their Markdown, cards and attachments finish rendering.
+    // Keep the cited message in view until the recruiter starts navigating the transcript.
+    if (typeof ResizeObserver === "undefined") return;
+    const resize = new ResizeObserver(align);
+    for (const row of box.querySelectorAll("[data-message-id]")) {
+      resize.observe(row);
+      if (row === target) break;
+    }
+    const release = () => resize.disconnect();
+    const input = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
+    for (const type of input) box.addEventListener(type, release, { passive: true });
+    return () => {
+      release();
+      for (const type of input) box.removeEventListener(type, release);
+    };
   }, [anchor]);
 
   useEffect(() => {
@@ -143,9 +206,9 @@ export function StackedConversation({
     return () => window.removeEventListener("keydown", onKey);
   }, [onBack, docked]);
 
-  const answerable = [...answerableAskMessageIds(snapshot), ...reopenedAskMessageIds(snapshot)];
-  const pending = pendingSince !== null && Date.now() - pendingSince < PENDING_MS;
-  const phase = snapshot ? threadTailPhase(snapshot, { sending: sending || pending }) : null;
+  // The server writes each card's state; the drawer shows it.
+  const answerable = source ? openAskMessageIds(source) : [];
+  const phase = snapshot ? threadTailPhase(snapshot, { sending: sending || answerInFlight }) : null;
   const workingLabel =
     isRunPhase(phase) || phase === "compacting" || phase === "retrying"
       ? threadTailLabel(phase)
@@ -167,18 +230,32 @@ export function StackedConversation({
 
   async function send() {
     const text = draft.trim();
-    if (!text || sending) return;
+    if ((!text && !picked.length) || sending) return;
     const revision = editRevision.current;
+    const clientNonce = newClientId();
+    followRoleOpening(groupId, clientNonce);
+    const echo = (change: (thread: ThreadSnapshot) => ThreadSnapshot) => {
+      const accepted = acceptedSnapshot.current;
+      if (accepted && current.current === groupId) commit(change(accepted));
+    };
     setSending(true);
     setActionError(null);
     try {
-      await answering.current;
-      await rpc.threads.send({ groupId, text, uiLocale: i18n.locale || undefined });
-      if (editRevision.current === revision) setDraft("");
+      echo((thread) =>
+        addPendingUserMessage(thread, { clientNonce, text, files: pendingMessageFiles(picked), createdAt: new Date().toISOString() }),
+      );
       jumpToLatest();
-      setPendingSince(Date.now());
-      await load().catch(noop);
+      const artifactIds = await attachments.uploadMessageAttachments(picked, { groupId });
+      await answering.current;
+      await sendThreadMessage(
+        rpc.threads.send,
+        { groupId, clientNonce, text, artifactIds, uiLocale: i18n.locale || undefined },
+        { keepTrying: () => current.current === groupId },
+      );
+      for (const item of picked) attachments.removeAttachment(item);
+      if (editRevision.current === revision) setDraft("");
     } catch (err) {
+      echo((thread) => removePendingUserMessage(thread, clientNonce));
       setActionError(errorText(err, t`Could not send`));
     } finally {
       setSending(false);
@@ -189,6 +266,7 @@ export function StackedConversation({
     <section
       aria-label={title}
       data-docked-conversation={docked ? "" : undefined}
+      data-stacked-conversation-panel={docked ? undefined : ""}
       className={
         docked
           ? "hidden w-96 shrink-0 flex-col border-e border-border bg-background lg:flex"
@@ -250,6 +328,7 @@ export function StackedConversation({
                 message={message}
                 canAnswer={answerable.includes(message.id)}
                 onAnswer={async (target, answer: AskAnswer, username?: string) => {
+                  setAnswerInFlight(true);
                   const answered = rpc.threads.answer({
                     groupId,
                     runId: target.runId ?? "",
@@ -258,10 +337,11 @@ export function StackedConversation({
                     ...(username ? { username } : {}),
                   });
                   answering.current = answered.catch(noop);
-                  await answered;
+                  await answered.catch((err: unknown) => {
+                    setAnswerInFlight(false);
+                    throw err;
+                  });
                   jumpToLatest();
-                  setPendingSince(Date.now());
-                  await load().catch(noop);
                 }}
                 onOpenBot={noop}
                 onOpenPeerMessages={noop}
@@ -270,7 +350,9 @@ export function StackedConversation({
                   const bot = bots.find((item) => item.id === botId);
                   return bot ? { name: bot.name, color: bot.color } : undefined;
                 }}
-                onRefresh={load}
+                onRefresh={async () => {
+                  await load();
+                }}
                 onBotChanged={asyncNoop}
                 onAddRoutine={noop}
                 voiceReady={false}
@@ -311,6 +393,20 @@ export function StackedConversation({
           {error}
         </p>
       ) : null}
+      {picked.length > 0 ? (
+        <ul className="flex flex-wrap gap-2 px-3 pt-2">
+          {picked.map((item) => (
+            <li key={item.id} className="flex max-w-full items-center gap-1 rounded-md bg-muted px-2 text-sm">
+              <span className="truncate">{item.file.name}</span>
+              <button type="button" aria-label={t`Remove ${item.file.name}`} disabled={sending}
+                className="p-2" onClick={() => attachments.removeAttachment(item)}>
+                <X size={14} />
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      <SkippedAttachmentChips items={attachments.attachmentNotice} onRemove={attachments.removeSkippedAttachment} />
       <form
         className="flex items-end gap-2 border-t border-border p-3"
         onSubmit={(event) => {
@@ -318,6 +414,15 @@ export function StackedConversation({
           void send();
         }}
       >
+        <input ref={fileInput} className="hidden" type="file" multiple accept={ATTACHMENT_ACCEPT}
+          onChange={(event) => {
+            attachments.onAttachmentPick(event.currentTarget.files, groupId);
+            event.currentTarget.value = "";
+          }} />
+        <Button type="button" variant="outline" size="icon" aria-label={t`Attach file`}
+          disabled={sending} className="size-11 shrink-0" onClick={() => fileInput.current?.click()}>
+          <Paperclip size={18} aria-hidden />
+        </Button>
         <Textarea
           value={draft}
           onChange={(event) => {
@@ -334,7 +439,7 @@ export function StackedConversation({
           placeholder={t`Message…`}
           className="max-h-40 min-h-10 flex-1 resize-none"
         />
-        <Button type="submit" disabled={!draft.trim() || sending}>
+        <Button type="submit" disabled={(!draft.trim() && !picked.length) || sending}>
           <Trans>Send</Trans>
         </Button>
       </form>

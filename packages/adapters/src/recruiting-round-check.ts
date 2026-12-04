@@ -1,10 +1,11 @@
-import type { RecruitingCriterion, RecruitingCriterionExpression } from "@rakazo/contracts";
-import type { PrismaClient } from "@rakazo/db";
 import {
-  listRecruitingFitCandidateKeys,
-  listRecruitingGradedCandidateKeys,
-  readRecruitingResultsMarks,
-} from "@rakazo/db";
+  type RecruitingCriterion,
+  type RecruitingCriterionExpression,
+  type RecruitingRequestProgress,
+  verifiedRequestCount,
+} from "@rakazo/contracts";
+import type { PrismaClient } from "@rakazo/db";
+import { roleRequestProgress } from "@rakazo/db";
 
 /**
  * What the recruiter asked for on a role, as the agent saved it: the role's requirement memory.
@@ -99,139 +100,17 @@ export async function withoutShownBefore(
   return { keys: fresh, shownBefore: keys.length - fresh.length };
 }
 
-/**
- * Where a request for N people stands, given with every search, list and round result so the
- * agent never keeps a tally of its own. `counted` is the one count a request is measured by and
- * the one told to the recruiter: the people rounds have listed for them, without those they
- * turned down (`turnedDown`, as Results marks them).
- */
-export async function requestCounts(
-  prisma: PrismaClient,
-  role: { roleId: string; userId: string; spaceId: string },
-) {
-  const { roleId } = role;
-  const [people, graded, fit, rounds, marks] = await Promise.all([
-    prisma.recruitingCandidate.count({ where: { roleId } }),
-    listRecruitingGradedCandidateKeys(prisma, roleId),
-    listRecruitingFitCandidateKeys(prisma, roleId),
-    prisma.recruitingCalibrationRound.findMany({
-      where: { roleId, status: "shown" },
-      select: { candidateKeys: true },
-    }),
-    readRecruitingResultsMarks(
-      prisma,
-      { userId: role.userId, spaceId: role.spaceId, email: "", isDeploymentOwner: false },
-      { roleId },
-    ),
-  ]);
-  const shown = new Set(rounds.flatMap((round) => round.candidateKeys));
-  const notAFit = new Set(
-    marks.filter((mark) => mark.mark === "not a fit").map((mark) => mark.candidateKey),
-  );
-  const turnedDown = [...shown].filter((key) => notAFit.has(key)).length;
-  return {
-    counted: shown.size - turnedDown,
-    turnedDown,
-    fitNotShownYet: fit.filter((key) => !shown.has(key) && !notAFit.has(key)).length,
-    notGradedYet: people - graded.length,
-  };
-}
+export const requestCounts = roleRequestProgress;
 
-/**
- * The count the open request is met at: what was counted when the recruiter asked, plus the
- * number they asked for. A request starts at a round that records a number asked and goes on
- * through every later round that records none. The same number again on a request not yet shown
- * in full continues it. Messages play no part. Undefined when no round has asked for a number.
- * Staging find-100 11-27: anchored at the newest message, "进度？" reset the request and 110 were
- * shown for 100; fosp s178: a turn-down naming no number started ten more nobody asked for.
- */
-export async function requestTarget(
-  prisma: PrismaClient,
-  role: { roleId: string; userId: string; spaceId: string },
-  counted: number,
-): Promise<number | undefined> {
-  const [rounds, marks] = await Promise.all([
-    prisma.recruitingCalibrationRound.findMany({
-      where: { roleId: role.roleId, status: "shown" },
-      orderBy: { createdAt: "asc" },
-      select: { effectId: true, candidateKeys: true },
-    }),
-    readRecruitingResultsMarks(
-      prisma,
-      { userId: role.userId, spaceId: role.spaceId, email: "", isDeploymentOwner: false },
-      { roleId: role.roleId },
-    ),
-  ]);
-  const effects = rounds.length
-    ? await prisma.externalEffect.findMany({
-        where: { id: { in: rounds.map((round) => round.effectId) } },
-        select: { id: true, request: true },
-      })
-    : [];
-  const askedOf = new Map(
-    effects.map((effect) => {
-      const request = effect.request;
-      const value =
-        request && typeof request === "object" && !Array.isArray(request)
-          ? Number((request as Record<string, unknown>).asked)
-          : Number.NaN;
-      return [effect.id, Number.isInteger(value) && value > 0 ? value : undefined] as const;
-    }),
-  );
-  let open: { asked: number; keys: Set<string> } | undefined;
-  for (const round of rounds) {
-    const asked = askedOf.get(round.effectId);
-    if (asked !== undefined && (asked !== open?.asked || open.keys.size >= open.asked)) {
-      open = { asked, keys: new Set() };
-    }
-    for (const key of round.candidateKeys) open?.keys.add(key);
-  }
-  if (!open) return undefined;
-  const notAFit = new Set(
-    marks.filter((mark) => mark.mark === "not a fit").map((mark) => mark.candidateKey),
-  );
-  return counted - [...open.keys].filter((key) => !notAFit.has(key)).length + open.asked;
-}
-
-/**
- * The running count under a round's list, in the server's own words, so the number the recruiter
- * reads is the one the request is measured by and nobody retypes it. A role's first list needs no
- * such line: its heading is the count.
- */
 export function roundCountLine(
-  counts: { counted: number; turnedDown: number },
-  listed: number,
+  counts: Pick<RecruitingRequestProgress, "counted" | "target" | "verifiedAwaitingPresentation">,
   chinese: boolean,
-  target?: number,
 ): string {
-  const shown = counts.counted + counts.turnedDown;
-  // Staging 11-26: asked for ten, two were listed and nothing said eight were still to come.
-  const missing = Math.max(0, (target ?? 0) - counts.counted);
-  const still = missing
-    ? chinese
-      ? `还差 ${missing} 人，继续找。`
-      : `${missing} still to come.`
-    : "";
-  if (shown <= listed && !counts.turnedDown) return still;
-  const line = chinese
-    ? counts.turnedDown
-      ? `累计展示 ${shown} 人，你淘汰了 ${counts.turnedDown} 人，计入 ${counts.counted} 人。`
-      : `累计展示 ${shown} 人。`
-    : counts.turnedDown
-      ? `${shown} shown so far, ${counts.turnedDown} turned down by you, ${counts.counted} counted.`
-      : `${shown} shown so far.`;
-  return still ? (chinese ? `${line}${still}` : `${line} ${still}`) : line;
-}
-
-/** What a round's result tells the agent when the request it serves is not yet met. */
-export function roundStillMissing(counted: number, target?: number) {
-  const stillMissing = Math.max(0, (target ?? 0) - counted);
-  return stillMissing
-    ? {
-        stillMissing,
-        requestOpen: `The recruiter's request is ${stillMissing} short.`,
-      }
-    : {};
+  if (counts.target === null) return "";
+  const verified = verifiedRequestCount(counts);
+  return chinese
+    ? `本次请求已核实达标 ${verified} / ${counts.target} 人。`
+    : `${verified} / ${counts.target} verified for this request.`;
 }
 
 type StoredBlock = { kind?: unknown; text?: unknown; recruitingRoundList?: { roundId?: unknown } };
@@ -370,6 +249,9 @@ export async function feedbackBeforeRound(
   });
 }
 
+/** How an assessment starts for a person the requirement check could not judge. */
+export const NOT_CHECKED = "Not checked";
+
 /**
  * A saved search row as the agent sees it: who the person is, the search's grade and the judge's
  * verdict on each requirement. When the judge has read the person, the search's own prose about
@@ -387,15 +269,16 @@ export function searchRowForAgent(row: Record<string, unknown>): Record<string, 
     ...person
   } = row;
   const judged =
-    typeof row.requirements_assessment === "string" && row.requirements_assessment.trim();
+    typeof row.requirements_assessment === "string" &&
+    row.requirements_assessment
+      .split("\n")
+      .some((line) => line.trim() && !line.startsWith(NOT_CHECKED));
   return judged
     ? person
     : {
         ...person,
         ...(reason !== undefined ? { reason } : {}),
-        ...(snippet !== undefined
-          ? { snippet: typeof snippet === "string" ? snippet.slice(0, 160) : snippet }
-          : {}),
+        ...(snippet !== undefined ? { snippet } : {}),
       };
 }
 

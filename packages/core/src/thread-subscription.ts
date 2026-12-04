@@ -1,4 +1,4 @@
-import type { ProductEvent } from "@rakazo/contracts";
+import type { ProductEvent, SidebarBotState } from "@rakazo/contracts";
 import { abortableDelay } from "./async.js";
 import { eventNeedsSnapshotRead, isRunBoundaryEvent } from "./thread-reducer.js";
 
@@ -110,9 +110,53 @@ export async function runThreadSubscription(options: {
       // Reconnect from the last durable event after a transient transport failure.
     }
     if (signal.aborted) return;
-    await options.refresh().catch(() => null);
-    unfolded = false;
+    // The log is complete and ordered, so resuming from the cursor replays everything missed
+    // (SSE Last-Event-ID). A replayed event the reducer cannot fold still asks for a read at
+    // its run boundary, so `unfolded` carries across the reconnect.
     if (!(await wait(retryMs))) return;
+    retryMs = Math.min(retryMs * 2, 5_000);
+  }
+}
+
+/**
+ * Follow the account's one live stream (spaces.subscribe): bot and role state and recruiting
+ * data changes. Every (re)connect opens with the full current state, so a reconnect needs no
+ * cursor and no separate read. Heartbeats are dropped here.
+ */
+export async function runAccountSubscription(options: {
+  signal: AbortSignal;
+  subscribe: () => Promise<AsyncIterable<SidebarBotState>>;
+  onFrame: (frame: SidebarBotState) => void;
+}): Promise<void> {
+  const { signal } = options;
+  let retryMs = 250;
+  while (!signal.aborted) {
+    try {
+      const iterator = (await options.subscribe())[Symbol.asyncIterator]();
+      try {
+        let pending: Promise<IteratorResult<SidebarBotState>> | undefined;
+        while (!signal.aborted) {
+          pending ??= iterator.next();
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          const next = await Promise.race([
+            pending,
+            new Promise<"idle">((resolve) => {
+              timer = setTimeout(() => resolve("idle"), IDLE_TIMEOUT_MS);
+            }),
+          ]).finally(() => clearTimeout(timer));
+          if (next === "idle" || next.done) break;
+          pending = undefined;
+          retryMs = 250;
+          const frame = next.value;
+          if (frame.botId || frame.groupId || frame.recruiting) options.onFrame(frame);
+        }
+      } finally {
+        void iterator.return?.(undefined).catch(() => {});
+      }
+    } catch {
+      // Reconnect: the server opens again with the full state.
+    }
+    await abortableDelay(retryMs, signal);
     retryMs = Math.min(retryMs * 2, 5_000);
   }
 }

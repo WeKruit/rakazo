@@ -1,0 +1,847 @@
+import { tmpdir } from "node:os";
+import { afterEach, expect, it, vi } from "vitest";
+import { driveClaudeRecruitingSession } from "./claude-driver.js";
+import { createClaudeToolServer } from "./claude-tool-server.js";
+
+const native = vi.hoisted(() => ({
+  query: vi.fn(),
+  prepareTool: vi.fn(async () => ({})),
+  pending: vi.fn(),
+  delivered: vi.fn(),
+  finish: vi.fn(),
+  dispatch: vi.fn(),
+  receipt: vi.fn(
+    async (..._args: unknown[]): Promise<{ cardMessageId: string; text: string } | null> => null,
+  ),
+  approvalMailbox: vi.fn(),
+  connectorTools: vi.fn((): { name: string }[] => []),
+  capturedInput: vi.fn(),
+  beforeFinish: vi.fn(),
+  post: vi.fn(),
+  unresolved: vi.fn(),
+  title: "role-one",
+}));
+vi.mock("@anthropic-ai/claude-agent-sdk", async (load) => ({ ...(await load<typeof import("@anthropic-ai/claude-agent-sdk")>()), query: native.query }));
+vi.mock("@rakazo/db", async (load) => ({
+  ...(await load<typeof import("@rakazo/db")>()),
+  acquireSessionLease: async () => ({ fence: 1 }),
+  releaseSessionLease: vi.fn(),
+  pendingSessionInputs: native.pending,
+  markSessionInputDelivered: native.delivered,
+  recordTypedCardAnswers: vi.fn(async () => null),
+}));
+vi.mock("./role-mail-evidence.js", async (load) => ({
+  ...(await load<typeof import("./role-mail-evidence.js")>()),
+  readRoleMailEvidence: native.approvalMailbox,
+}));
+vi.mock("../recruiter-language.js", () => ({ recruiterScreenLanguage: async () => "zh" }));
+vi.mock("../candidate-mail-disposition.js", () => ({
+  roleMailDispositionProgress: native.unresolved,
+}));
+vi.mock("../send-confirmation.js", () => ({ closeUnusedCardConfirmations: vi.fn() }));
+vi.mock("./reply-notice.js", () => ({ confirmedReplyNotice: native.receipt }));
+vi.mock("./session-load.js", () => ({
+  RECRUITING_CLAUDE_MODEL: "fake",
+  recruitingClaudeEffort: vi.fn(),
+  loadSessionConfig: async () => ({
+    skills: [],
+    storedToolName: (name: string) => name,
+    currentSkills: async () => [],
+    runFacts: async () => [],
+    toolSet: { tools: [{ name: "ask_user" }, { name: "mail__reply_to_email" }, { name: "recruiting_scheduling" }, ...native.connectorTools()] },
+  }),
+}));
+vi.mock("./room-catchup.js", () => ({
+  prismaCatchupSource: vi.fn(),
+  roomCatchup: async () => ({ messages: [], seenThrough: 1 }),
+}));
+vi.mock("./claude-peers.js", async (load) => ({
+  ...(await load<typeof import("./claude-peers.js")>()),
+  openClaudePeer: async () => ({
+    recruiting: true,
+    title: native.title,
+    nativeSessionId: "native",
+    cwd: tmpdir(),
+    configDir: tmpdir(),
+    runtimeDir: tmpdir(),
+    started: vi.fn(),
+    closed: vi.fn(),
+    addresses: async () => [],
+    prepareSend: async (to: string) => to === "kruit",
+    sourceFor: async (_to: string, message: string) => message,
+    verifiedOrigin: async () => "kruit",
+    receivedRecruiterSource: async () => ({ messageId: "original" }),
+  }),
+}));
+vi.mock("./claude-tool-server.js", () => ({
+  createClaudeToolServer: vi.fn(() => ({ before: native.prepareTool })),
+  listenClaudeTools: async () => ({ close: vi.fn() }),
+  claudeRecruitingSpecialists: vi.fn(),
+  claudeStandaloneOutreach: vi.fn(),
+}));
+vi.mock("./claude-skills.js", () => ({ writeClaudeSkills: async () => [] }));
+vi.mock("./claude-transcript.js", () => ({ claudeTranscript: vi.fn() }));
+vi.mock("./run-projection.js", () => ({
+  createRunProjection: () => ({
+    openRun: vi.fn(),
+    endTool: vi.fn(),
+    finishRun: native.finish,
+    postText: native.post,
+  }),
+}));
+vi.mock("./session-driver.js", async (load) => ({
+  ...(await load<typeof import("./session-driver.js")>()),
+  runApprovedCall: native.dispatch,
+  runInputOf: () => ({ trigger: "recruiting_checkin" }),
+}));
+vi.mock("./session-host.js", () => ({
+  inputMessage: () => ({}),
+  SESSION_HOST_TIMING: { renewMs: 60_000 },
+}));
+
+const key = {
+  sessionId: "session",
+  threadId: "role-thread",
+  botId: "bot",
+  userId: "owner",
+  spaceId: "space",
+};
+const mail = {
+  id: "arrival",
+  kind: "followUp",
+  trigger: "recruiting_checkin",
+  payload: {
+    internal: true,
+    wakeKey: "inbound-mail:inbox",
+    checkinReplyIds: ["current", "earlier"],
+    text: "A correction",
+  },
+};
+const human = { id: "human", kind: "message", trigger: "user", payload: { text: "Hello" } };
+const success = (id: string) => ({
+  type: "result",
+  subtype: "success",
+  result: "Done",
+  user_message_uuids: [id],
+  uuid: "result",
+});
+type Stop = (fields?: object) => Promise<Record<string, unknown>>;
+type Scenario = (stop: Stop, next: () => Promise<string>, readInput: () => Promise<{ done?: boolean }>) => AsyncIterable<object>;
+function worker(rows: { id: string }[], scenario: Scenario, state = new Map<string, unknown>()) {
+  vi.stubEnv("ANTHROPIC_API_KEY", "local-test-only");
+  const received = new Set<string>();
+  native.pending.mockImplementation(async () => rows.filter((r) => !received.has(r.id)));
+  native.delivered.mockImplementation(async (_db, _lease, id: string) => received.add(id));
+  const db = {
+    $queryRaw: async () => (state.has("waitingCard") ? [state.get("waitingCard")] : []),
+    externalEffect: { findFirst: async () => state.get("approvedEffect") ?? null },
+    botMcpServer: { findMany: async () => state.get("connectorAssignments") ?? [] },
+    sessionEntry: {
+      findFirst: async () => (state.has("waitingCard") ? { id: "transcript" } : null),
+    },
+    sessionInput: { findFirst: async () => null },
+    run: { count: async () => 0, findFirst: async () => null },
+    message: { findMany: async () => [{ blocks: [{ kind: "ask", toolCallId: "ask" }] }] },
+    conversationSession: {
+      updateMany: async () => ({ count: 1 }),
+      findUniqueOrThrow: async () => ({ nextSeq: 1 }),
+    },
+    sessionValue: {
+      findUnique: async ({ where }: { where: { sessionId_namespace_key: { key: string } } }) => ({
+        value: state.get(where.sessionId_namespace_key.key),
+      }),
+      upsert: async ({ create }: { create: { key: string; value: unknown } }) =>
+        state.set(create.key, create.value),
+      deleteMany: async ({ where }: { where: { key: string } }) => state.delete(where.key),
+    },
+    $transaction: async (cb: (tx: unknown) => unknown): Promise<unknown> => cb(db),
+  };
+  native.finish.mockImplementation(async (id, _error, settle) => {
+    native.beforeFinish(id);
+    await settle(db);
+  });
+  native.query.mockImplementation(({ prompt, options }) => {
+    options.spawnClaudeCodeProcess({
+      command: process.execPath,
+      args: ["-e", ""],
+      cwd: tmpdir(),
+      env: {},
+    });
+    const stop: Stop = (fields = {}) =>
+      options.hooks.Stop[0].hooks[0]({
+        hook_event_name: "Stop",
+        session_id: "native",
+        stop_hook_active: false,
+        ...fields,
+      });
+    const stream = scenario(stop, async () => {
+      const item = (await prompt.next()).value;
+      native.capturedInput(item);
+      return item.uuid;
+    }, () => prompt.next());
+    return {
+      [Symbol.asyncIterator]: () => stream[Symbol.asyncIterator](),
+      initializationResult: vi.fn(),
+      close: vi.fn(),
+    };
+  });
+  return driveClaudeRecruitingSession(
+    {
+      prisma: db,
+      workerId: "worker",
+      projection: {},
+      load: {},
+      runner: {},
+      realtime: { subscribe: async () => () => {} },
+    } as unknown as Parameters<typeof driveClaudeRecruitingSession>[0],
+    key,
+    new AbortController().signal,
+  );
+}
+afterEach(() => {
+  vi.clearAllMocks();
+  vi.unstubAllEnvs();
+  native.title = "role-one";
+});
+
+it("only projects the final answer of a recruiting SDK turn", async () => {
+  const answer = "已核实 4 人，还差 46 人。";
+  await worker([human], async function* (_stop, next) {
+    const id = await next();
+    yield { type: "assistant", uuid: "interim", message: { content: [{ type: "text", text: "Next I need to read the remaining records." }] } };
+    yield { type: "assistant", uuid: "public", message: { content: [{ type: "text", text: answer }] } };
+    yield { ...success(id), result: answer };
+  });
+  expect(native.post.mock.calls).toEqual([[human.id, answer, "public"]]);
+});
+
+it("keeps a plain send cancellation on the answered card and replies to the next user request", async () => {
+  const cancel = { id: "cancel", kind: "cardAnswer", trigger: "user",
+    payload: { effectId: "mail", toolCallId: "send", approved: false, cancellationShownOnCard: true } };
+  const nextRequest = { ...human, messageId: "explicit-question" };
+  const rows: { id: string }[] = [cancel];
+  await worker(rows, async function* (_stop, next) {
+    const first = await next();
+    rows.push(nextRequest);
+    yield { ...success(first), result: "Should I revise the cancelled message?" };
+    const second = await next();
+    yield { ...success(second), result: "Your requested inbox update." };
+  });
+  expect(native.post.mock.calls.map((call) => call[1])).toEqual(["Your requested inbox update."]);
+  expect(native.dispatch).not.toHaveBeenCalled();
+});
+
+it("publishes the requested answer when a human question reached the same cancelled-card turn", async () => {
+  const cancel = { id: "cancel", kind: "cardAnswer", trigger: "user",
+    payload: { effectId: "mail", toolCallId: "send", approved: false, cancellationShownOnCard: true } };
+  const other = { ...human, messageId: "pending-work-question" };
+  await worker([cancel, other], async function* (_stop, next) {
+    const card = await next(), question = await next();
+    yield { ...success(card), user_message_uuids: [card, question], result: "The interview is tomorrow." };
+  });
+  expect(native.post.mock.calls.map((call) => call[1])).toEqual(["The interview is tomorrow."]);
+});
+
+it("returns each successful candidate subset from this role and run on its native message", async () => {
+  const rows = [human];
+  const nextHuman = { ...human, id: "next-human" };
+  const first = {
+    operation: "subset",
+    roleId: "one",
+    roleRevisionId: "rev",
+    round: 2,
+    criterion: "direct delivery experience",
+    populationCount: 2,
+    members: [{ candidateKey: "a", name: "Aya" }],
+    otherReviewed: [{ candidateKey: "b", name: "Bea" }],
+    count: 1,
+    unresolvedKeys: [],
+    complete: true,
+  };
+  const second = {
+    ...first,
+    criterion: "speaking experience",
+    members: [],
+    otherReviewed: first.members,
+    count: null,
+    unresolvedKeys: ["b"],
+    complete: false,
+  };
+  const output = (details: unknown) => ({
+    content: [{ type: "text" as const, text: "A model summary of unrelated amounts and counts." }],
+    details,
+  });
+  const reports: string[] = [];
+  await worker(rows, async function* (_stop, next) {
+    expect(await next()).toBe(human.id);
+    const active = vi.mocked(createClaudeToolServer).mock.lastCall![3];
+    const oldRun = await active();
+    await oldRun.ended("recruiting_candidates", "a", output(first), false);
+    await oldRun.ended("recruiting_candidates", "b", output(second), false);
+    await oldRun.ended("recruiting_candidates", "c", output({ ...first, roleId: "other" }), false);
+    await oldRun.ended("recruiting_candidates", "d", output(first), true);
+    await oldRun.ended("another_tool", "e", output(first), false);
+    const config = native.query.mock.lastCall![0].options;
+    const send = config.hooks.PreToolUse.find(
+      (rule: { matcher?: string }) => rule.matcher === "SendMessage",
+    ).hooks[0];
+    const report = async (id: string) => {
+      const result = await send({
+        hook_event_name: "PreToolUse",
+        session_id: "native",
+        tool_name: "SendMessage",
+        tool_use_id: id,
+        tool_input: { to: "kruit", message: "Role update." },
+      });
+      expect(result.hookSpecificOutput.permissionDecision).toBe("allow");
+      reports.push(result.hookSpecificOutput.updatedInput.message);
+    };
+    await report("first-report");
+    rows.push(nextHuman);
+    yield success(human.id);
+    expect(await next()).toBe(nextHuman.id);
+    await oldRun.ended("recruiting_candidates", "late", output(first), false);
+    await report("later-report");
+    yield success(nextHuman.id);
+  });
+  expect(JSON.parse(reports[0]!.split("\n").at(-1)!)).toEqual([first, second]);
+  expect(reports[1]).toBe("Role update.");
+});
+
+it("asks for the unresolved earlier original at native Stop and accepts its recorded disposition", async () => {
+  native.unresolved.mockResolvedValue({ missing: ["earlier"], pendingClarification: false });
+  await worker([mail], async function* (stop, next) {
+    expect(await next()).toBe(mail.id);
+    expect(await stop({ agent_id: "specialist" })).toEqual({});
+    expect(await stop({ background_tasks: [{ id: "child" }] })).toEqual({});
+    const block = await stop();
+    expect(block.decision).toBe("block");
+    expect(block.reason).toContain("earlier");
+    expect(block.reason).toContain("resolve_mail_materials");
+    expect(await stop({ stop_hook_active: true })).toEqual({});
+    native.unresolved.mockResolvedValue({ missing: [], pendingClarification: false });
+    yield success(mail.id);
+  });
+  expect(native.finish.mock.calls[0]?.[1]).toBeUndefined();
+  expect(native.unresolved).toHaveBeenCalledWith(expect.anything(), key, mail.id);
+});
+
+it("shows one complete recruiter answer when mail filing interrupts an unpublished review", async () => {
+  const original = "From: candidate@example.test — Could you share the role terms?";
+  native.unresolved.mockResolvedValue({ missing: ["original"], pendingClarification: false });
+  await worker([mail], async function* (stop, next) {
+    const id = await next();
+    yield {
+      type: "assistant", uuid: "unpublished", user_message_uuid: id,
+      message: { content: [{ type: "text", text: "Private working copy: " + original }] },
+    };
+    const blocked = await stop();
+    expect(blocked.reason).toContain("has not seen the answer");
+    expect(native.post).not.toHaveBeenCalled();
+    native.unresolved.mockResolvedValue({ missing: [], pendingClarification: false });
+    yield {
+      type: "assistant", uuid: "visible", user_message_uuid: id,
+      message: { content: [{ type: "text", text: original }] },
+    };
+    yield { ...success(id), result: original };
+  });
+  expect(native.post.mock.calls).toEqual([[mail.id, original, "visible"]]);
+});
+
+it("publishes the complete SDK reply under its own ID when the original also has a shorter filing note", async () => {
+  const update = "Mia asked about visa support.";
+  const reply = [update, "Draft for Mia:", "Long original paragraph. ".repeat(45), "Final line: we can support the transfer."].join("\n\n");
+  expect(reply.length).toBeGreaterThan(700);
+  native.unresolved.mockResolvedValue({
+    missing: [],
+    pendingClarification: false,
+    candidateUpdate: update,
+  });
+  await worker([mail], async function* (_stop, next) {
+    const id = await next();
+    yield { ...success(id), result: reply };
+  });
+  expect(native.post.mock.calls).toEqual([[mail.id, reply, "result"]]);
+});
+
+it("fails a successful result that bypassed Stop, keeping the consumed input's native receipt", async () => {
+  native.unresolved.mockResolvedValue({
+    missing: ["current", "earlier"],
+    pendingClarification: false,
+  });
+  await worker([mail], async function* (_stop, next) {
+    const id = await next();
+    yield {
+      type: "assistant",
+      uuid: "answer",
+      message: { content: [{ type: "text", text: "Everything is filed." }] },
+    };
+    expect(native.post).not.toHaveBeenCalled();
+    yield success(id);
+  });
+  expect(native.post).not.toHaveBeenCalled();
+  expect(native.finish.mock.calls[0]?.[1]?.message).toMatch(/current.*earlier/);
+  expect(native.delivered).toHaveBeenCalledWith(
+    expect.anything(),
+    expect.anything(),
+    mail.id,
+    expect.objectContaining({ operationId: mail.id }),
+  );
+});
+
+it.each([
+  ["role-one", human],
+  ["kruit", mail],
+] as const)("leaves unrelated %s inputs alone", async (title, input) => {
+  native.title = title;
+  await worker([input], async function* (stop, next) {
+    const id = await next();
+    expect(await stop()).toEqual({});
+    yield success(id);
+  });
+  expect(native.unresolved).not.toHaveBeenCalled();
+  expect(native.finish.mock.calls[0]?.[1]).toBeUndefined();
+});
+
+it("retains the original across a native card, worker restart, and repeated deferral", async () => {
+  const state = new Map<string, unknown>();
+  native.unresolved.mockResolvedValue({ missing: ["earlier"], pendingClarification: false });
+  const defer = (id: string) => ({
+    ...success(id),
+    deferred_tool_use: { id: "ask", name: "mcp__recruiting__ask_user" },
+  });
+  await worker(
+    [mail],
+    async function* (_stop, next) {
+      const id = await next();
+      yield {
+        type: "assistant",
+        uuid: "premature",
+        message: { content: [{ type: "text", text: "Filed" }] },
+      };
+      yield defer(id);
+    },
+    state,
+  );
+  expect(native.post).not.toHaveBeenCalled();
+  expect(state.get("deferred")).toHaveProperty("mailInputId", mail.id);
+  expect(native.unresolved).not.toHaveBeenCalled();
+  const answer = {
+    id: "first-answer",
+    kind: "cardAnswer",
+    trigger: "user",
+    payload: { toolCallId: "ask" },
+  };
+  await worker(
+    [answer],
+    async function* () {
+      yield defer(answer.id);
+    },
+    state,
+  );
+  expect(state.get("deferred")).toHaveProperty("mailInputId", mail.id);
+  const finalAnswer = { ...answer, id: "second-answer" };
+  native.beforeFinish.mockImplementationOnce(() => {
+    expect(state.get("deferred")).toHaveProperty("mailInputId", mail.id);
+  });
+  await worker(
+    [finalAnswer],
+    async function* (stop) {
+      expect(await stop()).toHaveProperty("decision", "block");
+      yield success(finalAnswer.id);
+    },
+    state,
+  );
+  expect(native.finish.mock.calls.at(-1)?.[1]?.message).toContain("earlier");
+  expect(state.has("deferred")).toBe(false);
+});
+
+it("keeps the next recruiter message ahead of new tools from an automatic SDK resume", async () => {
+  const steer = { ...human, messageId: "message-about-other-work" };
+  const state = new Map<string, unknown>([
+    [
+      "deferred",
+      {
+        id: "prior-question",
+        name: "mcp__recruiting__ask_user",
+        runId: "earlier",
+        interruptedBeforeDeferral: true,
+      },
+    ],
+  ]);
+  await worker(
+    [steer],
+    async function* (_stop, next) {
+      await next();
+      const config = native.query.mock.calls.at(-1)![0].options;
+      expect(config.systemPrompt).toContain("in the language of their original message");
+      expect(config.systemPrompt).toContain("screen language (Chinese)");
+      const toolName = "mcp__recruiting__mail__reply_to_email";
+      // The SDK invokes all matching PreToolUse hooks together.
+      const hooks = config.hooks.PreToolUse
+        .filter((rule: { matcher?: string }) =>
+          !rule.matcher || new RegExp(rule.matcher).test(toolName),
+        )
+        .flatMap((rule: { hooks: ((event: object) => Promise<object>)[] }) => rule.hooks);
+      const before = (id: string) => {
+        const event = {
+          hook_event_name: "PreToolUse",
+          session_id: "native",
+          tool_use_id: id,
+          tool_name: toolName,
+        };
+        return Promise.all(hooks.map((hook: (event: object) => Promise<object>) => hook(event)));
+      };
+      await before("prior-question");
+      expect(native.prepareTool).toHaveBeenCalledTimes(1);
+      native.prepareTool.mockClear();
+      expect(await before("new-decision")).toContainEqual(expect.objectContaining({
+        hookSpecificOutput: expect.objectContaining({ permissionDecision: "deny" }),
+      }));
+      expect(native.prepareTool).not.toHaveBeenCalled();
+      yield {
+        type: "assistant",
+        user_message_uuid: steer.id,
+        uuid: "human-response",
+        message: { content: [] },
+      };
+      await before("new-decision");
+      expect(native.prepareTool).toHaveBeenCalledTimes(1);
+      yield success(steer.id);
+    },
+    state,
+  );
+});
+
+it("dispatches a later approved reply in the same worker after the preceding card settled", async () => {
+  const earlier = { ...human, messageId: "show-the-second-candidate" };
+  const answer = {
+    id: "second-candidate-decision", kind: "cardAnswer", trigger: "user",
+    payload: { approved: true, text: "Send", runId: earlier.id, toolCallId: "second-call", effectId: "second-effect" },
+  };
+  const rows: { id: string }[] = [earlier];
+  const state = new Map<string, unknown>([["deferred", {
+    id: "first-question", name: "mcp__recruiting__ask_user", runId: "first-run",
+    interruptedBeforeDeferral: true,
+  }]]);
+  native.dispatch.mockResolvedValue({ content: [{ type: "text", text: "second receipt" }] });
+  native.receipt.mockResolvedValueOnce({
+    text: "Sent the reply to Ethan in the original email thread.",
+    cardMessageId: "original-card",
+  });
+  await worker(
+    rows,
+    async function* (_stop, next) {
+      expect(await next()).toBe(earlier.id);
+      yield {
+        type: "assistant",
+        uuid: "review",
+        user_message_uuid: earlier.id,
+        message: { content: [] },
+      };
+      rows.push(answer);
+      yield success(earlier.id);
+      expect(await next()).toBe(answer.id);
+      expect(native.dispatch.mock.calls.map((call) => [call[1], call[3]])).toEqual([
+        [answer.id, "second-effect"],
+      ]);
+      yield success(answer.id);
+    },
+    state,
+  );
+  expect(new Set(native.delivered.mock.calls.map((call) => call[2]))).toEqual(
+    new Set([earlier.id, answer.id]),
+  );
+  expect(native.post).toHaveBeenCalledWith(
+    answer.id,
+    "Sent the reply to Ethan in the original email thread.",
+    expect.any(String),
+    "original-card",
+  );
+});
+
+it("keeps a second arrival pending when only the first mail and a live steer were consumed", async () => {
+  const second = { ...mail, id: "later-mail" };
+  native.unresolved.mockResolvedValue({ missing: ["earlier"], pendingClarification: false });
+  await worker([mail, human, second], async function* (_stop, next) {
+    const first = await next();
+    const steer = await next();
+    yield { ...success(first), user_message_uuids: [first, steer] };
+  });
+  expect(native.unresolved.mock.calls.map((c) => c[2])).toEqual([mail.id]);
+  const received = new Set(native.delivered.mock.calls.map((c) => c[2]));
+  expect(received).toEqual(new Set([mail.id, human.id]));
+});
+
+it("keeps a provider failure on the run and suppresses unverified material claims", async () => {
+  await worker([mail], async function* (_stop, next) {
+    const id = await next();
+    yield {
+      type: "assistant",
+      uuid: "answer",
+      message: { content: [{ type: "text", text: "Filed" }] },
+    };
+    yield { ...success(id), is_error: true, result: "API failure" };
+  });
+  expect(native.finish.mock.calls.at(-1)?.[1]?.message).toBe("API failure");
+  expect(native.post).not.toHaveBeenCalled();
+  expect(native.unresolved).not.toHaveBeenCalled();
+});
+
+it("suppresses a speculative answer after a proven pending clarification is surfaced", async () => {
+  native.unresolved.mockResolvedValue({ missing: ["earlier"], pendingClarification: false });
+  await worker([mail], async function* (stop, next) {
+    const id = await next();
+    yield {
+      type: "assistant",
+      uuid: "premature",
+      message: { content: [{ type: "text", text: "Everything is filed." }] },
+    };
+    expect(await stop()).toHaveProperty("decision", "block");
+    native.unresolved.mockResolvedValue({ missing: [], pendingClarification: true });
+    yield {
+      type: "assistant",
+      uuid: "final",
+      message: { content: [{ type: "text", text: "Which profile owns the file?" }] },
+    };
+    yield { ...success(id), result: "Which profile owns the file?" };
+  });
+  expect(native.post).not.toHaveBeenCalled();
+  expect(native.finish.mock.calls.at(-1)?.[1]).toBeUndefined();
+});
+
+it("preserves a separately consumed recruiter's answer while a verified clarification is pending", async () => {
+  native.unresolved.mockResolvedValue({ missing: [], pendingClarification: true });
+  const steer = { ...human, messageId: "recruiter-message" };
+  await worker([mail, steer], async function* (_stop, next) {
+    const first = await next();
+    const second = await next();
+    yield {
+      ...success(first),
+      user_message_uuids: [first, second],
+      result: "The interview is on Thursday.",
+    };
+  });
+  expect(native.post.mock.calls).toEqual([[mail.id, "The interview is on Thursday.", "result"]]);
+});
+
+it("replaces the stale native checkpoint with the exact second card after an interrupted suspension", async () => {
+  const state = new Map<string, unknown>([
+    [
+      "deferred",
+      {
+        id: "first-call",
+        effectId: "first-effect",
+        runId: "initial",
+        name: "mcp__recruiting__mail__reply_to_email",
+        cursor: "first-cursor",
+      },
+    ],
+    [
+      "waitingCard",
+      {
+        id: "second-call",
+        effectId: "second-effect",
+        name: "mcp__recruiting__mail__reply_to_email",
+        runId: "first-answer",
+        cursor: null,
+        assistantCursor: "second-assistant",
+      },
+    ],
+  ]);
+  const answer = (id: string, call: string, effect: string, runId: string) => ({
+    id,
+    kind: "cardAnswer",
+    trigger: "user",
+    payload: { approved: true, toolCallId: call, effectId: effect, runId },
+  });
+  const first = answer("first-answer", "first-call", "first-effect", "initial");
+  const second = answer("second-answer", "second-call", "second-effect", "first-answer");
+  native.dispatch.mockResolvedValue({
+    content: [{ type: "text", text: "confirmed test delivery" }],
+  });
+  await worker(
+    [first, second],
+    async function* () {
+      expect(native.dispatch.mock.calls.map((call) => call[3])).toEqual(["second-effect"]);
+      yield success(second.id);
+    },
+    state,
+  );
+  expect(new Set(native.delivered.mock.calls.map((c) => c[2]))).toEqual(
+    new Set([first.id, second.id]),
+  );
+});
+
+it("completes the approved action when native resume returns without replaying the card", async () => {
+  const answer = {
+    id: "human-decision",
+    kind: "cardAnswer",
+    trigger: "user",
+    payload: { approved: true, toolCallId: "original-call", effectId: "original-effect" },
+  };
+  const state = new Map<string, unknown>([["waitingCard", {
+    id: "original-call", effectId: "original-effect", runId: "original-run",
+    name: "mcp__recruiting__mail__reply_to_email", cursor: "native-pause", assistantCursor: "tool-call",
+  }]]);
+  native.dispatch.mockResolvedValue({ content: [{ type: "text", text: "provider receipt" }] });
+  await worker([answer], async function* (_stop, next) {
+    yield success("native-resume");
+    expect(native.dispatch.mock.calls.map((call) => call[3])).toEqual(["original-effect"]);
+    expect(native.delivered).not.toHaveBeenCalled();
+    const input = await next();
+    for (const [uuid, text] of [["progress", "I have the receipt."], ["final", "Ethan's original was sent."]]) {
+      yield { type: "assistant", uuid, user_message_uuid: input, message: { content: [{ type: "text", text }] } };
+    }
+    yield { ...success(input), result: "Ethan's original was sent." };
+  }, state);
+  expect(native.delivered.mock.calls.map((call) => call[2])).toContain(answer.id);
+  expect(native.post.mock.calls).toEqual([[answer.id, "Ethan's original was sent.", "final"]]);
+});
+
+it("reports the approved calendar action once without importing another candidate’s inbox activity", async () => {
+  const original = { id: "calendar-call", effectId: "calendar-effect", runId: "planning",
+    name: "mcp__recruiting__recruiting_scheduling", cursor: "pause", assistantCursor: "call" };
+  const answer = { id: "approve-event", kind: "cardAnswer", trigger: "user",
+    payload: { approved: true, toolCallId: original.id, effectId: original.effectId } };
+  native.approvalMailbox.mockResolvedValue({ scope: "stored role inbox", asOf: "2026-12-01T21:14:23Z",
+    receivedMessagesInViewBySender: { "leo@example.test": 3 } });
+  native.dispatch.mockResolvedValue({ content: [{ type: "text", text: "Calendar event booked" }] });
+  await worker([answer], async function* (_stop, next) {
+    yield success("native-resume");
+    const input = await next();
+    yield { ...success(input), result: "Your interview is booked." };
+  }, new Map<string, unknown>([["waitingCard", original], ["approvedEffect", { result: {} }]]));
+  expect(native.approvalMailbox).not.toHaveBeenCalled();
+  expect(native.dispatch.mock.calls.map((call) => call[3])).toEqual([original.effectId]);
+  const visible = JSON.stringify(native.capturedInput.mock.calls);
+  expect(visible).not.toContain("leo@example.test");
+  expect(visible).toContain("Calendar event booked");
+  expect(native.post.mock.calls.map((call) => [call[0], call[1]])).toEqual([
+    [answer.id, "Your interview is booked."],
+  ]);
+});
+
+it("inherits mail provenance only from the exact checkpoint that the recovered run continued", async () => {
+  const { currentClaudeCard } = await import("./claude-card-checkpoint.js");
+  const saved = {
+    id: "old-call",
+    runId: "old",
+    mailInputId: "old-mail",
+    resumingInputId: "typed-answer",
+  };
+  const card = {
+    id: "current-call",
+    effectId: "current-effect",
+    name: "mcp__recruiting__ask_user",
+    runId: "different",
+    cursor: null,
+    assistantCursor: "assistant",
+  };
+  const read = (row: object) =>
+    currentClaudeCard(
+      { $queryRaw: async () => [row] } as unknown as Parameters<typeof currentClaudeCard>[0],
+      key,
+      saved,
+    );
+  expect((await read(card))?.mailInputId).toBeUndefined();
+  expect((await read({ ...card, runId: "typed-answer" }))?.mailInputId).toBe("old-mail");
+  expect((await read({ ...card, resumedCall: "old-call" }))?.mailInputId).toBe("old-mail");
+});
+
+it.each(["error", "end"])(
+  "records a consumed mail turn when its native stream closes with %s before a result",
+  async (how) => {
+    const error = worker([mail], async function* (_stop, next) {
+      const id = await next();
+      yield {
+        type: "assistant",
+        uuid: "answer",
+        user_message_uuid: id,
+        message: { content: [{ type: "text", text: "Filed." }] },
+      };
+      if (how === "error") throw new Error("Transport closed");
+    });
+    await expect(error).rejects.toThrow();
+    expect(native.finish.mock.calls.at(-1)?.[1]).toBeInstanceOf(Error);
+    expect(native.delivered.mock.calls.some((c) => c[2] === mail.id)).toBe(true);
+    expect(native.post).not.toHaveBeenCalled();
+  },
+);
+
+
+it("reloads newly granted tools for an idle role receiving the original native handoff", async () => {
+  const state = new Map<string, unknown>();
+  let attempts = 0;
+  await worker([], async function* (_stop, next) {
+    if (++attempts === 1) {
+      state.set("connectorAssignments", [{ serverId: "new-account-connector", revision: 1 }]);
+      yield {
+        type: "user", uuid: "delivery", message: { role: "user", content: "contact the selected person" },
+        origin: { kind: "peer", from: "kruit", verifiedPeerPid: 17, body: "contact the selected person" },
+      };
+      return;
+    }
+    await next();
+  }, state);
+  expect(attempts).toBe(2);
+  const resumed = native.capturedInput.mock.calls[0]?.[0];
+  expect(resumed?.message.content).toContain("contact the selected person");
+  expect(state.get("peerReturn")).toMatchObject({ runId: "delivery", sourceMessageId: "original" });
+});
+
+it("reloads the granted catalog before delivering a verified connection after its native call finished", async () => {
+  const state = new Map<string, unknown>();
+  const earlier = { ...human, id: "earlier" };
+  const drafts = [{ to: ["person@example.test"], subject: "Introduction", body: "Hello" }];
+  const connected = {
+    id: "connection-result", kind: "cardAnswer", trigger: "user",
+    payload: { text: "connected", toolCallId: "original-call", result: { connected: true, app: "Mail", drafts } },
+  };
+  const rows: { id: string }[] = [earlier];
+  const grantedTool = { name: "account_mail_send" };
+  native.connectorTools.mockImplementationOnce(() => []).mockImplementationOnce(() => [grantedTool]);
+  let queries = 0;
+  await worker(rows, async function* (_stop, next, readInput) {
+    if (++queries === 1) {
+      const id = await next();
+      state.set("connectorAssignments", [{ serverId: "mail", server: { revision: 2 } }]);
+      rows.push(connected);
+      yield success(id);
+      expect((await readInput()).done).toBe(true);
+      return;
+    }
+    expect(vi.mocked(createClaudeToolServer).mock.lastCall?.[0].toolSet.tools).toContainEqual(grantedTool);
+    expect(await next()).toBe(connected.id);
+    const input = native.capturedInput.mock.lastCall?.[0];
+    expect(JSON.parse(input.message.content[0].text)).toMatchObject({
+      preservedEmailDrafts: drafts, sendingRequiresSeparateApproval: true,
+    });
+    yield success(connected.id);
+  }, state);
+  expect(queries).toBe(2);
+  expect(native.delivered.mock.calls.filter((call) => call[2] === connected.id)).toHaveLength(1);
+  expect(native.dispatch).not.toHaveBeenCalled();
+});
+
+it("reopens the same suspended connection when authorization commits during catalog loading", async () => {
+  const checkpoint = { id: "connect", name: "mcp__recruiting__request_connection", runId: "prior" };
+  const state = new Map<string, unknown>([["deferred", checkpoint]]);
+  const connected = {
+    id: "authorized", kind: "cardAnswer", trigger: "user",
+    payload: { toolCallId: checkpoint.id, runId: checkpoint.runId, result: { connected: true, app: "Calendar" } },
+  };
+  const connect = { name: "request_connection" };
+  const granted = { name: "calendar_list" };
+  native.connectorTools.mockImplementationOnce(() => {
+    state.set("connectorAssignments", [{ serverId: "calendar", server: { revision: 2 } }]);
+    return [connect];
+  }).mockImplementationOnce(() => [connect, granted]);
+  await worker([connected], async function* () {
+    expect(vi.mocked(createClaudeToolServer).mock.lastCall?.[0].toolSet.tools).toContainEqual(granted);
+    yield success(connected.id);
+  }, state);
+  expect(native.query).toHaveBeenCalledTimes(1);
+  expect(native.delivered.mock.calls.filter((call) => call[2] === connected.id)).toHaveLength(1);
+  expect(native.dispatch).not.toHaveBeenCalled();
+});

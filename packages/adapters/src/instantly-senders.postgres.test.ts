@@ -2,7 +2,13 @@ import { createHash, randomUUID } from "node:crypto";
 import type { AdapterContext } from "@rakazo/adapter-kit";
 import { boundDirectApprovalRequest } from "@rakazo/core";
 import { stableJsonValue } from "@rakazo/core/node/approval-effect-key";
-import { createDb, type Prisma } from "@rakazo/db";
+import {
+  createDb,
+  createRoleCampaign,
+  type Prisma,
+  roleCampaignKey,
+  roleSequenceKey,
+} from "@rakazo/db";
 import { expect, it } from "vitest";
 import type { InstantlyRest } from "./instantly-native-writes.js";
 import { ownedInstantly, requireReplySendingMailboxReady } from "./instantly-native-writes.js";
@@ -58,23 +64,19 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !url)(
       }
       throw new Error(`Unexpected fake provider request ${method} ${path}`);
     };
+    // This proof sets addresses up itself, which a deployment allows only with self setup on.
+    const settings = await p.deploymentSettings.findUnique({ where: { id: "default" } });
+    await p.deploymentSettings.upsert({
+      where: { id: "default" },
+      create: { id: "default", senderSelfSetup: true },
+      update: { senderSelfSetup: true },
+    });
     try {
       await p.user.create({ data: { id, name: "Sender proof", email: `${id}@test.invalid` } });
       await p.organization.create({ data: { id, name: id, slug: id, createdAt: new Date() } });
       await p.space.create({ data: { id, name: id, organizationId: id } });
       await p.bot.create({ data: { id, spaceId: id, userId: id, name: id, color: "purple" } });
       await p.thread.create({ data: { id, spaceId: id, userId: id, botId: id } });
-      await p.task.create({
-        data: {
-          id,
-          spaceId: id,
-          botId: id,
-          threadId: id,
-          userId: id,
-          prompt: "isolated sender proof",
-          status: "running",
-        },
-      });
       await p.mcpServer.create({
         data: {
           id,
@@ -90,17 +92,17 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !url)(
       const approval = async (args: Record<string, unknown>): Promise<AdapterContext> => {
         const eventSeq = ++seq;
         const runId = `${id}-${eventSeq}`;
-        await p.run.create({
-          data: {
-            id: runId,
+        const cardRunId = runId + "-card";
+        await p.run.createMany({
+          data: [cardRunId, runId].map((idOfRun) => ({
+            id: idOfRun,
             spaceId: id,
             userId: id,
             botId: id,
             threadId: id,
-            taskId: id,
-            status: "running",
-            trigger: "user",
-          },
+            status: "completed" as const,
+            trigger: "user" as const,
+          })),
         });
         const request = boundDirectApprovalRequest(
           {
@@ -127,7 +129,7 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !url)(
             spaceId: id,
             threadId: id,
             botId: id,
-            runId,
+            runId: cardRunId,
             seq: eventSeq,
             type: "effect.approval.answered",
             payload: {
@@ -203,17 +205,19 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !url)(
         });
         await tx.thread.update({ where: { id }, data: { activeRecruitingRoleId: id } });
       });
-      await p.externalEffect.create({
-        data: {
+      await createRoleCampaign(
+        p,
+        {
+          key: roleCampaignKey(id, id),
           spaceId: id,
+          userId: id,
+          roleId: id,
+          mcpServerId: id,
           runId: contexts[0]!.runId!,
-          kind: "instantly_role_campaign",
-          idempotencyKey: `instantly-role-campaign:${id}:${id}`,
-          status: "completed",
-          request: { serverId: id, roleId: id },
-          result: { eaccount: legacyEmail, campaignId: "campaign-proof" },
+          link: "own",
         },
-      });
+        { eaccount: legacyEmail, campaignId: "campaign-proof", leads: {} },
+      );
       // Noise belongs to a different actor: history growth must not turn an owned reply into a table scan.
       await p.run.create({
         data: {
@@ -222,11 +226,26 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !url)(
           userId: `${id}-foreign`,
           botId: id,
           threadId: id,
-          taskId: id,
           status: "completed",
           trigger: "user",
         },
       });
+      for (const [campaign, runId] of [
+        ["prior-one-off", contexts[0]!.runId!],
+        ["another-owner", `${id}-noise-run`],
+      ] as const) {
+        await p.externalEffect.create({
+          data: {
+            spaceId: id,
+            runId,
+            kind: "instantly_role_campaign",
+            idempotencyKey: `instantly-direct-campaign:${id}:${campaign}`,
+            status: "completed",
+            request: { serverId: id },
+            result: { campaignId: campaign },
+          },
+        });
+      }
       await p.$executeRaw`
         INSERT INTO external_effects (id, "spaceId", "runId", kind, "idempotencyKey", status, request, result, "updatedAt")
         SELECT ${id} || '-noise-' || n, ${id}, ${`${id}-noise-run`}, 'instantly_role_campaign',
@@ -241,9 +260,9 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !url)(
           EXPLAIN (ANALYZE, FORMAT JSON) SELECT e.result FROM external_effects e JOIN runs r ON r.id=e."runId"
           WHERE e."idempotencyKey"=$1 AND e."spaceId"=$2 AND r."userId"=$2 AND r."spaceId"=$2
             AND e.kind='instantly_role_campaign' AND e.status='completed'
-            AND e.request->>'serverId'=$2 AND e.request->>'roleId'=$2 AND e.result->>'campaignId'='campaign-proof'
+            AND e.request->>'serverId'=$2 AND e.result->>'campaignId'='campaign-proof'
         `,
-          `instantly-role-campaign:${id}:${id}`,
+          `instantly-direct-campaign:${id}:campaign-proof`,
           id,
         ),
         await p.$queryRawUnsafe<unknown[]>(
@@ -251,7 +270,8 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !url)(
           EXPLAIN (ANALYZE, FORMAT JSON) SELECT e.kind,e.result FROM runs r
           CROSS JOIN LATERAL (
             SELECT e.kind,e.result FROM external_effects e WHERE e."runId"=r.id AND e."spaceId"=$1
-              AND e.status='completed' AND e.kind IN ('instantly_role_campaign','instantly_sender_account')
+              AND e.status='completed' AND e.kind='instantly_role_campaign'
+              AND starts_with(e."idempotencyKey", 'instantly-direct-campaign:' || $1 || ':')
               AND e.request->>'serverId'=$1 OFFSET 0
           ) e WHERE r."spaceId"=$1 AND r."userId"=$1
         `,
@@ -273,7 +293,9 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !url)(
         expect(plan["Execution Time"]).toBeLessThan(5_000);
       }
       const started = performance.now();
-      expect((await ownedInstantly(p, id, id, id)).campaigns).toContain("campaign-proof");
+      const { campaigns } = await ownedInstantly(p, id, id, id);
+      expect(campaigns).toEqual(expect.arrayContaining(["campaign-proof", "prior-one-off"]));
+      expect(campaigns).not.toContain("another-owner");
       expect(performance.now() - started).toBeLessThan(5_000);
       const original = {
         eaccount: legacyEmail,
@@ -283,9 +305,9 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !url)(
       await expect(
         requireReplySendingMailboxReady(p, rest, contexts[1]!, id, original, legacyEmail),
       ).resolves.toMatchObject({ usable: true });
-      await p.externalEffect.update({
-        where: { idempotencyKey: `instantly-role-campaign:${id}:${id}` },
-        data: { idempotencyKey: `instantly-role-campaign:${id}:${id}:campaign:campaign-proof` },
+      await p.recruitingRoleCampaign.update({
+        where: { key: roleCampaignKey(id, id) },
+        data: { key: roleSequenceKey(id, id, "campaign-proof"), link: "sequence" },
       });
       await expect(
         requireReplySendingMailboxReady(p, rest, contexts[1]!, id, original, legacyEmail),
@@ -333,11 +355,19 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !url)(
           existing_email: legacyEmail,
         }),
       ).rejects.toThrow("exclusively owned");
+      // A reply in the role campaign's own thread is still this account's: the campaign row names
+      // its owner, whoever ran the run that once linked it.
       await expect(
         requireReplySendingMailboxReady(p, rest, contexts[1]!, id, original, legacyEmail),
-      ).rejects.toThrow("sender_unavailable");
+      ).resolves.toMatchObject({ usable: true });
       expect(patches).toBe(0);
     } finally {
+      if (settings)
+        await p.deploymentSettings.update({
+          where: { id: "default" },
+          data: { senderSelfSetup: settings.senderSelfSetup },
+        });
+      else await p.deploymentSettings.delete({ where: { id: "default" } });
       await p.space.deleteMany({ where: { id } });
       await p.organization.deleteMany({ where: { id } });
       await p.user.deleteMany({ where: { id } });

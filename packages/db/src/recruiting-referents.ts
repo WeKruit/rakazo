@@ -2,7 +2,11 @@ import type { PrismaClient } from "./client.js";
 import { Prisma } from "./generated/prisma/client.js";
 import { candidateIndexQuery } from "./recruiting.js";
 
-export type RoleReferent = { candidateKey: string; name: string | null; linkedinUrl: string | null };
+export type RoleReferent = {
+  candidateKey: string;
+  name: string | null;
+  linkedinUrl: string | null;
+};
 
 const profileUrl = (value: string) =>
   value
@@ -30,7 +34,8 @@ export async function roleReferents(
     (ref) =>
       !rows.some(
         (row) =>
-          row.candidateKey === ref || (row.linkedinUrl && profileUrl(row.linkedinUrl) === profileUrl(ref)),
+          row.candidateKey === ref ||
+          (row.linkedinUrl && profileUrl(row.linkedinUrl) === profileUrl(ref)),
       ),
   );
   return { people: rows, unknown };

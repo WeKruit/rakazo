@@ -30,7 +30,7 @@ export async function readRecruitingSearchQuality(
     WITH roles AS (
       SELECT id FROM recruiting_roles
       WHERE id = ${roleId} AND "userId" = ${actor.userId} AND "spaceId" = ${actor.spaceId}
-    ), ${latestVerdictsSql(actor)}
+    ), ${latestVerdictsSql()}
     SELECT EXISTS (SELECT 1 FROM roles) AS owned,
       (SELECT coalesce(jsonb_agg(jsonb_build_object(
           'round', c.round,
@@ -52,32 +52,14 @@ export async function readRecruitingSearchQuality(
 }
 
 /**
- * The latest good example or not a fit per person on each role in the `roles` CTE, from the
- * feedback form and from feedback the agent saved from chat. Defines CTE `latest(role, person, fit)`.
+ * The recruiter's latest good example or not a fit per person on each role in the `roles` CTE,
+ * as recorded on the person. Defines CTE `latest(role, person, fit)`.
  */
-function latestVerdictsSql(actor: Actor) {
-  return Prisma.sql`verdicts AS (
-      SELECT e.request->>'roleId' AS role, key.value AS person, e.request->>'fit' AS fit, e."createdAt" AS at
-      FROM external_effects e
-      JOIN runs r ON r.id = e."runId" AND r."userId" = ${actor.userId} AND r."spaceId" = ${actor.spaceId}
-      CROSS JOIN LATERAL jsonb_array_elements_text(e.request->'candidateKeys') key
-      WHERE e."spaceId" = ${actor.spaceId} AND e.kind = 'recruiting_feedback' AND e.status = 'completed'
-        AND e.request->>'roleId' IN (SELECT id FROM roles)
-        AND e.request->>'target' = 'candidate'
-        AND e.request->>'fit' IN ('good_example', 'not_fit')
-        AND e.result->>'status' IN ('recorded', 'already_recorded')
-      UNION ALL
-      SELECT b->'recruitingFeedback'->>'roleId', key.value, b->'recruitingFeedback'->>'choice', m."createdAt"
-      FROM messages m
-      JOIN threads t ON t.id = m."threadId" AND t."userId" = ${actor.userId} AND t."spaceId" = ${actor.spaceId}
-      CROSS JOIN LATERAL jsonb_array_elements(m.blocks) b
-      CROSS JOIN LATERAL jsonb_array_elements_text(b->'recruitingFeedback'->'candidateKeys') key
-      WHERE m.role = 'user' AND m."botId" IS NULL
-        AND m.blocks @> '[{"recruitingFeedback":{}}]'::jsonb
-        AND b->'recruitingFeedback'->>'roleId' IN (SELECT id FROM roles)
-        AND b->'recruitingFeedback'->>'choice' IN ('good_example', 'not_fit')
-    ), latest AS (
-      SELECT DISTINCT ON (role, person) role, person, fit FROM verdicts ORDER BY role, person, at DESC
+function latestVerdictsSql() {
+  return Prisma.sql`latest AS (
+      SELECT c."roleId" AS role, c."candidateKey" AS person, c."verdict"->>'fit' AS fit
+      FROM recruiting_candidates c
+      WHERE c."roleId" IN (SELECT id FROM roles) AND c."verdict" IS NOT NULL
     )`;
 }
 
@@ -125,7 +107,7 @@ async function verdictFacets(
     WITH roles AS (
       SELECT id FROM recruiting_roles
       WHERE "userId" = ${actor.userId} AND "spaceId" = ${actor.spaceId} AND ${scope}
-    ), ${latestVerdictsSql(actor)}, people AS (
+    ), ${latestVerdictsSql()}, people AS (
       SELECT l.role, l.person, l.fit, sp.profile,
         coalesce(
           (SELECT x FROM jsonb_array_elements(CASE WHEN jsonb_typeof(sp.profile->'experience') = 'array' THEN sp.profile->'experience' ELSE '[]'::jsonb END) WITH ORDINALITY e(x, n)
@@ -249,31 +231,33 @@ export async function readRecruiterVerdicts(
       WITH roles AS (
         SELECT id FROM recruiting_roles
         WHERE id = ${input.roleId} AND "userId" = ${actor.userId} AND "spaceId" = ${actor.spaceId}
-      ), ${latestVerdictsSql(actor)}
+      ), ${latestVerdictsSql()}
       SELECT person, fit FROM latest WHERE person IN (${Prisma.join([...input.candidateKeys])})`,
   );
   return new Map(rows.map((row) => [row.person, row.fit]));
 }
 
-/** How many people a role's search has saved since a moment, for live progress while it runs. */
-export async function countRecruitingPeopleFoundSince(
-  prisma: Pick<PrismaClient, "recruitingCandidateOccurrence">,
-  input: { roleId: string; since: Date },
-): Promise<number> {
-  return (await listRecruitingPeopleFoundSince(prisma, input)).length;
+/** The hold or pass this recruiter recorded on a person, if any. */
+export function recruiterDecision(
+  consideration: unknown,
+  actor: Pick<Actor, "userId" | "spaceId">,
+): string | undefined {
+  const parsed = RecruitingCandidateConsiderationSchema.safeParse(consideration);
+  return parsed.success &&
+    parsed.data.source.actor.userId === actor.userId &&
+    parsed.data.source.actor.spaceId === actor.spaceId
+    ? parsed.data.operation
+    : undefined;
 }
 
-/** The people a role's search has saved since a moment, each once, in the order they were found. */
-export async function listRecruitingPeopleFoundSince(
-  prisma: Pick<PrismaClient, "recruitingCandidateOccurrence">,
-  input: { roleId: string; since: Date },
-): Promise<string[]> {
-  const rows = await prisma.recruitingCandidateOccurrence.findMany({
-    where: { roleId: input.roleId, page: { observedAt: { gte: input.since } } },
-    orderBy: [{ page: { observedAt: "asc" } }, { rowIndex: "asc" }],
-    select: { candidateKey: true },
-  });
-  return [...new Set(rows.map((row) => row.candidateKey))];
+/** A person's Results mark: the recruiter's own hold or pass, else the search's "not a fit". */
+export function resultsMark(
+  decision: string | undefined,
+  notFit: boolean,
+): "on hold" | "not a fit" | undefined {
+  if (decision === "hold") return "on hold";
+  if (decision === "pass" || (!decision && notFit)) return "not a fit";
+  return undefined;
 }
 
 /**
@@ -299,7 +283,7 @@ export async function readRecruitingResultsMarks(
     WITH roles AS (
       SELECT id FROM recruiting_roles
       WHERE id = ${input.roleId} AND "userId" = ${actor.userId} AND "spaceId" = ${actor.spaceId}
-    ), ${latestVerdictsSql(actor)}
+    ), ${latestVerdictsSql()}
     SELECT person FROM latest WHERE fit = 'not_fit'`);
   const notFit = new Set(rows.map((row) => row.person));
   const decided = await prisma.recruitingCandidate.findMany({
@@ -308,19 +292,13 @@ export async function readRecruitingResultsMarks(
   });
   const decisions = new Map<string, string>();
   for (const candidate of decided) {
-    const parsed = RecruitingCandidateConsiderationSchema.safeParse(candidate.consideration);
-    if (
-      parsed.success &&
-      parsed.data.source.actor.userId === actor.userId &&
-      parsed.data.source.actor.spaceId === actor.spaceId
-    )
-      decisions.set(candidate.candidateKey, parsed.data.operation);
+    const decision = recruiterDecision(candidate.consideration, actor);
+    if (decision) decisions.set(candidate.candidateKey, decision);
   }
   const marks = new Map<string, "on hold" | "not a fit">();
   for (const key of new Set([...notFit, ...decisions.keys()])) {
-    const decision = decisions.get(key);
-    if (decision === "hold") marks.set(key, "on hold");
-    else if (decision === "pass" || (!decision && notFit.has(key))) marks.set(key, "not a fit");
+    const mark = resultsMark(decisions.get(key), notFit.has(key));
+    if (mark) marks.set(key, mark);
   }
   if (!marks.size) return [];
   const keys = [...marks.keys()];
@@ -331,7 +309,7 @@ export async function readRecruitingResultsMarks(
       distinct: ["candidateKey"],
     }),
     prisma.recruitingCalibrationRound.findMany({
-      where: { roleId: input.roleId, status: "shown", candidateKeys: { hasSome: keys } },
+      where: { roleId: input.roleId, candidateKeys: { hasSome: keys } },
       select: { round: true, candidateKeys: true },
       orderBy: { round: "asc" },
     }),

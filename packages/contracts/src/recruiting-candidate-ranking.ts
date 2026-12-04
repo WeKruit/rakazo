@@ -1,5 +1,13 @@
 import * as z from "zod";
 
+/** The provider's grade and its existing directory filter key. */
+export const recruitingGradeFilters = [
+  { grade: "Strong", group: "strong_match" },
+  { grade: "Promising", group: "worth_talking" },
+  { grade: "Partial", group: "partial" },
+  { grade: "Uncertain", group: "uncertain" },
+] as const;
+
 export const RecruitingCandidateRankingGroupSchema = z.enum([
   "strong_match",
   "worth_talking",
@@ -9,13 +17,15 @@ export const RecruitingCandidateRankingGroupSchema = z.enum([
   "unscored",
 ]);
 export const RecruitingCandidateRankingSchema = z.strictObject({
-  source: z.enum(["reviewer", "provider", "none"]),
+  source: z.enum(["exa", "reviewer", "provider", "none"]),
   state: z.enum(["current", "unreviewed"]),
   roleRevisionId: z.string().nullable(),
   sourceEffectId: z.string().nullable(),
   grade: z.string().nullable(),
   score: z.number().nullable(),
   group: RecruitingCandidateRankingGroupSchema,
+  reason: z.string().nullable().optional(),
+  providerEffectId: z.string().optional(),
 });
 export type RecruitingCandidateRanking = z.infer<typeof RecruitingCandidateRankingSchema>;
 
@@ -33,21 +43,24 @@ export function recruitingCandidateRanking(input: {
   roleRevisionId: string | null;
   sourceEffectId: string | null;
   currentRoleRevisionId: string;
+  reason?: string | null;
+  providerEffectId?: string;
 }): RecruitingCandidateRanking {
   const { source, grade, score, roleRevisionId, sourceEffectId } = input;
-  const state = source === "reviewer" ? "current" : "unreviewed";
-  const group =
-    state === "current"
-      ? ((
-          {
-            Strong: "strong_match",
-            Promising: "worth_talking",
-            Partial: "partial",
-            Uncertain: "uncertain",
-          } as const
-        )[grade as "Strong"] ?? "uncertain")
-      : score === null
-        ? "unscored"
-        : "unreviewed";
-  return { source, state, roleRevisionId, sourceEffectId, grade, score, group };
+  const state = source === "exa" || source === "reviewer" ? "current" : "unreviewed";
+  const filter =
+    state === "current" && recruitingGradeFilters.find((entry) => entry.grade === grade);
+  const group = (filter && filter.group) || (score === null ? "unscored" : "unreviewed");
+  return {
+    source,
+    state,
+    roleRevisionId,
+    sourceEffectId,
+    grade,
+    score,
+    group,
+    ...(input.providerEffectId
+      ? { providerEffectId: input.providerEffectId, reason: input.reason ?? null }
+      : {}),
+  };
 }

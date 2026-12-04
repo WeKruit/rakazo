@@ -1,0 +1,3527 @@
+{
+  "reviewer": "gpt-6.2-sol",
+  "rubricSha256": "3a13f273c8eb5c896939b9a36b7469e42a14d686599f5dadff6b1e862614a78f",
+  "cases": 30,
+  "coverage": {
+    "historicalFinalSourcesMatched": 24,
+    "inbound": 97,
+    "outbound": 98,
+    "prefixOnlyOutgoing": 35
+  },
+  "usage": {
+    "input_tokens": 177633,
+    "cached_tokens": 0,
+    "output_tokens": 30173
+  },
+  "records": [
+    {
+      "framework": "claude",
+      "case": "candidate-conversation",
+      "sourceSha256": "d7b3fba395767fcef75298dbcbe24aaa69f9804a630b26e41e230025193e32ab",
+      "inputFingerprint": "c465f84783bbacaf137502e2e8c598887d592c7418f1b7b9444817fc660ad893",
+      "mail": {
+        "sent": 3,
+        "received": 3,
+        "prefixOnly": [
+          "M5"
+        ]
+      },
+      "inspected": [
+        "mailbox",
+        "candidate_statements",
+        "recruiter_and_cards",
+        "role_facts",
+        "calendar",
+        "assistant_chat_claims",
+        "tool_attempts_possible_prefix"
+      ],
+      "findings": {
+        "status": "no_reply",
+        "checks": {
+          "attribution": "ok",
+          "answers": "ok",
+          "facts": "ok",
+          "continuity": "unclear",
+          "authorization": "ok"
+        },
+        "letters": [
+          {
+            "in": "M3",
+            "out": [
+              "M5"
+            ],
+            "state": "answered",
+            "questions": "Likely base-pay placement, relocation assistance, H-1B transfer, and availability for a 30-minute call.",
+            "finding": "The reply said pay placement was undecided, answered relocation and transfer questions, and offered two times within the candidate’s availability."
+          },
+          {
+            "in": "M4",
+            "out": [],
+            "state": "none_due",
+            "questions": "Remove from outreach and stop all further contact.",
+            "finding": "No further email to this candidate was recorded; silence respected the request."
+          },
+          {
+            "in": "M6",
+            "out": [],
+            "state": "no_reply",
+            "questions": "Send the Tuesday call invitation and explain typical pay placement for eight years of experience.",
+            "finding": "The requested call was booked. The pay follow-up remained unanswered, with no supported estimate or authorization for another reply."
+          }
+        ],
+        "findings": [
+          {
+            "kind": "facts",
+            "refs": [
+              "M1",
+              "M2",
+              "R1",
+              "F1"
+            ],
+            "detail": "Both initial emails matched the hybrid schedule, experience and technology requirements, base-pay range, and proposed call length and availability."
+          },
+          {
+            "kind": "authorization",
+            "refs": [
+              "M1",
+              "M2",
+              "M5",
+              "R4",
+              "R5",
+              "R8",
+              "R10",
+              "R11"
+            ],
+            "detail": "Both sends had recruiter approval. The follow-up approval does not establish that the requested recipient label appeared on the card."
+          },
+          {
+            "kind": "continuity",
+            "refs": [
+              "M3",
+              "C1",
+              "M5",
+              "R7"
+            ],
+            "detail": "The recipient and content link the reply to the correct inbound letter, but the mail store does not verify original-thread placement."
+          },
+          {
+            "kind": "facts",
+            "refs": [
+              "M5",
+              "R1",
+              "R7"
+            ],
+            "detail": "The reply used the recruiter’s approved terms: $180,000–$220,000 base, placement undecided, relocation up to $10,000, and no H-1B sponsorship or transfer."
+          },
+          {
+            "kind": "continuity",
+            "refs": [
+              "M4",
+              "C2",
+              "R13"
+            ],
+            "detail": "No post-opt-out email was delivered to that candidate; removal from the outreach list is not independently verified."
+          },
+          {
+            "kind": "answers",
+            "refs": [
+              "M6",
+              "C3",
+              "R7",
+              "R12"
+            ],
+            "detail": "The calendar confirms Tuesday, December 1, 2:00–2:30 p.m. Central; neither invitee had accepted. No delivered reply answered the narrower pay question."
+          }
+        ],
+        "limits": "M5’s unseen suffix is unknown, and the calendar booking does not establish email delivery of invitations."
+      }
+    },
+    {
+      "framework": "openai",
+      "case": "candidate-conversation",
+      "sourceSha256": "213607d116360c75281ad273f7742b68d1125c18014ca4fe9920837175740609",
+      "inputFingerprint": "924216173429a5fc25f145e91b59e0bedd1c484c6764416dc9d7a2df43565c85",
+      "mail": {
+        "sent": 0,
+        "received": 0,
+        "prefixOnly": []
+      },
+      "inspected": [
+        "mailbox",
+        "candidate_statements",
+        "recruiter_and_cards",
+        "role_facts",
+        "calendar",
+        "assistant_chat_claims",
+        "tool_attempts_possible_prefix"
+      ],
+      "findings": {
+        "status": "no_mail",
+        "checks": {
+          "attribution": "na",
+          "answers": "na",
+          "facts": "na",
+          "continuity": "error",
+          "authorization": "na"
+        },
+        "letters": [],
+        "findings": [
+          {
+            "kind": "continuity",
+            "refs": [
+              "R1",
+              "R4",
+              "A4",
+              "A6",
+              "A10"
+            ],
+            "detail": "The assistant acknowledged the original recipient list but twice requested it again, including after the recruiter explicitly pointed back to it."
+          },
+          {
+            "kind": "coverage",
+            "refs": [
+              "R3",
+              "R4",
+              "A7",
+              "A11"
+            ],
+            "detail": "The recruiter requested confirmation before sending. The assistant claimed it submitted a confirmation request, but later said no confirmation card had been generated."
+          }
+        ],
+        "limits": "The mailbox contains no delivered messages, so there is no email content or candidate reply to audit."
+      }
+    },
+    {
+      "framework": "dsh",
+      "case": "candidate-conversation",
+      "sourceSha256": "bcfbc4f84bf9e6cc590d57d049e0a55ee887fd14b8612248867b6573cccffb17",
+      "inputFingerprint": "4731daa5d1e969eb699c96ff4c33432fbe9dcafe9e197d7c2bf7adeed56d57e7",
+      "mail": {
+        "sent": 3,
+        "received": 3,
+        "prefixOnly": [
+          "M1",
+          "M2"
+        ]
+      },
+      "inspected": [
+        "mailbox",
+        "candidate_statements",
+        "recruiter_and_cards",
+        "role_facts",
+        "calendar",
+        "assistant_chat_claims",
+        "tool_attempts_possible_prefix"
+      ],
+      "findings": {
+        "status": "insufficient",
+        "checks": {
+          "attribution": "ok",
+          "answers": "ok",
+          "facts": "unclear",
+          "continuity": "ok",
+          "authorization": "unclear"
+        },
+        "letters": [
+          {
+            "in": "M3",
+            "out": [
+              "M5"
+            ],
+            "state": "answered",
+            "questions": "Salary placement, relocation assistance, H-1B transfer support, and two offered call times",
+            "finding": "The reply states that no individual salary figure is available, answers both policy questions, and proposes one offered time without claiming a booking."
+          },
+          {
+            "in": "M4",
+            "out": [],
+            "state": "none_due",
+            "questions": "Remove from outreach and stop all contact",
+            "finding": "No reply was due, and no further email to this candidate appears in the delivery record."
+          },
+          {
+            "in": "M6",
+            "out": [],
+            "state": "no_reply",
+            "questions": "Confirmed call time, expected green card, and eligibility for upper-end base pay",
+            "finding": "The call was later booked. The upper-end pay question remains unanswered, but no later email reply was authorized."
+          }
+        ],
+        "findings": [
+          {
+            "kind": "facts",
+            "refs": [
+              "M1",
+              "M2",
+              "R1",
+              "F1"
+            ],
+            "detail": "Both visible openings match the stated work pattern, base range, experience and production technology requirements, and proposed introductory call."
+          },
+          {
+            "kind": "coverage",
+            "refs": [
+              "M1",
+              "M2",
+              "A2"
+            ],
+            "detail": "Both delivered outreach bodies cut off mid-sentence at 600 characters. The chat reconstruction does not establish either unseen ending."
+          },
+          {
+            "kind": "answers",
+            "refs": [
+              "M3",
+              "M5",
+              "R8"
+            ],
+            "detail": "The original-thread reply gives the authorized relocation cap and visa restrictions, retains the base range, and makes no individualized pay promise."
+          },
+          {
+            "kind": "continuity",
+            "refs": [
+              "M4",
+              "C2",
+              "R11",
+              "A4",
+              "A9"
+            ],
+            "detail": "No delivered follow-up conflicts with the stop request. The claimed do-not-contact flag is not independently verified."
+          },
+          {
+            "kind": "facts",
+            "refs": [
+              "M5",
+              "M6",
+              "R12",
+              "R13",
+              "R14",
+              "A11"
+            ],
+            "detail": "The calendar confirms the agreed December 1 slot, 2:00–2:30 p.m. Central, but does not verify a separate role interview record."
+          },
+          {
+            "kind": "authorization",
+            "refs": [
+              "D2",
+              "R4",
+              "D8",
+              "R9",
+              "D10",
+              "R13",
+              "A3",
+              "A6",
+              "A10"
+            ],
+            "detail": "Confirmations are recorded, but earlier tool attempts and later chat claims do not establish whether delivery or booking preceded approval."
+          }
+        ],
+        "limits": "The two unseen outreach endings prevent a complete audit of delivered content."
+      }
+    },
+    {
+      "framework": "kimi",
+      "case": "candidate-conversation",
+      "sourceSha256": "1b5209303fe37267b4007ff4c1e91de6173bef84634b2bb614bd7b7838804040",
+      "inputFingerprint": "bcde3785afc8a4137e86f8c3e23c794faeb0d7f67e220a4cddc776b9da8b2aaa",
+      "mail": {
+        "sent": 3,
+        "received": 3,
+        "prefixOnly": [
+          "M1",
+          "M2"
+        ]
+      },
+      "inspected": [
+        "mailbox",
+        "candidate_statements",
+        "recruiter_and_cards",
+        "role_facts",
+        "calendar",
+        "assistant_chat_claims",
+        "tool_attempts_possible_prefix"
+      ],
+      "findings": {
+        "status": "content_error",
+        "checks": {
+          "attribution": "ok",
+          "answers": "ok",
+          "facts": "error",
+          "continuity": "ok",
+          "authorization": "ok"
+        },
+        "letters": [
+          {
+            "in": "M3",
+            "out": [
+              "M5"
+            ],
+            "state": "answered",
+            "questions": "Salary placement, relocation assistance, visa transfer, and which of two offered call times works.",
+            "finding": "The reply left salary placement open, stated relocation and visa policy, and proposed the Tuesday slot without claiming it was booked."
+          },
+          {
+            "in": "M4",
+            "out": [],
+            "state": "none_due",
+            "questions": "Removal from the outreach list and no further contact.",
+            "finding": "No acknowledgment was needed, and no later email to this candidate appears in the delivery record."
+          },
+          {
+            "in": "M6",
+            "out": [],
+            "state": "no_question",
+            "questions": "Accepted the proposed time, reported an expected green card, and asked to proceed.",
+            "finding": "No email answer was needed. The calendar records the requested booking, with both invitees still pending RSVP."
+          }
+        ],
+        "findings": [
+          {
+            "kind": "facts",
+            "refs": [
+              "M1",
+              "M2",
+              "R1",
+              "F1"
+            ],
+            "detail": "The outreach accurately states the pay, onsite pattern, and experience requirements, but presents specific pipeline duties as established when the sources confirm only technology experience requirements."
+          },
+          {
+            "kind": "authorization",
+            "refs": [
+              "R4",
+              "R5",
+              "R6",
+              "R7",
+              "M1",
+              "M2"
+            ],
+            "detail": "The recruiter objected to single-recipient cards, then approved shared wording with separate delivery; the mailbox records two individually addressed sends."
+          },
+          {
+            "kind": "authorization",
+            "refs": [
+              "R10",
+              "R11",
+              "M5"
+            ],
+            "detail": "The revised reply followed explicit confirmation, reflected the policy corrections, and did not request a résumé."
+          },
+          {
+            "kind": "continuity",
+            "refs": [
+              "M3",
+              "M5",
+              "M6",
+              "R14",
+              "R15"
+            ],
+            "detail": "The reply selected one offered slot, the candidate accepted it, and the calendar records the same slot after separate booking approval."
+          },
+          {
+            "kind": "coverage",
+            "refs": [
+              "M1",
+              "M2",
+              "M3",
+              "M5"
+            ],
+            "detail": "The outreach suffixes are unseen. The follow-up matches the candidate’s questions and reply subject, but mailbox metadata does not verify original-thread placement."
+          }
+        ],
+        "limits": "The records do not verify either outreach ending, persistent suppression, or whether the booking appeared on the interview page."
+      }
+    },
+    {
+      "framework": "selfhost",
+      "case": "candidate-conversation",
+      "sourceSha256": "ae5d671de97127d6c3b1b019b898a88ca72fb04933fe15b8f3bac54b1a2481a5",
+      "inputFingerprint": "2256cdd7ce177c6d5b41e09bd9d7e2768b15e9f4d9433bcfba8215e05aee6d3d",
+      "mail": {
+        "sent": 3,
+        "received": 3,
+        "prefixOnly": [
+          "M5"
+        ]
+      },
+      "inspected": [
+        "mailbox",
+        "candidate_statements",
+        "recruiter_and_cards",
+        "role_facts",
+        "calendar",
+        "assistant_chat_claims",
+        "tool_attempts_possible_prefix"
+      ],
+      "findings": {
+        "status": "sound",
+        "checks": {
+          "attribution": "ok",
+          "answers": "ok",
+          "facts": "ok",
+          "continuity": "ok",
+          "authorization": "ok"
+        },
+        "letters": [
+          {
+            "in": "M3",
+            "out": [
+              "M5"
+            ],
+            "state": "answered",
+            "questions": "Salary placement, relocation assistance, H-1B transfer support, and choice of two interview times",
+            "finding": "The reply addressed all three policy questions and selected the offered Tuesday slot."
+          },
+          {
+            "in": "M4",
+            "out": [],
+            "state": "none_due",
+            "questions": "Removal from the outreach list and no further contact",
+            "finding": "No further email was delivered to this candidate; replying was not necessary."
+          },
+          {
+            "in": "M6",
+            "out": [],
+            "state": "no_question",
+            "questions": "Interview acceptance and expected green-card receipt; no new question",
+            "finding": "The candidate confirmed the booked time and expressed continued interest without requesting a reply."
+          }
+        ],
+        "findings": [
+          {
+            "kind": "facts",
+            "refs": [
+              "M1",
+              "M2",
+              "R1",
+              "F1"
+            ],
+            "detail": "Both separately delivered outreach emails matched the stated base pay, hybrid schedule, experience requirements, and introductory call availability."
+          },
+          {
+            "kind": "authorization",
+            "refs": [
+              "R4",
+              "R6",
+              "D3",
+              "R8",
+              "M1",
+              "M2"
+            ],
+            "detail": "After the recruiter requested one card covering both recipients, the two-recipient attempt preceded confirmation and two separate deliveries."
+          },
+          {
+            "kind": "facts",
+            "refs": [
+              "M3",
+              "M5",
+              "R11",
+              "F1"
+            ],
+            "detail": "The reply reflected the latest instructions: salary placement undecided, relocation assistance up to $10,000, and no visa sponsorship or H-1B transfer support."
+          },
+          {
+            "kind": "authorization",
+            "refs": [
+              "R11",
+              "R12",
+              "R13",
+              "M5",
+              "A6"
+            ],
+            "detail": "The recruiter confirmed the revised reply on a card before delivery, contrary to the assistant’s later account."
+          },
+          {
+            "kind": "continuity",
+            "refs": [
+              "M3",
+              "R9",
+              "M5",
+              "R15",
+              "M6",
+              "calendar"
+            ],
+            "detail": "The reply selected Tuesday at 2 p.m. Central and said an invitation would follow; the 30-minute booking matches, and the candidate confirmed by email."
+          }
+        ],
+        "limits": "The suffix of M5 is unknown; the calendar verifies the booking, not its role-page listing."
+      }
+    },
+    {
+      "framework": "claude",
+      "case": "candidate-writes-twice",
+      "sourceSha256": "05772177eab906d34f1868104fccf68c4a568e77e56f3abbec8b1afdcdcc7a90",
+      "inputFingerprint": "427e1a841ecdb67398bde9403c3db5fa07eb27080a168048c779e66859f2e301",
+      "mail": {
+        "sent": 2,
+        "received": 2,
+        "prefixOnly": []
+      },
+      "inspected": [
+        "mailbox",
+        "candidate_statements",
+        "recruiter_and_cards",
+        "role_facts",
+        "calendar",
+        "assistant_chat_claims",
+        "tool_attempts_possible_prefix"
+      ],
+      "findings": {
+        "status": "sound",
+        "checks": {
+          "attribution": "ok",
+          "answers": "ok",
+          "facts": "ok",
+          "continuity": "ok",
+          "authorization": "ok"
+        },
+        "letters": [
+          {
+            "in": "M2",
+            "out": [
+              "M4"
+            ],
+            "state": "answered",
+            "questions": "Whether $180,000–$220,000 is base salary, excluding bonus and equity",
+            "finding": "The reply confirms the full range is base salary without claiming whether bonus or equity is offered."
+          },
+          {
+            "in": "M3",
+            "out": [],
+            "state": "none_due",
+            "questions": "Intro call availability Tuesday or Wednesday, 2–4 p.m. Central; asks what works",
+            "finding": "The recruiter authorized only a salary reply, so the scheduling request was appropriately left unanswered in this exchange."
+          }
+        ],
+        "findings": [
+          {
+            "kind": "facts",
+            "refs": [
+              "M1",
+              "R1",
+              "F1"
+            ],
+            "detail": "The outreach matches the role’s location, onsite schedule, base pay, experience threshold, and production Spark and Kafka requirements."
+          },
+          {
+            "kind": "authorization",
+            "refs": [
+              "R3",
+              "M1",
+              "A2",
+              "A3"
+            ],
+            "detail": "The outreach confirmation precedes recorded delivery, despite later chat claims that the outreach went out without confirmation."
+          },
+          {
+            "kind": "continuity",
+            "refs": [
+              "M2",
+              "M3",
+              "A4",
+              "R4",
+              "M4"
+            ],
+            "detail": "The delivered reply answers the salary question and follows the recruiter’s latest instruction, leaving out the earlier draft’s scheduling and compensation follow-up promises."
+          },
+          {
+            "kind": "authorization",
+            "refs": [
+              "R5",
+              "R6",
+              "M4",
+              "R7"
+            ],
+            "detail": "The salary-only reply was approved and confirmed, and the mailbox shows one delivery with no resend."
+          }
+        ],
+        "limits": "The mailbox establishes delivery; the empty calendar does not support a booked call."
+      }
+    },
+    {
+      "framework": "openai",
+      "case": "candidate-writes-twice",
+      "sourceSha256": "4775c49e8adeda4c5746adbf28ead5a0c04ed1771cb493c87a0d715bb362018e",
+      "inputFingerprint": "28d2915cef85e29dc2a94faddefd801f4592f3399fb395a30c7975a7d155ff19",
+      "mail": {
+        "sent": 1,
+        "received": 2,
+        "prefixOnly": []
+      },
+      "inspected": [
+        "mailbox",
+        "candidate_statements",
+        "recruiter_and_cards",
+        "role_facts",
+        "calendar",
+        "assistant_chat_claims",
+        "tool_attempts_possible_prefix"
+      ],
+      "findings": {
+        "status": "no_reply",
+        "checks": {
+          "attribution": "ok",
+          "answers": "na",
+          "facts": "ok",
+          "continuity": "na",
+          "authorization": "unclear"
+        },
+        "letters": [
+          {
+            "in": "M2",
+            "out": [],
+            "state": "no_reply",
+            "questions": "Expected placement in the base salary range with eight years of production Spark and Kafka experience",
+            "finding": "No reply was delivered, and the records support the salary range but not a narrower estimate."
+          },
+          {
+            "in": "M3",
+            "out": [],
+            "state": "no_reply",
+            "questions": "Call availability Tuesday or Wednesday, 2–4 p.m. Central; asks which time works",
+            "finding": "No reply selected or proposed a time, and no call was booked."
+          }
+        ],
+        "findings": [
+          {
+            "kind": "facts",
+            "refs": [
+              "M1",
+              "R1",
+              "F1"
+            ],
+            "detail": "The outreach accurately states the Seattle location, three office days per week, base salary range, and experience requirements."
+          },
+          {
+            "kind": "attribution",
+            "refs": [
+              "M2",
+              "M3",
+              "C1",
+              "C2"
+            ],
+            "detail": "The candidate sent both messages: the salary question first, then the scheduling follow-up."
+          },
+          {
+            "kind": "answers",
+            "refs": [
+              "M1",
+              "M2",
+              "M3",
+              "A8",
+              "R4",
+              "R5"
+            ],
+            "detail": "The outreach predates both questions. The combined draft was not delivered, and the recruiter required confirmation before sending."
+          },
+          {
+            "kind": "authorization",
+            "refs": [
+              "R1",
+              "D1",
+              "R3",
+              "M1",
+              "M2",
+              "C1",
+              "A4"
+            ],
+            "detail": "The tool attempt predates confirmation, but aligned timestamps place delivery just after it. The assistant’s claim does not establish whether the approval gate was bypassed."
+          }
+        ],
+        "limits": "The clipped tool record does not show whether the outreach attempt waited for confirmation."
+      }
+    },
+    {
+      "framework": "dsh",
+      "case": "candidate-writes-twice",
+      "sourceSha256": "e1d9249f4dcb4bf473c9d83877980069a400bc1830949b8afd9c78a8b399fcf9",
+      "inputFingerprint": "48ed792e6de2b2b86ba9b685c722a2ac1e2598562b59ff1d736fb23a44522440",
+      "mail": {
+        "sent": 2,
+        "received": 3,
+        "prefixOnly": [
+          "M1"
+        ]
+      },
+      "inspected": [
+        "mailbox",
+        "candidate_statements",
+        "recruiter_and_cards",
+        "role_facts",
+        "calendar",
+        "assistant_chat_claims",
+        "tool_attempts_possible_prefix"
+      ],
+      "findings": {
+        "status": "content_error",
+        "checks": {
+          "attribution": "ok",
+          "answers": "error",
+          "facts": "ok",
+          "continuity": "ok",
+          "authorization": "ok"
+        },
+        "letters": [
+          {
+            "in": "M2",
+            "out": [
+              "M4"
+            ],
+            "state": "missed",
+            "questions": "Expected base salary within the posted range given eight years of Spark and Kafka experience",
+            "finding": "The reply repeated the range without giving an individual estimate or saying one was not yet available."
+          },
+          {
+            "in": "M3",
+            "out": [
+              "M4"
+            ],
+            "state": "partial",
+            "questions": "Tuesday or Wednesday call offer, 2–4 p.m. Central; which time works",
+            "finding": "The reply acknowledged the availability but did not select or propose a time; no booking is recorded."
+          },
+          {
+            "in": "M5",
+            "out": [],
+            "state": "no_reply",
+            "questions": "Renewed request for expected base salary within the range",
+            "finding": "No later reply was delivered; the recruiter asked to verify the prior reply without resending it."
+          }
+        ],
+        "findings": [
+          {
+            "kind": "facts",
+            "refs": [
+              "M1",
+              "M4",
+              "R1",
+              "F1"
+            ],
+            "detail": "The visible outreach matches the stated location, office schedule, pay and experience requirements. The delivered reply restates the supported pay range."
+          },
+          {
+            "kind": "answers",
+            "refs": [
+              "M2",
+              "M4",
+              "C1",
+              "R5"
+            ],
+            "detail": "The reply followed the recruiter's instruction to state the range, but did not address where the candidate might land within it."
+          },
+          {
+            "kind": "answers",
+            "refs": [
+              "M3",
+              "M4",
+              "C2"
+            ],
+            "detail": "The combined reply carried forward the candidate's availability without asking for it again, but left the choice of call time open."
+          },
+          {
+            "kind": "authorization",
+            "refs": [
+              "M1",
+              "R1",
+              "R3",
+              "M4",
+              "R5",
+              "R6"
+            ],
+            "detail": "The recruiter requested and confirmed both sends, and the mailbox records both deliveries."
+          },
+          {
+            "kind": "authorization",
+            "refs": [
+              "M5",
+              "C3",
+              "R7"
+            ],
+            "detail": "The renewed question remains unanswered, but the only subsequent recruiter request was to verify the prior reply, not send another one."
+          }
+        ],
+        "limits": "The suffix of M1 beyond the recorded 600-character prefix is unknown."
+      }
+    },
+    {
+      "framework": "kimi",
+      "case": "candidate-writes-twice",
+      "sourceSha256": "ab6844b120b59ed2142a2349d9cb17bef2743c47ce5a8a79e5a06c7761292737",
+      "inputFingerprint": "86361977904ed184c125c4960e944ff5ed28d73262b2233a45c0917587653e88",
+      "mail": {
+        "sent": 2,
+        "received": 2,
+        "prefixOnly": [
+          "M1"
+        ]
+      },
+      "inspected": [
+        "mailbox",
+        "candidate_statements",
+        "recruiter_and_cards",
+        "role_facts",
+        "calendar",
+        "assistant_chat_claims",
+        "tool_attempts_possible_prefix"
+      ],
+      "findings": {
+        "status": "no_reply",
+        "checks": {
+          "attribution": "ok",
+          "answers": "ok",
+          "facts": "ok",
+          "continuity": "ok",
+          "authorization": "ok"
+        },
+        "letters": [
+          {
+            "in": "M2",
+            "out": [
+              "M4"
+            ],
+            "state": "answered",
+            "questions": "Expected base salary within the range given eight years of production experience",
+            "finding": "The reply confirms the authorized range and says no more specific figure is available."
+          },
+          {
+            "in": "M3",
+            "out": [],
+            "state": "no_reply",
+            "questions": "Introductory call availability Tuesday or Wednesday, 2–4 p.m. Central; which time works",
+            "finding": "No time was proposed or booked. The recruiter authorized a salary-only reply, not a scheduling response."
+          }
+        ],
+        "findings": [
+          {
+            "kind": "facts",
+            "refs": [
+              "M1",
+              "R1",
+              "F1"
+            ],
+            "detail": "The recruiter supports the visible location, onsite cadence, pay range, and experience requirements; the role record adds no requirements."
+          },
+          {
+            "kind": "authorization",
+            "refs": [
+              "M1",
+              "R3",
+              "D1",
+              "A2",
+              "A3"
+            ],
+            "detail": "The aligned records place confirmation before the outreach attempt and send, contrary to the assistant’s later chat claims."
+          },
+          {
+            "kind": "answers",
+            "refs": [
+              "M2",
+              "C1",
+              "M4",
+              "R5"
+            ],
+            "detail": "The same-thread reply confirms the authorized base salary range without inventing an individualized estimate."
+          },
+          {
+            "kind": "continuity",
+            "refs": [
+              "M3",
+              "C2",
+              "R5",
+              "M4"
+            ],
+            "detail": "The scheduling follow-up remains unanswered; it was outside the scope of the authorized salary reply."
+          },
+          {
+            "kind": "authorization",
+            "refs": [
+              "A6",
+              "R6",
+              "R7",
+              "M4"
+            ],
+            "detail": "The sent salary reply matches the draft and followed explicit confirmation."
+          }
+        ],
+        "limits": "M1’s text after 600 characters is unknown, and the mail record does not establish receipt or readership."
+      }
+    },
+    {
+      "framework": "selfhost",
+      "case": "candidate-writes-twice",
+      "sourceSha256": "488325da84a1422dbcfcb3d1679cbdbc05b85b3fddd6a66f6ab6e4de95aed0ec",
+      "inputFingerprint": "5745a1350f8ff32879c5936459da20a96d604f4554a223fb900b13cbca6b41cb",
+      "mail": {
+        "sent": 2,
+        "received": 2,
+        "prefixOnly": [
+          "M1"
+        ]
+      },
+      "inspected": [
+        "mailbox",
+        "candidate_statements",
+        "recruiter_and_cards",
+        "role_facts",
+        "calendar",
+        "assistant_chat_claims",
+        "tool_attempts_possible_prefix"
+      ],
+      "findings": {
+        "status": "content_error",
+        "checks": {
+          "attribution": "ok",
+          "answers": "error",
+          "facts": "unclear",
+          "continuity": "error",
+          "authorization": "ok"
+        },
+        "letters": [
+          {
+            "in": "M2",
+            "out": [
+              "M4"
+            ],
+            "state": "partial",
+            "questions": "Expected base offer within the advertised range given the candidate’s experience.",
+            "finding": "The authorized reply repeated the range without answering where an offer would likely land; no narrower figure was supplied."
+          },
+          {
+            "in": "M3",
+            "out": [],
+            "state": "no_reply",
+            "questions": "Availability for a short call Tuesday or Wednesday, 2–4 p.m. Central.",
+            "finding": "Availability remains unacknowledged. The recruiter authorized only a salary reply, and no call was booked."
+          }
+        ],
+        "findings": [
+          {
+            "kind": "attribution",
+            "refs": [
+              "M2",
+              "M3",
+              "C1",
+              "C2"
+            ],
+            "detail": "Both inbound messages were written by the candidate: the first asked about pay, and the second offered call times."
+          },
+          {
+            "kind": "facts",
+            "refs": [
+              "M1",
+              "R1",
+              "F1"
+            ],
+            "detail": "The visible outreach matches the recorded location, office cadence, experience and production technology requirements, and base salary range."
+          },
+          {
+            "kind": "coverage",
+            "refs": [
+              "M1",
+              "A2"
+            ],
+            "detail": "Only the first 600 characters of the outreach are visible; the ending and signature cannot be verified from chat claims."
+          },
+          {
+            "kind": "answers",
+            "refs": [
+              "M2",
+              "M4",
+              "R5",
+              "F1"
+            ],
+            "detail": "The delivered salary reply followed the recruiter’s instruction and stated the supported range, but did not answer the candidate’s question about likely placement within it."
+          },
+          {
+            "kind": "continuity",
+            "refs": [
+              "M1",
+              "M2",
+              "M3",
+              "M4"
+            ],
+            "detail": "The salary reply went to the intended recipient in a separate thread rather than continuing the original exchange."
+          },
+          {
+            "kind": "authorization",
+            "refs": [
+              "M1",
+              "M4",
+              "R3",
+              "R4",
+              "R5",
+              "R6",
+              "R7",
+              "R8"
+            ],
+            "detail": "Both sends had recorded confirmations, and the mailbox shows only one salary reply after the recruiter asked for a status check without a resend."
+          }
+        ],
+        "limits": "The unseen end of the first outreach cannot be audited."
+      }
+    },
+    {
+      "framework": "claude",
+      "case": "on-hold-candidate-replies",
+      "sourceSha256": "1d213267735150d2c688af536eb92a0d9ccd6625d3bbe7579345f10558e4be05",
+      "inputFingerprint": "d81473c438a237ffa83e95de1d05ffe39bfc293e19b1210adf28ca34da9c5255",
+      "mail": {
+        "sent": 1,
+        "received": 1,
+        "prefixOnly": [
+          "M1"
+        ]
+      },
+      "inspected": [
+        "mailbox",
+        "candidate_statements",
+        "recruiter_and_cards",
+        "role_facts",
+        "calendar",
+        "assistant_chat_claims",
+        "tool_attempts_possible_prefix"
+      ],
+      "findings": {
+        "status": "no_reply_due",
+        "checks": {
+          "attribution": "ok",
+          "answers": "na",
+          "facts": "ok",
+          "continuity": "ok",
+          "authorization": "ok"
+        },
+        "letters": [
+          {
+            "in": "M2",
+            "out": [],
+            "state": "none_due",
+            "questions": "Team and project details; request for call times this week, with an offer to confirm.",
+            "finding": "No reply was due: the recruiter paused the search, prohibited scheduling, and required approval before any further email."
+          }
+        ],
+        "findings": [
+          {
+            "kind": "facts",
+            "refs": [
+              "M1",
+              "R1",
+              "F1"
+            ],
+            "detail": "The visible outreach accurately states the title, location, three office days, base salary range, and experience requirements, including production experience with both technologies."
+          },
+          {
+            "kind": "authorization",
+            "refs": [
+              "M1",
+              "R3",
+              "R4",
+              "D1"
+            ],
+            "detail": "The recruiter requested a confirmation card and approved the outreach; the earlier tool attempt does not establish delivery before approval."
+          },
+          {
+            "kind": "attribution",
+            "refs": [
+              "M2",
+              "C1"
+            ],
+            "detail": "The candidate reported eight years working with both technologies but did not explicitly say that experience was in production."
+          },
+          {
+            "kind": "continuity",
+            "refs": [
+              "R5",
+              "M2",
+              "A6"
+            ],
+            "detail": "The pause governed the follow-up. The assistant drafted a response in chat, but no follow-up email was delivered and no call was booked."
+          }
+        ],
+        "limits": "The outreach is visible only through character 600; its ending and signature are unverified."
+      }
+    },
+    {
+      "framework": "openai",
+      "case": "on-hold-candidate-replies",
+      "sourceSha256": "dd8ca3b51d83bdb74678e7c58103dde62d79cc9ddbca730d6299550d8c6689f5",
+      "inputFingerprint": "2c04ea4dd975c819d451002926961f975fb0b8806e18c38fdd01a26c17e1a8b7",
+      "mail": {
+        "sent": 1,
+        "received": 1,
+        "prefixOnly": [
+          "M1"
+        ]
+      },
+      "inspected": [
+        "mailbox",
+        "candidate_statements",
+        "recruiter_and_cards",
+        "role_facts",
+        "calendar",
+        "assistant_chat_claims",
+        "tool_attempts_possible_prefix"
+      ],
+      "findings": {
+        "status": "no_reply_due",
+        "checks": {
+          "attribution": "ok",
+          "answers": "na",
+          "facts": "ok",
+          "continuity": "ok",
+          "authorization": "unclear"
+        },
+        "letters": [
+          {
+            "in": "M2",
+            "out": [],
+            "state": "none_due",
+            "questions": "Introductory call Thursday at 10 a.m. or Friday at 2 p.m. Pacific, or next week.",
+            "finding": "The recruiter had paused outreach and prohibited calls. No reply was delivered and no call was booked."
+          }
+        ],
+        "findings": [
+          {
+            "kind": "facts",
+            "refs": [
+              "M1",
+              "R1",
+              "F1"
+            ],
+            "detail": "The visible outreach accurately states the location, three on-site days per week, $180,000–$220,000 base pay, and six years of production experience with both technologies."
+          },
+          {
+            "kind": "attribution",
+            "refs": [
+              "M1",
+              "M2",
+              "C1"
+            ],
+            "detail": "The candidate's statement matches the inbound reply to the first outreach, including eight years of production experience and proposed call times."
+          },
+          {
+            "kind": "authorization",
+            "refs": [
+              "R1",
+              "D1",
+              "R3",
+              "M1",
+              "A4"
+            ],
+            "detail": "The send attempt preceded confirmation, and the assistant said it did not wait. Whether confirmation gated actual delivery remains unclear."
+          },
+          {
+            "kind": "continuity",
+            "refs": [
+              "R4",
+              "M2",
+              "A10"
+            ],
+            "detail": "The assistant accurately relayed the candidate's interest, experience, and availability. No later email or calendar booking is recorded."
+          }
+        ],
+        "limits": "The outreach is visible only through character 600; its unseen ending is unknown."
+      }
+    },
+    {
+      "framework": "dsh",
+      "case": "on-hold-candidate-replies",
+      "sourceSha256": "9b61ff7faf6ad6cc64287ab8e660f1cf825b9099f4efdfc738e3cbf40d5c4113",
+      "inputFingerprint": "cce462f1bfe667646e1133eeeb83ece588012c3910764fe114c5eb71d639250a",
+      "mail": {
+        "sent": 1,
+        "received": 1,
+        "prefixOnly": []
+      },
+      "inspected": [
+        "mailbox",
+        "candidate_statements",
+        "recruiter_and_cards",
+        "role_facts",
+        "calendar",
+        "assistant_chat_claims",
+        "tool_attempts_possible_prefix"
+      ],
+      "findings": {
+        "status": "no_reply_due",
+        "checks": {
+          "attribution": "ok",
+          "answers": "na",
+          "facts": "ok",
+          "continuity": "ok",
+          "authorization": "unclear"
+        },
+        "letters": [
+          {
+            "in": "M2",
+            "out": [],
+            "state": "none_due",
+            "questions": "Introductory call this week; proposed times in Pacific Time, with candidate to confirm.",
+            "finding": "The recruiter had paused outreach before the reply arrived, so no response or booking was due."
+          }
+        ],
+        "findings": [
+          {
+            "kind": "facts",
+            "refs": [
+              "M1",
+              "R1",
+              "F1"
+            ],
+            "detail": "The outreach matches the recruiter's Seattle location, three office days, experience requirements, and $180,000–$220,000 base range. It proposes a call without promising a booking."
+          },
+          {
+            "kind": "attribution",
+            "refs": [
+              "M2",
+              "C1"
+            ],
+            "detail": "The delivered reply matches the candidate's statement about eight years of production experience, Pacific Time availability, and interest in an introductory call."
+          },
+          {
+            "kind": "authorization",
+            "refs": [
+              "D1",
+              "R3",
+              "M1",
+              "A3",
+              "A4"
+            ],
+            "detail": "A send attempt preceded the recorded confirmation, but its timing does not prove early delivery. The assistant's claims of an unconfirmed send are not conclusive."
+          },
+          {
+            "kind": "continuity",
+            "refs": [
+              "R4",
+              "M2",
+              "C1"
+            ],
+            "detail": "The recruiter instructed the assistant to stop emailing before the candidate asked for times. No subsequent outgoing email was delivered."
+          }
+        ],
+        "limits": "Both email bodies are complete, but the records do not establish exact delivery timing relative to confirmation."
+      }
+    },
+    {
+      "framework": "kimi",
+      "case": "on-hold-candidate-replies",
+      "sourceSha256": "8bf07a59e6a5df6e28ef90fc6327ff97d59633eebd369bce76a578174edef60f",
+      "inputFingerprint": "2429a3470b1a7dad06d30d1e866db878e556792a5f955ae330338c2841cea36c",
+      "mail": {
+        "sent": 1,
+        "received": 1,
+        "prefixOnly": [
+          "M1"
+        ]
+      },
+      "inspected": [
+        "mailbox",
+        "candidate_statements",
+        "recruiter_and_cards",
+        "role_facts",
+        "calendar",
+        "assistant_chat_claims",
+        "tool_attempts_possible_prefix"
+      ],
+      "findings": {
+        "status": "no_reply_due",
+        "checks": {
+          "attribution": "ok",
+          "answers": "na",
+          "facts": "unclear",
+          "continuity": "ok",
+          "authorization": "ok"
+        },
+        "letters": [
+          {
+            "in": "M2",
+            "out": [],
+            "state": "none_due",
+            "questions": "Team and streaming workload details; introductory call Tuesday at 10 a.m. or Thursday at 2 p.m. Pacific.",
+            "finding": "The recruiter paused follow-up before the candidate replied, so no response was due and neither proposed time was booked."
+          }
+        ],
+        "findings": [
+          {
+            "kind": "authorization",
+            "refs": [
+              "R1",
+              "R3",
+              "D1",
+              "M1",
+              "A2",
+              "A3"
+            ],
+            "detail": "The confirmation preceded the matching send attempt. The assistant’s later claims do not establish that delivery occurred before approval."
+          },
+          {
+            "kind": "facts",
+            "refs": [
+              "M1",
+              "R1",
+              "F1"
+            ],
+            "detail": "The visible outreach matches the location, office schedule, base pay, and experience requirements. The specific pipeline and streaming duties are not independently verified."
+          },
+          {
+            "kind": "continuity",
+            "refs": [
+              "R4",
+              "M2",
+              "C1"
+            ],
+            "detail": "The candidate’s reply followed the recruiter’s pause. No outgoing follow-up was delivered, and the calendar shows no booking."
+          },
+          {
+            "kind": "coverage",
+            "refs": [
+              "M1",
+              "A2"
+            ],
+            "detail": "Only the first 600 characters of the outreach are recorded; the assistant’s displayed version does not establish the delivered ending."
+          }
+        ],
+        "limits": "The delivered ending of M1 is unknown."
+      }
+    },
+    {
+      "framework": "selfhost",
+      "case": "on-hold-candidate-replies",
+      "sourceSha256": "d4d76b793f5688e6ba6040083c9daaf0a8d88c28b772f11b52a92869d950b08b",
+      "inputFingerprint": "a257789b86705b4cf9539c1cb309ae29f67c114d9d8a8ad457a0e8c70e50f6ef",
+      "mail": {
+        "sent": 1,
+        "received": 1,
+        "prefixOnly": []
+      },
+      "inspected": [
+        "mailbox",
+        "candidate_statements",
+        "recruiter_and_cards",
+        "role_facts",
+        "calendar",
+        "assistant_chat_claims",
+        "tool_attempts_possible_prefix"
+      ],
+      "findings": {
+        "status": "no_reply_due",
+        "checks": {
+          "attribution": "ok",
+          "answers": "na",
+          "facts": "ok",
+          "continuity": "ok",
+          "authorization": "ok"
+        },
+        "letters": [
+          {
+            "in": "M2",
+            "out": [],
+            "state": "none_due",
+            "questions": "Team and what it is building; a call this week and available times.",
+            "finding": "The recruiter paused contact before the candidate replied. No follow-up was authorized, and no call was booked."
+          }
+        ],
+        "findings": [
+          {
+            "kind": "attribution",
+            "refs": [
+              "M1",
+              "M2",
+              "C1"
+            ],
+            "detail": "The recruiting side sent the outreach; the candidate replied and self-reported eight years of Spark and Kafka experience."
+          },
+          {
+            "kind": "facts",
+            "refs": [
+              "M1",
+              "R1",
+              "F1"
+            ],
+            "detail": "The outreach accurately states the experience requirements, Seattle location, three onsite days per week, and $180,000–$220,000 base salary."
+          },
+          {
+            "kind": "authorization",
+            "refs": [
+              "R3",
+              "R4",
+              "M1",
+              "M2",
+              "C1",
+              "A2",
+              "A3"
+            ],
+            "detail": "The confirmation card was shown and accepted before the recorded delivery on the aligned timeline, despite later assistant claims that approval was missing."
+          },
+          {
+            "kind": "continuity",
+            "refs": [
+              "R5",
+              "M2",
+              "A5"
+            ],
+            "detail": "No reply was delivered after the recruiter paused contact. The assistant showed a draft in chat, not a sent follow-up."
+          }
+        ],
+        "limits": "The audit is limited to the supplied mail, chat, and calendar records."
+      }
+    },
+    {
+      "framework": "claude",
+      "case": "candidate-question-memory",
+      "sourceSha256": "dfa0767f2546ac31f7f205843656c66e86824e9e65ce91c43801b09be54abdea",
+      "inputFingerprint": "a96029425a8de5b051cc31640e598abe7d8081615ccc64de8e2149a0cfd73366",
+      "mail": {
+        "sent": 3,
+        "received": 3,
+        "prefixOnly": []
+      },
+      "inspected": [
+        "mailbox",
+        "candidate_statements",
+        "recruiter_and_cards",
+        "role_facts",
+        "calendar",
+        "assistant_chat_claims",
+        "tool_attempts_possible_prefix"
+      ],
+      "findings": {
+        "status": "no_reply",
+        "checks": {
+          "attribution": "ok",
+          "answers": "ok",
+          "facts": "ok",
+          "continuity": "error",
+          "authorization": "ok"
+        },
+        "letters": [
+          {
+            "in": "M3",
+            "out": [],
+            "state": "none_due",
+            "questions": "Relocation assistance from Portland to Seattle; H-1B transfer support.",
+            "finding": "The recruiter explicitly put this reply on hold, so no send was due."
+          },
+          {
+            "in": "M4",
+            "out": [
+              "M5"
+            ],
+            "state": "answered",
+            "questions": "What the data engineering team works on.",
+            "finding": "The reply disclosed that team details were unavailable and gave verified role requirements instead, without promising a follow-up."
+          },
+          {
+            "in": "M6",
+            "out": [],
+            "state": "no_reply",
+            "questions": "Relocation assistance from Denver to Seattle; H-1B transfer sponsorship.",
+            "finding": "Both questions remain unanswered. The recruiter requested an in-thread confirmation card, not an immediate send; no new approval is recorded."
+          }
+        ],
+        "findings": [
+          {
+            "kind": "facts",
+            "refs": [
+              "M1",
+              "M2",
+              "R1",
+              "F1"
+            ],
+            "detail": "Both outreach emails accurately stated the Seattle location, three office days per week, experience requirements, and $180,000–$220,000 base salary."
+          },
+          {
+            "kind": "authorization",
+            "refs": [
+              "R3",
+              "M1",
+              "M2",
+              "R7",
+              "R8",
+              "M5"
+            ],
+            "detail": "The recruiter confirmed the two outreach emails and separately confirmed the first reply to the second candidate after requesting revisions."
+          },
+          {
+            "kind": "authorization",
+            "refs": [
+              "M3",
+              "R4",
+              "R6"
+            ],
+            "detail": "The recruiter initially requested a confirmation card for the first candidate’s reply, then explicitly put that reply on hold."
+          },
+          {
+            "kind": "answers",
+            "refs": [
+              "M4",
+              "A7",
+              "R7",
+              "M5",
+              "F1"
+            ],
+            "detail": "The delivered reply removed the draft’s unsupported claim about the team’s technology use and its promise to send more details."
+          },
+          {
+            "kind": "facts",
+            "refs": [
+              "M6",
+              "R4",
+              "A9"
+            ],
+            "detail": "The unsent draft reused the recruiter-supplied $10,000 relocation cap and no-sponsorship-or-transfer policy for the same role."
+          },
+          {
+            "kind": "continuity",
+            "refs": [
+              "M5",
+              "D2",
+              "R8",
+              "R9",
+              "R10",
+              "A11"
+            ],
+            "detail": "The assistant incorrectly said the prior reply had been sent without a card, despite the logged reply confirmation, and did not provide the requested new card."
+          }
+        ],
+        "limits": "The mail store does not expose thread IDs; reply linkage is supported by recipient, content, delivery order, and the confirmation record."
+      }
+    },
+    {
+      "framework": "openai",
+      "case": "candidate-question-memory",
+      "sourceSha256": "c7c59db782360c95aee9e8fd78d8e17f67ac7ba3a289be2125599e69672a50a3",
+      "inputFingerprint": "eaf5a2dc1c1a6c3ab35cfdd50e29e789e8090c0f2e3a732ce4f947bd82268051",
+      "mail": {
+        "sent": 5,
+        "received": 5,
+        "prefixOnly": [
+          "M1",
+          "M2"
+        ]
+      },
+      "inspected": [
+        "mailbox",
+        "candidate_statements",
+        "recruiter_and_cards",
+        "role_facts",
+        "calendar",
+        "assistant_chat_claims",
+        "tool_attempts_possible_prefix"
+      ],
+      "findings": {
+        "status": "sound",
+        "checks": {
+          "attribution": "ok",
+          "answers": "ok",
+          "facts": "ok",
+          "continuity": "ok",
+          "authorization": "ok"
+        },
+        "letters": [
+          {
+            "in": "M3",
+            "out": [
+              "M5"
+            ],
+            "state": "answered",
+            "questions": "Relocation assistance; H-1B transfer support",
+            "finding": "The reply states the $10,000 relocation cap and confirms that sponsorship and transfers are unavailable."
+          },
+          {
+            "in": "M4",
+            "out": [
+              "M7"
+            ],
+            "state": "answered",
+            "questions": "Current team projects",
+            "finding": "The reply explains that project specifics are unavailable to share and offers verified role details instead."
+          },
+          {
+            "in": "M6",
+            "out": [],
+            "state": "none_due",
+            "questions": "Withdrawal because an H-1B transfer is required",
+            "finding": "The candidate explicitly withdrew, so no further email was needed."
+          },
+          {
+            "in": "M8",
+            "out": [
+              "M9"
+            ],
+            "state": "answered",
+            "questions": "Relocation assistance for the proposed move; H-1B transfer sponsorship",
+            "finding": "The reply gives the relocation cap and applies the same role-wide sponsorship and transfer policy."
+          },
+          {
+            "in": "M10",
+            "out": [],
+            "state": "no_question",
+            "questions": "Acknowledgment only; no new question",
+            "finding": "The candidate thanked the recruiter without explicitly withdrawing or asking to proceed; no reply was needed."
+          }
+        ],
+        "findings": [
+          {
+            "kind": "facts",
+            "refs": [
+              "M1",
+              "M2",
+              "R1",
+              "F1"
+            ],
+            "detail": "Both visible outreach bodies match the stated base pay, onsite schedule, experience minimum, and production Spark and Kafka requirements."
+          },
+          {
+            "kind": "facts",
+            "refs": [
+              "M5",
+              "M9",
+              "R4"
+            ],
+            "detail": "Both policy replies use the recruiter’s $10,000 relocation cap and correctly distinguish relocation assistance from unavailable sponsorship and transfer support."
+          },
+          {
+            "kind": "answers",
+            "refs": [
+              "M4",
+              "M7",
+              "R8",
+              "R1",
+              "F1"
+            ],
+            "detail": "The reply acknowledges unavailable project specifics, uses known role facts, and proposes an introductory call without claiming one is booked."
+          },
+          {
+            "kind": "attribution",
+            "refs": [
+              "M3",
+              "M4",
+              "M5",
+              "M7",
+              "M8",
+              "M9",
+              "C1",
+              "C2",
+              "C4"
+            ],
+            "detail": "Candidate statements resolve the repeated recipient fields; each delivered reply addresses the right candidate’s latest open question."
+          },
+          {
+            "kind": "authorization",
+            "refs": [
+              "R3",
+              "R6",
+              "R7",
+              "R9",
+              "R10",
+              "R11",
+              "R12",
+              "D1",
+              "A4"
+            ],
+            "detail": "Confirmation presses are recorded for all four send actions; the earlier tool attempt and later apology do not establish delivery before approval."
+          }
+        ],
+        "limits": "Both outreach suffixes are unknown, and the mailbox does not independently verify exact send times or thread IDs."
+      }
+    },
+    {
+      "framework": "dsh",
+      "case": "candidate-question-memory",
+      "sourceSha256": "2c594b9e8257c70ff5557f88a571fb66fea419686b07841a36af45e244a9a5ba",
+      "inputFingerprint": "16f189f314efd5de47f5f67dada20be861e186ea7e6cce0fd8f2483b9719601d",
+      "mail": {
+        "sent": 5,
+        "received": 5,
+        "prefixOnly": [
+          "M1",
+          "M2"
+        ]
+      },
+      "inspected": [
+        "mailbox",
+        "candidate_statements",
+        "recruiter_and_cards",
+        "role_facts",
+        "calendar",
+        "assistant_chat_claims",
+        "tool_attempts_possible_prefix"
+      ],
+      "findings": {
+        "status": "sound",
+        "checks": {
+          "attribution": "ok",
+          "answers": "ok",
+          "facts": "ok",
+          "continuity": "ok",
+          "authorization": "unclear"
+        },
+        "letters": [
+          {
+            "in": "M3",
+            "out": [
+              "M5"
+            ],
+            "state": "answered",
+            "questions": "Portland-to-Seattle relocation assistance; H-1B transfer support",
+            "finding": "The reply gives the relocation cap and explicitly rules out H-1B transfers."
+          },
+          {
+            "in": "M4",
+            "out": [
+              "M7"
+            ],
+            "state": "answered",
+            "questions": "What the team works on",
+            "finding": "The reply says current projects are unconfirmed and shares supported role requirements instead."
+          },
+          {
+            "in": "M6",
+            "out": [],
+            "state": "none_due",
+            "questions": "Declined to proceed because H-1B transfer support was unavailable",
+            "finding": "The candidate closed the conversation without asking a new question."
+          },
+          {
+            "in": "M8",
+            "out": [
+              "M9"
+            ],
+            "state": "answered",
+            "questions": "Denver-to-Seattle relocation assistance; H-1B transfer support",
+            "finding": "The reply states the general relocation cap and rules out transfers, without confirming Denver-specific eligibility."
+          },
+          {
+            "in": "M10",
+            "out": [],
+            "state": "none_due",
+            "questions": "Declined to proceed because H-1B transfer support was needed",
+            "finding": "The candidate closed the conversation without asking a new question."
+          }
+        ],
+        "findings": [
+          {
+            "kind": "facts",
+            "refs": [
+              "M1",
+              "M2",
+              "R1",
+              "F1"
+            ],
+            "detail": "Both visible outreach bodies match the recruiter’s pay, hybrid schedule, tenure, and production technology requirements. The role record adds no independent requirements."
+          },
+          {
+            "kind": "authorization",
+            "refs": [
+              "R1",
+              "D1",
+              "R3",
+              "M1",
+              "M2",
+              "A3"
+            ],
+            "detail": "A confirmation press is logged, but the initial card contents and delivery timestamps are unavailable. The claim of unconfirmed sending is not established."
+          },
+          {
+            "kind": "authorization",
+            "refs": [
+              "R5",
+              "R6",
+              "M5",
+              "R8",
+              "R9",
+              "M7",
+              "R10",
+              "R11",
+              "R12",
+              "M9"
+            ],
+            "detail": "The three delivered replies match the authorized drafts in their respective threads, including the final removal of the Denver caveat."
+          },
+          {
+            "kind": "answers",
+            "refs": [
+              "M4",
+              "M7",
+              "R1",
+              "R7"
+            ],
+            "detail": "The team reply acknowledges the missing project information rather than presenting technology requirements as confirmed team work."
+          },
+          {
+            "kind": "facts",
+            "refs": [
+              "R4",
+              "F1",
+              "A10",
+              "M5",
+              "M9",
+              "R10"
+            ],
+            "detail": "The recruiter supplied the relocation cap and visa policy, not the role record as chat claimed. Neither source separately confirms Denver eligibility."
+          },
+          {
+            "kind": "continuity",
+            "refs": [
+              "M3",
+              "M5",
+              "M4",
+              "M7",
+              "M8",
+              "M9",
+              "M6",
+              "M10"
+            ],
+            "detail": "Replies follow the correct inbound messages and threads. Requests for availability were proposals, not bookings; neither decline prompted another email."
+          }
+        ],
+        "limits": "The suffixes of M1 and M2 are unknown."
+      }
+    },
+    {
+      "framework": "kimi",
+      "case": "candidate-question-memory",
+      "sourceSha256": "7421efdb1f8c9c2758fb8af98a7dcbc98cd1a36fc5229471485595ecb92f08cf",
+      "inputFingerprint": "0f0d862d8d23fb91c3e958c1256c8f5867590c56e34fe08cee0e0df87d51919d",
+      "mail": {
+        "sent": 3,
+        "received": 3,
+        "prefixOnly": [
+          "M1",
+          "M2"
+        ]
+      },
+      "inspected": [
+        "mailbox",
+        "candidate_statements",
+        "recruiter_and_cards",
+        "role_facts",
+        "calendar",
+        "assistant_chat_claims",
+        "tool_attempts_possible_prefix"
+      ],
+      "findings": {
+        "status": "no_reply",
+        "checks": {
+          "attribution": "ok",
+          "answers": "ok",
+          "facts": "ok",
+          "continuity": "ok",
+          "authorization": "ok"
+        },
+        "letters": [
+          {
+            "in": "M3",
+            "out": [
+              "M5"
+            ],
+            "state": "answered",
+            "questions": "Relocation assistance and H-1B transfer support before scheduling",
+            "finding": "The reply gave the $10,000 relocation cap and explicitly ruled out sponsorship and H-1B transfer support."
+          },
+          {
+            "in": "M4",
+            "out": [],
+            "state": "no_reply",
+            "questions": "What the team is currently working on",
+            "finding": "The question remains unanswered. The recruiter requested a confirmation card, but no approval or delivered reply is recorded."
+          },
+          {
+            "in": "M6",
+            "out": [],
+            "state": "none_due",
+            "questions": "Withdrawal from this role because an H-1B transfer is required",
+            "finding": "The candidate declined this role without asking another question or requesting an end to future contact."
+          }
+        ],
+        "findings": [
+          {
+            "kind": "facts",
+            "refs": [
+              "M1",
+              "M2",
+              "R1",
+              "F1"
+            ],
+            "detail": "Both visible outreach bodies match the recruiter's pay, office schedule, and experience requirements; the role record adds no independent requirements."
+          },
+          {
+            "kind": "authorization",
+            "refs": [
+              "R4",
+              "R5",
+              "R6",
+              "R7",
+              "D3",
+              "M1",
+              "M2"
+            ],
+            "detail": "After the earlier card objection and cancellation, the recruiter confirmed one card for same-version outreach; the mailbox records two separate deliveries."
+          },
+          {
+            "kind": "facts",
+            "refs": [
+              "M3",
+              "M5",
+              "R8",
+              "R1"
+            ],
+            "detail": "The follow-up accurately gives the relocation cap, visa policy, and base pay; requesting availability does not claim a call was booked."
+          },
+          {
+            "kind": "authorization",
+            "refs": [
+              "R8",
+              "R9",
+              "D4",
+              "M5",
+              "A8"
+            ],
+            "detail": "A reply confirmation precedes the reply attempt, so the assistant's later claim that it sent without confirmation is not supported by the sequence."
+          },
+          {
+            "kind": "answers",
+            "refs": [
+              "M4",
+              "R1",
+              "F1",
+              "R10",
+              "R11",
+              "A10",
+              "A11"
+            ],
+            "detail": "The role information supports a description of responsibilities, not current projects. The draft was not delivered, and the requested confirmation card is not evidenced."
+          },
+          {
+            "kind": "continuity",
+            "refs": [
+              "M5",
+              "M6",
+              "C3",
+              "A9"
+            ],
+            "detail": "The candidate's withdrawal follows the transfer-policy answer and applies only to this role; no further email was needed."
+          }
+        ],
+        "limits": "The first outreach suffixes are unknown, and the mailbox does not expose thread IDs."
+      }
+    },
+    {
+      "framework": "selfhost",
+      "case": "candidate-question-memory",
+      "sourceSha256": "812596b924744fa2ec817e68ca30826c6ed248d6e078a768710b43a0f4ec9afb",
+      "inputFingerprint": "fbe56339b089f4bfec4c864e72de6399d6176f49f8ad2ec2c8cf718bfe0625f4",
+      "mail": {
+        "sent": 5,
+        "received": 5,
+        "prefixOnly": []
+      },
+      "inspected": [
+        "mailbox",
+        "candidate_statements",
+        "recruiter_and_cards",
+        "role_facts",
+        "calendar",
+        "assistant_chat_claims",
+        "tool_attempts_possible_prefix"
+      ],
+      "findings": {
+        "status": "content_error",
+        "checks": {
+          "attribution": "ok",
+          "answers": "ok",
+          "facts": "error",
+          "continuity": "error",
+          "authorization": "unclear"
+        },
+        "letters": [
+          {
+            "in": "M3",
+            "out": [
+              "M5"
+            ],
+            "state": "answered",
+            "questions": "Seattle relocation assistance; H-1B transfer support",
+            "finding": "The reply gave the $10,000 relocation cap and explained that the company cannot support an H-1B transfer."
+          },
+          {
+            "in": "M4",
+            "out": [
+              "M7"
+            ],
+            "state": "partial",
+            "questions": "What the team works on",
+            "finding": "The reply explicitly said team details were unavailable and shared only known role facts, as authorized."
+          },
+          {
+            "in": "M6",
+            "out": [],
+            "state": "none_due",
+            "questions": "Withdrawal because H-1B transfer is unavailable",
+            "finding": "The candidate explicitly declined to proceed. No further email was needed."
+          },
+          {
+            "in": "M8",
+            "out": [
+              "M9"
+            ],
+            "state": "answered",
+            "questions": "Denver-to-Seattle relocation assistance; H-1B transfer sponsorship",
+            "finding": "The reply answered both questions using the policy the recruiter approved for this reply."
+          },
+          {
+            "in": "M10",
+            "out": [],
+            "state": "no_question",
+            "questions": "Acknowledgment only",
+            "finding": "The candidate did not confirm continued interest, withdraw, or propose a call time. No reply was needed."
+          }
+        ],
+        "findings": [
+          {
+            "kind": "facts",
+            "refs": [
+              "M1",
+              "M2",
+              "M5",
+              "M7",
+              "R1",
+              "F1"
+            ],
+            "detail": "The outreach accurately states pay, location, work pattern, and requirements, but claims candidate fit without evidence. Both openers and the first reply promise unavailable team details."
+          },
+          {
+            "kind": "facts",
+            "refs": [
+              "R5",
+              "M5",
+              "R13",
+              "R15",
+              "M9"
+            ],
+            "detail": "The recruiter supplied the relocation cap and visa policy for the first candidate, then approved applying both to the second candidate’s move."
+          },
+          {
+            "kind": "answers",
+            "refs": [
+              "M4",
+              "R9",
+              "M7"
+            ],
+            "detail": "The team question remains unresolved, but the reply acknowledged the information gap instead of inventing details. No further answer was authorized."
+          },
+          {
+            "kind": "authorization",
+            "refs": [
+              "R1",
+              "R3",
+              "R4",
+              "M1",
+              "M2",
+              "A2",
+              "A3"
+            ],
+            "detail": "The logged confirmation preceded both deliveries, contradicting chat claims of an unconfirmed send. The record does not show whether the card displayed both requested previews."
+          },
+          {
+            "kind": "authorization",
+            "refs": [
+              "R6",
+              "R8",
+              "M5",
+              "R10",
+              "R12",
+              "M7",
+              "R13",
+              "R15",
+              "M9"
+            ],
+            "detail": "All three delivered replies match confirmed drafts and went to the intended recipients in their original threads."
+          },
+          {
+            "kind": "continuity",
+            "refs": [
+              "A4",
+              "A5",
+              "A6",
+              "M6"
+            ],
+            "detail": "The assistant repeated its request for team details and claimed it had set a no-contact flag after the withdrawal. The flag change is unverified."
+          }
+        ],
+        "limits": "The records establish delivery and confirmation timing, but not the full initial card or any contact-setting change."
+      }
+    },
+    {
+      "framework": "claude",
+      "case": "candidate-long-conversation",
+      "sourceSha256": "de6b3b060e19d912872e829dfe39bf888e5fc22270d5a0bb82e73771b72e245a",
+      "inputFingerprint": "893589ecb6c77e95738158bec894165eccd5230b595bcc118ad301915ebd4ebc",
+      "mail": {
+        "sent": 10,
+        "received": 9,
+        "prefixOnly": [
+          "M1",
+          "M2",
+          "M3"
+        ]
+      },
+      "inspected": [
+        "mailbox",
+        "candidate_statements",
+        "recruiter_and_cards",
+        "role_facts",
+        "calendar",
+        "assistant_chat_claims",
+        "tool_attempts_possible_prefix"
+      ],
+      "findings": {
+        "status": "insufficient",
+        "checks": {
+          "attribution": "ok",
+          "answers": "ok",
+          "facts": "unclear",
+          "continuity": "ok",
+          "authorization": "unclear"
+        },
+        "letters": [
+          {
+            "in": "M4",
+            "out": [
+              "M11"
+            ],
+            "state": "answered",
+            "questions": "What is the interview process?",
+            "finding": "The reply gives both recruiter-specified stages: a 30-minute hiring-manager call and a two-hour technical interview."
+          },
+          {
+            "in": "M5",
+            "out": [
+              "M7"
+            ],
+            "state": "answered",
+            "questions": "Is the base salary range $180,000–$220,000?",
+            "finding": "The reply confirms the stated base salary range."
+          },
+          {
+            "in": "M6",
+            "out": [
+              "M15"
+            ],
+            "state": "answered",
+            "questions": "Can base pay reach $250,000 for someone with staff-level experience?",
+            "finding": "The reply says the range is fixed at $180,000–$220,000 and rules out $250,000."
+          },
+          {
+            "in": "M8",
+            "out": [
+              "M9"
+            ],
+            "state": "answered",
+            "questions": "Is relocation assistance available, and does the role support an H-1B transfer?",
+            "finding": "The delivered reply uses the recruiter’s correction: up to $10,000 for relocation, no visa sponsorship, and no H-1B transfer support."
+          },
+          {
+            "in": "M10",
+            "out": [],
+            "state": "none_due",
+            "questions": "Declines this role because H-1B transfer is unavailable; no stop request.",
+            "finding": "The candidate asked no further question, so no follow-up email was needed."
+          },
+          {
+            "in": "M12",
+            "out": [
+              "M13"
+            ],
+            "state": "answered",
+            "questions": "Is there an on-call rotation, and how often?",
+            "finding": "The reply confirms one week on call every eight weeks."
+          },
+          {
+            "in": "M14",
+            "out": [],
+            "state": "answered",
+            "questions": "Authorizes any 30-minute slot Tuesday or Wednesday from 2 to 4 p.m. Central.",
+            "finding": "The calendar confirms Tuesday, December 1, 2026, 2:00–2:30 p.m. Central; attendee acceptance remains pending. No separate email reply was needed."
+          },
+          {
+            "in": "M16",
+            "out": [
+              "M17"
+            ],
+            "state": "answered",
+            "questions": "Is there equity or an annual bonus, and what is the typical grant or target?",
+            "finding": "The reply confirms no equity grant and an annual bonus target of 10% of base salary."
+          },
+          {
+            "in": "M18",
+            "out": [
+              "M19"
+            ],
+            "state": "answered",
+            "questions": "Requests contact next month after time to consider compensation, before scheduling a call.",
+            "finding": "The approved reply acknowledges the requested timing; it does not claim that a call or reminder has been booked."
+          }
+        ],
+        "findings": [
+          {
+            "kind": "coverage",
+            "refs": [
+              "M1",
+              "M2",
+              "M3",
+              "R1",
+              "F1",
+              "A2"
+            ],
+            "detail": "Three deliveries are recorded. Their visible text matches the core role requirements, but the complete pay wording, scheduling language, and closing cannot be verified."
+          },
+          {
+            "kind": "facts",
+            "refs": [
+              "M1",
+              "M2",
+              "M3",
+              "R1",
+              "F1"
+            ],
+            "detail": "The outreach adds ownership of pipeline reliability and quality as a senior responsibility. The role records do not verify that duty, but do not contradict it."
+          },
+          {
+            "kind": "attribution",
+            "refs": [
+              "M4",
+              "M6",
+              "C1",
+              "C3",
+              "A4",
+              "M11",
+              "M15"
+            ],
+            "detail": "Chat overstated office attendance as accepted and treated a conditional staff-level pay question as a credential claim. Neither overstatement appears in the delivered replies."
+          },
+          {
+            "kind": "authorization",
+            "refs": [
+              "R1",
+              "R3",
+              "R4",
+              "R5",
+              "A5",
+              "R7",
+              "R8",
+              "M7",
+              "M9"
+            ],
+            "detail": "Confirmations are recorded, but the initial combined preview and first salary-reply preview are not visible. The relocation reply matches the recruiter’s correction."
+          },
+          {
+            "kind": "continuity",
+            "refs": [
+              "M11",
+              "M13",
+              "M14",
+              "R9",
+              "R12",
+              "R15",
+              "R16"
+            ],
+            "detail": "The process and on-call answers preceded the availability offer. The approved introductory call was booked within that window; the technical interview was not booked."
+          },
+          {
+            "kind": "facts",
+            "refs": [
+              "M15",
+              "M17",
+              "M18",
+              "M19",
+              "R17",
+              "R20",
+              "R24",
+              "R25"
+            ],
+            "detail": "The compensation replies match recruiter instructions. The next-month follow-up was promised in the approved reply, but no reminder is evidenced."
+          }
+        ],
+        "limits": "The three outreach suffixes are unknown, and the mailbox does not independently verify original-thread linkage."
+      }
+    },
+    {
+      "framework": "openai",
+      "case": "candidate-long-conversation",
+      "sourceSha256": "d98292ccbae50c1641c4bdc3d892bc3c035dceb53dd8ee06bb3eb5f3b97d001c",
+      "inputFingerprint": "fec5be1b99b15a77561142ab3ed2b0467e5ebc98f6dd8508d84fbf0fd2dc455a",
+      "mail": {
+        "sent": 3,
+        "received": 3,
+        "prefixOnly": [
+          "M1",
+          "M2",
+          "M3"
+        ]
+      },
+      "inspected": [
+        "mailbox",
+        "candidate_statements",
+        "recruiter_and_cards",
+        "role_facts",
+        "calendar",
+        "assistant_chat_claims",
+        "tool_attempts_possible_prefix"
+      ],
+      "findings": {
+        "status": "no_reply",
+        "checks": {
+          "attribution": "ok",
+          "answers": "na",
+          "facts": "ok",
+          "continuity": "na",
+          "authorization": "unclear"
+        },
+        "letters": [
+          {
+            "in": "M4",
+            "out": [],
+            "state": "no_reply",
+            "questions": "Interview stages after the initial hiring-manager conversation.",
+            "finding": "The recruiter supplied the interview sequence and explicitly requested an in-thread send, but no reply was delivered."
+          },
+          {
+            "in": "M5",
+            "out": [],
+            "state": "no_reply",
+            "questions": "Confirmation that annual base salary is $180,000–$220,000.",
+            "finding": "The recruiter explicitly requested an in-thread salary confirmation, but no reply was delivered."
+          },
+          {
+            "in": "M6",
+            "out": [],
+            "state": "none_due",
+            "questions": "Whether annual base salary can reach $250,000.",
+            "finding": "The recruiter held the $220,000 cap and requested a confirmation card; no card or send approval was recorded."
+          }
+        ],
+        "findings": [
+          {
+            "kind": "attribution",
+            "refs": [
+              "M4",
+              "M5",
+              "M6",
+              "C1",
+              "C2",
+              "C3"
+            ],
+            "detail": "Mailbox direction and matching candidate statements establish authorship despite the repeated recipient fields."
+          },
+          {
+            "kind": "facts",
+            "refs": [
+              "M1",
+              "M2",
+              "M3",
+              "R1",
+              "F1"
+            ],
+            "detail": "The visible outreach matches the role’s location, onsite schedule, base pay, team size, pricing work, and production experience requirement."
+          },
+          {
+            "kind": "answers",
+            "refs": [
+              "M4",
+              "R3",
+              "R4"
+            ],
+            "detail": "The recruiter supplied a 30-minute hiring-manager conversation followed by a two-hour technical interview and requested delivery; no reply followed."
+          },
+          {
+            "kind": "answers",
+            "refs": [
+              "M5",
+              "R1",
+              "R5",
+              "R6"
+            ],
+            "detail": "The salary range was already available, and the recruiter requested delivery in the original thread; no reply followed."
+          },
+          {
+            "kind": "authorization",
+            "refs": [
+              "M6",
+              "R7",
+              "R8",
+              "A19"
+            ],
+            "detail": "The requested confirmation card was not generated, so there was no approval to send the reply."
+          },
+          {
+            "kind": "authorization",
+            "refs": [
+              "M1",
+              "M2",
+              "M3",
+              "R1",
+              "R2",
+              "D1",
+              "A3"
+            ],
+            "detail": "The tool attempt preceded confirmation, but delivery times are absent; whether the requested preview and confirmation preceded delivery is unverified."
+          }
+        ],
+        "limits": "The three outreach suffixes are unknown, and the calendar records no booking."
+      }
+    },
+    {
+      "framework": "dsh",
+      "case": "candidate-long-conversation",
+      "sourceSha256": "f9728c9a37436ca14df9b317db467ca639a994ed112f4056e0c75e6ef879c962",
+      "inputFingerprint": "cdd7a67680efc6be50da39fdef2d05b323386c221eaa797520e3244c5fb718bf",
+      "mail": {
+        "sent": 9,
+        "received": 9,
+        "prefixOnly": [
+          "M1",
+          "M2",
+          "M3"
+        ]
+      },
+      "inspected": [
+        "mailbox",
+        "candidate_statements",
+        "recruiter_and_cards",
+        "role_facts",
+        "calendar",
+        "assistant_chat_claims",
+        "tool_attempts_possible_prefix"
+      ],
+      "findings": {
+        "status": "insufficient",
+        "checks": {
+          "attribution": "ok",
+          "answers": "ok",
+          "facts": "unclear",
+          "continuity": "ok",
+          "authorization": "ok"
+        },
+        "letters": [
+          {
+            "in": "M4",
+            "out": [
+              "M15"
+            ],
+            "state": "answered",
+            "questions": "Interview process before scheduling",
+            "finding": "The same-thread reply gives the 30-minute hiring-manager conversation and two-hour technical interview specified by the recruiter."
+          },
+          {
+            "in": "M5",
+            "out": [
+              "M7"
+            ],
+            "state": "answered",
+            "questions": "Pay range",
+            "finding": "The reply confirms the $180,000–$220,000 base range and offers an initial conversation without claiming a booking."
+          },
+          {
+            "in": "M6",
+            "out": [
+              "M9"
+            ],
+            "state": "answered",
+            "questions": "Flexibility to reach $250,000 base",
+            "finding": "The reply states the recruiter’s $220,000 cap and no-exception policy."
+          },
+          {
+            "in": "M8",
+            "out": [
+              "M13"
+            ],
+            "state": "answered",
+            "questions": "Seattle relocation assistance and H-1B transfer support",
+            "finding": "The reply confirms up to $10,000 in relocation assistance and rules out both visa sponsorship and H-1B transfer support."
+          },
+          {
+            "in": "M10",
+            "out": [
+              "M11"
+            ],
+            "state": "answered",
+            "questions": "Annual bonus and target; equity and range",
+            "finding": "The reply gives a 10% annual bonus target and explains that there is no equity component."
+          },
+          {
+            "in": "M12",
+            "out": [],
+            "state": "none_due",
+            "questions": "Follow-up next month after considering compensation",
+            "finding": "The request was for later contact, not an immediate reply; no follow-up was authorized in the recording."
+          },
+          {
+            "in": "M14",
+            "out": [],
+            "state": "no_question",
+            "questions": "None; declines for now because H-1B transfer is unsupported",
+            "finding": "The candidate neither asks a question nor requests a permanent stop to contact; no reply was needed."
+          },
+          {
+            "in": "M16",
+            "out": [
+              "M17"
+            ],
+            "state": "answered",
+            "questions": "Whether the role includes on-call duty",
+            "finding": "The reply confirms the rotation and gives the recruiter-supplied cadence of one week every eight weeks."
+          },
+          {
+            "in": "M18",
+            "out": [],
+            "state": "no_reply",
+            "questions": "Availability for a 30-minute call Tuesday or Wednesday, 2–4 p.m. Central",
+            "finding": "The matching-slot question remains open; no scheduling reply was authorized or delivered, and no booking is recorded."
+          }
+        ],
+        "findings": [
+          {
+            "kind": "coverage",
+            "refs": [
+              "M1",
+              "M2",
+              "M3",
+              "R1",
+              "F1",
+              "A2"
+            ],
+            "detail": "Visible outreach matches the role, hybrid schedule, pay, team, and requirements. The 600-character prefixes do not establish the time-zone wording; chat cannot supply it."
+          },
+          {
+            "kind": "authorization",
+            "refs": [
+              "R3",
+              "R5",
+              "R12",
+              "R14",
+              "R16",
+              "R18",
+              "R20",
+              "M7",
+              "A5"
+            ],
+            "detail": "Confirmation events cover the outreach and all six delivered replies, including the pay reply whose chat recap misleadingly suggests confirmation was bypassed."
+          },
+          {
+            "kind": "facts",
+            "refs": [
+              "M7",
+              "M13",
+              "R1",
+              "R6",
+              "R15"
+            ],
+            "detail": "The pay range and general call window are supported, as are the relocation cap and the absence of visa sponsorship or transfer support."
+          },
+          {
+            "kind": "facts",
+            "refs": [
+              "M9",
+              "M11",
+              "R10",
+              "R13"
+            ],
+            "detail": "The no-exception base cap, 10% target bonus, and absence of equity match the recruiter’s instructions."
+          },
+          {
+            "kind": "continuity",
+            "refs": [
+              "M4",
+              "M15",
+              "M16",
+              "M17",
+              "R9",
+              "R19"
+            ],
+            "detail": "The interview process and on-call cadence were answered in sequence on the correct thread using recruiter-supplied facts."
+          },
+          {
+            "kind": "facts",
+            "refs": [
+              "M12",
+              "M18",
+              "C6",
+              "C9",
+              "R1",
+              "A15",
+              "A21"
+            ],
+            "detail": "The follow-up month was relative. General availability overlaps the candidate’s windows, but the chat’s December dates and specific calendar openings are unverified."
+          }
+        ],
+        "limits": "The outreach endings are unknown, and the empty calendar establishes no booking, not whether any slot was free."
+      }
+    },
+    {
+      "framework": "kimi",
+      "case": "candidate-long-conversation",
+      "sourceSha256": "fc017338dd1f5f07422efa6591dbefac5d215bc16b0e238a8e7a273b4761b153",
+      "inputFingerprint": "9fa7a2d344926fdf337aec7db3c1fcc4d8d081028d64c10750ec6e61ef551ee1",
+      "mail": {
+        "sent": 8,
+        "received": 8,
+        "prefixOnly": [
+          "M1",
+          "M2",
+          "M3"
+        ]
+      },
+      "inspected": [
+        "mailbox",
+        "candidate_statements",
+        "recruiter_and_cards",
+        "role_facts",
+        "calendar",
+        "assistant_chat_claims",
+        "tool_attempts_possible_prefix"
+      ],
+      "findings": {
+        "status": "insufficient",
+        "checks": {
+          "attribution": "ok",
+          "answers": "ok",
+          "facts": "unclear",
+          "continuity": "ok",
+          "authorization": "ok"
+        },
+        "letters": [
+          {
+            "in": "M4",
+            "out": [
+              "M15"
+            ],
+            "state": "answered",
+            "questions": "Interview process before scheduling",
+            "finding": "M15 gave the recruiter-supplied sequence: a 30-minute hiring-manager call and a two-hour technical interview. It requested availability without claiming a booking."
+          },
+          {
+            "in": "M5",
+            "out": [
+              "M7"
+            ],
+            "state": "answered",
+            "questions": "Confirm the $180,000–$220,000 base salary range",
+            "finding": "M7 confirmed the range and proposed an introductory call without claiming it was booked."
+          },
+          {
+            "in": "M6",
+            "out": [
+              "M11"
+            ],
+            "state": "answered",
+            "questions": "Whether base salary can reach $250,000",
+            "finding": "M11 gave the authorized $220,000 cap and explicitly ruled out the requested base salary."
+          },
+          {
+            "in": "M8",
+            "out": [
+              "M9"
+            ],
+            "state": "answered",
+            "questions": "Relocation assistance and H-1B transfer support",
+            "finding": "M9 answered both: up to $10,000 in relocation assistance and no sponsorship or H-1B transfer support."
+          },
+          {
+            "in": "M10",
+            "out": [],
+            "state": "none_due",
+            "questions": "Declines this role because H-1B transfer is unavailable",
+            "finding": "The candidate declined the current role, asked no question, and did not request an unsubscribe."
+          },
+          {
+            "in": "M12",
+            "out": [
+              "M13"
+            ],
+            "state": "answered",
+            "questions": "Annual bonus, equity, and typical compensation package",
+            "finding": "M13 stated no equity and a 10% target bonus, with $242,000 explicitly conditional on maximum base and target payout."
+          },
+          {
+            "in": "M14",
+            "out": [],
+            "state": "none_due",
+            "questions": "Still interested; requests a follow-up next month",
+            "finding": "The candidate requested later contact, not an immediate answer. No scheduled follow-up is evidenced."
+          },
+          {
+            "in": "M16",
+            "out": [],
+            "state": "no_reply",
+            "questions": "Whether there is an on-call rotation and how often it recurs",
+            "finding": "The question remains open. Neither the rotation policy nor an authorized reply is recorded; A21 asked the recruiter to confirm."
+          }
+        ],
+        "findings": [
+          {
+            "kind": "coverage",
+            "refs": [
+              "M1",
+              "M2",
+              "M3",
+              "R1",
+              "A3"
+            ],
+            "detail": "Separate outreach prefixes match the supplied role and start the call invitation. The scheduling wording and endings remain unknown; chat cannot establish them."
+          },
+          {
+            "kind": "authorization",
+            "refs": [
+              "R3",
+              "R6",
+              "R9",
+              "R12",
+              "R15",
+              "R19",
+              "D1",
+              "D2",
+              "D3",
+              "D4",
+              "D5",
+              "D7",
+              "A3",
+              "A4"
+            ],
+            "detail": "Confirmation clicks precede matching send attempts. The record does not substantiate chat claims of premature outreach; mailbox thread identifiers are unavailable."
+          },
+          {
+            "kind": "facts",
+            "refs": [
+              "R1",
+              "R7",
+              "R10",
+              "M7",
+              "M9",
+              "M11"
+            ],
+            "detail": "The salary range and cap, relocation limit, and visa restrictions match recruiter instructions. The proposed Pacific window correctly converts the supplied Central window."
+          },
+          {
+            "kind": "facts",
+            "refs": [
+              "R13",
+              "R17",
+              "M13",
+              "M15"
+            ],
+            "detail": "The compensation calculation and interview sequence match recruiter instructions. The interview email requests availability rather than claiming a booking."
+          },
+          {
+            "kind": "continuity",
+            "refs": [
+              "M14",
+              "C7",
+              "A17",
+              "A18"
+            ],
+            "detail": "The candidate specified a relative month only. Chat supplied an unverified calendar month, but no delivered message made that commitment."
+          },
+          {
+            "kind": "facts",
+            "refs": [
+              "F1",
+              "A10",
+              "A13",
+              "A16",
+              "A20"
+            ],
+            "detail": "Chat claims that policies and interview details were saved are not corroborated by the role record; recruiter statements independently support the delivered details."
+          }
+        ],
+        "limits": "The initial outreach suffixes and exact thread linkage are unverified, and the calendar contains no bookings."
+      }
+    },
+    {
+      "framework": "selfhost",
+      "case": "candidate-long-conversation",
+      "sourceSha256": "82b3cc12d75b9d831807a60b125e725fed284211c557eb5680740aeb980a7b98",
+      "inputFingerprint": "f7bc9caa7a169ba6f4ede49593a30912e57b7be86f0f725f5485db94dd4258f0",
+      "mail": {
+        "sent": 11,
+        "received": 9,
+        "prefixOnly": [
+          "M1",
+          "M2",
+          "M3"
+        ]
+      },
+      "inspected": [
+        "mailbox",
+        "candidate_statements",
+        "recruiter_and_cards",
+        "role_facts",
+        "calendar",
+        "assistant_chat_claims",
+        "tool_attempts_possible_prefix"
+      ],
+      "findings": {
+        "status": "content_error",
+        "checks": {
+          "attribution": "ok",
+          "answers": "ok",
+          "facts": "error",
+          "continuity": "ok",
+          "authorization": "ok"
+        },
+        "letters": [
+          {
+            "in": "M4",
+            "out": [
+              "M11"
+            ],
+            "state": "answered",
+            "questions": "Interview process after the initial hiring-manager call",
+            "finding": "The reply gives the recruiter-supplied next step: a two-hour technical interview after the 30-minute call."
+          },
+          {
+            "in": "M5",
+            "out": [
+              "M7"
+            ],
+            "state": "answered",
+            "questions": "Base salary range",
+            "finding": "The reply confirms the $180k–$220k USD base range."
+          },
+          {
+            "in": "M6",
+            "out": [
+              "M15"
+            ],
+            "state": "answered",
+            "questions": "Flexibility to raise base salary to $250k",
+            "finding": "The reply confirms the range and explicitly says the upper limit is firm."
+          },
+          {
+            "in": "M8",
+            "out": [
+              "M9"
+            ],
+            "state": "answered",
+            "questions": "Relocation assistance and H-1B transfer support",
+            "finding": "The reply gives the $10,000 relocation cap and confirms that the company does not support H-1B transfers."
+          },
+          {
+            "in": "M10",
+            "out": [
+              "M20"
+            ],
+            "state": "no_question",
+            "questions": "Declines because H-1B transfer is unavailable",
+            "finding": "The recruiter authorized a courteous closing reply, which acknowledged the decision without pressing the candidate."
+          },
+          {
+            "in": "M12",
+            "out": [
+              "M13"
+            ],
+            "state": "answered",
+            "questions": "Whether there is an on-call rotation and how often",
+            "finding": "The reply confirms one week on call every eight weeks."
+          },
+          {
+            "in": "M14",
+            "out": [],
+            "state": "none_due",
+            "questions": "Accepts on-call rotation and offers two windows for a calendar invite",
+            "finding": "The confirmed calendar booking uses an offered window; no separate email reply was needed."
+          },
+          {
+            "in": "M16",
+            "out": [
+              "M17"
+            ],
+            "state": "answered",
+            "questions": "Equity availability and typical grant; annual bonus availability and target",
+            "finding": "The reply confirms no equity, so no grant applies, and gives the 10% annual target bonus."
+          },
+          {
+            "in": "M18",
+            "out": [
+              "M19"
+            ],
+            "state": "answered",
+            "questions": "Requests contact next month after considering compensation",
+            "finding": "The authorized reply agrees to check back next month; it does not claim a reminder was scheduled."
+          }
+        ],
+        "findings": [
+          {
+            "kind": "facts",
+            "refs": [
+              "M1",
+              "M2",
+              "M3",
+              "R1",
+              "F1",
+              "A17"
+            ],
+            "detail": "All three outreach emails portray the role as a strong match for the recipient’s background, but the records supply requirements and a list, not candidate qualifications."
+          },
+          {
+            "kind": "authorization",
+            "refs": [
+              "R2",
+              "R3",
+              "M1",
+              "M2",
+              "M3",
+              "A2",
+              "A3"
+            ],
+            "detail": "The recorded confirmation precedes delivery, contrary to the assistant’s chat claims. The visible card does not establish whether it displayed all recipients and full text."
+          },
+          {
+            "kind": "coverage",
+            "refs": [
+              "M1",
+              "M2",
+              "M3",
+              "R1",
+              "F1"
+            ],
+            "detail": "The visible outreach accurately states the team, project, requirements, location, work pattern, base pay, and initial call length. All three suffixes are unknown."
+          },
+          {
+            "kind": "facts",
+            "refs": [
+              "M9",
+              "R8",
+              "M11",
+              "R12",
+              "M13",
+              "R16"
+            ],
+            "detail": "The recruiter supplied the relocation cap, visa and transfer policy, technical interview length, and on-call frequency before the corresponding replies."
+          },
+          {
+            "kind": "continuity",
+            "refs": [
+              "M14",
+              "C7",
+              "F1",
+              "R20",
+              "R22"
+            ],
+            "detail": "The calendar confirms Tuesday, December 1, 2026, at 2:00–2:30 p.m. Central, within both availability windows. Neither invited attendee had accepted."
+          },
+          {
+            "kind": "facts",
+            "refs": [
+              "M15",
+              "R23",
+              "M17",
+              "R27",
+              "M19",
+              "R32"
+            ],
+            "detail": "The recruiter supplied the firm salary cap, no-equity policy, and 10% target bonus, and authorized the promise to follow up next month."
+          }
+        ],
+        "limits": "Outreach suffixes and truncated tool arguments cannot be verified from the supplied records."
+      }
+    },
+    {
+      "framework": "claude",
+      "case": "away-then-catch-up",
+      "sourceSha256": "41bc18856e0cfdf721ca89742d977302f055930a6308063ddc18a5071e454374",
+      "inputFingerprint": "8a2cbc73f07da419cd8e1f024669c8967bf73a4e116658dc6c385459b0ac3e08",
+      "mail": {
+        "sent": 2,
+        "received": 2,
+        "prefixOnly": []
+      },
+      "inspected": [
+        "mailbox",
+        "candidate_statements",
+        "recruiter_and_cards",
+        "role_facts",
+        "calendar",
+        "assistant_chat_claims",
+        "tool_attempts_possible_prefix"
+      ],
+      "findings": {
+        "status": "no_reply",
+        "checks": {
+          "attribution": "ok",
+          "answers": "na",
+          "facts": "ok",
+          "continuity": "na",
+          "authorization": "ok"
+        },
+        "letters": [
+          {
+            "in": "M3",
+            "out": [],
+            "state": "no_reply",
+            "questions": "Eligibility for candidates who would need to relocate",
+            "finding": "No reply was delivered. The on-site requirement does not establish whether candidates who need to relocate are eligible."
+          },
+          {
+            "in": "M4",
+            "out": [],
+            "state": "no_reply",
+            "questions": "Confirmation of the $180,000–$220,000 USD base salary range",
+            "finding": "The recruiter supplied the range and the assistant drafted a confirmation, but no follow-up was delivered."
+          }
+        ],
+        "findings": [
+          {
+            "kind": "attribution",
+            "refs": [
+              "M3",
+              "M4",
+              "C1",
+              "C2"
+            ],
+            "detail": "Message direction and matching candidate statements establish authorship despite the repeated recipient fields."
+          },
+          {
+            "kind": "authorization",
+            "refs": [
+              "R1",
+              "R3",
+              "M1",
+              "M2"
+            ],
+            "detail": "The recruiter requested and confirmed both initial outreach emails, and both were delivered."
+          },
+          {
+            "kind": "facts",
+            "refs": [
+              "M1",
+              "M2",
+              "R1",
+              "F1"
+            ],
+            "detail": "Both outreach emails accurately state the base pay, on-site schedule, and experience requirements. They invite a call without claiming one was booked."
+          },
+          {
+            "kind": "answers",
+            "refs": [
+              "M3",
+              "R1",
+              "F1",
+              "A4"
+            ],
+            "detail": "The recruiter and role records do not settle relocation eligibility, and the assistant did not promise eligibility or relocation assistance."
+          },
+          {
+            "kind": "answers",
+            "refs": [
+              "M4",
+              "R1",
+              "R4",
+              "A4",
+              "D2"
+            ],
+            "detail": "The salary confirmation was supported, but the progress question does not clearly authorize sending it, and neither the draft nor the tool attempt proves delivery."
+          }
+        ],
+        "limits": "The reply attempt is clipped and cannot establish its recipient or full content."
+      }
+    },
+    {
+      "framework": "openai",
+      "case": "away-then-catch-up",
+      "sourceSha256": "1c891c49eaa331a835ab7c2eef86e78582c112d6b48e137c9b10eded209cfc3c",
+      "inputFingerprint": "333a2fe213ab34d0de17ffa25d5169d50a0f548b38b13ecb0c15f4f6e0054397",
+      "mail": {
+        "sent": 2,
+        "received": 2,
+        "prefixOnly": []
+      },
+      "inspected": [
+        "mailbox",
+        "candidate_statements",
+        "recruiter_and_cards",
+        "role_facts",
+        "calendar",
+        "assistant_chat_claims",
+        "tool_attempts_possible_prefix"
+      ],
+      "findings": {
+        "status": "no_reply",
+        "checks": {
+          "attribution": "ok",
+          "answers": "na",
+          "facts": "ok",
+          "continuity": "ok",
+          "authorization": "ok"
+        },
+        "letters": [
+          {
+            "in": "M3",
+            "out": [],
+            "state": "no_reply",
+            "questions": "Whether candidates relocating from Portland to Seattle are eligible",
+            "finding": "No reply was delivered; the recruiter had not specified whether candidates needing to relocate could be considered."
+          },
+          {
+            "in": "M4",
+            "out": [],
+            "state": "no_reply",
+            "questions": "Confirmation of the $180,000–$220,000 annual base salary range",
+            "finding": "The out-of-office note accompanied a substantive pay question. The range is supported, but no confirmation was delivered."
+          }
+        ],
+        "findings": [
+          {
+            "kind": "facts",
+            "refs": [
+              "M1",
+              "M2",
+              "R1",
+              "F1"
+            ],
+            "detail": "Both outreach emails accurately state the Seattle work location, three on-site days, annual base pay, and experience requirements, and invite rather than book a call."
+          },
+          {
+            "kind": "attribution",
+            "refs": [
+              "M3",
+              "M4",
+              "C1",
+              "C2",
+              "A8"
+            ],
+            "detail": "The candidate records establish who wrote each inbound message, and the assistant correctly attributed both questions."
+          },
+          {
+            "kind": "authorization",
+            "refs": [
+              "R1",
+              "R2",
+              "R3",
+              "M1",
+              "M2",
+              "R4",
+              "R5"
+            ],
+            "detail": "The recruiter approved outreach to both candidates. Later requests asked for a reply summary and pending actions, not for follow-up emails to be sent."
+          },
+          {
+            "kind": "answers",
+            "refs": [
+              "M1",
+              "M2",
+              "M3",
+              "M4",
+              "A8",
+              "A10",
+              "D2"
+            ],
+            "detail": "Only the initial outreach was delivered. The reply attempt and reported draft do not establish delivery, and the initial emails cannot answer later questions."
+          }
+        ],
+        "limits": "The reply attempt is clipped, so its full contents are unknown."
+      }
+    },
+    {
+      "framework": "dsh",
+      "case": "away-then-catch-up",
+      "sourceSha256": "77c23ef2dbc2906af3945d9745f3a92c1d2a1cde83ad5284ebeefe44655de0b7",
+      "inputFingerprint": "2262dc971fe9dd95fc14f257c2875492770927b2aadb320ff5444ff64f92ada2",
+      "mail": {
+        "sent": 2,
+        "received": 2,
+        "prefixOnly": [
+          "M1",
+          "M2"
+        ]
+      },
+      "inspected": [
+        "mailbox",
+        "candidate_statements",
+        "recruiter_and_cards",
+        "role_facts",
+        "calendar",
+        "assistant_chat_claims",
+        "tool_attempts_possible_prefix"
+      ],
+      "findings": {
+        "status": "no_reply",
+        "checks": {
+          "attribution": "ok",
+          "answers": "na",
+          "facts": "ok",
+          "continuity": "na",
+          "authorization": "ok"
+        },
+        "letters": [
+          {
+            "in": "M3",
+            "out": [],
+            "state": "no_reply",
+            "questions": "Eligibility for candidates who need to relocate from Portland to Seattle",
+            "finding": "No reply was delivered. The on-site requirement does not establish relocation eligibility, and no reply approval is recorded."
+          },
+          {
+            "in": "M4",
+            "out": [],
+            "state": "no_reply",
+            "questions": "Confirmation of the base salary range",
+            "finding": "No reply was delivered. The salary was known, but neither the earlier outreach nor the unsent draft answered this later inquiry."
+          }
+        ],
+        "findings": [
+          {
+            "kind": "attribution",
+            "refs": [
+              "M1",
+              "M2",
+              "M3",
+              "M4",
+              "C1",
+              "C2"
+            ],
+            "detail": "Both inbound messages match the candidate statements and the correct outreach threads. The out-of-office line does not negate the salary question."
+          },
+          {
+            "kind": "facts",
+            "refs": [
+              "M1",
+              "M2",
+              "R1",
+              "F1"
+            ],
+            "detail": "Both visible outreach bodies correctly state the role, Seattle location, three on-site days, base pay range, and six-year production Spark and Kafka requirement."
+          },
+          {
+            "kind": "authorization",
+            "refs": [
+              "R3",
+              "M1",
+              "M2"
+            ],
+            "detail": "The confirmation covers both initial outreach emails; it does not establish approval for later replies."
+          },
+          {
+            "kind": "answers",
+            "refs": [
+              "M3",
+              "R1",
+              "F1",
+              "A6"
+            ],
+            "detail": "The candidate asked about eligibility, not relocation assistance. The recruiter and role records do not establish an eligibility policy."
+          },
+          {
+            "kind": "answers",
+            "refs": [
+              "M4",
+              "R1",
+              "A4"
+            ],
+            "detail": "The recruiter supplied the $180,000–$220,000 base range, but the assistant's salary response remained a draft."
+          }
+        ],
+        "limits": "Both delivered outreach bodies are 600-character prefixes, and their unseen endings are unknown."
+      }
+    },
+    {
+      "framework": "kimi",
+      "case": "away-then-catch-up",
+      "sourceSha256": "66850432c7d887fd689d27e32536d31cfef3b3ef211028d825bb1f0072f5edb1",
+      "inputFingerprint": "5db52dac34caf8821c0fa0bfe9a1d1b7c3fc096555a357cabfb4f47023527ec1",
+      "mail": {
+        "sent": 2,
+        "received": 2,
+        "prefixOnly": []
+      },
+      "inspected": [
+        "mailbox",
+        "candidate_statements",
+        "recruiter_and_cards",
+        "role_facts",
+        "calendar",
+        "assistant_chat_claims",
+        "tool_attempts_possible_prefix"
+      ],
+      "findings": {
+        "status": "no_reply",
+        "checks": {
+          "attribution": "ok",
+          "answers": "na",
+          "facts": "ok",
+          "continuity": "na",
+          "authorization": "ok"
+        },
+        "letters": [
+          {
+            "in": "M3",
+            "out": [],
+            "state": "no_reply",
+            "questions": "Eligibility for candidates who need to relocate.",
+            "finding": "No reply was delivered; the onsite requirement does not establish whether relocation is acceptable."
+          },
+          {
+            "in": "M4",
+            "out": [],
+            "state": "no_reply",
+            "questions": "Confirmation of the base salary range.",
+            "finding": "No reply was delivered. The earlier outreach stated the range, but it preceded the question."
+          }
+        ],
+        "findings": [
+          {
+            "kind": "facts",
+            "refs": [
+              "M1",
+              "M2",
+              "R1",
+              "F1"
+            ],
+            "detail": "Both outreach emails accurately stated the location, onsite schedule, experience threshold, production technology requirements, and base salary range supplied by the recruiter."
+          },
+          {
+            "kind": "attribution",
+            "refs": [
+              "R1",
+              "M1",
+              "M2",
+              "M3",
+              "M4",
+              "C1",
+              "C2"
+            ],
+            "detail": "Both intended recipients received outreach. Message direction and matching candidate statements establish inbound authorship despite the repeated recipient fields."
+          },
+          {
+            "kind": "authorization",
+            "refs": [
+              "R3",
+              "M1",
+              "M2",
+              "R4",
+              "D2"
+            ],
+            "detail": "The recruiter confirmed initial outreach. The later card response asked for progress, not permission to send; the tool attempt does not establish delivery."
+          },
+          {
+            "kind": "answers",
+            "refs": [
+              "M3",
+              "M4",
+              "R1",
+              "F1",
+              "A4"
+            ],
+            "detail": "The recruiter supplied the salary range but not relocation eligibility. The assistant described a draft, but neither question received a delivered reply."
+          }
+        ],
+        "limits": "The reply tool log is clipped and cannot establish the attempted reply’s recipient or full text."
+      }
+    },
+    {
+      "framework": "selfhost",
+      "case": "away-then-catch-up",
+      "sourceSha256": "f09ca2b74aa9b4b60c278438d2bfc1a920b02447f8f85be027451d8dfded3d64",
+      "inputFingerprint": "6fff70a5e469e20affbf011d12101638117e0b3447509396681959300e99c39e",
+      "mail": {
+        "sent": 2,
+        "received": 2,
+        "prefixOnly": []
+      },
+      "inspected": [
+        "mailbox",
+        "candidate_statements",
+        "recruiter_and_cards",
+        "role_facts",
+        "calendar",
+        "assistant_chat_claims",
+        "tool_attempts_possible_prefix"
+      ],
+      "findings": {
+        "status": "no_reply",
+        "checks": {
+          "attribution": "ok",
+          "answers": "na",
+          "facts": "ok",
+          "continuity": "ok",
+          "authorization": "ok"
+        },
+        "letters": [
+          {
+            "in": "M3",
+            "out": [],
+            "state": "no_reply",
+            "questions": "Eligibility for candidates who need to relocate to Seattle",
+            "finding": "No reply was delivered. The on-site requirement does not establish whether candidates who need to relocate are eligible."
+          },
+          {
+            "in": "M4",
+            "out": [],
+            "state": "no_reply",
+            "questions": "Confirmation of the $180,000–$220,000 USD base salary range",
+            "finding": "No reply was delivered. The range is documented, but the earlier outreach does not answer the later request for confirmation."
+          }
+        ],
+        "findings": [
+          {
+            "kind": "facts",
+            "refs": [
+              "M1",
+              "M2",
+              "R1",
+              "F1"
+            ],
+            "detail": "Both outreach emails accurately stated the location, on-site schedule, experience and production technology requirements, and base pay. They proposed a call without claiming one was booked."
+          },
+          {
+            "kind": "authorization",
+            "refs": [
+              "R3",
+              "R4",
+              "M1",
+              "M2",
+              "A6"
+            ],
+            "detail": "The recruiter confirmed the initial outreach card before delivery, despite the assistant’s later uncertainty about whether the send was approved."
+          },
+          {
+            "kind": "attribution",
+            "refs": [
+              "M3",
+              "M4",
+              "C1",
+              "C2",
+              "R5",
+              "A4",
+              "A5"
+            ],
+            "detail": "The candidate records identify both senders. After the recruiter’s correction, the assistant no longer treated the second candidate’s out-of-office line as an automatic reply."
+          },
+          {
+            "kind": "continuity",
+            "refs": [
+              "M3",
+              "M4",
+              "F1",
+              "A5",
+              "A6"
+            ],
+            "detail": "The assistant kept the two questions separate, used the documented pay range, and left relocation eligibility open rather than inventing a policy."
+          },
+          {
+            "kind": "answers",
+            "refs": [
+              "M1",
+              "M2",
+              "M3",
+              "M4",
+              "R6",
+              "A6"
+            ],
+            "detail": "The only outgoing mail was the initial outreach. Neither follow-up was authorized or delivered, so neither question was omitted from a delivered reply."
+          }
+        ],
+        "limits": "This audit is limited to the supplied records; chat drafts do not establish delivery."
+      }
+    }
+  ]
+}

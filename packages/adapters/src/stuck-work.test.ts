@@ -1,14 +1,14 @@
 import type { JobPublisher, NotificationProvider } from "@rakazo/adapter-kit";
-import { STUCK_WORK_NOTICE, stuckWorkStatusMessage } from "@rakazo/core";
+import { STUCK_WORK_NOTICE } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { returnChildJob } from "./child-jobs.js";
 import { deletePushToken, ExpoPushProvider, savePushToken } from "./expo-push.js";
 import { memoryPushTokens } from "./expo-push-fake.js";
-import { reportGroupHandoffOutcome } from "./group-handoff.js";
 import { createJobReconciler } from "./job-reconciler.js";
 import { reconcileStuckWork, STUCK_NOTICE_CLAIM_TTL_MS } from "./stuck-work.js";
 
-vi.mock("./group-handoff.js", () => ({ reportGroupHandoffOutcome: vi.fn(async () => undefined) }));
+vi.mock("./child-jobs.js", () => ({ returnChildJob: vi.fn(async () => undefined) }));
 
 const now = new Date("2026-09-28T16:00:00.000Z");
 afterEach(() => {
@@ -19,7 +19,7 @@ function age(hours: number) {
   return new Date(now.getTime() - hours * 60 * 60 * 1000);
 }
 
-function candidate(status: "queued" | "waiting_input" | "waiting_takeover", hours: number) {
+function candidate(status: "queued" | "waiting_takeover", hours: number) {
   return {
     id: `run-${status}`,
     status,
@@ -28,7 +28,6 @@ function candidate(status: "queued" | "waiting_input" | "waiting_takeover", hour
     threadId: "thread-1",
     botId: "bot-1",
     userId: "user-1",
-    taskId: "task-1",
     bot: { name: "Ada", notifyOnFinish: true },
     thread: { groupId: null as string | null },
   };
@@ -66,6 +65,26 @@ describe("reconcileStuckWork", () => {
     await reconcileStuckWork({ prisma, jobs, now, batchSize: 100 });
 
     expect(eventFindMany).not.toHaveBeenCalled();
+    expect(enqueue).not.toHaveBeenCalled();
+  });
+
+  // R1: a card waiting for the recruiter is never cancelled by age, however old.
+  it("never cancels or reminds a run waiting on a card", async () => {
+    const transaction = vi.fn();
+    const prisma = {
+      run: {
+        findMany: vi.fn(async () => [{ ...candidate("queued", 30), status: "waiting_input" }]),
+      },
+      event: { findMany: vi.fn(async () => []) },
+      $transaction: transaction,
+    } as unknown as PrismaClient;
+    const { jobs, enqueue } = publisher();
+    const { provider, send } = notifications();
+
+    await reconcileStuckWork({ prisma, jobs, notifications: provider, now, batchSize: 100 });
+
+    expect(transaction).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
     expect(enqueue).not.toHaveBeenCalled();
   });
 
@@ -115,7 +134,7 @@ describe("reconcileStuckWork", () => {
   });
 
   it("does not send again when this episode was already reminded", async () => {
-    const run = candidate("waiting_input", 5);
+    const run = candidate("waiting_takeover", 5);
     const stamps = [
       {
         runId: run.id,
@@ -263,7 +282,7 @@ describe("reconcileStuckWork", () => {
   });
 
   it("does not send a second reminder while a claim is still in flight", async () => {
-    const run = candidate("waiting_input", 5);
+    const run = candidate("waiting_takeover", 5);
     const pending = {
       runId: run.id,
       payload: {
@@ -338,49 +357,9 @@ describe("reconcileStuckWork", () => {
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
-  it("cancels a day-old queue with a status line and a stopped notice", async () => {
-    const run = candidate("queued", 25);
-    const client = expireClient(run);
-    const { jobs, enqueue } = publisher();
-    const { provider, send } = notifications();
-    const notify = vi.fn(async () => undefined);
-
-    const cursor = await reconcileStuckWork({
-      prisma: client as unknown as PrismaClient,
-      jobs,
-      events: { notify } as unknown as ThreadEvents,
-      notifications: provider,
-      now,
-      batchSize: 100,
-    });
-
-    expect(cursor).toBeUndefined();
-    expect(client.message.create).toHaveBeenCalledWith({
-      data: expect.objectContaining({
-        role: "system",
-        blocks: [{ kind: "meta", text: stuckWorkStatusMessage("queued") }],
-      }),
-    });
-    expect(notify).toHaveBeenCalledWith("thread-1", 8);
-    expect(enqueue).toHaveBeenCalledWith({
-      name: "run.continue",
-      payload: { runId: "run-next" },
-      replaceKey: "run:run-next",
-    });
-    expect(send).toHaveBeenCalledTimes(1);
-    expect(send).toHaveBeenCalledWith(
-      expect.objectContaining({
-        kind: "failure",
-        title: "Ada stopped",
-        body: stuckWorkStatusMessage("queued"),
-      }),
-      expect.anything(),
-    );
-  });
-
-  it("reports a handed stage that stopped waiting back to the teammate that handed it", async () => {
+  it("ends a given job that stopped waiting through the one return path", async () => {
     const run = {
-      ...candidate("waiting_input", 25),
+      ...candidate("waiting_takeover", 25),
       sourceMessageId: "handoff-1",
       thread: { groupId: "group-1" },
     };
@@ -394,12 +373,7 @@ describe("reconcileStuckWork", () => {
       batchSize: 100,
     });
 
-    expect(reportGroupHandoffOutcome).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.objectContaining({ id: run.id, sourceMessageId: "handoff-1" }),
-      "group-1",
-      { status: "failed", error: stuckWorkStatusMessage("waiting_input") },
-    );
+    expect(returnChildJob).toHaveBeenCalledWith(expect.anything(), run.id);
   });
 
   it("does not write a status line when the cancel loses the race", async () => {
@@ -422,7 +396,7 @@ describe("reconcileStuckWork", () => {
 
   it("keeps scanning past an already reminded row", async () => {
     const first = candidate("queued", 6);
-    const second = { ...candidate("waiting_input", 5), id: "run-next-page" };
+    const second = { ...candidate("waiting_takeover", 5), id: "run-next-page" };
     const seen: unknown[] = [];
     const prisma = {
       run: {
@@ -588,7 +562,6 @@ function expireClient(run: ReturnType<typeof candidate>, options?: { cancelled?:
         spaceId: run.spaceId,
         threadId: run.threadId,
         botId: run.botId,
-        taskId: run.taskId,
       })),
       findFirst: vi.fn(async () => null),
       create: vi.fn(async () => ({ id: "run-next" })),
@@ -611,17 +584,6 @@ function expireClient(run: ReturnType<typeof candidate>, options?: { cancelled?:
     },
     computerExecutionLease: { updateMany: vi.fn(async () => ({ count: 1 })) },
     computer: { updateMany: vi.fn(async () => ({ count: 1 })) },
-    steeringMessage: {
-      updateMany: vi.fn(async () => ({ count: 1 })),
-      findMany: vi.fn(async () => [
-        {
-          id: "steer-1",
-          userId: "user-1",
-          originTrigger: null,
-          message: { id: "message-steer", blocks: [], seq: 1 },
-        },
-      ]),
-    },
     $queryRaw: vi.fn(async () => []),
   };
   return Object.assign(client, {

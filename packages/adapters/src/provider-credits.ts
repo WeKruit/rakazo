@@ -19,7 +19,7 @@ export function connectorOf(toolName: string): string | null {
 
 /** Model-facing: what to tell the recruiter and where to go instead. */
 export const OUT_OF_CREDITS_NOTE =
-  "This service is still out of credits after waiting several minutes for a top-up, so every further call fails until the account is topped up. Its empty result is not \"nobody found\".";
+  'This service is still out of credits after waiting several minutes for a top-up, so every further call fails until the account is topped up. Its empty result is not "nobody found".';
 
 /** Per run: services that ran out of credits, so later calls return at once instead of failing again. */
 export function createCreditGuard() {
@@ -35,6 +35,8 @@ export function createCreditGuard() {
     /** The note for a failed call that ran out of credits, once per service; else undefined. */
     failed(toolName: string, errorText: string): string | undefined {
       const service = connectorOf(toolName);
+      // Paid search has a durable, request-specific refusal and still permits collecting prior runs.
+      if (errorText.includes("People search creation refused (HTTP 402)")) return undefined;
       if (!service || exhausted.has(service) || !isOutOfCredits(errorText)) return undefined;
       exhausted.add(service);
       return OUT_OF_CREDITS_NOTE;

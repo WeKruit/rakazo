@@ -305,6 +305,49 @@ describe("listSpaceArtifacts", () => {
   });
 });
 
+it("opens the original file copied into a role and refuses a different group's unshared file", async () => {
+  const bytes = Buffer.from("original");
+  const row = {
+    ...listRow("original", "original"),
+    groupId: "kruit",
+    storageKey: "stored",
+    size: bytes.length,
+  };
+  const message = vi
+    .fn()
+    .mockResolvedValueOnce({ id: "copied-request" })
+    .mockResolvedValueOnce(null);
+  const get = vi.fn(async () => bytes);
+  const deps = {
+    prisma: {
+      artifact: { findFirst: async () => row },
+      message: { findFirst: message },
+      $queryRaw: async () => [],
+    },
+    artifacts: { get },
+  } as unknown as Parameters<typeof getSpaceArtifact>[0];
+  const input = { groupId: "role", contextBotId: "main", artifactId: row.id };
+  expect((await getSpaceArtifact(deps, actor, input)).contentBase64).toBe(bytes.toString("base64"));
+  expect(message).toHaveBeenCalledWith(
+    expect.objectContaining({
+      where: expect.objectContaining({
+        role: "user",
+        botId: null,
+        thread: expect.objectContaining({
+          groupId: "role",
+          userId: actor.userId,
+          spaceId: actor.spaceId,
+        }),
+        OR: expect.arrayContaining([
+          { blocks: { array_contains: [{ kind: "file", artifactId: row.id }] } },
+        ]),
+      }),
+    }),
+  );
+  await expect(getSpaceArtifact(deps, actor, { ...input, groupId: "unrelated" })).rejects.toThrow();
+  expect(get).toHaveBeenCalledTimes(1);
+});
+
 describe("internal recruiting context presentation", () => {
   function fixture(
     internal = true,
@@ -432,14 +475,9 @@ describe("internal recruiting context presentation", () => {
     queryRaw.mockClear();
     await listSpaceArtifacts(deps, actor, { includeDiagnostics: true });
     const sql = queryRaw.mock.calls[0]![0] as { strings: string[] };
-    expect(scopedClause(sql)).toContain("recruiting.context.adopted");
-    expect(scopedClause(sql)).toContain('"contextArtifactId"');
     expect(scopedClause(sql)).toContain("recruiting.material.read");
     expect(scopedClause(sql)).toContain("recruiting.candidates.saved");
     expect(scopedClause(sql)).toContain("recruiting.read");
-    expect(scopedClause(sql)).toContain('"requestArtifactId"');
-    expect(scopedClause(sql)).toContain('"receiptArtifactId"');
-    expect(scopedClause(sql)).toContain('"outputArtifacts"');
     expect(scopedClause(sql)).toContain('"recruiting_candidate_pages"');
     expect(scopedClause(sql)).not.toContain("clientNonce");
     expect(scopedClause(sql)).not.toContain("mimeType");
@@ -473,13 +511,13 @@ describe("internal recruiting context presentation", () => {
     queryRaw.mockClear();
     await listOwnedArtifacts(deps, actor, { botId: "bot-1", includeDiagnostics: true });
     const query = queryRaw.mock.calls[0]![0] as { strings: string[]; values: unknown[] };
-    expect(statement(query)).toContain("recruiting.context.adopted");
+    expect(statement(query)).toContain("recruiting.material.read");
     expect(statement(query)).toContain(
       'internal."rootArtifactId" = COALESCE(a."rootArtifactId", a.id)',
     );
     expect(statement(query)).toContain('event."runId" = internal."runId"');
     expect(statement(query)).toContain(
-      "event.payload->'contextArtifact'->>'sha256' = internal.hash",
+      "event.payload->'outputArtifact'->>'sha256' = internal.hash",
     );
     expect(query.values).toEqual(["bot-1", actor.spaceId, actor.userId]);
     queryRaw.mockClear();
@@ -491,7 +529,7 @@ describe("internal recruiting context presentation", () => {
         includeDiagnostics: true,
       },
     );
-    expect(statement(queryRaw.mock.calls[0]![0])).not.toContain("recruiting.context.adopted");
+    expect(statement(queryRaw.mock.calls[0]![0])).not.toContain("recruiting.material.read");
   });
 });
 
@@ -515,8 +553,13 @@ describe("deleteArtifactFamily", () => {
       },
       $queryRaw: vi.fn(async () => []),
       $transaction: vi.fn(async (run: (tx: unknown) => Promise<void>) => {
-        await run({
-          $queryRaw: vi.fn(async () => [{ id: "root" }]),
+        return run({
+          $queryRaw: vi.fn(async (sql: { values: unknown[] }) =>
+            listings
+              .flat()
+              .filter((row) => row.id === sql.values[0])
+              .slice(0, 1),
+          ),
           artifact: {
             findFirst: vi.fn(async () => {
               rootChecks += 1;

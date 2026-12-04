@@ -6,7 +6,7 @@ export function aiDataSharingPlaceholder(status: AiConsentStatus | null, loadFai
 }
 
 export function groupAiRecipients(recipients: AiRecipient[]) {
-  return (["model", "voice", "memory"] as const)
+  return (["model", "voice"] as const)
     .map((use) => ({ use, recipients: recipients.filter((recipient) => recipient.use === use) }))
     .filter((group) => group.recipients.length > 0);
 }

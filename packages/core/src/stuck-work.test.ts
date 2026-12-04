@@ -5,7 +5,6 @@ import {
   STUCK_WORK_EXPIRE_AFTER_MS,
   STUCK_WORK_NOTIFY_AFTER_MS,
   stuckWorkAction,
-  stuckWorkExpiresAt,
   stuckWorkReminder,
   stuckWorkStatusMessage,
   stuckWorkStatusMessages,
@@ -13,12 +12,12 @@ import {
 } from "./stuck-work.js";
 
 describe("stuck work age", () => {
-  it("derives card deadlines from the waiting episode, never the message or run start", () => {
-    expect(stuckWorkExpiresAt("waiting_input", "2026-10-30T12:00:00.000Z")).toBe(
-      "2026-10-31T12:00:00.000Z",
-    );
-    expect(stuckWorkExpiresAt("running", "2026-10-30T12:00:00.000Z")).toBeNull();
-    expect(stuckWorkExpiresAt("waiting_input", "invalid")).toBeNull();
+  // R1: a card waiting for the recruiter is not stuck work, so it never expires here; queued
+  // runs and screen takeovers keep their deadlock timeout.
+  it("never expires or flags a card waiting for the recruiter", () => {
+    expect(isStuckWorkStatus("waiting_input")).toBe(false);
+    expect(isAgedStuckWork("waiting_input", new Date(0))).toBe(false);
+    expect(isAgedStuckWork("waiting_takeover", new Date(0))).toBe(true);
   });
   it("keeps the reminder well before the cancellation", () => {
     expect(STUCK_WORK_EXPIRE_AFTER_MS).toBeGreaterThan(STUCK_WORK_NOTIFY_AFTER_MS);
@@ -52,10 +51,10 @@ describe("stuck work age", () => {
     const messages = STUCK_WORK_STATUSES_FOR_TEST();
     expect(new Set(messages).size).toBe(messages.length);
     expect(stuckWorkStatusMessage("waiting_takeover")).toMatch(/screen/);
-    expect(stuckWorkStoppedNotification("waiting_input", "  ")).toEqual({
+    expect(stuckWorkStoppedNotification("waiting_takeover", "  ")).toEqual({
       kind: "failure",
       title: "Bot stopped",
-      body: stuckWorkStatusMessage("waiting_input"),
+      body: stuckWorkStatusMessage("waiting_takeover"),
     });
     expect(stuckWorkReminder("waiting_takeover", "Ada")).toMatchObject({
       kind: "takeover",
@@ -66,7 +65,6 @@ describe("stuck work age", () => {
 
   it("tells the person how to resume every expired scope", () => {
     expect(stuckWorkStatusMessage("queued")).toMatch(/try again/i);
-    expect(stuckWorkStatusMessage("waiting_input")).toMatch(/reply.*continue/i);
     expect(stuckWorkStatusMessage("waiting_takeover")).toMatch(/open.*screen.*try again/i);
   });
 });

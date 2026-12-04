@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 ALTER TABLE "deployment_settings"
   ADD COLUMN "usageCreditsPerUsd" DOUBLE PRECISION NOT NULL DEFAULT 100,
   ADD COLUMN "usageGrossMargin" DOUBLE PRECISION NOT NULL DEFAULT 0.5,

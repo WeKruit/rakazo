@@ -18,12 +18,7 @@ import { ErrorBoundary } from "./components/ErrorBoundary";
 import { SubscriptionGate } from "./components/SubscriptionGate";
 import { authClient } from "./lib/auth";
 import { fetchAuthCapabilities } from "./lib/auth-capabilities";
-import {
-  getTicketBoardEnabled,
-  invalidateInitialBootstrap,
-  retainInitialBootstrapForIdentity,
-  subscribeTicketBoardEnabled,
-} from "./lib/bootstrap";
+import { invalidateInitialBootstrap, retainInitialBootstrapForIdentity } from "./lib/bootstrap";
 import { discardCall } from "./lib/call-session";
 import { withFeatureMessages } from "./lib/i18n";
 import { markAfterPaint, markOnce } from "./lib/performance";
@@ -99,11 +94,6 @@ const McpOAuthCallbackPage = lazy(() =>
     default: module.McpOAuthCallbackPage,
   })),
 );
-const BoardPage = lazy(() =>
-  withFeatureMessages(() => import("./pages/Board")).then((module) => ({
-    default: module.BoardPage,
-  })),
-);
 
 function SsoCallbackPage() {
   useEffect(() => {
@@ -146,11 +136,6 @@ function SessionApp() {
   const [searchParams] = useSearchParams();
   const signInDestination =
     searchParams.get("next") === "/integrations/setup" ? "/integrations/setup" : "/app";
-  const ticketBoardEnabled = useSyncExternalStore(
-    subscribeTicketBoardEnabled,
-    getTicketBoardEnabled,
-    () => false,
-  );
   const session = authClient.useSession();
   const spaceId = useSyncExternalStore(subscribeSpaceSelection, selectedSpaceId, () => null);
   const userId = session.data?.user.id ?? null;
@@ -255,7 +240,6 @@ function SessionApp() {
             <Route path="/app/g/:groupId" element={<ShellPage />} />
             <Route path="/app/artifacts" element={<ArtifactsPage />} />
             <Route path="/app/artifacts/:artifactId" element={<ArtifactsPage />} />
-            {ticketBoardEnabled ? <Route path="/app/board" element={<BoardPage />} /> : null}
             <Route path="/app/:botId" element={<ShellPage />} />
           </Route>
         </Routes>

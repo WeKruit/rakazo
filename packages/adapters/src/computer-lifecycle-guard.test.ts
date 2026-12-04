@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { runToolChecks } from "./agent-session/tool-checks.js";
 import {
   desktopProtectionGuardMessage,
   isProtectedComputerLifecycleCommand,
@@ -45,5 +46,24 @@ describe("computer lifecycle command guard", () => {
     expect(desktopProtectionGuardMessage("protected command pkill")).toContain(
       "protected command pkill",
     );
+  });
+});
+
+describe("protected command as a tool check", () => {
+  const call = (graphical: boolean) =>
+    runToolChecks({
+      prisma: {} as never,
+      spaceId: "w1",
+      userId: "u1",
+      threadId: "t1",
+      runId: "r1",
+      toolName: "shell",
+      args: { command: "pkill chromium" },
+      graphical,
+    });
+
+  it("refuses it before the shell runs, on a graphical computer only", async () => {
+    await expect(call(true)).resolves.toContain("This command was not run");
+    await expect(call(false)).resolves.toBeUndefined();
   });
 });

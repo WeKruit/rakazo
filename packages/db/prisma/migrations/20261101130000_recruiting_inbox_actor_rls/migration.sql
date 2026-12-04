@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 -- Existing protected installations receive the same policies as the explicit rollout.
 -- Installations without actor RLS stay opt-in through prisma/rls/first-batch.sql.
 DO $rls$

@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 CREATE TABLE "scratchpad_items" (
   "id" TEXT NOT NULL,
   "workspaceId" TEXT NOT NULL,

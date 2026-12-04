@@ -5,7 +5,7 @@ import type {
   ConnectorProvider,
   WebFetchResult,
 } from "@rakazo/adapter-kit";
-import type { Actor } from "@rakazo/contracts";
+import type { Actor, RecruitingCandidate } from "@rakazo/contracts";
 import {
   RecruitingCandidatesToolInputSchema,
   RecruitingMaterialReadPayloadSchema,
@@ -16,9 +16,9 @@ import {
   getRecruitingWorkspaceRoleId,
   IsolationError,
   listRecruitingCandidateSources,
-  listRecruitingCandidates,
-  listRecruitingContacts,
+  projectRecruitingInboxMessages,
   readRecruiterSeen,
+  readRecruitingGmailSends,
   readRecruitingActivity,
   readRecruitingCalibrationRound,
   readRecruitingResultsMarks,
@@ -26,12 +26,18 @@ import {
   scoped,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
-import { readRecruitingAccountView } from "./recruiting-account.js";
-import { linkedinPersonKey } from "./recruiting-profiles.js";
+import { readRecruitingCandidateSubset } from "./recruiting-candidate-subset.js";
+import { readCandidateMailMaterials } from "./candidate-mail-materials.js";
+import { matchingCandidateMailRoles } from "./candidate-mail-role-matches.js";
+import { gmailRepliesSince, mailHeaderAddress } from "./recruiting-checkin-mail.js";
+import { roleCandidateMailHistory } from "./candidate-mail-arrival.js";
+import { readCandidateRecords } from "./candidate-record.js";
+import { listRecruitingAccountContacts, readRecruitingAccountView } from "./recruiting-account.js";
+import { getRecruitingCorrespondence } from "./recruiting-reads.js";
+import { readRoleReport } from "@rakazo/db";
+import { readRecruitingCandidatePage } from "./recruiting-candidate-page.js";
 import {
-  bestLookedUpEmail,
   createRecruitingCandidateReportReader,
-  lookedUpContacts,
 } from "./recruiting-research.js";
 import {
   feedbackBeforeRound,
@@ -54,11 +60,14 @@ type RecruitingRunContext = { actor: Actor; runId: string; threadId: string; bot
  * after saying nothing was new since yesterday.
  */
 const ROLE_STATUS_NOTE =
-  "status.savedPeople counts everyone saved in the role's Results, checked or not (a list read of that role gives counted, the people rounds have shown the recruiter without those they turned down, and fitNotShownYet); status.shortlisted counts only the shortlist page's people, so name which one you give. status.lastActivityAt is the last message in the role's chat (a check or a question counts), not a new person, send or reply: for what is new since a time, read operation activity.";
+  "status.savedPeople is the role's Results total, including deduplicated search, recruiting email and CRM contacts. A null total means Results could not establish the complete count. status.grades counts only people with an original Exa discovery grade. status.progress gives the current search request's verified count, target and remaining count. status.shortlisted counts only the shortlist page's people, so name which one you give. status.lastActivityAt is the last message in the role's chat (a check or a question counts), not a new person, send or reply: for what is new since a time, read operation activity.";
 
-/** Role sequences are all this read covers; a one-off email's reply lives only in the mailbox. */
+/**
+ * Role sequences are all this read covers; a reply to an older one-off email (sent before every
+ * email belonged to a role) lives only in the mailbox.
+ */
 export const ONE_OFF_REPLIES_NOTE =
-  "Covers replies to role email sequences only. For a reply to an email sent outside a role (a one-off email), read the mailbox with search_contact_emails on that person's address before saying there is no reply.";
+  "Role sequence and stored correspondence records do not establish the absence of a reply. Check the mailbox that sent the message: Gmail search_threads for a Gmail exchange or search_contact_emails for the outreach mailbox.";
 
 /**
  * An account with no open role: the roles it closed, so an empty list is known to be the whole
@@ -192,6 +201,29 @@ function fitAccountPage(result: { items: { roleId: string }[]; nextCursor: strin
   result.nextCursor = result.items.at(-1)!.roleId;
 }
 
+/** Use the role profile's original mail and verified CRM identity for one selected person. */
+async function readRoleProfileResume(
+  prisma: PrismaClient,
+  actor: Actor,
+  roleId: string,
+  person: Pick<RecruitingCandidate, "candidateKey" | "crmCandidateIds">,
+) {
+  const candidateKeys = person.candidateKey.startsWith("crm-contact:") ? [] : [`sourced:${person.candidateKey}`];
+  if (person.crmCandidateIds?.length === 1) candidateKeys.push(`crm:${person.crmCandidateIds[0]}`);
+  const materials = await readCandidateMailMaterials(prisma, actor, { roleId, candidateKeys });
+  const current = materials.items.find((item) => item.currentResume);
+  return {
+    materialsStatus: materials.status,
+    currentResume: current ? {
+      sourceId: current.sourceId,
+      providerMessageId: current.providerMessageId,
+      materialReceiptId: current.materialReceiptId,
+      // list_materials returns the full original when a résumé fills the body of an email.
+      source: current.source.kind === "text" ? { kind: "text" } : current.source,
+    } : null,
+  };
+}
+
 export async function executeRecruitingCandidatesTool(
   deps: {
     prisma: PrismaClient;
@@ -199,6 +231,7 @@ export async function executeRecruitingCandidatesTool(
     connector?: Pick<ConnectorProvider, "execute">;
     /** Web app origin, for the link to the role's Results. */
     webOrigin?: string;
+    recheck?: (candidateKeys: string[], evidence?: string) => Promise<unknown>;
   },
   trusted: RecruitingRunContext,
   untrusted: unknown,
@@ -235,6 +268,118 @@ export async function executeRecruitingCandidatesTool(
         select: { id: true, title: true },
       }),
     });
+    if (input.operation === "latest_report") {
+      const selected = roleId ?? input.roleId;
+      if (!selected) return noCurrentRole();
+      const original = await readRoleReport(deps.prisma, trusted.actor, selected);
+      succeeded = true;
+      return { operation: "latest_report" as const, original };
+    }
+    if (input.operation === "mail_history") {
+      if (!roleId)
+        throw new IsolationError(
+          "Read candidate correspondence in the selected role's conversation",
+        );
+      let gmailMailbox:
+        | { status: "checked_threads"; threads: number; checkedAt: string }
+        | { status: "no_recorded_thread" | "read_incomplete" }
+        | undefined;
+      let outreachMailbox:
+        | Pick<
+            Awaited<ReturnType<typeof getRecruitingCorrespondence>>,
+            "checkedAt" | "status" | "partial"
+          >
+        | undefined;
+      if (!input.cursor && deps.connector) {
+        const target = { kind: "bot" as const, botId: trusted.botId, threadId: trusted.threadId };
+        const reauthorize = async () => {
+          await requireRecruitingRun(deps.prisma, trusted, context);
+          return target;
+        };
+        const conversation = { ...trusted.actor, id: trusted.threadId };
+        const sends = await readRecruitingGmailSends(deps.prisma, new Date(0), {
+          conversation, recipient: input.email,
+        });
+        if (sends.length) {
+          try {
+            const source = await gmailRepliesSince(
+              { prisma: deps.prisma, connector: deps.connector }, conversation, [trusted.botId],
+              sends, context, new Date(0).toISOString(), new Set(),
+            );
+            let complete = source.complete;
+            const owned = [];
+            for (const row of source.rows) {
+              if (row.direction === "sent") continue; // Already persisted as the verified send anchor.
+              if (mailHeaderAddress(row.sender) !== input.email.toLowerCase() || row.snippet) continue;
+              const matches = await matchingCandidateMailRoles(deps.prisma, trusted.actor, row);
+              if (matches.length === 1 && matches[0]?.id === roleId) owned.push(row);
+              else if (matches.some((match) => match.id === roleId)) complete = false;
+            }
+            await reauthorize();
+            const now = new Date();
+            for (let i = 0; i < owned.length; i += 200)
+              await projectRecruitingInboxMessages(deps.prisma, trusted.actor, {
+                roleId, emails: owned.slice(i, i + 200), observedAt: now,
+              });
+            gmailMailbox = complete
+              ? {
+                  status: "checked_threads",
+                  threads: new Set(sends.map((s) => JSON.stringify([s.serverId, s.threadId]))).size,
+                  checkedAt: now.toISOString(),
+                }
+              : { status: "read_incomplete" };
+          } catch (error) {
+            context.signal.throwIfAborted();
+            if (error instanceof IsolationError) throw error;
+            gmailMailbox = { status: "read_incomplete" };
+          }
+        } else gmailMailbox = { status: "no_recorded_thread" };
+        const fresh = await getRecruitingCorrespondence(
+          deps.prisma,
+          trusted.actor,
+          target,
+          "inbox",
+          undefined,
+          undefined,
+          { contactEmail: input.email },
+          {
+            connectors: deps.connector,
+            artifacts: deps.artifacts,
+            signal: context.signal,
+            reauthorize,
+            stillAuthorized: async () => {
+              await reauthorize();
+              return true;
+            },
+          },
+        );
+        if (fresh.emails.length)
+          await projectRecruitingInboxMessages(deps.prisma, trusted.actor, {
+            roleId,
+            emails: fresh.emails,
+            observedAt: new Date(fresh.checkedAt ?? Date.now()),
+          });
+        outreachMailbox = {
+          checkedAt: fresh.checkedAt,
+          status: fresh.status,
+          partial: fresh.partial,
+        };
+      }
+      const result = await roleCandidateMailHistory(
+        deps.prisma,
+        trusted.actor,
+        roleId,
+        input.email,
+        input.cursor,
+      );
+      itemCount = result.messages.length;
+      succeeded = true;
+      return {
+        ...result,
+        coverage: { roleId, contactEmail: input.email, gmail: gmailMailbox ?? { status: "saved_page" } },
+        ...(outreachMailbox ? { outreachMailbox } : {}),
+      };
+    }
     if (input.operation === "resolve") {
       // A role conversation resolves in its own role; elsewhere a named role narrows it.
       const resolveRoleId = roleId ?? input.roleId;
@@ -253,7 +398,33 @@ export async function executeRecruitingCandidatesTool(
           );
       itemCount = result.matches.length;
       succeeded = true;
-      return result;
+      if (!resolveRoleId) return result;
+      // Each match's record in the role, so a reply to them is drafted against it.
+      const records = await readCandidateRecords(deps.prisma, trusted.actor, {
+        roleId: resolveRoleId,
+        threadId: trusted.threadId,
+        emails: result.matches.flatMap((match) => (match.email ? [match.email] : [])),
+      }).catch(() => "unread" as const);
+      return {
+        ...result,
+        matches: result.matches.map((match) => ({
+          ...match,
+          record:
+            records === "unread"
+              ? "unread"
+              : match.email
+                ? (records.get(match.email.trim().toLowerCase()) ?? null)
+                : null,
+        })),
+      };
+    }
+    if (input.operation === "recheck") {
+      if (!roleId) throw new Error("Re-checking people runs in the role's own conversation.");
+      if (!deps.recheck) throw new Error("This role has no assigned people-search connection.");
+      const result = await deps.recheck(input.candidateKeys, input.evidence);
+      itemCount = input.candidateKeys.length;
+      succeeded = true;
+      return { operation: input.operation, search: result };
     }
     if (input.operation === "activity") {
       // Simulated 11-16 (what-happened-since-yesterday, 1/10): "what's new on each role since
@@ -272,13 +443,44 @@ export async function executeRecruitingCandidatesTool(
         since: input.since,
         until,
         ...result,
-        note: `Roles not listed had nothing new (quietRoles counts them). emailedPeople and repliedPeople come from the role's stored email; mail "none_stored" means those two are unknown for that role, not zero; mail "no_outreach" means no email was ever set up for that role, so it sent none and has 0 replies. ${ONE_OFF_REPLIES_NOTE}`,
+        note: `Roles not listed had nothing new (quietRoles counts them). emailedPeople and repliedPeople come from the role's stored email; mail "none_stored" means those two are unknown for that role, not zero; mail "no_outreach" means no indexed mail, campaign or CRM attachment for that role. A Gmail message may still be awaiting indexing. ${ONE_OFF_REPLIES_NOTE}`,
       };
+    }
+    if (input.operation === "directory") {
+      const selected = roleId ?? input.roleId;
+      if (!selected) return noCurrentRole();
+      if (!deps.connector)
+        throw new Error("Reading the role CRM requires its connected tool host.");
+      const page = await readRecruitingAccountView(
+        {
+          ...deps,
+          connectors: deps.connector,
+          signal: context.signal,
+          stillAuthorized: async () => {
+            await requireRecruitingRun(deps.prisma, trusted, context);
+            return true;
+          },
+        },
+        trusted.actor,
+        {
+          view: "contacts",
+          roleId: selected,
+          limit: 1,
+          ...(input.itemCursor ? { itemCursor: input.itemCursor } : {}),
+        },
+      );
+      const directory = page.items.find((item) => item.roleId === selected)?.candidates;
+      if (!directory) throw new IsolationError("The role directory could not be read.");
+      succeeded = true;
+      itemCount = directory.items.length;
+      return { operation: "directory", roleId: selected, ...directory,
+        evidenceScope: { roleIdsChecked: [selected], otherRolesChecked: false,
+          ...(roleId ? { crossRoleStatus: "Kruit can verify another role through its own directory. Report this role’s result here." } : {}) } };
     }
     if (input.operation === "contacts") {
       // Simulated 11-14: "which roles have people not emailed yet" got "cannot verify" on an
       // account with 985 roles. The Contacts page's own read answers it, newest people first.
-      const page = await listRecruitingContacts(deps.prisma, trusted.actor, {
+      const page = await listRecruitingAccountContacts(deps.prisma, trusted.actor, {
         filters: {
           ...((input.roleId ?? roleId) ? { roleIds: [(input.roleId ?? roleId)!] } : {}),
           ...(input.contacted !== undefined ? { contacted: input.contacted } : {}),
@@ -292,6 +494,8 @@ export async function executeRecruitingCandidatesTool(
       succeeded = true;
       return {
         operation: input.operation,
+        activitySource:
+          "Recorded provider sends and stored correspondence. An empty result means no matching recorded activity. Read mail_history for a current mailbox check on a named person.",
         total: page.total,
         nextCursor: page.nextCursor,
         items: page.items.map((person) => ({
@@ -407,6 +611,13 @@ export async function executeRecruitingCandidatesTool(
           }
         : paged;
     }
+    if (input.operation === "subset") {
+      if (roleId && roleId !== input.roleId) throw new IsolationError();
+      const result = await readRecruitingCandidateSubset(deps.prisma, trusted.actor, input);
+      itemCount = result.members.length;
+      succeeded = true;
+      return result;
+    }
     if (input.operation === "list") {
       const {
         operation: _operation,
@@ -426,11 +637,12 @@ export async function executeRecruitingCandidatesTool(
         succeeded = true;
         return noCurrentRole();
       }
-      const listed = await listRecruitingCandidates(deps.prisma, trusted.actor, {
-        roleId: listRoleId,
-        ...query,
-      });
-      const result = listed;
+      const result = await readRecruitingCandidatePage(
+        deps.prisma,
+        trusted.actor,
+        { roleId: listRoleId, ...query },
+        brief ? { contacts: "brief" } : {},
+      );
       queryMs = Math.round(performance.now() - queryStarted);
       itemCount = result.items.length;
       // A whole role in one read: 179 people at ten full rows a page took a helper 172 reads
@@ -440,9 +652,28 @@ export async function executeRecruitingCandidatesTool(
           roleId: listRoleId,
           candidateKeys: result.items.map((item) => item.candidateKey),
         });
+        const complete = !query.cursor && (page ?? 1) === 1 && !result.nextCursor && result.items.length === result.total;
+        const companyCounts = new Map<string | null, number>();
+        if (complete) {
+          for (const candidate of result.items) {
+            const company = candidate.company?.trim() || null;
+            companyCounts.set(company, (companyCounts.get(company) ?? 0) + 1);
+          }
+        }
         succeeded = true;
         return {
+          ...(result.originalRoleReport ? { originalRoleReport: result.originalRoleReport } : {}),
+          ...(result.reportReferences ? { reportReferences: result.reportReferences } : {}),
+          roleId: result.roleId,
+          roleRevisionId: result.roleRevisionId,
           total: result.total,
+          ...(complete ? {
+            matchingPopulation: {
+              people: result.total,
+              shortlisted: result.items.filter((item) => item.shortlisted).length,
+              currentCompanies: Array.from(companyCounts, ([company, people]) => ({ company, people })),
+            },
+          } : {}),
           nextCursor: result.nextCursor,
           ...(result.counts ? { counts: result.counts } : {}),
           items: result.items.map((item) => {
@@ -450,38 +681,32 @@ export async function executeRecruitingCandidatesTool(
             return {
               candidateKey: item.candidateKey,
               name: item.name ?? null,
-              grade: item.match?.tier ?? item.ranking?.grade ?? null,
+              currentCompany: item.company ?? null,
+              shortlisted: item.shortlisted,
+              grade: item.ranking?.source === "exa" ? item.ranking.grade : null,
+              score: item.ranking?.source === "exa" ? item.ranking.score : null,
+              gradeReason: item.ranking?.source === "exa" ? item.ranking.reason : null,
+              gradeSourceEffectId: item.ranking?.providerEffectId ?? null,
               ...(person?.round !== undefined ? { shownInRound: person.round } : {}),
               ...(person?.verdict ? { recruiterVerdict: person.verdict } : {}),
             };
           }),
         };
       }
-      // Every agent sees the emails earlier contact lookups saved, in any later turn.
-      const lookups = result.items.length
-        ? await lookedUpContacts(deps.prisma, trusted.actor)
-        : { emails: new Map(), searched: new Map() };
-      const found = lookups.emails;
-      const enriched = found.size
-        ? result.items.flatMap((item) => {
-            const email = bestLookedUpEmail(found, item.linkedinUrl, item.candidateKey);
-            return email ? [{ item, email }] : [];
-          })
-        : [];
-      if (context.runId && enriched.length)
-        rememberResolvedContactEmails(
-          context.runId,
-          enriched.map(({ item, email }) => ({
+      if (context.runId) {
+        const contacts = result.items.flatMap((item) =>
+          item.email && typeof item.contactLookup === "object" && item.contactLookup.address === item.email ? [{
             name: item.name ?? null,
-            email: email.address,
+            email: item.email,
             linkedinUrl: item.linkedinUrl ?? null,
             sources: ["saved_pool" as const],
-            crmCandidateId: null,
+            crmCandidateId: item.crmCandidateIds?.length === 1 ? item.crmCandidateIds[0]! : null,
             candidateKey: item.candidateKey,
-            stage: null,
-            outreachStatus: null,
-          })),
+            stage: null, outreachStatus: null,
+          }] : [],
         );
+        if (contacts.length) rememberResolvedContactEmails(context.runId, contacts);
+      }
       succeeded = true;
       // The query only filters people; a role name passed as one matches no one. Gates eec6adf0,
       // 386f6a46, 808f4f31 (one-off-email): "nothing saved" read as a blocker, and a draft for a
@@ -491,7 +716,6 @@ export async function executeRecruitingCandidatesTool(
           ...result,
           next: "No saved person matched this query.",
         };
-      const emails = new Map(enriched.map(({ item, email }) => [item, email]));
       // Every list carries what the recruiter already saw of each person, from the one record.
       const seen = await readRecruiterSeen(deps.prisma, trusted.actor, {
         roleId: listRoleId,
@@ -500,20 +724,17 @@ export async function executeRecruitingCandidatesTool(
       const anySeen = [...seen.people.values()].some(
         (person) => person.round !== undefined || person.seenBeforeLatestRound || person.verdict,
       );
-      // Team-has-no-email (245ab70b, 2/10): "who has no email" had only a missing field to go on.
-      const noEmail = (item: (typeof result.items)[number]) =>
-        [linkedinPersonKey(item.linkedinUrl), item.candidateKey].some(
-          (key) => key && lookups.searched.has(key),
-        )
-          ? ("none_found" as const)
-          : ("not_looked_up" as const);
-      if (!enriched.length && !anySeen && !seen.latestRound)
-        return {
-          ...result,
-          items: result.items.map((item) => ({ ...item, email: noEmail(item) })),
-        };
+      const namedPerson = query.query?.trim() && result.total === 1 ? result.items[0] : undefined;
+      const roleCandidateProfile = roleId && namedPerson
+        ? await readRoleProfileResume(deps.prisma, trusted.actor, roleId, namedPerson)
+        : undefined;
+      const scope = result.items.some((item) => "resumeUrl" in item)
+        ? { resumeUrlSource: "Saved candidate record. The role profile also displays candidate-submitted materials." }
+        : {};
+      if (!anySeen && !seen.latestRound && !roleCandidateProfile) return { ...result, ...scope };
       return {
         ...result,
+        ...scope,
         ...(seen.latestRound
           ? {
               latestRound: {
@@ -525,13 +746,10 @@ export async function executeRecruitingCandidatesTool(
             }
           : {}),
         items: result.items.map((item) => {
-          const email = emails.get(item);
           const person = seen.people.get(item.candidateKey);
           return {
             ...item,
-            email: email
-              ? { address: email.address, type: email.type, status: email.status }
-              : noEmail(item),
+            ...(roleCandidateProfile ? { roleCandidateProfile } : {}),
             ...(person?.round !== undefined ? { shownInRound: person.round } : {}),
             // A later round may not show people a round showed. Said in words, so a person only
             // found (who a later round may show) is never called a repeat of a round.
@@ -556,17 +774,17 @@ export async function executeRecruitingCandidatesTool(
     if (input.operation === "round") {
       if (!roleId && !input.roleId) {
         succeeded = true;
-        return { status: "no_current_role" as const };
+        return noCurrentRole();
       }
-      const { roleId: roundRoleId, round } = await readRecruitingCalibrationRound(
-        deps.prisma,
-        trusted.actor,
-        {
-          threadId: trusted.threadId,
-          roleId: input.roleId,
-          ...(input.round ? { round: input.round } : {}),
-        },
-      );
+      const {
+        roleId: roundRoleId,
+        round,
+        progress,
+      } = await readRecruitingCalibrationRound(deps.prisma, trusted.actor, {
+        threadId: trusted.threadId,
+        roleId: input.roleId,
+        ...(input.round ? { round: input.round } : {}),
+      });
       itemCount = round?.candidates.length ?? 0;
       succeeded = true;
       // Staging 11-15: the role's chat showed the new ten 23 s before their record was written;
@@ -583,7 +801,7 @@ export async function executeRecruitingCandidatesTool(
             nextRoundBeingPosted: `Round ${(round?.round ?? 0) + 1} is being posted right now and is not the round below.`,
           }
         : {};
-      if (!round) return { status: "no_round" as const, ...nextListed };
+      if (!round) return { status: "no_round" as const, progress, ...nextListed };
       // Staging 11-15: asked about repeats and their feedback, global Kruit read round labels
       // wrong and could not find what the recruiter said in the role's chat.
       const feedback = await feedbackBeforeRound(deps.prisma, {
@@ -671,14 +889,9 @@ export async function executeRecruitingCandidatesTool(
     const keys = manyKeys ?? (oneKey ? [oneKey] : []);
     if (!keys.length) {
       succeeded = true;
-      return { next: "Name the people to read with candidateKeys." };
+      return { error: "No candidateKeys were given." };
     }
-    const readReport = createRecruitingCandidateReportReader(
-      { ...deps, artifacts },
-      trusted.actor,
-      sourceRoleId,
-      { fromTool: true },
-    );
+    const readReport = createRecruitingCandidateReportReader({ ...deps, artifacts }, trusted.actor);
     const readOne = async (candidateKey: string) => {
       const result = await listRecruitingCandidateSources(deps.prisma, trusted.actor, {
         roleId: sourceRoleId,
@@ -740,7 +953,7 @@ export async function executeRecruitingCandidatesTool(
 /** The existing native reader supplies actual fetched content, never model-authored proof. */
 export async function retainRecruitingWebMaterial(
   deps: { prisma: PrismaClient; artifacts: ArtifactStore },
-  trusted: RecruitingRunContext & { leaseOwner: string; leaseFence: number },
+  trusted: RecruitingRunContext,
   result: WebFetchResult,
   context: AdapterContext,
 ) {
@@ -760,11 +973,11 @@ export async function retainRecruitingWebMaterial(
   // ponytail: retain failed/repeated uploads; ArtifactStore.put may reuse a content-addressed blob.
   // Delete only through an exclusive-put or native garbage-collection contract.
   context.signal.throwIfAborted();
-  const { actor, runId, threadId, botId, leaseOwner, leaseFence } = trusted;
+  const { actor, runId, threadId, botId } = trusted;
   const saved = await recordRecruitingWebMaterial(
     deps.prisma,
     actor,
-    { runId, threadId, botId, leaseOwner, leaseFence },
+    { runId, threadId, botId },
     {
       artifact: {
         name,

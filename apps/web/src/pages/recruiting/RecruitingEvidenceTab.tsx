@@ -1,5 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { ListRecruitingCandidatesInput } from "@rakazo/contracts";
+import { type ListRecruitingCandidatesInput, recruitingGradeFilters } from "@rakazo/contracts";
 import {
   Button,
   Checkbox,
@@ -23,10 +23,6 @@ const RecruitingLegacyResults = lazyPanel(() =>
   ),
 );
 
-const ResearchResults = lazyPanel(() =>
-  withFeatureMessages(() => import("./SourceDocuments")).then((m) => m.ResearchResults),
-);
-
 import { TabLoading } from "../recruiting/shared";
 import type { useRecruitingWorkspace } from "../recruiting/useRecruitingWorkspace";
 export function RecruitingEvidenceTab({
@@ -47,7 +43,6 @@ export function RecruitingEvidenceTab({
     refreshSignal,
     onDiscussCandidate,
     onImportFile,
-    showDiagnostics,
     presentation,
     view,
     shortlistFilterId,
@@ -96,20 +91,6 @@ export function RecruitingEvidenceTab({
     <TabsContent value="evidence" className="space-y-4">
       {workspace ? (
         <>
-          {showDiagnostics
-            ? snapshot?.research.tasks.flatMap((task) =>
-                snapshot?.research.actions
-                  .filter((action) => action.taskId === task.id && action.outputArtifacts.length)
-                  .map((action) => (
-                    <ResearchResults
-                      key={`${task.roleId}:${action.id}`}
-                      task={task}
-                      action={action}
-                      isCurrent={action.roleRevisionId === workspace?.revision.id}
-                    />
-                  )),
-              )
-            : null}
           {view === "shortlist" ? (
             <div className="flex justify-end">
               <Button size="sm" variant="outline" onClick={() => setInsights(true)}>
@@ -138,7 +119,7 @@ export function RecruitingEvidenceTab({
               }
             />
             <NativeSelect
-              aria-label={t`Match group`}
+              aria-label={t`Role match grade`}
               value={candidateFilters.rankingGroup ?? "all"}
               onChange={(event) =>
                 setCandidateFilters((current) => ({
@@ -151,25 +132,15 @@ export function RecruitingEvidenceTab({
               }
             >
               <NativeSelectOption value="all">
-                <Trans>All matches</Trans>
+                <Trans>All role match grades</Trans>
               </NativeSelectOption>
-              <NativeSelectOption value="strong_match">
-                <Trans>Strong Match</Trans>
-              </NativeSelectOption>
-              <NativeSelectOption value="worth_talking">
-                <Trans>Worth Talking</Trans>
-              </NativeSelectOption>
-              <NativeSelectOption value="partial">
-                <Trans>Partial match</Trans>
-              </NativeSelectOption>
-              <NativeSelectOption value="uncertain">
-                <Trans>Needs a closer look</Trans>
-              </NativeSelectOption>
-              <NativeSelectOption value="unreviewed">
-                <Trans>Not reviewed yet</Trans>
-              </NativeSelectOption>
+              {recruitingGradeFilters.map(({ grade, group }) => (
+                <NativeSelectOption key={group} value={group}>
+                  {grade}
+                </NativeSelectOption>
+              ))}
               <NativeSelectOption value="unscored">
-                <Trans>Not rated yet</Trans>
+                <Trans>No search grade recorded</Trans>
               </NativeSelectOption>
             </NativeSelect>
             {candidatePage ? (
@@ -216,15 +187,12 @@ export function RecruitingEvidenceTab({
               value={
                 candidateFilters.sourceEffectId
                   ? `source:${candidateFilters.sourceEffectId}`
-                  : candidateFilters.actionId
-                    ? `action:${candidateFilters.actionId}`
-                    : "all"
+                  : "all"
               }
               onChange={(event) => {
                 const value = event.target.value;
                 setCandidateFilters((current) => ({
                   ...current,
-                  actionId: value.startsWith("action:") ? value.slice(7) : undefined,
                   sourceEffectId: value.startsWith("source:") ? value.slice(7) : undefined,
                 }));
               }}
@@ -232,17 +200,6 @@ export function RecruitingEvidenceTab({
               <NativeSelectOption value="all">
                 <Trans>All rounds</Trans>
               </NativeSelectOption>
-              {snapshot?.research.actions.map((action, index) => (
-                <NativeSelectOption key={`action:${action.id}`} value={`action:${action.id}`}>
-                  {showDiagnostics ? (
-                    <>
-                      {action.kind} · {action.id}
-                    </>
-                  ) : (
-                    <Trans>Search update {index + 1}</Trans>
-                  )}
-                </NativeSelectOption>
-              ))}
               {snapshot?.research.observations.map((observation) => (
                 <NativeSelectOption
                   key={`source:${observation.effectId}`}
@@ -318,12 +275,12 @@ export function RecruitingEvidenceTab({
                 total: candidatePage?.total ?? null,
                 hasMore: Boolean(candidatePage?.nextCursor),
                 loadMore: () => void loadMoreCandidates(),
-                sortByScore: false,
+                unscoredThreadId:
+                  candidateFilters.rankingGroup === "unscored" ? model.threadId : undefined,
                 includeCrm:
                   (!candidateFilters.rankingGroup ||
                     candidateFilters.rankingGroup === "unscored") &&
                   !candidateFilters.shortlisted &&
-                  !candidateFilters.actionId &&
                   !candidateFilters.sourceEffectId,
                 query: candidateFilters.query,
                 selectedKey: selection?.candidateKey,

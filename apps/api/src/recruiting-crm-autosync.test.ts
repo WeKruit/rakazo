@@ -23,10 +23,9 @@ const owner = { userId: "user", spaceId: "space", email: "person@example.test" }
 const report = (nextCursor: string | null) =>
   ({ nextCursor }) as Awaited<ReturnType<typeof syncRecruitingCrm>>;
 
-function deps(saved: { token: string; targetKey: string } | null) {
+function deps() {
   return {
     prisma: {
-      recruitingCrmSyncProgress: { findUnique: vi.fn(async () => saved) },
       spaceMember: { findFirst: vi.fn(async () => ({ userId: "user" })) },
     } as unknown as PrismaClient,
     connectors: { execute: vi.fn() },
@@ -40,12 +39,9 @@ describe("CRM auto-sync", () => {
     vi.mocked(syncRecruitingCrm)
       .mockResolvedValueOnce(report("second"))
       .mockResolvedValueOnce(report(null));
-    await syncRecruitingCrmOwner(
-      deps({ token: "saved", targetKey: JSON.stringify(["group", "thread"]) }),
-      owner,
-    );
+    await syncRecruitingCrmOwner(deps(), owner);
     expect(vi.mocked(syncRecruitingCrm).mock.calls.map((call) => call[3])).toEqual([
-      { cursor: "saved" },
+      { cursor: undefined },
       { cursor: "second" },
     ]);
     expect(vi.mocked(syncRecruitingCrm).mock.calls[0]![1]).toMatchObject({
@@ -55,23 +51,16 @@ describe("CRM auto-sync", () => {
     });
   });
 
-  it("starts over once when the saved pass can no longer continue", async () => {
-    vi.mocked(syncRecruitingCrm)
-      .mockRejectedValueOnce(new Error("Start the CRM sync again."))
-      .mockResolvedValueOnce(report(null));
-    await syncRecruitingCrmOwner(
-      deps({ token: "stale", targetKey: JSON.stringify(["group", "thread"]) }),
-      owner,
-    );
-    expect(vi.mocked(syncRecruitingCrm).mock.calls.map((call) => call[3])).toEqual([
-      { cursor: "stale" },
-      { cursor: undefined },
-    ]);
+  it("preserves a saved cursor after a transient CRM failure", async () => {
+    const error = new Error("CRM unavailable");
+    vi.mocked(syncRecruitingCrm).mockRejectedValueOnce(error).mockResolvedValueOnce(report(null));
+    await expect(syncRecruitingCrmOwner(deps(), owner)).rejects.toBe(error);
+    expect(syncRecruitingCrm).toHaveBeenCalledTimes(1);
   });
 
   it("stops at a failure of a fresh pass so the next check retries", async () => {
     vi.mocked(syncRecruitingCrm).mockRejectedValueOnce(new Error("CRM unavailable"));
-    await expect(syncRecruitingCrmOwner(deps(null), owner)).rejects.toThrow("CRM unavailable");
+    await expect(syncRecruitingCrmOwner(deps(), owner)).rejects.toThrow("CRM unavailable");
     expect(syncRecruitingCrm).toHaveBeenCalledTimes(1);
   });
 });
@@ -87,7 +76,7 @@ describe("CRM auto-sync pacing", () => {
       crmComplete: true,
     });
     const owners = ["a", "b", "c"].map((id) => ({ ...owner, userId: id }));
-    const base = deps(null).prisma as unknown as Record<string, unknown>;
+    const base = deps().prisma as unknown as Record<string, unknown>;
     const prisma = {
       ...base,
       $queryRaw: vi.fn(async () => owners),

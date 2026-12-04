@@ -1,0 +1,111 @@
+const assert = require("node:assert/strict");
+const { createRequire } = require("node:module");
+const { resolve } = require("node:path");
+const test = require("node:test");
+const { readRoleMemory, accountSpendingReads, accountLimitFacts, roleChatSource, providerReceipt } = require("./reviewer-stage-memory.cjs");
+
+test("records only the native provider request maximum as the ceiling for that call", () => {
+  const args = { budget: { maxCostDollars: 999 } };
+  for (const max of [0, 100]) {
+    const native = { id: "provider-run", status: "running", request: { budget: { maxCostDollars: max } } };
+    const receipt = providerReceipt({ id: "receipt", arguments: args, envelope: { content: [{type:"text",text:JSON.stringify(native)}] } });
+    assert.equal(receipt.providerCallMaxCostUsd, max);
+    assert.equal(receipt.runId, native.id);
+  }
+  for (const request of [undefined, { budget: { maxCostDollars: "100" } }])
+    assert.equal(providerReceipt({arguments:args, envelope:{structuredContent:{request}}}).providerCallMaxCostUsd, undefined);
+});
+
+const role = { id: "thread", roleId: "role", userId: "user", spaceId: "space" };
+const timestamp = Date.parse("2026-12-02T05:31:14.016Z");
+const monthly = { spentUsd: 0.3186, capUsd: 200, remainingUsd: 199.6814, resetsAt: "2027-01-01T00:00:00.000Z" };
+const conversation = {surface:"role_chat",groupId:"role-group"};
+const mainGroupId = "recruiting-global-" + require("node:crypto").createHash("sha256").update(JSON.stringify(["space","user"])).digest("hex");
+const envelope = { scope: "account", period: "calendar_month_utc", currency: "USD", monthly };
+const content = (value) => [{ type: "text", text: JSON.stringify(value) }];
+
+test("account evidence contains only explicit ledger amounts and a dated UTC reset", async () => {
+  const rows = [
+    { timestamp, content: content({ ...envelope, monthly: { ...monthly, extra: "private" }, notes: "private" }) },
+    { timestamp, content: content({ ...envelope, scope: "role" }) },
+    { timestamp, content: content({ ...envelope, monthly: { ...monthly, remainingUsd: "199.6814" } }) },
+    { timestamp, content: content({ ...envelope, monthly: { ...monthly, capUsd: undefined } }) },
+  ];
+  const read = await accountSpendingReads({query: async () => ({rows:rows.map(row=>({...row,...conversation}))})}, role, timestamp);
+  assert.deepEqual(read, [{at: new Date(timestamp).toISOString(), conversation, ...envelope}]);
+  assert.deepEqual(roleChatSource("g/1", "m#2"), {surface:"role_chat",path:"/app/g/g%2F1?m=m%232"});
+});
+
+const dbUrl = process.env.DATABASE_URL;
+const local = process.env.VERIFY_DATABASE === "1" && dbUrl &&
+  ["localhost", "127.0.0.1", "[::1]"].includes(new URL(dbUrl).hostname);
+test("only a matched SDK result in the selected role or its own Kruit main conversation supplies the ledger", {skip:!local}, async () => {
+  const { Client } = createRequire(resolve(__dirname, "../../packages/db/package.json"))("pg");
+  const db = new Client({connectionString: dbUrl});
+  await db.connect();
+  try {
+    await db.query(`CREATE TEMP TABLE threads(id text, "userId" text, "spaceId" text, "activeRecruitingRoleId" text,"groupId" text);
+      CREATE TEMP TABLE conversation_sessions(id text, "threadId" text, "userId" text, "spaceId" text);
+      CREATE TEMP TABLE session_entries("sessionId" text, seq integer, timestamp bigint, type text, body jsonb);
+      INSERT INTO threads VALUES ('thread','user','space','role','role-group'),('other','user','space','another-role','wrong');
+      INSERT INTO conversation_sessions VALUES ('session','thread','user','space'),('second','thread','user','space'),
+        ('foreign','thread','other-user','space'),('unrelated','other','user','space');`);
+    await db.query("INSERT INTO threads VALUES('main','user','space',NULL,$1)", [mainGroupId]);
+    await db.query("INSERT INTO conversation_sessions VALUES('main-session','main','user','space')");
+    const entry = (session, seq, time, type, blocks) => db.query(
+      "INSERT INTO session_entries VALUES($1,$2,$3,'claude',$4)",
+      [session, seq, time, {type, message:{content:blocks}}],
+    );
+    const call = (id, name="recruiting_account_spending") => ({type:"tool_use", id, name:"mcp__recruiting__" + name, input:{}});
+    const result = (id, is_error=false) => ({type:"tool_result", tool_use_id:id, is_error, content:content(envelope)});
+    await entry("session", 0, timestamp, "user", "ordinary user message");
+    await entry("session", 1, timestamp - 1000, "assistant", [call("old")]);
+    await entry("session", 2, timestamp, "assistant", [call("real"), call("broken"), call("list","recruiting_candidates")]);
+    await entry("session", 3, timestamp, "user", [result("real"), result("broken",true), result("list"), result("old")]);
+    for (const other of ["second","foreign","unrelated"]) {
+      if (other !== "second") await entry(other, 1, timestamp, "assistant", [call("real")]);
+      await entry(other, 2, timestamp, "user", [result("real")]);
+    }
+    await entry("main-session", 1, timestamp + 1, "assistant", [call("main")]);
+    await entry("main-session", 2, timestamp + 2, "user", [result("main")]);
+    const read = await accountSpendingReads(db, role, timestamp);
+    assert.deepEqual(read, [
+      {at:new Date(timestamp).toISOString(), conversation, ...envelope},
+      {at:new Date(timestamp+2).toISOString(), conversation:{surface:"main_chat",groupId:mainGroupId}, ...envelope},
+    ]);
+    const limit = "The monthly account-wide spending cap for all paid work combined is USD 200.";
+    const injected = {type:"text", text:JSON.stringify({conversationContext:["<run_facts>\n"+limit+"\n</run_facts>"]})};
+    await entry("main-session", 3, timestamp + 4, "user", [injected]);
+    await entry("unrelated", 4, timestamp + 5, "user", [injected]);
+    await entry("foreign", 4, timestamp + 6, "user", [injected]);
+    assert.deepEqual(await accountLimitFacts(db, role, timestamp), [{
+      at:new Date(timestamp+4).toISOString(), conversation:{surface:"main_chat",groupId:mainGroupId}, limit,
+    }]);
+    for (const wrong of [{userId:"other-user"}, {spaceId:"elsewhere"}, {roleId:"another-role"}])
+      assert.deepEqual(await accountSpendingReads(db, {...role,...wrong}, timestamp), []);
+  } finally {
+    await db.end();
+  }
+});
+
+test("a role's saved template and linked text artifact are observable regardless of the memory filename", {skip:!local}, async () => {
+  const { Client } = createRequire(resolve(__dirname, "../../packages/db/package.json"))("pg");
+  const db = new Client({connectionString: dbUrl});
+  await db.connect();
+  try {
+    await db.query(`CREATE TEMP TABLE memory_documents("userId" text, "spaceId" text, scope text, path text, revision int, content text, "updatedAt" timestamptz);
+      CREATE TEMP TABLE artifacts(id text, version int, hash text, size int, "userId" text, "spaceId" text, "groupId" text, "mimeType" text);
+      INSERT INTO memory_documents VALUES
+      ('user','space','group:role-a','outreach-template.md',1,'Approved draft in asset-a',now()),
+      ('user','space','group:role-b','MEMORY.md',1,'Other role in asset-b',now()),
+      ('user','space','user','MEMORY.md',1,'Personal memory',now()),
+      ('foreign','space','group:role-a','outreach-template.md',1,'Another user',now());
+      INSERT INTO artifacts VALUES
+      ('asset-a',1,'hash-a',10,'user','space','role-a','text/plain'),
+      ('asset-b',2,'hash-b',10,'user','space','role-b','text/plain');`);
+    const result = await readRoleMemory(db, role, "role-a");
+    assert.deepEqual(result.memory.map(({path,content}) => ({path,content})),
+      [{path:"outreach-template.md",content:"Approved draft in asset-a"}]);
+    assert.deepEqual(result.referencedArtifacts.map(row=>row.id), ["asset-a"]);
+  } finally { await db.end(); }
+});

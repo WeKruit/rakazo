@@ -47,6 +47,7 @@ const group = (id: string, name: string, updatedAt: string) =>
     id,
     name,
     threadId: `thread-${id}`,
+    roleId: `role-thread-${id}`,
     updatedAt,
     archivedAt: null,
   }) as Group;
@@ -146,6 +147,19 @@ async function select(label: string, value: string) {
   });
 }
 
+it("opens Home while the roster is pending and only confirms an empty roster after loading", async () => {
+  await render({ groups: [], loadingRoles: true });
+  expect(text()).toContain("Hello, Ada");
+  expect(text()).not.toContain("No roles yet");
+  expect(overview).not.toHaveBeenCalled();
+  expect(container.querySelector('[data-testid="home-overview"]')?.getAttribute("data-state")).toBe(
+    "loading",
+  );
+  await render({ groups: [], loadingRoles: false });
+  expect(text()).toContain("No roles yet");
+  expect(overview).toHaveBeenCalledTimes(1);
+});
+
 it("shows skeletons while the overview loads", async () => {
   getWorkspace.mockReturnValue(new Promise(() => undefined));
   listReminders.mockReturnValue(new Promise(() => undefined));
@@ -205,7 +219,7 @@ it("reads every role in one request and keeps the numbers on screen through a re
 it("shows each role as it streams in, with partial totals until the read ends", async () => {
   const role = {
     groupId: "g1",
-    roleId: "r1",
+    roleId: "role-thread-g1",
     shortlisted: 3,
     shortlistedDates: [],
     contacted: null,
@@ -232,7 +246,7 @@ it("does not report a failure while saved numbers wait for their sources", async
       kind: "role",
       role: {
         groupId: "g1",
-        roleId: "r1",
+        roleId: "role-thread-g1",
         shortlisted: 3,
         shortlistedDates: [],
         contacted: null,
@@ -268,7 +282,9 @@ it("shows an error with retry when no role can be read", async () => {
   expect(container.querySelector('[role="alert"]')?.textContent).toContain(
     "Could not load your overview.",
   );
-  getWorkspace.mockResolvedValue({ role: { id: "role" } });
+  getWorkspace.mockImplementation(async ({ threadId }: { threadId: string }) => ({
+    role: { id: `role-${threadId}` },
+  }));
   await act(async () => button("Retry").click());
   expect(container.querySelector('[aria-label="Outreach funnel"]')).not.toBeNull();
 });
@@ -609,7 +625,7 @@ it.each(["booked"])(
     expect(list.querySelectorAll("li")).toHaveLength(2);
     expect(list.textContent).not.toMatch(/Cancelled|Pending|Free slot|Unknown status|Past/);
     await act(async () => list.querySelectorAll<HTMLButtonElement>("button")[1]!.click());
-    expect(onOpenRole).toHaveBeenLastCalledWith("g2", "interview");
+    expect(onOpenRole).toHaveBeenLastCalledWith("g2", "interview", undefined, "confirmed");
     expect(text()).toContain("Some calendars are unavailable.");
     await select("Project", "g1");
     expect(list.querySelectorAll("li")).toHaveLength(1);

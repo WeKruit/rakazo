@@ -1,7 +1,7 @@
 import type { Actor } from "@rakazo/contracts";
 import { expect, it, vi } from "vitest";
 import type { PrismaClient } from "./client.js";
-import { listRecruitingContacts } from "./recruiting-contacts.js";
+import { listRecruitingContactsInTransaction } from "./recruiting-contacts.js";
 
 it("projects only the page's owner-scoped saved media and matches the displayed organization", async () => {
   const actor = {
@@ -28,6 +28,7 @@ it("projects only the page's owner-scoped saved media and matches the displayed 
   });
   const query = vi
     .fn()
+    .mockResolvedValueOnce([]) // No recruiter-entered campaign contacts on these roles.
     .mockResolvedValueOnce([
       { person_key: "one", total: 2 },
       { person_key: "two", total: 2 },
@@ -69,8 +70,8 @@ it("projects only the page's owner-scoped saved media and matches the displayed 
         },
       },
     ]);
-  const result = await listRecruitingContacts(
-    { $queryRaw: query } as unknown as Pick<PrismaClient, "$queryRaw">,
+  const result = await listRecruitingContactsInTransaction(
+    { $queryRaw: query, recruitingRole: { findMany: async () => [] } } as unknown as PrismaClient,
     actor,
     {},
   );
@@ -88,7 +89,7 @@ it("projects only the page's owner-scoped saved media and matches the displayed 
     companyLogoUrl: null,
     schoolLogoUrl: null,
   });
-  const mediaQuery = query.mock.calls[3]![0];
+  const mediaQuery = query.mock.calls[4]![0];
   expect(mediaQuery.text).toMatch(/"spaceId" = \$\d+ AND "ownerUserId" = \$\d+/);
   expect(mediaQuery.text).toContain('"personKey" IN');
   expect(mediaQuery.values).toEqual(["space", "owner", "one", "two"]);
@@ -98,12 +99,16 @@ it("orders the whole pool in one grouped pass and skips display fields a date or
   const actor = { userId: "owner", spaceId: "space" } as Actor;
   const pageSql = async (sort: "name" | "added", filters = {}) => {
     const query = vi.fn().mockResolvedValue([]);
-    await listRecruitingContacts({ $queryRaw: query } as unknown as PrismaClient, actor, {
-      sort,
-      limit: 50,
-      filters,
-    });
-    return (query.mock.calls[0]![0] as { sql: string }).sql;
+    await listRecruitingContactsInTransaction(
+      { $queryRaw: query, recruitingRole: { findMany: async () => [] } } as unknown as PrismaClient,
+      actor,
+      {
+        sort,
+        limit: 50,
+        filters,
+      },
+    );
+    return (query.mock.calls[1]![0] as { sql: string }).sql;
   };
   const display = /array_agg\(name ORDER BY/;
   for (const sql of [await pageSql("name"), await pageSql("added")]) {
@@ -118,35 +123,36 @@ it("orders the whole pool in one grouped pass and skips display fields a date or
 
 it("reads only the filtered roles' people instead of the whole account", async () => {
   const query = vi.fn().mockResolvedValue([]);
-  await listRecruitingContacts(
-    { $queryRaw: query } as unknown as PrismaClient,
+  await listRecruitingContactsInTransaction(
+    { $queryRaw: query, recruitingRole: { findMany: async () => [] } } as unknown as PrismaClient,
     { userId: "owner", spaceId: "space" } as Actor,
     { sort: "name", limit: 50, filters: { roleIds: ["role-a", "crm:role-b"] } },
   );
-  const page = query.mock.calls[0]![0] as { sql: string; values: unknown[] };
+  const page = query.mock.calls[1]![0] as { sql: string; values: unknown[] };
   expect(page.sql).toMatch(/matching_keys AS MATERIALIZED/);
-  // Every source of people is narrowed to those keys before it is merged and sorted.
-  expect(
-    page.sql.match(/IN \(SELECT person_key FROM matching_keys\)/g)?.length,
-  ).toBeGreaterThanOrEqual(3);
+  expect(page.sql).toContain('c."candidateKey" IN (SELECT person_key FROM matching_keys)');
+  expect(page.sql).toMatch(/matched_crm AS MATERIALIZED[\s\S]+IN \(SELECT person_key FROM matching_keys\)/);
+  expect(page.sql).toContain('COALESCE(c."sourcingName", c."contactName")');
+  expect(page.sql).not.toContain('FROM recruiting_candidate_occurrences o');
   expect(page.values).toEqual(expect.arrayContaining(["role-a", "crm:role-b"]));
 });
 
 it("reads a page's CRM contacts by identity, then their links, sequences and mail by id", async () => {
   const query = vi
     .fn()
+    .mockResolvedValueOnce([]) // No recruiter-entered campaign contacts on these roles.
     .mockResolvedValueOnce([
       { person_key: "linkedin:/in/ada", total: 3 },
       { person_key: "em:dee@example.test", total: 3 },
       { person_key: "crm:contact-1", total: 3 },
     ])
     .mockResolvedValue([]);
-  await listRecruitingContacts(
-    { $queryRaw: query } as unknown as PrismaClient,
+  await listRecruitingContactsInTransaction(
+    { $queryRaw: query, recruitingRole: { findMany: async () => [] } } as unknown as PrismaClient,
     { userId: "owner", spaceId: "space" } as Actor,
     { sort: "name", limit: 50, filters: {} },
   );
-  const detail = query.mock.calls[1]![0] as { sql: string; values: unknown[] };
+  const detail = query.mock.calls[2]![0] as { sql: string; values: unknown[] };
   expect(detail.sql).toMatch(/matched_crm AS MATERIALIZED/);
   // Found through the owner + identity index, not by computing every contact's person key.
   expect(detail.sql).toMatch(/cc\."identityKey" IN \(/);

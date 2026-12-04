@@ -14,6 +14,7 @@ describe.skipIf(!databaseAvailable)("offline Slack customer-support eval", () =>
     const fixtureKey = "offline-customer-support-key";
     const model = await startModelEmulator({
       apiKey: fixtureKey,
+      introReply: "I support customers from Slack with Salesforce and Zendesk.",
       steps: [
         {
           expect(request) {
@@ -80,7 +81,8 @@ describe.skipIf(!databaseAvailable)("offline Slack customer-support eval", () =>
           contextWindow: 160_000,
           maxTokens: 4096,
         },
-        timeoutMs: 20_000,
+        // A session releases its lease 30 s after its last activity (SESSION_HOST_TIMING).
+        timeoutMs: 60_000,
         maxToolCalls: 8,
         createApp: (composio, messaging) => {
           const sandbox = new EvalSandboxProvider();
@@ -105,11 +107,8 @@ describe.skipIf(!databaseAvailable)("offline Slack customer-support eval", () =>
       });
 
       model.assertComplete();
-      expect(
-        model.requests.some((request) =>
-          JSON.stringify(request.messages).includes("You were just created"),
-        ),
-      ).toBe(false);
+      // The new bot's own intro turn finished before the scenario's first message.
+      expect(model.intros.length).toBeLessThanOrEqual(1);
       expect(result).toMatchObject({
         status: "passed",
         category: null,
@@ -124,7 +123,7 @@ describe.skipIf(!databaseAvailable)("offline Slack customer-support eval", () =>
         await rm(dataDir, { recursive: true, force: true });
       }
     }
-  }, 30_000);
+  }, 75_000);
 });
 
 function toolStep(name: string, id: string, args: Record<string, unknown>, priorResult?: string) {

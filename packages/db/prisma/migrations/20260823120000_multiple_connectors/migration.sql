@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 -- Identify the connector that owns each external account. Existing rows were
 -- all created by Composio, so the backfill/default is lossless.
 ALTER TABLE "connections"

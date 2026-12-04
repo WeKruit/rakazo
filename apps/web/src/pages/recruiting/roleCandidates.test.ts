@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { linkedinIdentity, mergeRoleCandidates, roleCandidateFit } from "./roleCandidates";
+import { linkedinIdentity, mergeRoleCandidates } from "./roleCandidates";
 
 const entry = (
   key: string,
@@ -13,9 +13,6 @@ const entry = (
   linkedinUrl: extra.linkedinUrl ?? null,
   value: { key, score: extra.score },
 });
-const fit = (value: { score?: string }) =>
-  roleCandidateFit(value.score ? [{ label: "Match score", value: value.score }] : []);
-
 it("normalizes LinkedIn profiles across hosts, case, slashes and queries", () => {
   expect(linkedinIdentity("https://www.linkedin.com/in/Ada-L/?trk=x")).toBe(
     "linkedin.com/in/ada-l",
@@ -36,7 +33,6 @@ it("joins a CRM contact to the same search result by LinkedIn, then by email", (
       entry("crm-ben", { email: "ben@example.com" }),
       entry("crm-cy", { email: "cy@example.com" }),
     ],
-    fit,
   });
   expect(rows.map((row) => [row.key, row.sourced?.key ?? null, row.crm?.key ?? null])).toEqual([
     ["a", "a", "crm-ada"],
@@ -47,21 +43,40 @@ it("joins a CRM contact to the same search result by LinkedIn, then by email", (
   expect(rows[0]!.email).toBe("ada@x.test");
 });
 
-it("orders search rows by score, highest first, then CRM-only rows; keeps a second CRM record", () => {
+it("preserves server order and keeps unlinked CRM records visible", () => {
   const rows = mergeRoleCandidates({
     sourced: [entry("low", { score: "40" }), entry("none", {}), entry("high", { score: "92" })],
     crm: [
       entry("crm-1", { email: "same@example.com" }),
       entry("crm-2", { email: "same@example.com" }),
     ],
-    fit,
   });
-  expect(rows.map((row) => row.key)).toEqual(["high", "low", "none", "crm-1", "crm-2"]);
-  const given = mergeRoleCandidates({
-    sourced: [entry("low", { score: "40" }), entry("high", { score: "92" })],
-    crm: [],
-    fit,
-    sortByScore: false,
+  expect(rows.map((row) => row.key)).toEqual(["low", "none", "high", "crm-1", "crm-2"]);
+});
+
+it("keeps a card bound to its verified CRM person if an address appears on several profiles", () => {
+  const email = "team@example.test";
+  const rows = mergeRoleCandidates({
+    sourced: [
+      {
+        ...entry("a", { email, linkedinUrl: "https://linkedin.com/in/a" }),
+        crmCandidateId: "receipt-a",
+      },
+      entry("b", { email, linkedinUrl: "https://linkedin.com/in/b" }),
+    ],
+    crm: [
+      { ...entry("a-after-a-contact-change", {}), crmCandidateId: "receipt-a" },
+      {
+        ...entry("distinct", { email, linkedinUrl: "https://linkedin.com/in/c" }),
+        crmCandidateId: "different",
+      },
+      entry("ambiguous-email", { email }),
+    ],
   });
-  expect(given.map((row) => row.key)).toEqual(["low", "high"]);
+  expect(rows.map((row) => [row.key, row.crm?.key])).toEqual([
+    ["a", "a-after-a-contact-change"],
+    ["b", undefined],
+    ["distinct", "distinct"],
+    ["ambiguous-email", "ambiguous-email"],
+  ]);
 });

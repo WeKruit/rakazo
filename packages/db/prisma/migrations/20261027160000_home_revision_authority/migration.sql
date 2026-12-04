@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 -- Fence old application binaries after per-home, explicitly verified activation.
 -- No home is activated by this migration. Tombstones preserve deletion semantics.
 CREATE TABLE "home_authority_tombstones" (

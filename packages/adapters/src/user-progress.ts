@@ -39,23 +39,6 @@ export function isUserProgressClientNonce(clientNonce: string | null | undefined
   return Boolean(clientNonce?.startsWith(USER_PROGRESS_CLIENT_NONCE_PREFIX));
 }
 
-export function extractNarrationText(
-  segments: readonly MessageBlock[],
-  currentText: string,
-): { text: string; remaining: MessageBlock[] } {
-  const parts: string[] = [];
-  const remaining: MessageBlock[] = [];
-  for (const block of segments) {
-    if (block.kind === "text") {
-      if (block.text) parts.push(block.text);
-      continue;
-    }
-    remaining.push(block);
-  }
-  if (currentText) parts.push(currentText);
-  return { text: parts.join(""), remaining };
-}
-
 /**
  * After mid-turn progress messages were already posted, skip a hollow final
  * message that would only carry hidden tool-activity blocks (or nothing).

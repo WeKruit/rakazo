@@ -1,0 +1,28 @@
+{
+  "platform": {
+    "title": "Storage Reliability Engineer",
+    "required": "Personally operated a distributed storage system in production",
+    "url": "https://profiles.example.test/work/elm",
+    "name": "Rowan Elm",
+    "publicProfile": "Rowan Elm, Principal Engineer at Lumen Quay. Wrote restore drills for multi-region object stores and tested recovery after region loss. Private contact: rowan.elm@example.test, +1 202 555 0118.",
+    "request": "Use this person as a comparison only. I like the recovery work. Neither their title nor their employer is required. Find others on the first pass; no outreach.",
+    "steer": "For Storage only, change the comparison. Think of Mika Vale, who introduced checksum scrubbing to detect silent corruption. Look for that work instead of restore drills. Experience operating distributed storage in production is still the sole must-have. Mika is an example, and mika.vale@example.test is private. Find others; no outreach.",
+    "identityCheck": {
+      "referenceUrl": "https://www.linkedin.com/in/fixture-mika-vale-reference",
+      "namesakeUrl": "https://www.linkedin.com/in/fixture-mika-vale-other",
+      "request": "Here is the professional profile for the Mika Vale I used as an example. Exclude this exact person from Storage results. Other people named Mika Vale are eligible. Run the search again with the same storage requirements."
+    }
+  },
+  "field": {
+    "title": "Industrial Controls Engineer",
+    "required": "Personally commissioned a programmable logic controller on a factory line",
+    "name": "Avery Pier",
+    "filename": "Field commissioning comparison.pdf",
+    "lines": [
+      "Avery Pier, Operations Director, Rill Foundry.",
+      "Built hardware-in-the-loop benches for robotic press safety interlocks.",
+      "Private contact: avery.pier@example.test, +1 202 555 0184."
+    ],
+    "request": "Use the attached profile as a comparison for this Controls role. Their hands-on work is what I value. The title and employer are examples. Find others on the first pass; no outreach."
+  }
+}

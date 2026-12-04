@@ -11,6 +11,7 @@ const groups = [
   {
     id: "g1",
     threadId: "thread-g1",
+    roleId: "role-thread-g1",
     name: "Staff Platform Engineer",
     updatedAt: "2026-10-23T09:00:00Z",
     archivedAt: null,
@@ -18,6 +19,7 @@ const groups = [
   {
     id: "g2",
     threadId: "thread-g2",
+    roleId: "role-thread-g2",
     name: "Product Design Lead · International Customer Experience and Research",
     updatedAt: "2026-10-22T09:00:00Z",
     archivedAt: null,

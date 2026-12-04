@@ -1,3 +1,4 @@
+import { InterviewAttendees } from "./recruiting/InterviewAttendees";
 import { Trans, useLingui } from "@lingui/react/macro";
 import type {
   RecruitingAccountViewOutput,
@@ -10,7 +11,7 @@ import {
   RecruitingCorrespondenceReferenceSchema,
   RecruitingOutreachSequenceSchema,
 } from "@rakazo/contracts";
-import { hideVendorNames, isVendorService } from "@rakazo/core";
+import { isVendorService, vendorNeutralServiceName } from "@rakazo/core";
 import { Button, Input, NativeSelect, NativeSelectOption } from "@rakazo/ui-web";
 import { ArrowRight, CalendarDays, ChevronRight, Inbox, Mail, Settings2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -64,6 +65,7 @@ type Props = {
   threadId?: string;
   outreachBotIds?: readonly string[];
   onConversation: (text?: string) => void;
+  onCheckService: (text: string) => Promise<boolean>;
   onEmailSelection?: (reference: RecruitingCorrespondenceReference | undefined) => void;
   onReviewSchedulingPlan?: (handoff: SchedulingPlanHandoff) => void;
   onOpenConnections: () => void;
@@ -332,13 +334,13 @@ export function CorrespondenceEmails({
           <button
             key={email.id}
             type="button"
-            aria-label={email.subject || t`No subject`}
             aria-pressed={selected?.id === email.id}
             className="block w-full border-b border-border p-4 text-start hover:bg-muted aria-pressed:bg-muted"
             onClick={() => onSelect(email.id)}
           >
             <strong className="block truncate">{email.sender ?? t`Sender unavailable`}</strong>
             <span className="block truncate text-sm">{email.subject || t`No subject`}</span>
+            {email.recipients.length > 0 && <span className="block break-words text-xs text-muted-foreground">{t`To`} {email.recipients.join(", ")}</span>}
             {email.date ? (
               <time className="text-xs text-muted-foreground" dateTime={email.date}>
                 {new Date(email.date).toLocaleString()}
@@ -379,11 +381,29 @@ export function CorrespondenceEmails({
   );
 }
 
+export function OutboundWork({ rows, groupId }: { rows: NonNullable<SavedCorrespondence["outboundWork"]>; groupId?: string }) {
+  const { t } = useLingui();
+  const labels = { requested: t`Draft requested`, draft: t`Draft saved`, approval: t`Awaiting your approval`,
+    approved: t`Approved · awaiting send confirmation`, queued: t`Queued to send`, contacted: t`Outreach confirmed`, sent: t`Sent`, closed: t`Closed without sending`,
+    not_sent: t`Not sent`, unconfirmed: t`Send unconfirmed` };
+  if (!rows.length) return null;
+  return <section aria-label={t`Outgoing emails`} className="mb-5">
+    <h2 className="mb-2 font-semibold">{t`Outgoing emails`}</h2>
+    <ul className="divide-y rounded-xl border border-border">{rows.map(row =>
+      <li key={row.id} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 px-4 py-3 text-sm">
+        <span className="min-w-0 break-words"><strong>{row.recipient}</strong>{row.subject ? <span className="block break-words text-muted-foreground">{row.subject}</span> : null}</span>
+        <span className="flex items-center gap-2">{labels[row.state]}{row.state === "approval" && row.messageId && groupId ?
+          <a className="underline" href={`/app/g/${encodeURIComponent(groupId)}?view=conversation&m=${encodeURIComponent(row.messageId)}`}>{t`Review`}</a> : null}</span>
+      </li>)}</ul>
+  </section>;
+}
+
 function SavedCorrespondenceView({
   view,
   artifactTarget,
   threadId,
   onConversation,
+  onCheckService,
   onOpenConnections,
   onEmailSelection,
   onReviewSchedulingPlan,
@@ -395,6 +415,7 @@ function SavedCorrespondenceView({
   Props,
   | "artifactTarget"
   | "threadId"
+  | "onCheckService"
   | "onConversation"
   | "onOpenConnections"
   | "onEmailSelection"
@@ -408,7 +429,10 @@ function SavedCorrespondenceView({
 }) {
   const { t } = useLingui();
   const diagnostics = artifactTarget.includeDiagnostics === true;
-  const [refresh, setRefresh] = useState(0);
+  const scopeKey = JSON.stringify([readCacheScope, artifactTarget, view, threadId, page?.roleId]);
+  const [requested, setRequested] = useState<{ scope: string; count: number }>();
+  const refresh = requested?.scope === scopeKey ? requested.count : 0;
+  const initialPage = refresh ? undefined : page;
   const [selectedId, setSelectedId] = useState<string>();
   const [planningKey, setPlanningKey] = useState<string>();
   const [selectedSource, setSelectedSource] = useState<string>();
@@ -427,7 +451,6 @@ function SavedCorrespondenceView({
     } else railTrigger.current?.focus();
   }, [mobileConversation]);
   const key = JSON.stringify([artifactTarget, view, refreshSignal, refresh]);
-  const scopeKey = JSON.stringify([readCacheScope, artifactTarget, view]);
   const savedWorkspace = readCacheScope
     ? (savedRecruitingRead(readCache, `${readCacheScope}:workspace`) as
         | { workspace: Awaited<ReturnType<typeof rpc.recruiting.getWorkspace>> }
@@ -445,7 +468,7 @@ function SavedCorrespondenceView({
     fresh?: boolean;
   }>();
   useEffect(() => {
-    if (page) return;
+    if (initialPage) return;
     let cancelled = false;
     const abort = new AbortController();
     const cacheEpoch = readCache?.epoch;
@@ -458,7 +481,7 @@ function SavedCorrespondenceView({
           : undefined) ?? (readCache && current?.scopeKey === scopeKey ? current?.data : undefined),
     }));
     void retryTransientRead(
-      () => rpc.recruiting.correspondence({ ...artifactTarget, view }),
+      () => rpc.recruiting.correspondence({ ...artifactTarget, view }, { signal: abort.signal }),
       abort.signal,
     )
       .then((data) => {
@@ -491,9 +514,9 @@ function SavedCorrespondenceView({
       cancelled = true;
       abort.abort();
     };
-  }, [key, cacheKey, readCache, readCacheScope, scopeKey, page]);
-  const current = page
-    ? { key, scopeKey, data: page.correspondence, fresh: true, failed: false }
+  }, [key, cacheKey, readCache, readCacheScope, scopeKey, initialPage]);
+  const current = initialPage
+    ? { key, scopeKey, data: initialPage.correspondence, fresh: true, failed: false }
     : read?.key === key && read.scopeKey === scopeKey
       ? read
       : undefined;
@@ -578,10 +601,7 @@ function SavedCorrespondenceView({
       ? `candidate:${email.crm!.candidateId}`
       : email.imported && email.candidateKey
         ? `imported-candidate:${email.candidateKey}`
-        : email.sourceId &&
-            email.eaccount &&
-            email.campaignId !== undefined &&
-            email.providerThreadId
+        : email.sourceId && email.eaccount && email.providerThreadId
           ? JSON.stringify([
               "unidentified-thread",
               email.sourceId,
@@ -626,7 +646,7 @@ function SavedCorrespondenceView({
       email.crm?.crmRoleId,
       email.crm?.candidateId,
       email.campaignId ?? null,
-      email.sourceId && email.eaccount && email.campaignId !== undefined && email.providerThreadId
+      email.sourceId && email.eaccount && email.providerThreadId
         ? ["thread", email.providerThreadId]
         : ["message", email.id],
     ]);
@@ -691,12 +711,18 @@ function SavedCorrespondenceView({
   }, [parsed, onEmailSelection]);
   const planKey = parsed?.success ? JSON.stringify(parsed.data) : undefined;
   const interview = view === "interview";
-  const check = () =>
-    onConversation(
+  const [queryState, setQueryState] = useState<{ scope: string; phase: "sending" | "failed" }>();
+  const querying = queryState?.scope === scopeKey && queryState.phase === "sending";
+  const check = async () => {
+    if (querying) return;
+    setQueryState({ scope: scopeKey, phase: "sending" });
+    const accepted = await onCheckService(
       interview
         ? t`Check the connected calendar for interview availability for this role. Show the actual available times, time zone and any missing scheduling details. Don't send invitations, create events or contact candidates.`
         : t`Read the latest candidate email replies for this role using the connected mailbox. Show the sender, subject, date and original reply. Don't send, label, archive or modify any messages.`,
-    );
+    ).catch(() => false);
+    setQueryState(accepted ? undefined : { scope: scopeKey, phase: "failed" });
+  };
   return (
     <div className="hire-standard-view">
       <header className="hire-section-header">
@@ -706,21 +732,30 @@ function SavedCorrespondenceView({
         <h1>{interview ? <Trans>Interview</Trans> : <Trans>Inbox</Trans>}</h1>
       </header>
       <div className="mb-5 flex flex-wrap items-center gap-3">
-        <button type="button" className="hire-black-button" onClick={check}>
+        <button type="button" className="hire-black-button" disabled={querying} onClick={check}>
           {interview ? <Trans>Check availability</Trans> : <Trans>Check inbox</Trans>}
           <ArrowRight size={15} aria-hidden />
         </button>
         <button
           type="button"
           className="hire-outline-button"
-          onClick={() => setRefresh((value) => value + 1)}
+          disabled={refresh > 0 && !current?.fresh && !current?.failed}
+          onClick={() => setRequested({ scope: scopeKey, count: refresh + 1 })}
         >
-          <Trans>Refresh saved results</Trans>
+          {refresh > 0 && !current?.fresh && !current?.failed
+            ? <Trans>Refreshing…</Trans>
+            : <Trans>Refresh saved results</Trans>}
         </button>
+        {refresh > 0 && current?.fresh && (
+          <span role="status" className="text-xs text-muted-foreground"><Trans>Updated</Trans></span>
+        )}
         <button type="button" className="hire-outline-button" onClick={() => onOpenConnections()}>
           <Settings2 size={15} aria-hidden />
           <Trans>Manage connections</Trans>
         </button>
+        {queryState?.scope === scopeKey && queryState.phase === "failed" && (
+          <p role="alert"><Trans>The last check failed</Trans></p>
+        )}
         {data?.checkedAt ? (
           <time className="text-xs text-muted-foreground" dateTime={data.checkedAt}>
             <Trans>Last checked</Trans>
@@ -729,6 +764,7 @@ function SavedCorrespondenceView({
           </time>
         ) : null}
       </div>
+      {!interview && data?.outboundWork ? <OutboundWork rows={data.outboundWork} groupId={"groupId" in artifactTarget ? artifactTarget.groupId : undefined} /> : null}
       {data ? (
         <ul className="mb-5 flex flex-wrap gap-2 text-sm" aria-label={t`Service connections`}>
           {data.connections
@@ -889,7 +925,7 @@ function SavedCorrespondenceView({
                       <li key={id}>
                         <button
                           type="button"
-                          aria-label={name}
+                          aria-label={row.email && !row.person ? undefined : name}
                           aria-pressed={candidateKey === id}
                           className="w-full space-y-2 p-4 text-start text-sm hover:bg-muted aria-pressed:bg-muted"
                           onClick={(event) => {
@@ -917,6 +953,8 @@ function SavedCorrespondenceView({
                           {row.email ? (
                             <span className="block text-xs text-muted-foreground">
                               {row.email.subject || t`No subject`}
+                              {row.email.direction === "sent" ? ` · ${t`Sent`}` : row.email.direction === "received" ? ` · ${t`Received`}` : ""}
+                              {row.email.date ? ` · ${new Date(row.email.date).toLocaleString()}` : ""}
                             </span>
                           ) : null}
                         </button>
@@ -948,7 +986,7 @@ function SavedCorrespondenceView({
                 >
                   {[...sources].map(([key, email]) => (
                     <NativeSelectOption key={key} value={key}>
-                      {hideVendorNames(email.sourceName)}
+                      {vendorNeutralServiceName(email.sourceName)}
                       {email.eaccount ? ` · ${email.eaccount}` : ""}
                     </NativeSelectOption>
                   ))}
@@ -1017,7 +1055,10 @@ function SavedCorrespondenceView({
               {threadEmails.length ||
               (data.emails.length && !data.partial && !data.nextCursor && mailFilter === "all") ? (
                 <EmailConversation
+                  roleTitle={workspace?.role.title}
                   readState={inboxReadState}
+                  roleId={data.roleId ?? undefined}
+                  linkToInbox
                   artifactTarget={artifactTarget}
                   candidateName={selectedPerson?.name}
                   candidateTitle={selectedPerson?.title}
@@ -1131,7 +1172,9 @@ function SavedCorrespondenceView({
                   {event.timeZone ? ` · ${event.timeZone}` : ""}
                 </p>
                 {event.attendees.length ? (
-                  <p className="mt-2 break-words text-sm">{event.attendees.join(", ")}</p>
+                  <p className="mt-2 break-words text-sm">
+                    <InterviewAttendees event={event} />
+                  </p>
                 ) : null}
                 {event.location ? <p className="mt-2 text-sm">{event.location}</p> : null}
                 {event.url ? (
@@ -1159,6 +1202,7 @@ export function RecruitingCorrespondence({
   threadId,
   outreachBotIds = [],
   onConversation,
+  onCheckService,
   onOpenConnections,
   onEmailSelection,
   onReviewSchedulingPlan,
@@ -1404,6 +1448,7 @@ export function RecruitingCorrespondence({
       artifactTarget={artifactTarget}
       threadId={threadId}
       onConversation={onConversation}
+      onCheckService={onCheckService}
       onOpenConnections={onOpenConnections}
       onEmailSelection={onEmailSelection}
       onReviewSchedulingPlan={onReviewSchedulingPlan}

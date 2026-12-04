@@ -292,7 +292,8 @@ export function structuredProfileTimeline(
     );
     const title = text(kind === "education" ? "degree" : "title");
     const description = text("description");
-    if (!organization && !title) return [];
+    const major = kind === "education" ? text("field_of_study") : "";
+    if (!organization && !title && !major) return [];
     const start = text(legacy ? "start" : "start_date");
     const end = text(legacy ? "end" : "end_date");
     const currentFlag = unwrap(record.is_current);
@@ -300,7 +301,7 @@ export function structuredProfileTimeline(
     const conflictingCurrent = currentFlag === false && PRESENT_ONLY.test(end);
     const dateLabel = [start, end || (current ? "Present" : "")].filter(Boolean).join(" – ");
     const range = new RegExp(`^(${DATE})${RANGE_SEP}(${DATE}|${PRESENT})$`, "i").exec(dateLabel);
-    const detail = kind === "education" ? text("field_of_study") : text("location");
+    const detail = kind === "education" ? (organization || title ? major : "") : text("location");
     const logoUrl = text(kind === "education" ? "school_logo_url" : "company_logo_url");
     const organizationUrl =
       text(kind === "education" ? "school_url" : "company_url") ||
@@ -323,7 +324,7 @@ export function structuredProfileTimeline(
       {
         text: JSON.stringify(raw, null, 2),
         structured: true,
-        primary: kind === "education" ? organization || title : title || organization,
+        primary: kind === "education" ? organization || title || major : title || organization,
         secondary:
           organization && title ? (kind === "education" ? title : organization) : undefined,
         organization: organization || null,

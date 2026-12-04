@@ -531,6 +531,15 @@ async function render(node: ReactNode) {
 }
 
 describe("web external link confirmation", () => {
+  it("opens signed-in workspace records in the current tab and keeps outside pages separate", () => {
+    const same = new URL("/app/g/my-role?view=contacts&note=mine", window.location.href).href;
+    const html = renderToStaticMarkup(<ChatMarkdown>{`[Open my saved brief](${same}) [Outside](https://outside.example.test/app/g/other)`}</ChatMarkdown>);
+    const host = document.createElement("div");
+    host.innerHTML = html;
+    expect(host.querySelector(`a[href="${same}"]`)?.getAttribute("target")).toBe("_self");
+    expect(host.querySelector('a[href^="https://outside.example.test"]')?.getAttribute("target")).toBe("_blank");
+  });
+
   it("lets LinkedIn links open directly without a confirmation dialog", async () => {
     const view = await render(
       <ChatMarkdown>{"See [LinkedIn](https://www.linkedin.com/in/lamhharrison)"}</ChatMarkdown>,

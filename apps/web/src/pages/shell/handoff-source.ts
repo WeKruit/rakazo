@@ -22,3 +22,21 @@ export const HandoffSourceContext = createContext<(threadId: string) => HandoffS
 );
 
 export const useHandoffSource = () => useContext(HandoffSourceContext);
+
+/**
+ * What a role waits on the recruiter for, from the groups list (its waiting card's kind). A role's
+ * cards are shown only in its own conversation; Kruit's link to the role says that one waits.
+ */
+export function roleAttentionFor(
+  groups: readonly Pick<Group, "id" | "attention" | "needsInput">[],
+  groupId: string,
+): "approval" | "question" | undefined {
+  const group = groups.find((candidate) => candidate.id === groupId);
+  return group?.attention ?? (group?.needsInput ? "question" : undefined);
+}
+
+export const RoleAttentionContext = createContext<
+  (groupId: string) => "approval" | "question" | undefined
+>(() => undefined);
+
+export const useRoleAttention = () => useContext(RoleAttentionContext);

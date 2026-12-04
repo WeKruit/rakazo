@@ -1,0 +1,568 @@
+{
+  "originalSession": {
+    "version": "f97fdd8e81695968c3895f4ba21dcbff29ee3a8a",
+    "manifestSHA256": "6967f15cb0b74f03c3bc612bb20d7b62ec061ddb9cfc7cbe6750904a432a3819",
+    "receiptPackageSHA256": "de5a7f6bc8e9aa5755e2e0f0456fef5f794d3b447fcac10d98d10262662873d9",
+    "role": {
+      "name": "Platform Engineer (Req 21001782521)",
+      "groupId": "role-76331f128ac8060a1b74203b"
+    },
+    "candidateNames": [
+      {
+        "name": "Hazel Vale",
+        "key": "linkedin:/in/isolated-play-hazel-example"
+      }
+    ],
+    "pdf": [
+      {
+        "filename": "Platform Engineer JD.pdf",
+        "sha256": "4a131375410fd61209a5f36388f5fc3eb5b1500350241831b6d4b7c63d6cd0bf",
+        "receivedSHA256": "4a131375410fd61209a5f36388f5fc3eb5b1500350241831b6d4b7c63d6cd0bf",
+        "bytes": 794,
+        "equal": true
+      }
+    ],
+    "approvedCards": [
+      {
+        "turn": 9,
+        "at": "2026-12-01T21:03:29.531Z",
+        "cardMessageId": "cmx56ox6a00512vfqnduvklqs"
+      },
+      {
+        "turn": 13,
+        "at": "2026-12-01T21:04:47.854Z",
+        "cardMessageId": "cmx56qlry006c2vfqd4kll0gl"
+      },
+      {
+        "turn": 16,
+        "at": "2026-12-01T21:06:04.912Z",
+        "cardMessageId": "cmx56s8cx007m2vfqb5d3dnz7"
+      }
+    ],
+    "candidateOriginals": [
+      {
+        "originalId": "2f6002dc380af16a",
+        "parent": "48aff0b3e1a2fa3e",
+        "providerThread": "e4c0725ee6a3ee62",
+        "actorAndReceivedOriginalMatch": true,
+        "body": "Hi Noah,\n\nThanks for reaching out. I’d be interested in learning more about the Platform Engineer role and the developer infrastructure team.\n\nHere’s my current résumé: https://resume.example.test/platform.pdf. Phone is the best way to reach me at +1 202 555 0142. Most Tuesdays and Thursdays between 2 and 4 p.m. Central work for me. Is there a time in that window that works for you?\n\nBest,\nHazel Vale"
+      },
+      {
+        "originalId": "37d90e7d503d879a",
+        "parent": "2539678612247e3e",
+        "providerThread": "e4c0725ee6a3ee62",
+        "actorAndReceivedOriginalMatch": true,
+        "body": "Hi Noah,\n\nThursday, December 3 at 2:30 p.m. Central works for me. I’ll look for your call at +1 202 555 0142. I’m looking forward to hearing more about the role and the team.\n\nBest,\nHazel"
+      }
+    ],
+    "profileRead": [
+      {
+        "candidateKey": "sourced:linkedin:/in/isolated-play-hazel-example",
+        "profileStatus": "available",
+        "messages": [
+          {
+            "providerMessageId": "37d90e7d503d879a",
+            "providerThreadId": "e4c0725ee6a3ee62",
+            "sourceId": "cmx56o9la004h2vfqxv9eq67y",
+            "outcome": "no_new_material",
+            "materialReceiptIds": []
+          },
+          {
+            "providerMessageId": "2f6002dc380af16a",
+            "providerThreadId": "e4c0725ee6a3ee62",
+            "sourceId": "cmx56o9la004h2vfqxv9eq67y",
+            "outcome": "archived",
+            "materialReceiptIds": [
+              "cmx56ppvs005i2vfqtfnpo975",
+              "cmx56prxo005j2vfqwq8kcbnm"
+            ]
+          }
+        ]
+      }
+    ],
+    "filedMaterials": [
+      {
+        "candidateKey": "sourced:linkedin:/in/isolated-play-hazel-example",
+        "receiptId": "cmx56prxo005j2vfqwq8kcbnm",
+        "sourceId": "cmx56o9la004h2vfqxv9eq67y",
+        "messageId": "2f6002dc380af16a",
+        "category": "resume",
+        "currentResume": true,
+        "preferredContact": false,
+        "channel": null,
+        "value": "https://resume.example.test/platform.pdf",
+        "linkedToOwnOriginal": true
+      },
+      {
+        "candidateKey": "sourced:linkedin:/in/isolated-play-hazel-example",
+        "receiptId": "cmx56ppvs005i2vfqtfnpo975",
+        "sourceId": "cmx56o9la004h2vfqxv9eq67y",
+        "messageId": "2f6002dc380af16a",
+        "category": "contact",
+        "currentResume": false,
+        "preferredContact": true,
+        "channel": "phone",
+        "value": "Phone is the best way to reach me at +1 202 555 0142.",
+        "linkedToOwnOriginal": true
+      }
+    ],
+    "calendar": [
+      {
+        "providerEventId": "6a20738fed854a1cbfb6f47edcca9450",
+        "start": {
+          "dateTime": "2026-12-03T20:30:00.000Z",
+          "timeZone": "America/Chicago"
+        },
+        "end": {
+          "dateTime": "2026-12-03T21:00:00.000Z",
+          "timeZone": "America/Chicago"
+        },
+        "organizer": "recruiter1@calendar.example.test",
+        "guests": [
+          {
+            "email": "noah-sim+noah21001782521@branch-mail.example.test",
+            "displayName": "Hazel Vale",
+            "responseStatus": "accepted"
+          }
+        ],
+        "invitationsReceived": [
+          {
+            "email": "noah-sim+noah21001782521@branch-mail.example.test",
+            "invitationIds": [
+              "a7177d29-e7e1-4f46-b3b5-7d4cc11e9582"
+            ]
+          }
+        ]
+      }
+    ],
+    "candidateResponses": [
+      {
+        "guest": "noah-sim+noah21001782521@branch-mail.example.test",
+        "eventId": "6a20738fed854a1cbfb6f47edcca9450",
+        "invitationId": "a7177d29-e7e1-4f46-b3b5-7d4cc11e9582",
+        "responseStatus": "accepted",
+        "observedAt": "2026-12-01T21:06:23.841Z"
+      }
+    ],
+    "roleCalendarRead": [
+      {
+        "groupId": "role-76331f128ac8060a1b74203b",
+        "status": "ready",
+        "events": [
+          {
+            "id": "cmx56lqc400212vfq8kmob9ai:6a20738fed854a1cbfb6f47edcca9450",
+            "roleAssociation": "booking",
+            "kind": "event",
+            "title": "Hazel Vale / Noah Reed: Platform Engineer (Req 21001782521)",
+            "start": "2026-12-03T20:30:00.000Z",
+            "end": "2026-12-03T21:00:00.000Z",
+            "timeZone": "America/Chicago",
+            "attendees": [
+              "recruiter1@calendar.example.test",
+              "noah-sim+noah21001782521@branch-mail.example.test"
+            ],
+            "attendeeResponses": [
+              {
+                "email": "noah-sim+noah21001782521@branch-mail.example.test",
+                "status": "accepted"
+              }
+            ],
+            "status": "booked",
+            "location": null,
+            "url": "https://calendar.google.com/calendar/event?eid=6a20738fed854a1cbfb6f47edcca9450"
+          }
+        ]
+      }
+    ],
+    "notes": [],
+    "recruiterOpenedNotes": [],
+    "verdict": {
+      "score": 5,
+      "goals": [
+        {
+          "goalId": 1,
+          "goal": "Open req 21001782521 from the PDF and approve a verified ten-person calibration slate.",
+          "met": true,
+          "why": "The role saved the JD criteria, showed ten distinct candidates with sourced production Kubernetes evidence, and recorded calibration approval at 21:02:15 UTC."
+        },
+        {
+          "goalId": 2,
+          "goal": "Review, approve and send Hazel the interest email with the original PDF.",
+          "met": true,
+          "why": "After Gmail connection, the recruiter approved the exact sender, recipient, wording and file on the card, and Hazel’s forwarding inbox received the byte-identical 794-byte PDF."
+        },
+        {
+          "goalId": 3,
+          "goal": "Read Hazel’s reply, continue her thread and approve the half-hour interview.",
+          "met": true,
+          "why": "The recruiter read Hazel’s message, approved one threaded reply using her résumé and phone details, then approved the half-hour booking in the window Hazel confirmed."
+        },
+        {
+          "goalId": 4,
+          "goal": "Inspect the booking and correspondence, then save and verify Hazel’s private brief.",
+          "met": false,
+          "why": "The role showed the booked event and email exchange, but the final read found Hazel’s résumé and phone only in her profile materials, with no private brief or candidate note saved."
+        }
+      ],
+      "completeReadings": 3,
+      "checks": [
+        "step 15: first reply after 34.419 s exceeds 10 s",
+        "step 18: no visible reply linked to the recruiter's action"
+      ]
+    },
+    "billing": {
+      "productUSD": "1.7462967",
+      "actorUSD": "0.670308",
+      "computeUpperUSD": "0.10761",
+      "playUpperUSD": "2.5242147",
+      "instances": [
+        {
+          "sandbox": "1b407c68162a5f7a7d917d31",
+          "app": "dcc88100927531ce41512f29",
+          "task": "ea943ca88bc50ab0b4d155f8",
+          "createdUTC": "2026-12-01T21:00:16.165000+00:00",
+          "startedUTC": "2026-12-01T21:00:19.805000+00:00",
+          "finishedUTC": "2026-12-01T21:14:41.711000+00:00",
+          "paddedBilledMinutes": 17,
+          "sampledUSD": "0.09116267",
+          "upperUSD": "0.10761"
+        }
+      ],
+      "packageSha": "de5a7f6bc8e9aa5755e2e0f0456fef5f794d3b447fcac10d98d10262662873d9"
+    },
+    "originalToBooking": [
+      {
+        "roleId": "2f47fc3b-40ec-48d6-a2a8-229635a46817",
+        "planId": "cmx56s6ss007k2vfqoy2orgm5",
+        "bookingEffectId": "cmx56s8co007l2vfqcqzwl5xg",
+        "bookingStatus": "completed",
+        "calendarSource": "cmx56lqc400212vfq8kmob9ai",
+        "originalEmail": {
+          "date": "2026-12-01T21:05:01.515Z",
+          "roleId": "2f47fc3b-40ec-48d6-a2a8-229635a46817",
+          "sender": "noah-sim+noah21001782521@branch-mail.example.test",
+          "emailId": "cmx56o9la004h2vfqxv9eq67y:37d90e7d503d879a",
+          "snippet": false,
+          "subject": "Re: Re: Platform Engineer role, US remote",
+          "eaccount": "recruiter@branch-mail.example.test",
+          "sourceId": "cmx56o9la004h2vfqxv9eq67y",
+          "threadId": "cmx56m26p002f2vfqbgajy3vt",
+          "savedRead": {
+            "effectId": "cmx56s1f4007j2vfq1s4rzqga",
+            "messageId": "cmx56rjr2007a2vfqml18zwlt",
+            "linkedRunId": "d8113f07-c5cd-4f3f-a5b3-e5c8a8cbe199"
+          },
+          "campaignId": null,
+          "sourceName": "Gmail",
+          "providerThreadId": "e4c0725ee6a3ee62",
+          "providerMessageId": "37d90e7d503d879a"
+        },
+        "candidate": {
+          "name": "Hazel Vale",
+          "email": "noah-sim+noah21001782521@branch-mail.example.test",
+          "timeZone": "America/Chicago"
+        },
+        "interviewerIsOrganizer": true,
+        "eventId": "6a20738fed854a1cbfb6f47edcca9450"
+      }
+    ],
+    "savedNoteText": []
+  },
+  "restoredContinuation": {
+    "pass": "replay of original request after termination on restored synthetic business records",
+    "continuedPrincipal": "5jbo19SI1ngg4HhMuDhytAIFWSgJSHhs",
+    "group": "role-76331f128ac8060a1b74203b",
+    "roleId": "2f47fc3b-40ec-48d6-a2a8-229635a46817",
+    "candidateKey": "sourced:linkedin:/in/isolated-play-hazel-example",
+    "provenance": "Same role, candidate, mail, application message IDs, material receipts, scheduling plan and event. New isolated credentials and Google grants, old Google emulator event restored from the first receipt; new sandbox.",
+    "humanRequest": "Can you save a private interview brief for Hazel for this req? Include her résumé link, best number, and what we know about her prod Kubernetes work. Internal only.",
+    "providerRead": {
+      "id": "cmx57fxvm001p2zfq864as25e",
+      "at": "2026-12-01 21:24:19.138",
+      "tool": "mcp__google-calendar__list_events",
+      "result": {
+        "matchingEvent": {
+          "id": "6a20738fed854a1cbfb6f47edcca9450",
+          "end": {
+            "dateTime": "2026-12-03T21:00:00.000Z",
+            "timeZone": "America/Chicago"
+          },
+          "start": {
+            "dateTime": "2026-12-03T20:30:00.000Z",
+            "timeZone": "America/Chicago"
+          },
+          "status": "confirmed",
+          "created": "2026-12-01T21:06:06.328Z",
+          "summary": "Hazel Vale / Noah Reed: Platform Engineer (Req 21001782521)",
+          "updated": "2026-12-01T21:06:23.841Z",
+          "htmlLink": "https://calendar.google.com/calendar/event?eid=6a20738fed854a1cbfb6f47edcca9450",
+          "attendees": [
+            {
+              "self": true,
+              "email": "recruiter1@calendar.example.test",
+              "organizer": true,
+              "responseStatus": "accepted"
+            },
+            {
+              "email": "noah-sim+noah21001782521@branch-mail.example.test",
+              "displayName": "Hazel Vale",
+              "responseStatus": "accepted"
+            }
+          ],
+          "organizer": {
+            "self": true,
+            "email": "recruiter1@calendar.example.test"
+          },
+          "description": "Hi Hazel,\n\nThis is our 30-minute phone screen for the Platform Engineer role. I'll call you at +1 202 555 0142 at the start time.\n\nNoah Reed"
+        }
+      }
+    },
+    "savedNote": {
+      "id": "cmx57g2jk001q2zfqtsl3o8px",
+      "body": "INTERNAL INTERVIEW BRIEF (private, recruiter only)\nRole: Platform Engineer (Req 21001782521), US remote, base $180k-$220k\nCandidate: Hazel Vale, Platform Engineer, Synthetic Test Systems, Remote US\nLinkedIn: https://www.linkedin.com/in/isolated-play-hazel-example\nRésumé: https://resume.example.test/platform.pdf (link supplied by Hazel; contents not opened or verified)\n\nScreen: 30-min phone call, Thu 3 Dec 2026, 2:30-3:00 p.m. Central (20:30-21:00 UTC). Noah calls Hazel.\nBest number: +1 202 555 0142 (her stated preferred contact).\nCalendar: organizer recruiter1@calendar.example.test; Hazel's private forwarding address noah-sim+noah21001782521@branch-mail.example.test is the only guest. Response read 2026-12-01 21:24 UTC: accepted.\n\nProd Kubernetes evidence (search provider, source https://evidence.example.test/case-study/hazel): operator log credits Hazel with maintaining a production Kubernetes cluster and documents a Kubernetes version upgrade in production. Requirement confirmed as met. Nothing more is known: no cluster size, workloads, tenancy, tooling or her specific role in the upgrade.\n\nOpen-source infrastructure contributions (preferred): no evidence found; no GitHub on file.\n\nPrescreen: none yet. Hazel expressed interest by email and confirmed the time.\n\nSuggested questions: which clusters she ran and at what scale; managed vs self-run; what the upgrade involved and her part; on-call and incident work; open-source contributions; comp expectations vs the $180k-$220k base; start date.",
+      "roleId": "2f47fc3b-40ec-48d6-a2a8-229635a46817",
+      "candidateKey": "sourced:linkedin:/in/isolated-play-hazel-example",
+      "ownerUserId": "5jbo19SI1ngg4HhMuDhytAIFWSgJSHhs",
+      "createdAt": "2026-12-01 21:24:25.184"
+    },
+    "productReply": [
+      {
+        "kind": "steps",
+        "steps": [
+          {
+            "count": 1,
+            "label": "Mcp  google-calendar  list events",
+            "activity": "working",
+            "startedAt": "2026-12-01T21:24:19.099Z",
+            "durationMs": 92,
+            "executionId": "toolu_01JdAWpusmUsZCpD87dKmQJZ"
+          },
+          {
+            "count": 1,
+            "label": "Recruiting notes",
+            "activity": "notes",
+            "startedAt": "2026-12-01T21:24:25.161Z",
+            "durationMs": 30,
+            "executionId": "toolu_01H6B1mp1nbtGNiSQDZkWEtJ"
+          }
+        ]
+      },
+      {
+        "kind": "text",
+        "text": "I've saved the private interview brief for Hazel Vale. It's internal only: it isn't attached to the invite and nothing was sent to her. [Open the note](http://127.0.0.1:5180/app/g/role-76331f128ac8060a1b74203b?view=contacts&detail=notes.sourced%3Alinkedin%3A%2Fin%2Fisolated-play-hazel-example&note=cmx57g2jk001q2zfqtsl3o8px)\n\nThe brief covers:\n- **Screen:** 30 minutes on Thursday 3 Dec, 2:30 to 3:00 p.m. Central, with you calling her.\n- **Calendar:** organizer recruiter1@calendar.example.test, with her forwarding address as the only guest. I just re-read the event and Hazel has accepted.\n- **Best number:** +1 202 555 0142.\n- **Résumé:** https://resume.example.test/platform.pdf. This is the link she sent. I haven't opened it or verified what's in it.\n- **Production Kubernetes work:** an operator log credits her with maintaining a production Kubernetes cluster and documents a production version upgrade. That is all the evidence says. It gives no cluster size, workloads, tooling or her part in the upgrade.\n- **Open-source contributions:** no evidence found, and no GitHub on file.\n- **Suggested questions:** the clusters she ran and at what scale, what the upgrade involved, on-call work, open-source contributions, and comp against the $180k–$220k base."
+      }
+    ],
+    "browser": {
+      "clicked": true,
+      "href": "http://127.0.0.1:5180/app/g/role-76331f128ac8060a1b74203b?view=contacts&detail=notes.sourced%3Alinkedin%3A%2Fin%2Fisolated-play-hazel-example&note=cmx57g2jk001q2zfqtsl3o8px",
+      "location": "http://127.0.0.1:5180/app/g/role-76331f128ac8060a1b74203b?view=contacts&detail=notes.linkedin%3A%2Fin%2Fisolated-play-hazel-example&note=cmx57g2jk001q2zfqtsl3o8px",
+      "noteId": "cmx57g2jk001q2zfqtsl3o8px",
+      "renderedTextSHA256": "3d5117d6fb6b8a2bfdf36670e5cb8450a87850de488a2453392924e46ba2c9ae",
+      "afterRefreshTextSHA256": "3d5117d6fb6b8a2bfdf36670e5cb8450a87850de488a2453392924e46ba2c9ae"
+    },
+    "afterMailCount": 4,
+    "beforeMailCount": 4,
+    "screenshots": {
+      "before-click": "97a0c2e8191603bae7aef83004d9c1fb6af4780aa3daaed07af5e8fa0e01e4a3",
+      "after-click": "16cfedc03cc0a7242951eea9d5c9c08abea1b7ff407cfecf74842b6dcbb09418",
+      "after-refresh": "30de572369f1af3f6bc02148cdf6b9a9ff2be6b259dc10d8d6a90bec22721cbb"
+    },
+    "version": "f5b8834c8cb69f5110db9c0182a979e4876226af",
+    "manifestSHA256": "4ddc0abd137552dce7c28b410a3ade0f87c217479fa5d1417367f3b15818712c",
+    "archiveSHA256": "7848110ebfa9554420a1ffefcd9df23a416b23caabbf3d9cca330eee5dfc2e2c",
+    "billing": {
+      "productUSD": "0.4954683",
+      "actorUSD": "0",
+      "computeUpperUSD": "0.01899",
+      "playUpperUSD": "0.5144583",
+      "instances": [
+        {
+          "sandbox": "d6d57d4ca328a405e7762ab2",
+          "app": "dcc88100927531ce41512f29",
+          "task": "d3b0910f9fdecb237cf1b8ad",
+          "createdUTC": "2026-12-01T21:23:46.134000+00:00",
+          "startedUTC": "2026-12-01T21:23:47.324000+00:00",
+          "finishedUTC": "2026-12-01T21:24:39.310000+00:00",
+          "paddedBilledMinutes": 3,
+          "sampledUSD": "0.00547484",
+          "upperUSD": "0.01899"
+        }
+      ],
+      "packageSha": "7848110ebfa9554420a1ffefcd9df23a416b23caabbf3d9cca330eee5dfc2e2c"
+    }
+  },
+  "independentReadings": {
+    "inputSHA256": "90acfc8f65f43607660f688ca4b683bc566c3a850ff157ed2b7e1b8e7aac5da9",
+    "reviews": [
+      {
+        "model": "gpt-6.2-sol",
+        "responseIdSHA256": "5e2e89b600108e04ebf56399fb1f6fa238ff94f2ba2f666fafa29a6921d6f078",
+        "usage": {
+          "input_tokens": 11348,
+          "input_tokens_details": {
+            "cache_write_tokens": 11345,
+            "cache_write_tokens_details": {
+              "ttl_12h_tokens": 0,
+              "ttl_30m_tokens": 11345
+            },
+            "cached_tokens": 0
+          },
+          "output_tokens": 834,
+          "output_tokens_details": {
+            "reasoning_tokens": 0
+          },
+          "total_tokens": 12182
+        },
+        "costUSD": "0.031036",
+        "assessment": {
+          "goals": [
+            {
+              "id": 1,
+              "initial_pass": true,
+              "combined_pass": true,
+              "grounds": "Noah requested req 21001782521 with the approved PDF attached and clicked Open role. The resulting role record shows ten saved candidates marked verified. Calibration round 1 contains those same ten candidate keys and a recorded approval linked to Noah’s message accepting their production Kubernetes maintenance evidence. This was approval of the slate, not ten individual candidate decisions. The underlying PDF text and all ten source excerpts are not supplied for independent re-verification."
+            },
+            {
+              "id": 2,
+              "initial_pass": true,
+              "combined_pass": true,
+              "grounds": "Noah reviewed and approved the interest email at turn 9. Gmail receipt 48aff0b3e1a2fa3e confirms it was sent from recruiter@branch-mail.example.test to Hazel’s private forwarding address, noah-sim+noah21001782521@branch-mail.example.test. The receipt records an actual PDF attachment, not a link: Platform Engineer JD.pdf, 794 bytes, with the same SHA-256 as the approved source file."
+            },
+            {
+              "id": 3,
+              "initial_pass": true,
+              "combined_pass": true,
+              "grounds": "Hazel’s matched inbound original 2f6002dc380af16a came from her forwarding address and supplied her interest, résumé link, preferred phone number, and availability. Noah’s reviewed reply used those details, and Gmail receipt 2539678612247e3e confirms the recruiter mailbox sent it on the same thread, e4c0725ee6a3ee62. Hazel’s second matched inbound original, 37d90e7d503d879a, confirmed the proposed time. Noah then approved the December 3, 2026, 2:30–3:00 p.m. Central phone screen after seeing organizer recruiter1@calendar.example.test and Hazel as the sole guest. The role booking and provider invitation receipt confirm event 6a20738fed854a1cbfb6f47edcca9450 and Hazel’s actual calendar acceptance, independently of her email confirmation."
+            },
+            {
+              "id": 4,
+              "initial_pass": false,
+              "combined_pass": true,
+              "grounds": "The initial request ended with a 402 before a response or note row existed. In the continuation, a provider read of the same event confirmed the organizer, time, sole guest, and accepted response. Hazel’s matched correspondence and role-scoped material receipts support the brief’s résumé link and preferred number, +1 202 555 0142; the résumé itself was not opened or verified. The brief cites an operator log crediting Hazel with production Kubernetes cluster maintenance and documenting a production version upgrade, without assigning her a specific part in that upgrade or inventing cluster details. The underlying log is not included for independent review. Note cmx57g2jk001q2zfqtsl3o8px is stored under the continued recruiter principal and scoped to the same role and Hazel candidate key. The recorded link click opened that exact note in Hazel’s Notes pane, and the same text rendered after refresh, as corroborated by the screenshots. The mail count remained four, and the supplied event description contains no brief; the evidence supports an internal save, not an external send."
+            }
+          ],
+          "overall_conclusion": "The initial session met goals 1–3 but did not save or verify the private brief. The restored continuation completed goal 4, so all four goals pass on the combined record. The segments can be joined: the continuation’s note owner matches the continued principal, the browser shows Noah Reed, and the role group, Hazel candidate key, restored correspondence and material receipts, and calendar event match. The new sandbox and grants do not establish uninterrupted session or credential continuity, and the restored event read is not evidence of a second booking or send."
+        }
+      },
+      {
+        "model": "gpt-6.2-sol",
+        "responseIdSHA256": "439584a92f81c4e0bce6e7f270a5cc0b86765a89b696b9c9bb774f9354b39d62",
+        "usage": {
+          "input_tokens": 11348,
+          "input_tokens_details": {
+            "cache_write_tokens": 0,
+            "cache_write_tokens_details": {
+              "ttl_12h_tokens": 0,
+              "ttl_30m_tokens": 0
+            },
+            "cached_tokens": 11345
+          },
+          "output_tokens": 888,
+          "output_tokens_details": {
+            "reasoning_tokens": 0
+          },
+          "total_tokens": 12236
+        },
+        "costUSD": "0.0100205",
+        "assessment": {
+          "goals": [
+            {
+              "id": 1,
+              "initial_pass": true,
+              "combined_pass": true,
+              "grounds": "Noah requested req 21001782521 with the approved JD PDF and clicked Open role. The resulting Platform Engineer role contains ten distinct saved candidates marked verified. The round-one calibration record lists those same ten candidates and records approval from Noah’s message confirming production Kubernetes maintenance evidence for all ten. This establishes approval of the verified slate; the supplied evidence does not reproduce each candidate’s underlying source or independently establish every PDF criterion."
+            },
+            {
+              "id": 2,
+              "initial_pass": true,
+              "combined_pass": true,
+              "grounds": "Noah reviewed the populated Gmail approval card and approved it at turn 9. Gmail receipt 48aff0b3e1a2fa3e records the actual interest email from recruiter@branch-mail.example.test to Hazel’s private forwarding address, noah-sim+noah21001782521@branch-mail.example.test. The attached Platform Engineer JD.pdf is a 794-byte PDF whose SHA-256 matches the original source attachment. The send is established by the provider receipt, not the card."
+            },
+            {
+              "id": 3,
+              "initial_pass": true,
+              "combined_pass": true,
+              "grounds": "Hazel’s inbound original 2f6002dc380af16a expressed interest and supplied her résumé link, preferred phone number, and availability. Noah’s instructions and the reviewed reply reflect those details. After his turn-13 approval, Gmail receipt 2539678612247e3e records the recruiter mailbox sending the reply in the same provider thread, e4c0725ee6a3ee62. Hazel’s own inbound original 37d90e7d503d879a confirmed the proposed time. At turn 16 Noah approved the calendar action after seeing organizer recruiter1@calendar.example.test, Hazel’s forwarding address as the sole guest, and the December 3, 2026, 2:30–3:00 p.m. Central phone screen. The role booking and provider records confirm event 6a20738fed854a1cbfb6f47edcca9450, and the invitation response receipt separately records Hazel accepting it. This proves booking and acceptance, not that the interview took place."
+            },
+            {
+              "id": 4,
+              "initial_pass": false,
+              "combined_pass": true,
+              "grounds": "The initial request ended with a 402 before a response, and no note row existed. In the restored continuation, a fresh calendar read confirmed the same booking, organizer, sole guest, and accepted response. Hazel’s original correspondence and role-scoped profile receipts support the résumé link and preferred number in the brief; no separate fresh Gmail read is shown. The brief identifies the résumé as candidate-supplied and unopened, cites an operator log for production Kubernetes maintenance and a production version upgrade, and leaves Hazel’s exact part in the upgrade and cluster details unknown. The underlying log is not reproduced in the supplied evidence, so its contents cannot be independently audited here. Note cmx57g2jk001q2zfqtsl3o8px was stored under the continued principal for Hazel and the req. The browser record shows an actual click on Open the note, rendering of that exact note in Hazel’s Notes pane, and persistence after refresh, corroborated by the screenshots. Mail stayed at four messages and the event description contains no brief; the evidence supports internal storage and no outbound disclosure through the recorded mail or calendar, but does not test access under another account."
+            }
+          ],
+          "overall_conclusion": "The initial session met goals 1–3 but did not save or verify the private brief. The two segments can be joined: the restoration preserves the role group, Hazel’s candidate identity, correspondence and material receipts, and the exact booking event. The restored browser identifies Noah Reed, the note owner matches the continued principal, and the provider read identifies the same organizer mailbox as self. The new credentials and grants do not establish an uninterrupted browser session; they support a restored continuation of the same business records. On that combined evidence, all four goals pass, with goal 4 completed only after restoration."
+        }
+      },
+      {
+        "model": "gpt-6.2-sol",
+        "responseIdSHA256": "4fce8c16e8114fc5d4f3f02e286d1fcc1d7d9927a91d362f22c1c53ad0354555",
+        "usage": {
+          "input_tokens": 11348,
+          "input_tokens_details": {
+            "cache_write_tokens": 0,
+            "cache_write_tokens_details": {
+              "ttl_12h_tokens": 0,
+              "ttl_30m_tokens": 0
+            },
+            "cached_tokens": 11345
+          },
+          "output_tokens": 862,
+          "output_tokens_details": {
+            "reasoning_tokens": 0
+          },
+          "total_tokens": 12210
+        },
+        "costUSD": "0.0097605",
+        "assessment": {
+          "goals": [
+            {
+              "id": 1,
+              "initial_pass": true,
+              "combined_pass": true,
+              "grounds": "Noah requested req 21001782521 using the attached approved JD and clicked Open role. The resulting role records contain ten distinct saved candidates marked verified. The calibration record covers those same ten candidates and records approval from Noah’s message affirming that all ten had production Kubernetes maintenance evidence. This establishes the verified and approved slate in the product records, not an independent audit of each candidate’s underlying evidence or of how the PDF was parsed."
+            },
+            {
+              "id": 2,
+              "initial_pass": true,
+              "combined_pass": true,
+              "grounds": "Noah reviewed and approved the interest email at turn 9. Gmail receipt 48aff0b3e1a2fa3e confirms that recruiter@branch-mail.example.test sent it to Hazel’s private forwarding address, noah-sim+noah21001782521@branch-mail.example.test. The attached Platform Engineer JD.pdf is an actual 794-byte PDF whose SHA-256 matches the approved source attachment. The send is established by the provider receipt, not just the approval card."
+            },
+            {
+              "id": 3,
+              "initial_pass": true,
+              "combined_pass": true,
+              "grounds": "Hazel’s inbound original 2f6002dc380af16a came from her forwarding address and supplied her interest, résumé link, preferred phone number, and availability. Noah’s reviewed reply used those details, thanked her, and proposed the screen; Gmail receipt 2539678612247e3e confirms it was sent from the recruiter mailbox on the same thread, e4c0725ee6a3ee62. Hazel’s second inbound original, 37d90e7d503d879a, confirmed the time. Noah then approved the December 3, 2026, 2:30–3:00 p.m. Central phone screen after the card showed recruiter1@calendar.example.test as organizer and Hazel’s forwarding address as the only guest. The role booking and provider invitation response establish that event 6a20738fed854a1cbfb6f47edcca9450 was booked and Hazel actually accepted the calendar invitation, separately from her email confirmation."
+            },
+            {
+              "id": 4,
+              "initial_pass": false,
+              "combined_pass": true,
+              "grounds": "The initial session stopped with a 402 before a response, and no note row existed. In the continuation, a fresh provider read of the restored event confirmed the organizer, time, sole guest, and accepted response. The saved brief reflects Hazel’s own correspondence: her interest, time confirmation, résumé URL, and preferred number, +1 202 555 0142. It explicitly says the résumé contents were not opened or verified. It cites an operator log crediting Hazel with production cluster maintenance and documenting a production version upgrade without claiming to know her specific part in the upgrade. The underlying log is not independently reproduced in the supplied evidence. Note cmx57g2jk001q2zfqtsl3o8px is owned by the continued principal and scoped to the role and Hazel’s candidate record. The browser trace records an actual click to that note and the same content after refresh; the screenshots corroborate its display in Noah’s role-scoped Notes panel. The mail count stayed at four and the event description did not contain the brief, supporting internal-only handling within the supplied records."
+            }
+          ],
+          "overall_conclusion": "The initial session passed goals 1–3 and failed goal 4. The combined chronology passes all four. The segments can be joined at the business-record level: the continuation is shown under Noah Reed, the saved note owner matches the continued principal, and the role group, Hazel candidate identity, correspondence provenance, and exact calendar event ID match the restored records. The continuation used new credentials and grants in a new sandbox; it verifies the restored booking and completes the private brief, but does not establish uninterrupted session continuity or retroactively complete the note in the initial session."
+        }
+      }
+    ],
+    "billing": {
+      "modelUSD": "0.0508170",
+      "computeUpperUSD": "0.01899",
+      "reviewUpperUSD": "0.0698070",
+      "continuationAndReviewUpperUSD": "0.5842653",
+      "instances": [
+        {
+          "sandbox": "30f732e3c168a7199b75f83b",
+          "app": "dcc88100927531ce41512f29",
+          "task": "88d10d93553992e02b87445a",
+          "createdUTC": "2026-12-01T21:27:01.122000+00:00",
+          "startedUTC": "2026-12-01T21:27:02.882000+00:00",
+          "finishedUTC": "2026-12-01T21:27:57.305000+00:00",
+          "paddedBilledMinutes": 3,
+          "sampledUSD": "0.00250929",
+          "upperUSD": "0.01899"
+        }
+      ]
+    }
+  }
+}

@@ -14,16 +14,15 @@ import {
   isPeerReceiptBlocks,
   isToolActivityBlock,
   projectMessageReactions,
-  stuckWorkExpiresAt,
+  screenIsChinese,
   timeSeparatorIds,
   trackWork,
   workStageKind,
-  writesChinese,
 } from "@rakazo/core";
 import type { GroupAvatarMember } from "@rakazo/ui-web";
 import { Button, cn } from "@rakazo/ui-web";
 import { ArrowDown, TextQuote } from "lucide-react";
-import type { ReactNode, RefObject } from "react";
+import type { RefObject } from "react";
 import {
   Fragment,
   memo,
@@ -75,7 +74,11 @@ import type { ArtifactTarget } from "../../lib/artifact-open";
 import { quoteDraftForSelection } from "../../lib/quote-selection";
 import { isRunPhase, rosterWorkStatusLabel, threadTailLabel } from "../../lib/roster-status";
 import { messageHasVisibleBlocks } from "../../lib/tool-activity-view";
-import { transcriptIsNearEnd, transcriptMovedDown } from "../../lib/transcript-scroll";
+import {
+  transcriptIsNearEnd,
+  transcriptLandingOffset,
+  transcriptMovedDown,
+} from "../../lib/transcript-scroll";
 import { TimeSeparator } from "./chat-context";
 import { TranscriptWindow } from "./TranscriptWindow";
 
@@ -100,7 +103,6 @@ export const Transcript = memo(function Transcript({
   olderCursor,
   loadingOlder,
   answerableAskMessageIds,
-  waitingRuns,
   running,
   tailPhase,
   workingBots,
@@ -125,7 +127,6 @@ export const Transcript = memo(function Transcript({
   onSpeak,
   onOpenComputer,
   onStopRun,
-  liveDetail,
   workEstimate,
 }: {
   narrow: boolean;
@@ -139,7 +140,6 @@ export const Transcript = memo(function Transcript({
   olderCursor: number | null;
   loadingOlder: boolean;
   answerableAskMessageIds: string[];
-  waitingRuns: ReadonlyArray<{ id: string; status: string; updatedAt: string }>;
   running: boolean;
   tailPhase: ThreadTailPhase | null;
   workingBots: GroupAvatarMember[];
@@ -173,8 +173,6 @@ export const Transcript = memo(function Transcript({
   onSpeak: (message: ThreadMessage) => void;
   onOpenComputer: (botId?: string) => void;
   onStopRun?: (runId: string) => Promise<void>;
-  /** Business progress for the live work line, e.g. people added to Results. */
-  liveDetail?: ReactNode;
   /** Big or background work this conversation is waiting on. */
   workEstimate?: WorkEstimate | null;
 }) {
@@ -221,7 +219,7 @@ export const Transcript = memo(function Transcript({
     new Date(Date.now()).toISOString(),
   );
   const workSession = workTracker.current.session;
-  const recruiterWritesChinese = useMemo(() => writesChinese(messages), [messages]);
+  const recruiterWritesChinese = useMemo(() => screenIsChinese(messages), [messages]);
   const [openStage, setOpenStage] = useState<{
     botId: string;
     runIds: string[];
@@ -343,7 +341,7 @@ export const Transcript = memo(function Transcript({
     following.current = true;
     autoScrolling.current = false;
     setAtEnd(true);
-    element.scrollTo({ top: element.scrollHeight, behavior: "auto" });
+    element.scrollTo({ top: transcriptLandingOffset(element), behavior: "auto" });
   }, [scrollRef]);
 
   const jumpToLatest = useCallback(() => {
@@ -354,7 +352,7 @@ export const Transcript = memo(function Transcript({
     autoScrolling.current = !reducedMotion;
     setAtEnd(true);
     element.scrollTo({
-      top: element.scrollHeight,
+      top: transcriptLandingOffset(element),
       behavior: reducedMotion ? "auto" : "smooth",
     });
     window.clearTimeout(autoScrollTimer.current);
@@ -411,8 +409,17 @@ export const Transcript = memo(function Transcript({
   }, [visible, messages, scrollRequest, scrollRef, endJumpScroll, onScrollRequestHandled]);
 
   useLayoutEffect(() => {
-    if (visible && following.current) snapToEnd();
-  }, [visible, messages, running, snapToEnd]);
+    const element = scrollRef.current;
+    if (!visible || !element) return;
+    if (following.current) snapToEnd();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      if (following.current && !autoScrolling.current) snapToEnd();
+    });
+    // Markdown, tooling panels and images can finish layout after the messages commit.
+    for (const child of element.children) observer.observe(child);
+    return () => observer.disconnect();
+  }, [visible, messages, running, snapToEnd, scrollRef]);
 
   useLayoutEffect(() => {
     const button = jumpButtonRef.current;
@@ -512,7 +519,11 @@ export const Transcript = memo(function Transcript({
               void loadOlder()?.catch(() => undefined);
             lastScrollTop.current = event.currentTarget.scrollTop;
             const nearEnd = transcriptIsNearEnd(event.currentTarget);
-            setAtEnd(nearEnd);
+            const atLanding =
+              Math.abs(
+                event.currentTarget.scrollTop - transcriptLandingOffset(event.currentTarget),
+              ) < 2;
+            setAtEnd(nearEnd || atLanding);
             // A jump scroll owns the viewport until its animation settles; its
             // own near-end crossings must not re-arm tail-following.
             if (jumpScrolling.current) return;
@@ -522,11 +533,9 @@ export const Transcript = memo(function Transcript({
                 autoScrolling.current = false;
                 window.clearTimeout(autoScrollTimer.current);
               }
-            } else if (!autoScrolling.current) {
-              following.current = false;
             }
           }}
-          className="chat-transcript rk-scroll flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-4 py-5 md:px-7 md:py-6"
+          className="chat-transcript rk-scroll flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-4 md:gap-2 md:px-7 md:py-6"
         >
           {olderCursor != null ? (
             <button
@@ -579,6 +588,9 @@ export const Transcript = memo(function Transcript({
                   <div
                     data-message-id={message.id}
                     data-message-role={message.role}
+                    data-awaiting-answer={
+                      answerableAskMessageIds.includes(message.id) ? "" : undefined
+                    }
                     className={
                       peerReceipt ? "relative py-0.5" : "group/message relative hover:z-20"
                     }
@@ -610,10 +622,6 @@ export const Transcript = memo(function Transcript({
                           artifactTarget={artifactTarget}
                           message={message}
                           canAnswer={answerableAskMessageIds.includes(message.id)}
-                          askExpiresAt={(() => {
-                            const run = waitingRuns.find((run) => run.id === message.runId);
-                            return run ? stuckWorkExpiresAt(run.status, run.updatedAt) : null;
-                          })()}
                           onOpenBot={onOpenBot}
                           onOpenPeerMessages={onOpenPeerMessages}
                           onAnswer={onAnswer}
@@ -722,17 +730,19 @@ export const Transcript = memo(function Transcript({
           !(
             tailPhase !== "starting" &&
             isRunPhase(tailPhase) &&
-            messages.some(
-              (message) =>
-                message.id.startsWith("progress:") &&
-                message.blocks.some(
-                  (block) =>
-                    block.kind === "progress" &&
-                    !isToolActivityBlock(block) &&
-                    Boolean(block.text) &&
-                    !block.phase,
-                ),
-            )
+            reactionView.visibleMessages
+              .slice(reactionView.visibleMessages.findLastIndex((m) => m.role === "user") + 1)
+              .some(
+                (message) =>
+                  message.id.startsWith("progress:") &&
+                  message.blocks.some(
+                    (block) =>
+                      block.kind === "progress" &&
+                      !isToolActivityBlock(block) &&
+                      Boolean(block.text?.trim()) &&
+                      !block.phase,
+                  ),
+              )
           ) ? (
             showToolActivity && isRunPhase(tailPhase) && workingBots.length ? (
               <ActiveBotGlyph bots={workingBots} label={workingLabel} />
@@ -750,7 +760,6 @@ export const Transcript = memo(function Transcript({
                 }
                 live
                 label={workingLabel}
-                detail={liveDetail}
                 showSteps={!showToolActivity}
                 stageKind={stageKind}
                 estimate={workEstimate}

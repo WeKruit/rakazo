@@ -1,5 +1,6 @@
 import type { ArtifactStore, ConnectorProvider, JobPublisher } from "@rakazo/adapter-kit";
 import type { Actor, GlobalRecruitingInboxInput } from "@rakazo/contracts";
+import { needsInboxAttachmentRead } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import {
   createGroupRepos,
@@ -40,7 +41,7 @@ export async function getGlobalRecruitingInbox(
     if (!input.thread?.emailId || page.items.length !== 1) return page;
     const entry = page.items[0]!;
     const message = entry.email;
-    if (!message.snippet) return page;
+    if (!message.snippet && !needsInboxAttachmentRead(message)) return page;
     const role = page.roles.find((role) => role.id === entry.roleId);
     // Mail a conversation sent outside a role is shown as stored; no role reads it live.
     if (!role && page.conversations.some((conversation) => conversation.id === entry.roleId))
@@ -146,22 +147,15 @@ function refreshSendingRoles(
   const now = Date.now();
   void Promise.resolve()
     .then(() =>
-      deps.prisma.externalEffect.findMany({
-        where: {
-          spaceId: actor.spaceId,
-          run: { userId: actor.userId, spaceId: actor.spaceId },
-          kind: "instantly_role_campaign",
-          status: "completed",
-        },
+      deps.prisma.recruitingRoleCampaign.findMany({
+        where: { spaceId: actor.spaceId, userId: actor.userId },
         orderBy: { updatedAt: "desc" },
         take: 20,
-        select: { request: true },
+        select: { roleId: true },
       }),
     )
     .then(async (bindings) => {
-      const sending = new Set(
-        bindings.map((binding) => (binding.request as { roleId?: unknown } | null)?.roleId),
-      );
+      const sending = new Set(bindings.map((binding) => binding.roleId));
       const due = roles
         .filter((role) => sending.has(role.id))
         .filter(

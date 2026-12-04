@@ -248,23 +248,12 @@ async function seedFixture(app: App, prisma: PrismaClient) {
     blocks: [{ kind: "text", text: "The fixture launch plan is ready." }],
   });
 
-  const task = await prisma.task.create({
-    data: {
-      spaceId: botThread.spaceId,
-      userId: botThread.userId,
-      botId: researcher.id,
-      threadId: botThread.id,
-      prompt: "Prepare the fixture workspace",
-      status: "completed",
-    },
-  });
   await prisma.run.create({
     data: {
       spaceId: botThread.spaceId,
       userId: botThread.userId,
       botId: researcher.id,
       threadId: botThread.id,
-      taskId: task.id,
       status: "completed",
       trigger: "user",
       modelProvider: "scripted",

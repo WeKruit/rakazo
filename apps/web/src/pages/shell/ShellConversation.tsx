@@ -1,5 +1,6 @@
+import { isRoleConversation } from "../../lib/role-conversation";
 import { i18n } from "@lingui/core";
-import { Plural, Trans, useLingui } from "@lingui/react/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { LinkFaviconsContext } from "@rakazo/chat-ui/web-lazy";
 import type { ThreadMessage } from "@rakazo/contracts";
 import {
@@ -8,10 +9,9 @@ import {
   currentSuggestion,
   isActive,
   isApprovalAskBlock,
-  reopenedAskMessageIds,
   retryMessageText,
+  screenIsChinese,
   threadTailPhase,
-  writesChinese,
 } from "@rakazo/core";
 import { BotAvatar, Button, cn, GroupAvatar } from "@rakazo/ui-web";
 import {
@@ -28,7 +28,7 @@ import type { ComponentProps, CSSProperties } from "react";
 import { useCallback, useMemo, useState } from "react";
 import { MessageSkeleton } from "../../components/ai/primitives";
 import type { AskPanel } from "../../components/ask-panel";
-import { AskPanelContext, AskSuggestionContext } from "../../components/ask-panel";
+import { AskPanelContext, AskSuggestionContext, RoleFeedbackContext } from "../../components/ask-panel";
 import { lazyPanel } from "../../components/ErrorBoundary";
 import { PaneResizeHandle } from "../../components/PaneResizeHandle";
 import { startCall } from "../../lib/call-session";
@@ -51,12 +51,12 @@ import {
 } from "../recruiting/dashboard-drilldown";
 import { KruitWorkMenu } from "../recruiting/KruitWorkMenu";
 import { RetryNotice } from "../recruiting/RetryNotice";
+import { SearchRequestProgress } from "../recruiting/SearchRequestProgress";
 import { RoleDetailsMenu } from "../recruiting/RoleDetailsMenu";
 
 import type { SchedulingPlanHandoff } from "../recruiting/SchedulingPlan";
 import { TabLoading, useKeyedRead } from "../recruiting/shared";
 import { Composer } from "../shell/Composer";
-import { EffortPicker } from "../shell/effort-picker";
 import { Transcript } from "../shell/Transcript";
 import type { useShellController } from "../shell/useShellController";
 import { WindowChrome } from "../WindowChrome";
@@ -100,7 +100,8 @@ export function ShellConversation({
 }) {
   const { t } = useLingui();
   const [mountedOutreachThread, setMountedOutreachThread] = useState<string>();
-  const { setReplyTarget, setReplyQuote, peopleAdded, workEstimate } = model;
+  const { setReplyTarget, setReplyQuote, workEstimate } = model;
+  const sendingHere = model.sending || (!!model.groupId && model.submittingRoleGroup === model.groupId);
   // Stable handlers keep the memoized transcript from re-rendering when a panel changes.
   const replyTo = useCallback(
     (message: ThreadMessage) => {
@@ -115,13 +116,6 @@ export function ShellConversation({
       setReplyQuote(quote);
     },
     [setReplyTarget, setReplyQuote],
-  );
-  const liveDetail = useMemo(
-    () =>
-      peopleAdded ? (
-        <Plural value={peopleAdded} one="# person added" other="# people added" />
-      ) : undefined,
-    [peopleAdded],
   );
   const {
     currentWorkspaceRead,
@@ -258,32 +252,28 @@ export function ShellConversation({
     if (emptyCrmChat) onAttachmentPick(files, composerDraftKey);
     else onAttachmentPick(files);
   };
-  // A timed-out question, or a connect card, still takes an answer after its wait ended.
-  const reopenedAskKey = reopenedAskMessageIds(
-    activeSnapshot ? { ...activeSnapshot, messages: transcriptMessages } : null,
-  ).join(",");
-  const transcriptAskIds = useMemo(
-    () => [...answerableAskIds, ...(reopenedAskKey ? reopenedAskKey.split(",") : [])],
-    [answerableAskIds, reopenedAskKey],
-  );
-  // The card after a calibration round takes votes on its people right in the chat.
-  const latestAskId = inGroup && !emptyCrmChat ? transcriptAskIds.at(-1) : undefined;
+  const transcriptAskIds = answerableAskIds;
+  // A calibration round's votes go on the open card of the run whose call recorded the round.
+  const askKey = inGroup && !emptyCrmChat ? transcriptAskIds.join(",") : "";
   const calibration = useKeyedRead(
-    latestAskId && groupId ? JSON.stringify(["chatCalibrationRound", groupId, latestAskId]) : null,
+    askKey && groupId ? JSON.stringify(["chatCalibrationRound", groupId, askKey]) : null,
     () => rpc.recruiting.calibrationRound({ groupId: groupId! }),
   );
-  const calibrationRound = latestAskId ? calibration.data?.round : undefined;
+  const calibrationRound = askKey ? calibration.data?.round : undefined;
+  const calibrationRunId = askKey ? calibration.data?.runId : undefined;
   const askPanel = useCallback<AskPanel>(
     (message, block, answer) =>
       calibrationRound &&
       calibrationRound.approvedAt === null &&
-      message.id === latestAskId &&
+      calibrationRunId &&
+      !transcriptMessages.some(m => m.runId === calibrationRunId && m.blocks.some(b => b.kind === "text" && b.recruitingRoundList?.roundId)) &&
+      message.runId === calibrationRunId &&
+      transcriptAskIds.includes(message.id) &&
       block.actions?.length &&
-      !isApprovalAskBlock(block) &&
-      Date.parse(message.createdAt) >= Date.parse(calibrationRound.createdAt) ? (
+      !isApprovalAskBlock(block) ? (
         <CalibrationRoundView round={calibrationRound} onSendFeedback={answer} />
       ) : null,
-    [calibrationRound, latestAskId],
+    [calibrationRound, calibrationRunId, transcriptAskIds, transcriptMessages],
   );
   // The same gray suggestion fills the newest card's answer box with Tab.
   const composerSuggestion =
@@ -304,6 +294,18 @@ export function ShellConversation({
   );
   // While another role opens, its predecessor's pages and chat are not shown under its name.
   const switchingRole = Boolean(openingCrmRole && !openingCrmRole.error);
+  const resultsTarget = inGroup ? groupId && { groupId } : active && { botId: active.id };
+  const resultsRound =
+    recruitingWorkspaceView === "results" && !emptyCrmChat && knownThreadId && resultsTarget ? (
+      <CalibrationRoundCard
+        conversation={resultsTarget}
+        refreshSignal={recruitingRefresh}
+        readCache={recruitingReadCache.current}
+        readCacheScope={recruitingCacheScope}
+        onSend={sendRoleText}
+        hideWhenAccepted
+      />
+    ) : null;
   return (
     <main
       aria-hidden={mobileSidebarOpen || undefined}
@@ -403,6 +405,7 @@ export function ShellConversation({
             recruitingWorkspaceView === "contacts" && "hire-contacts-view",
           )}
         >
+          {effectiveCrmSelection && resultsRound}
           {effectiveCrmSelection ? (
             <RecruitingPanel
               onAskChat={(text) => openRoleChat(text)}
@@ -498,6 +501,7 @@ export function ShellConversation({
                 </>
               ) : (
                 <InterviewTab
+                  eventId={searchParams.get("event") ?? undefined}
                   onReviewSchedulingPlan={reviewSchedulingPlan}
                   threadId={knownThreadId}
                   roleId={currentBindingRead.workspace.role.id}
@@ -523,16 +527,7 @@ export function ShellConversation({
           )}
         >
           <div className="recruiting-workspace-content">
-            {recruitingWorkspaceView === "results" ? (
-              <CalibrationRoundCard
-                conversation={inGroup ? { groupId: groupId! } : { botId: active!.id }}
-                refreshSignal={recruitingRefresh}
-                readCache={recruitingReadCache.current}
-                readCacheScope={recruitingCacheScope}
-                onSend={sendRoleText}
-                hideWhenAccepted
-              />
-            ) : null}
+            {resultsRound}
             <RecruitingPanel
               onAskChat={(text) => openRoleChat(text)}
               onImportFile={importCandidates}
@@ -568,11 +563,13 @@ export function ShellConversation({
               onCandidateFeedback={feedbackCandidate}
               candidateFeedbackRecipients={candidateFeedbackRecipients}
             />
-            <div className="flex justify-end py-4">
-              <Button variant="outline" onClick={() => openRoleChat()}>
-                <Trans>Refine in chat</Trans>
-              </Button>
-            </div>
+            {!roleChatWorkspace ? (
+              <div className="flex justify-end py-4">
+                <Button variant="outline" onClick={() => openRoleChat()}>
+                  <Trans>Refine in chat</Trans>
+                </Button>
+              </div>
+            ) : null}
           </div>
         </div>
       ) : null}
@@ -586,7 +583,7 @@ export function ShellConversation({
           onClick={() => openRoleChat()}
         >
           <Sparkles size={17} aria-hidden />
-          <Trans>Chat with WeKruit</Trans>
+          <Trans>Open role chat</Trans>
         </Button>
       ) : null}
       <div
@@ -745,7 +742,7 @@ export function ShellConversation({
                         </span>
                       </div>
                     </div>
-                  ) : inGroup && groupId && !groupId.startsWith("recruiting-global-") ? (
+                  ) : isRoleConversation(activeGroup) ? (
                     <div className="min-w-0">
                       <p className="text-xs leading-snug text-muted-foreground">
                         <Trans>Role conversation</Trans>
@@ -771,10 +768,7 @@ export function ShellConversation({
                 </div>
                 <div className="flex shrink-0 items-center gap-1">
                   {!showToolActivity ? <KruitWorkMenu onOpen={openRecruitingView} /> : null}
-                  {!showToolActivity &&
-                  inGroup &&
-                  groupId &&
-                  !groupId.startsWith("recruiting-global-") ? (
+                  {!showToolActivity && isRoleConversation(activeGroup) ? (
                     <RoleDetailsMenu />
                   ) : null}
                   {roleChatWorkspace ? (
@@ -880,7 +874,7 @@ export function ShellConversation({
                   ) : null}
                 </div>
               </div>
-              {!active && !activeGroup && initialBotsLoaded ? (
+              {!model.botId && !groupId && !active && !activeGroup && initialBotsLoaded ? (
                 <div className="grid flex-1 place-items-center">
                   <Button
                     onClick={() =>
@@ -900,7 +894,7 @@ export function ShellConversation({
               ) : !showToolActivity &&
                 groupId?.startsWith("recruiting-global-") &&
                 !transcriptMessages.length &&
-                !transcriptRunning &&
+                !transcriptRunning && !sendingHere &&
                 !activeSnapshot.olderCursor ? (
                 <KruitWelcome
                   onExample={(text) =>
@@ -908,8 +902,21 @@ export function ShellConversation({
                   }
                 />
               ) : (
+                <RoleFeedbackContext.Provider value={inGroup && !emptyCrmChat ? {send:sendRoleText,refreshSignal:recruitingRefresh} : null}>
                 <AskPanelContext.Provider value={askPanel}>
                   <AskSuggestionContext.Provider value={askSuggestion}>
+                    {inGroup &&
+                    activeGroup?.id === activeSnapshot.groupId &&
+                    activeGroup?.progress?.activeSearchRunId &&
+                    activeGroup.progress.searchBudget ? (
+                      <div
+                        role="status"
+                        aria-label={t`Search in progress`}
+                        className="px-4 py-2 text-sm text-muted-foreground"
+                      >
+                        <SearchRequestProgress progress={activeGroup.progress} showBudget />
+                      </div>
+                    ) : null}
                     <Transcript
                       key={emptyCrmChat ? composerDraftKey : activeSnapshot?.threadId}
                       narrow={roleChatWorkspace || !showToolActivity}
@@ -923,15 +930,9 @@ export function ShellConversation({
                       olderCursor={emptyCrmChat ? null : (activeSnapshot?.olderCursor ?? null)}
                       loadingOlder={loadingOlder}
                       answerableAskMessageIds={emptyCrmChat ? NO_ITEMS : transcriptAskIds}
-                      waitingRuns={
-                        emptyCrmChat
-                          ? NO_ITEMS
-                          : (activeSnapshot?.activeRuns ??
-                            (activeSnapshot?.run ? [activeSnapshot.run] : []))
-                      }
                       running={!emptyCrmChat && transcriptRunning}
                       tailPhase={
-                        emptyCrmChat ? null : threadTailPhase(activeSnapshot ?? null, { sending })
+                        emptyCrmChat ? null : threadTailPhase(activeSnapshot ?? null, { sending: sendingHere })
                       }
                       workingBots={emptyCrmChat ? NO_ITEMS : workingBots}
                       workRuns={emptyCrmChat ? NO_ITEMS : workingRuns}
@@ -951,7 +952,7 @@ export function ShellConversation({
                       onAddRoutine={addSkillRoutine}
                       onContinue={() =>
                         void sendFromComposer(
-                          continueMessageText(writesChinese(transcriptMessages)),
+                          continueMessageText(screenIsChinese(transcriptMessages)),
                           [],
                           crypto.randomUUID(),
                           true,
@@ -962,11 +963,11 @@ export function ShellConversation({
                       onSpeak={speakMessage}
                       onOpenComputer={onOpenComputer}
                       onStopRun={stopRun}
-                      liveDetail={liveDetail}
                       workEstimate={workEstimate}
                     />
                   </AskSuggestionContext.Provider>
                 </AskPanelContext.Provider>
+                </RoleFeedbackContext.Provider>
               )}
               {showToolActivity && inGroup && composerRunning ? (
                 <div className="flex flex-wrap gap-1 px-6 pb-2">
@@ -1030,7 +1031,15 @@ export function ShellConversation({
                         ? (activeGroup?.name ?? activeSnapshot?.groupName)
                         : active?.name
                   }
-                  running={!emptyCrmChat && composerRunning}
+                  running={
+                    !emptyCrmChat &&
+                    (composerRunning ||
+                      Boolean(
+                        activeSnapshot?.roleSearchActive ||
+                          activeSnapshot?.approvalVerificationActive,
+                      ) ||
+                      (inGroup && workEstimate?.kind === "search"))
+                  }
                   disabled={
                     Boolean(recordingSkill) ||
                     Boolean(openingCrmRole && !openingCrmRole.error) ||
@@ -1050,7 +1059,7 @@ export function ShellConversation({
                   onDismissError={dismissComposerError}
                   onRetry={() => {
                     dismissComposerError();
-                    if (runErrorNeedsReconnect) {
+                    if (runErrorNeedsReconnect && bootstrapMe?.isDeploymentOwner === true) {
                       openSettings("models");
                       return;
                     }
@@ -1059,7 +1068,7 @@ export function ShellConversation({
                         .reset({ botId: runErrorComputerBotId })
                         .then(() =>
                           sendFromComposer(
-                            retryMessageText(writesChinese(transcriptMessages)),
+                            retryMessageText(screenIsChinese(transcriptMessages)),
                             [],
                             crypto.randomUUID(),
                             true,
@@ -1071,7 +1080,7 @@ export function ShellConversation({
                       return;
                     }
                     void sendFromComposer(
-                      retryMessageText(writesChinese(transcriptMessages)),
+                      retryMessageText(screenIsChinese(transcriptMessages)),
                       [],
                       crypto.randomUUID(),
                       true,
@@ -1093,7 +1102,10 @@ export function ShellConversation({
                   }
                   onRemoveAttachment={removeAttachment}
                   onSend={sendFromComposer}
-                  onStop={stopRun}
+                  onStop={async () => {
+                    await stopRun();
+                    if (workEstimate?.kind === "search") setRecruitingRefresh((value) => value + 1);
+                  }}
                   onStopAll={() => stopRun(undefined, "all")}
                   hasBackgroundWork={
                     Boolean(activeSnapshot?.backgroundTasks?.length) ||
@@ -1101,7 +1113,10 @@ export function ShellConversation({
                     Boolean(activeSnapshot?.activeRuns?.length)
                   }
                   onVoice={
-                    !emptyCrmChat && !inGroup && active
+                    !emptyCrmChat &&
+                    !inGroup &&
+                    active &&
+                    (voiceStatus?.ready || bootstrapMe?.isDeploymentOwner === true)
                       ? () => {
                           if (!userId || !bootstrapMe?.spaceId) return;
                           if (!voiceStatus?.ready) {
@@ -1125,22 +1140,9 @@ export function ShellConversation({
                   replyTargetName={emptyCrmChat ? undefined : replyTargetName}
                   onClearReply={clearReply}
                   suggestion={composerSuggestion}
-                  toolbar={
-                    !emptyCrmChat && activeSnapshot?.effortMode ? (
-                      <EffortPicker
-                        key={activeSnapshot.threadId}
-                        mode={activeSnapshot.effortMode}
-                        target={
-                          activeSnapshot.groupId
-                            ? { groupId: activeSnapshot.groupId }
-                            : { botId: activeSnapshot.botId ?? "" }
-                        }
-                      />
-                    ) : undefined
-                  }
                   mentionTargets={showToolActivity ? composerMentionTargets : []}
-                  agentSkills={showToolActivity ? agentSkills : []}
-                  onSlashOpen={showToolActivity ? refreshAgentSkills : undefined}
+                  agentSkills={agentSkills}
+                  onSlashOpen={refreshAgentSkills}
                   onSlashAction={
                     showToolActivity
                       ? (action) => {

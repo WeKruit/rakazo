@@ -1,12 +1,15 @@
+import { createServer, type ServerResponse } from "node:http";
 import { fileURLToPath } from "node:url";
 import type { Page } from "@playwright/test";
 import type {
   AppBootstrap,
   RecruitingCandidate,
   RecruitingCandidateReport,
+  RecruitingRequestProgress,
   RecruitingRoleRevision,
   RecruitingSchedulingPlan,
   RecruitingSourceRef,
+  SidebarBotState,
 } from "@rakazo/contracts";
 import { accountItem, accountRolesData } from "./recruiting-account-data";
 
@@ -122,8 +125,6 @@ export const candidates: RecruitingCandidate[] = people.map((person, index) => (
     effectId: "fixture-effect",
     rowIndex: index,
     artifactRef: { artifactId: "fixture-artifact", sha256: "a".repeat(64) },
-    taskId: "fixture-task",
-    actionId: "fixture-action",
     requestCursor: null,
     outputId: null,
     observedAt: checkedAt,
@@ -302,6 +303,7 @@ const bot: AppBootstrap["bots"][number] = {
 };
 const group: AppBootstrap["groups"][number] = {
   id: appGroupId,
+  roleId: appRoleId,
   spaceId: "fixture-space",
   name: crmTarget.roleLabel,
   pinned: false,
@@ -364,6 +366,99 @@ const bootstrap: AppBootstrap = {
   ],
 };
 
+const otherGroup = {
+  ...group,
+  id: "fixture-other-group",
+  roleId: "fixture-other-role",
+  name: "Design Engineer",
+  threadId: "fixture-other-thread",
+};
+const otherRole = {
+  ...role,
+  id: "fixture-other-role",
+  sourceThreadId: otherGroup.threadId,
+  title: otherGroup.name,
+  currentRevisionId: "fixture-other-revision",
+};
+const otherRevision = { ...revision, roleId: otherRole.id, id: otherRole.currentRevisionId };
+const firstRole = role;
+const firstRevision = revision;
+
+/** An open loopback HTTP response carries frames in the same oRPC format as spaces.subscribe. */
+export async function mockLiveSearchResults(page: Page) {
+  const sockets = new Set<ServerResponse>();
+  const sendFrame = (socket: ServerResponse, frame: SidebarBotState) =>
+    socket.write(`event: message\ndata: ${JSON.stringify({ json: frame })}\n\n`);
+  const server = createServer((req, response) => {
+    const account = req.url === "/rpc/spaces/subscribe";
+    if ((!account && req.url !== "/rpc/threads/subscribe") || req.method !== "POST") {
+      response.writeHead(404).end();
+      return;
+    }
+    response.writeHead(200, {
+      "content-type": "text/event-stream",
+      "cache-control": "no-cache",
+      "access-control-allow-origin": new URL(page.url()).origin,
+      "access-control-allow-credentials": "true",
+    });
+    response.write(": connected\n\n");
+    if (!account) return;
+    // As on spaces.subscribe, reconnect opens with the current group, not past change hints.
+    sendFrame(response, groupFrame());
+    sockets.add(response);
+    response.once("close", () => sockets.delete(response));
+  });
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  page.once("close", () => {
+    server.closeAllConnections();
+    server.close();
+  });
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("Missing account stream port");
+  const emptyProgress: RecruitingRequestProgress = {
+    requestId: "live-search",
+    target: 1,
+    counted: 0,
+    remaining: 1,
+    stopped: false,
+  };
+  const liveSearch = {
+    streamOrigin: `http://127.0.0.1:${address.port}`,
+    rows: [] as RecruitingCandidate[],
+    progress: emptyProgress,
+    otherProgress: { ...emptyProgress, requestId: "other-search", target: 2, remaining: 2 },
+  };
+  let updatedAt = checkedAt;
+  const groupFrame = (): SidebarBotState => ({
+    groupId: group.id,
+    progress: liveSearch.progress,
+    searching: !!liveSearch.progress.sourceProgress,
+    updatedAt,
+  });
+  const fixture = await mockRecruitingApp(page, { nativeScheduling: true, liveSearch });
+  return {
+    ...fixture,
+    otherGroup,
+    subscriberCount: () => sockets.size,
+    disconnect: () => server.closeAllConnections(),
+    writeResults(rows: RecruitingCandidate[], progress: RecruitingRequestProgress) {
+      updatedAt = new Date().toISOString();
+      liveSearch.rows = rows;
+      liveSearch.progress = progress;
+    },
+    announce() {
+      const frames: SidebarBotState[] = [
+        { recruiting: { roleId: role.id }, updatedAt },
+        groupFrame(),
+      ];
+      for (const socket of sockets) for (const frame of frames) sendFrame(socket, frame);
+    },
+  };
+}
+
 export async function mockRecruitingApp(
   page: Page,
   options: {
@@ -376,22 +471,55 @@ export async function mockRecruitingApp(
     sequenceDraft?: boolean;
     calendarStatus?: "booked" | "pending";
     candidateReport?: RecruitingCandidateReport;
+    sourcedCandidates?: () => RecruitingCandidate[];
     workingRole?: boolean;
+    roleNeedsInput?: boolean;
+    unboundChat?: boolean;
+    searchProgress?: RecruitingRequestProgress;
     kruitHandoff?: boolean;
+    deliveredRole?: { current?: { id: string; name: string } };
+    liveSearch?: {
+      streamOrigin: string;
+      rows: RecruitingCandidate[];
+      progress: RecruitingRequestProgress;
+      otherProgress: RecruitingRequestProgress;
+    };
   } = {},
 ) {
-  const roleGroups = options.workingRole
-    ? bootstrap.groups.map((item) => ({ ...item, working: true }))
-    : bootstrap.groups;
+  const recruiterBots = options.deliveredRole
+    ? [...bootstrap.bots, { ...bot, id: "fixture-sourcer", name: "Sourcer", threadId: "sourcer-thread" }]
+    : bootstrap.bots;
+  const roleGroups = bootstrap.groups.map((item) => ({
+    ...item,
+    ...(options.deliveredRole && { members: recruiterBots.map(b => ({ botId: b.id, name: b.name, color: b.color, status: b.status })) }),
+    ...(options.workingRole && { working: true }),
+    ...(options.roleNeedsInput && { needsInput: true }),
+    ...(options.searchProgress && { progress: options.searchProgress, searching: true }),
+  }));
   // Kruit's own conversation, which hands work to the role.
   const kruitGroup = {
     ...group,
     id: "recruiting-global-fixture",
+    roleId: undefined,
     name: "Kruit",
     threadId: "fixture-kruit-thread",
   };
-  const groups = options.kruitHandoff ? [...roleGroups, kruitGroup] : roleGroups;
-  const spaces = bootstrap.spaces.map((space) => ({ ...space, groups }));
+  const baseGroups = [
+    ...roleGroups,
+    ...(options.kruitHandoff ? [kruitGroup] : []),
+    ...(options.unboundChat
+      ? [
+          {
+            ...group,
+            roleId: undefined,
+            id: "old-chat",
+            threadId: "old-thread",
+            name: "New role",
+            preview: "A saved message.",
+          },
+        ]
+      : []),
+  ];
   const initialSnapshot: NonNullable<AppBootstrap["thread"]> = options.sequenceDraft
     ? {
         ...snapshot,
@@ -582,8 +710,31 @@ export async function mockRecruitingApp(
     let method = url.pathname.slice(5);
     let input = (route.request().postDataJSON()?.json ?? {}) as Record<string, unknown>;
     calls.push({ method, input });
-    const requestedSnapshot =
-      options.sequenceDraft && (input.botId === bot.id || input.threadId === bot.threadId)
+    const command = input.command as { action?: string; candidateKey?: string } | undefined;
+    const live = options.liveSearch;
+    if (live && (method === "spaces/subscribe" || method === "threads/subscribe"))
+      return route.continue({ url: `${live.streamOrigin}${url.pathname}` });
+    const other =
+      !!live &&
+      (input.groupId === otherGroup.id ||
+        input.roleId === otherRole.id ||
+        input.threadId === otherGroup.threadId);
+    const role = other ? otherRole : firstRole;
+    const revision = other ? otherRevision : firstRevision;
+    const progress = live ? (other ? live.otherProgress : live.progress) : options.searchProgress;
+    const delivered = options.deliveredRole?.current;
+    const newRole = delivered && { ...group, id: delivered.id, name: delivered.name,
+      roleId: "new-role-id", threadId: "new-role-thread" };
+    const groups = live
+      ? [
+          { ...group, progress: live.progress, searching: !!live.progress.sourceProgress },
+          { ...otherGroup, progress: live.otherProgress },
+        ]
+      : newRole ? [newRole, ...baseGroups] : baseGroups;
+    const spaces = bootstrap.spaces.map((space) => ({ ...space, groups }));
+    const requestedSnapshot = newRole && input.groupId === newRole.id
+      ? { ...snapshot, groupId: newRole.id, threadId: newRole.threadId, groupName: newRole.name }
+      : options.sequenceDraft && (input.botId === bot.id || input.threadId === bot.threadId)
         ? {
             threadId: bot.threadId!,
             botId: bot.id,
@@ -592,7 +743,14 @@ export async function mockRecruitingApp(
             olderCursor: null,
             run: null,
           }
-        : initialSnapshot;
+        : other
+          ? {
+              ...snapshot,
+              threadId: otherGroup.threadId,
+              groupId: otherGroup.id,
+              groupName: otherGroup.name,
+            }
+          : initialSnapshot;
     if (method === "recruiting/overview") {
       const role = accountRolesData()[0]!;
       return route.fulfill({
@@ -626,7 +784,7 @@ export async function mockRecruitingApp(
           .join("")}event: done\ndata: {}\n\n`,
       });
     }
-    if (method === "threads/subscribe") {
+    if (method === "threads/subscribe" || method === "spaces/subscribe") {
       await new Promise<void>((resolve) => page.once("close", () => resolve()));
       return;
     }
@@ -777,13 +935,13 @@ export async function mockRecruitingApp(
         };
       } else value = { roles, items, nextCursor: null };
     } else if (method === "bootstrap")
-      value = { ...bootstrap, groups, spaces, thread: initialSnapshot };
+      value = { ...bootstrap, bots: recruiterBots, groups, spaces, thread: other ? requestedSnapshot : initialSnapshot };
     else if (method === "me") value = bootstrap.me;
     else if (method === "links/companySite") value = { host: null };
     else if (method === "links/companySites")
       value = { sites: (input.names as string[]).map(() => ({ host: null })) };
     else if (method === "bots/page")
-      value = { items: input.archived ? [] : bootstrap.bots, nextOffset: null };
+      value = { items: input.archived ? [] : recruiterBots, nextOffset: null };
     else if (method === "groups/page")
       value = { items: input.archived ? [] : groups, nextOffset: null };
     else if (method === "spaces/list")
@@ -791,18 +949,24 @@ export async function mockRecruitingApp(
         spaces,
         current: {
           id: "fixture-space",
-          bots: bootstrap.bots,
+          bots: recruiterBots,
           groups,
           botSections: [],
         },
+      };
+    else if (method === "recruiting/calibrationRound")
+      value = {
+        roleId: role.id,
+        round: null,
+        ...(progress && { progress }),
       };
     else if (method === "threads/get") value = requestedSnapshot;
     else if (method === "threads/head")
       value = { threadId: requestedSnapshot.threadId, cursor: requestedSnapshot.cursor };
     else if (method === "threads/messages")
       value = {
-        threadId: snapshot.threadId,
-        messages: initialSnapshot.messages,
+        threadId: other ? otherGroup.threadId : snapshot.threadId,
+        messages: other ? [] : initialSnapshot.messages,
         olderCursor: null,
       };
     else if (method === "threads/markRead") value = { ok: true };
@@ -831,6 +995,8 @@ export async function mockRecruitingApp(
         "skills/list",
         "connections/list",
         "connections/catalog",
+        "mcp/servers/list",
+        "mcp/assignments/all",
         "bots/listArchived",
         "groups/listArchived",
         "memory/list",
@@ -839,7 +1005,7 @@ export async function mockRecruitingApp(
       ].includes(method)
     )
       value = [];
-    else if (["memory/providerConfig", "voice/status"].includes(method)) value = null;
+    else if (method === "voice/status") value = null;
     else if (method === "messaging/status") value = { enabled: false, providers: [] };
     else if (method === "usage/summary") value = { inputTokens: 0, outputTokens: 0, runs: 0 };
     else if (method === "recruiting/getWorkspace")
@@ -855,7 +1021,8 @@ export async function mockRecruitingApp(
     else if (method === "recruiting/searchQuality")
       value = { rounds: [], goodExample: 0, notFit: 0 };
     else if (method === "recruiting/listCandidates") {
-      const items = candidates
+      const sourceRows = live ? (other ? [] : live.rows) : options.sourcedCandidates?.() ?? candidates;
+      const items = sourceRows
         .map((candidate, index) =>
           index === 0 && options.candidateReport && candidate.latestSource
             ? {
@@ -867,6 +1034,7 @@ export async function mockRecruitingApp(
         .filter(
           (candidate) =>
             (input.shortlisted !== true || candidate.shortlisted) &&
+            (!input.rankingGroup || (candidate.ranking?.group ?? "unscored") === input.rankingGroup) &&
             (!input.query ||
               candidate.name?.toLowerCase().includes(String(input.query).toLowerCase())),
         );
@@ -881,10 +1049,10 @@ export async function mockRecruitingApp(
         nextCursor: null,
         sortAvailability: { rank: false, tier: false, score: false },
         counts: {
-          sourceRows: 3,
-          candidates: 3,
-          identifiedCandidates: 3,
-          shortlisted: 1,
+          sourceRows: sourceRows.length,
+          candidates: sourceRows.length,
+          identifiedCandidates: sourceRows.length,
+          shortlisted: sourceRows.filter((candidate) => candidate.shortlisted).length,
         },
       };
     } else if (method === "recruiting/roleCandidates")
@@ -903,8 +1071,14 @@ export async function mockRecruitingApp(
         counts: { shortlisted: 1, replied: 1 },
         crmStatus: "ok",
       };
-    else if (method === "recruiting/listResearch")
-      value = { observations: [], tasks: [], actions: [] };
+    else if (method === "recruiting/candidateContact" && command?.action === "read")
+      value = {
+        candidateKey: command.candidateKey,
+        addresses: [],
+        stoppedAddresses: [],
+        stopped: false,
+      };
+    else if (method === "recruiting/listResearch") value = { observations: [] };
     else if (method === "recruiting/listFeedback") value = [];
     else if (method === "recruiting/listCandidateSources")
       value = {
@@ -915,6 +1089,8 @@ export async function mockRecruitingApp(
         items: [],
       };
     else if (method === "recruiting/notes/list") value = { items: [] };
+    else if (method === "recruiting/notes/materials")
+      value = { status: "no_archived_materials", items: [] };
     else if (method === "recruiting/reminders/list") value = { items: [], overdueCount: 0 };
     else if (method === "recruiting/profileActivity/list")
       value = {
@@ -1018,7 +1194,7 @@ export async function mockRecruitingApp(
               {
                 sourceId: "fixture-calendar",
                 sourceRevision: 1,
-                eventTypeId: 42,
+                provider: "google_calendar",
                 availabilityEffectId: "fixture-availability",
                 start: "2026-11-01T05:30:00Z",
                 end: "2026-11-01T06:00:00Z",
@@ -1133,28 +1309,41 @@ export async function mockRecruitingApp(
             jdUrl: null,
           },
         };
-      } else if (input.operation === "roleCampaigns")
-        value = {
-          ...base,
-          scope: "stored_role_campaigns",
-          crmRoleId: crmTarget.crmRoleId,
-          offset: Number(input.offset ?? 0),
-          nextOffset: options.multipleCampaigns && !input.offset ? 25 : null,
-          items: [
-            options.multipleCampaigns && input.offset === 25
-              ? {
+      } else if (input.operation === "roleCampaigns") {
+        const campaigns = [
+          { id: "fixture-campaign", name: "Platform outreach", status: 1, syncedAt: checkedAt },
+          ...(options.multipleCampaigns
+            ? [
+                {
                   id: "fixture-second-campaign",
                   name: "Platform follow-up",
                   status: 1,
                   syncedAt: checkedAt,
-                }
-              : {
-                  id: "fixture-campaign",
-                  name: "Platform outreach",
-                  status: 1,
-                  syncedAt: checkedAt,
                 },
-          ],
+              ]
+            : []),
+        ];
+        const offset = Number(input.offset ?? 0);
+        value = {
+          ...base,
+          scope: "stored_role_campaigns",
+          crmRoleId: crmTarget.crmRoleId,
+          offset,
+          nextOffset: !input.campaignId && options.multipleCampaigns && !offset ? 25 : null,
+          items: input.campaignId
+            ? campaigns.filter((row) => row.id === input.campaignId)
+            : offset
+              ? campaigns.slice(1)
+              : campaigns.slice(0, 1),
+        };
+      } else if (input.operation === "campaignLeads")
+        value = {
+          ...base,
+          campaignId: input.campaignId,
+          total: 0,
+          offset: 0,
+          nextOffset: null,
+          items: [],
         };
       else if (input.operation === "roleMail")
         value = {

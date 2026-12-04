@@ -28,8 +28,6 @@ const listContacts = vi.hoisted(() => vi.fn());
 const contactFacets = vi.hoisted(() => vi.fn());
 const updateTags = vi.hoisted(() => vi.fn());
 const listServers = vi.hoisted(() => vi.fn());
-const threadHead = vi.hoisted(() => vi.fn());
-const subscribe = vi.hoisted(() => vi.fn());
 vi.mock("../../lib/auth", () => ({ authClient: { useSession: () => ({ data: null }) } }));
 vi.mock("../../lib/rpc", () => ({
   rpc: {
@@ -40,11 +38,11 @@ vi.mock("../../lib/rpc", () => ({
       contacts: { list: listContacts, facets: contactFacets, updateTags },
     },
     mcp: { servers: { list: listServers } },
-    threads: { head: threadHead, subscribe },
   },
 }));
 vi.mock("./RecruitingRoutines", () => ({ RecruitingRoutines: () => null }));
 
+import { publishRecruitingChange } from "../../lib/recruiting-changes";
 import { AccountRecruitingView } from "./AccountRecruitingView";
 
 const roles = ["one", "two"].map((id) => ({
@@ -155,7 +153,7 @@ it("reads each role on its own, shows one calendar, role labels and a picker tha
     );
     expect(read).toHaveBeenCalledTimes(3);
     expect(read.mock.calls.map(([input]) => input)).toEqual([
-      { view: "roles", limit: 5 },
+      { view: "roles", roleDirectoryOnly: true, limit: 5 },
       { view: "interview", roleId: "one", limit: 1 },
       { view: "interview", roleId: "two", limit: 1 },
     ]);
@@ -370,24 +368,8 @@ it("pages saved mail by number and reads only the chosen page", async () => {
   }
 });
 
-it("reads the open Inbox again when Kruit's main conversation says mail was saved", async () => {
-  threadHead.mockResolvedValue({ threadId: "global-thread", cursor: 4 });
-  let announce: (() => void) | undefined;
-  subscribe.mockImplementation(async (_input: unknown, { signal }: { signal: AbortSignal }) => ({
-    async *[Symbol.asyncIterator]() {
-      await new Promise<void>((resolve) => (announce = resolve));
-      yield {
-        id: "event-5",
-        seq: 5,
-        threadId: "global-thread",
-        spaceId: "space",
-        type: "recruiting.changed",
-        payload: { roleId: "one" },
-        createdAt: "2026-11-16T05:57:40Z",
-      };
-      await new Promise((resolve) => signal.addEventListener("abort", resolve));
-    },
-  }));
+it("reads the open Inbox again when the account stream says recruiting rows changed", async () => {
+  vi.useFakeTimers();
   const container = document.createElement("div");
   const pageRoot = createRoot(container);
   try {
@@ -406,15 +388,16 @@ it("reads the open Inbox again when Kruit's main conversation says mail was save
         </MemoryRouter>,
       ),
     );
-    expect(subscribe).toHaveBeenCalledWith(
-      { groupId: "recruiting-global-user", cursor: 4 },
-      expect.anything(),
-    );
     const reads = globalRead.mock.calls.length;
-    await act(async () => announce?.());
+    // Mail saved at night: the mail rows announce the write, whoever made it.
+    await act(async () => {
+      publishRecruitingChange(null);
+      await vi.advanceTimersByTimeAsync(1_000);
+    });
     expect(globalRead.mock.calls.length).toBeGreaterThan(reads);
   } finally {
     await act(async () => pageRoot.unmount());
+    vi.useRealTimers();
   }
 });
 
@@ -560,7 +543,6 @@ it("names the calendar that could not be read and still shows the others", async
               status: "configured",
               checkIssue: { status: "failed", checkedAt: "2026-11-01T00:00:00.000Z" },
             },
-            { name: "Cal.com", status: "configured", checkIssue: null },
           ],
         },
       },
@@ -996,7 +978,8 @@ it("lists every role's people in one server-paged table", async () => {
       ),
     );
     expect(read).not.toHaveBeenCalled();
-    expect(listContacts).toHaveBeenCalledWith({ filters: {}, limit: 50 });
+    const requestOptions = { context: { spaceId: "space" }, signal: expect.any(AbortSignal) };
+    expect(listContacts).toHaveBeenCalledWith({ filters: {}, limit: 50 }, requestOptions);
     await vi.waitFor(async () => {
       await act(async () => {});
       expect(container.textContent).toContain("Ada Lovelace");
@@ -1018,7 +1001,7 @@ it("lists every role's people in one server-paged table", async () => {
     );
     await vi.waitFor(async () => {
       await act(async () => {});
-      expect(listContacts).toHaveBeenLastCalledWith({ filters: {}, limit: 50, cursor: "50" });
+      expect(listContacts).toHaveBeenLastCalledWith({ filters: {}, limit: 50, cursor: "50" }, requestOptions);
       expect(container.textContent).toContain("51–52 of 120");
     });
     await act(async () =>
@@ -1026,7 +1009,7 @@ it("lists every role's people in one server-paged table", async () => {
     );
     await vi.waitFor(async () => {
       await act(async () => {});
-      expect(listContacts).toHaveBeenLastCalledWith({ filters: {}, limit: 50, cursor: "100" });
+      expect(listContacts).toHaveBeenLastCalledWith({ filters: {}, limit: 50, cursor: "100" }, requestOptions);
     });
   } finally {
     await act(async () => pageRoot.unmount());
@@ -1266,3 +1249,60 @@ it.each([
     }
   },
 );
+
+it("keeps an open email visible during a same-account refresh and clears it if access is denied", async () => {
+  const mail = indexPage([
+    {
+      id: "mail:interest",
+      direction: "received",
+      sender: "candidate@example.test",
+      subject: "A reply for this role",
+      body: "My attached résumé is current.",
+      recipients: ["hiring@example.test"],
+      date: "2026-11-30T10:00:00Z",
+      sourceName: "Inbox",
+      sourceId: "mail",
+      providerMessageId: "interest",
+      savedRead: null,
+      snippet: false,
+      url: null,
+    },
+  ]);
+  mockIndex(mail);
+  const container = document.createElement("div");
+  const pageRoot = createRoot(container);
+  const render = (revision: number) =>
+    act(async () => {
+      pageRoot.render(
+        <MemoryRouter initialEntries={["/app?view=inbox&role=all"]}>
+          <AccountRecruitingView
+            spaceId="space"
+            accountKey="a:space"
+            groups={[]}
+            bots={[]}
+            refreshSignal={revision}
+            onOpenNavigation={() => {}}
+            onOpenConnections={() => {}}
+          />
+        </MemoryRouter>,
+      );
+    });
+  try {
+    await render(0);
+    expect(container.textContent).toContain("My attached résumé is current.");
+    let deny!: (error: Error) => void;
+    const waiting = new Promise<never>((_, reject) => {
+      deny = reject;
+    });
+    globalRead.mockImplementation(() => waiting);
+    await render(1);
+    expect(container.textContent).toContain("My attached résumé is current.");
+    expect(container.textContent).not.toContain("Select a conversation.");
+    await act(async () => {
+      deny(new ORPCError("FORBIDDEN"));
+    });
+    expect(container.textContent).not.toContain("My attached résumé is current.");
+  } finally {
+    await act(async () => pageRoot.unmount());
+  }
+});

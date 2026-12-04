@@ -16,6 +16,7 @@ import {
 
 import type { useRecruitingWorkspace } from "../recruiting/useRecruitingWorkspace";
 import { CandidateWindow } from "./CandidateWindow";
+import { CurrentHardRequirements } from "./CurrentHardRequirements";
 export function RecruitingLegacyResults({
   model,
   candidateKeys,
@@ -57,7 +58,7 @@ export function RecruitingLegacyResults({
       {candidatePage ? (
         <>
           <p className="text-xs text-muted-foreground">
-            <Plural value={candidatePage.total} _1="# candidate" other="# candidates" />
+            <Plural value={candidatePage.total} _1="# saved candidate" other="# saved candidates" />
           </p>
           {candidatePage.crmTarget ? (
             <p className="text-xs text-muted-foreground">
@@ -117,7 +118,11 @@ export function RecruitingLegacyResults({
                             : undefined
                         }
                         onOpen={(trigger) => selectCandidate(candidate, trigger)}
-                        onShortlist={() => void setShortlist(candidate, !candidate.shortlisted)}
+                        onShortlist={
+                          candidate.origin === "recruiter_outreach"
+                            ? undefined
+                            : () => void setShortlist(candidate, !candidate.shortlisted)
+                        }
                         shortlistPending={shortlistPending !== null || !candidateFresh}
                         shortlistFailed={shortlistFailed === candidate.candidateKey}
                         onEmailDraft={
@@ -153,12 +158,16 @@ export function RecruitingLegacyResults({
                               {candidate.name ??
                                 (showDiagnostics ? candidate.candidateKey : t`Unnamed candidate`)}
                             </Button>
-                            <Checkbox
-                              aria-label={t`Shortlist ${candidate.name ?? (showDiagnostics ? candidate.candidateKey : t`Unnamed candidate`)}`}
-                              checked={candidate.shortlisted}
-                              disabled={shortlistPending !== null || !candidateFresh}
-                              onCheckedChange={(checked) => void setShortlist(candidate, !!checked)}
-                            />
+                            {candidate.origin !== "recruiter_outreach" ? (
+                              <Checkbox
+                                aria-label={t`Shortlist ${candidate.name ?? (showDiagnostics ? candidate.candidateKey : t`Unnamed candidate`)}`}
+                                checked={candidate.shortlisted}
+                                disabled={shortlistPending !== null || !candidateFresh}
+                                onCheckedChange={(checked) =>
+                                  void setShortlist(candidate, !!checked)
+                                }
+                              />
+                            ) : null}
                           </div>
                           <p className="text-xs text-muted-foreground">
                             {workspace?.role.title}
@@ -180,6 +189,10 @@ export function RecruitingLegacyResults({
                             candidate={candidate}
                             roleRevisionId={workspace?.revision.id}
                             showDiagnostics={showDiagnostics}
+                          />
+                          <CurrentHardRequirements
+                            qualification={candidate.qualification}
+                            withHeading
                           />
                           {showCrm ? (
                             <p className="text-xs text-muted-foreground">
@@ -228,7 +241,8 @@ export function RecruitingLegacyResults({
                         t`Company`,
                         t`Location`,
                         ...(presentation !== "workspace" ? [t`Profile`] : []),
-                        t`Research match`,
+                        t`Role match grade`,
+                        t`Current hard requirements`,
                         ...(candidateTableDetails ? [t`Criteria`] : []),
                         ...(candidateTableDetails ? [t`Research round`, t`Feedback`] : []),
                         ...(showCrm ? [t`Pipeline`] : []),
@@ -295,6 +309,9 @@ export function RecruitingLegacyResults({
                         compact
                       />
                     </td>
+                    <td className="min-w-48 py-2 pe-3">
+                      <CurrentHardRequirements qualification={candidate.qualification} />
+                    </td>
                     {candidateTableDetails ? (
                       <td className="min-w-48 py-2 pe-3 text-xs">
                         <CandidateCriteria candidate={candidate} />
@@ -341,12 +358,14 @@ export function RecruitingLegacyResults({
                       <td className="py-2 pe-3 tabular-nums">{candidate.discoveryCount}</td>
                     ) : null}
                     <td className="py-2">
-                      <Checkbox
-                        aria-label={t`Shortlist ${candidate.name ?? (showDiagnostics ? candidate.candidateKey : t`Unnamed candidate`)}`}
-                        checked={candidate.shortlisted}
-                        disabled={shortlistPending !== null || !candidateFresh}
-                        onCheckedChange={(checked) => void setShortlist(candidate, !!checked)}
-                      />
+                      {candidate.origin !== "recruiter_outreach" ? (
+                        <Checkbox
+                          aria-label={t`Shortlist ${candidate.name ?? (showDiagnostics ? candidate.candidateKey : t`Unnamed candidate`)}`}
+                          checked={candidate.shortlisted}
+                          disabled={shortlistPending !== null || !candidateFresh}
+                          onCheckedChange={(checked) => void setShortlist(candidate, !!checked)}
+                        />
+                      ) : null}
                       {shortlistFailed === candidate.candidateKey ? (
                         <p role="alert">
                           <Trans>Could not save shortlist</Trans>

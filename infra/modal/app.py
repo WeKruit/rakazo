@@ -105,6 +105,7 @@ image = (
     volumes={"/data": files},
     env={"MODAL_APP_NAME": APP_NAME, "MODAL_SECRET_NAME": SECRET_NAME, "MODAL_VOLUME_NAME": VOLUME_NAME,
          "MODAL_ENVIRONMENT": MODAL_ENVIRONMENT,
+         "RAKAZO_INTERNAL_DELIVERY_ONLY": "true" if TEST_ENVIRONMENT or RELEASE_PROFILE == "staging" else "false",
          "RAKAZO_RELEASE_PROFILE": RELEASE_PROFILE, "RAKAZO_GIT_SHA": SOURCE_REVISION,
          # Only the test environment lets the owner inject a network blip for reliability plays.
          "FAULT_INJECTION": "true" if MODAL_ENVIRONMENT == "test" else "false",
@@ -124,7 +125,10 @@ image = (
     cpu=(0.125, 4.0),
     memory=(1024 if TEST_ENVIRONMENT else 2048, 4096),
     startup_timeout=180,
-    exit_grace_period=10,
+    # A stop lets each live agent turn finish (session host quiesce, 20 s) and the job worker
+    # release its locks; ServiceRuntime.stop waits up to 25 s of this before SIGKILL. Modal
+    # documents 30 s for exit handlers (lifecycle-functions guide), on preemption too.
+    exit_grace_period=30,
 )
 class Recruiting:
     @modal.enter()

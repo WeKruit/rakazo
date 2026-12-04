@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 CREATE TABLE IF NOT EXISTS "phone_identities" (
     "id" TEXT NOT NULL,
     "phoneE164" TEXT NOT NULL,

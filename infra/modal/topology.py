@@ -12,12 +12,3 @@ def split_database_budget(environ):
     return {"api": {"DB_POOL_MAX": "20"},
             "worker": {"DB_POOL_MAX": "20", "GRAPHILE_WORKER_CONCURRENCY": "50"}}
 
-
-def session_budget(api, workers, *, replacement_api=0, replacement_workers=0, migrations=0):
-    values = (api, workers, replacement_api, replacement_workers, migrations)
-    if any(type(value) is not int or value < 0 for value in values):
-        raise ValueError("Container counts must be non-negative integers")
-    total = api + replacement_api + 5 * (workers + replacement_workers) + migrations
-    if total > 15:
-        raise ValueError(f"Session budget exceeded: {total} > 15")
-    return total

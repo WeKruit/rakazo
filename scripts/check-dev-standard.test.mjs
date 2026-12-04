@@ -27,12 +27,30 @@ describe("development standard", () => {
     expect(rules({ body: undefined })).toEqual([]);
   });
 
+  it("asks every new migration to lift the statement timeout", () => {
+    const file = "packages/db/prisma/migrations/20261201000000_x/migration.sql";
+    expect(rules({ files: [{ ...added(file), text: "UPDATE t SET a = 1;" }] })).toEqual([
+      "migration-timeout",
+    ]);
+    expect(
+      rules({ files: [{ ...added(file), text: "SET statement_timeout = 0;\nUPDATE t SET a = 1;" }] }),
+    ).toEqual([]);
+    const index = "CREATE INDEX CONCURRENTLY i ON t (a);";
+    expect(rules({ files: [{ ...added(file), text: index }] })).toEqual([]);
+  });
+
+  it("fails a script that does not parse", () => {
+    expect(
+      rules({
+        files: [{ ...modified("infra/acceptance/x.mjs", 10, 1, 1), syntaxError: "SyntaxError: x" }],
+      }),
+    ).toEqual(["syntax"]);
+  });
+
   it("stops a very large file from growing", () => {
     const file = modified("apps/api/src/app.ts", 20314, 220, 10);
     expect(rules({ files: [file] })).toEqual(["large-file"]);
-    expect(
-      rules({ files: [modified("apps/api/src/app.ts", 20314, 85, 20)] }),
-    ).toEqual([]);
+    expect(rules({ files: [modified("apps/api/src/app.ts", 20314, 85, 20)] })).toEqual([]);
   });
 
   it("flags a whole-file rewrite or reformat of a shared file", () => {
@@ -45,8 +63,21 @@ describe("development standard", () => {
   it("asks an agent-instruction change for the eval that proves it", () => {
     const files = [modified("packages/core/src/recruiting-defaults.ts", 552, 6, 1)];
     expect(rules({ files })).toEqual(["eval"]);
-    const body = `${TESTED}\nEval: one-off-email journey, 6/10 before, 9/10 and 9/10 after.`;
+    const body = `${TESTED}\nEval: one-off-email journey, 6/10 before, 9/10 and 9/10 after ([report](https://example.test/runs/1/summary.md)).`;
     expect(rules({ files, body })).toEqual([]);
+    // An Eval line carries the run: its result and a link to the run's report.
+    expect(
+      rules({ files, body: `${TESTED}\nEval: one-off-email journey, 6/10 before, 9/10 after.` }),
+    ).toEqual(["eval"]);
+    expect(
+      rules({ files, body: `${TESTED}\nEval: one-off-email, see https://example.test/runs/1.` }),
+    ).toEqual(["eval"]);
+    expect(
+      rules({
+        files,
+        body: `${TESTED}\nEval: one-off-email, not run.\nStandard-Exception: eval — runs in the final gate`,
+      }),
+    ).toEqual([]);
     expect(
       rules({ files: [modified("packages/core/src/recruiting-playbook.ts", 900, 4, 4)] }),
     ).toEqual(["eval"]);
@@ -55,9 +86,11 @@ describe("development standard", () => {
   it("asks a change to the code that decides Kruit's turns for the branch plays that prove it", () => {
     const files = [modified("packages/adapters/src/turn-end-guard.ts", 400, 10, 3)];
     expect(rules({ files })).toEqual(["eval"]);
-    const body = `${TESTED}\nEval: pnpm sim:branch, 9/12 on stage before, 10/12 after.`;
+    const body = `${TESTED}\nEval: pnpm sim:branch, 9/12 on stage before, 10/12 after, https://example.test/plays/2/summary.md`;
     expect(rules({ files, body })).toEqual([]);
-    expect(rules({ files: [modified("packages/adapters/src/turn-end-guard.test.ts", 400, 10, 3)] })).toEqual([]);
+    expect(
+      rules({ files: [modified("packages/adapters/src/turn-end-guard.test.ts", 400, 10, 3)] }),
+    ).toEqual([]);
   });
 
   it("refuses a new script that nothing calls", () => {
@@ -107,10 +140,7 @@ describe("development standard", () => {
   });
 
   it("lets a PR skip one named rule with a reason, and only that rule", () => {
-    const files = [
-      modified("apps/api/src/app.ts", 20314, 400, 0),
-      added("scripts/backfill.mjs"),
-    ];
+    const files = [modified("apps/api/src/app.ts", 20314, 400, 0), added("scripts/backfill.mjs")];
     const body = `${TESTED}\nStandard-Exception: large-file — moving the round guidance out next.`;
     expect(rules({ files, body })).toEqual(["orphan-script"]);
     // A bare rule name without a reason does not count.

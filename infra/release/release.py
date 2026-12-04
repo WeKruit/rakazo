@@ -387,6 +387,9 @@ def stage(directory, expected_sha):
                        **{"MODAL_" + key.upper(): target[key] for key in ("app_name", "secret_name", "volume_name")}})
     previous = modal_staging_identity(target, deploy_env)
     staging_approval(manifest, os.environ)
+    # Release phase: migrate once before the new container starts; boot only checks status.
+    run("modal", "run", "--detach", "-q", "--env", "staging", "infra/modal/migrate.py",
+        cwd=directory / "source", env=deploy_env)
     run("modal", "deploy", "--env", "staging", "--strategy", "recreate", "--tag", manifest["sha"],
         "infra/modal/app.py", cwd=directory / "source", env=deploy_env, timeout=1200)
     deployed = modal_staging_identity(target, deploy_env, manifest["sha"])

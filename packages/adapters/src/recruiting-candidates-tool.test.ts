@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { AdapterContext, ArtifactStore } from "@rakazo/adapter-kit";
 import type { Actor } from "@rakazo/contracts";
+import { RecruitingCandidateSubsetResultSchema } from "@rakazo/contracts";
 import type { PrismaClient, RecruiterSeen } from "@rakazo/db";
 import { createLogger, createTestSink, getLogger, installLogger } from "@rakazo/logging";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -13,13 +14,17 @@ import {
 const db = vi.hoisted(() => ({
   workspace: vi.fn(),
   roleId: vi.fn(),
+  report: vi.fn(),
   material: vi.fn(),
+  mailMaterials: vi.fn(),
   candidates: vi.fn(),
   sources: vi.fn(),
   round: vi.fn(),
+  subsetPopulation: vi.fn(),
   marks: vi.fn(async () => [] as unknown[]),
   seen: vi.fn(async (): Promise<RecruiterSeen> => ({ latestRound: null, people: new Map() })),
 }));
+vi.mock("./candidate-mail-materials.js", () => ({ readCandidateMailMaterials: db.mailMaterials }));
 const overview = vi.hoisted(() => ({ read: vi.fn() }));
 vi.mock("./recruiting-account.js", () => ({ readRecruitingAccountView: overview.read }));
 const lookups = vi.hoisted(() => ({
@@ -36,11 +41,13 @@ vi.mock("./recruiting-research.js", async (original) => ({
 vi.mock("@rakazo/db", async (original) => ({
   ...(await original<object>()),
   getRecruitingWorkspace: db.workspace,
+  readRoleReport: db.report,
   getRecruitingWorkspaceRoleId: db.roleId,
   recordRecruitingWebMaterial: db.material,
   listRecruitingCandidates: db.candidates,
   listRecruitingCandidateSources: db.sources,
   readRecruitingCalibrationRound: db.round,
+  readRecruitingSubsetPopulation: db.subsetPopulation,
   readRecruitingResultsMarks: db.marks,
   readRecruiterSeen: db.seen,
 }));
@@ -119,6 +126,15 @@ function fixture() {
 }
 
 describe("native saved candidate reads", () => {
+  it("keeps the saved role contact's address when there is no enrichment receipt", async () => {
+    const f = fixture();
+    db.candidates.mockResolvedValueOnce({
+      roleId: "role", total: 1, nextCursor: null,
+      items: [{ candidateKey: "candidate-saved", email: "saved@example.test" }],
+    });
+    const page = await executeRecruitingCandidatesTool(f.deps, trusted, { operation: "list", roleId: "role" }, context);
+    expect(page).toMatchObject({items: [{candidateKey: "candidate-saved", email: "saved@example.test"}]});
+  });
   function sourceFixture() {
     const f = fixture();
     const snapshot = {
@@ -154,8 +170,6 @@ describe("native saved candidate reads", () => {
     const source = {
       crmImports: [],
       providerTaskId: "provider-task",
-      taskId: null,
-      actionId: null,
       roleRevisionId: "old-revision",
       effectId: "source-effect",
       rowIndex: 0,
@@ -180,12 +194,10 @@ describe("native saved candidate reads", () => {
       hash,
       size: bytes.length,
     }));
-    const internalFamilies = vi.fn(async () => [] as Array<{ id: string }>);
     Object.assign(f.deps.prisma.artifact, { findFirst });
-    Object.assign(f.deps.prisma, { $queryRaw: internalFamilies });
     f.get.mockResolvedValue(bytes);
     db.sources.mockResolvedValue(page);
-    return { ...f, source, page, findFirst, internalFamilies };
+    return { ...f, source, page, findFirst };
   }
 
   beforeEach(() => {
@@ -198,6 +210,23 @@ describe("native saved candidate reads", () => {
     );
   });
 
+  it("opens a saved role reply with its original reference even when there is no published subset", async () => {
+    db.roleId.mockResolvedValue(null);
+    const original = {
+      references: { roleId: "named", roleRevisionId: "v", threadId: "source-thread",
+        groupId: "role-group", replyMessageId: "actual-message" },
+      latestRoleReply: { messageId: "actual-message", text: "The role's original answer." },
+    };
+    db.report.mockResolvedValueOnce(original).mockResolvedValueOnce(null);
+    const f = fixture();
+    const read = () => executeRecruitingCandidatesTool(
+      f.deps, trusted, { operation: "latest_report", roleId: "named" }, context,
+    );
+    expect(await read()).toEqual({ operation: "latest_report", original });
+    expect(await read()).toEqual({ operation: "latest_report", original: null });
+    expect(db.candidates).not.toHaveBeenCalled();
+  });
+
   it("reads candidates with the current role id instead of the full role snapshot", async () => {
     const f = fixture();
     db.roleId.mockResolvedValueOnce("role");
@@ -206,6 +235,121 @@ describe("native saved candidate reads", () => {
     expect(db.roleId).toHaveBeenCalledWith(f.deps.prisma, actor, { threadId: "thread" });
     expect(db.workspace).not.toHaveBeenCalled();
     expect(db.candidates).toHaveBeenCalledWith(f.deps.prisma, actor, { roleId: "role" });
+  });
+
+  describe("evidence subset", () => {
+    const people = Array.from({ length: 10 }, (_, i) => ({
+      candidateKey: `person-${i + 1}`,
+      name: `Person ${i + 1}`,
+    }));
+    const matchedKeys = people.slice(0, 8).map((person) => person.candidateKey);
+    const otherKeys = people.slice(8).map((person) => person.candidateKey);
+    const selection = {
+      operation: "subset",
+      criterion: "documented production upgrades",
+      roleId: "role",
+      roleRevisionId: "revision",
+      round: 1,
+      matchedKeys,
+      otherKeys,
+    };
+    beforeEach(() => {
+      db.subsetPopulation.mockResolvedValue(people);
+    });
+    it("counts the eight distinct selected people from the same round and revision", async () => {
+      const f = fixture();
+      const receipt = await executeRecruitingCandidatesTool(
+        f.deps,
+        trusted,
+        {
+          ...selection,
+          matchedKeys: [...matchedKeys, matchedKeys[0]],
+          otherKeys: [...otherKeys, otherKeys[0]],
+        },
+        context,
+      );
+      expect(RecruitingCandidateSubsetResultSchema.parse(receipt)).toMatchObject({
+        roleId: "role",
+        roleRevisionId: "revision",
+        round: 1,
+        criterion: selection.criterion,
+        members: people.slice(0, 8),
+        otherReviewed: people.slice(8),
+        count: 8,
+        complete: true,
+        populationCount: 10,
+        unresolvedKeys: [],
+      });
+      expect(db.subsetPopulation).toHaveBeenCalledWith(f.deps.prisma, actor, {
+        roleId: "role",
+        roleRevisionId: "revision",
+        round: 1,
+      });
+    });
+    it("returns unread people and withholds the final count, including on a role-wide question", async () => {
+      const { round: _round, ...roleSelection } = selection;
+      const result = await executeRecruitingCandidatesTool(
+        fixture().deps,
+        trusted,
+        {
+          ...roleSelection,
+          otherKeys: [otherKeys[0]],
+        },
+        context,
+      );
+      expect(result).toMatchObject({
+        members: people.slice(0, 8),
+        otherReviewed: [people[8]],
+        count: null,
+        complete: false,
+        populationCount: 10,
+        unresolvedKeys: [otherKeys[1]],
+      });
+      expect(result).not.toHaveProperty("round");
+    });
+    it("can report zero when every reviewed record lacks the requested evidence", async () => {
+      const result = await executeRecruitingCandidatesTool(
+        fixture().deps,
+        trusted,
+        {
+          ...selection,
+          matchedKeys: [],
+          otherKeys: people.map((p) => p.candidateKey),
+        },
+        context,
+      );
+      expect(result).toMatchObject({
+        count: 0,
+        complete: true,
+        members: [],
+        otherReviewed: people,
+        unresolvedKeys: [],
+      });
+    });
+    it("can read an explicitly selected role from the account conversation", async () => {
+      db.roleId.mockResolvedValueOnce(null);
+      const result = await executeRecruitingCandidatesTool(
+        fixture().deps,
+        trusted,
+        selection,
+        context,
+      );
+      expect(result).toMatchObject({ count: 8, roleId: selection.roleId });
+    });
+    it.each([
+      { matchedKeys: ["foreign"] },
+      { matchedKeys: [otherKeys[0]] },
+      { roleId: "another-role" },
+    ])("rejects foreign, conflicting or mis-scoped selections", async (override) => {
+      await expect(
+        executeRecruitingCandidatesTool(
+          fixture().deps,
+          trusted,
+          { ...selection, ...override },
+          context,
+        ),
+      ).rejects.toThrow();
+    });
   });
 
   it("marks each listed person with what the recruiter already saw of them", async () => {
@@ -273,7 +417,22 @@ describe("native saved candidate reads", () => {
   // Staging 2d92e0d2 and branch plays 11-25: the brief list took its grade from the ranking, which
   // only the default sort carries and which a brief change marks outdated, so the lead's
   // `sort:"tier", brief:true` read returned no grade for anyone it had already had checked.
-  it("gives the saved grade in a brief list whatever the sort or brief revision", async () => {
+  it("delivers the original fetched with a brief candidate page without recalculating it", async () => {
+    const f = fixture();
+    db.roleId.mockResolvedValueOnce(null);
+    const originalRoleReport = { references: { roleId: "named", roleRevisionId: "rev", replyMessageId: "message",
+      threadId: "thread", groupId: "group", roleChatLinks: { latestReply: "/app/g/group?m=message" } },
+      latestRoleReply: { messageId: "message", text: "The role's own report." } };
+    db.candidates.mockResolvedValueOnce({ roleId: "named", roleRevisionId: "rev", items: [], total: 0,
+      nextCursor: null, reportReferences: originalRoleReport.references, originalRoleReport });
+    db.seen.mockResolvedValueOnce({ latestRound: null, people: new Map() });
+    const result = await executeRecruitingCandidatesTool(f.deps, trusted,
+      { operation: "list", roleId: "named", brief: true }, context);
+    expect(result).toMatchObject({ originalRoleReport });
+    expect(db.candidates).toHaveBeenCalledWith(f.deps.prisma, actor, { roleId: "named", limit: 200 }, undefined, true);
+  });
+
+  it("returns only proven Exa grades in the brief list, including score, reason and source", async () => {
     const f = fixture();
     db.roleId.mockResolvedValueOnce("role");
     db.candidates.mockResolvedValueOnce({
@@ -283,7 +442,16 @@ describe("native saved candidate reads", () => {
         {
           candidateKey: "b",
           name: "B",
-          ranking: { source: "reviewer", state: "current", grade: "Promising", score: 70 },
+          company: "Example",
+          shortlisted: true,
+          ranking: {
+            source: "exa",
+            state: "current",
+            grade: "Promising",
+            score: 70,
+            reason: "Confirmed duties",
+            providerEffectId: "native-receipt",
+          },
           match: { rank: null, tier: "Promising", score: 70 },
         },
         { candidateKey: "c", name: "C", match: { rank: null, tier: null, score: null } },
@@ -299,9 +467,18 @@ describe("native saved candidate reads", () => {
       context,
     );
     expect(result).toMatchObject({
+      matchingPopulation: { people: 3, shortlisted: 1, currentCompanies: [{ company: null, people: 2 }, { company: "Example", people: 1 }] },
       items: [
-        { candidateKey: "a", grade: "Strong" },
-        { candidateKey: "b", grade: "Promising" },
+        { candidateKey: "a", grade: null },
+        {
+          candidateKey: "b",
+          currentCompany: "Example",
+          shortlisted: true,
+          grade: "Promising",
+          score: 70,
+          gradeReason: "Confirmed duties",
+          gradeSourceEffectId: "native-receipt",
+        },
         { candidateKey: "c", grade: null },
       ],
     });
@@ -579,7 +756,7 @@ describe("native saved candidate reads", () => {
       );
       expect(result).toEqual({
         ...page,
-        items: page.items.map((item) => ({ ...item, email: "not_looked_up" })),
+        items: page.items.map((item) => ({ ...item, contactLookup: "not_looked_up" })),
       });
       expect(db.workspace).toHaveBeenCalledWith(f.deps.prisma, actor, { threadId: "thread" });
       expect(db.candidates).toHaveBeenCalledWith(f.deps.prisma, actor, {
@@ -595,6 +772,38 @@ describe("native saved candidate reads", () => {
       expect(db.material).not.toHaveBeenCalled();
     },
   );
+
+  it("reads the current résumé from the same role profile as the recruiter for one named person", async () => {
+    const f = fixture();
+    const person = { candidateKey: "linkedin:one", name: "One", resumeUrl: null };
+    const page = { roleId: "role", items: [person], total: 1, nextCursor: null };
+    const source = { kind: "url", url: "https://resume.example.test/submitted" };
+    const resume = { category: "resume", currentResume: true, source, materialReceiptId: "receipt",
+      sourceId: "mailbox", providerMessageId: "letter" };
+    db.mailMaterials.mockResolvedValue({ status: "available", items: [
+      { ...resume, currentResume: false, source: { kind: "url", url: "https://resume.example.test/old" } }, resume,
+    ] });
+    const read = (args = {}) => executeRecruitingCandidatesTool(f.deps, trusted, {
+      operation: "list", query: "One", limit: 1, ...args,
+    }, context);
+    db.candidates.mockResolvedValue(page);
+    expect(await read()).toMatchObject({ items: [{
+      candidateKey: person.candidateKey, resumeUrl: null, roleCandidateProfile: {
+        materialsStatus: "available", currentResume: { source, materialReceiptId: "receipt", providerMessageId: "letter" },
+      },
+    }] });
+    expect(db.mailMaterials).toHaveBeenCalledWith(f.deps.prisma, actor, {
+      roleId: "role", candidateKeys: ["sourced:linkedin:one"],
+    });
+    db.mailMaterials.mockClear();
+    db.candidates.mockResolvedValue({ ...page, total: 2, nextCursor: "another" });
+    expect(await read()).not.toHaveProperty("items.0.roleCandidateProfile");
+    db.candidates.mockResolvedValue(page);
+    expect(await read({ query: undefined })).not.toHaveProperty("items.0.roleCandidateProfile");
+    db.roleId.mockResolvedValueOnce(null);
+    expect(await read({ roleId: "role" })).not.toHaveProperty("items.0.roleCandidateProfile");
+    expect(db.mailMaterials).not.toHaveBeenCalled();
+  });
 
   it("tells the agent to list without the query when a filtered list matches no one", async () => {
     const f = fixture();
@@ -656,9 +865,9 @@ describe("native saved candidate reads", () => {
     );
     expect(result).toMatchObject({
       items: [
-        { candidateKey: "candidate-one", email: { address: "person@example.test", type: "work" } },
-        { candidateKey: "candidate-two", email: "none_found" },
-        { candidateKey: "candidate-three", email: "not_looked_up" },
+        { candidateKey: "candidate-one", email: "person@example.test", contactLookup: { address: "person@example.test", type: "work" } },
+        { candidateKey: "candidate-two", contactLookup: "none_found" },
+        { candidateKey: "candidate-three", contactLookup: "not_looked_up" },
       ],
     });
   });
@@ -706,18 +915,15 @@ describe("native saved candidate reads", () => {
     expect(f.findFirst).toHaveBeenCalledWith({
       where: { id: "original-page", spaceId: actor.spaceId, userId: actor.userId },
     });
-    expect(f.internalFamilies).toHaveBeenCalledOnce();
     expect(f.get).toHaveBeenCalledOnce();
   });
 
-  it.each(["artifact-store", "actor", "internal-family", "hash", "bytes", "row", "cursor"])(
+  it.each(["artifact-store", "actor", "hash", "bytes", "row", "cursor"])(
     "fails the native read instead of returning metadata-only evidence at the %s boundary",
     async (boundary) => {
       const f = sourceFixture();
       if (boundary === "artifact-store") f.deps.artifacts = undefined as never;
       if (boundary === "actor") f.findFirst.mockResolvedValue(null as never);
-      if (boundary === "internal-family")
-        f.internalFamilies.mockResolvedValue([{ id: "internal-context-version" }]);
       if (boundary === "hash") f.source.artifactRef.sha256 = "0".repeat(64);
       if (boundary === "bytes") f.get.mockResolvedValue(Buffer.from("changed"));
       if (boundary === "row") f.source.rowIndex = 99;
@@ -730,8 +936,7 @@ describe("native saved candidate reads", () => {
           context,
         ),
       ).rejects.toThrow("Resource not found");
-      if (["artifact-store", "actor", "internal-family"].includes(boundary))
-        expect(f.get).not.toHaveBeenCalled();
+      if (["artifact-store", "actor"].includes(boundary)) expect(f.get).not.toHaveBeenCalled();
     },
   );
 
@@ -844,7 +1049,6 @@ describe("native saved candidate reads", () => {
   );
 });
 
-const readerTrusted = { ...trusted, leaseOwner: "worker", leaseFence: 3 };
 const material = {
   url: "https://example.test/profile",
   title: "Profile",
@@ -870,7 +1074,7 @@ describe("native recruiting web material", () => {
 
   it("retains actual text and truncation in canonical bytes and returns native source receipt", async () => {
     const f = fixture();
-    const result = await retainRecruitingWebMaterial(f.deps, readerTrusted, material, context);
+    const result = await retainRecruitingWebMaterial(f.deps, trusted, material, context);
     const upload = f.put.mock.calls[0]![0];
     expect(JSON.parse(Buffer.from(upload.bytes).toString("utf8"))).toEqual(material);
     const hash = createHash("sha256").update(upload.bytes).digest("hex");
@@ -880,7 +1084,7 @@ describe("native recruiting web material", () => {
       bytes: expect.any(Uint8Array),
     });
     expect(f.put.mock.calls[0]?.[1]).toBe(context);
-    const { actor: _actor, ...readerContext } = readerTrusted;
+    const { actor: _actor, ...readerContext } = trusted;
     expect(db.material).toHaveBeenCalledWith(f.deps.prisma, actor, readerContext, {
       artifact: {
         name: upload.name,
@@ -905,12 +1109,7 @@ describe("native recruiting web material", () => {
   it("keeps empty extracted text without a read claim or retained artifact", async () => {
     const f = fixture();
     expect(
-      await retainRecruitingWebMaterial(
-        f.deps,
-        readerTrusted,
-        { ...material, text: " \n\t" },
-        context,
-      ),
+      await retainRecruitingWebMaterial(f.deps, trusted, { ...material, text: " \n\t" }, context),
     ).toBeUndefined();
     expect(f.put).not.toHaveBeenCalled();
     expect(db.material).not.toHaveBeenCalled();
@@ -918,14 +1117,9 @@ describe("native recruiting web material", () => {
 
   it("reuses the first native read time and nonce for exactly repeated fetched bytes", async () => {
     const f = fixture();
-    const first = await retainRecruitingWebMaterial(f.deps, readerTrusted, material, context);
+    const first = await retainRecruitingWebMaterial(f.deps, trusted, material, context);
     db.material.mockResolvedValue({ event: { payload: materialPayload }, created: false });
-    const repeated = await retainRecruitingWebMaterial(
-      f.deps,
-      readerTrusted,
-      { ...material },
-      context,
-    );
+    const repeated = await retainRecruitingWebMaterial(f.deps, trusted, { ...material }, context);
     expect(repeated).toEqual(first);
     expect(db.material.mock.calls[1]?.[3].artifact.clientNonce).toBe(
       db.material.mock.calls[0]?.[3].artifact.clientNonce,
@@ -935,7 +1129,7 @@ describe("native recruiting web material", () => {
   it("rejects a foreign adapter context before upload or source recording", async () => {
     const f = fixture();
     await expect(
-      retainRecruitingWebMaterial(f.deps, readerTrusted, material, { ...context, userId: "other" }),
+      retainRecruitingWebMaterial(f.deps, trusted, material, { ...context, userId: "other" }),
     ).rejects.toThrow();
     expect(f.findRun).not.toHaveBeenCalled();
     expect(f.put).not.toHaveBeenCalled();
@@ -946,9 +1140,9 @@ describe("native recruiting web material", () => {
     const f = fixture();
     const failure = new Error("Storage unavailable");
     f.put.mockRejectedValue(failure);
-    await expect(
-      retainRecruitingWebMaterial(f.deps, readerTrusted, material, context),
-    ).rejects.toBe(failure);
+    await expect(retainRecruitingWebMaterial(f.deps, trusted, material, context)).rejects.toBe(
+      failure,
+    );
     expect(db.material).not.toHaveBeenCalled();
   });
 
@@ -956,9 +1150,9 @@ describe("native recruiting web material", () => {
     const f = fixture();
     const failure = new Error("Stale lease");
     db.material.mockRejectedValue(failure);
-    await expect(
-      retainRecruitingWebMaterial(f.deps, readerTrusted, material, context),
-    ).rejects.toBe(failure);
+    await expect(retainRecruitingWebMaterial(f.deps, trusted, material, context)).rejects.toBe(
+      failure,
+    );
     expect(f.put).toHaveBeenCalledOnce();
   });
 });
@@ -1028,6 +1222,33 @@ describe("native cross-role recruiting reads", () => {
       context,
     );
     expect(result).toMatchObject({ roles: [{ id: "role" }], nextCursor: "role", total: 2 });
+  });
+
+  it("reads the selected role directory and preserves unknown union coverage and its next page", async () => {
+    const f = fixture();
+    const directory = {
+      items: [],
+      total: null,
+      nextCursor: "next",
+      counts: {},
+      crmStatus: "ok",
+      crmCountsComplete: false,
+    };
+    overview.read.mockResolvedValue({ items: [{ roleId: "role", candidates: directory }] });
+    const result = await executeRecruitingCandidatesTool(
+      { ...f.deps, connector: { execute: vi.fn() } },
+      trusted,
+      { operation: "directory", roleId: "role", itemCursor: "prior" },
+      context,
+    );
+    expect(overview.read).toHaveBeenLastCalledWith(expect.anything(), actor, {
+      view: "contacts",
+      roleId: "role",
+      limit: 1,
+      itemCursor: "prior",
+    });
+    expect(result).toEqual({ operation: "directory", roleId: "role", ...directory,
+      evidenceScope: { roleIdsChecked: ["role"], otherRolesChecked: false } });
   });
 
   it("pages a read too large for the model's context at the roles that fit", async () => {

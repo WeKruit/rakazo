@@ -1,0 +1,4 @@
+Senior Backend Engineer - Chicago, IL (hybrid, 2 days on site)
+We are a 150-person freight-tech company. You will build the services that price and route shipments.
+Requirements: 5+ years of backend engineering; Go or Java in production; PostgreSQL; event-driven systems.
+Nice to have: Kafka, logistics or marketplace domain. Salary $160k-$190k. No visa sponsorship.

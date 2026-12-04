@@ -1,11 +1,10 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { AskAnswer, MailReply } from "@rakazo/contracts";
-import { MailReplySendAnswerSchema } from "@rakazo/contracts";
+import { inboxMessagePath, MailReplySendAnswerSchema } from "@rakazo/contracts";
 import { Badge, Button, Input, Textarea } from "@rakazo/ui-web";
 import { ChevronDown, Mail } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { AskDeadline } from "./AskDeadline";
 import { LoadingState } from "./ai/primitives";
 import { InactiveAsk } from "./InactiveAsk";
 
@@ -13,12 +12,10 @@ import { InactiveAsk } from "./InactiveAsk";
 export function MailReplyAskContent({
   reply,
   canAnswer,
-  expiresAt,
   onAnswer,
 }: {
   reply: MailReply;
   canAnswer: boolean;
-  expiresAt?: string | null;
   onAnswer: (answer: AskAnswer) => Promise<void>;
 }) {
   const { t, i18n } = useLingui();
@@ -58,6 +55,7 @@ export function MailReplyAskContent({
     sending: t`Sending…`,
     sent: t`Sent`,
     discarded: t`Discarded`,
+    not_sent: t`This reply was not sent.`,
     failed: t`Failed`,
     unknown: t`Delivery unconfirmed`,
   };
@@ -117,47 +115,71 @@ export function MailReplyAskContent({
     }
   }
 
+  const { inboxKey, roleId } = reply.inReplyTo;
+  const sentPath =
+    status === "sent" && reply.sentEmailId && roleId && inboxKey
+      ? inboxMessagePath(roleId, inboxKey, reply.sentEmailId)
+      : undefined;
+  const heading = (
+    <>
+      <Mail className="size-4 shrink-0" aria-hidden="true" />
+      <span className="font-medium">
+        {status === "needs_approval" ? <Trans>Candidate replied</Trans> : <Trans>Mail</Trans>}
+      </span>
+      {status === "sent" ? (
+        <span className="shrink-0">
+          <Trans>Sent email</Trans>
+        </span>
+      ) : null}
+      <span className="min-w-0 flex-1 truncate text-muted-foreground">
+        {status === "needs_approval" ? reply.inReplyTo.sender : reply.to.join(", ")}
+      </span>
+      <Badge
+        variant="outline"
+        className={
+          status === "sent" ? "text-success" : status === "failed" ? "text-destructive" : undefined
+        }
+      >
+        {labels[status]}
+      </Badge>
+    </>
+  );
   return (
     <div className="space-y-4" data-testid="mail-reply-card" data-status={status}>
-      <button
-        type="button"
-        className="flex w-full min-w-0 items-center gap-2 text-left text-sm"
-        aria-expanded={expanded}
-        aria-controls={`${id}-email`}
-        onClick={() => setExpanded((value) => !value)}
-      >
-        <Mail className="size-4 shrink-0" aria-hidden="true" />
-        <span className="font-medium">
-          <Trans>Mail</Trans>
-        </span>
-        {status === "sent" ? (
-          <span className="shrink-0">
-            <Trans>Sent email</Trans>
-          </span>
+      <div className="flex w-full min-w-0 items-center gap-2 text-sm">
+        {sentPath ? (
+          <Link to={sentPath} className="flex min-w-0 flex-1 items-center gap-2 hover:underline">
+            {heading}
+          </Link>
         ) : null}
-        <span className="min-w-0 flex-1 truncate text-muted-foreground">{reply.from}</span>
-        <Badge
-          variant="outline"
+        <button
+          type="button"
           className={
-            status === "sent"
-              ? "text-success"
-              : status === "failed"
-                ? "text-destructive"
-                : undefined
+            sentPath ? "shrink-0 rounded p-2" : "flex w-full min-w-0 items-center gap-2 text-left"
           }
+          aria-label={sentPath ? t`More details` : undefined}
+          aria-expanded={expanded}
+          aria-controls={`${id}-email`}
+          onClick={() => setExpanded((value) => !value)}
         >
-          {labels[status]}
-        </Badge>
-        <ChevronDown
-          className={`size-4 shrink-0 ${expanded ? "rotate-180" : ""}`}
-          aria-hidden="true"
-        />
-      </button>
+          {sentPath ? null : heading}
+          <ChevronDown
+            className={`size-4 shrink-0 ${expanded ? "rotate-180" : ""}`}
+            aria-hidden="true"
+          />
+        </button>
+      </div>
+      {status === "needs_approval" && reply.inReplyTo.receivedContent?.text && (
+        <blockquote className="line-clamp-2 whitespace-pre-line break-words border-s-2 ps-3 text-sm">
+          {reply.inReplyTo.receivedContent.text}
+        </blockquote>
+      )}
       {status === "sent" && reply.sentAt && Number.isFinite(Date.parse(reply.sentAt)) ? (
         <time className="block text-xs text-muted-foreground" dateTime={reply.sentAt}>
-          {new Intl.DateTimeFormat(i18n.locale, { dateStyle: "medium", timeStyle: "short" }).format(
-            new Date(reply.sentAt),
-          )}
+          {new Intl.DateTimeFormat(i18n.locale, {
+            dateStyle: "medium",
+            timeStyle: "short",
+          }).format(new Date(reply.sentAt))}
         </time>
       ) : null}
       {status === "sending" ? <LoadingState label={t`Sending…`} /> : null}
@@ -175,13 +197,27 @@ export function MailReplyAskContent({
               {reply.inReplyTo.inboxKey && reply.inReplyTo.roleId ? (
                 <Link
                   className="underline underline-offset-2"
-                  to={`/app?${new URLSearchParams({ view: "inbox", role: reply.inReplyTo.roleId, mailThread: reply.inReplyTo.inboxKey, mailMessage: reply.inReplyTo.emailId })}`}
+                  to={inboxMessagePath(
+                    reply.inReplyTo.roleId,
+                    reply.inReplyTo.inboxKey,
+                    reply.inReplyTo.emailId,
+                  )}
                 >
                   {anchor || t`Original email`}
                 </Link>
               ) : (
                 anchor || t`Original email`
               )}
+              {reply.inReplyTo.receivedContent ? (
+                <details className="mt-1">
+                  <summary className="cursor-pointer text-muted-foreground">
+                    {reply.inReplyTo.receivedContent.isSnippet
+                      ? t`Original email preview`
+                      : t`Original email text`}
+                  </summary>
+                  <p className="mt-1 whitespace-pre-wrap">{reply.inReplyTo.receivedContent.text}</p>
+                </details>
+              ) : null}
             </dd>
             <dt className="text-muted-foreground">
               <Trans>To</Trans>
@@ -238,7 +274,7 @@ export function MailReplyAskContent({
           {editable && reply.openQuestions?.length ? (
             <div className="space-y-1 text-sm">
               <p className="text-muted-foreground">
-                <Trans>The candidate asked what you haven't told me. Answer it in the reply:</Trans>
+                <Trans>Questions from the candidate</Trans>
               </p>
               <ul className="list-disc space-y-1 pl-5">
                 {reply.openQuestions.map((question) => (
@@ -266,7 +302,6 @@ export function MailReplyAskContent({
       ) : null}
       {editable ? (
         <>
-          {expiresAt ? <AskDeadline expiresAt={expiresAt} /> : null}
           <div className="flex justify-end gap-2">
             <Button variant="outline" onClick={() => void submit("discard")}>
               <Trans>Discard</Trans>

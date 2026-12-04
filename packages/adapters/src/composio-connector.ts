@@ -1,3 +1,4 @@
+import { requireStageConnectorRead, stageDeliveryRestricted } from "./stage-delivery.js";
 import { Composio } from "@composio/core";
 import type {
   AdapterContext,
@@ -11,6 +12,11 @@ import type {
 } from "@rakazo/adapter-kit";
 import { isDatabaseUnreachable } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import {
+  DRIVE_FILE_ACCESS,
+  driveToolkit,
+  readConnectedDriveFile,
+} from "./candidate-drive-access.js";
 import {
   composioToolkitDirectory,
   mergeCatalogWithConnected,
@@ -503,7 +509,28 @@ export class ComposioConnector implements ComposioProvider {
         connections,
         call.route?.resourceId,
       );
+      if (call.tool === DRIVE_FILE_ACCESS) {
+        const { fileId, resourceKey } = call.args;
+        const validReference = (value: unknown): value is string =>
+          typeof value === "string" && /^[-\w]{1,256}$/.test(value);
+        if (
+          connections.length !== 1 ||
+          !call.route?.resourceId ||
+          !driveToolkit(connections[0]!.externalId) ||
+          !validReference(fileId) ||
+          (resourceKey !== undefined && !validReference(resourceKey))
+        ) {
+          throw new Error("Invalid Drive file reference or account.");
+        }
+        yield {
+          type: "result",
+          data: await readConnectedDriveFile(session, fileId, resourceKey, context.signal),
+        };
+        return;
+      }
       const planned = expandComposioMultiExecute(call.tool, call.args ?? {});
+      if (stageDeliveryRestricted())
+        for (const item of planned) requireStageConnectorRead(item.tool);
       for (const item of planned) {
         const result = await session.execute(
           item.tool,

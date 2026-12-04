@@ -1,23 +1,14 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { Button } from "@rakazo/ui-web";
-import {
-  FolderOpen,
-  Gauge,
-  LayoutGrid,
-  LifeBuoy,
-  LogOut,
-  Settings,
-  SquareKanban,
-} from "lucide-react";
+import { FolderOpen, Gauge, LayoutGrid, LifeBuoy, LogOut, Settings } from "lucide-react";
 import type { CSSProperties } from "react";
 import { useMemo } from "react";
-import { CreditsNotice } from "../../components/CreditsNotice";
 import { DeferredPopover } from "../../components/DeferredPopover";
 import { lazyPanel } from "../../components/ErrorBoundary";
 import { PaneResizeHandle } from "../../components/PaneResizeHandle";
 import { authClient } from "../../lib/auth";
 import { desktopBridge } from "../../lib/desktop";
-import { isEmptyHomeTeam } from "../../lib/home-team";
+import { isRoleConversation } from "../../lib/role-conversation";
 import { withFeatureMessages } from "../../lib/i18n";
 import { forgetSavedRecruitingReads } from "../../lib/recruiting-read-cache";
 import { clearSpaceSelection, rpc } from "../../lib/rpc";
@@ -90,7 +81,7 @@ export function ShellSidebar({ model }: { model: ReturnType<typeof useShellContr
     !showToolActivity && model.userId && bootstrapMe?.spaceId
       ? JSON.stringify([inboxScope, recruitingRefresh])
       : null,
-    () => rpc.recruiting.globalInboxSummary({ spaceId: bootstrapMe!.spaceId }),
+    (signal) => rpc.recruiting.globalInboxSummary({ spaceId: bootstrapMe!.spaceId }, { signal }),
     { cache: recruitingReadCache.current, key: `global-inbox:${inboxScope}` },
   );
   const selectedRoleId = model.searchParams.get("role");
@@ -98,27 +89,16 @@ export function ShellSidebar({ model }: { model: ReturnType<typeof useShellContr
     selectedRoleId && selectedRoleId !== "all" && bootstrapMe?.spaceId
       ? JSON.stringify([model.userId, bootstrapMe.spaceId, "nav-role", selectedRoleId])
       : null,
-    () => rpc.recruiting.accountView({ view: "roles", roleId: selectedRoleId!, limit: 1 }),
+    (signal) => rpc.recruiting.accountView({ view: "roles", roleId: selectedRoleId!, limit: 1 }, { signal }),
   );
   const selectedRole = roleScope.data?.roles.find((role) => role.id === selectedRoleId);
   const global = groups.find((group) => group.id.startsWith("recruiting-global-"));
   const roleGroup = selectedRoleId
     ? selectedRole?.groupId
-    : groupId && !groupId.startsWith("recruiting-global-")
-      ? groupId
+    : isRoleConversation(activeGroup)
+      ? activeGroup?.id
       : undefined;
-  const crmChatParams = new URLSearchParams(model.searchParams);
-  crmChatParams.set("view", "conversation");
-  crmChatParams.delete("detail");
-  const kruitHref = model.searchParams.has("crmServer")
-    ? `${groupId ? `/app/g/${groupId}` : model.active?.id ? `/app/${model.active.id}` : "/app"}?${crmChatParams}`
-    : roleGroup
-      ? `/app/g/${roleGroup}?view=conversation`
-      : selectedRole?.botId
-        ? `/app/${selectedRole.botId}?view=conversation`
-        : global
-          ? `/app/g/${global.id}?view=conversation`
-          : "/app?view=home";
+  const kruitHref = global ? `/app/g/${global.id}?view=conversation` : undefined;
   const newRoleSource =
     activeGroup ?? groups.find((group) => group.id.startsWith("recruiting-global-"));
   const readCache = recruitingReadCache.current;
@@ -186,12 +166,8 @@ export function ShellSidebar({ model }: { model: ReturnType<typeof useShellContr
                   : "results",
               )
             }
-            groups={groups.filter(
-              (group) =>
-                !group.id.startsWith("recruiting-global-") &&
-                !(isEmptyHomeTeam(group) && group.id !== roleGroup),
-            )}
-            archivedGroups={archivedGroups}
+            groups={groups.filter(isRoleConversation)}
+            archivedGroups={archivedGroups.filter(isRoleConversation)}
             archivedGroupTotal={archivedGroupTotal}
             archivedGroupPage={archivedGroupPage}
             onArchivedGroupPage={(page) => void openArchivedGroupPage(page).catch(() => undefined)}
@@ -215,7 +191,8 @@ export function ShellSidebar({ model }: { model: ReturnType<typeof useShellContr
                     }
                   : { status: "loading" }
             }
-            kruitDisabled={!!selectedRoleId && selectedRoleId !== "all" && !selectedRole}
+            kruitDisabled={!global}
+            kruitCurrent={!!global && groupId === global.id && recruitingWorkspaceView === "conversation"}
             onAllRoles={() => {
               setPanel(null);
               setMobileSidebarOpen(false);
@@ -224,6 +201,7 @@ export function ShellSidebar({ model }: { model: ReturnType<typeof useShellContr
               );
             }}
             onGlobalChat={() => {
+              if (!kruitHref) return;
               setPanel(null);
               setMobileSidebarOpen(false);
               navigate(kruitHref);
@@ -232,7 +210,9 @@ export function ShellSidebar({ model }: { model: ReturnType<typeof useShellContr
             canOpenDashboard={Boolean(activeSnapshot?.threadId)}
             canCreateRole={
               Boolean(newRoleSource && canCreateRoleFrom(newRoleSource.id)) ||
-              archivedGroups.some((group) => canCreateRoleFrom(group.id))
+              archivedGroups.some(
+                (group) => isRoleConversation(group) && canCreateRoleFrom(group.id),
+              )
             }
             canCreateRoleFrom={canCreateRoleFrom}
             onQueryChange={setQuery}
@@ -260,7 +240,6 @@ export function ShellSidebar({ model }: { model: ReturnType<typeof useShellContr
         </>
       ) : null}
       {showToolActivity ? <DeveloperSidebar model={model} /> : null}
-      {botsSidebarCollapsed && !showToolActivity ? null : <CreditsNotice />}
       <DeferredPopover
         open={menuOpen}
         onOpenChange={setMenuOpen}
@@ -292,20 +271,6 @@ export function ShellSidebar({ model }: { model: ReturnType<typeof useShellContr
         label={userName}
         className="w-[calc(316px-1.5rem)] max-w-[calc(100vw-3rem)] gap-0 p-1 data-closed:animate-none"
       >
-        {showToolActivity && bootstrapMe?.ticketBoardEnabled ? (
-          <Button
-            variant="ghost"
-            className="w-full justify-start font-normal"
-            onClick={() => {
-              setMenuOpen(false);
-              setMobileSidebarOpen(false);
-              navigate("/app/board");
-            }}
-          >
-            <SquareKanban className="text-muted-foreground" strokeWidth={1.75} />
-            <Trans>Board</Trans>
-          </Button>
-        ) : null}
         <Button
           variant="ghost"
           className="w-full justify-start font-normal"

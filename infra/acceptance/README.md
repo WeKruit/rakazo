@@ -7,8 +7,8 @@ script: a new test is almost always a new entry in an existing file, not a new f
 
 | You want to test | Add it to | Run it with |
 | --- | --- | --- |
-| A recruiter conversation or journey (any language, persona or goal) | `--story "<the case in plain words>"` for a one-off run, or a saved journey (persona + goal, with its source) in `simulated-journeys.mjs` | `node infra/acceptance/simulated-customer.mjs --ui` (`--journeys <name>` for saved ones) |
-| A rule about what a recruiter must or must not see in a reply | a check in `real-user-checks.mjs` (with its test) | used by `real-user.mjs` and the simulated customer's judge |
+| A recruiter conversation or journey (any language, persona or goal) | `--story "<the case in plain words>"` for a one-off run, or a saved journey (persona + goal, with its source; the recruiter's exact words in its facts when the wording is the point) in `simulated-journeys.mjs`. The recruiter is always the model, never a script: no scripted messages or card presses | `node infra/acceptance/simulated-customer.mjs --ui` (`--journeys <name>` for saved ones) |
+| A rule about what a recruiter must or must not see in a reply | a check in `real-user-checks.mjs` (with its test) | applied to every simulated play beside the judge |
 | A page that broke and came back | a check in `ui-regressions.mjs` | release regression |
 | Something every release must prove | a layer in `regression.mjs` | release script, after deploy |
 | Agent behaviour offline, with a real or emulated model | a case in `packages/testkit/src/evals/cases.ts` | `pnpm test:evals` |
@@ -24,14 +24,29 @@ timer: polling burned the shared request quota once. Extend the session client w
 
 ## Index
 
+Create one new role through Kruit and one through New role in shared stage. Pass their conversation group IDs from /app/g/<group-id> to the read-only check:
+`RAKAZO_SESSION_FILE=<private stage session> node infra/acceptance/stage-mail-contacts.mjs --inspect <kruit-role-group-id> <new-role-group-id>`.
+It reads each role’s candidate directory and checks that Noah.Liu@wekruit.com, Adam.ylol@wekruit.com and Admin1@wekruit.com resolve to three separate candidate identities. Run the same command with `--profiles` to compare stored education and work history across the role directory and account Contacts. Mailbox delivery and interview RSVP require separate receipts.
+
 Release gate: `smoke.mjs`, `regression.mjs`, `home-load.mjs`, `ui-regressions.mjs`
-(`ui-regressions-checks.mjs`), `card-e2e.mjs`, `card-deadlines.mjs`, `restart-test-app.mjs`.
+(`ui-regressions-checks.mjs`), `simulated-customer.mjs --gate` (a journey blocks once it has
+passed in two earlier gate runs, `journey-gate.mjs`), `card-e2e.mjs`, `card-deadlines.mjs`,
+`restart-test-app.mjs`.
 
 Conversations and judging: `simulated-customer.mjs` (the one LLM-driven customer; journeys in
 `simulated-journeys.mjs`, browser in `simulated-ui.mjs`, per-request completion of asks for
-people in `request-completion.mjs`), `real-user.mjs` (scripted scenarios in
-`real-user-scenarios.mjs`, checks in `real-user-checks.mjs`), `real-user-session.mjs` (shared client),
-`replay-messages.mjs`, `playtest/` (instruction scoring loop, see its README).
+people in `request-completion.mjs`, rule checks in `real-user-checks.mjs`), `real-user-session.mjs`
+(shared client), `replay-messages.mjs`, `playtest/` (instruction scoring loop, see its README).
+
+For a staging release review, set `RAKAZO_SIM_REVIEW_STAGE=1` and, if needed,
+`RAKAZO_SIM_REVIEW_MODAL_BIN` to the authenticated Modal CLI. The observer is disabled by
+default. After the play it checks the throwaway recruiter's Gmail connection through their
+authenticated API. For the newly opened role associated with their final action, a read-only
+transaction in `test/wekruit-recruiting-test` verifies their live session and reads that role's
+memory files and effect counts. The same recruiter's `artifacts/get` verifies the exact bytes
+and version of any referenced text file. Only independent reviewers receive these observations.
+A missing session, unavailable read, or ambiguous role is recorded as unobserved. Existing
+shared and customer accounts are excluded.
 
 Search and latency: `recruiting-latency.mjs`, `first10-suite.mjs`, `global-recruiting.mjs`,
 `global-recruiting-chat.mjs`, `tool-timing.mjs`, `slow-tool.mjs`.
@@ -39,8 +54,129 @@ Search and latency: `recruiting-latency.mjs`, `first10-suite.mjs`, `global-recru
 Runs and recovery: `follow-up.mjs`, `failure-recovery.test.mjs`, `workloop-browser.mjs`,
 `workloop-task-controls.mjs`, `notification-policy.mjs`.
 
+Exercise native role transport and card recovery against an empty, migrated loopback
+`product_role_*` database with `node --import tsx infra/acceptance/product-role-return.mjs <scenario>`.
+Choose `duplicate`, `refuse`, `crash`, `uncertain`, `receiver`, `published`, `edit`, `withdraw` or `stop` and use a fresh database
+for each run. The real HTTP API, Graphile worker and pinned SDK run with a local Messages provider.
+The cases test protocol delivery, process replacement and card identity at zero model cost.
+
+### M6 personal skill scope
+
+Run `node --import tsx infra/acceptance/product-role-return.mjs personal-skills` with
+`DATABASE_URL` pointing to a fresh, migrated loopback `product_role_*` database. To drive
+Settings → Skills in Chromium as the ordinary recruiter, build the current web client first
+and set `M6_BROWSER=1`. Set `M6_WEB_DIR` to a frozen build directory during concurrent builds.
+Set `M6_EVIDENCE_DIR` to a private directory to retain the per-turn
+report. Two ordinary recruiters create their own private role workspaces. A second membership
+then exercises cross-user management reads and writes in the first workspace. The site's
+deployment owner creates the independent standard bot used for the non-recruiting routine.
+
+The product worker sends recruiting turns through the Claude SDK and the standard bot
+through Pi. Both use scripted loopback model endpoints. Each observation records the
+skill-body hashes in the current model input and in prior messages separately. The probe checks selected and future roles, a second user, Kruit,
+explicit file and native skill reads, a non-recruiting routine, a role routine disabled before
+its scheduled firing, edits, narrower scope, restoring an older version and deleting. The role
+lead also saves a procedure requested in chat, which its owner reads through the management
+API. Chromium covers Settings and each role's slash picker. These observations measure
+access and delivery. Autonomous skill selection by a live model needs its own evidence.
+
 Accounts and cleanup: `account-isolation.mjs` (`account-isolation-checks.mjs`),
 `archive-test-copies.mjs`.
 
-`real-user.mjs`, `playtest/` and `simulated-customer.mjs` overlap. New conversation tests go to the
-simulated customer; the other two are folded into it, not extended.
+`playtest/` and `simulated-customer.mjs` overlap. New conversation tests go to the simulated
+customer; `playtest/` is folded into it, not extended. The scripted `real-user.mjs` scenarios were
+folded into journeys on 2026-11-29.
+
+
+Run `python infra/modal/branch_backend.py --candidate-mail /tmp/candidate-mail.json 1.10` in the authorized Modal test environment. The optional final number caps the Sonnet test gateway in USD (maximum 3). The journey follows one candidate across three subjects. The worker files the original résumé, records that an expression of interest supplied no new material, and drafts a reply on the latest thread. After the recruiter approves the draft, the candidate supplies their preferred phone. The observer reopens the role profile, matches each submitted item to its original Inbox message and archive receipt, and checks the approved recipient, body, time and provider delivery. The JSON report includes those records and an independent model review.
+
+For the zero-cost browser flow, install the workspace dependencies, Chromium for Playwright and OpenSSL. Build the current frontend with `pnpm --filter @rakazo/web build`. Set `DATABASE_URL` to a fresh, migrated loopback PostgreSQL database named `product_role_*`, then run:
+
+```sh
+NODE_ENV=test LAUNCH_REPORT=mail-approval.json node --import tsx infra/acceptance/product-candidate-correspondence.mjs --browser-approval
+```
+
+The browser flow runs the native SDK against a controlled local Messages endpoint and synthetic mailbox. Two signed-in Chromium pages show the pending approval. The Inbox page goes offline while the role page approves. On reconnection the observer checks the original message, approval and one delivery. The worker then files the preferred phone. On the expression of interest, the simulator first attempts to finish before recording its decision. The observer checks that native Stop feedback requests the missing disposition, that the same run records it, and that the premature text stays out of role chat. After approval it compares the simulator’s public send report with the exact recipient and the provider receipt. A further original supplies a work sample and an unlabelled link. The known work sample stays visible while one question is open. After the recruiter identifies the second link, the observer reopens both archive receipts from that original. It waits for duplicate mailbox scans before and after the answer, checks that the same card was answered, and counts external sends. Screenshots are saved beside the JSON in `mail-approval.json.screens/`.
+
+### Scheduled candidate mail and original-thread approval
+
+For a fresh local or private branch backend, enable `RAKAZO_SIM_MAIL_SWEEP_FIRST=1` on the served test harness. Set the ordinary isolated runner credentials, fresh sender and recipients to the emulated `branch-mail.example.test` mailbox, then run:
+
+```sh
+node infra/acceptance/simulated-customer.mjs --ui --observe-mail --journeys candidate-interest-original-thread --samples 1 --concurrency 1 --out /tmp/recruiting-mail-observation
+```
+
+The recruiter receives their own visible conversations and controls. The candidate receives their own correspondence. The harness holds the signed provider notification until a background mail check records this original email in its role. The runner compares the customer's approvals with the original provider thread, and opens the same person's Results card after the actors finish. The private journey JSON contains the screen capture reference, native notification times, matched profile records, deterministic failures and an ungraded score. This mode sends no post-run reviewer request.
+
+The local preflight uses `node --import tsx --test infra/acceptance/fixtures/mail-observation.test.mjs infra/acceptance/candidate-actors.test.mjs` and `MAIL_OBSERVATION_TEST_DATABASE_URL=<loopback test database> pnpm exec vitest run packages/testkit/src/mail-observation.postgres.test.ts`. The candidate profile UI uses the same Playwright helper as the candidate-submitted materials journey.
+
+### Shared candidate question
+
+Set `DATABASE_URL` to a fresh migrated loopback PostgreSQL database named `product_role_*` and run:
+
+```sh
+NODE_ENV=test LAUNCH_REPORT=shared-candidate-question.json node --import tsx infra/acceptance/product-candidate-correspondence.mjs --shared-question
+```
+
+The role creates its draft campaign through the native SDK. Three of ten synthetic invitation recipients ask about pay, one with a private signing-bonus request. A local Messages endpoint drives the SDK. The recruiter provides the public range once and reviews each reply. Each run kills and replaces the worker after one reply is sent and the second approval card is visible. Choose a fresh database per interruption point.
+
+- The default run stops at publication with the native deferral attachment held. The observer records whether the assistant’s tool call committed before the interruption.
+- With `--before-native-call`, the database holds the tool call, its attachment, and the subsequent run pause. The observer verifies the public card’s run is still running with zero native frames.
+- With `--parked-restart`, the observer waits for the exact second card’s native checkpoint before killing the worker.
+
+Each run confirms that the same card survives replacement, records the approval and provider receipt for each original candidate email, and checks the authenticated Inbox. A replay of the first original and a second role under the same account test duplicate sends and private disclosure.
+
+### Autonomous candidate and client correspondence
+
+The normal simulated-customer candidate mode is `autonomous`. Each candidate sees their private facts and the messages actually delivered to or sent by them. The model chooses silence, a reply to one of its own received messages, or a separate thread to a known sender. The results preserve that choice, the source message, body and provider receipt. Journeys whose original regression requires prescribed timing or dialogue are marked `controlled` and reported separately.
+
+The hiring handoff runner accepts `--client-conversation` to follow an approved submission into the client's isolated mailbox. An independent client model reads the delivered materials and chooses its response. The recruiter asks the role to read the original correspondence. This variant ends at the client response. Other handoff variants use a seeded interview to exercise later stages.
+
+### Search results and language recovery
+
+Use the built web app, Playwright Chromium and a freshly migrated local PostgreSQL database named `m7_browsertabs_<digits>` on `127.0.0.1:54887`. Set `DATABASE_URL` to that database. The first argument is a private evidence directory.
+
+```sh
+NODE_ENV=test node --import tsx infra/acceptance/product-search-results-tabs.mjs <evidence-directory> --language-recovery
+```
+
+The recovery case submits the recruiter's original Chinese message through the role chat. The fixture creates the criterion and target from that message, supplies a synthetic Exa receipt and serves the language endpoint on loopback. Graphile retries the failed batch and the missing response. An ordinary recruiter opens three candidate profiles at both widths. The evidence directory contains the original provider response, each language request, six drawer screenshots and the request progress before and after replay. Use a fresh database for each variant. Omit the flag for a general criterion, use `--spoken-language` for concurrent workers, and `--partial-language` for a response missing one person.
+
+Use `--source-stream` with `LAUNCH_WEB_DIR` pointing to the built web distribution to test the live source count, completed people and mobile reconnect. A separate authenticated local CRM service owns a distinct contact in each role. Its own records and the product's Results identify which contacts came from the CRM and which came from sourcing; a search alone authorizes no CRM import.
+
+### Calibration CSV download
+
+Use a migrated local PostgreSQL database and run `VERIFY_DATABASE=1 DATABASE_URL="$INTEGRATION_DATABASE_URL" pnpm exec vitest run apps/api/src/recruiting-calibration-csv.postgres.test.ts`. The test publishes through the recruiting tool, downloads the attachment through the role group, and compares each numbered row with the posted chat, recorded round, saved evidence, résumé availability and unresolved requirement. It also repeats the original publication call and checks the attachment identity and owner.
+
+### Prescreen, client submission and interview follow-up
+
+For the controlled post-interview branches, use a fresh migrated loopback database named `product_role_*` and run `LAUNCH_REPORT=/tmp/post-interview.json node --import tsx infra/acceptance/product-hiring-handoff.mjs --post-interview-branches`. The named `DATABASE_URL` selects the disposable database. The local Messages endpoint exercises the native SDK, authenticated role groups, candidate import, role-local pass, private rejection draft, next-round calendar approval and independent synthetic recipient records. All provider traffic stays on loopback.
+
+Use a fresh migrated loopback `product_role_*` database and set `LAUNCH_REPORT` to a local JSON output. `node --import tsx infra/acceptance/product-hiring-handoff.mjs --setup-only` verifies a new ordinary recruiter's email, CRM membership and role binding, Gmail send grant and calendar read grant. Setup costs $0. The report distinguishes setup from a completed hiring journey.
+
+From an authorized Modal test environment, `python3 infra/modal/branch_backend.py --hiring-handoff /tmp/hiring-handoff.json 2.00` runs the native Sonnet SDK through the product API and Graphile worker. The maximum model charge is $2.00 per invocation. The independent simulated recruiter, candidate and reviewer share $0.30, leaving $1.70 for the product. The sandbox has two vCPUs, 4 GiB of RAM and an 840-second lifetime. Its compute charges are separate. Only the model gateways can reach external model endpoints. Every business destination is synthetic.
+
+The report records the CRM person and role, exact approvals, their persisted answers, the candidate's completed prescreen and its uploaded original, actual recipient messages, the recruiter's private brief, the calendar event and the human message authorizing the subsequent hold. Independent review receives these records even if a business step fails. `sourceSha256` identifies the fixture version and `modelBilling` records measured and unresolved charges. The role policy identifies the recruiter’s connected Gmail address as the sender for both approved emails. The recipient checks compare the actual From and To addresses. This role submits by approved customer email. Workable, Drive, next-round decisions and rejection are outside this scenario.
+
+## Download a published recruiting roster
+
+Run this while the test instance and the recruiter’s original attachment are available. Use the signed-in recruiter’s test environment and a scope file containing the group ID, role ID, request ID, round, expected names and native publication receipt. The check opens that exact public message in Chromium and compares the downloaded CSV with the file returned by the authenticated API. Keep the output directory private because it contains the roster.
+
+```sh
+node infra/acceptance/role-round-download.mjs <receipt-and-scope.json> <private-output-directory>
+```
+
+## Candidate-submitted materials on a role profile
+
+Build the current frontend with `pnpm --filter @rakazo/web build`. Use an installed Playwright Chromium, OpenSSL and a fresh local PostgreSQL database on `127.0.0.1:54887`. The commands below create the run's database under the synthetic acceptance account and apply the product migrations.
+
+```sh
+material_db=m4_material_profiles_$(date +%s)
+printf "CREATE DATABASE %s TEMPLATE template0 ENCODING 'UTF8' LC_COLLATE 'C' LC_CTYPE 'C'" "$material_db" |
+  DATABASE_URL=postgresql://acceptance@127.0.0.1:54887/postgres pnpm --filter @rakazo/db exec prisma db execute --stdin
+export DATABASE_URL="postgresql://acceptance@127.0.0.1:54887/$material_db"
+pnpm --filter @rakazo/db migrate
+NODE_ENV=test node --import tsx infra/acceptance/product-candidate-material-profile.mjs "$(mktemp -d)"
+```
+
+The ordinary recruiter registers two role rosters through the product's CSV tool. Three synthetic Gmail originals arrive, including letters from the same person about two roles. The fixture supplies the file-reading and archive tool arguments. Chromium reopens the full messages in Inbox, follows the role directories to each person, and compares the downloaded PDF bytes, portfolio, and preferred contact against the corresponding original before and after reload and navigation. The output directory contains `material-evidence.json` and screenshots. This run exercises local product persistence and retrieval with controlled tool choices. The recruiter also deletes a received file, reopens the profile, and verifies a subsequent read of the original email does not recreate it. Pass `--query-volume` after the output directory to compare real database round trips for 1, 5, 10 and 20 originals from the same role and mailbox.

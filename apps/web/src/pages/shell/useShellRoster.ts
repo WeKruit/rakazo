@@ -1,26 +1,18 @@
-import type {
-  Bot,
-  BotSection,
-  Group,
-  Me,
-  ProductEvent,
-  SearchHit,
-  Space,
-  SpaceMemoryConfig,
-} from "@rakazo/contracts";
-import { reorderBotTo } from "@rakazo/core";
-import type { Dispatch, RefObject, SetStateAction } from "react";
+import type { Bot, BotSection, Group, Me, ProductEvent, SearchHit, Space } from "@rakazo/contracts";
+import { reorderBotTo, runAccountSubscription } from "@rakazo/core";
+import type { RefObject } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { NavigateFunction } from "react-router-dom";
 import { takeInitialBootstrap } from "../../lib/bootstrap";
 import {
+  applyAccountFrame,
   applyBotStatus,
   applyGroupRunStatus,
   botStatusFromRunEvent,
-  openBotStatusChannel,
 } from "../../lib/bot-run-status";
 import { markOnce } from "../../lib/performance";
 import { retryTransientRead } from "../../lib/read-retry";
+import { publishRecruitingChange } from "../../lib/recruiting-changes";
 import { savedRecruitingReadsLoaded } from "../../lib/recruiting-read-cache";
 import { isAccountRecruitingView } from "../../lib/recruiting-read-view";
 import { rpc, selectedSpaceId, selectSpace } from "../../lib/rpc";
@@ -31,9 +23,10 @@ import { sidebarGroupsForSpaces } from "../shell/space-sidebar";
 export const ARCHIVED_GROUPS_PER_PAGE = 20;
 
 /** One page of archived roles and their total; a routed archived role is added so its link opens. */
-async function readArchivedGroups(page: number, routedId: string | null) {
+async function readArchivedGroups(page: number, routedId: string | null, rolesOnly: boolean) {
   const read = await rpc.groups.page({
     archived: true,
+    ...(rolesOnly ? { rolesOnly } : {}),
     offset: page * ARCHIVED_GROUPS_PER_PAGE,
     limit: ARCHIVED_GROUPS_PER_PAGE,
   });
@@ -45,7 +38,7 @@ async function readArchivedGroups(page: number, routedId: string | null) {
       groups = [...groups, group];
     }
   }
-  return { groups, total: read.total ?? read.items.length, page };
+  return { groups, total: read.total ?? read.items.length, page, rolesOnly };
 }
 
 function collapsedSidebarSectionsStorageKey(userId: string | null | undefined): string | null {
@@ -113,8 +106,6 @@ export function useShellRoster({
   groupId,
   navigate,
   searchParamsRef,
-  memoryProviderConfigRevision,
-  setMemoryProviderConfig,
   setMobileSidebarOpen,
   onBootstrapThread,
   pendingGroupCreations,
@@ -128,8 +119,6 @@ export function useShellRoster({
   groupId: string | undefined;
   navigate: NavigateFunction;
   searchParamsRef: RefObject<URLSearchParams>;
-  memoryProviderConfigRevision: RefObject<number>;
-  setMemoryProviderConfig: Dispatch<SetStateAction<SpaceMemoryConfig | null | undefined>>;
   setMobileSidebarOpen: (open: boolean) => void;
   onBootstrapThread: (bootstrap: Awaited<ReturnType<typeof takeInitialBootstrap>>) => void;
 }) {
@@ -222,13 +211,21 @@ export function useShellRoster({
     (page: number) => {
       const request = ++archivedPageRequest.current;
       const user = botsRefreshUser.current;
-      return readArchivedGroups(page, null).then((read) => {
+      return readArchivedGroups(page, null, showToolActivityRef.current === false).then((read) => {
         if (request === archivedPageRequest.current && user === botsRefreshUser.current)
           applyArchivedGroups(read);
       });
     },
     [applyArchivedGroups, botsRefreshUser],
   );
+  const archiveMode = useRef<boolean | null>(null);
+  useEffect(() => {
+    if (!bootstrapMe) return;
+    const previous = archiveMode.current;
+    archiveMode.current = showToolActivity;
+    if (previous !== null && previous !== showToolActivity)
+      void openArchivedGroupPage(0).catch(() => undefined);
+  }, [bootstrapMe, showToolActivity, openArchivedGroupPage]);
   const refreshBots = useCallback(
     (includeArchived = false, replaceBotOrder = false) => {
       const user = botsRefreshUser.current;
@@ -267,6 +264,7 @@ export function useShellRoster({
                       !groupsRef.current.some((group) => group.id === routeGroupId.current)
                       ? routeGroupId.current
                       : null,
+                    showToolActivityRef.current === false,
                   )
                 : Promise.resolve(null),
             ] as const;
@@ -286,7 +284,11 @@ export function useShellRoster({
               }
               if (!botsFresh && !archivedFresh) continue;
               if (archivedFresh && archived) setArchivedBots(archived);
-              if (archivedFresh && archivedGroupRead) applyArchivedGroups(archivedGroupRead);
+              if (
+                archivedFresh &&
+                archivedGroupRead?.rolesOnly === (showToolActivityRef.current === false)
+              )
+                applyArchivedGroups(archivedGroupRead);
               if (!botsFresh) continue;
               if (
                 botOrderEpoch === botOrderEpochRef.current &&
@@ -363,28 +365,48 @@ export function useShellRoster({
     },
     [navigate],
   );
-  // Run events update the sidebar in place and reach this user's other tabs at once.
-  const botStatusChannel = useRef<ReturnType<typeof openBotStatusChannel> | null>(null);
+  // The account's one live stream keeps every bot and role current, in every tab, and passes on
+  // recruiting data changes; each (re)connect opens with the full state, so nothing polls.
+  const listsRef = useRef({ bots, groups });
+  listsRef.current = { bots, groups };
   useEffect(() => {
     const spaceId = bootstrapMe?.spaceId;
     if (!userId || !spaceId) return;
-    const channel = openBotStatusChannel({ userId, spaceId }, ({ botId, status }) => {
-      setBots((current) => applyBotStatus(current, botId, status));
-      // The finished run's preview and error badge come from the navigation read.
-      if (status === "idle") void refreshBots().catch(() => undefined);
+    const abort = new AbortController();
+    let attempted = false;
+    void runAccountSubscription({
+      signal: abort.signal,
+      subscribe: async () => {
+        const reconnecting = attempted;
+        attempted = true;
+        const stream = await rpc.spaces.subscribe({}, { signal: abort.signal });
+        // The roster is replayed on reconnect. Recruiting row-change hints missed offline are not.
+        if (reconnecting && !abort.signal.aborted) publishRecruitingChange(null);
+        return stream;
+      },
+      onFrame: (frame) => {
+        if (frame.recruiting) {
+          publishRecruitingChange(frame.recruiting.roleId);
+          return;
+        }
+        const next = applyAccountFrame(listsRef.current, frame);
+        if (!next.known) {
+          void refreshBots().catch(() => undefined);
+          return;
+        }
+        listsRef.current = { bots: next.bots, groups: next.groups };
+        setBots(next.bots);
+        setGroups(next.groups);
+      },
     });
-    botStatusChannel.current = channel;
-    return () => {
-      channel.close();
-      botStatusChannel.current = null;
-    };
+    return () => abort.abort();
   }, [userId, bootstrapMe?.spaceId, refreshBots]);
+  // The open conversation's run events show at once; the account stream confirms them.
   const applyRunStatus = useCallback((event: ProductEvent) => {
     const status = botStatusFromRunEvent(event);
     if (!status) return;
     setBots((current) => applyBotStatus(current, event.botId, status));
     setGroups((current) => applyGroupRunStatus(current, event.threadId, status));
-    botStatusChannel.current?.post({ botId: event.botId, status });
   }, []);
 
   useEffect(() => {
@@ -392,40 +414,6 @@ export function useShellRoster({
     const bootstrapAbort = new AbortController();
     const user = { id: userId };
     botsRefreshUser.current = user;
-    let bootstrapReady = false;
-    let refreshTimer: number | undefined;
-    const canRefresh = () =>
-      !cancelled &&
-      bootstrapReady &&
-      botsRefreshUser.current === user &&
-      document.visibilityState === "visible" &&
-      document.hasFocus();
-    const scheduleRefresh = (delay = 15_000) => {
-      window.clearTimeout(refreshTimer);
-      if (!canRefresh()) return;
-      // ponytail: active-thread events miss other clients' roles; reconcile only while focused.
-      refreshTimer = window.setTimeout(() => {
-        refreshTimer = undefined;
-        if (!canRefresh()) return;
-        void (botsRefreshInFlight.current ?? refreshBots())
-          .catch(() => undefined)
-          .finally(() => scheduleRefresh());
-      }, delay);
-    };
-    const refreshVisibleBots = () => scheduleRefresh(50);
-    const providerConfigRevision = memoryProviderConfigRevision.current;
-    void rpc.memory
-      .providerConfig()
-      .then((providerConfig) => {
-        if (!cancelled && memoryProviderConfigRevision.current === providerConfigRevision) {
-          setMemoryProviderConfig(providerConfig);
-        }
-      })
-      .catch(() => {
-        if (!cancelled && memoryProviderConfigRevision.current === providerConfigRevision) {
-          setMemoryProviderConfig(null);
-        }
-      });
     const appliedAtStart = botsRefreshApplied.current;
     // A reload paints the last sidebar of this account at once; the read below replaces it.
     let answered = false;
@@ -504,15 +492,29 @@ export function useShellRoster({
         }
         releaseThread();
         if (!applyBotLists) return;
+        // The shell can paint the role list before reading each role’s full sourcing progress.
+        if (bootstrap.roleProgressDeferred) {
+          void rpc.spaces.list(undefined, { signal: bootstrapAbort.signal }).then((navigation) => {
+            if (cancelled || botsRefreshUser.current !== user || botsRefreshApplied.current !== appliedAtStart) return;
+            const byId = new Map(navigation.current.groups.map((group) => [group.id, group]));
+            setGroups((groups) => groups.map((group) => {
+              const detail = byId.get(group.id);
+              return detail ? { ...group, progress: detail.progress, searching: detail.searching } : group;
+            }));
+          }).catch(() => undefined);
+        }
         // The archived lists were left out of the first read and fill in behind it.
         const routedArchived =
           groupId && !groupList.some((group) => group.id === groupId) ? groupId : null;
         const archived = Promise.all([
           rpc.bots.listArchived(),
-          readArchivedGroups(0, routedArchived),
+          readArchivedGroups(0, routedArchived, recruiting),
         ]).then(([archivedBotList, archivedGroupRead]) => {
           if (cancelled || botsRefreshUser.current !== user) return null;
-          if (appliedAtStart === botsRefreshApplied.current) {
+          if (
+            appliedAtStart === botsRefreshApplied.current &&
+            archivedGroupRead.rolesOnly === (showToolActivityRef.current === false)
+          ) {
             setArchivedBots(archivedBotList);
             applyArchivedGroups(archivedGroupRead);
           }
@@ -575,14 +577,7 @@ export function useShellRoster({
             return refreshBots(true);
           })
           .catch(() => undefined);
-      })
-      .finally(() => {
-        bootstrapReady = true;
-        scheduleRefresh();
       });
-    window.addEventListener("focus", refreshVisibleBots);
-    window.addEventListener("blur", refreshVisibleBots);
-    document.addEventListener("visibilitychange", refreshVisibleBots);
     return () => {
       cancelled = true;
       releaseThread();
@@ -591,10 +586,6 @@ export function useShellRoster({
       pendingBotsRefresh.current = null;
       botsRefreshEpoch.current++;
       archivedBotsRefreshEpoch.current++;
-      window.clearTimeout(refreshTimer);
-      window.removeEventListener("focus", refreshVisibleBots);
-      window.removeEventListener("blur", refreshVisibleBots);
-      document.removeEventListener("visibilitychange", refreshVisibleBots);
     };
   }, []);
 

@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 -- NOT VALID lets this commit without scanning the table, so the write
 -- lock it briefly takes doesn't linger. VALIDATE CONSTRAINT runs in the
 -- next migration, its own transaction — combining both here would hold

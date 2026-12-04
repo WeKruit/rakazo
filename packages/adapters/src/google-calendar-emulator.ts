@@ -28,8 +28,20 @@ export type EmulatedCalendarEvent = {
   attendees: Attendee[];
   organizer: { email: string; self: true };
   htmlLink: string;
+  conferenceUrl?: string;
   created: string;
   updated: string;
+};
+type GuestInvitation = {
+  invitationId: string;
+  eventId: string;
+  summary: string;
+  description: string | null;
+  start: string;
+  end: string;
+  conferenceUrl: string | null;
+  status: EmulatedCalendarEvent["status"];
+  at: string;
 };
 type Calendar = { owner: string; events: Map<string, EmulatedCalendarEvent> };
 
@@ -148,6 +160,7 @@ const TOOLS = [
         startTime: string,
         endTime: string,
         timeZone: string,
+        addGoogleMeetUrl: { type: "boolean" },
         addedAttendees: { type: "array", items: attendee },
         removedAttendeeEmails: { type: "array", items: string },
         notificationLevel: NOTIFICATION,
@@ -187,10 +200,60 @@ export class GoogleCalendarEmulator {
   private readonly refreshTokens = new Map<string, Calendar>();
   private readonly calendars: Calendar[] = [];
 
+  private readonly guestInboxes = new Map<string, GuestInvitation[]>();
+  private readonly currentInvitations = new Map<string, Map<string, string>>();
+
+  invitations(address: string) {
+    const guest = address.toLowerCase();
+    return (this.guestInboxes.get(guest) ?? []).map(item => ({ ...item, current: this.currentInvitations.get(item.eventId)?.get(guest) === item.invitationId }));
+  }
+
+  respondToInvitation(address: string, invitationId: string, responseStatus: string) {
+    if (!["accepted", "declined", "tentative"].includes(responseStatus)) throw Error("Unknown RSVP");
+    const guest = address.toLowerCase();
+    const invitation = this.guestInboxes.get(guest)?.find(item => item.invitationId === invitationId);
+    if (!invitation || this.currentInvitations.get(invitation.eventId)?.get(guest) !== invitationId)
+      throw Error("This guest has no current delivered invitation");
+    const event = this.calendars.map(calendar => calendar.events.get(invitation.eventId)).find(Boolean);
+    const attendee = event?.attendees.find(person => !person.organizer && person.email.toLowerCase() === guest);
+    if (!event || event.status !== "confirmed" || !attendee) throw Error("The invitation is no longer current");
+    if (attendee.responseStatus !== responseStatus) {
+      attendee.responseStatus = responseStatus;
+      event.updated = this.now().toISOString();
+    }
+    return { invitationId, eventId: event.id, guest, responseStatus };
+  }
+
+  private notifyGuests(event: EmulatedCalendarEvent, level: unknown) {
+    const current = new Map<string, string>();
+    this.currentInvitations.set(event.id, current);
+    if (level !== "ALL") return;
+    for (const attendee of event.attendees) {
+      if (attendee.organizer || attendee.email.toLowerCase() === event.organizer.email.toLowerCase()) continue;
+      const address = attendee.email.toLowerCase();
+      const inbox = this.guestInboxes.get(address) ?? [];
+      const invitationId = randomUUID();
+      current.set(address, invitationId);
+      inbox.push({
+        invitationId, eventId: event.id, summary: event.summary, description: event.description ?? null,
+        start: event.start.dateTime, end: event.end.dateTime, conferenceUrl: event.conferenceUrl ?? null,
+        status: event.status, at: event.updated,
+      });
+      this.guestInboxes.set(address, inbox);
+    }
+  }
+
   constructor(private readonly now: () => Date = () => new Date()) {}
 
   readonly handles = (hostname: string) =>
     hostname === MCP_HOST || hostname === AUTH_HOST || hostname === TOKEN_HOST;
+
+  /** An interview already on this isolated account's connected calendar at fixture start. */
+  seedEvent(owner: string, event: Row): Row {
+    const calendar = this.calendars.find((entry) => entry.owner === owner);
+    if (!calendar) throw new Error("Fixture calendar was not connected");
+    return this.call(calendar, "create_event", event);
+  }
 
   /** Every calendar's events, newest consent first, for a test to read what was booked. */
   events(): Array<EmulatedCalendarEvent & { calendar: string }> {
@@ -443,12 +506,14 @@ export class GoogleCalendarEmulator {
           ],
           organizer: { email: calendar.owner, self: true },
           htmlLink: `https://calendar.google.com/calendar/event?eid=${id}`,
+          ...(args.addGoogleMeetUrl === true && { conferenceUrl: `https://meet.example.test/${id}` }),
           created: at,
           updated: at,
         };
         if (Date.parse(event.end.dateTime) <= Date.parse(event.start.dateTime))
           throw new Refused("The event must end after it starts");
         calendar.events.set(id, event);
+        this.notifyGuests(event, args.notificationLevel);
         return event;
       }
       case "update_event": {
@@ -460,6 +525,7 @@ export class GoogleCalendarEmulator {
         );
         const next: EmulatedCalendarEvent = {
           ...event,
+          ...(args.addGoogleMeetUrl === true && { conferenceUrl: event.conferenceUrl ?? `https://meet.example.test/${event.id}` }),
           ...(typeof args.summary === "string" ? { summary: args.summary } : {}),
           ...(typeof args.description === "string" ? { description: args.description } : {}),
           ...(typeof args.location === "string" ? { location: args.location } : {}),
@@ -481,10 +547,12 @@ export class GoogleCalendarEmulator {
           updated: this.now().toISOString(),
         };
         calendar.events.set(event.id, next);
+        this.notifyGuests(next, args.notificationLevel);
         return next;
       }
       case "delete_event": {
         const event = find();
+        this.currentInvitations.delete(event.id);
         calendar.events.set(event.id, {
           ...event,
           status: "cancelled",

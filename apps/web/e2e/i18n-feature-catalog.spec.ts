@@ -5,9 +5,6 @@ for (const locale of ["en", "zh-CN"] as const) {
   test(`optional page loads its catalog before rendering (${locale})`, async ({ page }) => {
     const fixture = await mockRecruitingApp(page, { locale });
     await page.route("**/rpc/approvalRules/list", (route) => route.fulfill({ json: { json: [] } }));
-    await page.route("**/rpc/autoReview/get", (route) =>
-      route.fulfill({ json: { json: { enabled: false, checkerAvailable: false } } }),
-    );
     const requested: string[] = [];
     page.on("request", (request) => requested.push(new URL(request.url()).pathname));
     await page.route("**/api/auth/account-security", (route) =>

@@ -101,6 +101,7 @@ it("uses supplied assets and links in both layouts without changing row order or
   name.focus();
   expect(document.activeElement).toBe(name);
   expect(name.type).toBe("button");
+  expect(name.getAttribute("aria-label")).toBe("View Candidate second");
   expect(name.getAttribute("aria-current")).toBe("true");
   await act(async () => name.click());
   expect(onOpen).toHaveBeenLastCalledWith(rows[0], 0, name);
@@ -122,6 +123,20 @@ it("uses supplied assets and links in both layouts without changing row order or
   expect(scroll.className).toContain("overflow-auto");
 });
 
+it("lets a recruiter open an email-only candidate from the table and the cards", async () => {
+  const address = "candidate@fixture.example";
+  const person = { ...row("directory-entry"), name: null, email: address };
+  const onOpen = vi.fn();
+  const { view } = await mount(<CandidateDirectory rows={[person]} onOpen={onOpen} />);
+  for (const layout of ["Table", "Cards"]) {
+    await act(async () => button(view, layout).click());
+    const entry = button(view, address);
+    expect(entry).toBeDefined();
+    await act(async () => entry.click());
+    expect(onOpen).toHaveBeenLastCalledWith(person, 0, entry);
+  }
+});
+
 it("does not turn missing fields or unknown criteria into matches, partial matches, or invented activity", async () => {
   const empty = row("missing");
   Object.assign(empty, {
@@ -138,14 +153,28 @@ it("does not turn missing fields or unknown criteria into matches, partial match
   const { view } = await mount(<CandidateDirectory rows={[empty, unknown]} onOpen={vi.fn()} />);
   expect(button(view, "Unnamed candidate")).toBeDefined();
   expect(view.textContent).toContain("Rust · Unknown");
-  expect(view.textContent).toContain("72");
+  expect(view.textContent).not.toContain("72");
+  expect(view.textContent).toContain("No search grade recorded");
   expect(view.textContent).not.toContain("Partial match");
-  expect(view.textContent).not.toContain("Match");
+  expect(view.textContent).not.toContain("Rust · Match");
   expect(view.textContent).not.toContain("No activity");
   expect(view.textContent).not.toContain("Education");
   expect(view.querySelectorAll("img")).toHaveLength(0);
   expect(view.querySelectorAll("tbody tr")[0]?.querySelector("a")).toBeNull();
 });
+
+it.each([["hold", "On hold"], ["pass", "Passed"]] as const)(
+  "shows the local %s decision alongside the existing external CRM stage",
+  async (decision, label) => {
+    const candidate = row("stage-and-decision");
+    candidate.crm = { stage: "Interview" } as RoleCandidate["crm"];
+    candidate.sourced!.decision = decision;
+    const { view } = await mount(<CandidateDirectory rows={[candidate]} onOpen={vi.fn()} />);
+    const tableRow = view.querySelector("tbody tr")!;
+    expect(tableRow.textContent).toContain("Interview");
+    expect(tableRow.textContent).toContain(label);
+  },
+);
 
 it("keeps actual supplied fit states and stored statuses separate", async () => {
   const candidate = row("states", [
@@ -235,6 +264,63 @@ it("keeps caller actions independent of opening and uses fresh callbacks after r
   expect(view.textContent).toBe("");
 });
 
+it("opens every saved check with this person's evidence and source from Results", async () => {
+  const checks: Array<{
+    label: string;
+    level: string;
+    evidence: string;
+    pendingReason?: string;
+    sourceUrls?: string[];
+    sources?: Array<{ url: string; scope: string }>;
+  }> = [
+    { label: "Years in engineering", level: "strong", evidence: "Eight years in engineering." },
+    { label: "Payments experience", level: "strong", evidence: "Built the checkout service." },
+    {
+      label: "Onsite work",
+      level: "silent",
+      evidence: "Lives in Singapore.",
+      pendingReason: "Acceptance of onsite work is unverified.",
+    },
+    {
+      label: "Client negotiation",
+      level: "strong",
+      evidence: "Ran the renewal negotiation.",
+      sourceUrls: ["https://evidence.example.test/renewal"],
+      sources: [{ url: "https://evidence.example.test/renewal", scope: "finding" }],
+    },
+  ];
+  const candidate = row("checks", [
+    {
+      ...field("Requirements assessment", "Four saved checks"),
+      structuredValue: { requirementChecks: checks },
+    },
+  ]);
+  const other = row("second", [
+    field("Requirements assessment", "Tenure: Unknown - No employment dates."),
+  ]);
+  const { view } = await mount(
+    <CandidateDirectory rows={[candidate, other]} showQualification onOpen={vi.fn()} />,
+  );
+  for (const layout of ["Table", "Cards"]) {
+    await act(async () => button(view, layout).click());
+    const disclosures = [...view.querySelectorAll("details")].filter(
+      (node) => node.querySelector("summary")?.textContent === "Criteria",
+    );
+    const evidence = disclosures[0]!;
+    expect(disclosures).toHaveLength(2);
+    if (layout === "Table") {
+      expect(evidence.open).toBe(false);
+      await act(async () => button(view, "Evidence").click());
+    }
+    expect(disclosures.every((entry) => entry.open)).toBe(true);
+    expect(disclosures[1]?.textContent).toContain("No employment dates.");
+    expect(disclosures[1]?.textContent).not.toContain("Built the checkout service.");
+    for (const check of checks) expect(evidence.textContent).toContain(check.evidence);
+    expect(evidence.textContent).toContain("Acceptance of onsite work is unverified.");
+    expect(evidence.querySelector("a")?.href).toBe("https://evidence.example.test/renewal");
+  }
+});
+
 it("uses source-revision-matched criterion definitions in table and cards, never a newer role definition", async () => {
   const candidate = row("definition", [
     field("Requirements assessment", "R4: Partial - Prototype only."),
@@ -276,16 +362,32 @@ it("uses source-revision-matched criterion definitions in table and cards, never
   expect(view.textContent).toContain("Criterion name unavailable · R4 · Partial match");
 });
 
-it("shows the Fit column only once someone in the list has an assessment", async () => {
+it("shows a contacted recruiter's referral with its true source in a mixed search directory", async () => {
+  const contact = row("referral");
+  contact.sourced!.origin = "recruiter_outreach";
+  const graded = row("graded", [field("Match score", "82")]);
+  const { view } = await mount(<CandidateDirectory rows={[graded, contact]} onOpen={vi.fn()} />);
+  const referral = button(view, contact.name!).closest("tr")!;
+  expect(referral.textContent).toContain("Recruiter-provided · contacted");
+  expect(referral.textContent).not.toMatch(/\bExa\b/);
+  expect(referral.querySelector('[title="Role match grade"]')).toBeNull();
+});
+
+it("shows the missing search grade even when a whole page only contains historical or imported rows", async () => {
   const { view, render } = await mount(
     <CandidateDirectory rows={[row("a"), row("b")]} onOpen={vi.fn()} />,
   );
   const headers = () => [...view.querySelectorAll("thead th")].map((th) => th.textContent);
-  expect(headers()).not.toContain("Fit");
+  expect(headers()).toContain("Role match grade");
+  expect(view.querySelectorAll("tbody [title='Role match grade']")).toHaveLength(2);
   await render(
     <CandidateDirectory rows={[row("a"), row("b", [field("Grade", "A")])]} onOpen={vi.fn()} />,
   );
-  expect(headers()).toContain("Fit");
+  const grades = [...view.querySelectorAll("tbody [title='Role match grade']")];
+  expect(grades.map((cell) => cell.textContent)).toEqual([
+    "No search grade recorded",
+    "No search grade recorded",
+  ]);
 });
 
 it("shows education from a graded row and from the saved profile when the newest row has none", async () => {
@@ -312,8 +414,8 @@ it("shows education from a graded row and from the saved profile when the newest
     education: [
       {
         school_name: "Example Institute of Technology",
-        degree: "MS, Operations",
-        field_of_study: null,
+        degree: "MS",
+        field_of_study: "Operations research",
         school_url: null,
         school_logo_url: null,
         start_date: "2015",
@@ -321,12 +423,24 @@ it("shows education from a graded row and from the saved profile when the newest
       },
     ],
   };
+  const majorOnly = row("major-only", []);
+  majorOnly.sourced!.savedProfile = {
+    ...saved.sourced!.savedProfile,
+    personKey: "linkedin:/in/major-only",
+    education: [{
+      ...saved.sourced!.savedProfile.education[0]!,
+      school_name: null, degree: null, field_of_study: "Applied mathematics",
+      start_date: null, end_date: null,
+    }],
+  };
   const { view } = await mount(
-    <CandidateDirectory rows={[row("graded", graded.fields), saved]} onOpen={vi.fn()} />,
+    <CandidateDirectory rows={[row("graded", graded.fields), saved, majorOnly]} onOpen={vi.fn()} />,
   );
   const cells = [...view.querySelectorAll("tbody tr")].map((item) => item.textContent ?? "");
   expect(cells[0]).toContain("Example State University");
   expect(cells[1]).toContain("Example Institute of Technology");
+  expect(cells[1]).toContain("Operations research");
+  expect(cells[2]).toContain("Applied mathematics");
 });
 
 it("shows the same people in a board grouped only by their recorded states", async () => {
@@ -358,7 +472,7 @@ it("shows a grade made before the brief changed as it was given", async () => {
   // Big-ask 11-25: one loosened requirement showed all 123 people as 需要重新评估.
   const graded = row("graded");
   graded.sourced!.ranking = {
-    source: "reviewer",
+    source: "exa",
     state: "current",
     roleRevisionId: "earlier-brief",
     sourceEffectId: null,
@@ -367,6 +481,45 @@ it("shows a grade made before the brief changed as it was given", async () => {
     group: "strong_match",
   };
   const { view } = await mount(<CandidateDirectory rows={[graded]} onOpen={vi.fn()} />);
-  expect(view.querySelector("tbody tr")?.textContent).toContain("Strong Match");
+  expect(view.querySelector("tbody tr [title='Role match grade']")?.textContent).toBe("Strong");
   expect(view.textContent).not.toContain("Needs a new review");
+});
+
+it("keeps a saved strong grade visible beside current qualification and its reason across layouts", async () => {
+  const pending = row("pending");
+  pending.sourced!.ranking = {
+    source: "exa",
+    state: "current",
+    roleRevisionId: "saved-brief",
+    sourceEffectId: "receipt",
+    grade: "Strong",
+    score: 91,
+    group: "strong_match",
+  };
+  pending.sourced!.qualification = { state: "pending", reason: "Japanese fluency" };
+  const declined = row("declined");
+  declined.sourced!.qualification = { state: "ineligible", reason: "Ruled out by the recruiter." };
+  const verified = row("verified");
+  verified.sourced!.qualification = {
+    state: "verified",
+    reason: "The search verified the current hard requirements.",
+  };
+  const { view } = await mount(
+    <CandidateDirectory rows={[pending, declined, verified]} showQualification onOpen={vi.fn()} />,
+  );
+  for (const mode of ["Table", "Cards"]) {
+    await act(async () => button(view, mode).click());
+    const people = [
+      ...view.querySelectorAll(
+        mode === "Table" ? "tbody tr" : "li[data-index], ul[aria-label='Candidate cards'] > li",
+      ),
+    ];
+    expect(people[0]?.querySelector("[title='Role match grade']")?.textContent).toBe("Strong");
+    expect(people[0]?.textContent).toContain("More evidence needed");
+    expect(people[0]?.textContent).toContain("Japanese fluency");
+    expect(people[1]?.textContent).toContain("Ruled out by the recruiter.");
+    expect(people[2]?.textContent).toContain("Meets requirements");
+    expect(view.textContent).toContain("Role match grade");
+    expect(view.textContent).toContain("Current hard requirements");
+  }
 });

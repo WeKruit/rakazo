@@ -11,11 +11,12 @@ import {
 } from "@rakazo/contracts";
 import type { PrismaClient } from "./client.js";
 import { Prisma } from "./client.js";
+import { productMailSql } from "./recruiting-product-mail.js";
 
 function analyticsScope(actor: Actor, input: RecruitingAnalyticsInput) {
   return Prisma.sql`
     WITH roles AS (
-      SELECT r.id, r.title, t."groupId" AS "groupId"
+      SELECT r.id, r.title, t."groupId" AS "groupId", r."sourceThreadId" AS thread_id
       FROM recruiting_roles r JOIN threads t ON t.id = r."sourceThreadId"
       WHERE r."userId" = ${actor.userId} AND r."spaceId" = ${actor.spaceId}
         AND r."archivedAt" IS NULL
@@ -91,7 +92,7 @@ export async function readRecruitingAnalytics(
     }[]
   >(Prisma.sql`
     ${analyticsScope(actor, input)}
-    SELECT (SELECT coalesce(jsonb_agg(r ORDER BY r.title,r.id),'[]'::jsonb) FROM roles r) AS roles,
+    SELECT (SELECT coalesce(jsonb_agg(jsonb_build_object('id',r.id,'title',r.title,'groupId',r."groupId") ORDER BY r.title,r.id),'[]'::jsonb) FROM roles r) AS roles,
       (SELECT count(*) FROM shortlist WHERE in_window) AS shortlisted,
       (SELECT count(*) FROM shortlist WHERE unknown AND NOT coalesce(in_window,false)) AS unknown,
       (SELECT count(*) FROM cohort) AS contacted,
@@ -152,7 +153,12 @@ export async function readRecruitingActivity(
   const since = new Date(input.since);
   const until = new Date(input.until);
   const rows = await prisma.$queryRaw<(RecruitingActivityRole & { quiet: boolean })[]>(Prisma.sql`
-    ${analyticsScope(actor, input)}, activity AS (
+    ${analyticsScope(actor, input)}, ${productMailSql(actor, input.roleId ? [input.roleId] : undefined, undefined)}
+    activity_mail AS (
+      SELECT role, person, direction, at FROM mail
+      UNION ALL
+      SELECT role, person, direction, at FROM product_mail_events
+    ), activity AS (
       SELECT r.id AS "roleId", r.title,
         (SELECT count(*) FROM (
           SELECT o."candidateKey" FROM recruiting_candidate_occurrences o
@@ -161,15 +167,15 @@ export async function readRecruitingActivity(
           HAVING min(p."observedAt") >= ${since} AND min(p."observedAt") < ${until}) n)::int AS "newPeople",
         (SELECT count(*) FROM recruiting_candidates c WHERE c."roleId" = r.id AND c.shortlisted
           AND c."shortlistedAt" >= ${since} AND c."shortlistedAt" < ${until})::int AS shortlisted,
-        (SELECT count(DISTINCT m.person) FROM mail m WHERE m.role = r.id AND m.direction = 'sent'
+        (SELECT count(DISTINCT m.person) FROM activity_mail m WHERE m.role = r.id AND m.direction = 'sent'
           AND m.at >= ${since} AND m.at < ${until})::int AS "emailedPeople",
-        (SELECT count(DISTINCT m.person) FROM mail m WHERE m.role = r.id AND m.direction = 'received'
+        (SELECT count(DISTINCT m.person) FROM activity_mail m WHERE m.role = r.id AND m.direction = 'received'
           AND m.at >= ${since} AND m.at < ${until})::int AS "repliedPeople",
-        CASE WHEN EXISTS (SELECT 1 FROM mail m WHERE m.role = r.id) THEN 'stored'
+        CASE WHEN EXISTS (SELECT 1 FROM activity_mail m WHERE m.role = r.id) THEN 'stored'
           WHEN EXISTS (SELECT 1 FROM recruiting_crm_workspace_attachments a
             WHERE a."roleId" = r.id AND a."userId" = ${actor.userId} AND a."spaceId" = ${actor.spaceId})
-            OR EXISTS (SELECT 1 FROM external_effects e WHERE e."spaceId" = ${actor.spaceId}
-              AND e.kind = 'instantly_role_campaign' AND e.status = 'completed' AND e.request->>'roleId' = r.id)
+            OR EXISTS (SELECT 1 FROM recruiting_role_campaigns c WHERE c."spaceId" = ${actor.spaceId}
+              AND c."roleId" = r.id)
           THEN 'none_stored' ELSE 'no_outreach' END AS mail
       FROM scoped_roles r
     )

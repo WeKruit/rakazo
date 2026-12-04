@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 CREATE TABLE "recruiting_crm_sync_progress" (
   "userId" TEXT NOT NULL REFERENCES "user"("id") ON DELETE CASCADE,
   "spaceId" TEXT NOT NULL REFERENCES "spaces"("id") ON DELETE CASCADE,

@@ -81,10 +81,9 @@ export function ShellPanelContent({
     panel,
     recruitingRefresh,
     setPanel,
-    setAgentSkills,
+    refreshAgentSkills,
     computer,
     messagingProviders,
-    memoryProviderConfig,
     setClearTarget,
     booting,
     bootstrapMe,
@@ -388,8 +387,7 @@ export function ShellPanelContent({
             <BotSettings
               key={active.id}
               bot={active}
-              memoryProviderConfigured={memoryProviderConfig != null}
-              onSkillsChange={setAgentSkills}
+              onSkillsChange={refreshAgentSkills}
               onSave={async ({ computerMode, ...patch }) => {
                 if (computerMode !== active.computerMode) {
                   await rpc.bots.setComputer({

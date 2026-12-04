@@ -32,7 +32,6 @@ for (const width of [1440, 390]) {
       id: "sender-run",
       botId,
       threadId: bootstrap.thread.threadId,
-      taskId: "sender-task",
       status:
         messages.length === 2 &&
         messages[1]!.blocks[0]!.kind === "ask" &&

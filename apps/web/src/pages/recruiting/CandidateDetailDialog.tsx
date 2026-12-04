@@ -2,11 +2,14 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import { Button, Dialog, DialogClose, DialogContent, DialogTitle } from "@rakazo/ui-web";
 import { X } from "lucide-react";
 import { clearRecruitingReads } from "../../lib/recruiting-read-cache";
+import { CandidateContactStop } from "./CandidateContactStop";
 import { CandidateFeedbackForm, FeedbackHistory } from "./CandidateFeedback";
+import { CandidateMailMaterials, useCandidateMailMaterials } from "./CandidateMailMaterials";
 import {
   CandidateDecision,
   CandidateProfile,
   CandidateResearchMatch,
+  CandidateResume,
   CrmDetails,
 } from "./CandidatePresentation";
 import { CandidateSources } from "./SourceDocuments";
@@ -20,6 +23,8 @@ export function CandidateDetailDialog({
   const { t } = useLingui();
   const {
     threadId,
+    botId,
+    groupId,
     readCache,
     readCacheScope,
     refreshSignal,
@@ -46,6 +51,11 @@ export function CandidateDetailDialog({
     selectedCrm,
     selectedCrmTarget,
   } = model;
+  const mailMaterials = useCandidateMailMaterials(
+    candidateDetailOpen ? selection?.roleId : undefined,
+    selection ? ["sourced:" + selection.candidateKey] : [],
+    refreshSignal,
+  );
   return (
     <Dialog
       open={candidateDetailOpen && !!selection}
@@ -96,7 +106,15 @@ export function CandidateDetailDialog({
                   .join(" · ")}
               </p>
             ) : null}
-            <CandidateProfile candidate={selection} showDiagnostics={showDiagnostics} />
+            <CandidateProfile candidate={selection} showDiagnostics={showDiagnostics} hideResume />
+            <CandidateMailMaterials
+              read={mailMaterials}
+              candidateName={selection.name}
+              roleTitle={workspace?.role.title}
+              existingResume={
+                <CandidateResume candidate={selection} showDiagnostics={showDiagnostics} />
+              }
+            />
             <CandidateResearchMatch
               candidate={selection}
               roleRevisionId={workspace?.revision.id}
@@ -158,6 +176,14 @@ export function CandidateDetailDialog({
                 />
               ) : null}
             </div>
+            {workspace && (botId || groupId) ? (
+              <CandidateContactStop
+                key={JSON.stringify([workspace.role.id, selection.candidateKey])}
+                target={botId ? { botId } : { groupId: groupId! }}
+                roleId={workspace.role.id}
+                candidateKey={selection.candidateKey}
+              />
+            ) : null}
             {workspace ? (
               <FeedbackHistory
                 key={`feedback:${workspace.role.id}:${selection.candidateKey}`}
@@ -179,11 +205,10 @@ export function CandidateDetailDialog({
                 />
               </section>
             ) : null}
-            {workspace && snapshot ? (
+            {workspace && snapshot && selection.origin !== "recruiter_outreach" ? (
               <CandidateSources
                 key={`${selection.roleId}:${selection.candidateKey}`}
                 candidate={selection}
-                research={snapshot.research}
                 refreshSignal={candidateFresh ? candidatePage : null}
                 roleRevisionId={workspace.revision.id}
                 onAccessError={denyAccess}

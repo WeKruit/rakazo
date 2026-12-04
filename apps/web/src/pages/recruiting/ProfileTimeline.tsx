@@ -118,7 +118,7 @@ function Row({
         <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
           <div className="min-w-0 break-words">
             <p className="text-sm font-semibold">
-              {kind === "education" || (entry.organization && !entry.secondary)
+              {(kind === "education" && entry.organization !== null) || (entry.organization && !entry.secondary)
                 ? organization(entry.primary)
                 : entry.primary}
             </p>

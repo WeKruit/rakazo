@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import {
+  EffectApprovalAnsweredPayloadSchema,
   EVENT_FORMAT_VERSION,
   MessageBlock,
   PRODUCT_EVENT_PAYLOAD_SCHEMAS,
@@ -53,9 +54,119 @@ const GOLDEN_BY_VERSION: Record<number, string> = {
   19: "c6e572a87498808a1b0ef672441c29019e8ec7c7709093945e56d0a828eb0401",
   // 20: optional recruiterWords on bot_message_received (the words a role request hands over).
   20: "fa320ad45ca8b85a2b59a1d312749024bf16dfebcc16706647d6c5737f9ebaa5",
+  // 21: optional newRole on user text blocks (sent with the New role form).
+  21: "6a7e85109092733955e67a35e57fa2a6a6ecb52ad6c4385d1a5fd2fa2d320779",
+  // 22: optional original SDK tool-call ID and candidate inbox ID on saved question cards.
+  22: "237b3334e6fc4264610a70f3943439086087746366f4c0b4efe00c4fee484a95",
+  // 23: a recruiter can identify the earlier candidate email whose role assignment changed.
+  23: "2d67b611c077761f5342cb762275cf5418f1113927585adc8864c8df60f91d27",
+  // 24: a reply card can include the original received email text or its marked preview.
+  24: "55083aa94fc19e807730172f78f502b82f220ec784bcad81a4d64859bcbe2ed6",
+  25: "da5b76f7d66c6e60c08fa42be1f80a5810fc74e05139dfd789a769c8da40c083",
+  26: "8d8e96354a952814ccc3e6159487e62c2ac1a882c045bf3c14e057566fe08314",
+  // 27: an answered outreach approval distinguishes permission from the later send receipt.
+  27: "dc4069e0474ffd336bbc3a42aa8c02eb0325838e8eee7744f0519fc1e066f955",
+  // 28: a connection card can retain addressed email drafts for review before OAuth.
+  28: "9d82a7371270db37f2b4b83edf3a05fa8ab4c22487bacadff8e0b5a497e29798",
+  // 29: a new role link records the request and its receiving SDK delivery.
+  29: "a4bc1efc6bde6c3874b3b810a3d469cc4696364ee268e5e7a7cb660b4763ba3c",
+  // 30: contact chat context accepts full references and an optional email-draft intent.
+  30: "4d36f862e5c8e2c4775fe180d19210233f9f67843e301e58aa2f806720523be3",
+  // 31: email approval cards may persist the reviewed recipients and subject of each draft.
+  31: "f520ed96e02fd20f06a3e6f5a0aec5fcdbfb42c6ee4850b888a0e3463d2e7218",
 };
 
 const OLD_ROWS: unknown[] = [
+  {
+    kind: "ask", text: "Approve these two emails?", status: "answered", answer: "deny",
+    toolCallId: "gmail-batch", approvalEffectId: "reviewed-batch",
+    actions: [{ id: "allow", label: "Send" }, { id: "deny", label: "Cancel" }],
+  },
+  { kind: "text", text: "Open this contact", recruitingContext: { contact: { name: "Example", reference: "contact:example" } } },
+  {
+    kind: "ask",
+    text: "Connect Gmail",
+    connection: { serverId: "gmail", name: "Gmail", reason: "Send the recruiting email." },
+    status: "answered",
+    answer: "connected",
+  },
+  {
+    kind: "ask",
+    text: "Confirm the first email",
+    approvalEffectId: "legacy-activation",
+    status: "answered",
+    answer: "allow",
+    actions: [
+      { id: "allow", label: "Confirm and send" },
+      { id: "deny", label: "Cancel" },
+    ],
+  },
+  {
+    kind: "ask",
+    text: "Send this reply?",
+    status: "pending",
+    approvalEffectId: "original-effect",
+    actions: [
+      { id: "allow", label: "Send" },
+      { id: "deny", label: "Discard" },
+    ],
+    mailReply: {
+      from: "role@example.test",
+      to: ["person@example.test"],
+      cc: [],
+      bcc: [],
+      subject: "Re: Role",
+      body: "Thank you for your reply.",
+      inReplyTo: {
+        emailId: "received-email",
+        sourceId: "source-mailbox",
+        threadId: "mail-thread",
+        subject: "Role",
+        sender: "person@example.test",
+      },
+      status: "needs_approval",
+      sentAt: null,
+    },
+  },
+  {
+    kind: "ask",
+    text: "Send this reply?",
+    status: "answered",
+    answer: "allow",
+    approvalEffectId: "original-effect",
+    actions: [
+      { id: "allow", label: "Send" },
+      { id: "deny", label: "Discard" },
+    ],
+    mailReply: {
+      from: "role@example.test",
+      to: ["person@example.test"],
+      cc: [],
+      bcc: [],
+      subject: "Re: Role",
+      body: "Thank you for your reply.",
+      inReplyTo: {
+        emailId: "received-email",
+        sourceId: "source-mailbox",
+        threadId: "mail-thread",
+        subject: "Role",
+        sender: "person@example.test",
+      },
+      status: "sent",
+      sentAt: "2026-11-30T12:00:00Z",
+    },
+  },
+  {
+    kind: "ask",
+    text: "Which role is this email about?",
+    candidateMailInboxId: "original-inbox",
+    actions: [
+      { id: "platform", label: "Platform Engineer" },
+      { id: "analytics", label: "Analytics Engineer" },
+    ],
+    status: "answered",
+    answer: "analytics",
+  },
   { kind: "text", text: "Found ten people for the role." },
   { kind: "handoff", fromBotId: "bot-a", toBotId: "bot-b", text: "Find ten people." },
   { kind: "handoff", fromBotId: "bot-a", toBotId: "bot-b", text: "Next stage.", hop: 2 },
@@ -116,6 +227,18 @@ describe("stored event shapes", () => {
     expect(hash, "event format changed: bump EVENT_FORMAT_VERSION").toBe(
       GOLDEN_BY_VERSION[EVENT_FORMAT_VERSION],
     );
+  });
+
+  it("reads a saved button decision without a separate typed answer message", () => {
+    const original = {
+      effectId: "effect",
+      messageId: "card",
+      askIndex: 0,
+      answeredByUserId: "recruiter",
+      answer: "allow",
+      requestHash: "a".repeat(64),
+    };
+    expect(EffectApprovalAnsweredPayloadSchema.parse(original)).toEqual(original);
   });
 
   it.each(OLD_ROWS)("still read a row written before the last change: %j", (row) => {

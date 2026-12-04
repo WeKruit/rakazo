@@ -35,6 +35,20 @@ export const MODEL_STREAM_RETRY_FIRST_EVENT_TIMEOUT_MS = 90_000;
 export const MODEL_ERROR_BODY_TIMEOUT_MS = 15_000;
 /** One model response, even one that keeps streaming, ends within this; a lease is 5 minutes. */
 export const MODEL_STREAM_TOTAL_TIMEOUT_MS = 240_000;
+/** The bounds a session lane's model stream gets once its headers arrive. */
+export const MODEL_STREAM_BOUNDS = {
+  firstEventMs: MODEL_STREAM_FIRST_EVENT_TIMEOUT_MS,
+  retryFirstEventMs: MODEL_STREAM_RETRY_FIRST_EVENT_TIMEOUT_MS,
+  idleMs: MODEL_STREAM_IDLE_TIMEOUT_MS,
+  totalMs: MODEL_STREAM_TOTAL_TIMEOUT_MS,
+};
+/**
+ * pi-ai's provider-level retry (`retryProviderRequest`), which waits as `retry-after` says and
+ * otherwise backs off from 0.5 s, as the Anthropic and OpenAI SDKs do (their default is 2).
+ */
+export const MODEL_PROVIDER_MAX_RETRIES = 2;
+/** A provider asking for a longer wait fails the attempt, and the lane's own retry takes over. */
+export const MODEL_PROVIDER_MAX_RETRY_DELAY_MS = 60_000;
 export const DEFAULT_MODEL_STREAM_MAX_RETRIES = 1;
 
 /** More retries extend the worst-case turn; the executor heartbeat renews its leases. */
@@ -153,15 +167,7 @@ export type ToolOutputStore = (text: string) => Promise<StoredToolOutput | undef
 
 /** Pointer the model sees after a clipped result; the full text stays readable on demand. */
 export function fullToolOutputPointer(stored: StoredToolOutput): string {
-  return `\n[Output clipped. The complete ${stored.length}-character result is saved; read it with artifact_read artifactId "${stored.artifactId}" using offset and limit. ${codeOverSavedResult(stored.artifactId)}]`;
-}
-
-/**
- * Claude Code and Pi keep an oversized result as a file the agent works on with code. Ours is
- * an account-scoped artifact; write_file copies it onto the bot's computer for the same work.
- */
-function codeOverSavedResult(artifactId: string): string {
-  return `To count, filter, sort or join it, copy it to your computer with write_file artifactId "${artifactId}" and work on that file with code in shell (python3), printing only what you need.`;
+  return `\n[Output clipped. The complete ${stored.length}-character result is saved; read it with artifact_read artifactId "${stored.artifactId}" using offset and limit.]`;
 }
 
 /**
@@ -248,7 +254,7 @@ export async function spillRequiredResult<T extends { content: unknown[] }>(
     totalChars: stored.length,
     totalLines: head.totalLines,
     nextOffset,
-    note: `Showing lines 1-${head.outputLines} of ${head.totalLines} (${formatSize(head.maxBytes)} limit) of the complete ${formatSize(head.totalBytes)} result. Read the rest with artifact_read artifactId "${stored.artifactId}" from offset ${nextOffset}, continuing with nextOffset until hasMore is false. ${codeOverSavedResult(stored.artifactId)}`,
+    note: `Showing lines 1-${head.outputLines} of ${head.totalLines} (${formatSize(head.maxBytes)} limit) of the complete ${formatSize(head.totalBytes)} result. Read the rest with artifact_read artifactId "${stored.artifactId}" from offset ${nextOffset}, continuing with nextOffset until hasMore is false.`,
     preview: head.content,
   };
   return { ...result, content: [{ type: "text", text: JSON.stringify(preview) }] };

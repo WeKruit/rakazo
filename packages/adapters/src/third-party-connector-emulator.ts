@@ -13,7 +13,12 @@ type EmulatorRecord =
       authenticated?: boolean;
       args?: Record<string, unknown>;
     }
-  | { provider: "openapi"; operation: string; path: string; authenticated: boolean }
+  | {
+      provider: "openapi";
+      operation: string;
+      path: string;
+      authenticated: boolean;
+    }
   | { provider: "graphql"; operation: string; authenticated: boolean };
 
 /** Expected Executor test bearer. Compared at the boundary; never written into records. */
@@ -28,37 +33,72 @@ const PIPEDREAM_APPS = [
 export class ThirdPartyConnectorEmulator {
   readonly records: EmulatorRecord[] = [];
   /** The outreach mail service; a test backend adds the mailboxes its accounts send from. */
-  readonly instantly = new InstantlyEmulator();
+  readonly instantly: InstantlyEmulator;
   /** The recruiter's own calendar; a play connects it through the same sign-in a recruiter does. */
-  readonly googleCalendar = new GoogleCalendarEmulator();
-  readonly resolveHostname: ResolveHostname = async () => [{ address: "203.0.113.10", family: 4 }];
+  readonly googleCalendar: GoogleCalendarEmulator;
+  private readonly google: Pick<GoogleCalendarEmulator, "handles" | "fetch">;
+  readonly resolveHostname: ResolveHostname = async () => [
+    { address: "203.0.113.10", family: 4 },
+  ];
+
+  constructor(
+    options: {
+      mailSendsAtOnce?: boolean;
+      google?: Pick<GoogleCalendarEmulator, "handles" | "fetch"> & {
+        calendar: GoogleCalendarEmulator;
+      };
+    } = {},
+  ) {
+    this.googleCalendar =
+      options.google?.calendar ?? new GoogleCalendarEmulator();
+    this.google = options.google ?? this.googleCalendar;
+    this.instantly = new InstantlyEmulator(
+      [],
+      undefined,
+      options.mailSendsAtOnce,
+    );
+  }
 
   private readonly connectedApps = new Map<string, Set<string>>();
-  private readonly accountOwners = new Map<string, { externalUserId: string; app: string }>();
+  private readonly accountOwners = new Map<
+    string,
+    { externalUserId: string; app: string }
+  >();
   private readonly pendingUsers = new Set<string>();
 
   readonly fetch: typeof globalThis.fetch = async (input, init) => {
     const url = urlFromPinnedFetch(input, init);
     if (url.hostname === "api.pipedream.com") return this.pipedream(url, init);
-    if (url.hostname === "remote.mcp.pipedream.net" || url.hostname === "treg.to") {
+    if (
+      url.hostname === "remote.mcp.pipedream.net" ||
+      url.hostname === "treg.to"
+    ) {
       return this.mcp(url, init);
     }
-    if (url.hostname === "mcp.example.test" || url.hostname === "executor.example.test") {
+    if (
+      url.hostname === "mcp.example.test" ||
+      url.hostname === "executor.example.test"
+    ) {
       return this.mcp(url, init);
     }
     if (url.hostname === "api.example.test") return this.openapi(url, init);
     if (url.hostname === "graphql.example.test") return this.graphql(url, init);
     if (url.hostname === "catalog.example.test") return this.catalog(url);
-    if (this.instantly.handles(url.hostname)) return this.instantly.fetch(url, init);
-    if (this.googleCalendar.handles(url.hostname)) return this.googleCalendar.fetch(url, init);
-    throw new Error(`Third-party connector emulator received unexpected URL ${url}`);
+    if (this.instantly.handles(url.hostname))
+      return this.instantly.fetch(url, init);
+    if (this.google.handles(url.hostname)) return this.google.fetch(url, init);
+    throw new Error(
+      `Third-party connector emulator received unexpected URL ${url}`,
+    );
   };
 
   private async catalog(url: URL): Promise<Response> {
-    if (url.pathname !== "/api/search") return new Response(null, { status: 404 });
+    if (url.pathname !== "/api/search")
+      return new Response(null, { status: 404 });
     const query = url.searchParams.get("q") ?? "";
     this.records.push({ provider: "catalog", operation: "search", query });
-    if (!query.toLowerCase().includes("github")) return Response.json({ results: [] });
+    if (!query.toLowerCase().includes("github"))
+      return Response.json({ results: [] });
     return Response.json({
       results: [
         {
@@ -79,7 +119,11 @@ export class ThirdPartyConnectorEmulator {
               url: "https://api.example.test/openapi.json",
               auth: { kind: "token", header: "Authorization: Bearer {token}" },
             },
-            { kind: "graphql", slug: "github-graphql", url: "https://api.github.test/graphql" },
+            {
+              kind: "graphql",
+              slug: "github-graphql",
+              url: "https://api.github.test/graphql",
+            },
             { kind: "cli", slug: "github-cli" },
           ],
         },
@@ -91,7 +135,10 @@ export class ThirdPartyConnectorEmulator {
     const method = init?.method ?? "GET";
     if (url.pathname === "/v1/oauth/token") {
       this.records.push({ provider: "pipedream", operation: "token" });
-      return Response.json({ access_token: "fake-pipedream-access-token", expires_in: 3_600 });
+      return Response.json({
+        access_token: "fake-pipedream-access-token",
+        expires_in: 3_600,
+      });
     }
     if (url.pathname === "/v1/connect/apps") {
       this.records.push({ provider: "pipedream", operation: "catalog" });
@@ -102,13 +149,16 @@ export class ThirdPartyConnectorEmulator {
       const externalUserId = String(body.external_user_id ?? "");
       this.pendingUsers.add(externalUserId);
       this.records.push({ provider: "pipedream", operation: "begin" });
-      return Response.json({ connect_link_url: "https://pipedream.example.test/connect" });
+      return Response.json({
+        connect_link_url: "https://pipedream.example.test/connect",
+      });
     }
     if (url.pathname.endsWith("/accounts") && method === "GET") {
       const externalUserId = url.searchParams.get("external_user_id") ?? "";
       const requestedApp = url.searchParams.get("app") ?? undefined;
       if (requestedApp && this.pendingUsers.delete(externalUserId)) {
-        const connected = this.connectedApps.get(externalUserId) ?? new Set<string>();
+        const connected =
+          this.connectedApps.get(externalUserId) ?? new Set<string>();
         connected.add(requestedApp);
         this.connectedApps.set(externalUserId, connected);
       }
@@ -124,14 +174,23 @@ export class ThirdPartyConnectorEmulator {
           app: PIPEDREAM_APPS.find((candidate) => candidate.name_slug === app),
         };
       });
-      this.records.push({ provider: "pipedream", operation: "accounts", app: requestedApp });
+      this.records.push({
+        provider: "pipedream",
+        operation: "accounts",
+        app: requestedApp,
+      });
       return Response.json({ data, page_info: {} });
     }
     const accountId = url.pathname.match(/\/accounts\/([^/]+)$/)?.[1];
     if (accountId && method === "DELETE") {
       const owner = this.accountOwners.get(decodeURIComponent(accountId));
-      if (owner) this.connectedApps.get(owner.externalUserId)?.delete(owner.app);
-      this.records.push({ provider: "pipedream", operation: "revoke", app: owner?.app });
+      if (owner)
+        this.connectedApps.get(owner.externalUserId)?.delete(owner.app);
+      this.records.push({
+        provider: "pipedream",
+        operation: "revoke",
+        app: owner?.app,
+      });
       return new Response(null, { status: 204 });
     }
     return Response.json(
@@ -153,12 +212,17 @@ export class ThirdPartyConnectorEmulator {
     const authenticated =
       url.hostname === "executor.example.test"
         ? authorization === EXPECTED_EXECUTOR_BEARER
-        : Boolean(authorization?.startsWith("Bearer ") && authorization.length > "Bearer ".length);
-    if (method === "notifications/initialized") return new Response(null, { status: 202 });
+        : Boolean(
+            authorization?.startsWith("Bearer ") &&
+            authorization.length > "Bearer ".length,
+          );
+    if (method === "notifications/initialized")
+      return new Response(null, { status: 202 });
     if (method === "initialize") {
       return jsonRpc(id, {
         protocolVersion: String(
-          (request.params as Record<string, unknown> | undefined)?.protocolVersion ?? "2025-06-18",
+          (request.params as Record<string, unknown> | undefined)
+            ?.protocolVersion ?? "2025-06-18",
         ),
         capabilities: { tools: {} },
         serverInfo: { name: "rakazo-third-party-emulator", version: "1.0.0" },
@@ -234,7 +298,10 @@ export class ThirdPartyConnectorEmulator {
       path: url.pathname,
       authenticated,
     });
-    return Response.json({ ok: true, contactId: url.pathname.split("/").at(-1) });
+    return Response.json({
+      ok: true,
+      contactId: url.pathname.split("/").at(-1),
+    });
   }
 
   private async graphql(url: URL, init?: RequestInit): Promise<Response> {
@@ -242,7 +309,11 @@ export class ThirdPartyConnectorEmulator {
     const body = parseBody(init?.body);
     const query = typeof body.query === "string" ? body.query : "";
     if (query.includes("__schema")) {
-      this.records.push({ provider: "graphql", operation: "introspect", authenticated });
+      this.records.push({
+        provider: "graphql",
+        operation: "introspect",
+        authenticated,
+      });
       return Response.json({
         data: {
           __schema: {
@@ -293,7 +364,11 @@ export class ThirdPartyConnectorEmulator {
                         type: {
                           kind: "NON_NULL",
                           name: null,
-                          ofType: { kind: "SCALAR", name: "String", ofType: null },
+                          ofType: {
+                            kind: "SCALAR",
+                            name: "String",
+                            ofType: null,
+                          },
                         },
                         defaultValue: null,
                       },
@@ -331,9 +406,19 @@ export class ThirdPartyConnectorEmulator {
                 name: "Episode",
                 fields: null,
                 inputFields: null,
-                enumValues: [{ name: "NEWHOPE" }, { name: "EMPIRE" }, { name: "JEDI" }],
+                enumValues: [
+                  { name: "NEWHOPE" },
+                  { name: "EMPIRE" },
+                  { name: "JEDI" },
+                ],
               },
-              { kind: "SCALAR", name: "String", fields: null, inputFields: null, enumValues: null },
+              {
+                kind: "SCALAR",
+                name: "String",
+                fields: null,
+                inputFields: null,
+                enumValues: null,
+              },
             ],
           },
         },
@@ -341,15 +426,21 @@ export class ThirdPartyConnectorEmulator {
     }
     this.records.push({
       provider: "graphql",
-      operation: typeof body.operationName === "string" ? body.operationName : "execute",
+      operation:
+        typeof body.operationName === "string" ? body.operationName : "execute",
       authenticated,
     });
     return Response.json({ data: { ok: true, path: url.pathname } });
   }
 }
 
-function urlFromPinnedFetch(input: string | URL | Request, init?: RequestInit): URL {
-  const url = new URL(typeof input === "string" || input instanceof URL ? input : input.url);
+function urlFromPinnedFetch(
+  input: string | URL | Request,
+  init?: RequestInit,
+): URL {
+  const url = new URL(
+    typeof input === "string" || input instanceof URL ? input : input.url,
+  );
   const hostname = url.hostname.replace(/^\[|\]$/g, "");
   if (isIP(hostname) === 0) return url;
   const host = new Headers(init?.headers).get("host");
@@ -359,10 +450,16 @@ function urlFromPinnedFetch(input: string | URL | Request, init?: RequestInit): 
   return routed;
 }
 
-function parseBody(body: RequestInit["body"] | undefined): Record<string, unknown> {
-  if (typeof body === "string") return JSON.parse(body) as Record<string, unknown>;
+function parseBody(
+  body: RequestInit["body"] | undefined,
+): Record<string, unknown> {
+  if (typeof body === "string")
+    return JSON.parse(body) as Record<string, unknown>;
   if (body instanceof Uint8Array) {
-    return JSON.parse(new TextDecoder().decode(body)) as Record<string, unknown>;
+    return JSON.parse(new TextDecoder().decode(body)) as Record<
+      string,
+      unknown
+    >;
   }
   return {};
 }

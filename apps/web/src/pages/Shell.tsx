@@ -1,4 +1,4 @@
-import { isEmptyHomeTeam } from "../lib/home-team";
+import { isRoleConversation } from "../lib/role-conversation";
 import { withFeatureMessages } from "../lib/i18n";
 import { computerLabel, DesktopKindEmptyState } from "./shell/computer-presentation";
 
@@ -28,7 +28,7 @@ import { AvatarStyleProvider, BotAvatar, Button } from "@rakazo/ui-web";
 import { X } from "lucide-react";
 import type { ComponentProps } from "react";
 import { useCallback, useEffect, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useLocation, useSearchParams } from "react-router-dom";
 import { isAccountRecruitingView } from "../lib/recruiting-read-view";
 import { rpc } from "../lib/rpc";
 
@@ -70,11 +70,17 @@ const HostComputerPrompt = lazyPanel(() =>
 
 import { ServerRetryStatus } from "../components/ServerRetryStatus";
 import { ResizableSidePanel } from "./ResizableSidePanel";
+import { RecruitingAnalyticsPanel as RecruitingAnalytics } from "./recruiting/RecruitingAnalyticsPanel";
 import { writeShortlistWeekFilter } from "./recruiting/dashboard-drilldown";
 import { RecruitingDetailProvider } from "./recruiting/detail";
 import type { SchedulingPlanHandoff } from "./recruiting/SchedulingPlan";
 import { OpenConnectionsContext, RecruitingReadCacheContext } from "./recruiting/shared";
-import { HandoffSourceContext, handoffSourceFor } from "./shell/handoff-source";
+import {
+  HandoffSourceContext,
+  handoffSourceFor,
+  RoleAttentionContext,
+  roleAttentionFor,
+} from "./shell/handoff-source";
 import { KruitDock } from "./shell/KruitDock";
 import { RecruitingChatContextProvider } from "./shell/recruiting-chat-context";
 import { StackedConversation } from "./shell/StackedConversation";
@@ -90,12 +96,6 @@ const ComputerWorkspace = lazyPanel(() =>
 const HomeDashboard = lazyPanel(() =>
   withFeatureMessages(() => import("./recruiting/HomeDashboard")).then(
     (module) => module.HomeDashboard,
-  ),
-);
-
-const RecruitingAnalytics = lazyPanel(() =>
-  withFeatureMessages(() => import("./recruiting/RecruitingAnalytics")).then(
-    (module) => module.RecruitingAnalytics,
   ),
 );
 
@@ -119,7 +119,18 @@ const MOBILE_SIDEBAR_SWIPE_EDGE_PX = 32;
 const MOBILE_SIDEBAR_SWIPE_DISTANCE_PX = 56;
 
 export function ShellPage() {
-  const model = useShellController();
+  // A waiting conversation opened from the corner, stacked over the current page.
+  const [stacked, setStacked] = useState<{
+    groupId: string;
+    messageId?: string;
+  } | null>(null);
+  const location = useLocation();
+  const visit = (location.state as { roleOpeningVisit?: string } | null)?.roleOpeningVisit ?? location.key;
+  const model = useShellController(stacked ? null : visit);
+  const openDeliveredRole = (id: string) => {
+    setStacked(null);
+    model.openDeliveredRole(id);
+  };
   const [accountParams] = useSearchParams();
   const accountView =
     !model.showToolActivity &&
@@ -131,7 +142,7 @@ export function ShellPage() {
   const analyticsView =
     !model.showToolActivity &&
     model.panel !== "create-group" &&
-    accountParams.get("view") === "analytics";
+    model.recruitingWorkspaceView === "analytics";
   const rolesDirectoryView =
     !model.showToolActivity &&
     model.panel !== "create-group" &&
@@ -142,13 +153,8 @@ export function ShellPage() {
     !model.crmMode &&
     Boolean(model.groupId) &&
     !accountParams.has("role") &&
-    accountParams.get("view") === "inbox";
+    model.recruitingWorkspaceView === "inbox";
   const { t } = useLingui();
-  // A waiting conversation opened from the corner, stacked over the current page.
-  const [stacked, setStacked] = useState<{
-    groupId: string;
-    messageId?: string;
-  } | null>(null);
   const openStacked = useCallback(
     (groupId: string, messageId?: string) =>
       setStacked(messageId ? { groupId, messageId } : { groupId }),
@@ -239,12 +245,15 @@ export function ShellPage() {
   const kruitBesideRole =
     !showToolActivity &&
     model.recruitingWorkspaceView === "conversation" &&
-    model.groupId &&
-    !model.groupId.startsWith("recruiting-global-")
+    isRoleConversation(activeGroup)
       ? groups.find((group) => group.id.startsWith("recruiting-global-"))
       : undefined;
   const handoffSource = useCallback(
     (threadId: string) => handoffSourceFor(groups, threadId),
+    [groups],
+  );
+  const roleAttention = useCallback(
+    (groupId: string) => roleAttentionFor(groups, groupId),
     [groups],
   );
   const openConnections = useCallback(() => setPluginsOpen(true), [setPluginsOpen]);
@@ -343,6 +352,11 @@ export function ShellPage() {
         onConversation={(text) => {
           openRoleChat(text);
         }}
+        onCheckService={async (text) => {
+          const accepted = await model.sendRoleText(text);
+          if (accepted) openRoleChat();
+          return accepted;
+        }}
         onOpenConnections={openConnections}
         onSaveDraft={saveSequenceDraft}
         refreshSignal={recruitingRefresh}
@@ -350,11 +364,13 @@ export function ShellPage() {
         readCacheScope={recruitingCacheScope}
       />
     ) : null;
+  const accountSpace = userId && bootstrapMe?.userId === userId ? bootstrapMe.spaceId : undefined;
+  const accountKey = JSON.stringify([userId, accountSpace]);
   const accountPage = (
     <AccountRecruitingView
-      key={JSON.stringify([userId, bootstrapMe?.spaceId])}
-      accountKey={JSON.stringify([userId, bootstrapMe?.spaceId])}
-      spaceId={bootstrapMe?.spaceId}
+      key={accountKey}
+      accountKey={accountKey}
+      spaceId={accountSpace}
       groupId={model.groupId}
       groups={groups}
       bots={bots}
@@ -450,6 +466,9 @@ export function ShellPage() {
       )}
       {stackedGroup ? (
         <StackedConversation
+          attachments={model}
+          visit={visit}
+          onRoleDelivered={openDeliveredRole}
           key={`${stackedGroup.id}:${stacked?.messageId ?? ""}`}
           groupId={stackedGroup.id}
           messageId={stacked?.messageId}
@@ -528,10 +547,9 @@ export function ShellPage() {
       {homeView && !accountView && !analyticsView ? (
         <HomeDashboard
           userName={session.data?.user.name}
+          loadingRoles={!bootstrapMe && groups.length === 0}
           onOpenWork={model.openRecruitingView}
-          groups={groups.filter(
-            (group) => !group.id.startsWith("recruiting-global-") && !isEmptyHomeTeam(group),
-          )}
+          groups={groups}
           readCache={recruitingReadCache.current}
           readCacheScope={
             userId && bootstrapMe?.spaceId
@@ -539,9 +557,9 @@ export function ShellPage() {
               : undefined
           }
           refreshSignal={recruitingRefresh}
-          onOpenRole={(id, view = "results", filter) =>
+          onOpenRole={(id, view = "results", filter, eventId) =>
             navigate(
-              `/app/g/${id}?${writeShortlistWeekFilter(new URLSearchParams({ view }), filter)}`,
+              `/app/g/${id}?${writeShortlistWeekFilter(new URLSearchParams({ view, ...(eventId ? { event: eventId } : {}) }), filter)}`,
             )
           }
           navigationCollapsed={botsSidebarCollapsed}
@@ -601,6 +619,9 @@ export function ShellPage() {
         <>
           {kruitBesideRole ? (
             <StackedConversation
+              attachments={model}
+              visit={stacked ? null : visit}
+              onRoleDelivered={openDeliveredRole}
               key={kruitBesideRole.id}
               docked
               groupId={kruitBesideRole.id}
@@ -627,7 +648,9 @@ export function ShellPage() {
         <CallCard
           userId={userId}
           spaceId={bootstrapMe?.spaceId}
-          onSettings={() => openSettings("voice")}
+          onSettings={
+            bootstrapMe?.isDeploymentOwner === true ? () => openSettings("voice") : undefined
+          }
         />
       ) : null}
 
@@ -664,8 +687,6 @@ export function ShellPage() {
       model.clearTarget ||
       model.deleteRoutineTarget ||
       model.pluginsOpen ||
-      model.mcpOpen ||
-      model.messagingSettingsOpen ||
       model.settingsOpen ||
       (model.contextChat && model.botMenu) ||
       model.commandPaletteOpen ||
@@ -858,9 +879,11 @@ export function ShellPage() {
         <RecruitingDetailProvider value={recruitingDetail}>
           <RecruitingReadCacheContext.Provider value={recruitingReadCache.current}>
             <HandoffSourceContext.Provider value={handoffSource}>
-              <OpenConnectionsContext.Provider value={openConnections}>
-                {shell}
-              </OpenConnectionsContext.Provider>
+              <RoleAttentionContext.Provider value={roleAttention}>
+                <OpenConnectionsContext.Provider value={openConnections}>
+                  {shell}
+                </OpenConnectionsContext.Provider>
+              </RoleAttentionContext.Provider>
             </HandoffSourceContext.Provider>
           </RecruitingReadCacheContext.Provider>
         </RecruitingDetailProvider>

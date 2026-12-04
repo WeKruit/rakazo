@@ -47,7 +47,7 @@ export async function blockNewConnections(seconds: number): Promise<Date> {
   return new Date(until);
 }
 
-function newConnectionsBlocked(): boolean {
+export function newConnectionsBlocked(): boolean {
   const now = Date.now();
   if (now - blipRead.at > 1000) {
     let until = 0;

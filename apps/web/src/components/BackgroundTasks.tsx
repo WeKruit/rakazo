@@ -73,12 +73,13 @@ export function BackgroundTasks({
               return (
                 <li key={task.id} className="flex items-center justify-between gap-3">
                   <span className="flex min-w-0 flex-col">
-                    <span>
-                      {task.kind === "agent_run"
-                        ? t`Finding candidates`
-                        : task.kind === "run"
-                          ? t`Background task`
-                          : t`Delegated task`}
+                    <span className="line-clamp-2 break-words">
+                      {task.description ??
+                        (task.kind === "agent_run"
+                          ? t`Finding candidates`
+                          : task.kind === "run"
+                            ? t`Background task`
+                            : t`Delegated task`)}
                     </span>
                     {time ? <span className="text-muted-foreground text-xs">{time}</span> : null}
                   </span>

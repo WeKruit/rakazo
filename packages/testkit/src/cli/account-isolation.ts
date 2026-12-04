@@ -7,8 +7,8 @@ import { execSync, spawn } from "node:child_process";
 import { mkdtemp } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { PostgreSqlContainer } from "@testcontainers/postgresql";
 import type { PrismaClient } from "@rakazo/db";
+import { PostgreSqlContainer } from "@testcontainers/postgresql";
 import type { createApp as CreateApp } from "../../../../apps/api/src/app.ts";
 
 const port = Number(process.env.API_PORT ?? 3191);
@@ -134,31 +134,20 @@ async function seedAccount(email: string, password: string, prisma: PrismaClient
     contentBase64: Buffer.from(`${name} belongs to A`).toString("base64"),
   });
   await rpc("artifacts/create", { botId: bot.id, ...file("a-notes.txt") });
-  await rpc("artifacts/create", { groupId: crew.groupId, ...file("a-jd.txt") });
-  await rpc("threads/send", { groupId: crew.groupId, text: "新岗位：仓库运营经理（亚特兰大）" });
-  const head = (await rpc("threads/head", { groupId: crew.groupId })) as { threadId: string };
-  const page = (await rpc("threads/messages", { groupId: crew.groupId })) as {
-    messages: Array<{ id: string; role: string }>;
+  // A role's conversation opens with its role, as the New role panel opens one.
+  const team = (await rpc("groups/get", { groupId: crew.groupId })) as {
+    members: Array<{ botId: string }>;
   };
-  const message = page.messages.find((item) => item.role === "user");
-  if (!message) throw new Error("A's message was not saved");
-  const saved = (await rpc("recruiting/createRole", {
-    title: "A role",
-    sourceRefs: [
-      {
-        id: "source",
-        kind: "original_material",
-        anchor: { kind: "message", messageId: message.id, locator: "body" },
-        readState: "unread",
-        readAt: null,
-      },
-    ],
-    criteria: [],
-    preferences: [],
-    definitionQuestions: [],
-    sourceThreadId: head.threadId,
-    expectedRevision: 0,
-  })) as { role: { id: string } };
+  const roleGroup = (await rpc("groups/create", {
+    name: "A role",
+    botIds: team.members.map((member) => member.botId),
+    role: true,
+  })) as { id: string; threadId: string };
+  await rpc("artifacts/create", { groupId: roleGroup.id, ...file("a-jd.txt") });
+  await rpc("threads/send", { groupId: roleGroup.id, text: "新岗位：仓库运营经理（亚特兰大）" });
+  const saved = (await rpc("recruiting/getWorkspace", { threadId: roleGroup.threadId })) as {
+    role: { id: string };
+  };
   await rpc("recruiting/reminders/create", {
     roleId: saved.role.id,
     title: "Synthetic follow-up",
@@ -168,15 +157,53 @@ async function seedAccount(email: string, password: string, prisma: PrismaClient
   // credentials are inert records only: no provider login or inference is requested.
   const user = await prisma.user.findUniqueOrThrow({ where: { email } });
   const source = await prisma.spaceMember.findFirstOrThrow({ where: { userId: user.id } });
-  const model = await prisma.userModelCredential.create({ data: { userId: user.id, provider: "synthetic", label: "Fixture", secretId: "synthetic-unused" } });
-  const voice = await prisma.userVoiceCredential.create({ data: { userId: user.id, provider: "synthetic", secretId: "synthetic-unused" } });
-  await prisma.spaceModelPreference.create({ data: { userId: user.id, spaceId: source.spaceId, credentialId: model.id, modelId: "synthetic", isDefault: true } });
-  await prisma.spaceVoicePreference.create({ data: { userId: user.id, spaceId: source.spaceId, credentialId: voice.id, voiceId: "synthetic", isDefault: true } });
-  const created = await rpc("spaces/create", { name: "Synthetic copied preferences", userId: "forged-user", currentSpaceId: "forged-source", organizationId: "forged-org" });
+  const model = await prisma.userModelCredential.create({
+    data: {
+      userId: user.id,
+      provider: "synthetic",
+      label: "Fixture",
+      secretId: "synthetic-unused",
+    },
+  });
+  const voice = await prisma.userVoiceCredential.create({
+    data: { userId: user.id, provider: "synthetic", secretId: "synthetic-unused" },
+  });
+  await prisma.spaceModelPreference.create({
+    data: {
+      userId: user.id,
+      spaceId: source.spaceId,
+      credentialId: model.id,
+      modelId: "synthetic",
+      isDefault: true,
+    },
+  });
+  await prisma.spaceVoicePreference.create({
+    data: {
+      userId: user.id,
+      spaceId: source.spaceId,
+      credentialId: voice.id,
+      voiceId: "synthetic",
+      isDefault: true,
+    },
+  });
+  const created = await rpc("spaces/create", {
+    name: "Synthetic copied preferences",
+    userId: "forged-user",
+    currentSpaceId: "forged-source",
+    organizationId: "forged-org",
+  });
   const target = await prisma.space.findUniqueOrThrow({ where: { id: String(created.id) } });
-  if (target.organizationId !== source.organizationId || target.createdByUserId !== user.id) throw new Error("Space RPC accepted forged authority");
+  if (target.organizationId !== source.organizationId || target.createdByUserId !== user.id)
+    throw new Error("Space RPC accepted forged authority");
   const scope = { spaceId: target.id, userId: user.id };
-  if (await prisma.notificationPreference.count({ where: scope }) !== 1 ||
-      await prisma.spaceModelPreference.count({ where: { ...scope, credentialId: model.id, modelId: "synthetic", isDefault: true } }) !== 1 ||
-      await prisma.spaceVoicePreference.count({ where: { ...scope, credentialId: voice.id, voiceId: "synthetic", isDefault: true } }) !== 1) throw new Error("Space RPC did not preserve personal defaults");
+  if (
+    (await prisma.notificationPreference.count({ where: scope })) !== 1 ||
+    (await prisma.spaceModelPreference.count({
+      where: { ...scope, credentialId: model.id, modelId: "synthetic", isDefault: true },
+    })) !== 1 ||
+    (await prisma.spaceVoicePreference.count({
+      where: { ...scope, credentialId: voice.id, voiceId: "synthetic", isDefault: true },
+    })) !== 1
+  )
+    throw new Error("Space RPC did not preserve personal defaults");
 }

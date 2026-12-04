@@ -9,6 +9,8 @@ export type RunToolResult = {
   effectId: string;
   toolName: string;
   endpoint: string;
+  /** This call executed against the platform Exa registration at its captured version. */
+  recruitingExaSource?: true;
   result: Prisma.JsonValue;
   createdAt: Date;
 };
@@ -39,6 +41,7 @@ export async function listRunToolResults(
   runId: string,
   limit = 40,
   skip = 0,
+  effectId?: string,
 ): Promise<RunToolResult[]> {
   const run = await prisma.run.findFirst({
     where: { id: runId, spaceId: actor.spaceId, userId: actor.userId },
@@ -49,6 +52,7 @@ export async function listRunToolResults(
     where: {
       spaceId: actor.spaceId,
       runId: run.id,
+      ...(effectId ? { id: effectId } : {}),
       status: "completed",
       request: { path: ["0"], equals: "__rakazoCatalogTool" },
     },
@@ -77,6 +81,7 @@ export async function listRunToolResults(
             effectId: effect.id,
             toolName: route.toolName,
             endpoint,
+            ...(effect.recruitingExaSource ? { recruitingExaSource: true as const } : {}),
             result: effect.result,
             createdAt: effect.createdAt,
           },
@@ -122,19 +127,50 @@ export async function listRecruitingSavedProfiles(
 
 type ProfileFacts = Omit<RecruitingSavedProfile, "personKey" | "provider" | "fetchedAt">;
 
+const fieldName = (value: string | null) => value?.trim().replace(/\s+/g, " ").toLowerCase();
+
+function uniqueUrl(values: (string | null)[]) {
+  const urls = [...new Set(values.filter((value): value is string => Boolean(value)))];
+  return urls.length === 1 ? urls[0]! : null;
+}
+
+function mergeEducation(previous: ProfileFacts["education"], incoming: ProfileFacts["education"]) {
+  if (!incoming.length) return previous;
+  if (!previous.length) return incoming;
+  const studies = [...previous, ...incoming];
+  // Discard a less detailed observation only if another record states all of its facts.
+  // Complementary or conflicting evidence stays separate; never infer a school/degree pairing.
+  const covered = (study: typeof studies[number], other: typeof study) =>
+    !(study.school_url && other.school_url && study.school_url !== other.school_url) &&
+    (["school_name", "degree", "field_of_study", "start_date", "end_date"] as const).every(
+      (field) => !study[field] || fieldName(study[field]) === fieldName(other[field]),
+    );
+  return studies.filter((study, i) => !studies.some((other, j) =>
+    i !== j && covered(study, other) && (!covered(other, study) || j < i),
+  )).map((study) => {
+    const sameSchool = studies.filter((entry) => study.school_name &&
+      fieldName(entry.school_name) === fieldName(study.school_name) &&
+      !(study.school_url && entry.school_url && study.school_url !== entry.school_url));
+    return {
+      ...study,
+      school_url: study.school_url ?? uniqueUrl(sameSchool.map((entry) => entry.school_url)),
+      school_logo_url: study.school_logo_url ?? uniqueUrl(sameSchool.map((entry) => entry.school_logo_url)),
+    };
+  });
+}
+
 export function mergeRecruitingProfileFacts(
   previous: RecruitingSavedProfile | undefined,
   incoming: ProfileFacts,
 ): ProfileFacts {
-  const name = (value: string | null) => value?.trim().replace(/\s+/g, " ").toLowerCase();
-  const unique = (values: (string | null)[]) => {
-    const urls = [...new Set(values.filter((value): value is string => Boolean(value)))];
-    return urls.length === 1 ? urls[0]! : null;
-  };
   const merged = previous
     ? {
         ...incoming,
         headline: previous.headline ?? incoming.headline,
+        ...(previous.summary || incoming.summary ? { summary: previous.summary ?? incoming.summary } : {}),
+        ...(previous.skills?.length || incoming.skills?.length
+          ? { skills: [...new Set([...(previous.skills ?? []), ...(incoming.skills ?? [])])] }
+          : {}),
         profileImageUrl: previous.profileImageUrl ?? incoming.profileImageUrl,
         email: previous.email ?? incoming.email ?? null,
         githubUrl: previous.githubUrl ?? incoming.githubUrl ?? null,
@@ -145,7 +181,7 @@ export function mergeRecruitingProfileFacts(
               const matches = incoming.experience.filter(
                 (incoming) =>
                   job.company_name &&
-                  name(incoming.company_name) === name(job.company_name) &&
+                  fieldName(incoming.company_name) === fieldName(job.company_name) &&
                   !(
                     job.company_url &&
                     incoming.company_url &&
@@ -155,34 +191,18 @@ export function mergeRecruitingProfileFacts(
               return {
                 ...job,
                 company_logo_url:
-                  job.company_logo_url ?? unique(matches.map((item) => item.company_logo_url)),
-                company_url: job.company_url ?? unique(matches.map((item) => item.company_url)),
+                  job.company_logo_url ?? uniqueUrl(matches.map((item) => item.company_logo_url)),
+                company_url: job.company_url ?? uniqueUrl(matches.map((item) => item.company_url)),
                 company_linkedin_url:
                   job.company_linkedin_url ??
-                  unique(matches.map((item) => item.company_linkedin_url)),
+                  uniqueUrl(matches.map((item) => item.company_linkedin_url)),
               };
             })
           : incoming.experience,
-        education: previous.education.length
-          ? previous.education.map((school) => {
-              const matches = incoming.education.filter(
-                (incoming) =>
-                  school.school_name &&
-                  name(incoming.school_name) === name(school.school_name) &&
-                  !(
-                    school.school_url &&
-                    incoming.school_url &&
-                    school.school_url !== incoming.school_url
-                  ),
-              );
-              return {
-                ...school,
-                school_logo_url:
-                  school.school_logo_url ?? unique(matches.map((item) => item.school_logo_url)),
-                school_url: school.school_url ?? unique(matches.map((item) => item.school_url)),
-              };
-            })
-          : incoming.education,
+        ...(previous.educationSourceUrls?.length || incoming.educationSourceUrls?.length ? {
+          educationSourceUrls: [...new Set([...(previous.educationSourceUrls ?? []), ...(incoming.educationSourceUrls ?? [])])],
+        } : {}),
+        education: mergeEducation(previous.education, incoming.education),
       }
     : incoming;
   return merged;

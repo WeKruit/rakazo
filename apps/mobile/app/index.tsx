@@ -1,6 +1,5 @@
 import { MenuView } from "@expo/ui/community/menu";
 import type { RunActivityRow, SearchHit, SpaceBot, SpaceGroup } from "@rakazo/contracts";
-import { normalizeCreateBotProfile } from "@rakazo/contracts";
 import { ACTIVE_RUN_STATUSES, RECRUITING_GLOBAL_AGENT_NAME } from "@rakazo/core";
 import { botColors } from "@rakazo/ui-tokens";
 import { Redirect, useFocusEffect, useNavigation, useRouter } from "expo-router";
@@ -59,7 +58,6 @@ import {
 } from "../lib/api";
 import { mobileTokens, resolveMobileAppearance } from "../lib/appearance";
 import { mobileBotAvatarPresentation } from "../lib/bot-avatar";
-import { allowFocusPrompt, scheduleFocusPrompt } from "../lib/focus-prompt";
 import { t, useI18n } from "../lib/i18n";
 import { botTag, filterBots, formatThreadTime, userInitials } from "../lib/inbox";
 import { retainInboxValue } from "../lib/inbox-retention";
@@ -158,7 +156,6 @@ function Home() {
   const activityRequestId = useRef(0);
   const inboxRequestId = useRef(0);
   const inboxLoaded = useRef(false);
-  const creatingBotRef = useRef(false);
   const spaceActionRef = useRef<{ busy: boolean; recoveryId: string | null }>({
     busy: false,
     recoveryId: null,
@@ -519,47 +516,6 @@ function Home() {
     [deleteInboxSpace, t],
   );
 
-  const createQuickBot = useCallback(async () => {
-    if (creatingBotRef.current || spaceActionRef.current.busy || spaceActionRef.current.recoveryId)
-      return;
-    creatingBotRef.current = true;
-    try {
-      // Authoritative roster so a slow home fetch does not treat later bots as first.
-      // A failed list is unknown — use the delayed path rather than assuming first.
-      const existing = await rpc<MobileBot[]>("bots/list").catch(() => null);
-      const isFirstBot = existing !== null && existing.length === 0;
-      const bot = await rpc<MobileBot>("bots/create", {
-        ...normalizeCreateBotProfile({ name: "New Bot", title: "", description: "" }),
-        notifyOnFinish: true,
-        computerMode: "team",
-      });
-      void refreshBots().catch(() => undefined);
-      allowFocusPrompt(bot.id);
-      router.push({ pathname: "/thread", params: { botId: bot.id, name: bot.name } });
-      void (async () => {
-        const started = await rpc("onboarding/start", { botId: bot.id })
-          .then(() => true)
-          .catch(() => false);
-        if (!started) return;
-        scheduleFocusPrompt(bot.id, isFirstBot);
-      })();
-    } catch (err) {
-      setError(errorText(err, t("Could not create bot")));
-    } finally {
-      creatingBotRef.current = false;
-    }
-  }, [refreshBots, router, t]);
-
-  const runCreateAction = useCallback(
-    (action: "bot" | "group" | "space") => {
-      if (spaceActionRef.current.busy || spaceActionRef.current.recoveryId) return;
-      if (action === "bot") void createQuickBot();
-      else if (action === "group") router.push("/new-group");
-      else router.push("/new-space");
-    },
-    [createQuickBot, router],
-  );
-
   useLayoutEffect(() => {
     if (!nativeHeader) return;
     const signedIn = ready && hasSession;
@@ -591,33 +547,6 @@ function Home() {
           icon: { type: "sfSymbol" as const, name: "square.stack.3d.up" },
           onPress: () => router.push("/artifacts"),
         },
-        {
-          type: "menu" as const,
-          accessibilityLabel: t("Create"),
-          icon: { type: "sfSymbol" as const, name: "plus" },
-          menu: {
-            items: [
-              {
-                type: "action" as const,
-                label: t("New bot"),
-                icon: { type: "sfSymbol" as const, name: "person.crop.circle.badge.plus" },
-                onPress: () => runCreateAction("bot"),
-              },
-              {
-                type: "action" as const,
-                label: t("New group"),
-                icon: { type: "sfSymbol" as const, name: "person.2" },
-                onPress: () => runCreateAction("group"),
-              },
-              {
-                type: "action" as const,
-                label: t("New space"),
-                icon: { type: "sfSymbol" as const, name: "square.grid.2x2" },
-                onPress: () => runCreateAction("space"),
-              },
-            ],
-          },
-        },
       ],
       headerSearchBarOptions: {
         placeholder: t("Search"),
@@ -640,7 +569,6 @@ function Home() {
     initials,
     activityMode,
     toggleActivityMode,
-    runCreateAction,
     router,
     t,
     locale,
@@ -819,28 +747,6 @@ function Home() {
             >
               <NativeSymbol ios="square.stack.3d.up" android="layers-outline" size={17} />
             </HeaderButton>
-            <MenuView
-              actions={[
-                { id: "bot", title: t("New bot"), image: "person.crop.circle.badge.plus" },
-                { id: "group", title: t("New group"), image: "person.2" },
-                { id: "space", title: t("New space"), image: "square.grid.2x2" },
-              ]}
-              colorScheme={appearance}
-              onPressAction={({ nativeEvent }) => {
-                const action = nativeEvent.event;
-                if (action === "bot" || action === "group" || action === "space") {
-                  runCreateAction(action);
-                }
-              }}
-            >
-              <View
-                accessibilityLabel={t("Create")}
-                accessibilityRole="button"
-                style={styles.headerButton}
-              >
-                <NativeSymbol ios="plus" android="add" size={18} />
-              </View>
-            </MenuView>
           </View>
         </View>
       )}

@@ -1,7 +1,6 @@
 import type { Criterion } from "./cases.js";
-import type { DiagnosticToolObservation, HistoryDiagnostic } from "./history-observer.js";
-import type { CacheDecisionMeasurement, Operation } from "./measurement.js";
-import { OPERATION_KINDS, summarizeCacheDecisions } from "./measurement.js";
+import type { Operation } from "./measurement.js";
+import { OPERATION_KINDS } from "./measurement.js";
 import type { measureWorkflowSteps } from "./step-accounting.js";
 import type { DiagnosticWireObservation } from "./wire-observer.js";
 
@@ -9,11 +8,7 @@ export type FailureCategory = "agent" | "product" | "provider" | "harness" | "in
 export type TrialResult = {
   caseId: string;
   trial: number;
-  strategy?: string;
   stepAccounting?: ReturnType<typeof measureWorkflowSteps>;
-  cacheDecisions?: CacheDecisionMeasurement[];
-  historyDiagnostics?: HistoryDiagnostic[];
-  toolLoopDiagnostics?: DiagnosticToolObservation[];
   wireDiagnostics?: DiagnosticWireObservation[];
   backgroundFailures?: Record<string, number>;
   historyPreparationState?: {
@@ -49,20 +44,12 @@ export type TrialResult = {
 };
 
 export function summarize(results: readonly TrialResult[]) {
-  return [...new Set(results.map((r) => JSON.stringify([r.caseId, r.strategy])))].map((key) => {
-    const [caseId, strategy] = JSON.parse(key) as [string, string | undefined];
-    const trials = results.filter(
-      (r) => r.caseId === caseId && (r.strategy ?? null) === (strategy ?? null),
-    );
+  return [...new Set(results.map((r) => r.caseId))].map((caseId) => {
+    const trials = results.filter((r) => r.caseId === caseId);
     const attempted = trials.filter((r) => r.status !== "not-run");
     const passed = trials.filter((r) => r.status === "passed").length;
     return {
       caseId,
-      ...(strategy ? { strategy } : {}),
-      cacheTelemetry: summarizeCacheDecisions(
-        attempted.flatMap((r) => r.cacheDecisions ?? []),
-        attempted.reduce((n, r) => n + r.modelCalls, 0),
-      ),
       modelCalls: attempted.reduce((n, r) => n + r.modelCalls, 0),
       costSources: [...new Set(attempted.flatMap((r) => r.costSources ?? []))],
       costUsd:
@@ -112,6 +99,8 @@ export function summarize(results: readonly TrialResult[]) {
       notRun: trials.filter((r) => r.status === "not-run").length,
       firstAttemptPassed: trials.find((r) => r.trial === 1)?.status === "passed",
       autonomousSuccessRate: attempted.length ? passed / attempted.length : null,
+      // pass^k: every planned trial ran and passed, the reliability a customer feels (τ-bench).
+      allTrialsPassed: trials.length > 0 && passed === trials.length,
       meanLatencyMs: attempted.length
         ? Math.round(attempted.reduce((n, r) => n + r.latencyMs, 0) / attempted.length)
         : null,

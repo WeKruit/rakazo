@@ -3,11 +3,7 @@ import { fetchAuthCapabilities } from "./auth-capabilities";
 
 let known: string | null = null;
 
-/** The deployment's support address, or null when none is set. Synchronous callers get the last loaded value. */
-export function supportEmail(): string | null {
-  return known;
-}
-
+/** The deployment's support address, or null when none is set. */
 export function useSupportEmail(): string | null {
   const [email, setEmail] = useState(known);
   useEffect(() => {

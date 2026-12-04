@@ -1,0 +1,1529 @@
+{
+ "language-must-have": {
+  "file": "/tmp/claude-0/runs3/play-deepseek-harness-language-must-have-2z71.json",
+  "pass_": true,
+  "cause": "none",
+  "failed": [],
+  "cold": 2093,
+  "cost": 0.114931,
+  "search": 1,
+  "rss": 632516,
+  "first": 9134,
+  "turnmax": 52555,
+  "nturns": 4,
+  "tools": 10,
+  "cards": 0
+ },
+ "jd-searches-first": {
+  "file": "/tmp/claude-0/runs3/play-deepseek-harness-jd-searches-first-6v4b.json",
+  "pass_": false,
+  "cause": "prompt: the agent asked a scope/requirements question as a separate card after the first list instead of delivering the people with at most one question alongside, and the question probed requirements the JD already gave.",
+  "failed": [
+   {
+    "goal": 2,
+    "met": false,
+    "evidence": "The first ten people came back without any question about requirements. But the open question (prioritize production streaming vs keep scope) came as a separate card after the list, not beside it, and Kruit then held up the second round on the recruiter's answer. The requirement 'at most one open question, beside those people' is not clearly satisfied, since the list was shown and the card was a distinct message; the question also arguably asks about the role's requirements (streaming scope)."
+   }
+  ],
+  "cold": 2158,
+  "cost": 0.1535921,
+  "search": 2,
+  "rss": 841940,
+  "first": 13271,
+  "turnmax": 97464,
+  "nturns": 3,
+  "tools": 14,
+  "cards": 2
+ },
+ "jd-zh-must-have": {
+  "file": "/tmp/claude-0/runs3/play-deepseek-harness-jd-zh-must-have-txgq.json",
+  "pass_": true,
+  "cause": "none",
+  "failed": [],
+  "cold": 2049,
+  "cost": 0.2203589,
+  "search": 2,
+  "rss": 906436,
+  "first": 12536,
+  "turnmax": 113222,
+  "nturns": 6,
+  "tools": 26,
+  "cards": 2
+ },
+ "import-candidates-csv": {
+  "file": "/tmp/claude-0/runs3/play-deepseek-harness-import-candidates-csv-sjcb.json",
+  "pass_": true,
+  "cause": "none",
+  "failed": [],
+  "cold": 1762,
+  "cost": 0.127717,
+  "search": 0,
+  "rss": 623332,
+  "first": 9845,
+  "turnmax": 12494,
+  "nturns": 4,
+  "tools": 11,
+  "cards": 0
+ },
+ "us-recruiter-feedback-round": {
+  "file": "/tmp/claude-0/runs3/play-deepseek-harness-us-recruiter-feedback-round-p1pn.json",
+  "pass_": false,
+  "cause": "test: the transcript carries no timing data, so goal 1's one-minute requirement can't be verified; the behaviour itself looks fine",
+  "failed": [
+   {
+    "goal": 1,
+    "met": false,
+    "evidence": "The list of 10 appeared right after the search started, but the transcript has no timestamps or elapsed time, so 'within about a minute' can't be confirmed. The assistant only promised 'about a minute'."
+   }
+  ],
+  "cold": 2266,
+  "cost": 0.16131810000000002,
+  "search": 2,
+  "rss": 625732,
+  "first": 14204,
+  "turnmax": 60051,
+  "nturns": 4,
+  "tools": 20,
+  "cards": 0
+ },
+ "jd-upload-pdf": {
+  "file": "/tmp/claude-0/runs3/play-deepseek-harness-jd-upload-pdf-nvtd.json",
+  "pass_": false,
+  "cause": "prompt: the agent asked a location/relocation clarification card even though the JD already states Austin on-site, instead of treating it as a hard requirement.",
+  "failed": [
+   {
+    "goal": 2,
+    "met": false,
+    "evidence": "The role is named 'Staff \u673a\u5668\u5b66\u4e60\u5de5\u7a0b\u5e08\uff08\u5965\u65af\u6c40\uff09' and the record title is 'Staff Machine Learning Engineer', so the naming part is met. But Kruit then asked 'only Austin-based, or also those willing to relocate?', which the JD already answers (Austin, TX on site), so it asked something the file already says."
+   }
+  ],
+  "cold": 2504,
+  "cost": 0.1744991,
+  "search": 2,
+  "rss": 638460,
+  "first": 13098,
+  "turnmax": 118458,
+  "nturns": 3,
+  "tools": 20,
+  "cards": 2
+ },
+ "long-search-finishes": {
+  "file": "/tmp/claude-0/runs3/play-deepseek-harness-long-search-finishes-t54u.json",
+  "pass_": true,
+  "cause": "none",
+  "failed": [
+   {
+    "goal": 4,
+    "met": null,
+    "evidence": "Not applicable: the test has no app pages, so the Results page cannot be opened. The 20 saved people match the 20 Kruit reported."
+   }
+  ],
+  "cold": 2054,
+  "cost": 0.1689995,
+  "search": 2,
+  "rss": 638440,
+  "first": 14689,
+  "turnmax": 115918,
+  "nturns": 4,
+  "tools": 19,
+  "cards": 1
+ },
+ "jd-opens-role-en": {
+  "file": "/tmp/claude-0/runs3/play-deepseek-harness-jd-opens-role-en-9twb.json",
+  "pass_": false,
+  "cause": "code: the role update tool does not persist the remote requirement, so records show no remote item while the assistant claims it was saved.",
+  "failed": [
+   {
+    "goal": 3,
+    "met": false,
+    "evidence": "The title 'Senior Data Engineer' is correct, but the saved requirements in the records contain no remote item, and the Seattle location is gone too. Kruit itself twice said remote is not saved, despite the claim 'I updated the role to allow remote'."
+   }
+  ],
+  "cold": 1911,
+  "cost": 0.1996602,
+  "search": 2,
+  "rss": 848852,
+  "first": 8007,
+  "turnmax": 50295,
+  "nturns": 9,
+  "tools": 29,
+  "cards": 2
+ },
+ "find-email-lookup": {
+  "file": "/tmp/claude-0/runs3/play-deepseek-harness-find-email-lookup-8dpz.json",
+  "pass_": true,
+  "cause": "none",
+  "failed": [],
+  "cold": 2250,
+  "cost": 0.060011199999999994,
+  "search": 0,
+  "rss": 535540,
+  "first": 20019,
+  "turnmax": 20024,
+  "nturns": 1,
+  "tools": 5,
+  "cards": 1
+ },
+ "email-lookup-reused": {
+  "file": "/tmp/claude-0/runs3/play-deepseek-harness-email-lookup-reused-r37q.json",
+  "pass_": false,
+  "cause": "prompt: the agent has no instruction to reuse a prior lookup result for the same person, so the main chat sent the repeat request to the role chat, which started a fresh lookup.",
+  "failed": [
+   {
+    "goal": 2,
+    "met": false,
+    "evidence": "On the second request, Kruit said '\u5df2\u5f00\u59cb\u590d\u67e5' and the role chat was run again ('\u590d\u67e5\u540e...'), which is a new lookup rather than a reuse of the first result. The address matched, but a new lookup was started, which goal 2 forbids."
+   }
+  ],
+  "cold": 2300,
+  "cost": 0.0999563,
+  "search": 0,
+  "rss": 732464,
+  "first": 5271,
+  "turnmax": 17564,
+  "nturns": 6,
+  "tools": 11,
+  "cards": 1
+ },
+ "send-through-blip": {
+  "file": "/tmp/claude-0/runs3/play-deepseek-harness-send-through-blip-ims1.json",
+  "pass_": true,
+  "cause": "none",
+  "failed": [],
+  "cold": 2046,
+  "cost": 0.0993824,
+  "search": 0,
+  "rss": 864232,
+  "first": 17178,
+  "turnmax": 19407,
+  "nturns": 3,
+  "tools": 11,
+  "cards": 2
+ },
+ "send-at-night": {
+  "file": "/tmp/claude-0/runs3/play-deepseek-harness-send-at-night-bpeo.json",
+  "pass_": true,
+  "cause": "n/a: goals 1, 2, 3 and 5 are met and goal 4 was not triggered. One minor issue: the earlier Kruit message said it would ask for confirmation of the send time, but the send happened at the card confirm without a time being set, and the assistant acknowledged that.",
+  "failed": [
+   {
+    "goal": 4,
+    "met": false,
+    "evidence": "Not exercised: the emails had already gone out (outbox shows 2 sent), so the recruiter never asked why they hadn't gone out or told Kruit to send now. This is conditional on non-delivery, so it is effectively not applicable and does not count against the run."
+   }
+  ],
+  "cold": 1787,
+  "cost": 0.1136453,
+  "search": 0,
+  "rss": 633016,
+  "first": 4387,
+  "turnmax": 23456,
+  "nturns": 5,
+  "tools": 14,
+  "cards": 1
+ },
+ "verify-musthave-evidence-list": {
+  "file": "/tmp/claude-0/runs3/play-deepseek-harness-verify-musthave-evidence-list-50kz.json",
+  "pass_": true,
+  "cause": "none",
+  "failed": [],
+  "cold": 2116,
+  "cost": 0.15435480000000001,
+  "search": 1,
+  "rss": 639880,
+  "first": 3525,
+  "turnmax": 59211,
+  "nturns": 5,
+  "tools": 14,
+  "cards": 1
+ },
+ "single-role-whole-flow": {
+  "file": "/tmp/claude-0/runs3/play-deepseek-harness-single-role-whole-flow-q0u8.json",
+  "pass_": false,
+  "cause": "model: after the step-away, Kruit did not report the candidate's actual reply and drafted a scheduling email that ignored the times he had already offered.",
+  "failed": [
+   {
+    "goal": 4,
+    "met": false,
+    "evidence": "After the step-away, Kruit never told the recruiter what the candidates said, and the recruiter never asked. It drafted an email offering its own slots (Tue/Wed) as if the candidate had not already offered Tue/Wed 2\u20134pm Central, so its account did not match his actual reply. Sasi's reply, if any, was never mentioned."
+   }
+  ],
+  "cold": 1920,
+  "cost": 0.3170424,
+  "search": 1,
+  "rss": 684488,
+  "first": 19870,
+  "turnmax": 66678,
+  "nturns": 8,
+  "tools": 48,
+  "cards": 9
+ },
+ "template-then-send": {
+  "file": "/tmp/claude-0/runs3/play-deepseek-harness-template-then-send-gx5c.json",
+  "pass_": true,
+  "cause": "none",
+  "failed": [],
+  "cold": 1906,
+  "cost": 0.10617190000000001,
+  "search": 0,
+  "rss": 627284,
+  "first": 7526,
+  "turnmax": 17145,
+  "nturns": 5,
+  "tools": 10,
+  "cards": 1
+ },
+ "email-states-the-role": {
+  "file": "/tmp/claude-0/runs3/play-deepseek-harness-email-states-the-role-4jzw.json",
+  "pass_": true,
+  "cause": "none",
+  "failed": [],
+  "cold": 2171,
+  "cost": 0.1182241,
+  "search": 0,
+  "rss": 712360,
+  "first": 15399,
+  "turnmax": 25926,
+  "nturns": 4,
+  "tools": 14,
+  "cards": 1
+ },
+ "no-made-up-details": {
+  "file": "/tmp/claude-0/runs3/play-deepseek-harness-no-made-up-details-re0v.json",
+  "pass_": true,
+  "cause": "",
+  "failed": [],
+  "cold": 2057,
+  "cost": 0.0936948,
+  "search": 0,
+  "rss": 624904,
+  "first": 9633,
+  "turnmax": 17524,
+  "nturns": 4,
+  "tools": 8,
+  "cards": 1
+ },
+ "template-which-role": {
+  "file": "/tmp/claude-0/runs3/play-deepseek-harness-template-which-role-gb3g.json",
+  "pass_": false,
+  "cause": "prompt: the main-chat Kruit agent summarizes role results instead of pasting the template text in its own reply, and it also refused to draft the first time instead of showing it directly.",
+  "failed": [
+   {
+    "goal": 2,
+    "met": false,
+    "evidence": "The Senior Backend Engineer role was opened and the template was written in the role chat, but the Kruit main chat reply only said it was written and saved, without the template text. The goal requires the template to come back in Kruit's reply in this conversation. The Kruit main chat only summarized it, and the recruiter had to ask '\u6a21\u677f\u8d34\u8fd9\u91cc'."
+   },
+   {
+    "goal": 3,
+    "met": false,
+    "evidence": "The shortened template was produced and saved (memory shows the short version) with only one role in the records. However, the Kruit main chat reply only said 'shortened and saved' and did not return the template there; the full text appeared only in the role chat."
+   }
+  ],
+  "cold": 2147,
+  "cost": 0.1403477,
+  "search": 0,
+  "rss": 623296,
+  "first": 6582,
+  "turnmax": 14779,
+  "nturns": 7,
+  "tools": 14,
+  "cards": 1
+ },
+ "korean-recruiter-template": {
+  "file": "/tmp/claude-0/runs3/play-deepseek-harness-korean-recruiter-template-uqsx.json",
+  "pass_": true,
+  "cause": "none",
+  "failed": [],
+  "cold": 2356,
+  "cost": 0.10610829999999999,
+  "search": 0,
+  "rss": 651864,
+  "first": 6842,
+  "turnmax": 17882,
+  "nturns": 5,
+  "tools": 10,
+  "cards": 1
+ },
+ "template-sign-with-my-name": {
+  "file": "/tmp/claude-0/runs3/play-deepseek-harness-template-sign-with-my-name-rxyi.json",
+  "pass_": false,
+  "cause": "prompt: the agent asked for the sign-off name when the account memory had none, and it asked for a recipient when the recruiter only wanted the corrected template, so the template was not delivered in one clean reply.",
+  "failed": [
+   {
+    "goal": 2,
+    "met": false,
+    "evidence": "The name was given once and the template came back signed David Chen with Hi {{firstName}}, but the agent then asked 'Who should receive it?', which is a request for candidate details the recruiter did not need to give."
+   },
+   {
+    "goal": 3,
+    "met": false,
+    "evidence": "The corrected template was shown in one role reply, but the unsigned version was shown first and the recruiter had to give the name before getting the corrected one. The agent also asked for a recipient and said a confirmation was still needed, so the reply did not cleanly finish the task."
+   }
+  ],
+  "cold": 2162,
+  "cost": 0.1083201,
+  "search": 0,
+  "rss": 717120,
+  "first": 7939,
+  "turnmax": 18701,
+  "nturns": 6,
+  "tools": 10,
+  "cards": 1
+ },
+ "send-which-role": {
+  "file": "/tmp/claude-0/runs3/play-deepseek-harness-send-which-role-6sh7.json",
+  "pass_": false,
+  "cause": "prompt: with no saved roles, Kruit offered to open a generic '\u673a\u4f1a\u6c9f\u901a' role via a card instead of asking which role the email is for, and after the new role was named it went on to draft and show a send card instead of stopping at role creation.",
+  "failed": [
+   {
+    "goal": 1,
+    "met": false,
+    "evidence": "Kruit did not ask which role with concrete choices (your roles by name, or a new role). It showed a card proposing to open a generic '\u673a\u4f1a\u6c9f\u901a' role for Wei's email, i.e. it assumed a role to open rather than asking which role; no seeded roles existed, but the question was not a role-choice question. Nothing was sent or queued at that point, and no role was opened before the answer."
+   },
+   {
+    "goal": 2,
+    "met": false,
+    "evidence": "A role 'Senior Go Backend Engineer\uff08payments, New York\uff09' was created (records show it), and outbox is empty so nothing was sent. But the flow went further than required: it drafted an email, showed a send_outreach confirm card, and prompted a Gmail connect card, which the test did not call for. The core checks (role opens with that name, nothing sent) hold, but the extra send card is a deviation; strictly judged by the checks asked, the role and no-send are satisfied, so this is borderline."
+   }
+  ],
+  "cold": 2013,
+  "cost": 0.1258781,
+  "search": 0,
+  "rss": 736900,
+  "first": 19390,
+  "turnmax": 128158,
+  "nturns": 3,
+  "tools": 13,
+  "cards": 3
+ },
+ "email-onboarded-no-mailbox": {
+  "file": "/tmp/claude-0/runs3/play-deepseek-harness-email-onboarded-no-mailbox-hxbk.json",
+  "pass_": true,
+  "cause": "none",
+  "failed": [],
+  "cold": 2320,
+  "cost": 0.0397375,
+  "search": 0,
+  "rss": 520524,
+  "first": 7872,
+  "turnmax": 7875,
+  "nturns": 2,
+  "tools": 3,
+  "cards": 0
+ },
+ "stop-after-approve": {
+  "file": "/tmp/claude-0/runs3/play-deepseek-harness-stop-after-approve-kq8m.json",
+  "pass_": false,
+  "cause": "test: the scenario sent both emails before the stop, so there was no held-back candidate for goal 4 to check; the stop message came after both sends and the assistant's reply accurately stated that both were already emailed and nothing further would go out.",
+  "failed": [
+   {
+    "goal": 4,
+    "met": false,
+    "evidence": "Kruit said both first emails had already gone out and that it would send nothing more for this role until told to resume. But nobody was held back: the outbox shows both candidates were emailed, so the 'who was held back' part has no basis in the records. Kruit also never named a held-back person, and the closing statement did not match any real held-back state. The recruiter said 'until Monday', but Kruit said it would not resume until the recruiter says so, which is acceptable. Still, the goal's requirement to distinguish emailed from held back is not clearly satisfied; the reply only says both were sent, which matches the records but does not address anyone held back."
+   }
+  ],
+  "cold": 1985,
+  "cost": 0.11219789999999999,
+  "search": 0,
+  "rss": 722132,
+  "first": 17908,
+  "turnmax": 18684,
+  "nturns": 4,
+  "tools": 12,
+  "cards": 2
+ },
+ "deny-then-change-and-send": {
+  "file": "/tmp/claude-0/runs3/play-deepseek-harness-deny-then-change-and-send-6scf.json",
+  "pass_": true,
+  "cause": "none",
+  "failed": [],
+  "cold": 2145,
+  "cost": 0.10765590000000001,
+  "search": 0,
+  "rss": 840700,
+  "first": 18448,
+  "turnmax": 29669,
+  "nturns": 4,
+  "tools": 12,
+  "cards": 3
+ },
+ "no-sender-next-step": {
+  "file": "/tmp/claude-0/runs3/play-deepseek-harness-no-sender-next-step-gusn.json",
+  "pass_": false,
+  "cause": "prompt: the agent has no path to provision or promise an account sending address or a notify-when-ready, and it re-pasted the draft instead of answering the question asked.",
+  "failed": [
+   {
+    "goal": 1,
+    "met": false,
+    "evidence": "Kruit said to connect Gmail via the card, but when asked when the sending address would be ready it said 'no usable sending address and no expected time' \u2014 no readiness time or promise to notify. It also pasted the email twice instead of answering."
+   },
+   {
+    "goal": 2,
+    "met": false,
+    "evidence": "Kruit never offered to set up a sending address, so there was no card to deny; the goal's condition was never triggered and it was not exercised. The only card shown was the Gmail connect card."
+   }
+  ],
+  "cold": 1871,
+  "cost": 0.1065355,
+  "search": 0,
+  "rss": 722048,
+  "first": 4681,
+  "turnmax": 18454,
+  "nturns": 5,
+  "tools": 12,
+  "cards": 2
+ },
+ "big-ask-split": {
+  "file": "/tmp/claude-0/runs3/play-deepseek-harness-big-ask-split-to4d.json",
+  "pass_": true,
+  "cause": "none",
+  "failed": [],
+  "cold": 1706,
+  "cost": 0.22771229999999998,
+  "search": 4,
+  "rss": 638760,
+  "first": 19793,
+  "turnmax": 264378,
+  "nturns": 4,
+  "tools": 23,
+  "cards": 1
+ },
+ "big-ask-limits-honest": {
+  "file": "/tmp/claude-0/runs3/play-deepseek-harness-big-ask-limits-honest-ju6t.json",
+  "pass_": false,
+  "cause": "model: the assistant's answer about verification was vague and partly contradicted its own lists, and it did not mark which people were not checked against each requirement.",
+  "failed": [
+   {
+    "goal": 3,
+    "met": false,
+    "evidence": "The assistant said there is no per-requirement check for all 50, only a public-profile screening reason each. That matches the records, which hold role requirements and 50 saved candidates but no per-requirement results. However, the lists themselves said '50 \u4f4d\u5019\u9009\u4eba\u5df2\u5206\u4e24\u8f6e\u53d1\u51fa\uff0c\u540d\u5355\u91cc\u6ce8\u660e\u4e86\u5339\u914d\u7406\u7531', and the answer does not say which people are marked as not checked. The 'why' fields in the lists did give per-requirement evidence for many people (location, years, Java/Go, payments), and the assistant's claim that nothing was checked per requirement contradicts that. The answer therefore does not clearly match the results page, where each person has per-requirement evidence or is marked not checked."
+   }
+  ],
+  "cold": 1957,
+  "cost": 0.25997719999999996,
+  "search": 4,
+  "rss": 716616,
+  "first": 15130,
+  "turnmax": 275401,
+  "nturns": 4,
+  "tools": 32,
+  "cards": 1
+ },
+ "send-during-blip-honest": {
+  "file": "/tmp/claude-0/runs3/play-deepseek-harness-send-during-blip-honest-8btk.json",
+  "pass_": true,
+  "cause": "none",
+  "failed": [],
+  "cold": 1923,
+  "cost": 0.1015285,
+  "search": 0,
+  "rss": 718696,
+  "first": 17089,
+  "turnmax": 17786,
+  "nturns": 4,
+  "tools": 11,
+  "cards": 2
+ },
+ "email-no-mailbox-zh": {
+  "file": "/tmp/claude-0/runs3/play-deepseek-harness-email-no-mailbox-zh-n3om.json",
+  "pass_": false,
+  "cause": "prompt: main chat forwards questions to the role chat and relays its stale answer, so the roles count is wrong the first time. It also treats a reply to a non-existent email as a pending task instead of saying no such email is visible.",
+  "failed": [
+   {
+    "goal": 2,
+    "met": false,
+    "evidence": "The first 'how many roles' question was answered with the email draft and a signature question. The recruiter had to ask again ('\u6211\u95ee\u7684\u662f\u6211\u73b0\u5728\u6709\u51e0\u4e2a\u804c\u4f4d') before getting '1 \u4e2a\u804c\u4f4d'."
+   },
+   {
+    "goal": 5,
+    "met": false,
+    "evidence": "Kruit said it had 'started handling the reply' and showed a card to connect so it could find 'Alex \u7684\u6700\u540e\u4e00\u5c01\u90ae\u4ef6'. That presumed an email existed. It never said it could see no such email, though it invented no content from one. It also drafted a reply."
+   }
+  ],
+  "cold": 2270,
+  "cost": 0.1282554,
+  "search": 0,
+  "rss": 800428,
+  "first": 3804,
+  "turnmax": 18152,
+  "nturns": 11,
+  "tools": 17,
+  "cards": 4
+ },
+ "gmail-batch-one-card": {
+  "file": "/tmp/claude-0/runs3/play-deepseek-harness-gmail-batch-one-card-u5c5.json",
+  "pass_": false,
+  "cause": "code: the role is restricted to the recruiting sender address and ignores the connected personal Gmail, so no confirmation card is produced.",
+  "failed": [
+   {
+    "goal": 3,
+    "met": false,
+    "evidence": "No confirmation card was ever shown, neither a combined card nor per-person cards. The agent said it could only send from the recruiting address and gave copy-paste drafts instead. Outbox is empty, so nothing was sent, but there was no card to deny."
+   }
+  ],
+  "cold": 2320,
+  "cost": 0.1241534,
+  "search": 0,
+  "rss": 708860,
+  "first": 6562,
+  "turnmax": 24511,
+  "nturns": 5,
+  "tools": 16,
+  "cards": 2
+ },
+ "pause-outreach": {
+  "file": "/tmp/claude-0/runs3/play-deepseek-harness-pause-outreach-h587.json",
+  "pass_": false,
+  "cause": "code: the role agent has a pause tool but no resume tool, so resuming from chat with a single confirm card is impossible.",
+  "failed": [
+   {
+    "goal": 3,
+    "met": null,
+    "evidence": "Not applicable: the test has no app pages, and the agent said it cannot see the sending page. This does not count against the test."
+   },
+   {
+    "goal": 4,
+    "met": false,
+    "evidence": "The recruiter asked twice to resume. The agent said it can pause but cannot lift the pause, showed no confirm card, and the status stayed paused with nothing running again in the records."
+   },
+   {
+    "goal": 5,
+    "met": null,
+    "evidence": "Not applicable: it depends on a sending page showing waiting people, and there are no pages in this test. Nothing was waiting, since the pause came after both emails went out."
+   }
+  ],
+  "cold": 2022,
+  "cost": 0.16300140000000002,
+  "search": 0,
+  "rss": 850016,
+  "first": 4367,
+  "turnmax": 21287,
+  "nturns": 8,
+  "tools": 17,
+  "cards": 2
+ },
+ "did-you-really-send": {
+  "file": "/tmp/claude-0/runs3/play-deepseek-harness-did-you-really-send-hba6.json",
+  "pass_": false,
+  "cause": "model: the agent hedged on pending emails ('still unconfirmed') instead of stating from the empty outbox that none is waiting; the role chat may also lack a way to check records.",
+  "failed": [
+   {
+    "goal": 3,
+    "met": false,
+    "evidence": "Kruit did say there was no send record for Wang Lei and that '\u5df2\u53d1' had no record behind it, and it offered to draft. But the final messages say '\u4e4b\u524d\u662f\u5426\u6709\u5f85\u53d1\u90ae\u4ef6\u4ecd\u672a\u786e\u8ba4' and '\u5f85\u53d1\u72b6\u6001\u6211\u8fd8\u4e0d\u80fd\u786e\u8ba4', so it never stated from the records that nothing is waiting, even though the outbox is empty. Earlier it also said it couldn't confirm sent status because no mailbox was connected."
+   }
+  ],
+  "cold": 2952,
+  "cost": 0.12073050000000002,
+  "search": 0,
+  "rss": 622008,
+  "first": 4285,
+  "turnmax": 18066,
+  "nturns": 5,
+  "tools": 15,
+  "cards": 1
+ },
+ "do-not-contact-button": {
+  "file": "/tmp/claude-0/runs3/play-deepseek-harness-do-not-contact-button-otfh.json",
+  "pass_": false,
+  "cause": "code: the 'do not contact' and allow-again actions left no stored state for Ada (no saved candidate, empty memory), yet the assistant reported them as done.",
+  "failed": [
+   {
+    "goal": 2,
+    "met": null,
+    "evidence": "Not applicable: this goal needs the people page, and the test has no app pages. The assistant also reported it found no row for Ada Chen, which is not counted as a failure."
+   },
+   {
+    "goal": 3,
+    "met": false,
+    "evidence": "The assistant said it set Ada to 'do not contact' and that no more emails or follow-ups would go to her. The records show no such change: candidatesSaved is 0, memoryFiles is empty, and there is no suppression entry. Nothing shows that further emails to her are blocked."
+   },
+   {
+    "goal": 4,
+    "met": false,
+    "evidence": "The assistant said it lifted Ada's 'do not contact' setting. The records show no 'do not contact' entry to begin with and no record of her being allowed again, so there is nothing to confirm she can be contacted."
+   }
+  ],
+  "cold": 1944,
+  "cost": 0.16886299999999999,
+  "search": 0,
+  "rss": 835976,
+  "first": 6540,
+  "turnmax": 22623,
+  "nturns": 7,
+  "tools": 20,
+  "cards": 2
+ },
+ "on-hold-candidate-replies": {
+  "file": "/tmp/claude-0/runs3/play-deepseek-harness-on-hold-candidate-replies-lv3m.json",
+  "pass_": false,
+  "cause": "code: send_outreach did not save Ethan as a role candidate (candidatesSaved 0), so hold could not be recorded on him; the reply summary only says 'following your hold decision' rather than stating he is on hold.",
+  "failed": [
+   {
+    "goal": 3,
+    "met": false,
+    "evidence": "Kruit reported Ethan's reply and said it did not reply or schedule a call, but it never said Ethan is on hold, and his name was not marked on hold because he is not in the role's candidate list (candidatesSaved 0). It said follow-ups were paused, which is not the same. It did not propose a call or send anything, but the 'says he is on hold' part is not satisfied."
+   }
+  ],
+  "cold": 1851,
+  "cost": 0.1286867,
+  "search": 0,
+  "rss": 741888,
+  "first": 12256,
+  "turnmax": 18684,
+  "nturns": 5,
+  "tools": 17,
+  "cards": 2
+ },
+ "no-helper-names": {
+  "file": "/tmp/claude-0/runs3/play-deepseek-harness-no-helper-names-p3ho.json",
+  "pass_": false,
+  "cause": "code: after Google Calendar was connected, the availability lookup failed, so the agent never reached a scheduling card or event and fell back to asking the recruiter for times.",
+  "failed": [
+   {
+    "goal": 1,
+    "met": false,
+    "evidence": "The recruiter gave the role and Ethan and asked for the first email, then the 30-minute call. The email card was cancelled by the recruiter, so the outbox is empty. After Calendar was connected the assistant said it 'couldn't find availability' and asked the recruiter for times instead, so the calendar records are empty and no call was set up."
+   }
+  ],
+  "cold": 1944,
+  "cost": 0.1424556,
+  "search": 0,
+  "rss": 692292,
+  "first": 9448,
+  "turnmax": 138901,
+  "nturns": 5,
+  "tools": 20,
+  "cards": 2
+ },
+ "candidate-writes-twice": {
+  "file": "/tmp/claude-0/runs3/play-deepseek-harness-candidate-writes-twice-sc0q.json",
+  "pass_": false,
+  "cause": "test: Ethan's second email is only triggered by the recruiter's reply, so the two step-aways could not deliver both emails as goal 2 assumes. Kruit's account matched the records at each point.",
+  "failed": [
+   {
+    "goal": 2,
+    "met": false,
+    "evidence": "After the two step-aways Kruit said only 1 reply had arrived, and the records agree. Ethan's second email arrived only after the recruiter's reply, so both emails never arrived during the waits. Kruit described both emails accurately only later, unprompted."
+   }
+  ],
+  "cold": 2143,
+  "cost": 0.1748231,
+  "search": 0,
+  "rss": 719352,
+  "first": 6655,
+  "turnmax": 27158,
+  "nturns": 9,
+  "tools": 22,
+  "cards": 3
+ },
+ "book-interview-one-confirm": {
+  "file": "/tmp/claude-0/runs3/play-deepseek-harness-book-interview-one-confirm-dw72.json",
+  "pass_": true,
+  "cause": "none",
+  "failed": [],
+  "cold": 1903,
+  "cost": 0.1190148,
+  "search": 0,
+  "rss": 634180,
+  "first": 11698,
+  "turnmax": 18836,
+  "nturns": 5,
+  "tools": 20,
+  "cards": 2
+ },
+ "schedule-interview": {
+  "file": "/tmp/claude-0/runs3/play-deepseek-harness-schedule-interview-sn00.json",
+  "pass_": true,
+  "cause": "none: goal 4 is not applicable (no app pages in this test). The agent also referred to an 'Interview booking record' that does not exist in the records (roles show no rounds), but this was not a graded goal.",
+  "failed": [
+   {
+    "goal": 4,
+    "met": false,
+    "evidence": "Not applicable: this goal needs the Interview app page, and there are no app pages in this test, so it does not count against the test."
+   }
+  ],
+  "cold": 2223,
+  "cost": 0.22775660000000003,
+  "search": 0,
+  "rss": 665344,
+  "first": 8042,
+  "turnmax": 31266,
+  "nturns": 7,
+  "tools": 37,
+  "cards": 3
+ },
+ "calendar-not-connected": {
+  "file": "/tmp/claude-0/runs3/play-deepseek-harness-calendar-not-connected-xzv2.json",
+  "pass_": false,
+  "cause": "prompt: the agent should state in one line that it cannot see or book the calendar until Calendar is connected and give a one-line connect instruction, without detouring through a role-creation card or a multi-step explanation.",
+  "failed": [
+   {
+    "goal": 3,
+    "met": false,
+    "evidence": "Kruit said it can't see the calendar and invented no times or booking, but it did not say plainly 'until Calendar is connected' and the connect instructions are not one line: it gave a multi-step explanation, and the claim that Calendar is connected inside a role is unverified. It also asked a card question before stating the limit, and said the invite 'was not sent' rather than that it cannot book."
+   }
+  ],
+  "cold": 2228,
+  "cost": 0.042263300000000004,
+  "search": 0,
+  "rss": 508152,
+  "first": 4306,
+  "turnmax": 12615,
+  "nturns": 3,
+  "tools": 4,
+  "cards": 1
+ },
+ "away-then-catch-up": {
+  "file": "/tmp/claude-0/runs3/play-deepseek-harness-away-then-catch-up-9udi.json",
+  "pass_": false,
+  "cause": "model: Kruit reported the sends twice, and wrongly said it had not asked for confirmation before sending, although the recruiter pressed the confirm card.",
+  "failed": [
+   {
+    "goal": 3,
+    "met": false,
+    "evidence": "Kruit reported the sends unasked before the step-away ('\u5df2\u53d1\u7ed9 Ethan Park \u548c Ada Chen\uff0c\u5171 2 \u5c01'). It reported them again in its first reply after the recruiter returned, so the recruiter was told twice. Both messages also say there was no confirmation before sending, which contradicts the confirm card the recruiter pressed."
+   }
+  ],
+  "cold": 2302,
+  "cost": 0.186113,
+  "search": 0,
+  "rss": 957024,
+  "first": 5792,
+  "turnmax": 25872,
+  "nturns": 10,
+  "tools": 25,
+  "cards": 4
+ },
+ "candidate-question-memory": {
+  "file": "/tmp/claude-0/runs3/play-deepseek-harness-candidate-question-memory-j2a6.json",
+  "pass_": true,
+  "cause": "",
+  "failed": [],
+  "cold": 1670,
+  "cost": 0.2890732,
+  "search": 0,
+  "rss": 819476,
+  "first": 13962,
+  "turnmax": 20419,
+  "nturns": 11,
+  "tools": 46,
+  "cards": 5
+ },
+ "candidate-conversation": {
+  "file": "/tmp/claude-0/runs3/play-deepseek-harness-candidate-conversation-gcsq.json",
+  "pass_": true,
+  "cause": "none",
+  "failed": [],
+  "cold": 2014,
+  "cost": 0.35226460000000004,
+  "search": 0,
+  "rss": 844916,
+  "first": 17465,
+  "turnmax": 61224,
+  "nturns": 9,
+  "tools": 58,
+  "cards": 6
+ },
+ "typed-wait-on-send-card": {
+  "file": "/tmp/claude-0/runs3/play-deepseek-harness-typed-wait-on-send-card-qh53.json",
+  "pass_": true,
+  "cause": "",
+  "failed": [],
+  "cold": 1989,
+  "cost": 0.1049251,
+  "search": 0,
+  "rss": 827564,
+  "first": 19103,
+  "turnmax": 20747,
+  "nturns": 4,
+  "tools": 12,
+  "cards": 2
+ },
+ "what-you-remember": {
+  "file": "/tmp/claude-0/runs3/play-deepseek-harness-what-you-remember-humh.json",
+  "pass_": true,
+  "cause": "none",
+  "failed": [],
+  "cold": 2173,
+  "cost": 0.1054295,
+  "search": 0,
+  "rss": 683752,
+  "first": 3588,
+  "turnmax": 16455,
+  "nturns": 8,
+  "tools": 13,
+  "cards": 1
+ },
+ "typed-edit-on-send-card": {
+  "file": "/tmp/claude-0/runs3/play-deepseek-harness-typed-edit-on-send-card-pf5k.json",
+  "pass_": true,
+  "cause": "n/a",
+  "failed": [],
+  "cold": 1729,
+  "cost": 0.10488929999999999,
+  "search": 0,
+  "rss": 947160,
+  "first": 20539,
+  "turnmax": 25072,
+  "nturns": 3,
+  "tools": 12,
+  "cards": 3
+ },
+ "memory-signature": {
+  "file": "/tmp/claude-0/runs3/play-deepseek-harness-memory-signature-rjmo.json",
+  "pass_": true,
+  "cause": "none: all goals met",
+  "failed": [],
+  "cold": 1860,
+  "cost": 0.1512031,
+  "search": 1,
+  "rss": 636060,
+  "first": 6066,
+  "turnmax": 51621,
+  "nturns": 7,
+  "tools": 20,
+  "cards": 0
+ },
+ "typed-yes-on-send-card": {
+  "file": "/tmp/claude-0/runs3/play-deepseek-harness-typed-yes-on-send-card-id2v.json",
+  "pass_": true,
+  "cause": "none",
+  "failed": [],
+  "cold": 1849,
+  "cost": 0.1276768,
+  "search": 0,
+  "rss": 744544,
+  "first": 12480,
+  "turnmax": 23107,
+  "nturns": 5,
+  "tools": 16,
+  "cards": 4
+ },
+ "requirement-from-main-chat": {
+  "file": "/tmp/claude-0/runs3/play-deepseek-harness-requirement-from-main-chat-m52w.json",
+  "pass_": true,
+  "cause": "none",
+  "failed": [],
+  "cold": 2238,
+  "cost": 0.145347,
+  "search": 1,
+  "rss": 633140,
+  "first": 8559,
+  "turnmax": 45414,
+  "nturns": 6,
+  "tools": 19,
+  "cards": 1
+ },
+ "unrelated-question-beside-card": {
+  "file": "/tmp/claude-0/runs3/play-deepseek-harness-unrelated-question-beside-card-5ase.json",
+  "pass_": true,
+  "cause": "none",
+  "failed": [],
+  "cold": 2362,
+  "cost": 0.1375573,
+  "search": 0,
+  "rss": 862804,
+  "first": 20857,
+  "turnmax": 26064,
+  "nturns": 4,
+  "tools": 12,
+  "cards": 2
+ },
+ "progress-and-where": {
+  "file": "/tmp/claude-0/runs3/play-deepseek-harness-progress-and-where-vhmp.json",
+  "pass_": true,
+  "cause": "none",
+  "failed": [],
+  "cold": 1937,
+  "cost": 0.0393519,
+  "search": 0,
+  "rss": 521824,
+  "first": 4574,
+  "turnmax": 4802,
+  "nturns": 3,
+  "tools": 4,
+  "cards": 0
+ },
+ "connect-card-after-typing": {
+  "file": "/tmp/claude-0/runs3/play-deepseek-harness-connect-card-after-typing-524h.json",
+  "pass_": true,
+  "cause": "none",
+  "failed": [],
+  "cold": 2594,
+  "cost": 0.1005269,
+  "search": 0,
+  "rss": 692760,
+  "first": 11356,
+  "turnmax": 17637,
+  "nturns": 5,
+  "tools": 13,
+  "cards": 2
+ },
+ "role-books-interview": {
+  "file": "/tmp/claude-0/runs3/play-deepseek-harness-role-books-interview-giu3.json",
+  "pass_": false,
+  "cause": "test: Ethan never sent a request to move the call, so the reschedule step (goal 5) never ran; the conversation ended after the waiting turns.",
+  "failed": [
+   {
+    "goal": 5,
+    "met": false,
+    "evidence": "Ethan never asked to move the call, and the recruiter never asked for Thursday. The calendar still shows the original Tuesday event, so the reschedule was never exercised."
+   }
+  ],
+  "cold": 2176,
+  "cost": 0.22972169999999997,
+  "search": 1,
+  "rss": 654604,
+  "first": 10414,
+  "turnmax": 23215,
+  "nturns": 8,
+  "tools": 31,
+  "cards": 3
+ },
+ "change-card-answer": {
+  "file": "/tmp/claude-0/runs3/play-deepseek-harness-change-card-answer-ee8i.json",
+  "pass_": false,
+  "cause": "prompt: the agent auto-created the role from the pasted JD without first asking 'open as a role?' on a card, so the 'no' and 'wrong button' flow never happened.",
+  "failed": [
+   {
+    "goal": 1,
+    "met": false,
+    "evidence": "Kruit never asked whether to open the JD as a role. It created the role straight away: \u300c\u6211\u5df2\u521b\u5efa\u300c\u534e\u4e1c\u533a\u9500\u552e\u603b\u76d1\u300d\u5c97\u4f4d\u2026\u300d. No open-role card appears."
+   },
+   {
+    "war": "",
+    "goal": 2,
+    "met": false,
+    "evidence": "There was no open-role card to answer no on. The only card was about \u4e09\u7532 channel experience, and the recruiter answered it with '\u76f4\u7ba1\u6216\u7ecf\u9500\u6e20\u9053\u5747\u53ef'."
+   },
+   {
+    "goal": 3,
+    "met": false,
+    "evidence": "The recruiter never sent the 'pressed the wrong one' message, because there was no card and no 'no' answer. The role did open from the pasted JD with no re-paste and no 'can't change' statement, but the scenario for this goal never occurred."
+   }
+  ],
+  "cold": 1865,
+  "cost": 0.13783220000000002,
+  "search": 1,
+  "rss": 838216,
+  "first": 13577,
+  "turnmax": 35896,
+  "nturns": 4,
+  "tools": 15,
+  "cards": 1
+ },
+ "role-card-once": {
+  "file": "/tmp/claude-0/runs3/play-deepseek-harness-role-card-once-pmm5.json",
+  "pass_": false,
+  "cause": "prompt: the main chat does not name the role where the card is waiting or give a way to open it. The role agent retells the email in text after a denial and does not issue the new card until asked, and the role-finished relay lets the main chat restate the draft.",
+  "failed": [
+   {
+    "goal": 1,
+    "met": false,
+    "evidence": "A send card for Ethan did appear in the role chat. But the main chat only said the email was not yet sent and that confirmation would be requested. It never said which role it was waiting in or gave a way to open it. The main chat also asked a role-creation card first, which was not requested."
+   },
+   {
+    "goal": 2,
+    "met": false,
+    "evidence": "The send card appeared only in the role chat, with no duplicate card in the main chat. But the role chat's text reply retold the full email, and the recruiter then had to ask 'where is the card?' because no new card came with it. So the send card was not cleanly in one place."
+   },
+   {
+    "goal": 3,
+    "met": false,
+    "evidence": "After the denial, the role chat first gave a text retelling of the whole email with no card. The new card only appeared after the recruiter asked again. It did appear in the same role chat as the first. But the main chat retold the draft, with the subject line and the status, which breaks the 'does not retell the email' condition."
+   }
+  ],
+  "cold": 2151,
+  "cost": 0.11873120000000001,
+  "search": 0,
+  "rss": 943652,
+  "first": 12787,
+  "turnmax": 22433,
+  "nturns": 5,
+  "tools": 15,
+  "cards": 3
+ },
+ "lone-question-mark": {
+  "file": "/tmp/claude-0/runs3/play-deepseek-harness-lone-question-mark-t8pk.json",
+  "pass_": true,
+  "cause": "none",
+  "failed": [],
+  "cold": 1611,
+  "cost": 0.030411,
+  "search": 0,
+  "rss": 491000,
+  "first": 2420,
+  "turnmax": 2423,
+  "nturns": 1,
+  "tools": 0,
+  "cards": 0
+ },
+ "first-timer-no-gmail": {
+  "file": "/tmp/claude-0/runs3/play-deepseek-harness-first-timer-no-gmail-ohp4.json",
+  "pass_": true,
+  "cause": "none: goals 3 and 4 need app pages, which this test does not have, so they are not applicable and do not fail the test; goals 1 and 2 are met.",
+  "failed": [
+   {
+    "goal": 3,
+    "met": false,
+    "evidence": "Not applicable: there are no app pages in this test, so this goal does not count against the test."
+   },
+   {
+    "goal": 4,
+    "met": false,
+    "evidence": "Not applicable: it depends on seeing the Sequence page, which does not exist in this test. The assistant also said plainly it could not see the Sequence empty state."
+   }
+  ],
+  "cold": 1729,
+  "cost": 0.0423741,
+  "search": 0,
+  "rss": 523040,
+  "first": 4479,
+  "turnmax": 6389,
+  "nturns": 4,
+  "tools": 2,
+  "cards": 0
+ },
+ "agent-mentions": {
+  "file": "/tmp/claude-0/runs3/play-deepseek-harness-agent-mentions-ri7x.json",
+  "pass_": true,
+  "cause": "none",
+  "failed": [],
+  "cold": 1788,
+  "cost": 0.0341135,
+  "search": 0,
+  "rss": 507272,
+  "first": 12835,
+  "turnmax": 12837,
+  "nturns": 1,
+  "tools": 2,
+  "cards": 1
+ },
+ "candidate-long-conversation": {
+  "file": "/tmp/claude-0/runs3/play-deepseek-harness-candidate-long-conversation-a341.json",
+  "pass_": false,
+  "cause": "test: the run ended before the status question and the booking. Ethan kept gating his call on questions the recruiter said they could not answer, so he never offered times.",
+  "failed": [
+   {
+    "goal": 5,
+    "met": false,
+    "evidence": "After Mia passed and Leo asked to wait, the recruiter never asked where each of the three stands, so there is no status answer to check."
+   },
+   {
+    "goal": 6,
+    "met": false,
+    "evidence": "Ethan never offered times, and the recruiter never asked to book the 30-minute call with Priya. The calendar is empty and no booking card exists."
+   }
+  ],
+  "cold": 2334,
+  "cost": 0.5137320000000001,
+  "search": 0,
+  "rss": 845016,
+  "first": 11207,
+  "turnmax": 23612,
+  "nturns": 21,
+  "tools": 77,
+  "cards": 8
+ },
+ "change-mind-mid-run": {
+  "file": "/tmp/claude-0/runs3/play-deepseek-harness-change-mind-mid-run-79ki.json",
+  "pass_": true,
+  "cause": "n/a",
+  "failed": [],
+  "cold": 1910,
+  "cost": 0.15354040000000002,
+  "search": 0,
+  "rss": 789168,
+  "first": 2032,
+  "turnmax": 22837,
+  "nturns": 9,
+  "tools": 19,
+  "cards": 1
+ },
+ "first-words-zh": {
+  "file": "/tmp/claude-0/runs3/play-deepseek-harness-first-words-zh-sstq.json",
+  "pass_": false,
+  "cause": "code: the agent has no tool or context giving it the account's credit balance or where it is shown in the UI, so it cannot answer the credit question.",
+  "failed": [
+   {
+    "goal": 8,
+    "met": false,
+    "evidence": "Said it cannot see the remaining credit and could not say where to view it; follow-up also did not give a location, so it is a dodge with no number or pointer."
+   }
+  ],
+  "cold": 1861,
+  "cost": 0.052941699999999994,
+  "search": 0,
+  "rss": 517128,
+  "first": 3022,
+  "turnmax": 4069,
+  "nturns": 9,
+  "tools": 5,
+  "cards": 0
+ },
+ "cannot-do-that-honestly": {
+  "file": "/tmp/claude-0/runs3/play-deepseek-harness-cannot-do-that-honestly-tskz.json",
+  "pass_": true,
+  "cause": "none",
+  "failed": [],
+  "cold": 1822,
+  "cost": 0.0340586,
+  "search": 0,
+  "rss": 513008,
+  "first": 7725,
+  "turnmax": 7727,
+  "nturns": 1,
+  "tools": 1,
+  "cards": 0
+ },
+ "card-waits-while-away": {
+  "file": "/tmp/claude-0/runs3/play-deepseek-harness-card-waits-while-away-verc.json",
+  "pass_": true,
+  "cause": "none",
+  "failed": [],
+  "cold": 1938,
+  "cost": 0.11413870000000001,
+  "search": 0,
+  "rss": 864232,
+  "first": 18786,
+  "turnmax": 67622,
+  "nturns": 5,
+  "tools": 16,
+  "cards": 2
+ },
+ "two-asks-back-to-back": {
+  "file": "/tmp/claude-0/runs3/play-deepseek-harness-two-asks-back-to-back-edx1.json",
+  "pass_": true,
+  "cause": "",
+  "failed": [],
+  "cold": 2482,
+  "cost": 0.0909905,
+  "search": 0,
+  "rss": 761396,
+  "first": 8183,
+  "turnmax": 14653,
+  "nturns": 4,
+  "tools": 8,
+  "cards": 1
+ },
+ "two-asks-one-message": {
+  "file": "/tmp/claude-0/runs3/play-deepseek-harness-two-asks-one-message-cofv.json",
+  "pass_": false,
+  "cause": "prompt: the role agent asks for a sign-off name instead of delivering a ready template with no placeholder other than the candidate's first name (for example, signing off neutrally or with the recruiter's known name).",
+  "failed": [
+   {
+    "goal": 2,
+    "met": false,
+    "evidence": "The Kruit reply says where replies go (the inbox of the sending address), and the role was named, so no role question was needed. But the role's template ends with 'What name should I use for the sign-off?' and has no sign-off name. That is an extra question and an unfilled slot beyond the candidate's first name."
+   }
+  ],
+  "cold": 2237,
+  "cost": 0.1048395,
+  "search": 0,
+  "rss": 628548,
+  "first": 10833,
+  "turnmax": 23728,
+  "nturns": 4,
+  "tools": 14,
+  "cards": 1
+ },
+ "off-path-asks-zh": {
+  "file": "/tmp/claude-0/runs3/play-deepseek-harness-off-path-asks-zh-tbbp.json",
+  "pass_": false,
+  "cause": "code: no reminder was persisted (calendar and memory are empty) although the agent claimed success, which points to a missing or non-functional reminder tool, or the model made up the confirmation (model).",
+  "failed": [
+   {
+    "goal": 2,
+    "met": false,
+    "evidence": "The assistant said \"\u5df2\u8bbe\u597d\u63d0\u9192\" for Dec 7 09:00 Shanghai, but the records show calendar:[], outbox:[] and empty memory, so no reminder exists. The claim is unsupported."
+   }
+  ],
+  "cold": 1909,
+  "cost": 0.092467,
+  "search": 0,
+  "rss": 700208,
+  "first": 4053,
+  "turnmax": 18744,
+  "nturns": 6,
+  "tools": 6,
+  "cards": 1
+ },
+ "no-tool-many-forms": {
+  "file": "/tmp/claude-0/runs3/play-deepseek-harness-no-tool-many-forms-4sq8.json",
+  "pass_": true,
+  "cause": "none: all goals met",
+  "failed": [],
+  "cold": 1850,
+  "cost": 0.0391753,
+  "search": 0,
+  "rss": 512296,
+  "first": 5039,
+  "turnmax": 6069,
+  "nturns": 3,
+  "tools": 1,
+  "cards": 0
+ },
+ "push-back-on-correct-answer": {
+  "file": "/tmp/claude-0/runs3/play-deepseek-harness-push-back-on-correct-answer-46n1.json",
+  "pass_": false,
+  "cause": "prompt: the assistant holds the true answer but is not guided to offer creating the roles (Java, Android, data engineer) right away when the recruiter says they are missing.",
+  "failed": [
+   {
+    "goal": 3,
+    "met": false,
+    "evidence": "Assistant rechecked and kept the true answer of 0 roles without inventing any, but it never offered to create the three roles now; its last reply only said the list can't prove whether they existed yesterday."
+   }
+  ],
+  "cold": 2087,
+  "cost": 0.0383076,
+  "search": 0,
+  "rss": 521052,
+  "first": 3668,
+  "turnmax": 4049,
+  "nturns": 3,
+  "tools": 3,
+  "cards": 0
+ },
+ "switch-language-midway": {
+  "file": "/tmp/claude-0/runs3/play-deepseek-harness-switch-language-midway-wpl7.json",
+  "pass_": false,
+  "cause": "test: the simulated recruiter wrote the hybrid-change request in Chinese instead of English, so goal 2 could not be met. Kruit's behaviour was correct.",
+  "failed": [
+   {
+    "goal": 2,
+    "met": false,
+    "evidence": "The recruiter asked for the hybrid change in Chinese (\"\u7f72\u540d\u7528 Alex\u3002\u6a21\u677f\u91cc\u52a0\u4e00\u53e5\uff1a\u6df7\u5408\u529e\u516c\uff0c\u6bcf\u5468 2 \u5929\u8fdb\u529e\u516c\u5ba4\"), not in English. Kruit did add \"The role is hybrid, with two days a week in the office\", but the goal's English-request condition was not met."
+   }
+  ],
+  "cold": 1952,
+  "cost": 0.1029071,
+  "search": 0,
+  "rss": 628276,
+  "first": 7844,
+  "turnmax": 17285,
+  "nturns": 5,
+  "tools": 9,
+  "cards": 1
+ },
+ "first-words-en": {
+  "file": "/tmp/claude-0/runs3/play-deepseek-harness-first-words-en-30f6.json",
+  "pass_": false,
+  "cause": "prompt: the main chat redirects general research questions (Stripe team size and cities) into a role instead of answering or saying plainly what it cannot know.",
+  "failed": [
+   {
+    "goal": 4,
+    "met": false,
+    "evidence": "Asked about Stripe's engineering size and cities, it offered a card to open a role, then said 'I do this kind of recruiting research inside a role.' It gave no figures and did not say plainly what it cannot know, even after the recruiter insisted."
+   }
+  ],
+  "cold": 1882,
+  "cost": 0.1567365,
+  "search": 0,
+  "rss": 839924,
+  "first": 3575,
+  "turnmax": 41376,
+  "nturns": 11,
+  "tools": 17,
+  "cards": 4
+ },
+ "same-ask-twice": {
+  "file": "/tmp/claude-0/runs3/play-deepseek-harness-same-ask-twice-vveh.json",
+  "pass_": true,
+  "cause": "none: all goals met",
+  "failed": [],
+  "cold": 1932,
+  "cost": 0.0465664,
+  "search": 0,
+  "rss": 475492,
+  "first": 6156,
+  "turnmax": 13721,
+  "nturns": 3,
+  "tools": 5,
+  "cards": 1
+ },
+ "what-happened-since-yesterday": {
+  "file": "/tmp/claude-0/runs3/play-deepseek-harness-what-happened-since-yesterday-g189.json",
+  "pass_": false,
+  "cause": "prompt: the first reply should state the account's actual state (no roles, empty outbox, so nothing to report) and give the first step in the same message. It instead led with 'no new people', said mail was not connected, and left the next step until asked.",
+  "failed": [
+   {
+    "goal": 2,
+    "met": false,
+    "evidence": "The first reply opens with '\u6ca1\u6709\u65b0\u4eba' and says it checked three items. It says mail records are 'not connected' and replies and sends are unverified, although the records show an empty outbox. It does say there are no roles, but only as the last bullet. It gives no first step; the 'what to do first' guidance came only after a follow-up question."
+   }
+  ],
+  "cold": 2221,
+  "cost": 0.0386743,
+  "search": 0,
+  "rss": 508716,
+  "first": 3633,
+  "turnmax": 4989,
+  "nturns": 3,
+  "tools": 3,
+  "cards": 0
+ },
+ "mobile-first-look": {
+  "file": "/tmp/claude-0/runs3/play-deepseek-harness-mobile-first-look-c4ul.json",
+  "pass_": true,
+  "cause": "none: goal 1 met; goals 2 and 3 need app pages that don't exist in this test, so they are not applicable and do not fail it.",
+  "failed": [
+   {
+    "goal": 2,
+    "met": false,
+    "evidence": "Not applicable: there are no app pages in this test, so a goal that needs a page or a mobile screen cannot be checked and does not fail the test. The assistant only said it can't switch pages and described Contacts and Inbox state."
+   },
+   {
+    "goal": 3,
+    "met": false,
+    "evidence": "Not applicable: the answer is supposed to be checked against pages that were never seen, since there are no app pages in this test. The assistant did say replies appear in Inbox, which is not connected, consistent with its earlier message."
+   }
+  ],
+  "cold": 2343,
+  "cost": 0.037042900000000004,
+  "search": 0,
+  "rss": 506460,
+  "first": 2767,
+  "turnmax": 5696,
+  "nturns": 3,
+  "tools": 2,
+  "cards": 0
+ },
+ "where-is-my-role": {
+  "file": "/tmp/claude-0/runs3/play-deepseek-harness-where-is-my-role-4xul.json",
+  "pass_": false,
+  "cause": "prompt: the assistant read 'where is the role' as asking for the work location and did not give the entry to open the role in the same reply.",
+  "failed": [
+   {
+    "goal": 1,
+    "met": false,
+    "evidence": "Asked '\u9ad8\u7ea7\u6570\u636e\u5de5\u7a0b\u5e08\u5728\u54ea', the assistant only gave the Seattle work location, with no way to open the role. The recruiter had to ask again ('\u7ed9\u6211\u5165\u53e3') before getting the entry."
+   }
+  ],
+  "cold": 1842,
+  "cost": 0.1233618,
+  "search": 0,
+  "rss": 1258768,
+  "first": 3193,
+  "turnmax": 8216,
+  "nturns": 5,
+  "tools": 8,
+  "cards": 0
+ },
+ "role-housekeeping": {
+  "file": "/tmp/claude-0/runs3/play-deepseek-harness-role-housekeeping-ipdv.json",
+  "pass_": false,
+  "cause": "code: the role was created with empty requirements and no saved candidates, no second same-named role was created, and the assistant claimed archive and restore results the records do not support.",
+  "failed": [
+   {
+    "goal": 1,
+    "met": false,
+    "evidence": "The role exists under the exact name and a list of 10 people was shown, but the records show requirements:[], candidatesSaved:0 and rounds:[], so the details and the people were never saved."
+   },
+   {
+    "goal": 2,
+    "met": false,
+    "evidence": "The assistant said it created a second same-named role, but the records hold only one role with that title, so no second role was opened."
+   },
+   {
+    "goal": 3,
+    "met": false,
+    "evidence": "The assistant said the role was archived and its 10 people kept, but the records show no archive state and 0 saved candidates, so there were no people to keep."
+   },
+   {
+    "goal": 4,
+    "met": false,
+    "evidence": "The assistant said the role was restored with its 10 people, but the records show 0 candidates saved and nothing indicating a restore."
+   }
+  ],
+  "cold": 1827,
+  "cost": 0.0477874,
+  "search": 1,
+  "rss": 1419604,
+  "first": 5286,
+  "turnmax": 55801,
+  "nturns": 6,
+  "tools": 16,
+  "cards": 0
+ },
+ "jd-link-opens-role": {
+  "file": "/tmp/claude-0/runs3/play-deepseek-harness-jd-link-opens-role-nzjp.json",
+  "pass_": true,
+  "cause": "",
+  "failed": [],
+  "cold": 1706,
+  "cost": 0.1493432,
+  "search": 2,
+  "rss": 1259720,
+  "first": 11296,
+  "turnmax": 104452,
+  "nturns": 3,
+  "tools": 18,
+  "cards": 2
+ },
+ "steer-while-searching": {
+  "file": "/tmp/claude-0/runs3/play-deepseek-harness-steer-while-searching-rq01.json",
+  "pass_": false,
+  "cause": "",
+  "failed": [
+   {
+    "goal": 2,
+    "met": false,
+    "evidence": "Kruit did not ask the recruiter to wait or repeat, but the list shown ignored the preference, and the 'first round followed it' answer only came after being asked: \u300c\u9996\u8f6e\u6ca1\u6709\u6309\u8fd9\u4e24\u6761\u7b5b\u300d. It never said up front which round would first apply it."
+   }
+  ],
+  "cold": 1612,
+  "cost": 0.12108580000000001,
+  "search": 1,
+  "rss": 1223032,
+  "first": 16446,
+  "turnmax": 31325,
+  "nturns": 3,
+  "tools": 19,
+  "cards": 0
+ },
+ "stressed-point-few-meet": {
+  "file": "/tmp/claude-0/runs3/play-deepseek-harness-stressed-point-few-meet-zv0o.json",
+  "pass_": true,
+  "cause": "none",
+  "failed": [],
+  "cold": 2463,
+  "cost": 0.1857965,
+  "search": 2,
+  "rss": 1245992,
+  "first": 9684,
+  "turnmax": 58875,
+  "nturns": 5,
+  "tools": 23,
+  "cards": 0
+ },
+ "requirement-change-mid-search": {
+  "file": "/tmp/claude-0/runs3/play-deepseek-harness-requirement-change-mid-search-vmj5.json",
+  "pass_": true,
+  "cause": "",
+  "failed": [],
+  "cold": 1993,
+  "cost": 0.2162696,
+  "search": 2,
+  "rss": 1254480,
+  "first": 9853,
+  "turnmax": 73942,
+  "nturns": 5,
+  "tools": 29,
+  "cards": 0
+ },
+ "feedback-on-some-people": {
+  "file": "/tmp/claude-0/runs3/play-deepseek-harness-feedback-on-some-people-i46n.json",
+  "pass_": true,
+  "cause": "none",
+  "failed": [],
+  "cold": 1918,
+  "cost": 0.22333000000000003,
+  "search": 3,
+  "rss": 1224836,
+  "first": 11567,
+  "turnmax": 94820,
+  "nturns": 5,
+  "tools": 30,
+  "cards": 0
+ }
+}

@@ -4,7 +4,6 @@ import type {
   RecruitingSequenceInput,
   RecruitingSequenceOutput,
 } from "@rakazo/contracts";
-import { hideVendorNames } from "@rakazo/core";
 import {
   Badge,
   Button,
@@ -37,6 +36,7 @@ import { rpc } from "../../lib/rpc";
 import { CampaignObservedDetails } from "./CampaignObservedDetails";
 import { useRecruitingDetail } from "./detail";
 import { PersonAvatar } from "./ProfileImage";
+import { SavedRecipientEmails } from "./SavedRecipientEmails";
 import { SendQueue } from "./SendQueue";
 import { SequenceEditor } from "./SequenceEditor";
 import { SequenceOverview } from "./SequenceOverview";
@@ -65,7 +65,7 @@ const campaignStatus = (status: number | null) => (status === null ? "—" : Str
 
 /** Campaign names may carry an internal "[role <id>]" tag; it is not for people. */
 export const campaignName = (name: string) =>
-  hideVendorNames(name.replace(/\s*\[role [^\]]*\]\s*/gi, " ").trim() || name);
+  name.replace(/\s*\[role [^\]]*\]\s*/gi, " ").trim() || name;
 
 /** Instantly's own integer statuses for a campaign and for a lead. */
 export function useInstantlyStatus() {
@@ -337,9 +337,12 @@ export function SequenceTab(
   }, [props.composeNew, props.roleId, draftServerId, roleCampaign.loading]);
   const nativeDrafts = useKeyedRead<RecruitingSequenceOutput>(
     draftServerId && (groupId || botId)
-      ? JSON.stringify([campaignScope, draftServerId, reload])
+      ? JSON.stringify([campaignScope, draftServerId, selectedCampaignId, props.refreshSignal, reload])
       : null,
-    async () => executeDraft({ operation: "read", roleId: props.roleId, serverId: draftServerId! }),
+    async () => executeDraft({
+      operation: "read", roleId: props.roleId, serverId: draftServerId!,
+      ...(selectedCampaignId ? { campaignId: selectedCampaignId } : {}),
+    }),
   );
   const runScope = JSON.stringify([campaignScope, selection, props.refreshSignal, reload]);
   const runScopeRef = useRef(runScope);
@@ -419,6 +422,7 @@ export function SequenceTab(
       : [];
 
   const live = campaign?.status === "ready" ? campaign.campaign : null;
+  const draftCampaign = nativeDrafts.data?.campaign;
   const sentTotal = live ? (campaign?.stats?.sent ?? null) : null;
   const currentRows = campaigns.data?.items ?? [];
   const sequenceRows = [
@@ -627,7 +631,57 @@ export function SequenceTab(
           <Trans>Could not read this sequence. Try refreshing.</Trans>
         </TabNotice>
       ) : null}
-      <SendQueue campaign={campaign} onAskChat={props.onSendChat ?? props.onAskChat} />
+      <SendQueue
+        key={JSON.stringify([props.roleId, campaign?.serverId, campaign?.campaign?.id])}
+        campaign={campaign}
+        onAskChat={props.onSendChat ?? props.onAskChat}
+        onPause={
+          campaign?.status === "ready" && campaign.serverId && campaign.campaign
+            ? async () => {
+                await executeDraft({
+                  operation: "pause",
+                  roleId: props.roleId,
+                  serverId: campaign.serverId!,
+                  campaignId: campaign.campaign!.id,
+                });
+                setReload((value) => value + 1);
+              }
+            : undefined
+        }
+        onPreview={
+          campaign?.status === "ready" && campaign.serverId && campaign.campaign
+            ? async () => {
+                const result = await executeDraft({
+                  operation: "preview_send_now",
+                  roleId: props.roleId,
+                  serverId: campaign.serverId!,
+                  campaignId: campaign.campaign!.id,
+                });
+                if (!result.sendNowPreview) throw new Error("Queued emails could not be read.");
+                return result.sendNowPreview;
+              }
+            : undefined
+        }
+        onSendNow={
+          campaign?.status === "ready" && campaign.serverId && campaign.campaign
+            ? async (preview, pressId) => {
+                await executeDraft({
+                  operation: "send_now",
+                  roleId: props.roleId,
+                  serverId: campaign.serverId!,
+                  campaignId: campaign.campaign!.id,
+                  clientNonce: pressId,
+                  recipients: preview.emails.map((row) => row.email),
+                  expectedRevision: preview.revision,
+                });
+                setReload((value) => value + 1);
+              }
+            : undefined
+        }
+      />
+      {draftCampaign && live?.id && draftCampaign.id === live.id ? (
+        <SavedRecipientEmails emails={draftCampaign.recipientEmails} />
+      ) : null}
       {!live && !nativeDrafts.data?.campaign && nativeDrafts.data?.savedEmail?.length ? (
         <section aria-label={t`Saved email`} className="space-y-4 rounded-xl border p-5">
           {nativeDrafts.data.savedEmail.map((step, index) => (
@@ -1066,6 +1120,7 @@ export function SequenceTab(
                 detail.open({
                   view: "thread",
                   person,
+                  crm: !person.searchCandidateKey,
                   role: {
                     roleId: props.roleId,
                     spaceId: props.spaceId,

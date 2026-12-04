@@ -9,12 +9,14 @@ import {
   DropdownMenuTrigger,
 } from "@rakazo/ui-web";
 import type { VirtualItem } from "@tanstack/react-virtual";
-import { LayoutGrid, MapPin, Table2 } from "lucide-react";
+import { Columns3, LayoutGrid, MapPin, Table2 } from "lucide-react";
 import type { ReactNode } from "react";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { preloadCandidateDetail } from "../shell/preload-detail";
 import { CandidateWindow } from "./CandidateWindow";
+import { RequirementEvidence } from "./RequirementEvidence";
 import { CompanyLogo } from "./CompanyLogo";
+import { CurrentHardRequirements } from "./CurrentHardRequirements";
 import { PersonAvatar } from "./ProfileImage";
 import { ProfileSourceIcon } from "./ProfileSourceIcon";
 import type { ProfileCriterionRevision } from "./profile";
@@ -29,8 +31,10 @@ import { parseTimeline, structuredProfileTimeline } from "./profileTimelineModel
 import { organizationHosts, organizationKey } from "./quickOutput";
 import { statusText } from "./shared";
 import type { RoleCandidate } from "./useRoleCandidates";
+import { useRoleMatchGrade } from "./useRoleMatchGrade";
 
 export type CandidateDirectoryProps = {
+  showQualification?: boolean;
   rows: readonly RoleCandidate[];
   board?: boolean;
   ownerName?: string;
@@ -41,6 +45,9 @@ export type CandidateDirectoryProps = {
   onOpen: (row: RoleCandidate, index: number, trigger: HTMLElement) => void;
   renderActions?: (row: RoleCandidate, index: number) => ReactNode;
 };
+
+const hasRoleAssessment = (row: RoleCandidate) =>
+  row.sourced ? row.sourced.origin !== "recruiter_outreach" : row.roleRanking !== undefined;
 
 function directoryProfile(row: RoleCandidate, revision?: ProfileCriterionRevision) {
   const fields = withSavedProfile(
@@ -67,7 +74,7 @@ function directoryProfile(row: RoleCandidate, revision?: ProfileCriterionRevisio
   const host = (name: string | null | undefined) =>
     name ? hosts.get(organizationKey(name)) : undefined;
   return {
-    ranking: row.sourced?.ranking,
+    ranking: row.sourced?.ranking ?? row.roleRanking ?? undefined,
     company,
     companyHost: host(company),
     assets,
@@ -144,34 +151,39 @@ const Education = memo(function Education({
 }) {
   const { school, assets } = profile;
   if (!school) return <span className="text-muted-foreground">—</span>;
+  const qualification = [school.secondary, school.detail].filter(Boolean).join(" · ");
   return (
     <div className={`flex min-w-0 items-center ${compact ? "gap-2" : "gap-2.5"}`}>
-      <span className={compact ? "shrink-0 [&>span]:size-6 [&>span]:text-[9px]" : "shrink-0"}>
-        <CompanyLogo
-          name={school.primary}
-          src={profileImageUrl(school.logoUrl) ?? organizationLogo(school.primary, assets.school)}
-          host={profile.schoolHost}
-        />
-      </span>
+      {school.organization !== null ? (
+        <span className={compact ? "shrink-0 [&>span]:size-6 [&>span]:text-[9px]" : "shrink-0"}>
+          <CompanyLogo
+            name={school.primary}
+            src={profileImageUrl(school.logoUrl) ?? organizationLogo(school.primary, assets.school)}
+            host={profile.schoolHost}
+          />
+        </span>
+      ) : null}
       <div className="min-w-0">
         <p
           className={`${compact ? "truncate" : "line-clamp-2 break-words"} text-xs font-medium`}
-          title={[school.primary, school.secondary, school.dateLabel].filter(Boolean).join(" · ")}
+          title={[school.primary, qualification, school.dateLabel].filter(Boolean).join(" · ")}
         >
-          <OrganizationName
-            name={school.primary}
-            href={
-              profileImageUrl(school.organizationUrl) ??
-              organizationLogo(school.primary, assets.schoolLink)
-            }
-          />
+          {school.organization === null ? school.primary : (
+            <OrganizationName
+              name={school.primary}
+              href={
+                profileImageUrl(school.organizationUrl) ??
+                organizationLogo(school.primary, assets.schoolLink)
+              }
+            />
+          )}
         </p>
-        {school.secondary ? (
+        {qualification ? (
           <p
             className={`mt-0.5 ${compact ? "truncate" : "line-clamp-2 break-words"} text-xs text-muted-foreground`}
-            title={school.secondary}
+            title={qualification}
           >
-            {school.secondary}
+            {qualification}
           </p>
         ) : null}
       </div>
@@ -182,56 +194,35 @@ const Education = memo(function Education({
 const Fit = memo(function Fit({
   sections,
   compact = false,
+  expandEvidence = false,
   ranking,
 }: {
   ranking?: DirectoryProfile["ranking"];
   sections: DirectoryProfile["sections"];
   compact?: boolean;
+  expandEvidence?: boolean;
 }) {
   const { t } = useLingui();
-  const score = ranking
-    ? ranking.score === null
-      ? null
-      : { label: t`Match score`, value: ranking.score.toLocaleString() }
-    : sections.fit?.score;
-  const groupLabel =
-    ranking?.group === "strong_match"
-      ? t`Strong Match`
-      : ranking?.group === "worth_talking"
-        ? t`Worth Talking`
-        : ranking?.group === "partial"
-          ? t`Partial match`
-          : ranking?.group === "uncertain"
-            ? t`Needs a closer look`
-            : ranking?.group === "unreviewed"
-              ? t`Not reviewed yet`
-              : ranking?.group === "unscored"
-                ? t`Not rated yet`
-                : null;
-  const tier = groupLabel
-    ? { label: ranking?.grade ?? groupLabel, value: groupLabel }
-    : sections.fit?.tier;
-  const criteria = sections.requirements.slice(0, 2);
-  if (!score && !tier && !criteria.length) return <span className="text-muted-foreground">—</span>;
+  const { original, label, summary } = useRoleMatchGrade(ranking);
+  const criteria = sections.requirements;
   return (
     <div className={compact ? "space-y-1" : "space-y-1.5"}>
-      {score || tier ? (
-        <div className="flex flex-wrap gap-1">
-          {score ? (
-            <Badge variant="secondary" title={score.label}>
-              {score.value}
-            </Badge>
-          ) : null}
-          {tier ? (
-            <Badge variant="outline" title={tier.label}>
-              {tier.value}
-            </Badge>
-          ) : null}
-        </div>
+      <div className="flex flex-wrap gap-1">
+        {original?.score != null ? (
+          <Badge variant="secondary" title={t`Match score`}>
+            {original.score}
+          </Badge>
+        ) : null}
+        <Badge variant="outline" title={label} className="h-auto max-w-full whitespace-normal">
+          {original?.grade ?? summary}
+        </Badge>
+      </div>
+      {original?.reason ? (
+        <p className="text-xs text-muted-foreground">{original.reason}</p>
       ) : null}
       {criteria.length ? (
-        <details open={!compact} className="text-xs">
-          <summary className={compact ? "cursor-pointer text-muted-foreground" : "hidden"}>
+        <details open={!compact || expandEvidence} className="text-xs">
+          <summary className="cursor-pointer text-muted-foreground">
             <Trans>Criteria</Trans>
           </summary>
           {criteria.map((criterion) => {
@@ -244,48 +235,55 @@ const Fit = memo(function Fit({
                   ? t`Gap`
                   : criterion.status === "partial"
                     ? t`Partial match`
-                    : t`Unknown`;
+                    : criterion.status === "not_checked"
+                      ? t`Not checked`
+                      : t`Unknown`;
             return (
-              <p key={criterion.key} className="flex items-start gap-1.5 text-xs">
-                <span
-                  className={`mt-1 size-1.5 shrink-0 rounded-full ${
-                    criterion.status === "match"
-                      ? "bg-success"
-                      : criterion.status === "gap"
-                        ? "bg-destructive"
-                        : criterion.status === "partial"
-                          ? "bg-warning"
-                          : "bg-muted-foreground"
-                  }`}
-                  aria-hidden
-                />
-                <span
-                  className={
-                    compact ? "flex min-w-0 flex-1 items-center gap-1" : "min-w-0 break-words"
-                  }
-                  title={
-                    compact
-                      ? [name, criterion.criterionId, status].filter(Boolean).join(" · ")
-                      : undefined
-                  }
-                >
-                  {name ? (
-                    <span className={compact ? "truncate font-medium" : "font-medium"}>
-                      {name} ·{" "}
-                    </span>
-                  ) : null}
-                  {criterion.criterionId ? (
-                    <span className="shrink-0 whitespace-nowrap text-muted-foreground">
-                      {criterion.criterionId} ·{" "}
-                    </span>
-                  ) : null}
+              <div key={criterion.key} className="space-y-1 py-1">
+                <p className="flex items-start gap-1.5 text-xs">
                   <span
-                    className={compact ? "shrink-0 text-muted-foreground" : "text-muted-foreground"}
+                    className={`mt-1 size-1.5 shrink-0 rounded-full ${
+                      criterion.status === "match"
+                        ? "bg-success"
+                        : criterion.status === "gap"
+                          ? "bg-destructive"
+                          : criterion.status === "partial"
+                            ? "bg-warning"
+                            : "bg-muted-foreground"
+                    }`}
+                    aria-hidden
+                  />
+                  <span
+                    className={
+                      compact ? "flex min-w-0 flex-1 items-center gap-1" : "min-w-0 break-words"
+                    }
+                    title={
+                      compact
+                        ? [name, criterion.criterionId, status].filter(Boolean).join(" · ")
+                        : undefined
+                    }
                   >
-                    {status}
+                    {name ? (
+                      <span className={compact ? "truncate font-medium" : "font-medium"}>
+                        {name} ·{" "}
+                      </span>
+                    ) : null}
+                    {criterion.criterionId ? (
+                      <span className="shrink-0 whitespace-nowrap text-muted-foreground">
+                        {criterion.criterionId} ·{" "}
+                      </span>
+                    ) : null}
+                    <span
+                      className={
+                        compact ? "shrink-0 text-muted-foreground" : "text-muted-foreground"
+                      }
+                    >
+                      {status}
+                    </span>
                   </span>
-                </span>
-              </p>
+                </p>
+                <RequirementEvidence row={criterion} />
+              </div>
             );
           })}
         </details>
@@ -301,26 +299,22 @@ const passed = (row: RoleCandidate) =>
 
 const Status = memo(function Status({ row }: { row: RoleCandidate }) {
   const { t } = useLingui();
-  const activity = row.crm?.stage
-    ? statusText(row.crm.stage)
-    : row.sourced?.decision === "hold"
-      ? t`On hold`
-      : passed(row)
-        ? t`Passed`
-        : null;
+  const stage = row.crm?.stage ? statusText(row.crm.stage) : null;
+  const decision = row.sourced?.decision === "hold" ? t`On hold` : passed(row) ? t`Passed` : null;
+  const labels = [...new Set([stage, decision].filter((value): value is string => Boolean(value)))];
   return (
     <div className="flex flex-wrap gap-1">
-      {activity ? (
-        <Badge variant="outline" className="max-w-full whitespace-normal break-words">
-          {activity}
+      {labels.map((label) => (
+        <Badge key={label} variant="outline" className="max-w-full whitespace-normal break-words">
+          {label}
         </Badge>
-      ) : null}
+      ))}
       {row.sourced?.shortlisted ? (
         <Badge variant="secondary">
           <Trans>Shortlisted</Trans>
         </Badge>
       ) : null}
-      {!activity && !row.sourced?.shortlisted ? (
+      {!labels.length && !row.sourced?.shortlisted ? (
         <span className="text-muted-foreground">—</span>
       ) : null}
     </div>
@@ -331,6 +325,7 @@ const Status = memo(function Status({ row }: { row: RoleCandidate }) {
 export function CandidateDirectory({
   rows,
   board = false,
+  showQualification = false,
   ownerName,
   selection,
   criterionRevision,
@@ -351,15 +346,11 @@ export function CandidateDirectory({
     table: { offset: 0, measurements: [] as VirtualItem[] },
     cards: { offset: 0, measurements: [] as VirtualItem[] },
   });
+  const [expandEvidence, setExpandEvidence] = useState(false);
   const [hiddenColumns, setHiddenColumns] = useState<ReadonlySet<string>>(new Set());
   const showEducation =
     !hiddenColumns.has("education") && profiles.some((profile) => profile.school);
-  // Fit is the research provider's own assessment; people from the quick search have none yet.
-  const showFit = profiles.some(
-    (profile) =>
-      !hiddenColumns.has("fit") &&
-      (profile.ranking || profile.sections.fit || profile.sections.requirements.length),
-  );
+  const showFit = !hiddenColumns.has("fit") && rows.some(hasRoleAssessment);
   const sourceLink = (profile: DirectoryProfile, name: string) =>
     profile.profileUrl ? (
       <a
@@ -382,33 +373,49 @@ export function CandidateDirectory({
         : row.sourced?.shortlisted
           ? t`Shortlisted`
           : t`Saved`);
-  const nameButton = (row: RoleCandidate, index: number) => (
-    <button
-      type="button"
-      data-candidate-name
-      aria-haspopup="dialog"
-      aria-current={selectedKey === row.key ? "true" : undefined}
-      className={`${view === "table" ? "truncate" : "line-clamp-2 break-words"} w-full text-left font-semibold hover:underline focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2`}
-      title={row.name ?? undefined}
-      onClick={(event) => onOpen(row, index, event.currentTarget)}
-    >
-      {row.name ?? t`Unnamed candidate`}
-    </button>
-  );
+  const nameButton = (row: RoleCandidate, index: number) => {
+    const name = row.name ?? row.email ?? t`Unnamed candidate`;
+    return (<>
+      <button
+        type="button"
+        data-candidate-name
+        aria-label={t`View ${name}`}
+        aria-haspopup="dialog"
+        aria-current={selectedKey === row.key ? "true" : undefined}
+        className={`${view === "table" ? "truncate" : "line-clamp-2 break-words"} w-full text-left font-semibold hover:underline focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2`}
+        title={row.name ?? row.email ?? undefined}
+        onClick={(event) => onOpen(row, index, event.currentTarget)}
+      >
+        {name}
+      </button>
+      {row.sourced?.origin === "recruiter_outreach" ? (
+        <span className="block text-xs text-muted-foreground">
+          <Trans>Recruiter-provided · contacted</Trans>
+        </span>
+      ) : null}
+    </>);
+  };
   if (!rows.length) return null;
   return (
     <div className="min-w-0 space-y-2">
-      <div className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-2 bg-background py-2">
+      <div className="flex flex-wrap items-center gap-2 bg-background py-2 sm:sticky sm:top-0 sm:z-20">
         {toolbar}
         <DropdownMenu>
-          <DropdownMenuTrigger render={<Button size="sm" variant="outline" />}>
-            <Trans>Display columns</Trans>
+          <DropdownMenuTrigger
+            render={
+              <Button size="sm" variant="outline" aria-label={t`Display columns`} />
+            }
+          >
+            <Columns3 size={15} aria-hidden />
+            <span className="sr-only sm:not-sr-only">
+              <Trans>Display columns</Trans>
+            </span>
           </DropdownMenuTrigger>
           <DropdownMenuContent>
             {[
               ["education", t`Education`],
               ["location", t`Location`],
-              ["fit", t`Fit`],
+              ["fit", t`Role match grade`],
             ].map(([key, label]) => (
               <DropdownMenuCheckboxItem
                 key={key}
@@ -427,6 +434,19 @@ export function CandidateDirectory({
             ))}
           </DropdownMenuContent>
         </DropdownMenu>
+        {view === "table" &&
+        showQualification &&
+        showFit &&
+        profiles.some(({ sections }) => sections.requirements.length) ? (
+          <Button
+            size="sm"
+            variant={expandEvidence ? "secondary" : "ghost"}
+            aria-pressed={expandEvidence}
+            onClick={() => setExpandEvidence((value) => !value)}
+          >
+            <Trans>Evidence</Trans>
+          </Button>
+        ) : null}
         <fieldset className="ml-auto flex min-w-0 justify-end" aria-label={t`Contact layout`}>
           <div className="flex gap-1 rounded-lg border border-border bg-card p-1">
             <Button
@@ -484,7 +504,7 @@ export function CandidateDirectory({
                   <article key={row.key} className="space-y-3 rounded-lg border bg-card p-3">
                     <div className="flex min-w-0 items-center gap-2">
                       <PersonAvatar
-                        name={row.name ?? t`Unnamed candidate`}
+                        name={row.name ?? row.email ?? t`Unnamed candidate`}
                         src={profiles[index]!.assets.photo}
                         size="sm"
                       />
@@ -493,6 +513,12 @@ export function CandidateDirectory({
                     <p className="line-clamp-2 break-words text-xs text-muted-foreground">
                       {[row.title, profiles[index]!.company].filter(Boolean).join(" · ")}
                     </p>
+                    {showQualification ? (
+                      <CurrentHardRequirements
+                        qualification={row.sourced?.qualification}
+                        withHeading
+                      />
+                    ) : null}
                     {renderActions ? (
                       <div className="flex flex-wrap gap-2">{renderActions(row, index)}</div>
                     ) : null}
@@ -530,7 +556,7 @@ export function CandidateDirectory({
                 ) : null}
                 <th
                   scope="col"
-                  className={`sticky ${selection ? "left-10" : "left-0"} z-20 w-56 bg-muted px-3 py-2 font-medium`}
+                  className={`sticky ${selection ? "left-10" : "left-0"} z-20 w-40 bg-muted px-3 py-2 font-medium sm:w-56`}
                 >
                   <Trans>Name</Trans>
                 </th>
@@ -562,9 +588,14 @@ export function CandidateDirectory({
                 <th scope="col" className="w-28 px-3 py-2 font-medium">
                   <Trans>Date added</Trans>
                 </th>
+                {showQualification ? (
+                  <th scope="col" className="w-48 px-3 py-2 font-medium">
+                    <Trans>Current hard requirements</Trans>
+                  </th>
+                ) : null}
                 {showFit ? (
                   <th scope="col" className="w-40 px-3 py-2 font-medium">
-                    <Trans>Fit</Trans>
+                    <Trans>Role match grade</Trans>
                   </th>
                 ) : null}
                 {renderActions ? (
@@ -578,7 +609,7 @@ export function CandidateDirectory({
           renderRow={(index) => {
             const row = rows[index]!;
             const profile = profiles[index]!;
-            const name = row.name ?? t`Unnamed candidate`;
+            const name = row.name ?? row.email ?? t`Unnamed candidate`;
             return (
               <tr
                 key={row.key}
@@ -648,9 +679,21 @@ export function CandidateDirectory({
                     ? new Date(row.sourced.firstDiscoveredAt).toLocaleDateString()
                     : "—"}
                 </td>
+                {showQualification ? (
+                  <td className="px-3 py-2">
+                    <CurrentHardRequirements qualification={row.sourced?.qualification} />
+                  </td>
+                ) : null}
                 {showFit ? (
                   <td className="px-3 py-2">
-                    <Fit ranking={profile.ranking} sections={profile.sections} compact />
+                    {hasRoleAssessment(row) ? (
+                      <Fit
+                        ranking={profile.ranking}
+                        sections={profile.sections}
+                        compact
+                        expandEvidence={expandEvidence}
+                      />
+                    ) : null}
                   </td>
                 ) : null}
                 {renderActions ? (
@@ -674,7 +717,7 @@ export function CandidateDirectory({
           renderRow={(index) => {
             const row = rows[index]!;
             const profile = profiles[index]!;
-            const name = row.name ?? t`Unnamed candidate`;
+            const name = row.name ?? row.email ?? t`Unnamed candidate`;
             return (
               <li
                 key={row.key}
@@ -719,9 +762,20 @@ export function CandidateDirectory({
                     <Education profile={profile} />
                   </div>
                 ) : null}
-                {showFit ? (
+                {showFit && hasRoleAssessment(row) ? (
                   <div className="mt-4 flex-1 border-t border-border pt-3">
+                    <p className="mb-1 text-xs text-muted-foreground">
+                      <Trans>Role match grade</Trans>
+                    </p>
                     <Fit ranking={profile.ranking} sections={profile.sections} />
+                  </div>
+                ) : null}
+                {showQualification ? (
+                  <div className="mt-3">
+                    <CurrentHardRequirements
+                      qualification={row.sourced?.qualification}
+                      withHeading
+                    />
                   </div>
                 ) : null}
                 <div className="mt-3">

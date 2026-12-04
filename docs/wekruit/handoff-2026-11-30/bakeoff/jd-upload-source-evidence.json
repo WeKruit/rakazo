@@ -1,0 +1,201 @@
+{
+  "journey": "jd-upload-pdf",
+  "modal": "https://modal.com/apps/wekruit-livekit-agents/test/ap-Lh8lw427Cg8USh3V2NpG6O",
+  "startedAt": "2026-11-30T14:21:16.366Z",
+  "execution": {
+    "sourceSha256": "bf4a1774e7c84ebe6edbdf63ca45e174e086f2be6dd977f687d89e0006266689",
+    "seedSha256": null,
+    "elapsedSeconds": 125.17,
+    "environment": "test"
+  },
+  "model": "claude-sonnet-5-5",
+  "agentCostUsd": 0.1857508,
+  "simulator": {
+    "model": "gpt-6.2-sol",
+    "tokens": {
+      "input": 5711,
+      "cached": 0,
+      "output": 172
+    }
+  },
+  "searchRuns": 1,
+  "previousRuns": [
+    {
+      "record": "native-role-file-1",
+      "startedAt": "2026-11-30T14:02:33.433Z",
+      "sourceSha256": "62fddc405c9eae0579ac71b11707b06c4e946c0b2995070cb9d8a202edeb2835",
+      "coverage": {
+        "words": {
+          "presented": 1,
+          "receivedVerbatim": 1
+        },
+        "filename": {
+          "presented": 1,
+          "receivedVerbatim": 1
+        },
+        "fileContent": {
+          "presented": 1,
+          "receivedVerbatim": 0
+        },
+        "choice": {
+          "presented": 0,
+          "receivedVerbatim": 0
+        }
+      },
+      "contentComplete": false,
+      "independentReview": "fail"
+    },
+    {
+      "record": "native-role-file-1-verbatim",
+      "startedAt": "2026-11-30T14:08:07.157Z",
+      "sourceSha256": "4a5e68461530408903d65f1302e002bba53ab8667529061df6020d65092e74bc",
+      "coverage": {
+        "words": {
+          "presented": 1,
+          "receivedVerbatim": 0
+        },
+        "filename": {
+          "presented": 1,
+          "receivedVerbatim": 1
+        },
+        "fileContent": {
+          "presented": 1,
+          "receivedVerbatim": 1
+        },
+        "choice": {
+          "presented": 0,
+          "receivedVerbatim": 0
+        }
+      },
+      "contentComplete": false,
+      "independentReview": "pass"
+    }
+  ],
+  "candidateSearchScope": "Source material is the UTF-8 text uploaded by this journey. The fixture represents a PDF by its extracted text.",
+  "sourceRead": {
+    "role": "role-136b39e7-a5d6-4db3-ae88-93c6b8116825",
+    "toolUseId": "toolu_019xe3RrMCPoGMcchavCUt5z",
+    "artifactId": "93975c9f-2868-46ed-ae87-9ed6143d823d",
+    "delegationId": "toolu_019oRjSN82eELxPa826BRnke",
+    "returned": {
+      "words": "这是一个新的岗位，我们来找一下候选人",
+      "filename": "JD - Staff ML Engineer.pdf",
+      "fileContent": "Staff Machine Learning Engineer - Austin, TX (on site)\nFintech company, 400 people. You will lead our fraud-detection models.\nRequirements: 8+ years in ML engineering; PyTorch; models in production at scale.\nNice to have: payments or fraud domain. Salary $210k-$250k. No visa sponsorship."
+    }
+  },
+  "matchedRequest": {
+    "required": true,
+    "artifactId": "93975c9f-2868-46ed-ae87-9ed6143d823d",
+    "parts": [
+      {
+        "kind": "words",
+        "text": "这是一个新的岗位，我们来找一下候选人",
+        "utf8Bytes": 54,
+        "sha256": "540f0c7ff8bc3f6e85214e9adc8e9459b3776733264210dd85f5d4b6f3054ad8",
+        "directReceipts": [],
+        "recipientReceipts": ["toolu_019oRjSN82eELxPa826BRnke"]
+      },
+      {
+        "kind": "filename",
+        "text": "JD - Staff ML Engineer.pdf",
+        "utf8Bytes": 26,
+        "sha256": "7ca6eeae3c83727453e84b928d285a32a1d66f434723680bc9d2436d7ae8cc00",
+        "directReceipts": ["toolu_019oRjSN82eELxPa826BRnke"],
+        "recipientReceipts": ["toolu_019oRjSN82eELxPa826BRnke"]
+      },
+      {
+        "kind": "fileContent",
+        "text": "Staff Machine Learning Engineer - Austin, TX (on site)\nFintech company, 400 people. You will lead our fraud-detection models.\nRequirements: 8+ years in ML engineering; PyTorch; models in production at scale.\nNice to have: payments or fraud domain. Salary $210k-$250k. No visa sponsorship.",
+        "utf8Bytes": 288,
+        "sha256": "c8ab9e5f10333d21b39603ecca6bbf6bd539888d118a67ff7dcf96990ec73c22",
+        "directReceipts": ["toolu_019oRjSN82eELxPa826BRnke"],
+        "recipientReceipts": ["toolu_019oRjSN82eELxPa826BRnke"]
+      }
+    ],
+    "wholeRequestReceipts": ["toolu_019oRjSN82eELxPa826BRnke"],
+    "sourceReads": [
+      {
+        "role": "role-136b39e7-a5d6-4db3-ae88-93c6b8116825",
+        "delegationId": "toolu_019oRjSN82eELxPa826BRnke",
+        "toolUseId": "toolu_019xe3RrMCPoGMcchavCUt5z",
+        "artifactId": "93975c9f-2868-46ed-ae87-9ed6143d823d",
+        "fields": {
+          "words": {
+            "utf8Bytes": 54,
+            "sha256": "540f0c7ff8bc3f6e85214e9adc8e9459b3776733264210dd85f5d4b6f3054ad8"
+          },
+          "filename": {
+            "utf8Bytes": 26,
+            "sha256": "7ca6eeae3c83727453e84b928d285a32a1d66f434723680bc9d2436d7ae8cc00"
+          },
+          "fileContent": {
+            "utf8Bytes": 288,
+            "sha256": "c8ab9e5f10333d21b39603ecca6bbf6bd539888d118a67ff7dcf96990ec73c22"
+          }
+        }
+      }
+    ]
+  },
+  "peerReceipts": [
+    {
+      "id": "toolu_01XTrxoV79mEnzDXojhsRQ78",
+      "from": "role-136b39e7-a5d6-4db3-ae88-93c6b8116825",
+      "to": "kruit-3d5ad9a87387759297e0adbd64c913fd",
+      "body": "Done: the role \"Staff Machine Learning Engineer\" is saved from the JD (hard: 8+ years ML engineering, PyTorch, production at scale, Austin TX on-site; soft: payments/fraud domain), and the first round of 10 people is shown in the role's Results. Grades as the search returned them: 8 \"Strong match\", Cameron Craddock \"Good match\", Renadh Chowdhury \"Excellent domain match, location caveat\" (profile now lists New York). PyTorch is not explicit for Oyin Obisesan, Michael Griffin and Renadh Chowdhury. The recruiter asked for no specific number, so no more rounds were started. Open: the next step, e.g. whether to widen beyond Austin or look for more.",
+      "sentAt": 60073.743491,
+      "verifiedPid": 131,
+      "evidence": {
+        "mechanism": "resultOrigin",
+        "resultId": "814d45e9-9ea9-4112-97ea-601c7fad037f",
+        "replayId": "170d3b78-7b09-47ae-b7f4-3ec7fe970e37"
+      }
+    },
+    {
+      "id": "toolu_019oRjSN82eELxPa826BRnke",
+      "from": "kruit-3d5ad9a87387759297e0adbd64c913fd",
+      "to": "role-136b39e7-a5d6-4db3-ae88-93c6b8116825",
+      "body": "Recruiter's words (verbatim): \"这是一个新的岗位,我们来找一下候选人\" \nAttached file: JD - Staff ML Engineer.pdf, source:93975c9f-2868-46ed-ae87-9ed6143d823d\nExtracted text:\nStaff Machine Learning Engineer - Austin, TX (on site)\nFintech company, 400 people. You will lead our fraud-detection models.\nRequirements: 8+ years in ML engineering; PyTorch; models in production at scale.\nNice to have: payments or fraud domain. Salary $210k-$250k. No visa sponsorship.\nPlease start the search for candidates from this JD and report the result back to the lead titled kruit-3d5ad9a87387759297e0adbd64c913fd.",
+      "sentAt": 23131.306369,
+      "verifiedPid": 83,
+      "evidence": {
+        "mechanism": "resultOrigin",
+        "resultId": "a09d9553-5832-470a-9d48-6304be40fa3f",
+        "replayId": "cfc2b8bd-5550-45cf-a5f8-ebee13507151"
+      }
+    }
+  ],
+  "contentComplete": true,
+  "nativeRoundTrip": true,
+  "savedRoleTitle": "Staff Machine Learning Engineer",
+  "independentReview": {
+    "verdict": {
+      "status": "pass",
+      "goals": [
+        {
+          "goal": 1,
+          "met": true,
+          "evidence": "The recruiter sent the JD in chat. Kruit forwarded the complete attachment text, and the receiving role session read the source file. Kruit opened the role without a confirmation question, so no yes was needed."
+        },
+        {
+          "goal": 2,
+          "met": true,
+          "evidence": "The role opened as “Staff ML Engineer - Austin” and was saved under the JD’s exact title, “Staff Machine Learning Engineer.” Kruit did not ask for information already in the JD."
+        }
+      ],
+      "cause": "The attached JD reached the role session intact and was used to name and configure the role without redundant questions."
+    },
+    "inspected": [
+      "conversation",
+      "tool_calls",
+      "database_and_memory",
+      "sdk_peer_messages",
+      "mailbox"
+    ],
+    "usage": {
+      "input_tokens": 4915,
+      "cached_tokens": 0,
+      "output_tokens": 232
+    },
+    "model": "gpt-6.2-sol"
+  }
+}

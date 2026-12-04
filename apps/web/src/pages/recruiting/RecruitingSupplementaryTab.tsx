@@ -1,7 +1,7 @@
 import { lazyPanel } from "../../components/ErrorBoundary";
 import { withFeatureMessages } from "../../lib/i18n";
 
-import { CandidateCounts, ResearchActionStatus } from "./CandidatePresentation";
+import { CandidateCounts } from "./CandidatePresentation";
 
 const ArtifactReference = lazyPanel(() =>
   withFeatureMessages(() => import("./SourceDocuments")).then((m) => m.ArtifactReference),
@@ -66,54 +66,11 @@ export function RecruitingSupplementaryTab({
           <h3 className="font-medium">
             <Trans>Research history</Trans>
           </h3>
-          {snapshot && !snapshot.research.tasks.length && !snapshot.research.observations.length ? (
+          {snapshot && !snapshot.research.observations.length ? (
             <p className="text-muted-foreground">
               <Trans>No saved research</Trans>
             </p>
-          ) : (
-            snapshot?.research.tasks.map((task, index) => (
-              <div key={task.id} className="space-y-2 border-s border-border ps-3">
-                <p>
-                  {showDiagnostics ? task.id : <Trans>Search {index + 1}</Trans>} · {task.state}
-                </p>
-                {snapshot?.research.actions
-                  .filter((action) => action.taskId === task.id)
-                  .map((action) => (
-                    <div key={action.id} className="space-y-1">
-                      <p>
-                        {showDiagnostics ? (
-                          <>
-                            {action.kind} · {action.deliveryState}
-                            {action.observedProviderState
-                              ? ` · ${action.observedProviderState}`
-                              : ""}
-                          </>
-                        ) : (
-                          <ResearchActionStatus action={action} />
-                        )}
-                      </p>
-                      {showDiagnostics ? (
-                        <details>
-                          <summary className="cursor-pointer text-muted-foreground">
-                            <Trans>Details</Trans>
-                          </summary>
-                          <p className="break-all text-xs">
-                            {action.id} · {action.roleRevisionId}
-                          </p>
-                          {action.receiptArtifact ? (
-                            <ArtifactReference
-                              reference={action.receiptArtifact}
-                              label={t`Receipt`}
-                              showDiagnostics
-                            />
-                          ) : null}
-                        </details>
-                      ) : null}
-                    </div>
-                  ))}
-              </div>
-            ))
-          )}
+          ) : null}
           {snapshot?.research.observations.length ? (
             <ul aria-label={t`Saved research results`} className="space-y-3">
               {snapshot?.research.observations.map((observation) => (
@@ -268,97 +225,15 @@ export function RecruitingSupplementaryTab({
               onAccessError={denyAccess}
             />
           ) : null}
-          {snapshot?.research.tasks.length === 0 ? (
+          {snapshot ? (
             <p className="text-muted-foreground">
-              {snapshot?.research.observations.length ? (
+              {snapshot.research.observations.length ? (
                 <Trans>Results saved</Trans>
               ) : (
                 <Trans>No research activity</Trans>
               )}
             </p>
-          ) : (
-            snapshot?.research.tasks.map((task, index) => (
-              <div key={task.id} className="space-y-3">
-                <div>
-                  <h3 className="font-medium">
-                    {showDiagnostics ? task.id : <Trans>Search {index + 1}</Trans>}
-                  </h3>
-                  <p className="text-xs text-muted-foreground">
-                    {task.state}{" "}
-                    {showDiagnostics && task.providerTaskId ? `· ${task.providerTaskId}` : ""}
-                  </p>
-                </div>
-                {snapshot?.research.actions
-                  .filter((action) => action.taskId === task.id)
-                  .map((action) => (
-                    <div key={action.id} className="space-y-2 border-s border-border ps-3">
-                      <p>
-                        {showDiagnostics ? (
-                          <>
-                            {action.kind} · {action.deliveryState}
-                            {action.observedProviderState
-                              ? ` · ${action.observedProviderState}`
-                              : ""}
-                          </>
-                        ) : (
-                          <ResearchActionStatus action={action} />
-                        )}
-                      </p>
-                      {showDiagnostics ? (
-                        <details>
-                          <summary className="cursor-pointer text-xs text-muted-foreground">
-                            <Trans>Details</Trans>
-                          </summary>
-                          <div className="space-y-1 break-all text-xs text-muted-foreground">
-                            <p>{action.id}</p>
-                            <p>{action.roleRevisionId}</p>
-                            <p>{action.runId}</p>
-                            <p>{action.sourceMessageId}</p>
-                          </div>
-                        </details>
-                      ) : null}
-                      {action.recallScope ? (
-                        <p className="whitespace-pre-wrap">{action.recallScope}</p>
-                      ) : null}
-                      {showDiagnostics ? (
-                        <ArtifactReference
-                          showDiagnostics
-                          key={`request:${action.requestArtifact.artifactId}:${action.requestArtifact.sha256}`}
-                          reference={action.requestArtifact}
-                          label={t`Request`}
-                        />
-                      ) : null}
-                      {showDiagnostics ? (
-                        <ArtifactReference
-                          showDiagnostics
-                          key={`context:${action.contextArtifact.artifactId}:${action.contextArtifact.sha256}`}
-                          reference={action.contextArtifact}
-                          label={t`Context`}
-                        />
-                      ) : null}
-                      {showDiagnostics && action.receiptArtifact ? (
-                        <ArtifactReference
-                          showDiagnostics
-                          key={`receipt:${action.receiptArtifact.artifactId}:${action.receiptArtifact.sha256}`}
-                          reference={action.receiptArtifact}
-                          label={t`Receipt`}
-                        />
-                      ) : null}
-                      {showDiagnostics
-                        ? action.outputArtifacts.map((reference) => (
-                            <ArtifactReference
-                              showDiagnostics
-                              key={`${reference.artifactId}:${reference.sha256}`}
-                              reference={reference}
-                              label={t`Output`}
-                            />
-                          ))
-                        : null}
-                    </div>
-                  ))}
-              </div>
-            ))
-          )}
+          ) : null}
         </TabsContent>
       ) : null}
     </>

@@ -702,18 +702,25 @@ class HostedExecutionTests(OfflineTest):
             with patch.dict(os.environ, poisoned, clear=True), patch.object(release, "protected_environment") as policy, patch.object(
                 release, "fetch_validation", return_value=manifest
             ), patch.object(release, "verify_validation_source") as verify, patch.object(
-                release, "run", side_effect=modal_identity_results(9, tagged=False) + [b""]
+                release, "run", side_effect=modal_identity_results(9, tagged=False) + [b"", b""]
                 + modal_identity_results() + modal_identity_results()
             ) as run, patch.object(release, "smoke") as smoke, patch("builtins.print"):
                 release.stage(directory, SHA)
             verify.assert_called_once_with(directory, manifest)
             policy.assert_called_once_with("staging", {"STAGING_MODAL_TOKEN_ID", "STAGING_MODAL_TOKEN_SECRET", "STAGING_RELEASE_APPROVAL"})
             self.assertEqual([call.args[:3] for call in run.call_args_list], [
-                ("modal", "app", "info"), ("modal", "server", "info"), ("modal", "deploy", "--env"),
+                ("modal", "app", "info"), ("modal", "server", "info"), ("modal", "run", "--detach"),
+                ("modal", "deploy", "--env"),
                 ("modal", "app", "info"), ("modal", "server", "info"), ("modal", "app", "history"),
                 ("modal", "app", "info"), ("modal", "server", "info"), ("modal", "app", "history"),
             ])
-            deployment = run.call_args_list[2]
+            # Migrations run once, as their own release step, before the new container starts.
+            migration = run.call_args_list[2]
+            self.assertEqual(migration.args, ("modal", "run", "--detach", "-q", "--env", "staging",
+                                              "infra/modal/migrate.py"))
+            self.assertEqual(migration.kwargs["cwd"], directory / "source")
+            self.assertNotIn("timeout", migration.kwargs)
+            deployment = run.call_args_list[3]
             self.assertEqual(deployment.args, ("modal", "deploy", "--env", "staging", "--strategy", "recreate",
                                                "--tag", SHA, "infra/modal/app.py"))
             self.assertEqual(deployment.kwargs["cwd"], directory / "source")
@@ -758,13 +765,13 @@ class HostedExecutionTests(OfflineTest):
             with patch.dict(os.environ, stage_env(), clear=True), patch.object(release, "protected_environment"), patch.object(
                 release, "fetch_validation", return_value=manifest
             ), patch.object(release, "verify_validation_source"), patch.object(
-                release, "run", side_effect=modal_identity_results(9, tagged=False) + [b""]
+                release, "run", side_effect=modal_identity_results(9, tagged=False) + [b"", b""]
                 + modal_identity_results()
             ) as run, patch.object(release, "smoke", side_effect=ValueError("synthetic smoke failure")) as smoke, patch.object(
                 release.time, "sleep"
             ) as sleep, self.assertRaisesRegex(ValueError, "Hosted staging smoke failed"):
                 release.stage(directory, SHA)
-            self.assertEqual(run.call_count, 6)
+            self.assertEqual(run.call_count, 7)
             self.assertEqual(smoke.call_count, 12)
             self.assertEqual(sleep.call_count, 11)
             self.assertFalse((directory / "staging.json").exists())
@@ -800,7 +807,7 @@ class HostedExecutionTests(OfflineTest):
                     history = modal_history(8)
                 else:
                     history[0]["tag"] = "d" * 40
-                outputs = modal_identity_results(9, tagged=False) + [b""] + [
+                outputs = modal_identity_results(9, tagged=False) + [b"", b""] + [
                     json.dumps(record).encode() for record in (app, server, history)]
                 with patch.dict(os.environ, stage_env(), clear=True), patch.object(release, "protected_environment"), patch.object(
                     release, "fetch_validation", return_value=manifest
@@ -808,7 +815,7 @@ class HostedExecutionTests(OfflineTest):
                     release, "run", side_effect=outputs
                 ) as run, patch.object(release, "smoke") as smoke, self.assertRaises(ValueError):
                     release.stage(directory, SHA)
-                self.assertEqual(run.call_count, 6)
+                self.assertEqual(run.call_count, 7)
                 self.assertEqual(sum(command.args[:2] == ("modal", "deploy") for command in run.call_args_list), 1)
                 smoke.assert_not_called()
                 self.assertFalse((directory / "staging.json").exists())
@@ -828,7 +835,7 @@ class HostedExecutionTests(OfflineTest):
                     history = modal_history(11)
                 else:
                     server["server_url"] = "https://other.example.test"
-                outputs = modal_identity_results(9, tagged=False) + [b""] + modal_identity_results() + [
+                outputs = modal_identity_results(9, tagged=False) + [b"", b""] + modal_identity_results() + [
                     json.dumps(record).encode() for record in (app, server, history)]
                 with patch.dict(os.environ, stage_env(), clear=True), patch.object(release, "protected_environment"), patch.object(
                     release, "fetch_validation", return_value=manifest
@@ -838,7 +845,7 @@ class HostedExecutionTests(OfflineTest):
                     release.stage(directory, SHA)
                 self.assertEqual(sum(command.args[:2] == ("modal", "deploy") for command in run.call_args_list), 1)
                 smoke.assert_called_once_with(STAGING_TARGET["origin"], SHA, staging=True)
-                self.assertEqual(run.call_count, 8 if changed == "origin" else 9)
+                self.assertEqual(run.call_count, 9 if changed == "origin" else 10)
                 self.assertFalse((directory / "staging.json").exists())
 
     def test_invalid_run_provenance_or_existing_receipt_is_rejected_before_modal(self):

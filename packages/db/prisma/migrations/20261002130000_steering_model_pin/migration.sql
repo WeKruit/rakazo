@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 -- An inbound delivery that waits stores the model its routines agreed on,
 -- so the later turn keeps that pin.
 ALTER TABLE "steering_messages" ADD COLUMN "modelProvider" TEXT;

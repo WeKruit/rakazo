@@ -9,12 +9,10 @@ import {
   closedAskAnswer,
   closeEndedAsks,
   isOpenAskBlock,
-  latestAnswerableAskMessageId,
+  openAskMessageIds,
   pendingInputAttention,
-  reopenedAskMessageIds,
   resolveAskChoice,
   selectedAskActionLabel,
-  timedOutAskMessageId,
   waitingApprovalCards,
   waitingApprovalNote,
 } from "./answerable-ask.js";
@@ -125,66 +123,6 @@ it("keeps each waiting agent's latest question answerable in a group", () => {
   ).toEqual(["main-ask", "sourcer-ask"]);
 });
 
-it("keeps another conversation's card answerable where it is copied, until it closes", () => {
-  const target = { threadId: "role", runId: "team", messageId: "source" };
-  expect(
-    answerableAskMessageIds({
-      activeRuns: [],
-      messages: [
-        {
-          id: "copy",
-          runId: "team",
-          blocks: [{ kind: "ask", status: "pending", answerTarget: target }],
-        },
-        {
-          id: "closed",
-          runId: "team",
-          blocks: [{ kind: "ask", status: "answered", answerTarget: target }],
-        },
-      ],
-    }),
-  ).toEqual(["copy"]);
-  expect(
-    closeEndedAsks([{ kind: "ask", status: "pending", answerTarget: target }], false)[0]?.status,
-  ).toBe("pending");
-});
-
-describe("latestAnswerableAskMessageId", () => {
-  it("finds a waiting prompt even when a newer group run is active", () => {
-    expect(
-      latestAnswerableAskMessageId({
-        run: { id: "run-newer", status: "running" },
-        activeRuns: [
-          { id: "run-newer", status: "running" },
-          { id: "run-waiting", status: "waiting_input" },
-        ],
-        messages: [
-          {
-            id: "ask-1",
-            runId: "run-waiting",
-            blocks: [{ kind: "ask", status: "pending" }],
-          },
-        ],
-      }),
-    ).toBe("ask-1");
-  });
-
-  it("ignores answered prompts and prompts from non-waiting runs", () => {
-    expect(
-      latestAnswerableAskMessageId({
-        run: { id: "run-1", status: "running" },
-        messages: [{ id: "ask-1", runId: "run-1", blocks: [{ kind: "ask", status: "pending" }] }],
-      }),
-    ).toBeNull();
-    expect(
-      latestAnswerableAskMessageId({
-        run: { id: "run-1", status: "waiting_input" },
-        messages: [{ id: "ask-1", runId: "run-1", blocks: [{ kind: "ask", status: "answered" }] }],
-      }),
-    ).toBeNull();
-  });
-});
-
 describe("selectedAskActionLabel", () => {
   it("maps a choice answer id to its user-facing label", () => {
     expect(
@@ -273,10 +211,10 @@ describe("closed cards", () => {
         { kind: "ask", text: "Details", status: "expired", requestedSchema },
         { action: "cancel" },
       ),
-    ).toBeNull();
+    ).toEqual({ text: "Cancelled", recorded: "Cancelled", formResponse: { action: "cancel" } });
   });
 
-  it("never replays a stale approval or a secret as a message", () => {
+  it("gives a stale approval or an answered card as its words, and never a secret", () => {
     expect(
       closedAskAnswer(
         {
@@ -291,17 +229,17 @@ describe("closed cards", () => {
         },
         "allow",
       ),
-    ).toBeNull();
+    ).toEqual({ text: "Allow", recorded: "allow" });
     expect(
       closedAskAnswer({ kind: "ask", text: "API key", status: "expired", input: "secret" }, "sk"),
     ).toBeNull();
     expect(
       closedAskAnswer({ kind: "ask", text: "Which city?", status: "answered" }, "Paris"),
-    ).toBeNull();
+    ).toEqual({ text: "Paris", recorded: "Paris" });
   });
 
   // 11-14 gate: the recruiter asked a question after the Connect Gmail card, and the card died.
-  it("turns a sign-in on an ended connect card into a message, and only a sign-in", () => {
+  it("turns a press on an ended connect card into a message", () => {
     const connect = {
       kind: "ask" as const,
       text: "Connect Gmail",
@@ -312,7 +250,10 @@ describe("closed cards", () => {
       text: "Connected Gmail.",
       recorded: "connected",
     });
-    expect(closedAskAnswer(connect, "not_connected")).toBeNull();
+    expect(closedAskAnswer(connect, "not_connected")).toEqual({
+      text: "Not connected Gmail.",
+      recorded: "not_connected",
+    });
     const notNow = { ...connect, status: "answered" as const, answer: "not_connected" };
     expect(closedAskAnswer(notNow, "connected")).toMatchObject({ recorded: "connected" });
     expect(closedAskAnswer({ ...notNow, answer: "connected" }, "connected")).toBeNull();
@@ -361,104 +302,40 @@ describe("waiting approval cards", () => {
   });
 });
 
-describe("timedOutAskMessageId", () => {
-  const card = (id: string, extra: Record<string, unknown> = {}) => ({
+describe("openAskMessageIds", () => {
+  const connect = (id: string, status = "expired", answer?: string) => ({
     id,
     role: "bot",
-    runId: `run-${id}`,
-    blocks: [{ kind: "ask", status: "expired", ...extra }],
+    blocks: [{ kind: "ask", status, answer, connection: { serverId: "gmail" } }],
   });
-
-  it("reopens the newest timed-out question until the person says something", () => {
-    expect(timedOutAskMessageId({ messages: [card("a"), card("b")] })).toBe("b");
-    expect(
-      timedOutAskMessageId({
-        messages: [card("a"), { id: "c", role: "bot", blocks: [{ kind: "text" }] }],
-      }),
-    ).toBe("a");
-    expect(
-      timedOutAskMessageId({
-        messages: [card("a"), { id: "u", role: "user", blocks: [{ kind: "text" }] }],
-      }),
-    ).toBeNull();
-  });
-
-  it("never reopens an approval, a secret, a connection or a card that was not timed out", () => {
-    expect(timedOutAskMessageId({ messages: [card("a", { approvalEffectId: "e" })] })).toBeNull();
-    expect(timedOutAskMessageId({ messages: [card("a", { input: "secret" })] })).toBeNull();
-    expect(timedOutAskMessageId({ messages: [card("a", { connection: {} })] })).toBeNull();
-    expect(timedOutAskMessageId({ messages: [card("a", { status: "pending" })] })).toBeNull();
-    expect(timedOutAskMessageId({ messages: [card("a", { status: "answered" })] })).toBeNull();
-  });
-
-  it("leaves the choice to a card that still waits", () => {
-    const waiting = {
-      id: "w",
-      role: "bot",
-      runId: "run-w",
-      blocks: [{ kind: "ask", status: "pending" }],
-    };
-    expect(
-      timedOutAskMessageId({
-        messages: [card("a"), waiting],
-        activeRuns: [{ id: "run-w", status: "waiting_input" }],
-      }),
-    ).toBeNull();
-  });
-});
-
-describe("reopenedAskMessageIds", () => {
-  const connect = (id: string, status = "expired", serverId = "gmail", answer?: string) => ({
+  const card = (id: string, status: string) => ({
     id,
     role: "bot",
-    runId: `run-${id}`,
-    blocks: [{ kind: "ask", status, answer, connection: { serverId } }],
-  });
-  const said = { id: "u", role: "user", blocks: [{ kind: "text" }] };
-
-  it("keeps the newest connect card per service pressable after the recruiter writes", () => {
-    expect(reopenedAskMessageIds({ messages: [connect("a"), said, connect("b")] })).toEqual(["b"]);
-    expect(reopenedAskMessageIds({ messages: [connect("a"), said] })).toEqual(["a"]);
-    expect(
-      reopenedAskMessageIds({ messages: [connect("a"), connect("c", "expired", "calendar")] }),
-    ).toEqual(["c", "a"]);
+    blocks: [{ kind: "ask", status }],
   });
 
-  it("drops a connect card once signed in, and defers to a card that still waits", () => {
+  it("reads each card's own server-written state, never its run", () => {
     expect(
-      reopenedAskMessageIds({
-        messages: [connect("a"), connect("b", "answered", "gmail", "connected")],
-      }),
-    ).toEqual([]);
-    expect(
-      reopenedAskMessageIds({
-        messages: [
-          connect("a"),
-          { id: "w", role: "bot", runId: "run-w", blocks: [{ kind: "ask", status: "pending" }] },
-        ],
-        activeRuns: [{ id: "run-w", status: "waiting_input" }],
-      }),
-    ).toEqual([]);
+      openAskMessageIds([
+        card("open", "pending"),
+        card("answered", "answered"),
+        card("closed", "expired"),
+        { id: "u", role: "user", blocks: [{ kind: "ask", status: "pending" }] },
+        { id: "i", role: "bot", internal: true, blocks: [{ kind: "ask", status: "pending" }] },
+      ]),
+    ).toEqual(["open"]);
   });
 
   // 11-15 gate: each question the recruiter typed closed the card as not connected, and Kruit
   // then told them to press a button the card no longer had.
-  it("keeps a connect card pressable after typing or Not now closed it unconnected", () => {
+  it("keeps a connect card pressable until a sign-in finishes", () => {
     expect(
-      reopenedAskMessageIds({
-        messages: [connect("a", "answered", "gmail", "not_connected"), said],
-      }),
-    ).toEqual(["a"]);
-  });
-
-  it("still reopens the newest timed-out question", () => {
-    const question = {
-      id: "q",
-      role: "bot",
-      runId: "run-q",
-      blocks: [{ kind: "ask", status: "expired" }],
-    };
-    expect(reopenedAskMessageIds({ messages: [question] })).toEqual(["q"]);
+      openAskMessageIds([
+        connect("ended"),
+        connect("not-now", "answered", "not_connected"),
+        connect("signed-in", "answered", "connected"),
+      ]),
+    ).toEqual(["ended", "not-now"]);
   });
 });
 

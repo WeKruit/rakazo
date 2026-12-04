@@ -1,8 +1,8 @@
 import { createCipheriv, createHash } from "node:crypto";
 import { BUILTIN_TOOL_NAMES } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
-import { agentConnectionTools, builtinAgentTools } from "./builtin-tools.js";
-import { selectBuiltinToolsForRun } from "./executor.js";
+import { selectBuiltinToolsForRun } from "./agent-session/session-tools.js";
+import { builtinAgentTools } from "./builtin-tools.js";
 import { FakeSandboxProvider } from "./fake-sandbox.js";
 import { inferScript, ScriptedAgentRuntime } from "./scripted-runtime.js";
 import { EncryptedSecretStore } from "./secrets.js";
@@ -89,11 +89,6 @@ describe("scripted runtime", () => {
     ).toBe(true);
   });
 
-  it("runs an in-thread subagent", () => {
-    const script = inferScript("run a subagent to summarize the notes");
-    expect(script?.some((t) => t.toolCalls?.some((c) => c.name === "run_subagent"))).toBe(true);
-  });
-
   it("asks when it needs a decision", () => {
     const script = inferScript("ask me which city to use");
     expect(script?.some((t) => t.ask?.text.toLowerCase().includes("city"))).toBe(true);
@@ -174,28 +169,23 @@ describe("scripted runtime", () => {
 describe("builtin tools", () => {
   it("exposes the tools the executor actually applies", async () => {
     expect([...BUILTIN_TOOL_NAMES].sort()).toEqual(
-      [...builtinAgentTools, ...agentConnectionTools].map((tool) => tool.name).sort(),
+      builtinAgentTools.map((tool) => tool.name).sort(),
     );
     expect(builtinAgentTools.map((t) => t.name)).toEqual(
       expect.arrayContaining([
         "write_file",
         "attach_file",
         "shell",
-        "remember",
+        "memory",
         "request_takeover",
         "ask_user",
         "message_user",
         "request_secret",
-        "run_subagent",
         "create_space",
         "spawn_bot",
         "update_bot",
         "archive_bot",
         "task_catalog",
-        "skill_read",
-        "skill_create",
-        "skill_update",
-        "skill_delete",
         "web_search",
         "web_fetch",
         "browser_navigate",
@@ -207,7 +197,6 @@ describe("builtin tools", () => {
       graphicalToolsAllowed: true,
       groupId: null,
       trigger: "user",
-      semanticMemoryEnabled: true,
       cloudAgentEnabled: true,
       historyRetrievalEnabled: true,
       messagingChannelRun: false,

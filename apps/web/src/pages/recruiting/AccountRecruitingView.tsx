@@ -6,7 +6,9 @@ import type { ReactNode } from "react";
 import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { ListPager } from "../../components/ListPager";
-import { retryTransientRead } from "../../lib/read-retry";
+import { createCoalescedRefresh } from "../../lib/coalesced-refresh";
+import { isTransientReadError, retryTransientRead } from "../../lib/read-retry";
+import { subscribeRecruitingChanges } from "../../lib/recruiting-changes";
 import { isAccountRecruitingView } from "../../lib/recruiting-read-view";
 import { rpc } from "../../lib/rpc";
 import { AccountInbox } from "./AccountInbox";
@@ -16,7 +18,6 @@ import { InterviewCalendar } from "./InterviewCalendar";
 import { RecruitingRoutines } from "./RecruitingRoutines";
 import { RetryNotice } from "./RetryNotice";
 import { formatDate, TabLoading } from "./shared";
-import { useGlobalRecruitingChanges } from "./useGlobalRecruitingChanges";
 
 const GMAIL_MCP_ENDPOINT = "https://gmailmcp.googleapis.com/mcp/v1";
 
@@ -123,7 +124,18 @@ export function AccountRecruitingView({
   const [loadingMore, setLoadingMore] = useState<string>();
   const [taskError, setTaskError] = useState(false);
   const [reload, setReload] = useState(0);
-  useGlobalRecruitingChanges(groups, groupId, () => setReload((value) => value + 1));
+  // Every recruiting row written for this account announces itself on the account stream, so an
+  // open page re-reads whoever wrote it (mail sent at night, a search a role ran).
+  useEffect(() => {
+    const queue = createCoalescedRefresh(() => setReload((value) => value + 1), {
+      windowMs: 1_000,
+    });
+    const stop = subscribeRecruitingChanges(() => queue.request());
+    return () => {
+      stop();
+      queue.dispose();
+    };
+  }, []);
   const pageKey = JSON.stringify([
     accountKey,
     view,
@@ -137,7 +149,10 @@ export function AccountRecruitingView({
   const [pagination, setPagination] = useState<{ key: string; cursor?: string; page?: number }>();
   const cursor = pagination?.key === pageKey ? pagination.cursor : undefined;
   const pageIndex = pagination?.key === pageKey ? (pagination.page ?? 0) : 0;
-  const readKey = JSON.stringify([pageKey, cursor, pageIndex, reload, refreshSignal]);
+  const revision = JSON.stringify([reload, refreshSignal]);
+  const readKey = globalInbox
+    ? JSON.stringify([pageKey, cursor, pageIndex])
+    : JSON.stringify([pageKey, cursor, pageIndex, revision]);
   // A page past the end carries no count; keep the last one for these filters.
   const [mailCount, setMailCount] = useState<{ key: string; total: number }>();
   const mailTotal = mailCount?.key === pageKey ? mailCount.total : null;
@@ -201,14 +216,13 @@ export function AccountRecruitingView({
               item.candidates ??= {
                 items: [],
                 nextCursor: null,
-                total: 0,
+                total: null,
                 counts: { shortlisted: 0, replied: 0 },
                 crmStatus: "ok",
                 crmCountsComplete: false,
               };
               if (!item.candidates.items.some((person) => person.key === entry.person!.key))
                 item.candidates.items.push(entry.person);
-              item.candidates.total = item.candidates.items.length;
             }
           }
           setIndexedMail({ key: readKey, data });
@@ -218,8 +232,14 @@ export function AccountRecruitingView({
             data: { roles: data.roles, items, nextCursor: data.nextCursor },
           });
         })
-        .catch(() => {
-          if (!cancelled) setFailed(true);
+        .catch((error: unknown) => {
+          if (cancelled) return;
+          if (!isTransientReadError(error)) {
+            setIndexedMail(undefined);
+            setRead(undefined);
+            setMailCount(undefined);
+          }
+          setFailed(true);
         })
         .finally(() => {
           if (!cancelled) setLoading(false);
@@ -235,6 +255,7 @@ export function AccountRecruitingView({
         const list = await rpc.recruiting.accountView(
           {
             view: "roles",
+            roleDirectoryOnly: true,
             ...(pageIndex ? { offset: pageIndex * ROLES_PER_PAGE } : {}),
             limit: ROLES_PER_PAGE,
           },
@@ -481,6 +502,7 @@ export function AccountRecruitingView({
   if (view === "sequence")
     return (
       <AccountSequences
+        spaceId={spaceId}
         accountKey={accountKey}
         refreshSignal={refreshSignal}
         initialQuery={urlQuery}
@@ -845,7 +867,7 @@ export function AccountRecruitingView({
                         }))
                       : undefined
                   }
-                  serverReadKey={readKey}
+                  serverRevision={revision}
                   requestedThread={params.get("mailThread")}
                   requestedEmail={params.get("mailMessage")}
                   query={mailQuery}
@@ -928,9 +950,7 @@ export function AccountRecruitingView({
                     <ul className="space-y-2">
                       {item.feedback?.feedback.map((feedback) => (
                         <li key={feedback.id} className="whitespace-pre-wrap text-sm">
-                          {"summary" in feedback.feedback
-                            ? feedback.feedback.summary
-                            : feedback.feedback.intent.quote}
+                          {feedback.feedback.summary}
                         </li>
                       ))}
                     </ul>
@@ -942,7 +962,13 @@ export function AccountRecruitingView({
                           <Trans>Could not load recruiting records.</Trans>
                         </RetryNotice>
                       ) : (
-                        <p className="text-sm text-muted-foreground">{t`${item.candidates?.total ?? 0} people`}</p>
+                        <p className="text-sm text-muted-foreground">
+                          {item.candidates?.total != null
+                            ? t`${item.candidates.total} people`
+                            : item.candidates
+                              ? t`${item.candidates.items.length} loaded`
+                              : null}
+                        </p>
                       )}
                       <ul className="divide-y divide-border">
                         {item.candidates?.items.map((candidate) => (

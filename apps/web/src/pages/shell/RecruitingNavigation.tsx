@@ -24,6 +24,7 @@ import { rememberRecruitingRead, savedRecruitingRead } from "../../lib/recruitin
 import { rpc } from "../../lib/rpc";
 import type { ContextMenuPosition } from "../BotContextMenu";
 import type { CrmBrowseSelection } from "../RecruitingPanel";
+import { SearchRequestProgress } from "../recruiting/SearchRequestProgress";
 import { ARCHIVED_GROUPS_PER_PAGE } from "./useShellRoster";
 
 export type RecruitingWorkspaceView =
@@ -102,6 +103,7 @@ export const RecruitingNavigation = memoWithLatestHandlers(function RecruitingNa
   onGlobalChat,
   viewHref,
   kruitHref,
+  kruitCurrent,
   kruitDisabled,
   inboxUnread,
   onAllRoles,
@@ -114,7 +116,8 @@ export const RecruitingNavigation = memoWithLatestHandlers(function RecruitingNa
   loading?: boolean;
   onGlobalChat?: () => void;
   viewHref: (view: RecruitingWorkspaceView) => string;
-  kruitHref: string;
+  kruitHref?: string;
+  kruitCurrent?: boolean;
   kruitDisabled?: boolean;
   inboxUnread?:
     | { status: "loading" | "failed" }
@@ -268,6 +271,45 @@ export const RecruitingNavigation = memoWithLatestHandlers(function RecruitingNa
   const currentCrm = crm?.key === crmKey ? crm : undefined;
   // Routing uses only this conversation's own (or cached) roles, never a stale placeholder.
   const routableCrmRoles = currentCrm?.stale ? [] : (currentCrm?.roles ?? []);
+  // E16: the role's facts in one line, read from the same records as the run facts.
+  const activityOf = (group: Group) => {
+    if (creating(group)) return null;
+    const state = waitsOnUser(group)
+      ? group.attention === "approval"
+        ? t`Needs confirmation`
+        : t`Needs input`
+      : group.progress?.limit === "provider"
+        ? t`The search service declined payment`
+        : group.progress?.limit === "request_budget"
+          ? t`Search budget needs review`
+          : group.progress?.limit === "cost" || group.progress?.limit === "account"
+            ? t`Spending limit reached`
+            : group.progress?.limit === "time"
+              ? t`Time limit reached`
+              : group.progress?.stopped
+                ? t`Search stopped`
+                : group.progress?.unconfirmedSearch
+                  ? t`Search receipt unconfirmed`
+                  : group.searching && !group.progress?.searchDelivery
+                    ? t`Searching…`
+                    : null;
+    const progress = group.progress;
+    const shown =
+      progress && (progress.target !== null || progress.searchDelivery) ? (
+        <SearchRequestProgress progress={progress} />
+      ) : null;
+    if (!state && !shown) return null;
+    return (
+      <span
+        data-testid="role-activity"
+        className="block truncate text-xs font-normal text-muted-foreground"
+      >
+        {state}
+        {state && shown ? " · " : null}
+        {shown}
+      </span>
+    );
+  };
   // Roles waiting on the recruiter come first; the rest keep their order.
   const clientOf = (group: Group) => clients.find((client) => client.id === group.sectionId)?.name;
   const visibleGroups = groups
@@ -369,7 +411,7 @@ export const RecruitingNavigation = memoWithLatestHandlers(function RecruitingNa
       <nav aria-label={t`Recruiting workspace`} className="hire-nav">
         <Button
           variant="ghost"
-          aria-current={workspaceView ? undefined : "page"}
+          aria-current={kruitCurrent ? "page" : undefined}
           role="link"
           aria-label={RECRUITING_GLOBAL_AGENT_NAME}
           title={RECRUITING_GLOBAL_AGENT_NAME}
@@ -611,6 +653,7 @@ export const RecruitingNavigation = memoWithLatestHandlers(function RecruitingNa
                       {clientOf(group)}
                     </span>
                   ) : null}
+                  {activityOf(group)}
                   {(titleCounts.get(group.name.trim().toLocaleLowerCase()) ?? 0) > 1 ? (
                     <time
                       dateTime={group.createdAt}

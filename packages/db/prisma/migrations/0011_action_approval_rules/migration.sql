@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 CREATE TABLE "action_approval_rules" (
     "id" TEXT NOT NULL,
     "workspaceId" TEXT NOT NULL,

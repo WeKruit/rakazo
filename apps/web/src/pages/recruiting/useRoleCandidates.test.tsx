@@ -7,10 +7,15 @@ const reads = vi.hoisted(() => ({
   crm: { status: "ready", target: { crmRoleId: "role" } } as Record<string, unknown>,
   pages: {} as Record<string, unknown>,
 }));
-vi.mock("./shared", () => ({
-  useRoleCrm: () => reads.crm,
-  useCrmPages: () => reads.pages,
-}));
+vi.mock("./shared", async () => {
+  const { createRecruitingReadCache } = await import("../../lib/recruiting-read-cache");
+  const cache = createRecruitingReadCache();
+  return {
+    useRecruitingQueryCache: () => cache,
+    useRoleCrm: () => reads.crm,
+    useCrmPages: () => reads.pages,
+  };
+});
 
 import { type SourcedCandidatesRead, useRoleCandidates } from "./useRoleCandidates";
 
@@ -24,7 +29,6 @@ const sourced = (extra = {}): SourcedCandidatesRead => ({
   failed: false,
   retry: vi.fn(),
   loadMore: vi.fn(),
-  sortByScore: true,
   includeCrm: true,
   ...extra,
 });
@@ -56,7 +60,7 @@ afterEach(async () => {
 it("does not subtract only loaded overlaps from complete source totals", async () => {
   const list = await render(sourced());
   expect(list.total).toBeNull();
-  expect(list.loadedCount).toBe(1);
+  expect(list.loadedCount).toBe(2);
 });
 it("uses the merged row count after both sources are exhausted", async () => {
   reads.pages = { ...reads.pages, data: { items: [crmAda], total: 1 }, hasMore: false };

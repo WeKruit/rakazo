@@ -446,9 +446,15 @@ suite("authoritative homes on isolated PostgreSQL", () => {
     await db.pool.query(`CREATE ROLE ${role} LOGIN NOSUPERUSER NOBYPASSRLS`);
     await db.pool.query(`GRANT USAGE ON SCHEMA public TO ${role}`);
     await db.pool.query(`GRANT SELECT,INSERT,UPDATE,DELETE ON computers TO ${role}`);
+    // Where actor row-level security is installed, the membership check reads these.
+    await db.pool.query(`GRANT SELECT ON member, space_members, spaces TO ${role}`);
     const url = new URL(process.env.DATABASE_URL!);
     url.username = role;
-    const actor = new Pool({ connectionString: url.toString(), max: 1 });
+    const actor = new Pool({
+      connectionString: url.toString(),
+      max: 1,
+      options: `-c app.user_id=${f.id} -c app.space_id=${f.id}`,
+    });
     const id = randomUUID();
     try {
       await actor.query(

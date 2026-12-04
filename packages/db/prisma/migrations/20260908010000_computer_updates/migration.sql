@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 ALTER TABLE "computers" ADD COLUMN "maintenanceId" TEXT;
 CREATE TABLE "computer_updates" (
   "id" TEXT NOT NULL PRIMARY KEY,

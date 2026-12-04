@@ -47,6 +47,28 @@ describe("countdowns for big work", () => {
     });
   });
 
+  it("shows the actual number in the native dispatch rather than the default batch size", async () => {
+    const test = store();
+    const receipt = {
+      ...mcp({ id: "agent_run_small", status: "running" }),
+      recruitingSearchBinding: {
+        roleId: "role",
+        requestId: "request",
+        requirementsRevision: 1,
+        creationKey: "create",
+        runId: "agent_run_small",
+        createdAt: new Date(now).toISOString(),
+        maxPeople: 10,
+        candidateKeys: [],
+        hardCriteria: [],
+      },
+    };
+    await workEstimateAfterAgentRun(test.prisma, run, receipt);
+    expect(test.create.mock.calls[0]?.[0].data).toMatchObject({
+      request: { people: 10, estimateMs: null },
+    });
+  });
+
   it("ends a search countdown once Results hold the people asked for", async () => {
     const row = {
       id: "e1",

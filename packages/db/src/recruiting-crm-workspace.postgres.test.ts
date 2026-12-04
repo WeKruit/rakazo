@@ -2,13 +2,12 @@ import { randomUUID } from "node:crypto";
 import { boundDirectApprovalRequest } from "@rakazo/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createDb } from "./client.js";
-import { createGroupInTransaction } from "./groups.js";
+import { createGroupInTransaction, createGroupRepos } from "./groups.js";
 import {
   getRecruitingWorkspace,
   getRecruitingWorkspaceCrmSourceMaterial,
   getRecruitingWorkspaceCrmTarget,
   openVerifiedRecruitingCrmWorkspace,
-  recordRecruitingContextAdoption,
   recruitingCrmConversationId,
 } from "./recruiting.js";
 
@@ -125,67 +124,6 @@ suite("verified legacy CRM workspace", () => {
       data: { allowedTools: ["get_crm_role"] },
     });
   });
-  it("rechecks source material and authorization when adopting run context", async () => {
-    const a = await open();
-    const role = await prisma.recruitingRole.findUniqueOrThrow({ where: { id: a.roleId } });
-    const task = await prisma.task.create({
-      data: {
-        spaceId,
-        userId,
-        botId: bots[0]!,
-        threadId: a.threadId,
-        prompt: "Synthetic",
-        status: "running",
-      },
-    });
-    const run = await prisma.run.create({
-      data: {
-        spaceId,
-        userId,
-        botId: bots[0]!,
-        threadId: a.threadId,
-        taskId: task.id,
-        status: "running",
-        trigger: "user",
-      },
-    });
-    const source = (await getRecruitingWorkspaceCrmSourceMaterial(prisma, actor, {
-      threadId: a.threadId,
-      roleId: a.roleId,
-    }))!;
-    const input = {
-      runId: run.id,
-      threadId: a.threadId,
-      botId: bots[0]!,
-      roleId: a.roleId,
-      roleRevisionId: role.currentRevisionId,
-      crmSourceMaterial: source,
-      artifact: {
-        name: "context.json",
-        mimeType: "application/json",
-        size: 2,
-        hash: "a".repeat(64),
-        storageKey: "synthetic-context",
-        clientNonce: randomUUID(),
-      },
-    };
-    expect((await recordRecruitingContextAdoption(prisma, actor, input)).created).toBe(true);
-    await prisma.recruitingCrmWorkspaceAttachment.update({
-      where: { roleId: a.roleId },
-      data: { sourceMaterial: "Changed source" },
-    });
-    await expect(recordRecruitingContextAdoption(prisma, actor, input)).rejects.toThrow();
-    await prisma.recruitingCrmWorkspaceAttachment.update({
-      where: { roleId: a.roleId },
-      data: { sourceMaterial: source.text },
-    });
-    await prisma.botMcpServer.updateMany({ where: { serverId }, data: { allowedTools: [] } });
-    await expect(recordRecruitingContextAdoption(prisma, actor, input)).rejects.toThrow();
-    await prisma.botMcpServer.updateMany({
-      where: { serverId },
-      data: { allowedTools: ["get_crm_role"] },
-    });
-  });
   it("attaches a role to an earlier CRM conversation that has none", async () => {
     const crmRoleId = "00000000-0000-4000-8000-000000000007";
     const reference = {
@@ -202,6 +140,11 @@ suite("verified legacy CRM workspace", () => {
         crmRoleReference: reference,
       }),
     );
+    const before = (await createGroupRepos(prisma).listGroups(actor)).find(
+      (group) => group.id === earlier.id,
+    );
+    expect(before?.roleId).toBeUndefined();
+    expect(before?.crmRoleReference).toMatchObject(reference);
     const opened = await open(crmRoleId);
     expect(opened.groupId).toBe(earlier.id);
     expect(opened.threadId).toBe(earlier.thread!.id);
@@ -235,24 +178,14 @@ suite("verified legacy CRM workspace", () => {
     workspace: { roleId: string; threadId: string },
     selected: typeof target,
   ) {
-    const task = await prisma.task.create({
-      data: {
-        spaceId,
-        userId,
-        botId: bots[0]!,
-        threadId: workspace.threadId,
-        prompt: "Synthetic",
-        status: "running",
-      },
-    });
     const run = await prisma.run.create({
       data: {
         spaceId,
         userId,
         botId: bots[0]!,
         threadId: workspace.threadId,
-        taskId: task.id,
-        status: "running",
+        // An earlier run that bound the CRM role; the workspace's own run is the live one.
+        status: "completed",
         trigger: "user",
       },
     });

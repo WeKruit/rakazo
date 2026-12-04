@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from "node:util";
+import type { ArtifactStore } from "@rakazo/adapter-kit";
 import type {
   Actor,
   RecruitingProfileEducation,
@@ -5,20 +7,34 @@ import type {
   RecruitingProfilesToolInput,
   RecruitingSavedProfile,
 } from "@rakazo/contracts";
-import { RecruitingSavedProfileSchema } from "@rakazo/contracts";
-import { recruitingCalibrationIdentity } from "@rakazo/core";
+import {
+  ExaCompletedPeopleRun,
+  ExaGrounding,
+  RecruitingSavedProfileSchema,
+} from "@rakazo/contracts";
+import { publicCitation, recruitingLinkedinPersonKey } from "@rakazo/core";
+import { mcpObject } from "@rakazo/core/node/approval-effect-key";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   appendEventInTransaction,
+  continueChangedRoleDiscovery,
   listRecruitingRolePoolRuns,
   listRecruitingSavedProfiles,
   listRunToolResults,
+  mergeRecruitingProfileFacts,
+  outstandingDiscoveryPlaces,
+  roleRequestFacts,
   saveRecruitingSavedProfile,
   saveRecruitingSavedProfiles,
   withTransactionRetry,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { inlineProfilePhotos, linkedinPhotoUrl } from "./profile-photo.js";
+import {
+  checkPageLanguages,
+  type LanguageService,
+  savePageLanguages,
+} from "./recruiting-language-evidence.js";
 
 /** Calls read per page when looking for a person's lookup, and how far back a save looks. */
 const LOOKUP_PAGE = 20;
@@ -115,13 +131,7 @@ function link(value: unknown): string | null {
 /** The pool's key for a LinkedIn profile link, accepting country hosts and a missing scheme. */
 export function linkedinPersonKey(value: unknown): string | null {
   const href = link(value);
-  if (!href) return null;
-  const url = new URL(href);
-  if (!/(^|\.)linkedin\.com$/i.test(url.hostname)) return null;
-  const identity = recruitingCalibrationIdentity(
-    `https://www.linkedin.com${url.pathname.replace(/\/+$/, "")}`,
-  );
-  return identity ? `linkedin:${identity}` : null;
+  return href ? recruitingLinkedinPersonKey(href) : null;
 }
 
 function first(record: Record_, keys: readonly string[]) {
@@ -172,7 +182,7 @@ function coresignalProfile(record: Record_): Facts | null {
       description: first(job, ["description"]),
     };
   });
-  const education = schools.slice(0, 40).map(
+  const education = schools.map(
     (school): RecruitingProfileEducation => ({
       school_name: first(school, ["institution_name", "school_name", "title"]),
       degree: first(school, ["degree"]),
@@ -182,7 +192,7 @@ function coresignalProfile(record: Record_): Facts | null {
       start_date: date(school, "date_from") ?? text(school.start_date, 40),
       end_date: date(school, "date_to") ?? text(school.end_date, 40),
     }),
-  );
+  ).filter((school) => school.school_name || school.degree || school.field_of_study);
   const profileImageUrl = link(
     record.picture_url ?? record.profile_picture_url ?? record.profile_image_url ?? record.image,
   );
@@ -193,7 +203,7 @@ function coresignalProfile(record: Record_): Facts | null {
     profileImageUrl,
     ...contactFacts(record),
     experience: experience.filter((job) => job.title || job.company_name),
-    education: education.filter((school) => school.school_name || school.degree),
+    education,
   };
 }
 
@@ -216,8 +226,10 @@ function records(value: unknown, depth = 0, found: Record_[] = []): Record_[] {
     return found;
   }
   if (!isRecord(value)) return found;
-  if (Array.isArray(value.experience) || "picture_url" in value || "profile_picture_url" in value)
-    found.push(value);
+  if (
+    Array.isArray(value.experience) || Array.isArray(value.education) ||
+    "picture_url" in value || "profile_picture_url" in value
+  ) found.push(value);
   for (const nested of Object.values(value)) records(nested, depth + 1, found);
   return found;
 }
@@ -405,19 +417,15 @@ function snippetOf(text: string): string | undefined {
  * result order. Only hosts this adapter knows count; anything without a name and LinkedIn is
  * left out, since a round needs both.
  */
-export function peopleFromSearch(result: unknown, endpoint: string): PeopleSearchRow[] {
+export function peopleFromSearch(
+  result: unknown,
+  endpoint: string,
+  toolName?: string,
+): PeopleSearchRow[] {
   if (!isPeopleSearchEndpoint(endpoint)) return [];
   const listing = LISTING_SEARCH_HOSTS.has(host(endpoint) ?? "");
   const people = new Map<string, PeopleSearchRow>();
-  const found = listing
-    ? objects(result).flatMap((record) =>
-        typeof record.text !== "string"
-          ? []
-          : record.text.trimStart().startsWith("{")
-            ? peopleFromResults(record.text)
-            : peopleFromListing(record.text),
-      )
-    : objects(result);
+  const found = listing ? listingRows(result, toolName) : objects(result);
   for (const record of found) {
     const name = first(record, PEOPLE_NAME_KEYS);
     const href = PEOPLE_LINK_KEYS.map((key) => link(record[key])).find(
@@ -456,6 +464,11 @@ export function peopleFromSearch(result: unknown, endpoint: string): PeopleSearc
     row.website_url = retained?.websiteUrl ?? contacts.websiteUrl;
     row.stackoverflow_url = retained?.stackOverflowUrl ?? contacts.stackOverflowUrl;
     if (retained) row._profile = retained;
+    if (listing && Array.isArray(record._educationSourceUrls) && record._educationSourceUrls.length) {
+      const facts = factsFromSearchRow(row);
+      if (facts?.education.length)
+        row._profile = { ...facts, educationSourceUrls: record._educationSourceUrls };
+    }
     if (typeof record._profile_text === "string" && record._profile_text)
       row._profile_text = record._profile_text;
     const photo = linkedinPhotoUrl(
@@ -600,37 +613,74 @@ function peopleFromListing(text: string): Record_[] {
   return found;
 }
 
-/** People in a JSON search response ({results:[{url, entities:[{properties}]}]}). */
-/**
- * People in a finished agent run's structured output: every listed person with a name and a
- * profile link, the run's evidence kept as the passage shown with them.
- */
-function peopleFromAgentRun(parsed: unknown): Record_[] {
-  const structured = (parsed as { output?: { structured?: unknown } } | null)?.output?.structured;
-  if (!structured || typeof structured !== "object") return [];
-  return Object.values(structured as Record_).flatMap((list) =>
-    Array.isArray(list)
-      ? list.flatMap((item: Record_) =>
-          item && typeof item === "object" && text(item.name)
-            ? [
-                {
-                  ...item,
-                  full_name: text(item.name),
-                  linkedin_url: text(item.linkedin_url),
-                  job_title: text(item.current_role ?? item.current_title),
-                  company_name:
-                    typeof item.current_company === "string" ? item.current_company : null,
-                  location: typeof item.location === "string" ? item.location : null,
-                  snippet: typeof item.evidence === "string" ? snippetOf(item.evidence) : undefined,
-                  why_recommended: text(item.fit_reasons),
-                  ...(Array.isArray(item.education) && item.education.some(isRecord)
-                    ? {}
-                    : { education: educationText(item.education) }),
-                },
-              ]
-            : [],
-        )
-      : [],
+function listingRows(result: unknown, toolName?: string): Record_[] {
+  const body = mcpObject(result);
+  if (
+    toolName === "agent_run" ||
+    (typeof body?.id === "string" && body.id.startsWith("agent_run_"))
+  ) {
+    const completed = ExaCompletedPeopleRun.safeParse(body);
+    if (!completed.success || (isRecord(result) && result.isError === true)) return [];
+    // An Agent Run can mention people in progress text and citations as well as its final list.
+    const profileSources = new Map<string, Set<string | null>>();
+    const educationCitations = new Map<number, Set<string>>();
+    for (const entry of completed.data.output.grounding ?? []) {
+      const source = ExaGrounding.safeParse(entry).data;
+      if (!source) continue;
+      const field = /^structured\.people\[(\d+)\]\.education(?:\[\d+\](?:\.\w+)?)?$/.exec(source.field);
+      if (field) {
+        const index = Number(field[1]);
+        const urls = educationCitations.get(index) ?? new Set<string>();
+        for (const citation of source.citations) {
+          const url = publicCitation(citation.url);
+          if (url) urls.add(url);
+        }
+        educationCitations.set(index, urls);
+      }
+      if (!source.field.endsWith(".source_profile_text")) continue;
+      const identities = profileSources.get(source.field) ?? new Set();
+      for (const citation of source.citations) identities.add(linkedinPersonKey(citation.url));
+      profileSources.set(source.field, identities);
+    }
+    return completed.data.output.structured.people.flatMap((item, index) => {
+      if (!isRecord(item) || !text(item.name)) return [];
+      const identity = linkedinPersonKey(item.linkedin_url);
+      const sources = profileSources.get(`structured.people[${index}].source_profile_text`);
+      const fullText =
+        identity &&
+        sources?.size === 1 &&
+        sources.has(identity) &&
+        typeof item.source_profile_text === "string"
+          ? item.source_profile_text
+          : undefined;
+      return [
+        {
+          ...item,
+          _profile_text: fullText,
+          _educationSourceUrls: [...(educationCitations.get(index) ?? [])].filter((url) => {
+            const citedPerson = linkedinPersonKey(url);
+            return !citedPerson || citedPerson === identity;
+          }),
+          full_name: text(item.name),
+          linkedin_url: text(item.linkedin_url),
+          job_title: text(item.current_role ?? item.current_title),
+          company_name: typeof item.current_company === "string" ? item.current_company : null,
+          location: typeof item.location === "string" ? item.location : null,
+          snippet: typeof item.evidence === "string" ? snippetOf(item.evidence) : undefined,
+          why_recommended: text(item.fit_reasons),
+          ...(Array.isArray(item.education) && item.education.some(isRecord)
+            ? {}
+            : { education: educationText(item.education) }),
+        },
+      ];
+    });
+  }
+  return objects(result).flatMap((record) =>
+    typeof record.text !== "string"
+      ? []
+      : record.text.trimStart().startsWith("{")
+        ? peopleFromResults(record.text)
+        : peopleFromListing(record.text),
   );
 }
 
@@ -651,8 +701,8 @@ function peopleFromResults(body: string): Record_[] {
   } catch {
     return [];
   }
-  const results = (parsed as { results?: unknown }).results;
-  if (!Array.isArray(results)) return peopleFromAgentRun(parsed);
+  const results = isRecord(parsed) ? parsed.results : undefined;
+  if (!Array.isArray(results)) return [];
   return results.flatMap((item: Record_) => {
     const entity = Array.isArray(item?.entities) ? (item.entities[0] as Record_) : undefined;
     const person = (entity?.properties ?? {}) as {
@@ -867,7 +917,7 @@ export async function executeRecruitingProfilesTool(
   if (input.operation === "save") {
     if (items[0]?.saved) return items[0];
     throw new RecruitingProfileError(
-      "No profile lookup for this person in this run. Look the person up first with the people search, using their LinkedIn URL as the query, then save.",
+      "No profile lookup for this person in this run; a save takes a people search result for them.",
     );
   }
   return { items };
@@ -942,6 +992,7 @@ export function factsFromSearchRow(row: PeopleSearchRow): Facts | null {
     profileImageUrl: photo,
     experience: retained?.experience.length ? retained.experience : experience,
     education: retained?.education.length ? retained.education : education,
+    ...(retained?.educationSourceUrls?.length ? { educationSourceUrls: retained.educationSourceUrls } : {}),
     ...contacts,
   };
 }
@@ -1017,7 +1068,12 @@ const complete = (profile: RecruitingSavedProfile | undefined) =>
 
 /** Durable, post-save projection only: candidate response paths never invoke this worker. */
 export async function projectRecruitingCandidateProfiles(
-  deps: { prisma: PrismaClient; events: Pick<ThreadEvents, "notify"> },
+  deps: {
+    prisma: PrismaClient;
+    events: Pick<ThreadEvents, "notify">;
+    artifacts?: ArtifactStore;
+    judge?: LanguageService;
+  },
   payload: { pageEffectId: string },
   fetchPhoto?: Parameters<typeof inlineProfilePhotos>[1],
 ) {
@@ -1027,7 +1083,9 @@ export async function projectRecruitingCandidateProfiles(
     include: {
       role: true,
       artifact: true,
-      occurrences: { select: { candidateKey: true, rowIndex: true } },
+      occurrences: {
+        select: { candidateKey: true, profileFacts: true, profileSourceEffectId: true },
+      },
       effect: { include: { run: { include: { bot: true, thread: true } } } },
     },
   });
@@ -1051,39 +1109,15 @@ export async function projectRecruitingCandidateProfiles(
     page.artifact.botId !== run.botId
   )
     return;
-  const receipts = await prisma.externalEffect.findMany({
-    where: {
-      spaceId,
-      runId: run.id,
-      kind: "recruiting_research",
-      status: "completed",
-      AND: [
-        { result: { path: ["profileFactsVersion"], equals: 1 } },
-        { result: { path: ["sourceEffectId"], equals: page.effectId } },
-      ],
-    },
-    orderBy: { createdAt: "desc" },
-    take: 1,
-  });
-  const receipt = receipts[0]?.result;
-  if (!isRecord(receipt) || !Array.isArray(receipt.candidateRows)) return;
   const actor = { userId, spaceId } as Actor;
-  const entries = receipt.candidateRows.flatMap((row) => {
-    if (
-      !isRecord(row) ||
-      !page.occurrences.some(
-        (item) => item.rowIndex === row.rowIndex && item.candidateKey === row.candidateKey,
-      )
-    )
-      return [];
-    const parsed = factsSchema.safeParse(row._profile);
-    return parsed.success &&
-      typeof row.candidateKey === "string" &&
-      typeof row._profileSourceEffectId === "string"
+  // Each saved row keeps its own profile facts and the search call they came from.
+  const entries = page.occurrences.flatMap((row) => {
+    const parsed = factsSchema.safeParse(row.profileFacts);
+    return parsed.success && row.profileSourceEffectId
       ? [
           {
             personKey: row.candidateKey,
-            sourceEffectId: row._profileSourceEffectId,
+            sourceEffectId: row.profileSourceEffectId,
             profile: parsed.data,
             provider: "people_search",
             fetchedAt: page.observedAt,
@@ -1110,9 +1144,9 @@ export async function projectRecruitingCandidateProfiles(
   const marker = await withTransactionRetry(() =>
     prisma.$transaction(async (tx) => {
       if (!(await authorized(tx))) return null;
-      const marker = await tx.externalEffect.upsert({
-        where: { idempotencyKey: key },
-        create: {
+      await tx.externalEffect.createMany({
+        skipDuplicates: true,
+        data: {
           spaceId,
           runId: run.id,
           kind: "recruiting_profile_projection",
@@ -1125,14 +1159,23 @@ export async function projectRecruitingCandidateProfiles(
             artifactHash: page.artifactHash,
           },
         },
-        update: {},
       });
+      const marker = await tx.externalEffect.findUniqueOrThrow({ where: { idempotencyKey: key } });
       if (marker.status === "completed") return null;
       await saveRecruitingSavedProfiles(tx, actor, run.id, entries);
       return marker;
     }),
   );
   if (!marker) return;
+  const scope = { roleId: page.roleId, userId, spaceId };
+  const language = await checkPageLanguages(deps, scope, {
+    markerId: marker.id,
+    artifactId: page.artifactId,
+    artifactHash: page.artifactHash,
+    runId: run.id,
+    occurrences: page.occurrences,
+  });
+  if (language.claimedElsewhere) return;
   const profiles = entries.length
     ? await prisma.recruitingSavedProfile.findMany({
         where: {
@@ -1172,12 +1215,25 @@ export async function projectRecruitingCandidateProfiles(
   const event = await withTransactionRetry(() =>
     prisma.$transaction(async (tx) => {
       if (!(await authorized(tx, true))) return null;
+      if (language.lease) {
+        const owned = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM external_effects
+          WHERE id=${marker.id} AND status='executing' AND result->>'languageLease'=${language.lease} FOR UPDATE`;
+        if (!owned.length) return null;
+      }
+      const planned = isRecord(page.effect.result) && page.effect.result.languageCheckRows;
+      const before =
+        isRecord(planned) && Object.keys(planned).length
+          ? (await roleRequestFacts(tx, scope, [scope.roleId], undefined, "discovery")).get(
+              scope.roleId,
+            )
+          : undefined;
+      await savePageLanguages(tx, scope, language.updates);
       if (copied.length)
         await tx.$executeRaw`UPDATE recruiting_saved_profiles p SET profile=jsonb_set(p.profile,'{profileImageUrl}',to_jsonb(copy.photo)),"updatedAt"=now() FROM jsonb_to_recordset(${JSON.stringify(copied)}::jsonb) AS copy("personKey" text,"sourceEffectId" text,"fetchedAt" text,source text,photo text) WHERE p."ownerUserId"=${userId} AND p."spaceId"=${spaceId} AND p."personKey"=copy."personKey" AND p."sourceEffectId"=copy."sourceEffectId" AND p."fetchedAt"=copy."fetchedAt"::timestamp AND p.profile->>'profileImageUrl'=copy.source`;
       await tx.externalEffect.update({
         where: { id: marker.id },
         data: {
-          status: "completed",
+          status: language.retry ? "executing" : "completed",
           result: {
             projected: entries.length,
             copied: copied.length,
@@ -1185,6 +1241,16 @@ export async function projectRecruitingCandidateProfiles(
           },
         },
       });
+      if (before?.calibrated && before.awaitingLanguageChecks && before.progress.requestId)
+        await continueChangedRoleDiscovery(
+          tx,
+          scope,
+          `language-check:${marker.id}:${language.lease ?? "complete"}`,
+          {
+            requestId: before.progress.requestId,
+            minimumShortage: Math.max(0, outstandingDiscoveryPlaces(before)) + 1,
+          },
+        );
       return appendEventInTransaction(tx, {
         spaceId,
         threadId: run.threadId,
@@ -1195,6 +1261,14 @@ export async function projectRecruitingCandidateProfiles(
     }),
   );
   if (event) await deps.events.notify(run.threadId, event.seq);
+  if (event && language.retry)
+    throw new Error("A candidate language check is awaiting its provider response.");
+}
+
+function profileChanged(before: RecruitingSavedProfile | undefined, after: Facts) {
+  return !before || (Object.keys(after) as (keyof Facts)[]).some((field) =>
+    !isDeepStrictEqual(after[field] ?? null, before[field] ?? null),
+  );
 }
 
 /**
@@ -1226,22 +1300,8 @@ export async function keepSearchHistory(
   let photos = 0;
   for (const { key, facts, effectId, createdAt } of keyed) {
     const before = current.get(key);
-    if (complete(before) && (before?.profileImageUrl || !facts.profileImageUrl)) continue;
-    const merged = before
-      ? {
-          headline: before.headline,
-          profileImageUrl: before.profileImageUrl ?? facts.profileImageUrl,
-          experience: before.experience.length ? before.experience : facts.experience,
-          education: before.education.length ? before.education : facts.education,
-        }
-      : facts;
-    if (
-      before &&
-      merged.experience === before.experience &&
-      merged.education === before.education &&
-      merged.profileImageUrl === before.profileImageUrl
-    )
-      continue;
+    const merged = mergeRecruitingProfileFacts(before, facts);
+    if (!profileChanged(before, merged)) continue;
     try {
       const profile = await saveRecruitingSavedProfile(prisma, actor, runId, {
         personKey: key,
@@ -1296,11 +1356,6 @@ export async function fillRecruitingRoleProfiles(
     ]),
   ) as Record<(typeof fieldNames)[number], number>;
   let sourceCalls = 0;
-  const name = (value: string | null) => value?.trim().replace(/\s+/g, " ").toLowerCase();
-  const unique = (values: (string | null)[]) => {
-    const known = [...new Set(values.filter((value): value is string => Boolean(value)))];
-    return known.length === 1 ? known[0]! : null;
-  };
   for (const runId of runIds) {
     const count = await prisma.externalEffect.count({
       where: {
@@ -1332,63 +1387,10 @@ export async function fillRecruitingRoleProfiles(
           };
           if (photo.profile_image_url && !options.dryRun)
             await inlineProfilePhotos([photo], fetchPhoto);
-          const merged: Facts = {
-            headline: before?.headline ?? facts.headline,
-            profileImageUrl: before?.profileImageUrl ?? photo.profile_image_url ?? null,
-            experience: before?.experience.length
-              ? before.experience.map((job) => {
-                  const matches = facts.experience.filter(
-                    (item) =>
-                      job.company_name &&
-                      name(item.company_name) === name(job.company_name) &&
-                      !(
-                        job.company_url &&
-                        item.company_url &&
-                        job.company_url !== item.company_url
-                      ),
-                  );
-                  return {
-                    ...job,
-                    company_logo_url:
-                      job.company_logo_url ?? unique(matches.map((item) => item.company_logo_url)),
-                    company_url: job.company_url ?? unique(matches.map((item) => item.company_url)),
-                    company_linkedin_url:
-                      job.company_linkedin_url ??
-                      unique(matches.map((item) => item.company_linkedin_url)),
-                  };
-                })
-              : facts.experience,
-            education: before?.education.length
-              ? before.education.map((school) => {
-                  const matches = facts.education.filter(
-                    (item) =>
-                      school.school_name &&
-                      name(item.school_name) === name(school.school_name) &&
-                      !(
-                        school.school_url &&
-                        item.school_url &&
-                        school.school_url !== item.school_url
-                      ),
-                  );
-                  return {
-                    ...school,
-                    school_logo_url:
-                      school.school_logo_url ?? unique(matches.map((item) => item.school_logo_url)),
-                    school_url: school.school_url ?? unique(matches.map((item) => item.school_url)),
-                  };
-                })
-              : facts.education,
-          };
-          if (
-            before &&
-            JSON.stringify({
-              headline: before.headline,
-              profileImageUrl: before.profileImageUrl,
-              experience: before.experience,
-              education: before.education,
-            }) === JSON.stringify(merged)
-          )
-            continue;
+          const merged = mergeRecruitingProfileFacts(before, {
+            ...facts, profileImageUrl: photo.profile_image_url ?? null,
+          });
+          if (!profileChanged(before, merged)) continue;
           const profile = options.dryRun
             ? {
                 ...merged,

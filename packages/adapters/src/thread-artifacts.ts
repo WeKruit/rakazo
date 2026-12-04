@@ -15,6 +15,40 @@ import {
 import type { PrismaClient } from "@rakazo/db";
 import { withResolvedArtifactVersion } from "@rakazo/db";
 
+/** Copy a contiguous selection directly from the visible text. Anchors are inclusive whole
+ * lines. Matching is independent of line endings; bytes between the selected lines are untouched. */
+export function selectMessageText(
+  blocks: string[],
+  selection?: { firstLine: string; lastLine: string },
+): string {
+  if (!selection) {
+    if (blocks.length === 1 && blocks[0]?.length) return blocks[0];
+    throw new Error("Select a single visible text block or provide its firstLine and lastLine.");
+  }
+  const { firstLine, lastLine } = selection;
+  if (!firstLine.trim() || !lastLine.trim() || /[\r\n]/.test(firstLine + lastLine))
+    throw new Error("Supply two nonempty whole lines from the saved message.");
+  let found: string | undefined;
+  for (const block of blocks) {
+    let start: number | undefined;
+    let repeatedStart = false;
+    for (const match of block.matchAll(/[^\r\n]+|\r\n|[\r\n]/g)) {
+      if (match[0] === firstLine) {
+        repeatedStart = start !== undefined;
+        start = match.index;
+      }
+      if (start !== undefined && match[0] === lastLine) {
+        if (found !== undefined || repeatedStart)
+          throw new Error("The selected lines identify more than one excerpt.");
+        found = block.slice(start, match.index + match[0].length);
+      }
+    }
+  }
+  if (found === undefined)
+    throw new Error("The selected lines were not found in order in a visible text block.");
+  return found;
+}
+
 export async function attachWorkspaceFileToThread(
   deps: {
     prisma: PrismaClient;

@@ -1,16 +1,9 @@
 import { t } from "@lingui/core/macro";
 import type { CredentialField } from "@rakazo/core";
 import { authErrorMessage, userErrorMessage } from "@rakazo/core";
-import { supportEmail } from "./support";
 
 /** Text for a failure: human messages pass through; network and implementation detail become copy. */
 export function errorText(error: unknown, fallback = t`Something went wrong. Try again.`): string {
-  if (error && typeof error === "object" && "code" in error && error.code === "CREDITS_EXHAUSTED") {
-    const email = supportEmail();
-    return email
-      ? t`Your credits are used up. Email ${email} to add more.`
-      : t`Your credits are used up. Contact us to add more.`;
-  }
   return userErrorMessage(error, { fallback, offline: t`Could not reach the server` });
 }
 

@@ -11,6 +11,7 @@ import {
   RecruitingRoleRevisionSchema,
   RecruitingRoleSchema,
 } from "./recruiting.js";
+import { RecruitingRequestProgressSchema } from "./recruiting-request-progress.js";
 import {
   RecruitingSchedulingPlanSchema,
   RecruitingSchedulingSlotSchema,
@@ -36,6 +37,7 @@ export const RecruitingAccountViewInputSchema = z.strictObject({
     "tasks",
     "routines",
   ]),
+  roleDirectoryOnly: z.literal(true).optional(),
   sequenceSummary: z.boolean().optional(),
   sequenceObservations: z.array(RecruitingSequenceObservationKeySchema).max(50).optional(),
   sequenceQuery: z.string().trim().max(200).optional(),
@@ -116,10 +118,12 @@ export const RecruitingAccountViewOutputSchema = z.strictObject({
         .optional(),
       reminders: ListRecruitingRemindersOutput.optional(),
       feedback: ListRecruitingFeedbackOutput.optional(),
-      /** Roles view: where the role stands, from saved records only. */
+      /** Roles view: current Results, search progress, and outstanding recruiter decisions. */
       status: z
         .strictObject({
-          savedPeople: z.number().int().min(0),
+          progress: RecruitingRequestProgressSchema.optional(),
+          savedPeople: z.number().int().min(0).nullable(),
+          grades: z.record(z.string(), z.number().int().nonnegative()),
           shortlisted: z.number().int().min(0),
           lastActivityAt: IsoDate.nullable(),
           /** What the recruiter owes this role's team, with the open card's exact text. */

@@ -38,6 +38,27 @@ export const RecruitingInboxReadStateSchema = z.object({
 });
 export type RecruitingInboxReadState = z.infer<typeof RecruitingInboxReadStateSchema>;
 
+/** A complete message body can arrive before the mailbox reports or stores its attachments. */
+export function needsInboxAttachmentRead(mail: {
+  direction?: string | null;
+  campaignId?: string | null;
+  eaccount?: string | null;
+  imported?: boolean;
+  receivedFiles?: readonly { name: string }[];
+  attachments?: readonly { name: string }[];
+}) {
+  if (mail.imported || mail.direction !== "received" || !mail.campaignId || !mail.eaccount)
+    return false;
+  if (!mail.receivedFiles) return !mail.attachments?.length;
+  const remaining = [...(mail.attachments ?? [])];
+  return mail.receivedFiles.some(({ name }) => {
+    const index = remaining.findIndex((file) => file.name === name);
+    if (index < 0) return true;
+    remaining.splice(index, 1);
+    return false;
+  });
+}
+
 export function inboxThreadKey(thread: InboxThreadIdentity) {
   return JSON.stringify([thread.sourceId, thread.organizationId, thread.mailbox, thread.threadId]);
 }
@@ -72,4 +93,9 @@ export function inboxMessageKey(
     email.eaccount?.toLowerCase() ?? null,
     email.providerMessageId || email.id,
   ]);
+}
+
+/** Open an original within its owning role or conversation and its exact stored mailbox thread. */
+export function inboxMessagePath(ownerId: string, mailThread: string, mailMessage: string) {
+  return `/app?${new URLSearchParams({ view: "inbox", role: ownerId, mailThread, mailMessage })}`;
 }

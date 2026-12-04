@@ -11,8 +11,6 @@ export async function readResearchViewPages(
   signal?: AbortSignal,
 ) {
   const gathered: NonNullable<Extract<View, { kind: "research" }>["data"]> = {
-    tasks: [],
-    actions: [],
     observations: [],
   };
   for (let offset = 0; ; offset += 200) {
@@ -27,16 +25,8 @@ export async function readResearchViewPages(
     ) {
       return { ...view, data: null };
     }
-    gathered.tasks.push(...view.data.tasks);
-    gathered.actions.push(...view.data.actions);
     gathered.observations.push(...view.data.observations);
-    if (
-      [view.data.tasks, view.data.actions, view.data.observations].every(
-        (rows) => rows.length < 200,
-      )
-    ) {
-      return { ...view, data: gathered };
-    }
+    if (view.data.observations.length < 200) return { ...view, data: gathered };
   }
 }
 

@@ -16,7 +16,8 @@ export function CallCard({
 }: {
   userId: string | undefined;
   spaceId: string | undefined;
-  onSettings: () => void;
+  /** Voice settings; only the deployment owner has them. */
+  onSettings?: () => void;
 }) {
   const { t } = useLingui();
   const call = useCallSession(userId, spaceId);
@@ -80,15 +81,17 @@ export function CallCard({
         </span>
       </div>
       <div className="mt-3 flex items-center justify-center gap-2">
-        <Button
-          variant="ghost"
-          size="icon"
-          className="rounded-full"
-          aria-label={t`Settings`}
-          onClick={onSettings}
-        >
-          <Settings />
-        </Button>
+        {onSettings ? (
+          <Button
+            variant="ghost"
+            size="icon"
+            className="rounded-full"
+            aria-label={t`Settings`}
+            onClick={onSettings}
+          >
+            <Settings />
+          </Button>
+        ) : null}
         <Button
           variant="ghost"
           size="icon"

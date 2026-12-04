@@ -13,7 +13,6 @@ export const ListRecruitingCandidatesInput = z.strictObject({
   query: z.string().max(240).optional(),
   shortlisted: z.boolean().optional(),
   shortlistedSince: z.iso.datetime().optional(),
-  actionId: RecruitingId.optional(),
   sourceEffectId: RecruitingId.optional(),
   rankingGroup: RecruitingCandidateRankingGroupSchema.optional(),
   sort: z.enum(["name", "recent", "rank", "tier", "score", "ranking"]).optional(),

@@ -1,3 +1,5 @@
+import type { AgentRuntimeEvent } from "@rakazo/adapter-kit";
+import { PiCompletionRuntime } from "@rakazo/adapters";
 import { afterEach, describe, expect, it } from "vitest";
 import { startModelEmulator } from "./model-emulator.js";
 
@@ -75,5 +77,57 @@ describe("model HTTP emulator contract", () => {
     servers.push(server);
     expect((await post(server)).status).toBe(400);
     expect(() => server.assertComplete()).toThrow();
+  });
+});
+
+describe("one-shot model call", () => {
+  const request = (model: Awaited<ReturnType<typeof startModelEmulator>>["model"]) => ({
+    botId: "bot",
+    threadId: "thread",
+    runId: "run",
+    prompt: "Is this send safe?",
+    instructions: "Answer in JSON.",
+    history: [],
+    tools: [],
+    model,
+  });
+  const collect = async (events: AsyncIterable<AgentRuntimeEvent>) => {
+    const out: AgentRuntimeEvent[] = [];
+    for await (const event of events) out.push(event);
+    return out;
+  };
+
+  it("sends the instructions and prompt with no tools, then reports usage and the reply", async () => {
+    const server = await startModelEmulator({
+      steps: [
+        {
+          usage: { prompt_tokens: 12, completion_tokens: 3, total_tokens: 15 },
+          expect(request) {
+            expect(request.tools ?? []).toEqual([]);
+            expect(request.messages.map((message) => message.role)).toEqual(["system", "user"]);
+            expect(request.messages[1]?.content).toBe("Is this send safe?");
+          },
+          response: { type: "text", text: '{"decision":"allow"}' },
+        },
+      ],
+    });
+    servers.push(server);
+    const events = await collect(new PiCompletionRuntime().run(request(server.model)));
+    server.assertComplete();
+    const usage = events.find((event) => event.type === "usage");
+    expect(usage).toMatchObject({ inputTokens: 12, outputTokens: 3 });
+    expect(usage).toMatchObject({ inputTokens: 12, outputTokens: 3 });
+    expect(usage && "accounted" in usage).toBe(false);
+    expect(usage && "costUsd" in usage && usage.costUsd).toBeGreaterThan(0);
+    expect(events.at(-1)).toEqual({ type: "done", text: '{"decision":"allow"}' });
+  });
+
+  it("ends failed when the provider refuses the call", async () => {
+    const server = await startModelEmulator({
+      steps: [{ expect() {}, response: { type: "error", status: 400, message: "bad request" } }],
+    });
+    servers.push(server);
+    const events = await collect(new PiCompletionRuntime().run(request(server.model)));
+    expect(events.at(-1)).toEqual({ type: "done", failed: true });
   });
 });

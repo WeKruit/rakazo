@@ -2,8 +2,8 @@ import type { AdapterContext } from "@rakazo/adapter-kit";
 import type { BotSecretDestination } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { redactToolArgsForReview } from "./approval-args.js";
 import { buildApprovalAskBlock } from "./approval-ask.js";
-import { redactToolArgsForReview } from "./auto-review.js";
 import { requestWithBotSecret } from "./bot-secrets.js";
 import { sanitizeComposioError } from "./composio-connector.js";
 import { redactConnectorPayload, sanitizeConnectorError } from "./connector-safety.js";
@@ -444,7 +444,7 @@ describe("secrets model-visibility conformance", () => {
   });
 
   describe("model-visible review and approval payloads", () => {
-    it("redacts secrets from approval ask blocks and auto-review tool args", () => {
+    it("redacts secrets from approval ask blocks and their tool args", () => {
       const secrets = [OAUTH_ACCESS, OAUTH_CLIENT_SECRET, BOT_SECRET];
       const args = {
         to: "person@example.test",

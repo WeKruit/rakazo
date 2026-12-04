@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 -- Existing bots keep their dedicated computers. New bots default to the
 -- workspace Team Computer through application-level provisioning.
 ALTER TABLE "bots"

@@ -1,5 +1,13 @@
 import { spawn, spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { AdapterContext, ComputerAction, ComputerRef } from "@rakazo/adapter-kit";
@@ -29,6 +37,8 @@ const workspace = path.join(root, "workspace");
 const windows = path.join(root, "windows");
 const activated = path.join(root, "activated");
 const recorded = path.join(root, "recorded");
+// A detached launcher can record its arguments after the focus command returns.
+const launcherOutput = () => (existsSync(recorded) ? readFileSync(recorded, "utf8").trim() : "");
 mkdirSync(bin);
 mkdirSync(workspace);
 const children: Array<{ kill: () => void }> = [];
@@ -145,7 +155,8 @@ describe("provider focus command", () => {
     expect(result.status, result.stderr).toBe(0);
     expect(Date.now() - started).toBeLessThan(2_000);
     expect(readFileSync(activated, "utf8").trim()).toBe("0x00000009");
-    const pid = Number(readFileSync(recorded, "utf8").trim());
+    await expect.poll(launcherOutput).toMatch(/^\d+$/);
+    const pid = Number(launcherOutput());
     expect(pid).toBeGreaterThan(0);
     try {
       process.kill(pid, "SIGTERM");
@@ -169,7 +180,7 @@ describe("provider focus command", () => {
     });
     const result = runFocus(command);
     expect(result.status, result.stderr).toBe(0);
-    expect(readFileSync(recorded, "utf8").trim().split("\n")).toEqual([workspace, "notes.txt"]);
+    await expect.poll(() => launcherOutput().split("\n")).toEqual([workspace, "notes.txt"]);
   });
 
   it.skipIf(process.platform !== "linux")(
@@ -228,12 +239,10 @@ describe("provider focus command", () => {
   });
 
   it("fails a focus URI when the launcher exits before the old window is raised", async () => {
-    const failapp = path.join(bin, "failapp");
-    writeExecutable(failapp, "#!/bin/sh\nexit 1\n");
-    writeFileSync(windows, "0x00000004  0 4 failapp.Failapp host app\n");
+    writeFileSync(windows, "0x00000004  0 4 false.False host app\n");
     const command = await focusCommand({
       kind: "focus",
-      application: failapp,
+      application: "/usr/bin/false",
       uri: "notes.txt",
     });
     const result = runFocus(command);

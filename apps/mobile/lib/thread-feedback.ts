@@ -1,6 +1,6 @@
 import type { AgentSkillCatalogEntry } from "@rakazo/contracts";
 import type { ComposerMention, resolveComposerSendPlan } from "@rakazo/core";
-import { isServerUnreachable, retrySend } from "@rakazo/core";
+import { isServerUnreachable, sendThreadMessage } from "@rakazo/core";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { rpc } from "./api";
 import { getActiveUiLocale, t } from "./i18n";
@@ -90,22 +90,18 @@ export async function deliverSend(
     artifactIds.push(id);
   }
   // A network failure retries the same send (same nonce) before the outbox marks it unsent.
-  const sent = await retrySend(() =>
-    request<{ seq: number }>("threads/send", {
-      ...(groupTarget ? { groupId: groupTarget } : { botId: botTarget! }),
-      clientNonce: attempt.clientNonce,
-      // A message sent while a reply works goes in right away instead of waiting.
-      interrupt: true,
-      text: plan.trimmed || undefined,
-      uiLocale: getActiveUiLocale(),
-      mentions: plan.mentionPayload.length ? plan.mentionPayload : undefined,
-      // A send queued on disk by an earlier app version has no such list.
-      connectorNames: plan.connectorNames?.length ? plan.connectorNames : undefined,
-      artifactIds: artifactIds.length ? artifactIds : undefined,
-      replyToMessageId: reroutedToGroup ? undefined : payload.replyTargetId,
-      replyQuote: reroutedToGroup ? undefined : (payload.replyQuote ?? undefined),
-    }),
-  );
+  const sent = await sendThreadMessage((input) => request<{ seq: number }>("threads/send", input), {
+    ...(groupTarget ? { groupId: groupTarget } : { botId: botTarget! }),
+    clientNonce: attempt.clientNonce,
+    text: plan.trimmed,
+    uiLocale: getActiveUiLocale(),
+    mentions: plan.mentionPayload,
+    // A send queued on disk by an earlier app version has no such list.
+    connectorNames: plan.connectorNames,
+    artifactIds,
+    replyToMessageId: reroutedToGroup ? undefined : payload.replyTargetId,
+    replyQuote: reroutedToGroup ? undefined : (payload.replyQuote ?? undefined),
+  });
   return sent.seq;
 }
 

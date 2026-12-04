@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 -- One usage ledger for every kind of spend: model tokens, research credits and connector calls.
 ALTER TABLE "usage_records" ADD COLUMN "unit" TEXT NOT NULL DEFAULT 'tokens';
 ALTER TABLE "usage_records" ADD COLUMN "quantity" DOUBLE PRECISION;

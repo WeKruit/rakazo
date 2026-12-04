@@ -11,8 +11,6 @@ import type * as RpcApi from "./lib/rpc";
 const capability = vi.hoisted(() => {
   window.history.replaceState({}, "", "/app/g/group-a");
   return {
-    enabled: false,
-    boardLoaded: vi.fn(),
     userId: "user-1" as string | null,
     sessionPending: false,
     resetBootstrap: vi.fn(),
@@ -31,8 +29,6 @@ vi.mock("./lib/bootstrap", async (importOriginal) => {
   const actual = await importOriginal<typeof BootstrapApi>();
   return {
     ...actual,
-    getTicketBoardEnabled: () => capability.enabled,
-    subscribeTicketBoardEnabled: () => () => {},
     invalidateInitialBootstrap: () => {
       capability.resetBootstrap();
       actual.invalidateInitialBootstrap();
@@ -69,10 +65,6 @@ vi.mock("./pages/Shell", () => ({
     return <div data-owner={owner}>Shell</div>;
   },
 }));
-vi.mock("./pages/Board", () => {
-  capability.boardLoaded();
-  return { BoardPage: () => <div>Board page</div> };
-});
 
 it("uses the existing cold preload once when the first session resolves", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -107,7 +99,6 @@ it("uses the existing cold preload once when the first session resolves", async 
 
 it("recreates authenticated state during render when the account or selected space changes", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  capability.enabled = false;
   capability.userId = "user-a";
   capability.shellOwners = [];
   capability.resetBootstrap.mockClear();
@@ -143,7 +134,6 @@ it("recreates authenticated state during render when the account or selected spa
     expect(capability.discardCall).toHaveBeenCalledTimes(1);
     resolveStale(oldBootstrap);
     await staleRequest;
-    expect(actualBootstrap.getTicketBoardEnabled()).toBe(false);
     await act(async () => {
       window.localStorage.setItem("rakazo:space-id", "space-b");
       window.dispatchEvent(new StorageEvent("storage", { key: "rakazo:space-id" }));
@@ -175,35 +165,6 @@ vi.mock("./pages/LocalSettings", () => ({ LocalSettingsPage: () => null }));
 vi.mock("./pages/McpOAuthCallback", () => ({ McpOAuthCallbackPage: () => null }));
 
 import { App, preloadFirstPage, usesSession } from "./App";
-
-it("loads the board chunk only after bootstrap enables the route", async () => {
-  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  const container = document.createElement("div");
-  const root = createRoot(container);
-  const render = () => (
-    <MemoryRouter initialEntries={["/app/board"]}>
-      <App />
-    </MemoryRouter>
-  );
-  try {
-    await act(async () => root.render(render()));
-    expect(container.textContent).toBe("Shell");
-    expect(capability.boardLoaded).not.toHaveBeenCalled();
-    capability.enabled = true;
-    await act(async () => {
-      root.render(render());
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
-    await act(async () => {
-      await vi.dynamicImportSettled();
-    });
-    expect(capability.boardLoaded).toHaveBeenCalledOnce();
-    expect(container.textContent).toBe("Board page");
-  } finally {
-    await act(async () => root.unmount());
-    vi.unstubAllGlobals();
-  }
-});
 
 it("preloads a cold chat or sign-in page, and knows which pages read the session", () => {
   const fetch = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("offline"));

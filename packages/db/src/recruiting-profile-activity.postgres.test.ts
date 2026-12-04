@@ -215,23 +215,12 @@ database("profile activity (local PostgreSQL)", () => {
 
   it("keeps same-external-ID CRM views scoped to the current source binding", async () => {
     const crmCandidateId = "40000000-0000-4000-8000-000000000004";
-    const task = await prisma.task.create({
-      data: {
-        spaceId: actor.spaceId,
-        userId: actor.userId,
-        botId,
-        threadId,
-        prompt: "Synthetic binding",
-        status: "completed",
-      },
-    });
     const run = await prisma.run.create({
       data: {
         spaceId: actor.spaceId,
         userId: actor.userId,
         botId,
         threadId,
-        taskId: task.id,
         status: "completed",
         trigger: "user",
       },

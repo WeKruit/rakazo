@@ -54,7 +54,7 @@ export function replyAfterInput(events, messages, inputSeq) {
     (event) =>
       event.type === "agent.tool.called" &&
       event.runId === delivered.runId &&
-      event.payload?.name === "handoff_to_bot" &&
+      event.payload?.name === "delegate_work" &&
       event.seq > delivered.seq,
   );
   const handedTo = handoff

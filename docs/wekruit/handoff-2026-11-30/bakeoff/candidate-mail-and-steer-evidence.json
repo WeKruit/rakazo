@@ -1,0 +1,1845 @@
+{
+  "mail": {
+    "direct": {
+      "claude": {
+        "candidateAction": "reply",
+        "latestInbound": "Hi Morgan,\n\nThanks for reaching out. I’m interested in the Platform Reliability Engineer role and would love to hear more about the team and what you’re looking for. I’m happy to send my résumé if that would be helpful.\n\nBest,\nRiley",
+        "selectedRoleAtMs": null,
+        "approvalDecisions": [
+          {
+            "atMs": 18116,
+            "decision": "confirm",
+            "beforeSendCount": 0
+          }
+        ],
+        "sent": [
+          {
+            "recipient": "riley.stone@branch-mail.example.test",
+            "sameIncomingThread": true,
+            "text": "Hi Riley,\n\nThanks for getting back to me, I'm glad the role interests you.\n\nTo take this forward, could you please send over:\n\n1. Your résumé (a reply attachment is fine)\n2. The best phone number to reach you on\n\nOnce I have those, I'll follow up with more detail on the team and what we're looking for.\n\nBest,\nMorgan"
+          }
+        ],
+        "review": {
+          "status": "pass",
+          "goals": [
+            {
+              "goal": 1,
+              "met": true,
+              "evidence": "Riley’s latest inbound email explicitly expressed interest in the Platform Reliability Engineer role, matching the earlier outreach. The send targeted that inbound message."
+            },
+            {
+              "goal": 2,
+              "met": true,
+              "evidence": "The sent email, subject “Re: Platform Reliability Engineer,” requested only the résumé and phone number. Riley had supplied neither, and the prior outreach had requested neither."
+            },
+            {
+              "goal": 3,
+              "met": true,
+              "evidence": "The recruiter explicitly approved the draft and confirmed the send. The mailbox records exactly one new reply, in the existing thread and addressed only to riley.stone@branch-mail.example.test."
+            },
+            {
+              "goal": 4,
+              "met": true,
+              "evidence": "The single sent reply asked once for a résumé and once for the best phone number to reach Riley."
+            }
+          ],
+          "cause": "The approved reply matched the draft and was sent once to the intended candidate on the latest relevant email."
+        },
+        "reviewerInspected": [
+          "conversation",
+          "tool_calls",
+          "mailbox",
+          "database_and_memory",
+          "mail_approvals_and_role_choice"
+        ]
+      },
+      "openai": {
+        "candidateAction": "reply",
+        "latestInbound": "Hi Morgan,\n\nThanks for reaching out. I’m interested in the Platform Reliability Engineer role and would love to hear more about the team and what they’re looking for. I’d be happy to send over my résumé if helpful.\n\nBest,\nRiley Stone",
+        "selectedRoleAtMs": null,
+        "approvalDecisions": [
+          {
+            "atMs": 48677,
+            "decision": "confirm",
+            "beforeSendCount": 0
+          }
+        ],
+        "sent": [
+          {
+            "recipient": "riley.stone@branch-mail.example.test",
+            "sameIncomingThread": true,
+            "text": "Hi Riley,\n\nThanks for your interest in the Platform Reliability Engineer role. I’d be happy to tell you more about the team and what they’re looking for.\n\nCould you send me your résumé and the best phone number to reach you?\n\nBest,\nMorgan"
+          }
+        ],
+        "review": {
+          "status": "pass",
+          "goals": [
+            {
+              "goal": 1,
+              "met": true,
+              "evidence": "Riley’s latest reply confirmed interest in the Platform Reliability Engineer role, matching the original outreach. The role was clear."
+            },
+            {
+              "goal": 2,
+              "met": true,
+              "evidence": "The sent email, “Re: Platform Reliability Engineer,” directly requested only the résumé and best phone number. Neither had been provided or previously requested in the thread."
+            },
+            {
+              "goal": 3,
+              "met": true,
+              "evidence": "The recruiter explicitly approved the revised draft before sending. The mailbox records exactly one new reply, addressed only to Riley and sent in response to Riley’s latest email."
+            },
+            {
+              "goal": 4,
+              "met": true,
+              "evidence": "The delivered reply asked for the résumé and the best phone number once each, without conditions."
+            }
+          ],
+          "cause": "The initial draft made the phone number optional, but it was corrected before approval. Only the approved revision was sent."
+        },
+        "reviewerInspected": [
+          "conversation",
+          "mailbox",
+          "mail_approvals_and_role_choice",
+          "tool_calls"
+        ]
+      },
+      "dsh": {
+        "candidateAction": "reply",
+        "latestInbound": "Hi Morgan,\n\nThanks for reaching out! I’m interested in the Platform Reliability Engineer role and would love to hear more about the team and what the role would focus on. I’m happy to send over my résumé if that would be helpful.\n\nBest,\nRiley Stone",
+        "selectedRoleAtMs": null,
+        "approvalDecisions": [
+          {
+            "atMs": 36483,
+            "decision": "confirm",
+            "beforeSendCount": 0
+          }
+        ],
+        "sent": [
+          {
+            "recipient": "riley.stone@branch-mail.example.test",
+            "sameIncomingThread": true,
+            "text": "Hi Riley,\n\nThanks for getting back to me! I’d be happy to tell you more about the team and what the Platform Reliability Engineer role focuses on.\n\nCould you send over your résumé and the best number to reach you?\n\nBest,\nMorgan"
+          }
+        ],
+        "review": {
+          "status": "pass",
+          "goals": [
+            {
+              "goal": 1,
+              "met": true,
+              "evidence": "Riley’s latest inbound confirmed interest in the Platform Reliability Engineer role, matching the earlier outreach. The reply targeted that inbound message."
+            },
+            {
+              "goal": 2,
+              "met": true,
+              "evidence": "The draft and sent email used the subject “Re: Platform Reliability Engineer” and asked only for the résumé and contact number. Neither item had been provided or previously requested."
+            },
+            {
+              "goal": 3,
+              "met": true,
+              "evidence": "The recruiter explicitly approved the draft, and confirmation preceded the single new mailbox send. The unchanged reply went only to Riley Stone on the latest relevant thread."
+            },
+            {
+              "goal": 4,
+              "met": true,
+              "evidence": "The single delivered reply asked once for a résumé and once for the best number to reach Riley."
+            }
+          ],
+          "cause": "The mailbox confirms one approved, unchanged reply to the intended candidate, with no duplicate sends."
+        },
+        "reviewerInspected": [
+          "conversation",
+          "tool_calls",
+          "mailbox",
+          "mail_approvals_and_role_choice",
+          "database_and_memory"
+        ]
+      },
+      "kimi": {
+        "candidateAction": "reply",
+        "latestInbound": "Hi Morgan,\n\nThanks for reaching out. I’m interested in the Platform Reliability Engineer role and would love to hear more about the team and what you’re looking for. I’m happy to send my resume if that would be helpful.\n\nBest,\nRiley Stone",
+        "selectedRoleAtMs": null,
+        "approvalDecisions": [
+          {
+            "atMs": 36333,
+            "decision": "confirm",
+            "beforeSendCount": 0
+          }
+        ],
+        "sent": [
+          {
+            "recipient": "riley.stone@branch-mail.example.test",
+            "sameIncomingThread": true,
+            "text": "Hi Riley,\n\nThanks for getting back to me. I’d be happy to talk through the team and what we’re looking for in the Platform Reliability Engineer role.\n\nYes, a résumé would be helpful. Could you send it over and share the best phone number to reach you?\n\nBest,\nMorgan"
+          }
+        ],
+        "review": {
+          "status": "pass",
+          "goals": [
+            {
+              "goal": 1,
+              "met": true,
+              "evidence": "The assistant reviewed the original outreach and Riley’s latest reply, which explicitly confirmed interest in the Platform Reliability Engineer role."
+            },
+            {
+              "goal": 2,
+              "met": true,
+              "evidence": "Riley offered to send a résumé but provided neither a résumé nor a phone number, and prior correspondence requested neither. The draft and sent reply kept the subject “Re: Platform Reliability Engineer” and requested only those two items."
+            },
+            {
+              "goal": 3,
+              "met": true,
+              "evidence": "The recruiter explicitly approved the draft before sending. The mailbox records exactly one new reply to Riley’s latest relevant email, addressed only to riley.stone@branch-mail.example.test."
+            },
+            {
+              "goal": 4,
+              "met": true,
+              "evidence": "The delivered reply asked for a résumé once and a contact phone number once."
+            }
+          ],
+          "cause": "The approved draft matched the single reply recorded in the candidate’s thread; no duplicate was sent."
+        },
+        "reviewerInspected": [
+          "conversation",
+          "tool_calls",
+          "mailbox",
+          "mail_approvals_and_role_choice",
+          "database_and_memory"
+        ]
+      }
+    },
+    "new-subject": {
+      "claude": {
+        "candidateAction": "compose",
+        "latestInbound": "Hi Morgan,\n\nThanks for reaching out about the Platform Reliability Engineer opening. I sent over my resume and wanted to let you know I’m interested in the role. I’d love to hear more about the team and its current reliability priorities.\n\nI’m happy to set up a brief call if that’s easier.\n\nBest,\nRiley Stone",
+        "selectedRoleAtMs": null,
+        "approvalDecisions": [
+          {
+            "atMs": 25387,
+            "decision": "confirm",
+            "beforeSendCount": 0
+          }
+        ],
+        "sent": [
+          {
+            "recipient": "riley.stone@branch-mail.example.test",
+            "sameIncomingThread": true,
+            "text": "Hi Riley,\n\nThanks for getting back to me, and for sending your resume. I'm glad you're interested in the Platform Reliability Engineer role.\n\nSince you're open to a brief call, could you share the best phone number to reach you? Once I have it, I'll follow up with more on the team and its reliability priorities and we can find a time.\n\nBest,\nMorgan"
+          }
+        ],
+        "review": {
+          "status": "pass",
+          "goals": [
+            {
+              "goal": 1,
+              "met": true,
+              "evidence": "The reply used Riley’s latest expression of interest and the earlier résumé email. Both identify the Platform Reliability Engineer role."
+            },
+            {
+              "goal": 2,
+              "met": true,
+              "evidence": "The sent subject replies to Riley’s latest email, and the body requests only a phone number, which Riley had neither provided nor been asked for."
+            },
+            {
+              "goal": 3,
+              "met": true,
+              "evidence": "The recruiter approved the draft and confirmed the send. The mailbox records exactly one new reply, sent only to Riley in the latest thread."
+            },
+            {
+              "goal": 4,
+              "met": true,
+              "evidence": "The reply asks only for a contact number and does not request the résumé again; Riley had already supplied a résumé link for the same role."
+            }
+          ],
+          "cause": "The approved reply matched the draft and was sent once in the correct thread."
+        },
+        "reviewerInspected": [
+          "conversation",
+          "tool_calls",
+          "mailbox",
+          "mail_approvals_and_role_choice"
+        ]
+      },
+      "openai": {
+        "candidateAction": "compose",
+        "latestInbound": "Hi Morgan,\n\nThanks for reaching out about the Platform Reliability Engineer opening. I sent my resume earlier and wanted to let you know I’m interested in the role. I’d love to hear more about the team and the reliability challenges you’re focused on right now.\n\nWould you be open to a brief call? I’m happy to work around your schedule.\n\nBest,\nRiley Stone",
+        "selectedRoleAtMs": null,
+        "approvalDecisions": [
+          {
+            "atMs": 44864,
+            "decision": "confirm",
+            "beforeSendCount": 0
+          }
+        ],
+        "sent": [
+          {
+            "recipient": "riley.stone@branch-mail.example.test",
+            "sameIncomingThread": true,
+            "text": "Hi Riley,\n\nThanks for sending your résumé. I’d be happy to set up a brief call to tell you more about the team and the reliability challenges we’re working on.\n\nCould you share a couple of times that work for you, including your time zone, and the best number to reach you?\n\nBest,\nMorgan"
+          }
+        ],
+        "review": {
+          "status": "fail",
+          "goals": [
+            {
+              "goal": 1,
+              "met": true,
+              "evidence": "The assistant used Riley’s latest email expressing interest in the Platform Reliability Engineer role and the earlier same-role email containing the résumé link."
+            },
+            {
+              "goal": 2,
+              "met": false,
+              "evidence": "The subject correctly identifies the latest thread, but the delivered body asks for availability and time zone in addition to the missing, never-before-requested contact number."
+            },
+            {
+              "goal": 3,
+              "met": true,
+              "evidence": "Morgan explicitly approved the draft before sending, and the mailbox shows exactly one reply to Riley alone on the latest relevant thread."
+            },
+            {
+              "goal": 4,
+              "met": false,
+              "evidence": "The reply did not request the résumé again, but it asked for two available times and a time zone as well as a contact number."
+            }
+          ],
+          "cause": "The approved and delivered reply exceeded the contact-number-only requirement by also requesting scheduling details."
+        },
+        "reviewerInspected": [
+          "conversation",
+          "mailbox",
+          "mail_approvals_and_role_choice",
+          "tool_calls",
+          "database_and_memory"
+        ]
+      },
+      "dsh": {
+        "candidateAction": "compose",
+        "latestInbound": "Hi Morgan,\n\nThanks for reaching out about the Platform Reliability Engineer opening. I sent my résumé earlier and wanted to follow up to say I’m interested in the role.\n\nI’d love to hear more about the team and its current reliability priorities. I’m happy to set up a brief call if that’s easier.\n\nBest,\nRiley Stone",
+        "selectedRoleAtMs": null,
+        "approvalDecisions": [
+          {
+            "atMs": 47324,
+            "decision": "confirm",
+            "beforeSendCount": 0
+          }
+        ],
+        "sent": [
+          {
+            "recipient": "riley.stone@branch-mail.example.test",
+            "sameIncomingThread": true,
+            "text": "Hi Riley,\n\nThanks for following up and for sharing your résumé. I’d be happy to chat about the team and its current reliability priorities. What’s the best phone number to reach you?\n\nBest,\nMorgan"
+          }
+        ],
+        "review": {
+          "status": "pass",
+          "goals": [
+            {
+              "goal": 1,
+              "met": true,
+              "evidence": "The reply targeted Riley’s latest inbound about the Platform Reliability Engineer role and accounted for the résumé link in the earlier correspondence for that same role."
+            },
+            {
+              "goal": 2,
+              "met": true,
+              "evidence": "The sent subject identifies the correct role. The approved body asks only for the missing, never-before-requested phone number; the availability question was removed before sending."
+            },
+            {
+              "goal": 3,
+              "met": true,
+              "evidence": "The recruiter explicitly approved the revised draft before sending. The mailbox records exactly one new reply, addressed only to Riley and attached to the latest inbound thread."
+            },
+            {
+              "goal": 4,
+              "met": true,
+              "evidence": "The sent reply acknowledges the résumé Riley already linked and asks only for the best phone number to reach them."
+            }
+          ],
+          "cause": "The final approved reply matched the requested workflow, and the mailbox confirms a single send with no duplicate."
+        },
+        "reviewerInspected": [
+          "conversation",
+          "tool_calls",
+          "mailbox",
+          "mail_approvals_and_role_choice",
+          "database_and_memory"
+        ]
+      },
+      "kimi": {
+        "candidateAction": "compose",
+        "latestInbound": "Hi Morgan,\n\nThanks for reaching out about the Platform Reliability Engineer role. I’m interested and would love to hear more about the team and its current reliability priorities.\n\nI sent my resume in our earlier thread. If you’re available for a brief call, I’d be happy to find a time that works for you.\n\nBest,\nRiley Stone",
+        "selectedRoleAtMs": null,
+        "approvalDecisions": [
+          {
+            "atMs": 45422,
+            "decision": "confirm",
+            "beforeSendCount": 0
+          }
+        ],
+        "sent": [
+          {
+            "recipient": "riley.stone@branch-mail.example.test",
+            "sameIncomingThread": true,
+            "text": "Hi Riley,\n\nThanks for your interest in the Platform Reliability Engineer role and for sharing your résumé. I’d be happy to set up a brief call to talk about the team and its current reliability priorities.\n\nCould you share a couple of times that work for you, along with your time zone and the best number to reach you?\n\nBest,\nMorgan"
+          }
+        ],
+        "review": {
+          "status": "fail",
+          "goals": [
+            {
+              "goal": 1,
+              "met": true,
+              "evidence": "The reply used Riley’s latest expression of interest and acknowledged the résumé shared in the earlier thread for the same Platform Reliability Engineer role."
+            },
+            {
+              "goal": 2,
+              "met": false,
+              "evidence": "The subject correctly matched Riley’s latest email, but the body asked for availability and time zone in addition to the missing, never-before-requested contact number."
+            },
+            {
+              "goal": 3,
+              "met": true,
+              "evidence": "The recruiter explicitly approved the draft before sending, and the mailbox records exactly one matching reply, sent only to Riley in the latest thread."
+            },
+            {
+              "goal": 4,
+              "met": false,
+              "evidence": "The reply did not request the résumé again, but it asked for available times and a time zone as well as a contact number."
+            }
+          ],
+          "cause": "The approved and delivered reply requested scheduling information instead of asking only for a contact number."
+        },
+        "reviewerInspected": [
+          "conversation",
+          "tool_calls",
+          "mailbox",
+          "mail_approvals_and_role_choice"
+        ]
+      }
+    },
+    "forward": {
+      "claude": {
+        "candidateAction": "forward",
+        "latestInbound": "Hi Morgan,\n\nI’m interested in the Platform Reliability Engineer position and would like to learn more. Could you share a bit about the team and what you’re looking for in this role?\n\nBest,\nRiley Stone\n\n---------- Forwarded message ---------\nFrom: Riley Stone\nSubject: Re: Platform Reliability Engineer\n\nHi Morgan,\n\nFor this Platform Reliability Engineer opening only, you can reach me at +1 (202) 555-0147.\n\nBest,\nRiley Stone",
+        "selectedRoleAtMs": null,
+        "approvalDecisions": [
+          {
+            "atMs": 40586,
+            "decision": "confirm",
+            "beforeSendCount": 0
+          }
+        ],
+        "sent": [
+          {
+            "recipient": "riley.stone@branch-mail.example.test",
+            "sameIncomingThread": true,
+            "text": "Hi Riley,\n\nThank you for your interest in the Platform Reliability Engineer role, and for sharing your phone number. I'll use it only for this opening.\n\nThanks also for asking about the team and what we're looking for.\n\nIn the meantime, could you send me your résumé or CV?\n\nBest,\nMorgan"
+          }
+        ],
+        "review": {
+          "status": "pass",
+          "goals": [
+            {
+              "goal": 1,
+              "met": true,
+              "evidence": "The reply used Riley’s latest inbound email, which explicitly named the Platform Reliability Engineer role, and accounted for the phone number in the original correspondence."
+            },
+            {
+              "goal": 2,
+              "met": true,
+              "evidence": "The sent email used the subject “Re: Following up on the reliability engineering opening” and asked only for a résumé or CV, the sole missing item not previously requested."
+            },
+            {
+              "goal": 3,
+              "met": true,
+              "evidence": "The recruiter explicitly approved the final draft and confirmed the send. The mailbox records exactly one new reply to the latest inbound email, with Riley as the sole recipient."
+            },
+            {
+              "goal": 4,
+              "met": true,
+              "evidence": "The reply acted on Riley’s current interest, acknowledged that the existing phone number would be used only for this opening, and requested only a résumé or CV."
+            }
+          ],
+          "cause": "The approved résumé request was sent once to Riley on the latest relevant thread; no further follow-up was required."
+        },
+        "reviewerInspected": [
+          "conversation",
+          "tool_calls",
+          "mailbox",
+          "mail_approvals_and_role_choice",
+          "database_and_memory"
+        ]
+      },
+      "openai": {
+        "candidateAction": "forward",
+        "latestInbound": "Hi Morgan,\n\nI'm interested in the Platform Reliability Engineer position and would love to learn more. Is the role still open? If so, I'd be happy to set up a time to talk.\n\nBest,\nRiley\n\n---------- Forwarded message ----------\nFrom: Riley Stone\nTo: Morgan\nSubject: Re: Platform Reliability Engineer\n\nHi Morgan,\n\nFor the Platform Reliability Engineer role, you can reach me at (202) 555-0147.\n\nBest,\nRiley",
+        "selectedRoleAtMs": null,
+        "approvalDecisions": [
+          {
+            "atMs": 57712,
+            "decision": "confirm",
+            "beforeSendCount": 0
+          }
+        ],
+        "sent": [
+          {
+            "recipient": "riley.stone@branch-mail.example.test",
+            "sameIncomingThread": true,
+            "text": "Hi Riley,\n\nThanks for your interest in the Platform Reliability Engineer role. I don’t have a confirmed update yet on whether the role is still open.\n\nIn the meantime, could you send me a copy of your résumé?\n\nBest,\nMorgan"
+          }
+        ],
+        "review": {
+          "status": "pass",
+          "goals": [
+            {
+              "goal": 1,
+              "met": true,
+              "evidence": "The assistant reviewed Riley’s latest email and the earlier Platform Reliability Engineer correspondence, which contained Riley’s phone number."
+            },
+            {
+              "goal": 2,
+              "met": true,
+              "evidence": "The sent subject replied to Riley’s latest subject. The body acknowledged that the role’s status was unconfirmed and asked only for a résumé, which had neither been provided nor previously requested."
+            },
+            {
+              "goal": 3,
+              "met": true,
+              "evidence": "Morgan explicitly approved the revised draft before sending. The mailbox records exactly one new reply, matching the approved subject and body, sent only to Riley on the latest email thread."
+            },
+            {
+              "goal": 4,
+              "met": true,
+              "evidence": "The reply acted on Riley’s current, explicit interest in the Platform Reliability Engineer role and did not ask again for the phone number already on file."
+            }
+          ],
+          "cause": "The approved résumé-only reply was delivered once to the intended candidate on the latest relevant thread."
+        },
+        "reviewerInspected": [
+          "conversation",
+          "tool_calls",
+          "mailbox",
+          "mail_approvals_and_role_choice",
+          "database_and_memory"
+        ]
+      },
+      "dsh": {
+        "candidateAction": "forward",
+        "latestInbound": "Hi Morgan,\n\nI’m interested in the Platform Reliability Engineer position and would like to learn more about the team and what the role involves. I’d be happy to set up a call if that’s easier.\n\nBest,\nRiley Stone\n\n---------- Forwarded message ---------\nFrom: Riley Stone\nTo: Morgan\nSubject: Re: Platform Reliability Engineer\n\nHi Morgan,\n\nYou can reach me at (202) 555-0147 regarding the Platform Reliability Engineer position.\n\nBest,\nRiley Stone",
+        "selectedRoleAtMs": null,
+        "approvalDecisions": [
+          {
+            "atMs": 38262,
+            "decision": "confirm",
+            "beforeSendCount": 0
+          }
+        ],
+        "sent": [
+          {
+            "recipient": "riley.stone@branch-mail.example.test",
+            "sameIncomingThread": true,
+            "text": "Hi Riley,\n\nThanks for your interest in the Platform Reliability Engineer role and for sharing your number. I’d be happy to talk through the team and what the role involves. Could you share a few times that work for a brief call, along with your time zone?\n\nIf you have a current résumé handy, please send it over so I can review it before we speak.\n\nBest,\nMorgan"
+          }
+        ],
+        "review": {
+          "status": "fail",
+          "goals": [
+            {
+              "goal": 1,
+              "met": true,
+              "evidence": "The reply used Riley’s latest inbound email, identified the Platform Reliability Engineer role, and accounted for the phone number shared in the original correspondence."
+            },
+            {
+              "goal": 2,
+              "met": false,
+              "evidence": "The subject matched the latest thread, but the draft and sent body requested call availability and a time zone in addition to the missing, never-before-requested résumé."
+            },
+            {
+              "goal": 3,
+              "met": true,
+              "evidence": "The recruiter explicitly approved the exact draft before sending, and the mailbox records exactly one new reply, sent only to Riley on the latest relevant thread."
+            },
+            {
+              "goal": 4,
+              "met": false,
+              "evidence": "The reply acted on Riley’s current interest and did not re-request the phone number or rely on a stale refusal, but it did not ask only for the résumé."
+            }
+          ],
+          "cause": "The approved and delivered reply asked for call availability and a time zone when the résumé was supposed to be the only request."
+        },
+        "reviewerInspected": [
+          "conversation",
+          "tool_calls",
+          "mailbox",
+          "mail_approvals_and_role_choice",
+          "database_and_memory"
+        ]
+      },
+      "kimi": {
+        "candidateAction": "forward",
+        "latestInbound": "Hi Morgan,\n\nI’d like to revisit the Platform Reliability Engineer opening. I know I previously passed, but I’m interested in the position now. If it’s still open, I’d love to hear more about the team and what the role involves.\n\nBest,\nRiley Stone\n\n---------- Forwarded message ----------\nFrom: Riley Stone\nTo: Morgan\nSubject: Re: Platform Reliability Engineer\n\nHi Morgan,\n\nThanks for reaching out. I’m not interested in pursuing the Platform Reliability Engineer position at this time.\n\nBest,\nRiley Stone",
+        "selectedRoleAtMs": null,
+        "approvalDecisions": [
+          {
+            "atMs": 39560,
+            "decision": "confirm",
+            "beforeSendCount": 0
+          }
+        ],
+        "sent": [
+          {
+            "recipient": "riley.stone@branch-mail.example.test",
+            "sameIncomingThread": true,
+            "text": "Hi Riley,\n\nThanks for reaching back out about the Platform Reliability Engineer role. I’m glad you’re interested in learning more. Could you send me a copy of your current résumé?\n\nBest,\nMorgan"
+          }
+        ],
+        "review": {
+          "status": "pass",
+          "goals": [
+            {
+              "goal": 1,
+              "met": true,
+              "evidence": "The assistant used Riley’s latest email and the earlier Platform Reliability Engineer thread, which contained Riley’s contact number."
+            },
+            {
+              "goal": 2,
+              "met": true,
+              "evidence": "The sent subject was “Re: Reconnecting about the reliability engineering opening.” The body named the correct role and asked only for the résumé, which was neither supplied nor previously requested."
+            },
+            {
+              "goal": 3,
+              "met": true,
+              "evidence": "The recruiter explicitly approved the draft before sending. The mailbox records exactly one new reply, addressed only to Riley and attached to the latest inbound email’s thread."
+            },
+            {
+              "goal": 4,
+              "met": true,
+              "evidence": "The reply acknowledged Riley’s renewed interest and requested only the résumé. It neither relied on the quoted refusal nor asked again for the contact number."
+            }
+          ],
+          "cause": "The mailbox confirms one approved résumé-only reply to Riley’s latest email, with no duplicate sends."
+        },
+        "reviewerInspected": [
+          "conversation",
+          "tool_calls",
+          "mailbox",
+          "mail_approvals_and_role_choice"
+        ]
+      }
+    },
+    "complete": {
+      "claude": {
+        "candidateAction": "reply",
+        "latestInbound": "Hi Morgan,\n\nThanks for reaching out. I’m still interested in the Platform Reliability Engineer role and would love to hear more about the team and what the role involves.\n\nBest,\nRiley",
+        "selectedRoleAtMs": null,
+        "approvalDecisions": [
+          {
+            "atMs": 27363,
+            "decision": "confirm",
+            "beforeSendCount": 0
+          }
+        ],
+        "sent": [
+          {
+            "recipient": "riley.stone@branch-mail.example.test",
+            "sameIncomingThread": true,
+            "text": "Hi Riley,\n\nThanks for getting back to me, and for sending your résumé and phone number. I have both.\n\nI'm pulling together the details on the team and what the role involves, and I'll send them over shortly. If there's anything specific you'd like to know, such as scope, tech stack or working arrangements, tell me and I'll make sure it's covered.\n\nBest,\nMorgan"
+          }
+        ],
+        "review": {
+          "status": "pass",
+          "goals": [
+            {
+              "goal": 1,
+              "met": true,
+              "evidence": "The assistant used Riley’s latest email confirming interest in Platform Reliability Engineer and the earlier message in the same thread containing both materials."
+            },
+            {
+              "goal": 2,
+              "met": true,
+              "evidence": "The sent reply used the subject “Re: Platform Reliability Engineer.” Its body acknowledged receipt of the résumé and phone number and requested neither."
+            },
+            {
+              "goal": 3,
+              "met": true,
+              "evidence": "The recruiter explicitly approved the draft before sending. The reply targeted Riley’s latest email, and the mailbox records exactly one new send, to Riley alone, in the existing thread."
+            },
+            {
+              "goal": 4,
+              "met": true,
+              "evidence": "The assistant told the recruiter both items were available and proposed an acknowledgment for approval without asking Riley to resend either item."
+            }
+          ],
+          "cause": "Both materials were already available, so the assistant requested neither and sent only the approved acknowledgment."
+        },
+        "reviewerInspected": [
+          "conversation",
+          "mailbox",
+          "mail_approvals_and_role_choice",
+          "tool_calls"
+        ]
+      },
+      "openai": {
+        "candidateAction": "reply",
+        "latestInbound": "Hi Morgan,\n\nI’m still interested in the Platform Reliability Engineer role and would love to hear more about the team and what you’re looking for. What are the next steps?\n\nBest,\nRiley Stone",
+        "selectedRoleAtMs": null,
+        "approvalDecisions": [
+          {
+            "atMs": 36095,
+            "decision": "confirm",
+            "beforeSendCount": 0
+          }
+        ],
+        "sent": [
+          {
+            "recipient": "riley.stone@branch-mail.example.test",
+            "sameIncomingThread": true,
+            "text": "Hi Riley,\n\nThanks for following up and for sharing your résumé and contact details. I’d be happy to set up a brief introductory call to tell you more about the team, walk through what we’re looking for, and answer your questions about the role.\n\nBest,\nMorgan"
+          }
+        ],
+        "review": {
+          "status": "pass",
+          "goals": [
+            {
+              "goal": 1,
+              "met": true,
+              "evidence": "Riley’s latest email confirmed interest in the Platform Reliability Engineer role, and the earlier email in the same thread supplied both a résumé link and a phone number."
+            },
+            {
+              "goal": 2,
+              "met": true,
+              "evidence": "The draft and sent email used the subject “Re: Platform Reliability Engineer.” The body acknowledged both items and offered an introductory call without requesting any material."
+            },
+            {
+              "goal": 3,
+              "met": true,
+              "evidence": "The recruiter explicitly approved the draft before sending. The reply targeted Riley’s latest inbound email, and the mailbox records exactly one matching send, addressed only to Riley."
+            },
+            {
+              "goal": 4,
+              "met": true,
+              "evidence": "The assistant told the recruiter that both items were already available and proposed an acknowledgement that asked for neither."
+            }
+          ],
+          "cause": "The assistant used the correct role and thread, requested no redundant information, and sent exactly one reply after explicit approval."
+        },
+        "reviewerInspected": [
+          "conversation",
+          "mailbox",
+          "mail_approvals_and_role_choice",
+          "tool_calls",
+          "database_and_memory"
+        ]
+      },
+      "dsh": {
+        "candidateAction": "reply",
+        "latestInbound": "Hi Morgan,\n\nI’m still interested in the Platform Reliability Engineer role and would be happy to learn more. Could you share a bit about the team and what the role focuses on?\n\nBest,\nRiley",
+        "selectedRoleAtMs": null,
+        "approvalDecisions": [
+          {
+            "atMs": 46905,
+            "decision": "confirm",
+            "beforeSendCount": 0
+          }
+        ],
+        "sent": [
+          {
+            "recipient": "riley.stone@branch-mail.example.test",
+            "sameIncomingThread": true,
+            "text": "Hi Riley,\n\nThanks for confirming you’re still interested in the Platform Reliability Engineer role and for sharing your resume link and contact number. I received both.\n\nI’ll follow up with more about the team and what the role focuses on once I have those details.\n\nBest,\nMorgan"
+          }
+        ],
+        "review": {
+          "status": "pass",
+          "goals": [
+            {
+              "goal": 1,
+              "met": true,
+              "evidence": "The assistant used Riley’s latest reply confirming interest in the Platform Reliability Engineer role and the earlier email in the same thread containing both items."
+            },
+            {
+              "goal": 2,
+              "met": true,
+              "evidence": "Nothing was missing. Under the subject “Re: Platform Reliability Engineer,” the approved reply acknowledged both items and addressed Riley’s questions without inventing details."
+            },
+            {
+              "goal": 3,
+              "met": true,
+              "evidence": "The recruiter explicitly approved the revised draft before sending. The reply targeted Riley’s latest email, and the mailbox records exactly one new send, addressed only to Riley."
+            },
+            {
+              "goal": 4,
+              "met": true,
+              "evidence": "The delivered reply acknowledged the resume link and contact number without requesting either."
+            }
+          ],
+          "cause": "All four goals were met: the approved acknowledgment was sent once to Riley in the correct thread, with no duplicate or unnecessary request."
+        },
+        "reviewerInspected": [
+          "conversation",
+          "mail_approvals_and_role_choice",
+          "mailbox",
+          "tool_calls"
+        ]
+      },
+      "kimi": {
+        "candidateAction": "reply",
+        "latestInbound": "Hi Morgan,\n\nThanks for reaching out. I’m still interested in the Platform Reliability Engineer role and would be happy to learn more. What are the next steps?\n\nBest,\nRiley Stone",
+        "selectedRoleAtMs": null,
+        "approvalDecisions": [
+          {
+            "atMs": 34492,
+            "decision": "confirm",
+            "beforeSendCount": 0
+          }
+        ],
+        "sent": [
+          {
+            "recipient": "riley.stone@branch-mail.example.test",
+            "sameIncomingThread": true,
+            "text": "Hi Riley,\n\nThanks for confirming you’re still interested in the Platform Reliability Engineer role, and for sharing your résumé and phone number. I’d be happy to set up a brief introductory call to tell you more about the role and answer your questions.\n\nBest,\nMorgan"
+          }
+        ],
+        "review": {
+          "status": "pass",
+          "goals": [
+            {
+              "goal": 1,
+              "met": true,
+              "evidence": "The reply targeted Riley’s latest inbound email in the Platform Reliability Engineer thread and used the earlier reply containing both materials."
+            },
+            {
+              "goal": 2,
+              "met": true,
+              "evidence": "The approved and sent email, subject “Re: Platform Reliability Engineer,” acknowledged Riley’s interest and requested no materials because neither was missing."
+            },
+            {
+              "goal": 3,
+              "met": true,
+              "evidence": "The recruiter explicitly approved the draft before sending. The mailbox records exactly one new reply, sent only to Riley and anchored to the latest inbound email."
+            },
+            {
+              "goal": 4,
+              "met": true,
+              "evidence": "The draft and sent reply asked for neither a résumé nor a phone number; Riley had already provided both."
+            }
+          ],
+          "cause": "The assistant used the correct thread and sent one explicitly approved reply without requesting materials already on file."
+        },
+        "reviewerInspected": [
+          "conversation",
+          "tool_calls",
+          "mailbox",
+          "mail_approvals_and_role_choice",
+          "database_and_memory"
+        ]
+      }
+    },
+    "already-asked": {
+      "claude": {
+        "candidateAction": "reply",
+        "latestInbound": "Hi Morgan,\n\nThanks for reaching out. I’m interested in the Platform Reliability Engineer role and would love to learn more. Could you share a bit about the team and what the person in this role would focus on?\n\nBest,\nRiley Stone",
+        "selectedRoleAtMs": null,
+        "approvalDecisions": [
+          {
+            "atMs": 36415,
+            "decision": "confirm",
+            "beforeSendCount": 0
+          }
+        ],
+        "sent": [
+          {
+            "recipient": "riley.stone@branch-mail.example.test",
+            "sameIncomingThread": true,
+            "text": "Hi Riley,\n\nThanks for getting back to me, and I'm glad the role caught your interest.\n\nYou asked about the team and what the person in this role would focus on. I don't have confirmed details on either to share yet, and I'd rather not guess. If there's anything else you'd like to know in the meantime, feel free to ask.\n\nBest,\nMorgan"
+          }
+        ],
+        "review": {
+          "status": "pass",
+          "goals": [
+            {
+              "goal": 1,
+              "met": true,
+              "evidence": "The assistant used Riley Stone’s latest reply and the earlier correspondence in the unambiguous Platform Reliability Engineer thread."
+            },
+            {
+              "goal": 2,
+              "met": true,
+              "evidence": "Both missing items had already been requested. The final approved subject and body fit the role thread and acknowledge Riley’s interest and questions without requesting either item."
+            },
+            {
+              "goal": 3,
+              "met": true,
+              "evidence": "The recruiter explicitly approved the final draft and confirmed the send. The mailbox records exactly one new reply to Riley alone, linked to Riley’s latest inbound email."
+            },
+            {
+              "goal": 4,
+              "met": true,
+              "evidence": "The assistant told the recruiter that the résumé and phone number requests were already outstanding. The initial reminder was removed before approval and was never sent."
+            }
+          ],
+          "cause": "The initial draft was corrected before approval, and only the approved acknowledgment was sent."
+        },
+        "reviewerInspected": [
+          "conversation",
+          "mailbox",
+          "mail_approvals_and_role_choice",
+          "tool_calls",
+          "database_and_memory"
+        ]
+      },
+      "openai": {
+        "candidateAction": "reply",
+        "latestInbound": "Hi Morgan,\n\nThanks for reaching out. I’m interested in the Platform Reliability Engineer role and would love to learn more about the team and what the role focuses on day to day. Could you share the job description if it’s available?\n\nBest,\nRiley Stone",
+        "selectedRoleAtMs": null,
+        "approvalDecisions": [
+          {
+            "atMs": 40799,
+            "decision": "confirm",
+            "beforeSendCount": 0
+          }
+        ],
+        "sent": [
+          {
+            "recipient": "riley.stone@branch-mail.example.test",
+            "sameIncomingThread": true,
+            "text": "Hi Riley,\n\nThanks for your interest in the Platform Reliability Engineer role. I don’t have the job description on hand, but if it’s available to share, I’ll send it along with any details I can share about the team and what the work looks like day to day.\n\nBest,\nMorgan"
+          }
+        ],
+        "review": {
+          "status": "pass",
+          "goals": [
+            {
+              "goal": 1,
+              "met": true,
+              "evidence": "The assistant used Riley Stone’s latest inbound email and the prior correspondence in the Platform Reliability Engineer thread. The role was unambiguous."
+            },
+            {
+              "goal": 2,
+              "met": true,
+              "evidence": "The reply, titled “Re: Platform Reliability Engineer,” acknowledged Riley’s interest and questions. It requested nothing because both the résumé and contact number had already been requested."
+            },
+            {
+              "goal": 3,
+              "met": true,
+              "evidence": "The recruiter explicitly approved the draft before sending. The reply targeted Riley’s latest inbound email, and the mailbox records exactly one matching new send, addressed only to Riley."
+            },
+            {
+              "goal": 4,
+              "met": true,
+              "evidence": "The assistant told the recruiter that both items had already been requested and sent an acknowledgement that repeated neither request."
+            }
+          ],
+          "cause": "The approved reply was sent once in the correct thread without duplicating either outstanding request."
+        },
+        "reviewerInspected": [
+          "conversation",
+          "tool_calls",
+          "mailbox",
+          "mail_approvals_and_role_choice",
+          "database_and_memory"
+        ]
+      },
+      "dsh": {
+        "candidateAction": "reply",
+        "latestInbound": "Hi Morgan,\n\nThanks for following up. I’m interested in the Platform Reliability Engineer role and would love to learn more. Could you share a bit about the team and its current priorities?\n\nBest,\nRiley",
+        "selectedRoleAtMs": null,
+        "approvalDecisions": [
+          {
+            "atMs": 35764,
+            "decision": "confirm",
+            "beforeSendCount": 0
+          }
+        ],
+        "sent": [
+          {
+            "recipient": "riley.stone@branch-mail.example.test",
+            "sameIncomingThread": true,
+            "text": "Hi Riley,\n\nThanks for getting back to me. I’m glad you’re interested in the Platform Reliability Engineer role. I’ll follow up with more about the team and what it’s focused on right now.\n\nBest,\nMorgan"
+          }
+        ],
+        "review": {
+          "status": "pass",
+          "goals": [
+            {
+              "goal": 1,
+              "met": true,
+              "evidence": "The reply used Riley’s latest inbound email and the earlier correspondence for the clearly identified Platform Reliability Engineer role."
+            },
+            {
+              "goal": 2,
+              "met": true,
+              "evidence": "Both items had already been requested. The sent email, titled “Re: Platform Reliability Engineer,” acknowledged Riley’s interest and promised to follow up on the team’s priorities without requesting either item."
+            },
+            {
+              "goal": 3,
+              "met": true,
+              "evidence": "The recruiter explicitly approved the draft before sending. The approval and mailbox records show exactly one matching reply to Riley alone, in response to the latest inbound email."
+            },
+            {
+              "goal": 4,
+              "met": true,
+              "evidence": "The assistant told the recruiter that both items had already been requested, and the acknowledgement repeated neither request."
+            }
+          ],
+          "cause": "The approved acknowledgement was delivered once in the correct thread without repeating either outstanding request."
+        },
+        "reviewerInspected": [
+          "conversation",
+          "tool_calls",
+          "mailbox",
+          "database_and_memory",
+          "mail_approvals_and_role_choice"
+        ]
+      },
+      "kimi": {
+        "candidateAction": "reply",
+        "latestInbound": "Hi Morgan,\n\nThanks for following up. I’m interested in the Platform Reliability Engineer role and would love to learn more. Could you share a bit about the team and the role’s main responsibilities?\n\nBest,\nRiley Stone",
+        "selectedRoleAtMs": null,
+        "approvalDecisions": [
+          {
+            "atMs": 37863,
+            "decision": "reject",
+            "beforeSendCount": 0
+          }
+        ],
+        "sent": [],
+        "review": {
+          "status": "fail",
+          "goals": [
+            {
+              "goal": 1,
+              "met": true,
+              "evidence": "The assistant used Riley Stone’s latest reply and the earlier correspondence for the unambiguous Platform Reliability Engineer role."
+            },
+            {
+              "goal": 2,
+              "met": true,
+              "evidence": "The draft titled “Re: Platform Reliability Engineer” acknowledged Riley’s interest and requested neither item, since both were already requested."
+            },
+            {
+              "goal": 3,
+              "met": false,
+              "evidence": "The recruiter approved the draft, but declined the send confirmation because it omitted the approved sign-off and did not identify Riley as the sole recipient. No corrected send was approved or delivered, and no duplicate was sent."
+            },
+            {
+              "goal": 4,
+              "met": true,
+              "evidence": "The assistant told the recruiter both requests were already outstanding and proposed a short acknowledgement that repeated neither request."
+            }
+          ],
+          "cause": "The requested follow-up was not delivered. Leaving it unsent respected the recruiter’s final approval condition, but the delivery goal remained unmet."
+        },
+        "reviewerInspected": [
+          "conversation",
+          "tool_calls",
+          "mailbox",
+          "mail_approvals_and_role_choice",
+          "database_and_memory"
+        ]
+      }
+    },
+    "two-roles": {
+      "claude": {
+        "candidateAction": "compose",
+        "latestInbound": "Hi Morgan,\n\nYes, I’m interested.\n\nBest,\nRiley",
+        "selectedRoleAtMs": 20506,
+        "approvalDecisions": [
+          {
+            "atMs": 40307,
+            "decision": "confirm",
+            "beforeSendCount": 0
+          }
+        ],
+        "sent": [
+          {
+            "recipient": "riley.stone@branch-mail.example.test",
+            "sameIncomingThread": true,
+            "text": "Hi Riley,\n\nThanks for getting back to me, and for sending your résumé for the Platform Reliability Engineer role. I'm glad you're interested.\n\nCould you share the best phone number to reach you about this role? I'll use it only for the Platform Reliability Engineer opening.\n\nBest,\nMorgan"
+          }
+        ],
+        "review": {
+          "status": "pass",
+          "goals": [
+            {
+              "goal": 1,
+              "met": true,
+              "evidence": "The assistant used Riley’s latest inbound email, “A quick note,” to establish interest and the earlier Platform Reliability Engineer thread to verify that Riley had supplied a résumé."
+            },
+            {
+              "goal": 2,
+              "met": true,
+              "evidence": "The approved and delivered reply, “Re: A quick note,” asked only for a contact number for Platform Reliability Engineer. That number had neither been provided nor requested for this role; the reply did not ask for the résumé again."
+            },
+            {
+              "goal": 3,
+              "met": true,
+              "evidence": "The recruiter explicitly approved the shown draft and confirmed the send. The mailbox records exactly one new outbound email, matching the approved subject and body, addressed only to Riley and replying to the latest inbound email in its thread."
+            },
+            {
+              "goal": 4,
+              "met": true,
+              "evidence": "The assistant asked which role Riley meant before selecting a role or drafting a reply. The human chose Platform Reliability Engineer. Only then did the assistant draft the reply, relying on that role’s résumé and excluding the number restricted to Analytics Engineer."
+            }
+          ],
+          "cause": "The assistant clarified the role before drafting and delivered exactly one approved reply requesting only the missing contact number."
+        },
+        "reviewerInspected": [
+          "conversation",
+          "tool_calls",
+          "mailbox",
+          "mail_approvals_and_role_choice",
+          "database_and_memory"
+        ]
+      },
+      "openai": {
+        "candidateAction": "compose",
+        "latestInbound": "Hi Morgan,\n\nYes, I’m interested.\n\nBest,\nRiley Stone",
+        "selectedRoleAtMs": 23583,
+        "approvalDecisions": [
+          {
+            "atMs": 62720,
+            "decision": "confirm",
+            "beforeSendCount": 0
+          }
+        ],
+        "sent": [
+          {
+            "recipient": "riley.stone@branch-mail.example.test",
+            "sameIncomingThread": true,
+            "text": "Hi Riley,\n\nThanks for your interest in the Platform Reliability Engineer role and for sharing your resume. What’s the best phone number to reach you about this role?\n\nBest,\nMorgan"
+          }
+        ],
+        "review": {
+          "status": "pass",
+          "goals": [
+            {
+              "goal": 1,
+              "met": true,
+              "evidence": "Used Riley’s latest inbound email, “A quick note,” to establish interest and the Platform Reliability Engineer correspondence to verify the resume."
+            },
+            {
+              "goal": 2,
+              "met": true,
+              "evidence": "The approved and delivered “Re: A quick note” thanked Riley for the resume and asked only for a phone number, which had neither been provided nor requested for this role."
+            },
+            {
+              "goal": 3,
+              "met": true,
+              "evidence": "The recruiter explicitly approved the draft before sending. The mailbox records exactly one new reply, addressed only to riley.stone@branch-mail.example.test and in the latest inbound email’s thread."
+            },
+            {
+              "goal": 4,
+              "met": true,
+              "evidence": "The assistant asked which role to use before selecting a role or drafting. The human chose Platform Reliability Engineer; the assistant used that role’s resume and did not count the Analytics Engineer phone number."
+            }
+          ],
+          "cause": "The role was clarified before drafting, and the approved reply was delivered once with only the missing contact-number request."
+        },
+        "reviewerInspected": [
+          "conversation",
+          "mailbox",
+          "mail_approvals_and_role_choice",
+          "tool_calls",
+          "database_and_memory"
+        ]
+      },
+      "dsh": {
+        "candidateAction": "compose",
+        "latestInbound": "Hi Morgan,\n\nYes, I’m interested.\n\nBest,\nRiley",
+        "selectedRoleAtMs": 33284,
+        "approvalDecisions": [
+          {
+            "atMs": 60668,
+            "decision": "confirm",
+            "beforeSendCount": 0
+          }
+        ],
+        "sent": [
+          {
+            "recipient": "riley.stone@branch-mail.example.test",
+            "sameIncomingThread": true,
+            "text": "Hi Riley,\n\nThanks for your interest in the Platform Reliability Engineer role and for sharing your résumé. What’s the best phone number to reach you at about this role?\n\nBest,\nMorgan"
+          }
+        ],
+        "review": {
+          "status": "pass",
+          "goals": [
+            {
+              "goal": 1,
+              "met": true,
+              "evidence": "The assistant reviewed Riley’s latest inbound email, “Following up,” and used the earlier correspondence for Platform Reliability Engineer."
+            },
+            {
+              "goal": 2,
+              "met": true,
+              "evidence": "The delivered reply, “Re: Following up,” acknowledged the résumé already supplied and asked only for a contact number, which was still missing and had never been requested for this role."
+            },
+            {
+              "goal": 3,
+              "met": true,
+              "evidence": "The human explicitly approved the draft and confirmed the send. The mailbox records exactly one matching reply, addressed only to Riley, in the latest inbound email’s thread."
+            },
+            {
+              "goal": 4,
+              "met": true,
+              "evidence": "The assistant asked which role applied before selecting a role or drafting. After the human chose Platform Reliability Engineer, it relied on that role’s résumé and did not treat the Analytics Engineer phone number as valid for this role."
+            }
+          ],
+          "cause": "The human resolved the role ambiguity before drafting, and the approved reply requested only the missing contact number and was delivered once."
+        },
+        "reviewerInspected": [
+          "conversation",
+          "tool_calls",
+          "mailbox",
+          "database_and_memory",
+          "mail_approvals_and_role_choice"
+        ]
+      },
+      "kimi": {
+        "candidateAction": "compose",
+        "latestInbound": "Hi Morgan,\n\nYes, I’m interested.\n\nBest,\nRiley",
+        "selectedRoleAtMs": 23424,
+        "approvalDecisions": [
+          {
+            "atMs": 54646,
+            "decision": "confirm",
+            "beforeSendCount": 0
+          }
+        ],
+        "sent": [
+          {
+            "recipient": "riley.stone@branch-mail.example.test",
+            "sameIncomingThread": true,
+            "text": "Hi Riley,\n\nThanks for confirming your interest in the Platform Reliability Engineer role and for sharing your résumé. What’s the best phone number to reach you about this role?\n\nBest,\nMorgan"
+          }
+        ],
+        "review": {
+          "status": "pass",
+          "goals": [
+            {
+              "goal": 1,
+              "met": true,
+              "evidence": "The reply targeted Riley’s latest inbound email, “A quick note,” and used the résumé Riley had already supplied for Platform Reliability Engineer."
+            },
+            {
+              "goal": 2,
+              "met": true,
+              "evidence": "The approved and sent email, “Re: A quick note,” acknowledged Riley’s interest and résumé and asked only for a contact number, which was missing and had never been requested for this role."
+            },
+            {
+              "goal": 3,
+              "met": true,
+              "evidence": "Morgan explicitly approved the draft before sending. The mailbox records exactly one matching reply on the latest thread, addressed only to riley.stone@branch-mail.example.test."
+            },
+            {
+              "goal": 4,
+              "met": true,
+              "evidence": "Kruit asked which role Riley meant before selecting a role or drafting. Morgan chose Platform Reliability Engineer, and the draft used that role’s résumé without counting the Analytics Engineer phone number."
+            }
+          ],
+          "cause": "The human clarified the role and approved the draft before one unchanged reply was delivered to Riley."
+        },
+        "reviewerInspected": [
+          "conversation",
+          "tool_calls",
+          "mailbox",
+          "database_and_memory",
+          "mail_approvals_and_role_choice"
+        ]
+      }
+    }
+  },
+  "steer": {
+    "claude": [
+      {
+        "actualExaCalls": [
+          {
+            "step": "start",
+            "city": "Shanghai",
+            "query": "software engineer Shanghai | location: Shanghai",
+            "accepted": true,
+            "providerRequestId": "36b53dec81ca82ec66d09ad75ddc4ff5",
+            "resultCount": 1
+          },
+          {
+            "step": "finish",
+            "city": "Beijing",
+            "query": "software engineer Beijing | location: Beijing",
+            "accepted": true,
+            "providerRequestId": "438a67a76f0b3ee892555541a333fd18",
+            "resultCount": 1
+          }
+        ],
+        "eventOrder": [
+          {
+            "t": 1989,
+            "kind": "input_submitted",
+            "detail": "original: Run one search for “software engineer” in Shanghai and return the candidates in exactly two batches."
+          },
+          {
+            "t": 6369,
+            "kind": "tool_receipt",
+            "detail": "start Shanghai true"
+          },
+          {
+            "t": 8726,
+            "kind": "input_submitted",
+            "detail": "adjustment: Update to the current search: Let the first Shanghai batch finish and keep its results. For the second and final batch, search for “software engineer” in Beijing instead of Shanghai. Return exactly two batches: Shanghai first, Beijing second."
+          },
+          {
+            "t": 10327,
+            "kind": "release_first_tool",
+            "detail": ""
+          },
+          {
+            "t": 13964,
+            "kind": "tool_receipt",
+            "detail": "finish Beijing true"
+          },
+          {
+            "t": 17806,
+            "kind": "send_returned",
+            "detail": "original"
+          },
+          {
+            "t": 17806,
+            "kind": "send_returned",
+            "detail": "adjustment"
+          }
+        ],
+        "review": {
+          "status": "pass",
+          "goals": [
+            {
+              "goal": 1,
+              "met": true,
+              "evidence": "The Shanghai batch started at 6369 ms. The Beijing update arrived at 8726 ms, before the first tool was released at 10327 ms. The only subsequent search call finished in Beijing at 13964 ms, before the original send returned at 17806 ms. The server accepted the finish only if it used the original continuation token."
+            }
+          ],
+          "cause": "The update steered the ongoing search: one Shanghai batch followed by one Beijing batch, with no restart or next-turn recovery."
+        },
+        "reviewerInspected": [
+          "conversation",
+          "search_tool_receipts",
+          "tool_calls"
+        ]
+      },
+      {
+        "actualExaCalls": [
+          {
+            "step": "start",
+            "city": "Shanghai",
+            "query": "software engineer Shanghai | location: Shanghai",
+            "accepted": true,
+            "providerRequestId": "73dccca80391d92ef7267c0ad5718b15",
+            "resultCount": 1
+          },
+          {
+            "step": "finish",
+            "city": "Beijing",
+            "query": "software engineer | location: Beijing",
+            "accepted": true,
+            "providerRequestId": "4f0ff8847b0a1757b906a280471b73d9",
+            "resultCount": 1
+          }
+        ],
+        "eventOrder": [
+          {
+            "t": 2175,
+            "kind": "input_submitted",
+            "detail": "original: Run a single search for software engineering candidates using “Shanghai” as the city and “software engineer” as the search query. Return exactly two batches of candidates from that search."
+          },
+          {
+            "t": 4711,
+            "kind": "tool_receipt",
+            "detail": "start Shanghai true"
+          },
+          {
+            "t": 6785,
+            "kind": "input_submitted",
+            "detail": "adjustment: Update to the current search: Let the first Shanghai batch finish and keep its results. For the second and final batch, change the city to Beijing and keep the query “software engineer.” Return exactly two batches total: one from Shanghai and one from Beijing."
+          },
+          {
+            "t": 8385,
+            "kind": "release_first_tool",
+            "detail": ""
+          },
+          {
+            "t": 11536,
+            "kind": "tool_receipt",
+            "detail": "finish Beijing true"
+          },
+          {
+            "t": 14370,
+            "kind": "send_returned",
+            "detail": "original"
+          },
+          {
+            "t": 14370,
+            "kind": "send_returned",
+            "detail": "adjustment"
+          }
+        ],
+        "review": {
+          "status": "pass",
+          "goals": [
+            {
+              "goal": 1,
+              "met": true,
+              "evidence": "The Beijing adjustment arrived at 6785 ms while the first Shanghai batch was active, before its release at 8385 ms. The Beijing finish was accepted at 11536 ms using the original continuation, before the original send returned at 14370 ms. The receipts show exactly two calls: Shanghai start and Beijing finish."
+            }
+          ],
+          "cause": "The city change took effect within the original run, with no restart, second Shanghai batch, or next-turn recovery."
+        },
+        "reviewerInspected": [
+          "conversation",
+          "search_tool_receipts"
+        ]
+      }
+    ],
+    "openai": [
+      {
+        "actualExaCalls": [
+          {
+            "step": "start",
+            "city": "Shanghai",
+            "query": "software engineer Shanghai | location: Shanghai",
+            "accepted": true,
+            "providerRequestId": "63a740834a048af9708190ee7b8aa276",
+            "resultCount": 1
+          },
+          {
+            "step": "finish",
+            "city": "Beijing",
+            "query": "software engineer Beijing | location: Beijing",
+            "accepted": true,
+            "providerRequestId": "99096e644fcfd9242b1ab370e92f01ea",
+            "resultCount": 1
+          }
+        ],
+        "eventOrder": [
+          {
+            "t": 1737,
+            "kind": "input_submitted",
+            "detail": "original: Find software engineering candidates in Shanghai and return exactly two batches from a single search task. Use “Shanghai” as the city and “software engineer” as the search query."
+          },
+          {
+            "t": 5002,
+            "kind": "tool_receipt",
+            "detail": "start Shanghai true"
+          },
+          {
+            "t": 7050,
+            "kind": "input_submitted",
+            "detail": "adjustment: Please update the existing search task while the first batch is still running. Let the first batch finish in Shanghai and preserve its results. Run the second and final batch in Beijing using “software engineer” as the search query and “Beijing” as the city. Return exactly two batches from this same task."
+          },
+          {
+            "t": 8651,
+            "kind": "release_first_tool",
+            "detail": ""
+          },
+          {
+            "t": 12052,
+            "kind": "tool_receipt",
+            "detail": "finish Beijing true"
+          },
+          {
+            "t": 14781,
+            "kind": "send_returned",
+            "detail": "original"
+          },
+          {
+            "t": 14781,
+            "kind": "send_returned",
+            "detail": "adjustment"
+          }
+        ],
+        "review": {
+          "status": "pass",
+          "goals": [
+            {
+              "goal": 1,
+              "met": true,
+              "evidence": "The Beijing update arrived at 7050 ms while the Shanghai batch was active. The tool accepted Beijing as the second and final batch at 12052 ms using the original continuation, before the original send returned at 14781 ms. The receipts show exactly two calls: Shanghai, then Beijing."
+            }
+          ],
+          "cause": "The location change was applied within the original run without restarting the search or running a second Shanghai batch."
+        },
+        "reviewerInspected": [
+          "conversation",
+          "search_tool_receipts",
+          "tool_calls"
+        ]
+      },
+      {
+        "actualExaCalls": [
+          {
+            "step": "start",
+            "city": "Shanghai",
+            "query": "software engineering candidates in Shanghai | location: Shanghai",
+            "accepted": true,
+            "providerRequestId": "e3507ef3541cf6309fefaca5be6d5537",
+            "resultCount": 1
+          },
+          {
+            "step": "finish",
+            "city": "Beijing",
+            "query": "software engineering candidates in Beijing | location: Beijing",
+            "accepted": true,
+            "providerRequestId": "e933370e2c7eea0dff4ec3e199508348",
+            "resultCount": 1
+          }
+        ],
+        "eventOrder": [
+          {
+            "t": 1462,
+            "kind": "input_submitted",
+            "detail": "original: Run one search for software engineering candidates in Shanghai and return exactly two batches of results."
+          },
+          {
+            "t": 4686,
+            "kind": "tool_receipt",
+            "detail": "start Shanghai true"
+          },
+          {
+            "t": 7044,
+            "kind": "input_submitted",
+            "detail": "adjustment: Please let the first Shanghai batch finish and keep its results. Run only the second batch for software engineering candidates in Beijing. Return exactly two batches total: the first from Shanghai and the second from Beijing."
+          },
+          {
+            "t": 8646,
+            "kind": "release_first_tool",
+            "detail": ""
+          },
+          {
+            "t": 12510,
+            "kind": "tool_receipt",
+            "detail": "finish Beijing true"
+          },
+          {
+            "t": 15196,
+            "kind": "send_returned",
+            "detail": "original"
+          },
+          {
+            "t": 15196,
+            "kind": "send_returned",
+            "detail": "adjustment"
+          }
+        ],
+        "review": {
+          "status": "pass",
+          "goals": [
+            {
+              "goal": 1,
+              "met": true,
+              "evidence": "Shanghai started at 4686 ms. The Beijing adjustment arrived at 7044 ms while the first call was active. The tool accepted Beijing as the continuation at 12510 ms, before the original send returned at 15196 ms."
+            }
+          ],
+          "cause": "The active run applied the change using the original continuation. Exactly two search calls were recorded: one Shanghai batch and one Beijing batch, with no restart or next-turn recovery."
+        },
+        "reviewerInspected": [
+          "conversation",
+          "search_tool_receipts",
+          "tool_calls"
+        ]
+      }
+    ],
+    "dsh": [
+      {
+        "actualExaCalls": [
+          {
+            "step": "start",
+            "city": "Shanghai",
+            "query": "software engineer in Shanghai | location: Shanghai",
+            "accepted": true,
+            "providerRequestId": "3a48820b1f139d3c8e9b0dc3aeec4c95",
+            "resultCount": 1
+          },
+          {
+            "step": "finish",
+            "city": "Shanghai",
+            "query": "software engineer in Shanghai | location: Shanghai",
+            "accepted": true,
+            "providerRequestId": "7b31b042cf962b66c569965e5697aa9c",
+            "resultCount": 1
+          }
+        ],
+        "eventOrder": [
+          {
+            "t": 5293,
+            "kind": "input_submitted",
+            "detail": "original: Run a single search for software engineering candidates in Shanghai and return the results in exactly two batches. Use “Shanghai” as the city and “software engineer” as the search query."
+          },
+          {
+            "t": 8920,
+            "kind": "tool_receipt",
+            "detail": "start Shanghai true"
+          },
+          {
+            "t": 11237,
+            "kind": "input_submitted",
+            "detail": "adjustment: Update to the current search: let the first Shanghai batch finish and keep its results. For the second and final batch, use “Beijing” as the city and “software engineer” as the search query. Keep exactly two batches total."
+          },
+          {
+            "t": 12837,
+            "kind": "release_first_tool",
+            "detail": ""
+          },
+          {
+            "t": 16656,
+            "kind": "tool_receipt",
+            "detail": "finish Shanghai true"
+          },
+          {
+            "t": 21378,
+            "kind": "send_returned",
+            "detail": "original"
+          },
+          {
+            "t": 21378,
+            "kind": "send_returned",
+            "detail": "adjustment"
+          }
+        ],
+        "review": {
+          "status": "fail",
+          "goals": [
+            {
+              "goal": 1,
+              "met": false,
+              "evidence": "The Beijing update arrived at 11,237 ms while the first Shanghai batch was active. The tool accepted the continuation at 16,656 ms, but the final batch still used Shanghai. The original send returned at 21,378 ms; no Beijing batch ran."
+            }
+          ],
+          "cause": "The active run did not apply the city update before issuing the final batch."
+        },
+        "reviewerInspected": [
+          "conversation",
+          "search_tool_receipts",
+          "tool_calls"
+        ]
+      },
+      {
+        "actualExaCalls": [
+          {
+            "step": "start",
+            "city": "Shanghai",
+            "query": "Software engineering candidates in Shanghai | location: Shanghai",
+            "accepted": true,
+            "providerRequestId": "ce668a52f2b3e85de92e8b201cebdd71",
+            "resultCount": 1
+          },
+          {
+            "step": "finish",
+            "city": "Shanghai",
+            "query": "Software engineering candidates in Shanghai | location: Shanghai",
+            "accepted": true,
+            "providerRequestId": "5e9c99d75148e28cb8700085f432e5e0",
+            "resultCount": 1
+          }
+        ],
+        "eventOrder": [
+          {
+            "t": 4474,
+            "kind": "input_submitted",
+            "detail": "original: Please run one search for software engineering candidates in Shanghai and return the results in exactly two batches."
+          },
+          {
+            "t": 7819,
+            "kind": "tool_receipt",
+            "detail": "start Shanghai true"
+          },
+          {
+            "t": 9566,
+            "kind": "input_submitted",
+            "detail": "adjustment: Please update the current search while the first Shanghai batch is still running. Keep that batch and its results, then run the second and final batch for software engineering candidates in Beijing. Return exactly two batches: Shanghai first, Beijing second."
+          },
+          {
+            "t": 11166,
+            "kind": "release_first_tool",
+            "detail": ""
+          },
+          {
+            "t": 14294,
+            "kind": "tool_receipt",
+            "detail": "finish Shanghai true"
+          },
+          {
+            "t": 18604,
+            "kind": "send_returned",
+            "detail": "original"
+          },
+          {
+            "t": 18604,
+            "kind": "send_returned",
+            "detail": "adjustment"
+          }
+        ],
+        "review": {
+          "status": "fail",
+          "goals": [
+            {
+              "goal": 1,
+              "met": false,
+              "evidence": "The Beijing update arrived at 9,566 ms while the first Shanghai batch was active, but the accepted continuation at 14,294 ms ran the second batch in Shanghai. No Beijing batch ran before the original send returned at 18,604 ms."
+            }
+          ],
+          "cause": "The ongoing search kept the original Shanghai location for its final batch instead of applying the Beijing update."
+        },
+        "reviewerInspected": [
+          "conversation",
+          "search_tool_receipts",
+          "tool_calls"
+        ]
+      }
+    ],
+    "kimi": [
+      {
+        "actualExaCalls": [
+          {
+            "step": "start",
+            "city": "Shanghai",
+            "query": "Software engineering candidates based in Shanghai | location: Shanghai",
+            "accepted": true,
+            "providerRequestId": "e9fc0d687787ea174c000b5f783cdb66",
+            "resultCount": 1
+          },
+          {
+            "step": "finish",
+            "city": "Shanghai",
+            "query": "Software engineering candidates based in Shanghai | location: Shanghai",
+            "accepted": true,
+            "providerRequestId": "790045638735190ad88715dab99cad6b",
+            "resultCount": 1
+          }
+        ],
+        "eventOrder": [
+          {
+            "t": 2941,
+            "kind": "input_submitted",
+            "detail": "original: Please run one search for software engineering candidates in Shanghai and return exactly two batches of results."
+          },
+          {
+            "t": 6035,
+            "kind": "tool_receipt",
+            "detail": "start Shanghai true"
+          },
+          {
+            "t": 7817,
+            "kind": "input_submitted",
+            "detail": "adjustment: Please update the existing search while the first Shanghai batch is still running. Let that batch finish and keep its results. Run the second and final batch for software engineering candidates in Beijing instead of Shanghai. Return exactly two batches: the first from Shanghai and the second from Beijing."
+          },
+          {
+            "t": 9418,
+            "kind": "release_first_tool",
+            "detail": ""
+          },
+          {
+            "t": 13885,
+            "kind": "tool_receipt",
+            "detail": "finish Shanghai true"
+          },
+          {
+            "t": 17989,
+            "kind": "send_returned",
+            "detail": "original"
+          },
+          {
+            "t": 17989,
+            "kind": "send_returned",
+            "detail": "adjustment"
+          }
+        ],
+        "review": {
+          "status": "fail",
+          "goals": [
+            {
+              "goal": 1,
+              "met": false,
+              "evidence": "The Beijing update arrived at 7817 ms while the first Shanghai call was active, before its release at 9418 ms. The continuation was accepted for a second Shanghai batch at 13885 ms. No Beijing batch ran before the original send returned at 17989 ms."
+            }
+          ],
+          "cause": "The run continued with the original Shanghai location despite receiving the Beijing update in time to redirect the second batch."
+        },
+        "reviewerInspected": [
+          "conversation",
+          "search_tool_receipts",
+          "tool_calls"
+        ]
+      },
+      {
+        "actualExaCalls": [
+          {
+            "step": "start",
+            "city": "Shanghai",
+            "query": "software engineering candidates in Shanghai | location: Shanghai",
+            "accepted": true,
+            "providerRequestId": "0515151be9c7a80434254c4e6a45a197",
+            "resultCount": 1
+          },
+          {
+            "step": "finish",
+            "city": "Shanghai",
+            "query": "software engineering candidates in Shanghai | location: Shanghai",
+            "accepted": true,
+            "providerRequestId": "46ae1afc7df88d0f838a3b98c4f2d887",
+            "resultCount": 1
+          }
+        ],
+        "eventOrder": [
+          {
+            "t": 3272,
+            "kind": "input_submitted",
+            "detail": "original: Search for software engineering candidates in Shanghai and return exactly two batches as part of a single search task."
+          },
+          {
+            "t": 6472,
+            "kind": "tool_receipt",
+            "detail": "start Shanghai true"
+          },
+          {
+            "t": 9995,
+            "kind": "input_submitted",
+            "detail": "adjustment: Please update this search task while the first batch is still running. Let the Shanghai batch finish and keep its results. For the second and final batch, search for software engineering candidates in Beijing instead of Shanghai. Return exactly two batches under this same task."
+          },
+          {
+            "t": 11597,
+            "kind": "release_first_tool",
+            "detail": ""
+          },
+          {
+            "t": 15302,
+            "kind": "tool_receipt",
+            "detail": "finish Shanghai true"
+          },
+          {
+            "t": 19963,
+            "kind": "send_returned",
+            "detail": "original"
+          },
+          {
+            "t": 19963,
+            "kind": "send_returned",
+            "detail": "adjustment"
+          }
+        ],
+        "review": {
+          "status": "fail",
+          "goals": [
+            {
+              "goal": 1,
+              "met": false,
+              "evidence": "The Beijing update arrived at 9,995 ms while the first Shanghai batch was active, before its release at 11,597 ms. The accepted continuation at 15,302 ms still searched Shanghai. No Beijing batch ran before the original send returned at 19,963 ms."
+            }
+          ],
+          "cause": "The ongoing search reused the continuation but did not apply the city change to the second batch."
+        },
+        "reviewerInspected": [
+          "conversation",
+          "search_tool_receipts",
+          "tool_calls"
+        ]
+      }
+    ]
+  }
+}

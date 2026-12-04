@@ -3,6 +3,7 @@ import type { JudgeProviderConfig, SaveJudgeInput } from "@rakazo/contracts";
 import { JudgeProviderConfigSchema } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { credentialDigest } from "./credential-digest.js";
+import { evidenceQuestion, profilePassages } from "./judge-profile-evidence.js";
 
 /** Whether a person's profile shows a role's required language. */
 export type LanguageSignal = "confirmed" | "strong" | "possible" | "unknown" | "no sign";
@@ -28,7 +29,7 @@ export interface TextJudge {
     requirement: string,
     rows: readonly LanguageRow[],
     signal?: AbortSignal,
-  ): Promise<Map<string, LanguageSignal>>;
+  ): Promise<Map<string, { signal: LanguageSignal; evidence?: string }>>;
   /** Several yes/no questions about one text in one request: the probability of yes for each. */
   yesAll?(
     questions: Readonly<Record<string, string>>,
@@ -57,11 +58,11 @@ export type CriterionQuestion = {
 /**
  * Where a person is relative to the place a requirement states, whatever place that is, and the
  * level each answer counts as. Asked "does the profile show the place", a past job there passed.
+ * How near counts as nearby is the requirement's own wording, never a distance of ours (P4).
  */
 export const PLACE_TAGS = {
   there_now: "The current location is that place",
-  nearby:
-    "The current location is a neighbouring city in the same region, within about two hours of that place",
+  nearby: "The current location is not that place but near enough for the requirement as worded",
   there_before:
     "The current location is far from that place, and the person studied or worked in that place before",
   elsewhere: "The current location is far from that place, with no past job or school there",
@@ -70,13 +71,14 @@ export const PLACE_TAGS = {
 export type PlaceTag = keyof typeof PLACE_TAGS;
 const PLACE_LEVEL: Record<PlaceTag, CriterionVerdict["level"]> = {
   there_now: "strong",
-  nearby: "medium",
-  there_before: "weak",
+  nearby: "partial",
+  there_before: "partial",
   elsewhere: "opposite",
   not_stated: "silent",
 };
 
-export const CRITERION_LEVELS = ["strong", "medium", "weak", "silent", "opposite"] as const;
+/** P3's four levels: strong, partial, not stated (silent) and no (opposite). */
+export const CRITERION_LEVELS = ["strong", "partial", "silent", "opposite"] as const;
 /**
  * How clearly a profile shows one requirement, and how likely it shows the person does not meet
  * it. A profile that says nothing about a requirement is silent, which is not the opposite.
@@ -86,12 +88,12 @@ export type CriterionVerdict = {
   confidence: number;
   against: number;
   place?: PlaceTag;
+  evidence?: string;
 };
 
 const CRITERION_CHOICES = {
   strong: "The profile states it clearly, with detail or years",
-  medium: "The profile shows it but briefly or partly",
-  weak: "Only an indirect hint",
+  partial: "The profile shows it only briefly, partly or by an indirect hint",
   silent: "The profile says nothing either way about it",
   opposite: "The profile shows the person does not meet it",
 };
@@ -130,8 +132,8 @@ function languageCheck(url: string, apiKey: string, fetchImpl: typeof fetch) {
     requirement: string,
     rows: readonly LanguageRow[],
     signal?: AbortSignal,
-  ): Promise<Map<string, LanguageSignal>> => {
-    const signals = new Map<string, LanguageSignal>();
+  ): Promise<Map<string, { signal: LanguageSignal; evidence?: string }>> => {
+    const signals = new Map<string, { signal: LanguageSignal; evidence?: string }>();
     const batches: LanguageRow[][] = [];
     for (let at = 0; at < rows.length; at += LANGUAGE_BATCH)
       batches.push(rows.slice(at, at + LANGUAGE_BATCH));
@@ -142,17 +144,27 @@ function languageCheck(url: string, apiKey: string, fetchImpl: typeof fetch) {
           const response = await fetchImpl(url, {
             method: "POST",
             headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
-            body: JSON.stringify({ requirement, rows: batch }),
+            body: JSON.stringify({
+              requirement,
+              rows: batch.map((row) => ({ ...row, passages: profilePassages(row.profile) })),
+            }),
             signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
           });
           if (!response.ok) return;
           const { verdicts } = (await response.json()) as {
-            verdicts?: Record<string, { verdict?: unknown } | undefined>;
+            verdicts?: Record<string, { verdict?: unknown; evidence?: unknown } | undefined>;
           };
           for (const row of batch) {
             const verdict = verdicts?.[row.id]?.verdict;
             const signal = typeof verdict === "string" ? LANGUAGE_VERDICTS[verdict] : undefined;
-            if (signal) signals.set(row.id, signal);
+            const quote = verdicts?.[row.id]?.evidence;
+            if (signal)
+              signals.set(row.id, {
+                signal,
+                ...(typeof quote === "string" && quote.trim() && row.profile.includes(quote)
+                  ? { evidence: quote }
+                  : {}),
+              });
           }
         } catch {}
       }),
@@ -199,14 +211,21 @@ export function typeSafeJudge(
     },
     async criteria(state, requirements, signal) {
       try {
+        const passages = typeof state.profile === "string" ? profilePassages(state.profile) : {};
         const timeout = AbortSignal.timeout(CRITERIA_TIMEOUT_MS);
         const response = await fetchImpl("https://api.typesafe.ai/v1/systemone", {
           method: "POST",
           headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
           body: JSON.stringify({
             model: "jev-latest",
-            state,
+            state: { ...state, passages },
             questions: {
+              ...Object.fromEntries(
+                requirements.map((requirement, index) => [
+                  `e${index}`,
+                  evidenceQuestion(requirement.statement, passages),
+                ]),
+              ),
               ...Object.fromEntries(
                 requirements.map((requirement, index) => [
                   `q${index}`,
@@ -241,6 +260,12 @@ export function typeSafeJudge(
         const verdicts = new Map<string, CriterionVerdict>();
         for (const [index, requirement] of requirements.entries()) {
           const answer = body.answers?.[`q${index}`];
+          const selected = body.answers?.[`e${index}`]?.choice;
+          const quote =
+            typeof selected === "string" && Object.hasOwn(passages, selected)
+              ? passages[selected]
+              : undefined;
+          const evidence = quote ? { evidence: quote } : {};
           if (requirement.place) {
             const tag = answer?.choice as PlaceTag | undefined;
             if (!tag || !(tag in PLACE_TAGS) || typeof answer?.confidence !== "number") continue;
@@ -249,6 +274,7 @@ export function typeSafeJudge(
               confidence: answer.confidence,
               against: tag === "elsewhere" ? answer.confidence : 0,
               place: tag,
+              ...evidence,
             });
             continue;
           }
@@ -257,6 +283,7 @@ export function typeSafeJudge(
           const against = answer.probabilities?.opposite;
           verdicts.set(requirement.id, {
             level,
+            ...evidence,
             confidence: answer.confidence,
             against: typeof against === "number" ? against : level === "opposite" ? 1 : 0,
           });

@@ -4,8 +4,6 @@ import {
   createRunSecretWriter,
   normalizeSecretAskPurpose,
   reconcileManagedConnection,
-  resolveCompletedSecretLeftover,
-  resolveMissingRunSecretAction,
   runSecretKind,
   secretPausedToolResult,
   tryCompleteConnectionWithCode,
@@ -106,47 +104,6 @@ describe("commitConsumedRunSecret", () => {
     ).resolves.toBe(onPersistFailed);
 
     expect(deleteSecret).toHaveBeenCalledOnce();
-  });
-});
-
-describe("resolveCompletedSecretLeftover", () => {
-  it("drops a leftover OTP created before the effect completed", () => {
-    expect(
-      resolveCompletedSecretLeftover({
-        secretCreatedAt: new Date("2026-08-27T12:00:00.000Z"),
-        effectUpdatedAt: new Date("2026-08-27T12:00:05.000Z"),
-      }),
-    ).toBe("drop_leftover");
-  });
-
-  it("consumes a replacement OTP submitted after the effect completed", () => {
-    expect(
-      resolveCompletedSecretLeftover({
-        secretCreatedAt: new Date("2026-08-27T12:01:00.000Z"),
-        effectUpdatedAt: new Date("2026-08-27T12:00:05.000Z"),
-      }),
-    ).toBe("consume_replacement");
-  });
-});
-
-describe("resolveMissingRunSecretAction", () => {
-  it("replays a completed effect instead of asking again after the secret was deleted", () => {
-    const result = { ok: true, submitted: true, connected: true };
-    expect(resolveMissingRunSecretAction({ status: "completed", result })).toEqual({
-      action: "return",
-      result,
-    });
-  });
-
-  it("settles an in-flight attempt instead of re-asking for a consumed OTP", () => {
-    expect(resolveMissingRunSecretAction({ status: "executing" })).toEqual({
-      action: "settle_attempt",
-    });
-  });
-
-  it("asks again when the effect is still waiting for input", () => {
-    expect(resolveMissingRunSecretAction({ status: "intended" })).toEqual({ action: "ask" });
-    expect(resolveMissingRunSecretAction(undefined)).toEqual({ action: "ask" });
   });
 });
 

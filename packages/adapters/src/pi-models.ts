@@ -1,3 +1,4 @@
+import type { Api, Model } from "@earendil-works/pi-ai";
 import { calculateCost, getSupportedThinkingLevels } from "@earendil-works/pi-ai";
 import { builtinModels } from "@earendil-works/pi-ai/providers/all";
 import type { ModelOAuthSignInMode, ThinkingLevel } from "@rakazo/contracts";
@@ -230,6 +231,26 @@ export const scriptedCatalogEntry: PiCatalogEntry = {
   subscription: false,
 };
 
+type ModelRates = Pick<Model<Api>["cost"], "input" | "output" | "cacheRead" | "cacheWrite">;
+
+/** A price table entry with at least one rate above zero. */
+export function hasPrice(cost: ModelRates | undefined): boolean {
+  return Boolean(cost && Object.values(cost).some((rate) => typeof rate === "number" && rate > 0));
+}
+
+/**
+ * Each rate at its highest across the price table: what a model the table leaves unpriced is
+ * charged, so its calls are never $0 (P19). Undefined when the table prices nothing.
+ */
+export function highestCatalogRates(): ModelRates | undefined {
+  const rates: ModelRates = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+  for (const provider of supplementPiModels(builtinModels()).getProviders())
+    for (const model of provider.getModels())
+      for (const key of Object.keys(rates) as (keyof ModelRates)[])
+        rates[key] = Math.max(rates[key], model.cost?.[key] ?? 0);
+  return hasPrice(rates) ? rates : undefined;
+}
+
 let pricingModels: ReturnType<typeof builtinModels> | undefined;
 
 /**
@@ -252,8 +273,7 @@ export function estimateCatalogTokenCostUsd(
     pricingModels.getModel(provider, modelId) ??
     pricingModels.getModel(provider, modelId.split("/").pop() ?? modelId);
   const cost = model?.cost;
-  if (!cost || !Object.values(cost).some((rate) => typeof rate === "number" && rate > 0))
-    return null;
+  if (!cost || !hasPrice(cost)) return null;
   const nativeResponses =
     model?.api === "openai-responses" ||
     model?.api === "openai-codex-responses" ||
