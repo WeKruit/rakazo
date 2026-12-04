@@ -773,6 +773,7 @@ export const MessageView = memo(function MessageView({
         if (block.kind === "ask") {
           return (
             <AskCard
+              messageSequence={message.seq}
               key={i}
               block={block}
               canAnswer={canAnswer}

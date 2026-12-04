@@ -116,12 +116,14 @@ function secretFieldLabel(purpose: AskBlock["purpose"]): string {
 
 export function AskCard({
   block,
+  messageSequence,
   canAnswer,
   onAnswer,
   panel,
   suggestion,
 }: {
   block: AskBlock;
+  messageSequence?: number;
   canAnswer: boolean;
   onAnswer: (text: AskAnswer, username?: string) => Promise<void>;
   /** Inputs the question needs beyond its choices (such as votes on people); they answer the card. */
@@ -142,6 +144,7 @@ export function AskCard({
   return (
     <QuestionAskCard
       block={block}
+      messageSequence={messageSequence}
       canAnswer={canAnswer}
       onAnswer={onAnswer}
       panel={canAnswer && block.status !== "answered" ? panel : undefined}
@@ -278,12 +281,14 @@ function ConnectionAskCard({
 
 function QuestionAskCard({
   block,
+  messageSequence,
   canAnswer,
   onAnswer,
   panel,
   suggestion,
 }: {
   block: AskBlock;
+  messageSequence?: number;
   canAnswer: boolean;
   onAnswer: (text: AskAnswer, username?: string) => Promise<void>;
   panel?: ReactNode;
@@ -320,6 +325,10 @@ function QuestionAskCard({
       )
     : answer;
   const loginInput = secretInput && block.credential?.auth.type === "login";
+  const decision = block.status === "answered" ? formatAnsweredState(
+    block.answer, Boolean(block.approvalEffectId), secretInput,
+    askActions?.find((action) => action.id === block.answer)?.outcome, askActions,
+  ) : undefined;
   const secretLabel = loginInput ? t`Password` : secretFieldLabel(block.purpose);
 
   async function submitAnswer(value: string) {
@@ -398,9 +407,9 @@ function QuestionAskCard({
             </pre>
           ) : null}
           {(!canAnswer || block.status === "answered") && block.approvalEffectId && block.detail && !secretInput ? (
-            <details className="mt-3 text-sm">
+            <details data-approval-id={block.approvalEffectId} className="mt-3 text-sm">
               <summary className="cursor-pointer [overflow-wrap:anywhere]">
-                <Trans>View details</Trans> · {context || title}
+                <Trans>View details</Trans>{messageSequence !== undefined && <> · #{messageSequence}</>} · {decision ?? t`No longer active`} · {context || title}
               </summary>
               <pre className="mt-2 min-w-0 max-w-full whitespace-pre-wrap [overflow-wrap:anywhere] rounded-xl bg-muted px-3 py-3 font-sans">{block.detail}</pre>
             </details>
@@ -408,13 +417,7 @@ function QuestionAskCard({
           {panel ? <div className="mt-3.5">{panel}</div> : null}
           {block.status === "answered" ? (
             <div className="mt-3.5 whitespace-pre-wrap text-[13.5px] font-medium text-success">
-              {formatAnsweredState(
-                block.answer,
-                Boolean(block.approvalEffectId),
-                secretInput,
-                askActions?.find((action) => action.id === block.answer)?.outcome,
-                askActions,
-              )}
+              {decision}
             </div>
           ) : !canAnswer ? (
             <div className="mt-3.5 text-[13.5px] font-medium text-muted-foreground">

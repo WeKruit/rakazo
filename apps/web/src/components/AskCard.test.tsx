@@ -456,10 +456,11 @@ it("distinguishes reopened approvals by the reviewed recipients and subject", ()
     ["Adam", "Infrastructure"],
     ["Adam", "Security"],
     ["Noah", "Infrastructure"],
+    ["Noah", "Infrastructure"],
   ];
   try {
     act(() => root.render(<>{deliveries.map(([person, role], index) => (
-      <AskCard key={index} canAnswer={false} onAnswer={vi.fn()} block={{
+      <AskCard key={index} messageSequence={index + 78} canAnswer={false} onAnswer={vi.fn()} block={{
         kind: "ask", status: "answered", answer: "allow", approvalEffectId: String(index),
         text: "Send this email", reviewedEmails: [{ to: [person!], subject: role }],
         detail: `Original message ${index}\nTo: unrelated quoted text\nSubject: unrelated subject`,
@@ -467,11 +468,12 @@ it("distinguishes reopened approvals by the reviewed recipients and subject", ()
     ))}</>));
     const cards = [...container.querySelectorAll("details")];
     expect(cards.map(card => card.querySelector("summary")?.textContent)).toEqual(
-      deliveries.map(([person, role]) => `View details · ${person} · ${role}`),
+      deliveries.map(([person, role], index) => `View details · #${index + 78} · Allowed once · ${person} · ${role}`),
     );
-    cards[0]?.querySelector("summary")?.click();
-    expect(cards.map(card => card.open)).toEqual([true, false, false]);
-    expect(cards[0]?.querySelector("pre")?.textContent).toContain("Original message 0");
+    expect(cards[2]?.dataset.approvalId).toBe("2");
+    cards[2]?.querySelector("summary")?.click();
+    expect(cards.map(card => card.open)).toEqual([false, false, true, false]);
+    expect(cards[2]?.querySelector("pre")?.textContent).toContain("Original message 2");
   } finally {
     act(() => root.unmount());
   }
@@ -499,7 +501,7 @@ it("closes an expired card even before its run ends, then shows the answer a mes
 
     render({ kind: "ask", text: "Send first email", status: "expired", actions, approvalEffectId: "send", detail: "Ada <ada@example.test>\nOriginal subject and body" });
     const original = container.querySelector("details")!;
-    expect(original.querySelector("summary")?.textContent).toBe("View details · Send first email");
+    expect(original.querySelector("summary")?.textContent).toBe("View details · No longer active · Send first email");
     expect(original.querySelector("pre")?.textContent).toBe("Ada <ada@example.test>\nOriginal subject and body");
     expect(container.querySelectorAll("button")).toHaveLength(0);
 
