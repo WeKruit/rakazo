@@ -305,15 +305,18 @@ export async function loadRunFacts(
   scope: RunFactsScope,
   prompt: readonly AgentMessage[],
   signal: AbortSignal,
+  admittedInput?: RunInputFacts & { id: string },
 ): Promise<RunFacts> {
   const inputIds = inputIdsOf(prompt);
-  const inputs = inputIds.length
-    ? await deps.prisma.sessionInput.findMany({
-        where: { id: { in: inputIds } },
-        orderBy: { seq: "asc" },
-        select: { kind: true, trigger: true, messageId: true, payload: true },
-      })
-    : [];
+  const inputs = admittedInput && inputIds.length === 1 && inputIds[0] === admittedInput.id
+    ? [admittedInput]
+    : inputIds.length
+      ? await deps.prisma.sessionInput.findMany({
+          where: { id: { in: inputIds } },
+          orderBy: { seq: "asc" },
+          select: { kind: true, trigger: true, messageId: true, payload: true },
+        })
+      : [];
   const kinds = [...new Set(inputs.map(runKindOf))];
   const context: AdapterContext = {
     operationId: `run-facts:${scope.threadId}:${scope.botId}`,
@@ -527,9 +530,13 @@ const unreadFacts = (now: Date) =>
 
 /** Pi `before_run` for one session: its facts, or a statement that they could not be read. */
 export function runFactsFor(deps: RunFactsDeps, scope: RunFactsScope) {
-  return async (prompt: AgentMessage[], signal: AbortSignal): Promise<AgentMessage | undefined> => {
+  return async (
+    prompt: AgentMessage[],
+    signal: AbortSignal,
+    admittedInput?: RunInputFacts & { id: string },
+  ): Promise<AgentMessage | undefined> => {
     try {
-      return runFactsMessage(await loadRunFacts(deps, scope, prompt, signal));
+      return runFactsMessage(await loadRunFacts(deps, scope, prompt, signal, admittedInput));
     } catch (error) {
       signal.throwIfAborted();
       getLogger().warn("run_facts.load_failed", {

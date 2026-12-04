@@ -40,7 +40,7 @@ import { createBeforeToolGuards } from "./hooks/before-tool-guards.js";
 import type { ContextSeen } from "./role-context.js";
 import { roleContextFor } from "./role-context.js";
 import { readRoleMailEvidence, readRoleRecruiterHistory } from "./role-mail-evidence.js";
-import { runFactsFor } from "./run-facts.js";
+import { runFactsFor, type RunInputFacts } from "./run-facts.js";
 import type { SessionConfig } from "./session-config.js";
 import { buildSessionConfig } from "./session-config.js";
 import type { ModelDeps } from "./session-models.js";
@@ -649,13 +649,14 @@ function withExposedName(
  */
 function withForcedSkill(
   currentSkills: () => Promise<readonly SkillRecord[]>,
-  facts: (prompt: AgentMessage[], signal: AbortSignal) => Promise<AgentMessage | undefined>,
+  facts: ReturnType<typeof runFactsFor>,
   role?: (seen: ContextSeen) => Promise<AgentMessage | undefined>,
 ) {
   return async (
     prompt: AgentMessage[],
     signal: AbortSignal,
     seen: ContextSeen,
+    admittedInput?: RunInputFacts & { id: string },
   ): Promise<AgentMessage[]> => {
     const references = prompt.flatMap((message) => {
       if (message.role !== "user") return [];
@@ -676,7 +677,7 @@ function withForcedSkill(
         : forcedSkillInvocation(text, skills);
       return expanded && expanded !== text ? [expanded] : [];
     });
-    const [loaded, roleContext] = await Promise.all([facts(prompt, signal), role?.(seen)]);
+    const [loaded, roleContext] = await Promise.all([facts(prompt, signal, admittedInput), role?.(seen)]);
     return [
       ...(roleContext ? [roleContext] : []),
       ...instructions.map((skill) => ({

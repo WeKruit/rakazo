@@ -1223,7 +1223,7 @@ async function runClaudeQuery(
           seen: typeof seen === "number" ? seen : null,
           skip,
         })),
-        config.runFacts([human], allSignals, async () => false),
+        config.runFacts([human], allSignals, async () => false, { ...i, messageId: i.messageId ?? null }),
       ]);
       const prior = [...caught.messages, ...facts].flatMap((m) =>
         m.role === "user"

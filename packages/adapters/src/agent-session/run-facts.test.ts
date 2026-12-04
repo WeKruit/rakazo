@@ -184,6 +184,16 @@ describe("run facts", () => {
     );
   });
 
+  it("reuses the durable input already admitted by the SDK only for its exact prompt", async () => {
+    const deps = fakeDeps({ inputs: [person("b")] });
+    const query = vi.spyOn(deps.prisma.sessionInput, "findMany");
+    const signal = new AbortController().signal;
+    expect((await loadRunFacts(deps, scope, prompt("a"), signal, person("a"))).kinds).toEqual(["person"]);
+    expect(query).not.toHaveBeenCalled();
+    expect((await loadRunFacts(deps, scope, prompt("b"), signal, person("a"))).kinds).toEqual(["person"]);
+    expect(query).toHaveBeenCalledOnce();
+  });
+
   it("states the screen language the person's client sent with this message", async () => {
     const deps = fakeDeps({
       inputs: [person("a")],
