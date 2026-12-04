@@ -33,6 +33,22 @@ export async function prepareTemplateRole(rpc, { title, brief }, wait = sleep) {
   throw new Error("The role for this play did not receive its opening request.");
 }
 
+/** A delivered opening can still be running in the receiving conversation. */
+export async function verifyPreparedRole(rpc, role, wait = sleep) {
+  const until = Date.now() + 60_000;
+  do {
+    const group = (await groupsOf(rpc)).find((group) => group.id === role.groupId);
+    if (group && !group.working && !group.needsInput) {
+      const { messages } = await rpc("threads/messages", { groupId: role.groupId, includeReplySources: true });
+      const reply = messages.findLast((m) => m.role === "bot" && !m.internal &&
+        m.requestMessageIds?.includes(role.requestId));
+      if (reply) return { ...role, openingReplyId: reply.id };
+    }
+    await wait(1000);
+  } while (Date.now() < until);
+  throw new Error("The receiving role did not finish its opening request before template setup ended.");
+}
+
 /** Check both active and archived recruiting workspaces, including roles with an empty chat. */
 export async function newRoleGroups(rpc, previousGroupIds) {
   const ids = [];

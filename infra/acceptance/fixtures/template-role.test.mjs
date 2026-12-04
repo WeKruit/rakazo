@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { JOURNEYS } from "../simulated-journeys.mjs";
-import { newRoleGroups, prepareTemplateRole } from "./template-role.mjs";
+import { newRoleGroups, prepareTemplateRole, verifyPreparedRole } from "./template-role.mjs";
 
 test("the setup waits for the receiver's receipt on the opening request made in this account", async () => {
   let request;
@@ -61,4 +61,24 @@ test("candidate correspondence starts in the same existing role described to the
   assert.ok(title.includes(tag));
   assert.ok(journey.facts(["recipient@example.test"], tag).includes(title));
   assert.ok(brief.includes(title));
+});
+
+test("an opening is ready only once the receiving role is idle and has answered that original", async () => {
+  let polls = 0;
+  const role = { groupId: "role-a", requestId: "original" };
+  const rpc = async (route, args) => {
+    if (route === "groups/page") {
+      polls++;
+      return { items: polls === 1 ? [] : [{ id: role.groupId, working: polls === 2 }] };
+    }
+    assert.equal(route, "threads/messages");
+    assert.equal(args.includeReplySources, true);
+    return { messages: [
+      { id: "unrelated", role: "bot", requestMessageIds: ["older"] },
+      { id: "hidden", role: "bot", internal: true, requestMessageIds: ["original"] },
+      ...(polls === 4 ? [{ id: "reply", role: "bot", requestMessageIds: ["original"] }] : []),
+    ] };
+  };
+  assert.deepEqual(await verifyPreparedRole(rpc, role, async () => {}), { ...role, openingReplyId: "reply" });
+  assert.equal(polls, 4);
 });

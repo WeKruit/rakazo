@@ -45,7 +45,7 @@ import fs from "node:fs";
 import { recruiterActionRules, recruiterObservation, reopenSubmittedMailProfile } from "./fixtures/mail-observation.mjs";
 import { readModelJson } from "./model-json.mjs";
 import path from "node:path";
-import { newRoleGroups, prepareTemplateRole } from "./fixtures/template-role.mjs";
+import { newRoleGroups, prepareTemplateRole, verifyPreparedRole } from "./fixtures/template-role.mjs";
 import {
   initialRoleProblem,
   brokenTools,
@@ -836,11 +836,9 @@ async function play(journey, label, owner, mailbox, out) {
   // The same role reference identifies the starting workspace, the actor's brief and its inbox aliases.
   const tag = `${new Date().toISOString().slice(11, 16).replace(":", "")}${++playsStarted}${randomInt(1_000_000)}`;
   if (typeof journey.initialRole === "function") journey = { ...journey, initialRole: journey.initialRole(tag) };
-  const initialRole = journey.initialRole ? await prepareTemplateRole(rpc, journey.initialRole) : undefined;
-  if (initialRole) {
-    await settle(rpc, { quietMs: 1000, limitMs: 60000 });
-    if (await working(rpc, initialRole.groupId)) throw new Error("Role preparation is still running.");
-  }
+  const initialRole = journey.initialRole
+    ? await verifyPreparedRole(rpc, await prepareTemplateRole(rpc, journey.initialRole))
+    : undefined;
   const startedAt = Date.now();
   watchFrom(rpc, startedAt, initialRole ? [initialRole.groupId] : []);
   const before = await campaigns(rpc);
