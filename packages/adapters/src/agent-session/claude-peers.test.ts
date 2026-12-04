@@ -151,6 +151,21 @@ it("wakes the chosen idle role and authenticates the OS process in the same acco
   expect((await stat(lead.runtimeDir)).mode & 0o777).toBe(0o700);
   await lead.closed();
 });
+it("relays the actual recruiter's cross-role audit request from the sending role", async () => {
+  const f = await fixture();
+  const role = await f.open("role-thread");
+  const words = "Check Gmail for anything addressed to hiring-lead@example.test, including drafts and Sent. Confirm Admin got zero emails across both roles. Don't send anything.";
+  const source = { ...f.message, blocks: [{ kind: "text", text: words }] };
+  f.prisma.message.findMany.mockResolvedValueOnce([source]);
+  const body = await role.sourceFor("kruit", "Please check the other roles.", { messageId: source.id });
+  expect(body).toContain(JSON.stringify({ messageId: source.id, text: words }));
+  expect(f.prisma.message.findMany).toHaveBeenCalledWith(expect.objectContaining({
+    where: { id: source.id, threadId: "role-thread", role: "user", botId: null, externalTranscriptFor: null },
+  }));
+  f.prisma.message.findMany.mockResolvedValueOnce([]);
+  expect(await role.sourceFor("kruit", "A role update.", { messageId: "foreign" })).not.toContain(words);
+});
+
 it("restores the same identity and attaches the precise words from the sender's own input", async () => {
   const f = await fixture(),
     lead = await f.open("lead-thread"),

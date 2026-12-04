@@ -145,7 +145,7 @@ async function fixture(
     {} as never,
     1,
     async () => run,
-    { title: peerTitle, nativeSessionId: "native-session", addresses: async () => [], archivedRoles, restoreRole, openRole, prepareSend: async () => true } as never,
+    { recruiting: true, title: peerTitle, nativeSessionId: "native-session", addresses: async () => [], archivedRoles, restoreRole, openRole, prepareSend: async () => true } as never,
     selected,
     withdrawn,
   );
@@ -628,4 +628,21 @@ describe("product tools on the Claude SDK", () => {
       await f.client.close();
     }
   });
+});
+
+it("prepares Kruit for a requested account audit without reading other roles in the requesting session", async () => {
+  const f = await fixture();
+  try {
+    const args = { scope: "account", recipient: "admin1@example.test" };
+    const name = "read_send_receipts";
+    await f.before(f.id, { tool_name: "mcp__recruiting__" + name, tool_input: args });
+    const result = await f.client.callTool({ name, arguments: args, _meta: { "claudecode/toolUseId": f.id } });
+    expect(result.content).toEqual([{ type: "text", text: expect.stringContaining('"status":"requires_account_conversation"') }]);
+    expect(JSON.parse((result.content as { text: string }[])[0]!.text)).toMatchObject({
+      recipient: args.recipient, ready: true, nextAction: { tool: "SendMessage", to: "kruit" },
+    });
+    expect(f.execute).not.toHaveBeenCalled();
+  } finally {
+    await f.client.close();
+  }
 });

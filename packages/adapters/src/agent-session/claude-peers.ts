@@ -287,11 +287,22 @@ export async function openClaudePeer(scope: PeerScope) {
       const target = await endpointFor(to);
       if (!target) throw new Error("The selected session is outside this recruiting conversation.");
       if (!home && role && target.address === "kruit") {
+        // Carry the current request only when it is a human original in the sending role.
+        const requests = source ? await prisma.message.findMany({
+          where: { id: source.messageId, threadId, role: "user", botId: null, externalTranscriptFor: null },
+          select: { id: true, blocks: true },
+        }) : [];
+        const recruiterRequests = requests.map(({ id, blocks }) => ({
+          messageId: id,
+          text: (Array.isArray(blocks) ? blocks : []).flatMap(block =>
+            block && typeof block === "object" && !Array.isArray(block) && block.kind === "text" && typeof block.text === "string" ? [block.text] : []
+          ).join("\n"),
+        }));
         const evidence = await roleReportEvidence(prisma, { ...actor, botId, threadId }, role.id);
         return [
           message,
           "Reporting role, verified recruiter excerpts and latest published report at this role revision. Use a published report only for its own criterion. Its message ID opens the original in the role conversation.",
-          JSON.stringify(evidence),
+          JSON.stringify({ ...evidence, recruiterRequests }),
         ].join("\n\n");
       }
       if (!home) return message;

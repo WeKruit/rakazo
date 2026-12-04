@@ -5,7 +5,7 @@ import { IsolationError, type PrismaClient, recruitingGlobalGroupId } from "@rak
 export const accountGmailOriginalTools: ReadonlyMap<string, string> = new Map([
   [
     "search_threads",
-    "Search this conversation's authorized Gmail threads in the original mailbox. For sent mail use in:sent with the exact recipient. Follow nextPageToken, then open each matching thread or message. A result covers only this conversation's recorded threads.",
+    "Search this conversation's authorized Gmail threads in the original mailbox. Use folder and recipient together (in:sent to:address or in:drafts to:address). Run every requested folder separately and follow nextPageToken. A result identifies matching authorized threads, not a count of messages in the entire mailbox; open the matches to check their original messages.",
   ],
   [
     "get_message",

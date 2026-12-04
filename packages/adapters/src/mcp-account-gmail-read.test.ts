@@ -168,6 +168,7 @@ it.each([
         expect(events).toContainEqual(expect.objectContaining({ type: "result", data: expect.objectContaining({
           structuredContent: {
             ...observation,
+            query: args.query, coverage: { unit: "authorized_threads", mailboxWide: false },
             threads: [{ id: "gmail-thread" }], nextPageToken: "third",
           },
         }) }));

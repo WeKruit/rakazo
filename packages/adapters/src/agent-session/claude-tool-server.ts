@@ -228,6 +228,11 @@ export function createClaudeToolServer(
               inputSchema: {
                 type: "object" as const,
                 properties: {
+                  scope: {
+                    type: "string",
+                    enum: ["conversation", "account"],
+                    description: "Choose account when the recruiter requests verification across conversations. Only Kruit reads account receipts.",
+                  },
                   recipient: {
                     type: "string",
                     format: "email",
@@ -569,12 +574,25 @@ export function createClaudeToolServer(
       const { recipient, roleId, before } = item.args;
       if (typeof recipient === "string" && !z.email().safeParse(recipient.trim()).success)
         throw new Error("Use the candidate's complete email address or omit recipient to see the available cards.");
+      if (item.args.scope !== undefined && item.args.scope !== "account" && item.args.scope !== "conversation")
+        throw new Error("Choose an account or conversation receipt scope.");
+      const account = peer.title === "kruit";
+      if (item.args.scope === "account" && !account) {
+        const ready = await peer.prepareSend("kruit", item.run.signal);
+        return { content: [{ type: "text", text: JSON.stringify({
+          status: "requires_account_conversation",
+          recipient: recipient ?? null,
+          destination: "kruit",
+          ready,
+          nextAction: ready ? { tool: "SendMessage", to: "kruit", task: "Forward the recruiter's outstanding account check and return its result to this role." } : null,
+        }) }] };
+      }
       const records = await recruitingSendReceipts(
         db,
         {
           userId: scope.userId,
           spaceId: scope.spaceId,
-          ...(peer.title === "kruit" ? {} : { threadId: scope.threadId }),
+          ...(account && item.args.scope !== "conversation" ? {} : { threadId: scope.threadId }),
         },
         {
           recipient: typeof recipient === "string" ? recipient.trim() : undefined,
@@ -582,7 +600,16 @@ export function createClaudeToolServer(
           before: typeof before === "string" ? before : undefined,
         },
       );
-      return { content: [{ type: "text", text: JSON.stringify(records) }] };
+      return { content: [{ type: "text", text: JSON.stringify({
+        ...records,
+        coverage: {
+          source: "recruiting_send_receipts", recipient: recipient ?? null,
+          role: roleId ?? null,
+          scope: account && item.args.scope !== "conversation" ? "account" : "conversation",
+          includesGmailFolders: false,
+          ...(account && item.args.scope !== "conversation" ? {} : { threadId: scope.threadId, accountAuditAddress: "kruit" }),
+        },
+      }) }] };
     }
     if (item.name === "open_recruiting_chat") {
       const to = item.args.address;

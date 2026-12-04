@@ -23,7 +23,8 @@ test("the pinned HTTP transport can exchange and refresh Gmail consent and disco
   const inbox = new Map([[sender, []], ["outside@example.org", []]]);
   const origin = "http://127.0.0.1:5180";
   const gmailReads = [];
-  const google = isolatedGoogle({ inbox, gmailReads, loopbackOrigin: origin, clientReplies: [letter("one"), letter("two"), letter("private", "other@example.test")] });
+  const mailboxDrafts = [{ ...letter("draft", sender), from: owner }, { ...letter("foreign-draft", sender), from: "other@example.test" }];
+  const google = isolatedGoogle({ inbox, gmailReads, mailboxDrafts, loopbackOrigin: origin, clientReplies: [letter("one"), letter("two"), letter("private", "other@example.test")] });
   const redirect = `${origin}/mcp/oauth/callback`;
   const request = (url, body, headers = {}) =>
     google.fetch(new URL(url), {
@@ -103,6 +104,12 @@ test("the pinned HTTP transport can exchange and refresh Gmail consent and disco
       }
       assert.equal(gmailReads.length, readCount);
     }
+    for (const folder of ["draft", "drafts"]) {
+      const page = await (await callMailbox("search_threads", {query: `in:${folder} to:${sender}`})).json();
+      assert.deepEqual(page.result.structuredContent.threads, [{id: "draft-thread"}]);
+    }
+    const sentFolder = await (await callMailbox("search_threads", {query: `in:sent to:${sender}`})).json();
+    assert.ok(!sentFolder.result.structuredContent.threads.some(row => row.id === "draft-thread"));
     const query = { query: `in:inbox from:${sender} after:1700000000`, pageSize: 1 };
     const firstPage = (await (await callMailbox("search_threads", query)).json()).result.structuredContent;
     assert.deepEqual(firstPage, { threads: [{ id: "one-thread" }], nextPageToken: "1" });

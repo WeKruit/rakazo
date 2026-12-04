@@ -10,7 +10,7 @@ const gmailRead = "https://www.googleapis.com/auth/gmail.readonly";
 const gmailReadIds = new Map([["get_message", "messageId"], ["get_thread", "threadId"]]);
 const calendarHost = "calendarmcp.googleapis.com";
 const googleAuth = ["accounts.google.com", "oauth2.googleapis.com"];
-const mailboxLabels = (message, owner) => [message.from === owner ? "SENT" : "INBOX"];
+const mailboxLabels = (message, owner) => message.draft ? ["DRAFT"] : [message.from === owner ? "SENT" : "INBOX"];
 const messageIdHeader = id => `<${id}@branch-mail.example.test>`;
 // Independent recipients retain the bytes actually accepted by Gmail's REST send endpoint.
 export function decodeSubmission(raw) {
@@ -70,7 +70,7 @@ export function decodeSubmission(raw) {
 }
 
 /** OAuth and mailbox boundaries shared by isolated browser journeys. */
-export function isolatedGoogle({ inbox = new Map(), clientReplies = [], gmailReads = [], loopbackOrigin = undefined, panelEvidence = process.env.RAKAZO_SIM_PRIVATE_PANEL === "1" } = {}) {
+export function isolatedGoogle({ inbox = new Map(), clientReplies = [], mailboxDrafts = [], gmailReads = [], loopbackOrigin = undefined, panelEvidence = process.env.RAKAZO_SIM_PRIVATE_PANEL === "1" } = {}) {
   const calendar = new GoogleCalendarEmulator();
   const gmail = `https://${gmailHost}/mcp/v1`;
   const refreshGrants = new Map();
@@ -144,7 +144,8 @@ export function isolatedGoogle({ inbox = new Map(), clientReplies = [], gmailRea
         const { name, arguments: args } = req.params;
         const received = clientReplies.filter(m => m.to === owner);
         const sent = [...inbox.values()].flat().filter(m => m.from === owner);
-        const all = [...sent, ...received].sort((a,b) => a.receivedAt.localeCompare(b.receivedAt));
+        const drafts = mailboxDrafts.filter(m => m.from === owner).map(m => ({ ...m, draft: true }));
+        const all = [...sent, ...received, ...drafts].sort((a,b) => a.receivedAt.localeCompare(b.receivedAt));
         const result = data => reply({ content: [{ type: "text", text: JSON.stringify(data) }], structuredContent: data });
         if (name === "search_threads") {
           const tokens = (args.query ?? "").trim().split(/\s+/).filter(Boolean);
@@ -152,8 +153,9 @@ export function isolatedGoogle({ inbox = new Map(), clientReplies = [], gmailRea
           for (const token of tokens) {
             const [key, ...rest] = token.split(":");
             const value = rest.join(":");
-            if (key === "in" && value === "inbox") filters.push(m => m.to === owner);
-            else if (key === "in" && value === "sent") filters.push(m => m.from === owner);
+            if (key === "in" && value === "inbox") filters.push(m => mailboxLabels(m, owner).includes("INBOX"));
+            else if (key === "in" && value === "sent") filters.push(m => mailboxLabels(m, owner).includes("SENT"));
+            else if (key === "in" && (value === "draft" || value === "drafts")) filters.push(m => mailboxLabels(m, owner).includes("DRAFT"));
             else if (key === "from" || key === "to") filters.push(m => m[key].toLowerCase() === value.toLowerCase());
             else if ((key === "after" || key === "before") && /^\d+$/.test(value))
               filters.push(m => key === "after" ? Date.parse(m.receivedAt) > Number(value)*1000 : Date.parse(m.receivedAt) < Number(value)*1000);
@@ -195,6 +197,7 @@ export function isolatedGoogle({ inbox = new Map(), clientReplies = [], gmailRea
     const threadMessages = (threadId) => [
       ...[...inbox.values()].flat().filter(m => m.threadId === threadId && m.from === owner),
       ...clientReplies.filter(m => m.threadId === threadId && m.to === owner),
+      ...mailboxDrafts.filter(m => m.threadId === threadId && m.from === owner).map(m => ({ ...m, draft: true })),
     ].sort((a,b) => Date.parse(a.receivedAt) - Date.parse(b.receivedAt));
     const threadPath = /^\/gmail\/v1\/users\/me\/threads\/([^/]+)$/.exec(url.pathname);
     if (threadPath && (!init.method || init.method === "GET")) {
