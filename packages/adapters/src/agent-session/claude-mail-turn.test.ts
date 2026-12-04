@@ -699,7 +699,7 @@ it("completes the approved action when native resume returns without replaying t
   expect(native.post.mock.calls).toEqual([[answer.id, "Ethan's original was sent.", "final"]]);
 });
 
-it("restores fresh role inbox facts alongside a calendar approval receipt", async () => {
+it("reports the approved calendar action once without importing another candidate’s inbox activity", async () => {
   const original = { id: "calendar-call", effectId: "calendar-effect", runId: "planning",
     name: "mcp__recruiting__recruiting_scheduling", cursor: "pause", assistantCursor: "call" };
   const answer = { id: "approve-event", kind: "cardAnswer", trigger: "user",
@@ -709,12 +709,17 @@ it("restores fresh role inbox facts alongside a calendar approval receipt", asyn
   native.dispatch.mockResolvedValue({ content: [{ type: "text", text: "Calendar event booked" }] });
   await worker([answer], async function* (_stop, next) {
     yield success("native-resume");
-    yield success(await next());
+    const input = await next();
+    yield { ...success(input), result: "Your interview is booked." };
   }, new Map<string, unknown>([["waitingCard", original], ["approvedEffect", { result: {} }]]));
-  expect(native.approvalMailbox).toHaveBeenCalledWith(expect.anything(), key, { includeText: false });
+  expect(native.approvalMailbox).not.toHaveBeenCalled();
+  expect(native.dispatch.mock.calls.map((call) => call[3])).toEqual([original.effectId]);
   const visible = JSON.stringify(native.capturedInput.mock.calls);
-  expect(visible).toContain("leo@example.test");
+  expect(visible).not.toContain("leo@example.test");
   expect(visible).toContain("Calendar event booked");
+  expect(native.post.mock.calls.map((call) => [call[0], call[1]])).toEqual([
+    [answer.id, "Your interview is booked."],
+  ]);
 });
 
 it("inherits mail provenance only from the exact checkpoint that the recovered run continued", async () => {
