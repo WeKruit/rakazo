@@ -255,15 +255,10 @@ async function usageGroups(prisma: UsageDb, scope?: Scope): Promise<UsageGroup[]
 }
 
 /** Only a verified operator-domain mailbox can access provider accounting. */
-export async function seesOperatorSpend(prisma: Pick<PrismaClient, "user">, userId: string) {
-  const user = await prisma.user.findUnique({
-    where: { id: userId },
-    select: { email: true, emailVerified: true },
-  });
-  return (
-    user?.emailVerified === true &&
-    user.email.trim().toLowerCase().endsWith(`@${RECRUITING_OPERATOR_EMAIL_DOMAIN}`)
-  );
+export async function seesOperatorSpend(prisma: Pick<PrismaClient, "$queryRaw">, userId: string) {
+  const [row] = await prisma.$queryRaw<Array<{ operator: boolean }>>`
+    SELECT operator FROM public.rakazo_account_operator(${userId}, ${RECRUITING_OPERATOR_EMAIL_DOMAIN})`;
+  return row?.operator === true;
 }
 
 /** The default of `deployment_settings.accountMonthlySpendCapUsd`, before the row exists. */
@@ -289,7 +284,7 @@ export interface AccountSpend {
  * accounts, which the cap does not apply to.
  */
 export async function accountSpend(
-  prisma: Pick<PrismaClient, "$queryRaw" | "user">,
+  prisma: Pick<PrismaClient, "$queryRaw">,
   userId: string,
   now = new Date(),
 ): Promise<AccountSpend | null> {
@@ -304,12 +299,12 @@ export async function accountSpend(
       lookupsUsd: number | null;
     }>
   >`
-    SELECT COALESCE(s."ownerUserId" = a."id", false) AS "owner",
+    SELECT (a.operator OR COALESCE(s."ownerUserId" = ${userId}, false)) AS "owner",
       s."accountMonthlySpendCapUsd" AS "capUsd", t."ledgerUsd", t."lookupsUsd"
-    FROM "user" a LEFT JOIN "deployment_settings" s ON s."id" = ${"default"}
-    LEFT JOIN LATERAL "rakazo_account_spend"(a."id", ${since}) t ON true
-    WHERE a."id" = ${userId}`;
-  if (!row || row.owner || (await seesOperatorSpend(prisma, userId))) return null;
+    FROM public.rakazo_account_operator(${userId}, ${RECRUITING_OPERATOR_EMAIL_DOMAIN}) a
+    LEFT JOIN "deployment_settings" s ON s."id" = ${"default"}
+    LEFT JOIN LATERAL "rakazo_account_spend"(${userId}, ${since}) t ON true`;
+  if (!row || row.owner) return null;
   const capUsd = row.capUsd ?? ACCOUNT_MONTHLY_SPEND_CAP_USD;
   const spentUsd = rounded((row.ledgerUsd ?? 0) + (row.lookupsUsd ?? 0));
   return { spentUsd, capUsd, reached: spentUsd >= capUsd };

@@ -237,7 +237,7 @@ function createdArtifact(row: Prisma.ArtifactGetPayload<Record<string, never>>) 
 }
 
 async function artifactDiagnostics(
-  prisma: Pick<PrismaClient, "user">,
+  prisma: Pick<PrismaClient, "$queryRaw">,
   actor: Actor,
   input: { includeDiagnostics?: boolean },
 ) {

@@ -540,3 +540,5 @@ that repeats into the existing line instead of adding another.
 - Replay role decisions with the identity emitted by the recruiter’s actual directory. A directory row and a saved-contact receipt can name the same person differently. A single-role directory result establishes facts only for that role.
 - In the SDK handoff, distinguish historical questions, current requests and settled card decisions. A standalone send receipt should not inject the full role inbox into its final reply. Keep the clarification’s actual question and answer together when the role resumes.
 - An original selected for display has an authorized inbox owner. Validate the exact message link against the recorded role for a role chat, or the conversation for Kruit. Verify sharing decisions against that same original before creating an approval.
+
+- 生产权限回归必须用实际运行身份验证。尤其要核对受限账号无法读取认证表时，桌面通知、岗位进度和账号额度仍能正常工作。
