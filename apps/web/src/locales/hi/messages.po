@@ -6557,3 +6557,7 @@ msgstr "स्वीकृत · भेजने की पुष्टि ब�
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Awaiting your approval"
 msgstr "आपकी स्वीकृति की प्रतीक्षा है"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Résumé owner unconfirmed"
+msgstr "रिज़्यूमे किसका है, इसकी पुष्टि नहीं हुई है"

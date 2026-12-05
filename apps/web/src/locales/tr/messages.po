@@ -6557,3 +6557,7 @@ msgstr "Onaylandı · gönderim onayı bekleniyor"
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Awaiting your approval"
 msgstr "Onayınız bekleniyor"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Résumé owner unconfirmed"
+msgstr "Özgeçmişin kime ait olduğu doğrulanmadı"

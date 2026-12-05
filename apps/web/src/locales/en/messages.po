@@ -6560,3 +6560,7 @@ msgstr "Approved · awaiting send confirmation"
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Awaiting your approval"
 msgstr "Awaiting your approval"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Résumé owner unconfirmed"
+msgstr "Résumé owner unconfirmed"

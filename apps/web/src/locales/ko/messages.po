@@ -6557,3 +6557,7 @@ msgstr "승인됨 · 발송 확인 대기 중"
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Awaiting your approval"
 msgstr "승인 대기 중"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Résumé owner unconfirmed"
+msgstr "이력서 소유자 미확인"

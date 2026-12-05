@@ -6557,3 +6557,7 @@ msgstr "Approuvé · en attente de confirmation d’envoi"
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Awaiting your approval"
 msgstr "En attente de votre approbation"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Résumé owner unconfirmed"
+msgstr "Titulaire du CV à confirmer"

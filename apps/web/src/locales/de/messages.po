@@ -6557,3 +6557,7 @@ msgstr "Genehmigt · Versandbestätigung ausstehend"
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Awaiting your approval"
 msgstr "Wartet auf deine Genehmigung"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Résumé owner unconfirmed"
+msgstr "Zugehörigkeit des Lebenslaufs unbestätigt"

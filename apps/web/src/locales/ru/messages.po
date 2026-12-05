@@ -6557,3 +6557,7 @@ msgstr "Одобрено · ожидается подтверждение отп
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Awaiting your approval"
 msgstr "Ожидает вашего одобрения"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Résumé owner unconfirmed"
+msgstr "Владелец резюме не подтверждён"

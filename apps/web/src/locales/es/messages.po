@@ -6557,3 +6557,7 @@ msgstr "Aprobado · pendiente de confirmación de envío"
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Awaiting your approval"
 msgstr "Pendiente de tu aprobación"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Résumé owner unconfirmed"
+msgstr "Titular del currículum sin confirmar"

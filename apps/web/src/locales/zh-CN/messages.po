@@ -6564,3 +6564,7 @@ msgstr "已撤回分享许可"
 #: src/pages/recruiting/CandidateMailMaterials.tsx
 msgid "Sharing permitted"
 msgstr "已允许分享"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Résumé owner unconfirmed"
+msgstr "尚未确认这份简历属于谁"
