@@ -5844,6 +5844,7 @@ describe("recruiter CSV page provenance on read", () => {
     });
     expect(sources.items).toHaveLength(1);
     expect(sources.items[0]).toMatchObject({
+      sourceKind: "import",
       providerTaskId: null,
       effectId: f.read.id,
       artifactRef: { artifactId: f.artifact.id, sha256: f.artifact.hash },
@@ -5873,7 +5874,7 @@ describe("people-search page provenance on read", () => {
       roleId: "role",
       candidateKey: f.occurrence.candidateKey,
     });
-    expect(sources.items[0]).toMatchObject({ providerTaskId: null, effectId: f.read.id });
+    expect(sources.items[0]).toMatchObject({ sourceKind: "search", providerTaskId: null, effectId: f.read.id });
   });
 });
 

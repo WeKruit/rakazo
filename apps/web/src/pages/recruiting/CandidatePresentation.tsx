@@ -1,4 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
+import { recruitingCandidateSourceKind } from "@rakazo/contracts";
 import type {
   ListRecruitingCandidatesOutput,
   RecruitingCandidate,
@@ -118,7 +119,7 @@ export function CandidateProfile({
 }) {
   const evidenceUrls = reportLinks(
     candidate.evidenceUrls ?? [],
-    !showDiagnostics && Boolean(candidate.latestSource?.providerTaskId),
+    !showDiagnostics && recruitingCandidateSourceKind(candidate.latestSource) === "search",
   );
   return (
     <div className="space-y-1 text-xs">
@@ -489,7 +490,7 @@ export function SourcingCandidateCard({
           <div>
             <strong>{employer.label}</strong>
             <p>{employer.value ?? t`Unknown`}</p>
-            {reportLinks(employer.sourceUrls, Boolean(candidate.latestSource?.providerTaskId)).map((url) => (
+            {reportLinks(employer.sourceUrls, recruitingCandidateSourceKind(candidate.latestSource) === "search").map((url) => (
               <a key={url} href={url} target="_blank" rel="noreferrer">
                 {new URL(url).hostname}
               </a>
@@ -699,7 +700,7 @@ export function CandidateCriteria({ candidate }: { candidate: RecruitingCandidat
     <CandidateReport
       condensed
       report={{ fields, sourceUrls: [] }}
-      fromSearch={Boolean(candidate.latestSource?.providerTaskId)}
+      fromSearch={recruitingCandidateSourceKind(candidate.latestSource) === "search"}
     />
   ) : (
     <span className="text-muted-foreground">
@@ -717,19 +718,19 @@ export function CandidateSourceRound({
   research?: Snapshot["research"];
 }) {
   const source = candidate.latestSource;
-  if (source && source.providerTaskId === null) return <Trans>Imported list</Trans>;
+  const kind = recruitingCandidateSourceKind(source);
+  if (kind === "import") return <Trans>Imported list</Trans>;
+  if (kind !== "search" || !source) return "—";
   const observation = research?.observations.find((item) => item.effectId === source?.effectId);
-  return observation ? (
+  return (
     <>
       <Trans>Saved results</Trans>
       {" · "}
-      {new Date(observation.observedAt).toLocaleString(undefined, {
+      {new Date(observation?.observedAt ?? source.observedAt).toLocaleString(undefined, {
         timeZone: "America/Los_Angeles",
         timeZoneName: "short",
       })}
     </>
-  ) : (
-    "—"
   );
 }
 
@@ -775,7 +776,7 @@ export function CandidateContactFields({
       {fields.length ? (
         <CandidateReport
           report={{ fields, sourceUrls: [] }}
-          fromSearch={Boolean(candidate.latestSource?.providerTaskId)}
+          fromSearch={recruitingCandidateSourceKind(candidate.latestSource) === "search"}
         />
       ) : (
         <span className="text-muted-foreground">
@@ -789,7 +790,7 @@ export function CandidateContactFields({
           </summary>
           <CandidateReport
             report={{ fields: originalFields, sourceUrls: [] }}
-            fromSearch={Boolean(candidate.latestSource?.providerTaskId)}
+            fromSearch={recruitingCandidateSourceKind(candidate.latestSource) === "search"}
           />
         </details>
       ) : null}

@@ -1059,7 +1059,8 @@ export type RecruitingCandidateReport = z.infer<typeof RecruitingCandidateReport
 const RecruitingCandidateSourceReferenceSchema = z.strictObject({
   report: RecruitingCandidateReportSchema.optional(),
   ...RecruitingCandidateEvidenceReference,
-  // Null for a recruiter-imported CSV page, which has no provider task.
+  // A saved search can combine multiple provider runs, so the page may have no single task ID.
+  sourceKind: z.enum(["search", "import", "unknown"]).optional(),
   providerTaskId: RecruitingId.nullable(),
   requestCursor: z.string().nullable(),
   outputId: z.string().nullable(),
@@ -1069,6 +1070,13 @@ export const RecruitingCandidateSourceSchema = RecruitingCandidateSourceReferenc
   crmImports: z.array(RecruitingCrmCandidateSyncSchema),
 });
 export type RecruitingCandidateSource = z.infer<typeof RecruitingCandidateSourceSchema>;
+
+/** Older page references with a task ID still establish a search; a missing ID proves nothing. */
+export function recruitingCandidateSourceKind(
+  source?: Pick<RecruitingCandidateSource, "providerTaskId" | "sourceKind">,
+): "search" | "import" | "unknown" {
+  return source?.sourceKind ?? (source?.providerTaskId ? "search" : "unknown");
+}
 
 // Server-written business state; this snapshot is never accepted as native tool input.
 export const RecruitingCandidateConsiderationSchema = z.strictObject({

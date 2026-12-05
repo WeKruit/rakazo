@@ -6604,11 +6604,18 @@ function candidateSourceReference(
   },
   rowIndex: number,
 ) {
+  const request = page.effect.request;
+  const savedOperation = unassessedPageRequest(request)?.operation;
+  const agentRun = agentRunPageRequest(request);
+  const providerTaskId = savedOperation || agentRun
+    ? null
+    : researchReadRequest(request, "get_rows").args.task_id;
+  let sourceKind: "import" | "search" | "unknown" = "unknown";
+  if (savedOperation === "import_csv") sourceKind = "import";
+  else if (savedOperation === "save_search" || agentRun || providerTaskId) sourceKind = "search";
   return {
-    providerTaskId:
-      unassessedPageRequest(page.effect.request) || agentRunPageRequest(page.effect.request)
-        ? null
-        : researchReadRequest(page.effect.request, "get_rows").args.task_id,
+    sourceKind,
+    providerTaskId,
     roleRevisionId: page.roleRevisionId,
     effectId: page.effectId,
     rowIndex,

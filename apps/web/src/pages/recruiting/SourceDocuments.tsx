@@ -1,4 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
+import { recruitingCandidateSourceKind } from "@rakazo/contracts";
 import type {
   Artifact,
   ListRecruitingCandidatesOutput,
@@ -474,7 +475,7 @@ export function CandidateSources({
                 <Trans>Original source</Trans> · {gradeLabel}
               </p>
             ) : null}
-            {source.providerTaskId === null ? (
+            {recruitingCandidateSourceKind(source) === "import" ? (
               <p className="text-xs font-medium">
                 <Trans>Imported list</Trans>
               </p>
@@ -501,7 +502,7 @@ export function CandidateSources({
                 {source.report ? (
                   <CandidateReport
                     report={source.report}
-                    fromSearch={Boolean(source.providerTaskId)}
+                    fromSearch={recruitingCandidateSourceKind(source) === "search"}
                     showDiagnostics={showDiagnostics}
                     condensed
                   />

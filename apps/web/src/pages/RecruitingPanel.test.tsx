@@ -7592,8 +7592,8 @@ it("shows the search's criterion states, evidence, source round and saved decisi
         decision: index === 0 ? ("hold" as const) : null,
         decisionReason: index === 0 ? "Wait for the client" : null,
         latestSource: {
-          // A recruiter-imported list has no provider task.
-          providerTaskId: index === 2 ? null : "provider-task-1",
+          sourceKind: index === 0 ? ("search" as const) : index === 2 ? ("import" as const) : undefined,
+          providerTaskId: [0, 2, 3].includes(index) ? null : "provider-task-1",
           roleRevisionId: revision.id,
           effectId: "source-1",
           rowIndex: index,
@@ -7654,6 +7654,8 @@ it("shows the search's criterion states, evidence, source round and saved decisi
   expect(rows[1]!.textContent).toContain("Does not match");
   expect(rows[2]!.textContent).toContain("Imported list");
   expect(rows[2]!.textContent).not.toContain("Saved results");
+  expect(rows[3]!.textContent).not.toContain("Saved results");
+  expect(rows[3]!.textContent).not.toContain("Imported list");
   expect(api.correspondence).not.toHaveBeenCalled();
 });
 
