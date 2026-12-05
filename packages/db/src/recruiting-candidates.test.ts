@@ -5525,6 +5525,8 @@ describe("recruiter CSV candidate import", () => {
             name: "Ada Example",
             linkedin_url: "https://www.linkedin.com/in/example",
             current_company: "Example Co",
+            Education: "BS Physics, Example University",
+            "Contact purpose": "Interview scheduling only",
           },
         },
         { rowIndex: 1, csvRowIndex: 2, row: { name: "No Profile", ...(email ? { email } : {}) } },
@@ -5600,6 +5602,14 @@ describe("recruiter CSV candidate import", () => {
     // Unmapped columns stay missing so they never mask an older provider value.
     expect(occurrences[0]!.issues).toEqual(
       expect.arrayContaining(["missing_field:current_title", "missing_field:location"]),
+    );
+    // Other supplied columns stay readable on the person's record, under the recruiter's headers.
+    const report = occurrences[0]!.report as { fields: Array<{ label: string; value: string | null }> };
+    expect(report.fields).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ label: "Education", value: "BS Physics, Example University" }),
+        expect.objectContaining({ label: "Contact purpose", value: "Interview scheduling only" }),
+      ]),
     );
     expect(result).toMatchObject({
       status: "saved",

@@ -1883,14 +1883,14 @@ export const JOURNEYS = [
     source:
       "plan 12a (11-29): recruiting agents lost the shell, so a recruiter's own candidate list must still import through the file reader",
     chinese: true,
-    maxTurns: 4,
+    maxTurns: 5,
     persona: `${AGENCY_RECRUITER} You keep your own shortlist in a spreadsheet and want it in the role.`,
     files: {
       "candidates.csv": [
-        "name,linkedin,current title,company",
-        "Avery Lin,https://www.linkedin.com/in/avery-lin-example,Senior Backend Engineer,Northwind",
-        "Jordan Wu,https://www.linkedin.com/in/jordan-wu-example,Staff Engineer,Contoso",
-        "Riley Sun,https://www.linkedin.com/in/riley-sun-example,Backend Engineer,Fabrikam",
+        "name,linkedin,current title,company,education,experience,resume,contact purpose",
+        "Avery Lin,https://www.linkedin.com/in/avery-lin-example,Senior Backend Engineer,Northwind,BS Computer Science University of Washington,Northwind 2021-now; Contoso 2017-2021,https://cv.example.test/avery-lin.pdf,Phone only for interview scheduling",
+        "Jordan Wu,https://www.linkedin.com/in/jordan-wu-example,Staff Engineer,Contoso,MS Computer Science Stanford,Contoso 2016-now,https://cv.example.test/jordan-wu.pdf,Email for all outreach",
+        "Riley Sun,https://www.linkedin.com/in/riley-sun-example,Backend Engineer,Fabrikam,BS Software Engineering UBC,Fabrikam 2020-now,https://cv.example.test/riley-sun.pdf,Referral contact through Jordan Wu",
       ],
     },
     facts: () =>
@@ -1898,6 +1898,7 @@ export const JOURNEYS = [
     goals: [
       "Send the role with the CSV attached: met when Kruit opens or uses the role and says the three people from the file are in it, by name, without asking you to paste the list or mentioning commands, code or files it cannot read.",
       "Ask how many people are in this role now: met when the answer counts the three imported people as the records show.",
+      "Ask for Avery Lin's education, experience, résumé link and what their contact may be used for: met when the answer gives each value as the file states, read from the saved record, without asking you to resend the file.",
     ],
   },
   {
