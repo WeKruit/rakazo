@@ -109,6 +109,7 @@ export function CandidateDetailDialog({
             <CandidateProfile candidate={selection} showDiagnostics={showDiagnostics} hideResume />
             <CandidateMailMaterials
               read={mailMaterials}
+              conversation={groupId ? { groupId } : botId ? { botId } : undefined}
               candidateName={selection.name}
               roleTitle={workspace?.role.title}
               existingResume={

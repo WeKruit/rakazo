@@ -1,11 +1,60 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { ListedMailMaterial } from "@rakazo/contracts";
-import type { ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
+import { Button } from "@rakazo/ui-web";
+import type { RecruitingTabProps } from "./shared";
 import { ArtifactFileCard } from "../../components/ArtifactFileCard";
 import { rpc } from "../../lib/rpc";
 import { useKeyedRead } from "./shared";
 
-function Material({ item }: { item: ListedMailMaterial }) {
+function ReadResume({ item, candidateName, conversation }: {
+  item: ListedMailMaterial;
+  candidateName: string;
+  conversation: NonNullable<RecruitingTabProps["conversation"]>;
+}) {
+  const { t } = useLingui();
+  const nonce = useRef<string | null>(null);
+  const inFlight = useRef(false);
+  const [state, setState] = useState<"idle" | "sending" | "requested" | "failed">("idle");
+  async function requestRead() {
+    if (inFlight.current || state === "requested") return;
+    inFlight.current = true;
+    setState("sending");
+    nonce.current ??= crypto.randomUUID();
+    try {
+      const text = t`Read this résumé for ${candidateName}. Record the education and work experience supported by the original and check who the résumé belongs to.`;
+      const original = item.materialReceiptId
+        ? `${item.inboxUrl}#material=${encodeURIComponent(item.materialReceiptId)}`
+        : item.inboxUrl!;
+      const source = item.source;
+      const ref = source.kind === "url" ? source.url : undefined;
+      const attachment = source.kind === "attachment" ? source : source.kind === "url" ? source.driveAccess?.savedCopy : undefined;
+      const sameTarget = attachment && ("groupId" in conversation
+        ? "groupId" in attachment.target && conversation.groupId === attachment.target.groupId
+        : "botId" in attachment.target && conversation.botId === attachment.target.botId);
+      const receipt = await rpc.threads.followUp({
+        ...conversation, clientNonce: nonce.current,
+        text: [text, `[${t`Open original email`}](${original})`, ref].filter(Boolean).join("\n"),
+        artifactIds: sameTarget ? [attachment.artifactId] : undefined,
+        recruitingContext: { contact: { name: candidateName, reference: item.candidateKey } },
+      });
+      setState(receipt.ok ? "requested" : "failed");
+    } catch {
+      setState("failed");
+    } finally {
+      inFlight.current = false;
+    }
+  }
+  return <div>
+    {state === "requested" ? <p role="status"><Trans>Requested in role chat</Trans></p> : (
+      <Button size="sm" variant="outline" disabled={state === "sending"} onClick={() => void requestRead()}>
+        <Trans>Read résumé</Trans>
+      </Button>
+    )}
+    {state === "failed" && <p role="alert"><Trans>Could not request the résumé review. Try again.</Trans></p>}
+  </div>;
+}
+function Material({ item, candidateName, conversation }: { item: ListedMailMaterial } & OriginalContext) {
   const { t } = useLingui();
   const label = {
     resume: t`Résumé`,
@@ -79,6 +128,10 @@ function Material({ item }: { item: ListedMailMaterial }) {
           ) : null}
         </>
       )}
+      {item.category === "resume" && !item.resumeProfile && conversation && candidateName &&
+        item.inboxUrl && source.kind !== "removed_attachment" && (
+        <ReadResume item={item} candidateName={candidateName} conversation={conversation} />
+      )}
       {item.category === "resume" && item.resumeProfile && (
         <div className="space-y-2 text-sm">
           {item.resumeProfile.identity === "unconfirmed" && (
@@ -113,9 +166,9 @@ export function useCandidateMailMaterials(
   );
 }
 
-type OriginalContext = { candidateName?: string | null; roleTitle?: string | null };
+type OriginalContext = { candidateName?: string | null; roleTitle?: string | null; conversation?: RecruitingTabProps["conversation"] };
 
-function MaterialList({ items, candidateName, roleTitle }: { items: readonly ListedMailMaterial[] } & OriginalContext) {
+function MaterialList({ items, candidateName, roleTitle, conversation }: { items: readonly ListedMailMaterial[] } & OriginalContext) {
   const { t } = useLingui();
   const originals = new Map<string, ListedMailMaterial[]>();
   for (const item of items) {
@@ -132,7 +185,7 @@ function MaterialList({ items, candidateName, roleTitle }: { items: readonly Lis
         const label = [first.subject || t`Open original email`, candidateName, roleTitle,
           new Date(first.receivedAt).toLocaleString()].filter(Boolean).join(" · ");
         return <li key={key} className="space-y-2">
-          {materials.map((item, index) => <Material key={item.materialReceiptId ?? index} item={item} />)}
+          {materials.map((item, index) => <Material key={item.materialReceiptId ?? index} item={item} conversation={conversation} candidateName={candidateName} />)}
           <p className="break-words text-xs text-muted-foreground">
             {href ? <a className="underline" href={href}>{label}</a> : label}
           </p>

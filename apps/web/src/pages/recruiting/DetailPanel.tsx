@@ -688,6 +688,7 @@ export function RecruitingDetailPanel({
             <CandidateMailMaterials
               read={mailMaterials}
               {...materialContext}
+              conversation={current.role.conversation}
               contactsShown
               existingResume={
                 resumeUrl ? (

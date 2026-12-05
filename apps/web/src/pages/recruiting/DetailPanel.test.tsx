@@ -11,10 +11,12 @@ const correspondence = vi.hoisted(() => vi.fn());
 const roleCampaign = vi.hoisted(() => vi.fn());
 const candidateContact = vi.hoisted(() => vi.fn());
 const recordView = vi.hoisted(() => vi.fn());
+const followUp = vi.hoisted(() => vi.fn());
 const materials = vi.hoisted(() => vi.fn());
 vi.mock("./LazyViews", () => import("./lazy-views-eager"));
 vi.mock("../../lib/rpc", () => ({
   rpc: {
+    threads: { followUp },
     recruiting: {
       listCandidates,
       crmData,
@@ -259,6 +261,27 @@ it.each(["+1 202 555 0123", null])("shows all email contacts and observed link a
   expect(link("https://drive.google.com/example").textContent).toContain("Connected Drive was denied access.");
   expect(link("https://drive.google.com/unknown").textContent).toContain("Link access has not been verified.");
   expect(drawer.textContent?.split("You can call my work number")).toHaveLength(2);
+});
+
+it("requests the exact archived résumé in the candidate's role and confirms the accepted task", async () => {
+  materials.mockResolvedValue({ status: "available", items: [{
+    category: "resume", currentResume: true, receivedAt: checkedAt, subject: "Background",
+    sourceId: "mailbox", providerMessageId: "resume-original", materialReceiptId: "receipt-1",
+    candidateKey: `crm:${ADA}`, inboxId: "inbox",
+    inboxUrl: "/app?view=inbox&mailMessage=resume-original",
+    source: { kind: "attachment", target: {groupId:"group-1"}, artifactId:"artifact-1", name:"Résumé.pdf", mimeType:"application/pdf", size:123 },
+  }] });
+  followUp.mockResolvedValue({ok:true});
+  const view = await mount(<Workbench />);
+  await act(async () => button(view, "Ada")!.click());
+  await settle();
+  await act(async () => button(panel(view)!, "Read résumé")!.click());
+  expect(followUp).toHaveBeenCalledWith(expect.objectContaining({
+    groupId:"group-1", artifactIds:["artifact-1"],
+    text:expect.stringContaining("/app?view=inbox&mailMessage=resume-original"),
+    recruitingContext:{contact:{name:"Ada",reference:`crm:${ADA}`}},
+  }));
+  expect(panel(view)?.textContent).toContain("Requested in role chat");
 });
 
 it.each(["matched", "unconfirmed"])("keeps résumé evidence with its original and shows ownership %s", async (identity) => {
