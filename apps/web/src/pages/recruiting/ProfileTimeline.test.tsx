@@ -3,8 +3,8 @@ import type { ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { ExperienceTimeline } from "./ProfileTimeline";
-import { candidateSections, storedProfileFields } from "./profile";
+import { EducationTimeline, ExperienceTimeline } from "./ProfileTimeline";
+import { candidateSections, storedProfileFields, withSavedProfile } from "./profile";
 
 vi.mock("@lingui/react/macro", () => ({
   Trans: ({ children }: { children: ReactNode }) => children,
@@ -111,5 +111,30 @@ it("includes distinct dated plain jobs alongside mapped history in visible rows 
     (item) => item.textContent === "Total experience",
   );
   expect(total?.nextElementSibling?.textContent).toBe("6 yrs");
+  await act(async () => root.unmount());
+});
+
+it("shows shared education once, additional schools separately, and each source citation", async () => {
+  const node = document.createElement("div");
+  const root = createRoot(node);
+  const school = { school_name: "Example University", degree: "BS", field_of_study: null,
+    school_url: null, school_logo_url: null, start_date: null, end_date: null };
+  const saved = { personKey: "candidate", provider: "people_search", fetchedAt: "2026-11-01T00:00:00Z",
+    profileImageUrl: null, headline: null, experience: [], education: [school],
+    educationSourceUrls: ["https://example.test/bio"] };
+  const { education } = candidateSections(withSavedProfile(saved, [{
+    label: "Education", value: null, structuredValue: [
+      { ...school, source_id: "bio" }, { school_name: "Other University", degree: "MS", source_id: "ms" },
+    ], sourceUrls: [], sourceUrlsById: { bio: ["https://example.test/confirm"], ms: ["https://example.test/masters"] },
+  }]));
+  await act(async () => root.render(<EducationTimeline fields={education}
+    Sources={({ urls }) => urls.map((url) => <a key={url} href={url}>Source</a>)} />));
+  const rows = [...node.querySelectorAll("li")];
+  expect(rows).toHaveLength(2);
+  expect(rows[0]?.textContent).toContain("Example University");
+  expect(rows[0]?.querySelector('a[href="https://example.test/confirm"]')).toBeTruthy();
+  expect(rows[1]?.textContent).toContain("Other University");
+  expect(rows[1]?.querySelector('a[href="https://example.test/masters"]')).toBeTruthy();
+  expect(node.querySelector('a[href="https://example.test/bio"]')).toBeTruthy();
   await act(async () => root.unmount());
 });

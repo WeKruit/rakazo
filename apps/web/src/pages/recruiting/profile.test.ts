@@ -497,6 +497,38 @@ describe("withSavedProfile", () => {
     expect(sections.findings).toContainEqual(expect.objectContaining({ label: "Summary", value: "Synthetic stage candidate." }));
     expect(sections.summary).toBeNull();
   });
+  it("unites skills across sources and keeps the supporting report linked", () => {
+    const fields = withSavedProfile({
+      personKey: "example", provider: "people_search", fetchedAt: "2026-10-24T00:00:00Z",
+      headline: null, profileImageUrl: null, experience: [], education: [], skills: ["Python"],
+    }, [{ label: "Skills", value: "python, Rust", sourceUrls: ["https://example.test/portfolio"] }]);
+    const result = candidateSections(fields);
+    expect(result.skills).toEqual(["Python", "Rust"]);
+    expect(result.skillEvidence).toContainEqual(expect.objectContaining({
+      text: "python, Rust", sourceUrls: ["https://example.test/portfolio"], kind: "listed",
+    }));
+  });
+  it("retains per-fact sources for projects, languages, certifications and skills", () => {
+    const profile = { personKey: "example", provider: "people_search", fetchedAt: "2026-10-24T00:00:00Z",
+      headline: null, profileImageUrl: null, experience: [], education: [], profileEvidence: [
+        { section: "projects" as const, value: "Parser library", sourceUrls: ["https://example.test/parser"] },
+        { section: "languages" as const, value: "Spanish", sourceUrls: ["https://example.test/bio"] },
+        { section: "certifications" as const, value: "CKA", sourceUrls: ["https://example.test/cert"] },
+        { section: "skills" as const, value: "Rust", sourceUrls: ["https://example.test/code"] },
+    ] };
+    const result = candidateSections(withSavedProfile(profile, [
+      { label: "Projects", value: "Parser library", sourceUrls: ["https://example.test/demo"] },
+      { label: "Projects", value: "Query planner", sourceUrls: ["https://example.test/query"] },
+    ]));
+    expect(result.findings.map(({label, value, sourceUrls}) => [label, value, sourceUrls])).toEqual([
+      ["Projects", "Parser library", ["https://example.test/parser", "https://example.test/demo"]],
+      ["Languages", "Spanish", ["https://example.test/bio"]],
+      ["Certifications", "CKA", ["https://example.test/cert"]],
+      ["Projects", "Query planner", ["https://example.test/query"]],
+    ]);
+    expect(result.skills).toEqual(["Rust"]);
+    expect(result.skillEvidence).toContainEqual(expect.objectContaining({ text: "Rust", sourceUrls: ["https://example.test/code"] }));
+  });
   it("shows native education citations on the education section", () => {
     const education = [{ school_name: "Example School", degree: null, field_of_study: null,
       school_url: null, school_logo_url: null, start_date: null, end_date: null }];
@@ -506,7 +538,7 @@ describe("withSavedProfile", () => {
     expect(candidateSections(fields).education).toMatchObject([{ sourceUrls: educationSourceUrls, structuredValue: education }]);
   });
 
-  it("leads with the saved full profile and drops the report fields it covers", () => {
+  it("keeps the saved scalar values and the report’s additional history", () => {
     const fields = withSavedProfile(
       {
         personKey: "linkedin:/in/sam-example",
@@ -533,7 +565,8 @@ describe("withSavedProfile", () => {
         education: [],
       },
       [
-        { label: "Experience", value: "Manager at Acme (dates unknown)", sourceUrls: [] },
+        { label: "Profile image url", value: "https://old.example/old.jpg", sourceUrls: [] },
+        { label: "Experience", value: "Engineer at Earlier Labs", sourceUrls: ["https://example.test/cv"] },
         { label: "Education", value: "State University", sourceUrls: [] },
       ],
     );
@@ -543,10 +576,12 @@ describe("withSavedProfile", () => {
       "Current company industry",
       "Current company size",
       "Experience",
+      "Experience",
       "Education",
     ]);
     expect(fields[4]!.value).toBe("Operations Manager · Acme Logistics · 2021-03");
-    expect(fields[5]!.value).toBe("State University");
+    expect(fields[5]).toMatchObject({ value: "Engineer at Earlier Labs", sourceUrls: ["https://example.test/cv"] });
+    expect(fields[6]!.value).toBe("State University");
     const sections = candidateSections(fields);
     expect(sections.photoUrl).toBe("https://img.example/sam.jpg");
     expect(withSavedProfile(null, fields.slice(5))).toEqual(fields.slice(5));

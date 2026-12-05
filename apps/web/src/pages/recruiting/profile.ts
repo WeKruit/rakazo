@@ -231,6 +231,14 @@ export function candidateSections(
     (field) =>
       field.structuredValue === undefined && !field.providerStatus && SKILLS.test(field.label),
   );
+  const skills = new Map<string, string>();
+  for (const field of skillFields) {
+    for (const part of (field.value ?? "").split(/[,;•\n]+/)) {
+      const skill = part.trim();
+      const key = skill.normalize("NFKC").toLowerCase();
+      if (skill && !skills.has(key)) skills.set(key, skill);
+    }
+  }
   const emails = contact(EMAIL);
   const phones = contact(PHONE);
   const contactStatus = contact(CONTACT_STATUS);
@@ -365,16 +373,7 @@ export function candidateSections(
     resumeUrl: resumeUrl?.value?.trim() ?? null,
     experience,
     education,
-    skills: [
-      ...new Set(
-        skillFields.flatMap((field) =>
-          (field.value ?? "")
-            .split(/[,;•\n]+/)
-            .map((skill) => skill.trim())
-            .filter(Boolean),
-        ),
-      ),
-    ],
+    skills: [...skills.values()],
     email: emails[0]?.value?.trim() ?? null,
     phone: phones[0]?.value?.trim() ?? null,
     contactStatus: contactStatus[0]?.value?.trim() ?? null,
@@ -644,6 +643,9 @@ export function savedProfileFields(profile: RecruitingSavedProfile | null | unde
     ...field("Email", profile.email),
     ...field("Summary", profile.summary),
     ...field("Skills", profile.skills?.join(", ")),
+    ...(profile.profileEvidence ?? []).map(({ section, value, sourceUrls }) => ({
+      label: section[0]!.toUpperCase() + section.slice(1), value, sourceUrls,
+    })),
     ...field("Current company url", current?.company_url),
     ...field("Current company industry", current?.company_industry),
     ...field("Current company size", current?.company_size),
@@ -674,12 +676,36 @@ export function savedProfileFields(profile: RecruitingSavedProfile | null | unde
   ];
 }
 
-/** Saved full-profile fields first; report fields the saved profile already covers are dropped. */
+/** Saved scalar fields take precedence. Histories and skills retain the evidence from every source. */
 export function withSavedProfile(
   profile: RecruitingSavedProfile | null | undefined,
   fields: readonly Field[],
 ): Field[] {
   const saved = savedProfileFields(profile);
-  const covered = new Set(saved.map((field) => field.label));
-  return [...saved, ...fields.filter((field) => !covered.has(field.label))];
+  const collectionLabel = /^(?:experience|education|skills|projects|languages|certifications)$/i;
+  const scalarLabels = new Set(saved
+    .map(({ label }) => label.toLowerCase())
+    .filter((label) => !collectionLabel.test(label)));
+  const merged: Field[] = [];
+  const statements = new Map<string, number>();
+  for (const field of [...saved, ...fields.filter((field) =>
+    field.providerStatus || !scalarLabels.has(field.label.trim().toLowerCase()),
+  )]) {
+    // Combine only the same literal statement. A different qualifier, assessment or
+    // structured source keeps its own evidence. Sections combine timeline rows separately.
+    if (field.value && field.structuredValue === undefined && !field.timelineEntries && !field.providerStatus &&
+        collectionLabel.test(field.label)) {
+      const key = JSON.stringify([field.label.toLowerCase(), field.value.trim().toLowerCase(),
+        field.evidence, field.reasoning]);
+      const previous = statements.get(key);
+      if (previous !== undefined) {
+        const original = merged[previous]!;
+        merged[previous] = { ...original, sourceUrls: [...new Set([...original.sourceUrls, ...field.sourceUrls])] };
+        continue;
+      }
+      statements.set(key, merged.length);
+    }
+    merged.push(field);
+  }
+  return merged;
 }

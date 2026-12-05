@@ -174,18 +174,33 @@ function Timeline({
   hosts?: ReadonlyMap<string, string>;
 }) {
   const now = useMemo(() => new Date(), []);
-  const parsed = useMemo(
-    () =>
-      fields.map((field) => ({
-        field,
-        entries:
-          field.timelineEntries ??
-          (field.structuredValue !== undefined
-            ? structuredProfileTimeline(field.structuredValue, kind, now, field.sourceUrlsById)
-            : parseTimeline(field.value, kind, now)),
-      })),
-    [fields, kind, now],
-  );
+  const parsed = useMemo(() => {
+    // Compare the facts that identify a rendered entry, keeping distinct dates, duties and
+    // qualifications. Different receipts may use different raw keys for the same facts.
+    const seen = new Map<string, TimelineEntry>();
+    return fields.map((field) => {
+      const original = field.timelineEntries ?? (field.structuredValue !== undefined
+        ? structuredProfileTimeline(field.structuredValue, kind, now, field.sourceUrlsById)
+        : parseTimeline(field.value, kind, now));
+      const entries: TimelineEntry[] = [];
+      for (const row of original) {
+        const key = JSON.stringify([row.structured, row.primary, row.secondary, row.organization,
+          row.dateLabel, row.current, row.detail, row.description]);
+        const prior = seen.get(key);
+        if (prior) {
+          prior.sourceUrls = [...new Set([...(prior.sourceUrls ?? []), ...(row.sourceUrls ?? [])])];
+          prior.logoUrl ||= row.logoUrl;
+          prior.organizationUrl ||= row.organizationUrl;
+          prior.website ||= row.website;
+        } else {
+          const retained = { ...row };
+          entries.push(retained);
+          seen.set(key, retained);
+        }
+      }
+      return { field, entries, hadStructuredEntry: original.some((row) => row.structured) };
+    });
+  }, [fields, kind, now]);
   const all = parsed.flatMap((item) => item.entries);
   const structured = parsed.some(
     ({ field, entries }) =>
@@ -195,11 +210,11 @@ function Timeline({
   return (
     <div className="space-y-4">
       {kind === "experience" ? <StatTiles entries={all} /> : null}
-      {parsed.map(({ field, entries }, fieldIndex) =>
+      {parsed.map(({ field, entries, hadStructuredEntry }, fieldIndex) =>
         structured &&
         !field.timelineEntries &&
         field.structuredValue === undefined &&
-        !entries.some((entry) => entry.structured) ? (
+        !hadStructuredEntry ? (
           <details key={`${fieldIndex}-${field.label}`} className="text-xs text-muted-foreground">
             <summary className="cursor-pointer">{field.label}</summary>
             <div className="mt-2 space-y-2 break-words whitespace-pre-wrap leading-relaxed">

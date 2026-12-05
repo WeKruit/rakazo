@@ -957,8 +957,8 @@ function FieldList({
 }) {
   return (
     <dl className="space-y-3">
-      {fields.map((field) => (
-        <div key={field.label} className="space-y-1">
+      {fields.map((field, index) => (
+        <div key={`${field.label}-${index}`} className="space-y-1">
           <dt className="text-xs text-muted-foreground">{fieldLabel(field.label)}</dt>
           <dd className="space-y-1 break-words whitespace-pre-wrap">
             {[
