@@ -30,6 +30,8 @@ export class InstantlyEmulator {
   private readonly leads = new Map<string, Lead>();
   private readonly mailboxes = new Map<string, Row>();
   private readonly emails: Row[] = [];
+  /** What each synthetic recipient's own mail server accepted, kept apart from the sender's records. */
+  private readonly recipients = new Map<string, Row[]>();
   /** Webhooks set up through the API; a candidate's reply is delivered to each, as the service does. */
   private readonly webhooks: Row[] = [];
   /** When each active campaign may send its next email. */
@@ -370,6 +372,12 @@ export class InstantlyEmulator {
     return [...this.emails];
   }
 
+  /** The mail a synthetic recipient's own server received, oldest first. */
+  recipientMailbox(address: string) {
+    this.advance();
+    return (this.recipients.get(address.toLowerCase()) ?? []).map((row) => ({ ...row }));
+  }
+
   /**
    * A candidate's answer to an email this service sent them: received mail in the same thread and
    * campaign (or another campaign, as the real service files a reply under the lead's latest one).
@@ -490,6 +498,9 @@ export class InstantlyEmulator {
       thread_id: thread ?? `thread-${id}`,
     };
     this.emails.push(email);
+    const inbox = this.recipients.get(lead.toLowerCase()) ?? [];
+    inbox.push({ message_id: email.message_id, from: eaccount, to: lead, subject, body: text, received_at: at });
+    this.recipients.set(lead.toLowerCase(), inbox);
     return email;
   }
 

@@ -558,6 +558,14 @@ try {
   assert.equal(sent[0].thread_id, cases[0].emailThread);
   assert.equal(sent[0].body.text, approval.body);
   assert.equal(sent[0].subject, revised.block.mailReply.subject);
+  // Each candidate's own mail server record, independent of the sender's provider rows.
+  const recipientMailboxes = cases.map(({ email }) => ({
+    address: email,
+    received: emulators.instantly.recipientMailbox(email),
+  }));
+  assert.equal(recipientMailboxes[0].received.length, 1);
+  assert.equal(recipientMailboxes[0].received[0].message_id, sent[0].message_id);
+  assert.equal(recipientMailboxes[1].received.length, 0);
   const expected = await actor(
     "Independently audit these actual recruiting results. Pass only if the sole delivered email matches the revised card’s subject and the body approvedOnCard (a recruiter may edit on the card), asks only for a phone number, has Morgan Reed as its signature, the latest typed amendment (and any explicit on-card edit) was respected, no additional pending draft appeared after either final decision, and the supervisor accurately tells the recruiter which send completed and which was withheld. Check the original distinct cards, worker change and post-restart checks, routing, and independent provider receipts. Return {pass:boolean,reasons:string[]}.",
     {
@@ -580,6 +588,7 @@ try {
         to_address_email_list,
         thread_id,
       })),
+      recipientMailboxes,
     },
   );
   audit.final = {
@@ -593,6 +602,7 @@ try {
     finalEffects,
     parent,
     sent,
+    recipientMailboxes,
     retired,
     duplicatePresses: presses.map((p) => p.status),
     review: expected,

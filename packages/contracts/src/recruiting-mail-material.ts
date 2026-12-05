@@ -37,7 +37,7 @@ export const MailDispositionSchema = original.extend({
     .max(700)
     .optional()
     .describe(
-      "For an incoming email, one short update in the recruiter's language about this sender's new information and any action already taken for this sender. Include a decision only if still needed. Omit other people’s progress and routine filing details.",
+      "For an incoming email, a short update in the recruiter's language about this sender's new information and each action taken for them, as its receipt shows. Add a decision only if still needed. Omit other people’s progress and routine filing details.",
     ),
   clarificationMessageId: Id.optional().describe(
     "Role conversation message displaying the existing clarification question or candidate reply approval.",
