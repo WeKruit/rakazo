@@ -167,13 +167,14 @@ for (const width of [390, 1440]) {
         target: 1,
         counted: 0,
         remaining: 0,
+        shortlistedCount: 1,
         verifiedAwaitingPresentation: 1,
         searchDelivery: "blocked",
         stopped: false,
       },
     });
     await page.goto(`/app/g/${appGroupId}?view=results`);
-    const progress = "1 / 1 verified · Chat update paused";
+    const progress = "1 shortlisted candidates · Chat update paused";
     await expect(page.locator("p").filter({ hasText: progress })).toBeVisible();
     if (width < 768)
       await page.getByRole("button", { name: "Open navigation", exact: true }).first().click();
@@ -212,10 +213,10 @@ for (const width of [390, 1440]) {
     const firstRole = roles.getByRole("button", { name: /^Staff Platform Engineer/ });
     const otherRole = roles.getByRole("button", { name: /^Design Engineer/ });
     const main = page.getByRole("main");
-    const resultProgress = main.locator("p").filter({ hasText: /\d \/ \d verified/ });
+    const resultProgress = main.locator("p").filter({ hasText: /\d+ shortlisted candidates/ });
     const candidate = main.getByRole("button", { name: "View Avery Example", exact: true });
     const pageUrl = `/app/g/${appGroupId}?view=results`;
-    const zero = { requestId: "live-search", target: 1, counted: 0, remaining: 1, stopped: false };
+    const zero = { requestId: "live-search", target: 1, counted: 0, remaining: 1, shortlistedCount: 0, stopped: false };
     const person = candidates[0]!;
     const verifiedPerson = {
       ...person,
@@ -238,16 +239,16 @@ for (const width of [390, 1440]) {
       ).length;
 
     await page.goto(pageUrl);
-    await expect(resultProgress).toHaveText("0 / 1 verified");
+    await expect(resultProgress).toHaveText("0 shortlisted candidates");
     await nav.read(() =>
-      expect(firstRole.getByTestId("role-activity")).toHaveText("0 / 1 verified"),
+      expect(firstRole.getByTestId("role-activity")).toHaveText("0 shortlisted candidates"),
     );
     await expect.poll(() => fixture.subscriberCount()).toBe(1);
     await expect.poll(reads).toBeGreaterThan(0);
     await expect(candidate).toHaveCount(0);
     fixture.writeResults([], { ...zero, sourceProgress: { started: true, sources: 3 } });
     fixture.announce();
-    const sourcesOnly = "0 / 1 verified · Source updates received: 3";
+    const sourcesOnly = "0 shortlisted candidates · Source updates received: 3";
     await expect(resultProgress).toHaveText(sourcesOnly);
     await nav.read(() =>
       expect(firstRole.getByTestId("role-activity")).toHaveText(`Searching… · ${sourcesOnly}`),
@@ -266,24 +267,23 @@ for (const width of [390, 1440]) {
     );
     fixture.announce();
     await expect(candidate).toBeVisible();
-    await expect(main.getByText("Pending verification", { exact: true })).toBeVisible();
-    await expect(resultProgress).toHaveText("0 / 1 verified");
+    // Rows show the search's own grade; there is no separate verification label.
+    await expect(resultProgress).toHaveText("0 shortlisted candidates");
     await nav.read(() =>
-      expect(firstRole.getByTestId("role-activity")).toHaveText("0 / 1 verified"),
+      expect(firstRole.getByTestId("role-activity")).toHaveText("0 shortlisted candidates"),
     );
 
     fixture.writeResults([verifiedPerson], {
       ...zero,
       remaining: 0,
+      shortlistedCount: 1,
       verifiedAwaitingPresentation: 1,
       searchDelivery: "blocked",
     });
     fixture.announce();
-    const verified = "1 / 1 verified · Chat update paused";
+    const verified = "1 shortlisted candidates · Chat update paused";
     await expect(resultProgress).toHaveText(verified);
     await nav.read(() => expect(firstRole.getByTestId("role-activity")).toHaveText(verified));
-    await expect(main.getByText("Verified", { exact: true })).toBeVisible();
-    await expect(main.getByText("Pending verification", { exact: true })).toHaveCount(0);
     await expect(candidate).toHaveCount(1);
     await screenshot("saved-result-before-chat-publication");
 
@@ -301,7 +301,7 @@ for (const width of [390, 1440]) {
     await nav.open();
     await otherRole.click();
     await expect(page).toHaveURL(new RegExp(`/app/g/${fixture.otherGroup.id}\\?view=results`));
-    await expect(resultProgress).toHaveText("0 / 2 verified");
+    await expect(resultProgress).toHaveText("0 shortlisted candidates");
     const otherReads = () =>
       fixture.calls.filter(
         ({ method, input }) =>
@@ -311,19 +311,19 @@ for (const width of [390, 1440]) {
       ).length;
     await expect.poll(otherReads).toBeGreaterThan(0);
     await expect.poll(() => fixture.subscriberCount()).toBe(1);
-    fixture.writeResults([verifiedPerson], { ...zero, counted: 1, remaining: 0 });
+    fixture.writeResults([verifiedPerson], { ...zero, counted: 1, remaining: 0, shortlistedCount: 1 });
     fixture.announce();
     await nav.read(async () => {
-      await expect(firstRole.getByTestId("role-activity")).toHaveText("1 / 1 verified");
-      await expect(otherRole.getByTestId("role-activity")).toHaveText("0 / 2 verified");
+      await expect(firstRole.getByTestId("role-activity")).toHaveText("1 shortlisted candidates");
+      await expect(otherRole.getByTestId("role-activity")).toHaveText("0 shortlisted candidates");
     });
     await expect(candidate).toHaveCount(0);
-    await expect(resultProgress).toHaveText("0 / 2 verified");
+    await expect(resultProgress).toHaveText("0 shortlisted candidates");
     await screenshot("other-role-after-account-update");
     await nav.open();
     await firstRole.click();
     await expect(page).toHaveURL(new RegExp(`/app/g/${appGroupId}\\?view=results`));
-    await expect(resultProgress).toHaveText("1 / 1 verified");
+    await expect(resultProgress).toHaveText("1 shortlisted candidates");
     await expect(candidate).toHaveCount(1);
     expect(fixture.unknown).toEqual([]);
   });
@@ -336,9 +336,9 @@ for (const width of [390, 1440]) {
     const fixture = await mockLiveSearchResults(page);
     const nav = liveRoleNavigation(page, width);
     const main = page.getByRole("main");
-    const progress = main.locator("p").filter({ hasText: /\d \/ \d verified/ });
+    const progress = main.locator("p").filter({ hasText: /\d+ shortlisted candidates/ });
     await page.goto(`/app/g/${appGroupId}?view=results`);
-    await expect(progress).toHaveText("0 / 1 verified");
+    await expect(progress).toHaveText("0 shortlisted candidates");
     await expect(main.getByText("No candidates yet", { exact: true })).toBeVisible();
     await expect.poll(fixture.subscriberCount).toBe(1);
     const failedStream = page.waitForEvent("requestfailed", (req) =>
@@ -361,16 +361,17 @@ for (const width of [390, 1440]) {
         target: 1,
         counted: 0,
         remaining: 0,
+        shortlistedCount: 1,
         verifiedAwaitingPresentation: 1,
         searchDelivery: "blocked",
         stopped: false,
       },
     );
-    await expect(progress).toHaveText("0 / 1 verified");
+    await expect(progress).toHaveText("0 shortlisted candidates");
     const before = fixture.calls.length;
     await context.setOffline(false);
     await expect.poll(fixture.subscriberCount).toBe(1);
-    const restored = "1 / 1 verified · Chat update paused";
+    const restored = "1 shortlisted candidates · Chat update paused";
     await nav.read(() =>
       expect(
         page.getByRole("button", { name: /^Staff Platform Engineer/ }).getByTestId("role-activity"),

@@ -423,6 +423,7 @@ export async function mockLiveSearchResults(page: Page) {
     target: 1,
     counted: 0,
     remaining: 1,
+    shortlistedCount: 0,
     stopped: false,
   };
   const liveSearch = {
