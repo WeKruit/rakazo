@@ -184,7 +184,7 @@ import {
   settlePublishedTerminal,
 } from "./recruiting-terminal-delivery.js";
 import { findRoleCampaign, roleCampaignKey } from "./role-campaigns.js";
-import { IsolationError, scoped } from "./scope.js";
+import { IsolationError, ownAccountDisplayName, scoped } from "./scope.js";
 
 export {
   RecruitingCalibrationRoundError,
@@ -8209,11 +8209,7 @@ export async function recordRecruitingProfileView(
         select: { id: true, createdAt: true, payload: true },
       });
       if (existing) return profileView(existing);
-      const user = await tx.user.findUnique({
-        where: { id: actor.userId },
-        select: { name: true },
-      });
-      if (!user) throw new IsolationError();
+      const actorName = await ownAccountDisplayName(tx, actor);
       const event = await appendEventInTransaction(tx, {
         spaceId: actor.spaceId,
         threadId: thread.id,
@@ -8229,7 +8225,7 @@ export async function recordRecruitingProfileView(
           ...(currentRole.profileCrmSource ? { crmSource: currentRole.profileCrmSource } : {}),
           viewId: input.viewId,
           actorUserId: actor.userId,
-          actorName: user.name || null,
+          actorName: actorName || null,
         },
       });
       return profileView(event);

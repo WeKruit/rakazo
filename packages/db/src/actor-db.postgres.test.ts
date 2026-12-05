@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { bootstrapUserSpace } from "./bootstrap-user.js";
-import { openRecruitingRoleInTransaction } from "./recruiting.js";
+import { recordRecruitingProfileView, openRecruitingRoleInTransaction } from "./recruiting.js";
 import { ensureStageCandidateProfiles } from "./recruiting-stage-contacts.js";
 import { readFile } from "node:fs/promises";
 import { Pool } from "pg";
@@ -15,6 +15,8 @@ import {
 } from "./actor-db.js";
 import { createDb } from "./client.js";
 import { createSpaceForMember } from "./spaces.js";
+import { ownAccountDisplayName, IsolationError } from "./scope.js";
+import { createRecruitingCandidateNote, listRecruitingCandidateNotes, updateRecruitingCandidateNote } from "./recruiting-candidate-notes.js";
 import { accountSpend, seesOperatorSpend } from "./usage.js";
 import { claimConversationNotification, recordDesktopActivity } from "./notifications.js";
 
@@ -23,6 +25,7 @@ const suite = url ? describe.sequential : describe.skip;
 suite("first-batch RLS with a real restricted role", () => {
   const suffix = `${process.pid}_${Date.now()}`;
   const role = `rls_test_${suffix}`;
+  const rolePassword = randomUUID();
   const actors = ["a", "b"].map((name) => ({
     userId: `rls-${name}-${suffix}`,
     spaceId: `rls-space-${name}-${suffix}`,
@@ -150,12 +153,13 @@ suite("first-batch RLS with a real restricted role", () => {
         "utf8",
       ),
     );
-    await sql.query(`CREATE ROLE ${role} LOGIN NOSUPERUSER NOBYPASSRLS`);
+    await sql.query(`CREATE ROLE ${role} LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD '${rolePassword}'`);
     await sql.query(`GRANT USAGE ON SCHEMA public TO ${role}`);
     await sql.query(
       `GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO ${role}`,
     );
     await sql.query(`REVOKE ALL ON public."user" FROM ${role}`);
+    await sql.query(`GRANT EXECUTE ON FUNCTION public.rakazo_account_display_name(text) TO ${role}`);
     await sql.query(`GRANT EXECUTE ON FUNCTION public.rakazo_account_operator(text, text) TO ${role}`);
     // An existing actor role has table grants from its original installation.
     // Reapply the new table's migration policy with exactly those pre-upgrade ACLs.
@@ -286,7 +290,7 @@ suite("first-batch RLS with a real restricted role", () => {
         },
       });
     target.username = role;
-    target.password = "";
+    target.password = rolePassword;
     restricted = createActorDb(target.href, { poolMax: 1 });
     await restricted.prisma.$connect();
     for (const [index, { userId: id, spaceId }] of actors.entries()) {
@@ -1048,6 +1052,27 @@ suite("first-batch RLS with a real restricted role", () => {
       await admin.prisma.member.delete({ where: { id } });
     }
   });
+  it("records profile views and attributes private notes without access to auth users", async () => {
+    const actor = { ...actors[0]!, email: "", isDeploymentOwner: false };
+    const candidate = { roleId: actor.userId, candidateKey: "sourced:synthetic" };
+    const db = restricted.prisma;
+    await expect(run(0, () => db.user.findUnique({ where: { id: actor.userId } }))).rejects.toThrow();
+    await expect(run(0, () => ownAccountDisplayName(db, actors[1]!))).rejects.toBeInstanceOf(IsolationError);
+    await run(0, async () => {
+      const view = await recordRecruitingProfileView(db, actor, { ...candidate, viewId: randomUUID() });
+      expect(view.actorName).toBe("Synthetic RLS");
+      const human = await createRecruitingCandidateNote(db, actor, { ...candidate, body: "Discuss availability" });
+      expect(human.authorName).toBe("Synthetic RLS");
+      expect((await updateRecruitingCandidateNote(db, actor, { id: human.id, body: "Confirmed" })).authorName).toBe("Synthetic RLS");
+      const agent = await createRecruitingCandidateNote(db, actor, { ...candidate, body: "Filed" }, actor.userId);
+      expect(agent.authorName).toBe("Synthetic");
+      const notes = await listRecruitingCandidateNotes(db, actor, { roleId: candidate.roleId, candidateKeys: [candidate.candidateKey] });
+      expect(notes.items).toEqual(expect.arrayContaining([
+        expect.objectContaining({ id: human.id, authorName: "Synthetic RLS" }),
+        expect.objectContaining({ id: agent.id, authorName: "Synthetic" }),
+      ]));
+    });
+  });
   it("answers cross-account facts for the asking account only", async () => {
     const [a, b] = actors as [(typeof actors)[0], (typeof actors)[0]];
     const held = (key: string, user: string, space: string) =>
@@ -1512,7 +1537,7 @@ suite("first-batch RLS with a real restricted role", () => {
   it("rejects a membership function changed to SECURITY DEFINER or IMMUTABLE", async () => {
     const target = new URL(url!);
     target.username = role;
-    target.password = "";
+    target.password = rolePassword;
     for (const unsafeAttribute of ["SECURITY DEFINER", "IMMUTABLE"]) {
       await sql.query(`ALTER FUNCTION public.rakazo_actor_member() ${unsafeAttribute}`);
       const unsafe = createActorDb(target.href, { poolMax: 1 });
@@ -1529,7 +1554,7 @@ suite("first-batch RLS with a real restricted role", () => {
     await sql.query("CREATE POLICY unwanted_allow ON artifacts USING (true)");
     const target = new URL(url!);
     target.username = role;
-    target.password = "";
+    target.password = rolePassword;
     const unsafe = createActorDb(target.href);
     try {
       await expect(unsafe.prisma.$connect()).rejects.toThrow("first-batch RLS policies");

@@ -1,6 +1,7 @@
 -- Apply as the recruiting table owner, after first-batch.sql and the dedicated login exist.
 BEGIN;
 GRANT USAGE ON SCHEMA public TO rakazo_actor;
+GRANT EXECUTE ON FUNCTION public.rakazo_account_display_name(text) TO rakazo_actor;
 GRANT EXECUTE ON FUNCTION public.rakazo_account_operator(text, text) TO rakazo_actor;
 DO $grants$
 DECLARE

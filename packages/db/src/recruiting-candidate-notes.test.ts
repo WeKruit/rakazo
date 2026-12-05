@@ -21,7 +21,7 @@ const bob = actor("bob");
 const NOW = new Date("2026-10-23T12:00:00Z");
 const users: Record<string, string> = { alice: "Alice", bob: "Bob" };
 
-/** In-memory delegate honoring the equality / `in` filters and owner include the layer uses. */
+/** In-memory delegate honoring the equality / `in` filters the layer uses. */
 function fake() {
   type R = Record<string, unknown> & { id: string; createdAt: Date };
   const rows: R[] = [];
@@ -32,7 +32,7 @@ function fake() {
         ? (v as { in: unknown[] }).in.includes(r[k])
         : (r[k] ?? null) === v,
     );
-  const out = (r: R) => ({ ...r, owner: { name: users[r.ownerUserId as string] } });
+  const out = (r: R) => ({ ...r });
   const note = {
     create: async ({ data }: { data: Record<string, unknown> }) => {
       n += 1;
@@ -73,7 +73,7 @@ function fake() {
         : [],
   };
   return {
-    prisma: { recruitingCandidateNote: note, recruitingRole, bot } as unknown as PrismaClient,
+    prisma: { recruitingCandidateNote: note, recruitingRole, bot, $queryRaw: async (_query: TemplateStringsArray, id: string) => [{ name: users[id] }] } as unknown as PrismaClient,
     rows,
   };
 }

@@ -7,7 +7,7 @@ import type {
   UpdateRecruitingCandidateNoteInput,
 } from "@rakazo/contracts";
 import type { PrismaClient } from "./client.js";
-import { IsolationError } from "./scope.js";
+import { IsolationError, ownAccountDisplayName } from "./scope.js";
 
 type Row = {
   id: string;
@@ -18,7 +18,6 @@ type Row = {
   createdByBotId: string | null;
   createdAt: Date;
   updatedAt: Date;
-  owner?: { name: string } | null;
 };
 
 // Scope is (spaceId, ownerUserId), like reminders; soft-deleted notes are never visible.
@@ -27,7 +26,6 @@ const owned = (actor: Actor) => ({
   ownerUserId: actor.userId,
   deletedAt: null,
 });
-const withOwner = { owner: { select: { name: true } } } as const;
 
 type Attachment = RecruitingCandidateNote["attachments"][number];
 async function ownedAttachments(
@@ -43,10 +41,10 @@ async function ownedAttachments(
 }
 const view = (
   r: Row,
-  botNames: ReadonlyMap<string, string>,
+  authors: { bots: ReadonlyMap<string, string>; owner?: string },
   attachments: readonly Attachment[],
 ): RecruitingCandidateNote => {
-  const authorName = r.createdByBotId ? botNames.get(r.createdByBotId) : r.owner?.name;
+  const authorName = r.createdByBotId ? authors.bots.get(r.createdByBotId) : authors.owner;
   return {
     id: r.id,
     roleId: r.roleId,
@@ -70,10 +68,17 @@ async function botNames(prisma: PrismaClient, actor: Actor, rows: readonly Row[]
   return new Map(bots.map((bot) => [bot.id, bot.name]));
 }
 
+async function authorNames(prisma: PrismaClient, actor: Actor, rows: readonly Row[]) {
+  return {
+    bots: await botNames(prisma, actor, rows),
+    owner: rows.some((row) => !row.createdByBotId) ? await ownAccountDisplayName(prisma, actor) : undefined,
+  };
+}
+
 const one = async (prisma: PrismaClient, actor: Actor, row: Row) =>
   view(
     row,
-    await botNames(prisma, actor, [row]),
+    await authorNames(prisma, actor, [row]),
     await ownedAttachments(prisma, actor, row.artifactIds),
   );
 
@@ -96,10 +101,9 @@ export async function listRecruitingCandidateNotes(
       candidateKey: { in: input.candidateKeys },
       ...(input.roleId ? { roleId: input.roleId } : {}),
     },
-    include: withOwner,
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
   });
-  const names = await botNames(prisma, actor, rows);
+  const names = await authorNames(prisma, actor, rows);
   const attachments = await ownedAttachments(
     prisma,
     actor,
@@ -128,7 +132,6 @@ export async function createRecruitingCandidateNote(
       artifactIds,
       createdByBotId: botId ?? null,
     },
-    include: withOwner,
   });
   return one(prisma, actor, row);
 }
@@ -153,7 +156,6 @@ export async function updateRecruitingCandidateNote(
   const row = await prisma.recruitingCandidateNote.update({
     where: { id: found.id },
     data: { body: input.body, ...(artifactIds ? { artifactIds } : {}) },
-    include: withOwner,
   });
   return one(prisma, actor, row);
 }

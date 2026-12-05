@@ -57,7 +57,7 @@ function fixture() {
       ),
     );
   return {
-    $queryRaw: vi.fn(async () => [{ id: "thread" }]),
+    $queryRaw: vi.fn(async () => [{ id: "thread", name: "Persisted Recruiter" }]),
     recruitingCrmWorkspaceAttachment: { findUnique: vi.fn(async () => null) },
     recruitingRole: {
       findFirst: vi.fn(async ({ where }: { where: Record<string, unknown> }) =>
@@ -133,7 +133,7 @@ it("records authenticated actor/time/context once for the same open and lists it
   });
   expect(await recordRecruitingProfileView(prisma, actor, input)).toEqual(first);
   expect(tx.event.create).toHaveBeenCalledTimes(1);
-  expect(tx.$queryRaw).toHaveBeenCalledTimes(2);
+  expect(tx.$queryRaw).toHaveBeenCalledTimes(3);
   expect(await listRecruitingProfileActivity(prisma, actor, target)).toEqual({
     items: [first],
     hasMore: false,

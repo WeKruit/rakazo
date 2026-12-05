@@ -10,6 +10,16 @@ export class IsolationError extends Error {
   }
 }
 
+/** Obtain only the current account’s display name without access to authentication records. */
+export async function ownAccountDisplayName(
+  db: Pick<PrismaClient, "$queryRaw">,
+  actor: Pick<Actor, "userId">,
+): Promise<string> {
+  const [account] = await db.$queryRaw<{ name: string }[]>`SELECT name FROM public.rakazo_account_display_name(${actor.userId})`;
+  if (!account) throw new IsolationError();
+  return account.name;
+}
+
 /** Unique (spaceId, userId, name) collision when renaming a bot section. */
 export class BotSectionNameConflictError extends Error {
   constructor(message = "Section name already used") {
