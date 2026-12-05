@@ -551,3 +551,4 @@ that repeats into the existing line instead of adding another.
 - 候选人来源按本岗位已保存的搜索或导入操作判断。搜索批次可以包含多个任务；界面与验收必须覆盖没有单一任务 ID 的历史批次。
 
 - Bind résumé education and experience to quotes in the exact filed original. Verify the document subject separately from the sender, and retain the material receipt when enriching an older filing.
+- 2026-12-05: Run the per-agent tool-description budget test when changing a recruiting tool or its schema. Check the whole Main tool set before freezing a release.
