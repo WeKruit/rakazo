@@ -823,10 +823,14 @@ for (const width of [390, 1440]) {
       expect(facetSpaces).toEqual([]);
       releaseBootstrap();
       await expect(contacts.getByText("Fixture Contact", { exact: true })).toBeVisible();
-      await expect.poll(() => facetSpaces).toEqual(["fixture-space"]);
-      expect(listSpaces).toEqual(["fixture-space"]);
-      releaseFacets();
       await expect(contacts.getByRole("status", { name: "Loading…" })).toHaveCount(0);
+      expect(listSpaces).toEqual(["fixture-space"]);
+      // Filter choices load when the filter menu first opens.
+      expect(facetSpaces).toEqual([]);
+      await contacts.getByRole("button", { name: "Filter" }).click();
+      await expect.poll(() => facetSpaces).toEqual(["fixture-space"]);
+      releaseFacets();
+      await page.keyboard.press("Escape");
       expect(listSpaces).toHaveLength(1);
       await contacts.getByRole("button", { name: "Next page" }).click();
       await expect.poll(() => inputs.at(-1)?.cursor).toBe("50");

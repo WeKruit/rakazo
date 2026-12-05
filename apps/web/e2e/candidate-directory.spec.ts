@@ -117,7 +117,7 @@ for (const size of [
     await noOverflow(page);
     await captureScreenshot(page, testInfo, `contacts-cards-${size.width}`);
 
-    const unnamed = cards.getByRole("button", { name: "Unnamed candidate", exact: true });
+    const unnamed = cards.getByRole("button", { name: "View Unnamed candidate", exact: true });
     await unnamed.focus();
     await page.keyboard.press("Enter");
     await expect(page.getByLabel("Opened candidate")).toHaveText("missing");
@@ -128,7 +128,7 @@ for (const size of [
     await page.keyboard.press("Enter");
     await expect(tableToggle).toHaveAttribute("aria-pressed", "true");
     await expect(
-      table.getByRole("button", { name: "Unnamed candidate", exact: true }),
+      table.getByRole("button", { name: "View Unnamed candidate", exact: true }),
     ).toHaveAttribute("aria-current", "true");
     await noOverflow(page);
   });
