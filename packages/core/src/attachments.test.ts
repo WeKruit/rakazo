@@ -379,6 +379,17 @@ describe("role chat context", () => {
   });
 });
 
+it("carries the exact selected résumé and its archive action to the role agent on send and replay", () => {
+  const recruitingContext = { materialReview: { action: "review_resume" as const, roleId: "role", candidateKey: "crm:owner", materialReceiptId: "receipt-7" } };
+  const text = "Read this résumé";
+  const send = promptTextForAttachments(text, [], undefined, undefined, recruitingContext);
+  const replay = blocksToAgentHistoryText([{ kind: "text", text, recruitingContext }]);
+  expect(send).toEqual(replay);
+  expect(send).toContain(JSON.stringify(recruitingContext));
+  expect(send).toContain("recruiting_notes archive_material");
+  expect(send).toContain("Reopen that receipt");
+});
+
 describe("isXlsxFileName", () => {
   it("keeps promoted work on its exact source attachments instead of the newer person's message", () => {
     const original = {

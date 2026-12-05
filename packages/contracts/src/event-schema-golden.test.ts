@@ -74,6 +74,8 @@ const GOLDEN_BY_VERSION: Record<number, string> = {
   30: "4d36f862e5c8e2c4775fe180d19210233f9f67843e301e58aa2f806720523be3",
   // 31: email approval cards may persist the reviewed recipients and subject of each draft.
   31: "f520ed96e02fd20f06a3e6f5a0aec5fcdbfb42c6ee4850b888a0e3463d2e7218",
+  // 32: optional selected résumé receipt carried into the assigned role.
+  32: "8d6d1072fa6817006cc1dacf30983ae055c53f783127e929173c37fccef314ec",
 };
 
 const OLD_ROWS: unknown[] = [
@@ -83,6 +85,7 @@ const OLD_ROWS: unknown[] = [
     actions: [{ id: "allow", label: "Send" }, { id: "deny", label: "Cancel" }],
   },
   { kind: "text", text: "Open this contact", recruitingContext: { contact: { name: "Example", reference: "contact:example" } } },
+  { kind: "text", text: "Read my résumé", recruitingContext: { materialReview: { action: "review_resume", roleId: "role", candidateKey: "crm:example", materialReceiptId: "mail-receipt" } } },
   {
     kind: "ask",
     text: "Connect Gmail",

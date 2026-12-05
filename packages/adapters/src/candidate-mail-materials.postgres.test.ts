@@ -27,7 +27,7 @@ import {
   roleMailDispositionProgress,
 } from "./candidate-mail-disposition.js";
 import { readRoleCrmDecisionPeople } from "@rakazo/db";
-import { readCandidateMailMaterials } from "./candidate-mail-materials.js";
+import { authorizeResumeReview, readCandidateMailMaterials } from "./candidate-mail-materials.js";
 import { resolveRecruitingContact } from "./recruiting-tools.js";
 import { roleAddressBook } from "./outreach-stops.js";
 import { receivedPart, storeReceivedMailFile } from "./received-mail-file.js";
@@ -1754,6 +1754,14 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
     const profile = { identity: "matched", ownerIdentityQuote: "Erin <erin@example.test>",
       education: ["MS in Biology, Example University."], experience: ["Research associate, Field Labs (2020–2024)."] };
     const legacy = await run(source) as { materialReceiptId: string };
+    const selection = {action: "review_resume" as const, roleId, candidateKey: "sourced:" + profileKey("erin"), materialReceiptId:legacy.materialReceiptId};
+    const authorize = (threadId: string, review: typeof selection) =>
+      prisma.$transaction(tx => authorizeResumeReview(tx, actor, threadId, review));
+    await authorize(roleId, selection);
+    await expect(authorize(other, selection)).rejects.toThrow();
+    await expect(authorize(roleId, {...selection, roleId:other})).rejects.toThrow();
+    await expect(authorize(roleId, {...selection, candidateKey:"sourced:" + profileKey("robin")})).rejects.toThrow();
+    await expect(authorize(roleId, {...selection, materialReceiptId:randomUUID()})).rejects.toThrow();
     const list = () => run({ operation: "list_materials", candidateKeys: ["sourced:" + profileKey("erin")] });
     expect(await list()).toMatchObject({ resumesToReview: expect.arrayContaining([
       { materialReceiptId: legacy.materialReceiptId, archiveInput: source },

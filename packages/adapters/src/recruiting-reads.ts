@@ -4791,4 +4791,4 @@ export async function projectRecruitingInboxJob(
   }
 }
 
-export { readCandidateMailMaterials } from "./candidate-mail-materials.js";
+export { authorizeResumeReview, readCandidateMailMaterials } from "./candidate-mail-materials.js";

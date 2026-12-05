@@ -279,7 +279,7 @@ it("requests the exact archived résumé in the candidate's role and confirms th
   expect(followUp).toHaveBeenCalledWith(expect.objectContaining({
     groupId:"group-1", artifactIds:["artifact-1"],
     text:expect.stringContaining("/app?view=inbox&mailMessage=resume-original"),
-    recruitingContext:{contact:{name:"Ada",reference:`crm:${ADA}`}},
+    recruitingContext:{contact:{name:"Ada",reference:`crm:${ADA}`}, materialReview:{action:"review_resume",roleId:"role-1",candidateKey:`crm:${ADA}`,materialReceiptId:"receipt-1"}},
   }));
   expect(panel(view)?.textContent).toContain("Requested in role chat");
 });

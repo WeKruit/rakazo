@@ -1,4 +1,5 @@
 import { ORPCError } from "@orpc/server";
+import { authorizeResumeReview } from "@rakazo/adapters/recruiting-reads";
 import type { JobPublisher } from "@rakazo/adapter-kit";
 import type {
   Actor,
@@ -759,6 +760,8 @@ export async function sendThreadMessage(
   const commit = () =>
     deps.prisma.$transaction(
       async (tx) => {
+        if (input.recruitingContext?.materialReview)
+          await authorizeResumeReview(tx, actor, target.threadId, input.recruitingContext.materialReview);
         const assertCorrespondenceScope = async () => {
           if (!input.correspondenceReference) return;
           // The native message counter already locks this thread. A role switch cannot race this check.

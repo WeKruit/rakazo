@@ -5,6 +5,7 @@ import type {
   ListCandidateMaterialsResult,
   ListedMailMaterial,
   RecruitingCorrespondence,
+  RecruitingChatContext,
 } from "@rakazo/contracts";
 import { ArchivedMailMaterialSchema, RecruitingCorrespondenceSchema, inboxMessagePath } from "@rakazo/contracts";
 import { extractLinksFromText } from "@rakazo/core";
@@ -326,6 +327,27 @@ export async function readCandidateMailMaterials(
   return prisma.$transaction((tx) => readCandidateMailMaterialsInTransaction(tx, actor, input), {
     isolationLevel: "RepeatableRead",
   });
+}
+
+export async function authorizeResumeReview(
+  tx: Prisma.TransactionClient,
+  actor: Actor,
+  threadId: string,
+  review: NonNullable<RecruitingChatContext["materialReview"]>,
+) {
+  const roleThread = await tx.thread.findFirst({
+    where: { id: threadId, userId: actor.userId, spaceId: actor.spaceId, activeRecruitingRoleId: review.roleId },
+    select: { id: true },
+  });
+  if (!roleThread) throw new IsolationError();
+  const materials = await readCandidateMailMaterialsInTransaction(tx, actor, {
+    roleId: review.roleId, candidateKeys: [review.candidateKey],
+  });
+  const selected = materials.items.find(item => item.materialReceiptId === review.materialReceiptId);
+  if (
+    !selected || selected.category !== "resume" || selected.candidateKey !== review.candidateKey ||
+    selected.source.kind === "removed_attachment"
+  ) throw new IsolationError();
 }
 
 export async function readCandidateMailMaterialsInTransaction(

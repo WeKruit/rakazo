@@ -216,10 +216,12 @@ function NavigationRow({ children }: { children: ReactNode }) {
  */
 export function RecruitingDetailPanel({
   controller,
+  refreshSignal,
   onDraftReply,
   onAskChat,
 }: {
   controller: RecruitingDetailController;
+  refreshSignal?: number;
   onDraftReply?: (email: RecruitingInboxEmail) => void;
   onAskChat?: (text: string) => void;
 }) {
@@ -237,7 +239,7 @@ export function RecruitingDetailPanel({
     current?.candidate?.candidateKey ?? person?.searchCandidateKey,
     crm && person?.candidateId,
   );
-  const mailMaterials = useCandidateMailMaterials(current?.role?.roleId, reminderKeys);
+  const mailMaterials = useCandidateMailMaterials(current?.role?.roleId, reminderKeys, refreshSignal);
   const profileView = useProfileView({
     spaceId: current?.role?.spaceId,
     roleId: current?.role?.roleId,
@@ -689,6 +691,7 @@ export function RecruitingDetailPanel({
               read={mailMaterials}
               {...materialContext}
               conversation={current.role.conversation}
+              roleId={current.role.roleId}
               contactsShown
               existingResume={
                 resumeUrl ? (

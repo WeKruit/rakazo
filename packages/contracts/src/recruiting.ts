@@ -1622,6 +1622,12 @@ const ChatContextText = z.string().trim().min(1).max(200);
 /** Bounded workbench selection a role chat turn carries; never evidence or authorization. */
 export const RecruitingChatContextSchema = z
   .strictObject({
+    materialReview: z.strictObject({
+      action: z.literal("review_resume"),
+      roleId: RecruitingId,
+      candidateKey: RecruitingId,
+      materialReceiptId: Id,
+    }).optional(),
     schedulingPlanId: Id.max(200).optional(),
     roleTitle: ChatContextText.optional(),
     contact: z
@@ -1629,8 +1635,12 @@ export const RecruitingChatContextSchema = z
       .optional(),
   })
   .refine(
-    (value) => value.roleTitle || value.contact || value.schedulingPlanId,
+    (value) => value.roleTitle || value.contact || value.schedulingPlanId || value.materialReview,
     "Chat context is empty",
+  )
+  .refine(
+    value => !value.materialReview || !value.contact?.reference || value.contact.reference === value.materialReview.candidateKey,
+    "The selected contact and material must belong to the same candidate",
   );
 export type RecruitingChatContext = z.infer<typeof RecruitingChatContextSchema>;
 

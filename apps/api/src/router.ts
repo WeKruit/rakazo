@@ -332,6 +332,7 @@ import {
   getRecruitingRoleCampaign,
   getRecruitingRoleCandidates,
   getRecruitingWorkspace,
+  authorizeResumeReview,
   readCandidateMailMaterials,
   listRecruitingCandidateNotes,
   listRecruitingCandidateSources,
@@ -2899,6 +2900,8 @@ export function createRouter(deps: RouterDeps) {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input);
         if (target.kind === "bot") {
           if (input.crmRoleReference) throw new IsolationError();
+          const review = input.recruitingContext?.materialReview;
+          if (review) await deps.prisma.$transaction(tx => authorizeResumeReview(tx, context.actor, target.threadId, review));
           if (input.mentions?.length) {
             throw new ORPCError("BAD_REQUEST", { message: "Recipients require a group chat." });
           }
@@ -2909,7 +2912,7 @@ export function createRouter(deps: RouterDeps) {
             target.botId,
             input.artifactIds,
           );
-          const blocks = buildUserMessageBlocks(input.text, attachmentBlocks).map((block) =>
+          const blocks = buildUserMessageBlocks(input.text, attachmentBlocks, undefined, input.recruitingContext).map((block) =>
             block.kind === "text" && input.recruitingFeedback
               ? { ...block, recruitingFeedback: input.recruitingFeedback }
               : block,
@@ -2920,7 +2923,7 @@ export function createRouter(deps: RouterDeps) {
             botId: target.botId,
             userId: context.actor.userId,
             blocks,
-            prompt: promptTextForAttachments(input.text, artifacts),
+            prompt: promptTextForAttachments(input.text, artifacts, undefined, undefined, input.recruitingContext),
             trigger: "follow_up",
             clientNonce: input.clientNonce,
           });
@@ -2928,6 +2931,8 @@ export function createRouter(deps: RouterDeps) {
         }
         const committed = await deps.prisma.$transaction(async (tx) => {
           await lockOwnedGroup(tx, context.actor, target.groupId);
+          if (input.recruitingContext?.materialReview)
+            await authorizeResumeReview(tx, context.actor, target.threadId, input.recruitingContext.materialReview);
           if (input.crmRoleReference)
             await authorizeRecruitingCrmRoleReference(
               tx,

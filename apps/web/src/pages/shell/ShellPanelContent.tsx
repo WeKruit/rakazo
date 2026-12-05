@@ -144,6 +144,7 @@ export function ShellPanelContent({
       {recruitingDetail.current ? (
         <RecruitingDetailPanel
           controller={recruitingDetail}
+          refreshSignal={recruitingRefresh}
           onAskChat={(text) => {
             const conversation = recruitingDetail.current?.role?.conversation;
             if (!conversation) return;
