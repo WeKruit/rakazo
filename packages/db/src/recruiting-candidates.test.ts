@@ -5604,7 +5604,9 @@ describe("recruiter CSV candidate import", () => {
       expect.arrayContaining(["missing_field:current_title", "missing_field:location"]),
     );
     // Other supplied columns stay readable on the person's record, under the recruiter's headers.
-    const report = occurrences[0]!.report as { fields: Array<{ label: string; value: string | null }> };
+    const report = occurrences[0]!.report as {
+      fields: Array<{ label: string; value: string | null }>;
+    };
     expect(report.fields).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ label: "Education", value: "BS Physics, Example University" }),

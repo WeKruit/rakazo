@@ -584,6 +584,23 @@ export async function prepareAgentRun(
         },
       }
     : {};
+  // One finding per supplied requirement, under its own ID: the provider cannot rename a requirement,
+  // so every finding can be matched to the requirement it judges.
+  const baseFindings = AGENT_RUN_PEOPLE_SCHEMA.properties.people.items.properties.hard_criteria;
+  const hard_criteria = hardCriteria.length
+    ? {
+        ...baseFindings,
+        minItems: hardCriteria.length,
+        maxItems: hardCriteria.length,
+        items: {
+          ...baseFindings.items,
+          properties: {
+            ...baseFindings.items.properties,
+            id: { type: "string", enum: hardCriteria.map((c) => c.id) },
+          },
+        },
+      }
+    : { ...baseFindings, maxItems: 0 };
   prepared.query = `${args.query ?? ""}\nExplicit hard requirements for the individual judgments: ${JSON.stringify(hardCriteria)}`;
   if (searchBrief) prepared.query += `\nUse this current role brief when earlier search wording conflicts. Preferences guide discovery only.\n${searchBrief}`;
   const roundDirections = "roundDirections" in admission ? admission.roundDirections : [];
@@ -645,7 +662,7 @@ export async function prepareAgentRun(
               properties: {
                 name: properties.name,
                 linkedin_url: properties.linkedin_url,
-                hard_criteria: properties.hard_criteria,
+                hard_criteria,
                 ...profileSource,
               },
             },
@@ -670,6 +687,7 @@ export async function prepareAgentRun(
           ],
           properties: {
             ...AGENT_RUN_PEOPLE_SCHEMA.properties.people.items.properties,
+            hard_criteria,
             ...profileSource,
           },
         },
