@@ -98,7 +98,8 @@ for (const [locale, width] of [
       await route.fulfill({ json: { json: { contentBase64: content.toString("base64") } } });
     });
     const open = async (name: string) =>
-      page.getByRole("main").getByRole("button", { name, exact: true }).first().click();
+      // The name button's label is "View <name>" in each locale ("查看<name>" in zh-CN).
+      page.getByRole("main").getByRole("button", { name: new RegExp(`^(View |查看)${name}$`) }).first().click();
     await page.goto(`/app/g/${appGroupId}?view=results`);
     await open(person.name!);
     const material = page.getByRole("region", {
@@ -212,7 +213,7 @@ for (const width of [390, 1440]) {
     const otherRole = roles.getByRole("button", { name: /^Design Engineer/ });
     const main = page.getByRole("main");
     const resultProgress = main.locator("p").filter({ hasText: /\d \/ \d verified/ });
-    const candidate = main.getByRole("button", { name: "Avery Example", exact: true });
+    const candidate = main.getByRole("button", { name: "View Avery Example", exact: true });
     const pageUrl = `/app/g/${appGroupId}?view=results`;
     const zero = { requestId: "live-search", target: 1, counted: 0, remaining: 1, stopped: false };
     const person = candidates[0]!;
@@ -376,7 +377,7 @@ for (const width of [390, 1440]) {
       ).toHaveText(restored),
     );
     await expect(progress).toHaveText(restored);
-    await expect(main.getByRole("button", { name: "Avery Example", exact: true })).toHaveCount(1, {
+    await expect(main.getByRole("button", { name: "View Avery Example", exact: true })).toHaveCount(1, {
       timeout: 8_000,
     });
     expect(
@@ -408,7 +409,7 @@ for (const source of ["native", "crm"]) {
   });
 }
 
-test("a search needing more budget keeps the role Results open and shows the cost of the current request", async ({
+test("a search needing more budget keeps the role Results open without showing money", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -430,11 +431,11 @@ test("a search needing more budget keeps the role Results open and shows the cos
   });
   await page.goto(`/app/g/${appGroupId}?view=results`);
   const pageContent = page.getByRole("main");
-  await expect(pageContent.getByText(/Spent USD\s*3\.494 · Reserved USD\s*0\.00/)).toBeVisible();
-  await expect(pageContent.getByText(/Approved for this request USD\s*3\.50/)).toBeVisible();
+  // Recruiters see the credit decision, never dollar amounts.
   await expect(pageContent.getByText(/You can raise the budget in chat/)).toBeVisible();
+  await expect(pageContent.getByText(/USD|\$\s*\d/)).toHaveCount(0);
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await pageContent.getByRole("button", { name: "Avery Example", exact: true }).first().click();
+  await pageContent.getByRole("button", { name: "View Avery Example", exact: true }).first().click();
   await expect(
     page
       .getByTestId("recruiting-detail-panel")
@@ -472,7 +473,7 @@ test("collapsed recruiting navigation retains destinations, unread, search and a
   const fixture = await mockRecruitingApp(page);
   await page.goto(`/app/g/${appGroupId}?view=contacts`);
   await expect(
-    page.getByRole("button", { name: "Avery Example", exact: true }).first(),
+    page.getByRole("button", { name: "View Avery Example", exact: true }).first(),
   ).toBeVisible();
   await page.getByRole("button", { name: "Collapse navigation", exact: true }).click();
   const sidebar = page.getByTestId("bots-sidebar");
