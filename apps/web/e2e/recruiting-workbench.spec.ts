@@ -48,7 +48,11 @@ test("role workbench tabs render stored records without overflow", async ({ page
   await noHorizontalScroll(page);
 
   await page.goto(`${fixture}?view=interview`);
-  await expect(page.getByText("Devon Fixture").locator("visible=true").first()).toBeVisible();
+  // The calendar leads; candidates in interview stages sit behind "Candidate status".
+  await page.getByText("Candidate status", { exact: true }).click();
+  await expect(
+    page.getByRole("group", { name: "Candidate interview status" }).getByText("Devon Fixture"),
+  ).toBeVisible();
   await captureScreenshot(page, testInfo, "workbench-interview");
 });
 
@@ -89,7 +93,7 @@ test("people open in a detail panel beside the workbench", async ({ page }, test
   await expect(panel.getByText("free Tuesday or Wednesday").first()).toBeVisible();
   await captureScreenshot(page, testInfo, "panel-thread");
   await panel.getByRole("button", { name: "Back" }).click();
-  await expect(panel.getByRole("button", { name: "Profile" })).toHaveAttribute(
+  await expect(panel.getByRole("button", { name: "Profile", exact: true })).toHaveAttribute(
     "aria-pressed",
     "true",
   );
