@@ -3,7 +3,7 @@ import { Id, IsoDate } from "./ids.js";
 
 const category = z
   .enum(["resume", "portfolio", "profile", "contact", "sharing_permission", "other"])
-  .describe("contact: any way to reach the candidate they give, even one limited to a single use.");
+  .describe("contact: any number, address or account the candidate gives to reach them, even for a single use.");
 const sharing = z.strictObject({
   decision: z.enum(["allow", "withdraw"]),
   target: z.union([
@@ -50,7 +50,7 @@ export const ResolveMailMaterialsInput = MailDispositionSchema.extend({
   suppliedCategories: z
     .array(category)
     .describe(
-      "Categories the author newly supplies here, not yet filed for this person and role. [] if none.",
+      "Categories the author newly supplies here that are not yet on this person's role profile; a calendar or draft is not the profile. [] if none.",
     ),
 })
   .refine(
