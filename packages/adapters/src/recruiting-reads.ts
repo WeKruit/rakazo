@@ -3625,22 +3625,29 @@ export async function getRecruitingCrmData(
             p_role: input.crmRoleId,
           }).then((value) => parse(RecruitingCrmRoleReadSchema, value)),
         ]);
-        const sameLabels = choices.filter(
-          (role) =>
-            trim(role.clientLabel) === trim(row.client_label) &&
-            trim(role.roleLabel) === trim(row.role_label),
+        // Stored contacts are linked by CRM role ID. Only the live candidate endpoint
+        // selects by client and role labels, so only that read requires unique labels.
+        const byId = options?.source === "projection";
+        const matches = choices.filter((role) =>
+          byId
+            ? role.crmRoleId === input.crmRoleId
+            : trim(role.clientLabel) === trim(row.client_label) &&
+              trim(role.roleLabel) === trim(row.role_label),
         );
         if (
-          !trim(row.client_label) ||
-          !trim(row.role_label) ||
+          (!byId && (!trim(row.client_label) || !trim(row.role_label))) ||
           row.role_spec_id !== input.crmRoleId ||
-          sameLabels.length !== 1 ||
-          sameLabels[0]!.crmRoleId !== input.crmRoleId ||
-          sameLabels[0]!.clientId !== row.client_id
-        )
+          matches.length !== 1 ||
+          matches[0]!.crmRoleId !== input.crmRoleId ||
+          matches[0]!.clientId !== row.client_id
+        ) {
+          // An unlisted or inconsistent binding cannot contribute stored contacts.
+          // Calendar results from other authorized sources keep their own coverage.
+          if (byId) throw unavailable();
           throw new ORPCError("CONFLICT", {
             message: "This CRM role could not be matched unambiguously. Refresh the roles.",
           });
+        }
         selectedRole = {
           crmRoleId: row.role_spec_id,
           clientId: row.client_id,

@@ -4410,8 +4410,53 @@ describe("live CRM browser reads", () => {
       "list_crm_candidates",
     );
   });
-  it("associates calendar interviews with authorized saved CRM contacts even without a campaign or native lookup", async () => {
+  it.each([
+    "exact",
+    "same-label",
+    "unlisted-role",
+    "wrong-client",
+    "wrong-role",
+  ])("scopes calendar interview contacts by CRM role identity: %s", async (identity) => {
     const f = browserFixture();
+    vi.mocked(db.listSyncedRecruitingCrmRoleContacts).mockClear();
+    const directory = f.results.list_crm_roles as {
+      client_id: string;
+      roles: { role_spec_id: string; role_label: string }[];
+    }[];
+    if (identity === "same-label") {
+      directory[0]!.roles.push({ ...directory[0]!.roles[0]!, role_spec_id: candidateId });
+      await expect(
+        api.getRecruitingCrmData(f.deps, actor, target, {
+          operation: "candidates",
+          serverId: "crm",
+          serverRevision: 3,
+          organizationId: org,
+          crmRoleId: roleId,
+        }),
+      ).rejects.toMatchObject({ code: "CONFLICT" });
+    } else if (identity === "unlisted-role") directory[0]!.roles = [];
+    else if (identity === "wrong-client") directory[0]!.client_id = candidateId;
+    else if (identity === "wrong-role")
+      (f.results.get_crm_role as { role_spec_id: string }).role_spec_id = candidateId;
+    const savedInterview = {
+      id: "saved-role-interview",
+      kind: "event" as const,
+      title: "Confirmed interview",
+      start: "2026-11-01T12:00:00.000Z",
+      end: "2026-11-01T13:00:00.000Z",
+      timeZone: "UTC",
+      attendees: ["scheduled-person@example.test"],
+      status: null,
+      location: null,
+      url: null,
+    };
+    vi.mocked(db.readRecruitingImportedCorrespondence).mockResolvedValue({
+      checkedAt: savedInterview.start,
+      events: [savedInterview],
+      emails: [],
+      contacts: [],
+      history: [],
+    });
     const bound = {
       mcpServerId: "crm",
       serverRevision: 3,
@@ -4501,18 +4546,25 @@ describe("live CRM browser reads", () => {
         {},
         { ...f.deps, connectors: { execute } },
       );
-      expect(result.events).toEqual([
-        expect.objectContaining({
-          id: `${calendar.id}:crm-contact-interview`,
-          roleAssociation: "contact",
-        }),
-      ]);
-      expect(db.listSyncedRecruitingCrmRoleContacts).toHaveBeenCalledWith(
-        f.deps.prisma,
-        actor,
-        { mcpServerId: "crm", organizationId: org },
-        roleId,
-      );
+      if (identity === "exact" || identity === "same-label") {
+        expect(result.events).toEqual([
+          savedInterview,
+          expect.objectContaining({
+            id: `${calendar.id}:crm-contact-interview`,
+            roleAssociation: "contact",
+          }),
+        ]);
+        expect(db.listSyncedRecruitingCrmRoleContacts).toHaveBeenCalledWith(
+          f.deps.prisma,
+          actor,
+          { mcpServerId: "crm", organizationId: org },
+          roleId,
+        );
+      } else {
+        expect(result.partial).toBe(true);
+        expect(result.events).toEqual([savedInterview]);
+        expect(db.listSyncedRecruitingCrmRoleContacts).not.toHaveBeenCalled();
+      }
       expect(
         execute.mock.calls.some(([call]) => call.route?.toolName === "list_crm_candidates"),
       ).toBe(false);
@@ -4520,6 +4572,7 @@ describe("live CRM browser reads", () => {
         execute.mock.calls.every(([call]) => !/create|send|ensure/.test(call.route!.toolName)),
       ).toBe(true);
     } finally {
+      vi.mocked(db.readRecruitingImportedCorrespondence).mockReset().mockResolvedValue(null);
       plans.mockRestore();
     }
   });

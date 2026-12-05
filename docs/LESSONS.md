@@ -546,3 +546,4 @@ that repeats into the existing line instead of adding another.
 - An original selected for display has an authorized inbox owner. Validate the exact message link against the recorded role for a role chat, or the conversation for Kruit. Verify sharing decisions against that same original before creating an approval.
 
 - 生产权限回归必须用实际运行身份验证。尤其要核对受限账号无法读取认证表时，桌面通知、岗位进度和账号额度仍能正常工作。
+- 面试汇总读取 CRM 联系人时，按账号、组织、客户和岗位 ID 核对已同步的关系。验收要覆盖同名岗位和已从目录移除的岗位，并确认仍可打开其他来源已确认的面试。
