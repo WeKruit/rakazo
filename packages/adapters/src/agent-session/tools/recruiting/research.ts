@@ -9,6 +9,8 @@ import {
   createResearchArtifact,
   RecruitingCalibrationRoundError,
   readRecruitingAssessments,
+  RecruitingDiscoveryDeferred,
+  roleDiscoveryGate,
   roleRequestFacts,
   saveRecruitingCalibrationRound,
   saveRoleSearchTarget,
@@ -421,7 +423,24 @@ export function researchTool(deps: RecruitingToolDeps): ActionToolDefinition {
             const progress = RecruitingRequestProgressSchema.safeParse(output);
             if (progress.success) {
               const { searchBudget, ...facts } = progress.data;
-              return { ...facts, budgetStatus: recruitingSearchBudgetStatus(searchBudget) };
+              // The same admission check a discovery run meets, read now, so the saved request
+              // says what a search is still waiting on (simulated 2026-12-05: a "five more" turn
+              // spent a refused run before recording the round's acceptance).
+              let discoveryWaitsOn: string | undefined;
+              const roleId = turn.thread.activeRecruitingRoleId;
+              if (roleId)
+                await roleDiscoveryGate(deps.prisma, {
+                  userId: turn.run.userId,
+                  spaceId: turn.run.spaceId,
+                  roleId,
+                }).catch((error: unknown) => {
+                  if (error instanceof RecruitingDiscoveryDeferred) discoveryWaitsOn = error.message;
+                });
+              return {
+                ...facts,
+                budgetStatus: recruitingSearchBudgetStatus(searchBudget),
+                ...(discoveryWaitsOn ? { discoveryWaitsOn } : {}),
+              };
             }
           }
           return output;
