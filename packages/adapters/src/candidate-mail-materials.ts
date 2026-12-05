@@ -299,12 +299,13 @@ export async function projectMailMaterialFiles(
         : row.groupId === null && row.botId === file.target.botId)
     )
       return material;
+    const { resumeProfile: _unavailable, ...remaining } = material;
     if (source.kind === "url" && source.driveAccess) {
       const { savedCopy: _, ...check } = source.driveAccess;
-      return { ...material, source: { ...source, driveAccess: { ...check, copyRemoved: true } } };
+      return { ...remaining, source: { ...source, driveAccess: { ...check, copyRemoved: true } } };
     }
     return {
-      ...material,
+      ...remaining,
       currentResume: false,
       source: {
         kind: "removed_attachment",

@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { createHash, randomUUID } from "node:crypto";
 import type { ArtifactStore } from "@rakazo/adapter-kit";
 import type { ArchiveMailMaterial, RecruitingCorrespondence } from "@rakazo/contracts";
@@ -1727,6 +1728,48 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
     const separate = await readCandidateMailMaterials(prisma, actor, { roleId: other, candidateKeys });
     expect(separate.items.some(x => x.providerMessageId === providerMessageId)).toBe(false);
   });
+  it("files source-backed experience, preserves an unconfirmed PDF and reviews previously filed originals once", async () => {
+    const providerMessageId = randomUUID();
+    await projectRecruitingInboxMessages(prisma, actor, {
+      roleId, observedAt: new Date(),
+      emails: [{ ...receipt(providerMessageId, "Here are the requested documents.", "2025-04-02T12:00:00Z"), sender: inlineOwner, providerThreadId: providerMessageId }],
+    });
+    await deliverOriginals(roleId, [providerMessageId]);
+    const owner = { ...scope, botId, groupId, runId, sourceId };
+    const upload = async (part: string, name: string, mimeType: string, contents: Buffer) => {
+      const file = await storeReceivedMailFile({ prisma, artifacts }, owner,
+        receivedPart(owner, providerMessageId, part), { name, mimeType }, contents, new AbortController().signal);
+      if (!file) throw Error("Test original missing");
+      return item("resume", { kind: "attachment", artifactId: file.id }, { providerMessageId, ownerEmail: inlineOwner });
+    };
+    const source = await upload("1", "resume.txt", "text/plain", Buffer.from(
+      "Erin <erin@example.test>\nMS in Biology, Example University.\nResearch associate, Field Labs (2020–2024).",
+    ));
+    const profile = { identity: "matched", ownerIdentityQuote: "Erin <erin@example.test>",
+      education: ["MS in Biology, Example University."], experience: ["Research associate, Field Labs (2020–2024)."] };
+    const legacy = await run(source) as { materialReceiptId: string };
+    const list = () => run({ operation: "list_materials", candidateKeys: ["sourced:" + profileKey("erin")] });
+    expect(await list()).toMatchObject({ resumesToReview: expect.arrayContaining([
+      { materialReceiptId: legacy.materialReceiptId, archiveInput: source },
+    ]) });
+    await expect(run({ ...source, resumeProfile: { ...profile, experience: ["Invented employer"] } }))
+      .rejects.toThrow(/quote/i);
+    const filed = await run({ ...source, resumeProfile: profile }) as { materialReceiptId: string };
+    expect(filed.materialReceiptId).toBe(legacy.materialReceiptId);
+    expect(await run({ ...source, resumeProfile: profile })).toMatchObject({ materialReceiptId: filed.materialReceiptId });
+    const reviewed = await list() as { resumesToReview?: Array<{ materialReceiptId: string }>; items: Array<{ resumeProfile?: unknown }> };
+    expect(reviewed.resumesToReview?.some((r) => r.materialReceiptId === legacy.materialReceiptId) ?? false).toBe(false);
+    expect(reviewed.items.filter((r) => r.resumeProfile)).toContainEqual(expect.objectContaining({resumeProfile: profile}));
+
+    const pdf = await readFile(new URL("../../../infra/acceptance/fixtures/cases/handoff-resume.pdf", import.meta.url));
+    const mismatch = await upload("2", "applicant.pdf", "application/pdf", pdf);
+    const quoted = { education: [], experience: ["Led usability research and design validation."] };
+    await expect(run({ ...mismatch, resumeProfile: { ...quoted, identity: "matched", ownerIdentityQuote: "Morgan Lane" } }))
+      .rejects.toThrow(/identity unconfirmed/i);
+    await expect(run({ ...mismatch, resumeProfile: { ...quoted, identity: "unconfirmed" } }))
+      .resolves.toMatchObject({ resumeProfile: { ...quoted, identity: "unconfirmed" } });
+  });
+
   it("copies the complete selected résumé directly from its original, keeping the contact and negotiation separate", async () => {
     const providerMessageId = randomUUID();
     const first = "Platform engineer with five years of experience.";

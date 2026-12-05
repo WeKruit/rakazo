@@ -1,4 +1,5 @@
 import {
+  ArchiveMailMaterialInput,
   RecruitingCrmTargetToolInputSchema,
   RecruitingNotesToolInputSchema,
   RecruitingProfilesToolInputSchema,
@@ -137,7 +138,23 @@ export function recordTools(
           roleId: turn.thread.activeRecruitingRoleId,
           candidateKeys: input.candidateKeys,
         });
-        return { ...materials, sharingEvidence: sharingEvidence(materials.items), surface: "role_candidate_profile" };
+        const pending = materials.items.flatMap((item) =>
+          item.category === "resume" && !item.resumeProfile && item.materialReceiptId &&
+          (item.source.kind === "text" || item.source.kind === "attachment" ||
+            (item.source.kind === "url" && item.source.driveAccess?.savedCopy))
+            ? [item.materialReceiptId] : [],
+        );
+        const receipts = pending.length ? await deps.prisma.externalEffect.findMany({
+          where: { id: { in: pending }, spaceId: actor.spaceId, status: "completed",
+            kind: "recruiting_mail_material", run: { userId: actor.userId, threadId: turn.thread.id } },
+          select: { id: true, request: true },
+        }) : [];
+        const resumesToReview = receipts.flatMap((row) => {
+          const input = ArchiveMailMaterialInput.safeParse(row.request);
+          return input.success ? [{ materialReceiptId: row.id, archiveInput: input.data }] : [];
+        });
+        return { ...materials, ...(resumesToReview.length ? { resumesToReview } : {}),
+          sharingEvidence: sharingEvidence(materials.items), surface: "role_candidate_profile" };
       }
       if (input.operation === "read_mail_files") return readMailFiles(deps, turn, input);
       if (input.operation === "archive_material") {

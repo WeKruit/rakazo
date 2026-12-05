@@ -5,6 +5,7 @@ import { candidateMailDispatchLock, IsolationError, roleMaterialCandidateIdentit
 import type { ToolCall } from "./agent-session/tools/contract.js";
 import { effectKey } from "./agent-session/tools/effects.js";
 import type { RecruitingToolDeps, RecruitingTurn } from "./agent-session/tools/recruiting/turn.js";
+import { verifyResumeProfile } from "./resume-profile.js";
 import { driveFileReference, readDriveAccess } from "./candidate-drive-access.js";
 import { lockMailDisposition, reopenMailDisposition } from "./candidate-mail-disposition.js";
 import {
@@ -16,11 +17,11 @@ import {
 
 // Ownership is verified from the current original on every call. Different quotes can establish
 // the same owner, and email address casing does not change the agent's filing decision.
-function decision(request: unknown) {
+function decision(request: unknown, includeProfile = true) {
   const parsed = ArchiveMailMaterialInput.safeParse(request).data;
   if (!parsed) return null;
-  const { ownerQuote: _, ownerEmail, ...rest } = parsed;
-  return { ...rest, ownerEmail: ownerEmail.toLowerCase() };
+  const { ownerQuote: _, ownerEmail, resumeProfile, ...rest } = parsed;
+  return { ...rest, ...(includeProfile && resumeProfile ? {resumeProfile} : {}), ownerEmail: ownerEmail.toLowerCase() };
 }
 
 export async function archiveMailMaterial(
@@ -65,7 +66,9 @@ export async function archiveMailMaterial(
     });
   if (original) {
     const previous = ArchivedMailMaterialSchema.safeParse(original.result).data;
-    if (!isDeepStrictEqual(decision(original.request), filing)) throw new IsolationError();
+    if (!isDeepStrictEqual(decision(original.request), filing) && !(previous?.resumeProfile &&
+      isDeepStrictEqual(previous.resumeProfile, input.resumeProfile) &&
+      isDeepStrictEqual(decision(original.request, false), decision(input, false)))) throw new IsolationError();
     if (original.status === "completed") {
       if (
         !previous ||
@@ -92,13 +95,15 @@ export async function archiveMailMaterial(
   if (drive && source.kind === "url")
     source.driveAccess = await readDriveAccess(deps, turn, material, source.url);
 
+  await verifyResumeProfile(deps, turn, roleId, material, input);
+
   const winner = await prisma.$transaction(async (tx) => {
     if (category === "sharing_permission")
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${JSON.stringify(candidateMailDispatchLock(actor))}, 0))`;
     await lockMailDisposition(tx, inboxId);
     call.signal.throwIfAborted();
     const latest =
-      !drive &&
+      (!drive || !!input.resumeProfile) &&
       (await tx.externalEffect.findFirst({
         where: {
           ...scope,
@@ -113,6 +118,21 @@ export async function archiveMailMaterial(
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         select: { id: true, request: true, result: true, createdAt: true },
       }));
+    const existing = latest && ArchivedMailMaterialSchema.safeParse(latest.result).data;
+    // Evidence from a reviewed original enriches its existing receipt. A newer Drive copy
+    // has its own digest and must keep a separate filing.
+    if (latest && existing && material.resumeProfile &&
+      isDeepStrictEqual(existing.source, material.source) &&
+      isDeepStrictEqual(decision(latest.request, false), decision(input, false)) &&
+      (!candidateKey.startsWith("crm:") || materialReceiptInScope(
+        await roleMaterialCandidateIdentities(tx, actor, roleId), candidateKey, latest))) {
+      if (!isDeepStrictEqual(existing.resumeProfile, material.resumeProfile))
+        await tx.externalEffect.update({where: {id: latest.id}, data: {result: material}});
+      if (original && original.id !== latest.id)
+        await tx.externalEffect.updateMany({where: {id: original.id, status: {in: ["intended", "executing"]}},
+          data: {status: "completed", result: latest.id}});
+      return {...latest, result: material};
+    }
     if (
       latest &&
       isDeepStrictEqual(decision(latest.request), filing) &&
