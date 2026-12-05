@@ -1,5 +1,7 @@
 # Lessons
 
+- Wire first-party identity status through the authentication client and exercise the RPC with distinct authentication and actor clients. A single shared test client can conceal missing permissions on production auth tables.
+
 - Test recipient restrictions at the delivery provider, including all pages of a campaign, automatic copies, and existing calendar guests. Verify the policy on the environment that actually serves the shared staging hostname.
 
 - Classify failed simulator and reviewer commands at the process boundary. A missing actor turn leaves the product journey untested and must keep the release gate closed.

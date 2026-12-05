@@ -26,7 +26,13 @@ import { withLatestThreadRows } from "@rakazo/db/test-support";
 import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "./router.js";
-import { createRouter, enqueueBotIntroRun, HEARTBEAT_MS, SESSION_RECHECK_MS } from "./router.js";
+import {
+  createProductIdentityStatus,
+  createRouter,
+  enqueueBotIntroRun,
+  HEARTBEAT_MS,
+  SESSION_RECHECK_MS,
+} from "./router.js";
 
 // Background-work timing reads its own table; these fakes only model the thread snapshot.
 vi.mock("./thread-work-timing.js", () => ({ loadBackgroundWorkTiming: vi.fn(async () => []) }));
@@ -1027,7 +1033,9 @@ describe("MCP loopback endpoints", () => {
       },
       dataDir: "/tmp/rakazo-router-test",
     } as unknown as RouterDeps;
-    return { create, list, prisma, deps, handler: new RPCHandler(createRouter(deps)) };
+    const authPrisma = {} as PrismaClient;
+    deps.productIdentityStatus = createProductIdentityStatus(authPrisma, deps.env);
+    return { create, list, prisma, authPrisma, deps, handler: new RPCHandler(createRouter(deps)) };
   }
 
   function actor(isDeploymentOwner: boolean): Actor {
@@ -1114,7 +1122,7 @@ describe("MCP loopback endpoints", () => {
 
   it("projects one product identity read across exact first-party servers while keeping private and other endpoints unchanged", async () => {
     const status = vi.spyOn(nativeAuth, "getOidcAccountStatus").mockResolvedValue("connected");
-    const { list, handler } = mcpDeps(true);
+    const { list, handler, authPrisma } = mcpDeps(true);
     const server = {
       id: "crm",
       spaceId: "workspace-1",
@@ -1149,7 +1157,7 @@ describe("MCP loopback endpoints", () => {
       ).toEqual(["connected", "connected", "none", "none"]);
       expect(status).toHaveBeenCalledTimes(1);
       expect(status).toHaveBeenCalledWith(
-        expect.anything(),
+        authPrisma,
         { issuer: "https://identity.example.test", clientId: "product-client" },
         actor(false),
       );

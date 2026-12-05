@@ -662,7 +662,22 @@ export function createOwnProfile(prisma: Pick<PrismaClient, "user">) {
   };
 }
 
+/** Authentication owns OIDC accounts, memberships and verified emails. Only expose status. */
+export function createProductIdentityStatus(
+  prisma: PrismaClient,
+  env: Pick<RouterDeps["env"], "oidc" | "firstPartySession">,
+) {
+  return async (actor: Actor): Promise<"connected" | "reconnect"> => {
+    if (!env.oidc) return "reconnect";
+    const linked = await getOidcAccountStatus(prisma, env.oidc, actor);
+    if (linked === "connected" || !env.firstPartySession) return linked;
+    // The backend signs a verified product email in to the CRM; nothing to connect.
+    return (await firstPartySessionEmail(prisma, actor)) ? "connected" : "reconnect";
+  };
+}
+
 export interface RouterDeps {
+  productIdentityStatus: (actor: Actor) => Promise<"connected" | "reconnect">;
   ownProfile?: ReturnType<typeof createOwnProfile>;
   cloudAgent?: CloudAgentConnection | null;
   prisma: PrismaClient;
@@ -832,13 +847,7 @@ export function createRouter(deps: RouterDeps) {
         row.endpoint === deps.env.firstPartyMcpUrl &&
         !row.secretId,
     );
-  const productIdentityStatus = async (actor: Actor): Promise<"connected" | "reconnect"> => {
-    if (!deps.env.oidc) return "reconnect";
-    const linked = await getOidcAccountStatus(deps.prisma, deps.env.oidc, actor);
-    if (linked === "connected" || !deps.env.firstPartySession) return linked;
-    // The backend signs a verified product email in to the CRM; nothing to connect.
-    return (await firstPartySessionEmail(deps.prisma, actor)) ? "connected" : "reconnect";
-  };
+  const { productIdentityStatus } = deps;
   async function mcpServerForActor(row: Parameters<typeof mcpServerDto>[0], actor: Actor) {
     return mcpServerDto(
       row,
