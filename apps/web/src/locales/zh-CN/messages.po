@@ -1594,6 +1594,10 @@ msgid "Could not load bots. Reload to try again."
 msgstr "无法加载助手，请刷新重试。"
 
 #: src/pages/recruiting/AccountRecruitingView.tsx
+msgid "Some candidate contact lists are unavailable. Related interviews may be missing."
+msgstr "部分岗位的候选人联系方式暂时无法读取，相关面试可能未显示。"
+
+#: src/pages/recruiting/AccountRecruitingView.tsx
 msgid "Could not load calendar records."
 msgstr "无法加载日历记录。"
 

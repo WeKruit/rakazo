@@ -1594,6 +1594,10 @@ msgid "Could not load bots. Reload to try again."
 msgstr "Impossible de charger les bots. Rechargez pour réessayer."
 
 #: src/pages/recruiting/AccountRecruitingView.tsx
+msgid "Some candidate contact lists are unavailable. Related interviews may be missing."
+msgstr "Certaines listes de contacts de candidats sont indisponibles. Les entretiens associés peuvent ne pas apparaître."
+
+#: src/pages/recruiting/AccountRecruitingView.tsx
 msgid "Could not load calendar records."
 msgstr ""
 

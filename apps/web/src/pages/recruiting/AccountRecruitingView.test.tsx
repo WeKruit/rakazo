@@ -526,6 +526,49 @@ it.each(["missing", "failed", "unsupported", "not_checked"])(
   },
 );
 
+it.each([false, true])("keeps the calendar usable when role contact matching is incomplete (calendar also incomplete: %s)", async (calendarPartial) => {
+  read.mockResolvedValue({
+    roles,
+    items: [
+      {
+        roleId: "one",
+        correspondence: {
+          ...correspondence("one"),
+          partial: true,
+          incompleteInterviewSources: calendarPartial
+            ? ["role_contacts", "interview_records"]
+            : ["role_contacts"],
+        },
+      },
+    ],
+    nextCursor: null,
+  });
+  const container = document.createElement("div");
+  const pageRoot = createRoot(container);
+  try {
+    await act(async () =>
+      pageRoot.render(
+        <MemoryRouter initialEntries={["/app?view=interview&role=all"]}>
+          <AccountRecruitingView
+            spaceId="space"
+            accountKey="user-space"
+            groups={[]}
+            bots={[]}
+            refreshSignal={0}
+            onOpenNavigation={() => {}}
+            onOpenConnections={() => {}}
+          />
+        </MemoryRouter>,
+      ),
+    );
+    expect(container.textContent).toContain("Some candidate contact lists are unavailable. Related interviews may be missing.");
+    expect(container.textContent?.includes("Could not load calendar records.")).toBe(calendarPartial);
+    expect(container.querySelector('[aria-label="Calendar"]')).not.toBeNull();
+  } finally {
+    await act(async () => pageRoot.unmount());
+  }
+});
+
 it("names the calendar that could not be read and still shows the others", async () => {
   read.mockResolvedValue({
     roles,

@@ -439,6 +439,9 @@ export function AccountRecruitingView({
         ? `${[...roles].join(" / ")} · ${event.title ?? ""}`
         : event.title,
   }));
+  const interviewContactsIncomplete = page?.items.some((item) =>
+    item.correspondence?.incompleteInterviewSources?.includes("role_contacts"),
+  );
   const calendarFailed = page?.items.some((item) => {
     const correspondence = item.correspondence;
     const missing = correspondence?.connections.every(
@@ -447,7 +450,7 @@ export function AccountRecruitingView({
     return (
       !missing &&
       (!["ready", "empty"].includes(correspondence?.status ?? "not_checked") ||
-        (correspondence?.partial && !correspondence.nextCursor) ||
+        correspondence?.incompleteInterviewSources?.includes("interview_records") ||
         correspondence?.connections.some(
           (connection) =>
             connection.checkIssue?.status === "failed" ||
@@ -717,6 +720,11 @@ export function AccountRecruitingView({
                 <Button className="mb-4" variant="outline" onClick={onOpenConnections}>
                   <Trans>Connect calendar</Trans>
                 </Button>
+              ) : null}
+              {interviewContactsIncomplete ? (
+                <p className="mb-3 text-sm text-muted-foreground">
+                  <Trans>Some candidate contact lists are unavailable. Related interviews may be missing.</Trans>
+                </p>
               ) : null}
               {calendarFailed ? (
                 <RetryNotice onRetry={() => setReload((value) => value + 1)}>

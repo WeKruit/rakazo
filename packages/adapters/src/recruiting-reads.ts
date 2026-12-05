@@ -1288,6 +1288,7 @@ export async function getRecruitingCorrespondence(
     }
     const finish = async () => {
       timer?.mark("mailSavedReadsMs");
+      let roleContactsIncomplete = false;
       const contactEmails: string[] = [];
       if (workspace && crmReads && view === "interview") {
         // Every contacts read builds the whole list, so take it once rather than page by page.
@@ -1325,7 +1326,7 @@ export async function getRecruitingCorrespondence(
               if (candidate.email) contactEmails.push(candidate.email);
           } catch (error) {
             if (!(error instanceof ORPCError) || error.code !== "SERVICE_UNAVAILABLE") throw error;
-            output.partial = true;
+            roleContactsIncomplete = true;
           }
         }
         // Contacts only pick which calendar events belong to the role. Saved mail is often
@@ -1632,6 +1633,12 @@ export async function getRecruitingCorrespondence(
         return output;
       }
       if (view === "contacts" && page.allContacts) return output;
+      if (view === "interview") {
+        output.incompleteInterviewSources = [];
+        if (roleContactsIncomplete) output.incompleteInterviewSources.push("role_contacts");
+        if (output.partial) output.incompleteInterviewSources.push("interview_records");
+        output.partial ||= roleContactsIncomplete;
+      }
       output.nextCursor = rows.length > end ? String(end) : null;
       output.partial ||= output.nextCursor !== null;
       if (view === "contacts") output.contacts = output.contacts.slice(start, end);

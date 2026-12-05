@@ -4512,7 +4512,7 @@ describe("live CRM browser reads", () => {
     });
     const plans = vi
       .spyOn(db, "listRecruitingSchedulingPlans")
-      .mockResolvedValue({ plans: [], slots: [], partial: false });
+      .mockResolvedValue({ plans: [], slots: [], partial: identity === "wrong-client" });
     const execute = vi.fn(async function* (call: ConnectorCall, context: AdapterContext) {
       if (call.route?.resourceId !== calendar.id) {
         yield* f.execute(call, context);
@@ -4562,6 +4562,9 @@ describe("live CRM browser reads", () => {
         );
       } else {
         expect(result.partial).toBe(true);
+        expect(result.incompleteInterviewSources).toEqual(
+          identity === "wrong-client" ? ["role_contacts", "interview_records"] : ["role_contacts"],
+        );
         expect(result.events).toEqual([savedInterview]);
         expect(db.listSyncedRecruitingCrmRoleContacts).not.toHaveBeenCalled();
       }

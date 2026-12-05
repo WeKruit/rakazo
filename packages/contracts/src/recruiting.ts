@@ -1908,6 +1908,8 @@ export const RecruitingCorrespondenceSchema = z.strictObject({
       checkedAt: IsoDate,
     }),
   ),
+  /** Sources that could not fully contribute to the interview view, independent of pagination. */
+  incompleteInterviewSources: z.array(z.enum(["role_contacts", "interview_records"])).optional(),
   partial: z.boolean(),
   /** Next inbox email or contact page; null on the last page and for interview views. */
   nextCursor: z.string().nullable(),
