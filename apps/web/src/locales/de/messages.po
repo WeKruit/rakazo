@@ -6561,3 +6561,19 @@ msgstr "Wartet auf deine Genehmigung"
 #: src/pages/recruiting/CandidateMailMaterials.tsx
 msgid "Résumé owner unconfirmed"
 msgstr "Zugehörigkeit des Lebenslaufs unbestätigt"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Read résumé"
+msgstr "Lebenslauf auslesen"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Requested in role chat"
+msgstr "Im Stellenchat angefragt"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Could not request the résumé review. Try again."
+msgstr "Die Lebenslaufprüfung konnte nicht angefordert werden. Bitte erneut versuchen."
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Read this résumé for {candidateName}. Record the education and work experience supported by the original and check who the résumé belongs to."
+msgstr "Lies diesen Lebenslauf für {candidateName}. Erfasse die im Original belegte Ausbildung und Berufserfahrung und prüfe, wem der Lebenslauf gehört."

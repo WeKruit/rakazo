@@ -6561,3 +6561,19 @@ msgstr "Ожидает вашего одобрения"
 #: src/pages/recruiting/CandidateMailMaterials.tsx
 msgid "Résumé owner unconfirmed"
 msgstr "Владелец резюме не подтверждён"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Read résumé"
+msgstr "Прочитать резюме"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Requested in role chat"
+msgstr "Запрошено в чате вакансии"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Could not request the résumé review. Try again."
+msgstr "Не удалось запросить проверку резюме. Попробуйте ещё раз."
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Read this résumé for {candidateName}. Record the education and work experience supported by the original and check who the résumé belongs to."
+msgstr "Прочитай резюме для {candidateName}. Запиши образование и опыт работы, подтверждённые оригиналом, и проверь, кому принадлежит резюме."

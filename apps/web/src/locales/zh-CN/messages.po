@@ -6568,3 +6568,19 @@ msgstr "已允许分享"
 #: src/pages/recruiting/CandidateMailMaterials.tsx
 msgid "Résumé owner unconfirmed"
 msgstr "尚未确认这份简历属于谁"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Read résumé"
+msgstr "读取简历"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Requested in role chat"
+msgstr "已在岗位对话中请求读取"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Could not request the résumé review. Try again."
+msgstr "无法提交简历读取请求，请重试。"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Read this résumé for {candidateName}. Record the education and work experience supported by the original and check who the résumé belongs to."
+msgstr "请读取 {candidateName} 的这份简历。记录原文支持的教育背景和工作经历，并核对简历属于谁。"

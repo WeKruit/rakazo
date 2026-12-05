@@ -6561,3 +6561,19 @@ msgstr "Aguardando sua aprovação"
 #: src/pages/recruiting/CandidateMailMaterials.tsx
 msgid "Résumé owner unconfirmed"
 msgstr "Titular do currículo não confirmado"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Read résumé"
+msgstr "Ler currículo"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Requested in role chat"
+msgstr "Solicitado no chat da vaga"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Could not request the résumé review. Try again."
+msgstr "Não foi possível solicitar a análise do currículo. Tente novamente."
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Read this résumé for {candidateName}. Record the education and work experience supported by the original and check who the résumé belongs to."
+msgstr "Leia este currículo para {candidateName}. Registre a formação e a experiência profissional comprovadas pelo original e verifique a quem pertence o currículo."

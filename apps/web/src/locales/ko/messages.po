@@ -6561,3 +6561,19 @@ msgstr "승인 대기 중"
 #: src/pages/recruiting/CandidateMailMaterials.tsx
 msgid "Résumé owner unconfirmed"
 msgstr "이력서 소유자 미확인"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Read résumé"
+msgstr "이력서 읽기"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Requested in role chat"
+msgstr "채용 포지션 채팅에 요청함"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Could not request the résumé review. Try again."
+msgstr "이력서 검토를 요청할 수 없습니다. 다시 시도하세요."
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Read this résumé for {candidateName}. Record the education and work experience supported by the original and check who the résumé belongs to."
+msgstr "{candidateName}의 이력서를 읽고 원본에서 확인한 학력과 경력을 기록한 뒤 이력서의 소유자를 확인하세요."
