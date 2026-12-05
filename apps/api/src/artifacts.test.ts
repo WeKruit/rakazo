@@ -366,14 +366,15 @@ describe("internal recruiting context presentation", () => {
     const get = vi.fn(async () => bytes);
     const remove = vi.fn();
     const prisma = {
-      user: { findUnique: vi.fn(async () => operator) },
       artifact: {
         findFirst: vi.fn(async ({ where }) =>
           where.userId === row.userId && where.spaceId === row.spaceId ? row : null,
         ),
         findMany: vi.fn(async () => []),
       },
-      $queryRaw: vi.fn(async () => (internal ? [{ id: row.id }] : [])),
+      $queryRaw: vi.fn(async (q: unknown) => Array.isArray(q)
+        ? [{ operator: operator.emailVerified && operator.email.endsWith("@wekruit.com") }]
+        : internal ? [{ id: row.id }] : []),
     } as unknown as PrismaClient;
     return {
       row,
@@ -460,11 +461,8 @@ describe("internal recruiting context presentation", () => {
     const queryRaw = vi.fn().mockResolvedValue([listRow("a", "a"), listRow("b", "b")]);
     const deps = {
       prisma: {
-        user: {
-          findUnique: vi.fn(async () => ({ email: "staff@wekruit.com", emailVerified: true })),
-        },
         artifact: {},
-        $queryRaw: queryRaw,
+        $queryRaw: (q: unknown, ...args: unknown[]) => Array.isArray(q) ? [{ operator: true }] : queryRaw(q, ...args),
       } as unknown as PrismaClient,
     };
     const owner = { ...actor, isDeploymentOwner: true };
@@ -487,11 +485,8 @@ describe("internal recruiting context presentation", () => {
     const queryRaw = vi.fn().mockResolvedValue([listRow("a", "a"), listRow("b", "b")]);
     const deps = {
       prisma: {
-        user: {
-          findUnique: vi.fn(async () => ({ email: "staff@wekruit.com", emailVerified: true })),
-        },
         artifact: {},
-        $queryRaw: queryRaw,
+        $queryRaw: (q: unknown, ...args: unknown[]) => Array.isArray(q) ? [{ operator: true }] : queryRaw(q, ...args),
       } as unknown as PrismaClient,
     };
     const page = await listSpaceArtifacts(deps, actor, { limit: 1 });

@@ -15,7 +15,8 @@ import {
 } from "./actor-db.js";
 import { createDb } from "./client.js";
 import { createSpaceForMember } from "./spaces.js";
-import { accountSpend } from "./usage.js";
+import { accountSpend, seesOperatorSpend } from "./usage.js";
+import { claimConversationNotification, recordDesktopActivity } from "./notifications.js";
 
 const url = process.env.RLS_TEST_DATABASE_URL;
 const suite = url ? describe.sequential : describe.skip;
@@ -154,6 +155,8 @@ suite("first-batch RLS with a real restricted role", () => {
     await sql.query(
       `GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO ${role}`,
     );
+    await sql.query(`REVOKE ALL ON public."user" FROM ${role}`);
+    await sql.query(`GRANT EXECUTE ON FUNCTION public.rakazo_account_operator(text, text) TO ${role}`);
     // An existing actor role has table grants from its original installation.
     // Reapply the new table's migration policy with exactly those pre-upgrade ACLs.
     await sql.query(`REVOKE ALL ON agent_skill_revisions FROM ${role}`);
@@ -208,7 +211,7 @@ suite("first-batch RLS with a real restricted role", () => {
       await admin.prisma.bot.create({
         data: { id: userId, userId, spaceId, name: "Synthetic", color: "blue" },
       });
-      await admin.prisma.thread.create({ data: { id: userId, userId, spaceId, botId: userId } });
+      await admin.prisma.thread.create({ data: { id: userId, userId, spaceId, botId: userId, nextEventSeq: 2 } });
       await admin.prisma.message.create({
         data: { id: userId, threadId: userId, seq: 1, role: "user", blocks: [] },
       });
@@ -1121,6 +1124,27 @@ suite("first-batch RLS with a real restricted role", () => {
       await admin.prisma.usageRecord.deleteMany({
         where: { id: { in: [`${a.userId}-own-spend`, `${a.userId}-other-space-spend`] } },
       });
+    }
+  });
+  it("serializes desktop activity and reads operator status without exposing auth profiles", async () => {
+    const [own, other] = actors;
+    await admin.prisma.user.update({ where: { id: own!.userId }, data: { email: own!.userId + "@wekruit.com", emailVerified: true } });
+    try {
+      expect((await sql.query(`SELECT has_table_privilege($1, 'public."user"', 'SELECT') AS granted`, [role])).rows[0].granted).toBe(false);
+      await run(0, () => recordDesktopActivity(restricted.prisma, own!));
+      await expect(run(0, () => claimConversationNotification(restricted.prisma, {
+        ...own!, threadId: other!.userId, channel: "browser",
+      }))).rejects.toThrow();
+      const claim = () => run(0, () => claimConversationNotification(restricted.prisma, {
+        ...own!, threadId: own!.userId, channel: "browser",
+      }));
+      expect((await Promise.all([claim(), claim()])).filter(Boolean)).toHaveLength(1);
+      expect(await run(0, () => seesOperatorSpend(restricted.prisma, own!.userId))).toBe(true);
+      expect(await run(1, () => seesOperatorSpend(restricted.prisma, own!.userId))).toBe(false);
+      expect(await run(0, () => accountSpend(restricted.prisma, other!.userId))).toBeNull();
+      expect(await run(0, () => accountSpend(restricted.prisma, own!.userId))).toBeNull();
+    } finally {
+      await admin.prisma.user.update({ where: { id: own!.userId }, data: { email: own!.userId + "@example.test", emailVerified: false } });
     }
   });
   it("revokes all first-batch access when organization membership is removed", async () => {

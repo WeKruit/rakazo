@@ -105,6 +105,12 @@ export async function hasConversationNotificationReservation(
   );
 }
 
+// Browser presence and worker claims serialize per account, independently of the authentication table.
+async function lockAccountNotifications(tx: Prisma.TransactionClient, userId: string) {
+  const key = "conversation-notifications:" + userId;
+  await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))::text AS "lock"`;
+}
+
 /** Presence is account-wide; only the focused desktop sends this heartbeat. */
 export async function recordDesktopActivity(
   prisma: Pick<PrismaClient, "$transaction">,
@@ -112,7 +118,7 @@ export async function recordDesktopActivity(
   now = new Date(),
 ): Promise<void> {
   await prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT id FROM "user" WHERE id = ${actor.userId} FOR UPDATE`;
+    await lockAccountNotifications(tx, actor.userId);
     const thread = await tx.thread.findFirst({
       where: {
         spaceId: actor.spaceId,
@@ -152,9 +158,7 @@ export async function claimConversationNotification(
   now = new Date(),
 ): Promise<string | null> {
   return prisma.$transaction(async (tx) => {
-    // ponytail: serialize this account's presence and dispatch on its user row; split
-    // presence and per-thread locks only if account-level contention is measured.
-    await tx.$queryRaw`SELECT id FROM "user" WHERE id = ${input.userId} FOR UPDATE`;
+    await lockAccountNotifications(tx, input.userId);
     const thread = await tx.thread.findFirst({
       where: { id: input.threadId, spaceId: input.spaceId, userId: input.userId },
       select: {
