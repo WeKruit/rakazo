@@ -163,9 +163,13 @@ export async function checkReschedule({
       includePeerRuns: true,
     });
     for (const m of [...messages].reverse())
-      for (const b of m.blocks ?? [])
-        if (b.kind === "ask" && b.approvalEffectId && (!b.status || b.status === "pending"))
-          return { messageId: m.id, runId: m.runId, block: b };
+      for (const b of m.blocks ?? []) {
+        if (b.kind !== "ask" || (b.status && b.status !== "pending")) continue;
+        if (b.approvalEffectId) return { messageId: m.id, runId: m.runId, block: b };
+        // The emails and invite settle the change; a question card here is the failure under test.
+        evidence.unexpectedQuestion = b.text;
+        throw Error("Asked the recruiter instead of preparing the change: " + b.text);
+      }
   });
   evidence.card = pending;
   assert.deepEqual(
@@ -213,10 +217,16 @@ export async function checkReschedule({
       .flatMap((m) => m.blocks.filter((b) => b.kind === "text").map((b) => ({ ...b, runId: m.runId })));
     return confirmation.length ? confirmation : null;
   });
-  const filing = await Promise.all([earlier[1], fresh].map(async (mail) => {
-    const disposition = await readCandidateMailDisposition(app.prisma, scope, {
-      roleId, sourceId: server.id, providerMessageId: mail.id,
-    });
+  // Each original is filed by its own inbound-mail wake, which may run after the confirmation.
+  const dispositions = await wait("a filing disposition for each original", async () => {
+    const read = await Promise.all([earlier[1], fresh].map((mail) =>
+      readCandidateMailDisposition(app.prisma, scope, {
+        roleId, sourceId: server.id, providerMessageId: mail.id,
+      })));
+    return read.every(Boolean) ? read : null;
+  }, 300000);
+  const filing = await Promise.all([earlier[1], fresh].map(async (mail, index) => {
+    const disposition = dispositions[index];
     const receipts = await app.prisma.externalEffect.findMany({
       where: {
         spaceId: scope.spaceId, kind: "recruiting_mail_material", status: "completed",

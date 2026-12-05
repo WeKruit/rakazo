@@ -96,7 +96,8 @@ describe("recruiting tool budget", () => {
         0,
       );
       // +100 (11-21): grades accept a degree given as an object instead of refusing the save.
-      expect(chars).toBeLessThanOrEqual(96_600);
+      // +150 (12-05): a purpose-limited contact is filed with its limit instead of being dropped.
+      expect(chars).toBeLessThanOrEqual(96_750);
     },
   );
 });

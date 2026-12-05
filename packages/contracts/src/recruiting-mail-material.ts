@@ -25,7 +25,11 @@ export const ReadMailDispositionInput = original.extend({
   operation: z.literal("read_mail_disposition"),
 });
 export const MailDispositionSchema = original.extend({
-  outcome: z.enum(["archived", "no_new_material", "needs_clarification"]),
+  outcome: z
+    .enum(["archived", "no_new_material", "needs_clarification"])
+    .describe(
+      "no_new_material only when nothing, including a purpose-limited contact, needs filing.",
+    ),
   materialReceiptIds: z.array(Id),
   reason: z.string().trim().min(1).max(2000).optional(),
   recruiterUpdate: z
@@ -121,7 +125,7 @@ export const ArchiveMailMaterialInput = original
       ),
     category,
     sharing: sharing.optional(),
-    preferredContact: z.boolean().optional().describe("True only for a standing contact preference expressed for this role. For use limited to one purpose or occasion, file the contact with its exact restriction and leave it unpreferred. Omit for non-contact materials."),
+    preferredContact: z.boolean().optional().describe("True only for a standing choice for this role; false for a purpose-limited contact."),
     channel: z.string().trim().min(1).max(80).optional().describe("For category contact only. The contact method supplied by the candidate. Omit for every other category."),
     source: z.discriminatedUnion("kind", [link, attachment, excerpt, textRange]),
     currentResume: z.literal(true).optional(),
