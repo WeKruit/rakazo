@@ -31,3 +31,29 @@ it("keeps complementary facts separate when neither source confirms their relati
   const saved = prior([degree]);
   expect(mergeRecruitingProfileFacts(saved, { ...saved, education: [major] }).education).toEqual([degree, major]);
 });
+
+it("keeps distinct jobs on a later lookup and stays idempotent on replay", () => {
+  const position = { title: "Engineer", company_name: "First Co", start_date: "2018", end_date: "2020",
+    company_url: null, company_linkedin_url: null, company_logo_url: null, company_industry: null,
+    company_size: null, location: null, is_current: false, description: null };
+  const other = { ...position, title: "Lead", start_date: "2020", end_date: null, is_current: true };
+  const before = { ...prior([]), experience: [position] };
+  const incoming = { ...before, experience: [other] };
+  const merged = mergeRecruitingProfileFacts(before, incoming);
+  expect(merged.experience).toEqual([position, other]);
+  expect(mergeRecruitingProfileFacts({ ...before, ...merged }, incoming)).toEqual(merged);
+});
+
+it("retains citations for each distinct sourced profile fact on later searches", () => {
+  const before = { ...prior([]), profileEvidence: [{ section: "skills" as const, value: "Go", sourceUrls: ["https://one.test/bio"] }] };
+  const incoming = { ...before, profileEvidence: [
+    { section: "skills" as const, value: "go", sourceUrls: ["https://two.test/bio"] },
+    { section: "projects" as const, value: "Go", sourceUrls: ["https://three.test/project"] },
+  ] };
+  const merged = mergeRecruitingProfileFacts(before, incoming);
+  expect(merged.profileEvidence).toEqual([
+    { section: "skills", value: "Go", sourceUrls: ["https://one.test/bio", "https://two.test/bio"] },
+    incoming.profileEvidence[1],
+  ]);
+  expect(mergeRecruitingProfileFacts({ ...before, ...merged }, incoming)).toEqual(merged);
+});

@@ -159,6 +159,40 @@ function mergeEducation(previous: ProfileFacts["education"], incoming: ProfileFa
   });
 }
 
+function mergeEmployment(previous: ProfileFacts["experience"], incoming: ProfileFacts["experience"]) {
+  const observations = [...previous, ...incoming];
+  const keys = ["title", "company_name", "company_url", "company_linkedin_url", "company_industry",
+    "company_size", "location", "start_date", "end_date", "description"] as const;
+  const covered = (job: typeof observations[number], other: typeof job) =>
+    (job.is_current === null || job.is_current === other.is_current) &&
+    keys.every(key => !job[key] || (key === "company_url" || key === "company_linkedin_url"
+      ? job[key] === other[key]
+      : fieldName(job[key]) === fieldName(other[key])));
+  return observations.filter((job, i) => !observations.some((other, j) =>
+    i !== j && covered(job, other) && (covered(other, job) ? j < i :
+      Boolean(job.company_name && (job.title || job.start_date))),
+  )).map(job => {
+    const employer = observations.filter(other =>
+      job.company_name && fieldName(job.company_name) === fieldName(other.company_name) &&
+      !(job.company_url && other.company_url && job.company_url !== other.company_url));
+    return { ...job,
+      company_logo_url: job.company_logo_url ?? uniqueUrl(employer.map(other => other.company_logo_url)),
+      company_url: job.company_url ?? uniqueUrl(employer.map(other => other.company_url)),
+      company_linkedin_url: job.company_linkedin_url ?? uniqueUrl(employer.map(other => other.company_linkedin_url)),
+    };
+  });
+}
+
+function mergeProfileEvidence(previous: ProfileFacts["profileEvidence"], incoming: ProfileFacts["profileEvidence"]) {
+  const unique = new Map<string, NonNullable<ProfileFacts["profileEvidence"]>[number]>();
+  for (const entry of [...(previous ?? []), ...(incoming ?? [])]) {
+    const key = JSON.stringify([entry.section, fieldName(entry.value)]);
+    const saved = unique.get(key);
+    unique.set(key, { ...(saved ?? entry), sourceUrls: [...new Set([...(saved?.sourceUrls ?? []), ...entry.sourceUrls])] });
+  }
+  return [...unique.values()];
+}
+
 export function mergeRecruitingProfileFacts(
   previous: RecruitingSavedProfile | undefined,
   incoming: ProfileFacts,
@@ -176,29 +210,10 @@ export function mergeRecruitingProfileFacts(
         githubUrl: previous.githubUrl ?? incoming.githubUrl ?? null,
         websiteUrl: previous.websiteUrl ?? incoming.websiteUrl ?? null,
         stackOverflowUrl: previous.stackOverflowUrl ?? incoming.stackOverflowUrl ?? null,
-        experience: previous.experience.length
-          ? previous.experience.map((job) => {
-              const matches = incoming.experience.filter(
-                (incoming) =>
-                  job.company_name &&
-                  fieldName(incoming.company_name) === fieldName(job.company_name) &&
-                  !(
-                    job.company_url &&
-                    incoming.company_url &&
-                    job.company_url !== incoming.company_url
-                  ),
-              );
-              return {
-                ...job,
-                company_logo_url:
-                  job.company_logo_url ?? uniqueUrl(matches.map((item) => item.company_logo_url)),
-                company_url: job.company_url ?? uniqueUrl(matches.map((item) => item.company_url)),
-                company_linkedin_url:
-                  job.company_linkedin_url ??
-                  uniqueUrl(matches.map((item) => item.company_linkedin_url)),
-              };
-            })
-          : incoming.experience,
+        experience: mergeEmployment(previous.experience, incoming.experience),
+        ...(previous.profileEvidence?.length || incoming.profileEvidence?.length ? {
+          profileEvidence: mergeProfileEvidence(previous.profileEvidence, incoming.profileEvidence),
+        } : {}),
         ...(previous.educationSourceUrls?.length || incoming.educationSourceUrls?.length ? {
           educationSourceUrls: [...new Set([...(previous.educationSourceUrls ?? []), ...(incoming.educationSourceUrls ?? [])])],
         } : {}),
@@ -208,62 +223,29 @@ export function mergeRecruitingProfileFacts(
   return merged;
 }
 
-/** Replace this actor's saved profile for one person with one verified lookup from the run. */
+type SavedProfileObservation = {
+  personKey: string;
+  provider: string;
+  sourceEffectId: string;
+  fetchedAt: Date;
+  profile: ProfileFacts;
+};
+
+/** A single profile lookup uses the same per-person lock and source validation as a search batch. */
 export async function saveRecruitingSavedProfile(
-  prisma: Pick<PrismaClient, "externalEffect" | "recruitingSavedProfile" | "$queryRaw">,
+  prisma: Pick<PrismaClient, "$transaction">,
   actor: Actor,
   runId: string,
-  input: {
-    personKey: string;
-    provider: string;
-    sourceEffectId: string;
-    fetchedAt: Date;
-    profile: Omit<RecruitingSavedProfile, "personKey" | "provider" | "fetchedAt">;
-  },
+  input: SavedProfileObservation,
 ): Promise<RecruitingSavedProfile> {
-  const effect = await prisma.externalEffect.findFirst({
-    where: {
-      id: input.sourceEffectId,
-      spaceId: actor.spaceId,
-      runId,
-      status: "completed",
-      run: { userId: actor.userId },
-    },
-    select: { id: true },
+  return prisma.$transaction(async tx => {
+    const profiles = await saveRecruitingSavedProfiles(tx, actor, runId, [input], "lookup");
+    const saved = profiles.get(input.personKey);
+    if (!saved) throw new IsolationError();
+    return saved;
   });
-  if (!effect) throw new IsolationError();
-  const profile = RecruitingSavedProfileSchema.parse({
-    ...input.profile,
-    email: input.profile.email ?? null,
-    githubUrl: input.profile.githubUrl ?? null,
-    websiteUrl: input.profile.websiteUrl ?? null,
-    stackOverflowUrl: input.profile.stackOverflowUrl ?? null,
-    personKey: input.personKey,
-    provider: input.provider,
-    fetchedAt: input.fetchedAt.toISOString(),
-  });
-  const { personKey: _key, provider: _provider, fetchedAt: _at, ...facts } = profile;
-  const changed = await prisma.$queryRaw<
-    Array<{ personKey: string; provider: string; profile: Prisma.JsonValue; fetchedAt: Date }>
-  >`INSERT INTO recruiting_saved_profiles (id,"spaceId","ownerUserId","personKey",provider,"sourceEffectId",profile,"fetchedAt","updatedAt") VALUES (${randomUUID()},${actor.spaceId},${actor.userId},${input.personKey},${input.provider},${effect.id},${JSON.stringify(facts)}::jsonb,${input.fetchedAt},now()) ON CONFLICT ("spaceId","ownerUserId","personKey") DO UPDATE SET provider=EXCLUDED.provider,"sourceEffectId"=EXCLUDED."sourceEffectId",profile=EXCLUDED.profile,"fetchedAt"=EXCLUDED."fetchedAt","updatedAt"=now() WHERE recruiting_saved_profiles."fetchedAt"<=EXCLUDED."fetchedAt" RETURNING "personKey",provider,profile,"fetchedAt"`;
-  if (!changed.length) {
-    const latest = await prisma.recruitingSavedProfile.findUniqueOrThrow({
-      where: {
-        spaceId_ownerUserId_personKey: {
-          spaceId: actor.spaceId,
-          ownerUserId: actor.userId,
-          personKey: input.personKey,
-        },
-      },
-    });
-    const retained = view(latest);
-    if (!retained) throw new IsolationError();
-    return retained;
-  }
-  return profile;
 }
 
-/** Ingest a page's exact-person facts atomically, with bounded queries rather than per-person reads. */
 export async function saveRecruitingSavedProfiles(
   prisma: Pick<
     PrismaClient,
@@ -271,15 +253,10 @@ export async function saveRecruitingSavedProfiles(
   >,
   actor: Actor,
   runId: string,
-  inputs: ReadonlyArray<{
-    personKey: string;
-    provider: string;
-    sourceEffectId: string;
-    fetchedAt: Date;
-    profile: ProfileFacts;
-  }>,
+  inputs: readonly SavedProfileObservation[],
+  mode: "search" | "lookup" = "search",
 ) {
-  if (!inputs.length) return;
+  if (!inputs.length) return new Map<string, RecruitingSavedProfile>();
   const sources = [...new Set(inputs.map((input) => input.sourceEffectId))];
   const completed = await prisma.externalEffect.findMany({
     where: {
@@ -311,6 +288,12 @@ export async function saveRecruitingSavedProfiles(
     const before = current.get(input.personKey);
     if (before && Date.parse(before.fetchedAt) > input.fetchedAt.getTime()) continue;
     const merged = mergeRecruitingProfileFacts(before, input.profile);
+    if (mode === "lookup") {
+      for (const key of ["headline", "summary", "profileImageUrl", "email", "githubUrl", "websiteUrl", "stackOverflowUrl"] as const) {
+        const fresh = input.profile[key];
+        if (fresh) merged[key] = fresh;
+      }
+    }
     const profile = RecruitingSavedProfileSchema.parse({
       ...merged,
       email: merged.email ?? null,
@@ -332,11 +315,12 @@ export async function saveRecruitingSavedProfiles(
       profile: facts,
     });
   }
-  if (!rows.size) return;
+  if (!rows.size) return current;
   await prisma.$executeRaw`INSERT INTO recruiting_saved_profiles (id,"spaceId","ownerUserId","personKey",provider,"sourceEffectId",profile,"fetchedAt","updatedAt")
     SELECT row.id,${actor.spaceId},${actor.userId},row."personKey",row.provider,row."sourceEffectId",row.profile,row."fetchedAt"::timestamp,now()
     FROM jsonb_to_recordset(${JSON.stringify([...rows.values()])}::jsonb) AS row(id text,"personKey" text,provider text,"sourceEffectId" text,profile jsonb,"fetchedAt" text)
     ON CONFLICT ("spaceId","ownerUserId","personKey") DO UPDATE SET provider=EXCLUDED.provider,"sourceEffectId"=EXCLUDED."sourceEffectId",profile=EXCLUDED.profile,"fetchedAt"=EXCLUDED."fetchedAt","updatedAt"=now() WHERE recruiting_saved_profiles."fetchedAt"<=EXCLUDED."fetchedAt"`;
+  return current;
 }
 
 /** The people in this actor's role pool and the runs that saved them, oldest run first. */

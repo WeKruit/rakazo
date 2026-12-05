@@ -304,6 +304,34 @@ describe("prepareRecruitingProfileRows", () => {
 });
 
 describe("peopleFromSearch", () => {
+  it("preserves grounded profile sections through the people run and the saved row", () => {
+    const person = {
+      name: "Ada Example", linkedin_url: record.linkedin_url,
+      profile_evidence: [
+        { section: "skills", value: "Go" }, { section: "projects", value: "Payments Migration" },
+        { section: "certifications", value: "Documented certificate" },
+        { section: "languages", value: "Professional French" },
+        { section: "skills", value: "Unsubstantiated skill", source_urls: ["https://example.test/location"] },
+      ],
+    };
+    const source = "https://example.test/professional-bio";
+    const result = { structuredContent: { id: "agent_run_profile", status: "completed",
+      output: { structured: { people: [person] }, grounding: person.profile_evidence.map((_, i) => ({
+        field: `structured.people[0].profile_evidence[${i}].value`,
+        citations: [{ url: i === 4 ? "https://linkedin.com/in/another-person" : source }],
+      })).concat([{ field: "structured.people[0].location", citations: [{ url: "https://example.test/location" }] }]) },
+    } };
+    const [saved] = prepareRecruitingProfileRows(peopleFromSearch(result, PLATFORM_SEARCH));
+    expect(saved).toMatchObject({ _profile: {
+      profileEvidence: person.profile_evidence.slice(0, 4).map(item => ({ ...item, sourceUrls: [source] })),
+    } });
+  });
+  it("retains an existing profile’s skills and summary when preparing an archived search row", () => {
+    const facts = { headline: null, profileImageUrl: null, education: [], experience: [],
+      skills: ["Go"], summary: "Builds routing engines." };
+    const result = prepareRecruitingProfileRows([{ name: "Ada Example", linkedin_url: record.linkedin_url, _profile: facts }]);
+    expect(result[0]).toMatchObject({ _profile: facts });
+  });
   it("projects partial and multiple structured education records from a completed run", () => {
     const education = [
       { school_name: null, degree: null, field_of_study: "Mathematics", start_date: null, end_date: null },
@@ -711,13 +739,13 @@ describe("fillRecruitingRoleProfiles", () => {
     });
     expect(result).toMatchObject({ people: 3, filled: 2, photos: 1, missing: 1 });
     expect(db.saveRecruitingSavedProfile).toHaveBeenCalledTimes(2);
-    // A saved work history stays; the search only adds the missing education.
+    // Keep the prior observation and the additional sourced positions.
     expect(db.saveRecruitingSavedProfile.mock.calls[1]![3]).toMatchObject({
       personKey: "linkedin:/in/dan",
       provider: "people_search",
       fetchedAt: new Date(danSaved.fetchedAt),
       profile: {
-        experience: [{ title: "x" }],
+        experience: [{ title: "x" }, { company_name: "Delta" }, { title: "Lead" }],
         education: [{ school_name: "State U", degree: "BS" }],
       },
     });

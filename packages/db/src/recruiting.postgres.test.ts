@@ -1167,6 +1167,22 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
     });
     expect(retained.profileImageUrl).toMatch(/^data:image\/webp;base64,/);
     expect(retained.email).toBe("supplied@example.test");
+    // Concurrent lookups add independent source facts without dropping the search history.
+    const time = new Date(full.fetchedAt.getTime() + 1000);
+    await Promise.all(["first project", "second project"].map(value =>
+      recruiting.saveRecruitingSavedProfile(prisma, actor, run.id, {
+        personKey: full.personKey, provider: "people_search", sourceEffectId: effect.id,
+        fetchedAt: time,
+        profile: { headline: "Updated", profileImageUrl: null, experience: [], education: [],
+          profileEvidence: [{ section: "projects", value, sourceUrls: ["https://example.test/bio"] }] },
+      }),
+    ));
+    const updated = (await recruiting.listRecruitingSavedProfiles(prisma, actor, [full.personKey])).get(full.personKey);
+    expect(updated?.profileEvidence?.map(entry => entry.value).sort()).toEqual(["first project", "second project"]);
+    expect(updated?.headline).toBe("Updated");
+    expect(updated?.education).toEqual(retained.education);
+    expect(updated?.experience).toEqual(retained.experience);
+
 
     expect(full.profile).toMatchObject({
       profileImageUrl: expect.stringMatching(/^data:image\/webp;base64,/),

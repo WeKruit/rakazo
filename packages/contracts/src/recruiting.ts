@@ -1117,6 +1117,12 @@ export const RecruitingProfileEducationSchema = z.strictObject({
   start_date: ProfileText,
   end_date: ProfileText,
 });
+export const RecruitingProfileSection = z.enum(["skills", "projects", "certifications", "languages"]);
+export const RecruitingProfileEvidence = z.strictObject({
+  section: RecruitingProfileSection,
+  value: z.string().trim().min(1).max(4000),
+  sourceUrls: z.array(z.httpUrl()).min(1),
+});
 export const RecruitingSavedProfileSchema = z.strictObject({
   personKey: RecruitingId,
   provider: Text,
@@ -1124,13 +1130,14 @@ export const RecruitingSavedProfileSchema = z.strictObject({
   headline: ProfileText,
   summary: ProfileText.optional(),
   skills: z.array(z.string()).optional(),
+  profileEvidence: z.array(RecruitingProfileEvidence).optional(),
   profileImageUrl: ProfileText,
   /** Historical profiles may predate these facts; every new save writes explicit nulls. */
   email: z.email().nullable().optional(),
   githubUrl: z.httpUrl().nullable().optional(),
   websiteUrl: z.httpUrl().nullable().optional(),
   stackOverflowUrl: z.httpUrl().nullable().optional(),
-  experience: z.array(RecruitingProfileExperienceSchema).max(80),
+  experience: z.array(RecruitingProfileExperienceSchema),
   education: z.array(RecruitingProfileEducationSchema),
   /** Public citations the source attached to this person’s education section. */
   educationSourceUrls: z.array(z.httpUrl()).optional(),

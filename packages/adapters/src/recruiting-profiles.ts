@@ -11,6 +11,7 @@ import {
   ExaCompletedPeopleRun,
   ExaGrounding,
   RecruitingSavedProfileSchema,
+  RecruitingProfileSection,
 } from "@rakazo/contracts";
 import { publicCitation, recruitingLinkedinPersonKey } from "@rakazo/core";
 import { mcpObject } from "@rakazo/core/node/approval-effect-key";
@@ -469,6 +470,12 @@ export function peopleFromSearch(
       if (facts?.education.length)
         row._profile = { ...facts, educationSourceUrls: record._educationSourceUrls };
     }
+    if (listing && Array.isArray(record._profileEvidence) && record._profileEvidence.length) {
+      row._profile = {
+        ...(factsFromSearchRow(row) ?? { headline: null, profileImageUrl: null, experience: [], education: [] }),
+        profileEvidence: record._profileEvidence,
+      };
+    }
     if (typeof record._profile_text === "string" && record._profile_text)
       row._profile_text = record._profile_text;
     const photo = linkedinPhotoUrl(
@@ -613,6 +620,36 @@ function peopleFromListing(text: string): Record_[] {
   return found;
 }
 
+/** Keep native citations attached to the fact. Broad citations must also be identified by the
+ * search agent on that item; a citation for an unrelated field does not support the claim. */
+function groundedProfileEvidence(
+  item: Record_, personIndex: number, identity: string | null, citations: Map<string, Set<string>>,
+): NonNullable<Facts["profileEvidence"]> {
+  if (!identity || !Array.isArray(item.profile_evidence)) return [];
+  const personPath = `structured.people[${personIndex}]`;
+  const sectionPath = personPath + ".profile_evidence";
+  return item.profile_evidence.flatMap((entry, index) => {
+    if (!isRecord(entry)) return [];
+    const section = RecruitingProfileSection.safeParse(entry.section);
+    const value = typeof entry.value === "string" && text(entry.value);
+    if (!section.success || !value) return [];
+    const path = `${sectionPath}[${index}]`;
+    const urls = new Set([...(citations.get(path) ?? []), ...(citations.get(path + ".value") ?? [])]);
+    if (Array.isArray(entry.source_urls)) {
+      entry.source_urls.forEach((source, n) => {
+        const url = typeof source === "string" && publicCitation(source);
+        if (url && [personPath, sectionPath, path + ".source_urls", `${path}.source_urls[${n}]`]
+          .some(key => citations.get(key)?.has(url))) urls.add(url);
+      });
+    }
+    const sourceUrls = [...urls].filter(url => {
+      const owner = linkedinPersonKey(url);
+      return !owner || owner === identity;
+    });
+    return sourceUrls.length ? [{ section: section.data, value, sourceUrls }] : [];
+  });
+}
+
 function listingRows(result: unknown, toolName?: string): Record_[] {
   const body = mcpObject(result);
   if (
@@ -624,9 +661,16 @@ function listingRows(result: unknown, toolName?: string): Record_[] {
     // An Agent Run can mention people in progress text and citations as well as its final list.
     const profileSources = new Map<string, Set<string | null>>();
     const educationCitations = new Map<number, Set<string>>();
+    const fieldSources = new Map<string, Set<string>>();
     for (const entry of completed.data.output.grounding ?? []) {
       const source = ExaGrounding.safeParse(entry).data;
       if (!source) continue;
+      const urls = fieldSources.get(source.field) ?? new Set<string>();
+      for (const citation of source.citations) {
+        const url = publicCitation(citation.url);
+        if (url) urls.add(url);
+      }
+      fieldSources.set(source.field, urls);
       const field = /^structured\.people\[(\d+)\]\.education(?:\[\d+\](?:\.\w+)?)?$/.exec(source.field);
       if (field) {
         const index = Number(field[1]);
@@ -657,6 +701,7 @@ function listingRows(result: unknown, toolName?: string): Record_[] {
         {
           ...item,
           _profile_text: fullText,
+          _profileEvidence: groundedProfileEvidence(item, index, identity, fieldSources),
           _educationSourceUrls: [...(educationCitations.get(index) ?? [])].filter((url) => {
             const citedPerson = linkedinPersonKey(url);
             return !citedPerson || citedPerson === identity;
@@ -988,6 +1033,7 @@ export function factsFromSearchRow(row: PeopleSearchRow): Facts | null {
   )
     return null;
   return {
+    ...retained,
     headline: retained?.headline ?? null,
     profileImageUrl: photo,
     experience: retained?.experience.length ? retained.experience : experience,

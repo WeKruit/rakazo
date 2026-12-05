@@ -7,6 +7,7 @@ import type {
 } from "@rakazo/contracts";
 import {
   MIN_SEARCH_RUN_USD,
+  RecruitingProfileSection,
   RecruitingResearchReadArtifactSchema,
   RecruitingSearchReadIssueSchema,
 } from "@rakazo/contracts";
@@ -91,6 +92,7 @@ export const AGENT_RUN_PEOPLE_SCHEMA = {
           "linkedin_url",
           "education",
           "experience",
+          "profile_evidence",
           "evidence",
           "match_score",
           "match_tier",
@@ -108,6 +110,19 @@ export const AGENT_RUN_PEOPLE_SCHEMA = {
           },
           location: { type: ["string", "null"] },
           education: EDUCATION_SCHEMA,
+          profile_evidence: {
+            type: "array",
+            description: "Capture documented skills, projects, certifications and self-reported language proficiency from the sources used for this person. Keep each distinct fact with its public evidence. Omit unsupported facts. Do not infer fluency from a name, location or page language. These facts do not change the role requirements.",
+            items: {
+              type: "object",
+              required: ["section", "value", "source_urls"],
+              properties: {
+                section: { type: "string", enum: RecruitingProfileSection.options },
+                value: { type: "string" },
+                source_urls: { type: "array", items: { type: "string", format: "uri" } },
+              },
+            },
+          },
           evidence: {
             type: "string",
             description:
