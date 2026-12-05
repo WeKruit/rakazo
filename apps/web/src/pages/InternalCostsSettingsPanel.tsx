@@ -166,7 +166,7 @@ export function InternalCostsSettingsPanel() {
   );
   return (
     <div data-testid="internal-costs-settings" className="space-y-7">
-      <div className="overflow-x-auto">
+      <div className="relative overflow-x-auto">
         <table aria-label={t`All account totals`} className="w-full text-[13px]">
           <thead className="text-muted-foreground">
             <tr>

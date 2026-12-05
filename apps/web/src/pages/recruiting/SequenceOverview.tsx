@@ -271,7 +271,7 @@ export function SequenceOverview({
             {sendContext ? (
               <p className="mb-3 break-words text-sm text-muted-foreground">{sendContext}</p>
             ) : null}
-            <div className="overflow-x-auto">
+            <div className="relative overflow-x-auto">
               <div className="min-w-[580px]">
                 <div className="relative ms-7 h-40 border-b border-border">
                   {[0, 1, 2, 3].map((line) => (

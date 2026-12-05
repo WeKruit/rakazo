@@ -309,6 +309,14 @@ const rpc: Record<string, (input: Record<string, unknown>) => unknown> = {
     };
   },
   "recruiting/listResearch": () => ({ observations: [] }),
+  // Results and research read through one view call that carries the current workspace.
+  "recruiting/readView": async (input) => ({
+    kind: input.kind,
+    workspace: { role, revision, crmTarget: { bindingEffectId: "binding-demo", target: crmTarget } },
+    data: await rpc[input.kind === "candidates" ? "recruiting/listCandidates" : "recruiting/listResearch"]!(
+      (input.query as Record<string, unknown>) ?? {},
+    ),
+  }),
   "recruiting/listFeedback": () => [],
   "recruiting/listCandidateSources": (input) => ({
     roleId: role.id,
