@@ -48,7 +48,7 @@ test("role workbench tabs render stored records without overflow", async ({ page
   await noHorizontalScroll(page);
 
   await page.goto(`${fixture}?view=interview`);
-  await expect(page.getByText("Devon Fixture").first()).toBeVisible();
+  await expect(page.getByText("Devon Fixture").locator("visible=true").first()).toBeVisible();
   await captureScreenshot(page, testInfo, "workbench-interview");
 });
 
