@@ -481,7 +481,7 @@ export function RecruitingAnalytics({
                 <Trans>Download CSV</Trans>
               </Button>
             </div>
-            <div className="overflow-x-auto">
+            <div className="relative overflow-x-auto">
               <table className="w-full min-w-[520px] text-start text-sm">
                 <thead className="bg-muted text-xs text-muted-foreground">
                   <tr>

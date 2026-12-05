@@ -137,9 +137,22 @@ async function verifyFiledMaterials(
       run: { userId: actor.userId, spaceId: actor.spaceId, threadId },
       result: { path: ["inboxId"], equals: inboxId },
     },
-    select: { result: true },
+    select: { id: true, result: true },
   });
   const saved = receipts.map((r) => ArchivedMailMaterialSchema.parse(r.result));
+  // The author's newly supplied items, as the agent listed them, each need a cited receipt.
+  const cited = new Set(decision.materialReceiptIds);
+  const filed = new Set(
+    receipts.flatMap((r, i) => (cited.has(r.id) ? [saved[i]!.category] : [])),
+  );
+  const unfiled =
+    decision.outcome === "archived"
+      ? (decision.suppliedCategories ?? []).filter((c) => !filed.has(c))
+      : [];
+  if (unfiled.length)
+    throw new IsolationError(
+      `No cited receipt files the supplied ${unfiled.join(", ")}. File each with archive_material and cite its receipt.`,
+    );
   let unavailable = false;
   const visible = new Set<string>();
   for (const candidateKey of new Set(saved.map((m) => m.candidateKey))) {

@@ -309,6 +309,28 @@ const rpc: Record<string, (input: Record<string, unknown>) => unknown> = {
     };
   },
   "recruiting/listResearch": () => ({ observations: [] }),
+  "links/companySites": (input) => ({ sites: (input.names as string[]).map(() => ({ host: null })) }),
+  "recruiting/candidateContact": (input) => ({
+    candidateKey: (input.command as { candidateKey?: string } | undefined)?.candidateKey,
+    addresses: [],
+    stoppedAddresses: [],
+    stopped: false,
+  }),
+  "recruiting/notes/materials": () => ({ status: "no_archived_materials", items: [] }),
+  "recruiting/profileActivity/recordView": () => ({
+    id: "view-0",
+    at: checkedAt,
+    actorName: "Example",
+    roleTitle: crmTarget.roleLabel,
+  }),
+  // Results and research read through one view call that carries the current workspace.
+  "recruiting/readView": async (input) => ({
+    kind: input.kind,
+    workspace: { role, revision, crmTarget: { bindingEffectId: "binding-demo", target: crmTarget } },
+    data: await rpc[input.kind === "candidates" ? "recruiting/listCandidates" : "recruiting/listResearch"]!(
+      (input.query as Record<string, unknown>) ?? {},
+    ),
+  }),
   "recruiting/listFeedback": () => [],
   "recruiting/listCandidateSources": (input) => ({
     roleId: role.id,
@@ -412,6 +434,7 @@ function Workbench() {
             onRoleMenu={() => undefined}
             onToggleArchived={() => undefined}
             onRestoreRole={() => undefined}
+            viewHref={(target) => `?view=${target}`}
           />
         </aside>
         <div className="rk-scroll recruiting-workspace-main min-h-0 min-w-0 flex-1 overflow-y-auto">

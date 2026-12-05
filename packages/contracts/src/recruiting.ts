@@ -917,7 +917,7 @@ export const RecruitingResearchToolInputSchema = z.discriminatedUnion("operation
     operation: z
       .literal("save_contact")
       .describe(
-        "Save a recruiter-supplied name and email address in this role. For a CSV of candidate profiles use import_csv to preserve the supplied columns. Save each person separately, including contacts who must not be emailed. Use the returned candidateKey for correspondence. Does not send, qualify or shortlist.",
+        "Save one recruiter-supplied name and email in this role; a CSV of profiles goes through import_csv. Include contacts who must not be emailed. Use the returned candidateKey for correspondence. Does not send, qualify or shortlist.",
       ),
     email: z.email().max(320),
     name: z.string().trim().min(1).max(300).optional(),

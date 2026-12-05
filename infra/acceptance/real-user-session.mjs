@@ -362,7 +362,9 @@ export async function settle(
       await changeOrTimeout(rpc, quietMs - quietFor);
       continue;
     }
-    const busy = await Promise.all(groups.map((group) => working(rpc, group.id)));
+    // A role opened during this step is not in the cached sidebar yet: list the chats again.
+    const current = await activeGroupsOf(rpc, { refresh: true });
+    const busy = await Promise.all(current.map((group) => working(rpc, group.id)));
     if (!busy.some(Boolean)) return null;
     // Working but silent (a long tool call): look again on the next event or in a minute.
     await changeOrTimeout(rpc, 60_000);

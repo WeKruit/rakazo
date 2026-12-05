@@ -283,9 +283,19 @@ export async function approveInTwoTabs({ origin, cookie, groupId, pending, evide
         answer: { action: "send", body: approvedBody, cc: card.cc },
       },
     });
-    if (!(await roleCard.getByRole("link").isVisible()))
-      await roleCard.getByRole("button", { expanded: false }).first().click();
-    await roleCard.getByRole("link").click();
+    const sentLink = roleCard.getByRole("link", { name: /Sent email/i });
+    await expect(sentLink).toBeVisible();
+    const sentUrl = new URL(await sentLink.getAttribute("href"), origin);
+    assert.equal(sentUrl.searchParams.get("mailThread"), anchor.inboxKey);
+    assert.ok(sentUrl.searchParams.get("mailMessage"));
+    assert.notEqual(sentUrl.searchParams.get("mailMessage"), anchor.emailId);
+    const details = roleCard.getByRole("button", { name: "More details", exact: true });
+    if ((await details.getAttribute("aria-expanded")) === "false") await details.click();
+    const originalLink = roleCard.getByRole("link", {
+      name: [anchor.subject, anchor.sender].filter(Boolean).join(" · "),
+      exact: true,
+    });
+    await originalLink.click();
     await role.waitForURL(
       (url) =>
         url.searchParams.get("role") === anchor.roleId &&

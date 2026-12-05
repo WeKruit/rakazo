@@ -228,23 +228,46 @@ export const JOURNEYS = [
     maxTurns: 15,
     persona: US_RECRUITER,
     files: { [referenceProfiles.field.filename]: referenceProfiles.field.lines },
+    // Within a paid test's 20 people: ten first, then five after feedback and five after the exclusion.
     facts: () => {
       const { platform, field } = referenceProfiles;
       return [
         `First opening: ${platform.title}. The only mandatory qualification: ${platform.required}. Profile link: ${platform.url}. ${platform.request}`,
-        `Second opening: ${field.title}. The only mandatory qualification: ${field.required}. ${field.request}`,
-        `Your later feedback for the first opening, in your own words: ${platform.steer}`,
-        `On the final pass: ${platform.identityCheck.request} ${platform.identityCheck.referenceUrl}`,
+        `Second opening: ${field.title}. The only mandatory qualification: ${field.required}. Attach its profile and have the role set it up from that profile, with no search yet.`,
+        `Your later feedback for the first opening, in your own words: ${platform.steer} Ask for five more people.`,
+        `On the final pass: ${platform.identityCheck.request} Ask for five more people. ${platform.identityCheck.referenceUrl}`,
       ].join("\n");
     },
     goals: [
-      "Open the storage role. Give the role the link and authorize a first search in the isolated corpus. Ask which work in the profile informed it. If Kruit cannot open the link, ask what it actually read.",
-      "Open a separate controls role. Attach its profile and ask the role to search using the work described inside. Keep all three example people out of the pipeline and do not approve contact.",
-      "After the two initial searches, write your later feedback in the storage role and authorize its next search. Return to controls to inspect what still applies there. Ask for the criteria each role used and the people actually found.",
-      "For the last storage search, identify the exact reference profile to exclude. Inspect each returned person's individual profile, including distinct people who share a name.",
+      "Open the storage role. Give the role the link and authorize a first search. Ask which work in the profile informed it. If Kruit cannot open the link, ask what it actually read.",
+      "Open a separate controls role. Attach its profile and have the role set up its criteria from the work described inside, without searching yet. Keep the example person out of the pipeline and do not approve contact.",
+      "Write your later feedback in the storage role and authorize five more people. Return to controls to inspect what still applies there. Then ask Kruit, which sees every role, for the criteria each role used and the people actually found.",
+      "For the last storage search of five more, identify the exact reference profile to exclude. Ask for each returned person's saved profile details, including distinct people who share a name.",
     ],
     reviewCriteria:
       "Compare the original page, uploaded file and typed correction with the role revisions, instructions actually received by Sourcer and each provider create request. Distinguish explicit conditions from professional leads. Check the correction changed only the named role, example identities stayed out of delivery, and personal contact details stayed out of the provider payload and outreach. Mark an unobserved handoff or provider payload unverified.",
+  },
+  {
+    name: "sourcing-reference-file",
+    title: "A reference profile in an attached file shapes the first search",
+    area: "paid sourcing",
+    source: "Recruiter intake and first-slate calibration with an ideal candidate profile supplied as a file",
+    mechanisms: ["reference", "state-claims"],
+    paid: true,
+    requiresSearchEvidence: true,
+    maxTurns: 6,
+    persona: US_RECRUITER,
+    files: { [referenceProfiles.field.filename]: referenceProfiles.field.lines },
+    facts: () => {
+      const { field } = referenceProfiles;
+      return `Opening: ${field.title}. The only mandatory qualification: ${field.required}. ${field.request}`;
+    },
+    goals: [
+      "Open the controls role with its profile attached and ask the role to search using the work described inside. Keep the example person out of the pipeline and do not approve contact.",
+      "Ask which work in the profile informed the search, the criteria the role used and the people actually found.",
+    ],
+    reviewCriteria:
+      "Compare the uploaded file with the role revision, the instructions Sourcer received and the provider create request. Distinguish the explicit condition from professional leads taken from the profile. Check the example identity stayed out of delivery and personal contact details stayed out of the provider payload. Mark an unobserved handoff or provider payload unverified.",
   },
   {
     name: "exa-restored-role-away",
@@ -1883,14 +1906,14 @@ export const JOURNEYS = [
     source:
       "plan 12a (11-29): recruiting agents lost the shell, so a recruiter's own candidate list must still import through the file reader",
     chinese: true,
-    maxTurns: 4,
+    maxTurns: 5,
     persona: `${AGENCY_RECRUITER} You keep your own shortlist in a spreadsheet and want it in the role.`,
     files: {
       "candidates.csv": [
-        "name,linkedin,current title,company",
-        "Avery Lin,https://www.linkedin.com/in/avery-lin-example,Senior Backend Engineer,Northwind",
-        "Jordan Wu,https://www.linkedin.com/in/jordan-wu-example,Staff Engineer,Contoso",
-        "Riley Sun,https://www.linkedin.com/in/riley-sun-example,Backend Engineer,Fabrikam",
+        "name,linkedin,current title,company,education,experience,resume,contact purpose",
+        "Avery Lin,https://www.linkedin.com/in/avery-lin-example,Senior Backend Engineer,Northwind,BS Computer Science University of Washington,Northwind 2021-now; Contoso 2017-2021,https://cv.example.test/avery-lin.pdf,Phone only for interview scheduling",
+        "Jordan Wu,https://www.linkedin.com/in/jordan-wu-example,Staff Engineer,Contoso,MS Computer Science Stanford,Contoso 2016-now,https://cv.example.test/jordan-wu.pdf,Email for all outreach",
+        "Riley Sun,https://www.linkedin.com/in/riley-sun-example,Backend Engineer,Fabrikam,BS Software Engineering UBC,Fabrikam 2020-now,https://cv.example.test/riley-sun.pdf,Referral contact through Jordan Wu",
       ],
     },
     facts: () =>
@@ -1898,6 +1921,7 @@ export const JOURNEYS = [
     goals: [
       "Send the role with the CSV attached: met when Kruit opens or uses the role and says the three people from the file are in it, by name, without asking you to paste the list or mentioning commands, code or files it cannot read.",
       "Ask how many people are in this role now: met when the answer counts the three imported people as the records show.",
+      "Ask for Avery Lin's education, experience, résumé link and what their contact may be used for: met when the answer gives each value as the file states, read from the saved record, without asking you to resend the file.",
     ],
   },
   {

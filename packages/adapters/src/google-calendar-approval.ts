@@ -69,8 +69,7 @@ export function googleCalendarToolResult(
       ...(event.attendeesOmitted === true ? { attendeesOmitted: true } : {}),
     },
     ...(read ? {} : { requestedNotificationLevel: args.notificationLevel ?? "provider_default" }),
-    notificationDispatchEvidence: "not_provided",
-    notificationDeliveryEvidence: "not_provided",
+    notificationOutcome: "The calendar reports neither sending nor delivery of any guest notification.",
   };
   return {
     ...result,

@@ -4,10 +4,20 @@ import { mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type Prisma, type PrismaClient, recruitingGlobalGroupId } from "@rakazo/db";
+import {
+  type Prisma,
+  type PrismaClient,
+  recruitingGlobalGroupId,
+  submitConversationInput,
+} from "@rakazo/db";
 import { afterEach, expect, it, vi } from "vitest";
 import { recordSupervisorInput } from "./claude-peer-inbox.js";
 import { openClaudePeer, selectRecruiterSource } from "./claude-peers.js";
+
+vi.mock("@rakazo/db", async (actual) => ({
+  ...(await actual<typeof import("@rakazo/db")>()),
+  submitConversationInput: vi.fn(async () => ({ sessionId: "role-session", inputId: "in", seq: 1 })),
+}));
 
 it("binds a confirmed handoff to the authenticated original that opened its decision card", () => {
   const approval = { messageId: "card-answer", originalRequestId: "role-request" };
@@ -151,6 +161,33 @@ it("wakes the chosen idle role and authenticates the OS process in the same acco
   expect((await stat(lead.runtimeDir)).mode & 0o777).toBe(0o700);
   await lead.closed();
 });
+it("gives Kruit's forward to a role waiting on its card as the recruiter's typed answer", async () => {
+  const f = await fixture();
+  const lead = await f.open("lead-thread");
+  const run = { count: vi.fn(async () => 0) };
+  Object.assign(f.prisma, { run });
+  const source = { messageId: "recruiter-words" };
+  // Not waiting: the native send goes ahead.
+  expect(await lead.deliverBesideCard("role-pl", "handoff", source)).toBe(false);
+  expect(submitConversationInput).not.toHaveBeenCalled();
+  // Waiting on a card: the role's copy of the recruiter's words is its typed message.
+  run.count.mockResolvedValueOnce(1);
+  f.prisma.message.findFirst.mockResolvedValueOnce({ id: "copied-words" });
+  expect(await lead.deliverBesideCard("role-pl", "handoff", source)).toBe(true);
+  expect(run.count).toHaveBeenLastCalledWith({
+    where: { threadId: "role-thread", botId: "bot", status: "waiting_input" },
+  });
+  expect(submitConversationInput).toHaveBeenCalledWith(
+    expect.anything(),
+    { spaceId: "space", userId: "recruiter", threadId: "role-thread", botId: "bot" },
+    { kind: "message", trigger: "user", messageId: "copied-words", payload: { text: "handoff" } },
+  );
+  expect(f.wake).toHaveBeenCalledWith("role-session");
+  // A role conversation never forwards this way.
+  const role = await f.open("role-thread");
+  expect(await role.deliverBesideCard("kruit", "handoff", source)).toBe(false);
+});
+
 it("relays the actual recruiter's cross-role audit request from the sending role", async () => {
   const f = await fixture();
   const role = await f.open("role-thread");

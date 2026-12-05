@@ -144,7 +144,23 @@ describe("people-search agent runs", () => {
       budget: { maxCostDollars: 100 },
       outputSchema: {
         ...AGENT_RUN_PEOPLE_SCHEMA,
-        properties: { people: { ...AGENT_RUN_PEOPLE_SCHEMA.properties.people, maxItems: 10 } },
+        properties: {
+          people: {
+            ...AGENT_RUN_PEOPLE_SCHEMA.properties.people,
+            maxItems: 10,
+            items: {
+              ...AGENT_RUN_PEOPLE_SCHEMA.properties.people.items,
+              properties: {
+                ...AGENT_RUN_PEOPLE_SCHEMA.properties.people.items.properties,
+                // No saved hard requirement, so no finding can be returned.
+                hard_criteria: {
+                  ...AGENT_RUN_PEOPLE_SCHEMA.properties.people.items.properties.hard_criteria,
+                  maxItems: 0,
+                },
+              },
+            },
+          },
+        },
       },
       input: {
         exclusion: [
@@ -166,6 +182,56 @@ describe("people-search agent runs", () => {
       budget: { maxCostDollars: 100 },
       outputSchema: AGENT_RUN_PEOPLE_SCHEMA,
     });
+  });
+
+  it("binds each person's findings to the supplied requirement IDs", async () => {
+    // 12-05 Modal run: Exa answered "personal_production_operation" for the requirement sent as
+    // "operated-dist-storage-prod", so no finding matched and nobody counted.
+    const criteria = [
+      {
+        id: "operated-dist-storage-prod",
+        priority: "hard",
+        expression: { kind: "atom", statement: "Operated storage" },
+      },
+      { id: "on-call", priority: "hard", expression: { kind: "atom", statement: "Was on call" } },
+      { id: "nice", priority: "soft", expression: { kind: "atom", statement: "Likes Go" } },
+    ];
+    const db = fixture();
+    const role = db.$queryRaw.getMockImplementation()!;
+    db.$queryRaw.mockImplementation((async (query: Parameters<typeof receiptScope>[0]) => {
+      if (!Array.isArray(query) && query.sql.includes("WITH roles AS"))
+        return [
+          {
+            roleId: "role-1",
+            requestId: "request-1",
+            criteria,
+            target: 10,
+            calibrated: false,
+            stopped: false,
+          },
+        ];
+      if (!Array.isArray(query) && query.sql.includes("AS revision, v.criteria"))
+        return [{ revision: 1, criteria }];
+      return role(query);
+    }) as never);
+    const prepared = (await prepare(db, { query: "Find storage engineers" })) as {
+      outputSchema: {
+        properties: {
+          people: { items: { properties: { hard_criteria: Record<string, unknown> } } };
+        };
+      };
+    };
+    const findings = prepared.outputSchema.properties.people.items.properties.hard_criteria as {
+      minItems: number;
+      maxItems: number;
+      items: { properties: { id: { enum: string[] } } };
+    };
+    expect(findings.items.properties.id.enum).toEqual(["operated-dist-storage-prod", "on-call"]);
+    expect([findings.minItems, findings.maxItems]).toEqual([2, 2]);
+    // The shared schema itself is unchanged for other callers.
+    expect(
+      AGENT_RUN_PEOPLE_SCHEMA.properties.people.items.properties.hard_criteria.items.properties.id,
+    ).toEqual({ type: "string" });
   });
 
   it("excludes everyone already saved for the role, however many", async () => {

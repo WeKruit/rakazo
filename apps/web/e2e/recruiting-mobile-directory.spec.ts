@@ -173,10 +173,10 @@ test("phone role results show only original search grades in both layouts, profi
       mode === "Table" ? "tbody tr" : "ul[aria-label='Candidate cards'] > li",
     );
     const original = items.filter({
-      has: page.getByRole("button", { name: graded.name!, exact: true }),
+      has: page.getByRole("button", { name: `View ${graded.name!}`, exact: true }),
     });
     const missing = items.filter({
-      has: page.getByRole("button", { name: historical.name!, exact: true }),
+      has: page.getByRole("button", { name: `View ${historical.name!}`, exact: true }),
     });
     await expect(original.getByTitle("Role match grade", { exact: true })).toHaveText("Strong");
     await expect(original.getByTitle("Match score", { exact: true })).toHaveText("90.1256");
@@ -221,7 +221,7 @@ test("phone role results show only original search grades in both layouts, profi
     [graded, "Role match grade · Strong · 90.1256"],
     [historical, "No search grade recorded"],
   ] as const) {
-    await page.getByRole("button", { name: person.name!, exact: true }).click();
+    await page.getByRole("button", { name: `View ${person.name!}`, exact: true }).click();
     const panel = page.getByTestId("recruiting-detail-panel");
     const assessment = panel.getByRole("region", { name: "Agent assessment" });
     await expect(assessment).toContainText(summary);
@@ -239,18 +239,18 @@ test("phone role results show only original search grades in both layouts, profi
     ["unscored", historical, graded],
   ] as const) {
     await filter.selectOption(group);
-    await expect(page.getByRole("button", { name: present.name!, exact: true })).toBeVisible();
-    await expect(page.getByRole("button", { name: absent.name!, exact: true })).toHaveCount(0);
-    await expect(page.getByRole("button", { name: people[2]!.name, exact: true })).toHaveCount(
+    await expect(page.getByRole("button", { name: `View ${present.name!}`, exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: `View ${absent.name!}`, exact: true })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: `View ${people[2]!.name}`, exact: true })).toHaveCount(
       group === "unscored" ? 1 : 0,
     );
   }
   await layout.getByRole("button", { name: "Cards", exact: true }).click();
   const crmOnly = page.locator("ul[aria-label='Candidate cards'] > li").filter({
-    has: page.getByRole("button", { name: people[2]!.name, exact: true }),
+    has: page.getByRole("button", { name: `View ${people[2]!.name}`, exact: true }),
   });
   await expect(crmOnly).toContainText("No search grade recorded");
-  await crmOnly.getByRole("button", { name: people[2]!.name, exact: true }).click();
+  await crmOnly.getByRole("button", { name: `View ${people[2]!.name}`, exact: true }).click();
   await expect(page.getByRole("region", { name: "Agent assessment" })).toContainText(
     "No search grade recorded",
   );

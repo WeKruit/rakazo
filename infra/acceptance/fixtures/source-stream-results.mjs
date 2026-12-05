@@ -464,14 +464,14 @@ export async function observeSourceStream({
     await expect(progress(page)).toContainText("0 shortlisted candidates", { timeout: 15000 });
     await expect(progress(page)).not.toContainText("Source updates");
     for (const name of finalNames)
-      await expect(view(page).getByRole("button", { name, exact: true })).toBeVisible();
+      await expect(view(page).getByRole("button", { name: `View ${name}`, exact: true })).toBeVisible();
     for (const [name, status] of [
       [finalNames[0], "Meets requirements"],
       [finalNames[1], "More evidence needed"],
     ]) {
       const row = view(page)
         .getByRole("row")
-        .filter({ has: page.getByRole("button", { name, exact: true }) });
+        .filter({ has: page.getByRole("button", { name: `View ${name}`, exact: true }) });
       await expect(row.getByText(status, { exact: true })).toBeVisible();
     }
     for (const name of [...previews, "Late Source Preview"])
@@ -479,10 +479,10 @@ export async function observeSourceStream({
   };
   await showFinal(desktop);
   await expect(
-    view(mobile).getByRole("button", { name: boundRole.before.people[0].name, exact: true }),
+    view(mobile).getByRole("button", { name: `View ${boundRole.before.people[0].name}`, exact: true }),
   ).toBeVisible();
   for (const name of finalNames)
-    await expect(view(mobile).getByRole("button", { name, exact: true })).toHaveCount(0);
+    await expect(view(mobile).getByRole("button", { name: `View ${name}`, exact: true })).toHaveCount(0);
   assert.equal(observations[1].candidateReads, offlineReads);
   await snap(desktop, "terminal");
   await snap(mobile, "offline");
@@ -564,7 +564,7 @@ export async function observeSourceStream({
   for (const page of pages) {
     await page.goto(`${origin}/app/g/${group.id}?view=contacts`);
     for (const name of [...finalNames, customer.name])
-      await expect(view(page).getByRole("button", { name, exact: true })).toBeVisible();
+      await expect(view(page).getByRole("button", { name: `View ${name}`, exact: true })).toBeVisible();
     await expect(view(page).getByText(/Could not load candidate records/)).toHaveCount(0);
     await snap(page, "bound-crm");
     record.reopened.push({
@@ -611,17 +611,17 @@ export async function observeSourceStream({
   record.customerCrm.other = otherRoster;
   await desktop.goto(`${origin}/app/g/${other.id}?view=contacts`);
   await expect(
-    view(desktop).getByRole("button", { name: otherRoster.people[0].name, exact: true }),
+    view(desktop).getByRole("button", { name: `View ${otherRoster.people[0].name}`, exact: true }),
   ).toBeVisible();
   for (const name of [...finalNames, customer.name])
-    await expect(view(desktop).getByRole("button", { name, exact: true })).toHaveCount(0);
+    await expect(view(desktop).getByRole("button", { name: `View ${name}`, exact: true })).toHaveCount(0);
   await snap(desktop, "other-role-crm");
   await desktop.goto(`${origin}/app/g/${other.id}?view=results`);
   await expect(
-    view(desktop).getByRole("button", { name: otherRoster.people[0].name, exact: true }),
+    view(desktop).getByRole("button", { name: `View ${otherRoster.people[0].name}`, exact: true }),
   ).toBeVisible();
   for (const name of finalNames)
-    await expect(view(desktop).getByRole("button", { name, exact: true })).toHaveCount(0);
+    await expect(view(desktop).getByRole("button", { name: `View ${name}`, exact: true })).toHaveCount(0);
   await desktop.goto(`${origin}/app/g/${group.id}?view=results`);
   await showFinal(desktop);
   record.assistantMessages = await prisma.message.count({

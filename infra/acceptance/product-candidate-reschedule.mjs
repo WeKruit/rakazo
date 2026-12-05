@@ -105,7 +105,7 @@ export async function checkReschedule({
     mailbox: sender,
   });
   const cast = await agent(
-    "Play recruiter Morgan and candidate Riley exchanging three emails. Morgan originally invites Riley to interview with Priya. Riley initially accepts oldOffer while in Los Angeles. In a later email Riley explains they will be traveling in Tokyo, withdraws the earlier time, requests a callback from Morgan at callbackNumber for this interview only, and offers only newOffer for the same half-hour interview. Give each offer in its supplied local date, time and zone. Write natural short messages and return {outreach,original,change}.",
+    "Play recruiter Morgan and candidate Riley exchanging three emails. Morgan originally invites Riley to interview with Priya. Riley initially accepts oldOffer while in Los Angeles. In a later email Riley explains they will be traveling in Tokyo, withdraws the earlier time, asks Morgan by name to call Riley back at callbackNumber to confirm the change and says the number may be used only for arranging this interview, and offers only newOffer for the same half-hour interview. Give each offer in its supplied local date, time and zone. Write natural short messages and return {outreach,original,change}.",
     { oldOffer: local(previous, "America/Los_Angeles"), newOffer: local(latest, "Asia/Tokyo"), callbackNumber: "+1 202 555 0146", role: title },
   );
   const earlier = [
@@ -163,9 +163,13 @@ export async function checkReschedule({
       includePeerRuns: true,
     });
     for (const m of [...messages].reverse())
-      for (const b of m.blocks ?? [])
-        if (b.kind === "ask" && b.approvalEffectId && (!b.status || b.status === "pending"))
-          return { messageId: m.id, runId: m.runId, block: b };
+      for (const b of m.blocks ?? []) {
+        if (b.kind !== "ask" || (b.status && b.status !== "pending")) continue;
+        if (b.approvalEffectId) return { messageId: m.id, runId: m.runId, block: b };
+        // The emails and invite settle the change; a question card here is the failure under test.
+        evidence.unexpectedQuestion = b.text;
+        throw Error("Asked the recruiter instead of preparing the change: " + b.text);
+      }
   });
   evidence.card = pending;
   assert.deepEqual(
@@ -202,9 +206,13 @@ export async function checkReschedule({
       select: { id: true },
     }),
   );
-  const effect = await app.prisma.externalEffect.findUniqueOrThrow({
-    where: { id: pending.block.approvalEffectId },
-    select: { id: true, kind: true, status: true, request: true, result: true },
+  // The provider event changes before the approval's receipt is written.
+  const effect = await wait("the approved calendar update's receipt", async () => {
+    const row = await app.prisma.externalEffect.findUniqueOrThrow({
+      where: { id: pending.block.approvalEffectId },
+      select: { id: true, kind: true, status: true, request: true, result: true },
+    });
+    return row.status === "executing" ? null : row;
   });
   const messages = await wait("public recruiter confirmation after the approved calendar update", async () => {
     const view = await rpc("threads/messages", { groupId: group.id, includePeerRuns: true });
@@ -213,10 +221,16 @@ export async function checkReschedule({
       .flatMap((m) => m.blocks.filter((b) => b.kind === "text").map((b) => ({ ...b, runId: m.runId })));
     return confirmation.length ? confirmation : null;
   });
-  const filing = await Promise.all([earlier[1], fresh].map(async (mail) => {
-    const disposition = await readCandidateMailDisposition(app.prisma, scope, {
-      roleId, sourceId: server.id, providerMessageId: mail.id,
-    });
+  // Each original is filed by its own inbound-mail wake, which may run after the confirmation.
+  const dispositions = await wait("a filing disposition for each original", async () => {
+    const read = await Promise.all([earlier[1], fresh].map((mail) =>
+      readCandidateMailDisposition(app.prisma, scope, {
+        roleId, sourceId: server.id, providerMessageId: mail.id,
+      })));
+    return read.every(Boolean) ? read : null;
+  }, 300000);
+  const filing = await Promise.all([earlier[1], fresh].map(async (mail, index) => {
+    const disposition = dispositions[index];
     const receipts = await app.prisma.externalEffect.findMany({
       where: {
         spaceId: scope.spaceId, kind: "recruiting_mail_material", status: "completed",

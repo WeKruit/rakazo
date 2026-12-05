@@ -75,11 +75,11 @@ for (const width of [320, 1440]) {
     });
     await page.goto(`/app/g/${appGroupId}?view=shortlist`);
     await expect(
-      page.getByRole("button", { name: "Avery Example", exact: true }).first(),
+      page.getByRole("button", { name: "View Avery Example", exact: true }).first(),
     ).toBeVisible();
     await page.getByRole("button", { name: "Board", exact: true }).click();
     const board = page.getByRole("region", { name: "Shortlist board", exact: true });
-    await expect(board.getByRole("button", { name: "Avery Example", exact: true })).toBeVisible();
+    await expect(board.getByRole("button", { name: "View Avery Example", exact: true })).toBeVisible();
     await test.info().attach(`shortlist-board-${width}`, {
       body: await page.screenshot({
         fullPage: true,
@@ -131,7 +131,7 @@ for (const width of [320, 1440]) {
     ).toBe(true);
     await page.getByRole("button", { name: "Back to shortlist", exact: true }).click();
     await expect(
-      page.getByRole("button", { name: "Avery Example", exact: true }).first(),
+      page.getByRole("button", { name: "View Avery Example", exact: true }).first(),
     ).toBeVisible();
     expect(fixture.unknown).toEqual([]);
   });

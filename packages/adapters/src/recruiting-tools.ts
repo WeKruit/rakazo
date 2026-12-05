@@ -444,6 +444,15 @@ export async function importRecruitingCandidateCsv(
       );
     columns.push([CSV_IMPORT_FIELDS[field as keyof typeof CSV_IMPORT_FIELDS], index]);
   }
+  // Every other supplied column stays on the person's record under its own header. A header that
+  // spells a mapped field or metadata enters only through the mapping, so it never stands in for one.
+  const mapped = new Set(columns.map(([, index]) => index));
+  const reserved = new Set<string>(Object.values(CSV_IMPORT_FIELDS));
+  const supplied = csv.header.flatMap((header, index) =>
+    mapped.has(index) || reserved.has(header) || header.startsWith("_") || !header.trim()
+      ? []
+      : [[header, index] as [string, number]],
+  );
   const rows: Array<{
     rowIndex: number;
     csvRowIndex: number;
@@ -457,6 +466,10 @@ export async function importRecruitingCandidateCsv(
       // An address that is not one is left out, never guessed into one.
       if (value && (key !== "email" || CSV_EMAIL.test(value)))
         row[key] = key === "email" ? value.toLowerCase() : value;
+    }
+    for (const [header, index] of supplied) {
+      const value = cells[index]?.trim();
+      if (value) row[header] = value;
     }
     if (!row.name && !row.linkedin_url)
       skipped.push({ csvRowIndex, reason: "missing_name_and_linkedin_url" });

@@ -1,7 +1,9 @@
 import * as z from "zod";
 import { Id, IsoDate } from "./ids.js";
 
-const category = z.enum(["resume", "portfolio", "profile", "contact", "sharing_permission", "other"]);
+const category = z
+  .enum(["resume", "portfolio", "profile", "contact", "sharing_permission", "other"])
+  .describe("contact: any number, address or account the candidate gives to reach them, even for a single use.");
 const sharing = z.strictObject({
   decision: z.enum(["allow", "withdraw"]),
   target: z.union([
@@ -35,15 +37,21 @@ export const MailDispositionSchema = original.extend({
     .max(700)
     .optional()
     .describe(
-      "For an incoming email, one short update in the recruiter's language about this sender's new information and any action already taken for this sender. Include a decision only if still needed. Omit other people’s progress and routine filing details.",
+      "For an incoming email, a short update in the recruiter's language about this sender's new information and each action taken for them, as its receipt shows. Add a decision only if still needed. Omit other people’s progress and routine filing details.",
     ),
   clarificationMessageId: Id.optional().describe(
     "Role conversation message displaying the existing clarification question or candidate reply approval.",
   ),
+  suppliedCategories: z.array(category).optional(),
 });
 export const ResolveMailMaterialsInput = MailDispositionSchema.extend({
   operation: z.literal("resolve_mail_materials"),
   materialReceiptIds: z.array(Id).default([]),
+  suppliedCategories: z
+    .array(category)
+    .describe(
+      "Categories the author newly supplies here that are not yet on this person's role profile; a calendar or draft is not the profile. [] if none.",
+    ),
 })
   .refine(
     (x) => !x.clarificationMessageId || x.outcome === "needs_clarification",
@@ -60,6 +68,10 @@ export const ResolveMailMaterialsInput = MailDispositionSchema.extend({
   .refine(
     (x) => x.outcome !== "no_new_material" || !x.materialReceiptIds.length,
     "No new material cannot include filed receipts",
+  )
+  .refine(
+    (x) => x.outcome !== "no_new_material" || !x.suppliedCategories.length,
+    "File each supplied item with archive_material and resolve the original as archived",
   )
   .refine(
     (x) => x.outcome === "archived" || x.reason,
@@ -121,7 +133,7 @@ export const ArchiveMailMaterialInput = original
       ),
     category,
     sharing: sharing.optional(),
-    preferredContact: z.boolean().optional().describe("True only for a standing contact preference expressed for this role. For use limited to one purpose or occasion, file the contact with its exact restriction and leave it unpreferred. Omit for non-contact materials."),
+    preferredContact: z.boolean().optional().describe("True only for a standing choice for this role; false for a purpose-limited contact."),
     channel: z.string().trim().min(1).max(80).optional().describe("For category contact only. The contact method supplied by the candidate. Omit for every other category."),
     source: z.discriminatedUnion("kind", [link, attachment, excerpt, textRange]),
     currentResume: z.literal(true).optional(),

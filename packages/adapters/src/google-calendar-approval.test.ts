@@ -96,8 +96,7 @@ describe("calendar evidence on the native MCP route", () => {
             reportedGuests: guests,
           },
           ...(toolName === "get_event" ? {} : { requestedNotificationLevel: "ALL" }),
-          notificationDispatchEvidence: "not_provided",
-          notificationDeliveryEvidence: "not_provided",
+          notificationOutcome: "The calendar reports neither sending nor delivery of any guest notification.",
         });
       }
       expect(calls).toEqual(["create_event", "update_event", "get_event"]);
