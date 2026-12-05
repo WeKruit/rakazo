@@ -3515,6 +3515,8 @@ export async function saveRecruitingCandidateCsvImport(
               ...(email ? { email, linkedinUrl: cells.linkedin_url ?? null } : {}),
             };
           }),
+          // Every non-empty column is kept on the saved person's profile, mapped or verbatim.
+          savedColumns: [...new Set(captured.rows.flatMap((entry) => Object.keys(entry.row)))],
           skipped: captured.skipped,
           truncated: captured.truncated,
         }),

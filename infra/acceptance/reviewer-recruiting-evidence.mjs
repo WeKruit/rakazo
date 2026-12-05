@@ -22,6 +22,10 @@ export function savedCandidateEvidence(person) {
     decision: person.decision,
     exa: person.ranking?.source === "exa" ? person.ranking : null,
     qualification: person.qualification ?? null,
+    // The saved profile fields the candidate drawer shows, such as a recruiter's own CSV columns.
+    ...(person.report?.fields?.length
+      ? { fields: person.report.fields.map(({ label, value }) => ({ label, value })) }
+      : {}),
   };
 }
 

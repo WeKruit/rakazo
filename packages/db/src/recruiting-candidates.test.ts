@@ -5628,6 +5628,7 @@ describe("recruiter CSV candidate import", () => {
         { rowIndex: 0, csvRowIndex: 0, candidateKey: "linkedin:/in/example", alreadyInPool: false },
         { rowIndex: 1, csvRowIndex: 2, candidateKey: "source-row:save:1", alreadyInPool: false },
       ],
+      savedColumns: expect.arrayContaining(["Education", "Contact purpose"]),
       skipped: [{ csvRowIndex: 1, reason: "missing_name_and_linkedin_url" }],
       truncated: false,
     });
