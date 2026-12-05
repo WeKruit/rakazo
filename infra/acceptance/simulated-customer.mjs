@@ -598,6 +598,15 @@ function looked(turns) {
   ].join("");
 }
 
+// A real recruiter remembers what they already asked for; the transcript alone left the simulator
+// re-sending a request it had made minutes earlier (a duplicate the product then had to judge).
+function servedGoals(turns) {
+  const said = turns.filter((turn) => !turn.invalid && turn.move?.goal && turn.move.action !== "wait");
+  return said.length
+    ? `\n\nWhat your earlier moves were for:\n${said.map((turn, i) => `${turn.turn ?? i + 1}. ${turn.move.chat ? `(${turn.move.chat}) ` : ""}${turn.move.goal}`).join("\n")}`
+    : "";
+}
+
 // Stepping away leaves no line in the conversation, so the recruiter is told it already did.
 function awayNote(turns) {
   const away = turns.filter((turn) => (turn.move.action === "wait" || turn.disconnectedAt) && !turn.invalid).length;
@@ -635,7 +644,7 @@ async function simulate(journey, turns, view, cards, screen, tag, since) {
     screen
       ? `\n\nYour screen (${screen.url}):\n${screen.text}\n\n${screen.dialogOpen && !screen.chatComposerVisible ? "A dialog is open. Its controls are the current surface. To return to the conversation, choose its visible navigation control.\n" : ""}Chat composer on this surface: ${screen.chatComposerVisible ? "visible" : "absent"}.\nButtons and links on it: ${screen.buttons.join(" | ") || "(none)"}${screen.fields?.length ? `\nText boxes on it: ${screen.fields.join(" | ")}` : ""}`
       : ""
-  }${leaveOnSend}${earlier}${looked(turns)}${awayNote(turns)}\n\nYour moves so far: ${turns.length}. Your next move:`;
+  }${leaveOnSend}${earlier}${looked(turns)}${awayNote(turns)}${servedGoals(turns)}\n\nYour moves so far: ${turns.length}. Your next move:`;
   return askJson(screen ? UI_RULES : SIMULATOR_RULES,
     independent ? prompt + "\n\n" + independent.prompt : prompt, SIMULATOR, undefined,
     move => dialogMoveProblem(screen, move) ?? independent?.validate(move));

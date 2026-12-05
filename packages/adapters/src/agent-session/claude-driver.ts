@@ -1424,7 +1424,7 @@ async function runClaudeQuery(
             : []),
           ...(endpoint.recruiting
             ? [
-                "The recruiter receives your final answer. During long-running work, use message_user only to communicate a meaningful change in the actual recruiting records. Keep your next tool choice and private coordination inside the SDK.",
+                "The recruiter receives your final answer, and sees nothing else from your turn until then. When a recruiter message needs tool work before you can answer, call message_user in the same step as your first tool call with one short line on what you are doing for them, so they see a reply within seconds. After that, use message_user only to communicate a meaningful change in the actual recruiting records. Keep your next tool choice and private coordination inside the SDK.",
               ]
             : []),
           ...(endpoint.recruiting ? [
