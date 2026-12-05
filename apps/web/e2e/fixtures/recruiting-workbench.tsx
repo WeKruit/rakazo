@@ -412,6 +412,7 @@ function Workbench() {
             onRoleMenu={() => undefined}
             onToggleArchived={() => undefined}
             onRestoreRole={() => undefined}
+            viewHref={(target) => `?view=${target}`}
           />
         </aside>
         <div className="rk-scroll recruiting-workspace-main min-h-0 min-w-0 flex-1 overflow-y-auto">

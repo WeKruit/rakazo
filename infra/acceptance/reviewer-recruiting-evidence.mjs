@@ -11,6 +11,10 @@ export function savedRoleEvidence(name, workspace) {
     ),
     preferences: revision?.preferences ?? [],
     brief: (revision?.brief?.fields ?? []).map((field) => `${field.key}: ${field.value}`),
+    // Files the revision cites (an attached JD or reference profile), with the passage it quotes.
+    sourceFiles: (revision?.sourceRefs ?? [])
+      .filter((ref) => ref?.anchor?.kind === "artifact")
+      .map((ref) => ({ artifactId: ref.anchor.artifact?.artifactId ?? null, quote: ref.quote ?? null })),
   };
 }
 
@@ -33,6 +37,7 @@ export function savedRoleEvidenceText(role) {
     requirements: role.requirements,
     preferences: role.preferences,
     brief: role.brief,
+    sourceFiles: role.sourceFiles ?? [],
   });
 }
 
