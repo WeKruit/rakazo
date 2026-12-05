@@ -201,7 +201,7 @@ const groupInclude = {
 } as const;
 
 const groupTargetInclude = {
-  thread: { select: { id: true } },
+  thread: { select: { id: true, activeRecruitingRoleId: true } },
   members: {
     where: { bot: { archivedAt: null } },
     include: {

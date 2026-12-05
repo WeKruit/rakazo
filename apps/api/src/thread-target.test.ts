@@ -8,7 +8,9 @@ import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { ThreadTarget } from "./thread-target.js";
 import {
   cancelSupersededQueuedRuns,
+  isRecruitingThreadTarget,
   latestReplySuggestion,
+  resolveThreadTarget,
   reactToThreadMessage,
   sendThreadMessage,
   stoppedNotice,
@@ -287,6 +289,23 @@ function groupTarget() {
     threadId: "thread-1",
   } as unknown as ThreadTarget;
 }
+
+it("resolves the recruiting model with the authorized group, without a second role lookup", async () => {
+  const actor = { spaceId: "workspace", userId: "recruiter" } as Actor;
+  const findFirst = vi.fn(async () => ({
+    id: "group", name: "Role", thread: { id: "thread", activeRecruitingRoleId: "role" },
+    members: ["first", "second"].map((id) => ({ bot: { id, name: id, color: "blue", runs: [] } })),
+  }));
+  const prisma = { chatGroup: { findFirst } } as unknown as PrismaClient;
+  const target = await resolveThreadTarget(prisma, actor, { groupId: "group" });
+  expect(await isRecruitingThreadTarget(prisma, actor, target)).toBe(true);
+  expect(findFirst).toHaveBeenCalledWith(expect.objectContaining({
+    where: { id: "group", spaceId: actor.spaceId, userId: actor.userId, archivedAt: null },
+    include: expect.objectContaining({
+      thread: { select: { id: true, activeRecruitingRoleId: true } },
+    }),
+  }));
+});
 
 describe("sendThreadMessage", () => {
   it("waits for a still-working teammate when a follow-up arrives after the coordinator finished", async () => {

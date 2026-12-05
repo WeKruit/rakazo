@@ -77,6 +77,7 @@ export type ThreadTarget =
       groupId: string;
       threadId: string;
       groupName: string;
+      activeRecruitingRoleId?: string | null;
       members: GroupMember[];
       memberBotIds: string[];
     };
@@ -88,7 +89,7 @@ export async function isRecruitingThreadTarget(
   target: ThreadTarget,
 ) {
   if (target.kind === "bot" && recruitingBotKey(target.bot)) return true;
-  if (target.kind === "group" && target.groupId.startsWith("recruiting-global-")) return true;
+  if (target.kind === "group" && (target.activeRecruitingRoleId || target.groupId.startsWith("recruiting-global-"))) return true;
   const thread = await prisma.thread.findFirst({
     where: { id: target.threadId, spaceId: actor.spaceId },
     select: { activeRecruitingRoleId: true },
@@ -316,6 +317,7 @@ export async function resolveThreadTarget(
       groupId: group.id,
       threadId: group.thread.id,
       groupName: group.name,
+      activeRecruitingRoleId: group.thread.activeRecruitingRoleId,
       members,
       memberBotIds: members.map((member) => member.botId),
     };

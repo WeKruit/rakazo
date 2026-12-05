@@ -1199,13 +1199,32 @@ async function runClaudeQuery(
       // A native peer can start a run while the pump is loading grants for a mail wake.
       // Mail starts its own turn, so its original can never attach to unrelated native work.
       if (roleAgent && roleMailInputId(i) && run && run.id !== i.id) return;
-      if (!run)
-        await start({
-          id: i.id,
-          input: i,
-          source: await source(i),
-        });
-      else if (i.messageId) await deps.runner.operations?.steered(run.id, i.messageId);
+      // The source run and its steering receipt must exist before the SDK receives input.
+      // Conversation history and run facts consist of previously committed product records.
+      const admit = async () => {
+        if (!run)
+          await start({
+            id: i.id,
+            input: i,
+            source: await source(i),
+          });
+        else if (i.messageId) await deps.runner.operations?.steered(run.id, i.messageId);
+      };
+      const admission = admit();
+      const human = inputMessage(i);
+      const [caught, facts] = await Promise.all([
+        getValue("seen").then((seen) => roomCatchup(prismaCatchupSource(db), key, {
+          messageId: i.messageId,
+          seen: typeof seen === "number" ? seen : null,
+          skip,
+        })),
+        config.runFacts([human], allSignals, async () => false, { ...i, messageId: i.messageId ?? null }),
+        admission,
+      ]).catch(async (error: unknown) => {
+        // An interrupted context read must not race teardown against a still-opening run.
+        await admission;
+        throw error;
+      });
       const recruiterMessageId =
         endpoint.title === "kruit" && i.trigger === "user" && !i.payload.internal && i.messageId
           ? i.messageId
@@ -1216,15 +1235,6 @@ async function runClaudeQuery(
         const admitted = run!.source?.messageId === i.messageId ? run!.source : await source(i);
         if (admitted) sources.set(admitted.messageId, admitted);
       }
-      const human = inputMessage(i);
-      const [caught, facts] = await Promise.all([
-        getValue("seen").then((seen) => roomCatchup(prismaCatchupSource(db), key, {
-          messageId: i.messageId,
-          seen: typeof seen === "number" ? seen : null,
-          skip,
-        })),
-        config.runFacts([human], allSignals, async () => false, { ...i, messageId: i.messageId ?? null }),
-      ]);
       const prior = [...caught.messages, ...facts].flatMap((m) =>
         m.role === "user"
           ? typeof m.content === "string"

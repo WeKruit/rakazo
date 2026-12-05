@@ -1012,7 +1012,6 @@ export function createRouter(deps: RouterDeps) {
     input: Parameters<typeof sendThreadMessage>[3] & Parameters<typeof resolveThreadTarget>[2],
   ) {
     const startedAt = performance.now();
-    // The admission reads are independent and all complete before any write.
     // Outcomes are reported in the original order (model gate, ownership, teaching) so an
     // unowned bot still answers with the isolation error rather than its teaching state.
     const settled = <T>(promise: Promise<T>) =>
@@ -1020,20 +1019,22 @@ export function createRouter(deps: RouterDeps) {
         (value) => ({ value }),
         (error: unknown) => ({ error }),
       );
-    const [needsModel, resolvedTarget, teaching] = await Promise.all([
-      sendNeedsModel(deps, actor),
+    const [resolvedTarget, teaching] = await Promise.all([
       settled(resolveThreadTarget(deps.prisma, actor, input)),
       input.botId
         ? settled(assertTeachingSendAllowed(deps.prisma, actor.spaceId, input.botId))
         : { value: undefined },
     ]);
+    const targetModel = deps.env.recruitingModelConfigured && "value" in resolvedTarget
+      ? resolvedTarget.value
+      : undefined;
+    // An explicitly linked role already has its deployment model. Transient connector
+    // reads or an unrelated personal model preference cannot block it.
+    const boundRole = targetModel?.kind === "group" && targetModel.activeRecruitingRoleId;
     if (
-      needsModel &&
-      !(
-        deps.env.recruitingModelConfigured &&
-        "value" in resolvedTarget &&
-        (await isRecruitingThreadTarget(deps.prisma, actor, resolvedTarget.value))
-      )
+      !boundRole && deps.env.agentRuntime !== "scripted" && !deps.env.deploymentModelConfigured &&
+      !(await findDefaultModelCredential(deps.prisma, actor)) &&
+      !(targetModel && await isRecruitingThreadTarget(deps.prisma, actor, targetModel))
     ) {
       throw new ORPCError("BAD_REQUEST", { message: "Connect a model to start a run." });
     }
@@ -7001,12 +7002,6 @@ async function meDto(
 function requireBilling(deps: RouterDeps): BillingService {
   if (!deps.billing) throw new ORPCError("NOT_FOUND", { message: "Billing is not enabled" });
   return deps.billing;
-}
-
-/** The send gate only needs to know whether a model exists; skip the lookups when the deployment provides one. */
-async function sendNeedsModel(deps: RouterDeps, actor: Actor): Promise<boolean> {
-  if (deps.env.agentRuntime === "scripted" || deps.env.deploymentModelConfigured) return false;
-  return !(await findDefaultModelCredential(deps.prisma, actor));
 }
 
 async function modelSetup(deps: RouterDeps, actor: Actor) {
