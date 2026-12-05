@@ -206,9 +206,13 @@ export async function checkReschedule({
       select: { id: true },
     }),
   );
-  const effect = await app.prisma.externalEffect.findUniqueOrThrow({
-    where: { id: pending.block.approvalEffectId },
-    select: { id: true, kind: true, status: true, request: true, result: true },
+  // The provider event changes before the approval's receipt is written.
+  const effect = await wait("the approved calendar update's receipt", async () => {
+    const row = await app.prisma.externalEffect.findUniqueOrThrow({
+      where: { id: pending.block.approvalEffectId },
+      select: { id: true, kind: true, status: true, request: true, result: true },
+    });
+    return row.status === "executing" ? null : row;
   });
   const messages = await wait("public recruiter confirmation after the approved calendar update", async () => {
     const view = await rpc("threads/messages", { groupId: group.id, includePeerRuns: true });
