@@ -1,7 +1,9 @@
 import * as z from "zod";
 import { Id, IsoDate } from "./ids.js";
 
-const category = z.enum(["resume", "portfolio", "profile", "contact", "sharing_permission", "other"]);
+const category = z
+  .enum(["resume", "portfolio", "profile", "contact", "sharing_permission", "other"])
+  .describe("contact: any way to reach the candidate they give, even one limited to a single use.");
 const sharing = z.strictObject({
   decision: z.enum(["allow", "withdraw"]),
   target: z.union([
@@ -48,7 +50,7 @@ export const ResolveMailMaterialsInput = MailDispositionSchema.extend({
   suppliedCategories: z
     .array(category)
     .describe(
-      "Categories the author newly supplies here, not yet filed for this person and role, including a purpose-limited contact. [] if none.",
+      "Categories the author newly supplies here, not yet filed for this person and role. [] if none.",
     ),
 })
   .refine(

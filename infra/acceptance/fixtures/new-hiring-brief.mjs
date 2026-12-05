@@ -145,7 +145,8 @@ export function newHiringBriefProbe() {
           const block = card?.blocks.find(
             (b) => b.kind === "role_link" && b.openedFromClientNonce === nonce,
           );
-          return source && card && block && { source, card, block };
+          // The delivery id is written onto the card once the assignment reaches the role.
+          return source && card && block?.assignmentDeliveryId && { source, card, block };
         },
       );
       assert.equal(block.openingRequestMessageId, source.id);
@@ -207,7 +208,7 @@ export function newHiringBriefProbe() {
       const initial = changes[0].payload.blocks.find((b) => b.kind === "role_link");
       assert.equal(initial.openingRequestMessageId, source.id);
       assert.equal(initial.assignmentDeliveryId, undefined);
-      assert.equal(initial.openedFromClientNonce, undefined);
+      assert.equal(initial.openedFromClientNonce, nonce);
       assert.deepEqual(changes[1].payload.blocks, card.blocks);
       const evidence = {
         mode: "controlled-new-hiring-brief",
