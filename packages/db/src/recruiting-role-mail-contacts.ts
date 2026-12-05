@@ -10,7 +10,8 @@ import { roleMaterialCandidateIdentities } from "./recruiting-candidate-identiti
 /**
  * A named lead with a confirmed send, or a dated delivery to a named recipient of an approved
  * first email, establishes an address in its own role independently of current campaign membership. Staged leads, approvals, incoming mail and other roles do not create contacts.
- * Recompute from the original records so prior sends and later person evidence use one path.
+ * A direct registration can also identify one matching sourced person before any send.
+ * Both records must agree on name and address within this role.
  */
 export function roleMailContactsSql(roleIds: Prisma.Sql) {
   return Prisma.sql`WITH visible_role_ids AS MATERIALIZED (${roleIds}), campaigns AS MATERIALIZED (
@@ -46,12 +47,26 @@ export function roleMailContactsSql(roleIds: Prisma.Sql) {
     WHERE m.source_kind='observed' AND m.direction='sent' AND m.message_at IS NOT NULL
       AND nullif(m.email->>'providerMessageId','') IS NOT NULL
       AND (nullif(m.email->>'campaignId','') IS NULL OR m.email->>'campaignId'=c."campaignId")
+  ), registered_aliases AS MATERIALIZED (
+    SELECT c."roleId", c."candidateKey" AS key, lower(btrim(c."contactEmail")) AS email,
+      min(o."candidateKey") AS person
+    FROM recruiting_candidates c JOIN recruiting_candidate_occurrences o
+      ON o."roleId"=c."roleId" AND o.email IS NOT NULL
+      AND md5(lower(btrim(o.email)))=md5(lower(btrim(c."contactEmail")))
+      AND lower(btrim(o.email))=lower(btrim(c."contactEmail"))
+    JOIN recruiting_candidates person ON person."roleId"=o."roleId" AND person."candidateKey"=o."candidateKey"
+    WHERE c."roleId" IN (SELECT * FROM visible_role_ids)
+      AND c."candidateKey"='contact:'||lower(btrim(c."contactEmail"))
+      AND nullif(btrim(c."contactName"),'') IS NOT NULL
+    GROUP BY c."roleId", c."candidateKey"
+    HAVING (c.revision=0 OR max(person.revision)=0) AND count(DISTINCT o."candidateKey")=1 AND min(o."candidateKey")<>c."candidateKey"
+      AND bool_and(lower(btrim(o.name)) IS NOT DISTINCT FROM lower(btrim(c."contactName")))
   ), named AS MATERIALIZED (
     SELECT DISTINCT c."roleId", n.key, n.email FROM recipients n JOIN campaigns c ON c.id=n.campaign
     WHERE EXISTS (SELECT 1 FROM delivered d WHERE d.campaign=n.campaign AND d.email=n.email)
   )
   SELECT n.*, ARRAY(
-    SELECT DISTINCT claims.person FROM (
+    SELECT DISTINCT coalesce(a.person,claims.person) AS person FROM (
       SELECT o."candidateKey" AS person FROM recruiting_candidate_occurrences o
         WHERE o."roleId"=n."roleId" AND o.email IS NOT NULL AND md5(lower(btrim(o.email)))=md5(n.email) AND lower(btrim(o.email))=n.email
       UNION ALL
@@ -75,9 +90,11 @@ export function roleMailContactsSql(roleIds: Prisma.Sql) {
         JOIN recruiting_candidates rc ON rc."roleId"=c."roleId" AND rc."candidateKey"=lead.key
         WHERE c."roleId"=n."roleId" AND lower(btrim(lead.value->>'email'))=n.email
           AND nullif(lead.value->>'leadId','') IS NOT NULL
-    ) claims WHERE claims.person<>n.key ORDER BY claims.person
+    ) claims LEFT JOIN registered_aliases a ON a."roleId"=n."roleId" AND a.key=claims.person
+    WHERE claims.person<>n.key ORDER BY person
   ) AS sources
-  FROM named n`;
+  FROM named n
+  UNION ALL SELECT a."roleId", a.key, a.email, ARRAY[a.person] FROM registered_aliases a`;
 }
 
 /** Role directory membership includes verifiably contacted people even before any sourcing run. */
@@ -120,7 +137,7 @@ export function roleDirectoryMembershipSql(
     ), directory_people AS (
       SELECT c."roleId", c."candidateKey", coalesce(old.shortlisted,c.shortlisted) AS shortlisted,
         CASE WHEN old."candidateKey" IS NULL THEN c."shortlistedAt" ELSE old."shortlistedAt" END AS "shortlistedAt",
-        coalesce(old.revision,c.revision) AS revision, c.verdict,
+        coalesce(old.revision,c.revision) AS revision, coalesce(old.verdict,c.verdict) AS verdict,
         coalesce(old.consideration,c.consideration) AS consideration, c.grade, c."gradedPageId",
         c."contactName", c."contactEmail", c."sourcingName", c."sourcingFirstSeenAt", c."outreachEmail", c."outreachOnly", coalesce(old."candidateKey",c."candidateKey") AS "decisionKey"
       FROM directory_rows c LEFT JOIN named_decision_owners n ON c.revision=0 AND n."roleId"=c."roleId" AND n.person=c."candidateKey"
@@ -193,7 +210,7 @@ export async function readPriorMailDecisionKeys(
     where: {
       roleId,
       role: { userId: actor.userId, spaceId: actor.spaceId },
-      candidateKey: { startsWith: "email:" },
+      OR: [{ candidateKey: { startsWith: "email:" } }, { candidateKey: { startsWith: "contact:" } }],
       revision: { gt: 0 },
     },
     select: { candidateKey: true },

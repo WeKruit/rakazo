@@ -100,6 +100,9 @@ export async function readCandidateRecords(
     if (!key.startsWith("email:")) claim(key, address);
   }
   const namedByEmail = new Map(namedContacts.map((row) => [row.email, row]));
+  for (const contact of namedContacts) {
+    if (contact.sources.length === 1) claims.get(contact.email)?.delete(contact.key);
+  }
   for (const named of namedContacts) for (const source of named.sources) claim(source, named.email);
   const keys = [
     ...new Set([
@@ -132,7 +135,10 @@ export async function readCandidateRecords(
       ...new Set(joined),
     ])) {
       const source = byKey.get(identity.requestedKey);
-      if (source) source.consideration = identity.consideration;
+      if (source) {
+        source.consideration = identity.consideration;
+        source.verdict = identity.verdict;
+      }
     }
   }
   const target = role.target;

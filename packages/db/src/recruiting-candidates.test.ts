@@ -92,7 +92,7 @@ function fixture() {
     recruitingCandidate: {
       findUnique: vi.fn(async () => candidate),
       findMany: vi.fn(async ({ where }: { where: { candidateKey: { in?: string[] } } }) =>
-        where.candidateKey.in?.includes(candidate.candidateKey) ? [candidate] : [],
+        where.candidateKey?.in?.includes(candidate.candidateKey) ? [candidate] : [],
       ),
       updateMany: vi.fn(async () => ({ count: 1 })),
       count: vi.fn(async () => 0),
@@ -1711,7 +1711,7 @@ function crmFixture(additionalRows: readonly unknown[] = []) {
     },
   };
   tx.recruitingCandidate.findMany.mockImplementation(async ({ where }) => {
-    if (!where.candidateKey.in?.includes(occurrence.candidateKey)) return [];
+    if (!where.candidateKey?.in?.includes(occurrence.candidateKey)) return [];
     const person = await tx.recruitingCandidate.findUnique();
     return person ? [person] : [];
   });
@@ -5490,7 +5490,7 @@ describe("native candidate source provenance", () => {
 });
 
 describe("recruiter CSV candidate import", () => {
-  function csvImportFixture() {
+  function csvImportFixture(email?: string) {
     const f = nativeCandidateFixture();
     const input = {
       operation: "import_csv" as const,
@@ -5509,6 +5509,7 @@ describe("recruiter CSV candidate import", () => {
     );
     const existing: Array<{ candidateKey: string }> = [];
     const candidateTable = Object.assign(f.tx.recruitingCandidate, {
+      findMany: vi.fn(async (): Promise<Array<{ candidateKey: string; contactName: string; contactEmail: string }>> => []),
       createManyAndReturn: vi.fn(async ({ data }: { data: Array<{ candidateKey: string }> }) =>
         data.filter((row) => !existing.some((known) => known.candidateKey === row.candidateKey)),
       ),
@@ -5526,7 +5527,7 @@ describe("recruiter CSV candidate import", () => {
             current_company: "Example Co",
           },
         },
-        { rowIndex: 1, csvRowIndex: 2, row: { name: "No Profile" } },
+        { rowIndex: 1, csvRowIndex: 2, row: { name: "No Profile", ...(email ? { email } : {}) } },
       ],
       skipped: [{ csvRowIndex: 1, reason: "missing_name_and_linkedin_url" }],
       truncated: false,
@@ -5559,6 +5560,18 @@ describe("recruiter CSV candidate import", () => {
       save,
     };
   }
+
+  it.each([
+    ["No Profile", "contact:person@example.test"],
+    ["Someone Else", "source-row:save:1"],
+  ])("uses the registered role contact only for a matching address and name (%s)", async (name, expected) => {
+    const f = csvImportFixture("Person@example.test");
+    f.tx.recruitingCandidate.findMany.mockResolvedValue([{
+      candidateKey: "contact:person@example.test", contactName: name, contactEmail: "person@example.test",
+    }]);
+    const result = await f.save();
+    expect(result).toMatchObject({ candidateRows: [{ rowIndex: 0 }, { rowIndex: 1, candidateKey: expected }] });
+  });
 
   it("saves one unassessed page with CSV provenance and reports skipped rows", async () => {
     const f = csvImportFixture();

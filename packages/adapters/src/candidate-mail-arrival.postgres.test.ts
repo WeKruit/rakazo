@@ -23,6 +23,7 @@ import {
   prepareNativeRecruitingCandidateDecision,
   setRecruitingCandidateShortlist,
   readRoleActivity,
+  readRoleDecisionPeople,
   readRoleMailWork,
   readRoleMailContactAliases,
   recruitingGlobalGroupId,
@@ -840,11 +841,47 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
         rowIndex: 0,
         email: address,
         name: "Synthetic saved person",
-        linkedinUrl: "https://www.linkedin.com" + personKey.slice("linkedin:".length),
+        linkedinUrl: personKey.startsWith("linkedin:")
+          ? "https://www.linkedin.com" + personKey.slice("linkedin:".length)
+          : null,
         issues: [],
       },
     });
   }
+  it("presents an email registration and one matching sourced profile as one person before sending", async () => {
+    const address = `source-alias-${id}@example.test`;
+    const registration = `contact:${address}`;
+    const sourceKey = `source-row:${id}:0`;
+    await prisma.recruitingCandidate.create({
+      data: { roleId: platform, candidateKey: registration, contactEmail: address.toUpperCase(), contactName: "Synthetic saved person" },
+    });
+    await addSourcedProfile(platform, sourceKey, address);
+    const page = () => correspondence.getRecruitingRoleCandidates(
+      { prisma } as never, actor, { threadId: platform } as never, { threadId: platform, query: address },
+    );
+    const record = () => readCandidateRecords(prisma, actor, {
+      roleId: platform, threadId: platform, emails: [address],
+    }).then((records) => records.get(address));
+    expect(await page()).toMatchObject({ total: 1, items: [{ key: `sourced:${sourceKey}` }] });
+    expect(await record()).toMatchObject({ candidateKey: sourceKey, mail: { sent: 0, received: 0 } });
+    const decisions = await prisma.$transaction((tx) =>
+      readRoleDecisionPeople(tx, actor, platform, [registration, sourceKey]),
+    );
+    expect(decisions.map((row) => row.stateKey)).toEqual([sourceKey, sourceKey]);
+    await prisma.recruitingCandidate.update({
+      where: { roleId_candidateKey: { roleId: platform, candidateKey: registration } },
+      data: { revision: 1, shortlisted: true, shortlistedAt: new Date(), verdict: { fit: "good_example" } },
+    });
+    expect(await record()).toMatchObject({ candidateKey: sourceKey, verdict: "good_example" });
+    expect(await page()).toMatchObject({ total: 1, items: [{ key: `sourced:${sourceKey}`, shortlisted: true }] });
+    expect((await listRecruitingAccountContacts(prisma, actor, {
+      filters: { query: address, roleIds: [platform] }, limit: 10,
+    })).items.map((item) => item.personKey)).toEqual([sourceKey]);
+    await addSourcedProfile(platform, `source-row:${id}:1`, address);
+    expect((await page()).total).toBe(3);
+    expect(await record()).toMatchObject({ candidateKey: null, identityAmbiguous: true });
+  });
+
   async function decideMember(
     roleId: string,
     candidateKey: string,

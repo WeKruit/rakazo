@@ -1,5 +1,7 @@
 # Lessons
 
+- Exercise CSV import and direct registration in both orders. Verify that the role, account directory, email record and prior feedback agree on identity, while ambiguous shared addresses remain separate.
+
 - Wire first-party identity status through the authentication client and exercise the RPC with distinct authentication and actor clients. A single shared test client can conceal missing permissions on production auth tables.
 
 - Test recipient restrictions at the delivery provider, including all pages of a campaign, automatic copies, and existing calendar guests. Verify the policy on the environment that actually serves the shared staging hostname.

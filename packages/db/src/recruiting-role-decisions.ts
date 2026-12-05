@@ -43,10 +43,12 @@ export async function readRoleDecisionPeople(
   // role's stored identity, retaining the caller's key for correlating the result.
   const keys = inputKeys.map(key => key.replace(/^sourced:/, ""));
   const known = new Map<string, { candidateKey: string; displayName: string }>();
-  if (keys.some((key) => key.startsWith("email:"))) {
+  if (keys.some((key) => key.startsWith("email:") || key.startsWith("contact:"))) {
     for (const contact of await readRoleMailContacts(tx, actor, roleId)) {
       if (!contact.sources.length)
         known.set(contact.key, { candidateKey: contact.key, displayName: contact.email });
+      else if (contact.key.startsWith("contact:") && contact.sources.length === 1)
+        known.set(contact.key, { candidateKey: contact.sources[0]!, displayName: contact.email });
     }
   }
   for (const member of await readRoleCrmDecisionPeople(tx, actor, roleId, keys))
@@ -78,6 +80,7 @@ export async function readRoleDecisionPeople(
       contactEmail: true,
       revision: true,
       consideration: true,
+      verdict: true,
       shortlisted: true,
       shortlistedAt: true,
     },
@@ -99,6 +102,7 @@ export async function readRoleDecisionPeople(
         stateKey,
         revision: row?.revision ?? 0,
         consideration: row?.consideration ?? null,
+        verdict: row?.verdict ?? null,
         shortlisted: row?.shortlisted ?? false,
         shortlistedAt: row?.shortlistedAt ?? null,
         displayName,

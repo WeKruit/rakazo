@@ -3470,12 +3470,32 @@ export async function saveRecruitingCandidateCsvImport(
       file.clientNonce !== `recruiting-csv-import:${saving.id}`
     )
       throw new IsolationError();
+    const addressKeys = new Set(
+      captured.rows.flatMap(({ row }) =>
+        row.email?.trim() ? [`contact:${row.email.trim().toLowerCase()}`] : [],
+      ),
+    );
+    const registered = addressKeys.size
+      ? await tx.recruitingCandidate.findMany({
+          where: { roleId: role.id, candidateKey: { in: [...addressKeys] } },
+          select: { candidateKey: true, contactName: true, contactEmail: true },
+        })
+      : [];
+    const contacts = new Map(registered.map((person) => [person.candidateKey, person]));
     return saveUnassessedCandidatePage(
       tx,
       actor,
       { run, thread, role, saving, trusted, file },
       {
-        rows: captured.rows,
+        rows: captured.rows.map((entry) => {
+          const address = entry.row.email?.trim().toLowerCase();
+          const name = entry.row.name?.trim().toLowerCase();
+          const person = address && contacts.get(`contact:${address}`);
+          const samePerson =
+            person && name && person.contactName?.trim().toLowerCase() === name &&
+            person.contactEmail?.trim().toLowerCase() === address;
+          return samePerson ? { ...entry, registeredKey: person.candidateKey } : entry;
+        }),
         describe: ({ artifact, observedAt, candidateRows }) => ({
           source: {
             kind: "csv_import",
@@ -3780,6 +3800,7 @@ async function saveUnassessedCandidatePage(
     rows: ReadonlyArray<{
       rowIndex: number;
       row: Record<string, unknown>;
+      registeredKey?: string;
       /** A grade's score and tier, kept as the role's match for this person. */
       matchFields?: Prisma.InputJsonObject;
     }>;
@@ -3799,7 +3820,7 @@ async function saveUnassessedCandidatePage(
   const artifact = await createResearchArtifact(tx, actor, run, thread, file);
   if (input.rows.some((row, index) => row.rowIndex !== index)) throw new IsolationError();
   const reports = savedCandidateReports(input.rows.map((item) => item.row));
-  const rows = input.rows.map(({ rowIndex, row, matchFields }) => {
+  const rows = input.rows.map(({ rowIndex, row, matchFields, registeredKey }) => {
     // Unmapped or blank columns stay absent (missing_field), so they never mask older values.
     const { candidateKey, ...profile } = normalizeRecruitingCandidateRow(row, {
       schemaKnown: true,
@@ -3808,7 +3829,7 @@ async function saveUnassessedCandidatePage(
       pageId: saving.id,
       rowIndex,
       roleId: role.id,
-      candidateKey: candidateKey ?? `source-row:${saving.id}:${rowIndex}`,
+      candidateKey: candidateKey ?? registeredKey ?? `source-row:${saving.id}:${rowIndex}`,
       ...profile,
       evidenceUrls: Prisma.DbNull,
       issues: [...profile.issues],
@@ -7419,13 +7440,22 @@ export async function saveRecruiterSuppliedContact(
         OR: [{ contactEmail: exact }, { occurrences: { some: { email: exact } } }],
       },
       select: { candidateKey: true },
-      take: 2,
+      take: 3,
     });
-    if (matches.length > 1)
-      throw new Error(
-        "Multiple role contacts share this address. Resolve their identity before saving.",
+    let candidateKey = matches[0]?.candidateKey ?? `contact:${email}`;
+    if (matches.length > 1) {
+      const alias = (await readRoleMailContacts(tx, actor, role.id)).find(
+        (item) => item.key === `contact:${email}` && item.sources.length === 1,
       );
-    const candidateKey = matches[0]?.candidateKey ?? `contact:${email}`;
+      if (
+        !alias ||
+        !matches.every((match) => match.candidateKey === alias.key || match.candidateKey === alias.sources[0])
+      )
+        throw new Error(
+          "Multiple role contacts share this address. Resolve their identity before saving.",
+        );
+      candidateKey = alias.sources[0]!;
+    }
     await tx.recruitingCandidate.upsert({
       where: { roleId_candidateKey: { roleId: role.id, candidateKey } },
       create: { roleId: role.id, candidateKey, contactName: input.name, contactEmail: email },
