@@ -1054,7 +1054,9 @@ async function runClaudeQuery(
             session_id: endpoint.nativeSessionId,
             parent_tool_use_id: null,
             origin: { kind: "human" },
-            ...(answer.typed ? { priority: "next" as const } : { shouldQuery: false }),
+            // The tool result already carries the words: record them without a second query,
+            // which answered a typed reply twice.
+            shouldQuery: false,
             client_composed: true,
             message: { role: "user", content: text },
           });
