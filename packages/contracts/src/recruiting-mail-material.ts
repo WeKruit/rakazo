@@ -70,6 +70,7 @@ export type ResolveMailMaterials = z.infer<typeof ResolveMailMaterialsInput>;
 export const ReadMailFilesInput = original.extend({ operation: z.literal("read_mail_files") });
 export const ResumeProfileSchema = z.strictObject({
   identity: z.enum(["matched", "unconfirmed"]),
+  ownerIdentityQuote: z.string().trim().min(1).max(1000).optional().describe("Exact résumé heading that identifies its owner by name or contact. Exclude referrals, recipients and quoted third parties."),
   education: z.array(z.string().trim().min(1)),
   experience: z.array(z.string().trim().min(1)),
 });
@@ -108,6 +109,7 @@ export const ArchiveMailMaterialInput = original
     "File the exact original statement of sharing permission",
   )
   .refine((x) => !x.sharing || x.category === "sharing_permission", "Only a sharing statement carries permission")
+  .refine((x) => x.resumeProfile?.identity !== "matched" || Boolean(x.resumeProfile.ownerIdentityQuote), "A matched résumé requires its owner identity quote")
   .refine((x) => !x.resumeProfile || x.category === "resume", "Only a résumé carries education and experience")
   .refine((x) => !x.currentResume || x.category === "resume", "Only a résumé can be current");
 export type ArchiveMailMaterial = z.infer<typeof ArchiveMailMaterialInput>;
