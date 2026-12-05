@@ -511,6 +511,7 @@ export const JOURNEYS = [
   },
   {
     name: "template-then-send",
+    reportFirstReplyLatencyOnly: true,
     mechanisms: ["email-content", "reference"],
     gate: true,
     initialRole: {

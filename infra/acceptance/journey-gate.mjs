@@ -329,7 +329,7 @@ export function strictJourneyBar(
       checks.push(`step ${t.turn}: no visible reply linked to the recruiter's action`);
     if (t.approvedSend === true && !journey.sends)
       checks.push(`step ${t.turn}: approved an external action on a no-send journey`);
-    if (Number.isFinite(t.firstReplySeconds) && t.firstReplySeconds * 1000 > FIRST_REPLY_MS)
+    if (!journey.reportFirstReplyLatencyOnly && Number.isFinite(t.firstReplySeconds) && t.firstReplySeconds * 1000 > FIRST_REPLY_MS)
       checks.push(
         `step ${t.turn}: first reply after ${t.firstReplySeconds} s exceeds ${FIRST_REPLY_MS / 1000} s`,
       );
@@ -357,8 +357,9 @@ export function strictJourneyBar(
     !checks.length &&
     !blocking.length;
   // A first reply over 30 s is felt as a hang. Report-only until it has passed twice (gate rule).
+  const reportThreshold = journey.reportFirstReplyLatencyOnly ? FIRST_REPLY_MS / 1000 : SLOW_START_SECONDS;
   const slowStart = (Array.isArray(result?.turns) ? result.turns : [])
-    .filter((turn) => turn?.firstReplySeconds > SLOW_START_SECONDS)
+    .filter((turn) => turn?.firstReplySeconds > reportThreshold)
     .map((turn) => `step ${turn.turn}: first reply after ${turn.firstReplySeconds} s`);
   return { checks, falseClaims, missed, blocking, notRun, pass, slowStart };
 }

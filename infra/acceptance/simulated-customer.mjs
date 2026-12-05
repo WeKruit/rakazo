@@ -57,7 +57,6 @@ import {
   missingCanaryObservation,
   PASS_SCORE,
   BLOCKING,
-  SLOW_START_SECONDS,
   readHistory,
   sharedBrokenTools,
 } from "./journey-gate.mjs";
@@ -2018,7 +2017,7 @@ async function runOne(journey, sample, owner, mailbox) {
       : []),
     ...(slowStart.length
       ? [
-          `## 首次回复超过 ${SLOW_START_SECONDS} 秒`,
+          "## 首次回复耗时提醒",
           ...slowStart.map((s) => `- ${s}`),
           "",
         ]

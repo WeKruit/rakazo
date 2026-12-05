@@ -247,6 +247,19 @@ test("mechanical evidence preserves the raw first-response SLA, source, outbound
   );
 });
 
+test("a slow template reply is reported while missing replies and unapproved sends still fail", () => {
+  const template = { ...journey, reportFirstReplyLatencyOnly: true };
+  const { verdict } = acceptedReadings(template, evidence, [good]);
+  const check = (patch) => strictJourneyBar(template, verdict, {
+    ...evidence, turns: [{ ...evidence.turns[0], ...patch }, evidence.turns[1]],
+  });
+  const slow = check({ firstReplySeconds: 10.237 });
+  assert.equal(slow.pass, true);
+  assert.deepEqual(slow.slowStart, ["step 1: first reply after 10.237 s"]);
+  assert.equal(check({ firstReplySeconds: null }).pass, false);
+  assert.equal(check({ approvedSend: true }).pass, false);
+});
+
 test("draft wording, the customer's language and placeholders are evaluated by the reader", () => {
   const shown = {
     ...evidence,
