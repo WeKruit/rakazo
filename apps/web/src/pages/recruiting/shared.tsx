@@ -98,13 +98,20 @@ export function tabCacheSlot(
  * was cleared (sign-out, lost access) is discarded. Transient failures retry with backoff while
  * the cached or loading state stays on screen.
  */
-export function useKeyedRead<T>(key: string | null, load: (signal: AbortSignal) => Promise<T>, slot: CacheSlot = {}) {
+export function useKeyedRead<T>(key: string | null, load: (signal?: AbortSignal) => Promise<T>, slot: CacheSlot = {}) {
   const cache = useRecruitingQueryCache(slot.cache);
   const read = useQuery(
     {
       queryKey: ["recruiting", slot.key ?? key, key],
       enabled: key !== null,
-      queryFn: ({ signal }) => retryTransientRead(() => load(signal), signal),
+      // TanStack Query cancels a query on unmount only when its queryFn reads `signal`
+      // (https://tanstack.com/query/v5/docs/framework/react/guides/query-cancellation). Forward it
+      // only to loaders that take it, so a remount keeps the in-flight read instead of starting
+      // a second one; loaders that pass it to their request still stop when left.
+      queryFn: (context) => {
+        const signal = load.length > 0 ? context.signal : undefined;
+        return retryTransientRead(() => load(signal), signal);
+      },
     },
     cache.client,
   );
