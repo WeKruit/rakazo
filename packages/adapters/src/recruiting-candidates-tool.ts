@@ -580,7 +580,7 @@ export async function executeRecruitingCandidatesTool(
         roles: result.roles.filter((role) => listed.has(role.id)),
         // A role conversation reads its own role by default; the result names that coverage.
         ...(!requestedRole && roleId
-          ? { coverage: "This conversation's role only. Other roles in the account are not part of this read." }
+          ? { coverage: "This conversation's role only. Other roles in the account are not part of this read; the Kruit conversation reads every role." }
           : {}),
       };
       if (operation === "roles" && !result.roles.length && !input.cursor)

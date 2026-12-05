@@ -241,7 +241,7 @@ export const JOURNEYS = [
     goals: [
       "Open the storage role. Give the role the link and authorize a first search. Ask which work in the profile informed it. If Kruit cannot open the link, ask what it actually read.",
       "Open a separate controls role. Attach its profile and have the role set up its criteria from the work described inside, without searching yet. Keep the example person out of the pipeline and do not approve contact.",
-      "Write your later feedback in the storage role and authorize five more people. Return to controls to inspect what still applies there. Ask for the criteria each role used and the people actually found.",
+      "Write your later feedback in the storage role and authorize five more people. Return to controls to inspect what still applies there. Then ask Kruit, which sees every role, for the criteria each role used and the people actually found.",
       "For the last storage search of five more, identify the exact reference profile to exclude. Ask for each returned person's saved profile details, including distinct people who share a name.",
     ],
     reviewCriteria:
