@@ -152,6 +152,9 @@ const SHORT_LINK_PATH_MIN = 12;
 const HIDDEN_PATH_CHARACTERS = /[\p{Cc}\p{Cf}]/gu;
 
 function httpUrl(href: string): URL | undefined {
+  // Most hrefs that are not web links (empty, mailto:, relative) end here without a thrown
+  // parse error: lists render this per row (company logos), and throwing costs a scroll frame.
+  if (!/^https?:\/\//i.test(href)) return undefined;
   try {
     const url = new URL(href);
     return url.protocol === "http:" || url.protocol === "https:" ? url : undefined;
