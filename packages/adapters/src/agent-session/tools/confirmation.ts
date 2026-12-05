@@ -32,6 +32,10 @@ export interface SendConfirmationDeps {
 }
 
 /** The placeholder a paused send call returns; session-host.ts replaces it with the answer. */
+function queuedDecision(effectId: string): ConfirmationDecision {
+  return { kind: "settled", result: { status: "queued_for_individual_approval", effectId, sent: false } };
+}
+
 function cardResult(effectId: string) {
   const { content, details } = approvalPausedToolResult(effectId);
   return { content, details };
@@ -94,6 +98,7 @@ export function createSendConfirmation(deps: SendConfirmationDeps): SendConfirma
               })
             ).request as JsonValue,
           };
+        if (stored.open === "intended" && claimed.duplicate.result && typeof claimed.duplicate.result === "object" && "queuedApproval" in claimed.duplicate.result) return queuedDecision(claimed.effectId);
         if (stored.open === "intended")
           return { kind: "card", effectId: claimed.effectId, result: cardResult(claimed.effectId) };
         const unknown = await deps.effects.outcome(claimed.effectId, toolName);
@@ -102,7 +107,7 @@ export function createSendConfirmation(deps: SendConfirmationDeps): SendConfirma
         throw new Error(`The ${toolName} outcome could not be verified.`);
       }
 
-      await showCard(deps.prisma, call, toolName, claimed.effectId, send, secrets);
+      if (!await showCard(deps.prisma, call, toolName, claimed.effectId, send, secrets)) return queuedDecision(claimed.effectId);
       return { kind: "card", effectId: claimed.effectId, result: cardResult(claimed.effectId) };
     },
   };
@@ -112,7 +117,7 @@ export function createSendConfirmation(deps: SendConfirmationDeps): SendConfirma
  * Writes the send card: the executor's `requestApproval` card step, moved here. The card saves
  * the request's own hash (`approvalEvidenceHash`, R1), so only this exact request can be
  * confirmed with it. One card waits per run: a second send asked in the same step records
- * nothing and is not run, so the same call made after the answer shows its own card.
+ * its exact independent card in the effect ledger for publication when the first is answered.
  */
 async function showCard(
   prisma: Store,
@@ -136,6 +141,7 @@ async function showCard(
     secrets,
     send.ownerRule ? {} : { oneTimeOnly: true, emailSend: true, ...send.display },
   );
+  if (send.card.reviewedEmails) block.reviewedEmails = send.card.reviewedEmails;
   if (call.toolCallId) block.toolCallId = call.toolCallId;
   block.text = send.card.title || block.text;
   // A reply's card shows the original email and the reply, editable before Send.
@@ -146,8 +152,9 @@ async function showCard(
       { id: "deny", label: "Discard" },
     ];
   }
+  const toLabel = send.display?.language === "zh" ? "收件人：" : "To: ";
   const lines = [
-    send.card.recipients.length ? `To: ${send.card.recipients.join(", ")}` : "",
+    send.card.recipients.length ? toLabel + send.card.recipients.join(", ") : "",
     send.card.sendAt ? `When: ${send.card.sendAt}` : "",
     send.card.content,
   ].filter(Boolean);
@@ -161,7 +168,8 @@ async function showCard(
   block.approvalEvidenceHash =
     evidence === undefined ? sendRequestHash(send.request) : calendarEvidenceHash(evidence);
 
-  const shown = await prisma.$transaction(async (tx) => {
+  const blocks = [block, ...(send.card.files ?? [])];
+  return prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM threads WHERE id = ${scope.threadId} FOR UPDATE`;
     const waiting = await tx.message.findMany({
       where: { threadId: scope.threadId, runId, botId: scope.botId, role: "bot" },
@@ -181,7 +189,10 @@ async function showCard(
       );
     });
     if (another) {
-      await tx.externalEffect.deleteMany({ where: { id: effectId, runId, status: "intended" } });
+      await tx.externalEffect.update({
+        where: { id: effectId, runId, status: "intended" },
+        data: { result: { queuedApproval: { blocks, evidence: send.evidence ?? null } } },
+      });
       return false;
     }
     if (send.evidence !== undefined)
@@ -192,7 +203,7 @@ async function showCard(
     const message = await createThreadMessageInTransaction(tx, {
       threadId: scope.threadId,
       role: "bot",
-      blocks: [block],
+      blocks,
       botId: scope.botId,
       runId,
     });
@@ -202,12 +213,8 @@ async function showCard(
       botId: scope.botId,
       type: "thread.message.created",
       runId,
-      payload: { messageId: message.id, role: "bot", blocks: [block] },
+      payload: { messageId: message.id, role: "bot", blocks },
     });
     return true;
   });
-  if (!shown)
-    throw new Error(
-      "Not run: another card from this same step is already waiting for the recruiter, and only one card is shown at a time. Nothing was done.",
-    );
 }

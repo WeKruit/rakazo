@@ -413,7 +413,15 @@ it("shows exact candidate native correspondence with CRM history without treatin
   expect(view.container.textContent).not.toContain("Instantly");
   expect(view.container.textContent).toContain("Send outcome unknown");
   expect(view.container.querySelectorAll('[aria-label="Saved emails"] button')).toHaveLength(4);
-  await view.click("sent_recorded");
+  const openSavedEmail = async (subject: string, sender: string, recipient: string, date: string) => {
+    const matches = [...view.container.querySelectorAll<HTMLButtonElement>('[aria-label="Saved emails"] button')]
+      .filter(button => button.querySelector("strong")?.textContent === sender &&
+        [...button.querySelectorAll("span")].some(span => span.textContent === subject) &&
+        button.textContent?.includes(recipient) && button.querySelector("time")?.dateTime === date);
+    expect(matches).toHaveLength(1);
+    await act(async () => matches[0]!.click());
+  };
+  await openSavedEmail("sent_recorded", "team@example.test", "person@example.test", "2026-10-22T00:00:00Z");
   expect(view.container.textContent).toContain("Send recorded");
   expect(view.container.textContent).toContain("sent_recorded full body");
   native.push({
@@ -443,10 +451,10 @@ it("shows exact candidate native correspondence with CRM history without treatin
   expect(JSON.stringify(onDraftReply.mock.calls)).not.toMatch(
     /instantly-source|source-message|native:|stored-mail/,
   );
-  await view.click("scheduled");
+  await openSavedEmail("scheduled", "team@example.test", "person@example.test", "2026-10-22T00:00:00Z");
   expect(view.container.textContent).toContain("Scheduled");
   expect(view.container.textContent).not.toContain("Send recorded");
-  await view.click("Historical email");
+  await openSavedEmail("Historical email", "person@example.test", "team@example.test", "2026-10-21T00:00:00Z");
   expect(view.container.textContent).toContain("Historical original body");
   expect(onDraftReply).toHaveBeenCalledOnce();
   const originalRead = api.crmData.getMockImplementation()!;
@@ -1693,6 +1701,8 @@ it.each(["results", "shortlist", "contacts"] as const)(
         "Outreach",
         "Owner",
         "Date added",
+        "Current hard requirements",
+        "Role match grade",
         "Actions",
       ]);
       expect(api.correspondence).toHaveBeenCalledExactlyOnceWith({
@@ -3916,9 +3926,47 @@ it("ignores late saved-result pages while retaining the original candidate discu
   });
 });
 
+it("opens an outreach-only profile without requesting a sourcing record or offering the sourcing shortlist", async () => {
+  const contact = {
+    ...candidateFixture("email:test@example.test"),
+    name: "Provided contact",
+    origin: "recruiter_outreach",
+  };
+  api.listCandidates.mockResolvedValue(candidatePage([contact]));
+  api.listResearch.mockResolvedValue({ observations: [] });
+  const view = await mounted();
+  await view.click("Evidence");
+  await vi.waitFor(async () => {
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+    expect(view.container.textContent).toContain("Provided contact");
+  });
+  expect.soft(view.container.querySelector('[aria-label="Shortlist Provided contact"]')).toBeNull();
+  await view.click("Provided contact");
+  await vi.waitFor(async () => {
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
+      "Recruiter-provided · contacted",
+    );
+  });
+  expect(api.listCandidateSources).not.toHaveBeenCalled();
+});
+
 it("shows saved source rounds with their exact original revision and Artifact", async () => {
   const f = rawResultsFixture();
-  api.listCandidates.mockResolvedValue(candidatePage([candidateFixture("raw-person")]));
+  const graded = {
+    ...candidateFixture("raw-person"),
+    ranking: {
+      source: "exa",
+      state: "current",
+      roleRevisionId: "old-revision",
+      sourceEffectId: "read-effect",
+      providerEffectId: "original-receipt",
+      grade: "Strong",
+      score: 93,
+      group: "strong_match",
+    } satisfies RecruitingCandidate["ranking"],
+  };
+  api.listCandidates.mockResolvedValue(candidatePage([graded]));
   api.listResearch.mockResolvedValue({ observations: [] });
   api.listCandidateSources.mockResolvedValue({
     roleId: role.id,
@@ -3947,6 +3995,7 @@ it("shows saved source rounds with their exact original revision and Artifact", 
     expect.objectContaining({ roleId: role.id, candidateKey: "raw-person" }),
   );
   const sources = view.container.querySelector('[aria-label="Saved candidate sources"]')!;
+  expect(sources.textContent).toContain("Original source · Role match grade");
   expect(sources.textContent).toContain("old-revision");
   expect(sources.textContent).toContain("read-effect");
   expect(sources.textContent).toContain("output-1");
@@ -3995,6 +4044,7 @@ it("shows a native candidate source Artifact without an empty custom-action head
   await view.click("native-person");
   const sources = view.container.querySelector('[aria-label="Saved candidate sources"]')!;
   expect(sources.querySelector("p")?.textContent).toBe("provider_report · 2026-01-01T00:00:00Z");
+  expect(sources.textContent).not.toContain("Original source · Role match grade");
   expect(sources.textContent).toContain("native-read-effect");
   await view.expand("Source Artifact");
   expect(api.getById).toHaveBeenCalledWith({
@@ -4403,7 +4453,9 @@ it("shows unnamed candidates and real profile links without exposing their stora
   const view = await mounted("thread-1", undefined, false);
   await view.click("Evidence");
   expect(
-    [...view.container.querySelectorAll("p")].some((item) => item.textContent === "1 candidate"),
+    [...view.container.querySelectorAll("p")].some(
+      (item) => item.textContent === "1 saved candidate",
+    ),
   ).toBe(true);
   await view.click("Unnamed candidate");
   expect(view.container.querySelector(`a[href="${candidate.linkedinUrl}"]`)).not.toBeNull();
@@ -4715,6 +4767,10 @@ it.each(["Cards", "Table"])(
     const view = await mounted("thread-1", undefined, false);
     await view.click("Evidence");
     await view.click(viewName);
+    await vi.waitFor(async () => {
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+      expect(view.container.querySelector('[aria-label="Research match"]')).not.toBeNull();
+    });
     const list = view.container.querySelector(viewName === "Cards" ? "ul" : "tbody")!;
     const matches = [...list.querySelectorAll('[aria-label="Research match"]')];
     expect(matches).toHaveLength(5);
@@ -4776,6 +4832,10 @@ it.each(["Cards", "Table"])(
     expect(list.textContent).toContain("Resume: Could not access");
     expect(api.listCandidateSources).not.toHaveBeenCalled();
     await view.click(candidate.name);
+    await vi.waitFor(async () => {
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+      expect(view.container.querySelector('[role="dialog"]')).not.toBeNull();
+    });
     const dialog = view.container.querySelector('[role="dialog"]')!;
     expect(dialog.textContent).toContain("Resume: Could not access");
     expect(dialog.textContent).not.toContain("Resume missing");
@@ -5215,18 +5275,32 @@ it("keeps exact research evidence readable while its routing snapshot stays diag
   const report = {
     ...material.source,
     kind: "provider_report",
+    url: "https://api.exa.ai/internal",
     selection: { kind: "artifact_json_string", path: ["candidate", "evidence"], start: 7, end: 23 },
   };
-  api.getWorkspace.mockResolvedValue({ role, revision: { ...revision, sourceRefs: [report] } });
+  const recruiterNote = {
+    ...source,
+    id: "recruiter-note",
+    url: "https://exa.ai/careers",
+    quote: "Worked at Exa.",
+  };
+  api.getWorkspace.mockResolvedValue({
+    role,
+    revision: { ...revision, sourceRefs: [report, recruiterNote] },
+  });
   api.getById.mockResolvedValue(material.artifact);
   api.readSource.mockResolvedValue({ kind: "text", text, start: 7, end: 23 });
   const view = await mounted("thread-1", undefined, false);
+  await vi.waitFor(() => expect(view.container.textContent).toContain(recruiterNote.quote));
   const evidence = await view.expand("Source", true);
   await vi.waitFor(() =>
     expect(evidence.querySelector("mark")?.textContent).toBe("Built a compiler"),
   );
   expect(evidence.querySelector('[role="document"]')?.textContent).toBe(text);
   expect(evidence.querySelector("[data-artifact-id]")).toBeNull();
+  expect(view.container.querySelector('a[href="https://api.exa.ai/internal"]')).toBeNull();
+  expect(view.container.querySelector('a[href="https://exa.ai/careers"]')).not.toBeNull();
+  expect(view.container.textContent).toContain("Worked at Exa.");
   expect(view.container.textContent).not.toContain("internal-provider-task");
   expect(view.container.textContent).not.toContain(material.reference.artifactId);
   expect(view.container.textContent).not.toContain(material.reference.sha256);
@@ -7197,6 +7271,17 @@ it("renders the sourcing workspace from saved findings and uses native draft, sh
     company: "Example Robotics",
     location: "Bay Area",
     linkedinUrl: "https://example.test/taylor",
+    evidenceUrls: ["https://example.test/work", "https://api.exa.ai/result"],
+    ranking: {
+      source: "exa" as const,
+      state: "current" as const,
+      roleRevisionId: revision.id,
+      sourceEffectId: "saved-page",
+      grade: "Promising",
+      score: 78,
+      group: "worth_talking" as const,
+      reason: "Built robot data tools; database ownership is unknown.",
+    },
     latestSource: {
       providerTaskId: "native-task",
       roleRevisionId: revision.id,
@@ -7217,7 +7302,7 @@ it("renders the sourcing workspace from saved findings and uses native draft, sh
           {
             label: "Company context",
             value: "Makes warehouse robots; this does not establish personal implementation.",
-            sourceUrls: ["https://example.test/company"],
+            sourceUrls: ["https://example.test/company", "https://api.exa.ai/company"],
           },
         ],
         sourceUrls: ["https://example.test/work", "https://example.test/company"],
@@ -7230,11 +7315,15 @@ it("renders the sourcing workspace from saved findings and uses native draft, sh
     presentation: "workspace",
   });
   await view.click("Cards");
+  await vi.waitFor(() => expect(view.container.querySelector(".hire-candidate-card")).not.toBeNull());
   const card = view.container.querySelector(".hire-candidate-card");
   expect(card?.textContent).toContain("Taylor Example");
   expect(card?.textContent).toContain("Bay Area");
-  expect(card?.querySelector(".hire-match-score")?.textContent).toBe("Match score: 5/6");
+  expect(card?.querySelector(".hire-match-score")?.textContent).toBe(
+    "Role match grade · Promising · 78",
+  );
   expect(card?.textContent).not.toContain("% match");
+  expect(card?.querySelector('a[href*="api.exa.ai"]')).toBeNull();
   expect(card?.textContent).toContain("database ownership is unknown");
   expect(card?.textContent).toContain("does not establish personal implementation");
   expect(card?.textContent).toContain("Resume missing");
@@ -7298,6 +7387,8 @@ it("keeps workspace shortlist and contacts navigation out of saved filters and c
     "Outreach",
     "Owner",
     "Date added",
+    "Current hard requirements",
+    "Role match grade",
     "Actions",
   ]);
   expect(api.setCandidateShortlist).not.toHaveBeenCalled();
@@ -7539,7 +7630,8 @@ it("shows the search's criterion states, evidence, source round and saved decisi
     "Current role",
     "Company",
     "Location",
-    "Research match",
+    "Role match grade",
+    "Current hard requirements",
     "Criteria",
     "Research round",
     "Feedback",

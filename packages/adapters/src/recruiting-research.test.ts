@@ -2,7 +2,6 @@ import { createHash } from "node:crypto";
 import type { RecruitingSourceRef } from "@rakazo/contracts";
 import { describe, expect, it, vi } from "vitest";
 import {
-  AGENT_RUN_FIND_MAX_COST_USD,
   AGENT_RUN_PEOPLE_SCHEMA,
   bestLookedUpEmail,
   classifyRecruitingResearchResult,
@@ -18,12 +17,15 @@ import {
   searchSchemaForAgent,
   searchThatFoundNobody,
 } from "./recruiting-research.js";
+import { callPeopleSearchRun } from "./people-search-runs.js";
 import { receiptQuery, receiptScope } from "./testing/receipt-query.js";
 
 describe("agent run output schemas", () => {
   it("ask for education, so Results can show it for found and graded people", () => {
-    expect(AGENT_RUN_PEOPLE_SCHEMA.properties.people.items.properties.education.items).toEqual({
-      type: "string",
+    expect(AGENT_RUN_PEOPLE_SCHEMA.properties.people.items.required).toContain("education");
+    expect(AGENT_RUN_PEOPLE_SCHEMA.properties.people.items.properties.education.items).toMatchObject({
+      type: "object",
+      required: ["school_name", "degree", "field_of_study", "start_date", "end_date"],
     });
   });
 });
@@ -50,13 +52,22 @@ describe("people-search agent runs", () => {
       ],
     },
   };
-  function fixture(roleId: string | null = "role-1") {
+  function fixture(
+    roleId: string | null = "role-1",
+    spend?: { capUsd: number; ledgerUsd: number },
+    request = { target: 10, calibrated: false },
+  ) {
     return {
-      $queryRaw: vi.fn(
-        receiptQuery((scope) =>
+      user: { findUnique: vi.fn(async () => null) },
+      $queryRaw: vi.fn(async (query: Parameters<typeof receiptScope>[0]) => {
+        if (Array.isArray(query)) return spend ? [{ owner: false, lookupsUsd: 0, ...spend }] : []; // accountSpend uses a tagged SQL template.
+        if (query.sql.includes("WITH roles AS"))
+          return [{ roleId, requestId: "request-1", criteria: [], ...request, stopped: false }];
+        if (query.sql.includes("AS revision, v.criteria")) return [{ revision: 1, criteria: [] }];
+        return receiptQuery((scope) =>
           scope.userId === actor.userId && scope.spaceId === actor.spaceId ? [started] : [],
-        ),
-      ),
+        )(query);
+      }),
       run: {
         findFirst: vi.fn(async () => ({
           threadId: "thread-1",
@@ -106,7 +117,7 @@ describe("people-search agent runs", () => {
     ).rejects.toThrow(/previousRunId/);
     const scope = receiptScope(db.$queryRaw.mock.calls[0]![0]);
     expect(scope).toMatchObject({ spaceId: "space", userId: "owner" });
-    expect(scope).not.toHaveProperty("threadId");
+    expect(scope.threadId).toBe("thread-1");
   });
 
   it("stops reading older runs once the named run is found", async () => {
@@ -125,8 +136,12 @@ describe("people-search agent runs", () => {
     await expect(
       prepare(db, { query: "Find 50 people", input: { exclusion: [{ name: "Given" }] } }),
     ).resolves.toEqual({
-      query: "Find 50 people",
-      outputSchema: AGENT_RUN_PEOPLE_SCHEMA,
+      query: expect.stringContaining("Requested list size for this search: 10 distinct people"),
+      budget: { maxCostDollars: 100 },
+      outputSchema: {
+        ...AGENT_RUN_PEOPLE_SCHEMA,
+        properties: { people: { ...AGENT_RUN_PEOPLE_SCHEMA.properties.people, maxItems: 10 } },
+      },
       input: {
         exclusion: [
           { name: "Given" },
@@ -142,7 +157,11 @@ describe("people-search agent runs", () => {
     // The agent's own format would drop the grade Results shows.
     await expect(
       prepare(fixture(null), { query: "Find", outputSchema: { type: "object" } }),
-    ).resolves.toEqual({ query: "Find", outputSchema: AGENT_RUN_PEOPLE_SCHEMA });
+    ).resolves.toEqual({
+      query: "Find",
+      budget: { maxCostDollars: 100 },
+      outputSchema: AGENT_RUN_PEOPLE_SCHEMA,
+    });
   });
 
   it("excludes everyone already saved for the role, however many", async () => {
@@ -160,28 +179,76 @@ describe("people-search agent runs", () => {
     );
   });
 
-  it("keeps every search a small try: 20 people, two dollars, never ultra", async () => {
+  it("allows native large-list effort within the authorized cost", async () => {
     const db = fixture(null);
-    expect(AGENT_RUN_PEOPLE_SCHEMA.properties.people.maxItems).toBe(20);
+    expect(AGENT_RUN_PEOPLE_SCHEMA.properties.people).not.toHaveProperty("maxItems");
     await expect(prepare(db, { query: "Find", effort: "auto" })).resolves.toMatchObject({
       effort: "auto",
-      budget: { maxCostDollars: AGENT_RUN_FIND_MAX_COST_USD },
+      budget: { maxCostDollars: 100 },
       outputSchema: AGENT_RUN_PEOPLE_SCHEMA,
     });
-    // A thousand-person sweep is no longer one run: ultra runs as auto under the same limits.
     await expect(
       prepare(db, { query: "Find 5,000 people", effort: "ultra", budget: { maxCostDollars: 50 } }),
     ).resolves.toMatchObject({
-      effort: "auto",
-      budget: { maxCostDollars: 2 },
+      effort: "ultra",
+      budget: { maxCostDollars: 50 },
       outputSchema: AGENT_RUN_PEOPLE_SCHEMA,
     });
     await expect(
       prepare(db, { query: "Find", effort: "auto", budget: { maxCostDollars: 1.5 } }),
     ).resolves.toMatchObject({ budget: { maxCostDollars: 1.5 } });
+    await expect(
+      prepare(db, { query: "Find", effort: "auto", budget: { maxCostDollars: 0.5 } }),
+    ).rejects.toThrow(/budget/i);
     // Fixed-price efforts take no budget; one the agent sent anyway is dropped.
     const low = await prepare(db, { query: "Find", effort: "low", budget: { maxCostDollars: 3 } });
     expect(low).not.toHaveProperty("budget");
+  });
+
+  it.each([
+    [10, 1, 1],
+    [1, undefined, 1],
+    [3, 20, 3],
+  ] as const)("sends role target %i and requested batch %s to the provider with capacity %i", async (target, requestedPeople, expected) => {
+    const db = fixture("role-1", undefined, { target, calibrated: false });
+    const args = await prepare(db, { query: "Find storage engineers", requestedPeople });
+    const transport = vi.fn<typeof fetch>(async () => Response.json({ id: "agent_run_one", status: "running" }));
+    await callPeopleSearchRun(args, { apiKey: "synthetic", fetch: transport });
+    const [url, init] = transport.mock.calls[0]!;
+    expect(url).toBe("https://api.exa.ai/agent/runs");
+    expect(init?.method).toBe("POST");
+    const wire = JSON.parse(String(init?.body));
+    expect(wire.outputSchema.properties.people.maxItems).toBe(expected);
+    expect(wire.query).toContain(`Requested list size for this search: ${expected} distinct people`);
+    expect(wire).not.toHaveProperty("requestedPeople");
+  });
+
+  it("passes the authorized outstanding list size to Exa after calibration", async () => {
+    const db = fixture("role-1", undefined, { target: 1001, calibrated: true });
+    const args = await prepare(db, { query: "Find people matching the brief", effort: "ultra" });
+    expect(args).toMatchObject({
+      effort: "ultra",
+      budget: { maxCostDollars: 100 },
+      outputSchema: { properties: { people: { maxItems: 1001 } } },
+    });
+    expect(String(args.query)).toContain("1001");
+  });
+
+  it("caps automatic effort at the account balance and refuses uncovered fixed effort before discovery", async () => {
+    const db = fixture("role-1", { capUsd: 2, ledgerUsd: 0.75 });
+    expect(await prepare(db, { query: "find", effort: "auto" })).toMatchObject({
+      budget: { maxCostDollars: 1.25 },
+    });
+    const exhausted = fixture("role-1", { capUsd: 2, ledgerUsd: 1.99 });
+    await expect(
+      prepare(exhausted, {
+        query: "recheck",
+        effort: "low",
+        recheckCandidateKeys: ["linkedin:/in/saved-person"],
+      }),
+    ).rejects.toThrow(/budget/);
+    await expect(prepare(exhausted, { query: "find" })).rejects.toThrow(/budget/);
+    expect(exhausted.recruitingCandidate.findMany).not.toHaveBeenCalled();
   });
 
   it("runs people searches only inside a saved role", async () => {
@@ -194,7 +261,8 @@ describe("people-search agent runs", () => {
     });
     const check = (db: unknown, tool: string, args: Record<string, unknown>) =>
       requireRoleForPeopleSearch(db as never, actor, server, tool, args);
-    const people = { query: "Senior SRE Austin" };
+    const people = { query: "Senior SRE Austin", requestedPeople: 1 };
+    await expect(check(inChat("role-abc", "role-1"), "agent_run", { query: "Find exactly one" })).rejects.toThrow(/requestedPeople/);
     await expect(check(inChat("role-abc"), "agent_run", people)).rejects.toThrow(/Not searched/);
     // A saved role, a company search, reading a running agent run, or another chat go ahead.
     await expect(check(inChat("role-abc", "role-1"), "agent_run", people)).resolves.toBeUndefined();
@@ -251,9 +319,19 @@ describe("people-search agent runs", () => {
     const one = { name: "Ada Fake", linkedin_url: "https://www.linkedin.com/in/ada-fake" };
     expect(searchThatFoundNobody(finished([one]), server.endpoint)).toBeNull();
     expect(searchThatFoundNobody(finished([], "running"), server.endpoint)).toBeNull();
+    const excluded = new Set(["linkedin:/in/ada-fake"]);
+    expect(searchThatFoundNobody(finished([one]), server.endpoint, excluded)).toEqual({
+      id: "agent_run_1",
+      status: "completed",
+      people: [],
+      note: "This search returned only profiles excluded from this request. No people were saved.",
+    });
+    const namesake = { ...one, linkedin_url: "https://www.linkedin.com/in/other-ada" };
+    expect(searchThatFoundNobody(finished([one, namesake]), server.endpoint, excluded)).toBeNull();
+    expect(searchThatFoundNobody(finished([one], "running"), server.endpoint, excluded)).toBeNull();
   });
 
-  it("offers the agent only the options a run keeps: no own format, no people to grade, no ultra", async () => {
+  it("offers the agent only the options a run keeps: no own format and no people to grade", async () => {
     const schema = {
       type: "object",
       properties: {
@@ -273,9 +351,11 @@ describe("people-search agent runs", () => {
       type: "object",
       properties: {
         query: { type: "string" },
-        effort: { type: "string", enum: ["low", "auto"] },
+        requestedPeople: { type: "integer", minimum: 1 },
+        effort: { type: "string", enum: ["low", "auto", "ultra"] },
         input: { type: "object", properties: { exclusion: { type: "array" } }, required: [] },
       },
+      allOf: [{ anyOf: [{ required: ["runId"] }, { required: ["requestedPeople"] }] }],
       required: ["query"],
     });
     expect(searchSchemaForAgent(server, "web_search_exa", schema)).toBe(schema);
@@ -286,7 +366,12 @@ describe("people-search agent runs", () => {
       systemPrompt: "Use fresh searches",
       input: { data: people },
     });
-    expect(prepared).toEqual({ query: "Find", input: {}, outputSchema: AGENT_RUN_PEOPLE_SCHEMA });
+    expect(prepared).toEqual({
+      query: "Find",
+      input: {},
+      budget: { maxCostDollars: 100 },
+      outputSchema: AGENT_RUN_PEOPLE_SCHEMA,
+    });
   });
 
   it("reads a finished grading run's rows as a page", () => {
@@ -360,6 +445,33 @@ describe("people-search agent runs", () => {
       );
     }
     expect(createMany).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["failed", "0.25", 0.25],
+    ["cancelled", 0, 0],
+  ])("settles %s only from its explicit final amount", async (status, total, expected) => {
+    const createMany = vi.fn().mockResolvedValue({ count: 1 });
+    for (const costDollars of [{}, { total: null }, { total: "" }, { total }]) {
+      await recordAgentRunCost(
+        { usageRecord: { createMany } } as never,
+        actor,
+        { ...server, slug: "people-search" },
+        "agent_run",
+        {
+          structuredContent: { id: "agent_run_cost", status, costDollars },
+        },
+      );
+    }
+    expect(createMany).toHaveBeenCalledExactlyOnceWith({
+      data: [
+        expect.objectContaining({
+          costUsd: expected,
+          callId: "credits:people-search:agent_run_cost",
+        }),
+      ],
+      skipDuplicates: true,
+    });
   });
 
   it("leaves other tools and services unchanged", async () => {

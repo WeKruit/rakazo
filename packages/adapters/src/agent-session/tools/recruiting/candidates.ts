@@ -1,3 +1,5 @@
+import { roleChatPath, MessageBlock, RecruitingCandidateSubsetResultSchema } from "@rakazo/contracts";
+import { isAutomationRunTrigger } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import type { RecruiterListItem } from "../../../recruiting-candidates-tool.js";
 import {
@@ -8,7 +10,8 @@ import { requestCounts } from "../../../recruiting-round-check.js";
 import { roleLinkBlocks } from "../../../role-links.js";
 import { recruitingRoundListText } from "../../../turn-end-guard.js";
 import { publishMessage } from "../../run-projection.js";
-import type { ActionToolDefinition, ToolOutput } from "../contract.js";
+import { isUniqueViolation } from "../builtin/define.js";
+import type { ActionToolDefinition, ToolCall, ToolOutput } from "../contract.js";
 import { recruitingToolText } from "./definition.js";
 import { recruitingToolError } from "./errors.js";
 import type { RecruitingToolDeps, RecruitingTurn } from "./turn.js";
@@ -30,7 +33,10 @@ interface RunListing {
 }
 
 /** recruiting_candidates: the executor's case (applyToolNow, `showGlobalRolePeople`), moved. */
-export function candidatesTool(deps: RecruitingToolDeps): ActionToolDefinition {
+export function candidatesTool(
+  deps: RecruitingToolDeps,
+  recheck?: (call: ToolCall, candidateKeys: string[], evidence?: string) => Promise<ToolOutput>,
+): ActionToolDefinition {
   const name = "recruiting_candidates";
   const listings = new Map<string, RunListing>();
   const listingOf = (operationId: string) => {
@@ -183,8 +189,9 @@ export function candidatesTool(deps: RecruitingToolDeps): ActionToolDefinition {
             artifacts: deps.artifacts,
             ...(deps.connector ? { connector: deps.connector } : {}),
             ...(deps.webOrigin ? { webOrigin: deps.webOrigin } : {}),
-            ...(deps.judge ? { judge: deps.judge } : {}),
-            ...(deps.profileReader ? { profileReader: deps.profileReader } : {}),
+            ...(recheck
+              ? { recheck: (keys: string[], evidence?: string) => recheck(call, keys, evidence) }
+              : {}),
           },
           {
             actor: turn.actor,
@@ -195,6 +202,83 @@ export function candidatesTool(deps: RecruitingToolDeps): ActionToolDefinition {
           callArgs,
           turn.context,
         );
+        if (result && "operation" in result && result.operation === "latest_report" && "original" in result) {
+          const found = result.original;
+          if (found && turn.accountWide && turn.turnMessage && !isAutomationRunTrigger(turn.run.trigger)) {
+            const { groupId, roleId, roleRevisionId } = found.references;
+            const zh = (await turnLanguage(deps, turn)) === "zh";
+            const originals = [
+              ...(found.latestPublishedReport ? [{ messageId: found.latestPublishedReport.messageId,
+                title: zh ? "岗位已发布的候选人分组" : "Published candidate report" }] : []),
+              ...(found.latestRoleReply ? [{ messageId: found.latestRoleReply.messageId,
+                title: zh ? "岗位的最新回复" : "Latest reply from the role" }] : []),
+            ];
+            if (originals.length) {
+              const nonce = `role-report:${turn.run.id}:${roleId}:${roleRevisionId}:${originals.map((r) => r.messageId).join(":")}`;
+              try {
+                await publishMessage(deps, turn.run, "bot", originals.map((original) =>
+                  ({ kind: "role_link", groupId, ...original })), undefined, nonce);
+              } catch (error) {
+                if (!isUniqueViolation(error) || !await deps.prisma.message.findFirst({
+                  where: { threadId: turn.thread.id, runId: turn.run.id, clientNonce: nonce },
+                  select: { id: true },
+                })) throw error;
+              }
+            }
+          }
+          return result as ToolOutput;
+        }
+        if (
+          args.operation === "subset" &&
+          args.show === true &&
+          turn.turnMessage &&
+          !isAutomationRunTrigger(turn.run.trigger)
+        ) {
+          const subset = RecruitingCandidateSubsetResultSchema.parse(result);
+          const groupId =
+            turn.thread.activeRecruitingRoleId === subset.roleId
+              ? turn.thread.groupId
+              : (await roleLinkBlocks(deps.prisma, turn.actor, [subset.roleId]))[0]?.groupId;
+          const block = {
+            kind: "candidate_subset" as const,
+            result: subset,
+            ...(groupId ? { groupId } : {}),
+          };
+          const clientNonce = `candidate-subset:${turn.run.id}:${call.invocationId}`;
+          let saved = subset;
+          let messageId: string | undefined;
+          try {
+            const posted = await publishMessage(deps, turn.run, "bot", [block], undefined, clientNonce);
+            messageId = posted?.id;
+          } catch (error) {
+            if (!isUniqueViolation(error)) throw error;
+            const original = await deps.prisma.message.findFirst({
+              where: {
+                threadId: turn.thread.id,
+                clientNonce,
+                runId: turn.run.id,
+                role: "bot",
+                botId: turn.run.botId,
+              },
+              select: { id: true, blocks: true },
+            });
+            const posted = MessageBlock.array().safeParse(original?.blocks);
+            const previous =
+              posted.success && posted.data.find((part) => part.kind === "candidate_subset");
+            if (!previous || previous.result.roleId !== subset.roleId) throw error;
+            saved = previous.result;
+            messageId = original?.id;
+          }
+          if (!messageId || !turn.thread.groupId) return saved;
+          const source = {
+            surface: turn.thread.activeRecruitingRoleId === saved.roleId ? "role_chat" : "conversation",
+            path: roleChatPath(turn.thread.groupId, messageId),
+          };
+          return {
+            details: saved,
+            content: [{ type: "text", text: JSON.stringify({ ...saved, source }) }],
+          };
+        }
         const shown = await showRolePeople(turn, listing, callArgs, result);
         if (shown) return shown as ToolOutput;
         // Asked about earlier roles, Kruit shows each one's card, which opens it in the drawer. A

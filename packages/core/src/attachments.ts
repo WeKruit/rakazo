@@ -100,7 +100,7 @@ export { messageFileReferences } from "./attachment-references.js";
 
 export function promptTextForAttachments(
   text: string | undefined,
-  artifacts: Array<{ name: string; mimeType: string; size: number }>,
+  artifacts: Array<{ id?: string; name: string; mimeType: string; size: number }>,
   correspondenceReference?: RecruitingCorrespondenceReference,
   crmRoleReference?: RecruitingCrmRoleReference,
   recruitingContext?: RecruitingChatContext,
@@ -118,7 +118,7 @@ export function promptTextForAttachments(
     .filter((artifact) => !isAttachmentImageMimeType(artifact.mimeType))
     .map(
       (artifact) =>
-        `User attached file ${JSON.stringify(artifact.name)} (${artifact.mimeType}, ${artifact.size} bytes).`,
+        `User attached file ${JSON.stringify(artifact.name)} (${artifact.mimeType}, ${artifact.size} bytes).${artifact.id ? ` Read the original with artifact_read using artifactId ${JSON.stringify(artifact.id)}.` : ""}`,
     );
   return [caption, ...notes].filter(Boolean).join("\n\n") || "See attached files.";
 }
@@ -157,6 +157,7 @@ export function blocksToAgentHistoryText(blocks: MessageBlock[]): string {
           : withRole;
       }
       if (block.kind === "chart") return `[chart: ${block.name}]`;
+      if (block.kind === "candidate_subset") return JSON.stringify(block.result);
       if (block.kind === "role_link") return copiedCard ? "" : `[opened role: ${block.title}]`;
       // The id lets another assistant vote; the count tells a later turn how it went.
       if (block.kind === "canvas")

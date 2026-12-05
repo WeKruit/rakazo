@@ -4,7 +4,7 @@ import type { AdapterContext, ConnectorProvider } from "@rakazo/adapter-kit";
 import type { Actor, CandidateContactInput, CandidateContactOutput } from "@rakazo/contracts";
 import { CandidateContactInputSchema } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import { getRecruitingWorkspaceRoleId, IsolationError } from "@rakazo/db";
+import { getRecruitingWorkspaceRoleId, IsolationError, readRoleDecisionPeople } from "@rakazo/db";
 import {
   liftContactStop,
   outreachStops,
@@ -43,22 +43,32 @@ export async function executeCandidateContact(
       throw new IsolationError();
   };
   await guard();
-  const candidate = await deps.prisma.recruitingCandidate.findFirst({
-    where: {
-      roleId: input.roleId,
-      candidateKey: input.candidateKey,
-      role: { spaceId: actor.spaceId, userId: actor.userId },
-    },
-    select: { candidateKey: true, occurrences: { select: { linkedinUrl: true } } },
+  const candidate = await deps.prisma.$transaction(async (tx) => {
+    const [member] = await readRoleDecisionPeople(tx, actor, input.roleId, [input.candidateKey]);
+    if (!member) throw new IsolationError();
+    const saved = await tx.recruitingCandidate.findFirst({
+      where: { roleId: input.roleId, candidateKey: member.candidateKey },
+      select: { contactEmail: true, occurrences: { select: { linkedinUrl: true } } },
+    });
+    return { ...member, contactEmail: saved?.contactEmail, occurrences: saved?.occurrences ?? [] };
   });
-  if (!candidate) throw new IsolationError();
-  const addresses = (await roleAddressBook(deps.prisma, actor, input.roleId))(candidate);
+  const byKey = await roleAddressBook(deps.prisma, actor, input.roleId, [candidate.requestedKey, candidate.candidateKey]);
+  // An email key is admitted above only from the selected role's verified original delivery.
+  const addresses = [...new Set([
+    ...(candidate.contactEmail ? [candidate.contactEmail.trim().toLowerCase()] : []),
+    ...(candidate.candidateKey.startsWith("email:") ? [candidate.candidateKey.slice(6)] : []),
+    ...byKey(candidate), ...byKey({ ...candidate, candidateKey: candidate.requestedKey }),
+  ])];
   const read = async () => {
-    const stops = await outreachStops(deps.prisma, actor, null, addresses);
+    const stops = await outreachStops(deps.prisma, actor, input.roleId, addresses);
+    const stoppedAddresses = addresses.filter(email => stops.get(email) === "do_not_contact");
+    const roleStoppedAddresses = addresses.filter(email => stops.has(email) && stops.get(email) !== "do_not_contact");
     return {
       candidateKey: input.candidateKey,
       addresses,
-      stopped: addresses.length > 0 && addresses.every((email) => stops.has(email)),
+      stoppedAddresses,
+      ...(roleStoppedAddresses.length ? { roleStoppedAddresses } : {}),
+      stopped: addresses.length > 0 && stoppedAddresses.length === addresses.length,
     };
   };
   if (input.action === "read" || !addresses.length) return read();
@@ -117,7 +127,7 @@ export async function executeCandidateContact(
           toolName: "native_instantly_pause_campaign",
         },
         executionId: randomUUID(),
-        args: { email, ...(input.action === "allow_again" ? { allow_again: true } : {}) },
+        args: { email, scope: "account", ...(input.action === "allow_again" ? { allow_again: true } : {}) },
       },
       context,
     ))

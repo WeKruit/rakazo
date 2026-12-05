@@ -10,6 +10,9 @@ import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { journeyModelResponse } from "../../packages/testkit/src/journey-model.ts";
+import { newHiringBriefProbe } from "./fixtures/new-hiring-brief.mjs";
+import { createPersonalSkillProbe } from "./fixtures/personal-skill-scope.mjs";
+import { createRecruitingInstructionProbe } from "./fixtures/recruiting-instruction-delivery.mjs";
 
 // From a repo root, run node --import tsx infra/acceptance/product-role-return.mjs <scenario>.
 // Each scenario needs a separate migrated, empty, loopback product_role_* database.
@@ -41,10 +44,17 @@ const { ComposioEmulator } = await import("../../packages/adapters/src/index.ts"
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const dir = await mkdtemp(path.join(os.tmpdir(), "product-role-handoff-"));
-const origin = "http://127.0.0.1:5173";
+const mode = process.argv[2] ?? "duplicate";
+const browserEdge =
+  mode === "personal-skills" && process.env.M6_BROWSER === "1"
+    ? await (await import("./fixtures/mail-approval-browser.mjs")).openMailBrowserOrigin(
+        dir,
+        process.env.M6_WEB_DIR,
+      )
+    : undefined;
+const origin = browserEdge?.origin ?? "http://127.0.0.1:5173";
 const key = randomUUID();
 const tag = randomUUID().slice(0, 8);
-const mode = process.argv[2] ?? "duplicate";
 assert.ok(
   [
     "duplicate",
@@ -60,9 +70,17 @@ assert.ok(
     "steer",
     "queued-stop",
     "double",
+    "instructions",
+    "personal-skills",
+    "new-hiring-brief",
   ].includes(mode),
   "choose a supported scenario",
 );
+const instructionProbe =
+  mode === "new-hiring-brief" ? newHiringBriefProbe()
+    : mode === "personal-skills" ? createPersonalSkillProbe()
+    : mode === "instructions" ? await createRecruitingInstructionProbe()
+    : undefined;
 const cardMode = ["edit", "withdraw", "stop"].includes(mode);
 const wakeText = "Independent research update " + randomUUID();
 const typedText = "Use the corrected schedule in my latest note.";
@@ -93,6 +111,11 @@ const server = createServer(async (req, res) => {
   if (!req.url.startsWith("/v1/messages")) {
     res.writeHead(404);
     return res.end();
+  }
+  if (instructionProbe) {
+    const response = journeyModelResponse(simulatedModel, d.stream, instructionProbe.modelBlock(d));
+    res.writeHead(response.status, Object.fromEntries(response.headers));
+    return res.end(await response.text());
   }
   const msgs = d.messages ?? [];
   const flat = msgs.flatMap((m) => (Array.isArray(m.content) ? m.content : []));
@@ -299,6 +322,7 @@ try {
     await until("Graphile worker readiness", () => workerLog.includes("worker ready"));
   };
   await startWorker();
+  await browserEdge?.attach(app.app);
   const email = `role-handoff-${tag}@rakazo.test`;
   const signup = await app.app.request("/api/auth/sign-up/email", {
     method: "POST",
@@ -350,12 +374,26 @@ try {
     );
   }
   const threadId = global.thread.id;
-  await rpc("threads/send", {
-    groupId: global.id,
-    addressing: "coordinator",
-    text: "Open a new Platform Product role, and have its lead confirm this exact request.",
-  });
-  if (mode === "queued-stop") {
+  await instructionProbe?.prepare(rpc);
+  if (mode !== "personal-skills" && mode !== "new-hiring-brief")
+    await rpc("threads/send", {
+      groupId: global.id,
+      addressing: "coordinator",
+      text: "Open a new Platform Product role, and have its lead confirm this exact request.",
+    });
+  if (instructionProbe) {
+    await instructionProbe.verify({
+      prisma: app.prisma,
+      jobs: app.jobs,
+      rpc,
+      until,
+      userId,
+      mainGroupId: global.id,
+      app,
+      origin,
+      browser: Boolean(browserEdge),
+    });
+  } else if (mode === "queued-stop") {
     await until("the original model request is in flight", () => steeringTurnStarted);
     await rpc("threads/send", {
       groupId: global.id,
@@ -933,6 +971,7 @@ try {
     } catch {}
   }
   await app?.stop();
+  await browserEdge?.close();
   server.close();
   await rm(dir, { recursive: true, force: true });
 }

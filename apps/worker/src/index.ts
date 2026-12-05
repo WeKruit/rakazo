@@ -1,5 +1,5 @@
-import type { RemoteConnectorDependencies } from "@rakazo/adapters";
 import type { JobPublisher, JobWorkerHost } from "@rakazo/adapter-kit";
+import type { RemoteConnectorDependencies } from "@rakazo/adapters";
 import {
   ComposioConnector,
   createExaPageReader,
@@ -219,10 +219,13 @@ export async function startWorker(remoteConnectors?: RemoteConnectorDependencies
         })
       : undefined;
   const mcpOAuth = new McpOAuthBroker(prisma, secrets, remoteConnectors, allowPrivateEndpoint);
+  const artifacts = createArtifactStore(dataDir, artifactStorage);
   const mcp = new McpConnector(
     prisma,
     secrets,
     {
+      artifacts,
+      webOrigin: process.env.WEB_ORIGIN ?? "http://127.0.0.1:5173",
       apiUrl: process.env.API_URL,
       // The queue is made below; a refused send's mailbox wait is queued only once jobs run.
       jobs: { enqueue: (job) => jobs.enqueue(job) },
@@ -281,7 +284,6 @@ export async function startWorker(remoteConnectors?: RemoteConnectorDependencies
       pipedream,
     },
   );
-  const artifacts = createArtifactStore(dataDir, artifactStorage);
   const stack = createConnectorStack(false, undefined, [
     new InstalledConnectorProvider(prisma, secrets, {}, allowPrivateEndpoint),
     ...integrationSettings.providers(),
@@ -325,6 +327,7 @@ export async function startWorker(remoteConnectors?: RemoteConnectorDependencies
   const email = process.env.SMTP_URL
     ? new SmtpEmailProvider({ url: process.env.SMTP_URL, from: process.env.EMAIL_FROM ?? "" })
     : undefined;
+  const judge = new JudgeSettings(prisma, secrets);
   const executor = createRunExecutor({
     prisma,
     runtime,
@@ -369,7 +372,7 @@ export async function startWorker(remoteConnectors?: RemoteConnectorDependencies
     messaging: messaging ? createMessagingContextLoader(prisma) : undefined,
     web: createWebProvider(),
     embedder,
-    judge: new JudgeSettings(prisma, secrets),
+    judge,
     profileReader: createExaPageReader(),
     cloudAgent,
   });
@@ -384,6 +387,7 @@ export async function startWorker(remoteConnectors?: RemoteConnectorDependencies
     workerId: process.pid.toString(),
     runtime,
     secretStore: secrets,
+    judge,
     deploymentModelKey,
     deploymentModelConfigured,
     messaging,

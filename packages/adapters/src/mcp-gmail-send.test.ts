@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createToolGate } from "./agent-session/tool-gate.js";
 import { buildApprovalAskBlock } from "./approval-ask.js";
-import { GMAIL_THREAD_SIGNALS, gmailRawMessage } from "./gmail-message.js";
+import { GMAIL_THREAD_SIGNALS, gmailDispatchMessageId, gmailRawMessage } from "./gmail-message.js";
 import { gmailReplyApprovalArgs } from "./gmail-reply-approval.js";
 import { McpConnector } from "./mcp-connector.js";
 import { OWN_MAILBOX_DAILY_SENDS } from "./own-mailbox-sends.js";
@@ -116,7 +116,7 @@ describe("Gmail send from the recruiter's own mailbox", () => {
         ),
         // The recruiter asked that stopped@example.test never be contacted again.
         findUnique: vi.fn(async ({ where }: { where: { idempotencyKey: string } }) =>
-          where.idempotencyKey === "outreach-contact-stop:w1:stopped@example.test"
+          where.idempotencyKey === 'outreach-contact-stop:["w1","u1","stopped@example.test"]'
             ? { spaceId: "w1", kind: "outreach_contact_stop", status: "completed" }
             : where.idempotencyKey === "send"
               ? {
@@ -269,6 +269,7 @@ describe("Gmail send outcome and reply threading", () => {
       server: GMAIL,
     };
     const effects: {
+      idempotencyKey?: string;
       id?: string;
       status: string;
       request: unknown;
@@ -407,51 +408,26 @@ describe("Gmail send outcome and reply threading", () => {
   });
 
   // Plan R4 (E26): after an unknown outcome, "send it again" (resend) could email the person
-  // twice. Stripe: an unknown result is settled from the provider's own state, never by retrying
-  // blind; here the mailbox's Sent folder says whether the earlier email went out.
-  it("settles an earlier unknown send from the Sent folder before sending again", async () => {
-    const earlier = () => ({
-      id: "e-old",
-      status: "uncertain",
-      request: email,
-      result: { uncertain: true },
-      createdAt: new Date("2026-11-29T09:30:00Z"),
-      updatedAt: new Date("2026-11-29T09:30:00Z"),
-    });
-    const found = fixture((url) =>
-      url.includes("/messages?q=")
-        ? Response.json({ messages: [{ id: "m-1", threadId: "t-1" }] })
-        : Response.json({ id: "m-2", threadId: "t-2" }),
-    );
-    found.effects.push(earlier());
-    expect(await found.run({ ...email, resend: true })).toEqual([
-      {
-        type: "error",
-        message:
-          "Nothing was sent: the earlier email to a@example.test (2026-11-29 09:30 UTC) went out; it is in the mailbox's Sent folder.",
-      },
-    ]);
-    expect(found.requests.some((r) => r.url.endsWith("/messages/send"))).toBe(false);
-    const search = new URL(found.requests.find((r) => r.url.includes("/messages?q="))!.url);
-    expect(search.searchParams.get("q")).toBe(
-      `in:sent to:a@example.test after:${Date.parse("2026-11-29T09:29:00Z") / 1000}`,
-    );
-    expect(found.effects[0]).toMatchObject({
-      status: "completed",
-      result: { structuredContent: { sent: true, to: "a@example.test", messageId: "m-1" } },
-    });
-    // Not in the Sent folder: the earlier one did not go out, so this one does.
-    const missing = fixture((url) =>
-      url.includes("/messages?q=")
-        ? Response.json({})
-        : Response.json({ id: "m-2", threadId: "t-2" }),
-    );
-    missing.effects.push(earlier());
-    expect(await missing.run({ ...email, resend: true })).toMatchObject([
-      { type: "result", data: { structuredContent: { sent: true, messageId: "m-2" } } },
-    ]);
-    expect(missing.effects[0]).toMatchObject({ status: "failed" });
-  });
+  it.each(["match", "missing", "wrong header", "not sent", "ambiguous"])(
+    "reconciles a lost Gmail response only against the exact sent Message-ID: %s", async (caseName) => {
+      const marker = gmailDispatchMessageId(GMAIL.id, "recruiter@example.test", "old-operation");
+      const sample = fixture((url) => {
+        if (url.includes("/messages?q=")) return Response.json({ messages:
+          caseName === "missing" ? [] : caseName === "ambiguous" ? [{ id:"m1" },{ id:"m2" }] : [{ id:"m1" }] });
+        return Response.json({ id:"m1", threadId:"t1", labelIds: caseName === "not sent" ? [] : ["SENT"],
+          payload:{headers:[{name:"Message-ID",value:caseName === "wrong header" ? "<another@example.test>" : marker}]} });
+      });
+      sample.effects.push({ id:"e-old", idempotencyKey:"old-operation", status:"uncertain", request:email,
+        result:{uncertain:true}, createdAt:new Date(), updatedAt:new Date() });
+      const [event] = await sample.run({...email,resend:true});
+      expect(event).toMatchObject({type:"error"});
+      const search = new URL(sample.requests.find(r => r.url.includes("/messages?q="))!.url);
+      expect(search.searchParams.get("q")).toBe("rfc822msgid:" + marker);
+      expect(search.searchParams.get("labelIds")).toBe("SENT");
+      expect(sample.requests.some(r => r.url.endsWith("/messages/send"))).toBe(false);
+      expect(sample.effects[0]?.status).toBe(caseName === "match" ? "completed" : "uncertain");
+    },
+  );
 
   // Audit 11-29 D3/D4: a reply carried the model's subject and only the last Message-ID, so it
   // could start a new conversation. Gmail threads guide: the Subject must match, and References

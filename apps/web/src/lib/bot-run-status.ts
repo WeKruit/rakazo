@@ -61,7 +61,16 @@ export function applyAccountFrame<
   B extends Pick<Bot, "id" | "status" | "name" | "unread" | "preview" | "runErrorId">,
   G extends Pick<
     Group,
-    "id" | "name" | "unread" | "preview" | "working" | "needsInput" | "shown" | "searching"
+    | "id"
+    | "name"
+    | "unread"
+    | "preview"
+    | "working"
+    | "needsInput"
+    | "progress"
+    | "searching"
+    | "roleId"
+    | "crmRoleReference"
   >,
 >(
   lists: { bots: B[]; groups: G[] },
@@ -99,12 +108,24 @@ export function applyAccountFrame<
       needsInput: frame.needsInput,
       unread: frame.unread,
       preview: frame.preview,
-      shown: frame.shown,
+      progress: frame.progress,
       searching: frame.searching,
     } as Partial<G>);
-    if (next === group) return { ...lists, known: true };
+    const linkChanged =
+      (frame.roleId !== undefined && frame.roleId !== (group.roleId ?? null)) ||
+      (frame.crmRoleReference !== undefined &&
+        JSON.stringify(frame.crmRoleReference) !== JSON.stringify(group.crmRoleReference ?? null));
+    if (next === group && !linkChanged) return { ...lists, known: true };
     const groups = [...lists.groups];
-    groups[index] = next;
+    groups[index] = linkChanged
+      ? {
+          ...next,
+          ...(frame.roleId !== undefined ? { roleId: frame.roleId ?? undefined } : {}),
+          ...(frame.crmRoleReference !== undefined
+            ? { crmRoleReference: frame.crmRoleReference ?? undefined }
+            : {}),
+        }
+      : next;
     return { ...lists, groups, known: true };
   }
   return { ...lists, known: true };

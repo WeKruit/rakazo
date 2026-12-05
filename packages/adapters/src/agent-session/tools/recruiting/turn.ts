@@ -7,10 +7,8 @@ import type {
 import type { MessageBlock } from "@rakazo/contracts";
 import type { ReplyLanguage } from "@rakazo/core";
 import { screenLanguage } from "@rakazo/core";
-import type { PrismaClient } from "@rakazo/db";
-import type { PageReader } from "../../../keyless-http-web.js";
+import type { accountSpend, PrismaClient } from "@rakazo/db";
 import { recruiterScreenLanguage } from "../../../recruiter-language.js";
-import type { checkUnjudgedPeople } from "../../../recruiting-criteria-check.js";
 import type { RunProjectionDeps } from "../../run-projection.js";
 import type { ToolCall } from "../contract.js";
 
@@ -25,14 +23,12 @@ import type { ToolCall } from "../contract.js";
  */
 export interface RecruitingToolDeps {
   prisma: PrismaClient;
+  readAccountSpend?: (userId: string, now: Date) => ReturnType<typeof accountSpend>;
   artifacts?: ArtifactStore;
   connector?: Pick<ConnectorProvider, "execute" | "resolveCall">;
   events: RunProjectionDeps["events"];
   /** Schedules the follow-up of a people search still working when its call returns. */
   jobs?: Pick<JobPublisher, "enqueue">;
-  /** The judge (P3): for people saved before a role's requirements existed, and re-checks. */
-  judge?: Parameters<typeof checkUnjudgedPeople>[0];
-  profileReader?: PageReader;
   /** Web app origin, for links to a role's Results. */
   webOrigin?: string;
   /**
@@ -144,11 +140,4 @@ export async function turnLanguage(
     }).catch(() => undefined)) ??
     "en"
   );
-}
-
-/** The first text of the person's message the run took in. */
-export function turnText(turn: RecruitingTurn): string | undefined {
-  return (turn.turnMessage?.blocks ?? []).flatMap((block) =>
-    block.kind === "text" && block.text.trim() ? [block.text] : [],
-  )[0];
 }

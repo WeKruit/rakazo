@@ -11,8 +11,9 @@ import {
   candidateMailSinceApproval,
   earlierConfirmedSends,
 } from "@rakazo/db";
-import type { SendCardDisplay } from "./approval-ask.js";
+import { calendarGuests, type SendCardDisplay } from "./approval-ask.js";
 import { describeSend, sendCard } from "./campaign-send-card.js";
+import { recruiterScreenLanguage } from "./recruiter-language.js";
 import { repeatedSendRefusal } from "./campaign-send-record.js";
 import { gmailReplyCard, gmailSenderForCard, isGmailReplySend } from "./gmail-reply-approval.js";
 import {
@@ -54,6 +55,26 @@ export interface PreparedSendCard {
   evidence?: Record<string, unknown>;
 }
 
+export async function requireStandaloneCorrespondence(
+  prisma: Pick<PrismaClient, "$queryRaw">,
+  actor: Pick<AdapterContext, "userId" | "spaceId">,
+  threadId: string,
+  guests: string[],
+) {
+  // A role-bound candidate uses the role's reviewed scheduling plan. The
+  // personal conversation can continue its own correspondence without a fictitious role.
+  const [ownership] = await prisma.$queryRaw<{ own: boolean; assigned: boolean }[]>`
+    SELECT bool_or(m.thread_id=${threadId} AND m.role_id IS NULL) AS own,
+           bool_or(m.role_id IS NOT NULL) AS assigned
+    FROM recruiting_inbox_messages m
+    WHERE m.user_id=${actor.userId} AND m.space_id=${actor.spaceId}
+      AND m.direction='received'
+      AND lower(trim(COALESCE(substring(m.email->>'sender' from '<([^<>]+)>[[:space:]]*$'),
+            m.email->>'sender'))) = ANY(${guests}::text[])`;
+  if (!ownership?.own || ownership.assigned)
+    throw new Error("Use the candidate’s owning role to prepare the invitation. For an independent conversation, read the guest’s original correspondence in this chat.");
+}
+
 /** The card a sending tool shows for this call, or undefined for a send whose arguments say it. */
 export async function prepareSendCard(input: SendCardInput): Promise<PreparedSendCard | undefined> {
   const { route, args } = input;
@@ -62,6 +83,16 @@ export async function prepareSendCard(input: SendCardInput): Promise<PreparedSen
     input.endpoint === GOOGLE_CALENDAR_ENDPOINT &&
     GOOGLE_CALENDAR_EVENT_WRITES.includes(route.toolName)
   ) {
+    const standalone = input.context.accountWideConversation && route.toolName === "create_event";
+    const guests = standalone
+      ? [...new Set(calendarGuests(args.attendees, args.attendeeEmails).map(({ email }) => email.toLowerCase().trim()))]
+      : [];
+    if (standalone) {
+      if (!guests.length) throw new Error("An interview invitation needs its actual guest email addresses.");
+      await requireStandaloneCorrespondence(input.prisma, input.context, input.threadId, guests);
+      const stops = await outreachStops(input.prisma, input.context, null, guests);
+      if (stops.size) throw new Error(outreachStopRefusal(stops));
+    }
     const calendar = await googleCalendarApprovalFacts({
       connector: input.connector,
       context: input.context,
@@ -75,7 +106,11 @@ export async function prepareSendCard(input: SendCardInput): Promise<PreparedSen
       throw new Error(
         "The original calendar event could not be read. Open the linked event before changing it.",
       );
-    return { request: args, display: { calendar } };
+    return {
+      request: standalone ? { ...args, notificationLevel: args.notificationLevel ?? "ALL" } : args,
+      display: { calendar },
+      ...(standalone ? { evidence: { standaloneCalendarGuests: guests } } : {}),
+    };
   }
   if (route.toolName === ACTIVATE && route.resourceId)
     return activationCard({ ...input, route: { ...route, resourceId: route.resourceId } });
@@ -125,9 +160,10 @@ async function activationCard(
   // Someone this account already sent a first email from another campaign: refused without
   // resend; with it, the card shows when.
   const repeats = emails.length
-    ? await earlierConfirmedSends(input.prisma, input.context.spaceId, campaignId, emails).catch(
-        () => new Map<string, string>(),
-      )
+    ? await earlierConfirmedSends(input.prisma, input.context.spaceId, campaignId, emails, {
+        userId: input.context.userId,
+        roleId: input.roleId,
+      })
     : new Map<string, string>();
   display.recipients = display.recipients.map((recipient) => {
     const at = repeats.get(recipient.email.toLowerCase());
@@ -161,11 +197,19 @@ async function activationCard(
   const card = sendCard(display, args.send_now === true);
   return {
     request: args,
-    display: { instantlyActivation: display },
+    display: { instantlyActivation: display, language: await recruiterScreenLanguage(input.prisma, input.context) },
     // The executor's keys: the send checks this hash, and a waiting card is found by it.
     evidence: {
       instantlyActivationCard: campaignSendCardHash(card),
       instantlyActivationShown: card,
+      instantlyActivationTarget: {
+        campaignId,
+        roleId: input.roleId,
+        resourceId: input.route.resourceId,
+        revision: input.route.resourceRevision ?? null,
+        mailbox: display.mailbox,
+        status: display.status,
+      },
     },
   };
 }
@@ -174,6 +218,12 @@ async function activationCard(
  * Why a confirmed activation must not go out: the emails or people changed after its card was
  * shown, so it no longer shows what would be sent. Undefined when it still matches.
  */
+export class ApprovalSourceUnavailable extends Error {
+  constructor() {
+    super("The approved email has not been dispatched. Its current recipients and content could not be verified.");
+  }
+}
+
 export async function activationCardChanged(
   input: SendCardInput,
   shown: unknown,
@@ -184,7 +234,7 @@ export async function activationCardChanged(
     return undefined;
   if (typeof saved !== "string")
     return "Nothing was sent: this send's card was not recorded, so what it showed is not known.";
-  const { display } = await describeSend({
+  const { campaignId, display } = await describeSend({
     prisma: input.prisma,
     connector: input.connector,
     context: input.context,
@@ -194,6 +244,30 @@ export async function activationCardChanged(
     spaceId: input.context.spaceId,
     executionId: input.executionId,
   });
+  if (display.sourceUnavailable) throw new ApprovalSourceUnavailable();
+  const target = (
+    shown as {
+      instantlyActivationTarget?: {
+        campaignId: string;
+        roleId: string | null;
+        resourceId: string;
+        revision: string | number | null;
+        mailbox: string | null;
+        status: string | null;
+      };
+    } | null
+  )?.instantlyActivationTarget;
+  if (
+    target &&
+    (target.campaignId !== campaignId ||
+      target.roleId !== input.roleId ||
+      target.resourceId !== route.resourceId ||
+      target.revision !== (route.resourceRevision ?? null) ||
+      target.mailbox !== display.mailbox ||
+      target.status !== display.status)
+  )
+    return "Nothing was sent: the campaign, sender, connection or campaign status changed after approval.";
+  if (display.refusal) return display.refusal;
   return campaignSendCardHash(sendCard(display, input.args.send_now === true)) === saved
     ? undefined
     : "Nothing was sent: the emails or people changed after this card was shown, so it no longer shows what would go out.";

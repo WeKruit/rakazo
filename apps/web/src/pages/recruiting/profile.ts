@@ -169,12 +169,35 @@ export function candidateSections(
             typeof check.level !== "string"
           )
             continue;
+          const language = check.languageCheck;
           rows.push({
             key: `row:${i}`,
             label: check.label,
             status: SAVED_LEVELS.get(check.level) ?? "unknown",
             text: typeof check.evidence === "string" ? check.evidence : "",
-            sourceUrls: [],
+            ...(typeof check.pendingReason === "string"
+              ? { pendingReason: check.pendingReason }
+              : {}),
+            ...(language &&
+            typeof language === "object" &&
+            !Array.isArray(language) &&
+            typeof language.evidence === "string"
+              ? { languageEvidence: language.evidence }
+              : {}),
+            sources: Array.isArray(check.sources)
+              ? check.sources.flatMap((s) =>
+                  s &&
+                  typeof s === "object" &&
+                  !Array.isArray(s) &&
+                  typeof s.url === "string" &&
+                  (s.scope === "person" || s.scope === "finding")
+                    ? [{ url: s.url, scope: s.scope }]
+                    : [],
+                )
+              : undefined,
+            sourceUrls: Array.isArray(check.sourceUrls)
+              ? check.sourceUrls.filter((url): url is string => typeof url === "string")
+              : [],
           });
         }
         if (rows.length) return { rows, sourceUrls: [...field.sourceUrls] };
@@ -396,6 +419,9 @@ export type RequirementRow = {
   /** The search's own short name and verdict for this criterion, when it returned them. */
   brief?: { name: string | null; verdict: string | null };
   text: string;
+  pendingReason?: string;
+  languageEvidence?: string;
+  sources?: readonly { url: string; scope: "person" | "finding" }[];
   sourceUrls: readonly string[];
 };
 
@@ -616,6 +642,8 @@ export function savedProfileFields(profile: RecruitingSavedProfile | null | unde
   return [
     ...field("Profile image url", profile.profileImageUrl),
     ...field("Email", profile.email),
+    ...field("Summary", profile.summary),
+    ...field("Skills", profile.skills?.join(", ")),
     ...field("Current company url", current?.company_url),
     ...field("Current company industry", current?.company_industry),
     ...field("Current company size", current?.company_size),
@@ -636,10 +664,10 @@ export function savedProfileFields(profile: RecruitingSavedProfile | null | unde
           {
             label: "Education",
             value: profile.education
-              .map((school) => summarize([school.school_name, school.degree, school.end_date]))
+              .map((school) => summarize([school.school_name, school.degree, school.field_of_study, school.end_date]))
               .join("\n"),
             structuredValue: profile.education,
-            sourceUrls: [],
+            sourceUrls: profile.educationSourceUrls ?? [],
           },
         ]
       : []),

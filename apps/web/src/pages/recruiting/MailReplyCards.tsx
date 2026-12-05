@@ -1,15 +1,16 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { MailReplyMessageFilter, ThreadMessage } from "@rakazo/contracts";
-import { MessageBlock as MessageBlockSchema } from "@rakazo/contracts";
-import { mergeMessagesById, runThreadSubscription } from "@rakazo/core";
+import type { MailReplyMessageFilter } from "@rakazo/contracts";
+import { runThreadSubscription } from "@rakazo/core";
 import { Button } from "@rakazo/ui-web";
-import { useContext, useEffect, useState } from "react";
+import { useInfiniteQuery } from "@tanstack/react-query";
+import { useContext, useEffect } from "react";
 import { AskCard } from "../../components/AskCard";
 import { createCoalescedRefresh } from "../../lib/coalesced-refresh";
+import { isTransientReadError, retryTransientRead } from "../../lib/read-retry";
 import { rpc } from "../../lib/rpc";
 import { RetryNotice } from "./RetryNotice";
 import type { RecruitingTabProps } from "./shared";
-import { RecruitingReadCacheContext, useKeyedRead } from "./shared";
+import { RecruitingReadCacheContext, useRecruitingQueryCache } from "./shared";
 
 type Props = {
   conversation: NonNullable<RecruitingTabProps["conversation"]>;
@@ -30,69 +31,71 @@ export function MailReplyCards(props: Props) {
 
 function MailReplyCardPage({ conversation, filter, readCacheScope, refreshSignal = 0 }: Props) {
   const { t } = useLingui();
-  const cache = useContext(RecruitingReadCacheContext);
-  const [before, setBefore] = useState<number>();
-  const [reload, setReload] = useState(0);
-  const [messages, setMessages] = useState<ThreadMessage[]>([]);
+  const shared = useContext(RecruitingReadCacheContext);
+  const cache = useRecruitingQueryCache(shared);
   const identity = JSON.stringify([conversation, filter]);
-  const input = { ...conversation, mailReplyFor: filter, before, includePeerRuns: true };
-  const read = useKeyedRead(
-    JSON.stringify([readCacheScope, identity, before, reload, refreshSignal]),
-    () => rpc.threads.messages(input),
-    readCacheScope
-      ? { cache, key: `${readCacheScope}:mail-replies:${identity}:${before ?? "latest"}` }
-      : {},
+  const key = `${readCacheScope ?? "local"}:mail-replies:${identity}`;
+  const read = useInfiniteQuery(
+    {
+      queryKey: ["recruiting", key, refreshSignal],
+      initialPageParam: undefined as number | undefined,
+      queryFn: ({ pageParam, signal }) =>
+        retryTransientRead(
+          () =>
+            rpc.threads.messages(
+              {
+                ...conversation,
+                mailReplyFor: filter,
+                before: pageParam,
+                includePeerRuns: true,
+              },
+              { signal },
+            ),
+          signal,
+        ),
+      getNextPageParam: (last) => last.olderCursor ?? undefined,
+      refetchOnWindowFocus: true,
+      refetchOnReconnect: true,
+    },
+    cache.client,
   );
-  useEffect(() => {
-    if (read.data)
-      setMessages((current) =>
-        mergeMessagesById(read.data!.messages, current).sort((left, right) => left.seq - right.seq),
-      );
-  }, [read.data]);
+  const { refetch } = read;
+  const messages = (read.data?.pages.flatMap((page) => page.messages) ?? []).sort(
+    (a, b) => a.seq - b.seq,
+  );
   useEffect(() => {
     const abort = new AbortController();
     let head: { threadId: string; cursor: number } | null = null;
     const queue = createCoalescedRefresh(
       () => {
-        setBefore(undefined);
-        setReload((value) => value + 1);
+        void refetch();
       },
       { windowMs: 1000 },
     );
-    const readHead = async () =>
-      (head = await rpc.threads.head(conversation, { signal: abort.signal }));
+    const readHead = async () => {
+      head = await rpc.threads.head(conversation, { signal: abort.signal });
+      if (!abort.signal.aborted) queue.request();
+      return head;
+    };
     void runThreadSubscription({
       signal: abort.signal,
       loadInitial: readHead,
       loadHead: readHead,
       currentSnapshot: () => head,
-      refresh: async () => {
-        queue.request();
-        return readHead();
-      },
+      refresh: readHead,
       subscribe: (cursor) =>
         rpc.threads.subscribe({ ...conversation, cursor }, { signal: abort.signal }),
       applyEvent: (event) => {
         if (head) head = { threadId: head.threadId, cursor: event.seq };
       },
       onEvent: (event) => {
-        if (event.type === "thread.message.updated") {
-          const blocks = MessageBlockSchema.array().safeParse(event.payload.blocks);
-          if (blocks.success)
-            setMessages((current) =>
-              current.map((message) =>
-                message.id === event.payload.messageId
-                  ? { ...message, blocks: blocks.data }
-                  : message,
-              ),
-            );
-        }
         if (event.type === "thread.cleared") {
-          setMessages([]);
+          cache.client.removeQueries({ queryKey: ["recruiting", key] });
           queue.request();
         }
+        if (event.type === "thread.message.updated") queue.request();
         if (
-          (event.type === "thread.message.created" || event.type === "thread.message.updated") &&
+          event.type === "thread.message.created" &&
           Array.isArray(event.payload.blocks) &&
           event.payload.blocks.some(
             (block) =>
@@ -114,14 +117,14 @@ function MailReplyCardPage({ conversation, filter, readCacheScope, refreshSignal
       abort.abort();
       queue.dispose();
     };
-  }, [identity]);
+  }, [cache, key, refetch]);
 
-  if (read.failed)
-    return (
-      <RetryNotice onRetry={() => setReload((value) => value + 1)}>
-        <Trans>Could not load reply drafts.</Trans>
-      </RetryNotice>
-    );
+  const readError = read.isError ? (
+    <RetryNotice onRetry={() => void refetch()}>
+      <Trans>Could not load reply drafts.</Trans>
+    </RetryNotice>
+  ) : null;
+  if (read.isError && (!read.data || !isTransientReadError(read.error))) return readError;
   const cards = messages.flatMap((message) =>
     message.blocks.flatMap((block, index) =>
       block.kind === "ask" &&
@@ -135,7 +138,7 @@ function MailReplyCardPage({ conversation, filter, readCacheScope, refreshSignal
             <AskCard
               key={`${message.id}:${index}`}
               block={block}
-              canAnswer={block.mailReply.canAnswer === true}
+              canAnswer={!read.isError && block.mailReply.canAnswer === true}
               onAnswer={async (answer) => {
                 await rpc.threads.answer({
                   ...conversation,
@@ -143,23 +146,23 @@ function MailReplyCardPage({ conversation, filter, readCacheScope, refreshSignal
                   messageId: message.id,
                   answer,
                 });
-                setBefore(undefined);
-                setReload((value) => value + 1);
+                void refetch();
               }}
             />,
           ]
         : [],
     ),
   );
-  if (!cards.length) return null;
+  if (!cards.length) return readError;
   return (
     <section aria-label={t`Reply drafts`} className="mt-4 space-y-3">
+      {readError}
       {cards}
-      {read.data?.olderCursor !== null && read.data?.olderCursor !== undefined ? (
+      {read.hasNextPage ? (
         <Button
           variant="outline"
-          disabled={read.loading}
-          onClick={() => setBefore(read.data!.olderCursor!)}
+          disabled={read.isFetching}
+          onClick={() => void read.fetchNextPage()}
         >
           <Trans>Earlier drafts</Trans>
         </Button>

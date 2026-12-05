@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  completionOutcome,
   completionSummary,
   overlapOf,
   overlapSummary,
@@ -47,7 +46,7 @@ test("counts only new people shown before the next move, across chats", () => {
   ]);
 });
 
-test("a large ask also counts the new graded fits in Results", () => {
+test("chat link observations do not invent links from stored grade or profile counts", () => {
   const turns = [
     { ...say(1, 0, 60), records: [{ chat: "Role", saved: 90, fit: 55 }] },
     { ...say(2, 100, 3), records: [{ chat: "Role", saved: 95, fit: 58 }] },
@@ -56,7 +55,7 @@ test("a large ask also counts the new graded fits in Results", () => {
   const chats = [{ messages: [bot(50, `${link("a")} ${link("b")}`), bot(150, link("c"))] }];
   assert.deepEqual(
     requestCompletion(turns, chats).map((row) => row.shown),
-    [55, 1],
+    [2, 1],
   );
 });
 
@@ -65,7 +64,7 @@ test("outcomes and summary", () => {
     { asked: 3, shown: 3, seconds: 60 },
     { asked: 2, shown: 1, seconds: 50 },
     { asked: 2, shown: 0, seconds: null },
-  ].map((row, i) => ({ ...row, outcome: completionOutcome(row, i === 1 ? "said" : "not said") }));
+  ].map((row, i) => ({ ...row, outcome: ["delivered", "stated", "not delivered"][i] }));
   assert.deepEqual(
     rows.map((row) => row.outcome),
     ["delivered", "stated", "not delivered"],
@@ -75,6 +74,8 @@ test("outcomes and summary", () => {
     delivered: 1,
     stated: 1,
     notDelivered: 1,
+    superseded: 0,
+    unobserved: 0,
     p50: 50,
     p90: 50,
   });

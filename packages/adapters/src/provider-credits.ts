@@ -35,6 +35,8 @@ export function createCreditGuard() {
     /** The note for a failed call that ran out of credits, once per service; else undefined. */
     failed(toolName: string, errorText: string): string | undefined {
       const service = connectorOf(toolName);
+      // Paid search has a durable, request-specific refusal and still permits collecting prior runs.
+      if (errorText.includes("People search creation refused (HTTP 402)")) return undefined;
       if (!service || exhausted.has(service) || !isOutOfCredits(errorText)) return undefined;
       exhausted.add(service);
       return OUT_OF_CREDITS_NOTE;

@@ -26,9 +26,11 @@ import { performComputerUpdate } from "./computer-update.js";
 import { warmBotDiscovery } from "./discovery-prewarm.js";
 import type { createRunExecutor } from "./executor.js";
 import { deliverMessagingOutbound, mirrorMessagingOutbound } from "./messaging-delivery.js";
+import { readPeopleSearchEvents } from "./people-search-runs.js";
 import { closePollAndWake } from "./poll-close.js";
 import { waitForRecruitingAgentRun } from "./recruiting-agent-run-wait.js";
 import { startRecruitingCheckin } from "./recruiting-checkin.js";
+import type { LanguageService } from "./recruiting-language-evidence.js";
 import { projectRecruitingCandidateProfiles } from "./recruiting-profiles.js";
 import { projectRecruitingInboxJob } from "./recruiting-reads.js";
 import {
@@ -108,6 +110,7 @@ export function createBackgroundJobHandlers(deps: {
   connector?: ConnectorProvider;
   /** Saved files; a reply's attachments read in the background are kept here. */
   artifacts?: ArtifactStore;
+  judge?: LanguageService;
   /** Owns one session until it is idle (plan Task 4 `runSessionHost`, deps bound). */
   driveSession: DriveSession;
   /** Aborted when the worker drains: each owned session quiesces and releases its lease. */
@@ -163,13 +166,20 @@ export function createBackgroundJobHandlers(deps: {
     },
     "recruiting_profile.project": async (payload) => {
       await projectRecruitingCandidateProfiles(
-        { prisma: deps.prisma, events: deps.events },
+        { prisma: deps.prisma, events: deps.events, artifacts: deps.artifacts, judge: deps.judge },
         payload,
       );
     },
     "recruiting_agent_run.wait": async (payload) => {
       await waitForRecruitingAgentRun(
-        { prisma: deps.prisma, jobs: deps.jobs, events: deps.events },
+        {
+          prisma: deps.prisma,
+          jobs: deps.jobs,
+          events: deps.events,
+          artifacts: deps.artifacts,
+          readEvents: readPeopleSearchEvents,
+          notify: (id, seq) => deps.events.notify(id, seq),
+        },
         payload,
       );
     },
@@ -190,6 +200,10 @@ export function createBackgroundJobHandlers(deps: {
       // in while this worker was releasing an idle session is driven here, so none waits for the
       // reconciler. A deploy drain aborts the signal.
       const signal = deps.sessionHostSignal;
+      if (payload.approvalEffectId) {
+        await deps.driveSession(payload.sessionId, signal, payload.approvalEffectId);
+        return;
+      }
       while (
         (await deps.driveSession(payload.sessionId, signal)) === "released" &&
         !signal.aborted &&

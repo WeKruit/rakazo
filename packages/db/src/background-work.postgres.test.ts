@@ -3,7 +3,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { conversationWork, conversationWorkFor } from "./background-work.js";
 import type { PrismaClient } from "./client.js";
 import { createDb } from "./client.js";
-import { createThreadMessage } from "./messages.js";
+import { createThreadMessage, nativeRecruiterDeliveryKey, roleSourceNonce } from "./messages.js";
+import { threadStopRunWhere } from "./cancel-runs.js";
+import { stopRunsInTransaction } from "./stop-runs.js";
+import { ensureConversationSession } from "./conversation-session.js";
 
 const databaseUrl = process.env.DATABASE_URL;
 const describePostgres =
@@ -111,6 +114,36 @@ describePostgres("conversationWork (PostgreSQL)", () => {
       turns: [],
       elsewhere: [{ id: teammate.id, kind: "run", threadId: role.threadId, status: "running" }],
     });
+  });
+
+  it("stops the role turn working on a forwarded recruiter request before it can publish old progress", async () => {
+    const main = await conversation("Main");
+    const role = await conversation("Role");
+    const original = await userMessage(main.threadId, [{ kind: "text", text: "Find people" }]);
+    const forwarded = await createThreadMessage(prisma, {
+      threadId: role.threadId, role: "user", blocks: [{ kind: "text", text: "Find people" }],
+      clientNonce: roleSourceNonce(nativeRecruiterDeliveryKey(original.id)),
+    });
+    const work = await startRun(role, { trigger: "bot_message", status: "running", sourceMessageId: forwarded.id });
+    const other = await startRun(main, { trigger: "bot_message", status: "running", sourceMessageId: original.id });
+    const scheduler = await conversation("Scheduler");
+    const routine = await startRun({ threadId: role.threadId, botId: scheduler.botId }, { trigger: "routine", status: "running" });
+    const stopped = await prisma.$transaction(tx => stopRunsInTransaction(tx,
+      { ...threadStopRunWhere(role.threadId), spaceId, userId }, { spaceId, stoppedByUserId: userId, error: null }));
+    expect(stopped.live.map(run => run.id)).toEqual([work.id]);
+    await expect(createThreadMessage(prisma, {
+      threadId: role.threadId, botId: role.botId, runId: work.id, role: "bot",
+      blocks: [{ kind: "text", text: "Search is running" }],
+    })).rejects.toThrow();
+    expect(await prisma.run.count({ where: { id: { in: [other.id, routine.id] }, status: "running" } })).toBe(2);
+
+    const live = await startRun(role, { trigger: "bot_message", status: "running", sourceMessageId: forwarded.id });
+    const session = await ensureConversationSession(prisma, { ...role, userId, spaceId });
+    const withOwner = await prisma.$transaction(tx => stopRunsInTransaction(tx,
+      { ...threadStopRunWhere(role.threadId), spaceId, userId }, { spaceId, stoppedByUserId: userId, error: null }));
+    expect(withOwner.sessionIds).toEqual([session.id]);
+    const inputs = await prisma.sessionInput.findMany({ where: { sessionId: session.id, kind: "stop" } });
+    expect(inputs.map(input => input.payload)).toEqual([{ text: "", runId: live.id }]);
   });
 
   it("counts a handed-off stage and a provider job still running after its turn ended", async () => {

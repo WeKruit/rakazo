@@ -12,6 +12,13 @@ import type { PrismaClient } from "@rakazo/db";
 import * as db from "@rakazo/db";
 import { IsolationError, RecruitingConflictError } from "@rakazo/db";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  candidateId,
+  clientId,
+  crmBrowserResults,
+  org,
+  roleId,
+} from "./recruiting-crm-browser.test-support.js";
 import * as api from "./recruiting.js";
 import type { RouterDeps } from "./router.js";
 import { createRouter as createNativeRouter } from "./router.js";
@@ -30,10 +37,12 @@ vi.mock("@rakazo/db", async (importOriginal) => {
     getRecruitingWorkspace: vi.fn(),
     getRecruitingWorkspaceRoleId: vi.fn(),
     getRecruitingWorkspaceCrmTarget: vi.fn(),
-    listRecruitingCandidateLinkedinUrls: vi.fn(),
+    listRecruitingRoleCandidateIdentities: vi.fn(),
     listSyncedRecruitingCrmRoleContacts: vi.fn(),
     getRecruitingCrmTarget: vi.fn(),
     getRecruitingCrmCandidateSyncs: vi.fn(),
+    readRoleMailWork: vi.fn(async () => []),
+    readObservedRoleMail: vi.fn(async () => []),
     readRecruitingNativeCorrespondence: vi.fn(async () => null),
     readRecruitingImportedCorrespondence: vi.fn(async () => null),
     reviseRecruitingRole: vi.fn(),
@@ -141,6 +150,44 @@ describe("saved recruiting correspondence", () => {
     vi.mocked(db.getRecruitingWorkspace).mockResolvedValue({ role: { id: "role" } } as never);
     return { client, prisma: client as unknown as PrismaClient, retained };
   }
+  it("includes archived candidate replies and their attachments on the role's Inbox page", async () => {
+    const f = fixture();
+    const saved = {
+      id: "independent-reply",
+      sourceName: "Work mail",
+      sourceId: "mail",
+      providerMessageId: "g-original",
+      savedRead: null,
+      sender: "person@example.test",
+      recipients: ["team@example.test"],
+      subject: "Re: Interview",
+      body: "My attached CV",
+      snippet: false,
+      date: "2026-11-30T12:00:00Z",
+      url: null,
+      attachments: [{ id: "cv", name: "cv.txt", mimeType: "text/plain", size: 10 }],
+    };
+    vi.mocked(db.readObservedRoleMail).mockResolvedValueOnce([
+      { email: saved, checkedAt: saved.date },
+    ]);
+    const result = await api.getRecruitingCorrespondence(
+      f.prisma,
+      actor,
+      target,
+      "inbox",
+      undefined,
+      undefined,
+      { limit: 1 },
+    );
+    expect(db.readObservedRoleMail).toHaveBeenCalledWith(f.prisma, actor, {
+      threadId: target.threadId,
+      roleId: "role",
+      sourceIds: ["mail"],
+      limit: 2,
+    });
+    expect(result.emails).toEqual([saved]);
+    expect(result.status).toBe("ready");
+  });
   it("reads and pages imported full mail without a configured provider connection", async () => {
     const f = fixture({ enabled: false });
     const imported = {
@@ -2236,6 +2283,60 @@ describe("saved recruiting correspondence", () => {
     });
     expect(JSON.stringify(result)).not.toContain("untrusted()");
   });
+  it("shows one complete Gmail original when its selected read lacks the verified mailbox", async () => {
+    const get = () =>
+      gmailObservation(
+        "get_thread",
+        { threadId: gmailMessage.threadId },
+        {
+          id: gmailMessage.threadId,
+          messages: [gmailMessage],
+        },
+      );
+    const receipt = (await get()).emails[0]!;
+    const saved = { ...receipt, eaccount: "team@example.test", direction: "received" as const };
+    vi.mocked(db.readObservedRoleMail).mockResolvedValueOnce([
+      { email: saved, checkedAt: gmailMessage.date },
+    ]);
+    expect((await get()).emails).toEqual([saved]);
+  });
+  it("joins archived originals to a later same-role read without equating their receipt or body format", async () => {
+    const original = (await gmailObservation("get_message", { messageId: gmailMessage.id }, gmailMessage)).emails[0]!;
+    const archived = { ...original, savedRead: null, url: null, eaccount: "team@example.test", direction: "received" as const };
+    const get = () => gmailObservation("get_thread", { threadId: gmailMessage.threadId }, {
+      id: gmailMessage.threadId, messages: [gmailMessage],
+    });
+    vi.mocked(db.readObservedRoleMail).mockResolvedValueOnce([{ email: archived, checkedAt: gmailMessage.date }]);
+    expect((await get()).emails).toEqual([expect.objectContaining({ eaccount: archived.eaccount, direction: archived.direction, body: archived.body })]);
+    vi.mocked(db.readObservedRoleMail).mockResolvedValueOnce([
+      { email: archived, checkedAt: gmailMessage.date },
+      { email: { ...archived, eaccount: "other@example.test" }, checkedAt: gmailMessage.date },
+    ]);
+    expect((await get()).emails).toHaveLength(3);
+  });
+
+  it.each([
+    { tool: "get_message", args: {}, failed: true },
+    { tool: "get_message", args: { id: "unselected" }, failed: true },
+    { tool: "get_thread", args: {}, failed: false },
+  ])(
+    "keeps verified mail visible beside a $tool receipt without its selected ID: $args",
+    async ({ tool, args, failed }) => {
+      const result = await gmailObservation(
+        tool,
+        args,
+        { ...gmailMessage, id: "unselected" },
+        { tool: "get_message", args: { messageId: gmailMessage.id }, body: gmailMessage },
+        failed,
+      );
+      expect(result).toMatchObject({
+        status: "ready",
+        partial: true,
+        connections: [{ checkIssue: { status: failed ? "failed" : "unsupported" } }],
+      });
+      expect(result.emails.map((email) => email.providerMessageId)).toEqual([gmailMessage.id]);
+    },
+  );
   it("does not report a superseded Gmail check issue after the latest observation succeeds", async () => {
     const result = await gmailObservation(
       "get_message",
@@ -2313,14 +2414,14 @@ describe("saved recruiting correspondence", () => {
       emails: [{ body: gmailMessage.snippet, snippet: true }],
     });
   });
-  it("bounds Gmail body display without claiming a truncated body is complete", async () => {
+  it("keeps the complete Gmail body including content beyond the former display limit", async () => {
+    const body = "a".repeat(50_000) + "End of message";
     const result = await gmailObservation(
       "get_message",
       { messageId: gmailMessage.id },
-      { ...gmailMessage, plaintextBody: "a".repeat(50_001) },
+      { ...gmailMessage, plaintextBody: body },
     );
-    expect(result.emails[0]?.body).toHaveLength(50_000);
-    expect(result.emails[0]?.snippet).toBe(true);
+    expect(result.emails[0]).toMatchObject({ body, snippet: false });
   });
   it("keeps missing Gmail metadata unknown and bounds selected thread display", async () => {
     const metadata = await gmailObservation(
@@ -2615,7 +2716,7 @@ describe("saved recruiting correspondence", () => {
                   summary: "Interview",
                   start: { dateTime: "2026-10-31T12:00:00Z" },
                   end: { dateTime: "2026-10-31T13:00:00Z" },
-                  attendees: [{ email: "person@example.test" }],
+                  attendees: [{ email: "person@example.test", responseStatus: "accepted" }],
                 },
               ],
             },
@@ -2657,6 +2758,7 @@ describe("saved recruiting correspondence", () => {
           expect.objectContaining({
             id: `${calendar.id}:saved-contact-interview`,
             roleAssociation: "contact",
+            attendeeResponses: [{ email: "person@example.test", status: "accepted" }],
           }),
         ]);
         expect(execute).toHaveBeenCalledOnce();
@@ -3336,6 +3438,7 @@ describe("native recruiting RPC", () => {
     });
     const sources = {
       roleId: "role",
+      roleRevisionId: "revision",
       candidateKey: "candidate",
       items: [],
       nextCursor: null,
@@ -3592,7 +3695,7 @@ describe("retained candidate report API", () => {
       outputId: null,
       observedAt: "2026-10-17T00:00:00.000Z",
     };
-    const page = { ...input, items: [occurrence], nextCursor: null, total: 1 };
+    const page = { ...input, roleRevisionId: "revision", items: [occurrence], nextCursor: null, total: 1 };
     vi.mocked(db.listRecruitingCandidateSources).mockResolvedValue(page);
     const get = vi.fn(async () => bytes);
     const findFirst = vi.fn(async () => ({
@@ -3606,7 +3709,11 @@ describe("retained candidate report API", () => {
       size: bytes.length,
     }));
     const deps = {
-      prisma: { artifact: { findFirst } } as unknown as PrismaClient,
+      prisma: {
+        artifact: { findFirst },
+        mcpServer: { findMany: async () => [] },
+        recruitingCandidateOccurrence: { findMany: async () => [] },
+      } as unknown as PrismaClient,
       artifacts: { get } as unknown as ArtifactStore,
     };
     return { deps, get, findFirst, page, occurrence, bytes, snapshot };
@@ -3918,10 +4025,6 @@ describe("retained candidate report API", () => {
 });
 
 describe("live CRM browser reads", () => {
-  const org = "10000000-0000-4000-8000-000000000001";
-  const roleId = "20000000-0000-4000-8000-000000000002";
-  const clientId = "30000000-0000-4000-8000-000000000003";
-  const candidateId = "40000000-0000-4000-8000-000000000004";
   const target = {
     kind: "group" as const,
     groupId: "group",
@@ -3954,71 +4057,7 @@ describe("live CRM browser reads", () => {
         "list_crm_candidate_messages",
       ],
     };
-    const results: Record<string, unknown> = {
-      list_crm_candidate_messages: [],
-      list_crm_memberships: [
-        { organization_id: org, role: "recruiter", organizations: { name: "Example" } },
-      ],
-      list_crm_roles: [
-        {
-          client_id: clientId,
-          client_label: "Actual client",
-          roles: [{ role_spec_id: roleId, role_label: "Actual role", summary: "Saved summary" }],
-        },
-      ],
-      get_crm_role: {
-        role_spec_id: roleId,
-        client_id: clientId,
-        client_label: "Actual client",
-        role_label: "Actual role",
-        summary: "Saved summary",
-        description: null,
-        jd_text: "Saved full JD",
-        jd_url: null,
-      },
-      list_crm_candidates: {
-        total: 2,
-        rows: [
-          {
-            candidate_id: candidateId,
-            full_name: "Stored person",
-            email: null,
-            phone: null,
-            linkedin_url: null,
-            location: null,
-            headline: null,
-            stage: null,
-            contact_status: "no contact found",
-            outreach_status: "not contacted",
-            role_spec_id: null,
-            client_label: "Actual client",
-            role_label: "Actual role",
-          },
-        ],
-      },
-      list_crm_candidate_correspondence: {
-        organization_id: org,
-        candidate_id: candidateId,
-        pagination: "offset",
-        next_cursor: null,
-        messages: [
-          {
-            id: "original-mail",
-            organization_id: org,
-            candidate_id: candidateId,
-            lead_email: null,
-            thread_id: "opaque-original-thread",
-            direction: "received",
-            timestamp_email: "2026-10-22T00:00:00Z",
-            campaign_id: null,
-            from_address: null,
-            to_address: null,
-            subject: null,
-            body_text: "Stored actual body",
-          },
-        ],
-      },
-    };
+    const results = crmBrowserResults();
     const execute = vi.fn(async function* (call: ConnectorCall, _context: AdapterContext) {
       yield {
         type: "result" as const,
@@ -4043,6 +4082,77 @@ describe("live CRM browser reads", () => {
     };
     return { server, assignment, results, execute, deps, reauthorize, mockPrisma };
   }
+  it("reads account contact history once across the sourced page and the live CRM identity join", async () => {
+    const f = browserFixture();
+    const binding = {
+      mcpServerId: "crm",
+      serverRevision: 3,
+      organizationId: org,
+      crmRoleId: roleId,
+      crmClientId: clientId,
+      clientLabel: "Actual client",
+      roleLabel: "Actual role",
+    };
+    vi.mocked(db.getRecruitingWorkspaceRoleId).mockResolvedValue("role");
+    vi.mocked(db.getRecruitingWorkspaceCrmTarget).mockResolvedValue(binding);
+    vi.mocked(db.listRecruitingCandidates).mockResolvedValue({
+      items: [{ candidateKey: "source", email: "observed@example.test" }],
+      counts: { shortlisted: 0 },
+      total: 1,
+      nextCursor: null,
+      crmTarget: { target: binding },
+    } as never);
+    vi.mocked(db.listRecruitingRoleCandidateIdentities).mockResolvedValue([
+      { key: "source", crmCandidateIds: [candidateId] },
+    ] as never);
+    const listed = f.results.list_crm_candidates as {
+      total: number;
+      rows: Record<string, unknown>[];
+    };
+    listed.rows[0]!.email = "crm@example.test";
+    listed.total = 1;
+    const accountHistory = vi.fn(async () => [
+      {
+        candidateKey: "source",
+        linkedinUrl: null,
+        email: "learned@example.test",
+      },
+    ]);
+    const database = {
+      ...f.mockPrisma,
+      recruitingCandidateOccurrence: { findMany: accountHistory },
+      mcpServer: {
+        ...f.mockPrisma.mcpServer,
+        findMany: (query: { where: { endpoint?: string } }) =>
+          query.where.endpoint === "https://mcp.fullenrich.com/mcp"
+            ? []
+            : f.mockPrisma.mcpServer.findMany(),
+      },
+    } as unknown as PrismaClient;
+    const page = await api.getRecruitingRoleCandidates(
+      { ...f.deps, prisma: database, artifacts: {} as ArtifactStore },
+      actor,
+      target,
+      { threadId: target.threadId },
+    );
+    expect(page.crmStatus).toBe("ok");
+    expect(db.listRecruitingRoleCandidateIdentities).toHaveBeenCalledWith(
+      database,
+      actor,
+      "role",
+      binding,
+      undefined,
+    );
+    expect(page.items).toMatchObject([
+      {
+        key: "sourced:source",
+        email: "crm@example.test",
+        emailSource: "live_crm",
+        observedEmail: "observed@example.test",
+      },
+    ]);
+    expect(accountHistory).toHaveBeenCalledTimes(1);
+  });
   it("reports no optional CRM sources when the product role has no CRM configured", async () => {
     const f = browserFixture();
     vi.mocked(db.getRecruitingWorkspaceCrmTarget).mockResolvedValue(null);
@@ -5132,6 +5242,38 @@ describe("live CRM browser reads", () => {
     else await read.catch(() => undefined);
     const tools = f.execute.mock.calls.map(([call]) => call.route!.toolName);
     expect(tools.filter((tool) => tool === "list_crm_memberships")).toHaveLength(calls);
+  });
+  it("leaves an uncertain sync page for the next checkpoint retry", async () => {
+    const f = browserFixture();
+    const original = f.execute.getMockImplementation()!;
+    let pages = 0;
+    f.execute.mockImplementation(async function* (call, context) {
+      if (call.route?.toolName === "list_crm_candidates" && ++pages === 1) {
+        yield { type: "error", message: "Connection closed", outcome: "uncertain" };
+        return;
+      }
+      yield* original(call, context);
+    });
+    const readPage = () =>
+      api.getRecruitingCrmData(
+        f.deps,
+        actor,
+        target,
+        {
+          operation: "candidates",
+          organizationId: org,
+          serverId: "crm",
+          serverRevision: 3,
+          limit: 50,
+          offset: 0,
+          includeArchived: true,
+        },
+        { retryUncertain: false },
+      );
+    await expect(readPage()).rejects.toMatchObject({ code: "SERVICE_UNAVAILABLE" });
+    expect(pages).toBe(1);
+    await expect(readPage()).resolves.toMatchObject({ operation: "candidates" });
+    expect(pages).toBe(2);
   });
   it("discovers only assigned first-party sources and returns actual stored correspondence identities", async () => {
     const f = browserFixture();
@@ -6598,7 +6740,8 @@ describe("role candidates (search results + CRM merged list)", () => {
         crmTarget: crm === "unbound" ? null : crmTarget,
       };
     },
-    sourcedLinkedinUrls: async () => sourced.flatMap((row) => row.linkedinUrl ?? []),
+    sourcedIdentities: async () =>
+      sourced.map((row) => ({ key: row.candidateKey, linkedinUrl: row.linkedinUrl })),
     crm: async () =>
       crm === "unavailable" || crm === "unbound"
         ? { status: "unavailable" }
@@ -6643,7 +6786,23 @@ describe("role candidates (search results + CRM merged list)", () => {
     expect(page.total).toBe(1);
   });
 
-  it("dedupes by lowercased email when LinkedIn is absent (one CRM person, two records)", async () => {
+  it("attaches a same-role verified CRM id when the profile and name were changed", async () => {
+    const records = sources(
+      [person("saved", null)],
+      [contact(1, { linkedinUrl: "https://linkedin.com/in/changed" })],
+    );
+    const page = await api.mergeRoleCandidates(
+      { threadId: "thread" },
+      {
+        ...records,
+        sourcedIdentities: async () => [{ key: "saved", crmCandidateId: uuid(1) }],
+      },
+    );
+    expect(page.total).toBe(1);
+    expect(page.items).toHaveLength(1);
+    expect(page.items[0]).toMatchObject({ key: "sourced:saved", crm: { candidateId: uuid(1) } });
+  });
+  it("keeps separate CRM identifiers sharing a mailbox", async () => {
     const page = await api.mergeRoleCandidates(
       { threadId: "thread" },
       sources(
@@ -6655,7 +6814,11 @@ describe("role candidates (search results + CRM merged list)", () => {
         ],
       ),
     );
-    expect(page.items.map((row) => row.key)).toEqual([`crm:${uuid(1)}`, `crm:${uuid(3)}`]);
+    expect(page.items.map((row) => row.key)).toEqual([
+      `crm:${uuid(1)}`,
+      `crm:${uuid(2)}`,
+      `crm:${uuid(3)}`,
+    ]);
   });
 
   it("puts CRM-only rows after every search row, sorted by score from the search-result read", async () => {
@@ -6736,8 +6899,8 @@ describe("role candidates (search results + CRM merged list)", () => {
         ],
       ),
     );
-    expect(page.counts).toEqual({ shortlisted: 1, replied: 2, bounced: 1 });
-    expect(page.crmCountsComplete).toBe(false);
+    expect(page.counts).toEqual({ shortlisted: 1, replied: 3, bounced: 1 });
+    expect(page.crmCountsComplete).toBe(true);
     expect(page.crmStatus).toBe("ok");
   });
 
@@ -6765,7 +6928,11 @@ describe("role candidates (search results + CRM merged list)", () => {
         { threadId: "thread" },
         sources([person("a", "https://linkedin.com/in/a")], crm),
       );
-      expect(page).toMatchObject({ crmStatus: status, total: 1, nextCursor: null });
+      expect(page).toMatchObject({
+        crmStatus: status,
+        total: status === "not_bound" ? 1 : null,
+        nextCursor: null,
+      });
       expect(page.items.map((row) => [row.key, row.crm])).toEqual([["sourced:a", null]]);
     }
   });
@@ -6784,9 +6951,14 @@ describe("role candidates (search results + CRM merged list)", () => {
       botId: "bot",
       threadId: "thread",
     } as unknown as Parameters<typeof api.getRecruitingRoleCandidates>[2];
+    const candidateDb = {
+      ...prisma,
+      mcpServer: { findMany: async () => [] },
+      recruitingCandidateOccurrence: { findMany: async () => [] },
+    } as unknown as PrismaClient;
     const page = await api.getRecruitingRoleCandidates(
       {
-        prisma,
+        prisma: candidateDb,
         artifacts: {} as ArtifactStore,
         connectors: { execute },
         reauthorize: async () => target,
@@ -6795,7 +6967,7 @@ describe("role candidates (search results + CRM merged list)", () => {
       target,
       { threadId: "thread", query: "a", shortlistedOnly: true },
     );
-    expect(db.listRecruitingCandidates).toHaveBeenCalledWith(prisma, actor, {
+    expect(db.listRecruitingCandidates).toHaveBeenCalledWith(candidateDb, actor, {
       roleId: "role",
       limit: 25,
       sort: "ranking",

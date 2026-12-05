@@ -19,7 +19,12 @@ function atomsOf(
 
 /** Whether a page edit leaves this criterion as it was (same priority and every atom unchanged). */
 function editKeeps(criterion: RecruitingCriterion, edit: CriterionEdit): boolean {
-  if (criterion.priority !== edit.priority) return false;
+  if (
+    criterion.priority !== edit.priority ||
+    (edit.verificationMethod !== undefined &&
+      edit.verificationMethod !== criterion.verificationMethod)
+  )
+    return false;
   const atoms = new Map(edit.atoms.map((atom) => [atom.atomId, atom]));
   const own = atomsOf(criterion.expression);
   if (new Set(own.map((atom) => atom.id)).size !== atoms.size) return false;

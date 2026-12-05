@@ -12,16 +12,19 @@ import {
 import { pendingInputAttention } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
+  countSavedPeopleByExaGrade,
   createGroupRepos,
   createRepos,
   getRecruitingWorkspace,
   IsolationError,
+  listRecruitingContacts,
   listRecruitingFeedback,
   listRecruitingReminders,
   listRecruitingSchedulingPlans,
   listRoutinesDto,
   Prisma,
   readSavedRecruitingSequences,
+  roleRequestFacts,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import type { McpOAuthBroker } from "./mcp-oauth.js";
@@ -35,6 +38,8 @@ import {
   getRecruitingRoleCandidates,
   phaseTimer,
 } from "./recruiting-reads.js";
+
+export const listRecruitingAccountContacts = listRecruitingContacts;
 
 export type RecruitingAccountReadDeps = {
   prisma: PrismaClient;
@@ -52,14 +57,17 @@ const ROLE_READ_CONCURRENCY = 2;
 // Interview reads share the account calendar, so they take Home's limit for the same reads.
 const INTERVIEW_READ_CONCURRENCY = 8;
 
-type RoleStatus = NonNullable<RecruitingAccountViewOutput["items"][number]["status"]>;
+type RoleStatusFacts = Omit<
+  NonNullable<RecruitingAccountViewOutput["items"][number]["status"]>,
+  "savedPeople"
+>;
 
 /** Saved counts, latest activity and any open card per role, in five bounded reads. */
 async function readRoleStatuses(
   prisma: PrismaClient,
   actor: Actor,
   roles: readonly { id: string; sourceThreadId: string }[],
-): Promise<Map<string, RoleStatus>> {
+): Promise<Map<string, RoleStatusFacts>> {
   const roleIds = roles.map((role) => role.id);
   const threadIds = roles.map((role) => role.sourceThreadId);
   if (!roleIds.length) return new Map();
@@ -68,12 +76,9 @@ async function readRoleStatuses(
     where: { threadId: { in: threadIds }, status: "waiting_input", thread: owned },
     select: { id: true },
   });
-  const [saved, shortlisted, latest, cards] = await Promise.all([
-    prisma.recruitingCandidate.groupBy({
-      by: ["roleId", "grade"],
-      where: { roleId: { in: roleIds }, role: owned },
-      _count: { _all: true },
-    }),
+  const [facts, saved, shortlisted, latest, cards] = await Promise.all([
+    roleRequestFacts(prisma, actor, roleIds),
+    countSavedPeopleByExaGrade(prisma, owned, roleIds),
     prisma.recruitingCandidate.groupBy({
       by: ["roleId"],
       where: { roleId: { in: roleIds }, role: owned, shortlisted: true },
@@ -108,19 +113,18 @@ async function readRoleStatuses(
           )
         : undefined;
       const at = latest.find((row) => row.threadId === role.sourceThreadId)?._max.createdAt;
-      // The denominator and every grade describe the same people in the same database read.
       const groups = saved.filter((row) => row.roleId === role.id);
       return [
         role.id,
         {
-          savedPeople: groups.reduce((total, row) => total + row._count._all, 0),
+          progress: facts.get(role.id)?.progress,
           grades: Object.fromEntries(
-            groups.flatMap((row) => (row.grade ? [[row.grade, row._count._all]] : [])),
+            groups.flatMap((row) => (row.grade ? [[row.grade, row.count]] : [])),
           ),
           shortlisted: count(shortlisted, role.id),
           lastActivityAt: at ? at.toISOString() : null,
           waitingOnYou:
-            kind && typeof ask?.text === "string" ? { kind, text: ask.text.slice(0, 500) } : null,
+            kind && typeof ask?.text === "string" ? { kind, text: ask.text } : null,
         },
       ];
     }),
@@ -144,6 +148,7 @@ export async function readRecruitingAccountView(
       ...openRecruitingRoles(actor),
       activeThreads: { some: { userId: actor.userId, spaceId: actor.spaceId } },
     };
+    if (input.roleDirectoryOnly && input.view !== "roles") throw new ORPCError("BAD_REQUEST");
     if (input.roleId && input.groupId) throw new ORPCError("BAD_REQUEST");
     if (input.groupId) {
       const group = await createGroupRepos(deps.prisma).getGroupTarget(actor, input.groupId);
@@ -258,9 +263,9 @@ export async function readRecruitingAccountView(
       });
     }
     const statuses =
-      input.view === "roles"
+      input.view === "roles" && !input.roleDirectoryOnly
         ? await readRoleStatuses(deps.prisma, actor, page)
-        : new Map<string, RoleStatus>();
+        : new Map<string, RoleStatusFacts>();
     const crmMemberships: CrmMembershipReads = new Map();
     const readItem = async (
       row: (typeof page)[number],
@@ -301,7 +306,10 @@ export async function readRecruitingAccountView(
         if (bot.thread?.id !== thread.id) throw new ORPCError("NOT_FOUND");
         return { kind: "bot", botId: bot.id, threadId: thread.id };
       };
-      if (input.view === "roles") return { roleId: row.id, status: statuses.get(row.id) };
+      if (input.roleDirectoryOnly) {
+        await authorize();
+        return { roleId: row.id };
+      }
       // Each database round trip is slow, so the workspace read starts with the check; the check's
       // answer still comes first, so a role whose conversation moved is skipped as before.
       const reading = getRecruitingWorkspace(deps.prisma, actor, { threadId: thread.id });
@@ -330,6 +338,16 @@ export async function readRecruitingAccountView(
         firstPartyMcpUrl: deps.firstPartyMcpUrl ?? crmServer?.endpoint ?? undefined,
         reauthorize: authorize,
       };
+      if (input.view === "roles") {
+        const results = await getRecruitingRoleCandidates(
+          reads,
+          actor,
+          target,
+          { threadId: thread.id, limit: 1 },
+          { summary: true },
+        );
+        return { roleId: row.id, status: { ...statuses.get(row.id)!, savedPeople: results.total } };
+      }
       const item: RecruitingAccountViewOutput["items"][number] = {
         roleId: row.id,
       };

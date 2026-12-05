@@ -1,6 +1,6 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { RoleActivity } from "@rakazo/db";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { RunFactsDeps, RunFactsScope } from "./run-facts.js";
 import { loadRunFacts, runFactsFor, runFactsText } from "./run-facts.js";
 
@@ -17,6 +17,7 @@ const scope: RunFactsScope = {
 };
 
 interface Rows {
+  accountName?: string;
   inputs?: {
     id: string;
     kind: string;
@@ -70,6 +71,7 @@ function fakeDeps(
     },
     user: {
       findUnique: async () => ({
+        name: rows.accountName,
         email: "r@agency.test",
         emailVerified: true,
       }),
@@ -91,6 +93,8 @@ function fakeDeps(
     reads,
     roleReads,
     prisma,
+    readRoleMail: async () => null,
+    readRecruiterMailHistory: async () => null,
     async roleActivity(_actor, input) {
       roleReads.push(input);
       return rows.roles ?? [];
@@ -129,6 +133,11 @@ const person = (id: string, messageId = `m-${id}`) => ({
 });
 
 describe("run facts", () => {
+  it("supplies the authenticated recruiter's display name to a role drafting their mail", async () => {
+    const context = fakeDeps({accountName: "Sam Rivera"});
+    const facts = await loadRunFacts(context, scope, [], new AbortController().signal);
+    expect(runFactsText(facts)).toContain('account display name: "Sam Rivera"');
+  });
   it("names why the run started from the input row, never its words", async () => {
     const deps = fakeDeps({
       inputs: [
@@ -173,6 +182,16 @@ describe("run facts", () => {
     expect(runFactsText(facts)).toContain(
       "This run started from: the person's message; a scheduled routine; a teammate or the server, not the person; the person's answer to a card; a background job's result.",
     );
+  });
+
+  it("reuses the durable input already admitted by the SDK only for its exact prompt", async () => {
+    const deps = fakeDeps({ inputs: [person("b")] });
+    const query = vi.spyOn(deps.prisma.sessionInput, "findMany");
+    const signal = new AbortController().signal;
+    expect((await loadRunFacts(deps, scope, prompt("a"), signal, person("a"))).kinds).toEqual(["person"]);
+    expect(query).not.toHaveBeenCalled();
+    expect((await loadRunFacts(deps, scope, prompt("b"), signal, person("a"))).kinds).toEqual(["person"]);
+    expect(query).toHaveBeenCalledOnce();
   });
 
   it("states the screen language the person's client sent with this message", async () => {
@@ -278,32 +297,86 @@ describe("run facts", () => {
     expect(text).toContain("The recruiter's screen is in Chinese.");
   });
 
-  // R5 (E28): asked about credit, Kruit answers from these facts; after a stop it knows why.
-  it("states the run limit, the account's monthly cap and what is left", async () => {
+  it("states the applicable account-wide ceiling separately from request fees and any actual model stop", async () => {
     const deps = fakeDeps({
       inputs: [person("a")],
-      spend: { owner: false, capUsd: 200, ledgerUsd: 150.5, lookupsUsd: 0 },
+      spend: { owner: false, capUsd: 200, ledgerUsd: 0.32, lookupsUsd: 0 },
       previousStopKind: "cost",
+      roles: [
+        {
+          roleId: "r",
+          title: "Researcher",
+          threadId: "thread",
+          progress: {
+            requestId: "rq",
+            counted: 0,
+            target: 5,
+            remaining: 5,
+            stopped: false,
+            searchBudget: {
+              approvedTotalUsd: null,
+              settledUsd: 0,
+              reservedUsd: 0.025,
+              firstStartedAt: null,
+            },
+          },
+          search: null,
+          waitingOnRecruiter: false,
+        },
+      ],
     });
     const facts = await loadRunFacts(deps, scope, prompt("a"), new AbortController().signal);
-    const text = runFactsText(facts, new Date("2026-11-29T12:00:00Z"));
-    expect(text).toContain("once it has cost $5 or run 120 minutes.");
-    expect(text).toContain(
-      "monthly cap is $200.00: $150.50 spent this month, $49.50 left; it resets on 2026-12-01 (UTC).",
-    );
-    expect(text).toContain("The previous run in this conversation stopped at its spending limit.");
+    const text = runFactsText(facts);
+    expect(text).not.toContain("confirmed search fees USD 0, reserved USD 0.025");
+    expect(text).not.toContain("no separate spending ceiling");
+    expect(text).not.toContain("account-wide spending cap for all paid work combined is USD 200");
+    expect(text).not.toMatch(/\$200|\$0.32|\$199.68|\$5|120 minutes/);
+    expect(text).toContain("previous model run in this conversation stopped at its spending limit");
   });
 
-  it("says an exempt account has no monthly cap and an ordinary end is not a stop", async () => {
+  it("distinguishes saved contacts from an unstarted search and confirmed sends", () => {
+    const text = runFactsText({ kinds: ["person"], waitingCards: [], unread: [], roles: [{
+      roleId: "r", threadId: "t", title: "Engineer", search: null, waitingOnRecruiter: false,
+      hasSavedCandidates: true,
+      progress: { requestId: null, counted: 0, target: null, remaining: null, stopped: false },
+    }] });
+    expect(text).toContain("no saved search target");
+    expect(text).toContain("This role already has saved people");
+    expect(text).toContain("for completed sends use read_send_receipts");
+  });
+
+  it("identifies which limit actually paused the request", () => {
+    const role = {
+      roleId: "role",
+      title: "Engineer",
+      threadId: "thread",
+      progress: { requestId: "rq", counted: 1, target: 5, remaining: 4, stopped: false },
+      search: null,
+      waitingOnRecruiter: false,
+    };
+    for (const [limit, explanation] of [
+      ["cost", "previous model run reached its spending limit"],
+      ["time", "previous model run reached its time limit"],
+      ["request_budget", "current search request reached its authorized spending ceiling"],
+    ] as const) {
+      const text = runFactsText({
+        kinds: ["person"],
+        waitingCards: [],
+        unread: [],
+        roles: [{ ...role, progress: { ...role.progress, limit } }],
+      });
+      expect(text).toContain(explanation);
+    }
+  });
+
+  it("identifies an actual monthly spending block when it prevents further paid work", async () => {
     const deps = fakeDeps({
       inputs: [person("a")],
-      spend: { owner: true, capUsd: 200, ledgerUsd: 900, lookupsUsd: 0 },
-      previousStopKind: null,
+      spend: { owner: false, capUsd: 200, ledgerUsd: 201, lookupsUsd: 0 },
     });
     const facts = await loadRunFacts(deps, scope, prompt("a"), new AbortController().signal);
-    expect(facts.spend).toBeNull();
+    expect(runFactsText(facts)).toContain("The monthly account spending cap has been reached");
     expect(facts.previousRunLimit).toBeUndefined();
-    expect(runFactsText(facts)).toContain("This account has no monthly spending cap.");
   });
 
   // R3b (E16, E17): what each role is doing and what changed since the person last wrote, from
@@ -317,19 +390,54 @@ describe("run facts", () => {
           roleId: "r1",
           title: "Staff Engineer",
           threadId: "thread",
-          shown: 12,
+          progress: { requestId: "request", counted: 12, target: 20, remaining: 8, stopped: false },
           search: { startedAt: "2026-11-30T08:02:00Z", estimateMs: 180_000 },
           waitingOnRecruiter: true,
-          since: { at: "2026-11-29T22:10:00Z", shown: 4, emailsSent: 3, repliesReceived: 1 },
+          since: {
+            at: "2026-11-29T22:10:00Z",
+            verifiedPresented: 4,
+            emailsSent: 3,
+            repliesReceived: 1,
+          },
+        },
+        {
+          roleId: "observed",
+          title: "Observed",
+          threadId: "observed-role",
+          progress: {
+            requestId: "unpublished",
+            counted: 0,
+            target: 3,
+            remaining: 2,
+            stopped: false,
+            searchDelivery: "blocked",
+            verifiedAwaitingPresentation: 1,
+            activeSearchRunId: "agent_run_private",
+          },
+          search: null,
+          waitingOnRecruiter: false,
+        },
+        {
+          roleId: "to-start",
+          title: "Analyst",
+          threadId: "thread-to-start",
+          progress: { requestId: "pending", counted: 0, target: 5, remaining: 5, stopped: false },
+          search: null,
+          waitingOnRecruiter: false,
         },
         {
           roleId: "r2",
           title: "Designer",
           threadId: "thread-2",
-          shown: 1,
+          progress: { requestId: "second", counted: 0, target: 5, remaining: 5, stopped: true },
           search: null,
           waitingOnRecruiter: false,
-          since: { at: "2026-11-29T22:10:00Z", shown: 0, emailsSent: 0, repliesReceived: 0 },
+          since: {
+            at: "2026-11-29T22:10:00Z",
+            verifiedPresented: 0,
+            emailsSent: 0,
+            repliesReceived: 0,
+          },
         },
       ],
     });
@@ -339,11 +447,54 @@ describe("run facts", () => {
     ]);
     const text = runFactsText(facts);
     expect(text).toContain(
-      '- "Staff Engineer": 12 people shown; a people search is running (started 2026-11-30 08:02 UTC, estimated 3 min); a card or question waits for the recruiter.\n  Since the person\'s previous message here (2026-11-29 22:10 UTC): 4 more people shown, 3 emails sent, 1 candidate reply received.',
+      "1 / 3 verified in Results for this request; the provider finished the search; the chat update is paused",
+    );
+    expect(text).not.toContain("agent_run_private");
+    expect(text).toContain(
+      '- "Analyst": 0 / 5 verified in Results for this request; no active people-search run is recorded.',
     );
     expect(text).toContain(
-      '- "Designer": 1 person shown.\n  Since the person\'s previous message here (2026-11-29 22:10 UTC): nothing new.',
+      '- "Staff Engineer": 12 / 20 verified in Results for this request; a people search is running (started 2026-11-30 08:02 UTC, estimated 3 min); a card or question waits for the recruiter.\n  Since the person\'s previous message here (2026-11-29 22:10 UTC): 4 verified people presented, 3 emails sent, 1 candidate reply received.',
     );
+    expect(text).toContain(
+      '- "Designer": 0 / 5 verified in Results for this request, stopped by the recruiter.\n  Since the person\'s previous message here (2026-11-29 22:10 UTC): no new activity recorded for this role.',
+    );
+  });
+
+  it("gives Kruit the current request's verified people, elapsed time, fees and reservations", async () => {
+    const deps = fakeDeps({
+      inputs: [person("a")],
+      roles: [
+        {
+          roleId: "platform",
+          title: "Platform",
+          threadId: "thread",
+          progress: {
+            requestId: "platform-search",
+            counted: 2,
+            target: 5,
+            remaining: 3,
+            stopped: false,
+            verifiedAwaitingPresentation: 1,
+            searchBudget: {
+              approvedTotalUsd: 4,
+              settledUsd: 0.025,
+              reservedUsd: 1,
+              firstStartedAt: "2026-11-30T10:00:00Z",
+            },
+          },
+          search: null,
+          waitingOnRecruiter: false,
+        },
+      ],
+    });
+    const facts = await loadRunFacts(deps, scope, prompt("a"), new AbortController().signal);
+    const text = runFactsText(facts, new Date("2026-11-30T10:22:05Z"));
+    expect(text).toContain("3 / 5 verified in Results for this request");
+    expect(text).toContain("recruiting_candidates operation subset and show:true");
+    expect(text).not.toContain("cumulative maximum USD 4 for this request");
+    expect(text).not.toContain("confirmed search fees USD 0.025, reserved USD 1");
+    expect(text).toContain("22 min elapsed");
   });
 
   it("reads the roles only for the person's own message, and with no since on a first message", async () => {
@@ -399,7 +550,12 @@ describe("run facts", () => {
     expect(text).toContain(
       "Google Calendar: not connected (the Interview page shows a Connect calendar button).",
     );
-    expect(text).toContain("Emails to candidates go out from the recruiter's own Gmail.");
+    expect(text).toContain("The default candidate sender is the recruiter's own Gmail.");
+    expect(text).toContain("Wording alone and proposed times can be prepared without connecting an account.");
+    expect(text).toContain("show every complete draft now on the Gmail Connect card");
+    expect(text).toContain("Live Gmail history is unavailable");
+    expect(runFactsText({ ...facts, connections: { ...facts.connections!, gmail: true } }))
+      .not.toContain("show every complete draft now on the Gmail Connect card");
     const connected = fakeDeps({
       inputs: [person("a")],
       mailboxes: 1,
@@ -436,4 +592,35 @@ describe("run facts", () => {
     expect(JSON.stringify(message)).toContain("could not be read");
     expect(JSON.stringify(message)).toContain("Current date and time:");
   });
+});
+
+it("grounds a new-mail wake in recruiter terms and leaves the full roster to an explicit chat request", async () => {
+  const deps = fakeDeps({
+    inputs: [
+      {
+        id: "a",
+        kind: "followUp",
+        trigger: "recruiting_checkin",
+        messageId: null,
+        payload: { internal: true, checkinReplyIds: ["one"] },
+      },
+    ],
+  });
+  const history = {
+    scope: "role recruiter",
+    earlierMessagesOmitted: false,
+    messages: [
+      {
+        at: "2026-12-01",
+        kind: "recruiter message",
+        text: "Base salary is $180k to $220k.",
+        textIsExcerpt: false,
+      },
+    ],
+  };
+  deps.readRecruiterMailHistory = vi.fn(async () => history);
+  deps.readRoleMail = vi.fn(async () => null);
+  const facts = await loadRunFacts(deps, scope, prompt("a"), new AbortController().signal);
+  expect(facts.recruiterMailHistory).toEqual(history);
+  expect(deps.readRoleMail).not.toHaveBeenCalled();
 });

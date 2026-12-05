@@ -3,6 +3,28 @@ import { MessageBlock as MessageBlockSchema } from "@rakazo/contracts";
 import type { Prisma, PrismaClient } from "./client.js";
 import { IsolationError } from "./scope.js";
 
+/** Resolve the wall time as stated in its source zone; derive every other clock from that instant. */
+export function convertInterviewTime(local: string, sourceZone: string, displayZones: string[]) {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(local))
+    throw new Error("Supply the original local date and time without an offset.");
+  const wall = Temporal.PlainDateTime.from(local);
+  const earlier = wall.toZonedDateTime(sourceZone, { disambiguation: "earlier" });
+  const later = wall.toZonedDateTime(sourceZone, { disambiguation: "later" });
+  if (!earlier.toPlainDateTime().equals(wall) || !later.toPlainDateTime().equals(wall))
+    throw new Error("That local time does not exist. Check the proposed time with its source.");
+  const options = earlier.equals(later) ? [earlier] : [earlier, later];
+  return {
+    needsClockChoice: options.length > 1,
+    options: options.map(time => ({
+      utc: time.toInstant().toString(),
+      clocks: [...new Set([sourceZone, ...displayZones])].map(zone => {
+        const zoned = time.withTimeZone(zone);
+        return { zone, dateTime: zoned.toPlainDateTime().toString(), offset: zoned.offset };
+      }),
+    })),
+  };
+}
+
 export function interviewClock(start: string, zone: string) {
   const instant = Temporal.Instant.from(start);
   const chosen = instant.toZonedDateTimeISO(zone);

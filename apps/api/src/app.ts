@@ -11,6 +11,7 @@ import type {
   RealtimeFanout,
   SandboxProvider,
   TransactionalEmailProvider,
+  WebProvider,
 } from "@rakazo/adapter-kit";
 import type {
   ComposioProvider,
@@ -189,6 +190,7 @@ export async function createApp(
     email?: TransactionalEmailProvider;
     billing?: BillingProvider;
     remoteConnectors?: RemoteConnectorDependencies;
+    web?: WebProvider;
     logger?: Logger;
     runtime?: AgentRuntime;
     contextStrategy?: AgentContextStrategy;
@@ -204,6 +206,7 @@ export async function createApp(
     email: emailOverride,
     billing: billingOverride,
     remoteConnectors,
+    web: webOverride,
     logger: loggerOverride,
     runtime: runtimeOverride,
     contextStrategy,
@@ -349,7 +352,9 @@ export async function createApp(
     prisma,
     secrets,
     {
+      artifacts,
       deferSequenceObservation,
+      webOrigin: env.webOrigin,
       apiUrl: env.apiUrl,
       jobs,
       stdioEnabled: env.mcpStdioEnabled,
@@ -577,7 +582,7 @@ export async function createApp(
     onTicketChange: ticketChanges,
     ticketBoardEnabled,
     messaging: messaging ? createMessagingContextLoader(prisma) : undefined,
-    web: createWebProvider(),
+    web: webOverride ?? createWebProvider(),
     profileReader: createExaPageReader(),
     cloudAgent,
   });
@@ -611,6 +616,7 @@ export async function createApp(
     workerId: "api",
     runtime,
     secretStore: secrets,
+    judge: judgeSettings,
     deploymentModelKey: env.deploymentModelKey,
     deploymentModelConfigured: env.deploymentModelConfigured,
     messaging,

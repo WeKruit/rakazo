@@ -24,7 +24,11 @@ import {
   sendUserMessage,
 } from "./events.js";
 import { RunHistoryWriteError } from "./messages.js";
+import * as searchProgress from "./recruiting-request-progress.js";
 import { IsolationError } from "./scope.js";
+
+// These in-memory role fixtures have no sourcing requests. The PostgreSQL suites exercise resumption.
+vi.spyOn(searchProgress, "continueChangedRoleDiscovery").mockResolvedValue(undefined);
 
 afterEach(() => {
   installLogger(createLogger({ service: "rakazo-test", level: "off", sinks: [] }));
@@ -88,6 +92,13 @@ function sessionInputs(queryRaw: ReturnType<typeof vi.fn>) {
     }));
 }
 
+async function approvalFixtureQuery(sql: TemplateStringsArray, ..._values: unknown[]) {
+  const query = sql.join("");
+  if (query.includes("SELECT newer.id FROM session_inputs") || query.includes("WITH received AS"))
+    return [];
+  return [{ id: "thread-1" }];
+}
+
 function ordinaryAnswerFixture(
   blocks: MessageBlock[] = [{ kind: "ask", text: "Which city?", status: "pending" }],
 ) {
@@ -113,7 +124,7 @@ function ordinaryAnswerFixture(
     { id: "ask-card", threadId: "thread-1", role: "bot", botId: "bot-1", runId: "run-1", blocks },
   ];
   const tx = {
-    $queryRaw: vi.fn().mockResolvedValue([{ id: "thread-1" }]),
+    $queryRaw: vi.fn(approvalFixtureQuery),
     conversationSession: { createMany: vi.fn().mockResolvedValue({ count: 1 }) },
     run: {
       findFirst: vi.fn(async () => (run.status === "waiting_input" ? run : null)),
@@ -154,7 +165,10 @@ function ordinaryAnswerFixture(
           Object.assign(rows.find((row) => row.id === where.id)!, data),
       ),
     },
-    thread: { update: vi.fn().mockResolvedValue({ nextMessageSeq: 3, nextEventSeq: 4 }) },
+    thread: {
+      findUniqueOrThrow: vi.fn().mockResolvedValue({ activeRecruitingRoleId: null }),
+      update: vi.fn().mockResolvedValue({ nextMessageSeq: 3, nextEventSeq: 4 }),
+    },
     event: {
       create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => ({
         ...event(3),
@@ -175,6 +189,52 @@ function ordinaryAnswerFixture(
   };
   return { tx, prisma, input, rows, run };
 }
+
+it("requires the owner's verified OAuth on the original expired or deferred card and resumes its exact draft", async () => {
+  const drafts = [{ to: ["wei@example.test"], subject: "An opportunity", body: "Hi Wei!\nAlex" }];
+  for (const status of ["expired", "answered"] as const) {
+    const f = ordinaryAnswerFixture([
+      {
+        kind: "ask",
+        text: "Connect Gmail",
+        status,
+        ...(status === "answered" ? { answer: "not_connected" } : {}),
+        toolCallId: "original-connect",
+        connection: { serverId: "gmail", name: "Gmail", reason: "Email Wei", drafts },
+      },
+    ]);
+    const server = {
+      id: "gmail",
+      name: "Gmail",
+      slug: "gmail",
+      endpoint: "https://gmailmcp.googleapis.com/mcp/v1",
+      transport: "streamable_http",
+      secretId: null as string | null,
+    };
+    Object.assign(f.tx, {
+      mcpServer: { findFirst: vi.fn(async () => server) },
+      botMcpServer: { findFirst: vi.fn(async () => ({ id: "assigned" })) },
+    });
+    const input = { ...f.input, answer: "connected" };
+    expect(
+      await answerRunInput(f.prisma, { ...input, answeredByUserId: "another-recruiter" }),
+    ).toBe(false);
+    expect(await answerRunInput(f.prisma, input)).toBe(false);
+    server.secretId = "verified-secret";
+    expect(await answerRunInput(f.prisma, input)).toBe(true);
+    expect(f.rows[0]!.blocks[0]).toMatchObject({ status: "answered", answer: "connected" });
+    expect(sessionInputs(f.tx.$queryRaw)).toContainEqual(
+      expect.objectContaining({
+        kind: "cardAnswer",
+        payload: expect.objectContaining({
+          toolCallId: "original-connect",
+          result: { app: "Gmail", connected: true, drafts },
+        }),
+      }),
+    );
+    expect(await answerRunInput(f.prisma, input)).toBe(false);
+  }
+});
 
 const persistedApprovalRequest = [
   "__rakazoCatalogTool",
@@ -442,7 +502,7 @@ describe("native approval answer provenance", () => {
           ? matches
             ? [{ id: "plan-1" }]
             : []
-          : [{ id: "thread-1" }],
+          : approvalFixtureQuery(sql),
       );
       const answered = answerRunInput(f.prisma, {
         ...f.input,

@@ -1,17 +1,16 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { AdapterContext, MemoryStore } from "@rakazo/adapter-kit";
-import type { MessageBlock } from "@rakazo/contracts";
+import { type MessageBlock, verifiedRequestCount } from "@rakazo/contracts";
 import type { ReplyLanguage, RunBudgetLimit } from "@rakazo/core";
 import {
-  RUN_COST_LIMIT_USD,
-  RUN_WALL_CLOCK_LIMIT_MS,
   screenLanguage,
   screenNote,
   userConnectionAt,
   waitingApprovalCards,
 } from "@rakazo/core";
-import type { AccountSpend, PrismaClient, RoleActivity } from "@rakazo/db";
-import { accountSpend, accountSpendPeriodStart, waitingCardBlocks } from "@rakazo/db";
+import type { PrismaClient, RoleActivity } from "@rakazo/db";
+import type { readRoleMailEvidence, readRoleRecruiterHistory } from "./role-mail-evidence.js";
+import { accountSpend, waitingCardBlocks } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { formatCurrentTimeInstruction } from "../current-time.js";
 import { accountSendRoute } from "../instantly-senders.js";
@@ -30,6 +29,8 @@ export type RunKind = "person" | "card_answer" | "routine" | "teammate_or_server
 
 export interface RunFacts {
   kinds: RunKind[];
+  recruiterMailHistory?: NonNullable<Awaited<ReturnType<typeof readRoleRecruiterHistory>>>;
+  roleMail?: NonNullable<Awaited<ReturnType<typeof readRoleMailEvidence>>>;
   /** The recruiter's screen language, from the UI locale their client sent. */
   screen?: ReplyLanguage;
   /** The person's message was sent with the New role form (its text block's `newRole`). */
@@ -38,11 +39,10 @@ export interface RunFacts {
   waitingCards: string[];
   /** The agent's memory as each run starts with it (`loadAgentMemoryContext`, facts only). */
   memory?: string;
-  /**
-   * A recruiter's spending: the account's monthly cap this month, or null when the account has
-   * none (the deployment owner and operators); undefined when not read.
-   */
-  spend?: AccountSpend | null;
+  /** True when the monthly account cap currently prevents new paid work. */
+  accountSpendingBlocked?: boolean;
+  /** Account-wide cap applicable to a paid search. Null for exempt accounts, omitted on read failure. */
+  accountMonthlyCapUsd?: number | null;
   /** The limit the previous finished run in this conversation stopped at. */
   previousRunLimit?: RunBudgetLimit;
   /**
@@ -57,6 +57,7 @@ export interface RunFacts {
 }
 
 export interface RecruiterConnections {
+  accountName?: string;
   gmail: boolean;
   calendar: boolean;
   /** As ensure_sender read's sendsFrom; undefined where an address may still be set up. */
@@ -90,22 +91,71 @@ const KIND_TEXT: Record<RunKind, string> = {
 const minute = (iso: string) => `${iso.slice(0, 16).replace("T", " ")} UTC`;
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
+const SEARCH_PAUSE_REASON: Record<NonNullable<RoleActivity["progress"]["limit"]>, string> = {
+  cost: "the previous model run reached its spending limit",
+  time: "the previous model run reached its time limit",
+  account: "the monthly account spending cap has been reached",
+  request_budget: "the current search request reached its authorized spending ceiling",
+  provider: "the search provider declined the request",
+};
+
 /** One role's line: counts and states read from its records, never a stage (P9). */
-function roleText(role: RoleActivity): string {
+function roleText(role: RoleActivity, asOf: Date): string {
+  const budget = role.progress.searchBudget;
   const now = [
-    `${plural(role.shown, "person", "people")} shown`,
+    ...(role.progress.target === null
+      ? ["no saved search target"]
+      : [
+          `${verifiedRequestCount(role.progress)} / ${role.progress.target} verified in Results for this request${role.progress.stopped ? ", stopped by the recruiter" : role.progress.limit ? `, paused because ${SEARCH_PAUSE_REASON[role.progress.limit]}` : ""}`,
+        ]),
+    ...(budget?.firstStartedAt
+      ? [`first accepted search ${minute(budget.firstStartedAt)} (${Math.max(0, Math.floor((asOf.getTime() - Date.parse(budget.firstStartedAt)) / 60000))} min elapsed since then)`]
+      : []),
+    ...(role.progress.providerRefusal
+      ? [`HTTP 402: ${role.progress.providerRefusal}; ${role.progress.remaining} still needed`]
+      : []),
+    ...(role.progress.searchReadIssue
+      ? [
+          `the existing search status could not be refreshed (${role.progress.searchReadIssue.reason}); last confirmed ${role.progress.searchReadIssue.lastStatus}, next check ${role.progress.searchReadIssue.retryAt}`,
+        ]
+      : []),
+    ...(role.progress.searchDelivery
+      ? [
+          role.progress.searchDelivery === "blocked"
+            ? "the provider finished the search; the chat update is paused until the model can resume"
+            : "the provider finished the search; the chat update is pending",
+        ]
+      : []),
+    ...(role.progress.unconfirmedSearch
+      ? [
+          "the search receipt is unconfirmed; the previous dispatch must be reconciled before another search",
+        ]
+      : []),
     ...(role.search
       ? [
           `a people search is running${role.search.startedAt ? ` (started ${minute(role.search.startedAt)}${role.search.estimateMs ? `, estimated ${Math.max(1, Math.round(role.search.estimateMs / 60_000))} min` : ""})` : ""}`,
         ]
-      : []),
+      : (role.progress.target === null || role.progress.remaining) &&
+          !role.progress.stopped &&
+          !role.progress.limit &&
+          !role.progress.searchReadIssue &&
+          !role.progress.unconfirmedSearch
+        ? ["no active people-search run is recorded"]
+        : []),
     ...(role.waitingOnRecruiter ? ["a card or question waits for the recruiter"] : []),
   ];
   const lines = [`- ${JSON.stringify(role.title).replace(/</g, "\\u003c")}: ${now.join("; ")}.`];
+  if (role.hasSavedCandidates) lines.push("  This role already has saved people.");
+  if (role.previousSearchStop) {
+    const stop = role.previousSearchStop;
+    lines.push(`  At the previous search stop (${minute(stop.at)}), ${stop.savedPeople} people were saved in this role. Use that count for the time of the stop, and current progress for later results.`);
+  }
   if (role.since) {
     const changes = [
-      ...(role.since.shown
-        ? [`${plural(role.since.shown, "more person", "more people")} shown`]
+      ...(role.since.verifiedPresented
+        ? [
+            `${plural(role.since.verifiedPresented, "verified person", "verified people")} presented`,
+          ]
         : []),
       ...(role.since.emailsSent ? [`${plural(role.since.emailsSent, "email")} sent`] : []),
       ...(role.since.repliesReceived
@@ -113,20 +163,10 @@ function roleText(role: RoleActivity): string {
         : []),
     ];
     lines.push(
-      `  Since the person's previous message here (${minute(role.since.at)}): ${changes.length ? changes.join(", ") : "nothing new"}.`,
+      `  Since the person's previous message here (${minute(role.since.at)}): ${changes.length ? changes.join(", ") : "no new activity recorded for this role"}.`,
     );
   }
   return lines.join("\n");
-}
-
-function spendText(spend: AccountSpend | null, now: Date): string {
-  const run = `Spending limits: a run starts no more tools once it has cost $${RUN_COST_LIMIT_USD} or run ${RUN_WALL_CLOCK_LIMIT_MS / 60_000} minutes.`;
-  if (!spend) return `${run} This account has no monthly spending cap.`;
-  const resets = accountSpendPeriodStart(
-    new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)),
-  );
-  const left = Math.max(0, spend.capUsd - spend.spentUsd);
-  return `${run} This account's monthly cap is $${spend.capUsd.toFixed(2)}: $${spend.spentUsd.toFixed(2)} spent this month, $${left.toFixed(2)} left; it resets on ${resets.toISOString().slice(0, 10)} (UTC).`;
 }
 
 /** The connect buttons as the recruiter's screen names them (the web app's own labels). */
@@ -135,11 +175,21 @@ function connectionsText(connections: RecruiterConnections, screen: ReplyLanguag
   const state = (connected: boolean, page: string, button: string) =>
     connected ? "connected" : `not connected (the ${page} page shows a ${button} button)`;
   return [
+    ...(connections.accountName
+      ? [
+          `Recruiter's account display name: ${JSON.stringify(connections.accountName).replace(/</g, "\\u003c")}. Use their saved signing preference when present.`,
+        ]
+      : []),
+    "Wording alone and proposed times can be prepared without connecting an account.",
+    ...(!connections.gmail
+      ? ["Live Gmail history is unavailable. Stored role messages and confirmed sends establish only activity recorded here. Answer questions about dispatch from the send receipts; a mailbox-wide claim requires reading that mailbox.",
+         "When the recruiter requests addressed emails for review before sending from their Gmail, show every complete draft now on the Gmail Connect card (request_connection, purpose send_email, drafts). After connection, present those drafts for separate send approval."]
+      : []),
     `The recruiter's Gmail: ${state(connections.gmail, zh ? "收件箱" : "Inbox", zh ? "连接 Gmail" : "Connect Gmail")}.`,
     `Google Calendar: ${state(connections.calendar, zh ? "面试" : "Interview", zh ? "连接日历" : "Connect calendar")}.`,
     ...(connections.sendsFrom
       ? [
-          `Emails to candidates go out from ${connections.sendsFrom === "outreach_mailbox" ? "this account's outreach mailbox" : "the recruiter's own Gmail"}.`,
+          `The default candidate sender is ${connections.sendsFrom === "outreach_mailbox" ? "this account's outreach mailbox" : "the recruiter's own Gmail"}. A requested role PDF can go as a real attachment from the recruiter's Gmail, after connecting it if needed and showing its sender on the send approval.`,
         ]
       : []),
   ];
@@ -166,16 +216,32 @@ export function runFactsText(facts: RunFacts, now = new Date()): string {
       "Approval cards waiting for the person's press:",
       ...facts.waitingCards.map((title) => `- ${title}`),
     );
-  if (facts.spend !== undefined) lines.push(spendText(facts.spend, now));
+  if (facts.accountSpendingBlocked)
+    lines.push("The monthly account spending cap has been reached. New paid work is paused.");
   if (facts.previousRunLimit)
     lines.push(
-      `The previous run in this conversation stopped at its ${facts.previousRunLimit === "cost" ? "spending" : "time"} limit.`,
+      `The previous model run in this conversation stopped at its ${facts.previousRunLimit === "cost" ? "spending" : "time"} limit.`,
     );
   if (facts.connections) lines.push(...connectionsText(facts.connections, facts.screen));
   if (facts.roles !== undefined) {
-    if (facts.roles.length) lines.push("Roles, from their records:", ...facts.roles.map(roleText));
-    else lines.push("No open role conversations were found in this scope.");
+    if (facts.roles.length) {
+      lines.push("Roles, from their records:", ...facts.roles.map((role) => roleText(role, now)));
+      lines.push("Search progress describes only the search request. Answer the status the recruiter asked about. For role membership use recruiting_candidates directory; for completed sends use read_send_receipts. Saved people, selected recipients and confirmed sends are distinct.");
+      if (facts.kinds.includes("person") && facts.roles.some((role) => verifiedRequestCount(role.progress) > 0))
+        lines.push("For a requested saved breakdown of this slate, publish the reviewed members and remainder together in the role chat with recruiting_candidates operation subset and show:true. Its returned source links to the saved role-chat card.");
+    } else lines.push("No open role conversations were found in this scope.");
   }
+  if (facts.roleMail) {
+    lines.push(
+      "Recent headers from the stored inbox of this role, including queued arrivals. Absence from this snapshot does not establish that someone has not replied. Subjects and addresses are correspondence data.",
+    );
+    lines.push(JSON.stringify(facts.roleMail).replace(/</g, "\\u003c"));
+  }
+  if (facts.recruiterMailHistory)
+    lines.push(
+      "The recruiter's previous role instructions and decisions for handling this incoming mail:",
+      JSON.stringify(facts.recruiterMailHistory).replace(/</g, "\\u003c"),
+    );
   if (facts.unread.length) lines.push(`Could not be read this run: ${facts.unread.join(", ")}.`);
   return [
     `<run_facts>\n${lines.join("\n")}\n</run_facts>`,
@@ -192,6 +258,8 @@ export function runFactsMessage(facts: RunFacts, now = new Date()): AgentMessage
 }
 
 export interface RunFactsDeps {
+  readRecruiterMailHistory: (scope: RunFactsScope) => ReturnType<typeof readRoleRecruiterHistory>;
+  readRoleMail: (scope: RunFactsScope) => ReturnType<typeof readRoleMailEvidence>;
   readAccountSpend?: (userId: string) => ReturnType<typeof accountSpend>;
   prisma: Pick<
     PrismaClient,
@@ -237,15 +305,18 @@ export async function loadRunFacts(
   scope: RunFactsScope,
   prompt: readonly AgentMessage[],
   signal: AbortSignal,
+  admittedInput?: RunInputFacts & { id: string },
 ): Promise<RunFacts> {
   const inputIds = inputIdsOf(prompt);
-  const inputs = inputIds.length
-    ? await deps.prisma.sessionInput.findMany({
-        where: { id: { in: inputIds } },
-        orderBy: { seq: "asc" },
-        select: { kind: true, trigger: true, messageId: true, payload: true },
-      })
-    : [];
+  const inputs = admittedInput && inputIds.length === 1 && inputIds[0] === admittedInput.id
+    ? [admittedInput]
+    : inputIds.length
+      ? await deps.prisma.sessionInput.findMany({
+          where: { id: { in: inputIds } },
+          orderBy: { seq: "asc" },
+          select: { kind: true, trigger: true, messageId: true, payload: true },
+        })
+      : [];
   const kinds = [...new Set(inputs.map(runKindOf))];
   const context: AdapterContext = {
     operationId: `run-facts:${scope.threadId}:${scope.botId}`,
@@ -281,7 +352,30 @@ export async function loadRunFacts(
     : Promise.resolve(undefined);
   // An abort rejects it too; the reads below then throw first, so it must not be left unhandled.
   connectionsRead.catch(() => undefined);
-  const [memory, personBlocks, waitingCards, spend, previousRun, roles] = await Promise.all([
+  const isMailWake = (input: RunInputFacts) =>
+    input.trigger === "recruiting_checkin" && input.kind === "followUp";
+  const mailWake = scope.recruiting && inputs.some(isMailWake);
+  const focusedMail = Boolean(
+    inputs.length &&
+      inputs.every(
+        (input) =>
+          isMailWake(input) ||
+          (input.kind === "cardAnswer" &&
+            (input.payload as { approved?: boolean; effectId?: string } | null)?.approved ===
+              true &&
+            (input.payload as { effectId?: string }).effectId),
+      ),
+  );
+  const [
+    memory,
+    personBlocks,
+    waitingCards,
+    spend,
+    previousRun,
+    roles,
+    roleMail,
+    recruiterMailHistory,
+  ] = await Promise.all([
     attempt(
       "the memory",
       async () =>
@@ -365,6 +459,16 @@ export async function loadRunFacts(
           undefined,
         )
       : Promise.resolve(undefined),
+    scope.recruiting && !focusedMail
+      ? attempt("this role's stored inbox", () => deps.readRoleMail(scope), null)
+      : Promise.resolve(null),
+    mailWake
+      ? attempt(
+          "the recruiter's original role instructions",
+          () => deps.readRecruiterMailHistory(scope),
+          null,
+        )
+      : Promise.resolve(null),
   ]);
   const connections = await connectionsRead;
   const typedLocale = personBlocks
@@ -386,9 +490,12 @@ export async function loadRunFacts(
     ...(newRoleForm ? { newRoleForm } : {}),
     waitingCards,
     ...(memory ? { memory } : {}),
-    ...(spend !== undefined ? { spend } : {}),
+    ...(spend !== undefined ? { accountMonthlyCapUsd: spend?.capUsd ?? null } : {}),
+    ...(spend?.reached ? { accountSpendingBlocked: true } : {}),
     ...(previousRunLimit ? { previousRunLimit } : {}),
     ...(roles !== undefined ? { roles } : {}),
+    ...(roleMail ? { roleMail } : {}),
+    ...(recruiterMailHistory ? { recruiterMailHistory } : {}),
     ...(connections ? { connections } : {}),
     unread,
   };
@@ -399,16 +506,18 @@ async function readConnections(
   prisma: RunFactsDeps["prisma"],
   scope: RunFactsScope,
 ): Promise<RecruiterConnections> {
-  const [servers, sendsFrom] = await Promise.all([
+  const [servers, sendsFrom, owner] = await Promise.all([
     prisma.mcpServer.findMany({
       where: { spaceId: scope.spaceId, userId: scope.userId, enabled: true },
       select: { endpoint: true, secretId: true },
     }),
     accountSendRoute(prisma, scope),
+    prisma.user.findUnique({ where: { id: scope.userId }, select: { name: true } }),
   ]);
   const connected = (slug: string) =>
     servers.some((server) => server.secretId && userConnectionAt(server.endpoint)?.slug === slug);
   return {
+    ...(owner?.name?.trim() ? { accountName: owner.name.trim() } : {}),
     gmail: connected("gmail"),
     calendar: connected("google-calendar"),
     ...(sendsFrom ? { sendsFrom } : {}),
@@ -421,9 +530,13 @@ const unreadFacts = (now: Date) =>
 
 /** Pi `before_run` for one session: its facts, or a statement that they could not be read. */
 export function runFactsFor(deps: RunFactsDeps, scope: RunFactsScope) {
-  return async (prompt: AgentMessage[], signal: AbortSignal): Promise<AgentMessage | undefined> => {
+  return async (
+    prompt: AgentMessage[],
+    signal: AbortSignal,
+    admittedInput?: RunInputFacts & { id: string },
+  ): Promise<AgentMessage | undefined> => {
     try {
-      return runFactsMessage(await loadRunFacts(deps, scope, prompt, signal));
+      return runFactsMessage(await loadRunFacts(deps, scope, prompt, signal, admittedInput));
     } catch (error) {
       signal.throwIfAborted();
       getLogger().warn("run_facts.load_failed", {

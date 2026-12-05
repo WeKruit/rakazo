@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
 /**
  * The raw RFC 2822 message a Gmail send posts, and the reply headers it takes from its thread.
@@ -22,6 +22,7 @@ export class GmailAnswerError extends Error {
 /** What a reply in a thread carries from its parent message. */
 export type GmailReplyHeaders = {
   mailbox?: string;
+  parentMessageId?: string;
   subject: string;
   inReplyTo?: string;
   references: string[];
@@ -87,6 +88,7 @@ export function gmailReplyHeaders(
     // RFC 2822 3.6.5: one "Re: " before the parent's subject, never a second one.
     subject: subject.slice(0, 3).toLowerCase() === "re:" ? subject : `Re: ${subject}`.trim(),
     inReplyTo: id,
+    parentMessageId: String(parent.id),
     threadFingerprint: createHash("sha256")
       .update(JSON.stringify(visible.map((message) => message.id)))
       .digest("hex"),
@@ -94,14 +96,22 @@ export function gmailReplyHeaders(
   };
 }
 
+export function gmailDispatchMessageId(sourceId: string, mailbox: string, executionId: string) {
+  const digest = createHash("sha256").update(JSON.stringify([sourceId, mailbox.toLowerCase(), executionId])).digest("hex");
+  return `<${digest}@mail.wekruit.com>`;
+}
+
 export function gmailRawMessage(input: {
   from: string;
   to: string;
   subject: string;
   body: string;
+  messageId?: string;
   reply?: Omit<GmailReplyHeaders, "subject">;
+  attachment?: { name: string; bytes: Uint8Array };
 }): string {
   const headers = [
+    ...(input.messageId ? [`Message-ID: ${input.messageId}`] : []),
     `From: ${input.from}`,
     `To: ${input.to}`,
     `Subject: ${mimeHeader(input.subject)}`,
@@ -111,11 +121,45 @@ export function gmailRawMessage(input: {
       ? [`References: ${input.reply.references.join("\r\n ")}`]
       : []),
     "MIME-Version: 1.0",
+  ];
+  const textHeaders = [
     'Content-Type: text/plain; charset="UTF-8"',
     "Content-Transfer-Encoding: base64",
   ];
   const body = Buffer.from(input.body, "utf8").toString("base64").replace(/.{76}/g, "$&\r\n");
-  return Buffer.from(`${headers.join("\r\n")}\r\n\r\n${body}`, "utf8").toString("base64url");
+  if (!input.attachment)
+    return Buffer.from(
+      `${[...headers, ...textHeaders].join("\r\n")}\r\n\r\n${body}`,
+      "utf8",
+    ).toString("base64url");
+  const boundary = `rakazo-${randomUUID()}`;
+  const name = encodeURIComponent(input.attachment.name).replace(
+    /[!'()*]/g,
+    (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
+  const encoded = Buffer.from(input.attachment.bytes)
+    .toString("base64")
+    .replace(/.{76}/g, "$&\r\n");
+  return Buffer.from(
+    [
+      ...headers,
+      `Content-Type: multipart/mixed; boundary="${boundary}"`,
+      "",
+      `--${boundary}`,
+      ...textHeaders,
+      "",
+      body,
+      `--${boundary}`,
+      "Content-Type: application/pdf",
+      `Content-Disposition: attachment; filename*=UTF-8''${name}`,
+      "Content-Transfer-Encoding: base64",
+      "",
+      encoded,
+      `--${boundary}--`,
+      "",
+    ].join("\r\n"),
+    "utf8",
+  ).toString("base64url");
 }
 
 /**

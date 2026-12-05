@@ -6,6 +6,10 @@ import { afterEach, expect, it, vi } from "vitest";
 vi.mock("@lingui/react/macro", () => ({
   useLingui: () => ({ t: (strings: TemplateStringsArray) => strings.join("") }),
 }));
+vi.mock("./KnowledgeSection", () => ({
+  AgentSkills: () => <p>Personal skill editor</p>,
+  SpaceMemorySection: () => <p>Signed-in account memory</p>,
+}));
 vi.mock("./AccountSettingsOverlay", () => ({
   GeneralSettingsPanels: () => <p>Account preferences</p>,
   ComputerSettingsPanel: () => null,
@@ -62,4 +66,21 @@ it("retains the three sections for the deployment owner", async () => {
     expect(view.querySelector(`[data-testid="settings-nav-${section}"]`)).not.toBeNull();
   expect(view.getAttribute("data-settings-section")).toBe("updates");
   expect(view.textContent).toContain("Software updates");
+});
+
+it("opens the personal skill editor for an ordinary account", async () => {
+  const view = await mount(false);
+  const skills = view.querySelector<HTMLButtonElement>('[data-testid="settings-nav-skills"]');
+  expect(skills).not.toBeNull();
+  await act(async () => skills!.click());
+  expect(view.getAttribute("data-settings-section")).toBe("skills");
+  expect(view.textContent).toContain("Personal skill editor");
+});
+
+it("opens saved account memory from the recruiter's settings", async () => {
+  await mount(false);
+  const button = [...document.querySelectorAll("button")].find((item) => item.textContent === "Memory");
+  expect(button).toBeDefined();
+  await act(async () => button!.click());
+  expect(document.body.textContent).toContain("Signed-in account memory");
 });

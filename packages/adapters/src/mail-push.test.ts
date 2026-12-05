@@ -1,3 +1,4 @@
+import { recruitingGlobalGroupId } from "@rakazo/db";
 import type { PrismaClient } from "@rakazo/db";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { InstantlyEmulator } from "./instantly-emulator.js";
@@ -103,9 +104,13 @@ describe("Instantly reply push", () => {
     expect(isInstantlyPush(`Bearer ${instantlyPushToken("key-2")}`, "key-1")).toBe(false);
   });
 
-  it("starts the check-in of the role whose campaign got the reply, and only that", async () => {
+  it("queues the campaign conversations and only their verified account mailbox", async () => {
     const prisma = {
+      $queryRaw: vi.fn(async () => []),
       recruitingRoleCampaign: { findMany: vi.fn(async () => [{ roleId: "role-1" }]) },
+      thread: { findMany: vi.fn().mockResolvedValueOnce([{ userId: "u", spaceId: "s" }]).mockResolvedValueOnce([
+        { id: "account-thread", userId: "u", spaceId: "s", groupId: recruitingGlobalGroupId({ userId: "u", spaceId: "s" }) },
+      ]) },
       // A one-off campaign from before every email belonged to a role.
       externalEffect: {
         findMany: vi.fn(async () => [{ run: { threadId: "one-off-thread" } }]),
@@ -120,10 +125,11 @@ describe("Instantly reply push", () => {
         { prisma, jobs },
         { event_type: "reply_received", campaign_id: "c-1" },
       ),
-    ).toBe(2);
+    ).toBe(3);
     expect(jobs.enqueue.mock.calls.map(([job]) => job.payload)).toEqual([
       { threadId: "one-off-thread" },
       { threadId: "role-thread" },
+      { threadId: "account-thread" },
     ]);
     expect(
       await receiveInstantlyPush(
@@ -131,7 +137,7 @@ describe("Instantly reply push", () => {
         { event_type: "email_sent", campaign_id: "c-1" },
       ),
     ).toBe(0);
-    expect(jobs.enqueue).toHaveBeenCalledTimes(2);
+    expect(jobs.enqueue).toHaveBeenCalledTimes(3);
   });
 });
 
@@ -143,6 +149,7 @@ describe("Gmail reply push", () => {
 
   it("watches each connected mailbox and keeps whose address it is", async () => {
     const prisma = {
+      $queryRaw: vi.fn(async () => []),
       mcpServer: { findMany: vi.fn(async () => servers) },
     } as unknown as PrismaClient;
     const watched: unknown[] = [];
@@ -175,6 +182,7 @@ describe("Gmail reply push", () => {
       { id: "thread-1", activeRecruitingRole: null },
     ]);
     const prisma = {
+      $queryRaw: vi.fn(async () => []),
       externalEffect: { findMany: vi.fn(async () => []) },
       recruitingRoleCampaign: { findMany: vi.fn(async () => []) },
       mcpServer: { findMany: vi.fn(async () => []) },
@@ -220,6 +228,7 @@ describe("Gmail reply push", () => {
     });
     const sweep = vi.fn(async (_query: unknown) => []);
     const prisma = {
+      $queryRaw: vi.fn(async () => []),
       externalEffect: {
         findMany: vi.fn(async () => [sentIn("t-1", "conv-1"), sentIn("t-2", "conv-2")]),
       },
@@ -268,6 +277,7 @@ describe("Gmail reply push", () => {
       { id: "thread-1", activeRecruitingRole: null },
     ]);
     const prisma = {
+      $queryRaw: vi.fn(async () => []),
       externalEffect: { findMany: vi.fn(async () => []) },
       recruitingRoleCampaign: { findMany: vi.fn(async () => []) },
       mcpServer: { findMany: vi.fn(async () => []) },

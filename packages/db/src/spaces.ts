@@ -1,3 +1,4 @@
+import { ensureStageCandidateProfiles } from "./recruiting-stage-contacts.js";
 import { randomUUID } from "node:crypto";
 import type { PrismaClient } from "./client.js";
 import { Prisma } from "./client.js";
@@ -234,6 +235,7 @@ export async function createSpaceForMember(
           name,
           createdAt,
         });
+        await ensureStageCandidateProfiles(tx, [{ userId: input.userId, spaceId }]);
         await createSpaceDefaults(tx, {
           spaceId,
           userId: input.userId,

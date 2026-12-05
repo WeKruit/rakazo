@@ -23,6 +23,7 @@ export function googleCalendarToolResult(
   toolName: string,
   args: Row,
   result: CallToolResult,
+  roleCalendar?: { path: string; sourceId: string },
 ): CallToolResult {
   const read = toolName === "get_event";
   if (result.isError || (!read && !GOOGLE_CALENDAR_EVENT_WRITES.includes(toolName))) return result;
@@ -39,6 +40,17 @@ export function googleCalendarToolResult(
   const receipt = {
     event: event && {
       id: event.id,
+      ...(roleCalendar
+        ? {
+            eventPage:
+              roleCalendar.path +
+              "?" +
+              new URLSearchParams({
+                view: "interview",
+                event: roleCalendar.sourceId + ":" + event.id,
+              }),
+          }
+        : {}),
       status: event.status ?? null,
       start: event.start ?? null,
       end: event.end ?? null,
@@ -72,7 +84,8 @@ export function googleCalendarToolResult(
 /** One read on the same calendar source as the write, through the tools the bot holds. */
 async function readSameCalendar(
   input: {
-    connector: ConnectorProvider;
+    connector: Pick<ConnectorProvider, "execute" | "resolveCall"> &
+      Partial<Pick<ConnectorProvider, "discoverTools">>;
     context: AdapterContext;
     route: ConnectorRoute;
     authorize: (route: ConnectorRoute) => Promise<void>;
@@ -95,7 +108,7 @@ async function readSameCalendar(
     value.toolName === route.toolName;
   await input.authorize(route);
   const executionId = `${input.context.operationId}:calendar-${toolName}`;
-  const direct = (await input.connector.discoverTools(input.context)).find((tool) =>
+  const direct = (await input.connector.discoverTools?.(input.context))?.find((tool) =>
     same(tool.route),
   );
   const resolved = direct
@@ -122,7 +135,7 @@ async function readSameCalendar(
 
 /** Execute one known calendar route through its normal assignment check and read its provider result. */
 export async function readCalendarResult(
-  connector: ConnectorProvider,
+  connector: Pick<ConnectorProvider, "execute">,
   call: ConnectorCall,
   context: AdapterContext,
 ): Promise<Row> {
@@ -136,6 +149,18 @@ export async function readCalendarResult(
   if (results.length !== 1 || !body || envelope?.isError === true || "error" in (envelope ?? {}))
     throw new Error("Calendar read failed");
   return body;
+}
+
+/** Primary calendar identity from this exact connected account, before a host is promised. */
+export async function primaryCalendarOrganizer(input: Parameters<typeof readSameCalendar>[0]) {
+  const page = await readSameCalendar(input, "list_calendars", {});
+  const primary = Array.isArray(page.calendars)
+    ? page.calendars.map(record).filter((row) => row?.primary === true)
+    : [];
+  const address = primary.length === 1 ? primary[0]?.id : null;
+  if (typeof address !== "string" || !address.includes("@"))
+    throw new Error("The connected calendar did not identify its primary organizer.");
+  return address;
 }
 
 const dateTime = (value: unknown) => {

@@ -10,7 +10,7 @@ import {
   GMAIL_MCP_ENDPOINT,
 } from "@rakazo/core";
 import { mcpObject } from "@rakazo/core/node/approval-effect-key";
-import type { PrismaClient } from "@rakazo/db";
+import { readRecruitingGmailSends, type PrismaClient } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import addressparser from "nodemailer/lib/addressparser";
 import { GMAIL_THREAD_SIGNALS, gmailThreadSignals } from "./gmail-message.js";
@@ -31,7 +31,8 @@ type InboxRow = RecruitingCorrespondence["emails"][number];
  * Replies to report, and the mail read (sent and received) as rows the account Inbox stores.
  * These reads page to the end, so they always cover the whole window or throw.
  */
-type Reads = { replies: RecruitingRoleReply[]; rows: InboxRow[] };
+export type CheckinReply = RecruitingRoleReply & { original?: InboxRow };
+type Reads = { replies: CheckinReply[]; rows: InboxRow[] };
 const CATALOG_TOOL = "__rakazoCatalogTool";
 /** Saved tool calls are read in pages of this size, to the end of the window. */
 const CALLS_PAGE = 200;
@@ -123,7 +124,7 @@ export async function directRepliesSince(
   context: AdapterContext,
   since: string,
 ): Promise<Reads> {
-  const replies: RecruitingRoleReply[] = [];
+  const replies: CheckinReply[] = [];
   const rows: InboxRow[] = [];
   const names = await serverNames(
     deps.prisma,
@@ -199,6 +200,7 @@ export type GmailSend = {
   threadId: string;
   messageId: string;
   to: string;
+  mailbox?: string | null;
 };
 
 /** A saved tool call's route, arguments and result body, from its record. */
@@ -220,7 +222,12 @@ const sentRecord = (call: SavedCall) =>
   typeof call.result.threadId === "string" &&
   typeof call.result.messageId === "string" &&
   typeof call.result.to === "string"
-    ? { threadId: call.result.threadId, messageId: call.result.messageId, to: call.result.to }
+    ? {
+        threadId: call.result.threadId,
+        messageId: call.result.messageId,
+        to: call.result.to,
+        mailbox: typeof call.result.from === "string" ? call.result.from : null,
+      }
     : undefined;
 
 /** Conversations that sent email from a recruiter's own Gmail since `since`, newest first. */
@@ -235,7 +242,11 @@ export async function recentGmailSenders(
   });
   const gmail = new Set(servers.map((server) => server.id));
   if (!gmail.size) return [];
-  return gmailSenders(prisma, since, take, (call) => gmail.has(call.route.resourceId));
+  const [archived, recorded] = await Promise.all([
+    readRecruitingGmailSends(prisma, since, { take }),
+    gmailSenders(prisma, since, take, (call) => gmail.has(call.route.resourceId)),
+  ]);
+  return [...new Set([...archived.map((row) => row.conversationId), ...recorded])].slice(0, take);
 }
 
 /**
@@ -248,9 +259,14 @@ export async function gmailSendersInThreads(
   since: Date,
   take: number,
 ): Promise<string[]> {
-  return gmailSenders(prisma, since, take, (call, sent) =>
-    Boolean(threads.get(call.route.resourceId)?.has(sent.threadId)),
-  );
+  if (!threads.size) return [];
+  const [archived, recorded] = await Promise.all([
+    readRecruitingGmailSends(prisma, since, { threads, take }),
+    gmailSenders(prisma, since, take, (call, sent) =>
+      Boolean(threads.get(call.route.resourceId)?.has(sent.threadId)),
+    ),
+  ]);
+  return [...new Set([...archived.map((row) => row.conversationId), ...recorded])].slice(0, take);
 }
 
 async function gmailSenders(
@@ -387,12 +403,14 @@ export async function gmailSends(
   prisma: PrismaClient,
   conversation: Conversation,
   calls: readonly SavedCall[],
+  since: Date,
 ): Promise<GmailSend[]> {
+  const archived = await readRecruitingGmailSends(prisma, since, { conversation });
   const sends = calls.flatMap((call): GmailSend[] => {
     const sent = sentRecord(call);
     return sent ? [{ serverId: call.route.resourceId, ...sent }] : [];
   });
-  if (!sends.length) return [];
+  if (!sends.length) return archived;
   const gmail = await prisma.mcpServer.findMany({
     where: {
       id: { in: [...new Set(sends.map((send) => send.serverId))] },
@@ -404,11 +422,55 @@ export async function gmailSends(
     select: { id: true },
   });
   const ids = new Set(gmail.map((server) => server.id));
-  return sends.filter((send) => ids.has(send.serverId));
+  const unique = new Map<string, GmailSend>();
+  for (const send of [...sends.filter((send) => ids.has(send.serverId)), ...archived])
+    unique.set(JSON.stringify([send.serverId, send.messageId, send.to]), send);
+  return [...unique.values()];
 }
 
-const address = (value: unknown) =>
+export const mailHeaderAddress = (value: unknown) =>
   typeof value === "string" ? addressparser(value)[0]?.address?.trim().toLowerCase() : undefined;
+
+/** Mailbox addresses as delivered in the original To, Cc and Bcc headers. */
+export function gmailRecipientAddresses(message: Record<string, unknown>): string[] {
+  const headers = [message.toRecipients, message.ccRecipients, message.bccRecipients]
+    .flatMap((header) => Array.isArray(header) ? header : [])
+    .filter((line): line is string => typeof line === "string");
+  return addressparser(headers.join(",")).flatMap((entry) =>
+    entry.address ? [entry.address.trim().toLowerCase()] : [],
+  );
+}
+
+/** Original Gmail fields shared by the mailbox scan and the conversation that emailed the thread. */
+export function gmailEnvelopeFields(message: Record<string, unknown>) {
+  const body =
+    typeof message.plaintextBody === "string"
+      ? message.plaintextBody
+      : typeof message.htmlBody === "string"
+        ? htmlToPlainText(message.htmlBody)
+        : null;
+  const files = Array.isArray(message.attachments)
+    ? message.attachments.flatMap((raw: unknown) => {
+        const file = record(raw);
+        return typeof file?.filename === "string"
+          ? [
+              {
+                name: file.filename,
+                ...(typeof file.mimeType === "string" ? { mimeType: file.mimeType } : {}),
+              },
+            ]
+          : [];
+      })
+    : undefined;
+  return {
+    body: body ?? (typeof message.snippet === "string" ? message.snippet : ""),
+    snippet: body === null && typeof message.snippet === "string" && message.snippet.length > 0,
+    ...(files ? { receivedFiles: files } : {}),
+    ...(typeof message.originalMessageId === "string"
+      ? { originalProviderMessageId: message.originalMessageId }
+      : {}),
+  };
+}
 
 /**
  * Messages from `since` on in the Gmail threads this conversation emailed people from that the
@@ -425,14 +487,14 @@ export async function gmailRepliesSince(
   context: AdapterContext,
   since: string,
   reported: ReadonlySet<string>,
-): Promise<Reads> {
-  const sent = new Set(sends.map((send) => send.messageId));
+): Promise<Reads & { complete: boolean }> {
   const threads = new Map<string, GmailSend[]>();
   for (const send of sends) {
     const key = `${send.serverId}\n${send.threadId}`;
     threads.set(key, [...(threads.get(key) ?? []), send]);
   }
-  const replies: RecruitingRoleReply[] = [];
+  let complete = true;
+  const replies: CheckinReply[] = [];
   const rows: InboxRow[] = [];
   const names = await serverNames(
     deps.prisma,
@@ -441,7 +503,7 @@ export async function gmailRepliesSince(
   );
   for (const group of threads.values()) {
     const { serverId, threadId } = group[0]!;
-    const fresh: RecruitingRoleReply[] = [];
+    const fresh: CheckinReply[] = [];
     const thread = record(
       await readTool(
         deps,
@@ -455,29 +517,55 @@ export async function gmailRepliesSince(
     );
     const messages = thread?.messages;
     if (thread?.id !== threadId || !Array.isArray(messages)) throw new Error("unreadable thread");
-    // The recruiter's mailbox is the address our own email in this thread was sent from.
-    const mailbox = messages
-      .map((value) => record(value))
-      .find((message) => typeof message?.id === "string" && sent.has(message.id))?.sender;
-    const own = address(mailbox);
+    // Bind the live thread to the saved send before admitting any new original from it.
+    const sent = new Map<string, string>();
+    for (const value of messages) {
+      const message = record(value);
+      const mailbox = mailHeaderAddress(message?.sender);
+      if (
+        !mailbox ||
+        typeof message?.id !== "string" ||
+        (message.threadId && message.threadId !== threadId)
+      )
+        continue;
+      const recipients = gmailRecipientAddresses(message);
+      if (
+        group.some(
+          (send) =>
+            send.messageId === message.id &&
+            (!send.mailbox || mailHeaderAddress(send.mailbox) === mailbox) &&
+            recipients.includes(mailHeaderAddress(send.to) ?? ""),
+        )
+      )
+        sent.set(message.id, mailbox);
+    }
+    if (!sent.size) throw new Error("Gmail did not return the recorded original send.");
+    if (thread?.nextPageToken || group.some((send) => !sent.has(send.messageId)))
+      complete = false;
+    const mailboxes = new Set(sent.values());
     const name = names.get(serverId);
     for (const value of messages) {
       const message = record(value);
-      const from = address(message?.sender);
+      const from = mailHeaderAddress(message?.sender);
       const at = typeof message?.date === "string" ? Date.parse(message.date) : Number.NaN;
-      if (typeof message?.id !== "string") continue;
+      if (typeof message?.id !== "string" || (message.threadId && message.threadId !== threadId)) {
+        complete = false;
+        continue;
+      }
       const ours = sent.has(message.id);
+      const own =
+        sent.get(message.id) ??
+        gmailRecipientAddresses(message).find((address) => mailboxes.has(address));
+      if (!from || !own) {
+        if (!from || !gmailRecipientAddresses(message).length) complete = false;
+        continue;
+      }
       // Without labels, mail from any address but the recruiter's own is received mail.
       const theirs =
         !ours &&
         (Array.isArray(message.labelIds) ? !message.labelIds.includes("SENT") : from !== own);
       if (!ours && !theirs) continue;
-      const body =
-        typeof message.plaintextBody === "string"
-          ? message.plaintextBody
-          : typeof message.snippet === "string"
-            ? message.snippet
-            : "";
+      const envelope = gmailEnvelopeFields(message);
       const row = name
         ? RecruitingCorrespondenceSchema.shape.emails.element.safeParse({
             id: `${serverId}:${message.id}`,
@@ -493,28 +581,24 @@ export async function gmailRepliesSince(
               ? message.toRecipients.filter((to): to is string => typeof to === "string")
               : [],
             subject: typeof message.subject === "string" ? message.subject : "",
-            body: body.slice(0, 50_000),
-            snippet: typeof message.plaintextBody !== "string" || body.length > 50_000,
+            ...envelope,
             date: Number.isFinite(at) ? new Date(at).toISOString() : null,
             url: null,
           })
         : undefined;
       if (row?.success) rows.push(row.data);
+      if (!row?.success || envelope.snippet || !Number.isFinite(at)) complete = false;
       if (!theirs || !(at >= Date.parse(since))) continue;
       fresh.push({
         id: message.id,
+        ...(row?.success ? { original: row.data } : {}),
         crmCandidateId: "",
         name: null,
         email: from ?? null,
         at: new Date(at).toISOString(),
         from: from ?? null,
         subject: typeof message.subject === "string" ? message.subject : null,
-        body:
-          typeof message.plaintextBody === "string"
-            ? message.plaintextBody
-            : typeof message.snippet === "string"
-              ? message.snippet
-              : null,
+        body: envelope.body,
       });
     }
     const signals = fresh.some((reply) => !reported.has(reply.id))
@@ -539,5 +623,5 @@ export async function gmailRepliesSince(
       replies.push(headers ? { ...reply, automatic: automaticReplyKind(headers) } : reply);
     }
   }
-  return { replies, rows };
+  return { replies, rows, complete };
 }

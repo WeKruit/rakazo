@@ -55,6 +55,7 @@ it("distinguishes duplicate role titles by creation time without showing interna
       root.render(
         <RecruitingNavigation
           viewHref={(view) => `/app?view=${view}`}
+          kruitCurrent
           kruitHref="/app?view=conversation"
           groups={[
             ...groups,
@@ -368,10 +369,19 @@ it("gives each role one line of what it is doing, from the same facts as the cha
           viewHref={(view) => `/app?view=${view}`}
           kruitHref="/app?view=conversation"
           groups={[
-            group("searching", "Engineer", { shown: 12, searching: true }),
-            group("waiting", "Designer", { shown: 1, attention: "approval" }),
-            group("asking", "Analyst", { shown: 0, needsInput: true }),
-            group("quiet", "Writer", { shown: 0, searching: false }),
+            group("searching", "Engineer", {
+              progress: { requestId: "e", shortlistedCount: 7, counted: 12, target: 20, remaining: 8, stopped: false },
+              searching: true,
+            }),
+            group("waiting", "Designer", {
+              progress: { requestId: "d", shortlistedCount: 2, counted: 1, target: 10, remaining: 9, stopped: false },
+              attention: "approval",
+            }),
+            group("asking", "Analyst", {
+              progress: { requestId: "a", shortlistedCount: 0, counted: 0, target: 5, remaining: 5, stopped: false },
+              needsInput: true,
+            }),
+            group("quiet", "Writer", { searching: false }),
           ]}
           archivedGroups={[]}
           archivedGroupTotal={0}
@@ -405,9 +415,9 @@ it("gives each role one line of what it is doing, from the same facts as the cha
       ),
     );
     expect(lines).toEqual({
-      Designer: "Needs confirmation · 1 person shown",
-      Analyst: "Needs input",
-      Engineer: "Searching… · 12 people shown",
+      Designer: "Needs confirmation · 2 shortlisted candidates",
+      Analyst: "Needs input · 0 shortlisted candidates",
+      Engineer: "Searching… · 7 shortlisted candidates",
       Writer: null,
     });
   } finally {

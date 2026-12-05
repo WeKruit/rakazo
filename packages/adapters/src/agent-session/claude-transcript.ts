@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { SessionKey, SessionStore, SessionStoreEntry } from "@anthropic-ai/claude-agent-sdk";
 import type { Prisma, PrismaClient, SessionLease } from "@rakazo/db";
 import { reserveSessionSeqs } from "@rakazo/db";
+import { getLogger } from "@rakazo/logging";
 
 /** The SDK's own JSONL entries in the product's account-scoped, fenced conversation store. */
 export function claudeTranscript(
@@ -9,7 +10,11 @@ export function claudeTranscript(
   lease: SessionLease,
   nativeId: string,
   resumeThrough?: string,
-  receive?: (tx: Prisma.TransactionClient, entry: SessionStoreEntry) => Promise<unknown>,
+  receive?: (
+    tx: Prisma.TransactionClient,
+    entry: SessionStoreEntry,
+  ) => Promise<{ threadId: string; seq: number } | void>,
+  notify?: (threadId: string, seq: number) => Promise<unknown>,
 ): SessionStore {
   const keyFor = (key: Pick<SessionKey, "sessionId" | "subpath">) => {
     if (key.sessionId !== nativeId) throw new Error("The SDK requested a different conversation.");
@@ -19,7 +24,8 @@ export function claudeTranscript(
     async append(key, entries) {
       if (!entries.length) return;
       const subpath = keyFor(key);
-      await db.$transaction(async (tx) => {
+      const updates = await db.$transaction(async (tx) => {
+        const published: { threadId: string; seq: number }[] = [];
         const { firstSeq } = await reserveSessionSeqs(
           tx,
           lease.sessionId,
@@ -28,7 +34,10 @@ export function claudeTranscript(
         );
         if (!subpath && receive)
           for (const entry of entries) {
-            if (entry.type === "user" || entry.type === "attachment") await receive(tx, entry);
+            if (entry.type === "user" || entry.type === "attachment") {
+              const update = await receive(tx, entry);
+              if (update) published.push(update);
+            }
           }
         await tx.sessionEntry.createMany({
           skipDuplicates: true,
@@ -42,7 +51,13 @@ export function claudeTranscript(
             body: JSON.parse(JSON.stringify(entry)),
           })),
         });
+        return published;
       });
+      for (const update of updates) {
+        await notify?.(update.threadId, update.seq).catch((error) => {
+          getLogger().error("role opening realtime notification", error);
+        });
+      }
     },
     async load(key) {
       const subpath = keyFor(key);

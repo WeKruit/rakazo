@@ -12,7 +12,7 @@ import { join } from "node:path";
 import type { Options, PermissionResult, SDKMessage, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { query } from "@anthropic-ai/claude-agent-sdk";
 import { createDb } from "@rakazo/db";
-import { createAccount, openRoleConversation } from "./account.ts";
+import { createAccount, openRoleConversation, writeBundleSkills } from "./account.ts";
 import { startEmulators } from "./emulators.ts";
 import { recruitingServer } from "./recruiting-mcp.ts";
 import { PostgresSessionStore } from "./vendor/PostgresSessionStore.ts";
@@ -137,13 +137,14 @@ async function main() {
     wake?.();
   };
 
+  const roleSkills = await writeBundleSkills(join(cwd, ".claude"));
   const options: Options = {
     model: MODEL,
     cwd,
     sessionId: role.sessionId,
     sessionStore: store,
     settingSources: ["project"],
-    skills: "all",
+    skills: roleSkills,
     tools: ["AskUserQuestion", "Skill"],
     allowedTools: ["Skill", "mcp__recruiting__recruiting_role", "mcp__recruiting__calibration_round", "mcp__mail__list_emails", "mcp__mail__get_email", "mcp__calendar__list_events", "mcp__calendar__suggest_time", "mcp__calendar__list_calendars", "mcp__people-search__web_search_advanced_exa"],
     canUseTool,
@@ -231,6 +232,7 @@ async function main() {
   const candidates0 = () => candidatesA;
   // Isolation: a second account, same machine, same database. Its session sees only its own role.
   const other = await createAccount(prisma, ROOT, "other");
+  await writeBundleSkills(join(other.cwd, ".claude"));
   const otherRole = await openRoleConversation(prisma, other.actor, "Backend Engineer");
   let otherText = "";
   for await (const m of query({

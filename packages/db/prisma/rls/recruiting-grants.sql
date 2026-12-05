@@ -1,6 +1,7 @@
 -- Apply as the recruiting table owner, after first-batch.sql and the dedicated login exist.
 BEGIN;
 GRANT USAGE ON SCHEMA public TO rakazo_actor;
+GRANT EXECUTE ON FUNCTION public.rakazo_account_operator(text, text) TO rakazo_actor;
 DO $grants$
 DECLARE
   protected_table regclass;
@@ -17,6 +18,8 @@ $grants$;
 GRANT SELECT ON public.space_members, public.spaces, public.member TO rakazo_actor;
 GRANT SELECT (id) ON public.organization TO rakazo_actor;
 GRANT SELECT (id, "ownerUserId", "computerHost", "defaultModelProvider", "defaultModelId",
-              "usageCreditsPerUsd", "usageGrossMargin", "senderSelfSetup", "sendingMailboxLimit")
+              "accountMonthlySpendCapUsd", "usageCreditsPerUsd", "usageGrossMargin", "senderSelfSetup", "sendingMailboxLimit")
   ON public.deployment_settings TO rakazo_actor;
+GRANT SELECT ON public.recruiting_found_email_facts TO rakazo_actor;
+GRANT SELECT ON public.recruiting_sequence_receipts TO rakazo_actor;
 COMMIT;

@@ -109,7 +109,7 @@ export async function delegateWork(
 /** The account-wide conversation: a role's lead, in the role's conversation. */
 async function roleJob(ctx: DelegateWorkContext, args: DelegateWorkArgs): Promise<Given> {
   const newRole = ctx.redact(String(args.new_role ?? "")).trim();
-  const { words, earlier, files } = await roleRequestParts(
+  const { words, earlier, files, fileBlocks } = await roleRequestParts(
     ctx.deps.prisma,
     ctx.run.threadId,
     ctx,
@@ -126,6 +126,7 @@ async function roleJob(ctx: DelegateWorkContext, args: DelegateWorkArgs): Promis
   const refs = await referents(ctx.deps.prisma, target.roleId, args);
   const given = await giveJob(ctx.deps, ctx.run, {
     child: { threadId: target.threadId, botId: ctx.bot.id, name: `${target.title} team` },
+    ...(target.opening ? {} : { recruiterFiles: fileBlocks }),
     senderName: RECRUITING_GLOBAL_AGENT_NAME,
     message: ctx.redact(
       [

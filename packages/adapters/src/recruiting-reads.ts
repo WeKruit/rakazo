@@ -1,4 +1,10 @@
+export { readRecruitingCandidateSubset } from "./recruiting-candidate-subset.js";
 import { randomUUID } from "node:crypto";
+import {
+  primaryCandidateEmail,
+  readRecruitingCandidatePage,
+  type RecruitingCandidatePageOptions,
+} from "./recruiting-candidate-page.js";
 import { isDeepStrictEqual } from "node:util";
 import { ORPCError } from "@orpc/server";
 import type {
@@ -54,7 +60,9 @@ import {
   boundDirectApprovalDetails,
   catalogApprovalDetails,
   INSTANTLY_MCP_ENDPOINT,
+  matchRoleCandidateIdentities,
   RecruitingPlaybookValidationError,
+  type RoleCandidateIdentity,
   readRecruitingJsonString,
   recruitingCalibrationIdentity,
 } from "@rakazo/core";
@@ -76,13 +84,21 @@ import {
 import { getLogger } from "@rakazo/logging";
 import { readActorArtifact } from "./artifact-read.js";
 import { sentCount } from "./campaign-send-record.js";
+import { readSavedEmailAttachments } from "./email-attachments.js";
 import { classifyInstantlyReplyReceipt, readInstantlyEmail } from "./instantly-reply.js";
 import { htmlToPlainText } from "./keyless-http-web.js";
 import { hasPlatformMcpCredential } from "./mcp-connector.js";
 import type { McpOAuthBroker } from "./mcp-oauth.js";
 import { campaignObservedDetails } from "./recruiting-campaign-details.js";
-import { refreshRecruitingCorrespondence } from "./recruiting-live-correspondence.js";
-import { createRecruitingCandidateReportReader } from "./recruiting-research.js";
+import {
+  receivedEmailFiles,
+  refreshRecruitingCorrespondence,
+} from "./recruiting-live-correspondence.js";
+import {
+  bestLookedUpEmail,
+  createRecruitingCandidateReportReader,
+  lookedUpContacts,
+} from "./recruiting-research.js";
 
 /**
  * Some imported CRM sources carry a mail workspace id in their company field. It names no
@@ -374,11 +390,10 @@ async function nativeRecruitingCorrespondence(
           sender: email.from_address_email ?? null,
           recipients: [email.to_address_email_list],
           subject: email.subject,
-          body: text!.slice(0, 50_000),
+          body: text!,
           snippet:
             email.body_fallback_reason != null ||
-            !(email.body.text || email.body.html) ||
-            text!.length > 50_000,
+            !(email.body.text || email.body.html),
           date: email.timestamp_email,
           url: null,
         },
@@ -1090,6 +1105,27 @@ export function phaseTimer(): PhaseTimer {
   };
 }
 
+function mailReceiptFields(email: RecruitingCorrespondence["emails"][number]) {
+  const { eaccount, direction, observedAt, attachments, ...receipt } = email;
+  return receipt;
+}
+
+/** A message selected in a Gmail read and the original indexed for this role share immutable
+ * provider headers. Body format, observation time and the read invocation can differ. */
+function sameGmailOriginal(
+  observed: RecruitingCorrespondence["emails"][number],
+  indexed: RecruitingCorrespondence["emails"][number],
+) {
+  if (!observed.providerThreadId || !observed.date || !observed.sender || !observed.recipients.length)
+    return false;
+  return observed.sourceId === indexed.sourceId &&
+    observed.providerMessageId === indexed.providerMessageId &&
+    observed.providerThreadId === indexed.providerThreadId &&
+    Date.parse(observed.date) === Date.parse(indexed.date ?? "") &&
+    observed.sender === indexed.sender && observed.subject === indexed.subject &&
+    isDeepStrictEqual(observed.recipients, indexed.recipients);
+}
+
 export async function getRecruitingCorrespondence(
   prisma: PrismaClient,
   actor: Actor,
@@ -1214,6 +1250,8 @@ export async function getRecruitingCorrespondence(
       ),
     };
     timer?.mark("mailConnectionsMs");
+    if (view === "inbox" && workspace && !page.savedReceipts && !page.message && !page.cursor && !page.contactEmail)
+      output.outboundWork = await recruiting.readRoleMailWork(prisma, actor, workspace.role.id, target.threadId);
     if (page.contactEmail) {
       if (view !== "inbox" || !workspace || !crmReads) throw new ORPCError("BAD_REQUEST");
       await refreshRecruitingCorrespondence(
@@ -1337,6 +1375,50 @@ export async function getRecruitingCorrespondence(
       const start = Number(page.cursor ?? 0);
       const end =
         start + Math.min(200, Math.max(1, page.limit ?? (view === "contacts" ? 200 : 50)));
+      let hasObservedMail = false;
+      if (workspace && view === "inbox" && !savedReplay) {
+        const sourceIds = sources
+          .filter(
+            (source) =>
+              source.enabled &&
+              source.provider!.kind !== "crm" &&
+              source.assignments.some((assignment) =>
+                source.provider!.tools.some((tool) => correspondenceAllows(assignment, tool)),
+              ),
+          )
+          .map((source) => source.id);
+        const saved = await recruiting.readObservedRoleMail(prisma, actor, {
+          roleId: workspace.role.id,
+          threadId: target.threadId,
+          sourceIds,
+          limit: end + 1,
+        });
+        hasObservedMail = saved.length > 0;
+        // A saved tool result can repeat the exact indexed original without its mailbox
+        // fields. Give it the indexed scope only when its message and receipt match uniquely.
+        const indexedById = new Map<string, RecruitingCorrespondence["emails"][number] | null>();
+        for (const { email } of saved)
+          if (email.eaccount) indexedById.set(email.id, indexedById.has(email.id) ? null : email);
+        for (const read of output.emails) {
+          if (read.eaccount || !read.providerThreadId) continue;
+          const indexed = indexedById.get(read.id);
+          if (!indexed || (read.direction && indexed.direction !== read.direction)) continue;
+          const gmail = sources.some((source) => source.id === read.sourceId && source.provider?.kind === "gmail");
+          if (
+            isDeepStrictEqual(mailReceiptFields(indexed), mailReceiptFields(read)) ||
+            (gmail && sameGmailOriginal(read, indexed))
+          ) {
+            read.eaccount = indexed.eaccount;
+            read.direction ??= indexed.direction;
+          }
+        }
+        for (const row of saved) {
+          output.emails.push(row.email);
+          if (!output.checkedAt || row.checkedAt > output.checkedAt)
+            output.checkedAt = row.checkedAt;
+        }
+        if (hasObservedMail) output.status = "ready";
+      }
       if (workspace && view === "inbox" && crmReads) {
         const attached = await recruiting.getRecruitingWorkspaceCrmTarget(prisma, actor, {
           threadId: target.threadId,
@@ -1532,7 +1614,7 @@ export async function getRecruitingCorrespondence(
       }
       timer?.mark("mailImportedMs");
       output.emails = [...uniqueMail.values()];
-      if (imported)
+      if (imported || hasObservedMail)
         output.emails.sort(
           (a, b) =>
             (b.date ? Date.parse(b.date) : Number.NEGATIVE_INFINITY) -
@@ -1725,6 +1807,8 @@ export async function getRecruitingCorrespondence(
         output.checkedAt ??= effect.updatedAt.toISOString();
         return [];
       }
+      const gmailId =
+        call.route.toolName === "get_message" ? call.args.messageId : call.args.threadId;
       const key = stableJsonValue([
         source.id,
         call.route.toolName,
@@ -1735,10 +1819,10 @@ export async function getRecruitingCorrespondence(
             : query
           : source.provider?.kind === "crm"
             ? { p_org: call.args.p_org, p_candidate: call.args.p_candidate }
-            : source.provider?.kind === "gmail" && call.route.toolName !== "search_threads"
-              ? call.route.toolName === "get_message"
-                ? { messageId: call.args.messageId }
-                : { threadId: call.args.threadId }
+            : source.provider?.kind === "gmail" &&
+                call.route.toolName !== "search_threads" &&
+                typeof gmailId === "string"
+              ? gmailId
               : query,
       ]);
       // ponytail: Inbox shows the latest campaign check, not accumulated mailbox history; native cursor coverage stays explicit.
@@ -2240,8 +2324,8 @@ export async function getRecruitingCorrespondence(
             sender: row.sender ?? null,
             recipients: row.toRecipients ?? [],
             subject: row.subject ?? "",
-            body: text.slice(0, 50_000),
-            snippet: typeof plain !== "string" || text.length > 50_000,
+            body: text,
+            snippet: typeof plain !== "string",
             date: row.date ?? null,
             url: row.viewUrl ?? null,
           });
@@ -2319,11 +2403,27 @@ export async function getRecruitingCorrespondence(
           email.body.text || (email.body.html ? htmlToPlainText(email.body.html) : "");
         const text = fullText || email.content_preview || "";
         output.partial ||= email.body_fallback_reason != null;
+        const files = receivedEmailFiles(email, !listRead);
+        const attachments = files.receivedFiles?.length
+          ? await readSavedEmailAttachments(
+              prisma,
+              {
+                userId: actor.userId,
+                spaceId: actor.spaceId,
+                sourceId: source.id,
+                botId: effect.run.botId,
+                groupId: target.kind === "group" ? target.groupId : null,
+              },
+              email,
+            )
+          : [];
         const message = RecruitingCorrespondenceSchema.shape.emails.element.parse({
           id,
           sourceName: source.name,
           sourceId: source.id,
           providerMessageId: email.id,
+          ...files,
+          ...(attachments.length ? { attachments } : {}),
           ...instantlyEmailObservation(email, observationAt),
           ...(email.thread_id !== undefined ? { providerThreadId: email.thread_id } : {}),
           ...(email.campaign_id !== undefined ? { campaignId: email.campaign_id } : {}),
@@ -2336,12 +2436,10 @@ export async function getRecruitingCorrespondence(
           snippet:
             (listRead && !native) ||
             email.body_fallback_reason != null ||
-            !fullText ||
-            text.length > 50_000,
+            !fullText,
           date: email.timestamp_email,
           url: null,
         });
-        message.body = message.body.slice(0, 50_000);
         emails.set(id, message);
       }
     }
@@ -2550,10 +2648,10 @@ export const listRecruitingCandidates = (
   deps: RecruitingReadDeps,
   actor: Actor,
   input: Parameters<typeof recruiting.listRecruitingCandidates>[2],
-  options: { reports?: false } = {},
+  options: RecruitingCandidatePageOptions & { reports?: false } = {},
 ) =>
   authenticated(async () => {
-    const page = await recruiting.listRecruitingCandidates(deps.prisma, actor, input);
+    const page = await readRecruitingCandidatePage(deps.prisma, actor, input, options);
     if (options.reports === false) {
       for (const candidate of page.items) delete candidate.latestSource?.report;
     } else {
@@ -2637,7 +2735,7 @@ type RecruitingCrmRoleLookup = { operation: "role"; reference: RecruitingCrmRole
  * `allPages` returns every candidate of the role in one result: the role binding is checked once,
  * then only the candidate pages are read, instead of re-reading memberships and the role per page.
  */
-type CrmReadOptions = { source?: "projection"; allPages?: true };
+type CrmReadOptions = { source?: "projection"; allPages?: true; retryUncertain?: false };
 export function getRecruitingCrmData(
   deps: RecruitingCrmReadDeps,
   actor: Actor,
@@ -2788,9 +2886,10 @@ export async function getRecruitingCrmData(
       await sourceFence(server, tool);
       let results: unknown[] = [];
       let failed = false;
-      // These are all reads. A connection that broke mid-call (a server restart closes pooled
-      // sessions) gets one more try; the connector already dropped that session.
-      for (let attempt = 0; attempt < 2; attempt++) {
+      // A checkpointed sync retries from its saved cursor. The original provider query
+      // may still be running after a transport disconnect.
+      const attempts = options?.retryUncertain === false ? 1 : 2;
+      for (let attempt = 0; attempt < attempts; attempt++) {
         results = [];
         failed = false;
         let broken = false;
@@ -3769,15 +3868,21 @@ type RoleCandidatesInput = {
 };
 type RoleCandidatesSourcedPage = Pick<
   ListRecruitingCandidatesOutput,
-  "items" | "nextCursor" | "total" | "counts" | "crmTarget"
+  "items" | "nextCursor" | "total" | "counts" | "crmTarget" | "reportReferences"
 >;
 type RoleCandidatesCrmRow = Extract<
   RecruitingCrmDataOutput,
   { operation: "candidates" }
 >["items"][number] & { serverId: string; organizationId: string };
 export type RoleCandidatesSources = {
-  sourced(cursor: string | undefined, limit: number): Promise<RoleCandidatesSourcedPage>;
-  sourcedLinkedinUrls(): Promise<string[]>;
+  sourced(
+    cursor: string | undefined,
+    limit: number,
+    exactKeys?: readonly string[],
+  ): Promise<RoleCandidatesSourcedPage>;
+  sourcedIdentities(
+    target: RecruitingCrmTarget,
+  ): Promise<(RoleCandidateIdentity & { matchesQuery?: boolean })[]>;
   /**
    * One CRM page from `offset`. `total` is the CRM's own count; a read without it returned every
    * remaining row.
@@ -3785,7 +3890,6 @@ export type RoleCandidatesSources = {
   crm(
     target: RecruitingCrmTarget,
     offset: number,
-    query: string | undefined,
   ): Promise<
     | {
         status: "ok";
@@ -3795,14 +3899,6 @@ export type RoleCandidatesSources = {
     | { status: "unavailable" }
   >;
 };
-
-/** `linkedin.com/in/<slug>` regardless of scheme, subdomain, case, query or trailing slash. */
-export function linkedinIdentity(url: string | null | undefined): string | null {
-  const text = url?.trim().toLowerCase();
-  if (!text) return null;
-  const profile = /^(?:https?:\/\/)?(?:[a-z0-9-]+\.)?linkedin\.com\/in\/([^/?#\s]+)/.exec(text);
-  return profile ? `linkedin.com/in/${profile[1]}` : text.replace(/[/?#]+$/, "");
-}
 
 const roleCandidatesCursor = {
   /** `a`: search-result cursor. `o`: CRM offset of the page being shown, `k`: its CRM-only rows shown. */
@@ -3853,42 +3949,57 @@ export async function mergeRoleCandidates(
   // ponytail: the CRM phase still reads one search row for totals, counts and the CRM binding.
   const sourced = await sources.sourced(position.a, sourcedPhase ? limit : 1);
   const crm = sourced.crmTarget
-    ? await sources.crm(sourced.crmTarget.target, crmOffset, needle || undefined)
+    ? await sources.crm(sourced.crmTarget.target, crmOffset)
     : ({ status: "not_bound" } as const);
-  // One slot per person: LinkedIn identity first, then lowercased email. Search rows have no email.
-  type Slot = { sourced: boolean; crm: RoleCandidatesCrmRow | null };
-  const owners = new Map<string, Slot>();
-  const crmOnly: RoleCandidatesCrmRow[] = [];
+  const crmComplete =
+    crm.status === "ok" &&
+    crmOffset === 0 &&
+    (crm.total === undefined || crm.rows.length === crm.total) &&
+    new Set(crm.rows.map((row) => row.candidateId)).size === crm.rows.length;
+  const identities =
+    crm.status === "ok" && crm.rows.length && sourced.crmTarget
+      ? await sources.sourcedIdentities(sourced.crmTarget.target)
+      : [];
+  const sourcesByKey = new Map(identities.map((row) => [row.key, row]));
+  const contacts = crm.status === "ok" ? crm.rows : [];
+  const matches = matchRoleCandidateIdentities(
+    identities,
+    contacts.map((row) => ({ ...row, key: row.candidateId, crmCandidateId: row.candidateId })),
+    { complete: crmComplete },
+  );
+  const bySource = new Map(
+    contacts.flatMap((row) => {
+      const key = matches.get(row.candidateId);
+      return key === undefined ? [] : [[key, row] as const];
+    }),
+  );
   const outreach: Record<string, number> = {};
-  if (crm.status === "ok" && crm.rows.length) {
-    for (const url of await sources.sourcedLinkedinUrls()) {
-      const key = linkedinIdentity(url);
-      if (key && !owners.has(`li:${key}`)) owners.set(`li:${key}`, { sourced: true, crm: null });
-    }
-    for (const row of crm.rows) {
-      const li = linkedinIdentity(row.linkedinUrl);
-      const email = row.email?.trim().toLowerCase() || null;
-      const keys = [li && `li:${li}`, email && `em:${email}`].filter((key) => key !== null);
-      let slot = keys.map((key) => owners.get(key)).find((found) => found !== undefined);
-      if (!slot) {
-        slot = { sourced: false, crm: row };
-        crmOnly.push(row);
-      } else if (!slot.crm) slot.crm = row;
-      else continue; // Same person listed twice in the CRM.
-      outreach[row.outreachStatus] = (outreach[row.outreachStatus] ?? 0) + 1;
-      for (const key of keys) if (!owners.has(key)) owners.set(key, slot);
-    }
-  }
-  const visibleCrmOnly =
-    input.shortlistedOnly || (input.rankingGroup !== undefined && input.rankingGroup !== "unscored")
-      ? []
-      : crmOnly.filter(
-          (row) =>
-            !needle ||
-            [row.name, row.email, row.title].some((text) =>
-              text?.replace(/\s+/g, " ").toLowerCase().includes(needle),
-            ),
-        );
+  for (const row of contacts)
+    outreach[row.outreachStatus] = (outreach[row.outreachStatus] ?? 0) + 1;
+  const onlySourced =
+    input.shortlistedOnly ||
+    Boolean(input.shortlistedSince) ||
+    (input.rankingGroup !== undefined && input.rankingGroup !== "unscored");
+  const visibleContacts = contacts.filter((row) => {
+    const matched = matches.get(row.candidateId);
+    if (matched !== undefined && sourcesByKey.get(matched)?.matchesQuery !== false) return false;
+    if (!matched && onlySourced) return false;
+    return (
+      !needle ||
+      [row.name, row.email, row.title].some((value) =>
+        value?.replace(/\s+/g, " ").toLowerCase().includes(needle),
+      )
+    );
+  });
+  const aliasKeys = visibleContacts.flatMap((row) => matches.get(row.candidateId) ?? []);
+  const aliasItems = aliasKeys.length
+    ? (await sources.sourced(undefined, aliasKeys.length, aliasKeys)).items
+    : [];
+  const aliasByKey = new Map(aliasItems.map((row) => [row.candidateKey, row]));
+  const visibleCrmOnly = visibleContacts.filter((row) => {
+    const key = matches.get(row.candidateId);
+    return key === undefined || aliasByKey.has(key);
+  });
   if (input.sort === "name")
     visibleCrmOnly.sort(
       (left, right) =>
@@ -3915,65 +4026,78 @@ export async function mergeRoleCandidates(
       : null;
   const items: RecruitingRoleCandidate[] = [];
   let nextCursor: string | null = null;
-  if (sourcedPhase)
-    for (const candidate of sourced.items) {
-      const li = linkedinIdentity(candidate.linkedinUrl);
-      const slot = li ? owners.get(`li:${li}`) : undefined;
-      const contact = (slot?.sourced && slot.crm) || null;
-      const fields = candidate.latestSource?.report?.fields ?? [];
-      items.push({
-        key: `sourced:${candidate.candidateKey}`,
-        name: candidate.name ?? contact?.name ?? null,
-        title: candidate.title ?? contact?.title ?? null,
-        location: candidate.location ?? contact?.location ?? null,
-        email: contact?.email ?? null,
-        linkedinUrl: candidate.linkedinUrl ?? contact?.linkedinUrl ?? null,
-        sourced: {
-          candidateKey: candidate.candidateKey,
-          ranking: candidate.ranking,
-          savedProfile: candidate.savedProfile ?? null,
-          score: candidate.match?.score ?? null,
-          rank: candidate.match?.rank ?? null,
-          tier: candidate.match?.tier ?? null,
-          matchSummary: fields.find((field) => /summary/i.test(field.label))?.value ?? null,
-          criteria: fields.flatMap((field) =>
-            field.providerStatus
-              ? [
-                  {
-                    label: field.label,
-                    status: field.providerStatus,
-                    evidence: field.evidence ?? null,
-                  },
-                ]
-              : [],
-          ),
-        },
-        crm: crmSide(contact),
-        shortlisted: candidate.shortlisted,
-        shortlistedAt: candidate.shortlistedAt,
-      });
-    }
+  const addSourced = (candidate: RoleCandidatesSourcedPage["items"][number]) => {
+    const contact = bySource.get(candidate.candidateKey);
+    const fields = candidate.latestSource?.report?.fields ?? [];
+    items.push({
+      key: `sourced:${candidate.candidateKey}`,
+      name: candidate.name ?? contact?.name ?? null,
+      title: candidate.title ?? contact?.title ?? null,
+      location: candidate.location ?? contact?.location ?? null,
+      email: null,
+      ...primaryCandidateEmail(
+        candidate.email ? candidate : (sourcesByKey.get(candidate.candidateKey) ?? candidate),
+        undefined,
+        contact ? { address: contact.email, source: "live_crm" } : undefined,
+      ),
+      linkedinUrl: candidate.linkedinUrl ?? contact?.linkedinUrl ?? null,
+      sourced: {
+        candidateKey: candidate.candidateKey,
+        ...(candidate.origin ? { origin: candidate.origin } : {}),
+        qualification: candidate.qualification,
+        ranking: candidate.ranking,
+        savedProfile: candidate.savedProfile ?? null,
+        score: candidate.match?.score ?? null,
+        rank: candidate.match?.rank ?? null,
+        tier: candidate.match?.tier ?? null,
+        matchSummary: fields.find((field) => /summary/i.test(field.label))?.value ?? null,
+        criteria: fields.flatMap((field) =>
+          field.providerStatus
+            ? [
+                {
+                  label: field.label,
+                  status: field.providerStatus,
+                  evidence: field.evidence ?? null,
+                },
+              ]
+            : [],
+        ),
+      },
+      crm: crmSide(contact),
+      shortlisted: candidate.shortlisted,
+      shortlistedAt: candidate.shortlistedAt,
+    });
+  };
+  if (sourcedPhase) sourced.items.forEach(addSourced);
   if (sourcedPhase && sourced.nextCursor)
     nextCursor = roleCandidatesCursor.write(scope, { a: sourced.nextCursor });
   else {
     const shown = position.k ?? 0;
     const page = visibleCrmOnly.slice(shown, shown + limit - items.length);
-    for (const row of page)
+    for (const row of page) {
+      const saved = aliasByKey.get(matches.get(row.candidateId) ?? "");
+      if (saved) {
+        addSourced(saved);
+        continue;
+      }
       items.push({
         key: `crm:${row.candidateId}`,
         name: row.name,
         title: row.title,
         location: row.location,
         email: row.email,
+        ...(row.email ? { emailSource: "live_crm" as const } : {}),
         linkedinUrl: row.linkedinUrl,
         sourced: null,
         crm: crmSide(row),
         shortlisted: false,
         shortlistedAt: null,
       });
+    }
     if (shown + page.length < visibleCrmOnly.length)
       nextCursor = roleCandidatesCursor.write(scope, { o: crmOffset, k: shown + page.length });
     else if (
+      (!onlySourced || needle) &&
       crm.status === "ok" &&
       crm.total !== undefined &&
       crm.rows.length &&
@@ -3982,26 +4106,22 @@ export async function mergeRoleCandidates(
       nextCursor = roleCandidatesCursor.write(scope, { o: crmOffset + crm.rows.length, k: 0 });
   }
   return {
+    ...(sourced.reportReferences ? { reportReferences: sourced.reportReferences } : {}),
     items,
     nextCursor,
-    // A CRM with more than one page is counted by its own total, the same on every page, so it can
-    // include a few people also listed by the search. A CRM read in one page is deduped exactly.
     total:
-      sourced.total +
-      (crm.status === "ok" &&
-      crm.total !== undefined &&
-      (crmOffset > 0 || crm.rows.length < crm.total)
-        ? crm.total
-        : visibleCrmOnly.length),
+      (onlySourced && !needle) || crm.status === "not_bound"
+        ? sourced.total
+        : crmComplete
+          ? sourced.total + visibleCrmOnly.length
+          : null,
     counts: {
       ...outreach,
       shortlisted: input.shortlistedSince ? sourced.total : sourced.counts.shortlisted,
       replied: outreach.replied ?? 0,
     },
     crmStatus: crm.status,
-    // Stored role/contact rows do not prove a completed CRM pass. Keep observed counts,
-    // but never label them exact solely because source authorization succeeded.
-    crmCountsComplete: false,
+    crmCountsComplete: crmComplete,
   };
 }
 
@@ -4074,8 +4194,10 @@ export async function getRecruitingRoleCandidates(
       crmCountsComplete: false,
     };
   const sort = input.sort ?? "ranking";
+  let contactRead: ReturnType<typeof lookedUpContacts> | undefined;
+  const lookups = () => (contactRead ??= lookedUpContacts(deps.prisma, actor));
   return mergeRoleCandidates(input, {
-    sourced: (cursor, limit) =>
+    sourced: (cursor, limit, exactKeys) =>
       timed(
         "candidatesSavedMs",
         listRecruitingCandidates(
@@ -4086,33 +4208,53 @@ export async function getRecruitingRoleCandidates(
             limit,
             sort,
             ...(cursor ? { cursor } : {}),
-            ...(input.query ? { query: input.query } : {}),
+            ...(input.query && !exactKeys ? { query: input.query } : {}),
             ...(input.rankingGroup ? { rankingGroup: input.rankingGroup } : {}),
             ...(input.shortlistedOnly ? { shortlisted: true } : {}),
             ...(input.shortlistedSince ? { shortlistedSince: input.shortlistedSince } : {}),
           },
-          options.summary ? { reports: false } : {},
+          {
+            contacts: "directory",
+            lookups,
+            ...(options.summary ? { reports: false as const } : {}),
+            ...(exactKeys ? { exactKeys } : {}),
+          },
         ),
       ),
-    sourcedLinkedinUrls: () =>
+    sourcedIdentities: (binding) =>
       timed(
-        "candidatesLinkedinMs",
-        authenticated(() =>
-          recruiting.listRecruitingCandidateLinkedinUrls(deps.prisma, actor, roleId),
-        ),
+        "candidatesIdentityMs",
+        authenticated(async () => {
+          const [rows, found] = await Promise.all([
+            recruiting.listRecruitingRoleCandidateIdentities(
+              deps.prisma,
+              actor,
+              roleId,
+              binding,
+              input.query,
+            ),
+            lookups(),
+          ]);
+          return rows.map((row) => ({
+            ...row,
+            ...primaryCandidateEmail(
+              row,
+              bestLookedUpEmail(found.emails, row.linkedinUrl, row.key)?.address,
+            ),
+          }));
+        }),
       ),
-    crm: (binding, offset, query) => timed("candidatesCrmMs", readCrm(binding, offset, query)),
+    crm: (binding, offset) => timed("candidatesCrmMs", readCrm(binding, offset)),
   });
   async function readCrm(
     binding: RecruitingCrmTarget,
     offset: number,
-    query: string | undefined,
   ): Promise<Awaited<ReturnType<RoleCandidatesSources["crm"]>>> {
     const rows: RoleCandidatesCrmRow[] = [];
     let total: number | undefined;
     try {
-      // Read the role's people live from the CRM, so replies and status are current. One fully
-      // authorized page per request; the CRM's own count stands in for the rest.
+      // Read the unfiltered role page, including when searching. Filtered matches cannot
+      // establish that a profile or mailbox is unique in the role.
       const page = await getRecruitingCrmData(deps, actor, target, {
         operation: "candidates",
         serverId: binding.mcpServerId,
@@ -4121,7 +4263,6 @@ export async function getRecruitingRoleCandidates(
         crmRoleId: binding.crmRoleId,
         limit: CRM_PAGE,
         ...(offset ? { offset } : {}),
-        ...(query ? { query } : {}),
       });
       if (page.operation !== "candidates") throw new IsolationError();
       total = page.total;
@@ -4188,7 +4329,7 @@ export const deleteRecruitingCandidateNote = (
 export const readRecruitingCalibrationRound = (
   prisma: PrismaClient,
   actor: Actor,
-  input: { threadId: string },
+  input: Parameters<typeof recruiting.readRecruitingCalibrationRound>[2],
 ) => authenticated(() => recruiting.readRecruitingCalibrationRound(prisma, actor, input));
 
 /** The panel's "start finding more" control: the signed-in recruiter accepts the latest round. */
@@ -4635,3 +4776,5 @@ export async function projectRecruitingInboxJob(
     throw error;
   }
 }
+
+export { readCandidateMailMaterials } from "./candidate-mail-materials.js";

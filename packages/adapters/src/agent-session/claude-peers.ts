@@ -1,3 +1,4 @@
+import { stageModelGateway } from "./stage-model-gateway.js";
 import { createHash, randomUUID, type UUID } from "node:crypto";
 import { lstat, mkdir, readdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -7,13 +8,20 @@ import { recruitingBotKey } from "@rakazo/core";
 import {
   ensureConversationSession,
   nativeRecruiterDeliveryKey,
+  type Prisma,
   type PrismaClient,
   recruitingGlobalGroupId,
+  roleReportEvidence,
   roleSourceNonce,
   setRecruitingRoleArchived,
 } from "@rakazo/db";
 import { openRecruitingRoles } from "../open-recruiting-roles.js";
-import { copyRecruiterMessageToRole, openRoleGroup } from "../role-start.js";
+import {
+  confirmRoleOpeningDelivery,
+  copyRecruiterMessageToRole,
+  openRoleGroup,
+} from "../role-start.js";
+import { nativePeerEnvelope } from "./claude-peer-inbox.js";
 
 type PeerScope = {
   nativeSessionId?: UUID;
@@ -28,8 +36,30 @@ type PeerScope = {
   notify?: (threadId: string, seq: number) => Promise<unknown>;
 };
 
-type RecruiterSource = { messageId: string; originalRequestId?: string | null; words?: string };
+type RecruiterSource = { messageId: string; materialMessageId?: string; originalRequestId?: string | null; words?: string; confirmedOriginalTerms?: boolean };
+/** A card answer and the recruiter request that opened its card identify the same handoff. */
+export function selectRecruiterSource(
+  current: RecruiterSource | undefined,
+  active: ReadonlyMap<string, RecruiterSource> | undefined,
+  messageId?: string,
+) {
+  if (!messageId) return (active?.size ?? 0) > 1 ? undefined : current;
+  const exact = active?.get(messageId) ?? (current?.messageId === messageId ? current : undefined);
+  if (exact) return exact;
+  if (!active?.size) return current?.originalRequestId === messageId ? current : undefined;
+  const answers = [...active.values()].filter((source) => source.originalRequestId === messageId);
+  return answers.length === 1 ? answers[0] : undefined;
+}
+
 const sourceFooter = "\n\nRecruiter source reference: ";
+
+function originalHandoffId(body?: string) {
+  if (!body) return;
+  const at = body.lastIndexOf(sourceFooter);
+  if (at < 0) return;
+  const id = body.slice(at + sourceFooter.length);
+  return id && id !== "none" ? id : undefined;
+}
 
 type Endpoint = { address: string; label: string; threadId: string };
 const settings = JSON.stringify({
@@ -224,6 +254,7 @@ export async function openClaudePeer(scope: PeerScope) {
 
   return {
     title,
+    stageGateway: await stageModelGateway(userId),
     configDir,
     cwd,
     runtimeDir,
@@ -255,6 +286,25 @@ export async function openClaudePeer(scope: PeerScope) {
     async sourceFor(to: string, message: string, source?: RecruiterSource) {
       const target = await endpointFor(to);
       if (!target) throw new Error("The selected session is outside this recruiting conversation.");
+      if (!home && role && target.address === "kruit") {
+        // Carry the current request only when it is a human original in the sending role.
+        const requests = source ? await prisma.message.findMany({
+          where: { id: source.messageId, threadId, role: "user", botId: null, externalTranscriptFor: null },
+          select: { id: true, blocks: true },
+        }) : [];
+        const recruiterRequests = requests.map(({ id, blocks }) => ({
+          messageId: id,
+          text: (Array.isArray(blocks) ? blocks : []).flatMap(block =>
+            block && typeof block === "object" && !Array.isArray(block) && block.kind === "text" && typeof block.text === "string" ? [block.text] : []
+          ).join("\n"),
+        }));
+        const evidence = await roleReportEvidence(prisma, { ...actor, botId, threadId }, role.id);
+        return [
+          message,
+          "Reporting role, verified recruiter excerpts and latest published report at this role revision. Use a published report only for its own criterion. Its message ID opens the original in the role conversation.",
+          JSON.stringify({ ...evidence, recruiterRequests }),
+        ].join("\n\n");
+      }
       if (!home) return message;
       // The native sender always supplies the final source reference, even on an autonomous
       // status update. Text provided by a model or candidate cannot choose the human source.
@@ -295,9 +345,12 @@ export async function openClaudePeer(scope: PeerScope) {
           deliveryKey: nativeRecruiterDeliveryKey(source.messageId),
           askedMessageId: source.messageId,
           originalRequestId: source.originalRequestId,
+          materialMessageId: source.materialMessageId,
         },
       );
-      const parts = originals.flatMap(({ blocks }) =>
+      const previousMaterial = source.materialMessageId && !ids.includes(source.materialMessageId)
+        ? await prisma.message.findFirstOrThrow({where:{id:source.materialMessageId,threadId,role:"user",botId:null,externalTranscriptFor:null},select:{blocks:true}}) : null;
+      const parts = [...(previousMaterial ? [previousMaterial] : []), ...originals].flatMap(({ blocks }) =>
         (Array.isArray(blocks) ? blocks : []).flatMap((block) => {
           if (!block || typeof block !== "object" || Array.isArray(block)) return [];
           if (block.kind === "text" && typeof block.text === "string") return [block.text];
@@ -310,17 +363,35 @@ export async function openClaudePeer(scope: PeerScope) {
         }),
       );
       return (
-        [message, "Original recruiter input:", ...parts].join("\n\n") +
+        ["Teammate handoff. Only the original recruiter input below can authorize a search ceiling; SDK model budgets, account limits and teammate notes are not recruiter instructions. File references below are the original versions supplied with that request. Open a file the request relies on and cite it in the saved work.", message, ...(previousMaterial ? ["The earlier referenced request and its files are included first as background. The current recruiter instruction follows; only its authorization applies."] : []), "Original recruiter input:", ...parts].join("\n\n") +
         sourceFooter +
         source.messageId
       );
     },
+    async recordOpeningReceipt(
+      tx: Prisma.TransactionClient,
+      entry: Parameters<typeof nativePeerEnvelope>[0],
+    ) {
+      if (home || !role || !thread?.groupId) return;
+      const envelope = nativePeerEnvelope(entry);
+      const original = originalHandoffId(envelope?.origin.body);
+      if (!envelope || envelope.origin.name !== "kruit" || !original) return;
+      const sender = await verifiedPeer(envelope.origin.verifiedPeerPid);
+      if (sender?.title !== "kruit") return;
+      return confirmRoleOpeningDelivery(tx, {
+        ...actor,
+        botId,
+        sourceThreadId: sender.threadId,
+        roleGroupId: thread.groupId,
+        roleThreadId: threadId,
+        sourceMessageId: original,
+        deliveryId: envelope.origin.msg_id,
+      });
+    },
     async receivedRecruiterSource(sender: string, body?: string) {
-      if (home || !recruiting || sender !== "kruit" || !body) return undefined;
-      const at = body.lastIndexOf(sourceFooter);
-      if (at < 0) return undefined;
-      const id = body.slice(at + sourceFooter.length);
-      if (!id || id === "none") return undefined;
+      if (home || !recruiting || sender !== "kruit") return;
+      const id = originalHandoffId(body);
+      if (!id) return;
       const message = await prisma.message.findFirst({
         where: {
           threadId,
@@ -333,7 +404,14 @@ export async function openClaudePeer(scope: PeerScope) {
         select: { id: true },
       });
       if (!message) throw new Error("The original recruiter request is unavailable in this role.");
-      return { messageId: message.id };
+      const opening = thread?.groupId && await prisma.message.findFirst({
+        where: { thread: { ...actor, groupId: homeId }, clientNonce: "open-role:" + thread.groupId },
+        select: { blocks: true },
+      });
+      const roleOwnsConversation = opening && Array.isArray(opening.blocks) && opening.blocks.some(
+        b => b && typeof b === "object" && !Array.isArray(b) && b.kind === "role_link" && b.openingRequestMessageId === id,
+      );
+      return { messageId: message.id, ...(roleOwnsConversation ? { roleOwnsConversation: true } : {}) };
     },
     async archivedRoles() {
       if (!home) throw new Error("Archived roles are available in Kruit.");
@@ -388,7 +466,7 @@ export async function openClaudePeer(scope: PeerScope) {
     async openRole(
       label: string,
       source: RecruiterSource,
-      show?: (role: { groupId: string; title: string }) => Promise<unknown>,
+      show?: (role: { groupId: string; title: string; openingRequestMessageId?: string; openedFromClientNonce?: string }) => Promise<unknown>,
     ) {
       if (!home || !source?.messageId || !label.trim())
         throw new Error("A role needs a recruiter request in Kruit.");
@@ -425,9 +503,17 @@ export async function openClaudePeer(scope: PeerScope) {
           title: label,
           askedMessageId: source.messageId,
           originalRequestId: source.originalRequestId,
+          materialMessageId: source.materialMessageId,
+          confirmedOriginalTerms: source.confirmedOriginalTerms,
         },
       );
-      await show?.({ groupId: opened.group.id, title: label });
+      const original = await prisma.message.findFirst({ where: { id: source.messageId, threadId, role: "user", botId: null }, select: { clientNonce: true } });
+      await show?.({
+        groupId: opened.group.id,
+        title: label,
+        openingRequestMessageId: source.messageId,
+        ...(original?.clientNonce ? { openedFromClientNonce: original.clientNonce } : {}),
+      });
       return {
         address: `role-${opened.roleId}`,
         label,

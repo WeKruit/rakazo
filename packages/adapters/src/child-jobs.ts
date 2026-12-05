@@ -98,6 +98,7 @@ export async function giveJob(
     deliveryKey: string;
     /** The recruiter's own words the request carries, kept apart for the child's records. */
     recruiterWords?: string;
+    recruiterFiles?: Extract<MessageBlock, { kind: "file" | "image" }>[];
   },
 ): Promise<GivenJob> {
   const { child } = input;
@@ -204,10 +205,11 @@ export async function giveJob(
         shown.child.kind === "bot_message_received" && echo
           ? { ...shown.child, returnToMessageId: echo.id, returnThreadId: run.threadId }
           : shown.child;
+      const blocks = [childBlock, ...(inRoom ? [] : (input.recruiterFiles ?? []))];
       const request = await createThreadMessageInTransaction(tx, {
         threadId: child.threadId,
         role: inRoom ? "bot" : "user",
-        blocks: [childBlock],
+        blocks,
         ...(inRoom ? { botId: run.botId, runId: run.id } : {}),
         clientNonce: nonce,
       });
@@ -268,7 +270,7 @@ export async function giveJob(
                     toBotId: child.botId,
                     text: input.message,
                   }
-                : { messageId: request.id, role: "user", blocks: [childBlock] },
+                : { messageId: request.id, role: "user", blocks },
             })
           ).seq,
         ],

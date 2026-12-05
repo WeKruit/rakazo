@@ -605,6 +605,8 @@ export function ShellOverlays({ model }: { model: ReturnType<typeof useShellCont
       <Suspense fallback={<TabLoading />}>
         {settingsOpen ? (
           <SettingsOverlay
+            key={JSON.stringify([userId, searchSpaceId])}
+            onSkillsChange={model.refreshAgentSkills}
             name={userName}
             email={session.data?.user.email}
             usage={usage}

@@ -143,6 +143,37 @@ describe("GoogleCalendarEmulator", () => {
     expect(thirdParties.googleCalendar.events()).toMatchObject([{ status: "cancelled" }]);
   });
 
+  it("delivers the reviewed invite and subsequent Meet change into the guests' isolated calendar inboxes", async () => {
+    const thirdParties = new ThirdPartyConnectorEmulator();
+    const calendar = thirdParties.googleCalendar;
+    const call = await signIn(thirdParties).connect();
+    const guest = "alder@branch-mail.example.test";
+    const event = await call("create_event", {
+      summary: "Interview", description: "Discuss the platform role",
+      startTime: "2026-12-03T20:00:00Z", endTime: "2026-12-03T20:30:00Z",
+      attendees: [{ email: guest }], notificationLevel: "ALL",
+    });
+    expect(calendar.invitations(guest)).toMatchObject([{ eventId: event.id, description: "Discuss the platform role" }]);
+    expect(calendar.invitations("another@branch-mail.example.test")).toEqual([]);
+    const initial = calendar.invitations(guest)[0]!;
+    expect(() => calendar.respondToInvitation("wrong@branch-mail.example.test", initial.invitationId, "accepted")).toThrow();
+    expect(() => calendar.respondToInvitation(guest, initial.invitationId, "unknown")).toThrow();
+    expect(calendar.respondToInvitation(guest, initial.invitationId, "tentative").responseStatus).toBe("tentative");
+    expect(await call("get_event", {eventId:event.id})).toMatchObject({attendees:expect.arrayContaining([{email:guest,responseStatus:"tentative"}])});
+    const updated = await call("update_event", { eventId: event.id, addGoogleMeetUrl: true, notificationLevel: "ALL" });
+    expect(updated.conferenceUrl).toMatch(/^https:\/\/meet\.example\.test\//);
+    expect(calendar.invitations(guest)).toMatchObject([{ conferenceUrl: null }, { conferenceUrl: updated.conferenceUrl }]);
+    const changed = calendar.invitations(guest)[1]!;
+    expect(() => calendar.respondToInvitation(guest, initial.invitationId, "accepted")).toThrow();
+    expect(calendar.respondToInvitation(guest, changed.invitationId, "accepted").responseStatus).toBe("accepted");
+    expect(calendar.respondToInvitation(guest, changed.invitationId, "declined").responseStatus).toBe("declined");
+    await call("update_event", { eventId: event.id, description: "Calendar only", notificationLevel: "NONE" });
+    expect(calendar.invitations(guest)).toHaveLength(2);
+    expect(calendar.invitations(guest)[1]?.current).toBe(false);
+    expect(() => calendar.respondToInvitation(guest, changed.invitationId, "accepted")).toThrow();
+    expect((await call("get_event", {eventId: event.id})).conferenceUrl).toBe(updated.conferenceUrl);
+  });
+
   it("signs in through the product's own OAuth broker and the backend's connector network", async () => {
     const thirdParties = new ThirdPartyConnectorEmulator();
     const server = { id: "server-1", endpoint: ENDPOINT.href, revision: 1, secretId: null };

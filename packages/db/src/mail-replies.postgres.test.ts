@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { Actor, MailReply } from "@rakazo/contracts";
-import { MessageBlock as MessageBlockSchema } from "@rakazo/contracts";
-import { boundDirectApprovalRequest } from "@rakazo/core";
+import { inboxThreadKey, MessageBlock as MessageBlockSchema } from "@rakazo/contracts";
+import { boundDirectApprovalRequest, GMAIL_MCP_ENDPOINT } from "@rakazo/core";
 import { stableJsonValue } from "@rakazo/core/node/approval-effect-key";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createDb, type Prisma, type PrismaClient } from "./client.js";
@@ -10,16 +10,21 @@ import {
   confirmedSendRecipients,
   earlierConfirmedSends,
   findSameMailReply,
+  latestMailReplyReplacement,
   findWaitingCampaignSend,
   otherCampaignsThatEmailed,
   projectMailReplyCards,
   publishMailReplyCard,
-  recruitingReplyReceipts,
+  recruitingSendReceipts,
   roleRepliesCampaignMailbox,
 } from "./mail-replies.js";
 import { createThreadMessage } from "./messages.js";
 import { provisionMessagingIdentity } from "./messaging.js";
 import { openRecruitingRoleInTransaction } from "./recruiting.js";
+import { submitConversationInput } from "./session-inputs.js";
+import { recruitingGlobalGroupId } from "./recruiting-bootstrap.js";
+import { projectRecruitingInboxMessages, readGlobalRecruitingInbox } from "./recruiting-global-inbox.js";
+import { readGmailOriginals, recordRoleGmailOriginal } from "./recruiting-gmail-original.js";
 import { createRoleCampaign, roleCampaignKey } from "./role-campaigns.js";
 
 const url = process.env.DATABASE_URL;
@@ -60,8 +65,8 @@ pg("one persisted editable mail approval (PostgreSQL)", () => {
     });
     return bot.id;
   }
-  async function fixture(keepRuns = false, botId = identity.botId, emailId = "anchor") {
-    const { userId, spaceId, threadId } = identity;
+  async function fixture(keepRuns = false, botId = identity.botId, emailId = "anchor", threadId = identity.threadId) {
+    const { userId, spaceId } = identity;
     // One live run per agent and conversation: this agent's earlier card run has ended (kept:
     // it completed when the next run started). Otherwise every earlier card is cancelled.
     await prisma.run.updateMany({
@@ -150,6 +155,78 @@ pg("one persisted editable mail approval (PostgreSQL)", () => {
       input: { spaceId, threadId, runId: run.id, messageId: message.id, answeredByUserId: userId },
     };
   }
+  it("restores the human's complete body only for the next review of the same role and original email", async () => {
+    const emailId = "revision-cross-worker";
+    const f = await fixture(false, identity.botId, emailId);
+    const body = "Hi Riley,\n\nCould you send your phone number?\n\nMorgan Reed";
+    const message = await createThreadMessage(prisma, {
+      threadId: f.input.threadId,
+      role: "user",
+      blocks: [{ kind: "text", text: body }],
+    });
+    const draft = (f.effect.result as unknown as { mailReplyApproval: MailReply })
+      .mailReplyApproval;
+    await prisma.externalEffect.update({
+      where: { id: f.effect.id },
+      data: {
+        status: "failed",
+        result: {
+          mailReplyApproval: draft,
+          dispatched: false,
+          cardConfirmation: {
+            runId: randomUUID(),
+            messageId: message.id,
+            closed: true,
+            replacementBody: true,
+          },
+        },
+      },
+    });
+    const scope = {
+      ...f.input,
+      botId: identity.botId,
+      userId: identity.userId,
+    };
+    expect(await latestMailReplyReplacement(prisma, scope, draft)).toMatchObject({ body });
+    expect(
+      await latestMailReplyReplacement(prisma, { ...scope, botId: await secondAgent() }, draft),
+    ).toBeUndefined();
+    expect(
+      await latestMailReplyReplacement(prisma, scope, {
+        ...draft,
+        inReplyTo: { ...draft.inReplyTo, emailId: "other" },
+      }),
+    ).toBeUndefined();
+    await fixture(true, identity.botId, emailId);
+    expect(await latestMailReplyReplacement(prisma, scope, draft)).toBeUndefined();
+  });
+  it("keeps a published candidate reply actionable before the native session parks", async () => {
+    const f = await fixture(false, identity.botId, "early-reply");
+    await prisma.run.update({
+      where: { id: f.run.id },
+      data: { status: "running" },
+    });
+    const shown = await projectMailReplyCards(prisma, f.actor, [
+      {
+        id: f.message.id,
+        runId: f.run.id,
+        blocks: MessageBlockSchema.array().parse(f.message.blocks),
+      },
+    ]);
+    expect(shown[0]?.blocks[0]).toMatchObject({
+      mailReply: { canAnswer: true },
+    });
+    expect(
+      await answerRunInput(prisma, {
+        ...f.input,
+        answer: {
+          action: "send",
+          body: "Approved before the SDK parks",
+          cc: [],
+        },
+      }),
+    ).toBe(true);
+  });
   it("concurrently accepts Send once, preserves the identity, and publishes its terminal receipt on the original card", async () => {
     const f = await fixture();
     const answer = {
@@ -387,6 +464,10 @@ pg("one persisted editable mail approval (PostgreSQL)", () => {
     if (block?.kind !== "ask" || !block.mailReply) throw new Error("missing original approval");
     const draft = block.mailReply;
     expect(await answerRunInput(prisma, { ...f.input, answer: "deny" })).toBe(true);
+    const decision = await prisma.sessionInput.findFirstOrThrow({
+      where: { kind: "cardAnswer", payload: { path: ["effectId"], equals: f.effect.id } },
+    });
+    expect(decision.payload).toMatchObject({ approved: false, cancellationShownOnCard: true });
     const check = () =>
       prisma.$transaction((tx) =>
         findSameMailReply(tx, {
@@ -411,7 +492,6 @@ pg("one persisted editable mail approval (PostgreSQL)", () => {
   });
   it("keeps a rejection newer than the original request when Kruit forwards it late", async () => {
     const { userId, spaceId, threadId } = identity;
-    const { recruitingGlobalGroupId } = await import("./recruiting-bootstrap.js");
     const group = await prisma.chatGroup.create({
       data: { id: recruitingGlobalGroupId(identity), userId, spaceId, name: "Kruit" },
     });
@@ -805,16 +885,29 @@ pg("one persisted editable mail approval (PostgreSQL)", () => {
         result: { dispatched: false, cardConfirmation: { closed: true, messageId: correction.id } },
       },
     });
+    const denied = await fixture(false, identity.botId, randomUUID());
+    await prisma.externalEffect.update({
+      where: { id: denied.effect.id },
+      data: { status: "denied" },
+    });
     const filter = { recipient: "CANDIDATE@example.test" };
     for (const scope of [
       { userId, spaceId },
       { userId, spaceId, threadId },
     ]) {
-      const result = await recruitingReplyReceipts(prisma, scope, filter);
+      const result = await recruitingSendReceipts(prisma, scope, filter);
+      const role = result.receipts.find((r) => r.effectId === denied.effect.id)!.roleId;
+      expect(await recruitingSendReceipts(prisma, scope, { ...filter, roleId: `role-${role}` })).toEqual(result);
       expect(result.receipts.find((r) => r.effectId === withdrawn.effect.id)).toMatchObject({
         approved: null,
         closedByRecruiterMessageId: correction.id,
-        provider: { status: "not_dispatched" },
+        dispatched: false,
+        provider: null,
+      });
+      expect(result.receipts.find((r) => r.effectId === denied.effect.id)).toMatchObject({
+        replyStatus: "discarded",
+        dispatched: false,
+        provider: null,
       });
       expect(result.receipts.find((r) => r.effectId === f.effect.id)).toMatchObject({
         approved: true,
@@ -823,12 +916,603 @@ pg("one persisted editable mail approval (PostgreSQL)", () => {
         provider: { status: "sent", body: finalBody },
       });
     }
+    const exact = await recruitingSendReceipts(
+      prisma,
+      { userId, spaceId, threadId },
+      { effectId: f.effect.id },
+    );
+    expect(exact.receipts).toEqual([
+      expect.objectContaining({
+        effectId: f.effect.id,
+        cardMessageId: f.input.messageId,
+        approved: true,
+        dispatched: true,
+        replyStatus: "sent",
+      }),
+    ]);
     expect(
-      (await recruitingReplyReceipts(prisma, { userId, spaceId, threadId: "other-role" }, filter))
+      (
+        await recruitingSendReceipts(
+          prisma,
+          { userId: "other", spaceId, threadId },
+          { effectId: f.effect.id },
+        )
+      ).receipts,
+    ).toEqual([]);
+    expect(
+      (await recruitingSendReceipts(prisma, { userId, spaceId, threadId: "other-role" }, filter))
         .receipts,
     ).toEqual([]);
     expect(
-      (await recruitingReplyReceipts(prisma, { userId: "another", spaceId }, filter)).receipts,
+      (await recruitingSendReceipts(prisma, { userId: "another", spaceId }, filter)).receipts,
     ).toEqual([]);
+  });
+  function sentOriginal(
+    source: {id: string; name: string},
+    mail: {messageId: string; threadId: string; from: string; to: string; subject: string; sentAt: string},
+    body: string,
+  ) {
+    return {
+      id: `${source.id}:${mail.messageId}`, sourceId: source.id, sourceName: source.name,
+      providerMessageId: mail.messageId, providerThreadId: mail.threadId, sender: mail.from,
+      eaccount: mail.from, recipients: [mail.to], subject: mail.subject, body, date: mail.sentAt,
+      direction: "sent" as const, snippet: false, savedRead: null, url: null,
+    };
+  }
+  it("reads direct Gmail decisions and individual delivery receipts once from their original approved card", async () => {
+    const f = await fixture(false, identity.botId, randomUUID());
+    const { threadId, userId, spaceId } = identity;
+    const { role } = await prisma.$transaction((tx) =>
+      openRecruitingRoleInTransaction(tx, f.actor, { threadId, title: "Direct send receipt" }),
+    );
+    const mailbox = "owner@example.test";
+    const to = "first-direct@example.test";
+    const second = "unconfirmed-direct@example.test";
+    const email = { to: [to], subject: "Hello", body: "An introduction." };
+    const other = { ...email, to: [second] };
+    const request = { mailbox, emails: [email, other], notSent: [] };
+    const server = await prisma.mcpServer.create({ data: {
+      userId, spaceId, name: "Role mailbox", slug: `role-mail-${randomUUID()}`,
+      endpoint: GMAIL_MCP_ENDPOINT, transport: "streamable_http",
+    } });
+    const kind = `mcp__${server.slug}__send_message`;
+    await prisma.message.update({ where: { id: f.message.id }, data: { blocks: [{
+      kind: "ask", text: "Send these emails?", approvalEffectId: f.effect.id, toolCallId: "direct",
+      status: "pending", actions: [{ id: "allow", label: "Send" }, { id: "deny", label: "Discard" }],
+    }] } });
+    await prisma.externalEffect.update({ where: { id: f.effect.id }, data: {
+      kind, request, result: { gmailSend: true },
+    } });
+    const read = (recipient: string, scope: { spaceId: string; userId: string; threadId?: string } = { userId, spaceId }) =>
+      recruitingSendReceipts(prisma, scope, { roleId: role.id, recipient });
+    expect((await read(to)).receipts).toMatchObject([{
+      kind: "gmail", approved: null, emails: [{ to, status: "pending", provider: null }],
+    }]);
+    expect(await answerRunInput(prisma, { ...f.input, answer: "allow" })).toBeTruthy();
+    const provider = {
+      sent: true, from: mailbox, to, subject: email.subject, threadId: "gmail-thread",
+      messageId: "gmail-message", sentAt: "2026-12-02T00:01:00Z",
+    };
+    await projectRecruitingInboxMessages(prisma, f.actor, {
+      roleId: role.id, observedAt: new Date(),
+      emails: [sentOriginal(server, provider, email.body)],
+    });
+    await prisma.externalEffect.create({ data: {
+      spaceId, runId: f.run.id, kind, idempotencyKey: randomUUID(), status: "completed", request: email,
+      result: { structuredContent: provider },
+    } });
+    await prisma.externalEffect.update({ where: { id: f.effect.id }, data: {
+      status: "uncertain",
+      result: { emails: [{ to, status: "sent", result: { structuredContent: provider } }, { to: second, status: "unknown" }] },
+    } });
+    for (const scope of [{ spaceId, userId }, { spaceId, userId, threadId }]) {
+      expect((await read(to.toUpperCase(), scope)).receipts).toMatchObject([{
+        kind: "gmail", effectId: f.effect.id, approved: true, emails: [{
+          to, subject: email.subject, body: email.body, status: "sent", provider: { sourceId: server.id, messageId: provider.messageId, sentAt: provider.sentAt },
+        }],
+      }]);
+    }
+    expect((await read(second)).receipts).toMatchObject([{ emails: [{ to: second, status: "unknown", provider: null }] }]);
+    expect((await read("absent@example.test")).receipts).toEqual([]);
+    expect((await read(to, { spaceId, userId, threadId: "another-role" })).receipts).toEqual([]);
+    expect((await read(to, { spaceId, userId: "another" })).receipts).toEqual([]);
+    // A provider result for another recipient cannot verify the card’s intended delivery.
+    await prisma.externalEffect.update({ where: { id: f.effect.id }, data: {
+      result: { emails: [{ to, status: "sent", result: { structuredContent: { ...provider, to: second } } }] },
+    } });
+    expect((await read(to)).receipts).toMatchObject([{ emails: [{ to, status: "unknown", provider: null }] }]);
+    await prisma.externalEffect.update({ where: { id: f.effect.id }, data: { kind: "mcp__calendar__create_event" } });
+    expect((await read(to)).receipts).toEqual([]);
+  });
+  it("reads the approved Kruit Gmail batches and their original deliveries once, within the owning conversation", async () => {
+    const { userId, spaceId, botId } = identity;
+    const owner = { userId, spaceId };
+    const groupId = recruitingGlobalGroupId(owner);
+    await prisma.chatGroup.upsert({
+      where: { id: groupId }, create: { id: groupId, ...owner, name: "Kruit" }, update: {},
+    });
+    const home = await prisma.thread.upsert({
+      where: { groupId }, create: { groupId, ...owner }, update: {},
+    });
+    const server = await prisma.mcpServer.create({ data: {
+      ...owner, name: "Recruiter Gmail", slug: `sender-${randomUUID()}`,
+      endpoint: GMAIL_MCP_ENDPOINT, transport: "streamable_http",
+    } });
+    const mailbox = "hiring@example.test";
+    const kind = `mcp__${server.slug}__send_message`;
+    const recipients = Array.from({ length: 13 }, (_, i) => `global-${i}@example.test`);
+    const effectIds: string[] = [];
+    const expected = [];
+    for (const batch of [recipients.slice(0, 10), recipients.slice(10)]) {
+      const f = await fixture(false, botId, randomUUID(), home.id);
+      const drafts = batch.map(to => ({ to: [to], subject: "Introduction", body: "Hello" }));
+      await prisma.externalEffect.update({ where: { id: f.effect.id }, data: {
+        kind, request: { mailbox, emails: drafts, notSent: [] }, result: { gmailSend: true },
+      } });
+      await prisma.message.update({ where: { id: f.message.id }, data: { blocks: [{
+        kind: "ask", text: "Send?", status: "pending", approvalEffectId: f.effect.id,
+        toolCallId: randomUUID(), actions: [{ id: "allow", label: "Send" }, { id: "deny", label: "Discard" }],
+      }] } });
+      expect(await answerRunInput(prisma, { ...f.input, answer: "allow" })).toBe(true);
+      const outcomes = [];
+      for (const draft of drafts) {
+        const to = draft.to[0]!;
+        const provider = { sent: true, to, from: mailbox, subject: draft.subject,
+          threadId: randomUUID(), messageId: randomUUID(), sentAt: new Date().toISOString() };
+        const result = { structuredContent: provider };
+        outcomes.push({ to, status: "sent", result });
+        expected.push({ to, sourceId: server.id, messageId: provider.messageId, threadId: provider.threadId });
+        await prisma.externalEffect.create({ data: {
+          spaceId, runId: f.run.id, kind, idempotencyKey: randomUUID(), status: "completed", request: draft, result,
+        } });
+        await projectRecruitingInboxMessages(prisma, f.actor, {
+          conversationId: home.id, observedAt: new Date(),
+          emails: [sentOriginal(server, provider, draft.body)],
+        });
+      }
+      effectIds.push(f.effect.id);
+      await prisma.externalEffect.update({ where: { id: f.effect.id }, data: {
+        status: "completed", result: { emails: outcomes },
+      } });
+    }
+    const read = (scope: { userId: string; spaceId: string; threadId?: string }, filter = {}) =>
+      recruitingSendReceipts(prisma, scope, filter);
+    for (const scope of [owner, { ...owner, threadId: home.id }]) {
+      const { receipts } = await read(scope);
+      const cards = receipts.filter(row => effectIds.includes(row.effectId));
+      expect(cards.map(row => row.effectId).sort()).toEqual([...effectIds].sort());
+      expect(cards).toMatchObject(Array.from({length: 2}, () => ({
+        kind: "gmail", approved: true, role: null, roleId: null, threadId: home.id,
+      })));
+      const emails = cards.flatMap(row => row.kind === "gmail" ? row.emails : []);
+      expect(emails).toHaveLength(13);
+      for (const { to, ...original } of expected)
+        expect(emails.find(email => email.to === to)).toMatchObject({ status: "sent", provider: original });
+    }
+    const first = expected[0]!;
+    const { receipts } = await read({ ...owner, threadId: home.id }, { recipient: first.to });
+    const card = receipts.find(row => row.kind === "gmail");
+    const link = card?.kind === "gmail" && card.emails[0]?.provider?.inboxUrl;
+    expect(link).toBeTruthy();
+    const params = new URL(String(link), "https://product.example.test").searchParams;
+    const anchor = { roleId: params.get("role")!, key: params.get("mailThread")!, emailId: params.get("mailMessage")! };
+    expect(anchor).toEqual({
+      roleId: home.id, key: inboxThreadKey({ sourceId: server.id, organizationId: null, mailbox, threadId: first.threadId }), emailId: first.messageId,
+    });
+    const open = (scope: typeof owner, thread: typeof anchor) =>
+      readGlobalRecruitingInbox(prisma, { ...scope, email:"recruiter@example.test", isDeploymentOwner:false }, { thread, limit: 10 });
+    expect((await open(owner, anchor)).items.map(row => row.email.providerMessageId)).toEqual([first.messageId]);
+    for (const other of [{ ...anchor, roleId: identity.threadId }, { ...anchor, emailId: expected[1]!.messageId }]) {
+      expect((await open(owner, other)).items).toEqual([]);
+    }
+    expect((await open({ ...owner, userId: randomUUID() }, anchor)).items).toEqual([]);
+    const filter = { recipient: first.to };
+    expect((await read(owner, filter)).receipts).toMatchObject([{kind: "gmail", emails: [{to: first.to}]}]);
+    expect((await read(owner, {...filter, roleId: "another-role"})).receipts).toEqual([]);
+    expect((await read({...owner, threadId: identity.threadId}, filter)).receipts).toEqual([]);
+    expect((await read({...owner, userId: randomUUID()}, filter)).receipts).toEqual([]);
+    await prisma.recruitingInboxMessage.updateMany({
+      where: {threadId: home.id, email: {path: ["providerMessageId"], equals: first.messageId}},
+      data: {threadId: identity.threadId},
+    });
+    expect((await read(owner, filter)).receipts).toMatchObject([{
+      approved: true, emails: [{status: "unknown", provider: null}],
+    }]);
+    await prisma.event.deleteMany({ where: {
+      threadId: home.id, type: "effect.approval.answered",
+      payload: { path: ["effectId"], equals: effectIds[0]! },
+    } });
+    expect((await read(owner, { recipient: expected[1]!.to })).receipts).toMatchObject([{
+      approved: null, emails: [{status: "unknown", provider: null}],
+    }]);
+  });
+  it("reads the batch card, its human approval, and the provider outcome for each first-contact recipient", async () => {
+    const f = await fixture(false, identity.botId, randomUUID());
+    const { threadId, userId, spaceId } = identity;
+    const { role } = await prisma.$transaction((tx) =>
+      openRecruitingRoleInTransaction(tx, f.actor, {
+        threadId,
+        title: "Batch receipt verification",
+      }),
+    );
+    const recipients = Array.from({ length: 10 }, (_, index) => `batch-${index}@example.test`);
+    const call = "toolu_batch_send";
+    await prisma.message.update({
+      where: { id: f.message.id },
+      data: {
+        blocks: [
+          {
+            kind: "ask",
+            text: "Confirm first emails",
+            detail: "10 first emails",
+            toolCallId: call,
+            approvalEffectId: f.effect.id,
+            status: "pending",
+            actions: [
+              { id: "allow", label: "Send" },
+              { id: "deny", label: "Cancel" },
+            ],
+          },
+        ],
+      },
+    });
+    await prisma.externalEffect.update({
+      where: { id: f.effect.id },
+      data: {
+        kind: "instantly__instantly__activate_campaign",
+        request: {},
+        result: {
+          instantlyActivationShown: { recipients: recipients.map((email) => ({ email })) },
+        },
+      },
+    });
+    const pending = await recruitingSendReceipts(
+      prisma,
+      { userId, spaceId },
+      { recipient: recipients[2] },
+    );
+    expect(pending.receipts[0]).toMatchObject({
+      effectId: f.effect.id,
+      approved: null,
+      provider: null,
+    });
+    const question = await createThreadMessage(prisma, {
+      threadId,
+      role: "user",
+      blocks: [{ kind: "text", text: "How long does hiring take?" }],
+    });
+    const side = await prisma.$transaction((tx) =>
+      submitConversationInput(
+        tx,
+        { spaceId, userId, threadId, botId: identity.botId },
+        {
+          kind: "message",
+          trigger: "user",
+          messageId: question.id,
+          payload: { text: "How long does hiring take?" },
+        },
+      ),
+    );
+    const frame = randomUUID();
+    await prisma.sessionInput.update({
+      where: { id: side.inputId },
+      data: { operationId: f.input.runId, piEntryId: frame, deliveredAt: new Date() },
+    });
+    await createThreadMessage(prisma, {
+      threadId,
+      role: "bot",
+      botId: identity.botId,
+      runId: f.input.runId,
+      piEntryId: frame,
+      replyToMessageId: question.id,
+      clientNonce: `approval-question:${f.effect.id}:${side.inputId}`,
+      blocks: [{ kind: "text", text: "About eight weeks." }],
+    });
+    expect(await answerRunInput(prisma, { ...f.input, answer: "allow" })).toBeTruthy();
+    const provider = {
+      campaignId: randomUUID(),
+      recipients,
+      delivery: "partially_sent",
+      emailed: recipients.slice(0, 8),
+      emailedAt: { [recipients[0]!]: "2026-12-01T16:19:35.416Z" },
+      notEmailedYet: [recipients[8]!],
+      unconfirmed: [recipients[9]!],
+      sendingMailbox: ["sender@example.test"],
+    };
+    await prisma.externalEffect.update({
+      where: { id: f.effect.id },
+      data: {
+        status: "completed",
+        result: { structuredContent: { result: provider } },
+      },
+    });
+    for (const scope of [
+      { userId, spaceId },
+      { userId, spaceId, threadId },
+    ]) {
+      const response = await recruitingSendReceipts(prisma, scope, {
+        roleId: role.id,
+        recipient: recipients[9]!.toUpperCase(),
+      });
+      expect(response.receipts).toHaveLength(1);
+      expect(response.receipts[0]).toMatchObject({
+        kind: "campaign",
+        questionsWhilePending: [
+          {
+            messageId: question.id,
+            question: "How long does hiring take?",
+            askedAt: expect.any(String),
+            answeredAt: expect.any(String),
+          },
+        ],
+        effectId: f.effect.id,
+        toolCallId: call,
+        approved: true,
+        campaignId: provider.campaignId,
+        provider,
+      });
+    }
+    expect(
+      (
+        await recruitingSendReceipts(
+          prisma,
+          { userId, spaceId },
+          { recipient: "absent@example.test" },
+        )
+      ).receipts,
+    ).toEqual([]);
+    expect(
+      (
+        await recruitingSendReceipts(
+          prisma,
+          { userId, spaceId, threadId: "other" },
+          { recipient: recipients[0] },
+        )
+      ).receipts,
+    ).toEqual([]);
+  });
+  it("opens only the exact original from a historical Gmail card in this role and mailbox", async () => {
+    const f = await fixture(false, identity.botId, randomUUID());
+    const { userId, spaceId, threadId } = identity;
+    const { role } = await prisma.$transaction((tx) =>
+      openRecruitingRoleInTransaction(tx, f.actor, {
+        threadId,
+        title: "Gmail source check",
+      }),
+    );
+    const roleId = role.id;
+    const sourceId = `gmail-${randomUUID()}`;
+    const revision = "provider-account-one";
+    await prisma.connection.create({
+      data: {
+        id: sourceId,
+        userId,
+        spaceId,
+        provider: "gmail",
+        connectorId: "composio",
+        providerRef: revision,
+        displayName: "Gmail",
+        status: "connected",
+      },
+    });
+    const gmailThread = "provider-thread";
+    const message = "same-provider-message";
+    const from = "sender@example.test";
+    const draft: MailReply = {
+      from,
+      to: ["candidate@example.test"],
+      cc: [],
+      bcc: [],
+      subject: "Interview",
+      body: "Reviewed draft",
+      inReplyTo: {
+        sourceId,
+        emailId: message,
+        threadId: gmailThread,
+        subject: "Interview",
+        sender: "candidate@example.test",
+      },
+      status: "needs_approval",
+      sentAt: null,
+    };
+    const request = boundDirectApprovalRequest(
+      {
+        connectorId: "composio",
+        resourceId: sourceId,
+        resourceRevision: revision,
+        toolName: "GMAIL_REPLY_TO_THREAD",
+      },
+      { thread_id: gmailThread },
+      "__rakazoCatalogTool",
+    );
+    const card = { effectId: f.effect.id, request, draft };
+    await prisma.externalEffect.update({
+      where: { id: f.effect.id },
+      data: {
+        request: request as Prisma.InputJsonValue,
+        result: { mailReplyApproval: draft } as Prisma.InputJsonValue,
+      },
+    });
+    const email = {
+      id: [sourceId, message].join(":"),
+      sourceId,
+      sourceName: "Gmail",
+      providerMessageId: message,
+      providerThreadId: gmailThread,
+      eaccount: from,
+      savedRead: null,
+      direction: "received" as const,
+      subject: "Interview",
+      sender: "candidate@example.test",
+      recipients: [from],
+      body: "Tuesday after 3.",
+      snippet: false,
+      date: new Date().toISOString(),
+      url: null,
+    };
+    const scope = { userId, spaceId, roleId, threadId };
+    expect((await readGmailOriginals(prisma, f.actor, [card])).size).toBe(0);
+    await expect(
+      recordRoleGmailOriginal(prisma, { ...scope, threadId: "unrelated-thread" }, revision, email),
+    ).rejects.toThrow();
+    await expect(
+      recordRoleGmailOriginal(prisma, scope, "different-connection", email),
+    ).rejects.toThrow();
+    await recordRoleGmailOriginal(prisma, scope, revision, email);
+    // A later message shares the connector, mailbox, thread, and subject.
+    const newer = "later-message-in-the-same-thread";
+    await recordRoleGmailOriginal(prisma, scope, revision, {
+      ...email,
+      id: [sourceId, newer].join(":"),
+      providerMessageId: newer,
+      date: new Date(Date.now() + 1).toISOString(),
+      body: "This is a different message.",
+    });
+    const otherThread = await prisma.thread.create({
+      data: { userId, spaceId, botId: await secondAgent() },
+    });
+    const otherRole = await prisma.$transaction((tx) =>
+      openRecruitingRoleInTransaction(tx, f.actor, {
+        threadId: otherThread.id,
+        title: "Second Gmail role",
+      }),
+    );
+    await expect(
+      recordRoleGmailOriginal(
+        prisma,
+        { ...scope, roleId: otherRole.role.id, threadId: otherThread.id },
+        revision,
+        email,
+      ),
+    ).rejects.toThrow();
+    await recordRoleGmailOriginal(prisma, scope, revision, {
+      ...email,
+      body: "Tue",
+      snippet: true,
+    });
+    await expect(
+      recordRoleGmailOriginal(
+        prisma,
+        { ...scope, roleId: otherRole.role.id, threadId: otherThread.id },
+        revision,
+        { ...email, id: "new-message", providerMessageId: "unindexed-incoming" },
+      ),
+    ).rejects.toThrow();
+    const [projected] = await projectMailReplyCards(prisma, f.actor, [
+      {
+        id: f.message.id,
+        runId: f.run.id,
+        blocks: [
+          MessageBlockSchema.parse({
+            kind: "ask",
+            status: "pending",
+            text: "Review",
+            approvalEffectId: f.effect.id,
+            actions: [
+              { id: "allow", label: "Send" },
+              { id: "deny", label: "Discard" },
+            ],
+            mailReply: draft,
+          }),
+        ],
+      },
+    ]);
+    const shown = projected?.blocks[0];
+    expect(shown?.kind === "ask" && shown.mailReply?.inReplyTo).toMatchObject({
+      roleId,
+      emailId: message,
+      inboxKey: JSON.stringify([sourceId, null, from, gmailThread]),
+      receivedContent: { text: email.body, isSnippet: false },
+    });
+    const page = await readGlobalRecruitingInbox(prisma, f.actor, {
+      limit: 50,
+      thread: {
+        roleId,
+        key: JSON.stringify([sourceId, null, from, gmailThread]),
+        emailId: message,
+      },
+    });
+    expect(page.items.map((i) => i.email?.body)).toEqual([email.body]);
+    for (const changed of [
+      { ...draft, from: "another@example.test" },
+      {
+        ...draft,
+        inReplyTo: { ...draft.inReplyTo, emailId: "different-message" },
+      },
+      { ...draft, inReplyTo: { ...draft.inReplyTo, roleId: "other-role" } },
+      { ...draft, inReplyTo: { ...draft.inReplyTo, emailId: newer } },
+    ])
+      expect((await readGmailOriginals(prisma, f.actor, [{ ...card, draft: changed }])).size).toBe(
+        0,
+      );
+    expect(
+      (await readGmailOriginals(prisma, { ...f.actor, userId: "unrelated-user" }, [card])).size,
+    ).toBe(0);
+    await prisma.connection.update({
+      where: { id: sourceId },
+      data: { providerRef: "relinked-account" },
+    });
+    expect((await readGmailOriginals(prisma, f.actor, [card])).size).toBe(0);
+  });
+  it("publishes the exact sent message to the role inbox before the first mailbox refresh", async () => {
+    const original = randomUUID();
+    const f = await fixture(false, identity.botId, original);
+    const { role } = await prisma.$transaction((tx) =>
+      openRecruitingRoleInTransaction(tx, f.actor, {
+        threadId: identity.threadId,
+        title: "Sent mail",
+      }),
+    );
+    const blocks = MessageBlockSchema.array().parse(f.message.blocks);
+    const block = blocks[0];
+    if (block?.kind !== "ask" || !block.mailReply)
+      throw new Error("Expected reply card");
+    const draft = block.mailReply;
+    const key = inboxThreadKey({
+      sourceId: draft.inReplyTo.sourceId,
+      organizationId: null,
+      mailbox: draft.from!,
+      threadId: draft.inReplyTo.threadId!,
+    });
+    draft.inReplyTo.roleId = role.id;
+    draft.inReplyTo.inboxKey = key;
+    await prisma.message.update({
+      where: { id: f.message.id },
+      data: { blocks },
+    });
+    const emailId = randomUUID();
+    await prisma.externalEffect.update({
+      where: { id: f.effect.id },
+      data: {
+        status: "completed",
+        result: {
+          status: "sent_recorded",
+          receipt: {
+            emailId,
+            threadId: draft.inReplyTo.threadId,
+            replyToEmailId: original,
+          },
+        },
+      },
+    });
+    const query = (id: string) =>
+      readGlobalRecruitingInbox(prisma, f.actor, {
+        thread: { roleId: role.id, key, emailId: id },
+        limit: 1,
+      });
+    expect((await query(emailId)).items).toHaveLength(0);
+    await Promise.all([
+      publishMailReplyCard(prisma, f.actor, f.effect.id),
+      publishMailReplyCard(prisma, f.actor, f.effect.id),
+    ]);
+    expect((await query(emailId)).items.map((row) => row.email)).toMatchObject([
+      {
+        providerMessageId: emailId,
+        direction: "sent",
+        recipients: draft.to,
+        body: draft.body,
+      },
+    ]);
+    expect((await query(original)).items).toHaveLength(0);
   });
 });

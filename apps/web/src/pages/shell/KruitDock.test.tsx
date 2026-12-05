@@ -79,7 +79,7 @@ it("on a phone starts as the small button so the reminder doesn't cover the page
   expect(find(host, "Kruit")).toBeTruthy();
 });
 
-it("opens a single wait straight from the reminder or the Kruit button", async () => {
+it("opens a single wait from the reminder and only Kruit from its own button", async () => {
   const { host, onOpen } = await render([
     group(KRUIT),
     group("Designer", { attention: "approval" }),
@@ -89,20 +89,20 @@ it("opens a single wait straight from the reminder or the Kruit button", async (
   expect(onOpen).toHaveBeenLastCalledWith("Designer");
   await act(async () => find(host, "Minimize").click());
   expect(host.querySelector('[role="status"]')).toBeNull();
-  expect(find(host, "Kruit").getAttribute("aria-label")).toBe("Kruit, 1 waiting");
+  expect(find(host, "Kruit").getAttribute("aria-label")).toBe("Kruit");
   await act(async () => find(host, "Kruit").click());
   expect(onOpen).toHaveBeenCalledTimes(2);
-  expect(onOpen).toHaveBeenLastCalledWith("Designer");
+  expect(onOpen).toHaveBeenLastCalledWith(KRUIT);
 });
 
-it("opens the list in one click from the Kruit button when several wait", async () => {
+it("opens the list from the separate attention button when several wait", async () => {
   const { host } = await render([
     group(KRUIT),
     group("Designer", { attention: "approval" }),
     group("Open role", { attention: "question" }),
   ]);
   await act(async () => find(host, "Minimize").click());
-  await act(async () => find(host, "Kruit").click());
+  await act(async () => find(host, "Needs your attention").click());
   expect(host.textContent).toContain("Needs approval");
   expect(host.textContent).toContain("Open role");
 });
@@ -161,16 +161,19 @@ it("in a conversation starts minimized and shows only waits from other conversat
     groupId: "Designer",
     chatting: true,
   });
-  expect(own.host.querySelector("button")).toBeNull();
+  expect(find(own.host, "Kruit")).toBeTruthy();
+  expect(find(own.host, "Needs your attention")).toBeUndefined();
   host?.remove();
   const other = await render(
     [group(KRUIT), group("Designer"), group("Open role", { attention: "question" })],
     { groupId: "Designer", chatting: true },
   );
   expect(other.host.querySelector('[role="status"]')).toBeNull();
-  expect(find(other.host, "Kruit").getAttribute("aria-label")).toBe("Kruit, 1 waiting");
+  expect(find(other.host, "Kruit").getAttribute("aria-label")).toBe("Kruit");
   await act(async () => find(other.host, "Kruit").click());
-  expect(other.onOpen).toHaveBeenCalledWith("Open role");
+  expect(other.onOpen).toHaveBeenLastCalledWith(KRUIT);
+  await act(async () => find(other.host, "Needs your attention").click());
+  expect(other.onOpen).toHaveBeenLastCalledWith("Open role");
 });
 
 it("pops a top-right toast when something newly waits, not for what already waited", async () => {

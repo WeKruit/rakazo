@@ -137,9 +137,10 @@ export async function updateRecruitingCandidateNote(
   prisma: PrismaClient,
   actor: Actor,
   input: UpdateRecruitingCandidateNoteInput,
+  roleId?: string,
 ) {
   const found = await prisma.recruitingCandidateNote.findFirst({
-    where: { id: input.id, ...owned(actor) },
+    where: { id: input.id, ...owned(actor), ...(roleId && { roleId }) },
     select: { id: true },
   });
   if (!found) throw new IsolationError();
@@ -162,9 +163,10 @@ export async function deleteRecruitingCandidateNote(
   actor: Actor,
   id: string,
   now = new Date(),
+  roleId?: string,
 ) {
   const { count } = await prisma.recruitingCandidateNote.updateMany({
-    where: { id, ...owned(actor) },
+    where: { id, ...owned(actor), ...(roleId && { roleId }) },
     data: { deletedAt: now },
   });
   if (!count) throw new IsolationError();
@@ -176,7 +178,20 @@ export function executeRecruitingNotesTool(
   prisma: PrismaClient,
   actor: Actor,
   botId: string,
-  input: RecruitingNotesToolInput,
+  input: Exclude<
+    RecruitingNotesToolInput,
+    {
+      operation:
+        | "list_contact_addresses"
+        | "confirm_contact_address"
+        | "archive_material"
+        | "read_mail_files"
+        | "list_materials"
+        | "read_mail_disposition"
+        | "resolve_mail_materials";
+    }
+  >,
+  roleId?: string,
 ) {
   switch (input.operation) {
     case "list": {
@@ -189,9 +204,9 @@ export function executeRecruitingNotesTool(
     }
     case "update": {
       const { operation: _, ...rest } = input;
-      return updateRecruitingCandidateNote(prisma, actor, rest);
+      return updateRecruitingCandidateNote(prisma, actor, rest, roleId);
     }
     case "delete":
-      return deleteRecruitingCandidateNote(prisma, actor, input.id);
+      return deleteRecruitingCandidateNote(prisma, actor, input.id, undefined, roleId);
   }
 }

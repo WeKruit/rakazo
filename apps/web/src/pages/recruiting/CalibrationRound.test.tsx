@@ -24,6 +24,7 @@ afterEach(() => container?.remove());
 
 const round = (approvedAt: string | null = null): RecruitingCalibrationRound => ({
   round: 2,
+  shortlistedCount: 3,
   createdAt: "2026-10-23T16:00:00.000Z",
   approvedAt,
   candidates: Array.from({ length: 10 }, (_, index) => ({
@@ -37,7 +38,7 @@ const round = (approvedAt: string | null = null): RecruitingCalibrationRound => 
   })),
 });
 
-async function mount(value: RecruitingCalibrationRound) {
+async function mount(value: RecruitingCalibrationRound, groupId?: string) {
   const onSendFeedback = vi.fn(async (_text: string) => true);
   const onApprove = vi.fn(async (_text: string) => true);
   container = document.createElement("div");
@@ -45,7 +46,7 @@ async function mount(value: RecruitingCalibrationRound) {
   const root = createRoot(container);
   await act(async () =>
     root.render(
-      <CalibrationRoundView round={value} onSendFeedback={onSendFeedback} onApprove={onApprove} />,
+      <CalibrationRoundView groupId={groupId} published={Boolean(groupId)} round={value} onSendFeedback={onSendFeedback} onApprove={onApprove} />,
     ),
   );
   return { onSendFeedback, onApprove };
@@ -95,7 +96,7 @@ it("accepts the round with the recruiter's words", async () => {
 
 it("shows an accepted round without feedback controls", async () => {
   await mount(round("2026-10-23T17:00:00.000Z"));
-  expect(container!.textContent).toContain("Accepted. Finding more people.");
+  expect(container!.textContent).toContain("Calibration accepted.");
   expect(container!.querySelector("form")).toBeNull();
   expect(container!.querySelectorAll("a")).toHaveLength(10);
 });
@@ -107,4 +108,127 @@ it("marks a person the recruiter already passed on", async () => {
   const rows = [...container!.querySelectorAll("li")];
   expect(rows[3]!.textContent).toContain("Passed");
   expect(rows.filter((row) => row.textContent?.includes("Passed"))).toHaveLength(1);
+});
+
+it("shows the role shortlist count and a concise status for unverified candidates", async () => {
+  const value = round();
+  value.progress = { requestId: "first", target: 12, counted: 0, remaining: 12, stopped: false };
+  value.candidates[0]!.qualification = { state: "pending", reason: "Japanese fluency" };
+  await mount(value);
+  expect(container!.textContent).toContain("3 shortlisted candidates");
+  expect(container!.textContent).not.toContain("verified");
+  expect(container!.textContent).toContain("More evidence needed");
+  expect(container!.textContent).not.toContain("Japanese fluency");
+  expect(container!.querySelectorAll("a")).toHaveLength(10);
+});
+
+it("shows a rejected calibration and prevents approval of the superseded sample", async () => {
+  await mount({ ...round(), rejected: true });
+  expect(container?.textContent).toContain("A replacement calibration sample was requested.");
+  expect(button("Looks good, find more")).toBeUndefined();
+  expect(container?.textContent).toContain("Person 0");
+});
+
+it("keeps the shortlist count independent of pending publication", async () => {
+  const value = round();
+  value.progress = {
+    requestId: "additional",
+    target: 1,
+    counted: 0,
+    remaining: 0,
+    stopped: false,
+    searchDelivery: "blocked",
+    verifiedAwaitingPresentation: 1,
+  };
+  await mount(value);
+  expect(container!.textContent).toContain("3 shortlisted candidates");
+  expect(container!.textContent).not.toContain("Chat update paused");
+  expect(container!.textContent).not.toContain("0 shared");
+});
+
+it("shows the approved request total separately from actual charges and open reservations", async () => {
+  const value = round();
+  value.progress = {
+    requestId: "additional",
+    target: 3,
+    counted: 1,
+    remaining: 2,
+    stopped: false,
+    activeSearchRunId: "reserved-search",
+    searchBudget: {
+      approvedTotalUsd: 2,
+      settledUsd: 0.025,
+      reservedUsd: 1.97,
+      firstStartedAt: "2026-10-23T17:00:00Z",
+    },
+  };
+  await mount(value);
+  const text = container!.textContent!.replaceAll("\u00a0", " ");
+  expect(text).not.toContain("Spent USD 0.025 · Reserved USD 1.97");
+  expect(text).not.toContain("Approved for this request USD 2.00");
+  expect(text).not.toContain("You can raise the budget in chat");
+});
+
+it("keeps service event counts off the candidate card", async () => {
+  const value = round();
+  value.progress = {
+    requestId: "sources",
+    target: 1001,
+    remaining: 1000,
+    counted: 1,
+    stopped: false,
+    sourceProgress: { started: true, sources: 37 },
+  };
+  await mount(value);
+  expect(container!.textContent).toContain("3 shortlisted candidates");
+  expect(container!.textContent).not.toContain("Source updates received: 37");
+});
+
+it("keeps the shortlist count visible when search status is unavailable", async () => {
+  const value = round();
+  value.progress = {
+    requestId: "existing",
+    target: 6,
+    counted: 2,
+    remaining: 4,
+    stopped: false,
+    searchReadIssue: {
+      reason: "access",
+      lastStatus: "running",
+      lastConfirmedAt: "2026-11-26T12:00:00Z",
+      retryAt: "2026-11-26T12:15:00Z",
+    },
+    sourceProgress: { started: true, sources: 0 },
+  };
+  await mount(value);
+  expect(container!.textContent).toContain("3 shortlisted candidates");
+  expect(container!.textContent).not.toContain(
+    "Search status unavailable. Service access needs attention.",
+  );
+  expect(container!.textContent).not.toContain("Search in progress");
+});
+
+it("opens the role's exact profile and can send feedback after an earlier published round was accepted", async () => {
+  const value = round("2026-10-23T17:00:00.000Z");
+  const { onSendFeedback } = await mount(value, "role-group");
+  const link = container!.querySelector("a")!;
+  expect(link.pathname).toBe("/app/g/role-group");
+  expect(new URL(link.href).searchParams.get("detail")).toBe(
+    "contact.sourced:person-0",
+  );
+  await act(async () => button("Not a fit: Person 0").click());
+  await act(async () => button("Send feedback").click());
+  expect(onSendFeedback.mock.calls[0]?.[0]).toContain(
+    "👎 Person 0 (https://www.linkedin.com/in/person-0)",
+  );
+});
+
+it("shows an interactive table from the first batch of a large request", async () => {
+  const { onSendFeedback } = await mount({ ...round(), requestTable: true }, "role-group");
+  const table = container!.querySelector("table")!;
+  expect(table.querySelectorAll("tbody tr")).toHaveLength(10);
+  expect(table.querySelectorAll("tbody a")).toHaveLength(10);
+  await act(async () => button("Good example: Person 9").click());
+  await act(async () => button("Send feedback").click());
+  expect(onSendFeedback.mock.calls[0]?.[0]).toContain("👍 Person 9 (https://www.linkedin.com/in/person-9)");
 });

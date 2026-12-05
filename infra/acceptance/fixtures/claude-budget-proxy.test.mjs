@@ -1,7 +1,69 @@
 import assert from "node:assert/strict";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import { startTestModelBudget } from "./claude-budget-proxy.mjs";
+import {
+  admitSearchDispatch,
+  recordSearchConnectFailure,
+  isAcceptanceExaDiscovery,
+  reserveAcceptanceSearchTargets,
+  startTestModelBudget,
+} from "./claude-budget-proxy.mjs";
+
+test("the product's buffered MCP discovery works and a paid tool call is never discovery", async () => {
+  const url = "https://mcp.exa.ai/mcp";
+  const wire = (...methods) =>
+    new TextEncoder().encode(
+      JSON.stringify(methods.map((method) => ({ jsonrpc: "2.0", id: 1, method }))),
+    ).buffer;
+  assert.equal(await isAcceptanceExaDiscovery(url, { body: wire("initialize") }), true);
+  assert.equal(await isAcceptanceExaDiscovery(url, { body: wire("tools/list") }), true);
+  assert.equal(
+    await isAcceptanceExaDiscovery(url, { body: wire("tools/list", "tools/call") }),
+    false,
+  );
+  assert.equal(await isAcceptanceExaDiscovery(url, { body: "not JSON" }), false);
+});
+
+test("logical dispatch seats survive retries and ambiguous deliveries stay locked", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "exa-retry-"));
+  const request = (token, n) => ({ metadata: { recruitingDispatch: token }, outputSchema: { properties: { people: { maxItems: n } } } });
+  try {
+    const first = request("one", 10);
+    const admission = admitSearchDispatch(dir, first, 20, true);
+    assert.ok(admission.first);
+    assert.equal(admitSearchDispatch(dir, first, 20, true), null);
+    recordSearchConnectFailure(admission, { cause: { code: "ECONNREFUSED" } });
+    assert.equal(admitSearchDispatch(dir, request("one", 3), 20, true), null);
+    const retry = admitSearchDispatch(dir, first, 20, false);
+    assert.equal(retry.first, false);
+    recordSearchConnectFailure(retry, { cause: { code: "ECONNRESET" } });
+    assert.equal(admitSearchDispatch(dir, first, 20, true), null);
+    assert.ok(admitSearchDispatch(dir, request("two", 10), 20, true));
+    assert.equal(admitSearchDispatch(dir, request("three", 1), 20, true), null);
+  } finally {
+    await rm(dir, { recursive: true });
+  }
+});
+
+test("one twenty-person target allowance covers every paid call and restart in the round", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "exa-round-"));
+  const request = (n) => ({ outputSchema: { properties: { people: { maxItems: n } } } });
+  try {
+    for (const n of [10, 3, 1, 1, 1]) assert.ok(reserveAcceptanceSearchTargets(dir, request(n)));
+    assert.equal(reserveAcceptanceSearchTargets(dir, request(5)), false);
+    assert.equal((await readdir(dir)).length, 16);
+    assert.ok(reserveAcceptanceSearchTargets(dir, request(4)));
+    assert.equal(reserveAcceptanceSearchTargets(dir, request(1)), false);
+    assert.equal(reserveAcceptanceSearchTargets(dir, {}, 20), false);
+    assert.equal(reserveAcceptanceSearchTargets(dir, request(1), 21), false);
+    assert.equal((await readdir(dir)).length, 20);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
 
 const localFetch = globalThis.fetch;
 const body = {
@@ -209,4 +271,18 @@ test("a final SSE receipt settles actual usage and broken or ambiguous responses
     assert(Math.abs(f.ledger.estimatedUsd - before - charge) < 1e-10);
     assert.equal(f.ledger.reservedUsd, 0);
   }
+});
+
+test("a shared-stage model lease requires its enrollment credential before contacting the provider", async () => {
+  const gateway = await startTestModelBudget("unused", 1, false, undefined, "test-account-token");
+  try {
+    const res = await fetch(gateway.endpoint + "/v1/messages", { method: "POST", body: "{}" });
+    assert.equal(res.status, 401);
+    const health = gateway.endpoint + "/lease-health";
+    assert.equal((await fetch(health)).status, 401);
+    assert.equal((await fetch(health, {headers: {"x-api-key":"test-account-token"}})).status, 204);
+    assert.equal((await fetch(health, {headers: {"x-api-key":"foreign-token"}})).status, 401);
+    assert.equal(gateway.ledger.requested, 0);
+    assert.equal(gateway.ledger.estimatedUsd, 0);
+  } finally { gateway.close(); }
 });

@@ -1,3 +1,4 @@
+import { reconcileApprovalVerifications } from "./approval-verification.js";
 import type {
   JobPublisher,
   NotificationProvider,
@@ -185,6 +186,11 @@ export function createJobReconciler(
 
       if (stopped) return;
       const now = new Date();
+      await reconcileApprovalVerifications(deps.prisma, deps.jobs, now, batchSize).catch(
+        (error) => {
+          getLogger().error("approved send verification reconciliation", error);
+        },
+      );
       try {
         // Newly marked save receipts are the durable intent. Never load raw profile facts here.
         const pages = await deps.prisma.$queryRaw<

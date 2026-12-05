@@ -22,6 +22,7 @@ model AiDataConsent {
 }
 
 model User {
+  receivedFileReceipts ReceivedFileReceipt[]
   recruitingInboxIndexProgress RecruitingInboxIndexProgress[]
   recruitingInboxMessages RecruitingInboxMessage[]
   recruitingInboxInitializations RecruitingInboxInitialization[]
@@ -215,6 +216,7 @@ model Member {
 }
 
 model Space {
+  receivedFileReceipts ReceivedFileReceipt[]
   recruitingInboxIndexProgress RecruitingInboxIndexProgress[]
   recruitingInboxMessages RecruitingInboxMessage[]
   recruitingInboxInitializations RecruitingInboxInitialization[]
@@ -910,7 +912,17 @@ model CloudAgent {
   @@map("cloud_agents")
 }
 
+model RecruitingSequenceReceipt {
+  effectId String @id @map("effect_id")
+  effect ExternalEffect @relation(fields: [effectId], references: [id], onDelete: Cascade)
+  spaceId String @map("space_id")
+  @@index([spaceId], map: "recruiting_sequence_receipts_space")
+  @@map("recruiting_sequence_receipts")
+}
+
 model ExternalEffect {
+  sequenceReceipt RecruitingSequenceReceipt?
+  foundEmailFacts RecruitingFoundEmailFact[]
   recruitingReply RecruitingReply? @relation("RecruitingReplyEffect")
   recruitingReplyEmailProofs RecruitingReply[] @relation("RecruitingReplyEmailProof")
   recruitingReplyCrmProofs RecruitingReply[] @relation("RecruitingReplyCrmProof")
@@ -928,6 +940,12 @@ model ExternalEffect {
   status         String
   request        Json
   result         Json?
+  /// Server-owned origin of this native agent_run route at its exact registration revision.
+  recruitingExaSource Boolean @default(false)
+  /// Named recipients and dated delivery evidence projected from this campaign receipt.
+  campaignContactReceipt Json?
+  /// Authorized Exa spend on this native create, held until a definitive refusal or final cost.
+  recruitingReservedUsd Float?
   reviewDecision String?
   reviewReason   String?
   reviewModel    String?
@@ -1043,12 +1061,32 @@ model AgentSkill {
   content     String
   /// user | builtin | plugin — only user skills are writable via API/tools.
   source      String   @default("user")
+  /// Empty means all the owner's present and future roles. A selected scope is never empty.
+  roleIds     String[] @default([])
+  enabled     Boolean  @default(true)
+  revision    Int      @default(1)
+  revisions   AgentSkillRevision[]
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
   @@index([spaceId, userId])
   // Case-insensitive unique index agent_skills_spaceId_userId_name_lower_key is created in SQL.
   @@map("agent_skills")
+}
+
+model AgentSkillRevision {
+  skillId     String
+  skill       AgentSkill @relation(fields: [skillId], references: [id], onDelete: Cascade)
+  revision    Int
+  name        String
+  description String
+  content     String
+  roleIds     String[]
+  enabled     Boolean
+  updatedAt   DateTime
+
+  @@id([skillId, revision])
+  @@map("agent_skill_revisions")
 }
 
 model Connection {
@@ -1194,8 +1232,24 @@ model ComputerExecutionLease {
   @@map("computer_execution_leases")
 }
 
+model ReceivedFileReceipt {
+  spaceId String
+  userId String
+  partHash Bytes
+  artifactId String? @unique
+  space Space @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  artifact Artifact? @relation(fields: [artifactId], references: [id], onDelete: SetNull)
+
+  @@id([spaceId, userId, partHash])
+  @@map("received_file_receipts")
+}
+
 model Artifact {
+  receivedFileReceipt ReceivedFileReceipt?
   recruitingCandidatePages RecruitingCandidatePage[]
+  /// Provider attachment identity verified when the exact original bytes were saved.
+  receivedMailSource Json?
   id         String     @id @default(cuid())
   spaceId    String
   space      Space      @relation(fields: [spaceId], references: [id], onDelete: Cascade)
@@ -1665,10 +1719,34 @@ model RecruitingRole {
   sourcePages RecruitingCandidatePage[]
   reminders RecruitingReminder[]
   candidateNotes RecruitingCandidateNote[]
+  searchRequests RecruitingSearchRequest[]
   calibrationRounds RecruitingCalibrationRound[]
 
   @@index([spaceId, userId])
   @@map("recruiting_roles")
+}
+
+/// One human request for a number of additional verified people. Its first presentation
+/// boundary is fixed under the role lock and remains stable across retries and worker restarts.
+model RecruitingSearchRequest {
+  roleId String
+  role RecruitingRole @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  sourceMessageId String
+  sourceSeq Int
+  target Int
+  afterRound Int
+  /// Existing requests retain their historical native receipt ownership until the next role write.
+  needsCreditReplay Boolean @default(false)
+  creditedCandidates RecruitingCandidate[]
+  activeSearchKey String?
+  providerRefusal String?
+  providerRefusedThroughSeq Int?
+  stoppedAt DateTime?
+  createdAt DateTime @default(now())
+
+  @@id([roleId, sourceMessageId])
+  @@index([roleId, sourceSeq])
+  @@map("recruiting_search_requests")
 }
 
 /// One calibration review round: the exact ten saved people shown to the recruiter and their decision.
@@ -1720,6 +1798,8 @@ model RecruitingAssessment {
   candidateKey String
   candidate RecruitingCandidate @relation(fields: [roleId, candidateKey], references: [roleId, candidateKey], onDelete: Cascade)
   requirementsRevision Int
+  /// Server-bound Agent run and source receipt, with field-grounded hard requirement verdicts.
+  exaEvidence Json?
   /// [{id, statement, level, confidence, place?}]; null while the person is not checked.
   criteria Json?
   /// The person's "Requirements assessment" line: the verdicts, or "Not checked - why".
@@ -1740,6 +1820,15 @@ model RecruitingCandidate {
   roleId String
   role RecruitingRole @relation(fields: [roleId], references: [id], onDelete: Cascade)
   candidateKey String
+  /// Directly registered role contact. Independent of search and delivery receipts.
+  contactName String?
+  contactEmail String?
+  /// Directory projection of immutable sourcing rows, independently of direct contact details.
+  sourcingName String?
+  sourcingFirstSeenAt DateTime?
+  /// One durable sourcing credit per person on a role. Qualification is evaluated separately.
+  creditedRequestId String?
+  creditedRequest RecruitingSearchRequest? @relation(fields: [roleId, creditedRequestId], references: [roleId, sourceMessageId], onDelete: NoAction)
   shortlisted Boolean @default(false)
   shortlistedAt DateTime?
   consideration Json?
@@ -1756,6 +1845,7 @@ model RecruitingCandidate {
   assessments RecruitingAssessment[]
 
   @@id([roleId, candidateKey])
+  @@index([roleId, creditedRequestId])
   @@map("recruiting_candidates")
 }
 
@@ -2063,6 +2153,24 @@ model RecruitingSavedProfile {
 }
 
 /// A recruiter's own label on one person across all roles, owner-scoped like notes.
+/// One person's nonempty address observations in an exact native lookup effect.
+model RecruitingFoundEmailFact {
+  effectId String @map("effect_id")
+  effect ExternalEffect @relation(fields: [effectId], references: [id], onDelete: Cascade)
+  ordinal Int
+  spaceId String @map("space_id")
+  userId String @map("user_id")
+  threadId String @map("thread_id")
+  serverId String @map("server_id")
+  serverRevision Int @map("server_revision")
+  createdAt DateTime @map("created_at")
+  linkedinUrl String @map("linkedin_url")
+  emails Json
+  @@id([effectId, ordinal])
+  @@index([spaceId, userId, serverId, serverRevision, createdAt(sort: Desc), effectId(sort: Desc), ordinal], map: "recruiting_found_email_owner_idx")
+  @@map("recruiting_found_email_facts")
+}
+
 /// personKey is the person's account-wide key: "linkedin:/in/<handle>", a role candidate key,
 /// "em:<email>" or "crm:<contact id>".
 model RecruitingContactTag {

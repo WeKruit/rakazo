@@ -79,10 +79,11 @@ export function AllContacts({
   const [query, setQuery] = useState(urlQuery);
   const [debouncedQuery, setDebouncedQuery] = useState(urlQuery.trim());
   useEffect(() => setQuery(urlQuery), [urlQuery]);
+  const [filterMenuAccount, setFilterMenuAccount] = useState<string>();
   const [filters, setFilters] = useState<RecruitingContactFilters>({});
   const [text, setText] = useState<Partial<Record<TextKey, string>>>({});
   const [days, setDays] = useState<Partial<Record<DateKey, number>>>({});
-  const [offset, setOffset] = useState(0);
+  const [page, setPage] = useState<{ filterKey: string; offset: number }>();
   const [reload, setReload] = useState(0);
   const [extraColumns, setExtraColumns] = useState<ReadonlySet<string>>(new Set(["profiles"]));
   const cache = useContext(RecruitingReadCacheContext);
@@ -100,7 +101,7 @@ export function AllContacts({
     setText({});
     setDebouncedText({});
     setDays({});
-    setOffset(0);
+    setPage(undefined);
   }, [location.key]);
 
   useEffect(() => {
@@ -132,29 +133,31 @@ export function AllContacts({
     } satisfies RecruitingContactFilters;
   }, [filters, debouncedText, debouncedQuery, days]);
   const filterKey = JSON.stringify(request);
+  const offset = page?.filterKey === filterKey ? page.offset : 0;
   const readKey = JSON.stringify([accountKey, filterKey, offset, reload, refreshSignal]);
 
   // A new filter starts from the first page with nothing selected.
   useEffect(() => {
-    setOffset(0);
+    setPage(undefined);
     setSelected(new Map());
   }, [filterKey]);
   const { data, loading, failed } = useKeyedRead(
-    readKey,
-    () =>
-      rpc.recruiting.contacts.list({
-        filters: request,
-        limit: PAGE_SIZE,
-        ...(offset ? { cursor: String(offset) } : {}),
-      }),
+    spaceId ? readKey : null,
+    (signal) =>
+      rpc.recruiting.contacts.list(
+        { filters: request, limit: PAGE_SIZE, ...(offset ? { cursor: String(offset) } : {}) },
+        { signal, context: { spaceId } },
+      ),
     { cache, key: `contacts:${JSON.stringify([accountKey, filterKey, offset])}` },
   );
-  const { data: facets } = useKeyedRead(
-    JSON.stringify([accountKey, refreshSignal, reload]),
-    () => rpc.recruiting.contacts.facets({}),
+  const needsFacets = filterMenuAccount === accountKey || selected.size > 0;
+  const facetRead = useKeyedRead(
+    spaceId && needsFacets ? JSON.stringify([accountKey, refreshSignal, reload]) : null,
+    (signal) => rpc.recruiting.contacts.facets({}, { signal, context: { spaceId } }),
     { cache, key: `contact-facets:${accountKey}` },
   );
 
+  const facets = facetRead.data;
   const rows = data?.items ?? [];
   const allOnPage = rows.length > 0 && rows.every((row) => selected.has(row.personKey));
   function profileTarget(index: number): RecruitingDetailTarget | undefined {
@@ -267,10 +270,10 @@ export function AllContacts({
       .join("\n");
 
   /** Hands work that needs the assistant (sending, importing) to it as a draft to review. */
-  const askAssistant = (message: string) => {
-    if (!globalGroup) return;
-    writeComposerDraft(`group:${globalGroup.id}`, message);
-    navigate(`/app/g/${encodeURIComponent(globalGroup.id)}?view=conversation`);
+  const askAssistant = (message: string, groupId = globalGroup?.id) => {
+    if (!groupId) return;
+    writeComposerDraft(`group:${groupId}`, message);
+    navigate(`/app/g/${encodeURIComponent(groupId)}?view=conversation`);
   };
 
   const run = async (work: () => Promise<string>) => {
@@ -458,12 +461,20 @@ export function AllContacts({
         >
           <RefreshCw size={15} aria-hidden />
         </Button>
-        <DropdownMenu>
+        <DropdownMenu onOpenChange={(open) => { if (open) setFilterMenuAccount(accountKey); }}>
           <DropdownMenuTrigger render={<Button variant="outline" />}>
             <ListFilter size={15} aria-hidden />
             <Trans>Filter</Trans>
           </DropdownMenuTrigger>
           <DropdownMenuContent className="min-w-56">
+            {facetRead.loading && !facets ? (
+              <DropdownMenuItem disabled><Trans>Loading…</Trans></DropdownMenuItem>
+            ) : null}
+            {facetRead.failed ? (
+              <DropdownMenuItem onClick={() => setReload((value) => value + 1)}>
+                <Trans>Retry</Trans>
+              </DropdownMenuItem>
+            ) : null}
             <DropdownMenuSub>
               <DropdownMenuSubTrigger>
                 <Trans>Status</Trans>
@@ -646,10 +657,7 @@ export function AllContacts({
                 ))}
               </DropdownMenuSubContent>
             </DropdownMenuSub>
-            <DropdownMenuItem
-              disabled={!people.length || !globalGroup}
-              onClick={() => setEnroll(true)}
-            >
+            <DropdownMenuItem disabled={!people.length} onClick={() => setEnroll(true)}>
               <Trans>Add to sequence</Trans>
             </DropdownMenuItem>
             <DropdownMenuItem disabled={!people.length} onClick={() => setDialog("activity")}>
@@ -668,12 +676,7 @@ export function AllContacts({
           <span className="text-sm">
             <Trans>{people.length} selected</Trans>
           </span>
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={!globalGroup || busy}
-            onClick={() => setEnroll(true)}
-          >
+          <Button size="sm" variant="outline" disabled={busy} onClick={() => setEnroll(true)}>
             <Trans>Add to sequence</Trans>
           </Button>
           <Button size="sm" variant="outline" disabled={busy} onClick={() => setDialog("tag")}>
@@ -756,7 +759,7 @@ export function AllContacts({
           <Trans>Could not load contacts.</Trans>
         </RetryNotice>
       ) : null}
-      {loading && !data ? <TabLoading /> : null}
+      {(!spaceId || loading) && !data ? <TabLoading /> : null}
 
       {data ? (
         <>
@@ -938,13 +941,10 @@ export function AllContacts({
                           <td className="px-3 py-2">
                             <div className="flex items-center gap-1">
                               {person.email ? (
-                                <a
-                                  className="flex size-8 shrink-0 items-center justify-center rounded text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
-                                  href={`mailto:${encodeURIComponent(person.email)}`}
-                                  aria-label={t`Email ${name}`}
-                                >
-                                  <ProfileMailIcon className="size-4" />
-                                </a>
+                                <span className="inline-flex items-center gap-1 text-muted-foreground">
+                                  <ProfileMailIcon className="size-4 shrink-0" />
+                                  {person.email}
+                                </span>
                               ) : null}
                               {linkedinUrl ? (
                                 <a
@@ -1092,7 +1092,7 @@ export function AllContacts({
               <ListPager
                 page={Math.floor(offset / PAGE_SIZE)}
                 pageCount={Math.ceil(data.total / PAGE_SIZE)}
-                onPage={(next) => setOffset(next * PAGE_SIZE)}
+                onPage={(next) => setPage({ filterKey, offset: next * PAGE_SIZE })}
                 disabled={loading}
               />
             </div>

@@ -1,13 +1,104 @@
 // Model-only test proxy. Reserve the worst-case charge before forwarding so parallel
 // product workers share the same authorized test budget. No access token is logged.
+import { createHash } from "node:crypto";
 import { once } from "node:events";
+import { closeSync, mkdirSync, openSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { createRequire } from "node:module";
+import { join } from "node:path";
 import { Readable } from "node:stream";
 
 // Integer tenths of a microdollar per token. Convert to dollars only for the public ledger.
 const unitsPerDollar = 10_000_000;
 const rate = { input: 20, output: 100, write5m: 25, write1h: 40, read: 1 };
 const tokens = (value) => Number.isSafeInteger(value) && value >= 0;
+
+async function exaRequestJson(input, init) {
+  const body = init?.body;
+  if (typeof body === "string" || body instanceof ArrayBuffer || ArrayBuffer.isView(body))
+    return new Response(body).json().catch(() => null);
+  if (body === undefined && input instanceof Request)
+    return input
+      .clone()
+      .json()
+      .catch(() => null);
+  return null;
+}
+
+export async function isAcceptanceExaDiscovery(input, init) {
+  const rpc = await exaRequestJson(input, init);
+  const batch = Array.isArray(rpc) ? rpc : [rpc];
+  const discovery = ["initialize", "notifications/initialized", "tools/list", "ping"];
+  return batch.length > 0 && batch.every((item) => discovery.includes(item?.method));
+}
+
+// Slots are shared by the entire isolated acceptance round, including restarted workers.
+// Every requested person uses a slot even if Exa returns fewer people or the response is lost.
+export function reserveAcceptanceSearchTargets(directory, body, limit = 20) {
+  const requested = body?.outputSchema?.properties?.people?.maxItems;
+  if (
+    !Number.isInteger(limit) ||
+    limit < 0 ||
+    limit > 20 ||
+    !Number.isInteger(requested) ||
+    requested < 1 ||
+    requested > limit
+  )
+    return false;
+  mkdirSync(directory, { recursive: true, mode: 0o700 });
+  const held = [];
+  for (let i = 0; i < limit && held.length < requested; i++) {
+    const path = join(directory, String(i));
+    try {
+      closeSync(openSync(path, "wx", 0o600));
+      held.push(path);
+    } catch (error) {
+      if (error.code !== "EEXIST") throw error;
+    }
+  }
+  if (held.length === requested) return true;
+  // This request will never be sent. Keep allocations for every request already forwarded.
+  for (const path of held) unlinkSync(path);
+  return false;
+}
+
+// Admit a retry only after a confirmed failure to establish a connection. A lost HTTP
+// response leaves the original dispatch locked, including across a worker restart.
+export function admitSearchDispatch(directory, body, targetLimit, mayStart) {
+  const token = body?.metadata?.recruitingDispatch;
+  if (!token) {
+    if (!mayStart || !reserveAcceptanceSearchTargets(directory, body, targetLimit)) return null;
+    return { first: true };
+  }
+  const hash = (value) => createHash("sha256").update(value).digest("hex");
+  const key = join(directory, hash(token));
+  const fingerprint = hash(JSON.stringify(body));
+  mkdirSync(directory, { recursive: true, mode: 0o700 });
+  const retry = key + ".retry";
+  const active = key + ".active";
+  try {
+    if (readFileSync(retry, "utf8") !== fingerprint) return null;
+    unlinkSync(retry);
+    return { first: false, active, retry };
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+  }
+  if (!mayStart) return null;
+  try {
+    writeFileSync(active, fingerprint, { flag: "wx", mode: 0o600 });
+  } catch (error) {
+    if (error.code === "EEXIST") return null;
+    throw error;
+  }
+  if (reserveAcceptanceSearchTargets(directory, body, targetLimit)) return { first: true, active, retry };
+  unlinkSync(active);
+  return null;
+}
+
+export function recordSearchConnectFailure(admission, error) {
+  if (admission?.retry && ["EAI_AGAIN", "ECONNREFUSED", "UND_ERR_CONNECT_TIMEOUT"].includes(error?.cause?.code))
+    writeFileSync(admission.retry, readFileSync(admission.active), { flag: "wx", mode: 0o600 });
+}
 
 // https://platform.claude.com/docs/en/build-with-claude/prompt-caching
 function inputRate(body) {
@@ -64,7 +155,13 @@ function usageCharge(usage, inputPrice) {
   );
 }
 
-export async function startTestModelBudget(apiKey, limitUsd, captureProtocol = false) {
+export async function startTestModelBudget(
+  apiKey,
+  limitUsd,
+  captureProtocol = false,
+  observeMessages,
+  clientToken,
+) {
   const limit = Math.floor(limitUsd * unitsPerDollar);
   if (!apiKey || !Number.isSafeInteger(limit) || limit <= 0)
     throw Error("A test model key and a positive budget are required");
@@ -104,6 +201,7 @@ export async function startTestModelBudget(apiKey, limitUsd, captureProtocol = f
   const stop = new AbortController();
   const protocolFrames = [];
   const server = createServer(async (req, res) => {
+    let phase = "read-request";
     let reserve = null;
     let charge = 0;
     const disconnected = new AbortController();
@@ -112,7 +210,15 @@ export async function startTestModelBudget(apiKey, limitUsd, captureProtocol = f
     });
     const signal = AbortSignal.any([disconnected.signal, stop.signal]);
     try {
+      if (clientToken && req.headers["x-api-key"] !== clientToken) {
+        res.writeHead(401).end();
+        return;
+      }
       const path = new URL(req.url, "http://localhost").pathname;
+      if (clientToken && req.method === "GET" && path === "/lease-health") {
+        res.writeHead(204).end();
+        return;
+      }
       if (req.method !== "POST" || !["/v1/messages", "/v1/messages/count_tokens"].includes(path)) {
         res.writeHead(404).end();
         return;
@@ -135,6 +241,7 @@ export async function startTestModelBudget(apiKey, limitUsd, captureProtocol = f
       });
       if (req.headers["anthropic-beta"])
         headers.set("anthropic-beta", req.headers["anthropic-beta"]);
+      phase = "count-input";
       if (path.endsWith("/count_tokens")) {
         const result = await fetch(`https://api.anthropic.com${path}`, {
           method: "POST",
@@ -180,7 +287,7 @@ export async function startTestModelBudget(apiKey, limitUsd, captureProtocol = f
       const { input_tokens: input } = await count.json();
       if (!tokens(input) || !tokens(body.max_tokens))
         throw Error("Provider token count unavailable");
-      body.max_tokens = Math.min(body.max_tokens, 6000);
+      if (!clientToken) body.max_tokens = Math.min(body.max_tokens, 6000);
       const inputPrice = inputRate(body);
       const amount = input * inputPrice + body.max_tokens * rate.output;
       const allowed = await admit(amount, signal);
@@ -196,6 +303,7 @@ export async function startTestModelBudget(apiKey, limitUsd, captureProtocol = f
         );
         return;
       }
+      observeMessages?.(body.messages);
       if (captureProtocol) {
         const frames = body.messages.slice(-5).flatMap((m) =>
           Array.isArray(m.content)
@@ -220,6 +328,7 @@ export async function startTestModelBudget(apiKey, limitUsd, captureProtocol = f
       ledger.requested++;
       // After dispatch even a broken connection can represent paid work.
       charge = reserve;
+      phase = "model-request";
       const result = await fetch("https://api.anthropic.com/v1/messages", {
         method: "POST",
         headers,
@@ -235,6 +344,7 @@ export async function startTestModelBudget(apiKey, limitUsd, captureProtocol = f
         res.end(await result.text());
         return;
       }
+      phase = "model-stream";
       const chunks = [];
       for await (const chunk of Readable.fromWeb(result.body)) {
         chunks.push(chunk);
@@ -268,7 +378,9 @@ export async function startTestModelBudget(apiKey, limitUsd, captureProtocol = f
       if (reportedModel)
         ledger.responseModels[reportedModel] = (ledger.responseModels[reportedModel] ?? 0) + 1;
       charge = usageCharge(usage, inputPrice) ?? reserve;
-    } catch {
+    } catch (error) {
+      // Log only transport codes. Provider messages and request bodies can contain recruiter data.
+      console.warn("test-model-transport", { phase, aborted: signal.aborted, code: error?.cause?.code ?? null });
       if (!res.headersSent) res.writeHead(502);
       res.end();
     } finally {
@@ -297,18 +409,96 @@ if (import.meta.main) {
   // The product creates and polls Exa agent runs through its REST API. Count actual
   // provider receipts separately from the model requests and the internal test mailbox.
   const providerFetch = globalThis.fetch;
+  // The restored-role release test can only spend for a new request from that role's recruiter.
+  const seedRole = process.env.RAKAZO_LAUNCH_RESTORED_ROLE;
+  const startedAt = new Date();
+  const requireDb = createRequire(new URL("../../../packages/db/package.json", import.meta.url));
+  const authDb =
+    seedRole &&
+    new (requireDb("pg").Pool)({
+      connectionString: process.env.INTEGRATION_DATABASE_URL,
+    });
   const search = { created: 0, denied: 0, runs: {} };
+  const targetLimit = Number(process.env.RAKAZO_LAUNCH_TOTAL_TARGETS ?? 20);
+  const searchRunLimit = Number(process.env.RAKAZO_LAUNCH_SEARCH_RUN_LIMIT ?? 4);
+  if (!Number.isInteger(searchRunLimit) || searchRunLimit < 0 || searchRunLimit > 6)
+    throw new Error("Choose an acceptance search limit between zero and six provider runs");
   globalThis.fetch = async (input, init) => {
     const url = new URL(typeof input === "string" || input instanceof URL ? input : input.url);
+    if (process.env.RAKAZO_LAUNCH_TOTAL_TARGETS) {
+      if (url.hostname === "api.exa.ai" && !/^\/agent\/runs(?:\/|$)/.test(url.pathname))
+        return Response.json(
+          { message: "Only the bounded people-search run is available in this test" },
+          { status: 403 },
+        );
+      if (
+        url.hostname === "mcp.exa.ai" &&
+        (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase() === "POST"
+      ) {
+        if (!(await isAcceptanceExaDiscovery(input, init)))
+          return Response.json(
+            { message: "Paid Exa calls must use the bounded run endpoint" },
+            { status: 403 },
+          );
+      }
+    }
     if (url.hostname !== "api.exa.ai" || !url.pathname.startsWith("/agent/runs"))
       return providerFetch(input, init);
-    const creating = (init?.method ?? "GET") === "POST" && url.pathname === "/agent/runs";
-    if (creating && search.created >= 4) {
-      search.denied++;
-      return Response.json({ message: "Test search budget reached" }, { status: 402 });
+    const method = init?.method ?? (input instanceof Request ? input.method : "GET");
+    const path = url.pathname.replace(/\/$/, "");
+    const creating = method.toUpperCase() === "POST" && path === "/agent/runs";
+    if (
+      process.env.RAKAZO_LAUNCH_TOTAL_TARGETS &&
+      method.toUpperCase() !== "GET" &&
+      !creating &&
+      !(method.toUpperCase() === "POST" && /^\/agent\/runs\/[^/]+\/cancel$/.test(path))
+    )
+      return Response.json({ message: "Unknown Exa write in this bounded test" }, { status: 403 });
+    let admission;
+    if (creating) {
+      const body = await exaRequestJson(input, init);
+      if (authDb) {
+        const { rows } = await authDb.query(
+          `SELECT 1 FROM external_effects e
+          CROSS JOIN LATERAL (SELECT e.result->'pendingRecruitingSearch'->'binding' AS b) bound
+          JOIN recruiting_search_requests q ON q."roleId"=b->>'roleId' AND q."sourceMessageId"=b->>'requestId'
+          JOIN recruiting_roles r ON r.id=q."roleId" JOIN messages m ON m.id=q."sourceMessageId"
+          WHERE e.result->'pendingRecruitingSearch'->>'token'=$1 AND e."recruitingExaSource"=true
+            AND e.status='executing' AND r.id=$2 AND r."archivedAt" IS NULL AND q.target=1 AND q."afterRound"=2
+            AND q."stoppedAt" IS NULL AND m.role='user' AND m."createdAt">=$3
+            AND NOT EXISTS (SELECT 1 FROM recruiting_calibration_rounds c
+              WHERE c."roleId"=r.id AND c.round<=q."afterRound" AND (b->'candidateKeys') ?| c."candidateKeys")`,
+          [body?.metadata?.recruitingDispatch ?? "", seedRole, startedAt],
+        );
+        if (!rows.length)
+          return Response.json(
+            { message: "This create lacks the restored recruiter's new one-person request" },
+            { status: 402 },
+          );
+      }
+      admission = admitSearchDispatch("/app/test-report/authorized-exa-targets", body, targetLimit, search.created < searchRunLimit);
+      if (!admission) {
+        search.denied++;
+        console.log("launch-search-receipt", JSON.stringify(search));
+        return Response.json(
+          { message: "Acceptance search or total target limit reached" },
+          { status: 402 },
+        );
+      }
+      if (admission.first) search.created++;
+      search.attempts = (search.attempts ?? 0) + 1;
+      console.log(
+        "launch-search-targets",
+        JSON.stringify({
+          requested: body.outputSchema.properties.people.maxItems,
+          totalRoundLimit: targetLimit,
+        }),
+      );
     }
-    if (creating) search.created++;
-    const result = await providerFetch(input, init);
+    const result = await providerFetch(input, init).catch((error) => {
+      recordSearchConnectFailure(admission, error);
+      throw error;
+    });
     const receipt = await result
       .clone()
       .json()

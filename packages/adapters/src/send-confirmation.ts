@@ -95,6 +95,8 @@ export interface ConfirmationOffer {
   messageId?: string;
   /** A press that reached the run as words (the effect is already approved). */
   press?: true;
+  /** The whole human message is the new candidate email body, awaiting a fresh card. */
+  replacementBody?: true;
   used?: true;
   closed?: true;
 }
@@ -130,7 +132,13 @@ export interface Lane {
 export async function offerCardConfirmation(
   prisma: Store,
   lane: Lane,
-  offer: { runId: string; effectIds?: readonly string[]; messageId?: string; press?: boolean },
+  offer: {
+    runId: string;
+    effectIds?: readonly string[];
+    messageId?: string;
+    press?: boolean;
+    replacementBody?: boolean;
+  },
 ): Promise<void> {
   if (!offer.press && !offer.messageId) return;
   await prisma.$transaction(async (tx) => {
@@ -156,6 +164,7 @@ export async function offerCardConfirmation(
     for (const effect of effects) {
       const cardConfirmation: ConfirmationOffer = {
         runId: offer.runId,
+        ...(offer.replacementBody && !offer.press ? { replacementBody: true as const } : {}),
         ...(offer.press ? { press: true as const } : { messageId: offer.messageId! }),
       };
       await tx.externalEffect.updateMany({

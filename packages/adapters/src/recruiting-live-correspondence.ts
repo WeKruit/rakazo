@@ -12,6 +12,7 @@ import { mcpObject } from "@rakazo/core/node/approval-effect-key";
 import type { PrismaClient } from "@rakazo/db";
 import {
   confirmedSendRecipients,
+  googleEventArguments,
   IsolationError,
   listRecruitingSchedulingPlans,
   listRoleCampaigns,
@@ -61,6 +62,19 @@ const calendarCache = new Map<string, CalendarEntry>();
 /** Other campaigns of the account read for a role's replies, at most; more marks the read partial. */
 const OTHER_CAMPAIGNS = 10;
 
+/** A full inbound provider envelope identifies the files on this original, including an empty list. */
+export function receivedEmailFiles(
+  email: NonNullable<ReturnType<typeof readInstantlyEmail>>,
+  full: boolean,
+) {
+  if (email.ue_type !== 2 || (!full && email.attachment_json === undefined)) return {};
+  return {
+    receivedFiles: (email.attachment_json?.files ?? [])
+      .filter((file) => !file.error)
+      .map((file) => ({ name: file.filename, mimeType: file.type })),
+  };
+}
+
 /** One Instantly email as an Inbox row; a list read keeps at most 50,000 characters of its body. */
 export function instantlyInboxRow(
   source: { id: string; name: string },
@@ -82,13 +96,8 @@ export function instantlyInboxRow(
     savedRead: null,
     direction:
       email.ue_type === 2 ? "received" : email.ue_type === 1 || email.ue_type === 3 ? "sent" : null,
-    ...(email.attachment_json?.files.length
-      ? {
-          receivedFiles: email.attachment_json.files
-            .filter((f) => !f.error)
-            .map((f) => ({ name: f.filename, mimeType: f.type })),
-        }
-      : {}),
+    ...(email.is_auto_reply ? { automaticReply: true } : {}),
+    ...receivedEmailFiles(email, full),
     sender: email.from_address_email ?? null,
     recipients: [email.to_address_email_list],
     subject: email.subject,
@@ -96,12 +105,10 @@ export function instantlyInboxRow(
     snippet:
       !!email.body_fallback_reason ||
       (!(email.body.text || email.body.html) &&
-        (!!email.content_preview || !email.attachment_json?.files.length)) ||
-      (!full && text.length > 50000),
+        (!!email.content_preview || !email.attachment_json?.files.length)),
     date: email.timestamp_email,
     url: null,
   });
-  if (!full) row.body = row.body.slice(0, 50000);
   return row;
 }
 /** The calendar writes that put an interview on the recruiter's Google Calendar. */
@@ -182,6 +189,8 @@ export async function refreshRecruitingCorrespondence(
       sourceId: source.id,
     };
     const store = { prisma: deps.prisma, artifacts: deps.artifacts };
+    if (scope.message)
+      return saveEmailAttachments(store, owner, email, { download: true, signal: deps.signal });
     const saved = await saveEmailAttachments(store, owner, email, { download: false });
     if (saved.length < email.attachment_json.files.length)
       void saveEmailAttachments(store, owner, email, { download: true }).catch(() => undefined);
@@ -394,28 +403,11 @@ export async function refreshRecruitingCorrespondence(
       : { plans: [], partial: false };
   const bookingIds = new Set<string>();
   const planBookingIds = new Map<string, string>();
-  const proofIds = plans.plans.flatMap((plan) =>
-    plan.bookingStatus === "completed" && plan.bookingEffectId ? [plan.bookingEffectId] : [],
-  );
-  if (proofIds.length) {
-    const proofs = await deps.prisma.externalEffect.findMany({
-      where: {
-        id: { in: proofIds },
-        spaceId: actor.spaceId,
-        status: "completed",
-        run: { userId: actor.userId, spaceId: actor.spaceId, threadId: scope.threadId },
-      },
-      select: { id: true, result: true },
-    });
-    for (const proof of proofs) {
-      const plan = plans.plans.find((plan) => plan.bookingEffectId === proof.id);
-      const body = mcpObject(proof.result);
-      const uid = record(body?.data)?.uid;
-      if (plan && typeof uid === "string") {
-        const eventId = `${plan.calendar.sourceId}:booking:${uid}`;
-        bookingIds.add(eventId);
-        planBookingIds.set(`plan:${plan.id}`, eventId);
-      }
+  for (const plan of plans.plans) {
+    if (plan.bookingEventId) {
+      const eventId = `${plan.calendar.sourceId}:${plan.bookingEventId}`;
+      bookingIds.add(eventId);
+      planBookingIds.set(`plan:${plan.id}`, eventId);
     }
   }
   // An interview booked from this role's conversation is the role's whoever its guests are, so a
@@ -446,7 +438,7 @@ export async function refreshRecruitingCorrespondence(
       start: plan.calendar.start,
       end: plan.calendar.end,
       timeZone: plan.candidate.timeZone,
-      attendees: [plan.candidate.email, plan.interviewer.email],
+      attendees: googleEventArguments(plan).attendees.map(({ email }) => email),
       status: plan.bookingStatus === "completed" ? "booked" : (plan.bookingStatus ?? "planned"),
       location: null,
       url: null,
@@ -672,6 +664,23 @@ export async function refreshRecruitingCorrespondence(
               !attendees.some((email) => contactEmails.has(email.toLowerCase()))
             )
               continue;
+            const attendeeResponses = Array.isArray(row.attendees)
+              ? row.attendees.flatMap((value) => {
+                  const guest = record(value);
+                  const status = guest?.responseStatus;
+                  if (
+                    !guest ||
+                    guest.organizer === true ||
+                    typeof guest.email !== "string" ||
+                    (status !== "needsAction" &&
+                      status !== "tentative" &&
+                      status !== "accepted" &&
+                      status !== "declined")
+                  )
+                    return [];
+                  return [{ email: guest.email, status }];
+                })
+              : [];
             const start = record(row.start)?.dateTime;
             const end = record(row.end)?.dateTime;
             const event = RecruitingCorrespondenceSchema.shape.events.element.safeParse({
@@ -683,6 +692,7 @@ export async function refreshRecruitingCorrespondence(
               end: end ?? null,
               timeZone: record(row.start)?.timeZone ?? null,
               attendees,
+              ...(attendeeResponses.length ? { attendeeResponses } : {}),
               status: recruitingInterviewStatus(row.status),
               location: typeof row.location === "string" ? row.location : null,
               url: row.htmlLink ?? null,

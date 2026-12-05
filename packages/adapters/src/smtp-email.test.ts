@@ -28,6 +28,40 @@ describe("SmtpEmailProvider", () => {
     });
   });
 
+  it.each([
+    ["staging", "false", "external@example.test", false],
+    ["staging", "false", "internal@wekruit.com, external@example.test", false],
+    ["staging", "false", "internal@wekruit.com", true],
+    ["prod", "true", "external@example.test", false],
+    ["prod", "false", "external@example.test", true],
+  ] as const)(
+    "checks transactional delivery for %s, flag %s, recipient %s",
+    async (profile, restricted, to, allowed) => {
+      vi.stubEnv("RAKAZO_RELEASE_PROFILE", profile);
+      vi.stubEnv("RAKAZO_INTERNAL_DELIVERY_ONLY", restricted);
+      try {
+        const sendMail = vi.fn().mockResolvedValue({});
+        const sleep = vi.fn();
+        const provider = new SmtpEmailProvider(
+          { url: "smtp://smtp.example.test", from: "support@wekruit.com" },
+          { transport: { sendMail } as never, sleep },
+        );
+        const delivery = provider.send({ to, subject: "Verify account", text: "Verification" });
+        if (allowed) {
+          await expect(delivery).resolves.toBeUndefined();
+          expect(sendMail).toHaveBeenCalledOnce();
+        } else {
+          await expect(delivery).rejects.toThrow(/@wekruit.com/);
+          expect(sendMail).not.toHaveBeenCalled();
+        }
+        expect(sleep).not.toHaveBeenCalled();
+        await provider.drain();
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
+
   it("retries transient failures and drains tracked delivery", async () => {
     const sendMail = vi
       .fn()

@@ -1,6 +1,8 @@
 import { ACTIVE_RUN_STATUSES, AUTOMATION_RUN_TRIGGERS, ONCE_ROUTINE_CRON } from "@rakazo/core";
 import type { Prisma } from "./client.js";
 import { submitSessionInput } from "./conversation-session.js";
+import { nativeRecruiterNoncePrefix } from "./messages.js";
+import { stopRoleDiscovery } from "./recruiting-request-progress.js";
 
 /**
  * A request another conversation sent: its block names the conversation it returns to (a
@@ -34,7 +36,14 @@ export function threadStopRunWhere(
               // Work handed over from the recruiter's own conversation is their turn too.
               {
                 trigger: "bot_message",
-                sourceMessage: { is: DELEGATED_FROM_ANOTHER_CONVERSATION },
+                sourceMessage: {
+                  is: {
+                    OR: [
+                      DELEGATED_FROM_ANOTHER_CONVERSATION,
+                      { role: "user", threadId, clientNonce: { startsWith: nativeRecruiterNoncePrefix } },
+                    ],
+                  },
+                },
               },
             ],
           }
@@ -125,7 +134,10 @@ export async function cancelRunningSearchesInTransaction(
  * at the provider after commit.
  */
 export async function endThreadWorkInTransaction(
-  tx: Pick<Prisma.TransactionClient, "externalEffect" | "run" | "routine" | "cloudAgent">,
+  tx: Pick<
+    Prisma.TransactionClient,
+    "externalEffect" | "run" | "routine" | "cloudAgent" | "$queryRaw"
+  >,
   scope: {
     spaceId: string;
     userId: string;
@@ -134,6 +146,7 @@ export async function endThreadWorkInTransaction(
     keepReminders?: boolean;
   },
 ): Promise<{ searches: string[] }> {
+  const boundSearches = await stopRoleDiscovery(tx, scope);
   const searches = await cancelRunningSearchesInTransaction(tx, scope.spaceId, {
     threadId: scope.threadId,
     userId: scope.userId,
@@ -153,5 +166,5 @@ export async function endThreadWorkInTransaction(
     },
     data: { cancelRequested: true, version: { increment: 1 }, nextPollAt: new Date() },
   });
-  return { searches };
+  return { searches: [...new Set([...boundSearches.searches, ...searches])] };
 }

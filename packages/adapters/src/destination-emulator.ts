@@ -40,6 +40,14 @@ export class DestinationEmulator implements ConnectorProvider {
           .end(JSON.stringify(this.records));
         return;
       }
+      if (req.method === "GET" && req.url?.startsWith("/records/")) {
+        const id = req.url.slice("/records/".length);
+        const record = this.records.find((item) => item.id === id);
+        res
+          .writeHead(record ? 200 : 404, { "content-type": "application/json" })
+          .end(JSON.stringify(record ?? null));
+        return;
+      }
       if (req.url === "/records" && req.method === "POST") {
         const chunks: Buffer[] = [];
         req.on("data", (c) => chunks.push(c as Buffer));

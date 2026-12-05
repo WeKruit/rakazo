@@ -31,16 +31,20 @@ export async function readSavedRecruitingSequences(
   const sort = input.sequenceSort ?? "name";
   const order = Prisma.sql`${Prisma.raw(columns[sort])} ${Prisma.raw(sort === "name" || sort === "role" ? "ASC" : "DESC")} NULLS LAST,name,role_id,server_id,campaign_id`;
   const rows = await prisma.$queryRaw<{ data: unknown }[]>(Prisma.sql`
-    WITH owned_roles AS MATERIALIZED (
+    WITH visible_threads AS MATERIALIZED (
+      SELECT t.id,t."groupId",t."botId",t."activeRecruitingRoleId" FROM chat_groups g JOIN threads t ON t."groupId"=g.id
+      WHERE g."userId"=${actor.userId} AND g."spaceId"=${actor.spaceId} AND g."archivedAt" IS NULL
+        AND t."userId"=${actor.userId} AND t."spaceId"=${actor.spaceId} AND t."activeRecruitingRoleId" IS NOT NULL
+      UNION
+      SELECT t.id,t."groupId",t."botId",t."activeRecruitingRoleId" FROM bots b JOIN threads t ON t."botId"=b.id
+      WHERE b."userId"=${actor.userId} AND b."spaceId"=${actor.spaceId} AND b."archivedAt" IS NULL
+        AND t."userId"=${actor.userId} AND t."spaceId"=${actor.spaceId} AND t."activeRecruitingRoleId" IS NOT NULL
+    ), owned_roles AS MATERIALIZED (
       SELECT r.id,r.title,r."sourceThreadId",r."crmBindingEffectId",t."groupId",t."botId",
         (rev.brief IS NOT NULL AND rev.brief<>'null'::jsonb) has_brief
-      FROM recruiting_roles r JOIN threads t ON t.id=r."sourceThreadId"
-      LEFT JOIN chat_groups g ON g.id=t."groupId" LEFT JOIN bots b ON b.id=t."botId"
+      FROM visible_threads t JOIN recruiting_roles r ON r.id=t."activeRecruitingRoleId" AND r."sourceThreadId"=t.id
       LEFT JOIN recruiting_role_revisions rev ON rev.id=r."currentRevisionId"
       WHERE r."userId"=${actor.userId} AND r."spaceId"=${actor.spaceId} AND r."archivedAt" IS NULL
-        AND t."userId"=${actor.userId} AND t."spaceId"=${actor.spaceId} AND t."activeRecruitingRoleId"=r.id
-        AND ((g.id IS NOT NULL AND g."archivedAt" IS NULL AND g."userId"=${actor.userId} AND g."spaceId"=${actor.spaceId})
-          OR (b.id IS NOT NULL AND b."archivedAt" IS NULL AND b."userId"=${actor.userId} AND b."spaceId"=${actor.spaceId}))
     ), bindings AS MATERIALIZED (
       SELECT DISTINCT ON(r.id,s.id,c."campaignId") r.id role_id,s.id server_id,s.revision,
         c.state||jsonb_strip_nulls(jsonb_build_object('campaignId',c."campaignId",'campaignName',c."campaignName",'eaccount',c.eaccount)) result,c."updatedAt"
@@ -51,18 +55,19 @@ export async function readSavedRecruitingSequences(
       WHERE run."userId"=${actor.userId} AND run."spaceId"=${actor.spaceId} AND c."spaceId"=${actor.spaceId}
         AND c."userId"=${actor.userId} AND c."campaignName" IS NOT NULL
       ORDER BY r.id,s.id,c."campaignId",c."updatedAt" DESC,c.id DESC
-    ), raw_reads AS MATERIALIZED (
+    ), indexed_receipts AS MATERIALIZED (
+      SELECT e.id,e."updatedAt",e."runId",e.request,e.result
+      FROM recruiting_sequence_receipts idx JOIN external_effects e ON e.id=idx.effect_id
+      WHERE idx.space_id=${actor.spaceId} AND e."spaceId"=${actor.spaceId}
+    ), raw_reads AS (
       SELECT r.id role_id,e.id,e."updatedAt",
         CASE WHEN e.request->>1='direct' THEN e.request->2->'route' ELSE e.request->3 END route,
         CASE WHEN e.request->>1='direct' THEN e.request->2->'args' ELSE e.request->2->'arguments' END args,
         COALESCE(e.result->'providerResult',e.result) result
-      FROM owned_roles r JOIN runs run ON run."threadId"=r."sourceThreadId"
+      FROM indexed_receipts e JOIN runs run ON run.id=e."runId"
+      JOIN owned_roles r ON r."sourceThreadId"=run."threadId"
       JOIN bots bot ON bot.id=run."botId" AND bot."userId"=${actor.userId} AND bot."spaceId"=${actor.spaceId}
-      JOIN external_effects e ON e."runId"=run.id
-      WHERE run."userId"=${actor.userId} AND run."spaceId"=${actor.spaceId} AND e."spaceId"=${actor.spaceId}
-        AND e.status='completed' AND e.request->>0='__rakazoCatalogTool'
-        AND (e.request->2->'route'->>'toolName' IN ('native_instantly_get_campaign','get_campaign','native_instantly_get_campaign_analytics','get_campaign_analytics','native_instantly_get_role_draft','native_instantly_create_role_draft','native_instantly_clone_role_draft','native_instantly_update_role_draft')
-          OR e.request->3->>'toolName' IN ('native_instantly_get_campaign','get_campaign','native_instantly_get_campaign_analytics','get_campaign_analytics','native_instantly_get_role_draft','native_instantly_create_role_draft','native_instantly_clone_role_draft','native_instantly_update_role_draft'))
+      WHERE run."userId"=${actor.userId} AND run."spaceId"=${actor.spaceId}
     ), read_bodies AS (
       SELECT *,COALESCE(result->'structuredContent'->'result',result->'structuredContent',result->'data',result) body FROM raw_reads
     ), tool_reads AS MATERIALIZED (

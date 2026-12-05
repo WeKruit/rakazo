@@ -1,6 +1,8 @@
-import { RecruitingRoleToolInputSchema } from "@rakazo/contracts";
+import { RecruitingRoleAgentInputSchema, RecruitingRoleToolInputSchema } from "@rakazo/contracts";
 import { IsolationError } from "@rakazo/db";
 import { describe, expect, it } from "vitest";
+import { builtinAgentTools } from "./builtin-tools.js";
+import { parseConnectorToolArgs } from "./lazy-tool-catalog.js";
 import { normalizeRecruitingRoleArgs, repairedRoleSave } from "./recruiting-tools.js";
 
 const now = "2026-10-25T20:00:00.000Z";
@@ -14,6 +16,54 @@ const messageRef = (readAt: string | null) => ({
 });
 
 describe("normalizeRecruitingRoleArgs", () => {
+  it("admits cited statements and equivalent explicit atoms through the SDK, preserving their own sources", () => {
+    const ref = {
+      id: "brief", kind: "original_material", anchor: { kind: "artifact",
+        artifact: { artifactId: "uploaded-file", sha256: "c".repeat(64) }, locator: "text" },
+      readAt: now, readState: "read", quote: "Maintain clusters in production.",
+    };
+    const criterion = { id: "clusters", priority: "hard", statement: ref.quote, sourceRefs: [ref] };
+    const atom = { kind: "atom", id: "explicit", statement: ref.quote };
+    const request = (item: Record<string, unknown>) => ({
+      operation: "update", roleId: "role", expectedRevision: 1,
+      intent: { basis: "direct", quote: "Use the approved brief." }, sourceRefs: [ref], criteria: { upsert: [item] },
+    });
+    const schema = builtinAgentTools.find(tool => tool.name === "recruiting_role")!.inputSchema;
+    const save = (input: Record<string, unknown>) => RecruitingRoleToolInputSchema.parse(
+      normalizeRecruitingRoleArgs(parseConnectorToolArgs(schema, request(input)), now),
+    );
+    for (const input of [criterion, { ...criterion, expression: atom }]) {
+      expect(save(input)).toMatchObject({ sourceRefs: [ref], criteria: { upsert: [{
+        expression: { kind: "atom", statement: ref.quote }, sourceRefs: [ref],
+      }] } });
+    }
+    expect(() => save({ ...criterion, expression: { ...atom, statement: "Another requirement" } })).toThrow();
+    expect(() => save({ ...criterion, expression: { kind: "not", item: atom } })).toThrow();
+  });
+  it.each(["profile", "spoken_language"] as const)(
+    "carries %s from the offered criterion shorthand into the saved tool input",
+    (verificationMethod) => {
+      const turn = messageRef(now);
+      const offered = RecruitingRoleAgentInputSchema.parse({
+        operation: "update",
+        roleId: "r1",
+        expectedRevision: 1,
+        intent: { basis: "direct", quote: turn.quote },
+        criteria: {
+          upsert: [{ id: "c", priority: "hard", statement: turn.quote, verificationMethod }],
+        },
+      });
+      const persisted = RecruitingRoleToolInputSchema.parse(
+        normalizeRecruitingRoleArgs(offered, now, turn),
+      );
+      expect(persisted).toMatchObject({
+        criteria: {
+          upsert: [{ verificationMethod, expression: { kind: "atom", statement: turn.quote } }],
+        },
+      });
+    },
+  );
+
   it("drops extra keys from a read", () => {
     expect(normalizeRecruitingRoleArgs({ operation: "read", roleId: "r1" }, now)).toEqual({
       operation: "read",
@@ -54,7 +104,7 @@ describe("normalizeRecruitingRoleArgs", () => {
     });
   });
 
-  it("completes a requirement written as id, priority and statement, and a left-out intent", () => {
+  it("cites the supplied requirement while leaving authorization for the agent to establish", () => {
     const turn = { ...messageRef(now), quote: "Senior Data Engineer, Seattle. 6+ years; AWS." };
     const result = normalizeRecruitingRoleArgs(
       {
@@ -70,7 +120,6 @@ describe("normalizeRecruitingRoleArgs", () => {
       operation: "update",
       roleId: "r1",
       expectedRevision: 1,
-      intent: { basis: "direct", quote: turn.quote },
       criteria: {
         upsert: [
           {
@@ -83,7 +132,14 @@ describe("normalizeRecruitingRoleArgs", () => {
         ],
       },
     });
-    expect(RecruitingRoleToolInputSchema.safeParse(result).error).toBeUndefined();
+    for (const schema of [RecruitingRoleAgentInputSchema, RecruitingRoleToolInputSchema]) {
+      expect(schema.safeParse(result).error?.issues.map((issue) => issue.path)).toContainEqual([
+        "intent",
+      ]);
+      expect(
+        schema.safeParse({ ...result, intent: { basis: "inferred", quote: turn.quote } }).success,
+      ).toBe(true);
+    }
   });
 
   it("moves brief lists the model wrote next to the brief into it (2026-10-26 04:25 link role)", () => {

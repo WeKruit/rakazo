@@ -568,6 +568,11 @@ test("a send card's recipients are its To list, never the sending mailbox or the
     recipientsOf("Confirm", "To (30):\n- a@test.example\n- and 29 more\nSend time: now"),
     [],
   );
+  assert.deepEqual(
+    recipientsOf("确认发送首封邮件", "发件人：sender@example.test\n收件人（1）：\n- Ethan Park <ethan@example.test>\n  正文：\n  请联系 inside@example.test\n发送时间：立即发送"),
+    ["ethan@example.test"],
+  );
+  assert.deepEqual(recipientsOf("确认发送", "收件人（30）：\n- a@test.example\n- 另有 29 人\n发送时间：立即发送"), []);
   assert.deepEqual(recipientsOf("Confirm sending email → wei@test.example", ""), [
     "wei@test.example",
   ]);
@@ -611,7 +616,8 @@ test("cardAnswer sends a button id, a filled form, or the typed text", () => {
       },
     },
   };
-  assert.deepEqual(cardAnswer(form, "会说就行 5年"), {
+  assert.equal(cardAnswer(form, "会说就行 5年"), null);
+  assert.deepEqual(cardAnswer(form, "会说就行 5年", { level: "会说", years: 5, note: "会说就行 5年" }), {
     action: "accept",
     content: { level: "会说", years: 5, note: "会说就行 5年" },
   });

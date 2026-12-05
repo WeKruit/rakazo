@@ -2,6 +2,28 @@ import type { Actor } from "@rakazo/contracts";
 import { GMAIL_MCP_ENDPOINT } from "@rakazo/core";
 import { Prisma } from "./client.js";
 
+/** The original effect owns its compact, rebuilt recipient evidence and its access policy. */
+export function nativeCampaignReceiptsSql(spaces: Prisma.Sql) {
+  return Prisma.sql`SELECT e."runId",e."spaceId",e."campaignContactReceipt" FROM external_effects e
+      WHERE e."spaceId" IN (${spaces}) AND e.status='completed'
+        AND e.kind IN ('instantly__instantly__activate_campaign','instantly__instantly__get_campaign')
+        AND e."campaignContactReceipt" IS NOT NULL`;
+}
+
+/** Resolve only runs with actual delivery evidence, before joining to role sessions. */
+export function campaignReceiptThreadsSql(spaces: Prisma.Sql) {
+  return Prisma.sql`SELECT e."spaceId", op."userId", op."threadId", e."campaignContactReceipt"
+    FROM (${nativeCampaignReceiptsSql(spaces)}) e
+    JOIN runs op ON op.id=e."runId" AND op."spaceId"=e."spaceId"`;
+}
+
+export const nativeCampaignDeliverySql = Prisma.sql`e."campaignContactReceipt" IS NOT NULL
+  AND e."campaignContactReceipt"->>'campaign'=c."campaignId"
+  AND (e."campaignContactReceipt"->>'connection' IS NULL
+       OR e."campaignContactReceipt"->>'connection'=c."mcpServerId")`;
+
+export const nativeSentMailTimesSql = Prisma.sql`jsonb_each_text(e."campaignContactReceipt"->'delivered')`;
+
 /**
  * Adds product_mail_events(role, person, direction, at) to a query with the actor's roles
  * CTE (id and thread_id). Only unambiguous identity and dated provider observations count.
@@ -10,13 +32,14 @@ export function productMailSql(
   actor: Actor,
   roleIds: readonly string[] | undefined,
   keys: readonly string[] | undefined,
+  directory = false,
 ) {
   return Prisma.sql`
     mail_roles AS MATERIALIZED (
       SELECT r.* FROM roles r
       WHERE true
         ${roleIds?.length ? Prisma.sql`AND r.id IN (${Prisma.join(roleIds)})` : Prisma.empty}
-        ${keys?.length ? Prisma.sql`AND EXISTS (SELECT 1 FROM recruiting_candidates c WHERE c."roleId" = r.id AND c."candidateKey" IN (${Prisma.join(keys)}))` : Prisma.empty}
+        ${keys?.length ? Prisma.sql`AND EXISTS (SELECT 1 FROM ${directory ? Prisma.sql`directory_people` : Prisma.sql`recruiting_candidates`} c WHERE c."roleId" = r.id AND c."candidateKey" IN (${Prisma.join(keys)}))` : Prisma.empty}
     ),
     role_campaigns AS MATERIALIZED (
       SELECT c.* FROM recruiting_role_campaigns c JOIN mail_roles r ON r.id = c."roleId"
@@ -29,6 +52,11 @@ export function productMailSql(
           CASE WHEN jsonb_typeof(c.state->'leads') = 'object' THEN c.state->'leads' ELSE '{}'::jsonb END
         ) l JOIN recruiting_candidates rc ON rc."roleId" = c."roleId" AND rc."candidateKey" = l.key
         UNION ALL
+        ${directory ? Prisma.sql`SELECT d."roleId", d."outreachEmail", d."candidateKey" FROM directory_people d JOIN mail_roles r ON r.id=d."roleId" WHERE d."outreachEmail" IS NOT NULL UNION ALL` : Prisma.empty}
+        SELECT c."roleId", lower(c."contactEmail"), c."candidateKey"
+        FROM recruiting_candidates c JOIN mail_roles r ON r.id=c."roleId"
+        WHERE c."contactEmail" IS NOT NULL
+        UNION ALL
         SELECT o."roleId", lower(btrim(o.email)), o."candidateKey"
         FROM recruiting_candidate_occurrences o JOIN mail_roles r ON r.id = o."roleId"
         WHERE o.email IS NOT NULL
@@ -38,6 +66,23 @@ export function productMailSql(
         JOIN recruiting_saved_profiles p ON p."personKey" = c."candidateKey"
           AND p."ownerUserId" = ${actor.userId} AND p."spaceId" = ${actor.spaceId}
       ) addresses WHERE email <> '' GROUP BY "roleId", email HAVING min(person) = max(person)
+    ),
+    -- Scope the two kinds of dated send receipts using the space/kind/status index before joining
+    -- role runs. Most runs contain no mail and must not probe their whole effect history.
+    campaign_delivery_receipts AS MATERIALIZED (${campaignReceiptThreadsSql(Prisma.sql`${actor.spaceId}::text`)}),
+    gmail_delivery_receipts AS MATERIALIZED (
+      SELECT e."runId", coalesce(e.result#>'{structuredContent,result}',e.result->'structuredContent') AS payload
+      FROM external_effects e
+      WHERE e."spaceId"=${actor.spaceId} AND e.status='completed'
+        AND e.kind=ANY(ARRAY(
+          SELECT 'mcp__' || s.slug || '__send_message' FROM mcp_servers s
+          WHERE s."userId"=${actor.userId} AND s."spaceId"=${actor.spaceId} AND s.endpoint=${GMAIL_MCP_ENDPOINT}
+        ))
+    ),
+    gmail_receipt_threads AS MATERIALIZED (
+      SELECT op."threadId", g.payload FROM gmail_delivery_receipts g
+      JOIN runs op ON op.id = g."runId" AND op."userId" = ${actor.userId} AND op."spaceId" = ${actor.spaceId}
+      WHERE g.payload->'sent' = 'true'::jsonb AND nullif(g.payload->>'messageId', '') IS NOT NULL
     ),
     observed_mail AS (
       SELECT m.role_id, lower(btrim(a.email)) AS email, m.direction, m.message_at AS at
@@ -50,26 +95,16 @@ export function productMailSql(
       WHERE m.user_id = ${actor.userId} AND m.space_id = ${actor.spaceId} AND m.message_at IS NOT NULL
       UNION ALL
       SELECT c."roleId", lower(btrim(sent.key)), 'sent',
-        CASE WHEN pg_input_is_valid(sent.value, 'timestamp with time zone') THEN sent.value::timestamptz AT TIME ZONE 'UTC' END
+        sent.value::timestamptz AT TIME ZONE 'UTC'
       FROM role_campaigns c JOIN mail_roles r ON r.id = c."roleId"
-      JOIN runs op ON op."threadId" = r.thread_id AND op."userId" = ${actor.userId} AND op."spaceId" = ${actor.spaceId}
-      JOIN external_effects e ON e."runId" = op.id AND e."spaceId" = ${actor.spaceId} AND e.status = 'completed'
-        AND e.kind IN ('instantly__instantly__activate_campaign', 'instantly__instantly__get_campaign')
-        AND e.result#>>'{structuredContent,source}' = 'local_native_instantly_rest'
-        AND e.result#>>'{structuredContent,result,campaignId}' = c."campaignId"
-      CROSS JOIN LATERAL jsonb_each_text(CASE WHEN jsonb_typeof(e.result#>'{structuredContent,result,emailedAt}') = 'object'
-        THEN e.result#>'{structuredContent,result,emailedAt}' ELSE '{}'::jsonb END) sent
-      WHERE e.result#>'{structuredContent,result,emailed}' ? sent.key
+      JOIN campaign_delivery_receipts e ON e."threadId" = r.thread_id AND e."userId" = ${actor.userId}
+        AND e."spaceId" = ${actor.spaceId} AND ${nativeCampaignDeliverySql}
+      CROSS JOIN LATERAL ${nativeSentMailTimesSql} sent
       UNION ALL
       SELECT r.id, lower(btrim(g.payload->>'to')), 'sent',
         CASE WHEN pg_input_is_valid(g.payload->>'sentAt', 'timestamp with time zone')
           THEN (g.payload->>'sentAt')::timestamptz AT TIME ZONE 'UTC' END
-      FROM mail_roles r JOIN runs op ON op."threadId" = r.thread_id AND op."userId" = ${actor.userId} AND op."spaceId" = ${actor.spaceId}
-      JOIN external_effects e ON e."runId" = op.id AND e."spaceId" = ${actor.spaceId} AND e.status = 'completed'
-      JOIN mcp_servers s ON s."userId" = ${actor.userId} AND s."spaceId" = ${actor.spaceId}
-        AND s.endpoint = ${GMAIL_MCP_ENDPOINT} AND e.kind = 'mcp__' || s.slug || '__send_message'
-      CROSS JOIN LATERAL (SELECT coalesce(e.result#>'{structuredContent,result}', e.result->'structuredContent') AS payload) g
-      WHERE g.payload->'sent' = 'true'::jsonb AND nullif(g.payload->>'messageId', '') IS NOT NULL
+      FROM gmail_receipt_threads g JOIN mail_roles r ON r.thread_id = g."threadId"
     ),
     product_mail_events AS (
       SELECT a."roleId" AS role, a.person, m.direction, m.at

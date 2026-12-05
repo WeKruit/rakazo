@@ -1,8 +1,14 @@
+import type { RoleOpeningReview } from "./claude-role-opening.js";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import type { HookCallback, PreToolUseHookInput } from "@anthropic-ai/claude-agent-sdk";
+import type {
+  AgentDefinition,
+  HookCallback,
+  PreToolUseHookInput,
+} from "@anthropic-ai/claude-agent-sdk";
+import { z } from "zod";
 import { createSdkMcpServer } from "@anthropic-ai/claude-agent-sdk";
 import type { AgentToolResult, JsonValue } from "@earendil-works/pi-agent-core";
 import { BACKGROUND_CONTEXT } from "@earendil-works/pi-agent-core";
@@ -13,9 +19,10 @@ import {
   ListToolsRequestSchema,
   ListToolsResultSchema,
 } from "@modelcontextprotocol/sdk/types.js";
-import { RECRUITING_DEFAULT_BOTS } from "@rakazo/core";
+import { EMAIL_VARIABLES, unfilledPlaceholder, RECRUITING_DEFAULT_BOTS, RECRUITING_DEFAULT_SKILLS, RECRUITING_SHARED_INSTRUCTIONS } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { recruitingReplyReceipts, reserveSessionSeqs } from "@rakazo/db";
+import { recruitingSendReceipts, reserveSessionSeqs } from "@rakazo/db";
+import { formatAgentSkillsListing, skillNameAtLocation, skillsForAgent } from "../agent-skills.js";
 import { pausedApprovalEffectId } from "../approval-effect.js";
 import { parseConnectorToolArgs } from "../lazy-tool-catalog.js";
 import type { openClaudePeer } from "./claude-peers.js";
@@ -43,10 +50,70 @@ export function specialistReadAccess(
   return definition.effect === "read" || definition.readOperations || false;
 }
 
+/** Reports a sender capability to the SDK. The writing agent owns any revision. */
+export function reviewStandaloneDraftFields(copy: string) {
+  const field = unfilledPlaceholder(copy);
+  if (!field) return {};
+  return {
+    decision: "block" as const,
+    reason: `The sender cannot expand ${field}. Its recipient fields are ${EMAIL_VARIABLES.join(", ")}. Role facts and recruiting decisions come from the brief.`,
+  };
+}
+
+/** A standalone draft requires no job workspace, recipient lookup or sending capability. */
+export function claudeStandaloneOutreach(): Record<string, AgentDefinition> {
+  const writing = RECRUITING_DEFAULT_SKILLS.find((skill) => skill.name === "Write an email or template")!;
+  return {
+    outreach: {
+      description: writing.description,
+      prompt: [RECRUITING_SHARED_INSTRUCTIONS, writing.body].join("\n\n"),
+      model: "inherit",
+      tools: [],
+    },
+  };
+}
+
+/** The SDK preloads AgentDefinition.skills bodies. Specialists instead discover the
+ * assigned catalog and read the selected SKILL.md with the existing product read_file. */
+export function claudeRecruitingSpecialists(
+  config: ClaudeRecruitingConfig,
+): Record<string, AgentDefinition> {
+  return Object.fromEntries(
+    RECRUITING_DEFAULT_BOTS.filter((bot) => bot.key !== "main").map((bot) => {
+      const skills = skillsForAgent(config.skills, bot);
+      const catalog = formatAgentSkillsListing(skills);
+      return [
+        bot.key,
+        {
+          description: bot.description,
+          prompt: [
+            RECRUITING_SHARED_INSTRUCTIONS,
+            bot.instructions,
+            catalog && "Use mcp__recruiting__read_file to read a listed skill at its location.",
+            catalog,
+          ]
+            .filter(Boolean)
+            .join("\n\n"),
+          model: "inherit",
+          tools: config.toolSet.tools
+            .filter((tool) =>
+              specialistReadAccess(
+                bot,
+                config.toolSet.byName.get(config.storedToolName(tool.name)),
+              ),
+            )
+            .map((tool) => "mcp__recruiting__" + tool.name),
+        },
+      ];
+    }),
+  );
+}
+
 const PREFIX = "mcp__recruiting__";
 const PEER_TOOLS = new Set(["delegate_work", "stop_work", "wait_for_work"]);
 
 export interface ClaudeCardAnswer {
+  stopReceiptId?: string;
   typed?: boolean;
   toolCallId?: string;
   effectId?: string;
@@ -54,16 +121,30 @@ export interface ClaudeCardAnswer {
   text?: string;
   result?: Record<string, unknown>;
   approvedDraft?: Record<string, unknown>;
+  roleInbox?: unknown;
+  recruiterHistory?: unknown;
 }
 
 export interface ClaudeToolRun {
   id: string;
   signal: AbortSignal;
   answer?: ClaudeCardAnswer;
+  selectMaterialSource(currentId: string, earlierId: string | undefined, target: string): Promise<string | undefined>;
+  roleOpeningSource(
+    title: string,
+    source: { messageId: string; materialMessageId?: string; originalRequestId?: string | null },
+  ): Promise<RoleOpeningReview>;
+  roleQuestion(
+    draft: Record<string, unknown>,
+    source: { messageId: string; materialMessageId?: string; originalRequestId?: string | null },
+  ): Promise<string | undefined>;
   runApproved(effectId: string): Promise<ApprovedCallOutcome>;
   recordRecruiterDecision(): Promise<void>;
   pauseApproval(effectId: string): Promise<void>;
-  showRole(role: { groupId: string; title: string }, clientNonce?: string): Promise<unknown>;
+  showRole(
+    role: { groupId: string; title: string; openingRequestMessageId?: string },
+    clientNonce?: string,
+  ): Promise<unknown>;
   started(name: string, id: string, args: Record<string, unknown>): Promise<void>;
   ended(name: string, id: string, output: AgentToolResult<unknown>, error: boolean): Promise<void>;
 }
@@ -86,8 +167,16 @@ export function createClaudeToolServer(
   fence: number,
   active: () => Promise<ClaudeToolRun>,
   peer: Awaited<ReturnType<typeof openClaudePeer>>,
-  source: () => { messageId: string; originalRequestId?: string | null } | undefined,
+  source: (
+    messageId?: string,
+  ) => { messageId: string; materialMessageId?: string; originalRequestId?: string | null } | undefined,
   withdrawn?: { id: string; name: string; reason: string },
+  bindSource?: (
+    runId: string,
+    address: string,
+    source: { messageId: string; materialMessageId?: string; originalRequestId?: string | null },
+    opening?: boolean,
+  ) => void,
 ) {
   const server = createSdkMcpServer({ name: "recruiting", alwaysLoad: true });
   server.instance.server.registerCapabilities({ tools: {} });
@@ -102,10 +191,19 @@ export function createClaudeToolServer(
       name: string;
       args: Record<string, unknown>;
       run: ClaudeToolRun;
+      roleSource?: { messageId: string; materialMessageId?: string; originalRequestId?: string | null; confirmedOriginalTerms?: boolean; reviewedTitle?: string };
       approvedEffectId?: string;
       result?: CallToolResult;
     }
   >();
+  const priorMaterial = { type:"string", description:"When this request continues, retries or refers back to an earlier uploaded brief, use read_history to find its original recruiter message. Supply that message ID here so its exact attachments accompany the current instruction." };
+  const withMaterial = async (run: ClaudeToolRun, current: {messageId:string; originalRequestId?:string|null}, earlier:unknown, target:string) => {
+    if (current.originalRequestId && earlier === undefined) return current;
+    if (earlier !== undefined && typeof earlier !== "string") throw new Error("Invalid material message ID.");
+    const materialMessageId = await run.selectMaterialSource(current.messageId, earlier, target);
+    if (!materialMessageId && earlier) throw new Error("The selected earlier material is not established for this request and destination.");
+    return materialMessageId ? {...current, materialMessageId} : current;
+  };
   const catalog = {
     tools: [
       // Claude re-defers before calling permission hooks if the original name vanishes.
@@ -125,25 +223,49 @@ export function createClaudeToolServer(
             {
               name: "read_send_receipts",
               description:
-                "Read each candidate email reply card, the recruiter's actual decision, the exact edited draft, any later recruiter message that closed it, and the provider's send record. Use this read for a status question. Scope by candidate email or role. For campaign outreach check its send records. Follow nextCursor with before for older replies.",
+                "Read direct Gmail sends, first-contact campaign sends and candidate replies by recipient or role. Kruit includes its own sends and the account’s active roles. Each confirmed Gmail delivery identifies the original sending connection (provider.sourceId), messageId and threadId. Use that connection and those IDs for provider reads. For a clickable original in a report, use the returned provider.inboxUrl. Each receipt shows the card, questions asked while it was pending, when they were answered, and the human decision. Campaign provider results record recipients emailed, their timestamps, and recipients still waiting or unconfirmed when the action ran. Reply results include the edited draft and provider send record. Follow nextCursor with before for older cards.",
               _meta: { "anthropic/alwaysLoad": true },
               inputSchema: {
                 type: "object" as const,
                 properties: {
-                  recipient: { type: "string" },
-                  roleId: { type: "string" },
-                  before: { type: "string" },
+                  scope: {
+                    type: "string",
+                    enum: ["conversation", "account"],
+                    description: "Choose account when the recruiter requests verification across conversations. Only Kruit reads account receipts.",
+                  },
+                  recipient: {
+                    type: "string",
+                    format: "email",
+                    description: "The candidate's complete email address.",
+                  },
+                  roleId: {
+                    type: "string",
+                    description: "The role ID or exact role-<id> directory address. Omit to include all available chats, including Kruit’s own sends when in Kruit.",
+                  },
+                  before: { type: "string", description: "The nextCursor from a previous page." },
                 },
               },
             },
             {
               name: "open_recruiting_chat",
               description:
-                "Open the selected existing recruiting conversation so its SDK process can receive a native SendMessage. Use its exact address from the recruiting directory: kruit or role-<id>.",
+                "Prepare the selected existing recruiting conversation to receive a native SendMessage. Opening alone delivers no assignment. Use its exact address from the recruiting directory: kruit or role-<id>.",
               _meta: { "anthropic/alwaysLoad": true },
               inputSchema: {
                 type: "object" as const,
-                properties: { address: { type: "string" } },
+                properties: {
+                  address: { type: "string" },
+                  ...(peer.title === "kruit"
+                    ? {
+                        priorMaterialMessageId: priorMaterial,
+                        recruiterMessageId: {
+                          type: "string",
+                          description:
+                            "The original request to forward to this address. Select its recruiterMessageId from the conversation when multiple requests are active.",
+                        },
+                      }
+                    : {}),
+                },
                 required: ["address"],
               },
             },
@@ -166,10 +288,21 @@ export function createClaudeToolServer(
               _meta: { "anthropic/alwaysLoad": true },
               name: "new_role",
               description:
-                "Create a new recruiting role for the recruiter and return its native address. Use when the recruiter asks for a new role.",
+                "Open the role for a clear new hiring assignment, an explicit opening request or the recruiter's agreement. A request for candidates authorizes the hiring assignment even when only its attached job description names the employer or position. Identify the position from the file and use its existing role when it has one. Clarify an ambiguous role or an attachment without an instruction. Send the original assignment to the returned role address with native SendMessage when ready.",
               inputSchema: {
                 type: "object" as const,
-                properties: { title: { type: "string" } },
+                properties: {
+                  priorMaterialMessageId: priorMaterial,
+                  title: {
+                    type: "string",
+                    description: "Use the recruiter's chosen name when supplied. Otherwise read the brief and use its actual position title. The upload filename only identifies the document.",
+                  },
+                  recruiterMessageId: {
+                    type: "string",
+                    description:
+                      "The recruiter message requesting this role when multiple requests are active.",
+                  },
+                },
                 required: ["title"],
               },
             },
@@ -275,10 +408,21 @@ export function createClaudeToolServer(
     });
     if (event.session_id !== peer.nativeSessionId)
       return decision("deny", "The tool call belongs to a different recruiting session.");
+    const specialist = event.agent_id
+      ? RECRUITING_DEFAULT_BOTS.find((bot) => bot.key !== "main" && bot.key === event.agent_type)
+      : undefined;
+    if (name === "read_file") {
+      const path = (tool_input as { path?: unknown } | null)?.path;
+      const skill = typeof path === "string" && skillNameAtLocation(path);
+      if (
+        skill &&
+        !skillsForAgent(await config.currentSkills(), specialist).some(
+          (row) => row.name.toLowerCase() === skill.toLowerCase(),
+        )
+      )
+        return decision("deny", "This skill is outside this agent's current catalog.");
+    }
     if (event.agent_id) {
-      const specialist = RECRUITING_DEFAULT_BOTS.find(
-        (bot) => bot.key !== "main" && bot.key === event.agent_type,
-      );
       const definition = config.toolSet.byName.get(config.storedToolName(name));
       const access = specialist && specialistReadAccess(specialist, definition);
       const operation = (tool_input as { operation?: unknown } | null)?.operation;
@@ -298,12 +442,25 @@ export function createClaudeToolServer(
       return decision("allow");
     }
     if ((name === "new_role" || name === "restore_role") && peer.title === "kruit") {
-      if (!source())
+      const args = tool_input as { recruiterMessageId?: string; priorMaterialMessageId?: string; title?: string };
+      const original = source(args.recruiterMessageId);
+      if (!original)
         return decision("deny", "This role operation needs the original recruiter request.");
+      const run = await active();
+      if (name === "new_role" && typeof args.title !== "string")
+        return decision("deny", "A role needs its source-backed title.");
+      const roleSource = name === "new_role" && typeof args.title === "string"
+        ? await run.roleOpeningSource(args.title, await withMaterial(run, original, args.priorMaterialMessageId, args.title)) : original;
+      if ("denied" in roleSource)
+        return decision("deny", roleSource.denied === "unavailable"
+          ? "The role could not be opened because its source or review was unavailable. Tell the recruiter what remains undone. Keep their original request and file. Retry only when the missing evidence is available."
+          : "This request does not establish a new role with that identity. Use an existing role if the source identifies it. Ask only about a specific unresolved choice. Keep the original request and document; another title alone is not new evidence.");
+      run.signal.throwIfAborted();
       permitted.set(id, {
         name,
         args: tool_input as Record<string, unknown>,
-        run: await active(),
+        run,
+        roleSource,
       });
       return decision("allow");
     }
@@ -331,6 +488,11 @@ export function createClaudeToolServer(
       args: args as Record<string, JsonValue>,
     });
     if (guard) return decision("deny", guard.reason);
+    if (name === "ask_user" && peer.title === "kruit" && run.answer?.toolCallId !== id) {
+      const original = source();
+      const reason = original && await run.roleQuestion(args, original);
+      if (reason) return decision("deny", reason);
+    }
     const item: {
       name: string;
       args: Record<string, unknown>;
@@ -347,8 +509,11 @@ export function createClaudeToolServer(
             {
               type: "text",
               text: JSON.stringify({
-                source: answer.typed ? "recruiter_chat" : "recruiter_card",
-                decision: answer.typed ? "recruiter_replied" : "recruiter_declined",
+                source: answer.stopReceiptId ? "saved_contact_stop" : answer.typed ? "recruiter_chat" : "recruiter_card",
+                decision: answer.stopReceiptId ? "approval_expired" : answer.typed ? "recruiter_replied" : "recruiter_declined",
+                ...(answer.stopReceiptId ? { stopReceiptId: answer.stopReceiptId } : {}),
+                effectId: answer.effectId,
+                ...(answer.typed ? {} : { cardStatus: "closed" }),
                 toolCallId: id,
                 dispatched: false,
                 recruiterMessage: answer.text,
@@ -363,7 +528,10 @@ export function createClaudeToolServer(
           content: [
             {
               type: "text",
-              text: JSON.stringify({ answer: answer.text, ...answer.result }),
+              text: JSON.stringify(answer.typed
+                ? { source: "recruiter_chat", recruiterMessage: answer.text }
+                : { ...answer.result, source: "recruiter_card", toolCallId: id, cardStatus: "answered",
+                    question: args.question, answer: answer.text }),
             },
           ],
         };
@@ -379,7 +547,10 @@ export function createClaudeToolServer(
         config.requiresApproval(id)
       ) {
         const result = await invoke(name, id, args, run);
-        if (result.terminate || (asks && !toolResultError(result))) {
+        if (
+          result.terminate ||
+          (CARD_TOOL_NAMES.has(config.storedToolName(name)) && !toolResultError(result))
+        ) {
           const effectId = pausedApprovalEffectId(result.details);
           if (effectId) await run.pauseApproval(effectId);
           return decision("defer");
@@ -401,30 +572,62 @@ export function createClaudeToolServer(
     if (item.name === "read_send_receipts") {
       const scope = await config.toolContext();
       const { recipient, roleId, before } = item.args;
-      const records = await recruitingReplyReceipts(
+      if (typeof recipient === "string" && !z.email().safeParse(recipient.trim()).success)
+        throw new Error("Use the candidate's complete email address or omit recipient to see the available cards.");
+      if (item.args.scope !== undefined && item.args.scope !== "account" && item.args.scope !== "conversation")
+        throw new Error("Choose an account or conversation receipt scope.");
+      const account = peer.title === "kruit";
+      if (item.args.scope === "account" && !account) {
+        const ready = await peer.prepareSend("kruit", item.run.signal);
+        return { content: [{ type: "text", text: JSON.stringify({
+          status: "requires_account_conversation",
+          recipient: recipient ?? null,
+          destination: "kruit",
+          ready,
+          nextAction: ready ? { tool: "SendMessage", to: "kruit", task: "Forward the recruiter's outstanding account check and return its result to this role." } : null,
+        }) }] };
+      }
+      const records = await recruitingSendReceipts(
         db,
         {
           userId: scope.userId,
           spaceId: scope.spaceId,
-          ...(peer.title === "kruit" ? {} : { threadId: scope.threadId }),
+          ...(account && item.args.scope !== "conversation" ? {} : { threadId: scope.threadId }),
         },
         {
           recipient: typeof recipient === "string" ? recipient.trim() : undefined,
-          roleId: typeof roleId === "string" ? roleId : undefined,
+          roleId: typeof roleId === "string" ? roleId.trim() : undefined,
           before: typeof before === "string" ? before : undefined,
         },
       );
-      return { content: [{ type: "text", text: JSON.stringify(records) }] };
+      return { content: [{ type: "text", text: JSON.stringify({
+        ...records,
+        coverage: {
+          source: "recruiting_send_receipts", recipient: recipient ?? null,
+          role: roleId ?? null,
+          scope: account && item.args.scope !== "conversation" ? "account" : "conversation",
+          includesGmailFolders: false,
+          ...(account && item.args.scope !== "conversation" ? {} : { threadId: scope.threadId, accountAuditAddress: "kruit" }),
+        },
+      }) }] };
     }
     if (item.name === "open_recruiting_chat") {
       const to = item.args.address;
       if (typeof to !== "string" || !(await peer.prepareSend(to, item.run.signal)))
         throw new Error("The chosen recruiting conversation is unavailable.");
+      if (peer.title === "kruit" && (item.args.recruiterMessageId !== undefined || item.args.priorMaterialMessageId !== undefined)) {
+        if (item.args.recruiterMessageId !== undefined && typeof item.args.recruiterMessageId !== "string")
+          throw new Error("Invalid recruiterMessageId.");
+        const original = source(item.args.recruiterMessageId);
+        if (!original) throw new Error("Choose the recruiterMessageId of a request in this turn.");
+        const destination = (await peer.addresses()).find(row => row.address === to)?.label ?? to;
+        bindSource?.(item.run.id, to, await withMaterial(item.run, original, item.args.priorMaterialMessageId, destination));
+      }
       return {
         content: [
           {
             type: "text",
-            text: JSON.stringify({ address: to, ready: true }),
+            text: JSON.stringify({ address: to, ready: true, assignmentDispatched: false }),
           },
         ],
       };
@@ -445,13 +648,16 @@ export function createClaudeToolServer(
       return { content: [{ type: "text", text: JSON.stringify(role) }] };
     }
     if (item.name === "new_role") {
-      const req = source();
+      const req = item.roleSource;
+      item.run.signal.throwIfAborted();
       if (!req || typeof item.args.title !== "string")
         throw new Error("A role needs its title and original request.");
-      const role = await peer.openRole(item.args.title, req, item.run.showRole);
+      const { reviewedTitle, ...source } = req;
+      const role = await peer.openRole(reviewedTitle ?? item.args.title, source, item.run.showRole);
+      bindSource?.(item.run.id, role.address, source, true);
       const ready = await peer.prepareSend(role.address, item.run.signal);
       return {
-        content: [{ type: "text", text: JSON.stringify({ ...role, ready }) }],
+        content: [{ type: "text", text: JSON.stringify({ ...role, ready, assignmentDispatched: false }) }],
       };
     }
     if (item.approvedEffectId) {
@@ -466,6 +672,8 @@ export function createClaudeToolServer(
             toolCallId: id,
             effectId: item.approvedEffectId,
             approvedDraft: item.run.answer?.approvedDraft,
+            roleInbox: item.run.answer?.roleInbox,
+            recruiterHistory: item.run.answer?.recruiterHistory,
           }),
         },
         ...approved.content,
@@ -476,7 +684,7 @@ export function createClaudeToolServer(
     }
     if (item.result) {
       if (item.run.answer?.toolCallId === id) {
-        if (item.run.answer.effectId) await item.run.recordRecruiterDecision();
+        if (item.run.answer.effectId || item.run.answer.typed) await item.run.recordRecruiterDecision();
         await item.run.ended(
           item.name,
           id,

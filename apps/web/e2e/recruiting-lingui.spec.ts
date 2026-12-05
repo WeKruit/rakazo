@@ -13,6 +13,12 @@ for (const locale of ["en", "zh-CN"] as const) {
       name: chinese ? "岗位对话" : "Role conversation",
       exact: true,
     });
+    const openChat = page.getByRole("button", {
+      name: chinese ? "打开岗位对话" : "Open role chat",
+      exact: true,
+    });
+    await expect(chat).toBeHidden();
+    await openChat.click();
     await expect(chat).toBeVisible();
     await expect(
       chat.getByRole("button", { name: chinese ? "导出对话" : "Export conversation", exact: true }),
@@ -49,4 +55,44 @@ for (const locale of ["en", "zh-CN"] as const) {
     ).toBeVisible();
     expect(fixture.unknown).toEqual([]);
   });
+}
+
+for (const [locale, searching, updates] of [
+  ["en", "Search in progress", "Source updates received: 3"],
+  ["zh-CN", "搜索进行中", "已收到 3 条来源更新"],
+] as const) {
+  for (const [sources, label] of [
+    [0, searching],
+    [3, updates],
+  ] as const) {
+    test(`source search progress in ${locale} with ${sources} updates`, async ({ page }, info) => {
+      const fixture = await mockRecruitingApp(page, {
+        locale,
+        searchProgress: {
+          requestId: "fixture-search",
+          target: 5,
+          counted: 0,
+          remaining: 5,
+          stopped: false,
+          sourceProgress: { started: true, sources },
+        },
+      });
+      await page.goto(`/app/g/${appGroupId}?view=results`);
+      const result = page.getByRole("main").locator("p").filter({ hasText: label }).first();
+      const sidebar = page.getByTestId("role-activity").filter({ hasText: label }).first();
+      await expect(result).toBeVisible();
+      await expect(sidebar).toBeVisible();
+      await expect(page.locator("body")).not.toContainText(/y9jESq|2zGGWT/);
+      await info.attach("localized-progress", {
+        contentType: "application/json",
+        body: JSON.stringify({
+          locale,
+          entryScript: await page.locator('script[type="module"][src]').first().getAttribute("src"),
+          result: await result.innerText(),
+          sidebar: await sidebar.innerText(),
+        }),
+      });
+      expect(fixture.unknown).toEqual([]);
+    });
+  }
 }

@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { signupPolicyFromEnv } from "@rakazo/core";
+import { ensureStageCandidateProfiles } from "./recruiting-stage-contacts.js";
 import type { PrismaClient } from "./client.js";
 
 export interface SignupPolicyEnv {
@@ -74,6 +75,8 @@ export async function bootstrapUserSpace(
     .catch((error: unknown) => {
       if (!isUniqueViolation(error)) throw error;
     });
+  // Finish stage-only workspace defaults before admitting the first membership.
+  await ensureStageCandidateProfiles(prisma, [{ userId: user.id, spaceId: orgId }]);
   await prisma.spaceMember
     .create({
       data: {

@@ -143,7 +143,7 @@ it("opens and cancels only the selected handed-off stage, keeping its transcript
     seq: 6,
     role: "bot",
     blocks: [
-      { kind: "steps", steps: [{ label: "Recruiting research", count: 2 }] },
+      { kind: "steps", steps: [{ label: "Mcp  autumn  research", count: 2 }] },
     ] as MessageBlock[],
   };
   let session = observeWorkSession(

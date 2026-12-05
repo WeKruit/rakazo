@@ -37,6 +37,7 @@ export type LiveThreadMessage = {
   botId?: string;
   runId?: string;
   callId?: string;
+  forwardedFromKruit?: true;
   replyToMessageId?: string;
   replyQuote?: string;
   replyPreview?: ReplyPreview | null;
@@ -414,7 +415,7 @@ function reduce(prev: LiveThread, event: LiveThreadEvent): LiveThread {
     // A person's new turn can run beside background work in bot and group conversations.
     const activeRuns = [...without, run];
     return {
-      ...prev,
+      ...withoutQueued(prev, [payload.sourceMessageId]),
       cursor,
       members: updateMemberStatus(prev.members, event.botId, "running"),
       // A group failure lives only in run; keep it until dismiss so a late member start
@@ -676,6 +677,7 @@ function reduce(prev: LiveThread, event: LiveThreadEvent): LiveThread {
       // An update can leave the call id out (the end_call marker does), so keep the one
       // the message already carries instead of dropping it out of its call.
       callId: typeof payload.callId === "string" ? payload.callId : known?.callId,
+      ...(payload.forwardedFromKruit === true || known?.forwardedFromKruit ? { forwardedFromKruit: true } : {}),
       ...replyMetadata(payload, known),
       createdAt: known?.createdAt ?? event.createdAt,
       ...(payload.internal === true || known?.internal ? { internal: true } : {}),
@@ -721,20 +723,26 @@ export function addPendingUserMessage<S extends LiveThread>(
   input: {
     clientNonce: string;
     text: string;
+    files?: Array<{ id: string; name: string; mimeType: string; size: number }>;
     createdAt: string;
     replyToMessageId?: string;
     replyQuote?: string;
   },
 ): S {
   const id = pendingUserMessageId(input.clientNonce);
-  if (!input.text.trim() || thread.messages.some((message) => message.id === id)) return thread;
+  if ((!input.text.trim() && !input.files?.length) || thread.messages.some((message) => message.id === id)) return thread;
   const message: LiveThreadMessage = {
     id,
     threadId: thread.threadId,
     // Sorts with the newest durable message until the server assigns the real seq.
     seq: thread.messages.at(-1)?.seq ?? 0,
     role: "user",
-    blocks: [{ kind: "text", text: input.text }],
+    blocks: [
+      ...(input.text.trim() ? [{ kind: "text" as const, text: input.text }] : []),
+      ...(input.files ?? []).map(file => ({
+        kind: "file" as const, artifactId: file.id, name: file.name, mimeType: file.mimeType, size: file.size,
+      })),
+    ],
     createdAt: input.createdAt,
     ...(input.replyToMessageId ? { replyToMessageId: input.replyToMessageId } : {}),
     ...(input.replyQuote ? { replyQuote: input.replyQuote } : {}),

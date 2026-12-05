@@ -23,6 +23,7 @@ import {
   boundDirectApprovalDetails,
   callIdFromClientNonce,
   catalogApprovalDetails,
+  connectCardOpen,
   isApprovalAskBlock,
   isSecretAskBlock,
   isWorkActivity,
@@ -37,7 +38,7 @@ import { getLogger } from "@rakazo/logging";
 import { cancelRunsInTransaction } from "./cancel-runs.js";
 import type { Prisma, PrismaClient } from "./client.js";
 import { expireComputerExecutionLeases } from "./computers.js";
-import { loadConnectServer } from "./connect-asks.js";
+import { findAccountConnectAsk, loadConnectServer } from "./connect-asks.js";
 import { editMailReplyRequest, findSameMailReply, isCandidateReply } from "./mail-replies.js";
 import {
   assertRunCanWriteHistory,
@@ -54,8 +55,7 @@ import { withTransactionRetry } from "./transaction-retry.js";
 const EVENT_BATCH_SIZE = 200;
 /** Live-only events one follower may hold while its client is not reading. */
 export const MAX_PENDING_TRANSIENTS = 100;
-/** Run nonce of a background follow-up on a people search that outlived its turn. */
-export const RECRUITING_AGENT_RUN_WAIT_NONCE_PREFIX = "recruiting-agent-run-wait:";
+export { RECRUITING_AGENT_RUN_WAIT_NONCE_PREFIX } from "./recruiting-terminal-delivery.js";
 const PUSH_CATCH_UP_MS = 30_000;
 const POLL_ONLY_CATCH_UP_MS = 400;
 /** Without push, each sidebar wake re-lists the roster, so poll no faster than the old client did. */
@@ -661,10 +661,35 @@ async function routineInputReceipt(
   });
 }
 
-async function commitAnswerRunInput(
+export async function publishNextQueuedApproval(
+  tx: Prisma.TransactionClient,
+  input: { spaceId: string; threadId: string; runId: string; botId: string },
+) {
+    // The thread row lock covers both creating individual cards and advancing this queue.
+    const [next] = await tx.$queryRaw<Array<{ id: string; queued: { blocks: unknown; evidence: Prisma.InputJsonValue | null } }>>`
+      SELECT id, result->'queuedApproval' AS queued FROM external_effects
+      WHERE "runId"=${input.runId} AND "spaceId"=${input.spaceId} AND status='intended'
+        AND result ? 'queuedApproval' ORDER BY "createdAt", id LIMIT 1 FOR UPDATE`;
+    if (next?.queued) {
+      const nextBlocks = MessageBlockSchema.array().parse(next.queued.blocks);
+      if (!nextBlocks.some(b => b.kind === "ask" && b.approvalEffectId === next.id && b.status === "pending"))
+        throw new Error("Queued approval does not match its original request.");
+      await tx.$executeRaw`UPDATE external_effects SET result=result->'queuedApproval'->'evidence' WHERE id=${next.id}`;
+      const published = await createThreadMessageInTransaction(tx, {
+        threadId: input.threadId, role: "bot", botId: input.botId, runId: input.runId, blocks: nextBlocks,
+      });
+      await appendEventInTransaction(tx, {
+        spaceId: input.spaceId, threadId: input.threadId, botId: input.botId, runId: input.runId,
+        type: "thread.message.created", payload: { messageId: published.id, role: "bot", blocks: nextBlocks },
+      });
+    }
+}
+
+export async function commitAnswerRunInput(
   tx: Prisma.TransactionClient,
   input: AnswerRunInput,
   runSecretWriter?: RunSecretWriter,
+  typedApproval?: { messageId: string; text: string },
 ): Promise<AnsweredCard | null> {
   // Thread row first, then run rows — the same order as clearThread and finalizeRun, so a
   // concurrent clear cannot deadlock against this transaction.
@@ -695,7 +720,11 @@ async function commitAnswerRunInput(
   const parsed = MessageBlockSchema.array().safeParse(message?.blocks);
   if (!message || !parsed.success) return null;
   const pendingAsk = parsed.data.find(
-    (block) => block.kind === "ask" && block.status !== "answered",
+    (block) =>
+      block.kind === "ask" &&
+      (block.connection
+        ? connectCardOpen(block) && !(block.status === "answered" && block.answer === input.answer)
+        : block.status !== "answered" && block.status !== "expired"),
   );
   if (pendingAsk?.kind !== "ask") return null;
   const replyAnswer = pendingAsk.mailReply
@@ -721,7 +750,14 @@ async function commitAnswerRunInput(
   const secretAsk = isSecretAskBlock(pendingAsk);
   const connection = pendingAsk.connection;
   // Only a verified connection for this bot answers "connected"; anything else is not_connected.
-  if (connection && (input.answerMessageId || input.username)) return null;
+  if (
+    connection &&
+    (input.answerMessageId ||
+      input.username ||
+      input.answeredByUserId !== run.userId ||
+      (answerText !== "connected" && answerText !== "not_connected"))
+  )
+    return null;
   const connectAnswer: ConnectionAskAnswer | undefined = connection
     ? answerText === "connected" &&
       (
@@ -734,6 +770,7 @@ async function commitAnswerRunInput(
       ? "connected"
       : "not_connected"
     : undefined;
+  if (connection && connectAnswer !== answerText) return null;
   const choiceAsk = !approvalAsk && !secretAsk && Boolean(pendingAsk.actions?.length);
   const selectedChoice = choiceAsk ? resolveAskChoice(answerText, pendingAsk.actions) : undefined;
   if (secretAsk && !runSecretWriter) return null;
@@ -784,6 +821,19 @@ async function commitAnswerRunInput(
     });
     if (!approvalEffect) return null;
     if (answerText === "allow" || answerText === "always") {
+      // A newly typed instruction may change or cancel this draft. Wait until the lane
+      // has consumed it. Side questions stay on the card’s run; a replacement run supersedes it.
+      const [unread] = await tx.$queryRaw<{ id: string }[]>`
+        SELECT newer.id FROM session_inputs i
+        JOIN conversation_sessions s ON s.id=i."sessionId"
+        JOIN messages newer ON newer.id=i."messageId" AND newer."threadId"=s."threadId"
+        WHERE s."spaceId"=${input.spaceId} AND s."threadId"=${input.threadId}
+          AND s."botId"=${run.botId} AND s."userId"=${run.userId}
+          AND i.kind='message' AND i.trigger='user'
+          AND (i."deliveredAt" IS NULL OR i."operationId" IS DISTINCT FROM ${input.runId})
+          AND newer.role='user' AND newer."botId" IS NULL AND newer.seq>${message.seq}
+        LIMIT 1`;
+      if (unread) return null;
       const recipients = approvedMailRecipients(approvalEffect.result, approvalEffect.request);
       if (recipients.length) {
         const thread = await tx.thread.findUniqueOrThrow({
@@ -924,8 +974,8 @@ async function commitAnswerRunInput(
 
   const ordinaryAsk = !approvalAsk && !secretAsk && !connection;
   if (ordinaryAsk && !answerText.trim()) return null;
-  let answerMessageId = input.answerMessageId;
-  if (answerMessageId !== undefined) {
+  let answerMessageId = input.answerMessageId ?? typedApproval?.messageId;
+  if (input.answerMessageId !== undefined) {
     if (!ordinaryAsk) return null;
     const answerMessage = await tx.message.findFirst({
       where: { id: answerMessageId, threadId: input.threadId, role: "user", botId: null },
@@ -1070,7 +1120,13 @@ async function commitAnswerRunInput(
         result: secretAsk
           ? { entered: true }
           : connection
-            ? { app: connection.name, connected: connectAnswer === "connected" }
+            ? {
+                app: connection.name,
+                connected: connectAnswer === "connected",
+                ...(connectAnswer === "connected" && connection.drafts
+                  ? { drafts: connection.drafts }
+                  : {}),
+              }
             : { answer: formResponse ?? choiceLabel ?? answerText },
       };
   const cardInput = await submitConversationInput(
@@ -1082,13 +1138,18 @@ async function commitAnswerRunInput(
       ...(answerMessageId ? { messageId: answerMessageId } : {}),
       payload: {
         ...cardResult,
+        ...(approvalAsk && answerText === "deny" && !answerMessageId &&
+          approvedMailRecipients(approvalEffect!.result, approvalEffect!.request).length > 0
+          ? { cancellationShownOnCard: true } : {}),
         ...(pendingAsk.toolCallId ? { toolCallId: pendingAsk.toolCallId } : {}),
         runId: input.runId,
         // The recruiter's own words for the card, used when the conversation moved on past it.
         text: secretAsk
           ? ""
           : approvalAsk
-            ? (pendingAsk.actions?.find((action) => action.id === answerText)?.label ?? answerText)
+            ? (typedApproval?.text ??
+              pendingAsk.actions?.find((action) => action.id === answerText)?.label ??
+              answerText)
             : (choiceLabel ?? (formResponse ? JSON.stringify(formResponse) : answerText)),
       },
     },
@@ -1100,7 +1161,7 @@ async function commitAnswerRunInput(
           ...block,
           status: "answered" as const,
           answer: recordedAnswer,
-          ...(input.answerMessageId ? { answeredInChat: true as const } : {}),
+          ...(input.answerMessageId || typedApproval ? { answeredInChat: true as const } : {}),
           ...(block.mailReply
             ? {
                 mailReply: {
@@ -1129,7 +1190,7 @@ async function commitAnswerRunInput(
     // Only a recruiter-selected eligible role on this particular email card grants the role access.
     const recipientSessionId =
       pendingAsk.candidateMailInboxId && selectedChoice?.id
-        ? await selectCandidateMailRole(
+        ? (await selectCandidateMailRole(
             tx,
             {
               spaceId: input.spaceId,
@@ -1141,7 +1202,7 @@ async function commitAnswerRunInput(
             selectedChoice.id,
             message.replyToMessageId,
             pendingAsk.supersedesCandidateMailInboxId,
-          )
+          )).sessionId
         : undefined;
     const proof = await appendEventInTransaction(tx, {
       spaceId: input.spaceId,
@@ -1164,6 +1225,7 @@ async function commitAnswerRunInput(
     };
   }
   if (approvalAsk) {
+    await publishNextQueuedApproval(tx, { ...input, botId: run.botId });
     const proof = await appendEventInTransaction(tx, {
       spaceId: input.spaceId,
       threadId: input.threadId,
@@ -1172,6 +1234,7 @@ async function commitAnswerRunInput(
       type: "effect.approval.answered",
       payload: {
         effectId: approvalEffect!.id,
+        ...(typedApproval ? { answerMessageId: typedApproval.messageId } : {}),
         ...(pendingAsk.approvalEvidenceHash
           ? { approvalEvidenceHash: pendingAsk.approvalEvidenceHash }
           : {}),
@@ -1255,6 +1318,21 @@ export async function pauseRunForInput(
     // Thread row first, then run rows — the same order as clearThread and finalizeRun, so a
     // concurrent clear cannot deadlock against this transaction.
     await tx.$queryRaw`SELECT id FROM threads WHERE id = ${input.threadId} FOR UPDATE`;
+    const connect = input.blocks.find((block) => block.kind === "ask" && block.connection);
+    if (connect?.kind === "ask" && connect.connection) {
+      const [owner] = await tx.$queryRaw<{ userId: string }[]>`SELECT s."userId" FROM mcp_servers s
+        JOIN threads t ON t.id=${input.threadId} AND t."userId"=s."userId" AND t."spaceId"=s."spaceId"
+        WHERE s.id=${connect.connection.serverId} AND s."spaceId"=${input.spaceId} FOR UPDATE OF s`;
+      if (
+        !owner ||
+        (await findAccountConnectAsk(tx, {
+          ...owner,
+          spaceId: input.spaceId,
+          serverId: connect.connection.serverId,
+        }))
+      )
+        return null;
+    }
     if (input.existingApprovalEffectId) {
       await tx.$queryRaw`SELECT id FROM external_effects WHERE id = ${input.existingApprovalEffectId} FOR UPDATE`;
       const effect = await tx.externalEffect.findFirst({

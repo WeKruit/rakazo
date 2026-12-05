@@ -6,7 +6,10 @@ const db = vi.hoisted(() => ({
   listRunToolResults: vi.fn(),
   saveRecruitingSavedProfile: vi.fn(),
 }));
-vi.mock("@rakazo/db", () => db);
+vi.mock("@rakazo/db", async (original) => ({
+  ...db,
+  mergeRecruitingProfileFacts: (await original<typeof import("@rakazo/db")>()).mergeRecruitingProfileFacts,
+}));
 
 import {
   executeRecruitingProfilesTool,
@@ -71,6 +74,21 @@ describe("linkedinPersonKey", () => {
 });
 
 describe("profileFromLookup", () => {
+  it("retains each supplied course of study when the school or degree is unknown", () => {
+    const result = { data: {
+      linkedin_url: record.linkedin_url,
+      education: [
+        { institution_name: "Example University", degree: "MS", field_of_study: "Physics" },
+        { field_of_study: "Applied mathematics" },
+        {},
+      ],
+    } };
+    expect(profileFromLookup(result, ENDPOINT, "linkedin:/in/wrong-person")).toBeNull();
+    expect(profileFromLookup(result, ENDPOINT, KEY)?.facts.education).toMatchObject([
+      { school_name: "Example University", degree: "MS", field_of_study: "Physics" },
+      { school_name: null, degree: null, field_of_study: "Applied mathematics" },
+    ]);
+  });
   it.each(["picture_url", "profile_picture_url"])(
     "retains a photo-only %s record for the exact saved person",
     (field) => {
@@ -286,6 +304,30 @@ describe("prepareRecruitingProfileRows", () => {
 });
 
 describe("peopleFromSearch", () => {
+  it("projects partial and multiple structured education records from a completed run", () => {
+    const education = [
+      { school_name: null, degree: null, field_of_study: "Mathematics", start_date: null, end_date: null },
+      { school_name: "Example University", degree: "MS", field_of_study: null, start_date: null, end_date: "2022" },
+    ];
+    const result = { structuredContent: {
+      id: "agent_run_education", status: "completed",
+      output: {
+        structured: { people: [{ name: "Ada Example", linkedin_url: record.linkedin_url, education }] },
+        grounding: [
+          { field: "structured.people[0].education", citations: [
+            { url: "https://example.test/academic-bio" }, { url: "https://linkedin.com/in/wrong-person" },
+            { url: "javascript:alert(1)" }, { url: "https://user:pw@example.test/" },
+          ] },
+          { field: "structured.people[0].education[1].degree", citations: [{ url: "https://example.test/academic-bio" }] },
+          { field: "structured.people[1].education", citations: [{ url: "https://example.test/another-bio" }] },
+        ],
+      },
+    } };
+    const rows = peopleFromSearch(result, PLATFORM_SEARCH);
+    expect(prepareRecruitingProfileRows(rows)).toMatchObject([
+      { linkedin_url: "https://www.linkedin.com/in/ada-example", _profile: { education, educationSourceUrls: ["https://example.test/academic-bio"] } },
+    ]);
+  });
   it("reads the people a finished agent run returned, with their education", () => {
     const body = {
       success: true,
@@ -301,6 +343,7 @@ describe("peopleFromSearch", () => {
               current_role: "Payments Engineer",
               current_company: "Acme",
               location: "New York, NY",
+              experience: "Engineer | Previous Co | | 2017 – 2020 | Boston",
               education: ["State University | BS, Computer Science | 2012 – 2016"],
               evidence: "Built the ledger service in Go.",
               match_score: 91,
@@ -320,6 +363,7 @@ describe("peopleFromSearch", () => {
         current_title: "Payments Engineer",
         current_company: "Acme",
         location: "New York, NY",
+        experience: "Engineer | Previous Co | | 2017 – 2020 | Boston",
         snippet: "Built the ledger service in Go.",
         education: "State University | BS, Computer Science | 2012 – 2016",
         // The run graded her as it found her: the grade and its reason stay on the row.
@@ -882,8 +926,11 @@ describe("keepSearchHistory", () => {
         createdAt,
       },
     ]);
-    expect(result.filled).toEqual(new Set(["linkedin:/in/joe-example"]));
-    expect(db.saveRecruitingSavedProfile).toHaveBeenCalledTimes(1);
+    expect(result.filled).toEqual(new Set(["linkedin:/in/joe-example", "linkedin:/in/kim"]));
+    expect(db.saveRecruitingSavedProfile).toHaveBeenCalledTimes(2);
+    expect(db.saveRecruitingSavedProfile.mock.calls[1]![3].profile.education).toMatchObject([
+      { school_name: "Old U" }, { school_name: "New U", degree: "MBA" },
+    ]);
     expect(db.saveRecruitingSavedProfile.mock.calls[0]![3]).toMatchObject({
       personKey: "linkedin:/in/joe-example",
       provider: "people_search",

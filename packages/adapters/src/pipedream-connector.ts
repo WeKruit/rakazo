@@ -1,3 +1,4 @@
+import { requireStageConnectorRead, stageDeliveryRestricted } from "./stage-delivery.js";
 import { createHmac } from "node:crypto";
 import type {
   AdapterContext,
@@ -211,6 +212,11 @@ export class PipedreamConnector implements ManagedConnectorProvider {
     }
     let token: string | undefined;
     try {
+      if (stageDeliveryRestricted()) {
+        const selected = await this.resolveCall(call, context);
+        if (!selected || selected.tool.readOnly !== true) throw new Error("This integration cannot verify staging recipients.");
+        requireStageConnectorRead(selected.tool.route!.toolName, selected.tool.readOnly);
+      }
       token = await this.token();
       const result = await callRemoteMcpTool(
         {

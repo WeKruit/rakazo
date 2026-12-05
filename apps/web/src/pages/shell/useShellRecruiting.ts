@@ -38,6 +38,7 @@ import {
   savedRecruitingRead,
 } from "../../lib/recruiting-read-cache";
 import type { Panel, RecruitingPanelState } from "../../lib/right-panel-state";
+import { isRoleConversation } from "../../lib/role-conversation";
 import { rpc, selectedSpaceId } from "../../lib/rpc";
 import { errorText } from "../../lib/user-error";
 import type { RecruitingSequenceSaveInput } from "../RecruitingCorrespondence";
@@ -182,10 +183,20 @@ export function useShellRecruiting({
     "tasks",
   ];
   const requestedWorkspaceView = searchParams.get("view") as RecruitingWorkspaceView | null;
+  const roleConversation = isRoleConversation(activeGroup);
+  const plainChat =
+    !showToolActivity &&
+    activeGroup &&
+    !activeGroup.id.startsWith("recruiting-global-") &&
+    !roleConversation &&
+    !searchParams.has("crmServer") &&
+    !searchParams.has("role");
   const recruitingWorkspaceView: RecruitingWorkspaceView =
     requestedWorkspaceView && workspaceViews.includes(requestedWorkspaceView)
-      ? requestedWorkspaceView
-      : inGroup && !groupId?.startsWith("recruiting-global-")
+      ? plainChat && !["home", "roles", "conversation"].includes(requestedWorkspaceView)
+        ? "conversation"
+        : requestedWorkspaceView
+      : roleConversation
         ? "results"
         : "conversation";
   const workspaceNewRole = !showToolActivity && panel === "create-group";
@@ -194,8 +205,8 @@ export function useShellRecruiting({
     !showToolActivity &&
     !workspaceNewRole &&
     !crmMode &&
-    recruitingWorkspaceView === "home" &&
-    groups.length > 0;
+    (recruitingWorkspaceView === "home" ||
+      (Boolean(userId) && !initialBotsLoaded && !groupId && !routeBotId && !searchParams.size));
   const crmRevision = Number(searchParams.get("crmRevision"));
   const crmSelection: CrmBrowseSelection | undefined =
     crmMode &&
@@ -431,7 +442,12 @@ export function useShellRecruiting({
     workspaceNewRole ||
     workspaceCandidates ||
     workspaceCorrespondence;
-  const recruitingDetail = useRecruitingDetailController(activeSnapshot?.threadId);
+  // The underlying page changes on navigation. Its background chat can finish loading
+  // after someone has already opened a candidate from the account directory.
+  const detailScope = JSON.stringify([
+    userId, bootstrapMe?.spaceId, groupId, routeBotId, requestedWorkspaceView, searchParams.get("role"),
+  ]);
+  const recruitingDetail = useRecruitingDetailController(detailScope);
   const roleChatWorkspace = workspaceFull && !workspaceNewRole && Boolean(activeSnapshot?.threadId);
   // Hidden and inert together: a closed role chat's composer must not be reachable or typed into.
   const roleChatHidden =
@@ -468,11 +484,11 @@ export function useShellRecruiting({
       const scope = searchParams.get("role");
       // One Inbox: inside a role it opens the account Inbox filtered to that role.
       if (view === "inbox")
-        return `/app?${new URLSearchParams({ view, role: scope ?? currentBindingRead?.workspace?.role.id ?? "all" })}`;
+        return `/app?${new URLSearchParams({ view, role: scope ?? currentBindingRead?.workspace?.role.id ?? activeGroup?.roleId ?? "all" })}`;
       // Only an open bot conversation keeps its own view; account pages open the account view.
       if (!scope && !inGroup && routeBotId && active?.id === routeBotId && knownThreadId)
         return `/app/${active.id}?${new URLSearchParams({ view })}`;
-      return groupId && !groupId.startsWith("recruiting-global-") && !scope
+      return groupId && roleConversation && !scope
         ? `/app/g/${groupId}?${new URLSearchParams({ view })}`
         : `/app?${new URLSearchParams({ view, role: scope ?? "all" })}`;
     }
@@ -740,6 +756,11 @@ export function useShellRecruiting({
       candidateRequests.current.set(key, clientNonce);
       await rpc.threads.followUp({
         ...(inGroup ? { groupId: groupId! } : { botId: active!.id }),
+        recruitingContext: recruitingChatContext(candidate.roleTitle, {
+          name: candidate.name || candidate.linkedinUrl || candidate.candidateKey,
+          reference: candidate.candidateKey,
+          ...(candidate.intent === "email_draft" ? { intent: candidate.intent } : {}),
+        }),
         text,
         clientNonce,
       });

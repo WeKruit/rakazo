@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import { submitSessionInput } from "@rakazo/db";
+import { type PeerReturn, sourceCallForReceipt } from "./claude-peer-return.js";
 
 export type NativePeerReceipt = { id: string; sender: string; prompt: string };
 export const peerBodyHash = (text: string) => createHash("sha256").update(text).digest("hex");
@@ -20,6 +21,25 @@ type Frame = {
   attachment?: { type?: string; source_uuid?: string; origin?: Origin };
 };
 
+export function nativePeerEnvelope(frame: Frame) {
+  const queued =
+    frame.attachment?.type === "queued_command" ? frame.attachment : undefined;
+  const origin = frame.origin ?? queued?.origin;
+  const prompt = queued?.source_uuid ?? frame.uuid;
+  if (
+    origin?.kind !== "peer" ||
+    !origin.verifiedLocal ||
+    !origin.msg_id ||
+    !origin.body ||
+    !prompt
+  )
+    return;
+  return {
+    origin: { ...origin, body: origin.body, msg_id: origin.msg_id },
+    prompt,
+  };
+}
+
 /** Only this role's SDK process, authenticated by the existing account directory, can
  * register a received message. The native journal and the product input commit together.
  * A previously committed live receipt can also be looked up after the sender exits. */
@@ -31,11 +51,9 @@ export async function recordSupervisorInput(
     pid: number | undefined,
   ) => Promise<{ title: string; threadId: string; nativeSessionId: string } | undefined>,
 ) {
-  const queued = frame.attachment?.type === "queued_command" ? frame.attachment : undefined;
-  const origin = frame.origin ?? queued?.origin;
-  const prompt = queued?.source_uuid ?? frame.uuid;
-  if (origin?.kind !== "peer" || !origin.verifiedLocal || !origin.msg_id || !origin.body || !prompt)
-    return;
+  const envelope = nativePeerEnvelope(frame);
+  if (!envelope) return;
+  const { origin, prompt } = envelope;
   await tx.$queryRaw`SELECT id FROM conversation_sessions WHERE id=${sessionId} FOR UPDATE`;
   const saved = await tx.sessionInput.findFirst({
     where: { sessionId, payload: { path: ["nativePeer", "id"], equals: origin.msg_id } },
@@ -52,7 +70,7 @@ export async function recordSupervisorInput(
   if (!peer?.title.startsWith("role-") || origin.name !== peer.title)
     throw new Error("The received result does not belong to a role in this account.");
   // A sender can die before flushing its own tool result. Correlate the verified
-  // receiver-side native receipt with that sender's single reserved call and exact body.
+  // receiver-side native receipt with the original reserved call when it is unambiguous.
   const source = await tx.sessionValue.findFirst({
     where: {
       namespace: "claude-agent-sdk",
@@ -67,14 +85,14 @@ export async function recordSupervisorInput(
           },
         },
       },
-      value: { path: ["outgoingHash"], equals: peerBodyHash(origin.body) },
     },
     select: { sessionId: true, value: true },
   });
-  const sent = source?.value as { callId?: string; runId?: string } | null;
+  const sent = source?.value as PeerReturn | null;
+  const sourceCall = sent && sourceCallForReceipt(sent, origin.msg_id, peerBodyHash(origin.body));
   const binding =
-    source && sent?.callId && sent.runId
-      ? { sourceSession: source.sessionId, sourceRun: sent.runId, sourceCall: sent.callId }
+    source && sent?.runId && sourceCall
+      ? { sourceSession: source.sessionId, sourceRun: sent.runId, sourceCall }
       : {};
   const { inputId } = await submitSessionInput(tx, {
     sessionId,

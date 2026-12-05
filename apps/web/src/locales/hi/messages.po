@@ -18,14 +18,14 @@ msgstr ""
 msgid "{0, plural, =1 {# candidate-role record} other {# candidate-role records}}"
 msgstr ""
 
-#. placeholder {0}: candidatePage.total
-#: src/pages/recruiting/RecruitingLegacyResults.tsx
-msgid "{0, plural, =1 {# candidate} other {# candidates}}"
-msgstr ""
-
 #. placeholder {0}: page.total
 #: src/pages/recruiting/CrmHistory.tsx
 msgid "{0, plural, =1 {# contact} other {# contacts}}"
+msgstr ""
+
+#. placeholder {0}: candidatePage.total
+#: src/pages/recruiting/RecruitingLegacyResults.tsx
+msgid "{0, plural, =1 {# saved candidate} other {# saved candidates}}"
 msgstr ""
 
 #. placeholder {0}: group.entries.length
@@ -70,13 +70,18 @@ msgstr "{0} कनेक्शन"
 msgid "{0} left"
 msgstr ""
 
+#. placeholder {0}: item.candidates.items.length
+#: src/pages/recruiting/AccountRecruitingView.tsx
+msgid "{0} loaded"
+msgstr "{0} लोड हुए"
+
 #. placeholder {0}: plan.calendar.lengthInMinutes
 #. placeholder {0}: value.lengthInMinutes
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "{0} minutes"
 msgstr ""
 
-#. placeholder {0}: item.candidates?.total ?? 0
+#. placeholder {0}: item.candidates.total
 #: src/pages/recruiting/AccountRecruitingView.tsx
 msgid "{0} people"
 msgstr ""
@@ -359,6 +364,10 @@ msgstr ""
 msgid "All bots"
 msgstr ""
 
+#: src/pages/SkillAssignments.tsx
+msgid "All current and future roles"
+msgstr "सभी मौजूदा और भावी पद"
+
 #: src/pages/recruiting/CrmHistory.tsx
 msgid "All Important records"
 msgstr ""
@@ -621,6 +630,10 @@ msgstr ""
 #: src/pages/RoutineEditor.tsx
 msgid "Available after the routine is saved"
 msgstr ""
+
+#: src/pages/SkillAssignments.tsx
+msgid "Available in"
+msgstr "उपलब्धता"
 
 #: src/pages/recruiting/InterviewCalendar.tsx
 msgid "Available time"
@@ -1055,10 +1068,10 @@ msgstr ""
 
 #: src/pages/KnowledgeSection.tsx
 #: src/pages/PeerMessagesOverlay.tsx
+#: src/pages/RoutineEditor.tsx
 #: src/pages/recruiting/CandidateDetailDialog.tsx
 #: src/pages/recruiting/DetailPanel.tsx
 #: src/pages/recruiting/SchedulingPlan.tsx
-#: src/pages/RoutineEditor.tsx
 #: src/pages/shell/message-cards.tsx
 msgid "Close"
 msgstr "बंद करें"
@@ -1933,6 +1946,10 @@ msgstr "Cron एक्सप्रेशन"
 msgid "Current company"
 msgstr ""
 
+#: src/pages/recruiting/RecruitingLegacyResults.tsx
+msgid "Current hard requirements"
+msgstr ""
+
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Current password"
 msgstr "वर्तमान पासवर्ड"
@@ -2117,6 +2134,10 @@ msgstr ""
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Developer diagnostics"
 msgstr ""
+
+#: src/pages/KnowledgeSection.tsx
+msgid "Disabled"
+msgstr "निष्क्रिय"
 
 #: src/pages/shell/bot-panel.tsx
 msgid "Disabled tools"
@@ -2345,6 +2366,10 @@ msgstr ""
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "Employment"
 msgstr ""
+
+#: src/pages/SkillAssignments.tsx
+msgid "Enabled"
+msgstr "सक्रिय"
 
 #: src/pages/recruiting/InterviewCalendar.tsx
 msgid "End"
@@ -3698,6 +3723,10 @@ msgstr ""
 msgid "No role linked yet. Describe the role in this conversation."
 msgstr ""
 
+#: src/pages/SkillAssignments.tsx
+msgid "No roles yet"
+msgstr "अभी कोई पद नहीं है"
+
 #: src/pages/recruiting/AccountRecruitingView.tsx
 #: src/pages/recruiting/HomeDashboard.tsx
 msgid "No roles yet."
@@ -4694,7 +4723,6 @@ msgid "Research history"
 msgstr ""
 
 #: src/pages/recruiting/CandidatePresentation.tsx
-#: src/pages/recruiting/RecruitingLegacyResults.tsx
 msgid "Research match"
 msgstr ""
 
@@ -4709,6 +4737,10 @@ msgstr ""
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "Responsibilities"
 msgstr ""
+
+#: src/pages/KnowledgeSection.tsx
+msgid "Restore version"
+msgstr "संस्करण बहाल करें"
 
 #: src/components/ComputerUpdateProgress.tsx
 msgid "Restoring your workspace"
@@ -4737,6 +4769,7 @@ msgid "Resume ready"
 msgstr ""
 
 #: src/pages/PluginsOverlay.tsx
+#: src/pages/SkillAssignments.tsx
 #: src/pages/recruiting/CandidateFeedback.tsx
 msgid "Retry"
 msgstr "फिर कोशिश करें"
@@ -4900,6 +4933,10 @@ msgstr ""
 msgid "Role interest"
 msgstr ""
 
+#: src/pages/recruiting/RecruitingLegacyResults.tsx
+msgid "Role match grade"
+msgstr "पद से मेल का ग्रेड"
+
 #: src/components/AskCard.tsx
 msgid "Role requirements"
 msgstr ""
@@ -5020,8 +5057,8 @@ msgstr ""
 #: src/pages/GroupPanel.tsx
 #: src/pages/KnowledgeSection.tsx
 #: src/pages/ModelSettingsOverlay.tsx
-#: src/pages/recruiting/RecruitingRoleTab.tsx
 #: src/pages/RoutineEditor.tsx
+#: src/pages/recruiting/RecruitingRoleTab.tsx
 #: src/pages/shell/bot-panel.tsx
 #: src/pages/shell/dialogs.tsx
 msgid "Save"
@@ -5116,6 +5153,10 @@ msgstr ""
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Saved sequence file"
 msgstr ""
+
+#: src/pages/recruiting/CandidatePresentation.tsx
+msgid "Saved source report"
+msgstr "सहेजी गई स्रोत रिपोर्ट"
 
 #: src/pages/recruiting/CandidatePresentation.tsx
 msgid "Saved source rows"
@@ -5326,6 +5367,10 @@ msgstr ""
 #: src/pages/recruiting/CandidateFeedback.tsx
 msgid "Selected recipient unavailable"
 msgstr ""
+
+#: src/pages/SkillAssignments.tsx
+msgid "Selected roles"
+msgstr "चुने हुए पद"
 
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "Selected sequence"
@@ -5553,6 +5598,7 @@ msgstr "साइन अप करें"
 msgid "Single time"
 msgstr ""
 
+#: src/pages/SettingsOverlay.tsx
 #: src/pages/recruiting/DetailPanel.tsx
 msgid "Skills"
 msgstr ""
@@ -5927,6 +5973,10 @@ msgstr ""
 msgid "This server cannot be assigned without a bot."
 msgstr "बॉट के बिना यह सर्वर असाइन नहीं किया जा सकता।"
 
+#: src/pages/KnowledgeSection.tsx
+msgid "This skill changed. Reopen it to review the latest version."
+msgstr "यह कौशल बदल गया है। नवीनतम संस्करण देखने के लिए इसे फिर से खोलें।"
+
 #: src/pages/ModelSettingsOverlay.tsx
 msgid "This subscription sign-in is not available in WeKruit Headhunter yet. Use a deployment credential or choose another provider."
 msgstr "यह सब्सक्रिप्शन साइन-इन अभी WeKruit Headhunter में उपलब्ध नहीं है। किसी डिप्लॉयमेंट क्रेडेंशियल का उपयोग करें या दूसरा प्रोवाइडर चुनें।"
@@ -6028,6 +6078,10 @@ msgstr "असाइन नहीं किया गया"
 #: src/pages/recruiting/SourceDocuments.tsx
 msgid "Unavailable"
 msgstr ""
+
+#: src/pages/SkillAssignments.tsx
+msgid "Unavailable role"
+msgstr "अनुपलब्ध पद"
 
 #: src/pages/recruiting/CandidatePresentation.tsx
 msgid "Unclear"
@@ -6174,6 +6228,7 @@ msgid "Verifying…"
 msgstr "पुष्टि की जा रही है…"
 
 #: src/pages/Artifacts.tsx
+#: src/pages/KnowledgeSection.tsx
 msgid "Version"
 msgstr ""
 
@@ -6357,3 +6412,144 @@ msgstr ""
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Your unsaved changes will be lost."
 msgstr ""
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Résumé"
+msgstr "रिज़्यूमे"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Portfolio"
+msgstr "पोर्टफ़ोलियो"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Profile link"
+msgstr "प्रोफ़ाइल लिंक"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Contact"
+msgstr "संपर्क"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Other material"
+msgstr "अन्य सामग्री"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Current résumé"
+msgstr "मौजूदा रिज़्यूमे"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Preferred contact"
+msgstr "पसंदीदा संपर्क"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Connected Drive permitted this saved copy."
+msgstr "जुड़े हुए Drive खाते की अनुमति से यह प्रति सहेजी गई।"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Connected Drive permits download. No copy was saved."
+msgstr "जुड़ा हुआ Drive खाता डाउनलोड की अनुमति देता है। कोई प्रति नहीं सहेजी गई।"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Connected Drive can see the file’s details."
+msgstr "जुड़ा हुआ Drive खाता फ़ाइल का विवरण देख सकता है।"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Connected Drive was denied access."
+msgstr "जुड़े हुए Drive खाते को ऐक्सेस नहीं मिला।"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Connected Drive could not find or access this file."
+msgstr "जुड़े हुए Drive खाते को यह फ़ाइल नहीं मिली या इसका ऐक्सेस नहीं मिला।"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Link access has not been verified."
+msgstr "लिंक का ऐक्सेस अभी जाँचा नहीं गया है।"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Google Docs text export"
+msgstr "Google Docs से निर्यात किया गया टेक्स्ट"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "We couldn’t match this profile to one candidate in this role."
+msgstr "इस प्रोफ़ाइल को इस पद के किसी एक उम्मीदवार से नहीं जोड़ा जा सका।"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "No email materials are filed for this candidate in this role."
+msgstr "इस पद के लिए इस उम्मीदवार की कोई ईमेल सामग्री दर्ज नहीं है।"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Could not read the candidate’s submitted materials."
+msgstr "उम्मीदवार की भेजी हुई सामग्री पढ़ी नहीं जा सकी।"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Candidate-submitted materials"
+msgstr "उम्मीदवार की भेजी हुई सामग्री"
+
+#: src/pages/recruiting/CandidatePresentation.tsx
+#: src/pages/recruiting/DetailPanel.tsx
+msgid "Recruiter-provided · contacted"
+msgstr "भर्तीकर्ता ने दिया · संपर्क किया गया"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Removed from Files"
+msgstr "फ़ाइलों से हटाया गया"
+
+#: src/components/AskCard.tsx
+msgid "Send approved. Delivery is confirmed separately."
+msgstr "भेजने की मंज़ूरी मिल गई है। डिलीवरी की पुष्टि अलग से होगी।"
+
+#: src/pages/recruiting/DetailPanel.tsx
+msgid "Directory phone"
+msgstr "डायरेक्टरी में दर्ज फ़ोन"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "From this role’s emails"
+msgstr "इस पद से जुड़े ईमेल से"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Permission to share materials"
+msgstr "सामग्री साझा करने की अनुमति"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Sharing withdrawn"
+msgstr "साझा करने की अनुमति वापस ली गई"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Sharing permitted"
+msgstr "साझा करने की अनुमति है"
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Outgoing emails"
+msgstr "भेजे जाने वाले ईमेल"
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Closed without sending"
+msgstr "बिना भेजे बंद किया गया"
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Draft requested"
+msgstr "मसौदा माँगा गया"
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Queued to send"
+msgstr "भेजने की कतार में"
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Outreach confirmed"
+msgstr "संपर्क की पुष्टि हुई"
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Not sent"
+msgstr "नहीं भेजा गया"
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Send unconfirmed"
+msgstr "भेजने की पुष्टि नहीं हुई"
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Approved · awaiting send confirmation"
+msgstr "स्वीकृत · भेजने की पुष्टि बाकी है"
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Awaiting your approval"
+msgstr "आपकी स्वीकृति की प्रतीक्षा है"

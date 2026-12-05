@@ -19,6 +19,7 @@ import {
 import type { PrismaClient } from "./client.js";
 import { Prisma } from "./generated/prisma/client.js";
 import { candidateIndexQuery } from "./recruiting.js";
+import { reviewedGmailDeliveriesSql } from "./recruiting-gmail-contact-addresses.js";
 import { listRecruitingSavedProfiles } from "./recruiting-saved-profiles.js";
 import { IsolationError } from "./scope.js";
 
@@ -28,7 +29,10 @@ const emailSchema = RecruitingCorrespondenceSchema.shape.emails.element;
 const hash = (parts: unknown[]) => createHash("sha256").update(JSON.stringify(parts)).digest("hex");
 const date = (value: string | null) =>
   value && Number.isFinite(Date.parse(value)) ? new Date(value) : null;
-const owned = (actor: Actor) => ({ userId: actor.userId, spaceId: actor.spaceId });
+const owned = (actor: Pick<Actor, "userId" | "spaceId">) => ({
+  userId: actor.userId,
+  spaceId: actor.spaceId,
+});
 const safeLike = (value: string) => `%${value.replace(/[\\%_]/g, (match) => `\\${match}`)}%`;
 const record = (value: unknown) =>
   value && typeof value === "object" && !Array.isArray(value)
@@ -37,7 +41,7 @@ const record = (value: unknown) =>
 
 export const inboxMessageDedupeKey = inboxMessageKey;
 
-async function requireRole(tx: Tx, actor: Actor, roleId: string) {
+async function requireRole(tx: Tx, actor: Pick<Actor, "userId" | "spaceId">, roleId: string) {
   // The conversation first, in its own statement: role writers and event appends lock it before
   // the role, so one statement locking the role first could deadlock with them.
   await tx.$queryRaw`SELECT t.id FROM threads t WHERE t.id=(SELECT "sourceThreadId" FROM recruiting_roles WHERE id=${roleId} AND "userId"=${actor.userId} AND "spaceId"=${actor.spaceId}) AND t."userId"=${actor.userId} AND t."spaceId"=${actor.spaceId} FOR SHARE`;
@@ -50,7 +54,11 @@ async function requireRole(tx: Tx, actor: Actor, roleId: string) {
 }
 
 /** A conversation of this user that is still open: the owner of mail it sent outside a role. */
-async function requireConversation(tx: Tx, actor: Actor, threadId: string) {
+async function requireConversation(
+  tx: Tx,
+  actor: Pick<Actor, "userId" | "spaceId">,
+  threadId: string,
+) {
   const rows = await tx.$queryRaw<{ id: string }[]>`SELECT t.id FROM threads t
     WHERE t.id=${threadId} AND t."userId"=${actor.userId} AND t."spaceId"=${actor.spaceId}
     AND NOT EXISTS (SELECT 1 FROM chat_groups g WHERE g.id=t."groupId" AND g."archivedAt" IS NOT NULL)
@@ -65,7 +73,7 @@ export type RecruitingInboxOwner =
 
 async function put(
   tx: Tx,
-  actor: Actor,
+  actor: Pick<Actor, "userId" | "spaceId">,
   input: RecruitingInboxOwner & {
     email: Email;
     observedAt: Date;
@@ -105,6 +113,14 @@ async function put(
     VALUES (${id},${actor.userId},${actor.spaceId},${input.roleId ?? null},${input.conversationId ?? null},${originKey},${inboxMessageDedupeKey(email, organizationId)},${thread},${email.sourceId},${organizationId},${input.kind},${input.receiptId ?? null},${input.ordinal ?? null},${input.observedAt},${date(email.date)},${email.direction ?? email.crm?.direction ?? null},${search},${JSON.stringify(email)}::jsonb,${input.person ? JSON.stringify(input.person) : null}::jsonb)
     ON CONFLICT (id) DO UPDATE SET dedupe_key=CASE WHEN recruiting_inbox_messages.observed_at > EXCLUDED.observed_at THEN recruiting_inbox_messages.dedupe_key WHEN EXCLUDED.source_kind='observed' AND (EXCLUDED.email->>'eaccount') IS NULL THEN recruiting_inbox_messages.dedupe_key ELSE EXCLUDED.dedupe_key END,thread_key=CASE WHEN recruiting_inbox_messages.observed_at > EXCLUDED.observed_at THEN recruiting_inbox_messages.thread_key WHEN EXCLUDED.source_kind='observed' THEN COALESCE(EXCLUDED.thread_key,recruiting_inbox_messages.thread_key) ELSE EXCLUDED.thread_key END,source_id=CASE WHEN recruiting_inbox_messages.observed_at > EXCLUDED.observed_at THEN recruiting_inbox_messages.source_id ELSE EXCLUDED.source_id END,observed_at=GREATEST(recruiting_inbox_messages.observed_at,EXCLUDED.observed_at),message_at=CASE WHEN recruiting_inbox_messages.observed_at > EXCLUDED.observed_at THEN recruiting_inbox_messages.message_at WHEN EXCLUDED.source_kind='observed' THEN COALESCE(EXCLUDED.message_at,recruiting_inbox_messages.message_at) ELSE EXCLUDED.message_at END,direction=CASE WHEN recruiting_inbox_messages.observed_at > EXCLUDED.observed_at THEN recruiting_inbox_messages.direction WHEN EXCLUDED.source_kind='observed' THEN COALESCE(EXCLUDED.direction,recruiting_inbox_messages.direction) ELSE EXCLUDED.direction END,search_text=CASE WHEN recruiting_inbox_messages.observed_at > EXCLUDED.observed_at THEN recruiting_inbox_messages.search_text WHEN EXCLUDED.source_kind='observed' AND COALESCE((EXCLUDED.email->>'snippet')::boolean,false) AND NOT COALESCE((recruiting_inbox_messages.email->>'snippet')::boolean,false) THEN recruiting_inbox_messages.search_text ELSE EXCLUDED.search_text END,email=(CASE WHEN recruiting_inbox_messages.observed_at > EXCLUDED.observed_at THEN recruiting_inbox_messages.email WHEN EXCLUDED.source_kind='observed' AND COALESCE((EXCLUDED.email->>'snippet')::boolean,false) AND NOT COALESCE((recruiting_inbox_messages.email->>'snippet')::boolean,false)
       THEN recruiting_inbox_messages.email || EXCLUDED.email || jsonb_build_object('body',recruiting_inbox_messages.email->'body','snippet',false,'date',COALESCE(NULLIF(EXCLUDED.email->'date','null'::jsonb),recruiting_inbox_messages.email->'date'),'direction',COALESCE(NULLIF(EXCLUDED.email->'direction','null'::jsonb),recruiting_inbox_messages.email->'direction')) ELSE EXCLUDED.email END)
+      || CASE WHEN EXCLUDED.source_kind='observed'
+        AND EXCLUDED.observed_at >= recruiting_inbox_messages.observed_at
+        AND EXCLUDED.email->>'eaccount' IS NULL
+        AND recruiting_inbox_messages.thread_key::jsonb->>0 = EXCLUDED.source_id
+        AND recruiting_inbox_messages.thread_key::jsonb->>1 IS NOT DISTINCT FROM EXCLUDED.organization_id
+        AND recruiting_inbox_messages.thread_key::jsonb->>3 = EXCLUDED.email->>'providerThreadId'
+        THEN jsonb_build_object('eaccount',recruiting_inbox_messages.thread_key::jsonb->>2)
+        ELSE '{}'::jsonb END
       || CASE WHEN EXCLUDED.source_kind='observed' AND (recruiting_inbox_messages.email ? 'attachments' OR EXCLUDED.email ? 'attachments') THEN jsonb_build_object('attachments', (SELECT COALESCE(jsonb_agg(file),'[]'::jsonb) FROM (SELECT DISTINCT ON (file->>'id') file FROM jsonb_array_elements(CASE WHEN recruiting_inbox_messages.observed_at > EXCLUDED.observed_at THEN COALESCE(EXCLUDED.email->'attachments','[]'::jsonb)||COALESCE(recruiting_inbox_messages.email->'attachments','[]'::jsonb) ELSE COALESCE(recruiting_inbox_messages.email->'attachments','[]'::jsonb)||COALESCE(EXCLUDED.email->'attachments','[]'::jsonb) END) WITH ORDINALITY files(file,ordinal) ORDER BY file->>'id',ordinal DESC) exact_attachments)) ELSE '{}'::jsonb END,
       person=CASE WHEN recruiting_inbox_messages.observed_at > EXCLUDED.observed_at THEN recruiting_inbox_messages.person ELSE COALESCE(EXCLUDED.person,recruiting_inbox_messages.person) END
     WHERE recruiting_inbox_messages.observed_at <= EXCLUDED.observed_at OR (EXCLUDED.source_kind='observed' AND EXCLUDED.email ? 'attachments')`;
@@ -127,9 +143,11 @@ export async function projectRecruitingInboxMessages(
   });
 }
 
-export async function projectRecruitingInboxInTransaction(
+export async function projectRecruitingInboxInTransaction<
+  T extends Pick<Actor, "userId" | "spaceId">,
+>(
   tx: Tx,
-  actor: Actor,
+  actor: T,
   input: RecruitingInboxOwner & {
     emails: readonly Email[];
     observedAt: Date;
@@ -368,6 +386,8 @@ async function savedPerson(
       reviewerPageId: string | null;
       reviewerGrade: string | null;
       reviewerScore: number | null;
+      gradeProviderEffectId: string | null;
+      gradeReason: string | null;
       providerPageId: string | null;
       providerScore: number | null;
       providerRoleRevisionId: string | null;
@@ -396,22 +416,15 @@ async function savedPerson(
       candidateKey: row.candidateKey,
       savedProfile: profiles.get(row.candidateKey) ?? null,
       ranking: recruitingCandidateRanking({
-        source: row.reviewerRoleRevisionId
-          ? "reviewer"
-          : row.providerScore !== null
-            ? "provider"
-            : "none",
-        roleRevisionId: row.reviewerRoleRevisionId ?? row.providerRoleRevisionId,
-        sourceEffectId: row.reviewerPageId ?? row.providerPageId,
+        source: row.reviewerRoleRevisionId ? "exa" : "none",
+        roleRevisionId: row.reviewerRoleRevisionId,
+        sourceEffectId: row.reviewerPageId,
+        ...(row.gradeProviderEffectId
+          ? { providerEffectId: row.gradeProviderEffectId, reason: row.gradeReason }
+          : {}),
         currentRoleRevisionId: role.currentRevisionId,
         grade: row.reviewerGrade,
-        score: row.reviewerRoleRevisionId
-          ? row.reviewerScore === null
-            ? null
-            : Number(row.reviewerScore)
-          : row.providerScore === null
-            ? null
-            : Number(row.providerScore),
+        score: row.reviewerScore === null ? null : Number(row.reviewerScore),
       }),
       score: null,
       rank: null,
@@ -423,9 +436,10 @@ async function savedPerson(
 }
 
 /** Canonical corrections first; then the existing complete-body/live-source preference and aliases. */
-function corpus(actor: Actor) {
+function corpus(actor: Actor, scope = Prisma.empty, roleThreadId?: string) {
   // Sort immutable identity and observed scalars, never full message/profile JSON. Bodies and
   // alias attachments are read only after the requested page is selected below.
+  // Resolve the set of visible owners once for the account, including on a freshly imported mailbox.
   // role_id is the mail's owner: its role, or the conversation that sent it outside a role (role
   // and conversation ids never coincide); conversation_id says which.
   return Prisma.sql`WITH origins AS (
@@ -435,16 +449,98 @@ function corpus(actor: Actor) {
       COALESCE((m.email->>'snippet')::boolean,false) AS snippet,
       COALESCE((m.email->>'imported')::boolean,false) AS imported
     FROM recruiting_inbox_messages m
-    LEFT JOIN recruiting_roles r ON r.id=m.role_id JOIN threads t ON t.id=COALESCE(r."sourceThreadId",m.thread_id)
-    WHERE m.user_id=${actor.userId} AND m.space_id=${actor.spaceId}
-      AND t."userId"=${actor.userId} AND t."spaceId"=${actor.spaceId}
-      AND (m.thread_id IS NOT NULL OR (r."userId"=${actor.userId} AND r."spaceId"=${actor.spaceId} AND r."archivedAt" IS NULL AND t."activeRecruitingRoleId"=r.id))
-      AND NOT EXISTS (SELECT 1 FROM chat_groups g WHERE g.id=t."groupId" AND g."archivedAt" IS NOT NULL)
+    WHERE m.user_id=${actor.userId} AND m.space_id=${actor.spaceId} ${scope}
+      AND (m.role_id IN (
+        SELECT r.id FROM recruiting_roles r JOIN threads t ON t.id=r."sourceThreadId"
+        WHERE r."userId"=${actor.userId} AND r."spaceId"=${actor.spaceId} AND r."archivedAt" IS NULL
+          AND t."userId"=r."userId" AND t."spaceId"=r."spaceId" AND t."activeRecruitingRoleId"=r.id
+          ${roleThreadId ? Prisma.sql`AND t.id=${roleThreadId}` : Prisma.empty}
+          AND NOT EXISTS (SELECT 1 FROM chat_groups g WHERE g.id=t."groupId" AND g."archivedAt" IS NOT NULL)
+      ) OR m.thread_id IN (
+        SELECT t.id FROM threads t WHERE t."userId"=${actor.userId} AND t."spaceId"=${actor.spaceId}
+          AND NOT EXISTS (SELECT 1 FROM chat_groups g WHERE g.id=t."groupId" AND g."archivedAt" IS NOT NULL)
+      ))
     ORDER BY COALESCE(m.role_id,m.thread_id),m.origin_key,(m.source_kind<>'crm') DESC,m.observed_at DESC,m.receipt_id DESC NULLS LAST,m.receipt_ordinal DESC NULLS LAST,m.id DESC
   ), preferred AS (
     SELECT DISTINCT ON (role_id,dedupe_key) * FROM origins
     ORDER BY role_id,dedupe_key,snippet,imported,observed_at DESC,id DESC
   ), mail AS (SELECT *, COALESCE(thread_key,'message:'||id) AS view_key FROM preferred)`;
+}
+
+// Attachments with distinct IDs may arrive through separate observations of one message.
+function pageFiles(actor: Actor) {
+  return Prisma.sql`stored_files AS (
+      SELECT DISTINCT ON(alias.role_id,alias.dedupe_key,file->>'id') alias.role_id,alias.dedupe_key,file
+      FROM origins alias JOIN page ON page.role_id=alias.role_id AND page.dedupe_key=alias.dedupe_key
+      JOIN recruiting_inbox_messages stored ON stored.id=alias.id
+      CROSS JOIN LATERAL jsonb_array_elements(COALESCE(stored.email->'attachments','[]'::jsonb)) file
+      ORDER BY alias.role_id,alias.dedupe_key,file->>'id',alias.observed_at DESC
+    ), submitted_files AS (
+      SELECT p.role_id,p.dedupe_key,jsonb_build_object('id',a.id,'name',a.name,'mimeType',a."mimeType",'size',a.size) AS file
+      FROM (${reviewedGmailDeliveriesSql(actor, undefined, true)}) d
+      JOIN page p ON p.id=d.inbox_id AND p.direction='sent'
+      JOIN recruiting_role_revisions dispatch_role ON dispatch_role.id=d.dispatch_revision_id AND dispatch_role."roleId"=p.role_id
+      JOIN artifacts a ON a.id=d.submitted->>'id' AND a."userId"=${actor.userId} AND a."spaceId"=${actor.spaceId}
+        AND a."mimeType"='application/pdf'
+        AND d.submitted=jsonb_build_object('id',a.id,'name',a.name,'hash',a.hash,'version',a.version,'size',a.size)
+      WHERE d.request->'attachments'->d.address=d.submitted AND d.request->'emails' @>
+        jsonb_build_array(jsonb_build_object('to',jsonb_build_array(d.address),'attachmentArtifactId',a.id))
+        AND EXISTS (
+          SELECT 1 FROM messages card JOIN runs origin ON origin.id=card."runId" AND origin."threadId"=card."threadId"
+            AND origin."userId"=${actor.userId} AND origin."spaceId"=${actor.spaceId} AND origin."botId"=card."botId"
+          JOIN recruiting_role_revisions card_role ON card_role.id=origin."initialRecruitingRoleRevisionId" AND card_role."roleId"=p.role_id
+          JOIN LATERAL (SELECT e.payload FROM events e WHERE e.type='effect.approval.answered'
+            AND e."spaceId"=${actor.spaceId} AND e."threadId"=card."threadId" AND e."runId"=card."runId"
+            AND e.payload->>'effectId'=d.effect_id AND e.payload->>'messageId'=card.id ORDER BY e.seq DESC LIMIT 1) decision ON true
+          WHERE card."threadId"=d."sourceThreadId" AND card.role='bot'
+            AND decision.payload->>'answeredByUserId'=${actor.userId} AND decision.payload->>'answer' IN ('allow','always')
+            AND card.blocks @> jsonb_build_array(
+              jsonb_build_object('kind','ask','approvalEffectId',d.effect_id,'status','answered','answer',decision.payload->>'answer'),
+              jsonb_build_object('kind','file','artifactId',a.id,'name',a.name,'mimeType',a."mimeType",'size',a.size)))
+    ), page_files AS (
+      SELECT role_id,dedupe_key,jsonb_agg(file ORDER BY file->>'id') AS attachments
+      FROM (SELECT DISTINCT ON(role_id,dedupe_key,file->>'id') role_id,dedupe_key,file FROM (
+        SELECT *,1 AS priority FROM stored_files UNION ALL SELECT *,0 AS priority FROM submitted_files
+      ) files ORDER BY role_id,dedupe_key,file->>'id',priority) exact_files GROUP BY role_id,dedupe_key
+    )`;
+}
+
+// A later provider read can refresh the body without repeating the verified mailbox
+// or direction. Both Inbox views use the facts already indexed for this exact original.
+const displayEmail = Prisma.sql`original.email
+  || jsonb_strip_nulls(jsonb_build_object(
+    'direction', original.direction,
+    'eaccount', CASE WHEN original.email->>'eaccount' IS NULL
+      AND original.thread_key::jsonb->>0 = original.email->>'sourceId'
+      AND original.thread_key::jsonb->>1 IS NOT DISTINCT FROM original.organization_id
+      AND original.thread_key::jsonb->>3 = original.email->>'providerThreadId'
+      THEN original.thread_key::jsonb->>2 END))
+  || CASE WHEN files.attachments IS NULL THEN '{}'::jsonb
+    ELSE jsonb_build_object('attachments',files.attachments) END`;
+
+export async function readObservedRoleMail(
+  prisma: PrismaClient,
+  actor: Actor,
+  input: { roleId: string; threadId: string; sourceIds: string[]; limit: number },
+) {
+  if (!input.sourceIds.length) return [];
+  const base = corpus(
+    actor,
+    Prisma.sql`AND m.role_id=${input.roleId}
+    AND m.source_kind='observed' AND m.source_id IN (${Prisma.join(input.sourceIds)})`,
+    input.threadId,
+  );
+  const rows = await prisma.$queryRaw<{ email: unknown; observedAt: Date }[]>(Prisma.sql`${base},
+    page AS MATERIALIZED (SELECT * FROM mail ORDER BY message_at DESC NULLS LAST FETCH FIRST ${input.limit} ROWS WITH TIES),
+    ${pageFiles(actor)}
+    SELECT ${displayEmail} AS email, page.observed_at AS "observedAt"
+    FROM page JOIN recruiting_inbox_messages original ON original.id=page.id
+    LEFT JOIN page_files files ON files.role_id=page.role_id AND files.dedupe_key=page.dedupe_key
+    ORDER BY page.message_at DESC NULLS LAST,page.id DESC`);
+  return rows.map((row) => ({
+    email: emailSchema.parse(row.email),
+    checkedAt: row.observedAt.toISOString(),
+  }));
 }
 
 const cursorSchema = {
@@ -519,8 +615,8 @@ export async function readGlobalRecruitingInbox(
     const base = corpus(actor);
     const filter = Prisma.sql`${input.roleId ? Prisma.sql`AND mail.role_id=${input.roleId}` : Prisma.empty}${input.sourceId ? Prisma.sql`AND source_id=${input.sourceId}` : Prisma.empty}`;
     const thread = input.thread;
-    // ponytail: window the scalar corpus directly. A materialized match-key join can choose
-    // a quadratic plan before a fresh import has planner statistics; hydrate only the page.
+    // Both windows sort by thread first. Keep large search text and source metadata out of the returned page.
+    const searchPattern = input.query && !thread ? safeLike(input.query) : null;
     const rows = await tx.$queryRaw<
       {
         id: string;
@@ -535,8 +631,8 @@ export async function readGlobalRecruitingInbox(
         total: bigint;
       }[]
     >(Prisma.sql`${base}, annotated AS (
-      SELECT mail.*,
-        ${input.query ? Prisma.sql`bool_or(search_text ILIKE ${safeLike(input.query)}) OVER(PARTITION BY role_id,view_key)` : Prisma.sql`true`} AS matches,
+      SELECT id,role_id,conversation_id,dedupe_key,view_key,thread_key,direction,message_at,source_id,provider_message_id,
+        ${searchPattern ? Prisma.sql`bool_or(search_text ILIKE ${searchPattern}) OVER(PARTITION BY view_key,role_id)` : Prisma.sql`true`} AS matches,
         bool_or(direction IS NULL OR (direction='received' AND (message_at IS NULL OR message_at>(CURRENT_TIMESTAMP AT TIME ZONE 'UTC')))) OVER(PARTITION BY view_key) AS unknown,
         CASE WHEN bool_or(direction IS NULL OR (direction='received' AND message_at IS NULL)) OVER(PARTITION BY view_key) THEN NULL
           ELSE max(message_at) FILTER(WHERE direction='received') OVER(PARTITION BY view_key) END AS latest_incoming_at
@@ -552,17 +648,8 @@ export async function readGlobalRecruitingInbox(
     ), page AS MATERIALIZED (
       SELECT *, count(*) OVER() AS total FROM selected WHERE true ${cursor ? Prisma.sql`AND (COALESCE(message_at,'-infinity'::timestamp),id)<(COALESCE(${date(cursor.at)},'-infinity'::timestamp),${cursor.id})` : Prisma.empty}
       ORDER BY message_at DESC NULLS LAST,id DESC LIMIT ${input.limit + 1} OFFSET ${input.offset ?? 0}
-    ), page_files AS (
-      SELECT role_id,dedupe_key,jsonb_agg(file) AS attachments FROM (
-        SELECT DISTINCT ON(alias.role_id,alias.dedupe_key,file->>'id') alias.role_id,alias.dedupe_key,file
-        FROM origins alias JOIN page ON page.role_id=alias.role_id AND page.dedupe_key=alias.dedupe_key
-        JOIN recruiting_inbox_messages stored ON stored.id=alias.id
-        CROSS JOIN LATERAL jsonb_array_elements(COALESCE(stored.email->'attachments','[]'::jsonb)) file
-        ORDER BY alias.role_id,alias.dedupe_key,file->>'id',alias.observed_at DESC
-      ) exact_files GROUP BY role_id,dedupe_key
-    ) SELECT page.*, original.email,original.person,
-      original.email || CASE WHEN files.attachments IS NULL THEN '{}'::jsonb
-        ELSE jsonb_build_object('attachments',files.attachments) END AS display_email
+    ), ${pageFiles(actor)} SELECT page.*, original.email,original.person,
+      ${displayEmail} AS display_email
     FROM page JOIN recruiting_inbox_messages original ON original.id=page.id
     LEFT JOIN page_files files ON files.role_id=page.role_id AND files.dedupe_key=page.dedupe_key
     ORDER BY page.message_at DESC NULLS LAST,page.id DESC`);
@@ -671,14 +758,14 @@ export async function readGlobalRecruitingInboxSummary(
   actor: Actor,
   authorize?: () => Promise<void>,
 ) {
-  return prisma.$transaction(async (tx) => {
+  await authorize?.();
+  const summary = await prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SET TRANSACTION READ ONLY`;
-    await authorize?.();
     const baseline = await tx.recruitingInboxInitialization.findUnique({
       where: { userId_spaceId: owned(actor) },
     });
-    const summary = await inboxSummary(tx, actor, baseline?.initializedAt ?? new Date());
-    await authorize?.();
-    return summary;
+    return inboxSummary(tx, actor, baseline?.initializedAt ?? new Date());
   });
+  await authorize?.();
+  return summary;
 }

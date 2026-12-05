@@ -5,6 +5,7 @@ import {
   RecruitingRemindersToolInputSchema,
 } from "@rakazo/contracts";
 import {
+  accountSpend,
   executeNativeRecruitingShortlist,
   executeRecruitingCrmBinding,
   executeRecruitingNotesTool,
@@ -12,9 +13,22 @@ import {
   getRecruitingCrmTarget,
 } from "@rakazo/db";
 import {
+  confirmCandidateAddress,
+  listCandidateContactAddresses,
+} from "../../../candidate-contact-address.js";
+import { sharingEvidence } from "../../../material-sharing.js";
+import { archiveMailMaterial } from "../../../archive-mail-material.js";
+import {
+  readCandidateMailDisposition,
+  resolveMailMaterials,
+} from "../../../candidate-mail-disposition.js";
+import { readMailFiles } from "../../../candidate-mail-files.js";
+import { readCandidateMailMaterials } from "../../../candidate-mail-materials.js";
+import {
   executeRecruitingProfilesTool,
   RecruitingProfileError,
 } from "../../../recruiting-profiles.js";
+import { verifyRoleCrmDecisionKeys } from "../../../recruiting-tools.js";
 import type { ActionToolDefinition, ToolCall, ToolOutput } from "../contract.js";
 import { asRequest, recruitingToolText } from "./definition.js";
 import { withEffect } from "./effects.js";
@@ -56,13 +70,112 @@ export function recordTools(
 ): ActionToolDefinition[] {
   const actorOf = async (call: ToolCall) => (await loadTurn(deps, call)).actor;
   return [
+    {
+      name: "recruiting_account_spending",
+      ...recruitingToolText("recruiting_account_spending"),
+      family: "recruiting",
+      effect: "read",
+      async run(_args, call) {
+        const now = new Date();
+        const userId = call.scope.userId;
+        const spend = await (deps.readAccountSpend
+          ? deps.readAccountSpend(userId, now)
+          : accountSpend(deps.prisma, userId, now));
+        const resetsAt = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
+        return {
+          scope: "account",
+          period: "calendar_month_utc",
+          currency: "USD",
+          monthly: spend
+            ? {
+                ...spend,
+                remainingUsd: Number(Math.max(0, spend.capUsd - spend.spentUsd).toFixed(4)),
+                resetsAt: resetsAt.toISOString(),
+              }
+            : null,
+        };
+      },
+    },
     internal("recruiting_notes", async (args, call) => {
-      const actor = await actorOf(call);
+      const turn = await loadTurn(deps, call);
+      const input = RecruitingNotesToolInputSchema.parse(args);
+      const actor = turn.actor;
+      if (
+        input.operation === "confirm_contact_address" ||
+        input.operation === "list_contact_addresses"
+      ) {
+        const roleId = turn.thread.activeRecruitingRoleId;
+        if (!roleId) throw new Error("Confirm the address in the selected person's role.");
+        if (input.operation === "list_contact_addresses")
+          return listCandidateContactAddresses(deps.prisma, actor, roleId, input.candidateKey);
+        return confirmCandidateAddress(
+          deps.prisma,
+          actor,
+          { roleId, threadId: turn.thread.id, runId: turn.run.id },
+          input,
+        );
+      }
+      if (
+        input.operation === "resolve_mail_materials" ||
+        input.operation === "read_mail_disposition"
+      ) {
+        const roleId = turn.thread.activeRecruitingRoleId;
+        if (!roleId) throw new Error("Read and resolve mail in its assigned role conversation.");
+        return input.operation === "resolve_mail_materials"
+          ? resolveMailMaterials(deps.prisma, turn, roleId, input)
+          : {
+              disposition: await readCandidateMailDisposition(deps.prisma, actor, {
+                roleId,
+                ...input,
+              }),
+            };
+      }
+      if (input.operation === "list_materials") {
+        if (!turn.thread.activeRecruitingRoleId)
+          throw new Error("Read materials in their assigned role conversation.");
+        const materials = await readCandidateMailMaterials(deps.prisma, actor, {
+          roleId: turn.thread.activeRecruitingRoleId,
+          candidateKeys: input.candidateKeys,
+        });
+        return { ...materials, sharingEvidence: sharingEvidence(materials.items), surface: "role_candidate_profile" };
+      }
+      if (input.operation === "read_mail_files") return readMailFiles(deps, turn, input);
+      if (input.operation === "archive_material") {
+        const roleId = turn.thread.activeRecruitingRoleId;
+        if (!roleId)
+          throw new Error("File candidate materials in their assigned role conversation.");
+        return archiveMailMaterial(deps, turn, call, roleId, input);
+      }
+      const roleId = turn.thread.activeRecruitingRoleId;
+      if (roleId && (input.operation === "create" || input.operation === "list")) {
+        if (input.roleId && input.roleId !== roleId)
+          throw new Error("Open the selected role to read or write its candidate notes.");
+        const result = await executeRecruitingNotesTool(deps.prisma, actor, call.scope.botId, {
+          ...input,
+          roleId,
+        });
+        if (deps.webOrigin && turn.thread.groupId) {
+          const notesPage = (note: { id: string; candidateKey: string }) => {
+            const url = new URL(
+              `/app/g/${encodeURIComponent(turn.thread.groupId!)}`,
+              deps.webOrigin,
+            );
+            url.searchParams.set("view", "contacts");
+            url.searchParams.set("detail", "notes." + note.candidateKey);
+            url.searchParams.set("note", note.id);
+            return { ...note, notesPage: url.href };
+          };
+          if ("items" in result) return { items: result.items.map(notesPage) };
+          if ("candidateKey" in result) return notesPage(result);
+        }
+        return result;
+      }
       return executeRecruitingNotesTool(
         deps.prisma,
         actor,
         call.scope.botId,
-        RecruitingNotesToolInputSchema.parse(args),
+        input,
+        roleId ?? undefined,
       );
     }),
     internal("recruiting_reminders", async (args, call) => {
@@ -91,7 +204,14 @@ export function recordTools(
     }),
     // Page, rows and effect commit together in the service's transaction.
     internal("recruiting_shortlist", async (args, call) => {
-      const actor = await actorOf(call);
+      const { actor, thread, context } = await loadTurn(deps, call);
+      if (
+        typeof args.roleId === "string" &&
+        args.roleId === thread.activeRecruitingRoleId &&
+        typeof args.candidateKey === "string"
+      ) {
+        await verifyRoleCrmDecisionKeys(deps, actor, args.roleId, [args.candidateKey], context);
+      }
       const request = asRequest(args);
       return withEffect(
         call,

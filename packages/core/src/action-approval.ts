@@ -94,6 +94,15 @@ const GOOGLE_MCP_CALENDAR_WRITES = new Set([
 /** Native non-sending mailbox writes; the executor must verify the assigned official endpoint. */
 export const INSTANTLY_MCP_ENDPOINT = "https://mcp.instantly.ai/mcp";
 
+/** Native source read for a message observed on this exact mailbox. */
+export function recruitingMailSourceRead(endpoint: string | null, providerMessageId: string) {
+  if (endpoint === GMAIL_MCP_ENDPOINT)
+    return { provider: "gmail" as const, tool: "get_message" as const, arguments: { messageId: providerMessageId } };
+  if (endpoint === INSTANTLY_MCP_ENDPOINT)
+    return { provider: "instantly" as const, tool: "get_email" as const, arguments: { id: providerMessageId } };
+  return null;
+}
+
 /** Instantly writes that never send: draft campaigns, enrolling leads into draft/paused campaigns, interest, pause. */
 const INSTANTLY_NATIVE_INTERNAL_WRITES = new Set([
   "native_instantly_ensure_sender",

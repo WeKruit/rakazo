@@ -10,6 +10,7 @@ function harness(options: { queued?: boolean; exists?: boolean } = {}) {
     blocks: [{ kind: "text", text: "Only senior people" }],
     replyToMessageId: null,
     replyQuote: null,
+    sourceRuns: [],
   };
   const tx = {
     $queryRaw: vi.fn(),

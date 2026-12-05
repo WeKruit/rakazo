@@ -33,16 +33,14 @@ function fixture(staff = false) {
     unpricedCacheWrite: 0,
   };
   const prisma = {
-    $queryRaw: vi.fn().mockResolvedValue([group]),
+    $queryRaw: vi.fn().mockImplementation(async (query: TemplateStringsArray) =>
+      query.join("").includes("rakazo_account_operator") ? [{ operator: staff }] : [group],
+    ),
     $executeRaw: vi.fn().mockResolvedValue(0),
     usageRecord: { findMany: vi.fn().mockResolvedValue([]) },
     deploymentSettings: { findUnique: vi.fn().mockResolvedValue(null) },
     recruitingRole: { findMany: vi.fn().mockResolvedValue([]) },
     user: {
-      findUnique: vi.fn().mockResolvedValue({
-        email: staff ? "staff@wekruit.com" : "client@example.test",
-        emailVerified: true,
-      }),
       findMany: vi.fn().mockResolvedValue([
         { id: "user-a", email: "client@example.test", name: "Client" },
         { id: "user-b", email: "unused@example.test", name: "No usage" },

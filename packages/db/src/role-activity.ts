@@ -2,82 +2,15 @@ import type { Actor } from "@rakazo/contracts";
 import type { ConversationWork } from "./background-work.js";
 import { conversationWorkFor } from "./background-work.js";
 import type { PrismaClient } from "./client.js";
-import { Prisma } from "./client.js";
+import { gmailDelivery } from "./recruiting-gmail-send-records.js";
 import { campaignSendReceipt } from "./mail-replies.js";
-import { recruiterDecision, resultsMark } from "./recruiting-search-quality.js";
+import { type RecruitingRequestProgress, roleRequestFacts } from "./recruiting-request-progress.js";
 
 // What each role is doing and what changed in it, as counts read from its records (P9: no stage
 // is derived, nothing reads words). The run facts and the role link read this one source, so
 // the main chat, the role link and the role's own chat say the same thing (E16, E17).
 
-type ActivityDb = Pick<
-  PrismaClient,
-  "$queryRaw" | "run" | "thread" | "externalEffect" | "sessionInput" | keyof ShownDb
->;
-
-type ShownDb = Pick<PrismaClient, "recruitingCandidate" | "recruitingCalibrationRound">;
-
-/**
- * P5's one count, for several roles at once: the people rounds have listed for the recruiter,
- * without those marked "not a fit" on Results. With `upTo`, the same count over the rounds
- * listed by then, so "shown since" is a difference of this one number, never a second count.
- */
-export async function roleShownCounts(
-  prisma: ShownDb,
-  actor: Pick<Actor, "spaceId" | "userId">,
-  roleIds: readonly string[],
-  upTo?: Date,
-): Promise<Map<string, number>> {
-  const counts = new Map(roleIds.map((id) => [id, 0]));
-  if (!roleIds.length) return counts;
-  const owned = { userId: actor.userId, spaceId: actor.spaceId };
-  const [rounds, candidates] = await Promise.all([
-    prisma.recruitingCalibrationRound.findMany({
-      where: {
-        roleId: { in: [...roleIds] },
-        role: owned,
-        ...(upTo ? { createdAt: { lte: upTo } } : {}),
-      },
-      select: { roleId: true, candidateKeys: true },
-    }),
-    prisma.recruitingCandidate.findMany({
-      where: {
-        roleId: { in: [...roleIds] },
-        role: owned,
-        OR: [{ verdict: { not: Prisma.AnyNull } }, { consideration: { not: Prisma.AnyNull } }],
-      },
-      select: { roleId: true, candidateKey: true, verdict: true, consideration: true },
-    }),
-  ]);
-  const notAFit = new Set(
-    candidates.flatMap((candidate) => {
-      const fit = (candidate.verdict as { fit?: unknown } | null)?.fit;
-      const mark = resultsMark(
-        recruiterDecision(candidate.consideration, actor),
-        fit === "not_fit",
-      );
-      return mark === "not a fit" ? [`${candidate.roleId}\u0000${candidate.candidateKey}`] : [];
-    }),
-  );
-  const shown = new Map<string, Set<string>>();
-  for (const round of rounds) {
-    const people = shown.get(round.roleId) ?? new Set<string>();
-    for (const key of round.candidateKeys) people.add(key);
-    shown.set(round.roleId, people);
-  }
-  for (const [roleId, people] of shown)
-    counts.set(roleId, [...people].filter((key) => !notAFit.has(`${roleId}\u0000${key}`)).length);
-  return counts;
-}
-
-/** P5's one count for one role; see `roleShownCounts`. */
-export async function roleShownCount(
-  prisma: ShownDb,
-  role: { roleId: string; userId: string; spaceId: string },
-  upTo?: Date,
-): Promise<number> {
-  return (await roleShownCounts(prisma, role, [role.roleId], upTo)).get(role.roleId) ?? 0;
-}
+type ActivityDb = Pick<PrismaClient, "$queryRaw" | "user" | "run" | "thread" | "externalEffect">;
 
 /** The people search running for a conversation, from the one work read, if any. */
 export function roleSearch(
@@ -93,18 +26,28 @@ export interface RoleActivity {
   roleId: string;
   title: string;
   threadId: string;
-  /** P5's one count, now. */
-  shown: number;
+  progress: RecruitingRequestProgress;
+  hasSavedCandidates?: true;
+  previousSearchStop?: { at: string; savedPeople: number };
   /** A people search is running for the role: when it started and its estimate, if any. */
   search: { startedAt: string | null; estimateMs: number | null } | null;
   /** A turn in the role's conversation is paused on the recruiter's answer or approval. */
   waitingOnRecruiter: boolean;
   /** Changes since `since`, when it was given. */
-  since?: { at: string; shown: number; emailsSent: number; repliesReceived: number };
+  since?: { at: string; verifiedPresented: number; emailsSent: number; repliesReceived: number };
 }
 
 /** People a completed outside send went to: one per Gmail send, the receipt's list for a campaign. */
-function sentTo(kind: string, request: unknown, result: unknown): number {
+function sentTo(kind: string, request: unknown, result: unknown, messages: Set<string>): number {
+  if (kind.startsWith("mcp__") && kind.endsWith("__send_message")) {
+    const receipt = gmailDelivery(result);
+    if (!receipt) return 0;
+    const id = JSON.stringify([receipt.from.toLowerCase(), receipt.messageId]);
+    if (messages.has(id)) return 0;
+    messages.add(id);
+    return 1;
+  }
+  if ((result as { sent?: unknown } | null)?.sent === false) return 0;
   if (kind.endsWith("activate_campaign"))
     return campaignSendReceipt(result)?.recipients.length ?? 0;
   const to = (request as { to?: unknown } | null)?.to;
@@ -125,10 +68,9 @@ async function sinceFacts(
   actor: Pick<Actor, "spaceId" | "userId">,
   role: { roleId: string; threadId: string },
   since: Date,
-  shownNow: number,
+  verifiedPresented: number,
 ): Promise<NonNullable<RoleActivity["since"]>> {
-  const [shownThen, sends, checkins] = await Promise.all([
-    roleShownCount(prisma, { ...role, ...actor }, since),
+  const [sends, [replies]] = await Promise.all([
     prisma.externalEffect.findMany({
       where: {
         spaceId: actor.spaceId,
@@ -139,27 +81,43 @@ async function sinceFacts(
       },
       select: { kind: true, request: true, result: true },
     }),
-    // Candidate replies reach the role's session as check-in inputs naming each reply once.
-    prisma.sessionInput.findMany({
-      where: {
-        trigger: "recruiting_checkin",
-        createdAt: { gt: since },
-        session: { threadId: role.threadId, userId: actor.userId, spaceId: actor.spaceId },
-      },
-      select: { payload: true },
-    }),
+    // A current wake names its original Inbox row. Older summaries only carry provider IDs.
+    // Use scoped originals where available; an unresolved summary proves at most one per ID.
+    prisma.$queryRaw<{ count: number }[]>`
+      WITH mentions AS (
+        SELECT DISTINCT i.payload->>'wakeKey' AS wake, item #>> '{}' AS provider_id
+        FROM conversation_sessions s JOIN session_inputs i ON i."sessionId"=s.id
+        CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(i.payload->'checkinReplyIds')='array'
+          THEN i.payload->'checkinReplyIds' ELSE '[]'::jsonb END) item
+        WHERE s."userId"=${actor.userId} AND s."spaceId"=${actor.spaceId} AND s."threadId"=${role.threadId}
+          AND i.trigger='recruiting_checkin' AND i."createdAt">${since} AND jsonb_typeof(item)='string'
+      ), scoped AS (
+        SELECT id,source_id,dedupe_key,email->>'providerMessageId' AS provider_id,
+               coalesce(message_at,observed_at) AS received_at
+        FROM recruiting_inbox_messages
+        WHERE user_id=${actor.userId} AND space_id=${actor.spaceId} AND role_id=${role.roleId}
+          AND direction='received' AND source_kind IN ('observed','crm') AND email->>'imported' IS DISTINCT FROM 'true'
+          AND email->>'providerMessageId' IN (SELECT provider_id FROM mentions)
+      ), resolved AS (
+        SELECT DISTINCT m.provider_id, mail.dedupe_key
+        FROM mentions m
+        LEFT JOIN scoped anchor ON m.wake='inbound-mail:' || anchor.id
+        JOIN scoped mail ON mail.provider_id=m.provider_id AND
+          (CASE WHEN m.wake LIKE 'inbound-mail:%' THEN
+             CASE WHEN m.provider_id=anchor.provider_id THEN mail.id=anchor.id ELSE mail.source_id=anchor.source_id END
+           ELSE mail.received_at>${since} END)
+      )
+      SELECT (count(DISTINCT dedupe_key) + (SELECT count(DISTINCT m.provider_id) FROM mentions m
+        WHERE coalesce(m.wake,'') NOT LIKE 'inbound-mail:%'
+          AND NOT EXISTS (SELECT 1 FROM resolved r WHERE r.provider_id=m.provider_id)))::int AS count
+      FROM resolved`,
   ]);
-  const replies = new Set(
-    checkins.flatMap((input) => {
-      const ids = (input.payload as { checkinReplyIds?: unknown } | null)?.checkinReplyIds;
-      return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string") : [];
-    }),
-  );
+  const sentMessages = new Set<string>();
   return {
     at: since.toISOString(),
-    shown: Math.max(0, shownNow - shownThen),
-    emailsSent: sends.reduce((sum, send) => sum + sentTo(send.kind, send.request, send.result), 0),
-    repliesReceived: replies.size,
+    verifiedPresented,
+    emailsSent: sends.reduce((sum, send) => sum + sentTo(send.kind, send.request, send.result, sentMessages), 0),
+    repliesReceived: replies!.count,
   };
 }
 
@@ -190,17 +148,27 @@ export async function readRoleActivity(
     orderBy: { createdAt: "desc" },
     distinct: ["activeRecruitingRoleId"],
     take: own?.activeRecruitingRoleId ? 1 : (input.limit ?? 20),
-    select: { id: true, activeRecruitingRole: { select: { id: true, title: true } } },
+    select: {
+      id: true,
+      activeRecruitingRole: { select: { id: true, title: true } },
+      messages: {
+        where: { role: "system", blocks: { path: ["0", "savedPeopleAtStop"], gte: 0 } },
+        select: { createdAt: true, blocks: true },
+        orderBy: { seq: "desc" },
+        take: 1,
+      },
+    },
   });
   const [work, counts] = await Promise.all([
     conversationWorkFor(
       prisma,
       threads.map((thread) => thread.id),
     ),
-    roleShownCounts(
+    roleRequestFacts(
       prisma,
       actor,
       threads.flatMap((thread) => thread.activeRecruitingRole?.id ?? []),
+      input.since,
     ),
   ]);
   return Promise.all(
@@ -209,14 +177,29 @@ export async function readRoleActivity(
       if (!role) return [];
       return [
         (async (): Promise<RoleActivity> => {
-          const shown = counts.get(role.id) ?? 0;
+          const facts = counts.get(role.id)!;
           const conversation = work.get(thread.id);
+          const previousStop = thread.messages?.[0];
+          const line = Array.isArray(previousStop?.blocks) && previousStop.blocks[0];
+          const savedPeople = line && typeof line === "object" && "savedPeopleAtStop" in line
+            ? line.savedPeopleAtStop : null;
           return {
             roleId: role.id,
             title: role.title,
             threadId: thread.id,
-            shown,
-            search: roleSearch(conversation),
+            progress: facts.progress,
+            ...(facts.hasSavedCandidates ? { hasSavedCandidates: true } : {}),
+            ...(previousStop && typeof savedPeople === "number"
+              ? { previousSearchStop: { at: previousStop.createdAt.toISOString(), savedPeople } } : {}),
+            search:
+              facts.progress.unconfirmedSearch ||
+              facts.progress.searchDelivery ||
+              facts.progress.searchReadIssue
+                ? null
+                : (roleSearch(conversation) ??
+                  (facts.progress.activeSearchRunId
+                    ? { startedAt: null, estimateMs: null }
+                    : null)),
             waitingOnRecruiter: conversation?.waitingInput ?? false,
             ...(input.since
               ? {
@@ -225,7 +208,7 @@ export async function readRoleActivity(
                     actor,
                     { roleId: role.id, threadId: thread.id },
                     input.since,
-                    shown,
+                    facts.verifiedPresentedSince,
                   ),
                 }
               : {}),

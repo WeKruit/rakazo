@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { peopleFromSearch } from "./recruiting-profiles.js";
 import { savedSearchPeople, saveRecruitingPeopleSearch } from "./recruiting-tools.js";
 
 const db = vi.hoisted(() => ({
@@ -12,6 +13,50 @@ vi.mock("@rakazo/db", async (original) => ({
 }));
 
 const ENDPOINT = "https://mcp.exa.ai/mcp?tools=web_search_exa,web_search_advanced_exa";
+
+it("binds a full profile only to its own field and canonical person's native citations", () => {
+  const url = "https://www.linkedin.com/in/example-first";
+  const other = "https://www.linkedin.com/in/example-second";
+  const body = "Original profile\nAll sections, in order.";
+  const person = {
+    name: "Same Name",
+    linkedin_url: url,
+    evidence: "Exa's explanation",
+    source_profile_text: body,
+    _profile_text: "unattributed internal field",
+  };
+  function read(field: string, citations: string[]) {
+    return peopleFromSearch(
+      {
+        structuredContent: {
+          id: "agent_run_profile_binding",
+          status: "completed",
+          output: {
+            structured: { people: [person, { ...person, linkedin_url: other }] },
+            grounding: [{ field, citations: citations.map((url) => ({ url })) }],
+          },
+        },
+      },
+      ENDPOINT,
+      "agent_run",
+    );
+  }
+  expect(
+    read("structured.people[0].source_profile_text", [
+      "https://uk.linkedin.com/in/example-first?trk=profile",
+    ]).map((p) => p._profile_text),
+  ).toEqual([body, undefined]);
+  for (const citations of [[], [other], [url, other], [url, "https://example.test/about"]])
+    expect(
+      read("structured.people[0].source_profile_text", citations).every(
+        (p) => p._profile_text === undefined,
+      ),
+    ).toBe(true);
+  expect(read("structured.people[0].evidence", [url])[0]).toMatchObject({
+    snippet: "Exa's explanation",
+  });
+  expect(read("structured.people[0].evidence", [url])[0]?._profile_text).toBeUndefined();
+});
 const context = {
   userId: "user-1",
   spaceId: "space-1",
@@ -130,6 +175,81 @@ describe("saveRecruitingPeopleSearch", () => {
         rows: Array<{ row: { name: string } }>;
       }
     ).rows.map(({ row }) => row.name);
+
+  function nativeRun(status: string, people: unknown[]) {
+    const source = { name: "Source author", linkedin_url: "https://linkedin.com/in/source-author" };
+    const body = {
+      id: "agent_run_large",
+      status,
+      output: {
+        text: "Title: Progress mention\nURL: https://linkedin.com/in/progress-mention",
+        structured: { sources: [source], people },
+      },
+    };
+    return {
+      ...call("native-search", 1, "ignore"),
+      toolName: "agent_run",
+      recruitingExaSource: true,
+      result: {
+        content: [{ type: "text", text: JSON.stringify(body) }],
+        recruitingSearchBinding: {
+          runId: body.id,
+          roleId: "role-1",
+          requestId: "request-1",
+          creationKey: "creation-1",
+          createdAt: "2026-11-30T00:00:00.000Z",
+          maxPeople: 1001,
+          candidateKeys: [],
+          requirementsRevision: 1,
+          hardCriteria: [],
+        },
+      },
+    };
+  }
+
+  it.each(["running", "failed", "cancelled"])(
+    "keeps the %s provider's partial output and source previews out of Results",
+    async (status) => {
+      db.listRunToolResults.mockResolvedValue([
+        nativeRun(status, [
+          { name: "Provisional", linkedin_url: "https://linkedin.com/in/provisional" },
+        ]),
+      ]);
+      await expect(
+        saveRecruitingPeopleSearch(deps(null), trusted, {} as never, context),
+      ).rejects.toThrow(/No people with a name/);
+      expect(db.saveRecruitingCandidatePeopleSearch).not.toHaveBeenCalled();
+    },
+  );
+
+  it("saves all 1,001 authorized final people from one native run and no preview or source author", async () => {
+    const people = Array.from({ length: 1001 }, (_, index) => ({
+      name: `Candidate ${index}`,
+      linkedin_url: `https://linkedin.com/in/candidate-${index}`,
+      hard_criteria: [],
+    }));
+    db.listRunToolResults.mockResolvedValue([nativeRun("completed", people)]);
+    await saveRecruitingPeopleSearch(deps(null), trusted, {} as never, context);
+    expect(saved()).toEqual(people.map((person) => person.name));
+  });
+
+  it("leaves inconsistent native receipt copies out of Results", async () => {
+    const person = { name: "Provisional", linkedin_url: "https://linkedin.com/in/provisional" };
+    const receipt = nativeRun("completed", [person]);
+    db.listRunToolResults.mockResolvedValue([
+      {
+        ...receipt,
+        result: {
+          ...receipt.result,
+          structuredContent: { id: "agent_run_large", status: "running" },
+        },
+      },
+    ]);
+    await expect(
+      saveRecruitingPeopleSearch(deps(null), trusted, {} as never, context),
+    ).rejects.toThrow(/No people with a name/);
+    expect(db.saveRecruitingCandidatePeopleSearch).not.toHaveBeenCalled();
+  });
 
   it("saves every search of the run on its first save", async () => {
     await saveRecruitingPeopleSearch(deps(null), trusted, {} as never, context);

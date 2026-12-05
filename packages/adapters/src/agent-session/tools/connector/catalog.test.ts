@@ -9,6 +9,7 @@ import { describe, expect, it, vi } from "vitest";
 import { loadAssignedTools } from "../catalog.js";
 import { z } from "zod";
 import { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "../../../mcp-connector.js";
+import { callPeopleSearchRun } from "../../../people-search-runs.js";
 import type { AdapterContextDeps } from "../adapter-context.js";
 import { adapterContextFor } from "../adapter-context.js";
 import { createReplySteps } from "../connector-reply.js";
@@ -102,6 +103,8 @@ describe("the recruiter's own Gmail send", () => {
       "to",
       "subject",
       "body",
+      "recipientKind",
+      "candidateKey",
     ]);
   });
 });
@@ -279,6 +282,12 @@ describe("a connector read through the runner", () => {
         });
         return { effectId: id };
       },
+      async begin(effectId: string, from: string) {
+        const row = [...rows.values()].find((item) => item.id === effectId && item.status === from);
+        if (!row) return false;
+        row.status = "executing";
+        return true;
+      },
       async complete(effectId: string, status: string, result: unknown) {
         for (const row of rows.values())
           if (row.id === effectId)
@@ -320,6 +329,39 @@ describe("a connector read through the runner", () => {
     afterRead,
   });
 
+  it.each([true, false])(
+    "keeps the local decision to show a Gmail original out of the provider call (%s)",
+    async (show) => {
+      const world = setup();
+      const afterRead = vi.fn(async () => ({ ok: true }));
+      const [definition] = connectorDefinitions(
+        {
+          prisma: world.prisma as never,
+          connector: world.connector,
+          effects: world.effects as never,
+          context: async () => ({}) as AdapterContext,
+          afterRead,
+        },
+        [tool("get_message")],
+        new Map([["server", GMAIL_MCP_ENDPOINT]]),
+      );
+      if (definition?.effect !== "read") throw Error("expected get_message");
+      await definition.run({ messageId: "original", show }, call() as never);
+      expect([...world.rows.values()][0]!.request).toMatchObject([
+        "__rakazoCatalogTool",
+        "direct",
+        { args: { messageId: "original" } },
+      ]);
+      const request = JSON.stringify([...world.rows.values()][0]!.request);
+      expect(request).not.toContain('"show"');
+      expect(afterRead).toHaveBeenCalledTimes(1);
+      const read = vi.mocked(afterRead).mock.calls[0] as unknown as [
+        unknown,
+        { showMessageId?: string },
+      ];
+      expect(read[1].showMessageId).toBe(show ? "original" : undefined);
+    },
+  );
   it("stores the call with its route, and a replay reads the stored result without a second call", async () => {
     const world = setup();
     const replaced: unknown[] = [];
@@ -357,6 +399,50 @@ describe("a connector read through the runner", () => {
     expect(replaced).toHaveLength(2);
     expect(replaced[1]).toEqual(replaced[0]);
     expect(world.calls()).toBe(1);
+  });
+
+  it("immediately returns the REST 402 without retrying the paid POST past the SDK deadline", async () => {
+    vi.useFakeTimers();
+    const abort = new AbortController();
+    const fetch = vi.fn(async () =>
+      Response.json(
+        { message: "Acceptance search or total target limit reached" },
+        { status: 402 },
+      ),
+    );
+    const world = setup();
+    world.connector.execute = async function* (request) {
+      yield {
+        type: "result",
+        data: await callPeopleSearchRun(request.args, { apiKey: "fixture", fetch }),
+      };
+    };
+    const catalog = connectorCatalog({
+      prisma: { ...world.prisma, $executeRaw: async () => 0 } as never,
+      connector: world.connector,
+      effects: world.effects as never,
+      context: async () => ({}) as AdapterContext,
+    });
+    const [definition] = await catalog.load(
+      scope,
+      await world.connector.discoverTools({} as AdapterContext),
+    );
+    if (definition?.effect !== "read") throw new Error("Expected a read tool.");
+    const outcome = definition
+      .run({ query: "more" }, { ...call(), signal: abort.signal } as never)
+      .then(
+        () => "",
+        (e) => String(e),
+      );
+    try {
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(await outcome).toContain("Acceptance search or total target limit reached");
+    } finally {
+      abort.abort();
+      await outcome;
+      vi.useRealTimers();
+    }
   });
 });
 

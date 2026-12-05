@@ -161,7 +161,7 @@ async function ensureGlobalConversation(
   await createGroupInTransaction(tx, actor, { id, name: RECRUITING_GLOBAL_AGENT_NAME, botIds });
 }
 
-function presetWhere(actor: Actor) {
+function presetWhere(actor: Pick<Actor, "spaceId" | "userId">) {
   return {
     id: recruitingPresetId(actor),
     spaceId: actor.spaceId,
@@ -240,6 +240,29 @@ function readPreset(value: Prisma.JsonValue): ManagedPreset {
   }
   return structuredClone(value) as unknown as ManagedPreset;
 }
+/** Session recovery can precede sign-in or an upgrade deferred by an active run.
+ * Resolve only product-owned instruction text against the same baseline as the upgrade. */
+export async function currentRecruitingBotInstructions(
+  prisma: Pick<PrismaClient, "capabilityInstall">,
+  actor: Pick<Actor, "spaceId" | "userId">,
+  bot: Pick<Bot, "id" | "name" | "spawnKey" | "instructions">,
+): Promise<string> {
+  const key = recruitingBotKey(bot);
+  const role = RECRUITING_DEFAULT_BOTS.find((item) => item.key === key);
+  if (!role || bot.instructions === role.instructions) return bot.instructions;
+  const installed = await prisma.capabilityInstall.findFirst({
+    where: presetWhere(actor),
+    select: { version: true, config: true },
+  });
+  if (installed?.version === LEGACY_PRESET_VERSION && !bot.spawnKey?.startsWith("recruiting:"))
+    return role.instructions;
+  if (installed?.version !== "1") return bot.instructions;
+  const managed = readPreset(installed.config).bots[role.key];
+  return managed?.id === bot.id && managed.fields.instructions === digest(bot.instructions)
+    ? role.instructions
+    : bot.instructions;
+}
+
 async function savePreset(
   tx: Prisma.TransactionClient,
   actor: Actor,
@@ -271,7 +294,7 @@ const legacyDigest = (firstPartyMcpUrl?: string) =>
 /**
  * Adopt a crew set up before the managed preset (bots named after the default roles, recorded
  * as a legacy install) so the account works like a new one: replace the role instructions with
- * the current defaults and remove user copies of the built-in recruiting skills, again whenever
+ * the current defaults whenever
  * the defaults change. Returns null when the Space has no such crew.
  */
 async function adoptLegacyCrew(
@@ -336,7 +359,6 @@ async function adoptLegacyCrew(
     if (changed.count !== 1)
       throw new IsolationError("A recruiting assistant changed during the upgrade");
   }
-  await deleteRecruitingSkillCopies(tx, actor);
   const record = {
     version: LEGACY_PRESET_VERSION,
     digest: target,
@@ -359,25 +381,6 @@ async function recruitingComputerKind(
     : sandboxKind;
 }
 
-/**
- * User copies of the built-in recruiting skills would shadow the maintained ones, and copies of
- * retired ones would stay in the catalog beside the skills that replaced them.
- */
-async function deleteRecruitingSkillCopies(tx: Prisma.TransactionClient, actor: Actor) {
-  const names = [
-    ...RECRUITING_DEFAULT_SKILLS.map((skill) => skill.name),
-    ...RECRUITING_RETIRED_SKILL_NAMES,
-  ];
-  await tx.agentSkill.deleteMany({
-    where: {
-      spaceId: actor.spaceId,
-      userId: actor.userId,
-      source: "user",
-      name: { in: names, mode: "insensitive" },
-    },
-  });
-}
-
 async function upgradeInTransaction(
   tx: Prisma.TransactionClient,
   actor: Actor,
@@ -394,7 +397,6 @@ async function upgradeInTransaction(
   const baseline = readPreset(installed.config);
   if (baseline.groupId !== recruitingHomeGroupId(actor))
     throw new IsolationError("Recruiting defaults belong to another workspace");
-  await deleteRecruitingSkillCopies(tx, actor);
   // A service the product no longer ships leaves the baseline with it.
   const shipped = new Set(recruitingServices(options.firstPartyMcpUrl).map((item) => item.slug));
   for (const slug of Object.keys(baseline.services))

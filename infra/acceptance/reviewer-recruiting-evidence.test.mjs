@@ -2,11 +2,35 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import test from "node:test";
 import {
+  savedCandidateEvidence,
   observedGmail,
   reviewedRole,
   reviewerEvidence,
+  savedRoleEvidence,
+  savedRoleEvidenceText,
   selectedReviewChat,
 } from "./reviewer-recruiting-evidence.mjs";
+
+test("all saved fields of the opened revision reach each reviewer's evidence", () => {
+  const workspace = {
+    role: { id: "role-1" },
+    revision: {
+      revision: 2,
+      criteria: [],
+      preferences: ["Named owner and interview arrangement"],
+      brief: null,
+    },
+  };
+  const saved = savedRoleEvidence("Opened role", workspace);
+  assert.deepEqual(JSON.parse(savedRoleEvidenceText(saved)), {
+    name: "Opened role",
+    roleId: "role-1",
+    revision: 2,
+    requirements: [],
+    preferences: workspace.revision.preferences,
+    brief: [],
+  });
+});
 
 const alpha = { group: { id: "role-alpha", name: "Alpha" }, messages: [] };
 const beta = { group: { id: "role-beta", name: "Beta" }, messages: [] };
@@ -21,6 +45,9 @@ test("only the last action's newly opened role, including a request-linked main-
   assert.equal(selectedReviewChat(chats, actions("main"), new Set()), beta);
   assert.equal(selectedReviewChat(chats, actions(alpha.group.id), new Set()), alpha);
   assert.equal(selectedReviewChat(chats, actions(alpha.group.id), new Set([alpha.group.id])), null);
+  const initial = { groupId: alpha.group.id };
+  assert.equal(selectedReviewChat(chats, actions(alpha.group.id), new Set([alpha.group.id]), initial), alpha);
+  assert.equal(selectedReviewChat(chats, actions(beta.group.id), new Set([alpha.group.id]), initial), null);
   assert.equal(selectedReviewChat(chats, actions(alpha.group.id, beta.group.id), new Set()), null);
   assert.equal(
     selectedReviewChat(chats, [...actions(alpha.group.id), ...actions("unknown")], new Set()),
@@ -71,6 +98,15 @@ test("disabled or reused accounts do no reads; an unavailable observation stays 
   assert.equal(result.account.gmailConnected, null);
   assert.equal(result.role.status, "unobserved");
 });
+test("preserves the selected person's role-scoped notes independently of shared memory", async () => {
+  const candidateNotes = [{ candidateKey: "sourced:person", body: "Use the address in the client's message" }];
+  const saved = await reviewedRole(async () => assert.fail(), alpha, {
+    groupId: alpha.group.id, memory: [], candidateNotes, referencedArtifacts: [], effects: [],
+  });
+  assert.deepEqual(saved.candidateNotes, candidateNotes);
+  assert.deepEqual(saved.memory, []);
+});
+
 test("an exact selected version can be read without providing a reference answer; wrong role, version or bytes cannot", async () => {
   const content = "Subject: rôle\r\n\r\nApproved text.  ";
   const bytes = Buffer.from(content);
@@ -136,4 +172,30 @@ test("an exact selected version can be read without providing a reference answer
   await assert.rejects(() =>
     reviewedRole(() => assert.fail(), chat, { ...observation, groupId: beta.group.id }),
   );
+});
+
+test("reads each confirmed candidate's actual profile once in the authenticated role alongside the original disposition", async () => {
+  const original = {candidateKey:"linkedin:/in/role-person",sourceId:"gmail-1",messageId:"original",disposition:{outcome:"archived"}};
+  const calls=[];
+  const result=await reviewedRole(async (path,args)=>{
+    calls.push([path,args]);
+    return {status:"available",items:[{materialReceiptId:"filed"}]};
+  },alpha,{groupId:alpha.group.id,roleId:"authorized-role",memory:[],referencedArtifacts:[],candidateNotes:[],effects:[],confirmedOriginals:[original,{...original,messageId:"other"}]});
+  assert.deepEqual(calls,[["recruiting/notes/materials",{roleId:"authorized-role",candidateKeys:["sourced:linkedin:/in/role-person"]}]]);
+  assert.equal(result.candidateProfiles[0].items[0].materialReceiptId,"filed");
+  assert.equal(result.candidateProfiles[0].originals[0].disposition.outcome,"archived");
+  await assert.rejects(()=>reviewedRole(()=>{throw Error("unexpected read")},beta,{groupId:alpha.group.id}),/Role scope mismatch/);
+});
+
+
+test("a search review reads the product ranking and qualification with their original provenance", () => {
+  const ranking = { source: "exa", state: "current", grade: "Strong", score: 0,
+    reason: "The original finding.", sourceEffectId: "assessment-effect", providerEffectId: "exa-receipt", roleRevisionId: "rev-1" };
+  const qualification = { state: "pending", reason: "One hard requirement awaits evidence." };
+  const person = { name: "A", candidateKey: "person-a", decision: null, ranking, qualification };
+  const stored = savedCandidateEvidence(person);
+  assert.deepEqual(stored.exa, ranking);
+  assert.deepEqual(stored.qualification, qualification);
+  assert.equal(savedCandidateEvidence({ ...person, ranking: { ...ranking, source: "reviewer" } }).exa, null);
+  assert.equal(savedCandidateEvidence({ candidateKey: "person-b" }).qualification, null);
 });

@@ -1,3 +1,4 @@
+import type { ReplyLanguage } from "@rakazo/core";
 import type { ConnectorRoute } from "@rakazo/adapter-kit";
 import type { RecruitingSchedulingPlan } from "@rakazo/contracts";
 import {
@@ -5,7 +6,7 @@ import {
   RecruitingSchedulingPlanInputSchema,
 } from "@rakazo/contracts";
 import { stableJsonValue } from "@rakazo/core/node/approval-effect-key";
-import { googleEventArguments } from "@rakazo/db";
+import { gmailSchedulingConfirmation, googleEventArguments } from "@rakazo/db";
 import type { z } from "zod";
 import { calendarEvidenceHash } from "./calendar-approval.js";
 
@@ -15,6 +16,7 @@ export function schedulingPlanHash(plan: RecruitingSchedulingPlan) {
   const {
     id: _id,
     createdAt: _created,
+    bookingEventId: _event,
     bookingEffectId: _booking,
     confirmationEffectId: _confirmation,
     bookingStatus: _bs,
@@ -49,7 +51,8 @@ export function assertSchedulingCall(
 ) {
   if (operation === "confirm" && plan.requests?.notes) {
     const body = object(args.body);
-    if (typeof body?.text !== "string" || !body.text.includes(plan.requests.notes))
+    const text = route.toolName === "send_message" ? args.body : body?.text;
+    if (typeof text !== "string" || !text.includes(plan.requests.notes))
       throw new Error("Confirmation must preserve the reviewed notes verbatim in its text body");
   }
   if (route.connectorId !== "mcp")
@@ -68,9 +71,11 @@ export function assertSchedulingCall(
     !plan.originalEmail ||
     route.resourceId !== plan.mailSourceId ||
     route.resourceRevision !== plan.mailSourceRevision ||
-    route.toolName !== "native_instantly_reply_to_email" ||
-    args.reply_to_uuid !== plan.originalEmail.providerMessageId ||
-    args.eaccount !== plan.originalEmail.eaccount ||
+    (route.toolName === "send_message"
+      ? !gmailSchedulingConfirmation(plan, args)
+      : route.toolName !== "native_instantly_reply_to_email" ||
+        args.reply_to_uuid !== plan.originalEmail.providerMessageId ||
+        args.eaccount !== plan.originalEmail.eaccount) ||
     ["cc", "bcc", "cc_address_email_list", "bcc_address_email_list"].some((key) => key in args)
   ) {
     throw new Error(
@@ -81,9 +86,13 @@ export function assertSchedulingCall(
 export function schedulingPlanReview(
   plan: RecruitingSchedulingPlan,
   operation: "book" | "confirm",
+  language: ReplyLanguage = "en",
 ) {
+  const zh = language === "zh";
+  const field = (en: string, cn: string, value: string) =>
+    zh ? `${cn}：${value}` : `${en}: ${value}`;
   const local = (timeZone: string, instant: string) =>
-    new Intl.DateTimeFormat("en-GB", {
+    new Intl.DateTimeFormat(zh ? "zh-CN" : "en-GB", {
       timeZone,
       weekday: "long",
       year: "numeric",
@@ -95,29 +104,65 @@ export function schedulingPlanReview(
       hourCycle: "h23",
     }).format(new Date(instant));
   return [
-    "Scheduling plan",
-    `Role: ${plan.roleTitle}`,
-    `Candidate: ${plan.candidate.name} <${plan.candidate.email}>`,
-    `Interviewer: ${plan.interviewer.name} <${plan.interviewer.email}>`,
-    `Candidate time: ${local(plan.candidate.timeZone, plan.calendar.start)} – ${local(plan.candidate.timeZone, plan.calendar.end)} (${plan.candidate.timeZone})`,
-    `Interviewer time: ${local(plan.interviewer.timeZone, plan.calendar.start)} – ${local(plan.interviewer.timeZone, plan.calendar.end)} (${plan.interviewer.timeZone})`,
+    zh ? "面试安排" : "Scheduling plan",
+    field("Role", "岗位", `${plan.roleTitle}`),
+    field("Candidate", "候选人", `${plan.candidate.name} <${plan.candidate.email}>`),
+    field(
+      plan.interviewerIsOrganizer ? "Calendar organizer" : "Invited interviewer",
+      plan.interviewerIsOrganizer ? "日历组织者" : "受邀面试官",
+      `${plan.interviewer.name} <${plan.interviewer.email}>`,
+    ),
+    field(
+      "Candidate time",
+      "候选人当地时间",
+      `${local(plan.candidate.timeZone, plan.calendar.start)} – ${local(plan.candidate.timeZone, plan.calendar.end)} (${plan.candidate.timeZone})`,
+    ),
+    field(
+      "Interviewer time",
+      "面试官当地时间",
+      `${local(plan.interviewer.timeZone, plan.calendar.start)} – ${local(plan.interviewer.timeZone, plan.calendar.end)} (${plan.interviewer.timeZone})`,
+    ),
     ...(plan.clockChoice
-      ? [`Time selection (${plan.clockChoice.source}): “${plan.clockChoice.quote}”`]
+      ? [field("Time selection", "选择时间的原话", `“${plan.clockChoice.quote}”`)]
       : []),
-    `UTC interval: ${plan.calendar.start} – ${plan.calendar.end}; ${plan.calendar.lengthInMinutes} minutes`,
+    ...(operation === "book" && plan.addGoogleMeetUrl
+      ? [zh ? "为参与人创建 Google Meet 链接" : "Google Meet link requested for the guests"]
+      : []),
+    field(
+      "UTC interval",
+      "UTC 时间",
+      `${plan.calendar.start} – ${plan.calendar.end} (${plan.calendar.lengthInMinutes}${zh ? " 分钟" : " minutes"})`,
+    ),
     ...(plan.originalEmail
       ? [
-          `Original conversation: ${plan.originalEmail.subject}`,
-          `Sending mailbox: ${plan.originalEmail.eaccount}`,
+          field("Original conversation", "原邮件", `${plan.originalEmail.subject}`),
+          field("Sending mailbox", "发件邮箱", `${plan.originalEmail.eaccount}`),
         ]
       : []),
-    ...(plan.requests?.guests.length ? [`Also invited: ${plan.requests.guests.join(", ")}`] : []),
-    ...(operation === "book" ? [`Invitation: ${googleEventArguments(plan).summary}`] : []),
+    ...(plan.requests?.guests.length
+      ? [field("Also invited", "其他参与人", `${plan.requests.guests.join(", ")}`)]
+      : []),
+    ...(operation === "book"
+      ? [
+          field("Invitation", "邀请标题", `${googleEventArguments(plan).summary}`),
+          ...(plan.invitationBody ? [plan.invitationBody] : []),
+        ]
+      : []),
     ...(plan.requests?.notes
-      ? [`Notes for the later confirmation, verbatim: ${plan.requests.notes}`]
+      ? [
+          field(
+            "Notes for the later confirmation, verbatim",
+            "确认邮件须保留的原话",
+            `${plan.requests.notes}`,
+          ),
+        ]
       : []),
     operation === "confirm"
-      ? "This message confirms the specific verified booking linked to this plan, in the original conversation."
-      : "Saving this plan did not authorize this invitation. Review the exact invitation below.",
+      ? zh
+        ? "批准后，在候选人原邮件中回复这场已预订的面试。"
+        : "Approve to reply in the candidate’s original conversation about this booking."
+      : zh
+        ? "批准后，日历会向以上参与人发送邀请。"
+        : "Approve to send this calendar invitation to the guests listed above.",
   ].join("\n");
 }

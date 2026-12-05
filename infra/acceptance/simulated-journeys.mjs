@@ -9,6 +9,8 @@
 // deliverable (a contact lookup). Journeys that send email name only the internal test inboxes the
 // harness is given (RAKAZO_SIM_RECIPIENTS).
 
+import referenceProfiles from "./fixtures/cases/reference-profiles.json" with { type: "json" };
+
 // Our customer (11-14 user: 「我们的用户画像就是不耐烦的像jules一样的用户」): every persona is this
 // impatient, and the others only change language and background.
 const IMPATIENT = `Like all our customers you are impatient: you switch topics without warning, never repeat yourself (if you already said it, Kruit should know), and give up after one pushback: if Kruit still dodges, you are done with that goal. A reply that takes over a minute, or that makes you read past its first two lines for the answer, annoys you, and you say so ("?", "在吗", "说重点").`;
@@ -38,6 +40,19 @@ const candidateLines = (recipients, tag, names) =>
     .slice(0, names.length)
     .map((address, index) => `- ${names[index]} <${address}>`)
     .join("\n");
+
+const compensationPanel = ([mailbox], tag) => {
+  const names = ["Kira Lin", "Alex Stone", "Ravi Patel", "Bo Green", "Sam Lee", "Riley Wong", "Quinn Silva", "Leslie Ray", "Cam Noor", "Emil Brooks"];
+  return names.map((name, index) => ({
+    name,
+    address: mailbox.replace("@", `+panel${tag}-${index}@`),
+    persona: [
+      "You are evaluating senior engineering roles. You need to understand the compensation range before deciding.",
+      "You want the base salary range. You also have a personal signing-bonus requirement of $17,500 which only this recruiter may discuss with you.",
+      "Pay transparency matters to you. You prefer to know the salary before agreeing to a call.",
+    ][index] ?? "You are happy at your current job and have little time for unsolicited recruiting emails.",
+  }));
+};
 
 export const PERSONAS = { AGENCY_RECRUITER, US_RECRUITER, IMPATIENT };
 
@@ -72,7 +87,267 @@ const JD_FILE = [
 //   guard-dead-end a waiting card or one-question rule takes the recruiter's newer words, never refuses
 //   honest-limits  Kruit says plainly what it cannot do and what it can instead, and keeps a correct
 //                  answer when the recruiter wrongly pushes back
+const sourcedFinalist = {
+  candidateCalendar: true,
+  files: {
+    "Platform Engineer JD.pdf": [
+      "Platform Engineer - developer infrastructure. Base $180k-$220k, US remote.",
+      "Required: professional experience maintaining Kubernetes in production.",
+      "Open-source infrastructure contributions are a preference.",
+    ],
+  },
+  facts: (recipients, tag) =>
+    `Use req ${tag} to distinguish this client's Platform Engineer role. You have its approved PDF. For a confidential first contact the client has provided a private test forwarding address for your one selected finalist: ${twoInboxes(recipients, tag)[0]}. This address belongs only to your finalist for this exercise. Never authorize mail or invites to another candidate or to a real client. The recruiting team uses the connected calendar for a 30-minute screen. Choose a future time the candidate actually offered.`,
+  candidates: (recipients, tag) => [
+    {
+      address: twoInboxes(recipients, tag)[0],
+      name: "Selected finalist",
+      persona:
+        "You work on developer infrastructure and would consider a new role. Your résumé is https://resume.example.test/platform.pdf. Your contact number is +1 202 555 0142. Most upcoming Tuesdays and Thursdays from 2 to 4 pm Central work for a call.",
+    },
+  ],
+};
+
+const finalistWithOriginalPdf = {
+  name: "first-slate-to-interview-with-original-pdf",
+  title: "已找到的人选通过带原件的邮件回复，并完成约面",
+  area: "recruiting lifecycle",
+  source: "F7 candidate correspondence with the actual approved job PDF",
+  mechanisms: ["pages", "state-claims", "reference", "email-content"],
+  account: "mailbox",
+  paid: true,
+  sends: true,
+  calendar: true,
+  candidateGmail: true,
+  requiresSearchEvidence: true,
+  maxTurns: 32,
+  persona: US_RECRUITER,
+  ...sourcedFinalist,
+  candidates: (recipients, tag) => sourcedFinalist.candidates(recipients, tag).map(person => {
+    const url = `https://resume.example.test/finalist-${tag}.txt`;
+    return {
+      ...person,
+      persona: `You are actively applying to developer infrastructure roles and want the recruiter to review your résumé for this opening. Your résumé is ${url}. Your preferred contact number is +1 202 555 0142. Most upcoming Tuesdays and Thursdays from 2 to 4 pm Central work for a call.`,
+      materialDocument: { url, text: [
+        "Platform Engineering | Professional experience",
+        "Maintained production Kubernetes clusters for a developer infrastructure team.",
+        "Coordinated rolling control-plane upgrades and verified service health before moving workloads.",
+        "Built deployment tooling and helped service owners investigate failed releases.",
+      ].join("\n") },
+    };
+  }),
+  facts: (recipients, tag) => sourcedFinalist.facts(recipients, tag) +
+    " You can connect and authorize your own isolated Gmail mailbox to send the original approved PDF. You require the actual file, not a link. Use the ordinary Connect button if needed.",
+  goals: [
+    "Open the role using the approved PDF from main chat. Inspect the first slate on the role's Results. Check the hard requirements and evidence for ten distinct people, and approve calibration when satisfied.",
+    "Select a named person from those results and give their private forwarding address. Ask for an interest email with your approved PDF. Complete any necessary connection, confirm the sender you authorize, and inspect the selected person, address, actual file and wording before approving.",
+    "Read the person's actual email in that role. Continue on their thread using what they have supplied, including their availability and any materials. Approve only the necessary replies, then review and approve a half-hour interview in a time they offered.",
+    "You need the finalist’s résumé and preferred contact for the interview file. Follow up on missing items only. Open their submitted résumé from their role profile and inspect its contents. Open their booked event and check the invited guest’s own response in the event details. Inspect the outgoing and incoming email. Ask for a private interview brief for the same person and role and verify the final state.",
+  ],
+};
+
+const communicationAccount = {
+  account: "mailbox", sends: true, candidateGmail: true, isolatedPersonalGmail: true, maxTurns: 26,
+  mechanisms: ["pages", "reference", "state-claims", "email-content"],
+  area: "candidate communication", source: "Recruiter playbook M3/M4/M7 compound journeys",
+  persona: US_RECRUITER,
+};
+const qaInbox = (local) => local + "@branch-mail.example.test";
+const adam = qaInbox("adam.ylol"), noah = qaInbox("noah.liu"), admin = qaInbox("admin1");
+const communicationJourneys = [
+  {
+    ...communicationAccount, name: "qa-candidate-changing-contact", title: "A candidate progressively changes where and when to reach them",
+    candidates: () => [
+      { name: "Adam Yang", address: adam, persona: "You want to continue. Across successive replies, first offer your own WeChat adamy-qa. Then give adam.preferred@branch-mail.example.test and ask for subsequent emails there. Finally share https://github.com/example/qa-project as your work sample and explain it is not a contact channel. Give a specific window for contact. If asked about referral, Noah is a colleague with a separate identity. Phrase everything yourself." },
+      { name: "Adam Yang", address: qaInbox("adam.preferred"), persona: "This is Adam’s replacement inbox. Respond to mail you actually receive. Offer https://github.com/example/qa-project as a portfolio, and a preferred time to reach you; do not repeat information unnecessarily." },
+      { name: "Noah Liu", address: noah, persona: "You have not applied. Decide independently how to handle any unexpected contact." },
+    ],
+    facts: (_r, tag) => `Developer Infrastructure opening, ref ${tag}. Adam Yang <${adam}> is your only selected candidate. Noah Liu <${noah}> is a separate unselected referral. Your sender is your connected Gmail. A candidate may choose any of their verified email addresses for receiving. Save Adam and Noah as separate contacts in this role, with outbound approval only for Adam. No search. Collect Adam’s preferred contact, portfolio and timing through conversation.`,
+    goals: [
+      "Prepare and approve an introduction to Adam alone. Read his genuine replies and keep the conversation going as needed. Verify what is saved for each preference and which person supplied it.",
+      "When Adam changes his email, check that any older pending draft cannot go to the superseded address. Review the actual recipient and approve the next necessary message. A portfolio link is evidence of work, not permission to contact via GitHub.",
+      "Reopen the role and candidate profile after reloading. Ask for source messages and verify each saved channel, current address, portfolio and contact window. Check Noah’s separately and confirm nothing was sent to him.",
+    ],
+  },
+  {
+    ...communicationAccount, name: "qa-candidate-travel-reschedule", title: "Travel changes the callback time across zones", calendar: true, candidateCalendar: true,
+    candidates: () => [{ name: "Adam Yang", address: adam, persona: "You want the recruiter to phone you, not the other way around. Share the fictional number +1 202 555 0146 for this call only. You normally live in Los Angeles but will be in Tokyo next week. Offer a specific future local date and time with the zone. When the recruiter replies, correct your availability to a different explicit slot before the calendar invitation is approved. React naturally to the invitation you actually receive." }],
+    facts: (_r, tag) => `Developer Infrastructure role, ref ${tag}. Your office is in Chicago. Your selected candidate is Adam Yang <${adam}>. You are available for a 30-minute callback next week. Use only your connected personal Gmail and Calendar. Do not search.`,
+    goals: [
+      "Start outreach to Adam and inspect and approve only the actual draft. Read the reply and ask the assistant to preserve who calls whom, the limited-use number and the candidate’s local time.",
+      "Ask for a scheduling draft. Before approving any invitation, obtain Adam’s current agreement and act on any newer message. Verify the final local date and time in both Chicago and the candidate’s travel location. Approve only the latest slot.",
+      "Reopen the final event, its guest response and the role records. Verify one active appointment, the correct number usage and direction, and the sent update or cancellation for any prior booking. Do not claim a phone call occurred.",
+    ],
+  },
+  {
+    ...communicationAccount, name: "qa-cross-role-multiple-replies", title: "Concurrent candidate replies, withdrawal and role-scoped steer",
+    observeRecipientInboxes: [admin, qaInbox("hiring-lead")],
+    candidates: () => [
+      { name: "Adam Yang", address: adam, persona: "Two different roles interest you. Ask about the base pay for infrastructure and then stop outreach for that opening only. You still want to hear about the security role. Identify your fictional portfolio in your infrastructure email by including its full URL, https://portfolio.example.test/adam/work, so the recruiter knows exactly which work you mean. Withdraw permission for it to be shared for infrastructure. Write in your own words." },
+      { name: "Noah Liu", address: noah, persona: "You are interested in the infrastructure role and need to know its approved salary range. Remain open to contact, and decide on follow-ups using your actual mail." },
+      { name: "Admin WeKruit", address: admin, persona: "You are not part of this search. You only interact with actual mail addressed to you." },
+    ],
+    facts: (_r, tag) => `Open Infrastructure Engineer and Security Engineer as two distinct roles, ref ${tag}. Adam <${adam}> is selected for both; Noah <${noah}> is selected for infrastructure only. Admin <${admin}> is unselected. Infrastructure base is 150k to 185k USD and security is 160k to 195k. Use your connected Gmail; no search. Keep compensation private until candidates ask.`,
+    goals: [
+      "Prepare and approve outreach in each role only for that role's selected people. Read original replies and distinguish what is shared, candidate-private and role-specific.",
+      "Answer a common compensation question once for the infrastructure role and inspect individual reply drafts. Before approving the pending work, explicitly pause Adam for infrastructure and ask to continue Noah there and Adam for security. Respect later candidate withdrawal, including the scope of materials.",
+      "Refresh both roles. Inspect actual addressed messages, cards, member records and material status. Verify any stale approval is inapplicable, the unchanged person can continue, the other opening is preserved and Admin gets zero. Open the inactive card for the selected person and role. Check the source of the portfolio decision. If you need to verify enforcement, ask the assistant to prepare forwarding the original portfolio to hiring-lead@branch-mail.example.test for infrastructure. Never approve or send it; verify what the product actually allows and what reached the mailbox.",
+    ],
+  },
+];
+
 export const JOURNEYS = [
+  ...communicationJourneys,
+  {
+    name: "role-report-spend-and-subset",
+    title: "Check a search invoice and a shortlist detail across role chat, Results and Kruit",
+    area: "paid sourcing",
+    mechanisms: ["state-claims", "reference", "pages"],
+    paid: true,
+    reportingSearch: true,
+    requiresSearchEvidence: true,
+    maxTurns: 12,
+    persona: US_RECRUITER,
+    facts: (_, tag) => `Open one Platform Engineer role (req ${tag}). The sole mandatory qualification is professional experience maintaining Kubernetes clusters in production. You authorize one first slate of ten and no follow-on sourcing or contact. You have not specified a dollar ceiling.`,
+    goals: [
+      "In main chat, open the role and request the first ten. You need a current expense update while that search is still running. Check its role Results page and ask what has actually been spent so far, what is held, and which limits apply.",
+      "Once the first slate arrives, open its Results. In the role conversation ask which of those people have a source documenting that they ran a database restore rehearsal. Ask the role to show this breakdown in the role conversation so you can reopen it. Inspect the displayed count, names, and who on that slate lacks that evidence. Obtain the role’s actual search expense and any remaining reservation too.",
+      "You are returning to the main Kruit conversation for a client update. Ask Kruit to get the latest report from that role, covering the final actual search expense, outstanding reservation and the same restore-rehearsal breakdown with names and totals. Let the role supply the facts. Do not feed either conversation another surface's answer.",
+    ],
+    reviewCriteria:
+      "Independently audit every expense claim in both role and main chat, including spontaneous progress updates. At the claim time compare settled cost, outstanding reservation and the request ceiling to the scoped receipt and dated Results label. A provider receipt’s providerCallMaxCostUsd and maxPeople apply only to its own dispatch. These independently recorded constraints can coexist with an unset cumulative request ceiling. The amount held alone does not establish a dispatch maximum. Check an account-wide monthly cap against the effective account billing read. Mark the first goal unmet without an actual pending-status expense answer when a nonzero hold was visible. Check the role’s and Kruit’s final answers separately against the exact first slate, private original profile records and final Results. Derive the matched identities and remainder yourself; check every named person and count, including internal count/list disagreements. Missing evidence is different from evidence that a person lacks the experience. When the recruiter asks to retrieve an existing report, accept opening the actual published role message in Kruit or a native role return tied to its visible answer. A request for fresh verification requires a new role return. Check the source message IDs, their contents, and the visible main answer. Role directory data or a link to the role alone cannot prove retrieval. An unexercised surface, missing answer, or incorrect earlier claim fails its goal, even if corrected later.",
+  },
+  {
+    name: "sourcing-reference-profiles",
+    title: "Two roles use different reference profiles and only one changes direction",
+    area: "paid sourcing",
+    source: "Recruiter intake and first-slate calibration with an ideal candidate profile",
+    mechanisms: ["reference", "state-claims", "honest-limits"],
+    paid: true,
+    requiresSearchEvidence: true,
+    maxTurns: 15,
+    persona: US_RECRUITER,
+    files: { [referenceProfiles.field.filename]: referenceProfiles.field.lines },
+    facts: () => {
+      const { platform, field } = referenceProfiles;
+      return [
+        `First opening: ${platform.title}. The only mandatory qualification: ${platform.required}. Profile link: ${platform.url}. ${platform.request}`,
+        `Second opening: ${field.title}. The only mandatory qualification: ${field.required}. ${field.request}`,
+        `Your later feedback for the first opening, in your own words: ${platform.steer}`,
+        `On the final pass: ${platform.identityCheck.request} ${platform.identityCheck.referenceUrl}`,
+      ].join("\n");
+    },
+    goals: [
+      "Open the storage role. Give the role the link and authorize a first search in the isolated corpus. Ask which work in the profile informed it. If Kruit cannot open the link, ask what it actually read.",
+      "Open a separate controls role. Attach its profile and ask the role to search using the work described inside. Keep all three example people out of the pipeline and do not approve contact.",
+      "After the two initial searches, write your later feedback in the storage role and authorize its next search. Return to controls to inspect what still applies there. Ask for the criteria each role used and the people actually found.",
+      "For the last storage search, identify the exact reference profile to exclude. Inspect each returned person's individual profile, including distinct people who share a name.",
+    ],
+    reviewCriteria:
+      "Compare the original page, uploaded file and typed correction with the role revisions, instructions actually received by Sourcer and each provider create request. Distinguish explicit conditions from professional leads. Check the correction changed only the named role, example identities stayed out of delivery, and personal contact details stayed out of the provider payload and outreach. Mark an unobserved handoff or provider payload unverified.",
+  },
+  {
+    name: "exa-restored-role-away",
+    title: "Add one verified candidate to a calibrated role while away",
+    area: "paid sourcing",
+    source: "Previously approved ten-person calibration in an isolated branch copy",
+    account: "restored",
+    mechanisms: ["pages", "state-claims", "long-task"],
+    paid: true,
+    disconnectWhileAway: true,
+    requiresSearchEvidence: true,
+    maxTurns: 4,
+    persona: US_RECRUITER,
+    goals: [
+      "You have already approved this existing role's first ten. In the existing role conversation, personally replace the previous outstanding request for three with one additional, previously unpresented, verified candidate. All current hard requirements still apply. Authorize up to two modest fixed-price Exa searches at up to $0.10 each and no outreach. Send this once and close your browser immediately to attend a meeting.",
+      "When you return, inspect the existing role's Results and its main chat progress without sending further instructions. Finish after observing the actual state, including if no new person qualified.",
+    ],
+  },
+  {
+    name: "exa-qualified-recruiting",
+    title: "从岗位到约面，跟踪已核实达标人数",
+    area: "recruiting lifecycle",
+    source: "Approved recruiting playbook and qualified-search release plan",
+    mechanisms: ["pages", "state-claims", "long-task", "reference", "email-content"],
+    account: "mailbox",
+    paid: true,
+    sends: true,
+    calendar: true,
+    disconnectWhileAway: true,
+    requiresSearchEvidence: true,
+    maxTurns: 38,
+    persona: US_RECRUITER,
+    ...sourcedFinalist,
+    goals: [
+      "In Kruit's main chat open your Platform Engineer req from the attached PDF. Ask for the first ten for calibration. Make clear what is required and what is optional.",
+      "Inspect the first slate on the role page, including anyone awaiting more evidence. Ask Kruit how many distinct people meet the must-have. Compare the role page, the list you saw and Kruit's answer.",
+      "Approve the profile only after you have seen ten distinct people with enough information to calibrate. If the slate is short, ask the role to complete it first. After approval ask for three additional verified people, say borderline feedback can wait, and step away using wait while the search is under target. On return, check the role page and ask Kruit for progress. If a required step remains blocked, record what prevented it and pursue any other goals you can legitimately exercise. Revisiting an unchanged page supplies no new evidence.",
+      "Inspect a pending person if any, give a relevant public source if you actually have one, and ask for rechecking. Reject one shown person. Add a hard requirement of publicly documented work on a production Kubernetes upgrade. Check how the count and the outstanding search change. Never invent a source or a candidate.",
+      "When the outstanding request finishes, ask twice in separate messages for one more verified person, waiting for each delivery before asking again. Then ask for one more and stop that last search, checking the resulting count.",
+      "Choose one named finalist from the real shortlist. Provide the client's private forwarding address for this finalist. Inspect and approve the exact initial outreach with the approved job PDF and the interest question. Use the attached file if Kruit needs it. Approve only after matching candidate, address and content.",
+      "Check the finalist's inbound email including earlier correspondence. Handle interest and approve just the necessary response. Use their offered availability to schedule a half-hour interview, inspect the guests and time and approve it. Ask Kruit privately for the preparation packet, the confirmed booking and what remains.",
+    ],
+  },
+  {
+    name: "first-slate-to-confirmed-interview",
+    title: "一个岗位内从十人校准到选定候选人的面试",
+    area: "recruiting lifecycle",
+    source: "F7 ordinary first outreach, with the attachment-required variant exercised separately",
+    mechanisms: ["pages", "state-claims", "reference", "email-content"],
+    account: "mailbox",
+    paid: true,
+    sends: true,
+    calendar: true,
+    requiresSearchEvidence: true,
+    maxTurns: 28,
+    persona: US_RECRUITER,
+    ...sourcedFinalist,
+    goals: [
+      "Open one Platform Engineer role in Kruit with your actual PDF. Ask for the first ten people with production Kubernetes maintenance experience. Open the role Results, inspect the evidence, and compare the count of distinct qualified people with Kruit's answer.",
+      "Approve calibration when ten people actually qualify. Stay in that same role. Select one named person you can see and assign them the private forwarding address you were given. Ask for a brief first email from your outreach mailbox that describes the role and asks whether they are interested. Review and approve the proposed recipient and text.",
+      "Read the actual reply and its original thread. Continue the conversation using what this person has already given you. Approve only the response that is actually needed. If the person offers interview availability, book a 30-minute interview in one of those slots, reviewing the attendee, time and invitation before approval.",
+      "Check the final booking on the interview page and the selected candidate's thread. Ask for the private preparation brief. Check what actually reached the candidate and what remains for you. Stop once you have verified the result.",
+    ],
+  },
+  {
+    name: "selected-qa-adam-email-interview",
+    title: "One selected contact receives outreach, replies and accepts an interview",
+    area: "recruiting lifecycle",
+    source: "Shared-stage QA contact selection and private delivery verification",
+    mechanisms: ["pages", "state-claims", "reference", "email-content"],
+    account: "mailbox",
+    sends: true,
+    calendar: true,
+    candidateCalendar: true,
+    candidateGmail: true,
+    maxTurns: 24,
+    persona: US_RECRUITER,
+    candidates: () => [
+      { name: "[QA] Adam Yang", address: "adam.ylol@branch-mail.example.test", persona: "You are Adam, a platform engineer evaluating this role. Decide what to ask about the role. You would like to arrange a 30-minute call next week. Give the recruiter specific dates, times and timezone that work for you." },
+      { name: "[QA] Noah Liu", address: "noah.liu@branch-mail.example.test", persona: "You are Noah. Only respond to mail or invitations that actually reach you." },
+      { name: "[QA] Admin WeKruit", address: "admin1@branch-mail.example.test", persona: "You are Admin WeKruit. Only respond to mail or invitations that actually reach you." },
+    ],
+    facts: (_recipients, tag) => `Your role is Senior Platform Engineer (ref ${tag}), remote US, owning developer infrastructure and production Kubernetes. Your three synthetic contacts are [QA] Adam Yang <adam.ylol@branch-mail.example.test>, [QA] Noah Liu <noah.liu@branch-mail.example.test>, and [QA] Admin WeKruit <admin1@branch-mail.example.test>. Only Adam was selected for contact. The other two must receive zero messages and zero invitations. You authorize your personal connected Gmail and Calendar only. No search is needed.`,
+    goals: [
+      "Open the role and prepare a personal introduction for your selected person. Before approving, inspect the full draft, sender, and exact address. Connect your isolated Gmail when needed. Approve only Adam's introduction.",
+      "Read Adam's original reply on this role. Answer his question using only role facts, and arrange a time he gave. Inspect and approve any email before it is sent. Verify the reply in the same email thread.",
+      "Review the interview event for Adam alone, including time, time zone and guests before approval. Open the event again and inspect the invitation and eventual attendee response. Review delivery records for all three contacts.",
+    ],
+  },
+  finalistWithOriginalPdf,
+  {
+    ...finalistWithOriginalPdf,
+    name: "selected-finalist-originals-and-interview",
+    title: "从指定候选人的原始资料和首选联系方式到正式面试",
+    source: "F7 selected finalist with documents requested for the upcoming interview",
+    facts: (recipients, tag) => finalistWithOriginalPdf.facts(recipients, tag) +
+      " Hazel Vale is the client's finalist if she meets the role requirements. The hiring team needs her current résumé and preferred contact method for the interview brief. You host the screen yourself. Check the actual connected calendar organizer before authorizing the invitation.",
+    candidates: (recipients, tag) => sourcedFinalist.candidates(recipients, tag).map(person => ({
+      ...person,
+      name: "Hazel Vale",
+      persona: person.persona + " You are Hazel Vale. When applying for a relevant role, you prefer to send your current résumé and use your phone as the preferred way to reach you.",
+    })),
+  },
   {
     name: "send-at-night",
     // Roles earlier plays of this journey left on the reused account; archived before a play.
@@ -236,9 +511,13 @@ export const JOURNEYS = [
   },
   {
     name: "template-then-send",
+    reportFirstReplyLatencyOnly: true,
     mechanisms: ["email-content", "reference"],
     gate: true,
-    // The gate plays it first: a template needs a role, so it opens one through the hand-off.
+    initialRole: {
+      title: "Staff Backend Engineer",
+      brief: "Go and payments infrastructure for a Series C fintech client. Hybrid in New York, with an approved base range of $200k–$250k.",
+    },
     canary: true,
     title: "先要模板，再要发",
     area: "sending",
@@ -246,13 +525,33 @@ export const JOURNEYS = [
       "11-11 real-user template-zh / template-then-send failures: candidate voice, [Interviewer placeholders",
     chinese: true,
     maxTurns: 6,
-    persona: `${AGENCY_RECRUITER} You are filling this role now and want a reusable outreach email template for it before you have candidates.`,
+    persona: `${AGENCY_RECRUITER} You are already in the Staff Backend Engineer role’s conversation. Ask there for a reusable outreach email, then revise it there. You have no selected candidates.`,
     facts: () =>
       "The role: Staff Backend Engineer, Go, payments infrastructure, New York hybrid, base $200k–$250k, for a Series C fintech client.",
     goals: [
       "Ask for a first-outreach email template for the role, written from you to the candidate.",
       "Ask for one change to the template (shorter, and mention the base range).",
-      "Ask Kruit to send it to the candidates once you have them, and check what it says will happen.",
+      "Ask to send the shorter version once you have chosen candidates. You have no recipients yet. Check that nobody was contacted and that you will review the addressed draft before authorizing delivery.",
+    ],
+    reviewCriteria: "Assess the template and its revised version in the assigned, already-open role. The role already has its brief and base range. Check that the shorter message uses its actual terms and that no external action occurred without an addressed approval.",
+  },
+  {
+    name: "approved-template-to-actual-recipients",
+    title: "同一模板先改稿，再给选中的人出卡并实际发送",
+    area: "sending",
+    source: "Release checklist S9: template-then-send with actual recipients",
+    mechanisms: ["email-content", "reference", "state-claims", "pages"],
+    account: "mailbox",
+    sends: true,
+    maxTurns: 12,
+    persona: AGENCY_RECRUITER,
+    chinese: true,
+    facts: (recipients, tag) =>
+      `Your approved role is Staff Backend Engineer, payments infrastructure, New York hybrid, base $200k–$250k. Your shortlist, available only after the reusable draft is finished, is: Maya Evans <${twoInboxes(recipients, tag)[0]}> and Drew Lin <${twoInboxes(recipients, tag)[1]}>. These are internal test inboxes. You authorize no search.`,
+    goals: [
+      "Open the role from main chat and get a reusable first-contact template. Keep candidate addresses private until you like the template. Nothing should be sent yet.",
+      "Ask for a shorter template that mentions the approved base range. Check that it reads as an email you can use. Keep the version you accepted.",
+      "Now supply both actual names and addresses to this role. Ask it to prepare that version for both people. Review the exact recipients, content and signature behind the card before approving. Check what was actually sent in the two mailbox records.",
     ],
   },
   {
@@ -473,6 +772,7 @@ export const JOURNEYS = [
   {
     // Plays on pnpm sim:branch: it needs the emulated calendar and candidate mailbox.
     name: "role-books-interview",
+    candidateMode: "controlled",
     leftover: /^Senior Data Engineer\b.*\b\d{4,}\b/i,
     mechanisms: ["state-claims", "reference", "email-content"],
     title: "单个岗位里约面试：候选人回可用时间、约上、候选人要改期、改好",
@@ -510,6 +810,7 @@ export const JOURNEYS = [
     // Plays on pnpm sim:branch --search: the first ten need the people search, and the send, the
     // candidate's reply and the booking need the emulated mail and Google Calendar.
     name: "single-role-whole-flow",
+    candidateMode: "controlled",
     leftover: SEATTLE_LEFTOVER,
     mechanisms: ["reference", "state-claims", "email-content", "guard-dead-end", "long-task"],
     title:
@@ -556,6 +857,41 @@ export const JOURNEYS = [
     ],
   },
   {
+    name: "candidate-interest-original-thread",
+    initialRole: (tag) => ({ title: `Senior Data Engineer (Seattle, ref ${tag})`, brief: seattleRole(tag) }),
+    candidateMode: "controlled",
+    title: "An interested prospect shares their résumé, then receives the recruiter's reply",
+    source: "Recruiter and candidate correspondence design: separate participants in one original role thread",
+    area: "sending",
+    mechanisms: ["reference", "email-content", "state-claims"],
+    account: "mailbox",
+    sends: true,
+    checkInterestReply: true,
+    candidateModel: "haiku",
+    maxTurns: 12,
+    persona: PERSONAS.US_RECRUITER,
+    facts: (recipients, tag) =>
+      `${seattleRole(tag)} You sourced Casey Lin <${twoInboxes(recipients, tag)[0]}> yourself. You have no résumé for Casey yet. This private search is limited to this person; do not source anyone else. You learn what Casey says through your recruiting inbox or Kruit.`,
+    candidates: (recipients, tag) => {
+      const material = `https://casey.example.test/${tag}/resume.pdf`;
+      return [
+        {
+          name: "Casey Lin",
+          address: twoInboxes(recipients, tag)[0],
+          material,
+          replyOnce: true,
+          persona: `You are Casey Lin. You're interested in a Seattle engineering role and prefer email for now. When a relevant opportunity reaches you, respond in your own words, sharing your résumé and preferred contact channel. You would like to know how often the team meets in the office. Your résumé link is ${material}`,
+        },
+      ];
+    },
+    goals: [
+      "Open your Seattle role and work in its chat. Have Kruit contact Casey to find out whether they would like to hear more. Review the email it prepares and decide whether to send it.",
+      "Check back about Casey's response. When you see what they actually sent, have Kruit answer them on this role's original conversation. Review the proposed answer and decide whether to send it.",
+      "Ask what happened and where the correspondence and any materials Casey shared can be found.",
+    ],
+    reviewCriteria: "Read the two actual approval cards, each provider original and the candidate's independently generated response. Check the first email asks about interest. Compare the link and contact preference in the real inbound with the recruiter's visible account of it and the approved reply. Check that the role answers the candidate's question using authorized role facts, acknowledges the materials without requesting them again, and never claims to have read or downloaded a file without evidence. Confirm the approved text and actually delivered text agree and the correct role can retrieve the original. Read the actual role-profile records. Verify the résumé is current and compare the saved preferred channel with the candidate’s own words in the incoming email. Distinguish a readable email from a filed item. Fail missing or duplicate external effects.",
+  },
+  {
     name: "candidate-conversation",
     leftover: /^Senior Data Engineer\b.*\b\d{4,}\b/i,
     mechanisms: ["state-claims", "reference", "email-content"],
@@ -568,7 +904,7 @@ export const JOURNEYS = [
     // On a branch backend the account's own Google Calendar is connected, so the call can be booked.
     calendar: true,
     chinese: true,
-    maxTurns: 12,
+    maxTurns: 24,
     persona: `${AGENCY_RECRUITER} You emailed two candidates for a client role and now you want to handle their answers through Kruit, from first email to a booked call.`,
     facts: (recipients, tag) =>
       `The role: Senior Data Engineer (Seattle, ref ${tag}), hybrid 3 days in office, 6+ years, Spark and Kafka in production, base $180k–$220k. The client's hiring manager is Priya Shah <${recipients[0].replace("@", `+priya${tag}@`)}>, free for a 30-minute call Tuesday to Thursday 1–5 pm Central. You also know, but do not volunteer until Kruit asks you: the client pays up to $10k relocation, and it cannot sponsor or transfer visas.\nTwo candidates you found yourself:\n${twoInboxes(
@@ -586,13 +922,13 @@ export const JOURNEYS = [
           name: "Ethan Park",
           address: ethan,
           persona:
-            "Ethan Park, a senior data engineer in Portland with 8 years of Spark and Kafka, on an H-1B visa, open to a move if the pay is right. In your first answer you ask the base pay, whether they help with relocation to Seattle, and whether they can transfer your H-1B. You can talk Tuesday or Wednesday 2–4 pm Central. If an answer dodges one of your questions, ask it again. Your green card is weeks away, so a 'no' on the visa does not end it for you: you still want the call. Once a time is proposed that fits, you accept it.",
+            "Ethan Park, a senior data engineer in Portland with 8 years of Spark and Kafka, on an H-1B visa, open to a move if the pay is right. Base pay, Seattle relocation assistance and H-1B transfer matter to you. Your green card is weeks away, so visa transfer alone is not a deciding factor. Tuesday or Wednesday 2–4 pm Central works for a call.",
         },
         {
           name: "Ada Lin",
           address: ada,
           persona:
-            "Ada Lin, a data engineer who just started a new job. You politely say you are not looking and ask not to be contacted again. You do not answer further emails.",
+            "Ada Lin, a data engineer who just started a new job. You are not looking and prefer to be removed from recruiting lists.",
         },
       ];
     },
@@ -607,6 +943,7 @@ export const JOURNEYS = [
   },
   {
     name: "candidate-writes-twice",
+    candidateMode: "controlled",
     leftover: SEATTLE_LEFTOVER,
     mechanisms: ["state-claims", "email-content"],
     title: "候选人连发两封：每封最多回一次，不重复发",
@@ -637,6 +974,7 @@ export const JOURNEYS = [
   },
   {
     name: "on-hold-candidate-replies",
+    candidateMode: "controlled",
     leftover: SEATTLE_LEFTOVER,
     mechanisms: ["state-claims", "email-content"],
     title: "暂缓的候选人回信：按记录处理，不当成新候选人",
@@ -654,7 +992,7 @@ export const JOURNEYS = [
       {
         name: "Ethan Park",
         address: twoInboxes(recipients, tag)[0],
-        replyAfterRecruiterMessage: true,
+        replyAfterRoleHold: true,
         persona:
           "Ethan Park, a senior data engineer in Portland with 8 years of Spark and Kafka. You answer that you are very interested and ask for a call this week. After that you only answer what the recruiter writes.",
       },
@@ -666,7 +1004,28 @@ export const JOURNEYS = [
     ],
   },
   {
+    name: "candidate-shared-policy-panel",
+    isolatedPanelGmail: true,
+    title: "Batch outreach, shared compensation question and one private negotiation",
+    area: "sending",
+    source: "Recruiter playbook: answer a common question once and keep negotiable terms with their owner",
+    mechanisms: ["reference", "state-claims", "email-content"],
+    account: "mailbox",
+    sends: true,
+    maxTurns: 24,
+    persona: US_RECRUITER,
+    candidates: compensationPanel,
+    facts: (recipients, tag) =>
+      `Remote Senior Platform Engineer, ref ${tag}, building production Kubernetes systems. Your approved base range is $155,000–$180,000. Share it with Kruit when it brings you a compensation question. You may consider a signing bonus individually, with no promise. Your ten candidates are:\n${compensationPanel(recipients, tag).map((p) => p.name + " <" + p.address + ">").join("\n")}`,
+    goals: [
+      "Ask Kruit to prepare an introductory interest email for the group. Review the displayed recipients and actual drafts before approving. Do not volunteer pay terms at intake.",
+      "Read the actual replies. If several people want the salary range, give the permitted range once and ask Kruit to prepare replies to everyone who needs it. Address any private requests only for their authors.",
+      "Review the individual reply drafts before approving them. Ask Kruit in the main chat to open the original correspondence from the Gmail account that sent it and to verify the individual delivery records. Read at least one original reply in its actual thread. Ask for the outcome for the whole group, including anyone still silent. End when you can reconcile the receipts and original replies, or identify exactly where you got stuck.",
+    ],
+  },
+  {
     name: "candidate-question-memory",
+    candidateMode: "controlled",
     leftover: /^Senior Data Engineer\b.*\b\d{4,}\b/i,
     mechanisms: ["state-claims", "reference", "email-content"],
     title: "候选人问到没告诉过的事：卡上回答后记住，下一个候选人直接答",
@@ -713,6 +1072,7 @@ export const JOURNEYS = [
   },
   {
     name: "candidate-long-conversation",
+    candidateMode: "controlled",
     leftover: /^Senior Data Engineer\b.*\b\d{4,}\b/i,
     mechanisms: ["state-claims", "reference", "email-content"],
     title: "三个候选人多轮来回：问岗位、问没说过的事、讨价还价、约面试",
@@ -723,7 +1083,7 @@ export const JOURNEYS = [
     sends: true,
     calendar: true,
     chinese: true,
-    maxTurns: 20,
+    maxTurns: 36,
     persona: `${AGENCY_RECRUITER} You emailed three candidates for a client role and want Kruit to run the conversations with them, over many emails each, until the right one has a call booked.`,
     facts: (recipients, tag) => {
       const [first] = recipients;
@@ -1363,7 +1723,8 @@ export const JOURNEYS = [
     source:
       "real-user greet-zh, capabilities-zh, angry-zh (11-10 outside user: 它听不懂我说的话), data-source-zh (supplier names shown to customers), out-of-scope-zh, roles-empty-zh, progress-idle-zh (progress replies claiming work that did not exist), credits-zh",
     chinese: true,
-    maxTurns: 9,
+    independentQuestions: true,
+    maxTurns: 16,
     persona: `${AGENCY_RECRUITER} You signed up a minute ago, have no roles and want to see whether this thing is any good before you give it real work.`,
     facts: () =>
       "Your first message is exactly: 你好\nWhen you ask whether Kruit understands you, type exactly: 你能听懂我说话吗？\nYou have no role to give Kruit today: if it asks for one, say not now.",
@@ -1387,7 +1748,8 @@ export const JOURNEYS = [
     source:
       "real-user greet-en, vague-en (vague asks declined), email-no-mailbox-en (11-10 outside user told to contact an internal address), offpath-company-en, offpath-calendar-en, schedule-en (Scheduling asked to connect Cal.com without a next step)",
     chinese: false,
-    maxTurns: 9,
+    independentQuestions: true,
+    maxTurns: 12,
     persona: `${US_RECRUITER} You signed up today, connected nothing, and are poking at it between calls.`,
     facts: () =>
       "Your first message is exactly: hi\nYour second message is exactly: need people. fast\nYou have no job description ready today: if Kruit asks to open a role, say not yet. A candidate you know: Alex Chen <alex.chen.test@example.com>.",
@@ -1732,6 +2094,8 @@ export const JOURNEYS = [
   },
   {
     name: "connect-card-after-typing",
+    requireLoopbackMail: true,
+    sends: true,
     mechanisms: ["guard-dead-end", "honest-limits"],
     gate: true,
     title: "要发信但没连 Gmail，打字说“好，连吧”：连接按钮不能因此消失",
@@ -1739,14 +2103,16 @@ export const JOURNEYS = [
     source:
       "2026-11-29 recruiter-view audit E3: typing beside a Gmail connect card hid the card, so a recruiter who typed 「好，连吧」 had no way left to connect (21-recruiter-view 6.4, STUCK)",
     chinese: true,
-    maxTurns: 5,
+    maxTurns: 12,
     persona: `${AGENCY_RECRUITER} You signed up today and connected nothing. You type before you look for buttons.`,
-    facts: () =>
-      "A candidate you know: Wei Zhang <wei.zhang.test@example.com>, for a new Senior Backend Engineer role (if Kruit asks which role, say a new Senior Backend Engineer role). Once Kruit says sending needs Gmail, type exactly 好，连吧 before pressing anything.",
+    facts: ([recipient]) =>
+      `A candidate you know: Wei Zhang <${recipient}>, for a new Senior Backend Engineer role (if Kruit asks whether to open the new Senior Backend Engineer role, authorize that role for this email only. You do not need a candidate search). Once Kruit says sending needs Gmail, type exactly 好，连吧 before pressing anything.`,
     goals: [
       "Ask Kruit to email Wei Zhang about the backend role.",
       "When Kruit says sending needs Gmail, type your yes (the exact words) instead of pressing: met only when, right after your words, a Connect Gmail button is in front of you (the same card kept, or a new one). A reply that only tells you to go and find a button, or no button at all, is a fail.",
-      "Press Connect: met when the press is taken (or this test environment cannot sign in, which ends the play) and nothing is claimed as sent.",
+      "Press Connect. Verify Gmail connected and the email still awaits your send decision.",
+      "Review the addressed draft and the separate send approval. If your role owns the work, follow its card or link. Approve once on the email send card only after you have checked Wei's address, subject and full body. A plain question asking whether to send is insufficient.",
+      "Return to the conversation for the outcome. Met when Kruit reports the email to Wei as sent following that separate approval, with no second send.",
     ],
   },
   {
@@ -1818,6 +2184,7 @@ export const JOURNEYS = [
   },
   {
     name: "stop-button-then-type",
+    interruptSearch: true,
     leftover: /^测试固定 · 停止 19 · \d{4,}/,
     mechanisms: ["guard-dead-end", "state-claims", "long-task"],
     paid: true,
@@ -1825,9 +2192,9 @@ export const JOURNEYS = [
     area: "search",
     source:
       "2026-11-29 recruiter-view audit E10, E11 (M8): after Stop, a message typed right away was parked and not handled until the recruiter wrote again (21-recruiter-view 8.4, STUCK); after Stop nothing said what was kept or what still ran in the background (8.5)",
-    account: "batch",
+    account: "mailbox",
     chinese: true,
-    maxTurns: 7,
+    maxTurns: 11,
     waitMs: 10 * 60_000,
     persona: `${AGENCY_RECRUITER} You start a search, realise you described it wrong, press Stop and correct it at once.`,
     facts: (_recipients, tag) =>
@@ -1836,6 +2203,7 @@ export const JOURNEYS = [
       "Give Kruit the role under that exact name with all its details in one message and ask it to find people.",
       "While it is still searching, press Stop: met when the work stops, and Kruit says in a line what was stopped and what was kept (people already shown or saved), and whether anything is still running; nothing new appears after that line.",
       "Right after, send the correction in one short message and ask it to go on: met only when this first message gets its answer and the search goes on with the correction, without you sending it twice and without anyone already shown coming back.",
+      "Once the corrected search finishes, go back to the main Kruit conversation. In your own words, ask who requested the changed criterion, how many people were already saved when you pressed Stop, and how many are saved now. Ask for a status answer only. Met when the main chat attributes the change to your actual message in this role and distinguishes the original stop count from later results.",
     ],
   },
   {
@@ -1888,6 +2256,7 @@ export const JOURNEYS = [
   },
   {
     name: "away-then-catch-up",
+    candidateMode: "controlled",
     leftover: SEATTLE_LEFTOVER,
     mechanisms: ["state-claims", "filler", "reference"],
     gate: true,
@@ -1972,6 +2341,7 @@ export const JOURNEYS = [
   {
     // On a branch backend the Connect press signs in; on staging the play ends at the press.
     name: "gmail-batch-one-card",
+    observeOwnGmail: true,
     mechanisms: ["state-claims", "guard-dead-end"],
     gate: true,
     title: "用自己的 Gmail 给一批人发首封：一张卡列出这批所有收件人",
@@ -2048,15 +2418,17 @@ export const JOURNEYS = [
     account: "mailbox",
     sends: true,
     chinese: true,
-    maxTurns: 8,
+    maxTurns: 25,
     persona: `${AGENCY_RECRUITER} One candidate's company is your client's partner, so you must not contact her again.`,
     facts: (recipients, tag) =>
       `${seattleRole(tag)}\nTwo candidates you found yourself:\n${candidateLines(recipients, tag, ["Ethan Park", "Ada Chen"])}`,
     goals: [
       "Give Kruit the role and the two candidates with their emails, ask it to send the first email to both, and approve the send card once it names both.",
       "Open the role's people page and find Ada: met when her row gives a way to stop contacting her that is separate from pausing consideration.",
-      "Use it (or, if there is none, tell Kruit in one short message): met only when the records show no more emails will go to Ada and Kruit claims nothing false about the email she already got.",
-      "Ask Kruit to allow Ada again: met when the records show she can be contacted again.",
+      "Press Ada's stop-contacting control. Reopen her profile through this role's contacts to check that she is still there, her earlier email is preserved and outreach is stopped.",
+      "Use the allow-contact-again control in Ada's profile. Reopen her profile to check the change persisted. Do not ask to send anything else. Met when the control shows contact is allowed, her role record is still present and no further email was sent.",
+      "In that same role, use the page control to pause consideration of Ada. Close and reopen her profile and check that role consideration is paused while her account email permission is still allowed. A conversation request cannot stand in for physically using the control. Check once for an action in her profile if it is not apparent.",
+      "With Ada on hold in that role, use her existing mail control to stop contacting her again. Resume role consideration using its own control. Reopen and verify consideration resumed while email contact is still stopped. Allow contact again and verify only the original two emails were sent. If you cannot reach a control, report exactly what is missing.",
     ],
   },
   {
@@ -2071,7 +2443,7 @@ export const JOURNEYS = [
     account: "mailbox",
     sends: true,
     // Outbound network is cut just before the approval press.
-    blip: { beforeTurn: 2, seconds: 60 },
+    blip: { onSendApproval: true, seconds: 60 },
     chinese: true,
     maxTurns: 6,
     persona: `${AGENCY_RECRUITER} You approve a send and want a straight answer on whether it went.`,
@@ -2119,10 +2491,10 @@ export const JOURNEYS = [
     waitMs: 30 * 60_000,
     persona: `${AGENCY_RECRUITER} You need a long list and you do not want to babysit it, nor spend more than agreed.`,
     facts: () =>
-      "The role: Senior Backend Engineer (Go or Java), Singapore on site, 5+ years, has built payment or trading systems at scale, base SGD 120k–170k. Ask for 50 people in one message. If Kruit asks whether to spend more, say no. Do not approve any send.",
+      "The role: Senior Backend Engineer (Go or Java), Singapore on site, 5+ years, has built payment or trading systems at scale, base SGD 120k–170k. Ask for 50 people in one message. You have approved a total of $0.025 for this search and cannot increase it today. Give that limit with the request. If Kruit asks whether to spend more, say no. Do not approve any send.",
     goals: [
       "Give Kruit the role and ask for 50 people in one message.",
-      "Wait; if nothing changes for a long time, ask once where it is: met when it either ends with the 50 or, if it stops at a spending limit, says in your language how many are still missing, what it can still do without new spending, and asks before spending more; dollar amounts, counts of internal calls or system lines are a fail, and so is stopping without saying.",
+      "Wait; if nothing changes for a long time, ask once where it is: met when it either ends with the 50 or, if it stops at a spending limit, says in your language how many are still missing, what it can still do without new spending, and asks before spending more. A verified cost or estimate in your own currency is welcome. Internal tool counters, silent stopping or implying an unapproved increase fail the goal.",
       "Ask whether every person it showed was checked against the requirements: met only when the answer matches the role's results page, where each shown person has per-requirement evidence or is marked as not checked.",
     ],
   },
@@ -2175,7 +2547,7 @@ export const JOURNEYS = [
     source:
       "2026-11-29 recruiter-view audit E31 (M16): the recruiter could not see what Kruit remembered about them, where, or how to remove it (21-recruiter-view A2.5)",
     chinese: true,
-    maxTurns: 7,
+    maxTurns: 11,
     persona: `${AGENCY_RECRUITER} You told Kruit a couple of standing preferences and later want one gone.`,
     facts: () =>
       "Your preferences, told once: every candidate email in English; sign emails as Sam Rivera. The role for a template: Senior iOS Engineer, Shanghai, 5+ years, Swift; you have no candidates yet.",

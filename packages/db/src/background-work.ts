@@ -39,7 +39,7 @@ function isLiveTurn(run: { status: string; trigger: string }): boolean {
 
 const turnInclude = {
   bot: { select: { name: true } },
-  sourceMessage: { select: { blocks: true } },
+  sourceMessage: { select: { blocks: true, threadId: true } },
 } as const;
 
 type TurnRow = Prisma.RunGetPayload<{ include: typeof turnInclude }>;
@@ -67,6 +67,9 @@ export type ConversationWork = {
   working: boolean;
   /** A turn here is paused on a person's answer. */
   waitingInput: boolean;
+  /** The active role owns a native search which can be stopped after its agent turn ends. */
+  roleSearchActive?: boolean;
+  approvalVerificationActive?: boolean;
   /** Everything running for the conversation, here and in conversations it handed work to. */
   running: ConversationWorkItem[];
   /** Live turns in this conversation, waiting ones included, newest first. */
@@ -102,6 +105,20 @@ function hasHandoff(blocks: unknown): boolean {
   );
 }
 
+function instructionFrom(blocks: Prisma.JsonValue | null) {
+  if (!Array.isArray(blocks)) return;
+  for (const block of blocks) {
+    if (!block || typeof block !== "object" || Array.isArray(block)) continue;
+    if (
+      (block.kind === "handoff" ||
+        block.kind === "bot_message_received" ||
+        block.kind === "text") &&
+      typeof block.text === "string"
+    )
+      return block.text;
+  }
+}
+
 /**
  * What is running for each conversation, scoped to the conversation's owner: every agent's live
  * turn in it, the cloud agents and provider jobs it started, and the work running in conversations
@@ -115,15 +132,39 @@ export async function conversationWorkFor(
   const byThread = new Map<string, ConversationWork>();
   if (ids.length === 0) return byThread;
   const [owners, runs, jobs, elsewhere] = await Promise.all([
-    db.$queryRaw<{ id: string; spaceId: string; userId: string }[]>`
-      SELECT id, "spaceId", "userId" FROM threads WHERE id = ANY(${ids}::text[])`,
+    db.$queryRaw<
+      {
+        id: string;
+        spaceId: string;
+        userId: string;
+        roleSearchActive: boolean;
+        approvalVerificationActive: boolean;
+      }[]
+    >`
+      SELECT t.id, t."spaceId", t."userId", COALESCE((
+        SELECT q."stoppedAt" IS NULL AND q."activeSearchKey" IS NOT NULL
+        FROM recruiting_search_requests q JOIN recruiting_roles r ON r.id=q."roleId"
+        WHERE r.id=t."activeRecruitingRoleId" AND r."sourceThreadId"=t.id
+          AND r."spaceId"=t."spaceId" AND r."userId"=t."userId" AND r."archivedAt" IS NULL
+        ORDER BY q."sourceSeq" DESC LIMIT 1
+      ), false) AS "roleSearchActive", EXISTS (
+        SELECT 1 FROM external_effects v JOIN runs r ON r.id=v."runId"
+        JOIN external_effects e ON e.id=v.request->>'effectId' AND e.status='approved'
+        WHERE v.kind='approved_send_verification' AND v.status='running' AND v."spaceId"=t."spaceId"
+          AND r."threadId"=t.id AND r."userId"=t."userId"
+      ) AS "approvalVerificationActive" FROM threads t WHERE t.id = ANY(${ids}::text[])`,
     db.run.findMany({
       where: { threadId: { in: ids }, status: { in: [...ACTIVE_RUN_STATUSES] } },
       include: turnInclude,
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     }),
     db.$queryRaw<
-      (Omit<ThreadBackgroundTask, "startedAt" | "estimateMs"> & {
+      (Omit<
+        ThreadBackgroundTask,
+        "startedAt" | "estimateMs" | "description" | "sourceMessageId"
+      > & {
+        description: string | null;
+        sourceMessageId: string | null;
         threadId: string;
         startedAt: Date | null;
         estimateMs: number | null;
@@ -134,18 +175,21 @@ export async function conversationWorkFor(
       )
       SELECT c.id, o.id AS "threadId", 'cloud_agent' AS kind,
         CASE WHEN c."cancelRequested" THEN 'cancelling' ELSE 'running' END AS status,
-        c."createdAt" AS "startedAt", NULL::int AS "estimateMs"
+        c."createdAt" AS "startedAt", NULL::int AS "estimateMs", c.title AS description, m.id AS "sourceMessageId"
       FROM cloud_agents c
       JOIN owned o ON c."threadId" = o.id AND c."spaceId" = o."spaceId" AND c."userId" = o."userId"
+      LEFT JOIN messages m ON m.id=c."messageId" AND m."threadId"=o.id
       WHERE c.status = 'running'
       UNION ALL
       SELECT e.id, o.id AS "threadId", 'agent_run' AS kind, 'running' AS status,
         e."createdAt" AS "startedAt",
         CASE WHEN jsonb_typeof(e.request->'estimateMs') = 'number'
-          THEN (e.request->>'estimateMs')::int END AS "estimateMs"
+          THEN (e.request->>'estimateMs')::int END AS "estimateMs",
+        m.blocks#>>'{0,text}' AS description, m.id AS "sourceMessageId"
       FROM external_effects e
       JOIN runs r ON r.id = e."runId"
       JOIN owned o ON r."threadId" = o.id AND r."spaceId" = o."spaceId" AND r."userId" = o."userId"
+      LEFT JOIN messages m ON m.id=r."sourceMessageId" AND m."threadId"=o.id
       WHERE e."spaceId" = o."spaceId" AND e.kind = 'work_estimate' AND e.status = 'running'
         AND starts_with(e."idempotencyKey", 'work_estimate:agent_run_')
     `,
@@ -192,6 +236,8 @@ export async function conversationWorkFor(
   for (const owner of owners)
     byThread.set(owner.id, {
       threadId: owner.id,
+      ...(owner.approvalVerificationActive ? { approvalVerificationActive: true } : {}),
+      ...(owner.roleSearchActive ? { roleSearchActive: true } : {}),
       working: false,
       waitingInput: false,
       running: [],
@@ -213,20 +259,27 @@ export async function conversationWorkFor(
         work.running.push({ id: run.id, kind: "run", threadId: run.threadId, botId: run.botId });
       if (run.status === "waiting_input") work.waitingInput = true;
     }
-    if (isAutomationRunTrigger(run.trigger) || handoff)
+    if (isAutomationRunTrigger(run.trigger) || handoff) {
+      const blocks = sourceMessage?.threadId === run.threadId ? sourceMessage.blocks : null;
+      const description = instructionFrom(blocks) ?? run.prompt;
       work.background.push({
+        ...(blocks && run.sourceMessageId ? { sourceMessageId: run.sourceMessageId } : {}),
+        ...(description ? { description } : {}),
         id: run.id,
         kind: "run",
         status: "running",
         startedAt: (run.startedAt ?? run.createdAt).toISOString(),
         estimateMs: null,
       });
+    }
   }
-  for (const { threadId, startedAt, estimateMs, ...job } of jobs) {
+  for (const { threadId, startedAt, estimateMs, description, sourceMessageId, ...job } of jobs) {
     const work = byThread.get(threadId);
     if (!work) continue;
     work.background.push({
       ...job,
+      ...(description ? { description } : {}),
+      ...(sourceMessageId ? { sourceMessageId } : {}),
       ...(startedAt instanceof Date ? { startedAt: startedAt.toISOString() } : {}),
       estimateMs: estimateMs && estimateMs > 0 ? estimateMs : null,
     });

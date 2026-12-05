@@ -20,6 +20,9 @@ const ClockChoice = z.strictObject({
   source: z.enum(["candidate_email", "recruiter_message"]),
   quote: z.string().trim().min(1).max(500),
 });
+const InvitationBody = z.string().trim().min(1).max(8000).describe(
+  "Exact candidate-facing invitation text shown to all guests. Write it from the agreed role, participants and purpose. Keep private preparation notes separate.",
+);
 const Participant = z.strictObject({
   name: z.string().trim().min(1).max(200),
   email: z.email(),
@@ -43,6 +46,11 @@ export const RecruitingSchedulingSlotSchema = z
     "The selected interval must match its explicit duration",
   );
 export const RecruitingSchedulingPlanInputSchema = z.strictObject({
+  invitationBody: InvitationBody.optional(),
+  addGoogleMeetUrl: z
+    .literal(true)
+    .optional()
+    .describe("Request a new Google Meet link when the participants asked for video conferencing."),
   threadId: Id,
   roleId: Id,
   expectedRoleRevision: z.number().int().positive(),
@@ -52,6 +60,12 @@ export const RecruitingSchedulingPlanInputSchema = z.strictObject({
   // A person the recruiter typed by address has no saved candidate: their campaign lead is the record.
   candidate: Participant.extend({ candidateKey: Id.optional() }),
   interviewer: Participant,
+  interviewerIsOrganizer: z
+    .literal(true)
+    .optional()
+    .describe(
+      "Set true when the interviewer is hosting from the connected calendar. Only separate invited interviewers belong on the guest list.",
+    ),
   calendar: RecruitingSchedulingSlotSchema,
   requests: z
     .strictObject({
@@ -78,6 +92,8 @@ export const RecruitingSchedulingPlanSchema = RecruitingSchedulingPlanInputSchem
   // Cancelled: the booking was made and a later confirmed cancellation of it completed.
   bookingStatus: z.enum(["pending", "completed", "failed", "uncertain", "cancelled"]).nullable(),
   confirmationStatus: z.enum(["pending", "completed", "failed", "uncertain"]).nullable(),
+  // The provider event identity proven by this plan’s booking receipt or calendar readback.
+  bookingEventId: Id.optional(),
   bookingEffectId: Id.nullable(),
   confirmationEffectId: Id.nullable(),
 });
@@ -88,13 +104,19 @@ export type RecruitingSchedulingPlan = z.infer<typeof RecruitingSchedulingPlanSc
  * Google Calendar. A person the recruiter named only by address is booked by that address.
  */
 export const RecruitingSchedulingPrepareInputSchema = z.strictObject({
+  invitationBody: InvitationBody.optional(),
+  addGoogleMeetUrl: z
+    .literal(true)
+    .optional()
+    .describe("Request a new Google Meet link when the participants asked for video conferencing."),
   clockChoice: ClockChoice.optional().describe(
     "For a repeated local time only: quote the candidate email being read or the current recruiter's own message that distinguishes the two occurrences. If they did not choose one, ask with the two option labels offered by prepare.",
   ),
+  mailSourceId: Id.optional().describe("The sourceId of the observed incoming message in this role, when preparing with emailId."),
   emailId: Id.max(1600)
     .optional()
     .describe(
-      "Provider id of the candidate's email you read with get_email; leave it out when the candidate never wrote.",
+      "Provider id of the candidate's email you read with get_email, or with Gmail get_message or get_thread (select the incoming message ID); leave it out when the candidate never wrote.",
     ),
   candidate: z.strictObject({
     email: z
@@ -110,6 +132,12 @@ export const RecruitingSchedulingPrepareInputSchema = z.strictObject({
     timeZone: SchedulingTimeZoneSchema,
   }),
   interviewer: Participant,
+  interviewerIsOrganizer: z
+    .boolean()
+    .optional()
+    .describe(
+      "Choose true when the interviewer hosts from the connected calendar, or false when the interviewer is a separate invited guest.",
+    ),
   startTimeZone: SchedulingTimeZoneSchema.optional().describe(
     "The IANA zone of the actual local time agreed by the person. Defaults to the interviewer’s zone.",
   ),
@@ -132,7 +160,11 @@ export type RecruitingSchedulingPrepareInput = z.infer<
 export const RecruitingSchedulingToolInputSchema = z.discriminatedUnion("operation", [
   // Without planId: this conversation's plans and the free times its calendar reads returned.
   z.strictObject({ operation: z.literal("read"), planId: Id.optional() }),
-  RecruitingSchedulingPrepareInputSchema.extend({ operation: z.literal("prepare") }),
+  RecruitingSchedulingPrepareInputSchema.extend({
+    operation: z.literal("prepare"),
+    interviewerIsOrganizer:
+      RecruitingSchedulingPrepareInputSchema.shape.interviewerIsOrganizer.unwrap(),
+  }),
   z.strictObject({
     operation: z.literal("book"),
     planId: Id,

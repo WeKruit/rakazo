@@ -26,34 +26,26 @@ msgid " and {moreEmailed} more"
 msgstr " 等 {moreEmailed} 人"
 
 #. placeholder {0}: candidatePage.counts.candidates
+#. placeholder {0}: candidatePage.total
+#: src/pages/recruiting/ShortlistDirectory.tsx
 #: src/pages/RecruitingPanel.tsx
-msgid "{0, plural, =1 {# candidate in the pool} other {# candidates in the pool}}"
-msgstr "{0, plural, other {人才库中有 # 位候选人}}"
+msgid "{0, plural, =1 {# saved candidate} other {# saved candidates}}"
+msgstr "已保存 {0, plural, other {# 位候选人}}"
 
 #. placeholder {0}: candidatePage.total
 #: src/pages/recruiting/ShortlistDirectory.tsx
-msgid "{0, plural, =1 {# candidate} other {# candidates}}"
-msgstr "{0, plural, other {# 位候选人}}"
+msgid "{0, plural, =1 {# shortlisted candidate} other {# shortlisted candidates}}"
+msgstr "已入围 {0, plural, other {# 位候选人}}"
 
 #. placeholder {0}: waiting.length
 #: src/pages/shell/KruitDock.tsx
 msgid "{0, plural, one {# item needs your attention} other {# items need your attention}}"
 msgstr "{0, plural, other {# 件事需要你处理}}"
 
-#. placeholder {0}: group.shown
-#: src/pages/shell/RecruitingNavigation.tsx
-msgid "{0, plural, one {# person shown} other {# people shown}}"
-msgstr ""
-
 #. placeholder {0}: step.peopleWithEmail
 #: src/components/ToolActivityDisclosure.tsx
 msgid "{0, plural, one {# person with email} other {# people with email}}"
 msgstr "{0, plural, other {# 人有邮箱}}"
-
-#. placeholder {0}: candidatePage.total
-#: src/pages/recruiting/ShortlistDirectory.tsx
-msgid "{0} candidates"
-msgstr "{0} 位候选人"
 
 #. placeholder {0}: campaign.leads.length
 #: src/pages/recruiting/SequenceRuns.tsx
@@ -104,6 +96,11 @@ msgstr "完整筛选候选名单中有 {0} 人。"
 msgid "{0} people shortlisted in this period."
 msgstr "此期间有 {0} 人入选候选名单。"
 
+#. placeholder {0}: candidatePage.total
+#: src/pages/recruiting/ShortlistDirectory.tsx
+msgid "{0} saved candidates"
+msgstr "已保存 {0} 位候选人"
+
 #. placeholder {0}: chosen.length
 #. placeholder {0}: people.length
 #. placeholder {0}: selected.size
@@ -128,7 +125,9 @@ msgstr "{0} 位邮件序列联系人"
 msgid "{0} sequences"
 msgstr "{0} 个邮件序列"
 
+#. placeholder {0}: candidatePage.total
 #. placeholder {0}: people.length
+#: src/pages/recruiting/ShortlistDirectory.tsx
 #: src/pages/recruiting/TalentInsights.tsx
 msgid "{0} shortlisted candidates"
 msgstr "{0} 位入选候选人"
@@ -275,6 +274,15 @@ msgstr "{stepCount, plural, other {处理中… · # 个工具}}"
 msgid "{total, plural, =1 {# candidate} other {# candidates}}"
 msgstr "{total, plural, other {# 位候选人}}"
 
+#. placeholder {0}: progress.target
+#: src/pages/recruiting/SearchRequestProgress.tsx
+msgid "{verified} / {0} verified"
+msgstr "已核实 {verified} / {0} 人"
+
+#: src/pages/recruiting/SearchRequestProgress.tsx
+msgid "{verified} verified"
+msgstr "已核实 {verified} 人"
+
 #: src/pages/recruiting/ProfileTimeline.tsx
 msgid "{years} yr"
 msgstr "{years} 年"
@@ -300,6 +308,10 @@ msgstr "14 天周期"
 msgid "7 day period"
 msgstr "7 天周期"
 
+#: src/pages/recruiting/CalibrationRound.tsx
+msgid "A replacement calibration sample was requested."
+msgstr "已要求重新提供一批人选进行校准。"
+
 #: src/components/background-task-time.ts
 msgid "About {minutes} min left"
 msgstr "大约还剩 {minutes} 分钟"
@@ -311,10 +323,6 @@ msgstr "关于群组"
 #: src/pages/shell/bot-picker.tsx
 msgid "About spaces"
 msgstr "关于空间"
-
-#: src/pages/recruiting/CalibrationRound.tsx
-msgid "Accepted. Finding more people."
-msgstr "已确认，正在扩大搜索。"
 
 #: src/components/integrations/IntegrationSetup.tsx
 msgid "Access token"
@@ -464,10 +472,6 @@ msgstr "所有账号，最近 {0} 天"
 msgid "All contacts"
 msgstr "全部联系人"
 
-#: src/pages/recruiting/RecruitingEvidenceTab.tsx
-msgid "All matches"
-msgstr "全部匹配"
-
 #: src/pages/recruiting/RecruitingAnalytics.tsx
 msgid "All metrics"
 msgstr "全部指标"
@@ -479,6 +483,10 @@ msgstr "全部满足"
 #: src/pages/recruiting/SequenceRuns.tsx
 msgid "All responses"
 msgstr "全部回复"
+
+#: src/pages/recruiting/RecruitingEvidenceTab.tsx
+msgid "All role match grades"
+msgstr "全部岗位匹配评级"
 
 #: src/pages/recruiting/AccountSequences.tsx
 #: src/pages/recruiting/RecruitingAnalytics.tsx
@@ -574,6 +582,11 @@ msgstr "API 密钥"
 msgid "Approval boundaries"
 msgstr "审批边界"
 
+#. placeholder {0}: money.format(budget.approvedTotalUsd)
+#: src/pages/recruiting/SearchRequestProgress.tsx
+msgid "Approved for this request {0}"
+msgstr "本次请求已授权 {0}"
+
 #: src/pages/ShellMessage.tsx
 msgid "archived"
 msgstr "已归档"
@@ -668,6 +681,10 @@ msgstr "平均任期"
 #: src/pages/recruiting/CrmWorkbench.tsx
 msgid "Awaiting feedback"
 msgstr "等待反馈"
+
+#: src/pages/recruiting/CurrentHardRequirements.tsx
+msgid "Awaiting sourced evidence for the current requirements."
+msgstr "当前要求仍缺少可核查的来源。"
 
 #: src/components/computer/FilesApp.tsx
 #: src/pages/recruiting/AddToSequenceDialog.tsx
@@ -801,6 +818,10 @@ msgstr ""
 msgid "Calendar days"
 msgstr "自然日"
 
+#: src/pages/recruiting/CalibrationRound.tsx
+msgid "Calibration accepted."
+msgstr "校准方向已确认。"
+
 #: src/App.tsx
 #: src/components/ServerRetryStatus.tsx
 msgid "Can't reach the server."
@@ -865,6 +886,10 @@ msgstr "候选人排序"
 #: src/pages/recruiting/CandidateDirectory.tsx
 msgid "Candidate table"
 msgstr "候选人表格"
+
+#: src/pages/recruiting/AssessmentCard.tsx
+msgid "Candidate-level source"
+msgstr "人选整条记录来源"
 
 #: src/pages/recruiting/CrmWorkbench.tsx
 #: src/pages/recruiting/InboxTab.tsx
@@ -1224,6 +1249,10 @@ msgstr "使用邮箱继续"
 #: src/pages/Auth.tsx
 msgid "Continue with Google"
 msgstr "使用 Google 继续"
+
+#: src/pages/recruiting/SearchRequestProgress.tsx
+msgid "Continuing this search would use more credits. You can raise the budget in chat."
+msgstr "继续搜索会消耗更多额度。你可以在聊天里提高这次搜索的预算。"
 
 #: src/pages/shell/ShellConversation.tsx
 msgid "Conversation"
@@ -1644,6 +1673,11 @@ msgstr "当前"
 msgid "Current company"
 msgstr "当前公司"
 
+#: src/pages/recruiting/CandidateDirectory.tsx
+#: src/pages/recruiting/CurrentHardRequirements.tsx
+msgid "Current hard requirements"
+msgstr "当前岗位硬性要求"
+
 #: src/components/AccountAccess.tsx
 msgid "Current password"
 msgstr "当前密码"
@@ -1762,6 +1796,22 @@ msgstr "发送时段和时区适用于整个邮件序列。"
 msgid "Delivery is not confirmed. Check the conversation before trying again."
 msgstr "送达尚未确认。请先查看对话，再决定是否重试。"
 
+#: src/pages/recruiting/SearchRequestProgress.tsx
+msgid "Search status unavailable. Service access needs attention."
+msgstr "暂时无法查询搜索状态，需要恢复服务访问权限。"
+
+#: src/pages/recruiting/SearchRequestProgress.tsx
+msgid "Search status unconfirmed. Checking the original search."
+msgstr "搜索状态待确认，正在核对原搜索任务。"
+
+#: src/pages/recruiting/SearchRequestProgress.tsx
+msgid "Search update delayed. Retrying automatically."
+msgstr "搜索进度更新延迟，系统会自动重试。"
+
+#: src/pages/recruiting/SearchRequestProgress.tsx
+msgid "Chat update paused"
+msgstr "聊天进度更新已暂停"
+
 #: src/components/MailReplyAskContent.tsx
 msgid "Delivery unconfirmed"
 msgstr "发送结果待确认"
@@ -1822,6 +1872,10 @@ msgstr "显示列"
 #: src/components/ComputersUnavailableHint.tsx
 msgid "Docker is configured but computers are not responding. Confirm the sandbox supervisor is running, then recreate the stack after changing .env."
 msgstr "Docker 已配置，但电脑没有响应。请确认沙盒管理程序正在运行，修改 .env 后重新创建服务。"
+
+#: src/pages/recruiting/CalibrationRound.tsx
+msgid "Does not qualify"
+msgstr "未达标"
 
 #: src/pages/recruiting/CandidateContactStop.tsx
 msgid "Don't contact again"
@@ -1930,6 +1984,18 @@ msgstr "思考强度：{0}"
 #: src/pages/recruiting/AllContacts.tsx
 msgid "Email"
 msgstr "邮箱"
+
+#: src/pages/recruiting/CandidateContactStop.tsx
+msgid "Email contact allowed"
+msgstr "允许邮件联系"
+
+#: src/pages/recruiting/ContactsTab.tsx
+msgid "Email contact permissions"
+msgstr "邮件联系权限"
+
+#: src/pages/recruiting/ContactsTab.tsx
+msgid "Email contact permissions for {name}"
+msgstr "{name} 的邮件联系权限"
 
 #. placeholder {0}: index + 1
 #: src/pages/recruiting/SequenceEditor.tsx
@@ -2212,10 +2278,6 @@ msgstr "第一页"
 msgid "First reply p50 · p95"
 msgstr "首次回复 p50 · p95"
 
-#: src/pages/recruiting/CandidateDirectory.tsx
-msgid "Fit"
-msgstr "匹配度"
-
 #: src/pages/recruiting/CriteriaEditor.tsx
 msgid "Fixed date"
 msgstr "固定日期"
@@ -2411,6 +2473,10 @@ msgstr "收件箱"
 #: src/pages/recruiting/AccountInbox.tsx
 msgid "Inbox conversations"
 msgstr "收件箱会话"
+
+#: src/pages/recruiting/CurrentHardRequirements.tsx
+msgid "Ineligible"
+msgstr "已排除"
 
 #: src/pages/InternalCostsSettingsPanel.tsx
 msgid "Input"
@@ -2631,6 +2697,7 @@ msgstr "正在加载追踪…"
 #: src/components/markdown-link-prompt.tsx
 #: src/components/StageTranscript.tsx
 #: src/pages/Auth.tsx
+#: src/pages/recruiting/SendQueue.tsx
 #: src/pages/recruiting/SequenceEditor.tsx
 #: src/pages/recruiting/SequenceRuns.tsx
 #: src/pages/recruiting/shared.tsx
@@ -2707,10 +2774,6 @@ msgstr "标为未读"
 #: src/pages/recruiting/SkillEvidence.tsx
 msgid "Match"
 msgstr "符合"
-
-#: src/pages/recruiting/RecruitingEvidenceTab.tsx
-msgid "Match group"
-msgstr "匹配分组"
 
 #: src/pages/recruiting/CandidateDirectory.tsx
 #: src/pages/recruiting/RecruitingEvidenceTab.tsx
@@ -2895,11 +2958,6 @@ msgstr "缺少姓名"
 msgid "Name: {0}"
 msgstr "姓名：{0}"
 
-#: src/pages/recruiting/CandidateDirectory.tsx
-#: src/pages/recruiting/RecruitingEvidenceTab.tsx
-msgid "Needs a closer look"
-msgstr "需要再看看"
-
 #: src/components/InactiveAsk.tsx
 #: src/lib/roster-status.ts
 #: src/pages/shell/Transcript.tsx
@@ -2943,7 +3001,6 @@ msgid "New password"
 msgstr "新密码"
 
 #: src/pages/shell/RecruitingNavigation.tsx
-#: src/pages/shell/useShellController.tsx
 msgid "New role"
 msgstr "新岗位"
 
@@ -3135,6 +3192,11 @@ msgstr "此范围内没有已保存的邮件序列。"
 msgid "No schedules returned."
 msgstr "未返回日程。"
 
+#: src/pages/recruiting/RecruitingEvidenceTab.tsx
+#: src/pages/recruiting/useRoleMatchGrade.ts
+msgid "No search grade recorded"
+msgstr "暂无搜索评级记录"
+
 #: src/pages/recruiting/AccountSequences.tsx
 msgid "No sequences match these filters."
 msgstr "没有符合筛选条件的邮件序列。"
@@ -3193,6 +3255,10 @@ msgstr "已加载邮件中没有未读会话。"
 msgid "No usage yet"
 msgstr ""
 
+#: src/pages/recruiting/CurrentHardRequirements.tsx
+msgid "No verification is available for this row."
+msgstr "此人暂无岗位要求核实记录。"
+
 #: src/pages/recruiting/CriteriaEditor.tsx
 msgid "NOT"
 msgstr "非"
@@ -3205,6 +3271,12 @@ msgstr "不合适"
 msgid "Not a fit: {name}"
 msgstr "不合适：{name}"
 
+#: src/pages/recruiting/AssessmentCard.tsx
+#: src/pages/recruiting/CandidateDirectory.tsx
+#: src/pages/recruiting/SkillEvidence.tsx
+msgid "Not checked"
+msgstr "尚未核实"
+
 #: src/pages/recruiting/SendQueue.tsx
 msgid "Not emailed yet: {waitingNames}"
 msgstr "还没收到：{waitingNames}"
@@ -3213,20 +3285,10 @@ msgstr "还没收到：{waitingNames}"
 msgid "Not interested"
 msgstr "不感兴趣"
 
-#: src/pages/recruiting/CandidateDirectory.tsx
-#: src/pages/recruiting/RecruitingEvidenceTab.tsx
-msgid "Not rated yet"
-msgstr "还没评分"
-
 #: src/pages/recruiting/SequenceOverview.tsx
 #: src/pages/recruiting/SequenceRuns.tsx
 msgid "Not reported"
 msgstr "未报告"
-
-#: src/pages/recruiting/CandidateDirectory.tsx
-#: src/pages/recruiting/RecruitingEvidenceTab.tsx
-msgid "Not reviewed yet"
-msgstr "还没评估"
 
 #: src/pages/recruiting/AddToSequenceDialog.tsx
 #: src/pages/recruiting/SequenceEditor.tsx
@@ -3407,6 +3469,14 @@ msgstr "原邮件"
 msgid "Original email content"
 msgstr "原始邮件内容"
 
+#: src/components/MailReplyAskContent.tsx
+msgid "Original email preview"
+msgstr "原邮件预览"
+
+#: src/components/MailReplyAskContent.tsx
+msgid "Original email text"
+msgstr "原邮件正文"
+
 #: src/pages/shell/chat-context.tsx
 msgid "Original message unavailable"
 msgstr "原消息不可用"
@@ -3492,7 +3562,6 @@ msgstr "覆盖不完整"
 
 #: src/pages/recruiting/AssessmentCard.tsx
 #: src/pages/recruiting/CandidateDirectory.tsx
-#: src/pages/recruiting/RecruitingEvidenceTab.tsx
 #: src/pages/recruiting/SkillEvidence.tsx
 msgid "Partial match"
 msgstr "部分符合"
@@ -3550,6 +3619,11 @@ msgstr "暂停发送"
 msgid "Paused"
 msgstr "已暂停"
 
+#: src/pages/recruiting/CalibrationRound.tsx
+#: src/pages/recruiting/CurrentHardRequirements.tsx
+msgid "Pending verification"
+msgstr "待核实"
+
 #: src/pages/recruiting/TalentInsights.tsx
 msgid "People"
 msgstr "人员"
@@ -3599,6 +3673,10 @@ msgstr "为选中的 {0} 位候选人准备一份可以发给客户的短名单 
 #: src/pages/recruiting/AddToSequenceDialog.tsx
 msgid "Prepare adding exactly {0} selected people to the saved sequence {1} in role {2}. Verify this exact saved sequence, sender and current enrollment before changing anything. Sender: {3}. Requested start: {schedule}. Use saved email addresses only; resolve missing addresses with me before enrollment. Show the final recipients, content and schedule in the existing approval flow before any sending."
 msgstr "准备将恰好 {0} 位已选人员添加到岗位 {2} 中已保存的邮件序列 {1}。更改前，核实此确切序列、发件人及当前加入情况。发件人：{3}。请求的开始时间：{schedule}。仅使用已保存的邮箱；加入前与我确认并解决缺失邮箱。发送前，通过现有审批流程展示最终收件人、内容和发送安排。"
+
+#: src/pages/recruiting/SearchRequestProgress.tsx
+msgid "Preparing chat update"
+msgstr "正在准备聊天进度更新"
 
 #: src/pages/recruiting/ProfileTimeline.tsx
 msgid "Present"
@@ -3982,6 +4060,10 @@ msgstr "正在回复 {0}"
 msgid "Request review"
 msgstr "请求评审"
 
+#: src/pages/recruiting/AssessmentCard.tsx
+msgid "Requirement-level source"
+msgstr "本项要求来源"
+
 #: src/pages/recruiting/RecruitingEvidenceTab.tsx
 msgid "Research round"
 msgstr "调研轮次"
@@ -4187,6 +4269,12 @@ msgstr "岗位详情"
 msgid "Role for new sequence"
 msgstr "新邮件序列所属职位"
 
+#: src/pages/recruiting/CandidateDirectory.tsx
+#: src/pages/recruiting/RecruitingEvidenceTab.tsx
+#: src/pages/recruiting/useRoleMatchGrade.ts
+msgid "Role match grade"
+msgstr "岗位匹配评级"
+
 #: src/pages/recruiting/RecruitingRolesDirectory.tsx
 msgid "Role pages"
 msgstr "职位列表分页"
@@ -4220,6 +4308,10 @@ msgstr "例行任务"
 #: src/pages/recruiting/KruitWorkMenu.tsx
 msgid "Routines"
 msgstr "例行任务"
+
+#: src/pages/recruiting/CurrentHardRequirements.tsx
+msgid "Ruled out by the recruiter."
+msgstr "招聘者已排除此人。"
 
 #: src/pages/shell/ShellPanelContent.tsx
 msgid "Run time must be in the future."
@@ -4409,6 +4501,10 @@ msgstr "搜索应用"
 msgid "Search bots and switch conversations"
 msgstr "搜索助手并切换对话"
 
+#: src/pages/shell/RecruitingNavigation.tsx
+msgid "Search budget needs review"
+msgstr "需确认后续搜索预算"
+
 #: src/pages/recruiting/AllContacts.tsx
 msgid "Search by name, company, etc."
 msgstr "按姓名、公司等搜索"
@@ -4421,6 +4517,10 @@ msgstr "搜索候选人"
 msgid "Search contacts"
 msgstr "搜索联系人"
 
+#: src/pages/recruiting/SearchRequestProgress.tsx
+msgid "Search in progress"
+msgstr "搜索进行中"
+
 #: src/components/integrations/IntegrationSetup.tsx
 msgid "Search integrations.sh"
 msgstr "搜索 integrations.sh"
@@ -4432,6 +4532,10 @@ msgstr "搜索已加载的候选人"
 #: src/pages/recruiting/AccountInbox.tsx
 msgid "Search mail…"
 msgstr "搜索邮件…"
+
+#: src/pages/shell/RecruitingNavigation.tsx
+msgid "Search receipt unconfirmed"
+msgstr "搜索回执待核实"
 
 #: src/pages/shell/ShellConversation.tsx
 msgid "Search refinement"
@@ -4469,6 +4573,10 @@ msgstr "搜索邮件序列"
 #: src/pages/recruiting/AccountSequences.tsx
 msgid "Search sequences…"
 msgstr "搜索邮件序列…"
+
+#: src/pages/shell/RecruitingNavigation.tsx
+msgid "Search stopped"
+msgstr "搜索已停止"
 
 #: src/pages/recruiting/RecruitingAnalytics.tsx
 msgid "Search…"
@@ -4897,6 +5005,11 @@ msgstr "原文"
 msgid "Source unavailable"
 msgstr "来源不可用"
 
+#. placeholder {0}: progress.sourceProgress.sources
+#: src/pages/recruiting/SearchRequestProgress.tsx
+msgid "Source updates received: {0}"
+msgstr "已收到 {0} 条来源更新"
+
 #: src/pages/recruiting/AssessmentCard.tsx
 msgid "Sources"
 msgstr "来源"
@@ -4908,6 +5021,16 @@ msgstr "朗读"
 #: src/pages/ShellMessage.tsx
 msgid "Speak this reply"
 msgstr "朗读这条回复"
+
+#: src/pages/shell/RecruitingNavigation.tsx
+msgid "Spending limit reached"
+msgstr "已达到费用上限"
+
+#. placeholder {0}: money.format(budget.settledUsd)
+#. placeholder {1}: money.format(budget.reservedUsd)
+#: src/pages/recruiting/SearchRequestProgress.tsx
+msgid "Spent {0} · Reserved {1}"
+msgstr "已花 {0} · 在途预留 {1}"
 
 #: src/lib/user-error.ts
 msgid "SSO is temporarily unavailable. Try again."
@@ -5027,12 +5150,6 @@ msgstr "已停止。"
 #: src/pages/recruiting/RecruitingAnalytics.tsx
 msgid "Stored CRM messages only. Native and imported correspondence are not included. Complete first-contact and shortlist history, automated-reply classification, and unmatched identities are unknown."
 msgstr "仅包含已存储的 CRM 邮件，不含原生及导入的邮件记录。完整的首次联系和候选名单历史、自动回复分类及未匹配的人员身份均未知。"
-
-#: src/pages/recruiting/AccountInbox.tsx
-#: src/pages/recruiting/CandidateDirectory.tsx
-#: src/pages/recruiting/RecruitingEvidenceTab.tsx
-msgid "Strong Match"
-msgstr "强匹配"
 
 #: src/components/MailReplyAskContent.tsx
 #: src/pages/recruiting/SequenceEditor.tsx
@@ -5157,8 +5274,8 @@ msgid "The API did not come back. Refresh this page."
 msgstr "API 未恢复。请刷新此页面。"
 
 #: src/components/MailReplyAskContent.tsx
-msgid "The candidate asked what you haven't told me. Answer it in the reply:"
-msgstr "候选人问了你还没告诉我的事，请在回复里答上："
+msgid "Questions from the candidate"
+msgstr "候选人提出的问题"
 
 #: src/lib/browser-notifications.ts
 #: src/pages/shell/useShellController.tsx
@@ -5189,6 +5306,14 @@ msgstr "招聘团队尚未准备就绪。"
 #: src/pages/shell/useShellController.tsx
 msgid "The reply stopped. Try again."
 msgstr "回复已中断，请重试。"
+
+#: src/pages/recruiting/CurrentHardRequirements.tsx
+msgid "The saved findings do not cover the current requirements."
+msgstr "已保存的证据未覆盖当前岗位要求。"
+
+#: src/pages/shell/RecruitingNavigation.tsx
+msgid "The search service declined payment"
+msgstr "搜索服务未接受付款"
 
 #: src/components/MailReplyAskContent.tsx
 msgid "The sending address changed. Prepare a new reply for review."
@@ -5294,6 +5419,10 @@ msgstr "对话"
 #: src/pages/recruiting/RecruitingAnalytics.tsx
 msgid "Through (UTC)"
 msgstr "截至（UTC）"
+
+#: src/pages/shell/RecruitingNavigation.tsx
+msgid "Time limit reached"
+msgstr "已达到时间上限"
 
 #: src/pages/recruiting/EmailConversation.tsx
 msgid "Time not recorded"
@@ -5567,6 +5696,10 @@ msgstr "UTC · 仅绘制已记录的发送时间"
 msgid "Value"
 msgstr "值"
 
+#: src/pages/recruiting/CurrentHardRequirements.tsx
+msgid "Verified"
+msgstr "已核实"
+
 #: src/lib/user-error.ts
 msgid "Verify your email first. We sent you a new link."
 msgstr "请先验证邮箱，我们已重新发送验证链接。"
@@ -5724,12 +5857,6 @@ msgstr "处理中…"
 msgid "Worth checking"
 msgstr "需要留意"
 
-#: src/pages/recruiting/AccountInbox.tsx
-#: src/pages/recruiting/CandidateDirectory.tsx
-#: src/pages/recruiting/RecruitingEvidenceTab.tsx
-msgid "Worth Talking"
-msgstr "值得沟通"
-
 #: src/pages/recruiting/SequenceRuns.tsx
 msgid "Wrong person"
 msgstr "联系对象有误"
@@ -5777,3 +5904,71 @@ msgstr "你的名字"
 #: src/pages/recruiting/SequenceEditor.tsx
 msgid "Your saved sequence will stay unchanged."
 msgstr "已保存的邮件序列将保持不变。"
+
+#: src/pages/recruiting/AccountInbox.tsx
+#: src/pages/recruiting/CandidateDirectory.tsx
+msgid "Recruiter-provided · contacted"
+msgstr "招聘者提供 · 已联系"
+
+#: src/pages/recruiting/InterviewAttendees.tsx
+msgid "Awaiting response"
+msgstr "等待回复"
+
+#: src/pages/recruiting/InterviewAttendees.tsx
+msgid "Tentatively accepted"
+msgstr "暂定参加"
+
+#: src/pages/recruiting/InterviewAttendees.tsx
+msgid "Accepted invitation"
+msgstr "已接受邀请"
+
+#: src/pages/recruiting/InterviewAttendees.tsx
+msgid "Declined"
+msgstr "已拒绝"
+
+#: src/pages/recruiting/CandidateSubsetReport.tsx
+msgid "{count} of {populationCount} supported"
+msgstr "共 {populationCount} 人，{count} 人有证据支持"
+
+#: src/pages/recruiting/CandidateSubsetReport.tsx
+msgid "Review incomplete"
+msgstr "审阅尚未完成"
+
+#: src/pages/recruiting/CandidateSubsetReport.tsx
+msgid "Supported"
+msgstr "有证据支持"
+
+#: src/pages/recruiting/CandidateSubsetReport.tsx
+msgid "Reviewed without supporting evidence"
+msgstr "已审阅，未找到支持证据"
+
+#: src/pages/recruiting/CandidateSubsetReport.tsx
+msgid "None"
+msgstr "无"
+
+#: src/pages/recruiting/CandidateSubsetReport.tsx
+msgid "Unresolved"
+msgstr "待确认"
+
+#: src/pages/recruiting/CandidateSubsetReport.tsx
+msgid "Open role results"
+msgstr "打开岗位结果"
+
+#: src/pages/ShellMessage.tsx
+msgid "Forwarded from Kruit"
+msgstr "转发自 Kruit"
+#: src/components/MailReplyAskContent.tsx
+msgid "Candidate replied"
+msgstr "候选人已回复"
+
+#: src/pages/recruiting/CurrentHardRequirements.tsx
+msgid "Meets requirements"
+msgstr "符合要求"
+
+#: src/pages/recruiting/CurrentHardRequirements.tsx
+msgid "More evidence needed"
+msgstr "需要更多佐证"
+
+#: src/pages/recruiting/CandidateContactStop.tsx
+msgid "Outreach stopped for this role."
+msgstr "已停止此岗位的联系。"

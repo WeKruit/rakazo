@@ -1,3 +1,4 @@
+import { InterviewAttendees } from "./InterviewAttendees";
 import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Badge,
@@ -29,6 +30,7 @@ export function InterviewCalendar({
   events,
   timeZone,
   initialDate,
+  initialEventId,
   contextLabel,
   now,
   showActivity = true,
@@ -39,6 +41,7 @@ export function InterviewCalendar({
   /** Display timezone; defaults to the browser's named timezone, with UTC as a safe fallback. */
   timeZone?: string;
   initialDate?: Date;
+  initialEventId?: string;
   contextLabel?: string;
   now?: Date;
   showActivity?: boolean;
@@ -54,10 +57,18 @@ export function InterviewCalendar({
   const [zone, setZone] = useState(() =>
     timeZone ? validCalendarZone(timeZone) || "UTC" : localZone,
   );
-  const [anchor, setAnchor] = useState(() => calendarDay(initialDate ?? currentTime, zone));
+  const initialEvent = events.find((event) => event.id === initialEventId);
+  const [anchor, setAnchor] = useState(() =>
+    calendarDay(
+      initialEvent && Number.isFinite(Date.parse(initialEvent.start))
+        ? new Date(initialEvent.start)
+        : (initialDate ?? currentTime),
+      zone,
+    ),
+  );
   const [dayIndex, setDayIndex] = useState(0);
   const [status, setStatus] = useState<string[] | null>(null);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(initialEventId ?? null);
   const scroll = useRef<HTMLElement>(null);
   const opener = useRef<HTMLButtonElement | null>(null);
   const rail = useRef<HTMLElement>(null);
@@ -132,6 +143,12 @@ export function InterviewCalendar({
     restoreEvent.current = null;
     target?.focus({ preventScroll: true });
   }, [selected]);
+
+  useEffect(() => {
+    if (selected?.id && selected.id === initialEventId) {
+      rail.current?.scrollIntoView?.({ block: "nearest" });
+    }
+  }, [selected?.id, initialEventId]);
 
   const dayLabel = (day: string, weekday: "short" | "long" = "short") =>
     new Intl.DateTimeFormat(locale, {
@@ -514,6 +531,7 @@ export function InterviewCalendar({
         {showActivity && selected ? (
           <aside
             ref={rail}
+            data-selected-event-id={selected.id}
             aria-label={t`Event details`}
             aria-live="polite"
             className="min-w-0 space-y-3 rounded-lg border bg-card p-3 text-sm"
@@ -572,7 +590,9 @@ export function InterviewCalendar({
                   <dt className="text-xs text-muted-foreground">
                     <Trans>Attendees</Trans>
                   </dt>
-                  <dd className="break-words">{selected.attendees.join(", ")}</dd>
+                  <dd className="break-words">
+                    <InterviewAttendees event={selected} />
+                  </dd>
                 </div>
               ) : (
                 <div>

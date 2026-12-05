@@ -1,5 +1,54 @@
 # Lessons
 
+- Test recipient restrictions at the delivery provider, including all pages of a campaign, automatic copies, and existing calendar guests. Verify the policy on the environment that actually serves the shared staging hostname.
+
+- Classify failed simulator and reviewer commands at the process boundary. A missing actor turn leaves the product journey untested and must keep the release gate closed.
+
+- Measure the signed-in home greeting independently of its analytics drill-down. Loading the drill-down should start when the recruiter opens it.
+
+- Exercise full-message replies and selected-text replies separately. Put decisive text past the old cutoff and check the receiving agent’s input, including tool results replayed from storage.
+
+- Check the receiving agent’s input against the original forwarded message, including the end of the body, source thread and attachment references. A delivery receipt alone only verifies transport.
+
+- Test document intake with the role identity only in the attachment. Providing the title in chat can hide a reviewer that never received the document.
+
+- Verify the native message receipt when a router opens a staffed role. The new role, its saved brief, and a ready SDK peer all precede delivery of the recruiting assignment.
+- Give a simulated recruiter separate labeled fields for independently answerable decisions. Preserve an unanswered field and never manufacture an answer for another candidate.
+
+- A failed read of the current recipients cannot establish that an approved email changed. Interrupt the connector immediately after approval, restore it, and verify exactly one provider submission under the original approval. Repeat with the draft edited during the outage and verify zero sends.
+
+- Open a candidate reply card while its SDK tool is still running and try the actual Send control. The role's pending card and its intended effect already accept an approval at that point. Verify the resulting provider receipt on the original thread.
+- Compare the identity from role Results with the key accepted by the decision writer. A recruiter-provided recipient with a real outreach receipt must support the same role-scoped hold and resume as a sourced person.
+
+- A completed mail archive can still be unreachable in the role. Reopen the same email-only candidate from the recruiter’s directory and check the original résumé and preferred contact in the drawer.
+
+- Verify explicit sourcing exclusions again when collecting provider results. Keep the original response intact, and match the excluded profile identity so another person with the same name can still qualify.
+- A model-authored email establishes who wrote the words. To test autonomous correspondence, also record who chose the timing, recipient, original message and whether to answer at all.
+
+- A configured language service passed its setup probe while incoming Exa results skipped it. Trace the original person, current requirement and provider evidence through the production worker to the actual recruiter count. Replay two workers and a partial provider reply.
+- The short role form discarded the evidence method, so an old assertion could qualify someone without a language check. Preserve the method when authoring a brief and invalidate it when the requirement changes. Distinguish an outstanding check with original text from a genuine sourcing shortfall before spending again.
+- Updating the runtime correspondence skill left the distributable plugin behind. Compare the shipped plugin with all approved product skill bodies whenever either changes.
+
+- A design gave an account maintainer control over personal skills. Each user manages their own reusable procedures and preferences. Apply upstream maintenance and release review to externally sourced or product-wide skills.
+
+- The candidate directory and inbox rewrote Exa's grade into a recommendation. Render the grade from the original record and use the provider's own grade vocabulary for filtering.
+- Refreshing only the newest mail drafts left older loaded approvals outside the read. Refresh all displayed pages after a message update and verify the visible outcome across a disconnected Inbox tab and the approving role tab.
+- An Inbox tab kept showing a pending card after reconnecting without a replayed event. Connect the shared query client to browser focus and network changes, then reopen an older approval whose state changed while the recruiter was offline.
+- A delivery attempt left a paid search result stranded when the role model stopped. Save the provider’s evidence against the original request, track its delivery until publication, and verify the saved and shared counts separately after the recruiter returns.
+- A CRM-linked role showed current search progress in navigation but omitted it from Results. Open the actual bound role at desktop and mobile widths and compare both views against the same request.
+- A follow-up roster was published without its spreadsheet. Download the artifact from that exact message after calibration, compare its rows to the people newly presented and replay the publishing call to verify it reuses the file.
+- Refreshing Inbox temporarily discarded the open conversation during an interruption. Keep its identity scoped to the same account, role, mail source and message selection while fetching a new version. Remove the previous read immediately on access denial.
+
+- A recruiter could approve the profile after seeing nine people. Validate the size of the calibration sample when publishing it and when accepting it. The verified count answers a separate question and can be zero even after ten people have been presented.
+- A field-path requirement hid the provider's own confirmed findings. Preserve the provider's score, explanation and citation scope together. An attributed row-level source can accompany explicit findings on that person.
+- A simulated recruiter rejected a prescreen requested by an approved role policy because the reviewer never received the policy. Give the evaluator the exact source the product saw before asking it to verify a factual claim.
+- Returning from Results to the same role can change the query string without changing the pathname. Verify that the role composer appears before the simulated recruiter types.
+- A profile opened in a second tab while the browser evaluator kept describing the first. Record each link destination the browser actually opened and distinguish visiting that link from verifying its contents.
+- Calendar browser tests reported an unknown API call after the app began subscribing to space updates. Exercise the current subscription contract in the fixture while keeping unknown calls visible.
+- The old acceptance reader treated two grade labels as the qualified count. Read the same request progress as the role page and verify it against the original per-person findings.
+- Two jobs could spend the same remaining account balance. Reserve once at dispatch and settle the original reservation against the provider's final cost.
+- Stopping between provider submission and scheduling its first check left a job running or stuck. Check the saved stop status at collection and resume the original run when the recruiter restarts it.
+
 One line per miss: what happened, then the rule that prevents it. Read before starting work; add a
 line after a false "done", a reverted fix, a correction from the maintainer, or the same bug twice.
 Keep it public-safe (no names, accounts or customer data) and under about 40 lines: merge a lesson
@@ -346,3 +395,150 @@ that repeats into the existing line instead of adding another.
 - 2026-11-30 — Two devices can submit the same option on an ordinary card. Compare the decision with the original card after the transaction lock. A repeated answer must never be delivered as a new recruiter message. Wait for both SDK runs to settle before counting roles, then test a deliberately new request separately.
 - Check each edited recruiting instruction in its installed skill as well as the product source. Exercise the account route, approved timing and recipient separately, and check the skill still fits its 8,000-character limit.
 - For opposite answers from two devices, compare when the second answer entered the original card’s session with when the role creation committed. Test both arrival orders and an answer after commit using two actual logins.
+- A recruiter may reject one person without rejecting everyone with the same title. Clarify the scope of ambiguous feedback before changing a role’s search, including the wording of the next query.
+- Check the downloadable CSV from the same published roster in subsequent rounds as well as in calibration. A message that mentions an attachment is insufficient evidence that a recruiter can open it.
+- A reservation may cover work already in flight. Release the resulting list and files independently of the decision to authorize another paid search.
+
+- Bind a roster download check to the published message and its attachment ID. A progress update can mention the same person or filename earlier. Capture the authenticated file hash and the browser download while the test instance is still available.
+
+
+- 2026-12-01: The mail journey proved that the role agent remembered a résumé URL, but the recruiter could not reopen it from the person's profile. For materials and contact changes, check the original message, exact person and role, retained reference or bytes, access rights, and a fresh login. Vary the purpose independently of the file type or service. For shared questions or group sends, verify the single human decision against every individual thread and the people intentionally excluded.
+
+- 2026-12-01: Count qualified people when the current request’s sourced Exa records commit to role Results. Verify the open browser, the request’s remaining count and the next paid search with the role chat paused. Test a promised chat summary or CSV against its own receipt. Keep a regression on the owning product module when a new scenario changes its acceptance criteria.
+
+- 2026-12-01: Reproduce reconnects with a role already open and the browser actually offline. A fresh sidebar count can coexist with stale candidate rows. Reopen the same module until the visible person and the count agree after reconnect. Keep the candidate’s first credited search request when a second request arrives before a chat summary.
+
+- For a résumé supplied through Drive, test the provider's file response and reopen the stored bytes under the original candidate and role. A successful permission check can precede a truncated download or a permission change. Compare the size and checksum before reporting an original saved.
+
+- Exercise a named personal skill through the ordinary conversation in each assigned and unassigned role. Use the same scoped catalog for native discovery and explicit invocation, then compare the actual model inputs for the private skill body.
+
+- Follow a recruiter-provided address from the first observed send to its role profile. Reopen a saved item after the person gains a sourced or CRM identity, after a verified address change, and with conflicting identifiers. Check both the number of visible people and access to the original material.
+
+- A periodic mail preview reached the role before the full message and suppressed its delivery. Have the scan and push paths hand off the same source-scoped original. Replay both arrival orders and two mailboxes that use the same provider ID, then verify independently what reached the inbox and what the role saved in the person's profile.
+
+- Keep one owning module on each historical expectation and journey. Link a newer scenario only when the actual acceptance condition carries over. When a failure spans search, mail, or profile views, trace the same request, person, role and source across the handoff and reopen the first module that lost that record.
+
+- Review the maintainer instructions alongside the prompts that reach the product. A sourcing request starts in the current turn and may fulfill its target after that turn ends. Use the same request and verified Results count when resuming, reporting progress or deciding to stop.
+
+- A search provider can replay an event older than the last cursor. Preserve event identities with the original search and recheck ownership when its response arrives. Read the actual translated progress in a production browser build. An English fixture and ten equally incomplete translation catalogs missed the opaque message ID shown to recruiters.
+
+- Save the first mailbox scan window before reading the first page. Test a restart after the discovery window expires, including an item on that page that had not been visited. Check the actual role inputs as well as the inbox.
+- Verify material filing from the same role, person and original email. A successful inbox insert can precede a filing decision. Preserve identity resolution and completed filing as distinct observations through the API, the profile and the acceptance reviewer.
+- Resolve a lost database acknowledgement against the stored attachment provenance before deleting uploaded bytes. When two Drive permission reads overlap, preserve the newer observation across out-of-order completions.
+
+- Exercise shared failure conditions through each product entry point. A candidate-mail attachment survived a lost commit acknowledgement while a Files upload lost its bytes. Reopen the result via the ordinary download route after retry and after deletion.
+- Verify the scheduler around each durable cursor. A CRM page can preserve its offset while its caller discards it. For an existing provider run, observe both the next retry and what the recruiter sees. Keep the first database deadlock record when an isolated rerun passes.
+
+- Batch candidate mailbox reads by correspondent but keep thread-only evidence local to the original that selected it. Compare each result with opening that original alone, including when a provider preview updated recipients after full text was retained.
+- A stop serializes other thread writers while in-flight history commits still need to verify their thread foreign key. Test the overlap directly. Recovery of an unavailable provider read must stay bound to its original search or sync page.
+- Verify each candidate email against its role-scoped filing outcome. SDK consumption, an approved reply and provider delivery each establish a different action. A saved résumé or contact needs its own receipt.
+
+- Ask independent recruiters to locate and approve the actual drafts for their recipients. Count the stored review items, then verify each approved message in its original mailbox thread. A sample written in chat gives no evidence of a pending action.
+
+- 2026-12-01 招聘审批必须分别核对原卡、人审回执、原 effect 的实际执行和收件人邮箱。相邻两次批准在同一个岗位 worker 上复用 SDK 会话时也要逐封核验。单人来信触发的通知只能说明已读取的事实。
+
+- 2026-12-01 从真实岗位会话检查是否打开了写信技能。只把字段写进技能正文，仍可能得到含未知变量的面试后模板。审批恢复后另查原信、人审答复和实际收件人回执。
+
+- 2026-12-01 同一岗位验收要分别核对招聘者原话、岗位收到的任务、搜索启动回执和 Results 人数。技术服务的运行上限不能充当招聘者给出的预算。预约邀请需分别核对原卡正文、日历事件和参与人收件回执。
+
+- 2026-12-01 · 岗位 Inbox 和全局 Inbox 要用同一份已归属岗位的往来记录验收，逐封核对身份、线程和附件。浏览器验收应让招聘者看见当前弹窗的正文和可用按钮。
+
+- 2026-12-01 · 岗位历史查询要用招聘者记得的短句检索原话，并分别核对停止时和恢复后的人数。名单行持续展示每个人当前的邮件联系权限；停联、恢复和实际发送各自从原始记录验证。
+
+- 2026-12-01 · 聊天引用只有在抽屉能表达完整目的地时才打开抽屉。包含岗位子页、笔记或用户设置的链接，必须通过招聘者实际点击及刷新验证；另开窗口直接访问无法发现参数在首次点击时丢失。
+
+- 2026-12-02 · 邮箱连接后用已经在线的岗位会话验证一次真实转交。收件工具清单会随授权变化，恢复必须带回原请求、当前岗位和既有审批，验收核对实际测试收件箱。
+
+- 2026-12-02 · 隔离外联验收用同一个已登记邮箱生成招聘者需求、限制审批收件人并核对邮件。将测试拦截与招聘者拒绝分别记录。
+
+- 2026-12-02 · 找人验收沿用用户授权的任务总额、账户余额和每轮人数；启动器曾遗留每次 $0.10，导致两次请求都在到达 Exa 前被测试设施拒绝。以服务商创建和完成回执核对实际执行。
+
+- 2026-12-02 · 从真实已结算的 Exa JSON 验证同人同项的引用。供应商可以在每项结论里给 URL，同时把 grounding 挂在该人的硬条件列表。寻访、进度和界面须通过同一个读取接口复用原件；更新读取规则时，也要用旧记录在 PostgreSQL 重放。
+
+- 2026-12-02 · 招聘者可以先在连接卡旁打字，再完成 OAuth。用两种顺序验证已经打开的岗位会话读到新授权，沿用原邀请并且只申请一次发送审批。
+
+- 2026-12-02 · 产品寻访验收从岗位 Results 原样读取 Exa 等级、解释、原回执及当前资格原因。独立评审把这份记录与同一岗位、同一人的原件核对；缺少字段和真实零分要分别保留。
+
+- 2026-12-02 · 首次 Gmail 批准同样产生逐人服务商回执。主聊与岗位按同一发件账号及服务商消息 ID 对账；批次成功、单次执行和同封回执的重复观测不能算成多封。
+
+- 2026-12-02 · 两名自主候选人都可以合理选择只给面试时间。要验收简历链路，让招聘者有真实的归档需求，然后独立核对候选人自己的原信、岗位中的文件和浏览器实际读回的字节。未发生的分支单列。
+
+- 2026-12-02 · 候选人用获批的转发地址确认面试时，原信可能只含邮箱身份。约面和归档共用数据库里的已批准收件人与已投递原信，核对同岗、同邮箱与同一线程；相同地址的新线程仍需独立证据。
+
+- 2026-12-02 · 原始 Gmail thread 可以没有 campaign；多次查询同一个消息时，简略行不能抹掉已有的方向和邮箱。验收从岗位收件箱实际展开来往双方的每封信，同一线程号在不同邮箱仍保持隔离。
+
+- 2026-12-02 · 截断长聊天页面的验收摘录时保留屏幕上实际可见的消息，并标出截断。用原截图复核“页面空白”，滚动到历史位置时不能把屏外的新消息算作已看见。
+
+- 2026-12-02 · 收件方收到附件、聊天里能下载源文件，都不能证明发件箱原信显示了正确版本。从真实投递回执、获批收件人与不可变文件版本核对发件箱附件，再通过原来的权限校验打开。
+
+- 2026-12-02 · 岗位和主聊汇报搜索时，用当前请求账本区分结算、预留和获批上限。问名单里的某项额外条件时，逐人查证，按同一岗位版本的候选人标识生成名单与人数。验收同时核对岗位原话、主聊回话、Results 和原始回执。
+
+- 2026-12-02 · 核对跨会话工具调用时，把“请求是否交给指定岗位”和“指定岗位交回了哪份业务原件”各自对到原生回执。只查到同样的名单或人数，无法证明原报告已交付。至少用一次隔轮提问和一次重开页面检验同一个业务对象。
+
+- 2026-12-02 · 验收个人邮箱发件时，先核对测试账号的实际发件路线。把工具发现、调用参数、产品拒绝回执、审批和实际投递分别记录；一个正确拒绝也可能揭示测试给错了账号。
+
+- 2026-12-02 · 单人来信通知只能证明本人的变化。整组状态必须注明读到何时，并从实际发件邮箱逐人核对；验收应比较来信落库、通知入队、主聊公开答复三个时间。
+
+- 2026-12-02 · 验个人邮箱来信时，让候选人在已批准首邀的原线程回复，招聘者在下一次定时检查前打开 Inbox。分别记录邮箱到件、归档记录、主聊能打开的原件和逐人跟进回执。
+
+- 2026-12-02 · 招聘者要求「打开原信」时，以其实际打开的原件验收。从已批准的逐人草稿核对实收地址、正文及出信的 In-Reply-To，再看招聘者能否在自己的页面打开对应消息。仅有已读回执或文本中的地址仍会留下最后一步断点。
+
+- 2026-12-02 · 同一候选人的寻访来源和后来在邮件中提交的材料有不同的时间与范围。回答“档案里有什么”时，用招聘者看到的该人该岗材料读回核实。含文件引文的写入遭拒后，复核成功重试是否仍保存同一来源，单次工具成功不能证明原任务完成。
+
+- 2026-12-02 · 招聘者下载的名单也属于产品界面。验收应从同一份有来源的搜索回执核对页面与 CSV 的原始分数、证据和待确认原因，并检查面向招聘者的字段名称。
+
+- 从有一个待办的旧岗位打开手机 Kruit，发送另一家公司的 JD。端到端核对入口、消息目的地、附件归属、新岗收到的任务、自动跳转与旧岗版本。在启动前阻止搜索的本地决定必须到达岗位助手，避免误报供应商错误或费用。
+
+- 2026-12-02 · 手机开岗验收同时核对刚出现的岗位卡、Kruit 交接回复、岗位里的正式名称与原始 JD。岗位后来改对名称，不能证明第一张卡正确；交接回复在 SDK 确认送达后验收。
+
+- Verify attachment support through the agent’s authorized reader and a subsequent recruiting action. A successful ZIP upload previously left every member unreadable.
+- Exercise handoffs across recruiter turns: persist the selected source request and attachment in the destination role, then verify the destination can read it and that the mobile transcript clearly identifies the forwarded request.
+
+- Verify a directly supplied candidate in both the role and account Contacts before using their saved identity for Gmail. A send receipt establishes delivery, and the recruiter’s original instruction establishes role membership.
+
+- Verify search history exclusions against the original structured identities in both the outgoing request and the persisted results. Reading an attachment preview or mentioning its filename does not establish exclusion.
+
+- Test the last line of long approval copy in a narrow viewport and the last recipient in a large batch. Recruiters must be able to inspect every message before authorizing the send.
+
+- Exercise first contact with the same person in two roles. Check the originating role on sent and uncertain receipts before suppressing a new introduction, while honoring account-wide do-not-contact instructions.
+
+- When a recruiting search uses past employment as a preference, verify the original provider schema, the preserved work history and the recruiter’s final grouping together. Exercise delivery in a conversation language that differs from the browser locale, and confirm that a candidate record and its external source have distinct accessible actions.
+
+- When a second read of an email omits mailbox identity, verify that the original remains readable and can still open a reply approval for the same role and connected mailbox. Exercise the existing provider thread through the send tool.
+
+- Verify the assistant's next reply after a recruiter declines a card. A decline closes that item and supplies no evidence about other pending approvals.
+- Carry the requested discovery batch size through the role tool, saved dispatch binding and provider output schema. A calibration sample and the full role target can both be larger than the latest requested batch.
+- A profile stays open while candidate lists refresh. Evaluate shortlist mutations against current data when clicked and keep transient list-loading state out of the saved profile target.
+- A provider may flatten many operation variants into one tool. Publish the accepted fields for each operation from its actual schema and name the misplaced fields on an invalid call so the agent can correct it without asking the recruiter.
+
+- A card's own terminal state acknowledges its decision. Verify the conversation can finish the native tool without publishing a second unsolicited answer, including when a separate user question arrives in the same turn.
+
+- Ground each role status in its own records. A search with no target establishes nothing about saved contacts, recipient selection or completed outreach.
+
+- Resolve a forwarded recruiter message by its original ID or its delivered copy within the destination role. Verify both names for the same evidence and reject a source never delivered to that role.
+
+- Confirm a mailbox-check action creates a role request. Compare each original in its mailbox and provider thread against both archival and later tool receipts, including differing read formats, before counting visible conversations.
+
+- Validate a material-sharing restriction with the actual referenced original and the requested recipient. A saved withdrawal establishes what the candidate asked for. A blocked forwarding attempt establishes what the product enforced.
+
+- Exercise both Gmail approval creation and approved dispatch with a withdrawal that names the link inside the original permission statement. A separate portfolio filing is optional.
+
+- For every recruiting gap, record the recruiter-visible expectation, the first observed mismatch, the evidence on each side, the owner and the proposed fix. Trace the same original, role, run and revision from input through what the agent actually received, tool arguments, persisted record, downstream receipt and UI. Label missing evidence explicitly. A saved message, a tool saying “recorded”, and application of the change by the next search are separate claims.
+
+- When the source request, later material, and a confirmation are separate messages, deliver them in original conversation sequence. A confirmation that explicitly references an unavailable original cannot establish a complete handoff. Verify this using the destination message blocks.
+
+- For a next-round sourcing instruction, compare its native recruiter receipt with the resumed sourcer input and the outgoing provider request. Check a failed run, a later correction and the first successful collection before deciding whether the instruction has been used.
+- A reusable procedure can be read correctly and still produce the wrong deliverable when publication adds an unrequested step. Compare the published body with the approved method, then exercise it in a different role.
+
+- 2026-12-03 · A sent-folder search by recipient and time can select a different email. Bind a provider-supported identifier to each approved dispatch before sending, verify that exact sent item, and preserve uncertainty when the identifier or positive proof is unavailable.
+- A cross-role handoff that includes a valid artifact ID can still return 404. Commit the recruiter-supplied file block on the receiving task in the same transaction, then open the file under the receiving role and compare its bytes.
+
+- A known sender can start a new subject about a different opening. Preserve the provider thread and confirmed assignment as evidence, and compare fresh correspondence against all authorized open roles before filing or enabling role reads.
+
+- When a contact stop invalidates a pending send, expire that original card in the same transaction, resume its parked call with the stop receipt, and surface the next eligible card. A later manual rejection is not evidence that the stop itself retired the approval.
+- Exercise the native connector entry point against PostgreSQL for recipient stops. A transaction already holding the account dispatch lock must not wait for a second transaction to acquire the same lock. Commit the stop and card change together before provider cleanup.
+- Replay role decisions with the identity emitted by the recruiter’s actual directory. A directory row and a saved-contact receipt can name the same person differently. A single-role directory result establishes facts only for that role.
+- In the SDK handoff, distinguish historical questions, current requests and settled card decisions. A standalone send receipt should not inject the full role inbox into its final reply. Keep the clarification’s actual question and answer together when the role resumes.
+- An original selected for display has an authorized inbox owner. Validate the exact message link against the recorded role for a role chat, or the conversation for Kruit. Verify sharing decisions against that same original before creating an approval.
+
+- 生产权限回归必须用实际运行身份验证。尤其要核对受限账号无法读取认证表时，桌面通知、岗位进度和账号额度仍能正常工作。

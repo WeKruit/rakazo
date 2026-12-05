@@ -94,6 +94,7 @@ export const RecruitingSequenceOutputSchema = z.strictObject({
       name: z.string(),
       status: z.number().int().nullable(),
       editable: z.boolean(),
+      recipientEmails: z.array(z.strictObject({ email: z.email(), subject: z.string(), body: z.string() })).optional(),
       revision: z
         .string()
         .regex(/^[a-f0-9]{64}$/)
@@ -120,6 +121,10 @@ export const CandidateContactOutputSchema = z.strictObject({
   candidateKey: z.string(),
   /** The addresses the role's records hold for this person. */
   addresses: z.array(z.string()),
+  /** The subset stopped for this recruiter across roles. */
+  stoppedAddresses: z.array(z.string()),
+  /** Additional addresses held or passed for this role only. */
+  roleStoppedAddresses: z.array(z.string()).optional(),
   /** Whether every one of them is stopped for good. */
   stopped: z.boolean(),
 });

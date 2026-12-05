@@ -1,3 +1,4 @@
+import { verifyDeferredApproval, type ApprovalDispatchBinding } from "../approval-verification.js";
 import { randomUUID } from "node:crypto";
 import type { JsonValue, Session } from "@earendil-works/pi-agent-core";
 import { BACKGROUND_CONTEXT, StorageBackedSession } from "@earendil-works/pi-agent-core";
@@ -154,9 +155,10 @@ export async function runApprovedCall(
     services: ToolServices;
     config: Pick<SessionConfig, "toolSet" | "toolContext" | "checkTool">;
     signal: AbortSignal;
+    approvalVerification?: ApprovalDispatchBinding;
   },
   operationId: string,
-  _input: SessionInputRow,
+  _input: SessionInputRow | null,
   effectId: string,
 ): ReturnType<RunApprovedCall> {
   const failed = (text: string): ApprovedCallOutcome => ({
@@ -209,6 +211,7 @@ export async function runApprovedCall(
       {
         scope,
         invocationId: effect.idempotencyKey,
+        approvalVerification: deps.approvalVerification,
         operationId,
         signal: deps.signal,
         progress: () => undefined,
@@ -228,7 +231,11 @@ export async function runApprovedCall(
  * the runner's tools.
  */
 export function createSessionDriver(deps: SessionDriverDeps) {
-  return async (sessionId: string, signal: AbortSignal): Promise<SessionHostOutcome> => {
+  return async (
+    sessionId: string,
+    signal: AbortSignal,
+    approvalEffectId?: string,
+  ): Promise<SessionHostOutcome> => {
     const row = await deps.prisma.conversationSession.findUnique({ where: { id: sessionId } });
     if (!row) return "not_owner";
     const key = {
@@ -237,6 +244,34 @@ export function createSessionDriver(deps: SessionDriverDeps) {
       threadId: row.threadId,
       botId: row.botId,
     };
+    if (approvalEffectId) {
+      await verifyDeferredApproval(
+        { prisma: deps.prisma, events: deps.projection.events, jobs: deps.projection.jobs },
+        { ...key, sessionId },
+        approvalEffectId,
+        signal,
+        async (operationId, binding) => {
+          const config = await loadSessionConfig(
+            { ...deps.load, prisma: deps.prisma, runner: deps.runner, trigger: () => "user" },
+            { ...key, sessionId },
+            "claude",
+          );
+          return runApprovedCall(
+            {
+              prisma: deps.prisma,
+              services: deps.runner.services,
+              config,
+              signal,
+              approvalVerification: binding,
+            },
+            operationId,
+            null,
+            approvalEffectId,
+          );
+        },
+      );
+      return "released";
+    }
     if (!deps.load.runtime.describe().capabilities.scripted) {
       const [thread, bot] = await Promise.all([
         deps.prisma.thread.findUnique({
@@ -544,7 +579,9 @@ export function bindSessionRunner(deps: {
   const sessionLoadDeps = deps.actor
     ? { ...deps.executor.sessionLoadDeps, ...deps.actor }
     : deps.executor.sessionLoadDeps;
-  const runner = createSessionRunner(sessionLoadDeps);
+  const readAccountSpend = (userId: string, now?: Date) =>
+    accountSpend(deps.executor.sessionLoadDeps.prisma, userId, now);
+  const runner = createSessionRunner(sessionLoadDeps, readAccountSpend);
   const { prisma, secrets, ...load } = sessionLoadDeps;
   const drive = createSessionDriver({
     prisma,
@@ -555,8 +592,7 @@ export function bindSessionRunner(deps: {
       ...load,
       isAccountOperator: (userId) =>
         seesOperatorSpend(deps.executor.sessionLoadDeps.prisma, userId),
-      readAccountSpend: (userId, now) =>
-        accountSpend(deps.executor.sessionLoadDeps.prisma, userId, now),
+      readAccountSpend,
       readAccountName: (userId) =>
         deps.executor.sessionLoadDeps.prisma.user.findUnique({
           where: { id: userId },
@@ -580,14 +616,16 @@ export function driveAsSessionAccount(
   prisma: Pick<PrismaClient, "conversationSession">,
   drive: DriveSession,
 ): DriveSession {
-  return async (sessionId, signal) => {
+  return async (sessionId, signal, approvalEffectId) => {
     const account = await prisma.conversationSession.findUnique({
       where: { id: sessionId },
       select: { userId: true, spaceId: true },
     });
     if (!account) return "not_owner";
     const driven = await withDatabaseActor(account, async () => ({
-      output: await drive(sessionId, signal),
+      output: await (approvalEffectId
+        ? drive(sessionId, signal, approvalEffectId)
+        : drive(sessionId, signal)),
     }));
     return driven.output;
   };

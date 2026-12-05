@@ -188,13 +188,17 @@ describe.skipIf(!enabled)("persisted Pi usage accounting", () => {
       await rpc("threads/stop", { botId: bot.id });
       await expect
         .poll(
-          async () => handles.prisma.usageRecord.count({ where: { parentRunId: cancelled.runId } }),
+          async () =>
+            Promise.all([
+              handles.prisma.usageRecord.count({ where: { parentRunId: cancelled.runId } }),
+              handles.prisma.run.findUnique({
+                where: { id: cancelled.runId },
+                select: { status: true },
+              }),
+            ]),
           { timeout: 15000, interval: 100 },
         )
-        .toBe(1);
-      expect(
-        (await handles.prisma.run.findUnique({ where: { id: cancelled.runId } }))?.status,
-      ).toBe("cancelled");
+        .toEqual([1, { status: "cancelled" }]);
       const rows = await handles.prisma.usageRecord.findMany({
         where: { botId: bot.id },
         orderBy: { createdAt: "asc" },

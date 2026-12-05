@@ -1,5 +1,26 @@
 # 候选人附件、转发身份与重复时刻约面验收
 
+## 12 月 1 日 · 普通招聘者重开原信和档案
+
+在全新迁移的本机 PostgreSQL 中，通过正式产品 API 注册普通招聘者、建立两个岗位并收取三封合成 Gmail 来信。两位候选人都提交了名为 `Resume.pdf` 的文件，其中一人应聘两个岗位，每封都有不同的简历、作品集和首选联系渠道。夹具调用正式岗位工具归档。招聘者随后用 Chromium 从 Inbox 打开三封原信，再通过岗位侧栏和人选档案打开材料。
+
+| 招聘者实际操作 | 对应原件 |
+|---|---|
+| 打开平台岗 Ari，刷新，同岗查看 Sam，再返回 Ari | Ari 的 Matrix 账号、作品集和简历在三次读取一致，简历 SHA-256 前缀为 `0695dbd9916837dd`。Sam 的渠道是 Signal，简历前缀为 `6a3065127e1bbf80`。 |
+| 从侧栏改到研究岗，重开 Ari | 该岗位的 Telegram 账号、作品集和另一份同名简历同时出现，简历前缀为 `033d13c385da20fb`。 |
+
+独立核对五次浏览器下载的完整 SHA-256 与各自原邮件附件全部相同。重复使用新库可得到不同的合成文件，脚本每次与本次的原件做比较。此项验证归档后的存储和展示。岗位能否主动理解并保存材料另由独立模型来信旅程验收。[复跑入口](../../../../infra/acceptance/product-candidate-material-profile.mjs) · [邮件旅程](launch-candidate-correspondence.md)
+
+## 12 月 1 日的 Drive 原件复核
+
+复现时，连接账号可以下载 PDF 和 Word 简历，候选人档案却只保留链接。正式适配器现从已连接的 Drive 查询可下载权限。对普通文件，使用 Composio 返回的临时下载地址取原始字节，核对 Drive 的文件大小和校验和，再按原邮件、候选人、岗位保存。Google Docs 保存为标明格式的文本导出。下载不完整或校验失败时，界面保留链接与可验证的权限状态。[Google Drive 下载语义](https://developers.google.com/workspace/drive/api/guides/manage-downloads) · [Composio 文件响应](https://docs.composio.dev/docs/extending-sessions/proxy-execute)
+
+受控服务回执覆盖 PDF、DOCX、TXT 与 Google Docs，以及下载中途失去权限、字节截断和字节被替换。另从正式岗位材料工具进入，在本机隔离 PostgreSQL 验过同一操作重放只下载一次、按本人原信重开原字节、撤权回报、再次授权后读回更新文件，以及另一岗位查不到这份材料。文件服务和邮箱使用合成数据。真实 OAuth 账号、客户目录写回以及浏览器从客户目标打开原件仍待整链验收。[连接器回归](../../../../packages/adapters/src/candidate-drive-access.test.ts) · [岗位与原件回归](../../../../packages/adapters/src/candidate-mail-materials.postgres.test.ts)
+
+招聘者从岗位 Results 打开候选人时，首次读材料携带该人的寻访与 CRM 两个标识。刷新后页面只剩 CRM 标识，旧版查询因而丢失原件。现在两个入口都按当前岗位、当前 CRM 绑定及已核实的同人关系读回材料。同一 CRM 联系人换邮箱后可以读旧件；两条互相冲突的标识、共用同一地址的不同人、另一岗位和改绑组织分别有隔离回归。招聘者直接提供邮箱的联系人，首次投递得到服务商回执后也有岗位档案，界面注明其来源。[材料身份与原件回归](../../../../packages/adapters/src/candidate-mail-materials.postgres.test.ts) · [岗位联系来源](../../../../packages/db/src/recruiting-role-mail-contacts.ts)
+
+四项本机 PostgreSQL 集成测试通过。另在使用合成 RPC 的真实 Chromium，英文手机宽度与中文桌面宽度的两项浏览器测试都下载了字节一致的原件，刷新后能看见原链接及最新 Drive 撤权状态，切到另一人看不到该链接。这些检查验证的是已归档材料的可读性。候选人实际寄来材料后，岗位是否主动归档，另有独立模型旅程及原始结果。[抽屉与下载回归](../../../../apps/web/e2e/recruiting-navigation.spec.ts) · [真实候选人来信](launch-candidate-correspondence.md)
+
 2026-11-30，两个独立测试账号分别跑通。两项均使用正式岗位 API、Claude Agent SDK 与 CLI、Graphile worker 和独立迁移的 PostgreSQL。邮箱和日历均为隔离的服务商模拟器。邮件场景由本轮 Codex agent 逐次读取 SDK 返回并自主选择工具。日历场景由本地协议驱动指定工具调用，再从独立的日历状态核对结果。两个场景都没有调用收费 Sonnet。
 
 ## 同名简历换版，再转发引荐

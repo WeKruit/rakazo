@@ -1,5 +1,4 @@
 import type { MessageBlock } from "@rakazo/contracts";
-import { truncateReplyQuote } from "@rakazo/contracts";
 import { blocksToAgentHistoryText, messageReaction } from "@rakazo/core";
 
 type QuotedMessage = {
@@ -28,14 +27,8 @@ function replyContext(source: ReplyMessage, threadId: string): string | undefine
   const excerpt =
     !emoji && typeof source.replyQuote === "string" ? source.replyQuote.trim() : undefined;
   const targetPayload = excerpt
-    ? { quotedText: truncateReplyQuote(excerpt) }
-    : (() => {
-        const content = blocksToAgentHistoryText(messageBlocks(target));
-        return {
-          content: content.slice(0, 20_000),
-          ...(content.length > 20_000 ? { truncated: true } : {}),
-        };
-      })();
+    ? { quotedText: excerpt }
+    : { content: blocksToAgentHistoryText(messageBlocks(target)) };
   const quote = JSON.stringify({
     messageId: target.id,
     role: target.role,

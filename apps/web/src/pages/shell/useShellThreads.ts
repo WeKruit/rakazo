@@ -35,7 +35,11 @@ import {
   reduceThreadSnapshot,
 } from "../../lib/thread-events";
 import { type createThreadPrefetch, threadPrefetchKey } from "../../lib/thread-prefetch";
-import { transcriptCanSnapAfterFrame, transcriptIsNearEnd } from "../../lib/transcript-scroll";
+import {
+  transcriptCanSnapAfterFrame,
+  transcriptIsNearEnd,
+  transcriptLandingOffset,
+} from "../../lib/transcript-scroll";
 import { observeThreadEvent } from "../../lib/turn-timing";
 
 // Allow the API's transaction and pool waits when Postgres is remote.
@@ -225,7 +229,7 @@ export function useShellThreads({
     window.requestAnimationFrame(() => {
       const element = messageScroll.current;
       if (transcriptCanSnapAfterFrame(element, queuedElement, queuedScrollTop)) {
-        queuedElement.scrollTop = queuedElement.scrollHeight;
+        queuedElement.scrollTop = transcriptLandingOffset(queuedElement);
       }
     });
   }

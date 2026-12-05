@@ -2,7 +2,7 @@ import type { CallToolResult } from "@modelcontextprotocol/client";
 import { GOOGLE_CALENDAR_ENDPOINT } from "@rakazo/core";
 import { mcpObject } from "@rakazo/core/node/approval-effect-key";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { googleCalendarToolResult } from "./google-calendar-approval.js";
+import { googleCalendarToolResult, primaryCalendarOrganizer } from "./google-calendar-approval.js";
 import { McpConnector } from "./mcp-connector.js";
 import { ASSIGNMENT, mcpFetch, SERVER, TEST_NETWORK } from "./testing/mcp-connector-fixture.js";
 
@@ -104,6 +104,57 @@ describe("calendar evidence on the native MCP route", () => {
     } finally {
       await connector.close();
     }
+  });
+  it("identifies the primary organizer only through the assigned calendar read", async () => {
+    const route = {
+      connectorId: "mcp",
+      resourceId: "assigned",
+      resourceRevision: 2,
+      toolName: "create_event",
+    };
+    const authorize = vi.fn();
+    const pages = [
+      { id: "guest@example.test", primary: false },
+      { id: "host@example.test", primary: true },
+    ];
+    const connector = {
+      resolveCall: vi.fn(async (call) => ({
+        tool: { name: call.tool, route: call.route, inputSchema: { type: "object" } },
+        call,
+      })),
+      async *execute() {
+        yield {
+          type: "result" as const,
+          data: { content: [], structuredContent: { calendars: pages } },
+        };
+      },
+    };
+    const read = () =>
+      primaryCalendarOrganizer({
+        route,
+        authorize,
+        context: {} as never,
+        connector: connector as never,
+      });
+    expect(await read()).toBe("host@example.test");
+    expect(authorize).toHaveBeenCalledWith({ ...route, toolName: "list_calendars" });
+    pages.push({ id: "second@example.test", primary: true });
+    await expect(read()).rejects.toThrow("organizer");
+    authorize.mockRejectedValueOnce(new Error("unassigned calendar"));
+    await expect(read()).rejects.toThrow("unassigned calendar");
+  });
+
+  it("links only a verified event on the role's specific calendar connection", () => {
+    const result = evidence(
+      googleCalendarToolResult("get_event", { eventId: event.id }, raw, {
+        path: "https://example.test/app/g/role-group",
+        sourceId: "calendar-A",
+      }),
+    );
+    const page = new URL(result.event.eventPage);
+    expect(page.pathname).toBe("/app/g/role-group");
+    expect(page.searchParams.get("view")).toBe("interview");
+    expect(page.searchParams.get("event")).toBe("calendar-A:" + event.id);
   });
   it("does not infer an event, guest, or notification scope from unsupplied or conflicting provider data", () => {
     const args = { eventId: event.id, addedAttendees: [{ email: "unproven@example.test" }] };

@@ -37,6 +37,10 @@ vi.mock("../ShellMessage", () => ({
 }));
 
 import { StackedConversation } from "./StackedConversation";
+const files = {
+  pendingAttachments: [], attachmentNotice: [], onAttachmentPick: () => false,
+  removeAttachment: vi.fn(), removeSkippedAttachment: vi.fn(), uploadMessageAttachments: async () => [],
+};
 
 /** The conversation's live updates: each test pushes the events the server would send. */
 let live: { push: (event: object) => void; end: () => void };
@@ -116,6 +120,7 @@ it("stacks the waiting conversation, answers its card there and goes back", asyn
   await act(async () =>
     root!.render(
       <StackedConversation
+        attachments={files}
         groupId="role"
         title="Designer"
         bots={[]}
@@ -156,6 +161,7 @@ it("shows the answer being worked on and clears a failed load on the next good o
   await act(async () =>
     root!.render(
       <StackedConversation
+        attachments={files}
         groupId="role"
         title="Designer"
         bots={[]}
@@ -188,6 +194,7 @@ it("docks as a labelled pane with no Back, and Escape leaves it open", async () 
   await act(async () =>
     root!.render(
       <StackedConversation
+        attachments={files}
         docked
         groupId="global"
         title="Kruit"
@@ -227,6 +234,7 @@ it("lands on the request when a link targets a hidden handoff", async () => {
   await act(async () =>
     root!.render(
       <StackedConversation
+        attachments={files}
         groupId="kruit"
         messageId="echo"
         title="Kruit"
@@ -251,6 +259,7 @@ async function mountFocused(messageId?: string) {
     root = createRoot(host!);
     root.render(
       <StackedConversation
+        attachments={files}
         groupId="role"
         messageId={messageId}
         title="Designer"
@@ -272,6 +281,39 @@ async function typeDraft(value: string) {
     input.dispatchEvent(new Event("input", { bubbles: true }));
   });
 }
+
+it("keeps an original message in view when earlier messages expand, until the reader scrolls", async () => {
+  let layout: (() => void) | undefined;
+  const observed = vi.fn();
+  const disconnect = vi.fn();
+  const previous = globalThis.ResizeObserver;
+  vi.stubGlobal("ResizeObserver", class {
+    constructor(callback: () => void) { layout = callback; }
+    observe = observed;
+    disconnect = disconnect;
+  });
+  const align = vi.fn();
+  Element.prototype.scrollIntoView = align;
+  try {
+    const messages = ["earlier", "original", "later"].map((id, seq) => ({
+      id, seq: seq + 1, role: "user", blocks: [{kind:"text", text:id}],
+    }));
+    api.get.mockResolvedValue(snapshot);
+    api.messages.mockResolvedValue({ messages });
+    await mountFocused("original");
+    await vi.waitFor(() => expect(observed).toHaveBeenCalledWith(host!.querySelector('[data-message-id="original"]')));
+    expect(observed).toHaveBeenCalledWith(host!.querySelector('[data-message-id="earlier"]'));
+    expect(observed).not.toHaveBeenCalledWith(host!.querySelector('[data-message-id="later"]'));
+    align.mockClear();
+    layout!();
+    expect(align.mock.instances[0]).toBe(host!.querySelector('[data-message-id="original"]'));
+    expect(align).toHaveBeenCalledWith({block:"start"});
+    host!.querySelector('[data-message-id="earlier"]')!.dispatchEvent(new Event("wheel", {bubbles:true}));
+    expect(disconnect).toHaveBeenCalled();
+  } finally {
+    vi.stubGlobal("ResizeObserver", previous);
+  }
+});
 
 it("returns a focused approval to live updates after an answer", async () => {
   Element.prototype.scrollIntoView = vi.fn();

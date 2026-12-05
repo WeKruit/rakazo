@@ -1,11 +1,12 @@
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, readFile, symlink, writeFile } from "node:fs/promises";
+import { mkdir, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createArtifactStore, readActorArtifact } from "@rakazo/adapters";
 import type { SourceDocument } from "./harness.ts";
 import type { Actor } from "@rakazo/contracts";
 import {
-  RECRUITER_LANGUAGE,
+  buildSkillMd,
+  RECRUITING_SHARED_INSTRUCTIONS,
   RECRUITING_ACCOUNT_WIDE_INSTRUCTIONS,
   RECRUITING_DEFAULT_BOTS,
   RECRUITING_DEFAULT_SKILLS,
@@ -13,61 +14,22 @@ import {
 import type { PrismaClient } from "@rakazo/db";
 import { bootstrapUserSpace, openRecruitingRoleInTransaction } from "@rakazo/db";
 
-/** What the prototype maps the current tool names onto (the skills are kept word for word). */
+/** Tool and peer addressing on the prototype harness. */
 function roleToolNames(nativePeerLead?: string) {
-  const coordination = nativePeerLead
-    ? `You own this role's work. Use read_send_receipts to verify the original human answer and the mailbox delivery before reporting the outcome of a send card. When a SendMessage includes a source:<UUID> reference, read its exact words, filename and fileContent with the recruiting server's artifact_read using the UUID. When Kruit gives you a request through SendMessage, do it here and send the actual result or clarification to the lead titled ${nativePeerLead} using native SendMessage. Discover it with ListAgents. Finish after the reply. Direct recruiter messages can be answered here.`
-    : "delegate_work and teammates do not exist here: do the work yourself.";
-  return `Your tools here: ask_user is AskUserQuestion; the skills are the kruit-recruiting plugin's; recruiting_role, recruiting_candidates (this role's saved people), add_people (save people the recruiter gave you, by email or LinkedIn), calibration_round, recruiting_feedback, recruiting_scheduling (every booking), find_emails, ensure_sender, request_connection (the Connect card for Gmail or Calendar), send_outreach (Route 1, the outreach mailbox: one call with every recipient does ensure_role_campaign, add_shortlist_leads and activate_campaign at once, and its card listing every recipient is the one confirmation; ensure_sender returns sendsFrom outreach_mailbox here) and pause_campaign are the recruiting server's tools of that plugin; agent_run is the people-search server's; once connected, candidate replies are mcp__mail__list_emails, mcp__mail__get_email and mcp__mail__reply_to_email, and the recruiter's calendar is mcp__calendar__*. ${coordination} Account memory (/memories/account) is the file memory/account.md in this directory: read it with Read and save to it with Edit or Write; it is loaded below.`;
+  const peers = nativePeerLead
+    ? `Use ListAgents and native SendMessage to reach the lead titled ${nativePeerLead}. artifact_read takes the UUID from a source:<UUID> reference and returns the original words, filename and fileContent.`
+    : "This harness has no delegate_work or teammates.";
+  return `AskUserQuestion is the question card. The kruit-recruiting plugin supplies this role's skills and the recruiting server. Its tools are recruiting_role, recruiting_candidates (saved people), add_people (email or LinkedIn), calibration_round, recruiting_feedback, recruiting_scheduling, find_emails, ensure_sender, request_connection (Gmail or Calendar), send_outreach and pause_campaign. agent_run belongs to the people-search server. send_outreach combines ensure_role_campaign, add_shortlist_leads and activate_campaign in one recipient approval. The connected mailbox exposes mcp__mail__list_emails, mcp__mail__get_email and mcp__mail__reply_to_email. Calendar operations use mcp__calendar__*. read_send_receipts reads the decision and mailbox outcome. ${peers} Account memory is memory/account.md, available through Read, Edit and Write.`;
 }
 
-/**
- * A new account: a user, their space (the product's own bootstrap), and the account's working
- * directory with the maintained recruiting instructions as CLAUDE.md and the recruiting skills as
- * SKILL.md files (Agent Skills), which the SDK loads from `settingSources: ['project']`.
- */
-/** The maintainer's product principles (rakazo AGENTS.md "Kruit product principles"), word for word. */
-async function productPrinciples() {
-  const agents = await readFile(new URL("../../../AGENTS.md", import.meta.url), "utf8");
-  const start = agents.indexOf("## Kruit product principles");
-  const end = agents.indexOf("\n## ", start + 10);
-  return agents.slice(start, end).trim();
-}
-
-/**
- * The maintainer's design references (the state machine and the single-source-of-truth design),
- * loaded on demand as skills so every harness carries them without growing the main prompt.
- */
-async function designReferences() {
-  const read = (file: string) => readFile(new URL(`../reference/${file}`, import.meta.url), "utf8");
-  return [
-    {
-      name: "Kruit state machine",
-      description:
-        "The maintainer's map of every state and transition (main chat, role, search, candidate, mail, interview, run) and the 43 test scenarios. Use when unsure what should happen next in a role, how an edge case is handled, or what a scenario expects.",
-      body: await read("state-machine.md"),
-    },
-    {
-      name: "Kruit single source of truth",
-      description:
-        "The maintainer's design for where each fact the recruiter sees comes from (list, counts, grades, reasons, requirements, rejections, progress). Use before stating any number, count, grade or progress to the recruiter.",
-      body: await read("single-source-of-truth.md"),
-    },
-  ];
-}
-
-/**
- * The one instructions bundle every harness loads natively: INSTRUCTIONS (recruiter language, the
- * Main instructions, the product principles, the tool-name map, account memory) and the skills.
- */
-export async function instructionBundle(nativePeerLead?: string) {
-  const main = RECRUITING_DEFAULT_BOTS.find((bot) => bot.key === "main");
-  if (!main) throw new Error("no Main instructions");
-  const instructions = `${RECRUITER_LANGUAGE}\n\n${main.instructions}\n\n${await productPrinciples()}\n\n${roleToolNames(nativePeerLead)}\n\n@memory/account.md\n`;
-  const skills = [...RECRUITING_DEFAULT_SKILLS, ...(await designReferences())].map((skill) => ({
-    name: slug(skill.name),
-    file: `---\nname: ${slug(skill.name)}\ndescription: ${JSON.stringify(skill.description)}\n---\n\n${skill.body}\n`,
-  }));
+/** Product instructions and Agent Skills, with the tool names for this harness. */
+export function instructionBundle(nativePeerLead?: string) {
+  const main = RECRUITING_DEFAULT_BOTS.find((bot) => bot.key === "main")!;
+  const instructions = [RECRUITING_SHARED_INSTRUCTIONS, main.instructions, roleToolNames(nativePeerLead), "@memory/account.md\n"].join("\n\n");
+  const skills = RECRUITING_DEFAULT_SKILLS.map((skill) => {
+    const name = slug(skill.name);
+    return { name, file: buildSkillMd({ ...skill, name }) };
+  });
   return { instructions, skills };
 }
 
@@ -80,18 +42,17 @@ export const PLUGIN_NAME = "kruit-recruiting";
  * values come from the environment (${KRUIT_RECRUITING_URL}, ${KRUIT_RECRUITING_TOKEN},
  * ${EXA_API_KEY}). Gmail and Calendar are the recruiter's own connections, not part of the plugin.
  */
-export async function writePlugin(dir: string, scope: "role" | "account" = "role", includeSearch = true) {
-  const { skills } = await instructionBundle();
+export async function writePlugin(dir: string, includeSearch = true) {
   await mkdir(join(dir, ".claude-plugin"), { recursive: true });
   await writeFile(
     join(dir, ".claude-plugin", "plugin.json"),
-    JSON.stringify({ name: scope === "role" ? PLUGIN_NAME : "kruit-guidance", version: "0.1.0", description: scope === "role" ? "Kruit recruiting skills and tools." : "Kruit state transitions and sources for account facts." }, null, 2),
+    JSON.stringify({ name: PLUGIN_NAME, version: "0.1.0", description: "Kruit recruiting skills and tools." }, null, 2),
   );
   await writeFile(
     join(dir, ".mcp.json"),
     JSON.stringify(
       {
-        mcpServers: scope === "account" ? {} : {
+        mcpServers: {
           recruiting: { type: "http", url: "${KRUIT_RECRUITING_URL}", headers: { Authorization: "Bearer ${KRUIT_RECRUITING_TOKEN}" } },
           ...(includeSearch ? { "people-search": { type: "http", url: "https://mcp.exa.ai/mcp?tools=web_search_advanced_exa,agent_run", headers: { Authorization: "Bearer ${EXA_API_KEY}" } } } : {}),
         },
@@ -100,16 +61,31 @@ export async function writePlugin(dir: string, scope: "role" | "account" = "role
       2,
     ),
   );
-  for (const skill of skills) {
-    if (scope === "account" && !["kruit-state-machine", "kruit-single-source-of-truth"].includes(skill.name)) continue;
-    await mkdir(join(dir, "skills", skill.name), { recursive: true });
-    await writeFile(join(dir, "skills", skill.name, "SKILL.md"), skill.file);
+  const names = await writeBundleSkills(dir);
+  return names.map((name) => `${PLUGIN_NAME}:${name}`);
+}
+
+export async function writeBundleSkills(dir: string) {
+  const skillsDir = join(dir, "skills");
+  await mkdir(skillsDir, { recursive: true });
+  const { skills } = instructionBundle();
+  // This directory is generated for the harness. An old reference skill left
+  // here would still be discovered by the SDK after a bundle is rebuilt.
+  const names = new Set(skills.map((skill) => skill.name));
+  for (const entry of await readdir(skillsDir, { withFileTypes: true })) {
+    if (entry.isDirectory() && !names.has(entry.name))
+      await rm(join(skillsDir, entry.name), { recursive: true });
   }
+  for (const skill of skills) {
+    await mkdir(join(skillsDir, skill.name), { recursive: true });
+    await writeFile(join(skillsDir, skill.name, "SKILL.md"), skill.file);
+  }
+  return [...names];
 }
 
 /** Writes a role conversation's CLAUDE.md under a directory (the skills come from the plugin). */
 export async function writeBundle(dir: string, nativePeerLead?: string) {
-  const { instructions } = await instructionBundle(nativePeerLead);
+  const { instructions } = instructionBundle(nativePeerLead);
   await mkdir(dir, { recursive: true });
   await writeFile(join(dir, "CLAUDE.md"), instructions);
 }
@@ -117,9 +93,9 @@ export async function writeBundle(dir: string, nativePeerLead?: string) {
 /** The main chat's tool names (the product's account-wide Kruit instructions are kept word for word). */
 function mainToolNames(nativePeers: boolean) {
   const coordination = nativePeers
-    ? "use read_send_receipts for a send card’s original human answer and verified mailbox delivery. Read this account's role IDs and titles with mcp__recruiting__recruiting_candidates and open one with mcp__recruiting__new_role. The delegate_work instruction maps to native ListAgents and SendMessage. Address the intended session by the exact title role-<roleId> from the database. For an upload, send its exact source:<UUID> reference and the recruiter's verbatim clarification in that message. The role reads the original words and attachment using that reference. For other requests include the recruiter's original words and clarification. The receiving role does its own work and sends its answer back through SendMessage. When that answer arrives, tell the recruiter the outcome in this chat, without sending an acknowledgement to the role"
-    : "recruiting_candidates, new_role and delegate_work are mcp__recruiting__recruiting_candidates, mcp__recruiting__new_role and mcp__recruiting__delegate_work (delegate_work takes roleId and message. The role sees only message. When the recruiter answers a clarification, include the original request and the clarification together in message, preserving their wording)";
-  return `Your tools here: ask_user is AskUserQuestion; ${coordination}; archiving or restoring a role is mcp__recruiting__archive_role; replies, sequences and sends across roles are mcp__recruiting__recruiting_mail; show, interviews, shortlist, contacts, round and search_history do not exist here. The recruiter's chat list contains Kruit and each role by title. Refer to that title for the role's results and pending cards. Account preferences can be viewed or removed here in chat; this workspace has no separate preferences page. Account memory (the memory tool) is the file memory/account.md in this directory: read it with Read and save to it with Edit or Write; it is loaded below.`;
+    ? "ListAgents and native SendMessage reach a role by the address role-<roleId>. The receiving session reads the original upload using its source:<UUID> reference."
+    : "mcp__recruiting__delegate_work takes roleId and message. Only message reaches the recipient.";
+  return `AskUserQuestion is the question card. mcp__recruiting__recruiting_candidates lists this account's roles, mcp__recruiting__new_role opens a role and mcp__recruiting__archive_role archives or restores one. mcp__recruiting__recruiting_mail reads correspondence across roles and read_send_receipts reads human decisions and verified mailbox outcomes. ${coordination} Each role appears by title in the recruiter's chat list. Account memory is memory/account.md, available through Read, Edit and Write.`;
 }
 
 /** The account's main conversation: the same bundle with the account-wide Kruit instructions. */
@@ -127,7 +103,7 @@ export async function writeMainBundle(dir: string, nativePeers = false) {
   await mkdir(dir, { recursive: true });
   await writeFile(
     join(dir, "CLAUDE.md"),
-    `${RECRUITER_LANGUAGE}\n\n${RECRUITING_ACCOUNT_WIDE_INSTRUCTIONS}\n\n${await productPrinciples()}\n\n${mainToolNames(nativePeers)}\n\n@memory/account.md\n`,
+    `${RECRUITING_SHARED_INSTRUCTIONS}\n\n${RECRUITING_ACCOUNT_WIDE_INSTRUCTIONS}\n\n${mainToolNames(nativePeers)}\n\n@memory/account.md\n`,
   );
 }
 
@@ -142,7 +118,9 @@ export async function createAccount(prisma: PrismaClient, root: string, label: s
     { claimDeploymentOwner: false },
   );
   const actor: Actor = { userId, spaceId, email, isDeploymentOwner: false };
-  const cwd = join(root, "accounts", userId);
+  const accountDir = join(root, "accounts", userId);
+  const cwd = join(accountDir, "role");
+  const mainCwd = join(accountDir, "main");
   await mkdir(join(cwd, "memory"), { recursive: true });
   await writeFile(join(cwd, "memory", "account.md"), "# Account memory\n");
   if (nativePeers) {
@@ -155,9 +133,9 @@ export async function createAccount(prisma: PrismaClient, root: string, label: s
   }
   await writeBundle(cwd, nativePeers ? `kruit-${actor.spaceId}` : undefined);
   // The main chat shares the account's memory file.
-  await writeMainBundle(join(cwd, "main"), nativePeers);
-  await symlink(join(cwd, "memory"), join(cwd, "main", "memory"));
-  return { actor, cwd, mainCwd: join(cwd, "main") };
+  await writeMainBundle(mainCwd, nativePeers);
+  await symlink(join(cwd, "memory"), join(mainCwd, "memory"));
+  return { actor, cwd, mainCwd };
 }
 
 /** Save the original UI strings under one immutable artifact version. The upload fixture supplies

@@ -1,7 +1,12 @@
 import { indexSavedRecruitingInbox } from "@rakazo/adapters/recruiting-reads";
 import type { Actor } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import { IsolationError, indexRecruitingInboxBatch, recruitingGlobalGroupId } from "@rakazo/db";
+import {
+  IsolationError,
+  indexRecruitingInboxBatch,
+  Prisma,
+  recruitingGlobalGroupId,
+} from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import type { RecruitingCrmReadDeps } from "./recruiting.js";
 import { syncRecruitingCrm } from "./recruiting-crm-sync.js";
@@ -32,6 +37,7 @@ export async function dueRecruitingCrmOwners(
   prisma: Pick<PrismaClient, "$queryRaw">,
   crmEndpoint: string,
   now: Date,
+  owner?: Pick<Owner, "userId" | "spaceId">,
 ): Promise<Owner[]> {
   const before = new Date(now.getTime() - STALE_AFTER_MS);
   const emptyBefore = new Date(now.getTime() - EMPTY_STALE_AFTER_MS);
@@ -43,6 +49,7 @@ export async function dueRecruitingCrmOwners(
     LEFT JOIN recruiting_crm_sync_passes pass
       ON pass."userId" = s."userId" AND pass."spaceId" = s."spaceId"
     WHERE s.endpoint = ${crmEndpoint} AND s.enabled
+      ${owner ? Prisma.sql`AND s."userId" = ${owner.userId} AND s."spaceId" = ${owner.spaceId}` : Prisma.empty}
       AND (
         EXISTS (SELECT 1 FROM recruiting_crm_sync_progress p
           WHERE p."userId" = s."userId" AND p."spaceId" = s."spaceId")
@@ -72,25 +79,23 @@ export async function syncRecruitingCrmOwner(
       }),
     );
   const target = await reauthorize();
-  const saved = await deps.prisma.recruitingCrmSyncProgress.findUnique({
-    where: { userId_spaceId: { userId: actor.userId, spaceId: actor.spaceId } },
-    select: { token: true, targetKey: true },
-  });
-  let cursor =
-    saved?.targetKey === JSON.stringify([target.kind, target.threadId]) ? saved.token : undefined;
+  const recheckDue = async (prisma: PrismaClient, now: Date) =>
+    Boolean(
+      deps.firstPartyMcpUrl &&
+        (await dueRecruitingCrmOwners(prisma, deps.firstPartyMcpUrl, now, actor)).length,
+    );
+  let cursor: string | undefined;
   for (let slice = 0; slice < MAX_SLICES && !deps.signal?.aborted; slice++) {
-    let report: Awaited<ReturnType<typeof syncRecruitingCrm>>;
-    try {
-      report = await syncRecruitingCrm({ ...deps, reauthorize, stillAuthorized }, actor, target, {
-        cursor,
-      });
-    } catch (error) {
-      // An expired or superseded pass starts over once; anything else waits for the next check.
-      if (!cursor) throw error;
-      cursor = undefined;
-      continue;
-    }
-    if (!report.nextCursor) return;
+    // Only a matching checkpoint that fails local validation may restart. A superseded
+    // token belongs to another pass. Provider and database failures leave progress intact.
+    const report = await syncRecruitingCrm(
+      { ...deps, reauthorize, stillAuthorized },
+      actor,
+      target,
+      { cursor },
+      { recheckDue },
+    );
+    if (!report?.nextCursor) return;
     cursor = report.nextCursor;
   }
 }
@@ -139,31 +144,39 @@ export async function indexRecruitingStoredMailOwner(
   }
 }
 
+type AutoSyncDeps = Omit<
+  RecruitingCrmReadDeps,
+  "reauthorize" | "stillAuthorized" | "firstPartyMcpUrl"
+> & {
+  firstPartyMcpUrl?: string;
+  signal: AbortSignal;
+};
+
+/** One scheduler check. A failed owner stays due while the remaining owners continue. */
+export async function syncDueRecruitingCrmOwners(deps: AutoSyncDeps): Promise<void> {
+  const owners = deps.firstPartyMcpUrl
+    ? await dueRecruitingCrmOwners(deps.prisma, deps.firstPartyMcpUrl, new Date())
+    : [];
+  let started = false;
+  for (const owner of owners) {
+    if (deps.signal.aborted) break;
+    if (started) await new Promise((resolve) => setTimeout(resolve, OWNER_GAP_MS));
+    started = true;
+    if (deps.signal.aborted) break;
+    await syncRecruitingCrmOwner(deps, owner).catch((error) =>
+      getLogger().warn("crm.autosync.failed", { reason: String(error) }),
+    );
+  }
+}
+
 /** Keeps every CRM-linked person's contacts current without anyone starting a sync by hand. */
-export function startRecruitingCrmAutoSync(
-  deps: Omit<RecruitingCrmReadDeps, "reauthorize" | "stillAuthorized" | "firstPartyMcpUrl"> & {
-    firstPartyMcpUrl?: string;
-    signal: AbortSignal;
-  },
-): void {
+export function startRecruitingCrmAutoSync(deps: AutoSyncDeps): void {
   let running = false;
   const check = async () => {
     if (running || deps.signal.aborted) return;
     running = true;
     try {
-      const owners = deps.firstPartyMcpUrl
-        ? await dueRecruitingCrmOwners(deps.prisma, deps.firstPartyMcpUrl, new Date())
-        : [];
-      let started = false;
-      for (const owner of owners) {
-        if (deps.signal.aborted) break;
-        if (started) await new Promise((resolve) => setTimeout(resolve, OWNER_GAP_MS));
-        started = true;
-        if (deps.signal.aborted) break;
-        await syncRecruitingCrmOwner(deps, owner).catch((error) =>
-          getLogger().warn("crm.autosync.failed", { reason: String(error) }),
-        );
-      }
+      await syncDueRecruitingCrmOwners(deps);
     } catch (error) {
       getLogger().warn("crm.autosync.failed", { reason: String(error) });
     }

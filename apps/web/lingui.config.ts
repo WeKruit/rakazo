@@ -14,6 +14,7 @@ const deferredPages = [
 
   "src/pages/recruiting/CrmHistory.tsx",
   "src/pages/recruiting/CandidatePresentation.tsx",
+  "src/pages/recruiting/CandidateMailMaterials.tsx",
   "src/pages/recruiting/SchedulingPlan.tsx",
   "src/pages/recruiting/HomeDashboard.tsx",
   "src/pages/recruiting/AccountRecruitingView.tsx",
@@ -42,6 +43,7 @@ const deferredPages = [
   "src/pages/HostComputerPrompt.tsx",
   "src/pages/IntegrationSetup.tsx",
   "src/pages/KnowledgeSection.tsx",
+  "src/pages/SkillAssignments.tsx",
   "src/pages/LocalSettings.tsx",
   "src/pages/McpOAuthCallback.tsx",
   "src/pages/ModelSettingsControls.tsx",

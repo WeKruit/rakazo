@@ -1,6 +1,8 @@
+import { readFile } from "node:fs/promises";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { PrismaClient } from "./client.js";
 import { createDb } from "./client.js";
+import { QueuedMessageError, updateQueuedMessage } from "./queued-messages.js";
 import type { SessionLease } from "./conversation-session.js";
 import {
   acquireSessionLease,
@@ -108,6 +110,32 @@ describePostgres("conversation sessions (PostgreSQL)", () => {
     await expect(markSessionInputDelivered(prisma, current, inputId, {})).resolves.toBe(true);
   });
 
+  it("publishes a single claim to the thread when its actual input is received", async () => {
+    const thread = await prisma.thread.findUniqueOrThrow({ where: { id: await newThread() } });
+    const session = await ensureConversationSession(prisma, { spaceId, userId, threadId: thread.id, botId: thread.botId! });
+    const message = await prisma.message.create({
+      data: {threadId: thread.id, seq: 0, role: "user", blocks: [{kind: "text", text: "My brief"}]},
+    });
+    const input = await submitSessionInput(prisma, {sessionId: session.id, kind: "message", trigger: "user", messageId: message.id, payload: {}});
+    const lease = await acquireSessionLease(prisma, session.id, "receipt-worker");
+    const [delivery, edit] = await Promise.allSettled([
+      markSessionInputDelivered(prisma, lease!, input.inputId, {}),
+      updateQueuedMessage(prisma, {
+        spaceId, userId, threadId: thread.id, messageId: message.id,
+        change: { action: "edit", text: "Revised brief" },
+      }),
+    ]);
+    expect(delivery).toEqual({status: "fulfilled", value: true});
+    // When delivery gets the lock first, the user's edit receives the normal applied decision.
+    if (edit.status === "rejected") {
+      expect(edit.reason).toBeInstanceOf(QueuedMessageError);
+      expect(edit.reason.code).toBe("applied");
+    }
+    await expect(markSessionInputDelivered(prisma, lease!, input.inputId, {})).resolves.toBe(false);
+    const events = await prisma.event.findMany({where: {threadId: thread.id, type: "run.steering.claimed"}});
+    expect(events.map(e => e.payload)).toEqual([{messageIds:[message.id]}]);
+  });
+
   it("second acquire while live returns null", async () => {
     const { id } = await freshSession();
     const lease = await acquireSessionLease(prisma, id, "worker-a");
@@ -202,6 +230,51 @@ describePostgres("conversation sessions (PostgreSQL)", () => {
     const delivered = await prisma.sessionInput.findUniqueOrThrow({ where: { id: first.inputId } });
     expect(delivered).toMatchObject({ piEntryId: "entry-1", operationId: null });
     expect(delivered.deliveredAt).toBeInstanceOf(Date);
+  });
+
+  it("restores only pending old skill expansions from the routine at the same destination", async () => {
+    const { botId } = await prisma.thread.findUniqueOrThrow({ where: { id: threadId } });
+    const key = { spaceId, userId, botId: botId! };
+    const { id: sessionId } = await ensureConversationSession(prisma, { ...key, threadId });
+    const routine = await prisma.routine.create({
+      data: { ...key, name: "Intake", prompt: "Run @Intake.", crons: [] },
+    });
+    const moved = await prisma.routine.create({
+      data: { ...key, threadId: await newThread(), name: "Moved", prompt: "Other role", crons: [] },
+    });
+    const expanded =
+      '<skill name="Intake" location="skills/Intake/SKILL.md">\nReferences are relative to skills/Intake.\n\nOld private steps\n</skill>';
+    const file = await readFile(
+      new URL(
+        "../prisma/migrations/20261201210000_agent_skill_role_scope/migration.sql",
+        import.meta.url,
+      ),
+      "utf8",
+    );
+    const migration = file.slice(file.indexOf("WITH legacy_skill_inputs AS"));
+    await prisma.$transaction(async (tx) => {
+      await tx.$executeRawUnsafe(
+        'CREATE TEMP TABLE session_inputs (id text, "sessionId" text, kind text, trigger text, payload jsonb, "deliveredAt" timestamp) ON COMMIT DROP',
+      );
+      for (const [id, routineId, text, delivered] of [
+        ["pending", routine.id, expanded, false],
+        ["delivered", routine.id, expanded, true],
+        ["plain", routine.id, "Unrelated original", false],
+        ["removed", "absent-routine", expanded, false],
+        ["moved", moved.id, expanded, false],
+      ] as const) {
+        await tx.$executeRaw`INSERT INTO session_inputs VALUES (${id}, ${sessionId}, 'message', 'routine', ${JSON.stringify({ routineId, text })}::jsonb, ${delivered ? new Date() : null})`;
+      }
+      await tx.$executeRawUnsafe(migration);
+      const rows = await tx.$queryRaw<
+        { id: string; text: string }[]
+      >`SELECT id, payload->>'text' AS text FROM session_inputs ORDER BY id`;
+      expect(rows).toEqual([
+        { id: "delivered", text: expanded },
+        { id: "pending", text: routine.prompt },
+        { id: "plain", text: "Unrelated original" },
+      ]);
+    });
   });
 
   it("mark with stale fence is a no-op", async () => {

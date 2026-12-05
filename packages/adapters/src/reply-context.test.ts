@@ -1,4 +1,3 @@
-import { REPLY_QUOTE_MAX_LENGTH } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
 import { messageToAgentHistoryText } from "./reply-context.js";
 
@@ -93,13 +92,12 @@ describe("reply context", () => {
     expect(text).toContain("Which message?");
   });
 
-  it("bounds large quotes and marks truncation", () => {
+  it("keeps the entire message selected as the reply target", () => {
     const context = reply({
       ...target,
       blocks: [{ kind: "text", text: "a".repeat(30_000) }],
     });
-    expect(context).toContain('"truncated":true');
-    expect(context!.length).toBeLessThan(21_000);
+    expect(context).toContain("a".repeat(30_000));
   });
 
   it("uses the selected excerpt instead of the whole target for quoted replies", () => {
@@ -109,10 +107,10 @@ describe("reply context", () => {
     expect(context).toContain('"messageId":"message-first"');
   });
 
-  it("caps a stored excerpt at the quote limit", () => {
-    const context = reply(target, `${"a".repeat(REPLY_QUOTE_MAX_LENGTH + 500)}`);
+  it("passes the whole stored excerpt", () => {
+    const context = reply(target, `${"a".repeat(2500)}`);
     const quoted = JSON.parse(context!.split("\n")[2]!).quotedText as string;
-    expect(quoted).toHaveLength(REPLY_QUOTE_MAX_LENGTH);
+    expect(quoted).toHaveLength(2500);
   });
 
   it("reactions keep full target content even when a quote is stored", () => {

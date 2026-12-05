@@ -7,7 +7,10 @@ import {
   provisionMessagingIdentity,
   submitConversationInput,
 } from "@rakazo/db";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
+import * as reviewer from "./agent-session/claude-read-only.js";
+import { selectEarlierRoleMaterial } from "./agent-session/claude-role-opening.js";
+import { roleArtifactAccess } from "./artifact-read.js";
 import { copyRecruiterMessageToRole, openRoleGroup } from "./role-start.js";
 
 it.skipIf(process.env.VERIFY_DATABASE !== "1" || !process.env.DATABASE_URL)(
@@ -120,6 +123,33 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !process.env.DATABASE_URL)(
         ...(original.blocks as object[]),
         ...(consumed.blocks as object[]),
       ]);
+      const actor = { spaceId: id, userId: id };
+      const roleForRetry = opened[2]!.group;
+      const retry = await createThreadMessage(p, {threadId:id,role:"user",blocks:[{kind:"text",text:"Retry the search using the supplied brief."}]});
+      const review = vi.spyOn(reviewer,"readOnlyClaudeTurn").mockResolvedValue({text:original.id,uuid:randomUUID()});
+      let materialMessageId: string | undefined;
+      const key = {...actor,threadId:id,botId:id+"-main"};
+      try {
+        materialMessageId = await selectEarlierRoleMaterial(p,key,retry.id,undefined,"Data Engineer",{} as never);
+        expect(materialMessageId).toBe(original.id);
+        expect(await selectEarlierRoleMaterial(p,{...key,threadId:teamThreadId},retry.id,original.id,"Data Engineer",{} as never)).toBeUndefined();
+        review.mockResolvedValue({text:"NONE",uuid:randomUUID()});
+        expect(await selectEarlierRoleMaterial(p,key,retry.id,undefined,"Different assignment",{} as never)).toBeUndefined();
+      } finally { review.mockRestore(); }
+      const retryInput = {threadId:roleForRetry.thread!.id,botId:key.botId,deliveryKey:"retry",askedMessageId:retry.id};
+      const retryDeps = {prisma:p,events:{notify:async()=>{}}};
+      await copyRecruiterMessageToRole(retryDeps,{spaceId:id,threadId:id},retryInput);
+      for (let n=0;n<2;n++) await copyRecruiterMessageToRole(retryDeps,{spaceId:id,threadId:id},{...retryInput,materialMessageId});
+      const retried = await p.message.findMany({where:{threadId:retryInput.threadId,role:"user"}});
+      expect(retried).toHaveLength(1);
+      expect(retried[0]?.blocks).toEqual([...(original.blocks as object[]), ...(retry.blocks as object[])]);
+      const grant = (threadId: string, groupId: string) =>
+        roleArtifactAccess(p, actor, {id:threadId, groupId})({groupId:null,runId:null}, "synthetic-brief");
+      await createThreadMessage(p,{threadId: teamThreadId, role:"user", blocks:[{kind:"text",text:"Please reread the original attachment."}]});
+      expect(await grant(teamThreadId,repeat.group.id)).toBe(true);
+      const other = opened[1]!.group;
+      await createThreadMessage(p,{threadId:other.thread!.id,role:"user",blocks:[{kind:"text",text:"synthetic-brief"}]});
+      expect(await grant(other.thread!.id,other.id)).toBe(false);
       expect(await p.recruitingRole.count({ where: { spaceId: id } })).toBe(3);
     } finally {
       await p.recruitingRole.deleteMany({ where: { spaceId: id } }).catch(() => undefined);

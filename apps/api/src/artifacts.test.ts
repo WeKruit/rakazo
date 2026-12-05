@@ -305,6 +305,49 @@ describe("listSpaceArtifacts", () => {
   });
 });
 
+it("opens the original file copied into a role and refuses a different group's unshared file", async () => {
+  const bytes = Buffer.from("original");
+  const row = {
+    ...listRow("original", "original"),
+    groupId: "kruit",
+    storageKey: "stored",
+    size: bytes.length,
+  };
+  const message = vi
+    .fn()
+    .mockResolvedValueOnce({ id: "copied-request" })
+    .mockResolvedValueOnce(null);
+  const get = vi.fn(async () => bytes);
+  const deps = {
+    prisma: {
+      artifact: { findFirst: async () => row },
+      message: { findFirst: message },
+      $queryRaw: async () => [],
+    },
+    artifacts: { get },
+  } as unknown as Parameters<typeof getSpaceArtifact>[0];
+  const input = { groupId: "role", contextBotId: "main", artifactId: row.id };
+  expect((await getSpaceArtifact(deps, actor, input)).contentBase64).toBe(bytes.toString("base64"));
+  expect(message).toHaveBeenCalledWith(
+    expect.objectContaining({
+      where: expect.objectContaining({
+        role: "user",
+        botId: null,
+        thread: expect.objectContaining({
+          groupId: "role",
+          userId: actor.userId,
+          spaceId: actor.spaceId,
+        }),
+        OR: expect.arrayContaining([
+          { blocks: { array_contains: [{ kind: "file", artifactId: row.id }] } },
+        ]),
+      }),
+    }),
+  );
+  await expect(getSpaceArtifact(deps, actor, { ...input, groupId: "unrelated" })).rejects.toThrow();
+  expect(get).toHaveBeenCalledTimes(1);
+});
+
 describe("internal recruiting context presentation", () => {
   function fixture(
     internal = true,
@@ -323,14 +366,15 @@ describe("internal recruiting context presentation", () => {
     const get = vi.fn(async () => bytes);
     const remove = vi.fn();
     const prisma = {
-      user: { findUnique: vi.fn(async () => operator) },
       artifact: {
         findFirst: vi.fn(async ({ where }) =>
           where.userId === row.userId && where.spaceId === row.spaceId ? row : null,
         ),
         findMany: vi.fn(async () => []),
       },
-      $queryRaw: vi.fn(async () => (internal ? [{ id: row.id }] : [])),
+      $queryRaw: vi.fn(async (q: unknown) => Array.isArray(q)
+        ? [{ operator: operator.emailVerified && operator.email.endsWith("@wekruit.com") }]
+        : internal ? [{ id: row.id }] : []),
     } as unknown as PrismaClient;
     return {
       row,
@@ -417,11 +461,8 @@ describe("internal recruiting context presentation", () => {
     const queryRaw = vi.fn().mockResolvedValue([listRow("a", "a"), listRow("b", "b")]);
     const deps = {
       prisma: {
-        user: {
-          findUnique: vi.fn(async () => ({ email: "staff@wekruit.com", emailVerified: true })),
-        },
         artifact: {},
-        $queryRaw: queryRaw,
+        $queryRaw: (q: unknown, ...args: unknown[]) => Array.isArray(q) ? [{ operator: true }] : queryRaw(q, ...args),
       } as unknown as PrismaClient,
     };
     const owner = { ...actor, isDeploymentOwner: true };
@@ -444,11 +485,8 @@ describe("internal recruiting context presentation", () => {
     const queryRaw = vi.fn().mockResolvedValue([listRow("a", "a"), listRow("b", "b")]);
     const deps = {
       prisma: {
-        user: {
-          findUnique: vi.fn(async () => ({ email: "staff@wekruit.com", emailVerified: true })),
-        },
         artifact: {},
-        $queryRaw: queryRaw,
+        $queryRaw: (q: unknown, ...args: unknown[]) => Array.isArray(q) ? [{ operator: true }] : queryRaw(q, ...args),
       } as unknown as PrismaClient,
     };
     const page = await listSpaceArtifacts(deps, actor, { limit: 1 });
@@ -510,8 +548,13 @@ describe("deleteArtifactFamily", () => {
       },
       $queryRaw: vi.fn(async () => []),
       $transaction: vi.fn(async (run: (tx: unknown) => Promise<void>) => {
-        await run({
-          $queryRaw: vi.fn(async () => [{ id: "root" }]),
+        return run({
+          $queryRaw: vi.fn(async (sql: { values: unknown[] }) =>
+            listings
+              .flat()
+              .filter((row) => row.id === sql.values[0])
+              .slice(0, 1),
+          ),
           artifact: {
             findFirst: vi.fn(async () => {
               rootChecks += 1;

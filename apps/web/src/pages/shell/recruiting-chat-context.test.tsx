@@ -14,3 +14,9 @@ it("carries the selected plan as typed context without adding it to visible text
     schedulingPlanId: "internal-plan",
   });
 });
+
+it("preserves the entire selected candidate key when bounding the display name", () => {
+  const reference = `linkedin:/in/${"a".repeat(210)}`;
+  const selection = recruitingChatContext("Engineering", { name: "Candidate", reference });
+  expect(selection?.contact?.reference).toBe(reference);
+});

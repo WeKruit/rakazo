@@ -47,6 +47,7 @@ export function MailReplyAskContent({
     sending: t("Sending…"),
     sent: t("Sent"),
     discarded: t("Discarded"),
+    not_sent: t("This reply was not sent."),
     failed: t("Failed"),
     unknown: t("Send not confirmed"),
   };
@@ -112,6 +113,11 @@ export function MailReplyAskContent({
           {status}
         </Text>
       </View>
+      {compact ? (
+        <Text selectable style={{ color: tokens.mutedForeground }}>
+          {t("To")}: {reply.to.join(", ")}
+        </Text>
+      ) : null}
       {!compact || expanded ? (
         <>
           <View style={[styles.anchor, { backgroundColor: tokens.muted }]}>

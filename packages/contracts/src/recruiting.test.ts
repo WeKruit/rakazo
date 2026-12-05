@@ -3,6 +3,56 @@ import { z } from "zod";
 import * as contracts from "./index.js";
 
 const now = "2026-01-01T00:00:00.000Z";
+it("shares the exact evidence subset receipt across role agents", () => {
+  const schema = contracts.RecruitingCandidateSubsetResultSchema;
+  const result = {
+    operation: "subset",
+    roleId: "role",
+    roleRevisionId: "revision",
+    round: 1,
+    criterion: "documented work on a rollout",
+    populationCount: 2,
+    members: [{ candidateKey: "one", name: null }],
+    otherReviewed: [{ candidateKey: "two", name: "Another person" }],
+    unresolvedKeys: [],
+    complete: true,
+    count: 1,
+  };
+  expect(schema.parse(result)).toEqual(result);
+  const block = { kind: "candidate_subset", result, groupId: "role-group" };
+  expect(contracts.MessageBlock.parse(block)).toEqual(block);
+  expect(
+    contracts.RecruitingCandidatesToolInputSchema.parse({
+      operation: "subset",
+      roleId: "role",
+      roleRevisionId: "revision",
+      criterion: result.criterion,
+      matchedKeys: ["one"],
+      otherKeys: ["two"],
+      show: true,
+    }),
+  ).toHaveProperty("show", true);
+  expect(
+    schema.safeParse({
+      ...result,
+      otherReviewed: [],
+      unresolvedKeys: ["two"],
+      complete: false,
+      count: null,
+    }).success,
+  ).toBe(true);
+  for (const invalid of [
+    { roleRevisionId: undefined },
+    { count: 2 },
+    { populationCount: 1 },
+    { otherReviewed: result.members },
+    { unresolvedKeys: ["three"] },
+    { members: [{ name: null }] },
+    { members: [{ candidateKey: "one" }] },
+  ])
+    expect(schema.safeParse({ ...result, ...invalid }).success).toBe(false);
+});
+
 it("keeps observed mail metadata optional and validates its known types", () => {
   const schema = contracts.RecruitingCorrespondenceSchema.shape.emails.element;
   const base = {

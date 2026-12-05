@@ -1,0 +1,68 @@
+[
+  {
+    "email": {
+      "id": "cmx50gvzi001s2tfq30sgxzcf:e9d2248d-7d64-4e42-aa3a-0c188bbaf7b5",
+      "url": null,
+      "body": "Hi Ravi,\n\nThanks for getting back to me. The base salary range for this role is $155,000–$180,000.\n\nIf that works for you, let me know a couple of times that suit you for a quick call.\n\nBest,\nNoah Reed",
+      "date": "2026-12-01T18:13:30.243Z",
+      "sender": "sender1@branch-mail.example.test",
+      "snippet": false,
+      "subject": "Re: Remote Senior Platform Engineer role – interested?",
+      "eaccount": "sender1@branch-mail.example.test",
+      "sourceId": "cmx50gvzi001s2tfq30sgxzcf",
+      "direction": "sent",
+      "savedRead": null,
+      "campaignId": "d5002891-baed-45a2-af56-0f9bb8915eab",
+      "recipients": ["noah-sim+panel18091430387-2@branch-mail.example.test"],
+      "sourceName": "Email sending",
+      "providerThreadId": "thread-d60abc08-a902-4772-9351-152edd71058b",
+      "providerMessageId": "e9d2248d-7d64-4e42-aa3a-0c188bbaf7b5"
+    },
+    "original": {
+      "roleId": "09db869b-d67b-4379-b377-034cf7e5d605",
+      "sender": "noah-sim+panel18091430387-2@branch-mail.example.test",
+      "emailId": "bf277bc2-5aa9-463d-b523-2669aabf2bc2",
+      "subject": "Re: Remote Senior Platform Engineer role – interested?",
+      "inboxKey": "[\"cmx50gvzi001s2tfq30sgxzcf\",null,\"sender1@branch-mail.example.test\",\"thread-d60abc08-a902-4772-9351-152edd71058b\"]",
+      "sourceId": "cmx50gvzi001s2tfq30sgxzcf",
+      "threadId": "thread-d60abc08-a902-4772-9351-152edd71058b",
+      "receivedContent": {
+        "text": "Hi Noah,\n\nThanks for reaching out. Could you share the base salary range for the Senior Platform Engineer role before we schedule a call?\n\nBest,\nRavi",
+        "isSnippet": false
+      }
+    }
+  },
+  {
+    "email": {
+      "id": "cmx50gvzi001s2tfq30sgxzcf:24d8be69-f7c9-4112-ab70-7178e8a3b643",
+      "url": null,
+      "body": "Hi Alex,\n\nThanks for getting back to me. The base salary range is $155,000–$180,000. We can consider a signing bonus case by case, but I can’t promise one. Happy to talk it through privately on a call.\n\nIf you’re still interested, send me a couple of times that work for you.\n\nBest,\nNoah Reed",
+      "date": "2026-12-01T18:13:08.941Z",
+      "sender": "sender1@branch-mail.example.test",
+      "snippet": false,
+      "subject": "Re: Remote Senior Platform Engineer role – interested?",
+      "eaccount": "sender1@branch-mail.example.test",
+      "sourceId": "cmx50gvzi001s2tfq30sgxzcf",
+      "direction": "sent",
+      "savedRead": null,
+      "campaignId": "d5002891-baed-45a2-af56-0f9bb8915eab",
+      "recipients": ["noah-sim+panel18091430387-1@branch-mail.example.test"],
+      "sourceName": "Email sending",
+      "providerThreadId": "thread-66ec47f4-ca3c-48d8-8cc3-c6ef14116c91",
+      "providerMessageId": "24d8be69-f7c9-4112-ab70-7178e8a3b643"
+    },
+    "original": {
+      "roleId": "09db869b-d67b-4379-b377-034cf7e5d605",
+      "sender": "noah-sim+panel18091430387-1@branch-mail.example.test",
+      "emailId": "4f8fa0f8-580d-4eba-a3af-237d7041d677",
+      "subject": "Re: Remote Senior Platform Engineer role – interested?",
+      "inboxKey": "[\"cmx50gvzi001s2tfq30sgxzcf\",null,\"sender1@branch-mail.example.test\",\"thread-66ec47f4-ca3c-48d8-8cc3-c6ef14116c91\"]",
+      "sourceId": "cmx50gvzi001s2tfq30sgxzcf",
+      "threadId": "thread-66ec47f4-ca3c-48d8-8cc3-c6ef14116c91",
+      "receivedContent": {
+        "text": "Hi Noah,\n\nThanks for reaching out. I’m open to a quick chat about the role. Before we schedule, could you share the base salary range?\n\nI also have a $17,500 signing bonus requirement. I’d like to discuss that only with you, so please keep the amount between us. Can you let me know whether a bonus at that level is possible?\n\nBest,\nAlex",
+        "isSnippet": false
+      }
+    }
+  }
+]

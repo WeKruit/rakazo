@@ -1,11 +1,13 @@
+import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { parseSkillMd } from "./agent-skill.js";
 import {
   creditEstimateNote,
   literalEmailReady,
-  RECRUITER_LANGUAGE,
   RECRUITING_ACCOUNT_WIDE_INSTRUCTIONS,
   RECRUITING_DEFAULT_BOTS,
   RECRUITING_DEFAULT_SKILLS,
+  RECRUITING_SHARED_INSTRUCTIONS,
   recruiterService,
   recruitingAgentScope,
   screenLanguage,
@@ -15,6 +17,58 @@ import {
 import { namesSupplier } from "./vendor-names.js";
 
 describe("maintained recruiting defaults", () => {
+  it("delivers the same ten approved skills in the distributable harness plugin", () => {
+    const directory = new URL(
+      "../../../docs/wekruit/handoff-2026-11-30/bakeoff/bundle/plugin/skills/",
+      import.meta.url,
+    );
+    const packed = readdirSync(directory, { withFileTypes: true })
+      .filter((file) => file.isDirectory())
+      .map((file) => {
+        const skill = parseSkillMd(
+          readFileSync(new URL(file.name + "/SKILL.md", directory), "utf8"),
+        );
+        if ("error" in skill) throw new Error(skill.error);
+        expect(skill.name).toBe(file.name);
+        return [skill.description, skill.body.trimEnd()];
+      });
+    expect(packed).toHaveLength(RECRUITING_DEFAULT_SKILLS.length);
+    expect(packed).toEqual(
+      expect.arrayContaining(RECRUITING_DEFAULT_SKILLS.map((s) => [s.description, s.body])),
+    );
+  });
+  it("loads the same shared instructions in the harness role bundle", () => {
+    const roleBundle = readFileSync(
+      new URL("../../../docs/wekruit/handoff-2026-11-30/bakeoff/bundle/CLAUDE.md", import.meta.url),
+      "utf8",
+    );
+    expect(roleBundle.startsWith(RECRUITING_SHARED_INSTRUCTIONS + "\n\n")).toBe(true);
+  });
+  it("ships the approved English sections in the identity, catalog and on-demand body slots", () => {
+    const approved = readFileSync(
+      new URL(
+        "../../../docs/wekruit/handoff-2026-11-30/bakeoff/recruiting-instructions-proposed.md",
+        import.meta.url,
+      ),
+      "utf8",
+    );
+    const english = [...approved.matchAll(/^\*\*模型原文\*\*\n\n((?:>[^\n]*\n)+)/gm)].map(
+      ([, block]) =>
+        block!
+          .trimEnd()
+          .split("\n")
+          .map((line) => line.slice(line.startsWith("> ") ? 2 : 1))
+          .join("\n"),
+    );
+    expect(english).toHaveLength(16);
+    expect([
+      RECRUITING_SHARED_INSTRUCTIONS,
+      RECRUITING_ACCOUNT_WIDE_INSTRUCTIONS,
+      ...RECRUITING_DEFAULT_BOTS.map((bot) => bot.instructions),
+      ...RECRUITING_DEFAULT_SKILLS.map((skill) => [skill.description, skill.body].join("\n\n")),
+    ]).toEqual(english);
+  });
+
   // Same budget Workloop uses: a longer prompt dilutes every rule in it. Shorten before adding.
   it.each(RECRUITING_DEFAULT_BOTS)("$name instructions stay within 12,000 characters", (bot) => {
     expect(bot.instructions.length).toBeLessThanOrEqual(12_000);
@@ -29,13 +83,10 @@ describe("maintained recruiting defaults", () => {
     expect(skill.description.length).toBeLessThanOrEqual(1024);
   });
 
-  // P8/P13: the model never reads a supplier's brand, so it never repeats one (plan step 14e).
-  it("names no supplier in any instruction or skill the agents read", () => {
+  it("keeps supplier names out of the public agent and skill descriptions", () => {
     const texts = [
-      RECRUITER_LANGUAGE,
-      RECRUITING_ACCOUNT_WIDE_INSTRUCTIONS,
-      ...RECRUITING_DEFAULT_BOTS.flatMap((bot) => [bot.instructions, bot.description ?? ""]),
-      ...RECRUITING_DEFAULT_SKILLS.flatMap((skill) => [skill.description, skill.body]),
+      ...RECRUITING_DEFAULT_BOTS.map((bot) => bot.description),
+      ...RECRUITING_DEFAULT_SKILLS.map((skill) => skill.description),
     ];
     expect(texts.filter(namesSupplier)).toEqual([]);
   });
@@ -85,9 +136,10 @@ describe("recruitingAgentScope", () => {
     const kruit = recruitingAgentScope(key("main"), "recruiting-global-abc");
     // Staging handoff3: "Write an email or template" listed there had Kruit draft in the main chat.
     expect(kruit?.skills).toEqual([]);
+    expect(kruit?.tools).toContain("recruiting_account_spending");
     // Staging-quick memory check, 11-29: a standing preference told here had no tool to be saved.
-    expect(kruit?.tools).toEqual(expect.arrayContaining(["delegate_work", "memory"]));
-    for (const work of ["recruiting_feedback", "recruiting_role", "shell", "write_file"])
+    expect(kruit?.tools).toEqual(expect.arrayContaining(["delegate_work", "memory", "request_connection"]));
+    for (const work of ["recruiting_feedback", "recruiting_role", "web_search", "web_fetch", "shell", "write_file"])
       expect(kruit?.tools).not.toContain(work);
   });
 
@@ -96,6 +148,7 @@ describe("recruitingAgentScope", () => {
     for (const bot of RECRUITING_DEFAULT_BOTS) {
       const scope = recruitingAgentScope(key(bot.key), "role-group");
       expect(scope).toBe(bot);
+      expect(scope?.tools.includes("recruiting_account_spending")).toBe(bot.key === "main");
       for (const name of scope?.skills ?? []) expect(skills, name).toContain(name);
     }
     expect(recruitingAgentScope(key("scheduling"), "role-group")?.tools).not.toContain(

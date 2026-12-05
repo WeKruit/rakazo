@@ -142,7 +142,7 @@ it("restores completed crew stages and their native transcript after reload with
         {
           kind: "steps",
           durationMs: 50_000,
-          steps: [{ label: "Recruiting research", count: 1, durationMs: 49_000 }],
+          steps: [{ label: "Mcp  autumn  research", count: 1, durationMs: 49_000 }],
         },
       ],
     },
@@ -231,7 +231,7 @@ describe("workActivityForTool", () => {
   it.each([
     ["recruiting_role", "role"],
     ["recruiting_candidates", "candidates"],
-    ["recruiting_research", "research"],
+    ["recruiting_research", "working"],
     ["mcp__autumn__research", "research"],
     ["Mcp  autumn  get rows", "research"],
     ["read_file", "files"],
@@ -720,7 +720,7 @@ describe("workSessionStages", () => {
       session,
       {
         runs: [run("r2", "sourcer")],
-        messages: [row("r1", "Recruiting role", "Delegate work"), row("r2", "Recruiting research")],
+        messages: [row("r1", "Recruiting role", "Delegate work"), row("r2", "Mcp  autumn  research")],
       },
       at(3),
     );
@@ -736,7 +736,7 @@ describe("workSessionStages", () => {
       session,
       {
         runs: [run("r3", "sourcer"), run("r4", "main")],
-        messages: [row("r2", "Recruiting research"), row("r3", "Recruiting candidates")],
+        messages: [row("r2", "Mcp  autumn  research"), row("r3", "Recruiting candidates")],
       },
       at(5),
     );
@@ -804,6 +804,10 @@ describe("specific step labels", () => {
     expect(workActivityForTool("recruiting_candidates", { operation: "roles" })).toBe("roles");
     expect(workActivityForTool("recruiting_candidates", { operation: "list" })).toBe("candidates");
     expect(workActivityForTool("recruiting_role", { operation: "create" })).toBe("role_save");
+    for (const operation of ["save_contact", "save_search", "import_csv"]) {
+      expect(workActivityForTool("recruiting_research", { operation })).toBe("profiles_save");
+    }
+    expect(workActivityForTool("recruiting_research", { operation: "set_search_target" })).toBe("role_save");
     expect(workActivityForTool("delegate_work", { role_id: "r1" })).toBe("delegating");
   });
 

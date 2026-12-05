@@ -34,6 +34,12 @@ WITH CHECK (
   AND "spaceId" = NULLIF(current_setting('app.space_id', true), '')
   AND (SELECT public.rakazo_actor_member())
 );
+ALTER TABLE received_file_receipts ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS rakazo_actor_isolation ON received_file_receipts;
+CREATE POLICY rakazo_actor_isolation ON received_file_receipts FOR ALL
+USING ("userId" = NULLIF(current_setting('app.user_id', true), '') AND "spaceId" = NULLIF(current_setting('app.space_id', true), '') AND (SELECT public.rakazo_actor_member()))
+WITH CHECK ("userId" = NULLIF(current_setting('app.user_id', true), '') AND "spaceId" = NULLIF(current_setting('app.space_id', true), '') AND (SELECT public.rakazo_actor_member())
+  AND ("artifactId" IS NULL OR EXISTS (SELECT 1 FROM artifacts a WHERE a.id = "artifactId" AND a."spaceId" = received_file_receipts."spaceId" AND a."userId" = received_file_receipts."userId" AND sha256(convert_to(a."receivedMailSource"::text, 'UTF8')) = "partHash")));
 ALTER TABLE recruiting_roles ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS rakazo_actor_isolation ON recruiting_roles;
 CREATE POLICY rakazo_actor_isolation ON recruiting_roles FOR ALL
@@ -66,6 +72,12 @@ CREATE POLICY rakazo_actor_isolation ON recruiting_candidates FOR ALL
 USING (EXISTS (SELECT 1 FROM recruiting_roles r WHERE r.id = recruiting_candidates."roleId"))
 WITH CHECK (EXISTS (SELECT 1 FROM recruiting_roles r WHERE r.id = recruiting_candidates."roleId")
   AND ("shortlistMessageId" IS NULL OR EXISTS (SELECT 1 FROM messages m WHERE m.id = recruiting_candidates."shortlistMessageId")));
+ALTER TABLE recruiting_search_requests ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS rakazo_actor_isolation ON recruiting_search_requests;
+CREATE POLICY rakazo_actor_isolation ON recruiting_search_requests FOR ALL
+USING (EXISTS (SELECT 1 FROM recruiting_roles r WHERE r.id = recruiting_search_requests."roleId"))
+WITH CHECK (EXISTS (SELECT 1 FROM recruiting_roles r WHERE r.id = recruiting_search_requests."roleId")
+  AND EXISTS (SELECT 1 FROM messages m WHERE m.id = recruiting_search_requests."sourceMessageId" AND m.role='user' AND m."botId" IS NULL));
 ALTER TABLE recruiting_calibration_rounds ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS rakazo_actor_isolation ON recruiting_calibration_rounds;
 CREATE POLICY rakazo_actor_isolation ON recruiting_calibration_rounds FOR ALL
@@ -386,6 +398,10 @@ CREATE POLICY rakazo_actor_isolation ON session_values FOR ALL
 USING (EXISTS (SELECT 1 FROM conversation_sessions p WHERE p.id=session_values."sessionId"))
 WITH CHECK (EXISTS (SELECT 1 FROM conversation_sessions p WHERE p.id=session_values."sessionId"));
 ALTER TABLE memory_revisions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE agent_skill_revisions ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS rakazo_actor_isolation ON agent_skill_revisions;
+CREATE POLICY rakazo_actor_isolation ON agent_skill_revisions FOR SELECT
+USING (EXISTS (SELECT 1 FROM public.agent_skills p WHERE p.id=agent_skill_revisions."skillId"));
 DROP POLICY IF EXISTS rakazo_actor_isolation ON memory_revisions;
 CREATE POLICY rakazo_actor_isolation ON memory_revisions FOR ALL
 USING (EXISTS (SELECT 1 FROM memory_documents p WHERE p.id=memory_revisions."documentId"))

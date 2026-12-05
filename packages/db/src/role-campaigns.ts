@@ -76,6 +76,23 @@ export async function saveRoleCampaign(prisma: Db, id: string, binding: RoleCamp
   return prisma.recruitingRoleCampaign.update({ where: { id }, data: columns(binding) });
 }
 
+/** Original candidate keys and addresses recorded by the role campaign's lead readback. */
+export function* roleCampaignLeadAddresses(
+  bindings: readonly { binding: RoleCampaignBinding }[],
+  requireLeadId = false,
+) {
+  for (const { binding } of bindings) {
+    const leads = (binding as { leads?: Record<string, { email?: unknown; leadId?: unknown }> })
+      .leads;
+    for (const [key, lead] of Object.entries(leads ?? {}))
+      if (
+        typeof lead?.email === "string" &&
+        (!requireLeadId || (typeof lead.leadId === "string" && lead.leadId.length))
+      )
+        yield [key, lead.email] as const;
+  }
+}
+
 /** The role campaigns matching `where`, each with its binding. */
 export async function listRoleCampaigns(
   prisma: Db,

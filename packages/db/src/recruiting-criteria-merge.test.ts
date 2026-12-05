@@ -41,6 +41,13 @@ const input = (
 describe("carryCriteriaEdit", () => {
   const base = revision(1, [criterion("go", "Go"), criterion("city", "New York")]);
 
+  it("carries an explicit verification-method change when only a different requirement was edited", () => {
+    const change = { ...edit("go", "Go"), verificationMethod: "profile" as const };
+    const newer = revision(2, [criterion("go", "Go"), criterion("city", "Boston")]);
+    expect(carryCriteriaEdit(input([change]), base, newer)).toMatchObject({
+      edit: { criteria: [change], expectedRevision: 2 },
+    });
+  });
   it("carries a page edit onto a version where another requirement changed, keeping both", () => {
     const current = revision(2, [criterion("go", "Go"), criterion("city", "New York or remote")]);
     expect(

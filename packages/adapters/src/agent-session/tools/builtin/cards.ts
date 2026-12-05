@@ -1,6 +1,6 @@
 import { AskUserInputSchema } from "@rakazo/contracts";
 import { recruiterConnectBlock, redactSecrets, shortQuestion } from "@rakazo/core";
-import { candidateMailChoices } from "@rakazo/db";
+import { candidateMailChoices, selectCandidateMailRole } from "@rakazo/db";
 import { inputPausedToolResult } from "../../../approval-effect.js";
 import {
   botSecretToolView,
@@ -35,6 +35,23 @@ const tool = (name: string) => sourceTool(builtinAgentTools, name);
 
 export function cardTools(services: BuiltinServices): ToolDefinition[] {
   return [
+    defineBuiltin(tool("route_candidate_mail"), "internal", async (args, call) => {
+      const { run } = await services.operation(call);
+      const { inboxId, roleId, sourceQuote } = args;
+      if (typeof inboxId !== "string" || typeof roleId !== "string" || typeof sourceQuote !== "string" || !sourceQuote.trim())
+        throw Error("Select a role and quote the exact original.");
+      const arrival = await services.deps.prisma.sessionInput.findFirst({
+        where: { ...(run.trigger === "user" ? {} : { operationId: run.id }), trigger: "recruiting_checkin",
+          session: { threadId: run.threadId, botId: run.botId, spaceId: run.spaceId, userId: run.userId },
+          payload: { path: ["candidateMailChoice", "inboxId"], equals: inboxId } },
+        select: { id: true },
+      });
+      if (!arrival) throw Error("This original is not the current Kruit mailbox review.");
+      const { sessionId, receipt } = await services.deps.prisma.$transaction((tx) =>
+        selectCandidateMailRole(tx, run, inboxId, roleId, undefined, undefined, sourceQuote));
+      if (sessionId) await services.deps.events.wakeSessions([sessionId]);
+      return { content: [{ type: "text", text: JSON.stringify(receipt) }] };
+    }),
     defineBuiltin(
       tool("ask_user"),
       "internal",
@@ -82,6 +99,7 @@ export function cardTools(services: BuiltinServices): ToolDefinition[] {
                         `Message correcting that assignment: ${mail.email.subject}`,
                       ]
                     : [mail.email.subject]),
+                  mail.email.body,
                   mail.request?.description,
                 ]
                   .filter(Boolean)
@@ -180,7 +198,7 @@ export function cardTools(services: BuiltinServices): ToolDefinition[] {
     defineBuiltin(tool("request_connection"), "internal", async (args, call) => {
       const { deps } = services;
       const env = await services.operation(call);
-      const { run, bot, thread, computer, recruiterMessage, steeredMessage } = env;
+      const { run, bot, thread, computer } = env;
       const hideVendors = call.scope.hideVendors;
       const result = await requestConnection(
         deps.prisma,
@@ -197,7 +215,7 @@ export function cardTools(services: BuiltinServices): ToolDefinition[] {
             runId: run.id,
             blocks: [{ ...block, toolCallId: call.toolCallId }],
           });
-          if (!paused) throw new Error("Could not pause this run for the connection card.");
+          if (!paused) return false;
           await notifyRun(deps, run, {
             kind: "help",
             title: hideVendors ? block.text : `${bot.name} needs ${block.connection.name}`,
@@ -206,7 +224,6 @@ export function cardTools(services: BuiltinServices): ToolDefinition[] {
             threadId: thread.id,
           });
         },
-        [recruiterMessage?.text ?? "", steeredMessage?.text ?? ""].join("\n"),
       );
       if (result) return result;
       return inputPausedToolResult();

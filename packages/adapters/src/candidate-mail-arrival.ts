@@ -3,38 +3,22 @@ import {
   type RecruitingCorrespondence,
   RecruitingCorrespondenceSchema,
 } from "@rakazo/contracts";
-import {
-  GMAIL_MCP_ENDPOINT,
-  INSTANTLY_MCP_ENDPOINT,
-  RECRUITING_INTEREST_FOLLOWUP,
-} from "@rakazo/core";
-import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
+import { GMAIL_MCP_ENDPOINT, INSTANTLY_MCP_ENDPOINT, recruitingBotKey, recruitingMailSourceRead } from "@rakazo/core";
+import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   candidateMailDispatchLock,
-  otherCampaignsThatEmailed,
   previousCandidateMailChoices,
   projectRecruitingInboxInTransaction,
   recruitingGlobalGroupId,
   submitConversationWakeOnce,
 } from "@rakazo/db";
 import addressparser from "nodemailer/lib/addressparser";
-import { openRecruitingRoles } from "./open-recruiting-roles.js";
+import { matchingCandidateMailRoles, roleMayReadCandidateMail } from "./candidate-mail-role-matches.js";
+export { matchingCandidateMailRoles, roleMayReadCandidateMail };
 import { receivingMailboxes } from "./receiving-mailboxes.js";
 
 type Email = RecruitingCorrespondence["emails"][number];
-type MailIdentity = Pick<
-  Email,
-  | "sourceId"
-  | "providerMessageId"
-  | "providerThreadId"
-  | "originalProviderMessageId"
-  | "eaccount"
-  | "campaignId"
-  | "sender"
-  | "direction"
-> & { date?: string | null };
 type Deps = { prisma: PrismaClient; events: Pick<ThreadEvents, "wakeSessions"> };
-const address = (value: string) => addressparser(value)[0]?.address?.trim().toLowerCase();
 const scope = (actor: Actor) => ({ userId: actor.userId, spaceId: actor.spaceId });
 
 /** Read all stored exchanges with the exact participant, including different provider threads.
@@ -61,6 +45,27 @@ export async function roleCandidateMailHistory(
     }))
   )
     throw Error("The page does not belong to this role and contact");
+  const page = async (nextCursor: string | null) => {
+    const sources = await prisma.mcpServer.findMany({
+      where: {
+        ...scope(actor),
+        enabled: true,
+        id: { in: [...new Set(messages.map((mail) => mail.sourceId))] },
+      },
+      select: { id: true, endpoint: true },
+    });
+    const endpoints = new Map(sources.map((source) => [source.id, source.endpoint]));
+    return {
+      messages: messages.map((mail) => {
+        const sourceRead =
+          mail.providerMessageId && !mail.imported && !mail.crm
+            ? recruitingMailSourceRead(endpoints.get(mail.sourceId) ?? null, mail.providerMessageId)
+            : null;
+        return sourceRead ? { ...mail, sourceRead } : mail;
+      }),
+      nextCursor,
+    };
+  };
   const target = email.toLowerCase();
   for (;;) {
     const rows = await prisma.recruitingInboxMessage.findMany({
@@ -84,189 +89,39 @@ export async function roleCandidateMailHistory(
         )
       )
         messages.push(mail);
-      if (messages.length === 10) return { messages, nextCursor: row.id };
+      if (messages.length === 10) return page(row.id);
     }
-    if (rows.length < 25) return { messages, nextCursor: null };
+    if (rows.length < 25) return page(null);
     position = rows[rows.length - 1]!.id;
   }
 }
 
-/** A recruiter's confirmed correction owns the referenced original and later letters in that
- * original thread from this same correspondent. Other mail stays with its earlier assignment. */
-async function correctedThreadRole(
-  db: Pick<PrismaClient, "$queryRaw">,
-  actor: Actor,
-  mail: MailIdentity,
-  sender: string,
-) {
-  const [corrected] = await db.$queryRaw<{ roleId: string }[]>`
-    SELECT card->>'answer' AS "roleId" FROM recruiting_inbox_messages original
-    JOIN threads home ON home.id=original.thread_id
-      AND home."spaceId"=original.space_id AND home."userId"=original.user_id
-    JOIN events press ON press."threadId"=home.id AND press."spaceId"=home."spaceId"
-      AND press.type='thread.choice' AND press.payload->>'answeredByUserId'=home."userId"
-    JOIN messages m ON m.id=press.payload->>'messageId' AND m."threadId"=home.id
-      AND m."runId"=press."runId" AND m.role='bot'
-    CROSS JOIN LATERAL (SELECT m.blocks->((press.payload->>'askIndex')::int) AS card) accepted
-    JOIN recruiting_inbox_messages correction ON correction.id=card->>'candidateMailInboxId'
-      AND correction.thread_id=home.id AND correction.source_id=original.source_id
-    WHERE original.user_id=${actor.userId} AND original.space_id=${actor.spaceId} AND original.role_id IS NULL
-      AND home."groupId"=${recruitingGlobalGroupId(actor)} AND original.source_id=${mail.sourceId}
-      AND lower(trim(original.email->>'eaccount'))=${mail.eaccount!.trim().toLowerCase()}
-      AND lower(trim(COALESCE(substring(original.email->>'sender' from '<([^<>]+)>[[:space:]]*$'),original.email->>'sender')))=${sender}
-      AND card @> jsonb_build_object('kind','ask','status','answered','supersedesCandidateMailInboxId',original.id)
-      AND (original.email->>'providerMessageId'=${mail.providerMessageId}
-        OR (press."createdAt" < ${mail.date ? new Date(mail.date) : null}::timestamp AND
-          (original.email->>'providerThreadId'=${mail.providerThreadId ?? null}
-           OR original.email->>'providerMessageId'=${mail.originalProviderMessageId ?? null})))
-    ORDER BY press.seq DESC LIMIT 1
-  `;
-  return corrected?.roleId;
-}
-
-export async function matchingCandidateMailRoles(
-  prisma: Prisma.TransactionClient,
-  actor: Actor,
-  mail: MailIdentity,
-) {
-  const from = address(mail.sender ?? "");
-  if (!from || !mail.providerMessageId || !mail.eaccount) return [];
-  const prior = await prisma.recruitingInboxMessage.findMany({
-    where: {
-      ...scope(actor),
-      roleId: { not: null },
-      sourceKind: "observed",
-      sourceId: mail.sourceId,
-      OR: [
-        { email: { path: ["providerThreadId"], equals: mail.providerThreadId ?? "" } },
-        ...(mail.originalProviderMessageId
-          ? [{ email: { path: ["providerMessageId"], equals: mail.originalProviderMessageId } }]
-          : []),
-        { direction: "sent", searchText: { contains: from, mode: "insensitive" } },
-      ],
-    },
-    select: { id: true, roleId: true, email: true },
-  });
-  const exact = new Set<string>(),
-    messageOwners = new Set<string>(),
-    contact = new Set<string>();
-  for (const row of prior) {
-    const old = row.email as unknown as Email;
-    if (!row.roleId || old.eaccount?.toLowerCase() !== mail.eaccount.toLowerCase()) continue;
-    const involved =
-      (old.direction === "sent" &&
-        old.recipients.some((to) =>
-          addressparser(to).some((a) => a.address?.toLowerCase() === from),
-        )) ||
-      address(old.sender ?? "") === from;
-    if (involved && old.direction === "sent") contact.add(row.roleId);
-    const sameThread = mail.providerThreadId && old.providerThreadId === mail.providerThreadId;
-    const original =
-      mail.originalProviderMessageId && old.providerMessageId === mail.originalProviderMessageId;
-    if (!involved || (!sameThread && !original)) continue;
-    // Reading the supplier's campaign page is not a human assignment of this message. Only
-    // outbound thread identity or an earlier canonical delivery proves the role of a thread.
-    if (
-      old.direction === "sent" ||
-      (await prisma.sessionInput.findFirst({
-        where: {
-          session: { ...scope(actor), thread: { activeRecruitingRoleId: row.roleId } },
-          payload: { path: ["wakeKey"], equals: "inbound-mail:" + row.id },
-        },
-        select: { id: true },
-      }))
-    ) {
-      exact.add(row.roleId);
-      if (old.providerMessageId === mail.providerMessageId) messageOwners.add(row.roleId);
-    }
+/** A role inbox read can persist a provider original independently of its notification.
+ * Reconcile actual replies to our sent threads against the durable delivery ledger. */
+export async function reconcileSavedCandidateReplies(deps: Deps, actor: Actor, globalThreadId: string, since: Date) {
+  const rows = await deps.prisma.$queryRaw<{ email: unknown }[]>`
+    SELECT m.email FROM recruiting_inbox_messages m
+    JOIN recruiting_roles r ON r.id=m.role_id AND r."archivedAt" IS NULL
+    WHERE m.space_id=${actor.spaceId} AND m.user_id=${actor.userId} AND m.message_at>=${since}
+      AND m.source_kind='observed' AND m.direction='received'
+      AND coalesce(m.email->>'snippet','false')='false'
+      AND coalesce(m.email->>'automaticReply','false')='false'
+      AND nullif(m.email->>'providerMessageId','') IS NOT NULL
+      AND EXISTS (SELECT 1 FROM recruiting_inbox_messages sent WHERE sent.role_id=m.role_id
+        AND sent.source_id=m.source_id AND sent.source_kind='observed' AND sent.direction='sent'
+        AND lower(sent.email->>'eaccount')=lower(m.email->>'eaccount')
+        AND sent.email->>'providerThreadId'=m.email->>'providerThreadId')
+      AND NOT EXISTS (SELECT 1 FROM session_inputs i JOIN conversation_sessions s ON s.id=i."sessionId"
+        WHERE s."spaceId"=m.space_id AND s."userId"=m.user_id AND i.trigger='recruiting_checkin'
+          AND (i.payload->>'wakeKey'='inbound-mail:'||m.id OR
+            (i.payload->'checkinReplyIds' ? (m.email->>'providerMessageId')
+             AND EXISTS(SELECT 1 FROM recruiting_inbox_messages anchor WHERE
+               i.payload->>'wakeKey'='inbound-mail:'||anchor.id AND anchor.source_id=m.source_id))))
+    ORDER BY m.message_at, m.id`;
+  for (const row of rows) {
+    const mail = RecruitingCorrespondenceSchema.shape.emails.element.parse(row.email);
+    await admitCandidateArrival(deps, actor, globalThreadId, mail.sourceId, mail);
   }
-  if (exact.size) {
-    const corrected = await correctedThreadRole(prisma, actor, mail, from);
-    if (corrected) {
-      exact.clear();
-      exact.add(corrected);
-    } else if (messageOwners.size) {
-      exact.clear();
-      for (const owner of messageOwners) exact.add(owner);
-    }
-  }
-  if (!exact.size) {
-    const campaigns = await otherCampaignsThatEmailed(prisma, actor, [], [from], 100);
-    if (mail.campaignId) campaigns.push(mail.campaignId);
-    const bindings = campaigns.length
-      ? await prisma.recruitingRoleCampaign.findMany({
-          where: {
-            ...scope(actor),
-            mcpServerId: mail.sourceId,
-            campaignId: { in: campaigns },
-            eaccount: { equals: mail.eaccount, mode: "insensitive" },
-          },
-          select: { roleId: true },
-        })
-      : [];
-    for (const binding of bindings) if (binding.roleId) contact.add(binding.roleId);
-  }
-  const ids = exact.size ? exact : contact;
-  return prisma.recruitingRole.findMany({
-    where: {
-      ...openRecruitingRoles(actor),
-      OR: [
-        { id: { in: [...ids] } },
-        ...(!exact.size
-          ? [
-              {
-                candidates: {
-                  some: {
-                    occurrences: {
-                      some: { email: { equals: from, mode: "insensitive" as const } },
-                    },
-                  },
-                },
-              },
-            ]
-          : []),
-      ],
-    },
-    select: { id: true, title: true, sourceThreadId: true },
-  });
-}
-
-/** A campaign is a delivery location. A candidate who also belongs to another role may be
- * exposed in this role only if an original thread or a recruiter's choice identifies it. */
-export async function roleMayReadCandidateMail(
-  prisma: PrismaClient,
-  actor: Actor,
-  roleId: string,
-  mail: MailIdentity,
-) {
-  const sender = address(mail.sender ?? "");
-  if (mail.direction !== "received" || !sender || !mail.sourceId) return true;
-  const other = await prisma.recruitingRole.findFirst({
-    where: {
-      ...openRecruitingRoles(actor),
-      id: { not: roleId },
-      OR: [
-        {
-          candidates: {
-            some: { occurrences: { some: { email: { equals: sender, mode: "insensitive" } } } },
-          },
-        },
-        {
-          inboxMessages: {
-            some: {
-              sourceId: mail.sourceId,
-              sourceKind: "observed",
-              searchText: { contains: sender, mode: "insensitive" },
-            },
-          },
-        },
-      ],
-    },
-    select: { id: true },
-  });
-  if (!other) return true;
-  const matches = await matchingCandidateMailRoles(prisma, actor, mail);
-  return matches.length === 1 && matches[0]?.id === roleId;
 }
 
 /** Provider observations admit one durable input. The selected role gets the original body and
@@ -274,12 +129,15 @@ export async function roleMayReadCandidateMail(
 export async function admitCandidateArrival(
   deps: Deps,
   actor: Actor,
-  globalThreadId: string,
+  requestedGlobalThreadId: string | undefined,
   sourceId: string,
   mail: Email,
 ) {
   if (
     mail.direction !== "received" ||
+    mail.automaticReply ||
+    mail.imported ||
+    mail.crm ||
     mail.sourceId !== sourceId ||
     !mail.providerMessageId ||
     !mail.eaccount ||
@@ -291,13 +149,14 @@ export async function admitCandidateArrival(
   const global = await prisma.thread.findFirst({
     where: {
       ...owner,
-      id: globalThreadId,
+      ...(requestedGlobalThreadId ? { id: requestedGlobalThreadId } : {}),
       groupId: recruitingGlobalGroupId(actor),
       group: { archivedAt: null },
     },
-    select: { groupId: true },
+    select: { id: true },
   });
   if (!global) return;
+  const globalThreadId = global.id;
   const server = await prisma.mcpServer.findFirst({
     where: { ...owner, id: sourceId, enabled: true },
     select: { id: true, slug: true, secretId: true, endpoint: true },
@@ -320,18 +179,19 @@ export async function admitCandidateArrival(
     if (mail.snippet) throw Error("The provider has not returned the full candidate email");
     const unique = matches.length === 1 ? matches[0] : undefined;
     const targetThreadId = unique?.sourceThreadId ?? globalThreadId;
-    const bot = await tx.bot.findFirst({
+    const members = await tx.bot.findMany({
       where: {
         ...owner,
         archivedAt: null,
-        spawnKey: "recruiting:" + actor.userId + ":main",
         OR: [
           { thread: { id: targetThreadId } },
           { groupMembers: { some: { group: { thread: { id: targetThreadId } } } } },
         ],
       },
-      select: { id: true },
+      select: { id: true, name: true, spawnKey: true },
     });
+    const leads = members.filter((member) => recruitingBotKey(member) === "main");
+    const bot = leads.length === 1 ? leads[0] : undefined;
     if (!bot) throw Error("The receiving recruiting conversation has no active lead");
     const recipient = unique ? { roleId: unique.id } : { conversationId: globalThreadId };
     // The wake writes the thread, so take its write lock before the Inbox takes its share lock.
@@ -349,21 +209,22 @@ export async function admitCandidateArrival(
         ...owner,
         ...(unique ? { roleId: unique.id } : { threadId: globalThreadId }),
         sourceId,
+        sourceKind: "observed",
+        direction: "received",
         email: { path: ["providerMessageId"], equals: mail.providerMessageId },
       },
       select: { id: true },
     });
-    if (
-      await tx.sessionInput.findFirst({
-        where: {
-          session: { threadId: targetThreadId, botId: bot.id },
-          trigger: "recruiting_checkin",
-          payload: { path: ["checkinReplyIds"], array_contains: [mail.providerMessageId] },
-        },
-        select: { id: true },
-      })
-    )
-      return;
+    // A confirmed correction can deliver the earlier original and the correction in one wake.
+    // Its Inbox anchor proves which connection supplied both provider IDs.
+    const covered = await tx.$queryRaw<{ id: string }[]>`
+      SELECT i.id FROM conversation_sessions s JOIN session_inputs i ON i."sessionId"=s.id
+      JOIN recruiting_inbox_messages anchor ON i.payload->>'wakeKey'='inbound-mail:' || anchor.id
+      WHERE s."threadId"=${targetThreadId} AND s."botId"=${bot.id}
+        AND s."userId"=${actor.userId} AND s."spaceId"=${actor.spaceId}
+        AND anchor.source_id=${sourceId} AND i.payload->'checkinReplyIds' ? ${mail.providerMessageId}
+      LIMIT 1`;
+    if (covered.length) return;
     const earlierChoices = unique
       ? []
       : await previousCandidateMailChoices(tx, { ...owner, threadId: targetThreadId }, saved.id);
@@ -387,9 +248,9 @@ export async function admitCandidateArrival(
               }),
           text: [
             unique
-              ? "A candidate wrote about this role. Read recruiting_candidates mail_history for the sender across this role's threads before drafting a reply for the recruiter's approval."
-              : "A candidate wrote to this recruiter about more than one possible role. Use ask_user with candidateMailInboxId and your question so the recruiter can identify its role. If this email is part of a request the recruiter already made, use search_history/read_history to identify that exact request and include its sourceMessageId on the choice card. The recruiter sees the request and files being shared with the selected role. Wait for their choice before drafting a reply.",
-            ...(unique ? [RECRUITING_INTEREST_FOLLOWUP] : matches.map((r) => r.title)),
+              ? "One candidate wrote about this role. Read the assigned skill for incoming correspondence. Handle the incoming message below for its sender. Record the new fact and any completed action for this sender in recruiterUpdate when filing the original. Your final response is what the recruiter sees. Report this sender’s new information and include the complete text of any requested draft for this sender. If you need their decision, open the relevant question or approval card. An earlier group-status question in the conversation history is complete."
+              : "A known correspondent started a new conversation. Compare this original with the open roles below. If its own wording clearly identifies one role, call route_candidate_mail with inboxId, roleId and the exact sourceQuote. The address and past contact alone do not establish the role. If unclear, use ask_user with candidateMailInboxId and show the recruiter the original. A correction to an earlier human assignment requires their confirmation. If this email is part of a request the recruiter already made, use search_history/read_history to identify that exact request and include its sourceMessageId on the choice card. The recruiter sees the request and files being shared with the selected role. Wait for their choice before drafting a reply.",
+            ...(unique ? [] : matches.map((r) => JSON.stringify({ roleId: r.id, title: r.title }))),
             ...(earlierChoices.length
               ? [
                   "Earlier human role choices from this conversation for this sender are listed below. If the new email explicitly corrects one of those choices, compare the subjects and include that earlier inboxId as supersedesCandidateMailInboxId. For an independent email, omit it.",
@@ -402,6 +263,7 @@ export async function admitCandidateArrival(
               sourceId,
               providerMessageId: mail.providerMessageId,
               providerThreadId: mail.providerThreadId,
+              sourceRead: recruitingMailSourceRead(server.endpoint, mail.providerMessageId!),
               from: mail.sender,
               to: mail.recipients,
               subject: mail.subject,

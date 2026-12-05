@@ -214,9 +214,8 @@ for (const width of [1440, 390]) {
     await expect(
       avery.locator('a[href="https://stackoverflow.com/users/123/avery"]'),
     ).toBeVisible();
-    await expect(
-      avery.getByRole("link", { name: "Email Avery Example", exact: true }).locator("svg"),
-    ).toHaveCSS("color", "rgb(37, 99, 235)");
+    await expect(avery.getByText("avery@example.test", { exact: true })).toBeVisible();
+    await expect(avery.locator('a[href^="mailto:"]')).toHaveCount(0);
     // A slow refresh must leave cached contacts visible and interactive.
     holdContactRead = true;
     const beforeRefresh = reads.length;

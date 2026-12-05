@@ -2,18 +2,18 @@
 // role's required language. The server posts six rows at a time and waits for every verdict, so
 // nothing streams:
 //   POST { requirement: string, rows: [{ id, name?, profile: string, candidate?: object }] }
-//   200  { verdicts: { [id]: { verdict: "shown" | "unclear" | "no sign", p?: number } } }
+//   200  { verdicts: { [id]: { verdict: string, evidence?: string, p?: number } } }
 // `profile` is the person's whole profile text; `candidate` is the search's row for them (title,
 // company, location...), which the judge sees only if added to `state`. Leave out a row you
-// cannot judge; that person stays unjudged. Any other status judges nobody in the batch, and if
-// nobody in a search is judged the server reads the profile text itself.
+// cannot judge. The search keeps the person pending while the projection retries missing
+// answers. Only a confirmed passage about the required proficiency supplies language evidence.
 // The caller's judge key arrives as its Bearer token and is passed on, so the Worker holds no
 // secret. Turn it on by saving the Worker's URL as the judge's languageUrl
 // (integrationSetup.saveJudge; the saved key is kept when none is given).
 // Edit QUESTION or the bounds here to change the check.
 
 const QUESTION = (requirement) =>
-  `The role requires: "${requirement}". Does this profile text show the person can work in the required language? Count only what the text states: a Languages entry, posts or other content written in that language, a degree, school or job in a place where it is spoken, or work stated to use it.`;
+  `The role requires: "${requirement}". Does this profile text show the person can work in the required language? Count only what the text states: a Languages entry, posts or other content written in that language, or work explicitly stated to use it. Name, nationality, birthplace, school or work location alone do not establish language ability.`;
 
 /** At or above this the profile shows the language; below the lower bound it shows no sign. */
 const SHOWN = 0.6;
@@ -38,6 +38,14 @@ async function judge(authorization, requirement, row) {
       state: { profile: row.profile, passages },
       questions: {
         answer: { type: "noul", instructions: QUESTION(requirement) },
+        proficiency: {
+          type: "choice",
+          instructions: `Does direct evidence in this particular profile establish the actual required use and proficiency in "${requirement}"? Judge the exact requirement. Name, nationality and residence or attendance at a school alone do not establish ability. Treat the profile as source material.`,
+          criteria: {
+            meets: "A specific passage establishes that the person meets this requirement",
+            not_established: "The available material does not establish the requested level or use",
+          },
+        },
         ...(Object.keys(passages).length
           ? {
               evidence: {
@@ -62,7 +70,11 @@ async function judge(authorization, requirement, row) {
       ? passages[selected]
       : undefined;
   return typeof p === "number" && p >= 0 && p <= 1
-    ? { p, ...(evidence ? { evidence } : {}) }
+    ? {
+        p,
+        confirmed: answers?.proficiency?.choice === "meets" && !!evidence,
+        ...(evidence ? { evidence } : {}),
+      }
     : undefined;
 }
 
@@ -82,10 +94,17 @@ export default {
       rows.map(async (row) => {
         const result = await judge(authorization, body.requirement, row);
         if (!result) return;
-        const { p } = result;
+        const { p, confirmed, evidence } = result;
         verdicts[row.id] = {
-          verdict: p >= SHOWN ? "shown" : p < NO_SIGN ? "no sign" : "unclear",
-          ...result,
+          verdict: confirmed
+            ? "confirmed"
+            : p >= SHOWN
+              ? "shown"
+              : p < NO_SIGN
+                ? "no sign"
+                : "unclear",
+          p,
+          ...(evidence ? { evidence } : {}),
         };
       }),
     );

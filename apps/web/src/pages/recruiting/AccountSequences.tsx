@@ -27,8 +27,8 @@ import { RecruitingReadCacheContext } from "./shared";
 
 type Role = RecruitingAccountViewOutput["roles"][number];
 type Row = { role: Role; campaign: RecruitingRoleCampaign };
-const load = (input: RecruitingAccountViewInput, signal: AbortSignal) =>
-  rpc.recruiting.accountView(input, { signal });
+const load = (input: RecruitingAccountViewInput, signal: AbortSignal, spaceId: string) =>
+  rpc.recruiting.accountView(input, { signal, context: { spaceId } });
 export function sequenceDestination(role: Role, campaign?: RecruitingRoleCampaign) {
   const params = new URLSearchParams({ view: "sequence" });
   if (campaign?.campaign) {
@@ -75,12 +75,14 @@ function rowCount(
 /** A saved campaign page renders independently of the number of recruiting roles. */
 export function AccountSequences({
   accountKey,
+  spaceId,
   refreshSignal,
   onOpenNavigation,
   read = load,
   initialQuery = "",
 }: {
   accountKey: string;
+  spaceId: string | undefined;
   refreshSignal: number;
   onOpenNavigation: () => void;
   read?: typeof load;
@@ -208,6 +210,7 @@ export function AccountSequences({
   const current = data?.key === key ? data : undefined;
   const complete = Boolean(current);
   useEffect(() => {
+    if (!spaceId) return;
     const abort = new AbortController();
     setFailed(false);
     void retryTransientRead(async () => {
@@ -228,6 +231,7 @@ export function AccountSequences({
           ...(contactSearch ? { sequenceContactQuery: contactSearch } : {}),
         },
         abort.signal,
+        spaceId,
       );
       if (abort.signal.aborted) return;
       const rows: Row[] = page.items.flatMap((item) => {
@@ -305,7 +309,7 @@ export function AccountSequences({
       if (!abort.signal.aborted) setFailed(true);
     });
     return () => abort.abort();
-  }, [key, read, retry]);
+  }, [key, read, retry, spaceId]);
   const filtered = current?.rows ?? [];
   const roles = data?.accountKey === accountKey ? data.roles : [];
   const summary = current?.summary;

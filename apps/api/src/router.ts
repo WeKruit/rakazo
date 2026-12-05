@@ -75,7 +75,6 @@ import {
   estimateCatalogTokenCostUsd,
   executeCandidateContact,
   executeRecruitingSequence,
-  expandRoutineSkills,
   expireComputerControl,
   fillRecruitingRoleProfiles,
   getGlobalRecruitingInbox,
@@ -91,6 +90,7 @@ import {
   kickModelCredentialRefresh,
   listAvailablePiCatalog,
   listPiCatalog,
+  listRecruitingAccountContacts,
   listScratchpadItems,
   McpOAuthBroker,
   mapScratchpadItem,
@@ -127,6 +127,7 @@ import {
   scriptedCatalogEntry,
   selectDefaultCredentialId,
   serializeModelSecret,
+  stopBackgroundTask,
   stopRuns,
   submitRoutineInput,
   takeoverLeaseMs,
@@ -217,14 +218,13 @@ import {
   findDefaultModelCredential,
   findDefaultVoiceCredential,
   findModelCredential,
-  getRecruitingGroupCrmReferences,
+  getRecruitingGroupLinks,
   getRecruitingWorkspaceRoleId,
   hasConversationNotificationReservation,
   InvalidSpaceNameError,
   IsolationError,
-  listRecruitingContacts,
   listRecruitingInbox,
-  listRecruitingShortlistDates,
+  recruitingOverviewRoster,
   listRoutinesDto,
   lockOwnedGroup,
   mapRoutine,
@@ -332,6 +332,7 @@ import {
   getRecruitingRoleCampaign,
   getRecruitingRoleCandidates,
   getRecruitingWorkspace,
+  readCandidateMailMaterials,
   listRecruitingCandidateNotes,
   listRecruitingCandidateSources,
   listRecruitingCandidates,
@@ -382,7 +383,6 @@ import {
 } from "./thread-message-pages.js";
 import { withReplySources } from "./thread-reply-sources.js";
 import {
-  cancelThreadBackgroundTask,
   listThreadBackgroundTasks,
   reactToThreadMessage,
   isRecruitingThreadTarget,
@@ -988,8 +988,8 @@ export function createRouter(deps: RouterDeps) {
     )
       return;
     const reference = (
-      await getRecruitingGroupCrmReferences(deps.prisma, context.actor, [target.groupId])
-    ).get(target.groupId);
+      await getRecruitingGroupLinks(deps.prisma, context.actor, [target.groupId])
+    ).get(target.groupId)?.crmRoleReference;
     if (!reference) return;
     try {
       await openCrmRoleWorkspace(
@@ -1012,7 +1012,6 @@ export function createRouter(deps: RouterDeps) {
     input: Parameters<typeof sendThreadMessage>[3] & Parameters<typeof resolveThreadTarget>[2],
   ) {
     const startedAt = performance.now();
-    // The admission reads are independent and all complete before any write.
     // Outcomes are reported in the original order (model gate, ownership, teaching) so an
     // unowned bot still answers with the isolation error rather than its teaching state.
     const settled = <T>(promise: Promise<T>) =>
@@ -1020,20 +1019,22 @@ export function createRouter(deps: RouterDeps) {
         (value) => ({ value }),
         (error: unknown) => ({ error }),
       );
-    const [needsModel, resolvedTarget, teaching] = await Promise.all([
-      sendNeedsModel(deps, actor),
+    const [resolvedTarget, teaching] = await Promise.all([
       settled(resolveThreadTarget(deps.prisma, actor, input)),
       input.botId
         ? settled(assertTeachingSendAllowed(deps.prisma, actor.spaceId, input.botId))
         : { value: undefined },
     ]);
+    const targetModel = deps.env.recruitingModelConfigured && "value" in resolvedTarget
+      ? resolvedTarget.value
+      : undefined;
+    // An explicitly linked role already has its deployment model. Transient connector
+    // reads or an unrelated personal model preference cannot block it.
+    const boundRole = targetModel?.kind === "group" && targetModel.activeRecruitingRoleId;
     if (
-      needsModel &&
-      !(
-        deps.env.recruitingModelConfigured &&
-        "value" in resolvedTarget &&
-        (await isRecruitingThreadTarget(deps.prisma, actor, resolvedTarget.value))
-      )
+      !boundRole && deps.env.agentRuntime !== "scripted" && !deps.env.deploymentModelConfigured &&
+      !(await findDefaultModelCredential(deps.prisma, actor)) &&
+      !(targetModel && await isRecruitingThreadTarget(deps.prisma, actor, targetModel))
     ) {
       throw new ORPCError("BAD_REQUEST", { message: "Connect a model to start a run." });
     }
@@ -1383,18 +1384,10 @@ export function createRouter(deps: RouterDeps) {
           sandboxKind: deps.env.sandboxProvider,
           firstPartyMcpUrl: deps.env.firstPartyMcpUrl,
         });
-      // Additive setup for older crews runs in the background: it changes no field this returns,
-      // takes about 30 sequential reads, and a failure must not block sign-in.
-      if (!input.offset)
-        void ensurePlatformServices(deps.prisma, actor).catch((error: unknown) =>
-          getLogger().error("platform service setup failed", error),
-        );
-      // Fire-and-forget: wake a paused Team Computer so the first run skips the ~5 s wake.
-      if (!input.offset) void prewarmTeamComputer(deps, actor).catch(() => undefined);
       const [me, navigation, archivedBots, archivedGroups, groupThread, active] = await Promise.all(
         [
           meDto(deps, actor, ownProfile),
-          spaceNavigationDto(deps, actor, repos, groupRepos, input.offset ?? 0),
+          spaceNavigationDto(deps, actor, repos, groupRepos, input.offset ?? 0, input.deferRoleProgress),
           input.activeOnly
             ? []
             : repos.listBots(actor, { archived: true, limit: 200, offset: input.offset ?? 0 }),
@@ -1436,7 +1429,8 @@ export function createRouter(deps: RouterDeps) {
               listRoutinesDto(deps.prisma, actor, { botId: active.id, offset: input.offset ?? 0 }),
             ])
           : [null, []];
-      return {
+      const result = {
+        ...(input.deferRoleProgress && groups.length ? { roleProgressDeferred: true } : {}),
         me,
         bots,
         groups,
@@ -1464,6 +1458,15 @@ export function createRouter(deps: RouterDeps) {
             ? (input.offset ?? 0) + 200
             : null,
       };
+      // Additive setup for older crews runs in the background: it changes no field this returns,
+      // takes about 30 sequential reads, and a failure must not block sign-in.
+      if (!input.offset)
+        void ensurePlatformServices(deps.prisma, actor).catch((error: unknown) =>
+          getLogger().error("platform service setup failed", error),
+        );
+      // Fire-and-forget: wake a paused Team Computer so the first run skips the ~5 s wake.
+      if (!input.offset) void prewarmTeamComputer(deps, actor).catch(() => undefined);
+      return result;
     }),
     deployment: {
       get: authed.deployment.get.handler(async ({ context }) => {
@@ -2447,6 +2450,17 @@ export function createRouter(deps: RouterDeps) {
       }),
       page: authed.groups.page.handler(async ({ context, input }) => {
         const limit = input.limit ?? 200;
+        if (input.rolesOnly) {
+          const links = await getRecruitingGroupLinks(deps.prisma, context.actor, {
+            archived: input.archived,
+          });
+          const next = input.offset + limit;
+          const ids = [...links.keys()].slice(input.offset, next);
+          const items = ids.length
+            ? await groupRepos.listGroups(context.actor, { archived: input.archived, ids })
+            : [];
+          return { items, nextOffset: next < links.size ? next : null, total: links.size };
+        }
         const [items, total] = await Promise.all([
           groupRepos.listGroups(context.actor, { ...input, limit }),
           deps.prisma.chatGroup.count({
@@ -2825,7 +2839,15 @@ export function createRouter(deps: RouterDeps) {
       }),
       stop: authed.threads.stop.handler(async ({ context, input }) => {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input);
-        await stopThreadRuns(deps, context.actor, target, input.runId, input.scope, true);
+        await stopThreadRuns(
+          deps,
+          context.actor,
+          target,
+          input.runId,
+          input.scope,
+          true,
+          input.uiLocale,
+        );
         return { ok: true as const };
       }),
       backgroundTasks: authed.threads.backgroundTasks.handler(async ({ context, input }) => {
@@ -2834,11 +2856,11 @@ export function createRouter(deps: RouterDeps) {
       }),
       cancelTask: authed.threads.cancelTask.handler(async ({ context, input }) => {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input);
-        const runs = await cancelThreadBackgroundTask(deps.prisma, context.actor, target, {
-          id: input.id,
-          kind: input.kind,
-        });
-        for (const id of runs) await stopThreadRuns(deps, context.actor, target, id);
+        await stopBackgroundTask(
+          deps,
+          { ...context.actor, threadId: target.threadId },
+          { id: input.id, kind: input.kind },
+        );
         return { ok: true as const };
       }),
       clear: authed.threads.clear.handler(async ({ context, input }) => {
@@ -3013,7 +3035,7 @@ export function createRouter(deps: RouterDeps) {
             threadId: target.threadId,
             botId: botIds[0]!,
             type: "thread.message.created",
-            payload: { messageId: message.id, role: "user", blocks },
+            payload: { messageId: message.id, role: "user", blocks, queued: true, clientNonce: input.clientNonce },
           });
           await touchGroupUpdatedAt(tx, target.groupId);
           return { sessionIds, eventSeq: event.seq };
@@ -4000,7 +4022,7 @@ export function createRouter(deps: RouterDeps) {
       ),
       contacts: {
         list: authed.recruiting.contacts.list.handler(({ context, input }) =>
-          listRecruitingContacts(deps.prisma, context.actor, input),
+          listRecruitingAccountContacts(deps.prisma, context.actor, input),
         ),
         facets: authed.recruiting.contacts.facets.handler(({ context }) =>
           recruitingContactFacets(deps.prisma, context.actor),
@@ -4106,12 +4128,9 @@ export function createRouter(deps: RouterDeps) {
       }),
       overview: authed.recruiting.overview.handler(async function* ({ context }) {
         const actor = context.actor;
-        const groups = [];
-        for (let offset = 0; ; offset += 200) {
-          const page = await groupRepos.listGroups(actor, { limit: 200, offset });
-          groups.push(...page);
-          if (page.length < 200) break;
-        }
+        const groups = await recruitingOverviewRoster(deps.prisma, actor);
+        const byGroup = new Map(groups.map((group) => [group.id, group.roleId]));
+        const byRole = new Map(groups.map((group) => [group.roleId, group.shortlist]));
         const targets = new Map<string, ReturnType<typeof resolveThreadTarget>>();
         const targetOf = (group: { id: string }) => {
           let target = targets.get(group.id);
@@ -4138,11 +4157,8 @@ export function createRouter(deps: RouterDeps) {
         const events = streamRecruitingOverview(
           groups,
           {
-            roleId: async (group) =>
-              (await targetOf(group)).threadId === group.threadId
-                ? getRecruitingWorkspaceRoleId(deps.prisma, actor, { threadId: group.threadId })
-                : null,
-            shortlist: (roleId) => listRecruitingShortlistDates(deps.prisma, actor, roleId),
+            roleId: async (group) => byGroup.get(group.id) ?? null,
+            shortlist: async (roleId) => byRole.get(roleId)!,
             candidates: async (group, signal) => {
               const { target, ...read } = await readDeps(group, signal);
               return getRecruitingRoleCandidates(
@@ -4275,6 +4291,9 @@ export function createRouter(deps: RouterDeps) {
         ),
       },
       notes: {
+        materials: authed.recruiting.notes.materials.handler(({ context, input }) =>
+          readCandidateMailMaterials(deps.prisma, context.actor, input),
+        ),
         list: authed.recruiting.notes.list.handler(({ context, input }) =>
           listRecruitingCandidateNotes(deps.prisma, context.actor, input),
         ),
@@ -4298,6 +4317,7 @@ export function createRouter(deps: RouterDeps) {
       },
       calibrationRound: authed.recruiting.calibrationRound.handler(async ({ context, input }) =>
         readRecruitingCalibrationRound(deps.prisma, context.actor, {
+          roundId: input.roundId,
           threadId: (await resolveThreadTarget(deps.prisma, context.actor, input)).threadId,
         }),
       ),
@@ -4509,8 +4529,6 @@ export function createRouter(deps: RouterDeps) {
           : bot.thread;
         if (!targetThread) throw new ORPCError("NOT_FOUND");
         const threadId = targetThread.id;
-        const skillRecords = await agentSkills.listWithContent(context.actor);
-        const prompt = expandRoutineSkills(routine.prompt, skillRecords);
         const submitted = await deps.prisma.$transaction(async (tx) => {
           if (targetThread.groupId) {
             await lockOwnedGroup(tx, context.actor, targetThread.groupId);
@@ -4538,7 +4556,7 @@ export function createRouter(deps: RouterDeps) {
             userId: context.actor.userId,
             threadId,
             botId: bot.id,
-            prompt,
+            prompt: routine.prompt,
             model,
             ...(input.clientNonce ? { wakeKey: `routine-test:${input.clientNonce}` } : {}),
           });
@@ -4649,7 +4667,7 @@ export function createRouter(deps: RouterDeps) {
     },
     agentSkills: {
       list: authed.agentSkills.list.handler(async ({ context, input }) =>
-        agentSkills.list(context.actor, input?.offset ?? 0),
+        agentSkills.list(context.actor, input?.offset ?? 0, input?.threadId),
       ),
       get: authed.agentSkills.get.handler(async ({ context, input }) =>
         agentSkills.get(context.actor, input),
@@ -4661,7 +4679,7 @@ export function createRouter(deps: RouterDeps) {
         agentSkills.update(context.actor, input),
       ),
       remove: authed.agentSkills.remove.handler(async ({ context, input }) =>
-        agentSkills.remove(context.actor, input.skillId),
+        agentSkills.remove(context.actor, input.skillId, input.expectedRevision),
       ),
     },
     capabilities: {
@@ -6755,14 +6773,16 @@ function mapUpdaterError(error: unknown): never {
 function sidebarGroupState(group: Group, updatedAt: string): SidebarBotState {
   return {
     groupId: group.id,
+    roleId: group.roleId ?? null,
+    crmRoleReference: group.crmRoleReference ?? null,
     name: group.name,
     working: group.working === true,
     needsInput: group.needsInput === true,
     unread: group.unread,
     preview: group.preview.slice(0, SIDEBAR_PREVIEW_MAX_LENGTH),
-    ...(group.shown === undefined
+    ...(group.progress === undefined
       ? {}
-      : { shown: group.shown, searching: group.searching === true }),
+      : { progress: group.progress, searching: group.searching === true }),
     updatedAt,
   };
 }
@@ -6794,6 +6814,7 @@ async function spaceNavigationDto(
   repos: ReturnType<typeof createRepos>,
   groupRepos: ReturnType<typeof createGroupRepos>,
   offset = 0,
+  deferRoleProgress = false,
 ): Promise<SpaceNavigation> {
   const currentSpace = await deps.prisma.space.findUnique({
     where: { id: actor.spaceId },
@@ -6822,7 +6843,7 @@ async function spaceNavigationDto(
     contentGroups,
   ] = await Promise.all([
     repos.listBots(actor, { limit: 200, offset }),
-    groupRepos.listGroups(actor, { limit: 200, offset }),
+    groupRepos.listGroups(actor, { limit: 200, offset, ...(deferRoleProgress ? { deferRoleProgress } : {}) }),
     repos.listSpaceBotsForSpaces(actor, inactiveSpaceIds, { offset }),
     groupRepos.listSpaceGroupsForSpaces(actor, inactiveSpaceIds, { offset }),
     repos.listBotSectionsForSpaces(actor, spaceIds, { offset }),
@@ -6981,12 +7002,6 @@ async function meDto(
 function requireBilling(deps: RouterDeps): BillingService {
   if (!deps.billing) throw new ORPCError("NOT_FOUND", { message: "Billing is not enabled" });
   return deps.billing;
-}
-
-/** The send gate only needs to know whether a model exists; skip the lookups when the deployment provides one. */
-async function sendNeedsModel(deps: RouterDeps, actor: Actor): Promise<boolean> {
-  if (deps.env.agentRuntime === "scripted" || deps.env.deploymentModelConfigured) return false;
-  return !(await findDefaultModelCredential(deps.prisma, actor));
 }
 
 async function modelSetup(deps: RouterDeps, actor: Actor) {

@@ -154,7 +154,7 @@ it("joins one explicit email to saved summary facts and never joins mismatched C
       matchSummary: null,
       criteria: [],
       ranking: {
-        source: "reviewer",
+        source: "exa",
         state: "current",
         roleRevisionId: "revision",
         sourceEffectId: "review",
@@ -263,7 +263,9 @@ it("joins one explicit email to saved summary facts and never joins mismatched C
       ),
     );
     const rail = host.querySelector('section[aria-label="Inbox conversations"]')!;
-    expect(rail.textContent).toContain("Strong Match");
+    expect([...rail.querySelectorAll("*")].some((node) => node.textContent === "Strong")).toBe(
+      true,
+    );
     expect(rail.textContent).toContain("Senior engineer · Example Labs · 2024");
     expect(rail.textContent).toContain("Example University · BS");
     expect(rail.querySelector("img")?.getAttribute("src")).toBe(
@@ -326,9 +328,18 @@ it("lists sent emails nobody has answered yet, named by their recipient", async 
       ),
     );
     expect(container.querySelector("article")?.textContent).toContain(sent.body);
+    expect(container.querySelector('[data-testid="email-conversation"] h3')?.textContent).toBe(
+      "ada@example.test",
+    );
     const card = container.querySelector('button[aria-label^="ada@example.test"]');
     expect(card?.textContent).toContain("Sent");
     expect(card?.textContent).not.toContain("Received");
+    await act(async () => root.render(
+      <AccountInbox roles={[]} items={records} pending={[]} requestedThread="exact-thread" requestedEmail="missing-original"
+        onLoadMore={vi.fn()} onRetry={vi.fn()} onOpenRole={vi.fn()}/>
+    ));
+    expect(container.querySelector("article")).toBeNull();
+    expect(container.textContent).toContain("requested original email is unavailable");
   } finally {
     await act(async () => root.unmount());
     vi.unstubAllGlobals();

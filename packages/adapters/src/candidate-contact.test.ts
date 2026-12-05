@@ -1,8 +1,10 @@
 import { beforeEach, expect, it, vi } from "vitest";
 
-const db = vi.hoisted(() => ({ roleId: "role" as string | null }));
+const db = vi.hoisted(() => ({ selected: true, roleId: "role" as string | null }));
 vi.mock("@rakazo/db", async (original) => ({
   ...(await original<typeof import("@rakazo/db")>()),
+  readRoleDecisionPeople: vi.fn(async (_tx, _actor, _role, keys) =>
+    db.selected ? [{ candidateKey: keys[0], requestedKey: keys[0] }] : []),
   getRecruitingWorkspaceRoleId: vi.fn(async () => db.roleId),
 }));
 const stops = vi.hoisted(() => ({
@@ -24,6 +26,7 @@ vi.mock("./outreach-stops.js", () => ({
   liftContactStop: stops.liftContactStop,
 }));
 
+import { outreachStops, roleAddressBook } from "./outreach-stops.js";
 import { executeCandidateContact } from "./candidate-contact.js";
 
 const actor = { userId: "user", spaceId: "space" } as never;
@@ -37,7 +40,9 @@ function setup(options: { candidate?: boolean; mail?: boolean } = {}) {
     else stops.stopped.add(email);
     yield { type: "result" as const, data: {} };
   });
+  db.selected = options.candidate !== false;
   const prisma = {
+    $transaction: async (fn: (tx: unknown) => unknown) => fn(prisma),
     recruitingCandidate: {
       findFirst: vi.fn(async () =>
         options.candidate === false ? null : { candidateKey: "ada", occurrences: [] },
@@ -73,21 +78,22 @@ it("stops every address of the role's person through the agent's own stop, and t
     candidateKey: "ada",
     addresses: ["ada@x.test", "ada@work.test"],
     stopped: true,
+    stoppedAddresses: ["ada@x.test", "ada@work.test"],
   });
   expect(calls).toEqual([
     expect.objectContaining({
       tool: "native_instantly_pause_campaign",
-      args: { email: "ada@x.test" },
+      args: { email: "ada@x.test", scope: "account" },
     }),
     expect.objectContaining({
       tool: "native_instantly_pause_campaign",
-      args: { email: "ada@work.test" },
+      args: { email: "ada@work.test", scope: "account" },
     }),
   ]);
-  await expect(run("allow_again")).resolves.toMatchObject({ stopped: false });
+  await expect(run("allow_again")).resolves.toMatchObject({ stopped: false, stoppedAddresses: [] });
   expect(calls.slice(2).map((call) => call.args)).toEqual([
-    { email: "ada@x.test", allow_again: true },
-    { email: "ada@work.test", allow_again: true },
+    { email: "ada@x.test", allow_again: true, scope: "account" },
+    { email: "ada@work.test", allow_again: true, scope: "account" },
   ]);
 });
 
@@ -107,4 +113,26 @@ it("refuses a person outside this conversation's role, or another role", async (
   await expect(other.run("stop")).rejects.toThrow();
   expect(other.calls).toEqual([]);
   expect(other.prisma.recruitingCandidate.findFirst).not.toHaveBeenCalled();
+});
+
+it("shows a role-only hold without offering to lift an account-wide stop", async () => {
+  vi.mocked(outreachStops).mockResolvedValueOnce(new Map([["ada@x.test", "on_hold"]]));
+  const f = setup();
+  await expect(f.run("read")).resolves.toMatchObject({
+    stopped: false, stoppedAddresses: [], roleStoppedAddresses: ["ada@x.test"],
+  });
+  expect(outreachStops).toHaveBeenCalledWith(f.prisma, actor, "role", expect.any(Array));
+  expect(f.calls).toHaveLength(0);
+});
+
+it("reads a direct role contact's stored address when there are no campaign or enrichment addresses", async () => {
+  const f = setup();
+  f.prisma.recruitingCandidate.findFirst.mockResolvedValueOnce({
+    candidateKey: "contact:ada@x.test", occurrences: [], contactEmail: "Ada@x.test",
+  } as never);
+  vi.mocked(roleAddressBook).mockResolvedValueOnce(() => []);
+  vi.mocked(outreachStops).mockResolvedValueOnce(new Map([["ada@x.test", "on_hold"]]));
+  await expect(f.run("read", "contact:ada@x.test")).resolves.toMatchObject({
+    addresses: ["ada@x.test"], roleStoppedAddresses: ["ada@x.test"], stopped: false,
+  });
 });

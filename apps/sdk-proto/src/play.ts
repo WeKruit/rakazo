@@ -271,8 +271,7 @@ async function main() {
 
   // The recruiting plugin (skills + recruiting and people-search servers), written once for this play.
   const pluginDir = join(ROOT, "plugins", TAG);
-  const accountPluginDir = join(ROOT, "plugins", TAG + "-account");
-  await Promise.all([writePlugin(pluginDir, "role", !peers || MAX_SEARCH_RUNS > 0), writePlugin(accountPluginDir, "account")]);
+  const roleSkills = await writePlugin(pluginDir, !peers || MAX_SEARCH_RUNS > 0);
   const roleEndpoints = new Map<string, { url: string; mailUrl: string; token: string }>();
   const roleEndpoint = (roleId: string) =>
     roleEndpoints.get(roleId) ??
@@ -299,7 +298,7 @@ async function main() {
     };
   };
   const pluginsFor = (roleId?: string) => {
-    if (!roleId) return [{ path: accountPluginDir, env: {} }];
+    if (!roleId) return [];
     const r = roleEndpoint(roleId);
     return [{ path: pluginDir, env: { KRUIT_RECRUITING_URL: r.url, KRUIT_RECRUITING_TOKEN: r.token, EXA_API_KEY: process.env.EXA_API_KEY ?? "" } }];
   };
@@ -346,6 +345,7 @@ async function main() {
     databaseUrl: DATABASE_URL,
     mcp: mcpFor(roleId),
     plugins: pluginsFor(roleId),
+    skills: roleId ? roleSkills : [],
     async ask(question, options) {
       const a = mailFixture ? (await mailRecruiter("question", JSON.stringify({chatName, question, options}))).text : await recruiterSays(transcript, `In the chat "${chatName}" the assistant shows you a question card: "${question}" Options: ${options.join(" | ")}. Answer it as you would: an option label, or your own short words. Reply with only your answer.`);
       if (peers && !roleId && a.trim()) {

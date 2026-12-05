@@ -8,7 +8,9 @@ import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { ThreadTarget } from "./thread-target.js";
 import {
   cancelSupersededQueuedRuns,
+  isRecruitingThreadTarget,
   latestReplySuggestion,
+  resolveThreadTarget,
   reactToThreadMessage,
   sendThreadMessage,
   stoppedNotice,
@@ -287,6 +289,23 @@ function groupTarget() {
     threadId: "thread-1",
   } as unknown as ThreadTarget;
 }
+
+it("resolves the recruiting model with the authorized group, without a second role lookup", async () => {
+  const actor = { spaceId: "workspace", userId: "recruiter" } as Actor;
+  const findFirst = vi.fn(async () => ({
+    id: "group", name: "Role", thread: { id: "thread", activeRecruitingRoleId: "role" },
+    members: ["first", "second"].map((id) => ({ bot: { id, name: id, color: "blue", runs: [] } })),
+  }));
+  const prisma = { chatGroup: { findFirst } } as unknown as PrismaClient;
+  const target = await resolveThreadTarget(prisma, actor, { groupId: "group" });
+  expect(await isRecruitingThreadTarget(prisma, actor, target)).toBe(true);
+  expect(findFirst).toHaveBeenCalledWith(expect.objectContaining({
+    where: { id: "group", spaceId: actor.spaceId, userId: actor.userId, archivedAt: null },
+    include: expect.objectContaining({
+      thread: { select: { id: true, activeRecruitingRoleId: true } },
+    }),
+  }));
+});
 
 describe("sendThreadMessage", () => {
   it("waits for a still-working teammate when a follow-up arrives after the coordinator finished", async () => {
@@ -1689,12 +1708,24 @@ describe("stopThreadRuns", () => {
       );
       expect(tx.run.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: { threadId: "thread-1", id: runId, status: expect.anything() },
+          where: {
+            threadId: "thread-1",
+            userId: "user-1",
+            spaceId: "space-1",
+            id: runId,
+            status: expect.anything(),
+          },
         }),
       );
       expect(tx.run.updateManyAndReturn).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: { threadId: "thread-1", id: { in: cancelled }, status: expect.anything() },
+          where: {
+            threadId: "thread-1",
+            userId: "user-1",
+            spaceId: "space-1",
+            id: { in: cancelled },
+            status: expect.anything(),
+          },
         }),
       );
       expect(tx.event.create).toHaveBeenCalledTimes(cancelled.length);
@@ -2159,7 +2190,7 @@ describe("stopThreadRuns", () => {
     expect(stoppedNotice(null, true)).toBe("助手已停止");
     // M8: what the stop ended and what still runs, as facts.
     expect(stoppedNotice("Dana", false, { searchStopped: true, stillRunning: 2 })).toBe(
-      "Dana stopped the assistant. The search was stopped; the people it already found are kept. 2 other tasks are still running in the background.",
+      "Dana stopped the assistant. Further searches for this role were stopped. People already saved have been kept. 2 other tasks are still running in the background.",
     );
     expect(stoppedNotice("Dana", true, { searchStopped: false, stillRunning: 0 })).toBe(
       "Dana 停下了助手。后台没有别的在进行。",
@@ -2169,7 +2200,7 @@ describe("stopThreadRuns", () => {
   it("ends reminders only for Stop everything", async () => {
     const tables = stopAllTables();
     const transaction = {
-      $queryRaw: vi.fn(),
+      $queryRaw: vi.fn().mockResolvedValue([]),
       ...tables,
       run: {
         updateMany: vi.fn().mockResolvedValue({ count: 0 }),
@@ -2233,6 +2264,8 @@ describe("stopThreadRuns", () => {
         where: {
           threadId: "thread-1",
           status: { in: expect.arrayContaining(["queued"]) },
+          spaceId: "space-1",
+          userId: "user-1",
           id: { in: [] },
         },
       }),

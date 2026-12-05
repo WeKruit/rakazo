@@ -49,7 +49,6 @@ import {
   ModelConnectInputSchema,
   ModelCredentialSchema,
   ModelOAuthBeginSchema,
-  REPLY_QUOTE_MAX_LENGTH,
   ReorderBotsInput,
   RoutineSchema,
   ScratchpadItemSchema,
@@ -102,6 +101,8 @@ import {
   DeleteRecruitingCandidateNoteInput,
   DeleteRecruitingReminderInput,
   EditRecruitingCriteriaInput,
+  ListCandidateMaterialsInput,
+  ListCandidateMaterialsOutput,
   ListRecruitingCandidateNotesInput,
   ListRecruitingCandidateNotesOutput,
   ListRecruitingCandidateSourcesInput,
@@ -175,6 +176,7 @@ import {
   MarkRecruitingInboxInputSchema,
   RecruitingInboxReadStateSchema,
 } from "./recruiting-inbox.js";
+import { RecruitingRequestProgressSchema } from "./recruiting-request-progress.js";
 import {
   RecruitingSchedulingPlanInputSchema,
   RecruitingSchedulingPlanSchema,
@@ -270,7 +272,7 @@ const threadSendInput = threadTarget
     /** Mentioned connectors that have no connection row yet, so no mention id: by display name. */
     connectorNames: z.array(z.string().trim().min(1).max(200)).max(64).optional(),
     replyToMessageId: Id.optional(),
-    replyQuote: z.string().trim().min(1).max(REPLY_QUOTE_MAX_LENGTH).optional(),
+    replyQuote: z.string().trim().min(1).optional(),
     clientNonce: z.string().min(1).max(200).optional(),
   })
   .superRefine((input, ctx) => {
@@ -300,6 +302,8 @@ export const SidebarBotStateSchema = z.object({
   botId: Id.optional(),
   /** A role's conversation; its frame carries `working` and `needsInput` instead of `status`. */
   groupId: Id.optional(),
+  roleId: Id.nullable().optional(),
+  crmRoleReference: GroupSchema.shape.crmRoleReference.nullable(),
   /** The bot's or role's current name; a rename (such as a new role's saved title) shows at once. */
   name: z.string().optional(),
   status: z.enum(["idle", "queued", "running", "waiting"]).optional(),
@@ -309,8 +313,8 @@ export const SidebarBotStateSchema = z.object({
   needsInput: z.boolean().optional(),
   unread: z.boolean().optional(),
   preview: z.string().max(SIDEBAR_PREVIEW_MAX_LENGTH).optional(),
-  /** A role's people shown (P5's one count) and whether its people search runs. */
-  shown: z.number().int().nonnegative().optional(),
+  /** Unique, Exa-verified people shown for the current recruiter request. */
+  progress: RecruitingRequestProgressSchema.optional(),
   searching: z.boolean().optional(),
   /** Recruiting rows changed; `roleId` names the role, null for account-wide rows (mail, CRM). */
   recruiting: z.object({ roleId: Id.nullable() }).optional(),
@@ -374,6 +378,8 @@ export const appContract = {
           offset: z.number().int().min(0).max(1000000).optional(),
           /** Leave archived bots and roles for a later read, so first paint skips them. */
           activeOnly: z.boolean().optional(),
+          /** Load the sidebar before its account-wide sourcing progress. */
+          deferRoleProgress: z.boolean().optional(),
         })
         .refine((input) => !(input.botId && input.groupId), {
           message: "Provide at most one of botId or groupId",
@@ -534,7 +540,7 @@ export const appContract = {
   },
   groups: {
     create: oc.input(CreateGroupInput).output(GroupSchema),
-    page: oc.input(sidebarPage).output(
+    page: oc.input(sidebarPage.extend({ rolesOnly: z.boolean().optional() })).output(
       z.object({
         items: z.array(GroupSchema).max(200),
         nextOffset: z.number().int().nullable(),
@@ -652,6 +658,7 @@ export const appContract = {
         threadTarget.safeExtend({
           runId: Id.optional(),
           scope: z.enum(["turn", "all"]).default("turn"),
+          uiLocale: UiLocaleTag.optional(),
         }),
       )
       .output(z.object({ ok: z.literal(true) })),
@@ -845,7 +852,7 @@ export const appContract = {
       )
       .output(RecruitingRoleCampaignSchema),
     /** The latest calibration review round of the thread's role (the ten people it showed). */
-    calibrationRound: oc.input(threadTarget).output(RecruitingCalibrationRoundOutput),
+    calibrationRound: oc.input(threadTarget.safeExtend({ roundId: Id.optional() })).output(RecruitingCalibrationRoundOutput),
     /** The recruiter accepts that round; the role moves on to finding more people. */
     approveCalibrationRound: oc
       .input(threadTarget.safeExtend({ round: z.number().int().positive() }))
@@ -970,6 +977,7 @@ export const appContract = {
         .output(z.strictObject({ ok: z.literal(true) })),
     },
     notes: {
+      materials: oc.input(ListCandidateMaterialsInput).output(ListCandidateMaterialsOutput),
       list: oc.input(ListRecruitingCandidateNotesInput).output(ListRecruitingCandidateNotesOutput),
       create: oc.input(CreateRecruitingCandidateNoteInput).output(RecruitingCandidateNoteSchema),
       update: oc.input(UpdateRecruitingCandidateNoteInput).output(RecruitingCandidateNoteSchema),
@@ -1098,13 +1106,23 @@ export const appContract = {
   /** Claude Agent Skills (SKILL.md recipes) shared across assistants (not taught/demo skills). Pi already understands this format; we persist and inject them. */
   agentSkills: {
     list: oc
-      .input(z.object(listPageFields).nullish())
+      .input(z.object({ ...listPageFields, threadId: Id.optional() }).nullish())
       .output(z.array(AgentSkillCatalogEntrySchema)),
     get: oc
       .input(
         z
-          .object({ skillId: Id.optional(), name: z.string().min(1).max(80).optional() })
+          .object({
+            skillId: Id.optional(),
+            name: z.string().min(1).max(80).optional(),
+            revision: z.number().int().positive().optional(),
+          })
           .superRefine((input, ctx) => {
+            if (input.revision && !input.skillId)
+              ctx.addIssue({
+                code: "custom",
+                path: ["skillId"],
+                message: "A revision requires a skill id.",
+              });
             if (!input.skillId && !input.name?.trim()) {
               ctx.addIssue({
                 code: "custom",
@@ -1117,7 +1135,9 @@ export const appContract = {
       .output(AgentSkillSchema),
     create: oc.input(CreateAgentSkillInput).output(AgentSkillSchema),
     update: oc.input(UpdateAgentSkillInput).output(AgentSkillSchema),
-    remove: oc.input(z.object({ skillId: Id })).output(z.object({ ok: z.literal(true) })),
+    remove: oc
+      .input(z.object({ skillId: Id, expectedRevision: z.number().int().positive().optional() }))
+      .output(z.object({ ok: z.literal(true) })),
   },
   capabilities: {
     list: oc.input(z.object(listPageFields).nullish()).output(z.array(CapabilityInstallSchema)),

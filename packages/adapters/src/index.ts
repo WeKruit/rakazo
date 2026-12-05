@@ -4,6 +4,7 @@ export * from "./agent-session/session-cutover.js";
 export * from "./agent-session/session-driver.js";
 export { SESSION_HOST_TIMING } from "./agent-session/session-host.js";
 export * from "./agent-skills.js";
+export * from "./personal-skills.js";
 export * from "./ai-consent.js";
 export * from "./approval-args.js";
 export { buildApprovalAskBlock } from "./approval-ask.js";
@@ -162,9 +163,16 @@ export * from "./secret-persistence.js";
 export * from "./secret-store-factory.js";
 export * from "./secrets.js";
 export * from "./sendblue-emulator.js";
-export { blockNewConnections } from "./shared-dispatcher.js";
+export { blockNewConnections, newConnectionsBlocked } from "./shared-dispatcher.js";
 export * from "./skill-tools.js";
 export * from "./smtp-email.js";
+export {
+  cancelThreadBackgroundTask,
+  listThreadBackgroundTasks,
+  stopBackgroundTask,
+  stoppedNotice,
+  stopThreadRuns,
+} from "./thread-stop.js";
 export { stopRuns, untilInputsStarted } from "./stop-work.js";
 export * from "./stripe-billing.js";
 export * from "./task-catalog.js";

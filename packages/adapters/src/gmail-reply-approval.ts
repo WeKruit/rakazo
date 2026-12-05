@@ -13,12 +13,14 @@ import type { GmailReplyHeaders } from "./gmail-message.js";
 
 /** The Gmail connector's internal read of a reply's thread headers; never offered as a tool. */
 export const GMAIL_REPLY_HEADERS = "native_gmail_reply_headers";
+export const GMAIL_SENT_RECEIPT = "native_gmail_sent_receipt";
 export const GMAIL_SENDER = "native_gmail_sender";
 
 const ReplyHeaders = z.object({
   mailbox: z.email().optional(),
   subject: z.string(),
   inReplyTo: z.string().optional(),
+  parentMessageId: z.string().optional(),
   references: z.array(z.string()),
   threadFingerprint: z.string().optional(),
 });
@@ -49,7 +51,7 @@ export const isGmailReplySend = (
   typeof args.replyThreadId === "string";
 
 type GmailCardInput = {
-  connector: ConnectorProvider;
+  connector: Pick<ConnectorProvider, "execute">;
   context: AdapterContext;
   route: ConnectorRoute;
   args: Record<string, unknown>;
@@ -107,7 +109,7 @@ export async function gmailReplyCard(input: GmailCardInput): Promise<{
  */
 export async function gmailReplyApprovalArgs(input: {
   prisma: Pick<PrismaClient, "externalEffect">;
-  connector: ConnectorProvider;
+  connector: Pick<ConnectorProvider, "execute">;
   context: AdapterContext;
   route: ConnectorRoute;
   args: Record<string, unknown>;

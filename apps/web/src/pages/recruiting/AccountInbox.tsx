@@ -3,6 +3,7 @@ import type { RecruitingAccountViewOutput, RecruitingRoleCandidate } from "@raka
 import { Badge, Button, Input } from "@rakazo/ui-web";
 import { ArrowLeft, ArrowUpRight } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { isTransientReadError, retryTransientRead } from "../../lib/read-retry";
 import { rpc } from "../../lib/rpc";
 import type { EmailConversationItem } from "./EmailConversation";
 import { EmailConversation } from "./EmailConversation";
@@ -36,7 +37,7 @@ type Props = {
     mailbox: string | null;
     latestIncomingAt: string | null;
   }[];
-  serverReadKey?: string;
+  serverRevision?: string;
   requestedThread?: string | null;
   requestedEmail?: string | null;
   query?: string;
@@ -78,6 +79,10 @@ export function accountInboxPerson(
     ? people.filter((person) => person.email?.trim().toLowerCase() === address)
     : [];
   return matches.length === 1 ? matches[0] : undefined;
+}
+
+function conversationAddress(email: EmailConversationItem) {
+  return email.direction === "sent" ? email.recipients[0] : email.sender;
 }
 
 /** A list entry keeps its exact role/source/mailbox; missing provider threads stay single messages. */
@@ -157,7 +162,7 @@ export function AccountInbox({
   onOpenRole,
   onOpenProfile,
   serverThreads,
-  serverReadKey,
+  serverRevision,
   requestedThread,
   requestedEmail,
   query,
@@ -229,7 +234,10 @@ export function AccountInbox({
     spaceId,
     serverThread?.roleId,
     serverThread?.key,
-    serverReadKey,
+    accountKey,
+    serverThread?.sourceId,
+    serverThread?.organizationId,
+    serverThread?.mailbox,
   ]);
   const activeDetail = useRef(detailKey);
   activeDetail.current = detailKey;
@@ -243,16 +251,19 @@ export function AccountInbox({
   const [historyFailed, setHistoryFailed] = useState(false);
   useEffect(() => {
     let active = true;
+    const abort = new AbortController();
     if (serverThread && spaceId) {
       setDetailLoading(true);
       setDetailFailed(false);
       setHistoryFailed(false);
-      void rpc.recruiting
-        .globalInbox({
-          spaceId,
-          thread: { roleId: serverThread.roleId, key: serverThread.key },
-          limit: 50,
-        })
+      void retryTransientRead(
+        () =>
+          rpc.recruiting.globalInbox(
+            { spaceId, thread: { roleId: serverThread.roleId, key: serverThread.key }, limit: 50 },
+            { signal: abort.signal },
+          ),
+        abort.signal,
+      )
         .then((page) => {
           if (active && activeDetail.current === detailKey)
             setDetail({
@@ -268,8 +279,10 @@ export function AccountInbox({
               nextCursor: page.nextCursor,
             });
         })
-        .catch(() => {
-          if (active) setDetailFailed(true);
+        .catch((error: unknown) => {
+          if (!active) return;
+          if (!isTransientReadError(error)) setDetail(undefined);
+          setDetailFailed(true);
         })
         .finally(() => {
           if (active) setDetailLoading(false);
@@ -277,8 +290,9 @@ export function AccountInbox({
     }
     return () => {
       active = false;
+      abort.abort();
     };
-  }, [detailKey]);
+  }, [detailKey, serverRevision]);
   const detailEmails = detail?.key === detailKey ? detail.emails : [];
   const conversationEmails = serverThreads
     ? requestedEmail
@@ -327,13 +341,10 @@ export function AccountInbox({
   const email =
     conversationEmails.find((item) => item.id === selectedEmail) ??
     selected?.emails.find((item) => item.id === selectedEmail) ??
-    conversationEmails.find(
-      (item) =>
-        requestedEmail && (item.providerMessageId === requestedEmail || item.id === requestedEmail),
-    ) ??
-    conversationEmails.find((item) => item.id === selected?.emails[0]?.id) ??
-    conversationEmails[0] ??
-    selected?.emails[0];
+    (requestedEmail
+      ? conversationEmails.find(item => item.providerMessageId === requestedEmail || item.id === requestedEmail)
+      : conversationEmails.find((item) => item.id === selected?.emails[0]?.id) ??
+        conversationEmails[0] ?? selected?.emails[0]);
   const roleTitle = (id: string) =>
     roles.find((role) => role.id === id)?.title ?? t`Role unavailable`;
   return (
@@ -386,7 +397,7 @@ export function AccountInbox({
                 row.emails.find((message) => message.direction === "received") ?? latest;
               // Nobody has replied yet: the thread is the email Kruit sent, so name its recipient.
               const sentOnly = incoming.direction === "sent";
-              const counterpart = sentOnly ? incoming.recipients[0] : incoming.sender;
+              const counterpart = conversationAddress(incoming);
               const unread = row.emails.some((message) => readState.unread(message) === true);
               const person = row.person;
               const profile = person?.sourced?.savedProfile;
@@ -412,13 +423,7 @@ export function AccountInbox({
               const school = profile?.education[0];
               const ranking = person?.sourced?.ranking;
               const grade =
-                ranking?.source === "reviewer" && ranking.state === "current"
-                  ? ranking.group === "strong_match"
-                    ? t`Strong Match`
-                    : ranking.group === "worth_talking"
-                      ? t`Worth Talking`
-                      : ranking.grade
-                  : null;
+                ranking?.source === "exa" && ranking.state === "current" ? ranking.grade : null;
               const attachmentCount = row.emails.reduce(
                 (count, message) => count + (message.attachments?.length ?? 0),
                 0,
@@ -452,6 +457,11 @@ export function AccountInbox({
                           {person?.name || counterpart || t`Sender unavailable`}
                         </strong>
                         {grade ? <Badge variant="outline">{grade}</Badge> : null}
+                        {person?.sourced?.origin === "recruiter_outreach" ? (
+                          <span className="text-xs text-muted-foreground">
+                            <Trans>Recruiter-provided · contacted</Trans>
+                          </span>
+                        ) : null}
                       </span>
                       {person?.title ? (
                         <span className="block truncate text-sm" title={person.title}>
@@ -648,10 +658,12 @@ export function AccountInbox({
                   <Trans>Could not load this conversation. Refresh to retry.</Trans>
                 </p>
               ) : null}
-              {(!serverThreads || conversationEmails.length > 0) && !detailFailed ? (
+              {(!serverThreads || conversationEmails.length > 0) &&
+              (!detailFailed || detail?.key === detailKey) ? (
                 <EmailConversation
                   spaceId={spaceId}
                   roleId={selected.roleId}
+                  roleTitle={roles.find(role => role.id === selected.roleId)?.title}
                   key={selected.key}
                   artifactTarget={
                     roles.find((role) => role.id === selected.roleId)?.groupId
@@ -662,8 +674,9 @@ export function AccountInbox({
                   selectedId={email.id}
                   candidateName={
                     selected.person?.name ||
-                    (selected.emails.find((message) => message.direction === "received") ?? email)
-                      .sender
+                    conversationAddress(
+                      selected.emails.find((message) => message.direction === "received") ?? email,
+                    )
                   }
                   candidateTitle={selected.person?.title}
                   candidatePhotoUrl={selected.person?.sourced?.savedProfile?.profileImageUrl}
@@ -778,7 +791,7 @@ export function AccountInbox({
           </>
         ) : (
           <p className="p-8 text-sm text-muted-foreground">
-            <Trans>Select a conversation.</Trans>
+            {requestedEmail ? (detailLoading ? <Trans>Loading original email…</Trans> : <Trans>The requested original email is unavailable.</Trans>) : <Trans>Select a conversation.</Trans>}
           </p>
         )}
       </div>

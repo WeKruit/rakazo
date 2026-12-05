@@ -42,25 +42,29 @@ export function CandidateContactStop(props: {
   };
   return (
     <div className="flex flex-wrap items-center gap-2 text-sm">
-      {state.stopped ? (
-        <>
-          <span className="text-muted-foreground">
-            <Trans>Won't be contacted again.</Trans>
-          </span>
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={pending}
-            onClick={() => change("allow_again")}
-          >
-            <Trans>Allow contact again</Trans>
-          </Button>
-        </>
-      ) : (
+      <ul aria-live="polite" className="min-w-0 text-muted-foreground">
+        {state.addresses.map(address => (
+          <li className="break-all" key={address}>
+            {address} · {state.stoppedAddresses.includes(address) ? (
+              <Trans>Won't be contacted again.</Trans>
+            ) : state.roleStoppedAddresses?.includes(address) ? (
+              <Trans>Outreach stopped for this role.</Trans>
+            ) : (
+              <Trans>Email contact allowed</Trans>
+            )}
+          </li>
+        ))}
+      </ul>
+      {!state.stopped ? (
         <Button size="sm" variant="outline" disabled={pending} onClick={() => change("stop")}>
           <Trans>Don't contact again</Trans>
         </Button>
-      )}
+      ) : null}
+      {state.stoppedAddresses.length ? (
+        <Button size="sm" variant="outline" disabled={pending} onClick={() => change("allow_again")}>
+          <Trans>Allow contact again</Trans>
+        </Button>
+      ) : null}
       {failed ? (
         <span role="alert" className="text-destructive">
           <Trans>Could not change this. Try again.</Trans>

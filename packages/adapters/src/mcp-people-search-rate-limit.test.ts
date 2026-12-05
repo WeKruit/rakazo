@@ -395,7 +395,7 @@ describe("people search rate limits", () => {
 });
 
 describe("people search agent runs", () => {
-  it("offers the agent run only with a key and starts it over REST, answering at once", async () => {
+  it("offers the agent run only with a key and prevents an unreserved paid dispatch", async () => {
     const created: Array<{ url: string; body: unknown }> = [];
     vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
       created.push({ url: String(input), body: JSON.parse(String(init?.body)) });
@@ -406,19 +406,17 @@ describe("people search agent runs", () => {
     await vi.advanceTimersByTimeAsync(1_000);
     const events = await reading;
     vi.unstubAllGlobals();
-    expect(events.at(-1)).toMatchObject({ type: "result" });
-    expect(JSON.stringify(events.at(-1))).toContain("agent_run_1");
-    expect(new URL(f.urls[0]!).searchParams.get("tools")).toBe(
+    expect(events.at(-1)).toMatchObject({ type: "error" });
+    expect(JSON.stringify(events.at(-1))).toContain("role");
+    // The native paid run has no dependency on MCP discovery. Ordinary reads still use MCP.
+    expect(f.urls).toEqual([]);
+    expect(f.calls).toEqual([]);
+    const keyedRead = fixture([]);
+    await keyedRead.read();
+    expect(new URL(keyedRead.urls[0]!).searchParams.get("tools")).toBe(
       "web_search_exa,web_search_advanced_exa,agent_run",
     );
-    // Nothing waits in the MCP call: the run is created at the provider and followed in the job.
-    expect(f.calls).toEqual([]);
-    expect(created).toMatchObject([
-      {
-        url: "https://api.exa.ai/agent/runs",
-        body: { query: "test role", outputSchema: { required: ["people"] } },
-      },
-    ]);
+    expect(created).toEqual([]);
     vi.stubEnv("EXA_API_KEY", "");
     const keyless = fixture([]);
     await keyless.read();

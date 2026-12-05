@@ -1,8 +1,10 @@
 import type { MessageBlock } from "@rakazo/contracts";
 import { redactSecrets } from "@rakazo/core";
+import { roleRequestProgress } from "@rakazo/db";
 import { waitForBackgroundWork } from "../../../background-wait.js";
 import { builtinAgentTools } from "../../../builtin-tools.js";
 import { delegateWork } from "../../../delegate-work.js";
+import { listThreadBackgroundTasks, stopBackgroundTask } from "../../../thread-stop.js";
 import { stopConversationWork } from "../../../stop-work.js";
 import {
   clampUserProgressMessage,
@@ -211,16 +213,52 @@ export function coordinationTools(services: BuiltinServices): ToolDefinition[] {
     defineBuiltin(
       tool("stop_work"),
       "internal",
-      async (_args, call) => {
-        const { run } = await services.operation(call);
+      async (args, call) => {
+        const { run, thread: role } = await services.operation(call);
+        if (Object.keys(args).some((key) => !["operation", "kind", "id"].includes(key)))
+          throw new Error(
+            "Use a listed task kind and id for stop. Only stop_all addresses all tasks.",
+          );
+        if (args.operation === "stop") {
+          const { kind, id } = args;
+          if (
+            (kind !== "run" && kind !== "cloud_agent" && kind !== "agent_run") ||
+            typeof id !== "string" ||
+            !id.trim()
+          )
+            throw new Error("Choose the exact task kind and id returned by list.");
+          if (kind === "run" && id === run.id)
+            throw new Error("Choose a background task other than this conversation turn.");
+          return stopBackgroundTask(services.deps, run, { kind, id });
+        }
+        if (args.id !== undefined || args.kind !== undefined)
+          throw new Error("A task kind and id can only be used with stop.");
+        if (args.operation === "list")
+          return {
+            tasks: (await listThreadBackgroundTasks(services.deps.prisma, run)).filter(
+              (task) => task.kind !== "run" || task.id !== run.id,
+            ),
+          };
+        if (args.operation !== "stop_all")
+          throw new Error(
+            "Choose list, stop for one listed task, or stop_all for all conversation work.",
+          );
         const stopped = await stopConversationWork(services.deps, run);
         return {
           ok: true,
           ...stopped,
-          note: "Stopped. Searches already sent finish at the provider, but nothing more is collected or shown from them.",
+          ...(role?.activeRecruitingRoleId
+            ? {
+                progress: await roleRequestProgress(services.deps.prisma, {
+                  ...run,
+                  roleId: role.activeRecruitingRoleId,
+                }),
+              }
+            : {}),
+          note: "Conversation work stopped. Saved results remain available. Use the provider observations for the outcome of each cancellation request.",
         };
       },
-      coordination,
+      { ...coordination, prepareArguments: (raw) => raw },
     ),
     defineBuiltin(
       tool("message_user"),

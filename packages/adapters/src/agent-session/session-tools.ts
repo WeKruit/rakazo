@@ -3,10 +3,14 @@ import type { AgentToolCompletion, ConnectorTool } from "@rakazo/adapter-kit";
 import { AskUserInputSchema, disabledBuiltinToolSet } from "@rakazo/contracts";
 import type { ActionApprovalRule } from "@rakazo/core";
 import {
-  isBackgroundRunTrigger,
+  GMAIL_MCP_ENDPOINT,
+  GOOGLE_CALENDAR_ENDPOINT,
+  GOOGLE_CALENDAR_READ_TOOLS,
   INSTANTLY_MCP_ENDPOINT,
+  isBackgroundRunTrigger,
   recruiterService,
   recruitingAgentScope,
+  roleLeadManagesSkills,
   shortQuestion,
   withoutHiddenTools,
 } from "@rakazo/core";
@@ -33,6 +37,8 @@ import {
   RECORD_TOOLS,
   withinDeadline,
 } from "../deadline.js";
+import { accountGmailOriginalTools } from "../gmail-role-mail.js";
+import { isOwnGmailSend } from "../gmail-send.js";
 import { filterImageReturningComputerTools } from "../model-vision.js";
 import type { ToolHost } from "../pi-runtime.js";
 import {
@@ -129,6 +135,7 @@ export function selectBuiltinToolsForRun(options: {
   disabledBuiltinTools?: readonly string[];
   /** The agent's own tool list; every builtin when absent (Claude Code subagent `tools:`). */
   allowedBuiltinTools?: readonly string[];
+  personalSkillManagement?: boolean;
 }) {
   const disabled = disabledBuiltinToolSet(options.disabledBuiltinTools);
   const allowed = options.allowedBuiltinTools && new Set(options.allowedBuiltinTools);
@@ -144,6 +151,7 @@ export function selectBuiltinToolsForRun(options: {
   ).filter(
     (tool) =>
       !disabled.has(tool.name) &&
+      (tool.name !== "recruiting_personal_skills" || Boolean(options.personalSkillManagement)) &&
       (!allowed || allowed.has(tool.name)) &&
       (options.ticketBoardEnabled ||
         (tool.name !== "board_tickets" && !tool.name.startsWith("ticket_"))) &&
@@ -163,6 +171,7 @@ export function selectBuiltinToolsForRun(options: {
       (!options.messagingChannelRun ||
         (![
           "memory",
+          "recruiting_account_spending",
           "recruiting_role",
           "recruiting_candidates",
           "recruiting_shortlist",
@@ -319,6 +328,7 @@ export async function assembleRunTools(input: RunToolsInput) {
       voiceCall,
       disabledBuiltinTools: runDisabledBuiltinTools,
       allowedBuiltinTools: agentScope?.tools,
+      personalSkillManagement: roleLeadManagesSkills(bot, thread),
     }),
     ...(email && !messagingChannelRun && !disabledBuiltinTools.has(COMPLETION_EMAIL_TOOL)
       ? [completionEmailTool]
@@ -367,8 +377,7 @@ export async function assembleRunTools(input: RunToolsInput) {
       where: { spaceId: run.spaceId, roleId: thread.activeRecruitingRoleId ?? "" },
       select: { id: true },
     }));
-  // Kruit's own conversation manages roles; the work's connector tools belong to the roles
-  // (branch play 11-28: woken by a role's answer, it read the role's campaign itself).
+  // The account chat can read correspondence and present the recruiter's own Gmail drafts for approval.
   // One route per capability (P18): outside the owner's account an agent gets only services from
   // `recruiterService`; anything else connected before stays stored, unused.
   const correspondenceOnly = agentScope?.connectorTools === "correspondence";
@@ -379,6 +388,13 @@ export async function assembleRunTools(input: RunToolsInput) {
   const exposedConnectorTools = discovered.filter(
     (tool) =>
       (!correspondenceOnly ||
+        isOwnGmailSend(tool, recruiterServers?.get(tool.route?.resourceId ?? "")) ||
+        (tool.route?.connectorId === "mcp" &&
+          recruiterServers?.get(tool.route.resourceId ?? "") === GOOGLE_CALENDAR_ENDPOINT &&
+          (GOOGLE_CALENDAR_READ_TOOLS.includes(tool.route.toolName) || tool.route.toolName === "create_event")) ||
+        (tool.route?.connectorId === "mcp" &&
+          recruiterServers?.get(tool.route.resourceId ?? "") === GMAIL_MCP_ENDPOINT &&
+          accountGmailOriginalTools.has(tool.route.toolName)) ||
         (tool.readOnly === true &&
           tool.route?.connectorId === "mcp" &&
           recruiterServers?.get(tool.route.resourceId ?? "") === INSTANTLY_MCP_ENDPOINT &&

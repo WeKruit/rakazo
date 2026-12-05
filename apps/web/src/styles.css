@@ -279,16 +279,13 @@ body,
     margin: 8px 14px 12px;
   }
   [data-product-view="recruiting"] .hire-role-chat-open > .recruiting-workspace-main {
+    visibility: hidden;
     margin-inline-end: 0;
   }
   [data-product-view="recruiting"] .hire-role-chat {
-    position: static;
+    inset: 0;
     width: 100%;
-    height: 55dvh;
-    max-height: 65%;
-    flex-shrink: 0;
     border-inline-start: 0;
-    border-top: 1px solid var(--border);
   }
 }
 [data-product-view="recruiting"] .hire-brief-view {

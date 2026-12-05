@@ -7,7 +7,8 @@ import {
 } from "@rakazo/core";
 import { IsolationError, roleMessageTextBlocks } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
-import { readActorArtifact } from "../../../artifact-read.js";
+import { skillNameAtLocation } from "../../../agent-skills.js";
+import { readActorArtifact, roleArtifactAccess } from "../../../artifact-read.js";
 import { builtinAgentTools } from "../../../builtin-tools.js";
 import { displayBotWorkspacePath, resolveBotWorkspacePath } from "../../../computer-support.js";
 import type { PlotSpec } from "../../../plot-tool.js";
@@ -19,6 +20,7 @@ import {
   renderPlotSpecToSvg,
   searchChartCatalog,
 } from "../../../plot-tool.js";
+import { renderRoleDocumentPdf } from "../../../role-document-pdf.js";
 import { skillFileFromTool } from "../../../skill-tools.js";
 import { attachWorkspaceFileToThread, selectMessageText } from "../../../thread-artifacts.js";
 import { textContentArg } from "../../../tool-text.js";
@@ -59,10 +61,12 @@ export function fileTools(services: BuiltinServices): ToolDefinition[] {
       const filePath = String(args.path ?? "");
       const listedSkill = await skillFileFromTool(
         deps.prisma,
-        { spaceId: run.spaceId, userId: run.userId, botId: bot.id },
+        { spaceId: run.spaceId, userId: run.userId, botId: bot.id, threadId: run.threadId },
         filePath,
       );
       if (listedSkill) return listedSkill;
+      if (skillNameAtLocation(filePath))
+        return { error: "Skill unavailable in this conversation." };
       const storedPath = resolveBotWorkspacePath(computer.mode, bot.id, filePath);
       let bytes: Uint8Array;
       try {
@@ -103,15 +107,16 @@ export function fileTools(services: BuiltinServices): ToolDefinition[] {
     defineBuiltin(tool("write_file"), "internal", async (args, call) => {
       const { deps } = services;
       const env = await services.operation(call);
-      const { run, bot, context, computer } = env;
+      const { run, bot, context, computer, thread } = env;
       let original: Awaited<ReturnType<typeof readActorArtifact>> | undefined;
       if (typeof args.artifactId === "string") {
+        const artifactId = args.artifactId;
         if (!deps.artifacts) return { error: "Artifact storage is unavailable." };
         try {
           original = await readActorArtifact(
             { prisma: deps.prisma, artifacts: deps.artifacts },
             { spaceId: run.spaceId, userId: run.userId },
-            { artifactId: args.artifactId },
+            { artifactId, ...(thread.activeRecruitingRoleId ? { authorize: (file) => roleArtifactAccess(deps.prisma, run, thread)(file, artifactId) } : {}) },
           );
         } catch (error) {
           return {
@@ -276,9 +281,9 @@ export function fileTools(services: BuiltinServices): ToolDefinition[] {
         if (
           !thread.groupId ||
           !thread.activeRecruitingRoleId ||
-          !/^[^/\\]+\.(?:md|txt)$/i.test(filePath)
+          !/^[^/\\]+\.(?:md|txt|pdf)$/i.test(filePath)
         )
-          throw new Error("Saving message text requires a role and a .md or .txt filename.");
+          throw new Error("Saving message text requires a role and a .md, .txt or .pdf filename.");
         if (typeof args.sourceMessageId !== "string" || !args.sourceMessageId)
           throw new Error("A saved message ID is required.");
         const { firstLine, lastLine } = args;
@@ -295,14 +300,28 @@ export function fileTools(services: BuiltinServices): ToolDefinition[] {
           run.sourceMessageId,
         );
         if (!blocks.length) throw new Error("Message unavailable in this role.");
-        bytes = new TextEncoder().encode(
-          selectMessageText(
-            blocks,
-            typeof firstLine === "string" && typeof lastLine === "string"
-              ? { firstLine, lastLine }
-              : undefined,
-          ),
+        const selected = selectMessageText(
+          blocks,
+          typeof firstLine === "string" && typeof lastLine === "string"
+            ? { firstLine, lastLine }
+            : undefined,
         );
+        if (/\.pdf$/i.test(filePath)) {
+          const main = await deps.prisma.bot.findFirst({
+            where: {
+              id: bot.id,
+              spaceId: run.spaceId,
+              userId: run.userId,
+              spawnKey: `recruiting:${run.userId}:main`,
+            },
+            select: { id: true },
+          });
+          if (!main) throw new Error("The role lead creates candidate-facing PDFs.");
+          bytes = await renderRoleDocumentPdf(
+            selected,
+            args.sourceFormat === "text" ? "text" : "markdown",
+          );
+        } else bytes = new TextEncoder().encode(selected);
       } else {
         if (args.firstLine !== undefined || args.lastLine !== undefined)
           throw new Error("A message excerpt needs sourceMessageId.");

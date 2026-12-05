@@ -1,3 +1,4 @@
+import { checkDeliveryCopies, requireInternalRecipients, stageDeliveryRestricted } from "./stage-delivery.js";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type { AdapterContext } from "@rakazo/adapter-kit";
@@ -15,7 +16,6 @@ import { stableJsonValue } from "@rakazo/core/node/approval-effect-key";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
   campaignSendCardHash,
-  candidateMailDispatchLock,
   createRoleCampaign,
   findRoleCampaign,
   IsolationError,
@@ -166,16 +166,17 @@ const PauseCampaignInput = z
     campaign_id: Uuid.optional().describe(
       "The campaign to pause; with email, the campaign that emailed that person, when known.",
     ),
+    scope: z.enum(["role", "account"]).optional().describe("With email, choose role for a pause limited to this role or account for a general do-not-contact request."),
     email: Email.optional().describe(
-      "Stop only this person for good: takes them out of every campaign of this account that holds them and records that they are not contacted again. A reply already ends their follow-ups.",
+      "The address whose follow-ups and future sends should stop within the requested scope.",
     ),
     allow_again: z
       .boolean()
       .optional()
       .describe("With email: only when the recruiter says this person may be contacted again."),
   })
-  .refine((input) => input.email || (input.campaign_id && !input.allow_again), {
-    message: "Pass campaign_id to pause a campaign, or email to stop one person.",
+  .refine((input) => input.email ? Boolean(input.scope) : Boolean(input.campaign_id && !input.allow_again && !input.scope), {
+    message: "Pass campaign_id to pause a campaign, or email with explicit role/account scope to change contact for one person.",
   });
 const RoleId = z
   .string()
@@ -361,13 +362,13 @@ export const nativeInstantlyWrites = [
     "activate_campaign",
     ActivateCampaignInput,
     false,
-    "Sends the campaign's first email by activating it (also resumes a paused one), after its confirmation card; the campaign needs its email saved first (ensure_role_campaign steps). With recipients, only those people are emailed and the card lists only them; people staged with add_shortlist_leads on a campaign already sending are emailed this way. Without recipients it sends to everyone in the campaign. send_now sends people who are queued (for later sending hours, or behind the gap between emails) as soon as the mail service picks them up (usually a few minutes, at most about 15), one a minute; its card lists who is queued.",
+    "This campaign cannot carry file attachments. If the requested email requires a PDF, leave it unsent and report the missing attachment capability. Sends the campaign's first email by activating it (also resumes a paused one), after its confirmation card; the campaign needs its email saved first (ensure_role_campaign steps). With recipients, only those people are emailed and the card lists only them; people staged with add_shortlist_leads on a campaign already sending are emailed this way. Without recipients it sends to everyone in the campaign. send_now sends people who are queued (for later sending hours, or behind the gap between emails) as soon as the mail service picks them up (usually a few minutes, at most about 15), one a minute; its card lists who is queued.",
   ),
   tool(
     "pause_campaign",
     PauseCampaignInput,
     false,
-    "Pauses a campaign; stops further sends. With email instead, stops only that person: no follow-up or later email from this account reaches them, everyone else keeps going; it records that they are not contacted again, so later sends to them are refused, sends nothing and needs no confirmation. allow_again lifts that stop.",
+    "Pauses a campaign; stops further sends. With email and scope=role, stop that person only for the current role, including queued follow-ups. Use scope=account for account-wide opt-out. Report the returned outcome before claiming they are paused. allow_again lifts that stop.",
   ),
   tool(
     "get_email",
@@ -379,7 +380,7 @@ export const nativeInstantlyWrites = [
     "reply_to_email",
     ReplyToEmailInput,
     false,
-    "Sends a reply in the existing thread of one received email from your connected mailbox. This is the only way to answer a candidate's email; it shows the native confirmation card and nothing is sent until the human confirms. Every new request to reply gets its own call and card, whatever happened to earlier cards for that email (sent, discarded or still open): never skip the call because of them.",
+    "This mailbox reply cannot carry file attachments. If a PDF is required, leave the reply unsent and report this constraint. Sends a reply in the existing thread of one received email from your connected mailbox. This is the only way to answer a candidate's email; it shows the native confirmation card and nothing is sent until the human confirms. Every new request to reply gets its own call and card, whatever happened to earlier cards for that email (sent, discarded or still open): never skip the call because of them.",
   ),
   tool(
     "ensure_role_campaign",
@@ -391,7 +392,7 @@ export const nativeInstantlyWrites = [
     "add_shortlist_leads",
     AddShortlistLeadsInput,
     false,
-    "Adds the role's candidates the recruiter asked to contact to its campaign as leads (ensuring the campaign first); no shortlist is needed. Pass each person's email, email_type, first_name, company_name and personalization (their own opening line for {{personalization}} in the sequence); a person passed without an email gets the one an earlier contact lookup saved. Skips people with no email, on hold or passed for the role, stopped for good (pause_campaign with their email), or already in the campaign; records candidate_key -> lead id. When the campaign is already sending, the people are kept ready instead and are emailed only through activate_campaign with them as recipients.",
+    "Adds the role's candidates the recruiter asked to contact to its campaign as leads (ensuring the campaign first); no shortlist is needed. Pass each person's email, email_type, first_name, company_name and personalization (their own opening line for {{personalization}} in the sequence); a person passed without an email gets the one an earlier contact lookup saved. Skips people with no email, on hold or passed for the role, stopped for good (pause_campaign with their email and account scope), or already in the campaign; records candidate_key -> lead id. When the campaign is already sending, the people are kept ready instead and are emailed only through activate_campaign with them as recipients.",
   ),
 ];
 const TOOL_NAMES = new Set(nativeInstantlyWrites.map((entry) => entry.toolName));
@@ -483,7 +484,36 @@ export function instantlyRest(
   key: string,
   signal: AbortSignal,
 ): InstantlyRest {
-  return async (method, path, body) => {
+  const dispatch: InstantlyRest = async (method, path, body) => {
+    if (stageDeliveryRestricted() && method === "POST") {
+      const campaign = /^\/campaigns\/([^/]+)\/activate$/.exec(path);
+      if (campaign) {
+        const settings = await dispatch("GET", `/campaigns/${campaign[1]}`);
+        if (settings.id !== campaign[1]) throw new Error("Cannot verify campaign settings.");
+        checkDeliveryCopies(settings);
+        await readCampaignPeople(async paging => {
+          const page = await dispatch("POST", "/leads/list", { campaign: campaign[1], ...paging });
+          if (!Array.isArray(page.items)) throw new Error("Cannot verify campaign recipients.");
+          requireInternalRecipients(page.items.map(row => row?.email));
+          return page;
+        });
+      } else if (path === "/leads/add") {
+        const payload = body as { campaign_id?: string; leads?: { email?: unknown }[] };
+        const leads = payload?.leads;
+        if (!Array.isArray(leads)) throw new Error("Cannot verify campaign recipients.");
+        requireInternalRecipients(leads.map(row => row?.email));
+        if (!payload.campaign_id) throw new Error("Cannot verify campaign settings.");
+        const settings = await dispatch("GET", `/campaigns/${payload.campaign_id}`);
+        if (settings.id !== payload.campaign_id) throw new Error("Cannot verify campaign settings.");
+        checkDeliveryCopies(settings);
+      } else if (path === "/emails/reply") {
+        const payload = body as { reply_to_uuid: string; cc_address_email_list?: string };
+        const original = await readEmail(dispatch, payload.reply_to_uuid);
+        checkDeliveryCopies(payload);
+        requireInternalRecipients([original.from_address_email]);
+        if (original.reply_to) requireInternalRecipients([original.reply_to]);
+      }
+    }
     const deadline = Date.now() + RATE_LIMIT_BUDGET_MS;
     for (let attempt = 0; ; attempt++) {
       signal.throwIfAborted();
@@ -513,6 +543,7 @@ export function instantlyRest(
       return parseRestResponse(response, text, truncated);
     }
   };
+  return dispatch;
 }
 
 function parseRestResponse(response: Response, text: string, truncated: boolean) {
@@ -930,6 +961,8 @@ export const INSTANTLY_CAMPAIGN_STATUS: Record<number, string> = {
   3: "Completed",
 };
 export type InstantlyActivationDisplay = {
+  /** The live campaign or the complete recipient list could not be read. */
+  sourceUnavailable?: true;
   senderState?: { state: string; warmup: string; readyAt: null };
   campaignName: string | null;
   status: string | null;
@@ -1795,6 +1828,7 @@ function activationDisplay(
         ? { firstEmail: roleEmail }
         : {};
   return {
+    ...(!campaign || !leads ? { sourceUnavailable: true as const } : {}),
     ...("refusal" in plan ? { refusal: plan.refusal } : {}),
     ...(campaign?.senderState &&
     typeof campaign.senderState === "object" &&
@@ -2390,22 +2424,26 @@ async function addSavedRecipients(
     where: { roleId },
     select: {
       candidateKey: true,
+      contactName: true,
+      contactEmail: true,
       occurrences: { select: { name: true, company: true, linkedinUrl: true } },
     },
   });
   const found = await lookedUpContactEmails(prisma, context);
   const people = rows.map((row) => {
-    const name = row.occurrences.map((o) => text(o.name)).find(Boolean) ?? "";
+    const name = row.occurrences.map((o) => text(o.name)).find(Boolean) ?? row.contactName ?? "";
     const profiles = [row.candidateKey, ...row.occurrences.map((o) => o.linkedinUrl)];
-    const emails = [...new Set(profiles.map((value) => linkedinPersonKey(value)))]
+    const keys = new Set(profiles.flatMap((value) => [linkedinPersonKey(value), value]));
+    const emails: { address: string; type?: FoundEmail["type"] }[] = [...keys]
       .filter((key): key is string => Boolean(key))
       .flatMap((key) => found.get(key) ?? []);
+    if (row.contactEmail) emails.push({ address: row.contactEmail });
     return {
       key: row.candidateKey,
       name,
       company: row.occurrences.map((o) => text(o.company)).find(Boolean),
       emails,
-      best: bestLookedUpEmail(found, ...profiles),
+      best: bestLookedUpEmail(found, ...profiles) ?? emails[0],
     };
   });
   const unknown: string[] = [];
@@ -2723,6 +2761,7 @@ async function addShortlistLeads(
     select: {
       candidateKey: true,
       consideration: true,
+      contactEmail: true,
       occurrences: { select: { linkedinUrl: true } },
     },
   });
@@ -2731,8 +2770,13 @@ async function addShortlistLeads(
     ? await lookedUpContactEmails(prisma, context)
     : new Map<string, FoundEmail[]>();
   const candidates = input.candidates.map((candidate) => {
-    if (candidate.email) return candidate;
     const row = saved.find((entry) => entry.candidateKey === candidate.candidate_key);
+    if (row?.contactEmail) {
+      if (candidate.email && !sameAddress(row.contactEmail, candidate.email))
+        throw new IsolationError("The requested address does not match the selected role contact.");
+      return { ...candidate, email: row.contactEmail };
+    }
+    if (candidate.email) return candidate;
     const best = bestLookedUpEmail(
       found,
       candidate.candidate_key,
@@ -3756,6 +3800,12 @@ async function roleDraft(
     unconfirmedDrafts,
     campaign: {
       id: existing!.binding.campaignId,
+      ...(existing!.binding.drafts && {
+        recipientEmails: Object.entries(existing!.binding.drafts).flatMap(([email, draft]) =>
+          typeof draft?.subject === "string" && typeof draft.body === "string" && z.email().safeParse(email).success
+            ? [{ email, subject: draft.subject, body: draft.body }] : [],
+        ),
+      }),
       name: String(campaign.name ?? role.title),
       status: campaign.status,
       revision: sequenceConfigurationRevision(campaign),
@@ -4057,11 +4107,8 @@ export async function runInstantlyWrite(
       const input = PauseCampaignInput.parse(args);
       const { email } = input;
       if (email)
-        return oneAtATime(
-          prisma,
-          [candidateMailDispatchLock(context), ["instantly-send", context.spaceId, serverId]],
-          () => stopContact(prisma, rest, context, serverId, { ...input, email }, owned?.campaigns),
-        );
+        return stopContact(prisma, rest, context, serverId, { ...input, email }, owned?.campaigns,
+          input.scope === "role" ? (await requireRole(prisma, context)).id : undefined);
       return {
         ...(await rest("POST", `/campaigns/${input.campaign_id}/pause`)),
         state: PAUSED_STATE,

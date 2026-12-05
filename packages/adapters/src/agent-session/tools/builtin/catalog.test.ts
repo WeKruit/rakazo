@@ -189,37 +189,43 @@ describe("a builtin's failure", () => {
 });
 
 describe("ask_user", () => {
-  it("writes its card on the run and pauses on the placeholder the card answer replaces", async () => {
-    const pauseRunForInput = vi.fn(async () => true);
-    const services = builtinServices({
-      events: { pauseRunForInput },
-      prisma: {},
-    });
-    const set = buildToolSet(builtinDefinitions(services), { services: toolServices });
-    const tool = set.tools.find((candidate) => candidate.name === "ask_user")!;
-    const args = tool.prepareArguments!({ question: "Which city?", options: ["Austin", "Remote"] });
-    const result = await tool.execute("call", args, () => undefined, scope, invocation, context);
-    expect(result).toMatchObject({
-      content: [{ type: "text", text: "Waiting for the user's answer." }],
-      terminate: true,
-    });
-    expect(pauseRunForInput).toHaveBeenCalledWith(
-      expect.objectContaining({
-        runId: "run-1",
-        blocks: [
-          expect.objectContaining({
-            kind: "ask",
-            toolCallId: "call",
-            text: "Which city?",
-            actions: [
-              { id: "choice-1", label: "Austin" },
-              { id: "choice-2", label: "Remote" },
-            ],
-          }),
-        ],
-      }),
-    );
-  });
+  it.each(["user", "recruiting_research"] as const)(
+    "retains the agent's question, options and wait on a %s turn",
+    async (trigger) => {
+      const env = operation();
+      env.run.trigger = trigger;
+      env.thread.activeRecruitingRoleId = "role";
+      const pauseRunForInput = vi.fn(async () => true);
+      const services = builtinServices({ events: { pauseRunForInput }, prisma: {} }, env);
+      const set = buildToolSet(builtinDefinitions(services), { services: toolServices });
+      const tool = set.tools.find((candidate) => candidate.name === "ask_user")!;
+      const args = tool.prepareArguments!({
+        question: "Which city?",
+        options: ["Austin", "Remote"],
+      });
+      const result = await tool.execute("call", args, () => undefined, scope, invocation, context);
+      expect(result).toMatchObject({
+        content: [{ type: "text", text: "Waiting for the user's answer." }],
+        terminate: true,
+      });
+      expect(pauseRunForInput).toHaveBeenCalledWith(
+        expect.objectContaining({
+          runId: "run-1",
+          blocks: [
+            expect.objectContaining({
+              kind: "ask",
+              toolCallId: "call",
+              text: "Which city?",
+              actions: [
+                { id: "choice-1", label: "Austin" },
+                { id: "choice-2", label: "Remote" },
+              ],
+            }),
+          ],
+        }),
+      );
+    },
+  );
 
   it("fails without a card when it has no options", async () => {
     const pauseRunForInput = vi.fn(async () => true);

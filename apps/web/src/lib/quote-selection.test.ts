@@ -1,5 +1,4 @@
 import type { ThreadMessage } from "@rakazo/contracts";
-import { REPLY_QUOTE_MAX_LENGTH } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
 import { quoteDraftForSelection } from "./quote-selection.js";
 
@@ -85,29 +84,29 @@ describe("quoteDraftForSelection", () => {
     ).toBeNull();
   });
 
-  it("caps the excerpt at the quote limit instead of failing the send", () => {
+  it("keeps the whole selected excerpt", () => {
     const region = content("message-1");
     const draft = quoteDraftForSelection(
       {
         startContent: region,
         endContent: region,
-        text: "a".repeat(REPLY_QUOTE_MAX_LENGTH + 500),
+        text: "a".repeat(2500),
       },
       messageById,
     );
-    expect(draft?.text).toHaveLength(REPLY_QUOTE_MAX_LENGTH);
+    expect(draft?.text).toHaveLength(2500);
   });
 
-  it("does not split a surrogate pair at the quote limit", () => {
+  it("preserves the emoji at the end of a long selection", () => {
     const region = content("message-1");
     const draft = quoteDraftForSelection(
       {
         startContent: region,
         endContent: region,
-        text: `${"a".repeat(REPLY_QUOTE_MAX_LENGTH - 1)}😀`,
+        text: `${"a".repeat(1999)}😀`,
       },
       messageById,
     );
-    expect(draft?.text).toBe("a".repeat(REPLY_QUOTE_MAX_LENGTH - 1));
+    expect(draft?.text).toBe("a".repeat(1999) + "😀");
   });
 });

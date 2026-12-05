@@ -1,3 +1,5 @@
+import type { ContactSource, FoundEmail } from "@rakazo/db";
+export type { ContactSource, FoundEmail } from "@rakazo/db";
 import { z } from "zod";
 import { linkedinPersonKey } from "./recruiting-profiles.js";
 
@@ -32,14 +34,8 @@ const PROVIDERS: readonly ContactProvider[] = ["fullenrich", "contactout", "lead
  * A source as results name it: its place in the order. Results never carry a supplier's name
  * (P13); the receipt is what later lookups read to reuse what a source already did.
  */
-export type ContactSource = 1 | 2 | 3;
+
 const sourceOf = (provider: ContactProvider) => (PROVIDERS.indexOf(provider) + 1) as ContactSource;
-export type FoundEmail = {
-  address: string;
-  type: "work" | "personal";
-  /** The source's own delivery check, e.g. DELIVERABLE; null when it gives none. */
-  status: string | null;
-};
 /** What each source did for this person, in the order they ran. */
 export type SourceAttempt = {
   source: ContactSource | "saved";

@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { calendarEvidenceHash } from "./calendar-approval.js";
 import * as candidateArrival from "./candidate-mail-arrival.js";
 import * as calendarApproval from "./google-calendar-approval.js";
+import { loadGroupContext } from "./group-handoff.js";
 import { InfisicalSecretStore } from "./infisical-secret-store.js";
 import { sequenceConfigurationRevision } from "./instantly-native-writes.js";
 import { catalogEntries, searchCatalog } from "./lazy-tool-catalog.js";
@@ -141,6 +142,56 @@ describe("MCP assignment denial identity", () => {
 });
 
 describe("local native Instantly thread history", () => {
+  it("withholds unconfigured platform mail before discovery and restores it only when a credential is available", async () => {
+    const f = fixture();
+    vi.stubEnv("INSTANTLY_API_KEY", "");
+    Object.assign(f.server, { secretId: null });
+    try {
+      const peer = {
+        id: "peer",
+        name: "Outreach",
+        title: "",
+        description: "",
+        spawnKey: null,
+        mcpServers: [
+          { ...f.assignment, server: { ...f.server, name: "Platform outreach", description: "" } },
+          {
+            allowedTools: ["send_message"],
+            allowAllTools: false,
+            server: {
+              ...f.server,
+              endpoint: "https://gmailmcp.googleapis.com/mcp/v1",
+              secretId: "connected",
+              name: "Gmail",
+              description: "",
+            },
+          },
+        ],
+      };
+      const directory = () =>
+        loadGroupContext(
+          {
+            chatGroup: { findUnique: async () => ({ name: "Role", members: [{ bot: peer }] }) },
+          } as never,
+          "role",
+          { id: "self", name: "Main" },
+        );
+      for (let attempt = 0; attempt < 2; attempt++)
+        expect(await f.connector.discoverTools(f.context as never)).toEqual([]);
+      expect(f.state.initializations).toBe(0);
+      expect(await directory()).toContain("Gmail");
+      expect(await directory()).not.toContain("Platform outreach");
+      vi.stubEnv("INSTANTLY_API_KEY", "fixture-platform-key");
+      const available = await f.connector.discoverTools(f.context as never);
+      expect(available.some((t) => t.route?.toolName === "native_instantly_ensure_sender")).toBe(
+        true,
+      );
+      expect(await directory()).toContain("Platform outreach");
+    } finally {
+      vi.unstubAllEnvs();
+      await f.connector.close();
+    }
+  });
   it("keeps the local mail tools when the remote server cannot list its tools", async () => {
     const f = fixture();
     const inner = globalThis.fetch;
@@ -239,6 +290,30 @@ describe("local native Instantly thread history", () => {
       await f.connector.close();
     }
   });
+  it.each([false, true])(
+    "keeps an assigned Gmail send discoverable across catalog outages (account conversation %s)",
+    async (accountWideConversation) => {
+      const f = fixture("https://gmailmcp.googleapis.com/mcp/v1");
+      f.assignment.allowedTools = ["get_message", "send_message"];
+      Object.assign(f.prisma, {
+        sendingMailboxAssignment: { findMany: vi.fn(async () => []) },
+        recruitingSendingMailbox: { findMany: vi.fn(async () => []) },
+      });
+      vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("catalog unavailable")));
+      try {
+        const names = async () =>
+          (await f.connector.discoverTools({ ...f.context, accountWideConversation } as never)).map(
+            (tool) => tool.name,
+          );
+        expect(await names()).toEqual(["mcp__demo__send_message"]);
+        expect(await names()).toEqual(["mcp__demo__send_message"]);
+        f.assignment.allowedTools = ["get_message"];
+        expect(await names()).toEqual([]);
+      } finally {
+        await f.connector.close();
+      }
+    },
+  );
   it("offers the recruiter's own Gmail one send route, whatever Google's server lists", async () => {
     const f = fixture("https://gmailmcp.googleapis.com/mcp/v1");
     f.state.tools = ["get_message", "send_message", "reply", "forward"].map((name) => ({
@@ -467,7 +542,10 @@ describe("local native Instantly thread history", () => {
       await f.connector.discoverTools(f.context as never);
       const result = await f.collect({ email: "alex@example.test" }, contactRoute);
       expect(result).toMatchObject([
-        { type: "result", data: { structuredContent: { note: noEmailHistoryYet("role") } } },
+        { type: "result", data: { structuredContent: {
+          note: noEmailHistoryYet("role"), coverage: { gmail: "unchecked" },
+          nextRead: { tool: "recruiting_candidates", arguments: { operation: "mail_history", email: "alex@example.test" } },
+        } } },
       ]);
     } finally {
       await f.connector.close();
@@ -659,7 +737,7 @@ describe("local native Instantly thread history", () => {
                   campaignId: anchor.campaign_id,
                   stopOnReply: false,
                   warning: expect.stringContaining(
-                    `pause_campaign with their email and campaign_id ${anchor.campaign_id} stops only them`,
+                    `pause_campaign with scope=role, their email and campaign_id ${anchor.campaign_id} stops only them`,
                   ),
                 },
               ],
@@ -2539,7 +2617,7 @@ describe("MCP connector session cache", () => {
   // 11-27 branch plays: an agent that saw the calendar's own create booked with it and left the
   // recruiter's guests off; Main in the account-wide chat answered a candidate the role's
   // conversation answered too, so the candidate got two replies.
-  it("lists one route: no calendar create, and only reads in the account-wide chat", async () => {
+  it("keeps role bookings on plans and exposes independent Calendar invitations in account chat", async () => {
     const names = [
       "create_event",
       "list_events",
@@ -2593,8 +2671,8 @@ describe("MCP connector session cache", () => {
         "mcp__demo__delete_event",
         "mcp__demo__agent_run",
       ]);
-      // The main chat does no operations (user's rule 11-27): no mail, booking change or search.
-      expect(await listed(true)).toEqual(["mcp__demo__list_events", "mcp__demo__get_email"]);
+      // Standalone correspondence can review a first invitation. Role booking changes stay in the role.
+      expect(await listed(true)).toEqual(["mcp__demo__create_event", "mcp__demo__list_events", "mcp__demo__get_email"]);
       // The booking plan still resolves the create it reviewed.
       const resolved = await connector.resolveCall(
         {
@@ -4016,6 +4094,7 @@ describe("local native Instantly campaign and lead tools", () => {
         email_list: ["sender@x.test"],
         sequences: [{ steps: [{ variants: [{ subject: "Hi", body: "Hello" }] }] }],
       } as Record<string, unknown>,
+      retainDeletedLead: false,
       existingLeads: [] as { id: string; email: string }[],
       /** The people the role's imported campaign holds. */
       importedLeads: [] as { id: string; email: string }[],
@@ -4098,6 +4177,12 @@ describe("local native Instantly campaign and lead tools", () => {
       $executeRaw: vi.fn(async () => 1),
       $transaction: vi.fn(async (work: (tx: unknown) => unknown) => work(prisma)),
       externalEffect: {
+        upsert: vi.fn(async ({ where, create, update }) => {
+          const existing = state.effects.get(where.idempotencyKey);
+          const effect = existing ? { ...existing, ...update } : { id: `effect-${state.effects.size}`, ...create };
+          state.effects.set(where.idempotencyKey, effect);
+          return effect;
+        }),
         findUnique: vi.fn(async ({ where }) => state.effects.get(where.idempotencyKey) ?? null),
         findMany: vi.fn(async ({ where }) =>
           [...state.effects.values()].filter((e) => !where.kind || e.kind === where.kind),
@@ -4164,6 +4249,8 @@ describe("local native Instantly campaign and lead tools", () => {
         if (lead && request.method === "DELETE") {
           const index = state.campaignLeads.findIndex((entry) => entry.id === lead[1]);
           if (index < 0) return new Response("{}", { status: 404 });
+          if (state.retainDeletedLead) return Response.json({});
+          state.existingLeads = state.existingLeads.filter((entry) => entry.id !== lead[1]);
           return Response.json(state.campaignLeads.splice(index, 1)[0]);
         }
         if (lead && request.method === "PATCH") {
@@ -5326,6 +5413,35 @@ describe("local native Instantly campaign and lead tools", () => {
       });
     });
 
+    it("removes only the selected role's queued recipient and blocks future dispatch for that role", async () => {
+      const { f } = await roleWithSixteen();
+      const otherCampaign = "223e4567-e89b-42d3-a456-4266141740c2";
+      f.roles.seed(`instantly-role-campaign:${SERVER.id}:role-2`, {
+        campaignId: otherCampaign, leads: { abe: { leadId: "other-abe", email: ABE.email } },
+      });
+      f.state.existingLeads = [{ id: ABE.id, email: ABE.email }];
+      const result = f.result(await f.run("pause_campaign", { email: ABE.email, scope: "role" }));
+      expect(result).toMatchObject({ roleId: "role-1", stopped: true, contactScope: "person_in_role", changesCandidateConsideration: false, stoppedInCampaigns: [CAMPAIGN] });
+      expect(f.state.campaignLeads.map(person => person.email)).toEqual(OTHERS.map(person => person.email));
+      expect(f.state.effects.has('outreach-contact-stop:["w1","u1","abe@x.test"]')).toBe(false);
+      expect(f.roles.rows.get(`instantly-role-campaign:${SERVER.id}:role-2`)?.state).toMatchObject({leads: { abe: { email: ABE.email } }});
+      f.state.campaignLeads.push({ ...ABE });
+      const denied = await f.run("activate_campaign", { recipients: [ABE.email] });
+      expect((denied[0] as {message: string}).message).toContain("outreach to this address is stopped for this role");
+      expect(sends(f)).toEqual([]);
+    });
+
+    it("keeps dispatch blocked without confirming a provider removal that did not happen", async () => {
+      const { f } = await roleWithSixteen();
+      f.state.existingLeads = [{ id: ABE.id, email: ABE.email }];
+      f.state.retainDeletedLead = true;
+      const events = await f.run("pause_campaign", { email: ABE.email, scope: "role" });
+      expect((events[0] as { message: string }).message).toContain("has not been verified");
+      expect(f.state.effects.get('outreach-contact-stop:["w1","u1","abe@x.test","role-1"]')).toMatchObject({status: "completed"});
+      f.state.retainDeletedLead = false;
+      expect(f.result(await f.run("pause_campaign", { email: ABE.email, scope: "role" }))).toMatchObject({ stopped: true, stoppedInCampaigns: [CAMPAIGN] });
+    });
+
     it("stops one person for good without sending anything, and refuses a later send to them", async () => {
       // Audit 11-26: "don't contact Ada again" could only pause the whole campaign, and nothing
       // kept a later send from reaching her.
@@ -5333,7 +5449,7 @@ describe("local native Instantly campaign and lead tools", () => {
       f.state.campaign.status = 1;
       f.state.existingLeads = [{ id: ABE.id, email: ABE.email }];
       const out = f.result(
-        await f.run("pause_campaign", { email: "Abe@x.test", campaign_id: CAMPAIGN }),
+        await f.run("pause_campaign", { email: "Abe@x.test", scope: "account", campaign_id: CAMPAIGN }),
       );
       expect(out).toMatchObject({ stopped: true, stoppedInCampaigns: [CAMPAIGN] });
       expect(
@@ -5344,7 +5460,7 @@ describe("local native Instantly campaign and lead tools", () => {
       expect(Object.keys((binding.state as { leads: object }).leads)).not.toContain(
         "key-abe@x.test",
       );
-      expect(f.state.effects.get("outreach-contact-stop:w1:abe@x.test")).toMatchObject({
+      expect(f.state.effects.get('outreach-contact-stop:["w1","u1","abe@x.test"]')).toMatchObject({
         kind: "outreach_contact_stop",
         status: "completed",
       });
@@ -5359,7 +5475,7 @@ describe("local native Instantly campaign and lead tools", () => {
       expect(sends(f)).toEqual([]);
       // Taken back only when the recruiter says so.
       expect(
-        f.result(await f.run("pause_campaign", { email: "abe@x.test", allow_again: true })),
+        f.result(await f.run("pause_campaign", { email: "abe@x.test", scope: "account", allow_again: true })),
       ).toMatchObject({ allowedAgain: true });
       expect(
         f.result(await f.run("activate_campaign", { recipients: ["abe@x.test"] })),
@@ -6717,7 +6833,7 @@ describe("Gmail search in a role", () => {
   it("offers Gmail send only once Gmail is connected", async () => {
     // Staging 11-13: with Gmail not connected, the send card still showed and the recruiter was
     // told that confirming it was enough.
-    const gmail = { ...SERVER, slug: "gmail", endpoint: "https://gmailmcp.googleapis.com/mcp/v1" };
+    const gmail = { ...SERVER, secretId: null as string | null, slug: "gmail", endpoint: "https://gmailmcp.googleapis.com/mcp/v1" };
     const assignment = {
       ...ASSIGNMENT,
       allowAllTools: false,
@@ -6755,6 +6871,14 @@ describe("Gmail search in a role", () => {
       const names = tools.map((tool) => tool.name);
       expect(names).toContain("mcp__gmail__search_threads");
       expect(names).not.toContain("mcp__gmail__send_message");
+      assignment.server = { ...gmail, secretId: "connected-grant" };
+      prisma.sendingMailboxAssignment.findMany.mockResolvedValue([{ email: "outreach@example.test" }]);
+      const connected = await connector.discoverTools({
+        spaceId:"w1",userId:"u1",botId:"bot-1",signal:new AbortController().signal,
+      } as never);
+      expect(connected.find(t => t.name === "mcp__gmail__send_message")?.inputSchema).toMatchObject({
+        anyOf: [{ required: ["attachmentArtifactId"] }, { required: ["replyThreadId"] }],
+      });
     } finally {
       await connector.close();
     }

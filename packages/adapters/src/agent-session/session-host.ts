@@ -1,4 +1,3 @@
-import { pausedApprovalEffectId } from "../approval-effect.js";
 import { AsyncResource } from "node:async_hooks";
 import type {
   AgentHarness as AgentHarnessInstance,
@@ -20,6 +19,7 @@ import {
 } from "@earendil-works/pi-agent-core";
 import type { UserMessage } from "@earendil-works/pi-ai";
 import { getLogger } from "@rakazo/logging";
+import { pausedApprovalEffectId } from "../approval-effect.js";
 import type { RakazoToolContext } from "./harness-tools.js";
 import type { SessionConfig, SessionModelPin } from "./session-config.js";
 
@@ -135,7 +135,11 @@ export interface SessionHostDeps {
 export type SessionHostOutcome = "released" | "not_owner" | "lease_lost";
 
 /** A Pi user message that remembers which outbox input it came from. */
-export type SessionInputMessage = UserMessage & { rakazoInputId: string; rakazoMessageId?: string };
+export type SessionInputMessage = UserMessage & {
+  rakazoInputId: string;
+  rakazoMessageId?: string;
+  rakazoRoutine?: true;
+};
 
 const HARNESS_EVENT_TYPES: readonly HarnessEventType[] = [
   "run_start",
@@ -206,6 +210,7 @@ export function inputMessage(input: SessionInputRow): SessionInputMessage {
     content: [{ type: "text", text: inputText(input.payload) }],
     timestamp: Date.now(),
     rakazoInputId: input.id,
+    ...(input.trigger === "routine" ? { rakazoRoutine: true as const } : {}),
     ...(input.messageId ? { rakazoMessageId: input.messageId } : {}),
   };
 }

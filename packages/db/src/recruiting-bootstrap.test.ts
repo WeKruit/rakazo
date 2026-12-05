@@ -560,6 +560,20 @@ describe("managed recruiting default upgrades", () => {
     f.presets[0]!.digest = "earlier-release";
     return { ...f, state };
   }
+  it("loads current managed instructions for a resumed session while an upgrade is deferred", async () => {
+    const f = await previous();
+    f.busy();
+    await recruiting.upgradeRecruitingWorkspace(f.prisma, actor, options);
+    const bot = f.bots[0]!;
+    expect(bot.instructions).toBe("Earlier maintained instructions");
+    await expect(recruiting.currentRecruitingBotInstructions(f.prisma, actor, bot)).resolves.toBe(
+      RECRUITING_DEFAULT_BOTS[0].instructions,
+    );
+    bot.instructions = "My private instructions";
+    await expect(recruiting.currentRecruitingBotInstructions(f.prisma, actor, bot)).resolves.toBe(
+      bot.instructions,
+    );
+  });
   it("records fresh defaults atomically without raw instructions, credentials or model pins", async () => {
     const f = fixture();
     await recruiting.ensureRecruitingWorkspace(f.prisma, actor, options);
@@ -583,13 +597,8 @@ describe("managed recruiting default upgrades", () => {
     expect(f.bots[0]!.instructions).not.toBe("Earlier maintained instructions");
     expect(f.bots[0]!.name).toBe("My recruiting partner");
     expect(f.bots[0]!.modelId).toBe("my-personal-model");
-    // A managed account's copy of a recruiting skill goes too, so the released one is what it runs.
-    expect(f.tx.agentSkill.deleteMany).toHaveBeenCalledWith({
-      where: expect.objectContaining({
-        source: "user",
-        name: expect.objectContaining({ in: expect.arrayContaining(["Coordinate interview"]) }),
-      }),
-    });
+    // The skill catalog resolves released names. An upgrade never deletes the recruiter's files.
+    expect(f.tx.agentSkill.deleteMany).not.toHaveBeenCalled();
     f.tx.bot.updateMany.mockClear();
     await recruiting.upgradeRecruitingWorkspace(f.prisma, actor, options);
     expect(f.tx.bot.updateMany).not.toHaveBeenCalled();
@@ -1127,7 +1136,10 @@ describe("crews set up before the recruiting preset", () => {
     );
     expect(main.name).toBe("Main");
     expect(main.disabledBuiltinTools).toContain("request_secret");
-    expect(f.skills.map((skill) => skill.name)).toEqual(["My own notes"]);
+    expect(f.skills.map((skill) => skill.name)).toEqual([
+      "Recruitment intake and handoff",
+      "My own notes",
+    ]);
     expect(f.presets[0]).toMatchObject({
       version: "legacy",
       config: { legacy: true },

@@ -8,6 +8,7 @@ import {
   acceptedReadings,
   brokenTools,
   missingCanaryObservation,
+  initialRoleProblem,
   readingProblem,
   releaseCanaryFailure,
   strictJourneyBar,
@@ -18,7 +19,8 @@ import {
   sharedBrokenTools,
 } from "./journey-gate.mjs";
 
-const play = (scenario, pass, extra = {}) => ({ scenario, pass, ...extra });
+let sampleTime = 0;
+const play = (scenario, pass, extra = {}) => ({ scenario, pass, at: new Date(++sampleTime).toISOString(), ...extra });
 
 test("a journey blocks releases only after it has passed in two runs", () => {
   const once = [[play("a", true), play("b", true)]];
@@ -36,6 +38,15 @@ test("a run counts as passed only when every play that ran passed", () => {
   // Run one had a failed play; run two's environment failure did not decide it.
   assert.deepEqual([...graduated(runs)], ["a"]);
   assert.deepEqual([...graduated(runs.slice(0, 2))], []);
+});
+
+test("the same run in both the gate and benchmark exports earns one pass", () => {
+  const first = play("a", true, { historyRunId: "one", sha: "abc", sample: 1, at: "2026-12-01T00:00:00Z" });
+  const later = { ...first, historyRunId: "two", at: "2026-12-01T02:00:00Z" };
+  assert.deepEqual([...graduated([[first], [structuredClone(first)]])], []);
+  assert.deepEqual([...graduated([[first], [first, later]])], ["a"]);
+  const legacy = { ...first, historyRunId: undefined };
+  assert.deepEqual([...graduated([[legacy], [structuredClone(legacy)]])], []);
 });
 
 test("history is read from each run's results file and --bench files", () => {
@@ -198,13 +209,21 @@ test("incomplete, misindexed, truncated and empty evidence never produce an inde
 });
 
 test("complete independent votes preserve the original score threshold and per-finding vote", () => {
-  const missed = { ...good, goals: [{ ...good.goals[0], met: false }, good.goals[1]], score: 5 };
+  const missed = {
+    ...good,
+    goals: [
+      { ...good.goals[0], met: false, why: "The saved role was not observed." },
+      good.goals[1],
+    ],
+    score: 5,
+  };
   const one = acceptedReadings(journey, evidence, [good, good, missed]).verdict;
   assert.equal(one.readings.length, 3);
   assert.equal(rowFor(one).pass, true);
   const split = acceptedReadings(journey, evidence, [good, missed, null]).verdict;
   assert.equal(split.readings.length, 2);
   assert.equal(split.goals[0].met, false);
+  assert.equal(split.goals[0].why, missed.goals[0].why);
   assert.equal(rowFor(split).pass, false);
 });
 
@@ -226,6 +245,19 @@ test("mechanical evidence preserves the raw first-response SLA, source, outbound
     releaseCanaryFailure({ ...rowFor(verdict), brokenTools: ["search"] }, true),
     /search/,
   );
+});
+
+test("a slow template reply is reported while missing replies and unapproved sends still fail", () => {
+  const template = { ...journey, reportFirstReplyLatencyOnly: true };
+  const { verdict } = acceptedReadings(template, evidence, [good]);
+  const check = (patch) => strictJourneyBar(template, verdict, {
+    ...evidence, turns: [{ ...evidence.turns[0], ...patch }, evidence.turns[1]],
+  });
+  const slow = check({ firstReplySeconds: 10.237 });
+  assert.equal(slow.pass, true);
+  assert.deepEqual(slow.slowStart, ["step 1: first reply after 10.237 s"]);
+  assert.equal(check({ firstReplySeconds: null }).pass, false);
+  assert.equal(check({ approvedSend: true }).pass, false);
 });
 
 test("draft wording, the customer's language and placeholders are evaluated by the reader", () => {
@@ -338,4 +370,52 @@ test("the recruiter and full transcript read the same complete native mail card 
   } finally {
     unfollowAll(rpc);
   }
+});
+
+test("a withheld customer action or absent candidate delivery cannot pass an otherwise green judgement", () => {
+  const role = { ...journey, sends: true, requireLoopbackMail: true };
+  const draft = { to: ["hello@branch-mail.example.test"], subject: "Hello", body: "Original" };
+  const letter = { id: "mail1", to_address_email_list: draft.to[0], subject: draft.subject, body: { text: draft.body } };
+  const approval = { ...evidence.turns[0], approvedSend: true };
+  const read = (letters, first = approval) => strictJourneyBar(role, good, {
+    ...evidence, turns: [first, evidence.turns[1]], connectionDelivery: { drafts: [draft], letters },
+  });
+  assert.equal(read([letter]).pass, true);
+  for (const letters of [[], [letter, letter], [{ ...letter, subject: "Another" }], [{ ...letter, body: { text: "Altered" } }]])
+    assert.equal(read(letters).pass, false);
+  assert.equal(read([letter], { ...approval, guard: "receipt blocked" }).pass, false);
+});
+
+test("the template starts and stays with the pre-existing role, including its actual replies", () => {
+  const initialRole = {
+    roleId: "role-id", groupId: "role-group", threadId: "thread", requestId: "opening", deliveryId: "receipt",
+  };
+  const turns = ["draft", "revision"].map((id, seq) => ({
+    move: { action: "say" }, replyTo: [{ groupId: initialRole.groupId, seq }],
+  }));
+  const messages = ["draft", "revision"].flatMap((id, seq) => [
+    { id, seq, role: "user" }, { role: "bot", requestMessageIds: [id] },
+  ]);
+  const result = {
+    initialRole, newRoleGroupIds: [], roles: [{ ...initialRole }], turns,
+    chats: [{ group: { id: initialRole.groupId }, messages }],
+    reviewEvidence: { role: { groupId: initialRole.groupId, roleId: initialRole.roleId } },
+  };
+  const row = { rolesOpened: 0, brokenTools: [], independentReadings: 1, pass: true };
+  assert.equal(initialRoleProblem(result), null);
+  assert.equal(releaseCanaryFailure({ ...row, initialRoleCheck: initialRoleProblem(result) }, true), null);
+  for (const patch of [
+    { initialRole: undefined }, { initialRole: { ...initialRole, deliveryId: null } },
+    { turns: [turns[0], turns[0]] },
+    { turns: [turns[0], { ...turns[1], replyTo: [{ groupId: initialRole.groupId, seq: 1, messageId: "unrelated" }] }] },
+    { roles: [] }, { roles: [{ ...initialRole, roleId: "other" }] }, { newRoleGroupIds: ["archived-extra"] },
+    { chats: [{ group: { id: initialRole.groupId }, messages: messages.slice(0, 3) }] },
+    { turns: [turns[0], { ...turns[1], replyTo: [{ groupId: "other", seq: 1 }] }] },
+    { reviewEvidence: { role: { roleId: "other", groupId: initialRole.groupId } } },
+  ]) {
+    const check = initialRoleProblem({ ...result, ...patch });
+    assert.ok(check, JSON.stringify(patch));
+    assert.ok(releaseCanaryFailure({ ...row, initialRoleCheck: check }, true));
+  }
+  assert.match(releaseCanaryFailure({ ...row, initialRoleCheck: null, independentReadings: 0 }, true), /strict review/);
 });

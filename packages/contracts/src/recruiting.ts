@@ -1,7 +1,22 @@
 import {
+  ArchiveMailMaterialInput,
+  ListMailMaterialsTool,
+  ReadMailDispositionInput,
+  ReadMailFilesInput,
+  ResolveMailMaterialsInput,
+} from "./recruiting-mail-material.js";
+
+export * from "./recruiting-mail-material.js";
+
+import {
   type RecruitingEmploymentRule,
   RecruitingEmploymentRuleSchema,
 } from "./recruiting-employment.js";
+import {
+  RecruitingRequestProgressSchema,
+  RecruitingSearchBudgetInputSchema,
+  RecruitingSearchBudgetProposalSchema,
+} from "./recruiting-request-progress.js";
 
 export * from "./recruiting-candidate-text.js";
 export * from "./recruiting-employment.js";
@@ -130,10 +145,18 @@ export const RecruitingCriterionExpressionSchema: z.ZodType<RecruitingCriterionE
     ]),
 );
 
+const VerificationMethod = z
+  .enum(["profile", "spoken_language"])
+  .optional()
+  .describe(
+    "Classify a new requirement by its meaning. Use spoken_language when meeting it requires human language proficiency, including any stated level. Use profile for other requirements.",
+  );
+
 export const RecruitingCriterionSchema = z
   .strictObject({
     id: RecruitingId,
     priority: z.enum(["hard", "preferred"]),
+    verificationMethod: VerificationMethod,
     expression: RecruitingCriterionExpressionSchema,
     sourceRefs: z.array(RecruitingSourceRefSchema).min(1).readonly(),
     definitionQuestions: Questions,
@@ -234,6 +257,28 @@ export const RecruitingBriefDraftSchema = z.strictObject({
     ),
 });
 export type RecruitingBriefDraft = z.infer<typeof RecruitingBriefDraftSchema>;
+
+export function recruitingCriterionText(expression: RecruitingCriterionExpression): string {
+  if (expression.kind === "atom") return expression.statement;
+  if (expression.kind === "not") return `not (${recruitingCriterionText(expression.item)})`;
+  return `(${expression.items.map(recruitingCriterionText).join(expression.kind === "all" ? " and " : " or ")})`;
+}
+
+/** The sourcing portion of a saved role revision, shared by the role agent and search provider. */
+export function recruitingSearchBriefMarkdown(role: {
+  criteria: readonly RecruitingCriterion[];
+  brief?: Pick<RecruitingBriefDraft, "fields" | "searchFilters"> | null;
+}): string {
+  const sections = [
+    ["Requirements", role.criteria.filter(c => c.priority === "hard").map(c => recruitingCriterionText(c.expression))],
+    ["Preferences", role.criteria.filter(c => c.priority === "preferred").map(c => recruitingCriterionText(c.expression))],
+    ["Search filters", (role.brief?.searchFilters ?? []).map(f => `${f.mode}: ${f.statement}`)],
+    ["Search context", (role.brief?.fields ?? []).filter(f => f.consequential && f.state === "known" && f.value).map(f => `${f.key}: ${f.value}`)],
+  ] as const;
+  return sections.filter(([, lines]) => lines.length).map(([title, lines]) =>
+    `## ${title}\n${lines.map(line => `- ${line}`).join("\n")}`
+  ).join("\n\n");
+}
 /**
  * A saved brief. Briefs saved while a confirmation step existed carry a `confirmation` field;
  * it is dropped on read so those roles still load.
@@ -261,6 +306,7 @@ export const EditRecruitingCriteriaInput = z
         z.strictObject({
           criterionId: RecruitingId,
           priority: z.enum(["hard", "preferred"]),
+          verificationMethod: VerificationMethod,
           atoms: z
             .array(
               z.union([
@@ -344,6 +390,7 @@ const RecruitingCandidateEvidenceReference = {
 };
 /** A calibration round shows ten people, or every fitting person the searches found when fewer fit. */
 export const RECRUITING_CALIBRATION_ROUND_SIZE = 10;
+export const RECRUITING_SEARCH_TARGET_MAX = 10_000;
 
 export const RecruitingActionDeliveryStateSchema = z.enum([
   "prepared",
@@ -571,11 +618,21 @@ function validateCandidateDecision(
 export const RecruitingFeedbackInputSchema = z.discriminatedUnion("target", [
   z.strictObject({ ...ScopedFeedback, target: z.literal("role"), operation: z.literal("revise") }),
   // approve: the recruiter's own words accept the current calibration round and allow scale.
-  z.strictObject({
-    ...ScopedFeedback,
-    target: z.literal("round"),
-    operation: z.enum(["scope", "approve"]),
-  }),
+  z
+    .strictObject({
+      ...ScopedFeedback,
+      target: z.literal("round"),
+      operation: z.enum(["scope", "approve", "reject"]),
+      round: z.number().int().positive().optional(),
+    })
+    .superRefine((value, ctx) => {
+      if (value.operation === "reject" && !value.round)
+        ctx.addIssue({
+          code: "custom",
+          path: ["round"],
+          message: "Name the calibration round the recruiter explicitly rejected.",
+        });
+    }),
   z
     .strictObject({
       ...ScopedFeedback,
@@ -720,15 +777,19 @@ const RecruitingAgentCriterionSchema = z.union([
     id: RecruitingId,
     priority: z.enum(["hard", "preferred"]),
     statement: Text,
+    verificationMethod: VerificationMethod,
     employmentRule: RecruitingEmploymentRuleSchema.optional(),
+    sourceRefs: SourceRefs.optional(),
+    definitionQuestions: Questions.optional(),
   }),
   RecruitingCriterionSchema.unwrap().extend({
+    statement: Text.optional().describe("If supplied alongside an atom, repeat that atom's exact statement."),
     sourceRefs: SourceRefs,
     definitionQuestions: Questions.optional(),
   }),
 ]);
-const AgentIntent = RecruitingHumanIntentSchema.optional().describe(
-  "Left out, it is the recruiter's message this call acts for.",
+const AgentIntent = RecruitingHumanIntentSchema.describe(
+  "State whether the recruiter directly requested this change or the agent inferred it, and quote the supporting human words.",
 );
 
 /** recruiting_role as the agent is offered it; the runtime completes it into the tool input. */
@@ -832,9 +893,62 @@ export const RecruitingStoredGradesRequestSchema = z.strictObject({
   rows: z.array(RecruitingGradeRowSchema).min(1).max(20),
 });
 export const RecruitingResearchToolInputSchema = z.discriminatedUnion("operation", [
-  // Marks the exact ten saved people this calibration round shows the recruiter.
+  z.strictObject({
+    operation: z
+      .literal("set_exclusion_sources")
+      .describe(
+        "Before discovery, register lists the recruiter designated as previously seen or excluded. For reference-only examples leave exclusions unchanged. Replace the role's historical lists on an explicit change; an empty list clears them.",
+      ),
+    sourceMessageId: RecruitingId.describe(
+      "Recruiter's original instruction in this role, including its forwarded copy.",
+    ),
+    sources: z.array(
+      z.strictObject({
+        artifactId: RecruitingId,
+        member: z.string().min(1).optional().describe("Exact CSV member path when inside a ZIP."),
+        linkedinColumn: z
+          .string()
+          .min(1)
+          .describe("Exact CSV header containing personal LinkedIn profiles."),
+      }),
+    ),
+  }),
+  z.strictObject({
+    operation: z
+      .literal("save_contact")
+      .describe(
+        "Save a recruiter-supplied candidate or referral in this role before preparing outreach. Save each person separately, including contacts who must not be emailed. Use the returned candidateKey for correspondence. Does not send, qualify or shortlist.",
+      ),
+    email: z.email().max(320),
+    name: z.string().trim().min(1).max(300).optional(),
+    sourceMessageId: RecruitingId.optional().describe(
+      "The recruiter message that supplied this address. For a forwarded assignment, use its original message ID or its local role copy. Include only a name the recruiter supplied. Defaults to the current message.",
+    ),
+  }),
+  z.strictObject({
+    operation: z.literal("set_search_target"),
+    initialBudget: RecruitingSearchBudgetInputSchema.pick({
+      totalUsd: true,
+      currency: true,
+      currencyExpression: true,
+      authorizationQuote: true,
+    })
+      .extend({ amountExpression: z.string().trim().min(1).max(150) })
+      .nullable()
+      .describe(
+        "Use null for a request to find people when the recruiter gave no spending cap. A model-session USD reminder or teammate's estimate is not their instruction. Otherwise supply the USD ceiling and exact words from the original recruiter input. Target and limit take effect together before paid discovery.",
+      ),
+    asked: z.number().int().positive().max(RECRUITING_SEARCH_TARGET_MAX),
+  }),
+  z.strictObject({ operation: z.literal("resume_search") }),
+  RecruitingSearchBudgetInputSchema.extend({ operation: z.literal("set_search_budget") }).strict(),
+  RecruitingSearchBudgetProposalSchema.extend({
+    operation: z.literal("propose_search_budget"),
+  }).strict(),
+  // Marks the exact saved people this round shows the recruiter.
   z.strictObject({
     operation: z.literal("calibration_round"),
+    replyLanguage: z.enum(["zh", "en"]).optional().describe("Language of the recruiter conversation for this delivered round; use zh when replying in Chinese, including when the browser menus are English."),
     expectedRoleRevision: Revision,
     candidateKeys: z
       .array(RecruitingId)
@@ -854,15 +968,9 @@ export const RecruitingResearchToolInputSchema = z.discriminatedUnion("operation
       .describe(
         "Optional. candidateKey → the heading of the group you put this person in, in the recruiter's language and your own words, from how their profile was judged against what the recruiter asked (for example 'Meet everything asked', 'Years on streaming not stated'). People are listed in candidateKeys order and a heading is printed where it changes, so give each group's people together.",
       ),
-    asked: z
-      .number()
-      .int()
-      .positive()
-      .max(10_000)
-      .optional()
-      .describe(
-        'Only on the first round of a request: the number of people the recruiter\'s words ask for, exactly as they said it ("3 more": 3; "find 100": 100; a role\'s first ten: 10). Leave it out on every later round of that request and on rounds after feedback or a question that names no number: such a round belongs to the request already open. Never add to it or subtract from it yourself: the server works out where the request started, says under the list whether the search goes on and returns stillMissing.',
-      ),
+    requestId: RecruitingId.optional().describe(
+      "The current requestId from set_search_target or the role progress. A round serving a saved request must name it.",
+    ),
   }),
   // People returned by a people-search connector call in this same run, saved as one unassessed page.
   z.strictObject({
@@ -1006,6 +1114,8 @@ export const RecruitingSavedProfileSchema = z.strictObject({
   provider: Text,
   fetchedAt: IsoDate,
   headline: ProfileText,
+  summary: ProfileText.optional(),
+  skills: z.array(z.string()).optional(),
   profileImageUrl: ProfileText,
   /** Historical profiles may predate these facts; every new save writes explicit nulls. */
   email: z.email().nullable().optional(),
@@ -1013,7 +1123,9 @@ export const RecruitingSavedProfileSchema = z.strictObject({
   websiteUrl: z.httpUrl().nullable().optional(),
   stackOverflowUrl: z.httpUrl().nullable().optional(),
   experience: z.array(RecruitingProfileExperienceSchema).max(80),
-  education: z.array(RecruitingProfileEducationSchema).max(40),
+  education: z.array(RecruitingProfileEducationSchema),
+  /** Public citations the source attached to this person’s education section. */
+  educationSourceUrls: z.array(z.httpUrl()).optional(),
 });
 export type RecruitingSavedProfile = z.infer<typeof RecruitingSavedProfileSchema>;
 export type RecruitingProfileExperience = z.infer<typeof RecruitingProfileExperienceSchema>;
@@ -1032,11 +1144,35 @@ export const RecruitingProfilesToolInputSchema = z.discriminatedUnion("operation
 ]);
 export type RecruitingProfilesToolInput = z.infer<typeof RecruitingProfilesToolInputSchema>;
 
+export const RecruitingCandidateQualificationSchema = z.strictObject({
+  state: z.enum(["verified", "pending", "ineligible"]),
+  reason: z.string(),
+});
+export type RecruitingCandidateQualification = z.infer<
+  typeof RecruitingCandidateQualificationSchema
+>;
+
+const CandidateEmailEvidence = {
+  emailSource: z.enum(["live_crm", "saved_crm", "candidate_record", "contact_lookup"]).optional(),
+  /** Independently observed role-record address when another source supplies the primary address. */
+  observedEmail: z.string().optional(),
+};
+
 export const RecruitingCandidateSchema = z.strictObject({
+  ...CandidateEmailEvidence,
+  origin: z.literal("recruiter_outreach").optional(),
+  email: z.string().nullable().optional(),
+  contactLookup: z.union([
+    z.enum(["not_looked_up", "none_found"]),
+    z.object({ address: z.string(), type: z.string().nullable(), status: z.string().nullable() }),
+  ]).optional(),
+  qualification: RecruitingCandidateQualificationSchema.optional(),
   ranking: RecruitingCandidateRankingSchema.optional(),
   latestSource: RecruitingCandidateSourceReferenceSchema.optional(),
   savedProfile: RecruitingSavedProfileSchema.nullable().optional(),
   crm: RecruitingCrmCandidateSyncSchema.nullable(),
+  /** Distinct person identifiers from verified imports on the candidate's current CRM binding. */
+  crmCandidateIds: z.array(z.uuid()).optional(),
   roleId: RecruitingId,
   candidateKey: RecruitingId,
   ...RecruitingCandidateProfileSchema.shape,
@@ -1061,7 +1197,37 @@ export const RecruitingCandidateSchema = z.strictObject({
   lastDiscoveredAt: IsoDate.nullable(),
 });
 export type RecruitingCandidate = z.infer<typeof RecruitingCandidateSchema>;
+/** Conversation permalink opened by a native role_link card. */
+export function roleChatPath(groupId: string, messageId?: string) {
+  return `/app/g/${encodeURIComponent(groupId)}${messageId ? `?m=${encodeURIComponent(messageId)}` : ""}`;
+}
+
+const RoleReportReferences = z.strictObject({
+  roleId: RecruitingId,
+  roleRevisionId: RecruitingId,
+  groupId: RecruitingId,
+  threadId: RecruitingId,
+  roleChatLinks: z.strictObject({
+    publishedReport: z.string().optional(),
+    latestReply: z.string().optional(),
+  }).optional(),
+  publishedMessageId: RecruitingId.optional(),
+  replyMessageId: RecruitingId.optional(),
+});
+export type RoleReportReferences = z.infer<typeof RoleReportReferences>;
+
+export const OriginalRoleReportSchema = z.strictObject({
+  references: RoleReportReferences,
+  latestPublishedReport: z.strictObject({
+    messageId: RecruitingId,
+    result: z.lazy(() => RecruitingCandidateSubsetResultSchema),
+  }).optional(),
+  latestRoleReply: z.strictObject({ messageId: RecruitingId, text: z.string() }).optional(),
+});
+
 export const ListRecruitingCandidatesOutput = z.strictObject({
+  originalRoleReport: OriginalRoleReportSchema.optional(),
+  reportReferences: RoleReportReferences.optional(),
   sortAvailability: z.strictObject({ rank: z.boolean(), tier: z.boolean(), score: z.boolean() }),
   crmTarget: z
     .strictObject({ bindingEffectId: RecruitingId.nullable(), target: RecruitingCrmTargetSchema })
@@ -1104,6 +1270,7 @@ export const RecruitingCrmProfileSchema = z.object({
   ),
 });
 export const RecruitingRoleCandidateSchema = z.strictObject({
+  ...CandidateEmailEvidence,
   key: Text,
   name: z.string().nullable(),
   title: z.string().nullable(),
@@ -1113,6 +1280,8 @@ export const RecruitingRoleCandidateSchema = z.strictObject({
   sourced: z
     .strictObject({
       candidateKey: RecruitingId,
+      origin: z.literal("recruiter_outreach").optional(),
+      qualification: RecruitingCandidateQualificationSchema.optional(),
       ranking: RecruitingCandidateRankingSchema.optional(),
       savedProfile: RecruitingSavedProfileSchema.nullable().optional(),
       score: z.number().nullable(),
@@ -1150,9 +1319,10 @@ export const RecruitingRoleCandidateSchema = z.strictObject({
 });
 export type RecruitingRoleCandidate = z.infer<typeof RecruitingRoleCandidateSchema>;
 export const RecruitingRoleCandidatesOutputSchema = z.strictObject({
+  reportReferences: RoleReportReferences.optional(),
   items: z.array(RecruitingRoleCandidateSchema),
   nextCursor: Text.nullable(),
-  total: z.number().int().nonnegative(),
+  total: z.number().int().nonnegative().nullable(),
   /** `shortlisted` (search results) and `replied` always; plus one count per CRM outreachStatus. */
   counts: z
     .object({
@@ -1211,7 +1381,40 @@ const RecruitingAccountToolReadSchema = z.strictObject({
   // Pages hold at most 50; a larger ask reads the first 50 and pages on, instead of failing.
   limit: z.number().int().min(1).max(100).optional(),
 });
+const RecruitingCandidateSubsetScopeSchema = z.strictObject({
+  operation: z.literal("subset"),
+  roleId: RecruitingId,
+  roleRevisionId: RecruitingId,
+  round: z.number().int().positive().optional(),
+  criterion: Text.describe("The recruiter's evidence question for this population."),
+});
+const RecruitingSubsetPeople = z.array(
+  RecruitingCandidateSchema.pick({ candidateKey: true, name: true }),
+);
+export const RecruitingCandidateSubsetResultSchema = RecruitingCandidateSubsetScopeSchema.extend({
+  populationCount: z.number().int().nonnegative(),
+  members: RecruitingSubsetPeople,
+  otherReviewed: RecruitingSubsetPeople,
+  unresolvedKeys: z.array(RecruitingId),
+  complete: z.boolean(),
+  count: z.number().int().nonnegative().nullable(),
+}).refine((receipt) => {
+  const keys = [
+    ...receipt.members.map((person) => person.candidateKey),
+    ...receipt.otherReviewed.map((person) => person.candidateKey),
+    ...receipt.unresolvedKeys,
+  ];
+  return (
+    receipt.populationCount === keys.length &&
+    new Set(keys).size === keys.length &&
+    receipt.complete === (receipt.unresolvedKeys.length === 0) &&
+    receipt.count === (receipt.complete ? receipt.members.length : null)
+  );
+}, "Candidate subset identities, coverage and counts must agree.");
+export type RecruitingCandidateSubsetResult = z.infer<typeof RecruitingCandidateSubsetResultSchema>;
+
 export const RecruitingCandidatesToolInputSchema = z.discriminatedUnion("operation", [
+  z.strictObject({ operation: z.literal("latest_report"), roleId: RecruitingId.optional() }),
   ListRecruitingCandidatesInput.pick({ query: true, cursor: true, sort: true }).extend({
     operation: z.literal("list"),
     limit: z.number().int().min(1).max(200).optional(),
@@ -1223,6 +1426,20 @@ export const RecruitingCandidatesToolInputSchema = z.discriminatedUnion("operati
     show: z.boolean().optional(),
     // A role conversation always reads its own role; elsewhere the agent names one.
     roleId: RecruitingId.optional(),
+  }),
+  RecruitingCandidateSubsetScopeSchema.extend({
+    show: z
+      .boolean()
+      .optional()
+      .describe("Post this result in the recruiter’s current conversation."),
+    matchedKeys: z
+      .array(RecruitingId)
+      .describe("People whose reviewed evidence establishes the criterion."),
+    otherKeys: z
+      .array(RecruitingId)
+      .describe(
+        "Reviewed people whose records do not establish the criterion. Omit unread or unresolved people.",
+      ),
   }),
   ListRecruitingCandidateSourcesInput.extend({
     operation: z.literal("sources"),
@@ -1252,6 +1469,9 @@ export const RecruitingCandidatesToolInputSchema = z.discriminatedUnion("operati
   // requirements. As for resolve, a roleId the agent adds is ignored.
   z.strictObject({
     operation: z.literal("recheck"),
+    evidence: Text.optional().describe(
+      "Additional source or evidence the recruiter supplied for the named people.",
+    ),
     candidateKeys: z.array(RecruitingId).min(1).max(20),
     roleId: RecruitingId.optional(),
   }),
@@ -1270,6 +1490,11 @@ export const RecruitingCandidatesToolInputSchema = z.discriminatedUnion("operati
     query: Text.max(240).optional(),
   }),
   RecruitingAccountToolReadSchema.extend({ operation: z.literal("interviews") }),
+  z.strictObject({
+    operation: z.literal("directory"),
+    roleId: RecruitingId.optional(),
+    itemCursor: Text.optional(),
+  }),
   RecruitingAccountToolReadSchema.extend({ operation: z.literal("shortlist") }),
   RecruitingAccountToolReadSchema.extend({ operation: z.literal("sequences") }),
   // What changed on each role in a window ("what's new since yesterday"), read live each time.
@@ -1296,8 +1521,11 @@ export type RecruitingCandidatesToolInput = z.infer<typeof RecruitingCandidatesT
 
 export const ListRecruitingCandidateSourcesOutput = z.strictObject({
   roleId: RecruitingId,
+  roleRevisionId: RecruitingId,
   candidateKey: RecruitingId,
   items: z.array(RecruitingCandidateSourceSchema),
+  /** The same role assessment fields shown in Results, separate from the historical source rows. */
+  roleAssessment: RecruitingCandidateReportSchema.shape.fields.optional(),
   nextCursor: Text.nullable(),
   total: z.number().int().nonnegative(),
 });
@@ -1389,7 +1617,7 @@ export const RecruitingChatContextSchema = z
     schedulingPlanId: Id.max(200).optional(),
     roleTitle: ChatContextText.optional(),
     contact: z
-      .strictObject({ name: ChatContextText, reference: ChatContextText.optional() })
+      .strictObject({ name: ChatContextText, reference: RecruitingId.optional(), intent: z.literal("email_draft").optional() })
       .optional(),
   })
   .refine(
@@ -1562,6 +1790,10 @@ export function recruitingInterviewStatus(value: unknown): RecruitingInterviewSt
 }
 
 export const RecruitingCorrespondenceSchema = z.strictObject({
+  outboundWork: z.array(z.object({
+    id: z.string(), messageId: Id.optional(), recipient: z.string(), subject: z.string().nullable(), at: IsoDate,
+    state: z.enum(["requested", "draft", "approval", "approved", "queued", "sent", "contacted", "closed", "not_sent", "unconfirmed"]),
+  })).optional(),
   history: z.array(RecruitingCandidateHistorySchema).optional(),
   /** Actual reply failures/uncertainty, not a confirmation-to-booking association. */
   operations: z
@@ -1598,6 +1830,8 @@ export const RecruitingCorrespondenceSchema = z.strictObject({
         id: Id,
         sourceName: z.string(),
         ...CorrespondenceOriginFields,
+        /** The mail provider identified an autoresponder. */
+        automaticReply: z.literal(true).optional(),
         /** Imported history is evidence, never authority to replay a provider operation. */
         imported: z.literal(true).optional(),
         candidateKey: RecruitingId.optional(),
@@ -1654,6 +1888,10 @@ export const RecruitingCorrespondenceSchema = z.strictObject({
       end: IsoDate.nullable(),
       timeZone: z.string().nullable(),
       attendees: z.array(z.string()),
+      attendeeResponses: z.array(z.object({
+        email: z.string(),
+        status: z.enum(["needsAction", "tentative", "accepted", "declined"]),
+      })).optional(),
       status: RecruitingInterviewStatusSchema.nullable(),
       location: z.string().nullable(),
       url: z.httpUrl().nullable(),
@@ -2579,14 +2817,15 @@ export const RecruitingCrmSyncCursorSchema = z.object({
       s: z.string(),
       r: z.number().int().positive(),
       o: z.uuid(),
-      roles: z.array(z.uuid()),
+      organizationName: z.string().nullable().optional(),
+      roles: z.array(z.uuid()).optional(),
       /** Filled when this organization's campaign list completes; drives the leads step. */
       campaigns: z.array(Id).optional(),
     }),
   ),
   at: z.object({
     g: z.number().int().nonnegative(),
-    step: z.enum(["contacts", "links", "mail", "campaigns", "leads"]),
+    step: z.enum(["roles", "contacts", "links", "mail", "campaigns", "leads"]),
     j: z.number().int().nonnegative(),
     offset: z.number().int().nonnegative(),
     /** Stored active rows this pass has matched so far, for the dry-run archive count. */
@@ -2655,6 +2894,20 @@ export const UpdateRecruitingCandidateNoteInput = z.strictObject({
 export type UpdateRecruitingCandidateNoteInput = z.infer<typeof UpdateRecruitingCandidateNoteInput>;
 export const DeleteRecruitingCandidateNoteInput = z.strictObject({ id: RecruitingId });
 export const RecruitingNotesToolInputSchema = z.discriminatedUnion("operation", [
+  z.strictObject({ operation: z.literal("list_contact_addresses"), candidateKey: Id }),
+  z.strictObject({
+    operation: z.literal("confirm_contact_address"),
+    candidateKey: Id,
+    address: z.email(),
+    sourceId: Id,
+    sentMessageId: Id,
+    authorizationQuote: z.string().trim().min(1).max(5000),
+  }),
+  ArchiveMailMaterialInput,
+  ReadMailDispositionInput,
+  ResolveMailMaterialsInput,
+  ReadMailFilesInput,
+  ListMailMaterialsTool,
   ListRecruitingCandidateNotesInput.extend({ operation: z.literal("list") }),
   CreateRecruitingCandidateNoteInput.extend({ operation: z.literal("create") }),
   UpdateRecruitingCandidateNoteInput.extend({ operation: z.literal("update") }),
@@ -2662,9 +2915,14 @@ export const RecruitingNotesToolInputSchema = z.discriminatedUnion("operation", 
 ]);
 export type RecruitingNotesToolInput = z.infer<typeof RecruitingNotesToolInputSchema>;
 export const RecruitingCalibrationRoundSchema = z.strictObject({
+  requestTable: z.literal(true).optional(),
+  shortlistedCount: z.number().int().nonnegative().optional(),
   round: z.number().int().positive(),
   createdAt: IsoDate,
   approvedAt: IsoDate.nullable(),
+  progress: RecruitingRequestProgressSchema.optional(),
+  expansionAuthorized: z.boolean().optional(),
+  rejected: z.boolean().optional(),
   candidates: z.array(
     z.strictObject({
       /** The number this person carries in the round's list, so "number 6" is read, not counted. */
@@ -2675,6 +2933,7 @@ export const RecruitingCalibrationRoundSchema = z.strictObject({
       company: z.string().nullable(),
       location: z.string().nullable(),
       linkedinUrl: z.string().nullable(),
+      qualification: RecruitingCandidateQualificationSchema.optional(),
       /** The recruiter's saved decision on this person, when one stands. */
       decision: z.enum(["hold", "pass"]).optional(),
       /** What the recruiter said of this person, when it is saved. */
@@ -2684,6 +2943,7 @@ export const RecruitingCalibrationRoundSchema = z.strictObject({
 });
 export type RecruitingCalibrationRound = z.infer<typeof RecruitingCalibrationRoundSchema>;
 export const RecruitingCalibrationRoundOutput = z.strictObject({
+  progress: RecruitingRequestProgressSchema.optional(),
   roleId: RecruitingId.nullable(),
   round: RecruitingCalibrationRoundSchema.nullable(),
   /** The run that recorded the round; its card is the one that takes the round's votes. */

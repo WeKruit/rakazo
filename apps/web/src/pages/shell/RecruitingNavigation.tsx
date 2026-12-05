@@ -1,4 +1,4 @@
-import { Plural, Trans, useLingui } from "@lingui/react/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import type { BotSection, Group, RecruitingCrmDataOutput } from "@rakazo/contracts";
 import { RECRUITING_GLOBAL_AGENT_NAME } from "@rakazo/core";
 import { Button, cn, Input, Skeleton } from "@rakazo/ui-web";
@@ -24,6 +24,7 @@ import { rememberRecruitingRead, savedRecruitingRead } from "../../lib/recruitin
 import { rpc } from "../../lib/rpc";
 import type { ContextMenuPosition } from "../BotContextMenu";
 import type { CrmBrowseSelection } from "../RecruitingPanel";
+import { SearchRequestProgress } from "../recruiting/SearchRequestProgress";
 import { ARCHIVED_GROUPS_PER_PAGE } from "./useShellRoster";
 
 export type RecruitingWorkspaceView =
@@ -102,6 +103,7 @@ export const RecruitingNavigation = memoWithLatestHandlers(function RecruitingNa
   onGlobalChat,
   viewHref,
   kruitHref,
+  kruitCurrent,
   kruitDisabled,
   inboxUnread,
   onAllRoles,
@@ -114,7 +116,8 @@ export const RecruitingNavigation = memoWithLatestHandlers(function RecruitingNa
   loading?: boolean;
   onGlobalChat?: () => void;
   viewHref: (view: RecruitingWorkspaceView) => string;
-  kruitHref: string;
+  kruitHref?: string;
+  kruitCurrent?: boolean;
   kruitDisabled?: boolean;
   inboxUnread?:
     | { status: "loading" | "failed" }
@@ -275,12 +278,26 @@ export const RecruitingNavigation = memoWithLatestHandlers(function RecruitingNa
       ? group.attention === "approval"
         ? t`Needs confirmation`
         : t`Needs input`
-      : group.searching
-        ? t`Searching…`
-        : null;
-    const shown = group.shown ? (
-      <Plural value={group.shown} one="# person shown" other="# people shown" />
-    ) : null;
+      : group.progress?.limit === "provider"
+        ? t`The search service declined payment`
+        : group.progress?.limit === "request_budget"
+          ? t`Search budget needs review`
+          : group.progress?.limit === "cost" || group.progress?.limit === "account"
+            ? t`Spending limit reached`
+            : group.progress?.limit === "time"
+              ? t`Time limit reached`
+              : group.progress?.stopped
+                ? t`Search stopped`
+                : group.progress?.unconfirmedSearch
+                  ? t`Search receipt unconfirmed`
+                  : group.searching && !group.progress?.searchDelivery
+                    ? t`Searching…`
+                    : null;
+    const progress = group.progress;
+    const shown =
+      progress && (progress.target !== null || progress.searchDelivery) ? (
+        <SearchRequestProgress progress={progress} />
+      ) : null;
     if (!state && !shown) return null;
     return (
       <span
@@ -394,7 +411,7 @@ export const RecruitingNavigation = memoWithLatestHandlers(function RecruitingNa
       <nav aria-label={t`Recruiting workspace`} className="hire-nav">
         <Button
           variant="ghost"
-          aria-current={workspaceView ? undefined : "page"}
+          aria-current={kruitCurrent ? "page" : undefined}
           role="link"
           aria-label={RECRUITING_GLOBAL_AGENT_NAME}
           title={RECRUITING_GLOBAL_AGENT_NAME}

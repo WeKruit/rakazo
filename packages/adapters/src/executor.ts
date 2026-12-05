@@ -24,14 +24,12 @@ import {
 import type { PrismaClient, TextEmbedder, ThreadEvents } from "@rakazo/db";
 import { submitRoutineInput } from "./agent-session/routine-input.js";
 import { resolveBotModel, resolveConnectedModelFor } from "./agent-session/session-models.js";
-import { expandRoutineSkills } from "./agent-skills.js";
 import type { CloudAgentConnection } from "./cloud-agent-factory.js";
 import type { TextJudge } from "./judge.js";
 import type { PageReader } from "./keyless-http-web.js";
 import type { CodexLiveCatalog } from "./pi-codex-catalog.js";
 import type { RemoteTransportDependencies } from "./remote-mcp.js";
 import { isExactNoResponse, NO_RESPONSE, stripNoResponseReply } from "./silent-reply.js";
-import { listAgentSkillRecords } from "./skill-tools.js";
 import type { TicketChangeNotifier } from "./ticket-changes.js";
 
 export interface ExecutorDeps {
@@ -172,10 +170,6 @@ export function createRunExecutor(deps: ExecutorDeps) {
       );
       // Event-only routines have no next wake but stay armed for their events.
       const keepsActive = Boolean(nextRunAt) || routine.crons.length === 0;
-      const skillRecords = await listAgentSkillRecords(deps.prisma, {
-        spaceId: routine.spaceId,
-        userId: routine.userId,
-      });
       const claimed = await deps.prisma.$transaction(async (tx) => {
         const updated = await tx.routine.updateMany({
           where: {
@@ -208,7 +202,7 @@ export function createRunExecutor(deps: ExecutorDeps) {
           userId: routine.userId,
           threadId: thread.id,
           botId: bot.id,
-          prompt: expandRoutineSkills(currentRoutine.prompt, skillRecords),
+          prompt: currentRoutine.prompt,
           model: currentRoutine,
           scheduledFor,
         });

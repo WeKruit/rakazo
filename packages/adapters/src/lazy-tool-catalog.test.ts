@@ -1,5 +1,6 @@
 import type { ConnectorTool } from "@rakazo/adapter-kit";
 import { describe, expect, it } from "vitest";
+import { recruitingToolText } from "./agent-session/tools/recruiting/definition.js";
 import { createToolSearch } from "./agent-session/tool-search.js";
 import {
   assertConnectorToolArgs,
@@ -15,6 +16,18 @@ import {
   TOOL_SEARCH_LIMIT,
   uniquifyInstalledToolName,
 } from "./lazy-tool-catalog.js";
+
+it("publishes the accepted search-target signature and reports misplaced fields before execution", () => {
+  const { description, parameters } = recruitingToolText("recruiting_research");
+  const schema = JSON.parse(JSON.stringify(parameters));
+  const input = { operation: "set_search_target", asked: 1, initialBudget: {
+    currency: "USD", totalUsd: 0.1, authorizationQuote: "one run up to $0.10", amountExpression: "$0.10",
+  } };
+  expect(description).toContain("set_search_target(initialBudget, asked)");
+  expect(() => assertConnectorToolArgs(schema, { ...input, roleId: "other", expectedRoleRevision: 2 }))
+    .toThrow(/Expected set_search_target.*Unrecognized keys.*roleId.*expectedRoleRevision/s);
+  expect(() => assertConnectorToolArgs(schema, input)).not.toThrow();
+});
 
 function tools(count: number, group = "source"): ConnectorTool[] {
   return Array.from({ length: count }, (_, index) => ({

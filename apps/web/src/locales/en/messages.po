@@ -18,15 +18,15 @@ msgstr ""
 msgid "{0, plural, =1 {# candidate-role record} other {# candidate-role records}}"
 msgstr "{0, plural, =1 {# candidate-role record} other {# candidate-role records}}"
 
-#. placeholder {0}: candidatePage.total
-#: src/pages/recruiting/RecruitingLegacyResults.tsx
-msgid "{0, plural, =1 {# candidate} other {# candidates}}"
-msgstr "{0, plural, =1 {# candidate} other {# candidates}}"
-
 #. placeholder {0}: page.total
 #: src/pages/recruiting/CrmHistory.tsx
 msgid "{0, plural, =1 {# contact} other {# contacts}}"
 msgstr "{0, plural, =1 {# contact} other {# contacts}}"
+
+#. placeholder {0}: candidatePage.total
+#: src/pages/recruiting/RecruitingLegacyResults.tsx
+msgid "{0, plural, =1 {# saved candidate} other {# saved candidates}}"
+msgstr "{0, plural, =1 {# saved candidate} other {# saved candidates}}"
 
 #. placeholder {0}: group.entries.length
 #: src/pages/ModelSettingsOverlay.tsx
@@ -70,13 +70,18 @@ msgstr "{0} connection"
 msgid "{0} left"
 msgstr "{0} left"
 
+#. placeholder {0}: item.candidates.items.length
+#: src/pages/recruiting/AccountRecruitingView.tsx
+msgid "{0} loaded"
+msgstr "{0} loaded"
+
 #. placeholder {0}: plan.calendar.lengthInMinutes
 #. placeholder {0}: value.lengthInMinutes
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "{0} minutes"
 msgstr "{0} minutes"
 
-#. placeholder {0}: item.candidates?.total ?? 0
+#. placeholder {0}: item.candidates.total
 #: src/pages/recruiting/AccountRecruitingView.tsx
 msgid "{0} people"
 msgstr "{0} people"
@@ -359,6 +364,10 @@ msgstr "All activity"
 msgid "All bots"
 msgstr "All bots"
 
+#: src/pages/SkillAssignments.tsx
+msgid "All current and future roles"
+msgstr "All current and future roles"
+
 #: src/pages/recruiting/CrmHistory.tsx
 msgid "All Important records"
 msgstr "All Important records"
@@ -621,6 +630,10 @@ msgstr "Available"
 #: src/pages/RoutineEditor.tsx
 msgid "Available after the routine is saved"
 msgstr "Available after the routine is saved"
+
+#: src/pages/SkillAssignments.tsx
+msgid "Available in"
+msgstr "Available in"
 
 #: src/pages/recruiting/InterviewCalendar.tsx
 msgid "Available time"
@@ -1055,10 +1068,10 @@ msgstr "Cloning…"
 
 #: src/pages/KnowledgeSection.tsx
 #: src/pages/PeerMessagesOverlay.tsx
+#: src/pages/RoutineEditor.tsx
 #: src/pages/recruiting/CandidateDetailDialog.tsx
 #: src/pages/recruiting/DetailPanel.tsx
 #: src/pages/recruiting/SchedulingPlan.tsx
-#: src/pages/RoutineEditor.tsx
 #: src/pages/shell/message-cards.tsx
 msgid "Close"
 msgstr "Close"
@@ -1933,6 +1946,10 @@ msgstr "Cron expression"
 msgid "Current company"
 msgstr "Current company"
 
+#: src/pages/recruiting/RecruitingLegacyResults.tsx
+msgid "Current hard requirements"
+msgstr "Current hard requirements"
+
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Current password"
 msgstr "Current password"
@@ -2117,6 +2134,10 @@ msgstr "Details"
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Developer diagnostics"
 msgstr "Developer diagnostics"
+
+#: src/pages/KnowledgeSection.tsx
+msgid "Disabled"
+msgstr "Disabled"
 
 #: src/pages/shell/bot-panel.tsx
 msgid "Disabled tools"
@@ -2345,6 +2366,10 @@ msgstr "Emails"
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "Employment"
 msgstr "Employment"
+
+#: src/pages/SkillAssignments.tsx
+msgid "Enabled"
+msgstr "Enabled"
 
 #: src/pages/recruiting/InterviewCalendar.tsx
 msgid "End"
@@ -3699,6 +3724,10 @@ msgstr "No role linked"
 msgid "No role linked yet. Describe the role in this conversation."
 msgstr "No role linked yet. Describe the role in this conversation."
 
+#: src/pages/SkillAssignments.tsx
+msgid "No roles yet"
+msgstr "No roles yet"
+
 #: src/pages/recruiting/AccountRecruitingView.tsx
 #: src/pages/recruiting/HomeDashboard.tsx
 msgid "No roles yet."
@@ -4697,7 +4726,6 @@ msgid "Research history"
 msgstr "Research history"
 
 #: src/pages/recruiting/CandidatePresentation.tsx
-#: src/pages/recruiting/RecruitingLegacyResults.tsx
 msgid "Research match"
 msgstr "Research match"
 
@@ -4712,6 +4740,10 @@ msgstr "Reset all"
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "Responsibilities"
 msgstr "Responsibilities"
+
+#: src/pages/KnowledgeSection.tsx
+msgid "Restore version"
+msgstr "Restore version"
 
 #: src/components/ComputerUpdateProgress.tsx
 msgid "Restoring your workspace"
@@ -4740,6 +4772,7 @@ msgid "Resume ready"
 msgstr "Resume ready"
 
 #: src/pages/PluginsOverlay.tsx
+#: src/pages/SkillAssignments.tsx
 #: src/pages/recruiting/CandidateFeedback.tsx
 msgid "Retry"
 msgstr "Retry"
@@ -4903,6 +4936,10 @@ msgstr "Role details needing clarification: {0}"
 msgid "Role interest"
 msgstr "Role interest"
 
+#: src/pages/recruiting/RecruitingLegacyResults.tsx
+msgid "Role match grade"
+msgstr "Role match grade"
+
 #: src/components/AskCard.tsx
 msgid "Role requirements"
 msgstr "Role requirements"
@@ -5023,8 +5060,8 @@ msgstr "Salary range"
 #: src/pages/GroupPanel.tsx
 #: src/pages/KnowledgeSection.tsx
 #: src/pages/ModelSettingsOverlay.tsx
-#: src/pages/recruiting/RecruitingRoleTab.tsx
 #: src/pages/RoutineEditor.tsx
+#: src/pages/recruiting/RecruitingRoleTab.tsx
 #: src/pages/shell/bot-panel.tsx
 #: src/pages/shell/dialogs.tsx
 msgid "Save"
@@ -5119,6 +5156,10 @@ msgstr "Saved role summary"
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Saved sequence file"
 msgstr "Saved sequence file"
+
+#: src/pages/recruiting/CandidatePresentation.tsx
+msgid "Saved source report"
+msgstr "Saved source report"
 
 #: src/pages/recruiting/CandidatePresentation.tsx
 msgid "Saved source rows"
@@ -5329,6 +5370,10 @@ msgstr "Select a sequence to view its metrics and contacts."
 #: src/pages/recruiting/CandidateFeedback.tsx
 msgid "Selected recipient unavailable"
 msgstr "Selected recipient unavailable"
+
+#: src/pages/SkillAssignments.tsx
+msgid "Selected roles"
+msgstr "Selected roles"
 
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "Selected sequence"
@@ -5556,6 +5601,7 @@ msgstr "Sign up"
 msgid "Single time"
 msgstr "Single time"
 
+#: src/pages/SettingsOverlay.tsx
 #: src/pages/recruiting/DetailPanel.tsx
 msgid "Skills"
 msgstr "Skills"
@@ -5930,6 +5976,10 @@ msgstr "This sequence is not saved for this role."
 msgid "This server cannot be assigned without a bot."
 msgstr "This server cannot be assigned without a bot."
 
+#: src/pages/KnowledgeSection.tsx
+msgid "This skill changed. Reopen it to review the latest version."
+msgstr "This skill changed. Reopen it to review the latest version."
+
 #: src/pages/ModelSettingsOverlay.tsx
 msgid "This subscription sign-in is not available in WeKruit Headhunter yet. Use a deployment credential or choose another provider."
 msgstr "This subscription sign-in is not available in WeKruit Headhunter yet. Use a deployment credential or choose another provider."
@@ -6031,6 +6081,10 @@ msgstr "Unassigned"
 #: src/pages/recruiting/SourceDocuments.tsx
 msgid "Unavailable"
 msgstr "Unavailable"
+
+#: src/pages/SkillAssignments.tsx
+msgid "Unavailable role"
+msgstr "Unavailable role"
 
 #: src/pages/recruiting/CandidatePresentation.tsx
 msgid "Unclear"
@@ -6177,6 +6231,7 @@ msgid "Verifying…"
 msgstr "Verifying…"
 
 #: src/pages/Artifacts.tsx
+#: src/pages/KnowledgeSection.tsx
 msgid "Version"
 msgstr "Version"
 
@@ -6360,3 +6415,144 @@ msgstr "Your tasks"
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Your unsaved changes will be lost."
 msgstr "Your unsaved changes will be lost."
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Résumé"
+msgstr "Résumé"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Portfolio"
+msgstr "Portfolio"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Profile link"
+msgstr "Profile link"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Contact"
+msgstr "Contact"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Other material"
+msgstr "Other material"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Current résumé"
+msgstr "Current résumé"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Preferred contact"
+msgstr "Preferred contact"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Connected Drive permitted this saved copy."
+msgstr "Connected Drive permitted this saved copy."
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Connected Drive permits download. No copy was saved."
+msgstr "Connected Drive permits download. No copy was saved."
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Connected Drive can see the file’s details."
+msgstr "Connected Drive can see the file’s details."
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Connected Drive was denied access."
+msgstr "Connected Drive was denied access."
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Connected Drive could not find or access this file."
+msgstr "Connected Drive could not find or access this file."
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Link access has not been verified."
+msgstr "Link access has not been verified."
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Google Docs text export"
+msgstr "Google Docs text export"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "We couldn’t match this profile to one candidate in this role."
+msgstr "We couldn’t match this profile to one candidate in this role."
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "No email materials are filed for this candidate in this role."
+msgstr "No email materials are filed for this candidate in this role."
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Could not read the candidate’s submitted materials."
+msgstr "Could not read the candidate’s submitted materials."
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Candidate-submitted materials"
+msgstr "Candidate-submitted materials"
+
+#: src/pages/recruiting/CandidatePresentation.tsx
+#: src/pages/recruiting/DetailPanel.tsx
+msgid "Recruiter-provided · contacted"
+msgstr "Recruiter-provided · contacted"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Removed from Files"
+msgstr "Removed from Files"
+
+#: src/components/AskCard.tsx
+msgid "Send approved. Delivery is confirmed separately."
+msgstr "Send approved. Delivery is confirmed separately."
+
+#: src/pages/recruiting/DetailPanel.tsx
+msgid "Directory phone"
+msgstr "Directory phone"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "From this role’s emails"
+msgstr "From this role’s emails"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Permission to share materials"
+msgstr "Permission to share materials"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Sharing withdrawn"
+msgstr "Sharing withdrawn"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Sharing permitted"
+msgstr "Sharing permitted"
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Outgoing emails"
+msgstr "Outgoing emails"
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Closed without sending"
+msgstr "Closed without sending"
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Draft requested"
+msgstr "Draft requested"
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Queued to send"
+msgstr "Queued to send"
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Outreach confirmed"
+msgstr "Outreach confirmed"
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Not sent"
+msgstr "Not sent"
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Send unconfirmed"
+msgstr "Send unconfirmed"
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Approved · awaiting send confirmation"
+msgstr "Approved · awaiting send confirmation"
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Awaiting your approval"
+msgstr "Awaiting your approval"

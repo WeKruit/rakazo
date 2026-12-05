@@ -109,7 +109,6 @@ export function connectorReadDone(deps: ConnectorStepsDeps) {
     raw: unknown,
     returned: unknown,
   ): Promise<unknown> => {
-    deferRecruitingInboxReceipt(deps.jobs, tool.route, effectId);
     let result = returned;
     const route = tool.route;
     if (
@@ -152,6 +151,8 @@ export function connectorReadDone(deps: ConnectorStepsDeps) {
           savedAttachmentsNote: EMAIL_ATTACHMENTS_NOTE,
         };
     }
+    // The display worker reads file IDs from the completed attachment writes.
+    deferRecruitingInboxReceipt(deps.jobs, tool.route, effectId);
     if (tool.name.endsWith("__find_emails")) {
       const note = await contactLookupCountdownNote(deps.prisma, runOf(call)).catch(() => null);
       if (note) result = withWorkNote(result, note);

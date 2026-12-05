@@ -1,8 +1,8 @@
-import { sendRecipients, USER_CONNECTIONS, userConnectionAt } from "@rakazo/core";
+import { ConnectionEmailDrafts } from "@rakazo/contracts";
+import { USER_CONNECTIONS, userConnectionAt } from "@rakazo/core";
 import {
   connectAskBlock,
   findAccountConnectAsk,
-  findPendingConnectAsk,
   loadConnectServer,
   type PrismaClient,
 } from "@rakazo/db";
@@ -69,25 +69,12 @@ async function resolveProvider(prisma: PrismaClient, scope: Scope, provider: str
   }
 }
 
-/**
- * A mail connect card keeps the agent's own reason and adds any address the recruiter typed that
- * the reason leaves out (gate 9fd9c2ff: the card never showed the address). A fixed line here
- * replaced the agent's "not sent yet" and claimed a kept draft even when none existed.
- */
-function mailReason(reason: string, recruiterText: string) {
-  const missing = sendRecipients({ text: recruiterText }).filter(
-    (address) => !reason.toLowerCase().includes(address),
-  );
-  return missing.length ? `${reason} (${missing.join(", ")})` : reason;
-}
-
 /** request_connection: connected → result; otherwise one pending connect card per server and thread. */
 export async function requestConnection(
   prisma: PrismaClient,
   scope: Scope,
   args: Record<string, unknown>,
-  pause: (block: ConnectBlock) => Promise<void>,
-  recruiterText = "",
+  pause: (block: ConnectBlock) => Promise<boolean | void>,
 ) {
   let serverId = typeof args.serverId === "string" ? args.serverId.trim() : "";
   const provider = typeof args.provider === "string" ? args.provider.trim() : "";
@@ -117,31 +104,47 @@ export async function requestConnection(
     return {
       error: `${server.name} is not assigned to you.`,
     };
-  const pending = await findPendingConnectAsk(prisma, { threadId: scope.threadId, serverId });
-  if (pending)
-    return {
-      status: "pending" as const,
-      askId: pending.askId,
-      message: `The ${server.name} card is still showing above, waiting for the recruiter; no second card was shown.`,
-    };
-  const elsewhere = await findAccountConnectAsk(prisma, {
-    spaceId: scope.spaceId,
-    userId: scope.userId,
-    serverId,
-  });
-  if (elsewhere && elsewhere.threadId !== scope.threadId)
-    return {
-      status: "pending" as const,
-      askId: elsewhere.askId,
-      message: `The recruiter already has a ${server.name} Connect card open in another conversation, waiting for them; no second card was shown.`,
-    };
   const mail = connection.slug === "gmail";
-  await pause(
+  const drafts = ConnectionEmailDrafts.safeParse(args.drafts);
+  if (args.purpose === "send_email" || args.drafts !== undefined) {
+    if (!mail || !drafts.success)
+      return {
+        error:
+          "To connect Gmail for sending, include the complete addressed email draft(s) in drafts. Connecting only grants account access; sending requires separate approval.",
+      };
+  }
+  const existingCard = async () => {
+    const pending = await findAccountConnectAsk(prisma, {
+      spaceId: scope.spaceId,
+      userId: scope.userId,
+      serverId,
+    });
+    return pending
+      ? {
+          status: "pending" as const,
+          askId: pending.id,
+          message:
+            pending.threadId === scope.threadId
+              ? `The original ${server.name} connection card is still available here. The recruiter can use its Connect button to authorize their account.`
+              : `The recruiter already has a ${server.name} Connect card open in another conversation, waiting for them; no second card was shown.`,
+        }
+      : null;
+  };
+  const existing = await existingCard();
+  if (existing) return existing;
+  const shown = await pause(
     connectAskBlock({
       serverId,
       name: server.name.slice(0, 80),
-      reason: mail ? mailReason(reason, recruiterText) : reason,
+      ...(drafts.success ? { drafts: drafts.data } : {}),
+      reason,
     }),
   );
+  if (shown === false)
+    return (
+      (await existingCard()) ?? {
+        error: "The connection card could not be opened in this conversation.",
+      }
+    );
   return undefined;
 }

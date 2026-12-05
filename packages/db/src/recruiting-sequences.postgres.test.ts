@@ -11,6 +11,36 @@ import { rememberDraftObservation } from "./role-campaigns.js";
 const url = process.env.SEQUENCE_TEST_DATABASE_URL;
 const local = url && ["localhost", "127.0.0.1", "::1", "[::1]"].includes(new URL(url).hostname);
 (local ? describe : describe.skip)("saved campaign pages on isolated PostgreSQL", () => {
+  it("maintains pointers only while the source is a completed sequence receipt", async () => {
+    const id = randomUUID();
+    const db = createDb(url!);
+    try {
+      await db.prisma.$transaction(async (tx) => {
+        await tx.user.create({ data: { id, name: "Sequence probe", email: `${id}@example.test` } });
+        await tx.organization.create({ data: { id, name: "Sequence probe", slug: id, createdAt: new Date() } });
+        await tx.space.create({ data: { id, name: "Test", organizationId: id, isDefault: true } });
+        const bot = await tx.bot.create({ data: { spaceId: id, userId: id, name: "Sequence", color: "blue" } });
+        const thread = await tx.thread.create({ data: { spaceId: id, userId: id, botId: bot.id } });
+        const run = await tx.run.create({ data: { spaceId: id, userId: id, threadId: thread.id, botId: bot.id, status: "completed", trigger: "user" } });
+        const request = ["__rakazoCatalogTool", "direct", {route: {toolName: "get_campaign"}}];
+        const receipt = await tx.externalEffect.create({ data: {spaceId: id, runId: run.id, kind: "connector", status: "completed", request, idempotencyKey: id} });
+        const pointers = () => tx.$queryRaw`SELECT effect_id FROM recruiting_sequence_receipts WHERE space_id=${id}`;
+        expect(await pointers()).toEqual([{effect_id:receipt.id}]);
+        await tx.externalEffect.update({where:{id:receipt.id},data:{status:"uncertain"}});
+        expect(await pointers()).toEqual([]);
+        await tx.externalEffect.update({where:{id:receipt.id},data:{status:"completed",request:[]}});
+        expect(await pointers()).toEqual([]);
+        await tx.externalEffect.update({where:{id:receipt.id},data:{request}});
+        expect(await pointers()).toEqual([{effect_id:receipt.id}]);
+        await tx.externalEffect.delete({where:{id:receipt.id}});
+        expect(await pointers()).toEqual([]);
+        throw new Error("rollback sequence fixture");
+      }).catch((error) => { if (error.message !== "rollback sequence fixture") throw error; });
+    } finally {
+      await db.prisma.$disconnect();
+      await db.pool.end();
+    }
+  });
   it("pages campaigns before returning, preserves saved observations, and fences exact owner/source/role", async () => {
     const db = createDb(url!, { poolMax: 1 });
     const actor: Actor = {
@@ -35,6 +65,7 @@ const local = url && ["localhost", "127.0.0.1", "::1", "[::1]"].includes(new URL
             'CREATE TEMP TABLE runs(id text,"threadId" text,"botId" text,"userId" text,"spaceId" text)',
             'CREATE TEMP TABLE mcp_servers(id text,"userId" text,"spaceId" text,revision int,enabled boolean)',
             'CREATE TEMP TABLE external_effects(id text,"runId" text,"spaceId" text,kind text,status text,request jsonb,result jsonb,"updatedAt" timestamp)',
+            `CREATE TEMP VIEW recruiting_sequence_receipts AS SELECT id AS effect_id,"spaceId" AS space_id FROM external_effects WHERE status='completed' AND recruiting_sequence_request(request)`,
             'CREATE TEMP TABLE recruiting_role_campaigns(id text,"runId" text,"spaceId" text,"userId" text,"roleId" text,"mcpServerId" text,"campaignId" text,"campaignName" text,eaccount text,state jsonb,"updatedAt" timestamp)',
             'CREATE TEMP TABLE recruiting_crm_workspace_attachments("roleId" text,"userId" text,"spaceId" text,"mcpServerId" text,"serverRevision" int,"organizationId" text,"crmRoleId" text)',
             'CREATE TEMP TABLE recruiting_crm_campaigns("userId" text,"spaceId" text,"mcpServerId" text,"organizationId" text,"crmRoleId" text,"crmCampaignId" text,name text,status int,"campaignCreatedAt" timestamp,"archivedAt" timestamp)',

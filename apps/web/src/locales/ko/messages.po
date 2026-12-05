@@ -18,14 +18,14 @@ msgstr ""
 msgid "{0, plural, =1 {# candidate-role record} other {# candidate-role records}}"
 msgstr ""
 
-#. placeholder {0}: candidatePage.total
-#: src/pages/recruiting/RecruitingLegacyResults.tsx
-msgid "{0, plural, =1 {# candidate} other {# candidates}}"
-msgstr ""
-
 #. placeholder {0}: page.total
 #: src/pages/recruiting/CrmHistory.tsx
 msgid "{0, plural, =1 {# contact} other {# contacts}}"
+msgstr ""
+
+#. placeholder {0}: candidatePage.total
+#: src/pages/recruiting/RecruitingLegacyResults.tsx
+msgid "{0, plural, =1 {# saved candidate} other {# saved candidates}}"
 msgstr ""
 
 #. placeholder {0}: group.entries.length
@@ -70,13 +70,18 @@ msgstr "{0} 연결"
 msgid "{0} left"
 msgstr ""
 
+#. placeholder {0}: item.candidates.items.length
+#: src/pages/recruiting/AccountRecruitingView.tsx
+msgid "{0} loaded"
+msgstr "{0}명 불러옴"
+
 #. placeholder {0}: plan.calendar.lengthInMinutes
 #. placeholder {0}: value.lengthInMinutes
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "{0} minutes"
 msgstr ""
 
-#. placeholder {0}: item.candidates?.total ?? 0
+#. placeholder {0}: item.candidates.total
 #: src/pages/recruiting/AccountRecruitingView.tsx
 msgid "{0} people"
 msgstr ""
@@ -359,6 +364,10 @@ msgstr ""
 msgid "All bots"
 msgstr ""
 
+#: src/pages/SkillAssignments.tsx
+msgid "All current and future roles"
+msgstr "현재 및 향후 모든 채용 공고"
+
 #: src/pages/recruiting/CrmHistory.tsx
 msgid "All Important records"
 msgstr ""
@@ -621,6 +630,10 @@ msgstr ""
 #: src/pages/RoutineEditor.tsx
 msgid "Available after the routine is saved"
 msgstr "루틴을 저장한 후 사용할 수 있습니다"
+
+#: src/pages/SkillAssignments.tsx
+msgid "Available in"
+msgstr "사용 범위"
 
 #: src/pages/recruiting/InterviewCalendar.tsx
 msgid "Available time"
@@ -1055,10 +1068,10 @@ msgstr ""
 
 #: src/pages/KnowledgeSection.tsx
 #: src/pages/PeerMessagesOverlay.tsx
+#: src/pages/RoutineEditor.tsx
 #: src/pages/recruiting/CandidateDetailDialog.tsx
 #: src/pages/recruiting/DetailPanel.tsx
 #: src/pages/recruiting/SchedulingPlan.tsx
-#: src/pages/RoutineEditor.tsx
 #: src/pages/shell/message-cards.tsx
 msgid "Close"
 msgstr "닫기"
@@ -1933,6 +1946,10 @@ msgstr "Cron 표현식"
 msgid "Current company"
 msgstr ""
 
+#: src/pages/recruiting/RecruitingLegacyResults.tsx
+msgid "Current hard requirements"
+msgstr ""
+
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Current password"
 msgstr "현재 비밀번호"
@@ -2117,6 +2134,10 @@ msgstr ""
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Developer diagnostics"
 msgstr ""
+
+#: src/pages/KnowledgeSection.tsx
+msgid "Disabled"
+msgstr "사용 중지됨"
 
 #: src/pages/shell/bot-panel.tsx
 msgid "Disabled tools"
@@ -2345,6 +2366,10 @@ msgstr ""
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "Employment"
 msgstr ""
+
+#: src/pages/SkillAssignments.tsx
+msgid "Enabled"
+msgstr "사용"
 
 #: src/pages/recruiting/InterviewCalendar.tsx
 msgid "End"
@@ -3698,6 +3723,10 @@ msgstr ""
 msgid "No role linked yet. Describe the role in this conversation."
 msgstr ""
 
+#: src/pages/SkillAssignments.tsx
+msgid "No roles yet"
+msgstr "아직 채용 공고가 없습니다"
+
 #: src/pages/recruiting/AccountRecruitingView.tsx
 #: src/pages/recruiting/HomeDashboard.tsx
 msgid "No roles yet."
@@ -4694,7 +4723,6 @@ msgid "Research history"
 msgstr ""
 
 #: src/pages/recruiting/CandidatePresentation.tsx
-#: src/pages/recruiting/RecruitingLegacyResults.tsx
 msgid "Research match"
 msgstr ""
 
@@ -4709,6 +4737,10 @@ msgstr ""
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "Responsibilities"
 msgstr ""
+
+#: src/pages/KnowledgeSection.tsx
+msgid "Restore version"
+msgstr "이 버전 복원"
 
 #: src/components/ComputerUpdateProgress.tsx
 msgid "Restoring your workspace"
@@ -4737,6 +4769,7 @@ msgid "Resume ready"
 msgstr ""
 
 #: src/pages/PluginsOverlay.tsx
+#: src/pages/SkillAssignments.tsx
 #: src/pages/recruiting/CandidateFeedback.tsx
 msgid "Retry"
 msgstr "다시 시도"
@@ -4900,6 +4933,10 @@ msgstr ""
 msgid "Role interest"
 msgstr ""
 
+#: src/pages/recruiting/RecruitingLegacyResults.tsx
+msgid "Role match grade"
+msgstr "직무 적합도 등급"
+
 #: src/components/AskCard.tsx
 msgid "Role requirements"
 msgstr ""
@@ -5020,8 +5057,8 @@ msgstr ""
 #: src/pages/GroupPanel.tsx
 #: src/pages/KnowledgeSection.tsx
 #: src/pages/ModelSettingsOverlay.tsx
-#: src/pages/recruiting/RecruitingRoleTab.tsx
 #: src/pages/RoutineEditor.tsx
+#: src/pages/recruiting/RecruitingRoleTab.tsx
 #: src/pages/shell/bot-panel.tsx
 #: src/pages/shell/dialogs.tsx
 msgid "Save"
@@ -5116,6 +5153,10 @@ msgstr ""
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Saved sequence file"
 msgstr ""
+
+#: src/pages/recruiting/CandidatePresentation.tsx
+msgid "Saved source report"
+msgstr "저장된 출처 보고서"
 
 #: src/pages/recruiting/CandidatePresentation.tsx
 msgid "Saved source rows"
@@ -5326,6 +5367,10 @@ msgstr ""
 #: src/pages/recruiting/CandidateFeedback.tsx
 msgid "Selected recipient unavailable"
 msgstr ""
+
+#: src/pages/SkillAssignments.tsx
+msgid "Selected roles"
+msgstr "선택한 채용 공고"
 
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "Selected sequence"
@@ -5553,6 +5598,7 @@ msgstr "가입하기"
 msgid "Single time"
 msgstr ""
 
+#: src/pages/SettingsOverlay.tsx
 #: src/pages/recruiting/DetailPanel.tsx
 msgid "Skills"
 msgstr ""
@@ -5927,6 +5973,10 @@ msgstr ""
 msgid "This server cannot be assigned without a bot."
 msgstr "연결할 Bot이 없어 이 서버를 배정할 수 없습니다."
 
+#: src/pages/KnowledgeSection.tsx
+msgid "This skill changed. Reopen it to review the latest version."
+msgstr "이 스킬이 변경되었습니다. 최신 버전을 확인하려면 다시 여세요."
+
 #: src/pages/ModelSettingsOverlay.tsx
 msgid "This subscription sign-in is not available in WeKruit Headhunter yet. Use a deployment credential or choose another provider."
 msgstr "이 구독 로그인 방식은 아직 WeKruit Headhunter에서 지원되지 않습니다. 서버에 설정된 인증 정보를 사용하거나 다른 서비스를 선택하세요."
@@ -6028,6 +6078,10 @@ msgstr "섹션 없음"
 #: src/pages/recruiting/SourceDocuments.tsx
 msgid "Unavailable"
 msgstr "사용할 수 없음"
+
+#: src/pages/SkillAssignments.tsx
+msgid "Unavailable role"
+msgstr "사용할 수 없는 채용 공고"
 
 #: src/pages/recruiting/CandidatePresentation.tsx
 msgid "Unclear"
@@ -6174,6 +6228,7 @@ msgid "Verifying…"
 msgstr "확인 중…"
 
 #: src/pages/Artifacts.tsx
+#: src/pages/KnowledgeSection.tsx
 msgid "Version"
 msgstr ""
 
@@ -6357,3 +6412,144 @@ msgstr ""
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Your unsaved changes will be lost."
 msgstr ""
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Résumé"
+msgstr "이력서"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Portfolio"
+msgstr "포트폴리오"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Profile link"
+msgstr "프로필 링크"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Contact"
+msgstr "연락처"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Other material"
+msgstr "기타 자료"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Current résumé"
+msgstr "현재 이력서"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Preferred contact"
+msgstr "선호 연락처"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Connected Drive permitted this saved copy."
+msgstr "연결된 Drive 계정의 권한으로 사본을 저장했습니다."
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Connected Drive permits download. No copy was saved."
+msgstr "연결된 Drive 계정으로 다운로드할 수 있습니다. 저장된 사본은 없습니다."
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Connected Drive can see the file’s details."
+msgstr "연결된 Drive 계정으로 파일 세부정보를 볼 수 있습니다."
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Connected Drive was denied access."
+msgstr "연결된 Drive 계정의 접근이 거부되었습니다."
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Connected Drive could not find or access this file."
+msgstr "연결된 Drive 계정에서 파일을 찾거나 열 수 없습니다."
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Link access has not been verified."
+msgstr "링크 접근 권한을 아직 확인하지 않았습니다."
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Google Docs text export"
+msgstr "Google 문서 텍스트 내보내기"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "We couldn’t match this profile to one candidate in this role."
+msgstr "이 프로필이 이 직무의 어느 지원자에게 해당하는지 확인할 수 없습니다."
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "No email materials are filed for this candidate in this role."
+msgstr "이 직무의 해당 지원자에게 등록된 이메일 자료가 없습니다."
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Could not read the candidate’s submitted materials."
+msgstr "후보자가 제출한 자료를 읽을 수 없습니다."
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Candidate-submitted materials"
+msgstr "후보자 제출 자료"
+
+#: src/pages/recruiting/CandidatePresentation.tsx
+#: src/pages/recruiting/DetailPanel.tsx
+msgid "Recruiter-provided · contacted"
+msgstr "채용 담당자가 제공함 · 연락 완료"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Removed from Files"
+msgstr "파일에서 삭제됨"
+
+#: src/components/AskCard.tsx
+msgid "Send approved. Delivery is confirmed separately."
+msgstr "발송이 승인되었습니다. 전달 여부는 별도로 확인됩니다."
+
+#: src/pages/recruiting/DetailPanel.tsx
+msgid "Directory phone"
+msgstr "주소록 전화번호"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "From this role’s emails"
+msgstr "이 포지션과 관련해 주고받은 이메일"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Permission to share materials"
+msgstr "자료 공유 권한"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Sharing withdrawn"
+msgstr "공유 동의 철회"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Sharing permitted"
+msgstr "공유 허용"
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Outgoing emails"
+msgstr "발신 이메일"
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Closed without sending"
+msgstr "보내지 않고 종료됨"
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Draft requested"
+msgstr "초안 요청됨"
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Queued to send"
+msgstr "발송 대기 중"
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Outreach confirmed"
+msgstr "연락 확인됨"
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Not sent"
+msgstr "보내지 않음"
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Send unconfirmed"
+msgstr "발송 미확인"
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Approved · awaiting send confirmation"
+msgstr "승인됨 · 발송 확인 대기 중"
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Awaiting your approval"
+msgstr "승인 대기 중"

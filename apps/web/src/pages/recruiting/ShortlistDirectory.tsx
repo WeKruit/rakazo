@@ -46,7 +46,7 @@ export function ShortlistDirectory({
           title: candidate.title,
           location: candidate.location,
           linkedinUrl: candidate.linkedinUrl,
-          email: candidateSections(candidate.latestSource?.report?.fields).email,
+          email: candidate.email ?? candidateSections(candidate.latestSource?.report?.fields).email,
           sourced: candidate,
           crm: null,
         }),
@@ -81,7 +81,8 @@ export function ShortlistDirectory({
             shortlisted: candidate.shortlisted,
           },
         ],
-        name: candidate.name ?? t`Unnamed candidate`,
+        name: row.name ?? row.email ?? t`Unnamed candidate`,
+        email: row.email,
         title: candidate.title,
         company: candidate.company,
         location: candidate.location,
@@ -90,7 +91,6 @@ export function ShortlistDirectory({
       actions: {
         shortlist: {
           shortlisted: candidate.shortlisted,
-          disabled: !candidateFresh || shortlistPending !== null,
           set: (value) => model.setShortlist(candidate, value),
         },
       },
@@ -109,7 +109,7 @@ export function ShortlistDirectory({
   const chosen = rows.filter((row) => selected.has(row.key));
   const count = review === "all" ? candidatePage.counts.shortlisted : chosen.length;
   const names = chosen
-    .map((row) => [row.name ?? t`Unnamed candidate`, row.linkedinUrl].filter(Boolean).join(" · "))
+    .map((row) => [row.name ?? row.email ?? t`Unnamed candidate`, row.linkedinUrl].filter(Boolean).join(" · "))
     .join("\n");
   const ask = (message: string) => onAskChat?.(`${workspace.role.title}\n${message}\n${names}`);
   const exportSelected = () => {
@@ -146,7 +146,11 @@ export function ShortlistDirectory({
     >
       <header className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm tabular-nums">
-          <Trans>{candidatePage.total} candidates</Trans>
+          {shortlistView ? (
+            <Trans>{candidatePage.total} shortlisted candidates</Trans>
+          ) : (
+            <Trans>{candidatePage.total} saved candidates</Trans>
+          )}
         </p>
         {shortlistView ? (
           <Button
@@ -275,8 +279,8 @@ export function ShortlistDirectory({
             disabled={!candidateFresh || shortlistPending !== null}
             aria-label={
               row.sourced!.shortlisted
-                ? t`Remove ${row.name} from shortlist`
-                : t`Add ${row.name} to shortlist`
+                ? t`Remove ${row.name ?? row.email} from shortlist`
+                : t`Add ${row.name ?? row.email} to shortlist`
             }
             onClick={() => void model.setShortlist(row.sourced!, !row.sourced!.shortlisted)}
           >
@@ -295,7 +299,15 @@ export function ShortlistDirectory({
       ) : null}
       <footer className="sticky bottom-0 z-20 flex min-h-12 items-center justify-between gap-2 border-t bg-background py-2 text-sm">
         <span className="tabular-nums text-muted-foreground">
-          <Plural value={candidatePage.total} _1="# candidate" other="# candidates" />
+          {shortlistView ? (
+            <Plural
+              value={candidatePage.total}
+              _1="# shortlisted candidate"
+              other="# shortlisted candidates"
+            />
+          ) : (
+            <Plural value={candidatePage.total} _1="# saved candidate" other="# saved candidates" />
+          )}
         </span>
         <ListPager
           page={model.candidatePageIndex}
@@ -310,7 +322,7 @@ export function ShortlistDirectory({
         roleId={workspace.role.id}
         people={chosen.map((row) => ({
           key: row.key,
-          name: row.name ?? t`Unnamed candidate`,
+          name: row.name ?? row.email ?? t`Unnamed candidate`,
           email: row.email,
           linkedinUrl: row.linkedinUrl,
         }))}

@@ -64,7 +64,10 @@ const payloadSchemas = {
   }),
   "poll.close": z.object({ messageId: z.string().min(1), pollId: z.string().min(1) }),
   "discovery.warm": z.object({ botId: z.string().min(1) }),
-  "session.drive": z.object({ sessionId: z.string().min(1) }),
+  "session.drive": z.object({
+    sessionId: z.string().min(1),
+    approvalEffectId: z.string().min(1).optional(),
+  }),
   "session.cutover": z.strictObject({}),
 } satisfies { [Name in BackgroundJobName]: z.ZodType<BackgroundJobPayloads[Name]> };
 
@@ -137,6 +140,20 @@ export function skillTeachingExpireJobKey(skillId: string): string {
 export function sessionDriveJob(sessionId: string): BackgroundJob {
   const key = `session:${sessionId}`;
   return { name: "session.drive", payload: { sessionId }, replaceKey: key, keepExisting: true };
+}
+
+export function approvalVerificationJob(
+  sessionId: string,
+  approvalEffectId: string,
+  availableAt: Date,
+): BackgroundJob {
+  return {
+    name: "session.drive",
+    payload: { sessionId, approvalEffectId },
+    availableAt,
+    replaceKey: `approval-verification:${approvalEffectId}:${availableAt.getTime()}`,
+    keepExisting: true,
+  };
 }
 
 export function sessionCutoverJob(): BackgroundJob {
@@ -224,8 +241,8 @@ export function recruitingCheckinStartJob(
   return {
     name: "recruiting_checkin.start",
     payload,
+    // A new notice or scheduled sweep must bring a failed, backed-off read forward.
     replaceKey: `recruiting_checkin.start:${payload.threadId}`,
-    keepExisting: true,
     queue: `recruiting_checkin:${hash % RECRUITING_CHECKIN_QUEUES}`,
     ...(availableAt ? { availableAt } : {}),
   };

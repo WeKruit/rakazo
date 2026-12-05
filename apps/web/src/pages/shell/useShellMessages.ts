@@ -1,3 +1,4 @@
+import { pendingMessageFiles } from "../../lib/pending-attachments";
 import { i18n } from "@lingui/core";
 import { useLingui } from "@lingui/react/macro";
 import type {
@@ -48,6 +49,7 @@ export function attachmentUploadKey(attachment: Pick<PendingAttachment, "id" | "
 }
 
 export function useShellMessages({
+  followRoleOpening,
   navigate,
   loadOlderMessagesRef,
   jumpGeneration,
@@ -91,6 +93,7 @@ export function useShellMessages({
   terminalRunReceipts,
   refreshBots,
 }: {
+  followRoleOpening: (groupId: string, nonce: string) => void;
   navigate: NavigateFunction;
   loadOlderMessagesRef: RefObject<() => Promise<void>>;
   jumpGeneration: RefObject<number>;
@@ -275,7 +278,7 @@ export function useShellMessages({
           continue;
         }
         next.push({
-          id: `${file.name}-${file.size}-${file.lastModified}-${crypto.randomUUID()}`,
+          id: newClientId(),
           threadKey,
           file,
           previewUrl: mimeType.startsWith("image/") ? URL.createObjectURL(file) : undefined,
@@ -299,6 +302,10 @@ export function useShellMessages({
       ),
     );
   }, []);
+  const uploadMessageAttachments = (items: PendingAttachment[], target: { groupId: string } | { botId: string }) =>
+    Promise.all(items.map((item) => attachmentUploads.current.resolveOne(
+      { id: attachmentUploadKey(item), file: item.file }, target, { clientNonce: item.id },
+    )));
   const sendMessage = useCallback(
     async (text: string, mentions: ComposerMention[], clientNonce: string, retry = false) => {
       const initialBotTarget = activeBotId.current;
@@ -348,12 +355,13 @@ export function useShellMessages({
         const permissionRequest = requestBrowserNotificationPermission();
         if (permissionRequest) void permissionRequest.then(flushPendingBrowserNotifications);
       }
+      if (plan.shouldSend && groupTarget === initialGroupTarget && groupTarget) followRoleOpening(groupTarget, clientNonce);
       const trimmed = plan.trimmed;
       sendingRef.current = true;
       setSending(true);
       setSendError(null);
       // Echo the message right away; the durable message.created event replaces it.
-      const echoed = plan.shouldSend && !reroutedToGroup && Boolean(trimmed);
+      const echoed = plan.shouldSend && !reroutedToGroup && Boolean(trimmed || attachments.length);
       if (echoed) {
         turnTimer.submit(clientNonce);
         updateSnapshot(
@@ -362,6 +370,7 @@ export function useShellMessages({
             addPendingUserMessage(current, {
               clientNonce,
               text: trimmed,
+              files: pendingMessageFiles(attachments),
               createdAt: new Date().toISOString(),
               replyToMessageId: retry ? undefined : activeReplyTarget?.id,
               replyQuote: retry ? undefined : (activeReplyQuote ?? undefined),
@@ -519,6 +528,7 @@ export function useShellMessages({
       composerRef,
       bootstrapMe?.spaceId,
       flushPendingBrowserNotifications,
+      followRoleOpening,
       navigate,
       pendingAttachments,
       sending,
@@ -538,6 +548,7 @@ export function useShellMessages({
     answerMessage,
     reactToMessage,
     attachmentUploads,
+    uploadMessageAttachments,
     onAttachmentPick,
     removeAttachment,
     sendMessage,

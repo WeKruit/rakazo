@@ -12,9 +12,12 @@ import {
   RecruitingSchedulingSlotSchema,
 } from "@rakazo/contracts";
 import {
+  GMAIL_MCP_ENDPOINT,
+  INSTANTLY_MCP_ENDPOINT,
   boundDirectApprovalDetails,
   catalogApprovalDetails,
   parseRecruitingCrmImportReceipt,
+  recruitingMailSourceRead,
 } from "@rakazo/core";
 import { mcpObject, stableJsonValue } from "@rakazo/core/node/approval-effect-key";
 import type { PrismaClient } from "./client.js";
@@ -23,6 +26,7 @@ import { getRecruitingWorkspace } from "./recruiting.js";
 import { roleCampaignBinding, roleCampaignKey } from "./role-campaigns.js";
 import { confirmInterviewClock } from "./scheduling-clock.js";
 import { assertSpaceMembership, IsolationError } from "./scope.js";
+import { reviewedCandidateAddresses } from "./recruiting-gmail-contact-addresses.js";
 
 type Tx = Prisma.TransactionClient;
 const KIND = "recruiting_scheduling_plan";
@@ -226,6 +230,100 @@ async function importedCandidate(
   if (ids.size !== 1) return null;
   return [...ids][0]!;
 }
+/** A full Gmail read is evidence for one message. Its role and mailbox come from the
+ * stored inbound correspondence, which is assigned by intake or the recruiter's role choice. */
+async function gmailOriginal(
+  tx: Pick<Tx, "mcpServer" | "recruitingInboxMessage">,
+  actor: Actor,
+  roleId: string,
+  mail: Awaited<ReturnType<typeof effect>>,
+  messageId: string,
+) {
+  const { route, args } = call(mail.request);
+  if (route.toolName !== "get_thread" && route.toolName !== "get_message") return null;
+  const body = successful(mail);
+  const isThread = route.toolName === "get_thread";
+  if (
+    (isThread ? args.threadId : args.messageId) !== body.id ||
+    (!isThread && body.id !== messageId) ||
+    (args.messageFormat !== undefined &&
+      !["MESSAGE_FORMAT_UNSPECIFIED", "FULL_CONTENT", "PLAIN_TEXT"].includes(
+        String(args.messageFormat),
+      ))
+  )
+    return null;
+  const messages = isThread && Array.isArray(body.messages) ? body.messages.map(obj) : [body];
+  const matches = messages.filter((row) => row?.id === messageId);
+  const row = matches[0];
+  const threadId = isThread ? body.id : row?.threadId;
+  if (
+    matches.length !== 1 ||
+    !row ||
+    typeof threadId !== "string" ||
+    !threadId ||
+    (row.threadId !== undefined && row.threadId !== threadId) ||
+    (typeof row.plaintextBody !== "string" && typeof row.htmlBody !== "string") ||
+    typeof row.sender !== "string" ||
+    !Array.isArray(row.toRecipients)
+  )
+    return null;
+  const source = await tx.mcpServer.findFirst({
+    where: {
+      id: route.resourceId,
+      revision: route.resourceRevision,
+      userId: actor.userId,
+      spaceId: actor.spaceId,
+      enabled: true,
+      endpoint: GMAIL_MCP_ENDPOINT,
+    },
+    select: { name: true },
+  });
+  if (!source) return null;
+  const address = (value: string) =>
+    (value.match(/^[^<>]*<([^<>]+)>$/)?.[1] ?? value).trim().toLowerCase();
+  const sender = address(row.sender);
+  const owners = await tx.recruitingInboxMessage.findMany({
+    where: {
+      userId: actor.userId,
+      spaceId: actor.spaceId,
+      sourceId: route.resourceId,
+      direction: "received",
+      sourceKind: "observed",
+      organizationId: null,
+      AND: [
+        { email: { path: ["providerMessageId"], equals: messageId } },
+        { email: { path: ["providerThreadId"], equals: threadId } },
+      ],
+    },
+    select: { roleId: true, email: true },
+  });
+  const local = owners.filter((entry) => entry.roleId === roleId);
+  if (!local.length || owners.some((entry) => entry.roleId && entry.roleId !== roleId)) return null;
+  const stored = obj(local[0]!.email);
+  const mailbox = stored?.eaccount;
+  const storedSender = typeof stored?.sender === "string" ? address(stored.sender) : null;
+  if (
+    typeof mailbox !== "string" ||
+    !mailbox ||
+    sender !== storedSender ||
+    sender === mailbox.toLowerCase() ||
+    !row.toRecipients.some(
+      (recipient) => typeof recipient === "string" && address(recipient) === mailbox.toLowerCase(),
+    )
+  )
+    return null;
+  return {
+    id: messageId,
+    thread_id: threadId,
+    eaccount: mailbox,
+    from_address_email: sender,
+    subject: row.subject,
+    timestamp_email: row.date,
+    body: { text: row.plaintextBody, html: row.htmlBody },
+    candidateKey: stored?.candidateKey,
+    sourceName: source.name,
+  };
+}
 async function verify(
   tx: Tx,
   actor: Actor,
@@ -331,6 +429,63 @@ async function verify(
   if (mail.run.initialRecruitingRoleRevisionId !== workspace.role.currentRevisionId)
     throw new IsolationError();
   const native = await grant(tx, actor, mail);
+  if (native.route.toolName === "get_thread" || native.route.toolName === "get_message") {
+    const email = await gmailOriginal(tx, actor, input.roleId, mail, original.providerMessageId);
+    const key = input.candidate.candidateKey;
+    if (
+      !email ||
+      !saved ||
+      mail.runId !== saved.linkedRunId ||
+      mail.run.sourceMessageId !== saved.messageId ||
+      original.crm ||
+      original.campaignId ||
+      original.sourceId !== native.route.resourceId ||
+      original.providerThreadId !== email.thread_id ||
+      (original.eaccount && original.eaccount !== email.eaccount) ||
+      input.candidate.email.toLowerCase() !== email.from_address_email
+    )
+      throw new IsolationError(
+        "The Gmail original does not match this role, mailbox and candidate.",
+      );
+    if (
+      key && key !== email.candidateKey &&
+      key !== `email:${email.from_address_email}` && key !== email.from_address_email
+    ) {
+      const reviewed = email.candidateKey ? [] : await reviewedCandidateAddresses(
+        tx, actor, input.roleId, [email.from_address_email],
+        { sourceId: original.sourceId, providerThreadId: email.thread_id, eaccount: email.eaccount },
+      );
+      if (!reviewed.some((binding) =>
+        !binding.ambiguous && binding.candidateKey === key &&
+        binding.sourceId === original.sourceId &&
+        binding.threadId === email.thread_id && binding.mailbox === email.eaccount
+      ))
+        throw new IsolationError("The selected candidate is not verified on this Gmail conversation.");
+    }
+    // The agent booking now must still be allowed to read this exact original.
+    await grantSource(tx, actor, native.route, run.botId, [native.route.toolName]);
+    return {
+      run,
+      mailProvider: "gmail",
+      originalEmail: {
+        ...original,
+        emailId: `${native.route.resourceId}:${email.id}`,
+        eaccount: email.eaccount,
+        sender: email.from_address_email,
+        subject: typeof email.subject === "string" ? email.subject : "",
+        date:
+          typeof email.timestamp_email === "string" &&
+          Number.isFinite(Date.parse(email.timestamp_email))
+            ? new Date(email.timestamp_email).toISOString()
+            : null,
+        sourceName: email.sourceName,
+        snippet: false,
+      },
+      mailSourceId: native.route.resourceId,
+      mailSourceRevision: native.route.resourceRevision,
+      mailRead: { effectId: mail.id, linkedRunId: mail.runId, messageId: mail.run.sourceMessageId },
+    };
+  }
   if (
     !["get_email", "native_instantly_get_email"].includes(native.route.toolName) ||
     native.args.id !== original.providerMessageId ||
@@ -585,7 +740,20 @@ async function outcome(tx: Tx, actor: Actor, plan: RecruitingSchedulingPlan, lin
         booked = { uid: String(body.id), at: row.updatedAt };
         return "completed" as const;
       }
-      const args = call(row.request).args;
+      const { route, args } = call(row.request);
+      if (route.toolName === "send_message") {
+        return gmailSchedulingConfirmation(plan, args) &&
+          body.sent === true &&
+          body.from === plan.originalEmail?.eaccount &&
+          body.to === plan.candidate.email &&
+          body.threadId === args.replyThreadId &&
+          body.subject === args.subject &&
+          typeof body.messageId === "string" &&
+          body.messageId &&
+          body.messageId !== plan.originalEmail?.providerMessageId
+          ? ("completed" as const)
+          : ("uncertain" as const);
+      }
       const content = obj(args.body);
       const recorded = (value: Record<string, unknown>) =>
         plan.originalEmail !== null &&
@@ -655,12 +823,30 @@ async function outcome(tx: Tx, actor: Actor, plan: RecruitingSchedulingPlan, lin
   const booking = await status(plan.bookingEffectId);
   return {
     ...plan,
+    ...(booked ? { bookingEventId: booked.uid } : {}),
     bookingStatus:
       booked && (await cancelled(tx, actor, plan, booked.at, booked.uid))
         ? ("cancelled" as const)
         : booking,
     confirmationStatus: await status(plan.confirmationEffectId),
   };
+}
+/** Gmail's approved confirmation goes to the candidate only, in the selected provider thread. */
+export function gmailSchedulingConfirmation(
+  plan: RecruitingSchedulingPlan,
+  args: Record<string, unknown>,
+) {
+  return Boolean(
+    plan.originalEmail?.providerThreadId &&
+    args.replyThreadId === plan.originalEmail.providerThreadId &&
+    Array.isArray(args.to) &&
+    args.to.length === 1 &&
+    args.to[0] === plan.candidate.email &&
+    typeof args.subject === "string" &&
+    typeof args.body === "string" &&
+    args.body.trim() &&
+    Object.keys(args).every((key) => ["to", "replyThreadId", "subject", "body"].includes(key)),
+  );
 }
 /**
  * The create_event arguments a reviewed Google Calendar plan allows: the plan's own slot, with the
@@ -669,12 +855,16 @@ async function outcome(tx: Tx, actor: Actor, plan: RecruitingSchedulingPlan, lin
 export function googleEventArguments(plan: RecruitingSchedulingPlan) {
   return {
     summary: `${plan.candidate.name} / ${plan.interviewer.name}: ${plan.roleTitle}`,
+    ...(plan.invitationBody && { description: plan.invitationBody }),
+    ...(plan.addGoogleMeetUrl && { addGoogleMeetUrl: true }),
     startTime: plan.calendar.start,
     endTime: plan.calendar.end,
     timeZone: plan.interviewer.timeZone,
     attendees: [
       { email: plan.candidate.email, displayName: plan.candidate.name },
-      { email: plan.interviewer.email, displayName: plan.interviewer.name },
+      ...(plan.interviewerIsOrganizer
+        ? []
+        : [{ email: plan.interviewer.email, displayName: plan.interviewer.name }]),
       ...(plan.requests?.guests ?? []).map((email) => ({ email })),
     ],
     notificationLevel: "ALL",
@@ -686,12 +876,20 @@ export function googleEventMatches(
   event: Record<string, unknown>,
   options?: { forConfirmation: true },
 ) {
+  if (plan.invitationBody && event.description !== plan.invitationBody) return false;
+  if (plan.addGoogleMeetUrl && (typeof event.conferenceUrl !== "string" || !event.conferenceUrl.startsWith("https://"))) return false;
   if (!Array.isArray(event.attendees) || event.attendeesOmitted === true) return false;
   const requested = new Set(
     googleEventArguments(plan).attendees.map(({ email }) => email.toLowerCase()),
   );
   const observed = new Set<string>();
   const organizer = obj(event.organizer)?.email;
+  if (
+    plan.interviewerIsOrganizer &&
+    (typeof organizer !== "string" ||
+      organizer.toLowerCase() !== plan.interviewer.email.toLowerCase())
+  )
+    return false;
   for (const row of event.attendees) {
     const attendee = obj(row);
     if (typeof attendee?.email !== "string") return false;
@@ -786,8 +984,17 @@ export async function createRecruitingSchedulingPlan(
     if (!owner) throw new IsolationError();
     const read = await verify(tx, actor, input, workspace, owner);
     const canonical = { ...input, originalEmail: read.originalEmail };
+    // Rereading one Gmail message through get_thread or get_message still reviews one invitation.
+    const identity =
+      "mailProvider" in read && canonical.originalEmail
+        ? {
+            ...canonical,
+            mailSourceRevision: read.mailSourceRevision,
+            originalEmail: { ...canonical.originalEmail, savedRead: null },
+          }
+        : canonical;
     const key = `recruiting-scheduling:${actor.spaceId}:${actor.userId}:${createHash("sha256")
-      .update(stableJsonValue(clockChoice ? { input: canonical, clockChoice } : canonical))
+      .update(stableJsonValue(clockChoice ? { input: identity, clockChoice } : identity))
       .digest("hex")}`;
     const prior = await tx.externalEffect.findUnique({
       where: { idempotencyKey: key },
@@ -831,6 +1038,7 @@ export async function prepareRecruitingSchedulingPlan(
 ) {
   const workspace = await scope(prisma, actor, input.threadId);
   let mail: Awaited<ReturnType<typeof effect>> | undefined;
+  let gmail: Awaited<ReturnType<typeof gmailOriginal>> = null;
   if (input.emailId) {
     const rows = await prisma.externalEffect.findMany({
       where: {
@@ -847,33 +1055,87 @@ export async function prepareRecruitingSchedulingPlan(
       orderBy: { createdAt: "desc" },
       take: LIMIT,
     });
+    const matches = new Map<
+      string,
+      { mail: (typeof rows)[number]; gmail: Awaited<ReturnType<typeof gmailOriginal>> }
+    >();
     for (const row of rows) {
+      if (!row.run.sourceMessageId && row.run.trigger !== "recruiting_checkin") continue;
       try {
         const native = call(row.request);
+        if (input.mailSourceId && native.route.resourceId !== input.mailSourceId) continue;
         if (
-          // A read the recruiter's message started, or one a candidate's reply woke (the
-          // recruiter's choice, 11-27): the booking card still confirms what goes out.
-          (row.run.sourceMessageId || row.run.trigger === "recruiting_checkin") &&
           ["get_email", "native_instantly_get_email"].includes(native.route.toolName) &&
           native.args.id === input.emailId
         ) {
           successful(row);
-          mail = row;
-          break;
+          if (!matches.has(native.route.resourceId))
+            matches.set(native.route.resourceId, { mail: row, gmail: null });
+        } else if (
+          ["get_thread", "get_message"].includes(native.route.toolName) &&
+          !matches.has(native.route.resourceId)
+        ) {
+          const original = await gmailOriginal(
+            prisma,
+            actor,
+            workspace.role.id,
+            row,
+            input.emailId,
+          );
+          if (original) matches.set(native.route.resourceId, { mail: row, gmail: original });
         }
       } catch (error) {
         if (!(error instanceof IsolationError)) throw error;
       }
     }
-    if (!mail)
+    if (matches.size > 1)
       throw new IsolationError(
-        "No read of the candidate's email with this id is saved in this conversation",
+        "This message ID was read in more than one mailbox. Select the original in the role inbox.",
       );
-  } else if (!input.candidate.email)
+    const selected = matches.values().next().value;
+    mail = selected?.mail;
+    gmail = selected?.gmail ?? null;
+  } else if (!input.candidate.email || input.mailSourceId) {
     throw new IsolationError(
-      "Neither the candidate's emailId nor their address (candidate.email) was given",
+      "Provide the original emailId with its mailSourceId, or candidate.email as supplied by the recruiter when there is no original.",
     );
-  const received = mail && successful(mail);
+  }
+  if (!mail) {
+    const originals = await prisma.$queryRaw<{
+      sourceId: string;
+      providerMessageId: string;
+      endpoint: string | null;
+    }[]>(Prisma.sql`
+      SELECT i.source_id AS "sourceId", i.email->>'providerMessageId' AS "providerMessageId",
+        CASE WHEN a."allowAllTools"
+          OR (s.endpoint=${GMAIL_MCP_ENDPOINT} AND a."allowedTools" ? 'get_message')
+          OR (s.endpoint=${INSTANTLY_MCP_ENDPOINT} AND a."allowedTools" ?& ARRAY['get_email','list_emails'])
+          THEN s.endpoint END AS endpoint
+      FROM recruiting_inbox_messages i
+      JOIN runs n ON n.id=${input.runId} AND n."threadId"=${input.threadId}
+        AND n."userId"=i.user_id AND n."spaceId"=i.space_id AND n."initialRecruitingRoleRevisionId"=${workspace.role.currentRevisionId}
+      LEFT JOIN mcp_servers s ON s.id=i.source_id AND s."userId"=i.user_id AND s."spaceId"=i.space_id AND s.enabled
+      LEFT JOIN bot_mcp_servers a ON a."serverId"=s.id AND a."botId"=n."botId" AND a."userId"=i.user_id AND a."spaceId"=i.space_id
+      WHERE i.role_id=${workspace.role.id} AND i.user_id=${actor.userId} AND i.space_id=${actor.spaceId}
+        AND i.source_kind='observed' AND i.direction='received' AND i.organization_id IS NULL
+        AND NULLIF(i.email->>'providerMessageId','') IS NOT NULL
+        AND ${input.emailId ? Prisma.sql`i.email->>'providerMessageId'=${input.emailId}` :
+          Prisma.sql`lower(i.email->>'sender')=${input.candidate.email!.trim().toLowerCase()}`}
+        ${input.mailSourceId ? Prisma.sql`AND i.source_id=${input.mailSourceId}` : Prisma.empty}
+      ORDER BY i.message_at DESC NULLS LAST, i.id LIMIT 5`);
+    if (originals.length || input.emailId) {
+      const references = originals.flatMap(({ endpoint, sourceId, providerMessageId }) => {
+        const sourceRead = recruitingMailSourceRead(endpoint, providerMessageId);
+        return sourceRead ? [{ sourceId, providerMessageId, sourceRead }] : [];
+      });
+      throw new IsolationError(
+        references.length
+          ? `Read the agreed incoming message on its assigned mailbox, then prepare with its sourceId as mailSourceId and its providerMessageId as emailId. Available original references: ${JSON.stringify(references)}`
+          : "No authorized read of the candidate's email is available in this conversation.",
+      );
+    }
+  }
+  const received = gmail ?? (mail && successful(mail));
   const body = obj(received?.body);
   let emailBody = typeof received?.body === "string" ? received.body : body?.text;
   if (
@@ -912,6 +1174,9 @@ export async function prepareRecruitingSchedulingPlan(
     roleId: workspace.role.id,
     expectedRoleRevision: workspace.role.revision,
     interviewer: input.interviewer,
+    ...(input.interviewerIsOrganizer && { interviewerIsOrganizer: true as const }),
+    ...(input.invitationBody && { invitationBody: input.invitationBody }),
+    ...(input.addGoogleMeetUrl && { addGoogleMeetUrl: true as const }),
     calendar: slot,
     ...(input.guests?.length ? { requests: { guests: input.guests, notes: "" } } : {}),
   };
@@ -928,7 +1193,7 @@ export async function prepareRecruitingSchedulingPlan(
       clockChoice,
     );
   const native = call(mail.request);
-  const email = successful(mail);
+  const email: Record<string, unknown> = gmail ?? successful(mail);
   const text = (value: unknown) => (typeof value === "string" && value ? value : null);
   const sender = text(email.from_address_email);
   if (!sender) throw new IsolationError("The email has no sender");
@@ -1375,9 +1640,22 @@ export async function bindRecruitingSchedulingOperation(
       );
       if (
         !plan.originalEmail ||
-        !["reply_to_email", "native_instantly_reply_to_email"].includes(native.route.toolName) ||
         native.route.resourceId !== plan.mailSourceId ||
-        native.route.resourceRevision !== plan.mailSourceRevision ||
+        native.route.resourceRevision !== plan.mailSourceRevision
+      )
+        throw new IsolationError();
+      const server = await tx.mcpServer.findUnique({
+        where: { id: native.route.resourceId },
+        select: { endpoint: true },
+      });
+      if (server?.endpoint === GMAIL_MCP_ENDPOINT) {
+        if (
+          native.route.toolName !== "send_message" ||
+          !gmailSchedulingConfirmation(plan, native.args)
+        )
+          throw new IsolationError();
+      } else if (
+        !["reply_to_email", "native_instantly_reply_to_email"].includes(native.route.toolName) ||
         native.args.reply_to_uuid !== plan.originalEmail.providerMessageId ||
         native.args.eaccount !== plan.originalEmail.eaccount
       )

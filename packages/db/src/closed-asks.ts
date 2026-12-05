@@ -12,7 +12,13 @@ import { appendEventInTransaction } from "./events.js";
  */
 export async function closeRunAsksInTransaction(
   tx: Prisma.TransactionClient,
-  input: { spaceId: string; threadId: string; botId: string; runId: string },
+  input: {
+    spaceId: string;
+    threadId: string;
+    botId: string;
+    runId: string;
+    cancelIntendedApprovals?: boolean;
+  },
 ): Promise<number> {
   const messages = await tx.message.findMany({
     where: { threadId: input.threadId, runId: input.runId, role: "bot" },
@@ -22,6 +28,23 @@ export async function closeRunAsksInTransaction(
   for (const message of messages) {
     const parsed = MessageBlockSchema.array().safeParse(message.blocks);
     if (!parsed.success || !parsed.data.some(isOpenAskBlock)) continue;
+    if (input.cancelIntendedApprovals) {
+      const ids = parsed.data.flatMap((block) =>
+        block.kind === "ask" && isOpenAskBlock(block) && block.approvalEffectId
+          ? [block.approvalEffectId]
+          : [],
+      );
+      if (ids.length)
+        await tx.externalEffect.updateMany({
+          where: {
+            id: { in: ids },
+            spaceId: input.spaceId,
+            runId: input.runId,
+            status: "intended",
+          },
+          data: { status: "cancelled" },
+        });
+    }
     const blocks = parsed.data.map((block) =>
       isOpenAskBlock(block) && block.kind === "ask"
         ? { ...block, status: "expired" as const }
@@ -162,6 +185,12 @@ export async function findClosedAskAnswer(
     ? (closedCardAsk(parsed.data) ?? parsed.data.find((block) => block.kind === "ask"))
     : undefined;
   if (!card?.botId || ask?.kind !== "ask") return null;
+  // Only the authenticated connection transaction may attest an OAuth result.
+  if (ask.connection) {
+    return ask.status === "answered" && ask.answer === input.answer
+      ? { botId: card.botId, text: "", recorded: ask.answer!, alreadyApplied: true }
+      : null;
+  }
   if (isApprovalAskBlock(ask)) {
     // A delivery decision belongs to its card alone. A repeated press only acknowledges its saved decision.
     if (ask.status !== "answered") return null;
@@ -206,7 +235,7 @@ export async function recordClosedAskAnswer(
     });
     const parsed = MessageBlockSchema.array().safeParse(card?.blocks);
     const ask = parsed.success ? closedCardAsk(parsed.data) : null;
-    if (!card?.botId || !parsed.success || !ask) return null;
+    if (!card?.botId || !parsed.success || !ask || ask.connection) return null;
     const blocks: MessageBlock[] = parsed.data.map((block) =>
       block === ask
         ? {

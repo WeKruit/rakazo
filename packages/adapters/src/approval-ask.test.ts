@@ -399,6 +399,33 @@ describe("buildApprovalAskBlock", () => {
     expect(`${block.text}\n${block.detail}`).not.toContain("Instantly");
   });
 
+  it("uses the recruiter's screen language for envelope fields and preserves quoted mail", () => {
+    const block = buildApprovalAskBlock("approval", "activate_campaign", {}, [], {
+      language: "zh",
+      instantlyActivation: {
+        campaignName: "Platform", status: "Active", mailbox: "owner@example.test",
+        recipients: [{name: "Ada", email: "ada@example.test"}], recipientCount: 1,
+        stopOnReply: true, schedule: "Now",
+        senderState: {state: "active", warmup: "active", readyAt: null},
+        firstEmail: {subject: "Send time: Now", body: "Warmup: warming up"},
+      },
+    });
+    expect(block.detail).toContain("发送时间：立即发送");
+    expect(block.detail).toContain("外联状态：已启用");
+    expect(block.detail).toContain("收件人（1）");
+    expect(block.detail).toContain("主题：Send time: Now");
+    expect(block.detail?.match(/Warmup: warming up/g)).toHaveLength(1);
+  });
+
+  it("exposes every recipient and the complete personalized copy for approval", () => {
+    const recipients = Array.from({length:101}, (_,index)=>({name:`Person ${index}`, email:`candidate-${index}@example.test`,
+      firstEmail:{subject:`Subject ${index}`,body:"long paragraph ".repeat(40)+`end of message ${index}`}}));
+    const block=buildApprovalAskBlock("effect","instantly__demo__activate_campaign",{},[],{
+      oneTimeOnly:true,instantlyActivation:{campaignName:"Engineer",status:"Draft",mailbox:"from@example.test",
+        recipients,recipientCount:recipients.length,stopOnReply:true,schedule:"Now"}});
+    expect(block.detail).toContain("To (101)");
+    for(const person of recipients) expect(block.detail).toContain(person.firstEmail.body);
+  });
   it("shows the first email on the activation card, or that there is none", () => {
     const display = {
       campaignName: "Founding Engineer",
@@ -519,7 +546,7 @@ describe("buildApprovalAskBlock", () => {
     expect(copied.detail).toContain("To: ada@example.test\nCc: lead@client.test\n");
     expect(block.actions).toEqual([
       { id: "allow", label: "Confirm and send" },
-      { id: "deny", label: "Cancel" },
+      { id: "deny", label: "Cancel", outcome: "cancelled" },
     ]);
   });
 

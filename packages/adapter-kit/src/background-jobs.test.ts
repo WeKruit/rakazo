@@ -6,6 +6,7 @@ import {
   notificationRetryJob,
   parseBackgroundJob,
   recruitingCandidateProfilesJob,
+  recruitingCheckinStartJob,
 } from "./background-jobs.js";
 import type { BackgroundJobHandlers } from "./types.js";
 
@@ -35,6 +36,11 @@ function handlers(): BackgroundJobHandlers {
 }
 
 describe("background job contracts", () => {
+  it("a new mail notice replaces the same thread's backed-off check-in", () => {
+    const next = recruitingCheckinStartJob({ threadId: "role" });
+    expect(next.replaceKey).toBe("recruiting_checkin.start:role");
+    expect(next.keepExisting).toBeFalsy();
+  });
   it("accepts only a canonical inbox receipt id, never caller scope or raw mail", async () => {
     const target = handlers();
     await dispatchBackgroundJob(

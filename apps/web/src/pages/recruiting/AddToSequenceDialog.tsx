@@ -41,7 +41,7 @@ export function AddToSequenceDialog({
   onOpenChange: (open: boolean) => void;
   people: readonly Person[];
   roleId?: string;
-  onContinue: (message: string) => void;
+  onContinue: (message: string, groupId: string) => void;
 }) {
   const { t } = useLingui();
   const formId = useId();
@@ -186,6 +186,7 @@ export function AddToSequenceDialog({
     onContinue(
       t`Prepare adding exactly ${people.length} selected people to the saved sequence ${choice.name} in role ${choice.roleTitle}. Verify this exact saved sequence, sender and current enrollment before changing anything. Sender: ${saved.eaccount ?? t`Not saved`}. Requested start: ${schedule}. Use saved email addresses only; resolve missing addresses with me before enrollment. Show the final recipients, content and schedule in the existing approval flow before any sending.` +
         `\n\n${recipients}\n\n${steps}`,
+      choice.groupId,
     );
     onOpenChange(false);
   };

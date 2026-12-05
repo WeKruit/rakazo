@@ -21,13 +21,13 @@ export async function withReplySources(
   const copyPrefix = roleSourceNonce(nativeRecruiterDeliveryKey(""));
   const links = await db.$queryRaw<{ reply: string; source: string }[]>(Prisma.sql`
     WITH RECURSIVE outputs AS (
-      SELECT m.id, m."createdAt", m."piEntryId", m.blocks, r.id AS run, r."botId", r."createdAt" AS "runCreatedAt", r.trigger, r."sourceMessageId"
+      SELECT m.id, m."createdAt", m."piEntryId", m."replyToMessageId", m.blocks, r.id AS run, r."botId", r."createdAt" AS "runCreatedAt", r.trigger, r."sourceMessageId"
       FROM messages m JOIN runs r ON r.id = m."runId" AND r."threadId" = m."threadId"
       JOIN threads t ON t.id = r."threadId" AND t."spaceId" = r."spaceId" AND t."userId" = r."userId"
       WHERE m."threadId" = ${threadId} AND m.id IN (${Prisma.join(ids)})
         AND r."spaceId" = ${actor.spaceId} AND r."userId" = ${actor.userId} AND m.role = 'bot'
     ), admitted AS (
-      SELECT o.id AS reply, o.run, o."piEntryId", i.id AS input, i."sessionId", i."messageId", i.kind, i.payload
+      SELECT o.id AS reply, o.run, o."piEntryId", i.id AS input, i."sessionId", i."messageId", i.kind, i.payload, i."piEntryId" AS "inputFrame", i."deliveredAt"
       FROM outputs o JOIN conversation_sessions s ON s."threadId" = ${threadId} AND s."botId" = o."botId"
         AND s."spaceId" = ${actor.spaceId} AND s."userId" = ${actor.userId}
       JOIN session_inputs i ON i."sessionId" = s.id AND (
@@ -64,6 +64,12 @@ export async function withReplySources(
       SELECT a.* FROM admitted a JOIN ancestry p
         ON p.reply = a.reply AND p.uuid = a.input AND p.session = a."sessionId"
       WHERE a.input <> a.run
+      UNION
+      -- An isolated answer to a question beside a card intentionally has no frame in
+      -- the parked transcript. Its own SDK result and the human input were committed together.
+      SELECT a.* FROM admitted a JOIN outputs o ON o.id=a.reply
+      WHERE a.kind='message' AND a."deliveredAt" IS NOT NULL AND a."inputFrame"=o."piEntryId"
+        AND a."messageId"=o."replyToMessageId"
     ), initial AS (
       SELECT o.id FROM outputs o
       WHERE NOT EXISTS (SELECT FROM admitted a WHERE a.reply = o.id AND a.input <> a.run)

@@ -7,7 +7,22 @@ import { join } from "node:path";
 import { type Prisma, type PrismaClient, recruitingGlobalGroupId } from "@rakazo/db";
 import { afterEach, expect, it, vi } from "vitest";
 import { recordSupervisorInput } from "./claude-peer-inbox.js";
-import { openClaudePeer } from "./claude-peers.js";
+import { openClaudePeer, selectRecruiterSource } from "./claude-peers.js";
+
+it("binds a confirmed handoff to the authenticated original that opened its decision card", () => {
+  const approval = { messageId: "card-answer", originalRequestId: "role-request" };
+  const other = { messageId: "other-role-request" };
+  expect(selectRecruiterSource(approval, undefined, "role-request")).toBe(approval);
+  const active = new Map([
+    [other.messageId, other],
+    [approval.messageId, approval],
+  ]);
+  expect(selectRecruiterSource(other, active, "role-request")).toBe(approval);
+  expect(selectRecruiterSource(other, active, "card-answer")).toBe(approval);
+  expect(selectRecruiterSource(other, active, "other-role-request")).toBe(other);
+  expect(selectRecruiterSource(other, active, "unrelated")).toBeUndefined();
+  expect(selectRecruiterSource(other, active)).toBeUndefined();
+});
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -30,6 +45,7 @@ async function fixture() {
     blocks: [{ kind: "text", text: "  原话\n  第二行  " }],
   };
   const prisma = {
+    $queryRaw: vi.fn<(sql: Prisma.Sql) => Promise<unknown[]>>().mockResolvedValue([]),
     bot: { findFirst: vi.fn(async () => ({ name: "Kruit", spawnKey: "recruiting:owner:main" })) },
     thread: {
       findFirst: vi.fn(async ({ where }) =>
@@ -72,6 +88,23 @@ async function fixture() {
     });
   return { open, wake, role, message, prisma };
 }
+
+it("delivers role updates with source evidence and without appending the private ledger", async () => {
+  const f = await fixture();
+  const role = await f.open("role-thread");
+  const note = "The role description was updated.";
+  const excerpt = { messageId: "source", quote: "delivery experience" };
+  f.prisma.$queryRaw.mockResolvedValueOnce([excerpt]);
+  const body = await role.sourceFor("kruit", note);
+  expect(body).toContain(note);
+  expect(body).toContain(JSON.stringify(excerpt));
+  expect(body).not.toContain("USD");
+  expect(body).not.toContain("settledUsd");
+  f.prisma.$queryRaw.mockClear();
+  await expect(role.sourceFor("role-other", note)).rejects.toThrow("outside");
+  expect(f.prisma.$queryRaw).not.toHaveBeenCalled();
+});
+
 it("wakes the chosen idle role and authenticates the OS process in the same account", async () => {
   const f = await fixture();
   const lead = await f.open("lead-thread"),
@@ -118,6 +151,21 @@ it("wakes the chosen idle role and authenticates the OS process in the same acco
   expect((await stat(lead.runtimeDir)).mode & 0o777).toBe(0o700);
   await lead.closed();
 });
+it("relays the actual recruiter's cross-role audit request from the sending role", async () => {
+  const f = await fixture();
+  const role = await f.open("role-thread");
+  const words = "Check Gmail for anything addressed to hiring-lead@example.test, including drafts and Sent. Confirm Admin got zero emails across both roles. Don't send anything.";
+  const source = { ...f.message, blocks: [{ kind: "text", text: words }] };
+  f.prisma.message.findMany.mockResolvedValueOnce([source]);
+  const body = await role.sourceFor("kruit", "Please check the other roles.", { messageId: source.id });
+  expect(body).toContain(JSON.stringify({ messageId: source.id, text: words }));
+  expect(f.prisma.message.findMany).toHaveBeenCalledWith(expect.objectContaining({
+    where: { id: source.id, threadId: "role-thread", role: "user", botId: null, externalTranscriptFor: null },
+  }));
+  f.prisma.message.findMany.mockResolvedValueOnce([]);
+  expect(await role.sourceFor("kruit", "A role update.", { messageId: "foreign" })).not.toContain(words);
+});
+
 it("restores the same identity and attaches the precise words from the sender's own input", async () => {
   const f = await fixture(),
     lead = await f.open("lead-thread"),
@@ -128,6 +176,7 @@ it("restores the same identity and attaches the precise words from the sender's 
   const original = await lead.sourceFor("role-pl", "Review the request.", {
     messageId: f.message.id,
   });
+  expect(original).toContain("Only the original recruiter input below can authorize a search ceiling");
   expect(original).toContain(
     "Review the request.\n\nOriginal recruiter input:\n\n  原话\n  第二行  ",
   );

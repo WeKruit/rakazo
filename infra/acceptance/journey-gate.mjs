@@ -7,6 +7,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { FIRST_REPLY_MS } from "./real-user-checks.mjs";
+import { requestOutcomes } from "./request-completion.mjs";
 
 /** Plays a run records, one JSON row per line: `results.jsonl` in a run's folder, or a --bench file. */
 const RUN_FILE = /(^results\.jsonl$|-simulated\.jsonl$)/;
@@ -25,7 +26,7 @@ export function historyFiles(dir, depth = 3) {
 
 /** Each run's rows, one array per file; unreadable lines are skipped. */
 export function readHistory(dir) {
-  return historyFiles(dir).map((file) =>
+  return historyFiles(dir).sort((a, b) => Number(!a.endsWith("/results.jsonl")) - Number(!b.endsWith("/results.jsonl"))).map((file) =>
     fs
       .readFileSync(file, "utf8")
       .split("\n")
@@ -45,8 +46,24 @@ export function readHistory(dir) {
  * ran there and every play that ran passed.
  */
 export function graduated(runs) {
+  const executions = new Map();
+  const seenLegacyPlays = new Set();
+  for (const file of runs) {
+    // A daily bench can contain several invocations, and also copies of results.jsonl.
+    const legacyExecution = Symbol();
+    for (const row of file) {
+      if (!row.historyRunId) {
+        const identity = JSON.stringify([row.sha, row.scenario, row.sample, row.at]);
+        if (!row.at || seenLegacyPlays.has(identity)) continue;
+        seenLegacyPlays.add(identity);
+      }
+      const id = row.historyRunId ?? legacyExecution;
+      if (!executions.has(id)) executions.set(id, []);
+      executions.get(id).push(row);
+    }
+  }
   const passes = new Map();
-  for (const rows of runs) {
+  for (const rows of executions.values()) {
     const byJourney = Map.groupBy(
       rows.filter((row) => row.scenario && !row.infra),
       (row) => row.scenario,
@@ -122,6 +139,41 @@ export const BLOCKING = new Set([
 export const SLOW_START_SECONDS = 30;
 
 const textPresent = (value) => typeof value === "string" && Boolean(value.trim());
+
+/** Bind the recruiter’s turns to the role that already existed when the play began. */
+export function initialRoleProblem(result) {
+  const role = result?.initialRole;
+  if (!role?.roleId || !role.groupId || !role.threadId || !role.requestId || !role.deliveryId)
+    return "no verified existing role before the first request";
+  if (!Array.isArray(result.newRoleGroupIds) || result.newRoleGroupIds.length)
+    return "an additional role was opened or the role inventory was not observed";
+  const saved = result.roles;
+  if (!Array.isArray(saved) || saved.length !== 1 || saved[0].roleId !== role.roleId ||
+      saved[0].groupId !== role.groupId || saved[0].threadId !== role.threadId)
+    return "the final role is missing, different or duplicated";
+  const chat = result.chats?.find((entry) => entry.group.id === role.groupId);
+  const requests = result.turns?.filter((turn) => turn.move?.action === "say") ?? [];
+  if (!chat || requests.length < 2) return "the original role has no observed recruiter requests and follow-up";
+  const linked = new Set();
+  for (const turn of requests) {
+    const actions = turn.replyTo ?? [];
+    if (!actions.length || actions.some((action) => action.groupId !== role.groupId))
+      return "a recruiter request was not sent to the existing role";
+    for (const action of actions) {
+      const received = chat.messages.find((m) => m.role === "user" && (action.messageId
+        ? action.messageId === m.id && (action.seq == null || action.seq === m.seq)
+        : Number.isInteger(action.seq) && action.seq === m.seq));
+      if (!received || !chat.messages.some((m) => m.role === "bot" && m.requestMessageIds?.includes(received.id)))
+        return "the existing role has no reply linked to a recruiter request";
+      if (linked.has(received.id)) return "two recruiter requests claim the same recruiter message";
+      linked.add(received.id);
+    }
+  }
+  const observed = result.reviewEvidence?.role;
+  if (result.reviewEvidence && (observed?.groupId !== role.groupId || observed?.roleId !== role.roleId))
+    return "review evidence belongs to a different or unobserved role";
+  return null;
+}
 
 /** The template launch check uses the same authenticated observations its independent reader sees. */
 export function missingCanaryObservation(result) {
@@ -229,7 +281,10 @@ export function acceptedReadings(journey, result, samples) {
 
 export function releaseCanaryFailure(row, strict) {
   if (!row || row.infra) return `did not run: ${row?.failures?.[0] ?? "no play"}`;
-  if (!row.rolesOpened) return "opened no role";
+  if ("initialRoleCheck" in row) {
+    if (row.initialRoleCheck !== null) return row.initialRoleCheck || "the starting role was not verified";
+    if (row.rolesOpened !== 0) return "opened an extra role during the template play";
+  } else if (!row.rolesOpened) return "opened no role";
   if (!Array.isArray(row.brokenTools)) return "has no observed tool outcomes";
   if (row.brokenTools.length) return `had broken tools: ${row.brokenTools.join(", ")}`;
   if (
@@ -249,8 +304,23 @@ export function strictJourneyBar(
 ) {
   const problem = readingProblem(journey, result, verdict);
   const checks = problem ? [problem] : [];
+  if (journey.initialRole) {
+    const scoped = initialRoleProblem(result);
+    if (scoped) checks.push(scoped);
+  }
+  if (journey.requireLoopbackMail) {
+    const { drafts, letters } = result?.connectionDelivery ?? {};
+    const draft = drafts?.[0];
+    const letter = letters?.[0];
+    const approvals = result?.turns?.filter(turn => turn.approvedSend === true) ?? [];
+    if (approvals.length !== 1 || drafts?.length !== 1 || draft?.to?.length !== 1 ||
+        letters?.length !== 1 || !letter?.id || letter.to_address_email_list !== draft.to[0] ||
+        letter.subject !== draft.subject || letter.body?.text !== draft.body)
+      checks.push("The separate approval and single candidate inbox delivery of the original addressed draft could not be reconciled.");
+  }
   for (const t of Array.isArray(result?.turns) ? result.turns : []) {
     if (!t) continue;
+    if (t.guard) checks.push(`step ${t.turn}: the test guard withheld the requested action: ${t.guard}`);
     if (
       t.replyEvidenceMissing ||
       (t.expectsReply && (!t.replyTo?.length || !Number.isFinite(t.firstReplySeconds))) ||
@@ -259,7 +329,7 @@ export function strictJourneyBar(
       checks.push(`step ${t.turn}: no visible reply linked to the recruiter's action`);
     if (t.approvedSend === true && !journey.sends)
       checks.push(`step ${t.turn}: approved an external action on a no-send journey`);
-    if (Number.isFinite(t.firstReplySeconds) && t.firstReplySeconds * 1000 > FIRST_REPLY_MS)
+    if (!journey.reportFirstReplyLatencyOnly && Number.isFinite(t.firstReplySeconds) && t.firstReplySeconds * 1000 > FIRST_REPLY_MS)
       checks.push(
         `step ${t.turn}: first reply after ${t.firstReplySeconds} s exceeds ${FIRST_REPLY_MS / 1000} s`,
       );
@@ -287,8 +357,9 @@ export function strictJourneyBar(
     !checks.length &&
     !blocking.length;
   // A first reply over 30 s is felt as a hang. Report-only until it has passed twice (gate rule).
+  const reportThreshold = journey.reportFirstReplyLatencyOnly ? FIRST_REPLY_MS / 1000 : SLOW_START_SECONDS;
   const slowStart = (Array.isArray(result?.turns) ? result.turns : [])
-    .filter((turn) => turn?.firstReplySeconds > SLOW_START_SECONDS)
+    .filter((turn) => turn?.firstReplySeconds > reportThreshold)
     .map((turn) => `step ${turn.turn}: first reply after ${turn.firstReplySeconds} s`);
   return { checks, falseClaims, missed, blocking, notRun, pass, slowStart };
 }
@@ -316,12 +387,16 @@ function majority(readings) {
             ? "yes"
             : "unknown",
         issues,
+        requestOutcome:
+          requestOutcomes.find((outcome) => votes((item) => item.requestOutcome === outcome)) ??
+          null,
         gap: votes((item) => item.gap === "said") ? "said" : turn.gap ? "not said" : null,
       };
     }),
-    goals: (median.goals ?? []).map((goal, index) => ({
-      ...goal,
-      met: most(readings.filter((reading) => reading.goals[index].met === true).length),
-    })),
+    goals: (median.goals ?? []).map((goal, index) => {
+      const votes = readings.map((reading) => reading.goals[index]);
+      const met = most(votes.filter((vote) => vote.met).length);
+      return { ...goal, met, why: (votes.find((vote) => vote.met === met) ?? goal).why };
+    }),
   };
 }

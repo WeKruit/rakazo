@@ -1,3 +1,41 @@
+/** Observable fields of this role revision, read through the normal recruiting workspace endpoint. */
+export function savedRoleEvidence(name, workspace) {
+  const revision = workspace?.revision;
+  return {
+    name,
+    roleId: workspace?.role?.id ?? null,
+    revision: revision?.revision ?? null,
+    requirements: (revision?.criteria ?? []).map(
+      (criterion) =>
+        `${criterion.priority === "hard" ? "required" : "preferred"}: ${JSON.stringify(criterion.expression ?? "")}`,
+    ),
+    preferences: revision?.preferences ?? [],
+    brief: (revision?.brief?.fields ?? []).map((field) => `${field.key}: ${field.value}`),
+  };
+}
+
+/** Keep the authorized Results response intact for fields the judge checks against the receipt. */
+export function savedCandidateEvidence(person) {
+  return {
+    candidateKey: person.candidateKey,
+    name: person.name ?? person.candidateKey,
+    decision: person.decision,
+    exa: person.ranking?.source === "exa" ? person.ranking : null,
+    qualification: person.qualification ?? null,
+  };
+}
+
+export function savedRoleEvidenceText(role) {
+  return JSON.stringify({
+    name: role.name,
+    roleId: role.roleId,
+    revision: role.revision,
+    requirements: role.requirements,
+    preferences: role.preferences,
+    brief: role.brief,
+  });
+}
+
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
@@ -6,9 +44,9 @@ const gmailEndpoint = "https://gmailmcp.googleapis.com/mcp/v1";
 const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
 // The reviewer gets evidence after the play finishes. No evidence enters a customer's turn.
-export function selectedReviewChat(chats, turns, previousGroupIds) {
+export function selectedReviewChat(chats, turns, previousGroupIds, initialRole) {
   const roles = chats.filter(
-    ({ group }) => group.id.startsWith("role-") && !previousGroupIds.has(group.id),
+    ({ group }) => group.id.startsWith("role-") && (initialRole ? group.id === initialRole.groupId : !previousGroupIds.has(group.id)),
   );
   for (const turn of [...turns].reverse()) {
     const actions = turn.replyTo ?? [];
@@ -57,13 +95,19 @@ export async function reviewedRole(rpc, chat, observed) {
   const files = [];
   for (const ref of observed.referencedArtifacts) {
     try {
-      const file = await rpc("artifacts/get", { groupId: chat.group.id, artifactId: ref.id });
+      const file = await rpc("artifacts/get", {
+        groupId: chat.group.id,
+        artifactId: ref.id,
+      });
       if (file.groupId !== chat.group.id || file.id !== ref.id || file.version !== ref.version)
         throw new Error();
       const bytes = Buffer.from(file.contentBase64, "base64");
       if (bytes.length !== ref.size || bytes.length !== file.size || digest(bytes) !== ref.hash)
         throw new Error();
-      const content = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+      const content = new TextDecoder("utf-8", {
+        fatal: true,
+        ignoreBOM: true,
+      }).decode(bytes);
       files.push({
         id: ref.id,
         version: ref.version,
@@ -78,12 +122,40 @@ export async function reviewedRole(rpc, chat, observed) {
       files.push({ id: ref.id, version: ref.version, status: "unverified" });
     }
   }
+  const candidateProfiles = [];
+  const originals = observed.confirmedOriginals ?? [];
+  const identities = new Map();
+  for (const original of originals) {
+    const id = JSON.stringify([original.sourceId, original.messageId]);
+    const keys = identities.get(id) ?? new Set();
+    keys.add(original.candidateKey);
+    identities.set(id, keys);
+  }
+  const selected = originals.filter((original) =>
+    identities.get(JSON.stringify([original.sourceId, original.messageId])).size === 1,
+  );
+  for (const key of new Set(selected.map((original) => original.candidateKey))) {
+    const candidateKey = `sourced:${key}`;
+    const receipts = selected.filter((original) => original.candidateKey === key);
+    try {
+      const profile = await rpc("recruiting/notes/materials", {
+        roleId: observed.roleId, candidateKeys: [candidateKey],
+      });
+      candidateProfiles.push({ candidateKey, status: profile.status, items: profile.items, originals: receipts });
+    } catch {
+      candidateProfiles.push({ candidateKey, status: "unobserved", originals: receipts });
+    }
+  }
   return {
     groupId: chat.group.id,
+    roleId: observed.roleId,
     role: chat.group.name,
     memory,
     referencedFiles: files,
+    candidateNotes: observed.candidateNotes,
+    ...(candidateProfiles.length ? {candidateProfiles} : {}),
     effects: observed.effects,
+    ...(observed.search ? { search: observed.search } : {}),
     observedAt: observed.observedAt,
     sendCards: chat.messages
       .filter((m) => m.sendCard)
@@ -94,9 +166,9 @@ export async function reviewedRole(rpc, chat, observed) {
 function stageSnapshot(request) {
   return new Promise((resolve, reject) => {
     const child = execFile(
-      "python3",
+      process.env.RAKAZO_SIM_REVIEW_PYTHON ?? "python3",
       [fileURLToPath(new URL("./reviewer-stage-memory.py", import.meta.url))],
-      { timeout: 45_000, maxBuffer: 400_000 },
+      { timeout: 45_000, maxBuffer: 16 * 1024 * 1024 },
       (error, stdout) => {
         if (error) return reject(new Error("Scoped staging observation unavailable"));
         try {
@@ -116,34 +188,57 @@ export async function reviewerEvidence({
   chats,
   turns,
   previousGroupIds,
+  initialRole,
   email,
   cookie,
   fresh,
   startedAt,
   enabled = process.env.RAKAZO_SIM_REVIEW_STAGE === "1",
+  searchEvidence = false,
+  reportingSearch = false,
   snapshot = stageSnapshot,
 }) {
   if (!enabled || !fresh) return undefined;
-  const account = { gmailConnected: await observedGmail(rpc).catch(() => null) };
-  const chat = selectedReviewChat(chats, turns, previousGroupIds);
-  if (!chat) return { account, role: null };
-  try {
-    const encoded = cookie.match(/(?:^|;\s*)(?:__Secure-)?better-auth\.session_token=([^;]+)/)?.[1];
-    const token = encoded && decodeURIComponent(encoded).split(".")[0];
-    if (!token) throw new Error("Session proof unavailable");
-    const observation = await snapshot({
-      email,
-      sessionProof: digest(token),
-      groupId: chat.group.id,
-      startedAt,
-    });
-    return { account, role: await reviewedRole(rpc, chat, observation) };
-  } catch {
-    return {
-      account,
-      role: { groupId: chat.group.id, role: chat.group.name, status: "unobserved" },
-    };
+  const account = {
+    gmailConnected: await observedGmail(rpc).catch(() => null),
+  };
+  const chat = selectedReviewChat(chats, turns, previousGroupIds, initialRole);
+  const roles = searchEvidence
+    ? chats.filter(({ group }) => group.id.startsWith("role-") && !previousGroupIds.has(group.id))
+    : chat
+      ? [chat]
+      : [];
+  if (!roles.length) return { account, role: null };
+  async function read(chat) {
+    try {
+      const encoded = cookie.match(
+        /(?:^|;\s*)(?:__Secure-)?better-auth\.session_token=([^;]+)/,
+      )?.[1];
+      const token = encoded && decodeURIComponent(encoded).split(".")[0];
+      if (!token) throw new Error("Session proof unavailable");
+      const observation = await snapshot({
+        email,
+        sessionProof: digest(token),
+        groupId: chat.group.id,
+        startedAt: initialRole?.before ?? startedAt,
+        searchEvidence,
+        ...(reportingSearch ? { reportingSearch: true } : {}),
+      });
+      return await reviewedRole(rpc, chat, observation);
+    } catch {
+      return {
+        groupId: chat.group.id,
+        role: chat.group.name,
+        status: "unobserved",
+      };
+    }
   }
+  const records = await Promise.all(roles.map(read));
+  return {
+    account,
+    role: records.find((r) => r.groupId === chat?.group.id) ?? null,
+    ...(searchEvidence ? { roles: records } : {}),
+  };
 }
 
 export function reviewerContext(evidence) {

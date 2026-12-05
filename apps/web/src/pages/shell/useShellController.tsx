@@ -4,6 +4,7 @@ import { useShellRecruitingRefresh } from "./useShellRecruitingRefresh";
 export { eventChangesRecruitingPanel } from "./useShellRecruitingRefresh";
 
 import type { SkippedAttachment } from "./skipped-attachments";
+import { useRoleOpening } from "./useRoleOpening";
 import { useShellCreation } from "./useShellCreation";
 import { useShellMessages } from "./useShellMessages";
 import { useShellNotifications } from "./useShellNotifications";
@@ -107,7 +108,7 @@ import { FALLBACK_BOT_COLOR } from "../shell/constants";
 import { useTranscriptLookups } from "./use-transcript-lookups";
 import { useShellComputer } from "./useShellComputer";
 
-export function useShellController() {
+export function useShellController(visit: string | null) {
   const { t } = useLingui();
   const linkFavicons = useContext(LinkFaviconsContext);
   const { botId, groupId } = useParams();
@@ -254,8 +255,19 @@ export function useShellController() {
     commitSnapshot(update(snapshotRef.current));
   }
   const [pluginsOpen, setPluginsOpen] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  const [settingsSection, setSettingsSection] = useState<SettingsSection>("general");
+  const [localSettingsOpen, setLocalSettingsOpen] = useState(false);
+  const [localSettingsSection, setSettingsSection] = useState<SettingsSection>("general");
+  const linkedMemory = searchParams.get("settings") === "memory";
+  const settingsSection = linkedMemory ? "memory" : localSettingsSection;
+  const settingsOpen = linkedMemory || localSettingsOpen;
+  function setSettingsOpen(open: boolean) {
+    setLocalSettingsOpen(open);
+    if (!open && linkedMemory) {
+      const next = new URLSearchParams(searchParams);
+      next.delete("settings");
+      setSearchParams(next, { replace: true });
+    }
+  }
   const [messagingProviders, setMessagingProviders] = useState<string[]>([]);
   const pendingGroupCreations = useRef(new Map<string, Promise<Group>>());
   // Settles once the first server read has handed over its conversation, if any.
@@ -798,13 +810,14 @@ export function useShellController() {
       ? (snapshotRef.current?.messages ?? [])
       : [],
   );
-  // A waiting question or confirmation reopens a collapsed role chat once per new card.
+  // A pending card can open the side-by-side chat. On narrow screens this would cover the requested workspace.
   const pendingAskKey = currentAnswerableAskIds.join(",");
   // Same cards keep the same list, so the transcript does not re-render for unrelated changes.
   const answerableAskIds = useMemo(() => currentAnswerableAskIds, [pendingAskKey]);
+  const sideBySideChat = viewportWidth > 940;
   useEffect(() => {
-    if (pendingAskKey && roleChatWorkspace) setRoleChatOpen(true);
-  }, [pendingAskKey, roleChatWorkspace]);
+    if (pendingAskKey && roleChatWorkspace && sideBySideChat) setRoleChatOpen(true);
+  }, [pendingAskKey, roleChatWorkspace, sideBySideChat]);
   const currentWorkingRuns = currentRuns.filter((run) =>
     ["running", "queued", "leased"].includes(run.status),
   );
@@ -897,6 +910,17 @@ export function useShellController() {
   refreshThreadRef.current = refreshThread;
   const refreshGroupThreadRef = useRef(refreshGroupThread);
   refreshGroupThreadRef.current = refreshGroupThread;
+  // Streaming events update turns locally. A paid search can start or finish between turns,
+  // so re-read this role's stoppable work when its own native search first appears or ends.
+  const observedSearch = useRef<{ groupId: string; startedAt: string | null } | null>(null);
+  const searchStartedAt = workEstimate?.kind === "search" ? workEstimate.startedAt : null;
+  useEffect(() => {
+    if (!groupId) return;
+    const previous = observedSearch.current;
+    observedSearch.current = { groupId, startedAt: searchStartedAt };
+    if (previous?.groupId === groupId && previous.startedAt !== searchStartedAt)
+      void refreshGroupThreadRef.current(groupId).catch(() => undefined);
+  }, [groupId, searchStartedAt]);
   const loadOlderMessagesRef = useRef(loadOlderMessages);
   loadOlderMessagesRef.current = loadOlderMessages;
   const jumpToMessageRef = useRef(jumpToMessage);
@@ -1015,7 +1039,16 @@ export function useShellController() {
     activeSnapshot?.threadId,
   ]);
 
+  const openDeliveredRole = (id: string) => {
+    // Delivery can reach the chat before the sidebar has received the new group.
+    if (!groups.some((group) => group.id === id)) void refreshBots().catch(() => undefined);
+    setPanel(null);
+    setMobileSidebarOpen(false);
+    navigate(`/app/g/${encodeURIComponent(id)}?view=conversation`);
+  };
+  const followRoleOpening = useRoleOpening(visit, activeSnapshot, openDeliveredRole);
   const shellMessages = useShellMessages({
+    followRoleOpening,
     navigate,
     loadOlderMessagesRef,
     jumpGeneration,
@@ -1062,6 +1095,8 @@ export function useShellController() {
   const { attachmentUploads, sendMessage } = shellMessages;
   const shellAgentActions = useShellAgentActions({
     showToolActivity,
+    skillThreadId: knownThreadId,
+    skillAccountScope: JSON.stringify([userId, bootstrapMe?.spaceId]),
     active,
     snapshot,
     callBotId: call?.botId,
@@ -1092,6 +1127,8 @@ export function useShellController() {
     roleSourceGroup?.id,
   ]);
   const shellCreation = useShellCreation({
+    refreshRoleChat: (id) => refreshGroupThreadRef.current(id),
+    followRoleOpening,
     pendingAttachments,
     newRoleAttachmentKey,
     botsRefreshUser,
@@ -1288,6 +1325,7 @@ export function useShellController() {
 
   const newRoleAttachments = attachmentsForThread(pendingAttachments, newRoleAttachmentKey);
   return {
+    openDeliveredRole,
     ...shellAgentActions,
     ...shellCreation,
     ...shellNotifications,

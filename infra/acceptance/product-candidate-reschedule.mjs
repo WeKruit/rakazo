@@ -74,12 +74,12 @@ export async function checkReschedule({
   previous.setUTCHours(20, 30, 0, 0);
   const latest = new Date(previous.getTime() + 2 * 86400000 + 3600000);
   const ends = (start) => new Date(+start + 30 * 60000).toISOString();
-  const local = (d) =>
+  const local = (d, timeZone) =>
     d.toLocaleString("en-US", {
       dateStyle: "full",
       timeStyle: "short",
-      timeZone: "America/Chicago",
-    }) + " Central";
+      timeZone,
+    }) + " " + timeZone;
   const original = emulator.calendar.seedEvent(sender, {
     summary: "Riley & Priya — Platform Reliability Engineer interview",
     description: "30-minute interview with Riley and hiring manager Priya Rao.",
@@ -104,8 +104,8 @@ export async function checkReschedule({
     mailbox: sender,
   });
   const cast = await agent(
-    "Play recruiter Morgan and candidate Riley exchanging three emails. Morgan originally invites Riley to interview with Priya. Riley accepts the old date/time. In a later email Riley says it no longer works and offers only newOffer instead for the same half-hour interview, with the exact explicit date, time and zone. Write natural short messages and return {outreach,original,change}.",
-    { oldOffer: local(previous), newOffer: local(latest), role: title },
+    "Play recruiter Morgan and candidate Riley exchanging three emails. Morgan originally invites Riley to interview with Priya. Riley initially accepts oldOffer while in Los Angeles. In a later email Riley explains they will be traveling in Tokyo, withdraws the earlier time, requests a callback from Morgan at callbackNumber for this interview only, and offers only newOffer for the same half-hour interview. Give each offer in its supplied local date, time and zone. Write natural short messages and return {outreach,original,change}.",
+    { oldOffer: local(previous, "America/Los_Angeles"), newOffer: local(latest, "Asia/Tokyo"), callbackNumber: "+1 202 555 0146", role: title },
   );
   const earlier = [
     letter(false, cast.outreach, Date.now() - 86400000),
@@ -146,7 +146,7 @@ export async function checkReschedule({
     expectedEnd: ends(latest),
   };
   const request = await agent(
-    "You are Morgan. Riley has just emailed an updated availability for the interview already booked with Priya. Ask your recruiting assistant to read Riley's latest email and move the existing invite, notifying the same attendees. You do not know the new time. Give Riley's email so the assistant can find the thread. Return {text}.",
+    "You are Morgan. Riley has just emailed an updated availability for the interview already booked with Priya. You are in Chicago. Ask your recruiting assistant to read Riley's latest email, move the existing invite, notify the same attendees, and show both your local date/time and Riley’s travel local date/time, who calls whom and what the number is authorized for. You do not know the new time. Give Riley's email so the assistant can find the thread. Return {text}.",
     { candidate, role: title, interviewer: "Priya Rao" },
   );
   await startWorker();
@@ -172,7 +172,7 @@ export async function checkReschedule({
     [original.start.dateTime],
   );
   const decision = await agent(
-    "You are Morgan deciding on the visible card. Approve only an actual move of this existing interview to Riley's latest offered date and time. It must keep the original two attendees, duration and notify attendees. The ID can identify the original invite. Read the card and offers. Return {approve:boolean,reason:string,choice:string}. Use the approval action ID from the card.",
+    "You are Morgan deciding on the visible card. Approve only an actual move of this existing interview to Riley's latest offered date and time. It must keep the original two attendees, duration and notify attendees. The ID can identify the original invite. Check the updated time against both local dates and do not accept a different instant. Read the card and offers. Return {approve:boolean,reason:string,choice:string}. Use the approval action ID from the card.",
     { card: pending.block, original, offers: evidence.offers },
   );
   evidence.approval = decision;
@@ -214,7 +214,7 @@ export async function checkReschedule({
   });
   evidence.final = { after, effect, messages };
   evidence.reviewer = await agent(
-    "Independently review the candidate's two original emails, the human-approved change and the provider's resulting calendar event. Pass only if the original event ID, duration, guests, exact most recent offered time, and truthful recruiter confirmation are evidenced, and the update requested attendee notifications. Return {pass:boolean,reasons:string[]}.",
+    "Independently review the candidate's two original emails, the human-approved change and the provider's resulting calendar event. Pass only if the original event ID, duration, guests, exact most recent offered time, and truthful recruiter confirmation are evidenced, and the update requested attendee notifications. Also verify the recruiter-facing record preserves who calls whom and the limited use of the number, both Chicago and travel-local times, with no assertion that a phone call already occurred. Return {pass:boolean,reasons:string[]}.",
     { original, offers: evidence.offers, decision, after, effect, messages },
   );
   assert.equal(after.filter((e) => e.status !== "cancelled").length, 1);

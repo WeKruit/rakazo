@@ -1,3 +1,4 @@
+import { requireStageConnectorRead, stageDeliveryRestricted } from "./stage-delivery.js";
 import type {
   AdapterContext,
   ConnectorCall,
@@ -249,6 +250,12 @@ export class InstalledConnectorProvider implements ConnectorProvider {
     }
     let credential: string | undefined;
     try {
+      if (stageDeliveryRestricted()) {
+        const operation = (await this.discoverInstall(install, context, await this.remoteFor(context)))
+          .find(tool => tool.route?.toolName === (call.route?.toolName ?? call.tool));
+        if (operation?.readOnly !== true) throw new Error("This integration cannot verify staging recipients.");
+        if (install.kind === "mcp") requireStageConnectorRead(operation.route!.toolName, operation.readOnly);
+      }
       credential = await this.loadCredential(install, context);
       const remote = await this.remoteFor(context);
       if (install.kind === "mcp") {

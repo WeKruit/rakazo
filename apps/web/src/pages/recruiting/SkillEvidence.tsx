@@ -1,7 +1,7 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { Badge, Button } from "@rakazo/ui-web";
 import { useId, useState } from "react";
-import { SourceLinks } from "./AssessmentCard";
+import { SourceLinks } from "./RequirementEvidence";
 import { HighlightText, mentionsKeyword } from "./evidence";
 import type { RequirementStatus, SkillEvidenceSource } from "./profile";
 

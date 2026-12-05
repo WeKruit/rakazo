@@ -289,7 +289,7 @@ export function loadRunHistoryMessages(
 /** Stable identity of the recruiter's message when Kruit forwards it to a role. */
 export const roleSourceNonce = (deliveryKey: string) => "start-role:" + deliveryKey;
 export const nativeRecruiterDeliveryKey = (messageId: string) => "sdk-source:" + messageId;
-const nativeRecruiterNoncePrefix = roleSourceNonce(nativeRecruiterDeliveryKey(""));
+export const nativeRecruiterNoncePrefix = roleSourceNonce(nativeRecruiterDeliveryKey(""));
 export function originalRecruiterMessageId(nonce: string | null) {
   return nonce?.startsWith(nativeRecruiterNoncePrefix)
     ? nonce.slice(nativeRecruiterNoncePrefix.length)

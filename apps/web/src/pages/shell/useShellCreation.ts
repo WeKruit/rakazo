@@ -27,6 +27,8 @@ type RoleCreationAttempt = {
 };
 
 export function useShellCreation({
+  followRoleOpening,
+  refreshRoleChat,
   pendingAttachments,
   newRoleAttachmentKey,
   botsRefreshUser,
@@ -69,6 +71,8 @@ export function useShellCreation({
   setCreatingGroup: Dispatch<SetStateAction<boolean>>;
   setGroups: Dispatch<SetStateAction<Group[]>>;
   attachmentUploads: ReturnType<typeof useShellMessages>["attachmentUploads"];
+  refreshRoleChat: (groupId: string) => Promise<unknown>;
+  followRoleOpening: (groupId: string, nonce: string, visit: string) => void;
   navigate: NavigateFunction;
   setPanel: (next: Panel | ((current: Panel) => Panel)) => void;
   setNewRoleSourceId: Dispatch<SetStateAction<string | null>>;
@@ -93,6 +97,7 @@ export function useShellCreation({
   setPendingAttachments: Dispatch<SetStateAction<PendingAttachment[]>>;
 }) {
   const { t } = useLingui();
+  const [submittingRoleGroup, setSubmittingRoleGroup] = useState<string | null>(null);
   const [roleCreationError, setRoleCreationError] = useState<string | null>(null);
   // One attempt per submitted role; a retry of the same submission reuses its ids so the
   // server returns the same role and accepts the description once.
@@ -135,7 +140,9 @@ export function useShellCreation({
     pendingRoleCreation.current = attempt;
     setCreatingGroup(true);
     setRoleCreationError(null);
-    navigate(`/app/g/${groupId}?view=conversation`);
+    setSubmittingRoleGroup(groupId);
+    followRoleOpening(groupId, attempt.clientNonce, attempt.clientNonce);
+    navigate(`/app/g/${groupId}?view=conversation`, { state: { roleOpeningVisit: attempt.clientNonce } });
     setPanel(null);
     setNewRoleSourceId(null);
     setNewRoleDescription("");
@@ -171,6 +178,8 @@ export function useShellCreation({
         newRole: true,
         clientNonce: attempt.clientNonce,
       });
+      // Keep the submission visible until this read has the accepted message and its session state.
+      if (sameAccount() && activeGroupId.current === groupId) await refreshRoleChat(groupId).catch(() => undefined);
       if (pendingRoleCreation.current === attempt) pendingRoleCreation.current = null;
       revokePendingAttachmentPreviews(attachments);
       setPendingAttachments((current) =>
@@ -184,6 +193,7 @@ export function useShellCreation({
       setRoleCreationError(errorText(error, t`Could not create role`));
       reopenRoleCreation();
     } finally {
+      setSubmittingRoleGroup(null);
       setCreatingGroup(false);
     }
   }
@@ -347,5 +357,5 @@ export function useShellCreation({
     await refreshBots().catch(() => undefined);
   }
 
-  return { createGroup, startNewRole, restoreGroup, createBot, roleCreationError };
+  return { createGroup, startNewRole, restoreGroup, createBot, roleCreationError, submittingRoleGroup };
 }

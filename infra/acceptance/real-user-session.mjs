@@ -470,6 +470,7 @@ export async function transcripts(rpc, since, chinese = false, includeReplySourc
       )
       .map((message) => ({
         id: message.id,
+        ...(includeReplySources ? { seq: message.seq } : {}),
         ...(includeReplySources && message.role === "bot"
           ? { requestMessageIds: message.requestMessageIds ?? [] }
           : {}),
@@ -508,8 +509,8 @@ export async function transcripts(rpc, since, chinese = false, includeReplySourc
 // is watched once it is created or written in after the play began, works, or waits on the
 // recruiter; the Kruit chat always. Without watchFrom, every chat is read.
 const watched = new WeakMap();
-export function watchFrom(rpc, since) {
-  watched.set(rpc, { since, ids: new Set(), groups: null, listedAt: 0 });
+export function watchFrom(rpc, since, startingGroups = []) {
+  watched.set(rpc, { since, ids: new Set(startingGroups), groups: null, listedAt: 0 });
 }
 const lively = (group, since) =>
   group.id.startsWith("recruiting-global-") ||
@@ -517,15 +518,15 @@ const lively = (group, since) =>
   group.needsInput ||
   Date.parse(group.updatedAt) >= since ||
   Date.parse(group.createdAt) >= since;
-export async function activeGroupsOf(rpc) {
+export async function activeGroupsOf(rpc, { refresh = false } = {}) {
   const play = watched.get(rpc);
   if (!play) {
     const groups = await groupsOf(rpc);
     follows(rpc, groups);
     return groups;
   }
-  // The chat list is read again at most every 30 s (a new role chat shows up within that).
-  if (!play.groups || Date.now() - play.listedAt > 30_000) {
+  // Background polls share the sidebar cache. A new recruiter decision reads current roles.
+  if (refresh || !play.groups || Date.now() - play.listedAt > 30_000) {
     play.groups = await groupsOf(rpc);
     play.listedAt = Date.now();
   }
@@ -609,23 +610,25 @@ export function pdf(lines) {
   return Buffer.from(body, "latin1");
 }
 
+export function recruiterFile(name, lines) {
+  return name.endsWith(".csv")
+    ? { name, mimeType: "text/csv", buffer: Buffer.from(lines.join("\n") + "\n") }
+    : { name, mimeType: "application/pdf", buffer: pdf(lines) };
+}
+
 /** `uiLocale` is the language the recruiter's screen shows, which the web composer sends with each message. */
 export async function send(rpc, groupId, text, file, uiLocale) {
   const busy = await working(rpc, groupId);
   // Same calls the web composer makes for an attachment: upload it, then send it with the text.
-  const artifactIds = file
+  const upload = file && recruiterFile(file.name, file.lines);
+  const artifactIds = upload
     ? [
         (
           await rpc("artifacts/create", {
             groupId,
-            name: file.name,
-            // A .csv goes up as the spreadsheet export it is; anything else as a PDF of its lines.
-            ...(file.name.endsWith(".csv")
-              ? {
-                  mimeType: "text/csv",
-                  contentBase64: Buffer.from(`${file.lines.join("\n")}\n`).toString("base64"),
-                }
-              : { mimeType: "application/pdf", contentBase64: pdf(file.lines).toString("base64") }),
+            name: upload.name,
+            mimeType: upload.mimeType,
+            contentBase64: upload.buffer.toString("base64"),
           })
         ).id,
       ]

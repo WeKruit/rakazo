@@ -1,47 +1,54 @@
+import { createHash } from "node:crypto";
 import type { JsonValue } from "@earendil-works/pi-agent-core";
-import type { ConnectorTool } from "@rakazo/adapter-kit";
+import type { ArtifactStore, ConnectorTool } from "@rakazo/adapter-kit";
 import { recruitingAgentRunWaitJob } from "@rakazo/adapter-kit";
-import { RecruitingResearchToolInputSchema } from "@rakazo/contracts";
-import { isBackgroundRunTrigger } from "@rakazo/core";
+import { RecruitingRequestProgressSchema, recruitingSearchBudgetStatus, RecruitingResearchToolInputSchema, verifiedRequestCount } from "@rakazo/contracts";
+import { isBackgroundRunTrigger, messageBlockForArtifact } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import {
-  isRetryableTransactionConflict,
+  createResearchArtifact,
   RecruitingCalibrationRoundError,
-  RecruitingConflictError,
+  readRecruitingAssessments,
+  roleRequestFacts,
   saveRecruitingCalibrationRound,
+  saveRoleSearchTarget,
+  saveRecruiterSuppliedContact,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import {
   RECRUITING_AGENT_RUN_POLL_MS,
   runningAgentRunId,
 } from "../../../recruiting-agent-run-wait.js";
-import { checkPeopleCriteria } from "../../../recruiting-criteria-check.js";
+import { ExaRunBinding } from "../../../recruiting-exa-evidence.js";
 import { isPeopleSearchEndpoint } from "../../../recruiting-profiles.js";
-import { keepProfileText, searchThatFoundNobody } from "../../../recruiting-research.js";
+import { mcpObject, searchThatFoundNobody } from "../../../recruiting-research.js";
 import {
   requestCounts,
-  requestTarget,
   roundCountLine,
-  roundStillMissing,
   searchRowForAgent,
   withoutShownBefore,
 } from "../../../recruiting-round-check.js";
 import {
+  observedRecruitingResults,
+  saveReturnedPeopleReceipt,
+  settleRecruitingSearchReceipt,
+} from "../../../recruiting-terminal-collection.js";
+import {
   importRecruitingCandidateCsv,
-  PEOPLE_SEARCH_AUTOSAVE_KEY,
   RecruitingCsvImportError,
   RecruitingPeopleSearchError,
   savedSearchPeople,
   saveRecruitingPeopleSearch,
 } from "../../../recruiting-tools.js";
-import { recruitingRoundListText, roundOrder } from "../../../turn-end-guard.js";
+import { recruitingRoundDelivery, roundOrder } from "../../../turn-end-guard.js";
 import { withWorkNote, workEstimateAfterAgentRun } from "../../../work-estimate.js";
 import { persistMessageInTransaction } from "../../run-projection.js";
 import type { ActionToolDefinition, ToolCall, ToolOutput } from "../contract.js";
 import { effectKey } from "../effects.js";
-import { savedCandidateKeyForm, savedRoleCandidateKeys } from "./candidate-keys.js";
+import { savedCandidateKeyForm } from "./candidate-keys.js";
 import { asRequest, recruitingToolText } from "./definition.js";
 import { withEffect } from "./effects.js";
+import { registerSearchExclusions } from "../../../recruiting-source-exclusions.js";
 import { recruitingToolError } from "./errors.js";
 import type { RecruitingToolDeps, RecruitingTurn } from "./turn.js";
 import { loadTurn, turnLanguage } from "./turn.js";
@@ -96,7 +103,7 @@ async function repaired(
   // The tool acts on the conversation's role; import_csv still names it, so it gets that one.
   let args = Object.fromEntries(
     Object.entries(raw).flatMap(([key, value]) =>
-      key !== "roleId"
+      key !== "roleId" || raw.operation === "propose_search_budget"
         ? [[key, value]]
         : raw.operation === "import_csv"
           ? [[key, roleId ?? value]]
@@ -125,11 +132,16 @@ async function repaired(
       if (role) args = { ...args, expectedRoleRevision: role.revision };
     }
   }
-  if (args.operation === "calibration_round" && Array.isArray(args.candidateKeys) && roleId) {
+  if (
+    args.operation === "calibration_round" &&
+    Array.isArray(args.candidateKeys) &&
+    args.candidateKeys.every((key) => typeof key === "string") &&
+    roleId
+  ) {
     const fresh = await withoutShownBefore(
       deps.prisma,
       roleId,
-      (await savedRoleCandidateKeys(deps.prisma, roleId, args.candidateKeys)).map(String),
+      args.candidateKeys.map(savedCandidateKeyForm),
     );
     if (fresh.shownBefore && !fresh.keys.length)
       return {
@@ -164,16 +176,28 @@ async function shownRound(
   turn: RecruitingTurn,
   effectId: string,
   input: { groupOf?: Record<string, string> },
-  round: { roleId: string; candidateKeys: string[] },
+  round: {
+    roleId: string;
+    candidateKeys: string[];
+    roleTitle: string;
+    round: number;
+    calibrationSample: boolean;
+  },
   chinese: boolean,
+  artifacts: ArtifactStore,
+  rememberStorageKey: (key: string) => void,
 ) {
   const roleId = round.roleId;
   const keys = round.candidateKeys;
   const role = { roleId, userId: turn.run.userId, spaceId: turn.run.spaceId };
-  const counts = await requestCounts(tx, role);
-  const target = await requestTarget(tx, role, counts.counted);
-  const list = await recruitingRoundListText(tx, {
+  const facts = (await roleRequestFacts(tx, role, [roleId], undefined, keys)).get(roleId);
+  if (!facts) throw new Error("The current role request could not be read.");
+  const counts = facts.progress;
+  const delivery = await recruitingRoundDelivery(tx, {
+    roleTitle: round.roleTitle,
+    round: round.round,
     chinese,
+    qualifications: facts.candidates,
     threadId: turn.run.threadId,
     spaceId: turn.run.spaceId,
     roleId,
@@ -185,13 +209,27 @@ async function shownRound(
       ]),
     ),
   });
-  const countLine = roundCountLine(counts, keys.length, chinese, target);
-  const text = countLine ? `${list}\n\n${countLine}` : list;
+  const countLine = roundCountLine(counts, chinese);
+  const bytes = Buffer.from(delivery.csv, "utf8");
+  const name = `${round.calibrationSample ? "calibration" : "candidates"}-round-${round.round}.csv`;
+  const mimeType = "text/csv";
+  const stored = await artifacts.put({ name, mimeType, bytes }, turn.context);
+  rememberStorageKey(stored.id);
+  const row = await createResearchArtifact(tx, turn.actor, turn.run, turn.thread, {
+    name,
+    mimeType,
+    size: bytes.byteLength,
+    hash: createHash("sha256").update(bytes).digest("hex"),
+    storageKey: stored.id,
+    clientNonce: `calibration-csv:${effectId}`,
+  });
+  const attachment = messageBlockForArtifact(row);
+  const text = [delivery.text, countLine].filter(Boolean).join("\n\n");
   const posted = await persistMessageInTransaction(
     tx,
     turn.run,
     "bot",
-    [{ kind: "text", text, recruitingRoundList: { roundId: effectId } }],
+    [{ kind: "text", text, recruitingRoundList: { roundId: effectId } }, attachment],
     turn.run.trigger === "bot_message" ? false : undefined,
     `recruiting-round-list:${effectId}`,
   );
@@ -199,12 +237,14 @@ async function shownRound(
     eventSeq: posted.eventSeq,
     receipt: {
       ...counts,
-      ...roundStillMissing(counts.counted, target),
+      verifiedInResults: verifiedRequestCount(counts),
+      ...(counts.remaining ? { stillMissing: counts.remaining } : {}),
       shownToRecruiter: {
         messageId: posted.message.id,
         threadId: turn.run.threadId,
         roleId,
         listed: keys.length,
+        artifactId: attachment.artifactId,
       },
     },
   };
@@ -212,7 +252,11 @@ async function shownRound(
 
 function roundOutcome(value: unknown): ToolOutput {
   const { candidateKeys: _keys, ...receipt } = value as Record<string, unknown>;
-  return { ...receipt, status: "published" } as ToolOutput;
+  return {
+    ...receipt,
+    status: "published",
+    chatDelivery: "The recruiter can already see this round’s roster, evidence, progress and CSV in this conversation. This completes the list request. End here unless they still need a separate answer.",
+  } as ToolOutput;
 }
 
 /** The original call can resume in a new run of the same bot and conversation. */
@@ -234,7 +278,10 @@ async function replayRound(
   turn: RecruitingTurn,
   stored: Awaited<ReturnType<typeof storedRoundCall>>,
 ): Promise<ToolOutput> {
-  const result = stored?.result as { roleId?: string; candidateKeys?: string[] } | null;
+  const result = stored?.result as {
+    roleId?: string;
+    candidateKeys?: string[];
+  } | null;
   if (
     stored?.status !== "completed" ||
     !result?.roleId ||
@@ -249,19 +296,67 @@ async function replayRound(
       botId: turn.run.botId,
       role: "bot",
       clientNonce: `recruiting-round-list:${stored.id}`,
-      blocks: { array_contains: [{ kind: "text", recruitingRoundList: { roundId: stored.id } }] },
+      blocks: {
+        array_contains: [{ kind: "text", recruitingRoundList: { roundId: stored.id } }],
+      },
     },
-    select: { id: true },
+    select: { id: true, blocks: true },
   });
   if (!message) throw new Error("This recorded round has no visible list in this role chat.");
+  const file = Array.isArray(message.blocks)
+    ? message.blocks.find(
+        (block) =>
+          block &&
+          typeof block === "object" &&
+          !Array.isArray(block) &&
+          block.kind === "file" &&
+          block.mimeType === "text/csv",
+      )
+    : undefined;
+  const artifactId =
+    file && typeof file === "object" && !Array.isArray(file) && typeof file.artifactId === "string"
+      ? file.artifactId
+      : undefined;
+  const current = await requestCounts(deps.prisma, {
+    roleId: result.roleId,
+    userId: turn.run.userId,
+    spaceId: turn.run.spaceId,
+  });
   return roundOutcome({
     ...result,
+    ...current,
+    verifiedInResults: verifiedRequestCount(current),
+    stillMissing: current.remaining ?? undefined,
     shownToRecruiter: {
       messageId: message.id,
       threadId: turn.run.threadId,
       roleId: result.roleId,
       listed: result.candidateKeys.length,
+      ...(artifactId ? { artifactId } : {}),
     },
+  });
+}
+
+async function savedRowsForAgent(deps: RecruitingToolDeps, roleId: string | null, output: unknown) {
+  const rows = await savedSearchPeople(deps.prisma, output);
+  const keys = rows.flatMap((row) =>
+    typeof row.candidateKey === "string" ? [row.candidateKey] : [],
+  );
+  const assessments = roleId
+    ? await readRecruitingAssessments(deps.prisma, roleId, keys)
+    : new Map();
+  return rows.map((row) => {
+    const current = assessments.get(String(row.candidateKey));
+    return searchRowForAgent({
+      ...row,
+      requirements_assessment:
+        current?.sourceUrls !== undefined
+          ? current.summary
+          : "Not checked - awaiting cited evidence for the current requirements",
+      ...(current?.sourceUrls?.length
+        ? { requirementFindings: current.criteria, sourceUrls: current.sourceUrls }
+        : {}),
+    });
   });
 }
 
@@ -292,8 +387,68 @@ export function researchTool(deps: RecruitingToolDeps): ActionToolDefinition {
       }
       try {
         const input = RecruitingResearchToolInputSchema.parse(args);
+        if (
+          input.operation === "set_search_target" ||
+          input.operation === "resume_search" ||
+          input.operation === "set_search_budget" ||
+          input.operation === "propose_search_budget"
+        ) {
+          const output = await withEffect(
+            call,
+            NAME,
+            asRequest(args),
+            async (effect) =>
+              (await saveRoleSearchTarget(
+                deps.prisma,
+                turn.actor,
+                turn.run.id,
+                effect.effectId,
+                input,
+              )) as ToolOutput,
+            { atomic: deps.prisma },
+          );
+          if (
+            input.operation === "propose_search_budget" &&
+            output &&
+            typeof output === "object" &&
+            "eventSeq" in output &&
+            typeof output.eventSeq === "number"
+          )
+            await deps.events
+              .notify(turn.run.threadId, output.eventSeq)
+              .catch((error) => getLogger().error("budget question realtime notification", error));
+          if (input.operation === "set_search_target" || input.operation === "resume_search") {
+            const progress = RecruitingRequestProgressSchema.safeParse(output);
+            if (progress.success) {
+              const { searchBudget, ...facts } = progress.data;
+              return { ...facts, budgetStatus: recruitingSearchBudgetStatus(searchBudget) };
+            }
+          }
+          return output;
+        }
+        if (input.operation === "save_contact")
+          return withEffect(
+            call,
+            NAME,
+            asRequest(args),
+            async (effect) =>
+              (await saveRecruiterSuppliedContact(
+                deps.prisma,
+                turn.actor,
+                turn.run.id,
+                effect.effectId,
+                input,
+              )) as ToolOutput,
+            { atomic: deps.prisma },
+          );
         if (!deps.artifacts) throw new Error("Recruiting research requires artifact storage.");
         const artifacts = deps.artifacts;
+        if (input.operation === "set_exclusion_sources") {
+          const registered = await withEffect(call, NAME, asRequest(args), async () =>
+            registerSearchExclusions(deps.prisma, artifacts, turn, input));
+          const { candidateKeys, ...receipt } = registered as Awaited<ReturnType<typeof registerSearchExclusions>>;
+          return { ...receipt, excludedProfiles: candidateKeys.length };
+        }
         const research = actorOf(turn);
         let postedSeq: number | undefined;
         const output = await withEffect(
@@ -309,11 +464,16 @@ export function researchTool(deps: RecruitingToolDeps): ActionToolDefinition {
             if (input.operation === "calibration_round") {
               if (isBackgroundRunTrigger(turn.run.trigger))
                 throw new Error("This operation requires a visible role conversation.");
-              const chinese = (await turnLanguage(deps, turn)) === "zh";
+              const chinese = (input.replyLanguage ?? await turnLanguage(deps, turn)) === "zh";
+              let storageKey: string | undefined;
               return (await saveRecruitingCalibrationRound(
                 deps.prisma,
                 research.actor,
-                { runId: turn.run.id, effectId: effect.effectId, effectRequest: effect.request },
+                {
+                  runId: turn.run.id,
+                  effectId: effect.effectId,
+                  effectRequest: effect.request,
+                },
                 input,
                 async (tx, round) => {
                   try {
@@ -324,6 +484,10 @@ export function researchTool(deps: RecruitingToolDeps): ActionToolDefinition {
                       input,
                       round,
                       chinese,
+                      artifacts,
+                      (key) => {
+                        storageKey = key;
+                      },
                     );
                     postedSeq = posted.eventSeq;
                     return posted.receipt;
@@ -334,11 +498,37 @@ export function researchTool(deps: RecruitingToolDeps): ActionToolDefinition {
                     );
                   }
                 },
-              )) as ToolOutput;
+              ).catch(async (error) => {
+                if (storageKey) {
+                  // A lost commit acknowledgement may still own the file. Delete bytes only
+                  // after the database confirms that the round did not retain them.
+                  const saved = await deps.prisma.artifact
+                    .count({ where: { spaceId: turn.run.spaceId, storageKey } })
+                    .catch(() => null);
+                  if (saved === 0)
+                    await artifacts.remove(storageKey, turn.context).catch(() => undefined);
+                }
+                throw error;
+              })) as ToolOutput;
             }
             if (input.operation === "save_search")
               return (await saveRecruitingPeopleSearch(
-                { prisma: deps.prisma, artifacts },
+                {
+                  prisma: deps.prisma,
+                  artifacts,
+                  observedPage: async (id, binding) => {
+                    const page = await observedRecruitingResults(
+                      { prisma: deps.prisma, artifacts },
+                      id,
+                      turn.run,
+                    );
+                    if (page.state !== "saved") return null;
+                    await deps.prisma.$transaction((tx) =>
+                      settleRecruitingSearchReceipt(tx, call.scope, binding, id, true),
+                    );
+                    return page.output;
+                  },
+                },
                 trusted,
                 input,
                 turn.context,
@@ -364,7 +554,11 @@ export function researchTool(deps: RecruitingToolDeps): ActionToolDefinition {
         return input.operation === "save_search"
           ? ({
               ...(output as object),
-              candidateRows: (await savedSearchPeople(deps.prisma, output)).map(searchRowForAgent),
+              candidateRows: await savedRowsForAgent(
+                deps,
+                turn.thread.activeRecruitingRoleId,
+                output,
+              ),
             } as ToolOutput)
           : output;
       } catch (error) {
@@ -408,6 +602,7 @@ export function peopleSearchReturned(deps: RecruitingToolDeps) {
       threadId: call.scope.threadId,
     };
     const working = runningAgentRunId(returned);
+    let backgroundCollection = false;
     if (working) {
       await deps.jobs
         ?.enqueue(
@@ -416,6 +611,9 @@ export function peopleSearchReturned(deps: RecruitingToolDeps) {
             new Date(Date.now() + RECRUITING_AGENT_RUN_POLL_MS),
           ),
         )
+        .then(() => {
+          backgroundCollection = true;
+        })
         .catch((error) =>
           getLogger().warn("agent run follow-up not scheduled", { error: String(error) }),
         );
@@ -424,7 +622,33 @@ export function peopleSearchReturned(deps: RecruitingToolDeps) {
     const saved = working
       ? null
       : await saveAsItReturns(deps, call, endpoint, searchEffectId, returned);
-    const result = saved ?? returned;
+    const binding = ExaRunBinding.safeParse(
+      (returned as { recruitingSearchBinding?: unknown } | null)?.recruitingSearchBinding,
+    ).data;
+    const status = mcpObject(returned)?.status;
+    if (
+      binding &&
+      (status === "failed" || status === "cancelled" || (status === "completed" && saved))
+    ) {
+      await deps.prisma.$transaction((tx) =>
+        settleRecruitingSearchReceipt(
+          tx,
+          call.scope,
+          binding,
+          searchEffectId,
+          status === "completed",
+        ),
+      );
+    }
+    const publicRun = working ? { content: [{ type: "text", text: JSON.stringify({ id: working, status }) }] } : returned;
+    const result =
+      backgroundCollection && publicRun && typeof publicRun === "object"
+        ? {
+            ...publicRun,
+            backgroundCollection:
+              "The worker is already watching this search. It saves the results and notifies this role automatically. No routine or reminder is needed.",
+          }
+        : (saved ?? publicRun);
     return (countdown ? withWorkNote(result, countdown) : result) as JsonValue;
   };
 }
@@ -442,73 +666,41 @@ async function saveAsItReturns(
     const turn = await loadTurn(deps, call);
     const roleId = turn.thread.activeRecruitingRoleId;
     if (!roleId) return null;
-    const nobody = searchThatFoundNobody(returned, endpoint);
-    if (nobody) return nobody as Record<string, unknown>;
-    const research = actorOf(turn);
-    const artifacts = deps.artifacts;
-    // A brief saved in the same step moves the revision; one retry reads the new one.
-    for (const attempt of ["", ":2"]) {
-      const role = await deps.prisma.recruitingRole.findFirst({
-        where: {
-          id: roleId,
-          spaceId: turn.run.spaceId,
-          userId: turn.run.userId,
-          archivedAt: null,
-        },
-        select: { revision: true },
-      });
-      if (!role) return null;
-      const request = { operation: "save_search" as const, expectedRoleRevision: role.revision };
-      try {
-        const saved = (await withEffect(
-          call,
-          NAME,
-          request,
-          async (effect) =>
-            (await saveRecruitingPeopleSearch(
-              { prisma: deps.prisma, artifacts },
-              { ...research, effectId: effect.effectId, effectRequest: effect.request },
-              request,
-              turn.context,
-              searchEffectId,
-              async (found) => {
-                await keepProfileText(
-                  deps.prisma,
-                  { userId: turn.run.userId, spaceId: turn.run.spaceId, runId: turn.run.id },
-                  found,
-                );
-                await checkPeopleCriteria(
-                  deps.judge,
-                  deps.prisma,
-                  { roleId, spaceId: turn.run.spaceId, revision: role.revision },
-                  found,
-                  deps.profileReader,
-                );
-              },
-            )) as ToolOutput,
-          {
-            atomic: deps.prisma,
-            storedKey: `${PEOPLE_SEARCH_AUTOSAVE_KEY}${searchEffectId}${attempt}`,
-          },
-        )) as Record<string, unknown>;
-        const rows = await savedSearchPeople(deps.prisma, saved);
-        const counts = await requestCounts(deps.prisma, {
-          roleId,
-          userId: turn.run.userId,
-          spaceId: turn.run.spaceId,
-        });
-        return {
-          savedToResults: true,
-          ...counts,
-          people: rows.slice(0, PEOPLE_SHOWN).map(searchRowForAgent),
-          expectedRoleRevision: role.revision,
-        };
-      } catch (error) {
-        if (!(error instanceof RecruitingConflictError) && !isRetryableTransactionConflict(error))
-          throw error;
-      }
+    const services = { prisma: deps.prisma, artifacts: deps.artifacts };
+    const bound = ExaRunBinding.safeParse(
+      (returned as { recruitingSearchBinding?: unknown } | null)?.recruitingSearchBinding,
+    );
+    let receipt: Awaited<ReturnType<typeof saveReturnedPeopleReceipt>>;
+    if (bound.success && mcpObject(returned)?.status === "completed") {
+      const observed = await observedRecruitingResults(services, searchEffectId, turn.run);
+      if (observed.state === "empty") return observed.empty;
+      if (observed.state === "obsolete") return null;
+      receipt = observed;
+    } else {
+      const nobody = searchThatFoundNobody(returned, endpoint);
+      if (nobody) return nobody;
+      receipt = await saveReturnedPeopleReceipt(
+        services,
+        turn.run,
+        roleId,
+        searchEffectId,
+        turn.context,
+      );
     }
-    return null;
+    if (!receipt) return null;
+    const rows = await savedRowsForAgent(deps, roleId, receipt.output);
+    const counts = await requestCounts(deps.prisma, {
+      roleId,
+      userId: turn.run.userId,
+      spaceId: turn.run.spaceId,
+    });
+    return {
+      savedToResults: true,
+      newPeople: (receipt.output as { newPeople?: number }).newPeople,
+      ...counts,
+      people: rows.slice(0, PEOPLE_SHOWN),
+      expectedRoleRevision: receipt.revision,
+    };
   } catch (error) {
     getLogger().warn("people search not saved as it returned", { error: String(error) });
     return null;

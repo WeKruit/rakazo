@@ -36,10 +36,11 @@ function formatAnsweredState(
   answer: string | undefined,
   approval: boolean,
   secret: boolean,
-  outcome?: "created" | "cancelled",
+  outcome?: "created" | "cancelled" | "send_approved",
   actions?: AskBlock["actions"],
 ): string {
   if (secret) return t`Saved`;
+  if (outcome === "send_approved") return t`Approved`;
   if (!answer) return t`Answered`;
   if (!approval) return t`Answered: ${selectedAskActionLabel(answer, actions)}`;
   const label = actions?.find((action) => action.id === answer)?.label;
@@ -61,7 +62,7 @@ function formatAnsweredState(
 function approvalActionLabel(
   id: string,
   fallback: string,
-  outcome?: "created" | "cancelled",
+  outcome?: "created" | "cancelled" | "send_approved",
 ): string {
   if (id === "allow" && fallback === "Create address") return t`Create address`;
   if (id === "allow" && fallback === "Use this address") return t`Use this address`;
@@ -115,12 +116,14 @@ function secretFieldLabel(purpose: AskBlock["purpose"]): string {
 
 export function AskCard({
   block,
+  messageSequence,
   canAnswer,
   onAnswer,
   panel,
   suggestion,
 }: {
   block: AskBlock;
+  messageSequence?: number;
   canAnswer: boolean;
   onAnswer: (text: AskAnswer, username?: string) => Promise<void>;
   /** Inputs the question needs beyond its choices (such as votes on people); they answer the card. */
@@ -141,6 +144,7 @@ export function AskCard({
   return (
     <QuestionAskCard
       block={block}
+      messageSequence={messageSequence}
       canAnswer={canAnswer}
       onAnswer={onAnswer}
       panel={canAnswer && block.status !== "answered" ? panel : undefined}
@@ -228,6 +232,13 @@ function ConnectionAskCard({
           <span className="block text-[13px] text-muted-foreground">{connection.reason}</span>
         </span>
       </div>
+      {connection.drafts?.map((draft, index) => (
+        <article key={index} className="mt-3 min-w-0 border-t border-border pt-3 text-sm">
+          <p className="break-words">{draft.to.join(", ")}</p>
+          <p className="mt-1 break-words font-medium">{draft.subject}</p>
+          <p className="mt-2 whitespace-pre-wrap break-words">{draft.body}</p>
+        </article>
+      ))}
       {connected ? (
         <div className="mt-3">
           <SuccessPop label={t`Connected`} />
@@ -270,12 +281,14 @@ function ConnectionAskCard({
 
 function QuestionAskCard({
   block,
+  messageSequence,
   canAnswer,
   onAnswer,
   panel,
   suggestion,
 }: {
   block: AskBlock;
+  messageSequence?: number;
   canAnswer: boolean;
   onAnswer: (text: AskAnswer, username?: string) => Promise<void>;
   panel?: ReactNode;
@@ -291,6 +304,12 @@ function QuestionAskCard({
     block.requestedSchema ? askFormDefaults(block.requestedSchema) : {},
   );
   const formId = useId();
+  const title = block.approvalEffectId ? approvalTitle(block.text) : block.text;
+  const drafts = block.mailReply ? [block.mailReply] : block.reviewedEmails;
+  const context = drafts
+    ?.map(({ to, subject }) => [to.join(", "), subject].filter(Boolean).join(" · "))
+    .join(" / ");
+  const reviewTitle = context ? `${title} · ${context}` : title;
   const submitting = pendingAction !== null;
   const approvalActions = isApprovalAskBlock(block) ? block.actions : undefined;
   const askActions = block.actions;
@@ -306,6 +325,10 @@ function QuestionAskCard({
       )
     : answer;
   const loginInput = secretInput && block.credential?.auth.type === "login";
+  const decision = block.status === "answered" ? formatAnsweredState(
+    block.answer, Boolean(block.approvalEffectId), secretInput,
+    askActions?.find((action) => action.id === block.answer)?.outcome, askActions,
+  ) : undefined;
   const secretLabel = loginInput ? t`Password` : secretFieldLabel(block.purpose);
 
   async function submitAnswer(value: string) {
@@ -356,8 +379,8 @@ function QuestionAskCard({
   return (
     <fieldset
       data-testid={secretInput ? "secret-ask-card" : undefined}
-      aria-label={block.mailReply ? t`Mail` : block.text}
-      className="min-w-0 w-full max-w-2xl rounded-2xl border border-border bg-card px-5 py-4"
+      aria-label={block.mailReply ? t`Mail` : reviewTitle}
+      className="min-w-0 w-full max-w-2xl rounded-2xl border border-border bg-card px-3 py-3 sm:px-5 sm:py-4"
     >
       {block.mailReply ? (
         <MailReplyAskContent reply={block.mailReply} canAnswer={canAnswer} onAnswer={onAnswer} />
@@ -365,7 +388,7 @@ function QuestionAskCard({
         <>
           <div className="text-base leading-relaxed text-foreground">
             <ChatMarkdown>
-              {block.approvalEffectId ? approvalTitle(block.text) : block.text}
+              {title}
             </ChatMarkdown>
           </div>
           {secretInput && block.credential ? (
@@ -378,21 +401,23 @@ function QuestionAskCard({
                 : block.credential.origin}
             </div>
           ) : null}
-          {block.detail && !secretInput && (canAnswer || block.status === "answered") ? (
-            <pre className="mt-3 max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-xl bg-muted px-3.5 py-3 font-sans text-sm leading-relaxed text-foreground">
+          {block.detail && !secretInput && (block.approvalEffectId ? canAnswer && block.status !== "answered" : canAnswer || block.status === "answered") ? (
+            <pre className="mt-3 min-w-0 max-w-full whitespace-pre-wrap [overflow-wrap:anywhere] rounded-xl bg-muted px-3 py-3 font-sans text-sm leading-relaxed text-foreground">
               {block.detail}
             </pre>
+          ) : null}
+          {(!canAnswer || block.status === "answered") && block.approvalEffectId && block.detail && !secretInput ? (
+            <details data-approval-id={block.approvalEffectId} className="mt-3 text-sm">
+              <summary className="cursor-pointer [overflow-wrap:anywhere]">
+                <Trans>View details</Trans>{messageSequence !== undefined && <> · #{messageSequence}</>} · {decision ?? t`No longer active`} · {context || title}
+              </summary>
+              <pre className="mt-2 min-w-0 max-w-full whitespace-pre-wrap [overflow-wrap:anywhere] rounded-xl bg-muted px-3 py-3 font-sans">{block.detail}</pre>
+            </details>
           ) : null}
           {panel ? <div className="mt-3.5">{panel}</div> : null}
           {block.status === "answered" ? (
             <div className="mt-3.5 whitespace-pre-wrap text-[13.5px] font-medium text-success">
-              {formatAnsweredState(
-                block.answer,
-                Boolean(block.approvalEffectId),
-                secretInput,
-                askActions?.find((action) => action.id === block.answer)?.outcome,
-                askActions,
-              )}
+              {decision}
             </div>
           ) : !canAnswer ? (
             <div className="mt-3.5 text-[13.5px] font-medium text-muted-foreground">

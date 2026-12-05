@@ -1,3 +1,38 @@
+import { registerStageRoleContacts } from "./recruiting-stage-contacts.js";
+import { readRoleReport } from "./history-retrieval.js";
+import {
+  type DecisionPerson,
+  candidateConsideration,
+  candidateDecisionTarget,
+  persistRoleDecisionPeople,
+  readRoleDecisionPeople,
+  setCandidateDecisionInTransaction,
+} from "./recruiting-role-decisions.js";
+export { readRoleDecisionPeople } from "./recruiting-role-decisions.js";
+import {
+  roleDirectoryMembershipSql,
+  readRoleMailContacts,
+  type RoleMailContact,
+  readRoleMailContactAliases,
+} from "./recruiting-role-mail-contacts.js";
+import {
+  candidateCrmIdentities,
+  candidateMatchesText,
+} from "./recruiting-candidate-identities.js";
+export {
+  listRecruitingRoleCandidateIdentities,
+  readRecruitingSubsetPopulation,
+} from "./recruiting-candidate-identities.js";
+
+export {
+  attachedCrmTarget,
+  calibrationRoundView,
+  candidateProfilePages,
+  crmBindingReceipt,
+  crmSourceSync,
+  requireRole as requireRecruitingRoleForRead,
+};
+
 import { createHash, randomUUID } from "node:crypto";
 import type { AdapterContext, MemoryCommitRequest } from "@rakazo/adapter-kit";
 import type {
@@ -35,6 +70,7 @@ import {
   CreateRecruitingRoleInput,
   EditRecruitingCriteriaInput,
   EffectApprovalAnsweredPayloadSchema,
+  GROUP_MEMBER_MIN,
   ListRecruitingCandidateSourcesInput,
   ListRecruitingCandidateSourcesOutput,
   ListRecruitingCandidatesInput,
@@ -44,9 +80,7 @@ import {
   MessageBlock as MessageBlockSchema,
   ProductEventSchema,
   RecordRecruitingProfileViewInput,
-  RecruitingCandidateConsiderationSchema,
   RecruitingCandidateFeedbackSelectionSchema,
-  RecruitingCandidateReportSchema,
   RecruitingCrmBindingInputSchema,
   RecruitingCrmImportArgsSchema,
   RecruitingCrmImportInputSchema,
@@ -100,26 +134,70 @@ import {
   createThreadMessageInTransaction,
   humanMessageInclude,
   isNativeHumanMessage,
+  nativeRecruiterDeliveryKey,
+  roleSourceNonce,
   loadRunHumanSources,
 } from "./messages.js";
 import {
+  type ExaAssessmentEvidence,
   readRecruitingAssessments,
+  readRecruitingCandidateReports,
   recruitingAssessmentFields,
-  saveRecruitingAssessments,
+  releaseRecruitingDiscovery,
+  saveExaAssessments,
 } from "./recruiting-assessments.js";
+import {
+  applyRecruitingSearchInstruction,
+  budgetProposalRole,
+  proposeRecruitingSearchBudget,
+} from "./recruiting-budget-grant.js";
+import {
+  approveLatestCalibrationRound,
+  recordCalibrationRejection,
+  replayCalibrationRejection,
+} from "./recruiting-calibration-feedback.js";
 import { carryCriteriaEdit } from "./recruiting-criteria-merge.js";
 import {
-  RECRUITING_GRADES,
-  recordFirstGrades,
-  recordRecruitingVerdict,
-} from "./recruiting-person-record.js";
+  RecruitingCalibrationRoundError,
+  RecruitingConflictError,
+  RecruitingSourceCheckError,
+  staleRoleRevision,
+} from "./recruiting-errors.js";
+import { requestPresentationPeople } from "./recruiting-request-ownership.js";
+import { recordFirstGrades, recordRecruitingVerdict } from "./recruiting-person-record.js";
+import {
+  assignQualifiedRequestPeople,
+  continueChangedRoleDiscovery,
+  continueRoleDiscovery,
+  currentCandidateQualification,
+  readCalibrationRejection,
+  roleRequestFacts,
+} from "./recruiting-request-progress.js";
 import {
   listRecruitingSavedProfiles,
   mergeRecruitingProfileFacts,
 } from "./recruiting-saved-profiles.js";
 import { readRecruiterVerdicts } from "./recruiting-search-quality.js";
+import {
+  canSaveTerminalResult,
+  type ObservedTerminalRequest,
+  settlePublishedTerminal,
+} from "./recruiting-terminal-delivery.js";
 import { findRoleCampaign, roleCampaignKey } from "./role-campaigns.js";
 import { IsolationError, scoped } from "./scope.js";
+
+export {
+  RecruitingCalibrationRoundError,
+  RecruitingConflictError,
+  RecruitingSourceCheckError,
+} from "./recruiting-errors.js";
+
+import {
+  gradeShown,
+  originalExaGradesSql,
+  readOriginalExaGrades,
+  SEARCH_MATCH_TIERS,
+} from "./recruiting-exa-grades.js";
 import { withTransactionRetry } from "./transaction-retry.js";
 
 type Tx = Prisma.TransactionClient;
@@ -127,38 +205,6 @@ type RoleSnapshot = {
   role: RecruitingRole;
   revision: RecruitingRoleRevision;
 };
-
-/**
- * A source reference that is the actor's own but does not check out. Still an IsolationError
- * for every caller; its message says what to change so the save can be repeated at once.
- */
-export class RecruitingSourceCheckError extends IsolationError {
-  constructor(sourceRefId: string, problem: string) {
-    super(
-      `Source ${JSON.stringify(sourceRefId)}: ${problem} This is a fixable check, not an outage.`,
-    );
-    this.name = "RecruitingSourceCheckError";
-  }
-}
-
-export class RecruitingConflictError extends Error {
-  constructor(
-    message = "Recruiting revision changed",
-    /** The record's current revision, when the conflict is a stale expected revision. */
-    readonly currentRevision?: number,
-  ) {
-    super(message);
-    this.name = "RecruitingConflictError";
-  }
-}
-
-/** A call that named a role revision other than the current one: both revisions, as facts. */
-function staleRoleRevision(current: number, expected: number) {
-  return new RecruitingConflictError(
-    `The role is at revision ${current}; this call named revision ${expected}.`,
-    current,
-  );
-}
 
 const TRANSACTION_SCOPE = Symbol.for("prisma.client.transaction.scope_context");
 const transactionReads = new WeakMap<object, Map<string, Promise<unknown>>>();
@@ -531,6 +577,7 @@ async function createRoleInTransaction(tx: Tx, actor: Actor, input: CreateRoleIn
       currentRevisionId: randomUUID(),
     },
   });
+  await registerStageRoleContacts(tx, role.id);
   await tx.recruitingRoleRevision.create({
     data: { id: role.currentRevisionId, roleId: role.id, revision: 1, ...definitionData(input) },
   });
@@ -630,16 +677,20 @@ export function recruitingCrmConversationId(
     .digest("hex")}`;
 }
 
-/** Display locators only. Actual workspace reads still validate the complete binding and current access. */
-export async function getRecruitingGroupCrmReferences(
+/** Directory identities for owned role conversations, including saved CRM locators from before native binding. */
+export async function getRecruitingGroupLinks(
   prisma: Pick<PrismaClient, "$queryRaw">,
   actor: Actor,
-  groupIds: string[],
-): Promise<Map<string, RecruitingCrmRoleReference>> {
-  if (!groupIds.length) return new Map();
+  selection: string[] | { archived: boolean },
+) {
+  type Link = { threadId: string; roleId?: string; crmRoleReference?: RecruitingCrmRoleReference };
+  const result = new Map<string, Link>();
+  if (Array.isArray(selection) && !selection.length) return result;
   const rows = await prisma.$queryRaw<
     Array<{
       groupId: string;
+      threadId: string;
+      directoryRoleId: string | null;
       roleId: string | null;
       bindingEffectId: string | null;
       bindingResult: unknown;
@@ -648,7 +699,9 @@ export async function getRecruitingGroupCrmReferences(
       sourceRevision: number | null;
     }>
   >(Prisma.sql`
-    SELECT g.id AS "groupId", r.id AS "roleId", r."crmBindingEffectId" AS "bindingEffectId",
+    SELECT g.id AS "groupId", t.id AS "threadId",
+      CASE WHEN r."sourceThreadId"=t.id AND (r."archivedAt" IS NULL OR g."archivedAt" IS NOT NULL)
+        THEN r.id END AS "directoryRoleId", r.id AS "roleId", r."crmBindingEffectId" AS "bindingEffectId",
       e.result AS "bindingResult",
       COALESCE(e.kind='recruiting_crm_target' AND e.status='completed'
         AND er."userId"=${actor.userId} AND er."spaceId"=${actor.spaceId}, false) AS "ownerMatches",
@@ -668,30 +721,40 @@ export async function getRecruitingGroupCrmReferences(
       AND s."userId"=${actor.userId} AND s."spaceId"=${actor.spaceId}
     WHERE g."userId"=${actor.userId} AND g."spaceId"=${actor.spaceId}
       AND t."userId"=${actor.userId} AND t."spaceId"=${actor.spaceId}
-      AND g.id IN (${Prisma.join(groupIds)})
+      AND ${
+        Array.isArray(selection)
+          ? Prisma.sql`g.id IN (${Prisma.join(selection)})`
+          : Prisma.sql`g."archivedAt" IS ${selection.archived ? Prisma.sql`NOT NULL` : Prisma.sql`NULL`}
+            AND (SELECT count(*) FROM chat_group_members m JOIN bots b ON b.id=m."botId"
+                 WHERE m."groupId"=g.id AND b."archivedAt" IS NULL) >= ${GROUP_MEMBER_MIN}`
+      }
+      ORDER BY g.pinned DESC, g."updatedAt" DESC, g.id
   `);
-  const result = new Map<string, RecruitingCrmRoleReference>();
   for (const row of rows) {
+    const link: Link = { threadId: row.threadId };
+    if (row.directoryRoleId) link.roleId = row.directoryRoleId;
     if (row.bindingEffectId) {
       const saved = row.bindingResult as { roleId?: unknown; target?: unknown } | null;
       const parsed = RecruitingCrmTargetSchema.safeParse(saved?.target);
-      if (!row.ownerMatches || saved?.roleId !== row.roleId || !parsed.success) continue;
-      const target = parsed.data;
-      result.set(row.groupId, {
-        sourceId: target.mcpServerId,
-        serverRevision: target.serverRevision,
-        organizationId: target.organizationId,
-        crmRoleId: target.crmRoleId,
-      });
+      if (row.ownerMatches && saved?.roleId === row.roleId && parsed.success) {
+        const target = parsed.data;
+        link.crmRoleReference = {
+          sourceId: target.mcpServerId,
+          serverRevision: target.serverRevision,
+          organizationId: target.organizationId,
+          crmRoleId: target.crmRoleId,
+        };
+      }
     } else {
       const reference = RecruitingCrmRoleReferenceSchema.safeParse(row.reference);
       if (reference.success && recruitingCrmConversationId(actor, reference.data) === row.groupId)
         // This UI locator follows its source epoch; actual binding proofs above remain unchanged.
-        result.set(row.groupId, {
+        link.crmRoleReference = {
           ...reference.data,
           serverRevision: row.sourceRevision ?? reference.data.serverRevision,
-        });
+        };
     }
+    if (link.roleId || link.crmRoleReference) result.set(row.groupId, link);
   }
   return result;
 }
@@ -705,9 +768,9 @@ export async function authorizeRecruitingCrmRoleReference(
   const thread = await requireThread(tx, actor, threadId);
   if (!thread.groupId) throw new IsolationError();
   if (recruitingCrmConversationId(actor, reference) === thread.groupId) return;
-  const current = (await getRecruitingGroupCrmReferences(tx, actor, [thread.groupId])).get(
+  const current = (await getRecruitingGroupLinks(tx, actor, [thread.groupId])).get(
     thread.groupId,
-  );
+  )?.crmRoleReference;
   if (
     !current ||
     current.sourceId !== reference.sourceId ||
@@ -1106,6 +1169,7 @@ async function reviseRoleInTransaction(
   const sourceThread = authorizedThread ?? (await requireThread(tx, actor, role.sourceThreadId));
   await syncRoleGroupName(tx, actor, sourceThread, title, role.title);
   await recordRecruitingChange(tx, actor, sourceThread, role.id);
+  await continueChangedRoleDiscovery(tx, { ...actor, roleId: role.id }, `revision:${revision.id}`);
   return roleSnapshot(tx, {
     ...role,
     title,
@@ -1254,12 +1318,18 @@ export async function editRecruitingCriteria(
           ? []
           : [`Requirement: ${original.statement} → ${updated.statement}`];
       });
-      return criterion.priority === edit.priority && !changedAtoms.length
+      const verificationMethod =
+        edit.verificationMethod ?? (changedAtoms.length ? undefined : criterion.verificationMethod);
+      const methodChanged = verificationMethod !== criterion.verificationMethod;
+      return criterion.priority === edit.priority && !changedAtoms.length && !methodChanged
         ? []
         : [
             {
-              criterion: { ...criterion, priority: edit.priority, expression },
+              criterion: { ...criterion, priority: edit.priority, expression, verificationMethod },
               description: [
+                ...(edit.verificationMethod && methodChanged
+                  ? [`Verification method: ${edit.verificationMethod}`]
+                  : []),
                 ...(criterion.priority !== edit.priority
                   ? [
                       `Priority: ${criterion.priority === "hard" ? "Required" : "Preferred"} → ${edit.priority === "hard" ? "Required" : "Preferred"}`,
@@ -1701,15 +1771,6 @@ async function requireRunSource(
   return { source: hint, answers };
 }
 
-function compareHumanMessages(
-  left: Pick<SourceMessage, "threadId" | "seq" | "createdAt">,
-  right: Pick<SourceMessage, "threadId" | "seq" | "createdAt">,
-): number {
-  return left.threadId === right.threadId
-    ? left.seq - right.seq
-    : left.createdAt.getTime() - right.createdAt.getTime();
-}
-
 /**
  * The message a decision on people or a round cites: the newest recruiter answer the run holds
  * (a card's answer is the paused call's result), else the run's own message. The runtime's hint
@@ -1783,23 +1844,13 @@ function verifiedFeedbackChoice(
   return selected.choice;
 }
 
-function candidateConsideration(actor: Actor, value: Prisma.JsonValue | null) {
-  if (value === null) return null;
-  const state = RecruitingCandidateConsiderationSchema.parse(value);
-  if (state.source.actor.userId !== actor.userId || state.source.actor.spaceId !== actor.spaceId)
-    throw new IsolationError();
-  return state;
-}
-
 async function requireCandidateConsideration(
   tx: Tx,
   actor: Actor,
   roleId: string,
   candidateKey: string,
 ) {
-  const candidate = await tx.recruitingCandidate.findUnique({
-    where: { roleId_candidateKey: { roleId, candidateKey } },
-  });
+  const [candidate] = await readRoleDecisionPeople(tx, actor, roleId, [candidateKey]);
   if (!candidate) throw new IsolationError();
   const state = candidateConsideration(actor, candidate.consideration);
   if (state?.operation === "hold" || state?.operation === "pass")
@@ -1808,96 +1859,6 @@ async function requireCandidateConsideration(
         ? "Candidate is on hold for this role"
         : "Candidate is not being pursued for this role",
     );
-}
-
-async function candidateDecisionTarget(
-  tx: Tx,
-  actor: Actor,
-  roleId: string,
-  keys: readonly string[],
-  revisions: { candidateKey: string; expectedRevision: number }[],
-  operation: "hold" | "pass" | "resume",
-  human: SourceMessage,
-  allowRecorded = false,
-) {
-  if (!isNativeHumanMessage(human)) throw new IsolationError();
-  const candidates = await tx.recruitingCandidate.findMany({
-    where: { roleId, candidateKey: { in: [...keys] } },
-    select: { candidateKey: true, revision: true, consideration: true },
-  });
-  if (candidates.length !== keys.length) throw new IsolationError();
-  const existing = new Map(
-    candidates.map((candidate) => [
-      candidate.candidateKey,
-      candidateConsideration(actor, candidate.consideration),
-    ]),
-  );
-  const recorded = candidates.filter((candidate) => {
-    const prior = existing.get(candidate.candidateKey);
-    return prior?.source.messageId === human.id && prior.operation === operation;
-  });
-  if (allowRecorded && recorded.length) {
-    if (recorded.length !== keys.length) throw new RecruitingConflictError();
-    return { candidates, recorded: true };
-  }
-  for (const candidate of candidates) {
-    const expected = revisions.find((item) => item.candidateKey === candidate.candidateKey)!;
-    const prior = existing.get(candidate.candidateKey);
-    if (
-      candidate.revision !== expected.expectedRevision ||
-      (prior &&
-        (prior.source.messageId === human.id ||
-          compareHumanMessages(human, {
-            ...prior.source,
-            createdAt: new Date(prior.source.createdAt),
-          }) <= 0))
-    )
-      throw new RecruitingConflictError();
-  }
-  return { candidates, recorded: false };
-}
-
-async function setCandidateDecisionInTransaction(
-  tx: Tx,
-  actor: Actor,
-  roleId: string,
-  keys: readonly string[],
-  revisions: { candidateKey: string; expectedRevision: number }[],
-  operation: "hold" | "pass" | "resume",
-  human: SourceMessage,
-  quote: string,
-  allowRecorded = false,
-) {
-  const { candidates, recorded } = await candidateDecisionTarget(
-    tx,
-    actor,
-    roleId,
-    keys,
-    revisions,
-    operation,
-    human,
-    allowRecorded,
-  );
-  if (recorded) return "already_recorded" as const;
-  const consideration = RecruitingCandidateConsiderationSchema.parse({
-    operation,
-    source: {
-      messageId: human.id,
-      threadId: human.threadId,
-      seq: human.seq,
-      createdAt: human.createdAt.toISOString(),
-      quote,
-      actor: { userId: actor.userId, spaceId: actor.spaceId },
-    },
-  });
-  for (const candidate of candidates) {
-    const changed = await tx.recruitingCandidate.updateMany({
-      where: { roleId, candidateKey: candidate.candidateKey, revision: candidate.revision },
-      data: { revision: { increment: 1 }, consideration },
-    });
-    if (changed.count !== 1) throw new RecruitingConflictError();
-  }
-  return "recorded" as const;
 }
 
 export async function authorizeRecruitingFeedbackMessage(
@@ -1951,13 +1912,20 @@ export async function authorizeRecruitingFeedbackMessage(
     select: { candidateKey: true },
   });
   if (candidates.length !== selected.candidateKeys.length) throw new IsolationError();
-  if (selected.choice === "good_example" || selected.choice === "not_fit")
+  if (selected.choice === "good_example" || selected.choice === "not_fit") {
     await recordRecruitingVerdict(tx, actor, {
       roleId: role.id,
       candidateKeys: selected.candidateKeys,
       fit: selected.choice,
       messageId: messageId ?? null,
     });
+    if (selected.choice === "not_fit")
+      await continueChangedRoleDiscovery(
+        tx,
+        { ...actor, roleId: role.id },
+        `decision:${messageId}`,
+      );
+  }
 }
 
 export async function readRecruitingFeedbackContext(
@@ -1971,6 +1939,7 @@ export async function readRecruitingFeedbackContext(
     expectedRoleRevision?: number;
     sourceRefs: readonly RecruitingSourceRef[];
     candidateKeys?: readonly string[];
+    verifyRoundDirection?: boolean;
   },
 ): Promise<{
   source: RecruitingSourceRef;
@@ -1980,7 +1949,12 @@ export async function readRecruitingFeedbackContext(
   choice?: RecruitingCandidateFeedbackSelection["choice"];
 }> {
   return prisma.$transaction(async (tx) => {
-    const { message: _message, ...result } = await feedbackContextInTransaction(tx, actor, input);
+    const { message, ...result } = await feedbackContextInTransaction(tx, actor, input);
+    if (input.verifyRoundDirection &&
+        (!isNativeHumanMessage(message) || !MessageBlockSchema.array().parse(message.blocks)
+          .some(block => block.kind === "text" && block.text.includes(input.intent.quote)))) {
+      throw new RecruitingSourceCheckError(result.source.id, "Quote the recruiter's actual next-round instruction from this message.");
+    }
     return result;
   });
 }
@@ -2018,10 +1992,12 @@ async function feedbackContextInTransaction(
       new Set(input.candidateKeys).size !== input.candidateKeys.length
     )
       throw new IsolationError();
-    const candidates = await tx.recruitingCandidate.findMany({
-      where: { roleId: workspace.role.id, candidateKey: { in: [...input.candidateKeys] } },
-      select: { candidateKey: true },
-    });
+    const candidates = await readRoleDecisionPeople(
+      tx,
+      actor,
+      workspace.role.id,
+      input.candidateKeys,
+    );
     if (candidates.length !== input.candidateKeys.length) throw new IsolationError();
   }
   let choice: RecruitingCandidateFeedbackSelection["choice"] | undefined;
@@ -2087,7 +2063,7 @@ export async function prepareNativeRecruitingCandidateDecision(
   const operation = input.operation;
   return prisma.$transaction(async (tx) => {
     const context = await nativeCandidateDecisionContext(tx, actor, trusted, input);
-    await candidateDecisionTarget(
+    const { candidates } = await candidateDecisionTarget(
       tx,
       actor,
       input.roleId,
@@ -2097,7 +2073,7 @@ export async function prepareNativeRecruitingCandidateDecision(
       context.message,
       true,
     );
-    const profiles = await candidateProfiles(tx, actor, input.roleId, input.candidateKeys);
+    const profiles = await candidateProfiles(tx, actor, input.roleId, candidates);
     if (profiles.some((profile) => !profile.name?.trim()) || !context.workspace.role.title.trim())
       throw new IsolationError();
     return {
@@ -2106,6 +2082,31 @@ export async function prepareNativeRecruitingCandidateDecision(
       operation,
     };
   });
+}
+
+async function lockNativeFeedbackEffect(
+  tx: Tx,
+  actor: Actor,
+  trusted: NativeCandidateDecisionContext & { effectId: string },
+  input: RecruitingFeedbackInput,
+) {
+  const authorized = await lockLiveRecruitingRun(tx, actor, trusted.runId, false);
+  const { run } = authorized;
+  if (run.threadId !== trusted.threadId || run.botId !== trusted.botId) throw new IsolationError();
+  await tx.$queryRaw(
+    Prisma.sql`SELECT "id" FROM "external_effects" WHERE "id" = ${trusted.effectId} FOR UPDATE`,
+  );
+  const effect = await tx.externalEffect.findFirst({
+    where: {
+      id: trusted.effectId,
+      spaceId: actor.spaceId,
+      runId: run.id,
+      kind: "recruiting_feedback",
+    },
+  });
+  if (!effect || stableJsonValue(effect.request) !== stableJsonValue(input))
+    throw new IsolationError();
+  return { authorized, run, effect };
 }
 
 export async function executeNativeRecruitingCandidateDecision(
@@ -2124,23 +2125,7 @@ export async function executeNativeRecruitingCandidateDecision(
     throw new IsolationError();
   const decision = input.operation;
   return prisma.$transaction(async (tx) => {
-    const authorized = await lockLiveRecruitingRun(tx, actor, trusted.runId, false);
-    const { run } = authorized;
-    if (run.threadId !== trusted.threadId || run.botId !== trusted.botId)
-      throw new IsolationError();
-    await tx.$queryRaw(
-      Prisma.sql`SELECT "id" FROM "external_effects" WHERE "id" = ${trusted.effectId} FOR UPDATE`,
-    );
-    const effect = await tx.externalEffect.findFirst({
-      where: {
-        id: trusted.effectId,
-        spaceId: actor.spaceId,
-        runId: run.id,
-        kind: "recruiting_feedback",
-      },
-    });
-    if (!effect || stableJsonValue(effect.request) !== stableJsonValue(input))
-      throw new IsolationError();
+    const { authorized, run, effect } = await lockNativeFeedbackEffect(tx, actor, trusted, input);
     if (effect.status === "completed") {
       const result = effect.result as {
         status?: unknown;
@@ -3187,7 +3172,7 @@ async function approvalAnswerProof(
   return { run, proof };
 }
 
-async function createResearchArtifact(
+export async function createResearchArtifact(
   tx: Tx,
   actor: Actor,
   run: { id: string; botId: string },
@@ -3526,7 +3511,19 @@ export function recruitingPeopleSearchReceipt(
   captured: {
     /** Completed connector calls of this run the rows were read from. */
     sources: ReadonlyArray<{ effectId: string; toolName: string; host: string }>;
-    rows: ReadonlyArray<{ rowIndex: number; sourceEffectId: string; row: Record<string, unknown> }>;
+    rows: ReadonlyArray<{
+      rowIndex: number;
+      sourceEffectId: string;
+      binding?: {
+        roleId: string;
+        revision: number;
+        requestId: string | null;
+        creationKey: string;
+        recheck?: boolean;
+      };
+      assessment?: ExaAssessmentEvidence;
+      row: Record<string, unknown>;
+    }>;
     truncated: boolean;
   },
 ) {
@@ -3544,54 +3541,14 @@ export function recruitingPeopleSearchReceipt(
  * Save the people a people-search connector returned earlier in this run as one unassessed
  * candidate page on the thread's role. Every source must be a completed call of this run.
  */
-/** The grades a search may give a person it found; anything else is not saved as a grade. */
-const SEARCH_MATCH_TIERS: ReadonlySet<string> = new Set(RECRUITING_GRADES);
-
-/** The grade a saved search row shows the agent: its tier, score and the requirements not shown. */
-function gradeShown(entry: { row: Record<string, unknown>; check?: unknown }, already: boolean) {
-  if (already) return { alreadyGraded: true };
-  const check = entry.check as
-    | {
-        match_tier?: unknown;
-        match_score?: unknown;
-        criteria?: { statement: string; level: string; avoid?: boolean }[];
-      }
-    | undefined;
-  const tier = check?.match_tier ?? entry.row.match_tier;
-  if (typeof tier !== "string" || !SEARCH_MATCH_TIERS.has(tier)) return {};
-  const said = (level: string, avoid: boolean) =>
-    (check?.criteria ?? [])
-      .filter((item) => item.level === level && !!item.avoid === avoid)
-      .map((item) => item.statement.slice(0, 80));
-  const notShown = said("silent", false);
-  const unchecked = said("not_checked", false);
-  const doesNotMeet = said("opposite", false);
-  const turnedDownFor = said("opposite", true);
-  return {
-    grade: tier,
-    score: check?.match_score ?? entry.row.match_score ?? null,
-    ...(doesNotMeet.length ? { doesNotMeet } : {}),
-    ...(notShown.length ? { notShown } : {}),
-    ...(unchecked.length ? { unchecked } : {}),
-    ...(turnedDownFor.length ? { sameAsTurnedDown: turnedDownFor } : {}),
-  };
-}
-
-/** The people of a role who already have a grade. */
-export async function listRecruitingGradedCandidateKeys(
-  prisma: Pick<PrismaClient, "$queryRaw">,
-  roleId: string,
-): Promise<string[]> {
-  const rows = await prisma.$queryRaw<{ candidateKey: string }[]>(Prisma.sql`
-    SELECT c."candidateKey" FROM "recruiting_candidates" c
-    WHERE c."roleId" = ${roleId} AND c."grade" IS NOT NULL`);
-  return rows.map((row) => row.candidateKey);
-}
-
 export async function saveRecruitingCandidatePeopleSearch(
   prisma: PrismaClient,
   actor: Actor,
-  trusted: LiveRunRef & { effectId: string; effectRequest: unknown },
+  trusted: LiveRunRef & {
+    effectId: string;
+    effectRequest: unknown;
+    observedTerminal?: ObservedTerminalRequest;
+  },
   raw: PeopleSearchInput,
   captured: Parameters<typeof recruitingPeopleSearchReceipt>[1] & {
     outputArtifact: RecruitingResearchArtifactInput;
@@ -3629,8 +3586,15 @@ export async function saveRecruitingCandidatePeopleSearch(
     // whatever became of the run that asked (a stop, a lost lease), so the run's state is not read.
     if (saving.status !== "executing" || !thread.activeRecruitingRoleId) throw new IsolationError();
     const role = await requireRole(tx, actor, thread.activeRecruitingRoleId, true, thread);
+    if (
+      trusted.observedTerminal &&
+      !(await canSaveTerminalResult(tx, role, trusted.observedTerminal))
+    )
+      return null;
     if (!role.currentRevisionId || role.revision !== input.expectedRoleRevision)
       throw new RecruitingConflictError();
+    if (captured.rows.some((entry) => entry.binding && entry.binding.roleId !== role.id))
+      throw new IsolationError();
     const sourceIds = [...new Set(captured.sources.map((source) => source.effectId))];
     const completedSources = await tx.externalEffect.count({
       where: { id: { in: sourceIds }, spaceId: actor.spaceId, runId: run.id, status: "completed" },
@@ -3649,7 +3613,10 @@ export async function saveRecruitingCandidatePeopleSearch(
       file.clientNonce !== `recruiting-people-search:${saving.id}`
     )
       throw new IsolationError();
-    const graded = new Set(await listRecruitingGradedCandidateKeys(tx, role.id));
+    const gradeKeys = captured.rows.flatMap(
+      ({ row }) => normalizeRecruitingCandidateRow(row, { schemaKnown: true }).candidateKey ?? [],
+    );
+    const graded = await readOriginalExaGrades(tx, role.id, gradeKeys);
     const saved = await saveUnassessedCandidatePage(
       tx,
       actor,
@@ -3681,6 +3648,13 @@ export async function saveRecruitingCandidatePeopleSearch(
           },
           /** People never returned before for this role. */
           profileFactsVersion: 1,
+          // The projection reads this immutable artifact. Record the eligible originals when it is queued.
+          languageCheckRows: Object.fromEntries(candidateRows.flatMap(({ rowIndex }) => {
+            const { row, assessment } = captured.rows[rowIndex]!;
+            if (typeof row._profile_text !== "string" || !row._profile_text.trim()) return [];
+            const ids = assessment?.hardCriteria.filter(f => f.verificationMethod === "spoken_language" && !f.languageCheck).map(f => f.id);
+            return ids?.length ? [[rowIndex, ids]] : [];
+          })),
           newPeople: candidateRows.filter((row) => !row.alreadyInPool).length,
           outputArtifact: { artifactId: artifact.id, sha256: artifact.hash },
           candidateRows: candidateRows.map((row) => {
@@ -3703,7 +3677,14 @@ export async function saveRecruitingCandidatePeopleSearch(
               ...(typeof saved.requirements_assessment === "string"
                 ? { requirements_assessment: saved.requirements_assessment }
                 : {}),
-              ...gradeShown(captured.rows[row.rowIndex]!, graded.has(row.candidateKey)),
+              ...gradeShown(
+                saved,
+                graded.get(row.candidateKey),
+                captured.rows[row.rowIndex]!.binding &&
+                  !captured.rows[row.rowIndex]!.binding!.recheck
+                  ? captured.rows[row.rowIndex]
+                  : undefined,
+              ),
               email: (saved._profile as { email?: string | null } | undefined)?.email ?? null,
               _profile: saved._profile,
               _profileSourceEffectId: captured.rows[row.rowIndex]!.sourceEffectId,
@@ -3720,26 +3701,33 @@ export async function saveRecruitingCandidatePeopleSearch(
           .candidateRows ?? []
       ).map((row) => [row.rowIndex, row.candidateKey]),
     );
-    await saveRecruitingAssessments(
-      tx,
-      role.id,
-      captured.rows.flatMap((entry, rowIndex) => {
-        const candidateKey = keys.get(rowIndex);
-        const summary = entry.row.requirements_assessment;
-        if (!candidateKey || typeof summary !== "string") return [];
-        const check = (entry as { check?: { requirementsRevision: number; criteria: unknown[] } })
-          .check;
-        return [
-          {
-            candidateKey,
-            requirementsRevision: check?.requirementsRevision ?? role.revision,
-            criteria: check?.criteria ?? null,
-            summary,
-            locationTag: typeof entry.row.location_tag === "string" ? entry.row.location_tag : null,
-          },
-        ];
-      }),
+    const findings = captured.rows.flatMap((entry) => {
+      const candidateKey = keys.get(entry.rowIndex);
+      if (!candidateKey || !entry.binding || !entry.assessment) return [];
+      if (entry.assessment.sourceEffectId !== entry.sourceEffectId) throw new IsolationError();
+      return [{ candidateKey, revision: entry.binding.revision, evidence: entry.assessment }];
+    });
+    await saveExaAssessments(tx, role.id, findings);
+    const bindings = new Map(
+      captured.rows.flatMap((entry) =>
+        entry.binding ? [[entry.binding.creationKey, entry.binding] as const] : [],
+      ),
     );
+    // Once its people and evidence commit, this receipt no longer occupies the provider slot.
+    for (const binding of bindings.values()) {
+      await releaseRecruitingDiscovery(tx, binding);
+      if (!binding.requestId) continue;
+      const boundKeys = captured.rows.flatMap((row) => {
+        const key = keys.get(row.rowIndex);
+        return key && row.binding?.creationKey === binding.creationKey ? [key] : [];
+      });
+      await assignQualifiedRequestPeople(
+        tx,
+        { ...actor, roleId: role.id },
+        boundKeys,
+        binding.requestId,
+      );
+    }
     return saved;
   });
 }
@@ -4019,9 +4007,18 @@ export function candidateIndexQuery(
   sort?: CandidatesInput["sort"],
   rankDomainPageId?: string,
   displayScope?: Pick<CandidatesInput, "sourceEffectId" | "rankingGroup">,
+  named?: readonly RoleMailContact[],
 ) {
   const includeMatches = sort !== undefined;
-  const includeRanking = sort === "ranking" || displayScope?.rankingGroup !== undefined;
+  const gradeIsRequired = sort === "ranking" || displayScope?.rankingGroup !== undefined;
+  // Other sorts can show a historical grade when its original artifact is still readable.
+  // They continue to show independently verified profile fields if that grade is unavailable.
+  const optionalGradeSource = gradeIsRequired
+    ? Prisma.empty
+    : Prisma.sql`
+    JOIN recruiting_roles owner ON owner.id = page."roleId"
+    JOIN artifacts receipt ON receipt.id = page."artifactId" AND receipt.hash = page."artifactHash"
+      AND receipt."userId" = owner."userId" AND receipt."spaceId" = owner."spaceId"`;
   const matchSort = sort === "rank" || sort === "tier" || sort === "score" || sort === "ranking";
   const explicitSource = displayScope?.sourceEffectId !== undefined;
   const sourceScope = Prisma.sql`${displayScope?.sourceEffectId !== undefined ? Prisma.sql`AND page."effectId" = ${displayScope.sourceEffectId}` : Prisma.empty}`;
@@ -4052,7 +4049,20 @@ export function candidateIndexQuery(
   const rankingValue = Prisma.sql`CASE WHEN reviewer."roleRevisionId" IS NOT NULL THEN
     CASE reviewer.grade WHEN 'Strong' THEN 0 WHEN 'Promising' THEN 1000
       WHEN 'Partial' THEN 2000 ELSE 3000 END + COALESCE(${bandScore(Prisma.sql`reviewer.score`)}, 101)
-    WHEN provider.score IS NOT NULL THEN 5000 + ${bandScore(Prisma.sql`provider.score`)} ELSE 6000 END`;
+    ELSE 6000 END`;
+  const displayMatches = explicitSource
+    ? Prisma.sql`match."rankValue",match."tierValue",match."scoreValue"`
+    : Prisma.sql`NULL::bigint AS "rankValue",CASE reviewer.grade WHEN 'Strong' THEN 0 WHEN 'Promising' THEN 1 WHEN 'Partial' THEN 2 WHEN 'Uncertain' THEN 3 END AS "tierValue",reviewer.score AS "scoreValue"`;
+  const sortMatch =
+    sort === "ranking"
+      ? rankingValue
+      : !explicitSource && sort === "score"
+        ? Prisma.sql`reviewer.score`
+        : !explicitSource && sort === "tier"
+          ? rankingValue
+          : !explicitSource && sort === "rank"
+            ? Prisma.sql`NULL::bigint`
+            : Prisma.sql`match.${Prisma.raw('"' + sort + 'Value"')}`;
   const fields = [
     ["name", "name"],
     ["title", "current_title"],
@@ -4062,9 +4072,9 @@ export function candidateIndexQuery(
     ["resumeUrl", "resume_url"],
     ["evidenceUrls", "evidence_urls"],
   ] as const;
-  return Prisma.sql`WITH ${
+  return Prisma.sql`WITH ${roleDirectoryMembershipSql(Prisma.sql`SELECT ${roleId}::text`, named)}, ${
     includeMatches
-      ? Prisma.sql`rank_page AS MATERIALIZED (
+      ? Prisma.sql`exa_grades AS MATERIALIZED (${originalExaGradesSql([roleId])}),rank_page AS MATERIALIZED (
     SELECT ${
       displayScope?.sourceEffectId === undefined
         ? Prisma.sql`COALESCE((
@@ -4114,15 +4124,19 @@ export function candidateIndexQuery(
   ), base AS (
     SELECT c."roleId", c."candidateKey", c."shortlisted",
       to_char(c."shortlistedAt", 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "shortlistedAt",
-      c."revision", c."consideration",
-      ${includeMatches ? Prisma.sql`match."rankValue", match."tierValue", match."scoreValue", reviewer."pageId" AS "reviewerPageId", provider."pageId" AS "providerPageId", reviewer."roleRevisionId" AS "reviewerRoleRevisionId", reviewer.grade AS "reviewerGrade", reviewer.score AS "reviewerScore", provider.score AS "providerScore", provider."roleRevisionId" AS "providerRoleRevisionId", ${rankingValue} AS "rankingValue",` : Prisma.empty}
-      ${matchSort ? (sort === "ranking" ? Prisma.sql`${rankingValue} AS "matchValue",` : Prisma.sql`match.${Prisma.raw(`"${sort}Value"`)} AS "matchValue",`) : Prisma.empty}
+      c."revision", c.verdict->>'fit' AS "recruiterVerdict", c."consideration",
+      ${includeMatches ? Prisma.sql`${displayMatches},reviewer."pageId" AS "reviewerPageId", provider."pageId" AS "providerPageId", reviewer."roleRevisionId" AS "reviewerRoleRevisionId", reviewer.grade AS "reviewerGrade", reviewer.score AS "reviewerScore",reviewer.reason AS "gradeReason",reviewer."providerEffectId" AS "gradeProviderEffectId", provider.score AS "providerScore", provider."roleRevisionId" AS "providerRoleRevisionId", ${rankingValue} AS "rankingValue",` : Prisma.empty}
+      ${matchSort ? Prisma.sql`${sortMatch} AS "matchValue",` : Prisma.empty}
+      COALESCE(NULLIF(btrim(p.email),''),c."contactEmail",c."outreachEmail") AS email,
+      CASE WHEN c."outreachOnly" THEN 'recruiter_outreach' END AS origin,
       p."pageId" AS "sourcePageId", p."rowIndex" AS "sourceRowIndex",
       ${Prisma.join(
         fields.map(([column]) =>
-          column === "evidenceUrls"
-            ? Prisma.sql`profile.${Prisma.raw(`"${column}"`)}->'value' AS ${Prisma.raw(`"${column}"`)}`
-            : Prisma.sql`profile.${Prisma.raw(`"${column}"`)}->>'value' AS ${Prisma.raw(`"${column}"`)}`,
+          column === "name"
+            ? Prisma.sql`COALESCE(profile."name"->>'value', c."contactName") AS name`
+            : column === "evidenceUrls"
+              ? Prisma.sql`profile.${Prisma.raw(`"${column}"`)}->'value' AS ${Prisma.raw(`"${column}"`)}`
+              : Prisma.sql`profile.${Prisma.raw(`"${column}"`)}->>'value' AS ${Prisma.raw(`"${column}"`)}`,
         ),
       )},
       ${explicitSource ? Prisma.sql`profile."identifiedLinkedinUrl"` : Prisma.sql`profile."linkedinUrl"->>'value'`} IS NOT NULL AS "countIdentified",
@@ -4131,7 +4145,7 @@ export function candidateIndexQuery(
       )}) fields(value) WHERE value IS NOT NULL
       UNION SELECT profile."factsPageId" WHERE profile."factsPageId" IS NOT NULL
       ${
-        includeRanking
+        includeMatches
           ? Prisma.sql`UNION SELECT reviewer."pageId" WHERE reviewer."pageId" IS NOT NULL
         UNION SELECT provider."pageId" WHERE provider."pageId" IS NOT NULL`
           : Prisma.empty
@@ -4141,7 +4155,7 @@ export function candidateIndexQuery(
       d."discoveryCount",
       to_char(d."firstDiscoveredAt", 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "firstDiscoveredAt",
       to_char(d."lastDiscoveredAt", 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "lastDiscoveredAt"
-    FROM "recruiting_candidates" c
+    FROM directory_people c
     LEFT JOIN LATERAL (
       SELECT o.* FROM "recruiting_candidate_occurrences" o
       JOIN "recruiting_candidate_pages" page ON page."effectId" = o."pageId"
@@ -4216,22 +4230,13 @@ export function candidateIndexQuery(
           AND source.present
       ) m
     ) match ON true
-    LEFT JOIN LATERAL (
-      -- A person's grade is the first a search gave them (P2), kept on their row; its score is
-      -- the one on that same saved row.
-      SELECT o."pageId", page."roleRevisionId", c."grade" AS grade,
-        ${scoreCell(Prisma.sql`o."matchFields"`)} AS score
-      FROM "recruiting_candidate_occurrences" o
-      JOIN "recruiting_candidate_pages" page ON page."effectId" = o."pageId"
-      WHERE o."roleId" = c."roleId" AND o."candidateKey" = c."candidateKey"
-        AND o."pageId" = c."gradedPageId"
-      ORDER BY o."rowIndex" LIMIT 1
-    ) reviewer ON true
+    LEFT JOIN exa_grades reviewer ON reviewer."roleId"=c."roleId" AND reviewer."candidateKey"=c."candidateKey"
     LEFT JOIN LATERAL (
       -- Use exactly the visible score projection: one saved provider result, never an older
       -- per-person score outside rank_scope. Reviewer batches have their own projection above.
       SELECT page."effectId" AS "pageId", page."roleRevisionId", match."scoreValue" AS score
       FROM "recruiting_candidate_pages" page
+      ${optionalGradeSource}
       WHERE page."effectId" = match."scorePageId" AND match."scoreValue" IS NOT NULL
         AND page."effectId" NOT IN (SELECT "effectId" FROM grade_pages)
     ) provider ON true`
@@ -4255,10 +4260,15 @@ export function candidateIndexQuery(
 }
 
 type CandidateQueryRow = {
+  origin: "recruiter_outreach" | null;
+  email: string | null;
+  recruiterVerdict: "good_example" | "not_fit" | null;
   consideration: Prisma.JsonValue | null;
   reviewerPageId?: string | null;
   providerPageId?: string | null;
   reviewerRoleRevisionId?: string | null;
+  gradeReason?: string | null;
+  gradeProviderEffectId?: string | null;
   reviewerGrade?: string | null;
   reviewerScore?: unknown;
   providerScore?: unknown;
@@ -6421,31 +6431,36 @@ async function crmSourceSync(
   await candidatePageArtifacts(tx, actor, [...missing.values()]);
   for (const [id, page] of missing) pages.set(id, page);
   const ownerScope = { spaceId: actor.spaceId, userId: actor.userId };
-  const owners = new Map(
-    (
-      await tx.run.findMany({
-        where: {
-          ...ownerScope,
-          id: { in: [...new Set(links.map((link) => link.effect.runId))] },
-          bot: ownerScope,
-          thread: {
-            ...ownerScope,
-            OR: [
-              { botId: { not: null }, bot: ownerScope },
-              { botId: null, groupId: { not: null }, group: ownerScope },
-              {
-                botId: null,
-                groupId: null,
-                externalConversationId: { not: null },
-                externalConversation: { ...ownerScope, bot: ownerScope },
-              },
-            ],
-          },
+  const identity = { userId: true, spaceId: true } as const;
+  const runs = await tx.run.findMany({
+    where: { ...ownerScope, id: { in: [...new Set(links.map((link) => link.effect.runId))] } },
+    select: {
+      ...identity,
+      id: true,
+      status: true,
+      bot: { select: identity },
+      thread: {
+        select: {
+          ...identity,
+          botId: true,
+          groupId: true,
+          bot: { select: identity },
+          group: { select: identity },
+          externalConversation: { select: { ...identity, bot: { select: identity } } },
         },
-        select: { id: true, spaceId: true, userId: true, status: true },
-      })
-    ).map((run) => [run.id, run]),
-  );
+      },
+    },
+  });
+  const owned = (row: typeof ownerScope | null | undefined) =>
+    row?.userId === actor.userId && row.spaceId === actor.spaceId;
+  // Look up only these receipts' runs and related primary keys. Searching all three possible
+  // owner relations in a predicate scans unrelated bots, groups, and external conversations.
+  const owners = new Map(runs.filter(({ bot, thread }) => {
+    if (!owned(bot) || !owned(thread)) return false;
+    if (thread.botId) return owned(thread.bot);
+    if (thread.groupId) return owned(thread.group);
+    return owned(thread.externalConversation) && owned(thread.externalConversation?.bot);
+  }).map((run) => [run.id, run]));
   const bindings = new Map<string, Awaited<ReturnType<typeof crmBindingReceipt>>>();
   for (const link of links) {
     const input = {
@@ -6587,9 +6602,11 @@ export async function listRecruitingCandidates(
   prisma: PrismaClient,
   actor: Actor,
   raw: CandidatesInput,
+  exactKeys?: readonly string[],
+  includeOriginalReport = false,
 ): Promise<CandidatesOutput> {
   const input = ListRecruitingCandidatesInput.parse(raw);
-  const result = await prisma.$transaction(
+  return prisma.$transaction(
     async (tx) => {
       const role = await requireRole(tx, actor, input.roleId);
       const sort = input.sort ?? "ranking";
@@ -6645,10 +6662,13 @@ export async function listRecruitingCandidates(
       )
         throw new RecruitingConflictError();
       const clauses = [Prisma.sql`true`];
-      if (input.query)
+      if (exactKeys)
         clauses.push(
-          Prisma.sql`strpos(lower(regexp_replace(concat_ws(' ', b."name", b."title", b."company", b."location", b."linkedinUrl", b."candidateKey"), '[[:space:]]+', ' ', 'g')), lower(regexp_replace(${input.query}, '[[:space:]]+', ' ', 'g'))) > 0`,
+          exactKeys.length
+            ? Prisma.sql`b."candidateKey" IN (${Prisma.join([...exactKeys])})`
+            : Prisma.sql`false`,
         );
+      if (input.query) clauses.push(candidateMatchesText(input.query));
       if (input.shortlisted !== undefined)
         clauses.push(Prisma.sql`b."shortlisted" = ${input.shortlisted}`);
       if (input.shortlistedSince)
@@ -6668,7 +6688,8 @@ export async function listRecruitingCandidates(
         }[input.rankingGroup];
         clauses.push(Prisma.sql`floor(b."rankingValue" / 1000) = ${group}`);
       }
-      const filtered = Prisma.sql`${candidateIndexQuery(role.id, sort, rankDomainPageId ?? input.sourceEffectId, input)}, filtered AS (SELECT b.* FROM base b WHERE ${Prisma.join(clauses, " AND ")})`;
+      const named = await readRoleMailContacts(tx, actor, role.id);
+      const filtered = Prisma.sql`${candidateIndexQuery(role.id, sort, rankDomainPageId ?? input.sourceEffectId, input, named)}, filtered AS (SELECT b.* FROM base b WHERE ${Prisma.join(clauses, " AND ")})`;
       const sortValue = matchSort
         ? Prisma.sql`COALESCE("matchValue"::text, '')`
         : sort === "name"
@@ -6752,67 +6773,24 @@ export async function listRecruitingCandidates(
       const bound = role.crmBindingEffectId
         ? await crmBindingReceipt(tx, actor, role.id, role.crmBindingEffectId)
         : null;
-      const syncs = new Map<string, RecruitingCrmCandidateSync>();
-      if (bound && selected.length) {
-        const imports = await tx.recruitingCrmImport.findMany({
-          where: {
-            bindingEffectId: bound.bindingEffectId,
-            occurrence: {
-              roleId: role.id,
-              candidateKey: { in: selected.map((row) => row.candidateKey) },
-            },
-          },
-          include: { effect: true, occurrence: { include: { page: true } } },
-          orderBy: [{ effect: { createdAt: "desc" } }, { effectId: "desc" }],
-        });
-        const latest = new Map<string, (typeof imports)[number]>();
-        for (const link of imports)
-          if (!latest.has(link.occurrence.candidateKey))
-            latest.set(link.occurrence.candidateKey, link);
-        const projected = await crmSourceSync(tx, actor, [...latest.values()], {
-          pages,
-          sources: imports.map((link) => link.occurrence),
-          binding: bound,
-        });
-        for (const [key, link] of latest) syncs.set(key, projected.get(link.effectId)!);
-      }
+      const { syncs, identityIds } = await candidateCrmIdentities(
+        tx,
+        actor,
+        role.id,
+        bound,
+        selected.map((row) => row.candidateKey),
+        pages,
+      );
       const savedProfiles = await listRecruitingSavedProfiles(
         tx,
         actor,
         selected.map((row) => row.candidateKey),
       );
-      const sourceOccurrences = selected.flatMap((row) =>
-        row.sourcePageId && row.sourceRowIndex !== null
-          ? [{ pageId: row.sourcePageId, rowIndex: row.sourceRowIndex }]
-          : [],
-      );
-      const reports = new Map(
-        (sourceOccurrences.length
-          ? await tx.recruitingCandidateOccurrence.findMany({
-              where: { roleId: role.id, OR: sourceOccurrences },
-              select: { pageId: true, rowIndex: true, report: true },
-            })
-          : []
-        ).flatMap((row) => {
-          const report = RecruitingCandidateReportSchema.safeParse(row.report);
-          return report.success ? [[`${row.pageId}:${row.rowIndex}`, report.data] as const] : [];
-        }),
-      );
-      // The judge's verdicts are kept apart from what the search returned; Results shows them as
-      // the person's report lines.
-      const assessments = await readRecruitingAssessments(
+      const { reports, evidenceByKey, hardCriteria } = await readRecruitingCandidateReports(
         tx,
         role.id,
-        selected.map((row) => row.candidateKey),
+        selected,
       );
-      for (const row of selected) {
-        if (!row.sourcePageId || row.sourceRowIndex === null) continue;
-        const at = `${row.sourcePageId}:${row.sourceRowIndex}` as const;
-        const report = reports.get(at);
-        const lines = recruitingAssessmentFields(assessments.get(row.candidateKey));
-        if (report && lines.length)
-          reports.set(at, { ...report, fields: [...report.fields, ...lines] });
-      }
       // Each saved row's own profile facts, on pages already authorized above. Display them
       // before the background projection finishes, without waiting for media.
       const selectedSources = new Map(
@@ -6857,7 +6835,15 @@ export async function listRecruitingCandidates(
             ...mergeRecruitingProfileFacts(saved, source.data),
           });
       }
+      const readOriginal = includeOriginalReport && !input.offset && input.shortlisted === undefined &&
+        !input.sourceEffectId && !input.rankingGroup;
+      const report = !input.cursor && !exactKeys && !input.query
+        ? await readRoleReport(tx, actor, role.id, undefined, !readOriginal)
+        : null;
       return ListRecruitingCandidatesOutput.parse({
+        ...(report ? { reportReferences: report.references } : {}),
+        ...(readOriginal && (report?.latestPublishedReport || report?.latestRoleReply)
+          ? { originalRoleReport: report } : {}),
         sortAvailability: { rank: rankAvailable, tier: tierAvailable, score: scoreAvailable },
         crmTarget: attached
           ? { bindingEffectId: null, target: attached }
@@ -6873,6 +6859,8 @@ export async function listRecruitingCandidates(
             reviewerRoleRevisionId,
             reviewerGrade,
             reviewerScore,
+            gradeReason,
+            gradeProviderEffectId,
             providerScore,
             providerRoleRevisionId,
             rankingValue: _ranking,
@@ -6885,39 +6873,51 @@ export async function listRecruitingCandidates(
             sourceRowIndex,
             profileSourcePageIds: _profilePages,
             countIdentified: _identified,
+            origin,
             consideration,
             ...profile
           }) => {
+            const savedProfile = savedProfiles.get(profile.candidateKey) ?? null;
+            const currentJob = savedProfile?.experience.find((job) => job.is_current === true);
             const decision = candidateConsideration(actor, consideration);
             const numeric = (value: unknown) =>
               value === null || value === undefined ? null : Number(value);
             return {
               ...profile,
-              ...(sort === "ranking" || input.rankingGroup
-                ? {
-                    ranking: recruitingCandidateRanking({
-                      source: reviewerRoleRevisionId
-                        ? "reviewer"
-                        : numeric(providerScore) !== null
-                          ? "provider"
-                          : "none",
-                      roleRevisionId: reviewerRoleRevisionId ?? providerRoleRevisionId ?? null,
-                      sourceEffectId: reviewerPageId ?? providerPageId ?? null,
-                      currentRoleRevisionId: role.currentRevisionId,
-                      grade: reviewerGrade ?? null,
-                      score: reviewerRoleRevisionId
-                        ? numeric(reviewerScore)
-                        : numeric(providerScore),
-                    }),
-                  }
-                : {}),
+              title: profile.title ?? currentJob?.title ?? null,
+              company: profile.company ?? currentJob?.company_name ?? null,
+              location: profile.location ?? currentJob?.location ?? null,
+              ...(origin ? { origin } : {}),
+              qualification: origin
+                ? undefined
+                : currentCandidateQualification(
+                    consideration,
+                    actor,
+                    profile.recruiterVerdict,
+                    evidenceByKey.get(profile.candidateKey),
+                    hardCriteria,
+                  ),
+              ranking: recruitingCandidateRanking({
+                source: reviewerRoleRevisionId ? "exa" : "none",
+                roleRevisionId: reviewerRoleRevisionId ?? null,
+                sourceEffectId: reviewerPageId ?? null,
+                ...(gradeProviderEffectId
+                  ? { providerEffectId: gradeProviderEffectId, reason: gradeReason }
+                  : {}),
+                currentRoleRevisionId: role.currentRevisionId,
+                grade: reviewerGrade ?? null,
+                score: numeric(reviewerScore),
+              }),
               match: {
                 rank: numeric(_rank),
                 tier: ["Strong", "Promising", "Partial", "Uncertain"][numeric(_tier) ?? -1] ?? null,
                 score: numeric(_score),
               },
               crm: syncs.get(profile.candidateKey) ?? null,
-              savedProfile: savedProfiles.get(profile.candidateKey) ?? null,
+              ...(identityIds.has(profile.candidateKey)
+                ? { crmCandidateIds: [...identityIds.get(profile.candidateKey)!] }
+                : {}),
+              savedProfile,
               decision: decision?.operation ?? null,
               decisionReason: decision?.source.quote ?? null,
               decisionAt: decision?.source.createdAt ?? null,
@@ -6946,38 +6946,32 @@ export async function listRecruitingCandidates(
     },
     { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
   );
-  // Fosp 11-20 (2a781497): "these three, no" was saved as the recruiter's not-a-fit, yet
-  // Results showed them unmarked, since only a hold/pass decision was shown.
-  const verdicts = await readRecruiterVerdicts(prisma, actor, {
-    roleId: result.roleId,
-    candidateKeys: result.items.map((item) => item.candidateKey),
-  });
-  return verdicts.size
-    ? {
-        ...result,
-        items: result.items.map((item) => ({
-          ...item,
-          recruiterVerdict: verdicts.get(item.candidateKey) ?? null,
-        })),
-      }
-    : result;
 }
 
-/** Every LinkedIn URL the search observed for a role (owner-fenced); identity only, never a profile. */
-export async function listRecruitingCandidateLinkedinUrls(
-  prisma: PrismaClient,
-  actor: Actor,
-  roleId: string,
-): Promise<string[]> {
-  return prisma.$transaction(async (tx) => {
-    const role = await requireRole(tx, actor, roleId);
-    const rows = await tx.recruitingCandidateOccurrence.findMany({
-      where: { roleId: role.id, linkedinUrl: { not: null } },
-      select: { linkedinUrl: true },
-      distinct: ["linkedinUrl"],
-    });
-    return rows.flatMap((row) => (row.linkedinUrl ? [row.linkedinUrl] : []));
-  });
+/** Saved Home totals for the recruiter's active role conversations, from a single snapshot. */
+export async function recruitingOverviewRoster(prisma: Pick<PrismaClient, "$queryRaw">, actor: Actor) {
+  const groups = await prisma.$queryRaw<{
+    id: string;
+    roleId: string;
+    threadId: string;
+    dates: (Date | null)[];
+  }[]>(Prisma.sql`
+    SELECT g.id, r.id AS "roleId", t.id AS "threadId",
+      ARRAY(SELECT c."shortlistedAt" FROM recruiting_candidates c
+            WHERE c."roleId"=r.id AND c.shortlisted) AS dates
+    FROM chat_groups g
+    JOIN threads t ON t."groupId"=g.id AND t."spaceId"=g."spaceId" AND t."userId"=g."userId"
+    JOIN recruiting_roles r ON r.id=t."activeRecruitingRoleId" AND r."sourceThreadId"=t.id
+      AND r."spaceId"=g."spaceId" AND r."userId"=g."userId" AND r."archivedAt" IS NULL
+    WHERE g."userId"=${actor.userId} AND g."spaceId"=${actor.spaceId} AND g."archivedAt" IS NULL
+      AND (SELECT count(*) FROM chat_group_members m JOIN bots b ON b.id=m."botId"
+           WHERE m."groupId"=g.id AND b."archivedAt" IS NULL) >= ${GROUP_MEMBER_MIN}
+    ORDER BY g.pinned DESC, g."updatedAt" DESC, g.id
+  `);
+  return groups.map(({ dates, ...group }) => ({
+    ...group,
+    shortlist: { total: dates.length, dates: dates.map((date) => date?.toISOString() ?? null) },
+  }));
 }
 
 /** Shortlisted people's shortlist dates for one role; one narrow indexed read, no reports. */
@@ -7022,9 +7016,7 @@ async function shortlistTarget(
   const thread = authorizedThread ?? (await requireThread(tx, actor, input.threadId));
   if (thread.activeRecruitingRoleId !== input.roleId) throw new IsolationError();
   const role = await requireRole(tx, actor, input.roleId, true, thread);
-  const candidate = await tx.recruitingCandidate.findUnique({
-    where: { roleId_candidateKey: { roleId: role.id, candidateKey: input.candidateKey } },
-  });
+  const [candidate] = await readRoleDecisionPeople(tx, actor, role.id, [input.candidateKey]);
   if (!candidate) throw new IsolationError();
   if (candidate.revision !== input.expectedRevision) throw new RecruitingConflictError();
   return { thread, role, candidate };
@@ -7034,19 +7026,33 @@ async function candidateProfiles(
   tx: Tx,
   actor: Actor,
   roleId: string,
-  candidateKeys: readonly string[],
+  people: readonly DecisionPerson[],
 ) {
-  const profiles = await tx.$queryRaw<
-    Pick<
-      CandidateQueryRow,
-      "name" | "linkedinUrl" | "resumeUrl" | "sourcePageId" | "profileSourcePageIds"
-    >[]
-  >(
-    Prisma.sql`${candidateIndexQuery(roleId)} SELECT "name", "linkedinUrl", "resumeUrl", "sourcePageId", "profileSourcePageIds" FROM base WHERE "candidateKey" IN (${Prisma.join(candidateKeys)})`,
-  );
-  if (profiles.length !== candidateKeys.length) throw new IsolationError();
+  const sourced = people
+    .filter((person) => !person.displayName)
+    .map((person) => person.candidateKey);
+  const profiles = sourced.length
+    ? await tx.$queryRaw<
+        Pick<
+          CandidateQueryRow,
+          | "candidateKey"
+          | "name"
+          | "linkedinUrl"
+          | "resumeUrl"
+          | "sourcePageId"
+          | "profileSourcePageIds"
+        >[]
+      >(
+        Prisma.sql`${candidateIndexQuery(roleId)} SELECT "candidateKey", "name", "linkedinUrl", "resumeUrl", "sourcePageId", "profileSourcePageIds" FROM base WHERE "candidateKey" IN (${Prisma.join(sourced)})`,
+      )
+    : [];
+  if (profiles.length !== sourced.length) throw new IsolationError();
   await candidateProfilePages(tx, actor, roleId, profiles);
-  return profiles;
+  const byKey = new Map(profiles.map((p) => [p.candidateKey, p]));
+  return people.map(
+    (p) =>
+      byKey.get(p.candidateKey) ?? { name: p.displayName!, linkedinUrl: null, resumeUrl: null },
+  );
 }
 
 async function setCandidateShortlistInTransaction(
@@ -7064,7 +7070,8 @@ async function setCandidateShortlistInTransaction(
       shortlisted: candidate.shortlisted,
       revision: candidate.revision,
     };
-  const profile = (await candidateProfiles(tx, actor, role.id, [candidate.candidateKey]))[0]!;
+  await persistRoleDecisionPeople(tx, role.id, [candidate]);
+  const profile = (await candidateProfiles(tx, actor, role.id, [candidate]))[0]!;
   const identity = [profile.name ?? "Unnamed candidate", profile.linkedinUrl ?? profile.resumeUrl]
     .filter(Boolean)
     .join(" · ");
@@ -7083,7 +7090,7 @@ async function setCandidateShortlistInTransaction(
   const changed = await tx.recruitingCandidate.updateMany({
     where: {
       roleId: role.id,
-      candidateKey: candidate.candidateKey,
+      candidateKey: candidate.stateKey,
       revision: input.expectedRevision,
     },
     data: {
@@ -7130,7 +7137,7 @@ export async function prepareNativeRecruitingShortlist(
   const input = RecruitingShortlistToolInputSchema.parse(raw);
   return prisma.$transaction(async (tx) => {
     const { role, candidate } = await nativeShortlistTarget(tx, actor, trusted, input);
-    const profile = (await candidateProfiles(tx, actor, role.id, [candidate.candidateKey]))[0]!;
+    const profile = (await candidateProfiles(tx, actor, role.id, [candidate]))[0]!;
     if (!profile.name?.trim()) throw new IsolationError();
     return {
       candidateName: profile.name,
@@ -7169,7 +7176,10 @@ export async function executeNativeRecruitingShortlist(
       const result = RecruitingShortlistToolResultSchema.parse(effect.result);
       if (
         result.roleId !== input.roleId ||
-        result.candidateKey !== input.candidateKey ||
+        (result.candidateKey !== input.candidateKey &&
+          !(await readRoleDecisionPeople(tx, actor, input.roleId, [input.candidateKey])).some(
+            (person) => person.candidateKey === result.candidateKey,
+          )) ||
         result.shortlisted !== input.shortlisted
       )
         throw new IsolationError();
@@ -7310,8 +7320,12 @@ export async function listRecruitingCandidateSources(
       const projected = await crmSourceSync(tx, actor, imports, { pages, sources: selected });
       for (const link of imports)
         syncs.get(`${link.pageId}:${link.rowIndex}`)!.push(projected.get(link.effectId)!);
+      const assessments = await readRecruitingAssessments(tx, role.id, [candidate.candidateKey]);
+      const roleAssessment = recruitingAssessmentFields(assessments.get(candidate.candidateKey));
       return ListRecruitingCandidateSourcesOutput.parse({
+        ...(roleAssessment.length ? { roleAssessment } : {}),
         roleId: role.id,
+        roleRevisionId: role.currentRevisionId,
         candidateKey: candidate.candidateKey,
         items: selected.map(({ page, rowIndex }) => ({
           crmImports: syncs.get(`${page.effectId}:${rowIndex}`)!,
@@ -7335,18 +7349,140 @@ export async function listRecruitingCandidateSources(
 // identity, ordering and the human decision.
 // ---------------------------------------------------------------------------
 
-/** A round rule the agent can fix by asking the search again; the message is safe to show the agent. */
-export class RecruitingCalibrationRoundError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "RecruitingCalibrationRoundError";
-  }
-}
-
 type CalibrationRoundInput = Extract<
   RecruitingResearchToolInput,
   { operation: "calibration_round" }
 >;
+
+export async function saveRecruiterSuppliedContact(
+  prisma: PrismaClient,
+  actor: Actor,
+  runId: string,
+  effectId: string,
+  input: Extract<RecruitingResearchToolInput, { operation: "save_contact" }>,
+) {
+  return prisma.$transaction(async (tx) => {
+    const { run, thread } = await lockLiveRecruitingRun(tx, actor, runId, false);
+    await tx.$queryRaw`SELECT id FROM external_effects WHERE id=${effectId} FOR UPDATE`;
+    const effect = await tx.externalEffect.findFirst({
+      where: { id: effectId, runId, spaceId: actor.spaceId, kind: "recruiting_research" },
+    });
+    if (!effect || stableJsonValue(effect.request) !== stableJsonValue(input))
+      throw new IsolationError();
+    if (effect.status === "completed") return effect.result;
+    requireLiveRun(run);
+    if (effect.status !== "executing" || !thread.activeRecruitingRoleId) throw new IsolationError();
+    const role = await requireRole(tx, actor, thread.activeRecruitingRoleId, true, thread);
+    if (role.archivedAt) throw new IsolationError();
+    const id = input.sourceMessageId ?? run.sourceMessageId;
+    const source =
+      id &&
+      (await tx.message.findFirst({
+        where: {
+          threadId: thread.id,
+          role: "user",
+          botId: null,
+          OR: [{ id }, { clientNonce: roleSourceNonce(nativeRecruiterDeliveryKey(id)) }],
+        },
+        include: humanMessageInclude,
+      }));
+    const text =
+      source && Array.isArray(source.blocks)
+        ? source.blocks
+            .flatMap((block) =>
+              block &&
+              typeof block === "object" &&
+              "kind" in block &&
+              block.kind === "text" &&
+              "text" in block &&
+              typeof block.text === "string"
+                ? [block.text]
+                : [],
+            )
+            .join("\n")
+        : "";
+    const email = input.email.toLowerCase();
+    const addresses: string[] =
+      text.toLowerCase().match(/[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9.-]+\.[a-z]{2,}/gu) ?? [];
+    if (
+      !source || !isNativeHumanMessage(source) ||
+      !addresses.includes(email) ||
+      (input.name && !text.toLowerCase().includes(input.name.toLowerCase()))
+    )
+      throw new Error(
+        "Identify the original recruiter message giving this role contact's name and email. Omit an unstated name.",
+      );
+    const exact = { equals: email, mode: "insensitive" as const };
+    const matches = await tx.recruitingCandidate.findMany({
+      where: {
+        roleId: role.id,
+        OR: [{ contactEmail: exact }, { occurrences: { some: { email: exact } } }],
+      },
+      select: { candidateKey: true },
+      take: 2,
+    });
+    if (matches.length > 1)
+      throw new Error(
+        "Multiple role contacts share this address. Resolve their identity before saving.",
+      );
+    const candidateKey = matches[0]?.candidateKey ?? `contact:${email}`;
+    await tx.recruitingCandidate.upsert({
+      where: { roleId_candidateKey: { roleId: role.id, candidateKey } },
+      create: { roleId: role.id, candidateKey, contactName: input.name, contactEmail: email },
+      update: { ...(input.name ? { contactName: input.name } : {}), contactEmail: email },
+    });
+    const result = { roleId: role.id, candidateKey, email, sourceMessageId: source.id };
+    await tx.externalEffect.update({
+      where: { id: effectId },
+      data: { status: "completed", result },
+    });
+    await recordRecruitingChange(tx, actor, thread, role.id);
+    return result;
+  });
+}
+
+/** The target belongs to the recruiter's actual message, including its native Kruit copy.
+ * Holding the role lock also serializes request changes with round publication. */
+export async function saveRoleSearchTarget(
+  prisma: PrismaClient,
+  actor: Actor,
+  runId: string,
+  effectId: string,
+  input: Extract<
+    RecruitingResearchToolInput,
+    {
+      operation:
+        | "set_search_target"
+        | "resume_search"
+        | "set_search_budget"
+        | "propose_search_budget";
+    }
+  >,
+) {
+  return prisma.$transaction(async (tx) => {
+    const { run, thread } = await lockLiveRecruitingRun(tx, actor, runId, false);
+    await tx.$queryRaw`SELECT id FROM external_effects WHERE id=${effectId} FOR UPDATE`;
+    const effect = await tx.externalEffect.findFirst({
+      where: { id: effectId, runId, spaceId: actor.spaceId, kind: "recruiting_research" },
+    });
+    if (!effect || stableJsonValue(effect.request) !== stableJsonValue(input))
+      throw new IsolationError();
+    if (effect.status === "completed") return effect.result;
+    requireLiveRun(run);
+    if (effect.status !== "executing") throw new IsolationError();
+    const roleId =
+      input.operation === "propose_search_budget"
+        ? await budgetProposalRole(tx, actor, thread.activeRecruitingRoleId, run.botId, input)
+        : thread.activeRecruitingRoleId;
+    if (!roleId) throw new IsolationError("Save a search instruction in its role conversation.");
+    const role = await requireRole(tx, actor, roleId, true, thread);
+    const scope = { ...actor, roleId: role.id, threadId: thread.id, botId: run.botId };
+    if (input.operation === "propose_search_budget")
+      return proposeRecruitingSearchBudget(tx, scope, runId, effectId, input);
+    const { message } = await citedRunSource(tx, actor, run, run.sourceMessageId);
+    return applyRecruitingSearchInstruction(tx, scope, message, effectId, input);
+  });
+}
 
 /**
  * Record the ten saved people a calibration round shows. After the first round every person must
@@ -7363,7 +7499,13 @@ export async function saveRecruitingCalibrationRound(
   raw: CalibrationRoundInput,
   publish: (
     tx: Tx,
-    round: { roleId: string; round: number; candidateKeys: string[] },
+    round: {
+      roleId: string;
+      round: number;
+      candidateKeys: string[];
+      roleTitle: string;
+      calibrationSample: boolean;
+    },
   ) => Promise<{
     counted: number;
     stillMissing?: number;
@@ -7402,7 +7544,16 @@ export async function saveRecruitingCalibrationRound(
     if (saving.status !== "executing" || !thread.activeRecruitingRoleId) throw new IsolationError();
     const role = await requireRole(tx, actor, thread.activeRecruitingRoleId, true, thread);
     if (role.revision !== input.expectedRoleRevision) throw new RecruitingConflictError();
-    const keys = input.candidateKeys;
+    const facts = (
+      await roleRequestFacts(tx, actor, [role.id], undefined, input.candidateKeys)
+    ).get(role.id);
+    if (!facts) throw new IsolationError();
+    const progress = facts.progress;
+    if (progress.requestId !== (input.requestId ?? null))
+      throw new RecruitingCalibrationRoundError(
+        "This round must name the current requestId from the role's progress.",
+      );
+    const { keys, calibrating } = requestPresentationPeople(facts, input.candidateKeys);
     const saved = await tx.recruitingCandidate.findMany({
       where: { roleId: role.id, candidateKey: { in: [...keys] } },
       select: { candidateKey: true },
@@ -7467,6 +7618,10 @@ export async function saveRecruitingCalibrationRound(
       throw new RecruitingCalibrationRoundError(
         `Candidates already published in round ${alreadyShown.round} cannot be shown in a new calibration round.`,
       );
+    if (facts.awaitingCalibration)
+      throw new RecruitingCalibrationRoundError(
+        "The current ten-person calibration sample is awaiting a recruiter decision. Keep further candidates in Results until the recruiter approves the profile or requests a new sample.",
+      );
     const previous = await tx.recruitingCalibrationRound.findFirst({
       where: { roleId: role.id },
       orderBy: { round: "desc" },
@@ -7485,7 +7640,32 @@ export async function saveRecruitingCalibrationRound(
       round: round.round,
       candidateKeys: round.candidateKeys,
     };
-    const result = { status: "saved", ...recorded, ...(await publish(tx, recorded)) };
+    const result = {
+      status: "saved",
+      ...recorded,
+      ...(await publish(tx, {
+        ...recorded,
+        roleTitle: role.title,
+        calibrationSample: calibrating,
+      })),
+    };
+    if (input.requestId) {
+      await settlePublishedTerminal(tx, {
+        roleId: role.id,
+        spaceId: actor.spaceId,
+        requestId: input.requestId,
+        threadId: thread.id,
+        messageId: result.shownToRecruiter.messageId,
+        effectId: saving.id,
+        candidateKeys: keys,
+      });
+      await continueRoleDiscovery(
+        tx,
+        { ...actor, roleId: role.id, threadId: thread.id, botId: run.botId },
+        `round:${round.round}`,
+        input.requestId,
+      );
+    }
     const completed = await tx.externalEffect.updateMany({
       where: {
         id: saving.id,
@@ -7522,18 +7702,37 @@ async function calibrationRoundView(
   actor: Actor,
   roleId: string,
   number?: number,
+  publicationId?: string,
 ): Promise<RecruitingCalibrationRound | null> {
   const round = await tx.recruitingCalibrationRound.findFirst({
     where: { roleId, ...(number ? { round: number } : {}) },
     orderBy: { round: "desc" },
   });
   if (!round) return null;
+  const publications = publicationId ? await tx.$queryRaw<Array<{
+    candidateKeys: string[]; createdAt: Date;
+  }>>`
+    SELECT sibling."candidateKeys", sibling."createdAt"
+    FROM recruiting_calibration_rounds original
+    JOIN external_effects effect ON effect.id = original."effectId"
+    JOIN recruiting_search_requests request ON request."roleId" = original."roleId"
+      AND request."sourceMessageId" = effect.request->>'requestId'
+    JOIN recruiting_calibration_rounds sibling ON sibling."roleId" = original."roleId"
+    JOIN external_effects other ON other.id = sibling."effectId"
+      AND other.request->>'requestId' = request."sourceMessageId"
+    WHERE original."roleId" = ${roleId} AND original."effectId" = ${publicationId} AND request.target > 10
+    ORDER BY sibling.round` : [];
+  const shownAt = new Map<string, Date>();
+  for (const publication of publications.length ? publications : [round])
+    for (const key of publication.candidateKeys)
+      if (!shownAt.has(key)) shownAt.set(key, publication.createdAt);
+  const candidateKeys = [...shownAt.keys()];
   // Each person as the round's list in chat showed them: the newest row saved by the time the
   // round was recorded. A later save (a grade's reading of the full profile) can name another
   // employer, and the page must not disagree with the chat. A person with no row by then falls
   // back to their newest row.
   const rows = await tx.recruitingCandidateOccurrence.findMany({
-    where: { roleId, candidateKey: { in: round.candidateKeys } },
+    where: { roleId, candidateKey: { in: candidateKeys } },
     select: {
       candidateKey: true,
       name: true,
@@ -7547,7 +7746,7 @@ async function calibrationRoundView(
   });
   const latest = new Map<string, (typeof rows)[number]>();
   for (const row of rows)
-    if (row.page.observedAt <= round.createdAt && !latest.has(row.candidateKey))
+    if (row.page.observedAt <= shownAt.get(row.candidateKey)! && !latest.has(row.candidateKey))
       latest.set(row.candidateKey, row);
   for (const row of rows) if (!latest.has(row.candidateKey)) latest.set(row.candidateKey, row);
   const decisions = new Map(
@@ -7555,7 +7754,7 @@ async function calibrationRoundView(
       await tx.recruitingCandidate.findMany({
         where: {
           roleId,
-          candidateKey: { in: round.candidateKeys },
+          candidateKey: { in: candidateKeys },
           consideration: { not: Prisma.DbNull },
         },
         select: { candidateKey: true, consideration: true },
@@ -7567,13 +7766,20 @@ async function calibrationRoundView(
   );
   const verdicts = await readRecruiterVerdicts(tx, actor, {
     roleId,
-    candidateKeys: round.candidateKeys,
+    candidateKeys: candidateKeys,
   });
+  const [rejected, shortlistedCount] = await Promise.all([
+    readCalibrationRejection(tx, round.effectId),
+    tx.recruitingCandidate.count({ where: { roleId, shortlisted: true } }),
+  ]);
   return {
+    ...(publications.length ? { requestTable: true } : {}),
+    shortlistedCount,
     round: round.round,
+    ...(rejected ? { rejected: true } : {}),
     createdAt: round.createdAt.toISOString(),
     approvedAt: round.approvedAt?.toISOString() ?? null,
-    candidates: round.candidateKeys.map((candidateKey, index) => {
+    candidates: candidateKeys.map((candidateKey, index) => {
       const row = latest.get(candidateKey);
       const decision = decisions.get(candidateKey);
       return {
@@ -7595,10 +7801,11 @@ async function calibrationRoundView(
 export async function readRecruitingCalibrationRound(
   prisma: PrismaClient,
   actor: Actor,
-  input: { threadId: string; roleId?: string; round?: number },
+  input: { threadId: string; roleId?: string; round?: number; roundId?: string },
 ): Promise<{
   roleId: string | null;
   round: RecruitingCalibrationRound | null;
+  progress?: RecruitingCalibrationRound["progress"];
   runId: string | null;
 }> {
   return prisma.$transaction(async (tx) => {
@@ -7607,7 +7814,25 @@ export async function readRecruitingCalibrationRound(
     const roleId = thread.activeRecruitingRoleId ?? input.roleId;
     if (!roleId) return { roleId: null, round: null, runId: null };
     const role = await requireRole(tx, actor, roleId, false, thread);
-    const round = await calibrationRoundView(tx, actor, role.id, input.round);
+    const publication = input.roundId && await tx.recruitingCalibrationRound.findFirst({
+      where: { effectId: input.roundId, roleId: role.id }, select: { round: true },
+    });
+    if (input.roundId && !publication) return { roleId: role.id, round: null, runId: null };
+    const round = await calibrationRoundView(tx, actor, role.id, publication ? publication.round : input.round, input.roundId);
+    const facts = await roleRequestFacts(
+      tx,
+      actor,
+      [role.id],
+      undefined,
+      round?.candidates.map((person) => person.candidateKey),
+    );
+    const current = facts.get(role.id);
+    if (round && current) {
+      round.progress = current.progress;
+      round.expansionAuthorized = current.calibrated;
+      for (const person of round.candidates)
+        person.qualification = current.candidates.get(person.candidateKey);
+    }
     // The run whose recording call saved the round: the card that takes its votes is that run's.
     const recorded = round
       ? await tx.recruitingCalibrationRound.findFirst({
@@ -7621,36 +7846,50 @@ export async function readRecruitingCalibrationRound(
           select: { runId: true },
         })
       : null;
-    return { roleId: role.id, round, runId: effect?.runId ?? null };
+    return { roleId: role.id, round, progress: current?.progress, runId: effect?.runId ?? null };
   });
 }
 
-async function approveLatestCalibrationRound(
-  tx: Tx,
+/** A direct human decision on the whole calibration profile is its own native feedback receipt.
+ * Individual candidate feedback never enters this transition. Replaying the receipt does not
+ * reject a later round or schedule a second replacement. */
+export async function rejectRecruitingCalibrationRoundFromFeedback(
+  prisma: PrismaClient,
   actor: Actor,
-  roleId: string,
-  round: number | null,
-  source: Prisma.InputJsonValue,
+  trusted: NativeCandidateDecisionContext & { effectId: string; effectRequest: unknown },
+  raw: unknown,
 ) {
-  const latest = await tx.recruitingCalibrationRound.findFirst({
-    where: { roleId },
-    orderBy: { round: "desc" },
-  });
-  if (!latest)
-    throw new RecruitingCalibrationRoundError(
-      "No calibration round has been recorded for this role yet, so there is nothing to accept; a round is recorded by recruiting_research operation calibration_round with ten exact candidateKeys of saved people.",
+  const feedback = RecruitingFeedbackInputSchema.parse(raw);
+  if (
+    feedback.target !== "round" ||
+    feedback.operation !== "reject" ||
+    !feedback.round ||
+    feedback.intent.basis !== "direct" ||
+    stableJsonValue(feedback) !== stableJsonValue(trusted.effectRequest)
+  )
+    throw new IsolationError();
+  return prisma.$transaction(async (tx) => {
+    const { authorized, run, effect } = await lockNativeFeedbackEffect(
+      tx,
+      actor,
+      trusted,
+      feedback,
     );
-  if (round !== null && latest.round !== round)
-    throw new RecruitingConflictError("A newer calibration round replaced this one");
-  if (latest.approvedAt)
-    return { round: latest.round, approvedAt: latest.approvedAt.toISOString(), already: true };
-  const approvedAt = new Date();
-  const updated = await tx.recruitingCalibrationRound.updateMany({
-    where: { id: latest.id, approvedAt: null },
-    data: { approvedAt, approvedByUserId: actor.userId, approvalSource: source },
+    if (effect.status === "completed") return replayCalibrationRejection(feedback, effect.result);
+    requireLiveRun(run);
+    if (effect.status !== "executing") throw new IsolationError();
+    const context = await feedbackContextInTransaction(
+      tx,
+      actor,
+      {
+        ...feedback,
+        runId: run.id,
+        sourceMessageId: trusted.sourceMessageId,
+      },
+      authorized,
+    );
+    return recordCalibrationRejection(tx, actor, feedback, effect.id, run, context);
   });
-  if (updated.count !== 1) throw new RecruitingConflictError();
-  return { round: latest.round, approvedAt: approvedAt.toISOString(), already: false };
 }
 
 /** The signed-in recruiter accepts the round from the panel control. */
@@ -7684,6 +7923,7 @@ export async function approveRecruitingCalibrationRoundFromMessage(
     intent: RecruitingHumanIntent;
     roleId: string;
     expectedRoleRevision: number;
+    round?: number;
   },
 ) {
   return prisma.$transaction(async (tx) => {
@@ -7692,7 +7932,18 @@ export async function approveRecruitingCalibrationRoundFromMessage(
       sourceRefs: [],
     });
     await requireRole(tx, actor, input.roleId, true);
-    return approveLatestCalibrationRound(tx, actor, input.roleId, null, {
+    if (!isNativeHumanMessage(message))
+      throw new IsolationError("Calibration requires the recruiter's own decision.");
+    const latest = await tx.recruitingCalibrationRound.findFirst({
+      where: { roleId: input.roleId },
+      orderBy: { round: "desc" },
+      select: { createdAt: true },
+    });
+    if (latest && message.createdAt < latest.createdAt)
+      throw new RecruitingCalibrationRoundError(
+        "Calibration requires a recruiter decision after the round was presented.",
+      );
+    return approveLatestCalibrationRound(tx, actor, input.roleId, input.round ?? null, {
       kind: "message",
       messageId: message.id,
     });
@@ -7713,7 +7964,14 @@ async function profileActivityTarget(tx: Tx, actor: Actor, input: ProfileActivit
       },
       select: { candidateKey: true },
     });
-    if (!candidate) throw new IsolationError();
+    if (
+      !candidate &&
+      (!input.candidateKey.startsWith("sourced:email:") ||
+        !(await readRoleMailContactAliases(tx, actor, role.id, [input.candidateKey])).has(
+          input.candidateKey,
+        ))
+    )
+      throw new IsolationError();
   } else {
     const attached = await attachedCrmTarget(tx, actor, role.id, role.sourceThreadId);
     const target =

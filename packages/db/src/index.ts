@@ -1,4 +1,7 @@
+export * from "./recruiting-gmail-send-records.js";
+export * from "./recruiting-native-contact-receipts.js";
 export * from "./actor-db.js";
+export * from "./agent-skill-scope.js";
 export * from "./artifact-versions.js";
 export * from "./automation-rate.js";
 export * from "./background-work.js";
@@ -7,6 +10,9 @@ export * from "./board.js";
 export * from "./board-live.js";
 export * from "./bootstrap-user.js";
 export * from "./cancel-runs.js";
+export * from "./candidate-mail-approval.js";
+export { readRoleMailWork } from "./role-mail-work.js";
+export * from "./candidate-mail-choice.js";
 export * from "./canvases.js";
 export * from "./client.js";
 export * from "./closed-asks.js";
@@ -30,25 +36,43 @@ export * from "./notifications.js";
 export * from "./polls.js";
 export * from "./queued-messages.js";
 export * from "./recruiting.js";
+export { ensureStageCandidateProfiles } from "./recruiting-stage-contacts.js";
 export * from "./recruiting-analytics.js";
 export * from "./recruiting-assessments.js";
 export * from "./recruiting-bootstrap.js";
+export { readRoleMailContacts, readRoleMailContactAliases } from "./recruiting-role-mail-contacts.js";
+export {
+  isRoleCrmDecisionKey,
+  readRoleCrmDecisionPeople,
+  rememberRoleCrmDecisionPerson,
+  recruitingRoleContactScope,
+  roleMaterialCandidateIdentities,
+} from "./recruiting-candidate-identities.js";
 export * from "./recruiting-candidate-notes.js";
 export * from "./recruiting-contacts.js";
 export * from "./recruiting-crm-sync.js";
+export * from "./recruiting-exa-grades.js";
 export * from "./recruiting-global-inbox.js";
-export * from "./candidate-mail-choice.js";
-export * from "./candidate-mail-approval.js";
+export { reviewedGmailDeliveriesSql, reviewedCandidateAddresses, roleContactAddressRows } from "./recruiting-gmail-contact-addresses.js";
+export { recordRoleGmailOriginal } from "./recruiting-gmail-original.js";
 export * from "./recruiting-history-import.js";
 export * from "./recruiting-inbox.js";
 export * from "./recruiting-person-record.js";
 export * from "./recruiting-referents.js";
 export * from "./recruiting-reminders.js";
+export { readRecruitingSearchBudgets } from "./recruiting-request-budget.js";
+export * from "./recruiting-request-progress.js";
 export * from "./recruiting-role-delete.js";
 export * from "./recruiting-saved-profiles.js";
 export * from "./recruiting-scheduling.js";
+export { convertInterviewTime } from "./scheduling-clock.js";
+export * from "./recruiting-search-budget.js";
 export * from "./recruiting-search-quality.js";
 export * from "./recruiting-sequences.js";
+export {
+  nextTerminalDeliveryKey,
+  RECRUITING_SEARCH_WAIT_MS,
+} from "./recruiting-terminal-delivery.js";
 export * from "./repos.js";
 export * from "./role-activity.js";
 export * from "./role-campaigns.js";
@@ -62,3 +86,5 @@ export * from "./transaction-retry.js";
 export * from "./usage.js";
 export * from "./voice-credentials.js";
 export * from "./work-metrics.js";
+
+export { answerUnchangedSendCard, typedApprovalWords } from "./typed-approval-answer.js";

@@ -21,6 +21,13 @@ import { SidePanelSizeContext } from "../ResizableSidePanel";
 import { useRecruitingChatContext } from "../shell/recruiting-chat-context";
 import { ActivityTab } from "./ActivityTab";
 import { AssessmentCard } from "./AssessmentCard";
+import { CandidateContactStop } from "./CandidateContactStop";
+import {
+  CandidateMailContacts,
+  CandidateMailMaterials,
+  useCandidateMailMaterials,
+} from "./CandidateMailMaterials";
+import { CurrentHardRequirements } from "./CurrentHardRequirements";
 import type { RecruitingDetailController, RecruitingDetailView } from "./detail";
 import { HighlightText } from "./evidence";
 import { fieldLabel } from "./fieldLabels";
@@ -56,6 +63,7 @@ import { SkillEvidence } from "./SkillEvidence";
 import { statusText } from "./shared";
 import { reminderCandidateKeys, TasksTab } from "./TasksTab";
 import { useProfileView } from "./useProfileView";
+import { useRoleMatchGrade } from "./useRoleMatchGrade";
 
 /** Stored outreach state plus the saved sequence numbers; nothing when neither exists. */
 function OutreachSection({
@@ -221,6 +229,15 @@ export function RecruitingDetailPanel({
   const current = controller.current;
   const heading = useRef<HTMLHeadingElement>(null);
   const person = current?.person;
+  const { original, summary: gradeSummary } = useRoleMatchGrade(
+    current?.candidate?.ranking ?? current?.roleRanking ?? undefined,
+  );
+  const crm = Boolean(current?.role) && current?.crm !== false;
+  const reminderKeys = reminderCandidateKeys(
+    current?.candidate?.candidateKey ?? person?.searchCandidateKey,
+    crm && person?.candidateId,
+  );
+  const mailMaterials = useCandidateMailMaterials(current?.role?.roleId, reminderKeys);
   const profileView = useProfileView({
     spaceId: current?.role?.spaceId,
     roleId: current?.role?.roleId,
@@ -254,11 +271,6 @@ export function RecruitingDetailPanel({
   }, [depth, person?.candidateId]);
 
   if (!current || !person) return null;
-  const crm = Boolean(current.role) && current.crm !== false;
-  const reminderKeys = reminderCandidateKeys(
-    current.candidate?.candidateKey ?? person.searchCandidateKey,
-    crm && person.candidateId,
-  );
   const reminderKey = current.role ? (reminderKeys[0] ?? null) : null;
   const views: { view: RecruitingDetailView; label: string }[] = [
     { view: "contact", label: t`Profile` },
@@ -280,6 +292,9 @@ export function RecruitingDetailPanel({
   ];
   const view = views.some((option) => option.view === current.view) ? current.view : "contact";
   const candidate = current.candidate;
+  const showRoleGrade = candidate
+    ? candidate.origin !== "recruiter_outreach"
+    : current.roleRanking !== undefined;
   const savedProfile = candidate?.savedProfile ?? person.savedProfile;
   const fields = withSavedProfile(savedProfile, [
     ...(candidate?.latestSource?.report?.fields ?? []),
@@ -312,12 +327,16 @@ export function RecruitingDetailPanel({
     if (href && href !== person.linkedinUrl && !socialLinks.has(href))
       socialLinks.set(href, label!);
   }
-  const phone = person.phone ?? sections.phone;
+  const directoryPhones = [
+    ...new Set([person.phone, sections.phone].filter((phone): phone is string => !!phone)),
+  ];
+  const mailContacts = mailMaterials.data?.items.filter((item) => item.category === "contact") ?? [];
   const sizeFact = shortFact(sections.company.size);
   const companySize =
     sizeFact && !/employee|员工|人/i.test(sizeFact) ? t`${sizeFact} employees` : sizeFact;
   const role =
     person.title && company ? t`${person.title} at ${company}` : (person.title ?? company);
+  const materialContext = { candidateName: person.name, roleTitle: person.roles?.find(item => item.id === current.role?.roleId)?.title };
   const resumeUrl = candidate?.resumeUrl ?? sections.resumeUrl;
   const handle = linkedinHandle(person.linkedinUrl);
   const previous = current.walk?.(-1);
@@ -352,7 +371,8 @@ export function RecruitingDetailPanel({
     (field) => !extraSections.some((section) => section.fields.includes(field)),
   );
   const anchors = [
-    candidate && (sections.fit || sections.requirements.length || sections.summary)
+    showRoleGrade ||
+    (candidate && (candidate.qualification || sections.requirements.length || sections.summary))
       ? { id: "fit", label: t`Assessment` }
       : null,
     sections.experience.length || person.title || company
@@ -365,9 +385,6 @@ export function RecruitingDetailPanel({
     stage.length ? { id: "outreach", label: t`Outreach` } : null,
   ].filter((anchor): anchor is { id: string; label: string } => anchor !== null);
   const anchorId = (id: string) => `recruiting-detail-${id}`;
-  const fitBadge = [sections.fit?.score?.value, sections.fit?.tier?.value]
-    .filter(Boolean)
-    .join(" · ");
   return (
     <section
       aria-label={person.name}
@@ -446,6 +463,11 @@ export function RecruitingDetailPanel({
               >
                 {person.name}
               </h2>
+              {candidate?.origin === "recruiter_outreach" ? (
+                <p className="text-xs text-muted-foreground">
+                  <Trans>Recruiter-provided · contacted</Trans>
+                </p>
+              ) : null}
               {role ? (
                 <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
                   {company && (companyLogo || sections.company.host) ? (
@@ -573,12 +595,19 @@ export function RecruitingDetailPanel({
                   </Button>
                 ) : null}
               </dd>
-              <dt className="flex items-center gap-1.5 text-muted-foreground">
-                <Phone size={14} aria-hidden />
-                <Trans>Phone</Trans>
-              </dt>
-              <dd className="break-all">{phone || "—"}</dd>
+              {(directoryPhones.length > 0 || !mailContacts.length) && (
+                <>
+                  <dt className="flex items-center gap-1.5 text-muted-foreground">
+                    <Phone size={14} aria-hidden />
+                    <Trans>Directory phone</Trans>
+                  </dt>
+                  <dd className="break-all">
+                    {directoryPhones.length ? directoryPhones.map((phone) => <div key={phone}>{phone}</div>) : "—"}
+                  </dd>
+                </>
+              )}
             </dl>
+            <CandidateMailContacts items={mailContacts} {...materialContext} />
           </details>
           {shortlistFailed === shortlistKey ? (
             <p role="alert" className="text-sm text-destructive">
@@ -598,7 +627,7 @@ export function RecruitingDetailPanel({
                   size="sm"
                   variant="outline"
                   aria-pressed={Boolean(isShortlisted)}
-                  disabled={shortlist.disabled || shortlistPending === shortlistKey}
+                  disabled={shortlistPending === shortlistKey}
                   onClick={async () => {
                     setShortlistPending(shortlistKey);
                     setShortlistFailed(undefined);
@@ -620,7 +649,7 @@ export function RecruitingDetailPanel({
                   {isShortlisted ? <Trans>Shortlisted</Trans> : <Trans>Shortlist</Trans>}
                 </Button>
               ) : null}
-              {resumeUrl ? (
+              {resumeUrl && !(current.role && reminderKeys.length) ? (
                 <a
                   href={resumeUrl}
                   target="_blank"
@@ -644,6 +673,32 @@ export function RecruitingDetailPanel({
             </div>
           ) : null}
         </div>
+        {current.role?.conversation ? (
+          <div className="px-4">
+            <CandidateContactStop
+              key={JSON.stringify([current.role.roleId, person.candidateId])}
+              target={current.role.conversation}
+              roleId={current.role.roleId}
+              candidateKey={current.candidate?.candidateKey ?? person.searchCandidateKey ?? person.candidateId}
+            />
+          </div>
+        ) : null}
+        {current.role && reminderKeys.length ? (
+          <div className="px-4">
+            <CandidateMailMaterials
+              read={mailMaterials}
+              {...materialContext}
+              contactsShown
+              existingResume={
+                resumeUrl ? (
+                  <a href={resumeUrl} target="_blank" rel="noreferrer" className="underline">
+                    <Trans>Resume</Trans>
+                  </a>
+                ) : null
+              }
+            />
+          </div>
+        ) : null}
         <nav
           aria-label={t`Profile navigation`}
           className="sticky top-0 z-10 flex flex-col gap-1 border-b border-sidebar-border bg-background px-3 pt-3 pb-2"
@@ -751,8 +806,12 @@ export function RecruitingDetailPanel({
             <div className="text-sm">
               {anchors.some((anchor) => anchor.id === "fit") ? (
                 <Section id={anchorId("fit")} title={<Trans>Agent assessment</Trans>}>
+                  {candidate?.qualification ? (
+                    <CurrentHardRequirements qualification={candidate.qualification} withHeading />
+                  ) : null}
+                  {original?.reason ? <p className="text-sm">{original.reason}</p> : null}
                   <AssessmentCard
-                    score={fitBadge || null}
+                    score={showRoleGrade ? gradeSummary : null}
                     rank={sections.fit?.rank ?? null}
                     summary={sections.summary}
                     quick={sections.quick}

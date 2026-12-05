@@ -1,7 +1,9 @@
+import { handleCalendarFixture } from "./calendar-fixture.js";
 import { execFileSync, execSync, spawn } from "node:child_process";
 import { lookup } from "node:dns/promises";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { newConnectionsBlocked } from "@rakazo/adapters";
 import { loadRootEnv } from "@rakazo/core/node/load-root-env";
 import { PostgreSqlContainer } from "@testcontainers/postgresql";
 import type { createApp } from "../../../../apps/api/src/app.ts";
@@ -189,12 +191,22 @@ async function main() {
     }
 
     const [
-      { ComposioEmulator, EmailEmulator, PipedreamConnector, ThirdPartyConnectorEmulator },
+      { ComposioEmulator, createWebProvider, EmailEmulator, PipedreamConnector, ThirdPartyConnectorEmulator },
       { createApp },
     ] = await Promise.all([import("@rakazo/adapters"), import("../../../../apps/api/src/app.ts")]);
     const { serve } = await import("@hono/node-server");
     // A replay backend's mail goes out at once instead of the real two-minute pickup.
-    const thirdParties = new ThirdPartyConnectorEmulator({ mailSendsAtOnce: serveMode });
+    const candidateInbox = serveMode && process.env.RAKAZO_SIM_GOOGLE_CANDIDATES === "1"
+      ? (await import("../../../../infra/acceptance/fixtures/candidate-google-mail.mjs")).candidateGoogleMail()
+      : undefined;
+    const candidateDocuments = candidateInbox
+      ? (await import("../../../../infra/acceptance/fixtures/candidate-public-documents.mjs")).candidatePublicDocuments()
+      : undefined;
+    const loopbackMail = process.env.RAKAZO_SIM_LOOPBACK_MAIL_ONLY === "1";
+    const google = serveMode
+      ? (await import("../../../../infra/acceptance/fixtures/isolated-google.mjs")).isolatedGoogle({ ...candidateInbox, loopbackOrigin: loopbackMail ? webOrigin : undefined })
+      : undefined;
+    const thirdParties = new ThirdPartyConnectorEmulator({ mailSendsAtOnce: serveMode, google });
     // The mailboxes a branch backend's send plays get, one per play (RAKAZO_FRESH_SENDER).
     if (serveMode)
       for (let n = 1; n <= 100; n++)
@@ -218,6 +230,10 @@ async function main() {
     if (crm) process.env.SIGNUP_ALLOWLIST = crm.email;
     const restoreIdentity = crm ? configureJourneyIdentity(process.env.API_URL!) : undefined;
     const emulatedProvider = journey ? journey.fetch(thirdParties.fetch) : thirdParties.fetch;
+    if (loopbackMail) {
+      const { checkMailHarness } = await import("../../../../infra/acceptance/fixtures/loopback-mail.mjs");
+      checkMailHarness({ webOrigin, liveHosts: process.env.HARNESS_LIVE_HOSTS, candidateInbox, crm });
+    }
     const pipedream = new PipedreamConnector(
       {
         clientId: "fake-client-id",
@@ -231,11 +247,14 @@ async function main() {
     const email = new EmailEmulator();
     const handles = await createApp({
       databaseUrl,
+      web: candidateDocuments?.web(createWebProvider),
       prisma: undefined,
       composio: new ComposioEmulator(),
       pipedream,
       email,
-      remoteConnectors: crm
+      remoteConnectors: loopbackMail
+        ? { fetch: thirdParties.fetch, resolveHostname: thirdParties.resolveHostname }
+        : crm
         ? journeyProviderTransport(process.env.API_URL!)
         : liveConnectors(emulatedProvider, thirdParties.resolveHostname),
       integrationsCatalogUrl: "https://catalog.example.test/",
@@ -264,11 +283,31 @@ async function main() {
           () => console.log("judge saved"),
           (error) => console.log(`judge not saved: ${String(error)}`),
         );
+    const sweep =
+      serveMode && process.env.RAKAZO_SIM_MAIL_SWEEP_FIRST === "1"
+        ? (
+            await import("../../../../infra/acceptance/fixtures/mail-observation.mjs")
+          ).mailSweepFixture(handles.prisma, () => thirdParties.instantly.outbox())
+        : undefined;
     let activeRequests = 0;
     const requestWaiters = new Set<() => void>();
     const server = serve({
       fetch: async (request) => {
         const path = new URL(request.url).pathname;
+        if (candidateDocuments && path === "/__e2e/candidate-documents")
+          return candidateDocuments.handle(request, handles.prisma);
+        if (sweep && path === "/__e2e/outreach-observation") return Response.json(sweep.receipts());
+        if (sweep && path === "/api/v1/mail-push/instantly" && request.method === "POST") {
+          const { isInstantlyPush } = await import("@rakazo/adapters");
+          if (
+            isInstantlyPush(
+              request.headers.get("authorization") ?? undefined,
+              process.env.INSTANTLY_API_KEY!,
+            )
+          ) {
+            return sweep.push(request, (signed: Request) => handles.app.fetch(signed));
+          }
+        }
         if (crm && path.startsWith("/__e2e/issuer/")) return crm.identity(request, path);
         if (crm && path.startsWith("/__e2e/providers/")) {
           const [, , , host, ...segments] = path.split("/");
@@ -336,33 +375,70 @@ async function main() {
             return Response.json(thirdParties.instantly.outbox(), {
               headers: { "cache-control": "no-store" },
             });
-          const body = (await request.json()) as { replyTo?: string; text?: string };
+          const body = (await request.json()) as {
+            replyTo?: string;
+            text?: string;
+            newSubject?: string;
+          };
           try {
-            return Response.json(
-              thirdParties.instantly.receive({
-                replyTo: String(body.replyTo ?? ""),
-                text: String(body.text ?? ""),
-              }),
-            );
+            const received = thirdParties.instantly.receive({
+              replyTo: String(body.replyTo ?? ""),
+              text: String(body.text ?? ""),
+              newSubject: typeof body.newSubject === "string" ? body.newSubject.trim() : undefined,
+            });
+            if (sweep) await sweep.original(received);
+            return Response.json(received);
           } catch (error) {
             return Response.json({ message: String(error) }, { status: 404 });
           }
         }
-        // A served backend's calendar: a play allows access on the emulated consent screen (POST
-        // {authorizationUrl} → the redirect back with its code) and reads what was booked (GET).
-        if (serveMode && new URL(request.url).pathname === "/__e2e/calendar") {
-          if (request.method !== "POST")
-            return Response.json(thirdParties.googleCalendar.events(), {
-              headers: { "cache-control": "no-store" },
-            });
-          const body = (await request.json()) as { authorizationUrl?: string };
+        if (candidateInbox && path === "/__e2e/candidate-google-mail") {
           try {
-            return Response.json({
-              redirect: thirdParties.googleCalendar.consent(String(body.authorizationUrl ?? "")),
+            if (request.method === "GET")
+              return Response.json(candidateInbox.read(new URL(request.url).searchParams.get("address")), { headers: { "cache-control": "no-store" } });
+            if (request.method !== "POST") return new Response(null, { status: 405 });
+            const input = await request.json() as { addresses?: string[]; address?: string; replyTo?: string; text?: string; newSubject?: string; serverId?: string };
+            if (input.addresses) {
+              candidateInbox.register(input.addresses);
+              return Response.json({ registered: input.addresses.length });
+            }
+            const server = input.serverId && await handles.prisma.mcpServer.findFirst({
+              where: { id: input.serverId, endpoint: "https://gmailmcp.googleapis.com/mcp/v1", enabled: true },
+              select: { id: true, spaceId: true, userId: true },
             });
+            const original = candidateInbox.read(input.address).find(m => m.id === input.replyTo && m.ue_type !== 2);
+            if (!server || !original) throw Error("The recipient has no such original on this connection.");
+            const { gmailSendersInThreads } = await import("../../../adapters/src/recruiting-checkin-mail.js");
+            const threads = await gmailSendersInThreads(handles.prisma, new Map([[server.id, new Set<string>([original.thread_id])]]), new Date(0), 500);
+            if (!threads.length) throw Error("The sending role has no receipt on this connection.");
+            const letter = candidateInbox.reply(input.address, input);
+            const { receiveGmailPush } = await import("../../../adapters/src/mail-push.js");
+            const data = Buffer.from(JSON.stringify({ emailAddress: original.eaccount })).toString("base64");
+            await receiveGmailPush(handles, new Map([[original.eaccount, [server]]]), { message: { data } });
+            return Response.json(letter);
           } catch (error) {
             return Response.json({ message: String(error) }, { status: 400 });
           }
+        }
+        if (serveMode && request.method === "GET" && path === "/__e2e/google-mail") {
+          const deliveryEvidence = new URL(request.url).searchParams.get("view") === "delivery";
+          if (deliveryEvidence && !(candidateInbox && loopbackMail)) return new Response(null, { status: 403 });
+          return Response.json(google!.mailReceipts({ deliveryEvidence }), { headers: { "cache-control": "no-store" } });
+        }
+        if (candidateInbox && loopbackMail &&
+            request.method === "POST" && path === "/__e2e/google-mail") {
+          const cards = await request.json();
+          if (!Array.isArray(cards) || !cards.every(card => typeof card?.messageId === "string" &&
+              typeof card.groupId === "string" && typeof card.toolCallId === "string"))
+            return new Response(null, { status: 400 });
+          const { panelApprovalDrafts } = await import("../../../../infra/acceptance/fixtures/panel-mailbox.mjs");
+          return Response.json(await panelApprovalDrafts(handles.prisma, cards, google!.mailReceipts().accounts,
+            new Set(candidateInbox.inbox.keys())), { headers: { "cache-control": "no-store" } });
+        }
+        // A served backend's calendar: a play allows access on the emulated consent screen (POST
+        // {authorizationUrl} → the redirect back with its code) and reads what was booked (GET).
+        if (serveMode && new URL(request.url).pathname === "/__e2e/calendar") {
+          return handleCalendarFixture(request, thirdParties.googleCalendar, url => google!.consent(url).href);
         }
         activeRequests += 1;
         try {
@@ -427,11 +503,30 @@ async function main() {
       if (serveMode) {
         // Pages already built into apps/web/dist, served on the tunnelled origin like staging's.
         const pages = process.env.HARNESS_WEB_ORIGIN
-          ? spawn("pnpm", ["--filter", "@rakazo/web", "exec", "vite", "preview", "--strictPort"], {
-              stdio: "inherit",
-              env: { ...process.env, RAKAZO_ALLOWED_HOSTS: new URL(webOrigin).host },
-            })
+          ? spawn(
+              process.execPath,
+              [
+                "node_modules/vite/bin/vite.js",
+                "preview",
+                "--configLoader",
+                "runner",
+                "--strictPort",
+              ],
+              {
+                cwd: path.resolve("apps/web"),
+                stdio: "inherit",
+                env: {
+                  ...process.env,
+                  API_PROXY_TARGET: `http://127.0.0.1:${apiPort}`,
+                  RAKAZO_ALLOWED_HOSTS: new URL(webOrigin).host,
+                },
+              },
+            )
           : undefined;
+        if (pages) {
+          await waitForHealth(`http://127.0.0.1:${webPort}/app/`, 30_000);
+          await waitForHealth(`http://127.0.0.1:${webPort}/ready`, 10_000);
+        }
         console.log(`SERVING api=http://127.0.0.1:${apiPort}`);
         await new Promise<void>((resolve) => {
           process.once("SIGINT", resolve);
@@ -539,14 +634,22 @@ function liveConnectors(
       .map((host) => host.trim())
       .filter(Boolean),
   );
-  if (!live.size) return { fetch, resolveHostname };
+  const emulatedFetch: typeof fetch = (input, init) => {
+    if (serveMode && process.env.FAULT_INJECTION === "true" && newConnectionsBlocked()) {
+      console.warn("Test connector request interrupted by the active network fault.");
+      const cause = Object.assign(new Error("Connection timed out"), { code: "ETIMEDOUT" });
+      throw new TypeError("fetch failed", { cause });
+    }
+    return fetch(input, init);
+  };
+  if (!live.size) return { fetch: emulatedFetch, resolveHostname };
   const hostOf = (input: string | URL | Request) =>
     new URL(typeof input === "string" || input instanceof URL ? input : input.url).hostname;
   return {
     fetch: ((input, init) =>
       live.has(hostOf(input))
         ? globalThis.fetch(input, init)
-        : fetch(input, init)) as typeof globalThis.fetch,
+        : emulatedFetch(input, init)) as typeof globalThis.fetch,
     resolveHostname: (hostname: string) =>
       live.has(hostname)
         ? lookup(hostname, { all: true, verbatim: true })

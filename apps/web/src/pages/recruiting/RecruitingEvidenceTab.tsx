@@ -1,5 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { ListRecruitingCandidatesInput } from "@rakazo/contracts";
+import { type ListRecruitingCandidatesInput, recruitingGradeFilters } from "@rakazo/contracts";
 import {
   Button,
   Checkbox,
@@ -119,7 +119,7 @@ export function RecruitingEvidenceTab({
               }
             />
             <NativeSelect
-              aria-label={t`Match group`}
+              aria-label={t`Role match grade`}
               value={candidateFilters.rankingGroup ?? "all"}
               onChange={(event) =>
                 setCandidateFilters((current) => ({
@@ -132,25 +132,15 @@ export function RecruitingEvidenceTab({
               }
             >
               <NativeSelectOption value="all">
-                <Trans>All matches</Trans>
+                <Trans>All role match grades</Trans>
               </NativeSelectOption>
-              <NativeSelectOption value="strong_match">
-                <Trans>Strong Match</Trans>
-              </NativeSelectOption>
-              <NativeSelectOption value="worth_talking">
-                <Trans>Worth Talking</Trans>
-              </NativeSelectOption>
-              <NativeSelectOption value="partial">
-                <Trans>Partial match</Trans>
-              </NativeSelectOption>
-              <NativeSelectOption value="uncertain">
-                <Trans>Needs a closer look</Trans>
-              </NativeSelectOption>
-              <NativeSelectOption value="unreviewed">
-                <Trans>Not reviewed yet</Trans>
-              </NativeSelectOption>
+              {recruitingGradeFilters.map(({ grade, group }) => (
+                <NativeSelectOption key={group} value={group}>
+                  {grade}
+                </NativeSelectOption>
+              ))}
               <NativeSelectOption value="unscored">
-                <Trans>Not rated yet</Trans>
+                <Trans>No search grade recorded</Trans>
               </NativeSelectOption>
             </NativeSelect>
             {candidatePage ? (
@@ -285,7 +275,8 @@ export function RecruitingEvidenceTab({
                 total: candidatePage?.total ?? null,
                 hasMore: Boolean(candidatePage?.nextCursor),
                 loadMore: () => void loadMoreCandidates(),
-                sortByScore: false,
+                unscoredThreadId:
+                  candidateFilters.rankingGroup === "unscored" ? model.threadId : undefined,
                 includeCrm:
                   (!candidateFilters.rankingGroup ||
                     candidateFilters.rankingGroup === "unscored") &&

@@ -1,3 +1,4 @@
+import { recruiterFormAnswer } from "./recruiter-form.mjs";
 import { profilesIn } from "./request-completion.mjs";
 import { SUPPLIER, TOOL_NAME } from "./ui-regressions-checks.mjs";
 
@@ -221,7 +222,7 @@ export function replyTimes(messages, since) {
 const RECAP =
   /一句话|总结|概括|说下改了|改了(什么|啥)|summari[sz]e|\brecap\b|what changed|in one line|tl;?dr/i;
 
-// Kruit's rule (RECRUITER_LANGUAGE): replies follow the newest message with a clear language;
+// Kruit's shared language rule: replies follow the newest message with a clear language;
 // a word or two ("allow", "OK") says nothing.
 const clearLanguage = (text) =>
   /\p{Script=Han}/u.test(text) || (text.match(/[A-Za-z]{2,}/g) ?? []).length >= 3;
@@ -405,7 +406,7 @@ export function recipientsOf(title, detail) {
   const lines = detail.split("\n");
   // A calendar invitation names its guests, or the ones a change adds, on one line.
   const start = lines.findIndex((line) =>
-    /^(?:To|收件人|Guests|Adding)(?:\s*\(\d+\+?\))?\s*[:：]/i.test(line),
+    /^(?:To|收件人|Guests|Adding)(?:\s*[（(]\d+\+?[)）])?\s*[:：]/i.test(line),
   );
   let found = [];
   if (start >= 0) {
@@ -413,7 +414,7 @@ export function recipientsOf(title, detail) {
     found.push(...(lines[start].match(EMAIL) ?? []));
     for (const line of lines.slice(start + 1)) {
       if (/^\S/.test(line) && !line.startsWith("- ")) break;
-      if (/^- and \d+ more/.test(line)) return [];
+      if (/^- (?:and \d+ more|另有 \d+ 人)/.test(line)) return [];
       if (line.startsWith("- ")) found.push(...(line.match(EMAIL) ?? []));
     }
   } else found = (title.split("→")[1] ?? "").match(EMAIL) ?? [];
@@ -424,37 +425,9 @@ export function recipientsOf(title, detail) {
  * one of its labels, a filled form for a form card, otherwise the typed text as a custom answer.
  * Null when a form's choices, or an approval's buttons, hold none of the answer: the recruiter
  * writes it in the chat instead. */
-export function cardAnswer(card, text) {
+export function cardAnswer(card, text, fields) {
   const typed = String(text ?? "").trim();
-  if (card.schema) {
-    const content = {};
-    // A form with several fields takes "field: value" lines, one per field, as the page's
-    // separate boxes do; anything else fills each field with the whole answer.
-    const lines = new Map(
-      typed.split("\n").flatMap((line) => {
-        const at = line.indexOf(":");
-        return at > 0 ? [[line.slice(0, at).trim(), line.slice(at + 1).trim()]] : [];
-      }),
-    );
-    for (const [name, field] of Object.entries(card.schema.properties ?? {})) {
-      const own = lines.get(name) ?? (field.title ? lines.get(field.title) : undefined);
-      const choices = field.enum ?? field.oneOf?.map((option) => option.const) ?? null;
-      if (choices) {
-        const chosen = choices.find((choice) => typed.includes(String(choice)));
-        // An answer none of the choices holds is typed under the card, as a recruiter would.
-        if (chosen === undefined) return null;
-        content[name] = chosen;
-      } else if (field.type === "boolean") content[name] = /^(是|对|要|yes|y|true)/i.test(typed);
-      else if (field.type === "number" || field.type === "integer")
-        content[name] = Number(typed.match(/\d+/)?.[0] ?? field.minimum ?? 0);
-      else if (field.type === "array") {
-        const items = field.items?.enum ?? field.items?.anyOf?.map((option) => option.const) ?? [];
-        const picked = items.filter((item) => typed.includes(String(item)));
-        content[name] = picked.length ? picked : items.slice(0, 1);
-      } else content[name] = own || typed || "按 JD 来";
-    }
-    return { action: "accept", content };
-  }
+  if (card.schema) return recruiterFormAnswer(card.schema, typed, fields);
   const button = card.actions.find((action) => action.label === typed || action.id === typed);
   // An approval card takes only its buttons: other words are typed under it, as on the page.
   return button ? button.id : card.approval ? null : typed;

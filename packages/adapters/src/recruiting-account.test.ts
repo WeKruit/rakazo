@@ -83,6 +83,15 @@ const match = (row: ReturnType<typeof role>, where: Record<string, unknown>) =>
       : row.id < (where.id as { lt: string }).lt));
 function fixture() {
   const prisma = {
+    $queryRaw: vi.fn(async (query: { sql: string; values: unknown[] }) =>
+      query.sql.includes('SELECT c."roleId",g.grade,count(*)') && query.values.includes("a")
+        ? [
+            { roleId: "a", grade: "Strong", count: 7 },
+            { roleId: "a", grade: "Promising", count: 13 },
+            { roleId: "a", grade: null, count: 100 },
+          ]
+        : [],
+    ),
     routine: {
       findMany: vi.fn(async ({ where, take }) =>
         routines
@@ -224,6 +233,18 @@ beforeEach(() => {
   });
 });
 describe("account recruiting reads", () => {
+  it("lists authorized role IDs for interview pagination without reading candidate or status details", async () => {
+    const { deps, prisma } = fixture();
+    const result = await readRecruitingAccountView(deps, actor, {
+      view: "roles", roleDirectoryOnly: true, limit: 2,
+    });
+    expect(result.items).toEqual([{ roleId: "c" }, { roleId: "b" }]);
+    expect(result.nextCursor).toBe("b");
+    expect(db.createRepos).toHaveBeenCalled();
+    expect(db.getRecruitingWorkspace).not.toHaveBeenCalled();
+    expect(prisma.recruitingCandidate.groupBy).not.toHaveBeenCalled();
+    expect(reads.getRecruitingRoleCandidates).not.toHaveBeenCalled();
+  });
   it("pages all native recruiting routines across distinct bots including global Main in one owned query", async () => {
     const { deps, prisma } = fixture();
     const first = await readRecruitingAccountView(deps, actor, { view: "routines", limit: 2 });
@@ -321,6 +342,18 @@ describe("account recruiting reads", () => {
   });
   it("reports each role's status from saved records for the global agent", async () => {
     const { deps, prisma } = fixture();
+    // The merged Results page includes an email-only person without an Exa grade.
+    // Another role's CRM membership is incomplete, so its total is unknown.
+    vi.mocked(reads.getRecruitingRoleCandidates).mockImplementation(
+      async (_deps, _actor, target) => ({
+        items: [],
+        nextCursor: null,
+        total: target.threadId === "thread-a" ? 121 : null,
+        counts: { shortlisted: 0, replied: 0 },
+        crmStatus: "ok",
+        crmCountsComplete: false,
+      }),
+    );
     const view = await readRecruitingAccountView(deps, actor, {
       view: "roles",
       limit: 2,
@@ -330,7 +363,7 @@ describe("account recruiting reads", () => {
       {
         roleId: "b",
         status: {
-          savedPeople: 0,
+          savedPeople: null,
           grades: {},
           shortlisted: 0,
           lastActivityAt: null,
@@ -340,7 +373,7 @@ describe("account recruiting reads", () => {
       {
         roleId: "a",
         status: {
-          savedPeople: 120,
+          savedPeople: 121,
           grades: { Strong: 7, Promising: 13 },
           shortlisted: 3,
           lastActivityAt: "2026-10-30T12:00:00.000Z",

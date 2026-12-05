@@ -3,9 +3,15 @@ import type { AgentMessage, ThinkingLevel } from "@earendil-works/pi-agent-core"
 import type { AgentRunRequest, ConnectorTool } from "@rakazo/adapter-kit";
 import { DEFAULT_CONTEXT_STRATEGY } from "@rakazo/adapter-kit";
 import type { ActionApprovalRule, SkillRecord } from "@rakazo/core";
-import { isRecruitingSpawnKey, RECRUITER_LANGUAGE, recruitingBotKey } from "@rakazo/core";
+import {
+  extractForcedSkillName,
+  isRecruitingSpawnKey,
+  RECRUITING_SHARED_INSTRUCTIONS,
+  recruitingBotKey,
+} from "@rakazo/core";
 import {
   type accountSpend,
+  currentRecruitingBotInstructions,
   parseComputerMode,
   readRoleActivity,
   seesOperatorSpend,
@@ -15,7 +21,7 @@ import {
   decryptAgentEnvironment,
   formatAgentEnvironmentInstruction,
 } from "../agent-environment.js";
-import { forcedSkillInvocation, skillsForAgent } from "../agent-skills.js";
+import { expandRoutineSkills, forcedSkillInvocation, skillsForAgent } from "../agent-skills.js";
 import { commandCredentialRedactions, loadBotCommandEnvironment } from "../bot-secrets.js";
 import { createBrowserProvider } from "../browser-provider-factory.js";
 import { cloudAgentsEnabled } from "../cloud-agent-factory.js";
@@ -33,7 +39,8 @@ import { createAccountModels } from "./harness-models.js";
 import { createBeforeToolGuards } from "./hooks/before-tool-guards.js";
 import type { ContextSeen } from "./role-context.js";
 import { roleContextFor } from "./role-context.js";
-import { runFactsFor } from "./run-facts.js";
+import { readRoleMailEvidence, readRoleRecruiterHistory } from "./role-mail-evidence.js";
+import { runFactsFor, type RunInputFacts } from "./run-facts.js";
 import type { SessionConfig } from "./session-config.js";
 import { buildSessionConfig } from "./session-config.js";
 import type { ModelDeps } from "./session-models.js";
@@ -62,6 +69,7 @@ export type SessionLoadDeps = ModelDeps &
   Pick<
     ExecutorDeps,
     | "runtime"
+    | "artifacts"
     | "events"
     | "sandbox"
     | "browser"
@@ -200,6 +208,7 @@ export interface ClaudeRecruitingConfig {
   runFacts: ReturnType<typeof withForcedSkill>;
   storedToolName(name: string): string;
   skills: readonly SkillRecord[];
+  currentSkills(): Promise<readonly SkillRecord[]>;
   requiresApproval(toolCallId: string): boolean;
 }
 
@@ -241,7 +250,7 @@ export async function loadSessionConfig(
         status: true,
       },
     }),
-    listAgentSkillRecords(deps.prisma, botScope),
+    listAgentSkillRecords(deps.prisma, key),
     deps.prisma.agentSecret.findMany({
       where: { spaceId: key.spaceId },
       select: { name: true, secret: { select: { id: true, ciphertext: true } } },
@@ -345,18 +354,20 @@ export async function loadSessionConfig(
   // A recruiter never sees a provider's name; a bot with the people search is recruiting too.
   const hideVendors = Boolean(
     isRecruitingSpawnKey(bot.spawnKey) ||
+      thread.groupId?.startsWith("recruiting-global-") ||
       thread.activeRecruitingRoleId ||
       (!bot.spawnKey && recruitingBotKey(bot) && recruitingBotKey(bot) !== "main") ||
       assembled.recruitingSearch,
   );
-  const [groupContext, botDirectory] = await Promise.all([
+  const [groupContext, botDirectory, instructions] = await Promise.all([
     thread.groupId
       ? loadGroupContext(deps.prisma, thread.groupId, { id: bot.id, name: bot.name })
       : undefined,
     loadBotDirectory(deps.prisma, { ...botScope, groupId: thread.groupId }),
+    currentRecruitingBotInstructions(deps.prisma, scope, bot),
   ]);
   const systemPrompt = runSystemPrompt({
-    botInstructions: botInstructionsFor(thread.groupId, bot, SESSION_TRIGGER),
+    botInstructions: botInstructionsFor(thread.groupId, { ...bot, instructions }, SESSION_TRIGGER),
     groupContext,
     messagingContext: messagingContextFor(hasMessagingIdentity, false),
     // A session always carries its history and compaction summaries.
@@ -390,7 +401,7 @@ export async function loadSessionConfig(
           }),
     replyGuidance: runReplyGuidance(SESSION_TRIGGER),
     disabledBuiltinTools,
-    recruiterLanguage: hideVendors ? RECRUITER_LANGUAGE : undefined,
+    recruitingSharedInstructions: hideVendors ? RECRUITING_SHARED_INSTRUCTIONS : undefined,
     accountName: owner?.name,
   });
   // The guards are made once the tool set exists; a held call reads them when it runs.
@@ -463,13 +474,18 @@ export async function loadSessionConfig(
   });
   // The run kind, memory index and, for a recruiter, the screen language and waiting cards,
   // read when each run starts (the screen language is the one their client sent with it).
+  const assignedSkills = skillsForAgent(agentSkills, assembled.agentScope);
+  const currentSkills = async () =>
+    skillsForAgent(await listAgentSkillRecords(deps.prisma, key), assembled.agentScope);
   const runFacts = withForcedSkill(
-    agentSkills,
+    currentSkills,
     runFactsFor(
       {
         readAccountSpend: deps.readAccountSpend,
         prisma: deps.prisma,
         memory: deps.memory,
+        readRecruiterMailHistory: (scope) => readRoleRecruiterHistory(deps.prisma, scope),
+        readRoleMail: (scope) => readRoleMailEvidence(deps.prisma, scope, { includeText: false }),
         roleActivity: (actor, input) => readRoleActivity(deps.prisma, actor, input),
       },
       { ...botScope, threadId: key.threadId, groupId: thread.groupId, recruiting: hideVendors },
@@ -509,7 +525,8 @@ export async function loadSessionConfig(
       afterTool,
       runFacts,
       storedToolName,
-      skills: skillsForAgent(agentSkills, assembled.agentScope),
+      skills: assignedSkills,
+      currentSkills,
       requiresApproval: (id) => created.hasHeldRule(id),
     };
   }
@@ -631,38 +648,43 @@ function withExposedName(
  * skill's instructions beside its prompt (Pi `formatSkillInvocation`, as the run path expanded it).
  */
 function withForcedSkill(
-  skills: readonly SkillRecord[],
-  facts: (prompt: AgentMessage[], signal: AbortSignal) => Promise<AgentMessage | undefined>,
+  currentSkills: () => Promise<readonly SkillRecord[]>,
+  facts: ReturnType<typeof runFactsFor>,
   role?: (seen: ContextSeen) => Promise<AgentMessage | undefined>,
 ) {
   return async (
     prompt: AgentMessage[],
     signal: AbortSignal,
     seen: ContextSeen,
+    admittedInput?: RunInputFacts & { id: string },
   ): Promise<AgentMessage[]> => {
-    const text = prompt
-      .flatMap((message) =>
-        message.role === "user" && Array.isArray(message.content)
-          ? message.content.flatMap((part) => (part.type === "text" ? [part.text] : []))
-          : message.role === "user" && typeof message.content === "string"
-            ? [message.content]
-            : [],
-      )
-      .join("\n")
-      .trim();
-    const skill = text ? forcedSkillInvocation(text, skills) : undefined;
-    const [loaded, roleContext] = await Promise.all([facts(prompt, signal), role?.(seen)]);
+    const references = prompt.flatMap((message) => {
+      if (message.role !== "user") return [];
+      const text = (
+        typeof message.content === "string"
+          ? message.content
+          : message.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n")
+      ).trim();
+      const routine = "rakazoRoutine" in message && message.rakazoRoutine === true;
+      return extractForcedSkillName(text) || (routine && text.includes("@"))
+        ? [{ text, routine }]
+        : [];
+    });
+    const skills = references.length ? await currentSkills() : [];
+    const instructions = references.flatMap(({ text, routine }) => {
+      const expanded = routine
+        ? expandRoutineSkills(text, skills)
+        : forcedSkillInvocation(text, skills);
+      return expanded && expanded !== text ? [expanded] : [];
+    });
+    const [loaded, roleContext] = await Promise.all([facts(prompt, signal, admittedInput), role?.(seen)]);
     return [
       ...(roleContext ? [roleContext] : []),
-      ...(skill
-        ? [
-            {
-              role: "user" as const,
-              content: [{ type: "text" as const, text: skill }],
-              timestamp: Date.now(),
-            },
-          ]
-        : []),
+      ...instructions.map((skill) => ({
+        role: "user" as const,
+        content: [{ type: "text" as const, text: skill }],
+        timestamp: Date.now(),
+      })),
       ...(loaded ? [loaded] : []),
     ];
   };

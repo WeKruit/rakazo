@@ -12,6 +12,7 @@ import {
   useRecruitingDetailController,
 } from "./detail";
 
+const listCandidates = vi.hoisted(() => vi.fn());
 const rows = vi.hoisted(() => ({ value: [] as unknown[] }));
 vi.mock("./useRoleCandidates", () => ({
   useRoleCandidates: () => ({
@@ -24,7 +25,7 @@ vi.mock("./useRoleCandidates", () => ({
 }));
 vi.mock("./CandidateDirectory", () => ({ CandidateDirectory: () => null }));
 vi.mock("../../lib/rpc", () => ({
-  rpc: { recruiting: { correspondence: async () => ({ roleId: "role-1", contacts: [] }) } },
+  rpc: { recruiting: { listCandidates, correspondence: async () => ({ roleId: "role-1", contacts: [] }) } },
 }));
 vi.mock("@lingui/react/macro", () => ({
   Trans: ({ children }: { children: ReactNode }) => children,
@@ -57,6 +58,19 @@ it("restores only an exact candidate and known tab, including dotted candidate k
   }
 });
 
+it("opens a saved note link using the source or CRM identity of the same role row", () => {
+  const merged = {
+    ...target,
+    crm: true,
+    person: { ...target.person, candidateId: "crm-pk", searchCandidateKey: key },
+  };
+  expect(pendingDetailTarget(merged,"contact.sourced:"+key)?.view).toBe("contact");
+  expect(pendingDetailTarget(merged, "notes.sourced:" + key)?.view).toBe("notes");
+  expect(pendingDetailTarget(merged, "notes.crm:crm-pk")?.view).toBe("notes");
+  expect(pendingDetailTarget(merged, "notes.sourced:another")).toBeUndefined();
+  expect(pendingDetailTarget({ ...merged, crm: false }, "notes.crm:crm-pk")).toBeUndefined();
+});
+
 it("restores a reloaded Notes tab when Contacts loads its person without adding history", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   rows.value = [];
@@ -83,7 +97,7 @@ it("restores a reloaded Notes tab when Contacts loads its person without adding 
     await act(async () => root.unmount());
     host.remove();
   };
-  const path = `/role?view=contacts&detail=${encodeURIComponent(`notes.${key}`)}`;
+  const path = `/role?view=contacts&detail=${encodeURIComponent(`notes.sourced:${key}`)}&note=saved-note`;
   const render = () =>
     root.render(
       <MemoryRouter initialEntries={["/previous", path]} initialIndex={1}>
@@ -92,16 +106,32 @@ it("restores a reloaded Notes tab when Contacts loads its person without adding 
     );
   await act(async () => render());
   expect(current!.current).toBeUndefined();
-  expect(current!.pending).toBe(`notes.${key}`);
+  expect(current!.pending).toBe(`notes.sourced:${key}`);
   // The exact loaded search-result identity supplies the snapshot. No synthetic profile or
   // URL-only target is inserted while the list is still absent.
   rows.value = [{ key, name: "Synthetic person", sourced: { candidateKey: key }, crm: null }];
   await act(async () => render());
   expect(current!.current).toMatchObject({ view: "notes", person: { candidateId: key } });
   expect(current!.pending).toBeNull();
-  expect(location).toBe(path);
+  expect(new URL(location, "https://app.example.test").searchParams.get("note")).toBe("saved-note");
   expect(current!.stack).toHaveLength(1);
   await act(async () => back());
   expect(location).toBe("/previous");
   expect(current!.current).toBeUndefined();
+});
+
+it("opens the published person's saved profile when the first Contacts page does not contain them", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT",true);
+  rows.value = [];
+  listCandidates.mockResolvedValue({items:[{candidateKey:key,roleId:"role-1",name:"Saved off-page person",title:"Designer",email:null,linkedinUrl:null}],nextCursor:null});
+  let current: ReturnType<typeof useRecruitingDetailController>;
+  function Workbench() {
+    current=useRecruitingDetailController("group-1");
+    return <RecruitingDetailProvider value={current}><ContactsTab {...target.role!}/></RecruitingDetailProvider>;
+  }
+  const root=createRoot(document.createElement("div"));
+  cleanup=async()=>{await act(async()=>root.unmount());};
+  await act(async()=>root.render(<MemoryRouter initialEntries={["/role?view=contacts&detail=contact.sourced:"+encodeURIComponent(key)]}><Workbench/></MemoryRouter>));
+  await vi.waitFor(()=>expect(current!.current?.person.name).toBe("Saved off-page person"));
+  expect(listCandidates).toHaveBeenCalledWith(expect.objectContaining({roleId:"role-1",query:key}),expect.anything());
 });

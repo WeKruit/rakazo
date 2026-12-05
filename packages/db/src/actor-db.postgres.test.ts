@@ -1,3 +1,7 @@
+import { randomUUID } from "node:crypto";
+import { bootstrapUserSpace } from "./bootstrap-user.js";
+import { openRecruitingRoleInTransaction } from "./recruiting.js";
+import { ensureStageCandidateProfiles } from "./recruiting-stage-contacts.js";
 import { readFile } from "node:fs/promises";
 import { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -11,7 +15,8 @@ import {
 } from "./actor-db.js";
 import { createDb } from "./client.js";
 import { createSpaceForMember } from "./spaces.js";
-import { accountSpend } from "./usage.js";
+import { accountSpend, seesOperatorSpend } from "./usage.js";
+import { claimConversationNotification, recordDesktopActivity } from "./notifications.js";
 
 const url = process.env.RLS_TEST_DATABASE_URL;
 const suite = url ? describe.sequential : describe.skip;
@@ -150,6 +155,38 @@ suite("first-batch RLS with a real restricted role", () => {
     await sql.query(
       `GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO ${role}`,
     );
+    await sql.query(`REVOKE ALL ON public."user" FROM ${role}`);
+    await sql.query(`GRANT EXECUTE ON FUNCTION public.rakazo_account_operator(text, text) TO ${role}`);
+    // An existing actor role has table grants from its original installation.
+    // Reapply the new table's migration policy with exactly those pre-upgrade ACLs.
+    await sql.query(`REVOKE ALL ON agent_skill_revisions FROM ${role}`);
+    const skillGrants = () =>
+      sql
+        .query(
+          `SELECT has_table_privilege($1, 'public.agent_skills', 'SELECT') AS parent,
+              has_table_privilege($1, 'public.agent_skill_revisions', 'SELECT') AS history,
+              has_table_privilege($1, 'public.agent_skill_revisions', 'INSERT,UPDATE,DELETE') AS write`,
+          [role],
+        )
+        .then((result) => result.rows[0]);
+    expect(await skillGrants()).toEqual({ parent: true, history: false, write: false });
+    await sql.query("DROP POLICY rakazo_actor_isolation ON agent_skill_revisions");
+    await sql.query("ALTER TABLE agent_skill_revisions DISABLE ROW LEVEL SECURITY");
+    const skillMigration = await readFile(
+      new URL(
+        "../prisma/migrations/20261201210000_agent_skill_role_scope/migration.sql",
+        import.meta.url,
+      ),
+      "utf8",
+    );
+    const policyStart = skillMigration.indexOf("DO $rls$");
+    await sql.query(
+      skillMigration.slice(
+        policyStart,
+        skillMigration.indexOf("$rls$;", policyStart) + "$rls$;".length,
+      ),
+    );
+    expect(await skillGrants()).toEqual({ parent: true, history: true, write: false });
     admin = createDb(url!, { poolMax: 1 });
     for (const actor of actors) {
       const { userId, spaceId } = actor;
@@ -174,7 +211,7 @@ suite("first-batch RLS with a real restricted role", () => {
       await admin.prisma.bot.create({
         data: { id: userId, userId, spaceId, name: "Synthetic", color: "blue" },
       });
-      await admin.prisma.thread.create({ data: { id: userId, userId, spaceId, botId: userId } });
+      await admin.prisma.thread.create({ data: { id: userId, userId, spaceId, botId: userId, nextEventSeq: 2 } });
       await admin.prisma.message.create({
         data: { id: userId, threadId: userId, seq: 1, role: "user", blocks: [] },
       });
@@ -188,6 +225,7 @@ suite("first-batch RLS with a real restricted role", () => {
           size: 1,
           hash: "a".repeat(64),
           storageKey: userId,
+          receivedMailSource: { part: "fixture" },
         },
       });
       await admin.prisma.$transaction(async (tx) => {
@@ -218,6 +256,15 @@ suite("first-batch RLS with a real restricted role", () => {
     for (const actor of actors) {
       await admin.prisma.recruitingCandidate.create({
         data: { roleId: actor.userId, candidateKey: "synthetic" },
+      });
+      await admin.prisma.recruitingSearchRequest.create({
+        data: {
+          roleId: actor.userId,
+          sourceMessageId: actor.userId,
+          sourceSeq: 1,
+          target: 2,
+          afterRound: 0,
+        },
       });
       await admin.prisma.recruitingCalibrationRound.create({
         data: {
@@ -568,6 +615,7 @@ suite("first-batch RLS with a real restricted role", () => {
         await db.agentSkill.create({
           data: { id, ...owner, name, description: name, content: name },
         });
+        await db.agentSkill.update({ where: { id }, data: { content: name + " updated" } });
         await db.connection.create({
           data: { id, ...owner, provider: "synthetic", displayName: name, status: "synthetic" },
         });
@@ -636,6 +684,79 @@ suite("first-batch RLS with a real restricted role", () => {
       await sql.end();
     }
   });
+  it("opens a new stage role as a restricted actor using workspace-provisioned profiles", async () => {
+    vi.stubEnv("RAKAZO_INTERNAL_DELIVERY_ONLY", "true");
+    const userId = randomUUID();
+    const email = userId + "@example.test";
+    let spaceId: string | undefined;
+    try {
+      await admin.prisma.user.create({ data: { id: userId, name: "Stage recruiter", email } });
+      ({ spaceId } = await bootstrapUserSpace(admin.prisma, { id: userId },
+        { signupsEnabled: "false", signupAllowlist: "" }, { claimDeploymentOwner: false }));
+      const actor = { userId, spaceId, email, isDeploymentOwner: false };
+      const sibling = await createSpaceForMember(admin.prisma, { userId, currentSpaceId: spaceId, name: "Second" });
+      for (const scope of [actor, { ...actor, spaceId: sibling.id }]) {
+        const threadId = randomUUID();
+        await admin.prisma.bot.create({data: {id: threadId, userId, spaceId: scope.spaceId, name: "Role", color: "blue"}});
+        await admin.prisma.thread.create({data: {id: threadId, userId, spaceId: scope.spaceId, botId: threadId}});
+        await withDatabaseActor(scope, async () => {
+          const db = restricted.prisma;
+          await expect(ensureStageCandidateProfiles(db, [scope])).rejects.toThrow(/row-level security/);
+          const { role } = await db.$transaction((tx) =>
+            openRecruitingRoleInTransaction(tx, scope, { threadId, title: "New stage role" }),
+          );
+          const contacts = await db.recruitingCandidate.findMany({ where: {roleId: role.id} });
+          expect(contacts).toHaveLength(3);
+          const profiles = await db.recruitingSavedProfile.findMany({
+            where: { personKey: { in: contacts.map((person) => person.candidateKey) } },
+          });
+          expect(profiles).toHaveLength(3);
+          for (const profile of profiles) {
+            expect(profile).toMatchObject({ ownerUserId: userId, spaceId: scope.spaceId,
+              profile: { education: [expect.objectContaining({ school_name: expect.any(String) })] } });
+          }
+          return {output: true};
+        });
+      }
+    } finally {
+      vi.unstubAllEnvs();
+      if (spaceId) await admin.prisma.organization.deleteMany({where: {id: spaceId}});
+      await admin.prisma.user.deleteMany({where: {id:userId}});
+    }
+  });
+  it("keeps qualified search requests and their human sources in the actor account", async () => {
+    const own = actors[0]!.userId,
+      foreign = actors[1]!.userId;
+    expect(
+      await run(0, () =>
+        restricted.prisma.recruitingSearchRequest.count({ where: { roleId: foreign } }),
+      ),
+    ).toBe(0);
+    expect(
+      await run(0, () =>
+        restricted.prisma.recruitingSearchRequest.updateMany({
+          where: { roleId: foreign },
+          data: { target: 9 },
+        }),
+      ),
+    ).toEqual({ count: 0 });
+    await expect(
+      run(0, () =>
+        restricted.prisma.recruitingSearchRequest.create({
+          data: { roleId: own, sourceMessageId: foreign, sourceSeq: 2, target: 3, afterRound: 1 },
+        }),
+      ),
+    ).rejects.toThrow(/row-level security/);
+    expect(
+      await run(0, () =>
+        restricted.prisma.recruitingSearchRequest.updateMany({
+          where: { roleId: own },
+          data: { target: 2 },
+        }),
+      ),
+    ).toEqual({ count: 1 });
+  });
+
   it("rejects privileged role configuration and actor-less access", async () => {
     const unsafe = createActorDb(url!, { poolMax: 1 });
     try {
@@ -731,6 +852,66 @@ suite("first-batch RLS with a real restricted role", () => {
     );
   });
   // Removing a membership cascades that member's Space rows, so coverage runs before it.
+  it("archives an authorized skill edit, isolates history and restores the owner's old content", async () => {
+    const db = restricted.prisma;
+    const skillId = actors[0]!.userId;
+    const original = await run(0, () =>
+      db.agentSkillRevision.findUniqueOrThrow({
+        where: { skillId_revision: { skillId, revision: 1 } },
+      }),
+    );
+    expect(await run(1, () => db.agentSkillRevision.findMany({ where: { skillId } }))).toEqual([]);
+    await expect(
+      run(0, () =>
+        db.agentSkillRevision.updateMany({ where: { skillId }, data: { content: "overwrite" } }),
+      ),
+    ).rejects.toThrow();
+    const restored = await run(0, () =>
+      db.agentSkill.update({
+        where: { id: skillId },
+        data: { content: original.content },
+      }),
+    );
+    expect(restored).toMatchObject({ content: original.content, revision: 3 });
+    expect(await run(0, () => db.agentSkillRevision.count({ where: { skillId } }))).toBe(2);
+  });
+
+  it("registers received-file identity for the bound actor and retains the deletion only in that account", async () => {
+    const own = actors[0]!;
+    const receivedMailSource = {
+      sourceId: "mail",
+      providerMessageId: "original",
+      part: "0",
+      target: own.userId,
+    };
+    const data = {
+      ...own,
+      name: "CV.pdf",
+      mimeType: "application/pdf",
+      size: 1,
+      hash: "b".repeat(64),
+      storageKey: "rls-received-" + suffix,
+      receivedMailSource,
+    };
+    const file = await run(0, () => restricted.prisma.artifact.create({ data }));
+    const read = (index: number) =>
+      run(
+        index,
+        () => restricted.prisma.$queryRaw<{ artifactId: string | null }[]>`
+      SELECT "artifactId" FROM received_file_receipts
+      WHERE "spaceId"=${own.spaceId} AND "userId"=${own.userId}
+        AND "partHash"=sha256(convert_to(${JSON.stringify(receivedMailSource)}::jsonb::text,'UTF8'))`,
+      );
+    expect(await read(0)).toEqual([{ artifactId: file.id }]);
+    expect(await read(1)).toEqual([]);
+    await run(0, () => restricted.prisma.artifact.delete({ where: { id: file.id } }));
+    expect(await read(0)).toEqual([{ artifactId: null }]);
+    expect(await read(1)).toEqual([]);
+    await expect(run(0, () => restricted.prisma.artifact.create({ data }))).rejects.toMatchObject({
+      code: "P2002",
+    });
+  });
+
   it("covers every first-batch table with nonempty own reads, zero foreign rows and allowed own writes", async () => {
     for (const table of actorRlsTables.filter(
       (name) => !actorPreferenceRlsTables.some((preference) => preference === name),
@@ -749,11 +930,17 @@ suite("first-batch RLS with a real restricted role", () => {
             row.id ??
             row.effectId ??
             row.sessionId ??
-            row.messageId;
+            row.messageId ??
+            row.skillId;
           expect(String(ownerKey), table).toContain(actors[index]!.userId);
         }
         // Exercise each WITH CHECK predicate without mutating the fixture values.
-        if (table === "recruiting_role_revisions" || table === "recruiting_assessments") continue;
+        if (
+          table === "recruiting_role_revisions" ||
+          table === "recruiting_assessments" ||
+          table === "agent_skill_revisions"
+        )
+          continue;
         const column = Object.keys(rows[0]!)[0]!;
         const updated = await run(index, () =>
           restricted.prisma.$executeRawUnsafe(`UPDATE "${table}" SET "${column}"="${column}"`),
@@ -937,6 +1124,38 @@ suite("first-batch RLS with a real restricted role", () => {
       await admin.prisma.usageRecord.deleteMany({
         where: { id: { in: [`${a.userId}-own-spend`, `${a.userId}-other-space-spend`] } },
       });
+    }
+  });
+  it("serializes desktop activity and reads operator status without exposing auth profiles", async () => {
+    const [own, other] = actors;
+    await admin.prisma.user.update({ where: { id: own!.userId }, data: { email: own!.userId + "@wekruit.com", emailVerified: true } });
+    try {
+      expect((await sql.query(`SELECT has_table_privilege($1, 'public."user"', 'SELECT') AS granted`, [role])).rows[0].granted).toBe(false);
+      await run(0, () => recordDesktopActivity(restricted.prisma, own!));
+      await expect(run(0, () => claimConversationNotification(restricted.prisma, {
+        ...own!, threadId: other!.userId, channel: "browser",
+      }))).rejects.toThrow();
+      const claim = () => run(0, () => claimConversationNotification(restricted.prisma, {
+        ...own!, threadId: own!.userId, channel: "browser",
+      }));
+      expect((await Promise.all([claim(), claim()])).filter(Boolean)).toHaveLength(1);
+      expect(await run(0, () => seesOperatorSpend(restricted.prisma, own!.userId))).toBe(true);
+      expect(await run(1, () => seesOperatorSpend(restricted.prisma, own!.userId))).toBe(false);
+      expect(await run(0, () => accountSpend(restricted.prisma, other!.userId))).toBeNull();
+      expect(await run(0, () => accountSpend(restricted.prisma, own!.userId))).toBeNull();
+      for (const [domain, emailVerified] of [
+        ["example.test", true], ["wekruit.com", false],
+        ["notwekruit.com", true], ["wekruit.com.evil.test", true], ["WeKruit.com", true],
+      ] as const) {
+        await admin.prisma.user.update({
+          where: { id: own!.userId },
+          data: { email: own!.userId + "@" + domain, emailVerified },
+        });
+        expect(await run(0, () => seesOperatorSpend(restricted.prisma, own!.userId)))
+          .toBe(domain === "WeKruit.com");
+      }
+    } finally {
+      await admin.prisma.user.update({ where: { id: own!.userId }, data: { email: own!.userId + "@example.test", emailVerified: false } });
     }
   });
   it("revokes all first-batch access when organization membership is removed", async () => {

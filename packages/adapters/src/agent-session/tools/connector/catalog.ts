@@ -1,8 +1,13 @@
+import { reviewRoleMaterialShare } from "./material-review.js";
+import { reviewedMaterialDrafts } from "../../../material-sharing.js";
+import { deferApprovalVerification } from "../../../approval-verification.js";
 import type { JsonValue } from "@earendil-works/pi-agent-core";
 import type {
   AdapterContext,
+  ArtifactStore,
   ConnectorCall,
   ConnectorProvider,
+  JobPublisher,
   ConnectorTool,
 } from "@rakazo/adapter-kit";
 import {
@@ -10,6 +15,7 @@ import {
   boundDirectApprovalRequest,
   connectorToolRequiresApproval,
   exposedConnectorToolName,
+  GMAIL_MCP_ENDPOINT,
   GOOGLE_CALENDAR_ENDPOINT,
   GOOGLE_CALENDAR_READ_TOOLS,
   internalMcpWriteEndpoint,
@@ -25,14 +31,18 @@ import {
 import { collectLogIds } from "../../../composio-connector.js";
 import { sanitizeConnectorError } from "../../../connector-safety.js";
 import { oneAtATime } from "../../../one-at-a-time.js";
-import { beginOwnMailboxDelivery } from "../../../own-mailbox-sends.js";
+import { GMAIL_SENT_RECEIPT } from "../../../gmail-reply-approval.js";
+import { ownMailboxSendRecord, beginOwnMailboxDelivery } from "../../../own-mailbox-sends.js";
+import { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "../../../people-search-runs.js";
 import { retryWhileOutOfCredits } from "../../../provider-credits.js";
 import { isPeopleSearchEndpoint } from "../../../recruiting-profiles.js";
 import type { SendCardInput } from "../../../send-cards.js";
 import {
   activationCardChanged,
+  ApprovalSourceUnavailable,
   candidateMailCardRefusal,
   prepareSendCard,
+  requireStandaloneCorrespondence,
 } from "../../../send-cards.js";
 import type { ReplySteps } from "../connector-reply.js";
 import type {
@@ -48,7 +58,8 @@ import type {
 import type { Ledger } from "../effects.js";
 import { effectKey, failureText, storedOutcome } from "../effects.js";
 import { normalizeAgentToolNames, parametersFor } from "../parameters.js";
-import { gmailBatchDefinition, isOwnGmailSend } from "./gmail-batch.js";
+import { isOwnGmailSend } from "../../../gmail-send.js";
+import { gmailBatchDefinition } from "./gmail-batch.js";
 
 // The connector family (plan step 5, workstream C): every `ConnectorTool` discovery returns (MCP,
 // Gmail, Google Calendar, Composio, Pipedream, Instantly) becomes one definition through this one
@@ -57,6 +68,9 @@ import { gmailBatchDefinition, isOwnGmailSend } from "./gmail-batch.js";
 // approval lists in core/action-approval.ts (P9); a write no list classifies is `send`.
 
 export interface ConnectorCatalogDeps {
+  artifacts?: ArtifactStore;
+  jobs?: Pick<JobPublisher, "enqueue">;
+  events?: Pick<import("@rakazo/db").ThreadEvents, "notify">;
   /** The privileged client: send cards and own-mailbox checks read the role, its campaigns, the account's sends and outreach stops. */
   prisma: PrismaClient;
   connector: ConnectorProvider;
@@ -89,6 +103,7 @@ export interface ConnectorCatalogDeps {
       endpoint: string | undefined;
       effectId: string;
       result: unknown;
+      showMessageId?: string;
       /** What `beforeRead` noted (a lookup's countdown). */
       note?: string;
     },
@@ -181,6 +196,7 @@ async function execute(
   call: ToolCall,
   executionId: string,
   extra: Partial<AdapterContext> = {},
+  paidSearch = false,
 ): Promise<{ result: unknown } | { unknown: unknown }> {
   const connectorCall: ConnectorCall = {
     tool: tool.name,
@@ -207,6 +223,7 @@ async function execute(
   };
   // A drained balance that auto top-up refills soon is waited out with the same call, which the
   // provider refused without doing or charging anything (provider-credits.ts).
+  if (paidSearch) return once();
   return retryWhileOutOfCredits(once, {
     failure: (outcome) => ("result" in outcome ? failureText(outcome.result) : undefined),
     signal: call.signal,
@@ -217,7 +234,7 @@ function failure(deps: ConnectorCatalogDeps, error: unknown): Error {
   return new Error(sanitizeConnectorError(error, [...(deps.secrets ?? [])]));
 }
 
-function readDefinition(
+export function readDefinition(
   deps: ConnectorCatalogDeps,
   tool: ConnectorTool,
   exposedName: string,
@@ -227,7 +244,13 @@ function readDefinition(
     ...base(tool, exposedName),
     effect: "read",
     async run(given, call) {
-      const before = deps.beforeRead ? await deps.beforeRead(call, tool, given) : { args: given };
+      const gmailOriginal =
+        endpoint === GMAIL_MCP_ENDPOINT && tool.route?.toolName === "get_message";
+      const { show, ...providerArgs } = given;
+      const argsForRead = gmailOriginal ? providerArgs : given;
+      const before = deps.beforeRead
+        ? await deps.beforeRead(call, tool, argsForRead)
+        : { args: argsForRead };
       if ("result" in before) return before.result;
       const { args, note } = before;
       // Stored like every connector call, so a read already done is never paid for again.
@@ -246,23 +269,63 @@ function readDefinition(
               endpoint,
               effectId: claimed.effectId,
               result,
+              ...(gmailOriginal && show === true && typeof args.messageId === "string"
+                ? { showMessageId: args.messageId } : {}),
               ...(note ? { note } : {}),
             })
           : (result as JsonValue);
       if (claimed.duplicate?.status === "completed") return after(claimed.duplicate.result);
+      const paidSearch =
+        endpoint === PLATFORM_PEOPLE_SEARCH_ENDPOINT &&
+        tool.route?.toolName === "agent_run" &&
+        args.runId === undefined;
+      if (paidSearch) {
+        if (!(await deps.effects.begin(claimed.effectId, "intended"))) {
+          const previous = await deps.prisma.externalEffect.findUnique({
+            where: { id: claimed.effectId },
+            select: { status: true, result: true },
+          });
+          if (previous?.status === "completed") return after(previous.result);
+          const refused = previous?.status === "failed" ? failureText(previous.result) : undefined;
+          if (refused !== undefined) throw failure(deps, refused);
+          throw new Error(
+            "The original search was already dispatched. Check its receipt before starting another.",
+          );
+        }
+      }
+      const fail = async (result: JsonValue) => {
+        // A definitively unsubmitted retry retains its wake even if this tool call ended mid-backoff.
+        if (
+          paidSearch &&
+          (await deps.prisma.$executeRaw`UPDATE external_effects SET status='failed',
+          "updatedAt"=CURRENT_TIMESTAMP WHERE id=${claimed.effectId} AND status='executing'
+          AND result ? 'retryableRecruitingDiscovery'`)
+        )
+          return;
+        // Only a definitive provider refusal cleared the pending dispatch token. A transport
+        // failure can follow a successful POST; preserve its snapshot for read-only recovery.
+        if (
+          paidSearch &&
+          (await deps.prisma.$executeRaw`UPDATE external_effects SET status='uncertain',
+          "updatedAt"=CURRENT_TIMESTAMP WHERE id=${claimed.effectId} AND status IN ('executing','uncertain')
+          AND result ? 'pendingRecruitingSearch'`)
+        )
+          throw new Error(
+            "Search dispatch is unconfirmed. Its original receipt must be reconciled before another attempt.",
+          );
+        await deps.effects.complete(claimed.effectId, "failed", result);
+      };
       let result: unknown;
       try {
-        const executed = await execute(deps, tool, args, call, key);
+        const executed = await execute(deps, tool, args, call, key, {}, paidSearch);
         result = "result" in executed ? executed.result : executed.unknown;
       } catch (error) {
-        await deps.effects.complete(claimed.effectId, "failed", {
-          error: sanitizeConnectorError(error, [...(deps.secrets ?? [])]),
-        });
+        await fail({ error: sanitizeConnectorError(error, [...(deps.secrets ?? [])]) });
         throw error;
       }
       const error = failureText(result);
       if (error !== undefined) {
-        await deps.effects.complete(claimed.effectId, "failed", result as JsonValue);
+        await fail(result as JsonValue);
         throw failure(deps, error);
       }
       await deps.effects.complete(claimed.effectId, "succeeded", result as JsonValue);
@@ -414,10 +477,25 @@ export function createConnectorSend(deps: ConnectorCatalogDeps): ConnectorSend {
       where: { id: effectId },
       select: { idempotencyKey: true, spaceId: true, status: true, result: true, createdAt: true },
     });
+    const binding = call.approvalVerification;
+    if (
+      binding &&
+      (binding.effectId !== effectId ||
+        binding.roleId !== call.scope.roleId ||
+        binding.route.connectorId !== tool.route?.connectorId ||
+        binding.route.resourceId !== tool.route?.resourceId ||
+        binding.route.resourceRevision !== tool.route?.resourceRevision ||
+        binding.route.toolName !== tool.route?.toolName)
+    )
+      throw new Error(
+        "The role or connection on the original approval changed. Nothing was dispatched.",
+      );
     if (effect.spaceId !== call.scope.spaceId)
       throw new Error("This send does not belong to this space.");
     // A row the caller did not actually take reads its stored outcome instead of sending.
     const from = options.begun && effect.status === "executing" ? "begun" : "approved";
+    if (from !== "begun" && effect.status !== "approved")
+      return dispatchOnce(deps, tool, args, call, effectId, effect.idempotencyKey, from, extra, undefined, ownGmail);
     return dispatchOnce(deps, tool, args, call, effectId, effect.idempotencyKey, from, extra, {
       result: effect.result,
       createdAt: effect.createdAt,
@@ -444,24 +522,26 @@ async function dispatchOnce(
   from: "approved" | "intended" | "begun",
   extra: Partial<AdapterContext> = {},
   approval?: { result: unknown; createdAt: Date; recipients: string[]; ownGmail?: boolean },
+  gmailRecovery = false,
 ): Promise<SendOutcome> {
-  const began =
+  const begin = async () =>
     from === "begun" ||
     (approval?.ownGmail
       ? await beginOwnMailboxDelivery(deps.prisma, call.scope, effectId, from)
       : await deps.effects.begin(effectId, from));
-  if (!began) {
-    // Another call took this effect: its stored outcome is this call's, and nothing is resent.
-    const current = await deps.effects.outcome(effectId, tool.name);
-    if (current.status === "uncertain") return { status: "unknown", result: current.result };
-    const stored = storedOutcome(current, tool.name);
-    if ("result" in stored) return { status: "sent", result: stored.result };
-    throw new Error(`The ${tool.name} send is ${current.status}; it was not dispatched again.`);
-  }
-  const dispatch = async (): Promise<{ result: unknown } | { unknown: unknown }> => {
+  const dispatch = async (): Promise<{ result: unknown } | { unknown: unknown } | { previous: true }> => {
+    let refusal: string | undefined;
     if (approval) {
       try {
-        const refusal =
+        if (tool.route?.toolName === "create_event" && !call.scope.roleId &&
+            Array.isArray((approval.result as { standaloneCalendarGuests?: unknown } | null)?.standaloneCalendarGuests)) {
+          await requireStandaloneCorrespondence(deps.prisma, call.scope, call.scope.threadId, approval.recipients);
+        }
+        const drafts = reviewedMaterialDrafts(approval.result, approval.recipients, args);
+        refusal =
+          (call.scope.roleId
+            ? await reviewRoleMaterialShare(deps, call, drafts, "dispatch")
+            : undefined) ??
           (await candidateMailCardRefusal(
             deps.prisma,
             call.scope,
@@ -475,21 +555,55 @@ async function dispatchOnce(
                 approval.result,
               )
             : undefined);
-        if (refusal) return { result: { error: refusal } };
       } catch (cause) {
-        // All checks precede external dispatch. A read failure cannot have sent the email.
-        return { result: { error: failure(deps, cause).message } };
+        if (cause instanceof ApprovalSourceUnavailable) throw cause;
+        refusal = failure(deps, cause).message;
       }
     }
-    return execute(deps, tool, args, call, key, extra);
+    call.signal.throwIfAborted();
+    if (call.approvalVerification && Date.now() >= call.approvalVerification.deadline)
+      refusal = "The approval verification expired before dispatch. Nothing was sent.";
+    if (!(await begin())) return { previous: true };
+    if (refusal) return { result: { error: refusal } };
+    try {
+      return await execute(deps, tool, args, call, key, extra);
+    } catch (error) {
+      return { unknown: { error } };
+    }
   };
-  let executed: { result: unknown } | { unknown: unknown };
+  const attempt = () =>
+    approval?.recipients.length
+      ? oneAtATime(deps.prisma, candidateMailDispatchLock(call.scope), dispatch)
+      : dispatch();
+  let executed: Awaited<ReturnType<typeof attempt>>;
   try {
-    executed = approval?.recipients.length
-      ? await oneAtATime(deps.prisma, candidateMailDispatchLock(call.scope), dispatch)
-      : await dispatch();
-  } catch (error) {
-    executed = { unknown: { error } };
+    executed = await attempt();
+  } catch (cause) {
+    if (!(cause instanceof ApprovalSourceUnavailable) || from !== "approved" || !tool.route)
+      throw cause;
+    if (call.approvalVerification)
+      return {
+        status: "queued",
+        result: { approved: true, dispatched: false, verificationPending: true, effectId },
+      };
+    return deferApprovalVerification(deps, call.scope, effectId, tool.route, call.operationId);
+  }
+  if ("previous" in executed) {
+    // Another call took this effect: its stored outcome is this call's, and nothing is resent.
+    const current = await deps.effects.outcome(effectId, tool.name);
+    if (current.status === "uncertain" && tool.route?.toolName === "send_message" &&
+        tool.route.connectorId === "mcp" && (approval?.ownGmail || gmailRecovery)) {
+      const verifier = { ...tool, route: { ...tool.route, toolName: GMAIL_SENT_RECEIPT } };
+      const receipt = await execute(deps, verifier, args, call, key).catch(() => undefined);
+      if (receipt && "result" in receipt && ownMailboxSendRecord(receipt.result)?.messageId) {
+        await deps.effects.complete(effectId, "succeeded", receipt.result as JsonValue);
+        return { status: "sent", result: receipt.result as JsonValue };
+      }
+    }
+    if (current.status === "uncertain") return { status: "unknown", result: current.result };
+    const stored = storedOutcome(current, tool.name);
+    if ("result" in stored) return { status: "sent", result: stored.result };
+    throw new Error(`The ${tool.name} send is ${current.status}; it was not dispatched again.`);
   }
   if ("unknown" in executed) {
     const cause = (executed.unknown as { error?: unknown }).error;

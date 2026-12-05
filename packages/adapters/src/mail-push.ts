@@ -100,8 +100,13 @@ export async function receiveInstantlyPush(
   // The workspace is shared between deployments: a campaign this one did not set up is not its own.
   const threads = await checkinThreadsForCampaign(deps.prisma, event.campaign_id);
   for (const threadId of threads) await deps.jobs.enqueue(recruitingCheckinStartJob({ threadId }));
-  getLogger().info("mail_push.instantly", { campaigns: 1, conversations: threads.length });
-  return threads.length;
+  // Only owners established by this deployment's campaign can admit an account-mailbox scan.
+  const owners = threads.length ? await deps.prisma.thread.findMany({
+    where: { id: { in: threads } }, select: { userId: true, spaceId: true }, distinct: ["userId", "spaceId"],
+  }) : [];
+  const accounts = owners.length ? await offerAccountMailboxCheckins(deps.prisma, deps.jobs, owners, threads) : 0;
+  getLogger().info("mail_push.instantly", { campaigns: 1, conversations: threads.length, accounts });
+  return threads.length + accounts;
 }
 
 /** Campaigns this deployment set up that a reply check-in still reads (as the sweep counts them). */

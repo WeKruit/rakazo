@@ -70,6 +70,56 @@ describe("requirementRows", () => {
 });
 
 describe("candidateSections", () => {
+  it("keeps the search explanation, the person's language passage, and pending reason on their originating findings", () => {
+    const sections = candidateSections([
+      {
+        label: "Requirements assessment",
+        value: "Current requirements",
+        sourceUrls: [],
+        structuredValue: {
+          requirementChecks: [
+            {
+              label: "Conference-level interpreting",
+              level: "strong",
+              evidence: "Exa reviewed the speaking engagements.",
+              languageCheck: {
+                verdict: "confirmed",
+                evidence: "I interpret at technical conferences.",
+              },
+            },
+            {
+              label: "Client negotiation in another language",
+              level: "silent",
+              evidence: "Exa found a project.",
+              pendingReason: "The required proficiency is awaiting confirmation.",
+            },
+          ],
+        },
+      },
+    ]);
+    expect(
+      sections.requirements.map((row) => [
+        row.status,
+        row.text,
+        row.languageEvidence,
+        row.pendingReason,
+      ]),
+    ).toEqual([
+      [
+        "match",
+        "Exa reviewed the speaking engagements.",
+        "I interpret at technical conferences.",
+        undefined,
+      ],
+      [
+        "unknown",
+        "Exa found a project.",
+        undefined,
+        "The required proficiency is awaiting confirmation.",
+      ],
+    ]);
+  });
+
   it("shows the saved judge levels even when the display text says something else", () => {
     const sections = candidateSections([
       {
@@ -436,6 +486,26 @@ describe("shortFact", () => {
 });
 
 describe("withSavedProfile", () => {
+  it("puts an explicitly saved summary and skills in their candidate detail sections", () => {
+    const fields = withSavedProfile({
+      personKey: "contact:test@example.test", provider: "synthetic_stage_fixture",
+      fetchedAt: "2026-01-01T00:00:00Z", headline: null, profileImageUrl: null,
+      experience: [], education: [], summary: "Synthetic stage candidate.", skills: ["Python", "PyTorch"],
+    }, []);
+    const sections = candidateSections(fields);
+    expect(sections.skills).toEqual(["Python", "PyTorch"]);
+    expect(sections.findings).toContainEqual(expect.objectContaining({ label: "Summary", value: "Synthetic stage candidate." }));
+    expect(sections.summary).toBeNull();
+  });
+  it("shows native education citations on the education section", () => {
+    const education = [{ school_name: "Example School", degree: null, field_of_study: null,
+      school_url: null, school_logo_url: null, start_date: null, end_date: null }];
+    const educationSourceUrls = ["https://example.test/academic-bio"];
+    const fields = withSavedProfile({ personKey: "example", provider: "people_search",
+      fetchedAt: "2026-10-24T00:00:00.000Z", headline: null, profileImageUrl: null, experience: [], education, educationSourceUrls }, []);
+    expect(candidateSections(fields).education).toMatchObject([{ sourceUrls: educationSourceUrls, structuredValue: education }]);
+  });
+
   it("leads with the saved full profile and drops the report fields it covers", () => {
     const fields = withSavedProfile(
       {

@@ -8,6 +8,8 @@ export default defineConfig({
   ...base,
   testMatch: [
     "recruiting-global.spec.ts",
+    "recruiting-navigation.spec.ts",
+    "interview-calendar-layout.spec.ts",
     "recruiting-app-routes.spec.ts",
     "recruiting-account-sequences.spec.ts",
     "recruiting-search-focus.spec.ts",

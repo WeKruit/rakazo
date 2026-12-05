@@ -1,11 +1,16 @@
 import type { ConnectorCall } from "@rakazo/adapter-kit";
 import type * as Database from "@rakazo/db";
-import { confirmedSendRecipients, listRecruitingCandidates } from "@rakazo/db";
+import {
+  confirmedSendRecipients,
+  listRecruitingCandidates,
+  rememberRoleCrmDecisionPerson,
+} from "@rakazo/db";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { agentCrmCandidatesArgs } from "./mcp-connector.js";
 import {
   resolveRecruitingContact,
   resolveRecruitingContactAcrossRoles,
+  verifyRoleCrmDecisionKeys,
   unresolvedContactEmailError,
 } from "./recruiting-tools.js";
 
@@ -13,6 +18,9 @@ vi.mock("@rakazo/db", async (importOriginal) => ({
   ...(await importOriginal<typeof Database>()),
   listRecruitingCandidates: vi.fn(),
   confirmedSendRecipients: vi.fn().mockResolvedValue(new Set()),
+  rememberRoleCrmDecisionPerson: vi.fn().mockResolvedValue("crm-contact:verified"),
+  recruitingRoleContactScope: vi.fn(async () => ({ target })),
+  readRoleCrmDecisionPeople: vi.fn().mockResolvedValue([]),
 }));
 
 // Same CRM shapes as apps/api recruiting.test.ts "live CRM browser reads".
@@ -47,7 +55,13 @@ const actor = { userId: "u1", spaceId: "w1" } as never;
 
 function fixture(
   rows: ReturnType<typeof crmRow>[],
-  pool: { name: string; linkedinUrl: string | null }[] = [],
+  pool: {
+    name: string;
+    email?: string;
+    linkedinUrl: string | null;
+    crmCandidateIds?: string[];
+    crm?: { target: typeof target };
+  }[] = [],
 ) {
   vi.mocked(listRecruitingCandidates).mockResolvedValue({
     crmTarget: { bindingEffectId: "binding", target },
@@ -56,9 +70,26 @@ function fixture(
   } as never);
   const calls: ConnectorCall[] = [];
   const mail = { messages: [] as Record<string, unknown>[], fail: false, roleId };
+  const membership = new Set(rows.map((row) => row.candidate_id));
   const connector = {
     async *execute(call: ConnectorCall) {
       calls.push(call);
+      if (call.args.p_view === "presence") {
+        const ids = call.args.p_candidate_ids as string[];
+        yield {
+          type: "result" as const,
+          data: {
+            structuredContent: {
+              data: {
+                version: 2,
+                candidate_ids: ids,
+                role_candidate_ids: ids.filter((id) => membership.has(id)),
+              },
+            },
+          },
+        };
+        return;
+      }
       if (call.route?.toolName === "list_crm_role_correspondence") {
         if (mail.fail) {
           yield { type: "error" as const, message: "provider down" };
@@ -96,6 +127,7 @@ function fixture(
   };
   const leadBindings: { campaignId: string; state: unknown }[] = [];
   const prisma = {
+    $queryRaw: vi.fn(async () => []),
     recruitingRoleCampaign: { findMany: vi.fn(async () => leadBindings) },
     externalEffect: { findMany: vi.fn(async () => []) },
     recruitingCandidateOccurrence: { findMany: vi.fn(async () => []) },
@@ -109,11 +141,106 @@ function fixture(
       { roleId: "native-role", nameOrEmail },
       context as never,
     );
-  return { calls, resolve, connector, mail, leadBindings };
+  return { calls, resolve, connector, mail, leadBindings, membership };
 }
 
 describe("resolveRecruitingContact", () => {
   beforeEach(() => vi.clearAllMocks());
+
+  it("retains the sourced address for a named person without a CRM membership or lookup", async () => {
+    const f = fixture([], [{ name: "Sourced Person", email: "observed@example.test", linkedinUrl: null }]);
+    expect(await f.resolve("Sourced Person")).toMatchObject({
+      status: "resolved", matches: [{ email: "observed@example.test" }],
+    });
+  });
+
+  it("resolves the candidate reference from a selected row even when the display name differs", async () => {
+    const f = fixture([], [{name: "First.Last", email: "first.last@example.test", linkedinUrl: null}]);
+    expect(await f.resolve("sourced:key-0")).toMatchObject({
+      status: "resolved", matches: [{candidateKey: "key-0", email: "first.last@example.test"}],
+    });
+  });
+
+  it("reads cold CRM UUIDs once and saves only verified members of the current role", async () => {
+    const first = crmRow("4", "First", "first@example.test");
+    const other = crmRow("5", "Second", "second@example.test");
+    const absent = crmRow("6", "Elsewhere", "elsewhere@example.test");
+    const f = fixture([first, other]);
+    const prisma = { $transaction: (read: (tx: object) => unknown) => read({}) };
+    await verifyRoleCrmDecisionKeys(
+      { prisma: prisma as never, connector: f.connector as never },
+      actor,
+      "native-role",
+      [
+        first.candidate_id,
+        `crm:${other.candidate_id}`,
+        absent.candidate_id,
+        "email:elsewhere@example.test",
+      ],
+      { operationId: "decision", traceId: "trace", signal: AbortSignal.timeout(5000) } as never,
+    );
+    expect(f.calls.filter((call) => call.args.p_view === "presence")).toHaveLength(1);
+    expect(
+      vi.mocked(rememberRoleCrmDecisionPerson).mock.calls.map((call) => call[4].candidate_id),
+    ).toEqual([first.candidate_id, other.candidate_id]);
+    f.membership.delete(first.candidate_id);
+    vi.mocked(rememberRoleCrmDecisionPerson).mockClear();
+    await expect(
+      verifyRoleCrmDecisionKeys(
+        { prisma: prisma as never, connector: f.connector as never },
+        actor,
+        "native-role",
+        [first.candidate_id],
+        { signal: AbortSignal.timeout(5000) } as never,
+      ),
+    ).rejects.toThrow();
+    expect(rememberRoleCrmDecisionPerson).not.toHaveBeenCalled();
+  });
+
+  it("resolves a renamed CRM person from the same role receipt and treats mail shared by two CRM IDs as ambiguous", async () => {
+    const first = crmRow("4", "Current name", "shared@example.test");
+    const second = crmRow("5", "Different person", "shared@example.test");
+    const f = fixture(
+      [first, second],
+      [
+        {
+          name: "Former name",
+          linkedinUrl: null,
+          crmCandidateIds: [first.candidate_id],
+          crm: { target },
+        },
+        {
+          name: "Other binding",
+          linkedinUrl: null,
+          crmCandidateIds: [second.candidate_id],
+          crm: { target: { ...target, serverRevision: 9 } },
+        },
+      ],
+    );
+    expect(await f.resolve("Former name")).toMatchObject({
+      status: "resolved",
+      matches: [
+        {
+          name: "Current name",
+          candidateKey: "key-0",
+          crmCandidateId: first.candidate_id,
+          sources: ["crm_contact", "saved_pool"],
+        },
+      ],
+    });
+    expect(await f.resolve("Other binding")).toMatchObject({
+      matches: [{ candidateKey: "key-1", crmCandidateId: null }],
+    });
+    expect(await f.resolve("shared@example.test")).toMatchObject({
+      status: "ambiguous",
+      matches: [
+        { crmCandidateId: first.candidate_id, candidateKey: "key-0" },
+        { crmCandidateId: second.candidate_id, candidateKey: null },
+      ],
+    });
+    f.membership.delete(first.candidate_id);
+    expect(await f.resolve("Current name")).toMatchObject({ crm: "unavailable", matches: [] });
+  });
 
   it("resolves Sumeet to the role's stored CRM contact via role labels, not the role id", async () => {
     const f = fixture([
@@ -127,12 +254,21 @@ describe("resolveRecruitingContact", () => {
       matches: [
         {
           name: "Sumeet Parekh",
+          candidateKey: "crm-contact:verified",
           email: "sumeetparekh1@gmail.com",
           sources: ["crm_contact"],
           outreachStatus: "replied",
         },
       ],
     });
+    expect(rememberRoleCrmDecisionPerson).toHaveBeenCalledWith(
+      expect.anything(),
+      actor,
+      expect.any(String),
+      target,
+      expect.objectContaining({ full_name: "Sumeet Parekh" }),
+      expect.any(Date),
+    );
     expect(f.calls[0]).toMatchObject({
       route: { resourceId: "crm", resourceRevision: 3, toolName: "list_crm_candidates" },
       args: { p_org: org, p_client: "Dyna", p_role: "Data Infra", p_not_reviewed: false },
@@ -241,6 +377,7 @@ describe("resolveRecruitingContact", () => {
       {
         prisma: {
           recruitingRole: { findMany },
+          $queryRaw: vi.fn(async () => []),
           recruitingRoleCampaign: { findMany: async () => [] },
           externalEffect: { findMany: async () => [] },
         } as never,
@@ -290,6 +427,7 @@ describe("resolveRecruitingContact", () => {
               { id: "data-infra", title: "Data Infra" },
             ],
           },
+          $queryRaw: vi.fn(async () => []),
           recruitingRoleCampaign: { findMany: async () => [] },
           externalEffect: { findMany: async () => [] },
         } as never,

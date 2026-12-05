@@ -4,7 +4,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { PrismaClient } from "./client.js";
 import { createDb } from "./client.js";
 import * as recruiting from "./index.js";
-import { createThreadMessageInTransaction } from "./messages.js";
+import { calibrationRoundView } from "./recruiting.js";
+import { createThreadMessageInTransaction, nativeRecruiterDeliveryKey, roleSourceNonce } from "./messages.js";
 
 const databaseUrl = process.env.DATABASE_URL;
 const describePostgres =
@@ -212,6 +213,85 @@ describePostgres("calibration rounds (PostgreSQL)", () => {
     ).id;
   });
 
+  it("saves a recruiter-supplied contact once in role Results and account Contacts without an email or search", async () => {
+    const sourceMessageId = await liveRun(
+      "Adam Yang <adam@example.test> is the selected candidate. Noah Liu <noah@example.test> is a separate referral. Save both.",
+    );
+    const save = async (name: string, email: string) => {
+      const input = { operation: "save_contact" as const, name, email, sourceMessageId };
+      const effect = await prisma.externalEffect.create({
+        data: {
+          spaceId,
+          runId,
+          kind: "recruiting_research",
+          idempotencyKey: crypto.randomUUID(),
+          status: "executing",
+          request: input,
+        },
+      });
+      return recruiting.saveRecruiterSuppliedContact(prisma, actor, runId, effect.id, input);
+    };
+    const first = await save("Adam Yang", "adam@example.test");
+    expect(await save("Adam Yang", "ADAM@example.test")).toEqual(first);
+    await save("Noah Liu", "noah@example.test");
+    await expect(save("Adam Yang", "dam@example.test")).rejects.toThrow(
+      "original recruiter message",
+    );
+    const router = await prisma.bot.create({ data: { spaceId, userId, name: "Router", color: "blue" } });
+    const originalThread = await prisma.thread.create({ data: { spaceId, userId, botId: router.id } });
+    const original = await prisma.$transaction((tx) => createThreadMessageInTransaction(tx, {
+      threadId: originalThread.id, role: "user",
+      blocks: [{ kind: "text", text: "Add Alex <alex@example.test> to this role." }],
+    }));
+    const forwarded = async () => {
+      const input = { operation: "save_contact" as const, name: "Alex", email: "alex@example.test", sourceMessageId: original.id };
+      const effect = await prisma.externalEffect.create({ data: {
+        spaceId, runId, kind: "recruiting_research", idempotencyKey: crypto.randomUUID(), status: "executing", request: input,
+      } });
+      return recruiting.saveRecruiterSuppliedContact(prisma, actor, runId, effect.id, input);
+    };
+    await expect(forwarded()).rejects.toThrow("original recruiter message");
+    const copy = await prisma.$transaction((tx) => createThreadMessageInTransaction(tx, {
+      threadId, role: "user", clientNonce: roleSourceNonce(nativeRecruiterDeliveryKey(original.id)),
+      blocks: [{ kind: "text", text: "Add Alex <alex@example.test> to this role." }],
+    }));
+    expect(await forwarded()).toMatchObject({ email: "alex@example.test", sourceMessageId: copy.id });
+    const results = await recruiting.listRecruitingCandidates(prisma, actor, { roleId, limit: 20 });
+    expect(results.items.map((row) => [row.name, row.email])).toEqual(
+      expect.arrayContaining([
+        ["Adam Yang", "adam@example.test"],
+        ["Noah Liu", "noah@example.test"],
+      ]),
+    );
+    const contacts = await recruiting.listRecruitingContacts(prisma, actor, {
+      filters: { query: "adam@example.test" },
+    });
+    expect(contacts.items.map((person) => person.email)).toEqual(["adam@example.test"]);
+    const [approvedRecipient] = await recruiting.readRoleDecisionPeople(prisma, actor, roleId, ["contact:adam@example.test"]);
+    expect(approvedRecipient?.displayName).toBe("Adam Yang");
+    for (const email of ["adam@example.test", "noah@example.test"]) {
+      const candidateKey = "contact:" + email;
+      const input = { roleId, candidateKey: "sourced:" + candidateKey, expectedRevision: 0,
+        expectedRoleRevision: (await prisma.recruitingRole.findUniqueOrThrow({ where: { id: roleId } })).revision,
+        shortlisted: true };
+      const effect = await prisma.externalEffect.create({ data: { spaceId, runId, kind: "recruiting_shortlist",
+        status: "executing", request: input, idempotencyKey: crypto.randomUUID() } });
+      const apply = () => recruiting.executeNativeRecruitingShortlist(prisma, actor,
+        { runId, botId, threadId, effectId: effect.id, effectRequest: input }, input);
+      const result = await apply();
+      expect(result).toMatchObject({ roleId, shortlisted: true, candidateKey });
+      expect(await apply()).toEqual(result);
+    }
+    expect(
+      await prisma.recruitingCandidate.count({
+        where: { roleId, contactEmail: "adam@example.test" },
+      }),
+    ).toBe(1);
+    await prisma.recruitingCandidate.deleteMany({
+      where: {roleId, candidateKey: {in: ["contact:adam@example.test","contact:noah@example.test","contact:alex@example.test"]}},
+    });
+  });
+
   afterAll(async () => {
     await prisma.space.deleteMany({ where: { id: spaceId } });
     await prisma.user.deleteMany({ where: { id: userId } });
@@ -220,8 +300,90 @@ describePostgres("calibration rounds (PostgreSQL)", () => {
 
   it("records the first round, then accepts only people returned after it", async () => {
     await savePage([...keys("first"), "spare-0", "spare-1"]);
+    await expect(recordRound(keys("first").slice(0, 9))).rejects.toThrow(/exactly 10 distinct/);
+    expect(await prisma.recruitingCalibrationRound.count({ where: { roleId } })).toBe(0);
     const first = await recordRound(keys("first"));
     expect(first).toMatchObject({ status: "saved", round: 1 });
+    const role = await prisma.recruitingRole.findUniqueOrThrow({ where: { id: roleId } });
+    const scope = { roleId, roleRevisionId: role.currentRevisionId };
+    const roundPeople = await recruiting.readRecruitingSubsetPopulation(prisma, actor, {
+      ...scope,
+      round: 1,
+    });
+    expect(roundPeople).toEqual(
+      keys("first").map((candidateKey) => ({ candidateKey, name: `Person ${candidateKey}` })),
+    );
+    const rolePeople = await recruiting.readRecruitingSubsetPopulation(prisma, actor, scope);
+    expect(rolePeople.map((person) => person.candidateKey).sort()).toEqual(
+      [...keys("first"), "spare-0", "spare-1"].sort(),
+    );
+    await expect(
+      recruiting.readRecruitingSubsetPopulation(
+        prisma,
+        { ...actor, userId: "another-owner" },
+        scope,
+      ),
+    ).rejects.toThrow();
+    await savePage(keys("second"));
+    await expect(recordRound(keys("second"))).rejects.toThrow(
+      /calibration|decide|decision|accept/i,
+    );
+    const quote =
+      "I reject the calibration profile. Redo the whole sample with ten different people.";
+    const sourceMessageId = await liveRun(quote);
+    const feedback = {
+      target: "round" as const,
+      operation: "reject" as const,
+      round: 1,
+      roleId,
+      expectedRoleRevision: 1,
+      sourceRefs: [],
+      summary: quote,
+      intent: { basis: "direct" as const, quote },
+    };
+    const native = await prisma.externalEffect.create({
+      data: {
+        spaceId,
+        runId,
+        kind: "recruiting_feedback",
+        idempotencyKey: `reject:${suffix}`,
+        status: "executing",
+        request: feedback,
+      },
+    });
+    const reject = () =>
+      recruiting.rejectRecruitingCalibrationRoundFromFeedback(
+        prisma,
+        actor,
+        {
+          runId,
+          threadId,
+          botId,
+          sourceMessageId,
+          effectId: native.id,
+          effectRequest: feedback,
+        },
+        feedback,
+      );
+    const rejected = await reject();
+    expect(rejected).toMatchObject({
+      status: "recorded",
+      round: 1,
+      source: { anchor: { messageId: sourceMessageId } },
+    });
+    expect(await reject()).toEqual(rejected);
+    expect(
+      (await prisma.externalEffect.findUniqueOrThrow({ where: { id: native.id } })).result,
+    ).toMatchObject({
+      feedback: { target: "round", operation: "reject" },
+      roundEffectId: expect.any(String),
+    });
+    await expect(
+      recruiting.approveRecruitingCalibrationRound(prisma, actor, { threadId, round: 1 }),
+    ).rejects.toThrow(/reject/i);
+    expect(
+      (await recruiting.readRecruitingCalibrationRound(prisma, actor, { threadId })).round,
+    ).toMatchObject({ round: 1, rejected: true });
     // A key cut short that several saved people continue names them for the retry.
     await expect(recordRound([...keys("first").slice(0, 9), "spare-"])).rejects.toThrow(
       "spare- (saved keys starting with it: spare-0, spare-1)",
@@ -240,12 +402,38 @@ describePostgres("calibration rounds (PostgreSQL)", () => {
       recordRound([...keys("first").slice(0, 9), "linkedin:/in/jp azevedo"]),
     ).rejects.toThrow(/Saved people not yet in this round.*Jp Azevedo( \([^)]*\))? = jp-1/);
 
-    await savePage([...keys("second").slice(0, 8)]);
-    await savePage(keys("second").slice(8));
     const second = await recordRound(keys("second"));
     expect(second).toMatchObject({ status: "saved", round: 2 });
 
     const view = await recruiting.readRecruitingCalibrationRound(prisma, actor, { threadId });
+    const firstPublication = await prisma.recruitingCalibrationRound.findFirstOrThrow({where:{roleId,round:1}});
+    await prisma.recruitingCandidate.updateMany({where:{roleId,candidateKey:{in:["first-0","second-0"]}},data:{shortlisted:true}});
+    const historic = await recruiting.readRecruitingCalibrationRound(prisma,actor,{threadId,roundId:firstPublication.effectId});
+    expect(historic.round?.shortlistedCount).toBe(2);
+    await prisma.recruitingCandidate.updateMany({where:{roleId,shortlisted:true},data:{shortlisted:false}});
+    expect(historic.round?.candidates.map(c=>c.candidateKey)).toEqual(keys("first"));
+    expect((await recruiting.readRecruitingCalibrationRound(prisma,actor,{threadId,roundId:"unknown"})).round).toBeNull();
+    await expect(prisma.$transaction(async (tx) => {
+      const requestId = "test-request";
+      const request = await tx.recruitingSearchRequest.create({
+        data: { roleId, sourceMessageId: requestId, sourceSeq: 1, target: 10, afterRound: 0 },
+      });
+      const publications = await tx.recruitingCalibrationRound.findMany({ where: { roleId }, orderBy: { round: "asc" } });
+      const firstId = publications[0]!.effectId;
+      const secondId = publications[1]!.effectId;
+      await tx.externalEffect.update({ where: { id: firstId }, data: { request: { requestId } } });
+      const read = () => calibrationRoundView(tx, actor, roleId, 1, firstId);
+      expect((await read())?.requestTable).toBeUndefined();
+      for (const target of [11, 40]) {
+        await tx.recruitingSearchRequest.update({ where: { roleId_sourceMessageId: { roleId, sourceMessageId: request.sourceMessageId } }, data: { target } });
+        expect(await read()).toMatchObject({ requestTable: true, candidates: keys("first").map(candidateKey => ({ candidateKey })) });
+      }
+      await tx.externalEffect.update({ where: { id: secondId }, data: { request: { requestId } } });
+      expect((await read())?.candidates.map(c => c.candidateKey)).toEqual([...keys("first"), ...keys("second")]);
+      await tx.externalEffect.update({ where: { id: secondId }, data: { request: { requestId: "other-request" } } });
+      expect((await read())?.candidates.map(c => c.candidateKey)).toEqual(keys("first"));
+      throw new Error("rollback request-table fixture");
+    })).rejects.toThrow("rollback request-table fixture");
     expect(view.round).toMatchObject({ round: 2, approvedAt: null });
     expect(view.round?.candidates.map((candidate) => candidate.candidateKey)).toEqual(
       keys("second"),
@@ -445,6 +633,7 @@ describePostgres("calibration rounds (PostgreSQL)", () => {
     ).rejects.toThrow(recruiting.IsolationError);
   });
   it("rolls back the round if its public message fails and refuses overlapping published rounds", async () => {
+    await recruiting.approveRecruitingCalibrationRound(prisma, actor, { threadId, round: 3 });
     const candidates = keys("publication");
     await savePage(candidates);
     await expect(recordRound(candidates, true)).rejects.toThrow("public message insert failed");

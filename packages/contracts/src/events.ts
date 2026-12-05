@@ -20,6 +20,7 @@ import {
   RecruitingArtifactRefSchema,
   RecruitingAssessmentAskTargetSchema,
   RecruitingCandidateFeedbackSelectionSchema,
+  RecruitingCandidateSubsetResultSchema,
   RecruitingChatContextSchema,
   RecruitingCorrespondenceReferenceSchema,
   RecruitingId,
@@ -278,11 +279,22 @@ export const MailReplySchema = z.strictObject({
     threadId: z.string().nullable(),
     subject: z.string().nullable(),
     sender: z.string().nullable(),
+    receivedContent: z.object({ text: z.string(), isSnippet: z.boolean() }).optional(),
     inboxKey: z.string().optional(),
     roleId: Id.optional(),
   }),
-  status: z.enum(["needs_approval", "sending", "sent", "discarded", "failed", "unknown"]),
+  status: z.enum([
+    "needs_approval",
+    "sending",
+    "sent",
+    "discarded",
+    "not_sent",
+    "failed",
+    "unknown",
+  ]),
   sentAt: IsoDate.nullable(),
+  /** Provider ID of the sent reply, as recorded by the send receipt. */
+  sentEmailId: Id.optional(),
   canAnswer: z.boolean().optional(),
   error: z.string().optional(),
   /** The candidate's questions that the agent says nothing the recruiter said or saved answers. */
@@ -364,6 +376,22 @@ export const AskUserInputSchema = z.union([
 ]);
 export const AskUserInputJsonSchema = z.toJSONSchema(AskUserInputSchema);
 
+/** Literal messages shown before a Gmail account is authorized. They are never a send approval. */
+export const ConnectionEmailDrafts = z
+  .array(
+    z.strictObject({
+      to: z.array(z.email().max(254)).length(1),
+      subject: z.string().trim().min(1).max(500),
+      body: z
+        .string()
+        .min(1)
+        .max(50_000)
+        .refine((v) => Boolean(v.trim()), "Provide the complete email body."),
+    }),
+  )
+  .min(1)
+  .max(50);
+
 /** An integration the agent needs the user to connect, shown as a connect card. */
 export const AskConnectionSchema = z.strictObject({
   /** The MCP server whose existing OAuth flow the card runs. */
@@ -374,6 +402,7 @@ export const AskConnectionSchema = z.strictObject({
     .url()
     .refine((value) => value.startsWith("https://"), "Expected an HTTPS icon URL")
     .optional(),
+  drafts: ConnectionEmailDrafts.optional(),
   /** One sentence on why the agent needs it. */
   reason: z.string().trim().min(1).max(240),
 });
@@ -480,6 +509,8 @@ export const AskBlockSchema = z
     /** Original model tool call which displayed this card. */
     toolCallId: Id.optional(),
     approvalEffectId: Id.optional(),
+    /** Addressed drafts as reviewed on this card; batch subjects belong to their own recipients. */
+    reviewedEmails: z.array(z.object({ to: z.array(z.string()), subject: z.string().optional() })).optional(),
     mailReply: MailReplySchema.optional(),
     candidateMailInboxId: Id.optional(),
     supersedesCandidateMailInboxId: Id.optional(),
@@ -512,7 +543,7 @@ export const AskBlockSchema = z
         z.object({
           id: z.string(),
           label: z.string(),
-          outcome: z.enum(["created", "cancelled"]).optional(),
+          outcome: z.enum(["created", "cancelled", "send_approved"]).optional(),
         }),
       )
       .optional(),
@@ -581,9 +612,21 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     kind: z.literal("card"),
     lines: z.array(z.object({ k: z.string(), v: z.string() })),
   }),
+  z.strictObject({
+    kind: z.literal("candidate_subset"),
+    result: RecruitingCandidateSubsetResultSchema,
+    groupId: Id.optional(),
+  }),
   z.object({
     /** Opens a role's conversation from another conversation. */
     kind: z.literal("role_link"),
+    /** Present only for a role created for this authenticated human message. */
+    openingRequestMessageId: Id.optional(),
+    /** Native receipt in the new role, tied to the opening request. */
+    assignmentDeliveryId: Id.optional(),
+    /** The opening request's own client nonce, published after native receipt. */
+    openedFromClientNonce: z.string().optional(),
+    messageId: Id.optional(),
     groupId: z.string(),
     title: z.string(),
   }),
@@ -632,6 +675,7 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     text: z.string(),
     /** Set on the line a stop leaves, so the newest one offers to continue the stopped work. */
     resume: z.literal(true).optional(),
+    savedPeopleAtStop: z.number().int().nonnegative().optional(),
   }),
   z.object({
     kind: z.literal("progress"),
@@ -926,6 +970,7 @@ export const EffectApprovalAnsweredPayloadSchema = z.strictObject({
     .optional(),
   effectId: Id,
   messageId: Id,
+  answerMessageId: Id.optional(),
   askIndex: z.number().int().nonnegative(),
   answeredByUserId: Id,
   answer: z.enum(["allow", "always", "deny"]),
@@ -961,7 +1006,7 @@ export const PRODUCT_EVENT_PAYLOAD_SCHEMAS: Partial<Record<ProductEventType, z.Z
 };
 
 /** Version of the stored event and message format. Bump it with every shape change. */
-export const EVENT_FORMAT_VERSION = 23;
+export const EVENT_FORMAT_VERSION = 31;
 
 export const ProductEventSchema = z
   .object({
@@ -991,6 +1036,7 @@ export const ProductEventSchema = z
 export type ProductEvent = z.infer<typeof ProductEventSchema>;
 
 export const ThreadMessageSchema = z.object({
+  forwardedFromKruit: z.literal(true).optional(),
   /** Authenticated recruiter messages and cards that led to this reply, when requested. */
   requestMessageIds: z.array(Id).optional(),
   /** Server-generated continuation; retained for history but hidden in conversation views. */

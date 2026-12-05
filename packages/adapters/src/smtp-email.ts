@@ -1,3 +1,4 @@
+import { requireInternalRecipients } from "./stage-delivery.js";
 import type { TransactionalEmail, TransactionalEmailProvider } from "@rakazo/adapter-kit";
 import nodemailer, { type Transporter } from "nodemailer";
 
@@ -80,6 +81,7 @@ export class SmtpEmailProvider implements TransactionalEmailProvider {
   }
 
   private async deliver(message: TransactionalEmail): Promise<void> {
+    requireInternalRecipients([message.to]);
     for (let attempt = 0; ; attempt += 1) {
       if (this.shutdown.signal.aborted) {
         throw new Error("SMTP delivery stopped during shutdown");

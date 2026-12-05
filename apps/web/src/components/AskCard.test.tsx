@@ -344,6 +344,12 @@ it.each([
 });
 
 it.each([
+  {
+    id: "allow",
+    label: "Confirm and send",
+    outcome: "send_approved" as const,
+    expected: "Approved",
+  },
   { id: "allow", label: "Allow once", expected: "Allowed once" },
   { id: "always", label: "Always allow this tool", expected: "Always allowed" },
   { id: "deny", label: "Deny", expected: "Denied" },
@@ -443,6 +449,36 @@ it("points a replaced card to the card that waits now", () => {
   }
 });
 
+it("distinguishes reopened approvals by the reviewed recipients and subject", () => {
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const deliveries = [
+    ["Adam", "Infrastructure"],
+    ["Adam", "Security"],
+    ["Noah", "Infrastructure"],
+    ["Noah", "Infrastructure"],
+  ];
+  try {
+    act(() => root.render(<>{deliveries.map(([person, role], index) => (
+      <AskCard key={index} messageSequence={index + 78} canAnswer={false} onAnswer={vi.fn()} block={{
+        kind: "ask", status: "answered", answer: "allow", approvalEffectId: String(index),
+        text: "Send this email", reviewedEmails: [{ to: [person!], subject: role }],
+        detail: `Original message ${index}\nTo: unrelated quoted text\nSubject: unrelated subject`,
+      }} />
+    ))}</>));
+    const cards = [...container.querySelectorAll("details")];
+    expect(cards.map(card => card.querySelector("summary")?.textContent)).toEqual(
+      deliveries.map(([person, role], index) => `View details · #${index + 78} · Allowed once · ${person} · ${role}`),
+    );
+    expect(cards[2]?.dataset.approvalId).toBe("2");
+    cards[2]?.querySelector("summary")?.click();
+    expect(cards.map(card => card.open)).toEqual([false, false, true, false]);
+    expect(cards[2]?.querySelector("pre")?.textContent).toContain("Original message 2");
+  } finally {
+    act(() => root.unmount());
+  }
+});
+
 it("closes an expired card even before its run ends, then shows the answer a message gave it", () => {
   const container = document.createElement("div");
   const root = createRoot(container);
@@ -461,6 +497,12 @@ it("closes an expired card even before its run ends, then shows the answer a mes
   try {
     render({ kind: "ask", text: "Remote or onsite?", status: "expired", actions });
     expect(container.textContent).toContain("No longer active");
+    expect(container.querySelectorAll("button")).toHaveLength(0);
+
+    render({ kind: "ask", text: "Send first email", status: "expired", actions, approvalEffectId: "send", detail: "Ada <ada@example.test>\nOriginal subject and body" });
+    const original = container.querySelector("details")!;
+    expect(original.querySelector("summary")?.textContent).toBe("View details · No longer active · Send first email");
+    expect(original.querySelector("pre")?.textContent).toBe("Ada <ada@example.test>\nOriginal subject and body");
     expect(container.querySelectorAll("button")).toHaveLength(0);
 
     render({

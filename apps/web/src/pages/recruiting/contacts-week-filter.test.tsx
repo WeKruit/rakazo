@@ -89,7 +89,6 @@ it("shows only the exact search-result role/date subset and withholds totals unt
           total: 4,
           hasMore: source.more,
           loadMore: vi.fn(),
-          sortByScore: false,
           includeCrm: true,
           ready: false,
           shortlistFailedKey: null,

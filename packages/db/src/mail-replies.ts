@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import type { Actor, MailReply, MailReplySendAnswer, ThreadMessage } from "@rakazo/contracts";
 import {
+  inboxThreadKey,
+  inboxMessagePath,
   MailReplyErrorCodeSchema,
   MailReplySchema,
   MailReplySendAnswerSchema,
@@ -11,6 +13,7 @@ import {
   boundDirectApprovalRequest,
   catalogApprovalDetails,
   catalogApprovalRequest,
+  GMAIL_MCP_ENDPOINT,
 } from "@rakazo/core";
 import { stableJsonValue } from "@rakazo/core/node/approval-effect-key";
 import { htmlToPlainText } from "@rakazo/core/node/html-text";
@@ -19,6 +22,9 @@ import { Prisma } from "./client.js";
 import { appendEventInTransaction } from "./events.js";
 import { originalRecruiterMessageId } from "./messages.js";
 import { recruitingGlobalGroupId } from "./recruiting-bootstrap.js";
+import { projectRecruitingInboxInTransaction } from "./recruiting-global-inbox.js";
+import { gmailDelivery } from "./recruiting-gmail-send-records.js";
+import { readGmailOriginals } from "./recruiting-gmail-original.js";
 import { IsolationError } from "./scope.js";
 
 const object = (value: unknown): Record<string, unknown> | undefined =>
@@ -106,6 +112,14 @@ export function mailReplyState(draft: MailReply, effect: Effect): MailReply {
     object(provider?.data) ??
     provider;
   const payload = object(envelope?.data) ?? envelope;
+  if (
+    effect.status === "failed" &&
+    result?.dispatched === false &&
+    object(result.cardConfirmation)?.closed === true
+  ) {
+    const { error: _error, ...unchangedDraft } = draft;
+    return { ...unchangedDraft, status: "not_sent", sentAt: null };
+  }
   const error =
     effect.status === "failed" ||
     provider?.isError === true ||
@@ -161,9 +175,29 @@ export function mailReplyState(draft: MailReply, effect: Effect): MailReply {
     !error &&
     effect.status === "completed" &&
     (result?.status === "sent_recorded" || nativeReceipt || gmailReceipt);
+  const receipt = object(result?.receipt);
+  const sentId = nativeReceipt
+    ? payload?.id
+    : gmailReceipt
+      ? (payload?.id ?? payload?.messageId)
+      : route?.connectorId === "mcp" &&
+          route.toolName === "reply_to_email" &&
+          result?.status === "sent_recorded" &&
+          receipt?.replyToEmailId === draft.inReplyTo.emailId &&
+          receipt.threadId === draft.inReplyTo.threadId
+        ? receipt.emailId
+        : undefined;
   const reason = MailReplyErrorCodeSchema.safeParse(provider?.error ?? envelope?.error).data;
   return {
     ...draft,
+    sentEmailId:
+      sent &&
+      route?.resourceId === draft.inReplyTo.sourceId &&
+      typeof sentId === "string" &&
+      sentId.trim() &&
+      sentId !== draft.inReplyTo.emailId
+        ? sentId
+        : undefined,
     body:
       sent && nativeReceipt
         ? typeof nativeBody?.html === "string"
@@ -244,6 +278,70 @@ export function isCandidateReply(effect: {
   )?.route;
   const result = object(effect.result);
   return !!route && REPLY_TOOLS.has(route.toolName) && !result?.schedulingApprovalEvidence;
+}
+
+/** The latest review of this exact inbound email may have ended with a verbatim human edit.
+ * Its replacement can be drafted by a later worker, but always needs its own approval.
+ */
+export async function latestMailReplyReplacement(
+  tx: Prisma.TransactionClient,
+  scope: { spaceId: string; threadId: string; userId: string; botId: string },
+  draft: MailReply,
+) {
+  const { sourceId, emailId } = draft.inReplyTo;
+  const prior = await tx.externalEffect.findFirst({
+    where: {
+      spaceId: scope.spaceId,
+      run: {
+        userId: scope.userId,
+        threadId: scope.threadId,
+        botId: scope.botId,
+      },
+      AND: [
+        {
+          result: {
+            path: ["mailReplyApproval", "inReplyTo", "sourceId"],
+            equals: sourceId,
+          },
+        },
+        {
+          result: {
+            path: ["mailReplyApproval", "inReplyTo", "emailId"],
+            equals: emailId,
+          },
+        },
+      ],
+    },
+    orderBy: { createdAt: "desc" },
+    select: { status: true, result: true },
+  });
+  if (!prior || prior.status !== "failed") return undefined;
+  const result = object(prior.result);
+  const edit = object(result?.cardConfirmation);
+  if (!edit?.closed || edit.replacementBody !== true || typeof edit.messageId !== "string")
+    return undefined;
+  const previous = MailReplySchema.parse(result?.mailReplyApproval);
+  if (
+    previous.inReplyTo.threadId !== draft.inReplyTo.threadId ||
+    previous.from !== draft.from ||
+    previous.inReplyTo.roleId !== draft.inReplyTo.roleId ||
+    previous.to[0] !== draft.to[0]
+  )
+    throw new IsolationError();
+  const message = await tx.message.findFirstOrThrow({
+    where: {
+      id: edit.messageId,
+      threadId: scope.threadId,
+      role: "user",
+      botId: null,
+      externalTranscriptFor: null,
+    },
+    select: { blocks: true },
+  });
+  const blocks = MessageBlockSchema.array().parse(message.blocks);
+  if (blocks.length !== 1 || blocks[0]?.kind !== "text") throw new IsolationError();
+  const body = blocks[0].text;
+  return { body, previous };
 }
 
 const LIVE_RUN_STATUSES = ["queued", "leased", "running", "waiting_input", "waiting_takeover"];
@@ -405,7 +503,12 @@ export function campaignSendCardHash(card: unknown): string {
 
 export async function findWaitingCampaignSend(
   tx: Prisma.TransactionClient,
-  input: { spaceId: string; effectId: string; campaignId: string; card: unknown },
+  input: {
+    spaceId: string;
+    effectId: string;
+    campaignId: string;
+    card: unknown;
+  },
 ): Promise<
   | { effectId: string; threadId: string; place: string | null }
   | { declined: true }
@@ -517,20 +620,33 @@ export async function findWaitingCampaignSend(
 }
 
 /** Read the recruiter's card decision and the same provider state shown on that card. */
-export async function recruitingReplyReceipts(
+export async function recruitingSendReceipts(
   db: PrismaClient,
   scope: { userId: string; spaceId: string; threadId?: string },
-  filter: { recipient?: string; roleId?: string; before?: string },
+  filter: { recipient?: string; roleId?: string; before?: string; effectId?: string },
 ) {
   const { userId, spaceId } = scope;
   const rows = await db.$queryRaw<
     Array<{
-      roleId: string;
-      role: string;
+      cardMessageId: string;
+      roleId: string | null;
+      role: string | null;
+      threadId: string;
+      gmailSourceId: string | null;
+      sentOriginals: Record<string, { result: Prisma.JsonValue; inboxKey: string | null }>;
       effectId: string;
       toolCallId: string;
       cardStatus: string;
       draft: unknown;
+      cardDetail: string | null;
+      questionsWhilePending: {
+        messageId: string;
+        question: string;
+        askedAt: string;
+        answeredAt: string;
+      }[];
+      campaign: boolean;
+      gmailBatch: boolean;
       status: string;
       request: Prisma.JsonValue;
       result: Prisma.JsonValue | null;
@@ -543,20 +659,57 @@ export async function recruitingReplyReceipts(
       recruiterWords: Array<{ kind: string; text?: string }> | null;
     }>
   >`
-    SELECT r.id AS "roleId", r.title AS role, e.id AS "effectId",
+    SELECT m.id AS "cardMessageId", r.id AS "roleId", r.title AS role, t.id AS "threadId", e.id AS "effectId",
+           gmail.id AS "gmailSourceId",
+           COALESCE((SELECT jsonb_object_agg(lower(receipt->>'to'), jsonb_build_object('result',outcome->'result','inboxKey',sent.thread_key))
+             FROM jsonb_array_elements(CASE WHEN direct.gmail AND jsonb_typeof(e.result->'emails')='array'
+               THEN e.result->'emails' ELSE '[]'::jsonb END) AS outcome
+             CROSS JOIN LATERAL (SELECT outcome#>'{result,structuredContent}' AS receipt) provider
+             JOIN recruiting_inbox_messages sent ON sent.user_id=t."userId" AND sent.space_id=t."spaceId"
+               AND sent.source_kind='observed' AND sent.direction='sent' AND sent.source_id=gmail.id
+               AND ((r.id IS NOT NULL AND sent.role_id=r.id) OR (r.id IS NULL AND sent.thread_id=t.id))
+               AND sent.email->>'providerMessageId'=receipt->>'messageId'
+               AND sent.email->>'providerThreadId'=receipt->>'threadId'
+               AND lower(sent.email->>'eaccount')=lower(receipt->>'from')
+               AND sent.email->>'subject'=receipt->>'subject'
+               AND sent.email->'recipients'=jsonb_build_array(receipt->>'to')
+             WHERE outcome->>'status'='sent' AND lower(outcome->>'to')=lower(receipt->>'to')
+               AND nullif(btrim(receipt->>'threadId'),'') IS NOT NULL), '{}'::jsonb) AS "sentOriginals",
            b->>'toolCallId' AS "toolCallId", b->>'status' AS "cardStatus", b->'mailReply' AS draft,
+           b->>'detail' AS "cardDetail",
+           COALESCE((SELECT jsonb_agg(jsonb_build_object('messageId', q.id,
+                'question', (SELECT string_agg(part->>'text', E'\n' ORDER BY ord)
+                  FROM jsonb_array_elements(q.blocks) WITH ORDINALITY parts(part, ord)
+                  WHERE part->>'kind'='text'),
+                'askedAt', q."createdAt" AT TIME ZONE 'UTC', 'answeredAt', reply."createdAt" AT TIME ZONE 'UTC') ORDER BY q.seq)
+             FROM conversation_sessions lane JOIN session_inputs i ON i."sessionId"=lane.id
+             JOIN messages q ON q.id=i."messageId" AND q."threadId"=lane."threadId" AND q.role='user'
+             JOIN messages reply ON reply."threadId"=q."threadId" AND reply."runId"=i."operationId"
+               AND reply."clientNonce"=concat('approval-question:',e.id,':',i.id)
+               AND reply."replyToMessageId"=q.id AND reply."piEntryId"=i."piEntryId"
+             WHERE lane."spaceId"=${spaceId} AND lane."userId"=${userId} AND lane."threadId"=t.id
+               AND lane."botId"=m."botId" AND i."operationId"=m."runId" AND i.kind='message'
+               AND i."deliveredAt" IS NOT NULL), '[]'::jsonb) AS "questionsWhilePending",
+           e.kind ~ '(^|_)activate_campaign$' AS campaign, direct.gmail AS "gmailBatch",
            e.status, e.request, e.result, e."updatedAt",
            CASE press.payload->>'answer' WHEN 'allow' THEN true WHEN 'always' THEN true
              WHEN 'deny' THEN false END AS decision, press."createdAt" AS "decisionAt",
            source.id AS "requestMessageId", source.blocks AS "requestMessage",
            words.id AS "laterMessageId", words.blocks AS "recruiterWords"
-    FROM recruiting_roles r
-    JOIN threads t ON t.id=r."sourceThreadId" AND t."activeRecruitingRoleId"=r.id
+    FROM threads t
+    LEFT JOIN recruiting_roles r ON r."sourceThreadId"=t.id AND t."activeRecruitingRoleId"=r.id
+      AND r."userId"=t."userId" AND r."spaceId"=t."spaceId" AND r."archivedAt" IS NULL
     JOIN messages m ON m."threadId"=t.id AND m.role='bot'
     CROSS JOIN LATERAL jsonb_array_elements(m.blocks) b
     JOIN external_effects e ON e.id=b->>'approvalEffectId'
-    JOIN runs run ON run.id=e."runId" AND run."threadId"=t.id AND run."userId"=${userId}
+    CROSS JOIN LATERAL (SELECT e.kind ~ '^mcp__.+__send_message$'
+      AND jsonb_typeof(e.request->'emails')='array' AND jsonb_typeof(e.request->'notSent')='array' AS gmail) direct
+    LEFT JOIN mcp_servers gmail ON direct.gmail AND gmail."userId"=t."userId" AND gmail."spaceId"=t."spaceId"
+      AND gmail.endpoint=${GMAIL_MCP_ENDPOINT} AND e.kind='mcp__'||gmail.slug||'__send_message'
+    JOIN runs run ON run.id=e."runId" AND run."threadId"=t.id AND run."userId"=t."userId"
+      AND run."spaceId"=t."spaceId" AND run."botId"=m."botId"
     JOIN runs original ON original.id=m."runId" AND original."threadId"=t.id
+      AND original."userId"=t."userId" AND original."spaceId"=t."spaceId" AND original."botId"=m."botId"
     LEFT JOIN messages source ON source.id=original."sourceMessageId" AND source."threadId"=t.id
       AND source.role='user' AND source."botId" IS NULL
     LEFT JOIN LATERAL (
@@ -568,39 +721,123 @@ export async function recruitingReplyReceipts(
     ) press ON true
     LEFT JOIN messages words ON words.id=e.result->'cardConfirmation'->>'messageId'
       AND words."threadId"=t.id AND words.role='user' AND words."botId" IS NULL
-    WHERE r."userId"=${userId} AND r."spaceId"=${spaceId} AND t."userId"=${userId}
-      AND t."spaceId"=${spaceId} AND e."spaceId"=${spaceId} AND r."archivedAt" IS NULL
-      AND b->>'kind'='ask' AND b ? 'mailReply'
+    WHERE t."userId"=${userId} AND t."spaceId"=${spaceId} AND e."spaceId"=${spaceId}
+      AND (r.id IS NOT NULL OR (t."groupId"=${recruitingGlobalGroupId(scope)}
+        AND t."activeRecruitingRoleId" IS NULL AND gmail.id IS NOT NULL))
+      AND (${filter.effectId ?? null}::text IS NULL OR e.id=${filter.effectId ?? null})
+      AND b->>'kind'='ask' AND (b ? 'mailReply' OR e.kind ~ '(^|_)activate_campaign$' OR direct.gmail)
       AND (${scope.threadId ?? null}::text IS NULL OR t.id=${scope.threadId ?? null})
-      AND (${filter.roleId ?? null}::text IS NULL OR r.id=${filter.roleId ?? null})
+      AND (${filter.roleId ?? null}::text IS NULL OR r.id=${filter.roleId ?? null}
+        OR 'role-'||r.id=${filter.roleId ?? null})
       AND (${filter.recipient ?? null}::text IS NULL OR EXISTS (
-        SELECT 1 FROM jsonb_array_elements_text(b->'mailReply'->'to') address
-        WHERE lower(address)=lower(${filter.recipient ?? null})))
+        SELECT 1 FROM jsonb_array_elements(
+          CASE WHEN b ? 'mailReply' THEN b->'mailReply'->'to'
+            WHEN direct.gmail THEN jsonb_path_query_array(e.request, '$.emails[*].to[*]') ELSE
+            COALESCE(e.result#>'{instantlyActivationShown,recipients}', '[]'::jsonb)
+            || COALESCE(e.request->'recipients', '[]'::jsonb)
+            || COALESCE(e.result#>'{structuredContent,result,recipients}', e.result->'recipients', '[]'::jsonb)
+          END) AS recipient(value)
+        WHERE lower(btrim(COALESCE(recipient.value->>'email',recipient.value#>>'{}')))=lower(${filter.recipient ?? null})))
       AND (${filter.before ?? null}::text IS NULL OR (e."createdAt",e.id) < (
         SELECT p."createdAt",p.id FROM external_effects p
         JOIN runs owner ON owner.id=p."runId" WHERE p.id=${filter.before ?? null}
           AND p."spaceId"=${spaceId} AND owner."userId"=${userId}
           AND (${scope.threadId ?? null}::text IS NULL OR owner."threadId"=${scope.threadId ?? null})))
     ORDER BY e."createdAt" DESC,e.id DESC LIMIT 21`;
-  const receipts = rows.slice(0, 20).flatMap((row) => {
-    const draft = MailReplySchema.safeParse(row.draft).data;
-    if (!draft) return [];
-    const result = mailReplyState(draft, row);
-    const approvedRequest = mailReplyState(draft, { ...row, result: null, status: "approved" });
-    return [
-      {
+  const receipts = rows
+    .slice(0, 20)
+    .map((row) => {
+      const card = {
         role: row.role,
         roleId: row.roleId,
+        threadId: row.threadId,
         effectId: row.effectId,
         toolCallId: row.toolCallId,
         cardStatus: row.cardStatus,
+        cardMessageId: row.cardMessageId,
+        approved: row.decision,
+        answeredAt: row.decisionAt,
+        ...(row.questionsWhilePending.length
+          ? { questionsWhilePending: row.questionsWhilePending }
+          : {}),
+      };
+      if (row.campaign) {
+        const receipt = row.status === "completed" ? campaignSendReceipt(row.result) : undefined;
+        const body =
+          object(object(object(row.result)?.structuredContent)?.result) ?? object(row.result);
+        return {
+          ...card,
+          kind: "campaign" as const,
+          campaignId: receipt?.campaignId ?? null,
+          cardDraft: row.cardDetail,
+          effectStatus: row.status,
+          provider:
+            receipt && body
+              ? {
+                  campaignId: receipt.campaignId,
+                  recipients: receipt.recipients,
+                  delivery: body.delivery,
+                  remainingDelivery: body.remainingDelivery,
+                  emailed: body.emailed,
+                  emailedAt: body.emailedAt,
+                  notEmailedYet: body.notEmailedYet,
+                  notCreatedByProvider: body.notCreatedByProvider,
+                  unconfirmed: body.unconfirmed,
+                  sendingMailbox: body.sendingMailbox,
+                  firstEmailAt: body.firstEmailAt,
+                }
+              : null,
+        };
+      }
+      if (row.gmailBatch && !row.draft) {
+        const request = object(row.request);
+        const drafts = Array.isArray(request?.emails) ? request.emails : [];
+        const outcomes = object(row.result)?.emails;
+        const byRecipient = new Map<string, Record<string, unknown>>();
+        for (const value of Array.isArray(outcomes) ? outcomes : []) {
+          const outcome = object(value);
+          if (typeof outcome?.to === "string") byRecipient.set(outcome.to.toLowerCase(), outcome);
+        }
+        const emails = drafts.flatMap((value) => {
+          const draft = object(value);
+          const to = Array.isArray(draft?.to) ? draft.to[0] : null;
+          if (typeof to !== "string" || (filter.recipient && to.toLowerCase() !== filter.recipient.trim().toLowerCase())) return [];
+          const outcome = byRecipient.get(to.toLowerCase());
+          const original = row.sentOriginals[to.toLowerCase()];
+          const delivery = outcome?.status === "sent" ? gmailDelivery(original?.result) : null;
+          const provider = row.decision === true && delivery && delivery.to.toLowerCase() === to.toLowerCase() &&
+            delivery.subject === draft?.subject && typeof request?.mailbox === "string" &&
+            delivery.from.toLowerCase() === request.mailbox.toLowerCase() &&
+            row.gmailSourceId && (row.status === "completed" || row.status === "uncertain")
+            ? {
+                ...delivery,
+                sourceId: row.gmailSourceId,
+                inboxUrl: original?.inboxKey
+                  ? inboxMessagePath(row.roleId ?? row.threadId, original.inboxKey, delivery.messageId)
+                  : null,
+              }
+            : null;
+          const status = provider ? "sent"
+            : row.decision === false || row.status === "denied" || row.status === "cancelled" ||
+              outcome?.status === "not_sent" || outcome?.status === "failed" ? "not_sent"
+            : row.status === "intended" || row.status === "approved" ? "pending"
+            : "unknown";
+          return [{ to, subject: draft?.subject, body: draft?.body, replyToThreadId: draft?.replyThreadId ?? null, status, provider }];
+        });
+        return { ...card, kind: "gmail" as const, from: request?.mailbox ?? null, effectStatus: row.status, emails };
+      }
+      const draft = MailReplySchema.safeParse(row.draft).data;
+      if (!draft) return null;
+      const result = mailReplyState(draft, row);
+      const approvedRequest = mailReplyState(draft, { ...row, result: null, status: "approved" });
+      return {
+        ...card,
+        kind: "reply" as const,
         closedByRecruiterMessageId:
           object(object(row.result)?.cardConfirmation)?.closed === true &&
           object(row.result)?.dispatched === false
             ? row.laterMessageId
             : null,
-        approved: row.decision,
-        answeredAt: row.decisionAt,
         recruiterInstructionForThisDraft: row.requestMessageId && {
           messageId: row.requestMessageId,
           text: row.requestMessage
@@ -620,20 +857,35 @@ export async function recruitingReplyReceipts(
           subject: draft.subject,
           body: approvedRequest.body,
         },
-        provider: {
-          status: object(row.result)?.dispatched === false ? "not_dispatched" : result.status,
-          sentAt: result.sentAt,
-          body: result.status === "sent" ? result.body : undefined,
-          threadId: draft.inReplyTo.threadId,
-          originalEmailId: draft.inReplyTo.emailId,
-        },
-      },
-    ];
-  });
+        replyStatus: result.status,
+        dispatched:
+          result.status === "sent"
+            ? true
+            : row.status === "denied" || object(row.result)?.dispatched === false
+              ? false
+              : null,
+        replyTo: { threadId: draft.inReplyTo.threadId, originalEmailId: draft.inReplyTo.emailId },
+        provider:
+          result.status === "sent"
+            ? {
+                status: result.status,
+                sentAt: result.sentAt,
+                body: result.body,
+                threadId: draft.inReplyTo.threadId,
+                originalEmailId: draft.inReplyTo.emailId,
+              }
+            : null,
+      };
+    })
+    .filter((receipt) => receipt !== null);
   return { receipts, nextCursor: rows.length > 20 ? rows[19]!.effectId : null };
 }
 
-export type MailReplyEffect = Effect & { id: string; runId: string; run: { status: string } };
+export type MailReplyEffect = Effect & {
+  id: string;
+  runId: string;
+  run: { status: string };
+};
 
 /** The SDK may move the approved effect to a continuation run. Its original human
  * decision binds it to exactly one card in the same account, thread and agent. */
@@ -706,6 +958,25 @@ export async function projectMailReplyCards<
     }),
   );
   const origins = moved.length ? await answeredMailCardOrigins(prisma, actor, moved) : [];
+  const gmail = await readGmailOriginals(
+    prisma,
+    actor,
+    messages.flatMap((message) =>
+      message.blocks.flatMap((block) => {
+        if (block.kind !== "ask" || !block.mailReply || !block.approvalEffectId) return [];
+        const effect = byId.get(block.approvalEffectId);
+        return effect
+          ? [
+              {
+                effectId: effect.id,
+                request: effect.request,
+                draft: block.mailReply,
+              },
+            ]
+          : [];
+      }),
+    ),
+  );
   return messages.map((message) => ({
     ...message,
     blocks: message.blocks.map((block) => {
@@ -724,10 +995,13 @@ export async function projectMailReplyCards<
             ...block,
             mailReply: {
               ...mailReplyState(block.mailReply, effect),
+              ...(gmail.has(effect.id)
+                ? { inReplyTo: { ...block.mailReply.inReplyTo, ...gmail.get(effect.id) } }
+                : {}),
               canAnswer:
                 block.status === "pending" &&
                 effect.status === "intended" &&
-                effect.run.status === "waiting_input",
+                LIVE_RUN_STATUSES.includes(effect.run.status),
             },
           }
         : block;
@@ -751,6 +1025,13 @@ export async function publishMailReplyCard(
       include: { run: true },
     });
     if (!effect) return null;
+    // Card publication changes the message and the thread's event sequence. Lock the thread
+    // before reading the card or taking the Inbox projector's shared role locks.
+    const [thread] = await tx.$queryRaw<{ roleId: string | null }[]>`
+      SELECT "activeRecruitingRoleId" AS "roleId" FROM threads
+      WHERE id=${effect.run.threadId} AND "spaceId"=${actor.spaceId} AND "userId"=${actor.userId}
+      FOR UPDATE`;
+    if (!thread) return null;
     const [origin] = await answeredMailCardOrigins(tx, actor, [effectId]);
     const message = await tx.message.findFirst({
       where: {
@@ -768,6 +1049,55 @@ export async function publishMailReplyCard(
         ? { ...block, mailReply: { ...mailReplyState(block.mailReply, effect), canAnswer: false } }
         : block,
     );
+    // The card can be opened before the next provider poll. Publish its exact receipt and
+    // the corresponding Inbox message together, under the role that actually made the send.
+    const reply = blocks.find(
+      (block) => block.kind === "ask" && block.approvalEffectId === effectId,
+    );
+    const sent = reply?.kind === "ask" ? reply.mailReply : undefined;
+    if (
+      sent?.sentEmailId &&
+      sent.status === "sent" &&
+      sent.sentAt &&
+      sent.from &&
+      sent.inReplyTo.roleId &&
+      sent.inReplyTo.threadId
+    ) {
+      const { sourceId, threadId, roleId } = sent.inReplyTo;
+      const key = inboxThreadKey({
+        sourceId,
+        threadId,
+        organizationId: null,
+        mailbox: sent.from,
+      });
+      if (sent.inReplyTo.inboxKey === key && thread.roleId === roleId) {
+        await projectRecruitingInboxInTransaction(tx, actor, {
+          roleId,
+          observedAt: effect.updatedAt,
+          emails: [
+            {
+              id: `${sourceId}:${sent.sentEmailId}`,
+              sourceId,
+              sourceName: "Email",
+              providerMessageId: sent.sentEmailId,
+              providerThreadId: threadId,
+              eaccount: sent.from,
+              direction: "sent",
+              sender: sent.from,
+              recipients: sent.to,
+              cc: sent.cc,
+              bcc: sent.bcc,
+              subject: sent.subject,
+              body: sent.body,
+              date: sent.sentAt,
+              snippet: false,
+              savedRead: null,
+              url: null,
+            },
+          ],
+        });
+      }
+    }
     await tx.message.update({ where: { id: message.id }, data: { blocks } });
     return appendEventInTransaction(tx, {
       spaceId: actor.spaceId,
@@ -923,14 +1253,22 @@ export async function earlierConfirmedSends(
   spaceId: string,
   campaignId: string,
   emails: string[],
+  scope?: { userId: string; roleId: string | null },
 ): Promise<Map<string, string>> {
   const wanted = [...new Set(emails.map((email) => email.trim().toLowerCase()))];
   const found = new Map<string, string>();
   if (!wanted.length) return found;
   const rows = await prisma.$queryRaw<{ result: unknown; updatedAt: Date }[]>`
-    SELECT result, "updatedAt" FROM external_effects
+    SELECT result, "updatedAt" FROM external_effects e
     WHERE "spaceId" = ${spaceId} AND status = 'completed'
       AND kind LIKE '%activate_campaign'
+      ${scope ? Prisma.sql`AND EXISTS (
+        SELECT 1 FROM runs r LEFT JOIN recruiting_role_revisions rev ON rev.id=r."initialRecruitingRoleRevisionId"
+        WHERE r.id=e."runId" AND r."userId"=${scope.userId} AND r."spaceId"=${spaceId}
+          ${scope.roleId ? Prisma.sql`AND (rev."roleId"=${scope.roleId} OR
+            (rev.id IS NULL AND (EXISTS (SELECT 1 FROM recruiting_roles role WHERE role."sourceThreadId"=r."threadId" AND role.id=${scope.roleId})
+              OR NOT EXISTS (SELECT 1 FROM recruiting_roles role WHERE role."sourceThreadId"=r."threadId"))))` : Prisma.empty}
+      )` : Prisma.empty}
       AND ${CAMPAIGN_SEND_RECEIPT_ID_SQL} <> ${campaignId}
       AND EXISTS (
         SELECT 1 FROM jsonb_array_elements_text(

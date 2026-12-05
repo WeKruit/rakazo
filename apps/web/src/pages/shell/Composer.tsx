@@ -180,6 +180,10 @@ export const Composer = memo(function Composer({
     const slashMatch = /^\/([^\n]*)$/.exec(draft);
     return slashMatch ? (slashMatch[1] ?? "") : null;
   });
+  const slashOpen = slashQuery !== null;
+  useEffect(() => {
+    if (slashOpen) onSlashOpen?.();
+  }, [slashOpen, onSlashOpen]);
   const [selectedSkill, setSelectedSkill] = useState<AgentSkillCatalogEntry | null>(null);
   const [selectedMentions, setSelectedMentions] = useState<ComposerMention[]>([]);
   const editRevision = useRef(0);
@@ -293,7 +297,6 @@ export const Composer = memo(function Composer({
     // `/` only at the start of the draft so forced skills expand (`Use skill:` / `/Name` prefix).
     const slashMatch = selectedSkill === null ? /^\/([^\n]*)$/.exec(value) : null;
     const nextSlash = slashMatch ? (slashMatch[1] ?? "") : null;
-    if (nextSlash !== null && slashQuery === null) onSlashOpen?.();
     setSlashQuery(nextSlash);
   }
 
@@ -405,6 +408,7 @@ export const Composer = memo(function Composer({
     const skills = agentSkills ?? [];
     return skills
       .filter((skill) => {
+        if (!skill.enabled || skill.unavailable) return false;
         if (!query) return true;
         return (
           skill.name.toLowerCase().includes(query) ||

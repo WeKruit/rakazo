@@ -2,7 +2,9 @@ import { i18n } from "@lingui/core";
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { AskAnswer, Bot, ThreadSnapshot } from "@rakazo/contracts";
 import {
+  ATTACHMENT_ACCEPT,
   addPendingUserMessage,
+  attachmentsForThread,
   openAskMessageIds,
   removePendingUserMessage,
   runThreadSubscription,
@@ -11,7 +13,7 @@ import {
   userVisibleMessages,
 } from "@rakazo/core";
 import { Button, cn, Textarea } from "@rakazo/ui-web";
-import { ArrowDown, ArrowLeft, Maximize2 } from "lucide-react";
+import { ArrowDown, ArrowLeft, Maximize2, Paperclip, X } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { LoadingState, Shimmer } from "../../components/ai/primitives";
 import { lazyPanel } from "../../components/ErrorBoundary";
@@ -21,6 +23,15 @@ import { rpc } from "../../lib/rpc";
 import { isThreadSnapshotEvent, reduceThreadSnapshot } from "../../lib/thread-events";
 import { transcriptIsNearEnd } from "../../lib/transcript-scroll";
 import { errorText } from "../../lib/user-error";
+
+import { pendingMessageFiles } from "../../lib/pending-attachments";
+import { useRoleOpening } from "./useRoleOpening";
+import type { useShellController } from "./useShellController";
+import { SkippedAttachmentChips } from "./skipped-attachments";
+type AttachmentControls = Pick<ReturnType<typeof useShellController>,
+  "pendingAttachments" | "onAttachmentPick" | "removeAttachment" | "uploadMessageAttachments" |
+  "attachmentNotice" | "removeSkippedAttachment"
+>;
 
 const MessageView = lazyPanel(() => import("../ShellMessage").then((module) => module.MessageView));
 
@@ -34,6 +45,9 @@ const asyncNoop = async () => undefined;
  */
 export function StackedConversation({
   groupId,
+  attachments,
+  visit = null,
+  onRoleDelivered,
   messageId,
   title,
   subtitle,
@@ -43,6 +57,9 @@ export function StackedConversation({
   onOpenFull,
 }: {
   groupId: string;
+  attachments: AttachmentControls;
+  visit?: string | null;
+  onRoleDelivered?: (groupId: string) => void;
   /** Opens at this message instead of the latest ones, until the recruiter sends or answers. */
   messageId?: string;
   title: string;
@@ -55,6 +72,7 @@ export function StackedConversation({
 }) {
   const { t } = useLingui();
   const [snapshot, setSnapshot] = useState<ThreadSnapshot | null>(null);
+  const followRoleOpening = useRoleOpening(visit, snapshot, onRoleDelivered);
   const acceptedSnapshot = useRef<ThreadSnapshot | null>(null);
   const [focused, setFocused] = useState(messageId);
   const [around, setAround] = useState<ThreadSnapshot["messages"] | null>(null);
@@ -66,6 +84,8 @@ export function StackedConversation({
   const [answerInFlight, setAnswerInFlight] = useState(false);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const picked = attachmentsForThread(attachments.pendingAttachments, groupId);
   const editRevision = useRef(0);
   const following = useRef(!messageId);
   const [atEnd, setAtEnd] = useState(!messageId);
@@ -153,11 +173,28 @@ export function StackedConversation({
   // A link can target a hidden message, such as a handoff to a role; land on the nearest shown one.
   const anchor = focused ? nearestShownMessageId(around, shown, focused) : undefined;
 
-  useEffect(() => {
-    if (!anchor) return;
-    scroller.current
-      ?.querySelector(`[data-message-id="${CSS.escape(anchor)}"]`)
-      ?.scrollIntoView({ block: "center" });
+  useLayoutEffect(() => {
+    const box = scroller.current;
+    if (!anchor || !box) return;
+    const target = box.querySelector(`[data-message-id="${CSS.escape(anchor)}"]`);
+    if (!target) return;
+    const align = () => target.scrollIntoView({ block: "start" });
+    align();
+    // Earlier messages expand as their Markdown, cards and attachments finish rendering.
+    // Keep the cited message in view until the recruiter starts navigating the transcript.
+    if (typeof ResizeObserver === "undefined") return;
+    const resize = new ResizeObserver(align);
+    for (const row of box.querySelectorAll("[data-message-id]")) {
+      resize.observe(row);
+      if (row === target) break;
+    }
+    const release = () => resize.disconnect();
+    const input = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
+    for (const type of input) box.addEventListener(type, release, { passive: true });
+    return () => {
+      release();
+      for (const type of input) box.removeEventListener(type, release);
+    };
   }, [anchor]);
 
   useEffect(() => {
@@ -193,9 +230,10 @@ export function StackedConversation({
 
   async function send() {
     const text = draft.trim();
-    if (!text || sending) return;
+    if ((!text && !picked.length) || sending) return;
     const revision = editRevision.current;
     const clientNonce = newClientId();
+    followRoleOpening(groupId, clientNonce);
     const echo = (change: (thread: ThreadSnapshot) => ThreadSnapshot) => {
       const accepted = acceptedSnapshot.current;
       if (accepted && current.current === groupId) commit(change(accepted));
@@ -203,17 +241,18 @@ export function StackedConversation({
     setSending(true);
     setActionError(null);
     try {
-      await answering.current;
-      // The echo shows until the server's own copy of the message, matched by nonce, replaces it.
       echo((thread) =>
-        addPendingUserMessage(thread, { clientNonce, text, createdAt: new Date().toISOString() }),
+        addPendingUserMessage(thread, { clientNonce, text, files: pendingMessageFiles(picked), createdAt: new Date().toISOString() }),
       );
       jumpToLatest();
+      const artifactIds = await attachments.uploadMessageAttachments(picked, { groupId });
+      await answering.current;
       await sendThreadMessage(
         rpc.threads.send,
-        { groupId, clientNonce, text, uiLocale: i18n.locale || undefined },
+        { groupId, clientNonce, text, artifactIds, uiLocale: i18n.locale || undefined },
         { keepTrying: () => current.current === groupId },
       );
+      for (const item of picked) attachments.removeAttachment(item);
       if (editRevision.current === revision) setDraft("");
     } catch (err) {
       echo((thread) => removePendingUserMessage(thread, clientNonce));
@@ -227,6 +266,7 @@ export function StackedConversation({
     <section
       aria-label={title}
       data-docked-conversation={docked ? "" : undefined}
+      data-stacked-conversation-panel={docked ? undefined : ""}
       className={
         docked
           ? "hidden w-96 shrink-0 flex-col border-e border-border bg-background lg:flex"
@@ -353,6 +393,20 @@ export function StackedConversation({
           {error}
         </p>
       ) : null}
+      {picked.length > 0 ? (
+        <ul className="flex flex-wrap gap-2 px-3 pt-2">
+          {picked.map((item) => (
+            <li key={item.id} className="flex max-w-full items-center gap-1 rounded-md bg-muted px-2 text-sm">
+              <span className="truncate">{item.file.name}</span>
+              <button type="button" aria-label={t`Remove ${item.file.name}`} disabled={sending}
+                className="p-2" onClick={() => attachments.removeAttachment(item)}>
+                <X size={14} />
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      <SkippedAttachmentChips items={attachments.attachmentNotice} onRemove={attachments.removeSkippedAttachment} />
       <form
         className="flex items-end gap-2 border-t border-border p-3"
         onSubmit={(event) => {
@@ -360,6 +414,15 @@ export function StackedConversation({
           void send();
         }}
       >
+        <input ref={fileInput} className="hidden" type="file" multiple accept={ATTACHMENT_ACCEPT}
+          onChange={(event) => {
+            attachments.onAttachmentPick(event.currentTarget.files, groupId);
+            event.currentTarget.value = "";
+          }} />
+        <Button type="button" variant="outline" size="icon" aria-label={t`Attach file`}
+          disabled={sending} className="size-11 shrink-0" onClick={() => fileInput.current?.click()}>
+          <Paperclip size={18} aria-hidden />
+        </Button>
         <Textarea
           value={draft}
           onChange={(event) => {
@@ -376,7 +439,7 @@ export function StackedConversation({
           placeholder={t`Message…`}
           className="max-h-40 min-h-10 flex-1 resize-none"
         />
-        <Button type="submit" disabled={!draft.trim() || sending}>
+        <Button type="submit" disabled={(!draft.trim() && !picked.length) || sending}>
           <Trans>Send</Trans>
         </Button>
       </form>

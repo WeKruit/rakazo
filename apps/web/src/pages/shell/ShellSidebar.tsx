@@ -8,7 +8,7 @@ import { lazyPanel } from "../../components/ErrorBoundary";
 import { PaneResizeHandle } from "../../components/PaneResizeHandle";
 import { authClient } from "../../lib/auth";
 import { desktopBridge } from "../../lib/desktop";
-import { isEmptyHomeTeam } from "../../lib/home-team";
+import { isRoleConversation } from "../../lib/role-conversation";
 import { withFeatureMessages } from "../../lib/i18n";
 import { forgetSavedRecruitingReads } from "../../lib/recruiting-read-cache";
 import { clearSpaceSelection, rpc } from "../../lib/rpc";
@@ -81,7 +81,7 @@ export function ShellSidebar({ model }: { model: ReturnType<typeof useShellContr
     !showToolActivity && model.userId && bootstrapMe?.spaceId
       ? JSON.stringify([inboxScope, recruitingRefresh])
       : null,
-    () => rpc.recruiting.globalInboxSummary({ spaceId: bootstrapMe!.spaceId }),
+    (signal) => rpc.recruiting.globalInboxSummary({ spaceId: bootstrapMe!.spaceId }, { signal }),
     { cache: recruitingReadCache.current, key: `global-inbox:${inboxScope}` },
   );
   const selectedRoleId = model.searchParams.get("role");
@@ -89,27 +89,16 @@ export function ShellSidebar({ model }: { model: ReturnType<typeof useShellContr
     selectedRoleId && selectedRoleId !== "all" && bootstrapMe?.spaceId
       ? JSON.stringify([model.userId, bootstrapMe.spaceId, "nav-role", selectedRoleId])
       : null,
-    () => rpc.recruiting.accountView({ view: "roles", roleId: selectedRoleId!, limit: 1 }),
+    (signal) => rpc.recruiting.accountView({ view: "roles", roleId: selectedRoleId!, limit: 1 }, { signal }),
   );
   const selectedRole = roleScope.data?.roles.find((role) => role.id === selectedRoleId);
   const global = groups.find((group) => group.id.startsWith("recruiting-global-"));
   const roleGroup = selectedRoleId
     ? selectedRole?.groupId
-    : groupId && !groupId.startsWith("recruiting-global-")
-      ? groupId
+    : isRoleConversation(activeGroup)
+      ? activeGroup?.id
       : undefined;
-  const crmChatParams = new URLSearchParams(model.searchParams);
-  crmChatParams.set("view", "conversation");
-  crmChatParams.delete("detail");
-  const kruitHref = model.searchParams.has("crmServer")
-    ? `${groupId ? `/app/g/${groupId}` : model.active?.id ? `/app/${model.active.id}` : "/app"}?${crmChatParams}`
-    : roleGroup
-      ? `/app/g/${roleGroup}?view=conversation`
-      : selectedRole?.botId
-        ? `/app/${selectedRole.botId}?view=conversation`
-        : global
-          ? `/app/g/${global.id}?view=conversation`
-          : "/app?view=home";
+  const kruitHref = global ? `/app/g/${global.id}?view=conversation` : undefined;
   const newRoleSource =
     activeGroup ?? groups.find((group) => group.id.startsWith("recruiting-global-"));
   const readCache = recruitingReadCache.current;
@@ -177,12 +166,8 @@ export function ShellSidebar({ model }: { model: ReturnType<typeof useShellContr
                   : "results",
               )
             }
-            groups={groups.filter(
-              (group) =>
-                !group.id.startsWith("recruiting-global-") &&
-                !(isEmptyHomeTeam(group) && group.id !== roleGroup),
-            )}
-            archivedGroups={archivedGroups}
+            groups={groups.filter(isRoleConversation)}
+            archivedGroups={archivedGroups.filter(isRoleConversation)}
             archivedGroupTotal={archivedGroupTotal}
             archivedGroupPage={archivedGroupPage}
             onArchivedGroupPage={(page) => void openArchivedGroupPage(page).catch(() => undefined)}
@@ -206,7 +191,8 @@ export function ShellSidebar({ model }: { model: ReturnType<typeof useShellContr
                     }
                   : { status: "loading" }
             }
-            kruitDisabled={!!selectedRoleId && selectedRoleId !== "all" && !selectedRole}
+            kruitDisabled={!global}
+            kruitCurrent={!!global && groupId === global.id && recruitingWorkspaceView === "conversation"}
             onAllRoles={() => {
               setPanel(null);
               setMobileSidebarOpen(false);
@@ -215,6 +201,7 @@ export function ShellSidebar({ model }: { model: ReturnType<typeof useShellContr
               );
             }}
             onGlobalChat={() => {
+              if (!kruitHref) return;
               setPanel(null);
               setMobileSidebarOpen(false);
               navigate(kruitHref);
@@ -223,7 +210,9 @@ export function ShellSidebar({ model }: { model: ReturnType<typeof useShellContr
             canOpenDashboard={Boolean(activeSnapshot?.threadId)}
             canCreateRole={
               Boolean(newRoleSource && canCreateRoleFrom(newRoleSource.id)) ||
-              archivedGroups.some((group) => canCreateRoleFrom(group.id))
+              archivedGroups.some(
+                (group) => isRoleConversation(group) && canCreateRoleFrom(group.id),
+              )
             }
             canCreateRoleFrom={canCreateRoleFrom}
             onQueryChange={setQuery}

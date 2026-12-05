@@ -1,4 +1,5 @@
 import type { AdapterContext } from "@rakazo/adapter-kit";
+import { GMAIL_MCP_ENDPOINT } from "@rakazo/core";
 import { recruitingGlobalGroupId } from "@rakazo/db";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { assembleRunTools } from "./agent-session/session-tools.js";
@@ -71,6 +72,12 @@ describe("account conversation mailbox permissions", () => {
       const sample = discovered.find(
         (entry) => entry.route?.toolName === "native_instantly_list_mailbox_emails",
       )!;
+      const gmail = {
+        ...sample,
+        name: "personal_gmail_send_message",
+        readOnly: false,
+        route: { ...sample.route!, resourceId: "personal-gmail", toolName: "send_message" },
+      };
       const assembled = await assembleRunTools({
         prisma: {
           ...f.prisma,
@@ -80,6 +87,12 @@ describe("account conversation mailbox permissions", () => {
               expect(where).toMatchObject({ spaceId: ctx.spaceId, userId: ctx.userId });
               return [
                 { ...f.server, name: "Mail" },
+                {
+                  id: "personal-gmail",
+                  slug: "gmail",
+                  name: "Gmail",
+                  endpoint: GMAIL_MCP_ENDPOINT,
+                },
                 {
                   ...f.server,
                   name: "CRM",
@@ -97,6 +110,29 @@ describe("account conversation mailbox permissions", () => {
         thread: { groupId, activeRecruitingRoleId: null },
         discovered: [
           ...discovered,
+          gmail,
+          ...["get_thread", "get_message", "search_threads"].map((name) => ({
+            ...gmail,
+            name: `personal_gmail_${name}`,
+            readOnly: undefined,
+            route: { ...gmail.route, toolName: name },
+          })),
+          {
+            ...gmail,
+            name: "forged_get_thread",
+            route: { ...gmail.route, resourceId: "other", toolName: "get_thread" },
+          },
+          {
+            ...gmail,
+            name: "forged_search_threads",
+            route: { ...gmail.route, resourceId: "other", toolName: "search_threads" },
+          },
+          { ...gmail, name: "forged_send", route: { ...gmail.route, resourceId: "other" } },
+          {
+            ...gmail,
+            name: "other_gmail_write",
+            route: { ...gmail.route, toolName: "delete_message" },
+          },
           { ...sample, name: "forged_mailbox", route: { ...sample.route!, resourceId: "other" } },
         ],
         email: false,
@@ -113,7 +149,18 @@ describe("account conversation mailbox permissions", () => {
       });
       expect(
         [...assembled.connectorTools.values()].map((tool) => tool.route?.toolName).sort(),
-      ).toEqual(["native_instantly_list_mailbox_emails", "native_instantly_search_contact_emails"]);
+      ).toEqual([
+        "get_message",
+        "get_thread",
+        "native_instantly_list_mailbox_emails",
+        "native_instantly_search_contact_emails",
+        "search_threads",
+        "send_message",
+      ]);
+      expect(assembled.tools).toContain(gmail);
+      expect(assembled.connectorTools.has("forged_search_threads")).toBe(false);
+      expect(assembled.connectorTools.has("forged_send")).toBe(false);
+      expect(assembled.connectorTools.has("other_gmail_write")).toBe(false);
       const foreign = "other-owner@example.test";
       const mail = {
         ...anchor,

@@ -1,5 +1,6 @@
 import { RecruitingSchedulingPlanSchema, SchedulingTimeZoneSchema } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
+import { googleEventMatches } from "@rakazo/db";
 import {
   assertSchedulingCall,
   schedulingBookingArguments,
@@ -88,8 +89,37 @@ describe("explicit scheduling plan dispatch", () => {
     const review = schedulingPlanReview(plan, "book");
     expect(review).toContain("Interviewer time: Thursday, 03/12/2026, 15:00 GMT-05:00");
     expect(review).toContain("Candidate: Candidate <candidate@example.test>");
-    expect(review).toContain("Interviewer: Host <host@example.test>");
+    expect(review).toContain("Invited interviewer: Host <host@example.test>");
     expect(review).toContain("Invitation: Candidate / Host: Engineer");
+  });
+  it("shows and dispatches the same candidate-facing invitation and binds edits to a new review", () => {
+    const { plan } = fixture();
+    const invitationBody = "We look forward to discussing your platform engineering experience.";
+    const changed = RecruitingSchedulingPlanSchema.parse({ ...plan, invitationBody });
+    expect(schedulingPlanReview(changed, "book")).toContain(invitationBody);
+    const chinese = schedulingPlanReview(changed, "book", "zh");
+    expect(chinese).toContain("批准后");
+    expect(chinese).toContain("候选人当地时间");
+    expect(chinese).toContain(invitationBody);
+    expect(schedulingBookingArguments(changed)).toMatchObject({ description: invitationBody });
+    expect(schedulingPlanHash(changed)).not.toEqual(schedulingPlanHash(plan));
+  });
+  it("binds a requested Meet to the reviewed booking and requires the calendar's conference URL", () => {
+    const { plan } = fixture();
+    const video = RecruitingSchedulingPlanSchema.parse({ ...plan, addGoogleMeetUrl: true });
+    expect(schedulingPlanHash(video)).not.toEqual(schedulingPlanHash(plan));
+    expect(schedulingPlanReview(video, "book")).toContain("Google Meet");
+    expect(schedulingBookingArguments(video).addGoogleMeetUrl).toBe(true);
+    const event = {
+      id: "booked",
+      attendees: schedulingBookingArguments(video).attendees,
+      start: { dateTime: video.calendar.start },
+      end: { dateTime: video.calendar.end },
+    };
+    expect(googleEventMatches(video, event)).toBe(false);
+    expect(
+      googleEventMatches(video, { ...event, conferenceUrl: "https://meet.example.test/booked" }),
+    ).toBe(true);
   });
   it.each([
     { startTime: "2026-11-01T06:30:00Z" },
@@ -136,6 +166,35 @@ describe("explicit scheduling plan dispatch", () => {
       assertSchedulingCall(plan, "book", { ...route, toolName: "update_event" }, args),
     ).toThrow();
     expect(schedulingPlanReview(plan, "book")).toContain("priya@example.test");
+  });
+  it("shows the interviewer as calendar organizer without adding their address as a guest", () => {
+    const f = fixture();
+    const plan = { ...f.plan, interviewerIsOrganizer: true as const };
+    const args = schedulingBookingArguments(plan);
+    expect(args.attendees).toEqual([
+      { email: plan.candidate.email, displayName: plan.candidate.name },
+    ]);
+    const event = {
+      id: "scheduled",
+      start: { dateTime: plan.calendar.start },
+      end: { dateTime: plan.calendar.end },
+      attendees: args.attendees,
+    };
+    expect(
+      googleEventMatches(plan, { ...event, organizer: { email: plan.interviewer.email } }),
+    ).toBe(true);
+    expect(googleEventMatches(plan, { ...event, organizer: { email: "other@example.test" } })).toBe(
+      false,
+    );
+    expect(schedulingPlanReview(plan, "book")).toContain(
+      `Calendar organizer: ${plan.interviewer.name} <${plan.interviewer.email}>`,
+    );
+    expect(() =>
+      assertSchedulingCall(plan, "book", f.route, {
+        ...args,
+        attendees: [...args.attendees, { email: plan.interviewer.email }],
+      }),
+    ).toThrow();
   });
   it("uses explicit native mail source while preserving CRM origin", () => {
     const { plan } = fixture();

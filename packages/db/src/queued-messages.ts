@@ -75,6 +75,7 @@ export async function loadQueuedMessageIds(
       id: { in: candidates.filter((id) => !inputs.get(id)?.delivered) },
       threadId,
       role: "user",
+      sourceRuns: { none: {} },
       NOT: { blocks: { array_contains: [{ kind: "channel_message" }] } },
     },
     orderBy: { seq: "asc" },
@@ -112,11 +113,11 @@ export async function updateQueuedMessage(
     await tx.$queryRaw`SELECT id FROM threads WHERE id = ${input.threadId} FOR UPDATE`;
     const message = await tx.message.findFirst({
       where: { id: input.messageId, threadId: input.threadId, role: "user" },
-      select: { id: true, blocks: true, replyToMessageId: true, replyQuote: true },
+      select: { id: true, blocks: true, replyToMessageId: true, replyQuote: true, sourceRuns: { take: 1, select: { id: true } } },
     });
     if (!message) throw new IsolationError();
     const inputs = (await queuedInputs(tx, input.threadId, [message.id])).get(message.id);
-    if (!inputs || inputs.delivered) throw new QueuedMessageError("applied");
+    if (!inputs || inputs.delivered || message.sourceRuns.length) throw new QueuedMessageError("applied");
     if ([...inputs.userIds].some((userId) => userId !== input.userId)) throw new IsolationError();
     const botId = inputs.botId;
     // The owner may deliver the input between this read and the write below; the lock on the

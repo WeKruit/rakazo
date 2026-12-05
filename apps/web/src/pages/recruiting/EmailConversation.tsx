@@ -1,5 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { inboxThreadKey } from "@rakazo/contracts";
+import { inboxMessagePath, inboxThreadKey, needsInboxAttachmentRead } from "@rakazo/contracts";
 import { Badge, Button, NativeSelect, NativeSelectOption } from "@rakazo/ui-web";
 import { ChevronDown, Mail, Reply, UserRound } from "lucide-react";
 import { Fragment, useContext, useEffect, useId, useRef, useState } from "react";
@@ -21,12 +21,14 @@ export type EmailConversationItem = RecruitingInboxEmail["email"] & { candidateI
 export type EmailConversationProps = {
   spaceId?: string;
   roleId?: string;
+  roleTitle?: string;
   readState?: InboxReadControls;
   artifactTarget?: ArtifactTarget;
   /** Caller owns the source read, message order, and any real thread scope. */
   items: readonly EmailConversationItem[];
   candidateId?: string;
   selectedId?: string;
+  linkToInbox?: boolean;
   onSelect: (email: EmailConversationItem) => void;
   candidateName?: string | null;
   candidateTitle?: string | null;
@@ -115,6 +117,7 @@ function MessageHeading({ email }: { email: EmailConversationItem }) {
         </span>
         <MessageTime date={email.date} />
       </span>
+      {email.recipients.length > 0 && <span className="block break-words text-xs text-muted-foreground">{t`To`} {email.recipients.join(", ")}</span>}
       <span className="flex flex-wrap items-center gap-2">
         <span className="min-w-0 break-words text-sm">{email.subject || t`No subject`}</span>
         {email.direction === "sent" ? (
@@ -138,11 +141,13 @@ function MessageHeading({ email }: { email: EmailConversationItem }) {
 export function EmailConversation({
   spaceId,
   roleId,
+  roleTitle,
   readState,
   artifactTarget,
   items,
   candidateId,
   selectedId,
+  linkToInbox,
   onSelect,
   candidateName,
   candidateTitle,
@@ -178,6 +183,8 @@ export function EmailConversation({
     chosen?.campaignId,
     chosen?.date,
     chosen?.body,
+    chosen?.receivedFiles,
+    chosen?.attachments,
   ]);
   const storedBody = savedRecruitingRead(cache, `mail-body:${bodyKey}`) as
     | EmailConversationItem
@@ -186,7 +193,7 @@ export function EmailConversation({
     loadedBody && loadedBody.owner === cache && loadedBody.key === bodyKey
       ? loadedBody.email
       : storedBody;
-  const needsBody = chosen?.partial;
+  const needsBody = chosen && (chosen.partial || needsInboxAttachmentRead(chosen));
   useEffect(() => {
     let active = true;
     if (
@@ -229,7 +236,7 @@ export function EmailConversation({
   // Only provider-supplied thread IDs group emails; an unthreaded message is its own choice.
   const hasThreads = messages.some((email) => email.threadId);
   const groupKey = (email: EmailConversationItem) =>
-    email.threadId && email.sourceId && email.eaccount && email.campaignId !== undefined
+    email.threadId && email.sourceId && email.eaccount
       ? JSON.stringify([
           "thread",
           email.sourceId,
@@ -408,6 +415,21 @@ export function EmailConversation({
                   <div className="flex gap-3 p-4">
                     <MessageHeading email={email} />
                   </div>
+                  {linkToInbox &&
+                  selectedIdentity &&
+                  roleId &&
+                  email.providerMessageId ? (
+                    <a
+                      className="mx-4 mb-3 inline-block text-sm underline underline-offset-2"
+                      href={inboxMessagePath(
+                        roleId,
+                        inboxThreadKey(selectedIdentity),
+                        email.providerMessageId,
+                      )}
+                    >
+                      {[email.direction === "sent" ? t`Sent email` : t`Open original email`, email.subject, email.sender, email.recipients.join(", "), roleTitle, email.date && Number.isFinite(Date.parse(email.date)) && formatDate(email.date)].filter(Boolean).join(" · ")}
+                    </a>
+                  ) : null}
                   {bodyStatus?.key === bodyKey ? (
                     bodyStatus.failed ? (
                       <RetryNotice onRetry={() => setRetryBody((value) => value + 1)}>

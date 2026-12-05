@@ -7,7 +7,7 @@ import { ROUTINE_PROBE_TIMEOUT_MS, runRoutineProbe } from "../../routine-probe.j
 import { storeToolOutputArtifact } from "../../thread-artifacts.js";
 import { createWebProvider } from "../../web-provider-factory.js";
 import { withWorkNote } from "../../work-estimate.js";
-import type { SessionRunnerTools } from "../session-load.js";
+import type { SessionLoadDeps, SessionRunnerTools } from "../session-load.js";
 import { adapterContextFor } from "./adapter-context.js";
 import { builtinCatalogs, builtinDefinitions } from "./builtin/catalog.js";
 import type { BuiltinServices } from "./builtin/services.js";
@@ -20,6 +20,7 @@ import type { ToolCall } from "./contract.js";
 import { createEffectLedger } from "./effects.js";
 import { createRunOperations } from "./operation.js";
 import { recruitingCatalog } from "./recruiting/catalog.js";
+import { showGmailOriginal } from "./recruiting/show-original.js";
 import { peopleSearchReturned } from "./recruiting/research.js";
 import { boundToolResult } from "./results.js";
 
@@ -32,7 +33,10 @@ import { boundToolResult } from "./results.js";
 /** A model's context window when its configuration names none (Pi's default for an unknown one). */
 const DEFAULT_CONTEXT_WINDOW = 128_000;
 
-export function createSessionRunner(deps: ExecutorDeps): SessionRunnerTools {
+export function createSessionRunner(
+  deps: ExecutorDeps,
+  readAccountSpend: NonNullable<SessionLoadDeps["readAccountSpend"]>,
+): SessionRunnerTools {
   const effects = createEffectLedger(deps.prisma);
   const confirmation = createSendConfirmation({
     prisma: deps.prisma,
@@ -46,18 +50,20 @@ export function createSessionRunner(deps: ExecutorDeps): SessionRunnerTools {
   ): ConnectorCatalogDeps => ({
     prisma: deps.prisma,
     connector,
+    artifacts: deps.artifacts,
+    jobs: deps.jobs,
+    events: deps.events,
     effects,
     context: adapterContext,
     secrets: deps.secrets,
   });
   const recruitingDeps = {
+    readAccountSpend,
     prisma: deps.prisma,
     events: deps.events,
     jobs: deps.jobs,
     ...(deps.artifacts ? { artifacts: deps.artifacts } : {}),
     ...(deps.connector ? { connector: deps.connector } : {}),
-    ...(deps.judge ? { judge: deps.judge } : {}),
-    ...(deps.profileReader ? { profileReader: deps.profileReader } : {}),
     ...(deps.webOrigin ? { webOrigin: deps.webOrigin } : {}),
     adapterContext: (call: Parameters<ReturnType<typeof adapterContextFor>>[1] & object) =>
       adapterContext(call.scope, call),
@@ -103,6 +109,15 @@ export function createSessionRunner(deps: ExecutorDeps): SessionRunnerTools {
             read.result,
             saved ?? read.result,
           );
+          if (read.showMessageId) {
+            const shown = await showGmailOriginal(
+              recruitingDeps,
+              call,
+              read.showMessageId,
+              read.result,
+            );
+            if (shown) return { original: done as JsonValue, shownToRecruiter: shown };
+          }
           // A lookup's countdown, else the note its start gave (the executor's order).
           return (
             read.note && done === (saved ?? read.result) ? withWorkNote(done, read.note) : done
@@ -113,7 +128,10 @@ export function createSessionRunner(deps: ExecutorDeps): SessionRunnerTools {
   return {
     catalogs: [
       ...builtinCatalogs(builtin, async () => builtinNames),
-      recruitingCatalog(recruitingDeps, connector ? { send: createConnectorSend(connector) } : {}),
+      recruitingCatalog(
+        recruitingDeps,
+        connector ? { send: createConnectorSend(connector), connector } : {},
+      ),
       ...(connector ? [connectorCatalog(connector)] : []),
     ],
     services: { effects, confirmation },

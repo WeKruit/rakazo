@@ -94,9 +94,13 @@ it("pages saved choices, previews actual steps and preserves cancel without enro
   });
   expect(onContinue).not.toHaveBeenCalled();
   await act(async () => button("Continue in chat").click());
-  expect(onContinue).toHaveBeenCalledWith(expect.stringContaining("exactly 1 selected people"));
+  expect(onContinue).toHaveBeenCalledWith(
+    expect.stringContaining("exactly 1 selected people"),
+    "group-two",
+  );
   expect(onContinue).toHaveBeenCalledWith(
     expect.stringContaining("existing approval flow before any sending"),
+    "group-two",
   );
   expect(api.sequenceDraft.mock.calls.every(([input]) => input.command.operation === "read")).toBe(
     true,
@@ -172,7 +176,7 @@ it("previews retained rich variants without making editable steps or executing m
   expect(document.body.querySelectorAll("script")).toHaveLength(0);
   expect(onContinue).not.toHaveBeenCalled();
   await act(async () => button("Continue in chat").click());
-  expect(onContinue).toHaveBeenCalledWith(expect.stringContaining("Saved rich body B"));
+  expect(onContinue).toHaveBeenCalledWith(expect.stringContaining("Saved rich body B"), "group");
   expect(api.sequenceDraft.mock.calls.every(([input]) => input.command.operation === "read")).toBe(
     true,
   );

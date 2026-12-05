@@ -112,3 +112,22 @@ export function recruitingCalibrationIdentity(link: string): string | null {
     return null;
   }
 }
+
+/** The pool key for a LinkedIn profile, including country hosts and bare profile URLs. */
+export function recruitingLinkedinPersonKey(value: string): string | null {
+  const text = value.trim();
+  if (!text || /\s/.test(text)) return null;
+  const url = URL.parse(/^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? text : `https://${text}`);
+  if (
+    !url ||
+    !["http:", "https:"].includes(url.protocol) ||
+    url.username ||
+    url.password ||
+    !/(^|\.)linkedin\.com$/i.test(url.hostname)
+  )
+    return null;
+  const identity = recruitingCalibrationIdentity(
+    `https://www.linkedin.com${url.pathname.replace(/\/+$/, "")}`,
+  );
+  return identity ? `linkedin:${identity}` : null;
+}

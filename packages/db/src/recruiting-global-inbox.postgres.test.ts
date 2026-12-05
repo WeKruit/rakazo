@@ -1,14 +1,17 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { performance } from "node:perf_hooks";
 import type { Actor, RecruitingCorrespondence } from "@rakazo/contracts";
 import { GlobalRecruitingInboxOutputSchema, inboxThreadKey } from "@rakazo/contracts";
+import { GMAIL_MCP_ENDPOINT } from "@rakazo/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createDb } from "./client.js";
+import { createThreadMessageInTransaction } from "./messages.js";
 import {
   indexRecruitingInboxBatch,
   projectRecruitingInboxMessages,
   readGlobalRecruitingInbox,
   readGlobalRecruitingInboxSummary,
+  readObservedRoleMail,
 } from "./recruiting-global-inbox.js";
 import { markRecruitingInbox } from "./recruiting-inbox.js";
 
@@ -123,6 +126,320 @@ suite("stored global Inbox projection", () => {
     input: Partial<Parameters<typeof readGlobalRecruitingInbox>[2]> = {},
     a: Actor = actor,
   ) => readGlobalRecruitingInbox(prisma, a, { limit: 50, ...input });
+  it("releases the summary connection before rechecking the recruiter's session", async () => {
+    const only = createDb(url!, { poolMax: 1 });
+    const checks: boolean[] = [];
+    try {
+      await readGlobalRecruitingInboxSummary(only.prisma, actor, async () => {
+        const result = await only.pool.query("SELECT true AS authorized");
+        checks.push(result.rows[0].authorized);
+      });
+      expect(checks).toEqual([true, true]);
+    } finally {
+      await only.prisma.$disconnect();
+      await only.pool.end();
+    }
+  });
+
+  it("shows the full sent and received mail of the active role only to the owning reader", async () => {
+    const source = "role-mail-source";
+    const original = message("first-contact", {
+      sourceId: source,
+      direction: "sent",
+      body: "Original invitation",
+    });
+    const reply = message("candidate-reply", {
+      sourceId: source,
+      body: "Here is my CV",
+      providerThreadId: original.providerThreadId,
+      date: "2026-10-02T10:00:00Z",
+      attachments: [{ id: "original-cv", name: "cv.txt", mimeType: "text/plain", size: 20 }],
+    });
+    await projectRecruitingInboxMessages(prisma, actor, {
+      roleId,
+      emails: [original, reply],
+      observedAt: new Date(),
+    });
+    const scope = { roleId, threadId: actor.userId, sourceIds: [source], limit: 10 };
+    expect((await readObservedRoleMail(prisma, actor, scope)).map((r) => r.email)).toEqual([
+      reply,
+      original,
+    ]);
+    expect(
+      (await readObservedRoleMail(prisma, actor, { ...scope, limit: 1 })).map((r) => r.email.id),
+    ).toEqual([reply.id]);
+    expect(await readObservedRoleMail(prisma, actors[1]!, scope)).toEqual([]);
+    expect(
+      await readObservedRoleMail(prisma, actor, { ...scope, threadId: actors[1]!.userId }),
+    ).toEqual([]);
+    expect(
+      await readObservedRoleMail(prisma, actor, { ...scope, sourceIds: ["unrelated"] }),
+    ).toEqual([]);
+  });
+  it("attaches only the approved immutable file delivered with each historical sent Gmail original", async () => {
+    const owner = { spaceId: actor.spaceId, userId: actor.userId };
+    const server = await prisma.mcpServer.create({
+      data: {
+        ...owner,
+        slug: "gmail-files",
+        name: "Gmail",
+        transport: "streamable_http",
+        endpoint: GMAIL_MCP_ENDPOINT,
+      },
+    });
+    const run = await prisma.run.create({
+      data: {
+        ...owner,
+        threadId: roleId,
+        botId: roleId,
+        trigger: "user",
+        status: "completed",
+        initialRecruitingRoleRevisionId: roleId,
+      },
+    });
+    const files = await Promise.all(
+      [1, 2].map((version) =>
+        prisma.artifact.create({
+          data: {
+            ...owner,
+            botId: roleId,
+            name: "Original.pdf",
+            version,
+            size: 20 + version,
+            mimeType: "application/pdf",
+            hash: createHash("sha256").update(String(version)).digest("hex"),
+            storageKey: randomUUID(),
+          },
+        }),
+      ),
+    );
+    const descriptor = ({ id, hash, size, version, name }: (typeof files)[number]) => ({
+      id,
+      hash,
+      size,
+      version,
+      name,
+    });
+    const cardFile = ({ id, size, name, mimeType }: (typeof files)[number]) => ({
+      kind: "file",
+      artifactId: id,
+      size,
+      name,
+      mimeType,
+    });
+    const mailbox = "owner@example.test";
+    const sent = files.map((file, i) =>
+      message(`sent-file-${i}`, {
+        sourceId: server.id,
+        direction: "sent",
+        sender: mailbox,
+        eaccount: mailbox,
+        recipients: [`candidate-${i}@example.test`],
+        body: "Please see the attached role.",
+      }),
+    );
+    const request = {
+      mailbox,
+      notSent: [],
+      emails: sent.map((mail, i) => ({
+        to: mail.recipients,
+        subject: mail.subject,
+        body: mail.body,
+        attachmentArtifactId: files[i]!.id,
+      })),
+      attachments: Object.fromEntries(
+        sent.map((mail, i) => [mail.recipients[0]!, descriptor(files[i]!)]),
+      ),
+    };
+    const deliveries = sent.map((mail, i) => ({
+      to: mail.recipients[0]!,
+      status: "sent",
+      result: {
+        structuredContent: {
+          to: mail.recipients[0]!,
+          from: mailbox,
+          sent: true,
+          subject: mail.subject,
+          threadId: mail.providerThreadId,
+          messageId: mail.providerMessageId,
+          attachment: descriptor(files[i]!),
+        },
+      },
+    }));
+    const effect = await prisma.externalEffect.create({
+      data: {
+        spaceId: actor.spaceId,
+        runId: run.id,
+        kind: "mcp__gmail-files__send_message",
+        idempotencyKey: randomUUID(),
+        status: "completed",
+        request,
+        result: { emails: deliveries },
+      },
+    });
+    const ask = { kind: "ask", status: "answered", answer: "allow", approvalEffectId: effect.id };
+    const card = await prisma.message.create({
+      data: {
+        threadId: roleId,
+        runId: run.id,
+        botId: roleId,
+        role: "bot",
+        seq: 200,
+        blocks: [ask, ...files.map(cardFile)],
+      },
+    });
+    const decision = {
+      messageId: card.id,
+      effectId: effect.id,
+      answer: "allow",
+      answeredByUserId: actor.userId,
+    };
+    const press = await prisma.event.create({
+      data: {
+        threadId: roleId,
+        spaceId: actor.spaceId,
+        botId: roleId,
+        runId: run.id,
+        type: "effect.approval.answered",
+        seq: 200,
+        payload: decision,
+      },
+    });
+    await projectRecruitingInboxMessages(prisma, actor, {
+      roleId,
+      emails: sent,
+      observedAt: new Date(),
+    });
+    const scope = { roleId, threadId: roleId, sourceIds: [server.id], limit: 10 };
+    async function attachments() {
+      const rows = await readObservedRoleMail(prisma, actor, scope);
+      return sent.map(
+        (mail) =>
+          rows.find((row) => row.email.id === mail.id)?.email.attachments?.map((file) => file.id) ??
+          [],
+      );
+    }
+    const [first, second] = files;
+    await prisma.run.update({
+      where: { id: run.id },
+      data: { initialRecruitingRoleRevisionId: actors[1]!.userId },
+    });
+    expect(await attachments()).toEqual([[], []]);
+    await prisma.run.update({
+      where: { id: run.id },
+      data: { initialRecruitingRoleRevisionId: roleId },
+    });
+    expect(await attachments()).toEqual([[first!.id], [second!.id]]);
+    const exact = await read({
+      thread: {
+        roleId,
+        emailId: sent[0]!.providerMessageId!,
+        key: inboxThreadKey({
+          sourceId: server.id,
+          organizationId: null,
+          mailbox,
+          threadId: sent[0]!.providerThreadId!,
+        }),
+      },
+    });
+    expect(exact.items[0]?.email.attachments).toEqual([
+      { id: first!.id, size: first!.size, name: first!.name, mimeType: first!.mimeType },
+    ]);
+    expect(await readObservedRoleMail(prisma, actors[1]!, scope)).toEqual([]);
+    await prisma.event.update({
+      where: { id: press.id },
+      data: { payload: { ...decision, answeredByUserId: actors[1]!.userId } },
+    });
+    expect(await attachments()).toEqual([[], []]);
+    await prisma.event.update({ where: { id: press.id }, data: { payload: decision } });
+    await prisma.message.update({
+      where: { id: card.id },
+      data: { blocks: [{ ...ask, answer: "deny" }, ...files.map(cardFile)] },
+    });
+    expect(await attachments()).toEqual([[], []]);
+    await prisma.message.update({
+      where: { id: card.id },
+      data: { blocks: [ask, ...files.map(cardFile)] },
+    });
+    for (const mismatch of [
+      { from: "other@example.test" },
+      { messageId: "other-message" },
+      { threadId: "other-thread" },
+      { to: sent[1]!.recipients[0] },
+      { attachment: descriptor(second!) },
+    ]) {
+      const changed = {
+        ...deliveries[0]!,
+        result: { structuredContent: { ...deliveries[0]!.result.structuredContent, ...mismatch } },
+      };
+      await prisma.externalEffect.update({
+        where: { id: effect.id },
+        data: { result: { emails: [changed, deliveries[1]!] } },
+      });
+      expect(await attachments()).toEqual([[], [second!.id]]);
+    }
+    await prisma.externalEffect.update({
+      where: { id: effect.id },
+      data: { result: { emails: deliveries } },
+    });
+    await prisma.artifact.update({ where: { id: first!.id }, data: { hash: second!.hash } });
+    expect(await attachments()).toEqual([[], [second!.id]]);
+    await prisma.externalEffect.update({
+      where: { id: effect.id },
+      data: { result: { emails: [] } },
+    });
+    expect(await attachments()).toEqual([[], []]);
+    await prisma.artifact.update({ where: { id: first!.id }, data: { hash: first!.hash } });
+    await prisma.externalEffect.update({
+      where: { id: effect.id },
+      data: { result: { emails: deliveries } },
+    });
+    const indexed = { id: "second-indexed-file", name: "Details.csv", size: 42, mimeType: "text/csv" };
+    await projectRecruitingInboxMessages(prisma, actor, {
+      roleId,
+      observedAt: new Date(),
+      emails: [{ ...sent[0]!, attachments: [indexed] }],
+    });
+    expect(await attachments()).toEqual([[first!.id, indexed.id].sort(), [second!.id]]);
+  });
+  it("returns the saved thread mailbox and direction after a sparse reread of the same original", async () => {
+    const source = "scope-from-index";
+    const original = message("sparse-reply", {
+      sourceId: source,
+      providerThreadId: "known-thread",
+      body: "Sparse reread of the role correspondence",
+    });
+    const { direction, eaccount, ...sparse } = original;
+    await projectRecruitingInboxMessages(prisma, actor, {
+      roleId,
+      emails: [original],
+      observedAt: new Date("2026-10-01"),
+    });
+    await projectRecruitingInboxMessages(prisma, actor, {
+      roleId,
+      emails: [sparse],
+      observedAt: new Date("2026-10-02"),
+    });
+    const thread = {
+      sourceId: source,
+      organizationId: null,
+      mailbox: eaccount!,
+      threadId: original.providerThreadId!,
+    };
+    const stored = await prisma.recruitingInboxMessage.findFirstOrThrow({
+      where: { roleId, sourceId: source, sourceKind: "observed" },
+    });
+    expect(stored.email).toHaveProperty("eaccount", eaccount);
+    const role = await readObservedRoleMail(prisma, actor, {
+      roleId,
+      threadId: actor.userId,
+      sourceIds: [source],
+      limit: 10,
+    });
+    const account = await read({ thread: { roleId, key: inboxThreadKey(thread) } });
+    expect(role.map((r) => r.email)).toEqual([original]);
+    expect(account.items.map((r) => r.email)).toEqual([original]);
+  });
   it("preserves complete bodies and attachments after a later partial observation, with bounded search", async () => {
     const full = message("retained", {
       attachments: [{ id: "file", name: "resume.pdf", mimeType: "application/pdf", size: 40 }],
@@ -412,10 +729,20 @@ suite("stored global Inbox projection", () => {
     const second = await read({ limit: 10, cursor: first.nextCursor! });
     expect(new Set([...first.items, ...second.items].map((row) => row.key)).size).toBe(20);
   });
-  it("maps an exact native saved candidate and current Reviewer grade without reading another owner's profile", async () => {
-    const candidateKey = "linkedin:/in/synthetic-inbox-profile";
-    const effectId = `candidate-page-${suffix}`;
-    const artifactId = `candidate-artifact-${suffix}`;
+  async function savedInboxProfile(caseId: string) {
+    const run = await prisma.run.create({
+      data: {
+        spaceId: actor.spaceId,
+        userId: actor.userId,
+        botId: roleId,
+        threadId: roleId,
+        trigger: "user",
+        status: "completed",
+      },
+    });
+    const candidateKey = `linkedin:/in/synthetic-inbox-${caseId}`;
+    const effectId = `candidate-page-${caseId}-${suffix}`;
+    const artifactId = `candidate-artifact-${caseId}-${suffix}`;
     await prisma.artifact.create({
       data: {
         id: artifactId,
@@ -432,7 +759,7 @@ suite("stored global Inbox projection", () => {
       data: {
         id: effectId,
         spaceId: actor.spaceId,
-        runId: roleId,
+        runId: run.id,
         kind: "recruiting_research",
         status: "completed",
         idempotencyKey: effectId,
@@ -450,14 +777,14 @@ suite("stored global Inbox projection", () => {
         rowCount: 1,
       },
     });
-    // The first grade a search gave the person is kept on their role row (P2).
+    // A retired Reviewer may have filled these columns before the original search was indexed.
     await prisma.recruitingCandidate.create({
       data: {
         roleId,
         candidateKey,
         shortlisted: true,
         shortlistedAt: new Date("2026-10-07T00:00:00Z"),
-        grade: "Strong",
+        grade: "Uncertain",
         gradedPageId: effectId,
       },
     });
@@ -470,9 +797,9 @@ suite("stored global Inbox projection", () => {
         name: "Exact Saved Person",
         title: "Platform Engineer",
         location: "Remote",
-        linkedinUrl: "https://www.linkedin.com/in/synthetic-inbox-profile",
+        linkedinUrl: `https://www.linkedin.com/in/synthetic-inbox-${caseId}`,
         issues: [],
-        matchFields: { match_tier: "Strong", match_score: 92 },
+        matchFields: { match_tier: "Uncertain", match_score: 12 },
       },
     });
     for (const owner of actors)
@@ -512,12 +839,132 @@ suite("stored global Inbox projection", () => {
       });
     await projectRecruitingInboxMessages(prisma, actor, {
       roleId,
-      emails: [message("exact-profile", { candidateKey })],
+      emails: [message(`exact-profile-${caseId}`, { candidateKey })],
       observedAt: new Date("2026-10-08T00:00:00Z"),
     });
-    const page = GlobalRecruitingInboxOutputSchema.parse(
-      await read({ query: "Subject exact-profile" }),
-    );
+    const query = `Subject exact-profile-${caseId}`;
+    const nativeGrade = {
+      match_tier: "Strong",
+      match_score: 92,
+      why_recommended: "The provider confirmed platform experience.",
+    };
+    const nativeId = `terminal-${caseId}-${suffix}`;
+    const savedId = `discovery-${caseId}-${suffix}`;
+    const providerRunId = `agent_run_${caseId}_${suffix}`;
+    const nativePerson = {
+      name: "Exact Saved Person",
+      linkedin_url: `https://www.linkedin.com/in/synthetic-inbox-${caseId}`,
+      ...nativeGrade,
+    };
+    async function saveDiscovery() {
+      const terminal = {
+        id: providerRunId,
+        status: "completed",
+        request: { input: { instructions: "Find platform engineers." } },
+        output: { structured: { people: [nativePerson] } },
+      };
+      const bytes = JSON.stringify(terminal);
+      const sourceFile = await prisma.artifact.create({
+        data: {
+          userId: actor.userId,
+          spaceId: actor.spaceId,
+          name: "Synthetic Exa original",
+          mimeType: "application/json",
+          size: Buffer.byteLength(bytes),
+          hash: createHash("sha256").update(bytes).digest("hex"),
+          storageKey: savedId,
+        },
+      });
+      const server = await prisma.mcpServer.create({
+        data: {
+          spaceId: actor.spaceId,
+          userId: actor.userId,
+          name: "Synthetic people search",
+          slug: `exa-${caseId}`,
+          transport: "streamable_http",
+          endpoint: "https://mcp.exa.ai/mcp?tools=web_search_exa,web_search_advanced_exa",
+        },
+      });
+      const origin = await prisma.externalEffect.create({
+        data: {
+          id: nativeId,
+          spaceId: actor.spaceId,
+          runId: run.id,
+          kind: "mcp__exa__agent_run",
+          status: "completed",
+          idempotencyKey: nativeId,
+          request: [
+            "__rakazoCatalogTool",
+            "direct",
+            {
+              route: {
+                connectorId: "mcp",
+                resourceId: server.id,
+                resourceRevision: server.revision,
+                toolName: "agent_run",
+              },
+              args: { runId: providerRunId },
+            },
+          ],
+          result: {
+            content: [{ type: "text", text: bytes }],
+            recruitingSearchBinding: { roleId, runId: providerRunId, candidateKeys: [] },
+          },
+        },
+      });
+      expect(origin.recruitingExaSource).toBe(true);
+      await prisma.externalEffect.create({
+        data: {
+          id: savedId,
+          spaceId: actor.spaceId,
+          runId: run.id,
+          kind: "recruiting_research",
+          status: "completed",
+          idempotencyKey: savedId,
+          request: { operation: "save_search", expectedRoleRevision: 1 },
+        },
+      });
+      await prisma.recruitingCandidatePage.create({
+        data: {
+          effectId: savedId,
+          roleId,
+          roleRevisionId: roleId,
+          artifactId: sourceFile.id,
+          artifactHash: sourceFile.hash,
+          observedAt: new Date("2026-10-08T00:00:00Z"),
+          rowCount: 1,
+        },
+      });
+      await prisma.recruitingCandidateOccurrence.create({
+        data: {
+          roleId,
+          candidateKey,
+          pageId: savedId,
+          profileSourceEffectId: nativeId,
+          rowIndex: 0,
+          name: nativePerson.name,
+          title: "Platform Engineer",
+          location: "Remote",
+          linkedinUrl: nativePerson.linkedin_url,
+          reason: nativeGrade.why_recommended,
+          issues: [],
+          matchFields: nativeGrade,
+        },
+      });
+    }
+    return { candidateKey, nativeId, savedId, query, nativeGrade, saveDiscovery };
+  }
+  it("maps the native Exa discovery grade and exact owned profile, keeping an old Reviewer grade unscored", async () => {
+    const { query, candidateKey, savedId, nativeId, nativeGrade, saveDiscovery } =
+      await savedInboxProfile("origin");
+    expect((await read({ query })).items[0]?.person?.sourced?.ranking).toMatchObject({
+      source: "none",
+      grade: null,
+      score: null,
+      sourceEffectId: null,
+    });
+    await saveDiscovery();
+    const page = GlobalRecruitingInboxOutputSchema.parse(await read({ query }));
     expect(page.items).toHaveLength(1);
     expect(page.items[0]?.person).toMatchObject({
       key: `sourced:${candidateKey}`,
@@ -534,27 +981,54 @@ suite("stored global Inbox projection", () => {
           experience: [{ company_name: "Owned Company" }],
         },
         ranking: {
-          source: "reviewer",
+          source: "exa",
           state: "current",
           grade: "Strong",
           score: 92,
           roleRevisionId: roleId,
-          sourceEffectId: effectId,
+          sourceEffectId: savedId,
+          providerEffectId: nativeId,
+          reason: nativeGrade.why_recommended,
         },
       },
     });
     expect(JSON.stringify(page)).not.toContain("PRIVATE FOREIGN PROFILE");
-    expect((await read({ query: "Subject exact-profile" }, actors[1]!)).items).toEqual([]);
+    expect((await read({ query }, actors[1]!)).items).toEqual([]);
   });
   it("keeps a person's first grade after the role's requirements change", async () => {
+    const { query, savedId, nativeId, saveDiscovery } = await savedInboxProfile("revision");
+    await saveDiscovery();
+    const message = await prisma.$transaction((tx) =>
+      createThreadMessageInTransaction(tx, {
+        threadId: roleId,
+        role: "user",
+        blocks: [{ kind: "text", text: "This role now requires Go." }],
+      }),
+    );
+    const sourceRef = {
+      id: "new-language",
+      kind: "recruiter_verified",
+      anchor: { kind: "message", messageId: message.id, locator: "role requirements" },
+      readState: "read",
+      readAt: message.createdAt.toISOString(),
+      quote: "This role now requires Go.",
+    };
     const revision = `${roleId}-revision-2`;
     await prisma.recruitingRoleRevision.create({
       data: {
         id: revision,
         roleId,
         revision: 2,
-        sourceRefs: [],
-        criteria: [],
+        sourceRefs: [sourceRef],
+        criteria: [
+          {
+            id: "language",
+            priority: "hard",
+            expression: { kind: "atom", id: "go", statement: "Requires Go." },
+            sourceRefs: [sourceRef],
+            definitionQuestions: [],
+          },
+        ],
         preferences: [],
         definitionQuestions: [],
       },
@@ -563,9 +1037,15 @@ suite("stored global Inbox projection", () => {
       where: { id: roleId },
       data: { currentRevisionId: revision, revision: 2 },
     });
-    expect(
-      (await read({ query: "Subject exact-profile" })).items[0]?.person?.sourced?.ranking,
-    ).toMatchObject({ grade: "Strong", state: "current", roleRevisionId: roleId });
+    expect((await read({ query })).items[0]?.person?.sourced?.ranking).toMatchObject({
+      source: "exa",
+      grade: "Strong",
+      score: 92,
+      state: "current",
+      roleRevisionId: roleId,
+      sourceEffectId: savedId,
+      providerEffectId: nativeId,
+    });
   });
 
   it("indexes 24,000 saved messages off-request while reads remain read-only and page immediately", async () => {
@@ -781,6 +1261,12 @@ suite("stored global Inbox projection", () => {
       );
       expect([...samples].sort((a, b) => a - b)[1]).toBeLessThan(1000);
       expect(Math.max(...samples)).toBeLessThan(1500);
+      const widespread = await readGlobalRecruitingInbox(prisma, scaleActor, {
+        query: "Synthetic saved reply",
+        limit: 8,
+      });
+      expect(widespread.items).toHaveLength(8);
+      expect(widespread.total).toBe(29999);
     } finally {
       await prisma.recruitingInboxMessage.deleteMany({
         where: {

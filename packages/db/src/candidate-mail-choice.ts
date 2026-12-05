@@ -3,7 +3,6 @@ import {
   MessageBlock as MessageBlockSchema,
   RecruitingCorrespondenceSchema,
 } from "@rakazo/contracts";
-import { RECRUITING_INTEREST_FOLLOWUP } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "./client.js";
 import { appendEventInTransaction } from "./events.js";
 import { createThreadMessageInTransaction, roleSourceNonce } from "./messages.js";
@@ -269,7 +268,7 @@ export async function candidateMailChoices(
   };
 }
 
-/** Called in the same transaction as the recruiter's original selected card answer. */
+/** Deliver the exact original in the same transaction as its routing decision. */
 export async function selectCandidateMailRole(
   tx: Prisma.TransactionClient,
   key: Owner,
@@ -277,6 +276,7 @@ export async function selectCandidateMailRole(
   roleId: string,
   requestId?: string | null,
   supersedesCandidateMailInboxId?: string,
+  sourceQuote?: string,
 ) {
   const { roles, email, request, supersedes } = await candidateMailChoices(
     tx,
@@ -285,6 +285,9 @@ export async function selectCandidateMailRole(
     requestId,
     supersedesCandidateMailInboxId,
   );
+  if (sourceQuote !== undefined && (!sourceQuote.trim() ||
+    ![email.subject, email.body].some((text) => text?.includes(sourceQuote))))
+    throw new IsolationError("The role evidence must quote this original email.");
   const selected = roles.find((r) => r.id === roleId);
   if (!selected) throw new IsolationError("This role is unavailable for this candidate email");
   const owner = { userId: key.userId, spaceId: key.spaceId };
@@ -331,11 +334,11 @@ export async function selectCandidateMailRole(
     : null;
   const original =
     earlier && RecruitingCorrespondenceSchema.shape.emails.element.parse(earlier.email);
-  await projectRecruitingInboxInTransaction(
-    tx,
-    { ...owner, email: "", isDeploymentOwner: false },
-    { roleId, emails: original ? [original, email] : [email], observedAt: new Date() },
-  );
+  await projectRecruitingInboxInTransaction(tx, owner, {
+    roleId,
+    emails: original ? [original, email] : [email],
+    observedAt: new Date(),
+  });
   const admitted = await tx.recruitingInboxMessage.findFirstOrThrow({
     where: {
       ...owner,
@@ -345,6 +348,10 @@ export async function selectCandidateMailRole(
     },
     select: { id: true },
   });
+  const receipt = {
+    status: "filed", sourceId: email.sourceId, providerMessageId: email.providerMessageId,
+    originInboxId: inboxId, roleInboxId: admitted.id, roleId, threadId: selected.sourceThreadId,
+  };
   const wakeKey = "inbound-mail:" + admitted.id;
   if (
     await tx.sessionInput.findFirst({
@@ -355,7 +362,7 @@ export async function selectCandidateMailRole(
       select: { id: true },
     })
   )
-    return;
+    return { sessionId: undefined, receipt };
   let sharedId: string | undefined;
   if (request) {
     const threadId = selected.sourceThreadId;
@@ -396,8 +403,7 @@ export async function selectCandidateMailRole(
           ? [email.providerMessageId!, original.providerMessageId!]
           : [email.providerMessageId!],
         text: [
-          "The recruiter identified this candidate email as yours. Read recruiting_candidates mail_history for the sender across this role's threads and seek the recruiter's approval before sending any reply.",
-          RECRUITING_INTEREST_FOLLOWUP,
+          sourceQuote ? "Kruit matched this original to this role using the following quoted evidence: " + JSON.stringify(sourceQuote) : "The recruiter assigned the following candidate email to this role.",
           ...(request ? [request.wakeText] : []),
           ...(original
             ? [
@@ -429,5 +435,5 @@ export async function selectCandidateMailRole(
       },
     },
   );
-  return wake?.sessionId;
+  return { sessionId: wake?.sessionId, receipt };
 }

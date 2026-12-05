@@ -12,6 +12,7 @@ describe("recruitingRoundListText", () => {
     const keys = Array.from({ length: 10 }, (_, i) => `person-${i}`);
     const text = await recruitingRoundListText(
       {
+        $queryRaw: vi.fn(async () => [{ candidateKey: "person-0", reason: "Built warehouse ops" }]),
         recruitingAssessment: { findMany: vi.fn(async () => []) },
         recruitingCandidateOccurrence: {
           // Newest saved row first: the older row's reason does not replace the newer one.
@@ -44,11 +45,13 @@ describe("recruitingRoundListText", () => {
           { candidateKey: "linkedin:/in/zy", name: "ZY", reason: "Data engineer in Shanghai" },
         ]),
       },
+      $queryRaw: vi.fn(async () => []),
       recruitingAssessment: {
         findMany: vi.fn(async () => [
           {
             candidateKey: "linkedin:/in/zy",
             requirementsRevision: 1,
+            sourceUrls: ["https://source.example/checked"],
             summary: "",
             locationTag: null,
             criteria: [
@@ -74,6 +77,7 @@ describe("recruitingRoundListText", () => {
 
   it("links each name to the LinkedIn profile its key names", async () => {
     const prisma = {
+      $queryRaw: vi.fn(async () => []),
       recruitingAssessment: { findMany: vi.fn(async () => []) },
       recruitingCandidateOccurrence: {
         findMany: vi.fn(async () => [
@@ -93,6 +97,7 @@ describe("recruitingRoundListText", () => {
 
   it("lists only the saved people of a list still being written", async () => {
     const prisma = {
+      $queryRaw: vi.fn(async () => []),
       recruitingAssessment: { findMany: vi.fn(async () => []) },
       recruitingCandidateOccurrence: {
         findMany: vi.fn(async () => [{ candidateKey: "person-1", name: "Person 1" }]),
@@ -117,6 +122,7 @@ describe("recruitingRoundListText", () => {
 
   it("shows the last person of a list being written once the key is whole, counting who is shown", async () => {
     const prisma = {
+      $queryRaw: vi.fn(async () => []),
       recruitingAssessment: { findMany: vi.fn(async () => []) },
       recruitingCandidateOccurrence: {
         findMany: vi.fn(async () => [
@@ -146,6 +152,7 @@ describe("recruitingRoundListText", () => {
 
   it("prints the agent's own group headings where they change, numbering straight through", async () => {
     const prisma = {
+      $queryRaw: vi.fn(async () => []),
       recruitingAssessment: { findMany: vi.fn(async () => []) },
       recruitingCandidateOccurrence: {
         findMany: vi.fn(async () =>
@@ -170,6 +177,7 @@ describe("recruitingRoundListText", () => {
     const judged = (candidateKey: string, level: string) => ({
       candidateKey,
       requirementsRevision: 1,
+      sourceUrls: ["https://source.example/checked"],
       summary: "",
       locationTag: null,
       criteria: [
@@ -178,6 +186,7 @@ describe("recruitingRoundListText", () => {
       ],
     });
     const prisma = {
+      $queryRaw: vi.fn(async () => []),
       recruitingAssessment: {
         findMany: vi.fn(async () => [
           judged("a", "silent"),
@@ -224,11 +233,13 @@ describe("recruitingRoundListText", () => {
 
   it("marks people with an outstanding check under their own heading", async () => {
     const prisma = {
+      $queryRaw: vi.fn(async () => []),
       recruitingAssessment: {
         findMany: async () => [
           {
             candidateKey: "a",
             requirementsRevision: 1,
+            sourceUrls: ["https://source.example/checked"],
             criteria: [
               { statement: "Spanish", level: "not_checked" },
               { statement: "Robot safety", level: "strong" },
@@ -258,21 +269,20 @@ describe("recruitingRoundListText", () => {
           {
             candidateKey: "strong-but-missing",
             requirementsRevision: 1,
+            sourceUrls: ["https://source.example/checked"],
             summary: "",
             locationTag: null,
             criteria: [{ id: "go", statement: "Go", level: "silent" }],
           },
         ]),
       },
-      recruitingCandidate: {
-        findMany: vi.fn(async () => [
-          { candidateKey: "partial", grade: "Partial" },
-          { candidateKey: "strong", grade: "Strong" },
-          { candidateKey: "uncertain", grade: "Uncertain" },
-          { candidateKey: "strong-but-missing", grade: "Strong" },
-          { candidateKey: "promising", grade: "Promising" },
-        ]),
-      },
+      $queryRaw: vi.fn(async () => [
+        { candidateKey: "partial", grade: "Partial" },
+        { candidateKey: "strong", grade: "Strong" },
+        { candidateKey: "uncertain", grade: "Uncertain" },
+        { candidateKey: "strong-but-missing", grade: "Strong" },
+        { candidateKey: "promising", grade: "Promising" },
+      ]),
     } as never;
     // Lower grades stay in the round; only the order changes (P2: the grade is the search's).
     expect(
@@ -287,12 +297,13 @@ describe("recruitingRoundListText", () => {
           "strong",
         ],
       }),
-    ).toEqual(["strong", "promising", "uncertain", "partial", "ungraded", "strong-but-missing"]);
+    ).toEqual(["strong", "promising", "partial", "uncertain", "ungraded", "strong-but-missing"]);
   });
 
   it("writes its own words in Chinese for a recruiter writing Chinese", async () => {
     // Staging eval 11-11: "10 people this round:" headed the list in a Chinese chat.
     const prisma = {
+      $queryRaw: vi.fn(async () => []),
       recruitingAssessment: { findMany: vi.fn(async () => []) },
       recruitingCandidateOccurrence: {
         findMany: vi.fn(async () => [{ candidateKey: "person-1", name: "Person 1" }]),
@@ -310,6 +321,7 @@ describe("recruitingRoundListText", () => {
 
   it("lists a role's people under a given heading with the same lines as a round", async () => {
     const prisma = {
+      $queryRaw: vi.fn(async () => []),
       recruitingAssessment: { findMany: vi.fn(async () => []) },
       recruitingCandidateOccurrence: {
         findMany: vi.fn(async () => [
@@ -331,6 +343,7 @@ describe("recruitingRoundListText", () => {
 
   it("numbers a later page from its place in the whole list", async () => {
     const prisma = {
+      $queryRaw: vi.fn(async () => []),
       recruitingAssessment: { findMany: vi.fn(async () => []) },
       recruitingCandidateOccurrence: {
         findMany: vi.fn(async () => [{ candidateKey: "person-11", name: "Person 11" }]),

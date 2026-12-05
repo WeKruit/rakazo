@@ -1,7 +1,18 @@
 import type { Actor } from "@rakazo/contracts";
 import { RecruitingCandidateConsiderationSchema } from "@rakazo/contracts";
+import { recruitingLinkedinPersonKey } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { listRecruitingSchedulingPlans } from "@rakazo/db";
+import {
+  listRecruitingSchedulingPlans,
+  listRoleCampaigns,
+  readRoleMailContacts,
+  readRoleDecisionPeople,
+  recruitingRoleContactScope,
+  roleCampaignLeadAddresses,
+} from "@rakazo/db";
+import { reviewedCandidateAddresses } from "./candidate-contact-address.js";
+import { roleCandidateMailHistory } from "./candidate-mail-arrival.js";
+import { nativeContactLookupReceipts } from "./recruiting-research.js";
 
 /**
  * A candidate's record in one role, by their email address: what the agent drafts a reply
@@ -13,12 +24,15 @@ export type CandidateRecord = {
   email: string;
   /** The saved person in this role with this address; null when the role has none. */
   candidateKey: string | null;
+  identityAmbiguous?: true;
+  confirmedContactAddress?: true;
   /** The recruiter's latest hold, pass or resume for this person in this role. */
   decision: { operation: "hold" | "pass" | "resume"; at: string } | null;
   /** The recruiter's latest word on the person ("good_example" | "not_fit"). */
   verdict: string | null;
   /** The person's synced CRM contact, when one has this address. */
   crm: {
+    candidateId: string;
     stage: string | null;
     contactStatus: string;
     outreachStatus: string;
@@ -36,86 +50,216 @@ const same = (left: unknown, right: string) =>
 export async function readCandidateRecords(
   prisma: PrismaClient,
   actor: Actor,
-  input: { roleId: string; threadId: string; emails: readonly string[] },
+  input: {
+    roleId: string;
+    threadId: string;
+    emails: readonly string[];
+    original?: { sourceId: string; providerThreadId?: string | null; eaccount?: string | null };
+    excludeReviewedAddress?: boolean;
+  },
 ): Promise<Map<string, CandidateRecord>> {
   const emails = [...new Set(input.emails.map((email) => email.trim().toLowerCase()))].filter(
     Boolean,
   );
   const records = new Map<string, CandidateRecord>();
   if (!emails.length) return records;
-  const [occurrences, contacts, mail, plans] = await Promise.all([
+  const owner = { userId: actor.userId, spaceId: actor.spaceId },
+    roleId = input.roleId;
+  const whereEmail = emails.map((email) => ({
+    email: { equals: email, mode: "insensitive" as const },
+  }));
+  const lookups = await nativeContactLookupReceipts(prisma, actor);
+  const [contactsByAddress, occurrences, campaigns, namedContacts, reviewed] = await Promise.all([
+    prisma.recruitingCandidate.findMany({
+      where: {
+        roleId,
+        role: owner,
+        OR: emails.map((email) => ({ contactEmail: { equals: email, mode: "insensitive" } })),
+      },
+      select: { candidateKey: true, contactEmail: true },
+    }),
     prisma.recruitingCandidateOccurrence.findMany({
-      where: {
-        roleId: input.roleId,
-        OR: emails.map((email) => ({ email: { equals: email, mode: "insensitive" as const } })),
-      },
-      select: {
-        email: true,
-        candidateKey: true,
-        candidate: { select: { consideration: true, verdict: true } },
-      },
+      where: { roleId, candidate: { role: owner }, OR: whereEmail },
+      select: { candidateKey: true, email: true },
     }),
-    prisma.recruitingCrmContact.findMany({
-      where: {
-        userId: actor.userId,
-        spaceId: actor.spaceId,
-        archivedAt: null,
-        OR: emails.map((email) => ({ email: { equals: email, mode: "insensitive" as const } })),
-      },
-      orderBy: { syncedAt: "desc" },
-      select: {
-        email: true,
-        stage: true,
-        contactStatus: true,
-        outreachStatus: true,
-        interest: true,
-      },
-    }),
-    prisma.$queryRaw<Array<{ address: string; direction: string | null; at: Date | null }>>`
-      SELECT address, m.direction, m.message_at AS at
-      FROM recruiting_inbox_messages m,
-        LATERAL unnest(${emails}::text[]) AS address
-      WHERE m.user_id = ${actor.userId} AND m.space_id = ${actor.spaceId} AND m.role_id = ${input.roleId}
-        AND (position(address IN lower(coalesce(m.email->>'sender', ''))) > 0
-          OR position(address IN lower(coalesce(m.email->>'recipients', ''))) > 0)`,
-    listRecruitingSchedulingPlans(prisma, actor, { threadId: input.threadId }).then(
-      (read) => read.plans,
-      // Outside the role's own conversation, or on any failed read, interviews are unread.
-      () => "unread" as const,
-    ),
+    listRoleCampaigns(prisma, { ...owner, roleId }),
+    readRoleMailContacts(prisma, actor, roleId, lookups),
+    input.excludeReviewedAddress
+      ? []
+      : reviewedCandidateAddresses(prisma, actor, roleId, emails, input.original),
   ]);
+  const claims = new Map(emails.map((email) => [email, new Set<string>()]));
+  const claim = (candidateKey: string, email: string | null) =>
+    email && claims.get(email.trim().toLowerCase())?.add(candidateKey);
+  for (const contact of contactsByAddress) claim(contact.candidateKey, contact.contactEmail);
+  for (const binding of reviewed) claim(binding.candidateKey, binding.address);
+  for (const occurrence of occurrences) claim(occurrence.candidateKey, occurrence.email);
+  for (const [key, rows] of lookups.emails)
+    for (const row of rows) if (row.status === "DELIVERABLE") claim(key, row.address);
+  for (const [key, address] of roleCampaignLeadAddresses(campaigns, true)) {
+    if (!key.startsWith("email:")) claim(key, address);
+  }
+  const namedByEmail = new Map(namedContacts.map((row) => [row.email, row]));
+  for (const named of namedContacts) for (const source of named.sources) claim(source, named.email);
+  const keys = [
+    ...new Set([
+      ...[...claims.values()].flatMap((keys) => [...keys]),
+      ...namedContacts
+        .filter((contact) => !contact.sources.length && claims.has(contact.email))
+        .map((contact) => contact.key),
+    ]),
+  ];
+  const role = await recruitingRoleContactScope(prisma, actor, roleId, keys);
+  const plans =
+    role.sourceThreadId === input.threadId
+      ? await listRecruitingSchedulingPlans(prisma, actor, { threadId: input.threadId }).then(
+          (read) => read.plans,
+          () => "unread" as const,
+        )
+      : ("unread" as const);
+  const candidates = keys.length
+    ? await prisma.recruitingCandidate.findMany({
+        where: { roleId, role: owner, candidateKey: { in: keys } },
+        select: { candidateKey: true, consideration: true, verdict: true },
+      })
+    : [];
+  const byKey = new Map(candidates.map((person) => [person.candidateKey, person]));
+  const joined = namedContacts.flatMap((contact) =>
+    contact.sources.length === 1 && claims.has(contact.email) ? contact.sources : [],
+  );
+  if (joined.length) {
+    for (const identity of await readRoleDecisionPeople(prisma, actor, roleId, [
+      ...new Set(joined),
+    ])) {
+      const source = byKey.get(identity.requestedKey);
+      if (source) source.consideration = identity.consideration;
+    }
+  }
+  const target = role.target;
+  const reviewedCrm = reviewed.filter((b) => b.candidateKey.startsWith("crm-contact:"));
+  const localContactIds = reviewedCrm.map((b) => b.candidateKey.slice("crm-contact:".length));
+  const contacts = target
+    ? await prisma.recruitingCrmContact.findMany({
+        where: {
+          ...owner,
+          archivedAt: null,
+          OR: [...whereEmail, ...(localContactIds.length ? [{ id: { in: localContactIds } }] : [])],
+          mcpServerId: target.mcpServerId,
+          organizationId: target.organizationId,
+          roles: {
+            some: {
+              archivedAt: null,
+              role: {
+                ...owner,
+                archivedAt: null,
+                mcpServerId: target.mcpServerId,
+                organizationId: target.organizationId,
+                crmRoleId: target.crmRoleId,
+                mcpServer: { enabled: true, revision: target.serverRevision },
+              },
+            },
+          },
+        },
+        select: {
+          id: true,
+          email: true,
+          crmCandidateId: true,
+          linkedinUrl: true,
+          stage: true,
+          contactStatus: true,
+          outreachStatus: true,
+          interest: true,
+        },
+      })
+    : [];
+  const crmKeys = contacts.map((person) => `crm-contact:${person.id}`);
+  if (crmKeys.length) {
+    const decisions = await prisma.recruitingCandidate.findMany({
+      where: { roleId, role: owner, candidateKey: { in: crmKeys } },
+      select: { candidateKey: true, consideration: true, verdict: true },
+    });
+    for (const person of decisions) byKey.set(person.candidateKey, person);
+  }
   for (const email of emails) {
-    const saved = occurrences.find((row) => same(row.email, email));
+    const matches = [...claims.get(email)!]
+      .filter((key) => key !== namedByEmail.get(email)?.key)
+      .flatMap((key) => byKey.get(key) ?? []);
+    const crmMatches = contacts.filter(
+      (row) =>
+        same(row.email, email) ||
+        reviewedCrm.some((b) => b.address === email && b.candidateKey === "crm-contact:" + row.id),
+    );
+    const source = matches[0],
+      crm = crmMatches[0];
+    const ids = source && role.identityIds.get(source.candidateKey);
+    const sameIdentity =
+      source &&
+      crm &&
+      (source.candidateKey === "crm-contact:" + crm.id ||
+        (ids?.size
+          ? ids.size === 1 && ids.has(crm.crmCandidateId)
+          : source.candidateKey === recruitingLinkedinPersonKey(crm.linkedinUrl ?? "")));
+    const ambiguous =
+      reviewed.some((b) => b.address === email && b.ambiguous) ||
+      matches.length > 1 ||
+      crmMatches.length > 1 ||
+      Boolean(source && crm && !sameIdentity);
+    const named = namedByEmail.get(email);
+    const crmDecision = crm && byKey.get(`crm-contact:${crm.id}`);
+    const saved = ambiguous
+      ? undefined
+      : (crmDecision ??
+        source ??
+        (named && !named.sources.length ? byKey.get(named.key) : undefined));
+    const contact = ambiguous ? undefined : crm;
     const consideration = RecruitingCandidateConsiderationSchema.safeParse(
-      saved?.candidate.consideration,
+      saved?.consideration,
     ).data;
-    const verdict = saved?.candidate.verdict as { fit?: unknown } | null | undefined;
-    const contact = contacts.find((row) => same(row.email, email));
-    const mine = mail.filter((row) => row.address === email);
-    const last = mine
-      .map((row) => row.at?.getTime() ?? 0)
-      .reduce((latest, at) => Math.max(latest, at), 0);
+    const verdict = saved?.verdict as { fit?: unknown } | null | undefined;
+    const counts: CandidateRecord["mail"] = {
+      source: "saved_role_inbox",
+      sent: 0,
+      received: 0,
+      lastAt: null,
+    };
+    let cursor: string | undefined;
+    do {
+      const page = await roleCandidateMailHistory(prisma, actor, roleId, email, cursor);
+      for (const message of page.messages) {
+        if (message.direction === "sent" || message.direction === "received")
+          counts[message.direction]++;
+        if (
+          message.date &&
+          (!counts.lastAt || Date.parse(message.date) > Date.parse(counts.lastAt))
+        )
+          counts.lastAt = message.date;
+      }
+      cursor = page.nextCursor ?? undefined;
+    } while (cursor);
     records.set(email, {
       email,
-      candidateKey: saved?.candidateKey ?? null,
+      candidateKey: ambiguous
+        ? null
+        : (saved?.candidateKey ?? namedByEmail.get(email)?.key ?? null),
+      ...(ambiguous ? { identityAmbiguous: true } : {}),
+      ...(!ambiguous &&
+      reviewed.some((b) => b.address === email && b.candidateKey === saved?.candidateKey)
+        ? { confirmedContactAddress: true as const }
+        : {}),
       decision: consideration
         ? { operation: consideration.operation, at: consideration.source.createdAt }
         : null,
       verdict: typeof verdict?.fit === "string" ? verdict.fit : null,
       crm: contact
         ? {
+            candidateId: contact.crmCandidateId,
             stage: contact.stage,
             contactStatus: contact.contactStatus,
             outreachStatus: contact.outreachStatus,
             interest: contact.interest,
           }
         : null,
-      mail: {
-        source: "saved_role_inbox",
-        sent: mine.filter((row) => row.direction === "sent").length,
-        received: mine.filter((row) => row.direction === "received").length,
-        lastAt: last ? new Date(last).toISOString() : null,
-      },
+      mail: counts,
       interviews:
         plans === "unread"
           ? "unread"
@@ -134,7 +278,14 @@ export async function readCandidateRecords(
 export function candidateRecordLine(record: CandidateRecord | undefined): string {
   if (!record) return "";
   const facts = [
-    record.candidateKey ? "saved in this role" : "not saved in this role",
+    record.identityAmbiguous
+      ? "multiple saved people in this role share this address"
+      : record.candidateKey || record.crm
+        ? "saved in this role"
+        : "not saved in this role",
+    record.confirmedContactAddress
+      ? `recruiter-confirmed contact address for ${record.candidateKey}`
+      : "",
     record.decision
       ? `${record.decision.operation === "resume" ? "resumed" : `on ${record.decision.operation}`} since ${record.decision.at.slice(0, 10)}`
       : "",

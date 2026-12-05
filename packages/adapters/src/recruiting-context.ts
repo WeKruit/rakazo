@@ -1,3 +1,4 @@
+import { recruitingSearchBriefMarkdown } from "@rakazo/contracts";
 import type {
   Actor,
   RecruitingFeedbackRecord,
@@ -72,6 +73,7 @@ export async function recruitingRoleContext(
       2,
     ).replace(/</g, "\\u003c"),
     "</recruiting_role>",
+    redact(recruitingSearchBriefMarkdown(workspace.revision)),
   ].join("\n");
   // ponytail: at most 12 KB of recent receipts; native history retains complete quotes and older decisions.
   const feedback: RecruitingFeedbackRecord[] = [];

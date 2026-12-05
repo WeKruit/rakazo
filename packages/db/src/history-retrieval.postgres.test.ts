@@ -5,7 +5,7 @@ import { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Prisma } from "./client.js";
 import { PrismaClient } from "./client.js";
-import { readHistory, roleMessageTextBlocks, searchHistory } from "./history-retrieval.js";
+import { readHistory, readRoleReport, roleMessageTextBlocks, roleReportEvidence, searchHistory } from "./history-retrieval.js";
 
 // Temporary synthetic tables shadow product tables. Never inspect existing chat content.
 const enabled = process.env.VERIFY_DATABASE && process.env.DATABASE_URL;
@@ -34,7 +34,8 @@ postgres("history retrieval (PostgreSQL)", () => {
         "replyToMessageId" text, "createdAt" timestamp(3), blocks jsonb, "botId" text);
       CREATE TEMP TABLE runs (id text PRIMARY KEY, "spaceId" text, "userId" text, "threadId" text, "botId" text,
         "sourceMessageId" text, status text, "createdAt" timestamp(3), "completedAt" timestamp(3), trigger text, "initialRecruitingRoleRevisionId" text);
-      CREATE TEMP TABLE recruiting_role_revisions (id text PRIMARY KEY, "roleId" text);
+      CREATE TEMP TABLE recruiting_role_revisions (id text PRIMARY KEY, "roleId" text, criteria jsonb);
+      CREATE TEMP TABLE recruiting_roles (id text PRIMARY KEY, "spaceId" text, "userId" text, "sourceThreadId" text, "currentRevisionId" text, "archivedAt" timestamp(3));
       CREATE TEMP TABLE external_messages ("threadMessageId" text);
       CREATE TEMP TABLE artifacts (id text PRIMARY KEY, "spaceId" text, "userId" text, "botId" text, "groupId" text,
         "runId" text, name text, "mimeType" text, size integer, "createdAt" timestamp(3));
@@ -82,6 +83,72 @@ postgres("history retrieval (PostgreSQL)", () => {
       expect(
         await roleMessageTextBlocks(prisma, request.scope, request.role, request.message),
       ).toEqual([]);
+    }
+  });
+
+  it("reports only actual recruiter criterion excerpts from the sending active role", async () => {
+    await pool.query(`
+      INSERT INTO chat_groups VALUES ('report-group','synthetic-space','synthetic-user',NULL,'Reports');
+      INSERT INTO chat_group_members VALUES ('report-group','synthetic-bot');
+      INSERT INTO threads VALUES ('report-thread','synthetic-space','synthetic-user',NULL,'report-group','report-role');
+      INSERT INTO recruiting_roles VALUES ('report-role','synthetic-space','synthetic-user','report-thread','report-rev',NULL);
+      INSERT INTO messages (id,"threadId",seq,role,blocks) VALUES
+        ('human','report-thread',1,'user','[{"kind":"text","text":"Focus on delivery experience. Contact me tomorrow."}]'),
+        ('candidate','report-thread',2,'user','[{"kind":"text","text":"Outside answer"}]'),
+        ('peer','report-thread',3,'bot','[{"kind":"text","text":"Peer opinion"}]');
+      INSERT INTO external_messages VALUES ('candidate');
+    `);
+    const refs = [["human","delivery experience"],["human","invented"],["candidate","Outside answer"],
+      ["peer","Peer opinion"],["m-100","exports use batching"]].map(([messageId, quote]) => ({
+      kind: "original_material", anchor: { kind: "message", messageId }, quote,
+    }));
+    await pool.query("INSERT INTO recruiting_role_revisions VALUES ('report-rev','report-role',$1)", [JSON.stringify([{ sourceRefs: refs }])]);
+    const here = { ...scope, threadId: "report-thread" };
+    expect((await roleReportEvidence(prisma, here, "report-role")).sources).toEqual([{ messageId: "human", quote: "delivery experience" }]);
+    const result = {operation: "subset", roleId: "report-role", roleRevisionId: "report-rev",
+      criterion: "documented experience", count: 0, populationCount: 0, complete: true,
+      members: [], otherReviewed: [], unresolvedKeys: []};
+    for (const [id, seq, revision] of [["published", 4, "report-rev"], ["older-revision", 5, "superseded"]] as const) {
+      await pool.query(`INSERT INTO messages (id, "threadId", seq, role, "botId", blocks)
+        VALUES ($1, 'report-thread', $2, 'bot', 'synthetic-bot', $3::jsonb)`,
+        [id, seq, JSON.stringify([{kind: "candidate_subset", result: {...result, roleRevisionId: revision}}])]);
+    }
+    expect((await roleReportEvidence(prisma, here, "report-role")).latestPublishedReport)
+      .toEqual({messageId:"published",result});
+    await pool.query(`
+      INSERT INTO runs (id,"threadId","spaceId","userId","botId","initialRecruitingRoleRevisionId",trigger)
+      VALUES ('report-run','report-thread','synthetic-space','synthetic-user','synthetic-bot','report-rev','user'),
+        ('grade-run','report-thread','synthetic-space','synthetic-user','synthetic-bot','report-rev','recruiting_grade');
+      INSERT INTO messages (id,"threadId",seq,role,"botId","runId",blocks) VALUES
+        ('role-summary','report-thread',6,'bot','synthetic-bot','report-run',
+          '[{"kind":"text","text":"The client update from the role."}]'),
+        ('grading','report-thread',7,'bot','synthetic-bot','grade-run',
+          '[{"kind":"text","text":"Private background assessment"}]');
+    `);
+    const original = await readRoleReport(prisma, here, "report-role");
+    const referenceRead = await readRoleReport(prisma, here, "report-role", undefined, true);
+    expect(referenceRead?.references).toEqual(original?.references);
+    expect(referenceRead?.latestPublishedReport).toBeUndefined();
+    expect(referenceRead?.latestRoleReply).toBeUndefined();
+    expect(original?.latestPublishedReport).toEqual({ messageId: "published", result });
+    expect(original?.latestRoleReply).toEqual({
+      messageId: "role-summary", text: "The client update from the role.",
+    });
+    expect(original?.references).toMatchObject({ groupId: "report-group", threadId: "report-thread",
+      publishedMessageId: "published", replyMessageId: "role-summary",
+      roleChatLinks: {
+        publishedReport: "/app/g/report-group?m=published",
+        latestReply: "/app/g/report-group?m=role-summary",
+      },
+    });
+    expect(await readRoleReport(prisma, { ...here, userId: "other" }, "report-role")).toBeNull();
+    await pool.query("DELETE FROM messages WHERE id='published'");
+    expect((await readRoleReport(prisma, here, "report-role"))?.latestPublishedReport).toBeUndefined();
+    expect((await readRoleReport(prisma, here, "report-role"))?.latestRoleReply?.messageId).toBe("role-summary");
+    for (const wrong of [{ ...here, userId: "other" }, { ...here, botId: "stranger" }, scope]) {
+      const evidence = await roleReportEvidence(prisma, wrong, "report-role");
+      expect(evidence.sources).toEqual([]);
+      expect(evidence.latestPublishedReport).toBeUndefined();
     }
   });
 
@@ -250,6 +317,23 @@ postgres("history retrieval (PostgreSQL)", () => {
     expect(result.messages[0]!.text).toContain("ledger-indexer");
     expect(result.messages[0]!.text).toContain("aurora-investigation.txt");
   });
+  it("retrieves the original authorized human wording inside unsegmented text", async () => {
+    await pool.query(`INSERT INTO threads (id,"spaceId","userId","botId")
+      VALUES ('literal-reader','synthetic-space','synthetic-user','synthetic-bot');
+      INSERT INTO messages VALUES
+      ('literal-source','synthetic-thread',12500,'user',NULL,NULL,now(),
+        '[{"kind":"text","text":"只要搭过支付系统的，接着继续找。"}]'),
+      ('literal-hidden','synthetic-thread',12501,'system',NULL,NULL,now(),
+        '[{"kind":"progress","text":"支付系统"}]')`);
+    for (const searchScope of ["thread", "mine"] as const) {
+      const input = searchScope === "mine" ? { query: "支付系统", scope: "mine" as const } : { query: "支付系统" };
+      const caller = searchScope === "mine" ? { ...scope, threadId: "literal-reader" } : scope;
+      const result = await searchHistory(prisma, caller, input);
+      expect(result.messages.map((message) => message.messageId)).toEqual(["literal-source"]);
+      expect(result.answerability).toBe("found");
+    }
+  });
+
   it("finds an open task-only background investigation through its original-backed snapshot topic", async () => {
     await pool.query(`INSERT INTO runs VALUES ('task-only-run','synthetic-space','synthetic-user','synthetic-thread',
         'synthetic-bot',NULL,'running',now(),NULL);

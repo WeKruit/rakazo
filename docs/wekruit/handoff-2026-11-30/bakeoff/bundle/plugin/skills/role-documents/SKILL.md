@@ -1,6 +1,8 @@
 ---
 name: role-documents
-description: "Use when the recruiter asks for a role document (a JD write-up, an anonymous JD) or one is due after the first ten."
+description: "Use when creating, revising, anonymizing or sharing a role document."
 ---
 
-Role documents (a JD write-up, an anonymous JD when disclosure is withheld) come after the first ten, written in the chat as text, never on an approval card. A JD PDF or deck the recruiter gave is attached as it is; none is made here. No U+2014 in candidate-facing copy.
+Start from the original JD, approved client facts and recruiter's edits. Preserve provenance and separate internal assumptions from candidate-facing facts. Follow the client's disclosure policy for identity, compensation and identifying details. Candidate-facing documents exclude em dashes. Present the intended public title and exact version for recruiter approval before external use.
+
+Preserve an approved original PDF or create and verify the candidate-facing PDF with the available document capability. Keep its approved version associated with the role. When sharing a JD externally, attach the actual approved PDF, including the anonymous version where required. Verify that the attachment shown for approval is the one to be sent. If it is unavailable, identify what is missing.

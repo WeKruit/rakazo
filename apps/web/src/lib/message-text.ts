@@ -23,6 +23,7 @@ export function copyableMessageText(message: ThreadMessage): string {
 export function previewMessageText(message: ThreadMessage): string {
   const text = message.blocks
     .map((block) => {
+      if (block.kind === "candidate_subset") return block.result.criterion;
       if (block.kind === "channel_message") return block.text;
       if (block.kind === "text") {
         // Bot text is Markdown; user text is already plain.

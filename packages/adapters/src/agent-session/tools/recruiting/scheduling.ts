@@ -1,6 +1,7 @@
+import type { ConnectorRoute } from "@rakazo/adapter-kit";
 import type { JsonValue } from "@earendil-works/pi-agent-core";
 import { RecruitingSchedulingToolInputSchema } from "@rakazo/contracts";
-import { GOOGLE_CALENDAR_ENDPOINT } from "@rakazo/core";
+import { GMAIL_MCP_ENDPOINT, GOOGLE_CALENDAR_ENDPOINT } from "@rakazo/core";
 import {
   bindRecruitingSchedulingOperation,
   IsolationError,
@@ -8,6 +9,9 @@ import {
   loadVerifiedRecruitingSchedulingPlan,
   prepareRecruitingSchedulingPlan,
 } from "@rakazo/db";
+import { primaryCalendarOrganizer } from "../../../google-calendar-approval.js";
+import { gmailReplyCard } from "../../../gmail-reply-approval.js";
+import { htmlToPlainText } from "@rakazo/core/node/html-text";
 import { calendarEvidenceHash } from "../../../calendar-approval.js";
 import { sanitizeConnectorError } from "../../../connector-safety.js";
 import { requireMcpToolAssignment } from "../../../mcp-connector.js";
@@ -24,7 +28,7 @@ import { recruitingToolText } from "./definition.js";
 import type { ConnectorSend } from "./sends.js";
 import { boundSend, boundTarget, resolveSend, resultHas, storedEffect } from "./sends.js";
 import type { RecruitingToolDeps, RecruitingTurn } from "./turn.js";
-import { loadTurn } from "./turn.js";
+import { loadTurn, turnLanguage } from "./turn.js";
 
 // recruiting_scheduling: the executor's case (applyToolNow) and its booking card (the
 // `schedulingSelection` steps), moved. Reading and preparing a plan are internal; booking and
@@ -62,6 +66,22 @@ export function schedulingTool(deps: RecruitingToolDeps, send?: ConnectorSend): 
     return calendar;
   };
 
+  const checkOrganizer = async (turn: RecruitingTurn, route: ConnectorRoute, requested: string) => {
+    if (!deps.connector) throw new Error("The connected calendar organizer could not be verified.");
+    const organizer = await primaryCalendarOrganizer({
+      connector: deps.connector,
+      context: turn.context,
+      route,
+      authorize: async (read) => {
+        await requireMcpToolAssignment(deps.prisma, turn.context, read, "list_calendars");
+      },
+    });
+    if (organizer.toLowerCase() !== requested.toLowerCase())
+      throw new Error(
+        `The connected calendar is organized by ${organizer}. It cannot send an invitation as ${requested}. Tell the recruiter before preparing a different organizer. No guest was added.`,
+      );
+  };
+
   const planOf = (turn: RecruitingTurn, planId: string, forConfirmation = false) =>
     loadVerifiedRecruitingSchedulingPlan(deps.prisma, turn.actor, {
       threadId: turn.thread.id,
@@ -83,12 +103,24 @@ export function schedulingTool(deps: RecruitingToolDeps, send?: ConnectorSend): 
         const input = RecruitingSchedulingToolInputSchema.parse(args);
         if (input.operation === "prepare") {
           const { operation: _operation, ...prepare } = input;
-          return await prepareRecruitingSchedulingPlan(deps.prisma, turn.actor, {
+          if (prepare.interviewerIsOrganizer)
+            await checkOrganizer(
+              turn,
+              {
+                connectorId: "mcp",
+                resourceId: calendar.id,
+                resourceRevision: calendar.revision,
+                toolName: "create_event",
+              },
+              prepare.interviewer.email,
+            );
+          const plan = await prepareRecruitingSchedulingPlan(deps.prisma, turn.actor, {
             ...prepare,
             threadId: turn.thread.id,
             runId: turn.run.id,
             calendar: { sourceId: calendar.id, sourceRevision: calendar.revision },
           });
+          return { ...plan, invitationApproval: { operation: "book", planId: plan.id } };
         }
         if (input.operation === "read" && input.planId) return await planOf(turn, input.planId);
         // Bounded: the full plans and reads are many kilobytes each; read one by planId.
@@ -158,6 +190,19 @@ export function schedulingTool(deps: RecruitingToolDeps, send?: ConnectorSend): 
           throw new IsolationError(
             "This candidate has no original email thread for a confirmation reply.",
           );
+        const gmail =
+          operation === "confirm" &&
+          (await deps.prisma.mcpServer.findFirst({
+            where: {
+              id: plan.mailSourceId!,
+              revision: plan.mailSourceRevision!,
+              userId: turn.actor.userId,
+              spaceId: turn.actor.spaceId,
+              enabled: true,
+              endpoint: GMAIL_MCP_ENDPOINT,
+            },
+            select: { id: true },
+          }));
         const route =
           operation === "book"
             ? {
@@ -170,19 +215,28 @@ export function schedulingTool(deps: RecruitingToolDeps, send?: ConnectorSend): 
                 connectorId: "mcp",
                 resourceId: plan.mailSourceId!,
                 resourceRevision: plan.mailSourceRevision!,
-                toolName: "native_instantly_reply_to_email",
+                toolName: gmail ? "send_message" : "native_instantly_reply_to_email",
               };
         const providerArgs =
           input.operation === "book"
             ? (input.arguments ?? schedulingBookingArguments(plan))
-            : {
-                eaccount: original!.eaccount,
-                reply_to_uuid: original!.providerMessageId,
-                subject: input.subject,
-                body: input.body,
-                open_questions: input.open_questions ?? [],
-              };
+            : gmail
+              ? {
+                  to: [plan.candidate.email],
+                  replyThreadId: original!.providerThreadId,
+                  subject: input.subject,
+                  body: input.body.text ?? htmlToPlainText(input.body.html ?? ""),
+                }
+              : {
+                  eaccount: original!.eaccount,
+                  reply_to_uuid: original!.providerMessageId,
+                  subject: input.subject,
+                  body: input.body,
+                  open_questions: input.open_questions ?? [],
+                };
         assertSchedulingCall(plan, operation, route, providerArgs);
+        if (operation === "book" && plan.interviewerIsOrganizer)
+          await checkOrganizer(turn, route, plan.interviewer.email);
         const assigned = await requireMcpToolAssignment(
           deps.prisma,
           turn.context,
@@ -190,28 +244,77 @@ export function schedulingTool(deps: RecruitingToolDeps, send?: ConnectorSend): 
           route.toolName,
         );
         const url = assigned.server.endpoint ? URL.parse(assigned.server.endpoint) : null;
-        const expected = operation === "book" ? GOOGLE_CALENDAR_ENDPOINT : INSTANTLY_MCP_ENDPOINT;
+        const expected =
+          operation === "book"
+            ? GOOGLE_CALENDAR_ENDPOINT
+            : gmail
+              ? GMAIL_MCP_ENDPOINT
+              : INSTANTLY_MCP_ENDPOINT;
         if (!url || `${url.origin}${url.pathname.replace(/\/$/, "")}` !== expected)
           throw new IsolationError();
-        const resolved = await resolveSend(deps, turn.context, route, providerArgs, {
-          exactArgs: true,
-        });
+        const gmailCard =
+          gmail && deps.connector
+            ? await gmailReplyCard({
+                connector: deps.connector,
+                context: turn.context,
+                route,
+                args: providerArgs,
+                executionId: turn.context.operationId,
+              })
+            : null;
+        if (
+          gmail &&
+          (!gmailCard ||
+            gmailCard.result.gmailReplyHeaders.headers.parentMessageId !==
+              original!.providerMessageId ||
+            gmailCard.result.gmailReplyHeaders.headers.mailbox !== original!.eaccount)
+        )
+          throw new IsolationError(
+            "The selected Gmail original is no longer the current reply in this mailbox.",
+          );
+        const resolved = await resolveSend(
+          deps,
+          turn.context,
+          route,
+          gmailCard?.args ?? providerArgs,
+          {
+            exactArgs: true,
+          },
+        );
         const { args: sendArgs, open } = takeOpenQuestions(resolved.args);
+        const language = await turnLanguage(deps, turn);
         return boundSend(
           { ...resolved, args: sendArgs },
           {
-            title: operation === "book" ? "Interview" : "Interview confirmation",
-            recipients: [plan.candidate.email].filter((email): email is string => Boolean(email)),
+            title:
+              operation === "book"
+                ? language === "zh"
+                  ? "面试邀请"
+                  : "Interview"
+                : language === "zh"
+                  ? "面试确认邮件"
+                  : "Interview confirmation",
+            recipients:
+              operation === "book"
+                ? schedulingBookingArguments(plan).attendees.map(({ email }) => email)
+                : [plan.candidate.email],
             content: [
-              schedulingPlanReview(plan, operation),
+              schedulingPlanReview(plan, operation, language),
               ...(input.operation === "confirm"
-                ? [input.subject, input.body.text ?? input.body.html ?? "", ...open]
+                ? [
+                    gmailCard?.result.gmailReplyHeaders.headers.subject ?? input.subject,
+                    gmailCard
+                      ? String(gmailCard.args.body)
+                      : (input.body.text ?? input.body.html ?? ""),
+                    ...(gmail ? (input.open_questions ?? []) : open),
+                  ]
                 : []),
             ].join("\n\n"),
             sendAt: plan.calendar.start,
           },
           (request) =>
             ({
+              ...gmailCard?.result,
               schedulingApprovalEvidence: SchedulingApprovalEvidenceSchema.parse({
                 kind: "recruiting_scheduling",
                 version: 1,
@@ -253,6 +356,8 @@ export function schedulingTool(deps: RecruitingToolDeps, send?: ConnectorSend): 
         if (operation === "confirm") schedulingCandidate = plan.candidate.email;
         target = boundTarget(request, effect.kind);
         assertSchedulingCall(plan, operation, target.route, target.args);
+        if (operation === "book" && plan.interviewerIsOrganizer)
+          await checkOrganizer(turn, target.route, plan.interviewer.email);
         await bindRecruitingSchedulingOperation(deps.prisma, turn.actor, {
           threadId: turn.thread.id,
           planId: plan.id,

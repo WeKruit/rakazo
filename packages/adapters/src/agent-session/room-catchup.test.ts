@@ -93,6 +93,21 @@ describe("roomCatchup", () => {
     expect(nothing.seenThrough).toBe(5);
   });
 
+  it("includes its own read-only answer beside a pending card when the main model next joins", async () => {
+    const thread = [
+      row(0, "draft", "bot"),
+      row(1, "When is the deadline?"),
+      { ...row(2, "Friday", "bot"), clientNonce: "approval-question:side-input" },
+      row(3, "Thanks, one more thing"),
+    ];
+    const caught = await roomCatchup(source(thread), key, {
+      messageId: "m3",
+      seen: 0,
+      skip: new Set(),
+    });
+    expect(texts(caught.messages)).toContain("[you] Friday");
+  });
+
   it("a catch-up beyond the context window compacts once then answers", async () => {
     const faux = fauxProvider({ models: [{ id: "small", contextWindow: 4_000, maxTokens: 500 }] });
     const models = createModels();

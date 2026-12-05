@@ -17,6 +17,18 @@ import * as recruiting from "./recruiting.js";
 import { fakeRoleCampaigns } from "./role-campaigns.test-support.js";
 import { IsolationError } from "./scope.js";
 
+// These projection fixtures are roles without campaign contacts. Named leads and their
+// receipt-derived matches are exercised through the real PostgreSQL directory tests.
+vi.mock("./recruiting-role-mail-contacts.js", async (load) => ({
+  ...(await load<typeof import("./recruiting-role-mail-contacts.js")>()),
+  readRoleMailContacts: vi.fn(async () => []),
+}));
+// Projection fixtures have no published chat report. The PostgreSQL history and
+// recruiting suites exercise report visibility and the candidate-list integration.
+vi.mock("./history-retrieval.js", async (load) => ({
+  ...(await load<typeof import("./history-retrieval.js")>()),
+  readRoleReport: vi.fn(async () => null),
+}));
 vi.mock("./messages.js", async (load) => ({
   ...(await load<typeof import("./messages.js")>()),
   createThreadMessageInTransaction: vi.fn(async () => ({ id: "human-shortlist-receipt" })),
@@ -79,6 +91,9 @@ function fixture() {
     recruitingCalibrationRound: { findFirst: vi.fn(async () => null) },
     recruitingCandidate: {
       findUnique: vi.fn(async () => candidate),
+      findMany: vi.fn(async ({ where }: { where: { candidateKey: { in?: string[] } } }) =>
+        where.candidateKey.in?.includes(candidate.candidateKey) ? [candidate] : [],
+      ),
       updateMany: vi.fn(async () => ({ count: 1 })),
       count: vi.fn(async () => 0),
     },
@@ -108,6 +123,38 @@ function candidateProjectionRows(
 
 describe("candidate listing and shortlist boundaries", () => {
   beforeEach(() => vi.clearAllMocks());
+  it("resolves the saved evidence subset population on one current, authorized role snapshot", async () => {
+    const f = fixture();
+    f.tx.$queryRaw.mockResolvedValueOnce([
+      { candidateKey: "one", name: "Current Name", sourcePageId: null, profileSourcePageIds: [] },
+    ]);
+    expect(
+      await recruiting.readRecruitingSubsetPopulation(f.prisma, actor, {
+        roleId: "role",
+        roleRevisionId: "revision",
+      }),
+    ).toEqual([{ candidateKey: "one", name: "Current Name" }]);
+    expect(f.tx.recruitingRole.findFirst).toHaveBeenCalledWith({
+      where: { id: "role", spaceId: actor.spaceId, userId: actor.userId },
+    });
+    await expect(
+      recruiting.readRecruitingSubsetPopulation(f.prisma, actor, {
+        roleId: "role",
+        roleRevisionId: "stale",
+      }),
+    ).rejects.toThrow(/revision/i);
+    await expect(
+      recruiting.readRecruitingSubsetPopulation(f.prisma, actor, {
+        roleId: "role",
+        roleRevisionId: "revision",
+        round: 3,
+      }),
+    ).rejects.toThrow(/round/i);
+    expect(f.tx.recruitingCalibrationRound.findFirst).toHaveBeenCalledWith({
+      where: { roleId: "role", round: 3 },
+      orderBy: { round: "desc" },
+    });
+  });
   it("reads an empty filtered page with global counts in one candidate projection", async () => {
     const f = fixture();
     f.tx.$queryRaw.mockResolvedValueOnce(
@@ -197,18 +244,21 @@ describe("candidate listing and shortlist boundaries", () => {
       try {
         await db.query(`
           CREATE TEMP TABLE recruiting_roles (id text, "currentRevisionId" text);
-          CREATE TEMP TABLE recruiting_candidates ("roleId" text, "candidateKey" text, shortlisted boolean DEFAULT false, "shortlistedAt" timestamptz, revision int DEFAULT 0, consideration jsonb, grade text, "gradedPageId" text);
+          CREATE TEMP TABLE recruiting_candidates ("roleId" text, "candidateKey" text, shortlisted boolean DEFAULT false, "shortlistedAt" timestamptz, revision int DEFAULT 0, consideration jsonb, verdict jsonb, grade text, "gradedPageId" text);
           CREATE TEMP TABLE recruiting_candidate_pages ("effectId" text, "roleId" text, "roleRevisionId" text, "observedAt" timestamptz, "actionId" text);
           CREATE TEMP TABLE runs (id text, "clientNonce" text);
-          CREATE TEMP TABLE external_effects (id text, kind text, status text, request jsonb, result jsonb, "runId" text);
-          CREATE TEMP TABLE recruiting_candidate_occurrences ("roleId" text, "candidateKey" text, "pageId" text, "rowIndex" int, "matchFields" jsonb, name text, title text, company text, location text, "linkedinUrl" text, "resumeUrl" text, "evidenceUrls" jsonb, issues jsonb DEFAULT '[]');
+          CREATE TEMP TABLE external_effects (id text, kind text, status text, request jsonb, result jsonb, "runId" text DEFAULT 'run', "spaceId" text DEFAULT 'space', "recruitingExaSource" boolean DEFAULT false);
+          CREATE TEMP TABLE recruiting_candidate_occurrences ("roleId" text, "candidateKey" text, "pageId" text, "rowIndex" int, "matchFields" jsonb, name text, title text, company text, location text, "linkedinUrl" text, "resumeUrl" text, "evidenceUrls" jsonb, issues jsonb DEFAULT '[]', "profileSourceEffectId" text, reason text, report jsonb, "profileFacts" jsonb, email text);
           INSERT INTO recruiting_roles VALUES ('role', 'revision');
           INSERT INTO recruiting_candidate_pages VALUES ('current', 'role', 'revision', '2026-01-03', null), ('old', 'role', 'old-revision', '2026-01-02', null), ('provider', 'role', 'revision', '2026-01-04', null);
-          INSERT INTO external_effects (id,kind,status,request) VALUES ('current', 'recruiting_research', 'completed', '{"operation":"save_grades"}'), ('old', 'recruiting_research', 'completed', '{"operation":"save_grades"}'), ('provider', 'recruiting_research', 'completed', '{"operation":"save_search"}'), ('facts', 'recruiting_research', 'completed', '{"operation":"save_search"}');
+          INSERT INTO external_effects (id,kind,status,request) VALUES ('current', 'recruiting_research', 'completed', '{"operation":"save_search"}'), ('old', 'recruiting_research', 'completed', '{"operation":"save_search"}'), ('provider', 'recruiting_research', 'completed', '{"operation":"save_search"}'), ('facts', 'recruiting_research', 'completed', '{"operation":"save_search"}');
           INSERT INTO recruiting_candidate_pages VALUES ('facts', 'role', 'revision', '2026-01-01', null), ('elsewhere', 'other-role', 'revision', '2026-01-05', null);
           -- Profile intents: one for this role's facts page, one for another role's page.
           INSERT INTO external_effects (id,kind,status,result) VALUES ('save-facts', 'recruiting_research', 'completed', '{"profileFactsVersion":1,"sourceEffectId":"facts"}'), ('save-elsewhere', 'recruiting_research', 'completed', '{"profileFactsVersion":1,"sourceEffectId":"elsewhere"}');
           INSERT INTO recruiting_candidate_occurrences ("roleId", "candidateKey", "pageId", "rowIndex", issues) VALUES ('role', 'zero', 'facts', 0, '["missing_field:name","missing_field:current_title","missing_field:current_company","missing_field:location","missing_field:linkedin_url","missing_field:resume_url","missing_field:evidence_urls"]');
+          UPDATE recruiting_candidate_occurrences SET "profileFacts"='{}' WHERE "pageId"='facts';
+          INSERT INTO external_effects (id,kind,status,result,"recruitingExaSource") VALUES
+            ('terminal','native_search','completed','{"recruitingSearchBinding":{"roleId":"role","runId":"agent_run_test","candidateKeys":[]}}',true);
         `);
         const candidates = [
           // Graded before the brief changed: the grade still stands and sorts as Strong.
@@ -220,8 +270,9 @@ describe("candidate listing and shortlist boundaries", () => {
           ["promising-b", "current", "Promising", 98],
           ["partial", "current", "Partial", 99],
           ["uncertain", "current", "Uncertain", 100],
-          ["zero", "provider", null, 0],
+          // Neither source row supplied a tier. These ungraded people tie by person key.
           ["missing", "provider", null, null],
+          ["zero", "provider", null, 0],
         ] as const;
         for (const [index, [key, page, tier, score]] of candidates.entries()) {
           // The person's grade lives on their role row, with the saved page that gave it.
@@ -230,8 +281,15 @@ describe("candidate listing and shortlist boundaries", () => {
             ["role", key, tier, tier ? page : null],
           );
           await db.query(
-            'INSERT INTO recruiting_candidate_occurrences ("roleId", "candidateKey", "pageId", "rowIndex", "matchFields", name) VALUES ($1, $2, $3, $4, $5, $2)',
-            ["role", key, page, index, JSON.stringify({ match_tier: tier, match_score: score })],
+            'INSERT INTO recruiting_candidate_occurrences ("roleId", "candidateKey", "pageId", "rowIndex", "matchFields", name, "profileSourceEffectId") VALUES ($1, $2, $3, $4, $5, $2, $6)',
+            [
+              "role",
+              key,
+              page,
+              index,
+              JSON.stringify({ match_tier: tier, match_score: score }),
+              "terminal",
+            ],
           );
         }
         const f = fixture();
@@ -263,11 +321,13 @@ describe("candidate listing and shortlist boundaries", () => {
         };
         const all = await read();
         expect(all.map((row) => row.candidateKey)).toEqual(candidates.map(([key]) => key));
-        expect(all.at(-2).providerScore).toBe("0");
-        expect(all.at(-1).providerScore).toBeNull();
+        const zero = all.find((row) => row.candidateKey === "zero");
+        const missing = all.find((row) => row.candidateKey === "missing");
+        expect(zero.providerScore).toBe("0");
+        expect(missing.providerScore).toBeNull();
         // The facts page supplies no display field but is the person's saved profile source.
-        expect(all.at(-2).profileSourcePageIds.toSorted()).toEqual(["facts", "provider"]);
-        expect(all.at(-1).profileSourcePageIds).toEqual(["provider"]);
+        expect(zero.profileSourcePageIds.toSorted()).toEqual(["facts", "provider"]);
+        expect(missing.profileSourcePageIds).toEqual(["provider"]);
         const worth = await read({ rankingGroup: "worth_talking", limit: 1 });
         expect(worth.map((row) => row.candidateKey)).toEqual(["promising-a", "promising-b"]);
         expect(worth[0].total).toBe("2");
@@ -950,6 +1010,7 @@ describe("candidate listing and shortlist boundaries", () => {
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([
         {
+          candidateKey: f.candidate.candidateKey,
           name: "Synthetic Avery",
           linkedinUrl: "https://www.linkedin.com/in/synthetic-avery",
           resumeUrl: null,
@@ -1017,6 +1078,7 @@ describe("candidate listing and shortlist boundaries", () => {
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([
         {
+          candidateKey: f.candidate.candidateKey,
           name: "Synthetic Avery",
           linkedinUrl: null,
           resumeUrl: "r",
@@ -1082,6 +1144,7 @@ function observationFixture(rows: readonly unknown[] | undefined) {
     threadId: "thread",
     botId: "bot",
     bot: actor,
+    thread: { ...actor, botId: "bot", groupId: null, bot: actor, group: null, externalConversation: null },
     status: "completed",
   };
   const human = {
@@ -1647,6 +1710,11 @@ function crmFixture(additionalRows: readonly unknown[] = []) {
       ),
     },
   };
+  tx.recruitingCandidate.findMany.mockImplementation(async ({ where }) => {
+    if (!where.candidateKey.in?.includes(occurrence.candidateKey)) return [];
+    const person = await tx.recruitingCandidate.findUnique();
+    return person ? [person] : [];
+  });
   const prisma = {
     $executeRaw: vi.fn(async () => 0),
     $transaction: vi.fn(async (fn) => fn(tx)),
@@ -1685,6 +1753,8 @@ describe("canonical CRM conversation locators", () => {
     const groupId = recruiting.recruitingCrmConversationId(actor, reference);
     const bound = {
       groupId: "existing-group",
+      threadId: "bound-thread",
+      directoryRoleId: f.role.id,
       roleId: f.role.id,
       bindingEffectId: f.binding.id,
       bindingResult: f.binding.result,
@@ -1692,15 +1762,23 @@ describe("canonical CRM conversation locators", () => {
       reference: null,
       sourceRevision: 3,
     };
-    const selected = { ...bound, groupId, roleId: null, bindingEffectId: null, reference };
+    const selected = {
+      ...bound,
+      groupId,
+      threadId: "crm-thread",
+      directoryRoleId: null,
+      roleId: null,
+      bindingEffectId: null,
+      reference,
+    };
     const $queryRaw = vi.fn(async (_query: unknown) => [bound, selected]);
-    const result = await recruiting.getRecruitingGroupCrmReferences({ $queryRaw } as never, actor, [
+    const result = await recruiting.getRecruitingGroupLinks({ $queryRaw } as never, actor, [
       bound.groupId,
       groupId,
     ]);
     expect([...result]).toEqual([
-      [bound.groupId, reference],
-      [groupId, { ...reference, serverRevision: 3 }],
+      [bound.groupId, { threadId: "bound-thread", roleId: f.role.id, crmRoleReference: reference }],
+      [groupId, { threadId: "crm-thread", crmRoleReference: { ...reference, serverRevision: 3 } }],
     ]);
     expect($queryRaw).toHaveBeenCalledOnce();
     const sql = $queryRaw.mock.calls[0]![0] as { sql: string; values: unknown[] };
@@ -1729,6 +1807,8 @@ describe("canonical CRM conversation locators", () => {
       };
       const row = {
         groupId: "existing-group",
+        threadId: "bound-thread",
+        directoryRoleId: f.role.id,
         roleId: f.role.id,
         bindingEffectId: f.binding.id as string | null,
         bindingResult: f.binding.result,
@@ -1745,13 +1825,10 @@ describe("canonical CRM conversation locators", () => {
         row.bindingResult = { ...(f.binding.result as object), roleId: "other-role" };
       if (boundary === "group") row.bindingEffectId = null;
       const $queryRaw = vi.fn(async () => [row]);
-      expect(
-        (
-          await recruiting.getRecruitingGroupCrmReferences({ $queryRaw } as never, actor, [
-            row.groupId,
-          ])
-        ).size,
-      ).toBe(0);
+      const links = await recruiting.getRecruitingGroupLinks({ $queryRaw } as never, actor, [
+        row.groupId,
+      ]);
+      expect(links.get(row.groupId)).toEqual({ threadId: row.threadId, roleId: row.roleId });
     },
   );
 });
@@ -4636,6 +4713,7 @@ describe("native candidate shortlist", () => {
       f.tx.$queryRaw.mockResolvedValue([
         {
           id: "thread",
+          candidateKey: input.candidateKey,
           name,
           linkedinUrl: null,
           resumeUrl: null,
@@ -4678,6 +4756,7 @@ describe("native candidate shortlist", () => {
     f.tx.$queryRaw.mockResolvedValue([
       {
         id: "thread",
+        candidateKey: input.candidateKey,
         name: "Synthetic Avery",
         linkedinUrl: null,
         resumeUrl: null,
@@ -4767,6 +4846,7 @@ describe("native candidate shortlist", () => {
     f.tx.$queryRaw.mockResolvedValue([
       {
         id: "thread",
+        candidateKey: input.candidateKey,
         name: "Synthetic Avery",
         linkedinUrl: null,
         resumeUrl: null,
@@ -5009,37 +5089,10 @@ describe("native candidate source provenance", () => {
       otherBinding.id,
     ]);
     expect(f.tx.run.findMany).toHaveBeenCalledOnce();
-    expect(f.tx.run.findMany).toHaveBeenCalledWith({
-      where: {
-        spaceId: actor.spaceId,
-        userId: actor.userId,
-        id: { in: [f.run.id] },
-        bot: { spaceId: actor.spaceId, userId: actor.userId },
-        thread: {
-          spaceId: actor.spaceId,
-          userId: actor.userId,
-          OR: [
-            { botId: { not: null }, bot: { spaceId: actor.spaceId, userId: actor.userId } },
-            {
-              botId: null,
-              groupId: { not: null },
-              group: { spaceId: actor.spaceId, userId: actor.userId },
-            },
-            {
-              botId: null,
-              groupId: null,
-              externalConversationId: { not: null },
-              externalConversation: {
-                spaceId: actor.spaceId,
-                userId: actor.userId,
-                bot: { spaceId: actor.spaceId, userId: actor.userId },
-              },
-            },
-          ],
-        },
-      },
-      select: { id: true, spaceId: true, userId: true, status: true },
-    });
+    expect(f.tx.run.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { userId: actor.userId, spaceId: actor.spaceId, id: { in: [f.run.id] } },
+      select: expect.objectContaining({ bot: expect.anything(), thread: expect.anything() }),
+    }));
     expect(f.tx.run.findUniqueOrThrow).not.toHaveBeenCalled();
     expect(f.tx.recruitingCandidateOccurrence.findUnique).not.toHaveBeenCalled();
     expect(f.nativeProofs).toHaveBeenCalledOnce();
@@ -5052,6 +5105,21 @@ describe("native candidate source provenance", () => {
     );
     await expect(nativeCandidateListRead(f)).rejects.toThrow(IsolationError);
     expect(f.tx.externalEffect.updateMany).not.toHaveBeenCalled();
+  });
+  it.each(["bot", "thread", "group", "externalBot"])("checks the scoped %s on a CRM receipt run", async (missing) => {
+    const f = await nativeImportReadFixture();
+    const other = { ...actor, userId: "other-user" };
+    const thread = {
+      ...actor,
+      ...(missing === "thread" ? other : {}),
+      botId: missing === "group" || missing === "externalBot" ? null : "bot",
+      bot: actor,
+      groupId: missing === "group" ? "group" : null,
+      group: missing === "group" ? other : null,
+      externalConversation: missing === "externalBot" ? { ...actor, bot: other } : null,
+    };
+    f.tx.run.findMany.mockResolvedValue([{ ...f.run, bot: missing === "bot" ? other : actor, thread }] as never);
+    await expect(nativeCandidateListRead(f)).rejects.toThrow(IsolationError);
   });
   it("does not reuse the current binding for an import from another binding", async () => {
     const f = await nativeImportReadFixture();
@@ -5687,8 +5755,16 @@ describe("people search candidate save", () => {
       hash: createHash("sha256").update(bytes).digest("hex"),
     });
     f.tx.$queryRaw.mockImplementation(async (query: unknown) =>
-      (query as { sql: string }).sql.includes('c."grade" IS NOT NULL')
-        ? [{ candidateKey: "linkedin:/in/example" }]
+      (query as { sql: string }).sql.includes('AS "providerEffectId"')
+        ? [
+            {
+              candidateKey: "linkedin:/in/example",
+              grade: "Promising",
+              score: 63,
+              providerEffectId: "exa-source",
+              reason: "original Exa reason",
+            },
+          ]
         : [{ id: "thread" }],
     );
     const result = (await f.save()) as { candidateRows: Array<Record<string, unknown>> };
@@ -5696,7 +5772,7 @@ describe("people search candidate save", () => {
       data: Array<Record<string, unknown>>;
     };
     expect(occurrences.data[0]).toMatchObject({ matchFields: {}, shown: { alreadyGraded: true } });
-    expect(occurrences.data[0]!.shown).not.toHaveProperty("grade");
+    expect(occurrences.data[0]!.shown).toMatchObject({ grade: "Promising", score: 63 });
     expect(result.candidateRows[0]).toEqual({
       rowIndex: 0,
       candidateKey: "linkedin:/in/example",
@@ -5833,6 +5909,20 @@ describe("calibration round view", () => {
       "pass",
       undefined,
     ]);
+    // The round's original roster can answer a new question against the changed brief.
+    f.role.currentRevisionId = "revised";
+    const scope = { roleId: f.role.id, round: 1 };
+    await expect(
+      recruiting.readRecruitingSubsetPopulation(f.prisma, actor, {
+        ...scope,
+        roleRevisionId: "revision",
+      }),
+    ).rejects.toThrow(/revision/i);
+    const people = await recruiting.readRecruitingSubsetPopulation(f.prisma, actor, {
+      ...scope,
+      roleRevisionId: "revised",
+    });
+    expect(people.map((person) => person.candidateKey)).toEqual(["a", "b", "c"]);
     // The card that takes this round's votes is the one of the run whose call recorded it.
     expect(view.runId).toBe("round-run");
   });

@@ -23,9 +23,10 @@ import { sidebarGroupsForSpaces } from "../shell/space-sidebar";
 export const ARCHIVED_GROUPS_PER_PAGE = 20;
 
 /** One page of archived roles and their total; a routed archived role is added so its link opens. */
-async function readArchivedGroups(page: number, routedId: string | null) {
+async function readArchivedGroups(page: number, routedId: string | null, rolesOnly: boolean) {
   const read = await rpc.groups.page({
     archived: true,
+    ...(rolesOnly ? { rolesOnly } : {}),
     offset: page * ARCHIVED_GROUPS_PER_PAGE,
     limit: ARCHIVED_GROUPS_PER_PAGE,
   });
@@ -37,7 +38,7 @@ async function readArchivedGroups(page: number, routedId: string | null) {
       groups = [...groups, group];
     }
   }
-  return { groups, total: read.total ?? read.items.length, page };
+  return { groups, total: read.total ?? read.items.length, page, rolesOnly };
 }
 
 function collapsedSidebarSectionsStorageKey(userId: string | null | undefined): string | null {
@@ -210,13 +211,21 @@ export function useShellRoster({
     (page: number) => {
       const request = ++archivedPageRequest.current;
       const user = botsRefreshUser.current;
-      return readArchivedGroups(page, null).then((read) => {
+      return readArchivedGroups(page, null, showToolActivityRef.current === false).then((read) => {
         if (request === archivedPageRequest.current && user === botsRefreshUser.current)
           applyArchivedGroups(read);
       });
     },
     [applyArchivedGroups, botsRefreshUser],
   );
+  const archiveMode = useRef<boolean | null>(null);
+  useEffect(() => {
+    if (!bootstrapMe) return;
+    const previous = archiveMode.current;
+    archiveMode.current = showToolActivity;
+    if (previous !== null && previous !== showToolActivity)
+      void openArchivedGroupPage(0).catch(() => undefined);
+  }, [bootstrapMe, showToolActivity, openArchivedGroupPage]);
   const refreshBots = useCallback(
     (includeArchived = false, replaceBotOrder = false) => {
       const user = botsRefreshUser.current;
@@ -255,6 +264,7 @@ export function useShellRoster({
                       !groupsRef.current.some((group) => group.id === routeGroupId.current)
                       ? routeGroupId.current
                       : null,
+                    showToolActivityRef.current === false,
                   )
                 : Promise.resolve(null),
             ] as const;
@@ -274,7 +284,11 @@ export function useShellRoster({
               }
               if (!botsFresh && !archivedFresh) continue;
               if (archivedFresh && archived) setArchivedBots(archived);
-              if (archivedFresh && archivedGroupRead) applyArchivedGroups(archivedGroupRead);
+              if (
+                archivedFresh &&
+                archivedGroupRead?.rolesOnly === (showToolActivityRef.current === false)
+              )
+                applyArchivedGroups(archivedGroupRead);
               if (!botsFresh) continue;
               if (
                 botOrderEpoch === botOrderEpochRef.current &&
@@ -359,9 +373,17 @@ export function useShellRoster({
     const spaceId = bootstrapMe?.spaceId;
     if (!userId || !spaceId) return;
     const abort = new AbortController();
+    let attempted = false;
     void runAccountSubscription({
       signal: abort.signal,
-      subscribe: () => rpc.spaces.subscribe({}, { signal: abort.signal }),
+      subscribe: async () => {
+        const reconnecting = attempted;
+        attempted = true;
+        const stream = await rpc.spaces.subscribe({}, { signal: abort.signal });
+        // The roster is replayed on reconnect. Recruiting row-change hints missed offline are not.
+        if (reconnecting && !abort.signal.aborted) publishRecruitingChange(null);
+        return stream;
+      },
       onFrame: (frame) => {
         if (frame.recruiting) {
           publishRecruitingChange(frame.recruiting.roleId);
@@ -470,15 +492,29 @@ export function useShellRoster({
         }
         releaseThread();
         if (!applyBotLists) return;
+        // The shell can paint the role list before reading each role’s full sourcing progress.
+        if (bootstrap.roleProgressDeferred) {
+          void rpc.spaces.list(undefined, { signal: bootstrapAbort.signal }).then((navigation) => {
+            if (cancelled || botsRefreshUser.current !== user || botsRefreshApplied.current !== appliedAtStart) return;
+            const byId = new Map(navigation.current.groups.map((group) => [group.id, group]));
+            setGroups((groups) => groups.map((group) => {
+              const detail = byId.get(group.id);
+              return detail ? { ...group, progress: detail.progress, searching: detail.searching } : group;
+            }));
+          }).catch(() => undefined);
+        }
         // The archived lists were left out of the first read and fill in behind it.
         const routedArchived =
           groupId && !groupList.some((group) => group.id === groupId) ? groupId : null;
         const archived = Promise.all([
           rpc.bots.listArchived(),
-          readArchivedGroups(0, routedArchived),
+          readArchivedGroups(0, routedArchived, recruiting),
         ]).then(([archivedBotList, archivedGroupRead]) => {
           if (cancelled || botsRefreshUser.current !== user) return null;
-          if (appliedAtStart === botsRefreshApplied.current) {
+          if (
+            appliedAtStart === botsRefreshApplied.current &&
+            archivedGroupRead.rolesOnly === (showToolActivityRef.current === false)
+          ) {
             setArchivedBots(archivedBotList);
             applyArchivedGroups(archivedGroupRead);
           }
