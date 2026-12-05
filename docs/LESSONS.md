@@ -559,3 +559,4 @@ that repeats into the existing line instead of adding another.
 - 2026-12-05: Pair a current-role status question with an explicit cross-role request in recruiter acceptance. Check the scope of the final answer as well as the accuracy of its receipts.
 - 2026-12-05: Verify purpose-limited contact instructions both in the candidate record and in the recruiter confirmation. Give the independent reviewer each original’s filing disposition and material receipt.
 - 2026-12-05: A provider schema that leaves an ID as free text lets the provider rename it. Constrain returned IDs to the values sent, and read one live provider result before trusting a zero count.
+- 2026-12-05: Exercise the accessible name on candidate open buttons and distinguish the sent-message link from the incoming original inside approval details. Assert their message IDs separately.

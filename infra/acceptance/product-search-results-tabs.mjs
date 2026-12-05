@@ -430,7 +430,7 @@ try {
     const main = page.getByRole("main");
     if (boundRole) {
       const [customer] = boundRole.before.people;
-      await expect(main.getByRole("button", { name: customer.name, exact: true })).toBeVisible();
+      await expect(main.getByRole("button", { name: `View ${customer.name}`, exact: true })).toBeVisible();
       await expect(main.getByRole("table").getByRole("rowheader")).toHaveCount(1);
     } else await expect(main.getByText("No candidates yet", { exact: true })).toBeVisible();
     await expect(main.locator("p").filter({ hasText: "0 shortlisted candidates" })).toBeVisible();
@@ -534,7 +534,7 @@ try {
       pages.map(async (page, index) => {
         const state = evidence.pages[index];
         const main = page.getByRole("main");
-        const candidate = main.getByRole("button", { name, exact: true });
+        const candidate = main.getByRole("button", { name: `View ${name}`, exact: true });
         await expect(candidate).toBeVisible({ timeout: 15_000 });
         await expect(candidate).toHaveCount(1);
         await expect(main.getByText("Meets requirements", { exact: true })).toBeVisible();
