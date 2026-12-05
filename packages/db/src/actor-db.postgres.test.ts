@@ -1143,6 +1143,17 @@ suite("first-batch RLS with a real restricted role", () => {
       expect(await run(1, () => seesOperatorSpend(restricted.prisma, own!.userId))).toBe(false);
       expect(await run(0, () => accountSpend(restricted.prisma, other!.userId))).toBeNull();
       expect(await run(0, () => accountSpend(restricted.prisma, own!.userId))).toBeNull();
+      for (const [domain, emailVerified] of [
+        ["example.test", true], ["wekruit.com", false],
+        ["notwekruit.com", true], ["wekruit.com.evil.test", true], ["WeKruit.com", true],
+      ] as const) {
+        await admin.prisma.user.update({
+          where: { id: own!.userId },
+          data: { email: own!.userId + "@" + domain, emailVerified },
+        });
+        expect(await run(0, () => seesOperatorSpend(restricted.prisma, own!.userId)))
+          .toBe(domain === "WeKruit.com");
+      }
     } finally {
       await admin.prisma.user.update({ where: { id: own!.userId }, data: { email: own!.userId + "@example.test", emailVerified: false } });
     }

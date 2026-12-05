@@ -34,14 +34,14 @@ const actor: Actor = {
   isDeploymentOwner: true,
 };
 
-function fixture(email: string, emailVerified: boolean, requestActor: Actor | null = actor) {
+function fixture(operator: boolean, requestActor: Actor | null = actor) {
   const findMany = vi.fn(async () => []);
   const aggregate = vi.fn(async () => ({
     _sum: { inputTokens: 11, outputTokens: 9, totalTokens: 20 },
     _count: { _all: 1, inputTokens: 1, outputTokens: 1, totalTokens: 1 },
   }));
   const prisma = {
-    user: { findUnique: vi.fn(async () => ({ email, emailVerified })) },
+    $queryRaw: vi.fn(async () => [{ operator }]),
     usageRecord: { findMany, aggregate, groupBy: vi.fn(async () => []) },
   };
   const client = createRouterClient(createRouter({ prisma, env: {} } as unknown as RouterDeps), {
@@ -56,13 +56,8 @@ beforeEach(() => {
 });
 
 describe("usage diagnostic authorization", () => {
-  it.each([
-    ["external@example.test", true],
-    ["staff@wekruit.com", false],
-    ["staff@notwekruit.com", true],
-    ["staff@wekruit.com.evil.test", true],
-  ])("denies token and cost detail for %s (verified=%s)", async (email, verified) => {
-    const { client, findMany, aggregate } = fixture(email as string, verified as boolean);
+  it("denies token and cost detail without verified operator membership", async () => {
+    const { client, prisma, findMany, aggregate } = fixture(false);
     for (const call of [
       () => client.usage.list(),
       () => client.usage.summary(),
@@ -71,6 +66,7 @@ describe("usage diagnostic authorization", () => {
     ]) {
       await expect(call()).rejects.toMatchObject({ code: "FORBIDDEN" });
     }
+    expect(prisma.$queryRaw).toHaveBeenCalledWith(expect.anything(), actor.userId, "wekruit.com");
     expect(findMany).not.toHaveBeenCalled();
     expect(aggregate).not.toHaveBeenCalled();
     expect(internalCosts).not.toHaveBeenCalled();
@@ -78,7 +74,7 @@ describe("usage diagnostic authorization", () => {
   });
 
   it("denies unauthenticated diagnostic calls", async () => {
-    const { client, prisma } = fixture("staff@wekruit.com", true, null);
+    const { client, prisma } = fixture(true, null);
     for (const call of [
       () => client.usage.list(),
       () => client.usage.summary(),
@@ -87,13 +83,13 @@ describe("usage diagnostic authorization", () => {
     ]) {
       await expect(call()).rejects.toMatchObject({ code: "UNAUTHORIZED" });
     }
-    expect(prisma.user.findUnique).not.toHaveBeenCalled();
+    expect(prisma.$queryRaw).not.toHaveBeenCalled();
     expect(internalCosts).not.toHaveBeenCalled();
     expect(workMetrics).not.toHaveBeenCalled();
   });
 
   it("allows verified staff without requiring deployment ownership", async () => {
-    const { client, prisma, findMany, aggregate } = fixture("staff@WeKruit.com", true, {
+    const { client, prisma, findMany, aggregate } = fixture(true, {
       ...actor,
       email: "staff@WeKruit.com",
       isDeploymentOwner: false,
