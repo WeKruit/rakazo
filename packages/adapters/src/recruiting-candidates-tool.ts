@@ -574,7 +574,15 @@ export async function executeRecruitingCandidatesTool(
       // The page's own roles only: on a large account the full role list is hundreds of rows the
       // agent re-reads every turn; total and nextCursor still page through the rest.
       const listed = new Set(result.items.map((item) => item.roleId));
-      const paged = { ...result, roles: result.roles.filter((role) => listed.has(role.id)) };
+      const requestedRole = "roleId" in input ? input.roleId : undefined;
+      const paged = {
+        ...result,
+        roles: result.roles.filter((role) => listed.has(role.id)),
+        // A role conversation reads its own role by default; the result names that coverage.
+        ...(!requestedRole && roleId
+          ? { coverage: "This conversation's role only. Other roles in the account are not part of this read." }
+          : {}),
+      };
       if (operation === "roles" && !result.roles.length && !input.cursor)
         return { ...paged, ...(await noOpenRoles(deps.prisma, trusted.actor)) };
       if (operation === "roles") return { ...paged, note: ROLE_STATUS_NOTE };

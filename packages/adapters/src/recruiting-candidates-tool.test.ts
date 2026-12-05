@@ -1330,16 +1330,24 @@ describe("native cross-role recruiting reads", () => {
   it("uses the current role by default and honors an explicit owned role filter", async () => {
     const f = fixture();
     db.roleId.mockResolvedValue("current");
+    overview.read.mockResolvedValue({ roles: [], items: [], nextCursor: null });
     const deps = { ...f.deps, connector: { execute: vi.fn() } };
-    await executeRecruitingCandidatesTool(deps, trusted, { operation: "shortlist" }, context);
+    // simulated 2026-12-05 (sourcing-reference-profiles): a role read its own role and called it
+    // the account's only role.
+    const own = await executeRecruitingCandidatesTool(deps, trusted, { operation: "shortlist" }, context);
     expect(overview.read.mock.calls.at(-1)![2].roleId).toBe("current");
-    await executeRecruitingCandidatesTool(
+    expect(own).toHaveProperty("coverage");
+    const selected = await executeRecruitingCandidatesTool(
       deps,
       trusted,
       { operation: "shortlist", roleId: "selected" },
       context,
     );
     expect(overview.read.mock.calls.at(-1)![2].roleId).toBe("selected");
+    expect(selected).not.toHaveProperty("coverage");
+    db.roleId.mockResolvedValue(null);
+    const across = await executeRecruitingCandidatesTool(deps, trusted, { operation: "shortlist" }, context);
+    expect(across).not.toHaveProperty("coverage");
   });
 
   it("says whether an empty role list is the account's whole record (simulated 2026-11-16, push-back)", async () => {
