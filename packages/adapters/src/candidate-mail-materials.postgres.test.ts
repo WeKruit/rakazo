@@ -247,6 +247,7 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
       ],
       observedAt: new Date(),
     });
+    await deliverOriginals(roleId, [old]);
   });
   it("stores an interview brief on the active role and reads it back only there", async () => {
     const candidateKey = "sourced:" + profileKey("robin");
@@ -572,6 +573,8 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
       alias,
     );
     await sendIn("other-subject");
+    await expect(file("other-subject")).rejects.toThrow(/unique readable/);
+    await deliverOriginals(roleId, ["other-subject-in-" + alias], gmail.id);
     await expect(file("other-subject")).resolves.toMatchObject({
       candidateKey: "sourced:" + profileKey("reviewed-first"),
     });
@@ -656,6 +659,7 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
       observedAt: new Date(),
       emails: [letter],
     });
+    await deliverOriginals(roleId, [messageId]);
     const material = await run(
       item(
         "other",
@@ -825,6 +829,7 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
           { ...receipt(messageId, "My application. " + crmResume, "2025-04-01T00:00:00Z"), sender: email },
         ],
       });
+      await deliverOriginals(roleId, [messageId]);
       const prior = await run(
         item(
           "other",
@@ -1714,6 +1719,7 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
         sender: inlineOwner, providerThreadId: providerMessageId,
       }],
     });
+    await deliverOriginals(roleId, [providerMessageId]);
     const args = {
       operation: "archive_material", category: "sharing_permission",
       sharing: { decision:"withdraw", target:{category:"portfolio"} },
@@ -1788,6 +1794,7 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
         },
       ],
     });
+    await deliverOriginals(roleId, [providerMessageId]);
     const make = (source: Record<string, unknown>) => ({
       operation: "archive_material",
       category: "resume",
