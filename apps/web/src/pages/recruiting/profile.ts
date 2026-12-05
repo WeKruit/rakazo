@@ -682,10 +682,10 @@ export function withSavedProfile(
   fields: readonly Field[],
 ): Field[] {
   const saved = savedProfileFields(profile);
-  const collectionLabel = /^(?:experience|education|skills|projects|languages|certifications)$/i;
+  const collectionLabels = new Set(["experience", "education", "skills", "projects", "languages", "certifications"]);
   const scalarLabels = new Set(saved
     .map(({ label }) => label.toLowerCase())
-    .filter((label) => !collectionLabel.test(label)));
+    .filter((label) => !collectionLabels.has(label.toLowerCase())));
   const merged: Field[] = [];
   const statements = new Map<string, number>();
   for (const field of [...saved, ...fields.filter((field) =>
@@ -694,7 +694,7 @@ export function withSavedProfile(
     // Combine only the same literal statement. A different qualifier, assessment or
     // structured source keeps its own evidence. Sections combine timeline rows separately.
     if (field.value && field.structuredValue === undefined && !field.timelineEntries && !field.providerStatus &&
-        collectionLabel.test(field.label)) {
+        collectionLabels.has(field.label.toLowerCase())) {
       const key = JSON.stringify([field.label.toLowerCase(), field.value.trim().toLowerCase(),
         field.evidence, field.reasoning]);
       const previous = statements.get(key);
