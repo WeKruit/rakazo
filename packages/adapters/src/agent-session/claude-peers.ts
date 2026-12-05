@@ -14,6 +14,7 @@ import {
   roleReportEvidence,
   roleSourceNonce,
   setRecruitingRoleArchived,
+  submitConversationInput,
 } from "@rakazo/db";
 import { openRecruitingRoles } from "../open-recruiting-roles.js";
 import {
@@ -367,6 +368,42 @@ export async function openClaudePeer(scope: PeerScope) {
         sourceFooter +
         source.messageId
       );
+    },
+    /**
+     * Kruit forwarding while the role waits on its recruiter card: the role's run is paused
+     * (`waiting_input`), and a native peer message would start a turn under that paused run, whose
+     * tools refuse every write (12-05 reference journey). The forwarded recruiter message instead
+     * enters the role conversation as the recruiter's own typed message, which answers the waiting
+     * card (Claude Code AskUserQuestion takes typed text as the answer) and resumes the role.
+     * Returns false when the role is not waiting, so the native send goes ahead.
+     */
+    async deliverBesideCard(to: string, body: string, source: RecruiterSource) {
+      if (!home) return false;
+      const target = await endpointFor(to);
+      if (!target) return false;
+      const waiting = await prisma.run.count({
+        where: { threadId: target.threadId, botId, status: "waiting_input" },
+      });
+      if (!waiting) return false;
+      const copied = await prisma.message.findFirst({
+        where: {
+          threadId: target.threadId,
+          clientNonce: roleSourceNonce(nativeRecruiterDeliveryKey(source.messageId)),
+          role: "user",
+          botId: null,
+        },
+        select: { id: true },
+      });
+      if (!copied) return false;
+      const { sessionId } = await prisma.$transaction((tx) =>
+        submitConversationInput(
+          tx,
+          { ...actor, threadId: target.threadId, botId },
+          { kind: "message", trigger: "user", messageId: copied.id, payload: { text: body } },
+        ),
+      );
+      await scope.wake(sessionId);
+      return true;
     },
     async recordOpeningReceipt(
       tx: Prisma.TransactionClient,

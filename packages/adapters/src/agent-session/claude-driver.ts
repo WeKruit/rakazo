@@ -1704,6 +1704,15 @@ async function runClaudeQuery(
                   const text = ok && !roleAgent
                     ? await endpoint.sourceFor(target!, raw.message!, original)
                     : roleBody;
+                  if (ok && !roleAgent && original && (await endpoint.deliverBesideCard(target!, text!, original)))
+                    return {
+                      hookSpecificOutput: {
+                        hookEventName: "PreToolUse",
+                        permissionDecision: "deny",
+                        permissionDecisionReason:
+                          "Delivered in the role conversation as the recruiter's own message. The role was waiting on the recruiter's answer to its question, so this message is that answer and the role continues there. No native message was sent.",
+                      },
+                    };
                   if (ok && target) intendedRun?.handoffs?.submitting(target, event.tool_use_id);
                   return {
                     hookSpecificOutput: {
