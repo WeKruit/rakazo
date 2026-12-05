@@ -465,6 +465,7 @@ export function CandidateSources({
       ) : null}
       {page?.items.map((source, index) => {
         const { crmImports, ...discovery } = source;
+        const kind = recruitingCandidateSourceKind(source);
         return (
           <div
             key={`${source.artifactRef.artifactId}:${source.rowIndex}:${source.effectId}`}
@@ -475,7 +476,7 @@ export function CandidateSources({
                 <Trans>Original source</Trans> · {gradeLabel}
               </p>
             ) : null}
-            {recruitingCandidateSourceKind(source) === "import" ? (
+            {showDiagnostics && kind === "import" ? (
               <p className="text-xs font-medium">
                 <Trans>Imported list</Trans>
               </p>
@@ -490,7 +491,13 @@ export function CandidateSources({
             ) : (
               <details open={index === 0} className="space-y-2">
                 <summary className="cursor-pointer text-xs text-muted-foreground">
-                  <Trans>Research findings</Trans>
+                  {kind === "search" ? (
+                    <Trans>Research round</Trans>
+                  ) : kind === "import" ? (
+                    <Trans>Imported list</Trans>
+                  ) : (
+                    <Trans>Research findings</Trans>
+                  )}
                   {" · "}
                   <time dateTime={source.observedAt}>
                     {new Date(source.observedAt).toLocaleString(undefined, {
@@ -502,7 +509,7 @@ export function CandidateSources({
                 {source.report ? (
                   <CandidateReport
                     report={source.report}
-                    fromSearch={recruitingCandidateSourceKind(source) === "search"}
+                    fromSearch={kind === "search"}
                     showDiagnostics={showDiagnostics}
                     condensed
                   />

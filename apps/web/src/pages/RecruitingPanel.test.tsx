@@ -4438,9 +4438,10 @@ it("shows unnamed candidates and real profile links without exposing their stora
     nextCursor: null,
     items: [
       {
-        providerTaskId: "provider-task",
+        providerTaskId: null,
         roleRevisionId: revision.id,
         effectId: "internal-source-effect",
+        sourceKind: "search",
         rowIndex: 0,
         artifactRef: { artifactId: "internal-native-snapshot", sha256: "a".repeat(64) },
         requestCursor: null,
@@ -4459,7 +4460,7 @@ it("shows unnamed candidates and real profile links without exposing their stora
   ).toBe(true);
   await view.click("Unnamed candidate");
   expect(view.container.querySelector(`a[href="${candidate.linkedinUrl}"]`)).not.toBeNull();
-  expect(view.container.textContent).toContain("Research findings");
+  expect(view.container.querySelector('[aria-label="Saved candidate sources"] summary')?.textContent).toContain("Research round");
   expect(view.container.querySelector('[role="dialog"]')?.textContent).toContain(
     "Source unavailable",
   );
