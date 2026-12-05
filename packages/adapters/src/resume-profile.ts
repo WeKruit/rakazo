@@ -31,8 +31,11 @@ export async function verifyResumeProfile(
   }
   const original = normalized(text);
   if (!original) throw new IsolationError("Read the exact résumé contents before filing profile evidence.");
-  if (![...profile.education, ...profile.experience].every((quote) => original.includes(normalized(quote))))
-    throw new IsolationError("Each education or experience entry must quote the selected résumé.");
+  for (const section of profile.sections) {
+    const passages = section.kind === "other" ? [section.heading, ...section.quotes] : section.quotes;
+    if (!passages.every(quote => original.includes(normalized(quote))))
+      throw new IsolationError("Every résumé entry and custom heading must quote the selected original.");
+  }
   if (profile.identity === "matched") {
     const quote = normalized(profile.ownerIdentityQuote ?? "");
     if (!quote || !original.includes(quote))

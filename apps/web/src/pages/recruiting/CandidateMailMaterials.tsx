@@ -1,5 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { ListedMailMaterial } from "@rakazo/contracts";
+import { hasReadableResumeSource, needsResumeReview, resumeProfileSections, type ListedMailMaterial } from "@rakazo/contracts";
 import { useRef, useState, type ReactNode } from "react";
 import { Button } from "@rakazo/ui-web";
 import type { RecruitingTabProps } from "./shared";
@@ -24,7 +24,7 @@ function ReadResume({ item, candidateName, conversation, roleId, materialReceipt
     setState("sending");
     nonce.current ??= crypto.randomUUID();
     try {
-      const text = t`Read this résumé for ${candidateName}. Record the education and work experience supported by the original and check who the résumé belongs to.`;
+      const text = t`Read this résumé for ${candidateName}. Record all profile details supported by the original and check who the résumé belongs to.`;
       const original = `${item.inboxUrl}#material=${encodeURIComponent(materialReceiptId)}`;
       const source = item.source;
       const ref = source.kind === "url" ? source.url : undefined;
@@ -67,6 +67,11 @@ function Material({ item, candidateName, conversation, roleId }: { item: ListedM
     contact: t`Contact`,
     other: t`Other material`,
   }[item.category];
+  const headings = {
+    education: t`Education`, experience: t`Experience`, skills: t`Skills`,
+    projects: t`Projects`, certifications: t`Certifications`, languages: t`Languages`,
+  };
+  const sections = item.resumeProfile ? resumeProfileSections(item.resumeProfile) : [];
   const source = item.source;
   const drive = source.kind === "url" ? source.driveAccess : undefined;
   return (
@@ -131,8 +136,8 @@ function Material({ item, candidateName, conversation, roleId }: { item: ListedM
           ) : null}
         </>
       )}
-      {item.category === "resume" && !item.resumeProfile && conversation && candidateName &&
-        roleId && item.materialReceiptId && item.inboxUrl && source.kind !== "removed_attachment" && (
+      {hasReadableResumeSource(item) && needsResumeReview(item.resumeProfile) && conversation && candidateName &&
+        roleId && item.materialReceiptId && item.inboxUrl && (
         <ReadResume item={item} candidateName={candidateName} conversation={conversation} roleId={roleId} materialReceiptId={item.materialReceiptId} />
       )}
       {item.category === "resume" && item.resumeProfile && (
@@ -140,17 +145,14 @@ function Material({ item, candidateName, conversation, roleId }: { item: ListedM
           {item.resumeProfile.identity === "unconfirmed" && (
             <p className="font-medium"><Trans>Résumé owner unconfirmed</Trans></p>
           )}
-          {item.resumeProfile.education.length === 0 && item.resumeProfile.experience.length === 0 && (
-            <p><Trans>No education or work experience was recorded from this résumé.</Trans></p>
+          {!needsResumeReview(item.resumeProfile) && sections.length === 0 && (
+            <p><Trans>No profile details were recorded from this résumé.</Trans></p>
           )}
-          {([
-            [t`Education`, item.resumeProfile.education],
-            [t`Experience`, item.resumeProfile.experience],
-          ] as const).map(([heading, entries]) => entries.length > 0 && (
-            <div key={heading}>
-              <h4 className="font-medium">{heading}</h4>
+          {sections.map((section, index) => (
+            <div key={index}>
+              <h4 className="font-medium">{section.kind === "other" ? section.heading : headings[section.kind]}</h4>
               <ul className="list-disc space-y-1 ps-5">
-                {entries.map((entry, index) => <li key={index}>{entry}</li>)}
+                {section.quotes.map((quote, index) => <li key={index}>{quote}</li>)}
               </ul>
             </div>
           ))}

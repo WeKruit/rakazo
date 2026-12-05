@@ -6575,9 +6575,13 @@ msgid "Could not request the résumé review. Try again."
 msgstr "No se pudo solicitar la revisión del currículum. Vuelve a intentarlo."
 
 #: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Read this résumé for {candidateName}. Record the education and work experience supported by the original and check who the résumé belongs to."
-msgstr "Lee este currículum para {candidateName}. Registra los estudios y la experiencia laboral que constan en el original y comprueba a quién pertenece."
+msgid "Read this résumé for {candidateName}. Record all profile details supported by the original and check who the résumé belongs to."
+msgstr "Lee este currículum para {candidateName}. Registra todos los datos del perfil respaldados por el original y comprueba a quién pertenece."
 
 #: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "No education or work experience was recorded from this résumé."
-msgstr "No se registraron estudios ni experiencia laboral de este currículum."
+msgid "No profile details were recorded from this résumé."
+msgstr "No se registraron datos del perfil de este currículum."
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Certifications"
+msgstr "Certificaciones"

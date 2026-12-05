@@ -1,5 +1,7 @@
 import {
-  ArchiveMailMaterialInput,
+  hasReadableResumeSource,
+  needsResumeReview,
+  readArchiveSource,
   RecruitingCrmTargetToolInputSchema,
   RecruitingNotesToolInputSchema,
   RecruitingProfilesToolInputSchema,
@@ -139,9 +141,7 @@ export function recordTools(
           candidateKeys: input.candidateKeys,
         });
         const pending = materials.items.flatMap((item) =>
-          item.category === "resume" && !item.resumeProfile && item.materialReceiptId &&
-          (item.source.kind === "text" || item.source.kind === "attachment" ||
-            (item.source.kind === "url" && item.source.driveAccess?.savedCopy))
+          item.materialReceiptId && hasReadableResumeSource(item) && needsResumeReview(item.resumeProfile)
             ? [item.materialReceiptId] : [],
         );
         const receipts = pending.length ? await deps.prisma.externalEffect.findMany({
@@ -150,8 +150,8 @@ export function recordTools(
           select: { id: true, request: true },
         }) : [];
         const resumesToReview = receipts.flatMap((row) => {
-          const input = ArchiveMailMaterialInput.safeParse(row.request);
-          return input.success ? [{ materialReceiptId: row.id, archiveInput: input.data }] : [];
+          const source = readArchiveSource(row.request);
+          return source ? [{materialReceiptId: row.id, archiveInput: {...source, reviewReceiptId: row.id}}] : [];
         });
         return { ...materials, ...(resumesToReview.length ? { resumesToReview } : {}),
           sharingEvidence: sharingEvidence(materials.items), surface: "role_candidate_profile" };

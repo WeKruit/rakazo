@@ -6575,9 +6575,13 @@ msgid "Could not request the résumé review. Try again."
 msgstr "Die Lebenslaufprüfung konnte nicht angefordert werden. Bitte erneut versuchen."
 
 #: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Read this résumé for {candidateName}. Record the education and work experience supported by the original and check who the résumé belongs to."
-msgstr "Lies diesen Lebenslauf für {candidateName}. Erfasse die im Original belegte Ausbildung und Berufserfahrung und prüfe, wem der Lebenslauf gehört."
+msgid "Read this résumé for {candidateName}. Record all profile details supported by the original and check who the résumé belongs to."
+msgstr "Lies diesen Lebenslauf für {candidateName}. Erfasse alle im Original belegten Profilangaben und prüfe, wem der Lebenslauf gehört."
 
 #: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "No education or work experience was recorded from this résumé."
-msgstr "Aus diesem Lebenslauf wurden weder Ausbildung noch Berufserfahrung erfasst."
+msgid "No profile details were recorded from this résumé."
+msgstr "Aus diesem Lebenslauf wurden keine Profilangaben erfasst."
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Certifications"
+msgstr "Zertifizierungen"

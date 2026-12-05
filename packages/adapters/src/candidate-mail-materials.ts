@@ -7,7 +7,7 @@ import type {
   RecruitingCorrespondence,
   RecruitingChatContext,
 } from "@rakazo/contracts";
-import { ArchivedMailMaterialSchema, RecruitingCorrespondenceSchema, inboxMessagePath } from "@rakazo/contracts";
+import { ArchivedMailMaterialSchema, RecruitingCorrespondenceSchema, hasReadableResumeSource, inboxMessagePath } from "@rakazo/contracts";
 import { extractLinksFromText } from "@rakazo/core";
 import {
   IsolationError,
@@ -345,8 +345,7 @@ export async function authorizeResumeReview(
   });
   const selected = materials.items.find(item => item.materialReceiptId === review.materialReceiptId);
   if (
-    !selected || selected.category !== "resume" || selected.candidateKey !== review.candidateKey ||
-    selected.source.kind === "removed_attachment"
+    !selected || selected.candidateKey !== review.candidateKey || !hasReadableResumeSource(selected)
   ) throw new IsolationError();
 }
 

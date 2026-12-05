@@ -1749,10 +1749,16 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
       return item("resume", { kind: "attachment", artifactId: file.id }, { providerMessageId, ownerEmail: inlineOwner });
     };
     const source = await upload("1", "resume.txt", "text/plain", Buffer.from(
-      "Erin <erin@example.test>\nMS in Biology, Example University.\nResearch associate, Field Labs (2020–2024).",
+      "Erin <erin@example.test>\nMS in Biology, Example University.\nResearch associate, Field Labs (2020–2024).\nRNA sequencing\nAtlas Project\nBoard certification\nFluent in French\nPublications\nA Field Atlas, 2021",
     ));
     const profile = { identity: "matched", ownerIdentityQuote: "Erin <erin@example.test>",
-      education: ["MS in Biology, Example University."], experience: ["Research associate, Field Labs (2020–2024)."] };
+      sections: [
+        {kind: "education", quotes: ["MS in Biology, Example University."]},
+        {kind: "experience", quotes: ["Research associate, Field Labs (2020–2024)."]},
+        {kind: "skills", quotes: ["RNA sequencing"]}, {kind: "projects", quotes: ["Atlas Project"]},
+        {kind: "certifications", quotes: ["Board certification"]}, {kind: "languages", quotes: ["Fluent in French"]},
+        {kind: "other", heading: "Publications", quotes: ["A Field Atlas, 2021"]},
+      ] };
     const legacy = await run(source) as { materialReceiptId: string };
     const selection = {action: "review_resume" as const, roleId, candidateKey: "sourced:" + profileKey("erin"), materialReceiptId:legacy.materialReceiptId};
     const authorize = (threadId: string, review: typeof selection) =>
@@ -1763,21 +1769,38 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
     await expect(authorize(roleId, {...selection, candidateKey:"sourced:" + profileKey("robin")})).rejects.toThrow();
     await expect(authorize(roleId, {...selection, materialReceiptId:randomUUID()})).rejects.toThrow();
     const list = () => run({ operation: "list_materials", candidateKeys: ["sourced:" + profileKey("erin")] });
+    const oldProfile = {identity: "matched", ownerIdentityQuote: profile.ownerIdentityQuote,
+      education: profile.sections[0]!.quotes, experience: profile.sections[1]!.quotes};
+    const old = await prisma.externalEffect.findUniqueOrThrow({where:{id:legacy.materialReceiptId}});
+    await prisma.externalEffect.update({where:{id:old.id},data:{
+      request:{...source, resumeProfile:oldProfile}, result:{...old.result as object,resumeProfile:oldProfile},
+    }});
     expect(await list()).toMatchObject({ resumesToReview: expect.arrayContaining([
-      { materialReceiptId: legacy.materialReceiptId, archiveInput: source },
+      { materialReceiptId: legacy.materialReceiptId, archiveInput: {...source, reviewReceiptId:legacy.materialReceiptId} },
     ]) });
-    await expect(run({ ...source, resumeProfile: { ...profile, experience: ["Invented employer"] } }))
+    const review = {...source, reviewReceiptId:legacy.materialReceiptId};
+    await expect(run({...review, reviewReceiptId:randomUUID(), resumeProfile:profile})).rejects.toThrow();
+    await Promise.all([
+      run({...review, resumeProfile:profile}),
+      run({...review, resumeProfile:profile}),
+    ]).then(results => expect(results.map(r => (r as {materialReceiptId:string}).materialReceiptId))
+      .toEqual([legacy.materialReceiptId, legacy.materialReceiptId]));
+    await expect(run({ ...review, resumeProfile: { ...profile, sections:[{kind:"skills",quotes:["Invented skill"]}] } }))
       .rejects.toThrow(/quote/i);
-    const filed = await run({ ...source, resumeProfile: profile }) as { materialReceiptId: string };
+    await expect(run({ ...review, resumeProfile: { ...profile, sections:[{kind:"other",heading:"Invented heading",quotes:["A Field Atlas, 2021"]}] } })).rejects.toThrow(/quote/i);
+    const filed = await run({ ...review, resumeProfile: profile }) as { materialReceiptId: string };
     expect(filed.materialReceiptId).toBe(legacy.materialReceiptId);
-    expect(await run({ ...source, resumeProfile: profile })).toMatchObject({ materialReceiptId: filed.materialReceiptId });
+    expect(await run({ ...review, resumeProfile: profile })).toMatchObject({ materialReceiptId: filed.materialReceiptId });
     const reviewed = await list() as { resumesToReview?: Array<{ materialReceiptId: string }>; items: Array<{ resumeProfile?: unknown }> };
     expect(reviewed.resumesToReview?.some((r) => r.materialReceiptId === legacy.materialReceiptId) ?? false).toBe(false);
     expect(reviewed.items.filter((r) => r.resumeProfile)).toContainEqual(expect.objectContaining({resumeProfile: profile}));
 
     const pdf = await readFile(new URL("../../../infra/acceptance/fixtures/cases/handoff-resume.pdf", import.meta.url));
     const mismatch = await upload("2", "applicant.pdf", "application/pdf", pdf);
-    const quoted = { education: [], experience: ["Led usability research and design validation."] };
+    await expect(run({...mismatch, resumeProfile:{identity:"unconfirmed",sections:[]}})).resolves.toMatchObject({
+      resumeProfile:{identity:"unconfirmed",sections:[]},
+    });
+    const quoted = { sections: [{kind:"experience",quotes:["Led usability research and design validation."]}] };
     await expect(run({ ...mismatch, resumeProfile: { ...quoted, identity: "matched", ownerIdentityQuote: "Morgan Lane" } }))
       .rejects.toThrow(/identity unconfirmed/i);
     await expect(run({ ...mismatch, resumeProfile: { ...quoted, identity: "unconfirmed" } }))

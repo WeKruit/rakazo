@@ -263,10 +263,10 @@ it.each(["+1 202 555 0123", null])("shows all email contacts and observed link a
   expect(drawer.textContent?.split("You can call my work number")).toHaveLength(2);
 });
 
-it("requests the exact archived résumé in the candidate's role and confirms the accepted task", async () => {
+it.each([undefined, {identity:"unconfirmed",education:["Legacy school"],experience:[]}])("reviews the exact unreviewed or legacy résumé from the role drawer (%j)", async resumeProfile => {
   materials.mockResolvedValue({ status: "available", items: [{
     category: "resume", currentResume: true, receivedAt: checkedAt, subject: "Background",
-    sourceId: "mailbox", providerMessageId: "resume-original", materialReceiptId: "receipt-1",
+    sourceId: "mailbox", providerMessageId: "resume-original", materialReceiptId: "receipt-1", resumeProfile,
     candidateKey: `crm:${ADA}`, inboxId: "inbox",
     inboxUrl: "/app?view=inbox&mailMessage=resume-original",
     source: { kind: "attachment", target: {groupId:"group-1"}, artifactId:"artifact-1", name:"Résumé.pdf", mimeType:"application/pdf", size:123 },
@@ -289,7 +289,11 @@ it.each(["matched", "unconfirmed"])("keeps résumé evidence with its original a
     category: "resume", currentResume: true, receivedAt: checkedAt, subject: "Background",
     sourceId: "mailbox", providerMessageId: "resume", inboxId: "inbox",
     inboxUrl: "/app?view=inbox&mailMessage=resume", source: { kind: "url", url: "https://example.test/resume" },
-    resumeProfile: { identity, education: ["MSc, Example University"], experience: ["Engineer at Example Studio"] },
+    resumeProfile: { identity, sections: [
+      {kind:"education",quotes:["MSc, Example University"]}, {kind:"experience",quotes:["Engineer at Example Studio"]},
+      {kind:"skills",quotes:["Rust"]}, {kind:"projects",quotes:["Atlas"]}, {kind:"languages",quotes:["German C1"]},
+      {kind:"certifications",quotes:["CompTIA Network+"]}, {kind:"other",heading:"Publications",quotes:["Atlas Almanac"]},
+    ] },
   }] });
   const view = await mount(<Workbench />);
   await act(async () => button(view, "Ada")!.click());
@@ -297,7 +301,23 @@ it.each(["matched", "unconfirmed"])("keeps résumé evidence with its original a
   const source = panel(view)!.querySelector('a[href*="mailMessage=resume"]')!.closest("li")!;
   expect(source.textContent).toContain("MSc, Example University");
   expect(source.textContent).toContain("Engineer at Example Studio");
+  for (const quote of ["Rust", "Atlas", "German C1", "CompTIA Network+", "Publications", "Atlas Almanac"])
+    expect(source.textContent).toContain(quote);
   expect(source.textContent?.includes("Résumé owner unconfirmed")).toBe(identity === "unconfirmed");
+});
+
+it("shows a completed review with no supported résumé facts", async () => {
+  materials.mockResolvedValue({status:"available",items:[{
+    category:"resume",currentResume:true,receivedAt:checkedAt,subject:"Background",
+    sourceId:"mailbox",providerMessageId:"resume",inboxId:"inbox",candidateKey:`crm:${ADA}`,
+    inboxUrl:"/app?view=inbox&mailMessage=resume",materialReceiptId:"receipt",
+    source:{kind:"text",text:"Available on request."},resumeProfile:{identity:"unconfirmed",sections:[]},
+  }]});
+  const view = await mount(<Workbench />);
+  await act(async () => button(view, "Ada")!.click());
+  await settle();
+  expect(panel(view)?.textContent).toContain("No profile details were recorded from this résumé.");
+  expect(button(panel(view)!, "Read résumé")).toBeUndefined();
 });
 
 it("stops and reallows outreach from the open contact without altering their role consideration", async () => {

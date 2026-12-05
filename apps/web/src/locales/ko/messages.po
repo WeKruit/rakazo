@@ -6575,9 +6575,13 @@ msgid "Could not request the résumé review. Try again."
 msgstr "이력서 검토를 요청할 수 없습니다. 다시 시도하세요."
 
 #: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Read this résumé for {candidateName}. Record the education and work experience supported by the original and check who the résumé belongs to."
-msgstr "{candidateName}의 이력서를 읽고 원본에서 확인한 학력과 경력을 기록한 뒤 이력서의 소유자를 확인하세요."
+msgid "Read this résumé for {candidateName}. Record all profile details supported by the original and check who the résumé belongs to."
+msgstr "{candidateName}의 이력서를 읽고 원문으로 확인되는 모든 프로필 정보를 기록한 뒤 이력서의 소유자를 확인하세요."
 
 #: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "No education or work experience was recorded from this résumé."
-msgstr "이 이력서에서 기록된 학력이나 경력이 없습니다."
+msgid "No profile details were recorded from this résumé."
+msgstr "이 이력서에서 기록된 프로필 정보가 없습니다."
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Certifications"
+msgstr "자격증"

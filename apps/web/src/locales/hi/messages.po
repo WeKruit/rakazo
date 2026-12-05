@@ -6575,9 +6575,13 @@ msgid "Could not request the résumé review. Try again."
 msgstr "रिज़्यूमे की समीक्षा का अनुरोध नहीं भेजा जा सका। फिर कोशिश करें।"
 
 #: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Read this résumé for {candidateName}. Record the education and work experience supported by the original and check who the résumé belongs to."
-msgstr "{candidateName} के लिए यह रिज़्यूमे पढ़ें। मूल दस्तावेज़ में दर्ज शिक्षा और कार्य अनुभव लिखें और जाँचें कि रिज़्यूमे किसका है।"
+msgid "Read this résumé for {candidateName}. Record all profile details supported by the original and check who the résumé belongs to."
+msgstr "{candidateName} के लिए यह रेज़्यूमे पढ़ें। मूल दस्तावेज़ से पुष्ट सभी प्रोफ़ाइल विवरण दर्ज करें और जाँचें कि यह रेज़्यूमे किसका है।"
 
 #: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "No education or work experience was recorded from this résumé."
-msgstr "इस रिज़्यूमे से कोई शिक्षा या कार्य अनुभव दर्ज नहीं किया गया।"
+msgid "No profile details were recorded from this résumé."
+msgstr "इस रेज़्यूमे से कोई प्रोफ़ाइल विवरण दर्ज नहीं किया गया।"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Certifications"
+msgstr "प्रमाणपत्र"

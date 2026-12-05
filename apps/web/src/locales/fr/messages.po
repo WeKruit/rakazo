@@ -6575,9 +6575,13 @@ msgid "Could not request the résumé review. Try again."
 msgstr "Impossible de demander la lecture du CV. Réessayez."
 
 #: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Read this résumé for {candidateName}. Record the education and work experience supported by the original and check who the résumé belongs to."
-msgstr "Lis ce CV pour {candidateName}. Consigne les études et les expériences attestées par l’original et vérifie à qui appartient le CV."
+msgid "Read this résumé for {candidateName}. Record all profile details supported by the original and check who the résumé belongs to."
+msgstr "Lis ce CV pour {candidateName}. Consigne toutes les informations du profil étayées par l’original et vérifie à qui il appartient."
 
 #: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "No education or work experience was recorded from this résumé."
-msgstr "Aucune formation ni expérience professionnelle n’a été consignée à partir de ce CV."
+msgid "No profile details were recorded from this résumé."
+msgstr "Aucune information de profil n’a été consignée à partir de ce CV."
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Certifications"
+msgstr "Certifications"

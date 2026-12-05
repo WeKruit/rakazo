@@ -68,18 +68,45 @@ export const ResolveMailMaterialsInput = MailDispositionSchema.extend({
 export type MailDisposition = z.infer<typeof MailDispositionSchema>;
 export type ResolveMailMaterials = z.infer<typeof ResolveMailMaterialsInput>;
 export const ReadMailFilesInput = original.extend({ operation: z.literal("read_mail_files") });
-export const ResumeProfileSchema = z.strictObject({
+const resumeOwner = z.strictObject({
   identity: z.enum(["matched", "unconfirmed"]),
-  ownerIdentityQuote: z.string().trim().min(1).max(1000).optional().describe("Exact résumé heading that identifies its owner by name or contact. Exclude referrals, recipients and quoted third parties."),
-  education: z.array(z.string().trim().min(1)),
-  experience: z.array(z.string().trim().min(1)),
+  ownerIdentityQuote: z.string().trim().min(1).max(1000).optional().describe("Exact résumé heading identifying the subject."),
 });
+const evidenceQuote = z.string().trim().min(1);
+const sectionQuotes = z.array(evidenceQuote).min(1);
+const resumeSection = z.discriminatedUnion("kind", [
+  z.strictObject({
+    kind: z.enum(["education", "experience", "skills", "projects", "certifications", "languages"]),
+    quotes: sectionQuotes,
+  }),
+  z.strictObject({kind: z.literal("other"), heading: evidenceQuote, quotes: sectionQuotes}),
+]);
+export const ResumeProfileSchema = resumeOwner.extend({sections: z.array(resumeSection)});
+const storedResumeProfile = z.union([
+  ResumeProfileSchema,
+  resumeOwner.extend({education: z.array(evidenceQuote), experience: z.array(evidenceQuote)}),
+]);
+export type StoredResumeProfile = z.infer<typeof storedResumeProfile>;
+
+export function needsResumeReview(profile: StoredResumeProfile | undefined) {
+  return !profile || !("sections" in profile);
+}
+
+export function resumeProfileSections(profile: StoredResumeProfile): z.infer<typeof resumeSection>[] {
+  if ("sections" in profile) return profile.sections;
+  return [
+    {kind: "education" as const, quotes: profile.education},
+    {kind: "experience" as const, quotes: profile.experience},
+  ].filter(section => section.quotes.length > 0);
+}
+
 export const ArchiveMailMaterialInput = original
   .extend({
     operation: z.literal("archive_material").describe(
       "File the original on the person's role candidate profile. The recruiter sees contacts under Contact details and other filed originals under Candidate-submitted materials.",
     ),
     resumeProfile: ResumeProfileSchema.optional(),
+    reviewReceiptId: Id.optional(),
     ownerEmail: z.email(),
     ownerQuote: z
       .string()
@@ -110,7 +137,8 @@ export const ArchiveMailMaterialInput = original
   )
   .refine((x) => !x.sharing || x.category === "sharing_permission", "Only a sharing statement carries permission")
   .refine((x) => x.resumeProfile?.identity !== "matched" || Boolean(x.resumeProfile.ownerIdentityQuote), "A matched résumé requires its owner identity quote")
-  .refine((x) => !x.resumeProfile || x.category === "resume", "Only a résumé carries education and experience")
+  .refine((x) => !x.resumeProfile || x.category === "resume", "Only a résumé carries profile evidence")
+  .refine((x) => !x.reviewReceiptId || x.category === "resume", "Only a résumé receipt accepts a review")
   .refine((x) => !x.currentResume || x.category === "resume", "Only a résumé can be current");
 export type ArchiveMailMaterial = z.infer<typeof ArchiveMailMaterialInput>;
 
@@ -122,8 +150,15 @@ const savedFile = z.strictObject({
   sha256: z.string().regex(/^[a-f0-9]{64}$/),
   target: z.union([z.strictObject({ groupId: Id }), z.strictObject({ botId: Id })]),
 });
+// Reconstruct the original filing independently of the schema used by an earlier review.
+export function readArchiveSource(request: unknown) {
+  if (!request || typeof request !== "object") return;
+  const { resumeProfile: _, reviewReceiptId: __, ...source } = request as Record<string, unknown>;
+  return ArchiveMailMaterialInput.safeParse(source).data;
+}
+
 export const ArchivedMailMaterialSchema = original.extend({
-  resumeProfile: ResumeProfileSchema.optional(),
+  resumeProfile: storedResumeProfile.optional(),
   inboxId: Id,
   candidateKey: Id,
   receivedAt: IsoDate,
@@ -175,6 +210,13 @@ const listedMaterial = ArchivedMailMaterialSchema.extend({
   ]),
 });
 export type ListedMailMaterial = z.infer<typeof listedMaterial>;
+export function hasReadableResumeSource(item: ListedMailMaterial) {
+  const source = item.source;
+  return item.category === "resume" && (
+    source.kind === "text" || source.kind === "attachment" ||
+    (source.kind === "url" && Boolean(source.driveAccess?.savedCopy))
+  );
+}
 export const ListCandidateMaterialsOutput = z.strictObject({
   status: z.enum(["identity_unresolved", "no_archived_materials", "available", "files_removed"]),
   items: z.array(listedMaterial),

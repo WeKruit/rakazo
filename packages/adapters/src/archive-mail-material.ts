@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import type { ArchiveMailMaterial } from "@rakazo/contracts";
-import { ArchivedMailMaterialSchema, ArchiveMailMaterialInput } from "@rakazo/contracts";
+import { ArchivedMailMaterialSchema, readArchiveSource } from "@rakazo/contracts";
 import { candidateMailDispatchLock, IsolationError, roleMaterialCandidateIdentities } from "@rakazo/db";
 import type { ToolCall } from "./agent-session/tools/contract.js";
 import { effectKey } from "./agent-session/tools/effects.js";
@@ -18,9 +18,10 @@ import {
 // Ownership is verified from the current original on every call. Different quotes can establish
 // the same owner, and email address casing does not change the agent's filing decision.
 function decision(request: unknown, includeProfile = true) {
-  const parsed = ArchiveMailMaterialInput.safeParse(request).data;
+  const parsed = readArchiveSource(request);
   if (!parsed) return null;
-  const { ownerQuote: _, ownerEmail, resumeProfile, ...rest } = parsed;
+  const { ownerQuote: _, ownerEmail, ...rest } = parsed;
+  const resumeProfile = request && typeof request === "object" && "resumeProfile" in request && request.resumeProfile;
   return { ...rest, ...(includeProfile && resumeProfile ? {resumeProfile} : {}), ownerEmail: ownerEmail.toLowerCase() };
 }
 
@@ -71,7 +72,7 @@ export async function archiveMailMaterial(
       isDeepStrictEqual(decision(original.request, false), decision(input, false)))) throw new IsolationError();
     if (original.status === "completed") {
       if (
-        !previous ||
+        !previous || (input.reviewReceiptId && original.id !== input.reviewReceiptId) ||
         previous.candidateKey !== candidateKey ||
         previous.inboxId !== inboxId ||
         (candidateKey.startsWith("crm:") &&
@@ -91,7 +92,17 @@ export async function archiveMailMaterial(
     if (original.status !== "intended" && original.status !== "executing")
       throw Error("The earlier material filing failed. Verify the original and file it again.");
   }
-  const drive = source.kind === "url" && driveFileReference(source.url);
+  // A review references the saved version, including a Drive copy that may since have changed.
+  if (input.reviewReceiptId) {
+    if (!input.resumeProfile) throw new IsolationError("Read and quote the selected résumé before filing its review.");
+    const receipt = await prisma.externalEffect.findFirst({where: {...scope, id: input.reviewReceiptId, status: "completed"}});
+    const selected = ArchivedMailMaterialSchema.safeParse(receipt?.result).data;
+    if (!receipt || !selected || selected.category !== "resume" || selected.inboxId !== inboxId ||
+      selected.candidateKey !== candidateKey || !isDeepStrictEqual(decision(receipt.request, false), decision(input, false)))
+      throw new IsolationError();
+    material.source = selected.source;
+  }
+  const drive = !input.reviewReceiptId && source.kind === "url" && driveFileReference(source.url);
   if (drive && source.kind === "url")
     source.driveAccess = await readDriveAccess(deps, turn, material, source.url);
 
@@ -107,6 +118,7 @@ export async function archiveMailMaterial(
       (await tx.externalEffect.findFirst({
         where: {
           ...scope,
+          ...(input.reviewReceiptId ? {id: input.reviewReceiptId} : {}),
           status: "completed",
           AND: [
             { result: { path: ["inboxId"], equals: inboxId } },
@@ -133,6 +145,7 @@ export async function archiveMailMaterial(
           data: {status: "completed", result: latest.id}});
       return {...latest, result: material};
     }
+    if (input.reviewReceiptId) throw new IsolationError("The selected résumé receipt changed during review.");
     if (
       latest &&
       isDeepStrictEqual(decision(latest.request), filing) &&
