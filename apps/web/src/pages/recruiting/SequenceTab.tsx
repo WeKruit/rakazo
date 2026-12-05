@@ -272,7 +272,9 @@ export function SequenceTab(
       refreshSignal: (props.refreshSignal ?? 0) + reload,
     },
     selection,
-    campaignScope,
+    // Only a chosen campaign belongs to the CRM scope; the role's own campaign is read once
+    // instead of again when the CRM binding finishes loading.
+    selection ? campaignScope : undefined,
   );
   const savedRead = useCrmData(
     crm,

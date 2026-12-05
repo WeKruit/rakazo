@@ -14,6 +14,11 @@ test.beforeEach(async ({ page }) => {
   await page.routeWebSocket(/ws:\/\/(?:127\.0\.0\.1|localhost):\d+\//, () => {});
   await page.route("**/*", async (route) => {
     const url = new URL(route.request().url());
+    // Company logos look up each company's site; this fixture knows none.
+    if (url.pathname === "/rpc/links/companySites") {
+      const { names } = route.request().postDataJSON().json as { names: string[] };
+      return route.fulfill({ json: { json: { sites: names.map(() => ({ host: null })) } } });
+    }
     if (url.pathname.startsWith("/rpc/")) {
       found.push(`Unexpected application request: ${url.pathname}`);
       return route.abort();
@@ -68,7 +73,7 @@ for (const size of [
     ).toHaveAttribute("href", "https://example.test/school");
     const missingSources = table
       .getByRole("row")
-      .filter({ has: page.getByRole("button", { name: "Morgan Sample", exact: true }) });
+      .filter({ has: page.getByRole("button", { name: "View Morgan Sample", exact: true }) });
     await expect(missingSources.locator("img")).toHaveCount(0);
     await expect(
       missingSources.getByRole("link", { name: "Example University", exact: true }),
@@ -82,7 +87,7 @@ for (const size of [
     await noOverflow(page);
     await captureScreenshot(page, testInfo, `contacts-table-${size.width}`);
 
-    const person = table.getByRole("button", { name: "Avery Example", exact: true });
+    const person = table.getByRole("button", { name: "View Avery Example", exact: true });
     await person.focus();
     await page.keyboard.press("Enter");
     await expect(page.getByLabel("Opened candidate")).toHaveText("avery");

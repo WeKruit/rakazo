@@ -8,7 +8,7 @@ test("cold contacts retain directory, keyboard detail navigation, and return foc
   await page.emulateMedia({ colorScheme: "light" });
   const fixture = await mockRecruitingApp(page);
   await page.goto(`/app/g/${appGroupId}?view=contacts`);
-  const person = page.getByRole("button", { name: "Avery Example", exact: true }).first();
+  const person = page.getByRole("button", { name: "View Avery Example", exact: true }).first();
   await expect(person).toBeVisible();
   const layout = page.getByRole("group", { name: "Contact layout", exact: true });
   await layout.getByRole("button", { name: "Cards", exact: true }).click();
