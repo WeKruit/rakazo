@@ -556,3 +556,4 @@ that repeats into the existing line instead of adding another.
 - 2026-12-05: When a recruiter chooses a version for later work, confirm its durable reference before reporting it as recorded. A chat acknowledgment alone cannot demonstrate that the next session can retrieve it.
 - 2026-12-05: Verify the full journey from an original search or résumé through a later update to the reopened profile. Exercise partial, overlapping and conflicting records as the same recruiter; successful parsing alone does not check preservation.
 - 2026-12-05: Verify the nested input schema and the correction received after a rejected call through the native SDK. A pending résumé review should carry the same schema that validates its write and identify any unmatched citations by field path.
+- 2026-12-05: Pair a current-role status question with an explicit cross-role request in recruiter acceptance. Check the scope of the final answer as well as the accuracy of its receipts.
