@@ -6584,3 +6584,7 @@ msgstr "无法提交简历读取请求，请重试。"
 #: src/pages/recruiting/CandidateMailMaterials.tsx
 msgid "Read this résumé for {candidateName}. Record the education and work experience supported by the original and check who the résumé belongs to."
 msgstr "请读取 {candidateName} 的这份简历。记录原文支持的教育背景和工作经历，并核对简历属于谁。"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "No education or work experience was recorded from this résumé."
+msgstr "这份简历尚未记录任何教育背景或工作经历。"

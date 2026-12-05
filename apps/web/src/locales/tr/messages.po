@@ -6577,3 +6577,7 @@ msgstr "Özgeçmiş incelemesi istenemedi. Tekrar deneyin."
 #: src/pages/recruiting/CandidateMailMaterials.tsx
 msgid "Read this résumé for {candidateName}. Record the education and work experience supported by the original and check who the résumé belongs to."
 msgstr "{candidateName} için bu özgeçmişi oku. Asıl belgede yer alan eğitimi ve iş deneyimini kaydet ve özgeçmişin kime ait olduğunu kontrol et."
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "No education or work experience was recorded from this résumé."
+msgstr "Bu özgeçmişten eğitim veya iş deneyimi kaydedilmedi."

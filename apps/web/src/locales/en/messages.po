@@ -6580,3 +6580,7 @@ msgstr "Could not request the résumé review. Try again."
 #: src/pages/recruiting/CandidateMailMaterials.tsx
 msgid "Read this résumé for {candidateName}. Record the education and work experience supported by the original and check who the résumé belongs to."
 msgstr "Read this résumé for {candidateName}. Record the education and work experience supported by the original and check who the résumé belongs to."
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "No education or work experience was recorded from this résumé."
+msgstr "No education or work experience was recorded from this résumé."

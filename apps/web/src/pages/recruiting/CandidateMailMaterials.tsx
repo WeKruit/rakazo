@@ -137,6 +137,9 @@ function Material({ item, candidateName, conversation }: { item: ListedMailMater
           {item.resumeProfile.identity === "unconfirmed" && (
             <p className="font-medium"><Trans>Résumé owner unconfirmed</Trans></p>
           )}
+          {item.resumeProfile.education.length === 0 && item.resumeProfile.experience.length === 0 && (
+            <p><Trans>No education or work experience was recorded from this résumé.</Trans></p>
+          )}
           {([
             [t`Education`, item.resumeProfile.education],
             [t`Experience`, item.resumeProfile.experience],

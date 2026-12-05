@@ -6577,3 +6577,7 @@ msgstr "Impossible de demander la lecture du CV. Réessayez."
 #: src/pages/recruiting/CandidateMailMaterials.tsx
 msgid "Read this résumé for {candidateName}. Record the education and work experience supported by the original and check who the résumé belongs to."
 msgstr "Lis ce CV pour {candidateName}. Consigne les études et les expériences attestées par l’original et vérifie à qui appartient le CV."
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "No education or work experience was recorded from this résumé."
+msgstr "Aucune formation ni expérience professionnelle n’a été consignée à partir de ce CV."

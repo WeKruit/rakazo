@@ -6577,3 +6577,7 @@ msgstr "Не удалось запросить проверку резюме. П
 #: src/pages/recruiting/CandidateMailMaterials.tsx
 msgid "Read this résumé for {candidateName}. Record the education and work experience supported by the original and check who the résumé belongs to."
 msgstr "Прочитай резюме для {candidateName}. Запиши образование и опыт работы, подтверждённые оригиналом, и проверь, кому принадлежит резюме."
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "No education or work experience was recorded from this résumé."
+msgstr "Из этого резюме не были записаны сведения об образовании или опыте работы."

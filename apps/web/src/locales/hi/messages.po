@@ -6577,3 +6577,7 @@ msgstr "रिज़्यूमे की समीक्षा का अन�
 #: src/pages/recruiting/CandidateMailMaterials.tsx
 msgid "Read this résumé for {candidateName}. Record the education and work experience supported by the original and check who the résumé belongs to."
 msgstr "{candidateName} के लिए यह रिज़्यूमे पढ़ें। मूल दस्तावेज़ में दर्ज शिक्षा और कार्य अनुभव लिखें और जाँचें कि रिज़्यूमे किसका है।"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "No education or work experience was recorded from this résumé."
+msgstr "इस रिज़्यूमे से कोई शिक्षा या कार्य अनुभव दर्ज नहीं किया गया।"
