@@ -82,6 +82,9 @@ const resumeSection = z.discriminatedUnion("kind", [
   z.strictObject({kind: z.literal("other"), heading: evidenceQuote, quotes: sectionQuotes}),
 ]);
 export const ResumeProfileSchema = resumeOwner.extend({sections: z.array(resumeSection)});
+// Exposed with pending originals so the receiving agent gets precisely the contract
+// enforced by archive_material, including each section variant and citation field.
+export const resumeProfileInputSchema = z.toJSONSchema(ResumeProfileSchema, {io: "input"});
 const storedResumeProfile = z.union([
   ResumeProfileSchema,
   resumeOwner.extend({education: z.array(evidenceQuote), experience: z.array(evidenceQuote)}),

@@ -31,11 +31,17 @@ export async function verifyResumeProfile(
   }
   const original = normalized(text);
   if (!original) throw new IsolationError("Read the exact résumé contents before filing profile evidence.");
-  for (const section of profile.sections) {
-    const passages = section.kind === "other" ? [section.heading, ...section.quotes] : section.quotes;
-    if (!passages.every(quote => original.includes(normalized(quote))))
-      throw new IsolationError("Every résumé entry and custom heading must quote the selected original.");
+  const unmatched: string[] = [];
+  for (const [index, section] of profile.sections.entries()) {
+    const path = `resumeProfile.sections[${index}]`;
+    if (section.kind === "other" && !original.includes(normalized(section.heading)))
+      unmatched.push(path + ".heading");
+    for (const [line, quote] of section.quotes.entries()) {
+      if (!original.includes(normalized(quote))) unmatched.push(`${path}.quotes[${line}]`);
+    }
   }
+  if (unmatched.length)
+    throw new IsolationError("Quote the selected original exactly at: " + unmatched.join(", ") + ".");
   if (profile.identity === "matched") {
     const quote = normalized(profile.ownerIdentityQuote ?? "");
     if (!quote || !original.includes(quote))

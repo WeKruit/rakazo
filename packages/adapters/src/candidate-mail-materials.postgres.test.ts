@@ -1775,7 +1775,11 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
     await prisma.externalEffect.update({where:{id:old.id},data:{
       request:{...source, resumeProfile:oldProfile}, result:{...old.result as object,resumeProfile:oldProfile},
     }});
-    expect(await list()).toMatchObject({ resumesToReview: expect.arrayContaining([
+    expect(await list()).toMatchObject({
+      resumeProfileInputSchema: {properties:{sections:{type:"array",items:{oneOf:expect.arrayContaining([
+        expect.objectContaining({required:["kind","quotes"],properties:expect.objectContaining({quotes:expect.objectContaining({type:"array"})})}),
+      ])}}}},
+      resumesToReview: expect.arrayContaining([
       { materialReceiptId: legacy.materialReceiptId, archiveInput: {...source, reviewReceiptId:legacy.materialReceiptId} },
     ]) });
     const review = {...source, reviewReceiptId:legacy.materialReceiptId};
@@ -1785,9 +1789,9 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
       run({...review, resumeProfile:profile}),
     ]).then(results => expect(results.map(r => (r as {materialReceiptId:string}).materialReceiptId))
       .toEqual([legacy.materialReceiptId, legacy.materialReceiptId]));
-    await expect(run({ ...review, resumeProfile: { ...profile, sections:[{kind:"skills",quotes:["Invented skill"]}] } }))
-      .rejects.toThrow(/quote/i);
-    await expect(run({ ...review, resumeProfile: { ...profile, sections:[{kind:"other",heading:"Invented heading",quotes:["A Field Atlas, 2021"]}] } })).rejects.toThrow(/quote/i);
+    await expect(run({ ...review, resumeProfile: { ...profile, sections:[{kind:"skills",quotes:["RNA sequencing","Invented skill"]}] } }))
+      .rejects.toThrow("resumeProfile.sections[0].quotes[1]");
+    await expect(run({ ...review, resumeProfile: { ...profile, sections:[{kind:"other",heading:"Invented heading",quotes:["A Field Atlas, 2021"]}] } })).rejects.toThrow("resumeProfile.sections[0].heading");
     const filed = await run({ ...review, resumeProfile: profile }) as { materialReceiptId: string };
     expect(filed.materialReceiptId).toBe(legacy.materialReceiptId);
     expect(await run({ ...review, resumeProfile: profile })).toMatchObject({ materialReceiptId: filed.materialReceiptId });

@@ -476,10 +476,12 @@ export function createClaudeToolServer(
       return decision("deny", "This agent does not have this tool.");
     }
     const run = await active();
-    const args = parseConnectorToolArgs(
-      t.parameters as Record<string, unknown>,
-      tool_input as Record<string, unknown>,
-    );
+    let args: Record<string, unknown>;
+    try {
+      args = parseConnectorToolArgs(t.parameters as Record<string, unknown>, tool_input as Record<string, unknown>);
+    } catch (error) {
+      return decision("deny", error instanceof Error ? error.message : "Invalid tool input.");
+    }
     await run.started(name, id, args);
     const guard = await config.checkTool({
       runId: run.id,

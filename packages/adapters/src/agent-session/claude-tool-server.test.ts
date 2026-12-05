@@ -19,6 +19,7 @@ import {
 } from "./claude-tool-server.js";
 import type { ClaudeRecruitingConfig } from "./session-load.js";
 import { parametersFor } from "./tools/parameters.js";
+import { recruitingToolText } from "./tools/recruiting/definition.js";
 
 async function fixture(
   answer?: ClaudeCardAnswer,
@@ -42,6 +43,7 @@ async function fixture(
     toolSet: {
       activeTools: ["send_mail"],
       tools: [
+        {name: "recruiting_notes", ...recruitingToolText("recruiting_notes"), execute},
         {
           name: "ask_user",
           description: "Ask the recruiter",
@@ -447,6 +449,30 @@ describe("product tools on the Claude SDK", () => {
     } finally {
       await f.client.close();
     }
+  });
+  it.each([
+    { title: "Education", quote: "Example University" },
+    { kind: "education", quote: "Example University" },
+    { label: "education", entries: ["Example University"] },
+  ])("returns the advertised item schema when a nested section is invalid (%j)", async section => {
+    const f = await fixture();
+    try {
+      const catalog = (await f.client.listTools()).tools;
+      const tool = catalog.find(t => t.name === "recruiting_notes")!;
+      const spec = (tool.inputSchema.oneOf as Array<{properties: {operation: {const: string}; resumeProfile: {properties:{sections:{items: unknown}}}}}>)
+        .find(v => v.properties.operation.const === "archive_material")!
+        .properties.resumeProfile.properties.sections.items;
+      const input = {operation:"archive_material",sourceId:"mail",providerMessageId:"msg",ownerEmail:"cv@example.test",
+        category:"resume",source:{kind:"attachment",artifactId:"file"},
+        resumeProfile:{identity:"unconfirmed",sections:[section]}};
+      const denied = await f.before("invalid-section",{tool_name:"mcp__recruiting__recruiting_notes",tool_input:input});
+      expect(denied).toMatchObject({permissionDecision:"deny",permissionDecisionReason: expect.stringContaining(JSON.stringify(spec))});
+      expect(f.execute).not.toHaveBeenCalled();
+      const corrected = {...input,resumeProfile:{identity:"unconfirmed",sections:[{kind:"education",quotes:["Example University"]}]}};
+      expect(await f.before("corrected",{tool_name:"mcp__recruiting__recruiting_notes",tool_input:corrected})).toMatchObject({permissionDecision:"allow"});
+      await f.client.callTool({name:"recruiting_notes",arguments:corrected,_meta:{"claudecode/toolUseId":"corrected"}});
+      expect(f.execute).toHaveBeenCalledOnce();
+    } finally { await f.client.close(); }
   });
   it("offers the assigned schema and parks the first native call on its product approval card", async () => {
     const f = await fixture();

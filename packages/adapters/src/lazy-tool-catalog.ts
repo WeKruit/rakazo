@@ -1,5 +1,6 @@
 import type { ConnectorCall, ConnectorTool } from "@rakazo/adapter-kit";
 import { z } from "zod";
+import { localSchemaReference } from "./openai-tool-parameters.js";
 
 export const DIRECT_TOOL_LIMIT = 20;
 export const TOOL_SEARCH_LIMIT = 10;
@@ -168,6 +169,29 @@ export function operationParameterVariants(schema: Record<string, unknown>) {
   });
 }
 
+// Zod summarizes failed union branches as "Invalid input". Return the declared field shape
+// at that path so an agent can correct the call without guessing its nested argument names.
+function toolArgumentDiagnostic(error: z.ZodError, schema: Record<string, unknown>, root: Record<string, unknown>) {
+  const summary = z.prettifyError(error);
+  const issue = error.issues.find(i => i.code === "invalid_union" && i.path.length);
+  if (!issue) return summary;
+  function resolve(value: unknown): Record<string, unknown> | undefined {
+    if (!value || typeof value !== "object") return;
+    const field = value as Record<string, unknown>;
+    const node = typeof field.$ref === "string" ? localSchemaReference(root, field.$ref) : field;
+    if (node && typeof node === "object") return node as Record<string, unknown>;
+  }
+  let node = resolve(schema);
+  for (const key of issue.path) {
+    if (!node) return summary;
+    if (typeof key === "number") node = resolve(node.items);
+    else if (typeof key === "string") node = resolve(resolve(node.properties)?.[key]);
+    else return summary;
+  }
+  if (!node) return summary;
+  return summary + "\nExpected JSON Schema at " + JSON.stringify(issue.path) + ": " + JSON.stringify(node);
+}
+
 export function parseConnectorToolArgs(
   inputSchema: Record<string, unknown>,
   args: Record<string, unknown>,
@@ -188,9 +212,9 @@ export function parseConnectorToolArgs(
       const { signature, variant } = match[0]!;
       const selected = z.fromJSONSchema({ ...variant, $defs: inputSchema.$defs } as never).safeParse(args);
       if (!selected.success)
-        throw new Error(`Expected ${signature}. ${z.prettifyError(selected.error)}`);
+        throw new Error(`Expected ${signature}. ${toolArgumentDiagnostic(selected.error, variant, inputSchema)}`);
     }
-    throw new Error(`Tool arguments are invalid: ${z.prettifyError(parsed.error)}`);
+    throw new Error(`Tool arguments are invalid: ${toolArgumentDiagnostic(parsed.error, inputSchema, inputSchema)}`);
   }
   return parsed.data as Record<string, unknown>;
 }

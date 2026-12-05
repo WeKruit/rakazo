@@ -2,6 +2,7 @@ import {
   hasReadableResumeSource,
   needsResumeReview,
   readArchiveSource,
+  resumeProfileInputSchema,
   RecruitingCrmTargetToolInputSchema,
   RecruitingNotesToolInputSchema,
   RecruitingProfilesToolInputSchema,
@@ -153,7 +154,7 @@ export function recordTools(
           const source = readArchiveSource(row.request);
           return source ? [{materialReceiptId: row.id, archiveInput: {...source, reviewReceiptId: row.id}}] : [];
         });
-        return { ...materials, ...(resumesToReview.length ? { resumesToReview } : {}),
+        return { ...(resumesToReview.length ? {resumeProfileInputSchema, resumesToReview} : {}), ...materials,
           sharingEvidence: sharingEvidence(materials.items), surface: "role_candidate_profile" };
       }
       if (input.operation === "read_mail_files") return readMailFiles(deps, turn, input);
