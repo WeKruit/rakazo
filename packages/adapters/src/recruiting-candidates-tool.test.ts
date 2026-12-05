@@ -444,6 +444,7 @@ describe("native saved candidate reads", () => {
           name: "B",
           company: "Example",
           shortlisted: true,
+          qualification: { state: "pending", reason: "Awaiting sourced evidence for the current requirements." },
           ranking: {
             source: "exa",
             state: "current",
@@ -478,6 +479,7 @@ describe("native saved candidate reads", () => {
           score: 70,
           gradeReason: "Confirmed duties",
           gradeSourceEffectId: "native-receipt",
+          qualification: "pending",
         },
         { candidateKey: "c", grade: null },
       ],

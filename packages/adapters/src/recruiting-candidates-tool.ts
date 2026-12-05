@@ -695,6 +695,7 @@ export async function executeRecruitingCandidatesTool(
               score: item.ranking?.source === "exa" ? item.ranking.score : null,
               gradeReason: item.ranking?.source === "exa" ? item.ranking.reason : null,
               gradeSourceEffectId: item.ranking?.providerEffectId ?? null,
+              ...(item.qualification ? { qualification: item.qualification.state } : {}),
               ...(person?.round !== undefined ? { shownInRound: person.round } : {}),
               ...(person?.verdict ? { recruiterVerdict: person.verdict } : {}),
             };
