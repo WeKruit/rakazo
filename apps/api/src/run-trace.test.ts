@@ -26,9 +26,7 @@ function setup() {
     payload,
   });
   const prisma = {
-    user: {
-      findUnique: vi.fn().mockResolvedValue({ email: "staff@wekruit.com", emailVerified: true }),
-    },
+    $queryRaw: vi.fn().mockResolvedValue([{ operator: true }]),
     run: { findFirst: vi.fn().mockResolvedValue(run) },
     event: {
       findMany: vi.fn().mockResolvedValue([
@@ -299,19 +297,13 @@ it("rejects malformed timing instead of inventing a model duration", async () =>
   ).toMatchObject({ durationMs: null, startedAt: at(8).toISOString() });
 });
 
-it.each([
-  { email: "external@example.test", emailVerified: true },
-  { email: "staff@wekruit.com", emailVerified: false },
-  { email: "staff@wekruit.com.evil.test", emailVerified: true },
-])(
-  "denies token traces even to a deployment owner without verified operator membership (%j)",
-  async (user) => {
-    const { db, prisma } = setup();
-    prisma.user.findUnique.mockResolvedValue(user);
-    await expect(
-      readRunTrace(db, actor, { runId: "run", includeDiagnostics: true }),
-    ).rejects.toMatchObject({ code: "FORBIDDEN" });
-    expect(prisma.run.findFirst).not.toHaveBeenCalled();
-    expect(prisma.usageRecord.findMany).not.toHaveBeenCalled();
-  },
-);
+it("denies token traces to a deployment owner without verified operator membership", async () => {
+  const { db, prisma } = setup();
+  prisma.$queryRaw.mockResolvedValue([{ operator: false }]);
+  await expect(
+    readRunTrace(db, actor, { runId: "run", includeDiagnostics: true }),
+  ).rejects.toMatchObject({ code: "FORBIDDEN" });
+  expect(prisma.$queryRaw).toHaveBeenCalledWith(expect.anything(), actor.userId, "wekruit.com");
+  expect(prisma.run.findFirst).not.toHaveBeenCalled();
+  expect(prisma.usageRecord.findMany).not.toHaveBeenCalled();
+});
