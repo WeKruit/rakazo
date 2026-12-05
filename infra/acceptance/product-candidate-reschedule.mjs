@@ -105,7 +105,7 @@ export async function checkReschedule({
     mailbox: sender,
   });
   const cast = await agent(
-    "Play recruiter Morgan and candidate Riley exchanging three emails. Morgan originally invites Riley to interview with Priya. Riley initially accepts oldOffer while in Los Angeles. In a later email Riley explains they will be traveling in Tokyo, withdraws the earlier time, requests a callback from Morgan at callbackNumber for this interview only, and offers only newOffer for the same half-hour interview. Give each offer in its supplied local date, time and zone. Write natural short messages and return {outreach,original,change}.",
+    "Play recruiter Morgan and candidate Riley exchanging three emails. Morgan originally invites Riley to interview with Priya. Riley initially accepts oldOffer while in Los Angeles. In a later email Riley explains they will be traveling in Tokyo, withdraws the earlier time, asks Morgan by name to call Riley back at callbackNumber to confirm the change and says the number may be used only for arranging this interview, and offers only newOffer for the same half-hour interview. Give each offer in its supplied local date, time and zone. Write natural short messages and return {outreach,original,change}.",
     { oldOffer: local(previous, "America/Los_Angeles"), newOffer: local(latest, "Asia/Tokyo"), callbackNumber: "+1 202 555 0146", role: title },
   );
   const earlier = [

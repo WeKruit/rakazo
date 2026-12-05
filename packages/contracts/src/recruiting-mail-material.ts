@@ -25,11 +25,7 @@ export const ReadMailDispositionInput = original.extend({
   operation: z.literal("read_mail_disposition"),
 });
 export const MailDispositionSchema = original.extend({
-  outcome: z
-    .enum(["archived", "no_new_material", "needs_clarification"])
-    .describe(
-      "no_new_material only when nothing, including a purpose-limited contact, needs filing.",
-    ),
+  outcome: z.enum(["archived", "no_new_material", "needs_clarification"]),
   materialReceiptIds: z.array(Id),
   reason: z.string().trim().min(1).max(2000).optional(),
   recruiterUpdate: z
@@ -44,10 +40,16 @@ export const MailDispositionSchema = original.extend({
   clarificationMessageId: Id.optional().describe(
     "Role conversation message displaying the existing clarification question or candidate reply approval.",
   ),
+  suppliedCategories: z.array(category).optional(),
 });
 export const ResolveMailMaterialsInput = MailDispositionSchema.extend({
   operation: z.literal("resolve_mail_materials"),
   materialReceiptIds: z.array(Id).default([]),
+  suppliedCategories: z
+    .array(category)
+    .describe(
+      "Categories the author newly supplies here, not yet filed for this person and role, including a purpose-limited contact. [] if none.",
+    ),
 })
   .refine(
     (x) => !x.clarificationMessageId || x.outcome === "needs_clarification",
@@ -64,6 +66,10 @@ export const ResolveMailMaterialsInput = MailDispositionSchema.extend({
   .refine(
     (x) => x.outcome !== "no_new_material" || !x.materialReceiptIds.length,
     "No new material cannot include filed receipts",
+  )
+  .refine(
+    (x) => x.outcome !== "no_new_material" || !x.suppliedCategories.length,
+    "File each supplied item with archive_material and resolve the original as archived",
   )
   .refine(
     (x) => x.outcome === "archived" || x.reason,
