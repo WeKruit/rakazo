@@ -552,3 +552,4 @@ that repeats into the existing line instead of adding another.
 
 - Bind résumé education and experience to quotes in the exact filed original. Verify the document subject separately from the sender, and retain the material receipt when enriching an older filing.
 - 2026-12-05: Run the per-agent tool-description budget test when changing a recruiting tool or its schema. Check the whole Main tool set before freezing a release.
+- 2026-12-05: A résumé review passes when clicking the recruiter’s action writes source-quoted evidence to the selected original receipt and the profile shows it after reopening. Reading the attachment or creating a note alone does not exercise that path.
