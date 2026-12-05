@@ -121,7 +121,7 @@ export const ArchiveMailMaterialInput = original
       ),
     category,
     sharing: sharing.optional(),
-    preferredContact: z.boolean().optional().describe("For category contact only. Omit for all other categories."),
+    preferredContact: z.boolean().optional().describe("True only for a standing contact preference expressed for this role. For use limited to one purpose or occasion, file the contact with its exact restriction and leave it unpreferred. Omit for non-contact materials."),
     channel: z.string().trim().min(1).max(80).optional().describe("For category contact only. The contact method supplied by the candidate. Omit for every other category."),
     source: z.discriminatedUnion("kind", [link, attachment, excerpt, textRange]),
     currentResume: z.literal(true).optional(),

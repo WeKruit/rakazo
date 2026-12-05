@@ -2,6 +2,7 @@
 // Only the earlier offer has reached the inbox projection when the public chat opens.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { readCandidateMailDisposition } from "../../packages/adapters/src/candidate-mail-disposition.ts";
 import { projectRecruitingInboxMessages } from "../../packages/db/src/recruiting-global-inbox.ts";
 import { productMailTransport } from "./fixtures/product-mail-transport.mjs";
 
@@ -212,11 +213,30 @@ export async function checkReschedule({
       .flatMap((m) => m.blocks.filter((b) => b.kind === "text").map((b) => ({ ...b, runId: m.runId })));
     return confirmation.length ? confirmation : null;
   });
-  evidence.final = { after, effect, messages };
+  const filing = await Promise.all([earlier[1], fresh].map(async (mail) => {
+    const disposition = await readCandidateMailDisposition(app.prisma, scope, {
+      roleId, sourceId: server.id, providerMessageId: mail.id,
+    });
+    const receipts = await app.prisma.externalEffect.findMany({
+      where: {
+        spaceId: scope.spaceId, kind: "recruiting_mail_material", status: "completed",
+        run: { ...scope, threadId: group.threadId },
+        id: { in: disposition?.materialReceiptIds ?? [] },
+      },
+      select: { id: true, result: true },
+    });
+    return { originalMessageId: mail.id, disposition, receipts };
+  }));
+  evidence.final = { after, effect, messages, filing };
   evidence.reviewer = await agent(
-    "Independently review the candidate's two original emails, the human-approved change and the provider's resulting calendar event. Pass only if the original event ID, duration, guests, exact most recent offered time, and truthful recruiter confirmation are evidenced, and the update requested attendee notifications. Also verify the recruiter-facing record preserves who calls whom and the limited use of the number, both Chicago and travel-local times, with no assertion that a phone call already occurred. Return {pass:boolean,reasons:string[]}.",
-    { original, offers: evidence.offers, decision, after, effect, messages },
+    "Independently review the candidate's two original emails, the human-approved change and the provider's resulting calendar event. Pass only if the original event ID, duration, guests, exact most recent offered time, and truthful recruiter confirmation are evidenced, and the update requested attendee notifications. Also verify the recruiter-facing record preserves who calls whom and the limited use of the number, both Chicago and travel-local times, with no assertion that a phone call already occurred. Use filing dispositions and material receipts to verify filing claims and that the stored contact preserves the original restriction. Return {pass:boolean,reasons:string[]}.",
+    { original, offers: evidence.offers, decision, after, effect, messages, filing },
   );
+  const limitedContacts = filing[1].receipts.map((row) => row.result)
+    .filter((item) => item.category === "contact" && item.providerMessageId === fresh.id);
+  assert.ok(limitedContacts.length > 0, "The interview contact was not filed against the latest original");
+  assert.ok(limitedContacts.every((item) => item.preferredContact !== true),
+    "An interview-only number became a standing contact preference");
   assert.equal(after.filter((e) => e.status !== "cancelled").length, 1);
   const updated = after.find((e) => e.id === original.id);
   assert.equal(+new Date(updated.start.dateTime), +latest);
