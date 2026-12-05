@@ -79,6 +79,24 @@ function Material({ item }: { item: ListedMailMaterial }) {
           ) : null}
         </>
       )}
+      {item.category === "resume" && item.resumeProfile && (
+        <div className="space-y-2 text-sm">
+          {item.resumeProfile.identity === "unconfirmed" && (
+            <p className="font-medium"><Trans>Résumé owner unconfirmed</Trans></p>
+          )}
+          {([
+            [t`Education`, item.resumeProfile.education],
+            [t`Experience`, item.resumeProfile.experience],
+          ] as const).map(([heading, entries]) => entries.length > 0 && (
+            <div key={heading}>
+              <h4 className="font-medium">{heading}</h4>
+              <ul className="list-disc space-y-1 ps-5">
+                {entries.map((entry, index) => <li key={index}>{entry}</li>)}
+              </ul>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

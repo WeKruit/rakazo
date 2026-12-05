@@ -68,11 +68,17 @@ export const ResolveMailMaterialsInput = MailDispositionSchema.extend({
 export type MailDisposition = z.infer<typeof MailDispositionSchema>;
 export type ResolveMailMaterials = z.infer<typeof ResolveMailMaterialsInput>;
 export const ReadMailFilesInput = original.extend({ operation: z.literal("read_mail_files") });
+export const ResumeProfileSchema = z.strictObject({
+  identity: z.enum(["matched", "unconfirmed"]),
+  education: z.array(z.string().trim().min(1)),
+  experience: z.array(z.string().trim().min(1)),
+});
 export const ArchiveMailMaterialInput = original
   .extend({
     operation: z.literal("archive_material").describe(
       "File the original on the person's role candidate profile. The recruiter sees contacts under Contact details and other filed originals under Candidate-submitted materials.",
     ),
+    resumeProfile: ResumeProfileSchema.optional(),
     ownerEmail: z.email(),
     ownerQuote: z
       .string()
@@ -102,6 +108,7 @@ export const ArchiveMailMaterialInput = original
     "File the exact original statement of sharing permission",
   )
   .refine((x) => !x.sharing || x.category === "sharing_permission", "Only a sharing statement carries permission")
+  .refine((x) => !x.resumeProfile || x.category === "resume", "Only a résumé carries education and experience")
   .refine((x) => !x.currentResume || x.category === "resume", "Only a résumé can be current");
 export type ArchiveMailMaterial = z.infer<typeof ArchiveMailMaterialInput>;
 
@@ -114,6 +121,7 @@ const savedFile = z.strictObject({
   target: z.union([z.strictObject({ groupId: Id }), z.strictObject({ botId: Id })]),
 });
 export const ArchivedMailMaterialSchema = original.extend({
+  resumeProfile: ResumeProfileSchema.optional(),
   inboxId: Id,
   candidateKey: Id,
   receivedAt: IsoDate,

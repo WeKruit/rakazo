@@ -261,6 +261,22 @@ it.each(["+1 202 555 0123", null])("shows all email contacts and observed link a
   expect(drawer.textContent?.split("You can call my work number")).toHaveLength(2);
 });
 
+it.each(["matched", "unconfirmed"])("keeps résumé evidence with its original and shows ownership %s", async (identity) => {
+  materials.mockResolvedValue({ status: "available", items: [{
+    category: "resume", currentResume: true, receivedAt: checkedAt, subject: "Background",
+    sourceId: "mailbox", providerMessageId: "resume", inboxId: "inbox",
+    inboxUrl: "/app?view=inbox&mailMessage=resume", source: { kind: "url", url: "https://example.test/resume" },
+    resumeProfile: { identity, education: ["MSc, Example University"], experience: ["Engineer at Example Studio"] },
+  }] });
+  const view = await mount(<Workbench />);
+  await act(async () => button(view, "Ada")!.click());
+  await settle();
+  const source = panel(view)!.querySelector('a[href*="mailMessage=resume"]')!.closest("li")!;
+  expect(source.textContent).toContain("MSc, Example University");
+  expect(source.textContent).toContain("Engineer at Example Studio");
+  expect(source.textContent?.includes("Résumé owner unconfirmed")).toBe(identity === "unconfirmed");
+});
+
 it("stops and reallows outreach from the open contact without altering their role consideration", async () => {
   const view = await mount(<Workbench />);
   const openPermissions = async () => {
