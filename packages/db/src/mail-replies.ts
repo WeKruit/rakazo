@@ -756,6 +756,8 @@ export async function recruitingSendReceipts(
         cardStatus: row.cardStatus,
         cardMessageId: row.cardMessageId,
         approved: row.decision,
+        // Only the recruiter answers a send card.
+        decidedBy: row.decision === null ? null : ("recruiter" as const),
         answeredAt: row.decisionAt,
         ...(row.questionsWhilePending.length
           ? { questionsWhilePending: row.questionsWhilePending }

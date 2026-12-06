@@ -13,6 +13,7 @@ const candidateContact = vi.hoisted(() => vi.fn());
 const recordView = vi.hoisted(() => vi.fn());
 const followUp = vi.hoisted(() => vi.fn());
 const materials = vi.hoisted(() => vi.fn());
+const resumeHolders = vi.hoisted(() => vi.fn());
 vi.mock("./LazyViews", () => import("./lazy-views-eager"));
 vi.mock("../../lib/rpc", () => ({
   rpc: {
@@ -24,7 +25,7 @@ vi.mock("../../lib/rpc", () => ({
       roleCampaign,
       candidateContact,
       profileActivity: { recordView },
-      notes: { materials },
+      notes: { materials, resumeHolders },
     },
   },
 }));
@@ -102,6 +103,7 @@ beforeEach(() => {
   roleCampaign.mockResolvedValue({ status: "none" });
   recordView.mockResolvedValue({ recorded: true });
   materials.mockResolvedValue({ status: "no_archived_materials", items: [] });
+  resumeHolders.mockResolvedValue({ candidateKeys: [] });
   listCandidates.mockResolvedValue({ crmTarget: { bindingEffectId: "binding", target } });
   correspondence.mockResolvedValue({
     roleId: "role-1",
@@ -208,6 +210,10 @@ const button = (view: HTMLElement, name: string) =>
   );
 const panel = (view: HTMLElement) =>
   view.querySelector<HTMLElement>('[data-testid="recruiting-detail-panel"]');
+const openResume = async (view: HTMLElement) => {
+  await act(async () => button(panel(view)!, "Résumé")!.click());
+  await settle();
+};
 
 it("opens a person beside the current view and tells the chat who is open", async () => {
   const view = await mount(<Workbench />);
@@ -237,6 +243,7 @@ it.each(["+1 202 555 0123", null])("shows all email contacts and observed link a
   const view = await mount(<Workbench />);
   await act(async () => button(view, "Ada")!.click());
   await settle();
+  await openResume(view);
   const drawer = panel(view)!;
   const details = drawer.querySelector("details")!;
   if (directoryPhone) {
@@ -275,6 +282,7 @@ it.each([undefined, {identity:"unconfirmed",education:["Legacy school"],experien
   const view = await mount(<Workbench />);
   await act(async () => button(view, "Ada")!.click());
   await settle();
+  await openResume(view);
   await act(async () => button(panel(view)!, "Read résumé")!.click());
   expect(followUp).toHaveBeenCalledWith(expect.objectContaining({
     groupId:"group-1", artifactIds:["artifact-1"],
@@ -298,12 +306,29 @@ it.each(["matched", "unconfirmed"])("keeps résumé evidence with its original a
   const view = await mount(<Workbench />);
   await act(async () => button(view, "Ada")!.click());
   await settle();
+  await openResume(view);
   const source = panel(view)!.querySelector('a[href*="mailMessage=resume"]')!.closest("li")!;
   expect(source.textContent).toContain("MSc, Example University");
   expect(source.textContent).toContain("Engineer at Example Studio");
   for (const quote of ["Rust", "Atlas", "German C1", "CompTIA Network+", "Publications", "Atlas Almanac"])
     expect(source.textContent).toContain(quote);
   expect(source.textContent?.includes("Résumé owner unconfirmed")).toBe(identity === "unconfirmed");
+});
+
+it("opens a listed person straight on the résumé they sent", async () => {
+  resumeHolders.mockResolvedValue({ candidateKeys: [`crm:${ADA}`] });
+  materials.mockResolvedValue({ status: "available", items: [{
+    category: "resume", currentResume: true, receivedAt: checkedAt, subject: "Background",
+    sourceId: "mailbox", providerMessageId: "resume", inboxId: "inbox",
+    inboxUrl: "/app?view=inbox&mailMessage=resume", source: { kind: "url", url: "https://example.test/cv" },
+  }] });
+  const view = await mount(<Workbench />);
+  expect(resumeHolders).toHaveBeenCalledWith({ roleId: "role-1" });
+  await act(async () => button(view, "Read Ada's résumé")!.click());
+  await settle();
+  expect(location).toContain(`detail=resume.${ADA}`);
+  expect(panel(view)?.querySelector('a[href="https://example.test/cv"]')?.parentElement?.textContent)
+    .toContain("Current résumé");
 });
 
 it("shows a completed review with no supported résumé facts", async () => {
@@ -316,6 +341,7 @@ it("shows a completed review with no supported résumé facts", async () => {
   const view = await mount(<Workbench />);
   await act(async () => button(view, "Ada")!.click());
   await settle();
+  await openResume(view);
   expect(panel(view)?.textContent).toContain("No profile details were recorded from this résumé.");
   expect(button(panel(view)!, "Read résumé")).toBeUndefined();
 });

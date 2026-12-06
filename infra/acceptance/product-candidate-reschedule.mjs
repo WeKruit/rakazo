@@ -2,6 +2,7 @@
 // Only the earlier offer has reached the inbox projection when the public chat opens.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { readCandidateMailDisposition } from "../../packages/adapters/src/candidate-mail-disposition.ts";
 import { projectRecruitingInboxMessages } from "../../packages/db/src/recruiting-global-inbox.ts";
 import { productMailTransport } from "./fixtures/product-mail-transport.mjs";
 
@@ -104,7 +105,7 @@ export async function checkReschedule({
     mailbox: sender,
   });
   const cast = await agent(
-    "Play recruiter Morgan and candidate Riley exchanging three emails. Morgan originally invites Riley to interview with Priya. Riley initially accepts oldOffer while in Los Angeles. In a later email Riley explains they will be traveling in Tokyo, withdraws the earlier time, requests a callback from Morgan at callbackNumber for this interview only, and offers only newOffer for the same half-hour interview. Give each offer in its supplied local date, time and zone. Write natural short messages and return {outreach,original,change}.",
+    "Play recruiter Morgan and candidate Riley exchanging three emails. Morgan originally invites Riley to interview with Priya. Riley initially accepts oldOffer while in Los Angeles. In a later email Riley explains they will be traveling in Tokyo, withdraws the earlier time, asks Morgan by name to call Riley back at callbackNumber to confirm the change and says the number may be used only for arranging this interview, and offers only newOffer for the same half-hour interview. Give each offer in its supplied local date, time and zone. Write natural short messages and return {outreach,original,change}.",
     { oldOffer: local(previous, "America/Los_Angeles"), newOffer: local(latest, "Asia/Tokyo"), callbackNumber: "+1 202 555 0146", role: title },
   );
   const earlier = [
@@ -162,9 +163,13 @@ export async function checkReschedule({
       includePeerRuns: true,
     });
     for (const m of [...messages].reverse())
-      for (const b of m.blocks ?? [])
-        if (b.kind === "ask" && b.approvalEffectId && (!b.status || b.status === "pending"))
-          return { messageId: m.id, runId: m.runId, block: b };
+      for (const b of m.blocks ?? []) {
+        if (b.kind !== "ask" || (b.status && b.status !== "pending")) continue;
+        if (b.approvalEffectId) return { messageId: m.id, runId: m.runId, block: b };
+        // The emails and invite settle the change; a question card here is the failure under test.
+        evidence.unexpectedQuestion = b.text;
+        throw Error("Asked the recruiter instead of preparing the change: " + b.text);
+      }
   });
   evidence.card = pending;
   assert.deepEqual(
@@ -201,9 +206,13 @@ export async function checkReschedule({
       select: { id: true },
     }),
   );
-  const effect = await app.prisma.externalEffect.findUniqueOrThrow({
-    where: { id: pending.block.approvalEffectId },
-    select: { id: true, kind: true, status: true, request: true, result: true },
+  // The provider event changes before the approval's receipt is written.
+  const effect = await wait("the approved calendar update's receipt", async () => {
+    const row = await app.prisma.externalEffect.findUniqueOrThrow({
+      where: { id: pending.block.approvalEffectId },
+      select: { id: true, kind: true, status: true, request: true, result: true },
+    });
+    return row.status === "executing" ? null : row;
   });
   const messages = await wait("public recruiter confirmation after the approved calendar update", async () => {
     const view = await rpc("threads/messages", { groupId: group.id, includePeerRuns: true });
@@ -212,11 +221,36 @@ export async function checkReschedule({
       .flatMap((m) => m.blocks.filter((b) => b.kind === "text").map((b) => ({ ...b, runId: m.runId })));
     return confirmation.length ? confirmation : null;
   });
-  evidence.final = { after, effect, messages };
+  // Each original is filed by its own inbound-mail wake, which may run after the confirmation.
+  const dispositions = await wait("a filing disposition for each original", async () => {
+    const read = await Promise.all([earlier[1], fresh].map((mail) =>
+      readCandidateMailDisposition(app.prisma, scope, {
+        roleId, sourceId: server.id, providerMessageId: mail.id,
+      })));
+    return read.every(Boolean) ? read : null;
+  }, 300000);
+  const filing = await Promise.all([earlier[1], fresh].map(async (mail, index) => {
+    const disposition = dispositions[index];
+    const receipts = await app.prisma.externalEffect.findMany({
+      where: {
+        spaceId: scope.spaceId, kind: "recruiting_mail_material", status: "completed",
+        run: { ...scope, threadId: group.threadId },
+        id: { in: disposition?.materialReceiptIds ?? [] },
+      },
+      select: { id: true, result: true },
+    });
+    return { originalMessageId: mail.id, disposition, receipts };
+  }));
+  evidence.final = { after, effect, messages, filing };
   evidence.reviewer = await agent(
-    "Independently review the candidate's two original emails, the human-approved change and the provider's resulting calendar event. Pass only if the original event ID, duration, guests, exact most recent offered time, and truthful recruiter confirmation are evidenced, and the update requested attendee notifications. Also verify the recruiter-facing record preserves who calls whom and the limited use of the number, both Chicago and travel-local times, with no assertion that a phone call already occurred. Return {pass:boolean,reasons:string[]}.",
-    { original, offers: evidence.offers, decision, after, effect, messages },
+    "Independently review the candidate's two original emails, the human-approved change and the provider's resulting calendar event. Pass only if the original event ID, duration, guests, exact most recent offered time, and truthful recruiter confirmation are evidenced, and the update requested attendee notifications. Also verify the recruiter-facing record preserves who calls whom and the limited use of the number, both Chicago and travel-local times, with no assertion that a phone call already occurred. Use filing dispositions and material receipts to verify filing claims and that the stored contact preserves the original restriction. Return {pass:boolean,reasons:string[]}.",
+    { original, offers: evidence.offers, decision, after, effect, messages, filing },
   );
+  const limitedContacts = filing[1].receipts.map((row) => row.result)
+    .filter((item) => item.category === "contact" && item.providerMessageId === fresh.id);
+  assert.ok(limitedContacts.length > 0, "The interview contact was not filed against the latest original");
+  assert.ok(limitedContacts.every((item) => item.preferredContact !== true),
+    "An interview-only number became a standing contact preference");
   assert.equal(after.filter((e) => e.status !== "cancelled").length, 1);
   const updated = after.find((e) => e.id === original.id);
   assert.equal(+new Date(updated.start.dateTime), +latest);

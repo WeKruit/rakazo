@@ -175,7 +175,7 @@ export function SequenceRuns({
           </Button>
         </div>
       ) : null}
-      <div className="overflow-x-auto">
+      <div className="relative overflow-x-auto">
         <table className="w-full min-w-[800px] text-left text-sm">
           <thead className="border-b bg-muted/30 text-xs text-muted-foreground">
             <tr>

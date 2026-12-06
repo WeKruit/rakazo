@@ -485,9 +485,8 @@ describe("product tools on the Claude SDK", () => {
           anyOf: [{ required: ["attachmentArtifactId"] }, { required: ["replyThreadId"] }],
         },
       });
-      expect(tools.find((tool) => tool.name === "recruiting_research")?.inputSchema.properties?.initialBudget).toMatchObject({
-        anyOf: [{ type: "object", required: expect.arrayContaining(["authorizationQuote", "totalUsd"]) }, { type: "null" }],
-      });
+      // A request's target and ceiling travel on the search dispatch (2026-12-06), not here.
+      expect(tools.find((tool) => tool.name === "recruiting_research")?.inputSchema.properties).not.toHaveProperty("initialBudget");
       expect(tools.find((t) => t.name === "union_input")?.inputSchema).toMatchObject({
         type: "object",
         anyOf: expect.any(Array),

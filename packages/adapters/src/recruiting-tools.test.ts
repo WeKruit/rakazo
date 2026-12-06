@@ -100,6 +100,29 @@ describe("recruiter CSV import", () => {
     ]);
   });
 
+  it("keeps every other supplied column verbatim without letting it stand in for a mapped field", async () => {
+    vi.mocked(saveRecruitingCandidateCsvImport).mockResolvedValue({ status: "saved" } as never);
+    const d = deps(
+      "Name,Education,Experience,Contact purpose,email,_meta\r\n" +
+        "Ada Example,BS Physics,Acme 2019-2024,Interview scheduling only,not-mapped@example.test,x\r\n",
+    );
+    await tools.importRecruitingCandidateCsv(
+      d as never,
+      trusted,
+      { ...input, mapping: { name: "Name" } },
+      adapterContext,
+    );
+    const captured = vi.mocked(saveRecruitingCandidateCsvImport).mock.calls[0]![4];
+    expect(captured.rows.map((row) => row.row)).toEqual([
+      {
+        name: "Ada Example",
+        Education: "BS Physics",
+        Experience: "Acme 2019-2024",
+        "Contact purpose": "Interview scheduling only",
+      },
+    ]);
+  });
+
   it("maps columns, skips rows with no name and no LinkedIn, and binds the receipt", async () => {
     vi.mocked(saveRecruitingCandidateCsvImport).mockResolvedValue({ status: "saved" } as never);
     const d = deps(
@@ -125,9 +148,10 @@ describe("recruiter CSV import", () => {
             name: "Ada Example",
             linkedin_url: "https://www.linkedin.com/in/example",
             current_company: "Example Co",
+            Notes: "x",
           },
         },
-        { rowIndex: 1, csvRowIndex: 2, row: { name: "No Profile" } },
+        { rowIndex: 1, csvRowIndex: 2, row: { name: "No Profile", Notes: "z" } },
       ],
       skipped: [{ csvRowIndex: 1, reason: "missing_name_and_linkedin_url" }],
       truncated: false,

@@ -175,9 +175,11 @@ export function candidatesTool(
         // Kruit reads and shows a role's people one page at a time, never the whole pool, and
         // pages keep one order.
         const globalList = isGlobalList(turn, args);
+        // A brief read only for Kruit's own answer covers the whole role (one short line each).
+        const pagedForRecruiter = globalList && !(args.brief === true && args.show !== true);
         const callArgs = {
           ...args,
-          ...(globalList && (typeof args.limit !== "number" || args.limit > SHOWN_ROLE_PEOPLE)
+          ...(pagedForRecruiter && (typeof args.limit !== "number" || args.limit > SHOWN_ROLE_PEOPLE)
             ? { limit: SHOWN_ROLE_PEOPLE }
             : {}),
           ...(globalList && args.sort === undefined && listing.sort ? { sort: listing.sort } : {}),

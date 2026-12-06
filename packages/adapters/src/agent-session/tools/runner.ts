@@ -21,7 +21,7 @@ import { createEffectLedger } from "./effects.js";
 import { createRunOperations } from "./operation.js";
 import { recruitingCatalog } from "./recruiting/catalog.js";
 import { showGmailOriginal } from "./recruiting/show-original.js";
-import { peopleSearchReturned } from "./recruiting/research.js";
+import { peopleSearchReturned, searchRequestSteps } from "./recruiting/research.js";
 import { boundToolResult } from "./results.js";
 
 // The runner's tools for one worker (plan step 5, workstream D): every family's catalog built
@@ -85,6 +85,7 @@ export function createSessionRunner(
   };
   const readDone = connectorReadDone(steps);
   const searchSaved = peopleSearchReturned(recruitingDeps);
+  const searchRequest = searchRequestSteps(recruitingDeps);
   const connector: ConnectorCatalogDeps | undefined = deps.connector
     ? {
         ...connectorDeps(deps.connector),
@@ -93,7 +94,8 @@ export function createSessionRunner(
           connector: deps.connector,
           context: adapterContext,
         }),
-        beforeRead: connectorReadArgs(steps),
+        beforeRead: async (call, tool, args) =>
+          connectorReadArgs(steps)(call, tool, await searchRequest(call, tool, args)),
         async afterRead(call, read) {
           const saved = await searchSaved(
             call,

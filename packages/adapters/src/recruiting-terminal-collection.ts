@@ -15,6 +15,7 @@ import {
 } from "@rakazo/db";
 import { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "./people-search-runs.js";
 import { linkedinPersonKey } from "./recruiting-profiles.js";
+import { withPublicProfiles } from "./recruiting-profile-contents.js";
 import { keepProfileText, searchThatFoundNobody } from "./recruiting-research.js";
 import { PEOPLE_SEARCH_AUTOSAVE_KEY, saveRecruitingPeopleSearch } from "./recruiting-tools.js";
 
@@ -146,7 +147,10 @@ export async function saveReturnedPeopleReceipt(
         request,
         context,
         sourceId,
-        (rows) => keepProfileText(prisma, { ...actor, runId: run.id }, rows),
+        async (rows) => {
+          await keepProfileText(prisma, { ...actor, runId: run.id }, rows);
+          await withPublicProfiles(prisma, { ...actor, runId: run.id }, sourceId, rows);
+        },
       );
       return output ? { output, revision: role.revision } : null;
     } catch (error) {

@@ -27,7 +27,11 @@ import {
   roleMailDispositionProgress,
 } from "./candidate-mail-disposition.js";
 import { readRoleCrmDecisionPeople } from "@rakazo/db";
-import { authorizeResumeReview, readCandidateMailMaterials } from "./candidate-mail-materials.js";
+import {
+  authorizeResumeReview,
+  readCandidateMailMaterials,
+  readRoleResumeHolders,
+} from "./candidate-mail-materials.js";
 import { resolveRecruitingContact } from "./recruiting-tools.js";
 import { roleAddressBook } from "./outreach-stops.js";
 import { receivedPart, storeReceivedMailFile } from "./received-mail-file.js";
@@ -538,7 +542,7 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
       ]),
     );
     const disposition = await run({
-      operation: "resolve_mail_materials",
+      operation: "resolve_mail_materials", suppliedCategories: [],
       ...anchored,
       outcome: "archived",
       materialReceiptIds: filed.map((m) => m.materialReceiptId),
@@ -979,6 +983,8 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
     );
     if (!first || !second) throw Error("Expected new mail files");
     expect(first.id).not.toBe(fake.id);
+    const robin = `sourced:${profileKey("robin")}`;
+    expect((await readRoleResumeHolders(prisma, actor, { roleId })).candidateKeys).not.toContain(robin);
     const original = await run(item("resume", { kind: "url", url: cv }, { currentResume: true }));
     expect(original).toMatchObject({
       candidateKey: "sourced:" + profileKey("robin"),
@@ -1040,6 +1046,7 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
     expect(items.filter((e) => e.currentResume).map((e) => e.source)).toEqual([
       expect.objectContaining({ artifactId: second.id }),
     ]);
+    expect((await readRoleResumeHolders(prisma, actor, { roleId })).candidateKeys).toContain(robin);
     expect(await readNamed("Robin")).toMatchObject({ items: [{ roleCandidateProfile: {
       currentResume: { providerMessageId: update, source: { kind: "attachment", artifactId: second.id } },
     } }] });
@@ -1346,7 +1353,7 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
     });
     const wake = await deliverOriginals(roleId, [id]);
     await run({
-      operation: "resolve_mail_materials", sourceId, providerMessageId: id,
+      operation: "resolve_mail_materials", suppliedCategories: [], sourceId, providerMessageId: id,
       outcome: "no_new_material", reason: "The candidate provided a written answer.",
     });
     const result = await roleMailDispositionProgress(prisma, wake.session, wake.inputId);
@@ -1363,7 +1370,7 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
     });
     const wake = await deliverOriginals(roleId, [id]);
     await run({
-      operation: "resolve_mail_materials",
+      operation: "resolve_mail_materials", suppliedCategories: [],
       sourceId,
       providerMessageId: id,
       outcome: "no_new_material",
@@ -1390,7 +1397,7 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
     const wake = await deliverOriginals(roleId, [providerMessageId]);
     const [, filed] = await Promise.allSettled([
       run({
-        operation: "resolve_mail_materials",
+        operation: "resolve_mail_materials", suppliedCategories: [],
         ...original,
         outcome: "no_new_material",
         reason: "Nothing else to retain.",
@@ -1411,7 +1418,7 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
     });
     const wake = await deliverOriginals(roleId, [providerMessageId]);
     await run({
-      operation: "resolve_mail_materials",
+      operation: "resolve_mail_materials", suppliedCategories: [],
       sourceId,
       providerMessageId,
       outcome: "needs_clarification",
@@ -1467,7 +1474,14 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
       observedAt: new Date(),
     });
     const resolve = (outcome: string, fields: Record<string, unknown> = {}) =>
-      run({ operation: "resolve_mail_materials", sourceId, providerMessageId, outcome, ...fields });
+      run({
+        operation: "resolve_mail_materials",
+        sourceId,
+        providerMessageId,
+        outcome,
+        suppliedCategories: [],
+        ...fields,
+      });
     await expect(resolve("no_new_material", { reason: "No new material" })).rejects.toThrow(
       /assigned original/i,
     );
@@ -1495,6 +1509,13 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
       return (result as { materialReceiptId: string }).materialReceiptId;
     };
     const first = await archive("portfolio", portfolio);
+    // 12-05 reschedule: an interview-only phone number was called "no new material".
+    await expect(
+      resolve("no_new_material", { reason: "Interview-only number", suppliedCategories: ["contact"] }),
+    ).rejects.toThrow(/archive_material/);
+    await expect(
+      resolve("archived", { materialReceiptIds: [first], suppliedCategories: ["portfolio", "contact"] }),
+    ).rejects.toThrow(/supplied contact/);
     const unrelated = await archive("portfolio", portfolio, old);
     await expect(resolve("archived", { materialReceiptIds: [unrelated] })).rejects.toThrow(
       /receipt/i,

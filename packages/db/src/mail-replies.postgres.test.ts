@@ -1248,6 +1248,7 @@ pg("one persisted editable mail approval (PostgreSQL)", () => {
         effectId: f.effect.id,
         toolCallId: call,
         approved: true,
+        decidedBy: "recruiter",
         campaignId: provider.campaignId,
         provider,
       });

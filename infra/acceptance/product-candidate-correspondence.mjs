@@ -60,6 +60,7 @@ const nativeReplySkill = {
   readByModel: false,
 };
 let inboundText;
+const skillsOpened = new Set();
 const budget = localModel
   ? null
   : await startTestModelBudget(
@@ -67,6 +68,11 @@ const budget = localModel
       Number(process.env.LAUNCH_MODEL_BUDGET_USD) - actorBudget,
       false,
       (messages) => {
+        // Which skills the product model opened, for classifying a failure as instruction or mechanism.
+        for (const { role, content } of messages)
+          for (const block of role === "assistant" && Array.isArray(content) ? content : [])
+            if (block.type === "tool_use" && block.name === "Skill" && block.input?.skill)
+              skillsOpened.add(block.input.skill);
         if (inboundText)
           nativeReplySkill.readByModel ||= observedSkillRead(
             messages,
@@ -514,6 +520,7 @@ async function runJourney() {
     candidate,
     sender,
     sourceId: server.id,
+    wait,
   });
   const resume = earlier[1];
   assert.ok(resume.text.includes(resumeUrl));
@@ -966,6 +973,7 @@ try {
     }
   }
   if (!controlled) evidence.nativeReplySkill = nativeReplySkill;
+  evidence.skillsOpened = [...skillsOpened];
   if (budget) evidence.modelBilling = budget.ledger;
   await stopWorker();
   await browserEdge?.close();

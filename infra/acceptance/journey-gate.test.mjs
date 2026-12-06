@@ -260,6 +260,26 @@ test("a slow template reply is reported while missing replies and unapproved sen
   assert.equal(check({ approvedSend: true }).pass, false);
 });
 
+test("a move the test could not make is not scored as the product's fault (simulated 2026-12-05)", () => {
+  const unanswered = {
+    ...good,
+    turns: [{ ...good.turns[0], answered: false, issues: ["did not act"] }, good.turns[1]],
+  };
+  const { verdict } = acceptedReadings(journey, evidence, [unanswered]);
+  assert.notDeepEqual(strictJourneyBar(journey, verdict, evidence).blocking, []);
+  const skipped = {
+    ...evidence,
+    turns: [{ ...evidence.turns[0], invalid: 'No visible conversation named "Controls".' }, evidence.turns[1]],
+  };
+  assert.deepEqual(strictJourneyBar(journey, verdict, skipped).blocking, []);
+  // ref-22 (2026-12-06): the closing "done" move was scored "did not act".
+  const closing = {
+    ...evidence,
+    turns: [{ ...evidence.turns[0], move: { action: "done", goal: "all goals met" } }, evidence.turns[1]],
+  };
+  assert.deepEqual(strictJourneyBar(journey, verdict, closing).blocking, []);
+});
+
 test("draft wording, the customer's language and placeholders are evaluated by the reader", () => {
   const shown = {
     ...evidence,
