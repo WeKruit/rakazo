@@ -342,7 +342,8 @@ export function strictJourneyBar(
     const played = result?.turns?.find((item) => item.turn === turn.turn);
     // The user's call (2026-12-05): a move the test could not make, such as writing in a chat
     // that is not open yet, never reached the product and is a test problem, not a product fault.
-    if (played?.invalid) return [];
+    // The closing "done" writes nothing to the product either.
+    if (played?.invalid || played?.move?.action === "done") return [];
     const move = played?.move;
     return [
       ...(turn.issues ?? []).filter((issue) => BLOCKING.has(issue)),

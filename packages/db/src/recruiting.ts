@@ -1132,10 +1132,21 @@ export async function readRecruitingRoleCriteria(prisma: PrismaClient, actor: Ac
       });
       return {
         revision: revision.revision,
-        criteria: revision.criteria.map((criterion) => ({
-          priority: criterion.priority,
-          statement: criterionStatement(criterion.expression),
-        })),
+        criteria: revision.criteria.map((criterion) => {
+          // The recruiter's own words the role cited for this requirement.
+          const said = [
+            ...new Set(
+              criterion.sourceRefs.flatMap((source) =>
+                source.anchor.kind === "message" && source.quote ? [source.quote] : [],
+              ),
+            ),
+          ];
+          return {
+            priority: criterion.priority,
+            statement: criterionStatement(criterion.expression),
+            ...(said.length ? { recruiterSaid: said } : {}),
+          };
+        }),
         preferences: [...revision.preferences],
         ...(materials.length ? { materials } : {}),
       };
