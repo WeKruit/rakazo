@@ -723,6 +723,7 @@ async function sendHeard(
     clientNonce,
     text,
     uiLocale: getActiveUiLocale(),
+    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || undefined,
   });
   return sent.runId;
 }

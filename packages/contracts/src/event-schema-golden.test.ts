@@ -76,6 +76,8 @@ const GOLDEN_BY_VERSION: Record<number, string> = {
   31: "f520ed96e02fd20f06a3e6f5a0aec5fcdbfb42c6ee4850b888a0e3463d2e7218",
   // 32: optional selected résumé receipt carried into the assigned role.
   32: "8d6d1072fa6817006cc1dacf30983ae055c53f783127e929173c37fccef314ec",
+  // 33: optional device time zone on user text blocks (times stated on the sender's clock).
+  33: "7910c5e7c1ffef10e3dc59aa8012281ed1bf55f75c230d5a39479a0950018e39",
 };
 
 const OLD_ROWS: unknown[] = [

@@ -80,6 +80,8 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
       : { viewport: { width: 1440, height: 900 } }),
     ...(loopbackMail ? { serviceWorkers: "block" } : {}),
     locale: chinese ? "zh-CN" : "en-US",
+    // A real recruiter's browser is on their local clock, not the test machine's UTC.
+    timezoneId: process.env.RAKAZO_SIM_TIME_ZONE || (chinese ? "Asia/Shanghai" : "America/New_York"),
   });
   if (loopbackMail) {
     await context.route("**/*", route => loopbackBrowserRequest(route.request().url(), origin)

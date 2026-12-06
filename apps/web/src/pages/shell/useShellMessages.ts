@@ -27,6 +27,7 @@ import { useCallback, useEffect, useRef } from "react";
 import type { NavigateFunction } from "react-router-dom";
 import { requestBrowserNotificationPermission } from "../../lib/browser-notifications";
 import { newClientId } from "../../lib/client-id";
+import { localTimezone } from "../../lib/local-timezone";
 import {
   createAttachmentUploads,
   revokePendingAttachmentPreviews,
@@ -451,6 +452,7 @@ export function useShellMessages({
             clientNonce,
             text: trimmed,
             uiLocale: i18n.locale || undefined,
+            timeZone: localTimezone(),
             correspondenceReference,
             recruitingContext,
             mentions: plan.mentionPayload,

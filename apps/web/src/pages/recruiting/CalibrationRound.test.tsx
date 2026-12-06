@@ -101,6 +101,14 @@ it("shows an accepted round without feedback controls", async () => {
   expect(container!.querySelectorAll("a")).toHaveLength(10);
 });
 
+it("presents a later round of a calibrated role as candidates, still open to feedback", async () => {
+  await mount({ ...round(), expansionAuthorized: true });
+  expect(container!.querySelector("h2")!.textContent).toBe("Candidates");
+  expect(container!.textContent).toContain("Calibration accepted.");
+  expect(button("Looks good, find more")).toBeUndefined();
+  expect(button("Send feedback")).toBeDefined();
+});
+
 it("marks a person the recruiter already passed on", async () => {
   const value = round();
   value.candidates[3] = { ...value.candidates[3]!, decision: "pass" };
