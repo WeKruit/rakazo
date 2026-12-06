@@ -9,6 +9,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
+  FileText,
   MapPin,
   Maximize2,
   Minimize2,
@@ -274,8 +275,13 @@ export function RecruitingDetailPanel({
 
   if (!current || !person) return null;
   const reminderKey = current.role ? (reminderKeys[0] ?? null) : null;
+  const materialsShown = Boolean(current.role && reminderKeys.length);
+  const hasResume =
+    materialsShown &&
+    Boolean(mailMaterials.data?.items.some((item) => item.currentResume && item.source.kind !== "removed_attachment"));
   const views: { view: RecruitingDetailView; label: string }[] = [
     { view: "contact", label: t`Profile` },
+    ...(materialsShown ? [{ view: "resume" as const, label: t`Résumé` }] : []),
     ...(person.roles?.length ? [{ view: "roles" as const, label: t`Roles` }] : []),
     ...(current.role ? [{ view: "activity" as const, label: t`Activity` }] : []),
     ...(crm &&
@@ -616,7 +622,7 @@ export function RecruitingDetailPanel({
               <Trans>Could not update shortlist. Try again.</Trans>
             </p>
           ) : null}
-          {emailDraft || shortlist || resumeUrl || actions?.openEvidence ? (
+          {emailDraft || shortlist || resumeUrl || hasResume || actions?.openEvidence ? (
             <div className="flex flex-wrap gap-2">
               {emailDraft ? (
                 <Button size="sm" onClick={emailDraft}>
@@ -651,7 +657,7 @@ export function RecruitingDetailPanel({
                   {isShortlisted ? <Trans>Shortlisted</Trans> : <Trans>Shortlist</Trans>}
                 </Button>
               ) : null}
-              {resumeUrl && !(current.role && reminderKeys.length) ? (
+              {resumeUrl && !materialsShown ? (
                 <a
                   href={resumeUrl}
                   target="_blank"
@@ -661,6 +667,16 @@ export function RecruitingDetailPanel({
                   <Download size={15} aria-hidden />
                   <Trans>Resume</Trans>
                 </a>
+              ) : null}
+              {hasResume && view !== "resume" ? (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => controller.replace({ ...current, view: "resume" })}
+                >
+                  <FileText size={15} aria-hidden />
+                  <Trans>Résumé</Trans>
+                </Button>
               ) : null}
               {actions?.openEvidence ? (
                 <Button
@@ -682,24 +698,6 @@ export function RecruitingDetailPanel({
               target={current.role.conversation}
               roleId={current.role.roleId}
               candidateKey={current.candidate?.candidateKey ?? person.searchCandidateKey ?? person.candidateId}
-            />
-          </div>
-        ) : null}
-        {current.role && reminderKeys.length ? (
-          <div className="px-4">
-            <CandidateMailMaterials
-              read={mailMaterials}
-              {...materialContext}
-              conversation={current.role.conversation}
-              roleId={current.role.roleId}
-              contactsShown
-              existingResume={
-                resumeUrl ? (
-                  <a href={resumeUrl} target="_blank" rel="noreferrer" className="underline">
-                    <Trans>Resume</Trans>
-                  </a>
-                ) : null
-              }
             />
           </div>
         ) : null}
@@ -742,7 +740,22 @@ export function RecruitingDetailPanel({
           ) : null}
         </nav>
         <div className="px-4 py-3 sm:px-6">
-          {view === "activity" && current.role ? (
+          {view === "resume" && current.role ? (
+            <CandidateMailMaterials
+              read={mailMaterials}
+              {...materialContext}
+              conversation={current.role.conversation}
+              roleId={current.role.roleId}
+              contactsShown
+              existingResume={
+                resumeUrl ? (
+                  <a href={resumeUrl} target="_blank" rel="noreferrer" className="underline">
+                    <Trans>Resume</Trans>
+                  </a>
+                ) : null
+              }
+            />
+          ) : view === "activity" && current.role ? (
             <ActivityTab
               key={person.candidateId}
               {...current.role}

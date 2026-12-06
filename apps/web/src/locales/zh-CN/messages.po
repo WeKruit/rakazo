@@ -6421,6 +6421,7 @@ msgid "Your unsaved changes will be lost."
 msgstr "未保存的更改将丢失。"
 
 #: src/pages/recruiting/CandidateMailMaterials.tsx
+#: src/pages/recruiting/DetailPanel.tsx
 msgid "Résumé"
 msgstr "简历"
 

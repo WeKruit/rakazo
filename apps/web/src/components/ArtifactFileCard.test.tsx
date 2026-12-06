@@ -12,6 +12,8 @@ const files = vi.hoisted(() => ({
   downloadArtifactBytes: vi.fn(),
 }));
 const readSource = vi.hoisted(() => vi.fn());
+const convertToHtml = vi.hoisted(() => vi.fn());
+vi.mock("mammoth", () => ({ convertToHtml }));
 vi.mock("../lib/rpc", () => ({ rpc: { recruiting: { readSource } } }));
 vi.mock("../lib/artifact-open", () => files);
 vi.mock("@lingui/react/macro", () => {
@@ -34,7 +36,7 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-async function openCsv(bytes: Uint8Array) {
+async function openCsv(bytes: Uint8Array, name = "candidates.csv", mimeType = "text/csv") {
   files.fetchArtifactBytes.mockResolvedValue(bytes);
   const container = document.createElement("div");
   document.body.append(container);
@@ -48,15 +50,13 @@ async function openCsv(bytes: Uint8Array) {
       <ArtifactFileCard
         target={{ groupId: "group-1" }}
         artifactId="file-1"
-        name="candidates.csv"
-        mimeType="text/csv"
+        name={name}
+        mimeType={mimeType}
         size={bytes.length}
       />,
     );
   });
-  const preview = container.querySelector<HTMLButtonElement>(
-    '[aria-label="Preview candidates.csv"]',
-  );
+  const preview = container.querySelector<HTMLButtonElement>(`[aria-label="Preview ${name}"]`);
   expect(preview).not.toBeNull();
   expect(files.fetchArtifactBytes).not.toHaveBeenCalled();
   await act(async () => preview!.click());
@@ -90,6 +90,29 @@ it("keeps invalid UTF-8 CSV out of the preview", async () => {
   expect(dialog.textContent).toContain("This file is not valid UTF-8 text.");
   expect(dialog.querySelector("pre")).toBeNull();
   expect(dialog.querySelector('[aria-label="Download candidates.csv"]')).not.toBeNull();
+});
+
+const DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+
+it("previews a Word document in the sandboxed frame instead of downloading it", async () => {
+  convertToHtml.mockResolvedValue({ value: "<p>Ada Lovelace</p>" });
+  const bytes = new Uint8Array([80, 75, 3, 4]);
+  const dialog = await openCsv(bytes, "Ada.docx", DOCX);
+  await act(async () => undefined);
+  expect(convertToHtml).toHaveBeenCalledOnce();
+  expect(new Uint8Array(convertToHtml.mock.calls[0]![0].arrayBuffer)).toEqual(bytes);
+  const frame = dialog.querySelector("iframe");
+  expect(frame?.getAttribute("title")).toBe("Ada.docx");
+  expect(frame?.getAttribute("sandbox")).toBe("allow-scripts");
+  expect(files.downloadArtifact).not.toHaveBeenCalled();
+});
+
+it("offers the download when a Word document cannot be shown", async () => {
+  convertToHtml.mockRejectedValue(new Error("not a docx"));
+  const dialog = await openCsv(new Uint8Array([1]), "Broken.docx", DOCX);
+  await act(async () => undefined);
+  expect(dialog.textContent).toContain("Could not show this document. Download it instead.");
+  expect(dialog.querySelector('[aria-label="Download Broken.docx"]')).not.toBeNull();
 });
 
 const sourceRequest: ReadRecruitingSourceInput = {

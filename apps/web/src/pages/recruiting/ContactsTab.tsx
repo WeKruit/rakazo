@@ -180,12 +180,26 @@ export function ContactsTab(
       ...(index >= 0 ? { walk: (step: number) => target(index + step) } : {}),
     };
   }
-  const openRow = (index: number, trigger: HTMLElement) => {
+  const openRow = (index: number, trigger: HTMLElement, view?: "resume") => {
     const row = rows[index]!;
     const next = target(index);
-    if (detail && next) detail.open(next);
+    if (detail && next) detail.open(view ? { ...next, view } : next);
     else if (row.sourced) sourced?.openEvidence(row.sourced, trigger);
   };
+  const resumeHolders = useKeyedRead(
+    JSON.stringify(["resume-holders", props.roleId, props.refreshSignal]),
+    () => rpc.recruiting.notes.resumeHolders({ roleId: props.roleId }),
+  );
+  const holders = new Set(resumeHolders.data?.candidateKeys);
+  const resume = detail && holders.size
+    ? {
+        has: (row: RoleCandidate) =>
+          (row.sourced != null && holders.has(`sourced:${row.sourced.candidateKey}`)) ||
+          (row.crm != null && holders.has(`crm:${row.crm.candidateId}`)),
+        open: (_row: RoleCandidate, index: number, trigger: HTMLElement) =>
+          openRow(index, trigger, "resume"),
+      }
+    : undefined;
   const openId = detail?.current?.person.candidateId;
   // A shared or reloaded link reopens its person once the list shows them.
   const pendingDetail = detail?.pending;
@@ -318,6 +332,7 @@ export function ContactsTab(
             )?.key
           }
           onOpen={(_row, index, trigger) => openRow(index, trigger)}
+          resume={resume}
           renderActions={(row, index) => {
             const candidate = row.sourced;
             const person = row.crm;

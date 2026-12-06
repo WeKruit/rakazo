@@ -99,14 +99,23 @@ for (const [locale, width] of [
     });
     const open = async (name: string) =>
       page.getByRole("main").getByRole("button", { name, exact: true }).first().click();
+    const panel = page.getByTestId("recruiting-detail-panel");
+    const resumeTab = panel.getByRole("button", {
+      name: locale === "en" ? "Résumé" : "简历",
+      exact: true,
+    });
     await page.goto(`/app/g/${appGroupId}?view=results`);
     await open(person.name!);
+    await resumeTab.first().click();
     const material = page.getByRole("region", {
       name: locale === "en" ? "Candidate-submitted materials" : "候选人提交的材料",
     });
     await expect(material.getByRole("link", { name: url })).toHaveAttribute("href", url);
     const download = page.waitForEvent("download");
-    await material.getByRole("button", { name: /CV\.docx/ }).click();
+    await material
+      .getByRole("button", { name: locale === "en" ? "Download CV.docx" : "下载 CV.docx", exact: true })
+      .last()
+      .click();
     const original = await download;
     expect(original.suggestedFilename()).toBe("CV.docx");
     expect(await readFile((await original.path())!)).toEqual(content);
@@ -125,7 +134,6 @@ for (const [locale, width] of [
     await expect(material).toContainText(locale === "en" ? "Removed from Files" : "已从文件中移除");
     await expect(material.getByRole("button")).toHaveCount(0);
     await expect(material.getByRole("link")).toHaveCount(0);
-    const panel = page.getByTestId("recruiting-detail-panel");
     await panel
       .getByRole("button", { name: locale === "en" ? "Close" : "关闭", exact: true })
       .click();
@@ -133,6 +141,7 @@ for (const [locale, width] of [
     await expect(
       panel.getByRole("heading", { name: candidates[1]!.name!, exact: true }),
     ).toBeVisible();
+    await resumeTab.first().click();
     await expect.poll(() => reads.at(-1)).toContain(`sourced:${candidates[1]!.candidateKey}`);
     await expect(page.getByRole("link", { name: url })).toHaveCount(0);
     const emptyText =

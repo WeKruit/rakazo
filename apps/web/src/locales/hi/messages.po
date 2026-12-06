@@ -6418,6 +6418,7 @@ msgid "Your unsaved changes will be lost."
 msgstr ""
 
 #: src/pages/recruiting/CandidateMailMaterials.tsx
+#: src/pages/recruiting/DetailPanel.tsx
 msgid "Résumé"
 msgstr "रिज़्यूमे"
 

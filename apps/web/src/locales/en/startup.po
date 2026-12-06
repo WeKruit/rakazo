@@ -1470,6 +1470,10 @@ msgstr "Could not load this conversation. Refresh to retry."
 msgid "Could not load this file."
 msgstr "Could not load this file."
 
+#: src/components/ArtifactFileCard.tsx
+msgid "Could not show this document. Download it instead."
+msgstr "Could not show this document. Download it instead."
+
 #: src/pages/shell/ShellConversation.tsx
 msgid "Could not load this role’s candidate records."
 msgstr "Could not load this role’s candidate records."
@@ -1795,6 +1799,14 @@ msgstr "Delivery hours and timezone apply to the whole sequence."
 #: src/components/MailReplyAskContent.tsx
 msgid "Delivery is not confirmed. Check the conversation before trying again."
 msgstr "Delivery is not confirmed. Check the conversation before trying again."
+
+#: src/pages/recruiting/CandidateDirectory.tsx
+msgid "Read {name}'s résumé"
+msgstr "Read {name}'s résumé"
+
+#: src/pages/recruiting/CandidateDirectory.tsx
+msgid "Résumé"
+msgstr "Résumé"
 
 #: src/pages/recruiting/SearchRequestProgress.tsx
 msgid "Search status unavailable. Service access needs attention."
