@@ -217,6 +217,7 @@ export function ShellPage() {
     chatContextApi,
     recruitingDetail,
     openRoleChat,
+    sendRoleRequest,
     composerRunning,
     transcriptMessages,
     transcriptArtifactTarget,
@@ -352,6 +353,7 @@ export function ShellPage() {
         onConversation={(text) => {
           openRoleChat(text);
         }}
+        onRequest={(text) => void sendRoleRequest(text)}
         onCheckService={async (text) => {
           const accepted = await model.sendRoleText(text);
           if (accepted) openRoleChat();

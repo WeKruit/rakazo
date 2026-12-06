@@ -474,6 +474,7 @@ function Workbench() {
                   artifactTarget={{ groupId: "group-0" }}
                   threadId="thread-0"
                   onConversation={() => undefined}
+                  onRequest={() => undefined}
                   onOpenConnections={() => undefined}
                 />
               ) : undefined

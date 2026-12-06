@@ -132,6 +132,7 @@ export function useShellRecruiting({
     mentions: ComposerMention[],
     clientNonce: string,
     retry?: boolean,
+    options?: { attachments?: false },
   ) => Promise<boolean>;
   setRoleChatOpen: Dispatch<SetStateAction<boolean>>;
   snapshotRef: RefObject<ThreadSnapshot | null>;
@@ -606,6 +607,19 @@ export function useShellRecruiting({
           ?.focus(),
       );
     } else openRecruitingView("conversation");
+  }
+  /**
+   * A page button's request goes to the role as the recruiter's message, through the composer's
+   * send path so it carries the selected email; the composer's own draft stays untouched.
+   */
+  async function sendRoleRequest(text: string): Promise<boolean> {
+    recruitingDetail.close();
+    const sent = await sendFromComposer(text, [], crypto.randomUUID(), false, {
+      attachments: false,
+    });
+    if (sent) openRoleChat();
+    else openRoleChat(text);
+    return sent;
   }
   const candidateFeedbackRecipients = inGroup
     ? (activeSnapshot?.members ?? activeGroup?.members ?? [])
@@ -1236,6 +1250,7 @@ export function useShellRecruiting({
     chatRoleTitle,
     sendFromComposer,
     openRoleChat,
+    sendRoleRequest,
     candidateFeedbackRecipients,
     discussionScope,
     draftCrmReply,

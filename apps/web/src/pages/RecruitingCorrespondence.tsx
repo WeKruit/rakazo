@@ -64,7 +64,10 @@ type Props = {
   artifactTarget: ArtifactTarget;
   threadId?: string;
   outreachBotIds?: readonly string[];
+  /** Opens the role chat, optionally with words for the recruiter to finish. */
   onConversation: (text?: string) => void;
+  /** Sends a button's request to the role, with the selected email, and opens the role chat. */
+  onRequest: (text: string) => void;
   onCheckService: (text: string) => Promise<boolean>;
   onEmailSelection?: (reference: RecruitingCorrespondenceReference | undefined) => void;
   onReviewSchedulingPlan?: (handoff: SchedulingPlanHandoff) => void;
@@ -403,6 +406,7 @@ function SavedCorrespondenceView({
   artifactTarget,
   threadId,
   onConversation,
+  onRequest,
   onCheckService,
   onOpenConnections,
   onEmailSelection,
@@ -417,6 +421,7 @@ function SavedCorrespondenceView({
   | "threadId"
   | "onCheckService"
   | "onConversation"
+  | "onRequest"
   | "onOpenConnections"
   | "onEmailSelection"
   | "onReviewSchedulingPlan"
@@ -1091,9 +1096,7 @@ function SavedCorrespondenceView({
                     selected && current?.fresh && !current.failed
                       ? (email) => {
                           if (email.id !== selected.id) return;
-                          onConversation(
-                            t`Draft a reply to this email.`,
-                          );
+                          onRequest(t`Draft a reply to this email.`);
                         }
                       : undefined
                   }
@@ -1123,8 +1126,8 @@ function SavedCorrespondenceView({
                           : undefined
                       }
                       onReview={onReviewSchedulingPlan}
-                      onCheck={onConversation}
-                      onProposeTimes={onConversation}
+                      onCheck={onRequest}
+                      onProposeTimes={onRequest}
                       onClose={() => setPlanningKey(undefined)}
                     />
                   ) : null}
@@ -1202,6 +1205,7 @@ export function RecruitingCorrespondence({
   threadId,
   outreachBotIds = [],
   onConversation,
+  onRequest,
   onCheckService,
   onOpenConnections,
   onEmailSelection,
@@ -1272,7 +1276,7 @@ export function RecruitingCorrespondence({
   }, [readKey, view]);
   const loaded = sequenceRead?.key === readKey ? sequenceRead : null;
   const prepareDrafts = () =>
-    onConversation(
+    onRequest(
       t`Prepare personalized first email drafts and follow-up sequences for the selected candidates in this role, using their saved evidence. Keep missing contact details unknown. Save the drafts here. Don't send anything or enroll anyone in a campaign.`,
     );
 
@@ -1448,6 +1452,7 @@ export function RecruitingCorrespondence({
       artifactTarget={artifactTarget}
       threadId={threadId}
       onConversation={onConversation}
+      onRequest={onRequest}
       onCheckService={onCheckService}
       onOpenConnections={onOpenConnections}
       onEmailSelection={onEmailSelection}

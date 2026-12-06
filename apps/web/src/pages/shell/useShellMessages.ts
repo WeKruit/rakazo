@@ -308,12 +308,22 @@ export function useShellMessages({
       { id: attachmentUploadKey(item), file: item.file }, target, { clientNonce: item.id },
     )));
   const sendMessage = useCallback(
-    async (text: string, mentions: ComposerMention[], clientNonce: string, retry = false) => {
+    async (
+      text: string,
+      mentions: ComposerMention[],
+      clientNonce: string,
+      retry = false,
+      // A page button's request carries none of the files waiting in the composer.
+      options: { attachments?: false } = {},
+    ) => {
       const initialBotTarget = activeBotId.current;
       const initialGroupTarget = activeGroupId.current;
       if ((!initialBotTarget && !initialGroupTarget) || sending) return false;
       const originThreadKey = initialGroupTarget ?? initialBotTarget;
-      const attachments = retry ? [] : attachmentsForThread(pendingAttachments, originThreadKey);
+      const attachments =
+        retry || options.attachments === false
+          ? []
+          : attachmentsForThread(pendingAttachments, originThreadKey);
       const plan = resolveComposerSendPlan({
         text,
         mentions,
