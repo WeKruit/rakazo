@@ -722,6 +722,7 @@ async function runClaudeQuery(
               effectId: deferred.effectId,
               text: first.payload.text,
               typed: true,
+              ...(first.messageId ? { messageId: first.messageId } : {}),
             };
       if (
         first.kind === "cardAnswer" &&
@@ -856,8 +857,6 @@ async function runClaudeQuery(
           messageId: first.messageId,
           effectIds: [deferred.effectId],
         });
-        // A request to edit or cancel cannot be used as typed consent to send the old draft.
-        await closeUnusedCardConfirmations(db, key, first.id);
       }
       if (deferred.interruptedBeforeDeferral)
         await submitCardOutcome(first, deferred.id, answer);

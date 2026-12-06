@@ -37,7 +37,7 @@ export function offersCardConfirmation(tool: Pick<ConnectorTool, "name" | "readO
 export const confirmedByParameter = {
   type: "object",
   description:
-    "Only when repeating the call of a send card that is still waiting: the card id from that call's result, and the id of the recruiter's message (from the same result) when they confirmed by writing instead of pressing. A press that reached you as a message carries the card id; give only the card then. The send runs once, exactly as the card showed it.",
+    "Only when repeating the call of a send card that is still waiting: card is effectId from that call's result, and message is its recruiterMessageId when they confirmed by writing instead of pressing. A press that reached you as a message carries the card id; give only the card then. The send runs once, exactly as the card showed it.",
   properties: {
     card: { type: "string" },
     message: { type: "string" },
