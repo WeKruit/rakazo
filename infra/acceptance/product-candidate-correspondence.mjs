@@ -520,6 +520,7 @@ async function runJourney() {
     candidate,
     sender,
     sourceId: server.id,
+    wait,
   });
   const resume = earlier[1];
   assert.ok(resume.text.includes(resumeUrl));
