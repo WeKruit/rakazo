@@ -7,11 +7,21 @@ const { expect } = createRequire(
   new URL("../../../packages/testkit/package.json", import.meta.url),
 )("@playwright/test");
 
-export async function openCandidateMaterialProfile(page, displayName) {
-  const row = page.getByRole("main").getByRole("button", { name: `View ${displayName}`, exact: true });
-  await row.click();
+// A filed current résumé is marked in the list and opens the profile on it; otherwise the
+// recruiter opens the person and then the Résumé tab.
+export async function openCandidateMaterialProfile(page, displayName, { filed = false } = {}) {
+  const main = page.getByRole("main");
+  const direct = filed;
+  await main
+    .getByRole("button", { name: direct ? `Read ${displayName}'s résumé` : `View ${displayName}`, exact: true })
+    .click();
   const panel = page.getByTestId("recruiting-detail-panel");
   await expect(panel.getByRole("heading", { name: displayName, exact: true })).toBeVisible();
+  if (!direct)
+    await panel
+      .getByRole("navigation")
+      .getByRole("button", { name: /^(Résumé|简历)$/ })
+      .click();
   return panel;
 }
 

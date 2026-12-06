@@ -606,14 +606,14 @@ try {
     await page.screenshot({ path: join(dir, `${label}.png`) });
   };
   await page.goto(`/app/g/${first.groupId}?view=results`);
-  await verify(cases[0], () => openCandidateMaterialProfile(page, ari.name), "open");
+  await verify(cases[0], () => openCandidateMaterialProfile(page, ari.name, { filed: true }), "open");
   await verify(cases[0], () => page.reload(), "reload");
   await page
     .getByTestId("recruiting-detail-panel")
     .getByRole("button", { name: "Close", exact: true })
     .click();
-  await verify(cases[1], () => openCandidateMaterialProfile(page, sam.name), "switch-person");
-  await verify(cases[0], () => openCandidateMaterialProfile(page, ari.name), "return-to-person");
+  await verify(cases[1], () => openCandidateMaterialProfile(page, sam.name, { filed: true }), "switch-person");
+  await verify(cases[0], () => openCandidateMaterialProfile(page, ari.name, { filed: true }), "return-to-person");
   const documentStart = await page.evaluate(() => performance.timeOrigin);
   await page
     .getByRole("navigation", { name: "Role conversations" })
@@ -624,7 +624,7 @@ try {
     .getByRole("navigation", { name: "Recruiting workspace" })
     .getByRole("link", { name: "Candidates", exact: true })
     .click();
-  await verify(cases[2], () => openCandidateMaterialProfile(page, ari.name), "switch-role");
+  await verify(cases[2], () => openCandidateMaterialProfile(page, ari.name, { filed: true }), "switch-role");
   assert.equal(await page.evaluate(() => performance.timeOrigin), documentStart);
   if (queryCounter) {
     await page.goto("/health");
