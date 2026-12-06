@@ -97,7 +97,7 @@ import {
 import { isUniqueViolation } from "./tools/builtin/define.js";
 
 import { RoleHandoffs } from "./claude-role-handoff.js";
-import { firstProgressLine } from "./claude-first-progress.js";
+import { firstProgressLine, showsItself } from "./claude-first-progress.js";
 
 const STATE = "claude-agent-sdk";
 type Source = {
@@ -285,7 +285,8 @@ async function runClaudeQuery(
   let skillsDir: string | undefined;
   let lastActivity = Date.now();
   let run: Run | undefined;
-  const progressShown = new Set<string>();
+  /** Steps taken in each run on a recruiter's own message; -1 once something is visible. */
+  const progressSteps = new Map<string, number>();
   let openingRun: Promise<void> | undefined;
   let admittingPeer: Promise<void> | undefined;
   let outcome: SessionHostOutcome | "reload_tools" = "released";
@@ -1513,23 +1514,25 @@ async function runClaudeQuery(
               hooks: [
                 async (event) => {
                   if (event.hook_event_name !== "PreToolUse") return {};
-                  // The recruiter sees only the final answer of a recruiting turn; its first
-                  // step on their own message shows one plain progress line (user decision 12-06).
+                  // The recruiter sees only the final answer of a recruiting turn; a second step
+                  // on their own message shows one plain progress line (user decision 12-06).
                   const input = run?.input;
+                  const steps = run ? (progressSteps.get(run.id) ?? 0) : -1;
                   if (
                     endpoint.recruiting &&
                     run &&
+                    steps >= 0 &&
                     !event.agent_id &&
                     event.session_id === endpoint.nativeSessionId &&
-                    !progressShown.has(run.id) &&
                     input?.kind === "message" &&
                     input.trigger === "user" &&
                     input.messageId &&
                     !input.payload.internal &&
                     !input.payload.nativePeer
                   ) {
-                    progressShown.add(run.id);
-                    const line = firstProgressLine(event.tool_name, screen);
+                    const visible = showsItself(event.tool_name) || steps + 1 >= 2;
+                    progressSteps.set(run.id, visible ? -1 : steps + 1);
+                    const line = visible && !showsItself(event.tool_name) && firstProgressLine(event.tool_name, screen);
                     if (line)
                       await projection.postProgress(run.id, line).catch((error) =>
                         getLogger().error("first progress line", error),
