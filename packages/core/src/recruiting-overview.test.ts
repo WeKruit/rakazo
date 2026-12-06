@@ -450,4 +450,25 @@ describe("streamRecruitingOverview", () => {
     expect(byGroup("g1")).toMatchObject({ bookings: [], bookingUnknown: true });
     expect(byGroup("g2")).toMatchObject({ bookings: [], bookingUnknown: false });
   });
+  it("knows a role has no bookings when no calendar is connected, but not when one went unread", async () => {
+    const unread = (connections: RecruitingCorrespondence["connections"]) =>
+      ({
+        roleId: "role-g1",
+        status: "not_checked",
+        partial: false,
+        events: [],
+        connections,
+      }) as unknown as RecruitingCorrespondence;
+    for (const [connections, unknown] of [
+      [[], false],
+      [[{ name: "Google Calendar", status: "configured", checkIssue: null }], true],
+    ] as const) {
+      const overview = await getRecruitingOverview(
+        groups.slice(0, 1),
+        reads({ calendar: async () => unread([...connections]) }),
+        new AbortController().signal,
+      );
+      expect(overview.roles[0]).toMatchObject({ bookings: [], bookingUnknown: unknown });
+    }
+  });
 });
