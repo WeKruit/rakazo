@@ -1267,6 +1267,7 @@ describe("native cross-role recruiting reads", () => {
       itemCursor: "prior",
     });
     expect(result).toEqual({ operation: "directory", roleId: "role", ...directory,
+      roleCriteria: { revision: 1, criteria: [], preferences: [] },
       evidenceScope: { roleIdsChecked: ["role"], otherRolesChecked: false } });
   });
 
@@ -1367,6 +1368,18 @@ describe("native cross-role recruiting reads", () => {
     db.roleId.mockResolvedValue(null);
     const across = await executeRecruitingCandidatesTool(deps, trusted, { operation: "shortlist" }, context);
     expect(across).not.toHaveProperty("coverage");
+  });
+
+  it("gives each role in a list read from outside the roles its saved requirements (simulated 2026-12-06, ref-13)", async () => {
+    const f = fixture();
+    overview.read.mockResolvedValue({ roles: [{ id: "r1", title: "Storage" }], items: [{ roleId: "r1" }], nextCursor: null });
+    const roleCriteria = { revision: 2, criteria: [{ priority: "hard", statement: "Ran storage clusters" }], preferences: [] };
+    db.roleCriteria.mockResolvedValueOnce(roleCriteria);
+    const result = (await executeRecruitingCandidatesTool(
+      { ...f.deps, connector: { execute: vi.fn() } }, trusted, { operation: "roles" }, context,
+    )) as { roles: unknown[] };
+    expect(result.roles).toEqual([{ id: "r1", title: "Storage", roleCriteria }]);
+    expect(db.roleCriteria).toHaveBeenCalledWith(f.deps.prisma, actor, "r1");
   });
 
   it("says whether an empty role list is the account's whole record (simulated 2026-11-16, push-back)", async () => {

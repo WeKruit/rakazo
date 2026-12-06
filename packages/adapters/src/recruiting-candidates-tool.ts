@@ -474,7 +474,9 @@ export async function executeRecruitingCandidatesTool(
       if (!directory) throw new IsolationError("The role directory could not be read.");
       succeeded = true;
       itemCount = directory.items.length;
-      return { operation: "directory", roleId: selected, ...directory,
+      // From outside the role's conversation (Kruit) the read also carries its saved requirements.
+      const roleCriteria = roleId ? undefined : await readRecruitingRoleCriteria(deps.prisma, trusted.actor, selected);
+      return { operation: "directory", roleId: selected, ...(roleCriteria ? { roleCriteria } : {}), ...directory,
         evidenceScope: { roleIdsChecked: [selected], otherRolesChecked: false,
           ...(roleId ? { crossRoleStatus: "Kruit can verify another role through its own directory. Report this role’s result here." } : {}) } };
     }
@@ -586,7 +588,20 @@ export async function executeRecruitingCandidatesTool(
       };
       if (operation === "roles" && !result.roles.length && !input.cursor)
         return { ...paged, ...(await noOpenRoles(deps.prisma, trusted.actor)) };
-      if (operation === "roles") return { ...paged, note: ROLE_STATUS_NOTE };
+      if (operation === "roles")
+        return {
+          ...paged,
+          // Kruit answers "which criteria does each role use" from the roles' saved records.
+          ...(roleId
+            ? {}
+            : {
+                roles: await Promise.all(paged.roles.map(async (role) => ({
+                  ...role,
+                  roleCriteria: await readRecruitingRoleCriteria(deps.prisma, trusted.actor, role.id),
+                }))),
+              }),
+          note: ROLE_STATUS_NOTE,
+        };
       return operation === "replies"
         ? {
             ...paged,
