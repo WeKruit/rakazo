@@ -356,7 +356,8 @@ function providerReceipt({ envelope, arguments: args, ...receipt }) {
   }
   return {
     ...receipt,
-    input: args?.input,
+    // The people search's MCP agent_run takes its request as top-level arguments.
+    input: args?.input ?? args,
     requestedRunId: args?.runId,
     binding: envelope?.recruitingSearchBinding,
     runId: body?.id,
