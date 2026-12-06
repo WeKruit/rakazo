@@ -217,8 +217,8 @@ describePostgres("calibration rounds (PostgreSQL)", () => {
     const sourceMessageId = await liveRun(
       "Adam Yang <adam@example.test> is the selected candidate. Noah Liu <noah@example.test> is a separate referral. Save both.",
     );
-    const save = async (name: string, email: string) => {
-      const input = { operation: "save_contact" as const, name, email, sourceMessageId };
+    const save = async (name: string, email: string, extra: { candidateKey?: string; sourceMessageId?: string } = {}) => {
+      const input = { operation: "save_contact" as const, name, email, sourceMessageId, ...extra };
       const effect = await prisma.externalEffect.create({
         data: {
           spaceId,
@@ -234,8 +234,24 @@ describePostgres("calibration rounds (PostgreSQL)", () => {
     const first = await save("Adam Yang", "adam@example.test");
     expect(await save("Adam Yang", "ADAM@example.test")).toEqual(first);
     await save("Noah Liu", "noah@example.test");
-    await expect(save("Adam Yang", "dam@example.test")).rejects.toThrow(
-      "original recruiter message",
+    // The agent reads which address and person the recruiter meant; code checks only the references.
+    const agentReply = await prisma.$transaction((tx) => createThreadMessageInTransaction(tx, {
+      threadId, role: "assistant", botId, blocks: [{ kind: "text", text: "Saved dipto@example.test." }],
+    }));
+    await expect(save("Dipto", "dipto@example.test", { sourceMessageId: agentReply.id })).rejects.toThrow(
+      "recruiter message",
+    );
+    await expect(save("Dipto", "dipto@example.test", { candidateKey: "not-in-role" })).rejects.toThrow(
+      "not a saved person",
+    );
+    // 12-06 journey: "Set Dipto's contact email to …" for a sourced person filed it as a new contact.
+    await prisma.recruitingCandidate.create({ data: { roleId, candidateKey: "sourced-dipto", sourcingName: "Dipto Chakrabarty" } });
+    expect(await save("Dipto Chakrabarty", "Dipto@example.test", { candidateKey: "sourced-dipto" })).toMatchObject({
+      candidateKey: "sourced-dipto", email: "dipto@example.test",
+    });
+    expect(await prisma.recruitingCandidate.count({ where: { roleId, contactEmail: { equals: "dipto@example.test", mode: "insensitive" } } })).toBe(1);
+    await expect(save("Adam Yang", "adam@example.test", { candidateKey: "sourced-dipto" })).rejects.toThrow(
+      "another person",
     );
     const router = await prisma.bot.create({ data: { spaceId, userId, name: "Router", color: "blue" } });
     const originalThread = await prisma.thread.create({ data: { spaceId, userId, botId: router.id } });
@@ -250,7 +266,7 @@ describePostgres("calibration rounds (PostgreSQL)", () => {
       } });
       return recruiting.saveRecruiterSuppliedContact(prisma, actor, runId, effect.id, input);
     };
-    await expect(forwarded()).rejects.toThrow("original recruiter message");
+    await expect(forwarded()).rejects.toThrow("recruiter message");
     const copy = await prisma.$transaction((tx) => createThreadMessageInTransaction(tx, {
       threadId, role: "user", clientNonce: roleSourceNonce(nativeRecruiterDeliveryKey(original.id)),
       blocks: [{ kind: "text", text: "Add Alex <alex@example.test> to this role." }],
@@ -288,7 +304,7 @@ describePostgres("calibration rounds (PostgreSQL)", () => {
       }),
     ).toBe(1);
     await prisma.recruitingCandidate.deleteMany({
-      where: {roleId, candidateKey: {in: ["contact:adam@example.test","contact:noah@example.test","contact:alex@example.test"]}},
+      where: {roleId, candidateKey: {in: ["contact:adam@example.test","contact:noah@example.test","contact:alex@example.test","sourced-dipto"]}},
     });
   });
 
