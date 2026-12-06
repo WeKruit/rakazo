@@ -6210,7 +6210,7 @@ it("shows ordinary users the turn's work in plain words and folds it once the re
   expect(container!.querySelector('[data-testid="live-work"]')).toBeNull();
   const summary = container!.querySelector<HTMLDetailsElement>('[data-testid="work-summary"]');
   expect(summary?.querySelector("summary")?.textContent).toMatch(
-    /^Worked for \d+s · Searching candidates$/,
+    /^Worked for \d+s · Searched candidates$/,
   );
   expect(summary?.open).toBe(false);
   expect(summary?.textContent).toContain("Searching candidates");
