@@ -276,9 +276,6 @@ export function RecruitingDetailPanel({
   if (!current || !person) return null;
   const reminderKey = current.role ? (reminderKeys[0] ?? null) : null;
   const materialsShown = Boolean(current.role && reminderKeys.length);
-  const hasResume =
-    materialsShown &&
-    Boolean(mailMaterials.data?.items.some((item) => item.currentResume && item.source.kind !== "removed_attachment"));
   const views: { view: RecruitingDetailView; label: string }[] = [
     { view: "contact", label: t`Profile` },
     ...(materialsShown ? [{ view: "resume" as const, label: t`Résumé` }] : []),
@@ -346,6 +343,10 @@ export function RecruitingDetailPanel({
     person.title && company ? t`${person.title} at ${company}` : (person.title ?? company);
   const materialContext = { candidateName: person.name, roleTitle: person.roles?.find(item => item.id === current.role?.roleId)?.title };
   const resumeUrl = candidate?.resumeUrl ?? sections.resumeUrl;
+  const hasResume =
+    materialsShown &&
+    (Boolean(resumeUrl) ||
+      Boolean(mailMaterials.data?.items.some((item) => item.currentResume && item.source.kind !== "removed_attachment")));
   const handle = linkedinHandle(person.linkedinUrl);
   const previous = current.walk?.(-1);
   const next = current.walk?.(1);
