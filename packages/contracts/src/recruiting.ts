@@ -1150,6 +1150,8 @@ export const RecruitingProfilesToolInputSchema = z.discriminatedUnion("operation
   z.strictObject({
     operation: z.literal("list"),
     candidateKeys: z.array(RecruitingId).min(1).max(50),
+    /** Also return each saved profile's work history, education and public links. */
+    details: z.boolean().optional(),
   }),
   z.strictObject({ operation: z.literal("save"), candidateKey: RecruitingId }),
   z.strictObject({

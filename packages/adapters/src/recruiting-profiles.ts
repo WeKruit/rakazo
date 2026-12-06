@@ -900,7 +900,11 @@ export async function executeRecruitingProfilesTool(
     const saved = await listRecruitingSavedProfiles(prisma, actor, input.candidateKeys);
     const items = input.candidateKeys.map((candidateKey) => {
       const profile = saved.get(candidateKey);
-      return profile ? { ...summary(profile), saved: true } : { candidateKey, saved: false };
+      if (!profile) return { candidateKey, saved: false };
+      if (!input.details) return { ...summary(profile), saved: true };
+      // The saved facts themselves; the private email and the photo stay out of the agent's context.
+      const { personKey: _key, email: _email, profileImageUrl: _photo, ...facts } = profile;
+      return { ...summary(profile), saved: true, ...facts };
     });
     return { items };
   }

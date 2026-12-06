@@ -6,14 +6,14 @@
  * decision 2026-12-06). Built from the tool's name only, in the screen language like the rest of
  * the UI.
  */
-type Kind = "search" | "role" | "mail" | "calendar" | "handoff" | "reading" | "working";
+type Kind = "search" | "role" | "mail" | "calendar" | "opening" | "reading" | "working";
 
 const LINES: Record<Kind, { en: string; zh: string }> = {
   search: { en: "Starting the search…", zh: "正在开始搜索…" },
   role: { en: "Looking into this role…", zh: "正在查看这个岗位…" },
   mail: { en: "Checking the emails…", zh: "正在查看邮件…" },
   calendar: { en: "Checking the calendar…", zh: "正在查看日历…" },
-  handoff: { en: "Handing this to the role…", zh: "正在交给对应岗位…" },
+  opening: { en: "Opening the role…", zh: "正在打开岗位…" },
   reading: { en: "Reading what you sent…", zh: "正在阅读你发来的内容…" },
   working: { en: "Working on it…", zh: "正在处理…" },
 };
@@ -26,8 +26,8 @@ function kindOf(tool: string): Kind {
   if (tool.startsWith("mail__") || tool === "read_send_receipts") return "mail";
   if (tool === "recruiting_scheduling" || tool.startsWith("schedule_") || tool === "convert_interview_time")
     return "calendar";
-  if (tool === "SendMessage" || tool === "new_role" || tool === "open_recruiting_chat" || tool === "restore_role")
-    return "handoff";
+  // Passing work between Kruit and a role is internal (ref-17 reviewer: "internal jargon").
+  if (tool === "new_role" || tool === "open_recruiting_chat" || tool === "restore_role") return "opening";
   if (tool === "artifact_read" || tool === "read_file" || tool === "web_fetch" || tool === "list_files")
     return "reading";
   if (tool.startsWith("recruiting_")) return "role";

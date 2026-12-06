@@ -7,7 +7,7 @@ describe("firstProgressLine", () => {
     expect(firstProgressLine("mcp__recruiting__recruiting_feedback", "zh")).toBe("正在查看这个岗位…");
     expect(firstProgressLine("mcp__recruiting__mail__get_email", "en")).toBe("Checking the emails…");
     expect(firstProgressLine("mcp__clock__convert_interview_time", "en")).toBe("Checking the calendar…");
-    expect(firstProgressLine("SendMessage", undefined)).toBe("Handing this to the role…");
+    expect(firstProgressLine("SendMessage", undefined)).toBe("Working on it…");
     expect(firstProgressLine("Skill", "zh")).toBe("正在处理…");
   });
 
