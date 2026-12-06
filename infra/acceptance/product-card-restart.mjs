@@ -378,7 +378,20 @@ try {
             origin.body.includes(c.originalRequest)
           );
         });
-        if (!item) return undefined;
+        // A role waiting on its recruiter card takes Kruit's forward as the recruiter's typed
+        // answer instead of a native message (1f20c7e, 12-05): its session holds that typed frame.
+        if (!item) {
+          const typed = nativeReceivers.find(
+            (entry) =>
+              entry.session.threadId === c.threadId &&
+              entry.body?.type === "user" &&
+              !peerOrigin(entry) &&
+              JSON.stringify(entry.body.message ?? "").includes(JSON.stringify(c.originalRequest).slice(1, -1)),
+          );
+          return typed
+            ? { route: "typed answer", threadId: c.threadId, originalRequest: c.originalRequest }
+            : undefined;
+        }
         const origin = peerOrigin(item);
         assert.ok(
           !cases.some((other) => other !== c && origin.body.includes(other.originalRequest)),
