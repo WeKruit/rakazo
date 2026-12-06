@@ -419,7 +419,8 @@ if (import.meta.main) {
       connectionString: process.env.INTEGRATION_DATABASE_URL,
     });
   const search = { created: 0, denied: 0, runs: {} };
-  const targetLimit = Number(process.env.RAKAZO_LAUNCH_TOTAL_TARGETS ?? 20);
+  // A paid test may request up to 25 people over at most four searches (user decision 2026-12-06).
+  const targetLimit = Number(process.env.RAKAZO_LAUNCH_TOTAL_TARGETS ?? 25);
   const searchRunLimit = Number(process.env.RAKAZO_LAUNCH_SEARCH_RUN_LIMIT ?? 4);
   if (!Number.isInteger(searchRunLimit) || searchRunLimit < 0 || searchRunLimit > 6)
     throw new Error("Choose an acceptance search limit between zero and six provider runs");

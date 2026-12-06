@@ -228,7 +228,8 @@ export const JOURNEYS = [
     maxTurns: 15,
     persona: US_RECRUITER,
     files: { [referenceProfiles.field.filename]: referenceProfiles.field.lines },
-    // Within a paid test's 20 people: ten first, then five after feedback and five after the exclusion.
+    // Within a paid test's 25 people and four searches: ten first, five after feedback, five after
+    // the exclusion, and room for one top-up when the search verifies fewer than asked.
     facts: () => {
       const { platform, field } = referenceProfiles;
       return [
