@@ -16,6 +16,13 @@ test("records only the native provider request maximum as the ceiling for that c
     assert.equal(providerReceipt({arguments:args, envelope:{structuredContent:{request}}}).providerCallMaxCostUsd, undefined);
 });
 
+test("shows the reviewer the search request the agent sent to the people search (simulated 2026-12-06, ref-15)", () => {
+  const args = { query: "Exclude exactly the profile https://www.linkedin.com/in/example", effort: "auto", requestedPeople: 5 };
+  const receipt = providerReceipt({ id: "receipt", arguments: args, envelope: { structuredContent: { id: "run", status: "running" } } });
+  assert.deepEqual(receipt.input, args);
+  assert.deepEqual(providerReceipt({ arguments: { input: { query: "q" }, runId: "r" }, envelope: {} }).input, { query: "q" });
+});
+
 const role = { id: "thread", roleId: "role", userId: "user", spaceId: "space" };
 const timestamp = Date.parse("2026-12-02T05:31:14.016Z");
 const monthly = { spentUsd: 0.3186, capUsd: 200, remainingUsd: 199.6814, resetsAt: "2027-01-01T00:00:00.000Z" };

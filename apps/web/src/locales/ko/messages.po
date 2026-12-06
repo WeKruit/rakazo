@@ -504,9 +504,14 @@ msgstr ""
 msgid "Approve this server to let your agent use its tools."
 msgstr "이 서버를 승인하면 Bot이 제공되는 도구를 사용할 수 있습니다."
 
+#: src/components/AskCard.tsx
 #: src/pages/recruiting/CandidatePresentation.tsx
 msgid "Approved"
 msgstr ""
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Approved · awaiting send confirmation"
+msgstr "승인됨 · 발송 확인 대기 중"
 
 #: src/pages/recruiting/CrmHistory.tsx
 msgid "Approved in internal review"
@@ -648,6 +653,10 @@ msgstr "아바타"
 msgid "Awaiting feedback"
 msgstr ""
 
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Awaiting your approval"
+msgstr "승인 대기 중"
+
 #: src/pages/PluginsOverlay.tsx
 #: src/pages/recruiting/DetailPanel.tsx
 #: src/pages/recruiting/SchedulingPlan.tsx
@@ -684,8 +693,16 @@ msgstr ""
 msgid "Block {0}"
 msgstr ""
 
+#: src/pages/recruiting/InterviewSchedule.tsx
+msgid "Booked"
+msgstr ""
+
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Booking"
+msgstr ""
+
+#: src/pages/recruiting/InterviewSchedule.tsx
+msgid "Booking failed"
 msgstr ""
 
 #: src/pages/IntegrationSetup.tsx
@@ -802,6 +819,7 @@ msgstr ""
 
 #: src/components/AskCard.tsx
 #: src/pages/ActivityList.tsx
+#: src/pages/recruiting/InterviewSchedule.tsx
 msgid "Cancelled"
 msgstr "취소됨"
 
@@ -825,10 +843,6 @@ msgstr ""
 
 #: src/pages/recruiting/InterviewTab.tsx
 msgid "Candidate interview status"
-msgstr ""
-
-#: src/pages/recruiting/InterviewCalendar.tsx
-msgid "Candidate link"
 msgstr ""
 
 #: src/pages/recruiting/CrmHistory.tsx
@@ -859,6 +873,10 @@ msgstr ""
 msgid "Candidate views"
 msgstr ""
 
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Candidate-submitted materials"
+msgstr "후보자 제출 자료"
+
 #. placeholder {0}: candidate.name
 #. placeholder {1}: candidate.email
 #: src/pages/recruiting/SchedulingPlan.tsx
@@ -873,6 +891,10 @@ msgstr ""
 #: src/pages/Artifacts.tsx
 msgid "Card view"
 msgstr ""
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Certifications"
+msgstr "자격증"
 
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Change password"
@@ -1068,10 +1090,10 @@ msgstr ""
 
 #: src/pages/KnowledgeSection.tsx
 #: src/pages/PeerMessagesOverlay.tsx
-#: src/pages/RoutineEditor.tsx
 #: src/pages/recruiting/CandidateDetailDialog.tsx
 #: src/pages/recruiting/DetailPanel.tsx
 #: src/pages/recruiting/SchedulingPlan.tsx
+#: src/pages/RoutineEditor.tsx
 #: src/pages/shell/message-cards.tsx
 msgid "Close"
 msgstr "닫기"
@@ -1113,6 +1135,10 @@ msgstr "음성 설정 닫기"
 #: src/pages/shell/message-cards.tsx
 msgid "Closed"
 msgstr ""
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Closed without sending"
+msgstr "보내지 않고 종료됨"
 
 #: src/pages/shell/message-cards.tsx
 msgid "Closes in {time}"
@@ -1335,6 +1361,26 @@ msgstr "{0}에 연결했습니다."
 msgid "Connected and using {0}."
 msgstr "{0}에 연결하고 기본 모델로 설정했습니다."
 
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Connected Drive can see the file’s details."
+msgstr "연결된 Drive 계정으로 파일 세부정보를 볼 수 있습니다."
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Connected Drive could not find or access this file."
+msgstr "연결된 Drive 계정에서 파일을 찾거나 열 수 없습니다."
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Connected Drive permits download. No copy was saved."
+msgstr "연결된 Drive 계정으로 다운로드할 수 있습니다. 저장된 사본은 없습니다."
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Connected Drive permitted this saved copy."
+msgstr "연결된 Drive 계정의 권한으로 사본을 저장했습니다."
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Connected Drive was denied access."
+msgstr "연결된 Drive 계정의 접근이 거부되었습니다."
+
 #: src/pages/shell/message-cards.tsx
 msgid "Connected. Its tools are available from your next message."
 msgstr "연결되었습니다. 다음 메시지부터 이 도구를 사용할 수 있습니다."
@@ -1358,6 +1404,10 @@ msgstr ""
 #: src/pages/recruiting/CandidatePresentation.tsx
 msgid "Consideration resumed"
 msgstr ""
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Contact"
+msgstr "연락처"
 
 #: src/pages/recruiting/CrmHistory.tsx
 msgid "Contact campaign associations"
@@ -1594,10 +1644,6 @@ msgid "Could not load bots. Reload to try again."
 msgstr ""
 
 #: src/pages/recruiting/AccountRecruitingView.tsx
-msgid "Some candidate contact lists are unavailable. Related interviews may be missing."
-msgstr "일부 지원자 연락처 목록을 불러올 수 없어 관련 면접이 표시되지 않을 수 있습니다."
-
-#: src/pages/recruiting/AccountRecruitingView.tsx
 msgid "Could not load calendar records."
 msgstr ""
 
@@ -1725,6 +1771,10 @@ msgstr "서버에 연결할 수 없습니다"
 msgid "Could not read {failedCalendars}."
 msgstr ""
 
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Could not read the candidate’s submitted materials."
+msgstr "후보자가 제출한 자료를 읽을 수 없습니다."
+
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "Could not read this campaign."
 msgstr ""
@@ -1768,6 +1818,10 @@ msgstr "스페이스 이름을 바꿀 수 없습니다"
 #: src/pages/shell/message-cards.tsx
 msgid "Could not render chart"
 msgstr "차트를 만들지 못했습니다."
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Could not request the résumé review. Try again."
+msgstr "이력서 검토를 요청할 수 없습니다. 다시 시도하세요."
 
 #: src/pages/PluginsOverlay.tsx
 msgid "Could not revoke connection"
@@ -1970,6 +2024,10 @@ msgstr ""
 msgid "Current result: rejected"
 msgstr ""
 
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Current résumé"
+msgstr "현재 이력서"
+
 #: src/pages/recruiting/CrmHistory.tsx
 #: src/pages/recruiting/fieldLabels.ts
 #: src/pages/recruiting/RecruitingLegacyResults.tsx
@@ -2139,6 +2197,10 @@ msgstr ""
 msgid "Developer diagnostics"
 msgstr ""
 
+#: src/pages/recruiting/DetailPanel.tsx
+msgid "Directory phone"
+msgstr "주소록 전화번호"
+
 #: src/pages/KnowledgeSection.tsx
 msgid "Disabled"
 msgstr "사용 중지됨"
@@ -2247,6 +2309,10 @@ msgid "Draft reply"
 msgstr ""
 
 #: src/pages/RecruitingCorrespondence.tsx
+msgid "Draft requested"
+msgstr "초안 요청됨"
+
+#: src/pages/RecruitingCorrespondence.tsx
 msgid "Draft saved"
 msgstr ""
 
@@ -2287,6 +2353,7 @@ msgstr ""
 msgid "Edit where to look"
 msgstr ""
 
+#: src/pages/recruiting/CandidateMailMaterials.tsx
 #: src/pages/recruiting/DetailPanel.tsx
 msgid "Education"
 msgstr ""
@@ -2496,6 +2563,7 @@ msgstr "펼치기"
 msgid "Expand profile"
 msgstr ""
 
+#: src/pages/recruiting/CandidateMailMaterials.tsx
 #: src/pages/recruiting/DetailPanel.tsx
 msgid "Experience"
 msgstr ""
@@ -2604,6 +2672,10 @@ msgstr ""
 msgid "Follow-up email"
 msgstr ""
 
+#: src/pages/recruiting/InterviewSchedule.tsx
+msgid "Found on your calendar"
+msgstr ""
+
 #: src/pages/ModelSettingsControls.tsx
 msgid "Free"
 msgstr "무료"
@@ -2616,6 +2688,10 @@ msgstr ""
 #: src/pages/ActivityList.tsx
 msgid "From {0}"
 msgstr ""
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "From this role’s emails"
+msgstr "이 포지션과 관련해 주고받은 이메일"
 
 #: src/pages/recruiting/RecruitingSummary.tsx
 msgid "From this role’s saved requirements"
@@ -2686,6 +2762,10 @@ msgstr ""
 #: src/pages/recruiting/CandidateFeedback.tsx
 msgid "Good example"
 msgstr ""
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Google Docs text export"
+msgstr "Google 문서 텍스트 내보내기"
 
 #: src/pages/recruiting/fieldLabels.ts
 msgid "Grade"
@@ -2931,6 +3011,7 @@ msgstr "간격 단위"
 #: src/pages/recruiting/AccountRecruitingView.tsx
 #: src/pages/recruiting/DetailPanel.tsx
 #: src/pages/recruiting/HomeDashboard.tsx
+#: src/pages/recruiting/InterviewSchedule.tsx
 #: src/pages/recruiting/InterviewTab.tsx
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Interview"
@@ -2946,6 +3027,10 @@ msgstr ""
 
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Interviewer time zone"
+msgstr ""
+
+#: src/pages/recruiting/InterviewSchedule.tsx
+msgid "Interviews"
 msgstr ""
 
 #: src/pages/recruiting/ActivityTab.tsx
@@ -3013,6 +3098,7 @@ msgstr "언어"
 msgid "Language evidence"
 msgstr ""
 
+#: src/pages/recruiting/CandidateMailMaterials.tsx
 #: src/pages/recruiting/DetailPanel.tsx
 #: src/pages/recruiting/fieldLabels.ts
 msgid "Languages"
@@ -3051,6 +3137,10 @@ msgstr "라이트"
 #: src/pages/RoutineEditor.tsx
 msgid "Linear issue"
 msgstr "Linear 이슈"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Link access has not been verified."
+msgstr "링크 접근 권한을 아직 확인하지 않았습니다."
 
 #: src/pages/recruiting/CandidatePresentation.tsx
 #: src/pages/recruiting/CrmHistory.tsx
@@ -3292,6 +3382,7 @@ msgid "Members (pick {GROUP_MEMBER_MIN}–{GROUP_MEMBER_MAX})"
 msgstr "참여 Bot ({GROUP_MEMBER_MIN}~{GROUP_MEMBER_MAX}개 선택)"
 
 #: src/pages/KnowledgeSection.tsx
+#: src/pages/SettingsOverlay.tsx
 msgid "Memory"
 msgstr "기억"
 
@@ -3596,6 +3687,10 @@ msgstr ""
 msgid "No conversation yet."
 msgstr ""
 
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "No email materials are filed for this candidate in this role."
+msgstr "이 직무의 해당 지원자에게 등록된 이메일 자료가 없습니다."
+
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "No email sequences yet."
 msgstr ""
@@ -3653,6 +3748,10 @@ msgstr ""
 msgid "No loaded sequences match your search."
 msgstr ""
 
+#: src/components/AskCard.tsx
+msgid "No longer active"
+msgstr ""
+
 #: src/pages/PluginsOverlay.tsx
 msgid "No managed app catalog is configured on this deployment."
 msgstr "이 서버에는 관리형 앱 목록이 설정되지 않았습니다."
@@ -3685,6 +3784,10 @@ msgstr ""
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "No outreach files loaded"
 msgstr ""
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "No profile details were recorded from this résumé."
+msgstr "이 이력서에서 기록된 프로필 정보가 없습니다."
 
 #: src/pages/ModelSettingsOverlay.tsx
 msgid "No providers found."
@@ -3836,6 +3939,10 @@ msgstr "트리거 없음"
 msgid "No unread emails among loaded observations."
 msgstr ""
 
+#: src/pages/recruiting/InterviewSchedule.tsx
+msgid "No upcoming interviews."
+msgstr ""
+
 #: src/pages/ScratchpadSection.tsx
 msgid "None yet"
 msgstr "아직 없음"
@@ -3854,6 +3961,10 @@ msgstr ""
 
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Not checked yet"
+msgstr ""
+
+#: src/pages/recruiting/InterviewSchedule.tsx
+msgid "Not confirmed"
 msgstr ""
 
 #: src/pages/PluginsOverlay.tsx
@@ -3878,10 +3989,6 @@ msgstr ""
 msgid "Not recorded"
 msgstr ""
 
-#: src/pages/recruiting/InterviewCalendar.tsx
-msgid "Not recorded in this source"
-msgstr ""
-
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "Not reported"
 msgstr ""
@@ -3894,6 +4001,10 @@ msgstr ""
 #: src/pages/recruiting/SourceDocuments.tsx
 msgid "Not reviewed"
 msgstr ""
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Not sent"
+msgstr "보내지 않음"
 
 #: src/pages/recruiting/DetailPanel.tsx
 #: src/pages/recruiting/fieldLabels.ts
@@ -4029,10 +4140,19 @@ msgstr ""
 msgid "Open calendar event"
 msgstr ""
 
+#: src/pages/recruiting/InterviewSchedule.tsx
+msgid "Open candidate"
+msgstr ""
+
+#: src/pages/recruiting/InterviewSchedule.tsx
+msgid "Open in calendar"
+msgstr ""
+
 #: src/pages/recruiting/HomeDashboard.tsx
 msgid "Open navigation"
 msgstr "메뉴 열기"
 
+#: src/pages/recruiting/CandidateMailMaterials.tsx
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Open original email"
 msgstr ""
@@ -4106,6 +4226,10 @@ msgstr ""
 msgid "Original source"
 msgstr ""
 
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Other material"
+msgstr "기타 자료"
+
 #: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/Onboarding.tsx
 msgid "Other model…"
@@ -4119,10 +4243,18 @@ msgstr ""
 msgid "Outcome unknown"
 msgstr ""
 
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Outgoing emails"
+msgstr "발신 이메일"
+
 #: src/pages/recruiting/DetailPanel.tsx
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Outreach"
 msgstr ""
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Outreach confirmed"
+msgstr "연락 확인됨"
 
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Outreach file review"
@@ -4172,8 +4304,16 @@ msgstr "비밀번호가 업데이트되었습니다"
 msgid "Passwords do not match"
 msgstr "비밀번호가 일치하지 않습니다"
 
+#: src/pages/recruiting/InterviewSchedule.tsx
+msgid "Past"
+msgstr ""
+
 #: src/pages/BillingSettingsPanel.tsx
 msgid "Past due"
+msgstr ""
+
+#: src/pages/recruiting/InterviewSchedule.tsx
+msgid "Past interviews"
 msgstr ""
 
 #: src/pages/ModelSettingsOverlay.tsx
@@ -4214,9 +4354,12 @@ msgstr ""
 msgid "People already found keep their grades. Ask Kruit if you want them re-checked."
 msgstr ""
 
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Permission to share materials"
+msgstr "자료 공유 권한"
+
 #: src/pages/recruiting/CandidatePresentation.tsx
 #: src/pages/recruiting/CrmHistory.tsx
-#: src/pages/recruiting/DetailPanel.tsx
 msgid "Phone"
 msgstr ""
 
@@ -4245,6 +4388,10 @@ msgstr ""
 msgid "Plan saved. Booking and sending still require approval."
 msgstr ""
 
+#: src/pages/recruiting/InterviewSchedule.tsx
+msgid "Planned, not sent"
+msgstr ""
+
 #: src/components/LiveWork.tsx
 msgid "Planning the interview"
 msgstr ""
@@ -4265,6 +4412,10 @@ msgstr ""
 msgid "Pooled in internal review"
 msgstr ""
 
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Portfolio"
+msgstr "포트폴리오"
+
 #: src/pages/RoutineEditor.tsx
 msgid "POST to"
 msgstr "POST 대상"
@@ -4282,6 +4433,10 @@ msgstr ""
 #: src/pages/recruiting/RecruitingSummary.tsx
 msgid "Preferred"
 msgstr ""
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Preferred contact"
+msgstr "선호 연락처"
 
 #. placeholder {0}: live?.name
 #: src/pages/recruiting/SequenceTab.tsx
@@ -4363,6 +4518,10 @@ msgstr ""
 msgid "Profile details"
 msgstr ""
 
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Profile link"
+msgstr "프로필 링크"
+
 #: src/pages/recruiting/DetailPanel.tsx
 msgid "Profile navigation"
 msgstr ""
@@ -4375,6 +4534,7 @@ msgstr ""
 msgid "Project"
 msgstr ""
 
+#: src/pages/recruiting/CandidateMailMaterials.tsx
 #: src/pages/recruiting/DetailPanel.tsx
 #: src/pages/recruiting/HomeDashboard.tsx
 msgid "Projects"
@@ -4409,6 +4569,10 @@ msgstr "서비스"
 msgid "Queued"
 msgstr "대기 중"
 
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Queued to send"
+msgstr "발송 대기 중"
+
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Read original conversation"
 msgstr ""
@@ -4416,6 +4580,10 @@ msgstr ""
 #: src/pages/shell/bot-panel.tsx
 msgid "Read replies aloud"
 msgstr "답변을 자동으로 읽기"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Read résumé"
+msgstr "이력서 읽기"
 
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Read the latest candidate email replies for this role using the connected mailbox. Show the sender, subject, date and original reply. Don't send, label, archive or modify any messages."
@@ -4428,6 +4596,10 @@ msgstr ""
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Read the selected original email and its actual mailbox conversation for interview planning. Preserve the candidate, mailbox and thread. Do not send or book anything."
 msgstr ""
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Read this résumé for {candidateName}. Record all profile details supported by the original and check who the résumé belongs to."
+msgstr "{candidateName}의 이력서를 읽고 원문으로 확인되는 모든 프로필 정보를 기록한 뒤 이력서의 소유자를 확인하세요."
 
 #: src/components/LiveWork.tsx
 msgid "Reading a page"
@@ -4453,6 +4625,10 @@ msgstr "추론 강도"
 
 #: src/components/LiveWork.tsx
 msgid "Recalling your preferences"
+msgstr ""
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Received"
 msgstr ""
 
 #: src/pages/ActivityList.tsx
@@ -4540,6 +4716,11 @@ msgstr ""
 msgid "Recruiter verified"
 msgstr ""
 
+#: src/pages/recruiting/CandidatePresentation.tsx
+#: src/pages/recruiting/DetailPanel.tsx
+msgid "Recruiter-provided · contacted"
+msgstr "채용 담당자가 제공함 · 연락 완료"
+
 #: src/pages/recruiting/CrmHistory.tsx
 #: src/pages/recruiting/RecruitingSummary.tsx
 #: src/pages/RoutineRunHistory.tsx
@@ -4552,6 +4733,10 @@ msgstr ""
 
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Refresh saved results"
+msgstr ""
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Refreshing…"
 msgstr ""
 
 #: src/pages/recruiting/CrmHistory.tsx
@@ -4604,6 +4789,10 @@ msgstr "일정 제거"
 #: src/pages/RoutineEditor.tsx
 msgid "Remove webhook"
 msgstr "웹훅 제거"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Removed from Files"
+msgstr "파일에서 삭제됨"
 
 #: src/pages/ScratchpadSection.tsx
 msgid "Removed, but list refresh failed"
@@ -4664,6 +4853,10 @@ msgstr ""
 msgid "Reply outcomes"
 msgstr ""
 
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Reported contact"
+msgstr ""
+
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Requested guests"
 msgstr ""
@@ -4672,6 +4865,10 @@ msgstr ""
 msgid "Requested guests (do not add to email recipients):\n"
 "{guests}"
 msgstr ""
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Requested in role chat"
+msgstr "채용 포지션 채팅에 요청함"
 
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Requested interviewer email"
@@ -4712,6 +4909,10 @@ msgstr ""
 msgid "Requirements and feedback stay with this role."
 msgstr ""
 
+#: src/pages/recruiting/InterviewSchedule.tsx
+msgid "Rescheduled"
+msgstr ""
+
 #: src/pages/shell/message-cards.tsx
 msgid "Research & writing"
 msgstr ""
@@ -4731,6 +4932,7 @@ msgid "Research match"
 msgstr ""
 
 #: src/pages/recruiting/RecruitingLegacyResults.tsx
+#: src/pages/recruiting/SourceDocuments.tsx
 msgid "Research round"
 msgstr ""
 
@@ -4760,6 +4962,11 @@ msgstr ""
 msgid "Resume"
 msgstr ""
 
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+#: src/pages/recruiting/DetailPanel.tsx
+msgid "Résumé"
+msgstr "이력서"
+
 #: src/pages/recruiting/CandidateFeedback.tsx
 msgid "Resume consideration"
 msgstr ""
@@ -4768,13 +4975,17 @@ msgstr ""
 msgid "Resume missing"
 msgstr ""
 
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Résumé owner unconfirmed"
+msgstr "이력서 소유자 미확인"
+
 #: src/pages/recruiting/ActivityTab.tsx
 msgid "Resume ready"
 msgstr ""
 
 #: src/pages/PluginsOverlay.tsx
-#: src/pages/SkillAssignments.tsx
 #: src/pages/recruiting/CandidateFeedback.tsx
+#: src/pages/SkillAssignments.tsx
 msgid "Retry"
 msgstr "다시 시도"
 
@@ -4792,6 +5003,7 @@ msgid "rev {0}"
 msgstr "리비전 {0}"
 
 #: src/pages/recruiting/SchedulingPlan.tsx
+#: src/pages/RecruitingCorrespondence.tsx
 msgid "Review"
 msgstr ""
 
@@ -5061,8 +5273,8 @@ msgstr ""
 #: src/pages/GroupPanel.tsx
 #: src/pages/KnowledgeSection.tsx
 #: src/pages/ModelSettingsOverlay.tsx
-#: src/pages/RoutineEditor.tsx
 #: src/pages/recruiting/RecruitingRoleTab.tsx
+#: src/pages/RoutineEditor.tsx
 #: src/pages/shell/bot-panel.tsx
 #: src/pages/shell/dialogs.tsx
 msgid "Save"
@@ -5408,6 +5620,10 @@ msgstr ""
 msgid "Send totals are not available from these records."
 msgstr ""
 
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Send unconfirmed"
+msgstr "발송 미확인"
+
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Send with Enter"
 msgstr "Enter 키로 전송"
@@ -5423,6 +5639,10 @@ msgstr "보내는 중…"
 
 #: src/pages/recruiting/fieldLabels.ts
 msgid "Seniority"
+msgstr ""
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Sent"
 msgstr ""
 
 #: src/pages/recruiting/SequenceTab.tsx
@@ -5511,16 +5731,20 @@ msgid "Shared chat with 2-6 bots. They all reply in the same thread."
 msgstr ""
 
 #: src/pages/KnowledgeSection.tsx
-msgid "Shared documents"
-msgstr "공유 문서"
-
-#: src/pages/KnowledgeSection.tsx
 msgid "Shared skills"
 msgstr "공유 스킬"
 
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "Sharing is not reported"
 msgstr ""
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Sharing permitted"
+msgstr "공유 허용"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Sharing withdrawn"
+msgstr "공유 동의 철회"
 
 #: src/pages/recruiting/AccountRecruitingView.tsx
 #: src/pages/recruiting/CandidatePresentation.tsx
@@ -5554,6 +5778,11 @@ msgstr ""
 
 #: src/pages/recruiting/HomeDashboard.tsx
 msgid "Shortlisted profiles"
+msgstr ""
+
+#. placeholder {0}: past.length
+#: src/pages/recruiting/InterviewSchedule.tsx
+msgid "Show all {0}"
 msgstr ""
 
 #: src/pages/Artifacts.tsx
@@ -5602,8 +5831,9 @@ msgstr "가입하기"
 msgid "Single time"
 msgstr ""
 
-#: src/pages/SettingsOverlay.tsx
+#: src/pages/recruiting/CandidateMailMaterials.tsx
 #: src/pages/recruiting/DetailPanel.tsx
+#: src/pages/SettingsOverlay.tsx
 msgid "Skills"
 msgstr ""
 
@@ -5623,6 +5853,10 @@ msgstr ""
 #: src/pages/recruiting/HomeDashboard.tsx
 msgid "Some calendars are unavailable."
 msgstr ""
+
+#: src/pages/recruiting/AccountRecruitingView.tsx
+msgid "Some candidate contact lists are unavailable. Related interviews may be missing."
+msgstr "일부 지원자 연락처 목록을 불러올 수 없어 관련 면접이 표시되지 않을 수 있습니다."
 
 #: src/pages/recruiting/InterviewTab.tsx
 msgid "Some interviews could not be shown."
@@ -6019,6 +6253,7 @@ msgid "Title"
 msgstr "역할"
 
 #: src/pages/ActivityList.tsx
+#: src/pages/RecruitingCorrespondence.tsx
 msgid "To"
 msgstr ""
 
@@ -6128,7 +6363,12 @@ msgstr ""
 msgid "Unsubscribed"
 msgstr ""
 
+#: src/pages/recruiting/InterviewSchedule.tsx
+msgid "Upcoming"
+msgstr ""
+
 #: src/pages/recruiting/HomeDashboard.tsx
+#: src/pages/recruiting/InterviewSchedule.tsx
 msgid "Upcoming interviews"
 msgstr ""
 
@@ -6142,6 +6382,7 @@ msgstr ""
 
 #: src/pages/recruiting/CrmHistory.tsx
 #: src/pages/recruiting/InterviewTab.tsx
+#: src/pages/RecruitingCorrespondence.tsx
 msgid "Updated"
 msgstr "업데이트됨"
 
@@ -6258,6 +6499,7 @@ msgstr ""
 msgid "View chat"
 msgstr "채팅 보기"
 
+#: src/components/AskCard.tsx
 #: src/pages/recruiting/CrmHistory.tsx
 msgid "View details"
 msgstr ""
@@ -6284,6 +6526,10 @@ msgstr "음성"
 msgid "Vote"
 msgstr ""
 
+#: src/pages/recruiting/InterviewSchedule.tsx
+msgid "Waiting for approval"
+msgstr ""
+
 #: src/components/LiveWork.tsx
 msgid "Waiting for background work"
 msgstr ""
@@ -6295,6 +6541,10 @@ msgstr ""
 #: src/pages/shell/message-cards.tsx
 msgid "Waiting…"
 msgstr "기다리는 중…"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "We couldn’t match this profile to one candidate in this role."
+msgstr "이 프로필이 이 직무의 어느 지원자에게 해당하는지 확인할 수 없습니다."
 
 #: src/pages/Paywall.tsx
 msgid "Web, desktop and mobile apps"
@@ -6416,173 +6666,3 @@ msgstr ""
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Your unsaved changes will be lost."
 msgstr ""
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-#: src/pages/recruiting/DetailPanel.tsx
-msgid "Résumé"
-msgstr "이력서"
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Portfolio"
-msgstr "포트폴리오"
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Profile link"
-msgstr "프로필 링크"
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Contact"
-msgstr "연락처"
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Other material"
-msgstr "기타 자료"
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Current résumé"
-msgstr "현재 이력서"
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Preferred contact"
-msgstr "선호 연락처"
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Connected Drive permitted this saved copy."
-msgstr "연결된 Drive 계정의 권한으로 사본을 저장했습니다."
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Connected Drive permits download. No copy was saved."
-msgstr "연결된 Drive 계정으로 다운로드할 수 있습니다. 저장된 사본은 없습니다."
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Connected Drive can see the file’s details."
-msgstr "연결된 Drive 계정으로 파일 세부정보를 볼 수 있습니다."
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Connected Drive was denied access."
-msgstr "연결된 Drive 계정의 접근이 거부되었습니다."
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Connected Drive could not find or access this file."
-msgstr "연결된 Drive 계정에서 파일을 찾거나 열 수 없습니다."
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Link access has not been verified."
-msgstr "링크 접근 권한을 아직 확인하지 않았습니다."
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Google Docs text export"
-msgstr "Google 문서 텍스트 내보내기"
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "We couldn’t match this profile to one candidate in this role."
-msgstr "이 프로필이 이 직무의 어느 지원자에게 해당하는지 확인할 수 없습니다."
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "No email materials are filed for this candidate in this role."
-msgstr "이 직무의 해당 지원자에게 등록된 이메일 자료가 없습니다."
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Could not read the candidate’s submitted materials."
-msgstr "후보자가 제출한 자료를 읽을 수 없습니다."
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Candidate-submitted materials"
-msgstr "후보자 제출 자료"
-
-#: src/pages/recruiting/CandidatePresentation.tsx
-#: src/pages/recruiting/DetailPanel.tsx
-msgid "Recruiter-provided · contacted"
-msgstr "채용 담당자가 제공함 · 연락 완료"
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Removed from Files"
-msgstr "파일에서 삭제됨"
-
-#: src/components/AskCard.tsx
-msgid "Send approved. Delivery is confirmed separately."
-msgstr "발송이 승인되었습니다. 전달 여부는 별도로 확인됩니다."
-
-#: src/pages/recruiting/DetailPanel.tsx
-msgid "Directory phone"
-msgstr "주소록 전화번호"
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "From this role’s emails"
-msgstr "이 포지션과 관련해 주고받은 이메일"
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Permission to share materials"
-msgstr "자료 공유 권한"
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Sharing withdrawn"
-msgstr "공유 동의 철회"
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Sharing permitted"
-msgstr "공유 허용"
-
-#: src/pages/RecruitingCorrespondence.tsx
-msgid "Outgoing emails"
-msgstr "발신 이메일"
-
-#: src/pages/RecruitingCorrespondence.tsx
-msgid "Closed without sending"
-msgstr "보내지 않고 종료됨"
-
-#: src/pages/RecruitingCorrespondence.tsx
-msgid "Draft requested"
-msgstr "초안 요청됨"
-
-#: src/pages/RecruitingCorrespondence.tsx
-msgid "Queued to send"
-msgstr "발송 대기 중"
-
-#: src/pages/RecruitingCorrespondence.tsx
-msgid "Outreach confirmed"
-msgstr "연락 확인됨"
-
-#: src/pages/RecruitingCorrespondence.tsx
-msgid "Not sent"
-msgstr "보내지 않음"
-
-#: src/pages/RecruitingCorrespondence.tsx
-msgid "Send unconfirmed"
-msgstr "발송 미확인"
-
-#: src/pages/RecruitingCorrespondence.tsx
-msgid "Approved · awaiting send confirmation"
-msgstr "승인됨 · 발송 확인 대기 중"
-
-#: src/pages/RecruitingCorrespondence.tsx
-msgid "Awaiting your approval"
-msgstr "승인 대기 중"
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Résumé owner unconfirmed"
-msgstr "이력서 소유자 미확인"
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Read résumé"
-msgstr "이력서 읽기"
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Requested in role chat"
-msgstr "채용 포지션 채팅에 요청함"
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Could not request the résumé review. Try again."
-msgstr "이력서 검토를 요청할 수 없습니다. 다시 시도하세요."
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Read this résumé for {candidateName}. Record all profile details supported by the original and check who the résumé belongs to."
-msgstr "{candidateName}의 이력서를 읽고 원문으로 확인되는 모든 프로필 정보를 기록한 뒤 이력서의 소유자를 확인하세요."
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "No profile details were recorded from this résumé."
-msgstr "이 이력서에서 기록된 프로필 정보가 없습니다."
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Certifications"
-msgstr "자격증"

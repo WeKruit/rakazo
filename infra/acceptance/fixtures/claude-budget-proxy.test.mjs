@@ -48,17 +48,17 @@ test("logical dispatch seats survive retries and ambiguous deliveries stay locke
   }
 });
 
-test("one twenty-person target allowance covers every paid call and restart in the round", async () => {
+test("one target allowance covers every paid call and restart in the round", async () => {
   const dir = await mkdtemp(join(tmpdir(), "exa-round-"));
   const request = (n) => ({ outputSchema: { properties: { people: { maxItems: n } } } });
   try {
-    for (const n of [10, 3, 1, 1, 1]) assert.ok(reserveAcceptanceSearchTargets(dir, request(n)));
-    assert.equal(reserveAcceptanceSearchTargets(dir, request(5)), false);
+    for (const n of [10, 3, 1, 1, 1]) assert.ok(reserveAcceptanceSearchTargets(dir, request(n), 20));
+    assert.equal(reserveAcceptanceSearchTargets(dir, request(5), 20), false);
     assert.equal((await readdir(dir)).length, 16);
-    assert.ok(reserveAcceptanceSearchTargets(dir, request(4)));
-    assert.equal(reserveAcceptanceSearchTargets(dir, request(1)), false);
+    assert.ok(reserveAcceptanceSearchTargets(dir, request(4), 20));
+    assert.equal(reserveAcceptanceSearchTargets(dir, request(1), 20), false);
     assert.equal(reserveAcceptanceSearchTargets(dir, {}, 20), false);
-    assert.equal(reserveAcceptanceSearchTargets(dir, request(1), 21), false);
+    assert.equal(reserveAcceptanceSearchTargets(dir, request(1), 26), false);
     assert.equal((await readdir(dir)).length, 20);
   } finally {
     await rm(dir, { recursive: true, force: true });
@@ -285,4 +285,16 @@ test("a shared-stage model lease requires its enrollment credential before conta
     assert.equal(gateway.ledger.requested, 0);
     assert.equal(gateway.ledger.estimatedUsd, 0);
   } finally { gateway.close(); }
+});
+
+// ref-11 (12-06): the default rose to 25 people but a hard 20 guard refused every search.
+test("a paid test holds up to 25 requested people by default", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "exa-targets-"));
+  const ask = (n) => ({ outputSchema: { properties: { people: { maxItems: n } } } });
+  try {
+    for (const n of [10, 5, 5, 5]) assert.equal(reserveAcceptanceSearchTargets(dir, ask(n)), true);
+    assert.equal(reserveAcceptanceSearchTargets(dir, ask(1)), false);
+  } finally {
+    await rm(dir, { recursive: true });
+  }
 });

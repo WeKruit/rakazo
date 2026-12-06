@@ -127,6 +127,9 @@ msgstr "{0} sequences"
 
 #. placeholder {0}: candidatePage.total
 #. placeholder {0}: people.length
+#. placeholder {0}: progress.shortlistedCount
+#: src/pages/recruiting/CalibrationRound.tsx
+#: src/pages/recruiting/SearchRequestProgress.tsx
 #: src/pages/recruiting/ShortlistDirectory.tsx
 #: src/pages/recruiting/TalentInsights.tsx
 msgid "{0} shortlisted candidates"
@@ -198,6 +201,10 @@ msgstr "{count} days"
 msgid "{count} months"
 msgstr "{count} months"
 
+#: src/pages/recruiting/CandidateSubsetReport.tsx
+msgid "{count} of {populationCount} supported"
+msgstr "{count} of {populationCount} supported"
+
 #: src/lib/billing.ts
 msgid "{count} weeks"
 msgstr "{count} weeks"
@@ -241,11 +248,6 @@ msgstr "{name} finished"
 msgid "{name} stopped"
 msgstr "{name} stopped"
 
-#. placeholder {0}: waiting.length
-#: src/pages/shell/KruitDock.tsx
-msgid "{RECRUITING_GLOBAL_AGENT_NAME}, {0} waiting"
-msgstr "{RECRUITING_GLOBAL_AGENT_NAME}, {0} waiting"
-
 #: src/components/teach/TeachRecordingChrome.tsx
 msgid "{remaining} left · bot is watching, not acting"
 msgstr "{remaining} left · bot is watching, not acting"
@@ -273,15 +275,6 @@ msgstr "{stepCount, plural, one {Working… · # tool} other {Working… · # to
 #: src/pages/recruiting/ContactsTab.tsx
 msgid "{total, plural, =1 {# candidate} other {# candidates}}"
 msgstr "{total, plural, =1 {# candidate} other {# candidates}}"
-
-#. placeholder {0}: progress.target
-#: src/pages/recruiting/SearchRequestProgress.tsx
-msgid "{verified} / {0} verified"
-msgstr "{verified} / {0} verified"
-
-#: src/pages/recruiting/SearchRequestProgress.tsx
-msgid "{verified} verified"
-msgstr "{verified} verified"
 
 #: src/pages/recruiting/ProfileTimeline.tsx
 msgid "{years} yr"
@@ -323,6 +316,10 @@ msgstr "About groups"
 #: src/pages/shell/bot-picker.tsx
 msgid "About spaces"
 msgstr "About spaces"
+
+#: src/pages/recruiting/InterviewAttendees.tsx
+msgid "Accepted invitation"
+msgstr "Accepted invitation"
 
 #: src/components/integrations/IntegrationSetup.tsx
 msgid "Access token"
@@ -366,7 +363,7 @@ msgstr "Active"
 msgid "Activity"
 msgstr "Activity"
 
-#. placeholder {0}: row.name
+#. placeholder {0}: row.name ?? row.email
 #: src/pages/recruiting/ShortlistDirectory.tsx
 msgid "Add {0} to shortlist"
 msgstr "Add {0} to shortlist"
@@ -582,11 +579,6 @@ msgstr "API key"
 msgid "Approval boundaries"
 msgstr "Approval boundaries"
 
-#. placeholder {0}: money.format(budget.approvedTotalUsd)
-#: src/pages/recruiting/SearchRequestProgress.tsx
-msgid "Approved for this request {0}"
-msgstr "Approved for this request {0}"
-
 #: src/pages/ShellMessage.tsx
 msgid "archived"
 msgstr "archived"
@@ -629,6 +621,7 @@ msgid "Assistant"
 msgstr "Assistant"
 
 #: src/pages/shell/Composer.tsx
+#: src/pages/shell/StackedConversation.tsx
 msgid "Attach file"
 msgstr "Attach file"
 
@@ -681,6 +674,10 @@ msgstr "Avg tenure"
 #: src/pages/recruiting/CrmWorkbench.tsx
 msgid "Awaiting feedback"
 msgstr "Awaiting feedback"
+
+#: src/pages/recruiting/InterviewAttendees.tsx
+msgid "Awaiting response"
+msgstr "Awaiting response"
 
 #: src/pages/recruiting/CurrentHardRequirements.tsx
 msgid "Awaiting sourced evidence for the current requirements."
@@ -879,6 +876,10 @@ msgstr "Candidate lists"
 msgid "Candidate reference"
 msgstr "Candidate reference"
 
+#: src/components/MailReplyAskContent.tsx
+msgid "Candidate replied"
+msgstr "Candidate replied"
+
 #: src/pages/recruiting/RecruitingEvidenceTab.tsx
 msgid "Candidate sort"
 msgstr "Candidate sort"
@@ -887,10 +888,11 @@ msgstr "Candidate sort"
 msgid "Candidate table"
 msgstr "Candidate table"
 
-#: src/pages/recruiting/AssessmentCard.tsx
+#: src/pages/recruiting/RequirementEvidence.tsx
 msgid "Candidate-level source"
 msgstr "Candidate-level source"
 
+#: src/pages/recruiting/CalibrationRound.tsx
 #: src/pages/recruiting/CrmWorkbench.tsx
 #: src/pages/recruiting/InboxTab.tsx
 #: src/pages/RecruitingPanel.tsx
@@ -916,9 +918,9 @@ msgstr "Change status"
 msgid "Chat Settings"
 msgstr "Chat Settings"
 
-#: src/pages/shell/ShellConversation.tsx
-msgid "Chat with WeKruit"
-msgstr "Chat with WeKruit"
+#: src/pages/recruiting/SearchRequestProgress.tsx
+msgid "Chat update paused"
+msgstr "Chat update paused"
 
 #: src/components/ComputersUnavailableHint.tsx
 msgid "Check again"
@@ -1470,10 +1472,6 @@ msgstr "Could not load this conversation. Refresh to retry."
 msgid "Could not load this file."
 msgstr "Could not load this file."
 
-#: src/components/ArtifactFileCard.tsx
-msgid "Could not show this document. Download it instead."
-msgstr "Could not show this document. Download it instead."
-
 #: src/pages/shell/ShellConversation.tsx
 msgid "Could not load this role’s candidate records."
 msgstr "Could not load this role’s candidate records."
@@ -1572,6 +1570,10 @@ msgstr "Could not send that"
 #: src/pages/Auth.tsx
 msgid "Could not send. Try again in a minute."
 msgstr "Could not send. Try again in a minute."
+
+#: src/components/ArtifactFileCard.tsx
+msgid "Could not show this document. Download it instead."
+msgstr "Could not show this document. Download it instead."
 
 #: src/components/teach/TeachComputerOverlay.tsx
 msgid "Could not start teaching"
@@ -1739,6 +1741,10 @@ msgstr "Day delay"
 msgid "Days unavailable."
 msgstr "Days unavailable."
 
+#: src/pages/recruiting/InterviewAttendees.tsx
+msgid "Declined"
+msgstr "Declined"
+
 #: src/pages/shell/effort-picker.tsx
 msgid "Deep"
 msgstr "Deep"
@@ -1799,30 +1805,6 @@ msgstr "Delivery hours and timezone apply to the whole sequence."
 #: src/components/MailReplyAskContent.tsx
 msgid "Delivery is not confirmed. Check the conversation before trying again."
 msgstr "Delivery is not confirmed. Check the conversation before trying again."
-
-#: src/pages/recruiting/CandidateDirectory.tsx
-msgid "Read {name}'s résumé"
-msgstr "Read {name}'s résumé"
-
-#: src/pages/recruiting/CandidateDirectory.tsx
-msgid "Résumé"
-msgstr "Résumé"
-
-#: src/pages/recruiting/SearchRequestProgress.tsx
-msgid "Search status unavailable. Service access needs attention."
-msgstr "Search status unavailable. Service access needs attention."
-
-#: src/pages/recruiting/SearchRequestProgress.tsx
-msgid "Search status unconfirmed. Checking the original search."
-msgstr "Search status unconfirmed. Checking the original search."
-
-#: src/pages/recruiting/SearchRequestProgress.tsx
-msgid "Search update delayed. Retrying automatically."
-msgstr "Search update delayed. Retrying automatically."
-
-#: src/pages/recruiting/SearchRequestProgress.tsx
-msgid "Chat update paused"
-msgstr "Chat update paused"
 
 #: src/components/MailReplyAskContent.tsx
 msgid "Delivery unconfirmed"
@@ -1997,6 +1979,11 @@ msgstr "Effort: {0}"
 msgid "Email"
 msgstr "Email"
 
+#. placeholder {0}: index + 1
+#: src/pages/recruiting/SequenceEditor.tsx
+msgid "Email {0}"
+msgstr "Email {0}"
+
 #: src/pages/recruiting/CandidateContactStop.tsx
 msgid "Email contact allowed"
 msgstr "Email contact allowed"
@@ -2008,15 +1995,6 @@ msgstr "Email contact permissions"
 #: src/pages/recruiting/ContactsTab.tsx
 msgid "Email contact permissions for {name}"
 msgstr "Email contact permissions for {name}"
-
-#. placeholder {0}: index + 1
-#: src/pages/recruiting/SequenceEditor.tsx
-msgid "Email {0}"
-msgstr "Email {0}"
-
-#: src/pages/recruiting/AllContacts.tsx
-msgid "Email {name}"
-msgstr "Email {name}"
 
 #: src/pages/recruiting/CampaignObservedDetails.tsx
 msgid "Email content unavailable."
@@ -2113,9 +2091,15 @@ msgstr "Enter an API key before testing."
 msgid "Error"
 msgstr "Error"
 
+#: src/pages/recruiting/CalibrationRound.tsx
+#: src/pages/recruiting/CandidateDirectory.tsx
 #: src/pages/RecruitingPanel.tsx
 msgid "Evidence"
 msgstr "Evidence"
+
+#: src/pages/recruiting/CurrentHardRequirements.tsx
+msgid "Evidence for the current requirements is unavailable."
+msgstr "Evidence for the current requirements is unavailable."
 
 #: src/pages/recruiting/SequenceRuns.tsx
 msgid "Execution progress is not reported"
@@ -2202,6 +2186,10 @@ msgstr "Failure handling"
 #: src/pages/shell/effort-picker.tsx
 msgid "Fast"
 msgstr "Fast"
+
+#: src/pages/recruiting/CalibrationRound.tsx
+msgid "Feedback"
+msgstr "Feedback"
 
 #: src/pages/recruiting/CalibrationRound.tsx
 msgid "Feedback on these people:"
@@ -2310,6 +2298,10 @@ msgstr "For sequence \"{0}\" in this role, email {1}, subject \"{2}\", body: {3}
 #: src/pages/Auth.tsx
 msgid "Forgot password?"
 msgstr "Forgot password?"
+
+#: src/pages/ShellMessage.tsx
+msgid "Forwarded from Kruit"
+msgstr "Forwarded from Kruit"
 
 #: src/components/MailReplyAskContent.tsx
 #: src/pages/recruiting/CampaignObservedDetails.tsx
@@ -2589,6 +2581,10 @@ msgstr "Known"
 msgid "Kruit asks a few questions, then finds ten people for you to review."
 msgstr "Kruit asks a few questions, then finds ten people for you to review."
 
+#: src/pages/recruiting/RequirementEvidence.tsx
+msgid "Language evidence"
+msgstr "Language evidence"
+
 #: src/pages/recruiting/TalentInsights.tsx
 msgid "Languages"
 msgstr "Languages"
@@ -2680,6 +2676,10 @@ msgstr "Loading costs…"
 msgid "Loading metrics…"
 msgstr "Loading metrics…"
 
+#: src/pages/recruiting/AccountInbox.tsx
+msgid "Loading original email…"
+msgstr "Loading original email…"
+
 #: src/pages/recruiting/AnalyticsPeopleDialog.tsx
 msgid "Loading people…"
 msgstr "Loading people…"
@@ -2709,6 +2709,7 @@ msgstr "Loading trace…"
 #: src/components/markdown-link-prompt.tsx
 #: src/components/StageTranscript.tsx
 #: src/pages/Auth.tsx
+#: src/pages/recruiting/AllContacts.tsx
 #: src/pages/recruiting/SendQueue.tsx
 #: src/pages/recruiting/SequenceEditor.tsx
 #: src/pages/recruiting/SequenceRuns.tsx
@@ -2817,6 +2818,10 @@ msgstr "Meeting booked"
 #: src/pages/recruiting/SequenceRuns.tsx
 msgid "Meeting completed"
 msgstr "Meeting completed"
+
+#: src/pages/recruiting/CurrentHardRequirements.tsx
+msgid "Meets requirements"
+msgstr "Meets requirements"
 
 #: src/pages/RecruitingPanel.tsx
 msgid "Memory"
@@ -2929,6 +2934,7 @@ msgstr "More"
 msgid "More computer actions"
 msgstr "More computer actions"
 
+#: src/components/MailReplyAskContent.tsx
 #: src/pages/recruiting/AddToSequenceDialog.tsx
 msgid "More details"
 msgstr "More details"
@@ -2936,6 +2942,11 @@ msgstr "More details"
 #: src/pages/recruiting/SequenceEditor.tsx
 msgid "More email options"
 msgstr "More email options"
+
+#: src/pages/recruiting/CalibrationRound.tsx
+#: src/pages/recruiting/CurrentHardRequirements.tsx
+msgid "More evidence needed"
+msgstr "More evidence needed"
 
 #: src/pages/recruiting/ProfileSequenceHistory.tsx
 msgid "More sequences"
@@ -2953,6 +2964,7 @@ msgstr "Mute"
 #: src/pages/Auth.tsx
 #: src/pages/recruiting/AccountSequences.tsx
 #: src/pages/recruiting/AllContacts.tsx
+#: src/pages/recruiting/CalibrationRound.tsx
 #: src/pages/recruiting/CandidateDirectory.tsx
 #: src/pages/recruiting/RecruitingEvidenceTab.tsx
 #: src/pages/recruiting/ShortlistDirectory.tsx
@@ -3267,9 +3279,9 @@ msgstr "No unread conversations in loaded mail."
 msgid "No usage yet"
 msgstr "No usage yet"
 
-#: src/pages/recruiting/CurrentHardRequirements.tsx
-msgid "No verification is available for this row."
-msgstr "No verification is available for this row."
+#: src/pages/recruiting/CandidateSubsetReport.tsx
+msgid "None"
+msgstr "None"
 
 #: src/pages/recruiting/CriteriaEditor.tsx
 msgid "NOT"
@@ -3408,6 +3420,10 @@ msgstr "Open in full window"
 msgid "Open navigation"
 msgstr "Open navigation"
 
+#: src/pages/recruiting/EmailConversation.tsx
+msgid "Open original email"
+msgstr "Open original email"
+
 #: src/pages/recruiting/RecruitingAnalytics.tsx
 msgid "Open rate"
 msgstr "Open rate"
@@ -3422,6 +3438,10 @@ msgstr "Open role"
 #: src/pages/shell/ShellConversation.tsx
 msgid "Open role chat"
 msgstr "Open role chat"
+
+#: src/pages/recruiting/CandidateSubsetReport.tsx
+msgid "Open role results"
+msgstr "Open role results"
 
 #: src/components/computer/TerminalApp.tsx
 msgid "Open shell"
@@ -3528,6 +3548,10 @@ msgstr "Outreach drafts"
 msgid "Outreach status"
 msgstr "Outreach status"
 
+#: src/pages/recruiting/CandidateContactStop.tsx
+msgid "Outreach stopped for this role."
+msgstr "Outreach stopped for this role."
+
 #: src/pages/shell/useShellMessages.ts
 msgid "Over {maxMegabytes} MB"
 msgstr "Over {maxMegabytes} MB"
@@ -3630,11 +3654,6 @@ msgstr "Pause sending"
 #: src/pages/recruiting/SequenceStats.tsx
 msgid "Paused"
 msgstr "Paused"
-
-#: src/pages/recruiting/CalibrationRound.tsx
-#: src/pages/recruiting/CurrentHardRequirements.tsx
-msgid "Pending verification"
-msgstr "Pending verification"
 
 #: src/pages/recruiting/TalentInsights.tsx
 msgid "People"
@@ -3758,6 +3777,10 @@ msgstr "Pull request"
 msgid "Qualifying work"
 msgstr "Qualifying work"
 
+#: src/components/MailReplyAskContent.tsx
+msgid "Questions from the candidate"
+msgstr "Questions from the candidate"
+
 #: src/pages/Legal.tsx
 msgid "Questions: <0>{email}</0>"
 msgstr "Questions: <0>{email}</0>"
@@ -3790,6 +3813,10 @@ msgstr "React"
 #: src/pages/ShellMessage.tsx
 msgid "Reactions"
 msgstr "Reactions"
+
+#: src/pages/recruiting/CandidateDirectory.tsx
+msgid "Read {name}'s résumé"
+msgstr "Read {name}'s résumé"
 
 #: src/pages/recruiting/EmailConversation.tsx
 msgid "Read status unavailable."
@@ -3890,6 +3917,11 @@ msgstr "Recovery restores the last saved workspace. Unsaved work may be lost."
 msgid "Recreate a computer that is not working."
 msgstr "Recreate a computer that is not working."
 
+#: src/pages/recruiting/AccountInbox.tsx
+#: src/pages/recruiting/CandidateDirectory.tsx
+msgid "Recruiter-provided · contacted"
+msgstr "Recruiter-provided · contacted"
+
 #: src/pages/RecruitingPanel.tsx
 #: src/pages/shell/ShellConversation.tsx
 #: src/pages/shell/useShellRecruiting.ts
@@ -3958,10 +3990,11 @@ msgstr "Remove"
 
 #. placeholder {0}: attachment.file.name
 #. placeholder {0}: file.name
-#. placeholder {0}: item.name
+#. placeholder {0}: item.file.name
 #: src/pages/recruiting/NotesTab.tsx
 #: src/pages/shell/Composer.tsx
 #: src/pages/shell/skipped-attachments.tsx
+#: src/pages/shell/StackedConversation.tsx
 msgid "Remove {0}"
 msgstr "Remove {0}"
 
@@ -3971,7 +4004,7 @@ msgstr "Remove {0}"
 msgid "Remove {0} filter"
 msgstr "Remove {0} filter"
 
-#. placeholder {0}: row.name
+#. placeholder {0}: row.name ?? row.email
 #: src/pages/recruiting/ShortlistDirectory.tsx
 msgid "Remove {0} from shortlist"
 msgstr "Remove {0} from shortlist"
@@ -4072,7 +4105,7 @@ msgstr "Replying to {0}"
 msgid "Request review"
 msgstr "Request review"
 
-#: src/pages/recruiting/AssessmentCard.tsx
+#: src/pages/recruiting/RequirementEvidence.tsx
 msgid "Requirement-level source"
 msgstr "Requirement-level source"
 
@@ -4161,6 +4194,10 @@ msgstr "Restore the last saved workspace."
 msgid "Restore the last saved workspace. Unsaved work on the computer is lost."
 msgstr "Restore the last saved workspace. Unsaved work on the computer is lost."
 
+#: src/pages/recruiting/CandidateDirectory.tsx
+msgid "Résumé"
+msgstr "Résumé"
+
 #: src/pages/shell/useShellRecruiting.ts
 msgid "Resume consideration"
 msgstr "Resume consideration"
@@ -4200,6 +4237,7 @@ msgstr "Resumed after restart"
 #: src/pages/Auth.tsx
 #: src/pages/InternalCostsSettingsPanel.tsx
 #: src/pages/recruiting/AccountSequences.tsx
+#: src/pages/recruiting/AllContacts.tsx
 #: src/pages/recruiting/AnalyticsPeopleDialog.tsx
 #: src/pages/recruiting/RecruitingAnalytics.tsx
 #: src/pages/recruiting/RecruitingGlobalSearch.tsx
@@ -4239,6 +4277,10 @@ msgstr "Review all {count} shortlisted candidates for {0}?"
 msgid "Review and send"
 msgstr "Review and send"
 
+#: src/pages/recruiting/CandidateSubsetReport.tsx
+msgid "Review incomplete"
+msgstr "Review incomplete"
+
 #: src/lib/model-connection-preflight.ts
 msgid "Review provider settings and test again."
 msgstr "Review provider settings and test again."
@@ -4252,6 +4294,10 @@ msgstr "Review the saved sequence \"{0}\" in this role and prepare its send conf
 #: src/pages/recruiting/CalibrationRound.tsx
 msgid "Review these {0} people first"
 msgstr "Review these {0} people first"
+
+#: src/pages/recruiting/CandidateSubsetReport.tsx
+msgid "Reviewed without supporting evidence"
+msgstr "Reviewed without supporting evidence"
 
 #: src/pages/recruiting/SequenceEditor.tsx
 msgid "Rich formatting, reply threading, signatures, attachments, snippets, unsubscribe settings and business-day delays cannot be changed in this draft editor."
@@ -4417,6 +4463,7 @@ msgid "Saved email preview"
 msgstr "Saved email preview"
 
 #: src/pages/recruiting/EmailConversation.tsx
+#: src/pages/recruiting/SavedRecipientEmails.tsx
 msgid "Saved emails"
 msgstr "Saved emails"
 
@@ -4530,6 +4577,7 @@ msgid "Search contacts"
 msgstr "Search contacts"
 
 #: src/pages/recruiting/SearchRequestProgress.tsx
+#: src/pages/shell/ShellConversation.tsx
 msgid "Search in progress"
 msgstr "Search in progress"
 
@@ -4586,9 +4634,21 @@ msgstr "Search sequences"
 msgid "Search sequences…"
 msgstr "Search sequences…"
 
+#: src/pages/recruiting/SearchRequestProgress.tsx
+msgid "Search status unavailable. Service access needs attention."
+msgstr "Search status unavailable. Service access needs attention."
+
+#: src/pages/recruiting/SearchRequestProgress.tsx
+msgid "Search status unconfirmed. Checking the original search."
+msgstr "Search status unconfirmed. Checking the original search."
+
 #: src/pages/shell/RecruitingNavigation.tsx
 msgid "Search stopped"
 msgstr "Search stopped"
+
+#: src/pages/recruiting/SearchRequestProgress.tsx
+msgid "Search update delayed. Retrying automatically."
+msgstr "Search update delayed. Retrying automatically."
 
 #: src/pages/recruiting/RecruitingAnalytics.tsx
 msgid "Search…"
@@ -4737,6 +4797,7 @@ msgid "Sent (all time): {sentTotal}"
 msgstr "Sent (all time): {sentTotal}"
 
 #: src/components/MailReplyAskContent.tsx
+#: src/pages/recruiting/EmailConversation.tsx
 msgid "Sent email"
 msgstr "Sent email"
 
@@ -5038,12 +5099,6 @@ msgstr "Speak this reply"
 msgid "Spending limit reached"
 msgstr "Spending limit reached"
 
-#. placeholder {0}: money.format(budget.settledUsd)
-#. placeholder {1}: money.format(budget.reservedUsd)
-#: src/pages/recruiting/SearchRequestProgress.tsx
-msgid "Spent {0} · Reserved {1}"
-msgstr "Spent {0} · Reserved {1}"
-
 #: src/lib/user-error.ts
 msgid "SSO is temporarily unavailable. Try again."
 msgstr "SSO is temporarily unavailable. Try again."
@@ -5189,6 +5244,10 @@ msgstr "Subsequently replied"
 msgid "Succeeded"
 msgstr "Succeeded"
 
+#: src/pages/recruiting/CandidateSubsetReport.tsx
+msgid "Supported"
+msgstr "Supported"
+
 #: src/pages/shell/command-palette.tsx
 msgid "Switch bot"
 msgstr "Switch bot"
@@ -5257,6 +5316,10 @@ msgstr "Teamwork"
 msgid "Temporarily unavailable"
 msgstr "Temporarily unavailable"
 
+#: src/pages/recruiting/InterviewAttendees.tsx
+msgid "Tentatively accepted"
+msgstr "Tentatively accepted"
+
 #: src/components/computer/ComputerWorkspace.tsx
 msgid "Terminal"
 msgstr "Terminal"
@@ -5284,10 +5347,6 @@ msgstr "Testing…"
 #: src/components/SoftwareUpdateSection.tsx
 msgid "The API did not come back. Refresh this page."
 msgstr "The API did not come back. Refresh this page."
-
-#: src/components/MailReplyAskContent.tsx
-msgid "Questions from the candidate"
-msgstr "Questions from the candidate"
 
 #: src/lib/browser-notifications.ts
 #: src/pages/shell/useShellController.tsx
@@ -5318,6 +5377,10 @@ msgstr "The recruiting team is not ready yet."
 #: src/pages/shell/useShellController.tsx
 msgid "The reply stopped. Try again."
 msgstr "The reply stopped. Try again."
+
+#: src/pages/recruiting/AccountInbox.tsx
+msgid "The requested original email is unavailable."
+msgstr "The requested original email is unavailable."
 
 #: src/pages/recruiting/CurrentHardRequirements.tsx
 msgid "The saved findings do not cover the current requirements."
@@ -5567,6 +5630,7 @@ msgstr "Unnamed"
 #: src/pages/recruiting/AnalyticsPeopleDialog.tsx
 #: src/pages/recruiting/CalibrationRound.tsx
 #: src/pages/recruiting/CandidateDirectory.tsx
+#: src/pages/recruiting/CandidateSubsetReport.tsx
 #: src/pages/recruiting/ContactsTab.tsx
 #: src/pages/recruiting/ShortlistDirectory.tsx
 msgid "Unnamed candidate"
@@ -5594,6 +5658,10 @@ msgstr "unread threads in saved mail"
 #: src/pages/shell/RecruitingNavigation.tsx
 msgid "Unread threads in saved mail"
 msgstr "Unread threads in saved mail"
+
+#: src/pages/recruiting/CandidateSubsetReport.tsx
+msgid "Unresolved"
+msgstr "Unresolved"
 
 #: src/pages/recruiting/SequenceEditor.tsx
 msgid "Unsaved changes"
@@ -5708,13 +5776,13 @@ msgstr "UTC · only recorded send timestamps are plotted"
 msgid "Value"
 msgstr "Value"
 
-#: src/pages/recruiting/CurrentHardRequirements.tsx
-msgid "Verified"
-msgstr "Verified"
-
 #: src/lib/user-error.ts
 msgid "Verify your email first. We sent you a new link."
 msgstr "Verify your email first. We sent you a new link."
+
+#: src/pages/recruiting/CandidateDirectory.tsx
+msgid "View {name}"
+msgstr "View {name}"
 
 #: src/pages/recruiting/RecruitingGlobalSearch.tsx
 msgid "View all contacts"
@@ -5916,71 +5984,3 @@ msgstr "Your name"
 #: src/pages/recruiting/SequenceEditor.tsx
 msgid "Your saved sequence will stay unchanged."
 msgstr "Your saved sequence will stay unchanged."
-
-#: src/pages/recruiting/AccountInbox.tsx
-#: src/pages/recruiting/CandidateDirectory.tsx
-msgid "Recruiter-provided · contacted"
-msgstr "Recruiter-provided · contacted"
-
-#: src/pages/recruiting/InterviewAttendees.tsx
-msgid "Awaiting response"
-msgstr "Awaiting response"
-
-#: src/pages/recruiting/InterviewAttendees.tsx
-msgid "Tentatively accepted"
-msgstr "Tentatively accepted"
-
-#: src/pages/recruiting/InterviewAttendees.tsx
-msgid "Accepted invitation"
-msgstr "Accepted invitation"
-
-#: src/pages/recruiting/InterviewAttendees.tsx
-msgid "Declined"
-msgstr "Declined"
-
-#: src/pages/recruiting/CandidateSubsetReport.tsx
-msgid "{count} of {populationCount} supported"
-msgstr "{count} of {populationCount} supported"
-
-#: src/pages/recruiting/CandidateSubsetReport.tsx
-msgid "Review incomplete"
-msgstr "Review incomplete"
-
-#: src/pages/recruiting/CandidateSubsetReport.tsx
-msgid "Supported"
-msgstr "Supported"
-
-#: src/pages/recruiting/CandidateSubsetReport.tsx
-msgid "Reviewed without supporting evidence"
-msgstr "Reviewed without supporting evidence"
-
-#: src/pages/recruiting/CandidateSubsetReport.tsx
-msgid "None"
-msgstr "None"
-
-#: src/pages/recruiting/CandidateSubsetReport.tsx
-msgid "Unresolved"
-msgstr "Unresolved"
-
-#: src/pages/recruiting/CandidateSubsetReport.tsx
-msgid "Open role results"
-msgstr "Open role results"
-
-#: src/pages/ShellMessage.tsx
-msgid "Forwarded from Kruit"
-msgstr "Forwarded from Kruit"
-#: src/components/MailReplyAskContent.tsx
-msgid "Candidate replied"
-msgstr "Candidate replied"
-
-#: src/pages/recruiting/CurrentHardRequirements.tsx
-msgid "Meets requirements"
-msgstr "Meets requirements"
-
-#: src/pages/recruiting/CurrentHardRequirements.tsx
-msgid "More evidence needed"
-msgstr "More evidence needed"
-
-#: src/pages/recruiting/CandidateContactStop.tsx
-msgid "Outreach stopped for this role."
-msgstr "Outreach stopped for this role."

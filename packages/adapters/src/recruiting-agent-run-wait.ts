@@ -81,13 +81,17 @@ export function completedSearchFacts(
   rows: readonly { candidateKey: string; alreadyInPool: boolean }[],
   candidates: ReadonlyMap<string, RecruitingCandidateQualification>,
   progress: RecruitingRequestProgress,
+  savedProfiles: ReadonlySet<string> = new Set(),
 ) {
   const people = new Map(rows.map(row => [row.candidateKey, row]));
   const added = [...people.values()].filter(row => !row.alreadyInPool);
   const states = { verified: 0, pending: 0, ineligible: 0, unknown: 0 };
   for (const person of added) states[candidates.get(person.candidateKey)?.state ?? "unknown"]++;
   return { added: added.length, alreadySaved: people.size - added.length, addedQualification: states,
-    roleShortlisted: progress.shortlistedCount, budgetStatus: recruitingSearchBudgetStatus(progress.searchBudget) };
+    roleShortlisted: progress.shortlistedCount, budgetStatus: recruitingSearchBudgetStatus(progress.searchBudget),
+    addedPeople: added.map(person => ({ candidateKey: person.candidateKey,
+      qualification: candidates.get(person.candidateKey)?.state ?? "unknown",
+      fullProfileSaved: savedProfiles.has(person.candidateKey) })) };
 }
 
 export function recruitingCompletionMessage(
@@ -566,7 +570,17 @@ export async function waitForRecruitingAgentRun(
       });
       const asked = ((request?.blocks ?? []) as MessageBlock[]).flatMap(block =>
         block.kind === "text" ? [block.text] : []).join("\n");
-      if (observed.rows) completion = completedSearchFacts(observed.rows, facts.candidates, facts.progress);
+      if (observed.rows) {
+        // Whether each person's full profile is already saved (the search's own page saves them),
+        // so the role does not tell the recruiter a profile is missing (ref-18).
+        const saved = await tx.recruitingSavedProfile.findMany({
+          where: { spaceId: key.spaceId, ownerUserId: key.userId,
+            personKey: { in: observed.rows.map((row) => row.candidateKey) } },
+          select: { personKey: true },
+        });
+        completion = completedSearchFacts(observed.rows, facts.candidates, facts.progress,
+          new Set(saved.map((row) => row.personKey)));
+      }
       const progress = facts.progress;
       deliveryText = recruitingCompletionMessage(progress, completion, fulfilledInResults, asked);
       if (

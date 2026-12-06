@@ -14,6 +14,7 @@ export function candidateMailIntakeFixture({
   candidate,
   sender,
   sourceId,
+  wait,
 }) {
   function controlledArchive(
     original,
@@ -35,6 +36,7 @@ export function candidateMailIntakeFixture({
     const resolve = notes({
       ...original,
       operation: "resolve_mail_materials",
+      suppliedCategories: [],
       ...(clarification
         ? { outcome: "needs_clarification", reason: clarification.question }
         : { outcome: "archived" }),
@@ -68,6 +70,7 @@ export function candidateMailIntakeFixture({
       tool: "recruiting_notes",
       input: {
         operation: "resolve_mail_materials",
+        suppliedCategories: [],
         sourceId,
         providerMessageId: fresh.id,
         outcome: "no_new_material",
@@ -146,10 +149,12 @@ export function candidateMailIntakeFixture({
   }
   async function observeOriginal(mail, expected) {
     const original = { sourceId, providerMessageId: mail.id };
-    const disposition = await readCandidateMailDisposition(app.prisma, scope, {
-      roleId,
-      ...original,
-    });
+    // The agent may account for the original after it shows the reply card, in the same turn.
+    const disposition = await wait(
+      "a filing disposition for the original",
+      () => readCandidateMailDisposition(app.prisma, scope, { roleId, ...original }),
+      300000,
+    );
     const inbox = await app.prisma.recruitingInboxMessage.findFirstOrThrow({
       where: {
         ...scope,

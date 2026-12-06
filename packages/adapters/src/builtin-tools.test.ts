@@ -96,7 +96,11 @@ describe("recruiting tool budget", () => {
         0,
       );
       // +100 (11-21): grades accept a degree given as an object instead of refusing the save.
-      expect(chars).toBeLessThanOrEqual(96_600);
+      // +300 (12-05): a purpose-limited contact is filed with its limit, and a disposition lists
+      // the categories its original supplied so the server can refuse an unfiled one.
+      // +240 (12-05): the material category defines a contact, including a single-use one, and a
+      // disposition's supplied categories exclude what only reached a calendar or draft.
+      expect(chars).toBeLessThanOrEqual(97_150);
     },
   );
 });

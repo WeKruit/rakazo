@@ -129,4 +129,20 @@ describe("showing a candidate evidence subset", () => {
       expect(mocks.publish).not.toHaveBeenCalled();
     },
   );
+  it("reads every person of a role in Kruit's brief list, while a page shown to the recruiter stays ten (simulated 2026-12-06, ref-17)", async () => {
+    // ref-17: Kruit's brief read of a 15-person role came back as its ten Strong people and Kruit
+    // said the whole first round was Strong.
+    mocks.turn.mockResolvedValue({
+      ...turn,
+      accountWide: true,
+      thread: { id: "thread", activeRecruitingRoleId: null, groupId: "recruiting-global-account" },
+    });
+    mocks.read.mockReset();
+    mocks.read.mockResolvedValue({ items: [] });
+    const deps = { artifacts: {}, prisma: {} } as unknown as RecruitingToolDeps;
+    await candidatesTool(deps).run({ operation: "list", roleId: "role", brief: true }, call);
+    expect(mocks.read.mock.calls[0]![2]).not.toHaveProperty("limit");
+    await candidatesTool(deps).run({ operation: "list", roleId: "role" }, call);
+    expect(mocks.read.mock.calls[1]![2]).toMatchObject({ limit: 10 });
+  });
 });

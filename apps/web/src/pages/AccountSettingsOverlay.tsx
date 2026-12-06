@@ -400,7 +400,7 @@ function UsageTable({
   rows: Array<{ key: string; name: string; value: UsageAmounts }>;
 }) {
   return (
-    <div className="overflow-x-auto">
+    <div className="relative overflow-x-auto">
       <table aria-label={label} className="w-full text-[12.5px]">
         <thead>
           <tr className="text-left text-muted-foreground">

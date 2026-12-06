@@ -34,12 +34,12 @@ export async function isAcceptanceExaDiscovery(input, init) {
 
 // Slots are shared by the entire isolated acceptance round, including restarted workers.
 // Every requested person uses a slot even if Exa returns fewer people or the response is lost.
-export function reserveAcceptanceSearchTargets(directory, body, limit = 20) {
+export function reserveAcceptanceSearchTargets(directory, body, limit = 25) {
   const requested = body?.outputSchema?.properties?.people?.maxItems;
   if (
     !Number.isInteger(limit) ||
     limit < 0 ||
-    limit > 20 ||
+    limit > 25 ||
     !Number.isInteger(requested) ||
     requested < 1 ||
     requested > limit
@@ -419,7 +419,8 @@ if (import.meta.main) {
       connectionString: process.env.INTEGRATION_DATABASE_URL,
     });
   const search = { created: 0, denied: 0, runs: {} };
-  const targetLimit = Number(process.env.RAKAZO_LAUNCH_TOTAL_TARGETS ?? 20);
+  // A paid test may request up to 25 people over at most four searches (user decision 2026-12-06).
+  const targetLimit = Number(process.env.RAKAZO_LAUNCH_TOTAL_TARGETS ?? 25);
   const searchRunLimit = Number(process.env.RAKAZO_LAUNCH_SEARCH_RUN_LIMIT ?? 4);
   if (!Number.isInteger(searchRunLimit) || searchRunLimit < 0 || searchRunLimit > 6)
     throw new Error("Choose an acceptance search limit between zero and six provider runs");

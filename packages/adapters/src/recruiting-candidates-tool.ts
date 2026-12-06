@@ -22,6 +22,7 @@ import {
   readRecruitingActivity,
   readRecruitingCalibrationRound,
   readRecruitingResultsMarks,
+  readRecruitingRoleCriteria,
   recordRecruitingWebMaterial,
   scoped,
 } from "@rakazo/db";
@@ -473,7 +474,9 @@ export async function executeRecruitingCandidatesTool(
       if (!directory) throw new IsolationError("The role directory could not be read.");
       succeeded = true;
       itemCount = directory.items.length;
-      return { operation: "directory", roleId: selected, ...directory,
+      // From outside the role's conversation (Kruit) the read also carries its saved requirements.
+      const roleCriteria = roleId ? undefined : await readRecruitingRoleCriteria(deps.prisma, trusted.actor, selected);
+      return { operation: "directory", roleId: selected, ...(roleCriteria ? { roleCriteria } : {}), ...directory,
         evidenceScope: { roleIdsChecked: [selected], otherRolesChecked: false,
           ...(roleId ? { crossRoleStatus: "Kruit can verify another role through its own directory. Report this role’s result here." } : {}) } };
     }
@@ -574,10 +577,31 @@ export async function executeRecruitingCandidatesTool(
       // The page's own roles only: on a large account the full role list is hundreds of rows the
       // agent re-reads every turn; total and nextCursor still page through the rest.
       const listed = new Set(result.items.map((item) => item.roleId));
-      const paged = { ...result, roles: result.roles.filter((role) => listed.has(role.id)) };
+      const requestedRole = "roleId" in input ? input.roleId : undefined;
+      const paged = {
+        ...result,
+        roles: result.roles.filter((role) => listed.has(role.id)),
+        // A role conversation reads its own role by default; the result names that coverage.
+        ...(!requestedRole && roleId
+          ? { coverage: "This conversation's role only. Other roles in the account are not part of this read; the Kruit conversation reads every role." }
+          : {}),
+      };
       if (operation === "roles" && !result.roles.length && !input.cursor)
         return { ...paged, ...(await noOpenRoles(deps.prisma, trusted.actor)) };
-      if (operation === "roles") return { ...paged, note: ROLE_STATUS_NOTE };
+      if (operation === "roles")
+        return {
+          ...paged,
+          // Kruit answers "which criteria does each role use" from the roles' saved records.
+          ...(roleId
+            ? {}
+            : {
+                roles: await Promise.all(paged.roles.map(async (role) => ({
+                  ...role,
+                  roleCriteria: await readRecruitingRoleCriteria(deps.prisma, trusted.actor, role.id),
+                }))),
+              }),
+          note: ROLE_STATUS_NOTE,
+        };
       return operation === "replies"
         ? {
             ...paged,
@@ -660,8 +684,15 @@ export async function executeRecruitingCandidatesTool(
             companyCounts.set(company, (companyCounts.get(company) ?? 0) + 1);
           }
         }
+        // Read from outside the role's conversation (Kruit), the list also carries the role's
+        // saved requirements: ref-12 Kruit answered "which criteria did each role use" from its
+        // own memory of an earlier hand-off and named a comparison the role had since replaced.
+        const roleCriteria = !roleId && namedRoleId
+          ? await readRecruitingRoleCriteria(deps.prisma, trusted.actor, namedRoleId)
+          : undefined;
         succeeded = true;
         return {
+          ...(roleCriteria ? { roleCriteria } : {}),
           ...(result.originalRoleReport ? { originalRoleReport: result.originalRoleReport } : {}),
           ...(result.reportReferences ? { reportReferences: result.reportReferences } : {}),
           roleId: result.roleId,
@@ -687,6 +718,7 @@ export async function executeRecruitingCandidatesTool(
               score: item.ranking?.source === "exa" ? item.ranking.score : null,
               gradeReason: item.ranking?.source === "exa" ? item.ranking.reason : null,
               gradeSourceEffectId: item.ranking?.providerEffectId ?? null,
+              ...(item.qualification ? { qualification: item.qualification.state } : {}),
               ...(person?.round !== undefined ? { shownInRound: person.round } : {}),
               ...(person?.verdict ? { recruiterVerdict: person.verdict } : {}),
             };

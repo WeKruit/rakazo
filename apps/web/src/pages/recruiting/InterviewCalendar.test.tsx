@@ -65,7 +65,8 @@ const change = async (label: string, value: string) => {
       await act(async () => all.click());
       await act(async () => all.click());
     }
-    const target = value === "missing" ? "Status not recorded" : value.slice(2);
+    const labels: Record<string, string> = { booked: "Booked", cancelled: "Cancelled" };
+    const target = value === "missing" ? "Status not recorded" : (labels[value.slice(2)] ?? value.slice(2));
     await act(async () =>
       document.querySelector<HTMLInputElement>(`input[aria-label="${target}"]`)!.click(),
     );
@@ -87,7 +88,7 @@ it("renders only source events and opens their time, attendee, status and locati
   const details = element.querySelector('aside[aria-label="Event details"]')!;
   expect(details.textContent).toContain("candidate@example.test");
   expect(details.textContent).toContain("Video room");
-  expect(details.textContent).toContain("booked");
+  expect(details.textContent).toContain("Booked");
   expect(details.textContent).toContain("America/New_York");
   expect(details.querySelector("a")?.href).toBe("https://calendar.example.test/event");
   await act(async () => button("Close event details").click());
@@ -183,7 +184,7 @@ it("keeps a source-event rail visible and restores focus after inspecting a save
   expect(rail.textContent).toContain("All activity");
   await act(async () => rail.querySelector<HTMLButtonElement>("button")!.click());
   expect(element.querySelector('aside[aria-label="Event details"]')?.textContent).toContain(
-    "Not recorded in this source",
+    "Synthetic candidate discussion",
   );
   await act(async () => button("Close event details").click());
   expect(document.activeElement?.getAttribute("data-saved-event-id")).toBe("interview");
@@ -286,7 +287,7 @@ it("combines actual status selections without turning availability into a confir
   await change("Event status", "s:booked");
   await act(async () => button("Event status").click());
   await act(async () =>
-    document.querySelector<HTMLInputElement>('input[aria-label="cancelled"]')!.click(),
+    document.querySelector<HTMLInputElement>('input[aria-label="Cancelled"]')!.click(),
   );
   expect(element.querySelectorAll("[data-event-id]")).toHaveLength(2);
   expect(element.querySelector('[data-event-id="available"]')).toBeNull();
@@ -317,4 +318,29 @@ it("opens the linked source event with its actual guest response even outside th
   const details = element.querySelector('[data-selected-event-id="calendar-b:provider-event"]');
   expect(details?.textContent).toContain("Tentatively accepted");
   expect(details?.querySelector("time")?.dateTime).toBe(tracked.start);
+});
+
+it("lists upcoming interviews soonest first, keeps one under way upcoming and past newest first", async () => {
+  const { InterviewSchedule } = await import("./InterviewSchedule");
+  const open = vi.fn();
+  const events = [
+    source({ id: "past-old", title: "Old", start: "2026-10-01T09:00:00Z", end: "2026-10-01T09:30:00Z" }),
+    source({ id: "later", title: "Later", start: "2026-10-23T09:00:00Z", end: "2026-10-23T09:30:00Z", candidateKey: "linkedin:later" }),
+    source({ id: "now", title: "Under way", start: "2026-10-21T11:45:00Z", end: "2026-10-21T12:15:00Z", status: "rescheduled" }),
+    source({ id: "past-new", title: "Recent", start: "2026-10-20T09:00:00Z", end: "2026-10-20T09:30:00Z", status: "cancelled" }),
+  ];
+  await act(async () =>
+    root.render(<InterviewSchedule events={events} now={now} timeZone="UTC" onOpenCandidate={open} />),
+  );
+  const titles = (label: string) =>
+    [...element.querySelectorAll(`ul[aria-label="${label}"] li p.font-medium`)].map((node) => node.textContent);
+  expect(titles("Upcoming interviews")).toEqual(["Under way", "Later"]);
+  expect(titles("Past interviews")).toEqual(["Recent", "Old"]);
+  expect(element.textContent).toContain("Rescheduled");
+  expect(element.textContent).toContain("Cancelled");
+  // Only the row with a saved candidate offers the link.
+  const links = [...element.querySelectorAll("button")].filter((node) => node.textContent === "Open candidate");
+  expect(links).toHaveLength(1);
+  await act(async () => links[0]!.click());
+  expect(open).toHaveBeenCalledWith(expect.objectContaining({ id: "later" }));
 });

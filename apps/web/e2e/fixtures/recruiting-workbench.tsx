@@ -144,7 +144,24 @@ const candidates: RecruitingCandidate[] = people.map((person, i) => ({
   discoveryCount: 1,
   firstDiscoveredAt: checkedAt,
   lastDiscoveredAt: checkedAt,
-  crm: null,
+  // Each found person was imported into the bound CRM role, so Contacts shows one row per person.
+  crm: {
+    effectId: `crm-import-${i}`,
+    target: crmTarget,
+    bindingEffectId: "binding-demo",
+    sourceEffectId: "effect-demo",
+    rowIndex: i,
+    status: "synced" as const,
+    receipt: {
+      candidate_id: person.candidateId,
+      source_id: "00000000-0000-4000-8000-000000000004",
+      membership_id: `00000000-0000-4000-8000-0000000000b${i}`,
+      organization_id: ORG,
+      role_spec_id: CRM_ROLE,
+      linkedin_identity: `/in/example-${i}`,
+      source_file: "fixture.csv",
+    },
+  },
 }));
 const mail = people.slice(0, 4).map((person, i) => ({
   id: `mail-${i}`,
@@ -270,6 +287,7 @@ const fixtureNotes: {
   authorName: string;
   createdAt: string;
   updatedAt: string;
+  attachments: never[];
 }[] = [];
 
 const rpc: Record<string, (input: Record<string, unknown>) => unknown> = {
@@ -284,12 +302,17 @@ const rpc: Record<string, (input: Record<string, unknown>) => unknown> = {
       authorName: "Example",
       createdAt: checkedAt,
       updatedAt: checkedAt,
+      attachments: [],
     };
     fixtureNotes.push(note);
     return note;
   },
   "recruiting/reminders/list": () => ({ items: [], overdueCount: 0 }),
-  "recruiting/getWorkspace": () => ({ role, revision, crmTarget }),
+  "recruiting/getWorkspace": () => ({
+    role,
+    revision,
+    crmTarget: { bindingEffectId: "binding-demo", target: crmTarget },
+  }),
   "recruiting/listCandidates": () => {
     const items = page(candidates);
     return {
@@ -309,6 +332,28 @@ const rpc: Record<string, (input: Record<string, unknown>) => unknown> = {
     };
   },
   "recruiting/listResearch": () => ({ observations: [] }),
+  "links/companySites": (input) => ({ sites: (input.names as string[]).map(() => ({ host: null })) }),
+  "recruiting/candidateContact": (input) => ({
+    candidateKey: (input.command as { candidateKey?: string } | undefined)?.candidateKey,
+    addresses: [],
+    stoppedAddresses: [],
+    stopped: false,
+  }),
+  "recruiting/notes/materials": () => ({ status: "no_archived_materials", items: [] }),
+  "recruiting/profileActivity/recordView": () => ({
+    id: "view-0",
+    at: checkedAt,
+    actorName: "Example",
+    roleTitle: crmTarget.roleLabel,
+  }),
+  // Results and research read through one view call that carries the current workspace.
+  "recruiting/readView": async (input) => ({
+    kind: input.kind,
+    workspace: { role, revision, crmTarget: { bindingEffectId: "binding-demo", target: crmTarget } },
+    data: await rpc[input.kind === "candidates" ? "recruiting/listCandidates" : "recruiting/listResearch"]!(
+      (input.query as Record<string, unknown>) ?? {},
+    ),
+  }),
   "recruiting/listFeedback": () => [],
   "recruiting/listCandidateSources": (input) => ({
     roleId: role.id,
@@ -412,6 +457,7 @@ function Workbench() {
             onRoleMenu={() => undefined}
             onToggleArchived={() => undefined}
             onRestoreRole={() => undefined}
+            viewHref={(target) => `?view=${target}`}
           />
         </aside>
         <div className="rk-scroll recruiting-workspace-main min-h-0 min-w-0 flex-1 overflow-y-auto">
