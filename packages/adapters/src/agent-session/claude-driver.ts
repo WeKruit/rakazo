@@ -97,6 +97,7 @@ import {
 import { isUniqueViolation } from "./tools/builtin/define.js";
 
 import { RoleHandoffs } from "./claude-role-handoff.js";
+import { firstProgressLine } from "./claude-first-progress.js";
 
 const STATE = "claude-agent-sdk";
 type Source = {
@@ -284,6 +285,7 @@ async function runClaudeQuery(
   let skillsDir: string | undefined;
   let lastActivity = Date.now();
   let run: Run | undefined;
+  const progressShown = new Set<string>();
   let openingRun: Promise<void> | undefined;
   let admittingPeer: Promise<void> | undefined;
   let outcome: SessionHostOutcome | "reload_tools" = "released";
@@ -1507,6 +1509,36 @@ async function runClaudeQuery(
             },
           ],
           PreToolUse: [
+            {
+              hooks: [
+                async (event) => {
+                  if (event.hook_event_name !== "PreToolUse") return {};
+                  // The recruiter sees only the final answer of a recruiting turn; its first
+                  // step on their own message shows one plain progress line (user decision 12-06).
+                  const input = run?.input;
+                  if (
+                    endpoint.recruiting &&
+                    run &&
+                    !event.agent_id &&
+                    event.session_id === endpoint.nativeSessionId &&
+                    !progressShown.has(run.id) &&
+                    input?.kind === "message" &&
+                    input.trigger === "user" &&
+                    input.messageId &&
+                    !input.payload.internal &&
+                    !input.payload.nativePeer
+                  ) {
+                    progressShown.add(run.id);
+                    const line = firstProgressLine(event.tool_name, screen);
+                    if (line)
+                      await projection.postProgress(run.id, line).catch((error) =>
+                        getLogger().error("first progress line", error),
+                      );
+                  }
+                  return {};
+                },
+              ],
+            },
             {
               hooks: [
                 async (...args) => {
