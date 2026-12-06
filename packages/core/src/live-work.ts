@@ -24,6 +24,7 @@ export type WorkActivity =
   | "roles"
   | "candidates"
   | "candidate_lookup"
+  | "contacts"
   | "replies"
   | "assess"
   | "profiles_save"
@@ -60,6 +61,7 @@ const WORK_ACTIVITIES = new Set<string>([
   "roles",
   "candidates",
   "candidate_lookup",
+  "contacts",
   "replies",
   "assess",
   "profiles_save",
@@ -172,6 +174,7 @@ const CONNECTED_OPERATIONS: Record<string, WorkActivity> = {
   get_crm_role: "crm",
   list_candidates: "crm",
   crm_import_candidate: "crm",
+  find_emails: "contacts",
 };
 
 /**
@@ -901,6 +904,7 @@ const STATUS_LABELS: Record<WorkActivity, string> = {
   roles: "looking up your roles",
   candidates: "reviewing candidates",
   candidate_lookup: "finding the candidate",
+  contacts: "finding email addresses",
   replies: "checking candidate replies",
   assess: "assessing candidates",
   profiles_save: "saving candidates",
@@ -917,7 +921,7 @@ const STATUS_LABELS: Record<WorkActivity, string> = {
   waiting: "waiting for background work",
   writing: "writing to you",
   thinking: "deciding the next step",
-  working: "running a step",
+  working: "working on it",
 };
 
 /** Closed role words: runtime names and task text stay in diagnostics. */
@@ -954,6 +958,8 @@ export function workProgressLabel(progress?: WorkSession["progress"]): string {
  */
 export const WORK_LABELS_ZH: {
   activity: Record<WorkActivity, string>;
+  /** A finished turn's summary names what it delivered in the past tense. */
+  done: Partial<Record<WorkActivity, string>>;
   thinking: Partial<Record<WorkActivity, string>>;
   stage: Record<WorkStageKind, string>;
   progress: Record<NonNullable<WorkSession["progress"]>["phase"], string>;
@@ -976,6 +982,7 @@ export const WORK_LABELS_ZH: {
     roles: "查找你的岗位",
     candidates: "查看候选人",
     candidate_lookup: "查找这位候选人",
+    contacts: "查找邮箱",
     replies: "查看候选人回复",
     assess: "评估候选人",
     profiles_save: "保存候选人",
@@ -992,7 +999,17 @@ export const WORK_LABELS_ZH: {
     waiting: "等待后台任务",
     writing: "给你回复",
     thinking: "想下一步怎么做",
-    working: "执行一步操作",
+    working: "处理中",
+  },
+  done: {
+    research: "搜索了候选人",
+    candidate_lookup: "找到了候选人",
+    assess: "评估了候选人",
+    profiles_save: "保存了候选人",
+    drafting: "起草了邮件",
+    interview: "安排了面试",
+    role_save: "保存了岗位",
+    feedback: "记录了反馈",
   },
   thinking: {
     playbook: "按招聘手册梳理",

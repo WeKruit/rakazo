@@ -12,7 +12,7 @@ export function KruitWelcome({ onExample }: { onExample: (text: string) => void 
           <Trans>Paste a job description to start</Trans>
         </h2>
         <p className="mt-2 text-sm text-muted-foreground">
-          <Trans>Kruit asks a few questions, then finds ten people for you to review.</Trans>
+          <Trans>Kruit finds ten people for you to review, then refines from your feedback.</Trans>
         </p>
         <Button variant="outline" size="sm" className="mt-5" onClick={() => onExample(example)}>
           <Trans>Use an example</Trans>

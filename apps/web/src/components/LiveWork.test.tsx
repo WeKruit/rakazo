@@ -117,7 +117,7 @@ it("folds into a 'Worked for' line that expands to the steps", () => {
   expect(details?.open).toBe(false);
   // The folded line says what the turn delivered, never how it looked things up.
   expect(container.querySelector("summary")?.textContent).toBe(
-    "Worked for 1m 12s · Searching candidates",
+    "Worked for 1m 12s · Searched candidates",
   );
   act(() => container.querySelector("summary")?.click());
   expect(details?.open).toBe(true);

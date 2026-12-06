@@ -5041,8 +5041,8 @@ msgid "Running · Stop"
 msgstr "运行中 · 停止"
 
 #: src/components/LiveWork.tsx
-msgid "Running a step"
-msgstr "执行一步操作"
+msgid "Working on it"
+msgstr "处理中"
 
 #: src/pages/RoutineEditor.tsx
 msgid "Running…"
@@ -6592,3 +6592,35 @@ msgstr "这份简历未记录可用于档案的信息。"
 #: src/pages/recruiting/CandidateMailMaterials.tsx
 msgid "Certifications"
 msgstr "证书"
+
+#: src/components/LiveWork.tsx
+msgid "Finding email addresses"
+msgstr "查找邮箱"
+
+#: src/components/LiveWork.tsx
+msgid "Searched candidates"
+msgstr "搜索了候选人"
+
+#: src/components/LiveWork.tsx
+msgid "Found the candidate"
+msgstr "找到了候选人"
+
+#: src/components/LiveWork.tsx
+msgid "Assessed candidates"
+msgstr "评估了候选人"
+
+#: src/components/LiveWork.tsx
+msgid "Drafted an email"
+msgstr "起草了邮件"
+
+#: src/components/LiveWork.tsx
+msgid "Planned the interview"
+msgstr "安排了面试"
+
+#: src/components/LiveWork.tsx
+msgid "Saved the role"
+msgstr "保存了岗位"
+
+#: src/components/LiveWork.tsx
+msgid "Recorded feedback"
+msgstr "记录了反馈"

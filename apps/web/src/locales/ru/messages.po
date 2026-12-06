@@ -5038,7 +5038,7 @@ msgid "Running · Stop"
 msgstr "Выполняется · Остановить"
 
 #: src/components/LiveWork.tsx
-msgid "Running a step"
+msgid "Working on it"
 msgstr ""
 
 #: src/pages/RoutineEditor.tsx
@@ -6585,3 +6585,35 @@ msgstr "Из этого резюме не было записано сведен
 #: src/pages/recruiting/CandidateMailMaterials.tsx
 msgid "Certifications"
 msgstr "Сертификаты"
+
+#: src/components/LiveWork.tsx
+msgid "Finding email addresses"
+msgstr ""
+
+#: src/components/LiveWork.tsx
+msgid "Searched candidates"
+msgstr ""
+
+#: src/components/LiveWork.tsx
+msgid "Found the candidate"
+msgstr ""
+
+#: src/components/LiveWork.tsx
+msgid "Assessed candidates"
+msgstr ""
+
+#: src/components/LiveWork.tsx
+msgid "Drafted an email"
+msgstr ""
+
+#: src/components/LiveWork.tsx
+msgid "Planned the interview"
+msgstr ""
+
+#: src/components/LiveWork.tsx
+msgid "Saved the role"
+msgstr ""
+
+#: src/components/LiveWork.tsx
+msgid "Recorded feedback"
+msgstr ""

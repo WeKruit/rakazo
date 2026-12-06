@@ -240,6 +240,7 @@ describe("workActivityForTool", () => {
     ["instantly__personal-mail__search_contact_emails", "emails"],
     ["Instantly personal-mail search contact emails", "emails"],
     ["mcp__calendar__get_availability", "availability"],
+    ["mcp__people-search__find_emails", "contacts"],
     // A send or booking may still wait for approval: never claim it.
     ["mcp__private__reply_to_email", "working"],
     ["mcp__private__create_booking", "working"],
