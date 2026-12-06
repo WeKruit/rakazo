@@ -237,6 +237,9 @@ export const ListCandidateMaterialsOutput = z.strictObject({
   items: z.array(listedMaterial),
 });
 export type ListCandidateMaterialsResult = z.infer<typeof ListCandidateMaterialsOutput>;
+export const ListRoleResumeHoldersInput = z.strictObject({ roleId: Id });
+/** Candidate keys (each identity alias) whose current résumé the role holds a copy of. */
+export const ListRoleResumeHoldersOutput = z.strictObject({ candidateKeys: z.array(z.string()) });
 
 export const ListMailMaterialsTool = z.strictObject({
   operation: z.literal("list_materials"),

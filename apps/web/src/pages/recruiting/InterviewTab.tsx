@@ -2,8 +2,10 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import type { RecruitingCrmDataOutput } from "@rakazo/contracts";
 import { vendorNeutralServiceName } from "@rakazo/core";
 import { Button } from "@rakazo/ui-web";
+import { useInRouterContext, useSearchParams } from "react-router-dom";
 import { useRecruitingDetail } from "./detail";
 import { InterviewCalendar } from "./InterviewCalendar";
+import { InterviewSchedule } from "./InterviewSchedule";
 import type { SchedulingPlanHandoff } from "./SchedulingPlan";
 import { SchedulingPlanHistory } from "./SchedulingPlan";
 import type { RecruitingTabProps } from "./shared";
@@ -45,6 +47,7 @@ export function InterviewTab({
 }) {
   const { t } = useLingui();
   const detail = useRecruitingDetail();
+  const routed = useInRouterContext();
   const crm = useRoleCrm(props);
   const ready = crm.status === "ready" ? crm.target : null;
   // The CRM's own Interview stage for this role; CRMs without the stage filter fall back to the
@@ -149,6 +152,11 @@ export function InterviewTab({
               <Trans>No saved calendar records matched this candidate.</Trans>
             </p>
           ) : null}
+          {candidateId || !routed ? (
+            <InterviewSchedule events={events} />
+          ) : (
+            <RoleInterviewSchedule events={events} />
+          )}
           <InterviewCalendar
             key={eventId}
             initialEventId={eventId}
@@ -270,5 +278,28 @@ export function InterviewTab({
         ) : null}
       </details>
     </section>
+  );
+}
+
+/** The role page's list, whose candidate links open the person in the role's Contacts view. */
+function RoleInterviewSchedule({
+  events,
+}: {
+  events: Parameters<typeof InterviewSchedule>[0]["events"];
+}) {
+  const [, setSearchParams] = useSearchParams();
+  return (
+    <InterviewSchedule
+      events={events}
+      onOpenCandidate={(event) =>
+        // Contacts restores a saved candidate a link names, even one off its first page.
+        setSearchParams((previous) => {
+          const next = new URLSearchParams(previous);
+          next.set("view", "contacts");
+          next.set("detail", `contact.sourced:${event.candidateKey}`);
+          return next;
+        })
+      }
+    />
   );
 }

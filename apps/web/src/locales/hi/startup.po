@@ -127,6 +127,9 @@ msgstr ""
 
 #. placeholder {0}: candidatePage.total
 #. placeholder {0}: people.length
+#. placeholder {0}: progress.shortlistedCount
+#: src/pages/recruiting/CalibrationRound.tsx
+#: src/pages/recruiting/SearchRequestProgress.tsx
 #: src/pages/recruiting/ShortlistDirectory.tsx
 #: src/pages/recruiting/TalentInsights.tsx
 msgid "{0} shortlisted candidates"
@@ -198,6 +201,10 @@ msgstr ""
 msgid "{count} months"
 msgstr ""
 
+#: src/pages/recruiting/CandidateSubsetReport.tsx
+msgid "{count} of {populationCount} supported"
+msgstr "{populationCount} में से {count} के लिए प्रमाण है"
+
 #: src/lib/billing.ts
 msgid "{count} weeks"
 msgstr ""
@@ -241,11 +248,6 @@ msgstr "{name} पूरा हुआ"
 msgid "{name} stopped"
 msgstr "{name} रोक दिया गया"
 
-#. placeholder {0}: waiting.length
-#: src/pages/shell/KruitDock.tsx
-msgid "{RECRUITING_GLOBAL_AGENT_NAME}, {0} waiting"
-msgstr "{RECRUITING_GLOBAL_AGENT_NAME}, {0} प्रतीक्षा में"
-
 #: src/components/teach/TeachRecordingChrome.tsx
 msgid "{remaining} left · bot is watching, not acting"
 msgstr "{remaining} शेष · बॉट देख रहा है, कार्रवाई नहीं कर रहा"
@@ -273,15 +275,6 @@ msgstr ""
 #: src/pages/recruiting/ContactsTab.tsx
 msgid "{total, plural, =1 {# candidate} other {# candidates}}"
 msgstr ""
-
-#. placeholder {0}: progress.target
-#: src/pages/recruiting/SearchRequestProgress.tsx
-msgid "{verified} / {0} verified"
-msgstr "{verified} / {0} सत्यापित"
-
-#: src/pages/recruiting/SearchRequestProgress.tsx
-msgid "{verified} verified"
-msgstr "{verified} सत्यापित"
 
 #: src/pages/recruiting/ProfileTimeline.tsx
 msgid "{years} yr"
@@ -323,6 +316,10 @@ msgstr ""
 #: src/pages/shell/bot-picker.tsx
 msgid "About spaces"
 msgstr ""
+
+#: src/pages/recruiting/InterviewAttendees.tsx
+msgid "Accepted invitation"
+msgstr "निमंत्रण स्वीकार किया"
 
 #: src/components/integrations/IntegrationSetup.tsx
 msgid "Access token"
@@ -366,7 +363,7 @@ msgstr ""
 msgid "Activity"
 msgstr "गतिविधि"
 
-#. placeholder {0}: row.name
+#. placeholder {0}: row.name ?? row.email
 #: src/pages/recruiting/ShortlistDirectory.tsx
 msgid "Add {0} to shortlist"
 msgstr ""
@@ -582,11 +579,6 @@ msgstr "API कुंजी"
 msgid "Approval boundaries"
 msgstr "अनुमोदन सीमाएं"
 
-#. placeholder {0}: money.format(budget.approvedTotalUsd)
-#: src/pages/recruiting/SearchRequestProgress.tsx
-msgid "Approved for this request {0}"
-msgstr "इस अनुरोध के लिए स्वीकृत कुल राशि {0}"
-
 #: src/pages/ShellMessage.tsx
 msgid "archived"
 msgstr "आर्काइव किया गया"
@@ -629,6 +621,7 @@ msgid "Assistant"
 msgstr ""
 
 #: src/pages/shell/Composer.tsx
+#: src/pages/shell/StackedConversation.tsx
 msgid "Attach file"
 msgstr "फ़ाइल संलग्न करें"
 
@@ -681,6 +674,10 @@ msgstr ""
 #: src/pages/recruiting/CrmWorkbench.tsx
 msgid "Awaiting feedback"
 msgstr ""
+
+#: src/pages/recruiting/InterviewAttendees.tsx
+msgid "Awaiting response"
+msgstr "जवाब की प्रतीक्षा है"
 
 #: src/pages/recruiting/CurrentHardRequirements.tsx
 msgid "Awaiting sourced evidence for the current requirements."
@@ -879,6 +876,10 @@ msgstr ""
 msgid "Candidate reference"
 msgstr ""
 
+#: src/components/MailReplyAskContent.tsx
+msgid "Candidate replied"
+msgstr "उम्मीदवार ने जवाब दिया"
+
 #: src/pages/recruiting/RecruitingEvidenceTab.tsx
 msgid "Candidate sort"
 msgstr ""
@@ -887,10 +888,11 @@ msgstr ""
 msgid "Candidate table"
 msgstr ""
 
-#: src/pages/recruiting/AssessmentCard.tsx
+#: src/pages/recruiting/RequirementEvidence.tsx
 msgid "Candidate-level source"
 msgstr ""
 
+#: src/pages/recruiting/CalibrationRound.tsx
 #: src/pages/recruiting/CrmWorkbench.tsx
 #: src/pages/recruiting/InboxTab.tsx
 #: src/pages/RecruitingPanel.tsx
@@ -916,9 +918,9 @@ msgstr ""
 msgid "Chat Settings"
 msgstr "चैट सेटिंग्स"
 
-#: src/pages/shell/ShellConversation.tsx
-msgid "Chat with WeKruit"
-msgstr ""
+#: src/pages/recruiting/SearchRequestProgress.tsx
+msgid "Chat update paused"
+msgstr "चैट अपडेट रुका हुआ है"
 
 #: src/components/ComputersUnavailableHint.tsx
 msgid "Check again"
@@ -1569,6 +1571,10 @@ msgstr "वह भेजा नहीं जा सका"
 msgid "Could not send. Try again in a minute."
 msgstr ""
 
+#: src/components/ArtifactFileCard.tsx
+msgid "Could not show this document. Download it instead."
+msgstr ""
+
 #: src/components/teach/TeachComputerOverlay.tsx
 msgid "Could not start teaching"
 msgstr ""
@@ -1735,6 +1741,10 @@ msgstr ""
 msgid "Days unavailable."
 msgstr ""
 
+#: src/pages/recruiting/InterviewAttendees.tsx
+msgid "Declined"
+msgstr ""
+
 #: src/pages/shell/effort-picker.tsx
 msgid "Deep"
 msgstr ""
@@ -1795,22 +1805,6 @@ msgstr ""
 #: src/components/MailReplyAskContent.tsx
 msgid "Delivery is not confirmed. Check the conversation before trying again."
 msgstr ""
-
-#: src/pages/recruiting/SearchRequestProgress.tsx
-msgid "Search status unavailable. Service access needs attention."
-msgstr "खोज की स्थिति उपलब्ध नहीं है। सेवा की पहुँच की जाँच ज़रूरी है।"
-
-#: src/pages/recruiting/SearchRequestProgress.tsx
-msgid "Search status unconfirmed. Checking the original search."
-msgstr "खोज की स्थिति की पुष्टि बाकी है। मूल खोज की जाँच हो रही है।"
-
-#: src/pages/recruiting/SearchRequestProgress.tsx
-msgid "Search update delayed. Retrying automatically."
-msgstr "खोज की जानकारी मिलने में देरी है। अपने आप फिर से प्रयास होगा।"
-
-#: src/pages/recruiting/SearchRequestProgress.tsx
-msgid "Chat update paused"
-msgstr "चैट अपडेट रुका हुआ है"
 
 #: src/components/MailReplyAskContent.tsx
 msgid "Delivery unconfirmed"
@@ -1985,6 +1979,11 @@ msgstr ""
 msgid "Email"
 msgstr "ईमेल"
 
+#. placeholder {0}: index + 1
+#: src/pages/recruiting/SequenceEditor.tsx
+msgid "Email {0}"
+msgstr ""
+
 #: src/pages/recruiting/CandidateContactStop.tsx
 msgid "Email contact allowed"
 msgstr "ईमेल से संपर्क की अनुमति है"
@@ -1996,15 +1995,6 @@ msgstr "ईमेल संपर्क की अनुमतियाँ"
 #: src/pages/recruiting/ContactsTab.tsx
 msgid "Email contact permissions for {name}"
 msgstr "{name} के लिए ईमेल संपर्क की अनुमतियाँ"
-
-#. placeholder {0}: index + 1
-#: src/pages/recruiting/SequenceEditor.tsx
-msgid "Email {0}"
-msgstr ""
-
-#: src/pages/recruiting/AllContacts.tsx
-msgid "Email {name}"
-msgstr ""
 
 #: src/pages/recruiting/CampaignObservedDetails.tsx
 msgid "Email content unavailable."
@@ -2101,8 +2091,14 @@ msgstr "परीक्षण से पहले API कुंजी दर्�
 msgid "Error"
 msgstr ""
 
+#: src/pages/recruiting/CalibrationRound.tsx
+#: src/pages/recruiting/CandidateDirectory.tsx
 #: src/pages/RecruitingPanel.tsx
 msgid "Evidence"
+msgstr ""
+
+#: src/pages/recruiting/CurrentHardRequirements.tsx
+msgid "Evidence for the current requirements is unavailable."
 msgstr ""
 
 #: src/pages/recruiting/SequenceRuns.tsx
@@ -2189,6 +2185,10 @@ msgstr "विफलता प्रबंधन"
 
 #: src/pages/shell/effort-picker.tsx
 msgid "Fast"
+msgstr ""
+
+#: src/pages/recruiting/CalibrationRound.tsx
+msgid "Feedback"
 msgstr ""
 
 #: src/pages/recruiting/CalibrationRound.tsx
@@ -2298,6 +2298,10 @@ msgstr ""
 #: src/pages/Auth.tsx
 msgid "Forgot password?"
 msgstr "पासवर्ड भूल गए?"
+
+#: src/pages/ShellMessage.tsx
+msgid "Forwarded from Kruit"
+msgstr "Kruit से फ़ॉरवर्ड किया गया"
 
 #: src/components/MailReplyAskContent.tsx
 #: src/pages/recruiting/CampaignObservedDetails.tsx
@@ -2577,6 +2581,10 @@ msgstr ""
 msgid "Kruit asks a few questions, then finds ten people for you to review."
 msgstr ""
 
+#: src/pages/recruiting/RequirementEvidence.tsx
+msgid "Language evidence"
+msgstr ""
+
 #: src/pages/recruiting/TalentInsights.tsx
 msgid "Languages"
 msgstr ""
@@ -2668,6 +2676,10 @@ msgstr ""
 msgid "Loading metrics…"
 msgstr ""
 
+#: src/pages/recruiting/AccountInbox.tsx
+msgid "Loading original email…"
+msgstr ""
+
 #: src/pages/recruiting/AnalyticsPeopleDialog.tsx
 msgid "Loading people…"
 msgstr ""
@@ -2697,6 +2709,7 @@ msgstr ""
 #: src/components/markdown-link-prompt.tsx
 #: src/components/StageTranscript.tsx
 #: src/pages/Auth.tsx
+#: src/pages/recruiting/AllContacts.tsx
 #: src/pages/recruiting/SendQueue.tsx
 #: src/pages/recruiting/SequenceEditor.tsx
 #: src/pages/recruiting/SequenceRuns.tsx
@@ -2805,6 +2818,10 @@ msgstr ""
 #: src/pages/recruiting/SequenceRuns.tsx
 msgid "Meeting completed"
 msgstr ""
+
+#: src/pages/recruiting/CurrentHardRequirements.tsx
+msgid "Meets requirements"
+msgstr "आवश्यकताओं को पूरा करता है"
 
 #: src/pages/RecruitingPanel.tsx
 msgid "Memory"
@@ -2917,6 +2934,7 @@ msgstr ""
 msgid "More computer actions"
 msgstr ""
 
+#: src/components/MailReplyAskContent.tsx
 #: src/pages/recruiting/AddToSequenceDialog.tsx
 msgid "More details"
 msgstr ""
@@ -2924,6 +2942,11 @@ msgstr ""
 #: src/pages/recruiting/SequenceEditor.tsx
 msgid "More email options"
 msgstr ""
+
+#: src/pages/recruiting/CalibrationRound.tsx
+#: src/pages/recruiting/CurrentHardRequirements.tsx
+msgid "More evidence needed"
+msgstr "और प्रमाण चाहिए"
 
 #: src/pages/recruiting/ProfileSequenceHistory.tsx
 msgid "More sequences"
@@ -2941,6 +2964,7 @@ msgstr "म्यूट करें"
 #: src/pages/Auth.tsx
 #: src/pages/recruiting/AccountSequences.tsx
 #: src/pages/recruiting/AllContacts.tsx
+#: src/pages/recruiting/CalibrationRound.tsx
 #: src/pages/recruiting/CandidateDirectory.tsx
 #: src/pages/recruiting/RecruitingEvidenceTab.tsx
 #: src/pages/recruiting/ShortlistDirectory.tsx
@@ -3255,9 +3279,9 @@ msgstr ""
 msgid "No usage yet"
 msgstr ""
 
-#: src/pages/recruiting/CurrentHardRequirements.tsx
-msgid "No verification is available for this row."
-msgstr ""
+#: src/pages/recruiting/CandidateSubsetReport.tsx
+msgid "None"
+msgstr "कोई नहीं"
 
 #: src/pages/recruiting/CriteriaEditor.tsx
 msgid "NOT"
@@ -3396,6 +3420,10 @@ msgstr "पूरी विंडो में खोलें"
 msgid "Open navigation"
 msgstr "नेविगेशन खोलें"
 
+#: src/pages/recruiting/EmailConversation.tsx
+msgid "Open original email"
+msgstr ""
+
 #: src/pages/recruiting/RecruitingAnalytics.tsx
 msgid "Open rate"
 msgstr ""
@@ -3410,6 +3438,10 @@ msgstr ""
 #: src/pages/shell/ShellConversation.tsx
 msgid "Open role chat"
 msgstr ""
+
+#: src/pages/recruiting/CandidateSubsetReport.tsx
+msgid "Open role results"
+msgstr "पद के परिणाम खोलें"
 
 #: src/components/computer/TerminalApp.tsx
 msgid "Open shell"
@@ -3516,6 +3548,10 @@ msgstr "Outreach drafts"
 msgid "Outreach status"
 msgstr ""
 
+#: src/pages/recruiting/CandidateContactStop.tsx
+msgid "Outreach stopped for this role."
+msgstr "इस पद के लिए संपर्क रोक दिया गया है।"
+
 #: src/pages/shell/useShellMessages.ts
 msgid "Over {maxMegabytes} MB"
 msgstr "{maxMegabytes} MB से अधिक"
@@ -3617,11 +3653,6 @@ msgstr ""
 #: src/pages/recruiting/SequenceRuns.tsx
 #: src/pages/recruiting/SequenceStats.tsx
 msgid "Paused"
-msgstr ""
-
-#: src/pages/recruiting/CalibrationRound.tsx
-#: src/pages/recruiting/CurrentHardRequirements.tsx
-msgid "Pending verification"
 msgstr ""
 
 #: src/pages/recruiting/TalentInsights.tsx
@@ -3746,6 +3777,10 @@ msgstr "पुल अनुरोध"
 msgid "Qualifying work"
 msgstr ""
 
+#: src/components/MailReplyAskContent.tsx
+msgid "Questions from the candidate"
+msgstr "उम्मीदवार के सवाल"
+
 #: src/pages/Legal.tsx
 msgid "Questions: <0>{email}</0>"
 msgstr ""
@@ -3778,6 +3813,10 @@ msgstr "प्रतिक्रिया दें"
 #: src/pages/ShellMessage.tsx
 msgid "Reactions"
 msgstr "प्रतिक्रियाएँ"
+
+#: src/pages/recruiting/CandidateDirectory.tsx
+msgid "Read {name}'s résumé"
+msgstr ""
 
 #: src/pages/recruiting/EmailConversation.tsx
 msgid "Read status unavailable."
@@ -3878,6 +3917,11 @@ msgstr "रिकवरी आखिरी सहेजे गए कार्�
 msgid "Recreate a computer that is not working."
 msgstr "काम न कर रहे कंप्यूटर को फिर से बनाएँ।"
 
+#: src/pages/recruiting/AccountInbox.tsx
+#: src/pages/recruiting/CandidateDirectory.tsx
+msgid "Recruiter-provided · contacted"
+msgstr "भर्तीकर्ता ने दिया · संपर्क किया गया"
+
 #: src/pages/RecruitingPanel.tsx
 #: src/pages/shell/ShellConversation.tsx
 #: src/pages/shell/useShellRecruiting.ts
@@ -3946,10 +3990,11 @@ msgstr "हटाएं"
 
 #. placeholder {0}: attachment.file.name
 #. placeholder {0}: file.name
-#. placeholder {0}: item.name
+#. placeholder {0}: item.file.name
 #: src/pages/recruiting/NotesTab.tsx
 #: src/pages/shell/Composer.tsx
 #: src/pages/shell/skipped-attachments.tsx
+#: src/pages/shell/StackedConversation.tsx
 msgid "Remove {0}"
 msgstr "{0} हटाएं"
 
@@ -3959,7 +4004,7 @@ msgstr "{0} हटाएं"
 msgid "Remove {0} filter"
 msgstr ""
 
-#. placeholder {0}: row.name
+#. placeholder {0}: row.name ?? row.email
 #: src/pages/recruiting/ShortlistDirectory.tsx
 msgid "Remove {0} from shortlist"
 msgstr ""
@@ -4060,7 +4105,7 @@ msgstr ""
 msgid "Request review"
 msgstr ""
 
-#: src/pages/recruiting/AssessmentCard.tsx
+#: src/pages/recruiting/RequirementEvidence.tsx
 msgid "Requirement-level source"
 msgstr ""
 
@@ -4149,6 +4194,10 @@ msgstr "अंतिम सहेजे गए कार्यक्षेत्
 msgid "Restore the last saved workspace. Unsaved work on the computer is lost."
 msgstr "अंतिम सहेजे गए वर्कस्पेस को बहाल करें। कंप्यूटर पर बिना सहेजा काम खो जाएगा।"
 
+#: src/pages/recruiting/CandidateDirectory.tsx
+msgid "Résumé"
+msgstr ""
+
 #: src/pages/shell/useShellRecruiting.ts
 msgid "Resume consideration"
 msgstr ""
@@ -4188,6 +4237,7 @@ msgstr ""
 #: src/pages/Auth.tsx
 #: src/pages/InternalCostsSettingsPanel.tsx
 #: src/pages/recruiting/AccountSequences.tsx
+#: src/pages/recruiting/AllContacts.tsx
 #: src/pages/recruiting/AnalyticsPeopleDialog.tsx
 #: src/pages/recruiting/RecruitingAnalytics.tsx
 #: src/pages/recruiting/RecruitingGlobalSearch.tsx
@@ -4227,6 +4277,10 @@ msgstr ""
 msgid "Review and send"
 msgstr ""
 
+#: src/pages/recruiting/CandidateSubsetReport.tsx
+msgid "Review incomplete"
+msgstr "समीक्षा अधूरी है"
+
 #: src/lib/model-connection-preflight.ts
 msgid "Review provider settings and test again."
 msgstr "प्रोवाइडर सेटिंग्स की समीक्षा करें और फिर से परीक्षण करें।"
@@ -4240,6 +4294,10 @@ msgstr ""
 #: src/pages/recruiting/CalibrationRound.tsx
 msgid "Review these {0} people first"
 msgstr ""
+
+#: src/pages/recruiting/CandidateSubsetReport.tsx
+msgid "Reviewed without supporting evidence"
+msgstr "समीक्षा के बाद भी समर्थन का प्रमाण नहीं मिला"
 
 #: src/pages/recruiting/SequenceEditor.tsx
 msgid "Rich formatting, reply threading, signatures, attachments, snippets, unsubscribe settings and business-day delays cannot be changed in this draft editor."
@@ -4405,6 +4463,7 @@ msgid "Saved email preview"
 msgstr ""
 
 #: src/pages/recruiting/EmailConversation.tsx
+#: src/pages/recruiting/SavedRecipientEmails.tsx
 msgid "Saved emails"
 msgstr ""
 
@@ -4518,6 +4577,7 @@ msgid "Search contacts"
 msgstr ""
 
 #: src/pages/recruiting/SearchRequestProgress.tsx
+#: src/pages/shell/ShellConversation.tsx
 msgid "Search in progress"
 msgstr "खोज जारी है"
 
@@ -4574,9 +4634,21 @@ msgstr ""
 msgid "Search sequences…"
 msgstr ""
 
+#: src/pages/recruiting/SearchRequestProgress.tsx
+msgid "Search status unavailable. Service access needs attention."
+msgstr "खोज की स्थिति उपलब्ध नहीं है। सेवा की पहुँच की जाँच ज़रूरी है।"
+
+#: src/pages/recruiting/SearchRequestProgress.tsx
+msgid "Search status unconfirmed. Checking the original search."
+msgstr "खोज की स्थिति की पुष्टि बाकी है। मूल खोज की जाँच हो रही है।"
+
 #: src/pages/shell/RecruitingNavigation.tsx
 msgid "Search stopped"
 msgstr ""
+
+#: src/pages/recruiting/SearchRequestProgress.tsx
+msgid "Search update delayed. Retrying automatically."
+msgstr "खोज की जानकारी मिलने में देरी है। अपने आप फिर से प्रयास होगा।"
 
 #: src/pages/recruiting/RecruitingAnalytics.tsx
 msgid "Search…"
@@ -4725,6 +4797,7 @@ msgid "Sent (all time): {sentTotal}"
 msgstr ""
 
 #: src/components/MailReplyAskContent.tsx
+#: src/pages/recruiting/EmailConversation.tsx
 msgid "Sent email"
 msgstr ""
 
@@ -5026,12 +5099,6 @@ msgstr "यह उत्तर बोलकर सुनाएं"
 msgid "Spending limit reached"
 msgstr ""
 
-#. placeholder {0}: money.format(budget.settledUsd)
-#. placeholder {1}: money.format(budget.reservedUsd)
-#: src/pages/recruiting/SearchRequestProgress.tsx
-msgid "Spent {0} · Reserved {1}"
-msgstr "खर्च {0} · आरक्षित {1}"
-
 #: src/lib/user-error.ts
 msgid "SSO is temporarily unavailable. Try again."
 msgstr "SSO अस्थायी रूप से उपलब्ध नहीं है। फिर कोशिश करें।"
@@ -5177,6 +5244,10 @@ msgstr ""
 msgid "Succeeded"
 msgstr ""
 
+#: src/pages/recruiting/CandidateSubsetReport.tsx
+msgid "Supported"
+msgstr "प्रमाण उपलब्ध है"
+
 #: src/pages/shell/command-palette.tsx
 msgid "Switch bot"
 msgstr ""
@@ -5245,6 +5316,10 @@ msgstr ""
 msgid "Temporarily unavailable"
 msgstr ""
 
+#: src/pages/recruiting/InterviewAttendees.tsx
+msgid "Tentatively accepted"
+msgstr "फिलहाल स्वीकार किया"
+
 #: src/components/computer/ComputerWorkspace.tsx
 msgid "Terminal"
 msgstr ""
@@ -5272,10 +5347,6 @@ msgstr "परीक्षण हो रहा है…"
 #: src/components/SoftwareUpdateSection.tsx
 msgid "The API did not come back. Refresh this page."
 msgstr ""
-
-#: src/components/MailReplyAskContent.tsx
-msgid "Questions from the candidate"
-msgstr "उम्मीदवार के सवाल"
 
 #: src/lib/browser-notifications.ts
 #: src/pages/shell/useShellController.tsx
@@ -5305,6 +5376,10 @@ msgstr ""
 #: src/lib/browser-notifications.ts
 #: src/pages/shell/useShellController.tsx
 msgid "The reply stopped. Try again."
+msgstr ""
+
+#: src/pages/recruiting/AccountInbox.tsx
+msgid "The requested original email is unavailable."
 msgstr ""
 
 #: src/pages/recruiting/CurrentHardRequirements.tsx
@@ -5555,6 +5630,7 @@ msgstr ""
 #: src/pages/recruiting/AnalyticsPeopleDialog.tsx
 #: src/pages/recruiting/CalibrationRound.tsx
 #: src/pages/recruiting/CandidateDirectory.tsx
+#: src/pages/recruiting/CandidateSubsetReport.tsx
 #: src/pages/recruiting/ContactsTab.tsx
 #: src/pages/recruiting/ShortlistDirectory.tsx
 msgid "Unnamed candidate"
@@ -5582,6 +5658,10 @@ msgstr ""
 #: src/pages/shell/RecruitingNavigation.tsx
 msgid "Unread threads in saved mail"
 msgstr ""
+
+#: src/pages/recruiting/CandidateSubsetReport.tsx
+msgid "Unresolved"
+msgstr "अनिर्णीत"
 
 #: src/pages/recruiting/SequenceEditor.tsx
 msgid "Unsaved changes"
@@ -5696,12 +5776,12 @@ msgstr ""
 msgid "Value"
 msgstr ""
 
-#: src/pages/recruiting/CurrentHardRequirements.tsx
-msgid "Verified"
-msgstr ""
-
 #: src/lib/user-error.ts
 msgid "Verify your email first. We sent you a new link."
+msgstr ""
+
+#: src/pages/recruiting/CandidateDirectory.tsx
+msgid "View {name}"
 msgstr ""
 
 #: src/pages/recruiting/RecruitingGlobalSearch.tsx
@@ -5904,71 +5984,3 @@ msgstr "आपका नाम"
 #: src/pages/recruiting/SequenceEditor.tsx
 msgid "Your saved sequence will stay unchanged."
 msgstr ""
-
-#: src/pages/recruiting/AccountInbox.tsx
-#: src/pages/recruiting/CandidateDirectory.tsx
-msgid "Recruiter-provided · contacted"
-msgstr "भर्तीकर्ता ने दिया · संपर्क किया गया"
-
-#: src/pages/recruiting/InterviewAttendees.tsx
-msgid "Awaiting response"
-msgstr "जवाब की प्रतीक्षा है"
-
-#: src/pages/recruiting/InterviewAttendees.tsx
-msgid "Tentatively accepted"
-msgstr "फिलहाल स्वीकार किया"
-
-#: src/pages/recruiting/InterviewAttendees.tsx
-msgid "Accepted invitation"
-msgstr "निमंत्रण स्वीकार किया"
-
-#: src/pages/recruiting/InterviewAttendees.tsx
-msgid "Declined"
-msgstr ""
-
-#: src/pages/recruiting/CandidateSubsetReport.tsx
-msgid "{count} of {populationCount} supported"
-msgstr "{populationCount} में से {count} के लिए प्रमाण है"
-
-#: src/pages/recruiting/CandidateSubsetReport.tsx
-msgid "Review incomplete"
-msgstr "समीक्षा अधूरी है"
-
-#: src/pages/recruiting/CandidateSubsetReport.tsx
-msgid "Supported"
-msgstr "प्रमाण उपलब्ध है"
-
-#: src/pages/recruiting/CandidateSubsetReport.tsx
-msgid "Reviewed without supporting evidence"
-msgstr "समीक्षा के बाद भी समर्थन का प्रमाण नहीं मिला"
-
-#: src/pages/recruiting/CandidateSubsetReport.tsx
-msgid "None"
-msgstr "कोई नहीं"
-
-#: src/pages/recruiting/CandidateSubsetReport.tsx
-msgid "Unresolved"
-msgstr "अनिर्णीत"
-
-#: src/pages/recruiting/CandidateSubsetReport.tsx
-msgid "Open role results"
-msgstr "पद के परिणाम खोलें"
-
-#: src/pages/ShellMessage.tsx
-msgid "Forwarded from Kruit"
-msgstr "Kruit से फ़ॉरवर्ड किया गया"
-#: src/components/MailReplyAskContent.tsx
-msgid "Candidate replied"
-msgstr "उम्मीदवार ने जवाब दिया"
-
-#: src/pages/recruiting/CurrentHardRequirements.tsx
-msgid "Meets requirements"
-msgstr "आवश्यकताओं को पूरा करता है"
-
-#: src/pages/recruiting/CurrentHardRequirements.tsx
-msgid "More evidence needed"
-msgstr "और प्रमाण चाहिए"
-
-#: src/pages/recruiting/CandidateContactStop.tsx
-msgid "Outreach stopped for this role."
-msgstr "इस पद के लिए संपर्क रोक दिया गया है।"

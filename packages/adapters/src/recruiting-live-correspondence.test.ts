@@ -262,6 +262,7 @@ describe("live role correspondence", () => {
             name: "Morgan Lane",
             email: "candidate@example.test",
             timeZone: "UTC",
+            candidateKey: "linkedin:morgan",
           },
           interviewer: { email: "client@example.test" },
           requests: { guests: ["original-guest@example.test"], notes: "" },
@@ -310,9 +311,55 @@ describe("live role correspondence", () => {
       id: "calendar:same-event",
       start,
       roleAssociation: "booking",
+      candidateKey: "linkedin:morgan",
       attendees: ["candidate@example.test"],
       attendeeResponses: [{ email: "candidate@example.test", status: "accepted" }],
     });
+  });
+  it("names the saved candidate an event is with by a guest's saved email", async () => {
+    const { prisma } = fixture();
+    const execute = vi.fn(async function* () {
+      yield {
+        type: "result",
+        data: {
+          structuredContent: {
+            events: [
+              {
+                id: "manual",
+                summary: "Intro call",
+                status: "confirmed",
+                start: { dateTime: "2026-12-09T15:00:00Z" },
+                end: { dateTime: "2026-12-09T15:30:00Z" },
+                attendees: [{ email: "recruiter@example.test" }, { email: "Saved@Example.test" }],
+              },
+            ],
+          },
+        },
+      } as const;
+    });
+    const output = empty();
+    output.contacts.push({
+      candidateKey: "linkedin:saved",
+      linkedinUrl: null,
+      emails: [{ address: "saved@example.test", status: null }],
+      phones: [],
+      source: "role",
+      checkedAt: "2026-12-01T00:00:00Z",
+    });
+    await refreshRecruitingCorrespondence(
+      { prisma, connectors: { execute } as Pick<ConnectorProvider, "execute"> },
+      { ...actor, userId: "contact-match-user" },
+      { roleId: "role", threadId: "thread", view: "interview" },
+      [source("calendar")],
+      output,
+    );
+    expect(output.events).toEqual([
+      expect.objectContaining({
+        id: "calendar:manual",
+        roleAssociation: "contact",
+        candidateKey: "linkedin:saved",
+      }),
+    ]);
   });
   it("does not read the calendar for a role with nobody to match", async () => {
     const { prisma } = fixture();

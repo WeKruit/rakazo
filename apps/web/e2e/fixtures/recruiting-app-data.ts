@@ -1092,6 +1092,7 @@ export async function mockRecruitingApp(
     else if (method === "recruiting/notes/list") value = { items: [] };
     else if (method === "recruiting/notes/materials")
       value = { status: "no_archived_materials", items: [] };
+    else if (method === "recruiting/notes/resumeHolders") value = { candidateKeys: [] };
     else if (method === "recruiting/reminders/list") value = { items: [], overdueCount: 0 };
     else if (method === "recruiting/profileActivity/list")
       value = {

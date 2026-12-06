@@ -22,6 +22,10 @@ for (const width of [1440, 390]) {
     await page.goto("/app?view=interview&role=all");
     const calendar = page.getByTestId("interview-calendar");
     await expect(calendar).toBeVisible();
+    // The interview list above the calendar names the interview, its role and the guests.
+    const upcoming = page.getByRole("list", { name: "Upcoming interviews" });
+    await expect(upcoming).toContainText("Avery platform interview");
+    await expect(upcoming).toContainText("Staff Platform Engineer");
     await expect(calendar.getByRole("button", { name: "Today", exact: true })).toBeDisabled();
     await expect(calendar.locator('fieldset[aria-label="Choose day"] button')).toHaveCount(5);
     await calendar.getByLabel("Display timezone", { exact: true }).selectOption("America/New_York");

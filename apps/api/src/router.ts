@@ -334,6 +334,7 @@ import {
   getRecruitingWorkspace,
   authorizeResumeReview,
   readCandidateMailMaterials,
+  readRoleResumeHolders,
   listRecruitingCandidateNotes,
   listRecruitingCandidateSources,
   listRecruitingCandidates,
@@ -4306,6 +4307,9 @@ export function createRouter(deps: RouterDeps) {
       notes: {
         materials: authed.recruiting.notes.materials.handler(({ context, input }) =>
           readCandidateMailMaterials(deps.prisma, context.actor, input),
+        ),
+        resumeHolders: authed.recruiting.notes.resumeHolders.handler(({ context, input }) =>
+          readRoleResumeHolders(deps.prisma, context.actor, input),
         ),
         list: authed.recruiting.notes.list.handler(({ context, input }) =>
           listRecruitingCandidateNotes(deps.prisma, context.actor, input),

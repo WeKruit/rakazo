@@ -1,4 +1,3 @@
-import { InterviewAttendees } from "./InterviewAttendees";
 import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Badge,
@@ -12,6 +11,8 @@ import {
 } from "@rakazo/ui-web";
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { InterviewAttendees } from "./InterviewAttendees";
+import { useInterviewStatusLabel } from "./InterviewSchedule";
 import type { CalendarTimeIssue, InterviewCalendarEvent } from "./interviewCalendarModel";
 import {
   calendarDay,
@@ -49,6 +50,7 @@ export function InterviewCalendar({
   onSelectEvent?: (event: InterviewCalendarEvent) => void;
 }) {
   const { t, i18n } = useLingui();
+  const statusLabel = useInterviewStatusLabel();
   const dateInputId = useId();
   const locale = i18n?.locale || "en";
   const [clock, setClock] = useState(() => new Date());
@@ -260,6 +262,8 @@ export function InterviewCalendar({
           >
             {status === null ? (
               <Trans>All statuses</Trans>
+            ) : status.length === 1 ? (
+              statusLabel(status[0] as InterviewCalendarEvent["status"]) || t`Status not recorded`
             ) : (
               <Trans>{status.length} statuses</Trans>
             )}
@@ -282,7 +286,10 @@ export function InterviewCalendar({
                 <label key={value} className="flex items-center gap-2">
                   <input
                     type="checkbox"
-                    aria-label={value || t`Status not recorded`}
+                    aria-label={
+                      statusLabel(value as InterviewCalendarEvent["status"]) ||
+                      t`Status not recorded`
+                    }
                     checked={status === null || status.includes(value)}
                     onChange={(event) => {
                       setStatus((current) => {
@@ -295,7 +302,7 @@ export function InterviewCalendar({
                       setSelectedId(null);
                     }}
                   />
-                  {value || t`Status not recorded`}
+                  {statusLabel(value as InterviewCalendarEvent["status"]) || t`Status not recorded`}
                 </label>
               ))}
             </fieldset>
@@ -501,6 +508,12 @@ export function InterviewCalendar({
                         }}
                       >
                         <span className="block truncate font-medium">
+                          {/* A short event has room for one line, so it leads with its time. */}
+                          {row.event.kind !== "availability" &&
+                          row.endMinute !== null &&
+                          row.endMinute - row.startMinute < 45
+                            ? `${row.continuesBefore ? "00:00" : time(row.event.start)} `
+                            : ""}
                           {row.continuesBefore ? "← " : ""}
                           {row.event.kind === "availability"
                             ? `${time(row.event.start)}${row.event.end ? `–${time(row.event.end)}` : ""}`
@@ -554,7 +567,9 @@ export function InterviewCalendar({
               <Badge variant="secondary">
                 {selected.kind === "availability" ? t`Available time` : t`Calendar event`}
               </Badge>
-              {selected.status ? <Badge variant="outline">{selected.status}</Badge> : null}
+              {selected.status ? (
+                <Badge variant="outline">{statusLabel(selected.status)}</Badge>
+              ) : null}
             </div>
             <dl className="space-y-2">
               <div>
@@ -604,14 +619,6 @@ export function InterviewCalendar({
                   </dd>
                 </div>
               )}
-              <div>
-                <dt className="text-xs text-muted-foreground">
-                  <Trans>Candidate link</Trans>
-                </dt>
-                <dd>
-                  <Trans>Not recorded in this source</Trans>
-                </dd>
-              </div>
             </dl>
             <details className="text-xs">
               <summary className="cursor-pointer text-muted-foreground">
@@ -679,7 +686,9 @@ export function InterviewCalendar({
                         <Badge variant="secondary">
                           {event.kind === "availability" ? t`Available time` : t`Calendar event`}
                         </Badge>
-                        {event.status ? <Badge variant="outline">{event.status}</Badge> : null}
+                        {event.status ? (
+                          <Badge variant="outline">{statusLabel(event.status)}</Badge>
+                        ) : null}
                       </span>
                     </button>
                   </li>

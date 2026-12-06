@@ -403,11 +403,23 @@ export async function refreshRecruitingCorrespondence(
       : { plans: [], partial: false };
   const bookingIds = new Set<string>();
   const planBookingIds = new Map<string, string>();
+  // Which saved candidate an event is with: the plan's own candidate, else a guest's saved email.
+  const candidateByEmail = new Map<string, string>();
+  for (const contact of output.contacts)
+    for (const email of contact.emails) {
+      const address = email.address.toLowerCase();
+      if (!candidateByEmail.has(address)) candidateByEmail.set(address, contact.candidateKey);
+    }
+  const planCandidate = (plan: (typeof plans.plans)[number]) =>
+    plan.candidate.candidateKey ?? candidateByEmail.get(plan.candidate.email.toLowerCase());
+  const bookingCandidates = new Map<string, string>();
   for (const plan of plans.plans) {
     if (plan.bookingEventId) {
       const eventId = `${plan.calendar.sourceId}:${plan.bookingEventId}`;
       bookingIds.add(eventId);
       planBookingIds.set(`plan:${plan.id}`, eventId);
+      const candidateKey = planCandidate(plan);
+      if (candidateKey) bookingCandidates.set(eventId, candidateKey);
     }
   }
   // An interview booked from this role's conversation is the role's whoever its guests are, so a
@@ -430,9 +442,11 @@ export async function refreshRecruitingCorrespondence(
     }
   for (const plan of plans.plans) {
     contactEmails.add(plan.candidate.email.toLowerCase());
+    const candidateKey = planCandidate(plan);
     const event = RecruitingCorrespondenceSchema.shape.events.element.parse({
       id: `plan:${plan.id}`,
       roleAssociation: "booking",
+      ...(candidateKey ? { candidateKey } : {}),
       kind: "event",
       title: `${plan.candidate.name} · ${plan.roleTitle}`,
       start: plan.calendar.start,
@@ -683,9 +697,15 @@ export async function refreshRecruitingCorrespondence(
               : [];
             const start = record(row.start)?.dateTime;
             const end = record(row.end)?.dateTime;
+            const candidateKey =
+              bookingCandidates.get(id) ??
+              attendees
+                .map((email) => candidateByEmail.get(email.toLowerCase()))
+                .find(Boolean);
             const event = RecruitingCorrespondenceSchema.shape.events.element.safeParse({
               id,
               roleAssociation: bookingIds.has(id) ? "booking" : "contact",
+              ...(candidateKey ? { candidateKey } : {}),
               kind: "event",
               title: row.summary ?? null,
               start,

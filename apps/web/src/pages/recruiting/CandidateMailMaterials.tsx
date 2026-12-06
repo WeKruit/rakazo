@@ -3,7 +3,12 @@ import { hasReadableResumeSource, needsResumeReview, resumeProfileSections, type
 import { useRef, useState, type ReactNode } from "react";
 import { Button } from "@rakazo/ui-web";
 import type { RecruitingTabProps } from "./shared";
-import { ArtifactFileCard } from "../../components/ArtifactFileCard";
+import {
+  ArtifactFileBody,
+  ArtifactFileCard,
+  isPreviewableFile,
+  useArtifactFile,
+} from "../../components/ArtifactFileCard";
 import { rpc } from "../../lib/rpc";
 import { useKeyedRead } from "./shared";
 
@@ -174,6 +179,29 @@ export function useCandidateMailMaterials(
   );
 }
 
+/** The saved file behind a résumé, when the product holds a copy it can show. */
+function resumeFile(item: ListedMailMaterial) {
+  const source = item.source;
+  const file =
+    source.kind === "attachment"
+      ? source
+      : source.kind === "url" && !source.driveAccess?.copyRemoved
+        ? source.driveAccess?.savedCopy
+        : undefined;
+  return file && isPreviewableFile(file.mimeType) ? file : undefined;
+}
+
+function ResumeViewer({ file }: { file: NonNullable<ReturnType<typeof resumeFile>> }) {
+  const state = useArtifactFile(file);
+  return (
+    <div className="h-[70vh] min-h-96 overflow-hidden rounded-lg border bg-card">
+      <div className="h-full overflow-y-auto">
+        <ArtifactFileBody state={state} name={file.name} mimeType={file.mimeType} />
+      </div>
+    </div>
+  );
+}
+
 type OriginalContext = { roleId?: string; candidateName?: string | null; roleTitle?: string | null; conversation?: RecruitingTabProps["conversation"] };
 
 function MaterialList({ items, candidateName, roleTitle, conversation, roleId }: { items: readonly ListedMailMaterial[] } & OriginalContext) {
@@ -228,8 +256,13 @@ export function CandidateMailMaterials({
   const { t } = useLingui();
   const items =
     read.data?.items.filter((item) => !contactsShown || item.category !== "contact") ?? [];
+  const current = items.find((item) => item.currentResume);
+  const file = current && resumeFile(current);
   return (
     <>
+      {file ? (
+        <ResumeViewer key={JSON.stringify([file.target, file.artifactId])} file={file} />
+      ) : null}
       {!items.some((m) => m.currentResume) ? existingResume : null}
       {read.failed ? (
         <p className="text-xs text-muted-foreground">

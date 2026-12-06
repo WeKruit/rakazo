@@ -3,6 +3,7 @@ import { t } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import { ChatMarkdown } from "@rakazo/chat-ui/web-lazy";
 import type { ThreadMessage } from "@rakazo/contracts";
+import { ATTACHMENT_IMAGE_MIME_TYPES, DOCX_MIME_TYPE } from "@rakazo/contracts";
 import { Button, Dialog, DialogClose, DialogContent, DialogTitle } from "@rakazo/ui-web";
 import { Code2, Download, FileText, X } from "lucide-react";
 import type { RefObject } from "react";
@@ -10,6 +11,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ArtifactTarget } from "../lib/artifact-open";
 import { downloadArtifact, downloadArtifactBytes, fetchArtifactBytes } from "../lib/artifact-open";
 import { rpc } from "../lib/rpc";
+import { useObjectUrl } from "../lib/use-object-url";
 import { errorText } from "../lib/user-error";
 import { PdfViewer } from "./PdfViewer";
 import { SandboxedHtmlViewer } from "./SandboxedHtmlViewer";
@@ -23,12 +25,18 @@ type ArtifactFileCardProps = {
   preview?: Extract<ThreadMessage["blocks"][number], { kind: "file" }>["preview"];
 };
 
-const PREVIEWABLE_MIME_TYPES = new Set([
+const PREVIEWABLE_MIME_TYPES = new Set<string>([
   "text/markdown",
   "text/html",
   "text/csv",
   "application/pdf",
+  DOCX_MIME_TYPE,
+  ...ATTACHMENT_IMAGE_MIME_TYPES,
 ]);
+
+export function isPreviewableFile(mimeType: string): boolean {
+  return PREVIEWABLE_MIME_TYPES.has(mimeType);
+}
 const TEXT_MIME_TYPES = new Set(["text/markdown", "text/html", "text/csv"]);
 
 export function ArtifactFileCard(props: ArtifactFileCardProps) {
@@ -58,7 +66,7 @@ export function ArtifactFileCard(props: ArtifactFileCardProps) {
     }
   }
 
-  // Files without an in-app preview (Word, images, …) use the same card; opening one downloads it.
+  // Files without an in-app preview (zip, JSON, …) use the same card; opening one downloads it.
   if (!previewable) {
     return (
       <div className="min-w-0 max-w-full wrap-anywhere">
@@ -162,67 +170,7 @@ function FilePreview({
 }: ArtifactFileCardProps & { closeButtonRef: RefObject<HTMLButtonElement | null> }) {
   const { t } = useLingui();
   const [downloadError, setDownloadError] = useState<string | null>(null);
-  const [state, setState] = useState<
-    | { status: "loading" }
-    | { status: "ready"; bytes: Uint8Array; text?: string }
-    | { status: "source"; text: string; start: number; end: number }
-    | { status: "error"; message: string }
-  >({ status: "loading" });
-  const targetBotId = "botId" in target ? target.botId : undefined;
-  const targetGroupId = "groupId" in target ? target.groupId : undefined;
-  const includeDiagnostics = target.includeDiagnostics;
-
-  useEffect(() => {
-    let cancelled = false;
-    if (preview) {
-      if (!preview.source) {
-        setState({ status: "error", message: t`Source unavailable` });
-      } else {
-        void rpc.recruiting.readSource(preview.source).then(
-          (source) => {
-            if (cancelled) return;
-            setState(
-              source.kind === "text"
-                ? { status: "source", text: source.text, start: source.start, end: source.end }
-                : { status: "error", message: t`Source unavailable` },
-            );
-          },
-          () => {
-            if (!cancelled) setState({ status: "error", message: t`Source unavailable` });
-          },
-        );
-      }
-      return () => {
-        cancelled = true;
-      };
-    }
-    const artifactTarget: ArtifactTarget =
-      targetBotId !== undefined ? { botId: targetBotId } : { groupId: targetGroupId! };
-    void fetchArtifactBytes({ ...artifactTarget, includeDiagnostics }, artifactId)
-      .then((bytes) => {
-        if (cancelled) return;
-        if (!TEXT_MIME_TYPES.has(mimeType)) {
-          setState({ status: "ready", bytes });
-          return;
-        }
-        try {
-          const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-          setState({ status: "ready", bytes, text });
-        } catch {
-          setState({ status: "error", message: t`This file is not valid UTF-8 text.` });
-        }
-      })
-      .catch((error) => {
-        if (cancelled) return;
-        setState({
-          status: "error",
-          message: errorText(error, t`Could not load this file.`),
-        });
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [artifactId, targetBotId, targetGroupId, includeDiagnostics, mimeType, t, preview]);
+  const state = useArtifactFile({ target, artifactId, mimeType, preview });
 
   return (
     <>
@@ -268,13 +216,135 @@ function FilePreview({
         </div>
       ) : null}
       <div className="relative min-h-0 flex-1 overflow-y-auto">
+        <ArtifactFileBody state={state} name={name} mimeType={mimeType} />
+      </div>
+    </>
+  );
+}
+
+type ArtifactFileState =
+  | { status: "loading" }
+  | { status: "ready"; bytes: Uint8Array; text?: string; html?: string }
+  | { status: "source"; text: string; start: number; end: number }
+  | { status: "error"; reason: "source" | "word" | "text" | "load"; error?: unknown };
+
+/** Loads one saved file for display; Word documents are converted to HTML in the browser. */
+export function useArtifactFile({
+  target,
+  artifactId,
+  mimeType,
+  preview,
+}: Pick<ArtifactFileCardProps, "target" | "artifactId" | "mimeType" | "preview">) {
+  const [state, setState] = useState<ArtifactFileState>({ status: "loading" });
+  const targetBotId = "botId" in target ? target.botId : undefined;
+  const targetGroupId = "groupId" in target ? target.groupId : undefined;
+  const includeDiagnostics = target.includeDiagnostics;
+
+  useEffect(() => {
+    let cancelled = false;
+    if (preview) {
+      if (!preview.source) {
+        setState({ status: "error", reason: "source" });
+      } else {
+        void rpc.recruiting.readSource(preview.source).then(
+          (source) => {
+            if (cancelled) return;
+            setState(
+              source.kind === "text"
+                ? { status: "source", text: source.text, start: source.start, end: source.end }
+                : { status: "error", reason: "source" },
+            );
+          },
+          () => {
+            if (!cancelled) setState({ status: "error", reason: "source" });
+          },
+        );
+      }
+      return () => {
+        cancelled = true;
+      };
+    }
+    const artifactTarget: ArtifactTarget =
+      targetBotId !== undefined ? { botId: targetBotId } : { groupId: targetGroupId! };
+    void fetchArtifactBytes({ ...artifactTarget, includeDiagnostics }, artifactId)
+      .then(async (bytes) => {
+        if (cancelled) return;
+        if (mimeType === DOCX_MIME_TYPE) {
+          try {
+            const html = await wordDocumentHtml(bytes);
+            if (!cancelled) setState({ status: "ready", bytes, html });
+          } catch {
+            if (!cancelled)
+              setState({ status: "error", reason: "word" });
+          }
+          return;
+        }
+        if (!TEXT_MIME_TYPES.has(mimeType)) {
+          setState({ status: "ready", bytes });
+          return;
+        }
+        try {
+          const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+          setState({ status: "ready", bytes, text });
+        } catch {
+          setState({ status: "error", reason: "text" });
+        }
+      })
+      .catch((error) => {
+        if (cancelled) return;
+        setState({
+          status: "error",
+          reason: "load",
+          error,
+        });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [artifactId, targetBotId, targetGroupId, includeDiagnostics, mimeType, preview]);
+  return state;
+}
+
+async function wordDocumentHtml(bytes: Uint8Array): Promise<string> {
+  // Deferred: the converter is only needed when someone opens a Word document.
+  const { convertToHtml } = await import("mammoth");
+  const arrayBuffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+  const { value } = await convertToHtml({ arrayBuffer: arrayBuffer as ArrayBuffer });
+  return `<style>body{font-family:system-ui,sans-serif;line-height:1.5;max-width:760px;margin:2rem auto;padding:0 1.5rem;color:#111}img{max-width:100%}table{border-collapse:collapse}td,th{border:1px solid #ddd;padding:4px 8px}</style>${value}`;
+}
+
+function ImageViewer({ bytes, mimeType, title }: { bytes: Uint8Array; mimeType: string; title: string }) {
+  const url = useObjectUrl(bytes, mimeType);
+  if (!url) return null;
+  return <img src={url} alt={title} className="mx-auto max-w-full p-5" />;
+}
+
+/** The loaded file itself, as the preview dialog and inline viewers show it. */
+export function ArtifactFileBody({
+  state,
+  name,
+  mimeType,
+}: {
+  state: ArtifactFileState;
+  name: string;
+  mimeType: string;
+}) {
+  const { t } = useLingui();
+  return (
+    <>
         {state.status === "loading" ? (
           <div className="p-8 text-muted-foreground">
             <Trans>Loading preview…</Trans>
           </div>
         ) : state.status === "error" ? (
           <div className="m-5 rounded-xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-destructive">
-            {state.message}
+            {state.reason === "source"
+              ? t`Source unavailable`
+              : state.reason === "word"
+                ? t`Could not show this document. Download it instead.`
+                : state.reason === "text"
+                  ? t`This file is not valid UTF-8 text.`
+                  : errorText(state.error, t`Could not load this file.`)}
           </div>
         ) : state.status === "source" ? (
           <div className="p-5">
@@ -284,6 +354,10 @@ function FilePreview({
           <SandboxedHtmlViewer html={state.text} title={name} />
         ) : mimeType === "application/pdf" ? (
           <PdfViewer bytes={state.bytes} title={name} />
+        ) : state.html !== undefined ? (
+          <SandboxedHtmlViewer html={state.html} title={name} />
+        ) : mimeType.startsWith("image/") ? (
+          <ImageViewer bytes={state.bytes} mimeType={mimeType} title={name} />
         ) : mimeType === "text/csv" && state.text !== undefined ? (
           <pre className="whitespace-pre-wrap break-words p-5 font-mono text-sm text-foreground">
             {state.text}
@@ -293,7 +367,6 @@ function FilePreview({
             <ChatMarkdown>{state.text}</ChatMarkdown>
           </article>
         ) : null}
-      </div>
     </>
   );
 }

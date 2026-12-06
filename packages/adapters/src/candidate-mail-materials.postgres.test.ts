@@ -27,7 +27,11 @@ import {
   roleMailDispositionProgress,
 } from "./candidate-mail-disposition.js";
 import { readRoleCrmDecisionPeople } from "@rakazo/db";
-import { authorizeResumeReview, readCandidateMailMaterials } from "./candidate-mail-materials.js";
+import {
+  authorizeResumeReview,
+  readCandidateMailMaterials,
+  readRoleResumeHolders,
+} from "./candidate-mail-materials.js";
 import { resolveRecruitingContact } from "./recruiting-tools.js";
 import { roleAddressBook } from "./outreach-stops.js";
 import { receivedPart, storeReceivedMailFile } from "./received-mail-file.js";
@@ -979,6 +983,8 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
     );
     if (!first || !second) throw Error("Expected new mail files");
     expect(first.id).not.toBe(fake.id);
+    const robin = `sourced:${profileKey("robin")}`;
+    expect((await readRoleResumeHolders(prisma, actor, { roleId })).candidateKeys).not.toContain(robin);
     const original = await run(item("resume", { kind: "url", url: cv }, { currentResume: true }));
     expect(original).toMatchObject({
       candidateKey: "sourced:" + profileKey("robin"),
@@ -1040,6 +1046,7 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
     expect(items.filter((e) => e.currentResume).map((e) => e.source)).toEqual([
       expect.objectContaining({ artifactId: second.id }),
     ]);
+    expect((await readRoleResumeHolders(prisma, actor, { roleId })).candidateKeys).toContain(robin);
     expect(await readNamed("Robin")).toMatchObject({ items: [{ roleCandidateProfile: {
       currentResume: { providerMessageId: update, source: { kind: "attachment", artifactId: second.id } },
     } }] });
