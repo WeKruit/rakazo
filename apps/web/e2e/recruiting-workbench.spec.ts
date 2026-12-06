@@ -25,7 +25,8 @@ test("role workbench tabs render stored records without overflow", async ({ page
   await noHorizontalScroll(page);
 
   await page.goto(`${fixture}?view=brief`);
-  await expect(page.getByText("Own the perception stack").first()).toBeVisible();
+  // The brief view shows the role's saved search criteria.
+  await expect(page.getByText("Sensor fusion across lidar, radar and camera").first()).toBeVisible();
   await captureScreenshot(page, testInfo, "workbench-brief");
 
   await page.goto(`${fixture}?view=shortlist`);
@@ -38,7 +39,7 @@ test("role workbench tabs render stored records without overflow", async ({ page
   await noHorizontalScroll(page);
 
   await page.goto(`${fixture}?view=sequence`);
-  await expect(page.getByText("Perception follow-up").first()).toBeVisible();
+  await expect(page.getByRole("table").getByText("Perception follow-up").first()).toBeVisible();
   await captureScreenshot(page, testInfo, "workbench-sequence");
 
   await page.goto(`${fixture}?view=inbox`);
@@ -47,7 +48,11 @@ test("role workbench tabs render stored records without overflow", async ({ page
   await noHorizontalScroll(page);
 
   await page.goto(`${fixture}?view=interview`);
-  await expect(page.getByText("Devon Fixture").first()).toBeVisible();
+  // The calendar leads; candidates in interview stages sit behind "Candidate status".
+  await page.getByText("Candidate status", { exact: true }).click();
+  await expect(
+    page.getByRole("group", { name: "Candidate interview status" }).getByText("Devon Fixture"),
+  ).toBeVisible();
   await captureScreenshot(page, testInfo, "workbench-interview");
 });
 
@@ -78,7 +83,7 @@ test("role workbench shows loading and empty states", async ({ page }, testInfo)
 test("people open in a detail panel beside the workbench", async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 1280, height: 860 });
   await page.goto(`${fixture}?view=contacts`);
-  await page.getByRole("button", { name: "Avery Example", exact: true }).click();
+  await page.getByRole("button", { name: "View Avery Example", exact: true }).click();
   const panel = page.getByTestId("recruiting-detail-panel");
   await expect(panel.getByRole("heading", { name: "Avery Example", exact: true })).toBeVisible();
   // The contacts table stays on screen beside the panel.
@@ -88,7 +93,7 @@ test("people open in a detail panel beside the workbench", async ({ page }, test
   await expect(panel.getByText("free Tuesday or Wednesday").first()).toBeVisible();
   await captureScreenshot(page, testInfo, "panel-thread");
   await panel.getByRole("button", { name: "Back" }).click();
-  await expect(panel.getByRole("button", { name: "Profile" })).toHaveAttribute(
+  await expect(panel.getByRole("button", { name: "Profile", exact: true })).toHaveAttribute(
     "aria-pressed",
     "true",
   );
@@ -97,7 +102,7 @@ test("people open in a detail panel beside the workbench", async ({ page }, test
   await expect(page.getByRole("region", { name: "Contacts" })).toBeVisible();
 
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByRole("button", { name: "Avery Example", exact: true }).click();
+  await page.getByRole("button", { name: "View Avery Example", exact: true }).click();
   await expect(panel).toBeVisible();
   await captureScreenshot(page, testInfo, "panel-narrow");
   await page.keyboard.press("Escape");
@@ -127,7 +132,7 @@ test("profile notes save and tasks render at desktop and phone widths", async ({
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 860 });
     await page.goto(`${fixture}?view=contacts`);
-    await page.getByRole("button", { name: "Avery Example", exact: true }).click();
+    await page.getByRole("button", { name: "View Avery Example", exact: true }).click();
     const panel = page.getByTestId("recruiting-detail-panel");
     await panel.getByRole("button", { name: "Notes", exact: true }).click();
     await expect(panel.getByText("No notes yet.")).toBeVisible();

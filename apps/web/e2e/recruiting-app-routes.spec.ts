@@ -137,7 +137,7 @@ for (const width of [1440, 390]) {
     page.on("pageerror", (error) => errors.push(error.message));
     try {
       await openRoute(page, "contacts");
-      const person = page.getByRole("button", { name: "Avery Example", exact: true }).first();
+      const person = page.getByRole("button", { name: "View Avery Example", exact: true }).first();
       await expect(person).toBeVisible();
       if (width === 1440) {
         const table = page.getByRole("region", { name: "Candidate table", exact: true });
@@ -238,7 +238,7 @@ for (const width of [1440, 390]) {
       const inbox = page.getByTestId("account-recruiting-view");
       const conversation = inbox.getByTestId("email-conversation");
       if (width === 390)
-        await inbox.getByRole("button", { name: "avery@example.test", exact: true }).click();
+        await inbox.getByRole("button", { name: /^avery@example\.test Interview availability/ }).click();
       await expect(
         conversation.getByText("Tuesday afternoon works", { exact: false }).first(),
       ).toBeVisible();
@@ -390,7 +390,7 @@ for (const width of [1440, 390]) {
     await openRoute(page, "inbox");
     const inbox = page.getByTestId("account-recruiting-view");
     if (width === 390)
-      await inbox.getByRole("button", { name: "avery@example.test", exact: true }).click();
+      await inbox.getByRole("button", { name: /^avery@example\.test Interview availability/ }).click();
     await expect(
       inbox
         .getByTestId("email-conversation")
@@ -413,8 +413,8 @@ for (const width of [1440, 390]) {
     await bookings.scrollIntoViewIfNeeded();
     await capture(page, testInfo, `app-overview-recorded-booking-${width}`);
     await bookings.getByRole("button").click();
-    // The booking opens the role's Interview view on that event.
-    await expect(page).toHaveURL(new RegExp(`/app/g/${appGroupId}\\?view=interview&event=`));
+    // The booking opens its own event on the role's Interview page.
+    await expect(page).toHaveURL(`/app/g/${appGroupId}?view=interview&event=event-0`);
     expect(fixture.unknown).toEqual([]);
   });
 }
@@ -438,7 +438,7 @@ test("candidate detail takes the chat pane and keeps the unsent draft", async ({
   await capture(page, testInfo, "three-pane-chat");
 
   const panel = page.getByTestId("recruiting-detail-panel");
-  const person = page.getByRole("button", { name: "Avery Example", exact: true }).first();
+  const person = page.getByRole("button", { name: "View Avery Example", exact: true }).first();
   await person.click();
   await expect(panel.getByRole("heading", { name: "Avery Example", exact: true })).toBeVisible();
   await expect(chat).toBeHidden();
@@ -823,10 +823,14 @@ for (const width of [390, 1440]) {
       expect(facetSpaces).toEqual([]);
       releaseBootstrap();
       await expect(contacts.getByText("Fixture Contact", { exact: true })).toBeVisible();
-      await expect.poll(() => facetSpaces).toEqual(["fixture-space"]);
-      expect(listSpaces).toEqual(["fixture-space"]);
-      releaseFacets();
       await expect(contacts.getByRole("status", { name: "Loading…" })).toHaveCount(0);
+      expect(listSpaces).toEqual(["fixture-space"]);
+      // Filter choices load when the filter menu first opens.
+      expect(facetSpaces).toEqual([]);
+      await contacts.getByRole("button", { name: "Filter" }).click();
+      await expect.poll(() => facetSpaces).toEqual(["fixture-space"]);
+      releaseFacets();
+      await page.keyboard.press("Escape");
       expect(listSpaces).toHaveLength(1);
       await contacts.getByRole("button", { name: "Next page" }).click();
       await expect.poll(() => inputs.at(-1)?.cursor).toBe("50");

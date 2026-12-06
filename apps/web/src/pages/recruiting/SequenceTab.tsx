@@ -272,7 +272,9 @@ export function SequenceTab(
       refreshSignal: (props.refreshSignal ?? 0) + reload,
     },
     selection,
-    campaignScope,
+    // Only a chosen campaign belongs to the CRM scope; the role's own campaign is read once
+    // instead of again when the CRM binding finishes loading.
+    selection ? campaignScope : undefined,
   );
   const savedRead = useCrmData(
     crm,
@@ -787,7 +789,8 @@ export function SequenceTab(
               </div>
             </div>
           </div>
-          <div className="overflow-x-auto">
+          {/* relative: the header's visually hidden labels stay inside the scroller on a phone. */}
+          <div className="relative overflow-x-auto">
             <table className="w-full min-w-[1100px] text-left text-sm">
               <thead className="border-b bg-muted/20 text-xs text-muted-foreground">
                 <tr>

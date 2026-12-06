@@ -620,7 +620,7 @@ export async function roleDiscoveryGate(db: ReadDb & Pick<PrismaClient, "user">,
   const counted = verifiedRequestCount(facts.progress);
   if (requestId === null || target === null || remaining === null)
     throw new RecruitingDiscoveryDeferred(
-      "Save the recruiter's request with recruiting_research set_search_target before discovery.",
+      "No recruiter request is saved for this role: a dispatch for a new request carries it as searchTarget.",
     );
   if (stopped)
     throw new RecruitingDiscoveryDeferred(

@@ -892,6 +892,27 @@ export const RecruitingStoredGradesRequestSchema = z.strictObject({
   expectedRoleRevision: z.number().int().positive(),
   rows: z.array(RecruitingGradeRowSchema).min(1).max(20),
 });
+/** The recruiter's request a discovery serves: its number and any spending ceiling they stated. */
+export const RecruitingSearchTargetInputSchema = z.strictObject({
+    initialBudget: RecruitingSearchBudgetInputSchema.pick({
+      totalUsd: true,
+      currency: true,
+      currencyExpression: true,
+      authorizationQuote: true,
+    })
+      .extend({ amountExpression: z.string().trim().min(1).max(150) })
+      .nullable()
+      .describe(
+        "Use null for a request to find people when the recruiter gave no spending cap. A model-session USD reminder or teammate's estimate is not their instruction. Otherwise supply the USD ceiling and exact words from the original recruiter input. Target and limit take effect together before paid discovery.",
+      ),
+    asked: z.number().int().positive().max(RECRUITING_SEARCH_TARGET_MAX),
+});
+/** The recruiter's own acceptance of the current calibration round, in their words. */
+export const RecruitingRoundAcceptanceSchema = z.strictObject({
+  summary: Text,
+  intent: RecruitingHumanIntentSchema,
+});
+
 export const RecruitingResearchToolInputSchema = z.discriminatedUnion("operation", [
   z.strictObject({
     operation: z
@@ -917,7 +938,7 @@ export const RecruitingResearchToolInputSchema = z.discriminatedUnion("operation
     operation: z
       .literal("save_contact")
       .describe(
-        "Save a recruiter-supplied candidate or referral in this role before preparing outreach. Save each person separately, including contacts who must not be emailed. Use the returned candidateKey for correspondence. Does not send, qualify or shortlist.",
+        "Save one recruiter-supplied name and email in this role; a CSV of profiles goes through import_csv. Include contacts who must not be emailed. Use the returned candidateKey for correspondence. Does not send, qualify or shortlist.",
       ),
     email: z.email().max(320),
     name: z.string().trim().min(1).max(300).optional(),
@@ -925,21 +946,7 @@ export const RecruitingResearchToolInputSchema = z.discriminatedUnion("operation
       "The recruiter message that supplied this address. For a forwarded assignment, use its original message ID or its local role copy. Include only a name the recruiter supplied. Defaults to the current message.",
     ),
   }),
-  z.strictObject({
-    operation: z.literal("set_search_target"),
-    initialBudget: RecruitingSearchBudgetInputSchema.pick({
-      totalUsd: true,
-      currency: true,
-      currencyExpression: true,
-      authorizationQuote: true,
-    })
-      .extend({ amountExpression: z.string().trim().min(1).max(150) })
-      .nullable()
-      .describe(
-        "Use null for a request to find people when the recruiter gave no spending cap. A model-session USD reminder or teammate's estimate is not their instruction. Otherwise supply the USD ceiling and exact words from the original recruiter input. Target and limit take effect together before paid discovery.",
-      ),
-    asked: z.number().int().positive().max(RECRUITING_SEARCH_TARGET_MAX),
-  }),
+  RecruitingSearchTargetInputSchema.extend({ operation: z.literal("set_search_target") }),
   z.strictObject({ operation: z.literal("resume_search") }),
   RecruitingSearchBudgetInputSchema.extend({ operation: z.literal("set_search_budget") }).strict(),
   RecruitingSearchBudgetProposalSchema.extend({
@@ -969,7 +976,7 @@ export const RecruitingResearchToolInputSchema = z.discriminatedUnion("operation
         "Optional. candidateKey → the heading of the group you put this person in, in the recruiter's language and your own words, from how their profile was judged against what the recruiter asked (for example 'Meet everything asked', 'Years on streaming not stated'). People are listed in candidateKeys order and a heading is printed where it changes, so give each group's people together.",
       ),
     requestId: RecruitingId.optional().describe(
-      "The current requestId from set_search_target or the role progress. A round serving a saved request must name it.",
+      "The current requestId from the search receipt or the role progress. A round serving a saved request must name it.",
     ),
   }),
   // People returned by a people-search connector call in this same run, saved as one unassessed page.
@@ -996,6 +1003,16 @@ export const RecruitingResearchToolInputSchema = z.discriminatedUnion("operation
   }),
 ]);
 export type RecruitingResearchToolInput = z.infer<typeof RecruitingResearchToolInputSchema>;
+/**
+ * recruiting_research as the agent is offered it: a request's target travels as searchTarget on
+ * the people-search dispatch (user decision 2026-12-06), so set_search_target is not offered.
+ */
+export const RecruitingResearchAgentInputSchema = z.discriminatedUnion(
+  "operation",
+  RecruitingResearchToolInputSchema.options.filter(
+    (option) => option.shape.operation.value !== "set_search_target",
+  ) as unknown as [typeof RecruitingResearchToolInputSchema.options[number], ...typeof RecruitingResearchToolInputSchema.options[number][]],
+);
 
 export const RecruitingAssessmentAskTargetSchema = z.discriminatedUnion("kind", [
   z
@@ -1150,6 +1167,8 @@ export const RecruitingProfilesToolInputSchema = z.discriminatedUnion("operation
   z.strictObject({
     operation: z.literal("list"),
     candidateKeys: z.array(RecruitingId).min(1).max(50),
+    /** Also return each saved profile's work history, education and public links. */
+    details: z.boolean().optional(),
   }),
   z.strictObject({ operation: z.literal("save"), candidateKey: RecruitingId }),
   z.strictObject({

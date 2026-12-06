@@ -3,11 +3,13 @@ import { I18nProvider } from "@lingui/react";
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { messages } from "../../src/locales/en/messages.po";
+import { messages as startup } from "../../src/locales/en/startup.po";
 import { CandidateDirectory } from "../../src/pages/recruiting/CandidateDirectory";
 import type { RoleCandidate } from "../../src/pages/recruiting/useRoleCandidates";
 import "../../src/styles.css";
 
-const i18n = setupI18n({ locale: "en", messages: { en: messages } });
+// The app splits its English catalog; the table's own labels live in the startup part.
+const i18n = setupI18n({ locale: "en", messages: { en: { ...startup, ...messages } } });
 const rows: RoleCandidate[] = Array.from({ length: 1000 }, (_, index) => ({
   key: `synthetic-${index}`,
   name: `Synthetic Candidate ${index}`,

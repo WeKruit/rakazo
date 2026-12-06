@@ -306,9 +306,9 @@ def main(argv):
     search, web = "--search" in own, "--web" in own
     qualified_search = search and "exa-qualified-recruiting" in plays
     if qualified_search:
-        total_targets = int(extra.setdefault("RAKAZO_LAUNCH_TOTAL_TARGETS", "20"))
-        if not 0 <= total_targets <= 20:
-            sys.exit("The full acceptance round permits at most twenty requested people")
+        total_targets = int(extra.setdefault("RAKAZO_LAUNCH_TOTAL_TARGETS", "25"))
+        if not 0 <= total_targets <= 25:
+            sys.exit("The full acceptance round permits at most twenty-five requested people")
     runtime = own[own.index("--runtime") + 1] if "--runtime" in own else "pi"
     if runtime not in ("claude", "pi"):
         sys.exit("--runtime requires claude or pi")

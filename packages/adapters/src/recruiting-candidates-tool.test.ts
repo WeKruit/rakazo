@@ -23,6 +23,7 @@ const db = vi.hoisted(() => ({
   subsetPopulation: vi.fn(),
   marks: vi.fn(async () => [] as unknown[]),
   seen: vi.fn(async (): Promise<RecruiterSeen> => ({ latestRound: null, people: new Map() })),
+  roleCriteria: vi.fn(async () => ({ revision: 1, criteria: [] as { priority: string; statement: string }[], preferences: [] as string[] })),
 }));
 vi.mock("./candidate-mail-materials.js", () => ({ readCandidateMailMaterials: db.mailMaterials }));
 const overview = vi.hoisted(() => ({ read: vi.fn() }));
@@ -50,6 +51,7 @@ vi.mock("@rakazo/db", async (original) => ({
   readRecruitingSubsetPopulation: db.subsetPopulation,
   readRecruitingResultsMarks: db.marks,
   readRecruiterSeen: db.seen,
+  readRecruitingRoleCriteria: db.roleCriteria,
 }));
 
 const actor: Actor = {
@@ -432,6 +434,21 @@ describe("native saved candidate reads", () => {
     expect(db.candidates).toHaveBeenCalledWith(f.deps.prisma, actor, { roleId: "named", limit: 200 }, undefined, true);
   });
 
+  // ref-12: Kruit described another role's criteria from memory and named a replaced comparison.
+  it("gives a list read from outside the role that role's saved requirements", async () => {
+    const f = fixture();
+    db.roleId.mockResolvedValueOnce(null);
+    const roleCriteria = { revision: 4, criteria: [{ priority: "hard", statement: "Operated distributed storage in production" }],
+      preferences: ["Checksum scrubbing for silent corruption"] };
+    db.roleCriteria.mockResolvedValueOnce(roleCriteria);
+    db.candidates.mockResolvedValueOnce({ roleId: "named", roleRevisionId: "rev", items: [], total: 0, nextCursor: null });
+    db.seen.mockResolvedValueOnce({ latestRound: null, people: new Map() });
+    const result = await executeRecruitingCandidatesTool(f.deps, trusted,
+      { operation: "list", roleId: "named", brief: true }, context);
+    expect(result).toMatchObject({ roleCriteria });
+    expect(db.roleCriteria).toHaveBeenCalledWith(f.deps.prisma, actor, "named");
+  });
+
   it("returns only proven Exa grades in the brief list, including score, reason and source", async () => {
     const f = fixture();
     db.roleId.mockResolvedValueOnce("role");
@@ -444,6 +461,7 @@ describe("native saved candidate reads", () => {
           name: "B",
           company: "Example",
           shortlisted: true,
+          qualification: { state: "pending", reason: "Awaiting sourced evidence for the current requirements." },
           ranking: {
             source: "exa",
             state: "current",
@@ -478,6 +496,7 @@ describe("native saved candidate reads", () => {
           score: 70,
           gradeReason: "Confirmed duties",
           gradeSourceEffectId: "native-receipt",
+          qualification: "pending",
         },
         { candidateKey: "c", grade: null },
       ],
@@ -1248,6 +1267,7 @@ describe("native cross-role recruiting reads", () => {
       itemCursor: "prior",
     });
     expect(result).toEqual({ operation: "directory", roleId: "role", ...directory,
+      roleCriteria: { revision: 1, criteria: [], preferences: [] },
       evidenceScope: { roleIdsChecked: ["role"], otherRolesChecked: false } });
   });
 
@@ -1330,16 +1350,36 @@ describe("native cross-role recruiting reads", () => {
   it("uses the current role by default and honors an explicit owned role filter", async () => {
     const f = fixture();
     db.roleId.mockResolvedValue("current");
+    overview.read.mockResolvedValue({ roles: [], items: [], nextCursor: null });
     const deps = { ...f.deps, connector: { execute: vi.fn() } };
-    await executeRecruitingCandidatesTool(deps, trusted, { operation: "shortlist" }, context);
+    // simulated 2026-12-05 (sourcing-reference-profiles): a role read its own role and called it
+    // the account's only role.
+    const own = await executeRecruitingCandidatesTool(deps, trusted, { operation: "shortlist" }, context);
     expect(overview.read.mock.calls.at(-1)![2].roleId).toBe("current");
-    await executeRecruitingCandidatesTool(
+    expect(own).toHaveProperty("coverage");
+    const selected = await executeRecruitingCandidatesTool(
       deps,
       trusted,
       { operation: "shortlist", roleId: "selected" },
       context,
     );
     expect(overview.read.mock.calls.at(-1)![2].roleId).toBe("selected");
+    expect(selected).not.toHaveProperty("coverage");
+    db.roleId.mockResolvedValue(null);
+    const across = await executeRecruitingCandidatesTool(deps, trusted, { operation: "shortlist" }, context);
+    expect(across).not.toHaveProperty("coverage");
+  });
+
+  it("gives each role in a list read from outside the roles its saved requirements (simulated 2026-12-06, ref-13)", async () => {
+    const f = fixture();
+    overview.read.mockResolvedValue({ roles: [{ id: "r1", title: "Storage" }], items: [{ roleId: "r1" }], nextCursor: null });
+    const roleCriteria = { revision: 2, criteria: [{ priority: "hard", statement: "Ran storage clusters" }], preferences: [] };
+    db.roleCriteria.mockResolvedValueOnce(roleCriteria);
+    const result = (await executeRecruitingCandidatesTool(
+      { ...f.deps, connector: { execute: vi.fn() } }, trusted, { operation: "roles" }, context,
+    )) as { roles: unknown[] };
+    expect(result.roles).toEqual([{ id: "r1", title: "Storage", roleCriteria }]);
+    expect(db.roleCriteria).toHaveBeenCalledWith(f.deps.prisma, actor, "r1");
   });
 
   it("says whether an empty role list is the account's whole record (simulated 2026-11-16, push-back)", async () => {

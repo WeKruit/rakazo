@@ -1096,6 +1096,65 @@ export async function getRecruitingRoleSnapshot(
   );
 }
 
+/**
+ * A role's current saved requirements and preferences, as its role conversation saved them, and
+ * the files it cites with the earliest time the role read each one.
+ */
+export async function readRecruitingRoleCriteria(prisma: PrismaClient, actor: Actor, roleId: string) {
+  return prisma.$transaction(
+    async (tx) => {
+      const { revision } = await roleSnapshot(tx, await requireRole(tx, actor, roleId));
+      const read = new Map<string, { artifactId: string; readAt: string }>();
+      for (const source of [
+        ...revision.sourceRefs,
+        ...revision.criteria.flatMap((criterion) => criterion.sourceRefs),
+      ]) {
+        if (source.anchor.kind !== "artifact" || source.readState !== "read" || !source.readAt)
+          continue;
+        const { artifactId, sha256 } = source.anchor.artifact;
+        const known = read.get(sha256);
+        if (!known || source.readAt < known.readAt) read.set(sha256, { artifactId, readAt: source.readAt });
+      }
+      const files = read.size
+        ? await tx.artifact.findMany({
+            where: {
+              id: { in: [...read.values()].map((file) => file.artifactId) },
+              spaceId: actor.spaceId,
+              userId: actor.userId,
+            },
+            select: { id: true, name: true },
+          })
+        : [];
+      const names = new Map(files.map((file) => [file.id, file.name]));
+      const materials = [...read.values()].flatMap((file) => {
+        const name = names.get(file.artifactId);
+        return name ? [{ name, readAt: file.readAt }] : [];
+      });
+      return {
+        revision: revision.revision,
+        criteria: revision.criteria.map((criterion) => {
+          // The recruiter's own words the role cited for this requirement.
+          const said = [
+            ...new Set(
+              criterion.sourceRefs.flatMap((source) =>
+                source.anchor.kind === "message" && source.quote ? [source.quote] : [],
+              ),
+            ),
+          ];
+          return {
+            priority: criterion.priority,
+            statement: criterionStatement(criterion.expression),
+            ...(said.length ? { recruiterSaid: said } : {}),
+          };
+        }),
+        preferences: [...revision.preferences],
+        ...(materials.length ? { materials } : {}),
+      };
+    },
+    { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+  );
+}
+
 export async function getRecruitingWorkspace(
   prisma: PrismaClient,
   actor: Actor,
@@ -2782,16 +2841,15 @@ export async function fillRecruitingRoleArgs(
       },
     };
     const receipt = receipts.get(id);
-    return receipt && record.kind === "original_material" ? { ...filled, ...receipt } : filled;
+    if (receipt && record.kind === "original_material") return { ...filled, ...receipt };
+    if (filled.readState === "unread") return filled;
+    // A file has no read receipt: the read time is the server's, never the model's. The citation
+    // the role already saved keeps its time; a new one is read no later than this save.
+    const kept = savedReadAt.get(`${String(record.id)}\u0000${id}`);
+    return { ...filled, readAt: kept ?? new Date().toISOString() };
   };
-  const filled = fill(args) as LooseRecord;
-  if (
-    (filled.operation === "update" || filled.operation === "revise") &&
-    thread?.activeRecruitingRoleId
-  )
-    filled.roleId = thread.activeRecruitingRoleId;
   const saved =
-    filled.operation === "update" && thread?.activeRecruitingRoleId
+    args.operation === "update" && thread?.activeRecruitingRoleId
       ? await prisma.recruitingRole
           .findFirst({
             where: {
@@ -2810,6 +2868,23 @@ export async function fillRecruitingRoleArgs(
               : null,
           )
       : null;
+  const savedReadAt = new Map<string, string>();
+  for (const source of [
+    ...looseArray(saved?.sourceRefs),
+    ...looseArray(saved?.criteria).flatMap((criterion) =>
+      looseRecord(criterion) ? looseArray(criterion.sourceRefs) : [],
+    ),
+  ]) {
+    const file = artifactOf(source);
+    if (file && looseRecord(source) && typeof source.readAt === "string")
+      savedReadAt.set(`${String(source.id)}\u0000${file}`, source.readAt);
+  }
+  const filled = fill(args) as LooseRecord;
+  if (
+    (filled.operation === "update" || filled.operation === "revise") &&
+    thread?.activeRecruitingRoleId
+  )
+    filled.roleId = thread.activeRecruitingRoleId;
   // One source ID names one reference. A reused ID on a different reference (another quote) gets
   // a fresh ID instead of failing the save; citations by the old ID keep the first reference.
   const byId = new Map<string, string>();
@@ -3515,6 +3590,8 @@ export async function saveRecruitingCandidateCsvImport(
               ...(email ? { email, linkedinUrl: cells.linkedin_url ?? null } : {}),
             };
           }),
+          // Every non-empty column is kept on the saved person's profile, mapped or verbatim.
+          savedColumns: [...new Set(captured.rows.flatMap((entry) => Object.keys(entry.row)))],
           skipped: captured.skipped,
           truncated: captured.truncated,
         }),

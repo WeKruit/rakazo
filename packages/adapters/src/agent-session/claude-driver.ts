@@ -97,6 +97,7 @@ import {
 import { isUniqueViolation } from "./tools/builtin/define.js";
 
 import { RoleHandoffs } from "./claude-role-handoff.js";
+import { firstProgressLine, showsItself } from "./claude-first-progress.js";
 
 const STATE = "claude-agent-sdk";
 type Source = {
@@ -284,6 +285,8 @@ async function runClaudeQuery(
   let skillsDir: string | undefined;
   let lastActivity = Date.now();
   let run: Run | undefined;
+  /** Steps taken in each run on a recruiter's own message; -1 once something is visible. */
+  const progressSteps = new Map<string, number>();
   let openingRun: Promise<void> | undefined;
   let admittingPeer: Promise<void> | undefined;
   let outcome: SessionHostOutcome | "reload_tools" = "released";
@@ -1054,7 +1057,9 @@ async function runClaudeQuery(
             session_id: endpoint.nativeSessionId,
             parent_tool_use_id: null,
             origin: { kind: "human" },
-            ...(answer.typed ? { priority: "next" as const } : { shouldQuery: false }),
+            // The tool result already carries the words: record them without a second query,
+            // which answered a typed reply twice.
+            shouldQuery: false,
             client_composed: true,
             message: { role: "user", content: text },
           });
@@ -1337,6 +1342,7 @@ async function runClaudeQuery(
     const screen = resumeInput && endpoint.recruiting
       ? await recruiterScreenLanguage(db, key).catch(() => undefined)
       : undefined;
+    let progressLanguage: Promise<"zh" | "en" | undefined> | undefined;
     const sessionStore = claudeTranscript(
       db,
       lease,
@@ -1505,6 +1511,45 @@ async function runClaudeQuery(
             },
           ],
           PreToolUse: [
+            {
+              hooks: [
+                async (event) => {
+                  if (event.hook_event_name !== "PreToolUse") return {};
+                  // The recruiter sees only the final answer of a recruiting turn; a second step
+                  // on their own message shows one plain progress line (user decision 12-06).
+                  const input = run?.input;
+                  const steps = run ? (progressSteps.get(run.id) ?? 0) : -1;
+                  if (
+                    endpoint.recruiting &&
+                    run &&
+                    steps >= 0 &&
+                    !event.agent_id &&
+                    event.session_id === endpoint.nativeSessionId &&
+                    input?.kind === "message" &&
+                    input.trigger === "user" &&
+                    input.messageId &&
+                    !input.payload.internal &&
+                    !input.payload.nativePeer
+                  ) {
+                    const visible = showsItself(event.tool_name) || steps + 1 >= 2;
+                    progressSteps.set(run.id, visible ? -1 : steps + 1);
+                    // Ordinary turns do not read the screen language up front (only resumes do).
+                    progressLanguage ??= screen
+                      ? Promise.resolve(screen)
+                      : recruiterScreenLanguage(db, key).catch(() => undefined);
+                    const line =
+                      visible &&
+                      !showsItself(event.tool_name) &&
+                      firstProgressLine(event.tool_name, await progressLanguage);
+                    if (line)
+                      await projection.postProgress(run.id, line).catch((error) =>
+                        getLogger().error("first progress line", error),
+                      );
+                  }
+                  return {};
+                },
+              ],
+            },
             {
               hooks: [
                 async (...args) => {
@@ -1702,6 +1747,15 @@ async function runClaudeQuery(
                   const text = ok && !roleAgent
                     ? await endpoint.sourceFor(target!, raw.message!, original)
                     : roleBody;
+                  if (ok && !roleAgent && original && (await endpoint.deliverBesideCard(target!, text!, original)))
+                    return {
+                      hookSpecificOutput: {
+                        hookEventName: "PreToolUse",
+                        permissionDecision: "deny",
+                        permissionDecisionReason:
+                          "Delivered in the role conversation as the recruiter's own message. The role was waiting on the recruiter's answer to its question, so this message is that answer and the role continues there. No native message was sent.",
+                      },
+                    };
                   if (ok && target) intendedRun?.handoffs?.submitting(target, event.tool_use_id);
                   return {
                     hookSpecificOutput: {

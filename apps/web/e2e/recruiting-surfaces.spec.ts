@@ -136,7 +136,7 @@ for (const width of [1440, 390]) {
       conversation.getByRole("heading", { name: "Blake Sample", exact: true }),
     ).toBeVisible();
     await expect(conversation).not.toContainText("Your work on Go services is relevant");
-    await expect(conversation).toContainText("Preview only.");
+    await expect(conversation).toContainText("Only the start of this email is shown.");
   });
 
   test(`sequence distinguishes observed counts, unknown telemetry and dated sends at ${width}px`, async ({
@@ -153,13 +153,18 @@ for (const width of [1440, 390]) {
     await expect(metric("Interested")).toContainText("≥ 1");
     await expect(metric("Replied").locator("dd")).toHaveText("2");
     const chart = page.getByRole("region", { name: "Recorded send activity", exact: true });
-    await expect(chart.locator("li")).toHaveCount(7);
-    await expect(chart.locator("li").last()).toHaveText("2Oct 23");
+    // One bar per day with recorded sends in the 7-day schedule.
+    await expect(chart.getByRole("img")).toHaveCount(3);
+    await expect(chart.getByRole("img").last()).toHaveAccessibleName(
+      "Oct 23, 2026: 2 recorded sends",
+    );
     await noOverflow(page);
     await screenshot(page, info, `sequence-observed-${width}`);
     await page.goto(`${fixture}?surface=sequence&state=empty`);
     await expect(
-      page.getByText("No dated sends in the available records.", { exact: true }),
+      page
+        .getByRole("region", { name: "Recorded send activity", exact: true })
+        .getByText(/^(Send times are not available yet\.|No emails sent yet\.)$/),
     ).toBeVisible();
     await expect(page.locator("dd")).toHaveCount(6);
     for (const value of await page.locator("dd").allTextContents())
@@ -194,7 +199,7 @@ for (const width of [1440, 390]) {
       await page.keyboard.press("End");
       await selectedDayWithinSelector(page);
       expect(await calendarParentScrolls(page)).toEqual(parentsBefore);
-      // Five days from the start date: Friday to Tuesday.
+      // The calendar shows five days from its start date: End is Tue, Oct 27.
       await page.keyboard.press("ArrowLeft");
       await page.keyboard.press("ArrowLeft");
       await page.keyboard.press("ArrowLeft");
@@ -223,8 +228,9 @@ for (const width of [1440, 390]) {
       .selectOption("America/New_York");
     await expect(event).toContainText("10:00–11:00");
     await calendar.getByRole("button", { name: "Event status", exact: true }).click();
-    await page.getByRole("checkbox", { name: "All statuses", exact: true }).uncheck();
-    await page.getByRole("checkbox", { name: "Status not recorded", exact: true }).check();
+    const statuses = page.getByRole("group", { name: "Event statuses", exact: true });
+    await statuses.getByRole("checkbox", { name: "All statuses", exact: true }).uncheck();
+    await statuses.getByRole("checkbox", { name: "Status not recorded", exact: true }).check();
     await page.keyboard.press("Escape");
     await expect(event).toHaveCount(0);
     await expect(page.locator('[data-event-id="availability"]')).toBeVisible();
@@ -232,7 +238,7 @@ for (const width of [1440, 390]) {
     await expect(
       page.getByText("No events match these statuses in this date range.", { exact: true }),
     ).toBeVisible();
-    await calendar.getByRole("button", { name: "Previous five days", exact: true }).click();
+    await calendar.getByRole("button", { name: "Today", exact: true }).click();
     await expect(page.locator('[data-event-id="availability"]')).toBeVisible();
     await page.goto(`${fixture}?surface=interview&state=empty`);
     await expect(

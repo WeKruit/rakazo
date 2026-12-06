@@ -78,6 +78,42 @@ describe("fillRecruitingRoleArgs", () => {
     ]);
   });
 
+  it("stamps an uploaded file's read time itself and keeps the saved one (reference-file 12-06)", async () => {
+    vi.useFakeTimers({ now: new Date("2026-12-06T07:48:17.000Z") });
+    try {
+      const { url: _url, ...page } = jd;
+      const upload = { ...page, readAt: "2026-12-06T07:48:30.000Z" };
+      const first = await fillRecruitingRoleArgs(prisma({ events: [] }), actor, context, {
+        operation: "revise",
+        sourceRefs: [upload],
+        criteria: [],
+      });
+      expect((first.sourceRefs as { readAt: string }[])[0]?.readAt).toBe(
+        "2026-12-06T07:48:17.000Z",
+      );
+      vi.setSystemTime(new Date("2026-12-06T07:50:30.000Z"));
+      const db = prisma({ activeRoleId: "role-1", events: [] }) as unknown as {
+        recruitingRole: { findFirst: () => Promise<unknown> };
+        recruitingRoleRevision: { findUnique: () => Promise<unknown> };
+      };
+      db.recruitingRole.findFirst = async () => ({ currentRevisionId: "rev-2" });
+      db.recruitingRoleRevision.findUnique = async () => ({
+        sourceRefs: first.sourceRefs,
+        criteria: [],
+      });
+      const again = await fillRecruitingRoleArgs(db as never, actor, context, {
+        operation: "update",
+        sourceRefs: [upload],
+      });
+      expect((again.sourceRefs as { id: string; readAt: string }[])[0]).toMatchObject({
+        id: "jd",
+        readAt: "2026-12-06T07:48:17.000Z",
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("reads a mistyped file id as the one real file the save cites (staging 2026-11-26, jd-upload-pdf)", async () => {
     const typo = {
       ...jd,
