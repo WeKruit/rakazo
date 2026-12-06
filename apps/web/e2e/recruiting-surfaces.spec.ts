@@ -194,11 +194,12 @@ for (const width of [1440, 390]) {
       await page.keyboard.press("End");
       await selectedDayWithinSelector(page);
       expect(await calendarParentScrolls(page)).toEqual(parentsBefore);
+      // Five days from the start date: Friday to Tuesday.
       await page.keyboard.press("ArrowLeft");
       await page.keyboard.press("ArrowLeft");
       await page.keyboard.press("ArrowLeft");
-      await expect(days.getByRole("button", { name: "Thu, Oct 22", exact: true })).toBeFocused();
-      await page.keyboard.press("ArrowRight");
+      await expect(days.getByRole("button", { name: "Sat, Oct 24", exact: true })).toBeFocused();
+      await page.keyboard.press("ArrowLeft");
       await expect(friday).toHaveAttribute("aria-pressed", "true");
       await selectedDayWithinSelector(page);
       expect(await calendarParentScrolls(page)).toEqual(parentsBefore);
@@ -221,17 +222,22 @@ for (const width of [1440, 390]) {
       .getByRole("combobox", { name: "Display timezone", exact: true })
       .selectOption("America/New_York");
     await expect(event).toContainText("10:00–11:00");
-    await calendar
-      .getByRole("combobox", { name: "Event status", exact: true })
-      .selectOption("missing");
+    await calendar.getByRole("button", { name: "Event status", exact: true }).click();
+    await page.getByRole("checkbox", { name: "All statuses", exact: true }).uncheck();
+    await page.getByRole("checkbox", { name: "Status not recorded", exact: true }).check();
+    await page.keyboard.press("Escape");
     await expect(event).toHaveCount(0);
     await expect(page.locator('[data-event-id="availability"]')).toBeVisible();
-    await calendar.getByRole("button", { name: "Next week", exact: true }).click();
-    await expect(page.getByText("No timed events in this week.", { exact: true })).toBeVisible();
-    await calendar.getByRole("button", { name: "Today", exact: true }).click();
+    await calendar.getByRole("button", { name: "Next five days", exact: true }).click();
+    await expect(
+      page.getByText("No events match these statuses in this date range.", { exact: true }),
+    ).toBeVisible();
+    await calendar.getByRole("button", { name: "Previous five days", exact: true }).click();
     await expect(page.locator('[data-event-id="availability"]')).toBeVisible();
     await page.goto(`${fixture}?surface=interview&state=empty`);
-    await expect(page.getByText("No timed events in this week.", { exact: true })).toBeVisible();
+    await expect(
+      page.getByText("No timed events in this date range.", { exact: true }),
+    ).toBeVisible();
     if (width === 390) {
       await selectedDayWithinSelector(page);
       expect((await calendarParentScrolls(page)).every(({ x, y }) => x === 0 && y === 0)).toBe(

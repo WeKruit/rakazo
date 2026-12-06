@@ -413,7 +413,8 @@ for (const width of [1440, 390]) {
     await bookings.scrollIntoViewIfNeeded();
     await capture(page, testInfo, `app-overview-recorded-booking-${width}`);
     await bookings.getByRole("button").click();
-    await expect(page).toHaveURL(`/app/g/${appGroupId}?view=interview`);
+    // The booking opens the role's Interview view on that event.
+    await expect(page).toHaveURL(new RegExp(`/app/g/${appGroupId}\\?view=interview&event=`));
     expect(fixture.unknown).toEqual([]);
   });
 }

@@ -15,6 +15,7 @@ import { AccountInbox } from "./AccountInbox";
 import { AccountSequences } from "./AccountSequences";
 import { AllContacts } from "./AllContacts";
 import { InterviewCalendar } from "./InterviewCalendar";
+import { InterviewSchedule } from "./InterviewSchedule";
 import { RecruitingRoutines } from "./RecruitingRoutines";
 import { RetryNotice } from "./RetryNotice";
 import { formatDate, TabLoading } from "./shared";
@@ -417,28 +418,44 @@ export function AccountRecruitingView({
       setLoadingMore(undefined);
     }
   };
+  type CalendarEvent = NonNullable<AccountPage["items"][number]["correspondence"]>["events"][number];
   const calendarRows = new Map<
     string,
-    {
-      event: NonNullable<AccountPage["items"][number]["correspondence"]>["events"][number];
-      roles: Set<string>;
-    }
+    { event: CalendarEvent; roles: Map<string, { roleId: string; booked: boolean }> }
   >();
   for (const item of page?.items ?? []) {
     const title = page?.roles.find((entry) => entry.id === item.roleId)?.title;
     for (const event of item.correspondence?.events ?? []) {
-      const row = calendarRows.get(event.id) ?? { event, roles: new Set<string>() };
-      if (title) row.roles.add(title);
+      const row = calendarRows.get(event.id) ?? { event, roles: new Map() };
+      if (title)
+        row.roles.set(title, { roleId: item.roleId, booked: event.roleAssociation === "booking" });
+      // The candidate is the one the booking role names, else whichever role matched a guest.
+      if (event.roleAssociation === "booking" || !row.event.candidateKey) row.event = event;
       calendarRows.set(event.id, row);
     }
   }
-  const events = [...calendarRows.values()].map(({ event, roles }) => ({
-    ...event,
-    title:
-      role === "all" && !scopedGroupId
-        ? `${[...roles].join(" / ")} · ${event.title ?? ""}`
-        : event.title,
-  }));
+  const events = [...calendarRows.values()].map(({ event, roles }) => {
+    // An interview booked from a role is that role's; a guest who is on other roles' lists too
+    // does not make it theirs.
+    const booked = [...roles].filter(([, entry]) => entry.booked);
+    const owners = booked.length ? booked : [...roles];
+    const roleTitle = owners.map(([title]) => title).join(" / ");
+    return {
+      ...event,
+      roleAssociation: booked.length ? ("booking" as const) : event.roleAssociation,
+      roleId: owners.length === 1 ? owners[0]![1].roleId : undefined,
+      role: role === "all" && !scopedGroupId ? roleTitle : undefined,
+      title:
+        role === "all" && !scopedGroupId ? `${roleTitle} · ${event.title ?? ""}` : event.title,
+    };
+  });
+  const openInterviewCandidate = (event: { roleId?: string; candidateKey?: string }) => {
+    const groupId = page?.roles.find((entry) => entry.id === event.roleId)?.groupId;
+    if (groupId && event.candidateKey)
+      navigate(
+        `/app/g/${encodeURIComponent(groupId)}?${new URLSearchParams({ view: "contacts", detail: `contact.sourced:${event.candidateKey}` })}`,
+      );
+  };
   const interviewContactsIncomplete = page?.items.some((item) =>
     item.correspondence?.incompleteInterviewSources?.includes("role_contacts"),
   );
@@ -738,7 +755,16 @@ export function AccountRecruitingView({
               {/* One calendar failing still shows what the other calendars returned. */}
               {(calendarConnected || events.length > 0) &&
               (!calendarFailed || events.length > 0 || failedCalendarList.length > 0) ? (
-                <InterviewCalendar events={events} />
+                <>
+                  <InterviewSchedule
+                    events={events.map(({ title, ...event }) => ({
+                      ...event,
+                      title: calendarRows.get(event.id)?.event.title ?? title,
+                    }))}
+                    onOpenCandidate={openInterviewCandidate}
+                  />
+                  <InterviewCalendar events={events} />
+                </>
               ) : null}
               {!renderCorrespondence
                 ? page.items
