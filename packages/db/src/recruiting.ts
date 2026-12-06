@@ -7491,32 +7491,21 @@ export async function saveRecruiterSuppliedContact(
         },
         include: humanMessageInclude,
       }));
-    const text =
-      source && Array.isArray(source.blocks)
-        ? source.blocks
-            .flatMap((block) =>
-              block &&
-              typeof block === "object" &&
-              "kind" in block &&
-              block.kind === "text" &&
-              "text" in block &&
-              typeof block.text === "string"
-                ? [block.text]
-                : [],
-            )
-            .join("\n")
-        : "";
-    const email = input.email.toLowerCase();
-    const addresses: string[] =
-      text.toLowerCase().match(/[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9.-]+\.[a-z]{2,}/gu) ?? [];
-    if (
-      !source || !isNativeHumanMessage(source) ||
-      !addresses.includes(email) ||
-      (input.name && !text.toLowerCase().includes(input.name.toLowerCase()))
-    )
+    // Which message gave the address, and which saved person it belongs to, are the agent's
+    // reading of the recruiter's words; code only checks that both references exist (P9).
+    if (!source || !isNativeHumanMessage(source))
       throw new Error(
-        "Identify the original recruiter message giving this role contact's name and email. Omit an unstated name.",
+        "sourceMessageId must be a recruiter message in this role conversation (or its local copy of a forwarded one).",
       );
+    const email = input.email.toLowerCase();
+    const named =
+      input.candidateKey &&
+      (await tx.recruitingCandidate.findUnique({
+        where: { roleId_candidateKey: { roleId: role.id, candidateKey: input.candidateKey } },
+        select: { candidateKey: true },
+      }));
+    if (input.candidateKey && !named)
+      throw new Error("candidateKey is not a saved person in this role.");
     const exact = { equals: email, mode: "insensitive" as const };
     const matches = await tx.recruitingCandidate.findMany({
       where: {
@@ -7526,8 +7515,14 @@ export async function saveRecruiterSuppliedContact(
       select: { candidateKey: true },
       take: 3,
     });
-    let candidateKey = matches[0]?.candidateKey ?? `contact:${email}`;
-    if (matches.length > 1) {
+    let candidateKey = named ? named.candidateKey : (matches[0]?.candidateKey ?? `contact:${email}`);
+    if (named) {
+      // An address already filed under someone else in this role is an identity question.
+      if (matches.some((match) => match.candidateKey !== named.candidateKey))
+        throw new Error(
+          "This address is already saved for another person in this role. Resolve their identity before saving.",
+        );
+    } else if (matches.length > 1) {
       const alias = (await readRoleMailContacts(tx, actor, role.id)).find(
         (item) => item.key === `contact:${email}` && item.sources.length === 1,
       );
