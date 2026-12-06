@@ -15,6 +15,22 @@ export async function recruiterScreenLanguage(
   prisma: Pick<PrismaClient, "message" | "chatGroup">,
   scope: { spaceId: string; userId: string },
 ): Promise<ReplyLanguage | undefined> {
+  return screenLanguage(await newestTextField(prisma, scope, "uiLocale"));
+}
+
+/** The recruiter's device time zone, read the same way from the newest message that carries one. */
+export async function recruiterTimeZone(
+  prisma: Pick<PrismaClient, "message" | "chatGroup">,
+  scope: { spaceId: string; userId: string },
+): Promise<string | undefined> {
+  return newestTextField(prisma, scope, "timeZone");
+}
+
+async function newestTextField(
+  prisma: Pick<PrismaClient, "message" | "chatGroup">,
+  scope: { spaceId: string; userId: string },
+  field: "uiLocale" | "timeZone",
+): Promise<string | undefined> {
   const listed = await prisma.chatGroup.findMany({
     where: {
       spaceId: scope.spaceId,
@@ -36,6 +52,6 @@ export async function recruiterScreenLanguage(
   });
   for (const row of rows)
     for (const block of (Array.isArray(row.blocks) ? row.blocks : []) as MessageBlock[])
-      if (block.kind === "text" && block.uiLocale) return screenLanguage(block.uiLocale);
+      if (block.kind === "text" && block[field]) return block[field];
   return undefined;
 }

@@ -906,6 +906,7 @@ async function runClaudeQuery(
         const seq = await recordTypedCardAnswers(db, key, {
           text: answer.text,
           toolCallIds: [deferred.id],
+          ...(first.messageId ? { messageId: first.messageId } : {}),
         });
         if (seq !== null) await deps.projection.events.notify(key.threadId, seq);
       }

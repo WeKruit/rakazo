@@ -220,7 +220,7 @@ describe("closed cards", () => {
 });
 
 describe("a typed message beside waiting cards", () => {
-  function waitingClient(cards: Array<{ id: string; blocks: unknown[] }>) {
+  function waitingClient(cards: Array<{ id: string; blocks: unknown[] }>, typed?: unknown[]) {
     const updates = new Map<string, unknown[]>();
     const events: Array<Record<string, unknown>> = [];
     const tx = {
@@ -231,6 +231,7 @@ describe("a typed message beside waiting cards", () => {
       },
       message: {
         findMany: vi.fn(async () => cards.map((card) => ({ ...card, runId: "run-1" }))),
+        findFirst: vi.fn(async () => (typed ? { blocks: typed } : null)),
         update: vi.fn(async (args: { where: { id: string }; data: { blocks: unknown[] } }) => {
           updates.set(args.where.id, args.data.blocks);
           return {};
@@ -268,6 +269,22 @@ describe("a typed message beside waiting cards", () => {
     ]);
     expect(updates.has("ask-older")).toBe(false);
     expect(events).toEqual([expect.objectContaining({ type: "thread.message.updated" })]);
+  });
+
+  it("records the recruiter's typed words, not the UI context the agent input carries", async () => {
+    // Branch play 12-06: the card read "Answered: … Workbench selection when this message was sent …".
+    const { prisma, updates } = waitingClient(
+      [{ id: "ask-1", blocks: [{ ...card, toolCallId: "ask-city", status: "pending" }] }],
+      [{ kind: "text", text: "Onsite only", recruitingContext: { roleTitle: "Kruit" } }],
+    );
+    await recordTypedCardAnswers(prisma, key, {
+      text: 'Onsite only\n\nWorkbench selection when this message was sent: {"roleTitle":"Kruit"}',
+      toolCallIds: ["ask-city"],
+      messageId: "user-1",
+    });
+    expect(updates.get("ask-1")).toEqual([
+      expect.objectContaining({ status: "answered", answer: "onsite", answeredInChat: true }),
+    ]);
   });
 
   it("leaves a send card waiting for its press and a secret card closed to chat text", async () => {

@@ -91,20 +91,40 @@ export function schedulingPlanReview(
   const zh = language === "zh";
   const field = (en: string, cn: string, value: string) =>
     zh ? `${cn}：${value}` : `${en}: ${value}`;
+  // Month spelled out: "08/12" reads as August to a US recruiter and December elsewhere.
   const local = (timeZone: string, instant: string) =>
     new Intl.DateTimeFormat(zh ? "zh-CN" : "en-GB", {
       timeZone,
       weekday: "long",
       year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
+      month: "long",
+      day: "numeric",
       hour: "2-digit",
       minute: "2-digit",
       timeZoneName: "longOffset",
       hourCycle: "h23",
     }).format(new Date(instant));
+  const clock = (timeZone: string, instant: string) =>
+    new Intl.DateTimeFormat(zh ? "zh-CN" : "en-GB", {
+      timeZone,
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    }).format(new Date(instant));
+  // The end shows only its clock when it shares the start's day and offset (not across DST).
+  const day = (timeZone: string, instant: string) =>
+    new Intl.DateTimeFormat("en-CA", { timeZone, timeZoneName: "longOffset" }).format(
+      new Date(instant),
+    );
+  const minutes = `${plan.calendar.lengthInMinutes}${zh ? " 分钟" : " minutes"}`;
+  const interval = (timeZone: string) =>
+    `${local(timeZone, plan.calendar.start)} – ${
+      day(timeZone, plan.calendar.start) === day(timeZone, plan.calendar.end)
+        ? clock(timeZone, plan.calendar.end)
+        : local(timeZone, plan.calendar.end)
+    } (${timeZone}, ${minutes})`;
+  const sameZone = plan.candidate.timeZone === plan.interviewer.timeZone;
   return [
-    zh ? "面试安排" : "Scheduling plan",
     field("Role", "岗位", `${plan.roleTitle}`),
     field("Candidate", "候选人", `${plan.candidate.name} <${plan.candidate.email}>`),
     field(
@@ -112,27 +132,18 @@ export function schedulingPlanReview(
       plan.interviewerIsOrganizer ? "日历组织者" : "受邀面试官",
       `${plan.interviewer.name} <${plan.interviewer.email}>`,
     ),
-    field(
-      "Candidate time",
-      "候选人当地时间",
-      `${local(plan.candidate.timeZone, plan.calendar.start)} – ${local(plan.candidate.timeZone, plan.calendar.end)} (${plan.candidate.timeZone})`,
-    ),
-    field(
-      "Interviewer time",
-      "面试官当地时间",
-      `${local(plan.interviewer.timeZone, plan.calendar.start)} – ${local(plan.interviewer.timeZone, plan.calendar.end)} (${plan.interviewer.timeZone})`,
-    ),
+    ...(sameZone
+      ? [field("Time", "时间", interval(plan.candidate.timeZone))]
+      : [
+          field("Candidate time", "候选人当地时间", interval(plan.candidate.timeZone)),
+          field("Interviewer time", "面试官当地时间", interval(plan.interviewer.timeZone)),
+        ]),
     ...(plan.clockChoice
       ? [field("Time selection", "选择时间的原话", `“${plan.clockChoice.quote}”`)]
       : []),
     ...(operation === "book" && plan.addGoogleMeetUrl
       ? [zh ? "为参与人创建 Google Meet 链接" : "Google Meet link requested for the guests"]
       : []),
-    field(
-      "UTC interval",
-      "UTC 时间",
-      `${plan.calendar.start} – ${plan.calendar.end} (${plan.calendar.lengthInMinutes}${zh ? " 分钟" : " minutes"})`,
-    ),
     ...(plan.originalEmail
       ? [
           field("Original conversation", "原邮件", `${plan.originalEmail.subject}`),

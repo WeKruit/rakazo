@@ -55,6 +55,7 @@ export type ThreadMessageSend = ({ botId: string } | { groupId: string }) & {
   clientNonce: string;
   text?: string;
   uiLocale?: string;
+  timeZone?: string;
   mentions?: Array<string | { kind: "bot" | "group" | "routine" | "connector"; id: string }>;
   connectorNames?: string[];
   artifactIds?: string[];

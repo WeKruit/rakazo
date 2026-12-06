@@ -18,6 +18,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { LoadingState, Shimmer } from "../../components/ai/primitives";
 import { lazyPanel } from "../../components/ErrorBoundary";
 import { newClientId } from "../../lib/client-id";
+import { localTimezone } from "../../lib/local-timezone";
 import { isRunPhase, threadTailLabel } from "../../lib/roster-status";
 import { rpc } from "../../lib/rpc";
 import { isThreadSnapshotEvent, reduceThreadSnapshot } from "../../lib/thread-events";
@@ -249,7 +250,14 @@ export function StackedConversation({
       await answering.current;
       await sendThreadMessage(
         rpc.threads.send,
-        { groupId, clientNonce, text, artifactIds, uiLocale: i18n.locale || undefined },
+        {
+          groupId,
+          clientNonce,
+          text,
+          artifactIds,
+          uiLocale: i18n.locale || undefined,
+          timeZone: localTimezone(),
+        },
         { keepTrying: () => current.current === groupId },
       );
       for (const item of picked) attachments.removeAttachment(item);
