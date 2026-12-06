@@ -4453,8 +4453,8 @@ msgid "Prepare adding contacts to the saved sequence \"{0}\" in this role. Show 
 msgstr "Prepare adding contacts to the saved sequence \"{0}\" in this role. Show the exact recipients and saved emails before any send. If this sequence cannot be identified uniquely, ask me to select it. Do not substitute another sequence."
 
 #: src/pages/RecruitingCorrespondence.tsx
-msgid "Prepare an editable reply card for the selected email. Read the original conversation and verify the candidate and role. Include the sender, original email, recipients, Cc and reply body. Do not send until I choose Send on the card."
-msgstr "Prepare an editable reply card for the selected email. Read the original conversation and verify the candidate and role. Include the sender, original email, recipients, Cc and reply body. Do not send until I choose Send on the card."
+msgid "Draft a reply to this email."
+msgstr "Draft a reply to this email."
 
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Prepare drafts"
