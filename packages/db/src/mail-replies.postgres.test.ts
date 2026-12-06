@@ -10,7 +10,6 @@ import {
   confirmedSendRecipients,
   earlierConfirmedSends,
   findSameMailReply,
-  latestMailReplyReplacement,
   findWaitingCampaignSend,
   otherCampaignsThatEmailed,
   projectMailReplyCards,
@@ -155,51 +154,6 @@ pg("one persisted editable mail approval (PostgreSQL)", () => {
       input: { spaceId, threadId, runId: run.id, messageId: message.id, answeredByUserId: userId },
     };
   }
-  it("restores the human's complete body only for the next review of the same role and original email", async () => {
-    const emailId = "revision-cross-worker";
-    const f = await fixture(false, identity.botId, emailId);
-    const body = "Hi Riley,\n\nCould you send your phone number?\n\nMorgan Reed";
-    const message = await createThreadMessage(prisma, {
-      threadId: f.input.threadId,
-      role: "user",
-      blocks: [{ kind: "text", text: body }],
-    });
-    const draft = (f.effect.result as unknown as { mailReplyApproval: MailReply })
-      .mailReplyApproval;
-    await prisma.externalEffect.update({
-      where: { id: f.effect.id },
-      data: {
-        status: "failed",
-        result: {
-          mailReplyApproval: draft,
-          dispatched: false,
-          cardConfirmation: {
-            runId: randomUUID(),
-            messageId: message.id,
-            closed: true,
-            replacementBody: true,
-          },
-        },
-      },
-    });
-    const scope = {
-      ...f.input,
-      botId: identity.botId,
-      userId: identity.userId,
-    };
-    expect(await latestMailReplyReplacement(prisma, scope, draft)).toMatchObject({ body });
-    expect(
-      await latestMailReplyReplacement(prisma, { ...scope, botId: await secondAgent() }, draft),
-    ).toBeUndefined();
-    expect(
-      await latestMailReplyReplacement(prisma, scope, {
-        ...draft,
-        inReplyTo: { ...draft.inReplyTo, emailId: "other" },
-      }),
-    ).toBeUndefined();
-    await fixture(true, identity.botId, emailId);
-    expect(await latestMailReplyReplacement(prisma, scope, draft)).toBeUndefined();
-  });
   it("keeps a published candidate reply actionable before the native session parks", async () => {
     const f = await fixture(false, identity.botId, "early-reply");
     await prisma.run.update({

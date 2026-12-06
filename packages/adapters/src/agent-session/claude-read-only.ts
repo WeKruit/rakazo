@@ -1,4 +1,3 @@
-import { clockToolName, recruitingClockServer } from "./claude-clock.js";
 import { type ModelUsage, query } from "@anthropic-ai/claude-agent-sdk";
 import { RECRUITING_CLAUDE_MODEL } from "./session-load.js";
 
@@ -9,12 +8,11 @@ export interface ReadOnlyClaudeRuntime {
   recordUsage(uuid: string, model: string, usage: ModelUsage): Promise<void>;
 }
 
-/** An independent model turn. Optional local time arithmetic has no access to the suspended session. */
+/** An independent model turn with no access to the suspended session. */
 export async function readOnlyClaudeTurn(
   runtime: ReadOnlyClaudeRuntime,
   instruction: string,
   evidence: unknown,
-  options: { useInterviewClock?: boolean } = {},
 ) {
   runtime.signal.throwIfAborted();
   const controller = new AbortController();
@@ -35,11 +33,7 @@ export async function readOnlyClaudeTurn(
         strictMcpConfig: true,
         permissionMode: "dontAsk",
         persistSession: false,
-        ...(options.useInterviewClock ? {
-          allowedTools: [clockToolName],
-          mcpServers: { clock: recruitingClockServer() },
-          maxTurns: 3,
-        } : { maxTurns: 1 }),
+        maxTurns: 1,
         effort: "low",
         abortController: controller,
       },

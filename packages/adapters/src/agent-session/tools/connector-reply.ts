@@ -10,9 +10,7 @@ import { MailReplySchema } from "@rakazo/contracts";
 import { boundDirectApprovalDetails, boundDirectApprovalRequest } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
-  editMailReplyRequest,
   findSameMailReply,
-  latestMailReplyReplacement,
   mailReplyState,
   publishMailReplyCard,
   recordRoleGmailOriginal,
@@ -153,22 +151,16 @@ export function createReplySteps(deps: ReplyStepsDeps) {
       if (open.length) draft.openQuestions = open;
       // A candidate's email gets one reply: a re-wake or a retry that answers it again gets the
       // earlier reply's state instead of a second card (findSameMailReply, match "email").
-      const { earlier, replacement } = await deps.prisma.$transaction(async (tx) => {
-        const earlier = await findSameMailReply(tx, {
+      const earlier = await deps.prisma.$transaction((tx) =>
+        findSameMailReply(tx, {
           spaceId: call.scope.spaceId,
           threadId: call.scope.threadId,
           effectId: "",
           requestRunId: call.operationId,
           draft,
           match: "email",
-        });
-        return {
-          earlier,
-          replacement: earlier
-            ? undefined
-            : await latestMailReplyReplacement(tx, call.scope, draft),
-        };
-      });
+        }),
+      );
       if (earlier)
         return {
           settled: {
@@ -181,31 +173,7 @@ export function createReplySteps(deps: ReplyStepsDeps) {
             earlierReply: { status: earlier.status },
           },
         };
-      let request = bound(route, args);
-      if (replacement) {
-        if (
-          draft.subject !== replacement.previous.subject ||
-          JSON.stringify(draft.to) !== JSON.stringify(replacement.previous.to) ||
-          JSON.stringify(draft.bcc) !== JSON.stringify(replacement.previous.bcc)
-        )
-          throw new Error(
-            "Use the original subject and recipients for the recruiter's edited reply.",
-          );
-        const { body, previous } = replacement;
-        request = editMailReplyRequest(request, draft, {
-          action: "send",
-          body,
-          cc: previous.cc,
-        }) as JsonValue;
-        draft = { ...draft, body, cc: previous.cc };
-        if (instantlyReply)
-          instantlyReply = {
-            ...instantlyReply,
-            body: draft.body,
-            subject: draft.subject,
-            cc: draft.cc,
-          };
-      }
+      const request = bound(route, args);
       return {
         request,
         card: {
