@@ -1342,6 +1342,7 @@ async function runClaudeQuery(
     const screen = resumeInput && endpoint.recruiting
       ? await recruiterScreenLanguage(db, key).catch(() => undefined)
       : undefined;
+    let progressLanguage: Promise<"zh" | "en" | undefined> | undefined;
     const sessionStore = claudeTranscript(
       db,
       lease,
@@ -1532,7 +1533,14 @@ async function runClaudeQuery(
                   ) {
                     const visible = showsItself(event.tool_name) || steps + 1 >= 2;
                     progressSteps.set(run.id, visible ? -1 : steps + 1);
-                    const line = visible && !showsItself(event.tool_name) && firstProgressLine(event.tool_name, screen);
+                    // Ordinary turns do not read the screen language up front (only resumes do).
+                    progressLanguage ??= screen
+                      ? Promise.resolve(screen)
+                      : recruiterScreenLanguage(db, key).catch(() => undefined);
+                    const line =
+                      visible &&
+                      !showsItself(event.tool_name) &&
+                      firstProgressLine(event.tool_name, await progressLanguage);
                     if (line)
                       await projection.postProgress(run.id, line).catch((error) =>
                         getLogger().error("first progress line", error),
