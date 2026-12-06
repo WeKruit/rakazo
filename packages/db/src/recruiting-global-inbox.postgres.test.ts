@@ -631,11 +631,12 @@ suite("stored global Inbox projection", () => {
     ).rejects.toThrow("revoked");
     expect((await read({ query: "Subject revoked" })).items).toEqual([]);
   });
-  it("distinguishes a new empty corpus from an owned role awaiting background indexing", async () => {
+  it("treats an owned role with nothing to backfill, and no role at all, as a complete index", async () => {
     const other = actors[1]!;
+    // A new recruiter's role has no imported history or CRM mail: nothing is still loading.
     expect((await readGlobalRecruitingInboxSummary(prisma, other)).coverage).toMatchObject({
-      importsComplete: false,
-      crmComplete: false,
+      importsComplete: true,
+      crmComplete: true,
       providerComplete: false,
     });
     await prisma.recruitingRole.update({
