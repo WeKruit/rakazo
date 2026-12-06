@@ -54,6 +54,7 @@ export interface RoleActivity {
 }
 
 const ROLE_CHAT_TURNS = 3;
+const ROLE_CHAT_MESSAGES = 30;
 const ROLE_CHAT_RECRUITER_CHARS = 800;
 const ROLE_CHAT_REPLY_CHARS = 1_500;
 
@@ -77,11 +78,15 @@ async function roleChatSince(
   threadId: string,
   since: Date,
 ): Promise<NonNullable<NonNullable<RoleActivity["since"]>["roleChat"]>> {
-  const rows = await prisma.message.findMany({
-    where: { threadId, createdAt: { gt: since }, role: { in: ["user", "bot"] } },
-    orderBy: { seq: "asc" },
-    select: { role: true, botId: true, blocks: true, clientNonce: true, createdAt: true },
-  });
+  // The newest messages bound the read on a long absence; only the last few turns are kept.
+  const rows = (
+    await prisma.message.findMany({
+      where: { threadId, createdAt: { gt: since }, role: { in: ["user", "bot"] } },
+      orderBy: { seq: "desc" },
+      take: ROLE_CHAT_MESSAGES,
+      select: { role: true, botId: true, blocks: true, clientNonce: true, createdAt: true },
+    })
+  ).reverse();
   const turns: { at: string; recruiter: string; reply?: string }[] = [];
   for (const row of rows) {
     if (row.role === "user") {
