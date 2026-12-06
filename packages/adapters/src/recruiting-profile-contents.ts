@@ -1,24 +1,18 @@
 import type { AdapterContext } from "@rakazo/adapter-kit";
-import type { Actor, RecruitingSavedProfile } from "@rakazo/contracts";
+import type { RecruitingSavedProfile } from "@rakazo/contracts";
 import { RecruitingProfileSection } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import {
-  listRecruitingSavedProfiles,
-  mergeRecruitingProfileFacts,
-  saveRecruitingSavedProfiles,
-} from "@rakazo/db";
+import { mergeRecruitingProfileFacts } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { linkedinPersonKey, peopleFromResults } from "./recruiting-profiles.js";
 
-// The search grades people; each person's own public profile comes from the same provider's
-// contents index, read by the person's profile link. Asking the search agent to write work
-// histories, education and stated skills doubled its run time (direct runs 12-06: 61–93 s with
-// them, 29–38 s without, the same grades), while one contents read returns ten profiles with
-// structured history, education, photo and full text in under a second
-// (https://exa.ai/docs/reference/get-contents). That read happens before a search page is saved,
-// so the language check reads each person's full profile. The skills, projects, certifications
-// and languages a profile states take a summarizing read of a few seconds; it runs after the
-// save, with the saved profiles, and each fact cites the profile it came from.
+// The search grades people; each person's own public profile (work history, education, the full
+// profile text and the skills, projects, certifications and languages it states) comes from the
+// same provider's contents index, read by the person's profile link when the search is saved.
+// Asking the search agent to write those histories doubled its run time (direct runs 12-06: 61–93 s
+// with them, 29–38 s without, the same grades), while one contents read returns all ten profiles
+// in under a second (https://exa.ai/docs/reference/get-contents). The extracted facts cite that
+// profile, the only source the read used.
 
 const CONTENTS = "https://api.exa.ai/contents";
 const TIMEOUT_MS = 15_000;
@@ -45,29 +39,29 @@ const FACTS_SCHEMA = {
 } as const;
 
 type Facts = Omit<RecruitingSavedProfile, "personKey" | "provider" | "fetchedAt">;
-type Evidence = NonNullable<Facts["profileEvidence"]>;
 type Row = Record<string, unknown>;
-type ReadOptions = { fetch?: typeof globalThis.fetch; apiKey?: string };
-type Attribution = Pick<AdapterContext, "userId" | "spaceId" | "runId">;
-export type PublicProfile = { facts: Facts | null; text: string | null };
+export type PublicProfile = { facts: Facts | null; text: string | null; url: string };
 
-/** One contents request per batch of profile links: the provider's results and their cost. */
-async function readContents(
+/** One contents read for these profile links: each person's profile, and what the read cost. */
+export async function readPublicProfiles(
   urls: readonly string[],
-  contents: Record<string, unknown>,
-  options: ReadOptions,
-): Promise<{ results: Row[]; costUsd: number }> {
+  options: { fetch?: typeof globalThis.fetch; apiKey?: string } = {},
+): Promise<{ profiles: Map<string, PublicProfile>; costUsd: number }> {
   const apiKey = options.apiKey ?? process.env.EXA_API_KEY?.trim();
-  if (!apiKey || !urls.length) return { results: [], costUsd: 0 };
+  const profiles = new Map<string, PublicProfile>();
+  if (!apiKey || !urls.length) return { profiles, costUsd: 0 };
   const fetch = options.fetch ?? globalThis.fetch;
-  const results: Row[] = [];
   let costUsd = 0;
   for (let start = 0; start < urls.length; start += BATCH) {
     const response = await fetch(CONTENTS, {
       method: "POST",
       redirect: "error",
       headers: { "x-api-key": apiKey, "content-type": "application/json" },
-      body: JSON.stringify({ urls: urls.slice(start, start + BATCH), ...contents }),
+      body: JSON.stringify({
+        urls: urls.slice(start, start + BATCH),
+        text: { maxCharacters: PROFILE_TEXT_MAX },
+        summary: { query: FACTS_QUERY, schema: FACTS_SCHEMA },
+      }),
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
     const raw = await response.text();
@@ -75,54 +69,35 @@ async function readContents(
     const body = JSON.parse(raw) as { results?: unknown; costDollars?: { total?: unknown } };
     const total = Number(body.costDollars?.total);
     if (Number.isFinite(total) && total > 0) costUsd += total;
-    if (Array.isArray(body.results)) results.push(...(body.results as Row[]));
-  }
-  return { results, costUsd };
-}
-
-/** Each person's structured profile and full text, by profile key. */
-export async function readPublicProfiles(
-  urls: readonly string[],
-  options: ReadOptions = {},
-): Promise<{ profiles: Map<string, PublicProfile>; costUsd: number }> {
-  const { results, costUsd } = await readContents(
-    urls,
-    { text: { maxCharacters: PROFILE_TEXT_MAX } },
-    options,
-  );
-  const profiles = new Map<string, PublicProfile>();
-  for (const person of peopleFromResults(JSON.stringify({ results }))) {
-    const key = linkedinPersonKey(person.linkedin_url);
-    if (!key) continue;
-    profiles.set(key, {
-      text: typeof person._profile_text === "string" ? person._profile_text : null,
-      facts: (person._profile as Facts | undefined) ?? null,
-    });
+    const results = Array.isArray(body.results) ? (body.results as Row[]) : [];
+    for (const person of peopleFromResults(JSON.stringify({ results }))) {
+      const key = linkedinPersonKey(person.linkedin_url);
+      const item = results.find((result) => linkedinPersonKey(result.url) === key);
+      if (!key || !item || typeof item.url !== "string") continue;
+      const facts = (person._profile as Facts | undefined) ?? null;
+      const evidence = statedFacts(item.summary, item.url);
+      profiles.set(key, {
+        url: item.url,
+        text: typeof person._profile_text === "string" ? person._profile_text : null,
+        facts: evidence.length
+          ? {
+              ...(facts ?? {
+                headline: null,
+                profileImageUrl: null,
+                experience: [],
+                education: [],
+              }),
+              profileEvidence: evidence,
+            }
+          : facts,
+      });
+    }
   }
   return { profiles, costUsd };
 }
 
-/** The skills, projects, certifications and languages each profile states, citing it. */
-export async function readStatedFacts(
-  urls: readonly string[],
-  options: ReadOptions = {},
-): Promise<{ facts: Map<string, Evidence>; costUsd: number }> {
-  const { results, costUsd } = await readContents(
-    urls,
-    { text: false, summary: { query: FACTS_QUERY, schema: FACTS_SCHEMA } },
-    options,
-  );
-  const facts = new Map<string, Evidence>();
-  for (const item of results) {
-    const key = linkedinPersonKey(item.url);
-    if (!key || typeof item.url !== "string") continue;
-    const stated = statedFacts(item.summary, item.url);
-    if (stated.length) facts.set(key, stated);
-  }
-  return { facts, costUsd };
-}
-
-function statedFacts(summary: unknown, url: string): Evidence {
+/** The facts the read extracted from one profile, each citing that profile. */
+function statedFacts(summary: unknown, url: string): NonNullable<Facts["profileEvidence"]> {
   let parsed: unknown;
   try {
     parsed = typeof summary === "string" ? JSON.parse(summary) : summary;
@@ -138,48 +113,14 @@ function statedFacts(summary: unknown, url: string): Evidence {
   });
 }
 
-/** A contents read's cost, once per read, in the usage ledger the account limit reads. */
-async function recordReadCost(
-  prisma: Pick<PrismaClient, "usageRecord">,
-  actor: Attribution,
-  callId: string,
-  costUsd: number,
-) {
-  if (!(costUsd > 0)) return;
-  await prisma.usageRecord
-    .createMany({
-      data: [
-        {
-          spaceId: actor.spaceId,
-          userId: actor.userId,
-          runId: actor.runId ?? null,
-          parentRunId: actor.runId ?? null,
-          provider: "people-search",
-          model: "contents",
-          unit: "credits",
-          quantity: costUsd,
-          costUsd,
-          costSource: "provider-reported",
-          usageSource: "provider_receipt",
-          callId,
-          operationKind: "retrieval",
-        },
-      ],
-      skipDuplicates: true,
-    })
-    .catch((error: unknown) =>
-      getLogger().warn("profile contents cost not recorded", { error: String(error) }),
-    );
-}
-
 /**
  * Before a search page is saved: people without their own profile text get it, with their work
- * history, education and photo, from one contents read. A failed read leaves the rows as the
- * search returned them and is logged.
+ * history, education and stated facts, from one contents read. A failed read leaves the rows as
+ * the search returned them and is logged; the read's cost goes in the usage ledger once per page.
  */
 export async function withPublicProfiles(
   prisma: Pick<PrismaClient, "usageRecord">,
-  actor: Attribution,
+  actor: Pick<AdapterContext, "userId" | "spaceId" | "runId">,
   sourceId: string,
   entries: Array<{ row: Row }>,
   read: typeof readPublicProfiles = readPublicProfiles,
@@ -202,7 +143,7 @@ export async function withPublicProfiles(
   for (const { row } of entries) {
     const key = linkedinPersonKey(row.linkedin_url);
     const profile = key ? result.profiles.get(key) : undefined;
-    if (!key || !profile || row._profile_text) continue;
+    if (!profile || row._profile_text) continue;
     if (profile.text) row._profile_text = profile.text;
     if (!profile.facts) continue;
     const own = row._profile as Facts | undefined;
@@ -210,7 +151,7 @@ export async function withPublicProfiles(
       ? mergeRecruitingProfileFacts(
           {
             ...own,
-            personKey: key,
+            personKey: key!,
             provider: "people_search",
             fetchedAt: new Date(0).toISOString(),
           },
@@ -218,58 +159,29 @@ export async function withPublicProfiles(
         )
       : profile.facts;
   }
-  await recordReadCost(prisma, actor, `credits:people-search:contents:${sourceId}`, result.costUsd);
-}
-
-type SavedEntry = {
-  personKey: string;
-  sourceEffectId: string;
-  fetchedAt: Date;
-  profile: Facts;
-  provider: string;
-};
-
-/**
- * After a search page's profiles are saved: the facts each profile states are added to people
- * whose saved profile has none yet. A failed read is logged and the profiles stay as saved.
- */
-export async function addStatedProfileFacts(
-  prisma: PrismaClient,
-  actor: Actor,
-  runId: string,
-  pageEffectId: string,
-  entries: readonly SavedEntry[],
-  read: typeof readStatedFacts = readStatedFacts,
-): Promise<void> {
-  const linked = entries.filter((entry) => entry.personKey.startsWith("linkedin:"));
-  if (!linked.length) return;
-  const saved = await listRecruitingSavedProfiles(
-    prisma,
-    actor,
-    linked.map((entry) => entry.personKey),
-  );
-  const missing = linked.filter((entry) => !saved.get(entry.personKey)?.profileEvidence?.length);
-  if (!missing.length) return;
-  const urls = missing.map(
-    (entry) => `https://www.linkedin.com${entry.personKey.slice("linkedin:".length)}`,
-  );
-  let result: Awaited<ReturnType<typeof readStatedFacts>>;
-  try {
-    result = await read(urls);
-  } catch (error) {
-    getLogger().warn("recruiting.profile_facts.failed", { pageEffectId, error: String(error) });
-    return;
-  }
-  const updates = missing.flatMap((entry) => {
-    const facts = result.facts.get(entry.personKey);
-    return facts ? [{ ...entry, profile: { ...entry.profile, profileEvidence: facts } }] : [];
-  });
-  if (updates.length)
-    await prisma.$transaction((tx) => saveRecruitingSavedProfiles(tx, actor, runId, updates));
-  await recordReadCost(
-    prisma,
-    { ...actor, runId },
-    `credits:people-search:facts:${pageEffectId}`,
-    result.costUsd,
-  );
+  if (result.costUsd > 0)
+    await prisma.usageRecord
+      .createMany({
+        data: [
+          {
+            spaceId: actor.spaceId,
+            userId: actor.userId,
+            runId: actor.runId ?? null,
+            parentRunId: actor.runId ?? null,
+            provider: "people-search",
+            model: "contents",
+            unit: "credits",
+            quantity: result.costUsd,
+            costUsd: result.costUsd,
+            costSource: "provider-reported",
+            usageSource: "provider_receipt",
+            callId: `credits:people-search:contents:${sourceId}`,
+            operationKind: "retrieval",
+          },
+        ],
+        skipDuplicates: true,
+      })
+      .catch((error: unknown) =>
+        getLogger().warn("profile contents cost not recorded", { error: String(error) }),
+      );
 }

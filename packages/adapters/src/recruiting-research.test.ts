@@ -18,7 +18,7 @@ import {
   searchThatFoundNobody,
 } from "./recruiting-research.js";
 import { callPeopleSearchRun } from "./people-search-runs.js";
-import { readPublicProfiles, readStatedFacts, withPublicProfiles } from "./recruiting-profile-contents.js";
+import { readPublicProfiles, withPublicProfiles } from "./recruiting-profile-contents.js";
 import { receiptQuery, receiptScope } from "./testing/receipt-query.js";
 
 describe("people's own profiles", () => {
@@ -76,23 +76,15 @@ describe("people's own profiles", () => {
       headline: "Engineer",
       experience: [expect.objectContaining({ title: "Controls Engineer", company_name: "Acme" })],
       education: [expect.objectContaining({ school_name: "UT Austin" })],
+      profileEvidence: [
+        { section: "skills", value: "Siemens S7 PLC commissioning", sourceUrls: ["https://linkedin.com/in/ada"] },
+      ],
     });
     expect(rows[1]!.row).toEqual({ name: "Kept", linkedin_url: "https://www.linkedin.com/in/kept", _profile_text: "already read" });
     expect(createMany).toHaveBeenCalledWith({
       data: [expect.objectContaining({ costUsd: 0.002, callId: "credits:people-search:contents:effect-1" })],
       skipDuplicates: true,
     });
-  });
-
-  it("carry the facts each profile states, citing that profile", async () => {
-    const fetch = vi.fn(async () => new Response(JSON.stringify(contents)));
-    const { facts, costUsd } = await readStatedFacts(["https://www.linkedin.com/in/ada"], { fetch: fetch as never, apiKey: "key" });
-    const body = JSON.parse(String((fetch.mock.calls[0] as unknown as [string, RequestInit])[1].body));
-    expect(body).toMatchObject({ text: false, summary: { schema: { required: ["facts"] } } });
-    expect(facts.get("linkedin:/in/ada")).toEqual([
-      { section: "skills", value: "Siemens S7 PLC commissioning", sourceUrls: ["https://linkedin.com/in/ada"] },
-    ]);
-    expect(costUsd).toBe(0.002);
   });
 
   it("leave the rows as the search returned them when the read fails", async () => {
