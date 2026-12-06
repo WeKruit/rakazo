@@ -6620,3 +6620,7 @@ msgstr "Saved the role"
 #: src/components/LiveWork.tsx
 msgid "Recorded feedback"
 msgstr "Recorded feedback"
+
+#: src/pages/Artifacts.tsx
+msgid "Files"
+msgstr "Files"

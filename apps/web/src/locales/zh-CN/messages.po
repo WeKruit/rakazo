@@ -6624,3 +6624,7 @@ msgstr "保存了岗位"
 #: src/components/LiveWork.tsx
 msgid "Recorded feedback"
 msgstr "记录了反馈"
+
+#: src/pages/Artifacts.tsx
+msgid "Files"
+msgstr "文件"

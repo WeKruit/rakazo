@@ -6617,3 +6617,7 @@ msgstr ""
 #: src/components/LiveWork.tsx
 msgid "Recorded feedback"
 msgstr ""
+
+#: src/pages/Artifacts.tsx
+msgid "Files"
+msgstr "Dateien"
