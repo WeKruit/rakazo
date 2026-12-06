@@ -560,3 +560,5 @@ that repeats into the existing line instead of adding another.
 - 2026-12-05: Verify purpose-limited contact instructions both in the candidate record and in the recruiter confirmation. Give the independent reviewer each original’s filing disposition and material receipt.
 - 2026-12-05: A provider schema that leaves an ID as free text lets the provider rename it. Constrain returned IDs to the values sent, and read one live provider result before trusting a zero count.
 - 2026-12-05: Exercise the accessible name on candidate open buttons and distinguish the sent-message link from the incoming original inside approval details. Assert their message IDs separately.
+- 2026-12-06: A value computed for one branch (screen language, set only on approval resumes) was reused by a new hook on every turn, so Chinese screens got English progress lines. Check where a reused local is assigned before depending on it, and play a non-English journey for any recruiter-visible copy.
+- 2026-12-06: The model wrote a file's read time in its own save, 13 s later than the read. Timestamps, counts and actors in saved records come from the server, never from model arguments.
