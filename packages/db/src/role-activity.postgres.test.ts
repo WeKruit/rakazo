@@ -17,6 +17,7 @@ import {
   setRoleSearchTarget,
   stopRoleDiscovery,
 } from "./recruiting-request-progress.js";
+import { createThreadMessage, nativeRecruiterNoncePrefix } from "./messages.js";
 import { readRoleActivity } from "./role-activity.js";
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -372,6 +373,25 @@ describePostgres("readRoleActivity (PostgreSQL)", () => {
     const restored = await readRoleActivity(prisma, actor, { since: away });
     expect(restored.find((r) => r.roleId === role.roleId)?.since?.repliesReceived).toBe(4);
     expect(restored.find((r) => r.roleId === other.roleId)?.since?.repliesReceived).toBe(0);
+  });
+
+  it("gives the main chat what the recruiter just said in a role chat, not in the role's own chat", async () => {
+    const role = await openRole("Platform Engineer");
+    const away = new Date(Date.now() - 60_000);
+    const say = (input: Omit<Parameters<typeof createThreadMessage>[1], "threadId">) =>
+      createThreadMessage(prisma, { threadId: role.threadId, ...input });
+    await say({ role: "user", blocks: [{ kind: "text", text: "Forwarded from Kruit" }],
+      clientNonce: `${nativeRecruiterNoncePrefix}original-1` });
+    await say({ role: "user", blocks: [{ kind: "text", text: "draft a first email to Dylan at dylan@example.test" }] });
+    await say({ role: "bot", botId, blocks: [{ kind: "text", text: "Here is the draft. Should I send it?" }] });
+
+    const main = await readRoleActivity(prisma, actor, { since: away });
+    expect(main.find((row) => row.roleId === role.roleId)?.since?.roleChat).toEqual([
+      { at: expect.any(String), recruiter: "draft a first email to Dylan at dylan@example.test",
+        reply: "Here is the draft. Should I send it?" },
+    ]);
+    const own = await readRoleActivity(prisma, actor, { threadId: role.threadId, since: away });
+    expect(own[0]?.since?.roleChat).toBeUndefined();
   });
 
   it("leaves out people marked not a fit, and the sidebar's role row reads the same count", async () => {
