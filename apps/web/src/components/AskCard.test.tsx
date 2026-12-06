@@ -460,7 +460,7 @@ it("distinguishes reopened approvals by the reviewed recipients and subject", ()
   ];
   try {
     act(() => root.render(<>{deliveries.map(([person, role], index) => (
-      <AskCard key={index} messageSequence={index + 78} canAnswer={false} onAnswer={vi.fn()} block={{
+      <AskCard key={index} postedAt={`2026-12-0${index + 1}T15:24:00Z`} canAnswer={false} onAnswer={vi.fn()} block={{
         kind: "ask", status: "answered", answer: "allow", approvalEffectId: String(index),
         text: "Send this email", reviewedEmails: [{ to: [person!], subject: role }],
         detail: `Original message ${index}\nTo: unrelated quoted text\nSubject: unrelated subject`,
@@ -468,7 +468,7 @@ it("distinguishes reopened approvals by the reviewed recipients and subject", ()
     ))}</>));
     const cards = [...container.querySelectorAll("details")];
     expect(cards.map(card => card.querySelector("summary")?.textContent)).toEqual(
-      deliveries.map(([person, role], index) => `View details · #${index + 78} · Allowed once · ${person} · ${role}`),
+      deliveries.map(([person, role], index) => `View details · Dec ${index + 1}, ${new Intl.DateTimeFormat("en", { hour: "numeric", minute: "2-digit" }).format(new Date(`2026-12-0${index + 1}T15:24:00Z`))} · Allowed once · ${person} · ${role}`),
     );
     expect(cards[2]?.dataset.approvalId).toBe("2");
     cards[2]?.querySelector("summary")?.click();

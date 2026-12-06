@@ -532,7 +532,7 @@ export type RoutineCheck = (
 ) => Promise<{ quiet: true } | { note: string } | undefined>;
 
 /** The person's words that answered the agent's waiting cards, before the run they start. */
-export type AnsweredInChat = (answer: { text: string; toolCallIds: string[] }) => Promise<void>;
+export type AnsweredInChat = (answer: { text: string; toolCallIds: string[]; messageId?: string }) => Promise<void>;
 
 export async function deliverInput(
   lane: AgentLane,
@@ -593,6 +593,7 @@ export async function deliverInput(
         await hooks.answeredInChat?.({
           text: inputText(input.payload),
           toolCallIds: answered.toolCallIds,
+          ...(input.messageId ? { messageId: input.messageId } : {}),
         });
       if (answered?.cards.length && input.messageId)
         await hooks.offerConfirmation?.({

@@ -310,7 +310,6 @@ export function schedulingTool(deps: RecruitingToolDeps, send?: ConnectorSend): 
                   ]
                 : []),
             ].join("\n\n"),
-            sendAt: plan.calendar.start,
           },
           (request) =>
             ({
