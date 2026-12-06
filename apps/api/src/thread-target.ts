@@ -729,6 +729,7 @@ export async function sendThreadMessage(
     correspondenceReference?: RecruitingCorrespondenceReference;
     recruitingContext?: RecruitingChatContext;
     uiLocale?: string;
+    timeZone?: string;
     artifactIds?: string[];
     queueMode?: "steer" | "follow_up";
     mentions?: MentionTargetInput[];
@@ -844,6 +845,7 @@ export async function sendThreadMessage(
             input.correspondenceReference,
             input.recruitingContext,
             input.uiLocale,
+            input.timeZone,
           );
           const message = await createThreadMessageInTransaction(tx, {
             threadId: target.threadId,
@@ -927,6 +929,7 @@ export async function sendThreadMessage(
           input.correspondenceReference,
           input.recruitingContext,
           input.uiLocale,
+          input.timeZone,
         );
         const message = await createThreadMessageInTransaction(tx, {
           threadId: target.threadId,

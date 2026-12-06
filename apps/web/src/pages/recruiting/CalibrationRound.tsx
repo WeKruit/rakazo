@@ -48,6 +48,8 @@ export function CalibrationRoundView({
     setFailed(false);
   }, [round.round]);
   const approved = round.approvedAt !== null;
+  // A later round of a role whose calibration was accepted is not another sample to approve.
+  const calibrated = approved || round.expansionAuthorized === true;
   const lines = round.candidates.flatMap((candidate) => {
     const vote = draft.votes[candidate.candidateKey];
     const note = draft.notes[candidate.candidateKey]?.trim();
@@ -207,7 +209,7 @@ export function CalibrationRoundView({
     <section aria-label={t`People to review`} className="space-y-3 text-sm">
       <h2 className="text-base font-medium">
         {/* The round is a sample to react to; the role's full list can be longer. */}
-        {published ? (
+        {published || calibrated ? (
           <Trans>Candidates</Trans>
         ) : (
           <Trans>Review these {round.candidates.length} people first</Trans>
@@ -218,7 +220,7 @@ export function CalibrationRoundView({
           <Trans>{round.shortlistedCount} shortlisted candidates</Trans>
         </p>
       ) : null}
-      {approved ? (
+      {calibrated ? (
         <p role="status" className="text-muted-foreground">
           <Trans>Calibration accepted.</Trans>
         </p>
@@ -336,7 +338,7 @@ export function CalibrationRoundCard({
     tabCacheSlot(cache, ["calibrationRound", target, roundId]),
   );
   const round = read.data?.round;
-  if (!round || (hideWhenAccepted && round.approvedAt !== null)) {
+  if (!round || (hideWhenAccepted && (round.approvedAt !== null || round.expansionAuthorized))) {
     if (roundId) return original;
     const progress = read.data?.progress;
     return progress && (progress.target !== null || progress.searchDelivery) ? (

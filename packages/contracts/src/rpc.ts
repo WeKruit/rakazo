@@ -82,6 +82,7 @@ import {
 import {
   AskAnswerSchema,
   CanvasJsonSchema,
+  ClientTimeZone,
   ComputerCommandSchema,
   ProductEventSchema,
   UiLocaleTag,
@@ -263,6 +264,8 @@ const threadSendInput = threadTarget
     recruitingContext: RecruitingChatContextSchema.optional(),
     /** The sender's interface language, so replies can name controls as the screen shows them. */
     uiLocale: UiLocaleTag.optional(),
+    /** The sender's device time zone, so the agent can state times in it. */
+    timeZone: ClientTimeZone.optional(),
     artifactIds: z.array(Id).max(ATTACHMENT_MAX_COUNT).optional(),
     /** Steer the current reply, or wait until it has finished speaking. */
     queueMode: z.enum(["steer", "follow_up"]).optional(),

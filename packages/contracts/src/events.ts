@@ -586,6 +586,12 @@ export const AskBlockSchema = z
   );
 
 /** A BCP 47 language tag for the interface, such as "zh-CN" or "en". */
+/** An IANA time zone name as the sender's device reports it, such as "America/Chicago". */
+export const ClientTimeZone = z
+  .string()
+  .max(64)
+  .regex(/^[A-Za-z][A-Za-z0-9_+-]*(?:\/[A-Za-z0-9_+-]+)*$/);
+
 export const UiLocaleTag = z
   .string()
   .max(35)
@@ -605,6 +611,8 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     cardAnswer: z.literal(true).optional(),
     /** The sender's interface language when they wrote this, such as "zh-CN" or "en". */
     uiLocale: UiLocaleTag.optional(),
+    /** The sender's device time zone when they wrote this. */
+    timeZone: ClientTimeZone.optional(),
     /** Sent with the New role form: the recruiter asked to open this as a new role. */
     newRole: z.literal(true).optional(),
   }),
@@ -1006,7 +1014,7 @@ export const PRODUCT_EVENT_PAYLOAD_SCHEMAS: Partial<Record<ProductEventType, z.Z
 };
 
 /** Version of the stored event and message format. Bump it with every shape change. */
-export const EVENT_FORMAT_VERSION = 32;
+export const EVENT_FORMAT_VERSION = 33;
 
 export const ProductEventSchema = z
   .object({

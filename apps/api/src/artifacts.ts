@@ -781,6 +781,7 @@ export function buildUserMessageBlocks(
   correspondenceReference?: RecruitingCorrespondenceReference,
   recruitingContext?: RecruitingChatContext,
   uiLocale?: string,
+  timeZone?: string,
 ) {
   const blocks = [];
   const caption = text?.trim() ? text : undefined;
@@ -791,6 +792,7 @@ export function buildUserMessageBlocks(
       ...(correspondenceReference ? { correspondenceReference } : {}),
       ...(recruitingContext ? { recruitingContext } : {}),
       ...(uiLocale ? { uiLocale } : {}),
+      ...(timeZone ? { timeZone } : {}),
     });
   blocks.push(...attachmentBlocks);
   return blocks;
