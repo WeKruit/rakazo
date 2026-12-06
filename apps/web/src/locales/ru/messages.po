@@ -504,9 +504,14 @@ msgstr ""
 msgid "Approve this server to let your agent use its tools."
 msgstr "Одобрите этот сервер, чтобы ваш агент мог использовать его инструменты."
 
+#: src/components/AskCard.tsx
 #: src/pages/recruiting/CandidatePresentation.tsx
 msgid "Approved"
 msgstr ""
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Approved · awaiting send confirmation"
+msgstr "Одобрено · ожидается подтверждение отправки"
 
 #: src/pages/recruiting/CrmHistory.tsx
 msgid "Approved in internal review"
@@ -648,6 +653,10 @@ msgstr "Аватары"
 msgid "Awaiting feedback"
 msgstr ""
 
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Awaiting your approval"
+msgstr "Ожидает вашего одобрения"
+
 #: src/pages/PluginsOverlay.tsx
 #: src/pages/recruiting/DetailPanel.tsx
 #: src/pages/recruiting/SchedulingPlan.tsx
@@ -684,8 +693,16 @@ msgstr ""
 msgid "Block {0}"
 msgstr ""
 
+#: src/pages/recruiting/InterviewSchedule.tsx
+msgid "Booked"
+msgstr ""
+
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Booking"
+msgstr ""
+
+#: src/pages/recruiting/InterviewSchedule.tsx
+msgid "Booking failed"
 msgstr ""
 
 #: src/pages/IntegrationSetup.tsx
@@ -802,6 +819,7 @@ msgstr ""
 
 #: src/components/AskCard.tsx
 #: src/pages/ActivityList.tsx
+#: src/pages/recruiting/InterviewSchedule.tsx
 msgid "Cancelled"
 msgstr "Отменено"
 
@@ -825,10 +843,6 @@ msgstr ""
 
 #: src/pages/recruiting/InterviewTab.tsx
 msgid "Candidate interview status"
-msgstr ""
-
-#: src/pages/recruiting/InterviewCalendar.tsx
-msgid "Candidate link"
 msgstr ""
 
 #: src/pages/recruiting/CrmHistory.tsx
@@ -859,6 +873,10 @@ msgstr ""
 msgid "Candidate views"
 msgstr ""
 
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Candidate-submitted materials"
+msgstr "Материалы от кандидата"
+
 #. placeholder {0}: candidate.name
 #. placeholder {1}: candidate.email
 #: src/pages/recruiting/SchedulingPlan.tsx
@@ -873,6 +891,10 @@ msgstr ""
 #: src/pages/Artifacts.tsx
 msgid "Card view"
 msgstr ""
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Certifications"
+msgstr "Сертификаты"
 
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Change password"
@@ -1068,10 +1090,10 @@ msgstr ""
 
 #: src/pages/KnowledgeSection.tsx
 #: src/pages/PeerMessagesOverlay.tsx
-#: src/pages/RoutineEditor.tsx
 #: src/pages/recruiting/CandidateDetailDialog.tsx
 #: src/pages/recruiting/DetailPanel.tsx
 #: src/pages/recruiting/SchedulingPlan.tsx
+#: src/pages/RoutineEditor.tsx
 #: src/pages/shell/message-cards.tsx
 msgid "Close"
 msgstr "Закрыть"
@@ -1113,6 +1135,10 @@ msgstr "Закрыть настройки голоса"
 #: src/pages/shell/message-cards.tsx
 msgid "Closed"
 msgstr "Завершено"
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Closed without sending"
+msgstr "Закрыто без отправки"
 
 #: src/pages/shell/message-cards.tsx
 msgid "Closes in {time}"
@@ -1335,6 +1361,26 @@ msgstr "Подключено: {0}."
 msgid "Connected and using {0}."
 msgstr "Подключено и используется {0}."
 
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Connected Drive can see the file’s details."
+msgstr "Подключённый аккаунт Google Диска может просматривать сведения о файле."
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Connected Drive could not find or access this file."
+msgstr "Подключённый аккаунт Google Диска не нашёл файл или не получил к нему доступ."
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Connected Drive permits download. No copy was saved."
+msgstr "Подключённый аккаунт Google Диска разрешает скачивание. Копия не сохранена."
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Connected Drive permitted this saved copy."
+msgstr "Подключённый аккаунт Google Диска разрешил сохранить эту копию."
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Connected Drive was denied access."
+msgstr "Подключённому аккаунту Google Диска отказано в доступе."
+
 #: src/pages/shell/message-cards.tsx
 msgid "Connected. Its tools are available from your next message."
 msgstr "Подключено. Его инструменты доступны из вашего следующего сообщения."
@@ -1358,6 +1404,10 @@ msgstr ""
 #: src/pages/recruiting/CandidatePresentation.tsx
 msgid "Consideration resumed"
 msgstr ""
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Contact"
+msgstr "Контакт"
 
 #: src/pages/recruiting/CrmHistory.tsx
 msgid "Contact campaign associations"
@@ -1594,10 +1644,6 @@ msgid "Could not load bots. Reload to try again."
 msgstr "Не удалось загрузить ботов. Обновите страницу и попробуйте снова."
 
 #: src/pages/recruiting/AccountRecruitingView.tsx
-msgid "Some candidate contact lists are unavailable. Related interviews may be missing."
-msgstr "Некоторые списки контактов кандидатов недоступны. Связанные с ними собеседования могут не отображаться."
-
-#: src/pages/recruiting/AccountRecruitingView.tsx
 msgid "Could not load calendar records."
 msgstr ""
 
@@ -1725,6 +1771,10 @@ msgstr "Не удалось связаться с сервером"
 msgid "Could not read {failedCalendars}."
 msgstr ""
 
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Could not read the candidate’s submitted materials."
+msgstr "Не удалось прочитать материалы, отправленные кандидатом."
+
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "Could not read this campaign."
 msgstr ""
@@ -1768,6 +1818,10 @@ msgstr "Не удалось переименовать пространство"
 #: src/pages/shell/message-cards.tsx
 msgid "Could not render chart"
 msgstr "Не удалось отобразить диаграмму"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Could not request the résumé review. Try again."
+msgstr "Не удалось запросить проверку резюме. Попробуйте ещё раз."
 
 #: src/pages/PluginsOverlay.tsx
 msgid "Could not revoke connection"
@@ -1970,6 +2024,10 @@ msgstr ""
 msgid "Current result: rejected"
 msgstr ""
 
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Current résumé"
+msgstr "Актуальное резюме"
+
 #: src/pages/recruiting/CrmHistory.tsx
 #: src/pages/recruiting/fieldLabels.ts
 #: src/pages/recruiting/RecruitingLegacyResults.tsx
@@ -2139,6 +2197,10 @@ msgstr ""
 msgid "Developer diagnostics"
 msgstr ""
 
+#: src/pages/recruiting/DetailPanel.tsx
+msgid "Directory phone"
+msgstr "Телефон в справочнике"
+
 #: src/pages/KnowledgeSection.tsx
 msgid "Disabled"
 msgstr "Отключён"
@@ -2247,6 +2309,10 @@ msgid "Draft reply"
 msgstr ""
 
 #: src/pages/RecruitingCorrespondence.tsx
+msgid "Draft requested"
+msgstr "Запрошен черновик"
+
+#: src/pages/RecruitingCorrespondence.tsx
 msgid "Draft saved"
 msgstr ""
 
@@ -2287,6 +2353,7 @@ msgstr ""
 msgid "Edit where to look"
 msgstr ""
 
+#: src/pages/recruiting/CandidateMailMaterials.tsx
 #: src/pages/recruiting/DetailPanel.tsx
 msgid "Education"
 msgstr ""
@@ -2496,6 +2563,7 @@ msgstr "Развернуть"
 msgid "Expand profile"
 msgstr ""
 
+#: src/pages/recruiting/CandidateMailMaterials.tsx
 #: src/pages/recruiting/DetailPanel.tsx
 msgid "Experience"
 msgstr ""
@@ -2604,6 +2672,10 @@ msgstr ""
 msgid "Follow-up email"
 msgstr ""
 
+#: src/pages/recruiting/InterviewSchedule.tsx
+msgid "Found on your calendar"
+msgstr ""
+
 #: src/pages/ModelSettingsControls.tsx
 msgid "Free"
 msgstr "Бесплатно"
@@ -2616,6 +2688,10 @@ msgstr ""
 #: src/pages/ActivityList.tsx
 msgid "From {0}"
 msgstr ""
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "From this role’s emails"
+msgstr "Из переписки по этой вакансии"
 
 #: src/pages/recruiting/RecruitingSummary.tsx
 msgid "From this role’s saved requirements"
@@ -2686,6 +2762,10 @@ msgstr ""
 #: src/pages/recruiting/CandidateFeedback.tsx
 msgid "Good example"
 msgstr ""
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Google Docs text export"
+msgstr "Текст, экспортированный из Google Документов"
 
 #: src/pages/recruiting/fieldLabels.ts
 msgid "Grade"
@@ -2931,6 +3011,7 @@ msgstr "Единица интервала"
 #: src/pages/recruiting/AccountRecruitingView.tsx
 #: src/pages/recruiting/DetailPanel.tsx
 #: src/pages/recruiting/HomeDashboard.tsx
+#: src/pages/recruiting/InterviewSchedule.tsx
 #: src/pages/recruiting/InterviewTab.tsx
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Interview"
@@ -2946,6 +3027,10 @@ msgstr ""
 
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Interviewer time zone"
+msgstr ""
+
+#: src/pages/recruiting/InterviewSchedule.tsx
+msgid "Interviews"
 msgstr ""
 
 #: src/pages/recruiting/ActivityTab.tsx
@@ -3013,6 +3098,7 @@ msgstr "Язык"
 msgid "Language evidence"
 msgstr ""
 
+#: src/pages/recruiting/CandidateMailMaterials.tsx
 #: src/pages/recruiting/DetailPanel.tsx
 #: src/pages/recruiting/fieldLabels.ts
 msgid "Languages"
@@ -3051,6 +3137,10 @@ msgstr "Светлая"
 #: src/pages/RoutineEditor.tsx
 msgid "Linear issue"
 msgstr "Задача Linear"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Link access has not been verified."
+msgstr "Доступ по ссылке ещё не проверен."
 
 #: src/pages/recruiting/CandidatePresentation.tsx
 #: src/pages/recruiting/CrmHistory.tsx
@@ -3292,6 +3382,7 @@ msgid "Members (pick {GROUP_MEMBER_MIN}–{GROUP_MEMBER_MAX})"
 msgstr "Участники (выберите {GROUP_MEMBER_MIN}–{GROUP_MEMBER_MAX})"
 
 #: src/pages/KnowledgeSection.tsx
+#: src/pages/SettingsOverlay.tsx
 msgid "Memory"
 msgstr "Память"
 
@@ -3596,6 +3687,10 @@ msgstr ""
 msgid "No conversation yet."
 msgstr ""
 
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "No email materials are filed for this candidate in this role."
+msgstr "Для этого кандидата по этой вакансии нет сохранённых материалов из писем."
+
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "No email sequences yet."
 msgstr ""
@@ -3653,6 +3748,10 @@ msgstr ""
 msgid "No loaded sequences match your search."
 msgstr ""
 
+#: src/components/AskCard.tsx
+msgid "No longer active"
+msgstr ""
+
 #: src/pages/PluginsOverlay.tsx
 msgid "No managed app catalog is configured on this deployment."
 msgstr "В этом развертывании не настроен каталог управляемых приложений."
@@ -3685,6 +3784,10 @@ msgstr ""
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "No outreach files loaded"
 msgstr ""
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "No profile details were recorded from this résumé."
+msgstr "Из этого резюме не было записано сведений о профиле."
 
 #: src/pages/ModelSettingsOverlay.tsx
 msgid "No providers found."
@@ -3836,6 +3939,10 @@ msgstr "Нет триггера"
 msgid "No unread emails among loaded observations."
 msgstr ""
 
+#: src/pages/recruiting/InterviewSchedule.tsx
+msgid "No upcoming interviews."
+msgstr ""
+
 #: src/pages/ScratchpadSection.tsx
 msgid "None yet"
 msgstr "Пока нет"
@@ -3854,6 +3961,10 @@ msgstr ""
 
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Not checked yet"
+msgstr ""
+
+#: src/pages/recruiting/InterviewSchedule.tsx
+msgid "Not confirmed"
 msgstr ""
 
 #: src/pages/PluginsOverlay.tsx
@@ -3878,10 +3989,6 @@ msgstr ""
 msgid "Not recorded"
 msgstr ""
 
-#: src/pages/recruiting/InterviewCalendar.tsx
-msgid "Not recorded in this source"
-msgstr ""
-
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "Not reported"
 msgstr ""
@@ -3894,6 +4001,10 @@ msgstr ""
 #: src/pages/recruiting/SourceDocuments.tsx
 msgid "Not reviewed"
 msgstr ""
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Not sent"
+msgstr "Не отправлено"
 
 #: src/pages/recruiting/DetailPanel.tsx
 #: src/pages/recruiting/fieldLabels.ts
@@ -4029,10 +4140,19 @@ msgstr ""
 msgid "Open calendar event"
 msgstr ""
 
+#: src/pages/recruiting/InterviewSchedule.tsx
+msgid "Open candidate"
+msgstr ""
+
+#: src/pages/recruiting/InterviewSchedule.tsx
+msgid "Open in calendar"
+msgstr ""
+
 #: src/pages/recruiting/HomeDashboard.tsx
 msgid "Open navigation"
 msgstr "Открыть навигацию"
 
+#: src/pages/recruiting/CandidateMailMaterials.tsx
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Open original email"
 msgstr ""
@@ -4106,6 +4226,10 @@ msgstr ""
 msgid "Original source"
 msgstr ""
 
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Other material"
+msgstr "Другие материалы"
+
 #: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/Onboarding.tsx
 msgid "Other model…"
@@ -4119,10 +4243,18 @@ msgstr ""
 msgid "Outcome unknown"
 msgstr ""
 
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Outgoing emails"
+msgstr "Исходящие письма"
+
 #: src/pages/recruiting/DetailPanel.tsx
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Outreach"
 msgstr ""
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Outreach confirmed"
+msgstr "Контакт подтверждён"
 
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Outreach file review"
@@ -4172,8 +4304,16 @@ msgstr "Пароль обновлён"
 msgid "Passwords do not match"
 msgstr "Пароли не совпадают"
 
+#: src/pages/recruiting/InterviewSchedule.tsx
+msgid "Past"
+msgstr ""
+
 #: src/pages/BillingSettingsPanel.tsx
 msgid "Past due"
+msgstr ""
+
+#: src/pages/recruiting/InterviewSchedule.tsx
+msgid "Past interviews"
 msgstr ""
 
 #: src/pages/ModelSettingsOverlay.tsx
@@ -4214,9 +4354,12 @@ msgstr ""
 msgid "People already found keep their grades. Ask Kruit if you want them re-checked."
 msgstr ""
 
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Permission to share materials"
+msgstr "Разрешение на передачу материалов"
+
 #: src/pages/recruiting/CandidatePresentation.tsx
 #: src/pages/recruiting/CrmHistory.tsx
-#: src/pages/recruiting/DetailPanel.tsx
 msgid "Phone"
 msgstr ""
 
@@ -4245,6 +4388,10 @@ msgstr ""
 msgid "Plan saved. Booking and sending still require approval."
 msgstr ""
 
+#: src/pages/recruiting/InterviewSchedule.tsx
+msgid "Planned, not sent"
+msgstr ""
+
 #: src/components/LiveWork.tsx
 msgid "Planning the interview"
 msgstr ""
@@ -4265,6 +4412,10 @@ msgstr ""
 msgid "Pooled in internal review"
 msgstr ""
 
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Portfolio"
+msgstr "Портфолио"
+
 #: src/pages/RoutineEditor.tsx
 msgid "POST to"
 msgstr "ОТПРАВИТЬ в"
@@ -4282,6 +4433,10 @@ msgstr ""
 #: src/pages/recruiting/RecruitingSummary.tsx
 msgid "Preferred"
 msgstr ""
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Preferred contact"
+msgstr "Предпочтительный контакт"
 
 #. placeholder {0}: live?.name
 #: src/pages/recruiting/SequenceTab.tsx
@@ -4363,6 +4518,10 @@ msgstr ""
 msgid "Profile details"
 msgstr ""
 
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Profile link"
+msgstr "Ссылка на профиль"
+
 #: src/pages/recruiting/DetailPanel.tsx
 msgid "Profile navigation"
 msgstr ""
@@ -4375,6 +4534,7 @@ msgstr ""
 msgid "Project"
 msgstr ""
 
+#: src/pages/recruiting/CandidateMailMaterials.tsx
 #: src/pages/recruiting/DetailPanel.tsx
 #: src/pages/recruiting/HomeDashboard.tsx
 msgid "Projects"
@@ -4409,6 +4569,10 @@ msgstr "Провайдеры"
 msgid "Queued"
 msgstr "В очереди"
 
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Queued to send"
+msgstr "В очереди на отправку"
+
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Read original conversation"
 msgstr ""
@@ -4416,6 +4580,10 @@ msgstr ""
 #: src/pages/shell/bot-panel.tsx
 msgid "Read replies aloud"
 msgstr "Читать ответы вслух"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Read résumé"
+msgstr "Прочитать резюме"
 
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Read the latest candidate email replies for this role using the connected mailbox. Show the sender, subject, date and original reply. Don't send, label, archive or modify any messages."
@@ -4428,6 +4596,10 @@ msgstr ""
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Read the selected original email and its actual mailbox conversation for interview planning. Preserve the candidate, mailbox and thread. Do not send or book anything."
 msgstr ""
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Read this résumé for {candidateName}. Record all profile details supported by the original and check who the résumé belongs to."
+msgstr "Прочитайте это резюме для {candidateName}. Запишите все сведения о профиле, подтверждённые оригиналом, и проверьте, кому принадлежит резюме."
 
 #: src/components/LiveWork.tsx
 msgid "Reading a page"
@@ -4453,6 +4625,10 @@ msgstr ""
 
 #: src/components/LiveWork.tsx
 msgid "Recalling your preferences"
+msgstr ""
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Received"
 msgstr ""
 
 #: src/pages/ActivityList.tsx
@@ -4540,6 +4716,11 @@ msgstr ""
 msgid "Recruiter verified"
 msgstr ""
 
+#: src/pages/recruiting/CandidatePresentation.tsx
+#: src/pages/recruiting/DetailPanel.tsx
+msgid "Recruiter-provided · contacted"
+msgstr "Добавлен рекрутером · контакт установлен"
+
 #: src/pages/recruiting/CrmHistory.tsx
 #: src/pages/recruiting/RecruitingSummary.tsx
 #: src/pages/RoutineRunHistory.tsx
@@ -4552,6 +4733,10 @@ msgstr ""
 
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Refresh saved results"
+msgstr ""
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Refreshing…"
 msgstr ""
 
 #: src/pages/recruiting/CrmHistory.tsx
@@ -4604,6 +4789,10 @@ msgstr "Удалить расписание"
 #: src/pages/RoutineEditor.tsx
 msgid "Remove webhook"
 msgstr "Удалить вебхук"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Removed from Files"
+msgstr "Удалено из файлов"
 
 #: src/pages/ScratchpadSection.tsx
 msgid "Removed, but list refresh failed"
@@ -4664,6 +4853,10 @@ msgstr ""
 msgid "Reply outcomes"
 msgstr ""
 
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Reported contact"
+msgstr ""
+
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Requested guests"
 msgstr ""
@@ -4672,6 +4865,10 @@ msgstr ""
 msgid "Requested guests (do not add to email recipients):\n"
 "{guests}"
 msgstr ""
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Requested in role chat"
+msgstr "Запрошено в чате вакансии"
 
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Requested interviewer email"
@@ -4712,6 +4909,10 @@ msgstr ""
 msgid "Requirements and feedback stay with this role."
 msgstr ""
 
+#: src/pages/recruiting/InterviewSchedule.tsx
+msgid "Rescheduled"
+msgstr ""
+
 #: src/pages/shell/message-cards.tsx
 msgid "Research & writing"
 msgstr ""
@@ -4731,6 +4932,7 @@ msgid "Research match"
 msgstr ""
 
 #: src/pages/recruiting/RecruitingLegacyResults.tsx
+#: src/pages/recruiting/SourceDocuments.tsx
 msgid "Research round"
 msgstr ""
 
@@ -4760,6 +4962,11 @@ msgstr ""
 msgid "Resume"
 msgstr ""
 
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+#: src/pages/recruiting/DetailPanel.tsx
+msgid "Résumé"
+msgstr "Резюме"
+
 #: src/pages/recruiting/CandidateFeedback.tsx
 msgid "Resume consideration"
 msgstr ""
@@ -4768,13 +4975,17 @@ msgstr ""
 msgid "Resume missing"
 msgstr ""
 
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Résumé owner unconfirmed"
+msgstr "Владелец резюме не подтверждён"
+
 #: src/pages/recruiting/ActivityTab.tsx
 msgid "Resume ready"
 msgstr ""
 
 #: src/pages/PluginsOverlay.tsx
-#: src/pages/SkillAssignments.tsx
 #: src/pages/recruiting/CandidateFeedback.tsx
+#: src/pages/SkillAssignments.tsx
 msgid "Retry"
 msgstr "Повторить"
 
@@ -4792,6 +5003,7 @@ msgid "rev {0}"
 msgstr "версия {0}"
 
 #: src/pages/recruiting/SchedulingPlan.tsx
+#: src/pages/RecruitingCorrespondence.tsx
 msgid "Review"
 msgstr ""
 
@@ -5061,8 +5273,8 @@ msgstr ""
 #: src/pages/GroupPanel.tsx
 #: src/pages/KnowledgeSection.tsx
 #: src/pages/ModelSettingsOverlay.tsx
-#: src/pages/RoutineEditor.tsx
 #: src/pages/recruiting/RecruitingRoleTab.tsx
+#: src/pages/RoutineEditor.tsx
 #: src/pages/shell/bot-panel.tsx
 #: src/pages/shell/dialogs.tsx
 msgid "Save"
@@ -5408,6 +5620,10 @@ msgstr ""
 msgid "Send totals are not available from these records."
 msgstr ""
 
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Send unconfirmed"
+msgstr "Отправка не подтверждена"
+
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Send with Enter"
 msgstr "Отправлять по Enter"
@@ -5423,6 +5639,10 @@ msgstr "Отправка…"
 
 #: src/pages/recruiting/fieldLabels.ts
 msgid "Seniority"
+msgstr ""
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Sent"
 msgstr ""
 
 #: src/pages/recruiting/SequenceTab.tsx
@@ -5511,16 +5731,20 @@ msgid "Shared chat with 2-6 bots. They all reply in the same thread."
 msgstr "Общий чат с 2-6 ботами. Все отвечают в одной ветке."
 
 #: src/pages/KnowledgeSection.tsx
-msgid "Shared documents"
-msgstr "Общие документы"
-
-#: src/pages/KnowledgeSection.tsx
 msgid "Shared skills"
 msgstr "Общие навыки"
 
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "Sharing is not reported"
 msgstr ""
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Sharing permitted"
+msgstr "Передача разрешена"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Sharing withdrawn"
+msgstr "Разрешение отозвано"
 
 #: src/pages/recruiting/AccountRecruitingView.tsx
 #: src/pages/recruiting/CandidatePresentation.tsx
@@ -5554,6 +5778,11 @@ msgstr ""
 
 #: src/pages/recruiting/HomeDashboard.tsx
 msgid "Shortlisted profiles"
+msgstr ""
+
+#. placeholder {0}: past.length
+#: src/pages/recruiting/InterviewSchedule.tsx
+msgid "Show all {0}"
 msgstr ""
 
 #: src/pages/Artifacts.tsx
@@ -5602,8 +5831,9 @@ msgstr "Зарегистрироваться"
 msgid "Single time"
 msgstr ""
 
-#: src/pages/SettingsOverlay.tsx
+#: src/pages/recruiting/CandidateMailMaterials.tsx
 #: src/pages/recruiting/DetailPanel.tsx
+#: src/pages/SettingsOverlay.tsx
 msgid "Skills"
 msgstr ""
 
@@ -5623,6 +5853,10 @@ msgstr "Slack не включен"
 #: src/pages/recruiting/HomeDashboard.tsx
 msgid "Some calendars are unavailable."
 msgstr ""
+
+#: src/pages/recruiting/AccountRecruitingView.tsx
+msgid "Some candidate contact lists are unavailable. Related interviews may be missing."
+msgstr "Некоторые списки контактов кандидатов недоступны. Связанные с ними собеседования могут не отображаться."
 
 #: src/pages/recruiting/InterviewTab.tsx
 msgid "Some interviews could not be shown."
@@ -6019,6 +6253,7 @@ msgid "Title"
 msgstr "Заголовок"
 
 #: src/pages/ActivityList.tsx
+#: src/pages/RecruitingCorrespondence.tsx
 msgid "To"
 msgstr ""
 
@@ -6128,7 +6363,12 @@ msgstr ""
 msgid "Unsubscribed"
 msgstr ""
 
+#: src/pages/recruiting/InterviewSchedule.tsx
+msgid "Upcoming"
+msgstr ""
+
 #: src/pages/recruiting/HomeDashboard.tsx
+#: src/pages/recruiting/InterviewSchedule.tsx
 msgid "Upcoming interviews"
 msgstr ""
 
@@ -6142,6 +6382,7 @@ msgstr "Ход обновления"
 
 #: src/pages/recruiting/CrmHistory.tsx
 #: src/pages/recruiting/InterviewTab.tsx
+#: src/pages/RecruitingCorrespondence.tsx
 msgid "Updated"
 msgstr "Обновлено"
 
@@ -6258,6 +6499,7 @@ msgstr ""
 msgid "View chat"
 msgstr "Открыть чат"
 
+#: src/components/AskCard.tsx
 #: src/pages/recruiting/CrmHistory.tsx
 msgid "View details"
 msgstr ""
@@ -6284,6 +6526,10 @@ msgstr "Голос"
 msgid "Vote"
 msgstr "Голосовать"
 
+#: src/pages/recruiting/InterviewSchedule.tsx
+msgid "Waiting for approval"
+msgstr ""
+
 #: src/components/LiveWork.tsx
 msgid "Waiting for background work"
 msgstr ""
@@ -6295,6 +6541,10 @@ msgstr ""
 #: src/pages/shell/message-cards.tsx
 msgid "Waiting…"
 msgstr "Ожидание…"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "We couldn’t match this profile to one candidate in this role."
+msgstr "Не удалось однозначно сопоставить этот профиль с кандидатом на эту вакансию."
 
 #: src/pages/Paywall.tsx
 msgid "Web, desktop and mobile apps"
@@ -6416,175 +6666,6 @@ msgstr ""
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Your unsaved changes will be lost."
 msgstr ""
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Résumé"
-msgstr "Резюме"
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Portfolio"
-msgstr "Портфолио"
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Profile link"
-msgstr "Ссылка на профиль"
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Contact"
-msgstr "Контакт"
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Other material"
-msgstr "Другие материалы"
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Current résumé"
-msgstr "Актуальное резюме"
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Preferred contact"
-msgstr "Предпочтительный контакт"
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Connected Drive permitted this saved copy."
-msgstr "Подключённый аккаунт Google Диска разрешил сохранить эту копию."
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Connected Drive permits download. No copy was saved."
-msgstr "Подключённый аккаунт Google Диска разрешает скачивание. Копия не сохранена."
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Connected Drive can see the file’s details."
-msgstr "Подключённый аккаунт Google Диска может просматривать сведения о файле."
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Connected Drive was denied access."
-msgstr "Подключённому аккаунту Google Диска отказано в доступе."
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Connected Drive could not find or access this file."
-msgstr "Подключённый аккаунт Google Диска не нашёл файл или не получил к нему доступ."
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Link access has not been verified."
-msgstr "Доступ по ссылке ещё не проверен."
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Google Docs text export"
-msgstr "Текст, экспортированный из Google Документов"
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "We couldn’t match this profile to one candidate in this role."
-msgstr "Не удалось однозначно сопоставить этот профиль с кандидатом на эту вакансию."
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "No email materials are filed for this candidate in this role."
-msgstr "Для этого кандидата по этой вакансии нет сохранённых материалов из писем."
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Could not read the candidate’s submitted materials."
-msgstr "Не удалось прочитать материалы, отправленные кандидатом."
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Candidate-submitted materials"
-msgstr "Материалы от кандидата"
-
-#: src/pages/recruiting/CandidatePresentation.tsx
-#: src/pages/recruiting/DetailPanel.tsx
-msgid "Recruiter-provided · contacted"
-msgstr "Добавлен рекрутером · контакт установлен"
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Removed from Files"
-msgstr "Удалено из файлов"
-
-#: src/components/AskCard.tsx
-msgid "Send approved. Delivery is confirmed separately."
-msgstr "Отправка одобрена. Доставка будет подтверждена отдельно."
-
-#: src/pages/recruiting/DetailPanel.tsx
-msgid "Directory phone"
-msgstr "Телефон в справочнике"
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "From this role’s emails"
-msgstr "Из переписки по этой вакансии"
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Permission to share materials"
-msgstr "Разрешение на передачу материалов"
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Sharing withdrawn"
-msgstr "Разрешение отозвано"
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Sharing permitted"
-msgstr "Передача разрешена"
-
-#: src/pages/RecruitingCorrespondence.tsx
-msgid "Outgoing emails"
-msgstr "Исходящие письма"
-
-#: src/pages/RecruitingCorrespondence.tsx
-msgid "Closed without sending"
-msgstr "Закрыто без отправки"
-
-#: src/pages/RecruitingCorrespondence.tsx
-msgid "Draft requested"
-msgstr "Запрошен черновик"
-
-#: src/pages/RecruitingCorrespondence.tsx
-msgid "Queued to send"
-msgstr "В очереди на отправку"
-
-#: src/pages/RecruitingCorrespondence.tsx
-msgid "Outreach confirmed"
-msgstr "Контакт подтверждён"
-
-#: src/pages/RecruitingCorrespondence.tsx
-msgid "Not sent"
-msgstr "Не отправлено"
-
-#: src/pages/RecruitingCorrespondence.tsx
-msgid "Send unconfirmed"
-msgstr "Отправка не подтверждена"
-
-#: src/pages/RecruitingCorrespondence.tsx
-msgid "Approved · awaiting send confirmation"
-msgstr "Одобрено · ожидается подтверждение отправки"
-
-#: src/pages/RecruitingCorrespondence.tsx
-msgid "Awaiting your approval"
-msgstr "Ожидает вашего одобрения"
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Résumé owner unconfirmed"
-msgstr "Владелец резюме не подтверждён"
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Read résumé"
-msgstr "Прочитать резюме"
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Requested in role chat"
-msgstr "Запрошено в чате вакансии"
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Could not request the résumé review. Try again."
-msgstr "Не удалось запросить проверку резюме. Попробуйте ещё раз."
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Read this résumé for {candidateName}. Record all profile details supported by the original and check who the résumé belongs to."
-msgstr "Прочитайте это резюме для {candidateName}. Запишите все сведения о профиле, подтверждённые оригиналом, и проверьте, кому принадлежит резюме."
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "No profile details were recorded from this résumé."
-msgstr "Из этого резюме не было записано сведений о профиле."
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Certifications"
-msgstr "Сертификаты"
 
 #: src/components/LiveWork.tsx
 msgid "Finding email addresses"

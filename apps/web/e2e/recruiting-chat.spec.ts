@@ -185,7 +185,9 @@ test("narrow role chat resizes without losing drafts or scroll position", async 
   await page.keyboard.press("Home");
   await expect(resize).toHaveAttribute("aria-valuenow", "320");
   const transcript = chat.getByTestId("transcript");
+  // A reader scrolls up with the wheel, which stops following new replies.
   await transcript.evaluate((el) => {
+    el.dispatchEvent(new WheelEvent("wheel", { deltaY: -100, bubbles: true }));
     el.scrollTop = 0;
     el.dispatchEvent(new Event("scroll"));
   });
@@ -196,7 +198,9 @@ test("narrow role chat resizes without losing drafts or scroll position", async 
   await resize.focus();
   await page.keyboard.press("ArrowLeft");
   await expect(composer).toHaveValue("A draft to preserve while resizing");
+  // A reader scrolls up with the wheel, which stops following new replies.
   await transcript.evaluate((el) => {
+    el.dispatchEvent(new WheelEvent("wheel", { deltaY: -100, bubbles: true }));
     el.scrollTop = 0;
     el.dispatchEvent(new Event("scroll"));
   });

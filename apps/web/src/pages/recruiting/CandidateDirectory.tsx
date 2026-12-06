@@ -9,7 +9,7 @@ import {
   DropdownMenuTrigger,
 } from "@rakazo/ui-web";
 import type { VirtualItem } from "@tanstack/react-virtual";
-import { Columns3, LayoutGrid, MapPin, Table2 } from "lucide-react";
+import { Columns3, FileText, LayoutGrid, MapPin, Table2 } from "lucide-react";
 import type { ReactNode } from "react";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { preloadCandidateDetail } from "../shell/preload-detail";
@@ -43,6 +43,11 @@ export type CandidateDirectoryProps = {
   selectedKey?: string;
   toolbar?: ReactNode;
   onOpen: (row: RoleCandidate, index: number, trigger: HTMLElement) => void;
+  /** Rows whose current résumé is on file get a direct way to read it. */
+  resume?: {
+    has: (row: RoleCandidate) => boolean;
+    open: (row: RoleCandidate, index: number, trigger: HTMLElement) => void;
+  };
   renderActions?: (row: RoleCandidate, index: number) => ReactNode;
 };
 
@@ -332,6 +337,7 @@ export function CandidateDirectory({
   selectedKey,
   toolbar,
   onOpen,
+  resume,
   renderActions,
 }: CandidateDirectoryProps) {
   const { t } = useLingui();
@@ -375,19 +381,33 @@ export function CandidateDirectory({
           : t`Saved`);
   const nameButton = (row: RoleCandidate, index: number) => {
     const name = row.name ?? row.email ?? t`Unnamed candidate`;
+    const withResume = resume?.has(row);
     return (<>
-      <button
-        type="button"
-        data-candidate-name
-        aria-label={t`View ${name}`}
-        aria-haspopup="dialog"
-        aria-current={selectedKey === row.key ? "true" : undefined}
-        className={`${view === "table" ? "truncate" : "line-clamp-2 break-words"} w-full text-left font-semibold hover:underline focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2`}
-        title={row.name ?? row.email ?? undefined}
-        onClick={(event) => onOpen(row, index, event.currentTarget)}
-      >
-        {name}
-      </button>
+      <span className="flex min-w-0 items-center gap-1.5">
+        <button
+          type="button"
+          data-candidate-name
+          aria-label={t`View ${name}`}
+          aria-haspopup="dialog"
+          aria-current={selectedKey === row.key ? "true" : undefined}
+          className={`${view === "table" ? "truncate" : "line-clamp-2 break-words"} ${withResume ? "min-w-0" : "w-full"} text-left font-semibold hover:underline focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2`}
+          title={row.name ?? row.email ?? undefined}
+          onClick={(event) => onOpen(row, index, event.currentTarget)}
+        >
+          {name}
+        </button>
+        {withResume ? (
+          <button
+            type="button"
+            aria-label={t`Read ${name}'s résumé`}
+            title={t`Résumé`}
+            className="shrink-0 rounded-sm text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2"
+            onClick={(event) => resume!.open(row, index, event.currentTarget)}
+          >
+            <FileText size={14} aria-hidden />
+          </button>
+        ) : null}
+      </span>
       {row.sourced?.origin === "recruiter_outreach" ? (
         <span className="block text-xs text-muted-foreground">
           <Trans>Recruiter-provided · contacted</Trans>

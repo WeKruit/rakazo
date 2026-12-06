@@ -17,16 +17,16 @@ import {
   uniquifyInstalledToolName,
 } from "./lazy-tool-catalog.js";
 
-it("publishes the accepted search-target signature and reports misplaced fields before execution", () => {
+it("offers no separate search-target operation, and reports misplaced fields before execution", () => {
+  // A request's target travels as searchTarget on the people-search dispatch (user decision 2026-12-06).
   const { description, parameters } = recruitingToolText("recruiting_research");
   const schema = JSON.parse(JSON.stringify(parameters));
-  const input = { operation: "set_search_target", asked: 1, initialBudget: {
-    currency: "USD", totalUsd: 0.1, authorizationQuote: "one run up to $0.10", amountExpression: "$0.10",
-  } };
-  expect(description).toContain("set_search_target(initialBudget, asked)");
-  expect(() => assertConnectorToolArgs(schema, { ...input, roleId: "other", expectedRoleRevision: 2 }))
-    .toThrow(/Expected set_search_target.*Unrecognized keys.*roleId.*expectedRoleRevision/s);
-  expect(() => assertConnectorToolArgs(schema, input)).not.toThrow();
+  expect(description).not.toContain("set_search_target(");
+  expect(() => assertConnectorToolArgs(schema, { operation: "set_search_target", asked: 1, initialBudget: null }))
+    .toThrow();
+  expect(() => assertConnectorToolArgs(schema, { operation: "save_search", expectedRoleRevision: 2, roleId: "other" }))
+    .toThrow(/Expected save_search\(expectedRoleRevision\)/);
+  expect(() => assertConnectorToolArgs(schema, { operation: "save_search", expectedRoleRevision: 2 })).not.toThrow();
 });
 
 function tools(count: number, group = "source"): ConnectorTool[] {

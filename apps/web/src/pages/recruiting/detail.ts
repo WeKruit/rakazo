@@ -46,7 +46,8 @@ export type RecruitingDetailView =
   | "tasks"
   | "notes"
   | "sequences"
-  | "roles";
+  | "roles"
+  | "resume";
 
 export type RecruitingDetailTarget = {
   view: RecruitingDetailView;
@@ -97,6 +98,7 @@ export function pendingDetailTarget(
     "notes",
     "sequences",
     "roles",
+    "resume",
   ];
   const sourced = target.candidate?.candidateKey ?? target.person.searchCandidateKey;
   if (sourced && pending === `contact.sourced:${sourced}`) return { ...target, view: "contact" };

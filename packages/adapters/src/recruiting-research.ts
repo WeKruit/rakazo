@@ -7,9 +7,10 @@ import type {
 } from "@rakazo/contracts";
 import {
   MIN_SEARCH_RUN_USD,
-  RecruitingProfileSection,
   RecruitingResearchReadArtifactSchema,
+  RecruitingRoundAcceptanceSchema,
   RecruitingSearchReadIssueSchema,
+  RecruitingSearchTargetInputSchema,
 } from "@rakazo/contracts";
 import {
   boundDirectApprovalDetails,
@@ -36,6 +37,7 @@ import {
   withTransactionRetry,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import * as z from "zod";
 import { roleExclusionSource } from "./recruiting-source-exclusions.js";
 import { readActorArtifact } from "./artifact-read.js";
 import type { FoundEmail } from "./contact-lookup.js";
@@ -55,23 +57,6 @@ export {
   savedContactLookups,
 } from "@rakazo/db";
 
-/** Schools on the public profile, so Results can show education without another lookup. */
-const EDUCATION_SCHEMA = {
-  type: ["array", "null"],
-  description: "One entry per documented education record. Leave individual unknown facts null.",
-  items: {
-    type: "object",
-    properties: {
-      school_name: { type: ["string", "null"] },
-      degree: { type: ["string", "null"] },
-      field_of_study: { type: ["string", "null"] },
-      start_date: { type: ["string", "null"] },
-      end_date: { type: ["string", "null"] },
-    },
-    required: ["school_name", "degree", "field_of_study", "start_date", "end_date"],
-  },
-} as const;
-
 /** The grades a search gives a person it found, in the words Results already reads. */
 export const PEOPLE_MATCH_TIERS = ["Strong", "Promising", "Uncertain", "Partial"] as const;
 
@@ -90,9 +75,6 @@ export const AGENT_RUN_PEOPLE_SCHEMA = {
         required: [
           "name",
           "linkedin_url",
-          "education",
-          "experience",
-          "profile_evidence",
           "evidence",
           "match_score",
           "match_tier",
@@ -104,25 +86,7 @@ export const AGENT_RUN_PEOPLE_SCHEMA = {
           linkedin_url: { type: ["string", "null"], format: "uri" },
           current_role: { type: ["string", "null"] },
           current_company: { type: ["string", "null"] },
-          experience: {
-            type: ["string", "null"],
-            description: "Publicly documented employment history relevant to the brief, including current and prior employers when the recruiter asks about either. One position per line: Title | Company | | Start – End | Location. Ground employment in sources for this person, distinguish current from former, and leave unknown details empty. Return null if unavailable.",
-          },
           location: { type: ["string", "null"] },
-          education: EDUCATION_SCHEMA,
-          profile_evidence: {
-            type: "array",
-            description: "Capture documented skills, projects, certifications and self-reported language proficiency from the sources used for this person. Keep each distinct fact with its public evidence. Omit unsupported facts. Do not infer fluency from a name, location or page language. These facts do not change the role requirements.",
-            items: {
-              type: "object",
-              required: ["section", "value", "source_urls"],
-              properties: {
-                section: { type: "string", enum: RecruitingProfileSection.options },
-                value: { type: "string" },
-                source_urls: { type: "array", items: { type: "string", format: "uri" } },
-              },
-            },
-          },
           evidence: {
             type: "string",
             description:
@@ -384,13 +348,26 @@ export function searchSchemaForAgent(
   }
   return {
     ...schema,
-    properties: { ...offered, requestedPeople: { type: "integer", minimum: 1 } },
+    properties: {
+      ...offered,
+      requestedPeople: { type: "integer", minimum: 1 },
+      // The request's bookkeeping travels with the dispatch (user decision 2026-12-06: one call,
+      // not three); connector-steps saves it through the same services before the search starts.
+      searchTarget: nestedSchema(RecruitingSearchTargetInputSchema),
+      roundAccepted: nestedSchema(RecruitingRoundAcceptanceSchema),
+    },
     ...withoutRequired(schema.required, "outputSchema"),
     allOf: [
       ...(Array.isArray(schema.allOf) ? schema.allOf : []),
       { anyOf: [{ required: ["runId"] }, { required: ["requestedPeople"] }] },
     ],
   };
+}
+
+/** A contract schema as one property of a tool's input schema. */
+function nestedSchema(schema: z.ZodType) {
+  const { $schema: _dialect, ...property } = z.toJSONSchema(schema, { io: "input" });
+  return property;
 }
 
 function isPeopleSearchServer(server: Pick<McpServer, "transport" | "endpoint">) {
@@ -505,6 +482,8 @@ export async function prepareAgentRun(
     metadata: _metadata,
     recheckCandidateKeys,
     requestedPeople,
+    searchTarget: _target,
+    roundAccepted: _accepted,
     ...rest
   } = args;
   // One people search (decided 2026-11-27): a run finds and grades people in one go, so people
@@ -575,15 +554,23 @@ export async function prepareAgentRun(
   const maxPeople = Math.min(requestedPeople ?? admission.maxPeople, admission.maxPeople);
   const { hardCriteria, revision, searchBrief } =
     "hardCriteria" in admission ? admission : await roleSearchRequirementsSnapshot(prisma, scope);
-  const profileSource = hardCriteria.some((c) => c.verificationMethod !== "profile")
+  // One finding per supplied requirement, under its own ID: the provider cannot rename a requirement,
+  // so every finding can be matched to the requirement it judges.
+  const baseFindings = AGENT_RUN_PEOPLE_SCHEMA.properties.people.items.properties.hard_criteria;
+  const hard_criteria = hardCriteria.length
     ? {
-        source_profile_text: {
-          type: ["string", "null"],
-          description:
-            "Only for an explicit spoken-language requirement, return this person's full public profile text verbatim with the exact personal profile URL as grounding for this field. Return null if you cannot read the full profile. Exclude your own assessment and biographies of other people.",
+        ...baseFindings,
+        minItems: hardCriteria.length,
+        maxItems: hardCriteria.length,
+        items: {
+          ...baseFindings.items,
+          properties: {
+            ...baseFindings.items.properties,
+            id: { type: "string", enum: hardCriteria.map((c) => c.id) },
+          },
         },
       }
-    : {};
+    : { ...baseFindings, maxItems: 0 };
   prepared.query = `${args.query ?? ""}\nExplicit hard requirements for the individual judgments: ${JSON.stringify(hardCriteria)}`;
   if (searchBrief) prepared.query += `\nUse this current role brief when earlier search wording conflicts. Preferences guide discovery only.\n${searchBrief}`;
   const roundDirections = "roundDirections" in admission ? admission.roundDirections : [];
@@ -641,12 +628,11 @@ export async function prepareAgentRun(
             maxItems: keys.length,
             items: {
               type: "object",
-              required: ["name", "linkedin_url", "hard_criteria", ...Object.keys(profileSource)],
+              required: ["name", "linkedin_url", "hard_criteria"],
               properties: {
                 name: properties.name,
                 linkedin_url: properties.linkedin_url,
-                hard_criteria: properties.hard_criteria,
-                ...profileSource,
+                hard_criteria,
               },
             },
           },
@@ -654,7 +640,6 @@ export async function prepareAgentRun(
       },
     };
   }
-  prepared.query += "\nFor each person, look for education on their own public LinkedIn profile when accessible. If it is unavailable or incomplete, check other public professional sources clearly belonging to that person. Return the documented school, degree, field of study or dates in education. Preserve partial records. Return null when the sources do not establish any education history. This is profile information; use only the recruiter’s explicit requirements to assess fit.";
   prepared.query += `\nRequested list size for this search: ${maxPeople} distinct people. Return the people supported by the evidence within the authorized budget.`;
   prepared.outputSchema = {
     ...AGENT_RUN_PEOPLE_SCHEMA,
@@ -664,13 +649,9 @@ export async function prepareAgentRun(
         maxItems: maxPeople,
         items: {
           ...AGENT_RUN_PEOPLE_SCHEMA.properties.people.items,
-          required: [
-            ...AGENT_RUN_PEOPLE_SCHEMA.properties.people.items.required,
-            ...Object.keys(profileSource),
-          ],
           properties: {
             ...AGENT_RUN_PEOPLE_SCHEMA.properties.people.items.properties,
-            ...profileSource,
+            hard_criteria,
           },
         },
       },

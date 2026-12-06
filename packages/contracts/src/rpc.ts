@@ -103,6 +103,8 @@ import {
   EditRecruitingCriteriaInput,
   ListCandidateMaterialsInput,
   ListCandidateMaterialsOutput,
+  ListRoleResumeHoldersInput,
+  ListRoleResumeHoldersOutput,
   ListRecruitingCandidateNotesInput,
   ListRecruitingCandidateNotesOutput,
   ListRecruitingCandidateSourcesInput,
@@ -978,6 +980,7 @@ export const appContract = {
     },
     notes: {
       materials: oc.input(ListCandidateMaterialsInput).output(ListCandidateMaterialsOutput),
+      resumeHolders: oc.input(ListRoleResumeHoldersInput).output(ListRoleResumeHoldersOutput),
       list: oc.input(ListRecruitingCandidateNotesInput).output(ListRecruitingCandidateNotesOutput),
       create: oc.input(CreateRecruitingCandidateNoteInput).output(RecruitingCandidateNoteSchema),
       update: oc.input(UpdateRecruitingCandidateNoteInput).output(RecruitingCandidateNoteSchema),

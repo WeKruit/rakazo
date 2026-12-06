@@ -127,6 +127,9 @@ msgstr ""
 
 #. placeholder {0}: candidatePage.total
 #. placeholder {0}: people.length
+#. placeholder {0}: progress.shortlistedCount
+#: src/pages/recruiting/CalibrationRound.tsx
+#: src/pages/recruiting/SearchRequestProgress.tsx
 #: src/pages/recruiting/ShortlistDirectory.tsx
 #: src/pages/recruiting/TalentInsights.tsx
 msgid "{0} shortlisted candidates"
@@ -198,6 +201,10 @@ msgstr ""
 msgid "{count} months"
 msgstr ""
 
+#: src/pages/recruiting/CandidateSubsetReport.tsx
+msgid "{count} of {populationCount} supported"
+msgstr "{populationCount}명 중 {count}명에 대한 근거 확인"
+
 #: src/lib/billing.ts
 msgid "{count} weeks"
 msgstr ""
@@ -241,11 +248,6 @@ msgstr "{name} 완료"
 msgid "{name} stopped"
 msgstr "{name} 중지됨"
 
-#. placeholder {0}: waiting.length
-#: src/pages/shell/KruitDock.tsx
-msgid "{RECRUITING_GLOBAL_AGENT_NAME}, {0} waiting"
-msgstr "{RECRUITING_GLOBAL_AGENT_NAME}, {0}개 대기 중"
-
 #: src/components/teach/TeachRecordingChrome.tsx
 msgid "{remaining} left · bot is watching, not acting"
 msgstr "남은 시간 {remaining} · Bot은 화면만 보고 직접 조작하지 않습니다"
@@ -273,15 +275,6 @@ msgstr ""
 #: src/pages/recruiting/ContactsTab.tsx
 msgid "{total, plural, =1 {# candidate} other {# candidates}}"
 msgstr ""
-
-#. placeholder {0}: progress.target
-#: src/pages/recruiting/SearchRequestProgress.tsx
-msgid "{verified} / {0} verified"
-msgstr "{verified} / {0}명 검증됨"
-
-#: src/pages/recruiting/SearchRequestProgress.tsx
-msgid "{verified} verified"
-msgstr "{verified}명 검증됨"
 
 #: src/pages/recruiting/ProfileTimeline.tsx
 msgid "{years} yr"
@@ -323,6 +316,10 @@ msgstr ""
 #: src/pages/shell/bot-picker.tsx
 msgid "About spaces"
 msgstr ""
+
+#: src/pages/recruiting/InterviewAttendees.tsx
+msgid "Accepted invitation"
+msgstr "초대 수락"
 
 #: src/components/integrations/IntegrationSetup.tsx
 msgid "Access token"
@@ -366,7 +363,7 @@ msgstr "활성"
 msgid "Activity"
 msgstr "활동"
 
-#. placeholder {0}: row.name
+#. placeholder {0}: row.name ?? row.email
 #: src/pages/recruiting/ShortlistDirectory.tsx
 msgid "Add {0} to shortlist"
 msgstr ""
@@ -582,11 +579,6 @@ msgstr "API 키"
 msgid "Approval boundaries"
 msgstr "승인이 필요한 범위"
 
-#. placeholder {0}: money.format(budget.approvedTotalUsd)
-#: src/pages/recruiting/SearchRequestProgress.tsx
-msgid "Approved for this request {0}"
-msgstr "이 요청에 승인한 총액 {0}"
-
 #: src/pages/ShellMessage.tsx
 msgid "archived"
 msgstr "보관됨"
@@ -629,6 +621,7 @@ msgid "Assistant"
 msgstr ""
 
 #: src/pages/shell/Composer.tsx
+#: src/pages/shell/StackedConversation.tsx
 msgid "Attach file"
 msgstr "파일 첨부"
 
@@ -681,6 +674,10 @@ msgstr ""
 #: src/pages/recruiting/CrmWorkbench.tsx
 msgid "Awaiting feedback"
 msgstr ""
+
+#: src/pages/recruiting/InterviewAttendees.tsx
+msgid "Awaiting response"
+msgstr "응답 대기 중"
 
 #: src/pages/recruiting/CurrentHardRequirements.tsx
 msgid "Awaiting sourced evidence for the current requirements."
@@ -879,6 +876,10 @@ msgstr ""
 msgid "Candidate reference"
 msgstr ""
 
+#: src/components/MailReplyAskContent.tsx
+msgid "Candidate replied"
+msgstr "후보자가 답장했습니다"
+
 #: src/pages/recruiting/RecruitingEvidenceTab.tsx
 msgid "Candidate sort"
 msgstr ""
@@ -887,10 +888,11 @@ msgstr ""
 msgid "Candidate table"
 msgstr ""
 
-#: src/pages/recruiting/AssessmentCard.tsx
+#: src/pages/recruiting/RequirementEvidence.tsx
 msgid "Candidate-level source"
 msgstr ""
 
+#: src/pages/recruiting/CalibrationRound.tsx
 #: src/pages/recruiting/CrmWorkbench.tsx
 #: src/pages/recruiting/InboxTab.tsx
 #: src/pages/RecruitingPanel.tsx
@@ -916,9 +918,9 @@ msgstr ""
 msgid "Chat Settings"
 msgstr "채팅 설정"
 
-#: src/pages/shell/ShellConversation.tsx
-msgid "Chat with WeKruit"
-msgstr ""
+#: src/pages/recruiting/SearchRequestProgress.tsx
+msgid "Chat update paused"
+msgstr "채팅 업데이트 일시 중지됨"
 
 #: src/components/ComputersUnavailableHint.tsx
 msgid "Check again"
@@ -1569,6 +1571,10 @@ msgstr "메시지를 보내지 못했습니다."
 msgid "Could not send. Try again in a minute."
 msgstr ""
 
+#: src/components/ArtifactFileCard.tsx
+msgid "Could not show this document. Download it instead."
+msgstr ""
+
 #: src/components/teach/TeachComputerOverlay.tsx
 msgid "Could not start teaching"
 msgstr "가르치기를 시작하지 못했습니다."
@@ -1735,6 +1741,10 @@ msgstr ""
 msgid "Days unavailable."
 msgstr ""
 
+#: src/pages/recruiting/InterviewAttendees.tsx
+msgid "Declined"
+msgstr ""
+
 #: src/pages/shell/effort-picker.tsx
 msgid "Deep"
 msgstr ""
@@ -1795,22 +1805,6 @@ msgstr ""
 #: src/components/MailReplyAskContent.tsx
 msgid "Delivery is not confirmed. Check the conversation before trying again."
 msgstr ""
-
-#: src/pages/recruiting/SearchRequestProgress.tsx
-msgid "Search status unavailable. Service access needs attention."
-msgstr "검색 상태를 확인할 수 없습니다. 서비스 접근 권한을 확인해야 합니다."
-
-#: src/pages/recruiting/SearchRequestProgress.tsx
-msgid "Search status unconfirmed. Checking the original search."
-msgstr "검색 상태 확인이 필요합니다. 기존 검색을 확인하고 있습니다."
-
-#: src/pages/recruiting/SearchRequestProgress.tsx
-msgid "Search update delayed. Retrying automatically."
-msgstr "검색 상태 업데이트가 지연되고 있습니다. 자동으로 다시 시도합니다."
-
-#: src/pages/recruiting/SearchRequestProgress.tsx
-msgid "Chat update paused"
-msgstr "채팅 업데이트 일시 중지됨"
 
 #: src/components/MailReplyAskContent.tsx
 msgid "Delivery unconfirmed"
@@ -1985,6 +1979,11 @@ msgstr ""
 msgid "Email"
 msgstr "이메일"
 
+#. placeholder {0}: index + 1
+#: src/pages/recruiting/SequenceEditor.tsx
+msgid "Email {0}"
+msgstr ""
+
 #: src/pages/recruiting/CandidateContactStop.tsx
 msgid "Email contact allowed"
 msgstr "이메일 연락 허용됨"
@@ -1996,15 +1995,6 @@ msgstr "이메일 연락 권한"
 #: src/pages/recruiting/ContactsTab.tsx
 msgid "Email contact permissions for {name}"
 msgstr "{name}의 이메일 연락 권한"
-
-#. placeholder {0}: index + 1
-#: src/pages/recruiting/SequenceEditor.tsx
-msgid "Email {0}"
-msgstr ""
-
-#: src/pages/recruiting/AllContacts.tsx
-msgid "Email {name}"
-msgstr ""
 
 #: src/pages/recruiting/CampaignObservedDetails.tsx
 msgid "Email content unavailable."
@@ -2101,8 +2091,14 @@ msgstr "테스트하기 전에 API 키를 입력하세요."
 msgid "Error"
 msgstr ""
 
+#: src/pages/recruiting/CalibrationRound.tsx
+#: src/pages/recruiting/CandidateDirectory.tsx
 #: src/pages/RecruitingPanel.tsx
 msgid "Evidence"
+msgstr ""
+
+#: src/pages/recruiting/CurrentHardRequirements.tsx
+msgid "Evidence for the current requirements is unavailable."
 msgstr ""
 
 #: src/pages/recruiting/SequenceRuns.tsx
@@ -2189,6 +2185,10 @@ msgstr "실패했을 때 처리"
 
 #: src/pages/shell/effort-picker.tsx
 msgid "Fast"
+msgstr ""
+
+#: src/pages/recruiting/CalibrationRound.tsx
+msgid "Feedback"
 msgstr ""
 
 #: src/pages/recruiting/CalibrationRound.tsx
@@ -2298,6 +2298,10 @@ msgstr ""
 #: src/pages/Auth.tsx
 msgid "Forgot password?"
 msgstr "비밀번호를 잊으셨나요?"
+
+#: src/pages/ShellMessage.tsx
+msgid "Forwarded from Kruit"
+msgstr "Kruit에서 전달됨"
 
 #: src/components/MailReplyAskContent.tsx
 #: src/pages/recruiting/CampaignObservedDetails.tsx
@@ -2577,6 +2581,10 @@ msgstr ""
 msgid "Kruit finds ten people for you to review, then refines from your feedback."
 msgstr ""
 
+#: src/pages/recruiting/RequirementEvidence.tsx
+msgid "Language evidence"
+msgstr ""
+
 #: src/pages/recruiting/TalentInsights.tsx
 msgid "Languages"
 msgstr ""
@@ -2668,6 +2676,10 @@ msgstr ""
 msgid "Loading metrics…"
 msgstr ""
 
+#: src/pages/recruiting/AccountInbox.tsx
+msgid "Loading original email…"
+msgstr ""
+
 #: src/pages/recruiting/AnalyticsPeopleDialog.tsx
 msgid "Loading people…"
 msgstr ""
@@ -2697,6 +2709,7 @@ msgstr ""
 #: src/components/markdown-link-prompt.tsx
 #: src/components/StageTranscript.tsx
 #: src/pages/Auth.tsx
+#: src/pages/recruiting/AllContacts.tsx
 #: src/pages/recruiting/SendQueue.tsx
 #: src/pages/recruiting/SequenceEditor.tsx
 #: src/pages/recruiting/SequenceRuns.tsx
@@ -2805,6 +2818,10 @@ msgstr ""
 #: src/pages/recruiting/SequenceRuns.tsx
 msgid "Meeting completed"
 msgstr ""
+
+#: src/pages/recruiting/CurrentHardRequirements.tsx
+msgid "Meets requirements"
+msgstr "요건 충족"
 
 #: src/pages/RecruitingPanel.tsx
 msgid "Memory"
@@ -2917,6 +2934,7 @@ msgstr ""
 msgid "More computer actions"
 msgstr "컴퓨터 작업 더보기"
 
+#: src/components/MailReplyAskContent.tsx
 #: src/pages/recruiting/AddToSequenceDialog.tsx
 msgid "More details"
 msgstr ""
@@ -2924,6 +2942,11 @@ msgstr ""
 #: src/pages/recruiting/SequenceEditor.tsx
 msgid "More email options"
 msgstr ""
+
+#: src/pages/recruiting/CalibrationRound.tsx
+#: src/pages/recruiting/CurrentHardRequirements.tsx
+msgid "More evidence needed"
+msgstr "추가 근거 필요"
 
 #: src/pages/recruiting/ProfileSequenceHistory.tsx
 msgid "More sequences"
@@ -2941,6 +2964,7 @@ msgstr "음소거"
 #: src/pages/Auth.tsx
 #: src/pages/recruiting/AccountSequences.tsx
 #: src/pages/recruiting/AllContacts.tsx
+#: src/pages/recruiting/CalibrationRound.tsx
 #: src/pages/recruiting/CandidateDirectory.tsx
 #: src/pages/recruiting/RecruitingEvidenceTab.tsx
 #: src/pages/recruiting/ShortlistDirectory.tsx
@@ -3255,9 +3279,9 @@ msgstr ""
 msgid "No usage yet"
 msgstr ""
 
-#: src/pages/recruiting/CurrentHardRequirements.tsx
-msgid "No verification is available for this row."
-msgstr ""
+#: src/pages/recruiting/CandidateSubsetReport.tsx
+msgid "None"
+msgstr "없음"
 
 #: src/pages/recruiting/CriteriaEditor.tsx
 msgid "NOT"
@@ -3396,6 +3420,10 @@ msgstr "전체 창으로 열기"
 msgid "Open navigation"
 msgstr "메뉴 열기"
 
+#: src/pages/recruiting/EmailConversation.tsx
+msgid "Open original email"
+msgstr ""
+
 #: src/pages/recruiting/RecruitingAnalytics.tsx
 msgid "Open rate"
 msgstr ""
@@ -3410,6 +3438,10 @@ msgstr ""
 #: src/pages/shell/ShellConversation.tsx
 msgid "Open role chat"
 msgstr ""
+
+#: src/pages/recruiting/CandidateSubsetReport.tsx
+msgid "Open role results"
+msgstr "채용 결과 열기"
 
 #: src/components/computer/TerminalApp.tsx
 msgid "Open shell"
@@ -3516,6 +3548,10 @@ msgstr "Outreach drafts"
 msgid "Outreach status"
 msgstr ""
 
+#: src/pages/recruiting/CandidateContactStop.tsx
+msgid "Outreach stopped for this role."
+msgstr "이 포지션에 대한 연락이 중단되었습니다."
+
 #: src/pages/shell/useShellMessages.ts
 msgid "Over {maxMegabytes} MB"
 msgstr "{maxMegabytes}MB 초과"
@@ -3618,11 +3654,6 @@ msgstr ""
 #: src/pages/recruiting/SequenceStats.tsx
 msgid "Paused"
 msgstr "일시 중지됨"
-
-#: src/pages/recruiting/CalibrationRound.tsx
-#: src/pages/recruiting/CurrentHardRequirements.tsx
-msgid "Pending verification"
-msgstr ""
 
 #: src/pages/recruiting/TalentInsights.tsx
 msgid "People"
@@ -3746,6 +3777,10 @@ msgstr "풀 리퀘스트"
 msgid "Qualifying work"
 msgstr ""
 
+#: src/components/MailReplyAskContent.tsx
+msgid "Questions from the candidate"
+msgstr "후보자의 질문"
+
 #: src/pages/Legal.tsx
 msgid "Questions: <0>{email}</0>"
 msgstr ""
@@ -3778,6 +3813,10 @@ msgstr "반응하기"
 #: src/pages/ShellMessage.tsx
 msgid "Reactions"
 msgstr "반응"
+
+#: src/pages/recruiting/CandidateDirectory.tsx
+msgid "Read {name}'s résumé"
+msgstr ""
 
 #: src/pages/recruiting/EmailConversation.tsx
 msgid "Read status unavailable."
@@ -3878,6 +3917,11 @@ msgstr "복구하면 마지막으로 저장된 작업 공간이 복원됩니다.
 msgid "Recreate a computer that is not working."
 msgstr "작동하지 않는 컴퓨터를 다시 만듭니다."
 
+#: src/pages/recruiting/AccountInbox.tsx
+#: src/pages/recruiting/CandidateDirectory.tsx
+msgid "Recruiter-provided · contacted"
+msgstr "채용 담당자가 제공함 · 연락 완료"
+
 #: src/pages/RecruitingPanel.tsx
 #: src/pages/shell/ShellConversation.tsx
 #: src/pages/shell/useShellRecruiting.ts
@@ -3946,10 +3990,11 @@ msgstr "삭제"
 
 #. placeholder {0}: attachment.file.name
 #. placeholder {0}: file.name
-#. placeholder {0}: item.name
+#. placeholder {0}: item.file.name
 #: src/pages/recruiting/NotesTab.tsx
 #: src/pages/shell/Composer.tsx
 #: src/pages/shell/skipped-attachments.tsx
+#: src/pages/shell/StackedConversation.tsx
 msgid "Remove {0}"
 msgstr "{0} 삭제"
 
@@ -3959,7 +4004,7 @@ msgstr "{0} 삭제"
 msgid "Remove {0} filter"
 msgstr ""
 
-#. placeholder {0}: row.name
+#. placeholder {0}: row.name ?? row.email
 #: src/pages/recruiting/ShortlistDirectory.tsx
 msgid "Remove {0} from shortlist"
 msgstr ""
@@ -4060,7 +4105,7 @@ msgstr ""
 msgid "Request review"
 msgstr ""
 
-#: src/pages/recruiting/AssessmentCard.tsx
+#: src/pages/recruiting/RequirementEvidence.tsx
 msgid "Requirement-level source"
 msgstr ""
 
@@ -4149,6 +4194,10 @@ msgstr "마지막으로 저장한 작업 공간을 복원합니다."
 msgid "Restore the last saved workspace. Unsaved work on the computer is lost."
 msgstr "마지막으로 저장된 작업 공간을 복원합니다. 컴퓨터에서 저장하지 않은 작업은 사라집니다."
 
+#: src/pages/recruiting/CandidateDirectory.tsx
+msgid "Résumé"
+msgstr ""
+
 #: src/pages/shell/useShellRecruiting.ts
 msgid "Resume consideration"
 msgstr ""
@@ -4188,6 +4237,7 @@ msgstr ""
 #: src/pages/Auth.tsx
 #: src/pages/InternalCostsSettingsPanel.tsx
 #: src/pages/recruiting/AccountSequences.tsx
+#: src/pages/recruiting/AllContacts.tsx
 #: src/pages/recruiting/AnalyticsPeopleDialog.tsx
 #: src/pages/recruiting/RecruitingAnalytics.tsx
 #: src/pages/recruiting/RecruitingGlobalSearch.tsx
@@ -4227,6 +4277,10 @@ msgstr ""
 msgid "Review and send"
 msgstr ""
 
+#: src/pages/recruiting/CandidateSubsetReport.tsx
+msgid "Review incomplete"
+msgstr "검토 미완료"
+
 #: src/lib/model-connection-preflight.ts
 msgid "Review provider settings and test again."
 msgstr "서비스 설정을 확인한 뒤 다시 테스트하세요."
@@ -4240,6 +4294,10 @@ msgstr ""
 #: src/pages/recruiting/CalibrationRound.tsx
 msgid "Review these {0} people first"
 msgstr ""
+
+#: src/pages/recruiting/CandidateSubsetReport.tsx
+msgid "Reviewed without supporting evidence"
+msgstr "검토했으나 뒷받침할 근거 없음"
 
 #: src/pages/recruiting/SequenceEditor.tsx
 msgid "Rich formatting, reply threading, signatures, attachments, snippets, unsubscribe settings and business-day delays cannot be changed in this draft editor."
@@ -4405,6 +4463,7 @@ msgid "Saved email preview"
 msgstr ""
 
 #: src/pages/recruiting/EmailConversation.tsx
+#: src/pages/recruiting/SavedRecipientEmails.tsx
 msgid "Saved emails"
 msgstr ""
 
@@ -4518,6 +4577,7 @@ msgid "Search contacts"
 msgstr ""
 
 #: src/pages/recruiting/SearchRequestProgress.tsx
+#: src/pages/shell/ShellConversation.tsx
 msgid "Search in progress"
 msgstr "검색 진행 중"
 
@@ -4574,9 +4634,21 @@ msgstr ""
 msgid "Search sequences…"
 msgstr ""
 
+#: src/pages/recruiting/SearchRequestProgress.tsx
+msgid "Search status unavailable. Service access needs attention."
+msgstr "검색 상태를 확인할 수 없습니다. 서비스 접근 권한을 확인해야 합니다."
+
+#: src/pages/recruiting/SearchRequestProgress.tsx
+msgid "Search status unconfirmed. Checking the original search."
+msgstr "검색 상태 확인이 필요합니다. 기존 검색을 확인하고 있습니다."
+
 #: src/pages/shell/RecruitingNavigation.tsx
 msgid "Search stopped"
 msgstr ""
+
+#: src/pages/recruiting/SearchRequestProgress.tsx
+msgid "Search update delayed. Retrying automatically."
+msgstr "검색 상태 업데이트가 지연되고 있습니다. 자동으로 다시 시도합니다."
 
 #: src/pages/recruiting/RecruitingAnalytics.tsx
 msgid "Search…"
@@ -4725,6 +4797,7 @@ msgid "Sent (all time): {sentTotal}"
 msgstr ""
 
 #: src/components/MailReplyAskContent.tsx
+#: src/pages/recruiting/EmailConversation.tsx
 msgid "Sent email"
 msgstr ""
 
@@ -5026,12 +5099,6 @@ msgstr "이 답변 읽기"
 msgid "Spending limit reached"
 msgstr ""
 
-#. placeholder {0}: money.format(budget.settledUsd)
-#. placeholder {1}: money.format(budget.reservedUsd)
-#: src/pages/recruiting/SearchRequestProgress.tsx
-msgid "Spent {0} · Reserved {1}"
-msgstr "사용액 {0} · 예약액 {1}"
-
 #: src/lib/user-error.ts
 msgid "SSO is temporarily unavailable. Try again."
 msgstr "SSO를 일시적으로 사용할 수 없습니다. 다시 시도하세요."
@@ -5177,6 +5244,10 @@ msgstr ""
 msgid "Succeeded"
 msgstr ""
 
+#: src/pages/recruiting/CandidateSubsetReport.tsx
+msgid "Supported"
+msgstr "근거 확인"
+
 #: src/pages/shell/command-palette.tsx
 msgid "Switch bot"
 msgstr ""
@@ -5245,6 +5316,10 @@ msgstr ""
 msgid "Temporarily unavailable"
 msgstr ""
 
+#: src/pages/recruiting/InterviewAttendees.tsx
+msgid "Tentatively accepted"
+msgstr "잠정 수락"
+
 #: src/components/computer/ComputerWorkspace.tsx
 msgid "Terminal"
 msgstr ""
@@ -5272,10 +5347,6 @@ msgstr "테스트 중…"
 #: src/components/SoftwareUpdateSection.tsx
 msgid "The API did not come back. Refresh this page."
 msgstr "API가 다시 작동하지 않습니다. 이 페이지를 새로 고침하세요."
-
-#: src/components/MailReplyAskContent.tsx
-msgid "Questions from the candidate"
-msgstr "후보자의 질문"
 
 #: src/lib/browser-notifications.ts
 #: src/pages/shell/useShellController.tsx
@@ -5305,6 +5376,10 @@ msgstr ""
 #: src/lib/browser-notifications.ts
 #: src/pages/shell/useShellController.tsx
 msgid "The reply stopped. Try again."
+msgstr ""
+
+#: src/pages/recruiting/AccountInbox.tsx
+msgid "The requested original email is unavailable."
 msgstr ""
 
 #: src/pages/recruiting/CurrentHardRequirements.tsx
@@ -5555,6 +5630,7 @@ msgstr ""
 #: src/pages/recruiting/AnalyticsPeopleDialog.tsx
 #: src/pages/recruiting/CalibrationRound.tsx
 #: src/pages/recruiting/CandidateDirectory.tsx
+#: src/pages/recruiting/CandidateSubsetReport.tsx
 #: src/pages/recruiting/ContactsTab.tsx
 #: src/pages/recruiting/ShortlistDirectory.tsx
 msgid "Unnamed candidate"
@@ -5582,6 +5658,10 @@ msgstr ""
 #: src/pages/shell/RecruitingNavigation.tsx
 msgid "Unread threads in saved mail"
 msgstr ""
+
+#: src/pages/recruiting/CandidateSubsetReport.tsx
+msgid "Unresolved"
+msgstr "미확인"
 
 #: src/pages/recruiting/SequenceEditor.tsx
 msgid "Unsaved changes"
@@ -5696,12 +5776,12 @@ msgstr ""
 msgid "Value"
 msgstr ""
 
-#: src/pages/recruiting/CurrentHardRequirements.tsx
-msgid "Verified"
-msgstr ""
-
 #: src/lib/user-error.ts
 msgid "Verify your email first. We sent you a new link."
+msgstr ""
+
+#: src/pages/recruiting/CandidateDirectory.tsx
+msgid "View {name}"
 msgstr ""
 
 #: src/pages/recruiting/RecruitingGlobalSearch.tsx
@@ -5904,71 +5984,3 @@ msgstr "이름"
 #: src/pages/recruiting/SequenceEditor.tsx
 msgid "Your saved sequence will stay unchanged."
 msgstr ""
-
-#: src/pages/recruiting/AccountInbox.tsx
-#: src/pages/recruiting/CandidateDirectory.tsx
-msgid "Recruiter-provided · contacted"
-msgstr "채용 담당자가 제공함 · 연락 완료"
-
-#: src/pages/recruiting/InterviewAttendees.tsx
-msgid "Awaiting response"
-msgstr "응답 대기 중"
-
-#: src/pages/recruiting/InterviewAttendees.tsx
-msgid "Tentatively accepted"
-msgstr "잠정 수락"
-
-#: src/pages/recruiting/InterviewAttendees.tsx
-msgid "Accepted invitation"
-msgstr "초대 수락"
-
-#: src/pages/recruiting/InterviewAttendees.tsx
-msgid "Declined"
-msgstr ""
-
-#: src/pages/recruiting/CandidateSubsetReport.tsx
-msgid "{count} of {populationCount} supported"
-msgstr "{populationCount}명 중 {count}명에 대한 근거 확인"
-
-#: src/pages/recruiting/CandidateSubsetReport.tsx
-msgid "Review incomplete"
-msgstr "검토 미완료"
-
-#: src/pages/recruiting/CandidateSubsetReport.tsx
-msgid "Supported"
-msgstr "근거 확인"
-
-#: src/pages/recruiting/CandidateSubsetReport.tsx
-msgid "Reviewed without supporting evidence"
-msgstr "검토했으나 뒷받침할 근거 없음"
-
-#: src/pages/recruiting/CandidateSubsetReport.tsx
-msgid "None"
-msgstr "없음"
-
-#: src/pages/recruiting/CandidateSubsetReport.tsx
-msgid "Unresolved"
-msgstr "미확인"
-
-#: src/pages/recruiting/CandidateSubsetReport.tsx
-msgid "Open role results"
-msgstr "채용 결과 열기"
-
-#: src/pages/ShellMessage.tsx
-msgid "Forwarded from Kruit"
-msgstr "Kruit에서 전달됨"
-#: src/components/MailReplyAskContent.tsx
-msgid "Candidate replied"
-msgstr "후보자가 답장했습니다"
-
-#: src/pages/recruiting/CurrentHardRequirements.tsx
-msgid "Meets requirements"
-msgstr "요건 충족"
-
-#: src/pages/recruiting/CurrentHardRequirements.tsx
-msgid "More evidence needed"
-msgstr "추가 근거 필요"
-
-#: src/pages/recruiting/CandidateContactStop.tsx
-msgid "Outreach stopped for this role."
-msgstr "이 포지션에 대한 연락이 중단되었습니다."

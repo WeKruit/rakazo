@@ -19,6 +19,10 @@ test("all saved fields of the opened revision reach each reviewer's evidence", (
       criteria: [],
       preferences: ["Named owner and interview arrangement"],
       brief: null,
+      sourceRefs: [
+        { id: "message", anchor: { kind: "message", messageId: "m1" } },
+        { id: "pdf", quote: "Built test benches.", anchor: { kind: "artifact", artifact: { artifactId: "file-1" } } },
+      ],
     },
   };
   const saved = savedRoleEvidence("Opened role", workspace);
@@ -29,6 +33,7 @@ test("all saved fields of the opened revision reach each reviewer's evidence", (
     requirements: [],
     preferences: workspace.revision.preferences,
     brief: [],
+    sourceFiles: [{ artifactId: "file-1", quote: "Built test benches." }],
   });
 });
 

@@ -329,6 +329,58 @@ export async function readCandidateMailMaterials(
   });
 }
 
+/**
+ * Which people in the role have a current résumé on file, for the role's candidate list. Applies the
+ * same scope, original and surviving-file checks as the person's own materials read.
+ */
+export async function readRoleResumeHolders(
+  prisma: PrismaClient,
+  actor: Actor,
+  input: { roleId: string },
+): Promise<{ candidateKeys: string[] }> {
+  return prisma.$transaction(
+    async (tx) => {
+      const identities = await roleMaterialCandidateIdentities(tx, actor, input.roleId);
+      const receipts = await tx.externalEffect.findMany({
+        where: {
+          spaceId: actor.spaceId,
+          kind: MATERIAL_EFFECT,
+          status: "completed",
+          run: { ...owner(actor), threadId: identities.threadId },
+          AND: [
+            { result: { path: ["category"], equals: "resume" } },
+            { result: { path: ["currentResume"], equals: true } },
+          ],
+        },
+        select: { id: true, result: true, request: true, createdAt: true },
+      });
+      const scoped = receipts.flatMap((receipt) => {
+        const material = ArchivedMailMaterialSchema.safeParse(receipt.result).data;
+        return material && materialReceiptInScope(identities, material.candidateKey, receipt)
+          ? [material]
+          : [];
+      });
+      const origins = await readMaterialOriginals(tx, actor, input.roleId, scoped);
+      const files = await projectMailMaterialFiles(
+        tx,
+        actor,
+        scoped.filter((material) => origins.get(originalKey(material))?.id === material.inboxId),
+      );
+      const keys = new Set<string>();
+      for (const material of files) {
+        if (material.source.kind === "removed_attachment") continue;
+        if (material.source.kind === "url" && material.source.driveAccess?.copyRemoved) continue;
+        keys.add(material.candidateKey);
+        const person = identities.matches.get(material.candidateKey);
+        if (person) keys.add(person);
+      }
+      for (const [alias, person] of identities.matches) if (keys.has(person)) keys.add(alias);
+      return { candidateKeys: [...keys].sort() };
+    },
+    { isolationLevel: "RepeatableRead" },
+  );
+}
+
 export async function authorizeResumeReview(
   tx: Prisma.TransactionClient,
   actor: Actor,

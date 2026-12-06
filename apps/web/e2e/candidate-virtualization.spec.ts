@@ -119,7 +119,7 @@ test("1000 synthetic candidates: bounded rows, scroll tasks, keyboard and select
   await table.evaluate((element) => {
     element.scrollTop = 0;
   });
-  const first = page.getByRole("button", { name: "Synthetic Candidate 0", exact: true });
+  const first = page.getByRole("button", { name: "View Synthetic Candidate 0", exact: true });
   await first.focus();
   await table.evaluate((element) => {
     element.scrollTop = 30000;
@@ -128,7 +128,7 @@ test("1000 synthetic candidates: bounded rows, scroll tasks, keyboard and select
   await expect(first).toBeFocused();
   expect(await table.locator("tbody tr:has(th)").count()).toBeLessThanOrEqual(100);
   await first.press("End");
-  const last = page.getByRole("button", { name: "Synthetic Candidate 999", exact: true });
+  const last = page.getByRole("button", { name: "View Synthetic Candidate 999", exact: true });
   await expect(last).toBeFocused();
   await last.press("Enter");
   await expect(page.getByLabel("Selected candidate")).toHaveText("synthetic-999");
@@ -145,6 +145,9 @@ test("1000 synthetic candidates: bounded rows, scroll tasks, keyboard and select
     table.locator('[data-candidate-index="999"]').getByRole("button", { name: "Shortlist" }),
   ).toHaveAttribute("aria-pressed", "true");
   const offset = await table.evaluate((element) => element.scrollTop);
+  const bottom = await table.evaluate(
+    (element) => element.scrollHeight - element.clientHeight - element.scrollTop,
+  );
   await page.getByRole("button", { name: "Cards", exact: true }).click();
   const cards = page.getByRole("region", { name: "Candidate cards" });
   await expect(cards).toBeVisible();
@@ -177,10 +180,19 @@ test("1000 synthetic candidates: bounded rows, scroll tasks, keyboard and select
 
   expect(await cards.locator("[data-candidate-index]").count()).toBeLessThanOrEqual(100);
   await page.getByRole("button", { name: "Table", exact: true }).click();
-  await expect
-    .poll(() => table.evaluate((element) => element.scrollTop))
-    .toBeGreaterThan(offset - 200);
+  // The reader's place returns: the end of the list when they left it at the end (row heights
+  // are re-measured, so its pixel offset can differ), otherwise the same offset.
+  if (bottom < 1)
+    await expect
+      .poll(() =>
+        table.evaluate((element) => element.scrollHeight - element.clientHeight - element.scrollTop),
+      )
+      .toBeLessThan(1);
+  else
+    await expect
+      .poll(() => table.evaluate((element) => element.scrollTop))
+      .toBeGreaterThan(offset - 200);
   await expect(
-    page.getByRole("button", { name: "Synthetic Candidate 999", exact: true }),
+    page.getByRole("button", { name: "View Synthetic Candidate 999", exact: true }),
   ).toBeVisible();
 });

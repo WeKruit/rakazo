@@ -277,6 +277,25 @@ describe("executeRecruitingProfilesTool", () => {
       ],
     });
   });
+
+  // Simulated reference-profiles ref-17: asked for each saved person's positions and education,
+  // Kruit could read only presence and counts and told the recruiter no education was saved.
+  it("returns the saved work history, education and public links when details are asked for", async () => {
+    const experience = [{ title: "Storage SRE", company_name: "Example", start_date: "2020-01-01" }];
+    const education = [{ school: "Example University", degree: "BSc" }];
+    db.listRecruitingSavedProfiles.mockResolvedValue(new Map([[KEY, {
+      personKey: KEY, provider: "people_search", fetchedAt: "2026-12-06T06:21:39.614Z",
+      headline: "Storage SRE", profileImageUrl: "https://example.test/p.jpg", email: "private@example.test",
+      githubUrl: "https://github.com/example", websiteUrl: null, stackOverflowUrl: null,
+      experience, education,
+    }]]));
+    const result = await executeRecruitingProfilesTool(prisma, actor, "run1", {
+      operation: "list", candidateKeys: [KEY], details: true,
+    });
+    expect(result.items![0]).toMatchObject({ saved: true, headline: "Storage SRE", experience, education,
+      githubUrl: "https://github.com/example" });
+    expect(JSON.stringify(result)).not.toContain("private@example.test");
+  });
 });
 
 describe("prepareRecruitingProfileRows", () => {

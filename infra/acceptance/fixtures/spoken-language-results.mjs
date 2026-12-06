@@ -170,7 +170,7 @@ export async function observeSpokenLanguage({
   evidence.before = pre;
   for (const [i, page] of pages.entries()) {
     const main = page.getByRole("main");
-    await expect(main.getByRole("button", { name, exact: true })).toHaveCount(2);
+    await expect(main.getByRole("button", { name: `View ${name}`, exact: true })).toHaveCount(2);
     await expect(main.getByText("More evidence needed", { exact: true })).toHaveCount(
       people.length,
     );
@@ -381,7 +381,7 @@ export async function observeSpokenLanguage({
       const width = page.viewportSize().width;
       const opened = [];
       for (const [displayName, namesakes] of Map.groupBy(people, (p) => p.name)) {
-        const rows = page.getByRole("main").getByRole("button", { name: displayName, exact: true });
+        const rows = page.getByRole("main").getByRole("button", { name: `View ${displayName}`, exact: true });
         await expect(rows).toHaveCount(namesakes.length);
         for (let i = 0; i < namesakes.length; i++) {
           await rows.nth(i).click();

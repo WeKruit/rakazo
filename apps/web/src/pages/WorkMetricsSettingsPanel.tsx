@@ -80,7 +80,7 @@ export function WorkMetricsSettingsPanel() {
       <p className="text-xs text-muted-foreground">
         <Trans>All accounts, last {data.windowDays} days</Trans>
       </p>
-      <div className="overflow-x-auto">
+      <div className="relative overflow-x-auto">
         <table aria-label={t`Finished without help`} className="w-full text-[13px]">
           <thead className="text-muted-foreground">
             <tr>

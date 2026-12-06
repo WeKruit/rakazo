@@ -618,6 +618,45 @@ it("names the calendar that could not be read and still shows the others", async
   }
 });
 
+it("names only the role that booked an interview when its guest is on another role's list too", async () => {
+  const booked = correspondence("one");
+  booked.events[0] = { ...booked.events[0]!, roleAssociation: "booking" } as never;
+  const matched = correspondence("two");
+  matched.events[0] = { ...matched.events[0]!, roleAssociation: "contact" } as never;
+  read.mockImplementation(async (input: { roleId?: string }) => ({
+    ...data,
+    items: [
+      { roleId: "one", correspondence: booked },
+      { roleId: "two", correspondence: matched },
+    ].filter((item) => !input.roleId || item.roleId === input.roleId),
+  }));
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-10-30T12:00:00Z"));
+  const container = document.createElement("div");
+  const pageRoot = createRoot(container);
+  try {
+    await act(async () =>
+      pageRoot.render(
+        <MemoryRouter initialEntries={["/app?view=interview&role=all"]}>
+          <AccountRecruitingView
+            spaceId="space"
+            accountKey="user-space"
+            groups={[]}
+            bots={[]}
+            refreshSignal={0}
+            onOpenNavigation={() => {}}
+            onOpenConnections={() => {}}
+          />
+        </MemoryRouter>,
+      ),
+    );
+    expect(container.textContent).toContain("Role one · Candidate interview");
+    expect(container.textContent).not.toContain("Role one / Role two");
+  } finally {
+    await act(async () => pageRoot.unmount());
+    vi.useRealTimers();
+  }
+});
 it("loads the next interview page into the calendar without losing previous events or sibling roles", async () => {
   const event = correspondence("one").events[0]!;
   read.mockImplementation(async (input: { itemCursor?: string; roleId?: string }) => ({

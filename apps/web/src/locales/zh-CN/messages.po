@@ -258,7 +258,7 @@ msgstr "请输入名称和指令。"
 
 #: src/pages/RoutineEditor.tsx
 msgid "Add a trigger to run this routine."
-msgstr ""
+msgstr "添加触发条件以运行此例行任务。"
 
 #: src/pages/PluginsOverlay.tsx
 msgid "Add another"
@@ -504,9 +504,14 @@ msgstr "确认招聘材料"
 msgid "Approve this server to let your agent use its tools."
 msgstr "批准此服务器后，Agent 才能使用它的工具。"
 
+#: src/components/AskCard.tsx
 #: src/pages/recruiting/CandidatePresentation.tsx
 msgid "Approved"
 msgstr "已批准"
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Approved · awaiting send confirmation"
+msgstr "已批准，等待发送回执"
 
 #: src/pages/recruiting/CrmHistory.tsx
 msgid "Approved in internal review"
@@ -648,6 +653,10 @@ msgstr "头像"
 msgid "Awaiting feedback"
 msgstr "等待反馈"
 
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Awaiting your approval"
+msgstr "待你审批"
+
 #: src/pages/PluginsOverlay.tsx
 #: src/pages/recruiting/DetailPanel.tsx
 #: src/pages/recruiting/SchedulingPlan.tsx
@@ -684,9 +693,17 @@ msgstr "禁止"
 msgid "Block {0}"
 msgstr "禁止 {0}"
 
+#: src/pages/recruiting/InterviewSchedule.tsx
+msgid "Booked"
+msgstr "已预约"
+
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Booking"
 msgstr "预约"
+
+#: src/pages/recruiting/InterviewSchedule.tsx
+msgid "Booking failed"
+msgstr "预约失败"
 
 #: src/pages/IntegrationSetup.tsx
 msgid "Bot"
@@ -802,6 +819,7 @@ msgstr "已取消"
 
 #: src/components/AskCard.tsx
 #: src/pages/ActivityList.tsx
+#: src/pages/recruiting/InterviewSchedule.tsx
 msgid "Cancelled"
 msgstr "已取消"
 
@@ -826,10 +844,6 @@ msgstr "候选人详情不可用"
 #: src/pages/recruiting/InterviewTab.tsx
 msgid "Candidate interview status"
 msgstr "候选人面试状态"
-
-#: src/pages/recruiting/InterviewCalendar.tsx
-msgid "Candidate link"
-msgstr "关联候选人"
 
 #: src/pages/recruiting/CrmHistory.tsx
 msgid "Candidate messages"
@@ -859,6 +873,10 @@ msgstr "候选人时区"
 msgid "Candidate views"
 msgstr "候选人视图"
 
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Candidate-submitted materials"
+msgstr "候选人提交的材料"
+
 #. placeholder {0}: candidate.name
 #. placeholder {1}: candidate.email
 #: src/pages/recruiting/SchedulingPlan.tsx
@@ -873,6 +891,10 @@ msgstr "候选人"
 #: src/pages/Artifacts.tsx
 msgid "Card view"
 msgstr "卡片视图"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Certifications"
+msgstr "证书"
 
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Change password"
@@ -924,7 +946,7 @@ msgstr "在岗位对话中查看空闲时间"
 
 #: src/pages/RoutineEditor.tsx
 msgid "Check command"
-msgstr ""
+msgstr "检查命令"
 
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Check inbox"
@@ -1068,10 +1090,10 @@ msgstr "正在复制…"
 
 #: src/pages/KnowledgeSection.tsx
 #: src/pages/PeerMessagesOverlay.tsx
-#: src/pages/RoutineEditor.tsx
 #: src/pages/recruiting/CandidateDetailDialog.tsx
 #: src/pages/recruiting/DetailPanel.tsx
 #: src/pages/recruiting/SchedulingPlan.tsx
+#: src/pages/RoutineEditor.tsx
 #: src/pages/shell/message-cards.tsx
 msgid "Close"
 msgstr "关闭"
@@ -1113,6 +1135,10 @@ msgstr "关闭语音设置"
 #: src/pages/shell/message-cards.tsx
 msgid "Closed"
 msgstr "已结束"
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Closed without sending"
+msgstr "已关闭，未发送"
 
 #: src/pages/shell/message-cards.tsx
 msgid "Closes in {time}"
@@ -1335,6 +1361,26 @@ msgstr "已连接 {0}。"
 msgid "Connected and using {0}."
 msgstr "已连接并使用 {0}。"
 
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Connected Drive can see the file’s details."
+msgstr "关联的云端硬盘可查看文件详情。"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Connected Drive could not find or access this file."
+msgstr "关联的云端硬盘找不到此文件或无权访问。"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Connected Drive permits download. No copy was saved."
+msgstr "关联的云端硬盘允许下载，尚未保存副本。"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Connected Drive permitted this saved copy."
+msgstr "已通过关联的云端硬盘保存副本。"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Connected Drive was denied access."
+msgstr "关联的云端硬盘无权访问。"
+
 #: src/pages/shell/message-cards.tsx
 msgid "Connected. Its tools are available from your next message."
 msgstr "已连接，下一条消息起即可使用其工具。"
@@ -1358,6 +1404,10 @@ msgstr "连接未确认。请重试或检查账号设置。"
 #: src/pages/recruiting/CandidatePresentation.tsx
 msgid "Consideration resumed"
 msgstr "已恢复考虑"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Contact"
+msgstr "联系方式"
 
 #: src/pages/recruiting/CrmHistory.tsx
 msgid "Contact campaign associations"
@@ -1397,7 +1447,7 @@ msgstr "在后台继续"
 
 #: src/pages/RoutineEditor.tsx
 msgid "Continue the conversation each run"
-msgstr ""
+msgstr "每次运行时继续同一对话"
 
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Conversation"
@@ -1594,10 +1644,6 @@ msgid "Could not load bots. Reload to try again."
 msgstr "无法加载助手，请刷新重试。"
 
 #: src/pages/recruiting/AccountRecruitingView.tsx
-msgid "Some candidate contact lists are unavailable. Related interviews may be missing."
-msgstr "部分岗位的候选人联系方式暂时无法读取，相关面试可能未显示。"
-
-#: src/pages/recruiting/AccountRecruitingView.tsx
 msgid "Could not load calendar records."
 msgstr "无法加载日历记录。"
 
@@ -1725,6 +1771,10 @@ msgstr "无法连接服务器"
 msgid "Could not read {failedCalendars}."
 msgstr "无法读取 {failedCalendars}。"
 
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Could not read the candidate’s submitted materials."
+msgstr "无法读取候选人提交的材料。"
+
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "Could not read this campaign."
 msgstr "无法读取这个活动。"
@@ -1768,6 +1818,10 @@ msgstr "无法重命名工作区"
 #: src/pages/shell/message-cards.tsx
 msgid "Could not render chart"
 msgstr "无法渲染图表"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Could not request the résumé review. Try again."
+msgstr "无法提交简历读取请求，请重试。"
 
 #: src/pages/PluginsOverlay.tsx
 msgid "Could not revoke connection"
@@ -1970,6 +2024,10 @@ msgstr "当前结果：已入库"
 msgid "Current result: rejected"
 msgstr "当前结果：已拒绝"
 
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Current résumé"
+msgstr "当前简历"
+
 #: src/pages/recruiting/CrmHistory.tsx
 #: src/pages/recruiting/fieldLabels.ts
 #: src/pages/recruiting/RecruitingLegacyResults.tsx
@@ -2139,6 +2197,10 @@ msgstr "详情"
 msgid "Developer diagnostics"
 msgstr "开发者诊断"
 
+#: src/pages/recruiting/DetailPanel.tsx
+msgid "Directory phone"
+msgstr "通讯录电话"
+
 #: src/pages/KnowledgeSection.tsx
 msgid "Disabled"
 msgstr "已停用"
@@ -2247,6 +2309,10 @@ msgid "Draft reply"
 msgstr "回复草稿"
 
 #: src/pages/RecruitingCorrespondence.tsx
+msgid "Draft requested"
+msgstr "已请求起草"
+
+#: src/pages/RecruitingCorrespondence.tsx
 msgid "Draft saved"
 msgstr "草稿已保存"
 
@@ -2287,6 +2353,7 @@ msgstr "编辑要求"
 msgid "Edit where to look"
 msgstr "编辑去哪里找"
 
+#: src/pages/recruiting/CandidateMailMaterials.tsx
 #: src/pages/recruiting/DetailPanel.tsx
 msgid "Education"
 msgstr "教育经历"
@@ -2496,6 +2563,7 @@ msgstr "展开"
 msgid "Expand profile"
 msgstr "展开资料"
 
+#: src/pages/recruiting/CandidateMailMaterials.tsx
 #: src/pages/recruiting/DetailPanel.tsx
 msgid "Experience"
 msgstr "工作经历"
@@ -2604,6 +2672,10 @@ msgstr "匹配理由"
 msgid "Follow-up email"
 msgstr "跟进邮件"
 
+#: src/pages/recruiting/InterviewSchedule.tsx
+msgid "Found on your calendar"
+msgstr "来自你的日历"
+
 #: src/pages/ModelSettingsControls.tsx
 msgid "Free"
 msgstr "免费"
@@ -2616,6 +2688,10 @@ msgstr "来自"
 #: src/pages/ActivityList.tsx
 msgid "From {0}"
 msgstr "来自 {0}"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "From this role’s emails"
+msgstr "来自本岗位的往来邮件"
 
 #: src/pages/recruiting/RecruitingSummary.tsx
 msgid "From this role’s saved requirements"
@@ -2686,6 +2762,10 @@ msgstr "整理候选人"
 #: src/pages/recruiting/CandidateFeedback.tsx
 msgid "Good example"
 msgstr "好的例子"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Google Docs text export"
+msgstr "Google 文档文本导出"
 
 #: src/pages/recruiting/fieldLabels.ts
 msgid "Grade"
@@ -2909,7 +2989,7 @@ msgstr "感兴趣"
 
 #: src/pages/SettingsOverlay.tsx
 msgid "Internal Costs"
-msgstr ""
+msgstr "内部成本"
 
 #: src/pages/recruiting/ActivityTab.tsx
 #: src/pages/recruiting/CrmHistory.tsx
@@ -2932,6 +3012,7 @@ msgstr "间隔单位"
 #: src/pages/recruiting/AccountRecruitingView.tsx
 #: src/pages/recruiting/DetailPanel.tsx
 #: src/pages/recruiting/HomeDashboard.tsx
+#: src/pages/recruiting/InterviewSchedule.tsx
 #: src/pages/recruiting/InterviewTab.tsx
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Interview"
@@ -2948,6 +3029,10 @@ msgstr "面试流程"
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Interviewer time zone"
 msgstr "面试官时区"
+
+#: src/pages/recruiting/InterviewSchedule.tsx
+msgid "Interviews"
+msgstr "面试"
 
 #: src/pages/recruiting/ActivityTab.tsx
 msgid "Introduced"
@@ -3014,6 +3099,7 @@ msgstr "语言"
 msgid "Language evidence"
 msgstr "语言能力证据"
 
+#: src/pages/recruiting/CandidateMailMaterials.tsx
 #: src/pages/recruiting/DetailPanel.tsx
 #: src/pages/recruiting/fieldLabels.ts
 msgid "Languages"
@@ -3052,6 +3138,10 @@ msgstr "浅色"
 #: src/pages/RoutineEditor.tsx
 msgid "Linear issue"
 msgstr "Linear 工单"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Link access has not been verified."
+msgstr "尚未验证链接的访问权限。"
 
 #: src/pages/recruiting/CandidatePresentation.tsx
 #: src/pages/recruiting/CrmHistory.tsx
@@ -3293,6 +3383,7 @@ msgid "Members (pick {GROUP_MEMBER_MIN}–{GROUP_MEMBER_MAX})"
 msgstr "成员（选择 {GROUP_MEMBER_MIN}–{GROUP_MEMBER_MAX} 个）"
 
 #: src/pages/KnowledgeSection.tsx
+#: src/pages/SettingsOverlay.tsx
 msgid "Memory"
 msgstr "记忆"
 
@@ -3597,6 +3688,10 @@ msgstr "这个岗位还没有联系人。"
 msgid "No conversation yet."
 msgstr "尚无对话。"
 
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "No email materials are filed for this candidate in this role."
+msgstr "这位候选人在本岗位尚无已归档的邮件材料。"
+
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "No email sequences yet."
 msgstr "还没有邮件序列。"
@@ -3654,6 +3749,10 @@ msgstr "这个岗位还没有保存职位描述。开始招聘时请添加职位
 msgid "No loaded sequences match your search."
 msgstr "已加载的邮件序列中没有匹配的结果。"
 
+#: src/components/AskCard.tsx
+msgid "No longer active"
+msgstr "已停用"
+
 #: src/pages/PluginsOverlay.tsx
 msgid "No managed app catalog is configured on this deployment."
 msgstr "此部署未配置托管应用目录。"
@@ -3686,6 +3785,10 @@ msgstr "没有待办任务。"
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "No outreach files loaded"
 msgstr "未加载邮件文件"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "No profile details were recorded from this résumé."
+msgstr "这份简历未记录可用于档案的信息。"
 
 #: src/pages/ModelSettingsOverlay.tsx
 msgid "No providers found."
@@ -3837,6 +3940,10 @@ msgstr "无触发器"
 msgid "No unread emails among loaded observations."
 msgstr "已加载的邮件中没有未读邮件。"
 
+#: src/pages/recruiting/InterviewSchedule.tsx
+msgid "No upcoming interviews."
+msgstr "暂无即将进行的面试。"
+
 #: src/pages/ScratchpadSection.tsx
 msgid "None yet"
 msgstr "暂无"
@@ -3856,6 +3963,10 @@ msgstr "未检查"
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Not checked yet"
 msgstr "尚未检查"
+
+#: src/pages/recruiting/InterviewSchedule.tsx
+msgid "Not confirmed"
+msgstr "未确认"
 
 #: src/pages/PluginsOverlay.tsx
 msgid "Not in the plugin catalog"
@@ -3879,10 +3990,6 @@ msgstr "不再推进"
 msgid "Not recorded"
 msgstr "未记录"
 
-#: src/pages/recruiting/InterviewCalendar.tsx
-msgid "Not recorded in this source"
-msgstr "此来源未记录"
-
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "Not reported"
 msgstr "未报告"
@@ -3895,6 +4002,10 @@ msgstr "未返回"
 #: src/pages/recruiting/SourceDocuments.tsx
 msgid "Not reviewed"
 msgstr "未审核"
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Not sent"
+msgstr "未发送"
 
 #: src/pages/recruiting/DetailPanel.tsx
 #: src/pages/recruiting/fieldLabels.ts
@@ -4030,10 +4141,19 @@ msgstr "打开 <0>{0}</0> 完成登录。"
 msgid "Open calendar event"
 msgstr "打开日历事件"
 
+#: src/pages/recruiting/InterviewSchedule.tsx
+msgid "Open candidate"
+msgstr "打开候选人"
+
+#: src/pages/recruiting/InterviewSchedule.tsx
+msgid "Open in calendar"
+msgstr "在日历中打开"
+
 #: src/pages/recruiting/HomeDashboard.tsx
 msgid "Open navigation"
 msgstr "打开导航"
 
+#: src/pages/recruiting/CandidateMailMaterials.tsx
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Open original email"
 msgstr "打开原邮件"
@@ -4107,6 +4227,10 @@ msgstr "原始消息"
 msgid "Original source"
 msgstr "原始来源"
 
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Other material"
+msgstr "其他材料"
+
 #: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/Onboarding.tsx
 msgid "Other model…"
@@ -4120,10 +4244,18 @@ msgstr "发件箱"
 msgid "Outcome unknown"
 msgstr "结果未知"
 
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Outgoing emails"
+msgstr "外联邮件"
+
 #: src/pages/recruiting/DetailPanel.tsx
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Outreach"
 msgstr "外联"
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Outreach confirmed"
+msgstr "已核实联系记录"
 
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Outreach file review"
@@ -4173,9 +4305,17 @@ msgstr "密码已更新"
 msgid "Passwords do not match"
 msgstr "两次密码不一致"
 
+#: src/pages/recruiting/InterviewSchedule.tsx
+msgid "Past"
+msgstr "已结束"
+
 #: src/pages/BillingSettingsPanel.tsx
 msgid "Past due"
 msgstr "已逾期"
+
+#: src/pages/recruiting/InterviewSchedule.tsx
+msgid "Past interviews"
+msgstr "已结束的面试"
 
 #: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/VoiceSettingsOverlay.tsx
@@ -4209,15 +4349,18 @@ msgstr "待批准"
 
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Pending usage"
-msgstr ""
+msgstr "待结算用量"
 
 #: src/pages/recruiting/RecruitingRoleTab.tsx
 msgid "People already found keep their grades. Ask Kruit if you want them re-checked."
 msgstr "已找到的人档位不变。想按新要求重新核对，跟 Kruit 说一声。"
 
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Permission to share materials"
+msgstr "材料分享许可"
+
 #: src/pages/recruiting/CandidatePresentation.tsx
 #: src/pages/recruiting/CrmHistory.tsx
-#: src/pages/recruiting/DetailPanel.tsx
 msgid "Phone"
 msgstr "电话"
 
@@ -4246,6 +4389,10 @@ msgstr "安排一次预约"
 msgid "Plan saved. Booking and sending still require approval."
 msgstr "安排已保存。预约和发送仍需批准。"
 
+#: src/pages/recruiting/InterviewSchedule.tsx
+msgid "Planned, not sent"
+msgstr "已计划，未发送"
+
 #: src/components/LiveWork.tsx
 msgid "Planning the interview"
 msgstr "安排面试"
@@ -4266,6 +4413,10 @@ msgstr "润色后的消息"
 msgid "Pooled in internal review"
 msgstr "内部审核已放入人才库"
 
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Portfolio"
+msgstr "作品集"
+
 #: src/pages/RoutineEditor.tsx
 msgid "POST to"
 msgstr "POST 到"
@@ -4283,6 +4434,10 @@ msgstr "偏好"
 #: src/pages/recruiting/RecruitingSummary.tsx
 msgid "Preferred"
 msgstr "优先"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Preferred contact"
+msgstr "首选联系方式"
 
 #. placeholder {0}: live?.name
 #: src/pages/recruiting/SequenceTab.tsx
@@ -4364,6 +4519,10 @@ msgstr "资料"
 msgid "Profile details"
 msgstr "资料详情"
 
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Profile link"
+msgstr "个人资料链接"
+
 #: src/pages/recruiting/DetailPanel.tsx
 msgid "Profile navigation"
 msgstr "档案导航"
@@ -4376,6 +4535,7 @@ msgstr "查看了档案"
 msgid "Project"
 msgstr "项目"
 
+#: src/pages/recruiting/CandidateMailMaterials.tsx
 #: src/pages/recruiting/DetailPanel.tsx
 #: src/pages/recruiting/HomeDashboard.tsx
 msgid "Projects"
@@ -4410,6 +4570,10 @@ msgstr "提供方"
 msgid "Queued"
 msgstr "排队中"
 
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Queued to send"
+msgstr "已排队，等待发送"
+
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Read original conversation"
 msgstr "查看原对话"
@@ -4417,6 +4581,10 @@ msgstr "查看原对话"
 #: src/pages/shell/bot-panel.tsx
 msgid "Read replies aloud"
 msgstr "朗读回复"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Read résumé"
+msgstr "读取简历"
 
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Read the latest candidate email replies for this role using the connected mailbox. Show the sender, subject, date and original reply. Don't send, label, archive or modify any messages."
@@ -4429,6 +4597,10 @@ msgstr "准备安排前，请先阅读原邮件对话。"
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Read the selected original email and its actual mailbox conversation for interview planning. Preserve the candidate, mailbox and thread. Do not send or book anything."
 msgstr "阅读所选原邮件及其完整对话，用于安排面试。保留候选人、邮箱和对话。不要发送或预约任何内容。"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Read this résumé for {candidateName}. Record all profile details supported by the original and check who the résumé belongs to."
+msgstr "请读取 {candidateName} 的这份简历，记录原文支持的全部档案信息，并核对简历属于谁。"
 
 #: src/components/LiveWork.tsx
 msgid "Reading a page"
@@ -4455,6 +4627,10 @@ msgstr "推理强度"
 #: src/components/LiveWork.tsx
 msgid "Recalling your preferences"
 msgstr "回顾你的偏好"
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Received"
+msgstr "已收到"
 
 #: src/pages/ActivityList.tsx
 msgid "Recent"
@@ -4541,6 +4717,11 @@ msgstr "招聘方消息"
 msgid "Recruiter verified"
 msgstr "招聘方已核实"
 
+#: src/pages/recruiting/CandidatePresentation.tsx
+#: src/pages/recruiting/DetailPanel.tsx
+msgid "Recruiter-provided · contacted"
+msgstr "招聘者提供 · 已联系"
+
 #: src/pages/recruiting/CrmHistory.tsx
 #: src/pages/recruiting/RecruitingSummary.tsx
 #: src/pages/RoutineRunHistory.tsx
@@ -4554,6 +4735,10 @@ msgstr "刷新标准"
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Refresh saved results"
 msgstr "刷新已保存的结果"
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Refreshing…"
+msgstr "正在刷新…"
 
 #: src/pages/recruiting/CrmHistory.tsx
 msgid "Rejected in internal review"
@@ -4596,7 +4781,7 @@ msgstr "移除消息触发器"
 
 #: src/pages/RoutineEditor.tsx
 msgid "Remove record trigger"
-msgstr ""
+msgstr "移除记录触发条件"
 
 #: src/pages/RoutineEditor.tsx
 msgid "Remove schedule"
@@ -4605,6 +4790,10 @@ msgstr "移除计划"
 #: src/pages/RoutineEditor.tsx
 msgid "Remove webhook"
 msgstr "移除 Webhook"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Removed from Files"
+msgstr "已从文件中移除"
 
 #: src/pages/ScratchpadSection.tsx
 msgid "Removed, but list refresh failed"
@@ -4665,6 +4854,10 @@ msgstr "回复结果未知"
 msgid "Reply outcomes"
 msgstr "回复结果"
 
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Reported contact"
+msgstr "报告的联系方式"
+
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Requested guests"
 msgstr "希望邀请的来宾"
@@ -4674,6 +4867,10 @@ msgid "Requested guests (do not add to email recipients):\n"
 "{guests}"
 msgstr "请求添加的来宾（不要加入邮件收件人）：\n"
 "{guests}"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Requested in role chat"
+msgstr "已在岗位对话中请求读取"
 
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Requested interviewer email"
@@ -4715,6 +4912,10 @@ msgstr "任职要求"
 msgid "Requirements and feedback stay with this role."
 msgstr "需求和反馈会保留在这个岗位中。"
 
+#: src/pages/recruiting/InterviewSchedule.tsx
+msgid "Rescheduled"
+msgstr "已改期"
+
 #: src/pages/shell/message-cards.tsx
 msgid "Research & writing"
 msgstr "调研和写作"
@@ -4734,6 +4935,7 @@ msgid "Research match"
 msgstr "调研匹配"
 
 #: src/pages/recruiting/RecruitingLegacyResults.tsx
+#: src/pages/recruiting/SourceDocuments.tsx
 msgid "Research round"
 msgstr "调研轮次"
 
@@ -4763,6 +4965,11 @@ msgstr "结果已保存"
 msgid "Resume"
 msgstr "简历"
 
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+#: src/pages/recruiting/DetailPanel.tsx
+msgid "Résumé"
+msgstr "简历"
+
 #: src/pages/recruiting/CandidateFeedback.tsx
 msgid "Resume consideration"
 msgstr "恢复考虑"
@@ -4771,13 +4978,17 @@ msgstr "恢复考虑"
 msgid "Resume missing"
 msgstr "缺少简历"
 
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Résumé owner unconfirmed"
+msgstr "尚未确认这份简历属于谁"
+
 #: src/pages/recruiting/ActivityTab.tsx
 msgid "Resume ready"
 msgstr "简历已就绪"
 
 #: src/pages/PluginsOverlay.tsx
-#: src/pages/SkillAssignments.tsx
 #: src/pages/recruiting/CandidateFeedback.tsx
+#: src/pages/SkillAssignments.tsx
 msgid "Retry"
 msgstr "重试"
 
@@ -4795,6 +5006,7 @@ msgid "rev {0}"
 msgstr "版本 {0}"
 
 #: src/pages/recruiting/SchedulingPlan.tsx
+#: src/pages/RecruitingCorrespondence.tsx
 msgid "Review"
 msgstr "审核"
 
@@ -5064,8 +5276,8 @@ msgstr "薪资范围"
 #: src/pages/GroupPanel.tsx
 #: src/pages/KnowledgeSection.tsx
 #: src/pages/ModelSettingsOverlay.tsx
-#: src/pages/RoutineEditor.tsx
 #: src/pages/recruiting/RecruitingRoleTab.tsx
+#: src/pages/RoutineEditor.tsx
 #: src/pages/shell/bot-panel.tsx
 #: src/pages/shell/dialogs.tsx
 msgid "Save"
@@ -5411,6 +5623,10 @@ msgstr "发送给"
 msgid "Send totals are not available from these records."
 msgstr "这些记录无法提供发送总数。"
 
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Send unconfirmed"
+msgstr "发送结果待核实"
+
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Send with Enter"
 msgstr "按 Enter 发送"
@@ -5427,6 +5643,10 @@ msgstr "正在发送…"
 #: src/pages/recruiting/fieldLabels.ts
 msgid "Seniority"
 msgstr "职级"
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Sent"
+msgstr "已发送"
 
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "Sent (all time): {sentTotal}"
@@ -5503,19 +5723,15 @@ msgstr "在对话中提供岗位要求，以生成这份职位需求。"
 
 #: src/pages/RoutineEditor.tsx
 msgid "Share with my team"
-msgstr ""
+msgstr "与我的团队共享"
 
 #: src/pages/RoutineList.tsx
 msgid "Shared by your team"
-msgstr ""
+msgstr "由你的团队共享"
 
 #: src/pages/shell/dialogs.tsx
 msgid "Shared chat with 2-6 bots. They all reply in the same thread."
 msgstr "与 2 到 6 个助手的共享对话，它们都在同一个对话中回复。"
-
-#: src/pages/KnowledgeSection.tsx
-msgid "Shared documents"
-msgstr "共享文档"
 
 #: src/pages/KnowledgeSection.tsx
 msgid "Shared skills"
@@ -5524,6 +5740,14 @@ msgstr "共享技能"
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "Sharing is not reported"
 msgstr "未提供共享信息"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Sharing permitted"
+msgstr "已允许分享"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "Sharing withdrawn"
+msgstr "已撤回分享许可"
 
 #: src/pages/recruiting/AccountRecruitingView.tsx
 #: src/pages/recruiting/CandidatePresentation.tsx
@@ -5558,6 +5782,11 @@ msgstr "已入围"
 #: src/pages/recruiting/HomeDashboard.tsx
 msgid "Shortlisted profiles"
 msgstr "入围候选人"
+
+#. placeholder {0}: past.length
+#: src/pages/recruiting/InterviewSchedule.tsx
+msgid "Show all {0}"
+msgstr "显示全部 {0} 条"
 
 #: src/pages/Artifacts.tsx
 msgid "Show list"
@@ -5605,8 +5834,9 @@ msgstr "注册"
 msgid "Single time"
 msgstr "单个时间"
 
-#: src/pages/SettingsOverlay.tsx
+#: src/pages/recruiting/CandidateMailMaterials.tsx
 #: src/pages/recruiting/DetailPanel.tsx
+#: src/pages/SettingsOverlay.tsx
 msgid "Skills"
 msgstr "技能"
 
@@ -5626,6 +5856,10 @@ msgstr "未启用 Slack"
 #: src/pages/recruiting/HomeDashboard.tsx
 msgid "Some calendars are unavailable."
 msgstr "部分日历暂时无法读取。"
+
+#: src/pages/recruiting/AccountRecruitingView.tsx
+msgid "Some candidate contact lists are unavailable. Related interviews may be missing."
+msgstr "部分岗位的候选人联系方式暂时无法读取，相关面试可能未显示。"
 
 #: src/pages/recruiting/InterviewTab.tsx
 msgid "Some interviews could not be shown."
@@ -6022,6 +6256,7 @@ msgid "Title"
 msgstr "标题"
 
 #: src/pages/ActivityList.tsx
+#: src/pages/RecruitingCorrespondence.tsx
 msgid "To"
 msgstr "收件人"
 
@@ -6131,7 +6366,12 @@ msgstr "未读"
 msgid "Unsubscribed"
 msgstr "已退订"
 
+#: src/pages/recruiting/InterviewSchedule.tsx
+msgid "Upcoming"
+msgstr "即将进行"
+
 #: src/pages/recruiting/HomeDashboard.tsx
+#: src/pages/recruiting/InterviewSchedule.tsx
 msgid "Upcoming interviews"
 msgstr "即将进行的面试"
 
@@ -6145,6 +6385,7 @@ msgstr "更新进度"
 
 #: src/pages/recruiting/CrmHistory.tsx
 #: src/pages/recruiting/InterviewTab.tsx
+#: src/pages/RecruitingCorrespondence.tsx
 msgid "Updated"
 msgstr "已更新"
 
@@ -6261,6 +6502,7 @@ msgstr "查看统计"
 msgid "View chat"
 msgstr "查看聊天"
 
+#: src/components/AskCard.tsx
 #: src/pages/recruiting/CrmHistory.tsx
 msgid "View details"
 msgstr "查看详情"
@@ -6287,6 +6529,10 @@ msgstr "语音"
 msgid "Vote"
 msgstr "投票"
 
+#: src/pages/recruiting/InterviewSchedule.tsx
+msgid "Waiting for approval"
+msgstr "等待批准"
+
 #: src/components/LiveWork.tsx
 msgid "Waiting for background work"
 msgstr "在等后台任务"
@@ -6298,6 +6544,10 @@ msgstr "等待简历"
 #: src/pages/shell/message-cards.tsx
 msgid "Waiting…"
 msgstr "等待中…"
+
+#: src/pages/recruiting/CandidateMailMaterials.tsx
+msgid "We couldn’t match this profile to one candidate in this role."
+msgstr "无法确认这份档案对应本岗位的哪位候选人。"
 
 #: src/pages/Paywall.tsx
 msgid "Web, desktop and mobile apps"
@@ -6419,179 +6669,6 @@ msgstr "你的任务"
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Your unsaved changes will be lost."
 msgstr "未保存的更改将丢失。"
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Résumé"
-msgstr "简历"
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Portfolio"
-msgstr "作品集"
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Profile link"
-msgstr "个人资料链接"
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Contact"
-msgstr "联系方式"
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Other material"
-msgstr "其他材料"
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Current résumé"
-msgstr "当前简历"
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Preferred contact"
-msgstr "首选联系方式"
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Connected Drive permitted this saved copy."
-msgstr "已通过关联的云端硬盘保存副本。"
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Connected Drive permits download. No copy was saved."
-msgstr "关联的云端硬盘允许下载，尚未保存副本。"
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Connected Drive can see the file’s details."
-msgstr "关联的云端硬盘可查看文件详情。"
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Connected Drive was denied access."
-msgstr "关联的云端硬盘无权访问。"
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Connected Drive could not find or access this file."
-msgstr "关联的云端硬盘找不到此文件或无权访问。"
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Link access has not been verified."
-msgstr "尚未验证链接的访问权限。"
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Google Docs text export"
-msgstr "Google 文档文本导出"
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "We couldn’t match this profile to one candidate in this role."
-msgstr "无法确认这份档案对应本岗位的哪位候选人。"
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "No email materials are filed for this candidate in this role."
-msgstr "这位候选人在本岗位尚无已归档的邮件材料。"
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Could not read the candidate’s submitted materials."
-msgstr "无法读取候选人提交的材料。"
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Candidate-submitted materials"
-msgstr "候选人提交的材料"
-
-#: src/pages/recruiting/CandidatePresentation.tsx
-#: src/pages/recruiting/DetailPanel.tsx
-msgid "Recruiter-provided · contacted"
-msgstr "招聘者提供 · 已联系"
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Removed from Files"
-msgstr "已从文件中移除"
-
-#: src/components/AskCard.tsx
-msgid "Send approved. Delivery is confirmed separately."
-msgstr "已批准发送。投递状态以随后的回执为准。"
-
-#: src/pages/recruiting/DetailPanel.tsx
-msgid "Directory phone"
-msgstr "通讯录电话"
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "From this role’s emails"
-msgstr "来自本岗位的往来邮件"
-
-#: src/pages/RecruitingCorrespondence.tsx
-msgid "Outgoing emails"
-msgstr "外联邮件"
-
-#: src/pages/RecruitingCorrespondence.tsx
-msgid "Draft requested"
-msgstr "已请求起草"
-
-#: src/pages/RecruitingCorrespondence.tsx
-msgid "Awaiting your approval"
-msgstr "待你审批"
-
-#: src/pages/RecruitingCorrespondence.tsx
-msgid "Approved · awaiting send confirmation"
-msgstr "已批准，等待发送回执"
-
-#: src/pages/RecruitingCorrespondence.tsx
-msgid "Queued to send"
-msgstr "已排队，等待发送"
-
-#: src/pages/RecruitingCorrespondence.tsx
-msgid "Outreach confirmed"
-msgstr "已核实联系记录"
-
-#: src/pages/RecruitingCorrespondence.tsx
-msgid "Sent"
-msgstr "已发送"
-
-#: src/pages/RecruitingCorrespondence.tsx
-msgid "Closed without sending"
-msgstr "已关闭，未发送"
-
-#: src/pages/RecruitingCorrespondence.tsx
-msgid "Not sent"
-msgstr "未发送"
-
-#: src/pages/RecruitingCorrespondence.tsx
-msgid "Send unconfirmed"
-msgstr "发送结果待核实"
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Permission to share materials"
-msgstr "材料分享许可"
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Sharing withdrawn"
-msgstr "已撤回分享许可"
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Sharing permitted"
-msgstr "已允许分享"
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Résumé owner unconfirmed"
-msgstr "尚未确认这份简历属于谁"
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Read résumé"
-msgstr "读取简历"
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Requested in role chat"
-msgstr "已在岗位对话中请求读取"
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Could not request the résumé review. Try again."
-msgstr "无法提交简历读取请求，请重试。"
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Read this résumé for {candidateName}. Record all profile details supported by the original and check who the résumé belongs to."
-msgstr "请读取 {candidateName} 的这份简历，记录原文支持的全部档案信息，并核对简历属于谁。"
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "No profile details were recorded from this résumé."
-msgstr "这份简历未记录可用于档案的信息。"
-
-#: src/pages/recruiting/CandidateMailMaterials.tsx
-msgid "Certifications"
-msgstr "证书"
 
 #: src/components/LiveWork.tsx
 msgid "Finding email addresses"

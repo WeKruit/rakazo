@@ -31,6 +31,7 @@ import {
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { inlineProfilePhotos, linkedinPhotoUrl } from "./profile-photo.js";
+import { addStatedProfileFacts } from "./recruiting-profile-contents.js";
 import {
   checkPageLanguages,
   type LanguageService,
@@ -739,7 +740,7 @@ function educationText(value: unknown): string | undefined {
   return lines.length ? lines.slice(0, HISTORY_LIMIT).join("\n") : undefined;
 }
 
-function peopleFromResults(body: string): Record_[] {
+export function peopleFromResults(body: string): Record_[] {
   let parsed: unknown;
   try {
     parsed = JSON.parse(body);
@@ -900,7 +901,11 @@ export async function executeRecruitingProfilesTool(
     const saved = await listRecruitingSavedProfiles(prisma, actor, input.candidateKeys);
     const items = input.candidateKeys.map((candidateKey) => {
       const profile = saved.get(candidateKey);
-      return profile ? { ...summary(profile), saved: true } : { candidateKey, saved: false };
+      if (!profile) return { candidateKey, saved: false };
+      if (!input.details) return { ...summary(profile), saved: true };
+      // The saved facts themselves; the private email and the photo stay out of the agent's context.
+      const { personKey: _key, email: _email, profileImageUrl: _photo, ...facts } = profile;
+      return { ...summary(profile), saved: true, ...facts };
     });
     return { items };
   }
@@ -1213,6 +1218,7 @@ export async function projectRecruitingCandidateProfiles(
     }),
   );
   if (!marker) return;
+  await addStatedProfileFacts(prisma, actor, run.id, page.effectId, entries);
   const scope = { roleId: page.roleId, userId, spaceId };
   const language = await checkPageLanguages(deps, scope, {
     markerId: marker.id,

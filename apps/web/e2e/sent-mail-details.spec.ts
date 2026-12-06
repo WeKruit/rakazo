@@ -284,10 +284,10 @@ for (const width of [1440, 390]) {
           await card.getByRole("link", { name: /Sent email/ }).click();
         } else {
           await page.goto(`/app/g/${appGroupId}?view=contacts`);
-          await page.getByRole("button", { name: person.name, exact: true }).first().click();
+          await page.getByRole("button", { name: `View ${person.name}`, exact: true }).first().click();
           const panel = page.getByTestId("recruiting-detail-panel");
           await panel.getByRole("button", { name: "Emails", exact: true }).click();
-          await panel.getByRole("link", { name: "Sent email", exact: true }).click();
+          await panel.getByRole("link", { name: /^Sent email · / }).first().click();
         }
         const key = inboxThreadKey({
           sourceId: email.sourceId,

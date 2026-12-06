@@ -18,19 +18,90 @@ import {
   searchThatFoundNobody,
 } from "./recruiting-research.js";
 import { callPeopleSearchRun } from "./people-search-runs.js";
+import { readPublicProfiles, readStatedFacts, withPublicProfiles } from "./recruiting-profile-contents.js";
 import { receiptQuery, receiptScope } from "./testing/receipt-query.js";
 
-describe("agent run output schemas", () => {
-  it("ask for education, so Results can show it for found and graded people", () => {
-    expect(AGENT_RUN_PEOPLE_SCHEMA.properties.people.items.required).toEqual(
-      expect.arrayContaining(["education", "experience", "profile_evidence"]),
+describe("people's own profiles", () => {
+  const contents = {
+    results: [
+      {
+        url: "https://linkedin.com/in/ada",
+        title: "Ada Lovelace",
+        image: "https://media.licdn.com/dms/image/ada.jpg",
+        text: "# Ada Lovelace\nControls engineer\nCommissioned Siemens PLCs.",
+        summary: JSON.stringify({
+          facts: [
+            { section: "skills", value: "Siemens S7 PLC commissioning" },
+            { section: "hobbies", value: "not a profile section" },
+          ],
+        }),
+        entities: [
+          {
+            properties: {
+              name: "Ada Lovelace",
+              location: "Austin, Texas",
+              workHistory: [
+                { title: "Controls Engineer", company: { name: "Acme" }, dates: { from: "2022-02-01", to: null } },
+              ],
+              educationHistory: [
+                { degree: "BSc Electrical Engineering", institution: { name: "UT Austin" }, dates: { from: "2014-09-01", to: "2018-06-01" } },
+              ],
+            },
+          },
+        ],
+      },
+    ],
+    costDollars: { total: 0.002 },
+  };
+  const reader = (fetch: typeof globalThis.fetch) => (urls: readonly string[]) =>
+    readPublicProfiles(urls, { fetch, apiKey: "key" });
+
+  it("are read by profile link when a search is saved, without asking the search to write them", async () => {
+    expect(AGENT_RUN_PEOPLE_SCHEMA.properties.people.items.required).not.toEqual(
+      expect.arrayContaining(["education"]),
     );
-    expect(AGENT_RUN_PEOPLE_SCHEMA.properties.people.items.properties.profile_evidence.items.properties.section.enum)
-      .toEqual(["skills", "projects", "certifications", "languages"]);
-    expect(AGENT_RUN_PEOPLE_SCHEMA.properties.people.items.properties.education.items).toMatchObject({
-      type: "object",
-      required: ["school_name", "degree", "field_of_study", "start_date", "end_date"],
+    const fetch = vi.fn(async () => new Response(JSON.stringify(contents)));
+    const createMany = vi.fn(async () => ({ count: 1 }));
+    const rows = [
+      { row: { name: "Ada Lovelace", linkedin_url: "https://www.linkedin.com/in/ada", _profile: { headline: "Engineer", profileImageUrl: null, experience: [], education: [] } } as Record<string, unknown> },
+      { row: { name: "Kept", linkedin_url: "https://www.linkedin.com/in/kept", _profile_text: "already read" } as Record<string, unknown> },
+    ];
+    await withPublicProfiles({ usageRecord: { createMany } } as never, { userId: "u", spaceId: "s", runId: "r" }, "effect-1", rows, reader(fetch as never));
+
+    const body = JSON.parse(String((fetch.mock.calls[0] as unknown as [string, RequestInit])[1].body));
+    expect(body.urls).toEqual(["https://www.linkedin.com/in/ada"]);
+    const ada = rows[0]!.row;
+    expect(ada._profile_text).toContain("Commissioned Siemens PLCs");
+    expect(ada._profile).toMatchObject({
+      headline: "Engineer",
+      experience: [expect.objectContaining({ title: "Controls Engineer", company_name: "Acme" })],
+      education: [expect.objectContaining({ school_name: "UT Austin" })],
     });
+    expect(rows[1]!.row).toEqual({ name: "Kept", linkedin_url: "https://www.linkedin.com/in/kept", _profile_text: "already read" });
+    expect(createMany).toHaveBeenCalledWith({
+      data: [expect.objectContaining({ costUsd: 0.002, callId: "credits:people-search:contents:effect-1" })],
+      skipDuplicates: true,
+    });
+  });
+
+  it("carry the facts each profile states, citing that profile", async () => {
+    const fetch = vi.fn(async () => new Response(JSON.stringify(contents)));
+    const { facts, costUsd } = await readStatedFacts(["https://www.linkedin.com/in/ada"], { fetch: fetch as never, apiKey: "key" });
+    const body = JSON.parse(String((fetch.mock.calls[0] as unknown as [string, RequestInit])[1].body));
+    expect(body).toMatchObject({ text: false, summary: { schema: { required: ["facts"] } } });
+    expect(facts.get("linkedin:/in/ada")).toEqual([
+      { section: "skills", value: "Siemens S7 PLC commissioning", sourceUrls: ["https://linkedin.com/in/ada"] },
+    ]);
+    expect(costUsd).toBe(0.002);
+  });
+
+  it("leave the rows as the search returned them when the read fails", async () => {
+    const fetch = vi.fn(async () => new Response("busy", { status: 503 }));
+    const createMany = vi.fn();
+    const row = { name: "Ada Lovelace", linkedin_url: "https://www.linkedin.com/in/ada" };
+    await withPublicProfiles({ usageRecord: { createMany } } as never, { userId: "u", spaceId: "s", runId: "r" }, "effect-1", [{ row }], reader(fetch as never));
+    expect(row).toEqual({ name: "Ada Lovelace", linkedin_url: "https://www.linkedin.com/in/ada" });
+    expect(createMany).not.toHaveBeenCalled();
   });
 });
 
@@ -144,7 +215,23 @@ describe("people-search agent runs", () => {
       budget: { maxCostDollars: 100 },
       outputSchema: {
         ...AGENT_RUN_PEOPLE_SCHEMA,
-        properties: { people: { ...AGENT_RUN_PEOPLE_SCHEMA.properties.people, maxItems: 10 } },
+        properties: {
+          people: {
+            ...AGENT_RUN_PEOPLE_SCHEMA.properties.people,
+            maxItems: 10,
+            items: {
+              ...AGENT_RUN_PEOPLE_SCHEMA.properties.people.items,
+              properties: {
+                ...AGENT_RUN_PEOPLE_SCHEMA.properties.people.items.properties,
+                // No saved hard requirement, so no finding can be returned.
+                hard_criteria: {
+                  ...AGENT_RUN_PEOPLE_SCHEMA.properties.people.items.properties.hard_criteria,
+                  maxItems: 0,
+                },
+              },
+            },
+          },
+        },
       },
       input: {
         exclusion: [
@@ -166,6 +253,56 @@ describe("people-search agent runs", () => {
       budget: { maxCostDollars: 100 },
       outputSchema: AGENT_RUN_PEOPLE_SCHEMA,
     });
+  });
+
+  it("binds each person's findings to the supplied requirement IDs", async () => {
+    // 12-05 Modal run: Exa answered "personal_production_operation" for the requirement sent as
+    // "operated-dist-storage-prod", so no finding matched and nobody counted.
+    const criteria = [
+      {
+        id: "operated-dist-storage-prod",
+        priority: "hard",
+        expression: { kind: "atom", statement: "Operated storage" },
+      },
+      { id: "on-call", priority: "hard", expression: { kind: "atom", statement: "Was on call" } },
+      { id: "nice", priority: "soft", expression: { kind: "atom", statement: "Likes Go" } },
+    ];
+    const db = fixture();
+    const role = db.$queryRaw.getMockImplementation()!;
+    db.$queryRaw.mockImplementation((async (query: Parameters<typeof receiptScope>[0]) => {
+      if (!Array.isArray(query) && query.sql.includes("WITH roles AS"))
+        return [
+          {
+            roleId: "role-1",
+            requestId: "request-1",
+            criteria,
+            target: 10,
+            calibrated: false,
+            stopped: false,
+          },
+        ];
+      if (!Array.isArray(query) && query.sql.includes("AS revision, v.criteria"))
+        return [{ revision: 1, criteria }];
+      return role(query);
+    }) as never);
+    const prepared = (await prepare(db, { query: "Find storage engineers" })) as {
+      outputSchema: {
+        properties: {
+          people: { items: { properties: { hard_criteria: Record<string, unknown> } } };
+        };
+      };
+    };
+    const findings = prepared.outputSchema.properties.people.items.properties.hard_criteria as {
+      minItems: number;
+      maxItems: number;
+      items: { properties: { id: { enum: string[] } } };
+    };
+    expect(findings.items.properties.id.enum).toEqual(["operated-dist-storage-prod", "on-call"]);
+    expect([findings.minItems, findings.maxItems]).toEqual([2, 2]);
+    // The shared schema itself is unchanged for other callers.
+    expect(
+      AGENT_RUN_PEOPLE_SCHEMA.properties.people.items.properties.hard_criteria.items.properties.id,
+    ).toEqual({ type: "string" });
   });
 
   it("excludes everyone already saved for the role, however many", async () => {
@@ -358,6 +495,9 @@ describe("people-search agent runs", () => {
         requestedPeople: { type: "integer", minimum: 1 },
         effort: { type: "string", enum: ["low", "auto", "ultra"] },
         input: { type: "object", properties: { exclusion: { type: "array" } }, required: [] },
+        // The request's target and the round's acceptance travel with the dispatch (2026-12-06).
+        searchTarget: expect.objectContaining({ required: ["initialBudget", "asked"] }),
+        roundAccepted: expect.objectContaining({ required: ["summary", "intent"] }),
       },
       allOf: [{ anyOf: [{ required: ["runId"] }, { required: ["requestedPeople"] }] }],
       required: ["query"],

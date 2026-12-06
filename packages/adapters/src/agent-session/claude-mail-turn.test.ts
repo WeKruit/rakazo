@@ -18,6 +18,7 @@ const native = vi.hoisted(() => ({
   capturedInput: vi.fn(),
   beforeFinish: vi.fn(),
   post: vi.fn(),
+  progress: vi.fn(async () => undefined),
   unresolved: vi.fn(),
   title: "role-one",
 }));
@@ -87,6 +88,7 @@ vi.mock("./run-projection.js", () => ({
     endTool: vi.fn(),
     finishRun: native.finish,
     postText: native.post,
+    postProgress: native.progress,
   }),
 }));
 vi.mock("./session-driver.js", async (load) => ({
