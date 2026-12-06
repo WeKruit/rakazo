@@ -1236,6 +1236,14 @@ msgstr "确认将候选人加入邮件活动"
 msgid "Confirm and send"
 msgstr "确认发送"
 
+#: src/components/AskCard.tsx
+msgid "Confirm calendar change"
+msgstr "确认日历修改"
+
+#: src/components/AskCard.tsx
+msgid "Send invitation"
+msgstr "发送邀请"
+
 #: src/pages/KnowledgeSection.tsx
 msgid "Confirm delete"
 msgstr "确认删除"
