@@ -97,6 +97,7 @@ async function mount(props: Partial<ComponentProps<typeof RecruitingCorresponden
           messages={[]}
           artifactTarget={{ groupId: "role-group" }}
           onConversation={conversation}
+          onRequest={conversation}
           onCheckService={checkService}
           onOpenConnections={connections}
           {...currentProps}

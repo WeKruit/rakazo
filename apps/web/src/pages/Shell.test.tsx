@@ -932,7 +932,7 @@ it("maps the current role Contacts to its bound CRM while preserving search resu
   expect(shellApi.createGroup).not.toHaveBeenCalled();
 });
 
-it("drafts from the canonical Inbox without sending or replacing an existing composer draft", async () => {
+it("asks the role to draft a reply to the selected Inbox email without touching the composer draft", async () => {
   const view = await renderFeedbackShell("group", undefined, {
     isDeploymentOwner: false,
     openFeedback: false,
@@ -968,9 +968,13 @@ it("drafts from the canonical Inbox without sending or replacing an existing com
   const draft = container!.querySelector<HTMLTextAreaElement>('textarea[name="chat-message"]')!;
   type(draft, "Keep my separate draft");
   await view.click("Draft reply");
-  expect(draft.value).toContain("Keep my separate draft");
-  expect(draft.value).not.toBe("Keep my separate draft");
-  expect(shellApi.send).not.toHaveBeenCalled();
+  expect(draft.value).toBe("Keep my separate draft");
+  expect(shellApi.send).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      text: "Draft a reply to this email.",
+      correspondenceReference: expect.objectContaining({ emailId: "crm-email" }),
+    }),
+  );
   expect(shellApi.followUp).not.toHaveBeenCalled();
   expect(container?.textContent).not.toContain("Earlier history");
 });
