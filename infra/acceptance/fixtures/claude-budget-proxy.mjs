@@ -34,12 +34,12 @@ export async function isAcceptanceExaDiscovery(input, init) {
 
 // Slots are shared by the entire isolated acceptance round, including restarted workers.
 // Every requested person uses a slot even if Exa returns fewer people or the response is lost.
-export function reserveAcceptanceSearchTargets(directory, body, limit = 20) {
+export function reserveAcceptanceSearchTargets(directory, body, limit = 25) {
   const requested = body?.outputSchema?.properties?.people?.maxItems;
   if (
     !Number.isInteger(limit) ||
     limit < 0 ||
-    limit > 20 ||
+    limit > 25 ||
     !Number.isInteger(requested) ||
     requested < 1 ||
     requested > limit
