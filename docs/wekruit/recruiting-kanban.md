@@ -6,7 +6,7 @@
 
 | 招聘者遇到什么 | 原因 | 改动 | 状态 |
 |---|---|---|---|
-| **Gmail 在 prod 和 stage 都读不了信。** 日志为 Google `Quota exceeded … Daily Free Requests`（Gmail MCP）。 | 两个环境共用一个 Google 项目；免费档每天约 5,000 次请求，搜索一次计 10 次。回信检查每 5 分钟每个岗位读一次收件箱，一个岗位一天约 2,900 次。 | 需要用户在 Google Cloud 为该项目申请 Scaled tier；代码侧降频待用户决定。 | 阻塞，已报告 |
+| **Gmail 在 prod 和 stage 都读不了信。** 日志为 Google `Quota exceeded … Daily Free Requests`（Gmail MCP）。 | 两个环境共用一个 Google 项目；免费档每天约 5,000 次请求，搜索一次计 10 次。回信检查每 5 分钟每个岗位读一次收件箱，一个岗位一天约 2,900 次。 | 需要用户在 Google Cloud 为该项目申请 Scaled tier。代码侧：服务方回 429 后，该连接先停 1 分钟，持续拒绝则翻倍到最长 1 小时（有 Retry-After 时按它），期间所有读取不再调用服务方；邮件服务的每日上限同样处理。账号收件箱本来就每轮只读一次。 | 申请待用户；退避已修，待 stage |
 | 没连日历，首页却写"Some calendars are unavailable." | 没有日历连接时读数为 `not_checked`，被当成读取失败。 | 无连接即无预约，不算未知。 | 已修，待 stage |
 | 收件箱一直显示"Older mail is still loading." | 没有导入历史和 CRM 邮件的新账号，也要等每小时一次的后台索引。 | 没有可补的内容即视为索引完成。 | 已修，待 stage |
 | 进度行显示"Running a step"，完成后写"Worked for 3m 4s · Saving the role"。 | 查邮箱工具没有归类；完成摘要沿用进行时标签。 | 查邮箱显示"Finding email addresses"；完成摘要用过去时（"Saved the role"）。Kruit 空白页文案改为先找人。 | 已修，待 stage |
