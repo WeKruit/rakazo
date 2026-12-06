@@ -6281,6 +6281,7 @@ it("retries a failed reply without sending or clearing the recruiter's new draft
     text: "Try again",
     clientNonce: expect.any(String),
     uiLocale: "en",
+    timeZone: expect.any(String),
   });
   expect(shellApi.createArtifact).not.toHaveBeenCalled();
   expect(
