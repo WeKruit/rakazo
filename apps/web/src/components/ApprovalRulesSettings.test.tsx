@@ -48,7 +48,7 @@ it("requires approval for an exact tool and keeps failed edits retryable without
   document.body.append(container);
   const root = createRoot(container);
   try {
-    await act(async () => root.render(<ApprovalRulesSettings />));
+    await act(async () => root.render(<ApprovalRulesSettings developer />));
     const input = container.querySelector<HTMLInputElement>('input[aria-label="Tool name"]');
     expect(input).not.toBeNull();
     if (!input) throw new Error("Missing exact tool input");
@@ -132,7 +132,7 @@ it("limits the computer to allowed sites and adds a site", async () => {
   document.body.append(container);
   const root = createRoot(container);
   try {
-    await act(async () => root.render(<ApprovalRulesSettings />));
+    await act(async () => root.render(<ApprovalRulesSettings developer />));
     const input = container.querySelector<HTMLInputElement>('input[aria-label="Allowed site"]');
     if (!input) throw new Error("Missing allowed site input");
     await act(async () => {
@@ -154,6 +154,23 @@ it("limits the computer to allowed sites and adds a site", async () => {
     expect(container.textContent).toContain("Computer may reach pypi.org");
   } finally {
     await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
+it("shows a recruiter the send and purchase presets without tool-name or computer rules", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  api.list.mockReset().mockResolvedValue([]);
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(<ApprovalRulesSettings />));
+    expect(container.textContent).toContain("Ask before sending external email");
+    expect(container.querySelector('input[aria-label="Tool name"]')).toBeNull();
+    expect(container.textContent).not.toContain("Computer reaches only allowed sites");
+  } finally {
+    act(() => root.unmount());
     container.remove();
   }
 });

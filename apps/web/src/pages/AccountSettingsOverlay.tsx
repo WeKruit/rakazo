@@ -293,7 +293,7 @@ export function GeneralSettingsPanels({
               <Trans>Load web images automatically</Trans>
             </Label>
           </div>
-          <ApprovalRulesSettings />
+          <ApprovalRulesSettings developer={isDeploymentOwner} />
         </div>
       </details>
     </div>
