@@ -193,7 +193,12 @@ export function buildApprovalAskBlock(
         ? [
             {
               id: "allow",
-              label: calendarEvent(toolName) ? "Confirm calendar change" : "Confirm and send",
+              // A new event sends its invitation; only an existing event's edit is a change.
+              label: /create_event$/i.test(toolName) && calendarEvent(toolName)
+                ? "Send invitation"
+                : calendarEvent(toolName)
+                  ? "Confirm calendar change"
+                  : "Confirm and send",
               ...(options?.instantlyActivation ? { outcome: "send_approved" as const } : {}),
             },
             { id: "deny", label: "Cancel", outcome: "cancelled" },

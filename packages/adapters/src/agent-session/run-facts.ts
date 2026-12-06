@@ -165,6 +165,11 @@ function roleText(role: RoleActivity, asOf: Date): string {
     lines.push(
       `  Since the person's previous message here (${minute(role.since.at)}): ${changes.length ? changes.join(", ") : "no new activity recorded for this role"}.`,
     );
+    const quote = (text: string) => JSON.stringify(text).replace(/</g, "\\u003c");
+    for (const turn of role.since.roleChat ?? [])
+      lines.push(
+        `  The person wrote in this role's chat at ${minute(turn.at)}: ${quote(turn.recruiter)}${turn.reply ? `\n  The role's latest reply there: ${quote(turn.reply)}` : ""}`,
+      );
   }
   return lines.join("\n");
 }

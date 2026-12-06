@@ -155,7 +155,6 @@ async function showCard(
   const toLabel = send.display?.language === "zh" ? "收件人：" : "To: ";
   const lines = [
     send.card.recipients.length ? toLabel + send.card.recipients.join(", ") : "",
-    send.card.sendAt ? `When: ${send.card.sendAt}` : "",
     send.card.content,
   ].filter(Boolean);
   if (lines.length) block.detail = lines.join("\n\n");

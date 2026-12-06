@@ -1236,6 +1236,14 @@ msgstr ""
 msgid "Confirm and send"
 msgstr ""
 
+#: src/components/AskCard.tsx
+msgid "Confirm calendar change"
+msgstr ""
+
+#: src/components/AskCard.tsx
+msgid "Send invitation"
+msgstr ""
+
 #: src/pages/KnowledgeSection.tsx
 msgid "Confirm delete"
 msgstr "Confirmar exclusão"

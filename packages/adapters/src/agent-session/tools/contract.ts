@@ -122,7 +122,6 @@ export interface SendRequest {
     recipients: string[];
     reviewedEmails?: Extract<MessageBlock, { kind: "ask" }>["reviewedEmails"];
     content: string;
-    sendAt?: string;
     /** Exact saved versions the recruiter can preview on the same approval message. */
     files?: Extract<MessageBlock, { kind: "file" }>[];
     /** A reply to an email: the original and the exact reply, editable on its card. */

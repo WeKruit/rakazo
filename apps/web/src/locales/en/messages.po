@@ -1236,6 +1236,14 @@ msgstr "Confirm adding candidates to the campaign"
 msgid "Confirm and send"
 msgstr "Confirm and send"
 
+#: src/components/AskCard.tsx
+msgid "Confirm calendar change"
+msgstr "Confirm calendar change"
+
+#: src/components/AskCard.tsx
+msgid "Send invitation"
+msgstr "Send invitation"
+
 #: src/pages/KnowledgeSection.tsx
 msgid "Confirm delete"
 msgstr "Confirm delete"

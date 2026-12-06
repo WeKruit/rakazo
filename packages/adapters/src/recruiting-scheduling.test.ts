@@ -87,7 +87,8 @@ describe("explicit scheduling plan dispatch", () => {
       },
     });
     const review = schedulingPlanReview(plan, "book");
-    expect(review).toContain("Interviewer time: Thursday, 03/12/2026, 15:00 GMT-05:00");
+    // Both people in one zone: one line, month spelled out (12-06 play: "08/12/2026" on a US card).
+    expect(review).toContain("Time: Thursday, 3 December 2026 at 15:00 GMT-05:00 – 15:30 (America/New_York, 30 minutes)");
     expect(review).toContain("Candidate: Candidate <candidate@example.test>");
     expect(review).toContain("Invited interviewer: Host <host@example.test>");
     expect(review).toContain("Invitation: Candidate / Host: Engineer");
