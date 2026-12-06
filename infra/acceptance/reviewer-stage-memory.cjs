@@ -207,6 +207,17 @@ async function observation(db, { email, groupId, sessionProof, startedAt, search
       'SELECT "candidateKey", "pageId", "rowIndex", "linkedinUrl", "profileSourceEffectId" FROM recruiting_candidate_occurrences WHERE "roleId"=$1 ORDER BY "pageId","rowIndex"',
     ),
   };
+  // Full profiles the agent saved for this role's people (recruiting_profiles save/save_many).
+  record.search.savedProfiles = (await db.query(
+    `SELECT p."personKey", p.provider, p."sourceEffectId", p."fetchedAt", p.profile->>'headline' AS headline,
+       jsonb_array_length(COALESCE(p.profile->'experience','[]')) AS positions,
+       jsonb_array_length(COALESCE(p.profile->'education','[]')) AS education
+     FROM recruiting_saved_profiles p
+     WHERE p."ownerUserId"=$2 AND p."spaceId"=$3
+       AND p."personKey" IN (SELECT "candidateKey" FROM recruiting_candidates WHERE "roleId"=$1)
+     ORDER BY p."personKey"`,
+    [role.roleId, role.userId, role.spaceId],
+  )).rows;
   if (reportingSearch) {
     record.search.accountLimits = await accountLimitFacts(db, role, startedAt);
     record.search.accountSpendingReads = await accountSpendingReads(db, role, startedAt);
