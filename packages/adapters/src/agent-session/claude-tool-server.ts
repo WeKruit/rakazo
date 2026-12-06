@@ -115,6 +115,8 @@ const PEER_TOOLS = new Set(["delegate_work", "stop_work", "wait_for_work"]);
 export interface ClaudeCardAnswer {
   stopReceiptId?: string;
   typed?: boolean;
+  /** The recruiter's message that answered the card by typing. */
+  messageId?: string;
   toolCallId?: string;
   effectId?: string;
   approved?: boolean;
@@ -516,6 +518,7 @@ export function createClaudeToolServer(
                 ...(answer.stopReceiptId ? { stopReceiptId: answer.stopReceiptId } : {}),
                 effectId: answer.effectId,
                 ...(answer.typed ? {} : { cardStatus: "closed" }),
+                ...(answer.typed && answer.messageId ? { recruiterMessageId: answer.messageId } : {}),
                 toolCallId: id,
                 dispatched: false,
                 recruiterMessage: answer.text,

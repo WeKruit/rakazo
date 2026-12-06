@@ -37,7 +37,7 @@ export function offersCardConfirmation(tool: Pick<ConnectorTool, "name" | "readO
 export const confirmedByParameter = {
   type: "object",
   description:
-    "Only when repeating the call of a send card that is still waiting: the card id from that call's result, and the id of the recruiter's message (from the same result) when they confirmed by writing instead of pressing. A press that reached you as a message carries the card id; give only the card then. The send runs once, exactly as the card showed it.",
+    "Only when repeating the call of a send card that is still waiting: card is effectId from that call's result, and message is its recruiterMessageId when they confirmed by writing instead of pressing. A press that reached you as a message carries the card id; give only the card then. The send runs once, exactly as the card showed it.",
   properties: {
     card: { type: "string" },
     message: { type: "string" },
@@ -95,8 +95,6 @@ export interface ConfirmationOffer {
   messageId?: string;
   /** A press that reached the run as words (the effect is already approved). */
   press?: true;
-  /** The whole human message is the new candidate email body, awaiting a fresh card. */
-  replacementBody?: true;
   used?: true;
   closed?: true;
 }
@@ -137,7 +135,6 @@ export async function offerCardConfirmation(
     effectIds?: readonly string[];
     messageId?: string;
     press?: boolean;
-    replacementBody?: boolean;
   },
 ): Promise<void> {
   if (!offer.press && !offer.messageId) return;
@@ -164,7 +161,6 @@ export async function offerCardConfirmation(
     for (const effect of effects) {
       const cardConfirmation: ConfirmationOffer = {
         runId: offer.runId,
-        ...(offer.replacementBody && !offer.press ? { replacementBody: true as const } : {}),
         ...(offer.press ? { press: true as const } : { messageId: offer.messageId! }),
       };
       await tx.externalEffect.updateMany({

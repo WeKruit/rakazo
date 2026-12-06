@@ -25,8 +25,6 @@ import {
 } from "@rakazo/core";
 import {
   acquireSessionLease,
-  answerUnchangedSendCard,
-  typedApprovalWords,
   type ConversationSessionKey,
   markSessionInputDelivered,
   type Prisma,
@@ -39,9 +37,7 @@ import {
 import { getLogger } from "@rakazo/logging";
 import { recruiterScreenLanguage } from "../recruiter-language.js";
 import { roleMailDispositionProgress } from "../candidate-mail-disposition.js";
-import { isRequestedMailReplyEdit } from "../mail-reply-edit.js";
 import { closeUnusedCardConfirmations, offerCardConfirmation } from "../send-confirmation.js";
-import { questionBesideClaudeApproval } from "./claude-approval-question.js";
 import { confirmedReplyNotice } from "./reply-notice.js";
 import { readRoleReplyApprovalEvidence } from "./role-mail-evidence.js";
 import { type ClaudeCardCheckpoint, currentClaudeCard } from "./claude-card-checkpoint.js";
@@ -74,7 +70,7 @@ import {
 } from "./claude-tool-server.js";
 import { claudeTranscript } from "./claude-transcript.js";
 import { prismaCatchupSource, roomCatchup } from "./room-catchup.js";
-import { createRunProjection, persistMessageInTransaction, publishMessage, recordRunUsage } from "./run-projection.js";
+import { createRunProjection, publishMessage, recordRunUsage } from "./run-projection.js";
 import {
   cancelUnavailableApproval,
   endStoppedSessionRun,
@@ -291,7 +287,6 @@ async function runClaudeQuery(
   let admittingPeer: Promise<void> | undefined;
   let outcome: SessionHostOutcome | "reload_tools" = "released";
   let fatal: Error | undefined;
-  let reviewingPendingMessage = false;
   let pumping: Promise<void> | undefined;
   let closing = false;
   let settling = false;
@@ -682,97 +677,6 @@ async function runClaudeQuery(
     const nextInput = (items: Input[]) =>
       items.find((i) => i !== parkedOriginal && (deferred ? humanForCard(i) : i.kind !== "stop"));
     let first = nextInput(queued);
-    let replacementBody = false;
-    let requestedEdit: Parameters<typeof isRequestedMailReplyEdit>[0] | undefined;
-    while (deferred?.effectId && deferred.runId && first?.kind === "message" && first.messageId) {
-      // A side question must not resolve the native tool or open a run that retires its card.
-      reviewingPendingMessage = true;
-      const side = first;
-      const messageId = first.messageId;
-      const runId = deferred.runId;
-      const original = await db.message.findFirst({
-        where: { id: messageId, threadId: key.threadId, role: "user", botId: null },
-        select: { blocks: true },
-      });
-      const authored = typedApprovalWords(original?.blocks);
-      let reply = await questionBesideClaudeApproval(
-        db,
-        key,
-        { messageId, text: authored ?? side.payload.text ?? "" },
-        {
-          cwd: endpoint.cwd,
-          env: modelEnvironment(endpoint),
-          signal: allSignals,
-          recordUsage: (uuid, model, usage) => reportClaudeUsage(runId, uuid, model, usage),
-        },
-      );
-      if (reply.kind === "action" && reply.approveUnchanged) {
-        const result = await answerUnchangedSendCard(db, lease, {
-          ...key,
-          runId,
-          effectId: deferred.effectId,
-          toolCallId: deferred.id,
-          inputId: side.id,
-          messageId,
-          text: authored ?? "",
-        });
-        if (result.kind === "answered") {
-          await deps.projection.events.notify(key.threadId, result.answer.seq);
-          first = (await pending()).find(
-            (i) =>
-              i.kind === "cardAnswer" &&
-              i.messageId === messageId &&
-              i.payload.effectId === deferred?.effectId,
-          );
-          reviewingPendingMessage = false;
-          if (!first) return "released";
-          break;
-        }
-        const chinese = (await recruiterScreenLanguage(db, key)) === "zh";
-        reply = {
-          kind: "reply",
-          uuid: reply.uuid!,
-          text:
-            result.kind === "new_mail"
-              ? chinese
-                ? "收件人有新邮件等待核对，请先查看原信再确认。"
-                : "A recipient has written again. Please review the new message before approving."
-              : chinese
-                ? "这条消息无法对应到唯一一张仍可批准的卡，请在要发送的原卡上确认。"
-                : "I couldn't match this message to one current approval. Please confirm on the card you mean.",
-        };
-      }
-      if (reply.kind === "action") {
-        replacementBody = reply.replacementBody === true;
-        reviewingPendingMessage = false;
-        break;
-      }
-      const seq = await db.$transaction(async (tx) => {
-        // Same thread-first lock order as a press. A single commit publishes and acknowledges
-        // this exact question without touching the waiting run, draft, effect, or native cursor.
-        await tx.$queryRaw`SELECT id FROM threads WHERE id = ${key.threadId} FOR UPDATE`;
-        const delivered = await markSessionInputDelivered(tx, lease, side.id, {
-          operationId: runId,
-          piEntryId: reply.uuid,
-        });
-        if (!delivered) return null;
-        const saved = await persistMessageInTransaction(
-          tx,
-          { ...key, id: runId },
-          "bot",
-          [{ kind: "text", text: redactSecrets(reply.text, secrets) }],
-          undefined,
-          `approval-question:${deferred.effectId}:${side.id}`,
-          reply.uuid,
-          messageId,
-        );
-        return saved.eventSeq;
-      });
-      if (seq === null) return "released";
-      await deps.projection.events.notify(key.threadId, seq);
-      reviewingPendingMessage = false;
-      first = nextInput(await pending());
-    }
     const parked = Boolean(deferred && !first);
     let outcomeInputId: string | undefined;
     async function submitCardOutcome(decision: Input, toolCallId: string, answer: ClaudeCardAnswer) {
@@ -818,6 +722,7 @@ async function runClaudeQuery(
               effectId: deferred.effectId,
               text: first.payload.text,
               typed: true,
+              ...(first.messageId ? { messageId: first.messageId } : {}),
             };
       if (
         first.kind === "cardAnswer" &&
@@ -951,22 +856,7 @@ async function runClaudeQuery(
           runId: first.id,
           messageId: first.messageId,
           effectIds: [deferred.effectId],
-          replacementBody,
         });
-        // A request to edit or cancel cannot be used as typed consent to send the old draft.
-        await closeUnusedCardConfirmations(db, key, first.id);
-        if (replacementBody && first.payload.text) {
-          const original = await db.externalEffect.findFirstOrThrow({
-            where: {
-              id: deferred.effectId,
-              status: "failed",
-              spaceId: key.spaceId,
-              run: { threadId: key.threadId, botId: key.botId, userId: key.userId },
-            },
-            select: { kind: true, request: true, result: true },
-          });
-          requestedEdit = { ...original, messageId: first.messageId, body: first.payload.text };
-        }
       }
       if (deferred.interruptedBeforeDeferral)
         await submitCardOutcome(first, deferred.id, answer);
@@ -1564,16 +1454,7 @@ async function runClaudeQuery(
                     resumeInput?.kind === "message" &&
                     !humanDecisionConsumed &&
                     event.tool_use_id !== deferred?.id &&
-                    event.prompt_id !== resumeInput.id &&
-                    !(
-                      requestedEdit &&
-                      event.tool_name.startsWith("mcp__recruiting__") &&
-                      isRequestedMailReplyEdit(
-                        requestedEdit,
-                        config.storedToolName(event.tool_name.slice("mcp__recruiting__".length)),
-                        event.tool_input,
-                      )
-                    )
+                    event.prompt_id !== resumeInput.id
                   ) {
                     return {
                       hookSpecificOutput: {
@@ -2246,8 +2127,6 @@ async function runClaudeQuery(
       );
     return outcome;
   } catch (error) {
-    // A failed read-only turn has no authority to retire a still-pending approval.
-    if (reviewingPendingMessage) throw error;
     if ((!allSignals.aborted && !closing) || fatal) {
       const failure = fatal ?? (error instanceof Error ? error : new Error(String(error)));
       if (!run) {

@@ -821,8 +821,8 @@ export async function commitAnswerRunInput(
     });
     if (!approvalEffect) return null;
     if (answerText === "allow" || answerText === "always") {
-      // A newly typed instruction may change or cancel this draft. Wait until the lane
-      // has consumed it. Side questions stay on the card’s run; a replacement run supersedes it.
+      // A message typed after the card is the card's answer: it returns the paused call with
+      // the recruiter's words, so a later press on the same card is refused.
       const [unread] = await tx.$queryRaw<{ id: string }[]>`
         SELECT newer.id FROM session_inputs i
         JOIN conversation_sessions s ON s.id=i."sessionId"
