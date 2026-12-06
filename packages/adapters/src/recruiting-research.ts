@@ -7,7 +7,6 @@ import type {
 } from "@rakazo/contracts";
 import {
   MIN_SEARCH_RUN_USD,
-  RecruitingProfileSection,
   RecruitingResearchReadArtifactSchema,
   RecruitingRoundAcceptanceSchema,
   RecruitingSearchReadIssueSchema,
@@ -58,23 +57,6 @@ export {
   savedContactLookups,
 } from "@rakazo/db";
 
-/** Schools on the public profile, so Results can show education without another lookup. */
-const EDUCATION_SCHEMA = {
-  type: ["array", "null"],
-  description: "One entry per documented education record. Leave individual unknown facts null.",
-  items: {
-    type: "object",
-    properties: {
-      school_name: { type: ["string", "null"] },
-      degree: { type: ["string", "null"] },
-      field_of_study: { type: ["string", "null"] },
-      start_date: { type: ["string", "null"] },
-      end_date: { type: ["string", "null"] },
-    },
-    required: ["school_name", "degree", "field_of_study", "start_date", "end_date"],
-  },
-} as const;
-
 /** The grades a search gives a person it found, in the words Results already reads. */
 export const PEOPLE_MATCH_TIERS = ["Strong", "Promising", "Uncertain", "Partial"] as const;
 
@@ -93,9 +75,6 @@ export const AGENT_RUN_PEOPLE_SCHEMA = {
         required: [
           "name",
           "linkedin_url",
-          "education",
-          "experience",
-          "profile_evidence",
           "evidence",
           "match_score",
           "match_tier",
@@ -107,25 +86,7 @@ export const AGENT_RUN_PEOPLE_SCHEMA = {
           linkedin_url: { type: ["string", "null"], format: "uri" },
           current_role: { type: ["string", "null"] },
           current_company: { type: ["string", "null"] },
-          experience: {
-            type: ["string", "null"],
-            description: "Publicly documented employment history relevant to the brief, including current and prior employers when the recruiter asks about either. One position per line: Title | Company | | Start – End | Location. Ground employment in sources for this person, distinguish current from former, and leave unknown details empty. Return null if unavailable.",
-          },
           location: { type: ["string", "null"] },
-          education: EDUCATION_SCHEMA,
-          profile_evidence: {
-            type: "array",
-            description: "Capture documented skills, projects, certifications and self-reported language proficiency from the sources used for this person. Keep each distinct fact with its public evidence. Omit unsupported facts. Do not infer fluency from a name, location or page language. These facts do not change the role requirements.",
-            items: {
-              type: "object",
-              required: ["section", "value", "source_urls"],
-              properties: {
-                section: { type: "string", enum: RecruitingProfileSection.options },
-                value: { type: "string" },
-                source_urls: { type: "array", items: { type: "string", format: "uri" } },
-              },
-            },
-          },
           evidence: {
             type: "string",
             description:
@@ -593,15 +554,6 @@ export async function prepareAgentRun(
   const maxPeople = Math.min(requestedPeople ?? admission.maxPeople, admission.maxPeople);
   const { hardCriteria, revision, searchBrief } =
     "hardCriteria" in admission ? admission : await roleSearchRequirementsSnapshot(prisma, scope);
-  const profileSource = hardCriteria.some((c) => c.verificationMethod !== "profile")
-    ? {
-        source_profile_text: {
-          type: ["string", "null"],
-          description:
-            "Only for an explicit spoken-language requirement, return this person's full public profile text verbatim with the exact personal profile URL as grounding for this field. Return null if you cannot read the full profile. Exclude your own assessment and biographies of other people.",
-        },
-      }
-    : {};
   // One finding per supplied requirement, under its own ID: the provider cannot rename a requirement,
   // so every finding can be matched to the requirement it judges.
   const baseFindings = AGENT_RUN_PEOPLE_SCHEMA.properties.people.items.properties.hard_criteria;
@@ -676,12 +628,11 @@ export async function prepareAgentRun(
             maxItems: keys.length,
             items: {
               type: "object",
-              required: ["name", "linkedin_url", "hard_criteria", ...Object.keys(profileSource)],
+              required: ["name", "linkedin_url", "hard_criteria"],
               properties: {
                 name: properties.name,
                 linkedin_url: properties.linkedin_url,
                 hard_criteria,
-                ...profileSource,
               },
             },
           },
@@ -689,7 +640,6 @@ export async function prepareAgentRun(
       },
     };
   }
-  prepared.query += "\nFor each person, look for education on their own public LinkedIn profile when accessible. If it is unavailable or incomplete, check other public professional sources clearly belonging to that person. Return the documented school, degree, field of study or dates in education. Preserve partial records. Return null when the sources do not establish any education history. This is profile information; use only the recruiter’s explicit requirements to assess fit.";
   prepared.query += `\nRequested list size for this search: ${maxPeople} distinct people. Return the people supported by the evidence within the authorized budget.`;
   prepared.outputSchema = {
     ...AGENT_RUN_PEOPLE_SCHEMA,
@@ -699,14 +649,9 @@ export async function prepareAgentRun(
         maxItems: maxPeople,
         items: {
           ...AGENT_RUN_PEOPLE_SCHEMA.properties.people.items,
-          required: [
-            ...AGENT_RUN_PEOPLE_SCHEMA.properties.people.items.required,
-            ...Object.keys(profileSource),
-          ],
           properties: {
             ...AGENT_RUN_PEOPLE_SCHEMA.properties.people.items.properties,
             hard_criteria,
-            ...profileSource,
           },
         },
       },

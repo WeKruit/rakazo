@@ -18,19 +18,82 @@ import {
   searchThatFoundNobody,
 } from "./recruiting-research.js";
 import { callPeopleSearchRun } from "./people-search-runs.js";
+import { readPublicProfiles, withPublicProfiles } from "./recruiting-profile-contents.js";
 import { receiptQuery, receiptScope } from "./testing/receipt-query.js";
 
-describe("agent run output schemas", () => {
-  it("ask for education, so Results can show it for found and graded people", () => {
-    expect(AGENT_RUN_PEOPLE_SCHEMA.properties.people.items.required).toEqual(
-      expect.arrayContaining(["education", "experience", "profile_evidence"]),
+describe("people's own profiles", () => {
+  const contents = {
+    results: [
+      {
+        url: "https://linkedin.com/in/ada",
+        title: "Ada Lovelace",
+        image: "https://media.licdn.com/dms/image/ada.jpg",
+        text: "# Ada Lovelace\nControls engineer\nCommissioned Siemens PLCs.",
+        summary: JSON.stringify({
+          facts: [
+            { section: "skills", value: "Siemens S7 PLC commissioning" },
+            { section: "hobbies", value: "not a profile section" },
+          ],
+        }),
+        entities: [
+          {
+            properties: {
+              name: "Ada Lovelace",
+              location: "Austin, Texas",
+              workHistory: [
+                { title: "Controls Engineer", company: { name: "Acme" }, dates: { from: "2022-02-01", to: null } },
+              ],
+              educationHistory: [
+                { degree: "BSc Electrical Engineering", institution: { name: "UT Austin" }, dates: { from: "2014-09-01", to: "2018-06-01" } },
+              ],
+            },
+          },
+        ],
+      },
+    ],
+    costDollars: { total: 0.002 },
+  };
+  const reader = (fetch: typeof globalThis.fetch) => (urls: readonly string[]) =>
+    readPublicProfiles(urls, { fetch, apiKey: "key" });
+
+  it("are read by profile link when a search is saved, without asking the search to write them", async () => {
+    expect(AGENT_RUN_PEOPLE_SCHEMA.properties.people.items.required).not.toEqual(
+      expect.arrayContaining(["education"]),
     );
-    expect(AGENT_RUN_PEOPLE_SCHEMA.properties.people.items.properties.profile_evidence.items.properties.section.enum)
-      .toEqual(["skills", "projects", "certifications", "languages"]);
-    expect(AGENT_RUN_PEOPLE_SCHEMA.properties.people.items.properties.education.items).toMatchObject({
-      type: "object",
-      required: ["school_name", "degree", "field_of_study", "start_date", "end_date"],
+    const fetch = vi.fn(async () => new Response(JSON.stringify(contents)));
+    const createMany = vi.fn(async () => ({ count: 1 }));
+    const rows = [
+      { row: { name: "Ada Lovelace", linkedin_url: "https://www.linkedin.com/in/ada", _profile: { headline: "Engineer", profileImageUrl: null, experience: [], education: [] } } as Record<string, unknown> },
+      { row: { name: "Kept", linkedin_url: "https://www.linkedin.com/in/kept", _profile_text: "already read" } as Record<string, unknown> },
+    ];
+    await withPublicProfiles({ usageRecord: { createMany } } as never, { userId: "u", spaceId: "s", runId: "r" }, "effect-1", rows, reader(fetch as never));
+
+    const body = JSON.parse(String((fetch.mock.calls[0] as unknown as [string, RequestInit])[1].body));
+    expect(body.urls).toEqual(["https://www.linkedin.com/in/ada"]);
+    const ada = rows[0]!.row;
+    expect(ada._profile_text).toContain("Commissioned Siemens PLCs");
+    expect(ada._profile).toMatchObject({
+      headline: "Engineer",
+      experience: [expect.objectContaining({ title: "Controls Engineer", company_name: "Acme" })],
+      education: [expect.objectContaining({ school_name: "UT Austin" })],
+      profileEvidence: [
+        { section: "skills", value: "Siemens S7 PLC commissioning", sourceUrls: ["https://linkedin.com/in/ada"] },
+      ],
     });
+    expect(rows[1]!.row).toEqual({ name: "Kept", linkedin_url: "https://www.linkedin.com/in/kept", _profile_text: "already read" });
+    expect(createMany).toHaveBeenCalledWith({
+      data: [expect.objectContaining({ costUsd: 0.002, callId: "credits:people-search:contents:effect-1" })],
+      skipDuplicates: true,
+    });
+  });
+
+  it("leave the rows as the search returned them when the read fails", async () => {
+    const fetch = vi.fn(async () => new Response("busy", { status: 503 }));
+    const createMany = vi.fn();
+    const row = { name: "Ada Lovelace", linkedin_url: "https://www.linkedin.com/in/ada" };
+    await withPublicProfiles({ usageRecord: { createMany } } as never, { userId: "u", spaceId: "s", runId: "r" }, "effect-1", [{ row }], reader(fetch as never));
+    expect(row).toEqual({ name: "Ada Lovelace", linkedin_url: "https://www.linkedin.com/in/ada" });
+    expect(createMany).not.toHaveBeenCalled();
   });
 });
 

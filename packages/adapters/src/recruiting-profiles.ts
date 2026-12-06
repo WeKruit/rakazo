@@ -739,7 +739,7 @@ function educationText(value: unknown): string | undefined {
   return lines.length ? lines.slice(0, HISTORY_LIMIT).join("\n") : undefined;
 }
 
-function peopleFromResults(body: string): Record_[] {
+export function peopleFromResults(body: string): Record_[] {
   let parsed: unknown;
   try {
     parsed = JSON.parse(body);
