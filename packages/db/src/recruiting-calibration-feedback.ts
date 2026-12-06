@@ -33,11 +33,13 @@ export async function approveLatestCalibrationRound(
       "No calibration round has been recorded for this role yet, so there is nothing to accept; a round is recorded by recruiting_research operation calibration_round with ten exact candidateKeys of saved people.",
     );
   if (round !== null && latest.round !== round) {
-    // The recruiter's decision on an earlier round stays recorded when later rounds follow it.
-    const named = await tx.recruitingCalibrationRound.findFirst({ where: { roleId, round } });
-    if (named?.approvedAt)
-      return { round: named.round, approvedAt: named.approvedAt.toISOString(), already: true };
-    throw new RecruitingConflictError("A newer calibration round replaced this one");
+    // The recorded decision on the asked round is the answer: an approval already made stays.
+    const asked = await tx.recruitingCalibrationRound.findFirst({ where: { roleId, round } });
+    if (asked?.approvedAt)
+      return { round, approvedAt: asked.approvedAt.toISOString(), already: true };
+    throw new RecruitingConflictError(
+      `Round ${round} was ${asked ? "not approved" : "never recorded"}; round ${latest.round} is the latest round${latest.approvedAt ? `, approved at ${latest.approvedAt.toISOString()}` : ", not approved yet"}.`,
+    );
   }
   if (await readCalibrationRejection(tx, latest.effectId))
     throw new RecruitingConflictError(

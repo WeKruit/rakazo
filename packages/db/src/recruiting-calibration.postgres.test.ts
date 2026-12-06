@@ -488,14 +488,14 @@ describePostgres("calibration rounds (PostgreSQL)", () => {
     ).resolves.toMatchObject({ round: 2 });
     await savePage(keys("third"));
     await expect(recordRound(keys("third"))).resolves.toMatchObject({ round: 3 });
-    // Play 12-06: after a later round, approving the earlier accepted round reported a newer
-    // round instead, and the role told the recruiter round 2 had no approval.
+    // 12-06 journey: approving round 2 again after round 3 was recorded answered "a newer round
+    // replaced this one", and the agent told the recruiter the approval was not recorded.
     await expect(
       recruiting.approveRecruitingCalibrationRound(prisma, actor, { threadId, round: 2 }),
-    ).resolves.toMatchObject({ round: 2 });
+    ).resolves.toMatchObject({ round: 2, approvedAt: expect.any(String) });
     await expect(
       recruiting.approveRecruitingCalibrationRound(prisma, actor, { threadId, round: 1 }),
-    ).rejects.toThrow(/newer calibration round/);
+    ).rejects.toThrow("Round 1 was not approved; round 3 is the latest round, not approved yet.");
   });
 
   it("counts the recruiter's latest verdict per person for each round", async () => {

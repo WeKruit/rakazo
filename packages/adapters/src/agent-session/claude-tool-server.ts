@@ -223,7 +223,7 @@ export function createClaudeToolServer(
             {
               name: "read_send_receipts",
               description:
-                "Read direct Gmail sends, first-contact campaign sends and candidate replies by recipient or role. Kruit includes its own sends and the account’s active roles. Each confirmed Gmail delivery identifies the original sending connection (provider.sourceId), messageId and threadId. Use that connection and those IDs for provider reads. For a clickable original in a report, use the returned provider.inboxUrl. Each receipt shows the card, questions asked while it was pending, when they were answered, and the human decision. Campaign provider results record recipients emailed, their timestamps, and recipients still waiting or unconfirmed when the action ran. Reply results include the edited draft and provider send record. Follow nextCursor with before for older cards.",
+                "Read direct Gmail sends, first-contact campaign sends and candidate replies by recipient or role. Kruit includes its own sends and the account’s active roles. Each confirmed Gmail delivery identifies the original sending connection (provider.sourceId), messageId and threadId. Use that connection and those IDs for provider reads. For a clickable original in a report, use the returned provider.inboxUrl. Each receipt shows the card, questions asked while it was pending, when they were answered, and the human decision. Campaign provider results record recipients emailed, their timestamps, and recipients still waiting or unconfirmed when the action ran. Reply results include the edited draft and provider send record. Follow nextCursor with before for older cards. Calendar invitations and their guests' current responses are not receipts here; recruiting_candidates operation interviews reads them from the calendar.",
               _meta: { "anthropic/alwaysLoad": true },
               inputSchema: {
                 type: "object" as const,
@@ -609,6 +609,8 @@ export function createClaudeToolServer(
           role: roleId ?? null,
           scope: account && item.args.scope !== "conversation" ? "account" : "conversation",
           includesGmailFolders: false,
+          // Invitations live on the calendar; their guests' current responses are read there.
+          includesCalendarInvitations: false,
           ...(account && item.args.scope !== "conversation" ? {} : { threadId: scope.threadId, accountAuditAddress: "kruit" }),
         },
       }) }] };
