@@ -1,5 +1,19 @@
 # 招聘产品看板
 
+## 12 月 6 日 · 新招聘者第一天走查
+
+用户要求：产品要能给第一批真实用户用。用一个全新的 stage 普通账号（无 Gmail、无日历）从注册走到第一封外联草稿，对照每个页面和回复。stage 版本 `f7f4f97`。
+
+| 招聘者遇到什么 | 原因 | 改动 | 状态 |
+|---|---|---|---|
+| **Gmail 在 prod 和 stage 都读不了信。** 日志为 Google `Quota exceeded … Daily Free Requests`（Gmail MCP）。 | 两个环境共用一个 Google 项目；免费档每天约 5,000 次请求，搜索一次计 10 次。回信检查每 5 分钟每个岗位读一次收件箱，一个岗位一天约 2,900 次。 | 需要用户在 Google Cloud 为该项目申请 Scaled tier；代码侧降频待用户决定。 | 阻塞，已报告 |
+| 没连日历，首页却写"Some calendars are unavailable." | 没有日历连接时读数为 `not_checked`，被当成读取失败。 | 无连接即无预约，不算未知。 | 已修，待 stage |
+| 收件箱一直显示"Older mail is still loading." | 没有导入历史和 CRM 邮件的新账号，也要等每小时一次的后台索引。 | 没有可补的内容即视为索引完成。 | 已修，待 stage |
+| 进度行显示"Running a step"，完成后写"Worked for 3m 4s · Saving the role"。 | 查邮箱工具没有归类；完成摘要沿用进行时标签。 | 查邮箱显示"Finding email addresses"；完成摘要用过去时（"Saved the role"）。Kruit 空白页文案改为先找人。 | 已修，待 stage |
+| 连接 Gmail 的弹窗把"Connect an app"写了两遍；Files 页标题是"Artifacts"，返回链接是"Bots"，每个文件标着内部 agent 名；设置里要填 `mcp__service__tool` 工具名和电脑网址限制。 | 开发者界面直接给了招聘者。 | 招聘者只看到 Files、Back、发信与购买的确认开关；其余留给部署所有者。 | 已修，待 stage |
+| 首批 10 人约 6 分钟出现，10 人都是"More evidence needed"，"0 / 10 verified"。 | 每人都缺"Postgres at scale"的证据。 | 交给找人质量线程。 | 已转交 |
+| 招聘者说"给他发邮件"时，草稿写"Draft I'll send"，没提 Gmail 还没连接；追问时才说明。 | agent 行为，需要 journey 复现。 | 未改。 | 待办 |
+
 ## 12 月 5 日 · 对外开放前还差什么
 
 **发布判断：目前可内部试用，完整招聘流程仍未签收。** 12 月 5 日只读核对线上版本，生产为 `d5f5c2c32`，stage 为 `5ddfa6dd0`。生产已经有搜索资料保存和多来源档案展示修复。当前有两处已定位的失败、三条尚缺同版端到端验收的业务链路。以下是当前工作顺序，后文保留各版本的历史结果。
