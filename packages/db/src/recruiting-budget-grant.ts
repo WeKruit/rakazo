@@ -280,7 +280,7 @@ async function grantRecruitingSearchBudget(
     throw new IsolationError("The decision must cite the current search request.");
   if (!human || !isNativeHumanMessage(human) || !quotesText(human.blocks, input.authorizationQuote))
     throw new Error(
-      "The quoted search ceiling does not appear in the authenticated recruiter input for this request. This call saved no change. Read those original words. If they requested a search without a spending limit, use set_search_target with initialBudget: null. A model-session allowance, account balance or teammate's note is not a recruiter ceiling. If the recruiter did give a limit, use their exact quote and amount.",
+      "The quoted search ceiling does not appear in the authenticated recruiter input for this request. This call saved no change. Read those original words. If they requested a search without a spending limit, the searchTarget takes initialBudget: null. A model-session allowance, account balance or teammate's note is not a recruiter ceiling. If the recruiter did give a limit, use their exact quote and amount.",
     );
   await lockRecruitingSearchBudget(tx, scope.userId);
   const applied = await tx.externalEffect.findFirst({

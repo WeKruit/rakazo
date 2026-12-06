@@ -976,7 +976,7 @@ export const RecruitingResearchToolInputSchema = z.discriminatedUnion("operation
         "Optional. candidateKey → the heading of the group you put this person in, in the recruiter's language and your own words, from how their profile was judged against what the recruiter asked (for example 'Meet everything asked', 'Years on streaming not stated'). People are listed in candidateKeys order and a heading is printed where it changes, so give each group's people together.",
       ),
     requestId: RecruitingId.optional().describe(
-      "The current requestId from set_search_target or the role progress. A round serving a saved request must name it.",
+      "The current requestId from the search receipt or the role progress. A round serving a saved request must name it.",
     ),
   }),
   // People returned by a people-search connector call in this same run, saved as one unassessed page.
@@ -1003,6 +1003,16 @@ export const RecruitingResearchToolInputSchema = z.discriminatedUnion("operation
   }),
 ]);
 export type RecruitingResearchToolInput = z.infer<typeof RecruitingResearchToolInputSchema>;
+/**
+ * recruiting_research as the agent is offered it: a request's target travels as searchTarget on
+ * the people-search dispatch (user decision 2026-12-06), so set_search_target is not offered.
+ */
+export const RecruitingResearchAgentInputSchema = z.discriminatedUnion(
+  "operation",
+  RecruitingResearchToolInputSchema.options.filter(
+    (option) => option.shape.operation.value !== "set_search_target",
+  ) as unknown as [typeof RecruitingResearchToolInputSchema.options[number], ...typeof RecruitingResearchToolInputSchema.options[number][]],
+);
 
 export const RecruitingAssessmentAskTargetSchema = z.discriminatedUnion("kind", [
   z
