@@ -87,7 +87,9 @@ export function completedSearchFacts(
   const states = { verified: 0, pending: 0, ineligible: 0, unknown: 0 };
   for (const person of added) states[candidates.get(person.candidateKey)?.state ?? "unknown"]++;
   return { added: added.length, alreadySaved: people.size - added.length, addedQualification: states,
-    roleShortlisted: progress.shortlistedCount, budgetStatus: recruitingSearchBudgetStatus(progress.searchBudget) };
+    roleShortlisted: progress.shortlistedCount, budgetStatus: recruitingSearchBudgetStatus(progress.searchBudget),
+    addedPeople: added.map(person => ({ candidateKey: person.candidateKey,
+      qualification: candidates.get(person.candidateKey)?.state ?? "unknown" })) };
 }
 
 export function recruitingCompletionMessage(

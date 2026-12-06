@@ -424,6 +424,9 @@ describe("people-search agent runs", () => {
         requestedPeople: { type: "integer", minimum: 1 },
         effort: { type: "string", enum: ["low", "auto", "ultra"] },
         input: { type: "object", properties: { exclusion: { type: "array" } }, required: [] },
+        // The request's target and the round's acceptance travel with the dispatch (2026-12-06).
+        searchTarget: expect.objectContaining({ required: ["initialBudget", "asked"] }),
+        roundAccepted: expect.objectContaining({ required: ["summary", "intent"] }),
       },
       allOf: [{ anyOf: [{ required: ["runId"] }, { required: ["requestedPeople"] }] }],
       required: ["query"],

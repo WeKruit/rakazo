@@ -892,6 +892,27 @@ export const RecruitingStoredGradesRequestSchema = z.strictObject({
   expectedRoleRevision: z.number().int().positive(),
   rows: z.array(RecruitingGradeRowSchema).min(1).max(20),
 });
+/** The recruiter's request a discovery serves: its number and any spending ceiling they stated. */
+export const RecruitingSearchTargetInputSchema = z.strictObject({
+    initialBudget: RecruitingSearchBudgetInputSchema.pick({
+      totalUsd: true,
+      currency: true,
+      currencyExpression: true,
+      authorizationQuote: true,
+    })
+      .extend({ amountExpression: z.string().trim().min(1).max(150) })
+      .nullable()
+      .describe(
+        "Use null for a request to find people when the recruiter gave no spending cap. A model-session USD reminder or teammate's estimate is not their instruction. Otherwise supply the USD ceiling and exact words from the original recruiter input. Target and limit take effect together before paid discovery.",
+      ),
+    asked: z.number().int().positive().max(RECRUITING_SEARCH_TARGET_MAX),
+});
+/** The recruiter's own acceptance of the current calibration round, in their words. */
+export const RecruitingRoundAcceptanceSchema = z.strictObject({
+  summary: Text,
+  intent: RecruitingHumanIntentSchema,
+});
+
 export const RecruitingResearchToolInputSchema = z.discriminatedUnion("operation", [
   z.strictObject({
     operation: z
@@ -925,21 +946,7 @@ export const RecruitingResearchToolInputSchema = z.discriminatedUnion("operation
       "The recruiter message that supplied this address. For a forwarded assignment, use its original message ID or its local role copy. Include only a name the recruiter supplied. Defaults to the current message.",
     ),
   }),
-  z.strictObject({
-    operation: z.literal("set_search_target"),
-    initialBudget: RecruitingSearchBudgetInputSchema.pick({
-      totalUsd: true,
-      currency: true,
-      currencyExpression: true,
-      authorizationQuote: true,
-    })
-      .extend({ amountExpression: z.string().trim().min(1).max(150) })
-      .nullable()
-      .describe(
-        "Use null for a request to find people when the recruiter gave no spending cap. A model-session USD reminder or teammate's estimate is not their instruction. Otherwise supply the USD ceiling and exact words from the original recruiter input. Target and limit take effect together before paid discovery.",
-      ),
-    asked: z.number().int().positive().max(RECRUITING_SEARCH_TARGET_MAX),
-  }),
+  RecruitingSearchTargetInputSchema.extend({ operation: z.literal("set_search_target") }),
   z.strictObject({ operation: z.literal("resume_search") }),
   RecruitingSearchBudgetInputSchema.extend({ operation: z.literal("set_search_budget") }).strict(),
   RecruitingSearchBudgetProposalSchema.extend({

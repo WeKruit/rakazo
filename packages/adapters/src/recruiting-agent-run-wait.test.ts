@@ -21,8 +21,11 @@ it("preserves a new pending person, an existing shortlist, and the unused ceilin
     requestId: "request", target: 1, counted: 0, remaining: 1, stopped: false, shortlistedCount: 1,
     searchBudget: { approvedTotalUsd: .10, reservedUsd: 0, settledUsd: .025, firstStartedAt: null },
   });
+  // The keys of the people this search added, so the role can show them without another read
+  // (simulated reference-profiles 2026-12-06: a list read sat between every search and its round).
   expect(facts).toEqual({ added: 1, alreadySaved: 1, roleShortlisted: 1,
-    addedQualification: { verified: 0, pending: 1, ineligible: 0, unknown: 0 }, budgetStatus: "below_ceiling" });
+    addedQualification: { verified: 0, pending: 1, ineligible: 0, unknown: 0 }, budgetStatus: "below_ceiling",
+    addedPeople: [{ candidateKey: "new", qualification: "pending" }] });
   const notification = recruitingCompletionMessage(
     { requestId: "request", target: 1, counted: 0, remaining: 1, stopped: false, shortlistedCount: 1 },
     facts, false, "请补充一名人选",

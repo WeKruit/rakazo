@@ -9,7 +9,9 @@ import {
   MIN_SEARCH_RUN_USD,
   RecruitingProfileSection,
   RecruitingResearchReadArtifactSchema,
+  RecruitingRoundAcceptanceSchema,
   RecruitingSearchReadIssueSchema,
+  RecruitingSearchTargetInputSchema,
 } from "@rakazo/contracts";
 import {
   boundDirectApprovalDetails,
@@ -36,6 +38,7 @@ import {
   withTransactionRetry,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import * as z from "zod";
 import { roleExclusionSource } from "./recruiting-source-exclusions.js";
 import { readActorArtifact } from "./artifact-read.js";
 import type { FoundEmail } from "./contact-lookup.js";
@@ -384,13 +387,26 @@ export function searchSchemaForAgent(
   }
   return {
     ...schema,
-    properties: { ...offered, requestedPeople: { type: "integer", minimum: 1 } },
+    properties: {
+      ...offered,
+      requestedPeople: { type: "integer", minimum: 1 },
+      // The request's bookkeeping travels with the dispatch (user decision 2026-12-06: one call,
+      // not three); connector-steps saves it through the same services before the search starts.
+      searchTarget: nestedSchema(RecruitingSearchTargetInputSchema),
+      roundAccepted: nestedSchema(RecruitingRoundAcceptanceSchema),
+    },
     ...withoutRequired(schema.required, "outputSchema"),
     allOf: [
       ...(Array.isArray(schema.allOf) ? schema.allOf : []),
       { anyOf: [{ required: ["runId"] }, { required: ["requestedPeople"] }] },
     ],
   };
+}
+
+/** A contract schema as one property of a tool's input schema. */
+function nestedSchema(schema: z.ZodType) {
+  const { $schema: _dialect, ...property } = z.toJSONSchema(schema, { io: "input" });
+  return property;
 }
 
 function isPeopleSearchServer(server: Pick<McpServer, "transport" | "endpoint">) {
@@ -505,6 +521,8 @@ export async function prepareAgentRun(
     metadata: _metadata,
     recheckCandidateKeys,
     requestedPeople,
+    searchTarget: _target,
+    roundAccepted: _accepted,
     ...rest
   } = args;
   // One people search (decided 2026-11-27): a run finds and grades people in one go, so people

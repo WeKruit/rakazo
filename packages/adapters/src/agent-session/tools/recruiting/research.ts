@@ -43,6 +43,7 @@ import {
   saveRecruitingPeopleSearch,
 } from "../../../recruiting-tools.js";
 import { recruitingRoundDelivery, roundOrder } from "../../../turn-end-guard.js";
+import { feedbackTool, prepareFeedbackArguments } from "./feedback.js";
 import { withWorkNote, workEstimateAfterAgentRun } from "../../../work-estimate.js";
 import { persistMessageInTransaction } from "../../run-projection.js";
 import type { ActionToolDefinition, ToolCall, ToolOutput } from "../contract.js";
@@ -724,4 +725,34 @@ async function saveAsItReturns(
     getLogger().warn("people search not saved as it returned", { error: String(error) });
     return null;
   }
+}
+
+/**
+ * A people-search dispatch carries its request's bookkeeping (user decision 2026-12-06: one call
+ * instead of recording the target, the round's acceptance and then starting the search). Before
+ * the search starts, the same recruiting_feedback approve and recruiting_research
+ * set_search_target the agent would call are run under keys derived from this call, so a replay
+ * finds their receipts; a refusal stops the dispatch with that tool's own error.
+ */
+export function searchRequestSteps(deps: RecruitingToolDeps) {
+  const research = researchTool(deps);
+  const feedback = feedbackTool(deps);
+  return async (
+    call: ToolCall,
+    tool: Pick<ConnectorTool, "route">,
+    args: Record<string, unknown>,
+  ): Promise<Record<string, unknown>> => {
+    if (tool.route?.toolName !== "agent_run") return args;
+    const { searchTarget, roundAccepted, ...search } = args;
+    if (searchTarget === undefined && roundAccepted === undefined) return args;
+    const step = (suffix: string): ToolCall => ({ ...call, invocationId: `${call.invocationId}:${suffix}` });
+    if (roundAccepted !== undefined)
+      await feedback.run(
+        prepareFeedbackArguments({ target: "round", operation: "approve", ...(roundAccepted as Record<string, unknown>) }),
+        step("round"),
+      );
+    if (searchTarget !== undefined)
+      await research.run({ operation: "set_search_target", ...(searchTarget as Record<string, unknown>) }, step("target"));
+    return search;
+  };
 }
