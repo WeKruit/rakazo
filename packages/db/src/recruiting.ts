@@ -1096,6 +1096,24 @@ export async function getRecruitingRoleSnapshot(
   );
 }
 
+/** A role's current saved requirements and preferences, as its role conversation saved them. */
+export async function readRecruitingRoleCriteria(prisma: PrismaClient, actor: Actor, roleId: string) {
+  return prisma.$transaction(
+    async (tx) => {
+      const { revision } = await roleSnapshot(tx, await requireRole(tx, actor, roleId));
+      return {
+        revision: revision.revision,
+        criteria: revision.criteria.map((criterion) => ({
+          priority: criterion.priority,
+          statement: criterionStatement(criterion.expression),
+        })),
+        preferences: [...revision.preferences],
+      };
+    },
+    { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+  );
+}
+
 export async function getRecruitingWorkspace(
   prisma: PrismaClient,
   actor: Actor,

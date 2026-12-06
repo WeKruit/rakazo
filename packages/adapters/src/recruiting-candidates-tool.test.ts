@@ -23,6 +23,7 @@ const db = vi.hoisted(() => ({
   subsetPopulation: vi.fn(),
   marks: vi.fn(async () => [] as unknown[]),
   seen: vi.fn(async (): Promise<RecruiterSeen> => ({ latestRound: null, people: new Map() })),
+  roleCriteria: vi.fn(async () => ({ revision: 1, criteria: [] as { priority: string; statement: string }[], preferences: [] as string[] })),
 }));
 vi.mock("./candidate-mail-materials.js", () => ({ readCandidateMailMaterials: db.mailMaterials }));
 const overview = vi.hoisted(() => ({ read: vi.fn() }));
@@ -50,6 +51,7 @@ vi.mock("@rakazo/db", async (original) => ({
   readRecruitingSubsetPopulation: db.subsetPopulation,
   readRecruitingResultsMarks: db.marks,
   readRecruiterSeen: db.seen,
+  readRecruitingRoleCriteria: db.roleCriteria,
 }));
 
 const actor: Actor = {
@@ -430,6 +432,21 @@ describe("native saved candidate reads", () => {
       { operation: "list", roleId: "named", brief: true }, context);
     expect(result).toMatchObject({ originalRoleReport });
     expect(db.candidates).toHaveBeenCalledWith(f.deps.prisma, actor, { roleId: "named", limit: 200 }, undefined, true);
+  });
+
+  // ref-12: Kruit described another role's criteria from memory and named a replaced comparison.
+  it("gives a list read from outside the role that role's saved requirements", async () => {
+    const f = fixture();
+    db.roleId.mockResolvedValueOnce(null);
+    const roleCriteria = { revision: 4, criteria: [{ priority: "hard", statement: "Operated distributed storage in production" }],
+      preferences: ["Checksum scrubbing for silent corruption"] };
+    db.roleCriteria.mockResolvedValueOnce(roleCriteria);
+    db.candidates.mockResolvedValueOnce({ roleId: "named", roleRevisionId: "rev", items: [], total: 0, nextCursor: null });
+    db.seen.mockResolvedValueOnce({ latestRound: null, people: new Map() });
+    const result = await executeRecruitingCandidatesTool(f.deps, trusted,
+      { operation: "list", roleId: "named", brief: true }, context);
+    expect(result).toMatchObject({ roleCriteria });
+    expect(db.roleCriteria).toHaveBeenCalledWith(f.deps.prisma, actor, "named");
   });
 
   it("returns only proven Exa grades in the brief list, including score, reason and source", async () => {

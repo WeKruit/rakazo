@@ -22,6 +22,7 @@ import {
   readRecruitingActivity,
   readRecruitingCalibrationRound,
   readRecruitingResultsMarks,
+  readRecruitingRoleCriteria,
   recordRecruitingWebMaterial,
   scoped,
 } from "@rakazo/db";
@@ -668,8 +669,15 @@ export async function executeRecruitingCandidatesTool(
             companyCounts.set(company, (companyCounts.get(company) ?? 0) + 1);
           }
         }
+        // Read from outside the role's conversation (Kruit), the list also carries the role's
+        // saved requirements: ref-12 Kruit answered "which criteria did each role use" from its
+        // own memory of an earlier hand-off and named a comparison the role had since replaced.
+        const roleCriteria = !roleId && namedRoleId
+          ? await readRecruitingRoleCriteria(deps.prisma, trusted.actor, namedRoleId)
+          : undefined;
         succeeded = true;
         return {
+          ...(roleCriteria ? { roleCriteria } : {}),
           ...(result.originalRoleReport ? { originalRoleReport: result.originalRoleReport } : {}),
           ...(result.reportReferences ? { reportReferences: result.reportReferences } : {}),
           roleId: result.roleId,
