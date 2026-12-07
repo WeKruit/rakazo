@@ -94,6 +94,7 @@ import { isUniqueViolation } from "./tools/builtin/define.js";
 
 import { RoleHandoffs } from "./claude-role-handoff.js";
 import { firstProgressLine, showsItself } from "./claude-first-progress.js";
+import { ownSearchRunning } from "../work-estimate.js";
 
 const STATE = "claude-agent-sdk";
 type Source = {
@@ -464,7 +465,7 @@ async function runClaudeQuery(
       }
     }
   }
-  let afterRenew: (() => void) | undefined;
+  let afterRenew: (() => void | Promise<void>) | undefined;
   heartbeat = setInterval(() => {
     void renewSessionLease(db, lease)
       .then((held) => {
@@ -1223,10 +1224,15 @@ async function runClaudeQuery(
           pumping = undefined;
         });
     };
-    afterRenew = () => {
+    const idle = () =>
+      !run && !submitted.size && Date.now() - lastActivity >= SESSION_HOST_TIMING.idleEvictMs;
+    afterRenew = async () => {
       pump();
-      if (!run && !submitted.size && Date.now() - lastActivity >= SESSION_HOST_TIMING.idleEvictMs)
-        close();
+      if (!idle()) return;
+      // A people search this agent started wakes it on completion; reopening from storage costs
+      // several seconds, so the session waits for that wake, then idles out as usual.
+      if (await ownSearchRunning(db, key)) lastActivity = Date.now();
+      else if (idle()) close();
     };
     const addresses = await endpoint.addresses();
     // Approval resumes can start at the native tool result, after the ordinary run facts.

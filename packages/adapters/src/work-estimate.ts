@@ -171,6 +171,28 @@ export async function runningSearchEstimates(
   }));
 }
 
+/** Whether this agent's own people search in this conversation is still running: its completion
+ * will wake the same session, so the session stays resident for it (Claude Code keeps a session
+ * open while its background tasks run and delivers each result into that live session). */
+export async function ownSearchRunning(
+  prisma: PrismaClient,
+  key: { spaceId: string; threadId: string; botId: string },
+  now = Date.now(),
+): Promise<boolean> {
+  const running = await prisma.externalEffect.findFirst({
+    where: {
+      kind: WORK_ESTIMATE_KIND,
+      status: "running",
+      spaceId: key.spaceId,
+      createdAt: { gte: new Date(now - MAX_AGE_MS) },
+      idempotencyKey: { startsWith: `${WORK_ESTIMATE_KIND}:agent_run_` },
+      run: { threadId: key.threadId, botId: key.botId },
+    },
+    select: { id: true },
+  });
+  return Boolean(running);
+}
+
 /** The role a search fills and its Results count now, so the countdown can end at the target. */
 async function savedSoFar(prisma: PrismaClient, threadId: string) {
   const thread = await prisma.thread.findUnique({
