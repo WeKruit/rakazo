@@ -21,34 +21,34 @@ monthly cap. Builds on [2026-12-07-account-plans.md](2026-12-07-account-plans.md
 
 ## Design
 
-1. **Price.** One recurring Stripe price "Sending mailbox", monthly, per unit:
-   $10 × 1.2 → **$12/mailbox/month**, plus **$50 once** for each new domain the order opens.
-   Set by the owner as Stripe price ids (`STRIPE_MAILBOX_PRICE_ID`; the domain fee as a one-time
-   line item), not in code.
-2. **Purchase.** Settings → Usage shows a meter per limit ("1 of 1 · none left") and **Extra
-   sending addresses** with a −/+ stepper and the monthly total. The first purchase goes to
-   payment; a change to a paid number is confirmed in a dialog (prorated) and applied in place;
-   coming back from payment shows "Payment received" and refreshes the meters.
-   It opens Stripe Checkout (`mode=subscription`, the mailbox price, `quantity` n) for the account's
-   own billing customer, separate from seat billing, which stays off.
-3. **Entitlement.** `account_mailbox_purchases(userId, customerId, subscriptionId, itemId, quantity,
-   status, syncedAt)`; the webhook (existing route) re-reads the subscription. The account's
-   mailbox limit = plan `mailboxLimit` + `quantity` while the subscription is active or past due.
-   `rakazo_account_plan` returns the sum, so every check (claim, propose, Usage) uses it unchanged.
-4. **Delivery: payment places the order.** We do not buy ahead (user 12-07 14:35). When a paid
-   quantity exceeds the mailboxes the account holds, the server first takes a pool mailbox if one
-   is there (the owner's internal stock), else places one `pre_warmed_up` order for the paid
-   number on a domain from the pre-warmed list, charging the $50 domain fee for each new domain.
-   Nothing is bought beyond what the customer paid for (open: whether a pre-warmed domain must be
-   bought with a fixed number of mailboxes; the simulation quote answers it). The order is a receipt-backed external effect (idempotency key per purchase
-   increment), quoted with `simulation: true` first; the delivered accounts are adopted the usual
-   way. If no pre-warmed domain is available, support is told at once and the account takes a pool
-   mailbox when one appears.
-5. **Fewer mailboxes / cancel.** Quantity down or cancel in the Customer Portal; on sync, the account
-   keeps its plan's mailboxes plus the paid quantity; the extras it no longer pays for are cancelled
-   with the mail service at the end of the period (sending history stays with the role campaigns).
-6. **Restock (step 2, after this).** For free-plan sign-ups, keep a small pool topped up the same
-   way, under a monthly spend cap set by the owner (new spend, the user's call).
+Quote (12-07, simulation, no order): one pre-warmed domain comes with exactly 5 Google mailboxes,
+$5/mailbox/month + $15/domain/year. User 12-07 17:32: sell in **packs of 5** (one pack = one new
+domain), mailbox price + 20%.
+
+1. **Price.** Two Stripe prices the owner creates, set by id, not in code:
+   `STRIPE_MAILBOX_PRICE_ID` recurring **$30/pack/month** (5 × $6) and
+   `STRIPE_MAILBOX_SETUP_PRICE_ID` one-time **$50/pack** (the new domain).
+2. **Purchase.** Settings → Usage: meters per limit, then **Extra sending addresses** with a −/+
+   stepper in packs ("1 pack · 5 addresses"), the monthly total and the one-time domain fee for
+   the packs added. The first purchase opens Checkout (`mode=subscription`, pack price × n plus
+   setup price × n); adding packs later updates the subscription item quantity with
+   `add_invoice_items` (setup × added packs), confirmed in a dialog.
+3. **Entitlement.** `account_mailbox_purchases.quantity` stores paid **mailboxes** (packs × 5,
+   written by sync from the Stripe quantity); `rakazo_account_plan` adds it to the plan's limit
+   while the subscription is trialing, active or past due (unchanged).
+4. **Delivery: payment places the order.** We never buy ahead or pool leftovers (user 12-07
+   14:35). Sync enqueues `mailbox.order` for the account when paid packs exceed the packs it has
+   ordered (`account_mailbox_orders`, one row per pack, unique per account and pack number, so a
+   retried webhook orders once). The job takes a domain from the pre-warmed list and places one
+   `pre_warmed_up` order for it; then it reads the mail service's accounts on that domain until
+   the 5 mailboxes exist and assigns them to the account (`sending_mailbox_assignments`, not
+   pooled). Adoption as senders then runs the usual way on the next mail call. The shared stage
+   (`RAKAZO_INTERNAL_DELIVERY_ONLY=true`) orders with `simulation: true` only, since stage and
+   production share one mail-service workspace. A failed order tells support at once.
+5. **Fewer packs / cancel.** In the Customer Portal; the paid mailboxes drop on sync. Taking back
+   the extra mailboxes is a follow-up (open).
+6. **Free plan's first address** still comes from the owner's pool (#2148); paid packs never
+   touch the pool.
 
 ## Testing
 
