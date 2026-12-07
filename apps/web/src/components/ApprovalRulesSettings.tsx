@@ -33,7 +33,8 @@ function describeRule(rule: ActionApprovalRule): string {
   return t`Allow ${rule.matchValue} without asking`;
 }
 
-export function ApprovalRulesSettings() {
+/** Tool-name and computer-site rules name developer pieces, so only the deployment owner sees them. */
+export function ApprovalRulesSettings({ developer = false }: { developer?: boolean }) {
   const { t } = useLingui();
   const toolNameId = useId();
   const [rules, setRules] = useState<ActionApprovalRule[]>([]);
@@ -131,100 +132,104 @@ export function ApprovalRulesSettings() {
           <Trans>Ask before purchases</Trans>
         </Button>
       </div>
-      <details className="mt-4 text-sm">
-        <summary className="cursor-pointer text-foreground/75">
-          <Trans>Rules for a specific tool</Trans>
-        </summary>
-        <form
-          className="mt-3 space-y-2"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void addRule("require_approval", "tool", toolName);
-          }}
-        >
-          <Label htmlFor={toolNameId}>
-            <Trans>Tool name</Trans>
-          </Label>
-          <div className="flex gap-2">
-            <Input
-              id={toolNameId}
-              aria-label={t`Tool name`}
-              value={toolName}
-              onChange={(event) => setToolName(event.target.value)}
-              placeholder="mcp__service__tool"
-              maxLength={200}
-              disabled={loading || savingRule !== null}
-            />
-            <Button
-              type="submit"
-              variant="outline"
-              disabled={loading || savingRule !== null || !toolName.trim()}
-            >
-              <Trans>Ask first</Trans>
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={loading || savingRule !== null || !toolName.trim()}
-              onClick={() => void addRule("block", "tool", toolName)}
-            >
-              <Trans>Block</Trans>
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={loading || savingRule !== null || !toolName.trim()}
-              onClick={() => void addRule("hide", "tool", toolName)}
-            >
-              <Trans>Hide</Trans>
-            </Button>
-          </div>
-        </form>
-      </details>
-      <div className="mt-5 flex items-start gap-3">
-        <Switch
-          id={sitesLimitId}
-          className="mt-0.5"
-          checked={Boolean(sitesLimit)}
-          disabled={loading || savingRule !== null}
-          onCheckedChange={(checked) =>
-            void (checked
-              ? addRule("block", "egress", "*")
-              : sitesLimit && removeRule(sitesLimit.id))
-          }
-        />
-        <div className="flex-1">
-          <Label htmlFor={sitesLimitId} className="text-[14px] font-normal text-foreground/75">
-            <Trans>Computer reaches only allowed sites</Trans>
-          </Label>
-          {sitesLimit ? (
+      {developer ? (
+        <>
+          <details className="mt-4 text-sm">
+            <summary className="cursor-pointer text-foreground/75">
+              <Trans>Rules for a specific tool</Trans>
+            </summary>
             <form
-              className="mt-2 flex gap-2"
+              className="mt-3 space-y-2"
               onSubmit={(event) => {
                 event.preventDefault();
-                void addRule("always_allow", "egress", site);
+                void addRule("require_approval", "tool", toolName);
               }}
             >
-              <Input
-                id={siteId}
-                aria-label={t`Allowed site`}
-                value={site}
-                onChange={(event) => setSite(event.target.value)}
-                placeholder="example.com"
-                maxLength={253}
-                disabled={loading || savingRule !== null}
-              />
-              <Button
-                type="submit"
-                variant="outline"
-                disabled={loading || savingRule !== null || !site.trim()}
-              >
-                <Trans>Allow</Trans>
-              </Button>
+              <Label htmlFor={toolNameId}>
+                <Trans>Tool name</Trans>
+              </Label>
+              <div className="flex gap-2">
+                <Input
+                  id={toolNameId}
+                  aria-label={t`Tool name`}
+                  value={toolName}
+                  onChange={(event) => setToolName(event.target.value)}
+                  placeholder="mcp__service__tool"
+                  maxLength={200}
+                  disabled={loading || savingRule !== null}
+                />
+                <Button
+                  type="submit"
+                  variant="outline"
+                  disabled={loading || savingRule !== null || !toolName.trim()}
+                >
+                  <Trans>Ask first</Trans>
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={loading || savingRule !== null || !toolName.trim()}
+                  onClick={() => void addRule("block", "tool", toolName)}
+                >
+                  <Trans>Block</Trans>
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={loading || savingRule !== null || !toolName.trim()}
+                  onClick={() => void addRule("hide", "tool", toolName)}
+                >
+                  <Trans>Hide</Trans>
+                </Button>
+              </div>
             </form>
-          ) : null}
-        </div>
-      </div>
+          </details>
+          <div className="mt-5 flex items-start gap-3">
+            <Switch
+              id={sitesLimitId}
+              className="mt-0.5"
+              checked={Boolean(sitesLimit)}
+              disabled={loading || savingRule !== null}
+              onCheckedChange={(checked) =>
+                void (checked
+                  ? addRule("block", "egress", "*")
+                  : sitesLimit && removeRule(sitesLimit.id))
+              }
+            />
+            <div className="flex-1">
+              <Label htmlFor={sitesLimitId} className="text-[14px] font-normal text-foreground/75">
+                <Trans>Computer reaches only allowed sites</Trans>
+              </Label>
+              {sitesLimit ? (
+                <form
+                  className="mt-2 flex gap-2"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    void addRule("always_allow", "egress", site);
+                  }}
+                >
+                  <Input
+                    id={siteId}
+                    aria-label={t`Allowed site`}
+                    value={site}
+                    onChange={(event) => setSite(event.target.value)}
+                    placeholder="example.com"
+                    maxLength={253}
+                    disabled={loading || savingRule !== null}
+                  />
+                  <Button
+                    type="submit"
+                    variant="outline"
+                    disabled={loading || savingRule !== null || !site.trim()}
+                  >
+                    <Trans>Allow</Trans>
+                  </Button>
+                </form>
+              ) : null}
+            </div>
+          </div>
+        </>
+      ) : null}
       {error ? <p className="mt-3 text-[13px] text-destructive">{error}</p> : null}
       {loading ? (
         <p className="mt-4 text-[13px] text-muted-foreground">

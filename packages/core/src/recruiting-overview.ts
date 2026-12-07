@@ -231,8 +231,11 @@ async function bookingsRole(
     sourceMs,
     true,
   );
+  // With no calendar connected there is nothing to read, so no booking is unknown either.
   const calendarRead =
-    calendar?.roleId === base.roleId && ["ready", "empty"].includes(calendar.status)
+    calendar?.roleId === base.roleId &&
+    (["ready", "empty"].includes(calendar.status) ||
+      (calendar.status === "not_checked" && !calendar.connections.length))
       ? calendar
       : undefined;
   if (!calendar)

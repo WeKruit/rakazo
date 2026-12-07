@@ -78,6 +78,7 @@ import {
   GMAIL_REPLY_HEADERS,
   GMAIL_SENDER,
 } from "./gmail-reply-approval.js";
+import { ProviderLimitPause, providerLimitMessage } from "./provider-limit.js";
 import { accountGmailOriginal, accountGmailOriginalTools, gmailReadScope, gmailRoleScope, readableGmailIds, requireGmailMailId } from "./gmail-role-mail.js";
 import { googleCalendarToolResult, readCalendarResult } from "./google-calendar-approval.js";
 import {
@@ -853,6 +854,8 @@ export class McpConnector implements ConnectorProvider {
    * `refused` marks a connection whose provider refused a call outright (access or setup): its
    * tools are left out and its calls answered without the provider until the window ends.
    */
+  /** Connections whose provider answered 429, left alone until its limit window ends. */
+  private readonly providerLimits = new ProviderLimitPause();
   private readonly discoveryFailures = new Map<
     string,
     {
@@ -1327,6 +1330,11 @@ export class McpConnector implements ConnectorProvider {
           type: "error",
           message: await this.refusedMessage(call.route.toolName, assignment.server.id, context),
         };
+        return;
+      }
+      const limitedUntil = this.providerLimits.until(this.sessionKey(assignment.server, context));
+      if (limitedUntil) {
+        yield { type: "error", message: providerLimitMessage(assignment.server.name, limitedUntil) };
         return;
       }
       calledServer = assignment.server;
@@ -1902,6 +1910,8 @@ export class McpConnector implements ConnectorProvider {
         ),
       };
     } catch (error) {
+      if (calledServer && error instanceof SdkHttpError && error.status === 429)
+        this.providerLimits.record(this.sessionKey(calledServer, context), undefined);
       // A known rate limit leaves the session healthy. Other thrown calls keep the existing
       // reconnect and uncertain-outcome handling for transport or authentication failures.
       const secrets = material ? oauthMaterialSecrets(material) : [];
@@ -2998,6 +3008,12 @@ export class McpConnector implements ConnectorProvider {
       const input = historyInput ?? mailboxInput ?? contactInput!;
       const authorize = () => this.authorizeInstantlyRest(call, context, redactions);
       const credential = await authorize();
+      const limitKey = `instantly-rest ${credential.server.id} ${credential.secretId}`;
+      const limitedUntil = this.providerLimits.until(limitKey);
+      if (limitedUntil) {
+        yield { type: "error", message: providerLimitMessage("The email service", limitedUntil) };
+        return;
+      }
       const accountMailboxRead = Boolean(context.accountWideConversation && !isHistory);
       let emailScope: Awaited<ReturnType<typeof this.instantlyCampaignScope>>;
       try {
@@ -3174,6 +3190,8 @@ export class McpConnector implements ConnectorProvider {
       if (!response.ok) {
         rejectedStatus = response.status;
         rejectedCode = instantlyErrorCode(text);
+        if (response.status === 429)
+          this.providerLimits.record(limitKey, response.headers.get("retry-after"));
         throw new Error("Email read request rejected");
       }
       if (truncated) {

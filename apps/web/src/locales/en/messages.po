@@ -5253,8 +5253,8 @@ msgid "Running · Stop"
 msgstr "Running · Stop"
 
 #: src/components/LiveWork.tsx
-msgid "Running a step"
-msgstr "Running a step"
+msgid "Working on it"
+msgstr "Working on it"
 
 #: src/pages/RoutineEditor.tsx
 msgid "Running…"
@@ -6669,3 +6669,39 @@ msgstr "Your tasks"
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Your unsaved changes will be lost."
 msgstr "Your unsaved changes will be lost."
+
+#: src/components/LiveWork.tsx
+msgid "Finding email addresses"
+msgstr "Finding email addresses"
+
+#: src/components/LiveWork.tsx
+msgid "Searched candidates"
+msgstr "Searched candidates"
+
+#: src/components/LiveWork.tsx
+msgid "Found the candidate"
+msgstr "Found the candidate"
+
+#: src/components/LiveWork.tsx
+msgid "Assessed candidates"
+msgstr "Assessed candidates"
+
+#: src/components/LiveWork.tsx
+msgid "Drafted an email"
+msgstr "Drafted an email"
+
+#: src/components/LiveWork.tsx
+msgid "Planned the interview"
+msgstr "Planned the interview"
+
+#: src/components/LiveWork.tsx
+msgid "Saved the role"
+msgstr "Saved the role"
+
+#: src/components/LiveWork.tsx
+msgid "Recorded feedback"
+msgstr "Recorded feedback"
+
+#: src/pages/Artifacts.tsx
+msgid "Files"
+msgstr "Files"
