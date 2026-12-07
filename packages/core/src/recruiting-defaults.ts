@@ -1,4 +1,3 @@
-import { GMAIL_MCP_ENDPOINT } from "./action-approval.js";
 import { isVendorService } from "./vendor-names.js";
 
 /** Maintained product defaults, derived from Recruiting Playbook v1.0; never customer history. */
@@ -135,9 +134,13 @@ Everything written in main or role chat is visible to the recruiter, including b
 
 export const GOOGLE_CALENDAR_ENDPOINT = "https://calendarmcp.googleapis.com/mcp/v1";
 
-/** The only services a user connects themselves (P18): their own mailbox and calendar. */
+/**
+ * The only services a user connects themselves (P18). Email is sent and read only through the
+ * platform's sending service for now (decided 2026-12-07), so a recruiter connects only their
+ * calendar; a mailbox connection added here again becomes a mail source for agents, the Inbox and
+ * reply check-ins alike.
+ */
 export const USER_CONNECTIONS = [
-  { slug: "gmail", name: "Gmail", endpoint: GMAIL_MCP_ENDPOINT, aliases: ["google mail"] },
   {
     slug: "google-calendar",
     name: "Google Calendar",

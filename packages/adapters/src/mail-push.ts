@@ -1,7 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { JobPublisher } from "@rakazo/adapter-kit";
 import { recruitingCheckinStartJob } from "@rakazo/adapter-kit";
-import { GMAIL_MCP_ENDPOINT, INSTANTLY_MCP_ENDPOINT } from "@rakazo/core";
+import { GMAIL_MCP_ENDPOINT, INSTANTLY_MCP_ENDPOINT, userConnectionAt } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { offerAccountMailboxCheckins } from "./candidate-mail-scan.js";
@@ -258,6 +258,8 @@ export async function watchGmailMailboxes(input: {
   topic: string;
   signal?: AbortSignal;
 }): Promise<Map<string, GmailServer[]>> {
+  // A recruiter's own mailbox is a mail source only while it is a user connection.
+  if (!userConnectionAt(GMAIL_MCP_ENDPOINT)) return new Map();
   const servers = await input.prisma.mcpServer.findMany({
     where: { endpoint: GMAIL_MCP_ENDPOINT, enabled: true },
     select: {

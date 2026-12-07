@@ -729,7 +729,9 @@ describe("sweepRecruitingCheckins", () => {
     // Roles that email people are offered too, not only CRM-linked ones.
     const where = (prisma.thread.findMany as ReturnType<typeof vi.fn>).mock.calls[0]![0].where;
     expect(where.OR[0].activeRecruitingRole.OR).toContainEqual({ id: { in: ["sending-role"] } });
-    expect(where.OR[1]).toEqual({ id: { in: ["main", "gmail-thread"] } });
+    // A conversation that sent through a stored Gmail connection is not, since mail goes only
+    // through the platform sending service.
+    expect(where.OR[1]).toEqual({ id: { in: ["main"] } });
   });
 });
 

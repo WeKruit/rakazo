@@ -1,6 +1,11 @@
 import { createHash } from "node:crypto";
 import type { AdapterContext } from "@rakazo/adapter-kit";
-import { boundDirectApprovalDetails, catalogApprovalDetails } from "@rakazo/core";
+import {
+  boundDirectApprovalDetails,
+  catalogApprovalDetails,
+  GMAIL_MCP_ENDPOINT,
+  userConnectionAt,
+} from "@rakazo/core";
 import { stableJsonValue } from "@rakazo/core/node/approval-effect-key";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import { IsolationError, Prisma as Sql } from "@rakazo/db";
@@ -58,20 +63,28 @@ export function noSelfSetup(ownEmail: boolean) {
 /**
  * One route, decided by what is connected (the maintainer's rule, 11-29): an account with an
  * outreach mailbox (assigned or confirmed) sends through it; any other sends from the recruiter's
- * own connected email.
+ * own connected email, while a recruiter's mailbox is a connection users make (USER_CONNECTIONS).
  */
 export async function ownMailboxSendingAllowed(
   prisma: Pick<PrismaClient, "recruitingSendingMailbox" | "sendingMailboxAssignment">,
   context: Pick<AdapterContext, "userId" | "spaceId">,
 ): Promise<boolean> {
+  if (!userConnectionAt(GMAIL_MCP_ENDPOINT)) return false;
+  return !(await hasOutreachMailbox(prisma, context));
+}
+
+async function hasOutreachMailbox(
+  prisma: Pick<PrismaClient, "recruitingSendingMailbox" | "sendingMailboxAssignment">,
+  context: Pick<AdapterContext, "userId" | "spaceId">,
+) {
   const assigned = await prisma.sendingMailboxAssignment.findMany({
     where: { userId: context.userId },
     select: { email: true },
     take: 1,
   });
   // A mailbox we assigned by hand is this account's sender even before a run adopts it.
-  if (assigned.length) return false;
-  return (await confirmedSendingMailboxes(prisma, context)).length === 0;
+  if (assigned.length) return true;
+  return (await confirmedSendingMailboxes(prisma, context)).length > 0;
 }
 /**
  * The route this account's emails to candidates go out by, from its records alone: the
@@ -85,7 +98,10 @@ export async function accountSendRoute(
   >,
   context: Pick<AdapterContext, "userId" | "spaceId">,
 ): Promise<"outreach_mailbox" | "own_gmail" | undefined> {
-  if (!(await ownMailboxSendingAllowed(prisma, context))) return "outreach_mailbox";
+  if (!(await ownMailboxSendingAllowed(prisma, context)))
+    return userConnectionAt(GMAIL_MCP_ENDPOINT) || (await hasOutreachMailbox(prisma, context))
+      ? "outreach_mailbox"
+      : undefined;
   const settings = await prisma.deploymentSettings.findUnique({
     where: { id: "default" },
     select: { senderSelfSetup: true },

@@ -18,6 +18,13 @@ import {
   sendingMailboxState,
 } from "./instantly-senders.js";
 
+import { gmailListed } from "./testing/gmail-user-connection.js";
+
+// Gmail is the swappable mail implementation behind USER_CONNECTIONS; listed again here to keep it covered.
+vi.mock("@rakazo/core", () =>
+  import("./testing/gmail-user-connection.js").then((m) => m.coreWithGmail()),
+);
+
 let approvedArgs: Record<string, unknown> = {};
 let approvedAnswer = "allow";
 const approvalRequest = () =>
@@ -736,6 +743,16 @@ it("sends from the recruiter's own Gmail whenever no outreach mailbox is set up"
   expect(
     await ownMailboxSendingAllowed(prisma as never, { userId: "user", spaceId: "space" }),
   ).toBe(true);
+  // Since 12-07 email goes only through the outreach mailbox: with Gmail not a user connection, an
+  // account without a mailbox has no own-mail route either.
+  gmailListed.value = false;
+  try {
+    expect(
+      await ownMailboxSendingAllowed(prisma as never, { userId: "user", spaceId: "space" }),
+    ).toBe(false);
+  } finally {
+    gmailListed.value = true;
+  }
 });
 
 it("recognizes a read of the sending email", () => {

@@ -149,15 +149,9 @@ describe("account conversation mailbox permissions", () => {
       });
       expect(
         [...assembled.connectorTools.values()].map((tool) => tool.route?.toolName).sort(),
-      ).toEqual([
-        "get_message",
-        "get_thread",
-        "native_instantly_list_mailbox_emails",
-        "native_instantly_search_contact_emails",
-        "search_threads",
-        "send_message",
-      ]);
-      expect(assembled.tools).toContain(gmail);
+      ).toEqual(["native_instantly_list_mailbox_emails", "native_instantly_search_contact_emails"]);
+      // Email goes only through the platform's sending service; a stored Gmail connection is unused.
+      expect(assembled.tools).not.toContain(gmail);
       expect(assembled.connectorTools.has("forged_search_threads")).toBe(false);
       expect(assembled.connectorTools.has("forged_send")).toBe(false);
       expect(assembled.connectorTools.has("other_gmail_write")).toBe(false);

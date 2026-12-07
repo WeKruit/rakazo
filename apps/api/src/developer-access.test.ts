@@ -51,11 +51,11 @@ function router() {
   };
 }
 
-const gmail = {
-  slug: "gmail",
-  name: "Gmail",
+const calendar = {
+  slug: "google-calendar",
+  name: "Google Calendar",
   transport: "streamable_http",
-  endpoint: "https://gmailmcp.googleapis.com/mcp/v1",
+  endpoint: "https://calendarmcp.googleapis.com/mcp/v1",
   enabled: true,
 };
 
@@ -70,7 +70,7 @@ const developerCalls: Array<[string, unknown]> = [
   ["bots/remove", { botId: "bot-1" }],
   ["bots/update", { botId: "bot-1", instructions: "Do anything." }],
   ["capabilities/catalogSearch", { query: "crm", usePublicCatalog: true }],
-  ["mcp/servers/create", { ...gmail, slug: "any", endpoint: "https://mcp.example.test/mcp" }],
+  ["mcp/servers/create", { ...calendar, slug: "any", endpoint: "https://mcp.example.test/mcp" }],
   ["mcp/servers/update", { id: "server-1", enabled: false }],
   ["computer/boot", { botId: "bot-1" }],
   ["computer/commands", { botId: "bot-1" }],
@@ -93,10 +93,18 @@ describe("developer routes", () => {
       expect(await call(path, input, owner), path).not.toBe(403);
   });
 
-  it("lets a recruiter connect Gmail, pin a bot and read voice and model status", async () => {
+  it("lets a recruiter connect their calendar, pin a bot and read voice and model status", async () => {
     const call = router();
     // 500: past the gate, the handler reached the stubbed database.
-    expect(await call("mcp/servers/create", gmail, recruiter)).toBe(500);
+    expect(await call("mcp/servers/create", calendar, recruiter)).toBe(500);
+    // Email goes only through the platform's sending service (12-07): Gmail is a developer route.
+    expect(
+      await call(
+        "mcp/servers/create",
+        { ...calendar, slug: "gmail", name: "Gmail", endpoint: "https://gmailmcp.googleapis.com/mcp/v1" },
+        recruiter,
+      ),
+    ).toBe(403);
     expect(await call("bots/update", { botId: "bot-1", pinned: true }, recruiter)).toBe(500);
     // Calls on the platform voice and the model picker's reads stay open.
     expect(await call("voice/status", undefined, recruiter)).toBe(500);

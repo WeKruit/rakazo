@@ -44,6 +44,23 @@ vi.mock("../components/integrations/IntegrationSetup", () => ({
     );
   },
 }));
+// Gmail is the swappable mail implementation behind USER_CONNECTIONS (email goes only through the
+// platform since 12-07); listed again here to keep its connect and grant flows covered.
+const connections = vi.hoisted(() => ({ gmail: true }));
+vi.mock("@rakazo/core", async (original) => {
+  const core = await original<typeof import("@rakazo/core")>();
+  const gmail = { slug: "gmail", name: "Gmail", endpoint: core.GMAIL_MCP_ENDPOINT, aliases: [] };
+  return {
+    ...core,
+    get USER_CONNECTIONS() {
+      return connections.gmail ? [gmail, ...core.USER_CONNECTIONS] : core.USER_CONNECTIONS;
+    },
+    userConnectionAt: (endpoint: string | null | undefined) =>
+      connections.gmail && endpoint?.replace(/\/$/, "") === core.GMAIL_MCP_ENDPOINT
+        ? gmail
+        : core.userConnectionAt(endpoint),
+  };
+});
 vi.mock("@lingui/react/macro", () => ({
   Trans: ({ children }: { children?: ReactNode }) => children,
   Plural: () => null,
@@ -496,7 +513,8 @@ it("retains native management only in developer view", async () => {
   expect(api.capabilities).toHaveBeenCalledTimes(1);
 });
 
-it("offers ordinary users only Gmail and Google Calendar, with no app search or server configuration", async () => {
+it("offers ordinary users only Google Calendar, with no app search or server configuration", async () => {
+  connections.gmail = false;
   const { IntegrationSetup } = await vi.importActual<
     typeof import("../components/integrations/IntegrationSetup")
   >("../components/integrations/IntegrationSetup");
@@ -507,13 +525,14 @@ it("offers ordinary users only Gmail and Google Calendar, with no app search or 
     expect(host.querySelector('input[aria-label="Search apps"]')).toBeNull();
     expect(host.querySelector("form")).toBeNull();
     expect(host.querySelector('[data-testid="featured-apps"]')?.textContent).toBe(
-      "GmailConnectGoogle CalendarConnect",
+      "Google CalendarConnect",
     );
     expect(host.querySelector('input[aria-label="Server URL"]')).toBeNull();
     expect(host.textContent).not.toMatch(/MCP|integrations\.sh|Client ID|API key/);
     expect(api.connect).not.toHaveBeenCalled();
     expect(api.search).not.toHaveBeenCalled();
   } finally {
+    connections.gmail = true;
     await act(async () => root.unmount());
   }
 });

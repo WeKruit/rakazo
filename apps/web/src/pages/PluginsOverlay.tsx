@@ -472,7 +472,7 @@ export function PluginsOverlay({
     };
   }, [developerView, detailKey, toolsTick]);
 
-  // A recruiter connects only their Gmail and calendar (P18); the rest of the catalog, and apps
+  // A recruiter connects only what USER_CONNECTIONS lists (P18); the rest of the catalog, and apps
   // connected from it before, stay with the deployment owner's view.
   const featuredTiles = useMemo(
     () =>

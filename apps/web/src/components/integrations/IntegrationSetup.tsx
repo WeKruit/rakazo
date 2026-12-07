@@ -1,6 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { IntegrationCatalogResult, IntegrationSetupState } from "@rakazo/contracts";
-import { GOOGLE_CALENDAR_ENDPOINT } from "@rakazo/core";
+import { USER_CONNECTIONS } from "@rakazo/core";
 import { Button, Input } from "@rakazo/ui-web";
 import { Check } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
@@ -11,19 +11,17 @@ import { errorText } from "../../lib/user-error";
 
 type Choice = "direct" | "composio" | "pipedream" | "executor";
 
-/** The only accounts a recruiter connects (P18): their mailbox and calendar. */
-const FEATURED_APPS = [
-  {
-    name: "Gmail",
-    endpoint: "https://gmailmcp.googleapis.com/mcp/v1",
-    logo: "/connectors/gmail.png",
-  },
-  {
-    name: "Google Calendar",
-    endpoint: GOOGLE_CALENDAR_ENDPOINT,
-    logo: "/connectors/google-calendar.png",
-  },
-];
+const LOGOS: Record<string, string> = {
+  gmail: "/connectors/gmail.png",
+  "google-calendar": "/connectors/google-calendar.png",
+};
+/** The only accounts a recruiter connects (P18), as USER_CONNECTIONS lists them. */
+const featuredApps = () =>
+  USER_CONNECTIONS.map((connection) => ({
+    name: connection.name,
+    endpoint: connection.endpoint,
+    logo: LOGOS[connection.slug],
+  }));
 
 export function IntegrationSetup({
   onDone,
@@ -281,7 +279,7 @@ export function IntegrationSetup({
         <>
           {productView ? (
             <div className="space-y-2" data-testid="featured-apps">
-              {FEATURED_APPS.map((app) => (
+              {featuredApps().map((app) => (
                 <div key={app.endpoint} className="flex items-center justify-between gap-3">
                   <span className="flex min-w-0 items-center gap-3">
                     <img src={app.logo} alt="" className="size-6 shrink-0 object-contain" />

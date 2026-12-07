@@ -5210,10 +5210,10 @@ describe("local native Instantly campaign and lead tools", () => {
       id: "role-3",
       title: "PM",
     }));
-    // With no outreach mailbox, the refusal names the route this account has: the recruiter's Gmail.
+    // With no outreach mailbox, the refusal says none is set up: email goes only through one.
     expect((await f.run("ensure_role_campaign", { role_id: "role-3" }))[0]).toMatchObject({
       type: "error",
-      message: expect.stringContaining("sends from the recruiter's own Gmail"),
+      message: expect.stringContaining("No sending mailbox is set up for this account yet"),
     });
   });
 

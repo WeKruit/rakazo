@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { AdapterContext, ConnectorProvider, JobPublisher } from "@rakazo/adapter-kit";
 import { recruitingCheckinStartJob } from "@rakazo/adapter-kit";
 import type { Actor, RecruitingCorrespondence } from "@rakazo/contracts";
-import { GMAIL_MCP_ENDPOINT, INSTANTLY_MCP_ENDPOINT } from "@rakazo/core";
+import { GMAIL_MCP_ENDPOINT, INSTANTLY_MCP_ENDPOINT, userConnectionAt } from "@rakazo/core";
 import { type PrismaClient, recruitingGlobalGroupId, type ThreadEvents } from "@rakazo/db";
 import { admitCandidateArrival, matchingCandidateMailRoles, reconcileSavedCandidateReplies } from "./candidate-mail-arrival.js";
 import { GMAIL_MAILBOX_PROFILE } from "./gmail-message.js";
@@ -26,12 +26,12 @@ const DAY = 24 * 60 * 60 * 1000;
 export const CHECKIN_ACTIVE_WITHIN_MS = 14 * DAY;
 const OVERLAP = 5 * 60 * 1000;
 
-// Every recruiting account has a connector catalog. Poll only a connected Gmail mailbox,
-// a registered sender or a platform mailbox assigned to this account.
+// Every recruiting account has a connector catalog. Poll only a connected Gmail mailbox (while a
+// recruiter's own mailbox is a user connection), a registered sender or an assigned platform mailbox.
 const receivingSource = {
   enabled: true,
   OR: [
-    { endpoint: GMAIL_MCP_ENDPOINT, secretId: { not: null } },
+    ...(userConnectionAt(GMAIL_MCP_ENDPOINT) ? [{ endpoint: GMAIL_MCP_ENDPOINT, secretId: { not: null } }] : []),
     { endpoint: INSTANTLY_MCP_ENDPOINT, recruitingSendingMailboxes: { some: {} } },
     {
       endpoint: INSTANTLY_MCP_ENDPOINT, slug: "instantly", secretId: null,
