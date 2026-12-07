@@ -21,9 +21,17 @@ A full copy of production for development and test runs, so they never block pro
 - A deploy runs only the release migrations, the recreate and a health check; unit tests are the PR's own check before merge and are not rerun. A test deploy passes after the health wave (`regression.mjs --suite staging-quick`: sign-in, the pages, a fact told to Kruit and recalled, one role opened; about a minute). The full gate (browser regressions and the simulated recruiter) runs once after the deploy. `RELEASE_TARGET=test release-cloud.sh <SHA> journeys` runs the full staging journeys, the one paid test run, once a day after a batch deploy: the first question within 4 s, a progress question, a mid-search requirement, a find-20 whose server restarts mid-search and still reaches its target, and a bare "再来点" (about 15 minutes, searches capped at 20 people, nothing sent). Both need `RELEASE_CASES` and the test account (`RAKAZO_EMAIL`/`RAKAZO_PASSWORD`).
 - A production deploy refuses a commit whose code (outside `docs/`) has not passed on the test environment. Rollbacks are exempt; `RELEASE_SKIP_TEST_ENV=<short SHA>` is the explicit emergency override.
 
+## Plans and the sending mailbox pool
+
+Every account is on a plan (no assignment = `free`: 1 sending address, 20 people contacted, 50 shortlisted; `pro` 10 addresses, `team` 100, no other limits; accounts that existed before plans are on `existing`, 1000 addresses, no other limits). The server enforces the limits; the deployment owner and operator accounts are not held to them. Design: [../superpowers/plans/2026-12-07-account-plans.md](../superpowers/plans/2026-12-07-account-plans.md). Signed in as the deployment owner:
+
+- `POST /rpc/deployment/setAccountPlan` with `{"json":{"accountEmail":"…","planId":"pro"}}` moves an account to a plan.
+- `POST /rpc/deployment/upsertPlan` with `{"json":{"id":"pro","name":"Pro","mailboxLimit":10,"contactedPeopleLimit":null,"shortlistLimit":null}}` adds or changes a plan (null = no limit).
+- `POST /rpc/deployment/addPoolMailboxes` with `{"json":{"mailboxes":["…"]}}` adds ready (pre-warmed) mailboxes of the outreach account to the pool. An account on a plan with room and no sending address takes one on its first mail action, under its own name; a recruiter who asks for another address gets the next one while the plan allows. `deployment.get` shows the plans and how many pool mailboxes are left, and the support address gets one email a day while fewer than three are left. Staging and production share the outreach account, so give each environment's pool different mailboxes.
+
 ## Giving an onboarded account a sending mailbox
 
-Outreach goes through the product's shared outreach account. Accounts we onboard by hand get one of its existing mailboxes; recruiters cannot set one up themselves.
+Outreach goes through the product's shared outreach account. Besides the pool, the owner can give an account one of its existing mailboxes by hand; recruiters cannot buy one themselves.
 
 1. Pick a mailbox no other account or campaign uses.
 2. Signed in as the deployment owner, call `POST /rpc/deployment/assignSendingMailbox` with `{"json":{"accountEmail":"<the account's sign-in email>","mailbox":"<mailbox>","displayName":"<name candidates see>"}}`. An empty `displayName` keeps the mailbox's current name. A mailbox already held by another account is refused.

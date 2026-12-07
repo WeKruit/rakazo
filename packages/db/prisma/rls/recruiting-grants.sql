@@ -3,6 +3,12 @@ BEGIN;
 GRANT USAGE ON SCHEMA public TO rakazo_actor;
 GRANT EXECUTE ON FUNCTION public.rakazo_account_display_name(text) TO rakazo_actor;
 GRANT EXECUTE ON FUNCTION public.rakazo_account_operator(text, text) TO rakazo_actor;
+GRANT EXECUTE ON FUNCTION public.rakazo_account_plan(text) TO rakazo_actor;
+GRANT EXECUTE ON FUNCTION public.rakazo_account_mailbox_count(text) TO rakazo_actor;
+GRANT EXECUTE ON FUNCTION public.rakazo_account_contacted(text, text[]) TO rakazo_actor;
+GRANT EXECUTE ON FUNCTION public.rakazo_claim_pool_mailbox(text, integer) TO rakazo_actor;
+GRANT EXECUTE ON FUNCTION public.rakazo_release_pool_mailbox(text, text) TO rakazo_actor;
+GRANT EXECUTE ON FUNCTION public.rakazo_mailbox_pool_left() TO rakazo_actor;
 DO $grants$
 DECLARE
   protected_table regclass;

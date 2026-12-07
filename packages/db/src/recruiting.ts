@@ -125,6 +125,7 @@ import {
 } from "@rakazo/core";
 import { mcpObject, stableJsonValue } from "@rakazo/core/node/approval-effect-key";
 import { getLogger } from "@rakazo/logging";
+import { accountPlan, requirePlanRoom } from "./account-plans.js";
 import type { PrismaClient } from "./client.js";
 import { Prisma } from "./client.js";
 import { appendEventInTransaction } from "./events.js";
@@ -7186,6 +7187,11 @@ async function setCandidateShortlistInTransaction(
       shortlisted: candidate.shortlisted,
       revision: candidate.revision,
     };
+  if (input.shortlisted) {
+    // One shortlist at a time per account, so parallel adds cannot pass the plan's limit together.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`account-plan-shortlist:${actor.userId}`}, 0))`;
+    requirePlanRoom(await accountPlan(tx, actor.userId), "shortlist");
+  }
   await persistRoleDecisionPeople(tx, role.id, [candidate]);
   const profile = (await candidateProfiles(tx, actor, role.id, [candidate]))[0]!;
   const identity = [profile.name ?? "Unnamed candidate", profile.linkedinUrl ?? profile.resumeUrl]

@@ -22,6 +22,7 @@ import type { CriteriaEdit } from "../recruiting/criteria-draft";
 import { criteriaDraft, rebaseCriteriaEdit, searchFilterDraft } from "../recruiting/criteria-draft";
 import { useArrivals } from "../recruiting/shared";
 import type { CandidateDiscussionContext, Props, Snapshot } from "../recruiting/workspace-types";
+import { noteShortlistFailure } from "./ShortlistSaveError";
 
 /** Candidates per numbered page. */
 const CANDIDATE_PAGE = 30;
@@ -861,6 +862,7 @@ export function useRecruitingWorkspace({
     } catch (error) {
       if (isCurrent()) {
         denyAccess(error);
+        noteShortlistFailure(error);
         setShortlistFailed(candidate.candidateKey);
       }
       return false;

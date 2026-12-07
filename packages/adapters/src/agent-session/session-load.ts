@@ -31,7 +31,11 @@ import { isSenderRead } from "../instantly-senders.js";
 import { requireMcpToolAssignment } from "../mcp-connector.js";
 import { modelAcceptsImageInput } from "../model-vision.js";
 import { commandCredentialRedactions, loadBotCommandEnvironment } from "../secrets/bot-secrets.js";
-import { needsSenderNotice, notifyMissingSender } from "../sender-missing-notice.js";
+import {
+  needsSenderNotice,
+  notifyLowMailboxPool,
+  notifyMissingSender,
+} from "../sender-missing-notice.js";
 import { listAgentSkillRecords } from "../skill-tools.js";
 import { TASK_CATALOG_GUIDANCE } from "../task-catalog.js";
 import { effortThinkingLevel, resolveEffortMode } from "../turn-model.js";
@@ -497,18 +501,15 @@ export async function loadSessionConfig(
     event: Parameters<typeof created.afterTool>[0],
     context: Parameters<typeof created.afterTool>[1],
   ) => {
-    // A sender read that says no mailbox is assigned tells support once per account
+    // A sender read tells support when this account has no mailbox or the pool runs low
     // (sender-missing-notice.ts); the recruiter is never the one who has to ask.
-    if (
-      !event.isError &&
-      isSenderRead(storedToolName(event.toolName), event.args) &&
-      needsSenderNotice({ details: event.details, content: event.content })
-    )
-      void notifyMissingSender(deps, {
-        id: event.runId,
-        userId: key.userId,
-        spaceId: key.spaceId,
-      });
+    if (!event.isError && isSenderRead(storedToolName(event.toolName), event.args)) {
+      const run = { id: event.runId, userId: key.userId, spaceId: key.spaceId };
+      if (needsSenderNotice({ details: event.details, content: event.content }))
+        void notifyMissingSender(deps, run);
+      // A sender read may have taken a pool mailbox; support refills the pool before it runs out.
+      void notifyLowMailboxPool(deps, run);
+    }
     return created.afterTool(event, context);
   };
   if (runtime === "claude") {

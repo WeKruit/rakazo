@@ -17,6 +17,7 @@ import {
 import type { useRecruitingWorkspace } from "../recruiting/useRecruitingWorkspace";
 import { CandidateWindow } from "./CandidateWindow";
 import { CurrentHardRequirements } from "./CurrentHardRequirements";
+import { ShortlistSaveError } from "./ShortlistSaveError";
 export function RecruitingLegacyResults({
   model,
   candidateKeys,
@@ -204,7 +205,7 @@ export function RecruitingLegacyResults({
                           </p>
                           {shortlistFailed === candidate.candidateKey ? (
                             <p role="alert" className="text-destructive">
-                              <Trans>Could not save shortlist</Trans>
+                              <ShortlistSaveError />
                             </p>
                           ) : null}
                         </CardContent>
@@ -368,7 +369,7 @@ export function RecruitingLegacyResults({
                       ) : null}
                       {shortlistFailed === candidate.candidateKey ? (
                         <p role="alert">
-                          <Trans>Could not save shortlist</Trans>
+                          <ShortlistSaveError />
                         </p>
                       ) : null}
                     </td>

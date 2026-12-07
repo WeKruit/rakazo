@@ -1190,10 +1190,6 @@ msgid "Connect account"
 msgstr ""
 
 #: src/components/integrations/IntegrationSetup.tsx
-msgid "Connect an app"
-msgstr ""
-
-#: src/components/integrations/IntegrationSetup.tsx
 msgid "Connected"
 msgstr "연결됨"
 
@@ -1538,8 +1534,7 @@ msgstr "루틴을 실행할 수 없습니다"
 msgid "Could not save routine"
 msgstr "자동 실행을 저장하지 못했습니다."
 
-#: src/pages/recruiting/ContactsTab.tsx
-#: src/pages/recruiting/ShortlistDirectory.tsx
+#: src/pages/recruiting/ShortlistSaveError.tsx
 msgid "Could not save shortlist"
 msgstr ""
 
@@ -1594,6 +1589,10 @@ msgstr "컴퓨터를 업데이트할 수 없습니다"
 #: src/pages/shell/useShellMessages.ts
 msgid "Could not update reaction"
 msgstr "반응을 업데이트할 수 없습니다"
+
+#: src/pages/recruiting/ShortlistSaveError.tsx
+msgid "Could not update shortlist. Try again."
+msgstr ""
 
 #: src/components/BackgroundTasks.tsx
 msgid "Could not update tasks."
@@ -5980,6 +5979,11 @@ msgstr "이메일 주소"
 #: src/pages/Auth.tsx
 msgid "Your name"
 msgstr "이름"
+
+#: src/pages/recruiting/AllContacts.tsx
+#: src/pages/recruiting/ShortlistSaveError.tsx
+msgid "Your plan allows {allowed} shortlisted people."
+msgstr ""
 
 #: src/pages/recruiting/SequenceEditor.tsx
 msgid "Your saved sequence will stay unchanged."

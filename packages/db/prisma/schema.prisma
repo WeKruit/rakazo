@@ -22,6 +22,7 @@ model AiDataConsent {
 }
 
 model User {
+  accountPlanAssignment AccountPlanAssignment?
   receivedFileReceipts ReceivedFileReceipt[]
   recruitingInboxIndexProgress RecruitingInboxIndexProgress[]
   recruitingInboxMessages RecruitingInboxMessage[]
@@ -351,14 +352,45 @@ model DeploymentSettings {
   @@map("deployment_settings")
 }
 
-/// A product sending mailbox the deployment owner set aside for one account. The account's next
-/// run records it as that account's sender receipt; nothing else reads it.
+/// A plan's limits (docs/superpowers/plans/2026-12-07-account-plans.md). Null = no limit.
+model AccountPlan {
+  id                   String                  @id
+  name                 String
+  mailboxLimit         Int
+  contactedPeopleLimit Int?
+  shortlistLimit       Int?
+  assignments          AccountPlanAssignment[]
+  createdAt            DateTime                @default(now())
+  updatedAt            DateTime                @default(now()) @updatedAt
+
+  @@map("account_plans")
+}
+
+/// The plan an account is on; an account without a row is on "free".
+model AccountPlanAssignment {
+  userId           String      @id
+  user             User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  planId           String
+  plan             AccountPlan @relation(fields: [planId], references: [id], onDelete: Restrict)
+  assignedByUserId String
+  updatedAt        DateTime    @default(now()) @updatedAt
+
+  @@index([planId])
+  @@map("account_plan_assignments")
+}
+
+/// A product sending mailbox the deployment owner set aside for one account, or put in the pool
+/// accounts claim from while their plan allows. The account's next run records it as that
+/// account's sender receipt; nothing else reads it.
 model SendingMailboxAssignment {
   email            String   @id
-  userId           String
-  user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Null while the mailbox is in the pool; an account claims it on its next mail call.
+  userId           String?
+  user             User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
   displayName      String   @default("")
   assignedByUserId String
+  /// When the owner put it in the pool; kept after an account claims it.
+  pooledAt         DateTime?
   createdAt        DateTime @default(now())
 
   @@index([userId])
@@ -1727,6 +1759,7 @@ model RecruitingRole {
   calibrationRounds RecruitingCalibrationRound[]
 
   @@index([spaceId, userId])
+  @@index([userId])
   @@map("recruiting_roles")
 }
 
@@ -2283,6 +2316,7 @@ model RecruitingRoleCampaign {
   @@index([spaceId, campaignId])
   @@index([spaceId, roleId])
   @@index([mcpServerId, userId])
+  @@index([userId])
   @@map("recruiting_role_campaigns")
 }
 

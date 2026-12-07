@@ -57,12 +57,73 @@ export async function notifyMissingSender(
       subject: "An account needs a sending mailbox",
       text: [
         `${user?.email ?? "An account"} asked to email candidates, but no sending mailbox is assigned to it yet.`,
-        "Assign one with deployment.assignSendingMailbox (docs/deploy/README.md). Its next conversation picks it up.",
+        "Add ready mailboxes to the pool with deployment.addPoolMailboxes, or assign one with deployment.assignSendingMailbox (docs/deploy/README.md). Its next conversation picks it up.",
       ].join("\n\n"),
     });
     return true;
   } catch (error) {
     getLogger().error("sender missing notice", error);
+    return false;
+  }
+}
+
+/** Below this many unclaimed mailboxes the pool is low: new accounts take one each. */
+export const MAILBOX_POOL_LOW = 3;
+
+/**
+ * Tells the deployment's support address, at most once a day, that the pool of ready sending
+ * mailboxes is running low, so it is refilled before a new account finds it empty. Silent for a
+ * deployment that has never pooled a mailbox.
+ */
+export async function notifyLowMailboxPool(
+  deps: {
+    prisma: Pick<PrismaClient, "deploymentSettings" | "externalEffect" | "$queryRaw">;
+    email?: TransactionalEmailProvider;
+  },
+  run: { id: string; spaceId: string },
+  now = new Date(),
+): Promise<boolean> {
+  if (!deps.email) return false;
+  try {
+    // A definer count: the pool's rows are no account's, so a run's own connection cannot see them.
+    const [pool] = await deps.prisma.$queryRaw<Array<{ left: number; pooled: boolean }>>`
+      SELECT * FROM public.rakazo_mailbox_pool_left()`;
+    const left = pool?.left ?? 0;
+    if (!pool?.pooled || left >= MAILBOX_POOL_LOW) return false;
+    const settings = await deps.prisma.deploymentSettings.findUnique({
+      where: { id: "default" },
+      select: { supportEmail: true },
+    });
+    const to = settings?.supportEmail?.trim();
+    if (!to) return false;
+    try {
+      await deps.prisma.externalEffect.create({
+        data: {
+          spaceId: run.spaceId,
+          runId: run.id,
+          kind: "mailbox_pool_low_notice",
+          status: "completed",
+          idempotencyKey: `mailbox-pool-low:${now.toISOString().slice(0, 10)}`,
+          request: { left },
+          result: { to },
+        },
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002")
+        return false;
+      throw error;
+    }
+    await deps.email.send({
+      to,
+      subject: `Sending mailbox pool: ${left} left`,
+      text: [
+        `${left} ready sending mailbox${left === 1 ? " is" : "es are"} left in the pool. Each new account takes one the first time it emails candidates.`,
+        "Buy more ready (pre-warmed) mailboxes in the mail service, then add them with deployment.addPoolMailboxes (docs/deploy/README.md).",
+      ].join("\n\n"),
+    });
+    return true;
+  } catch (error) {
+    getLogger().error("mailbox pool low notice", error);
     return false;
   }
 }

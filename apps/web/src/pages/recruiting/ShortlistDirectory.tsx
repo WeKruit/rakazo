@@ -16,6 +16,7 @@ import { CandidateDirectory } from "./CandidateDirectory";
 import type { RecruitingDetailTarget } from "./detail";
 import { pendingDetailTarget, useRecruitingDetail } from "./detail";
 import { candidateSections } from "./profile";
+import { ShortlistSaveError } from "./ShortlistSaveError";
 import type { useRecruitingWorkspace } from "./useRecruitingWorkspace";
 import type { RoleCandidate } from "./useRoleCandidates";
 
@@ -294,7 +295,7 @@ export function ShortlistDirectory({
       />
       {model.shortlistFailed ? (
         <p role="alert">
-          <Trans>Could not save shortlist</Trans>
+          <ShortlistSaveError />
         </p>
       ) : null}
       <footer className="sticky bottom-0 z-20 flex min-h-12 items-center justify-between gap-2 border-t bg-background py-2 text-sm">

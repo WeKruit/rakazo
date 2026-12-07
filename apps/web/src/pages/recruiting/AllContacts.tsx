@@ -43,6 +43,7 @@ import { ProfileMailIcon } from "./ProfileMailIcon";
 import { ProfileSourceIcon } from "./ProfileSourceIcon";
 import { profileImageUrl, profileLinkUrl } from "./profileAssets";
 import { RetryNotice } from "./RetryNotice";
+import { shortlistPlanLimit } from "./ShortlistSaveError";
 import { RecruitingReadCacheContext, statusText, TabLoading, useKeyedRead } from "./shared";
 
 const PAGE_SIZE = 50;
@@ -281,8 +282,15 @@ export function AllContacts({
     setNotice(undefined);
     try {
       setNotice({ error: false, text: await work() });
-    } catch {
-      setNotice({ error: true, text: t`Could not finish. Try again.` });
+    } catch (error) {
+      const allowed = shortlistPlanLimit(error);
+      setNotice({
+        error: true,
+        text:
+          allowed === null
+            ? t`Could not finish. Try again.`
+            : t`Your plan allows ${allowed} shortlisted people.`,
+      });
     } finally {
       setBusy(false);
     }

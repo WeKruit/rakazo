@@ -1008,6 +1008,8 @@ describe("candidate listing and shortlist boundaries", () => {
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([])
+      // An account plan limits do not apply to.
+      .mockResolvedValueOnce([{ exempt: true }])
       .mockResolvedValueOnce([
         {
           candidateKey: f.candidate.candidateKey,
