@@ -111,7 +111,9 @@ export function claudeRecruitingSpecialists(
 }
 
 const PREFIX = "mcp__recruiting__";
-const PEER_TOOLS = new Set(["delegate_work", "stop_work", "wait_for_work"]);
+// Hand-offs between conversations are native SendMessage. stop_work stays: it ends this
+// conversation's own searches and request (like Claude Code's TaskStop), which no native tool reaches.
+const PEER_TOOLS = new Set(["delegate_work", "wait_for_work"]);
 
 export interface ClaudeCardAnswer {
   stopReceiptId?: string;
