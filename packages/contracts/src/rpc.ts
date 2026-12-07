@@ -250,6 +250,16 @@ const threadTarget = z
     }
   });
 
+const WorkEstimateOutput = z
+  .strictObject({
+    kind: z.enum(["search", "emails"]),
+    people: z.number().int().nonnegative(),
+    startedAt: z.string(),
+    estimateMs: z.number().int().positive().nullable(),
+    longSearch: z.enum(["ask", "email", "wait"]).optional(),
+  })
+  .nullable();
+
 const structuredMentionTarget = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("bot"), id: Id }),
   z.object({ kind: z.literal("group"), id: Id }),
@@ -905,16 +915,17 @@ export const appContract = {
     ),
 
     /** The big search or contact lookup this conversation is waiting on, with its estimate. */
-    workEstimate: oc.input(threadTarget).output(
-      z
-        .strictObject({
-          kind: z.enum(["search", "emails"]),
-          people: z.number().int().nonnegative(),
-          startedAt: z.string(),
-          estimateMs: z.number().int().positive().nullable(),
-        })
-        .nullable(),
-    ),
+    workEstimate: oc.input(threadTarget).output(WorkEstimateOutput),
+    /** The recruiter's choice for a search still running: email when done, or keep waiting. */
+    chooseLongSearch: oc
+      .input(
+        threadTarget.safeExtend({
+          choice: z.enum(["email", "wait"]),
+          /** Also for every later search. */
+          remember: z.boolean(),
+        }),
+      )
+      .output(WorkEstimateOutput),
     /** Every active role's Home numbers in one request, streamed as each role is read. */
     overview: oc.input(z.strictObject({})).output(eventIterator(RecruitingOverviewEventSchema)),
     roleCandidates: oc

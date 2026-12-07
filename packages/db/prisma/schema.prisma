@@ -1350,6 +1350,8 @@ model NotificationPreference {
   finish   Boolean @default(true)
   help     Boolean @default(true)
   takeover Boolean @default(true)
+  /// A search still running after a minute: null asks, "email" emails when done, "wait" waits.
+  longSearch String?
 
   @@unique([spaceId, userId])
   @@map("notification_preferences")

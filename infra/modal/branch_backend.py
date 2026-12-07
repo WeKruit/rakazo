@@ -11,6 +11,9 @@ the paid plays (feedback rounds, long searches). --web builds and serves this br
 through a second tunnel, for --ui and page plays. A second fresh account stands in for staging's
 copied "batch" account, so its plays start empty here.
 
+--deployed plays an existing deployment instead (RAKAZO_URL, RAKAZO_ORIGIN, RAKAZO_EMAIL and
+RAKAZO_PASSWORD from the caller); only the simulated recruiter's model calls use the Sandbox.
+
 --env RAKAZO_LANGUAGE_CHECK_URL=<url> (with --search) gives the judge the deployment's language check.
 --env RAKAZO_SIM_SANDBOX=desktop runs the agent's shell commands inside this Sandbox (default: fake).
 
@@ -289,18 +292,23 @@ def main(argv):
     extra = dict(own[i + 1].split("=", 1) for i, a in enumerate(own) if a == "--env")
     if any(not name.startswith("RAKAZO_") for name in extra):
         sys.exit("--env takes RAKAZO_* settings only")
-    if "--judge-saved" in own:
-        source = Path(own[own.index("--judge-saved") + 1]).resolve(strict=True)
+    if "--judge-saved" in own or "--deployed" in own:
+        # Only the model calls run in a Sandbox: re-judging a saved play, or playing the deployment
+        # that RAKAZO_URL/RAKAZO_EMAIL/RAKAZO_PASSWORD name (staging after a release).
         app = modal.App.lookup("rakazo-branch-plays", create_if_missing=True, environment_name=ENVIRONMENT)
+        seconds = 360 if "--judge-saved" in own else minutes * 60
         sandbox = modal.Sandbox.create(
-            "sleep", "360", app=app, image=modal.Image.debian_slim(python_version="3.11"),
-            timeout=420, outbound_domain_allowlist=MODEL_HOSTS,
+            "sleep", str(seconds), app=app, image=modal.Image.debian_slim(python_version="3.11"),
+            timeout=seconds + 60, outbound_domain_allowlist=MODEL_HOSTS,
             secrets=[modal.Secret.from_name(CONFIG_SECRET, environment_name=ENVIRONMENT)])
         try:
             env = {**os.environ, "RAKAZO_SIM_MODEL_COMMAND":
                    f"python3 {Path(__file__).resolve()} --model-call {sandbox.object_id}"}
-            return subprocess.call(["node", str(ROOT / "infra/acceptance/simulated-customer.mjs"),
-                "--judge-saved", str(source), "--out", str(source.parent)], cwd=ROOT, env=env)
+            if "--judge-saved" in own:
+                source = Path(own[own.index("--judge-saved") + 1]).resolve(strict=True)
+                plays = ["--judge-saved", str(source), "--out", str(source.parent)]
+            return subprocess.call(["node", str(ROOT / "infra/acceptance/simulated-customer.mjs"), *plays],
+                                   cwd=ROOT, env=env)
         finally:
             sandbox.terminate()
     search, web = "--search" in own, "--web" in own

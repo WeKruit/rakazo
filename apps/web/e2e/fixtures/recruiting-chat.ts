@@ -12,6 +12,7 @@ export async function recruitingChatFixture(
     appearance?: "light" | "dark";
     developer?: boolean;
     workState?: "thinking" | "retrying" | "compacting";
+    longSearch?: boolean;
   } = {},
 ) {
   const createdAt = options.running
@@ -226,6 +227,15 @@ export async function recruitingChatFixture(
     releaseFeedback = resolve;
   });
   let feedbackState = options.feedback ?? "empty";
+  let longSearch = options.longSearch
+    ? {
+        kind: "search",
+        people: 10,
+        startedAt: new Date(Date.now() - 90_000).toISOString(),
+        estimateMs: null,
+        longSearch: "ask",
+      }
+    : null;
 
   await page.addInitScript(
     ({ appearance, developer }) => {
@@ -286,7 +296,10 @@ export async function recruitingChatFixture(
       case "notifications/desktopActivity":
         return reply({ ok: true });
       case "recruiting/workEstimate":
-        return reply(null);
+        return reply(longSearch);
+      case "recruiting/chooseLongSearch":
+        longSearch = longSearch && { ...longSearch, longSearch: input.choice };
+        return reply(longSearch);
       case "recruiting/searchQuality":
         return reply({ rounds: [], goodExample: 0, notFit: 0 });
       case "recruiting/globalInboxSummary":

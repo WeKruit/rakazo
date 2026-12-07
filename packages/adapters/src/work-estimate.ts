@@ -285,7 +285,7 @@ export async function currentWorkEstimate(
   return estimate;
 }
 
-async function currentOpenEstimate(
+export async function currentOpenEstimate(
   prisma: PrismaClient,
   thread: { spaceId: string; threadId: string },
   now: number,
