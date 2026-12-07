@@ -76,7 +76,6 @@ import {
   recruiterCardDetail,
   recruiterFile,
   requestCount,
-  retireRoutines,
   roleChats,
   send,
   settle,
@@ -824,7 +823,7 @@ async function play(journey, label, owner, mailbox, out) {
         journey.leftover.test(group.name ?? ""),
       );
       if (old.length)
-        await archiveRoles(
+        await removeRoles(
           credentials,
           old.map((group) => group.id),
           label,
@@ -1656,16 +1655,17 @@ async function play(journey, label, owner, mailbox, out) {
     if (!restored) await stopAll(rpc).catch((error) => log(`${label}: stop failed: ${error.message}`));
     unfollowAll(rpc);
     // A reused account keeps every role a play opens, so the next play would start among them:
-    // archive (restorable) the roles this play made, so plays stay independent. Only roles named
-    // with this play's tag: another play on the same account may be running at the same time.
-    if (journey.account) {
+    // delete the roles this play made, so plays stay independent. Only roles named with this
+    // play's tag: another play on the same account may be running at the same time. An account
+    // made for this play is deleted with everything in it.
+    if (journey.account && !credentials.fresh) {
       const made = (await groupsOf(rpc).catch(() => []))
         .filter((group) => !groupsBefore.has(group.id) && group.name?.includes(tag))
         .map((group) => group.id);
-      if (made.length) await archiveRoles(credentials, made, label);
+      if (made.length) await removeRoles(credentials, made, label);
     } else
-      await retireRoutines(rpc).catch((error) =>
-        log(`${label}: routines not stopped: ${error.message}`),
+      await user.deleteAccount(...credentials).catch((error) =>
+        log(`${label}: test account not deleted: ${error.message}`),
       );
   }
 }
@@ -1739,13 +1739,13 @@ async function forgetEarlierPlays(rpc, label) {
     }
   if (emptied) log(`${label}: emptied ${emptied} memory document(s) earlier plays left`);
 }
-/** Archives the roles one play opened on a reused account, through the shared archive script. */
-function archiveRoles([email, password], groupIds, label, { idleHours = 0 } = {}) {
+/** Deletes the roles one play opened on a reused account, through the shared removal script. */
+function removeRoles([email, password], groupIds, label, { idleHours = 0 } = {}) {
   return new Promise((resolve) => {
     const child = spawn(
       process.execPath,
       [
-        path.join(import.meta.dirname, "archive-test-copies.mjs"),
+        path.join(import.meta.dirname, "remove-test-copies.mjs"),
         "--idle-hours",
         String(idleHours),
         ...(idleHours ? [] : ["--stop"]),
@@ -1764,7 +1764,7 @@ function archiveRoles([email, password], groupIds, label, { idleHours = 0 } = {}
       },
     );
     child.on("exit", (code) => {
-      if (code) log(`${label}: archiving its ${groupIds.length} role(s) exited ${code}`);
+      if (code) log(`${label}: deleting its ${groupIds.length} role(s) exited ${code}`);
       resolve();
     });
   });

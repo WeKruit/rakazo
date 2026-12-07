@@ -26,7 +26,7 @@
 //   RAKAZO_ORIGIN=<test origin> RAKAZO_EMAIL=… RAKAZO_PASSWORD=… \
 //     node infra/acceptance/ui-regressions.mjs [--only ids,multi] [--out <dir>]
 //
-// Writes to Kruit and creates two role chats with messages marked 「测试固定 · 」, which it archives
+// Writes to Kruit and creates two role chats with messages marked 「测试固定 · 」, which it deletes
 // again; never runs against production (the regression harness passes --staging). Exit 0 only when
 // every check passes. Prints no credentials.
 import fs from "node:fs";
@@ -588,7 +588,7 @@ try {
     if (!named) failures.push(`the sidebar does not show "${created.name.trim()}" within 30 s`);
     // The test role leaves the sidebar again.
     await rpc("threads/stop", { groupId: created.id, scope: "all" }).catch(() => {});
-    await rpc("groups/archive", { groupId: created.id }).catch(() => {});
+    await rpc("groups/remove", { groupId: created.id }).catch(() => {});
   });
 
   // A role page opens with its chat closed (also in calibration review), so open it first.
@@ -639,7 +639,7 @@ try {
       if (shown) failures.push("a role or found people appeared after a greeting");
     } finally {
       await rpc("threads/stop", { groupId: id, scope: "all" }).catch(() => {});
-      await rpc("groups/archive", { groupId: id }).catch(() => {});
+      await rpc("groups/remove", { groupId: id }).catch(() => {});
     }
   });
 

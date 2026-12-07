@@ -1,16 +1,18 @@
 #!/usr/bin/env node
-// Archives the "测试副本 · …" crews the replay and regression harnesses create, once they have been
-// idle for a while. Archiving uses the product's own archive (restorable); nothing is deleted.
-// Real roles never match the copy prefix. A copy with a run still working is skipped. Afterwards the
-// copies are read again: any idle copy still unarchived exits 1, so a sweep that did nothing fails.
+// Deletes the test role chats the harnesses create (their role, files and history with them),
+// once they have been idle for a while, through the product's own chat deletion: a test leaves
+// nothing behind on the shared environment. Real roles never match the copy marks. A copy with a
+// run still working is skipped. Afterwards the copies are read again: any idle copy still present
+// exits 1, so a sweep that did nothing fails.
 //
 //   RAKAZO_URL=… RAKAZO_ORIGIN=… (RAKAZO_TOKEN=… | RAKAZO_EMAIL=… RAKAZO_PASSWORD=…) \
-//     node infra/acceptance/archive-test-copies.mjs [--idle-hours 2] [--keep <groupId>,<groupId>] [--dry-run]
-//     [--only <groupId>,…] [--stop]
-// Before a copy is archived, every card still open in it is closed: approvals are denied (never
+//     node infra/acceptance/remove-test-copies.mjs [--idle-hours 2] [--keep <groupId>,<groupId>] [--dry-run]
+//     [--only <groupId>,…] [--stop] [--archived]
+// Before a copy is deleted, every card still open in it is closed: approvals are denied (never
 // allowed), forms declined, and questions get their "later" choice or a plain "test over" reply.
 // Secret and connection cards are left alone. --stop stops a copy's working run instead of skipping
-// the copy; the harness passes it for the copies it made itself.
+// the copy; the harness passes it for the copies it made itself. --archived also deletes copies
+// that earlier sweeps only archived.
 const args = process.argv.slice(2);
 const option = (name, fallback) => {
   const index = args.indexOf(name);
@@ -45,9 +47,10 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 // How long a stopped chat gets to queue its follow-up before it is checked again.
 const SETTLE_MS = Number(process.env.RAKAZO_SETTLE_MS ?? 2_000);
 const ONLY = new Set((option("--only", "") ?? "").split(",").filter(Boolean));
-// Copies the harnesses and verification runs make: a "测试副本 · " or "[验证用N]" prefix, or a
-// "（测试副本）" / "（测试 · JD 副本）" suffix. Real roles never carry these marks.
-const COPY = /^测试副本 · |^\[验证用\d+\] |（测试副本）$|（测试 · JD 副本）$/;
+// Copies the harnesses and verification runs make: a "测试副本 · ", "测试固定 · " or "[验证用N]"
+// prefix, or a "（测试副本）" / "（测试 · JD 副本）" suffix. Real roles never carry these marks.
+const COPY = /^测试副本 · |^测试固定 · |^\[验证用\d+\] |（测试副本）$|（测试 · JD 副本）$/;
+const ARCHIVED = args.includes("--archived");
 const STOP = args.includes("--stop");
 const DEFER_CHOICE = /(稍后|以后|先不|跳过|暂不|不用|取消|later|skip|not now|cancel)/i;
 const TEST_OVER = "测试结束，不用继续。";
@@ -98,13 +101,14 @@ async function rpc(route, json) {
   return body.json;
 }
 
-async function activeGroups() {
+async function copyGroups() {
   const groups = [];
-  for (let offset = 0; offset !== null && offset !== undefined; ) {
-    const page = await rpc("groups/page", { offset, archived: false });
-    groups.push(...(page.items ?? []));
-    offset = page.nextOffset;
-  }
+  for (const archived of ARCHIVED ? [false, true] : [false])
+    for (let offset = 0; offset !== null && offset !== undefined; ) {
+      const page = await rpc("groups/page", { offset, archived });
+      groups.push(...(page.items ?? []));
+      offset = page.nextOffset;
+    }
   return groups;
 }
 /** Copies this sweep is for: test copies, not kept, idle for longer than the limit. */
@@ -116,9 +120,9 @@ const idleCopies = (groups) =>
       !KEEP.has(group.id) &&
       Date.now() - Date.parse(group.updatedAt) >= IDLE_MS,
   );
-const groups = await activeGroups();
+const groups = await copyGroups();
 
-let archived = 0;
+let removed = 0;
 const skipped = [];
 for (const group of idleCopies(groups)) {
   const { activeRuns = [] } = await rpc("threads/get", { groupId: group.id });
@@ -131,30 +135,30 @@ for (const group of idleCopies(groups)) {
       const closed = await closeCards(group.id);
       if (closed) console.log(`closed ${closed} open cards in ${group.id}`);
       // Answering a card or stopping a turn can queue a follow-up (a teammate's stage report), so
-      // stop until the chat stays quiet: a turn left queued in an archived chat retries forever.
+      // stop until the chat stays quiet before it is deleted.
       for (let check = 0; check < 5; check += 1) {
         const { activeRuns: active = [] } = await rpc("threads/get", { groupId: group.id });
         if (!active.length) break;
         await rpc("threads/stop", { groupId: group.id, scope: "all" });
         await sleep(SETTLE_MS);
       }
-      await rpc("groups/archive", { groupId: group.id });
+      await rpc("groups/remove", { groupId: group.id });
     } catch (error) {
       skipped.push(`${group.id} (${error.message})`);
       continue;
     }
   }
-  archived += 1;
-  console.log(`${DRY ? "would archive" : "archived"} ${group.id} ${group.name}`);
+  removed += 1;
+  console.log(`${DRY ? "would delete" : "deleted"} ${group.id} ${group.name}`);
 }
 console.log(
-  `${archived} test copies ${DRY ? "to archive" : "archived"}; ${skipped.length} skipped${skipped.length ? `: ${skipped.join(", ")}` : ""}`,
+  `${removed} test copies ${DRY ? "to delete" : "deleted"}; ${skipped.length} skipped${skipped.length ? `: ${skipped.join(", ")}` : ""}`,
 );
 if (!DRY) {
-  const left = idleCopies(await activeGroups());
+  const left = idleCopies(await copyGroups());
   if (left.length) {
     console.error(
-      `${left.length} idle test copies are still unarchived: ${left.map((group) => group.id).join(", ")}`,
+      `${left.length} idle test copies are still present: ${left.map((group) => group.id).join(", ")}`,
     );
     process.exit(1);
   }

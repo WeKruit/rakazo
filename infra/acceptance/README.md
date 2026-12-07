@@ -81,7 +81,7 @@ API. Chromium covers Settings and each role's slash picker. These observations m
 access and delivery. Autonomous skill selection by a live model needs its own evidence.
 
 Accounts and cleanup: `account-isolation.mjs` (`account-isolation-checks.mjs`),
-`archive-test-copies.mjs`.
+`remove-test-copies.mjs`.
 
 `playtest/` and `simulated-customer.mjs` overlap. New conversation tests go to the simulated
 customer; `playtest/` is folded into it, not extended. The scripted `real-user.mjs` scenarios were

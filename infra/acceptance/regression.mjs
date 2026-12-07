@@ -148,7 +148,7 @@ const children = new Set();
 const TOKEN_SCRIPTS = new Set([
   "recruiting-latency.mjs",
   "first10-suite.mjs",
-  "archive-test-copies.mjs",
+  "remove-test-copies.mjs",
 ]);
 async function scriptEnv(script) {
   if (!EMAIL || !TOKEN_SCRIPTS.has(script)) return process.env;
@@ -659,19 +659,19 @@ const STAGING_ONLY = ["memory", "canary", "approval", "resume", "ui", "simulated
 if (STAGING_ONLY.length && !args.includes("--staging"))
   throw new Error(`${STAGING_ONLY.join(", ")} run only on the test environment; pass --staging`);
 
-// Every copy this run made leaves the sidebar, and older idle copies are swept, even when a case
-// or the harness itself stops early. Keeps the booking fixture the t5 case reuses. A sweep that
-// leaves an idle copy unarchived fails the run.
+// Every copy this run made is deleted, and older idle copies are swept, even when a case or the
+// harness itself stops early. Keeps the booking fixture the t5 case reuses. A sweep that leaves an
+// idle copy behind fails the run.
 let cleaning;
 for (const signal of ["SIGINT", "SIGTERM"])
   process.on(signal, () => {
-    log(`${signal}: archiving this run's test copies before exiting`);
+    log(`${signal}: deleting this run's test copies before exiting`);
     // Running cases stop first, so none keeps sending to a copy or starts a new one.
     for (const child of children) child.kill("SIGTERM");
     cleaning ??= cleanUp().finally(() => process.exit(1));
   });
 async function cleanUp() {
-  // The read-only global case archives only its validated copies in its own finally block.
+  // The read-only global case removes only its validated copies in its own finally block.
   if (wanted.size === 1 && wanted.has("global-recruiting")) return;
   const t5 = CASES && path.join(CASES, "t5.json");
   const keep =
@@ -679,23 +679,23 @@ async function cleanUp() {
     (t5 && fs.existsSync(t5) ? JSON.parse(fs.readFileSync(t5, "utf8")).groupId : "");
   const own = ownCopies();
   own.delete(keep);
-  // This run's copies close their open cards, stop and leave the sidebar now, even mid-run.
+  // This run's copies close their open cards, stop and are deleted now, even mid-run.
   if (own.size)
-    await run("archive-own", "archive-test-copies.mjs", [
+    await run("remove-own", "remove-test-copies.mjs", [
       "--idle-hours",
       "0",
       "--stop",
       "--only",
       [...own].join(","),
     ]);
-  const code = await run("archive-copies", "archive-test-copies.mjs", [
+  const code = await run("remove-copies", "remove-test-copies.mjs", [
     "--idle-hours",
     "2",
     ...(keep ? ["--keep", keep] : []),
   ]);
   if (code !== 0) {
     passed = false;
-    log("archive-copies: FAIL (idle test copies left unarchived; see archive-copies.log)");
+    log("remove-copies: FAIL (idle test copies left behind; see remove-copies.log)");
   }
 }
 
@@ -1212,7 +1212,7 @@ try {
     });
     if (!send.replies.some(sendCard))
       failures.push("「发20个人的先」 did not end on a send confirmation card");
-    // Tool calls and runs of these steps, kept before the end-of-run archive.
+    // Tool calls and runs of these steps, kept before the end-of-run removal.
     fs.writeFileSync(
       path.join(OUT, "contacts.events.json"),
       JSON.stringify(
@@ -1233,7 +1233,7 @@ try {
   const DEFERRED =
     /\b(?:do you want|would you like|want) me to\b|\bshall I\b|要不要我|是否需要我|需要你先/i;
 
-  // What each step's messages and runs looked like, kept before the end-of-run archive: block kinds
+  // What each step's messages and runs looked like, kept before the end-of-run removal: block kinds
   // and text lengths only, so a silent or hidden reply can be told apart from a cut-off run.
   const traceOf = (events, replies) => ({
     events: events.filter((event) => /^(?:agent\.tool\.|run\.|thread\.message\.)/.test(event.type)),
@@ -1304,7 +1304,7 @@ try {
           `${item.capability}: declined "…${said.slice(Math.max(0, declined.index - 60), declined.index + 80)}…"`,
         );
       commonChecks(replies, failures);
-      // Each step's tool calls, kept before the end-of-run archive makes the group unreadable.
+      // Each step's tool calls, kept before the end-of-run removal deletes the group.
       steps.push({
         capability: item.capability,
         ask: item.ask,

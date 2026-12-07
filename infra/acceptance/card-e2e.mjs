@@ -273,7 +273,7 @@ if (ONLY.has("intake"))
     )
       failures.push(`after Deny the chat says it sent: ${after.slice(0, 200)}`);
     await screenshot("intake-denied");
-    await rpc("groups/archive", { groupId }).catch(() => undefined);
+    await rpc("groups/remove", { groupId }).catch(() => undefined);
   });
 
 await browser.close();

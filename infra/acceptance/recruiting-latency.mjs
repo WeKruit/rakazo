@@ -922,10 +922,10 @@ function lastPoolTotal() {
 
 const TEST_MARK = "测试副本 · ";
 
-/** A copy this run created leaves the recruiter's sidebar when the run ends, unless --keep. */
+/** A copy this run created is deleted when the run ends, unless --keep. */
 async function archiveCopy() {
   if (report.groupId && !option("--group") && !flag("--keep"))
-    await rpc("groups/archive", { groupId: report.groupId });
+    await rpc("groups/remove", { groupId: report.groupId });
 }
 
 // Opening a role from Kruit: one server-side read of the attached JD, then the role card.
@@ -1009,7 +1009,7 @@ async function kruitNewRole() {
   }
   report.result = report.violations.length ? "violations" : "ok";
   save();
-  if (!flag("--keep")) await rpc("groups/archive", { groupId: card.groupId });
+  if (!flag("--keep")) await rpc("groups/remove", { groupId: card.groupId });
   log(`result ${report.result}`);
   process.exit(report.violations.length ? 1 : 0);
 }
