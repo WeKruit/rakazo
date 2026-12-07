@@ -98,6 +98,8 @@ function recruitingServices(firstPartyMcpUrl?: string): RecruitingService[] {
               "list_crm_candidate_roles",
               "list_crm_candidate_correspondence",
               "list_crm_role_correspondence",
+              // The account's CRM copy reads stored campaigns and their leads.
+              "list_crm_campaigns",
             ],
           },
         },

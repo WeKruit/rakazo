@@ -1246,6 +1246,7 @@ async function readCrmRoleContacts(
     offset += page.rows.length;
     if (
       new Set(rows.map((row) => row.candidate_id)).size !== rows.length ||
+      page.total === null ||
       offset > page.total ||
       (!page.rows.length && offset !== page.total)
     )

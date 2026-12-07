@@ -2177,8 +2177,18 @@ export const RecruitingCrmDataInputSchema = z.discriminatedUnion("operation", [
     stage: z.string().trim().min(1).max(200).optional(),
     /** Also list people on archived roles; the full CRM copy needs every contact. */
     includeArchived: z.literal(true).optional(),
+    /** Organization-wide copy in id order, paged by `after` (keyset, no total). */
+    sort: z.literal("id").optional(),
+    /** With sort "id": the page after this CRM candidate id. */
+    after: z.uuid().optional(),
     ...crmOffsetPage,
-  }),
+  }).refine(
+    (value) =>
+      value.sort === "id"
+        ? !value.crmRoleId && !value.query && !value.stage && !value.offset && !value.cursor
+        : value.after === undefined,
+    "Paging by id reads the whole organization without role, query, stage or offset",
+  ),
   z.object({
     operation: z.literal("important"),
     ...crmBrowsePinned,
@@ -2301,9 +2311,12 @@ export const RecruitingCrmDataOutputSchema = z.discriminatedUnion("operation", [
     scope: z.enum(["organization", "legacy_role_labels", "stored_role"]),
     selectedRole: CrmBrowseRole.nullable(),
     items: z.array(CrmBrowseCandidate),
-    total: z.number().int().nonnegative(),
+    /** Null on pages by id, which do not count the organization. */
+    total: z.number().int().nonnegative().nullable(),
     offset: z.number().int().nonnegative(),
     nextOffset: z.number().int().nonnegative().nullable(),
+    /** Pages by id: the `after` for the next page, null at the end. */
+    nextAfter: z.uuid().nullable().optional(),
     ...crmNextCursor,
   }),
   z.strictObject({
@@ -2523,7 +2536,8 @@ export const RecruitingCrmRoleReadSchema = CrmNativeRole.extend({
   jd_url: z.string().nullable(),
 });
 export const RecruitingCrmCandidatesReadSchema = z.object({
-  total: z.number().int().nonnegative(),
+  total: z.number().int().nonnegative().nullable(),
+  next_after: z.uuid().nullable().optional(),
   rows: z.array(
     z.object({
       candidate_id: z.uuid(),
@@ -2879,6 +2893,8 @@ export const RecruitingCrmSyncCursorSchema = z.object({
     step: z.enum(["roles", "contacts", "links", "mail", "campaigns", "leads"]),
     j: z.number().int().nonnegative(),
     offset: z.number().int().nonnegative(),
+    /** Contacts step: the last CRM candidate id copied (pages in id order). */
+    after: z.uuid().optional(),
     /** Stored active rows this pass has matched so far, for the dry-run archive count. */
     matched: z.number().int().nonnegative(),
     seen: z.array(z.uuid()),

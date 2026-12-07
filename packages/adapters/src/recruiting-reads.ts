@@ -3704,6 +3704,37 @@ export async function getRecruitingCrmData(
           nextOffset: offset + items.length < matching.length ? offset + items.length : null,
         });
       }
+      if (input.sort === "id") {
+        // Keyset page (seek method): the CRM reads only the ids after `after`, with no total.
+        const page = parse(
+          RecruitingCrmCandidatesReadSchema,
+          await read(server, "list_crm_candidates", {
+            p_org: input.organizationId,
+            p_not_reviewed: false,
+            p_sort: "id",
+            p_limit: limit,
+            ...(input.after ? { p_after: input.after } : {}),
+            ...(input.includeArchived ? { p_include_archived: true } : {}),
+          }),
+        );
+        const ids = page.rows.map((row) => row.candidate_id);
+        if (
+          page.rows.length > limit ||
+          ids.some((id, i) => (i ? id <= ids[i - 1]! : input.after !== undefined && id <= input.after)) ||
+          (page.next_after != null && page.next_after !== ids.at(-1))
+        )
+          throw unavailable();
+        return finish({
+          operation: input.operation,
+          scope: "organization",
+          selectedRole: null,
+          items: page.rows.map(candidate),
+          total: null,
+          offset: 0,
+          nextOffset: null,
+          nextAfter: page.next_after ?? null,
+        });
+      }
       const readPage = async (offset: number) => {
         const page = parse(
           RecruitingCrmCandidatesReadSchema,
@@ -3729,7 +3760,8 @@ export async function getRecruitingCrmData(
                 trim(row.client_label) !== trim(selectedRole.clientLabel) ||
                 trim(row.role_label) !== trim(selectedRole.roleLabel),
             )) ||
-          new Set(page.rows.map((row) => row.candidate_id)).size !== page.rows.length
+          new Set(page.rows.map((row) => row.candidate_id)).size !== page.rows.length ||
+          page.total === null
         )
           throw unavailable();
         return {
@@ -4282,7 +4314,7 @@ export async function getRecruitingRoleCandidates(
         ...(offset ? { offset } : {}),
       });
       if (page.operation !== "candidates") throw new IsolationError();
-      total = page.total;
+      total = page.total ?? undefined;
       const seen = new Set<string>();
       for (const item of page.items) {
         if (seen.has(item.candidateId)) continue;
