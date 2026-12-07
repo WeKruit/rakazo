@@ -11,7 +11,7 @@ import {
   roleCampaignLeadAddresses,
 } from "@rakazo/db";
 import { roleCandidateMailHistory } from "../../candidate-mail-arrival.js";
-import { nativeContactLookupReceipts } from "../search/research.js";
+import { readContactLookups } from "../search/research.js";
 import { reviewedCandidateAddresses } from "./candidate-contact-address.js";
 
 /**
@@ -68,7 +68,7 @@ export async function readCandidateRecords(
   const whereEmail = emails.map((email) => ({
     email: { equals: email, mode: "insensitive" as const },
   }));
-  const lookups = await nativeContactLookupReceipts(prisma, actor);
+  const lookups = await readContactLookups(prisma, actor, { addresses: emails });
   const [contactsByAddress, occurrences, campaigns, namedContacts, reviewed] = await Promise.all([
     prisma.recruitingCandidate.findMany({
       where: {

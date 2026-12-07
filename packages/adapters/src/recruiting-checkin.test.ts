@@ -56,7 +56,7 @@ vi.mock("./candidate-mail-arrival.js", async (original) => ({
 }));
 vi.mock("./recruiting/search/research.js", async (original) => ({
   ...(await original<typeof import("./recruiting/search/research.js")>()),
-  nativeContactLookupReceipts: async () => ({ emails: new Map() }),
+  readContactLookups: async () => ({ emails: new Map(), searched: new Map(), jobs: new Map() }),
 }));
 vi.mock("./recruiting-tools.js", () => ({
   readRecruitingRoleRepliesSince: (...args: unknown[]) => readRecruitingRoleRepliesSince(...args),
