@@ -55,6 +55,18 @@ export function exaQualification(
   return evaluateExaRequirements(raw, criteria);
 }
 
+/** The current hard requirements the search has not confirmed with sourced evidence for a person. */
+export function unconfirmedRequirements(raw: unknown, criteria: readonly Criterion[]): string[] {
+  const findings = (Array.isArray(record(raw)?.hardCriteria) ? (record(raw)!.hardCriteria as unknown[]) : []).map(record);
+  return criteria.flatMap((criterion) => {
+    const matches = findings.filter((f) => f?.id === criterion.id && f.statement === criterion.statement);
+    const finding = matches.length === 1 ? matches[0] : undefined;
+    return finding?.status === "confirmed" && nonempty(finding.evidence) && sourced(finding.sourceUrls)
+      ? []
+      : [criterion.statement];
+  });
+}
+
 /** Admission may wait for already running checks without crediting these people to the target. */
 function awaitsOnlyLanguageChecks(
   raw: unknown,
@@ -141,6 +153,8 @@ export type RoleRequestFacts = {
   hasSavedCandidates: boolean;
   progress: RecruitingRequestProgress;
   candidates: Map<string, CandidateQualification>;
+  /** Per pending person, the hard requirements the search left unconfirmed. */
+  openRequirements: Map<string, string[]>;
   verifiedPresentedSince: number;
   readyToShow: number;
   awaitingLanguageChecks: number;
@@ -162,6 +176,7 @@ function emptyFacts(): RoleRequestFacts {
   return {
     progress: { requestId: null, target: null, counted: 0, remaining: null, stopped: false },
     candidates: new Map(),
+    openRequirements: new Map(),
     hasSavedCandidates: false,
     verifiedPresentedSince: 0,
     readyToShow: 0,
@@ -484,6 +499,8 @@ export async function roleRequestFacts(
       hardCriteria,
     );
     role.candidates.set(row.candidateKey, qualification);
+    if (qualification.state === "pending")
+      role.openRequirements.set(row.candidateKey, unconfirmedRequirements(evidence, hardCriteria));
     if (
       qualification.state === "pending" &&
       row.pendingLanguageCriteria?.length &&
