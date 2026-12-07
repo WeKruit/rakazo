@@ -18,6 +18,7 @@ import {
 } from "@rakazo/db";
 import { z } from "zod";
 import type { InstantlyRest } from "./instantly-native-writes.js";
+import { paidMailboxesHeld } from "./mailbox-orders.js";
 import { toolOperation } from "./turn-report.js";
 
 const DisplayName = z
@@ -786,7 +787,12 @@ export async function ensureSendingIdentity(
   if (input.operation === "propose") {
     // Another address comes from the product's pool while the plan allows; taking one is internal
     // (no purchase, no outside send), so it needs no approval card.
-    const pooled = await claimPoolMailbox(prisma, context.userId, limit);
+    // Paid addresses come from their own orders: the pool fills only the plan's own allowance.
+    const poolLimit =
+      limit === null || !plan
+        ? limit
+        : limit - plan.purchasedMailboxes + (await paidMailboxesHeld(prisma, context.userId));
+    const pooled = await claimPoolMailbox(prisma, context.userId, poolLimit);
     if (!pooled && limit !== null && planRoom(plan, "mailboxes") === 0)
       return {
         state: "limit_reached",

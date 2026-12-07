@@ -1579,6 +1579,10 @@ msgstr "Не удалось добавить"
 msgid "Could not add client"
 msgstr ""
 
+#: src/pages/MailboxPurchase.tsx
+msgid "Could not add sending addresses. Check payment details before trying again."
+msgstr ""
+
 #: src/pages/shell/message-cards.tsx
 msgid "Could not approve this server"
 msgstr "Не удалось одобрить этот сервер"
@@ -1594,10 +1598,6 @@ msgstr "Не удалось изменить пароль"
 #: src/pages/ModelSettingsOverlay.tsx
 msgid "Could not change the default model"
 msgstr "Не удалось изменить модель по умолчанию."
-
-#: src/pages/MailboxPurchase.tsx
-msgid "Could not change your sending addresses. Nothing was charged."
-msgstr ""
 
 #: src/pages/shell/dialogs.tsx
 msgid "Could not clear conversation"

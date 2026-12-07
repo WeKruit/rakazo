@@ -211,15 +211,17 @@ export const OPERATOR_ALERT_RULES: readonly Rule[] = [
     sendOnChange: true,
     everyMs: 15 * MINUTE,
     async check(deps) {
-      // A failed order was paid for but not placed or not delivered; a released one is no longer
-      // paid for and its domain is still billed by the mail service until it is cancelled there.
+      // A failed order was paid for but not placed or not delivered; a pending or ordering one has
+      // waited too long; a released one is no longer paid for and its domain is still billed by
+      // the mail service until it is cancelled there.
       const since = new Date(deps.now.getTime() - MAILBOX_ORDER_WINDOW_MS);
       const stuck = new Date(deps.now.getTime() - MAILBOX_ORDER_STUCK_MS);
       const rows = await deps.prisma.accountMailboxOrder.findMany({
         where: {
           OR: [
-            { status: { in: ["failed", "released"] }, updatedAt: { gte: since } },
-            { status: "ordering", updatedAt: { lt: stuck } },
+            { status: "failed" },
+            { status: "released", domain: { not: null }, updatedAt: { gte: since } },
+            { status: { in: ["pending", "ordering"] }, updatedAt: { lt: stuck } },
           ],
         },
         select: { status: true, domain: true },

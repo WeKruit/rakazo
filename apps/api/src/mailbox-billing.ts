@@ -134,11 +134,22 @@ export function createMailboxBillingService(deps: {
         const current = Math.floor(purchase.quantity / MAILBOXES_PER_PACK);
         if (packs <= current)
           throw new ORPCError("BAD_REQUEST", { message: "Fewer packs are changed in billing" });
-        await provider.updateSeats(purchase.subscriptionItemId, packs, {
-          subscriptionId: purchase.subscriptionId,
-          oneTime: setupItem(packs - current),
+        // Claim the change on the count just read, so a second click or tab charges no second
+        // domain fee; the sync below puts back what the provider really holds.
+        const claimed = await prisma.accountMailboxPurchase.updateMany({
+          where: { userId: actor.userId, quantity: purchase.quantity },
+          data: { quantity: packs * MAILBOXES_PER_PACK },
         });
-        await sync(purchase.customerId);
+        if (!claimed.count)
+          throw new ORPCError("CONFLICT", { message: "The packs are already being changed" });
+        try {
+          await provider.updateSeats(purchase.subscriptionItemId, packs, {
+            subscriptionId: purchase.subscriptionId,
+            oneTime: setupItem(packs - current),
+          });
+        } finally {
+          await sync(purchase.customerId);
+        }
         return { url: null, packs };
       }
       if (!purchase) {

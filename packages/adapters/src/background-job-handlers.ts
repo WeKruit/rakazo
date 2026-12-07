@@ -210,7 +210,9 @@ export function createBackgroundJobHandlers(deps: {
       const retryAt = await fulfilMailboxOrders(
         {
           prisma: deps.prisma,
-          rest: instantlyRest(fetch, key, AbortSignal.timeout(120_000)),
+          // Each call gets its own time limit: a late order must not be cut off by earlier calls.
+          rest: (method, path, body) =>
+            instantlyRest(fetch, key, AbortSignal.timeout(60_000))(method, path, body),
           simulate: stageDeliveryRestricted(),
         },
         payload.userId,

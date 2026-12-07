@@ -19,6 +19,11 @@ export interface StripeBillingConfig {
   priceId: string;
   /** A one-time price charged per unit bought, such as a mailbox pack's domain. */
   setupPriceId?: string;
+  /**
+   * The billing portal may update payment details and cancel at the period's end, never change
+   * quantities: more units go through the product, which charges their one-time price.
+   */
+  portalCancelOnly?: boolean;
   fetch?: typeof fetch;
   apiBase?: string;
   now?: () => number;
@@ -34,6 +39,7 @@ const priceSchema = z.object({
 });
 const oneTimePriceSchema = z.object({ unit_amount: z.number().int(), currency: z.string() });
 const idSchema = z.object({ id: z.string().min(1) });
+const PORTAL_MARKER = "cancel-only";
 const urlSchema = z.object({ url: z.string().min(1) });
 const subscriptionSchema = z.object({
   id: z.string(),
@@ -151,13 +157,55 @@ export class StripeBillingProvider implements BillingProvider {
   }
 
   async createPortal(input: { customerId: string; returnUrl: string }) {
+    const configuration = this.config.portalCancelOnly
+      ? await this.cancelOnlyPortalConfiguration()
+      : undefined;
     const session = urlSchema.parse(
       await this.request("POST", "/v1/billing_portal/sessions", {
         customer: input.customerId,
         return_url: input.returnUrl,
+        configuration,
       }),
     );
     return { url: session.url };
+  }
+
+  private portalConfiguration: Promise<string> | undefined;
+
+  /** The account's cancel-only portal configuration, found by its marker or created once. */
+  private cancelOnlyPortalConfiguration(): Promise<string> {
+    this.portalConfiguration ??= (async () => {
+      const list = z
+        .object({
+          data: z.array(
+            z.object({ id: z.string(), metadata: z.record(z.string(), z.string()).nullish() }),
+          ),
+        })
+        .parse(
+          await this.request("GET", "/v1/billing_portal/configurations?active=true&limit=100"),
+        );
+      const found = list.data.find((row) => row.metadata?.rakazo === PORTAL_MARKER);
+      if (found) return found.id;
+      return idSchema.parse(
+        await this.request("POST", "/v1/billing_portal/configurations", {
+          features: {
+            payment_method_update: { enabled: true },
+            invoice_history: { enabled: true },
+            subscription_update: { enabled: false },
+            subscription_cancel: {
+              enabled: true,
+              mode: "at_period_end",
+              proration_behavior: "none",
+            },
+          },
+          metadata: { rakazo: PORTAL_MARKER },
+        }),
+      ).id;
+    })().catch((error) => {
+      this.portalConfiguration = undefined;
+      throw error;
+    });
+    return this.portalConfiguration;
   }
 
   async getCustomerSubscription(customerId: string): Promise<BillingSubscriptionSnapshot | null> {
@@ -428,6 +476,7 @@ export function stripeBillingConfigsFromEnv(env: {
       ? {
           mailboxes: {
             ...config(prices.mailboxes)!,
+            portalCancelOnly: true,
             ...(env.stripeMailboxSetupPriceId?.trim()
               ? { setupPriceId: env.stripeMailboxSetupPriceId.trim() }
               : {}),

@@ -232,9 +232,9 @@ describePostgres("mailbox purchases (PostgreSQL)", () => {
 
     // Each paid pack orders one domain once; its five mailboxes become the account's on arrival.
     const ordered: string[] = [];
+    let listed = [`a-${suffix}.com`, `b-${suffix}.com`];
     const rest = async (_method: string, path: string, body?: unknown) => {
-      if (path.endsWith("/pre-warmed-up-list"))
-        return { domains: [`a-${suffix}.com`, `b-${suffix}.com`] };
+      if (path.endsWith("/pre-warmed-up-list")) return { domains: listed };
       if (path === "/dfy-email-account-orders") {
         ordered.push((body as { items: { domain: string }[] }).items[0]!.domain);
         return { order_placed: true };
@@ -267,6 +267,28 @@ describePostgres("mailbox purchases (PostgreSQL)", () => {
         await prisma.accountMailboxOrder.findMany({ where: { userId }, orderBy: { pack: "asc" } })
       ).map((row) => row.status),
     ).toEqual(["released", "released"]);
+
+    // Buying again orders new domains on new rows; the released ones stay for the operator.
+    listed = [`a-${suffix}.com`, `c-${suffix}.com`];
+    expect((await mailboxes.buy(actor, 2)).url).toContain("/checkout/");
+    emulator.completeCheckout(customerId);
+    await mailboxes.sync(customerId);
+    await fulfilMailboxOrders(deps, userId);
+    const history = await prisma.accountMailboxOrder.findMany({
+      where: { userId },
+      orderBy: { pack: "asc" },
+      select: { status: true, domain: true },
+    });
+    expect(history).toEqual([
+      { status: "released", domain: `a-${suffix}.com` },
+      { status: "released", domain: `b-${suffix}.com` },
+      { status: "delivered", domain: `c-${suffix}.com` },
+      // Every listed domain was taken: the paid pack waits for the operator, and is not retried.
+      { status: "failed", domain: null },
+    ]);
+    expect(ordered).toHaveLength(3);
+    await fulfilMailboxOrders(deps, userId);
+    expect(ordered).toHaveLength(3);
     // Another account's or an organization's customer is not a mailbox purchase.
     expect(await mailboxes.sync("cus_unknown")).toBe(false);
   });

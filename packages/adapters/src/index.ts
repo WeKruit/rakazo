@@ -83,7 +83,12 @@ export { accountSendingAddress, claimFirstPoolMailbox } from "./instantly-sender
 export * from "./integration-provider-settings.js";
 export * from "./job-reconciler.js";
 export * from "./mail-push.js";
-export { fulfilMailboxOrders, mailboxOrderDue, paidPacks } from "./mailbox-orders.js";
+export {
+  fulfilMailboxOrders,
+  mailboxOrderDue,
+  paidMailboxesHeld,
+  paidPacks,
+} from "./mailbox-orders.js";
 export * from "./mcp-connector.js";
 export * from "./mcp-emulator.js";
 export * from "./mcp-oauth.js";

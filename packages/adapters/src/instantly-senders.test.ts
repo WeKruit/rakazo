@@ -196,6 +196,7 @@ function fixture(limit = 2, senderSelfSetup = true) {
     externalEffect: effect,
     recruitingRoleCampaign: roles.delegate,
     recruitingSendingMailbox: senders.delegate,
+    accountMailboxOrder: { findMany: vi.fn(async () => []) },
     sendingMailboxAssignment: {
       findMany: vi.fn(async ({ where }: any) =>
         assignments.filter((row) => row.userId === where.userId),
@@ -1000,6 +1001,14 @@ it("takes only the plan's first address from the pool; paid ones come from their
     operation: "read",
   });
   expect((read as { senders: unknown[] }).senders).toHaveLength(1);
+  expect(plan.pool).toEqual(["b@product.test", "c@product.test"]);
+  // Asking for another address while the paid ones are on their way takes none from the pool.
+  await expect(
+    ensureSendingIdentity(f.prisma, f.rest, context, "source", {
+      operation: "propose",
+      display_name: "Acme Hiring",
+    }),
+  ).rejects.toThrow("No sending email yet");
   expect(plan.pool).toEqual(["b@product.test", "c@product.test"]);
 });
 

@@ -1579,6 +1579,10 @@ msgstr "无法添加"
 msgid "Could not add client"
 msgstr "无法添加客户"
 
+#: src/pages/MailboxPurchase.tsx
+msgid "Could not add sending addresses. Check payment details before trying again."
+msgstr "没能增加发信邮箱。请先查看付款信息再重试。"
+
 #: src/pages/shell/message-cards.tsx
 msgid "Could not approve this server"
 msgstr "无法批准此服务器"
@@ -1594,10 +1598,6 @@ msgstr "无法修改密码"
 #: src/pages/ModelSettingsOverlay.tsx
 msgid "Could not change the default model"
 msgstr "无法更改默认模型"
-
-#: src/pages/MailboxPurchase.tsx
-msgid "Could not change your sending addresses. Nothing was charged."
-msgstr "发信邮箱没有改成功，没有扣费。"
 
 #: src/pages/shell/dialogs.tsx
 msgid "Could not clear conversation"

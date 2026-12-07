@@ -11,6 +11,11 @@ export class StripeEmulator {
   readonly customers = new Map<string, Record<string, unknown>>();
   readonly sessions: StripeCheckoutSession[] = [];
   readonly subscriptions: StripeSubscriptionRecord[] = [];
+  readonly portalConfigurations: {
+    id: string;
+    metadata: Record<string, string>;
+    form: Record<string, string>;
+  }[] = [];
   /** Largest page the list endpoint returns; lower it to exercise pagination. */
   pageSize = 100;
   /** Next response fails with this Stripe error. */
@@ -155,6 +160,17 @@ export class StripeEmulator {
       }
       found.status = "expired";
       return Response.json({ id: found.id, object: "checkout.session", status: "expired" });
+    }
+    if (method === "GET" && path === "/v1/billing_portal/configurations")
+      return Response.json({ object: "list", has_more: false, data: this.portalConfigurations });
+    if (method === "POST" && path === "/v1/billing_portal/configurations") {
+      const created = {
+        id: `bpc_fake_${this.portalConfigurations.length + 1}`,
+        metadata: { rakazo: form["metadata[rakazo]"] ?? "" },
+        form,
+      };
+      this.portalConfigurations.push(created);
+      return Response.json(created);
     }
     if (method === "POST" && path === "/v1/billing_portal/sessions")
       return Response.json({

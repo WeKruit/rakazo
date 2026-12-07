@@ -7,11 +7,16 @@ import type { InstantlyRest } from "./instantly-native-writes.js";
 const DELIVERY_CHECK_MS = 10 * 60 * 1000;
 const DELIVERY_GIVE_UP_MS = 3 * 24 * 60 * 60 * 1000;
 
+type Prisma = Pick<
+  PrismaClient,
+  | "accountMailboxPurchase"
+  | "accountMailboxOrder"
+  | "sendingMailboxAssignment"
+  | "recruitingSendingMailbox"
+>;
+
 type Deps = {
-  prisma: Pick<
-    PrismaClient,
-    "accountMailboxPurchase" | "accountMailboxOrder" | "sendingMailboxAssignment"
-  >;
+  prisma: Prisma;
   rest: InstantlyRest;
   /** The shared stage shares production's mail-service workspace: it only asks for quotes. */
   simulate: boolean;
@@ -31,27 +36,41 @@ export async function paidPacks(
   return Math.floor(purchase.quantity / MAILBOXES_PER_PACK);
 }
 
-/** Orders that hold mailboxes, or soon will: a pack beyond the paid ones gives them back. */
-const HELD = ["ordering", "ordered", "simulated", "delivered"];
-
 /**
- * True while the account has paid for a pack with no live order, or holds an order for a pack it
- * no longer pays for.
+ * The account's live orders, oldest first: one per paid pack. A released order stays as history
+ * (its domain is what the operator cancels with the mail service) and a new pack gets a new row.
  */
+function liveOrders(prisma: Pick<PrismaClient, "accountMailboxOrder">, userId: string) {
+  return prisma.accountMailboxOrder.findMany({
+    where: { userId, status: { not: "released" } },
+    orderBy: { pack: "asc" },
+  });
+}
+
+/** True while the account's live orders differ from the packs it pays for. */
 export async function mailboxOrderDue(
   prisma: Pick<PrismaClient, "accountMailboxPurchase" | "accountMailboxOrder">,
   userId: string,
 ): Promise<boolean> {
-  const packs = await paidPacks(prisma, userId);
-  const [live, unpaid] = await Promise.all([
-    prisma.accountMailboxOrder.count({
-      where: { userId, pack: { lte: packs }, status: { not: "released" } },
-    }),
-    prisma.accountMailboxOrder.count({
-      where: { userId, pack: { gt: packs }, status: { in: HELD } },
-    }),
+  const [packs, live] = await Promise.all([
+    paidPacks(prisma, userId),
+    prisma.accountMailboxOrder.count({ where: { userId, status: { not: "released" } } }),
   ]);
-  return live < packs || unpaid > 0;
+  return live !== packs;
+}
+
+/** Paid mailboxes the account holds now: those on the domains of its live orders. */
+export async function paidMailboxesHeld(
+  prisma: Pick<PrismaClient, "accountMailboxOrder" | "sendingMailboxAssignment">,
+  userId: string,
+): Promise<number> {
+  const domains = (await liveOrders(prisma, userId)).flatMap((order) =>
+    order.domain ? [order.domain] : [],
+  );
+  if (!domains.length) return 0;
+  return prisma.sendingMailboxAssignment.count({
+    where: { userId, OR: domains.map((domain) => ({ email: { endsWith: `@${domain}` } })) },
+  });
 }
 
 function domainsOf(list: Record<string, unknown>): string[] {
@@ -70,112 +89,123 @@ function accountsOf(page: Record<string, unknown>) {
   });
 }
 
+function isUniqueViolation(error: unknown) {
+  return (error as { code?: unknown } | null)?.code === "P2002";
+}
+
 /**
  * Places the orders an account paid for, one pre-warmed domain per pack, and assigns it the
- * mailboxes each order delivers (docs/superpowers/plans/2026-12-07-mailbox-purchase.md). Each pack
- * is a row claimed before its order is sent, so a retried job never orders a pack twice; a pack
- * left mid-order or failed is not retried but left for the operator. A pack the account stopped
- * paying for gives its mailboxes back and is marked released, for the operator to cancel with the
- * mail service. Returns when to look again for mailboxes still on their way, or null.
+ * mailboxes each order delivers (docs/superpowers/plans/2026-12-07-mailbox-purchase.md). Each
+ * order is a row claimed before it is sent, so a retried job never orders a pack twice; an order
+ * left mid-way or failed is not retried but left for the operator. An order beyond the paid packs
+ * gives its mailboxes back and is marked released, for the operator to cancel with the mail
+ * service. Returns when to look again, or null.
  */
 export async function fulfilMailboxOrders(deps: Deps, userId: string): Promise<Date | null> {
   const { prisma, rest } = deps;
   const now = deps.now ?? (() => new Date());
   const packs = await paidPacks(prisma, userId);
+  let later = false;
 
-  const unpaid = await prisma.accountMailboxOrder.findMany({
-    where: { userId, pack: { gt: packs }, status: { in: HELD } },
-  });
-  for (const order of unpaid) {
-    if (order.domain)
-      await prisma.sendingMailboxAssignment.deleteMany({
-        where: { userId, email: { endsWith: `@${order.domain}` } },
-      });
+  const live = await liveOrders(prisma, userId);
+  for (const order of live.slice(packs).reverse()) {
+    if (order.domain) {
+      const domain = { endsWith: `@${order.domain}` };
+      await prisma.sendingMailboxAssignment.deleteMany({ where: { userId, email: domain } });
+      await prisma.recruitingSendingMailbox.deleteMany({ where: { userId, email: domain } });
+    }
     await prisma.accountMailboxOrder.update({
       where: { userId_pack: { userId, pack: order.pack } },
       data: { status: "released" },
     });
   }
-
-  if (packs > 0) {
-    // A pack paid for again after it was given back is a new order on a new domain.
-    await prisma.accountMailboxOrder.updateMany({
-      where: { userId, pack: { lte: packs }, status: "released" },
-      data: { status: "pending", domain: null, error: null, orderedAt: null, deliveredAt: null },
+  if (live.length < packs) {
+    // Numbers follow the newest row, so two runs at once compute the same rows and one is skipped.
+    const last = await prisma.accountMailboxOrder.findFirst({
+      where: { userId },
+      orderBy: { pack: "desc" },
+      select: { pack: true },
     });
+    const next = (last?.pack ?? 0) + 1;
     await prisma.accountMailboxOrder.createMany({
-      data: Array.from({ length: packs }, (_, index) => ({ userId, pack: index + 1 })),
+      data: Array.from({ length: packs - live.length }, (_, index) => ({
+        userId,
+        pack: next + index,
+      })),
       skipDuplicates: true,
     });
   }
 
-  const pending = await prisma.accountMailboxOrder.findMany({
-    where: { userId, status: "pending", pack: { lte: packs } },
-    orderBy: { pack: "asc" },
-  });
+  const pending = (await liveOrders(prisma, userId)).filter((order) => order.status === "pending");
   for (const order of pending) {
-    const list = await rest("POST", "/dfy-email-account-orders/domains/pre-warmed-up-list", {
-      extensions: ["com"],
-    });
+    const listed = domainsOf(
+      await rest("POST", "/dfy-email-account-orders/domains/pre-warmed-up-list", {
+        extensions: ["com"],
+      }),
+    );
     const taken = new Set(
       (
         await prisma.accountMailboxOrder.findMany({
-          where: { domain: { in: domainsOf(list) } },
+          where: { domain: { in: listed } },
           select: { domain: true },
         })
       ).map((row) => row.domain),
     );
-    const domain = domainsOf(list).find((candidate) => !taken.has(candidate));
+    const domain = listed.find((candidate) => !taken.has(candidate));
     if (!domain) {
-      await prisma.accountMailboxOrder.update({
-        where: { userId_pack: { userId, pack: order.pack } },
+      await prisma.accountMailboxOrder.updateMany({
+        where: { userId, pack: order.pack, status: "pending" },
         data: { status: "failed", error: "No pre-warmed domain is available." },
       });
       continue;
     }
-    const claimed = await prisma.accountMailboxOrder.updateMany({
-      where: { userId, pack: order.pack, status: "pending" },
-      data: { status: "ordering", domain },
-    });
-    if (!claimed.count) continue;
+    let claimed: { count: number };
     try {
-      const result = await rest("POST", "/dfy-email-account-orders", {
+      claimed = await prisma.accountMailboxOrder.updateMany({
+        where: { userId, pack: order.pack, status: "pending" },
+        data: { status: "ordering", domain },
+      });
+    } catch (error) {
+      // Another account claimed the same listed domain a moment ago: pick again on the next run.
+      if (!isUniqueViolation(error)) throw error;
+      later = true;
+      continue;
+    }
+    if (!claimed.count) continue;
+    let result: { status: string; error?: string; orderedAt?: Date };
+    try {
+      const placed = await rest("POST", "/dfy-email-account-orders", {
         order_type: "pre_warmed_up",
         items: [{ domain }],
         simulation: deps.simulate,
       });
-      const placed = result.order_placed === true;
-      await prisma.accountMailboxOrder.update({
-        where: { userId_pack: { userId, pack: order.pack } },
-        data: deps.simulate
-          ? { status: "simulated", orderedAt: now() }
-          : placed
-            ? { status: "ordered", orderedAt: now() }
-            : { status: "failed", error: "The order was not placed." },
-      });
+      result = deps.simulate
+        ? { status: "simulated", orderedAt: now() }
+        : placed.order_placed === true
+          ? { status: "ordered", orderedAt: now() }
+          : { status: "failed", error: "The order was not placed." };
     } catch (error) {
       getLogger().error("mailbox order failed", { userId, pack: order.pack, error: String(error) });
-      await prisma.accountMailboxOrder.update({
-        where: { userId_pack: { userId, pack: order.pack } },
-        data: { status: "failed", error: String(error).slice(0, 500) },
-      });
+      result = { status: "failed", error: String(error).slice(0, 500) };
     }
+    // A run that released this pack meanwhile keeps it released.
+    await prisma.accountMailboxOrder.updateMany({
+      where: { userId, pack: order.pack, status: "ordering" },
+      data: result,
+    });
   }
 
-  const waiting = await prisma.accountMailboxOrder.findMany({
-    where: { userId, status: "ordered" },
-  });
-  let later = false;
+  const waiting = (await liveOrders(prisma, userId)).filter((order) => order.status === "ordered");
   for (const order of waiting) {
     const domain = order.domain!;
     const page = await rest(
       "GET",
       `/accounts?limit=100&search=${encodeURIComponent(`@${domain}`)}`,
     );
-    const delivered = accountsOf(page).filter((account) => account.email.endsWith(`@${domain}`));
-    if (delivered.length)
+    const arrived = accountsOf(page).filter((account) => account.email.endsWith(`@${domain}`));
+    if (arrived.length)
       await prisma.sendingMailboxAssignment.createMany({
-        data: delivered.map((account) => ({
+        data: arrived.map((account) => ({
           email: account.email,
           userId,
           displayName: account.displayName,
@@ -183,15 +213,19 @@ export async function fulfilMailboxOrders(deps: Deps, userId: string): Promise<D
         })),
         skipDuplicates: true,
       });
-    if (delivered.length >= MAILBOXES_PER_PACK) {
-      await prisma.accountMailboxOrder.update({
-        where: { userId_pack: { userId, pack: order.pack } },
+    // Count what the account holds, not what arrived: an address already held elsewhere is not its.
+    const held = await prisma.sendingMailboxAssignment.count({
+      where: { userId, email: { endsWith: `@${domain}` } },
+    });
+    if (held >= MAILBOXES_PER_PACK) {
+      await prisma.accountMailboxOrder.updateMany({
+        where: { userId, pack: order.pack, status: "ordered" },
         data: { status: "delivered", deliveredAt: now() },
       });
     } else if (now().getTime() - (order.orderedAt ?? now()).getTime() > DELIVERY_GIVE_UP_MS) {
-      await prisma.accountMailboxOrder.update({
-        where: { userId_pack: { userId, pack: order.pack } },
-        data: { status: "failed", error: `Only ${delivered.length} mailboxes arrived.` },
+      await prisma.accountMailboxOrder.updateMany({
+        where: { userId, pack: order.pack, status: "ordered" },
+        data: { status: "failed", error: `Only ${held} mailboxes arrived.` },
       });
     } else later = true;
   }

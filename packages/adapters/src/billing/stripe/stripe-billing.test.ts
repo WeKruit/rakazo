@@ -94,6 +94,37 @@ describe("Stripe billing HTTP boundary", () => {
     expect((await provider.getCustomerSubscription(customerId))?.seats).toBe(3);
   });
 
+  it("opens a cancel-only portal for units sold through the product, creating it once", async () => {
+    const wire = new StripeEmulator();
+    const provider = new StripeBillingProvider({
+      secretKey: wire.secretKey,
+      webhookSecret: "whsec_fake",
+      priceId: wire.priceId,
+      portalCancelOnly: true,
+      fetch: wire.fetch,
+    });
+    const { customerId } = await provider.createCustomer({ email: "a@example.com", userId: "u_1" });
+    await provider.createPortal({ customerId, returnUrl: urls.successUrl });
+    await provider.createPortal({ customerId, returnUrl: urls.successUrl });
+    expect(wire.portalConfigurations).toHaveLength(1);
+    expect(wire.portalConfigurations[0]!.form).toMatchObject({
+      "features[subscription_update][enabled]": "false",
+      "features[subscription_cancel][mode]": "at_period_end",
+      "features[subscription_cancel][proration_behavior]": "none",
+    });
+    expect(wire.requests.at(-1)!.form.configuration).toBe(wire.portalConfigurations[0]!.id);
+    // A fresh process finds the configuration it made before instead of making another.
+    const again = new StripeBillingProvider({
+      secretKey: wire.secretKey,
+      webhookSecret: "whsec_fake",
+      priceId: wire.priceId,
+      portalCancelOnly: true,
+      fetch: wire.fetch,
+    });
+    await again.createPortal({ customerId, returnUrl: urls.successUrl });
+    expect(wire.portalConfigurations).toHaveLength(1);
+  });
+
   it("expires unfinished checkouts, including past the first page, and leaves a paid one", async () => {
     const { wire, provider } = setup();
     wire.pageSize = 1;
@@ -224,6 +255,7 @@ describe("stripeBillingConfigsFromEnv", () => {
         webhookSecret: "whsec_fake",
         priceId: "price_mailbox",
         setupPriceId: "price_domain",
+        portalCancelOnly: true,
       },
     });
   });

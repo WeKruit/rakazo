@@ -43,7 +43,7 @@ export function MailboxPurchase({ onChanged }: { onChanged?: () => void }) {
   const load = useCallback(async () => {
     const next = await rpc.billing.mailboxes();
     setStatus(next);
-    setPacks(next.packs + 1);
+    setPacks(Math.min(next.packs + 1, MAX_PACKS));
     return next;
   }, []);
 
@@ -106,7 +106,7 @@ export function MailboxPurchase({ onChanged }: { onChanged?: () => void }) {
       onChanged?.();
       setPending(null);
     } catch {
-      setError(t`Could not change your sending addresses. Nothing was charged.`);
+      setError(t`Could not add sending addresses. Check payment details before trying again.`);
       setPending(null);
     }
   }

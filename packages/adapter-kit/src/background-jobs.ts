@@ -282,14 +282,15 @@ export function sendingMailboxWaitJob(
 
 /**
  * One order job per account: it places the orders the account paid for and adopts the delivered
- * mailboxes. A later request while one waits (say, for delivery) leaves that one alone.
+ * mailboxes. A payment runs it now, replacing a later delivery check; a delivery check leaves a
+ * job that is already waiting alone.
  */
 export function mailboxOrderJob(userId: string, availableAt?: Date): BackgroundJob {
   return {
     name: "mailbox.order",
     payload: { userId },
     replaceKey: `mailbox.order:${userId}`,
-    keepExisting: !availableAt,
+    keepExisting: Boolean(availableAt),
     ...(availableAt ? { availableAt } : {}),
   };
 }
