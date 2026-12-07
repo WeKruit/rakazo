@@ -1,6 +1,6 @@
 import { campaignReceiptThreadsSql, nativeCampaignDeliverySql, nativeSentMailTimesSql } from "./recruiting-product-mail.js";
 import {
-  nativeDirectoryContactLookups,
+  readContactLookups,
   type SavedContactLookups,
 } from "./recruiting-native-contact-receipts.js";
 import type { Actor } from "@rakazo/contracts";
@@ -171,7 +171,7 @@ export async function readRoleMailContacts(
   if (!contacts.length) return contacts;
   const addresses = new Set(contacts.map((row) => row.email));
   const byKey = new Map<string, Set<string>>();
-  for (const [key, emails] of (lookups ?? (await nativeDirectoryContactLookups(tx, actor))).emails) {
+  for (const [key, emails] of (lookups ?? (await readContactLookups(tx, actor, { addresses }))).emails) {
     const verified = new Set(
       emails
         .filter((row) => row.status === "DELIVERABLE")

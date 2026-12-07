@@ -4123,13 +4123,11 @@ describe("live CRM browser reads", () => {
     const database = {
       ...f.mockPrisma,
       recruitingCandidateOccurrence: { findMany: accountHistory },
-      mcpServer: {
-        ...f.mockPrisma.mcpServer,
-        findMany: (query: { where: { endpoint?: string } }) =>
-          query.where.endpoint === "https://mcp.fullenrich.com/mcp"
-            ? []
-            : f.mockPrisma.mcpServer.findMany(),
-      },
+      // No saved contact lookups; every other read as the fixture answers it.
+      $queryRaw: (strings: TemplateStringsArray, ...values: unknown[]) =>
+        Array.isArray(strings) && strings.join("").includes("recruiting_contact_lookup_facts")
+          ? Promise.resolve([])
+          : f.mockPrisma.$queryRaw(strings, ...values),
     } as unknown as PrismaClient;
     const page = await api.getRecruitingRoleCandidates(
       { ...f.deps, prisma: database, artifacts: {} as ArtifactStore },
@@ -7050,7 +7048,8 @@ describe("role candidates (search results + CRM merged list)", () => {
     } as unknown as Parameters<typeof api.getRecruitingRoleCandidates>[2];
     const candidateDb = {
       ...prisma,
-      mcpServer: { findMany: async () => [] },
+      // No saved contact lookups.
+      $queryRaw: async () => [],
       recruitingCandidateOccurrence: { findMany: async () => [] },
     } as unknown as PrismaClient;
     const page = await api.getRecruitingRoleCandidates(

@@ -9,6 +9,7 @@ import {
   bestLookedUpEmail,
   classifyRecruitingResearchResult,
   createRecruitingCandidateReportReader,
+  foldContactLookups,
   lookedUpContacts,
   prepareAgentRun,
   profileLookupArgs,
@@ -16,7 +17,6 @@ import {
   recordAgentRunCost,
   requireRoleForPeopleSearch,
   SEARCH_RETURNED_NOBODY,
-  savedContactLookups,
   searchSchemaForAgent,
   searchThatFoundNobody,
 } from "./research.js";
@@ -1007,56 +1007,31 @@ describe("candidate reports from saved people-search pages", () => {
   });
 });
 
-describe("savedContactLookups", () => {
-  it("keeps found emails and which sources already found nothing, by person", async () => {
-    const effect = (people: unknown[]) => ({
-      request: [
-        "__rakazoCatalogTool",
-        "direct",
-        {
-          route: {
-            connectorId: "mcp",
-            resourceId: "enrich",
-            resourceRevision: 1,
-            toolName: "native_find_emails",
-          },
-          args: { people: [] },
-        },
-      ],
-      result: { structuredContent: { people } },
-    });
-    const findMany = vi.fn(async () => [
-      effect([
-        {
-          linkedin_url: "https://www.linkedin.com/in/no-match",
-          emails: [],
-          lookups: [
-            { provider: "fullenrich", outcome: "failed", detail: "no credits left" },
-            { provider: "contactout", outcome: "not_found" },
-          ],
-        },
-      ]),
-      effect([
-        {
-          linkedin_url: "https://www.linkedin.com/in/found",
-          emails: [{ address: "a@x.test", type: "work", status: null, provider: "fullenrich" }],
-          lookups: [{ provider: "fullenrich", outcome: "found" }],
-        },
-        {
-          linkedin_url: "https://www.linkedin.com/in/no-match",
-          emails: [],
-          lookups: [{ provider: "leadmagic", outcome: "not_found" }],
-        },
-      ]),
+describe("foldContactLookups", () => {
+  it("keeps found emails and which sources already found nothing, by person", () => {
+    // Newest first, as the lookup projection is read.
+    const saved = foldContactLookups([
+      {
+        linkedinUrl: "https://www.linkedin.com/in/no-match",
+        emails: [],
+        lookups: [
+          { provider: "fullenrich", outcome: "failed", detail: "no credits left" },
+          { provider: "contactout", outcome: "not_found" },
+        ],
+      },
+      {
+        linkedinUrl: "https://www.linkedin.com/in/found",
+        emails: [{ address: "a@x.test", type: "work", status: null, provider: "fullenrich" }],
+        lookups: [{ provider: "fullenrich", outcome: "found" }],
+      },
+      {
+        linkedinUrl: "https://www.linkedin.com/in/no-match",
+        emails: [],
+        lookups: [{ provider: "leadmagic", outcome: "not_found" }],
+      },
     ]);
-    const saved = await savedContactLookups(
-      { $queryRaw: findMany } as never,
-      { userId: "user", spaceId: "space" },
-      { id: "enrich", revision: 1 },
-      "native_find_emails",
-    );
     expect([...saved.emails.keys()]).toEqual(["linkedin:/in/found"]);
-    // A source that failed (no credits) has not searched yet, so it may still run. Receipts
+    // A source that failed (no credits) has not searched yet, so it may still run. Answers
     // written before sources were named by place still count.
     expect(saved.searched.get("linkedin:/in/no-match")).toEqual(new Set([2, 3]));
     expect(saved.emails.get("linkedin:/in/found")).toEqual([
@@ -1064,107 +1039,60 @@ describe("savedContactLookups", () => {
     ]);
   });
 
-  it("keeps a lookup still running when its call ended, unless a newer one answered", async () => {
-    const effect = (people: unknown[]) => ({
-      request: [
-        "__rakazoCatalogTool",
-        "direct",
-        {
-          route: {
-            connectorId: "mcp",
-            resourceId: "enrich",
-            resourceRevision: 1,
-            toolName: "native_find_emails",
-          },
-          args: { people: [] },
-        },
-      ],
-      result: { structuredContent: { people } },
-    });
+  it("keeps a lookup still running when its call ended, unless a newer one answered", () => {
     const pending = (slug: string, job: string) => ({
-      linkedin_url: `https://www.linkedin.com/in/${slug}`,
+      linkedinUrl: `https://www.linkedin.com/in/${slug}`,
       emails: [],
       lookups: [{ source: 1, outcome: "pending", detail: "IN_PROGRESS", job }],
     });
     // Newest first: the newer lookup for "answered" found nothing, so its old job is done.
-    const saved = await savedContactLookups(
+    const saved = foldContactLookups([
+      pending("running", "job-new"),
       {
-        $queryRaw: vi.fn(async () => [
-          effect([
-            pending("running", "job-new"),
-            {
-              linkedin_url: "https://www.linkedin.com/in/answered",
-              emails: [],
-              lookups: [{ source: 1, outcome: "not_found" }],
-            },
-          ]),
-          effect([pending("running", "job-old"), pending("answered", "job-old")]),
-        ]),
-      } as never,
-      { userId: "user", spaceId: "space" },
-      { id: "enrich", revision: 1 },
-      "native_find_emails",
-    );
+        linkedinUrl: "https://www.linkedin.com/in/answered",
+        emails: [],
+        lookups: [{ source: 1, outcome: "not_found" }],
+      },
+      pending("running", "job-old"),
+      pending("answered", "job-old"),
+    ]);
     expect(saved.jobs).toEqual(new Map([["linkedin:/in/running", "job-new"]]));
     expect(saved.searched.get("linkedin:/in/answered")).toEqual(new Set([1]));
   });
-
-  it("reads every receipt in few pages and shares one read between parallel lists", async () => {
+  it("reads only the people asked for and shares one read between parallel lists", async () => {
     const findMany = vi.fn(async () => []);
-    const receipts = vi.fn(async () => []);
-    const mcpServers = vi.fn(async () => [{ id: "enrich", revision: 1 }]);
+    const facts = vi.fn(async () => []);
     const prisma = {
-      $queryRaw: receipts,
+      $queryRaw: facts,
       recruitingCandidateOccurrence: { findMany },
-      mcpServer: { findMany: mcpServers },
     } as never;
     const actor = { userId: "user", spaceId: "space" };
+    const keys = ["linkedin:/in/someone", "source-row:list:3"];
     const [first, second] = await Promise.all([
-      lookedUpContacts(prisma, actor),
-      lookedUpContacts(prisma, actor),
+      lookedUpContacts(prisma, actor, keys),
+      lookedUpContacts(prisma, actor, [...keys].reverse()),
     ]);
-    expect(mcpServers).toHaveBeenCalledTimes(1);
-    // One read of the lookup receipts and one of the imported lists.
-    expect(receipts).toHaveBeenCalledTimes(1);
+    // One read of the lookup projection and one of the imported lists.
+    expect(facts).toHaveBeenCalledTimes(1);
     expect(findMany).toHaveBeenCalledTimes(1);
-    expect(receiptScope((receipts.mock.calls[0] as never)[0]).limit).toBe(500);
+    const [, ...scope] = facts.mock.calls[0] as never as unknown[];
+    expect(JSON.stringify(scope)).toContain("person_handle IN");
+    expect(JSON.stringify(scope)).toContain('"someone"');
+    expect(JSON.stringify((findMany.mock.calls[0] as never)[0])).toContain("source-row:list:3");
     // Each caller adds to its own copy.
     expect(first.emails).not.toBe(second.emails);
-    // A later read sees receipts saved since.
-    await lookedUpContacts(prisma, actor);
-    expect(receipts).toHaveBeenCalledTimes(2);
+    // A later read sees lookups saved since.
+    await lookedUpContacts(prisma, actor, keys);
+    expect(facts).toHaveBeenCalledTimes(2);
   });
 
   // 11-12: a list imported with emails lost them, so Outreach paid for a lookup, found nothing
   // and asked the recruiter for the address the list already had.
   it("counts an imported list's addresses as known contact emails, after lookups", async () => {
     const lookup = {
-      request: [
-        "__rakazoCatalogTool",
-        "direct",
-        {
-          route: {
-            connectorId: "mcp",
-            resourceId: "enrich",
-            resourceRevision: 1,
-            toolName: "native_find_emails",
-          },
-          args: { people: [] },
-        },
-      ],
-      result: {
-        structuredContent: {
-          people: [
-            {
-              linkedin_url: "https://www.linkedin.com/in/found",
-              emails: [
-                { address: "found@x.test", type: "work", status: null, provider: "fullenrich" },
-              ],
-              lookups: [{ provider: "fullenrich", outcome: "found" }],
-            },
-          ],
-        },
-      },
+      linkedinUrl: "https://www.linkedin.com/in/found",
+      emails: [{ address: "found@x.test", type: "work", status: null, provider: "fullenrich" }],
+      lookups: [{ provider: "fullenrich", outcome: "found" }],
     };
     // Imported rows with an address, as their saved rows hold it.
     const imported = [
@@ -1176,9 +1104,8 @@ describe("savedContactLookups", () => {
       },
     ];
     const prisma = {
-      $queryRaw: vi.fn(receiptQuery(() => [lookup])),
+      $queryRaw: vi.fn(async () => [lookup]),
       recruitingCandidateOccurrence: { findMany: vi.fn(async () => imported) },
-      mcpServer: { findMany: vi.fn(async () => [{ id: "enrich", revision: 1 }]) },
     } as never;
     const { emails } = await lookedUpContacts(prisma, { userId: "list-user", spaceId: "space" });
     expect(bestLookedUpEmail(emails, null, "source-row:import:0")?.address).toBe("noah@x.test");

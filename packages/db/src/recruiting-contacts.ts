@@ -1,5 +1,5 @@
 import {
-  nativeDirectoryContactLookups,
+  readContactLookups,
   type SavedContactLookups,
 } from "./recruiting-native-contact-receipts.js";
 import {
@@ -551,7 +551,7 @@ export async function listRecruitingContacts(
         tx,
         actor,
         rawInput,
-        await nativeDirectoryContactLookups(tx, actor),
+        await readContactLookups(tx, actor),
       ),
     {
       isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead,

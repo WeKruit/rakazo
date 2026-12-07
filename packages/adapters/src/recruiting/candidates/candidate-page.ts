@@ -62,10 +62,17 @@ export async function readRecruitingCandidatePage(
     (person) => !person.candidateKey.startsWith("crm-contact:") || byKey.has(person.candidateKey),
   );
   if (!page.items.length) return page;
+  // Only this page's people: their LinkedIn keys and saved keys, as bestLookedUpEmail reads them.
+  const pageKeys = page.items.flatMap((candidate) => {
+    const crm = byKey.get(candidate.candidateKey);
+    const linkedinUrl = crm && candidate.candidateKey.startsWith("crm-contact:") ? crm.linkedinUrl : candidate.linkedinUrl;
+    const linkedin = linkedinPersonKey(linkedinUrl);
+    return linkedin ? [linkedin, candidate.candidateKey] : [candidate.candidateKey];
+  });
   const lookups =
     options.contacts === "brief"
       ? null
-      : await (options.lookups?.() ?? lookedUpContacts(prisma, actor));
+      : await (options.lookups?.() ?? lookedUpContacts(prisma, actor, pageKeys));
   for (const candidate of page.items) {
     const crm = byKey.get(candidate.candidateKey);
     if (crm && candidate.candidateKey.startsWith("crm-contact:")) {

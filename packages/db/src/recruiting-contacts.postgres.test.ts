@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { PrismaClient } from "./client.js";
 import { createDb } from "./client.js";
-import { nativeDirectoryContactLookups, nativeContactLookupReceipts } from "./recruiting-native-contact-receipts.js";
+import { readContactLookups } from "./recruiting-native-contact-receipts.js";
 import { ensureStageCandidateProfiles } from "./recruiting-stage-contacts.js";
 import { listRecruitingCandidates, openRecruitingRoleInTransaction } from "./recruiting.js";
 import { readRecruitingActivity } from "./recruiting-analytics.js";
@@ -918,13 +918,15 @@ describePostgres("all-roles contacts (PostgreSQL)", () => {
     const create = (label: string) => prisma.externalEffect.create({data:{...input, idempotencyKey:`${suffix}-proof-${label}`}});
     const first = await create("first");
     const newer = await create("newer");
-    const read = () => nativeDirectoryContactLookups(prisma, actor);
-    async function compare() {
-      expect((await read()).emails).toEqual((await nativeContactLookupReceipts(prisma, actor)).emails);
-    }
+    const read = () => readContactLookups(prisma, actor);
     const key = "linkedin:/in/lookup-owner";
     expect((await read()).emails.get(key)).toEqual([email]);
-    expect((await nativeDirectoryContactLookups(prisma, other)).emails.size).toBe(0);
+    expect((await readContactLookups(prisma, other)).emails.size).toBe(0);
+    // Scoped reads: by person and by address.
+    expect((await readContactLookups(prisma, actor, { personKeys: [key] })).emails.get(key)).toEqual([email]);
+    expect((await readContactLookups(prisma, actor, { personKeys: ["linkedin:/in/someone-else"] })).emails.size).toBe(0);
+    expect((await readContactLookups(prisma, actor, { addresses: ["OWNER@example.test"] })).emails.get(key)).toEqual([email]);
+    expect((await readContactLookups(prisma, actor, { addresses: ["no@example.test"] })).emails.size).toBe(0);
     const alternate = { ...email, status: "UNDELIVERABLE" };
     const updated = { people: [{ linkedin_url: url, emails: [alternate] }] };
     await prisma.externalEffect.update({where:{id:newer.id},data:{
@@ -932,17 +934,14 @@ describePostgres("all-roles contacts (PostgreSQL)", () => {
       result:{content:[{type:"text",text:JSON.stringify(updated)}]},
     }});
     expect((await read()).emails.get(key)).toEqual([alternate]);
-    await compare();
     await prisma.externalEffect.update({where:{id:newer.id},data:{
       result:{structuredContent:body,content:[{type:"text",text:JSON.stringify(updated)}]},
     }});
     expect((await read()).emails.get(key)).toEqual([email]);
-    await compare();
     await prisma.externalEffect.delete({where:{id:first.id}});
     expect((await read()).emails.size).toBe(0);
     await prisma.externalEffect.update({where:{id:newer.id},data:{result:input.result}});
     await prisma.mcpServer.update({where:{id:server.id},data:{revision:2}});
-    await compare();
     expect((await read()).emails.size).toBe(0);
   });
 

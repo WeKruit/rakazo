@@ -4,7 +4,6 @@ import {
   catalogApprovalDetails,
   recruitingLinkedinPersonKey,
 } from "@rakazo/core";
-import { mcpObject } from "@rakazo/core/node/approval-effect-key";
 import { Prisma } from "./client.js";
 import type { McpServer } from "./generated/prisma/client.js";
 export type ContactSource = 1 | 2 | 3;
@@ -16,8 +15,6 @@ export type FoundEmail = {
 };
 /** Receipts read per page: each holds a full provider answer, so most callers stop early. */
 const RECEIPT_PAGE = 20;
-/** Contact lookup receipts are small (a few KB each) and every one is read. */
-const LOOKUP_RECEIPT_PAGE = 500;
 
 /**
  * This person's native creation receipts on one connection, newest first, read one page at a
@@ -113,74 +110,92 @@ const EARLIER_SOURCE_NAMES: Record<string, ContactSource> = {
   leadmagic: 3,
 };
 
-/** What this account's earlier contact lookups on this connection found, by LinkedIn key. */
-export async function savedContactLookups(
-  prisma: Pick<Prisma.TransactionClient, "$queryRaw">,
-  actor: Pick<Actor, "userId" | "spaceId">,
-  server: Pick<McpServer, "id" | "revision">,
-  toolName: string,
+/** One person's answer in one lookup, newest first: the projection's row. */
+export type ContactLookupRow = { linkedinUrl: string; emails: unknown; lookups: unknown };
+
+/**
+ * Folds lookup answers, newest first, into what each person's lookups established: the newest
+ * nonempty addresses, every source that searched without finding, and a first-source lookup
+ * still running unless a newer answer from that source exists.
+ */
+export function foldContactLookups(
+  rows: Iterable<ContactLookupRow>,
   into: SavedContactLookups = emptyLookups(),
-): Promise<SavedContactLookups> {
-  // People whose newest receipt already said what the first source did; older ones say less.
+): SavedContactLookups {
+  // People whose newest answer already said what the first source did; older ones say less.
   const firstSourceRead = new Set<string>();
-  // Every receipt is read, so read them in few pages: each page scans the effects table.
-  for await (const receipt of nativeMcpCreationReceipts(prisma, actor, server, toolName, {
-    pageSize: LOOKUP_RECEIPT_PAGE,
-  })) {
-    const people = mcpObject(receipt.result)?.people;
-    for (const person of Array.isArray(people) ? people : []) {
-      const entry = record(person);
-      const profile = record(entry?.linkedin_url)?.value ?? entry?.linkedin_url;
-      const key =
-        typeof profile === "string"
-          ? recruitingLinkedinPersonKey(profile.trim().slice(0, 4000))
-          : null;
-      if (!key) continue;
-      const emails = Array.isArray(entry?.emails)
-        ? (entry.emails as FoundEmail[]).map(({ address, type, status }) => ({
-            address,
-            type,
-            status,
-          }))
-        : [];
-      if (emails.length && !into.emails.has(key)) into.emails.set(key, emails);
-      for (const lookup of Array.isArray(entry?.lookups) ? entry.lookups : []) {
-        const attempt = record(lookup);
-        const source =
-          attempt?.source === 1 || attempt?.source === 2 || attempt?.source === 3
-            ? attempt.source
-            : EARLIER_SOURCE_NAMES[String(attempt?.provider)];
-        if (!source) continue;
-        if (attempt?.outcome === "not_found")
-          into.searched.set(key, (into.searched.get(key) ?? new Set()).add(source));
-        if (source !== 1 || attempt?.detail === "searched before; nothing found") continue;
-        if (!firstSourceRead.has(key) && attempt?.outcome === "pending" && nonblank(attempt.job))
-          into.jobs.set(key, String(attempt.job));
-        firstSourceRead.add(key);
-      }
+  for (const row of rows) {
+    const key = recruitingLinkedinPersonKey(row.linkedinUrl.trim().slice(0, 4000));
+    if (!key) continue;
+    const emails = Array.isArray(row.emails)
+      ? (row.emails as FoundEmail[]).map(({ address, type, status }) => ({ address, type, status }))
+      : [];
+    if (emails.length && !into.emails.has(key)) into.emails.set(key, emails);
+    for (const lookup of Array.isArray(row.lookups) ? row.lookups : []) {
+      const attempt = record(lookup);
+      const source =
+        attempt?.source === 1 || attempt?.source === 2 || attempt?.source === 3
+          ? attempt.source
+          : EARLIER_SOURCE_NAMES[String(attempt?.provider)];
+      if (!source) continue;
+      if (attempt?.outcome === "not_found")
+        into.searched.set(key, (into.searched.get(key) ?? new Set()).add(source));
+      if (source !== 1 || attempt?.detail === "searched before; nothing found") continue;
+      if (!firstSourceRead.has(key) && attempt?.outcome === "pending" && nonblank(attempt.job))
+        into.jobs.set(key, String(attempt.job));
+      firstSourceRead.add(key);
     }
   }
   return into;
 }
 
-/** Completed contact-tool receipts, keyed by the stable LinkedIn identity on the native result. */
-export async function nativeContactLookupReceipts(
-  prisma: Pick<Prisma.TransactionClient, "$queryRaw" | "mcpServer">,
+const PERSON_KEY_PREFIX = "linkedin:/in/";
+/** The stored /in/ handles that can hold a person key, raw and percent-encoded. */
+function personHandles(keys: Iterable<string>) {
+  const handles = new Set<string>();
+  for (const key of keys) {
+    const handle = key.startsWith(PERSON_KEY_PREFIX) ? key.slice(PERSON_KEY_PREFIX.length) : "";
+    if (!handle) continue;
+    handles.add(handle);
+    handles.add(encodeURIComponent(handle).toLowerCase());
+  }
+  return [...handles];
+}
+
+/**
+ * What this account's contact lookups established, read from the lookup projection on enabled
+ * contact-lookup connections. `personKeys` reads only those people; `addresses` reads only the
+ * people a lookup gave one of those addresses. Without a scope, the whole account.
+ */
+export async function readContactLookups(
+  prisma: Pick<Prisma.TransactionClient, "$queryRaw">,
   actor: Pick<Actor, "userId" | "spaceId">,
-) {
-  const servers = await prisma.mcpServer.findMany({
-    where: {
-      spaceId: actor.spaceId,
-      userId: actor.userId,
-      enabled: true,
-      endpoint: "https://mcp.fullenrich.com/mcp",
-    },
-    select: { id: true, revision: true },
-  });
-  const saved = emptyLookups();
-  for (const server of servers)
-    await savedContactLookups(prisma, actor, server, "native_find_emails", saved);
-  return saved;
+  scope: { personKeys?: Iterable<string>; addresses?: Iterable<string> } = {},
+): Promise<SavedContactLookups> {
+  const handles = scope.personKeys ? personHandles(scope.personKeys) : undefined;
+  const addresses = scope.addresses
+    ? [...new Set([...scope.addresses].map((address) => address.trim().toLowerCase()))]
+    : undefined;
+  if ((handles && !handles.length) || (addresses && !addresses.length)) return emptyLookups();
+  const rows = await prisma.$queryRaw<ContactLookupRow[]>`
+    SELECT f.linkedin_url AS "linkedinUrl", f.emails, f.lookups
+      FROM recruiting_contact_lookup_facts f JOIN mcp_servers s ON s.id=f.server_id
+       AND s.revision=f.server_revision AND s.enabled AND s.endpoint='https://mcp.fullenrich.com/mcp'
+       AND s."userId"=f.user_id AND s."spaceId"=f.space_id
+     WHERE f.user_id=${actor.userId} AND f.space_id=${actor.spaceId}
+       ${handles ? Prisma.sql`AND f.person_handle IN (${Prisma.join(handles)})` : Prisma.empty}
+       ${addresses
+         ? Prisma.sql`AND EXISTS (SELECT 1 FROM jsonb_array_elements(f.emails) a
+             WHERE lower(trim(a->>'address')) IN (${Prisma.join(addresses)}))`
+         : Prisma.empty}
+     ORDER BY f.created_at DESC, f.effect_id DESC, f.ordinal`;
+  const found = foldContactLookups(rows);
+  if (!handles) return found;
+  // A handle is a superset of the key; keep only the people asked for.
+  const wanted = new Set(scope.personKeys);
+  for (const map of [found.emails, found.searched, found.jobs])
+    for (const key of map.keys()) if (!wanted.has(key)) map.delete(key);
+  return found;
 }
 
 function record(value: unknown): Record<string, unknown> | undefined {
@@ -193,4 +208,3 @@ function nonblank(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0;
 }
 
-export { nativeDirectoryContactLookups } from "./recruiting-directory-lookups.js";
