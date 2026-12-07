@@ -165,6 +165,26 @@ function fakeCrm(serverId: string) {
             }
           : {}),
       };
+    if (input.operation === "candidates" && input.sort === "id") {
+      // Keyset page in CRM id order, as list_crm_candidates p_sort "id" serves it.
+      const rows = [...state.contacts, ...state.archived]
+        .filter((row) => !input.after || row.candidateId > input.after)
+        .sort((a, b) => (a.candidateId < b.candidateId ? -1 : 1))
+        .slice(0, limit);
+      return {
+        operation: "candidates",
+        source,
+        checkedAt,
+        scope: "organization",
+        selectedRole: null,
+        items: rows,
+        total: null,
+        offset: 0,
+        nextOffset: null,
+        nextAfter: rows.length === limit ? rows.at(-1)!.candidateId : null,
+        nextCursor: null,
+      };
+    }
     if (input.operation === "candidates") {
       if (input.crmRoleId && input.crmRoleId === state.failLinks)
         throw new ORPCError("CONFLICT", { message: "Ambiguous role" });
@@ -1004,22 +1024,27 @@ describePostgres("CRM sync (PostgreSQL)", () => {
     expect(results.filter((result) => result.status === "rejected")).toHaveLength(1);
   });
 
-  it("revalidates a skipped identity instead of archiving a row shifted between offset pages", async () => {
+  it("archives a contact removed from the middle of the id order and keeps the rest", async () => {
+    crm.state.contacts = [1, 2, 3, 4, 5].map(contact);
+    crm.state.members = { [ROLE_A]: [], [ROLE_B]: [] };
     await runAll(actor, crm.read);
-    let moved = false;
+    crm.state.contacts = crm.state.contacts.filter((row) => row.candidateId !== person(3));
+    const after: (string | undefined)[] = [];
     const read: typeof crm.read = async (input) => {
-      if (input.operation === "candidates" && !input.crmRoleId && input.offset === 2 && !moved) {
-        moved = true;
-        // Row 3 moved before the page boundary. It remains in the CRM.
-        crm.state.contacts = [contact(3), contact(1), contact(2)];
-      }
+      if (input.operation === "candidates" && input.sort === "id") after.push(input.after);
       return crm.read(input);
     };
     const result = await runAll(actor, read);
-    expect(result.contacts.archived).toBe(0);
-    expect(
-      await prisma.recruitingCrmContact.count({ where: { ...scoped(actor), archivedAt: null } }),
-    ).toBe(3);
+    expect(after[0]).toBeUndefined();
+    expect(after.slice(1).every(Boolean)).toBe(true);
+    expect(result.contacts.archived).toBe(1);
+    const active = await prisma.recruitingCrmContact.findMany({
+      where: { ...scoped(actor), archivedAt: null },
+      select: { crmCandidateId: true },
+    });
+    expect(active.map((row) => row.crmCandidateId).sort()).toEqual(
+      [1, 2, 4, 5].map(person).sort(),
+    );
   });
 
   it("creates contacts discovered after the organization pass before linking them", async () => {

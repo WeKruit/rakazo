@@ -378,7 +378,7 @@ export function CrmHistory({ model }: { model: ReturnType<typeof useCrmWorkbench
               <Trans>Search</Trans>
             </Button>
           </form>
-          {page ? (
+          {page && page.total !== null ? (
             <p className="mb-3 text-sm">
               <Plural value={page.total} _1="# contact" other="# contacts" />
             </p>
