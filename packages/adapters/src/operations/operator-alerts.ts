@@ -28,6 +28,9 @@ const FAILED_RUN_SHARE = 0.25;
 const SPENDERS_WINDOW_MS = 24 * 60 * 60_000;
 const SPENDERS_MAX = 50;
 const MINUTE = 60_000;
+const PASS_STALL_MS = 10 * MINUTE;
+/** A check still running after this counts as failed for this pass, so the next pass starts. */
+const CHECK_TIMEOUT_MS = 45_000;
 
 type Deps = {
   prisma: PrismaClient;
@@ -37,6 +40,8 @@ type Deps = {
   /** The public origin; `/ready` there is what a customer's browser reaches. */
   apiUrl?: string;
   now: Date;
+  /** When the job reconciler's current pass began; undefined between passes. */
+  passStartedAt?: Date;
   fetch?: typeof fetch;
 };
 
@@ -48,6 +53,8 @@ type Rule = {
   sendResolved: boolean;
   /** Mail again at once when the summary changes (a new account joins a list). */
   sendOnChange?: boolean;
+  /** A costly check runs this often instead of every pass; between runs its state stays. */
+  everyMs?: number;
   /** A summary while the condition holds, null when it does not. */
   check(deps: Deps): Promise<string | null>;
 };
@@ -122,6 +129,18 @@ export const OPERATOR_ALERT_RULES: readonly Rule[] = [
     },
   },
   {
+    key: "reconciler_stalled",
+    title: "background recovery has stopped",
+    holdMs: 0,
+    sendResolved: true,
+    async check(deps) {
+      if (!deps.passStartedAt) return null;
+      const ran = deps.now.getTime() - deps.passStartedAt.getTime();
+      if (ran < PASS_STALL_MS) return null;
+      return `The job reconciler's pass started ${Math.round(ran / MINUTE)} min ago and has not finished, so stuck runs, routines and outbound sends are not being picked up.`;
+    },
+  },
+  {
     key: "jobs_waiting",
     title: "background jobs are waiting",
     holdMs: 3 * MINUTE,
@@ -158,6 +177,8 @@ export const OPERATOR_ALERT_RULES: readonly Rule[] = [
     holdMs: 0,
     sendResolved: false,
     sendOnChange: true,
+    // One spend read per active account takes about half a second on staging.
+    everyMs: 15 * MINUTE,
     async check(deps) {
       const since = new Date(deps.now.getTime() - SPENDERS_WINDOW_MS);
       // Accounts that ran agent work in the last day; the runs index on (status, updatedAt) serves it.
@@ -233,19 +254,41 @@ function siteLabel(apiUrl: string | undefined) {
   }
 }
 
-/** Checks every rule once, keeps their state, and emails the operator on each transition. */
+function withTimeout<T>(work: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([
+    work,
+    new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error("check timed out")), CHECK_TIMEOUT_MS);
+    }),
+  ]).finally(() => clearTimeout(timer));
+}
+
+/** When each costly rule last ran in this process (only the elected leader runs them). */
+const lastRunAt = new Map<string, number>();
+
+function due(rule: Rule, now: Date) {
+  if (!rule.everyMs) return true;
+  const last = lastRunAt.get(rule.key);
+  if (last !== undefined && now.getTime() - last < rule.everyMs) return false;
+  lastRunAt.set(rule.key, now.getTime());
+  return true;
+}
+
+/** Checks every due rule once, keeps their state, and emails the operator on each transition. */
 export async function checkOperatorAlerts(deps: Deps): Promise<void> {
+  const rules = OPERATOR_ALERT_RULES.filter((rule) => due(rule, deps.now));
   const [settings, states, summaries] = await Promise.all([
     deps.prisma.deploymentSettings.findUnique({
       where: { id: "default" },
       select: { operatorAlertEmail: true },
     }),
     deps.prisma.operatorAlert.findMany(),
-    Promise.allSettled(OPERATOR_ALERT_RULES.map((rule) => rule.check(deps))),
+    Promise.allSettled(rules.map((rule) => withTimeout(rule.check(deps)))),
   ]);
   const byKey = new Map(states.map((state) => [state.key, state]));
   const site = siteLabel(deps.apiUrl);
-  for (const [index, rule] of OPERATOR_ALERT_RULES.entries()) {
+  for (const [index, rule] of rules.entries()) {
     const result = summaries[index];
     if (!result || result.status === "rejected") {
       // A check that cannot run keeps the alert where it was rather than resolving it.

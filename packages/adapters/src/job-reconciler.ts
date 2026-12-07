@@ -170,14 +170,17 @@ export function createJobReconciler(
   let controlScanDeadline: Date | undefined;
   let searchWaitsArmedAt = 0;
   let checkinsOfferedAt = 0;
-  let alertsCheckedAt = 0;
-  // Alerts run beside the pass, not in it: a hung site probe must not delay recovery work.
+  // Alerts run on their own timer, beside the pass: a hung probe must not delay recovery work,
+  // and a pass that never ends must still be reported.
+  let alertTimer: ReturnType<typeof setInterval> | undefined;
   let alerting: Promise<void> | undefined;
+  let passStartedAt: Date | undefined;
   // Set on stop: an in-flight pass ends at its next step instead of querying a closing pool.
   let stopped = false;
 
   const reconcileOnce = async () => {
     if (reconciling) return reconciling;
+    passStartedAt = new Date();
     reconciling = (async () => {
       if (deps.leadership && !(await deps.leadership.tryAcquire())) return;
 
@@ -241,24 +244,6 @@ export function createJobReconciler(
         await reconcileLongSearchEmails({ ...deps, now, batchSize });
       } catch (error) {
         getLogger().error("long search email reconciliation", error);
-      }
-      if (stopped) return;
-      if (
-        deps.alerts &&
-        !alerting &&
-        now.getTime() - alertsCheckedAt >= OPERATOR_ALERT_INTERVAL_MS
-      ) {
-        alertsCheckedAt = now.getTime();
-        alerting = checkOperatorAlerts({
-          ...deps.alerts,
-          prisma: deps.prisma,
-          email: deps.email,
-          now,
-        })
-          .catch((error) => getLogger().error("operator alerts", error))
-          .finally(() => {
-            alerting = undefined;
-          });
       }
       if (stopped) return;
       if (now.getTime() - searchWaitsArmedAt >= SEARCH_WAIT_REARM_MS) {
@@ -455,8 +440,27 @@ export function createJobReconciler(
       if (!controlCursor) controlScanDeadline = undefined;
     })().finally(() => {
       reconciling = undefined;
+      passStartedAt = undefined;
     });
     return reconciling;
+  };
+  const alertOnce = () => {
+    const alerts = deps.alerts;
+    if (!alerts || alerting || stopped) return;
+    alerting = (async () => {
+      if (deps.leadership && !(await deps.leadership.tryAcquire())) return;
+      await checkOperatorAlerts({
+        ...alerts,
+        prisma: deps.prisma,
+        email: deps.email,
+        now: new Date(),
+        passStartedAt,
+      });
+    })()
+      .catch((error) => getLogger().error("operator alerts", error))
+      .finally(() => {
+        alerting = undefined;
+      });
   };
   const reconcileSafely = () => {
     void reconcileOnce().catch((error) =>
@@ -472,11 +476,17 @@ export function createJobReconciler(
       reconcileSafely();
       timer = setInterval(reconcileSafely, intervalMs);
       timer.unref?.();
+      if (deps.alerts) {
+        alertTimer = setInterval(alertOnce, OPERATOR_ALERT_INTERVAL_MS);
+        alertTimer.unref?.();
+      }
     },
     async stop() {
       stopped = true;
       if (timer) clearInterval(timer);
       timer = undefined;
+      if (alertTimer) clearInterval(alertTimer);
+      alertTimer = undefined;
       await reconciling?.catch(() => undefined);
       await alerting;
       await deps.leadership?.release();
