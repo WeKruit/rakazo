@@ -4,6 +4,7 @@ import {
   AskUserInputJsonSchema,
   BotSecretName,
   botSecretDestinationSchema,
+  ConnectionEmailDrafts,
   PersonalSkillsToolInput,
   RecruitingCandidatesToolInputSchema,
   RecruitingCrmImportInputSchema,
@@ -24,9 +25,9 @@ import {
 } from "@rakazo/contracts";
 import { USER_CONNECTIONS } from "@rakazo/core";
 import { z } from "zod";
-import { allowPrivateHttpSecretOrigins } from "./bot-secrets.js";
-import { MEMORY_TOOL } from "./memory-tools.js";
+import { MEMORY_TOOL } from "./memory/memory-tools.js";
 import { RECRUITING_ROLE_TOOL_DESCRIPTION } from "./recruiting-role-tool.js";
+import { allowPrivateHttpSecretOrigins } from "./secrets/bot-secrets.js";
 
 // The owner flag can land in process.env after static imports run (loadRootEnv
 // parses .env once the entry module is already executing), so the model-facing

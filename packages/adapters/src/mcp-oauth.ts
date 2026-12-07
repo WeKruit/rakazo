@@ -29,10 +29,10 @@ import { getLogger } from "@rakazo/logging";
 import { combineSignals, sanitizeConnectorError } from "./connector-safety.js";
 import type { McpRuntimeAuth } from "./mcp-transport.js";
 import { secureFetch, validateUrl, withEndpointOriginFallback } from "./mcp-transport.js";
-import { actorMayUsePrivateEndpoint } from "./private-endpoint.js";
 import type { RemoteTransportDependencies } from "./remote-mcp.js";
-import { deferSecretChanges } from "./secret-changes.js";
-import { persistPreparedSecret } from "./secret-persistence.js";
+import { deferSecretChanges } from "./secrets/secret-changes.js";
+import { persistPreparedSecret } from "./secrets/secret-persistence.js";
+import { actorMayUsePrivateEndpoint } from "./web/private-endpoint.js";
 
 type OAuthState = {
   tokens?: StoredOAuthTokens;

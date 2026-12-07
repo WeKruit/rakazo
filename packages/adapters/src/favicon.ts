@@ -1,6 +1,6 @@
 import { JSDOM } from "jsdom";
-import type { ResolveHostname } from "./network-address.js";
-import { fetchSafeWebBytes } from "./web-ssrf.js";
+import type { ResolveHostname } from "./web/network-address.js";
+import { fetchSafeWebBytes } from "./web/web-ssrf.js";
 
 const PAGE_MAX_BYTES = 256 * 1024;
 const ICON_MAX_BYTES = 64 * 1024;

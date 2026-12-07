@@ -4,12 +4,12 @@ import { ARTIFACT_NAME_MAX_LENGTH, ATTACHMENT_MAX_BYTES, DOCX_MIME_TYPE } from "
 import { inferAttachmentMimeType } from "@rakazo/core";
 import { mcpObject } from "@rakazo/core/node/approval-effect-key";
 import type { PrismaClient } from "@rakazo/db";
-import { receivedPart, receivedFileSelect, storeReceivedMailFile } from "./received-mail-file.js";
 import { getLogger } from "@rakazo/logging";
 import type { InstantlyEmail } from "./instantly-reply.js";
 import { readInstantlyEmail, readInstantlyEmailPage } from "./instantly-reply.js";
-import type { ResolveHostname } from "./web-ssrf.js";
-import { fetchSafeWebBytes } from "./web-ssrf.js";
+import { receivedFileSelect, receivedPart, storeReceivedMailFile } from "./received-mail-file.js";
+import type { ResolveHostname } from "./web/web-ssrf.js";
+import { fetchSafeWebBytes } from "./web/web-ssrf.js";
 
 /** Instantly serves inbound mail attachments from this host only, under /v1/<org>/<email>/. */
 const ATTACHMENT_HOST = "attachments.unibox.instantly.ai";

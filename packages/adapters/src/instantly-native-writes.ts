@@ -1,4 +1,3 @@
-import { checkDeliveryCopies, requireInternalRecipients, stageDeliveryRestricted } from "./stage-delivery.js";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type { AdapterContext } from "@rakazo/adapter-kit";
@@ -50,13 +49,14 @@ import {
   sendingMailboxState,
   sendingToday,
 } from "./instantly-senders.js";
-import { htmlToPlainText } from "./keyless-http-web.js";
 import { recipientParts, untypedAddressRefusal } from "./named-address.js";
 import { oneAtATime } from "./one-at-a-time.js";
 import { outreachStopRefusal, outreachStops, stopContact } from "./outreach-stops.js";
 import { campaignObservedDetails } from "./recruiting-campaign-details.js";
 import { linkedinPersonKey } from "./recruiting-profiles.js";
 import { bestLookedUpEmail, lookedUpContactEmails } from "./recruiting-research.js";
+import { checkDeliveryCopies, requireInternalRecipients, stageDeliveryRestricted } from "./stage-delivery.js";
+import { htmlToPlainText } from "./web/keyless-http-web.js";
 
 /**
  * Local REST-backed Instantly campaign/lead tools (official v2 API, https://developer.instantly.ai).

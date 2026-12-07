@@ -26,11 +26,11 @@ import { submitRoutineInput } from "./agent-session/routine-input.js";
 import { resolveBotModel, resolveConnectedModelFor } from "./agent-session/session-models.js";
 import type { CloudAgentConnection } from "./cloud-agent-factory.js";
 import type { TextJudge } from "./judge.js";
-import type { PageReader } from "./keyless-http-web.js";
 import type { CodexLiveCatalog } from "./pi-codex-catalog.js";
 import type { RemoteTransportDependencies } from "./remote-mcp.js";
 import { isExactNoResponse, NO_RESPONSE, stripNoResponseReply } from "./silent-reply.js";
-import type { TicketChangeNotifier } from "./ticket-changes.js";
+import type { TicketChangeNotifier } from "./tickets/ticket-changes.js";
+import type { PageReader } from "./web/keyless-http-web.js";
 
 export interface ExecutorDeps {
   contextStrategy?: AgentContextStrategy;

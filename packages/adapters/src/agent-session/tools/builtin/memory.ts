@@ -4,8 +4,8 @@ import { artifactReadFromTool, readActorArtifact, roleArtifactAccess } from "../
 import { builtinAgentTools } from "../../../builtin-tools.js";
 import { redactConnectorPayload } from "../../../connector-safety.js";
 import { requireMcpToolAssignment } from "../../../mcp-connector.js";
-import { runMemoryCommand } from "../../../memory-tools.js";
-import { writeScratchpadFromTool } from "../../../scratchpad-tools.js";
+import { runMemoryCommand } from "../../../memory/memory-tools.js";
+import { writeScratchpadFromTool } from "../../../memory/scratchpad-tools.js";
 import { taskCatalogFromTool } from "../../../task-catalog.js";
 import type { ToolDefinition } from "../contract.js";
 import { defineBuiltin, orThrow, sourceTool } from "./define.js";

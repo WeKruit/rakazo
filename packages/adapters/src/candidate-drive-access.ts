@@ -5,7 +5,7 @@ import { ATTACHMENT_MAX_BYTES } from "@rakazo/contracts";
 import type { RecruitingToolDeps, RecruitingTurn } from "./agent-session/tools/recruiting/turn.js";
 import { safeName } from "./email-attachments.js";
 import { receivedPart, storeReceivedMailFile } from "./received-mail-file.js";
-import { fetchSafeWebBytes } from "./web-ssrf.js";
+import { fetchSafeWebBytes } from "./web/web-ssrf.js";
 export const DRIVE_FILE_ACCESS = "native_drive_file_access";
 export const driveToolkit = (value: string) =>
   ["googledrive", "google-drive", "google_drive"].includes(value.toLowerCase());

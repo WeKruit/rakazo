@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createBrowserProvider, resolveBrowserProviderKind } from "./browser-provider-factory.js";
 import { ComputerBrowserProvider } from "./computer-browser.js";
 import { FakeBrowserProvider } from "./fake-browser.js";
-import { pageBrowserSessionKey } from "./page-browser-session.js";
+import { pageBrowserSessionKey } from "./web/page-browser-session.js";
 
 const baseContext: AdapterContext = {
   operationId: "1",

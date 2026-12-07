@@ -3,9 +3,13 @@ import { STUCK_WORK_NOTICE } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { returnChildJob } from "./child-jobs.js";
-import { deletePushToken, ExpoPushProvider, savePushToken } from "./expo-push.js";
-import { memoryPushTokens } from "./expo-push-fake.js";
 import { createJobReconciler } from "./job-reconciler.js";
+import {
+  deletePushToken,
+  ExpoPushProvider,
+  savePushToken,
+} from "./messaging/expo-push/expo-push.js";
+import { memoryPushTokens } from "./messaging/expo-push/expo-push-fake.js";
 import { reconcileStuckWork, STUCK_NOTICE_CLAIM_TTL_MS } from "./stuck-work.js";
 
 vi.mock("./child-jobs.js", () => ({ returnChildJob: vi.fn(async () => undefined) }));

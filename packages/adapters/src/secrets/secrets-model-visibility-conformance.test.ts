@@ -2,16 +2,16 @@ import type { AdapterContext } from "@rakazo/adapter-kit";
 import type { BotSecretDestination } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { redactToolArgsForReview } from "./approval-args.js";
-import { buildApprovalAskBlock } from "./approval-ask.js";
+import { redactToolArgsForReview } from "../approval-args.js";
+import { buildApprovalAskBlock } from "../approval-ask.js";
+import { sanitizeComposioError } from "../composio-connector.js";
+import { redactConnectorPayload, sanitizeConnectorError } from "../connector-safety.js";
+import { McpConnector } from "../mcp-connector.js";
+import type { OAuthMaterial } from "../mcp-oauth.js";
+import { oauthMaterialSecrets } from "../mcp-oauth.js";
+import { PipedreamConnector } from "../pipedream-connector.js";
+import * as remoteMcp from "../remote-mcp.js";
 import { requestWithBotSecret } from "./bot-secrets.js";
-import { sanitizeComposioError } from "./composio-connector.js";
-import { redactConnectorPayload, sanitizeConnectorError } from "./connector-safety.js";
-import { McpConnector } from "./mcp-connector.js";
-import type { OAuthMaterial } from "./mcp-oauth.js";
-import { oauthMaterialSecrets } from "./mcp-oauth.js";
-import { PipedreamConnector } from "./pipedream-connector.js";
-import * as remoteMcp from "./remote-mcp.js";
 import { EncryptedSecretStore } from "./secrets.js";
 
 /**

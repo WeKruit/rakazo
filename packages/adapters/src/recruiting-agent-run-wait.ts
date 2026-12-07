@@ -82,12 +82,22 @@ export function completedSearchFacts(
   candidates: ReadonlyMap<string, RecruitingCandidateQualification>,
   progress: RecruitingRequestProgress,
   savedProfiles: ReadonlySet<string> = new Set(),
+  openRequirements: ReadonlyMap<string, readonly string[]> = new Map(),
 ) {
   const people = new Map(rows.map(row => [row.candidateKey, row]));
   const added = [...people.values()].filter(row => !row.alreadyInPool);
   const states = { verified: 0, pending: 0, ineligible: 0, unknown: 0 };
   for (const person of added) states[candidates.get(person.candidateKey)?.state ?? "unknown"]++;
+  // How many of the added people each hard requirement leaves unconfirmed.
+  const open = new Map<string, number>();
+  for (const person of added)
+    if (candidates.get(person.candidateKey)?.state === "pending")
+      for (const requirement of openRequirements.get(person.candidateKey) ?? [])
+        open.set(requirement, (open.get(requirement) ?? 0) + 1);
+  const unconfirmedByRequirement = [...open].sort((a, b) => b[1] - a[1])
+    .map(([requirement, people]) => ({ requirement, people }));
   return { added: added.length, alreadySaved: people.size - added.length, addedQualification: states,
+    ...(unconfirmedByRequirement.length ? { unconfirmedByRequirement } : {}),
     roleShortlisted: progress.shortlistedCount, budgetStatus: recruitingSearchBudgetStatus(progress.searchBudget),
     addedPeople: added.map(person => ({ candidateKey: person.candidateKey,
       qualification: candidates.get(person.candidateKey)?.state ?? "unknown",
@@ -579,7 +589,7 @@ export async function waitForRecruitingAgentRun(
           select: { personKey: true },
         });
         completion = completedSearchFacts(observed.rows, facts.candidates, facts.progress,
-          new Set(saved.map((row) => row.personKey)));
+          new Set(saved.map((row) => row.personKey)), facts.openRequirements);
       }
       const progress = facts.progress;
       deliveryText = recruitingCompletionMessage(progress, completion, fulfilledInResults, asked);

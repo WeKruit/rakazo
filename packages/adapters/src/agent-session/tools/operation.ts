@@ -5,11 +5,6 @@ import { isCallClientNonce, messagingChannelId } from "@rakazo/core";
 import { parseComputerMode } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { decryptAgentEnvironment } from "../../agent-environment.js";
-import {
-  botSiteCredentialHeaders,
-  commandCredentialRedactions,
-  loadBotCommandEnvironment,
-} from "../../bot-secrets.js";
 import { scheduleComputerSleep } from "../../computer-idle.js";
 import type { ComputerExecutionLease } from "../../computer-lifecycle.js";
 import {
@@ -30,6 +25,11 @@ import { checkpointRunComputerWorkspace } from "../../computer-workspace.js";
 import type { ExecutorDeps } from "../../executor.js";
 import { newestRecruiterMessage } from "../../global-role-writes.js";
 import { lazyRunComputer } from "../../run-computer.js";
+import {
+  botSiteCredentialHeaders,
+  commandCredentialRedactions,
+  loadBotCommandEnvironment,
+} from "../../secrets/bot-secrets.js";
 import { takeoverContinuePlan } from "../../takeover-resume.js";
 import { adapterContextFor } from "./adapter-context.js";
 import type { BuiltinOperation, OperationComputer } from "./builtin/services.js";

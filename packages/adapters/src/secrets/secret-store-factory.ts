@@ -7,8 +7,8 @@ import type {
   SecretStore,
 } from "@rakazo/adapter-kit";
 import { getLogger } from "@rakazo/logging";
-import type { InfisicalSecretStoreOptions } from "./infisical-secret-store.js";
-import { INFISICAL_REF_PREFIX, InfisicalSecretStore } from "./infisical-secret-store.js";
+import type { InfisicalSecretStoreOptions } from "./infisical/infisical-secret-store.js";
+import { INFISICAL_REF_PREFIX, InfisicalSecretStore } from "./infisical/infisical-secret-store.js";
 import { afterSecretCommit, SecretChanges } from "./secret-changes.js";
 import { EncryptedSecretStore } from "./secrets.js";
 

@@ -10,13 +10,13 @@ import {
   waitingApprovalCards,
 } from "@rakazo/core";
 import type { PrismaClient, RoleActivity } from "@rakazo/db";
-import type { readRoleMailEvidence, readRoleRecruiterHistory } from "./role-mail-evidence.js";
 import { accountSpend, waitingCardBlocks } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { formatCurrentTimeInstruction } from "../current-time.js";
 import { accountSendRoute } from "../instantly-senders.js";
-import { loadAgentMemoryContext } from "../memory-context.js";
+import { loadAgentMemoryContext } from "../memory/memory-context.js";
 import { recruiterScreenLanguage, recruiterTimeZone } from "../recruiter-language.js";
+import type { readRoleMailEvidence, readRoleRecruiterHistory } from "./role-mail-evidence.js";
 
 // Facts each run starts with, placed by Pi's `before_run` hook as one message after the run's
 // prompt (Pi harness/runtime/drive/checkpoint.js `startRun`), as Claude Code's SessionStart and

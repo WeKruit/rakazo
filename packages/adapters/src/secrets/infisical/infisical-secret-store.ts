@@ -8,8 +8,8 @@ import type {
 } from "@rakazo/adapter-kit";
 import { SecretNotFoundError, SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import { getLogger } from "@rakazo/logging";
-import { credentialDigest } from "./credential-digest.js";
-import { SecretChanges } from "./secret-changes.js";
+import { credentialDigest } from "../credential-digest.js";
+import { SecretChanges } from "../secret-changes.js";
 
 export { SecretNotFoundError, SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 

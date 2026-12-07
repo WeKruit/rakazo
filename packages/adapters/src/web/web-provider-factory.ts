@@ -1,5 +1,5 @@
 import type { WebProvider } from "@rakazo/adapter-kit";
-import { createExaPageReader } from "./exa-page-reader.js";
+import { createExaPageReader } from "./exa/exa-page-reader.js";
 import { FakeWebProvider } from "./fake-web.js";
 import { KeylessHttpWebProvider } from "./keyless-http-web.js";
 

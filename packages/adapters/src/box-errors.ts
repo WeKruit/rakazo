@@ -1,6 +1,6 @@
 import { ResponseError } from "@asciidev/box-sdk";
 import { redactSecrets } from "@rakazo/core";
-import { readBodyCapped } from "./web-ssrf.js";
+import { readBodyCapped } from "./web/web-ssrf.js";
 
 const MAX_BOX_ERROR_RESPONSE_BYTES = 16 * 1024;
 const BOX_ERROR_RESPONSE_TIMEOUT_MS = 2_000;

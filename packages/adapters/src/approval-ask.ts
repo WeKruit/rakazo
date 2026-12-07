@@ -1,14 +1,14 @@
-import type { ReplyLanguage } from "@rakazo/core";
-import { formatCampaignApproval } from "./campaign-approval-detail.js";
 import type { MessageBlock, RecruitingCrmTarget } from "@rakazo/contracts";
 import { RecruitingCrmImportArgsSchema, RecruitingCrmTargetSchema } from "@rakazo/contracts";
+import type { ReplyLanguage } from "@rakazo/core";
 import { formatCron, humanizeToolName, redactSecrets } from "@rakazo/core";
 import { redactToolArgsForReview } from "./approval-args.js";
+import { formatCampaignApproval } from "./campaign-approval-detail.js";
 import type {
   InstantlyActivationDisplay,
   InstantlyReplyDisplay,
 } from "./instantly-native-writes.js";
-import { htmlToPlainText } from "./keyless-http-web.js";
+import { htmlToPlainText } from "./web/keyless-http-web.js";
 
 const MAX_APPROVAL_SUMMARY_LENGTH = 500;
 const MAX_APPROVAL_DETAIL_LENGTH = 4_000;

@@ -1,5 +1,4 @@
 import { redactSecrets } from "@rakazo/core";
-import { resolveLoginFill } from "../../../bot-secrets.js";
 import {
   browserActFromTool,
   browserNavigateFromTool,
@@ -9,7 +8,8 @@ import { builtinAgentTools } from "../../../builtin-tools.js";
 import { unchangedVisualStreakAfterPageBrowser } from "../../../computer-tools.js";
 import { redactConnectorPayload } from "../../../connector-safety.js";
 import { retainRecruitingWebMaterial } from "../../../recruiting-candidates-tool.js";
-import { webFetchFromTool, webSearchFromTool } from "../../../web-tools.js";
+import { resolveLoginFill } from "../../../secrets/bot-secrets.js";
+import { webFetchFromTool, webSearchFromTool } from "../../../web/web-tools.js";
 import type { ToolDefinition } from "../contract.js";
 import { actorOf, defineBuiltin, orThrow, sourceTool } from "./define.js";
 import { assertScreenFree, onScreen } from "./screen.js";

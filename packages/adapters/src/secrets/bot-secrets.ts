@@ -14,11 +14,11 @@ import {
 } from "@rakazo/contracts";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import { withTransactionRetry } from "@rakazo/db";
-import { combineSignals, redactConnectorPayload } from "./connector-safety.js";
-import type { RemoteTransportDependencies } from "./remote-mcp.js";
-import { createPrivateNetworkFetch, createSafeRemoteFetch } from "./remote-mcp.js";
+import { combineSignals, redactConnectorPayload } from "../connector-safety.js";
+import type { RemoteTransportDependencies } from "../remote-mcp.js";
+import { createPrivateNetworkFetch, createSafeRemoteFetch } from "../remote-mcp.js";
+import { readBodyCapped, withAbort } from "../web/web-ssrf.js";
 import { persistPreparedSecret } from "./secret-persistence.js";
-import { readBodyCapped, withAbort } from "./web-ssrf.js";
 
 export type BotSecretScope = { userId: string; spaceId: string; botId: string };
 function scopeFields({ userId, spaceId, botId }: BotSecretScope): BotSecretScope {

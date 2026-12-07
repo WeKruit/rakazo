@@ -12,13 +12,6 @@ import { DEFAULT_MODEL_CONTEXT_WINDOW, DEFAULT_MODEL_MAX_TOKENS } from "@rakazo/
 import { Agent } from "undici";
 import { declaredVisionModelIds, inputModalities } from "./model-modalities.js";
 import {
-  createAddressCheckedLookup,
-  isCloudMetadataAddress,
-  isLinkLocalAddress,
-  isPrivateAddress,
-  type ResolveHostname,
-} from "./network-address.js";
-import {
   assertAllowedOpenAiCompatibleRequestUrl,
   assertAllowedOpenAiCompatibleUrl,
   assertHttpsForKeyedOpenAiCompatibleUrl,
@@ -28,7 +21,14 @@ import {
 } from "./openai-compatible-url.js";
 import { guardToolCallNames } from "./pi-tool-call-guard.js";
 import { sharedAgent } from "./shared-dispatcher.js";
-import { dispatcherFetch, fetchPairedWithDispatcher } from "./undici-fetch.js";
+import {
+  createAddressCheckedLookup,
+  isCloudMetadataAddress,
+  isLinkLocalAddress,
+  isPrivateAddress,
+  type ResolveHostname,
+} from "./web/network-address.js";
+import { dispatcherFetch, fetchPairedWithDispatcher } from "./web/undici-fetch.js";
 
 export { OPENAI_COMPATIBLE_PROVIDER_ID };
 

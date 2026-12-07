@@ -2,7 +2,7 @@ import type { AdapterContext } from "@rakazo/adapter-kit";
 import { DOCX_MIME_TYPE } from "@rakazo/contracts";
 import * as documentText from "@rakazo/core/node/document-text";
 import { describe, expect, it, vi } from "vitest";
-import { readerPage } from "./exa-page-reader.js";
+import { readerPage } from "./exa/exa-page-reader.js";
 import { FakeWebProvider } from "./fake-web.js";
 import {
   extractReadableText,

@@ -1,8 +1,8 @@
 import type { BillingProvider, BillingSubscriptionStatus } from "@rakazo/adapter-kit";
 import { describe, expect, it } from "vitest";
+import { StripeEmulator } from "../testing/stripe-emulator.js";
 import { BillingEmulator } from "./billing-emulator.js";
-import { StripeBillingProvider, signStripeWebhook } from "./stripe-billing.js";
-import { StripeEmulator } from "./testing/stripe-emulator.js";
+import { StripeBillingProvider, signStripeWebhook } from "./stripe/stripe-billing.js";
 
 const NOW = Date.UTC(2026, 0, 1);
 const now = () => NOW;

@@ -1,10 +1,6 @@
 export { readRecruitingCandidateSubset } from "./recruiting-candidate-subset.js";
+
 import { randomUUID } from "node:crypto";
-import {
-  primaryCandidateEmail,
-  readRecruitingCandidatePage,
-  type RecruitingCandidatePageOptions,
-} from "./recruiting-candidate-page.js";
 import { isDeepStrictEqual } from "node:util";
 import { ORPCError } from "@orpc/server";
 import type {
@@ -86,10 +82,14 @@ import { readActorArtifact } from "./artifact-read.js";
 import { sentCount } from "./campaign-send-record.js";
 import { readSavedEmailAttachments } from "./email-attachments.js";
 import { classifyInstantlyReplyReceipt, readInstantlyEmail } from "./instantly-reply.js";
-import { htmlToPlainText } from "./keyless-http-web.js";
 import { hasPlatformMcpCredential } from "./mcp-connector.js";
 import type { McpOAuthBroker } from "./mcp-oauth.js";
 import { campaignObservedDetails } from "./recruiting-campaign-details.js";
+import {
+  primaryCandidateEmail,
+  type RecruitingCandidatePageOptions,
+  readRecruitingCandidatePage,
+} from "./recruiting-candidate-page.js";
 import {
   receivedEmailFiles,
   refreshRecruitingCorrespondence,
@@ -99,6 +99,7 @@ import {
   createRecruitingCandidateReportReader,
   lookedUpContacts,
 } from "./recruiting-research.js";
+import { htmlToPlainText } from "./web/keyless-http-web.js";
 
 /**
  * Some imported CRM sources carry a mail workspace id in their company field. It names no

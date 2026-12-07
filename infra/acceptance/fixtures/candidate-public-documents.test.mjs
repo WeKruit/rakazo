@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import test from "node:test";
-import { createWebProvider } from "../../../packages/adapters/src/web-provider-factory.ts";
-import { webFetchFromTool } from "../../../packages/adapters/src/web-tools.ts";
+import { createWebProvider } from "../../../packages/adapters/src/web/web-provider-factory.ts";
+import { webFetchFromTool } from "../../../packages/adapters/src/web/web-tools.ts";
 import { candidatePublicDocuments } from "./candidate-public-documents.mjs";
 
 test("the role reads the same registered candidate original as the recruiter, while unavailable links stay unavailable", async () => {

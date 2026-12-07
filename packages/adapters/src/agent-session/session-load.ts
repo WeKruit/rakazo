@@ -22,7 +22,6 @@ import {
   formatAgentEnvironmentInstruction,
 } from "../agent-environment.js";
 import { expandRoutineSkills, forcedSkillInvocation, skillsForAgent } from "../agent-skills.js";
-import { commandCredentialRedactions, loadBotCommandEnvironment } from "../bot-secrets.js";
 import { createBrowserProvider } from "../browser-provider-factory.js";
 import { cloudAgentsEnabled } from "../cloud-agent-factory.js";
 import { delegateChoices, delegateWorkToolFor } from "../delegate-work.js";
@@ -31,6 +30,7 @@ import { loadGroupContext } from "../group-handoff.js";
 import { isSenderRead } from "../instantly-senders.js";
 import { requireMcpToolAssignment } from "../mcp-connector.js";
 import { modelAcceptsImageInput } from "../model-vision.js";
+import { commandCredentialRedactions, loadBotCommandEnvironment } from "../secrets/bot-secrets.js";
 import { needsSenderNotice, notifyMissingSender } from "../sender-missing-notice.js";
 import { listAgentSkillRecords } from "../skill-tools.js";
 import { TASK_CATALOG_GUIDANCE } from "../task-catalog.js";
@@ -40,7 +40,7 @@ import { createBeforeToolGuards } from "./hooks/before-tool-guards.js";
 import type { ContextSeen } from "./role-context.js";
 import { roleContextFor } from "./role-context.js";
 import { readRoleMailEvidence, readRoleRecruiterHistory } from "./role-mail-evidence.js";
-import { runFactsFor, type RunInputFacts } from "./run-facts.js";
+import { type RunInputFacts, runFactsFor } from "./run-facts.js";
 import type { SessionConfig } from "./session-config.js";
 import { buildSessionConfig } from "./session-config.js";
 import type { ModelDeps } from "./session-models.js";

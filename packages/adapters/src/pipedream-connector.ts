@@ -1,4 +1,3 @@
-import { requireStageConnectorRead, stageDeliveryRestricted } from "./stage-delivery.js";
 import { createHmac } from "node:crypto";
 import type {
   AdapterContext,
@@ -22,8 +21,9 @@ import {
   listRemoteMcpTools,
   type RemoteTransportDependencies,
 } from "./remote-mcp.js";
+import { requireStageConnectorRead, stageDeliveryRestricted } from "./stage-delivery.js";
 import { isVitestRuntime } from "./test-runtime.js";
-import { readBodyCapped, withAbort } from "./web-ssrf.js";
+import { readBodyCapped, withAbort } from "./web/web-ssrf.js";
 
 const API_BASE = "https://api.pipedream.com";
 const MCP_ENDPOINT = "https://remote.mcp.pipedream.net/v3";

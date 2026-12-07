@@ -1,7 +1,7 @@
 import { JSDOM } from "jsdom";
 import { BUSY, concurrencyLimit, faviconDataUrl } from "./favicon.js";
-import type { ResolveHostname } from "./network-address.js";
-import { fetchSafeWebBytes } from "./web-ssrf.js";
+import type { ResolveHostname } from "./web/network-address.js";
+import { fetchSafeWebBytes } from "./web/web-ssrf.js";
 
 const PAGE_MAX_BYTES = 128 * 1024;
 const LOGO_MAX_BYTES = 256 * 1024;

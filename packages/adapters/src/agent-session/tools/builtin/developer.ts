@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import { COMPUTER_COMMAND_OUTPUT_MAX_CHARS } from "@rakazo/contracts";
 import { redactSecrets, sandboxCommandTimeoutMs } from "@rakazo/core";
 import { redactShellStreams } from "../../../agent-environment.js";
-import { shellCommandEnvironment } from "../../../bot-secrets.js";
 import { builtinAgentTools } from "../../../builtin-tools.js";
 import { executeCloudAgentTool } from "../../../cloud-agent-service.js";
 import { CLOUD_AGENT_TOOL_NAMES } from "../../../cloud-agent-tools-select.js";
@@ -15,6 +14,7 @@ import {
   unchangedVisualActionBlocked,
   unchangedVisualLoopToolResult,
 } from "../../../computer-tools.js";
+import { shellCommandEnvironment } from "../../../secrets/bot-secrets.js";
 import { observeShellCommand, SHELL_STILL_RUNNING_NOTICE } from "../../../shell-command-stream.js";
 import { DESKTOP_HELD_FOR_TAKEOVER_MESSAGE } from "../../../takeover-resume.js";
 import type { ToolDefinition } from "../contract.js";

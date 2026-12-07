@@ -1,5 +1,5 @@
 import type { AdapterContext, SecretStore } from "@rakazo/adapter-kit";
-import { INFISICAL_REF_PREFIX } from "./infisical-secret-store.js";
+import { INFISICAL_REF_PREFIX } from "./infisical/infisical-secret-store.js";
 import { deleteSecretBestEffort } from "./secret-store-factory.js";
 
 export interface SecretMigrationRow {

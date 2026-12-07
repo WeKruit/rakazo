@@ -1,6 +1,6 @@
 import type { AdapterContext } from "@rakazo/adapter-kit";
 import { describe, expect, it, vi } from "vitest";
-import { InfisicalSecretStore } from "./infisical-secret-store.js";
+import { InfisicalSecretStore } from "./infisical/infisical-secret-store.js";
 import type { SecretMigrationRepository, SecretMigrationRow } from "./secret-migration.js";
 import { migrateSecrets } from "./secret-migration.js";
 import { infisicalFake } from "./secret-store-fake.js";

@@ -1,8 +1,8 @@
 import type { Adapter } from "chat";
 import { SendblueAdapter } from "chat-adapter-sendblue";
 import SendblueAPI from "sendblue";
-import type { MessagingPlatform } from "./chat-sdk-surface.js";
-import { parseSendblueStatus } from "./messaging-platforms.js";
+import type { MessagingPlatform } from "../chat-sdk-surface.js";
+import { parseSendblueStatus } from "../messaging-platforms.js";
 
 interface SentMessage {
   kind: "dm" | "group";

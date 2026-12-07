@@ -8,8 +8,8 @@ import { ResponseTooLargeError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { claimConversationNotification, releaseConversationNotification } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
-import { combineSignals } from "./connector-safety.js";
-import { readBodyCapped, withAbort } from "./web-ssrf.js";
+import { combineSignals } from "../../connector-safety.js";
+import { readBodyCapped, withAbort } from "../../web/web-ssrf.js";
 
 const EXPO_PUSH_TIMEOUT_MS = 15_000;
 export const MAX_EXPO_PUSH_RESPONSE_BYTES = 64 * 1024;

@@ -9,7 +9,6 @@ import { calendarEvidenceHash } from "./calendar-approval.js";
 import * as candidateArrival from "./candidate-mail-arrival.js";
 import * as calendarApproval from "./google-calendar-approval.js";
 import { loadGroupContext } from "./group-handoff.js";
-import { InfisicalSecretStore } from "./infisical-secret-store.js";
 import { sequenceConfigurationRevision } from "./instantly-native-writes.js";
 import { catalogEntries, searchCatalog } from "./lazy-tool-catalog.js";
 import {
@@ -38,10 +37,11 @@ import { isOutOfCredits } from "./provider-credits.js";
 import { InMemoryRealtimeFanout } from "./realtime.js";
 import { schedulingPlanHash } from "./recruiting-scheduling.js";
 import { rememberResolvedContactEmails } from "./recruiting-tools.js";
-import { migrateSecrets } from "./secret-migration.js";
-import { ComposedSecretStore } from "./secret-store-factory.js";
-import { infisicalFake } from "./secret-store-fake.js";
-import { EncryptedSecretStore } from "./secrets.js";
+import { InfisicalSecretStore } from "./secrets/infisical/infisical-secret-store.js";
+import { migrateSecrets } from "./secrets/secret-migration.js";
+import { ComposedSecretStore } from "./secrets/secret-store-factory.js";
+import { infisicalFake } from "./secrets/secret-store-fake.js";
+import { EncryptedSecretStore } from "./secrets/secrets.js";
 
 import {
   ASSIGNMENT,

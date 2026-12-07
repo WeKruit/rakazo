@@ -11,14 +11,14 @@ import {
   userConnectionAt,
 } from "@rakazo/core";
 import { mcpObject } from "@rakazo/core/node/approval-effect-key";
-import { readRecruitingGmailSends, type PrismaClient } from "@rakazo/db";
+import { type PrismaClient, readRecruitingGmailSends } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import addressparser from "nodemailer/lib/addressparser";
 import { GMAIL_THREAD_SIGNALS, gmailThreadSignals } from "./gmail-message.js";
 import { readInstantlyEmailPage } from "./instantly-reply.js";
-import { htmlToPlainText } from "./keyless-http-web.js";
 import { instantlyInboxRow } from "./recruiting-live-correspondence.js";
 import type { RecruitingRoleReply } from "./recruiting-tools.js";
+import { htmlToPlainText } from "./web/keyless-http-web.js";
 
 /**
  * The mail a reply check-in reads besides a role's own mailbox: the one-off campaigns a
