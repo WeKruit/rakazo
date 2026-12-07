@@ -6,9 +6,9 @@ import {
   emailsWithAttachments,
   saveEmailAttachments,
 } from "../../email-attachments.js";
+import { nextRoleContactBatch } from "../../recruiting/roles/role-contact-batch.js";
+import { lookedUpContacts } from "../../recruiting/search/research.js";
 import { deferRecruitingInboxReceipt } from "../../recruiting-reads.js";
-import { lookedUpContacts } from "../../recruiting-research.js";
-import { nextRoleContactBatch } from "../../role-contact-batch.js";
 import {
   contactLookupCountdownNote,
   finishWorkEstimate,

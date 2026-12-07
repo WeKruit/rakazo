@@ -5,8 +5,6 @@ import { candidateMailDispatchLock, IsolationError, roleMaterialCandidateIdentit
 import type { ToolCall } from "./agent-session/tools/contract.js";
 import { effectKey } from "./agent-session/tools/effects.js";
 import type { RecruitingToolDeps, RecruitingTurn } from "./agent-session/tools/recruiting/turn.js";
-import { verifyResumeProfile } from "./resume-profile.js";
-import { driveFileReference, readDriveAccess } from "./candidate-drive-access.js";
 import { lockMailDisposition, reopenMailDisposition } from "./candidate-mail-disposition.js";
 import {
   MATERIAL_EFFECT,
@@ -14,6 +12,8 @@ import {
   projectMailMaterialFiles,
   verifyMailMaterial,
 } from "./candidate-mail-materials.js";
+import { driveFileReference, readDriveAccess } from "./recruiting/candidates/candidate-drive-access.js";
+import { verifyResumeProfile } from "./recruiting/candidates/resume-profile.js";
 
 // Ownership is verified from the current original on every call. Different quotes can establish
 // the same owner, and email address casing does not change the agent's filing decision.

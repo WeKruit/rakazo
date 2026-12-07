@@ -6,8 +6,8 @@ import {
   desktopProtectionGuardMessage,
   protectedComputerLifecycleRefusal,
 } from "../computer-lifecycle-guard.js";
-import { otherRoleWriteRefusal } from "../global-role-writes.js";
 import { ownMailboxDailyLimitRefusal, ownMailboxSendRefusal } from "../own-mailbox-sends.js";
+import { otherRoleWriteRefusal } from "../recruiting/roles/global-role-writes.js";
 
 /** One call as the checks see it: the tool, its arguments, its connector route and its run. */
 export interface ToolCheckCall {

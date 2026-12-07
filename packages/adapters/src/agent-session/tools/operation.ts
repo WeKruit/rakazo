@@ -23,7 +23,7 @@ import {
 } from "../../computer-network.js";
 import { checkpointRunComputerWorkspace } from "../../computer-workspace.js";
 import type { ExecutorDeps } from "../../executor.js";
-import { newestRecruiterMessage } from "../../global-role-writes.js";
+import { newestRecruiterMessage } from "../../recruiting/roles/global-role-writes.js";
 import { lazyRunComputer } from "../../run-computer.js";
 import {
   botSiteCredentialHeaders,

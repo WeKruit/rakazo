@@ -65,7 +65,6 @@ import { checkStageCalendarGuests, requireStageConnectorRead, stageDeliveryRestr
 
 export { PATH_REFUSAL_NOTE, scopeRefusal } from "./connector-safety.js";
 
-import { FindEmailsInput, findEmails } from "./contact-lookup.js";
 import {
   GMAIL_MAILBOX_PROFILE,
   GMAIL_THREAD_SIGNALS,
@@ -94,9 +93,9 @@ import {
 } from "./instantly-native-writes.js";
 import type { InstantlyEmail } from "./instantly-reply.js";
 import {
+  keepOwnCampaignEmails,
   readInstantlyEmail,
   readInstantlyEmailPage,
-  keepOwnCampaignEmails,
   receivedInstantlyAnchor,
   sameInstantlyAddresses,
 } from "./instantly-reply.js";
@@ -113,12 +112,6 @@ import { oauthMaterialSecrets } from "./mcp-oauth.js";
 import { McpNotConnectedError, type McpRuntimeAuth, McpSession } from "./mcp-transport.js";
 import { addressTypedInConversation } from "./named-address.js";
 import {
-  callPeopleSearchRun,
-  PeopleSearchConnectError,
-  PeopleSearchReadDeferred,
-  PLATFORM_PEOPLE_SEARCH_ENDPOINT,
-} from "./people-search-runs.js";
-import {
   FULLENRICH_MCP,
   INSTANTLY_MCP,
   platformMcpCredential,
@@ -126,6 +119,13 @@ import {
   unconnectedOutreachMail,
 } from "./platform-mcp-credential.js";
 import { ProviderLimitPause, providerLimitMessage } from "./provider-limit.js";
+import { FindEmailsInput, findEmails } from "./recruiting/candidates/contact-lookup.js";
+import {
+  callPeopleSearchRun,
+  PeopleSearchConnectError,
+  PeopleSearchReadDeferred,
+  PLATFORM_PEOPLE_SEARCH_ENDPOINT,
+} from "./recruiting/search/people-search-runs.js";
 import { credentialDigest } from "./secrets/credential-digest.js";
 
 export {
@@ -140,7 +140,7 @@ import {
   withoutProviderText,
 } from "./platform-tool-text.js";
 import { receivingMailboxes } from "./receiving-mailboxes.js";
-import type { ExaRunBinding } from "./recruiting-exa-evidence.js";
+import type { ExaRunBinding } from "./recruiting/search/exa-evidence.js";
 import {
   lookedUpContacts,
   prepareAgentRun,
@@ -148,7 +148,7 @@ import {
   recordAgentRunCost,
   requireRoleForPeopleSearch,
   searchSchemaForAgent,
-} from "./recruiting-research.js";
+} from "./recruiting/search/research.js";
 import {
   assertSchedulingCall,
   SchedulingApprovalEvidenceSchema,
@@ -731,7 +731,7 @@ function directSet(tools: readonly ConnectorTool[]): Set<ConnectorTool> {
   return direct;
 }
 
-export { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "./people-search-runs.js";
+export { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "./recruiting/search/people-search-runs.js";
 
 /** The platform people searches that only read; a retry costs a search, never a duplicate effect. */
 function peopleSearchRead(

@@ -19,8 +19,11 @@ import {
 import { getLogger } from "@rakazo/logging";
 import { admitCandidateArrival } from "./candidate-mail-arrival.js";
 import { CHECKIN_ACTIVE_WITHIN_MS, scanCandidateMailboxes } from "./candidate-mail-scan.js";
-import type { CandidateRecord } from "./candidate-record.js";
-import { candidateRecordLine, readCandidateRecords } from "./candidate-record.js";
+import type { CandidateRecord } from "./recruiting/candidates/candidate-record.js";
+import {
+  candidateRecordLine,
+  readCandidateRecords,
+} from "./recruiting/candidates/candidate-record.js";
 import {
   type CheckinReply,
   conversationCalls,

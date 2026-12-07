@@ -1,5 +1,5 @@
-import { readFile } from "node:fs/promises";
 import { createHash, randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import type { ArtifactStore } from "@rakazo/adapter-kit";
 import type { ArchiveMailMaterial, RecruitingCorrespondence } from "@rakazo/contracts";
 import { boundDirectApprovalRequest } from "@rakazo/core";
@@ -9,32 +9,31 @@ import {
   createThreadMessageInTransaction,
   type Prisma,
   pauseRunForInput,
-  projectRecruitingInboxMessages,
-  submitConversationWakeOnce,
+  projectRecruitingInboxMessages,readRoleCrmDecisionPeople, 
+  submitConversationWakeOnce
 } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { adapterContextFor } from "./agent-session/tools/adapter-context.js";
-import { gmailBatchDefinition } from "./agent-session/tools/connector/gmail-batch.js";
 import { createSendConfirmation } from "./agent-session/tools/confirmation.js";
+import { gmailBatchDefinition } from "./agent-session/tools/connector/gmail-batch.js";
 import type { ToolCall } from "./agent-session/tools/contract.js";
 import { createEffectLedger } from "./agent-session/tools/effects.js";
 import { recordTools } from "./agent-session/tools/recruiting/records.js";
 import type { RecruitingToolDeps } from "./agent-session/tools/recruiting/turn.js";
-import { executeRecruitingCandidatesTool } from "./recruiting-candidates-tool.js";
 import { readActorArtifact } from "./artifact-read.js";
 import {
   readCandidateMailDisposition,
   roleMailDispositionProgress,
 } from "./candidate-mail-disposition.js";
-import { readRoleCrmDecisionPeople } from "@rakazo/db";
 import {
   authorizeResumeReview,
   readCandidateMailMaterials,
   readRoleResumeHolders,
 } from "./candidate-mail-materials.js";
-import { resolveRecruitingContact } from "./recruiting-tools.js";
 import { roleAddressBook } from "./outreach-stops.js";
 import { receivedPart, storeReceivedMailFile } from "./received-mail-file.js";
+import { executeRecruitingCandidatesTool } from "./recruiting/candidates/candidates-tool.js";
+import { resolveRecruitingContact } from "./recruiting-tools.js";
 
 const url = process.env.INBOX_TEST_DATABASE_URL;
 (url ? describe.sequential : describe.skip)("mail originals on the role candidate profile", () => {

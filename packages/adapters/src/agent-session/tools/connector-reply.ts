@@ -19,7 +19,7 @@ import { connectorRead } from "../../campaign-send-card.js";
 import { describeReplyToEmail } from "../../instantly-native-writes.js";
 import { classifyInstantlyReplyReceipt } from "../../instantly-reply.js";
 import { gmailReplyRoute, mailReplyFromKnownAnchor, readGmailReplyCard } from "../../mail-reply.js";
-import { mcpObject } from "../../recruiting-research.js";
+import { mcpObject } from "../../recruiting/search/research.js";
 import { openQuestionsForEmail, takeOpenQuestions } from "../../reply-open-questions.js";
 import type { SendOutcome, SendRequest, SettledSend, ToolCall, ToolScope } from "./contract.js";
 

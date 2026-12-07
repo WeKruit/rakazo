@@ -20,7 +20,7 @@ import {
   renderPlotSpecToSvg,
   searchChartCatalog,
 } from "../../../plot-tool.js";
-import { renderRoleDocumentPdf } from "../../../role-document-pdf.js";
+import { renderRoleDocumentPdf } from "../../../recruiting/roles/role-document-pdf.js";
 import { skillFileFromTool } from "../../../skill-tools.js";
 import { attachWorkspaceFileToThread, selectMessageText } from "../../../thread-artifacts.js";
 import { textContentArg } from "../../../tool-text.js";

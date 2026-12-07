@@ -274,7 +274,7 @@ def database_checks():
              "packages/db/src/recruiting-sequences.postgres.test.ts",
              "packages/adapters/src/agent-session/tools/connector/sends.postgres.test.ts",
              "packages/adapters/src/child-jobs.postgres.test.ts",
-             "packages/adapters/src/role-start.postgres.test.ts",
+             "packages/adapters/src/recruiting/roles/role-start.postgres.test.ts",
              "packages/adapters/src/agent-session/run-projection.postgres.test.ts",
              "packages/db/src/conversation-session.postgres.test.ts",
              "packages/adapters/src/agent-session/postgres-session-storage.postgres.test.ts"]

@@ -1,40 +1,38 @@
-import { parseCsv } from "../../core/src/csv.js";
-import { recruitingSearchBriefMarkdown } from "@rakazo/contracts";
-import { readRoleActivity } from "./role-activity.js";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Actor, RecruitingResearchToolInput, RecruitingSourceRef } from "@rakazo/contracts";
+import { recruitingSearchBriefMarkdown } from "@rakazo/contracts";
 import { boundDirectApprovalRequest, catalogApprovalRequest } from "@rakazo/core";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createSendConfirmation } from "../../adapters/src/agent-session/tools/confirmation.js";
 import { connectorDefinitions } from "../../adapters/src/agent-session/tools/connector/catalog.js";
 import { createEffectLedger, effectKey } from "../../adapters/src/agent-session/tools/effects.js";
+import { feedbackTool } from "../../adapters/src/agent-session/tools/recruiting/feedback.js";
 import {
   peopleSearchReturned,
   researchTool,
 } from "../../adapters/src/agent-session/tools/recruiting/research.js";
 import { LocalArtifactStore } from "../../adapters/src/artifacts.js";
 import { McpConnector } from "../../adapters/src/mcp-connector.js";
-import { cancelPeopleSearchRuns } from "../../adapters/src/people-search-cancel.js";
+import { projectRecruitingCandidateProfiles } from "../../adapters/src/recruiting/candidates/profiles.js";
+import { copyRecruiterMessageToRole, openRoleGroup } from "../../adapters/src/recruiting/roles/role-start.js";
+import type { ExaRunBinding } from "../../adapters/src/recruiting/search/exa-evidence.js";
+import { cancelPeopleSearchRuns } from "../../adapters/src/recruiting/search/people-search-cancel.js";
 import {
   callPeopleSearchRun,
   type PeopleSearchPreview,
   PLATFORM_PEOPLE_SEARCH_ENDPOINT,
   readPeopleSearchEvents,
-} from "../../adapters/src/people-search-runs.js";
+} from "../../adapters/src/recruiting/search/people-search-runs.js";
+import { prepareAgentRun, recordAgentRunCost } from "../../adapters/src/recruiting/search/research.js";
 import {
   rearmRecruitingAgentRunWaits,
   reconcileRecruitingSearchDispatches,
   waitForRecruitingAgentRun,
 } from "../../adapters/src/recruiting-agent-run-wait.js";
-import type { ExaRunBinding } from "../../adapters/src/recruiting-exa-evidence.js";
-import { feedbackTool } from "../../adapters/src/agent-session/tools/recruiting/feedback.js";
 import { executeRecruitingFeedback } from "../../adapters/src/recruiting-feedback.js";
-import { projectRecruitingCandidateProfiles } from "../../adapters/src/recruiting-profiles.js";
-import { prepareAgentRun, recordAgentRunCost } from "../../adapters/src/recruiting-research.js";
 import { saveRecruitingPeopleSearch } from "../../adapters/src/recruiting-tools.js";
-import { copyRecruiterMessageToRole, openRoleGroup } from "../../adapters/src/role-start.js";
 import {
   logicalHref,
   mcpFetch,
@@ -42,10 +40,12 @@ import {
 } from "../../adapters/src/testing/mcp-connector-fixture.js";
 import { saveLanguageCapacityFixture } from "../../adapters/src/testing/recruiting-language-capacity-fixture.js";
 import { startWorkEstimate } from "../../adapters/src/work-estimate.js";
+import { parseCsv } from "../../core/src/csv.js";
 import type { Prisma, PrismaClient } from "./client.js";
 import { createDb, Prisma as PrismaSql } from "./client.js";
 import * as recruiting from "./index.js";
 import { roleRequestProgress } from "./recruiting-request-progress.js";
+import { readRoleActivity } from "./role-activity.js";
 import { accountSpend } from "./usage.js";
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -3057,7 +3057,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
     expect(first.binding.roundDirections?.map(x=>x.quote)).toEqual([words]);
     expect(first.wire.query).toContain(words);
     expect(first.wire.query).not.toContain(personal);
-    const { settleRecruitingSearchReceipt } = await import("../../adapters/src/recruiting-terminal-collection.js");
+    const { settleRecruitingSearchReceipt } = await import("../../adapters/src/recruiting/search/terminal-collection.js");
     await prisma.$transaction(tx=>settleRecruitingSearchReceipt(tx,scope,first.binding,"failed-observation",false));
     const correction=await recruiting.createThreadMessage(prisma,{threadId:f.thread.id,role:"user",blocks:[{kind:"text",text:updated}]});
     await prisma.run.update({where:{id:f.run.id},data:{sourceMessageId:correction.id}});
@@ -3254,7 +3254,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
     async (race) => {
       const suffix = crypto.randomUUID();
       const { collectRecruitingTerminalPeople } = await import(
-        "../../adapters/src/recruiting-terminal-collection.js"
+        "../../adapters/src/recruiting/search/terminal-collection.js"
       );
       const f = await roleRunFixture("Use the attached historical roster to exclude previous candidates. Reference profiles are examples only.");
       const scope = paidScope(f);
@@ -4289,7 +4289,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
         recruiting.reserveRecruitingDiscovery(prisma, scope, f.run.id, crypto.randomUUID());
       const events = { notify: async () => {} };
       const project = (
-        language: NonNullable<import("../../adapters/src/judge.js").TextJudge["language"]>,
+        language: NonNullable<import("../../adapters/src/recruiting/judge/judge.js").TextJudge["language"]>,
       ) =>
         projectRecruitingCandidateProfiles(
           { prisma, artifacts, events, judge: { resolve: async () => ({ language }) } },

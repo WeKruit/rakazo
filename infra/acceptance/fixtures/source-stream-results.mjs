@@ -4,7 +4,7 @@ import { writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { join } from "node:path";
-import { readPeopleSearchEvents } from "../../../packages/adapters/src/people-search-runs.ts";
+import { readPeopleSearchEvents } from "../../../packages/adapters/src/recruiting/search/people-search-runs.ts";
 import { JourneyCrm, journeyCrmHost } from "../../../packages/testkit/src/journey-crm.ts";
 import { handoffServices } from "./hiring-handoff-services.mjs";
 

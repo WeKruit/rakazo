@@ -4,10 +4,10 @@ import type {
   ArchiveMailMaterial,
   ListCandidateMaterialsResult,
   ListedMailMaterial,
-  RecruitingCorrespondence,
   RecruitingChatContext,
+  RecruitingCorrespondence,
 } from "@rakazo/contracts";
-import { ArchivedMailMaterialSchema, RecruitingCorrespondenceSchema, hasReadableResumeSource, inboxMessagePath } from "@rakazo/contracts";
+import { ArchivedMailMaterialSchema, hasReadableResumeSource, inboxMessagePath, RecruitingCorrespondenceSchema } from "@rakazo/contracts";
 import { extractLinksFromText } from "@rakazo/core";
 import {
   IsolationError,
@@ -18,7 +18,7 @@ import {
 } from "@rakazo/db";
 import addressparser from "nodemailer/lib/addressparser";
 import { readableCandidateMail } from "./candidate-mail-role-matches.js";
-import { readCandidateRecords } from "./candidate-record.js";
+import { readCandidateRecords } from "./recruiting/candidates/candidate-record.js";
 
 export const MATERIAL_EFFECT = "recruiting_mail_material";
 const received = RecruitingCorrespondenceSchema.shape.emails.element;

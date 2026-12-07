@@ -10,7 +10,7 @@ import type {
 } from "../../../packages/adapters/src/agent-session/tools/contract.js";
 import { coordinationTools } from "../../../packages/adapters/src/agent-session/tools/coordination/index.js";
 import { toHarnessTool } from "../../../packages/adapters/src/agent-session/tools/factory.js";
-import { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "../../../packages/adapters/src/people-search-runs.js";
+import { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "../../../packages/adapters/src/recruiting/search/people-search-runs.js";
 import { createRouter, type RouterDeps } from "./router.js";
 
 it.skipIf(!process.env.VERIFY_DATABASE || !process.env.DATABASE_URL)(

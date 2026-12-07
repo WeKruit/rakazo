@@ -17,7 +17,7 @@ import {
   createArtifactStore,
   McpConnector,
 } from "../../packages/adapters/src/index.ts";
-import { renderRoleDocumentPdf } from "../../packages/adapters/src/role-document-pdf.ts";
+import { renderRoleDocumentPdf } from "../../packages/adapters/src/recruiting/roles/role-document-pdf.ts";
 import { GMAIL_MCP_ENDPOINT } from "../../packages/core/src/index.ts";
 import { createThreadEvents } from "../../packages/db/src/events.ts";
 import { createThreadMessage } from "../../packages/db/src/messages.ts";

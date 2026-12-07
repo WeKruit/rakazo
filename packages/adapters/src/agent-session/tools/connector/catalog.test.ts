@@ -6,12 +6,12 @@ import {
   INSTANTLY_MCP_ENDPOINT,
 } from "@rakazo/core";
 import { describe, expect, it, vi } from "vitest";
-import { loadAssignedTools } from "../catalog.js";
 import { z } from "zod";
 import { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "../../../mcp-connector.js";
-import { callPeopleSearchRun } from "../../../people-search-runs.js";
+import { callPeopleSearchRun } from "../../../recruiting/search/people-search-runs.js";
 import type { AdapterContextDeps } from "../adapter-context.js";
 import { adapterContextFor } from "../adapter-context.js";
+import { loadAssignedTools } from "../catalog.js";
 import { createReplySteps } from "../connector-reply.js";
 import { connectorCatalog, connectorDefinitions, connectorToolEffect } from "./catalog.js";
 

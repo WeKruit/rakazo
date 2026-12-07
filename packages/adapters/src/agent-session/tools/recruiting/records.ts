@@ -1,12 +1,12 @@
 import {
   hasReadableResumeSource,
   needsResumeReview,
-  readArchiveSource,
-  resumeProfileInputSchema,
   RecruitingCrmTargetToolInputSchema,
   RecruitingNotesToolInputSchema,
   RecruitingProfilesToolInputSchema,
   RecruitingRemindersToolInputSchema,
+  readArchiveSource,
+  resumeProfileInputSchema,
 } from "@rakazo/contracts";
 import {
   accountSpend,
@@ -16,11 +16,6 @@ import {
   executeRecruitingRemindersTool,
   getRecruitingCrmTarget,
 } from "@rakazo/db";
-import {
-  confirmCandidateAddress,
-  listCandidateContactAddresses,
-} from "../../../candidate-contact-address.js";
-import { sharingEvidence } from "../../../material-sharing.js";
 import { archiveMailMaterial } from "../../../archive-mail-material.js";
 import {
   readCandidateMailDisposition,
@@ -28,10 +23,15 @@ import {
 } from "../../../candidate-mail-disposition.js";
 import { readMailFiles } from "../../../candidate-mail-files.js";
 import { readCandidateMailMaterials } from "../../../candidate-mail-materials.js";
+import { sharingEvidence } from "../../../material-sharing.js";
+import {
+  confirmCandidateAddress,
+  listCandidateContactAddresses,
+} from "../../../recruiting/candidates/candidate-contact-address.js";
 import {
   executeRecruitingProfilesTool,
   RecruitingProfileError,
-} from "../../../recruiting-profiles.js";
+} from "../../../recruiting/candidates/profiles.js";
 import { verifyRoleCrmDecisionKeys } from "../../../recruiting-tools.js";
 import type { ActionToolDefinition, ToolCall, ToolOutput } from "../contract.js";
 import { asRequest, recruitingToolText } from "./definition.js";

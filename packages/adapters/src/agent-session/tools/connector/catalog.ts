@@ -1,14 +1,11 @@
-import { reviewRoleMaterialShare } from "./material-review.js";
-import { reviewedMaterialDrafts } from "../../../material-sharing.js";
-import { deferApprovalVerification } from "../../../approval-verification.js";
 import type { JsonValue } from "@earendil-works/pi-agent-core";
 import type {
   AdapterContext,
   ArtifactStore,
   ConnectorCall,
   ConnectorProvider,
-  JobPublisher,
   ConnectorTool,
+  JobPublisher,
 } from "@rakazo/adapter-kit";
 import {
   boundDirectApprovalDetails,
@@ -28,18 +25,21 @@ import {
   candidateMailDispatchLock,
   publishMailReplyCard,
 } from "@rakazo/db";
+import { deferApprovalVerification } from "../../../approval-verification.js";
 import { collectLogIds } from "../../../composio-connector.js";
 import { sanitizeConnectorError } from "../../../connector-safety.js";
-import { oneAtATime } from "../../../one-at-a-time.js";
 import { GMAIL_SENT_RECEIPT } from "../../../gmail-reply-approval.js";
-import { ownMailboxSendRecord, beginOwnMailboxDelivery } from "../../../own-mailbox-sends.js";
-import { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "../../../people-search-runs.js";
+import { isOwnGmailSend } from "../../../gmail-send.js";
+import { reviewedMaterialDrafts } from "../../../material-sharing.js";
+import { oneAtATime } from "../../../one-at-a-time.js";
+import { beginOwnMailboxDelivery, ownMailboxSendRecord } from "../../../own-mailbox-sends.js";
 import { retryWhileOutOfCredits } from "../../../provider-credits.js";
-import { isPeopleSearchEndpoint } from "../../../recruiting-profiles.js";
+import { isPeopleSearchEndpoint } from "../../../recruiting/candidates/profiles.js";
+import { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "../../../recruiting/search/people-search-runs.js";
 import type { SendCardInput } from "../../../send-cards.js";
 import {
-  activationCardChanged,
   ApprovalSourceUnavailable,
+  activationCardChanged,
   candidateMailCardRefusal,
   prepareSendCard,
   requireStandaloneCorrespondence,
@@ -58,8 +58,8 @@ import type {
 import type { Ledger } from "../effects.js";
 import { effectKey, failureText, storedOutcome } from "../effects.js";
 import { normalizeAgentToolNames, parametersFor } from "../parameters.js";
-import { isOwnGmailSend } from "../../../gmail-send.js";
 import { gmailBatchDefinition } from "./gmail-batch.js";
+import { reviewRoleMaterialShare } from "./material-review.js";
 
 // The connector family (plan step 5, workstream C): every `ConnectorTool` discovery returns (MCP,
 // Gmail, Google Calendar, Composio, Pipedream, Instantly) becomes one definition through this one

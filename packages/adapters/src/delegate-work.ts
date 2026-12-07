@@ -2,9 +2,13 @@ import { RECRUITING_GLOBAL_AGENT_NAME, resolveBotAddress } from "@rakazo/core";
 import { type Prisma, roleReferents } from "@rakazo/db";
 import { currentJob, type GivenJob, giveJob, MAX_JOB_DEPTH } from "./child-jobs.js";
 import type { ExecutorDeps } from "./executor.js";
-import { delegatedRequestMessage } from "./global-role-writes.js";
-import { openRecruitingRoles } from "./open-recruiting-roles.js";
-import { copyRecruiterMessageToRole, openRoleGroup, roleRequestParts } from "./role-start.js";
+import { delegatedRequestMessage } from "./recruiting/roles/global-role-writes.js";
+import { openRecruitingRoles } from "./recruiting/roles/open-recruiting-roles.js";
+import {
+  copyRecruiterMessageToRole,
+  openRoleGroup,
+  roleRequestParts,
+} from "./recruiting/roles/role-start.js";
 
 /**
  * Every agent's one way to give work out: a child job (child-jobs.ts), the way Workloop's `agent`

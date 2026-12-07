@@ -31,7 +31,6 @@ import { z } from "zod";
 import { OWN_EMAIL_STEP, ownEmailSequences, ownFirstEmails } from "./campaign-own-emails.js";
 import { confirmedRecipients, confirmedSends, sendingElsewhere } from "./campaign-send-record.js";
 import { readBoundedText } from "./connector-http.js";
-import type { FoundEmail } from "./contact-lookup.js";
 import { receivedInstantlyAnchor } from "./instantly-reply.js";
 import type { SendingToday } from "./instantly-senders.js";
 import {
@@ -52,9 +51,10 @@ import {
 import { recipientParts, untypedAddressRefusal } from "./named-address.js";
 import { oneAtATime } from "./one-at-a-time.js";
 import { outreachStopRefusal, outreachStops, stopContact } from "./outreach-stops.js";
+import type { FoundEmail } from "./recruiting/candidates/contact-lookup.js";
+import { linkedinPersonKey } from "./recruiting/candidates/profiles.js";
+import { bestLookedUpEmail, lookedUpContactEmails } from "./recruiting/search/research.js";
 import { campaignObservedDetails } from "./recruiting-campaign-details.js";
-import { linkedinPersonKey } from "./recruiting-profiles.js";
-import { bestLookedUpEmail, lookedUpContactEmails } from "./recruiting-research.js";
 import { checkDeliveryCopies, requireInternalRecipients, stageDeliveryRestricted } from "./stage-delivery.js";
 import { htmlToPlainText } from "./web/keyless-http-web.js";
 

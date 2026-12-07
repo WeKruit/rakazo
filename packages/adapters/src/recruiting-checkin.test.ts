@@ -54,8 +54,8 @@ vi.mock("./candidate-mail-arrival.js", async (original) => ({
   ...(await original<typeof import("./candidate-mail-arrival.js")>()),
   roleCandidateMailHistory: (...a: unknown[]) => readHistory(...a),
 }));
-vi.mock("./recruiting-research.js", async (original) => ({
-  ...(await original<typeof import("./recruiting-research.js")>()),
+vi.mock("./recruiting/search/research.js", async (original) => ({
+  ...(await original<typeof import("./recruiting/search/research.js")>()),
   nativeContactLookupReceipts: async () => ({ emails: new Map() }),
 }));
 vi.mock("./recruiting-tools.js", () => ({

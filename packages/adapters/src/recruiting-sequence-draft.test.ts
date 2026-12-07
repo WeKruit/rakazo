@@ -4,7 +4,7 @@ vi.mock("@rakazo/db", async (original) => ({
   ...(await original<typeof import("@rakazo/db")>()),
   IsolationError: class IsolationError extends Error {},
 }));
-vi.mock("./recruiting-research.js", () => ({
+vi.mock("./recruiting/search/research.js", () => ({
   bestLookedUpEmail: vi.fn(),
   lookedUpContactEmails: vi.fn(),
 }));

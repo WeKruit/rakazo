@@ -1,11 +1,11 @@
-import { RecruitingCandidateSubsetResultSchema, type RecruitingCandidateSubsetResult } from "@rakazo/contracts";
+import { type RecruitingCandidateSubsetResult, RecruitingCandidateSubsetResultSchema } from "@rakazo/contracts";
 import { describe, expect, it, vi } from "vitest";
-import { candidatesTool } from "./candidates.js";
 import type { ToolCall } from "../contract.js";
+import { candidatesTool } from "./candidates.js";
 import type { RecruitingToolDeps } from "./turn.js";
 
 const mocks = vi.hoisted(() => ({ read: vi.fn(), turn: vi.fn(), publish: vi.fn() }));
-vi.mock("../../../recruiting-candidates-tool.js", () => ({
+vi.mock("../../../recruiting/candidates/candidates-tool.js", () => ({
   executeRecruitingCandidatesTool: mocks.read,
 }));
 vi.mock("./turn.js", () => ({ loadTurn: mocks.turn }));

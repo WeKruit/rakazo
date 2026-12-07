@@ -10,7 +10,10 @@ import {
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { SESSION_HOST_TIMING } from "./agent-session/session-host.js";
-import { cancelPeopleSearchRuns, type PeopleSearchCancelOutcome } from "./people-search-cancel.js";
+import {
+  cancelPeopleSearchRuns,
+  type PeopleSearchCancelOutcome,
+} from "./recruiting/search/people-search-cancel.js";
 
 type Deps = { prisma: PrismaClient; events: Pick<ThreadEvents, "wakeSessions" | "notify"> };
 

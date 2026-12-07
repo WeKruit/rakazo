@@ -1,11 +1,11 @@
 import { expect, it, vi } from "vitest";
 import { artifactReadFromTool } from "../artifact-read.js";
-import { roleRequestParts } from "../role-start.js";
+import { roleRequestParts } from "../recruiting/roles/role-start.js";
 import { readOnlyClaudeTurn } from "./claude-read-only.js";
 import { reviewClaudeRoleOpening, reviewClaudeRoleQuestion } from "./claude-role-opening.js";
 
 vi.mock("../artifact-read.js", () => ({ artifactReadFromTool: vi.fn() }));
-vi.mock("../role-start.js", () => ({ roleRequestParts: vi.fn() }));
+vi.mock("../recruiting/roles/role-start.js", () => ({ roleRequestParts: vi.fn() }));
 vi.mock("./claude-read-only.js", () => ({ readOnlyClaudeTurn: vi.fn() }));
 const runtime = { openRoleTitles: async () => ["Editor"] } as never;
 

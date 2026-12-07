@@ -1,5 +1,5 @@
 import type { McpServer } from "@rakazo/db";
-import { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "./people-search-runs.js";
+import { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "./recruiting/search/people-search-runs.js";
 
 export const INSTANTLY_MCP = "https://mcp.instantly.ai/mcp";
 export const FULLENRICH_MCP = "https://mcp.fullenrich.com/mcp";

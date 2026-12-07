@@ -29,12 +29,12 @@ import {
   deliverMessagingOutbound,
   mirrorMessagingOutbound,
 } from "./messaging/messaging-delivery.js";
-import { readPeopleSearchEvents } from "./people-search-runs.js";
 import { closePollAndWake } from "./poll-close.js";
+import { projectRecruitingCandidateProfiles } from "./recruiting/candidates/profiles.js";
+import type { LanguageService } from "./recruiting/judge/language-evidence.js";
+import { readPeopleSearchEvents } from "./recruiting/search/people-search-runs.js";
 import { waitForRecruitingAgentRun } from "./recruiting-agent-run-wait.js";
 import { startRecruitingCheckin } from "./recruiting-checkin.js";
-import type { LanguageService } from "./recruiting-language-evidence.js";
-import { projectRecruitingCandidateProfiles } from "./recruiting-profiles.js";
 import { projectRecruitingInboxJob } from "./recruiting-reads.js";
 import {
   pauseRoutineAfterRepeatedFailures,
