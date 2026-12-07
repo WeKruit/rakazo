@@ -12,6 +12,8 @@
 //            --group <id>                     measure an existing role chat instead of starting one
 //            --scale-now                      with --group: send the scale-out request right away
 //            --skip-scale                     stop after the first ten
+//            --no-typing                      send at once, without the composer's prepare and 5 s of typing
+//            --ui-locale <locale>             screen language sent with each message, as the composer does (default zh-CN)
 //            --feedback [text]                after the first ten, give feedback on two of them ({first}
 //                                             and {second} in the text become their names) and
 //                                             wait for the next round before scaling ("auto" or no
@@ -48,6 +50,7 @@ const BASE = (process.env.RAKAZO_URL ?? "").replace(/\/$/, "");
 const ORIGIN = (process.env.RAKAZO_ORIGIN ?? BASE).replace(/\/$/, "");
 if (!BASE) fail("Set RAKAZO_URL");
 const TARGET = Number(option("--target", "100"));
+const UI_LOCALE = option("--ui-locale", "zh-CN");
 const TIMEOUT_MS = Number(option("--timeout-min", "60")) * 60_000;
 const POLL_MS = 2_000;
 const SCALE_TEXT = option("--scale-text", `这 10 个方向可以，找 ${TARGET} 个类似的人`);
@@ -460,6 +463,7 @@ async function sendAsComposer(groupId, text) {
     groupId,
     addressing: "coordinator",
     text,
+    uiLocale: UI_LOCALE,
     ...(running ? { interrupt: true } : {}),
   });
   return running;
@@ -926,9 +930,8 @@ async function archiveCopy() {
 
 // Opening a role from Kruit: one server-side read of the attached JD, then the role card.
 const KRUIT_CARD_LIMIT_S = 20;
-async function kruitNewRole() {
-  const file = option("--jd-file");
-  if (!file) fail("--kruit-new-role needs --jd-file");
+/** Sends the JD (text or an attached file) in Kruit's conversation, as a recruiter opens a role. */
+async function openThroughKruit(text, file) {
   let kruit = null;
   for (let offset = 0; offset !== null && !kruit; ) {
     const page = await rpc("groups/page", { offset, archived: false });
@@ -937,21 +940,28 @@ async function kruitNewRole() {
   }
   if (!kruit) fail("The account has no Kruit conversation");
   const before = new Set((await readMessages(kruit.id)).map((message) => message.id));
-  const artifactId = (
-    await rpc("artifacts/create", {
-      groupId: kruit.id,
-      name: file.split("/").pop(),
-      mimeType: ATTACHMENT_TYPES[file.split(".").pop()?.toLowerCase()] ?? "text/plain",
-      contentBase64: fs.readFileSync(file).toString("base64"),
-    })
-  ).id;
+  const artifactIds = file
+    ? [
+        (
+          await rpc("artifacts/create", {
+            groupId: kruit.id,
+            name: file.split("/").pop(),
+            mimeType: ATTACHMENT_TYPES[file.split(".").pop()?.toLowerCase()] ?? "text/plain",
+            contentBase64: fs.readFileSync(file).toString("base64"),
+          })
+        ).id,
+      ]
+    : undefined;
+  // The web composer prepares the conversation while the recruiter types (threads.prepare);
+  // a few seconds of typing come before the send, as for a person.
+  if (!flag("--no-typing")) {
+    await rpc("threads/prepare", { groupId: kruit.id }).catch(() => undefined);
+    await sleep(5_000);
+  }
   const sentAt = elapsed();
   mark("send_called");
-  await rpc("threads/followUp", {
-    groupId: kruit.id,
-    text: "这是一个新的岗位，我们来找一下候选人",
-    artifactIds: [artifactId],
-  });
+  await rpc("threads/followUp", { groupId: kruit.id, text, ...(artifactIds ? { artifactIds } : {}) });
+  mark("jd_sent");
   let card = null;
   let steps = null;
   const until = Date.now() + 120_000;
@@ -965,6 +975,13 @@ async function kruitNewRole() {
     }
     steps ??= blocks.find((block) => block.kind === "steps") ?? null;
   }
+  return { card, steps, sentAt };
+}
+
+async function kruitNewRole() {
+  const file = option("--jd-file");
+  if (!file) fail("--kruit-new-role needs --jd-file");
+  const { card, steps, sentAt } = await openThroughKruit("这是一个新的岗位，我们来找一下候选人", file);
   if (!card) {
     violation("kruit_no_role_card", "no role card within 120 s");
     report.result = "no_role_card";
@@ -1009,45 +1026,22 @@ async function main() {
   if (flag("--kruit-new-role")) await kruitNewRole();
   let groupId = option("--group");
   if (!groupId) {
-    // The account's recruiting crew, provisioned on first use exactly as the web onboarding does.
-    const workspace = await rpc("onboarding/ensureRecruiting", {});
-    const home = await rpc("groups/get", { groupId: workspace.groupId });
-    const names = new Set(home.members.map((member) => member.name.toLowerCase()));
-    for (const name of ["main", "sourcer", "outreach"])
-      if (!names.has(name)) fail("The native recruiting crew is incomplete");
-    const group = await rpc("groups/duplicate", { groupId: workspace.groupId });
-    groupId = group.id;
+    // A role opens from Kruit's conversation (its role card); the role's chat then runs the search.
+    const file = option("--jd-file");
+    const { card } = await openThroughKruit(
+      file ? "使用附件来定义这个岗位并开始搜索。" : JD,
+      file,
+    );
+    if (!card) {
+      violation("kruit_no_role_card", "no role card within 120 s");
+      report.result = "no_role_card";
+      save();
+      process.exit(1);
+    }
+    groupId = card.groupId;
     report.groupId = groupId;
     save();
-    await rpc("groups/update", {
-      groupId,
-      name: `${TEST_MARK}延迟测试 ${new Date().toISOString().slice(5, 16).replace("T", " ")}`,
-    });
-    // Same calls the web app's composer makes: upload the file, then send it with a short line.
-    const file = option("--jd-file");
-    const artifactIds = file
-      ? [
-          (
-            await rpc("artifacts/create", {
-              groupId,
-              name: file.split("/").pop(),
-              mimeType: ATTACHMENT_TYPES[file.split(".").pop()?.toLowerCase()] ?? "text/plain",
-              contentBase64: fs.readFileSync(file).toString("base64"),
-            })
-          ).id,
-        ]
-      : undefined;
-    // Watches the live stream from the send, so the first words and the card are timed exactly,
-    // not on the next poll.
     watchLive(groupId);
-    mark("send_called");
-    await rpc("threads/followUp", {
-      groupId,
-      text: file ? "使用附件来定义这个岗位并开始搜索。" : JD,
-      mentions: [workspace.botId],
-      ...(artifactIds ? { artifactIds } : {}),
-    });
-    mark("jd_sent");
   } else {
     const group = await rpc("groups/get", { groupId });
     if (!group.name.startsWith(TEST_MARK))

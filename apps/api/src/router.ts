@@ -63,7 +63,8 @@ import {
   createFaviconResolver,
   createPrismaOrganizationLogoStore,
   createVoiceProvider,
-  currentWorkEstimate,
+  chooseLongSearch,
+  workEstimateForRecruiter,
   defaultCatalogModelId,
   deletePushToken,
   destroyBot,
@@ -317,6 +318,7 @@ import {
   startOnboarding,
 } from "./onboarding.js";
 import { prewarmTeamComputer } from "./prewarm.js";
+import { prepareConversation } from "./conversation-prepare.js";
 import {
   approveRecruitingCalibrationRound,
   archiveRecruitingRole,
@@ -2797,6 +2799,10 @@ export function createRouter(deps: RouterDeps) {
         await updateQueuedThreadMessage(deps, context.actor, target, input);
         return { ok: true as const };
       }),
+      prepare: authed.threads.prepare.handler(async ({ context, input }) => {
+        await prepareConversation(deps, context.actor, input);
+        return { ok: true as const };
+      }),
       reportTiming: authed.threads.reportTiming.handler(({ context, input }) => {
         getLogger().info("client.turn.timing", { spaceId: context.actor.spaceId, ...input });
         return { ok: true as const };
@@ -4135,10 +4141,11 @@ export function createRouter(deps: RouterDeps) {
       ),
       workEstimate: authed.recruiting.workEstimate.handler(async ({ context, input }) => {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input);
-        return currentWorkEstimate(deps.prisma, {
-          spaceId: context.actor.spaceId,
-          threadId: target.threadId,
-        });
+        return workEstimateForRecruiter(deps.prisma, context.actor, target.threadId);
+      }),
+      chooseLongSearch: authed.recruiting.chooseLongSearch.handler(async ({ context, input }) => {
+        const target = await resolveThreadTarget(deps.prisma, context.actor, input);
+        return chooseLongSearch(deps.prisma, context.actor, target.threadId, input);
       }),
       overview: authed.recruiting.overview.handler(async function* ({ context }) {
         const actor = context.actor;

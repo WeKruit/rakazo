@@ -824,7 +824,7 @@ export function useShellController(visit: string | null) {
   const workingRunsKey = currentWorkingRuns.map((run) => `${run.id}:${run.status}`).join(",");
   const workingRuns = useMemo(() => currentWorkingRuns, [workingRunsKey]);
   const transcriptRunning = workingRuns.length > 0;
-  const workEstimate = useWorkEstimate({
+  const { estimate: workEstimate, chooseLongSearch } = useWorkEstimate({
     target: groupId ? { groupId } : active?.id ? { botId: active.id } : undefined,
     refreshSignal: `${workingRunsKey}:${recruitingRefresh}`,
   });
@@ -1500,6 +1500,7 @@ export function useShellController(visit: string | null) {
     workingRuns,
     transcriptRunning,
     workEstimate,
+    chooseLongSearch,
     composerRunning,
     resuming,
     runError,

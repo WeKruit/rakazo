@@ -85,6 +85,12 @@ async function fixture(
           },
           execute,
         },
+        ...["stop_work", "delegate_work", "wait_for_work"].map((name) => ({
+          name,
+          description: name,
+          parameters: { type: "object", properties: { operation: { type: "string" } } },
+          execute,
+        })),
         {
           name: "send_mail",
           description: "Send",
@@ -330,7 +336,7 @@ describe("product tools on the Claude SDK", () => {
       f.selected.mockReturnValue({ messageId: "other" });
       const opened = await f.client.callTool({ name: "new_role", arguments: args, _meta: { "claudecode/toolUseId": "confirmed" } });
       expect(opened.content).toEqual([{ type: "text", text: JSON.stringify({
-        title: "Seattle", groupId: "new", address: "role-new", ready: true, assignmentDispatched: false,
+        title: "Seattle", groupId: "new", address: "role-new", assignmentDispatched: false,
       }) }]);
       expect(f.openRole).toHaveBeenCalledExactlyOnceWith("Seattle", { messageId: "human", originalRequestId: "original-brief" }, f.run.showRole);
     } finally {
@@ -347,6 +353,25 @@ describe("product tools on the Claude SDK", () => {
       const opened = await f.client.callTool({ name: "new_role", arguments: args, _meta: { "claudecode/toolUseId": "source-title" } });
       expect(f.openRole).toHaveBeenCalledExactlyOnceWith("Research Engineer", { messageId: "human" }, f.run.showRole);
       expect(opened.content).toMatchObject([{ text: expect.stringContaining("Research Engineer") }]);
+    } finally {
+      await f.client.close();
+    }
+  });
+
+  it("lets a role stop its own searches while peer hand-offs stay native", async () => {
+    // Stage 12-06: the recruiter typed stop, the role had no stop tool and its unmet request kept
+    // redelivering its completion notice for ten hours.
+    const f = await fixture();
+    try {
+      const names = (await f.client.listTools()).tools.map((tool) => tool.name);
+      expect(names).toContain("stop_work");
+      expect(names).not.toContain("delegate_work");
+      expect(names).not.toContain("wait_for_work");
+      const args = { operation: "stop_all" };
+      expect(await f.before("stop", { tool_name: "mcp__recruiting__stop_work", tool_input: args }))
+        .toMatchObject({ permissionDecision: "allow" });
+      await f.client.callTool({ name: "stop_work", arguments: args, _meta: { "claudecode/toolUseId": "stop" } });
+      expect(f.execute).toHaveBeenCalledOnce();
     } finally {
       await f.client.close();
     }

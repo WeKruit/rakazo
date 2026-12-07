@@ -31,6 +31,7 @@ import {
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { inlineProfilePhotos, linkedinPhotoUrl } from "./profile-photo.js";
+import { addStatedProfileFacts } from "./recruiting-profile-contents.js";
 import {
   checkPageLanguages,
   type LanguageService,
@@ -1217,6 +1218,7 @@ export async function projectRecruitingCandidateProfiles(
     }),
   );
   if (!marker) return;
+  await addStatedProfileFacts(prisma, actor, run.id, page.effectId, entries);
   const scope = { roleId: page.roleId, userId, spaceId };
   const language = await checkPageLanguages(deps, scope, {
     markerId: marker.id,

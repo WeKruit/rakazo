@@ -13,7 +13,13 @@ export type WorkEstimate = {
   startedAt: string;
   /** Null for small work: the clock counts up. */
   estimateMs: number | null;
+  /** A search only: whether the recruiter is asked, emailed when it ends, or keeps waiting. */
+  longSearch?: LongSearchChoice;
 };
+
+export type LongSearchChoice = "ask" | "email" | "wait";
+/** A search still running after this long offers the recruiter an email when it finishes. */
+export const LONG_SEARCH_ASK_AFTER_MS = 60_000;
 
 /** Below this many people the work counts up; the role default (100) already counts down. */
 export const WORK_COUNTDOWN_MIN_PEOPLE = 100;

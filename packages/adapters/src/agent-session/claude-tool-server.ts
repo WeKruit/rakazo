@@ -10,6 +10,7 @@ import type {
 } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { createSdkMcpServer } from "@anthropic-ai/claude-agent-sdk";
+import { getLogger } from "@rakazo/logging";
 import type { AgentToolResult, JsonValue } from "@earendil-works/pi-agent-core";
 import { BACKGROUND_CONTEXT } from "@earendil-works/pi-agent-core";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
@@ -110,7 +111,9 @@ export function claudeRecruitingSpecialists(
 }
 
 const PREFIX = "mcp__recruiting__";
-const PEER_TOOLS = new Set(["delegate_work", "stop_work", "wait_for_work"]);
+// Hand-offs between conversations are native SendMessage. stop_work stays: it ends this
+// conversation's own searches and request (like Claude Code's TaskStop), which no native tool reaches.
+const PEER_TOOLS = new Set(["delegate_work", "wait_for_work"]);
 
 export interface ClaudeCardAnswer {
   stopReceiptId?: string;
@@ -290,7 +293,7 @@ export function createClaudeToolServer(
               _meta: { "anthropic/alwaysLoad": true },
               name: "new_role",
               description:
-                "Open the role for a clear new hiring assignment, an explicit opening request or the recruiter's agreement. A request for candidates authorizes the hiring assignment even when only its attached job description names the employer or position. Identify the position from the file and use its existing role when it has one. Clarify an ambiguous role or an attachment without an instruction. Send the original assignment to the returned role address with native SendMessage when ready.",
+                "Open the role for a clear new hiring assignment, an explicit opening request or the recruiter's agreement. A request for candidates authorizes the hiring assignment even when only its attached job description names the employer or position. Identify the position from the file and use its existing role when it has one. Clarify an ambiguous role or an attachment without an instruction. Send the original assignment to the returned role address with native SendMessage.",
               inputSchema: {
                 type: "object" as const,
                 properties: {
@@ -662,9 +665,12 @@ export function createClaudeToolServer(
       const { reviewedTitle, ...source } = req;
       const role = await peer.openRole(reviewedTitle ?? item.args.title, source, item.run.showRole);
       bindSource?.(item.run.id, role.address, source, true);
-      const ready = await peer.prepareSend(role.address, item.run.signal);
+      // The new role's session starts while Kruit writes the assignment; SendMessage's hook waits
+      // for it to come online (prepareSend), so the start overlaps that model step.
+      void peer.prepareSend(role.address, item.run.signal).catch((error: unknown) =>
+        getLogger().warn("recruiting.role.start_failed", { address: role.address, error: String(error) }));
       return {
-        content: [{ type: "text", text: JSON.stringify({ ...role, ready, assignmentDispatched: false }) }],
+        content: [{ type: "text", text: JSON.stringify({ ...role, assignmentDispatched: false }) }],
       };
     }
     if (item.approvedEffectId) {

@@ -20,6 +20,7 @@ import { rearmRecruitingAgentRunWaits } from "./recruiting-agent-run-wait.js";
 import { offerAccountMailboxCheckins } from "./candidate-mail-scan.js";
 import { RECRUITING_CHECKIN_INTERVAL_MS, sweepRecruitingCheckins } from "./recruiting-checkin.js";
 import { reconcileRecruitingQuestions } from "./recruiting-question-nudge.js";
+import { reconcileLongSearchEmails } from "./long-search-notice.js";
 import { reconcileStuckWork } from "./stuck-work.js";
 
 const DEFAULT_INTERVAL_MS = 30_000;
@@ -228,6 +229,12 @@ export function createJobReconciler(
         });
       } catch (error) {
         getLogger().error("recruiting question reconciliation", error);
+      }
+      if (stopped) return;
+      try {
+        await reconcileLongSearchEmails({ ...deps, now, batchSize });
+      } catch (error) {
+        getLogger().error("long search email reconciliation", error);
       }
       if (stopped) return;
       if (stopped) return;

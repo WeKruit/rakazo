@@ -21,6 +21,7 @@ import { newClientId } from "../../lib/client-id";
 import { localTimezone } from "../../lib/local-timezone";
 import { isRunPhase, threadTailLabel } from "../../lib/roster-status";
 import { rpc } from "../../lib/rpc";
+import { prepareConversation } from "../../lib/conversation-prepare";
 import { isThreadSnapshotEvent, reduceThreadSnapshot } from "../../lib/thread-events";
 import { transcriptIsNearEnd } from "../../lib/transcript-scroll";
 import { errorText } from "../../lib/user-error";
@@ -436,6 +437,7 @@ export function StackedConversation({
           onChange={(event) => {
             editRevision.current += 1;
             setDraft(event.target.value);
+            if (event.target.value.trim()) prepareConversation(groupId);
           }}
           onKeyDown={(event) => {
             if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {

@@ -21,6 +21,7 @@ vi.mock("@lingui/react/macro", () => ({
     (value === 1 ? one : other).replace("#", String(value)),
 }));
 
+import { LongSearchChoiceContext } from "../lib/work-estimate";
 import { BackgroundWork, LiveWork, workHighlights } from "./LiveWork";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -243,6 +244,39 @@ it("counts a small background search up without a note", () => {
   expect(clock?.textContent).toBe("0:42");
   expect(container.textContent).toContain("Finding people");
   expect(container.querySelector('[data-testid="work-countdown-note"]')).toBeNull();
+});
+
+it("offers an email after a search runs a minute, for this search or always", async () => {
+  const choose = vi.fn(async () => undefined);
+  const estimate = {
+    kind: "search" as const,
+    people: 10,
+    startedAt: new Date(T0).toISOString(),
+    estimateMs: null,
+    longSearch: "ask" as const,
+  };
+  const view = (value: typeof estimate | (Omit<typeof estimate, "longSearch"> & { longSearch: "email" })) =>
+    act(() =>
+      root.render(
+        <LongSearchChoiceContext.Provider value={choose}>
+          <BackgroundWork estimate={value} />
+        </LongSearchChoiceContext.Provider>,
+      ),
+    );
+  view(estimate);
+  // 42 s in: no offer yet.
+  expect(container.querySelector('[data-testid="long-search-offer"]')).toBeNull();
+  act(() => vi.advanceTimersByTime(20_000));
+  const offer = container.querySelector('[data-testid="long-search-offer"]');
+  expect(offer?.textContent).toContain("Email you when it's done?");
+  act(() => offer!.querySelector<HTMLElement>('[role="checkbox"]')!.click());
+  await act(async () =>
+    [...offer!.querySelectorAll("button")].find((b) => b.textContent === "Email me")!.click(),
+  );
+  expect(choose).toHaveBeenCalledExactlyOnceWith("email", true);
+  view({ ...estimate, longSearch: "email" });
+  expect(container.querySelector('[data-testid="long-search-email"]')).not.toBeNull();
+  expect(container.querySelector('[data-testid="long-search-offer"]')).toBeNull();
 });
 
 it("names at most two delivered kinds of work and people found with email", () => {

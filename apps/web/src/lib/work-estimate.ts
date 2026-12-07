@@ -1,5 +1,5 @@
 import type { WorkEstimate } from "@rakazo/core";
-import { useEffect, useState } from "react";
+import { createContext, useEffect, useState } from "react";
 import { rpc } from "./rpc";
 
 type Target = { botId: string } | { groupId: string };
@@ -17,7 +17,7 @@ export function useWorkEstimate(options: {
   /** Changes whenever runs start or end, or Results grow. */
   refreshSignal: unknown;
   read?: Reader;
-}): WorkEstimate | null {
+}) {
   const { target, refreshSignal } = options;
   const read = options.read ?? defaultReader;
   const [result, setResult] = useState<{ key: string; estimate: WorkEstimate | null } | null>(null);
@@ -36,5 +36,17 @@ export function useWorkEstimate(options: {
     // The target object is rebuilt each render; its key names it.
   }, [key, refreshSignal]);
 
-  return target && result?.key === key ? result.estimate : null;
+  const estimate = target && result?.key === key ? result.estimate : null;
+  /** The recruiter's choice for a search still running; the server returns the updated work. */
+  const chooseLongSearch = async (choice: "email" | "wait", remember: boolean) => {
+    if (!target) return;
+    const next = await rpc.recruiting.chooseLongSearch({ ...target, choice, remember });
+    setResult({ key, estimate: next });
+  };
+  return { estimate, chooseLongSearch };
 }
+
+/** Lets the work row under a long search offer the recruiter an email when it finishes. */
+export const LongSearchChoiceContext = createContext<
+  ((choice: "email" | "wait", remember: boolean) => Promise<void>) | null
+>(null);
