@@ -567,6 +567,31 @@ export class InMemoryJobQueue implements JobPublisher, JobWorkerHost {
 
 const QUEUE_REPORT_MS = 60_000;
 
+/** The job queue's backlog: ready jobs, the oldest one's wait, running and exhausted jobs. */
+export async function readJobQueue(pool: Pick<Pool, "query">) {
+  const { rows } = await pool.query<Record<string, string | number | null>>(
+    `select
+       count(*) filter (where j.is_available and j.run_at <= now()) as ready,
+       count(*) filter (where j.is_available and j.run_at <= now()
+         and t.identifier = 'session.drive') as "readyChats",
+       coalesce(extract(epoch from now() - min(j.run_at)
+         filter (where j.is_available and j.run_at <= now())), 0)::int as "oldestReadySeconds",
+       count(*) filter (where j.locked_at is not null) as running,
+       count(*) filter (where j.attempts >= j.max_attempts and j.last_error is not null)
+         as exhausted
+     from graphile_worker._private_jobs j
+     join graphile_worker._private_tasks t on t.id = j.task_id`,
+  );
+  const row = rows[0] ?? {};
+  return {
+    ready: Number(row.ready ?? 0),
+    readyChats: Number(row.readyChats ?? 0),
+    oldestReadySeconds: Number(row.oldestReadySeconds ?? 0),
+    running: Number(row.running ?? 0),
+    exhausted: Number(row.exhausted ?? 0),
+  };
+}
+
 /**
  * Logs one `jobs.queue` line a minute: jobs ready but not yet started, how long the oldest has
  * waited, conversation drives (`session.drive`) among them, and jobs running now against the slot
@@ -574,20 +599,7 @@ const QUEUE_REPORT_MS = 60_000;
  */
 export function startJobQueueReporter(pool: Pool, slots: number, signal: AbortSignal): void {
   const report = async () => {
-    const { rows } = await pool.query<Record<string, string | number | null>>(
-      `select
-         count(*) filter (where j.is_available and j.run_at <= now()) as ready,
-         count(*) filter (where j.is_available and j.run_at <= now()
-           and t.identifier = 'session.drive') as "readyChats",
-         coalesce(extract(epoch from now() - min(j.run_at)
-           filter (where j.is_available and j.run_at <= now())), 0)::int as "oldestReadySeconds",
-         count(*) filter (where j.locked_at is not null) as running,
-         count(*) filter (where j.attempts >= j.max_attempts and j.last_error is not null)
-           as exhausted
-       from graphile_worker._private_jobs j
-       join graphile_worker._private_tasks t on t.id = j.task_id`,
-    );
-    const row = rows[0] ?? {};
+    const queue = await readJobQueue(pool);
     // Resident size beside the JavaScript heap: a gap that only grows is native memory kept.
     const memory = process.memoryUsage();
     getLogger().info("jobs.queue", {
@@ -595,11 +607,7 @@ export function startJobQueueReporter(pool: Pool, slots: number, signal: AbortSi
       heapUsedMb: Math.round(memory.heapUsed / 1e6),
       externalMb: Math.round(memory.external / 1e6),
       slots,
-      ready: Number(row.ready ?? 0),
-      readyChats: Number(row.readyChats ?? 0),
-      oldestReadySeconds: Number(row.oldestReadySeconds ?? 0),
-      running: Number(row.running ?? 0),
-      exhausted: Number(row.exhausted ?? 0),
+      ...queue,
     });
   };
   const timer = setInterval(() => {

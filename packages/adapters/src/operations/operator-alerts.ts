@@ -1,0 +1,257 @@
+import type { TransactionalEmailProvider } from "@rakazo/adapter-kit";
+import type { Pool, PrismaClient } from "@rakazo/db";
+import { accountSpend } from "@rakazo/db";
+import { getLogger } from "@rakazo/logging";
+import { readJobQueue } from "../wakeup.js";
+
+/**
+ * Operator alerts, checked by the elected job reconciler. Each rule is a symptom read from the
+ * database or the public site (Google SRE "Monitoring Distributed Systems": page on symptoms,
+ * keep it simple). State follows Prometheus/Alertmanager: a condition is pending until it has held
+ * for `holdMs` (Prometheus `for`), then firing, re-sent every `REPEAT_MS` (Alertmanager
+ * `repeat_interval`), and a resolved notice is sent when it clears (`send_resolved`). The state row
+ * lives in Postgres so a new leader does not re-send what the last one sent.
+ *
+ * The thresholds are starting values for launch; change them here when a week of data says so.
+ */
+export const OPERATOR_ALERT_INTERVAL_MS = 60_000;
+const REPEAT_MS = 4 * 60 * 60_000;
+const PROBE_TIMEOUT_MS = 10_000;
+const RESTART_WINDOW_MS = 15 * 60_000;
+const LONG_QUERY_SECONDS = 120;
+const CONNECTION_SHARE = 0.8;
+const JOB_WAIT_SECONDS = 10 * 60;
+const FAILED_RUN_WINDOW_MS = 15 * 60_000;
+const FAILED_RUN_MIN = 3;
+const FAILED_RUN_SHARE = 0.25;
+const SPENDERS_WINDOW_MS = 60 * 60_000;
+const SPENDERS_MAX = 50;
+
+type Deps = {
+  prisma: PrismaClient;
+  pool: Pick<Pool, "query">;
+  email?: TransactionalEmailProvider;
+  /** The public origin; `/ready` there is what a customer's browser reaches. */
+  apiUrl?: string;
+  now: Date;
+  fetch?: typeof fetch;
+};
+
+type Rule = {
+  key: string;
+  title: string;
+  holdMs: number;
+  /** An event (a restart) clears on its own and needs no resolved notice. */
+  sendResolved: boolean;
+  /** A summary while the condition holds, null when it does not. */
+  check(deps: Deps): Promise<string | null>;
+};
+
+const MINUTE = 60_000;
+
+export const OPERATOR_ALERT_RULES: readonly Rule[] = [
+  {
+    key: "site_not_ready",
+    title: "the site is not answering",
+    // A recreate deploy answers 5xx for a few minutes (12-07: about 4); longer is an outage.
+    holdMs: 6 * MINUTE,
+    sendResolved: true,
+    async check(deps) {
+      if (!deps.apiUrl) return null;
+      const url = new URL("/ready", deps.apiUrl).href;
+      try {
+        const response = await (deps.fetch ?? fetch)(url, {
+          signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
+        });
+        return response.ok ? null : `${url} answered ${response.status}.`;
+      } catch {
+        return `${url} did not answer within ${PROBE_TIMEOUT_MS / 1000} s.`;
+      }
+    },
+  },
+  {
+    key: "database_restarted",
+    title: "the database restarted",
+    holdMs: 0,
+    sendResolved: false,
+    async check(deps) {
+      const [row] = await deps.prisma.$queryRaw<{ started: Date }[]>`
+        SELECT pg_postmaster_start_time() AS started`;
+      if (!row || deps.now.getTime() - row.started.getTime() > RESTART_WINDOW_MS) return null;
+      return `The database server started at ${row.started.toISOString()}; open connections were dropped.`;
+    },
+  },
+  {
+    key: "database_connections",
+    title: "database connections are nearly used up",
+    holdMs: 5 * MINUTE,
+    sendResolved: true,
+    async check(deps) {
+      const [row] = await deps.prisma.$queryRaw<{ used: number; max: number }[]>`
+        SELECT count(*)::int AS used, current_setting('max_connections')::int AS max
+        FROM pg_stat_activity`;
+      if (!row || row.used < row.max * CONNECTION_SHARE) return null;
+      return `${row.used} of ${row.max} database connections are in use.`;
+    },
+  },
+  {
+    key: "long_queries",
+    title: "database queries are running too long",
+    holdMs: 0,
+    sendResolved: true,
+    async check(deps) {
+      const [row] = await deps.prisma.$queryRaw<{ count: number; longest: number | null }[]>`
+        SELECT count(*)::int AS count,
+          max(extract(epoch FROM now() - query_start))::int AS longest
+        FROM pg_stat_activity
+        WHERE state = 'active' AND datname = current_database() AND pid <> pg_backend_pid()
+          AND backend_type = 'client backend'
+          AND now() - query_start > make_interval(secs => ${LONG_QUERY_SECONDS})`;
+      if (!row?.count) return null;
+      return `${row.count} queries have run over ${LONG_QUERY_SECONDS} s (longest ${row.longest} s).`;
+    },
+  },
+  {
+    key: "jobs_waiting",
+    title: "background jobs are waiting",
+    holdMs: 0,
+    sendResolved: true,
+    async check(deps) {
+      const queue = await readJobQueue(deps.pool);
+      if (queue.oldestReadySeconds < JOB_WAIT_SECONDS) return null;
+      return `${queue.ready} jobs are ready but not started; the oldest has waited ${Math.round(queue.oldestReadySeconds / 60)} min (${queue.running} running).`;
+    },
+  },
+  {
+    key: "runs_failing",
+    title: "agent runs are failing",
+    holdMs: 0,
+    sendResolved: true,
+    async check(deps) {
+      const since = new Date(deps.now.getTime() - FAILED_RUN_WINDOW_MS);
+      const [row] = await deps.prisma.$queryRaw<{ failed: number; finished: number }[]>`
+        SELECT count(*) FILTER (WHERE status = 'failed')::int AS failed,
+          count(*)::int AS finished
+        FROM runs WHERE status IN ('failed', 'completed') AND "updatedAt" >= ${since}`;
+      if (!row || row.failed < FAILED_RUN_MIN || row.failed < row.finished * FAILED_RUN_SHARE)
+        return null;
+      return `${row.failed} of ${row.finished} agent runs that ended in the last ${FAILED_RUN_WINDOW_MS / MINUTE} min failed.`;
+    },
+  },
+  {
+    key: "accounts_at_spend_cap",
+    title: "accounts reached their monthly spend cap",
+    holdMs: 0,
+    sendResolved: false,
+    async check(deps) {
+      const since = new Date(deps.now.getTime() - SPENDERS_WINDOW_MS);
+      // Accounts that ran agent work in the last hour; the runs index on (status, updatedAt) serves it.
+      const spenders = await deps.prisma.run.findMany({
+        where: { status: { in: ["completed", "failed"] }, updatedAt: { gte: since } },
+        distinct: ["userId"],
+        take: SPENDERS_MAX,
+        select: { userId: true },
+      });
+      const capped = new Map<string, string>();
+      for (const { userId } of spenders) {
+        const spend = await accountSpend(deps.prisma, userId, deps.now);
+        if (spend?.reached) capped.set(userId, `$${spend.spentUsd} of $${spend.capUsd}`);
+      }
+      if (capped.size === 0) return null;
+      const users = await deps.prisma.user.findMany({
+        where: { id: { in: [...capped.keys()] } },
+        select: { id: true, email: true },
+      });
+      const named = users.map((user) => `${user.email} (${capped.get(user.id)})`);
+      return `Paid work is refused for: ${named.sort().join(", ")}.`;
+    },
+  },
+];
+
+export type AlertState = {
+  summary: string;
+  pendingSince: Date;
+  firingSince: Date | null;
+  lastSentAt: Date | null;
+};
+
+export type AlertStep = {
+  /** The state to keep, or null to remove it. */
+  next: AlertState | null;
+  send: "firing" | "repeat" | "resolved" | null;
+};
+
+/** One rule's transition for this pass; pure so the state machine is tested on its own. */
+export function stepAlert(
+  rule: Pick<Rule, "holdMs" | "sendResolved">,
+  state: AlertState | null,
+  summary: string | null,
+  now: Date,
+): AlertStep {
+  if (summary === null) {
+    const resolved = Boolean(state?.firingSince) && rule.sendResolved;
+    return { next: null, send: resolved ? "resolved" : null };
+  }
+  const pendingSince = state?.pendingSince ?? now;
+  if (state?.firingSince) {
+    const due = !state.lastSentAt || now.getTime() - state.lastSentAt.getTime() >= REPEAT_MS;
+    return {
+      next: { ...state, summary, lastSentAt: due ? now : state.lastSentAt },
+      send: due ? "repeat" : null,
+    };
+  }
+  if (now.getTime() - pendingSince.getTime() >= rule.holdMs)
+    return {
+      next: { summary, pendingSince, firingSince: now, lastSentAt: now },
+      send: "firing",
+    };
+  return { next: { summary, pendingSince, firingSince: null, lastSentAt: null }, send: null };
+}
+
+/** Checks every rule once, keeps their state, and emails the operator on each transition. */
+export async function checkOperatorAlerts(deps: Deps): Promise<void> {
+  const [settings, states] = await Promise.all([
+    deps.prisma.deploymentSettings.findUnique({
+      where: { id: "default" },
+      select: { operatorAlertEmail: true },
+    }),
+    deps.prisma.operatorAlert.findMany(),
+  ]);
+  const byKey = new Map(states.map((state) => [state.key, state]));
+  const site = deps.apiUrl ? new URL(deps.apiUrl).host : "rakazo";
+  for (const rule of OPERATOR_ALERT_RULES) {
+    let summary: string | null;
+    try {
+      summary = await rule.check(deps);
+    } catch (error) {
+      // A check that cannot run keeps the alert where it was rather than resolving it.
+      getLogger().error("operator alert check", { key: rule.key, error: String(error) });
+      continue;
+    }
+    const state = byKey.get(rule.key) ?? null;
+    const step = stepAlert(rule, state, summary, deps.now);
+    if (step.next)
+      await deps.prisma.operatorAlert.upsert({
+        where: { key: rule.key },
+        create: { key: rule.key, ...step.next },
+        update: step.next,
+      });
+    else if (state) await deps.prisma.operatorAlert.delete({ where: { key: rule.key } });
+    if (!step.send) continue;
+    const text =
+      step.send === "resolved"
+        ? `Resolved: ${rule.title}. It was firing since ${state?.firingSince?.toISOString()}.`
+        : `${summary}\n\nFiring since ${step.next?.firingSince?.toISOString()}; this repeats every ${REPEAT_MS / 3_600_000} h while it holds.`;
+    getLogger().warn("operator alert", { key: rule.key, send: step.send, text });
+    if (!settings?.operatorAlertEmail || !deps.email) continue;
+    try {
+      await deps.email.send({
+        to: settings.operatorAlertEmail,
+        subject: `[${site}] ${step.send === "resolved" ? "Resolved" : "Alert"}: ${rule.title}`,
+        text,
+      });
+    } catch (error) {
+      getLogger().error("operator alert email", { key: rule.key, error: String(error) });
+    }
+  }
+}
