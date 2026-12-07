@@ -6746,3 +6746,7 @@ msgstr "还没有文件。"
 #: src/pages/Artifacts.tsx
 msgid "Other files"
 msgstr "其他文件"
+
+#: src/pages/ArtifactFolders.tsx
+msgid "Archived roles"
+msgstr "已归档的职位"

@@ -597,20 +597,27 @@ export async function listArtifactFolders(
   const diagnostics = await artifactDiagnostics(deps.prisma, actor, input);
   const visibility = diagnostics ? Prisma.empty : Prisma.sql`AND NOT ${internalArtifact()}`;
   const rows = await deps.prisma.$queryRaw<
-    Array<{ groupId: string | null; name: string | null; fileCount: number; lastAt: Date }>
+    Array<{
+      groupId: string | null;
+      name: string | null;
+      archived: boolean;
+      fileCount: number;
+      lastAt: Date;
+    }>
   >(Prisma.sql`
-    SELECT a."groupId", g.name,
+    SELECT a."groupId", g.name, (g."archivedAt" IS NOT NULL) AS archived,
            COUNT(DISTINCT COALESCE(a."rootArtifactId", a.id))::int AS "fileCount",
            MAX(a."createdAt") AS "lastAt"
     FROM "artifacts" a
     LEFT JOIN "chat_groups" g ON g.id = a."groupId"
     WHERE a."spaceId" = ${actor.spaceId} AND a."userId" = ${actor.userId} ${visibility}
-    GROUP BY a."groupId", g.name
+    GROUP BY a."groupId", g.name, g."archivedAt"
     ORDER BY "lastAt" DESC
   `);
   return rows.map((row) => ({
     groupId: row.groupId,
     name: row.name,
+    archived: row.archived === true,
     fileCount: Number(row.fileCount),
     lastAt: row.lastAt.toISOString(),
   }));
