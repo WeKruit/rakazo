@@ -317,6 +317,7 @@ import {
   startOnboarding,
 } from "./onboarding.js";
 import { prewarmTeamComputer } from "./prewarm.js";
+import { prepareConversation } from "./conversation-prepare.js";
 import {
   approveRecruitingCalibrationRound,
   archiveRecruitingRole,
@@ -2795,6 +2796,10 @@ export function createRouter(deps: RouterDeps) {
       updateQueued: authed.threads.updateQueued.handler(async ({ context, input }) => {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input);
         await updateQueuedThreadMessage(deps, context.actor, target, input);
+        return { ok: true as const };
+      }),
+      prepare: authed.threads.prepare.handler(async ({ context, input }) => {
+        await prepareConversation(deps, context.actor, input);
         return { ok: true as const };
       }),
       reportTiming: authed.threads.reportTiming.handler(({ context, input }) => {
