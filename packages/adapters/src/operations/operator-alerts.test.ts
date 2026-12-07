@@ -36,4 +36,17 @@ describe("stepAlert", () => {
       "firing",
     );
   });
+
+  it("mails again when a listed summary changes, for rules that ask for it", () => {
+    const firing: AlertState = {
+      summary: "a",
+      pendingSince: at(0),
+      firingSince: at(0),
+      lastSentAt: at(0),
+    };
+    const listed = { holdMs: 0, sendResolved: false, sendOnChange: true };
+    expect(stepAlert(listed, firing, "a, b", at(10)).send).toBe("repeat");
+    expect(stepAlert(listed, firing, "a", at(10)).send).toBeNull();
+    expect(stepAlert(held, firing, "a, b", at(10)).send).toBeNull();
+  });
 });

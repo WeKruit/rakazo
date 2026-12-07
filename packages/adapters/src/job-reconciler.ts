@@ -152,8 +152,8 @@ export function createJobReconciler(
     leadership?: ReconciliationLeadership;
     reconcileComputerUpdates?: () => Promise<void>;
     reconcileCloudAgents?: () => Promise<void>;
-    /** Operator alerts (operations/operator-alerts.ts) read the job queue and probe `/ready`. */
-    alerts?: { pool: Pick<Pool, "query">; apiUrl?: string };
+    /** Operator alerts (operations/operator-alerts.ts): the job queue's pool and the public origin. */
+    alerts?: { jobs?: Pick<Pool, "query">; apiUrl?: string };
   },
   options: { intervalMs?: number; batchSize?: number } = {},
 ) {
@@ -171,6 +171,8 @@ export function createJobReconciler(
   let searchWaitsArmedAt = 0;
   let checkinsOfferedAt = 0;
   let alertsCheckedAt = 0;
+  // Alerts run beside the pass, not in it: a hung site probe must not delay recovery work.
+  let alerting: Promise<void> | undefined;
   // Set on stop: an in-flight pass ends at its next step instead of querying a closing pool.
   let stopped = false;
 
@@ -241,13 +243,22 @@ export function createJobReconciler(
         getLogger().error("long search email reconciliation", error);
       }
       if (stopped) return;
-      if (deps.alerts && now.getTime() - alertsCheckedAt >= OPERATOR_ALERT_INTERVAL_MS) {
+      if (
+        deps.alerts &&
+        !alerting &&
+        now.getTime() - alertsCheckedAt >= OPERATOR_ALERT_INTERVAL_MS
+      ) {
         alertsCheckedAt = now.getTime();
-        try {
-          await checkOperatorAlerts({ ...deps.alerts, prisma: deps.prisma, email: deps.email, now });
-        } catch (error) {
-          getLogger().error("operator alerts", error);
-        }
+        alerting = checkOperatorAlerts({
+          ...deps.alerts,
+          prisma: deps.prisma,
+          email: deps.email,
+          now,
+        })
+          .catch((error) => getLogger().error("operator alerts", error))
+          .finally(() => {
+            alerting = undefined;
+          });
       }
       if (stopped) return;
       if (now.getTime() - searchWaitsArmedAt >= SEARCH_WAIT_REARM_MS) {
@@ -467,6 +478,7 @@ export function createJobReconciler(
       if (timer) clearInterval(timer);
       timer = undefined;
       await reconciling?.catch(() => undefined);
+      await alerting;
       await deps.leadership?.release();
     },
   };
