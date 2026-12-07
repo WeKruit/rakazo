@@ -93,11 +93,12 @@ it("renders the actual calendar from the existing interview read and preserves c
     groupId: "group-1",
     view: "interview",
   });
-  expect(element.querySelector('[data-testid="interview-calendar"]')).not.toBeNull();
-  expect(element.querySelector('[data-event-id="candidate-event"]')).not.toBeNull();
-  expect(element.querySelector('[data-event-id="other-event"]')).toBeNull();
+  // A person's briefing lists their own interviews; the week grid stays on the role page.
+  expect(element.querySelector('[data-testid="interview-calendar"]')).toBeNull();
+  const calendar = element.querySelector('[data-testid="interview-schedule"]')!;
+  expect(calendar.textContent).toContain("Synthetic interview");
+  expect(calendar.textContent).not.toContain("Other candidate");
   expect(element.textContent).toContain("Calendar last checked");
-  const calendar = element.querySelector('[data-testid="interview-calendar"]')!;
   const candidates = element.querySelector('details[aria-label="Candidate interview status"]')!;
   expect(
     calendar.compareDocumentPosition(candidates) & Node.DOCUMENT_POSITION_FOLLOWING,

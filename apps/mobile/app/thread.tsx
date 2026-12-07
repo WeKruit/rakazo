@@ -11,11 +11,7 @@ import type {
   Routine,
   ThreadBackgroundTask,
 } from "@rakazo/contracts";
-import {
-  canReactToThreadMessage,
-  MESSAGE_REACTIONS,
-  parseAskFormResponse,
-} from "@rakazo/contracts";
+import { MESSAGE_REACTIONS, parseAskFormResponse } from "@rakazo/contracts";
 import type { SlashActionId, ThreadItem, WorkTracker } from "@rakazo/core";
 import {
   appendNewerThreadPage,
@@ -40,6 +36,7 @@ import {
   openThreadWindow,
   plainTextFromMarkdown,
   projectMessageReactions,
+  reactionTargetId,
   reconcileThreadScrollState,
   replyAttachment,
   resolveComposerSendPlan,
@@ -665,6 +662,7 @@ function Thread({ sessionEpoch }: { sessionEpoch: number }) {
     [dismissedChoiceQuestions, snap?.messages],
   );
   const visibleMessages = reactionView.visibleMessages;
+  const reactionTarget = reactionTargetId(visibleMessages);
   const latestMessageId = visibleMessages.at(-1)?.id ?? null;
   const activePendingAttachments = attachmentsForThread(pendingAttachments, threadKey);
   const composerRef = useRef<ThreadComposerHandle>(null);
@@ -2260,6 +2258,7 @@ function Thread({ sessionEpoch }: { sessionEpoch: number }) {
           windowWidth={windowWidth}
           enableJump={options?.enableJump ?? false}
           index={options?.index ?? 0}
+          reactionTarget={message.id === reactionTarget}
         />
       );
     },
@@ -2271,6 +2270,7 @@ function Thread({ sessionEpoch }: { sessionEpoch: number }) {
       mentionBots,
       displayName,
       reactionView.reactions,
+      reactionTarget,
       inGroup,
       botId,
       groupId,
@@ -3052,6 +3052,8 @@ type MessageRowActions = {
 
 type MessageRowProps = {
   message: MobileMessage;
+  /** Only the latest assistant reply offers reactions (reactionTargetId). */
+  reactionTarget: boolean;
   actions: MessageRowActions;
   botId?: string;
   bubbleBotId: string;
@@ -3100,6 +3102,7 @@ const MessageRow = memo(function MessageRow({
   windowWidth,
   enableJump,
   index,
+  reactionTarget,
 }: MessageRowProps) {
   const tokens = useMobileTokens();
   const colorScheme = useResolvedAppearance();
@@ -3130,7 +3133,7 @@ const MessageRow = memo(function MessageRow({
       !readOnly &&
       !message.id.startsWith("progress:") &&
       quotableMessageSegments(message.role, message.blocks).length > 0;
-    const includeReact = !readOnly && canReactToThreadMessage(message);
+    const includeReact = !readOnly && reactionTarget;
     // The call already reads replies aloud; a second voice would talk over it.
     const includeSpeak = message.role === "bot" && !onCall && Boolean(blockText(message));
     const includeSelect = messageText.trim().length > 0;
@@ -3224,7 +3227,7 @@ const MessageRow = memo(function MessageRow({
         },
       },
     };
-  }, [message, actions, readOnly, onCall, colorScheme, t, locale]);
+  }, [message, actions, readOnly, reactionTarget, onCall, colorScheme, t, locale]);
   return (
     <View
       key={message.id}
@@ -3604,7 +3607,8 @@ const MessageBubble = memo(function MessageBubble({
         }}
       >
         <Text style={{ color: tokens.foreground, fontSize: 15, fontWeight: "600", flexShrink: 1 }}>
-          {special.title}
+          {/* The app opens the role; the person's tab opens on the web. */}
+          {special.person ? `${special.person.name} · ${special.title}` : special.title}
         </Text>
         <Text style={{ color: tokens.primary, fontSize: 15 }}>{t("Open role")}</Text>
       </Pressable>
