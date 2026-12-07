@@ -3055,6 +3055,10 @@ msgstr "Intervalleinheit"
 msgid "Interview"
 msgstr ""
 
+#: src/pages/recruiting/DetailPanel.tsx
+msgid "Interview brief and notes"
+msgstr ""
+
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Interview plan"
 msgstr ""
@@ -4187,6 +4191,7 @@ msgstr ""
 msgid "Open calendar event"
 msgstr ""
 
+#: src/pages/recruiting/InterviewCalendar.tsx
 #: src/pages/recruiting/InterviewSchedule.tsx
 msgid "Open candidate"
 msgstr ""
@@ -4511,8 +4516,17 @@ msgstr ""
 msgid "Prepare drafts"
 msgstr ""
 
+#: src/pages/recruiting/DetailPanel.tsx
+msgid "Prepare interview brief"
+msgstr ""
+
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Prepare personalized first email drafts and follow-up sequences for the selected candidates in this role, using their saved evidence. Keep missing contact details unknown. Save the drafts here. Don't send anything or enroll anyone in a campaign."
+msgstr ""
+
+#. placeholder {0}: person.name
+#: src/pages/recruiting/DetailPanel.tsx
+msgid "Prepare the interview brief for {0}: why they match this role, what to verify, and suggested interview questions. Save it to their notes."
 msgstr ""
 
 #: src/components/LiveWork.tsx
@@ -6695,6 +6709,10 @@ msgstr ""
 
 #: src/pages/GroupPanel.tsx
 msgid "Who are you looking for?"
+msgstr ""
+
+#: src/pages/recruiting/DetailPanel.tsx
+msgid "Why they match"
 msgstr ""
 
 #: src/pages/recruiting/AccountRecruitingView.tsx

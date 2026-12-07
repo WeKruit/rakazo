@@ -3056,6 +3056,10 @@ msgstr "间隔单位"
 msgid "Interview"
 msgstr "面试"
 
+#: src/pages/recruiting/DetailPanel.tsx
+msgid "Interview brief and notes"
+msgstr "面试简报和笔记"
+
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Interview plan"
 msgstr "面试安排"
@@ -4188,6 +4192,7 @@ msgstr "打开 <0>{0}</0> 完成登录。"
 msgid "Open calendar event"
 msgstr "打开日历事件"
 
+#: src/pages/recruiting/InterviewCalendar.tsx
 #: src/pages/recruiting/InterviewSchedule.tsx
 msgid "Open candidate"
 msgstr "打开候选人"
@@ -4512,9 +4517,18 @@ msgstr "准备将联系人添加到此岗位已保存的邮件序列“{0}”。
 msgid "Prepare drafts"
 msgstr "准备草稿"
 
+#: src/pages/recruiting/DetailPanel.tsx
+msgid "Prepare interview brief"
+msgstr "准备面试简报"
+
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Prepare personalized first email drafts and follow-up sequences for the selected candidates in this role, using their saved evidence. Keep missing contact details unknown. Save the drafts here. Don't send anything or enroll anyone in a campaign."
 msgstr "根据已保存的证据，为这个岗位中选中的候选人准备个性化的第一封邮件和跟进邮件。缺少的联系方式保持未知。草稿保存在这里。不要发送任何邮件，也不要把任何人加入邮件活动。"
+
+#. placeholder {0}: person.name
+#: src/pages/recruiting/DetailPanel.tsx
+msgid "Prepare the interview brief for {0}: why they match this role, what to verify, and suggested interview questions. Save it to their notes."
+msgstr "为 {0} 准备面试简报：为什么匹配这个岗位、需要核实什么，以及建议的面试问题。保存到他们的笔记里。"
 
 #: src/components/LiveWork.tsx
 msgid "Preparing a question"
@@ -6699,6 +6713,10 @@ msgstr "去哪里找"
 #: src/pages/GroupPanel.tsx
 msgid "Who are you looking for?"
 msgstr "你在找什么样的人？"
+
+#: src/pages/recruiting/DetailPanel.tsx
+msgid "Why they match"
+msgstr "匹配原因"
 
 #: src/pages/recruiting/AccountRecruitingView.tsx
 msgid "Work"

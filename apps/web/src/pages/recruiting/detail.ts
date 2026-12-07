@@ -100,14 +100,15 @@ export function pendingDetailTarget(
     "roles",
     "resume",
   ];
+  // A link names the person by their list id, their saved search key or their CRM record, so any
+  // tab (profile, interview briefing, notes, emails …) opens from a chat card or another page.
   const sourced = target.candidate?.candidateKey ?? target.person.searchCandidateKey;
-  if (sourced && pending === `contact.sourced:${sourced}`) return { ...target, view: "contact" };
-  if (
-    (sourced && pending === `notes.sourced:${sourced}`) ||
-    (target.crm && pending === `notes.crm:${target.person.candidateId}`)
-  )
-    return { ...target, view: "notes" };
-  const view = views.find((view) => pending === `${view}.${target.person.candidateId}`);
+  const ids = [
+    target.person.candidateId,
+    ...(sourced ? [`sourced:${sourced}`] : []),
+    ...(target.crm ? [`crm:${target.person.candidateId}`] : []),
+  ];
+  const view = views.find((view) => ids.some((id) => pending === `${view}.${id}`));
   return view ? { ...target, view } : undefined;
 }
 
@@ -258,7 +259,8 @@ export function useRecruitingDetailController(resetKey?: string): RecruitingDeta
   );
   const restore = useCallback((target: RecruitingDetailTarget) => {
     const key = pendingRef.current;
-    if (!key || pendingDetailTarget(target, key)?.view !== target.view || stackRef.current.length) return;
+    if (!key || pendingDetailTarget(target, key)?.view !== target.view || stackRef.current.length)
+      return;
     setPending(null);
     stackRef.current = [target];
     setStack([target]);

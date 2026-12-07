@@ -12,6 +12,33 @@ test("direct role Interview opens the five-day calendar rather than legacy corre
   expect(fixture.unknown).toEqual([]);
 });
 
+test("an interview opens its candidate's briefing: who, why they match, brief and notes", async ({
+  page,
+}, info) => {
+  await page.clock.setFixedTime(new Date("2026-10-23T12:00:00Z"));
+  const fixture = await mockRecruitingApp(page, { nativeScheduling: true });
+  await page.goto(`/app/g/${appGroupId}?view=interview`);
+  const calendar = page.getByTestId("interview-calendar");
+  await calendar.locator('[data-event-id="fixture-event"]').click();
+  await calendar
+    .getByRole("complementary", { name: "Event details" })
+    .getByRole("button", { name: "Open candidate" })
+    .click();
+  const panel = page.getByTestId("recruiting-detail-panel");
+  await expect(panel).toBeVisible();
+  await expect(page).toHaveURL(/detail=interview\./);
+  await expect(panel.getByRole("heading", { name: "Why they match" })).toBeVisible();
+  await expect(panel.getByRole("heading", { name: "Interview brief and notes" })).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Prepare interview brief" })).toBeVisible();
+  await expect(panel).toContainText("Avery · Platform interview");
+  await page.screenshot({ path: info.outputPath("interview-briefing.png") });
+  await info.attach("interview-briefing", {
+    path: info.outputPath("interview-briefing.png"),
+    contentType: "image/png",
+  });
+  expect(fixture.unknown).toEqual([]);
+});
+
 for (const width of [1440, 390]) {
   test(`actual global Interview keeps five-date calendar and source activity at ${width}px`, async ({
     page,

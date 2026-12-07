@@ -1275,6 +1275,8 @@ export async function mockRecruitingApp(
           : [
               {
                 id: "fixture-event",
+                roleAssociation: "booking",
+                candidateKey: "fixture-0",
                 kind: "event",
                 title: "Avery · Platform interview",
                 start: "2026-10-23T14:00:00Z",
