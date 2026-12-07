@@ -238,6 +238,7 @@ import {
   RECRUITING_PRESET_SOURCE,
   readRecruitingAnalytics,
   readRecruitingAnalyticsPeople,
+  readRecruitingRoleOutreach,
   readRecruitingSearchQuality,
   recordClosedAskAnswer,
   recordDesktopActivity,
@@ -4151,8 +4152,18 @@ export function createRouter(deps: RouterDeps) {
       overview: authed.recruiting.overview.handler(async function* ({ context }) {
         const actor = context.actor;
         const groups = await recruitingOverviewRoster(deps.prisma, actor);
+        const outreach = await readRecruitingRoleOutreach(
+          deps.prisma,
+          actor,
+          groups.map((group) => group.roleId),
+        );
         const byGroup = new Map(groups.map((group) => [group.id, group.roleId]));
-        const byRole = new Map(groups.map((group) => [group.roleId, group.shortlist]));
+        const byRole = new Map(
+          groups.map((group) => [
+            group.roleId,
+            { shortlist: group.shortlist, ...outreach.get(group.roleId)! },
+          ]),
+        );
         const targets = new Map<string, ReturnType<typeof resolveThreadTarget>>();
         const targetOf = (group: { id: string }) => {
           let target = targets.get(group.id);
@@ -4180,17 +4191,7 @@ export function createRouter(deps: RouterDeps) {
           groups,
           {
             roleId: async (group) => byGroup.get(group.id) ?? null,
-            shortlist: async (roleId) => byRole.get(roleId)!,
-            candidates: async (group, signal) => {
-              const { target, ...read } = await readDeps(group, signal);
-              return getRecruitingRoleCandidates(
-                read,
-                actor,
-                target,
-                { threadId: group.threadId, limit: 1 },
-                { summary: true },
-              );
-            },
+            saved: async (roleId) => byRole.get(roleId)!,
             campaign: async (group, signal) => {
               const { target, artifacts: _, ...read } = await readDeps(group, signal);
               return getRecruitingRoleCampaign(read, actor, target, {});

@@ -833,18 +833,17 @@ export async function getRecruitingRoleCampaign(
     const count = (value: unknown) =>
       Number.isInteger(value) && (value as number) >= 0 ? (value as number) : null;
     const rawLeads = Array.isArray(leads?.items) ? leads.items : null;
-    // A full bounded page without a terminal receipt does not prove a complete campaign.
+    // The mail service returns a cursor after every page, its last one included, so a page
+    // shorter than the limit is the last; a full page may have more behind it.
+    const lastPage = rawLeads !== null && rawLeads.length < 100;
     const leadsComplete =
-      rawLeads !== null &&
-      rawLeads.length < 100 &&
-      (leads?.next_starting_after === undefined || leads.next_starting_after === null) &&
-      rawLeads.every((value) => typeof correspondenceRecord(value)?.email === "string");
+      lastPage && rawLeads.every((value) => typeof correspondenceRecord(value)?.email === "string");
     const result: RecruitingRoleCampaign = {
       sourceRevision: assignment.server.revision,
       campaignObservedAt: observedAt,
       status: "ready",
       leadsComplete: leadsComplete && !selection.leadCursor,
-      ...(typeof leads?.next_starting_after === "string"
+      ...(!lastPage && typeof leads?.next_starting_after === "string"
         ? { nextLeadCursor: leads.next_starting_after }
         : selection.leadCursor
           ? { nextLeadCursor: null }

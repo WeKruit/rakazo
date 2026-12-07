@@ -4,7 +4,7 @@ import { createDb } from "./client.js";
 import { nativeDirectoryContactLookups, nativeContactLookupReceipts } from "./recruiting-native-contact-receipts.js";
 import { ensureStageCandidateProfiles } from "./recruiting-stage-contacts.js";
 import { listRecruitingCandidates, openRecruitingRoleInTransaction } from "./recruiting.js";
-import { readRecruitingActivity } from "./recruiting-analytics.js";
+import { readRecruitingActivity, readRecruitingRoleOutreach } from "./recruiting-analytics.js";
 import {
   listRecruitingContacts,
   recruitingContactFacets,
@@ -780,6 +780,17 @@ describePostgres("all-roles contacts (PostgreSQL)", () => {
     expect((await replies()).items.map((p) => [p.name, p.lastRepliedAt])).toEqual([
       ["Candidate B", later],
     ]);
+    // Home counts the same stored mail as Contacts, and a role with none as zero.
+    expect(await readRecruitingRoleOutreach(prisma, actor, [first, second])).toEqual(
+      new Map([
+        [first, { contacted: 2, replied: 1 }],
+        [second, { contacted: 0, replied: 0 }],
+      ]),
+    );
+    expect((await readRecruitingRoleOutreach(prisma, other, [first])).get(first)).toEqual({
+      contacted: 0,
+      replied: 0,
+    });
     expect(
       (
         await listRecruitingContacts(prisma, actor, {

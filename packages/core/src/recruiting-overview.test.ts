@@ -2,8 +2,7 @@ import type { RecruitingCorrespondence, RecruitingRoleCampaign } from "@rakazo/c
 import { describe, expect, it, vi } from "vitest";
 import type { OverviewReads } from "./recruiting-overview.js";
 import {
-  campaignStages,
-  crmReplied,
+  campaignInterested,
   mergeOverviewRole,
   streamRecruitingOverview,
 } from "./recruiting-overview.js";
@@ -22,7 +21,7 @@ async function getRecruitingOverview(...args: Parameters<typeof streamRecruiting
   };
 }
 
-describe("source mapping", () => {
+describe("campaignInterested", () => {
   const campaign = (
     status: number | null,
     leads: { status: number | null; interestStatus: number | null }[],
@@ -34,107 +33,31 @@ describe("source mapping", () => {
     leads: leads.map((lead, index) => ({ candidateKey: null, email: `${index}@x.test`, ...lead })),
   });
 
-  it("does not count enrolled leads as contacted, while preserving reported interest", () => {
+  it("counts leads the mail service marks interested or further", () => {
     expect(
-      campaignStages(
-        campaign(1, [
+      campaignInterested(
+        campaign(3, [
           { status: 1, interestStatus: null },
           { status: 3, interestStatus: 1 },
-          { status: 3, interestStatus: 2 },
-          { status: -1, interestStatus: -1 },
+          { status: 3, interestStatus: 4 },
+          { status: 3, interestStatus: -1 },
+          { status: 3, interestStatus: 999 },
         ]),
       ),
-    ).toEqual({ contacted: null, interested: 2, interestedPartial: false });
-    expect(campaignStages(campaign(0, [{ status: 1, interestStatus: null }]))).toEqual({
-      contacted: 0,
-      interested: 0,
-      interestedPartial: false,
-    });
+    ).toBe(2);
   });
 
-  it("keeps failed, partial or unproven campaign lead totals unknown", () => {
+  it("is none for a role without a campaign and unknown for an unreadable or partial one", () => {
+    expect(campaignInterested({ status: "none", serverId: null, campaign: null, leads: [] })).toBe(
+      0,
+    );
+    expect(campaignInterested(null)).toBeNull();
+    expect(campaignInterested(campaign(null, []))).toBeNull();
     for (const leadsComplete of [false, undefined])
-      expect(campaignStages({ ...campaign(1, []), leadsComplete })).toEqual({
-        contacted: null,
-        interested: null,
-        interestedPartial: false,
-      });
-    expect(campaignStages(campaign(null, []))).toEqual({
-      contacted: null,
-      interested: null,
-      interestedPartial: false,
-    });
-    expect(campaignStages(campaign(1, []))).toEqual({
-      contacted: null,
-      interested: 0,
-      interestedPartial: false,
-    });
-  });
-
-  it("reports unknown without a readable campaign or CRM", () => {
-    expect(campaignStages(null)).toEqual({
-      contacted: null,
-      interested: null,
-      interestedPartial: false,
-    });
-    expect(campaignStages({ status: "none", serverId: null, campaign: null, leads: [] })).toEqual({
-      contacted: null,
-      interested: null,
-      interestedPartial: false,
-    });
-    const counts = { shortlisted: 1, replied: 4 };
-    for (const crmCountsComplete of [undefined, false])
-      expect(
-        crmReplied({
-          items: [],
-          nextCursor: null,
-          total: 0,
-          counts,
-          crmStatus: "ok",
-          crmCountsComplete,
-        }),
-      ).toBeNull();
+      expect(campaignInterested({ ...campaign(1, []), leadsComplete })).toBeNull();
     expect(
-      crmReplied({
-        items: [],
-        nextCursor: null,
-        total: 0,
-        counts,
-        crmStatus: "ok",
-        crmCountsComplete: true,
-      }),
-    ).toBe(4);
-    expect(
-      crmReplied({ items: [], nextCursor: null, total: 0, counts, crmStatus: "not_bound" }),
+      campaignInterested({ ...campaign(1, []), status: "unavailable", campaign: null }),
     ).toBeNull();
-  });
-
-  it("keeps launched sends unknown and counts only complete known campaign lead reads", () => {
-    for (const status of [0, 1, 2, 3, 999]) {
-      expect(campaignStages(campaign(status, [{ status: 3, interestStatus: 4 }]))).toEqual({
-        contacted: status === 0 ? 0 : null,
-        interested: 1,
-        interestedPartial: false,
-      });
-    }
-    expect(campaignStages(campaign(null, [{ status: 3, interestStatus: 4 }]))).toEqual({
-      contacted: null,
-      interested: null,
-      interestedPartial: false,
-    });
-    expect(campaignStages(campaign(1, []))).toEqual({
-      contacted: null,
-      interested: 0,
-      interestedPartial: false,
-    });
-    expect(
-      campaignStages(
-        campaign(1, [
-          { status: 3, interestStatus: 999 },
-          { status: 3, interestStatus: -1 },
-        ]),
-      ).interested,
-    ).toBe(0);
   });
 });
 
@@ -153,14 +76,10 @@ describe("streamRecruitingOverview", () => {
     }) as RecruitingCorrespondence;
   const reads = (patch: Partial<OverviewReads> = {}): OverviewReads => ({
     roleId: async (group) => (group.id === "g3" ? null : `role-${group.id}`),
-    shortlist: async () => ({ total: 2, dates: [null, "2026-10-22T00:00:00Z"] }),
-    candidates: async () => ({
-      items: [],
-      nextCursor: null,
-      total: 0,
-      counts: { shortlisted: 2, replied: 1 },
-      crmStatus: "ok",
-      crmCountsComplete: true,
+    saved: async () => ({
+      shortlist: { total: 2, dates: [null, "2026-10-22T00:00:00Z"] },
+      contacted: 3,
+      replied: 1,
     }),
     campaign: async () => ({ status: "none", serverId: null, campaign: null, leads: [] }),
     calendar: async (group) => calendar(`role-${group.id}`, "2099-01-01T00:00:00Z"),
@@ -197,8 +116,8 @@ describe("streamRecruitingOverview", () => {
       shortlisted: 2,
       shortlistedDates: [null, "2026-10-22T00:00:00Z"],
       replied: 1,
-      contacted: null,
-      interested: null,
+      contacted: 3,
+      interested: 0,
       incomplete: false,
       bookingUnknown: false,
     });
@@ -210,7 +129,7 @@ describe("streamRecruitingOverview", () => {
     const overview = await getRecruitingOverview(
       groups.slice(0, 1),
       reads({
-        candidates: (_group, signal) =>
+        campaign: (_group, signal) =>
           new Promise((_resolve, reject) =>
             signal.addEventListener("abort", () => {
               aborted = true;
@@ -222,16 +141,23 @@ describe("streamRecruitingOverview", () => {
       { sourceMs: 20 },
     );
     expect(aborted).toBe(true);
-    expect(overview.roles[0]).toMatchObject({ replied: null, incomplete: true, shortlisted: 2 });
+    // Saved mail numbers stay known; only the campaign's interested number is unknown.
+    expect(overview.roles[0]).toMatchObject({
+      contacted: 3,
+      replied: 1,
+      interested: null,
+      incomplete: true,
+      shortlisted: 2,
+    });
   });
 
   it("keeps the other roles when one role's own numbers cannot be read", async () => {
     const overview = await getRecruitingOverview(
       groups,
       reads({
-        shortlist: vi.fn(async (roleId: string) => {
+        saved: vi.fn(async (roleId: string) => {
           if (roleId === "role-g2") throw new Error("down");
-          return { total: 0, dates: [] };
+          return { shortlist: { total: 0, dates: [] }, contacted: 0, replied: 0 };
         }),
       }),
       new AbortController().signal,
@@ -271,7 +197,7 @@ describe("streamRecruitingOverview", () => {
     const base = reads();
     const stream = streamRecruitingOverview(
       groups,
-      reads({ candidates: (group, signal) => held.then(() => base.candidates(group, signal)) }),
+      reads({ campaign: (group, signal) => held.then(() => base.campaign(group, signal)) }),
       new AbortController().signal,
     );
     const seen = [];
@@ -292,13 +218,17 @@ describe("streamRecruitingOverview", () => {
     ]);
     // Then each role's full numbers replace them.
     expect(seen.slice(2, 4)).toEqual([
-      expect.objectContaining({ role: expect.objectContaining({ replied: 1, incomplete: false }) }),
-      expect.objectContaining({ role: expect.objectContaining({ replied: 1, incomplete: false }) }),
+      expect.objectContaining({
+        role: expect.objectContaining({ interested: 0, incomplete: false }),
+      }),
+      expect.objectContaining({
+        role: expect.objectContaining({ interested: 0, incomplete: false }),
+      }),
     ]);
     expect(seen.at(-1)).toEqual({ kind: "done" });
   });
 
-  it("keeps at most twelve CRM, campaign and calendar reads in flight across roles", async () => {
+  it("keeps at most twelve campaign and calendar reads in flight across roles", async () => {
     let running = 0;
     let peak = 0;
     const slow = async <T>(value: T) => {
@@ -317,7 +247,6 @@ describe("streamRecruitingOverview", () => {
       many,
       reads({
         roleId: async (group) => `role-${group.id}`,
-        candidates: (group, signal) => base.candidates(group, signal).then(slow),
         campaign: (group, signal) => base.campaign(group, signal).then(slow),
         calendar: (group, signal) => base.calendar(group, signal).then(slow),
       }),
@@ -327,7 +256,7 @@ describe("streamRecruitingOverview", () => {
     expect(peak).toBe(12);
   });
 
-  it("reads every role's CRM and campaign before any waiting calendar read", async () => {
+  it("reads every role's campaign before any waiting calendar read", async () => {
     const order: string[] = [];
     const slow = async <T>(label: string, value: T) => {
       await new Promise((resolve) => setTimeout(resolve, 2));
@@ -335,7 +264,7 @@ describe("streamRecruitingOverview", () => {
       return value;
     };
     const base = reads();
-    const many = Array.from({ length: 10 }, (_, index) => ({
+    const many = Array.from({ length: 24 }, (_, index) => ({
       id: `g${index}`,
       threadId: `t${index}`,
     }));
@@ -343,8 +272,6 @@ describe("streamRecruitingOverview", () => {
       many,
       reads({
         roleId: async (group) => `role-${group.id}`,
-        candidates: (group, signal) =>
-          base.candidates(group, signal).then((value) => slow("crm", value)),
         campaign: (group, signal) =>
           base.campaign(group, signal).then((value) => slow("campaign", value)),
         calendar: (group, signal) =>
@@ -353,11 +280,11 @@ describe("streamRecruitingOverview", () => {
       new AbortController().signal,
     );
     expect(overview.roles.every((role) => role.bookings.length === 1)).toBe(true);
-    // Twelve run at once: the first wave has no calendar read; later calendar reads come last.
-    expect(order.slice(0, 20).filter((label) => label === "calendar").length).toBeLessThan(
+    // Twelve run at once: calendar reads queue behind every waiting campaign read.
+    expect(order.slice(0, 10).filter((label) => label === "calendar").length).toBeLessThan(
       order.slice(-10).filter((label) => label === "calendar").length,
     );
-    expect(order.lastIndexOf("crm")).toBeLessThan(order.lastIndexOf("calendar"));
+    expect(order.lastIndexOf("campaign")).toBeLessThan(order.lastIndexOf("calendar"));
   });
 
   it("lists the sources a read has not answered, and none once all have", async () => {
@@ -370,17 +297,19 @@ describe("streamRecruitingOverview", () => {
       if (event.kind === "role") seen.push(event.role);
     expect(seen[0]).toMatchObject({
       shortlisted: 2,
-      replied: null,
+      contacted: 3,
+      replied: 1,
+      interested: null,
       incomplete: true,
-      unread: ["candidates", "campaign", "calendar"],
+      unread: ["campaign", "calendar"],
     });
-    expect(seen.at(-1)).toMatchObject({ replied: 1, contacted: null, incomplete: false });
+    expect(seen.at(-1)).toMatchObject({ interested: 0, incomplete: false });
     expect(seen.at(-1)).not.toHaveProperty("unread");
   });
 
   it("keeps a silent source unread", async () => {
     const silent = reads({
-      candidates: (_group, signal) =>
+      campaign: (_group, signal) =>
         new Promise((_resolve, reject) =>
           signal.addEventListener("abort", () => reject(signal.reason)),
         ),
@@ -392,9 +321,9 @@ describe("streamRecruitingOverview", () => {
       { sourceMs: 20 },
     );
     expect(kept.roles[0]).toMatchObject({
-      replied: null,
+      interested: null,
       incomplete: true,
-      unread: ["candidates"],
+      unread: ["campaign"],
     });
   });
 
@@ -407,7 +336,6 @@ describe("streamRecruitingOverview", () => {
       replied: 7,
       contacted: 5,
       interested: 3,
-      interestedPartial: false,
       incomplete: false,
       bookings: [
         { ...calendar("role-g1", "2000-01-01T00:00:00Z").events[0]! },
@@ -424,11 +352,11 @@ describe("streamRecruitingOverview", () => {
       incomplete: true,
       bookings: [],
       bookingUnknown: true,
-      unread: ["candidates" as const, "calendar" as const],
+      unread: ["campaign" as const, "calendar" as const],
     };
     const merged = mergeOverviewRole(shown, read, Date.parse("2026-11-29T00:00:00Z"));
-    // Unread: replied and bookings stay as shown (past booking dropped); read sources replace.
-    expect(merged).toMatchObject({ shortlisted: 2, replied: 7, contacted: 1, interested: null });
+    // Unread: interested and bookings stay as shown (past booking dropped); read sources replace.
+    expect(merged).toMatchObject({ shortlisted: 2, replied: null, contacted: 1, interested: 3 });
     expect(merged.bookings.map((event) => event.start)).toEqual(["2099-01-01T00:00:00Z"]);
     expect(merged.bookingUnknown).toBe(false);
     expect(mergeOverviewRole({ ...shown, roleId: "role-other" }, read)).toBe(read);

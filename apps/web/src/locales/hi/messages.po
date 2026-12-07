@@ -5644,10 +5644,6 @@ msgstr ""
 msgid "Send to"
 msgstr ""
 
-#: src/pages/recruiting/HomeDashboard.tsx
-msgid "Send totals are not available from these records."
-msgstr ""
-
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Send unconfirmed"
 msgstr "भेजने की पुष्टि नहीं हुई"

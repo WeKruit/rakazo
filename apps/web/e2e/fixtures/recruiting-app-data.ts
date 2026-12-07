@@ -767,7 +767,6 @@ export async function mockRecruitingApp(
               contacted: 3,
               replied: 1,
               interested: 1,
-              interestedPartial: false,
               incomplete: false,
               bookings: options.emptyCalendar
                 ? []

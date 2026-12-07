@@ -473,7 +473,6 @@ function OutreachFunnel({
           items={roles.map((role) => ({
             role,
             count: role[selected],
-            partial: selected === "interested" && role.interestedPartial,
           }))}
         />
       ) : null}
@@ -485,14 +484,9 @@ function OutreachFunnel({
           </Trans>
         </p>
       ) : null}
-      <details className="mt-3 text-xs text-muted-foreground">
-        <summary className="cursor-pointer">
-          <Trans>Current totals · all dates</Trans>
-        </summary>
-        <p className="mt-2">
-          <Trans>Send totals are not available from these records.</Trans>
-        </p>
-      </details>
+      <p className="mt-3 text-xs text-muted-foreground">
+        <Trans>Current totals · all dates</Trans>
+      </p>
     </section>
   );
 }
