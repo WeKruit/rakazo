@@ -161,7 +161,7 @@ suite("first-batch RLS with a real restricted role", () => {
     await sql.query(`REVOKE ALL ON public."user" FROM ${role}`);
     await sql.query(`GRANT EXECUTE ON FUNCTION public.rakazo_account_display_name(text) TO ${role}`);
     await sql.query(`GRANT EXECUTE ON FUNCTION public.rakazo_account_operator(text, text) TO ${role}`);
-    await sql.query(`GRANT EXECUTE ON FUNCTION public.rakazo_queue_contact_people_build(text, text) TO ${role}`);
+    await sql.query(`GRANT EXECUTE ON FUNCTION public.rakazo_queue_contact_people_build(text, text, boolean) TO ${role}`);
     // An existing actor role has table grants from its original installation.
     // Reapply the new table's migration policy with exactly those pre-upgrade ACLs.
     await sql.query(`REVOKE ALL ON agent_skill_revisions FROM ${role}`);

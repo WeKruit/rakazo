@@ -293,6 +293,25 @@ describePostgres("all-roles contacts (PostgreSQL)", () => {
     }
   });
 
+  it("says a never-built list is being prepared instead of showing it empty", async () => {
+    await prisma.$executeRaw`DELETE FROM recruiting_contact_people_builds
+      WHERE user_id = ${userId} AND space_id = ${spaceId}`;
+    expect(await listRecruitingContacts(prisma, actor, {})).toEqual({
+      items: [],
+      total: 0,
+      nextCursor: null,
+      preparing: true,
+    });
+    const built = await listBuilt(prisma, actor, {});
+    expect(built.preparing).toBeUndefined();
+    expect(built.total).toBeGreaterThan(0);
+  });
+
+  it("builds nothing for an account deleted after its build was queued", async () => {
+    const gone = { ...actor, userId: `contacts-gone-${suffix}` };
+    expect(await buildRecruitingContactPeople(prisma, gone)).toEqual({ people: 0 });
+  });
+
   it("keeps two CRM records with a shared email separate in the account Contacts index", async () => {
     const base = await prisma.recruitingCrmContact.findFirstOrThrow({
       where: { spaceId, userId, email: "dee@example.test" },

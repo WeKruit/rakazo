@@ -767,9 +767,9 @@ export function AllContacts({
           <Trans>Could not load contacts.</Trans>
         </RetryNotice>
       ) : null}
-      {(!spaceId || loading) && !data ? <TabLoading /> : null}
+      {((!spaceId || loading) && !data) || data?.preparing ? <TabLoading /> : null}
 
-      {data ? (
+      {data && !data.preparing ? (
         <>
           <p className="text-sm text-muted-foreground" aria-live="polite">
             {data.total ? (

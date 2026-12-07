@@ -594,6 +594,11 @@ export async function buildRecruitingContactPeopleInTransaction(
   tx: Prisma.TransactionClient,
   actor: Actor,
 ) {
+  // A job queued for an account deleted since has nothing to build.
+  const [account] = await tx.$queryRaw<{ live: boolean }[]>`
+    SELECT EXISTS (SELECT 1 FROM "user" WHERE id = ${actor.userId})
+      AND EXISTS (SELECT 1 FROM spaces WHERE id = ${actor.spaceId}) AS live`;
+  if (!account?.live) return { people: 0 };
   const context = await contactContext(tx, actor, await nativeDirectoryContactLookups(tx, actor));
   await tx.$executeRaw`DELETE FROM recruiting_contact_people
     WHERE user_id = ${actor.userId} AND space_id = ${actor.spaceId}`;
@@ -647,8 +652,14 @@ export async function listRecruitingContactsInTransaction(
   const [build] = await prisma.$queryRaw<{ built_at: Date }[]>`
     SELECT built_at FROM recruiting_contact_people_builds
     WHERE user_id = ${actor.userId} AND space_id = ${actor.spaceId}`;
-  // Never built, or past the daily reconcile: queue a rebuild; its finish re-reads open screens.
-  if (!build || Date.now() - build.built_at.getTime() > CONTACT_PEOPLE_RECONCILE_MS)
+  // Never built: build now, ahead of other accounts, and say the list is still being prepared.
+  // Past the daily reconcile: queue a rebuild and serve the current rows. A finished build
+  // re-reads open screens.
+  if (!build) {
+    await prisma.$executeRaw`SELECT public.rakazo_queue_contact_people_build(${actor.userId}, ${actor.spaceId}, true)`;
+    return { items: [], total: 0, nextCursor: null, preparing: true };
+  }
+  if (Date.now() - build.built_at.getTime() > CONTACT_PEOPLE_RECONCILE_MS)
     await prisma.$executeRaw`SELECT public.rakazo_queue_contact_people_build(${actor.userId}, ${actor.spaceId})`;
   // Which people, in order: an indexed read of the account's read model.
   // A role filter reads outreach dates of those roles only, as the detail rows show them.
