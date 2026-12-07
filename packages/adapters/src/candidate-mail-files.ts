@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { GMAIL_MCP_ENDPOINT, INSTANTLY_MCP_ENDPOINT } from "@rakazo/core";
+import { GMAIL_MCP_ENDPOINT, INSTANTLY_MCP_ENDPOINT, userConnectionAt } from "@rakazo/core";
 import { mcpObject } from "@rakazo/core/node/approval-effect-key";
 import { IsolationError } from "@rakazo/db";
 import type { RecruitingToolDeps, RecruitingTurn } from "./agent-session/tools/recruiting/turn.js";
@@ -24,7 +24,9 @@ export async function readMailFiles(
       userId: turn.actor.userId,
       enabled: true,
       transport: "streamable_http",
-      endpoint: { in: [GMAIL_MCP_ENDPOINT, INSTANTLY_MCP_ENDPOINT] },
+      endpoint: {
+        in: [...(userConnectionAt(GMAIL_MCP_ENDPOINT) ? [GMAIL_MCP_ENDPOINT] : []), INSTANTLY_MCP_ENDPOINT],
+      },
     },
     select: { revision: true, endpoint: true },
   });

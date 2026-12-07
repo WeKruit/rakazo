@@ -1,4 +1,3 @@
-import { ConnectionEmailDrafts } from "@rakazo/contracts";
 import { USER_CONNECTIONS, userConnectionAt } from "@rakazo/core";
 import {
   connectAskBlock,
@@ -98,21 +97,12 @@ export async function requestConnection(
   const connection = userConnectionAt(server.endpoint);
   if (!connection)
     return {
-      error: `Not shown: ${server.name} cannot be connected here. Only Gmail and Google Calendar can be connected.`,
+      error: `Not shown: ${server.name} cannot be connected here. Only ${USER_CONNECTIONS.map((item) => item.name).join(" and ")} can be connected.`,
     };
   if (!server.assigned)
     return {
       error: `${server.name} is not assigned to you.`,
     };
-  const mail = connection.slug === "gmail";
-  const drafts = ConnectionEmailDrafts.safeParse(args.drafts);
-  if (args.purpose === "send_email" || args.drafts !== undefined) {
-    if (!mail || !drafts.success)
-      return {
-        error:
-          "To connect Gmail for sending, include the complete addressed email draft(s) in drafts. Connecting only grants account access; sending requires separate approval.",
-      };
-  }
   const existingCard = async () => {
     const pending = await findAccountConnectAsk(prisma, {
       spaceId: scope.spaceId,
@@ -136,7 +126,6 @@ export async function requestConnection(
     connectAskBlock({
       serverId,
       name: server.name.slice(0, 80),
-      ...(drafts.success ? { drafts: drafts.data } : {}),
       reason,
     }),
   );

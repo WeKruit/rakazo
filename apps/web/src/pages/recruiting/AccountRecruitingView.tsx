@@ -20,7 +20,6 @@ import { RecruitingRoutines } from "./RecruitingRoutines";
 import { RetryNotice } from "./RetryNotice";
 import { formatDate, TabLoading } from "./shared";
 
-const GMAIL_MCP_ENDPOINT = "https://gmailmcp.googleapis.com/mcp/v1";
 
 // Each role reads its own CRM, mail and calendar records, so a page shows a few roles at a time.
 const ROLES_PER_PAGE = 5;
@@ -67,31 +66,6 @@ export function AccountRecruitingView({
     globalInbox && role !== "all" && params.get("mailThread") && params.get("mailMessage")
       ? { roleId: role, key: params.get("mailThread")!, emailId: params.get("mailMessage")! }
       : undefined;
-  // null while unknown, so the connect button never flashes for a connected inbox.
-  const [gmail, setGmail] = useState<"connected" | "missing" | "reconnect" | null>(null);
-  useEffect(() => {
-    if (!globalInbox) return;
-    let active = true;
-    rpc.mcp.servers
-      .list()
-      .then((servers) => {
-        if (!active) return;
-        const statuses = servers
-          .filter((server) => server.enabled && server.endpoint?.startsWith(GMAIL_MCP_ENDPOINT))
-          .map((server) => server.oauthStatus);
-        setGmail(
-          statuses.includes("connected")
-            ? "connected"
-            : statuses.includes("reconnect")
-              ? "reconnect"
-              : "missing",
-        );
-      })
-      .catch(() => undefined);
-    return () => {
-      active = false;
-    };
-  }, [globalInbox, refreshSignal]);
   function clearMailAnchor() {
     if (!params.has("mailThread")) return;
     const next = new URLSearchParams(params);
@@ -834,15 +808,6 @@ export function AccountRecruitingView({
           <div className="space-y-6">
             {view === "inbox" && !renderCorrespondence ? (
               <>
-                {gmail === "missing" || gmail === "reconnect" ? (
-                  <Button className="mb-4" variant="outline" onClick={onOpenConnections}>
-                    {gmail === "reconnect" ? (
-                      <Trans>Reconnect Gmail</Trans>
-                    ) : (
-                      <Trans>Connect Gmail</Trans>
-                    )}
-                  </Button>
-                ) : null}
                 {indexedMail?.key === readKey ? (
                   <div
                     data-dock-avoid

@@ -539,23 +539,20 @@ describe("run facts", () => {
 
   // Gate 5e7c736, first-words-en: the main chat had no connection fact and no read for one, and
   // said "nothing to set up", then "no sender", then "no Gmail needed".
-  it("states the recruiter's Gmail, calendar and how their emails go out, from the records", async () => {
+  it("states the recruiter's calendar and how their emails go out, from the records", async () => {
     const none = fakeDeps({ inputs: [person("a")] });
     const facts = await loadRunFacts(none, scope, prompt("a"), new AbortController().signal);
-    expect(facts.connections).toEqual({ gmail: false, calendar: false, sendsFrom: "own_gmail" });
+    // Email goes only through the outreach mailbox (12-07): no Gmail state, and no route until one is set up.
+    expect(facts.connections).toEqual({ calendar: false });
     const text = runFactsText(facts);
     expect(text).toContain(
-      "The recruiter's Gmail: not connected (the Inbox page shows a Connect Gmail button).",
+      "Email to candidates is sent and received only through this account's outreach mailbox",
     );
+    expect(text).not.toContain("Gmail");
     expect(text).toContain(
       "Google Calendar: not connected (the Interview page shows a Connect calendar button).",
     );
-    expect(text).toContain("The default candidate sender is the recruiter's own Gmail.");
     expect(text).toContain("Wording alone and proposed times can be prepared without connecting an account.");
-    expect(text).toContain("show every complete draft now on the Gmail Connect card");
-    expect(text).toContain("Live Gmail history is unavailable");
-    expect(runFactsText({ ...facts, connections: { ...facts.connections!, gmail: true } }))
-      .not.toContain("show every complete draft now on the Gmail Connect card");
     const connected = fakeDeps({
       inputs: [person("a")],
       mailboxes: 1,
@@ -565,15 +562,9 @@ describe("run facts", () => {
       ],
     });
     const after = await loadRunFacts(connected, scope, prompt("a"), new AbortController().signal);
-    expect(after.connections).toEqual({
-      gmail: false,
-      calendar: true,
-      sendsFrom: "outreach_mailbox",
-    });
+    expect(after.connections).toEqual({ calendar: true, sendsFrom: "outreach_mailbox" });
     expect(runFactsText(after)).toContain("Google Calendar: connected.");
-    expect(runFactsText({ ...after, screen: "zh" })).toContain(
-      "收件箱 page shows a 连接 Gmail button",
-    );
+    expect(runFactsText({ ...facts, screen: "zh" })).toContain("面试 page shows a 连接日历 button");
     const other = await loadRunFacts(
       none,
       { ...scope, recruiting: false },
