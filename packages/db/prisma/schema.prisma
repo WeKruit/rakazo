@@ -327,6 +327,19 @@ model Invitation {
   @@map("invitation")
 }
 
+/// One operator alert's state while its condition holds (Alertmanager-style): pending until it has
+/// held long enough, then firing, re-sent every few hours, and removed when it clears.
+model OperatorAlert {
+  key          String    @id
+  summary      String
+  pendingSince DateTime
+  firingSince  DateTime?
+  lastSentAt   DateTime?
+  updatedAt    DateTime  @updatedAt
+
+  @@map("operator_alerts")
+}
+
 model DeploymentSettings {
   id                              String   @id @default("default")
   ownerUserId                     String?
@@ -346,6 +359,9 @@ model DeploymentSettings {
   senderSelfSetup                 Boolean  @default(false)
   /// Where customers reach a person (credits, turning on sending, help). Null hides contact links.
   supportEmail                    String?
+  /// Where operator alerts (site down, database restart, stuck jobs, failing runs) are emailed.
+  /// Null keeps them in the logs only, so a staging copy does not mail anyone.
+  operatorAlertEmail              String?
   /// Recruiting defaults the startup walk last applied to every account, and the account it
   /// reached; a null cursor under the current key means the walk finished.
   recruitingBackfillKey           String?
