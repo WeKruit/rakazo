@@ -12,6 +12,7 @@
 //            --group <id>                     measure an existing role chat instead of starting one
 //            --scale-now                      with --group: send the scale-out request right away
 //            --skip-scale                     stop after the first ten
+//            --no-typing                      send at once, without the composer's prepare and 5 s of typing
 //            --feedback [text]                after the first ten, give feedback on two of them ({first}
 //                                             and {second} in the text become their names) and
 //                                             wait for the next round before scaling ("auto" or no
@@ -948,6 +949,12 @@ async function openThroughKruit(text, file) {
         ).id,
       ]
     : undefined;
+  // The web composer prepares the conversation while the recruiter types (threads.prepare);
+  // a few seconds of typing come before the send, as for a person.
+  if (!flag("--no-typing")) {
+    await rpc("threads/prepare", { groupId: kruit.id }).catch(() => undefined);
+    await sleep(5_000);
+  }
   const sentAt = elapsed();
   mark("send_called");
   await rpc("threads/followUp", { groupId: kruit.id, text, ...(artifactIds ? { artifactIds } : {}) });

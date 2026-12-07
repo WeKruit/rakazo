@@ -2122,7 +2122,15 @@ async function runClaudeQuery(
         }
       }
     }
-    unsub = await deps.realtime.subscribe(sessionTopic(key.sessionId), AsyncResource.bind(pump));
+    // A notice on the session topic is an input or the recruiter writing (threads.prepare): both
+    // keep the session from idling out.
+    unsub = await deps.realtime.subscribe(
+      sessionTopic(key.sessionId),
+      AsyncResource.bind(() => {
+        lastActivity = Date.now();
+        pump();
+      }),
+    );
     scheduleTimer = setInterval(pump, 1000);
     pump();
     await consume;

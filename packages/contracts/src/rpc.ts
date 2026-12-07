@@ -623,6 +623,8 @@ export const appContract = {
         }),
       )
       .output(z.object({ ok: z.literal(true) })),
+    /** The recruiter is writing here: start the conversation's session ahead of the message. */
+    prepare: oc.input(threadTarget).output(z.object({ ok: z.literal(true) })),
     /** Client-measured milliseconds from Send for one turn; logged only. */
     reportTiming: oc
       .input(
