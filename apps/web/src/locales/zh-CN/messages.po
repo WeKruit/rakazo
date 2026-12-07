@@ -2903,6 +2903,10 @@ msgstr "与这个客户和岗位匹配的历史记录。这些不是新的搜索
 msgid "History"
 msgstr "历史"
 
+#: src/pages/recruiting/DetailPanel.tsx
+msgid "Honors & awards"
+msgstr "荣誉与奖项"
+
 #: src/pages/RoutineSchedule.tsx
 msgid "hour"
 msgstr "小时"
@@ -4261,6 +4265,10 @@ msgstr "自然"
 msgid "Organization-wide candidate-role records."
 msgstr "全组织的候选人岗位记录。"
 
+#: src/pages/recruiting/DetailPanel.tsx
+msgid "Organizations"
+msgstr "组织"
+
 #: src/pages/recruiting/CrmHistory.tsx
 msgid "Original job description"
 msgstr "原始职位描述"
@@ -4381,6 +4389,10 @@ msgstr "粘贴服务器的 OpenAI 兼容地址。需要时 WeKruit Headhunter �
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Paste your API key"
 msgstr "粘贴你的 API 密钥"
+
+#: src/pages/recruiting/DetailPanel.tsx
+msgid "Patents"
+msgstr "专利"
 
 #: src/pages/recruiting/RecruitingRoutines.tsx
 msgid "Pause"
@@ -4625,6 +4637,10 @@ msgstr "搜索任务"
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Providers"
 msgstr "提供方"
+
+#: src/pages/recruiting/DetailPanel.tsx
+msgid "Publications"
+msgstr "出版物"
 
 #: src/pages/ActivityList.tsx
 msgid "Queued"
@@ -6602,6 +6618,10 @@ msgstr "查看邮件序列"
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Voice"
 msgstr "语音"
+
+#: src/pages/recruiting/DetailPanel.tsx
+msgid "Volunteering"
+msgstr "志愿经历"
 
 #: src/pages/shell/message-cards.tsx
 msgid "Vote"

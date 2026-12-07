@@ -46,6 +46,12 @@ describe("people's own profiles", () => {
               educationHistory: [
                 { degree: "BSc Electrical Engineering", institution: { name: "UT Austin" }, dates: { from: "2014-09-01", to: "2018-06-01" } },
               ],
+              research: {
+                notableWorks: [
+                  { title: "Fault detection in PLC networks", venue: "IEEE Access", year: 2021, doi: "10.1109/access.2021.1" },
+                  { title: "A work without a source" },
+                ],
+              },
             },
           },
         ],
@@ -76,6 +82,13 @@ describe("people's own profiles", () => {
       headline: "Engineer",
       experience: [expect.objectContaining({ title: "Controls Engineer", company_name: "Acme" })],
       education: [expect.objectContaining({ school_name: "UT Austin" })],
+      profileEvidence: [
+        {
+          section: "publications",
+          value: "Fault detection in PLC networks · IEEE Access · 2021",
+          sourceUrls: ["https://doi.org/10.1109/access.2021.1"],
+        },
+      ],
     });
     expect(rows[1]!.row).toEqual({ name: "Kept", linkedin_url: "https://www.linkedin.com/in/kept", _profile_text: "already read" });
     expect(createMany).toHaveBeenCalledWith({

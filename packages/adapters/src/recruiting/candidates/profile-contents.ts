@@ -17,15 +17,17 @@ import { linkedinPersonKey, peopleFromResults } from "./profiles.js";
 // structured history, education, photo and full text in under a second
 // (https://exa.ai/docs/reference/get-contents). That read happens before a search page is saved,
 // so the language check reads each person's full profile. The skills, projects, certifications
-// and languages a profile states take a summarizing read of a few seconds; it runs after the
-// save, with the saved profiles, and each fact cites the profile it came from.
+// languages, publications and the other sections a profile states take a summarizing read of a few
+// seconds; it runs after the save, with the saved profiles, and each fact cites the profile it came
+// from. A profile is read again once for a section added after its last read.
 
 const CONTENTS = "https://api.exa.ai/contents";
 const TIMEOUT_MS = 15_000;
 const PROFILE_TEXT_MAX = 20_000;
 const BATCH = 25;
 const FACTS_QUERY =
-  "Skills, projects, certifications and language proficiency this person states on this profile, each in the profile's own words.";
+  "Every skill, project, certification, language proficiency, publication, patent, honor or award, course, volunteer role and organization membership this person states on this profile, each in the profile's own words.";
+const SECTIONS = RecruitingProfileSection.options;
 const FACTS_SCHEMA = {
   type: "object",
   required: ["facts"],
@@ -102,7 +104,7 @@ export async function readPublicProfiles(
   return { profiles, costUsd };
 }
 
-/** The skills, projects, certifications and languages each profile states, citing it. */
+/** The sections each profile states beyond work and education, citing it. */
 export async function readStatedFacts(
   urls: readonly string[],
   options: ReadOptions = {},
@@ -231,7 +233,7 @@ type SavedEntry = {
 
 /**
  * After a search page's profiles are saved: the facts each profile states are added to people
- * whose saved profile has none yet. A failed read is logged and the profiles stay as saved.
+ * whose saved profile was not yet read for every section. A failed read is logged and the profiles stay as saved.
  */
 export async function addStatedProfileFacts(
   prisma: PrismaClient,
@@ -248,7 +250,10 @@ export async function addStatedProfileFacts(
     actor,
     linked.map((entry) => entry.personKey),
   );
-  const missing = linked.filter((entry) => !saved.get(entry.personKey)?.profileEvidence?.length);
+  const missing = linked.filter((entry) => {
+    const read = new Set(saved.get(entry.personKey)?.statedSections ?? []);
+    return SECTIONS.some((section) => !read.has(section));
+  });
   if (!missing.length) return;
   const urls = missing.map(
     (entry) => `https://www.linkedin.com${entry.personKey.slice("linkedin:".length)}`,
@@ -260,10 +265,15 @@ export async function addStatedProfileFacts(
     getLogger().warn("recruiting.profile_facts.failed", { pageEffectId, error: String(error) });
     return;
   }
-  const updates = missing.flatMap((entry) => {
-    const facts = result.facts.get(entry.personKey);
-    return facts ? [{ ...entry, profile: { ...entry.profile, profileEvidence: facts } }] : [];
-  });
+  // Every person read is marked read, with or without facts, so the read is not repeated.
+  const updates = missing.map((entry) => ({
+    ...entry,
+    profile: {
+      ...entry.profile,
+      statedSections: [...SECTIONS],
+      ...(result.facts.get(entry.personKey) ? { profileEvidence: result.facts.get(entry.personKey) } : {}),
+    },
+  }));
   if (updates.length)
     await prisma.$transaction((tx) => saveRecruitingSavedProfiles(tx, actor, runId, updates));
   await recordReadCost(

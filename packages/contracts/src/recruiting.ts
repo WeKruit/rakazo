@@ -1137,7 +1137,19 @@ export const RecruitingProfileEducationSchema = z.strictObject({
   start_date: ProfileText,
   end_date: ProfileText,
 });
-export const RecruitingProfileSection = z.enum(["skills", "projects", "certifications", "languages"]);
+/** The sections a public profile states beyond its work history and education. */
+export const RecruitingProfileSection = z.enum([
+  "skills",
+  "projects",
+  "certifications",
+  "languages",
+  "publications",
+  "patents",
+  "honors",
+  "courses",
+  "volunteering",
+  "organizations",
+]);
 export const RecruitingProfileEvidence = z.strictObject({
   section: RecruitingProfileSection,
   value: z.string().trim().min(1).max(4000),
@@ -1151,6 +1163,8 @@ export const RecruitingSavedProfileSchema = z.strictObject({
   summary: ProfileText.optional(),
   skills: z.array(z.string()).optional(),
   profileEvidence: z.array(RecruitingProfileEvidence).optional(),
+  /** The sections the profile's own text was last read for; a section added later is read again. */
+  statedSections: z.array(RecruitingProfileSection).optional(),
   profileImageUrl: ProfileText,
   /** Historical profiles may predate these facts; every new save writes explicit nulls. */
   email: z.email().nullable().optional(),

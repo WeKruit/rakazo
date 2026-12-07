@@ -816,10 +816,15 @@ export function peopleFromResults(body: string): Record_[] {
         }),
       ),
     });
+    const publications = notableWorks(person);
+    const profile =
+      fullProfile && publications.length
+        ? { ...fullProfile, profileEvidence: [...(fullProfile.profileEvidence ?? []), ...publications] }
+        : fullProfile;
     return [
       {
         ...contactFacts({ ...item, ...person }),
-        ...(fullProfile ? { _profile: fullProfile } : {}),
+        ...(profile ? { _profile: profile } : {}),
         ...(typeof item.text === "string" && item.text ? { _profile_text: item.text } : {}),
         full_name: name,
         linkedin_url: item.url,
@@ -864,6 +869,24 @@ export function peopleFromResults(body: string): Record_[] {
             .join("\n") || undefined,
       },
     ];
+  });
+}
+
+/**
+ * The most-cited works the provider's person entity lists (research.notableWorks,
+ * https://exa.ai/docs/reference/get-contents), as publications citing each work's DOI.
+ */
+function notableWorks(person: Record_): NonNullable<Facts["profileEvidence"]> {
+  const research = isRecord(person.research) ? person.research : undefined;
+  const works = Array.isArray(research?.notableWorks) ? research.notableWorks.filter(isRecord) : [];
+  return works.flatMap((work: Record_) => {
+    const title = text(work.title, 500);
+    const doi = text(work.doi, 300);
+    const url = doi && (doi.startsWith("https://") || doi.startsWith("http://") ? doi : `https://doi.org/${doi}`);
+    if (!title || !url || !URL.canParse(url)) return [];
+    const venue = text(work.venue, 300);
+    const year = typeof work.year === "number" ? String(work.year) : text(work.year, 10);
+    return [{ section: "publications" as const, value: [title, venue, year].filter(Boolean).join(" · "), sourceUrls: [url] }];
   });
 }
 
