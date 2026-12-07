@@ -171,7 +171,7 @@ export async function readRoleMailContacts(
   if (!contacts.length) return contacts;
   const addresses = new Set(contacts.map((row) => row.email));
   const byKey = new Map<string, Set<string>>();
-  for (const [key, emails] of (lookups ?? (await readContactLookups(tx, actor, { addresses }))).emails) {
+  for (const [key, emails] of (lookups ?? (await readContactLookups(tx, actor, { addresses: [...addresses] }))).emails) {
     const verified = new Set(
       emails
         .filter((row) => row.status === "DELIVERABLE")

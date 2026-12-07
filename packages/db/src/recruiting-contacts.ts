@@ -551,7 +551,7 @@ export async function listRecruitingContacts(
         tx,
         actor,
         rawInput,
-        await readContactLookups(tx, actor),
+        await readContactLookups(tx, actor, { emailsOnly: true }),
       ),
     {
       isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead,

@@ -83,7 +83,7 @@ export async function readCandidateRecords(
       select: { candidateKey: true, email: true },
     }),
     listRoleCampaigns(prisma, { ...owner, roleId }),
-    readRoleMailContacts(prisma, actor, roleId),
+    readRoleMailContacts(prisma, actor, roleId, lookups),
     input.excludeReviewedAddress
       ? []
       : reviewedCandidateAddresses(prisma, actor, roleId, emails, input.original),

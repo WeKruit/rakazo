@@ -927,6 +927,21 @@ describePostgres("all-roles contacts (PostgreSQL)", () => {
     expect((await readContactLookups(prisma, actor, { personKeys: ["linkedin:/in/someone-else"] })).emails.size).toBe(0);
     expect((await readContactLookups(prisma, actor, { addresses: ["OWNER@example.test"] })).emails.get(key)).toEqual([email]);
     expect((await readContactLookups(prisma, actor, { addresses: ["no@example.test"] })).emails.size).toBe(0);
+    // A percent-encoded profile is found by its decoded key; a newer answer without an address
+    // wins over an older one that had it.
+    const encoded = "https://www.linkedin.com/in/jos%C3%A9-x%28y%29";
+    const josé = "linkedin:/in/josé-x(y)";
+    const oldJose = { address: "jose@old.test", type: "work", status: "DELIVERABLE" };
+    const newJose = { address: "jose@new.test", type: "work", status: "DELIVERABLE" };
+    for (const [label, found, at] of [["jose-old", oldJose, 1], ["jose-new", newJose, 2]] as const) {
+      await prisma.externalEffect.create({ data: { ...input, idempotencyKey: `${suffix}-${label}`,
+        createdAt: new Date(Date.UTC(2030, 0, at)),
+        result: { structuredContent: { people: [{ linkedin_url: encoded, emails: [found] }] } } } });
+    }
+    expect((await readContactLookups(prisma, actor, { personKeys: [josé] })).emails.get(josé)).toEqual([newJose]);
+    expect((await readContactLookups(prisma, actor, { addresses: ["jose@old.test"] })).emails.size).toBe(0);
+    expect((await readContactLookups(prisma, actor, { addresses: ["jose@new.test"] })).emails.get(josé)).toEqual([newJose]);
+    await prisma.externalEffect.deleteMany({ where: { idempotencyKey: { in: [`${suffix}-jose-old`, `${suffix}-jose-new`] } } });
     const alternate = { ...email, status: "UNDELIVERABLE" };
     const updated = { people: [{ linkedin_url: url, emails: [alternate] }] };
     await prisma.externalEffect.update({where:{id:newer.id},data:{

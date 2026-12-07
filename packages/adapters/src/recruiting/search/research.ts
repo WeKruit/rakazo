@@ -793,11 +793,13 @@ async function importedContactEmails(
     ? {
         OR: [
           { candidateKey: { in: [...personKeys] } },
-          ...personKeys.flatMap((person) =>
-            person.startsWith("linkedin:/in/")
-              ? [{ linkedinUrl: { contains: person.slice("linkedin:".length), mode: "insensitive" as const } }]
-              : [],
-          ),
+          // As typed or percent-encoded in the list; the key read below confirms the person.
+          ...personKeys.flatMap((person) => {
+            const handle = person.startsWith("linkedin:/in/") ? person.slice("linkedin:/in/".length) : "";
+            return [...new Set([handle, encodeURIComponent(handle)])].flatMap((spelled) =>
+              spelled ? [{ linkedinUrl: { contains: `/in/${spelled}`, mode: "insensitive" as const } }] : [],
+            );
+          }),
         ],
       }
     : {};

@@ -4125,7 +4125,7 @@ describe("live CRM browser reads", () => {
       recruitingCandidateOccurrence: { findMany: accountHistory },
       // No saved contact lookups; every other read as the fixture answers it.
       $queryRaw: (strings: TemplateStringsArray, ...values: unknown[]) =>
-        Array.isArray(strings) && strings.join("").includes("recruiting_contact_lookup_facts")
+        JSON.stringify([strings, values]).includes("recruiting_contact_lookup_facts")
           ? Promise.resolve([])
           : f.mockPrisma.$queryRaw(strings, ...values),
     } as unknown as PrismaClient;

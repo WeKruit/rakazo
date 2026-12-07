@@ -150,49 +150,66 @@ export function foldContactLookups(
 }
 
 const PERSON_KEY_PREFIX = "linkedin:/in/";
-/** The stored /in/ handles that can hold a person key, raw and percent-encoded. */
-function personHandles(keys: Iterable<string>) {
-  const handles = new Set<string>();
-  for (const key of keys) {
-    const handle = key.startsWith(PERSON_KEY_PREFIX) ? key.slice(PERSON_KEY_PREFIX.length) : "";
-    if (!handle) continue;
-    handles.add(handle);
-    handles.add(encodeURIComponent(handle).toLowerCase());
-  }
-  return [...handles];
+/** A person key's /in/ handle: decoded and lowercased, as the projection stores person_handle. */
+function personHandles(keys: readonly string[]) {
+  return [
+    ...new Set(
+      keys.flatMap((key) =>
+        key.startsWith(PERSON_KEY_PREFIX) && key.length > PERSON_KEY_PREFIX.length
+          ? [key.slice(PERSON_KEY_PREFIX.length)]
+          : [],
+      ),
+    ),
+  ];
 }
 
 /**
  * What this account's contact lookups established, read from the lookup projection on enabled
- * contact-lookup connections. `personKeys` reads only those people; `addresses` reads only the
- * people a lookup gave one of those addresses. Without a scope, the whole account.
+ * contact-lookup connections. `personKeys` reads only those people. `emailsOnly` reads only each
+ * person's newest addresses (no sources or running lookups); `addresses` (which implies it)
+ * keeps only the people whose newest addresses include one of them. Without a scope, the whole
+ * account.
  */
 export async function readContactLookups(
   prisma: Pick<Prisma.TransactionClient, "$queryRaw">,
   actor: Pick<Actor, "userId" | "spaceId">,
-  scope: { personKeys?: Iterable<string>; addresses?: Iterable<string> } = {},
+  scope: { personKeys?: readonly string[]; addresses?: readonly string[]; emailsOnly?: boolean } = {},
 ): Promise<SavedContactLookups> {
-  const handles = scope.personKeys ? personHandles(scope.personKeys) : undefined;
+  const personKeys = scope.personKeys ? [...scope.personKeys] : undefined;
+  const handles = personKeys ? personHandles(personKeys) : undefined;
   const addresses = scope.addresses
-    ? [...new Set([...scope.addresses].map((address) => address.trim().toLowerCase()))]
+    ? [...new Set(scope.addresses.map((address) => address.trim().toLowerCase()))]
     : undefined;
   if ((handles && !handles.length) || (addresses && !addresses.length)) return emptyLookups();
-  const rows = await prisma.$queryRaw<ContactLookupRow[]>`
-    SELECT f.linkedin_url AS "linkedinUrl", f.emails, f.lookups
+  const owned = Prisma.sql`
       FROM recruiting_contact_lookup_facts f JOIN mcp_servers s ON s.id=f.server_id
        AND s.revision=f.server_revision AND s.enabled AND s.endpoint='https://mcp.fullenrich.com/mcp'
        AND s."userId"=f.user_id AND s."spaceId"=f.space_id
      WHERE f.user_id=${actor.userId} AND f.space_id=${actor.spaceId}
-       ${handles ? Prisma.sql`AND f.person_handle IN (${Prisma.join(handles)})` : Prisma.empty}
-       ${addresses
-         ? Prisma.sql`AND EXISTS (SELECT 1 FROM jsonb_array_elements(f.emails) a
-             WHERE lower(trim(a->>'address')) IN (${Prisma.join(addresses)}))`
-         : Prisma.empty}
+       ${handles ? Prisma.sql`AND f.person_handle IN (${Prisma.join(handles)})` : Prisma.empty}`;
+  const rows =
+    scope.emailsOnly || addresses
+      ? // Each person's newest nonempty answer first, then the addresses asked about: an older
+        // answer never stands in for a newer one that dropped the address.
+        await prisma.$queryRaw<ContactLookupRow[]>`
+    SELECT "linkedinUrl", emails, '[]'::jsonb AS lookups FROM (
+      SELECT DISTINCT ON (f.person_handle) f.linkedin_url AS "linkedinUrl", f.emails,
+             f.created_at, f.effect_id, f.ordinal
+      ${owned} AND f.person_handle IS NOT NULL AND f.emails <> '[]'::jsonb
+      ORDER BY f.person_handle, f.created_at DESC, f.effect_id DESC, f.ordinal
+    ) latest
+    ${addresses
+      ? Prisma.sql`WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(latest.emails) a
+          WHERE lower(trim(a->>'address')) IN (${Prisma.join(addresses)}))`
+      : Prisma.empty}
+    ORDER BY created_at DESC, effect_id DESC, ordinal`
+      : await prisma.$queryRaw<ContactLookupRow[]>`
+    SELECT f.linkedin_url AS "linkedinUrl", f.emails, f.lookups ${owned}
      ORDER BY f.created_at DESC, f.effect_id DESC, f.ordinal`;
   const found = foldContactLookups(rows);
-  if (!handles) return found;
-  // A handle is a superset of the key; keep only the people asked for.
-  const wanted = new Set(scope.personKeys);
+  if (!personKeys) return found;
+  // A handle can hold more than the key (a longer path); keep only the people asked for.
+  const wanted = new Set(personKeys);
   for (const map of [found.emails, found.searched, found.jobs])
     for (const key of map.keys()) if (!wanted.has(key)) map.delete(key);
   return found;

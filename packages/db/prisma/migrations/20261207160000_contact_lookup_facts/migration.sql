@@ -4,9 +4,10 @@
 -- every lookup receipt the account ever made.
 SET statement_timeout = 0;
 BEGIN;
--- The triggers on external_effects stay (dropping or renaming them would lock that table for the
--- rebuild); they call their functions by identity, so renaming and replacing the functions is
--- enough. Trigger names keep the old wording: project_found_email_insert/update.
+-- The triggers on external_effects stay (dropping them would lock that table until the rebuild
+-- commits); they call their functions by identity, so renaming and replacing the functions is
+-- enough. Trigger names keep the old wording: project_found_email_insert/update. The rebuild
+-- locks only this projection table, so a lookup finishing during it waits for the commit.
 ALTER FUNCTION project_native_found_email_effect() RENAME TO project_contact_lookup_effect;
 ALTER FUNCTION recruiting_found_email_rows(external_effects) RENAME TO recruiting_contact_lookup_rows;
 ALTER TABLE recruiting_found_email_facts RENAME TO recruiting_contact_lookup_facts;
@@ -19,6 +20,28 @@ ALTER FUNCTION recruiting_found_email_body(jsonb) RENAME TO recruiting_contact_l
 ALTER TABLE recruiting_contact_lookup_facts
   ADD COLUMN person_handle text,
   ADD COLUMN lookups jsonb NOT NULL DEFAULT '[]'::jsonb;
+
+-- decodeURIComponent: percent escapes as UTF-8; NULL when malformed, as the app's key is.
+CREATE FUNCTION recruiting_url_decode(value text) RETURNS text
+LANGUAGE plpgsql IMMUTABLE STRICT AS $$
+DECLARE bytes bytea := ''::bytea; i integer := 1; part text;
+BEGIN
+  WHILE i <= length(value) LOOP
+    part := substr(value, i, 1);
+    IF part = '%' THEN
+      IF substr(value, i + 1, 2) !~ '^[0-9A-Fa-f]{2}$' THEN RETURN NULL; END IF;
+      bytes := bytes || decode(substr(value, i + 1, 2), 'hex');
+      i := i + 3;
+    ELSE
+      bytes := bytes || convert_to(part, 'UTF8');
+      i := i + 1;
+    END IF;
+  END LOOP;
+  RETURN convert_from(bytes, 'UTF8');
+EXCEPTION WHEN OTHERS THEN
+  RETURN NULL;
+END
+$$;
 
 CREATE OR REPLACE FUNCTION recruiting_contact_lookup_rows(e external_effects)
 RETURNS SETOF recruiting_contact_lookup_facts LANGUAGE sql STABLE AS $$
@@ -39,7 +62,7 @@ RETURNS SETOF recruiting_contact_lookup_facts LANGUAGE sql STABLE AS $$
   SELECT e.id, o.ordinal::integer, r."spaceId", r."userId", r."threadId", o.route->>'resourceId',
          (o.route->>'resourceRevision')::numeric::integer, e."createdAt", o.url,
          CASE WHEN jsonb_typeof(o.item->'emails')='array' THEN o.item->'emails' ELSE '[]'::jsonb END,
-         lower(substring(o.url from '/in/([^/?#]+)')),
+         lower(recruiting_url_decode(substring(o.url from '/in/([^/?#]+)'))),
          CASE WHEN jsonb_typeof(o.item->'lookups')='array' THEN o.item->'lookups' ELSE '[]'::jsonb END
     FROM observations o JOIN runs r ON r.id=e."runId" AND r."spaceId"=e."spaceId"
     WHERE o.url IS NOT NULL AND o.url <> ''
