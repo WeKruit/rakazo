@@ -51,6 +51,12 @@ export function mountBillingRoutes(
       // The webhook still delivers the change; the app shows the paywall until it lands.
       getLogger().error("billing return sync failed", error);
     }
-    return c.redirect(`${deps.webOrigin}/app`, 303);
+    // A mailbox purchase returns to Usage, which says the payment went through.
+    return c.redirect(
+      c.req.query("next") === "usage"
+        ? `${deps.webOrigin}/app?settings=usage&purchase=mailboxes`
+        : `${deps.webOrigin}/app`,
+      303,
+    );
   });
 }

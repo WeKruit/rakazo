@@ -35,7 +35,7 @@ export function createMailboxBillingService(deps: {
   webOrigin: string;
 }): MailboxBillingService {
   const { prisma, provider } = deps;
-  const settingsUrl = `${deps.webOrigin}/app`;
+  const settingsUrl = `${deps.webOrigin}/app?settings=usage`;
   let cachedPrice: { value: BillingPrice; expiresAt: number } | undefined;
 
   async function price(): Promise<BillingPrice | null> {
@@ -97,7 +97,7 @@ export function createMailboxBillingService(deps: {
       const { url } = await provider.createCheckout({
         customerId: purchase.customerId,
         seats: quantity,
-        successUrl: `${deps.webOrigin}${BILLING_RETURN_PATH}`,
+        successUrl: `${deps.webOrigin}${BILLING_RETURN_PATH}?next=usage`,
         cancelUrl: settingsUrl,
       });
       return { url, quantity };

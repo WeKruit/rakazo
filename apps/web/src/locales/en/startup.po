@@ -791,10 +791,6 @@ msgstr "Browse all candidates"
 msgid "Browser"
 msgstr "Browser"
 
-#: src/pages/MailboxPurchase.tsx
-msgid "Buy"
-msgstr "Buy"
-
 #: src/pages/Legal.tsx
 msgid "By creating an account you agree to the <0>Terms</0> and <1>Privacy Policy</1>."
 msgstr "By creating an account you agree to the <0>Terms</0> and <1>Privacy Policy</1>."
@@ -1492,10 +1488,6 @@ msgstr "Could not load work metrics"
 msgid "Could not open file"
 msgstr "Could not open file"
 
-#: src/pages/MailboxPurchase.tsx
-msgid "Could not open payment"
-msgstr "Could not open payment"
-
 #: src/components/computer/TerminalApp.tsx
 msgid "Could not open terminal"
 msgstr "Could not open terminal"
@@ -2168,10 +2160,6 @@ msgstr "Exported {0} contacts."
 msgid "Extra high"
 msgstr "Extra high"
 
-#: src/pages/MailboxPurchase.tsx
-msgid "Extra sending addresses · {price} each"
-msgstr "Extra sending addresses · {price} each"
-
 #: src/components/CloudAgentCard.tsx
 msgid "failed"
 msgstr "failed"
@@ -2784,10 +2772,6 @@ msgstr "Mail"
 #: src/pages/recruiting/RecruitingGlobalSearch.tsx
 msgid "Mail results include indexed saved messages."
 msgstr "Mail results include indexed saved messages."
-
-#: src/pages/MailboxPurchase.tsx
-msgid "Manage"
-msgstr "Manage"
 
 #: src/pages/recruiting/ProfileSequenceHistory.tsx
 msgid "Mark as replied"

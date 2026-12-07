@@ -257,14 +257,18 @@ export function useShellController(visit: string | null) {
   const [pluginsOpen, setPluginsOpen] = useState(false);
   const [localSettingsOpen, setLocalSettingsOpen] = useState(false);
   const [localSettingsSection, setSettingsSection] = useState<SettingsSection>("general");
-  const linkedMemory = searchParams.get("settings") === "memory";
-  const settingsSection = linkedMemory ? "memory" : localSettingsSection;
-  const settingsOpen = linkedMemory || localSettingsOpen;
+  // A link opens Settings on Memory, or on Usage (the return from a purchase).
+  const linkedParam = searchParams.get("settings");
+  const linkedSection: SettingsSection | null =
+    linkedParam === "memory" || linkedParam === "usage" ? linkedParam : null;
+  const settingsSection = linkedSection ?? localSettingsSection;
+  const settingsOpen = Boolean(linkedSection) || localSettingsOpen;
   function setSettingsOpen(open: boolean) {
     setLocalSettingsOpen(open);
-    if (!open && linkedMemory) {
+    if (!open && linkedSection) {
       const next = new URLSearchParams(searchParams);
       next.delete("settings");
+      next.delete("purchase");
       setSearchParams(next, { replace: true });
     }
   }

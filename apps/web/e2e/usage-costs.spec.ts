@@ -72,6 +72,12 @@ test("customer credits and verified operator model details reconcile to the same
     const staff = await rpc<Me>(operator, "me", {});
     const beforeVerification = await rpc<UsageCosts>(operator, "usage/costs", {});
     expect(beforeVerification.canViewInternalCosts).toBe(false);
+    // Until verified it is an ordinary new account on the free plan: each limit shows what is left.
+    const freeSettings = await openUserSettings(operator, "usage");
+    await expect(freeSettings.getByTestId("plan-meter")).toHaveCount(3);
+    await expect(freeSettings.getByTestId("usage-plan")).toContainText("0 of 20 · 20 left");
+    await captureScreenshot(operator, testInfo, "free-plan-usage");
+    await operator.reload();
     expect(
       (await operator.request.post("/rpc/usage/internalCosts", { data: { json: {} } })).status(),
     ).toBe(403);

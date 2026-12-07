@@ -791,10 +791,6 @@ msgstr "浏览全部候选人"
 msgid "Browser"
 msgstr "浏览器"
 
-#: src/pages/MailboxPurchase.tsx
-msgid "Buy"
-msgstr "购买"
-
 #: src/pages/Legal.tsx
 msgid "By creating an account you agree to the <0>Terms</0> and <1>Privacy Policy</1>."
 msgstr "创建账号即表示你同意<0>服务条款</0>和<1>隐私政策</1>。"
@@ -1492,10 +1488,6 @@ msgstr "无法加载工作指标"
 msgid "Could not open file"
 msgstr "无法打开文件"
 
-#: src/pages/MailboxPurchase.tsx
-msgid "Could not open payment"
-msgstr "无法打开付款页面"
-
 #: src/components/computer/TerminalApp.tsx
 msgid "Could not open terminal"
 msgstr "无法打开终端"
@@ -2168,10 +2160,6 @@ msgstr "已导出 {0} 位联系人。"
 msgid "Extra high"
 msgstr "极高"
 
-#: src/pages/MailboxPurchase.tsx
-msgid "Extra sending addresses · {price} each"
-msgstr "额外发信邮箱 · 每个 {price}"
-
 #: src/components/CloudAgentCard.tsx
 msgid "failed"
 msgstr "失败"
@@ -2784,10 +2772,6 @@ msgstr "邮件"
 #: src/pages/recruiting/RecruitingGlobalSearch.tsx
 msgid "Mail results include indexed saved messages."
 msgstr "邮件搜索覆盖已建立索引的已存邮件。"
-
-#: src/pages/MailboxPurchase.tsx
-msgid "Manage"
-msgstr "管理"
 
 #: src/pages/recruiting/ProfileSequenceHistory.tsx
 msgid "Mark as replied"

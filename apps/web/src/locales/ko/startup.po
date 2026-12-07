@@ -791,10 +791,6 @@ msgstr ""
 msgid "Browser"
 msgstr ""
 
-#: src/pages/MailboxPurchase.tsx
-msgid "Buy"
-msgstr ""
-
 #: src/pages/Legal.tsx
 msgid "By creating an account you agree to the <0>Terms</0> and <1>Privacy Policy</1>."
 msgstr ""
@@ -1492,10 +1488,6 @@ msgstr ""
 msgid "Could not open file"
 msgstr ""
 
-#: src/pages/MailboxPurchase.tsx
-msgid "Could not open payment"
-msgstr ""
-
 #: src/components/computer/TerminalApp.tsx
 msgid "Could not open terminal"
 msgstr "터미널을 열 수 없습니다"
@@ -2168,10 +2160,6 @@ msgstr ""
 msgid "Extra high"
 msgstr "매우 높음"
 
-#: src/pages/MailboxPurchase.tsx
-msgid "Extra sending addresses · {price} each"
-msgstr ""
-
 #: src/components/CloudAgentCard.tsx
 msgid "failed"
 msgstr "실패"
@@ -2783,10 +2771,6 @@ msgstr ""
 
 #: src/pages/recruiting/RecruitingGlobalSearch.tsx
 msgid "Mail results include indexed saved messages."
-msgstr ""
-
-#: src/pages/MailboxPurchase.tsx
-msgid "Manage"
 msgstr ""
 
 #: src/pages/recruiting/ProfileSequenceHistory.tsx
