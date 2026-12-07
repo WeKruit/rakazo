@@ -147,6 +147,8 @@ export async function syncMailboxPurchase(
   priceId: string,
   load: () => Promise<BillingSubscriptionSnapshot | null>,
 ): Promise<boolean> {
+  // A seat customer's event is not ours: answer before asking the payment provider anything.
+  if (!(await prisma.accountMailboxPurchase.count({ where: { customerId } }))) return false;
   const [{ startedAt }] = await prisma.$queryRaw<[{ startedAt: Date }]>(
     Prisma.sql`SELECT clock_timestamp() AS "startedAt"`,
   );
@@ -165,6 +167,5 @@ export async function syncMailboxPurchase(
       syncedAt: startedAt,
     },
   });
-  if (written.count > 0) return true;
-  return (await prisma.accountMailboxPurchase.count({ where: { customerId } })) > 0;
+  return true;
 }

@@ -44,12 +44,11 @@ export function mountBillingRoutes(
   app.get(BILLING_RETURN_PATH, async (c) => {
     const actor = await deps.authenticate(c.req.raw);
     if (!actor) return c.redirect(deps.webOrigin, 303);
-    try {
-      await deps.mailboxes?.syncForActor(actor);
-      await deps.billing?.syncForActor(actor);
-    } catch (error) {
-      // The webhook still delivers the change; the app shows the paywall until it lands.
-      getLogger().error("billing return sync failed", error);
+    // Each sync stands alone; the webhook still delivers a change a failed one missed.
+    for (const sync of [deps.mailboxes?.syncForActor, deps.billing?.syncForActor]) {
+      await sync?.(actor).catch((error: unknown) => {
+        getLogger().error("billing return sync failed", error);
+      });
     }
     // A mailbox purchase returns to Usage, which says the payment went through.
     return c.redirect(
