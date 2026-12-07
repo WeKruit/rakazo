@@ -620,6 +620,7 @@ describe("product tools on the Claude SDK", () => {
       toolCallId: "toolu_original",
       effectId: "declined-effect",
       typed: true,
+      messageId: "msg_typed",
       approved: false,
       text: "Change the time to Friday.",
     });
@@ -634,6 +635,10 @@ describe("product tools on the Claude SDK", () => {
           text: expect.stringContaining("Change the time to Friday."),
         }),
       ]);
+      // The ids confirmed_by names when the recruiter's words were the go-ahead.
+      expect(JSON.parse((result.content as { text: string }[])[0]!.text)).toMatchObject({
+        effectId: "declined-effect", recruiterMessageId: "msg_typed",
+      });
       expect(f.run.recordRecruiterDecision).toHaveBeenCalledOnce();
       expect(f.run.ended).toHaveBeenCalledWith(
         "send_mail",

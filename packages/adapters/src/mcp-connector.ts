@@ -779,7 +779,7 @@ function mcpErrorText(result: Awaited<ReturnType<McpSession["callTool"]>>): stri
     .slice(0, 4_000);
 }
 
-function peopleSearchRateLimited(result: Awaited<ReturnType<McpSession["callTool"]>>): boolean {
+function providerRateLimited(result: Awaited<ReturnType<McpSession["callTool"]>>): boolean {
   // A successful search may quote arbitrary page text, including HTTP errors. Only interpret
   // a failed tool result as a provider error, never a person's profile or a search snippet.
   if (!result.isError) return false;
@@ -1544,7 +1544,7 @@ export class McpConnector implements ConnectorProvider {
           // A paid REST creation may be retried only on its actual HTTP 429, never on quoted text.
           const throttled = platformAgentRun
             ? result.isError && mcpObject(result)?.status === 429
-            : peopleSearchRateLimited(result);
+            : providerRateLimited(result);
           if (!peopleSearch || !throttled) break;
         } catch (error) {
           if (readTimeout?.aborted && !context.signal.aborted)
@@ -1870,6 +1870,9 @@ export class McpConnector implements ConnectorProvider {
             : undefined,
         );
       }
+      // A tool that reports its provider's 429 in a failed result is limited the same way.
+      if (!peopleSearch && providerRateLimited(result))
+        this.providerLimits.record(this.sessionKey(assignment.server, context), undefined);
       const roleMail =
         assignment.server.endpoint?.replace(/\/$/, "") === GMAIL_MCP &&
         call.route.toolName === "search_threads" &&

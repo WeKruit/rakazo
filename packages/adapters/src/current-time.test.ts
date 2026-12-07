@@ -15,6 +15,14 @@ describe("formatCurrentTimeInstruction", () => {
     );
   });
 
+  it("states the same moment on the recruiter's device clock, and nothing for an unknown zone", () => {
+    const now = new Date("2026-12-06T16:21:00Z");
+    expect(formatCurrentTimeInstruction(now, "America/Chicago")).toContain(
+      "The recruiter's device time zone is America/Chicago; there it is Sunday, 6 December 2026 at 10:21 GMT-06:00.",
+    );
+    expect(formatCurrentTimeInstruction(now, "Not/AZone")).not.toContain("device time zone");
+  });
+
   it("defaults to the real clock", () => {
     const before = Date.now();
     const line = formatCurrentTimeInstruction();

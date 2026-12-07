@@ -95,6 +95,7 @@ export async function deliverSend(
     clientNonce: attempt.clientNonce,
     text: plan.trimmed,
     uiLocale: getActiveUiLocale(),
+    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || undefined,
     mentions: plan.mentionPayload,
     // A send queued on disk by an earlier app version has no such list.
     connectorNames: plan.connectorNames,

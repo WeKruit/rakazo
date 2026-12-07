@@ -1236,6 +1236,14 @@ msgstr ""
 msgid "Confirm and send"
 msgstr ""
 
+#: src/components/AskCard.tsx
+msgid "Confirm calendar change"
+msgstr ""
+
+#: src/components/AskCard.tsx
+msgid "Send invitation"
+msgstr ""
+
 #: src/pages/KnowledgeSection.tsx
 msgid "Confirm delete"
 msgstr "Confirmer la suppression"
@@ -4444,7 +4452,7 @@ msgid "Prepare adding contacts to the saved sequence \"{0}\" in this role. Show 
 msgstr ""
 
 #: src/pages/RecruitingCorrespondence.tsx
-msgid "Prepare an editable reply card for the selected email. Read the original conversation and verify the candidate and role. Include the sender, original email, recipients, Cc and reply body. Do not send until I choose Send on the card."
+msgid "Draft a reply to this email."
 msgstr ""
 
 #: src/pages/RecruitingCorrespondence.tsx

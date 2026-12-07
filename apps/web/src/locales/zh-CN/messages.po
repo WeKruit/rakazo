@@ -1236,6 +1236,14 @@ msgstr "确认将候选人加入邮件活动"
 msgid "Confirm and send"
 msgstr "确认发送"
 
+#: src/components/AskCard.tsx
+msgid "Confirm calendar change"
+msgstr "确认日历修改"
+
+#: src/components/AskCard.tsx
+msgid "Send invitation"
+msgstr "发送邀请"
+
 #: src/pages/KnowledgeSection.tsx
 msgid "Confirm delete"
 msgstr "确认删除"
@@ -4445,8 +4453,8 @@ msgid "Prepare adding contacts to the saved sequence \"{0}\" in this role. Show 
 msgstr "准备将联系人添加到此岗位已保存的邮件序列“{0}”。发送前展示确切的收件人及已保存的邮箱。如果无法唯一确定此邮件序列，请让我选择，不要替换为其他序列。"
 
 #: src/pages/RecruitingCorrespondence.tsx
-msgid "Prepare an editable reply card for the selected email. Read the original conversation and verify the candidate and role. Include the sender, original email, recipients, Cc and reply body. Do not send until I choose Send on the card."
-msgstr "为选中的邮件准备一张可编辑的回复卡片。阅读原始对话并核实候选人和职位，包含发件人、原邮件、收件人、抄送和回复正文。只有在我点击卡片上的发送后才能发送。"
+msgid "Draft a reply to this email."
+msgstr "帮我起草这封邮件的回复。"
 
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Prepare drafts"

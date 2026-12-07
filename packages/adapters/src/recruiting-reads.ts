@@ -380,13 +380,12 @@ async function nativeRecruitingCorrespondence(
           sourceId: record.source.id,
           providerMessageId: email.id,
           ...instantlyEmailObservation(email, effect.updatedAt),
-          savedRead: effect.run.sourceMessageId
-            ? {
-                messageId: effect.run.sourceMessageId,
-                linkedRunId: effect.run.id,
-                effectId: effect.id,
-              }
-            : null,
+          // A read a candidate's reply woke has no recruiter message; it is still the saved read.
+          savedRead: {
+            messageId: effect.run.sourceMessageId,
+            linkedRunId: effect.run.id,
+            effectId: effect.id,
+          },
           sender: email.from_address_email ?? null,
           recipients: [email.to_address_email_list],
           subject: email.subject,
@@ -1927,9 +1926,12 @@ export async function getRecruitingCorrespondence(
           updatedAt: effect.updatedAt,
           ids: new Set(),
         });
-      const savedRead = effect.run.sourceMessageId
-        ? { messageId: effect.run.sourceMessageId, linkedRunId: effect.run.id, effectId: effect.id }
-        : null;
+      // A read a candidate's reply woke has no recruiter message; it is still the saved read.
+      const savedRead = {
+        messageId: effect.run.sourceMessageId,
+        linkedRunId: effect.run.id,
+        effectId: effect.id,
+      };
       if (provider.kind === "gmail" && call.route.toolName !== "search_threads") {
         const thread = call.route.toolName === "get_thread";
         const selectedId = thread ? call.args.threadId : call.args.messageId;

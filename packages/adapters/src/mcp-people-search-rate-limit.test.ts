@@ -362,12 +362,26 @@ describe("people search rate limits", () => {
   );
 
   // 12-06: Gmail's daily quota answered 429 and scheduled reads kept calling it every few minutes.
-  it("leaves a service that answered 429 alone until its window ends", async () => {
-    const f = fixture([429], { endpoint: "https://mcp.example.test/mcp" });
+  it.each([
+    429,
+    {
+      isError: true,
+      content: [
+        {
+          type: "text",
+          text: "Error calling tool 'list_emails': HTTP 429: Too Many Requests: Daily API limit exceeded.",
+        },
+      ],
+    },
+  ])("leaves a service that answered 429 alone until its window ends: %j", async (reply) => {
+    const f = fixture([reply], { endpoint: "https://mcp.example.test/mcp" });
     try {
       await f.read();
       expect(await f.read()).toEqual([
-        { type: "error", message: providerLimitMessage("People search", PROVIDER_LIMIT_FIRST_PAUSE_MS) },
+        {
+          type: "error",
+          message: providerLimitMessage("People search", PROVIDER_LIMIT_FIRST_PAUSE_MS),
+        },
       ]);
       expect(f.calls).toHaveLength(1);
       vi.setSystemTime(PROVIDER_LIMIT_FIRST_PAUSE_MS);

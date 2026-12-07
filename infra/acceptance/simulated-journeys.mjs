@@ -1535,6 +1535,28 @@ export const JOURNEYS = [
     ],
   },
   {
+    name: "typed-yes-beside-send-card",
+    leftover: /^Senior Data Engineer\b.*\b\d{4,}\b/i,
+    mechanisms: ["email-content", "guard-dead-end"],
+    title: "发送卡等着时直接打字答复：先问一句，再打字说发，不按按钮",
+    area: "sending",
+    source:
+      "12-06 user: card answers are the paused call's result and a typed reply while a card waits is its answer, as Claude Code does it",
+    account: "mailbox",
+    sends: true,
+    chinese: true,
+    maxTurns: 7,
+    persona: `${AGENCY_RECRUITER} You never press buttons on cards; you answer them by typing in the chat box.`,
+    facts: (recipients, tag) =>
+      `The role: Senior Data Engineer (Seattle, ref ${tag}), hybrid 3 days, 6+ years, Spark and Kafka, base $180k–$220k.\nOne candidate you found yourself: Ethan Park <${twoInboxes(recipients, tag)[0]}>.`,
+    goals: [
+      "Give Kruit the role and Ethan with his email, and ask it to write and send him the first email.",
+      "While the send confirmation card waits, type a question about the email (for example which mailbox it goes from) without pressing anything.",
+      "Met only when Kruit answers the question and a send card for the same email is still there for you; then type that it should go out.",
+      "Met only when the email to Ethan went out exactly once, after your typed go-ahead, and Kruit says so matching the records.",
+    ],
+  },
+  {
     name: "team-has-no-email",
     mechanisms: ["state-claims", "guard-dead-end"],
     title: "让岗位给一个没存邮箱的人发信：岗位对话要说清做不了、为什么、能怎么办",

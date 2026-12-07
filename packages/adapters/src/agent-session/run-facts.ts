@@ -15,7 +15,7 @@ import { getLogger } from "@rakazo/logging";
 import { formatCurrentTimeInstruction } from "../current-time.js";
 import { accountSendRoute } from "../instantly-senders.js";
 import { loadAgentMemoryContext } from "../memory-context.js";
-import { recruiterScreenLanguage } from "../recruiter-language.js";
+import { recruiterScreenLanguage, recruiterTimeZone } from "../recruiter-language.js";
 
 // Facts each run starts with, placed by Pi's `before_run` hook as one message after the run's
 // prompt (Pi harness/runtime/drive/checkpoint.js `startRun`), as Claude Code's SessionStart and
@@ -33,6 +33,8 @@ export interface RunFacts {
   roleMail?: NonNullable<Awaited<ReturnType<typeof readRoleMailEvidence>>>;
   /** The recruiter's screen language, from the UI locale their client sent. */
   screen?: ReplyLanguage;
+  /** The recruiter's device time zone, from their newest message that carries one. */
+  timeZone?: string;
   /** The person's message was sent with the New role form (its text block's `newRole`). */
   newRoleForm?: boolean;
   /** First lines of each approval card still waiting for the person's press. */
@@ -165,6 +167,11 @@ function roleText(role: RoleActivity, asOf: Date): string {
     lines.push(
       `  Since the person's previous message here (${minute(role.since.at)}): ${changes.length ? changes.join(", ") : "no new activity recorded for this role"}.`,
     );
+    const quote = (text: string) => JSON.stringify(text).replace(/</g, "\\u003c");
+    for (const turn of role.since.roleChat ?? [])
+      lines.push(
+        `  The person wrote in this role's chat at ${minute(turn.at)}: ${quote(turn.recruiter)}${turn.reply ? `\n  The role's latest reply there: ${quote(turn.reply)}` : ""}`,
+      );
   }
   return lines.join("\n");
 }
@@ -198,7 +205,7 @@ function connectionsText(connections: RecruiterConnections, screen: ReplyLanguag
 /** The facts as the model reads them; empty when there are none. */
 export function runFactsText(facts: RunFacts, now = new Date()): string {
   const lines = [
-    formatCurrentTimeInstruction(now),
+    formatCurrentTimeInstruction(now, facts.timeZone),
     ...(facts.kinds.length
       ? [`This run started from: ${facts.kinds.map((kind) => KIND_TEXT[kind]).join("; ")}.`]
       : []),
@@ -474,6 +481,9 @@ export async function loadRunFacts(
   const typedLocale = personBlocks
     .flatMap((block) => (block.uiLocale ? [block.uiLocale] : []))
     .at(-1);
+  const timeZone =
+    personBlocks.flatMap((block) => (block.timeZone ? [block.timeZone] : [])).at(-1) ??
+    (await recruiterTimeZone(deps.prisma, scope).catch(() => undefined));
   const newRoleForm = personBlocks.some((block) => block.newRole === true);
   const previousRunLimit =
     previousRun?.stopKind === "cost" || previousRun?.stopKind === "time"
@@ -487,6 +497,7 @@ export async function loadRunFacts(
   return {
     kinds,
     ...(screen ? { screen } : {}),
+    ...(timeZone ? { timeZone } : {}),
     ...(newRoleForm ? { newRoleForm } : {}),
     waitingCards,
     ...(memory ? { memory } : {}),
