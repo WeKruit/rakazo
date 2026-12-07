@@ -958,7 +958,7 @@ model RecruitingSequenceReceipt {
 
 model ExternalEffect {
   sequenceReceipt RecruitingSequenceReceipt?
-  foundEmailFacts RecruitingFoundEmailFact[]
+  contactLookupFacts RecruitingContactLookupFact[]
   recruitingReply RecruitingReply? @relation("RecruitingReplyEffect")
   recruitingReplyEmailProofs RecruitingReply[] @relation("RecruitingReplyEmailProof")
   recruitingReplyCrmProofs RecruitingReply[] @relation("RecruitingReplyCrmProof")
@@ -2194,8 +2194,9 @@ model RecruitingSavedProfile {
 }
 
 /// A recruiter's own label on one person across all roles, owner-scoped like notes.
-/// One person's nonempty address observations in an exact native lookup effect.
-model RecruitingFoundEmailFact {
+/// What one native contact lookup effect answered about one person: addresses, and each
+/// source's outcome (found, not found, still running).
+model RecruitingContactLookupFact {
   effectId String @map("effect_id")
   effect ExternalEffect @relation(fields: [effectId], references: [id], onDelete: Cascade)
   ordinal Int
@@ -2206,10 +2207,14 @@ model RecruitingFoundEmailFact {
   serverRevision Int @map("server_revision")
   createdAt DateTime @map("created_at")
   linkedinUrl String @map("linkedin_url")
+  /// Lowercased LinkedIn /in/ handle, as stored in the URL; readers confirm the exact key.
+  personHandle String? @map("person_handle")
   emails Json
+  lookups Json @default("[]")
   @@id([effectId, ordinal])
-  @@index([spaceId, userId, serverId, serverRevision, createdAt(sort: Desc), effectId(sort: Desc), ordinal], map: "recruiting_found_email_owner_idx")
-  @@map("recruiting_found_email_facts")
+  @@index([spaceId, userId, serverId, serverRevision, createdAt(sort: Desc), effectId(sort: Desc), ordinal], map: "recruiting_contact_lookup_owner_idx")
+  @@index([spaceId, userId, personHandle, createdAt(sort: Desc)], map: "recruiting_contact_lookup_person_idx")
+  @@map("recruiting_contact_lookup_facts")
 }
 
 /// personKey is the person's account-wide key: "linkedin:/in/<handle>", a role candidate key,
