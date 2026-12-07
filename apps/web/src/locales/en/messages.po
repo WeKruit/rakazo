@@ -6746,3 +6746,7 @@ msgstr "No files yet."
 #: src/pages/Artifacts.tsx
 msgid "Other files"
 msgstr "Other files"
+
+#: src/pages/ArtifactFolders.tsx
+msgid "Archived roles"
+msgstr "Archived roles"

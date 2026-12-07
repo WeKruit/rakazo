@@ -1377,6 +1377,8 @@ export const appContract = {
           z.object({
             groupId: Id.nullable(),
             name: z.string().nullable(),
+            /** The role is archived; its files stay reachable in their own section. */
+            archived: z.boolean(),
             fileCount: z.number().int(),
             lastAt: z.string(),
           }),
