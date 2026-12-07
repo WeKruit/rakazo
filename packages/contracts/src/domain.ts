@@ -1730,6 +1730,20 @@ export const BillingStatusSchema = z.object({
   cancelAtPeriodEnd: z.boolean(),
   hasCustomer: z.boolean(),
 });
+
+/** Extra sending mailboxes the account pays for on top of its plan. */
+export const MailboxPurchaseStatusSchema = z.object({
+  /** False while this deployment sells no mailboxes. */
+  enabled: z.boolean(),
+  price: BillingStatusSchema.shape.price,
+  /** Mailboxes paid for now (0 without an active subscription). */
+  quantity: z.number().int().nonnegative(),
+  state: BillingStatusSchema.shape.state,
+  currentPeriodEndsAt: z.string().nullable(),
+  cancelAtPeriodEnd: z.boolean(),
+  hasCustomer: z.boolean(),
+});
+export type MailboxPurchaseStatus = z.infer<typeof MailboxPurchaseStatusSchema>;
 export type BillingStatus = z.infer<typeof BillingStatusSchema>;
 
 export const AppBootstrapSchema = z.object({

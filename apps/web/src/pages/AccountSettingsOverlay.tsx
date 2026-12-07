@@ -40,6 +40,7 @@ import { getUiAppearancePreference, setUiAppearance } from "../lib/ui-appearance
 import type { UiLocale } from "../lib/ui-locale";
 import { UI_LOCALE_LABELS, UI_LOCALES } from "../lib/ui-locale";
 import { authErrorText } from "../lib/user-error";
+import { MailboxPurchase } from "./MailboxPurchase";
 
 export type SettingsGeneralProps = {
   email?: string | null;
@@ -340,6 +341,7 @@ export function UsageSettingsPanel({
               ))}
             </tbody>
           </table>
+          <MailboxPurchase />
         </section>
       ) : null}
       {usage ? (

@@ -336,13 +336,17 @@ export interface TransactionalEmailProvider {
 }
 
 /**
- * Seat-based subscription billing. Product code owns access rules; adapters own the
+ * Quantity-based subscription billing for one price: organization seats, or an account's extra
+ * sending mailboxes (`seats` is the quantity). Product code owns access rules; adapters own the
  * vendor API. Sync is pull-based: webhooks only say which customer changed.
  */
 export interface BillingProvider {
   describe(): AdapterDescriptor<{ trials: boolean; portal: boolean }>;
   getPrice(): Promise<BillingPrice>;
-  createCustomer(input: { email: string; organizationId: string }): Promise<{ customerId: string }>;
+  /** A customer is an organization's (seats) or one account's (its own add-ons). */
+  createCustomer(
+    input: { email: string } & ({ organizationId: string } | { userId: string }),
+  ): Promise<{ customerId: string }>;
   createCheckout(input: BillingCheckoutRequest): Promise<{ url: string }>;
   createPortal(input: { customerId: string; returnUrl: string }): Promise<{ url: string }>;
   /** Current subscription for the customer, preferring one that grants access. */

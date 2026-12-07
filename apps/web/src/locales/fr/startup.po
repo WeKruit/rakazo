@@ -791,6 +791,10 @@ msgstr ""
 msgid "Browser"
 msgstr ""
 
+#: src/pages/MailboxPurchase.tsx
+msgid "Buy"
+msgstr ""
+
 #: src/pages/Legal.tsx
 msgid "By creating an account you agree to the <0>Terms</0> and <1>Privacy Policy</1>."
 msgstr ""
@@ -1488,6 +1492,10 @@ msgstr ""
 msgid "Could not open file"
 msgstr ""
 
+#: src/pages/MailboxPurchase.tsx
+msgid "Could not open payment"
+msgstr ""
+
 #: src/components/computer/TerminalApp.tsx
 msgid "Could not open terminal"
 msgstr "Impossible d'ouvrir le terminal"
@@ -2044,6 +2052,10 @@ msgstr ""
 msgid "Email verification required"
 msgstr "Vérification de l’e-mail requise"
 
+#: src/pages/Auth.tsx
+msgid "Email verified. Sign in to continue."
+msgstr ""
+
 #. placeholder {0}: draft.candidateEmail
 #: src/pages/shell/useShellRecruiting.ts
 msgid "Email: {0}"
@@ -2155,6 +2167,10 @@ msgstr ""
 #: src/lib/model-catalog.ts
 msgid "Extra high"
 msgstr "Très élevé"
+
+#: src/pages/MailboxPurchase.tsx
+msgid "Extra sending addresses · {price} each"
+msgstr ""
 
 #: src/components/CloudAgentCard.tsx
 msgid "failed"
@@ -2767,6 +2783,10 @@ msgstr ""
 
 #: src/pages/recruiting/RecruitingGlobalSearch.tsx
 msgid "Mail results include indexed saved messages."
+msgstr ""
+
+#: src/pages/MailboxPurchase.tsx
+msgid "Manage"
 msgstr ""
 
 #: src/pages/recruiting/ProfileSequenceHistory.tsx
@@ -4719,6 +4739,10 @@ msgstr ""
 msgid "Send"
 msgstr "Envoyer"
 
+#: src/pages/Auth.tsx
+msgid "Send a new link"
+msgstr ""
+
 #: src/components/AccountAccess.tsx
 msgid "Send deletion code"
 msgstr "Envoyer le code de suppression"
@@ -5987,12 +6011,4 @@ msgstr ""
 
 #: src/pages/recruiting/SequenceEditor.tsx
 msgid "Your saved sequence will stay unchanged."
-msgstr ""
-
-#: src/pages/Auth.tsx
-msgid "Email verified. Sign in to continue."
-msgstr ""
-
-#: src/pages/Auth.tsx
-msgid "Send a new link"
 msgstr ""

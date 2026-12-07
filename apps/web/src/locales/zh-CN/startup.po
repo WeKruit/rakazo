@@ -791,6 +791,10 @@ msgstr "浏览全部候选人"
 msgid "Browser"
 msgstr "浏览器"
 
+#: src/pages/MailboxPurchase.tsx
+msgid "Buy"
+msgstr "购买"
+
 #: src/pages/Legal.tsx
 msgid "By creating an account you agree to the <0>Terms</0> and <1>Privacy Policy</1>."
 msgstr "创建账号即表示你同意<0>服务条款</0>和<1>隐私政策</1>。"
@@ -1488,6 +1492,10 @@ msgstr "无法加载工作指标"
 msgid "Could not open file"
 msgstr "无法打开文件"
 
+#: src/pages/MailboxPurchase.tsx
+msgid "Could not open payment"
+msgstr "无法打开付款页面"
+
 #: src/components/computer/TerminalApp.tsx
 msgid "Could not open terminal"
 msgstr "无法打开终端"
@@ -2044,6 +2052,10 @@ msgstr "邮件会话"
 msgid "Email verification required"
 msgstr "需要验证邮箱"
 
+#: src/pages/Auth.tsx
+msgid "Email verified. Sign in to continue."
+msgstr "邮箱已验证，请登录。"
+
 #. placeholder {0}: draft.candidateEmail
 #: src/pages/shell/useShellRecruiting.ts
 msgid "Email: {0}"
@@ -2155,6 +2167,10 @@ msgstr "已导出 {0} 位联系人。"
 #: src/lib/model-catalog.ts
 msgid "Extra high"
 msgstr "极高"
+
+#: src/pages/MailboxPurchase.tsx
+msgid "Extra sending addresses · {price} each"
+msgstr "额外发信邮箱 · 每个 {price}"
 
 #: src/components/CloudAgentCard.tsx
 msgid "failed"
@@ -2768,6 +2784,10 @@ msgstr "邮件"
 #: src/pages/recruiting/RecruitingGlobalSearch.tsx
 msgid "Mail results include indexed saved messages."
 msgstr "邮件搜索覆盖已建立索引的已存邮件。"
+
+#: src/pages/MailboxPurchase.tsx
+msgid "Manage"
+msgstr "管理"
 
 #: src/pages/recruiting/ProfileSequenceHistory.tsx
 msgid "Mark as replied"
@@ -4719,6 +4739,10 @@ msgstr "选定岗位 · 按人去重"
 msgid "Send"
 msgstr "发送"
 
+#: src/pages/Auth.tsx
+msgid "Send a new link"
+msgstr "重新发送链接"
+
 #: src/components/AccountAccess.tsx
 msgid "Send deletion code"
 msgstr "发送删除验证码"
@@ -5988,11 +6012,3 @@ msgstr "你的套餐最多可加入 {allowed} 位候选名单。"
 #: src/pages/recruiting/SequenceEditor.tsx
 msgid "Your saved sequence will stay unchanged."
 msgstr "已保存的邮件序列将保持不变。"
-
-#: src/pages/Auth.tsx
-msgid "Email verified. Sign in to continue."
-msgstr "邮箱已验证，请登录。"
-
-#: src/pages/Auth.tsx
-msgid "Send a new link"
-msgstr "重新发送链接"

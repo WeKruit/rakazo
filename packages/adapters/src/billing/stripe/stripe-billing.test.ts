@@ -7,7 +7,7 @@ import {
   STRIPE_API_VERSION,
   StripeBillingProvider,
   signStripeWebhook,
-  stripeBillingConfigFromEnv,
+  stripeBillingConfigsFromEnv,
 } from "./stripe-billing.js";
 
 function setup() {
@@ -172,21 +172,29 @@ describe("Stripe billing HTTP boundary", () => {
   });
 });
 
-describe("stripeBillingConfigFromEnv", () => {
-  it("is disabled when unset and complete when all are set", () => {
-    expect(stripeBillingConfigFromEnv({})).toBeUndefined();
+describe("stripeBillingConfigsFromEnv", () => {
+  it("turns on each price that is set, sharing the account key", () => {
+    const account = { stripeSecretKey: "sk_test_fake", stripeWebhookSecret: "whsec_fake" };
+    expect(stripeBillingConfigsFromEnv({})).toEqual({});
+    // The key alone sells nothing, so it is not an error.
+    expect(stripeBillingConfigsFromEnv(account)).toEqual({});
+    expect(stripeBillingConfigsFromEnv({ ...account, stripePriceId: "price_fake" })).toEqual({
+      seats: { secretKey: "sk_test_fake", webhookSecret: "whsec_fake", priceId: "price_fake" },
+    });
     expect(
-      stripeBillingConfigFromEnv({
-        stripeSecretKey: "sk_test_fake",
-        stripeWebhookSecret: "whsec_fake",
-        stripePriceId: "price_fake",
-      }),
-    ).toEqual({ secretKey: "sk_test_fake", webhookSecret: "whsec_fake", priceId: "price_fake" });
+      stripeBillingConfigsFromEnv({ ...account, stripeMailboxPriceId: "price_mailbox" }),
+    ).toEqual({
+      mailboxes: {
+        secretKey: "sk_test_fake",
+        webhookSecret: "whsec_fake",
+        priceId: "price_mailbox",
+      },
+    });
   });
 
-  it("names the missing variables when partially configured", () => {
-    expect(() => stripeBillingConfigFromEnv({ stripeSecretKey: "sk_test_fake" })).toThrow(
-      "STRIPE_WEBHOOK_SECRET, STRIPE_PRICE_ID",
+  it("names the missing variables when a price is set without the account", () => {
+    expect(() => stripeBillingConfigsFromEnv({ stripeMailboxPriceId: "price_mailbox" })).toThrow(
+      "STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET",
     );
   });
 });

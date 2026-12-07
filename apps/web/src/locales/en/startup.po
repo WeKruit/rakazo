@@ -791,6 +791,10 @@ msgstr "Browse all candidates"
 msgid "Browser"
 msgstr "Browser"
 
+#: src/pages/MailboxPurchase.tsx
+msgid "Buy"
+msgstr "Buy"
+
 #: src/pages/Legal.tsx
 msgid "By creating an account you agree to the <0>Terms</0> and <1>Privacy Policy</1>."
 msgstr "By creating an account you agree to the <0>Terms</0> and <1>Privacy Policy</1>."
@@ -1488,6 +1492,10 @@ msgstr "Could not load work metrics"
 msgid "Could not open file"
 msgstr "Could not open file"
 
+#: src/pages/MailboxPurchase.tsx
+msgid "Could not open payment"
+msgstr "Could not open payment"
+
 #: src/components/computer/TerminalApp.tsx
 msgid "Could not open terminal"
 msgstr "Could not open terminal"
@@ -2044,6 +2052,10 @@ msgstr "Email threads"
 msgid "Email verification required"
 msgstr "Email verification required"
 
+#: src/pages/Auth.tsx
+msgid "Email verified. Sign in to continue."
+msgstr "Email verified. Sign in to continue."
+
 #. placeholder {0}: draft.candidateEmail
 #: src/pages/shell/useShellRecruiting.ts
 msgid "Email: {0}"
@@ -2155,6 +2167,10 @@ msgstr "Exported {0} contacts."
 #: src/lib/model-catalog.ts
 msgid "Extra high"
 msgstr "Extra high"
+
+#: src/pages/MailboxPurchase.tsx
+msgid "Extra sending addresses · {price} each"
+msgstr "Extra sending addresses · {price} each"
 
 #: src/components/CloudAgentCard.tsx
 msgid "failed"
@@ -2768,6 +2784,10 @@ msgstr "Mail"
 #: src/pages/recruiting/RecruitingGlobalSearch.tsx
 msgid "Mail results include indexed saved messages."
 msgstr "Mail results include indexed saved messages."
+
+#: src/pages/MailboxPurchase.tsx
+msgid "Manage"
+msgstr "Manage"
 
 #: src/pages/recruiting/ProfileSequenceHistory.tsx
 msgid "Mark as replied"
@@ -4719,6 +4739,10 @@ msgstr "Selected role · deduplicated people"
 msgid "Send"
 msgstr "Send"
 
+#: src/pages/Auth.tsx
+msgid "Send a new link"
+msgstr "Send a new link"
+
 #: src/components/AccountAccess.tsx
 msgid "Send deletion code"
 msgstr "Send deletion code"
@@ -5988,11 +6012,3 @@ msgstr "Your plan allows {allowed} shortlisted people."
 #: src/pages/recruiting/SequenceEditor.tsx
 msgid "Your saved sequence will stay unchanged."
 msgstr "Your saved sequence will stay unchanged."
-
-#: src/pages/Auth.tsx
-msgid "Email verified. Sign in to continue."
-msgstr "Email verified. Sign in to continue."
-
-#: src/pages/Auth.tsx
-msgid "Send a new link"
-msgstr "Send a new link"
