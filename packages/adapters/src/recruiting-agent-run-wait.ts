@@ -390,10 +390,11 @@ export async function waitForRecruitingAgentRun(
   const terminal = peopleSearchRunEnded(mcpObject(saved)?.status);
   const bound = binding?.runId === payload.agentRunId ? binding : undefined;
   const discovery = bound?.requestId && !bound.candidateKeys.length ? bound : undefined;
-  const outstanding =
-    bound && (terminal || discovery)
-      ? (await uncollectedRecruitingSearches(deps.prisma, 1, bound.creationKey)).length > 0
-      : false;
+  // Every bound run, a discovery search or a re-check of named people, is collected by this job
+  // once it ends; a re-check is not a discovery, so it must not wait for its stored status.
+  const outstanding = bound
+    ? (await uncollectedRecruitingSearches(deps.prisma, 1, bound.creationKey)).length > 0
+    : false;
   if (discovery && !outstanding) return skipped("stopped or collected");
   const recoverTerminal = terminal && outstanding;
   if (!runningAgentRunId(saved) && !recoverTerminal) {
