@@ -2919,6 +2919,10 @@ msgstr ""
 msgid "History"
 msgstr ""
 
+#: src/pages/recruiting/DetailPanel.tsx
+msgid "Honors & awards"
+msgstr ""
+
 #: src/pages/RoutineSchedule.tsx
 msgid "hour"
 msgstr "시간"
@@ -4289,6 +4293,10 @@ msgstr "자연스럽게"
 msgid "Organization-wide candidate-role records."
 msgstr ""
 
+#: src/pages/recruiting/DetailPanel.tsx
+msgid "Organizations"
+msgstr ""
+
 #: src/pages/recruiting/CrmHistory.tsx
 msgid "Original job description"
 msgstr ""
@@ -4417,6 +4425,10 @@ msgstr "서버의 OpenAI 호환 주소를 붙여넣으세요. 필요하면 WeKru
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Paste your API key"
 msgstr "API 키를 붙여넣으세요"
+
+#: src/pages/recruiting/DetailPanel.tsx
+msgid "Patents"
+msgstr ""
 
 #: src/pages/recruiting/RecruitingRoutines.tsx
 msgid "Pause"
@@ -4666,6 +4678,10 @@ msgstr ""
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Providers"
 msgstr "서비스"
+
+#: src/pages/recruiting/DetailPanel.tsx
+msgid "Publications"
+msgstr ""
 
 #: src/pages/ActivityList.tsx
 msgid "Queued"
@@ -6669,6 +6685,10 @@ msgstr ""
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Voice"
 msgstr "음성"
+
+#: src/pages/recruiting/DetailPanel.tsx
+msgid "Volunteering"
+msgstr ""
 
 #: src/pages/shell/message-cards.tsx
 msgid "Vote"

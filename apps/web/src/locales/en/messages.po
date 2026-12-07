@@ -2919,6 +2919,10 @@ msgstr "Historical records matched to this client and role. These are not new se
 msgid "History"
 msgstr "History"
 
+#: src/pages/recruiting/DetailPanel.tsx
+msgid "Honors & awards"
+msgstr "Honors & awards"
+
 #: src/pages/RoutineSchedule.tsx
 msgid "hour"
 msgstr "hour"
@@ -4290,6 +4294,10 @@ msgstr "Organic"
 msgid "Organization-wide candidate-role records."
 msgstr "Organization-wide candidate-role records."
 
+#: src/pages/recruiting/DetailPanel.tsx
+msgid "Organizations"
+msgstr "Organizations"
+
 #: src/pages/recruiting/CrmHistory.tsx
 msgid "Original job description"
 msgstr "Original job description"
@@ -4418,6 +4426,10 @@ msgstr "Paste the OpenAI-compatible address from your server. WeKruit Headhunter
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Paste your API key"
 msgstr "Paste your API key"
+
+#: src/pages/recruiting/DetailPanel.tsx
+msgid "Patents"
+msgstr "Patents"
 
 #: src/pages/recruiting/RecruitingRoutines.tsx
 msgid "Pause"
@@ -4667,6 +4679,10 @@ msgstr "Provider task"
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Providers"
 msgstr "Providers"
+
+#: src/pages/recruiting/DetailPanel.tsx
+msgid "Publications"
+msgstr "Publications"
 
 #: src/pages/ActivityList.tsx
 msgid "Queued"
@@ -6672,6 +6688,10 @@ msgstr "View sequence"
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Voice"
 msgstr "Voice"
+
+#: src/pages/recruiting/DetailPanel.tsx
+msgid "Volunteering"
+msgstr "Volunteering"
 
 #: src/pages/shell/message-cards.tsx
 msgid "Vote"

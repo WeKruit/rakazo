@@ -2919,6 +2919,10 @@ msgstr ""
 msgid "History"
 msgstr ""
 
+#: src/pages/recruiting/DetailPanel.tsx
+msgid "Honors & awards"
+msgstr ""
+
 #: src/pages/RoutineSchedule.tsx
 msgid "hour"
 msgstr "heure"
@@ -4289,6 +4293,10 @@ msgstr "Organique"
 msgid "Organization-wide candidate-role records."
 msgstr ""
 
+#: src/pages/recruiting/DetailPanel.tsx
+msgid "Organizations"
+msgstr ""
+
 #: src/pages/recruiting/CrmHistory.tsx
 msgid "Original job description"
 msgstr ""
@@ -4417,6 +4425,10 @@ msgstr "Collez l'adresse compatible OpenAI de votre serveur. WeKruit Headhunter 
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Paste your API key"
 msgstr "Collez votre clé API"
+
+#: src/pages/recruiting/DetailPanel.tsx
+msgid "Patents"
+msgstr ""
 
 #: src/pages/recruiting/RecruitingRoutines.tsx
 msgid "Pause"
@@ -4666,6 +4678,10 @@ msgstr ""
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Providers"
 msgstr "Fournisseurs"
+
+#: src/pages/recruiting/DetailPanel.tsx
+msgid "Publications"
+msgstr ""
 
 #: src/pages/ActivityList.tsx
 msgid "Queued"
@@ -6669,6 +6685,10 @@ msgstr ""
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Voice"
 msgstr "Voix"
+
+#: src/pages/recruiting/DetailPanel.tsx
+msgid "Volunteering"
+msgstr ""
 
 #: src/pages/shell/message-cards.tsx
 msgid "Vote"
