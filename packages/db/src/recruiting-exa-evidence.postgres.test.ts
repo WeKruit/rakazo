@@ -254,6 +254,20 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
     // A requirement added later has no finding yet, so the person waits for its check.
     await revise(3, [criterion("experience", "At least seven years", "hard"), criterion("team", "Led ten nurses", "hard")]);
     expect(await state()).toBe("pending");
+    // User card 12-07: people already shown are re-checked when a hard requirement changes. Only
+    // a shown person whose findings predate the change is listed; one never checked is not.
+    const unchecked = `linkedin:/in/never-checked-${suffix}`;
+    await prisma.recruitingCandidate.create({ data: { roleId, candidateKey: unchecked } });
+    await prisma.recruitingCalibrationRound.create({
+      data: { roleId, round: 1, candidateKeys: [unchecked, key], effectId: `round-carried-${suffix}` },
+    });
+    expect(await recruiting.shownPeopleNeedingRecheck(prisma, roleId)).toEqual([key]);
+    await recruiting.saveExaAssessment(prisma, roleId, key, 4, {
+      creationKey: `rechecked-${suffix}`, runId: "agent_run_rechecked", sourceEffectId: "effect-rechecked",
+      createdAt: new Date().toISOString(), requestId: f.message.id, sourceUrls: ["https://example.test/profile"],
+      hardCriteria: [finding("experience", "At least seven years", "confirmed"), finding("team", "Led ten nurses", "confirmed")],
+    });
+    expect(await recruiting.shownPeopleNeedingRecheck(prisma, roleId)).toEqual([]);
   });
 
   it("carries an explicit chat correction through its saved role brief into the next provider POST", async () => {
