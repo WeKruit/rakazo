@@ -5333,6 +5333,45 @@ describe("live CRM browser reads", () => {
     await expect(readPage()).resolves.toMatchObject({ operation: "candidates" });
     expect(pages).toBe(2);
   });
+  it("pages the organization-wide copy by id and refuses a page that goes backwards", async () => {
+    const f = browserFixture();
+    const after = "00000000-0000-4000-8000-000000000000";
+    const keyset = (input: { after?: string } = {}) =>
+      api.getRecruitingCrmData(f.deps, actor, target, {
+        operation: "candidates",
+        organizationId: org,
+        serverId: "crm",
+        serverRevision: 3,
+        limit: 1,
+        includeArchived: true,
+        sort: "id",
+        ...input,
+      });
+    f.results.list_crm_candidates = {
+      ...(f.results.list_crm_candidates as object),
+      total: null,
+      next_after: candidateId,
+    };
+    await expect(keyset({ after })).resolves.toMatchObject({
+      total: null,
+      nextAfter: candidateId,
+      items: [{ candidateId }],
+    });
+    const [call] = f.execute.mock.calls.findLast(
+      ([call]) => call.route?.toolName === "list_crm_candidates",
+    )!;
+    expect(call.args).toEqual({
+      p_org: org,
+      p_not_reviewed: false,
+      p_sort: "id",
+      p_limit: 1,
+      p_after: after,
+      p_include_archived: true,
+    });
+    await expect(keyset({ after: candidateId })).rejects.toMatchObject({
+      code: "SERVICE_UNAVAILABLE",
+    });
+  });
   it("discovers only assigned first-party sources and returns actual stored correspondence identities", async () => {
     const f = browserFixture();
     expect(

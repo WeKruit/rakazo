@@ -198,6 +198,51 @@ async function syncSlice(
   };
   // One source page and its next position commit together. A failed read leaves its
   // input token usable even when earlier pages completed quickly in the same owner run.
+  /**
+   * Re-check stored rows a pass did not return, through the same authorized source boundary,
+   * and archive only those the CRM confirms absent (contacts, or links when crmRoleId is set).
+   * No row is archived until every absence read for the unit succeeds.
+   */
+  const archiveAbsent = async (unseen: string[], crmRoleId: string | null) => {
+    const org = cursor.orgs[cursor.at.g]!;
+    const scope: CrmSyncScope = { mcpServerId: org.s, organizationId: org.o };
+    const owned = { userId: actor.userId, spaceId: actor.spaceId, ...scope };
+    const absent: string[] = [];
+    for (let offset = 0; offset < unseen.length; offset += PAGE) {
+      const ids = unseen.slice(offset, offset + PAGE);
+      const presence = await read({
+        operation: "presence",
+        serverId: org.s,
+        serverRevision: org.r,
+        organizationId: org.o,
+        candidateIds: ids,
+        ...(crmRoleId ? { crmRoleId } : {}),
+      });
+      if (presence.operation !== "presence") throw new ORPCError("SERVICE_UNAVAILABLE");
+      const present = crmRoleId ? presence.roleCandidateIds : presence.candidateIds;
+      if (!present) throw new ORPCError("SERVICE_UNAVAILABLE");
+      absent.push(...ids.filter((id) => !present.includes(id)));
+    }
+    if (dryRun || !absent.length) return absent.length;
+    return crmRoleId
+      ? (
+          await prisma.recruitingCrmRoleContact.updateMany({
+            where: {
+              archivedAt: null,
+              role: { ...owned, crmRoleId },
+              contact: { crmCandidateId: { in: absent } },
+              syncedAt: { lt: since },
+            },
+            data: { archivedAt: began, syncedAt: began },
+          })
+        ).count
+      : (
+          await prisma.recruitingCrmContact.updateMany({
+            where: { ...owned, archivedAt: null, crmCandidateId: { in: absent }, syncedAt: { lt: since } },
+            data: { archivedAt: began, syncedAt: began },
+          })
+        ).count;
+  };
   const syncPage = async () => {
     const org = cursor.orgs[cursor.at.g]!;
     const scope: CrmSyncScope = { mcpServerId: org.s, organizationId: org.o };
@@ -292,112 +337,96 @@ async function syncSlice(
       else advance();
       return;
     }
-    if (step === "contacts" || step === "links") {
+    if (step === "contacts") {
+      // The organization-wide copy pages in CRM id order (keyset), so each page is a fixed id
+      // range and the absence check covers that range only; no list of seen ids is kept.
+      const after = cursor.at.after;
       const page = await read({
         operation: "candidates",
         ...pinned,
         // The organization-wide copy keeps people on archived roles too.
-        ...(crmRoleId ? { crmRoleId } : { includeArchived: true as const }),
+        includeArchived: true,
+        sort: "id",
+        ...(after ? { after } : {}),
+        limit: PAGE,
+      });
+      if (page.operation !== "candidates") throw new ORPCError("SERVICE_UNAVAILABLE");
+      const contacts = page.items.map(crmSyncContact);
+      const counts = await recruiting.syncRecruitingCrmContacts(
+        prisma,
+        actor,
+        scope,
+        contacts,
+        write,
+      );
+      cursor.at.matched += counts.unchanged + counts.updated;
+      recruiting.addCrmSyncCounts(cursor.totals.contacts, counts);
+      const last = page.nextAfter ?? null;
+      const owned = { userId: actor.userId, spaceId: actor.spaceId, ...scope };
+      // CRM ids are lowercase UUID text, which sorts the same as the CRM's uuid order.
+      const unseen = await prisma.recruitingCrmContact.findMany({
+        where: {
+          ...owned,
+          archivedAt: null,
+          syncedAt: { lt: since },
+          crmCandidateId: {
+            ...(after ? { gt: after } : {}),
+            ...(last ? { lte: last } : {}),
+            notIn: contacts.map((contact) => contact.crmCandidateId),
+          },
+        },
+        select: { crmCandidateId: true },
+      });
+      cursor.totals.contacts.archived += await archiveAbsent(
+        unseen.map((row) => row.crmCandidateId),
+        null,
+      );
+      if (last) cursor.at.after = last;
+      else advance();
+      return;
+    }
+    if (step === "links") {
+      const page = await read({
+        operation: "candidates",
+        ...pinned,
+        crmRoleId: crmRoleId!,
         limit: PAGE,
         offset,
       });
       if (page.operation !== "candidates") throw new ORPCError("SERVICE_UNAVAILABLE");
       const contacts = page.items.map(crmSyncContact);
       cursor.at.seen.push(...contacts.map((contact) => contact.crmCandidateId));
-      if (step === "contacts") {
-        const counts = await recruiting.syncRecruitingCrmContacts(
-          prisma,
-          actor,
-          scope,
-          contacts,
-          write,
-        );
-        cursor.at.matched += counts.unchanged + counts.updated;
-        recruiting.addCrmSyncCounts(cursor.totals.contacts, counts);
-      } else {
-        // A contact may arrive after the organization pass. Persist it before its link.
-        await recruiting.syncRecruitingCrmContacts(prisma, actor, scope, contacts, write);
-        const counts = await recruiting.syncRecruitingCrmRoleLinks(
-          prisma,
-          actor,
-          scope,
-          crmRoleId!,
-          contacts.map((contact) => contact.crmCandidateId),
-          write,
-        );
-        cursor.at.matched += counts.unchanged;
-        recruiting.addCrmSyncCounts(cursor.totals.links, counts);
-      }
+      // A contact may arrive after the organization pass. Persist it before its link.
+      await recruiting.syncRecruitingCrmContacts(prisma, actor, scope, contacts, write);
+      const counts = await recruiting.syncRecruitingCrmRoleLinks(
+        prisma,
+        actor,
+        scope,
+        crmRoleId!,
+        contacts.map((contact) => contact.crmCandidateId),
+        write,
+      );
+      cursor.at.matched += counts.unchanged;
+      recruiting.addCrmSyncCounts(cursor.totals.links, counts);
       if (page.nextOffset !== null && page.items.length) {
         cursor.at.offset = page.nextOffset;
         return;
       }
       // Offset pages are not snapshots. A moved row may be skipped; re-check exact
       // identities before archiving, through the same authorized source boundary.
-      const owned = { userId: actor.userId, spaceId: actor.spaceId, ...scope };
-      const unseen =
-        step === "contacts"
-          ? await prisma.recruitingCrmContact.findMany({
-              where: {
-                ...owned,
-                archivedAt: null,
-                syncedAt: { lt: since },
-                crmCandidateId: { notIn: cursor.at.seen },
-              },
-              select: { crmCandidateId: true },
-            })
-          : (
-              await prisma.recruitingCrmRoleContact.findMany({
-                where: {
-                  archivedAt: null,
-                  syncedAt: { lt: since },
-                  role: { ...owned, crmRoleId: crmRoleId! },
-                  contact: { crmCandidateId: { notIn: cursor.at.seen } },
-                },
-                select: { contact: { select: { crmCandidateId: true } } },
-              })
-            ).map((link) => link.contact);
-      const absent: string[] = [];
-      for (let offset = 0; offset < unseen.length; offset += PAGE) {
-        const ids = unseen.slice(offset, offset + PAGE).map((row) => row.crmCandidateId);
-        const presence = await read({
-          operation: "presence",
-          ...pinned,
-          candidateIds: ids,
-          ...(crmRoleId ? { crmRoleId } : {}),
-        });
-        if (presence.operation !== "presence") throw new ORPCError("SERVICE_UNAVAILABLE");
-        const present = step === "contacts" ? presence.candidateIds : presence.roleCandidateIds;
-        if (!present) throw new ORPCError("SERVICE_UNAVAILABLE");
-        absent.push(...ids.filter((id) => !present.includes(id)));
-      }
-      // Do not archive any row until every absence read for this unit succeeds.
-      const archived = dryRun
-        ? absent.length
-        : step === "contacts"
-          ? (
-              await prisma.recruitingCrmContact.updateMany({
-                where: {
-                  ...owned,
-                  archivedAt: null,
-                  crmCandidateId: { in: absent },
-                  syncedAt: { lt: since },
-                },
-                data: { archivedAt: began, syncedAt: began },
-              })
-            ).count
-          : (
-              await prisma.recruitingCrmRoleContact.updateMany({
-                where: {
-                  archivedAt: null,
-                  role: { ...owned, crmRoleId: crmRoleId! },
-                  contact: { crmCandidateId: { in: absent } },
-                  syncedAt: { lt: since },
-                },
-                data: { archivedAt: began, syncedAt: began },
-              })
-            ).count;
-      cursor.totals[step === "contacts" ? "contacts" : "links"].archived += archived;
+      const unseen = await prisma.recruitingCrmRoleContact.findMany({
+        where: {
+          archivedAt: null,
+          syncedAt: { lt: since },
+          role: { userId: actor.userId, spaceId: actor.spaceId, ...scope, crmRoleId: crmRoleId! },
+          contact: { crmCandidateId: { notIn: cursor.at.seen } },
+        },
+        select: { contact: { select: { crmCandidateId: true } } },
+      });
+      cursor.totals.links.archived += await archiveAbsent(
+        unseen.map((link) => link.contact.crmCandidateId),
+        crmRoleId,
+      );
       advance();
       return;
     }
