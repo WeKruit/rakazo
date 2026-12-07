@@ -1,5 +1,4 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { recruitingCandidateSourceKind } from "@rakazo/contracts";
 import type {
   ListRecruitingCandidatesOutput,
   RecruitingCandidate,
@@ -8,6 +7,7 @@ import type {
   RecruitingCrmCandidateSync,
   RecruitingCrmTarget,
 } from "@rakazo/contracts";
+import { recruitingCandidateSourceKind } from "@rakazo/contracts";
 import { isVendorUrl, vendorNeutralServiceName } from "@rakazo/core";
 import { Badge, Checkbox } from "@rakazo/ui-web";
 import { ArrowRight, Bookmark, BriefcaseBusiness, Building2, MapPin, Sparkles } from "lucide-react";
@@ -17,6 +17,7 @@ import type { Snapshot } from "../recruiting/workspace-types";
 import { CurrentHardRequirements } from "./CurrentHardRequirements";
 import { LinkedInIcon } from "./LinkedInIcon";
 import { ProfileMailIcon } from "./ProfileMailIcon";
+import { ShortlistSaveError } from "./ShortlistSaveError";
 import { useRoleMatchGrade } from "./useRoleMatchGrade";
 import { VerdictLabel } from "./VerdictLabel";
 
@@ -501,7 +502,7 @@ export function SourcingCandidateCard({
       <CandidateProfile candidate={candidate} />
       {shortlistFailed ? (
         <p role="alert" className="text-destructive">
-          <Trans>Could not save shortlist</Trans>
+          <ShortlistSaveError />
         </p>
       ) : null}
       <div className="hire-card-actions">

@@ -1190,10 +1190,6 @@ msgid "Connect account"
 msgstr ""
 
 #: src/components/integrations/IntegrationSetup.tsx
-msgid "Connect an app"
-msgstr ""
-
-#: src/components/integrations/IntegrationSetup.tsx
 msgid "Connected"
 msgstr "Conectado"
 
@@ -1538,8 +1534,7 @@ msgstr "No se pudo ejecutar la rutina"
 msgid "Could not save routine"
 msgstr "No se pudo guardar la rutina"
 
-#: src/pages/recruiting/ContactsTab.tsx
-#: src/pages/recruiting/ShortlistDirectory.tsx
+#: src/pages/recruiting/ShortlistSaveError.tsx
 msgid "Could not save shortlist"
 msgstr ""
 
@@ -1594,6 +1589,10 @@ msgstr "No se pudo actualizar la computadora"
 #: src/pages/shell/useShellMessages.ts
 msgid "Could not update reaction"
 msgstr "No se pudo actualizar la reacción"
+
+#: src/pages/recruiting/ShortlistSaveError.tsx
+msgid "Could not update shortlist. Try again."
+msgstr ""
 
 #: src/components/BackgroundTasks.tsx
 msgid "Could not update tasks."
@@ -5980,6 +5979,11 @@ msgstr "Tu dirección de correo"
 #: src/pages/Auth.tsx
 msgid "Your name"
 msgstr "Tu nombre"
+
+#: src/pages/recruiting/AllContacts.tsx
+#: src/pages/recruiting/ShortlistSaveError.tsx
+msgid "Your plan allows {allowed} shortlisted people."
+msgstr ""
 
 #: src/pages/recruiting/SequenceEditor.tsx
 msgid "Your saved sequence will stay unchanged."

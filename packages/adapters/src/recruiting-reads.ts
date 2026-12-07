@@ -147,7 +147,10 @@ export async function authenticated<T>(operation: () => Promise<T>): Promise<T> 
     if (error instanceof RecruitingConflictError)
       throw new ORPCError("CONFLICT", { message: error.message });
     if (error instanceof AccountPlanLimitError)
-      throw new ORPCError("FORBIDDEN", { message: error.message });
+      throw new ORPCError("FORBIDDEN", {
+        message: error.message,
+        data: { planLimit: error.limit, allowed: error.allowed, used: error.used },
+      });
     if (error instanceof RecruitingPlaybookValidationError)
       throw new ORPCError("BAD_REQUEST", { message: error.message });
     if (error instanceof Error && error.name === "ZodError")

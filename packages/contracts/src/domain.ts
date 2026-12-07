@@ -1015,8 +1015,24 @@ export const UsageRecordSchema = z.object({
 const UsageAmountsSchema = z.object({ credits: z.number().nonnegative(), pending: z.boolean() });
 export type UsageAmounts = z.infer<typeof UsageAmountsSchema>;
 
+const PlanUseSchema = z.object({
+  used: z.number().int().nonnegative(),
+  /** Null: the plan sets no limit. */
+  limit: z.number().int().nonnegative().nullable(),
+});
+
 export const UsageCostsSchema = z.object({
   canViewInternalCosts: z.boolean(),
+  /** The account's plan and its use; absent for accounts plan limits do not apply to. */
+  plan: z
+    .object({
+      name: z.string(),
+      mailboxes: PlanUseSchema,
+      contactedPeople: PlanUseSchema,
+      shortlist: PlanUseSchema,
+    })
+    .nullable()
+    .optional(),
   total: UsageAmountsSchema,
   month: UsageAmountsSchema,
   days: z.array(UsageAmountsSchema.extend({ day: z.string() })),

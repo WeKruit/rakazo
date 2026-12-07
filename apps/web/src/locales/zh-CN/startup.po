@@ -1190,10 +1190,6 @@ msgid "Connect account"
 msgstr "连接账号"
 
 #: src/components/integrations/IntegrationSetup.tsx
-msgid "Connect an app"
-msgstr "连接应用"
-
-#: src/components/integrations/IntegrationSetup.tsx
 msgid "Connected"
 msgstr "已连接"
 
@@ -1538,8 +1534,7 @@ msgstr "无法运行例行任务"
 msgid "Could not save routine"
 msgstr "无法保存例行任务"
 
-#: src/pages/recruiting/ContactsTab.tsx
-#: src/pages/recruiting/ShortlistDirectory.tsx
+#: src/pages/recruiting/ShortlistSaveError.tsx
 msgid "Could not save shortlist"
 msgstr "无法保存候选名单"
 
@@ -1594,6 +1589,10 @@ msgstr "无法更新电脑"
 #: src/pages/shell/useShellMessages.ts
 msgid "Could not update reaction"
 msgstr "无法更新反应"
+
+#: src/pages/recruiting/ShortlistSaveError.tsx
+msgid "Could not update shortlist. Try again."
+msgstr "无法更新候选名单。请重试。"
 
 #: src/components/BackgroundTasks.tsx
 msgid "Could not update tasks."
@@ -5980,6 +5979,11 @@ msgstr "你的邮箱"
 #: src/pages/Auth.tsx
 msgid "Your name"
 msgstr "你的名字"
+
+#: src/pages/recruiting/AllContacts.tsx
+#: src/pages/recruiting/ShortlistSaveError.tsx
+msgid "Your plan allows {allowed} shortlisted people."
+msgstr "你的套餐最多可加入 {allowed} 位候选名单。"
 
 #: src/pages/recruiting/SequenceEditor.tsx
 msgid "Your saved sequence will stay unchanged."

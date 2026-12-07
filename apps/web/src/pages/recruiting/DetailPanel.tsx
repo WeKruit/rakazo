@@ -60,6 +60,7 @@ import {
 } from "./profileAssets";
 import { organizationHosts } from "./quickOutput";
 import { usePersonSequenceFacts } from "./SequenceStats";
+import { ShortlistSaveError } from "./ShortlistSaveError";
 import { SkillEvidence } from "./SkillEvidence";
 import { statusText } from "./shared";
 import { reminderCandidateKeys, TasksTab } from "./TasksTab";
@@ -620,7 +621,7 @@ export function RecruitingDetailPanel({
           </details>
           {shortlistFailed === shortlistKey ? (
             <p role="alert" className="text-sm text-destructive">
-              <Trans>Could not update shortlist. Try again.</Trans>
+              <ShortlistSaveError fallback="retry" />
             </p>
           ) : null}
           {emailDraft || shortlist || resumeUrl || hasResume || actions?.openEvidence ? (

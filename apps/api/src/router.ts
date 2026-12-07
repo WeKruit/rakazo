@@ -192,6 +192,7 @@ import {
 } from "@rakazo/core";
 import type { BoardEvents, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
+  accountPlan,
   accountPlansOverview,
   appendEventInTransaction,
   authorizeRecruitingCrmRoleReference,
@@ -6607,11 +6608,29 @@ export function createRouter(deps: RouterDeps) {
           runs,
         };
       }),
-      costs: authed.usage.costs.handler(({ context }) =>
-        summarizeUsageCosts(deps.prisma, context.actor, {
-          priceTokens: estimateCatalogTokenCostUsd,
-        }),
-      ),
+      costs: authed.usage.costs.handler(async ({ context }) => {
+        const [costs, plan] = await Promise.all([
+          summarizeUsageCosts(deps.prisma, context.actor, {
+            priceTokens: estimateCatalogTokenCostUsd,
+          }),
+          accountPlan(deps.prisma, context.actor.userId),
+        ]);
+        const use = (limit: "mailboxes" | "contactedPeople" | "shortlist") => ({
+          used: plan!.used[limit],
+          limit: plan!.limits[limit],
+        });
+        return {
+          ...costs,
+          plan: plan
+            ? {
+                name: plan.planName,
+                mailboxes: use("mailboxes"),
+                contactedPeople: use("contactedPeople"),
+                shortlist: use("shortlist"),
+              }
+            : null,
+        };
+      }),
       internalCosts: authed.usage.internalCosts.handler(async ({ context }) => {
         if (!(await seesOperatorSpend(deps.prisma, context.actor.userId)))
           throw new ORPCError("FORBIDDEN");

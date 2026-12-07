@@ -16,6 +16,7 @@ import type { ProfileCriterionRevision } from "./profile";
 import { candidateSections } from "./profile";
 import { RetryNotice } from "./RetryNotice";
 import { linkedinIdentity } from "./roleCandidates";
+import { ShortlistSaveError } from "./ShortlistSaveError";
 import type { RecruitingTabProps } from "./shared";
 import {
   CrmGate,
@@ -24,8 +25,8 @@ import {
   statusText,
   TabLoading,
   TabNotice,
-  useSavedCorrespondence,
   useKeyedRead,
+  useSavedCorrespondence,
 } from "./shared";
 import type { RoleCandidate, SourcedCandidatesRead } from "./useRoleCandidates";
 import { useRoleCandidates } from "./useRoleCandidates";
@@ -402,7 +403,7 @@ export function ContactsTab(
                 </span>
                 {candidate && sourced?.shortlistFailedKey === candidate.candidateKey ? (
                   <p role="alert" className="mt-1 text-xs text-destructive">
-                    <Trans>Could not save shortlist</Trans>
+                    <ShortlistSaveError />
                   </p>
                 ) : null}
               </>

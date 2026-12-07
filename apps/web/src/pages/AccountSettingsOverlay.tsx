@@ -315,6 +315,33 @@ export function UsageSettingsPanel({
       data-testid="usage-settings"
       className="space-y-5 outline-none"
     >
+      {usage?.plan ? (
+        <section className="space-y-2" data-testid="usage-plan">
+          <h4 className="text-[13px] font-medium text-foreground/80">{usage.plan.name}</h4>
+          <table aria-label={t`Plan`} className="w-full text-[12.5px]">
+            <tbody>
+              {[
+                { key: "mailboxes", name: t`Sending addresses`, value: usage.plan.mailboxes },
+                {
+                  key: "contacted",
+                  name: t`People contacted`,
+                  value: usage.plan.contactedPeople,
+                },
+                { key: "shortlist", name: t`Shortlisted`, value: usage.plan.shortlist },
+              ].map((row) => (
+                <tr key={row.key} className="border-t border-border tabular-nums">
+                  <td className="py-1.5 pr-3 text-foreground">{row.name}</td>
+                  <td className="py-1.5 pr-3 text-right text-foreground/80">
+                    {row.value.limit === null
+                      ? row.value.used
+                      : t`${row.value.used} of ${row.value.limit}`}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      ) : null}
       {usage ? (
         <>
           <UsageTable
