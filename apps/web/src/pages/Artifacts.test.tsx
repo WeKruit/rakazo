@@ -99,12 +99,25 @@ async function renderArtifacts(path = "/app/artifacts?folder=none") {
   };
 }
 
-it("opens Files on one folder per role, with files outside any role last", async () => {
+it("opens Files on one folder per role, files outside any role next, archived roles apart", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   api.listSpace.mockClear();
   api.folders.mockResolvedValueOnce([
-    { groupId: null, name: null, fileCount: 1, lastAt: new Date().toISOString() },
-    { groupId: "role-1", name: "Backend Engineer", fileCount: 3, lastAt: new Date().toISOString() },
+    { groupId: null, name: null, archived: false, fileCount: 1, lastAt: new Date().toISOString() },
+    {
+      groupId: "role-old",
+      name: "Closed Role",
+      archived: true,
+      fileCount: 2,
+      lastAt: new Date().toISOString(),
+    },
+    {
+      groupId: "role-1",
+      name: "Backend Engineer",
+      archived: false,
+      fileCount: 3,
+      lastAt: new Date().toISOString(),
+    },
   ]);
   const page = await renderArtifacts("/app/artifacts");
   try {
@@ -116,7 +129,9 @@ it("opens Files on one folder per role, with files outside any role last", async
     expect(folders.map((link) => link.getAttribute("href"))).toEqual([
       "/app/artifacts?folder=role-1",
       "/app/artifacts?folder=none",
+      "/app/artifacts?folder=role-old",
     ]);
+    expect(page.container.querySelector("h2")?.textContent).toBe("Archived roles");
     expect(folders[0]?.textContent).toContain("Backend Engineer");
     expect(folders[1]?.textContent).toContain("Other files");
     expect(api.listSpace).not.toHaveBeenCalled();
@@ -129,7 +144,13 @@ it("opens Files on one folder per role, with files outside any role last", async
 it("lists one role's files inside its folder, keeping the folder in file links", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   api.folders.mockResolvedValueOnce([
-    { groupId: "role-1", name: "Backend Engineer", fileCount: 1, lastAt: new Date().toISOString() },
+    {
+      groupId: "role-1",
+      name: "Backend Engineer",
+      archived: false,
+      fileCount: 1,
+      lastAt: new Date().toISOString(),
+    },
   ]);
   api.listSpace.mockClear().mockResolvedValue({
     items: [artifact("Q3 Content Calendar", "artifact-1")],

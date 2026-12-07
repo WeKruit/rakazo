@@ -287,6 +287,7 @@ describePostgres("artifact upload nonce (PostgreSQL)", () => {
     const folders = await listArtifactFolders({ prisma }, actor, {});
     expect(folders.find((folder) => folder.groupId === role.id)).toMatchObject({
       name: "Payments Lead",
+      archived: false,
       fileCount: 1,
     });
   });
