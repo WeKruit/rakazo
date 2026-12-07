@@ -36,6 +36,7 @@ function handlers(overrides: Partial<BackgroundJobHandlers> = {}): BackgroundJob
     "recruiting_agent_run.wait": vi.fn(async () => undefined),
     "sending_mailbox.wait": vi.fn(async () => undefined),
     "recruiting_profile.project": vi.fn(async () => undefined),
+    "recruiting_contacts.build": vi.fn(async () => undefined),
     "recruiting_inbox.project": vi.fn(async () => undefined),
     "thread.reply_check": vi.fn(async () => undefined),
     "notification.retry": vi.fn(async () => undefined),

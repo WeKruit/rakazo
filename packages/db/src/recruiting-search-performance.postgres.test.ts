@@ -2,7 +2,10 @@ import { randomUUID } from "node:crypto";
 import { performance } from "node:perf_hooks";
 import { expect, it } from "vitest";
 import { createDb } from "./client.js";
-import { listRecruitingContactsInTransaction } from "./recruiting-contacts.js";
+import {
+  buildRecruitingContactPeopleInTransaction,
+  listRecruitingContactsInTransaction,
+} from "./recruiting-contacts.js";
 
 const url = process.env.RECRUITING_SEARCH_TEST_DATABASE_URL;
 const local = url && ["127.0.0.1", "localhost", "::1", "[::1]"].includes(new URL(url).hostname);
@@ -36,17 +39,19 @@ it.skipIf(!local)(
           CASE WHEN n=29999 THEN 'Synthetic-Person Example' ELSE 'Synthetic contact '||n END,
           'Engineer','Example company','person'||n||'@example.test','saved','not_contacted','Synthetic','Synthetic',now()
         FROM generate_series(1,30000) n`;
+            const account = {
+              userId: id,
+              spaceId: id,
+              email: "synthetic@example.test",
+              isDeploymentOwner: false,
+            };
+            await buildRecruitingContactPeopleInTransaction(tx, account);
             const samples: number[] = [];
             for (let i = 0; i < 3; i++) {
               const start = performance.now();
               const result = await listRecruitingContactsInTransaction(
                 tx,
-                {
-                  userId: id,
-                  spaceId: id,
-                  email: "synthetic@example.test",
-                  isDeploymentOwner: false,
-                },
+                account,
                 { filters: { query: "Synthetic-Person" }, sort: "name", limit: 8 },
               );
               samples.push(performance.now() - start);

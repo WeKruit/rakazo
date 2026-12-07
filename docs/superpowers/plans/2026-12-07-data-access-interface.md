@@ -61,6 +61,39 @@ every seen id in its resume cursor (170k ids rewritten on every page).
 6. **Indexes and memory**: each keyset has a matching index; the CRM function's
    `SET work_mem 128MB` is dropped once its pages are bounded.
 
+## Contacts read model (step 3, revised 12-07 14:30)
+
+Measured on staging (account with 29,437 people, 26,246 of them from the CRM): sort by name
+1.5–1.9 s per page warm; sort by last contacted 6.6 s in the database (cold cache) and a
+timed-out request through the API. Keyset alone cannot fix this: the page query merges every
+role candidate, CRM contact, CRM lead, CRM message and product mail into one row per person and
+only then sorts, so the cost is the whole account on every page whatever the paging.
+
+Industry practice is a read model (CQRS projection / incrementally maintained summary table):
+Martin Fowler, "CQRS" (https://martinfowler.com/bliki/CQRS.html); PostgreSQL docs on summary
+tables vs. materialized views (a materialized view refreshes whole, so a per-row projection
+is used for large, frequently changing data).
+
+- Table `recruiting_contact_people` (one row per account + person key): name key, name, title,
+  company, location, email, skills, status, role ids, shortlisted, added/contacted/replied dates.
+  Indexes on (user, space, sort column, person key) for each sort the screen offers.
+  `recruiting_contact_person_roles` keeps each person's contacted/replied dates per role, so a
+  role-filtered list sorts and filters by that role's outreach as before.
+- Writer: one per-account rebuild (`buildRecruitingContactPeople`, background job
+  `recruiting_contacts.build`) with today's `peopleSql` (the code that defines a person stays
+  single-source). The existing change trigger `rakazo_signal_recruiting_change()` queues it
+  through graphile-worker's documented `add_job` from SQL with a job key, once per transaction,
+  so a burst of writes is one rebuild a few seconds later. Per-person dirty marks were dropped:
+  the person key of a CRM row depends on receipts and claimed keys of the whole account.
+- Reads: the page query is an indexed read of that table under row security, then today's
+  detail read for the page's keys. Numbered pages (offset + total) stay: the screen shows page
+  numbers and both are cheap on the indexed table.
+- Reconcile: a read that finds no build, or one older than a day, queues a rebuild; tables
+  without a change trigger (CRM role links, chat archive) heal that way. A finished build
+  signals open screens to read again.
+- Rollout: staging rebuild and compare against today's query for every sort (same keys and
+  order), then measure pages as the request role.
+
 ## Steps (each: measure before, change, measure after on staging)
 
 1. CRM full copy by id — done on branch: staging page 1.5 s → 0.15 s, prod page 6.2 s (before).
