@@ -874,6 +874,7 @@ model Run {
   @@index([spaceId, userId, createdAt])
   @@map("runs")
   @@index([botId])
+  @@index([initialRecruitingRoleRevisionId])
 }
 
 // Deliberately independent of chat/user cascades: the worker must still be able
@@ -1880,6 +1881,7 @@ model RecruitingCandidatePage {
 
   @@index([roleId, observedAt, effectId])
   @@map("recruiting_candidate_pages")
+  @@index([artifactId])
 }
 
 /// Projection only. Exact provider row bytes remain in the referenced native ArtifactStore receipt.

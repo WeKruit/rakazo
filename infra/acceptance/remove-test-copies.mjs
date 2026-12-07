@@ -106,7 +106,7 @@ async function copyGroups() {
   for (const archived of ARCHIVED ? [false, true] : [false])
     for (let offset = 0; offset !== null && offset !== undefined; ) {
       const page = await rpc("groups/page", { offset, archived });
-      groups.push(...(page.items ?? []));
+      groups.push(...(page.items ?? []).map((group) => ({ ...group, archived })));
       offset = page.nextOffset;
     }
   return groups;
@@ -125,18 +125,21 @@ const groups = await copyGroups();
 let removed = 0;
 const skipped = [];
 for (const group of idleCopies(groups)) {
-  const { activeRuns = [] } = await rpc("threads/get", { groupId: group.id });
+  // An archived chat's thread is no longer readable, and nothing runs in it.
+  const { activeRuns = [] } = group.archived
+    ? {}
+    : await rpc("threads/get", { groupId: group.id });
   if (activeRuns.some((run) => run.status !== "waiting_input") && !STOP) {
     skipped.push(`${group.id} (working)`);
     continue;
   }
   if (!DRY) {
     try {
-      const closed = await closeCards(group.id);
+      const closed = group.archived ? 0 : await closeCards(group.id);
       if (closed) console.log(`closed ${closed} open cards in ${group.id}`);
       // Answering a card or stopping a turn can queue a follow-up (a teammate's stage report), so
       // stop until the chat stays quiet before it is deleted.
-      for (let check = 0; check < 5; check += 1) {
+      for (let check = 0; check < (group.archived ? 0 : 5); check += 1) {
         const { activeRuns: active = [] } = await rpc("threads/get", { groupId: group.id });
         if (!active.length) break;
         await rpc("threads/stop", { groupId: group.id, scope: "all" });
