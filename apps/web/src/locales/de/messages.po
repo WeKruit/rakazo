@@ -6730,3 +6730,16 @@ msgstr ""
 #: src/pages/Artifacts.tsx
 msgid "Files"
 msgstr "Dateien"
+
+#: src/pages/ArtifactFolders.tsx
+msgid "{count, plural, one {# file} other {# files}}"
+msgstr ""
+
+#: src/pages/ArtifactFolders.tsx
+msgid "No files yet."
+msgstr ""
+
+#: src/pages/ArtifactFolders.tsx
+#: src/pages/Artifacts.tsx
+msgid "Other files"
+msgstr ""

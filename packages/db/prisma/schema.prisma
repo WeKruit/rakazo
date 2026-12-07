@@ -1274,6 +1274,8 @@ model Artifact {
   version        Int        @default(1)
   // Client-chosen per upload so a retried upload that already landed returns this row.
   clientNonce    String?
+  // A server-owned working copy (a clipped tool result, a saved search output), not a recruiter's file.
+  internal       Boolean    @default(false)
 
   @@unique([spaceId, userId, clientNonce])
   @@index([spaceId, botId])

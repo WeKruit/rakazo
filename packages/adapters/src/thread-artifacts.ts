@@ -178,6 +178,7 @@ export async function storeToolOutputArtifact(
           runId: input.runId,
           name,
           description: `Complete ${input.toolName} output`,
+          internal: true,
           mimeType: "text/plain",
           size: bytes.byteLength,
           hash,
