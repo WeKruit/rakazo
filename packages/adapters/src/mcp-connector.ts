@@ -96,6 +96,7 @@ import type { InstantlyEmail } from "./instantly-reply.js";
 import {
   readInstantlyEmail,
   readInstantlyEmailPage,
+  keepOwnCampaignEmails,
   receivedInstantlyAnchor,
   sameInstantlyAddresses,
 } from "./instantly-reply.js";
@@ -3213,9 +3214,6 @@ export class McpConnector implements ConnectorProvider {
         page.items.some(
           (email) =>
             (campaignId && email.campaign_id !== campaignId) ||
-            (emailScope?.mailboxes &&
-              email.campaign_id &&
-              !emailScope.campaignIds.includes(email.campaign_id)) ||
             (anchor
               ? email.organization_id !== anchor.organization_id ||
                 email.thread_id !== anchor.thread_id ||
@@ -3241,6 +3239,8 @@ export class McpConnector implements ConnectorProvider {
         )
       )
         throw new Error("Email page does not match the requested scope");
+      if (emailScope?.mailboxes)
+        keepOwnCampaignEmails(page, rawPage as { items: unknown[] }, emailScope.campaignIds);
       if (emailScope?.roleId) {
         if (
           anchor &&
