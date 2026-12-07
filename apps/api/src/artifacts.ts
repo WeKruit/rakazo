@@ -248,35 +248,8 @@ async function artifactDiagnostics(
   );
 }
 
-// Match server-owned provenance on any family member, never a name or upload nonce.
-function internalRecruitingFamily() {
-  return Prisma.sql`EXISTS (
-    SELECT 1 FROM "artifacts" internal
-    WHERE internal."spaceId" = a."spaceId" AND internal."userId" = a."userId"
-      AND (internal.id = COALESCE(a."rootArtifactId", a.id)
-        OR internal."rootArtifactId" = COALESCE(a."rootArtifactId", a.id))
-      AND (
-        EXISTS (
-          SELECT 1 FROM "events" event
-          WHERE event."runId" = internal."runId"
-            AND event.type IN ('recruiting.material.read', 'recruiting.read', 'recruiting.candidates.saved')
-            AND event."spaceId" = internal."spaceId" AND event."botId" = internal."botId"
-            AND (
-              (event.type = 'recruiting.material.read' AND event.payload->>'reader' = 'web_fetch'
-                AND event.payload->'artifact'->>'artifactId' = internal.id
-                AND event.payload->'artifact'->>'sha256' = internal.hash)
-              OR (event.type IN ('recruiting.read', 'recruiting.candidates.saved')
-                AND (event.type <> 'recruiting.read' OR event.payload->>'phase' = 'recorded')
-                AND event.payload->'outputArtifact'->>'artifactId' = internal.id
-                AND event.payload->'outputArtifact'->>'sha256' = internal.hash)
-            )
-        ) OR EXISTS (
-          SELECT 1 FROM "recruiting_candidate_pages" page
-          WHERE page."artifactId" = internal.id AND page."artifactHash" = internal.hash
-        )
-      )
-  )`;
-}
+// Set by the server when it writes its own working copy, never inferred from a name.
+const internalArtifact = () => Prisma.sql`a."internal"`;
 
 async function assertArtifactVisible(
   prisma: Pick<PrismaClient, "$queryRaw" | "user">,
@@ -287,7 +260,7 @@ async function assertArtifactVisible(
   const internal = await prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
     SELECT a.id FROM "artifacts" a
     WHERE a.id = ${input.artifactId} AND a."spaceId" = ${actor.spaceId} AND a."userId" = ${actor.userId}
-      AND ${internalRecruitingFamily()}
+      AND ${internalArtifact()}
     LIMIT 1
   `);
   if (internal.length) throw new IsolationError();
@@ -300,7 +273,7 @@ export async function listOwnedArtifacts(
 ) {
   const visibility = (await artifactDiagnostics(deps.prisma, actor, input))
     ? Prisma.empty
-    : Prisma.sql`AND NOT ${internalRecruitingFamily()}`;
+    : Prisma.sql`AND NOT ${internalArtifact()}`;
   const page =
     input.offset === undefined ? Prisma.empty : Prisma.sql`LIMIT 200 OFFSET ${input.offset}`;
   const rows = await deps.prisma.$queryRaw<Prisma.ArtifactGetPayload<Record<string, never>>[]>(
@@ -511,16 +484,37 @@ function decodeArtifactListCursor(value: string): ArtifactListCursor {
 export async function listSpaceArtifacts(
   deps: { prisma: Pick<PrismaClient, "artifact" | "$queryRaw" | "user"> },
   actor: Actor,
-  input: { botId?: string; cursor?: string; limit?: number; includeDiagnostics?: boolean },
+  input: {
+    botId?: string;
+    /** One role's folder; null lists the files outside any role. */
+    groupId?: string | null;
+    cursor?: string;
+    limit?: number;
+    includeDiagnostics?: boolean;
+  },
 ) {
   const take = Math.min(Math.max(input.limit ?? 30, 1), 60);
   const scopeBotId = input.botId ?? null;
   const diagnostics = await artifactDiagnostics(deps.prisma, actor, input);
   const scope = createHash("sha256")
-    .update(JSON.stringify([actor.spaceId, actor.userId, scopeBotId, diagnostics]))
+    .update(
+      JSON.stringify([
+        actor.spaceId,
+        actor.userId,
+        scopeBotId,
+        diagnostics,
+        ...(input.groupId === undefined ? [] : [input.groupId]),
+      ]),
+    )
     .digest("hex");
   const botFilter = scopeBotId ? Prisma.sql`AND a."botId" = ${scopeBotId}` : Prisma.empty;
-  const visibility = diagnostics ? Prisma.empty : Prisma.sql`AND NOT ${internalRecruitingFamily()}`;
+  const groupFilter =
+    input.groupId === undefined
+      ? Prisma.empty
+      : input.groupId === null
+        ? Prisma.sql`AND a."groupId" IS NULL`
+        : Prisma.sql`AND a."groupId" = ${input.groupId}`;
+  const visibility = diagnostics ? Prisma.empty : Prisma.sql`AND NOT ${internalArtifact()}`;
 
   let asOf = new Date();
   let cursorFilter = Prisma.empty;
@@ -536,7 +530,7 @@ export async function listSpaceArtifacts(
     WITH scoped AS (
       SELECT a.* FROM "artifacts" a
       WHERE a."spaceId" = ${actor.spaceId} AND a."userId" = ${actor.userId} ${botFilter}
-        AND a."createdAt" <= ${asOf} ${visibility}
+        ${groupFilter} AND a."createdAt" <= ${asOf} ${visibility}
     ),
     latest AS (
       SELECT DISTINCT ON (COALESCE("rootArtifactId", id))
@@ -589,6 +583,37 @@ export async function listSpaceArtifacts(
           })
         : null,
   };
+}
+
+/**
+ * The recruiter's Files folders: one per role (chat group) that holds a visible file, plus the files
+ * outside any role, newest activity first. Each folder counts its file families, not versions.
+ */
+export async function listArtifactFolders(
+  deps: { prisma: Pick<PrismaClient, "$queryRaw" | "user"> },
+  actor: Actor,
+  input: { includeDiagnostics?: boolean },
+) {
+  const diagnostics = await artifactDiagnostics(deps.prisma, actor, input);
+  const visibility = diagnostics ? Prisma.empty : Prisma.sql`AND NOT ${internalArtifact()}`;
+  const rows = await deps.prisma.$queryRaw<
+    Array<{ groupId: string | null; name: string | null; fileCount: number; lastAt: Date }>
+  >(Prisma.sql`
+    SELECT a."groupId", g.name,
+           COUNT(DISTINCT COALESCE(a."rootArtifactId", a.id))::int AS "fileCount",
+           MAX(a."createdAt") AS "lastAt"
+    FROM "artifacts" a
+    LEFT JOIN "chat_groups" g ON g.id = a."groupId"
+    WHERE a."spaceId" = ${actor.spaceId} AND a."userId" = ${actor.userId} ${visibility}
+    GROUP BY a."groupId", g.name
+    ORDER BY "lastAt" DESC
+  `);
+  return rows.map((row) => ({
+    groupId: row.groupId,
+    name: row.name,
+    fileCount: Number(row.fileCount),
+    lastAt: row.lastAt.toISOString(),
+  }));
 }
 
 export async function listArtifactVersions(

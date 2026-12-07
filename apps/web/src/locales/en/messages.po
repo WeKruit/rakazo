@@ -6733,3 +6733,16 @@ msgstr "Recorded feedback"
 #: src/pages/Artifacts.tsx
 msgid "Files"
 msgstr "Files"
+
+#: src/pages/ArtifactFolders.tsx
+msgid "{count, plural, one {# file} other {# files}}"
+msgstr "{count, plural, one {# file} other {# files}}"
+
+#: src/pages/ArtifactFolders.tsx
+msgid "No files yet."
+msgstr "No files yet."
+
+#: src/pages/ArtifactFolders.tsx
+#: src/pages/Artifacts.tsx
+msgid "Other files"
+msgstr "Other files"

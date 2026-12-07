@@ -6733,3 +6733,16 @@ msgstr "记录了反馈"
 #: src/pages/Artifacts.tsx
 msgid "Files"
 msgstr "文件"
+
+#: src/pages/ArtifactFolders.tsx
+msgid "{count, plural, one {# file} other {# files}}"
+msgstr "{count, plural, other {# 个文件}}"
+
+#: src/pages/ArtifactFolders.tsx
+msgid "No files yet."
+msgstr "还没有文件。"
+
+#: src/pages/ArtifactFolders.tsx
+#: src/pages/Artifacts.tsx
+msgid "Other files"
+msgstr "其他文件"

@@ -1357,6 +1357,8 @@ export const appContract = {
       .input(
         z.object({
           botId: Id.optional(),
+          /** One role's folder; null lists the files outside any role. */
+          groupId: Id.nullable().optional(),
           cursor: z.string().optional(),
           limit: z.number().int().min(1).max(60).optional(),
           includeDiagnostics: z.boolean().optional(),
@@ -1367,6 +1369,18 @@ export const appContract = {
           items: z.array(ArtifactSchema.extend({ versionCount: z.number().int() })),
           nextCursor: z.string().nullable(),
         }),
+      ),
+    folders: oc
+      .input(z.object({ includeDiagnostics: z.boolean().optional() }))
+      .output(
+        z.array(
+          z.object({
+            groupId: Id.nullable(),
+            name: z.string().nullable(),
+            fileCount: z.number().int(),
+            lastAt: z.string(),
+          }),
+        ),
       ),
     listVersions: oc
       .input(
