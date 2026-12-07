@@ -862,6 +862,10 @@ async function runClaudeQuery(
       if (deferred.interruptedBeforeDeferral)
         await submitCardOutcome(first, deferred.id, answer);
     }
+    // Recruiter messages the role-opening review judged need a question first: the card that asks
+    // it is that question, so the card review does not send Kruit back to new_role (branch play
+    // 12-07: the two reviews disagreed and Kruit told the recruiter it could not open the role).
+    const openingAsks = new Set<string>();
     const effective = async (): Promise<ClaudeToolRun> => {
       // SDK hooks execute concurrently with user/peer stream consumption. A published
       // in-memory turn is not writable until its scoped run transaction commits.
@@ -902,10 +906,13 @@ async function runClaudeQuery(
           }),
         signal: allSignals,
         selectMaterialSource: (currentId, earlierId, target) => selectEarlierRoleMaterial(db, key, currentId, earlierId, target, reviewRuntime),
-        roleOpeningSource: (title, original) =>
-          reviewClaudeRoleOpening(db, key, original, title, reviewRuntime),
+        roleOpeningSource: async (title, original) => {
+          const review = await reviewClaudeRoleOpening(db, key, original, title, reviewRuntime);
+          if ("denied" in review && review.denied === "clarification") openingAsks.add(original.messageId);
+          return review;
+        },
         roleQuestion: (draft, original) =>
-          reviewClaudeRoleQuestion(db, key, original, draft, reviewRuntime),
+          reviewClaudeRoleQuestion(db, key, original, draft, reviewRuntime, openingAsks.has(original.messageId)),
         pauseApproval: async (effectId) => {
           const paused = await deps.load.events.pauseRunForInput({
             ...key,
