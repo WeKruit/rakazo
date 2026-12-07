@@ -5,8 +5,10 @@ import { RECRUITING_OPERATOR_EMAIL_DOMAIN } from "./recruiting-bootstrap.js";
 export interface AccountPlanUse {
   planId: string;
   planName: string;
+  /** `mailboxes` includes the mailboxes the account pays for on top of its plan. */
   limits: { mailboxes: number; contactedPeople: number | null; shortlist: number | null };
   used: { mailboxes: number; contactedPeople: number; shortlist: number };
+  purchasedMailboxes: number;
 }
 
 export type PlanLimit = "mailboxes" | "contactedPeople" | "shortlist";
@@ -56,6 +58,7 @@ export async function accountPlan(
       mailboxes: number;
       contactedPeople: number;
       shortlistedPeople: number;
+      purchasedMailboxes: number;
     }>
   >`SELECT * FROM public.rakazo_account_plan(${userId})`;
   // No row means the asking connection may not read this account, or its plan row is gone: never
@@ -65,7 +68,7 @@ export async function accountPlan(
     planId: row.planId,
     planName: row.planName,
     limits: {
-      mailboxes: row.mailboxLimit,
+      mailboxes: row.mailboxLimit + row.purchasedMailboxes,
       contactedPeople: row.contactedPeopleLimit,
       shortlist: row.shortlistLimit,
     },
@@ -74,6 +77,7 @@ export async function accountPlan(
       contactedPeople: row.contactedPeople,
       shortlist: row.shortlistedPeople,
     },
+    purchasedMailboxes: row.purchasedMailboxes,
   };
 }
 

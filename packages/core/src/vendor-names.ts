@@ -70,6 +70,22 @@ const HIDDEN_VENDORS: readonly HiddenVendor[] = [
     label: "Email sending",
   },
   {
+    // Model providers and models. A bare "Claude" or "Gemini" can be a person's name, so only
+    // the company, a model family or a product name counts.
+    pattern: new RegExp(
+      `\\b(?:Anthropic|OpenAI|ChatGPT|GPT-?\\d[\\w.-]*|Claude\\s+(?:Opus|Sonnet|Haiku|Code|AI)|[Cc]laude-[a-z]+(?:-[\\w.]+)*|Gemini\\s+(?:\\d|Pro|Flash|Ultra)[\\w.]*|Llama\\s*\\d[\\w.]*)${POSSESSIVE}(?!\\w|[.-]\\w)`,
+      "g",
+    ),
+    // No hosts: a candidate's own links (a profile at a model company) stay.
+    hosts: [],
+    label: "Assistant",
+  },
+  {
+    pattern: new RegExp(`\\bStripe${POSSESSIVE}(?!\\w|[.-]\\w)`, "g"),
+    hosts: [],
+    label: "Payments",
+  },
+  {
     pattern: new RegExp(`\\bComposio${POSSESSIVE}(?!\\w|[.-]\\w)`, "gi"),
     hosts: ["composio"],
     label: "Integrations",

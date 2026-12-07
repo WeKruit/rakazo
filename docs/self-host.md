@@ -309,9 +309,10 @@ metadata, never reset tokens. The inbox route is not registered in test, staging
 
 ### Billing
 
-Billing stays off, with no paywall, unless `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, and
-`STRIPE_PRICE_ID` are all set (see `.env.example`). Setting only some of them stops the API at
-startup.
+Billing stays off, with no paywall, unless `STRIPE_PRICE_ID` is set with `STRIPE_SECRET_KEY` and
+`STRIPE_WEBHOOK_SECRET` (see `.env.example`). `STRIPE_MAILBOX_PRICE_ID` with the same key and
+secret lets accounts buy extra sending mailboxes without a paywall. A price set without the key or
+secret stops the API at startup.
 
 ### Logging
 

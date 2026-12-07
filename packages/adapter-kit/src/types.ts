@@ -717,6 +717,8 @@ export interface BackgroundJobPayloads {
   };
   /** Project facts from one newly saved candidate page; authorization is re-read by the worker. */
   "recruiting_profile.project": { pageEffectId: string };
+  /** Rebuild one account's Contacts read model; queued by the database's change triggers. */
+  "recruiting_contacts.build": { userId: string; spaceId: string };
   /** Normalize a canonical native mailbox receipt without blocking its caller. */
   "recruiting_inbox.project": { effectId: string } | { observation: RecruitingInboxObservation };
   /** After a conversation goes quiet, make sure the person's newest message got a reply. */

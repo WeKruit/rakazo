@@ -95,13 +95,19 @@ export class StripeBillingProvider implements BillingProvider {
     };
   }
 
-  async createCustomer(input: { email: string; organizationId: string }) {
+  async createCustomer(
+    input: { email: string } & ({ organizationId: string } | { userId: string }),
+  ) {
+    const owner =
+      "organizationId" in input
+        ? { metadata: { organization_id: input.organizationId }, key: input.organizationId }
+        : { metadata: { user_id: input.userId }, key: `user:${input.userId}` };
     const customer = idSchema.parse(
       await this.request(
         "POST",
         "/v1/customers",
-        { email: input.email, metadata: { organization_id: input.organizationId } },
-        `customer:${input.organizationId}`,
+        { email: input.email, metadata: owner.metadata },
+        `customer:${owner.key}`,
       ),
     );
     return { customerId: customer.id };
@@ -351,25 +357,34 @@ export function parseStripeWebhook(
   return customerId ? { customerId } : "ignored";
 }
 
-export function stripeBillingConfigFromEnv(env: {
+/**
+ * Stripe configs for the prices this deployment sells: organization seats (`STRIPE_PRICE_ID`) and an
+ * account's extra sending mailboxes (`STRIPE_MAILBOX_PRICE_ID`). Each is off while its price is
+ * unset; a set price needs the account key and webhook secret.
+ */
+export function stripeBillingConfigsFromEnv(env: {
   stripeSecretKey?: string;
   stripeWebhookSecret?: string;
   stripePriceId?: string;
-}): StripeBillingConfig | undefined {
-  const values = {
-    STRIPE_SECRET_KEY: env.stripeSecretKey?.trim(),
-    STRIPE_WEBHOOK_SECRET: env.stripeWebhookSecret?.trim(),
-    STRIPE_PRICE_ID: env.stripePriceId?.trim(),
+  stripeMailboxPriceId?: string;
+}): { seats?: StripeBillingConfig; mailboxes?: StripeBillingConfig } {
+  const secretKey = env.stripeSecretKey?.trim();
+  const webhookSecret = env.stripeWebhookSecret?.trim();
+  const prices = {
+    seats: env.stripePriceId?.trim(),
+    mailboxes: env.stripeMailboxPriceId?.trim(),
   };
-  const missing = Object.entries(values)
-    .filter(([, value]) => !value)
-    .map(([name]) => name);
-  if (missing.length === 3) return undefined;
+  if (!prices.seats && !prices.mailboxes) return {};
+  const missing = [
+    secretKey ? undefined : "STRIPE_SECRET_KEY",
+    webhookSecret ? undefined : "STRIPE_WEBHOOK_SECRET",
+  ].filter(Boolean);
   if (missing.length)
     throw new Error(`Stripe billing is partially configured; set ${missing.join(", ")}`);
+  const config = (priceId: string | undefined) =>
+    priceId ? { secretKey: secretKey!, webhookSecret: webhookSecret!, priceId } : undefined;
   return {
-    secretKey: values.STRIPE_SECRET_KEY!,
-    webhookSecret: values.STRIPE_WEBHOOK_SECRET!,
-    priceId: values.STRIPE_PRICE_ID!,
+    ...(prices.seats ? { seats: config(prices.seats) } : {}),
+    ...(prices.mailboxes ? { mailboxes: config(prices.mailboxes) } : {}),
   };
 }

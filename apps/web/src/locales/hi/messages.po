@@ -81,10 +81,15 @@ msgstr "{0} लोड हुए"
 msgid "{0} minutes"
 msgstr ""
 
-#. placeholder {0}: row.value.used
-#. placeholder {1}: row.value.limit
-#: src/pages/AccountSettingsOverlay.tsx
-msgid "{0} of {1}"
+#. placeholder {0}: status.quantity
+#: src/pages/MailboxPurchase.tsx
+msgid "{0} paid · {price} each per month"
+msgstr ""
+
+#. placeholder {0}: status.quantity
+#. placeholder {1}: i18n.date(status.currentPeriodEndsAt, { dateStyle: "medium" })
+#: src/pages/MailboxPurchase.tsx
+msgid "{0} paid · ends {1}"
 msgstr ""
 
 #. placeholder {0}: item.candidates.total
@@ -132,6 +137,10 @@ msgstr ""
 msgid "{minutes}m ago"
 msgstr "{minutes} मिनट पहले"
 
+#: src/pages/MailboxPurchase.tsx
+msgid "{price} each per month. Ready to send as soon as you pay."
+msgstr ""
+
 #: src/pages/BillingSettingsPanel.tsx
 msgid "{seats, plural, one {# seat} other {# seats}}"
 msgstr ""
@@ -154,6 +163,18 @@ msgstr ""
 
 #: src/pages/recruiting/HomeDashboard.tsx
 msgid "{undated} without a recorded date"
+msgstr ""
+
+#: src/pages/PlanUsage.tsx
+msgid "{used} · no limit"
+msgstr ""
+
+#: src/pages/PlanUsage.tsx
+msgid "{used} of {limit} · {left} left"
+msgstr ""
+
+#: src/pages/PlanUsage.tsx
+msgid "{used} of {limit} · none left"
 msgstr ""
 
 #: src/pages/recruiting/SchedulingPlan.tsx
@@ -820,6 +841,7 @@ msgstr ""
 #: src/components/ComputerUpdateProgress.tsx
 #: src/pages/Artifacts.tsx
 #: src/pages/KnowledgeSection.tsx
+#: src/pages/MailboxPurchase.tsx
 #: src/pages/ModelSettingsControls.tsx
 #: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/Onboarding.tsx
@@ -928,6 +950,10 @@ msgstr ""
 msgid "Certifications"
 msgstr "प्रमाणपत्र"
 
+#: src/pages/MailboxPurchase.tsx
+msgid "Change"
+msgstr ""
+
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Change password"
 msgstr "पासवर्ड बदलें"
@@ -938,6 +964,10 @@ msgstr ""
 
 #: src/pages/recruiting/InterviewCalendar.tsx
 msgid "Change the date range or status to review saved records. Empty space does not confirm availability."
+msgstr ""
+
+#: src/pages/MailboxPurchase.tsx
+msgid "Change to {quantity} sending addresses?"
 msgstr ""
 
 #: src/pages/recruiting/RecruitingRoleTab.tsx
@@ -1260,6 +1290,10 @@ msgstr ""
 msgid "Configured by deployment"
 msgstr "डिप्लॉयमेंट द्वारा कॉन्फ़िगर"
 
+#: src/pages/MailboxPurchase.tsx
+msgid "Confirm"
+msgstr ""
+
 #: src/components/AskCard.tsx
 msgid "Confirm adding candidates to the campaign"
 msgstr ""
@@ -1486,6 +1520,10 @@ msgstr ""
 msgid "Continue the conversation each run"
 msgstr ""
 
+#: src/pages/MailboxPurchase.tsx
+msgid "Continue to payment"
+msgstr ""
+
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Conversation"
 msgstr ""
@@ -1543,6 +1581,10 @@ msgstr "पासवर्ड बदला नहीं जा सका"
 #: src/pages/ModelSettingsOverlay.tsx
 msgid "Could not change the default model"
 msgstr "डिफ़ॉल्ट मॉडल बदला नहीं जा सका"
+
+#: src/pages/MailboxPurchase.tsx
+msgid "Could not change your sending addresses. Nothing was charged."
+msgstr ""
 
 #: src/pages/shell/dialogs.tsx
 msgid "Could not clear conversation"
@@ -1790,6 +1832,10 @@ msgstr ""
 
 #: src/pages/LocalSettings.tsx
 msgid "Could not open local settings. Start the local server and create its owner account, then try again."
+msgstr ""
+
+#: src/pages/MailboxPurchase.tsx
+msgid "Could not open payment details"
 msgstr ""
 
 #: src/pages/VoiceSettingsOverlay.tsx
@@ -2622,6 +2668,10 @@ msgstr "एक्सपोर्ट करें"
 msgid "Extra high"
 msgstr "अतिरिक्त उच्च"
 
+#: src/pages/MailboxPurchase.tsx
+msgid "Extra sending addresses"
+msgstr ""
+
 #: src/pages/ActivityList.tsx
 msgid "Failed"
 msgstr "विफल"
@@ -2637,6 +2687,10 @@ msgstr ""
 
 #: src/pages/recruiting/CandidateFeedback.tsx
 msgid "Feedback sent"
+msgstr ""
+
+#: src/pages/MailboxPurchase.tsx
+msgid "Fewer"
 msgstr ""
 
 #: src/pages/RecruitingCorrespondence.tsx
@@ -3548,6 +3602,7 @@ msgstr "सर्वर से मॉडल"
 msgid "Monthly"
 msgstr "मासिक"
 
+#: src/pages/MailboxPurchase.tsx
 #: src/pages/recruiting/CandidateFeedback.tsx
 msgid "More"
 msgstr ""
@@ -4421,6 +4476,14 @@ msgstr ""
 msgid "Paused"
 msgstr ""
 
+#: src/pages/MailboxPurchase.tsx
+msgid "Payment details"
+msgstr ""
+
+#: src/pages/MailboxPurchase.tsx
+msgid "Payment received. Your sending addresses are ready."
+msgstr ""
+
 #: src/pages/recruiting/CandidatePresentation.tsx
 msgid "Pending approval"
 msgstr ""
@@ -4433,7 +4496,7 @@ msgstr ""
 msgid "People already found keep their grades. Ask Kruit if you want them re-checked."
 msgstr ""
 
-#: src/pages/AccountSettingsOverlay.tsx
+#: src/pages/PlanUsage.tsx
 msgid "People contacted"
 msgstr ""
 
@@ -4459,7 +4522,7 @@ msgstr "पिन करें"
 msgid "Pipeline"
 msgstr ""
 
-#: src/pages/AccountSettingsOverlay.tsx
+#: src/pages/PlanUsage.tsx
 msgid "Plan"
 msgstr ""
 
@@ -5732,8 +5795,12 @@ msgstr ""
 msgid "Sending address"
 msgstr ""
 
-#: src/pages/AccountSettingsOverlay.tsx
+#: src/pages/PlanUsage.tsx
 msgid "Sending addresses"
+msgstr ""
+
+#: src/pages/MailboxPurchase.tsx
+msgid "Sending addresses updated"
 msgstr ""
 
 #: src/components/AskCard.tsx
@@ -5874,7 +5941,7 @@ msgstr ""
 msgid "Shortlist period"
 msgstr ""
 
-#: src/pages/AccountSettingsOverlay.tsx
+#: src/pages/PlanUsage.tsx
 #: src/pages/recruiting/CandidatePresentation.tsx
 #: src/pages/recruiting/DetailPanel.tsx
 #: src/pages/recruiting/HomeDashboard.tsx
@@ -6396,6 +6463,10 @@ msgstr ""
 msgid "Total"
 msgstr ""
 
+#: src/pages/MailboxPurchase.tsx
+msgid "Total {total} per month"
+msgstr ""
+
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Treat this as a location request in the draft. Verify the selected event type supports it before proposing a booking; do not override its configured location."
 msgstr ""
@@ -6775,6 +6846,10 @@ msgstr "अगर यह अपने आप रीडायरेक्ट न 
 #: src/pages/McpOAuthCallback.tsx
 msgid "You can close this window."
 msgstr "आप यह विंडो बंद कर सकते हैं।"
+
+#: src/pages/MailboxPurchase.tsx
+msgid "Your monthly total becomes {total}. This month is adjusted for the days left."
+msgstr ""
 
 #: src/pages/Welcome.tsx
 msgid "Your recruiting workspace."

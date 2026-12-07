@@ -81,11 +81,16 @@ msgstr "{0} loaded"
 msgid "{0} minutes"
 msgstr "{0} minutes"
 
-#. placeholder {0}: row.value.used
-#. placeholder {1}: row.value.limit
-#: src/pages/AccountSettingsOverlay.tsx
-msgid "{0} of {1}"
-msgstr "{0} of {1}"
+#. placeholder {0}: status.quantity
+#: src/pages/MailboxPurchase.tsx
+msgid "{0} paid · {price} each per month"
+msgstr "{0} paid · {price} each per month"
+
+#. placeholder {0}: status.quantity
+#. placeholder {1}: i18n.date(status.currentPeriodEndsAt, { dateStyle: "medium" })
+#: src/pages/MailboxPurchase.tsx
+msgid "{0} paid · ends {1}"
+msgstr "{0} paid · ends {1}"
 
 #. placeholder {0}: item.candidates.total
 #: src/pages/recruiting/AccountRecruitingView.tsx
@@ -132,6 +137,10 @@ msgstr "{minutes, plural, one {This one takes longer, about # minute. You can ke
 msgid "{minutes}m ago"
 msgstr "{minutes}m ago"
 
+#: src/pages/MailboxPurchase.tsx
+msgid "{price} each per month. Ready to send as soon as you pay."
+msgstr "{price} each per month. Ready to send as soon as you pay."
+
 #: src/pages/BillingSettingsPanel.tsx
 msgid "{seats, plural, one {# seat} other {# seats}}"
 msgstr "{seats, plural, one {# seat} other {# seats}}"
@@ -155,6 +164,18 @@ msgstr "{toolCount, plural, one {# tool} other {# tools}}"
 #: src/pages/recruiting/HomeDashboard.tsx
 msgid "{undated} without a recorded date"
 msgstr "{undated} without a recorded date"
+
+#: src/pages/PlanUsage.tsx
+msgid "{used} · no limit"
+msgstr "{used} · no limit"
+
+#: src/pages/PlanUsage.tsx
+msgid "{used} of {limit} · {left} left"
+msgstr "{used} of {limit} · {left} left"
+
+#: src/pages/PlanUsage.tsx
+msgid "{used} of {limit} · none left"
+msgstr "{used} of {limit} · none left"
 
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "{value} minutes"
@@ -820,6 +841,7 @@ msgstr "Campaign not synced"
 #: src/components/ComputerUpdateProgress.tsx
 #: src/pages/Artifacts.tsx
 #: src/pages/KnowledgeSection.tsx
+#: src/pages/MailboxPurchase.tsx
 #: src/pages/ModelSettingsControls.tsx
 #: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/Onboarding.tsx
@@ -928,6 +950,10 @@ msgstr "Card view"
 msgid "Certifications"
 msgstr "Certifications"
 
+#: src/pages/MailboxPurchase.tsx
+msgid "Change"
+msgstr "Change"
+
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Change password"
 msgstr "Change password"
@@ -939,6 +965,10 @@ msgstr "Change the address"
 #: src/pages/recruiting/InterviewCalendar.tsx
 msgid "Change the date range or status to review saved records. Empty space does not confirm availability."
 msgstr "Change the date range or status to review saved records. Empty space does not confirm availability."
+
+#: src/pages/MailboxPurchase.tsx
+msgid "Change to {quantity} sending addresses?"
+msgstr "Change to {quantity} sending addresses?"
 
 #: src/pages/recruiting/RecruitingRoleTab.tsx
 msgid "Changes could not be saved."
@@ -1260,6 +1290,10 @@ msgstr "Configured"
 msgid "Configured by deployment"
 msgstr "Configured by deployment"
 
+#: src/pages/MailboxPurchase.tsx
+msgid "Confirm"
+msgstr "Confirm"
+
 #: src/components/AskCard.tsx
 msgid "Confirm adding candidates to the campaign"
 msgstr "Confirm adding candidates to the campaign"
@@ -1486,6 +1520,10 @@ msgstr "Continue in Background"
 msgid "Continue the conversation each run"
 msgstr "Continue the conversation each run"
 
+#: src/pages/MailboxPurchase.tsx
+msgid "Continue to payment"
+msgstr "Continue to payment"
+
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Conversation"
 msgstr "Conversation"
@@ -1543,6 +1581,10 @@ msgstr "Could not change password"
 #: src/pages/ModelSettingsOverlay.tsx
 msgid "Could not change the default model"
 msgstr "Could not change the default model"
+
+#: src/pages/MailboxPurchase.tsx
+msgid "Could not change your sending addresses. Nothing was charged."
+msgstr "Could not change your sending addresses. Nothing was charged."
 
 #: src/pages/shell/dialogs.tsx
 msgid "Could not clear conversation"
@@ -1791,6 +1833,10 @@ msgstr "Could not open billing"
 #: src/pages/LocalSettings.tsx
 msgid "Could not open local settings. Start the local server and create its owner account, then try again."
 msgstr "Could not open local settings. Start the local server and create its owner account, then try again."
+
+#: src/pages/MailboxPurchase.tsx
+msgid "Could not open payment details"
+msgstr "Could not open payment details"
 
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Could not play a test clip"
@@ -2622,6 +2668,10 @@ msgstr "Export"
 msgid "Extra high"
 msgstr "Extra high"
 
+#: src/pages/MailboxPurchase.tsx
+msgid "Extra sending addresses"
+msgstr "Extra sending addresses"
+
 #: src/pages/ActivityList.tsx
 msgid "Failed"
 msgstr "Failed"
@@ -2638,6 +2688,10 @@ msgstr "Feedback history"
 #: src/pages/recruiting/CandidateFeedback.tsx
 msgid "Feedback sent"
 msgstr "Feedback sent"
+
+#: src/pages/MailboxPurchase.tsx
+msgid "Fewer"
+msgstr "Fewer"
 
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "File preview"
@@ -3549,6 +3603,7 @@ msgstr "Models from server"
 msgid "Monthly"
 msgstr "Monthly"
 
+#: src/pages/MailboxPurchase.tsx
 #: src/pages/recruiting/CandidateFeedback.tsx
 msgid "More"
 msgstr "More"
@@ -4422,6 +4477,14 @@ msgstr "Pause consideration"
 msgid "Paused"
 msgstr "Paused"
 
+#: src/pages/MailboxPurchase.tsx
+msgid "Payment details"
+msgstr "Payment details"
+
+#: src/pages/MailboxPurchase.tsx
+msgid "Payment received. Your sending addresses are ready."
+msgstr "Payment received. Your sending addresses are ready."
+
 #: src/pages/recruiting/CandidatePresentation.tsx
 msgid "Pending approval"
 msgstr "Pending approval"
@@ -4434,7 +4497,7 @@ msgstr "Pending usage"
 msgid "People already found keep their grades. Ask Kruit if you want them re-checked."
 msgstr "People already found keep their grades. Ask Kruit if you want them re-checked."
 
-#: src/pages/AccountSettingsOverlay.tsx
+#: src/pages/PlanUsage.tsx
 msgid "People contacted"
 msgstr "People contacted"
 
@@ -4460,7 +4523,7 @@ msgstr "Pin"
 msgid "Pipeline"
 msgstr "Pipeline"
 
-#: src/pages/AccountSettingsOverlay.tsx
+#: src/pages/PlanUsage.tsx
 msgid "Plan"
 msgstr "Plan"
 
@@ -5735,9 +5798,13 @@ msgstr "Sender unavailable"
 msgid "Sending address"
 msgstr "Sending address"
 
-#: src/pages/AccountSettingsOverlay.tsx
+#: src/pages/PlanUsage.tsx
 msgid "Sending addresses"
 msgstr "Sending addresses"
+
+#: src/pages/MailboxPurchase.tsx
+msgid "Sending addresses updated"
+msgstr "Sending addresses updated"
 
 #: src/components/AskCard.tsx
 #: src/pages/recruiting/CandidateFeedback.tsx
@@ -5877,7 +5944,7 @@ msgstr "Shortlist people from search results to keep them here."
 msgid "Shortlist period"
 msgstr "Shortlist period"
 
-#: src/pages/AccountSettingsOverlay.tsx
+#: src/pages/PlanUsage.tsx
 #: src/pages/recruiting/CandidatePresentation.tsx
 #: src/pages/recruiting/DetailPanel.tsx
 #: src/pages/recruiting/HomeDashboard.tsx
@@ -6399,6 +6466,10 @@ msgstr "Tools"
 msgid "Total"
 msgstr "Total"
 
+#: src/pages/MailboxPurchase.tsx
+msgid "Total {total} per month"
+msgstr "Total {total} per month"
+
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Treat this as a location request in the draft. Verify the selected event type supports it before proposing a booking; do not override its configured location."
 msgstr "Treat this as a location request in the draft. Verify the selected event type supports it before proposing a booking; do not override its configured location."
@@ -6778,6 +6849,10 @@ msgstr "You can close this tab if it does not redirect automatically."
 #: src/pages/McpOAuthCallback.tsx
 msgid "You can close this window."
 msgstr "You can close this window."
+
+#: src/pages/MailboxPurchase.tsx
+msgid "Your monthly total becomes {total}. This month is adjusted for the days left."
+msgstr "Your monthly total becomes {total}. This month is adjusted for the days left."
 
 #: src/pages/Welcome.tsx
 msgid "Your recruiting workspace."

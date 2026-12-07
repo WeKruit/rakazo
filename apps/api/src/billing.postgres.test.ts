@@ -1,9 +1,10 @@
 import { BillingEmulator } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import { billingAccountForOrganization, createDb } from "@rakazo/db";
+import { accountPlan, billingAccountForOrganization, createDb } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { BILLING_RETURN_PATH, createBillingService, TRIAL_DAYS } from "./billing.js";
+import { createMailboxBillingService } from "./mailbox-billing.js";
 
 const databaseUrl = process.env.DATABASE_URL;
 const describePostgres =
@@ -162,5 +163,66 @@ describePostgres("billing service (PostgreSQL)", () => {
       access: false,
       state: "canceled",
     });
+  });
+});
+
+describePostgres("mailbox purchases (PostgreSQL)", () => {
+  const suffix = `${process.pid}-${Date.now()}`;
+  const userId = `mailbox-buyer-${suffix}`;
+  const actor: Actor = {
+    userId,
+    spaceId: `mailbox-space-${suffix}`,
+    email: `${userId}@rakazo.test`,
+    isDeploymentOwner: false,
+  };
+  const emulator = new BillingEmulator();
+  let prisma: PrismaClient;
+  let close: () => Promise<void>;
+  let mailboxes: ReturnType<typeof createMailboxBillingService>;
+
+  beforeAll(async () => {
+    const db = createDb(databaseUrl!);
+    prisma = db.prisma;
+    close = async () => {
+      await db.prisma.$disconnect();
+      await db.pool.end();
+    };
+    mailboxes = createMailboxBillingService({
+      prisma,
+      provider: emulator,
+      priceId: "price_emulated",
+      webOrigin: "https://app.example.com",
+    });
+    await prisma.user.create({ data: { id: userId, name: "Buyer", email: actor.email } });
+  });
+
+  afterAll(async () => {
+    if (!prisma) return;
+    await prisma.user.deleteMany({ where: { id: userId } });
+    await close();
+  });
+
+  it("adds the paid quantity to the plan's mailbox limit, follows changes and ends on cancel", async () => {
+    expect((await mailboxes.status(actor)).quantity).toBe(0);
+    const started = await mailboxes.buy(actor, 2);
+    expect(started.url).toContain("/checkout/");
+    const { customerId } = (await prisma.accountMailboxPurchase.findUniqueOrThrow({
+      where: { userId },
+    }))!;
+    emulator.completeCheckout(customerId);
+    expect(await mailboxes.sync(customerId)).toBe(true);
+    expect(await mailboxes.status(actor)).toMatchObject({ quantity: 2, state: "active" });
+    expect((await accountPlan(prisma, userId))?.limits.mailboxes).toBe(3);
+
+    // A paying account changes its quantity without another checkout.
+    expect(await mailboxes.buy(actor, 3)).toEqual({ url: null, quantity: 3 });
+    expect((await accountPlan(prisma, userId))?.limits.mailboxes).toBe(4);
+
+    await emulator.cancelCustomerSubscriptions(customerId);
+    await mailboxes.sync(customerId);
+    expect((await mailboxes.status(actor)).quantity).toBe(0);
+    expect((await accountPlan(prisma, userId))?.limits.mailboxes).toBe(1);
+    // Another account's or an organization's customer is not a mailbox purchase.
+    expect(await mailboxes.sync("cus_unknown")).toBe(false);
   });
 });

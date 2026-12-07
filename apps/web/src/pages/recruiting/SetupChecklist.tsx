@@ -49,7 +49,7 @@ export function SetupChecklist() {
     return <Skeleton data-testid="setup-checklist-loading" className="h-24 w-full rounded-xl" />;
   if (!setup) return null;
   const sending = setup.sendingIncluded || setup.sendingAddress !== null;
-  const steps = [sending ? setup.sendingAddress !== null : true, setup.calendar];
+  const steps = [...(sending ? [setup.sendingAddress !== null] : []), setup.calendar];
   const done = steps.filter(Boolean).length;
   if (done === steps.length) return null;
 

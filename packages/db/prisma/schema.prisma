@@ -23,11 +23,14 @@ model AiDataConsent {
 
 model User {
   accountPlanAssignment AccountPlanAssignment?
+  accountMailboxPurchase AccountMailboxPurchase?
   receivedFileReceipts ReceivedFileReceipt[]
   recruitingInboxIndexProgress RecruitingInboxIndexProgress[]
   recruitingInboxMessages RecruitingInboxMessage[]
   recruitingInboxInitializations RecruitingInboxInitialization[]
   recruitingInboxCursors RecruitingInboxCursor[]
+  recruitingContactPeople RecruitingContactPerson[]
+  recruitingContactPeopleBuilds RecruitingContactPeopleBuild[]
   modelOAuthSessions ModelOAuthSession[]
   recruitingCrmCampaigns RecruitingCrmCampaign[]
   recruitingCrmLeads RecruitingCrmLead[]
@@ -222,6 +225,8 @@ model Space {
   recruitingInboxMessages RecruitingInboxMessage[]
   recruitingInboxInitializations RecruitingInboxInitialization[]
   recruitingInboxCursors RecruitingInboxCursor[]
+  recruitingContactPeople RecruitingContactPerson[]
+  recruitingContactPeopleBuilds RecruitingContactPeopleBuild[]
   modelOAuthSessions ModelOAuthSession[]
   recruitingCrmCampaigns RecruitingCrmCampaign[]
   recruitingCrmLeads RecruitingCrmLead[]
@@ -377,6 +382,27 @@ model AccountPlanAssignment {
 
   @@index([planId])
   @@map("account_plan_assignments")
+}
+
+/// Extra sending mailboxes an account pays for (docs/superpowers/plans/2026-12-07-mailbox-purchase.md):
+/// its own billing customer and the subscription last read from the billing provider.
+model AccountMailboxPurchase {
+  userId              String    @id
+  user                User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  customerId          String    @unique
+  subscriptionId      String?
+  subscriptionItemId  String?
+  priceId             String?
+  status              String?
+  /// Mailboxes paid for on top of the plan while the status grants access.
+  quantity            Int       @default(0)
+  currentPeriodEndsAt DateTime?
+  cancelAtPeriodEnd   Boolean   @default(false)
+  syncedAt            DateTime?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @default(now()) @updatedAt
+
+  @@map("account_mailbox_purchases")
 }
 
 /// A product sending mailbox the deployment owner set aside for one account, or put in the pool
@@ -2222,6 +2248,61 @@ model RecruitingContactTag {
   @@id([spaceId, ownerUserId, personKey, tag])
   @@index([spaceId, ownerUserId, tag])
   @@map("recruiting_contact_tags")
+}
+
+/// The Contacts list read model: one row per person in an account (roles, CRM, mail merged),
+/// rebuilt per account by the `recruiting_contacts.build` job whenever the account's recruiting
+/// data changes. Only the sort and filter columns live here; a page's details are read live.
+model RecruitingContactPerson {
+  userId String @map("user_id")
+  spaceId String @map("space_id")
+  personKey String @map("person_key")
+  nameKey String? @map("name_key")
+  name String?
+  title String?
+  company String?
+  location String?
+  email String?
+  skills String?
+  status String
+  roleIds String[] @map("role_ids")
+  shortlisted Boolean @default(false)
+  addedAt DateTime? @map("added_at")
+  lastContacted DateTime? @map("last_contacted")
+  lastReplied DateTime? @map("last_replied")
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  space Space @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  roles RecruitingContactPersonRole[]
+
+  @@id([userId, spaceId, personKey])
+  // Sort indexes (DESC NULLS LAST) live in the migration: Prisma cannot state null order.
+  @@map("recruiting_contact_people")
+}
+
+/// A Contacts read-model person's outreach dates in one role, for a role-filtered list.
+model RecruitingContactPersonRole {
+  userId String @map("user_id")
+  spaceId String @map("space_id")
+  personKey String @map("person_key")
+  roleId String @map("role_id")
+  lastContacted DateTime? @map("last_contacted")
+  lastReplied DateTime? @map("last_replied")
+  person RecruitingContactPerson @relation(fields: [userId, spaceId, personKey], references: [userId, spaceId, personKey], onDelete: Cascade)
+
+  @@id([userId, spaceId, personKey, roleId])
+  @@map("recruiting_contact_person_roles")
+}
+
+/// When an account's Contacts read model was last rebuilt.
+model RecruitingContactPeopleBuild {
+  userId String @map("user_id")
+  spaceId String @map("space_id")
+  builtAt DateTime @map("built_at")
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  space Space @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+
+  @@id([userId, spaceId])
+  @@map("recruiting_contact_people_builds")
 }
 
 /// An organization's logo found once from its name and shared by everyone: public data, no person.

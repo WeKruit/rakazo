@@ -102,17 +102,16 @@ type PeopleOptions = {
   keys?: readonly string[];
   /** Read outreach dates from campaign leads and stored mail. */
   activity: boolean;
-  /** Only the latest dated observation is needed to select these page keys. */
-  requiredActivity?: "contacted" | "replied";
   /** Each role entry, for display. */
   detail: boolean;
   /** Name, title, company, location, LinkedIn and note key, for display, name order or text filters. */
   display: "name" | "fields" | false;
   skills: boolean;
-  query?: string;
   verifiedAddresses?: Record<string, string>;
   /** Only people with an entry in one of these roles (the role filter). */
   roleIds?: readonly string[];
+  /** Also end with "role_activity": each person's outreach dates per role (the read model's role filter). */
+  roleActivity?: boolean;
 };
 
 /**
@@ -122,7 +121,7 @@ type PeopleOptions = {
 function peopleSql(actor: Actor, options: PeopleOptions) {
   const user = actor.userId;
   const space = actor.spaceId;
-  const { keys, activity, detail, display, skills, query } = options;
+  const { keys, activity, detail, display, skills } = options;
   const readOccurrence = detail || display === "fields" || skills;
   const mappedRoleJoin = options.boundRoles.length
     ? Prisma.sql`LEFT JOIN jsonb_to_recordset(${JSON.stringify(options.boundRoles)}::jsonb) br("storedRoleId" text, "roleId" text) ON br."storedRoleId" = cr.id
@@ -132,8 +131,7 @@ function peopleSql(actor: Actor, options: PeopleOptions) {
   const reserved = options.claimedPersonKeys.map((key) =>
     key.startsWith("linkedin:") ? `li:linkedin.com${key.slice("linkedin:".length)}` : key,
   );
-  const storedKey = storedPersonKey(actor, !keys && !query && !options.roleIds?.length && !options.requiredActivity);
-  const needsRoleLinks = detail || Boolean(options.roleIds?.length);
+  const storedKey = storedPersonKey(actor, !keys);
   const weakKey = reserved.length
     ? Prisma.sql`CASE WHEN cc."identityKey" IN (SELECT jsonb_array_elements_text(${JSON.stringify(reserved)}::jsonb))
       THEN 'crm:' || cc.id ELSE ${storedKey} END`
@@ -141,20 +139,13 @@ function peopleSql(actor: Actor, options: PeopleOptions) {
   const personKey = hasReceipts
     ? Prisma.sql`COALESCE((SELECT key FROM receipt_keys WHERE receipt_keys.id = cc.id), ${weakKey})`
     : weakKey;
-  const roleIds = keys ? undefined : options.roleIds?.length ? options.roleIds : undefined;
-  const narrow = !keys && Boolean(query || roleIds);
   const only = (column: Prisma.Sql) =>
-    keys
-      ? Prisma.sql`AND ${column} IN (${Prisma.join(keys)})`
-      : narrow
-        ? Prisma.sql`AND ${column} IN (SELECT person_key FROM matching_keys)`
-        : Prisma.empty;
-  const pattern = query ? like(query) : "";
+    keys ? Prisma.sql`AND ${column} IN (${Prisma.join(keys)})` : Prisma.empty;
   const verified = options.verifiedAddresses && Object.keys(options.verifiedAddresses).length;
   const crmOwner = Prisma.sql`cc."userId" = ${user} AND cc."spaceId" = ${space} AND cc."archivedAt" IS NULL`;
-  // The few CRM contacts a page or narrowed read needs, found once: links, sequences and mail
-  // are then read by these ids through their own indexes instead of across the whole account.
-  const matched = Boolean(keys || narrow);
+  // The few CRM contacts a page needs, found once: links, sequences and mail are then read by
+  // these ids through their own indexes instead of across the whole account.
+  const matched = Boolean(keys);
   const crmCandidates = matched
     ? Prisma.sql`AND "crmCandidateId" IN (SELECT crm_candidate_id FROM matched_crm)`
     : Prisma.empty;
@@ -178,47 +169,6 @@ function peopleSql(actor: Actor, options: PeopleOptions) {
     ),
     ${roleDirectoryMembershipSql(Prisma.sql`SELECT id FROM roles`, options.named, keys)},
     ${
-      narrow
-        ? Prisma.sql`matching_keys AS MATERIALIZED (
-      ${Prisma.join(
-        [
-          query &&
-            Prisma.sql`(SELECT ${personKey} AS person_key FROM recruiting_crm_contacts cc
-      WHERE ${crmOwner} AND concat_ws(' ',cc.name,cc.title,cc.company,cc.location,cc.email) ILIKE ${pattern}
-      UNION
-      SELECT o."candidateKey" FROM recruiting_candidate_occurrences o
-      WHERE o."roleId" IN (SELECT id FROM roles)
-        AND concat_ws(' ',o.name,o.title,o.company,o.location,o.email) ILIKE ${pattern}
-      UNION
-      SELECT d."candidateKey" FROM directory_people d WHERE
-        (d."outreachEmail" ILIKE ${pattern} OR d."contactName" ILIKE ${pattern} OR d."contactEmail" ILIKE ${pattern})
-      UNION
-      SELECT sp."personKey" FROM recruiting_saved_profiles sp
-      WHERE sp."ownerUserId"=${user} AND sp."spaceId"=${space} AND sp.profile->>'email' ILIKE ${pattern}
-      ${verified ? Prisma.sql`UNION SELECT person_key FROM verified_addresses` : Prisma.empty})`,
-          // A role filter reads only that role's people: its own candidates and the CRM
-          // contacts linked to it (directly, or through the product role it is attached to).
-          roleIds &&
-            Prisma.sql`(SELECT c."candidateKey" AS person_key FROM directory_people c
-      WHERE c."roleId" IN (SELECT id FROM roles WHERE id IN (${Prisma.join(roleIds)}))
-      UNION
-      SELECT ${personKey} FROM recruiting_crm_roles cr
-      JOIN recruiting_crm_role_contacts rc ON rc."roleId" = cr.id AND rc."archivedAt" IS NULL
-      JOIN recruiting_crm_contacts cc ON cc.id = rc."contactId" AND ${crmOwner}
-      LEFT JOIN recruiting_crm_workspace_attachments a
-        ON a."userId" = ${user} AND a."spaceId" = ${space}
-        AND a."mcpServerId" = cr."mcpServerId" AND a."organizationId" = cr."organizationId"
-        AND a."crmRoleId" = cr."crmRoleId"
-      ${mappedRoleJoin}
-      WHERE cr."userId" = ${user} AND cr."spaceId" = ${space} AND cr."archivedAt" IS NULL
-        AND COALESCE(ar.id, 'crm:' || cr.id) IN (${Prisma.join(roleIds)}))`,
-        ].filter((part): part is Prisma.Sql => Boolean(part)),
-        "\n      INTERSECT\n      ",
-      )}
-    ),`
-        : Prisma.empty
-    }
-    ${
       matched
         ? Prisma.sql`matched_crm AS MATERIALIZED (
       SELECT cc.id, cc."crmCandidateId" AS crm_candidate_id FROM recruiting_crm_contacts cc
@@ -226,8 +176,6 @@ function peopleSql(actor: Actor, options: PeopleOptions) {
     ),`
         : Prisma.empty
     }
-    -- Query matches narrow identities, not observations: canonical row selection still sees
-    -- every occurrence/source for each identity and the final predicate remains authoritative.
     ${readOccurrence ? Prisma.sql`occ AS (
       SELECT DISTINCT ON (o."roleId", o."candidateKey")
         o."roleId", o."candidateKey", o.name, o.title, o.company, o.location, o."linkedinUrl", o.email,
@@ -244,7 +192,6 @@ function peopleSql(actor: Actor, options: PeopleOptions) {
       SELECT role, person, max(at) FILTER (WHERE direction = 'sent') AS contacted,
         max(at) FILTER (WHERE direction = 'received') AS replied
       FROM product_mail_events
-      ${options.requiredActivity ? Prisma.sql`WHERE direction = ${options.requiredActivity === "contacted" ? "sent" : "received"}` : Prisma.empty}
       GROUP BY role, person
     ),`
         : Prisma.empty
@@ -276,7 +223,6 @@ function peopleSql(actor: Actor, options: PeopleOptions) {
       ${activity ? Prisma.sql`LEFT JOIN product_mail pm ON pm.role = c."roleId" AND pm.person = c."candidateKey"` : Prisma.empty}
       ${readOccurrence ? Prisma.sql`LEFT JOIN occ ON occ."roleId" = c."roleId" AND occ."candidateKey" = c."candidateKey"` : Prisma.empty}
       WHERE true ${only(Prisma.sql`c."candidateKey"`)}
-        ${options.requiredActivity ? Prisma.sql`AND pm.${Prisma.raw(options.requiredActivity)} IS NOT NULL` : Prisma.empty}
     ),
     crm_links AS (
       SELECT rc."contactId" AS contact_id, cr."crmRoleId" AS crm_role_id,
@@ -292,7 +238,7 @@ function peopleSql(actor: Actor, options: PeopleOptions) {
         AND a."crmRoleId" = cr."crmRoleId"
       ${mappedRoleJoin}
       WHERE cr."userId" = ${user} AND cr."spaceId" = ${space} AND cr."archivedAt" IS NULL
-        ${keys || query ? Prisma.sql`AND rc."contactId" IN (SELECT id FROM matched_crm)` : Prisma.empty}
+        ${keys ? Prisma.sql`AND rc."contactId" IN (SELECT id FROM matched_crm)` : Prisma.empty}
     ),
 ${
   activity
@@ -334,34 +280,20 @@ ${
 `
     : Prisma.empty
 }
-    ${options.requiredActivity ? Prisma.sql`crm_activity AS (
-      SELECT candidate_id, server_id, organization_id, max(at) AS at FROM (
-        SELECT candidate_id, server_id, organization_id, ${Prisma.raw(options.requiredActivity)} AS at FROM crm_leads
-        UNION ALL
-        SELECT candidate_id, server_id, organization_id, ${Prisma.raw(options.requiredActivity)} FROM crm_mail
-        ${options.requiredActivity === "replied" ? Prisma.sql`UNION ALL
-          SELECT cc."crmCandidateId", cc."mcpServerId", cc."organizationId", cc."lastReplyAt"
-          FROM recruiting_crm_contacts cc WHERE ${crmOwner} AND cc."lastReplyAt" IS NOT NULL` : Prisma.empty}
-      ) observations WHERE at IS NOT NULL GROUP BY 1, 2, 3
-    ),` : Prisma.empty}
     crm AS (
       SELECT
         ${hasReceipts ? Prisma.sql`COALESCE(bound.key, ${weakKey})` : weakKey} AS person_key,
         cc.name, cc.title, cc.company, cc.location, cc."linkedinUrl" AS linkedin_url, cc.email,
         COALESCE(NULLIF(cc.stage, ''), NULLIF(cc."outreachStatus", ''), cc."contactStatus") AS status,
         1 AS source_rank,
-        ${needsRoleLinks ? Prisma.sql`cl.role_id, cl.role_title, cl.group_id` : Prisma.sql`NULL::text AS role_id, NULL::text AS role_title, NULL::text AS group_id`},
+        cl.role_id, cl.role_title, cl.group_id,
         'crm:' || cc."crmCandidateId" AS role_candidate_key,
         NULL::text AS thread_id, NULL::int AS revision,
         'crm:' || cc."crmCandidateId" AS note_key,
         false AS shortlisted,
         cc."firstSyncedAt" AS added_at,
         ${
-          options.requiredActivity
-            ? options.requiredActivity === "contacted"
-              ? Prisma.sql`ca.at AS last_contacted, NULL::timestamp AS last_replied,`
-              : Prisma.sql`NULL::timestamp AS last_contacted, ca.at AS last_replied,`
-            : activity
+          activity
             ? Prisma.sql`GREATEST(ld.contacted, ml.contacted) AS last_contacted,
         GREATEST(${options.roleIds?.length ? Prisma.sql`NULL::timestamp` : Prisma.sql`cc."lastReplyAt"`}, ld.replied, ml.replied) AS last_replied,`
             : Prisma.sql`NULL::timestamp AS last_contacted, NULL::timestamp AS last_replied,`
@@ -369,11 +301,9 @@ ${
         ${skills ? Prisma.sql`(cc.profile->'skills')::text` : Prisma.sql`NULL::text`} AS skills
       FROM ${matched ? Prisma.sql`matched_crm k JOIN recruiting_crm_contacts cc ON cc.id = k.id` : Prisma.sql`recruiting_crm_contacts cc`}
       ${hasReceipts ? Prisma.sql`LEFT JOIN receipt_keys bound ON bound.id = cc.id` : Prisma.empty}
-      ${needsRoleLinks ? Prisma.sql`LEFT JOIN crm_links cl ON cl.contact_id = cc.id` : Prisma.empty}
+      LEFT JOIN crm_links cl ON cl.contact_id = cc.id
       ${
-        options.requiredActivity
-          ? Prisma.sql`JOIN crm_activity ca ON ca.candidate_id = cc."crmCandidateId" AND ca.server_id = cc."mcpServerId" AND ca.organization_id = cc."organizationId"`
-          : activity
+        activity
           ? Prisma.sql`LEFT JOIN crm_leads ld ON ld.candidate_id = cc."crmCandidateId" AND ld.server_id = cc."mcpServerId" AND ld.organization_id = cc."organizationId"
       LEFT JOIN crm_mail ml ON ml.candidate_id = cc."crmCandidateId" AND ml.server_id = cc."mcpServerId" AND ml.organization_id = cc."organizationId"`
           : Prisma.empty
@@ -438,10 +368,67 @@ ${
       ${verified ? Prisma.sql`LEFT JOIN verified_addresses v ON v.person_key = t.person_key` : Prisma.empty}
       LEFT JOIN recruiting_saved_profiles sp ON sp."personKey" = t.person_key
         AND sp."ownerUserId" = ${user} AND sp."spaceId" = ${space}
-    )`;
+    )${
+      options.roleActivity && activity
+        ? Prisma.sql`,
+    -- Dates scoped to one role, as a role-filtered list reads them: a product role's own mail,
+    -- and CRM sequences and mail of the CRM roles linked to it (no account-wide CRM reply date).
+    crm_role_links AS (
+      SELECT DISTINCT crm_role_id, server_id, organization_id, role_id FROM crm_links
+    ),
+    crm_role_activity AS (
+      SELECT l."crmCandidateId" AS candidate_id, l."mcpServerId" AS server_id,
+        l."organizationId" AS organization_id, link.role_id,
+        max(l."lastContactAt") AS contacted, max(l."lastReplyAt") AS replied
+      FROM recruiting_crm_leads l
+      JOIN recruiting_crm_campaigns campaign ON campaign."spaceId" = ${space}
+        AND campaign."userId" = ${user} AND campaign."mcpServerId" = l."mcpServerId"
+        AND campaign."organizationId" = l."organizationId" AND campaign."crmCampaignId" = l."crmCampaignId"
+      JOIN crm_role_links link ON link.crm_role_id = campaign."crmRoleId"
+        AND link.server_id = campaign."mcpServerId" AND link.organization_id = campaign."organizationId"
+      WHERE l."userId" = ${user} AND l."spaceId" = ${space} AND l."archivedAt" IS NULL
+        AND l."crmCandidateId" IS NOT NULL
+      GROUP BY 1, 2, 3, 4
+      UNION ALL
+      SELECT m."crmCandidateId", m."mcpServerId", m."organizationId", link.role_id,
+        max(m."sentAt") FILTER (WHERE m.direction = 'sent'),
+        max(m."sentAt") FILTER (WHERE m.direction = 'received')
+      FROM recruiting_crm_messages m
+      JOIN crm_role_links link ON link.crm_role_id = m."crmRoleId"
+        AND link.server_id = m."mcpServerId" AND link.organization_id = m."organizationId"
+      WHERE m."userId" = ${user} AND m."spaceId" = ${space}
+      GROUP BY 1, 2, 3, 4
+    ),
+    role_activity AS (
+      SELECT person_key, role_id, max(last_contacted) AS last_contacted, max(last_replied) AS last_replied
+      FROM (
+        SELECT person_key, role_id, last_contacted, last_replied FROM product
+        UNION ALL
+        SELECT ${hasReceipts ? Prisma.sql`COALESCE(bound.key, ${weakKey})` : weakKey}, a.role_id, a.contacted, a.replied
+        FROM recruiting_crm_contacts cc
+        ${hasReceipts ? Prisma.sql`LEFT JOIN receipt_keys bound ON bound.id = cc.id` : Prisma.empty}
+        JOIN crm_role_activity a ON a.candidate_id = cc."crmCandidateId"
+          AND a.server_id = cc."mcpServerId" AND a.organization_id = cc."organizationId"
+        WHERE ${crmOwner}
+      ) dated
+      WHERE last_contacted IS NOT NULL OR last_replied IS NOT NULL
+      GROUP BY 1, 2
+    )`
+        : Prisma.empty
+    }`;
 }
 
-function filterSql(actor: Actor, filters: RecruitingContactFilters) {
+type DateColumns = { contacted: Prisma.Sql; replied: Prisma.Sql };
+const ACCOUNT_DATES: DateColumns = {
+  contacted: Prisma.sql`p.last_contacted`,
+  replied: Prisma.sql`p.last_replied`,
+};
+const ROLE_DATES: DateColumns = {
+  contacted: Prisma.sql`ra.last_contacted`,
+  replied: Prisma.sql`ra.last_replied`,
+};
+
+function filterSql(actor: Actor, filters: RecruitingContactFilters, dates: DateColumns) {
   const where: Prisma.Sql[] = [];
   const profile = (condition: Prisma.Sql) => Prisma.sql`EXISTS (
     SELECT 1 FROM recruiting_saved_profiles sp
@@ -498,21 +485,21 @@ function filterSql(actor: Actor, filters: RecruitingContactFilters) {
     if (before) where.push(Prisma.sql`${column} < ${new Date(before)}`);
   };
   range(Prisma.sql`p.added_at`, filters.addedAfter, filters.addedBefore);
-  range(Prisma.sql`p.last_contacted`, filters.contactedAfter, filters.contactedBefore);
-  range(Prisma.sql`p.last_replied`, filters.repliedAfter, filters.repliedBefore);
+  range(dates.contacted, filters.contactedAfter, filters.contactedBefore);
+  range(dates.replied, filters.repliedAfter, filters.repliedBefore);
   if (filters.contacted !== undefined)
     where.push(
       filters.contacted
-        ? Prisma.sql`p.last_contacted IS NOT NULL`
-        : Prisma.sql`p.last_contacted IS NULL`,
+        ? Prisma.sql`${dates.contacted} IS NOT NULL`
+        : Prisma.sql`${dates.contacted} IS NULL`,
     );
   if (filters.replied !== undefined)
     where.push(
-      filters.replied ? Prisma.sql`p.last_replied IS NOT NULL` : Prisma.sql`p.last_replied IS NULL`,
+      filters.replied ? Prisma.sql`${dates.replied} IS NOT NULL` : Prisma.sql`${dates.replied} IS NULL`,
     );
   if (filters.shortlisted !== undefined)
     where.push(Prisma.sql`p.shortlisted = ${filters.shortlisted}`);
-  return where.length ? Prisma.sql`WHERE ${Prisma.join(where, " AND ")}` : Prisma.empty;
+  return where.length ? Prisma.sql`AND ${Prisma.join(where, " AND ")}` : Prisma.empty;
 }
 
 /**
@@ -523,12 +510,11 @@ const JUNK_PREFIX =
   "^[\\s0-9!-/:-@\\[-`{-~\\u00a0-\\u00bf\\u2000-\\u2bff\\u3000-\\u303f\\ufe00-\\ufe0f\\uff01-\\uff0f\\U0001f000-\\U0010ffff]+";
 const NAME_KEY = Prisma.sql`lower(regexp_replace(coalesce(p.name, ''), ${JUNK_PREFIX}, ''))`;
 
-const ORDER = {
-  name: Prisma.sql`NULLIF(${NAME_KEY}, '') ASC NULLS LAST, p.person_key`,
-  added: Prisma.sql`p.added_at DESC NULLS LAST, p.person_key`,
-  contacted: Prisma.sql`p.last_contacted DESC NULLS LAST, p.person_key`,
-  replied: Prisma.sql`p.last_replied DESC NULLS LAST, p.person_key`,
-} as const;
+function orderSql(sort: "name" | "added" | "contacted" | "replied", dates: DateColumns) {
+  if (sort === "name") return Prisma.sql`p.name_key ASC NULLS LAST, p.person_key`;
+  if (sort === "added") return Prisma.sql`p.added_at DESC NULLS LAST, p.person_key`;
+  return Prisma.sql`${dates[sort]} DESC NULLS LAST, p.person_key`;
+}
 
 /** One entry per role; a product role's own entry wins over its CRM copy. */
 function roleList(roles: RecruitingContact["roles"]) {
@@ -559,27 +545,17 @@ export async function listRecruitingContacts(
   );
 }
 
-export async function listRecruitingContactsInTransaction(
+/** What decides who is one person in this account: receipts, claimed keys, mail contacts. */
+async function contactContext(
   prisma: Prisma.TransactionClient,
   actor: Actor,
-  rawInput: ListRecruitingContactsInput,
   lookups?: SavedContactLookups,
-): Promise<ListRecruitingContactsOutput> {
-  const input = ListInputSchema.parse(rawInput);
-  const offset = input.cursor ? Number(input.cursor) : 0;
-  const { filters } = input;
-  const query = filters.query?.toLowerCase();
-  // Only addresses relevant to this search or the requested detail page enter SQL.
+) {
   const verifiedEmails = new Map<string, string>();
   for (const [key, emails] of lookups?.emails ?? []) {
     const address = emails.find((row) => row.status === "DELIVERABLE" && row.address)?.address;
     if (address) verifiedEmails.set(key, address);
   }
-  const matching = query
-    ? Object.fromEntries(
-        [...verifiedEmails].filter(([, email]) => email.toLowerCase().includes(query)),
-      )
-    : undefined;
   const nativeBindings = await storedRecruitingRoleBindings(prisma, actor);
   const boundRoles = nativeBindings.map(({ storedRoleId, binding }) => ({
     storedRoleId,
@@ -595,53 +571,124 @@ export async function listRecruitingContactsInTransaction(
     const receipt = receiptKeys[id];
     receiptKeys[id] = person && (!receipt || receipt === person) ? person : `crm:${id}`;
   }
-  const activity =
-    input.sort === "contacted" ||
-    input.sort === "replied" ||
-    [
-      filters.contacted,
-      filters.replied,
-      filters.contactedAfter,
-      filters.contactedBefore,
-      filters.repliedAfter,
-      filters.repliedBefore,
-    ].some((value) => value !== undefined);
-  // Which people, in order: only the columns the sort and filters need, for everyone.
-  const page = await prisma.$queryRaw<{ person_key: string; total: bigint | number }[]>(Prisma.sql`
+  return { verifiedEmails, boundRoles, receiptKeys, claimedPersonKeys, named };
+}
+
+/** A Contacts read model older than this is rebuilt on the next read (the daily reconcile). */
+const CONTACT_PEOPLE_RECONCILE_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Rebuild one account's Contacts read model (recruiting_contact_people) from its sources with
+ * the same person query the list used to run per request. Runs as the background job
+ * `recruiting_contacts.build`, which the source tables' change triggers queue.
+ */
+export async function buildRecruitingContactPeople(prisma: PrismaClient, actor: Actor) {
+  return prisma.$transaction(
+    (tx) => buildRecruitingContactPeopleInTransaction(tx, actor),
+    // One snapshot of every source; a rebuild of a large account takes seconds.
+    { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 300_000 },
+  );
+}
+
+export async function buildRecruitingContactPeopleInTransaction(
+  tx: Prisma.TransactionClient,
+  actor: Actor,
+) {
+  // A job queued for an account deleted since has nothing to build.
+  const [account] = await tx.$queryRaw<{ live: boolean }[]>`
+    SELECT EXISTS (SELECT 1 FROM "user" WHERE id = ${actor.userId})
+      AND EXISTS (SELECT 1 FROM spaces WHERE id = ${actor.spaceId}) AS live`;
+  if (!account?.live) return { people: 0 };
+  const context = await contactContext(tx, actor, await nativeDirectoryContactLookups(tx, actor));
+  await tx.$executeRaw`DELETE FROM recruiting_contact_people
+    WHERE user_id = ${actor.userId} AND space_id = ${actor.spaceId}`;
+  await tx.$executeRaw`DELETE FROM recruiting_contact_person_roles
+    WHERE user_id = ${actor.userId} AND space_id = ${actor.spaceId}`;
+  const [written] = await tx.$queryRaw<{ people: bigint }[]>(Prisma.sql`
     WITH ${peopleSql(actor, {
-      named,
-      receiptKeys,
-      claimedPersonKeys,
-      boundRoles,
-      activity,
-      // Before merging directory identities, drop entries without an observation only when
-      // their other fields cannot affect this page. The detail query still reads every source.
-      requiredActivity:
-        (input.sort === "contacted" || input.sort === "replied") &&
-        filters[input.sort] === true && Object.keys(filters).every((key) => key === input.sort)
-          ? input.sort : undefined,
+      ...context,
+      verifiedAddresses: Object.fromEntries(context.verifiedEmails),
+      activity: true,
       detail: false,
-      display: filters.query || filters.location || filters.company || filters.title
-        ? "fields" : input.sort === "name" ? "name" : false,
-      skills: Boolean(filters.skills),
-      query: filters.query,
-      verifiedAddresses: matching,
-      roleIds: filters.roleIds,
-    })}
+      display: "fields",
+      skills: true,
+      roleActivity: true,
+    })},
+    written_people AS (
+      INSERT INTO recruiting_contact_people (user_id, space_id, person_key, name_key, name, title,
+        company, location, email, skills, status, role_ids, shortlisted, added_at,
+        last_contacted, last_replied)
+      SELECT ${actor.userId}, ${actor.spaceId}, p.person_key, NULLIF(${NAME_KEY}, ''), p.name,
+        p.title, p.company, p.location, p.email, p.skills, p.status,
+        COALESCE(p.role_ids, ARRAY[]::text[]), COALESCE(p.shortlisted, false), p.added_at,
+        p.last_contacted, p.last_replied
+      FROM people p
+      RETURNING 1
+    ),
+    written_roles AS (
+      INSERT INTO recruiting_contact_person_roles (user_id, space_id, person_key, role_id,
+        last_contacted, last_replied)
+      SELECT ${actor.userId}, ${actor.spaceId}, person_key, role_id, last_contacted, last_replied
+      FROM role_activity
+      RETURNING 1
+    )
+    SELECT (SELECT count(*) FROM written_people) AS people, (SELECT count(*) FROM written_roles) AS roles`);
+  const people = Number(written?.people ?? 0);
+  await tx.$executeRaw`INSERT INTO recruiting_contact_people_builds (user_id, space_id, built_at)
+    VALUES (${actor.userId}, ${actor.spaceId}, now())
+    ON CONFLICT (user_id, space_id) DO UPDATE SET built_at = excluded.built_at`;
+  return { people };
+}
+
+export async function listRecruitingContactsInTransaction(
+  prisma: Prisma.TransactionClient,
+  actor: Actor,
+  rawInput: ListRecruitingContactsInput,
+  lookups?: SavedContactLookups,
+): Promise<ListRecruitingContactsOutput> {
+  const input = ListInputSchema.parse(rawInput);
+  const offset = input.cursor ? Number(input.cursor) : 0;
+  const { filters } = input;
+  const [build] = await prisma.$queryRaw<{ built_at: Date }[]>`
+    SELECT built_at FROM recruiting_contact_people_builds
+    WHERE user_id = ${actor.userId} AND space_id = ${actor.spaceId}`;
+  // Never built: build now, ahead of other accounts, and say the list is still being prepared.
+  // Past the daily reconcile: queue a rebuild and serve the current rows. A finished build
+  // re-reads open screens.
+  if (!build) {
+    await prisma.$executeRaw`SELECT public.rakazo_queue_contact_people_build(${actor.userId}, ${actor.spaceId}, true)`;
+    return { items: [], total: 0, nextCursor: null, preparing: true };
+  }
+  if (Date.now() - build.built_at.getTime() > CONTACT_PEOPLE_RECONCILE_MS)
+    await prisma.$executeRaw`SELECT public.rakazo_queue_contact_people_build(${actor.userId}, ${actor.spaceId})`;
+  // Which people, in order: an indexed read of the account's read model.
+  // A role filter reads outreach dates of those roles only, as the detail rows show them.
+  const roleIds = filters.roleIds?.length ? filters.roleIds : undefined;
+  const dates = roleIds ? ROLE_DATES : ACCOUNT_DATES;
+  const page = await prisma.$queryRaw<{ person_key: string; total: bigint | number }[]>(Prisma.sql`
     SELECT p.person_key, count(*) OVER () AS total
-    FROM people p
-    ${filterSql(actor, filters)}
-    ORDER BY ${ORDER[input.sort]}
+    FROM recruiting_contact_people p
+    ${
+      roleIds
+        ? Prisma.sql`LEFT JOIN LATERAL (
+      SELECT max(ra.last_contacted) AS last_contacted, max(ra.last_replied) AS last_replied
+      FROM recruiting_contact_person_roles ra
+      WHERE ra.user_id = p.user_id AND ra.space_id = p.space_id AND ra.person_key = p.person_key
+        AND ra.role_id IN (${Prisma.join(roleIds)})
+    ) ra ON true`
+        : Prisma.empty
+    }
+    WHERE p.user_id = ${actor.userId} AND p.space_id = ${actor.spaceId} ${filterSql(actor, filters, dates)}
+    ORDER BY ${orderSql(input.sort, dates)}
     LIMIT ${input.limit} OFFSET ${offset}`);
   const order = page.map((row) => row.person_key);
+  const total = page.length ? Number(page[0]!.total) : 0;
+  if (!order.length) return { items: [], total, nextCursor: null };
+  const { verifiedEmails, ...context } = await contactContext(prisma, actor, lookups);
   // Everything shown for just this page's people.
-  const detail = order.length
-    ? await prisma.$queryRaw<Row[]>(Prisma.sql`
+  const detail = await prisma.$queryRaw<Row[]>(Prisma.sql`
         WITH ${peopleSql(actor, {
-          named,
-          receiptKeys,
-          claimedPersonKeys,
-          boundRoles,
+          ...context,
           keys: order,
           verifiedAddresses: Object.fromEntries(
             order.flatMap((key) => {
@@ -657,8 +704,7 @@ export async function listRecruitingContactsInTransaction(
         })}
         SELECT p.person_key, p.name, p.title, p.company, p.location, p.linkedin_url, p.email,
           p.status, p.roles, p.note_key, p.added_at, p.last_contacted, p.last_replied, 0 AS total
-        FROM people p`)
-    : [];
+        FROM people p`);
   const byKey = new Map(detail.map((row) => [row.person_key, row]));
   const rows = order.flatMap((key) => byKey.get(key) ?? []);
   const keys = rows.map((row) => row.person_key);
@@ -687,7 +733,6 @@ export async function listRecruitingContactsInTransaction(
     : [[], []];
   const tagsByKey = new Map(tags.map((row) => [row.person_key, row.tags]));
   const profilesByKey = new Map(profiles.map((row) => [row.person_key, row]));
-  const total = page.length ? Number(page[0]!.total) : 0;
   const iso = (date: Date | null) => (date ? date.toISOString() : null);
   return {
     items: rows.map((row) => {
