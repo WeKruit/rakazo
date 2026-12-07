@@ -4,10 +4,11 @@
 -- every lookup receipt the account ever made.
 SET statement_timeout = 0;
 BEGIN;
-DROP TRIGGER project_found_email_insert ON external_effects;
-DROP TRIGGER project_found_email_update ON external_effects;
-DROP FUNCTION project_native_found_email_effect();
-DROP FUNCTION recruiting_found_email_rows(external_effects);
+-- The triggers on external_effects stay (dropping or renaming them would lock that table for the
+-- rebuild); they call their functions by identity, so renaming and replacing the functions is
+-- enough. Trigger names keep the old wording: project_found_email_insert/update.
+ALTER FUNCTION project_native_found_email_effect() RENAME TO project_contact_lookup_effect;
+ALTER FUNCTION recruiting_found_email_rows(external_effects) RENAME TO recruiting_contact_lookup_rows;
 ALTER TABLE recruiting_found_email_facts RENAME TO recruiting_contact_lookup_facts;
 ALTER INDEX recruiting_found_email_owner_idx RENAME TO recruiting_contact_lookup_owner_idx;
 ALTER INDEX recruiting_found_email_facts_pkey RENAME TO recruiting_contact_lookup_facts_pkey;
@@ -19,7 +20,7 @@ ALTER TABLE recruiting_contact_lookup_facts
   ADD COLUMN person_handle text,
   ADD COLUMN lookups jsonb NOT NULL DEFAULT '[]'::jsonb;
 
-CREATE FUNCTION recruiting_contact_lookup_rows(e external_effects)
+CREATE OR REPLACE FUNCTION recruiting_contact_lookup_rows(e external_effects)
 RETURNS SETOF recruiting_contact_lookup_facts LANGUAGE sql STABLE AS $$
   WITH receipt AS (
     SELECT usage_catalog_route(e.request) AS route,
@@ -44,7 +45,7 @@ RETURNS SETOF recruiting_contact_lookup_facts LANGUAGE sql STABLE AS $$
     WHERE o.url IS NOT NULL AND o.url <> ''
 $$;
 
-CREATE FUNCTION project_contact_lookup_effect() RETURNS trigger
+CREATE OR REPLACE FUNCTION project_contact_lookup_effect() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
   DELETE FROM public.recruiting_contact_lookup_facts WHERE effect_id=NEW.id;
@@ -52,13 +53,6 @@ BEGIN
   RETURN NULL;
 END
 $$;
-CREATE TRIGGER project_contact_lookup_insert AFTER INSERT ON external_effects FOR EACH ROW
-WHEN (NEW.status='completed' AND usage_catalog_route(NEW.request)->>'toolName'='native_find_emails')
-EXECUTE FUNCTION project_contact_lookup_effect();
-CREATE TRIGGER project_contact_lookup_update AFTER UPDATE OF request,result,status,"runId","spaceId","createdAt" ON external_effects FOR EACH ROW
-WHEN ((OLD.status='completed' AND usage_catalog_route(OLD.request)->>'toolName'='native_find_emails')
-   OR (NEW.status='completed' AND usage_catalog_route(NEW.request)->>'toolName'='native_find_emails'))
-EXECUTE FUNCTION project_contact_lookup_effect();
 
 -- Rebuild from the receipts so people without an address and every lookup outcome are present.
 DELETE FROM recruiting_contact_lookup_facts;
