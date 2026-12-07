@@ -771,7 +771,11 @@ export async function createApp(
   app.get("/api/auth/capabilities", async (c) => {
     return c.json({
       sso: env.oidc
-        ? { name: env.oidc.name, availability: auth.ssoAvailability() ?? "checking" }
+        ? {
+            name: env.oidc.name,
+            availability: auth.ssoAvailability() ?? "checking",
+            ...(env.oidc.domains ? { domains: env.oidc.domains } : {}),
+          }
         : null,
       passwordAuth: env.passwordAuth !== false,
       google: Boolean(env.google),

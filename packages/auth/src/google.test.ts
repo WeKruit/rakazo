@@ -155,7 +155,7 @@ describe("Google sign-in", () => {
     expect(state.db.user).toHaveLength(0);
   });
 
-  it("does not take over an existing password account with the same email", async () => {
+  it("replaces an unproven password on the same email with the verified Google sign-in", async () => {
     policy = { signupsEnabled: true, signupAllowlist: "" };
     const local = await request("/sign-up/email", {
       email: "new@gmail.test",
@@ -165,8 +165,15 @@ describe("Google sign-in", () => {
     expect(local.status).toBe(200);
     cookies = "";
     const response = await signInWithGoogle();
-    expect(response.headers.get("location")).toContain("account_not_linked");
-    expect(state.db.account).toHaveLength(1);
+    expect(response.headers.get("location")).toBe(`${origin}/app`);
+    expect(state.db.user).toMatchObject([{ email: "new@gmail.test", emailVerified: true }]);
+    expect(state.db.account?.map((account) => account.providerId)).toEqual(["google"]);
+    cookies = "";
+    const password = await request("/sign-in/email", {
+      email: "new@gmail.test",
+      password: "test-password-123",
+    });
+    expect(password.status).toBe(401);
   });
 
   it("signs a verified existing account in with the same verified Google email", async () => {

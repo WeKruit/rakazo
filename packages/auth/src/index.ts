@@ -276,8 +276,9 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
     trustedOrigins: [...buildTrustedOrigins(env), "rakazo://"],
     account: {
       encryptOAuthTokens: true,
-      // A verified Google sign-in for a verified existing account signs in to that account.
-      accountLinking: { enabled: true, trustedProviders: [] },
+      // One account per email: a verified Google sign-in signs in to the account with that
+      // email. The account hook below drops an unproven password on it first.
+      accountLinking: { enabled: true, trustedProviders: [], requireLocalEmailVerified: false },
     },
     rateLimit: authRateLimitOptions(),
     database: prismaAdapter(prisma, { provider: "postgresql" }),
@@ -309,6 +310,13 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
               .catch((error) => env.onEmailError?.(error));
           }
         : undefined,
+      // Sign-up with a registered email answers like a new sign-up (no enumeration) and tells
+      // the mailbox owner how to get in instead.
+      onExistingUserSignUp: env.email
+        ? async ({ user }) => {
+            await env.email!.send(existingAccountEmail(user.email, env.webOrigin));
+          }
+        : undefined,
     },
     emailVerification: {
       sendOnSignIn: true,
@@ -319,7 +327,7 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
             const verificationUrl = new URL(url);
             verificationUrl.searchParams.set(
               "callbackURL",
-              new URL("/sign-in", env.webOrigin).href,
+              new URL("/sign-in?verified=1", env.webOrigin).href,
             );
             await env.email!.send(verificationEmail(user.email, verificationUrl.href));
           }
@@ -605,6 +613,22 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
           },
         },
       },
+      account: {
+        create: {
+          after: async (account, ctx) => {
+            // Google proves mailbox ownership; a password nobody proved may belong to someone
+            // who pre-registered this email, so the proven sign-in replaces it and revokes its
+            // sessions. The owner can set a password again through reset (Firebase Auth rule).
+            if (account.providerId !== "google" || !ctx) return;
+            const adapter = ctx.context.internalAdapter;
+            const user = await adapter.findUserById(account.userId);
+            if (!user || user.emailVerified) return;
+            const credential = await adapter.findCredentialAccount(account.userId);
+            if (credential) await adapter.deleteAccount(credential.id);
+            await adapter.deleteUserSessions(account.userId);
+          },
+        },
+      },
       user: {
         create: {
           before: async (user) => {
@@ -627,6 +651,17 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
     ssoAvailability: () => discovery?.availability(),
     disposeOidcDiscovery: () => discovery?.dispose(),
   });
+}
+
+export function existingAccountEmail(email: string, webOrigin: string): TransactionalEmail {
+  const signIn = new URL("/sign-in", webOrigin).href;
+  const reset = new URL("/forgot-password", webOrigin).href;
+  return {
+    to: email,
+    subject: "You already have a WeKruit Headhunter account",
+    text: `Someone tried to create a WeKruit Headhunter account with this email, which already has one.\n\nSign in: ${signIn}\nForgot your password? ${reset}\n\nIf this wasn't you, ignore this email.`,
+    html: `<p>Someone tried to create a WeKruit Headhunter account with this email, which already has one.</p><p><a href="${escapeHtml(signIn)}">Sign in</a> or <a href="${escapeHtml(reset)}">reset your password</a>.</p><p>If this wasn't you, ignore this email.</p>`,
+  };
 }
 
 export function verificationEmail(email: string, url: string): TransactionalEmail {

@@ -404,7 +404,7 @@ describe("identity trust through auth endpoints", () => {
     expect(f.data.user![0]!.emailVerified).toBe(false);
     const verified = await f.verify();
     expect(verified.status).toBe(302);
-    expect(verified.headers.get("location")).toBe("http://web.example.test/sign-in");
+    expect(verified.headers.get("location")).toBe("http://web.example.test/sign-in?verified=1");
     expect(verified.headers.get("set-cookie")).toBeNull();
     expect(f.data.user![0]!.emailVerified).toBe(true);
     expect(bootstrapUserSpace).not.toHaveBeenCalled();
@@ -424,7 +424,13 @@ describe("identity trust through auth endpoints", () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ token: null, user: { emailVerified: false } });
     expect(f.data.session).toHaveLength(0);
-    expect(bootstrapUserSpace).not.toHaveBeenCalled();
+    expect(bootstrapUserSpace).not.toHaveBeenCalled();    const again = await f.signup("anyone@elsewhere.test");
+    expect(again.status).toBe(200);
+    expect(f.data.user).toHaveLength(1);
+    expect(f.messages.at(-1)).toMatchObject({
+      to: "anyone@elsewhere.test",
+      subject: "You already have a WeKruit Headhunter account",
+    });
   });
 
   it("rechecks policy before admitting a verified but unprovisioned signup", async () => {
