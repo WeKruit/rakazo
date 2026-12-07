@@ -143,6 +143,23 @@ export function readInstantlyEmailPage(payload: unknown): InstantlyEmailPage | n
   return parsed.success ? parsed.data : null;
 }
 
+/**
+ * A sending mailbox can also carry other accounts' campaigns (one mailbox, several workspaces'
+ * sends). Drop their emails from a mailbox page, in place, keeping the account's own campaigns and
+ * mail outside any campaign, so they stay unseen without refusing the account's own mail.
+ */
+export function keepOwnCampaignEmails(
+  page: InstantlyEmailPage,
+  raw: { items: unknown[] },
+  campaignIds: readonly string[],
+): void {
+  const kept = page.items.map(
+    (email) => !email.campaign_id || campaignIds.includes(email.campaign_id),
+  );
+  page.items = page.items.filter((_, i) => kept[i]);
+  raw.items = raw.items.filter((_, i) => kept[i]);
+}
+
 /** The reply endpoint addresses the sender of the selected message. Old records can omit ue_type. */
 export function receivedInstantlyAnchor(email: {
   ue_type?: unknown;

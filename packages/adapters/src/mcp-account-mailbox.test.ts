@@ -220,6 +220,13 @@ describe("account conversation mailbox permissions", () => {
           const query = new URL(logicalHref(...f.rest.mock.calls[0]!)).searchParams;
           expect(query.has("campaign_id")).toBe(false);
           if (contact) expect(query.get("lead")).toBe(mail.from_address_email);
+        } else if (scenario === "foreign campaign") {
+          // Another account's campaign on the same sending mailbox stays unseen without
+          // refusing the account's own mail on that page.
+          expect(events).toMatchObject([
+            { type: "result", data: { structuredContent: { page: { items: [] } } } },
+          ]);
+          expect(JSON.stringify(events)).not.toContain(mail.body.text);
         } else {
           expect(events).toMatchObject([{ type: "error" }]);
           expect(JSON.stringify(events)).not.toContain(mail.body.text);
