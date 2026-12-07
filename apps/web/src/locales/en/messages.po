@@ -83,8 +83,8 @@ msgstr "{0} minutes"
 
 #. placeholder {0}: status.quantity
 #: src/pages/MailboxPurchase.tsx
-msgid "{0} paid · {price} each per month"
-msgstr "{0} paid · {price} each per month"
+msgid "{0} paid"
+msgstr "{0} paid"
 
 #. placeholder {0}: status.quantity
 #. placeholder {1}: i18n.date(status.currentPeriodEndsAt, { dateStyle: "medium" })
@@ -112,6 +112,14 @@ msgstr "{0} saved source rows"
 msgid "{0} statuses"
 msgstr "{0} statuses"
 
+#: src/pages/MailboxPurchase.tsx
+msgid "{addresses} addresses · {total}"
+msgstr "{addresses} addresses · {total}"
+
+#: src/pages/MailboxPurchase.tsx
+msgid "{addresses} addresses · {total} · {setupTotal} once"
+msgstr "{addresses} addresses · {total} · {setupTotal} once"
+
 #: src/pages/ArtifactFolders.tsx
 msgid "{count, plural, one {# file} other {# files}}"
 msgstr "{count, plural, one {# file} other {# files}}"
@@ -138,8 +146,12 @@ msgid "{minutes}m ago"
 msgstr "{minutes}m ago"
 
 #: src/pages/MailboxPurchase.tsx
-msgid "{price} each per month. Ready to send as soon as you pay."
-msgstr "{price} each per month. Ready to send as soon as you pay."
+msgid "{perPack} addresses on a new domain: {price}, plus {setup} once for the domain."
+msgstr "{perPack} addresses on a new domain: {price}, plus {setup} once for the domain."
+
+#: src/pages/MailboxPurchase.tsx
+msgid "{perPack} addresses on a new domain: {price}."
+msgstr "{perPack} addresses on a new domain: {price}."
 
 #: src/pages/BillingSettingsPanel.tsx
 msgid "{seats, plural, one {# seat} other {# seats}}"
@@ -268,6 +280,7 @@ msgstr "Activity history is unavailable from some sources."
 msgid "Actor not recorded"
 msgstr "Actor not recorded"
 
+#: src/pages/MailboxPurchase.tsx
 #: src/pages/PluginsOverlay.tsx
 #: src/pages/RoutineList.tsx
 #: src/pages/ScratchpadSection.tsx
@@ -278,6 +291,10 @@ msgstr "Add"
 #: src/pages/RoutineList.tsx
 msgid "Add {0}"
 msgstr "Add {0}"
+
+#: src/pages/MailboxPurchase.tsx
+msgid "Add {addedAddresses} sending addresses?"
+msgstr "Add {addedAddresses} sending addresses?"
 
 #: src/pages/recruiting/CandidatePresentation.tsx
 msgid "Add {name} to shortlist"
@@ -954,10 +971,6 @@ msgstr "Card view"
 msgid "Certifications"
 msgstr "Certifications"
 
-#: src/pages/MailboxPurchase.tsx
-msgid "Change"
-msgstr "Change"
-
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Change password"
 msgstr "Change password"
@@ -969,10 +982,6 @@ msgstr "Change the address"
 #: src/pages/recruiting/InterviewCalendar.tsx
 msgid "Change the date range or status to review saved records. Empty space does not confirm availability."
 msgstr "Change the date range or status to review saved records. Empty space does not confirm availability."
-
-#: src/pages/MailboxPurchase.tsx
-msgid "Change to {quantity} sending addresses?"
-msgstr "Change to {quantity} sending addresses?"
 
 #: src/pages/recruiting/RecruitingRoleTab.tsx
 msgid "Changes could not be saved."
@@ -4531,8 +4540,8 @@ msgid "Payment details"
 msgstr "Payment details"
 
 #: src/pages/MailboxPurchase.tsx
-msgid "Payment received. Your sending addresses are ready."
-msgstr "Payment received. Your sending addresses are ready."
+msgid "Payment received. Your new sending addresses are being set up."
+msgstr "Payment received. Your new sending addresses are being set up."
 
 #: src/pages/recruiting/CandidatePresentation.tsx
 msgid "Pending approval"
@@ -6552,10 +6561,6 @@ msgstr "Tools"
 msgid "Total"
 msgstr "Total"
 
-#: src/pages/MailboxPurchase.tsx
-msgid "Total {total} per month"
-msgstr "Total {total} per month"
-
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Treat this as a location request in the draft. Verify the selected event type supports it before proposing a booking; do not override its configured location."
 msgstr "Treat this as a location request in the draft. Verify the selected event type supports it before proposing a booking; do not override its configured location."
@@ -6941,8 +6946,12 @@ msgid "You can close this window."
 msgstr "You can close this window."
 
 #: src/pages/MailboxPurchase.tsx
-msgid "Your monthly total becomes {total}. This month is adjusted for the days left."
-msgstr "Your monthly total becomes {total}. This month is adjusted for the days left."
+msgid "You pay {setupTotal} for the new domains and the rest of this month now. Your monthly total becomes {total}."
+msgstr "You pay {setupTotal} for the new domains and the rest of this month now. Your monthly total becomes {total}."
+
+#: src/pages/MailboxPurchase.tsx
+msgid "You pay for the rest of this month now. Your monthly total becomes {total}."
+msgstr "You pay for the rest of this month now. Your monthly total becomes {total}."
 
 #: src/pages/Welcome.tsx
 msgid "Your recruiting assistant finds candidates, shows why each one fits, drafts outreach you approve, and books interviews on your calendar."

@@ -1,10 +1,18 @@
 import { ORPCError } from "@orpc/server";
-import type { BillingPrice, BillingProvider } from "@rakazo/adapter-kit";
+import type {
+  BackgroundJob,
+  BillingOneTimePrice,
+  BillingPrice,
+  BillingProvider,
+} from "@rakazo/adapter-kit";
+import { mailboxOrderJob } from "@rakazo/adapter-kit";
+import { mailboxOrderDue } from "@rakazo/adapters";
 import type { Actor, MailboxPurchaseStatus } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import {
   createMailboxPurchase,
   hasBillingAccess,
+  MAILBOXES_PER_PACK,
   mailboxPurchaseForUser,
   syncMailboxPurchase,
 } from "@rakazo/db";
@@ -15,12 +23,14 @@ const PRICE_CACHE_MS = 60 * 60 * 1000;
 
 /**
  * Extra sending mailboxes an account pays for (docs/superpowers/plans/2026-12-07-mailbox-purchase.md):
- * one quantity on the mailbox price, on the account's own billing customer. The plan read adds the
- * paid quantity to the account's mailbox limit; delivery happens on the account's mail actions.
+ * packs of five on one new domain, a quantity on the pack price plus the one-time setup price per
+ * pack bought, on the account's own billing customer. The plan read adds the paid mailboxes to the
+ * account's limit; a paid pack the account has no order for yet starts the order job.
  */
 export interface MailboxBillingService {
   status(actor: Actor): Promise<MailboxPurchaseStatus>;
-  buy(actor: Actor, quantity: number): Promise<{ url: string | null; quantity: number }>;
+  /** Raises the account's packs to `packs` in all; fewer packs go through the billing portal. */
+  buy(actor: Actor, packs: number): Promise<{ url: string | null; packs: number }>;
   manage(actor: Actor): Promise<{ url: string }>;
   /** Re-reads the customer's mailbox subscription; false for a customer that is not one of ours. */
   sync(customerId: string): Promise<boolean>;
@@ -30,13 +40,33 @@ export interface MailboxBillingService {
 export function createMailboxBillingService(deps: {
   prisma: PrismaClient;
   provider: BillingProvider;
-  /** The mailbox price; a subscription to another price is not a mailbox purchase. */
+  /** The pack price; a subscription to another price is not a mailbox purchase. */
   priceId: string;
+  /** Charged once per pack bought (its domain); none when unset. */
+  setupPriceId?: string;
+  jobs: { enqueue(job: BackgroundJob): Promise<void> };
   webOrigin: string;
 }): MailboxBillingService {
   const { prisma, provider } = deps;
   const settingsUrl = `${deps.webOrigin}/app?settings=usage`;
   let cachedPrice: { value: BillingPrice; expiresAt: number } | undefined;
+  let cachedSetupPrice: { value: BillingOneTimePrice; expiresAt: number } | undefined;
+
+  async function setupPrice(): Promise<BillingOneTimePrice | null> {
+    if (!deps.setupPriceId) return null;
+    if (cachedSetupPrice && cachedSetupPrice.expiresAt > Date.now()) return cachedSetupPrice.value;
+    try {
+      const value = await provider.getOneTimePrice(deps.setupPriceId);
+      cachedSetupPrice = { value, expiresAt: Date.now() + PRICE_CACHE_MS };
+      return value;
+    } catch (error) {
+      getLogger().error("mailbox setup price lookup failed", error);
+      return null;
+    }
+  }
+
+  const setupItem = (quantity: number) =>
+    deps.setupPriceId && quantity > 0 ? { priceId: deps.setupPriceId, quantity } : undefined;
 
   async function price(): Promise<BillingPrice | null> {
     if (cachedPrice && cachedPrice.expiresAt > Date.now()) return cachedPrice.value;
@@ -50,23 +80,36 @@ export function createMailboxBillingService(deps: {
     }
   }
 
-  function sync(customerId: string) {
-    return syncMailboxPurchase(prisma, customerId, deps.priceId, () =>
+  async function sync(customerId: string) {
+    const ours = await syncMailboxPurchase(prisma, customerId, deps.priceId, () =>
       provider.getCustomerSubscription(customerId),
     );
+    if (!ours) return false;
+    const purchase = await prisma.accountMailboxPurchase.findUnique({
+      where: { customerId },
+      select: { userId: true },
+    });
+    if (purchase && (await mailboxOrderDue(prisma, purchase.userId)))
+      await deps.jobs.enqueue(mailboxOrderJob(purchase.userId));
+    return true;
   }
 
   return {
     async status(actor) {
-      const [purchase, currentPrice] = await Promise.all([
+      const [purchase, currentPrice, currentSetupPrice] = await Promise.all([
         mailboxPurchaseForUser(prisma, actor.userId),
         price(),
+        setupPrice(),
       ]);
       const active = hasBillingAccess(purchase?.status ?? null);
+      const quantity = active ? (purchase?.quantity ?? 0) : 0;
       return {
         enabled: true,
         price: currentPrice,
-        quantity: active ? (purchase?.quantity ?? 0) : 0,
+        setupPrice: currentSetupPrice,
+        mailboxesPerPack: MAILBOXES_PER_PACK,
+        packs: Math.floor(quantity / MAILBOXES_PER_PACK),
+        quantity,
         state: (purchase?.status ?? "none") as MailboxPurchaseStatus["state"],
         currentPeriodEndsAt: purchase?.currentPeriodEndsAt?.toISOString() ?? null,
         cancelAtPeriodEnd: purchase?.cancelAtPeriodEnd ?? false,
@@ -74,18 +117,29 @@ export function createMailboxBillingService(deps: {
       };
     },
 
-    async buy(actor, quantity) {
+    async buy(actor, packs) {
       let purchase = await mailboxPurchaseForUser(prisma, actor.userId);
       if (purchase) {
         // Decide from the provider, not a snapshot a missed webhook may have left stale.
         await sync(purchase.customerId);
         purchase = await mailboxPurchaseForUser(prisma, actor.userId);
       }
-      if (purchase?.subscriptionItemId && hasBillingAccess(purchase.status)) {
-        // A paying account changes its quantity; the provider prorates it.
-        await provider.updateSeats(purchase.subscriptionItemId, quantity);
+      if (
+        purchase?.subscriptionItemId &&
+        purchase.subscriptionId &&
+        hasBillingAccess(purchase.status)
+      ) {
+        // A paying account adds packs: the prorated packs and each new domain are charged now, and
+        // the order starts once the payment went through.
+        const current = Math.floor(purchase.quantity / MAILBOXES_PER_PACK);
+        if (packs <= current)
+          throw new ORPCError("BAD_REQUEST", { message: "Fewer packs are changed in billing" });
+        await provider.updateSeats(purchase.subscriptionItemId, packs, {
+          subscriptionId: purchase.subscriptionId,
+          oneTime: setupItem(packs - current),
+        });
         await sync(purchase.customerId);
-        return { url: null, quantity };
+        return { url: null, packs };
       }
       if (!purchase) {
         const { customerId } = await provider.createCustomer({
@@ -96,11 +150,12 @@ export function createMailboxBillingService(deps: {
       }
       const { url } = await provider.createCheckout({
         customerId: purchase.customerId,
-        seats: quantity,
+        seats: packs,
+        oneTime: setupItem(packs),
         successUrl: `${deps.webOrigin}${BILLING_RETURN_PATH}?next=usage`,
         cancelUrl: settingsUrl,
       });
-      return { url, quantity };
+      return { url, packs };
     },
 
     async manage(actor) {

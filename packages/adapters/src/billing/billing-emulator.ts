@@ -1,5 +1,6 @@
 import type {
   BillingCheckoutRequest,
+  BillingOneTimeItem,
   BillingPrice,
   BillingProvider,
   BillingSubscriptionSnapshot,
@@ -25,6 +26,7 @@ export class BillingEmulator implements BillingProvider {
   readonly price: BillingPrice;
   readonly customers = new Map<string, { email: string; organizationId?: string; userId?: string }>();
   readonly checkouts = new Map<string, BillingCheckoutRequest>();
+  readonly oneTimeCharges: ({ subscriptionItemId: string } & BillingOneTimeItem)[] = [];
   readonly subscriptions: EmulatedSubscription[] = [];
   private readonly now: () => number;
   private sequence = 0;
@@ -50,6 +52,10 @@ export class BillingEmulator implements BillingProvider {
 
   async getPrice() {
     return { ...this.price };
+  }
+
+  async getOneTimePrice(_priceId: string) {
+    return { amount: this.price.amount, currency: this.price.currency };
   }
 
   async createCustomer(
@@ -85,12 +91,17 @@ export class BillingEmulator implements BillingProvider {
     return { ...snapshot };
   }
 
-  async updateSeats(subscriptionItemId: string, seats: number) {
+  async updateSeats(
+    subscriptionItemId: string,
+    seats: number,
+    charge?: { subscriptionId: string; oneTime?: BillingOneTimeItem },
+  ) {
     const subscription = this.subscriptions.find(
       (s) => s.subscriptionItemId === subscriptionItemId,
     );
     if (!subscription) throw new Error(`Unknown subscription item ${subscriptionItemId}`);
     subscription.seats = seats;
+    if (charge?.oneTime) this.oneTimeCharges.push({ subscriptionItemId, ...charge.oneTime });
   }
 
   async cancelCustomerSubscriptions(customerId: string) {

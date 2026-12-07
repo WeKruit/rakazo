@@ -1735,8 +1735,14 @@ export const BillingStatusSchema = z.object({
 export const MailboxPurchaseStatusSchema = z.object({
   /** False while this deployment sells no mailboxes. */
   enabled: z.boolean(),
+  /** Per pack and period. */
   price: BillingStatusSchema.shape.price,
-  /** Mailboxes paid for now (0 without an active subscription). */
+  /** Charged once per pack bought; null when none or unknown. */
+  setupPrice: z.object({ amount: z.number().int(), currency: z.string() }).nullable(),
+  mailboxesPerPack: z.number().int().positive(),
+  /** Packs paid for now (0 without an active subscription). */
+  packs: z.number().int().nonnegative(),
+  /** Mailboxes those packs hold. */
   quantity: z.number().int().nonnegative(),
   state: BillingStatusSchema.shape.state,
   currentPeriodEndsAt: z.string().nullable(),

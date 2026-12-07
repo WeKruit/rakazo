@@ -54,6 +54,7 @@ const payloadSchemas = {
     email: z.email(),
     since: z.iso.datetime({ offset: true }),
   }),
+  "mailbox.order": z.object({ userId: z.string().min(1) }),
   "thread.reply_check": z.object({ threadId: z.string().min(1) }),
   "notification.retry": z.object({
     runId: z.string().min(1),
@@ -276,6 +277,20 @@ export function sendingMailboxWaitJob(
     replaceKey: `sending_mailbox.wait:${payload.threadId}:${payload.email}`,
     keepExisting: true,
     availableAt,
+  };
+}
+
+/**
+ * One order job per account: it places the orders the account paid for and adopts the delivered
+ * mailboxes. A later request while one waits (say, for delivery) leaves that one alone.
+ */
+export function mailboxOrderJob(userId: string, availableAt?: Date): BackgroundJob {
+  return {
+    name: "mailbox.order",
+    payload: { userId },
+    replaceKey: `mailbox.order:${userId}`,
+    keepExisting: !availableAt,
+    ...(availableAt ? { availableAt } : {}),
   };
 }
 

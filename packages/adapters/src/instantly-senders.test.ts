@@ -988,18 +988,19 @@ it("keeps an account that already sends from its own campaigns' mailbox out of t
   expect(plan.pool).toEqual(["pool@product.test"]);
 });
 
-it("gives an account each mailbox it paid for on its next mail action", async () => {
-  const f = fixture(3, false);
-  for (const email of ["a@product.test", "b@product.test", "c@product.test", "d@product.test"])
+it("takes only the plan's first address from the pool; paid ones come from their own order", async () => {
+  // The limit already includes the paid five (rakazo_account_plan adds them).
+  const f = fixture(6, false);
+  for (const email of ["a@product.test", "b@product.test", "c@product.test"])
     f.accounts.set(email, { email, first_name: "Pool", status: 1, setup_pending: false });
-  plan.pool.push("a@product.test", "b@product.test", "c@product.test", "d@product.test");
-  // Free plan (1) plus two paid.
-  plan.purchased = 2;
+  plan.pool.push("a@product.test", "b@product.test", "c@product.test");
+  // Free plan (1) plus one paid pack of five.
+  plan.purchased = 5;
   const read = await ensureSendingIdentity(f.prisma, f.rest, context, "source", {
     operation: "read",
   });
-  expect((read as { senders: unknown[] }).senders).toHaveLength(3);
-  expect(plan.pool).toEqual(["d@product.test"]);
+  expect((read as { senders: unknown[] }).senders).toHaveLength(1);
+  expect(plan.pool).toEqual(["b@product.test", "c@product.test"]);
 });
 
 it("leaves the pool alone for an account plan limits do not apply to", async () => {

@@ -63,6 +63,37 @@ describe("Stripe billing HTTP boundary", () => {
     expect(wire.requests.at(-1)!.form["subscription_data[trial_period_days]"]).toBe("14");
   });
 
+  it("charges a one-time item per unit at checkout and with an added quantity at once", async () => {
+    const { wire, provider } = setup();
+    const { customerId } = await provider.createCustomer({ email: "a@example.com", userId: "u_1" });
+    const oneTime = { priceId: "price_domain", quantity: 1 };
+    await provider.createCheckout({ customerId, seats: 1, oneTime, ...urls });
+    expect(wire.requests.at(-1)!.form).toMatchObject({
+      "line_items[1][price]": "price_domain",
+      "line_items[1][quantity]": "1",
+    });
+    expect(await provider.getOneTimePrice("price_domain")).toEqual({
+      amount: 5000,
+      currency: "usd",
+    });
+
+    const subscriptionId = wire.completeCheckout(customerId);
+    const snapshot = (await provider.getCustomerSubscription(customerId))!;
+    await provider.updateSeats(snapshot.subscriptionItemId, 3, {
+      subscriptionId,
+      oneTime: { priceId: "price_domain", quantity: 2 },
+    });
+    expect(wire.requests.at(-1)!.form).toMatchObject({
+      "items[0][id]": snapshot.subscriptionItemId,
+      "items[0][quantity]": "3",
+      "add_invoice_items[0][price]": "price_domain",
+      "add_invoice_items[0][quantity]": "2",
+      proration_behavior: "always_invoice",
+      payment_behavior: "error_if_incomplete",
+    });
+    expect((await provider.getCustomerSubscription(customerId))?.seats).toBe(3);
+  });
+
   it("expires unfinished checkouts, including past the first page, and leaves a paid one", async () => {
     const { wire, provider } = setup();
     wire.pageSize = 1;
@@ -182,12 +213,17 @@ describe("stripeBillingConfigsFromEnv", () => {
       seats: { secretKey: "sk_test_fake", webhookSecret: "whsec_fake", priceId: "price_fake" },
     });
     expect(
-      stripeBillingConfigsFromEnv({ ...account, stripeMailboxPriceId: "price_mailbox" }),
+      stripeBillingConfigsFromEnv({
+        ...account,
+        stripeMailboxPriceId: "price_mailbox",
+        stripeMailboxSetupPriceId: "price_domain",
+      }),
     ).toEqual({
       mailboxes: {
         secretKey: "sk_test_fake",
         webhookSecret: "whsec_fake",
         priceId: "price_mailbox",
+        setupPriceId: "price_domain",
       },
     });
   });

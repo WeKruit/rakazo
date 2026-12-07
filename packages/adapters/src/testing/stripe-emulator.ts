@@ -99,6 +99,15 @@ export class StripeEmulator {
         currency: "usd",
         recurring: { interval: "month", interval_count: 1 },
       });
+    const oneTime = /^\/v1\/prices\/([^/]+)$/.exec(path);
+    if (method === "GET" && oneTime)
+      return Response.json({
+        id: decodeURIComponent(oneTime[1]!),
+        object: "price",
+        unit_amount: 5000,
+        currency: "usd",
+        recurring: null,
+      });
     if (method === "POST" && path === "/v1/customers") {
       const id = `cus_fake_${this.customers.size + 1}`;
       const customer = { id, object: "customer", email: form.email, metadata: {} };
@@ -174,6 +183,15 @@ export class StripeEmulator {
       return Response.json(found);
     }
     const subscription = /^\/v1\/subscriptions\/([^/]+)$/.exec(path);
+    if (method === "POST" && subscription) {
+      // A subscription update: item quantities; invoice items are recorded in the request log.
+      const found = this.subscriptions.find((s) => s.id === decodeURIComponent(subscription[1]!));
+      if (!found) return stripeError(404, "No such subscription");
+      const changed = found.items.data.find((i) => i.id === form["items[0][id]"]);
+      if (!changed) return stripeError(400, "No such subscription item");
+      changed.quantity = Number(form["items[0][quantity]"]);
+      return Response.json(found);
+    }
     if (method === "DELETE" && subscription) {
       const found = this.subscriptions.find((s) => s.id === decodeURIComponent(subscription[1]!));
       if (!found) return stripeError(404, "No such subscription");
