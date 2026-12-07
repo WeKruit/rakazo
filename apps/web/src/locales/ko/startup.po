@@ -1190,6 +1190,10 @@ msgid "Connect account"
 msgstr ""
 
 #: src/components/integrations/IntegrationSetup.tsx
+msgid "Connect an app"
+msgstr ""
+
+#: src/components/integrations/IntegrationSetup.tsx
 msgid "Connected"
 msgstr "연결됨"
 

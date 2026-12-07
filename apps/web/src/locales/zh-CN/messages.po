@@ -439,10 +439,6 @@ msgstr "已允许一次"
 msgid "Allowed site"
 msgstr "允许的网站"
 
-#: src/components/LiveWork.tsx
-msgid "Always"
-msgstr "以后都这样"
-
 #: src/components/AskCard.tsx
 msgid "Always allow this tool"
 msgstr "始终允许此工具"
@@ -573,10 +569,6 @@ msgid "Asking a specialist"
 msgstr "正在请专员协助"
 
 #: src/components/LiveWork.tsx
-msgid "Assessed candidates"
-msgstr "评估了候选人"
-
-#: src/components/LiveWork.tsx
 msgid "Assessing candidates"
 msgstr "评估候选人"
 
@@ -665,7 +657,6 @@ msgstr "等待反馈"
 msgid "Awaiting your approval"
 msgstr "待你审批"
 
-#: src/pages/Artifacts.tsx
 #: src/pages/PluginsOverlay.tsx
 #: src/pages/recruiting/DetailPanel.tsx
 #: src/pages/recruiting/SchedulingPlan.tsx
@@ -1248,6 +1239,10 @@ msgstr "确认发送"
 #: src/components/AskCard.tsx
 msgid "Confirm calendar change"
 msgstr "确认日历修改"
+
+#: src/components/AskCard.tsx
+msgid "Send invitation"
+msgstr "发送邀请"
 
 #: src/pages/KnowledgeSection.tsx
 msgid "Confirm delete"
@@ -2309,10 +2304,6 @@ msgstr "草稿"
 msgid "Draft a proposed-times email for review in the selected original conversation. Read the original conversation first and preserve its exact reply recipients, mailbox, candidate and role. Save the draft through the existing correspondence draft workflow. Do not send, book or create calendar events. These are alternatives for one interview, not confirmed bookings."
 msgstr "在选定的原始对话中起草一封提议面试时间的邮件供审核。先阅读原始对话，保留确切的回复收件人、邮箱、候选人和岗位。通过现有邮件草稿流程保存草稿。不要发送邮件、预约或创建日历事件。这些是同一场面试的备选时间，不是已确认的预约。"
 
-#: src/pages/RecruitingCorrespondence.tsx
-msgid "Draft a reply to this email."
-msgstr "帮我起草这封邮件的回复。"
-
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "Draft an email sequence from this role's saved brief. Show all steps for review; do not add recipients or send."
 msgstr "根据此岗位已保存的需求起草邮件序列。展示所有步骤供审核，不添加收件人或发送邮件。"
@@ -2332,10 +2323,6 @@ msgstr "已请求起草"
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Draft saved"
 msgstr "草稿已保存"
-
-#: src/components/LiveWork.tsx
-msgid "Drafted an email"
-msgstr "起草了邮件"
 
 #: src/components/LiveWork.tsx
 msgid "Drafting email"
@@ -2417,10 +2404,6 @@ msgstr "仅起草邮件，不预约时间。"
 #: src/pages/recruiting/ActivityTab.tsx
 msgid "Email failed to send"
 msgstr "邮件发送失败"
-
-#: src/components/LiveWork.tsx
-msgid "Email me"
-msgstr "发邮件提醒我"
 
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Email missing"
@@ -2624,10 +2607,6 @@ msgid "File preview"
 msgstr "文件预览"
 
 #: src/pages/Artifacts.tsx
-msgid "Files"
-msgstr "文件"
-
-#: src/pages/Artifacts.tsx
 msgid "Filter by date"
 msgstr "按日期筛选"
 
@@ -2667,12 +2646,28 @@ msgid "Finding about {0} people"
 msgstr "正在找约 {0} 人"
 
 #: src/components/LiveWork.tsx
-msgid "Finding candidates"
-msgstr "寻找候选人"
+msgid "Still searching. Email you when it's done?"
+msgstr "还在找。找完后发邮件提醒你吗？"
 
 #: src/components/LiveWork.tsx
-msgid "Finding email addresses"
-msgstr "查找邮箱"
+msgid "Email me"
+msgstr "发邮件提醒我"
+
+#: src/components/LiveWork.tsx
+msgid "Keep waiting"
+msgstr "继续等"
+
+#: src/components/LiveWork.tsx
+msgid "Always"
+msgstr "以后都这样"
+
+#: src/components/LiveWork.tsx
+msgid "We'll email you when it's done."
+msgstr "找完后会发邮件提醒你。"
+
+#: src/components/LiveWork.tsx
+msgid "Finding candidates"
+msgstr "寻找候选人"
 
 #: src/components/LiveWork.tsx
 msgid "Finding people"
@@ -2708,10 +2703,6 @@ msgstr "跟进邮件"
 #: src/pages/recruiting/InterviewSchedule.tsx
 msgid "Found on your calendar"
 msgstr "来自你的日历"
-
-#: src/components/LiveWork.tsx
-msgid "Found the candidate"
-msgstr "找到了候选人"
 
 #: src/pages/ModelSettingsControls.tsx
 msgid "Free"
@@ -3118,10 +3109,6 @@ msgstr "刚刚"
 #: src/pages/shell/dialogs.tsx
 msgid "Keep memories"
 msgstr "保留记忆"
-
-#: src/components/LiveWork.tsx
-msgid "Keep waiting"
-msgstr "继续等"
 
 #: src/pages/RoutineEditor.tsx
 msgid "key"
@@ -4430,10 +4417,6 @@ msgstr "安排一次预约"
 msgid "Plan saved. Booking and sending still require approval."
 msgstr "安排已保存。预约和发送仍需批准。"
 
-#: src/components/LiveWork.tsx
-msgid "Planned the interview"
-msgstr "安排了面试"
-
 #: src/pages/recruiting/InterviewSchedule.tsx
 msgid "Planned, not sent"
 msgstr "已计划，未发送"
@@ -4488,6 +4471,10 @@ msgstr "首选联系方式"
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "Prepare adding contacts to the saved sequence \"{0}\" in this role. Show the exact recipients and saved emails before any send. If this sequence cannot be identified uniquely, ask me to select it. Do not substitute another sequence."
 msgstr "准备将联系人添加到此岗位已保存的邮件序列“{0}”。发送前展示确切的收件人及已保存的邮箱。如果无法唯一确定此邮件序列，请让我选择，不要替换为其他序列。"
+
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Draft a reply to this email."
+msgstr "帮我起草这封邮件的回复。"
 
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Prepare drafts"
@@ -4712,10 +4699,6 @@ msgstr "正在重新连接"
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Recorded availability"
 msgstr "已记录的可用时间"
-
-#: src/components/LiveWork.tsx
-msgid "Recorded feedback"
-msgstr "记录了反馈"
 
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Recorded times"
@@ -5297,6 +5280,10 @@ msgstr "运行中"
 msgid "Running · Stop"
 msgstr "运行中 · 停止"
 
+#: src/components/LiveWork.tsx
+msgid "Working on it"
+msgstr "处理中"
+
 #: src/pages/RoutineEditor.tsx
 msgid "Running…"
 msgstr "正在运行…"
@@ -5357,7 +5344,6 @@ msgstr "已保存的候选人来源"
 msgid "Saved candidate totals"
 msgstr "已保存的候选人总数"
 
-#: src/components/LiveWork.tsx
 #: src/pages/recruiting/RecruitingLegacyResults.tsx
 msgid "Saved candidates"
 msgstr "已保存的候选人"
@@ -5422,10 +5408,6 @@ msgstr "已保存的来源报告"
 #: src/pages/recruiting/CandidatePresentation.tsx
 msgid "Saved source rows"
 msgstr "已保存的来源行"
-
-#: src/components/LiveWork.tsx
-msgid "Saved the role"
-msgstr "保存了岗位"
 
 #: src/pages/ScratchpadSection.tsx
 msgid "Saved, but list refresh failed"
@@ -5597,10 +5579,6 @@ msgid "Search: {0}"
 msgstr "搜索：{0}"
 
 #: src/components/LiveWork.tsx
-msgid "Searched candidates"
-msgstr "搜索了候选人"
-
-#: src/components/LiveWork.tsx
 msgid "Searching candidates"
 msgstr "正在搜索候选人"
 
@@ -5660,10 +5638,6 @@ msgstr "发送失败"
 #: src/pages/recruiting/CandidateFeedback.tsx
 msgid "Send feedback"
 msgstr "发送反馈"
-
-#: src/components/AskCard.tsx
-msgid "Send invitation"
-msgstr "发送邀请"
 
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Send on day"
@@ -6069,10 +6043,6 @@ msgstr "步骤"
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "Steps not reported"
 msgstr "未提供步骤"
-
-#: src/components/LiveWork.tsx
-msgid "Still searching. Email you when it's done?"
-msgstr "还在找。找完后发邮件提醒你吗？"
 
 #: src/pages/recruiting/CandidateFeedback.tsx
 msgid "Stop considering"
@@ -6607,10 +6577,6 @@ msgstr "等待中…"
 msgid "We couldn’t match this profile to one candidate in this role."
 msgstr "无法确认这份档案对应本岗位的哪位候选人。"
 
-#: src/components/LiveWork.tsx
-msgid "We'll email you when it's done."
-msgstr "找完后会发邮件提醒你。"
-
 #: src/pages/Paywall.tsx
 msgid "Web, desktop and mobile apps"
 msgstr "网页、桌面和移动应用"
@@ -6701,10 +6667,6 @@ msgid "Workflow status"
 msgstr "流程状态"
 
 #: src/components/LiveWork.tsx
-msgid "Working on it"
-msgstr "处理中"
-
-#: src/components/LiveWork.tsx
 msgid "Working…"
 msgstr "处理中…"
 
@@ -6735,3 +6697,39 @@ msgstr "你的任务"
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Your unsaved changes will be lost."
 msgstr "未保存的更改将丢失。"
+
+#: src/components/LiveWork.tsx
+msgid "Finding email addresses"
+msgstr "查找邮箱"
+
+#: src/components/LiveWork.tsx
+msgid "Searched candidates"
+msgstr "搜索了候选人"
+
+#: src/components/LiveWork.tsx
+msgid "Found the candidate"
+msgstr "找到了候选人"
+
+#: src/components/LiveWork.tsx
+msgid "Assessed candidates"
+msgstr "评估了候选人"
+
+#: src/components/LiveWork.tsx
+msgid "Drafted an email"
+msgstr "起草了邮件"
+
+#: src/components/LiveWork.tsx
+msgid "Planned the interview"
+msgstr "安排了面试"
+
+#: src/components/LiveWork.tsx
+msgid "Saved the role"
+msgstr "保存了岗位"
+
+#: src/components/LiveWork.tsx
+msgid "Recorded feedback"
+msgstr "记录了反馈"
+
+#: src/pages/Artifacts.tsx
+msgid "Files"
+msgstr "文件"
