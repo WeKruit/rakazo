@@ -78,7 +78,8 @@ export async function readTool(
     },
     { ...context, botId: assignment.botId },
   )) {
-    if (event.type === "error") throw new Error("mail read failed");
+    // Keep the connector's reason (a provider limit, a refused connection) in the job's error.
+    if (event.type === "error") throw new Error(`mail read failed: ${event.message}`);
     if (event.type === "result") {
       if (record(event.data)?.isError === true) throw Error("The mail provider refused this read");
       result = event.data;

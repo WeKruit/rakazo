@@ -12,6 +12,7 @@ const api = vi.hoisted(() => ({
   send: vi.fn(),
   answer: vi.fn(),
   messages: vi.fn(),
+  prepare: vi.fn(async () => ({ ok: true })),
 }));
 vi.mock("../../lib/rpc", () => ({ rpc: { threads: api } }));
 vi.mock("@lingui/react/macro", () => ({

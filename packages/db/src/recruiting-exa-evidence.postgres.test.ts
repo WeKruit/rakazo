@@ -628,6 +628,8 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
         const url = new URL(logicalHref(input, init));
         if (url.hostname === "mcp.exa.ai") return mcp(input, init);
         if (url.origin !== "https://api.exa.ai") throw new Error("Unexpected destination");
+        // Saving a page reads each person's own profile from the contents index; not a search.
+        if (url.pathname === "/contents") return Response.json({ results: [] });
         methods.push(String(init?.method));
         if (url.pathname === "/agent/runs" && init?.method === "POST")
           return Response.json({ id: providerId, status: "running" });

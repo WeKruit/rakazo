@@ -2646,6 +2646,26 @@ msgid "Finding about {0} people"
 msgstr ""
 
 #: src/components/LiveWork.tsx
+msgid "Still searching. Email you when it's done?"
+msgstr ""
+
+#: src/components/LiveWork.tsx
+msgid "Email me"
+msgstr ""
+
+#: src/components/LiveWork.tsx
+msgid "Keep waiting"
+msgstr ""
+
+#: src/components/LiveWork.tsx
+msgid "Always"
+msgstr ""
+
+#: src/components/LiveWork.tsx
+msgid "We'll email you when it's done."
+msgstr ""
+
+#: src/components/LiveWork.tsx
 msgid "Finding candidates"
 msgstr "Kandidaten finden"
 

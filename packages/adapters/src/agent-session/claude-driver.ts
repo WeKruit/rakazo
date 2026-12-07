@@ -94,6 +94,7 @@ import { isUniqueViolation } from "./tools/builtin/define.js";
 
 import { RoleHandoffs } from "./claude-role-handoff.js";
 import { firstProgressLine, showsItself } from "./claude-first-progress.js";
+import { ownSearchRunning } from "../work-estimate.js";
 
 const STATE = "claude-agent-sdk";
 type Source = {
@@ -464,7 +465,7 @@ async function runClaudeQuery(
       }
     }
   }
-  let afterRenew: (() => void) | undefined;
+  let afterRenew: (() => void | Promise<void>) | undefined;
   heartbeat = setInterval(() => {
     void renewSessionLease(db, lease)
       .then((held) => {
@@ -1223,10 +1224,15 @@ async function runClaudeQuery(
           pumping = undefined;
         });
     };
-    afterRenew = () => {
+    const idle = () =>
+      !run && !submitted.size && Date.now() - lastActivity >= SESSION_HOST_TIMING.idleEvictMs;
+    afterRenew = async () => {
       pump();
-      if (!run && !submitted.size && Date.now() - lastActivity >= SESSION_HOST_TIMING.idleEvictMs)
-        close();
+      if (!idle()) return;
+      // A people search this agent started wakes it on completion; reopening from storage costs
+      // several seconds, so the session waits for that wake, then idles out as usual.
+      if (await ownSearchRunning(db, key)) lastActivity = Date.now();
+      else if (idle()) close();
     };
     const addresses = await endpoint.addresses();
     // Approval resumes can start at the native tool result, after the ordinary run facts.
@@ -1328,7 +1334,7 @@ async function runClaudeQuery(
               ? "Answer questions about this role from its own records and finish once the requested outcome is clear. Keep internal handoffs private. When the recruiter explicitly requests checks across roles from this role, complete this role’s part and use native SendMessage to kruit in this turn for the outstanding roles. Include the recruiter’s exact request, originating role and your checked result. The recruiter can stay in this conversation."
               : "When a role relays the recruiter’s request for a cross-role check, obtain each outstanding role’s result and use native SendMessage to return the combined findings to the originating role.",
           ] : []),
-          "Use convert_interview_time with the originally stated local date and IANA zone before reporting a different local or UTC date/time. Recruiting operations, questions and approvals are on the recruiting MCP server. When asked which emails were sent or withheld, use read_send_receipts for each exact recipient address. Use scope account when the recruiter requests coverage across roles and follow the returned authorized route with the original request. In Kruit it covers sends approved in this chat and in the account’s active roles. For a confirmed Gmail send, its receipt identifies the outgoing message and thread on provider.sourceId. To show a correspondent’s replies, read that thread, select the incoming original by its author and requested time, and call get_message with its messageId and show true. For a particular outgoing original, select that sent message instead. For exact wording request FULL_CONTENT and show the selected message. The product displays its original text when supplied and links to the source. Refer to that original and label your own interpretation as a summary. Use get_thread or show false for background reconciliation. Use the actual human decisions and provider outcomes to report revised, approved, and discarded drafts. An empty filtered page cannot establish that no card or decision exists. Before attributing a role criterion to the recruiter or questioning who requested it, check their original words in the reporting role conversation. Use the verified recruiter excerpts in its report, or use search_history with scope mine and read_history with the matching threadId and messageId. A condition missing from the main chat can have been requested in the role. If the source is unresolved, describe that uncertainty. Use the native Skill tool with the listed plugin-qualified name to open the current procedure for the task before composing a result. Native ListAgents and SendMessage address persistent peers. new_role binds the selected recruiter message and returns the role address and its readiness. When ready, send the assignment directly to that address with native SendMessage. For an existing chat or a different recruiter message, open_recruiting_chat prepares the exact address and binds the selected request. ToolSearch discovers deferred tools. Current peers:",
+          "Use convert_interview_time with the originally stated local date and IANA zone before reporting a different local or UTC date/time. Recruiting operations, questions and approvals are on the recruiting MCP server. When asked which emails were sent or withheld, use read_send_receipts for each exact recipient address. Use scope account when the recruiter requests coverage across roles and follow the returned authorized route with the original request. In Kruit it covers sends approved in this chat and in the account’s active roles. For a confirmed Gmail send, its receipt identifies the outgoing message and thread on provider.sourceId. To show a correspondent’s replies, read that thread, select the incoming original by its author and requested time, and call get_message with its messageId and show true. For a particular outgoing original, select that sent message instead. For exact wording request FULL_CONTENT and show the selected message. The product displays its original text when supplied and links to the source. Refer to that original and label your own interpretation as a summary. Use get_thread or show false for background reconciliation. Use the actual human decisions and provider outcomes to report revised, approved, and discarded drafts. An empty filtered page cannot establish that no card or decision exists. Before attributing a role criterion to the recruiter or questioning who requested it, check their original words in the reporting role conversation. Use the verified recruiter excerpts in its report, or use search_history with scope mine and read_history with the matching threadId and messageId. A condition missing from the main chat can have been requested in the role. If the source is unresolved, describe that uncertainty. Use the native Skill tool with the listed plugin-qualified name to open the current procedure for the task before composing a result. Native ListAgents and SendMessage address persistent peers. new_role binds the selected recruiter message and returns the role address. Send the assignment directly to that address with native SendMessage. For an existing chat or a different recruiter message, open_recruiting_chat prepares the exact address and binds the selected request. ToolSearch discovers deferred tools. Current peers:",
           JSON.stringify(addresses),
         ].join("\n"),
         spawnClaudeCodeProcess({ command, args, cwd, env, signal }) {
@@ -2116,7 +2122,15 @@ async function runClaudeQuery(
         }
       }
     }
-    unsub = await deps.realtime.subscribe(sessionTopic(key.sessionId), AsyncResource.bind(pump));
+    // A notice on the session topic is an input or the recruiter writing (threads.prepare): both
+    // keep the session from idling out.
+    unsub = await deps.realtime.subscribe(
+      sessionTopic(key.sessionId),
+      AsyncResource.bind(() => {
+        lastActivity = Date.now();
+        pump();
+      }),
+    );
     scheduleTimer = setInterval(pump, 1000);
     pump();
     await consume;

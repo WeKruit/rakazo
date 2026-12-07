@@ -3,7 +3,17 @@ import type { PrismaClient } from "@rakazo/db";
 import { createDb, createRecruitingRole } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { waitForRecruitingAgentRun } from "./recruiting-agent-run-wait.js";
-import { currentWorkEstimate, startWorkEstimate, waitWithCountdown } from "./work-estimate.js";
+import {
+  chooseLongSearch,
+  reconcileLongSearchEmails,
+  workEstimateForRecruiter,
+} from "./long-search-notice.js";
+import {
+  currentWorkEstimate,
+  finishWorkEstimate,
+  startWorkEstimate,
+  waitWithCountdown,
+} from "./work-estimate.js";
 
 const databaseUrl = process.env.DATABASE_URL;
 const describePostgres =
@@ -330,5 +340,70 @@ describePostgres("big-work countdown follow-up (PostgreSQL)", () => {
       people: 100,
     });
     expect(next?.estimateMs).toBe(2 * MINUTE);
+  });
+
+  it("emails the recruiter once when a long search they asked about ends, by choice or standing preference", async () => {
+    await prisma.user.update({ where: { id: userId }, data: { emailVerified: true } });
+    const owner = { spaceId, userId };
+    const sent: { to: string; subject: string; text: string }[] = [];
+    const email = { send: vi.fn(async (mail: (typeof sent)[number]) => void sent.push(mail)) };
+    const reconcile = () =>
+      reconcileLongSearchEmails({ prisma, email, webOrigin: "https://app.example.test", now: new Date(), batchSize: 50 });
+    const search = async (ref: string) => {
+      const { bot, thread, turn } = await conversation();
+      await startWorkEstimate(prisma, { id: turn.id, spaceId, threadId: thread.id }, { ref, kind: "search", people: 10 });
+      const end = async (ranMs: number) => {
+        await prisma.externalEffect.updateMany({
+          where: { idempotencyKey: `work_estimate:${ref}` },
+          data: { createdAt: new Date(Date.now() - ranMs) },
+        });
+        await finishWorkEstimate(prisma, spaceId, ref);
+        await prisma.message.create({
+          data: { threadId: thread.id, seq: 1, role: "bot", botId: bot.id, blocks: [{ kind: "text", text: "Results are in." }] },
+        });
+      };
+      return { thread, end, link: `https://app.example.test/app/g/${thread.groupId}` };
+    };
+    const emailed = (link: string) => sent.filter((mail) => mail.text.includes(link)).length;
+
+    // This search only: asked first, then emailed exactly once after it ends and is reported.
+    const once = await search(`agent_run_once_${suffix}`);
+    expect((await workEstimateForRecruiter(prisma, owner, once.thread.id))?.longSearch).toBe("ask");
+    expect(
+      (await chooseLongSearch(prisma, owner, once.thread.id, { choice: "email", remember: false }))?.longSearch,
+    ).toBe("email");
+    await reconcile();
+    expect(sent).toHaveLength(0);
+    await once.end(30_000);
+    await reconcile();
+    await reconcile();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ to: `${userId}@example.test` });
+    expect(sent[0]!.text).toContain("https://app.example.test/app/g/");
+
+    // A standing "keep waiting" stops asking and never emails.
+    const quiet = await search(`agent_run_quiet_${suffix}`);
+    await chooseLongSearch(prisma, owner, quiet.thread.id, { choice: "wait", remember: true });
+    const later = await search(`agent_run_later_${suffix}`);
+    expect((await workEstimateForRecruiter(prisma, owner, later.thread.id))?.longSearch).toBe("wait");
+    await quiet.end(5 * MINUTE);
+    await later.end(5 * MINUTE);
+    await reconcile();
+    expect(sent).toHaveLength(1);
+
+    // A standing "email me" emails a search that ran past a minute, not a quick one.
+    const chosen = await search(`agent_run_chosen_${suffix}`);
+    await chooseLongSearch(prisma, owner, chosen.thread.id, { choice: "email", remember: true });
+    await chosen.end(30_000);
+    const long = await search(`agent_run_long_${suffix}`);
+    const quick = await search(`agent_run_quick_${suffix}`);
+    expect((await workEstimateForRecruiter(prisma, owner, long.thread.id))?.longSearch).toBe("email");
+    await long.end(3 * MINUTE);
+    await quick.end(20_000);
+    await reconcile();
+    expect(emailed(chosen.link)).toBe(1);
+    expect(emailed(long.link)).toBe(1);
+    expect(emailed(quick.link)).toBe(0);
+    expect(emailed(once.link)).toBe(1);
   });
 });
