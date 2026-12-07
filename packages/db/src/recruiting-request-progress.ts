@@ -197,7 +197,7 @@ function emptyFacts(): RoleRequestFacts {
 
 /** The first revision in the current uninterrupted set of hard requirements. An unrelated
  * brief edit preserves valid evidence, while undoing a material change starts a fresh check. */
-function hardRevision(roleId: Prisma.Sql, current: Prisma.Sql) {
+export function hardRevision(roleId: Prisma.Sql, current: Prisma.Sql) {
   return Prisma.sql`(
     SELECT max(revision) FILTER (WHERE signature IS DISTINCT FROM previous)
     FROM (

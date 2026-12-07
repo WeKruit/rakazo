@@ -18,6 +18,7 @@ import {
   continueRoleDiscovery,
   RecruitingSearchProviderRefusal,
   roleDiscoveryGate,
+  hardRevision,
   roleHardRequirementsSnapshot,
   roleSearchRequirementsSnapshot,
   roleRequestProgress,
@@ -494,13 +495,13 @@ export async function saveExaAssessments(
  * findings for unchanged profile requirements"); a new or reworded requirement has no finding and
  * waits for its own check.
  */
-export async function carryUnchangedExaEvidence(
-  db: Db,
-  roleId: string,
-  from: number,
-  to: { revision: number; hardCriteria: readonly { id: string; statement: string }[] },
-) {
-  if (from === to.revision || !to.hardCriteria.length) return;
+export async function carryUnchangedExaEvidence(db: Db, roleId: string) {
+  const to = await roleHardRequirementsSnapshot(db, { roleId });
+  const [previous] = await db.$queryRaw<{ revision: number | null }[]>(Prisma.sql`
+    SELECT ${hardRevision(Prisma.sql`r.id`, Prisma.sql`r.revision - 1`)} AS revision
+    FROM recruiting_roles r WHERE r.id=${roleId}`);
+  const from = previous?.revision;
+  if (from == null || from === to.revision || !to.hardCriteria.length) return;
   const kept = JSON.stringify(to.hardCriteria.map(({ id, statement }) => ({ id, statement })));
   await db.$queryRaw(Prisma.sql`
     INSERT INTO "recruiting_assessments" ("roleId", "candidateKey", "requirementsRevision", "summary", "exaEvidence")

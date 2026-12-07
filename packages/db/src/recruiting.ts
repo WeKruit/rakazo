@@ -172,7 +172,6 @@ import {
   continueRoleDiscovery,
   currentCandidateQualification,
   readCalibrationRejection,
-  roleHardRequirementsSnapshot,
   roleRequestFacts,
 } from "./recruiting-request-progress.js";
 import {
@@ -1208,7 +1207,6 @@ async function reviseRoleInTransaction(
     throw staleRoleRevision(role.revision, input.expectedRevision);
   if (input.brief) validateRecruitingBrief(input.brief, input);
   await validateSources(tx, actor, definitionSources(input), authorizedThread);
-  const evidenceRevision = (await roleHardRequirementsSnapshot(tx, { roleId: role.id })).revision;
   const revision = await tx.recruitingRoleRevision.create({
     data: { roleId: role.id, revision: role.revision + 1, ...definitionData(input) },
   });
@@ -1228,8 +1226,7 @@ async function reviseRoleInTransaction(
     },
   });
   if (changed.count !== 1) throw new RecruitingConflictError();
-  await carryUnchangedExaEvidence(tx, role.id, evidenceRevision,
-    await roleHardRequirementsSnapshot(tx, { roleId: role.id }));
+  await carryUnchangedExaEvidence(tx, role.id);
   const sourceThread = authorizedThread ?? (await requireThread(tx, actor, role.sourceThreadId));
   await syncRoleGroupName(tx, actor, sourceThread, title, role.title);
   await recordRecruitingChange(tx, actor, sourceThread, role.id);
@@ -1294,7 +1291,7 @@ async function carryOntoCurrent(
  * grade; a re-check reads the profile again only when the recruiter asks). Facts only.
  */
 export const REQUIREMENT_CHANGE_PEOPLE_FACT =
-  "People already found for this role keep their grades; none is re-checked against the new requirements unless the recruiter asks.";
+  "People already found for this role keep their grades and their findings for requirements that did not change; a new or reworded requirement is checked for them only when the recruiter asks.";
 
 /** Human-only edit of existing criteria; native authorship and the role CAS commit together. */
 export async function editRecruitingCriteria(

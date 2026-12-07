@@ -2,11 +2,13 @@ import type { Actor, MessageBlock } from "@rakazo/contracts";
 import { describe, expect, it, vi } from "vitest";
 import type { PrismaClient } from "./client.js";
 import { executeRecruitingRoleMutation } from "./recruiting.js";
+import * as assessments from "./recruiting-assessments.js";
 import * as searchProgress from "./recruiting-request-progress.js";
 import { IsolationError } from "./scope.js";
 
 // These in-memory role fixtures have no sourcing requests. The PostgreSQL suites exercise resumption.
 vi.spyOn(searchProgress, "continueChangedRoleDiscovery").mockResolvedValue(undefined);
+vi.spyOn(assessments, "carryUnchangedExaEvidence").mockResolvedValue(undefined);
 
 const actor: Actor = {
   spaceId: "space",
