@@ -121,7 +121,8 @@ describe("saved recruiting correspondence", () => {
       request,
       status: "completed",
       updatedAt: new Date("2026-10-22T01:00:00Z"),
-      run: { botId: "main" },
+      // The fields the read selects: a check-in run has no source message.
+      run: { id: "run", botId: "main", sourceMessageId: null },
     };
     const client = {
       mcpServer: {
@@ -2013,7 +2014,7 @@ describe("saved recruiting correspondence", () => {
     const history = {
       ...retained,
       id: "history",
-      run: { botId: "outreach" },
+      run: { id: "history-run", botId: "outreach", sourceMessageId: null },
       request: [
         "__rakazoCatalogTool",
         "direct",
@@ -2438,7 +2439,8 @@ describe("saved recruiting correspondence", () => {
         sourceName: "Gmail",
         sourceId: "gmail",
         providerMessageId: "gmail-message",
-        savedRead: null,
+        // A read with no recruiter message (the fixture run) is still the saved read.
+        savedRead: { effectId: "effect", linkedRunId: "run", messageId: null },
         sender: null,
         recipients: [],
         subject: "",
