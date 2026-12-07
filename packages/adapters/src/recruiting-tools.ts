@@ -31,6 +31,7 @@ import {
   recruitingRoleContactScope,
   rememberRoleCrmDecisionPerson,
   roleCampaignLeadAddresses,
+  roleRequestProgress,
   saveRecruitingCandidateCsvImport,
   saveRecruitingCandidatePeopleSearch,
   scoped,
@@ -345,7 +346,7 @@ export async function executeRecruitingRoleTool(
   untrusted: unknown,
   /** Still passed by executor.ts, which this change does not touch; role saves read no files. */
   _material?: unknown,
-): Promise<RecruitingRoleToolResult> {
+): Promise<RecruitingRoleToolResult & { progress?: Awaited<ReturnType<typeof roleRequestProgress>> }> {
   const input = RecruitingRoleToolInputSchema.parse(untrusted);
   const { actor, runId, sourceMessageId } = context;
   if (input.operation !== "read") {
@@ -353,9 +354,16 @@ export async function executeRecruitingRoleTool(
     const mutation = { ...context.mutation, runId, sourceMessageId };
     // Searches saving into a new role lock it as they save. A deadlock with one rolls the role
     // save back whole (staging branch play), so it runs again instead of failing the agent.
-    return withTransactionRetry(() =>
+    const saved = await withTransactionRetry(() =>
       executeRecruitingRoleMutation(prisma, actor, mutation, input),
     );
+    // The request's count under the saved requirements, so the reply reports it rather than
+    // guessing (branch play 12-07: a requirement made a preference was reported as "nobody counts").
+    const roleId = saved.workspace?.role.id;
+    if (!roleId || !saved.changed) return saved;
+    // The save is committed; a failed read leaves the result without the count.
+    const progress = await roleRequestProgress(prisma, { ...actor, roleId }).catch(() => undefined);
+    return progress ? { ...saved, progress } : saved;
   }
   const run = scoped(
     actor,

@@ -219,6 +219,43 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
     };
   }
 
+  it("keeps sourced findings for unchanged hard requirements when the hard set changes", async () => {
+    // Branch play 12-07 (user card: ask once about an unprovable requirement): the recruiter made
+    // the license a preference and every person went back to pending, though their confirmed
+    // finding for the remaining requirement had not changed.
+    const f = await roleRunFixture();
+    const roleId = f.role.role.id;
+    const ref = source(f.message.id);
+    const criterion = (id: string, statement: string, priority: "hard" | "preferred") => ({
+      id, priority, verificationMethod: "profile" as const,
+      expression: { kind: "atom" as const, id, statement }, sourceRefs: [ref], definitionQuestions: [],
+    });
+    const revise = (expectedRevision: number, criteria: ReturnType<typeof criterion>[]) =>
+      recruiting.reviseRecruitingRole(prisma, actor, {
+        roleId, expectedRevision, title: f.role.role.title, sourceRefs: [ref], preferences: [],
+        definitionQuestions: [], criteria,
+      });
+    await revise(1, [criterion("experience", "At least seven years", "hard"), criterion("license", "Arizona license", "hard")]);
+    const key = `linkedin:/in/carried-${suffix}`;
+    await prisma.recruitingCandidate.create({ data: { roleId, candidateKey: key } });
+    const finding = (id: string, statement: string, status: string) =>
+      ({ id, statement, status, evidence: `${statement}: ${status}`, sourceUrls: ["https://example.test/profile"],
+        sources: [{ url: "https://example.test/profile", scope: "finding" as const }] });
+    await recruiting.saveExaAssessment(prisma, roleId, key, 2, {
+      creationKey: `carried-${suffix}`, runId: "agent_run_carried", sourceEffectId: "effect-carried",
+      createdAt: new Date().toISOString(), requestId: f.message.id, sourceUrls: ["https://example.test/profile"],
+      hardCriteria: [finding("experience", "At least seven years", "confirmed"), finding("license", "Arizona license", "insufficient")],
+    });
+    const state = async () =>
+      (await recruiting.roleRequestFacts(prisma, actor, [roleId], undefined, [key])).get(roleId)!.candidates.get(key)?.state;
+    expect(await state()).toBe("pending");
+    await revise(2, [criterion("experience", "At least seven years", "hard"), criterion("license", "Arizona license", "preferred")]);
+    expect(await state()).toBe("verified");
+    // A requirement added later has no finding yet, so the person waits for its check.
+    await revise(3, [criterion("experience", "At least seven years", "hard"), criterion("team", "Led ten nurses", "hard")]);
+    expect(await state()).toBe("pending");
+  });
+
   it("carries an explicit chat correction through its saved role brief into the next provider POST", async () => {
     const f = await roleRunFixture();
     const next = "For this role require production Kubernetes. Prefer observability experience.";

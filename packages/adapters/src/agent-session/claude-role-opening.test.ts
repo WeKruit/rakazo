@@ -30,6 +30,19 @@ it("validates the proposed card and its option labels against the selected human
   expect(await check()).toBeUndefined();
 });
 
+it("lets Kruit ask about opening a role when the opening review asked for that question", async () => {
+  // Branch play 12-07: the opening review returned ASK, the card review returned ASSIGNED, and
+  // Kruit told the recruiter it could not open the role.
+  vi.mocked(roleRequestParts).mockResolvedValue({ words: "Phoenix ED nurse manager, Arizona RN license", earlier: [], files: [], attachments: [] });
+  const card = { question: "Open a role for this?", options: ["Open", "Not yet"] };
+  const check = (openingAsked: boolean) =>
+    reviewClaudeRoleQuestion({} as never, { threadId: "main" } as never, { messageId: "brief" }, card, runtime, openingAsked);
+  vi.mocked(readOnlyClaudeTurn).mockResolvedValue({ text: "ASSIGNED", uuid: "00000000-0000-4000-8000-000000000001" });
+  expect(await check(false)).toContain("Call new_role");
+  expect(await check(true)).toBeUndefined();
+  vi.mocked(readOnlyClaudeTurn).mockReset();
+});
+
 it("reviews an ordinary composer reply with the native question it resumed and the original brief", async () => {
   const source = {
     messageId: "typed-answer",

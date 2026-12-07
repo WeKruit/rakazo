@@ -35,6 +35,21 @@ it("preserves a new pending person, an existing shortlist, and the unused ceilin
 
 });
 
+it("counts, per hard requirement, the added people the search left it unconfirmed for", () => {
+  // Stage 12-06 nurse role: 99 of 105 lacked evidence for the license requirement, and nothing
+  // told the role which requirement held the count back (user card 12-07: ask beside the first ten).
+  const pending: { state: "pending" | "verified"; reason: string } = { state: "pending", reason: "open" };
+  const rows = ["a", "b", "c", "old"].map((candidateKey) => ({ candidateKey, alreadyInPool: candidateKey === "old" }));
+  const facts = completedSearchFacts(rows, new Map([
+    ["a", pending], ["b", pending], ["c", { state: "verified" as const, reason: "ok" }], ["old", pending],
+  ]), { requestId: "r", target: 10, counted: 0, remaining: 10, stopped: false }, new Set(), new Map([
+    ["a", ["License", "Team of 10+"]], ["b", ["License"]], ["old", ["License"]],
+  ]));
+  expect(facts.unconfirmedByRequirement).toEqual([
+    { requirement: "License", people: 2 }, { requirement: "Team of 10+", people: 1 },
+  ]);
+});
+
 const now = Date.parse("2026-10-30T20:00:00Z");
 const payload = { threadId: "thread", botId: "sourcer", agentRunId: "agent_run_1" };
 const answer = (id: string, status: string, runId = "agent_run_1") => ({
