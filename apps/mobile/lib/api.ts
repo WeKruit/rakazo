@@ -504,7 +504,8 @@ async function authenticateWithEmail(
     {},
   );
   if (!response.ok) {
-    throw new Error(authErrorText(body, t("Could not continue")));
+    const code = body && typeof body === "object" && "code" in body ? body.code : undefined;
+    throw Object.assign(new Error(authErrorText(body, t("Could not continue"))), { code });
   }
   const token = tokenFromAuthResponse(response, body);
   if (action === "sign-up" && signupRequiresEmailVerification(body))
@@ -526,7 +527,13 @@ export function signIn(email: string, password: string) {
   return authenticateWithEmail("sign-in", { email, password });
 }
 
-export function signUp(email: string, password: string, name: string) {
+export async function signUp(email: string, password: string, name: string) {
+  // One form for both: a registered email with its password signs in instead.
+  try {
+    return await authenticateWithEmail("sign-in", { email, password });
+  } catch (error) {
+    if ((error as { code?: unknown }).code !== "INVALID_EMAIL_OR_PASSWORD") throw error;
+  }
   return authenticateWithEmail("sign-up", { email, password, name });
 }
 

@@ -102,6 +102,19 @@ export function AuthPage({ mode }: { mode: AuthMode }) {
         return;
       }
       const trimmedEmail = email.trim();
+      if (mode === "up") {
+        // One form for both: a registered email with its password signs in instead.
+        const existing = await authClient.signIn.email({ email: trimmedEmail, password });
+        if (!existing.error) {
+          clearSpaceSelection();
+          navigate("/app");
+          return;
+        }
+        if (existing.error.code !== "INVALID_EMAIL_OR_PASSWORD") {
+          setError(authErrorText(existing.error, t`Could not continue`));
+          return;
+        }
+      }
       const result =
         mode === "up"
           ? await authClient.signUp.email({
@@ -256,6 +269,11 @@ export function AuthPage({ mode }: { mode: AuthMode }) {
               {error}
             </p>
           ) : null}
+          {mode === "in" && searchParams.get("verified") === "1" && !error ? (
+            <p role="status" className="mb-4 text-sm text-muted-foreground">
+              <Trans>Email verified. Sign in to continue.</Trans>
+            </p>
+          ) : null}
           {reset?.google && mode !== "forgot" ? (
             <>
               <Button
@@ -364,7 +382,7 @@ export function AuthPage({ mode }: { mode: AuthMode }) {
                 )}
               </Button>
               {mode === "up" ? <LegalNotice /> : null}
-              {reset.sso && mode === "in" ? (
+              {reset.sso && mode === "in" && ssoOffered(reset.sso, email) ? (
                 <Button
                   type="button"
                   variant="link"
@@ -413,7 +431,7 @@ export function PasswordResetPage() {
   const [pending, setPending] = useState(false);
   const [complete, setComplete] = useState(false);
   const [error, setError] = useState<string | null>(
-    params.get("error") || !params.get("token") ? t`This reset link is invalid or expired` : null,
+    params.get("error") || !params.get("token") ? t`This reset link was already used or has expired.` : null,
   );
 
   async function submit(event: React.FormEvent) {
@@ -469,6 +487,14 @@ export function PasswordResetPage() {
           {error ? (
             <p role="alert" className="mt-3 w-full text-sm text-destructive">
               {error}
+              {params.get("token") ? null : (
+                <>
+                  {" "}
+                  <Link to="/forgot-password" className="font-medium text-foreground">
+                    <Trans>Send a new link</Trans>
+                  </Link>
+                </>
+              )}
             </p>
           ) : null}
           <Button
@@ -544,4 +570,11 @@ function PasswordField({
       />
     </div>
   );
+}
+
+/** Home realm discovery: a provider limited to domains is offered only for an email there. */
+function ssoOffered(sso: NonNullable<AuthCapabilities["sso"]>, email: string) {
+  if (!sso.domains) return true;
+  const domain = email.trim().toLowerCase().split("@")[1];
+  return Boolean(domain) && sso.domains.includes(domain!);
 }

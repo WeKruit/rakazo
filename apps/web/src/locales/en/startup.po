@@ -5458,8 +5458,8 @@ msgid "This reply was not sent."
 msgstr "This reply was not sent."
 
 #: src/pages/Auth.tsx
-msgid "This reset link is invalid or expired"
-msgstr "This reset link is invalid or expired"
+msgid "This reset link was already used or has expired."
+msgstr "This reset link was already used or has expired."
 
 #: src/pages/shell/useShellRecruiting.ts
 msgid "This role changed. Select the candidate again."
@@ -5988,3 +5988,11 @@ msgstr "Your plan allows {allowed} shortlisted people."
 #: src/pages/recruiting/SequenceEditor.tsx
 msgid "Your saved sequence will stay unchanged."
 msgstr "Your saved sequence will stay unchanged."
+
+#: src/pages/Auth.tsx
+msgid "Email verified. Sign in to continue."
+msgstr "Email verified. Sign in to continue."
+
+#: src/pages/Auth.tsx
+msgid "Send a new link"
+msgstr "Send a new link"

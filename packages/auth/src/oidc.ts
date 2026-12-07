@@ -15,6 +15,8 @@ export interface OidcConfig {
   name: string;
   scopes: string[];
   allowSignupBypass: boolean;
+  /** Email domains this provider serves; sign-in offers it only for these (home realm discovery). */
+  domains?: string[];
 }
 
 /** API and worker read exactly the same existing product sign-in configuration. */
@@ -56,6 +58,14 @@ export function oidcConfigFromEnv(
           .split(/[\s,]+/)
           .filter(Boolean),
         allowSignupBypass: source.OIDC_ALLOW_SIGNUP_BYPASS === "true",
+        ...(optional(source.OIDC_DOMAINS)
+          ? {
+              domains: optional(source.OIDC_DOMAINS)!
+                .toLowerCase()
+                .split(/[\s,]+/)
+                .filter(Boolean),
+            }
+          : {}),
       }
     : undefined;
 }

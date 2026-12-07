@@ -5458,8 +5458,8 @@ msgid "This reply was not sent."
 msgstr ""
 
 #: src/pages/Auth.tsx
-msgid "This reset link is invalid or expired"
-msgstr "Bu sıfırlama bağlantısı geçersiz veya süresi dolmuş"
+msgid "This reset link was already used or has expired."
+msgstr ""
 
 #: src/pages/shell/useShellRecruiting.ts
 msgid "This role changed. Select the candidate again."
@@ -5987,4 +5987,12 @@ msgstr ""
 
 #: src/pages/recruiting/SequenceEditor.tsx
 msgid "Your saved sequence will stay unchanged."
+msgstr ""
+
+#: src/pages/Auth.tsx
+msgid "Email verified. Sign in to continue."
+msgstr ""
+
+#: src/pages/Auth.tsx
+msgid "Send a new link"
 msgstr ""
