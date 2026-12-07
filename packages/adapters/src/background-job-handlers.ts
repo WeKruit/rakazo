@@ -12,7 +12,7 @@ import type {
 } from "@rakazo/adapter-kit";
 import { messagingDeliverJob } from "@rakazo/adapter-kit";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
-import { pendingSessionInputs } from "@rakazo/db";
+import { buildRecruitingContactPeople, pendingSessionInputs } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { sendRunNotification } from "./agent-session/run-projection.js";
 import { cutoverToSessions } from "./agent-session/session-cutover.js";
@@ -166,6 +166,10 @@ export function createBackgroundJobHandlers(deps: {
     },
     "recruiting_inbox.project": async (payload) => {
       await projectRecruitingInboxJob({ prisma: deps.prisma, events: deps.events }, payload);
+    },
+    "recruiting_contacts.build": async (payload) => {
+      // Background reads take the account's scope only, like the check-in and mail jobs.
+      await buildRecruitingContactPeople(deps.prisma, { ...payload, email: "", isDeploymentOwner: false });
     },
     "recruiting_profile.project": async (payload) => {
       await projectRecruitingCandidateProfiles(

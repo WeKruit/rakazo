@@ -161,6 +161,7 @@ suite("first-batch RLS with a real restricted role", () => {
     await sql.query(`REVOKE ALL ON public."user" FROM ${role}`);
     await sql.query(`GRANT EXECUTE ON FUNCTION public.rakazo_account_display_name(text) TO ${role}`);
     await sql.query(`GRANT EXECUTE ON FUNCTION public.rakazo_account_operator(text, text) TO ${role}`);
+    await sql.query(`GRANT EXECUTE ON FUNCTION public.rakazo_queue_contact_people_build(text, text, boolean) TO ${role}`);
     // An existing actor role has table grants from its original installation.
     // Reapply the new table's migration policy with exactly those pre-upgrade ACLs.
     await sql.query(`REVOKE ALL ON agent_skill_revisions FROM ${role}`);
@@ -303,6 +304,9 @@ suite("first-batch RLS with a real restricted role", () => {
         });
         await db.recruitingInboxIndexProgress.create({ data: { userId: id, spaceId } });
         await db.$executeRaw`INSERT INTO recruiting_inbox_initializations (user_id, space_id) VALUES (${id}, ${spaceId})`;
+        await db.$executeRaw`INSERT INTO recruiting_contact_people (user_id, space_id, person_key, status) VALUES (${id}, ${spaceId}, 'synthetic', 'saved')`;
+        await db.$executeRaw`INSERT INTO recruiting_contact_person_roles (user_id, space_id, person_key, role_id) VALUES (${id}, ${spaceId}, 'synthetic', 'synthetic-role')`;
+        await db.$executeRaw`INSERT INTO recruiting_contact_people_builds (user_id, space_id, built_at) VALUES (${id}, ${spaceId}, CURRENT_TIMESTAMP)`;
         await db.$executeRaw`INSERT INTO recruiting_inbox_cursors (user_id, space_id, thread_key) VALUES (${id}, ${spaceId}, 'synthetic')`;
         await db.$executeRaw`INSERT INTO recruiting_inbox_messages (id,user_id,space_id,role_id,origin_key,dedupe_key,source_id,source_kind,observed_at,search_text,email) VALUES (${id},${id},${spaceId},${id},'synthetic','synthetic','synthetic','observed',CURRENT_TIMESTAMP,'synthetic','{}'::jsonb)`;
         await db.$executeRaw`INSERT INTO recruiting_inbox_messages (id,user_id,space_id,thread_id,origin_key,dedupe_key,source_id,source_kind,observed_at,search_text,email) VALUES (${`${id}-conversation`},${id},${spaceId},${id},'synthetic','synthetic','synthetic','observed',CURRENT_TIMESTAMP,'synthetic','{}'::jsonb)`;

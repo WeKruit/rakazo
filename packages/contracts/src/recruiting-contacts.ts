@@ -88,6 +88,8 @@ export const ListRecruitingContactsOutput = z.strictObject({
   items: z.array(RecruitingContactSchema),
   total: z.number().int().nonnegative(),
   nextCursor: z.string().nullable(),
+  /** The account's list is still being built for the first time; a change event follows. */
+  preparing: z.boolean().optional(),
 });
 export type ListRecruitingContactsOutput = z.infer<typeof ListRecruitingContactsOutput>;
 

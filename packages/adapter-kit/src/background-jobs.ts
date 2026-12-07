@@ -23,6 +23,10 @@ const payloadSchemas = {
   "cloud_agent.poll": z.object({ agentId: z.string().min(1) }),
   "recruiting_checkin.start": z.object({ threadId: z.string().min(1) }),
   "recruiting_profile.project": z.strictObject({ pageEffectId: z.string().min(1) }),
+  "recruiting_contacts.build": z.strictObject({
+    userId: z.string().min(1),
+    spaceId: z.string().min(1),
+  }),
   "recruiting_inbox.project": z.union([
     z.strictObject({ effectId: z.string().min(1) }),
     z.strictObject({

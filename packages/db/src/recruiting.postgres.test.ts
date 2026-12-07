@@ -24,6 +24,16 @@ import * as recruiting from "./index.js";
 import { recordLegacyResearchPage } from "./recruiting-legacy-research.test-support.js";
 import { IsolationError } from "./scope.js";
 
+/** Contacts reads the account's read model; in production the job queue rebuilds it. */
+async function listBuilt(
+  prisma: Parameters<typeof recruiting.buildRecruitingContactPeople>[0],
+  actor: Parameters<typeof recruiting.buildRecruitingContactPeople>[1],
+  input: Parameters<typeof recruiting.listRecruitingContacts>[2],
+) {
+  await recruiting.buildRecruitingContactPeople(prisma, actor);
+  return recruiting.listRecruitingContacts(prisma, actor, input);
+}
+
 const databaseUrl = process.env.DATABASE_URL;
 const describePostgres =
   process.env.VERIFY_DATABASE && databaseUrl ? describe.sequential : describe.skip;
@@ -1215,7 +1225,7 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
       websiteUrl: null,
       stackOverflowUrl: null,
     });
-    const contacts = await recruiting.listRecruitingContacts(prisma, actor, {
+    const contacts = await listBuilt(prisma, actor, {
       filters: { roleIds: [role.role.id] },
     });
     const person = contacts.items.find((item) => item.personKey === full.personKey)!;
@@ -3544,7 +3554,7 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
       data: { roleId: crmRole.id, contactId: crmPerson.id, syncedAt: new Date() },
     });
     const accountRows = () =>
-      recruiting.listRecruitingContacts(prisma, actor, {
+      listBuilt(prisma, actor, {
         filters: { roleIds: [f.input.roleId] },
       });
     expect(
@@ -3572,7 +3582,7 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
         syncedAt: new Date(),
       },
     });
-    const separate = await recruiting.listRecruitingContacts(prisma, actor, {
+    const separate = await listBuilt(prisma, actor, {
       filters: { query: "separate-contact@example.test" },
     });
     expect(separate.items.map((person) => person.personKey)).toEqual([`crm:${decoy.id}`]);
