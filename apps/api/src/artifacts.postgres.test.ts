@@ -3,7 +3,14 @@ import type { Actor } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { createDb, IsolationError } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createOwnedArtifact, deleteArtifactFamily, getOwnedArtifact } from "./artifacts.js";
+import { storeToolOutputArtifact } from "../../../packages/adapters/src/thread-artifacts.js";
+import {
+  createOwnedArtifact,
+  deleteArtifactFamily,
+  getOwnedArtifact,
+  listArtifactFolders,
+  listSpaceArtifacts,
+} from "./artifacts.js";
 
 const databaseUrl = process.env.DATABASE_URL;
 const describePostgres =
@@ -242,5 +249,45 @@ describePostgres("artifact upload nonce (PostgreSQL)", () => {
     });
     expect(file.contentBase64).toBe(duplicateInput.contentBase64);
     expect(await prisma.artifact.count({ where: { spaceId, name: "ack.txt" } })).toBe(3);
+  });
+  it("shows the recruiter one folder per role and hides the server's own tool-output copies", async () => {
+    const role = await prisma.chatGroup.create({
+      data: { spaceId, userId, name: "Payments Lead" },
+    });
+    const jd = await createOwnedArtifact({ prisma, artifacts }, actor, {
+      botId,
+      groupId: role.id,
+      name: "payments-lead-jd.pdf",
+      mimeType: "application/pdf",
+      contentBase64: Buffer.from("%PDF-1.4 jd").toString("base64"),
+    });
+    const copy = await storeToolOutputArtifact(
+      { prisma, artifacts },
+      {
+        spaceId,
+        userId,
+        botId,
+        groupId: role.id,
+        runId: `run-tool-output-${suffix}`,
+        toolName: "people_search",
+        executionId: `exec-${suffix}`,
+        text: "a long provider result",
+      },
+    );
+    expect(copy).toBeDefined();
+    expect(await prisma.artifact.findUnique({ where: { id: copy!.artifactId } })).toMatchObject({
+      internal: true,
+    });
+
+    const inRole = await listSpaceArtifacts({ prisma }, actor, { groupId: role.id });
+    expect(inRole.items.map((item) => item.id)).toEqual([jd.id]);
+    const outside = await listSpaceArtifacts({ prisma }, actor, { groupId: null });
+    expect(outside.items.every((item) => item.groupId === null)).toBe(true);
+
+    const folders = await listArtifactFolders({ prisma }, actor, {});
+    expect(folders.find((folder) => folder.groupId === role.id)).toMatchObject({
+      name: "Payments Lead",
+      fileCount: 1,
+    });
   });
 });

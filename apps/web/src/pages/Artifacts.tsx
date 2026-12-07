@@ -31,7 +31,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { PdfViewer } from "../components/PdfViewer";
 import { SandboxedHtmlViewer } from "../components/SandboxedHtmlViewer";
 import { decodeArtifactBase64, downloadArtifactBytes } from "../lib/artifact-open";
@@ -42,6 +42,7 @@ import { rpc } from "../lib/rpc";
 import { getToolActivityEnabled, subscribeToolActivity } from "../lib/tool-activity-preference";
 import { useObjectUrl } from "../lib/use-object-url";
 import { errorText } from "../lib/user-error";
+import { type ArtifactFolder, FolderPane } from "./ArtifactFolders";
 import { WindowChrome } from "./WindowChrome";
 
 type ViewMode = "grid" | "list";
@@ -80,10 +81,22 @@ function matchesCalendarDateFilter(iso: string, filter: DateFilter, now: Date): 
   return date.getFullYear() === now.getFullYear() && date.getMonth() === now.getMonth();
 }
 
+function folderName(folders: ArtifactFolder[] | null, groupId: string | null) {
+  return folders?.find((folder) => folder.groupId === groupId)?.name ?? null;
+}
+
 export function ArtifactsPage() {
   const { artifactId } = useParams<{ artifactId?: string }>();
   const navigate = useNavigate();
+  const location = useLocation();
+  const [searchParams] = useSearchParams();
   const { t } = useLingui();
+  // Files open on one folder per role; `?folder=none` holds the files outside any role.
+  const folderParam = searchParams.get("folder");
+  const folderGroupId =
+    folderParam === null ? undefined : folderParam === "none" ? null : folderParam;
+  const atRoot = folderGroupId === undefined && !artifactId;
+  const [folders, setFolders] = useState<ArtifactFolder[] | null>(null);
   const [bots, setBots] = useState<Bot[]>([]);
   const [isDeploymentOwner, setIsDeploymentOwner] = useState(false);
   const includeDiagnostics = useSyncExternalStore(
@@ -116,14 +129,36 @@ export function ArtifactsPage() {
 
   useEffect(() => {
     let cancelled = false;
+    setFolders(null);
+    void rpc.artifacts
+      .folders({ includeDiagnostics })
+      .then((result) => {
+        if (!cancelled) setFolders(result);
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) setLoadError(errorText(error, t`Could not load artifacts.`));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [includeDiagnostics, t]);
+
+  useEffect(() => {
+    let cancelled = false;
     listingGenerationRef.current += 1;
     loadingMoreRef.current = false;
     setLoadingMore(false);
     setItems(null);
     setLoadError(null);
     setNextCursor(null);
+    if (atRoot) return;
     void rpc.artifacts
-      .listSpace({ botId: activeBotId ?? undefined, limit: LIST_PAGE_SIZE, includeDiagnostics })
+      .listSpace({
+        botId: activeBotId ?? undefined,
+        groupId: folderGroupId,
+        limit: LIST_PAGE_SIZE,
+        includeDiagnostics,
+      })
       .then((page) => {
         if (cancelled) return;
         setItems(page.items);
@@ -137,7 +172,7 @@ export function ArtifactsPage() {
     return () => {
       cancelled = true;
     };
-  }, [activeBotId, includeDiagnostics, t]);
+  }, [activeBotId, includeDiagnostics, atRoot, folderGroupId, t]);
 
   async function loadMore() {
     if (!nextCursor || loadingMoreRef.current) return;
@@ -148,6 +183,7 @@ export function ArtifactsPage() {
     try {
       const page = await rpc.artifacts.listSpace({
         botId: activeBotId ?? undefined,
+        groupId: folderGroupId,
         cursor: nextCursor,
         limit: LIST_PAGE_SIZE,
         includeDiagnostics,
@@ -217,7 +253,9 @@ export function ArtifactsPage() {
     try {
       await rpc.artifacts.remove({ artifactId: pendingDelete.id });
       setItems((current) => current?.filter((item) => item.id !== pendingDelete.id) ?? current);
-      if (artifactId === pendingDelete.id) navigate("/app/artifacts");
+      if (artifactId === pendingDelete.id) {
+        navigate({ pathname: "/app/artifacts", search: location.search });
+      }
       setPendingDelete(null);
     } catch (error) {
       setDeleteError(errorText(error, t`Could not delete this artifact.`));
@@ -235,14 +273,24 @@ export function ArtifactsPage() {
             {/* This route is the window's leading edge, so Electron window controls sit in the header. */}
             {desktopBridge() ? <WindowChrome /> : null}
             <Link
-              to="/app"
+              to={folderGroupId === undefined ? "/app" : "/app/artifacts"}
               className="app-no-drag flex shrink-0 items-center gap-0.5 rounded-lg py-1 pe-1.5 text-[13px] font-medium text-muted-foreground hover:bg-accent hover:text-accent-foreground"
             >
               <ChevronLeft size={16} strokeWidth={1.9} aria-hidden="true" />
-              {includeDiagnostics ? <Trans>Bots</Trans> : <Trans>Back</Trans>}
+              {includeDiagnostics && folderGroupId === undefined ? (
+                <Trans>Bots</Trans>
+              ) : (
+                <Trans>Back</Trans>
+              )}
             </Link>
             <h1 className="text-xl font-semibold">
-              {includeDiagnostics ? <Trans>Artifacts</Trans> : <Trans>Files</Trans>}
+              {folderGroupId !== undefined ? (
+                (folderName(folders, folderGroupId) ?? <Trans>Other files</Trans>)
+              ) : includeDiagnostics ? (
+                <Trans>Artifacts</Trans>
+              ) : (
+                <Trans>Files</Trans>
+              )}
             </h1>
           </div>
           <div className="app-no-drag flex shrink-0 items-center gap-2">
@@ -347,6 +395,13 @@ export function ArtifactsPage() {
               onToggleMaximize={() => setMaximized((value) => !value)}
             />
           </>
+        ) : atRoot ? (
+          <FolderPane
+            folders={folders}
+            loadError={loadError}
+            viewMode={viewMode}
+            query={searchQuery}
+          />
         ) : (
           <BrowsingPane
             items={filteredItems}
@@ -664,10 +719,11 @@ function ArtifactCard({
   onRequestDelete: (artifact: ArtifactSummary) => void;
 }) {
   const { t } = useLingui();
+  const location = useLocation();
   return (
     <div className="group relative">
       <Link
-        to={`/app/artifacts/${artifact.id}`}
+        to={{ pathname: `/app/artifacts/${artifact.id}`, search: location.search }}
         className="flex flex-col gap-4 rounded-2xl border border-border bg-card p-4 text-foreground hover:bg-accent/40"
       >
         <div className="flex items-start justify-between">
@@ -734,9 +790,13 @@ function ArtifactRow({
   onRequestDelete: (artifact: ArtifactSummary) => void;
 }) {
   const { t } = useLingui();
+  const location = useLocation();
   return (
     <div className={`group relative ${active ? "bg-accent/60" : "hover:bg-accent/40"}`}>
-      <Link to={`/app/artifacts/${artifact.id}`} className="flex flex-col gap-1 px-4 py-3 pe-10">
+      <Link
+        to={{ pathname: `/app/artifacts/${artifact.id}`, search: location.search }}
+        className="flex flex-col gap-1 px-4 py-3 pe-10"
+      >
         <div className="flex items-center gap-2">
           <span className="grid h-6 w-6 shrink-0 place-items-center rounded-[7px] bg-accent text-accent-foreground">
             <ArtifactMimeIcon mimeType={artifact.mimeType} small />

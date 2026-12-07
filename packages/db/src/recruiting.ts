@@ -2733,6 +2733,8 @@ export type RecruitingResearchArtifactInput = {
   hash: string;
   storageKey: string;
   clientNonce: string;
+  /** A server-owned working copy, hidden from the recruiter's Files. */
+  internal?: boolean;
 };
 
 type LooseRecord = Record<string, unknown>;
@@ -3115,7 +3117,11 @@ export async function recordRecruitingWebMaterial(
     )
       throw new IsolationError();
     const artifact =
-      retained ?? (await createResearchArtifact(tx, actor, run, thread, input.artifact));
+      retained ??
+      (await createResearchArtifact(tx, actor, run, thread, {
+        ...input.artifact,
+        internal: input.reader === "web_fetch",
+      }));
     const existing = await tx.event.findFirst({
       where: {
         spaceId: actor.spaceId,
@@ -3896,7 +3902,10 @@ async function saveUnassessedCandidatePage(
   },
 ) {
   if (!role.currentRevisionId) throw new RecruitingConflictError();
-  const artifact = await createResearchArtifact(tx, actor, run, thread, file);
+  const artifact = await createResearchArtifact(tx, actor, run, thread, {
+    ...file,
+    internal: true,
+  });
   if (input.rows.some((row, index) => row.rowIndex !== index)) throw new IsolationError();
   const reports = savedCandidateReports(input.rows.map((item) => item.row));
   const rows = input.rows.map(({ rowIndex, row, matchFields, registeredKey }) => {

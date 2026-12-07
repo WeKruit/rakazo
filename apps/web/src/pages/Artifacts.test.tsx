@@ -6,7 +6,10 @@ import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
 import { expect, it, vi } from "vitest";
 
-const api = vi.hoisted(() => ({ listSpace: vi.fn() }));
+const api = vi.hoisted(() => ({
+  listSpace: vi.fn(),
+  folders: vi.fn(async (): Promise<unknown[]> => []),
+}));
 const bootstrap = vi.hoisted(() => ({ take: vi.fn() }));
 vi.mock("../lib/rpc", () => ({ rpc: { artifacts: api } }));
 vi.mock("../lib/bootstrap", () => ({
@@ -19,7 +22,12 @@ vi.mock("../lib/artifact-open", () => ({
 vi.mock("../lib/relative-time", () => ({ formatRelativeTime: () => "just now" }));
 vi.mock("@lingui/react/macro", () => {
   const t = (parts: TemplateStringsArray) => parts.join("");
-  return { useLingui: () => ({ t }), Trans: ({ children }: { children: ReactNode }) => children };
+  return {
+    useLingui: () => ({ t }),
+    Trans: ({ children }: { children: ReactNode }) => children,
+    Plural: ({ value, other }: { value: number; other: string }) =>
+      other.replace("#", String(value)),
+  };
 });
 vi.mock("@rakazo/chat-ui/web", () => ({
   ChatMarkdown: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
@@ -71,13 +79,13 @@ function typeSearch(container: HTMLElement, value: string) {
   input.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
-async function renderArtifacts() {
+async function renderArtifacts(path = "/app/artifacts?folder=none") {
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
   await act(async () =>
     root.render(
-      <MemoryRouter initialEntries={["/app/artifacts"]}>
+      <MemoryRouter initialEntries={[path]}>
         <ArtifactsPage />
       </MemoryRouter>,
     ),
@@ -91,19 +99,51 @@ async function renderArtifacts() {
   };
 }
 
-it("opens the Artifacts screen and lists what listSpace returns", async () => {
+it("opens Files on one folder per role, with files outside any role last", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  api.listSpace.mockResolvedValue({
-    items: [artifact("Q3 Content Calendar", "artifact-1")],
-    nextCursor: null,
-  });
-  const page = await renderArtifacts();
+  api.listSpace.mockClear();
+  api.folders.mockResolvedValueOnce([
+    { groupId: null, name: null, fileCount: 1, lastAt: new Date().toISOString() },
+    { groupId: "role-1", name: "Backend Engineer", fileCount: 3, lastAt: new Date().toISOString() },
+  ]);
+  const page = await renderArtifacts("/app/artifacts");
   try {
     // A recruiter sees Files with a plain way back; agent names stay in the developer view.
     expect(page.container.querySelector("h1")?.textContent).toBe("Files");
-    expect(page.container.textContent).toContain("Q3 Content Calendar");
     expect(page.container.querySelector("a[href='/app']")?.textContent).toContain("Back");
     expect(page.container.querySelector("[data-testid='app-rail']")).toBeNull();
+    const folders = [...page.container.querySelectorAll("a[href^='/app/artifacts?folder=']")];
+    expect(folders.map((link) => link.getAttribute("href"))).toEqual([
+      "/app/artifacts?folder=role-1",
+      "/app/artifacts?folder=none",
+    ]);
+    expect(folders[0]?.textContent).toContain("Backend Engineer");
+    expect(folders[1]?.textContent).toContain("Other files");
+    expect(api.listSpace).not.toHaveBeenCalled();
+  } finally {
+    await page.cleanup();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("lists one role's files inside its folder, keeping the folder in file links", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  api.folders.mockResolvedValueOnce([
+    { groupId: "role-1", name: "Backend Engineer", fileCount: 1, lastAt: new Date().toISOString() },
+  ]);
+  api.listSpace.mockClear().mockResolvedValue({
+    items: [artifact("Q3 Content Calendar", "artifact-1")],
+    nextCursor: null,
+  });
+  const page = await renderArtifacts("/app/artifacts?folder=role-1");
+  try {
+    expect(api.listSpace).toHaveBeenLastCalledWith(expect.objectContaining({ groupId: "role-1" }));
+    expect(page.container.querySelector("h1")?.textContent).toBe("Backend Engineer");
+    expect(page.container.querySelector("a[href='/app/artifacts']")?.textContent).toContain("Back");
+    expect(page.container.textContent).toContain("Q3 Content Calendar");
+    expect(
+      page.container.querySelector("a[href='/app/artifacts/artifact-1?folder=role-1']"),
+    ).not.toBeNull();
   } finally {
     await page.cleanup();
     vi.unstubAllGlobals();

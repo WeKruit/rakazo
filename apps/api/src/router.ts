@@ -280,6 +280,7 @@ import {
   getSpaceArtifactById,
   listArtifactVersions,
   listOwnedArtifacts,
+  listArtifactFolders,
   listSpaceArtifacts,
   resolveGroupSendAttachments,
   resolveSendAttachments,
@@ -6425,6 +6426,9 @@ export function createRouter(deps: RouterDeps) {
           }
           throw error;
         }
+      }),
+      folders: authed.artifacts.folders.handler(async ({ context, input }) => {
+        return listArtifactFolders(deps, context.actor, input);
       }),
       listVersions: authed.artifacts.listVersions.handler(async ({ context, input }) => {
         return listArtifactVersions(deps, context.actor, { ...input, offset: input.offset ?? 0 });
