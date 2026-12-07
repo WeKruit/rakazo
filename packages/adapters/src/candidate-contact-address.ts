@@ -82,14 +82,11 @@ export async function confirmCandidateAddress(
     input.candidateKey,
   );
   if (selected.roleId !== context.roleId) throw new IsolationError();
+  // The agent reads which person and address the recruiter designated; code checks only that
+  // the cited words are the recruiter's own, verbatim, in this role conversation (P9).
   const quote = input.authorizationQuote.trim();
-  const quotedAddresses = new Set(
-    (quote.match(/[\w.!#$%&'*+/=?^_`{|}~-]+@[\w.-]+\.[\w-]+/gu) ?? []).map((s) => s.toLowerCase()),
-  );
-  if (!quote.includes(selected.name) || quotedAddresses.size !== 1 || !quotedAddresses.has(address))
-    throw new IsolationError(
-      "Cite the recruiter's own statement that names the candidate and designates this specific address.",
-    );
+  if (!quote)
+    throw new IsolationError("Cite the recruiter's own words that designate this address.");
   const sources = await db.$queryRaw<{ id: string }[]>`
     SELECT DISTINCT m.id FROM messages m CROSS JOIN LATERAL jsonb_array_elements(m.blocks) b
     WHERE m."threadId"=${context.threadId} AND m.role='user' AND b->>'kind'='text'
@@ -103,16 +100,6 @@ export async function confirmCandidateAddress(
   const human = messages.find(isNativeHumanMessage);
   if (!human)
     throw new IsolationError("The quoted designation does not come from this role's recruiter.");
-  // A cited passage naming two role candidates cannot settle which person owns the address.
-  const named = await db.recruitingCandidateOccurrence.findMany({
-    where: { roleId: context.roleId, name: { not: null } },
-    select: { candidateKey: true, name: true },
-    distinct: ["candidateKey", "name"],
-  });
-  if (
-    named.some((p) => p.candidateKey !== selected.candidateKey && p.name && quote.includes(p.name))
-  )
-    throw new IsolationError("The designation includes more than one role candidate.");
   const [delivery] = await db.$queryRaw<{ mailbox: string; threadId: string }[]>(Prisma.sql`
     SELECT DISTINCT mailbox,"threadId" FROM (${reviewedGmailDeliveriesSql(actor, [address])}) sent
     WHERE "roleId"=${context.roleId} AND "sourceId"=${input.sourceId} AND "sentId"=${input.sentMessageId}`);

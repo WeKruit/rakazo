@@ -77,6 +77,8 @@ function approvalActionLabel(
     return t`Always allow this tool`;
   if (id === "deny" && fallback === "Deny") return t`Deny`;
   if (id === "allow" && fallback === "Confirm and send") return t`Confirm and send`;
+  if (id === "allow" && fallback === "Send invitation") return t`Send invitation`;
+  if (id === "allow" && fallback === "Confirm calendar change") return t`Confirm calendar change`;
   if (id === "deny" && fallback === "Cancel") return t`Cancel`;
   if (id === "allow" && fallback === "Looks good, start searching")
     return t`Looks good, start searching`;
@@ -116,14 +118,15 @@ function secretFieldLabel(purpose: AskBlock["purpose"]): string {
 
 export function AskCard({
   block,
-  messageSequence,
+  postedAt,
   canAnswer,
   onAnswer,
   panel,
   suggestion,
 }: {
   block: AskBlock;
-  messageSequence?: number;
+  /** When the card was posted: tells repeated approvals apart in the recruiter's own terms. */
+  postedAt?: string;
   canAnswer: boolean;
   onAnswer: (text: AskAnswer, username?: string) => Promise<void>;
   /** Inputs the question needs beyond its choices (such as votes on people); they answer the card. */
@@ -144,7 +147,7 @@ export function AskCard({
   return (
     <QuestionAskCard
       block={block}
-      messageSequence={messageSequence}
+      postedAt={postedAt}
       canAnswer={canAnswer}
       onAnswer={onAnswer}
       panel={canAnswer && block.status !== "answered" ? panel : undefined}
@@ -281,20 +284,24 @@ function ConnectionAskCard({
 
 function QuestionAskCard({
   block,
-  messageSequence,
+  postedAt,
   canAnswer,
   onAnswer,
   panel,
   suggestion,
 }: {
   block: AskBlock;
-  messageSequence?: number;
+  /** When the card was posted: tells repeated approvals apart in the recruiter's own terms. */
+  postedAt?: string;
   canAnswer: boolean;
   onAnswer: (text: AskAnswer, username?: string) => Promise<void>;
   panel?: ReactNode;
   suggestion?: string;
 }) {
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
+  const posted = postedAt
+    ? new Intl.DateTimeFormat(i18n?.locale ?? "en", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(postedAt))
+    : undefined;
   const [answer, setAnswer] = useState("");
   const [picked, setPicked] = useState<string[]>([]);
   const [username, setUsername] = useState("");
@@ -409,7 +416,7 @@ function QuestionAskCard({
           {(!canAnswer || block.status === "answered") && block.approvalEffectId && block.detail && !secretInput ? (
             <details data-approval-id={block.approvalEffectId} className="mt-3 text-sm">
               <summary className="cursor-pointer [overflow-wrap:anywhere]">
-                <Trans>View details</Trans>{messageSequence !== undefined && <> · #{messageSequence}</>} · {decision ?? t`No longer active`} · {context || title}
+                <Trans>View details</Trans>{posted !== undefined && <> · {posted}</>} · {decision ?? t`No longer active`} · {context || title}
               </summary>
               <pre className="mt-2 min-w-0 max-w-full whitespace-pre-wrap [overflow-wrap:anywhere] rounded-xl bg-muted px-3 py-3 font-sans">{block.detail}</pre>
             </details>

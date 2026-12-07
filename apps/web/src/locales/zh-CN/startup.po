@@ -2578,8 +2578,8 @@ msgid "Known"
 msgstr "已知"
 
 #: src/pages/shell/KruitWelcome.tsx
-msgid "Kruit asks a few questions, then finds ten people for you to review."
-msgstr "Kruit 会先问几个问题，然后找 10 个人给你看。"
+msgid "Kruit finds ten people for you to review, then refines from your feedback."
+msgstr "Kruit 先为你找 10 个人看，再根据你的反馈调整。"
 
 #: src/pages/recruiting/RequirementEvidence.tsx
 msgid "Language evidence"

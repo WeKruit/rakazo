@@ -602,9 +602,8 @@ const url = process.env.INBOX_TEST_DATABASE_URL;
         blocks: [{ kind: "text", text: quote }],
       }),
     );
-    await expect(
-      run({ ...designation, candidateKey: profileKey("reviewed-second") }),
-    ).rejects.toThrow();
+    // Which person the quoted words designate is the agent's reading (P9); code checks the quote
+    // is the recruiter's own and the approved send really went to this address.
     await expect(run({ ...designation, sentMessageId: "unrelated-outbound" })).rejects.toThrow();
     const confirmed = await run(designation);
     expect(confirmed).toMatchObject({

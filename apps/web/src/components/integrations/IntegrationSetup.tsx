@@ -172,9 +172,12 @@ export function IntegrationSetup({
 
   return (
     <div className="space-y-6">
-      <h1 className="text-[32px] font-medium text-foreground">
-        {productView ? t`Connect an app` : serverSetup ? t`Server integrations` : t`Add MCP server`}
-      </h1>
+      {/* In the product the dialog title and the button that opened this already name it. */}
+      {productView ? null : (
+        <h1 className="text-[32px] font-medium text-foreground">
+          {serverSetup ? t`Server integrations` : t`Add MCP server`}
+        </h1>
+      )}
       {serverSetup ? (
         <fieldset
           aria-label={t`Integration options`}

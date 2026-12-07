@@ -70,15 +70,30 @@ export async function closeRunAsksInTransaction(
  * `messageAnswersCards`; Claude Code AskUserQuestion takes typed text as the answer): each waiting
  * question whose tool call took those words records them for web, mobile and history.
  * A send card keeps waiting for its press (send-confirmation.ts); a secret or connect card never
- * takes chat text. Returns the last event's seq, or null when no card changed.
+ * takes chat text. The card records the words the recruiter typed in that message (its text
+ * blocks); the agent's input text also carries UI context written for the model. Returns the last
+ * event's seq, or null when no card changed.
  */
 export async function recordTypedCardAnswers(
   prisma: Pick<PrismaClient, "$transaction">,
   key: { spaceId: string; threadId: string; botId: string },
-  input: { text: string; toolCallIds: readonly string[] },
+  input: { text: string; toolCallIds: readonly string[]; messageId?: string },
 ): Promise<number | null> {
   return prisma.$transaction(async (tx: Prisma.TransactionClient) => {
     await tx.$queryRaw`SELECT id FROM threads WHERE id = ${key.threadId} FOR UPDATE`;
+    const typed = input.messageId
+      ? await tx.message.findFirst({
+          where: { id: input.messageId, threadId: key.threadId, role: "user" },
+          select: { blocks: true },
+        })
+      : null;
+    const typedBlocks = typed ? MessageBlockSchema.array().safeParse(typed.blocks) : null;
+    const words = typedBlocks?.success
+      ? typedBlocks.data
+          .flatMap((block) => (block.kind === "text" && block.text.trim() ? [block.text.trim()] : []))
+          .join("\n\n")
+      : "";
+    const text = words || input.text;
     const waiting = await tx.run.findMany({
       where: { threadId: key.threadId, botId: key.botId, status: "waiting_input" },
       select: { id: true },
@@ -104,7 +119,7 @@ export async function recordTypedCardAnswers(
           block.connection
         )
           return block;
-        const answer = closedAskAnswer(block, input.text);
+        const answer = closedAskAnswer(block, text);
         if (!answer) return block;
         changed = true;
         return {

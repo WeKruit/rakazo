@@ -87,4 +87,3 @@ export * from "./usage.js";
 export * from "./voice-credentials.js";
 export * from "./work-metrics.js";
 
-export { answerUnchangedSendCard, typedApprovalWords } from "./typed-approval-answer.js";

@@ -99,9 +99,10 @@ it("opens the Artifacts screen and lists what listSpace returns", async () => {
   });
   const page = await renderArtifacts();
   try {
-    expect(page.container.textContent).toContain("Artifacts");
+    // A recruiter sees Files with a plain way back; agent names stay in the developer view.
+    expect(page.container.querySelector("h1")?.textContent).toBe("Files");
     expect(page.container.textContent).toContain("Q3 Content Calendar");
-    expect(page.container.querySelector("a[href='/app']")?.textContent).toContain("Bots");
+    expect(page.container.querySelector("a[href='/app']")?.textContent).toContain("Back");
     expect(page.container.querySelector("[data-testid='app-rail']")).toBeNull();
   } finally {
     await page.cleanup();

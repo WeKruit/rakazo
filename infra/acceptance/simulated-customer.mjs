@@ -1287,6 +1287,11 @@ async function play(journey, label, owner, mailbox, out) {
           .openPage(move.page, chat && chat.id !== kruit.id ? chat.id : only)
           .catch((error) => problems.push(`could not open ${move.page}: ${error.message}`));
         turn.screen = await ui.view(2_500);
+        // 12-06 chat-ux plays: the customer reopened Results ten times in a row and ran out of
+        // moves. Reopening the page it is already on, unchanged, did nothing.
+        const before = turns.findLast((item) => item.screen && !item.invalid)?.screen;
+        if (before && before.url === turn.screen?.url && before.text === turn.screen?.text)
+          turn.invalid = "you were already on this page and nothing on it changed; use one of its controls or write to Kruit";
       } else if (ui && move.action === "click") {
         // A send goes through approve_send, where the harness checks the recipients first.
         if (SEND_BUTTON.test(move.text ?? "") || STANDING_BUTTON.test(move.text ?? "")) {

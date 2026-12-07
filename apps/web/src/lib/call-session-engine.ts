@@ -26,6 +26,7 @@ import {
   spokenMemory,
 } from "@rakazo/core";
 import { dictation } from "./dictation.js";
+import { localTimezone } from "./local-timezone.js";
 import { rpc } from "./rpc.js";
 import { isThreadSnapshotEvent, reduceThreadSnapshot } from "./thread-events.js";
 import { speaker } from "./tts.js";
@@ -354,7 +355,13 @@ async function handleTranscript(text: string) {
         })
       : runActive(thread)
         ? rpc.threads.followUp({ botId, text, clientNonce })
-        : rpc.threads.send({ botId, clientNonce, text, uiLocale: i18n.locale || undefined });
+        : rpc.threads.send({
+            botId,
+            clientNonce,
+            text,
+            uiLocale: i18n.locale || undefined,
+            timeZone: localTimezone(),
+          });
     releasePendingSend = trackPendingCallSend(turnCallId, sendRequest);
     await sendRequest;
   } catch (error) {

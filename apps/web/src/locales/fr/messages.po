@@ -1236,6 +1236,14 @@ msgstr ""
 msgid "Confirm and send"
 msgstr ""
 
+#: src/components/AskCard.tsx
+msgid "Confirm calendar change"
+msgstr ""
+
+#: src/components/AskCard.tsx
+msgid "Send invitation"
+msgstr ""
+
 #: src/pages/KnowledgeSection.tsx
 msgid "Confirm delete"
 msgstr "Confirmer la suppression"
@@ -4444,7 +4452,7 @@ msgid "Prepare adding contacts to the saved sequence \"{0}\" in this role. Show 
 msgstr ""
 
 #: src/pages/RecruitingCorrespondence.tsx
-msgid "Prepare an editable reply card for the selected email. Read the original conversation and verify the candidate and role. Include the sender, original email, recipients, Cc and reply body. Do not send until I choose Send on the card."
+msgid "Draft a reply to this email."
 msgstr ""
 
 #: src/pages/RecruitingCorrespondence.tsx
@@ -5250,7 +5258,7 @@ msgid "Running · Stop"
 msgstr "En cours · Arrêter"
 
 #: src/components/LiveWork.tsx
-msgid "Running a step"
+msgid "Working on it"
 msgstr ""
 
 #: src/pages/RoutineEditor.tsx
@@ -6665,4 +6673,40 @@ msgstr ""
 
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Your unsaved changes will be lost."
+msgstr ""
+
+#: src/components/LiveWork.tsx
+msgid "Finding email addresses"
+msgstr ""
+
+#: src/components/LiveWork.tsx
+msgid "Searched candidates"
+msgstr ""
+
+#: src/components/LiveWork.tsx
+msgid "Found the candidate"
+msgstr ""
+
+#: src/components/LiveWork.tsx
+msgid "Assessed candidates"
+msgstr ""
+
+#: src/components/LiveWork.tsx
+msgid "Drafted an email"
+msgstr ""
+
+#: src/components/LiveWork.tsx
+msgid "Planned the interview"
+msgstr ""
+
+#: src/components/LiveWork.tsx
+msgid "Saved the role"
+msgstr ""
+
+#: src/components/LiveWork.tsx
+msgid "Recorded feedback"
+msgstr ""
+
+#: src/pages/Artifacts.tsx
+msgid "Files"
 msgstr ""

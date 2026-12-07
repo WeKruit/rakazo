@@ -2,6 +2,7 @@ import type { Actor } from "@rakazo/contracts";
 import type { ConversationWork } from "./background-work.js";
 import { conversationWorkFor } from "./background-work.js";
 import type { PrismaClient } from "./client.js";
+import { originalRecruiterMessageId } from "./messages.js";
 import { gmailDelivery } from "./recruiting-gmail-send-records.js";
 import { campaignSendReceipt } from "./mail-replies.js";
 import { type RecruitingRequestProgress, roleRequestFacts } from "./recruiting-request-progress.js";
@@ -10,7 +11,10 @@ import { type RecruitingRequestProgress, roleRequestFacts } from "./recruiting-r
 // is derived, nothing reads words). The run facts and the role link read this one source, so
 // the main chat, the role link and the role's own chat say the same thing (E16, E17).
 
-type ActivityDb = Pick<PrismaClient, "$queryRaw" | "user" | "run" | "thread" | "externalEffect">;
+type ActivityDb = Pick<
+  PrismaClient,
+  "$queryRaw" | "user" | "run" | "thread" | "externalEffect" | "message"
+>;
 
 /** The people search running for a conversation, from the one work read, if any. */
 export function roleSearch(
@@ -34,7 +38,69 @@ export interface RoleActivity {
   /** A turn in the role's conversation is paused on the recruiter's answer or approval. */
   waitingOnRecruiter: boolean;
   /** Changes since `since`, when it was given. */
-  since?: { at: string; verifiedPresented: number; emailsSent: number; repliesReceived: number };
+  since?: {
+    at: string;
+    verifiedPresented: number;
+    emailsSent: number;
+    repliesReceived: number;
+    /**
+     * What the recruiter typed in this role's own chat since then, verbatim, each with the role's
+     * latest reply to it: one assistant to the recruiter, so the main chat knows what was just
+     * said there (12-06 play: "send it to Dylan at that address" in the main chat, right after
+     * the draft and address were given in the role chat, got a form asking for both again).
+     */
+    roleChat?: { at: string; recruiter: string; reply?: string }[];
+  };
+}
+
+const ROLE_CHAT_TURNS = 3;
+const ROLE_CHAT_MESSAGES = 30;
+const ROLE_CHAT_RECRUITER_CHARS = 800;
+const ROLE_CHAT_REPLY_CHARS = 1_500;
+
+function messageWords(blocks: unknown, limit: number): string {
+  const text = (Array.isArray(blocks) ? blocks : [])
+    .flatMap((block) =>
+      block && typeof block === "object" && block.kind === "text" && typeof block.text === "string"
+        ? [block.text.trim()]
+        : block && typeof block === "object" && block.kind === "ask" && typeof block.text === "string"
+          ? [`[card] ${block.text.trim()}`]
+          : [],
+    )
+    .filter(Boolean)
+    .join("\n\n");
+  return text.length > limit ? `${text.slice(0, limit - 1)}…` : text;
+}
+
+/** The recruiter's own messages in the role chat since `since`, each with the reply that followed. */
+async function roleChatSince(
+  prisma: ActivityDb,
+  threadId: string,
+  since: Date,
+): Promise<NonNullable<NonNullable<RoleActivity["since"]>["roleChat"]>> {
+  // The newest messages bound the read on a long absence; only the last few turns are kept.
+  const rows = (
+    await prisma.message.findMany({
+      where: { threadId, createdAt: { gt: since }, role: { in: ["user", "bot"] } },
+      orderBy: { seq: "desc" },
+      take: ROLE_CHAT_MESSAGES,
+      select: { role: true, botId: true, blocks: true, clientNonce: true, createdAt: true },
+    })
+  ).reverse();
+  const turns: { at: string; recruiter: string; reply?: string }[] = [];
+  for (const row of rows) {
+    if (row.role === "user") {
+      // A message Kruit forwarded here is already in the main chat.
+      if (row.botId || originalRecruiterMessageId(row.clientNonce)) continue;
+      const recruiter = messageWords(row.blocks, ROLE_CHAT_RECRUITER_CHARS);
+      if (recruiter) turns.push({ at: row.createdAt.toISOString(), recruiter });
+      continue;
+    }
+    const turn = turns.at(-1);
+    const reply = messageWords(row.blocks, ROLE_CHAT_REPLY_CHARS);
+    if (turn && reply) turn.reply = reply;
+  }
+  return turns.slice(-ROLE_CHAT_TURNS);
 }
 
 /** People a completed outside send went to: one per Gmail send, the receipt's list for a campaign. */
@@ -69,6 +135,7 @@ async function sinceFacts(
   role: { roleId: string; threadId: string },
   since: Date,
   verifiedPresented: number,
+  withRoleChat: boolean,
 ): Promise<NonNullable<RoleActivity["since"]>> {
   const [sends, [replies]] = await Promise.all([
     prisma.externalEffect.findMany({
@@ -113,11 +180,14 @@ async function sinceFacts(
       FROM resolved`,
   ]);
   const sentMessages = new Set<string>();
+  // In the role's own chat these messages are the conversation itself.
+  const roleChat = withRoleChat ? await roleChatSince(prisma, role.threadId, since) : [];
   return {
     at: since.toISOString(),
     verifiedPresented,
     emailsSent: sends.reduce((sum, send) => sum + sentTo(send.kind, send.request, send.result, sentMessages), 0),
     repliesReceived: replies!.count,
+    ...(roleChat.length ? { roleChat } : {}),
   };
 }
 
@@ -209,6 +279,7 @@ export async function readRoleActivity(
                     { roleId: role.id, threadId: thread.id },
                     input.since,
                     facts.verifiedPresentedSince,
+                    thread.id !== input.threadId,
                   ),
                 }
               : {}),

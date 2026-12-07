@@ -1236,6 +1236,14 @@ msgstr "Confirm adding candidates to the campaign"
 msgid "Confirm and send"
 msgstr "Confirm and send"
 
+#: src/components/AskCard.tsx
+msgid "Confirm calendar change"
+msgstr "Confirm calendar change"
+
+#: src/components/AskCard.tsx
+msgid "Send invitation"
+msgstr "Send invitation"
+
 #: src/pages/KnowledgeSection.tsx
 msgid "Confirm delete"
 msgstr "Confirm delete"
@@ -4445,8 +4453,8 @@ msgid "Prepare adding contacts to the saved sequence \"{0}\" in this role. Show 
 msgstr "Prepare adding contacts to the saved sequence \"{0}\" in this role. Show the exact recipients and saved emails before any send. If this sequence cannot be identified uniquely, ask me to select it. Do not substitute another sequence."
 
 #: src/pages/RecruitingCorrespondence.tsx
-msgid "Prepare an editable reply card for the selected email. Read the original conversation and verify the candidate and role. Include the sender, original email, recipients, Cc and reply body. Do not send until I choose Send on the card."
-msgstr "Prepare an editable reply card for the selected email. Read the original conversation and verify the candidate and role. Include the sender, original email, recipients, Cc and reply body. Do not send until I choose Send on the card."
+msgid "Draft a reply to this email."
+msgstr "Draft a reply to this email."
 
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Prepare drafts"
@@ -5253,8 +5261,8 @@ msgid "Running · Stop"
 msgstr "Running · Stop"
 
 #: src/components/LiveWork.tsx
-msgid "Running a step"
-msgstr "Running a step"
+msgid "Working on it"
+msgstr "Working on it"
 
 #: src/pages/RoutineEditor.tsx
 msgid "Running…"
@@ -6669,3 +6677,39 @@ msgstr "Your tasks"
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Your unsaved changes will be lost."
 msgstr "Your unsaved changes will be lost."
+
+#: src/components/LiveWork.tsx
+msgid "Finding email addresses"
+msgstr "Finding email addresses"
+
+#: src/components/LiveWork.tsx
+msgid "Searched candidates"
+msgstr "Searched candidates"
+
+#: src/components/LiveWork.tsx
+msgid "Found the candidate"
+msgstr "Found the candidate"
+
+#: src/components/LiveWork.tsx
+msgid "Assessed candidates"
+msgstr "Assessed candidates"
+
+#: src/components/LiveWork.tsx
+msgid "Drafted an email"
+msgstr "Drafted an email"
+
+#: src/components/LiveWork.tsx
+msgid "Planned the interview"
+msgstr "Planned the interview"
+
+#: src/components/LiveWork.tsx
+msgid "Saved the role"
+msgstr "Saved the role"
+
+#: src/components/LiveWork.tsx
+msgid "Recorded feedback"
+msgstr "Recorded feedback"
+
+#: src/pages/Artifacts.tsx
+msgid "Files"
+msgstr "Files"

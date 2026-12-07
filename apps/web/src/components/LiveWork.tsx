@@ -45,6 +45,7 @@ function useWorkActivityLabels(): Record<WorkActivity, string> {
     roles: t`Looking up your roles`,
     candidates: t`Reviewing candidates`,
     candidate_lookup: t`Finding the candidate`,
+    contacts: t`Finding email addresses`,
     replies: t`Checking candidate replies`,
     assess: t`Assessing candidates`,
     profiles_save: t`Saving candidates`,
@@ -61,7 +62,22 @@ function useWorkActivityLabels(): Record<WorkActivity, string> {
     waiting: t`Waiting for background work`,
     writing: t`Writing to you`,
     thinking: t`Deciding the next step`,
-    working: t`Running a step`,
+    working: t`Working on it`,
+  };
+}
+
+/** What a finished turn delivered, in the past tense: the work is done, not still running. */
+function useWorkDoneLabels(): Partial<Record<WorkActivity, string>> {
+  const { t } = useLingui();
+  return {
+    research: t`Searched candidates`,
+    candidate_lookup: t`Found the candidate`,
+    assess: t`Assessed candidates`,
+    profiles_save: t`Saved candidates`,
+    drafting: t`Drafted an email`,
+    interview: t`Planned the interview`,
+    role_save: t`Saved the role`,
+    feedback: t`Recorded feedback`,
   };
 }
 
@@ -383,9 +399,11 @@ export function LiveWork({
 }) {
   const appLabels = useWorkActivityLabels();
   const appThinkingLabels = useWorkThinkingLabels();
+  const appDoneLabels = useWorkDoneLabels();
   const appStageLabels = useWorkStageLabels();
   const labels = chinese ? WORK_LABELS_ZH.activity : appLabels;
   const thinkingLabels = chinese ? WORK_LABELS_ZH.thinking : appThinkingLabels;
+  const doneLabels = chinese ? WORK_LABELS_ZH.done : appDoneLabels;
   const stageLabels = chinese ? WORK_LABELS_ZH.stage : appStageLabels;
   const labelSteps = (list: readonly WorkStep[]) =>
     list.map((step) => ({ ...step, label: stepLabel(labels[step.activity], step.detail) }));
@@ -461,7 +479,7 @@ export function LiveWork({
     <>
       {chinese ? `用时 ${duration}` : <Trans>Worked for {duration}</Trans>}
       {highlights.activities.length
-        ? ` · ${highlights.activities.map((activity) => labels[activity]).join(chinese ? "、" : ", ")}`
+        ? ` · ${highlights.activities.map((activity) => doneLabels[activity] ?? labels[activity]).join(chinese ? "、" : ", ")}`
         : null}
       {highlights.withEmail ? (
         <>

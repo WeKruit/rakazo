@@ -97,6 +97,7 @@ async function mount(props: Partial<ComponentProps<typeof RecruitingCorresponden
           messages={[]}
           artifactTarget={{ groupId: "role-group" }}
           onConversation={conversation}
+          onRequest={conversation}
           onCheckService={checkService}
           onOpenConnections={connections}
           {...currentProps}
@@ -940,12 +941,8 @@ it("keeps canonical mailbox, campaign and recorded thread selections exact in th
   );
   await view.click("Draft reply");
   expect(view.conversation).toHaveBeenLastCalledWith(
-    expect.stringContaining("editable reply card"),
+    "Draft a reply to this email.",
   );
-  expect(view.conversation).toHaveBeenLastCalledWith(
-    expect.stringContaining("choose Send on the card"),
-  );
-  expect(view.conversation).toHaveBeenLastCalledWith(expect.stringContaining("Do not send"));
   const choose = async (label: string, index: number) => {
     const select = view.container.querySelector<HTMLSelectElement>(
       `select[aria-label="${label}"]`,

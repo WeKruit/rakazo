@@ -445,6 +445,9 @@ async function deliver(deps: Deps, job: Job): Promise<void> {
     ...(completed
       ? [end.answer ? `Its last reply in the job:\n${end.answer}` : "It wrote no reply in the job."]
       : []),
+    ...(completed && end.answer && !inRoom
+      ? [`That reply is posted in the ${childName}'s own chat, where the recruiter can read it.`]
+      : []),
   ]
     .join("\n\n")
     .slice(0, 8_000);

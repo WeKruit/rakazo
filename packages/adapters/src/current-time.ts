@@ -9,7 +9,7 @@
  * "Tuesday or Wednesday" to the days just gone and wrote that the times had passed (plays
  * 11-26, candidate-conversation). A weekday is then a lookup, not date arithmetic.
  */
-export function formatCurrentTimeInstruction(now: Date = new Date()): string {
+export function formatCurrentTimeInstruction(now: Date = new Date(), timeZone?: string): string {
   const iso = now.toISOString().replace(/\.\d{3}Z$/, "Z");
   const weekday = (at: Date) =>
     new Intl.DateTimeFormat("en-US", { weekday: "long", timeZone: "UTC" }).format(at);
@@ -20,5 +20,26 @@ export function formatCurrentTimeInstruction(now: Date = new Date()): string {
   return [
     `Current date and time: ${weekday(now)}, ${iso} (UTC).`,
     `The next seven days: ${week.join(", ")}.`,
+    ...localTime(now, timeZone),
   ].join(" ");
+}
+
+/** The same moment on the recruiter's device clock, when their client reported a valid zone. */
+function localTime(now: Date, timeZone: string | undefined): string[] {
+  if (!timeZone) return [];
+  try {
+    const local = new Intl.DateTimeFormat("en-GB", {
+      timeZone,
+      weekday: "long",
+      day: "numeric",
+      month: "long",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+      timeZoneName: "longOffset",
+    }).format(now);
+    return [`The recruiter's device time zone is ${timeZone}; there it is ${local}.`];
+  } catch {
+    return [];
+  }
 }

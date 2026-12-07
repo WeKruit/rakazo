@@ -722,8 +722,9 @@ async function inboxSummary(tx: Tx, actor: Actor, baseline: Date) {
     !progress?.importsComplete || !progress?.crmComplete
       ? await tx.$queryRaw<
           { present: boolean }[]
-        >`SELECT EXISTS(SELECT 1 FROM recruiting_roles r JOIN threads t ON t.id=r."sourceThreadId" WHERE r."userId"=${actor.userId} AND r."spaceId"=${actor.spaceId} AND r."archivedAt" IS NULL AND t."userId"=${actor.userId} AND t."spaceId"=${actor.spaceId} AND t."activeRecruitingRoleId"=r.id AND NOT EXISTS(SELECT 1 FROM chat_groups g WHERE g.id=t."groupId" AND g."archivedAt" IS NOT NULL)) AS present`
+        >`SELECT EXISTS(SELECT 1 FROM recruiting_roles r JOIN threads t ON t.id=r."sourceThreadId" WHERE r."userId"=${actor.userId} AND r."spaceId"=${actor.spaceId} AND r."archivedAt" IS NULL AND t."userId"=${actor.userId} AND t."spaceId"=${actor.spaceId} AND t."activeRecruitingRoleId"=r.id AND NOT EXISTS(SELECT 1 FROM chat_groups g WHERE g.id=t."groupId" AND g."archivedAt" IS NOT NULL)) AND (EXISTS(SELECT 1 FROM external_effects e JOIN runs run ON run.id=e."runId" WHERE e."spaceId"=${actor.spaceId} AND e.kind='recruiting_history_import' AND e.status='completed' AND run."userId"=${actor.userId}) OR EXISTS(SELECT 1 FROM recruiting_crm_messages m WHERE m."userId"=${actor.userId} AND m."spaceId"=${actor.spaceId})) AS present`
       : [{ present: true }];
+  // Nothing to backfill (no active role, imported history or CRM mail) is a complete index.
   const empty = !eligible[0]?.present;
   const counts = await tx.$queryRaw<
     { unread: bigint; unknown: bigint }[]
