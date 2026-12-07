@@ -620,7 +620,13 @@ export async function waitForRecruitingAgentRun(
       const facts = (await roleRequestFacts(tx, key, [bound.roleId]))
         .get(bound.roleId);
       if (facts)
-        deliveryText = `${text} It re-checked ${bound.candidateKeys.length} named people and their findings are saved in Results. ${recruitingCompletionMessage(
+        deliveryText = `${text} Re-checked people, as saved in Results: ${JSON.stringify(
+          bound.candidateKeys.map((candidateKey) => ({
+            candidateKey,
+            qualification: facts.candidates.get(candidateKey)?.state ?? "unknown",
+            unconfirmedRequirements: facts.openRequirements.get(candidateKey) ?? [],
+          })),
+        )}. ${recruitingCompletionMessage(
           facts.progress,
           undefined,
           facts.calibrated && facts.progress.remaining === 0,
