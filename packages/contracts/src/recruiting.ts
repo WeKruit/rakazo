@@ -1577,6 +1577,8 @@ export const ListRecruitingCandidateSourcesOutput = z.strictObject({
   items: z.array(RecruitingCandidateSourceSchema),
   /** The same role assessment fields shown in Results, separate from the historical source rows. */
   roleAssessment: RecruitingCandidateReportSchema.shape.fields.optional(),
+  /** The person's saved public profile, as the candidate drawer shows it. */
+  savedProfile: RecruitingSavedProfileSchema.optional(),
   nextCursor: Text.nullable(),
   total: z.number().int().nonnegative(),
 });

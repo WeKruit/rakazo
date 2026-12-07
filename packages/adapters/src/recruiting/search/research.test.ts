@@ -34,6 +34,7 @@ describe("people's own profiles", () => {
             { section: "skills", value: "Siemens S7 PLC commissioning" },
             { section: "hobbies", value: "not a profile section" },
           ],
+          education: [{ school: "UT Austin", degree: "BSc", start: "2014", end: "2018" }, { degree: "no school" }],
         }),
         entities: [
           {
@@ -102,9 +103,13 @@ describe("people's own profiles", () => {
     const { facts, costUsd } = await readStatedFacts(["https://www.linkedin.com/in/ada"], { fetch: fetch as never, apiKey: "key" });
     const body = JSON.parse(String((fetch.mock.calls[0] as unknown as [string, RequestInit])[1].body));
     expect(body).toMatchObject({ text: false, summary: { schema: { required: ["facts"] } } });
-    expect(facts.get("linkedin:/in/ada")).toEqual([
-      { section: "skills", value: "Siemens S7 PLC commissioning", sourceUrls: ["https://linkedin.com/in/ada"] },
-    ]);
+    expect(facts.get("linkedin:/in/ada")).toEqual({
+      evidence: [{ section: "skills", value: "Siemens S7 PLC commissioning", sourceUrls: ["https://linkedin.com/in/ada"] }],
+      education: [{
+        school_name: "UT Austin", degree: "BSc", field_of_study: null, school_url: null, school_logo_url: null,
+        start_date: "2014", end_date: "2018",
+      }],
+    });
     expect(costUsd).toBe(0.002);
   });
 
