@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { StripeEmulator } from "../../testing/stripe-emulator.js";
 import {
   encodeStripeForm,
   mapStripeSubscriptionStatus,
@@ -8,7 +9,6 @@ import {
   signStripeWebhook,
   stripeBillingConfigFromEnv,
 } from "./stripe-billing.js";
-import { StripeEmulator } from "./testing/stripe-emulator.js";
 
 function setup() {
   const wire = new StripeEmulator();

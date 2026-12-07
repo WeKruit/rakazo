@@ -1,5 +1,5 @@
 import { expect, vi } from "vitest";
-import type { InfisicalSecretStoreOptions } from "./infisical-secret-store.js";
+import type { InfisicalSecretStoreOptions } from "./infisical/infisical-secret-store.js";
 
 /** Strict offline REST fake shared by provider and credential-boundary tests. */
 export function infisicalFake() {

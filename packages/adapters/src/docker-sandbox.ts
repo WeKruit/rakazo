@@ -31,7 +31,7 @@ import {
   normalizeWorkspacePath,
 } from "./computer-support.js";
 import { sandboxCommandArgv } from "./sandbox-command-environment.js";
-import { readBodyCapped, withAbort } from "./web-ssrf.js";
+import { readBodyCapped, withAbort } from "./web/web-ssrf.js";
 
 export const MAX_SANDBOX_ERROR_RESPONSE_BYTES = 8 * 1024;
 export const MAX_SANDBOX_SUCCESS_RESPONSE_BYTES = 16 * 1024 * 1024;

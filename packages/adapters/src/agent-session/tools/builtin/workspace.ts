@@ -9,13 +9,13 @@ import {
   needsOAuthProbe,
   parseMcpServerToolArgs,
 } from "../../../mcp-server-tool.js";
-import { actorMayUsePrivateEndpoint } from "../../../private-endpoint.js";
 import { assertSafeRemoteUrl } from "../../../remote-mcp.js";
 import {
   listAgentSkillRecords,
   skillCreateFromTool,
   skillUpdateFromTool,
 } from "../../../skill-tools.js";
+import { actorMayUsePrivateEndpoint } from "../../../web/private-endpoint.js";
 import { persistMessageInTransaction } from "../../run-projection.js";
 import type { ToolCall } from "../contract.js";
 import { isUniqueViolation } from "./define.js";

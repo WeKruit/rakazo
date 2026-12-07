@@ -1,10 +1,10 @@
 import type { AdapterContext, ManagedConnectorProvider } from "@rakazo/adapter-kit";
 import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
-import { InfisicalSecretStore } from "./infisical-secret-store.js";
 import { IntegrationProviderSettings } from "./integration-provider-settings.js";
-import { infisicalFake } from "./secret-store-fake.js";
-import { EncryptedSecretStore } from "./secrets.js";
+import { InfisicalSecretStore } from "./secrets/infisical/infisical-secret-store.js";
+import { infisicalFake } from "./secrets/secret-store-fake.js";
+import { EncryptedSecretStore } from "./secrets/secrets.js";
 
 const context: AdapterContext = {
   operationId: "test",

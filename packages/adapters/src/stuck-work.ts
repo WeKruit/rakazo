@@ -14,7 +14,7 @@ import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import { appendEventInTransaction, expireStuckRun, withTransactionRetry } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { returnChildJob } from "./child-jobs.js";
-import { ExpoPushProvider } from "./expo-push.js";
+import { ExpoPushProvider } from "./messaging/expo-push/expo-push.js";
 
 type StuckCursor = { at: Date; id: string };
 

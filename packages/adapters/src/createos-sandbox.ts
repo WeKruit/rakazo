@@ -37,7 +37,7 @@ import {
   shouldSkipPortableWorkspaceFile,
 } from "./computer-workspace.js";
 import { sandboxCommandArgv } from "./sandbox-command-environment.js";
-import { readBodyCapped } from "./web-ssrf.js";
+import { readBodyCapped } from "./web/web-ssrf.js";
 
 const CREATEOS_WORKSPACE = "/home/desktop/rakazo-home";
 const CREATEOS_BROWSER_PROFILES = `${CREATEOS_WORKSPACE}/.browser-profiles`;

@@ -12,7 +12,7 @@ import {
   faviconOrigin,
   iconCandidates,
 } from "./favicon.js";
-import type { ResolveHostname } from "./network-address.js";
+import type { ResolveHostname } from "./web/network-address.js";
 
 type Reply = { status?: number; headers?: Record<string, string>; body?: Uint8Array | string };
 

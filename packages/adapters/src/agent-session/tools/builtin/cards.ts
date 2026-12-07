@@ -2,17 +2,17 @@ import { AskUserInputSchema } from "@rakazo/contracts";
 import { recruiterConnectBlock, redactSecrets, shortQuestion } from "@rakazo/core";
 import { candidateMailChoices, selectCandidateMailRole } from "@rakazo/db";
 import { inputPausedToolResult } from "../../../approval-effect.js";
+import { builtinAgentTools } from "../../../builtin-tools.js";
+import { resolveCandidateMailInboxId } from "../../../candidate-mail-choice-read.js";
+import { prepareRequestSecretArguments } from "../../../pi-runtime.js";
+import { requestConnection } from "../../../request-connection.js";
 import {
   botSecretToolView,
   findBotSecret,
   findCommandVariableConflict,
   resolveRequestSecretDestination,
   sameSecretDestination,
-} from "../../../bot-secrets.js";
-import { builtinAgentTools } from "../../../builtin-tools.js";
-import { resolveCandidateMailInboxId } from "../../../candidate-mail-choice-read.js";
-import { prepareRequestSecretArguments } from "../../../pi-runtime.js";
-import { requestConnection } from "../../../request-connection.js";
+} from "../../../secrets/bot-secrets.js";
 import {
   commitConsumedRunSecret,
   normalizeSecretAskPurpose,
@@ -20,7 +20,7 @@ import {
   runSecretKind,
   secretPausedToolResult,
   tryCompleteConnectionWithCode,
-} from "../../../run-secret.js";
+} from "../../../secrets/run-secret.js";
 import { notifyRun, publishMessage } from "../../run-projection.js";
 import { ASK_PLACEHOLDER, showAskCard, TAKEOVER_PLACEHOLDER } from "../ask-card.js";
 import type { ToolDefinition } from "../contract.js";

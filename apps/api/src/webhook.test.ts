@@ -9,7 +9,7 @@ import {
 import { IsolationError } from "@rakazo/db";
 import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
-import { infisicalFake } from "../../../packages/adapters/src/secret-store-fake.js";
+import { infisicalFake } from "../../../packages/adapters/src/secrets/secret-store-fake.js";
 import { readBoundedBody } from "./http-body.js";
 import {
   formatGithubEventPrompt,

@@ -5,8 +5,8 @@ import type {
   BrowserProvider,
   ComputerRef,
 } from "@rakazo/adapter-kit";
-import type { LoginField } from "./bot-secrets.js";
 import { redactConnectorPayload } from "./connector-safety.js";
+import type { LoginField } from "./secrets/bot-secrets.js";
 
 const MAX_BROWSER_ACTIONS = 24;
 

@@ -9,7 +9,7 @@ import {
   oauthMaterialSecrets,
   StoredMcpOAuthProvider,
 } from "./mcp-oauth.js";
-import { afterSecretCommit } from "./secret-changes.js";
+import { afterSecretCommit } from "./secrets/secret-changes.js";
 
 afterEach(() => {
   vi.unstubAllGlobals();

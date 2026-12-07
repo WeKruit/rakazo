@@ -2,9 +2,9 @@ import { createHash } from "node:crypto";
 import { ATTACHMENT_MAX_BYTES } from "@rakazo/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { driveFileReference, readConnectedDriveFile } from "./candidate-drive-access.js";
-import { fetchSafeWebBytes } from "./web-ssrf.js";
+import { fetchSafeWebBytes } from "./web/web-ssrf.js";
 
-vi.mock("./web-ssrf.js", () => ({ fetchSafeWebBytes: vi.fn() }));
+vi.mock("./web/web-ssrf.js", () => ({ fetchSafeWebBytes: vi.fn() }));
 
 it.each([
   ["https://drive.google.com/file/d/abc-123/view", { fileId: "abc-123" }],

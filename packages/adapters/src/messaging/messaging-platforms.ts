@@ -5,8 +5,8 @@ import type { MessagingInboundMessage, MessagingOutboundStatus } from "@rakazo/a
 import type { Adapter } from "chat";
 import { createLarkAdapter, Domain } from "chat-adapter-lark";
 import { createSendblueAdapter } from "chat-adapter-sendblue";
+import { isVitestRuntime } from "../test-runtime.js";
 import type { MessagingPlatform } from "./chat-sdk-surface.js";
-import { isVitestRuntime } from "./test-runtime.js";
 
 /**
  * Parsed platform credentials, filled from process.env at the composition

@@ -1,4 +1,4 @@
-import type { PageReader } from "./keyless-http-web.js";
+import type { PageReader } from "../keyless-http-web.js";
 
 const ENDPOINT = "https://mcp.exa.ai/mcp?tools=web_fetch_exa";
 

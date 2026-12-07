@@ -2,8 +2,8 @@ import type { AdapterContext, SecretStore } from "@rakazo/adapter-kit";
 import type { JudgeProviderConfig, SaveJudgeInput } from "@rakazo/contracts";
 import { JudgeProviderConfigSchema } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import { credentialDigest } from "./credential-digest.js";
 import { evidenceQuestion, profilePassages } from "./judge-profile-evidence.js";
+import { credentialDigest } from "./secrets/credential-digest.js";
 
 /** Whether a person's profile shows a role's required language. */
 export type LanguageSignal = "confirmed" | "strong" | "possible" | "unknown" | "no sign";

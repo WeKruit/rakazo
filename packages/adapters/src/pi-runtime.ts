@@ -18,10 +18,10 @@ import type {
 } from "@rakazo/adapter-kit";
 import { usableModelId } from "@rakazo/contracts";
 import { readsSkillFile } from "./agent-skills.js";
-import { connectionIdArgument, credentialArgument } from "./bot-secrets.js";
 import { shortenToolResultText } from "./context-selection.js";
 import { DEFAULT_OPENROUTER_MODEL_ID } from "./deployment-model.js";
 import { PiRuntimeCredentialStore, toOAuthCredential } from "./pi-credentials.js";
+import { connectionIdArgument, credentialArgument } from "./secrets/bot-secrets.js";
 
 // Moved to the runner's tools folder (plan step 5); the old bridge in session-tools.ts and the
 // eval runtime keep reading them from here until the delete PR removes both.

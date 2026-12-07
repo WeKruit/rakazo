@@ -9,8 +9,8 @@ import type {
   BrowserSnapshotResult,
   ComputerRef,
 } from "@rakazo/adapter-kit";
-import { PageBrowserSessionStore, pageBrowserSessionKey } from "./page-browser-session.js";
-import { fetchSafeWebText } from "./web-ssrf.js";
+import { PageBrowserSessionStore, pageBrowserSessionKey } from "./web/page-browser-session.js";
+import { fetchSafeWebText } from "./web/web-ssrf.js";
 
 export interface FakeBrowserProviderOptions {
   /** Inject HTML for a URL without hitting the network (offline tests). */

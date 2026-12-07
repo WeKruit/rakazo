@@ -6,7 +6,7 @@ import { modelCredentialDto } from "./model-connect.js";
 import { ANTHROPIC_OAUTH_PROVIDER, PiOAuthLogins } from "./pi-oauth.js";
 import { DurablePiOAuthLogins } from "./pi-oauth-durable.js";
 import { PostgresRealtimeFanout } from "./realtime.js";
-import { EncryptedSecretStore } from "./secrets.js";
+import { EncryptedSecretStore } from "./secrets/secrets.js";
 
 const describePostgres =
   process.env.VERIFY_DATABASE && process.env.DATABASE_URL ? describe.sequential : describe.skip;

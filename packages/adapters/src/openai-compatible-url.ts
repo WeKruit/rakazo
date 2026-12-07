@@ -1,6 +1,10 @@
 import { isIP } from "node:net";
 import { OPENAI_COMPATIBLE_PROVIDER_ID } from "@rakazo/contracts";
-import { isCloudMetadataAddress, isLinkLocalAddress, isPrivateAddress } from "./network-address.js";
+import {
+  isCloudMetadataAddress,
+  isLinkLocalAddress,
+  isPrivateAddress,
+} from "./web/network-address.js";
 
 export { OPENAI_COMPATIBLE_PROVIDER_ID };
 

@@ -31,7 +31,7 @@ import {
 } from "./computer-workspace.js";
 import { LinuxDesktop, PREPARE_LINUX_DESKTOP } from "./linux-desktop.js";
 import { sandboxCommandArgv } from "./sandbox-command-environment.js";
-import { readBodyCapped } from "./web-ssrf.js";
+import { readBodyCapped } from "./web/web-ssrf.js";
 
 const WORKSPACE = "/home/rakazo";
 const SCREEN_PORT = 6080;
