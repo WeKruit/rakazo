@@ -368,26 +368,28 @@ function LongSearchOffer({ estimate }: { estimate: WorkEstimate }) {
     void choose(choice, always).finally(() => setPending(false));
   };
   return (
-    <div data-testid="long-search-offer" className="flex flex-wrap items-center gap-2 text-[12px]">
-      <span className="text-muted-foreground">
+    <div data-testid="long-search-offer" className="flex flex-col gap-1.5 text-[12px]">
+      <p className="text-muted-foreground">
         <Trans>Still searching. Email you when it's done?</Trans>
-      </span>
-      <Button size="sm" variant="outline" disabled={pending} onClick={() => pick("email")}>
-        <Trans>Email me</Trans>
-      </Button>
-      <Button size="sm" variant="ghost" disabled={pending} onClick={() => pick("wait")}>
-        <Trans>Keep waiting</Trans>
-      </Button>
-      <span className="flex items-center gap-1.5 text-muted-foreground">
-        <Checkbox
-          id={alwaysId}
-          checked={always}
-          onCheckedChange={(value) => setAlways(value === true)}
-        />
-        <label htmlFor={alwaysId}>
-          <Trans>Always</Trans>
-        </label>
-      </span>
+      </p>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button size="sm" variant="outline" disabled={pending} onClick={() => pick("email")}>
+          <Trans>Email me</Trans>
+        </Button>
+        <Button size="sm" variant="ghost" disabled={pending} onClick={() => pick("wait")}>
+          <Trans>Keep waiting</Trans>
+        </Button>
+        <span className="flex items-center gap-1.5 text-muted-foreground">
+          <Checkbox
+            id={alwaysId}
+            checked={always}
+            onCheckedChange={(value) => setAlways(value === true)}
+          />
+          <label htmlFor={alwaysId}>
+            <Trans>Always</Trans>
+          </label>
+        </span>
+      </div>
     </div>
   );
 }

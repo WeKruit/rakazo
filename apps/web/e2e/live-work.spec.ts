@@ -125,3 +125,21 @@ test("step outcomes show audited business counts and failures", async ({ page },
     await captureScreenshot(page, testInfo, `work-outcomes-${viewport.name}`);
   }
 });
+
+test("a search past a minute offers an email when it is done", async ({ page }, testInfo) => {
+  const fixture = await recruitingChatFixture(page, { running: true, longSearch: true });
+  await page.goto("/app/g/group-fixture");
+  const transcript = page.getByTestId("transcript");
+  await expect(transcript).toContainText("Still searching. Email you when it's done?");
+  await captureScreenshot(page, testInfo, "long-search-offer");
+  await transcript.getByRole("checkbox", { name: "Always" }).click();
+  await transcript.getByRole("button", { name: "Email me" }).click();
+  await expect(transcript).toContainText("We'll email you when it's done.");
+  expect(fixture.calls).toContainEqual(
+    expect.objectContaining({
+      procedure: "recruiting/chooseLongSearch",
+      input: expect.objectContaining({ choice: "email", remember: true }),
+    }),
+  );
+  await captureScreenshot(page, testInfo, "long-search-email-chosen");
+});
