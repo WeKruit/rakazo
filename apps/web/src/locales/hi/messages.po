@@ -2957,6 +2957,10 @@ msgstr ""
 msgid "History"
 msgstr ""
 
+#: src/pages/recruiting/DetailPanel.tsx
+msgid "Honors & awards"
+msgstr ""
+
 #: src/pages/RoutineSchedule.tsx
 msgid "hour"
 msgstr "घंटा"
@@ -4315,6 +4319,10 @@ msgstr ""
 msgid "Organization-wide candidate-role records."
 msgstr ""
 
+#: src/pages/recruiting/DetailPanel.tsx
+msgid "Organizations"
+msgstr ""
+
 #: src/pages/recruiting/CrmHistory.tsx
 msgid "Original job description"
 msgstr ""
@@ -4435,6 +4443,10 @@ msgstr "अपने सर्वर से OpenAI-संगत पता पे
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Paste your API key"
 msgstr "अपनी API कुंजी पेस्ट करें"
+
+#: src/pages/recruiting/DetailPanel.tsx
+msgid "Patents"
+msgstr ""
 
 #: src/pages/recruiting/RecruitingRoutines.tsx
 msgid "Pause"
@@ -4687,6 +4699,10 @@ msgstr ""
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Providers"
 msgstr "प्रोवाइडर्स"
+
+#: src/pages/recruiting/DetailPanel.tsx
+msgid "Publications"
+msgstr ""
 
 #: src/pages/ActivityList.tsx
 msgid "Queued"
@@ -6670,6 +6686,10 @@ msgstr ""
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Voice"
 msgstr "आवाज़"
+
+#: src/pages/recruiting/DetailPanel.tsx
+msgid "Volunteering"
+msgstr ""
 
 #: src/pages/shell/message-cards.tsx
 msgid "Vote"

@@ -4,7 +4,7 @@ import type {
   RecruitingRoleRevision,
   RecruitingSavedProfile,
 } from "@rakazo/contracts";
-import { recruitingCandidateSourceText } from "@rakazo/contracts";
+import { RecruitingProfileSection, recruitingCandidateSourceText } from "@rakazo/contracts";
 import { isVendorUrl } from "@rakazo/core";
 import type { TimelineEntry } from "./profileTimelineModel";
 import { storedExperienceTimeline, structuredProfileTimeline } from "./profileTimelineModel";
@@ -682,7 +682,7 @@ export function withSavedProfile(
   fields: readonly Field[],
 ): Field[] {
   const saved = savedProfileFields(profile);
-  const collectionLabels = new Set(["experience", "education", "skills", "projects", "languages", "certifications"]);
+  const collectionLabels = new Set(["experience", "education", ...RecruitingProfileSection.options]);
   const scalarLabels = new Set(saved
     .map(({ label }) => label.toLowerCase())
     .filter((label) => !collectionLabels.has(label.toLowerCase())));

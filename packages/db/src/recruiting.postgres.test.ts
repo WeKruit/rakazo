@@ -1192,6 +1192,23 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
     expect(updated?.headline).toBe("Updated");
     expect(updated?.education).toEqual(retained.education);
     expect(updated?.experience).toEqual(retained.experience);
+    // A later save without a section read keeps the sections already read.
+    for (const [offset, statedSections] of [[2000, ["publications"]], [3000, undefined]] as const)
+      await recruiting.saveRecruitingSavedProfile(prisma, actor, run.id, {
+        personKey: full.personKey, provider: "people_search", sourceEffectId: effect.id,
+        fetchedAt: new Date(full.fetchedAt.getTime() + offset),
+        profile: { headline: "Updated", profileImageUrl: null, experience: [], education: [],
+          ...(statedSections ? { statedSections: [...statedSections] } : {}) },
+      });
+    const sources = await recruiting.listRecruitingCandidateSources(prisma, actor, {
+      roleId: role.role.id,
+      candidateKey: full.personKey,
+    });
+    expect(sources.savedProfile).toMatchObject({
+      statedSections: expect.arrayContaining(["publications"]),
+      education: retained.education,
+      profileEvidence: expect.arrayContaining([expect.objectContaining({ value: "first project" })]),
+    });
 
 
     expect(full.profile).toMatchObject({
@@ -1215,7 +1232,9 @@ describePostgres("recruiting domain (PostgreSQL)", () => {
         },
       ],
     });
+    // Read for every section, with nothing stated: marked read so it is not read again.
     expect(records.find((item) => item.personKey.endsWith("-unknown"))!.profile).toEqual({
+      statedSections: expect.arrayContaining(["publications"]),
       headline: null,
       profileImageUrl: null,
       experience: [],

@@ -34,6 +34,7 @@ describe("people's own profiles", () => {
             { section: "skills", value: "Siemens S7 PLC commissioning" },
             { section: "hobbies", value: "not a profile section" },
           ],
+          education: [{ school: "UT Austin", degree: "BSc", start: "2014", end: "2018" }, { degree: "no school" }],
         }),
         entities: [
           {
@@ -46,6 +47,12 @@ describe("people's own profiles", () => {
               educationHistory: [
                 { degree: "BSc Electrical Engineering", institution: { name: "UT Austin" }, dates: { from: "2014-09-01", to: "2018-06-01" } },
               ],
+              research: {
+                notableWorks: [
+                  { title: "Fault detection in PLC networks", venue: "IEEE Access", year: 2021, doi: "10.1109/access.2021.1" },
+                  { title: "A work without a source" },
+                ],
+              },
             },
           },
         ],
@@ -76,6 +83,13 @@ describe("people's own profiles", () => {
       headline: "Engineer",
       experience: [expect.objectContaining({ title: "Controls Engineer", company_name: "Acme" })],
       education: [expect.objectContaining({ school_name: "UT Austin" })],
+      profileEvidence: [
+        {
+          section: "publications",
+          value: "Fault detection in PLC networks · IEEE Access · 2021",
+          sourceUrls: ["https://doi.org/10.1109/access.2021.1"],
+        },
+      ],
     });
     expect(rows[1]!.row).toEqual({ name: "Kept", linkedin_url: "https://www.linkedin.com/in/kept", _profile_text: "already read" });
     expect(createMany).toHaveBeenCalledWith({
@@ -89,9 +103,13 @@ describe("people's own profiles", () => {
     const { facts, costUsd } = await readStatedFacts(["https://www.linkedin.com/in/ada"], { fetch: fetch as never, apiKey: "key" });
     const body = JSON.parse(String((fetch.mock.calls[0] as unknown as [string, RequestInit])[1].body));
     expect(body).toMatchObject({ text: false, summary: { schema: { required: ["facts"] } } });
-    expect(facts.get("linkedin:/in/ada")).toEqual([
-      { section: "skills", value: "Siemens S7 PLC commissioning", sourceUrls: ["https://linkedin.com/in/ada"] },
-    ]);
+    expect(facts.get("linkedin:/in/ada")).toEqual({
+      evidence: [{ section: "skills", value: "Siemens S7 PLC commissioning", sourceUrls: ["https://linkedin.com/in/ada"] }],
+      education: [{
+        school_name: "UT Austin", degree: "BSc", field_of_study: null, school_url: null, school_logo_url: null,
+        start_date: "2014", end_date: "2018",
+      }],
+    });
     expect(costUsd).toBe(0.002);
   });
 
