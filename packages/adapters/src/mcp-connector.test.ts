@@ -4052,6 +4052,17 @@ describe("first-party product OIDC MCP connection", () => {
   });
 });
 
+const UNLIMITED_PLAN = {
+  planId: "team",
+  planName: "Team",
+  mailboxLimit: 100,
+  contactedPeopleLimit: null,
+  shortlistLimit: null,
+  mailboxes: 0,
+  contactedPeople: 0,
+  shortlistedPeople: 0,
+};
+
 describe("local native Instantly campaign and lead tools", () => {
   const CAMPAIGN = "123e4567-e89b-42d3-a456-4266141740c1";
   const route = (name: string) => ({
@@ -4172,8 +4183,12 @@ describe("local native Instantly campaign and lead tools", () => {
       },
       // Imported lists' addresses, on their saved rows.
       recruitingCandidateOccurrence: { findMany: vi.fn(async () => []) },
-      // Saved contact lookup receipts.
-      $queryRaw: vi.fn(async () => state.lookups),
+      // Saved contact lookup receipts; the account's plan has no limits.
+      $queryRaw: vi.fn(async (query?: unknown) =>
+        String(JSON.stringify(query)).includes("rakazo_account_plan")
+          ? [UNLIMITED_PLAN]
+          : state.lookups,
+      ),
       $executeRaw: vi.fn(async () => 1),
       $transaction: vi.fn(async (work: (tx: unknown) => unknown) => work(prisma)),
       externalEffect: {

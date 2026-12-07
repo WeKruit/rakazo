@@ -1759,6 +1759,7 @@ model RecruitingRole {
   calibrationRounds RecruitingCalibrationRound[]
 
   @@index([spaceId, userId])
+  @@index([userId])
   @@map("recruiting_roles")
 }
 
@@ -2315,6 +2316,7 @@ model RecruitingRoleCampaign {
   @@index([spaceId, campaignId])
   @@index([spaceId, roleId])
   @@index([mcpServerId, userId])
+  @@index([userId])
   @@map("recruiting_role_campaigns")
 }
 

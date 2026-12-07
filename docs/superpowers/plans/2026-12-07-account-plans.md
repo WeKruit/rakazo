@@ -59,5 +59,15 @@ account's plan or a plan's limits with one call.
 - Buying mailboxes automatically when the pool runs low (new spend, the user's call).
 - Card payment / self-serve upgrade (Stripe checkout); the owner sets the plan for now.
 - Monthly reset of the contacted count (free trial counts for the account's life).
-- Showing the plan and its use to the recruiter (Usage page), and the plan's reason on the web
-  shortlist button (it still says it could not save; Kruit relays the reason).
+
+## Notes
+
+- Accounts that existed before this change are put on an "Existing account" plan (1000 mailboxes,
+  no other limit), so no current customer loses a mailbox or a send; new sign-ups start on free.
+- An account whose own campaigns already send from a mailbox keeps it and takes none from the pool.
+  A pool mailbox the mail service does not have, or another account already holds, goes back out of
+  the pool, and the account's next call takes another.
+- People contacted: a person the account's outreach already counts, or a repeat in the batch, takes
+  no room. Two adds running at the same moment can each see the same room (the check cannot hold a
+  lock across the mail service call), so a limit may be passed by at most one batch.
+- Mailboxes are counted per account across its Spaces; the pool claim locks per account.

@@ -13,6 +13,7 @@ import {
   claimPoolMailbox,
   IsolationError,
   planRoom,
+  releasePoolMailbox,
   Prisma as Sql,
 } from "@rakazo/db";
 import { z } from "zod";
@@ -492,13 +493,19 @@ async function ownedLegacySender(
 /**
  * An account on a plan with room and no sending address yet takes one from the product's pool of
  * warmed mailboxes, so a new sign-up can email candidates without anyone setting it up. The
- * deployment owner and operator accounts (no plan limits) keep the mailboxes assigned to them.
+ * deployment owner and operator accounts (no plan limits) keep the mailboxes assigned to them, and
+ * an account whose own campaigns already send from a mailbox keeps that one (adoptLegacySender).
  */
 async function claimFirstPoolMailbox(prisma: PrismaClient, context: AdapterContext) {
   if (await hasOutreachMailbox(prisma, context)) return;
+  const legacy = await prisma.recruitingRoleCampaign.findFirst({
+    where: { userId: context.userId, eaccount: { not: null } },
+    select: { id: true },
+  });
+  if (legacy) return;
   const plan = await accountPlan(prisma, context.userId);
-  if (!plan || plan.used.mailboxes > 0 || planRoom(plan, "mailboxes") === 0) return;
-  await claimPoolMailbox(prisma, context.userId);
+  if (!plan) return;
+  await claimPoolMailbox(prisma, context.userId, Math.min(1, plan.limits.mailboxes));
 }
 
 /**
@@ -519,7 +526,7 @@ export async function adoptAssignedSenders(
   const assignments = await prisma.sendingMailboxAssignment.findMany({
     where: { userId: context.userId },
     orderBy: [{ createdAt: "asc" }, { email: "asc" }],
-    select: { email: true, displayName: true },
+    select: { email: true, displayName: true, pooledAt: true },
   });
   const adopted: string[] = [];
   for (const assignment of assignments) {
@@ -527,14 +534,19 @@ export async function adoptAssignedSenders(
     const held = await heldBy(prisma, email);
     if (held) {
       if (held === "this") adopted.push(email);
+      // A pool mailbox another account already sends from goes back out of the pool.
+      else if (assignment.pooledAt) await releasePoolMailbox(prisma, context.userId, email);
       continue;
     }
     let account: Record<string, unknown>;
     try {
       account = await rest("GET", `/accounts/${encodeURIComponent(email)}`);
     } catch (error) {
-      if (is404(error)) continue;
-      throw error;
+      if (!is404(error)) throw error;
+      // A pool mailbox the mail service does not have leaves the account, so its next call
+      // takes another.
+      if (assignment.pooledAt) await releasePoolMailbox(prisma, context.userId, email);
+      continue;
     }
     if (typeof account.email !== "string" || account.email.toLowerCase() !== email)
       throw new IsolationError();
@@ -748,20 +760,20 @@ export async function ensureSendingIdentity(
   if (input.operation === "propose") {
     // Another address comes from the product's pool while the plan allows; taking one is internal
     // (no purchase, no outside send), so it needs no approval card.
-    if (limit !== null && planRoom(plan, "mailboxes") === 0)
+    const pooled = await claimPoolMailbox(prisma, context.userId, limit);
+    if (!pooled && limit !== null && planRoom(plan, "mailboxes") === 0)
       return {
         state: "limit_reached",
         mailboxLimit: limit,
         message: `This account can have up to ${limit} sending addresses.`,
       };
-    const pooled = await claimPoolMailbox(prisma, context.userId);
     if (pooled) {
       await prisma.sendingMailboxAssignment.updateMany({
-        where: { email: pooled, userId: context.userId },
+        where: { email: pooled.email, userId: context.userId },
         data: { displayName: input.display_name },
       });
       await adoptAssignedSenders(prisma, rest, context, serverId);
-      const added = await confirmedSendingMailbox(prisma, context, pooled);
+      const added = await confirmedSendingMailbox(prisma, context, pooled.email);
       if (added)
         return {
           state: "added",

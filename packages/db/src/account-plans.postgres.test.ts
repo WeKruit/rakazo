@@ -91,7 +91,7 @@ describePostgres("account plans (PostgreSQL)", () => {
       limits: { mailboxes: 1, contactedPeople: 20, shortlist: 50 },
       used: { mailboxes: 0, contactedPeople: 0, shortlist: 0 },
     });
-    const campaign = (key: string, state: Record<string, unknown>) =>
+    const campaign = (key: string, link: string, state: Record<string, unknown>) =>
       prisma.recruitingRoleCampaign.create({
         data: {
           key,
@@ -99,17 +99,17 @@ describePostgres("account plans (PostgreSQL)", () => {
           userId,
           roleId,
           mcpServerId: serverId,
-          link: "x",
+          link,
           campaignId: key,
           state: state as never,
         },
       });
-    await campaign(db.roleCampaignKey(serverId, roleId), {
+    await campaign(db.roleCampaignKey(serverId, roleId), "own", {
       leads: { a: { leadId: "1", email: "A@x.test" }, b: { leadId: "2", email: "b@x.test" } },
       staged: { c: { email: "c@x.test" }, a2: { email: "a@x.test" } },
     });
     // Another tool's imported campaign is not this account's outreach.
-    await campaign(db.roleHistoryKey(serverId, roleId), {
+    await campaign(db.roleHistoryKey(serverId, roleId), "history", {
       leads: { d: { leadId: "3", email: "d@x.test" } },
     });
     for (const [candidateKey, shortlisted] of [
@@ -126,6 +126,9 @@ describePostgres("account plans (PostgreSQL)", () => {
       contactedPeople: 3,
       shortlist: 2,
     });
+    expect([
+      ...(await db.alreadyContacted(prisma, userId, ["a@x.test", "D@x.test", "new@x.test"])),
+    ]).toEqual(["a@x.test"]);
   });
 
   it("applies the plan the owner set, with its own limits", async () => {
@@ -153,17 +156,38 @@ describePostgres("account plans (PostgreSQL)", () => {
     });
     // Other tests' pool rows may exist in a shared database; claim until ours are taken.
     const claims = await Promise.all([
-      db.claimPoolMailbox(prisma, userId),
-      db.claimPoolMailbox(prisma, otherId),
+      db.claimPoolMailbox(prisma, userId, null),
+      db.claimPoolMailbox(prisma, otherId, null),
     ]);
-    expect(new Set(claims).size).toBe(2);
+    const emails = claims.map((claim) => claim?.email);
+    expect(new Set(emails).size).toBe(2);
     const ours = await prisma.sendingMailboxAssignment.findMany({
-      where: { email: { in: claims.filter((email): email is string => Boolean(email)) } },
-      select: { userId: true, displayName: true, pooledAt: true },
+      where: { email: { in: emails.filter((email): email is string => Boolean(email)) } },
+      select: { email: true, userId: true, displayName: true, pooledAt: true },
     });
     expect(ours.map((row) => row.userId).sort()).toEqual([otherId, userId].sort());
     expect(ours.find((row) => row.userId === userId)?.displayName).toBe("Pat  Owner");
     expect(ours.every((row) => row.pooledAt)).toBe(true);
+    // An account at its limit takes none, even with mailboxes left in the pool.
+    await prisma.sendingMailboxAssignment.create({
+      data: {
+        email: `p3-${suffix}`,
+        userId: null,
+        assignedByUserId: otherId,
+        pooledAt: new Date(),
+      },
+    });
+    expect(await db.claimPoolMailbox(prisma, userId, 1)).toBeNull();
+    // A mailbox the mail service does not have leaves the account and the pool.
+    const mine = ours.find((row) => row.userId === userId)!.email;
+    expect(await db.releasePoolMailbox(prisma, otherId, mine)).toBe(false);
+    expect(await db.releasePoolMailbox(prisma, userId, mine)).toBe(true);
+    expect(
+      await prisma.sendingMailboxAssignment.findUnique({
+        where: { email: mine },
+        select: { userId: true, pooledAt: true },
+      }),
+    ).toEqual({ userId: null, pooledAt: null });
   });
 
   it("refuses a write past the plan's limit with the facts, and splits a batch at the limit", () => {
@@ -180,6 +204,16 @@ describePostgres("account plans (PostgreSQL)", () => {
       kept: [1, 2],
       over: [3, 4],
     });
+    // A person already counted, or repeated in the batch, takes no more room.
+    expect(
+      db.splitByPlanRoom(
+        plan,
+        "contactedPeople",
+        ["a", "old", "a", "b", "c"],
+        (v) => v,
+        new Set(["old"]),
+      ),
+    ).toEqual({ kept: ["a", "old", "a", "b"], over: ["c"] });
     expect(db.splitByPlanRoom(null, "contactedPeople", [1, 2, 3])).toEqual({
       kept: [1, 2, 3],
       over: [],

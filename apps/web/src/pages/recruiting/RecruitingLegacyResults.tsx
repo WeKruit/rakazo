@@ -13,6 +13,7 @@ import {
   CrmStatus,
   SourcingCandidateCard,
 } from "../recruiting/CandidatePresentation";
+
 import type { useRecruitingWorkspace } from "../recruiting/useRecruitingWorkspace";
 import { CandidateWindow } from "./CandidateWindow";
 import { CurrentHardRequirements } from "./CurrentHardRequirements";

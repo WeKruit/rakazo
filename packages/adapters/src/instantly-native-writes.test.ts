@@ -895,8 +895,8 @@ it.each([false, true])(
         findFirst: vi.fn(async () => null),
         findMany: vi.fn(async () => []),
       },
-      // No plan read (no limits), so no pool mailbox is claimed.
-      $queryRaw: vi.fn(async () => []),
+      // An account plan limits do not apply to, so no pool mailbox is claimed.
+      $queryRaw: vi.fn(async () => [{ exempt: true }]),
       externalEffect: {
         findMany: vi.fn(async () => []),
         findUnique: vi.fn(async () => null),
@@ -905,6 +905,7 @@ it.each([false, true])(
         findUnique: vi.fn(async (input: any) =>
           input.where.campaignId === "campaign-proof" ? { eaccount: ORIGINAL.eaccount } : null,
         ),
+        findFirst: vi.fn(async () => null),
       },
     };
     const rest = vi.fn(async (method: string, path: string) => {

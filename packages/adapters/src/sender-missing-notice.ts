@@ -77,10 +77,7 @@ export const MAILBOX_POOL_LOW = 3;
  */
 export async function notifyLowMailboxPool(
   deps: {
-    prisma: Pick<
-      PrismaClient,
-      "deploymentSettings" | "externalEffect" | "sendingMailboxAssignment"
-    >;
+    prisma: Pick<PrismaClient, "deploymentSettings" | "externalEffect" | "$queryRaw">;
     email?: TransactionalEmailProvider;
   },
   run: { id: string; spaceId: string },
@@ -88,14 +85,11 @@ export async function notifyLowMailboxPool(
 ): Promise<boolean> {
   if (!deps.email) return false;
   try {
-    const [left, pooled] = await Promise.all([
-      deps.prisma.sendingMailboxAssignment.count({ where: { userId: null } }),
-      deps.prisma.sendingMailboxAssignment.findFirst({
-        where: { pooledAt: { not: null } },
-        select: { email: true },
-      }),
-    ]);
-    if (!pooled || left >= MAILBOX_POOL_LOW) return false;
+    // A definer count: the pool's rows are no account's, so a run's own connection cannot see them.
+    const [pool] = await deps.prisma.$queryRaw<Array<{ left: number; pooled: boolean }>>`
+      SELECT * FROM public.rakazo_mailbox_pool_left()`;
+    const left = pool?.left ?? 0;
+    if (!pool?.pooled || left >= MAILBOX_POOL_LOW) return false;
     const settings = await deps.prisma.deploymentSettings.findUnique({
       where: { id: "default" },
       select: { supportEmail: true },

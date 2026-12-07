@@ -30,6 +30,7 @@ vi.mock("@rakazo/core", () =>
 const plan: { limit: number | null; exempt: boolean; pool: string[]; held: () => Promise<number> } =
   { limit: 2, exempt: false, pool: [], held: async () => 0 };
 let claimed: (email: string) => void = () => undefined;
+let released: (email: string) => void = () => undefined;
 vi.mock("@rakazo/db", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@rakazo/db")>()),
   accountPlan: vi.fn(async () =>
@@ -42,10 +43,16 @@ vi.mock("@rakazo/db", async (importOriginal) => ({
           used: { mailboxes: await plan.held(), contactedPeople: 0, shortlist: 0 },
         },
   ),
-  claimPoolMailbox: vi.fn(async () => {
-    const email = plan.pool.shift() ?? null;
-    if (email) claimed(email);
-    return email;
+  claimPoolMailbox: vi.fn(async (_prisma: unknown, _userId: string, limit: number | null) => {
+    if (limit !== null && (await plan.held()) >= limit) return null;
+    const email = plan.pool.shift();
+    if (!email) return null;
+    claimed(email);
+    return { email, poolLeft: plan.pool.length };
+  }),
+  releasePoolMailbox: vi.fn(async (_prisma: unknown, _userId: string, email: string) => {
+    released(email);
+    return true;
   }),
 }));
 
@@ -85,10 +92,26 @@ type Row = {
 };
 function fixture(limit = 2, senderSelfSetup = true) {
   const rows: Row[] = [];
-  const assignments: { email: string; userId: string; displayName: string; createdAt: Date }[] = [];
+  const assignments: {
+    email: string;
+    userId: string;
+    displayName: string;
+    createdAt: Date;
+    pooledAt?: Date;
+  }[] = [];
   Object.assign(plan, { limit, exempt: false, pool: [] });
   claimed = (email) =>
-    assignments.push({ email, userId: context.userId, displayName: "Pat Owner", createdAt: new Date() });
+    assignments.push({
+      email,
+      userId: context.userId,
+      displayName: "Pat Owner",
+      createdAt: new Date(),
+      pooledAt: new Date(),
+    });
+  released = (email) => {
+    const index = assignments.findIndex((row) => row.email === email);
+    if (index >= 0) assignments.splice(index, 1);
+  };
   const observed = [
     {
       email: "existing@product.test",
@@ -932,6 +955,31 @@ it("adds the next pool mailbox on request while the plan allows, then reports th
   ).toMatchObject({ state: "limit_reached", mailboxLimit: 2 });
   expect(plan.pool).toEqual(["c@product.test"]);
   expect(f.orders()).toBe(0);
+});
+
+it("returns a pool mailbox the mail service does not have and takes the next one", async () => {
+  const f = fixture(1, false);
+  const email = "pool2@product.test";
+  f.accounts.set(email, { email, first_name: "Pool", status: 1, setup_pending: false });
+  plan.pool.push("gone@product.test", email);
+  await ensureSendingIdentity(f.prisma, f.rest, context, "source", { operation: "read" });
+  expect(f.assignments.map((row) => row.email)).toEqual([]);
+  const read = await ensureSendingIdentity(f.prisma, f.rest, context, "source", {
+    operation: "read",
+  });
+  expect(read).toMatchObject({ senders: [{ email, state: "active" }] });
+});
+
+it("keeps an account that already sends from its own campaigns' mailbox out of the pool", async () => {
+  const f = fixture(1, false);
+  f.roles.seed(
+    "role:source:role",
+    { campaignId: "c1", eaccount: "old@product.test" },
+    { userId: context.userId, spaceId: context.spaceId },
+  );
+  plan.pool.push("pool@product.test");
+  await ensureSendingIdentity(f.prisma, f.rest, context, "source", { operation: "read" });
+  expect(plan.pool).toEqual(["pool@product.test"]);
 });
 
 it("leaves the pool alone for an account plan limits do not apply to", async () => {

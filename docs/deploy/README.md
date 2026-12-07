@@ -23,7 +23,7 @@ A full copy of production for development and test runs, so they never block pro
 
 ## Plans and the sending mailbox pool
 
-Every account is on a plan (no assignment = `free`: 1 sending address, 20 people contacted, 50 shortlisted; `pro` 10 addresses, `team` 100, no other limits). The server enforces the limits; the deployment owner and operator accounts are not held to them. Design: [../superpowers/plans/2026-12-07-account-plans.md](../superpowers/plans/2026-12-07-account-plans.md). Signed in as the deployment owner:
+Every account is on a plan (no assignment = `free`: 1 sending address, 20 people contacted, 50 shortlisted; `pro` 10 addresses, `team` 100, no other limits; accounts that existed before plans are on `existing`, 1000 addresses, no other limits). The server enforces the limits; the deployment owner and operator accounts are not held to them. Design: [../superpowers/plans/2026-12-07-account-plans.md](../superpowers/plans/2026-12-07-account-plans.md). Signed in as the deployment owner:
 
 - `POST /rpc/deployment/setAccountPlan` with `{"json":{"accountEmail":"…","planId":"pro"}}` moves an account to a plan.
 - `POST /rpc/deployment/upsertPlan` with `{"json":{"id":"pro","name":"Pro","mailboxLimit":10,"contactedPeopleLimit":null,"shortlistLimit":null}}` adds or changes a plan (null = no limit).

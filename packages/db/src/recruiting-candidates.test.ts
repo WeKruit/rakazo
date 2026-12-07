@@ -1008,8 +1008,8 @@ describe("candidate listing and shortlist boundaries", () => {
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([])
-      // The account's plan: none read (no limit).
-      .mockResolvedValueOnce([])
+      // An account plan limits do not apply to.
+      .mockResolvedValueOnce([{ exempt: true }])
       .mockResolvedValueOnce([
         {
           candidateKey: f.candidate.candidateKey,

@@ -15,6 +15,7 @@ import { stableJsonValue } from "@rakazo/core/node/approval-effect-key";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
   accountPlan,
+  alreadyContacted,
   campaignSendCardHash,
   createRoleCampaign,
   findRoleCampaign,
@@ -2877,9 +2878,22 @@ async function addShortlistLeads(
       return false;
     });
   }
-  // People past the plan's limit on people contacted are not added.
+  // People past the plan's limit on people contacted are not added; a person this account's
+  // outreach already counts takes no more room. Two adds running at once can each see the same
+  // room (the check cannot hold a lock across the mail service call), so a limit may be passed by
+  // at most one batch.
   const plan = pending.length ? await accountPlan(prisma, context.userId) : null;
-  const { kept, over: overPlan } = splitByPlanRoom(plan, "contactedPeople", pending);
+  const emailKey = (candidate: { email: string }) => candidate.email.toLowerCase();
+  const counted = plan
+    ? await alreadyContacted(prisma, context.userId, pending.map(emailKey))
+    : new Set<string>();
+  const { kept, over: overPlan } = splitByPlanRoom(
+    plan,
+    "contactedPeople",
+    pending,
+    emailKey,
+    counted,
+  );
   pending = kept;
   const added: string[] = [];
   const staged = { ...binding.staged };

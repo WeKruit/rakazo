@@ -1,4 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
+import { recruitingCandidateSourceKind } from "@rakazo/contracts";
 import type {
   ListRecruitingCandidatesOutput,
   RecruitingCandidate,
@@ -7,7 +8,6 @@ import type {
   RecruitingCrmCandidateSync,
   RecruitingCrmTarget,
 } from "@rakazo/contracts";
-import { recruitingCandidateSourceKind } from "@rakazo/contracts";
 import { isVendorUrl, vendorNeutralServiceName } from "@rakazo/core";
 import { Badge, Checkbox } from "@rakazo/ui-web";
 import { ArrowRight, Bookmark, BriefcaseBusiness, Building2, MapPin, Sparkles } from "lucide-react";
