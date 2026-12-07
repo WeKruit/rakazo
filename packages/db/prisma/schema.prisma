@@ -23,6 +23,7 @@ model AiDataConsent {
 
 model User {
   accountPlanAssignment AccountPlanAssignment?
+  accountMailboxPurchase AccountMailboxPurchase?
   receivedFileReceipts ReceivedFileReceipt[]
   recruitingInboxIndexProgress RecruitingInboxIndexProgress[]
   recruitingInboxMessages RecruitingInboxMessage[]
@@ -397,6 +398,27 @@ model AccountPlanAssignment {
 
   @@index([planId])
   @@map("account_plan_assignments")
+}
+
+/// Extra sending mailboxes an account pays for (docs/superpowers/plans/2026-12-07-mailbox-purchase.md):
+/// its own billing customer and the subscription last read from the billing provider.
+model AccountMailboxPurchase {
+  userId              String    @id
+  user                User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  customerId          String    @unique
+  subscriptionId      String?
+  subscriptionItemId  String?
+  priceId             String?
+  status              String?
+  /// Mailboxes paid for on top of the plan while the status grants access.
+  quantity            Int       @default(0)
+  currentPeriodEndsAt DateTime?
+  cancelAtPeriodEnd   Boolean   @default(false)
+  syncedAt            DateTime?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @default(now()) @updatedAt
+
+  @@map("account_mailbox_purchases")
 }
 
 /// A product sending mailbox the deployment owner set aside for one account, or put in the pool

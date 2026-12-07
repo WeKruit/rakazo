@@ -36,7 +36,12 @@ test("an interview opens its candidate's briefing: who, why they match, brief an
     path: info.outputPath("interview-briefing.png"),
     contentType: "image/png",
   });
-  expect(fixture.unknown).toEqual([]);
+  // The button acts: its request goes to the role as the recruiter's message.
+  const sent = page.waitForRequest((request) => request.url().includes("/rpc/threads/send"));
+  await panel.getByRole("button", { name: "Prepare interview brief" }).click();
+  expect((await sent).postData()).toContain("Prepare the interview brief for");
+  // This fixture serves no conversation, so the send itself is the only unanswered call.
+  expect(fixture.unknown).toEqual(["threads/send"]);
 });
 
 for (const width of [1440, 390]) {

@@ -23,6 +23,13 @@ describe("vendorNeutralServiceName", () => {
     expect(vendorNeutralServiceName("ContactOut")).toBe("Contact lookup");
     expect(vendorNeutralServiceName("Gmail")).toBe("Gmail");
   });
+
+  it("hides model providers and payments but not a person called Claude", () => {
+    for (const name of ["Anthropic", "OpenAI", "Claude Opus", "claude-opus-5-5", "GPT-5"])
+      expect(vendorNeutralServiceName(name)).toBe("Assistant");
+    expect(vendorNeutralServiceName("Stripe")).toBe("Payments");
+    expect(vendorNeutralServiceName("Claude Monet")).toBe("Claude Monet");
+  });
 });
 
 describe("recruiterConnectBlock", () => {

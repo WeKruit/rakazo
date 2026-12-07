@@ -4061,6 +4061,7 @@ const UNLIMITED_PLAN = {
   mailboxes: 0,
   contactedPeople: 0,
   shortlistedPeople: 0,
+  purchasedMailboxes: 0,
 };
 
 describe("local native Instantly campaign and lead tools", () => {
@@ -5353,6 +5354,7 @@ describe("local native Instantly campaign and lead tools", () => {
               mailboxes: 1,
               contactedPeople: 19,
               shortlistedPeople: 0,
+              purchasedMailboxes: 0,
             },
           ]
         : lookups,
