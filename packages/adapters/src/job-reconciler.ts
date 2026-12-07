@@ -17,6 +17,7 @@ import { reconcileApprovalVerifications } from "./approval-verification.js";
 import { offerAccountMailboxCheckins } from "./candidate-mail-scan.js";
 import { CHILD_JOB_WINDOW_MS, returnChildJobs } from "./child-jobs.js";
 import { scheduleComputerControlExpiry } from "./computer-control.js";
+import { checkOperatorAlerts, OPERATOR_ALERT_INTERVAL_MS } from "./operations/operator-alerts.js";
 import { reconcileLongSearchEmails } from "./recruiting/search/long-search-notice.js";
 import { rearmRecruitingAgentRunWaits } from "./recruiting-agent-run-wait.js";
 import { RECRUITING_CHECKIN_INTERVAL_MS, sweepRecruitingCheckins } from "./recruiting-checkin.js";
@@ -151,6 +152,8 @@ export function createJobReconciler(
     leadership?: ReconciliationLeadership;
     reconcileComputerUpdates?: () => Promise<void>;
     reconcileCloudAgents?: () => Promise<void>;
+    /** Operator alerts (operations/operator-alerts.ts): the job queue's pool and the public origin. */
+    alerts?: { jobs?: Pick<Pool, "query">; apiUrl?: string };
   },
   options: { intervalMs?: number; batchSize?: number } = {},
 ) {
@@ -167,11 +170,17 @@ export function createJobReconciler(
   let controlScanDeadline: Date | undefined;
   let searchWaitsArmedAt = 0;
   let checkinsOfferedAt = 0;
+  // Alerts run on their own timer, beside the pass: a hung probe must not delay recovery work,
+  // and a pass that never ends must still be reported.
+  let alertTimer: ReturnType<typeof setInterval> | undefined;
+  let alerting: Promise<void> | undefined;
+  let passStartedAt: Date | undefined;
   // Set on stop: an in-flight pass ends at its next step instead of querying a closing pool.
   let stopped = false;
 
   const reconcileOnce = async () => {
     if (reconciling) return reconciling;
+    passStartedAt = new Date();
     reconciling = (async () => {
       if (deps.leadership && !(await deps.leadership.tryAcquire())) return;
 
@@ -236,7 +245,6 @@ export function createJobReconciler(
       } catch (error) {
         getLogger().error("long search email reconciliation", error);
       }
-      if (stopped) return;
       if (stopped) return;
       if (now.getTime() - searchWaitsArmedAt >= SEARCH_WAIT_REARM_MS) {
         searchWaitsArmedAt = now.getTime();
@@ -432,8 +440,27 @@ export function createJobReconciler(
       if (!controlCursor) controlScanDeadline = undefined;
     })().finally(() => {
       reconciling = undefined;
+      passStartedAt = undefined;
     });
     return reconciling;
+  };
+  const alertOnce = () => {
+    const alerts = deps.alerts;
+    if (!alerts || alerting || stopped) return;
+    alerting = (async () => {
+      if (deps.leadership && !(await deps.leadership.tryAcquire())) return;
+      await checkOperatorAlerts({
+        ...alerts,
+        prisma: deps.prisma,
+        email: deps.email,
+        now: new Date(),
+        passStartedAt,
+      });
+    })()
+      .catch((error) => getLogger().error("operator alerts", error))
+      .finally(() => {
+        alerting = undefined;
+      });
   };
   const reconcileSafely = () => {
     void reconcileOnce().catch((error) =>
@@ -449,12 +476,19 @@ export function createJobReconciler(
       reconcileSafely();
       timer = setInterval(reconcileSafely, intervalMs);
       timer.unref?.();
+      if (deps.alerts) {
+        alertTimer = setInterval(alertOnce, OPERATOR_ALERT_INTERVAL_MS);
+        alertTimer.unref?.();
+      }
     },
     async stop() {
       stopped = true;
       if (timer) clearInterval(timer);
       timer = undefined;
+      if (alertTimer) clearInterval(alertTimer);
+      alertTimer = undefined;
       await reconciling?.catch(() => undefined);
+      await alerting;
       await deps.leadership?.release();
     },
   };

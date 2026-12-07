@@ -7444,8 +7444,10 @@ export async function listRecruitingCandidateSources(
         syncs.get(`${link.pageId}:${link.rowIndex}`)!.push(projected.get(link.effectId)!);
       const assessments = await readRecruitingAssessments(tx, role.id, [candidate.candidateKey]);
       const roleAssessment = recruitingAssessmentFields(assessments.get(candidate.candidateKey));
+      const savedProfile = (await listRecruitingSavedProfiles(tx, actor, [candidate.candidateKey])).get(candidate.candidateKey);
       return ListRecruitingCandidateSourcesOutput.parse({
         ...(roleAssessment.length ? { roleAssessment } : {}),
+        ...(savedProfile ? { savedProfile } : {}),
         roleId: role.id,
         roleRevisionId: role.currentRevisionId,
         candidateKey: candidate.candidateKey,

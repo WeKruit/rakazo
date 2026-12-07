@@ -27,6 +27,6 @@ GRANT SELECT (id) ON public.organization TO rakazo_actor;
 GRANT SELECT (id, "ownerUserId", "computerHost", "defaultModelProvider", "defaultModelId",
               "accountMonthlySpendCapUsd", "usageCreditsPerUsd", "usageGrossMargin", "senderSelfSetup", "sendingMailboxLimit")
   ON public.deployment_settings TO rakazo_actor;
-GRANT SELECT ON public.recruiting_found_email_facts TO rakazo_actor;
+GRANT SELECT ON public.recruiting_contact_lookup_facts TO rakazo_actor;
 GRANT SELECT ON public.recruiting_sequence_receipts TO rakazo_actor;
 COMMIT;
