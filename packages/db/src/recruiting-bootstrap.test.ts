@@ -901,7 +901,7 @@ it("defers before writes when native computer quota maintenance already holds it
 describe("managed first-party recruiting CRM installation", () => {
   const endpoint = "https://crm.example.test/mcp";
   const options = { sandboxKind: "fake", firstPartyMcpUrl: endpoint };
-  it("installs Main twelve tools and Sourcer eight reads without copying credentials or changing the four native agents", async () => {
+  it("installs Main thirteen tools and Sourcer eight reads without copying credentials or changing the four native agents", async () => {
     const f = fixture();
     await recruiting.ensureRecruitingWorkspace(f.prisma, actor, options);
     const server = f.servers.find((row) => row.slug === "recruiting-crm");
@@ -925,6 +925,7 @@ describe("managed first-party recruiting CRM installation", () => {
       "list_crm_candidate_roles",
       "list_crm_candidate_correspondence",
       "list_crm_role_correspondence",
+      "list_crm_campaigns",
     ]);
     expect(sourcer.allowedTools).toEqual(main.allowedTools.slice(0, 8));
     expect(assignments.every((row) => row.allowAllTools === false)).toBe(true);
@@ -1007,7 +1008,7 @@ describe("managed first-party recruiting CRM installation", () => {
     const main = f.assignments.find(
       (row) => row.serverId === server.id && row.botId === f.bots[0]!.id,
     )!;
-    expect(main.allowedTools).toHaveLength(12);
+    expect(main.allowedTools).toHaveLength(13);
     main.allowedTools = [];
     const installed = f.presets[0]!;
     installed.digest = "changed-catalog";
