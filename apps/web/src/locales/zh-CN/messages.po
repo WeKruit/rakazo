@@ -720,6 +720,10 @@ msgstr "返回收件箱"
 msgid "Back to overview"
 msgstr "返回概览"
 
+#: src/pages/Welcome.tsx
+msgid "Backend engineer · Berlin"
+msgstr "后端工程师 · 柏林"
+
 #: src/pages/PluginsOverlay.tsx
 msgid "Bearer token"
 msgstr "Bearer token"
@@ -2781,6 +2785,10 @@ msgstr "来自"
 msgid "From {0}"
 msgstr "来自 {0}"
 
+#: src/pages/Welcome.tsx
+msgid "From a job description to booked interviews"
+msgstr "从职位描述到约好面试"
+
 #: src/pages/recruiting/CandidateMailMaterials.tsx
 msgid "From this role’s emails"
 msgstr "来自本岗位的往来邮件"
@@ -2805,6 +2813,10 @@ msgstr "根据此岗位生成"
 #: src/pages/shell/bot-panel.tsx
 msgid "Get notified when this Bot finishes or needs input"
 msgstr "在此机器人完成或需要输入时收到通知"
+
+#: src/pages/Welcome.tsx
+msgid "Get started"
+msgstr "开始使用"
 
 #: src/components/ComputerUpdateProgress.tsx
 msgid "Getting ready"
@@ -2915,6 +2927,10 @@ msgstr "你好，{name}"
 msgid "Help me revise the saved outreach drafts for this role. Keep the changes unsent."
 msgstr "帮我修改这个岗位已保存的邮件草稿。修改后先不要发送。"
 
+#: src/pages/Welcome.tsx
+msgid "Here are the first ten. These three match every must-have."
+msgstr "这是前十位。这三位符合所有必备要求。"
+
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Hi, this is how I'll sound when I read replies out loud."
 msgstr "你好，这是我朗读回复时的声音。"
@@ -2984,6 +3000,10 @@ msgstr "这条提示怎么用"
 #: src/pages/recruiting/CrmHistory.tsx
 msgid "Human-entered"
 msgstr "人工填写"
+
+#: src/pages/Welcome.tsx
+msgid "I have an account"
+msgstr "我已有账号"
 
 #: src/pages/recruiting/CandidatePresentation.tsx
 msgid "Identified profiles"
@@ -3189,6 +3209,10 @@ msgstr "密钥"
 #: src/pages/KnowledgeSection.tsx
 msgid "Knowledge"
 msgstr "知识"
+
+#: src/pages/Welcome.tsx
+msgid "Kruit finds contact details and drafts each email. Nothing is sent until you confirm who gets it, what it says and when."
+msgstr "Kruit 查找联系方式并起草每封邮件。在你确认收件人、内容和发送时间之前，不会发出任何邮件。"
 
 #: src/pages/AccountSettingsOverlay.tsx
 #: src/pages/recruiting/fieldLabels.ts
@@ -3440,6 +3464,7 @@ msgid "Marked high signal"
 msgstr "已标记为高意向"
 
 #: src/pages/recruiting/CandidatePresentation.tsx
+#: src/pages/Welcome.tsx
 msgid "Match"
 msgstr "符合"
 
@@ -4281,6 +4306,10 @@ msgstr "打开职位对话以查看已保存的日历记录。"
 msgid "Open work"
 msgstr "待办"
 
+#: src/pages/Welcome.tsx
+msgid "Open your first role in a minute."
+msgstr "一分钟开启你的第一个职位。"
+
 #: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/Onboarding.tsx
 msgid "OpenAI-compatible server URL"
@@ -4386,6 +4415,10 @@ msgstr "外联漏斗"
 msgid "Outreach status"
 msgstr "联系进展"
 
+#: src/pages/Welcome.tsx
+msgid "Outreach you approve"
+msgstr "由你批准的触达"
+
 #: src/pages/recruiting/HomeDashboard.tsx
 msgid "Overdue"
 msgstr "已逾期"
@@ -4431,6 +4464,10 @@ msgstr "已逾期"
 #: src/pages/recruiting/InterviewSchedule.tsx
 msgid "Past interviews"
 msgstr "已结束的面试"
+
+#: src/pages/Welcome.tsx
+msgid "Paste a job description or describe the role. The first ten candidates arrive in minutes, each with the evidence behind the match."
+msgstr "粘贴职位描述或直接描述职位。几分钟内就能看到前十位候选人，每位都附有匹配依据。"
 
 #: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/VoiceSettingsOverlay.tsx
@@ -4536,6 +4573,10 @@ msgstr "已计划，未发送"
 msgid "Planning the interview"
 msgstr "安排面试"
 
+#: src/pages/Welcome.tsx
+msgid "Platform engineer · Berlin"
+msgstr "平台工程师 · 柏林"
+
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Playing…"
 msgstr "播放中…"
@@ -4633,6 +4674,7 @@ msgid "Primary pipeline campaign"
 msgstr "主要邮件活动"
 
 #: src/pages/recruiting/SequenceTab.tsx
+#: src/pages/Welcome.tsx
 msgid "Privacy"
 msgstr "隐私"
 
@@ -4976,6 +5018,14 @@ msgstr "替换密钥"
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "Replied"
 msgstr "已回复"
+
+#: src/pages/Welcome.tsx
+msgid "Replies and interviews in one place"
+msgstr "回复和面试集中一处"
+
+#: src/pages/Welcome.tsx
+msgid "Replies land in the role. Kruit answers what it knows, asks you about the rest, and schedules interviews on your calendar."
+msgstr "回复会归到对应职位。Kruit 回答它知道的问题，其余的问你，并在你的日历上安排面试。"
 
 #: src/pages/recruiting/InterviewTab.tsx
 msgid "Reply failed"
@@ -5567,6 +5617,10 @@ msgstr "正在保存你的工作区"
 msgid "Saving…"
 msgstr "正在保存…"
 
+#: src/pages/Welcome.tsx
+msgid "Say who you need. Kruit brings you the people."
+msgstr "说出你要找谁，Kruit 帮你把人找来。"
+
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Scaling"
 msgstr "扩大搜索"
@@ -5656,6 +5710,10 @@ msgstr "搜索提示"
 #: src/pages/recruiting/RecruitingRoleTab.tsx
 msgid "Search hint {0}"
 msgstr "搜索提示 {0}"
+
+#: src/pages/Welcome.tsx
+msgid "Search in plain words"
+msgstr "用日常语言搜索"
 
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Search loaded candidates"
@@ -5795,6 +5853,14 @@ msgstr "发信邮箱已更新"
 #: src/pages/recruiting/CandidateFeedback.tsx
 msgid "Sending…"
 msgstr "正在发送…"
+
+#: src/pages/Welcome.tsx
+msgid "Senior backend engineer in Berlin, Go and Kubernetes, five years or more."
+msgstr "柏林的高级后端工程师，Go 和 Kubernetes，五年以上经验。"
+
+#: src/pages/Welcome.tsx
+msgid "Senior Go developer · Remote, Germany"
+msgstr "高级 Go 开发者 · 远程，德国"
 
 #: src/pages/recruiting/fieldLabels.ts
 msgid "Seniority"
@@ -6269,6 +6335,10 @@ msgstr "Teams 消息"
 #: src/pages/RoutineEditor.tsx
 msgid "Teams not enabled"
 msgstr "未启用 Teams"
+
+#: src/pages/Welcome.tsx
+msgid "Terms"
+msgstr "条款"
 
 #: src/pages/RoutineEditor.tsx
 msgid "Test run"
@@ -6840,8 +6910,8 @@ msgid "Your monthly total becomes {total}. This month is adjusted for the days l
 msgstr "每月费用变为 {total}。本月按剩余天数折算。"
 
 #: src/pages/Welcome.tsx
-msgid "Your recruiting workspace."
-msgstr "你的招聘工作区。"
+msgid "Your recruiting assistant finds candidates, shows why each one fits, drafts outreach you approve, and books interviews on your calendar."
+msgstr "你的招聘助手寻找候选人，说明每个人为什么合适，起草由你批准的触达邮件，并在你的日历上约好面试。"
 
 #: src/pages/recruiting/HomeDashboard.tsx
 msgid "Your tasks"
