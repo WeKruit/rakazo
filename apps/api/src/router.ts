@@ -192,6 +192,7 @@ import {
 } from "@rakazo/core";
 import type { BoardEvents, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
+  accountPlansOverview,
   appendEventInTransaction,
   authorizeRecruitingCrmRoleReference,
   authorizeRecruitingFeedbackMessage,
@@ -1500,7 +1501,6 @@ export function createRouter(deps: RouterDeps) {
           create: {
             id: "default",
             ownerUserId: context.actor.userId,
-            sendingMailboxLimit: input.sendingMailboxLimit ?? 2,
             senderSelfSetup: input.senderSelfSetup ?? false,
             supportEmail: input.supportEmail ?? null,
             signupsEnabled: input.signupsEnabled ?? true,
@@ -1509,9 +1509,6 @@ export function createRouter(deps: RouterDeps) {
             computerHost: input.computerHost ?? undefined,
           },
           update: {
-            ...(input.sendingMailboxLimit === undefined
-              ? {}
-              : { sendingMailboxLimit: input.sendingMailboxLimit }),
             ...(input.senderSelfSetup === undefined
               ? {}
               : { senderSelfSetup: input.senderSelfSetup }),
@@ -1560,7 +1557,11 @@ export function createRouter(deps: RouterDeps) {
             where: { email: mailbox },
             select: { userId: true },
           });
-          if ((claim && claim.run.userId !== user.id) || (assigned && assigned.userId !== user.id))
+          // A pool mailbox (no account yet) can be assigned to this account directly.
+          if (
+            (claim && claim.run.userId !== user.id) ||
+            (assigned?.userId && assigned.userId !== user.id)
+          )
             throw new ORPCError("CONFLICT", {
               message: "That mailbox belongs to another account.",
             });
@@ -1572,13 +1573,81 @@ export function createRouter(deps: RouterDeps) {
               displayName: input.displayName,
               assignedByUserId: context.actor.userId,
             },
-            update: { displayName: input.displayName },
+            update: { userId: user.id, displayName: input.displayName },
           });
           // Roles whose imported history used only this account's mailboxes get that campaign.
           const linkedRoles = await bindImportedCampaigns(db, user.id);
           return { userId: user.id, mailbox, linkedRoles };
         },
       ),
+      upsertPlan: authed.deployment.upsertPlan.handler(async ({ context, input }) => {
+        if (!context.actor.isDeploymentOwner) throw new ORPCError("FORBIDDEN");
+        const { id, ...limits } = input;
+        return (deps.deploymentOwnerPrisma ?? deps.prisma).accountPlan.upsert({
+          where: { id },
+          create: input,
+          update: limits,
+          select: {
+            id: true,
+            name: true,
+            mailboxLimit: true,
+            contactedPeopleLimit: true,
+            shortlistLimit: true,
+          },
+        });
+      }),
+      setAccountPlan: authed.deployment.setAccountPlan.handler(async ({ context, input }) => {
+        if (!context.actor.isDeploymentOwner) throw new ORPCError("FORBIDDEN");
+        const db = deps.deploymentOwnerPrisma ?? deps.prisma;
+        const [user, plan] = await Promise.all([
+          db.user.findFirst({
+            where: { email: { equals: input.accountEmail, mode: "insensitive" } },
+            select: { id: true },
+          }),
+          db.accountPlan.findUnique({ where: { id: input.planId }, select: { id: true } }),
+        ]);
+        if (!user) throw new ORPCError("NOT_FOUND", { message: "No account uses that email." });
+        if (!plan) throw new ORPCError("NOT_FOUND", { message: "No plan has that id." });
+        await db.accountPlanAssignment.upsert({
+          where: { userId: user.id },
+          create: { userId: user.id, planId: plan.id, assignedByUserId: context.actor.userId },
+          update: { planId: plan.id, assignedByUserId: context.actor.userId },
+        });
+        return { userId: user.id, planId: plan.id };
+      }),
+      addPoolMailboxes: authed.deployment.addPoolMailboxes.handler(async ({ context, input }) => {
+        if (!context.actor.isDeploymentOwner) throw new ORPCError("FORBIDDEN");
+        const db = deps.deploymentOwnerPrisma ?? deps.prisma;
+        const wanted = [...new Set(input.mailboxes.map((mailbox) => mailbox.toLowerCase()))];
+        // A mailbox already assigned, or recorded as an account's sender, stays where it is.
+        const [assigned, held] = await Promise.all([
+          db.sendingMailboxAssignment.findMany({
+            where: { email: { in: wanted } },
+            select: { email: true },
+          }),
+          db.externalEffect.findMany({
+            where: { idempotencyKey: { in: wanted.map((m) => `instantly-sender-mailbox:${m}`) } },
+            select: { idempotencyKey: true },
+          }),
+        ]);
+        const taken = new Set([
+          ...assigned.map((row) => row.email),
+          ...held.map((row) => row.idempotencyKey.slice("instantly-sender-mailbox:".length)),
+        ]);
+        const added = wanted.filter((mailbox) => !taken.has(mailbox));
+        const now = new Date();
+        await db.sendingMailboxAssignment.createMany({
+          data: added.map((email) => ({
+            email,
+            userId: null,
+            assignedByUserId: context.actor.userId,
+            pooledAt: now,
+          })),
+          skipDuplicates: true,
+        });
+        const poolMailboxes = await db.sendingMailboxAssignment.count({ where: { userId: null } });
+        return { added, skipped: wanted.filter((m) => taken.has(m)), poolMailboxes };
+      }),
       unassignSendingMailbox: authed.deployment.unassignSendingMailbox.handler(
         async ({ context, input }) => {
           if (!context.actor.isDeploymentOwner) throw new ORPCError("FORBIDDEN");
@@ -7368,7 +7437,6 @@ async function deploymentDto(prisma: PrismaClient, sandboxProvider: string) {
     prisma.deploymentSettings.findUnique({
       where: { id: "default" },
       select: {
-        sendingMailboxLimit: true,
         senderSelfSetup: true,
         supportEmail: true,
         ownerUserId: true,
@@ -7383,8 +7451,10 @@ async function deploymentDto(prisma: PrismaClient, sandboxProvider: string) {
       where: { id: "default", deploymentModelCredentialCipher: { not: "" } },
     }),
   ]);
+  const { plans, poolMailboxes } = await accountPlansOverview(prisma);
   return {
-    sendingMailboxLimit: settings?.sendingMailboxLimit ?? 2,
+    plans,
+    poolMailboxes,
     senderSelfSetup: settings?.senderSelfSetup ?? false,
     supportEmail: settings?.supportEmail ?? null,
     ownerUserId: settings?.ownerUserId ?? null,

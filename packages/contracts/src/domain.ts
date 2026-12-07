@@ -1537,8 +1537,26 @@ export const VoiceStatusSchema = z.object({
 });
 export type VoiceStatus = z.infer<typeof VoiceStatusSchema>;
 
+/** A plan's limits (docs/superpowers/plans/2026-12-07-account-plans.md); null = no limit. */
+export const AccountPlanSchema = z.object({
+  id: z
+    .string()
+    .trim()
+    .min(1)
+    .max(40)
+    .regex(/^[a-z0-9][a-z0-9_-]*$/),
+  name: z.string().trim().min(1).max(60),
+  mailboxLimit: z.number().int().min(0).max(1000),
+  contactedPeopleLimit: z.number().int().min(0).nullable(),
+  shortlistLimit: z.number().int().min(0).nullable(),
+});
+export type AccountPlanDto = z.infer<typeof AccountPlanSchema>;
+
 export const DeploymentSettingsSchema = z.object({
-  sendingMailboxLimit: z.number().int().min(1).max(100).default(2),
+  /** Every plan an account can be on; an account without one is on "free". */
+  plans: z.array(AccountPlanSchema),
+  /** Ready mailboxes no account has claimed yet. */
+  poolMailboxes: z.number().int(),
   senderSelfSetup: z.boolean().default(false),
   supportEmail: z.string().email().nullable().default(null),
   ownerUserId: Id.nullable(),

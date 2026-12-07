@@ -67,6 +67,7 @@ import { extractDocumentText, isExtractedDocumentMimeType } from "@rakazo/core/n
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import * as recruiting from "@rakazo/db";
 import {
+  AccountPlanLimitError,
   createGroupRepos,
   createRepos,
   IsolationError,
@@ -145,6 +146,8 @@ export async function authenticated<T>(operation: () => Promise<T>): Promise<T> 
     }
     if (error instanceof RecruitingConflictError)
       throw new ORPCError("CONFLICT", { message: error.message });
+    if (error instanceof AccountPlanLimitError)
+      throw new ORPCError("FORBIDDEN", { message: error.message });
     if (error instanceof RecruitingPlaybookValidationError)
       throw new ORPCError("BAD_REQUEST", { message: error.message });
     if (error instanceof Error && error.name === "ZodError")

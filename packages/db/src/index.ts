@@ -37,6 +37,7 @@ export * from "./polls.js";
 export * from "./queued-messages.js";
 export * from "./recruiting.js";
 export { ensureStageCandidateProfiles } from "./recruiting-stage-contacts.js";
+export * from "./account-plans.js";
 export * from "./recruiting-analytics.js";
 export * from "./recruiting-assessments.js";
 export * from "./recruiting-bootstrap.js";

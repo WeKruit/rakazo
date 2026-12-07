@@ -82,7 +82,7 @@ export async function receiveInstantlyPush(
       where: { email: mailbox.trim().toLowerCase() },
       select: { userId: true },
     });
-    if (assigned)
+    if (assigned?.userId)
       owners.push(
         ...(await deps.prisma.mcpServer.findMany({
           where: {

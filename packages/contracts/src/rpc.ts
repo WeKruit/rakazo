@@ -8,6 +8,7 @@ import {
   ATTACHMENT_MAX_COUNT,
 } from "./attachments.js";
 import {
+  AccountPlanSchema,
   ActionApprovalRuleSchema,
   AgentSkillCatalogEntrySchema,
   AgentSkillSchema,
@@ -407,7 +408,6 @@ export const appContract = {
     update: oc
       .input(
         z.object({
-          sendingMailboxLimit: z.number().int().min(1).max(100).optional(),
           senderSelfSetup: z.boolean().optional(),
           supportEmail: z.string().trim().email().nullable().optional(),
           signupsEnabled: z.boolean().optional(),
@@ -441,6 +441,34 @@ export const appContract = {
         }),
       )
       .output(z.object({ userId: Id, mailbox: z.string(), linkedRoles: z.number().int() })),
+    /** The owner adds or changes a plan's limits; accounts on it get them on their next call. */
+    upsertPlan: oc.input(AccountPlanSchema).output(AccountPlanSchema),
+    /** The owner moves an account to a plan. */
+    setAccountPlan: oc
+      .input(
+        z.object({
+          accountEmail: z.string().trim().email().max(320),
+          planId: AccountPlanSchema.shape.id,
+        }),
+      )
+      .output(z.object({ userId: Id, planId: z.string() })),
+    /**
+     * The owner adds ready product mailboxes to the pool; an account on a plan with room and no
+     * sending address takes one on its next mail call. A mailbox an account holds is skipped.
+     */
+    addPoolMailboxes: oc
+      .input(
+        z.object({
+          mailboxes: z.array(z.string().trim().email().max(320)).min(1).max(500),
+        }),
+      )
+      .output(
+        z.object({
+          added: z.array(z.string()),
+          skipped: z.array(z.string()),
+          poolMailboxes: z.number().int(),
+        }),
+      ),
     /** The owner takes back a mailbox it assigned that the account has not started using. */
     unassignSendingMailbox: oc
       .input(

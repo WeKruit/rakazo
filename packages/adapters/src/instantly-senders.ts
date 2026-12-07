@@ -8,7 +8,13 @@ import {
 } from "@rakazo/core";
 import { stableJsonValue } from "@rakazo/core/node/approval-effect-key";
 import type { Prisma, PrismaClient } from "@rakazo/db";
-import { IsolationError, Prisma as Sql } from "@rakazo/db";
+import {
+  accountPlan,
+  claimPoolMailbox,
+  IsolationError,
+  planRoom,
+  Prisma as Sql,
+} from "@rakazo/db";
 import { z } from "zod";
 import type { InstantlyRest } from "./instantly-native-writes.js";
 import { toolOperation } from "./turn-report.js";
@@ -484,6 +490,18 @@ async function ownedLegacySender(
 }
 
 /**
+ * An account on a plan with room and no sending address yet takes one from the product's pool of
+ * warmed mailboxes, so a new sign-up can email candidates without anyone setting it up. The
+ * deployment owner and operator accounts (no plan limits) keep the mailboxes assigned to them.
+ */
+async function claimFirstPoolMailbox(prisma: PrismaClient, context: AdapterContext) {
+  if (await hasOutreachMailbox(prisma, context)) return;
+  const plan = await accountPlan(prisma, context.userId);
+  if (!plan || plan.used.mailboxes > 0 || planRoom(plan, "mailboxes") === 0) return;
+  await claimPoolMailbox(prisma, context.userId);
+}
+
+/**
  * The mailboxes the deployment owner assigned to this account become its senders on the account's
  * next mail call, each recorded as the same native receipt, unless another account already holds
  * it. Returns the assigned addresses this account now holds, including one a parallel call of
@@ -497,6 +515,7 @@ export async function adoptAssignedSenders(
   serverId: string,
 ) {
   if (!context.runId) return [];
+  await claimFirstPoolMailbox(prisma, context);
   const assignments = await prisma.sendingMailboxAssignment.findMany({
     where: { userId: context.userId },
     orderBy: [{ createdAt: "asc" }, { email: "asc" }],
@@ -635,12 +654,15 @@ export async function ensureSendingIdentity(
   await context.reauthorize?.();
   const settings = await prisma.deploymentSettings.findUnique({
     where: { id: "default" },
-    select: { sendingMailboxLimit: true, senderSelfSetup: true },
+    select: { senderSelfSetup: true },
   });
-  const limit = settings?.sendingMailboxLimit ?? 2;
   // Mailboxes are added for an account by us; a recruiter sets one up only where the deployment allows it.
   const selfSetup = settings?.senderSelfSetup === true;
   await adoptAssignedSenders(prisma, rest, context, serverId);
+  // The account's plan sets how many sending addresses it may hold (null: no limit).
+  const plan = await accountPlan(prisma, context.userId);
+  const limit = plan?.limits.mailboxes ?? null;
+  const limitFacts = limit === null ? {} : { mailboxLimit: limit };
   const mine = await confirmedSendingMailboxes(prisma, context);
   if (input.operation === "read") {
     const pending = await prisma.externalEffect.findMany({
@@ -683,7 +705,7 @@ export async function ensureSendingIdentity(
           : [];
       }),
       defaultMailbox: await defaultSendingMailbox(prisma, context),
-      mailboxLimit: limit,
+      ...limitFacts,
       selfSetup,
       // The one route this account's emails go out by, from what is connected.
       ...(current.length
@@ -720,8 +742,34 @@ export async function ensureSendingIdentity(
       mode: "attach",
       email: value.email,
       displayName: value.displayName,
-      mailboxLimit: limit,
+      ...limitFacts,
     };
+  }
+  if (input.operation === "propose") {
+    // Another address comes from the product's pool while the plan allows; taking one is internal
+    // (no purchase, no outside send), so it needs no approval card.
+    if (limit !== null && planRoom(plan, "mailboxes") === 0)
+      return {
+        state: "limit_reached",
+        mailboxLimit: limit,
+        message: `This account can have up to ${limit} sending addresses.`,
+      };
+    const pooled = await claimPoolMailbox(prisma, context.userId);
+    if (pooled) {
+      await prisma.sendingMailboxAssignment.updateMany({
+        where: { email: pooled, userId: context.userId },
+        data: { displayName: input.display_name },
+      });
+      await adoptAssignedSenders(prisma, rest, context, serverId);
+      const added = await confirmedSendingMailbox(prisma, context, pooled);
+      if (added)
+        return {
+          state: "added",
+          email: added.email,
+          displayName: added.displayName,
+          ...limitFacts,
+        };
+    }
   }
   if (!selfSetup && !(input.operation === "confirm" && input.mode === "attach"))
     throw new Error(noSelfSetup(await ownMailboxSendingAllowed(prisma, context)));
@@ -744,7 +792,7 @@ export async function ensureSendingIdentity(
     const used = await prisma.externalEffect.count({
       where: { ...receiptScope(context), status: { in: ["executing", "unknown", "completed"] } },
     });
-    if (used >= limit)
+    if (limit !== null && used >= limit)
       return {
         state: "limit_reached",
         mailboxLimit: limit,
@@ -776,7 +824,7 @@ export async function ensureSendingIdentity(
       mode: "create",
       email,
       displayName: input.display_name,
-      mailboxLimit: limit,
+      ...limitFacts,
     };
   }
   const email = input.email.toLowerCase();
@@ -823,7 +871,7 @@ export async function ensureSendingIdentity(
             status: { in: ["executing", "unknown", "completed"] },
           },
         });
-        if (used >= limit)
+        if (limit !== null && used >= limit)
           throw new Error(`This account can have up to ${limit} sending addresses.`);
         await tx.externalEffect.update({
           where: { id: existing.id },
@@ -837,7 +885,8 @@ export async function ensureSendingIdentity(
     const used = await tx.externalEffect.count({
       where: { ...receiptScope(context), status: { in: ["executing", "unknown", "completed"] } },
     });
-    if (used >= limit) throw new Error(`This account can have up to ${limit} sending addresses.`);
+    if (limit !== null && used >= limit)
+      throw new Error(`This account can have up to ${limit} sending addresses.`);
     const effect = await tx.externalEffect.create({
       data: {
         spaceId: context.spaceId,

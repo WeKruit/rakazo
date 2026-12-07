@@ -891,7 +891,12 @@ it.each([false, true])(
     const prisma = {
       run: { findFirst: vi.fn(async () => ({ thread: { activeRecruitingRoleId: "role-proof" } })) },
       sendingMailboxAssignment: { findMany: vi.fn(async () => []) },
-      recruitingSendingMailbox: { findFirst: vi.fn(async () => null) },
+      recruitingSendingMailbox: {
+        findFirst: vi.fn(async () => null),
+        findMany: vi.fn(async () => []),
+      },
+      // No plan read (no limits), so no pool mailbox is claimed.
+      $queryRaw: vi.fn(async () => []),
       externalEffect: {
         findMany: vi.fn(async () => []),
         findUnique: vi.fn(async () => null),

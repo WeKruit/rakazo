@@ -73,6 +73,11 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !url)(
     });
     try {
       await p.user.create({ data: { id, name: "Sender proof", email: `${id}@test.invalid` } });
+      // The account's plan allows two sending addresses.
+      await p.accountPlan.create({ data: { id, name: "Proof", mailboxLimit: 2 } });
+      await p.accountPlanAssignment.create({
+        data: { userId: id, planId: id, assignedByUserId: id },
+      });
       await p.organization.create({ data: { id, name: id, slug: id, createdAt: new Date() } });
       await p.space.create({ data: { id, name: id, organizationId: id } });
       await p.bot.create({ data: { id, spaceId: id, userId: id, name: id, color: "purple" } });
@@ -371,6 +376,7 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !url)(
       await p.space.deleteMany({ where: { id } });
       await p.organization.deleteMany({ where: { id } });
       await p.user.deleteMany({ where: { id } });
+      await p.accountPlan.deleteMany({ where: { id } });
       await p.$disconnect();
       await db.pool.end();
     }

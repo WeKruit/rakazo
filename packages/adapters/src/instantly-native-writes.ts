@@ -14,16 +14,19 @@ import {
 import { stableJsonValue } from "@rakazo/core/node/approval-effect-key";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
+  accountPlan,
   campaignSendCardHash,
   createRoleCampaign,
   findRoleCampaign,
   IsolationError,
+  planLimitFacts,
   rememberDraftObservation,
   roleCampaignKey,
   roleHistoryKey,
   roleSequenceKey,
   Prisma as Sql,
   saveRoleCampaign,
+  splitByPlanRoom,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import addressparser from "nodemailer/lib/addressparser";
@@ -296,7 +299,7 @@ export const nativeInstantlyWrites = [
     "ensure_sender",
     EnsureSenderInput,
     false,
-    "Reads this account's confirmed sending identity and how it sends (senders, selfSetup, missingSender, sendsFrom); proposes an available address on an existing product sending domain without purchasing; or confirms the proposal, which shows the native Create address / Change the address approval, and only that approval's allow receipt authorizes a paid order. select changes the default owned sender on its own native approval. The account limit is a product default. Never buys a domain, guesses a warmup completion date, activates campaigns, or approves sending.",
+    "Reads this account's confirmed sending identity and how it sends (senders, selfSetup, missingSender, sendsFrom); propose adds the next address from the product's pool of ready mailboxes while the account's plan allows (state added, no card), otherwise proposes an available address on an existing product sending domain without purchasing; or confirms the proposal, which shows the native Create address / Change the address approval, and only that approval's allow receipt authorizes a paid order. select changes the default owned sender on its own native approval. The account's plan sets mailboxLimit. Never buys a domain, guesses a warmup completion date, activates campaigns, or approves sending.",
   ),
   tool(
     "get_role_draft",
@@ -392,7 +395,7 @@ export const nativeInstantlyWrites = [
     "add_shortlist_leads",
     AddShortlistLeadsInput,
     false,
-    "Adds the role's candidates the recruiter asked to contact to its campaign as leads (ensuring the campaign first); no shortlist is needed. Pass each person's email, email_type, first_name, company_name and personalization (their own opening line for {{personalization}} in the sequence); a person passed without an email gets the one an earlier contact lookup saved. Skips people with no email, on hold or passed for the role, stopped for good (pause_campaign with their email and account scope), or already in the campaign; records candidate_key -> lead id. When the campaign is already sending, the people are kept ready instead and are emailed only through activate_campaign with them as recipients.",
+    "Adds the role's candidates the recruiter asked to contact to its campaign as leads (ensuring the campaign first); no shortlist is needed. Pass each person's email, email_type, first_name, company_name and personalization (their own opening line for {{personalization}} in the sequence); a person passed without an email gets the one an earlier contact lookup saved. Skips people with no email, on hold or passed for the role, stopped for good (pause_campaign with their email and account scope), already in the campaign, or past the account plan's limit on people contacted (notAddedPlanLimit, with peopleContactedLimit); records candidate_key -> lead id. When the campaign is already sending, the people are kept ready instead and are emailed only through activate_campaign with them as recipients.",
   ),
 ];
 const TOOL_NAMES = new Set(nativeInstantlyWrites.map((entry) => entry.toolName));
@@ -2874,6 +2877,10 @@ async function addShortlistLeads(
       return false;
     });
   }
+  // People past the plan's limit on people contacted are not added.
+  const plan = pending.length ? await accountPlan(prisma, context.userId) : null;
+  const { kept, over: overPlan } = splitByPlanRoom(plan, "contactedPeople", pending);
+  pending = kept;
   const added: string[] = [];
   const staged = { ...binding.staged };
   const ready: string[] = [];
@@ -2930,6 +2937,12 @@ async function addShortlistLeads(
           inImportedCampaign: earlierCampaign,
           inImportedCampaignNote:
             "These people are already in the role's imported campaign, which keeps emailing and answering them; they were not added here.",
+        }
+      : {}),
+    ...(overPlan.length && plan
+      ? {
+          notAddedPlanLimit: overPlan.map((c) => c.candidate_key),
+          peopleContactedLimit: planLimitFacts(plan, "contactedPeople"),
         }
       : {}),
     skippedMissingEmail: missingEmail.map((c) => c.candidate_key),

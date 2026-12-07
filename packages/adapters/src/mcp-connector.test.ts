@@ -5341,6 +5341,49 @@ describe("local native Instantly campaign and lead tools", () => {
     expect(again.leads).toMatchObject({ a: { leadId: "lead-a@x.test" } });
   });
 
+  it("add_shortlist_leads adds people only up to the account plan's limit on people contacted", async () => {
+    const f = fixture();
+    await f.run("ensure_role_campaign", { role_id: "role-1" });
+    const lookups = await f.prisma.$queryRaw();
+    f.prisma.$queryRaw.mockImplementation(async (query?: unknown) =>
+      JSON.stringify(query).includes("rakazo_account_plan")
+        ? [
+            {
+              exempt: false,
+              planId: "free",
+              planName: "Free trial",
+              mailboxLimit: 1,
+              contactedPeopleLimit: 20,
+              shortlistLimit: 50,
+              mailboxes: 1,
+              contactedPeople: 19,
+              shortlistedPeople: 0,
+            },
+          ]
+        : lookups,
+    );
+    f.state.requests.length = 0;
+    const out = f.result(
+      await f.run("add_shortlist_leads", {
+        role_id: "role-1",
+        candidates: [
+          { candidate_key: "a", email: "a@x.test" },
+          { candidate_key: "b", email: "b@x.test" },
+        ],
+      }),
+    );
+    expect(out).toMatchObject({
+      added: ["a"],
+      notAddedPlanLimit: ["b"],
+      peopleContactedLimit: { plan: "Free trial", allowed: 20, used: 19 },
+      notCreatedByProvider: [],
+    });
+    const added = f.state.requests.find((r) => r.path === "/api/v2/leads/add")?.body as {
+      leads: { email: string }[];
+    };
+    expect(added.leads.map((lead) => lead.email)).toEqual(["a@x.test"]);
+  });
+
   describe("a send to the people the recruiter named", () => {
     const ABE = { id: "lead-abe", email: "abe@x.test", first_name: "Abe", last_name: "Stone" };
     const OTHERS = Array.from({ length: 15 }, (_, i) => ({
