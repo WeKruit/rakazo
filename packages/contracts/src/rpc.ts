@@ -40,6 +40,7 @@ import {
   GroupSchema,
   IntegrationCatalogResultSchema,
   InternalUsageCostsSchema,
+  MailboxPurchaseStatusSchema,
   McpServerConfigInput,
   McpServerSchema,
   MemoryDocumentSchema,
@@ -358,6 +359,12 @@ export const appContract = {
     status: oc.output(BillingStatusSchema),
     checkout: oc.output(z.object({ url: z.string().url() })),
     portal: oc.output(z.object({ url: z.string().url() })),
+    mailboxes: oc.output(MailboxPurchaseStatusSchema),
+    /** Pays for `quantity` extra mailboxes in all: a checkout to start, else a quantity change. */
+    buyMailboxes: oc
+      .input(z.object({ quantity: z.number().int().min(1).max(100) }))
+      .output(z.object({ url: z.string().url().nullable(), quantity: z.number().int() })),
+    manageMailboxes: oc.output(z.object({ url: z.string().url() })),
   },
   preferences: {
     update: oc.input(z.object({ avatarStyle: AvatarStyleSchema })).output(MeSchema),

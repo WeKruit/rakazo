@@ -81,10 +81,15 @@ msgstr "Загружено: {0}"
 msgid "{0} minutes"
 msgstr ""
 
-#. placeholder {0}: row.value.used
-#. placeholder {1}: row.value.limit
-#: src/pages/AccountSettingsOverlay.tsx
-msgid "{0} of {1}"
+#. placeholder {0}: status.quantity
+#: src/pages/MailboxPurchase.tsx
+msgid "{0} paid · {price} each per month"
+msgstr ""
+
+#. placeholder {0}: status.quantity
+#. placeholder {1}: i18n.date(status.currentPeriodEndsAt, { dateStyle: "medium" })
+#: src/pages/MailboxPurchase.tsx
+msgid "{0} paid · ends {1}"
 msgstr ""
 
 #. placeholder {0}: item.candidates.total
@@ -127,6 +132,10 @@ msgstr ""
 msgid "{minutes}m ago"
 msgstr "{minutes} мин назад"
 
+#: src/pages/MailboxPurchase.tsx
+msgid "{price} each per month. Ready to send as soon as you pay."
+msgstr ""
+
 #: src/pages/BillingSettingsPanel.tsx
 msgid "{seats, plural, one {# seat} other {# seats}}"
 msgstr ""
@@ -149,6 +158,18 @@ msgstr "{toolCount, plural, one {# инструмент} few {# инструме
 
 #: src/pages/recruiting/HomeDashboard.tsx
 msgid "{undated} without a recorded date"
+msgstr ""
+
+#: src/pages/PlanUsage.tsx
+msgid "{used} · no limit"
+msgstr ""
+
+#: src/pages/PlanUsage.tsx
+msgid "{used} of {limit} · {left} left"
+msgstr ""
+
+#: src/pages/PlanUsage.tsx
+msgid "{used} of {limit} · none left"
 msgstr ""
 
 #: src/pages/recruiting/SchedulingPlan.tsx
@@ -811,6 +832,7 @@ msgstr ""
 #: src/components/ComputerUpdateProgress.tsx
 #: src/pages/Artifacts.tsx
 #: src/pages/KnowledgeSection.tsx
+#: src/pages/MailboxPurchase.tsx
 #: src/pages/ModelSettingsControls.tsx
 #: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/Onboarding.tsx
@@ -919,6 +941,10 @@ msgstr ""
 msgid "Certifications"
 msgstr "Сертификаты"
 
+#: src/pages/MailboxPurchase.tsx
+msgid "Change"
+msgstr ""
+
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Change password"
 msgstr "Изменить пароль"
@@ -929,6 +955,10 @@ msgstr ""
 
 #: src/pages/recruiting/InterviewCalendar.tsx
 msgid "Change the date range or status to review saved records. Empty space does not confirm availability."
+msgstr ""
+
+#: src/pages/MailboxPurchase.tsx
+msgid "Change to {quantity} sending addresses?"
 msgstr ""
 
 #: src/pages/recruiting/RecruitingRoleTab.tsx
@@ -1251,6 +1281,10 @@ msgstr ""
 msgid "Configured by deployment"
 msgstr "Настраивается путем развертывания"
 
+#: src/pages/MailboxPurchase.tsx
+msgid "Confirm"
+msgstr ""
+
 #: src/components/AskCard.tsx
 msgid "Confirm adding candidates to the campaign"
 msgstr ""
@@ -1472,6 +1506,10 @@ msgstr "Продолжить в фоне"
 msgid "Continue the conversation each run"
 msgstr ""
 
+#: src/pages/MailboxPurchase.tsx
+msgid "Continue to payment"
+msgstr ""
+
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Conversation"
 msgstr ""
@@ -1529,6 +1567,10 @@ msgstr "Не удалось изменить пароль"
 #: src/pages/ModelSettingsOverlay.tsx
 msgid "Could not change the default model"
 msgstr "Не удалось изменить модель по умолчанию."
+
+#: src/pages/MailboxPurchase.tsx
+msgid "Could not change your sending addresses. Nothing was charged."
+msgstr ""
 
 #: src/pages/shell/dialogs.tsx
 msgid "Could not clear conversation"
@@ -1777,6 +1819,10 @@ msgstr ""
 #: src/pages/LocalSettings.tsx
 msgid "Could not open local settings. Start the local server and create its owner account, then try again."
 msgstr "Не удалось открыть локальные настройки. Запустите локальный сервер и создайте учетную запись владельца, затем повторите попытку."
+
+#: src/pages/MailboxPurchase.tsx
+msgid "Could not open payment details"
+msgstr ""
 
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Could not play a test clip"
@@ -2603,6 +2649,10 @@ msgstr "Экспорт"
 msgid "Extra high"
 msgstr "Очень высокий"
 
+#: src/pages/MailboxPurchase.tsx
+msgid "Extra sending addresses"
+msgstr ""
+
 #: src/pages/ActivityList.tsx
 msgid "Failed"
 msgstr "Ошибка"
@@ -2618,6 +2668,10 @@ msgstr ""
 
 #: src/pages/recruiting/CandidateFeedback.tsx
 msgid "Feedback sent"
+msgstr ""
+
+#: src/pages/MailboxPurchase.tsx
+msgid "Fewer"
 msgstr ""
 
 #: src/pages/RecruitingCorrespondence.tsx
@@ -3521,6 +3575,7 @@ msgstr "Модели с сервера"
 msgid "Monthly"
 msgstr "Ежемесячно"
 
+#: src/pages/MailboxPurchase.tsx
 #: src/pages/recruiting/CandidateFeedback.tsx
 msgid "More"
 msgstr "Ещё"
@@ -4394,6 +4449,14 @@ msgstr ""
 msgid "Paused"
 msgstr "Приостановлено"
 
+#: src/pages/MailboxPurchase.tsx
+msgid "Payment details"
+msgstr ""
+
+#: src/pages/MailboxPurchase.tsx
+msgid "Payment received. Your sending addresses are ready."
+msgstr ""
+
 #: src/pages/recruiting/CandidatePresentation.tsx
 msgid "Pending approval"
 msgstr ""
@@ -4406,7 +4469,7 @@ msgstr ""
 msgid "People already found keep their grades. Ask Kruit if you want them re-checked."
 msgstr ""
 
-#: src/pages/AccountSettingsOverlay.tsx
+#: src/pages/PlanUsage.tsx
 msgid "People contacted"
 msgstr ""
 
@@ -4432,7 +4495,7 @@ msgstr "Закрепить"
 msgid "Pipeline"
 msgstr ""
 
-#: src/pages/AccountSettingsOverlay.tsx
+#: src/pages/PlanUsage.tsx
 msgid "Plan"
 msgstr ""
 
@@ -5701,8 +5764,12 @@ msgstr "Отправлять по Enter"
 msgid "Sender unavailable"
 msgstr ""
 
-#: src/pages/AccountSettingsOverlay.tsx
+#: src/pages/PlanUsage.tsx
 msgid "Sending addresses"
+msgstr ""
+
+#: src/pages/MailboxPurchase.tsx
+msgid "Sending addresses updated"
 msgstr ""
 
 #: src/components/AskCard.tsx
@@ -5843,7 +5910,7 @@ msgstr ""
 msgid "Shortlist period"
 msgstr ""
 
-#: src/pages/AccountSettingsOverlay.tsx
+#: src/pages/PlanUsage.tsx
 #: src/pages/recruiting/CandidatePresentation.tsx
 #: src/pages/recruiting/DetailPanel.tsx
 #: src/pages/recruiting/HomeDashboard.tsx
@@ -6361,6 +6428,10 @@ msgstr "Инструменты"
 msgid "Total"
 msgstr ""
 
+#: src/pages/MailboxPurchase.tsx
+msgid "Total {total} per month"
+msgstr ""
+
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Treat this as a location request in the draft. Verify the selected event type supports it before proposing a booking; do not override its configured location."
 msgstr ""
@@ -6740,6 +6811,10 @@ msgstr "Вы можете закрыть эту вкладку, если она 
 #: src/pages/McpOAuthCallback.tsx
 msgid "You can close this window."
 msgstr "Вы можете закрыть это окно."
+
+#: src/pages/MailboxPurchase.tsx
+msgid "Your monthly total becomes {total}. This month is adjusted for the days left."
+msgstr ""
 
 #: src/pages/Welcome.tsx
 msgid "Your recruiting workspace."
