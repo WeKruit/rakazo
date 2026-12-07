@@ -120,6 +120,11 @@ msgstr "{count, plural, one {# file} other {# files}}"
 msgid "{days}d ago"
 msgstr "{days}d ago"
 
+#. placeholder {0}: steps.length
+#: src/pages/recruiting/SetupChecklist.tsx
+msgid "{done} of {0} done"
+msgstr "{done} of {0} done"
+
 #: src/pages/ActivityList.tsx
 msgid "{hours}h ago"
 msgstr "{hours}h ago"
@@ -727,6 +732,10 @@ msgstr "Backend engineer · Berlin"
 #: src/pages/PluginsOverlay.tsx
 msgid "Bearer token"
 msgstr "Bearer token"
+
+#: src/pages/recruiting/SetupChecklist.tsx
+msgid "Being prepared. It is ready before your first email."
+msgstr "Being prepared. It is ready before your first email."
 
 #: src/pages/SettingsOverlay.tsx
 msgid "Billing"
@@ -1358,6 +1367,7 @@ msgstr "Conflicting information"
 
 #: src/components/AskCard.tsx
 #: src/pages/PluginsOverlay.tsx
+#: src/pages/recruiting/SetupChecklist.tsx
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Connect"
 msgstr "Connect"
@@ -1397,6 +1407,10 @@ msgstr "Connect this provider to use it as your personal model."
 #: src/pages/PluginsOverlay.tsx
 msgid "Connect Treg"
 msgstr "Connect Treg"
+
+#: src/pages/recruiting/SetupChecklist.tsx
+msgid "Connect your calendar"
+msgstr "Connect your calendar"
 
 #: src/components/AskCard.tsx
 #: src/pages/McpOAuthCallback.tsx
@@ -2510,6 +2524,11 @@ msgstr "Email sent"
 msgid "Emails"
 msgstr "Emails"
 
+#. placeholder {0}: setup.sendingAddress
+#: src/pages/recruiting/SetupChecklist.tsx
+msgid "Emails to candidates go out from {0}"
+msgstr "Emails to candidates go out from {0}"
+
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "Employment"
 msgstr "Employment"
@@ -2813,6 +2832,10 @@ msgstr "Generate from this role"
 #: src/pages/shell/bot-panel.tsx
 msgid "Get notified when this Bot finishes or needs input"
 msgstr "Get notified when this Bot finishes or needs input"
+
+#: src/pages/recruiting/SetupChecklist.tsx
+msgid "Get set up"
+msgstr "Get set up"
 
 #: src/pages/Welcome.tsx
 msgid "Get started"
@@ -3213,6 +3236,10 @@ msgstr "key"
 #: src/pages/KnowledgeSection.tsx
 msgid "Knowledge"
 msgstr "Knowledge"
+
+#: src/pages/recruiting/SetupChecklist.tsx
+msgid "Kruit can book interviews"
+msgstr "Kruit can book interviews"
 
 #: src/pages/Welcome.tsx
 msgid "Kruit finds contact details and drafts each email. Nothing is sent until you confirm who gets it, what it says and when."
@@ -5855,6 +5882,10 @@ msgstr "Send with Enter"
 msgid "Sender unavailable"
 msgstr "Sender unavailable"
 
+#: src/pages/recruiting/SetupChecklist.tsx
+msgid "Sending address"
+msgstr "Sending address"
+
 #: src/pages/PlanUsage.tsx
 msgid "Sending addresses"
 msgstr "Sending addresses"
@@ -6089,6 +6120,10 @@ msgstr "Slack message"
 #: src/pages/RoutineEditor.tsx
 msgid "Slack not enabled"
 msgstr "Slack not enabled"
+
+#: src/pages/recruiting/SetupChecklist.tsx
+msgid "So Kruit can book interviews"
+msgstr "So Kruit can book interviews"
 
 #: src/pages/recruiting/HomeDashboard.tsx
 msgid "Some calendars are unavailable."
