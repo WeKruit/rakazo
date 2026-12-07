@@ -126,7 +126,9 @@ test("logout protects bot deep links and sign-in restores the session", async ({
   await expect(page.getByRole("heading", { name: "Sign in to WeKruit Headhunter" })).toBeVisible();
   await page.goto("/");
   await expect(page.locator('[data-rakazo-surface="welcome"]')).toBeVisible();
-  await expect(page.getByText("Your recruiting workspace.", { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Say who you need. Kruit brings you the people." }),
+  ).toBeVisible();
   await page.getByRole("button", { name: /Sign up/ }).click();
   await expect(page).toHaveURL(/\/sign-up$/);
   await expect(
