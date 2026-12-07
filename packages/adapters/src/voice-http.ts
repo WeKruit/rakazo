@@ -1,6 +1,6 @@
 import type { VoiceVerifyResult } from "@rakazo/adapter-kit";
 import { ResponseTooLargeError } from "@rakazo/core";
-import { readBodyCapped } from "./web-ssrf.js";
+import { readBodyCapped } from "./web/web-ssrf.js";
 
 /** A 2,000-character utterance should stay far below this, even at high MP3 bitrates. */
 export const MAX_SYNTHESIZED_AUDIO_BYTES = 16 * 1024 * 1024;

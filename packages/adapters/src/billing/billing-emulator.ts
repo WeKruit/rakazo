@@ -9,7 +9,7 @@ import {
   parseStripeWebhook,
   pickBillingSubscription,
   signStripeWebhook,
-} from "./stripe-billing.js";
+} from "./stripe/stripe-billing.js";
 
 const WEBHOOK_SECRET = "billing-emulator-webhook-secret";
 

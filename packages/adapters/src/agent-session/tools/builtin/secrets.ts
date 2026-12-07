@@ -1,6 +1,10 @@
 import { BotSecretName } from "@rakazo/contracts";
-import { forgetBotSecret, listBotSecrets, requestWithBotSecret } from "../../../bot-secrets.js";
 import { builtinAgentTools } from "../../../builtin-tools.js";
+import {
+  forgetBotSecret,
+  listBotSecrets,
+  requestWithBotSecret,
+} from "../../../secrets/bot-secrets.js";
 import type { ToolDefinition } from "../contract.js";
 import { defineBuiltin, sourceTool } from "./define.js";
 import type { BuiltinServices } from "./services.js";

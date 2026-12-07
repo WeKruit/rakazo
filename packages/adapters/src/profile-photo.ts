@@ -1,4 +1,4 @@
-import { fetchSafeWebBytes } from "./web-ssrf.js";
+import { fetchSafeWebBytes } from "./web/web-ssrf.js";
 
 /** Small enough to keep inline in a saved row, sharp enough for a 56 px avatar on a 2x screen. */
 export const PROFILE_PHOTO_SIZE = 96;

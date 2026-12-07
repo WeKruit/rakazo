@@ -14,7 +14,7 @@ vi.mock("./recruiting-profiles.js", () => ({
   projectRecruitingCandidateProfiles: vi.fn(async () => undefined),
 }));
 vi.mock("./child-jobs.js", () => ({ returnChildJob: vi.fn(async () => undefined) }));
-vi.mock("./messaging-delivery.js", () => ({
+vi.mock("./messaging/messaging-delivery.js", () => ({
   deliverMessagingOutbound: vi.fn(async () => undefined),
   mirrorMessagingOutbound: vi.fn(async () => undefined),
 }));

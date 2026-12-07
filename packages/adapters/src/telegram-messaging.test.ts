@@ -1,7 +1,7 @@
 import { createTelegramAdapter } from "@chat-adapter/telegram";
 import type { AdapterContext } from "@rakazo/adapter-kit";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ChatSdkMessagingSurface } from "./chat-sdk-surface.js";
+import { ChatSdkMessagingSurface } from "./messaging/chat-sdk-surface.js";
 
 const context: AdapterContext = {
   operationId: "op-test",

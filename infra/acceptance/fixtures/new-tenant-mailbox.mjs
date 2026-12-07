@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { htmlToPlainText } from "../../../packages/adapters/src/keyless-http-web.ts";
 import { instantlyPushToken } from "../../../packages/adapters/src/index.ts";
+import { htmlToPlainText } from "../../../packages/adapters/src/web/keyless-http-web.ts";
 
 export async function checkNewTenantMailbox({ app, rpc, emulator, sender, candidate, group, roleId, scope, serverId, localModel, evidence, startWorker, wait }) {
   const subject = "Platform Reliability Engineer opportunity";

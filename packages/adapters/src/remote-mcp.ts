@@ -6,6 +6,7 @@ import type { ConnectorTool } from "@rakazo/adapter-kit";
 import { isCloudMetadataHost, isLocalMcpHost, isPrivateNetworkHost } from "@rakazo/contracts";
 import { Agent } from "undici";
 import { combineSignals } from "./connector-safety.js";
+import { sharedAgent } from "./shared-dispatcher.js";
 import {
   createAddressCheckedLookup,
   isCloudMetadataAddress,
@@ -16,16 +17,15 @@ import {
   type ResolvedAddress,
   type ResolveHostname,
   withPinnedDnsLookup,
-} from "./network-address.js";
-import { sharedAgent } from "./shared-dispatcher.js";
-import { dispatcherFetch, fetchPairedWithDispatcher } from "./undici-fetch.js";
+} from "./web/network-address.js";
+import { dispatcherFetch, fetchPairedWithDispatcher } from "./web/undici-fetch.js";
 
 const MAX_MCP_TOOLS = 250;
 const MAX_MCP_PAGES = 20;
 const MCP_TIMEOUT_MS = 30_000;
 const MAX_RESULT_BYTES = 1_000_000;
 
-export type { ResolveHostname } from "./network-address.js";
+export type { ResolveHostname } from "./web/network-address.js";
 
 export interface RemoteUrlPolicy {
   /** Deployment-owner escape for loopback / LAN / Docker-network endpoints. Default off. */

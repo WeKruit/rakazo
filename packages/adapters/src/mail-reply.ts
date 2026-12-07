@@ -4,7 +4,7 @@ import { inboxThreadKey, MailReplySchema } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import addressparser from "nodemailer/lib/addressparser";
 import { receivedInstantlyAnchor } from "./instantly-reply.js";
-import { htmlToPlainText } from "./keyless-http-web.js";
+import { htmlToPlainText } from "./web/keyless-http-web.js";
 
 const object = (value: unknown): Record<string, unknown> | undefined =>
   value && typeof value === "object" && !Array.isArray(value)

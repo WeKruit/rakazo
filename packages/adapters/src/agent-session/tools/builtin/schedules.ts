@@ -12,7 +12,7 @@ import {
   getTicket,
   listBoardTickets,
   updateTicket,
-} from "../../../ticket-tools.js";
+} from "../../../tickets/ticket-tools.js";
 import type { ToolDefinition } from "../contract.js";
 import { actorOf, defineBuiltin, orThrow, sourceTool } from "./define.js";
 import type { BuiltinServices } from "./services.js";

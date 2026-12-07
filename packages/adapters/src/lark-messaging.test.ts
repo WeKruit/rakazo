@@ -3,8 +3,8 @@ import type { AdapterContext, MessagingInboundEvent } from "@rakazo/adapter-kit"
 import type * as LarkAdapterModule from "chat-adapter-lark";
 import type { HttpInstance } from "chat-adapter-lark";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ChatSdkMessagingSurface } from "./chat-sdk-surface.js";
-import { messagingPlatformsFromEnv } from "./messaging-platforms.js";
+import { ChatSdkMessagingSurface } from "./messaging/chat-sdk-surface.js";
+import { messagingPlatformsFromEnv } from "./messaging/messaging-platforms.js";
 
 const { request } = vi.hoisted(() => ({ request: vi.fn() }));
 

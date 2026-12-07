@@ -5,7 +5,8 @@ import type { BotSecretDestination } from "@rakazo/contracts";
 import { redactSecrets } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
-import { redactAgentCommandResult } from "./agent-environment.js";
+import { redactAgentCommandResult } from "../agent-environment.js";
+import { DesktopSandboxProvider } from "../desktop-sandbox.js";
 import {
   commandCredentialRedactions,
   forgetBotSecret,
@@ -16,7 +17,6 @@ import {
   shellCommandEnvironment,
   storeBotSecret,
 } from "./bot-secrets.js";
-import { DesktopSandboxProvider } from "./desktop-sandbox.js";
 import { EncryptedSecretStore } from "./secrets.js";
 
 // No database is available offline, so these run against an in-memory stand-in for the

@@ -246,7 +246,7 @@ function sampleCaller(): string | undefined {
 }
 
 /** Frames that sit under every query and would hide the code that asked for it. */
-const WRAPPER_FRAMES = ["db/src/client.ts", "adapters/src/secret-persistence.ts"];
+const WRAPPER_FRAMES = ["db/src/client.ts", "adapters/src/secrets/secret-persistence.ts"];
 
 /** The first app source line on the current (async) stack outside the query wrappers. */
 function callerFrame(): string | undefined {

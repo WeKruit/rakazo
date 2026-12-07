@@ -28,7 +28,7 @@ import type { PrismaClient } from "@rakazo/db";
 import { lockModelCredentialSecret, retireModelCredentialInTransaction } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { createManualAnthropicOAuthLogin } from "./pi-anthropic-oauth.js";
-import { deferSecretChanges } from "./secret-changes.js";
+import { deferSecretChanges } from "./secrets/secret-changes.js";
 
 export const CHATGPT_OAUTH_PROVIDER = "openai-codex";
 export const COPILOT_OAUTH_PROVIDER = "github-copilot";

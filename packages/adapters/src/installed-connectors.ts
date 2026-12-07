@@ -1,4 +1,3 @@
-import { requireStageConnectorRead, stageDeliveryRestricted } from "./stage-delivery.js";
 import type {
   AdapterContext,
   ConnectorCall,
@@ -34,7 +33,6 @@ import {
   MAX_DESCRIPTION_LENGTH,
   resolveRoutedCall,
 } from "./lazy-tool-catalog.js";
-import { actorMayUsePrivateEndpoint } from "./private-endpoint.js";
 import type { RemoteTransportDependencies, RemoteUrlPolicy } from "./remote-mcp.js";
 import {
   assertSafeRemoteUrl,
@@ -42,6 +40,8 @@ import {
   createSafeRemoteFetch,
   listRemoteMcpTools,
 } from "./remote-mcp.js";
+import { requireStageConnectorRead, stageDeliveryRestricted } from "./stage-delivery.js";
+import { actorMayUsePrivateEndpoint } from "./web/private-endpoint.js";
 
 const ModelHeaderName = HeaderName.refine(
   (name) => !isSensitiveHeader(name),

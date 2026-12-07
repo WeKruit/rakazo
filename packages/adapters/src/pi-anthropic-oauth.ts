@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { AuthInteraction, OAuthCredential } from "@earendil-works/pi-ai";
 import { ResponseTooLargeError } from "@rakazo/core";
-import { readBodyCapped, withAbort } from "./web-ssrf.js";
+import { readBodyCapped, withAbort } from "./web/web-ssrf.js";
 
 const AUTHORIZE_URL = "https://claude.ai/oauth/authorize";
 const TOKEN_URL = "https://platform.claude.com/v1/oauth/token";

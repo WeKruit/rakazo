@@ -24,8 +24,8 @@ import addressparser from "nodemailer/lib/addressparser";
 import { roleMayReadCandidateMail } from "./candidate-mail-arrival.js";
 import { saveEmailAttachments } from "./email-attachments.js";
 import { readInstantlyEmail } from "./instantly-reply.js";
-import { htmlToPlainText } from "./keyless-http-web.js";
 import { hasPlatformMcpCredential } from "./mcp-connector.js";
+import { htmlToPlainText } from "./web/keyless-http-web.js";
 
 const record = (value: unknown): Record<string, unknown> | undefined =>
   value && typeof value === "object" && !Array.isArray(value)

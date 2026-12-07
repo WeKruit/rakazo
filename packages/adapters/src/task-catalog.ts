@@ -1,7 +1,7 @@
 import type { ConnectorTool } from "@rakazo/adapter-kit";
 import type { PrismaClient } from "@rakazo/db";
+import { listScratchpadItems } from "./memory/scratchpad-tools.js";
 import { listSchedulesFromTool } from "./schedule-tools.js";
-import { listScratchpadItems } from "./scratchpad-tools.js";
 import { listAgentSkillRecords } from "./skill-tools.js";
 
 export type TaskCatalogToolDeps = {

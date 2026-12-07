@@ -5,7 +5,7 @@ import { resolveBotWorkspaceCwd } from "../../computer-support.js";
 import type { ExecutorDeps } from "../../executor.js";
 import { ROUTINE_PROBE_TIMEOUT_MS, runRoutineProbe } from "../../routine-probe.js";
 import { storeToolOutputArtifact } from "../../thread-artifacts.js";
-import { createWebProvider } from "../../web-provider-factory.js";
+import { createWebProvider } from "../../web/web-provider-factory.js";
 import { withWorkNote } from "../../work-estimate.js";
 import type { SessionLoadDeps, SessionRunnerTools } from "../session-load.js";
 import { adapterContextFor } from "./adapter-context.js";
@@ -20,8 +20,8 @@ import type { ToolCall } from "./contract.js";
 import { createEffectLedger } from "./effects.js";
 import { createRunOperations } from "./operation.js";
 import { recruitingCatalog } from "./recruiting/catalog.js";
-import { showGmailOriginal } from "./recruiting/show-original.js";
 import { peopleSearchReturned, searchRequestSteps } from "./recruiting/research.js";
+import { showGmailOriginal } from "./recruiting/show-original.js";
 import { boundToolResult } from "./results.js";
 
 // The runner's tools for one worker (plan step 5, workstream D): every family's catalog built

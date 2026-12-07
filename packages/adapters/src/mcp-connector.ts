@@ -1,5 +1,3 @@
-import { NATIVE_CRM_WRITES } from "./crm-write-operations.js";
-import { checkStageCalendarGuests, requireStageConnectorRead, stageDeliveryRestricted } from "./stage-delivery.js";
 import { randomUUID } from "node:crypto";
 import { SdkHttpError } from "@modelcontextprotocol/client";
 import type {
@@ -28,9 +26,9 @@ import {
   boundDirectApprovalDetails,
   catalogApprovalDetails,
   GMAIL_DRAFT_TOOLS,
-  GOOGLE_CALENDAR_SCHEDULING_TOOLS,
   GMAIL_SEND_TOOLS,
   GOOGLE_CALENDAR_ENDPOINT,
+  GOOGLE_CALENDAR_SCHEDULING_TOOLS,
   platformToolGroup,
   recruitingBotKey,
 } from "@rakazo/core";
@@ -62,24 +60,26 @@ import {
   sanitizeConnectorError,
   scopeRefusal,
 } from "./connector-safety.js";
+import { NATIVE_CRM_WRITES } from "./crm-write-operations.js";
+import { checkStageCalendarGuests, requireStageConnectorRead, stageDeliveryRestricted } from "./stage-delivery.js";
+
 export { PATH_REFUSAL_NOTE, scopeRefusal } from "./connector-safety.js";
+
 import { FindEmailsInput, findEmails } from "./contact-lookup.js";
-import { credentialDigest } from "./credential-digest.js";
 import {
   GMAIL_MAILBOX_PROFILE,
   GMAIL_THREAD_SIGNALS,
   GmailAnswerError,
   gmailSignalHeaders,
 } from "./gmail-message.js";
-import { GmailSendInput, isOwnGmailSend, sendGmail } from "./gmail-send.js";
 import { GMAIL_RECEIVED_FILES, readRoleGmailFiles } from "./gmail-received-files.js";
 import {
-  GMAIL_SENT_RECEIPT,
   GMAIL_REPLY_HEADERS,
   GMAIL_SENDER,
+  GMAIL_SENT_RECEIPT,
 } from "./gmail-reply-approval.js";
-import { ProviderLimitPause, providerLimitMessage } from "./provider-limit.js";
 import { accountGmailOriginal, accountGmailOriginalTools, gmailReadScope, gmailRoleScope, readableGmailIds, requireGmailMailId } from "./gmail-role-mail.js";
+import { GmailSendInput, isOwnGmailSend, sendGmail } from "./gmail-send.js";
 import { googleCalendarToolResult, readCalendarResult } from "./google-calendar-approval.js";
 import {
   InstantlyRestError,
@@ -124,6 +124,8 @@ import {
   sharedInstantlyAccount,
   unconnectedOutreachMail,
 } from "./platform-mcp-credential.js";
+import { ProviderLimitPause, providerLimitMessage } from "./provider-limit.js";
+import { credentialDigest } from "./secrets/credential-digest.js";
 
 export {
   hasPlatformMcpCredential,
@@ -136,7 +138,6 @@ import {
   remotePlatformToolDescription,
   withoutProviderText,
 } from "./platform-tool-text.js";
-import { actorMayUsePrivateEndpoint } from "./private-endpoint.js";
 import { receivingMailboxes } from "./receiving-mailboxes.js";
 import type { ExaRunBinding } from "./recruiting-exa-evidence.js";
 import {
@@ -158,6 +159,7 @@ import { createSafeRemoteFetch } from "./remote-mcp.js";
 import { withOpenQuestions } from "./reply-open-questions.js";
 import { writeOutcomeUnknown } from "./send-outcome.js";
 import { armSendingMailboxWait } from "./sending-mailbox-wait.js";
+import { actorMayUsePrivateEndpoint } from "./web/private-endpoint.js";
 
 const GMAIL_MCP = "https://gmailmcp.googleapis.com/mcp/v1";
 /** Model-facing: a call refused because the recruiter has not connected this account. */
