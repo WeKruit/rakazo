@@ -699,6 +699,10 @@ msgstr "Back to inbox"
 msgid "Back to overview"
 msgstr "Back to overview"
 
+#: src/pages/Welcome.tsx
+msgid "Backend engineer · Berlin"
+msgstr "Backend engineer · Berlin"
+
 #: src/pages/PluginsOverlay.tsx
 msgid "Bearer token"
 msgstr "Bearer token"
@@ -2727,6 +2731,10 @@ msgstr "From"
 msgid "From {0}"
 msgstr "From {0}"
 
+#: src/pages/Welcome.tsx
+msgid "From a job description to booked interviews"
+msgstr "From a job description to booked interviews"
+
 #: src/pages/recruiting/CandidateMailMaterials.tsx
 msgid "From this role’s emails"
 msgstr "From this role’s emails"
@@ -2751,6 +2759,10 @@ msgstr "Generate from this role"
 #: src/pages/shell/bot-panel.tsx
 msgid "Get notified when this Bot finishes or needs input"
 msgstr "Get notified when this Bot finishes or needs input"
+
+#: src/pages/Welcome.tsx
+msgid "Get started"
+msgstr "Get started"
 
 #: src/components/ComputerUpdateProgress.tsx
 msgid "Getting ready"
@@ -2861,6 +2873,10 @@ msgstr "Hello, {name}"
 msgid "Help me revise the saved outreach drafts for this role. Keep the changes unsent."
 msgstr "Help me revise the saved outreach drafts for this role. Keep the changes unsent."
 
+#: src/pages/Welcome.tsx
+msgid "Here are the first ten. These three match every must-have."
+msgstr "Here are the first ten. These three match every must-have."
+
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Hi, this is how I'll sound when I read replies out loud."
 msgstr "Hi, this is how I'll sound when I read replies out loud."
@@ -2926,6 +2942,10 @@ msgstr "How to use this hint"
 #: src/pages/recruiting/CrmHistory.tsx
 msgid "Human-entered"
 msgstr "Human-entered"
+
+#: src/pages/Welcome.tsx
+msgid "I have an account"
+msgstr "I have an account"
 
 #: src/pages/recruiting/CandidatePresentation.tsx
 msgid "Identified profiles"
@@ -3131,6 +3151,10 @@ msgstr "key"
 #: src/pages/KnowledgeSection.tsx
 msgid "Knowledge"
 msgstr "Knowledge"
+
+#: src/pages/Welcome.tsx
+msgid "Kruit finds contact details and drafts each email. Nothing is sent until you confirm who gets it, what it says and when."
+msgstr "Kruit finds contact details and drafts each email. Nothing is sent until you confirm who gets it, what it says and when."
 
 #: src/pages/AccountSettingsOverlay.tsx
 #: src/pages/recruiting/fieldLabels.ts
@@ -3382,6 +3406,7 @@ msgid "Marked high signal"
 msgstr "Marked high signal"
 
 #: src/pages/recruiting/CandidatePresentation.tsx
+#: src/pages/Welcome.tsx
 msgid "Match"
 msgstr "Match"
 
@@ -4222,6 +4247,10 @@ msgstr "Open the role conversation to see saved calendar records."
 msgid "Open work"
 msgstr "Open work"
 
+#: src/pages/Welcome.tsx
+msgid "Open your first role in a minute."
+msgstr "Open your first role in a minute."
+
 #: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/Onboarding.tsx
 msgid "OpenAI-compatible server URL"
@@ -4323,6 +4352,10 @@ msgstr "Outreach funnel"
 msgid "Outreach status"
 msgstr "Outreach status"
 
+#: src/pages/Welcome.tsx
+msgid "Outreach you approve"
+msgstr "Outreach you approve"
+
 #: src/pages/recruiting/HomeDashboard.tsx
 msgid "Overdue"
 msgstr "Overdue"
@@ -4368,6 +4401,10 @@ msgstr "Past due"
 #: src/pages/recruiting/InterviewSchedule.tsx
 msgid "Past interviews"
 msgstr "Past interviews"
+
+#: src/pages/Welcome.tsx
+msgid "Paste a job description or describe the role. The first ten candidates arrive in minutes, each with the evidence behind the match."
+msgstr "Paste a job description or describe the role. The first ten candidates arrive in minutes, each with the evidence behind the match."
 
 #: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/VoiceSettingsOverlay.tsx
@@ -4460,6 +4497,10 @@ msgstr "Planned, not sent"
 #: src/components/LiveWork.tsx
 msgid "Planning the interview"
 msgstr "Planning the interview"
+
+#: src/pages/Welcome.tsx
+msgid "Platform engineer · Berlin"
+msgstr "Platform engineer · Berlin"
 
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Playing…"
@@ -4558,6 +4599,7 @@ msgid "Primary pipeline campaign"
 msgstr "Primary pipeline campaign"
 
 #: src/pages/recruiting/SequenceTab.tsx
+#: src/pages/Welcome.tsx
 msgid "Privacy"
 msgstr "Privacy"
 
@@ -4897,6 +4939,14 @@ msgstr "Replace key"
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "Replied"
 msgstr "Replied"
+
+#: src/pages/Welcome.tsx
+msgid "Replies and interviews in one place"
+msgstr "Replies and interviews in one place"
+
+#: src/pages/Welcome.tsx
+msgid "Replies land in the role. Kruit answers what it knows, asks you about the rest, and schedules interviews on your calendar."
+msgstr "Replies land in the role. Kruit answers what it knows, asks you about the rest, and schedules interviews on your calendar."
 
 #: src/pages/recruiting/InterviewTab.tsx
 msgid "Reply failed"
@@ -5488,6 +5538,10 @@ msgstr "Saving your workspace"
 msgid "Saving…"
 msgstr "Saving…"
 
+#: src/pages/Welcome.tsx
+msgid "Say who you need. Kruit brings you the people."
+msgstr "Say who you need. Kruit brings you the people."
+
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Scaling"
 msgstr "Scaling"
@@ -5577,6 +5631,10 @@ msgstr "Search hint"
 #: src/pages/recruiting/RecruitingRoleTab.tsx
 msgid "Search hint {0}"
 msgstr "Search hint {0}"
+
+#: src/pages/Welcome.tsx
+msgid "Search in plain words"
+msgstr "Search in plain words"
 
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Search loaded candidates"
@@ -5712,6 +5770,14 @@ msgstr "Sending addresses"
 #: src/pages/recruiting/CandidateFeedback.tsx
 msgid "Sending…"
 msgstr "Sending…"
+
+#: src/pages/Welcome.tsx
+msgid "Senior backend engineer in Berlin, Go and Kubernetes, five years or more."
+msgstr "Senior backend engineer in Berlin, Go and Kubernetes, five years or more."
+
+#: src/pages/Welcome.tsx
+msgid "Senior Go developer · Remote, Germany"
+msgstr "Senior Go developer · Remote, Germany"
 
 #: src/pages/recruiting/fieldLabels.ts
 msgid "Seniority"
@@ -6186,6 +6252,10 @@ msgstr "Teams message"
 #: src/pages/RoutineEditor.tsx
 msgid "Teams not enabled"
 msgstr "Teams not enabled"
+
+#: src/pages/Welcome.tsx
+msgid "Terms"
+msgstr "Terms"
 
 #: src/pages/RoutineEditor.tsx
 msgid "Test run"
@@ -6745,8 +6815,8 @@ msgid "You can close this window."
 msgstr "You can close this window."
 
 #: src/pages/Welcome.tsx
-msgid "Your recruiting workspace."
-msgstr "Your recruiting workspace."
+msgid "Your recruiting assistant finds candidates, shows why each one fits, drafts outreach you approve, and books interviews on your calendar."
+msgstr "Your recruiting assistant finds candidates, shows why each one fits, drafts outreach you approve, and books interviews on your calendar."
 
 #: src/pages/recruiting/HomeDashboard.tsx
 msgid "Your tasks"
