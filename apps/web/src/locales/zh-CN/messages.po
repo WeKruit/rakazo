@@ -120,6 +120,11 @@ msgstr "{count, plural, other {# 个文件}}"
 msgid "{days}d ago"
 msgstr "{days} 天前"
 
+#. placeholder {0}: steps.length
+#: src/pages/recruiting/SetupChecklist.tsx
+msgid "{done} of {0} done"
+msgstr "已完成 {done}/{0}"
+
 #: src/pages/ActivityList.tsx
 msgid "{hours}h ago"
 msgstr "{hours} 小时前"
@@ -727,6 +732,10 @@ msgstr "后端工程师 · 柏林"
 #: src/pages/PluginsOverlay.tsx
 msgid "Bearer token"
 msgstr "Bearer token"
+
+#: src/pages/recruiting/SetupChecklist.tsx
+msgid "Being prepared. It is ready before your first email."
+msgstr "正在准备，第一封邮件前就会好。"
 
 #: src/pages/SettingsOverlay.tsx
 msgid "Billing"
@@ -1358,6 +1367,7 @@ msgstr "信息存在冲突"
 
 #: src/components/AskCard.tsx
 #: src/pages/PluginsOverlay.tsx
+#: src/pages/recruiting/SetupChecklist.tsx
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Connect"
 msgstr "连接"
@@ -1397,6 +1407,10 @@ msgstr "连接此提供方，作为你的个人模型。"
 #: src/pages/PluginsOverlay.tsx
 msgid "Connect Treg"
 msgstr "连接 Treg"
+
+#: src/pages/recruiting/SetupChecklist.tsx
+msgid "Connect your calendar"
+msgstr "连接日历"
 
 #: src/components/AskCard.tsx
 #: src/pages/McpOAuthCallback.tsx
@@ -2510,6 +2524,11 @@ msgstr "邮件已发送"
 msgid "Emails"
 msgstr "邮件"
 
+#. placeholder {0}: setup.sendingAddress
+#: src/pages/recruiting/SetupChecklist.tsx
+msgid "Emails to candidates go out from {0}"
+msgstr "发给候选人的邮件从 {0} 发出"
+
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "Employment"
 msgstr "工作经历"
@@ -2813,6 +2832,10 @@ msgstr "根据此岗位生成"
 #: src/pages/shell/bot-panel.tsx
 msgid "Get notified when this Bot finishes or needs input"
 msgstr "在此机器人完成或需要输入时收到通知"
+
+#: src/pages/recruiting/SetupChecklist.tsx
+msgid "Get set up"
+msgstr "开始设置"
 
 #: src/pages/Welcome.tsx
 msgid "Get started"
@@ -3209,6 +3232,10 @@ msgstr "密钥"
 #: src/pages/KnowledgeSection.tsx
 msgid "Knowledge"
 msgstr "知识"
+
+#: src/pages/recruiting/SetupChecklist.tsx
+msgid "Kruit can book interviews"
+msgstr "Kruit 可以帮你约面试"
 
 #: src/pages/Welcome.tsx
 msgid "Kruit finds contact details and drafts each email. Nothing is sent until you confirm who gets it, what it says and when."
@@ -5841,6 +5868,10 @@ msgstr "按 Enter 发送"
 msgid "Sender unavailable"
 msgstr "发件人不可用"
 
+#: src/pages/recruiting/SetupChecklist.tsx
+msgid "Sending address"
+msgstr "发信邮箱"
+
 #: src/pages/PlanUsage.tsx
 msgid "Sending addresses"
 msgstr "发信邮箱"
@@ -6075,6 +6106,10 @@ msgstr "Slack 消息"
 #: src/pages/RoutineEditor.tsx
 msgid "Slack not enabled"
 msgstr "未启用 Slack"
+
+#: src/pages/recruiting/SetupChecklist.tsx
+msgid "So Kruit can book interviews"
+msgstr "连上后 Kruit 可以帮你约面试"
 
 #: src/pages/recruiting/HomeDashboard.tsx
 msgid "Some calendars are unavailable."
