@@ -134,7 +134,7 @@ export async function checkCopyMutations(viewer, copy, record) {
   const operations = [
     ["groups/update", { ...target, name: "测试副本 · Unauthorized rename" }],
     ["threads/stop", { ...target, scope: "all" }],
-    ["threads/cancelTask", { ...target, id: copy.groupId, kind: "research" }],
+    ["threads/cancelTask", { ...target, id: copy.groupId, kind: "agent_run" }],
     ["threads/cancelTask", { ...target, id: copy.groupId, kind: "cloud_agent" }],
     ["threads/cancelTask", { ...target, id: copy.groupId, kind: "run" }],
     [

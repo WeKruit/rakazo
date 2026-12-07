@@ -3080,6 +3080,10 @@ msgstr "Interval unit"
 msgid "Interview"
 msgstr "Interview"
 
+#: src/pages/recruiting/DetailPanel.tsx
+msgid "Interview brief and notes"
+msgstr "Interview brief and notes"
+
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Interview plan"
 msgstr "Interview plan"
@@ -4217,6 +4221,7 @@ msgstr "Open <0>{0}</0> to finish signing in."
 msgid "Open calendar event"
 msgstr "Open calendar event"
 
+#: src/pages/recruiting/InterviewCalendar.tsx
 #: src/pages/recruiting/InterviewSchedule.tsx
 msgid "Open candidate"
 msgstr "Open candidate"
@@ -4565,9 +4570,18 @@ msgstr "Prepare adding contacts to the saved sequence \"{0}\" in this role. Show
 msgid "Prepare drafts"
 msgstr "Prepare drafts"
 
+#: src/pages/recruiting/DetailPanel.tsx
+msgid "Prepare interview brief"
+msgstr "Prepare interview brief"
+
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Prepare personalized first email drafts and follow-up sequences for the selected candidates in this role, using their saved evidence. Keep missing contact details unknown. Save the drafts here. Don't send anything or enroll anyone in a campaign."
 msgstr "Prepare personalized first email drafts and follow-up sequences for the selected candidates in this role, using their saved evidence. Keep missing contact details unknown. Save the drafts here. Don't send anything or enroll anyone in a campaign."
+
+#. placeholder {0}: person.name
+#: src/pages/recruiting/DetailPanel.tsx
+msgid "Prepare the interview brief for {0}: why they match this role, what to verify, and suggested interview questions. Save it to their notes."
+msgstr "Prepare the interview brief for {0}: why they match this role, what to verify, and suggested interview questions. Save it to their notes."
 
 #: src/components/LiveWork.tsx
 msgid "Preparing a question"
@@ -6789,6 +6803,10 @@ msgstr "Where to look"
 #: src/pages/GroupPanel.tsx
 msgid "Who are you looking for?"
 msgstr "Who are you looking for?"
+
+#: src/pages/recruiting/DetailPanel.tsx
+msgid "Why they match"
+msgstr "Why they match"
 
 #: src/pages/recruiting/AccountRecruitingView.tsx
 msgid "Work"

@@ -697,7 +697,7 @@ async function renderFeedbackShell(
   };
 }
 
-it("restarts the CRM role catalog after native invalidation without dispatching a cancelled scope", async () => {
+it("reads the CRM role catalog again after a first read that native invalidation outdated, without using its answer", async () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   const source = {
     serverId: "crm",
@@ -760,9 +760,10 @@ it("restarts the CRM role catalog after native invalidation without dispatching 
   await render(0);
   cache.epoch++;
   await render(1);
-  expect(
-    shellApi.recruiting.crmData.mock.calls.filter(([input]) => input.operation === "memberships"),
-  ).toHaveLength(2);
+  const memberships = () =>
+    shellApi.recruiting.crmData.mock.calls.filter(([input]) => input.operation === "memberships");
+  // The first read is not restarted before it ever answers (a busy search would starve it).
+  expect(memberships()).toHaveLength(1);
   await act(async () =>
     finish({
       operation: "memberships",
@@ -777,7 +778,8 @@ it("restarts the CRM role catalog after native invalidation without dispatching 
   expect(
     shellApi.recruiting.crmData.mock.calls.some(([input]) => input.organizationId === "old-org"),
   ).toBe(false);
-  expect(container.textContent).not.toContain("Loading CRM roles");
+  expect(memberships()).toHaveLength(2);
+  expect(container.textContent).not.toContain("Loading roles…");
 });
 
 const boundCrmTarget: NonNullable<ListRecruitingCandidatesOutput["crmTarget"]> = {
