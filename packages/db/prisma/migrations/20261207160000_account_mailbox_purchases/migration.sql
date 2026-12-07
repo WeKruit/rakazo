@@ -1,3 +1,5 @@
+SET statement_timeout = 0;
+
 -- Extra sending mailboxes an account pays for (docs/superpowers/plans/2026-12-07-mailbox-purchase.md).
 CREATE TABLE "account_mailbox_purchases" (
     "userId" TEXT NOT NULL,

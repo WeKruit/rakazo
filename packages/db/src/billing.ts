@@ -154,7 +154,7 @@ export async function syncMailboxPurchase(
   );
   const loaded = await load();
   const snapshot = loaded?.priceId === priceId ? loaded : null;
-  const written = await prisma.accountMailboxPurchase.updateMany({
+  await prisma.accountMailboxPurchase.updateMany({
     where: { customerId, OR: [{ syncedAt: null }, { syncedAt: { lt: startedAt } }] },
     data: {
       subscriptionId: snapshot?.subscriptionId ?? null,
