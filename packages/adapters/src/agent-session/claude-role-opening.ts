@@ -187,6 +187,8 @@ export async function reviewClaudeRoleQuestion(
   source: { messageId: string; materialMessageId?: string; originalRequestId?: string | null },
   question: Record<string, unknown>,
   runtime: OpeningReviewRuntime,
+  /** The opening review of this same request asked for a question first. */
+  openingAsked = false,
 ) {
   const original = await roleRequestParts(db, key.threadId, { ...source, words: "" }, 0);
   if (!original.words) return;
@@ -196,6 +198,7 @@ export async function reviewClaudeRoleQuestion(
   );
   if (text === "OK") return;
   if (text === "READ_BRIEF") return "Read the recruiter’s attached job description to identify the role, then route their assignment using the account’s roles.";
+  if (text === "ASSIGNED" && openingAsked) return;
   if (text === "ASSIGNED") return "The recruiter already assigned this new hiring work. Call new_role with the sourced title and hand the original assignment to the role.";
   if (text === "CLARIFY") return "The brief leaves the display name unclear. Ask which name to use without presenting a guessed name as the recruiter's choice.";
   if (text.length > 0 && [original.words, ...original.earlier].some((words) => words.includes(text)))
