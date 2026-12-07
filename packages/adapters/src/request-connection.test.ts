@@ -1,9 +1,5 @@
-import { AskConnectionSchema } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
-import { cardTools } from "./agent-session/tools/builtin/cards.js";
-import type { BuiltinServices } from "./agent-session/tools/builtin/services.js";
-import type { ToolCall } from "./agent-session/tools/contract.js";
 import { requestConnection } from "./request-connection.js";
 
 const scope = { spaceId: "space-1", userId: "user-1", botId: "bot-1", threadId: "thread-1" };
@@ -13,9 +9,9 @@ const CALENDAR = "https://calendarmcp.googleapis.com/mcp/v1";
 
 function fixture({
   secretId = null as string | null,
-  endpoint = GMAIL as string | null,
+  endpoint = CALENDAR as string | null,
   assigned = true,
-  name = "Gmail",
+  name = "Google Calendar",
   pendingRun = undefined as string | undefined,
   /** A waiting run in another of the user's conversations, holding a card for this server. */
   elsewhere = false,
@@ -80,16 +76,18 @@ describe("request_connection", () => {
     }
   });
 
-  // P18: users connect only Gmail and Calendar; any other service gets no card, for any bot.
-  it("shows a connect card only for Gmail and Google Calendar", async () => {
+  // P18: users connect only their calendar (email goes through the platform since 12-07); any other
+  // service, a stored Gmail row included, gets no card, for any bot.
+  it("shows a connect card only for Google Calendar", async () => {
     for (const [name, endpoint] of [
+      ["Gmail", GMAIL],
       ["Instantly", "https://mcp.instantly.ai/mcp"],
       ["HubSpot", "https://mcp.hubspot.com"],
       ["Custom", null],
     ] as const) {
       const f = fixture({ name, endpoint });
       expect(await requestConnection(f.db, scope, args, f.pause)).toMatchObject({
-        error: expect.stringContaining("Only Gmail and Google Calendar"),
+        error: expect.stringContaining("Only Google Calendar can be connected"),
       });
       expect(f.pause).not.toHaveBeenCalled();
     }
@@ -103,56 +101,10 @@ describe("request_connection", () => {
     expect(await requestConnection(f.db, scope, args, f.pause)).toBeUndefined();
     expect(f.pause).toHaveBeenCalledWith({
       kind: "ask",
-      text: "Connect Gmail",
+      text: "Connect Google Calendar",
       status: "pending",
-      connection: { serverId: "server-1", name: "Gmail", reason: "To read candidate replies." },
+      connection: { serverId: "server-1", name: "Google Calendar", reason: "To read candidate replies." },
     });
-  });
-
-  it("keeps the explanation within its own contract and every addressed draft on the card", async () => {
-    const f = fixture();
-    const drafts = Array.from({ length: 10 }, (_, i) => ({
-      to: [`candidate.in.the.review+${i}@example.test`],
-      subject: `Opportunity for person ${i}`,
-      body: `Hello person ${i}, please let me know if you are interested.`,
-    }));
-    expect(
-      drafts.flatMap((draft) => draft.to).join(", ").length,
-    ).toBeGreaterThan(240);
-    const reason = "Please connect Gmail to review and send these emails.";
-    const pauseRunForInput = vi.fn(
-      async (input: { blocks: { connection: unknown }[] }) => {
-        expect(AskConnectionSchema.parse(input.blocks[0]!.connection)).toEqual({
-          serverId: "server-1",
-          name: "Gmail",
-          drafts,
-          reason,
-        });
-        return true;
-      },
-    );
-    const services = {
-      deps: { prisma: f.db, events: { pauseRunForInput } },
-      operation: async () => ({
-        run: { ...scope, id: "run" },
-        bot: { id: scope.botId, name: "Kruit" },
-        thread: { id: scope.threadId },
-        computer: { flush: async () => {} },
-        recruiterMessage: {
-          text: drafts.map((draft) => draft.to[0]).join("\n"),
-        },
-      }),
-    } as unknown as BuiltinServices;
-    const tool = cardTools(services).find(
-      (item) => item.name === "request_connection",
-    );
-    if (tool?.effect !== "internal")
-      throw new Error("Missing native Connect tool");
-    await tool.run({ ...args, reason, drafts, purpose: "send_email" }, {
-      toolCallId: "connect",
-      scope: { hideVendors: true },
-    } as ToolCall);
-    expect(pauseRunForInput).toHaveBeenCalledOnce();
   });
 
   it("returns the pending ask instead of opening a second card for the same server", async () => {
@@ -176,23 +128,7 @@ describe("request_connection", () => {
     expect(f.pause).not.toHaveBeenCalled();
   });
 
-  it("persists exactly the addressed draft before OAuth and requires complete copy for sending", async () => {
-    const f = fixture();
-    const drafts = [
-      {
-        to: ["wei@example.test"],
-        subject: "Platform lead",
-        body: "Hi Wei,\nWould you like to talk?",
-      },
-    ];
-    expect(
-      await requestConnection(f.db, scope, { ...args, purpose: "send_email" }, f.pause),
-    ).toHaveProperty("error");
-    expect(f.pause).not.toHaveBeenCalled();
-    await requestConnection(f.db, scope, { ...args, purpose: "send_email", drafts }, f.pause);
-    expect(f.pause).toHaveBeenCalledWith(
-      expect.objectContaining({ connection: expect.objectContaining({ drafts }) }),
-    );
+  it("looks for an earlier unanswered card across the user's conversations", async () => {
     const existing = fixture({ pendingRun: "finished-run" });
     await requestConnection(existing.db, scope, args, existing.pause);
     expect(existing.prisma.message.findFirst).toHaveBeenCalledWith(
@@ -298,7 +234,7 @@ describe("request_connection", () => {
       f.pause,
     );
     expect(result).toHaveProperty("error", expect.stringContaining("Google Calendar"));
-    expect((result as { error: string }).error).toContain("Gmail");
+    expect((result as { error: string }).error).not.toContain("Gmail");
     expect(f.prisma.mcpServer.create).not.toHaveBeenCalled();
     expect(f.pause).not.toHaveBeenCalled();
   });

@@ -2,6 +2,7 @@ import { recruitingGlobalGroupId } from "@rakazo/db";
 import type { PrismaClient } from "@rakazo/db";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { InstantlyEmulator } from "./instantly-emulator.js";
+import { gmailListed } from "./testing/gmail-user-connection.js";
 import {
   INSTANTLY_PUSH_PATH,
   instantlyPushToken,
@@ -13,6 +14,11 @@ import {
 } from "./mail-push.js";
 
 const API_URL = "https://deploy.example.test";
+
+// Gmail is the swappable mail implementation behind USER_CONNECTIONS; listed again here to keep it covered.
+vi.mock("@rakazo/core", () =>
+  import("./testing/gmail-user-connection.js").then((m) => m.coreWithGmail()),
+);
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -146,6 +152,25 @@ describe("Gmail reply push", () => {
     { id: "s1", spaceId: "sp", userId: "u1", endpoint: "e", secretId: null, revision: 1 },
     { id: "s2", spaceId: "sp", userId: "u2", endpoint: "e", secretId: null, revision: 1 },
   ];
+
+  it("watches no mailbox while Gmail is not a connection users make", async () => {
+    gmailListed.value = false;
+    try {
+      const findMany = vi.fn(async () => servers);
+      const prisma = { mcpServer: { findMany } } as unknown as PrismaClient;
+      const fetch = vi.fn();
+      const mailboxes = await watchGmailMailboxes({
+        prisma,
+        fetch,
+        topic: "projects/p/topics/replies",
+        token: async () => "t1",
+      });
+      expect(mailboxes.size).toBe(0);
+      expect(fetch).not.toHaveBeenCalled();
+    } finally {
+      gmailListed.value = true;
+    }
+  });
 
   it("watches each connected mailbox and keeps whose address it is", async () => {
     const prisma = {

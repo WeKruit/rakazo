@@ -8,6 +8,7 @@ import {
   boundDirectApprovalDetails,
   catalogApprovalDetails,
   GMAIL_MCP_ENDPOINT,
+  userConnectionAt,
 } from "@rakazo/core";
 import { mcpObject } from "@rakazo/core/node/approval-effect-key";
 import { type PrismaClient, readRecruitingGmailSends } from "@rakazo/db";
@@ -237,6 +238,8 @@ export async function recentGmailSenders(
   since: Date,
   take: number,
 ): Promise<string[]> {
+  // A recruiter's own mailbox is a mail source only while it is a user connection.
+  if (!userConnectionAt(GMAIL_MCP_ENDPOINT)) return [];
   const servers = await prisma.mcpServer.findMany({
     where: { endpoint: GMAIL_MCP_ENDPOINT, enabled: true },
     select: { id: true },

@@ -1216,7 +1216,7 @@ it("keeps Work secondary links scoped and opens the existing global chat", async
   }
 });
 
-it("asks to reconnect an expired calendar, and a closed connections panel refreshes Gmail", async () => {
+it("asks to reconnect an expired calendar", async () => {
   read.mockResolvedValue({
     roles,
     items: [
@@ -1240,9 +1240,6 @@ it("asks to reconnect an expired calendar, and a closed connections panel refres
     ],
     nextCursor: null,
   });
-  listServers.mockResolvedValue([
-    { enabled: true, endpoint: "https://gmailmcp.googleapis.com/mcp/v1", oauthStatus: "reconnect" },
-  ]);
   const connect = vi.fn();
   const container = document.createElement("div");
   const pageRoot = createRoot(container);
@@ -1266,71 +1263,38 @@ it("asks to reconnect an expired calendar, and a closed connections panel refres
     await act(async () => button("Reconnect Google Calendar")?.click());
     expect(connect).toHaveBeenCalledOnce();
     expect(container.textContent).not.toContain("Could not");
-    await act(async () => pageRoot.render(view("/app?view=inbox&role=all", 0)));
-    expect(button("Reconnect Gmail")).toBeTruthy();
-    listServers.mockResolvedValue([
-      {
-        enabled: true,
-        endpoint: "https://gmailmcp.googleapis.com/mcp/v1",
-        oauthStatus: "connected",
-      },
-    ]);
-    await act(async () => pageRoot.render(view("/app?view=inbox&role=all", 1)));
-    expect(button("Reconnect Gmail")).toBeUndefined();
   } finally {
     await act(async () => pageRoot.unmount());
   }
 });
 
-it.each([
-  [[], true],
-  [
-    [
-      {
-        enabled: true,
-        endpoint: "https://gmailmcp.googleapis.com/mcp/v1",
-        oauthStatus: "connected",
-      },
-    ],
-    false,
-  ],
-] as const)(
-  "offers Connect Gmail on the Inbox only when Gmail is not connected",
-  async (servers, shown) => {
-    listServers.mockResolvedValue(servers);
-    read.mockResolvedValue({ roles, items: [], nextCursor: null });
-    const onOpenConnections = vi.fn();
-    const container = document.createElement("div");
-    const pageRoot = createRoot(container);
-    try {
-      await act(async () =>
-        pageRoot.render(
-          <MemoryRouter initialEntries={["/app?view=inbox&role=all"]}>
-            <AccountRecruitingView
-              spaceId="space"
-              accountKey="user-space"
-              groups={[]}
-              bots={[]}
-              refreshSignal={0}
-              onOpenNavigation={() => {}}
-              onOpenConnections={onOpenConnections}
-            />
-          </MemoryRouter>,
-        ),
-      );
-      const button = [...container.querySelectorAll("button")].find(
-        (node) => node.textContent === "Connect Gmail",
-      );
-      expect(Boolean(button)).toBe(shown);
-      if (button) {
-        await act(async () => button.click());
-        expect(onOpenConnections).toHaveBeenCalled();
-      }
-    } finally {
-      await act(async () => pageRoot.unmount());
-    }
-  },
-);
+// Email goes only through the platform's sending service (12-07): the Inbox offers no mailbox to connect.
+it("offers no mailbox connection on the Inbox", async () => {
+  listServers.mockResolvedValue([]);
+  read.mockResolvedValue({ roles, items: [], nextCursor: null });
+  const container = document.createElement("div");
+  const pageRoot = createRoot(container);
+  try {
+    await act(async () =>
+      pageRoot.render(
+        <MemoryRouter initialEntries={["/app?view=inbox&role=all"]}>
+          <AccountRecruitingView
+            spaceId="space"
+            accountKey="user-space"
+            groups={[]}
+            bots={[]}
+            refreshSignal={0}
+            onOpenNavigation={() => {}}
+            onOpenConnections={() => {}}
+          />
+        </MemoryRouter>,
+      ),
+    );
+    expect(container.textContent).not.toMatch(/Connect Gmail|Reconnect Gmail/);
+  } finally {
+    await act(async () => pageRoot.unmount());
+  }
+});
 
 it("keeps an open email visible during a same-account refresh and clears it if access is denied", async () => {
   const mail = indexPage([

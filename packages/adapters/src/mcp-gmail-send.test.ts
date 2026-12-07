@@ -6,6 +6,11 @@ import { gmailReplyApprovalArgs } from "./gmail-reply-approval.js";
 import { McpConnector } from "./mcp-connector.js";
 import { OWN_MAILBOX_DAILY_SENDS } from "./own-mailbox-sends.js";
 
+// Gmail is the swappable mail implementation behind USER_CONNECTIONS; listed again here to keep it covered.
+vi.mock("@rakazo/core", () =>
+  import("./testing/gmail-user-connection.js").then((m) => m.coreWithGmail()),
+);
+
 const GMAIL = {
   id: "gmail-1",
   slug: "gmail",

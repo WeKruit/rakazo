@@ -184,9 +184,10 @@ describe("recruitingAgentScope", () => {
 });
 
 describe("recruiterService", () => {
-  it("keeps the recruiter's mailbox, calendar and platform services, not other apps", () => {
+  it("keeps the recruiter's calendar and platform services, not other apps", () => {
     const at = (endpoint: string, slug = "app") => recruiterService({ slug, name: slug, endpoint });
-    expect(at("https://gmailmcp.googleapis.com/mcp/v1/")).toBe(true);
+    // Email goes only through the platform's sending service (12-07); a stored Gmail row is unused.
+    expect(at("https://gmailmcp.googleapis.com/mcp/v1/")).toBe(false);
     expect(at("https://calendarmcp.googleapis.com/mcp/v1")).toBe(true);
     expect(at("https://mcp.exa.ai/mcp?tools=web_search_exa")).toBe(true);
     expect(at("https://records.example.test/mcp", "recruiting-crm")).toBe(true);

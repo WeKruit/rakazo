@@ -3,6 +3,7 @@ import type { AdapterContext, MemoryStore } from "@rakazo/adapter-kit";
 import { type MessageBlock, verifiedRequestCount } from "@rakazo/contracts";
 import type { ReplyLanguage, RunBudgetLimit } from "@rakazo/core";
 import {
+  GMAIL_MCP_ENDPOINT,
   screenLanguage,
   screenNote,
   userConnectionAt,
@@ -60,7 +61,8 @@ export interface RunFacts {
 
 export interface RecruiterConnections {
   accountName?: string;
-  gmail: boolean;
+  /** Set only while a recruiter's own mailbox is a connection users make (USER_CONNECTIONS). */
+  gmail?: boolean;
   calendar: boolean;
   /** As ensure_sender read's sendsFrom; undefined where an address may still be set up. */
   sendsFrom?: "outreach_mailbox" | "own_gmail";
@@ -188,11 +190,14 @@ function connectionsText(connections: RecruiterConnections, screen: ReplyLanguag
         ]
       : []),
     "Wording alone and proposed times can be prepared without connecting an account.",
-    ...(!connections.gmail
-      ? ["Live Gmail history is unavailable. Stored role messages and confirmed sends establish only activity recorded here. Answer questions about dispatch from the send receipts; a mailbox-wide claim requires reading that mailbox.",
-         "When the recruiter requests addressed emails for review before sending from their Gmail, show every complete draft now on the Gmail Connect card (request_connection, purpose send_email, drafts). After connection, present those drafts for separate send approval."]
-      : []),
-    `The recruiter's Gmail: ${state(connections.gmail, zh ? "收件箱" : "Inbox", zh ? "连接 Gmail" : "Connect Gmail")}.`,
+    ...(connections.gmail === undefined
+      ? ["Email to candidates is sent and received only through this account's outreach mailbox; the recruiter has no mailbox to connect here."]
+      : [
+          ...(!connections.gmail
+            ? ["Live Gmail history is unavailable. Stored role messages and confirmed sends establish only activity recorded here. Answer questions about dispatch from the send receipts; a mailbox-wide claim requires reading that mailbox."]
+            : []),
+          `The recruiter's Gmail: ${state(connections.gmail, zh ? "收件箱" : "Inbox", zh ? "连接 Gmail" : "Connect Gmail")}.`,
+        ]),
     `Google Calendar: ${state(connections.calendar, zh ? "面试" : "Interview", zh ? "连接日历" : "Connect calendar")}.`,
     ...(connections.sendsFrom
       ? [
@@ -529,7 +534,7 @@ async function readConnections(
     servers.some((server) => server.secretId && userConnectionAt(server.endpoint)?.slug === slug);
   return {
     ...(owner?.name?.trim() ? { accountName: owner.name.trim() } : {}),
-    gmail: connected("gmail"),
+    ...(userConnectionAt(GMAIL_MCP_ENDPOINT) ? { gmail: connected("gmail") } : {}),
     calendar: connected("google-calendar"),
     ...(sendsFrom ? { sendsFrom } : {}),
   };
