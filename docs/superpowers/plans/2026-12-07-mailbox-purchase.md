@@ -45,8 +45,11 @@ domain), mailbox price + 20%.
    pooled). Adoption as senders then runs the usual way on the next mail call. The shared stage
    (`RAKAZO_INTERNAL_DELIVERY_ONLY=true`) orders with `simulation: true` only, since stage and
    production share one mail-service workspace. A failed order tells support at once.
-5. **Fewer packs / cancel.** In the Customer Portal; the paid mailboxes drop on sync. Taking back
-   the extra mailboxes is a follow-up (open).
+5. **Fewer packs / cancel.** In the Customer Portal, cancel-only (its own configuration: payment
+   details, cancel at period end, no quantity changes or proration credit). An order beyond the
+   paid packs gives back its mailboxes and sender records and is marked released; its domain
+   stays on the order row for the operator to cancel with the mail service (operator alert). A
+   pack bought again is a new order row on a new domain.
 6. **Free plan's first address** still comes from the owner's pool (#2148); paid packs never
    touch the pool.
 
