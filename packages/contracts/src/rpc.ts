@@ -1306,6 +1306,18 @@ export const appContract = {
   },
   onboarding: {
     ensureRecruiting: oc.input(z.object({})).output(z.object({ botId: Id, groupId: Id })),
+    /**
+     * First-run setup facts. Gives an account on a plan its first sending address from the
+     * product's pool if it has none yet (idempotent), then reports the address it sends from.
+     */
+    setup: oc.input(z.object({})).output(
+      z.object({
+        /** The address this account's candidate emails go out from, once it has one. */
+        sendingAddress: z.string().nullable(),
+        /** The product provides this account's sending address (false for internal accounts). */
+        sendingIncluded: z.boolean(),
+      }),
+    ),
     /** Seed the first-run greeting into the bot's thread (focus card is separate). */
     start: oc.input(z.object({ botId: Id })).output(z.object({ ok: z.literal(true) })),
     /** Post the focus choice card when the thread is still idle. */
