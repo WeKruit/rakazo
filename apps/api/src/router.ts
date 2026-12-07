@@ -63,7 +63,8 @@ import {
   createFaviconResolver,
   createPrismaOrganizationLogoStore,
   createVoiceProvider,
-  currentWorkEstimate,
+  chooseLongSearch,
+  workEstimateForRecruiter,
   defaultCatalogModelId,
   deletePushToken,
   destroyBot,
@@ -4140,10 +4141,11 @@ export function createRouter(deps: RouterDeps) {
       ),
       workEstimate: authed.recruiting.workEstimate.handler(async ({ context, input }) => {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input);
-        return currentWorkEstimate(deps.prisma, {
-          spaceId: context.actor.spaceId,
-          threadId: target.threadId,
-        });
+        return workEstimateForRecruiter(deps.prisma, context.actor, target.threadId);
+      }),
+      chooseLongSearch: authed.recruiting.chooseLongSearch.handler(async ({ context, input }) => {
+        const target = await resolveThreadTarget(deps.prisma, context.actor, input);
+        return chooseLongSearch(deps.prisma, context.actor, target.threadId, input);
       }),
       overview: authed.recruiting.overview.handler(async function* ({ context }) {
         const actor = context.actor;

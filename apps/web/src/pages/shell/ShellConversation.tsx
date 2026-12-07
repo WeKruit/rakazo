@@ -37,6 +37,7 @@ import { withFeatureMessages } from "../../lib/i18n";
 import { clampWidth } from "../../lib/pane-width";
 import { rpc, selectedSpaceId } from "../../lib/rpc";
 import { errorText } from "../../lib/user-error";
+import { LongSearchChoiceContext } from "../../lib/work-estimate";
 
 const CalibrationRoundCard = lazyPanel(() =>
   import("../recruiting/CalibrationRound").then((m) => m.CalibrationRoundCard),
@@ -100,7 +101,7 @@ export function ShellConversation({
 }) {
   const { t } = useLingui();
   const [mountedOutreachThread, setMountedOutreachThread] = useState<string>();
-  const { setReplyTarget, setReplyQuote, workEstimate } = model;
+  const { setReplyTarget, setReplyQuote, workEstimate, chooseLongSearch } = model;
   const sendingHere = model.sending || (!!model.groupId && model.submittingRoleGroup === model.groupId);
   // Stable handlers keep the memoized transcript from re-rendering when a panel changes.
   const replyTo = useCallback(
@@ -903,6 +904,7 @@ export function ShellConversation({
                 />
               ) : (
                 <RoleFeedbackContext.Provider value={inGroup && !emptyCrmChat ? {send:sendRoleText,refreshSignal:recruitingRefresh} : null}>
+                <LongSearchChoiceContext.Provider value={inGroup ? chooseLongSearch : null}>
                 <AskPanelContext.Provider value={askPanel}>
                   <AskSuggestionContext.Provider value={askSuggestion}>
                     {inGroup &&
@@ -967,6 +969,7 @@ export function ShellConversation({
                     />
                   </AskSuggestionContext.Provider>
                 </AskPanelContext.Provider>
+                </LongSearchChoiceContext.Provider>
                 </RoleFeedbackContext.Provider>
               )}
               {showToolActivity && inGroup && composerRunning ? (

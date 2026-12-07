@@ -10,6 +10,7 @@ import type {
 import {
   formatWorkClock,
   formatWorkDuration,
+  LONG_SEARCH_ASK_AFTER_MS,
   WORK_LABELS_ZH,
   workCountdownLeftMs,
   workProgressLabel,
@@ -18,9 +19,10 @@ import {
   workSessionSteps,
   workTimeline,
 } from "@rakazo/core";
-import { Button } from "@rakazo/ui-web";
+import { Button, Checkbox } from "@rakazo/ui-web";
 import { ChevronRight } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useId, useState } from "react";
+import { LongSearchChoiceContext } from "../lib/work-estimate";
 import { LoadingState, Shimmer } from "./ai/primitives";
 import { ToolStepElapsed, ToolSteps } from "./ToolActivityDisclosure";
 import { LIVE_TOOL_STEP_WINDOW } from "./tool-activity-window";
@@ -342,6 +344,54 @@ function EstimateNote({ estimate }: { estimate: WorkEstimate }) {
   );
 }
 
+/**
+ * A search still running after a minute: the recruiter may get an email when it finishes, for
+ * this search or every later one. The search itself keeps going either way.
+ */
+function LongSearchOffer({ estimate }: { estimate: WorkEstimate }) {
+  const choose = useContext(LongSearchChoiceContext);
+  const now = useNow();
+  const [always, setAlways] = useState(false);
+  const [pending, setPending] = useState(false);
+  const alwaysId = useId();
+  if (!choose || estimate.kind !== "search") return null;
+  if (estimate.longSearch === "email")
+    return (
+      <p data-testid="long-search-email" className="text-[12px] text-muted-foreground">
+        <Trans>We'll email you when it's done.</Trans>
+      </p>
+    );
+  if (estimate.longSearch !== "ask") return null;
+  if (now - Date.parse(estimate.startedAt) < LONG_SEARCH_ASK_AFTER_MS) return null;
+  const pick = (choice: "email" | "wait") => {
+    setPending(true);
+    void choose(choice, always).finally(() => setPending(false));
+  };
+  return (
+    <div data-testid="long-search-offer" className="flex flex-wrap items-center gap-2 text-[12px]">
+      <span className="text-muted-foreground">
+        <Trans>Still searching. Email you when it's done?</Trans>
+      </span>
+      <Button size="sm" variant="outline" disabled={pending} onClick={() => pick("email")}>
+        <Trans>Email me</Trans>
+      </Button>
+      <Button size="sm" variant="ghost" disabled={pending} onClick={() => pick("wait")}>
+        <Trans>Keep waiting</Trans>
+      </Button>
+      <span className="flex items-center gap-1.5 text-muted-foreground">
+        <Checkbox
+          id={alwaysId}
+          checked={always}
+          onCheckedChange={(value) => setAlways(value === true)}
+        />
+        <label htmlFor={alwaysId}>
+          <Trans>Always</Trans>
+        </label>
+      </span>
+    </div>
+  );
+}
+
 /** Work still going after its turn ended: a search waiting at the provider. */
 export function BackgroundWork({ estimate }: { estimate: WorkEstimate }) {
   const { t } = useLingui();
@@ -363,6 +413,7 @@ export function BackgroundWork({ estimate }: { estimate: WorkEstimate }) {
         }
       />
       <EstimateNote estimate={estimate} />
+      <LongSearchOffer estimate={estimate} />
     </div>
   );
 }
@@ -469,6 +520,7 @@ export function LiveWork({
           }
         />
         {estimate ? <EstimateNote estimate={estimate} /> : null}
+        {estimate ? <LongSearchOffer estimate={estimate} /> : null}
       </div>
     );
   }

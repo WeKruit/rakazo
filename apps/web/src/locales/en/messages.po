@@ -439,6 +439,10 @@ msgstr "Allowed once"
 msgid "Allowed site"
 msgstr "Allowed site"
 
+#: src/components/LiveWork.tsx
+msgid "Always"
+msgstr "Always"
+
 #: src/components/AskCard.tsx
 msgid "Always allow this tool"
 msgstr "Always allow this tool"
@@ -569,6 +573,10 @@ msgid "Asking a specialist"
 msgstr "Asking a specialist"
 
 #: src/components/LiveWork.tsx
+msgid "Assessed candidates"
+msgstr "Assessed candidates"
+
+#: src/components/LiveWork.tsx
 msgid "Assessing candidates"
 msgstr "Assessing candidates"
 
@@ -657,6 +665,7 @@ msgstr "Awaiting feedback"
 msgid "Awaiting your approval"
 msgstr "Awaiting your approval"
 
+#: src/pages/Artifacts.tsx
 #: src/pages/PluginsOverlay.tsx
 #: src/pages/recruiting/DetailPanel.tsx
 #: src/pages/recruiting/SchedulingPlan.tsx
@@ -1239,10 +1248,6 @@ msgstr "Confirm and send"
 #: src/components/AskCard.tsx
 msgid "Confirm calendar change"
 msgstr "Confirm calendar change"
-
-#: src/components/AskCard.tsx
-msgid "Send invitation"
-msgstr "Send invitation"
 
 #: src/pages/KnowledgeSection.tsx
 msgid "Confirm delete"
@@ -2304,6 +2309,10 @@ msgstr "Draft"
 msgid "Draft a proposed-times email for review in the selected original conversation. Read the original conversation first and preserve its exact reply recipients, mailbox, candidate and role. Save the draft through the existing correspondence draft workflow. Do not send, book or create calendar events. These are alternatives for one interview, not confirmed bookings."
 msgstr "Draft a proposed-times email for review in the selected original conversation. Read the original conversation first and preserve its exact reply recipients, mailbox, candidate and role. Save the draft through the existing correspondence draft workflow. Do not send, book or create calendar events. These are alternatives for one interview, not confirmed bookings."
 
+#: src/pages/RecruitingCorrespondence.tsx
+msgid "Draft a reply to this email."
+msgstr "Draft a reply to this email."
+
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "Draft an email sequence from this role's saved brief. Show all steps for review; do not add recipients or send."
 msgstr "Draft an email sequence from this role's saved brief. Show all steps for review; do not add recipients or send."
@@ -2323,6 +2332,10 @@ msgstr "Draft requested"
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Draft saved"
 msgstr "Draft saved"
+
+#: src/components/LiveWork.tsx
+msgid "Drafted an email"
+msgstr "Drafted an email"
 
 #: src/components/LiveWork.tsx
 msgid "Drafting email"
@@ -2404,6 +2417,10 @@ msgstr "Email draft only. No time is booked."
 #: src/pages/recruiting/ActivityTab.tsx
 msgid "Email failed to send"
 msgstr "Email failed to send"
+
+#: src/components/LiveWork.tsx
+msgid "Email me"
+msgstr "Email me"
 
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Email missing"
@@ -2607,6 +2624,10 @@ msgid "File preview"
 msgstr "File preview"
 
 #: src/pages/Artifacts.tsx
+msgid "Files"
+msgstr "Files"
+
+#: src/pages/Artifacts.tsx
 msgid "Filter by date"
 msgstr "Filter by date"
 
@@ -2650,6 +2671,10 @@ msgid "Finding candidates"
 msgstr "Finding candidates"
 
 #: src/components/LiveWork.tsx
+msgid "Finding email addresses"
+msgstr "Finding email addresses"
+
+#: src/components/LiveWork.tsx
 msgid "Finding people"
 msgstr "Finding people"
 
@@ -2683,6 +2708,10 @@ msgstr "Follow-up email"
 #: src/pages/recruiting/InterviewSchedule.tsx
 msgid "Found on your calendar"
 msgstr "Found on your calendar"
+
+#: src/components/LiveWork.tsx
+msgid "Found the candidate"
+msgstr "Found the candidate"
 
 #: src/pages/ModelSettingsControls.tsx
 msgid "Free"
@@ -3089,6 +3118,10 @@ msgstr "just now"
 #: src/pages/shell/dialogs.tsx
 msgid "Keep memories"
 msgstr "Keep memories"
+
+#: src/components/LiveWork.tsx
+msgid "Keep waiting"
+msgstr "Keep waiting"
 
 #: src/pages/RoutineEditor.tsx
 msgid "key"
@@ -4397,6 +4430,10 @@ msgstr "Plan one booking"
 msgid "Plan saved. Booking and sending still require approval."
 msgstr "Plan saved. Booking and sending still require approval."
 
+#: src/components/LiveWork.tsx
+msgid "Planned the interview"
+msgstr "Planned the interview"
+
 #: src/pages/recruiting/InterviewSchedule.tsx
 msgid "Planned, not sent"
 msgstr "Planned, not sent"
@@ -4451,10 +4488,6 @@ msgstr "Preferred contact"
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "Prepare adding contacts to the saved sequence \"{0}\" in this role. Show the exact recipients and saved emails before any send. If this sequence cannot be identified uniquely, ask me to select it. Do not substitute another sequence."
 msgstr "Prepare adding contacts to the saved sequence \"{0}\" in this role. Show the exact recipients and saved emails before any send. If this sequence cannot be identified uniquely, ask me to select it. Do not substitute another sequence."
-
-#: src/pages/RecruitingCorrespondence.tsx
-msgid "Draft a reply to this email."
-msgstr "Draft a reply to this email."
 
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Prepare drafts"
@@ -4679,6 +4712,10 @@ msgstr "Reconnecting"
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Recorded availability"
 msgstr "Recorded availability"
+
+#: src/components/LiveWork.tsx
+msgid "Recorded feedback"
+msgstr "Recorded feedback"
 
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Recorded times"
@@ -5260,10 +5297,6 @@ msgstr "Running"
 msgid "Running · Stop"
 msgstr "Running · Stop"
 
-#: src/components/LiveWork.tsx
-msgid "Working on it"
-msgstr "Working on it"
-
 #: src/pages/RoutineEditor.tsx
 msgid "Running…"
 msgstr "Running…"
@@ -5324,6 +5357,7 @@ msgstr "Saved candidate sources"
 msgid "Saved candidate totals"
 msgstr "Saved candidate totals"
 
+#: src/components/LiveWork.tsx
 #: src/pages/recruiting/RecruitingLegacyResults.tsx
 msgid "Saved candidates"
 msgstr "Saved candidates"
@@ -5388,6 +5422,10 @@ msgstr "Saved source report"
 #: src/pages/recruiting/CandidatePresentation.tsx
 msgid "Saved source rows"
 msgstr "Saved source rows"
+
+#: src/components/LiveWork.tsx
+msgid "Saved the role"
+msgstr "Saved the role"
 
 #: src/pages/ScratchpadSection.tsx
 msgid "Saved, but list refresh failed"
@@ -5559,6 +5597,10 @@ msgid "Search: {0}"
 msgstr "Search: {0}"
 
 #: src/components/LiveWork.tsx
+msgid "Searched candidates"
+msgstr "Searched candidates"
+
+#: src/components/LiveWork.tsx
 msgid "Searching candidates"
 msgstr "Searching candidates"
 
@@ -5618,6 +5660,10 @@ msgstr "Send failed"
 #: src/pages/recruiting/CandidateFeedback.tsx
 msgid "Send feedback"
 msgstr "Send feedback"
+
+#: src/components/AskCard.tsx
+msgid "Send invitation"
+msgstr "Send invitation"
 
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Send on day"
@@ -6023,6 +6069,10 @@ msgstr "Steps"
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "Steps not reported"
 msgstr "Steps not reported"
+
+#: src/components/LiveWork.tsx
+msgid "Still searching. Email you when it's done?"
+msgstr "Still searching. Email you when it's done?"
 
 #: src/pages/recruiting/CandidateFeedback.tsx
 msgid "Stop considering"
@@ -6557,6 +6607,10 @@ msgstr "Waiting…"
 msgid "We couldn’t match this profile to one candidate in this role."
 msgstr "We couldn’t match this profile to one candidate in this role."
 
+#: src/components/LiveWork.tsx
+msgid "We'll email you when it's done."
+msgstr "We'll email you when it's done."
+
 #: src/pages/Paywall.tsx
 msgid "Web, desktop and mobile apps"
 msgstr "Web, desktop and mobile apps"
@@ -6647,6 +6701,10 @@ msgid "Workflow status"
 msgstr "Workflow status"
 
 #: src/components/LiveWork.tsx
+msgid "Working on it"
+msgstr "Working on it"
+
+#: src/components/LiveWork.tsx
 msgid "Working…"
 msgstr "Working…"
 
@@ -6677,39 +6735,3 @@ msgstr "Your tasks"
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Your unsaved changes will be lost."
 msgstr "Your unsaved changes will be lost."
-
-#: src/components/LiveWork.tsx
-msgid "Finding email addresses"
-msgstr "Finding email addresses"
-
-#: src/components/LiveWork.tsx
-msgid "Searched candidates"
-msgstr "Searched candidates"
-
-#: src/components/LiveWork.tsx
-msgid "Found the candidate"
-msgstr "Found the candidate"
-
-#: src/components/LiveWork.tsx
-msgid "Assessed candidates"
-msgstr "Assessed candidates"
-
-#: src/components/LiveWork.tsx
-msgid "Drafted an email"
-msgstr "Drafted an email"
-
-#: src/components/LiveWork.tsx
-msgid "Planned the interview"
-msgstr "Planned the interview"
-
-#: src/components/LiveWork.tsx
-msgid "Saved the role"
-msgstr "Saved the role"
-
-#: src/components/LiveWork.tsx
-msgid "Recorded feedback"
-msgstr "Recorded feedback"
-
-#: src/pages/Artifacts.tsx
-msgid "Files"
-msgstr "Files"
