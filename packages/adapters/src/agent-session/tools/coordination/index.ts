@@ -233,11 +233,23 @@ export function coordinationTools(services: BuiltinServices): ToolDefinition[] {
         }
         if (args.id !== undefined || args.kind !== undefined)
           throw new Error("A task kind and id can only be used with stop.");
+        // The role's current request is work too: an open find-N request keeps collecting and
+        // reporting after its search ends, and only stop_all closes it (stage 12-06 nurse role).
+        const requestProgress = async () =>
+          role?.activeRecruitingRoleId
+            ? {
+                progress: await roleRequestProgress(services.deps.prisma, {
+                  ...run,
+                  roleId: role.activeRecruitingRoleId,
+                }),
+              }
+            : {};
         if (args.operation === "list")
           return {
             tasks: (await listThreadBackgroundTasks(services.deps.prisma, run)).filter(
               (task) => task.kind !== "run" || task.id !== run.id,
             ),
+            ...(await requestProgress()),
           };
         if (args.operation !== "stop_all")
           throw new Error(
@@ -247,14 +259,7 @@ export function coordinationTools(services: BuiltinServices): ToolDefinition[] {
         return {
           ok: true,
           ...stopped,
-          ...(role?.activeRecruitingRoleId
-            ? {
-                progress: await roleRequestProgress(services.deps.prisma, {
-                  ...run,
-                  roleId: role.activeRecruitingRoleId,
-                }),
-              }
-            : {}),
+          ...(await requestProgress()),
           note: "Conversation work stopped. Saved results remain available. Use the provider observations for the outcome of each cancellation request.",
         };
       },
