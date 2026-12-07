@@ -13,6 +13,7 @@
 //            --scale-now                      with --group: send the scale-out request right away
 //            --skip-scale                     stop after the first ten
 //            --no-typing                      send at once, without the composer's prepare and 5 s of typing
+//            --ui-locale <locale>             screen language sent with each message, as the composer does (default zh-CN)
 //            --feedback [text]                after the first ten, give feedback on two of them ({first}
 //                                             and {second} in the text become their names) and
 //                                             wait for the next round before scaling ("auto" or no
@@ -49,6 +50,7 @@ const BASE = (process.env.RAKAZO_URL ?? "").replace(/\/$/, "");
 const ORIGIN = (process.env.RAKAZO_ORIGIN ?? BASE).replace(/\/$/, "");
 if (!BASE) fail("Set RAKAZO_URL");
 const TARGET = Number(option("--target", "100"));
+const UI_LOCALE = option("--ui-locale", "zh-CN");
 const TIMEOUT_MS = Number(option("--timeout-min", "60")) * 60_000;
 const POLL_MS = 2_000;
 const SCALE_TEXT = option("--scale-text", `这 10 个方向可以，找 ${TARGET} 个类似的人`);
@@ -461,6 +463,7 @@ async function sendAsComposer(groupId, text) {
     groupId,
     addressing: "coordinator",
     text,
+    uiLocale: UI_LOCALE,
     ...(running ? { interrupt: true } : {}),
   });
   return running;
