@@ -139,6 +139,7 @@ import {
   loadRunHumanSources,
 } from "./messages.js";
 import {
+  carryUnchangedExaEvidence,
   type ExaAssessmentEvidence,
   readRecruitingAssessments,
   readRecruitingCandidateReports,
@@ -171,6 +172,7 @@ import {
   continueRoleDiscovery,
   currentCandidateQualification,
   readCalibrationRejection,
+  roleHardRequirementsSnapshot,
   roleRequestFacts,
 } from "./recruiting-request-progress.js";
 import {
@@ -1206,6 +1208,7 @@ async function reviseRoleInTransaction(
     throw staleRoleRevision(role.revision, input.expectedRevision);
   if (input.brief) validateRecruitingBrief(input.brief, input);
   await validateSources(tx, actor, definitionSources(input), authorizedThread);
+  const evidenceRevision = (await roleHardRequirementsSnapshot(tx, { roleId: role.id })).revision;
   const revision = await tx.recruitingRoleRevision.create({
     data: { roleId: role.id, revision: role.revision + 1, ...definitionData(input) },
   });
@@ -1225,6 +1228,8 @@ async function reviseRoleInTransaction(
     },
   });
   if (changed.count !== 1) throw new RecruitingConflictError();
+  await carryUnchangedExaEvidence(tx, role.id, evidenceRevision,
+    await roleHardRequirementsSnapshot(tx, { roleId: role.id }));
   const sourceThread = authorizedThread ?? (await requireThread(tx, actor, role.sourceThreadId));
   await syncRoleGroupName(tx, actor, sourceThread, title, role.title);
   await recordRecruitingChange(tx, actor, sourceThread, role.id);

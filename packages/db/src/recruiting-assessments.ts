@@ -488,6 +488,36 @@ export async function saveExaAssessments(
   `);
 }
 
+/**
+ * A changed set of hard requirements starts a new evidence revision. Sourced findings for the
+ * requirements that stayed word for word carry into it (the skill's "reuse the original sourced
+ * findings for unchanged profile requirements"); a new or reworded requirement has no finding and
+ * waits for its own check.
+ */
+export async function carryUnchangedExaEvidence(
+  db: Db,
+  roleId: string,
+  from: number,
+  to: { revision: number; hardCriteria: readonly { id: string; statement: string }[] },
+) {
+  if (from === to.revision || !to.hardCriteria.length) return;
+  const kept = JSON.stringify(to.hardCriteria.map(({ id, statement }) => ({ id, statement })));
+  await db.$queryRaw(Prisma.sql`
+    INSERT INTO "recruiting_assessments" ("roleId", "candidateKey", "requirementsRevision", "summary", "exaEvidence")
+    SELECT a."roleId", a."candidateKey", ${to.revision}, '',
+      jsonb_set(a."exaEvidence", '{hardCriteria}', carried.findings)
+    FROM "recruiting_assessments" a
+    CROSS JOIN LATERAL (
+      SELECT jsonb_agg(f) AS findings FROM jsonb_array_elements(a."exaEvidence"->'hardCriteria') f
+      WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(${kept}::jsonb) k
+        WHERE k->>'id'=f->>'id' AND k->>'statement'=f->>'statement')
+    ) carried
+    WHERE a."roleId"=${roleId} AND a."requirementsRevision"=${from}
+      AND jsonb_typeof(a."exaEvidence"->'hardCriteria')='array' AND carried.findings IS NOT NULL
+    ON CONFLICT ("roleId","candidateKey","requirementsRevision") DO NOTHING
+  `);
+}
+
 export type RecruitingAssessmentWrite = PersonAssessment & { candidateKey: string };
 
 /** A pass that took a person and never answered frees them after this long (a deadlock timeout). */
