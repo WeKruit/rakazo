@@ -37,6 +37,7 @@ import type {
   TicketChangeNotifier,
 } from "@rakazo/adapters";
 import {
+  accountSendingAddress,
   acquireComputerExecutionLease,
   applyCodexLiveCatalog,
   applyTeachingDesktopInput,
@@ -52,6 +53,7 @@ import {
   cancelComputerRunWork,
   checkpointAndStopComputerWorkspace,
   claimComputerWorkspaceMaintenance,
+  claimFirstPoolMailbox,
   clearInactiveUserComputerControl,
   codexLiveCatalogsForSpace,
   codexLiveListsModel,
@@ -5495,6 +5497,15 @@ export function createRouter(deps: RouterDeps) {
           getLogger().warn("discovery.warm enqueue failed", { error: String(error) });
         });
         return workspace;
+      }),
+      setup: authed.onboarding.setup.handler(async ({ context }) => {
+        const scope = { userId: context.actor.userId, spaceId: context.actor.spaceId };
+        const plan = await accountPlan(deps.prisma, scope.userId);
+        if (plan) await claimFirstPoolMailbox(deps.prisma, scope);
+        return {
+          sendingAddress: await accountSendingAddress(deps.prisma, scope),
+          sendingIncluded: plan !== null,
+        };
       }),
       start: authed.onboarding.start.handler(async ({ context, input }) => {
         await startOnboarding(onboardingDeps, context.actor, input.botId);

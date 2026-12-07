@@ -72,6 +72,14 @@ test("customer credits and verified operator model details reconcile to the same
     const staff = await rpc<Me>(operator, "me", {});
     const beforeVerification = await rpc<UsageCosts>(operator, "usage/costs", {});
     expect(beforeVerification.canViewInternalCosts).toBe(false);
+    // Until verified it is an ordinary new account: its first screen lists the setup left to do.
+    const setup = operator.getByTestId("setup-checklist");
+    await expect(setup).toContainText("0 of 2 done");
+    await expect(setup).toContainText("Sending address");
+    await captureScreenshot(operator, testInfo, "first-run-setup");
+    await setup.getByRole("button", { name: "Connect" }).click();
+    await expect(operator.getByRole("dialog")).toContainText("Google Calendar");
+    await operator.reload();
     expect(
       (await operator.request.post("/rpc/usage/internalCosts", { data: { json: {} } })).status(),
     ).toBe(403);
