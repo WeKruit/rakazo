@@ -1,5 +1,6 @@
 import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
+import { observeRecruitingTerminal } from "./recruiting/search/observed-terminal.js";
 import {
   agentRunWaitTarget,
   completedSearchFacts,
@@ -10,6 +11,10 @@ import {
   runningAgentRunId,
   waitForRecruitingAgentRun,
 } from "./recruiting-agent-run-wait.js";
+
+vi.mock("./recruiting/search/observed-terminal.js", () => ({
+  observeRecruitingTerminal: vi.fn(async () => undefined),
+}));
 
 it("preserves a new pending person, an existing shortlist, and the unused ceiling at completion", () => {
   const rows = [
@@ -310,6 +315,37 @@ describe("people-search agent runs that outlive their turn", () => {
     expect(test.submitted.map((i) => i.payload.wakeKey)).toEqual([
       `${RECRUITING_AGENT_RUN_WAIT_NONCE_PREFIX}${payload.agentRunId}:collect:native-terminal`,
     ]);
+  });
+
+  it("collects a finished re-check of named people when the provider reports it ended", async () => {
+    // A re-check carries the named people instead of a request; its results are saved by this
+    // job like a discovery search's (launch-walk chain-1: a re-check ended and was never saved).
+    const recheck = Object.assign(answer("recheck", "running").result, {
+      recruitingSearchBinding: {
+        roleId: "role",
+        requestId: "request",
+        requirementsRevision: 1,
+        createdAt: new Date(now).toISOString(),
+        hardCriteria: [],
+        candidateKeys: ["linkedin:/in/ada"],
+        creationKey: "create",
+        runId: payload.agentRunId,
+      },
+    });
+    const test = fixture({
+      answers: [{ id: "recheck", result: recheck }],
+      outstanding: true,
+      provider: "completed",
+    });
+    await waitForRecruitingAgentRun({ ...test, artifacts: {} as never }, payload, now);
+    expect(observeRecruitingTerminal).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ kind: "worker" }),
+      expect.anything(),
+      "create",
+      payload.agentRunId,
+      expect.anything(),
+    );
   });
 
   it("stops once the agent already collected the finished run", async () => {
