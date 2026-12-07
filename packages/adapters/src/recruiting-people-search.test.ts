@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { peopleFromSearch } from "./recruiting-profiles.js";
+import { peopleFromSearch } from "./recruiting/candidates/profiles.js";
 import { savedSearchPeople, saveRecruitingPeopleSearch } from "./recruiting-tools.js";
 
 const db = vi.hoisted(() => ({

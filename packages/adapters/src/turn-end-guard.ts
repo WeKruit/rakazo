@@ -1,6 +1,6 @@
 import type { CandidateQualification, PrismaClient } from "@rakazo/db";
 import { RECRUITING_GRADES, readOriginalExaGrades, readRecruitingAssessments } from "@rakazo/db";
-import { inGroupOrder } from "./recruiting-round-check.js";
+import { inGroupOrder } from "./recruiting/search/round-check.js";
 
 type RoundPrisma = Pick<PrismaClient, "recruitingAssessment" | "$queryRaw"> & {
   recruitingCandidateOccurrence: Pick<PrismaClient["recruitingCandidateOccurrence"], "findMany">;

@@ -27,7 +27,7 @@ export const AGENT_TEXT_FILES = [
 export const AGENT_BEHAVIOUR_PREFIXES = [
   "packages/adapters/src/executor",
   "packages/adapters/src/turn-end-guard",
-  "packages/adapters/src/global-role-writes",
+  "packages/adapters/src/recruiting/roles/global-role-writes",
   "packages/adapters/src/group-handoff",
   "packages/adapters/src/pi-",
   "packages/core/src/recruiting-",

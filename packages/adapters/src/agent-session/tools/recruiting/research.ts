@@ -2,39 +2,40 @@ import { createHash } from "node:crypto";
 import type { JsonValue } from "@earendil-works/pi-agent-core";
 import type { ArtifactStore, ConnectorTool } from "@rakazo/adapter-kit";
 import { recruitingAgentRunWaitJob } from "@rakazo/adapter-kit";
-import { RecruitingRequestProgressSchema, recruitingSearchBudgetStatus, RecruitingResearchToolInputSchema, verifiedRequestCount } from "@rakazo/contracts";
+import { RecruitingRequestProgressSchema, RecruitingResearchToolInputSchema, recruitingSearchBudgetStatus, verifiedRequestCount } from "@rakazo/contracts";
 import { isBackgroundRunTrigger, messageBlockForArtifact } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import {
   createResearchArtifact,
   RecruitingCalibrationRoundError,
-  readRecruitingAssessments,
   RecruitingDiscoveryDeferred,
+  readRecruitingAssessments,
   roleDiscoveryGate,
   roleRequestFacts,
+  saveRecruiterSuppliedContact,
   saveRecruitingCalibrationRound,
   saveRoleSearchTarget,
-  saveRecruiterSuppliedContact,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
-import {
-  RECRUITING_AGENT_RUN_POLL_MS,
-  runningAgentRunId,
-} from "../../../recruiting-agent-run-wait.js";
-import { ExaRunBinding } from "../../../recruiting-exa-evidence.js";
-import { isPeopleSearchEndpoint } from "../../../recruiting-profiles.js";
-import { mcpObject, searchThatFoundNobody } from "../../../recruiting-research.js";
+import { isPeopleSearchEndpoint } from "../../../recruiting/candidates/profiles.js";
+import { ExaRunBinding } from "../../../recruiting/search/exa-evidence.js";
+import { mcpObject, searchThatFoundNobody } from "../../../recruiting/search/research.js";
 import {
   requestCounts,
   roundCountLine,
   searchRowForAgent,
   withoutShownBefore,
-} from "../../../recruiting-round-check.js";
+} from "../../../recruiting/search/round-check.js";
+import { registerSearchExclusions } from "../../../recruiting/search/source-exclusions.js";
 import {
   observedRecruitingResults,
   saveReturnedPeopleReceipt,
   settleRecruitingSearchReceipt,
-} from "../../../recruiting-terminal-collection.js";
+} from "../../../recruiting/search/terminal-collection.js";
+import {
+  RECRUITING_AGENT_RUN_POLL_MS,
+  runningAgentRunId,
+} from "../../../recruiting-agent-run-wait.js";
 import {
   importRecruitingCandidateCsv,
   RecruitingCsvImportError,
@@ -43,7 +44,6 @@ import {
   saveRecruitingPeopleSearch,
 } from "../../../recruiting-tools.js";
 import { recruitingRoundDelivery, roundOrder } from "../../../turn-end-guard.js";
-import { feedbackTool, prepareFeedbackArguments } from "./feedback.js";
 import { withWorkNote, workEstimateAfterAgentRun } from "../../../work-estimate.js";
 import { persistMessageInTransaction } from "../../run-projection.js";
 import type { ActionToolDefinition, ToolCall, ToolOutput } from "../contract.js";
@@ -51,8 +51,8 @@ import { effectKey } from "../effects.js";
 import { savedCandidateKeyForm } from "./candidate-keys.js";
 import { asRequest, recruitingToolText } from "./definition.js";
 import { withEffect } from "./effects.js";
-import { registerSearchExclusions } from "../../../recruiting-source-exclusions.js";
 import { recruitingToolError } from "./errors.js";
+import { feedbackTool, prepareFeedbackArguments } from "./feedback.js";
 import type { RecruitingToolDeps, RecruitingTurn } from "./turn.js";
 import { loadTurn, turnLanguage } from "./turn.js";
 

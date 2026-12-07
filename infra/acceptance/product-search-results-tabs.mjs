@@ -13,9 +13,9 @@ import {
 import {
   callPeopleSearchRun,
   PLATFORM_PEOPLE_SEARCH_ENDPOINT,
-} from "../../packages/adapters/src/people-search-runs.ts";
+} from "../../packages/adapters/src/recruiting/search/people-search-runs.ts";
+import { prepareAgentRun } from "../../packages/adapters/src/recruiting/search/research.ts";
 import { waitForRecruitingAgentRun } from "../../packages/adapters/src/recruiting-agent-run-wait.ts";
-import { prepareAgentRun } from "../../packages/adapters/src/recruiting-research.ts";
 import { boundDirectApprovalRequest } from "../../packages/core/src/action-approval.ts";
 import { createThreadEvents } from "../../packages/db/src/events.ts";
 import { createThreadMessage } from "../../packages/db/src/messages.ts";

@@ -18,7 +18,7 @@ import {
   rejectRecruitingCalibrationRoundFromFeedback,
 } from "@rakazo/db";
 import type { ZodError } from "zod";
-import { criteriaAssessment } from "./recruiting-criteria-check.js";
+import { criteriaAssessment } from "./recruiting/search/criteria-check.js";
 
 /**
  * Round direction marks no one. fosp x5 11-20 (753783e2): "4、5、7不行…" and a turn-down naming three

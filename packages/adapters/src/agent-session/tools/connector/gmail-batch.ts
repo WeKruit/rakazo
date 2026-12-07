@@ -1,20 +1,20 @@
-import { reviewRoleMaterialShare } from "./material-review.js";
 import type { JsonValue } from "@earendil-works/pi-agent-core";
 import type { ConnectorTool } from "@rakazo/adapter-kit";
 import { Prisma } from "@rakazo/db";
-import {
-  candidateAddressForCard,
-  type ReviewedCandidateAddress,
-} from "../../../candidate-contact-address.js";
-import { recruiterScreenLanguage } from "../../../recruiter-language.js";
 import type { GmailReplyHeaders } from "../../../gmail-message.js";
 import { gmailReplyCard, gmailSenderForCard } from "../../../gmail-reply-approval.js";
 import { type ReviewedRolePdf, readGmailRolePdf } from "../../../gmail-role-attachment.js";
 import { ownMailboxDailyLimitRefusal, ownMailboxSendRefusal } from "../../../own-mailbox-sends.js";
+import { recruiterScreenLanguage } from "../../../recruiter-language.js";
+import {
+  candidateAddressForCard,
+  type ReviewedCandidateAddress,
+} from "../../../recruiting/candidates/candidate-contact-address.js";
 import type { SendOutcome, SendToolDefinition, ToolCall } from "../contract.js";
 import { effectKey, failureText, storedOutcome } from "../effects.js";
 import { parametersFor } from "../parameters.js";
 import type { ConnectorCatalogDeps } from "./catalog.js";
+import { reviewRoleMaterialShare } from "./material-review.js";
 
 // Emails from the recruiter's own Gmail as one list (plan R4, E19): the recruiter confirms the
 // whole list on one card, then each person gets one send under an effect of their own, so a

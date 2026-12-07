@@ -1,4 +1,3 @@
-import { stageModelGateway } from "./stage-model-gateway.js";
 import { createHash, randomUUID, type UUID } from "node:crypto";
 import { lstat, mkdir, readdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -16,13 +15,14 @@ import {
   setRecruitingRoleArchived,
   submitConversationInput,
 } from "@rakazo/db";
-import { openRecruitingRoles } from "../open-recruiting-roles.js";
+import { openRecruitingRoles } from "../recruiting/roles/open-recruiting-roles.js";
 import {
   confirmRoleOpeningDelivery,
   copyRecruiterMessageToRole,
   openRoleGroup,
-} from "../role-start.js";
+} from "../recruiting/roles/role-start.js";
 import { nativePeerEnvelope } from "./claude-peer-inbox.js";
+import { stageModelGateway } from "./stage-model-gateway.js";
 
 type PeerScope = {
   nativeSessionId?: UUID;

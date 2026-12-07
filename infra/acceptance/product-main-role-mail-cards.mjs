@@ -1,14 +1,14 @@
 // Code drives the registered SDK tools. The recruiter uses the product's original cards in Chromium.
 // Run with a fresh local m1_original_cards_* database, current web build and an output directory as the first argument.
 import assert from "node:assert/strict";
-import { createHash, randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
-import { promisify } from "node:util";
+import { createHash, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { join } from "node:path";
+import { promisify } from "node:util";
 import "./fixtures/handoff-loopback-only.mjs";
 import { createApp } from "../../apps/api/src/app.ts";
 import { createSendConfirmation } from "../../packages/adapters/src/agent-session/tools/confirmation.ts";
@@ -24,7 +24,7 @@ import {
   createArtifactStore,
   McpConnector,
 } from "../../packages/adapters/src/index.ts";
-import { renderRoleDocumentPdf } from "../../packages/adapters/src/role-document-pdf.ts";
+import { renderRoleDocumentPdf } from "../../packages/adapters/src/recruiting/roles/role-document-pdf.ts";
 import { GMAIL_MCP_ENDPOINT } from "../../packages/core/src/index.ts";
 import { createThreadEvents } from "../../packages/db/src/events.ts";
 import { createThreadMessage } from "../../packages/db/src/messages.ts";

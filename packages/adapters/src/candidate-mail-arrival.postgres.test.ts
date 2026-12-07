@@ -1,13 +1,10 @@
-import { z } from "zod";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type ConnectorProvider, sessionDriveJob } from "@rakazo/adapter-kit";
-import { GMAIL_MCP_ENDPOINT } from "@rakazo/core";
-import { McpConnector } from "./mcp-connector.js";
-import { TEST_NETWORK, mcpFetch } from "./testing/mcp-connector-fixture.js";
 import type { RecruitingCorrespondence } from "@rakazo/contracts";
+import { GMAIL_MCP_ENDPOINT } from "@rakazo/core";
 import {
   acquireSessionLease,
   answerRunInput,
@@ -18,32 +15,31 @@ import {
   markSessionInputDelivered,
   pauseRunForInput,
   pendingSessionInputs,
+  prepareNativeRecruitingCandidateDecision,
   previousCandidateMailChoices,
   projectRecruitingInboxMessages,
-  prepareNativeRecruitingCandidateDecision,
-  setRecruitingCandidateShortlist,
   readRoleActivity,
   readRoleDecisionPeople,
-  readRoleMailWork,
   readRoleMailContactAliases,
+  readRoleMailWork,
   recruitingGlobalGroupId,
   releaseSessionLease,
   roleRequestFacts,
   selectCandidateMailRole,
+  setRecruitingCandidateShortlist,
   setRoleSearchTarget,
   submitConversationInput,
 } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { cardTools } from "./agent-session/tools/builtin/cards.js";
-import { createSendConfirmation } from "./agent-session/tools/confirmation.js";
-import { createEffectLedger } from "./agent-session/tools/effects.js";
+import { z } from "zod";
 import {
   readRoleMailEvidence,
   readRoleReplyApprovalEvidence,
 } from "./agent-session/role-mail-evidence.js";
+import { cardTools } from "./agent-session/tools/builtin/cards.js";
+import { createSendConfirmation } from "./agent-session/tools/confirmation.js";
+import { createEffectLedger } from "./agent-session/tools/effects.js";
 import { feedbackTool } from "./agent-session/tools/recruiting/feedback.js";
-import { runInstantlyWrite } from "./instantly-native-writes.js";
-import { outreachStops, stopContact } from "./outreach-stops.js";
 import { recordTools } from "./agent-session/tools/recruiting/records.js";
 import { readActorArtifact } from "./artifact-read.js";
 import { LocalArtifactStore } from "./artifacts.js";
@@ -57,17 +53,21 @@ import { resolveCandidateMailInboxId } from "./candidate-mail-choice-read.js";
 import { readCandidateMailMaterials } from "./candidate-mail-materials.js";
 import { matchingCandidateMailRoles, readableCandidateMail } from "./candidate-mail-role-matches.js";
 import { offerAccountMailboxCheckins, scanCandidateMailboxes } from "./candidate-mail-scan.js";
-import { executeRecruitingCandidatesTool } from "./recruiting-candidates-tool.js";
-import { executeCandidateContact } from "./candidate-contact.js";
-import { readCandidateRecords } from "./candidate-record.js";
 import { gmailReceivedFiles } from "./gmail-received-files.js";
 import { readableGmailIds } from "./gmail-role-mail.js";
+import { runInstantlyWrite } from "./instantly-native-writes.js";
 import { createJobReconciler } from "./job-reconciler.js";
 import { receiveInstantlyPush } from "./mail-push.js";
-import { listRecruitingAccountContacts } from "./recruiting-account.js";
+import { McpConnector } from "./mcp-connector.js";
+import { outreachStops, stopContact } from "./outreach-stops.js";
+import { executeCandidateContact } from "./recruiting/candidates/candidate-contact.js";
+import { readCandidateRecords } from "./recruiting/candidates/candidate-record.js";
+import { executeRecruitingCandidatesTool } from "./recruiting/candidates/candidates-tool.js";
+import { listRecruitingAccountContacts } from "./recruiting/roles/account.js";
 import { startRecruitingCheckin } from "./recruiting-checkin.js";
 import * as correspondence from "./recruiting-reads.js";
 import { candidateMailCardRefusal, requireStandaloneCorrespondence } from "./send-cards.js";
+import { mcpFetch, TEST_NETWORK } from "./testing/mcp-connector-fixture.js";
 
 const url = process.env.INBOX_TEST_DATABASE_URL;
 (url ? describe.sequential : describe.skip)("candidate mail arrives with no open chat", () => {

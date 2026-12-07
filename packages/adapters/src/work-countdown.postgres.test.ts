@@ -2,12 +2,12 @@ import type { Actor } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { createDb, createRecruitingRole } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { waitForRecruitingAgentRun } from "./recruiting-agent-run-wait.js";
 import {
   chooseLongSearch,
   reconcileLongSearchEmails,
   workEstimateForRecruiter,
-} from "./long-search-notice.js";
+} from "./recruiting/search/long-search-notice.js";
+import { waitForRecruitingAgentRun } from "./recruiting-agent-run-wait.js";
 import {
   currentWorkEstimate,
   finishWorkEstimate,

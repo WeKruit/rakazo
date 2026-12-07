@@ -2,11 +2,11 @@ import type { ArtifactStore, BackgroundJobPayloads, JobPublisher } from "@rakazo
 import { recruitingAgentRunWaitJob } from "@rakazo/adapter-kit";
 import {
   type MessageBlock,
+  type RecruitingCandidateQualification,
+  type RecruitingRequestProgress,
   type RecruitingSearchReadIssue,
   type RunTrigger,
   recruitingSearchBudgetStatus,
-  type RecruitingRequestProgress,
-  type RecruitingCandidateQualification,
   verifiedRequestCount,
 } from "@rakazo/contracts";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
@@ -25,17 +25,17 @@ import {
   wakeUnsubmittedRecruitingSearches,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { ExaRunBinding } from "./recruiting/search/exa-evidence.js";
+import { observeRecruitingTerminal } from "./recruiting/search/observed-terminal.js";
 import {
   callPeopleSearchRun,
   lookupPeopleSearchCreations,
   type PeopleSearchPreview,
   peopleSearchRunEnded,
   type readPeopleSearchEvents,
-} from "./people-search-runs.js";
-import { ExaRunBinding } from "./recruiting-exa-evidence.js";
-import { observeRecruitingTerminal } from "./recruiting-observed-terminal.js";
-import { mcpObject } from "./recruiting-research.js";
-import { settleRecruitingSearchReceipt } from "./recruiting-terminal-collection.js";
+} from "./recruiting/search/people-search-runs.js";
+import { mcpObject } from "./recruiting/search/research.js";
+import { settleRecruitingSearchReceipt } from "./recruiting/search/terminal-collection.js";
 import {
   countdownReportDue,
   finishWorkEstimate,

@@ -26,7 +26,7 @@ import {
 import { USER_CONNECTIONS } from "@rakazo/core";
 import { z } from "zod";
 import { MEMORY_TOOL } from "./memory/memory-tools.js";
-import { RECRUITING_ROLE_TOOL_DESCRIPTION } from "./recruiting-role-tool.js";
+import { RECRUITING_ROLE_TOOL_DESCRIPTION } from "./recruiting/roles/role-tool.js";
 import { allowPrivateHttpSecretOrigins } from "./secrets/bot-secrets.js";
 
 // The owner flag can land in process.env after static imports run (loadRootEnv

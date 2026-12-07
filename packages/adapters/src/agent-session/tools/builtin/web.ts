@@ -7,7 +7,7 @@ import {
 import { builtinAgentTools } from "../../../builtin-tools.js";
 import { unchangedVisualStreakAfterPageBrowser } from "../../../computer-tools.js";
 import { redactConnectorPayload } from "../../../connector-safety.js";
-import { retainRecruitingWebMaterial } from "../../../recruiting-candidates-tool.js";
+import { retainRecruitingWebMaterial } from "../../../recruiting/candidates/candidates-tool.js";
 import { resolveLoginFill } from "../../../secrets/bot-secrets.js";
 import { webFetchFromTool, webSearchFromTool } from "../../../web/web-tools.js";
 import type { ToolDefinition } from "../contract.js";

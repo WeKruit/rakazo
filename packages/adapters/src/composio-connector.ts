@@ -1,4 +1,3 @@
-import { requireStageConnectorRead, stageDeliveryRestricted } from "./stage-delivery.js";
 import { Composio } from "@composio/core";
 import type {
   AdapterContext,
@@ -13,16 +12,17 @@ import type {
 import { isDatabaseUnreachable } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import {
-  DRIVE_FILE_ACCESS,
-  driveToolkit,
-  readConnectedDriveFile,
-} from "./candidate-drive-access.js";
-import {
   composioToolkitDirectory,
   mergeCatalogWithConnected,
   type ToolkitDirectoryEntry,
 } from "./composio-catalog-cache.js";
 import { DestinationEmulator } from "./destination-emulator.js";
+import {
+  DRIVE_FILE_ACCESS,
+  driveToolkit,
+  readConnectedDriveFile,
+} from "./recruiting/candidates/candidate-drive-access.js";
+import { requireStageConnectorRead, stageDeliveryRestricted } from "./stage-delivery.js";
 import { isVitestRuntime } from "./test-runtime.js";
 
 type ComposioSession = Awaited<ReturnType<Composio["create"]>>;

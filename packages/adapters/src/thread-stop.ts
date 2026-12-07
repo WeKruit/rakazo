@@ -1,4 +1,3 @@
-import { stopApprovalVerifications } from "./approval-verification.js";
 import type { SandboxProvider } from "@rakazo/adapter-kit";
 import type { Actor, MessageBlock, ThreadBackgroundTask } from "@rakazo/contracts";
 import {
@@ -26,12 +25,13 @@ import {
   threadStopRunWhere,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { stopApprovalVerifications } from "./approval-verification.js";
 import { cancelComputerRunWork } from "./computer-idle.js";
 import { screenLeaseIdForRun } from "./computer-lifecycle.js";
 import { toComputerRef } from "./computer-support.js";
-import { cancelPeopleSearchRuns } from "./people-search-cancel.js";
-import { callPeopleSearchRun, peopleSearchRunEnded } from "./people-search-runs.js";
-import { observeRecruitingTerminal } from "./recruiting-observed-terminal.js";
+import { observeRecruitingTerminal } from "./recruiting/search/observed-terminal.js";
+import { cancelPeopleSearchRuns } from "./recruiting/search/people-search-cancel.js";
+import { callPeopleSearchRun, peopleSearchRunEnded } from "./recruiting/search/people-search-runs.js";
 
 function backgroundRunWhere(scope: {
   spaceId: string;

@@ -3,7 +3,7 @@ import type { Actor } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { getRecruitingRoleSnapshot } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
-import { recruitingRoleContext } from "../recruiting-context.js";
+import { recruitingRoleContext } from "../recruiting/roles/context.js";
 
 // Plan step 4a: the role a conversation works on is added to its session once, as Claude Code's
 // SessionStart hook adds context at session start and again after a compaction (source

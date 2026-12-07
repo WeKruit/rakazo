@@ -7,7 +7,7 @@ import { createRequire } from "node:module";
 import { join } from "node:path";
 import { createBackgroundJobHandlers } from "../../../packages/adapters/src/background-job-handlers.ts";
 import { createJobReconciler } from "../../../packages/adapters/src/job-reconciler.ts";
-import { typeSafeJudge } from "../../../packages/adapters/src/judge.ts";
+import { typeSafeJudge } from "../../../packages/adapters/src/recruiting/judge/judge.ts";
 import { GraphileJobWorkerHost } from "../../../packages/adapters/src/wakeup.ts";
 import { recruitingLinkedinPersonKey } from "../../../packages/core/src/recruiting-playbook.ts";
 

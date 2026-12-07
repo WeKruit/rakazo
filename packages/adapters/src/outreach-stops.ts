@@ -1,20 +1,20 @@
 import type { AdapterContext } from "@rakazo/adapter-kit";
 import type { PrismaClient, RoleCampaignBinding } from "@rakazo/db";
 import {
-  IsolationError,
-  candidateMailDispatchLock,
   cancelStoppedMailApprovals,
+  candidateMailDispatchLock,
+  IsolationError,
   isRoleCrmDecisionKey,
   listRoleCampaigns,
   Prisma,
   readRoleCrmDecisionPeople,
   saveRoleCampaign,
 } from "@rakazo/db";
-import { oneAtATime } from "./one-at-a-time.js";
 import { z } from "zod";
-import { roleContactAddressRows } from "./candidate-contact-address.js";
-import { linkedinPersonKey } from "./recruiting-profiles.js";
-import { lookedUpContactEmails } from "./recruiting-research.js";
+import { oneAtATime } from "./one-at-a-time.js";
+import { roleContactAddressRows } from "./recruiting/candidates/candidate-contact-address.js";
+import { linkedinPersonKey } from "./recruiting/candidates/profiles.js";
+import { lookedUpContactEmails } from "./recruiting/search/research.js";
 
 /**
  * Who an outside send must not reach, read from records, never from words: a person the recruiter

@@ -1,13 +1,13 @@
-import { roleChatPath, MessageBlock, RecruitingCandidateSubsetResultSchema } from "@rakazo/contracts";
+import { MessageBlock, RecruitingCandidateSubsetResultSchema, roleChatPath } from "@rakazo/contracts";
 import { isAutomationRunTrigger } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
-import type { RecruiterListItem } from "../../../recruiting-candidates-tool.js";
+import type { RecruiterListItem } from "../../../recruiting/candidates/candidates-tool.js";
 import {
   executeRecruitingCandidatesTool,
   peopleToShow,
-} from "../../../recruiting-candidates-tool.js";
-import { requestCounts } from "../../../recruiting-round-check.js";
-import { roleLinkBlocks } from "../../../role-links.js";
+} from "../../../recruiting/candidates/candidates-tool.js";
+import { roleLinkBlocks } from "../../../recruiting/roles/role-links.js";
+import { requestCounts } from "../../../recruiting/search/round-check.js";
 import { recruitingRoundListText } from "../../../turn-end-guard.js";
 import { publishMessage } from "../../run-projection.js";
 import { isUniqueViolation } from "../builtin/define.js";

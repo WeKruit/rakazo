@@ -1,8 +1,8 @@
 import type { PrismaClient } from "@rakazo/db";
-import { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "../../../people-search-runs.js";
 import { describe, expect, it, vi } from "vitest";
-import { toToolResult } from "../factory.js";
+import { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "../../../recruiting/search/people-search-runs.js";
 import type { ToolCall } from "../contract.js";
+import { toToolResult } from "../factory.js";
 import { peopleSearchReturned } from "./research.js";
 
 const binding = {

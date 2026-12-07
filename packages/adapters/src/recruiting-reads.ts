@@ -1,4 +1,4 @@
-export { readRecruitingCandidateSubset } from "./recruiting-candidate-subset.js";
+export { readRecruitingCandidateSubset } from "./recruiting/candidates/candidate-subset.js";
 
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
@@ -84,21 +84,21 @@ import { readSavedEmailAttachments } from "./email-attachments.js";
 import { classifyInstantlyReplyReceipt, readInstantlyEmail } from "./instantly-reply.js";
 import { hasPlatformMcpCredential } from "./mcp-connector.js";
 import type { McpOAuthBroker } from "./mcp-oauth.js";
-import { campaignObservedDetails } from "./recruiting-campaign-details.js";
 import {
   primaryCandidateEmail,
   type RecruitingCandidatePageOptions,
   readRecruitingCandidatePage,
-} from "./recruiting-candidate-page.js";
-import {
-  receivedEmailFiles,
-  refreshRecruitingCorrespondence,
-} from "./recruiting-live-correspondence.js";
+} from "./recruiting/candidates/candidate-page.js";
 import {
   bestLookedUpEmail,
   createRecruitingCandidateReportReader,
   lookedUpContacts,
-} from "./recruiting-research.js";
+} from "./recruiting/search/research.js";
+import { campaignObservedDetails } from "./recruiting-campaign-details.js";
+import {
+  receivedEmailFiles,
+  refreshRecruitingCorrespondence,
+} from "./recruiting-live-correspondence.js";
 import { htmlToPlainText } from "./web/keyless-http-web.js";
 
 /**

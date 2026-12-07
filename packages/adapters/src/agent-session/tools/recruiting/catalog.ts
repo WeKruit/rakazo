@@ -1,7 +1,7 @@
 import { disabledBuiltinToolSet } from "@rakazo/contracts";
 import { recruitingAgentScope, roleLeadManagesSkills } from "@rakazo/core";
 import { isDeploymentOwnerUser } from "@rakazo/db";
-import { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "../../../people-search-runs.js";
+import { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "../../../recruiting/search/people-search-runs.js";
 import { type ConnectorCatalogDeps, readDefinition } from "../connector/catalog.js";
 import type { ToolCatalog, ToolDefinition, ToolScope } from "../contract.js";
 import { candidatesTool } from "./candidates.js";

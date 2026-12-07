@@ -3,14 +3,14 @@ import { describe, expect, it, vi } from "vitest";
 import { afterSessionRun, createBackgroundJobHandlers } from "./background-job-handlers.js";
 import { returnChildJob } from "./child-jobs.js";
 import { createRunExecutor } from "./executor.js";
-import { projectRecruitingCandidateProfiles } from "./recruiting-profiles.js";
+import { projectRecruitingCandidateProfiles } from "./recruiting/candidates/profiles.js";
 import { projectRecruitingInboxJob } from "./recruiting-reads.js";
 
 vi.mock("./recruiting-reads.js", async (original) => ({
   ...(await original<typeof import("./recruiting-reads.js")>()),
   projectRecruitingInboxJob: vi.fn(async () => undefined),
 }));
-vi.mock("./recruiting-profiles.js", () => ({
+vi.mock("./recruiting/candidates/profiles.js", () => ({
   projectRecruitingCandidateProfiles: vi.fn(async () => undefined),
 }));
 vi.mock("./child-jobs.js", () => ({ returnChildJob: vi.fn(async () => undefined) }));

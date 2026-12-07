@@ -16,7 +16,7 @@ import {
 } from "@rakazo/core";
 import { stableJsonValue } from "@rakazo/core/node/approval-effect-key";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { projectRecruitingCandidateProfiles } from "../../adapters/src/recruiting-profiles.js";
+import { projectRecruitingCandidateProfiles } from "../../adapters/src/recruiting/candidates/profiles.js";
 import { saveRecruitingPeopleSearch } from "../../adapters/src/recruiting-tools.js";
 import type { Prisma, PrismaClient } from "./client.js";
 import { createDb, Prisma as PrismaSql } from "./client.js";

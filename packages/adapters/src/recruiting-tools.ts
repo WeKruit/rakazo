@@ -1,4 +1,3 @@
-import { reviewedCandidateAddresses, roleContactAddressRows } from "./candidate-contact-address.js";
 import { createHash, randomUUID } from "node:crypto";
 import type { AdapterContext, ArtifactStore, ConnectorProvider } from "@rakazo/adapter-kit";
 import type { Actor, MessageBlock, RecruitingResearchToolInput } from "@rakazo/contracts";
@@ -19,18 +18,18 @@ import type {
 } from "@rakazo/db";
 import {
   confirmedSendRecipients,
-  rememberRoleCrmDecisionPerson,
-  isRoleCrmDecisionKey,
-  readRoleCrmDecisionPeople,
-  recruitingRoleContactScope,
   executeRecruitingRoleMutation,
   getRecruitingWorkspace,
   IsolationError,
+  isRoleCrmDecisionKey,
   listRecruitingCandidates,
   listRoleCampaigns,
   listRunToolResults,
+  readRoleCrmDecisionPeople,
   recruitingCsvImportReceipt,
   recruitingPeopleSearchReceipt,
+  recruitingRoleContactScope,
+  rememberRoleCrmDecisionPerson,
   roleCampaignLeadAddresses,
   saveRecruitingCandidateCsvImport,
   saveRecruitingCandidatePeopleSearch,
@@ -38,20 +37,20 @@ import {
   withTransactionRetry,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
-
 import { completeExternalEffect } from "./approval-effect.js";
 import { readActorArtifact } from "./artifact-read.js";
-import { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "./people-search-runs.js";
 import { productEmailSends, productSendsNote } from "./product-sends.js";
-import { ExaRunBinding, exaAssessments } from "./recruiting-exa-evidence.js";
+import { reviewedCandidateAddresses, roleContactAddressRows } from "./recruiting/candidates/candidate-contact-address.js";
+import { primaryCandidateEmail } from "./recruiting/candidates/candidate-page.js";
 import {
   isPeopleSearchEndpoint,
   linkedinPersonKey,
   peopleFromSearch,
   prepareRecruitingProfileRows,
-} from "./recruiting-profiles.js";
-import { primaryCandidateEmail } from "./recruiting-candidate-page.js";
-import { bestLookedUpEmail, lookedUpContactEmails } from "./recruiting-research.js";
+} from "./recruiting/candidates/profiles.js";
+import { ExaRunBinding, exaAssessments } from "./recruiting/search/exa-evidence.js";
+import { PLATFORM_PEOPLE_SEARCH_ENDPOINT } from "./recruiting/search/people-search-runs.js";
+import { bestLookedUpEmail, lookedUpContactEmails } from "./recruiting/search/research.js";
 
 const object = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === "object" && !Array.isArray(value);

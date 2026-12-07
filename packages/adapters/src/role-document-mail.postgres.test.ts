@@ -6,7 +6,6 @@ import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/pi-agent-co
 import { GMAIL_MCP_ENDPOINT } from "@rakazo/core";
 import { answerRunInput, createDb, createThreadMessageInTransaction } from "@rakazo/db";
 import { expect, it } from "vitest";
-import { gmailSendersInThreads, gmailSends } from "./recruiting-checkin-mail.js";
 import { fileTools } from "./agent-session/tools/builtin/files.js";
 import { memoryTools } from "./agent-session/tools/builtin/memory.js";
 import { createSendConfirmation } from "./agent-session/tools/confirmation.js";
@@ -20,8 +19,9 @@ import { createEffectLedger, effectKey } from "./agent-session/tools/effects.js"
 import { buildToolSet } from "./agent-session/tools/factory.js";
 import { LocalArtifactStore } from "./artifacts.js";
 import { McpConnector } from "./mcp-connector.js";
-import { renderRoleDocumentPdf } from "./role-document-pdf.js";
-import { copyRecruiterMessageToRole, openRoleGroup } from "./role-start.js";
+import { renderRoleDocumentPdf } from "./recruiting/roles/role-document-pdf.js";
+import { copyRecruiterMessageToRole, openRoleGroup } from "./recruiting/roles/role-start.js";
+import { gmailSendersInThreads, gmailSends } from "./recruiting-checkin-mail.js";
 import { attachWorkspaceFileToThread } from "./thread-artifacts.js";
 
 it.skipIf(process.env.VERIFY_DATABASE !== "1" || !process.env.DATABASE_URL)(

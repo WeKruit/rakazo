@@ -1,12 +1,12 @@
 import type { Actor, RecruitingCorrespondence } from "@rakazo/contracts";
 import {
   otherCampaignsThatEmailed,
-  recruitingGlobalGroupId,
   type Prisma,
   type PrismaClient,
+  recruitingGlobalGroupId,
 } from "@rakazo/db";
 import addressparser from "nodemailer/lib/addressparser";
-import { openRecruitingRoles } from "./open-recruiting-roles.js";
+import { openRecruitingRoles } from "./recruiting/roles/open-recruiting-roles.js";
 
 type Email = RecruitingCorrespondence["emails"][number];
 type MailIdentity = Pick<

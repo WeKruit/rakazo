@@ -7,7 +7,7 @@ vi.mock("@rakazo/db", async (original) => ({
   readSavedRecruitingSequences: savedPage,
 }));
 
-import { readRecruitingAccountView } from "./recruiting-account.js";
+import { readRecruitingAccountView } from "./recruiting/roles/account.js";
 
 it("reads one saved campaign page without a role/provider fanout and rechecks authorization", async () => {
   const actor: Actor = {
