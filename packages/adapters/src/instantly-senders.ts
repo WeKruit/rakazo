@@ -491,21 +491,50 @@ async function ownedLegacySender(
 }
 
 /**
- * An account on a plan with room and no sending address yet takes one from the product's pool of
- * warmed mailboxes, so a new sign-up can email candidates without anyone setting it up. The
+ * An account on a plan takes its first sending address, and each address it paid for, from the
+ * product's pool of warmed mailboxes, so it can email candidates without anyone setting it up. The
  * deployment owner and operator accounts (no plan limits) keep the mailboxes assigned to them, and
  * an account whose own campaigns already send from a mailbox keeps that one (adoptLegacySender).
  */
-async function claimFirstPoolMailbox(prisma: PrismaClient, context: AdapterContext) {
-  if (await hasOutreachMailbox(prisma, context)) return;
-  const legacy = await prisma.recruitingRoleCampaign.findFirst({
-    where: { userId: context.userId, eaccount: { not: null } },
-    select: { id: true },
-  });
-  if (legacy) return;
+export async function claimPoolMailboxes(
+  prisma: PrismaClient,
+  context: Pick<AdapterContext, "userId" | "spaceId">,
+) {
   const plan = await accountPlan(prisma, context.userId);
   if (!plan) return;
-  await claimPoolMailbox(prisma, context.userId, Math.min(1, plan.limits.mailboxes));
+  const paid = plan.purchasedMailboxes;
+  const first = Math.min(1, plan.limits.mailboxes - paid);
+  // The plan's first address, and every address the account pays for (mailbox-purchase.md),
+  // come from the pool; an account whose own campaigns already used a mailbox keeps that one first.
+  const hasSender = await hasOutreachMailbox(prisma, context);
+  const legacy =
+    !hasSender &&
+    (await prisma.recruitingRoleCampaign.findFirst({
+      where: { userId: context.userId, eaccount: { not: null } },
+      select: { id: true },
+    }));
+  if (!paid && (hasSender || legacy)) return;
+  // A legacy mailbox takes the plan's first place once adopted.
+  const target = (legacy ? 0 : first) + paid;
+  while (await claimPoolMailbox(prisma, context.userId, target));
+}
+
+/**
+ * The address this account's candidate emails go out from: its chosen sender once a run adopted
+ * one, else the first mailbox assigned to it (from the pool or by the deployment owner).
+ */
+export async function accountSendingAddress(
+  prisma: Pick<PrismaClient, "recruitingSendingMailbox" | "sendingMailboxAssignment">,
+  context: Pick<AdapterContext, "userId" | "spaceId">,
+) {
+  const confirmed = await defaultSendingMailbox(prisma, context);
+  if (confirmed) return confirmed;
+  const assigned = await prisma.sendingMailboxAssignment.findFirst({
+    where: { userId: context.userId },
+    orderBy: [{ createdAt: "asc" }, { email: "asc" }],
+    select: { email: true },
+  });
+  return assigned?.email ?? null;
 }
 
 /**
@@ -522,7 +551,7 @@ export async function adoptAssignedSenders(
   serverId: string,
 ) {
   if (!context.runId) return [];
-  await claimFirstPoolMailbox(prisma, context);
+  await claimPoolMailboxes(prisma, context);
   const assignments = await prisma.sendingMailboxAssignment.findMany({
     where: { userId: context.userId },
     orderBy: [{ createdAt: "asc" }, { email: "asc" }],

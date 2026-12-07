@@ -4061,6 +4061,7 @@ const UNLIMITED_PLAN = {
   mailboxes: 0,
   contactedPeople: 0,
   shortlistedPeople: 0,
+  purchasedMailboxes: 0,
 };
 
 describe("local native Instantly campaign and lead tools", () => {
@@ -4183,7 +4184,7 @@ describe("local native Instantly campaign and lead tools", () => {
       },
       // Imported lists' addresses, on their saved rows.
       recruitingCandidateOccurrence: { findMany: vi.fn(async () => []) },
-      // Saved contact lookup receipts; the account's plan has no limits.
+      // Saved contact lookups; the account's plan has no limits.
       $queryRaw: vi.fn(async (query?: unknown) =>
         String(JSON.stringify(query)).includes("rakazo_account_plan")
           ? [UNLIMITED_PLAN]
@@ -5260,32 +5261,12 @@ describe("local native Instantly campaign and lead tools", () => {
     await f.run("ensure_role_campaign", { role_id: "role-1" });
     f.state.lookups = [
       {
-        request: [
-          "__rakazoCatalogTool",
-          "direct",
-          {
-            route: {
-              connectorId: "mcp",
-              resourceId: "enrich",
-              resourceRevision: 1,
-              toolName: "native_find_emails",
-            },
-            args: { people: [] },
-          },
+        linkedinUrl: "https://www.linkedin.com/in/ada-l",
+        emails: [
+          { address: "ada@home.test", type: "personal", status: null, provider: "a" },
+          { address: "ada@work.test", type: "work", status: "DELIVERABLE", provider: "b" },
         ],
-        result: {
-          structuredContent: {
-            people: [
-              {
-                linkedin_url: "https://www.linkedin.com/in/ada-l",
-                emails: [
-                  { address: "ada@home.test", type: "personal", status: null, provider: "a" },
-                  { address: "ada@work.test", type: "work", status: "DELIVERABLE", provider: "b" },
-                ],
-              },
-            ],
-          },
-        },
+        lookups: [],
       },
     ];
     f.state.requests.length = 0;
@@ -5373,6 +5354,7 @@ describe("local native Instantly campaign and lead tools", () => {
               mailboxes: 1,
               contactedPeople: 19,
               shortlistedPeople: 0,
+              purchasedMailboxes: 0,
             },
           ]
         : lookups,
@@ -6416,35 +6398,19 @@ describe("local native Instantly campaign and lead tools", () => {
         candidateKey: key,
         occurrences: [{ name, company: "Acme", linkedinUrl: key }],
       });
-      const lookupOf = (people: { linkedin_url: string; address: string }[]) => ({
-        request: [
-          "__rakazoCatalogTool",
-          "direct",
-          {
-            route: {
-              connectorId: "mcp",
-              resourceId: "enrich",
-              resourceRevision: 1,
-              toolName: "native_find_emails",
-            },
-            args: { people: [] },
-          },
-        ],
-        result: {
-          structuredContent: {
-            people: people.map(({ linkedin_url, address }) => ({
-              linkedin_url,
-              emails: [{ address, type: "work", status: "DELIVERABLE", provider: "a" }],
-            })),
-          },
-        },
-      });
+      // Saved contact lookups, one row per person as the lookup projection holds them.
+      const lookupOf = (people: { linkedin_url: string; address: string }[]) =>
+        people.map(({ linkedin_url, address }) => ({
+          linkedinUrl: linkedin_url,
+          emails: [{ address, type: "work", status: "DELIVERABLE", provider: "a" }],
+          lookups: [],
+        }));
 
       it("adds a saved candidate of the role who is not in the campaign yet, then saves", async () => {
         const { f, binding } = await roleWithSixteen();
         f.state.addToCampaign = true;
         f.state.candidates = [savedCandidate(ZOE_PROFILE, "Zoe Quinn")];
-        f.state.lookups = [lookupOf([{ linkedin_url: ZOE_PROFILE, address: "zoe@x.test" }])];
+        f.state.lookups = lookupOf([{ linkedin_url: ZOE_PROFILE, address: "zoe@x.test" }]);
         const zoe = { subject: "Zoe, a founding role", body: "Hi Zoe,\n\nA note just for you." };
         const out = f.result(
           await f.run("ensure_role_campaign", { steps: [zoe], recipients: ["Zoe Quinn"] }),
@@ -6606,12 +6572,10 @@ describe("local native Instantly campaign and lead tools", () => {
           savedCandidate("https://www.linkedin.com/in/sam-b", "Sam Lee"),
           savedCandidate("https://www.linkedin.com/in/kim", "Kim Park"),
         ];
-        f.state.lookups = [
-          lookupOf([
-            { linkedin_url: "https://www.linkedin.com/in/sam-a", address: "sam.a@x.test" },
-            { linkedin_url: "https://www.linkedin.com/in/sam-b", address: "sam.b@x.test" },
-          ]),
-        ];
+        f.state.lookups = lookupOf([
+          { linkedin_url: "https://www.linkedin.com/in/sam-a", address: "sam.a@x.test" },
+          { linkedin_url: "https://www.linkedin.com/in/sam-b", address: "sam.b@x.test" },
+        ]);
         const message = async (recipients: string[]) => {
           const events = await f.run("ensure_role_campaign", { steps: [OWN], recipients });
           expect(events).toEqual([{ type: "error", message: expect.any(String) }]);

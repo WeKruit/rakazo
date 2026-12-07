@@ -217,6 +217,9 @@ export function mergeRecruitingProfileFacts(
         ...(previous.educationSourceUrls?.length || incoming.educationSourceUrls?.length ? {
           educationSourceUrls: [...new Set([...(previous.educationSourceUrls ?? []), ...(incoming.educationSourceUrls ?? [])])],
         } : {}),
+        ...(previous.statedSections?.length || incoming.statedSections?.length ? {
+          statedSections: [...new Set([...(previous.statedSections ?? []), ...(incoming.statedSections ?? [])])],
+        } : {}),
         education: mergeEducation(previous.education, incoming.education),
       }
     : incoming;

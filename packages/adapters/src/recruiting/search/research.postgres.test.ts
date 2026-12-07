@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { createDb } from "@rakazo/db";
 import { expect, it } from "vitest";
-import { savedContactLookups } from "./research.js";
+import { readContactLookups } from "./research.js";
 
 const url = process.env.DATABASE_URL;
 it.skipIf(process.env.VERIFY_DATABASE !== "1" || !url)(
-  "finds this person's own lookup receipts through the receipt indexes",
+  "reads this person's own lookups from the lookup projection",
   async () => {
     const { prisma, pool } = createDb(url!);
     const id = `receipts-${randomUUID()}`;
@@ -56,6 +56,12 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !url)(
         });
       };
       const mine = await runFor(`${id}-owner`);
+      await prisma.mcpServer.create({
+        data: {
+          id: server.id, spaceId: `${id}-space`, userId: `${id}-owner`, slug: "find", name: "Find",
+          transport: server.transport, endpoint: server.endpoint, revision: server.revision,
+        },
+      });
       const theirs = await runFor(`${id}-other`);
       const receipt = (runId: string, n: number, catalog = false) =>
         prisma.externalEffect.create({
@@ -92,13 +98,12 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !url)(
       await receipt(theirs.id, 30);
       const owner = { userId: `${id}-owner`, spaceId: `${id}-space` };
       const read = async (actor = owner) =>
-        (await savedContactLookups(prisma, actor, server, "native_find_emails")).jobs;
+        (await readContactLookups(prisma, actor, { personKeys: ["linkedin:/in/someone"] })).jobs;
       await expect(read()).resolves.toEqual(new Map([["linkedin:/in/someone", "job-0"]]));
       await receipt(mine.id, 5);
       await expect(read()).resolves.toEqual(new Map([["linkedin:/in/someone", "job-5"]]));
-      await expect(read({ ...owner, userId: `${id}-other` })).resolves.toEqual(
-        new Map([["linkedin:/in/someone", "job-30"]]),
-      );
+      // Another person's lookup, on a connection that is not theirs, is never read.
+      await expect(read({ ...owner, userId: `${id}-other` })).resolves.toEqual(new Map());
 
       const indexes = await prisma.$queryRaw<Array<{ name: string; valid: boolean }>>`
         SELECT c.relname AS name, i.indisvalid AS valid FROM pg_index i

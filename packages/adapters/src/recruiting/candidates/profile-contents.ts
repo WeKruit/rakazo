@@ -17,19 +17,35 @@ import { linkedinPersonKey, peopleFromResults } from "./profiles.js";
 // structured history, education, photo and full text in under a second
 // (https://exa.ai/docs/reference/get-contents). That read happens before a search page is saved,
 // so the language check reads each person's full profile. The skills, projects, certifications
-// and languages a profile states take a summarizing read of a few seconds; it runs after the
-// save, with the saved profiles, and each fact cites the profile it came from.
+// languages, publications and the other sections a profile states take a summarizing read of a few
+// seconds; it runs after the save, with the saved profiles, and each fact cites the profile it came
+// from. A profile is read again once for a section added after its last read.
 
 const CONTENTS = "https://api.exa.ai/contents";
 const TIMEOUT_MS = 15_000;
 const PROFILE_TEXT_MAX = 20_000;
 const BATCH = 25;
 const FACTS_QUERY =
-  "Skills, projects, certifications and language proficiency this person states on this profile, each in the profile's own words.";
+  "Every school this person lists under education, and every skill, project, certification, language proficiency, publication, patent, honor or award, course, volunteer role and organization membership this person states on this profile, each in the profile's own words.";
+const SECTIONS = RecruitingProfileSection.options;
 const FACTS_SCHEMA = {
   type: "object",
   required: ["facts"],
   properties: {
+    education: {
+      type: "array",
+      items: {
+        type: "object",
+        required: ["school"],
+        properties: {
+          school: { type: "string" },
+          degree: { type: "string" },
+          fieldOfStudy: { type: "string" },
+          start: { type: "string" },
+          end: { type: "string" },
+        },
+      },
+    },
     facts: {
       type: "array",
       items: {
@@ -46,6 +62,7 @@ const FACTS_SCHEMA = {
 
 type Facts = Omit<RecruitingSavedProfile, "personKey" | "provider" | "fetchedAt">;
 type Evidence = NonNullable<Facts["profileEvidence"]>;
+type Stated = { evidence: Evidence; education: Facts["education"] };
 type Row = Record<string, unknown>;
 type ReadOptions = { fetch?: typeof globalThis.fetch; apiKey?: string };
 type Attribution = Pick<AdapterContext, "userId" | "spaceId" | "runId">;
@@ -102,35 +119,54 @@ export async function readPublicProfiles(
   return { profiles, costUsd };
 }
 
-/** The skills, projects, certifications and languages each profile states, citing it. */
+/** The sections each profile states beyond work and education, citing it. */
 export async function readStatedFacts(
   urls: readonly string[],
   options: ReadOptions = {},
-): Promise<{ facts: Map<string, Evidence>; costUsd: number }> {
+): Promise<{ facts: Map<string, Stated>; costUsd: number }> {
   const { results, costUsd } = await readContents(
     urls,
     { text: false, summary: { query: FACTS_QUERY, schema: FACTS_SCHEMA } },
     options,
   );
-  const facts = new Map<string, Evidence>();
+  const facts = new Map<string, Stated>();
   for (const item of results) {
     const key = linkedinPersonKey(item.url);
     if (!key || typeof item.url !== "string") continue;
     const stated = statedFacts(item.summary, item.url);
-    if (stated.length) facts.set(key, stated);
+    if (stated.evidence.length || stated.education.length) facts.set(key, stated);
   }
   return { facts, costUsd };
 }
 
-function statedFacts(summary: unknown, url: string): Evidence {
+function statedFacts(summary: unknown, url: string): Stated {
   let parsed: unknown;
   try {
     parsed = typeof summary === "string" ? JSON.parse(summary) : summary;
   } catch {
-    return [];
+    return { evidence: [], education: [] };
   }
-  const facts = (parsed as { facts?: unknown } | null)?.facts;
-  if (!Array.isArray(facts)) return [];
+  const { facts, education } = (parsed ?? {}) as { facts?: unknown; education?: unknown };
+  const line = (value: unknown) => (typeof value === "string" && value.trim() ? value.trim().slice(0, 500) : null);
+  return {
+    evidence: Array.isArray(facts) ? statedEvidence(facts as Row[], url) : [],
+    education: (Array.isArray(education) ? education : []).flatMap((school: Row) =>
+      line(school?.school)
+        ? [{
+            school_name: line(school.school),
+            degree: line(school.degree),
+            field_of_study: line(school.fieldOfStudy),
+            school_url: null,
+            school_logo_url: null,
+            start_date: line(school.start),
+            end_date: line(school.end),
+          }]
+        : [],
+    ),
+  };
+}
+
+function statedEvidence(facts: Row[], url: string): Evidence {
   return facts.flatMap((fact: Row) => {
     const section = RecruitingProfileSection.safeParse(fact?.section);
     const value = typeof fact?.value === "string" ? fact.value.trim().slice(0, 4000) : "";
@@ -231,7 +267,7 @@ type SavedEntry = {
 
 /**
  * After a search page's profiles are saved: the facts each profile states are added to people
- * whose saved profile has none yet. A failed read is logged and the profiles stay as saved.
+ * whose saved profile was not yet read for every section. A failed read is logged and the profiles stay as saved.
  */
 export async function addStatedProfileFacts(
   prisma: PrismaClient,
@@ -248,7 +284,10 @@ export async function addStatedProfileFacts(
     actor,
     linked.map((entry) => entry.personKey),
   );
-  const missing = linked.filter((entry) => !saved.get(entry.personKey)?.profileEvidence?.length);
+  const missing = linked.filter((entry) => {
+    const read = new Set(saved.get(entry.personKey)?.statedSections ?? []);
+    return SECTIONS.some((section) => !read.has(section));
+  });
   if (!missing.length) return;
   const urls = missing.map(
     (entry) => `https://www.linkedin.com${entry.personKey.slice("linkedin:".length)}`,
@@ -260,9 +299,22 @@ export async function addStatedProfileFacts(
     getLogger().warn("recruiting.profile_facts.failed", { pageEffectId, error: String(error) });
     return;
   }
-  const updates = missing.flatMap((entry) => {
-    const facts = result.facts.get(entry.personKey);
-    return facts ? [{ ...entry, profile: { ...entry.profile, profileEvidence: facts } }] : [];
+  // Every person read is marked read, with or without facts, so the read is not repeated. The
+  // schools the profile text lists fill an education history the structured profile left empty.
+  const updates = missing.map((entry) => {
+    const stated = result.facts.get(entry.personKey);
+    const schools = saved.get(entry.personKey)?.education.length ? [] : (stated?.education ?? []);
+    return {
+      ...entry,
+      profile: {
+        ...entry.profile,
+        statedSections: [...SECTIONS],
+        ...(stated?.evidence.length ? { profileEvidence: stated.evidence } : {}),
+        ...(schools.length
+          ? { education: schools, educationSourceUrls: [`https://www.linkedin.com${entry.personKey.slice("linkedin:".length)}`] }
+          : {}),
+      },
+    };
   });
   if (updates.length)
     await prisma.$transaction((tx) => saveRecruitingSavedProfiles(tx, actor, runId, updates));

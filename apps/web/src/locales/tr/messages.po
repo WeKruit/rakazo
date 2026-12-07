@@ -81,10 +81,15 @@ msgstr "{0} yüklendi"
 msgid "{0} minutes"
 msgstr ""
 
-#. placeholder {0}: row.value.used
-#. placeholder {1}: row.value.limit
-#: src/pages/AccountSettingsOverlay.tsx
-msgid "{0} of {1}"
+#. placeholder {0}: status.quantity
+#: src/pages/MailboxPurchase.tsx
+msgid "{0} paid · {price} each per month"
+msgstr ""
+
+#. placeholder {0}: status.quantity
+#. placeholder {1}: i18n.date(status.currentPeriodEndsAt, { dateStyle: "medium" })
+#: src/pages/MailboxPurchase.tsx
+msgid "{0} paid · ends {1}"
 msgstr ""
 
 #. placeholder {0}: item.candidates.total
@@ -115,6 +120,11 @@ msgstr ""
 msgid "{days}d ago"
 msgstr "{days} g önce"
 
+#. placeholder {0}: steps.length
+#: src/pages/recruiting/SetupChecklist.tsx
+msgid "{done} of {0} done"
+msgstr ""
+
 #: src/pages/ActivityList.tsx
 msgid "{hours}h ago"
 msgstr "{hours} sa önce"
@@ -126,6 +136,10 @@ msgstr ""
 #: src/pages/ActivityList.tsx
 msgid "{minutes}m ago"
 msgstr "{minutes} dk önce"
+
+#: src/pages/MailboxPurchase.tsx
+msgid "{price} each per month. Ready to send as soon as you pay."
+msgstr ""
 
 #: src/pages/BillingSettingsPanel.tsx
 msgid "{seats, plural, one {# seat} other {# seats}}"
@@ -149,6 +163,18 @@ msgstr ""
 
 #: src/pages/recruiting/HomeDashboard.tsx
 msgid "{undated} without a recorded date"
+msgstr ""
+
+#: src/pages/PlanUsage.tsx
+msgid "{used} · no limit"
+msgstr ""
+
+#: src/pages/PlanUsage.tsx
+msgid "{used} of {limit} · {left} left"
+msgstr ""
+
+#: src/pages/PlanUsage.tsx
+msgid "{used} of {limit} · none left"
 msgstr ""
 
 #: src/pages/recruiting/SchedulingPlan.tsx
@@ -699,9 +725,17 @@ msgstr ""
 msgid "Back to overview"
 msgstr ""
 
+#: src/pages/Welcome.tsx
+msgid "Backend engineer · Berlin"
+msgstr ""
+
 #: src/pages/PluginsOverlay.tsx
 msgid "Bearer token"
 msgstr "Bearer token"
+
+#: src/pages/recruiting/SetupChecklist.tsx
+msgid "Being prepared. It is ready before your first email."
+msgstr ""
 
 #: src/pages/SettingsOverlay.tsx
 msgid "Billing"
@@ -811,6 +845,7 @@ msgstr ""
 #: src/components/ComputerUpdateProgress.tsx
 #: src/pages/Artifacts.tsx
 #: src/pages/KnowledgeSection.tsx
+#: src/pages/MailboxPurchase.tsx
 #: src/pages/ModelSettingsControls.tsx
 #: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/Onboarding.tsx
@@ -919,6 +954,10 @@ msgstr ""
 msgid "Certifications"
 msgstr "Sertifikalar"
 
+#: src/pages/MailboxPurchase.tsx
+msgid "Change"
+msgstr ""
+
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Change password"
 msgstr "Parolayı değiştir"
@@ -929,6 +968,10 @@ msgstr ""
 
 #: src/pages/recruiting/InterviewCalendar.tsx
 msgid "Change the date range or status to review saved records. Empty space does not confirm availability."
+msgstr ""
+
+#: src/pages/MailboxPurchase.tsx
+msgid "Change to {quantity} sending addresses?"
 msgstr ""
 
 #: src/pages/recruiting/RecruitingRoleTab.tsx
@@ -1251,6 +1294,10 @@ msgstr ""
 msgid "Configured by deployment"
 msgstr "Dağıtım tarafından yapılandırıldı"
 
+#: src/pages/MailboxPurchase.tsx
+msgid "Confirm"
+msgstr ""
+
 #: src/components/AskCard.tsx
 msgid "Confirm adding candidates to the campaign"
 msgstr ""
@@ -1320,6 +1367,7 @@ msgstr ""
 
 #: src/components/AskCard.tsx
 #: src/pages/PluginsOverlay.tsx
+#: src/pages/recruiting/SetupChecklist.tsx
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Connect"
 msgstr "Bağlan"
@@ -1359,6 +1407,10 @@ msgstr "Kişisel modelin olarak kullanmak için bu sağlayıcıyı bağla."
 #: src/pages/PluginsOverlay.tsx
 msgid "Connect Treg"
 msgstr "Treg'i bağla"
+
+#: src/pages/recruiting/SetupChecklist.tsx
+msgid "Connect your calendar"
+msgstr ""
 
 #: src/components/AskCard.tsx
 #: src/pages/McpOAuthCallback.tsx
@@ -1472,6 +1524,10 @@ msgstr ""
 msgid "Continue the conversation each run"
 msgstr ""
 
+#: src/pages/MailboxPurchase.tsx
+msgid "Continue to payment"
+msgstr ""
+
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Conversation"
 msgstr ""
@@ -1529,6 +1585,10 @@ msgstr "Parola değiştirilemedi"
 #: src/pages/ModelSettingsOverlay.tsx
 msgid "Could not change the default model"
 msgstr "Varsayılan model değiştirilemedi"
+
+#: src/pages/MailboxPurchase.tsx
+msgid "Could not change your sending addresses. Nothing was charged."
+msgstr ""
 
 #: src/pages/shell/dialogs.tsx
 msgid "Could not clear conversation"
@@ -1776,6 +1836,10 @@ msgstr ""
 
 #: src/pages/LocalSettings.tsx
 msgid "Could not open local settings. Start the local server and create its owner account, then try again."
+msgstr ""
+
+#: src/pages/MailboxPurchase.tsx
+msgid "Could not open payment details"
 msgstr ""
 
 #: src/pages/VoiceSettingsOverlay.tsx
@@ -2460,6 +2524,11 @@ msgstr ""
 msgid "Emails"
 msgstr ""
 
+#. placeholder {0}: setup.sendingAddress
+#: src/pages/recruiting/SetupChecklist.tsx
+msgid "Emails to candidates go out from {0}"
+msgstr ""
+
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "Employment"
 msgstr ""
@@ -2603,6 +2672,10 @@ msgstr "Dışa aktar"
 msgid "Extra high"
 msgstr "Çok yüksek"
 
+#: src/pages/MailboxPurchase.tsx
+msgid "Extra sending addresses"
+msgstr ""
+
 #: src/pages/ActivityList.tsx
 msgid "Failed"
 msgstr "Başarısız"
@@ -2618,6 +2691,10 @@ msgstr ""
 
 #: src/pages/recruiting/CandidateFeedback.tsx
 msgid "Feedback sent"
+msgstr ""
+
+#: src/pages/MailboxPurchase.tsx
+msgid "Fewer"
 msgstr ""
 
 #: src/pages/RecruitingCorrespondence.tsx
@@ -2727,6 +2804,10 @@ msgstr ""
 msgid "From {0}"
 msgstr ""
 
+#: src/pages/Welcome.tsx
+msgid "From a job description to booked interviews"
+msgstr ""
+
 #: src/pages/recruiting/CandidateMailMaterials.tsx
 msgid "From this role’s emails"
 msgstr "Bu pozisyonla ilgili e-postalardan"
@@ -2751,6 +2832,14 @@ msgstr ""
 #: src/pages/shell/bot-panel.tsx
 msgid "Get notified when this Bot finishes or needs input"
 msgstr "Bu Bot bittiğinde veya girdi gerektiğinde bildirim al"
+
+#: src/pages/recruiting/SetupChecklist.tsx
+msgid "Get set up"
+msgstr ""
+
+#: src/pages/Welcome.tsx
+msgid "Get started"
+msgstr ""
 
 #: src/components/ComputerUpdateProgress.tsx
 msgid "Getting ready"
@@ -2861,6 +2950,10 @@ msgstr ""
 msgid "Help me revise the saved outreach drafts for this role. Keep the changes unsent."
 msgstr ""
 
+#: src/pages/Welcome.tsx
+msgid "Here are the first ten. These three match every must-have."
+msgstr ""
+
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Hi, this is how I'll sound when I read replies out loud."
 msgstr "Merhaba, yanıtları sesli okuduğumda böyle duyulacağım."
@@ -2903,6 +2996,10 @@ msgstr ""
 msgid "History"
 msgstr ""
 
+#: src/pages/recruiting/DetailPanel.tsx
+msgid "Honors & awards"
+msgstr ""
+
 #: src/pages/RoutineSchedule.tsx
 msgid "hour"
 msgstr "saat"
@@ -2925,6 +3022,10 @@ msgstr ""
 
 #: src/pages/recruiting/CrmHistory.tsx
 msgid "Human-entered"
+msgstr ""
+
+#: src/pages/Welcome.tsx
+msgid "I have an account"
 msgstr ""
 
 #: src/pages/recruiting/CandidatePresentation.tsx
@@ -3130,6 +3231,14 @@ msgstr ""
 #: src/pages/KnowledgeSection.tsx
 msgid "Knowledge"
 msgstr "Bilgi"
+
+#: src/pages/recruiting/SetupChecklist.tsx
+msgid "Kruit can book interviews"
+msgstr ""
+
+#: src/pages/Welcome.tsx
+msgid "Kruit finds contact details and drafts each email. Nothing is sent until you confirm who gets it, what it says and when."
+msgstr ""
 
 #: src/pages/AccountSettingsOverlay.tsx
 #: src/pages/recruiting/fieldLabels.ts
@@ -3381,6 +3490,7 @@ msgid "Marked high signal"
 msgstr ""
 
 #: src/pages/recruiting/CandidatePresentation.tsx
+#: src/pages/Welcome.tsx
 msgid "Match"
 msgstr ""
 
@@ -3521,6 +3631,7 @@ msgstr "Sunucudan gelen modeller"
 msgid "Monthly"
 msgstr "Aylık"
 
+#: src/pages/MailboxPurchase.tsx
 #: src/pages/recruiting/CandidateFeedback.tsx
 msgid "More"
 msgstr ""
@@ -4221,6 +4332,10 @@ msgstr ""
 msgid "Open work"
 msgstr "Açık işler"
 
+#: src/pages/Welcome.tsx
+msgid "Open your first role in a minute."
+msgstr ""
+
 #: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/Onboarding.tsx
 msgid "OpenAI-compatible server URL"
@@ -4258,6 +4373,10 @@ msgstr ""
 
 #: src/pages/recruiting/CrmHistory.tsx
 msgid "Organization-wide candidate-role records."
+msgstr ""
+
+#: src/pages/recruiting/DetailPanel.tsx
+msgid "Organizations"
 msgstr ""
 
 #: src/pages/recruiting/CrmHistory.tsx
@@ -4322,6 +4441,10 @@ msgstr ""
 msgid "Outreach status"
 msgstr ""
 
+#: src/pages/Welcome.tsx
+msgid "Outreach you approve"
+msgstr ""
+
 #: src/pages/recruiting/HomeDashboard.tsx
 msgid "Overdue"
 msgstr ""
@@ -4368,6 +4491,10 @@ msgstr ""
 msgid "Past interviews"
 msgstr ""
 
+#: src/pages/Welcome.tsx
+msgid "Paste a job description or describe the role. The first ten candidates arrive in minutes, each with the evidence behind the match."
+msgstr ""
+
 #: src/pages/ModelSettingsOverlay.tsx
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Paste a replacement key"
@@ -4380,6 +4507,10 @@ msgstr "Sunucundaki OpenAI uyumlu adresi yapıştır. Gerekirse WeKruit Headhunt
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Paste your API key"
 msgstr "API anahtarını yapıştır"
+
+#: src/pages/recruiting/DetailPanel.tsx
+msgid "Patents"
+msgstr ""
 
 #: src/pages/recruiting/RecruitingRoutines.tsx
 msgid "Pause"
@@ -4394,6 +4525,14 @@ msgstr ""
 msgid "Paused"
 msgstr ""
 
+#: src/pages/MailboxPurchase.tsx
+msgid "Payment details"
+msgstr ""
+
+#: src/pages/MailboxPurchase.tsx
+msgid "Payment received. Your sending addresses are ready."
+msgstr ""
+
 #: src/pages/recruiting/CandidatePresentation.tsx
 msgid "Pending approval"
 msgstr ""
@@ -4406,7 +4545,7 @@ msgstr ""
 msgid "People already found keep their grades. Ask Kruit if you want them re-checked."
 msgstr ""
 
-#: src/pages/AccountSettingsOverlay.tsx
+#: src/pages/PlanUsage.tsx
 msgid "People contacted"
 msgstr ""
 
@@ -4432,7 +4571,7 @@ msgstr "Sabitle"
 msgid "Pipeline"
 msgstr ""
 
-#: src/pages/AccountSettingsOverlay.tsx
+#: src/pages/PlanUsage.tsx
 msgid "Plan"
 msgstr ""
 
@@ -4458,6 +4597,10 @@ msgstr ""
 
 #: src/components/LiveWork.tsx
 msgid "Planning the interview"
+msgstr ""
+
+#: src/pages/Welcome.tsx
+msgid "Platform engineer · Berlin"
 msgstr ""
 
 #: src/pages/VoiceSettingsOverlay.tsx
@@ -4557,6 +4700,7 @@ msgid "Primary pipeline campaign"
 msgstr ""
 
 #: src/pages/recruiting/SequenceTab.tsx
+#: src/pages/Welcome.tsx
 msgid "Privacy"
 msgstr ""
 
@@ -4624,6 +4768,10 @@ msgstr ""
 #: src/pages/VoiceSettingsOverlay.tsx
 msgid "Providers"
 msgstr "Sağlayıcılar"
+
+#: src/pages/recruiting/DetailPanel.tsx
+msgid "Publications"
+msgstr ""
 
 #: src/pages/ActivityList.tsx
 msgid "Queued"
@@ -4895,6 +5043,14 @@ msgstr "Anahtarı değiştir"
 #: src/pages/recruiting/HomeDashboard.tsx
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "Replied"
+msgstr ""
+
+#: src/pages/Welcome.tsx
+msgid "Replies and interviews in one place"
+msgstr ""
+
+#: src/pages/Welcome.tsx
+msgid "Replies land in the role. Kruit answers what it knows, asks you about the rest, and schedules interviews on your calendar."
 msgstr ""
 
 #: src/pages/recruiting/InterviewTab.tsx
@@ -5485,6 +5641,10 @@ msgstr ""
 msgid "Saving…"
 msgstr "Kaydediliyor…"
 
+#: src/pages/Welcome.tsx
+msgid "Say who you need. Kruit brings you the people."
+msgstr ""
+
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Scaling"
 msgstr ""
@@ -5573,6 +5733,10 @@ msgstr ""
 #. placeholder {0}: index + 1
 #: src/pages/recruiting/RecruitingRoleTab.tsx
 msgid "Search hint {0}"
+msgstr ""
+
+#: src/pages/Welcome.tsx
+msgid "Search in plain words"
 msgstr ""
 
 #: src/pages/RecruitingCorrespondence.tsx
@@ -5701,14 +5865,30 @@ msgstr "Enter ile gönder"
 msgid "Sender unavailable"
 msgstr ""
 
-#: src/pages/AccountSettingsOverlay.tsx
+#: src/pages/recruiting/SetupChecklist.tsx
+msgid "Sending address"
+msgstr ""
+
+#: src/pages/PlanUsage.tsx
 msgid "Sending addresses"
+msgstr ""
+
+#: src/pages/MailboxPurchase.tsx
+msgid "Sending addresses updated"
 msgstr ""
 
 #: src/components/AskCard.tsx
 #: src/pages/recruiting/CandidateFeedback.tsx
 msgid "Sending…"
 msgstr "Gönderiliyor…"
+
+#: src/pages/Welcome.tsx
+msgid "Senior backend engineer in Berlin, Go and Kubernetes, five years or more."
+msgstr ""
+
+#: src/pages/Welcome.tsx
+msgid "Senior Go developer · Remote, Germany"
+msgstr ""
 
 #: src/pages/recruiting/fieldLabels.ts
 msgid "Seniority"
@@ -5843,7 +6023,7 @@ msgstr ""
 msgid "Shortlist period"
 msgstr ""
 
-#: src/pages/AccountSettingsOverlay.tsx
+#: src/pages/PlanUsage.tsx
 #: src/pages/recruiting/CandidatePresentation.tsx
 #: src/pages/recruiting/DetailPanel.tsx
 #: src/pages/recruiting/HomeDashboard.tsx
@@ -5922,6 +6102,10 @@ msgstr ""
 
 #: src/pages/RoutineEditor.tsx
 msgid "Slack not enabled"
+msgstr ""
+
+#: src/pages/recruiting/SetupChecklist.tsx
+msgid "So Kruit can book interviews"
 msgstr ""
 
 #: src/pages/recruiting/HomeDashboard.tsx
@@ -6184,6 +6368,10 @@ msgstr ""
 msgid "Teams not enabled"
 msgstr ""
 
+#: src/pages/Welcome.tsx
+msgid "Terms"
+msgstr ""
+
 #: src/pages/RoutineEditor.tsx
 msgid "Test run"
 msgstr ""
@@ -6359,6 +6547,10 @@ msgstr ""
 
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "Total"
+msgstr ""
+
+#: src/pages/MailboxPurchase.tsx
+msgid "Total {total} per month"
 msgstr ""
 
 #: src/pages/recruiting/SchedulingPlan.tsx
@@ -6600,6 +6792,10 @@ msgstr ""
 msgid "Voice"
 msgstr "Ses"
 
+#: src/pages/recruiting/DetailPanel.tsx
+msgid "Volunteering"
+msgstr ""
+
 #: src/pages/shell/message-cards.tsx
 msgid "Vote"
 msgstr ""
@@ -6741,8 +6937,12 @@ msgstr "Otomatik yönlendirilmezsen bu sekmeyi kapatabilirsin."
 msgid "You can close this window."
 msgstr "Bu pencereyi kapatabilirsin."
 
+#: src/pages/MailboxPurchase.tsx
+msgid "Your monthly total becomes {total}. This month is adjusted for the days left."
+msgstr ""
+
 #: src/pages/Welcome.tsx
-msgid "Your recruiting workspace."
+msgid "Your recruiting assistant finds candidates, shows why each one fits, drafts outreach you approve, and books interviews on your calendar."
 msgstr ""
 
 #: src/pages/recruiting/HomeDashboard.tsx
