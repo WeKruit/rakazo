@@ -67,6 +67,9 @@ it("opens a saved note link using the source or CRM identity of the same role ro
   expect(pendingDetailTarget(merged,"contact.sourced:"+key)?.view).toBe("contact");
   expect(pendingDetailTarget(merged, "notes.sourced:" + key)?.view).toBe("notes");
   expect(pendingDetailTarget(merged, "notes.crm:crm-pk")?.view).toBe("notes");
+  // An interview's candidate link opens their interview briefing by the saved search key.
+  expect(pendingDetailTarget(merged, "interview.sourced:" + key)?.view).toBe("interview");
+  expect(pendingDetailTarget(merged, "thread.crm:crm-pk")?.view).toBe("thread");
   expect(pendingDetailTarget(merged, "notes.sourced:another")).toBeUndefined();
   expect(pendingDetailTarget({ ...merged, crm: false }, "notes.crm:crm-pk")).toBeUndefined();
 });

@@ -78,6 +78,8 @@ const GOLDEN_BY_VERSION: Record<number, string> = {
   32: "8d6d1072fa6817006cc1dacf30983ae055c53f783127e929173c37fccef314ec",
   // 33: optional device time zone on user text blocks (times stated on the sender's clock).
   33: "7910c5e7c1ffef10e3dc59aa8012281ed1bf55f75c230d5a39479a0950018e39",
+  // 34: optional person on role_link (a card that opens one person in their role at a tab).
+  34: "bc8c4fcf4e56be6802266eeed91b8352e5821d95c833c03b1561cf27e9d470a9",
 };
 
 const OLD_ROWS: unknown[] = [

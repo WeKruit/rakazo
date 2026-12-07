@@ -37,6 +37,7 @@ export function InterviewCalendar({
   showActivity = true,
   highlightedEventIds = [],
   onSelectEvent,
+  onOpenCandidate,
 }: {
   events: readonly InterviewCalendarEvent[];
   /** Display timezone; defaults to the browser's named timezone, with UTC as a safe fallback. */
@@ -48,6 +49,8 @@ export function InterviewCalendar({
   showActivity?: boolean;
   highlightedEventIds?: readonly string[];
   onSelectEvent?: (event: InterviewCalendarEvent) => void;
+  /** Opens the saved candidate a selected interview is with; events without one offer no link. */
+  onOpenCandidate?: (event: InterviewCalendarEvent) => void;
 }) {
   const { t, i18n } = useLingui();
   const statusLabel = useInterviewStatusLabel();
@@ -645,6 +648,16 @@ export function InterviewCalendar({
                 </div>
               </dl>
             </details>
+            {selected.candidateKey && onOpenCandidate ? (
+              <Button
+                size="sm"
+                variant="outline"
+                className="me-3"
+                onClick={() => onOpenCandidate(selected)}
+              >
+                <Trans>Open candidate</Trans>
+              </Button>
+            ) : null}
             {selected.url && /^https?:\/\//i.test(selected.url) ? (
               <a
                 href={selected.url}
