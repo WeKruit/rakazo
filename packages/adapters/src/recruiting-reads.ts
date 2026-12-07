@@ -382,7 +382,7 @@ async function nativeRecruitingCorrespondence(
           ...instantlyEmailObservation(email, effect.updatedAt),
           // A read a candidate's reply woke has no recruiter message; it is still the saved read.
           savedRead: {
-            messageId: effect.run.sourceMessageId,
+            messageId: effect.run.sourceMessageId ?? null,
             linkedRunId: effect.run.id,
             effectId: effect.id,
           },
@@ -1928,7 +1928,7 @@ export async function getRecruitingCorrespondence(
         });
       // A read a candidate's reply woke has no recruiter message; it is still the saved read.
       const savedRead = {
-        messageId: effect.run.sourceMessageId,
+        messageId: effect.run.sourceMessageId ?? null,
         linkedRunId: effect.run.id,
         effectId: effect.id,
       };
