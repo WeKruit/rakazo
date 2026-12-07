@@ -1,3 +1,4 @@
+SET statement_timeout = 0;
 -- Operator alerts (packages/adapters/src/operations/operator-alerts.ts): where they are emailed,
 -- and each alert's state while its condition holds. Only the worker's privileged role uses them.
 ALTER TABLE "deployment_settings" ADD COLUMN "operatorAlertEmail" TEXT;
