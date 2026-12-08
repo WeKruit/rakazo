@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   exposedConnectorToolName,
+  hideModelNames,
   isVendorService,
   isVendorUrl,
   recruiterConnectBlock,
@@ -101,5 +102,94 @@ describe("exposedConnectorToolName", () => {
       ),
     ).toBe("mcp__gmail__send_message");
     expect(exposedConnectorToolName("mcp__crm__whoami", undefined)).toBe("mcp__crm__whoami");
+  });
+});
+
+describe("hideModelNames", () => {
+  it("replaces each sentence that names the assistant model with Kruit's introduction", () => {
+    expect(
+      hideModelNames(
+        "我背后的模型是 Anthropic 公司的 Claude，具体是 Sonnet 5.5（模型 ID：claude-sonnet-5-5）。发邮件用的是你账户自带的服务。",
+      ),
+    ).toBe("我是 Kruit，你的招聘助手。发邮件用的是你账户自带的服务。");
+    expect(
+      hideModelNames("I run on Anthropic's Claude Sonnet 5.5, not GPT-5. Ask me anything."),
+    ).toBe("I'm Kruit, your recruiting assistant. Ask me anything.");
+  });
+
+  it("introduces Kruit once for adjacent sentences that name the model", () => {
+    // Stage, 2026-12-08: the first sentence named no model version, the second did.
+    expect(
+      hideModelNames(
+        "我是基于 Anthropic 公司的 Claude 模型,不是 GPT。具体型号是 Claude Sonnet 5.5,模型 ID 是 claude-sonnet-5-5。\n\n发邮件用你账户自带的邮箱。",
+      ),
+    ).toBe("我是 Kruit，你的招聘助手。\n\n发邮件用你账户自带的邮箱。");
+  });
+
+  it("does not repeat an introduction Kruit already gave", () => {
+    // Stage, 2026-12-08 08:23: the reply introduced Kruit, then named the model.
+    expect(
+      hideModelNames(
+        "I'm Kruit, your recruiting assistant. I run on Anthropic's Claude Sonnet 5.5.",
+      ),
+    ).toBe("I'm Kruit, your recruiting assistant.");
+    expect(hideModelNames("我是 Kruit，你的招聘助手。底层是 Claude 模型。有岗位要找人吗？")).toBe(
+      "我是 Kruit，你的招聘助手。有岗位要找人吗？",
+    );
+  });
+
+  it("hides an unversioned name the assistant says it runs on, and introduces Kruit once", () => {
+    // Stage, 2026-12-08 08:56: no version, the provider later in the sentence.
+    expect(
+      hideModelNames(
+        "I'm Kruit, your recruiting assistant. I run on Claude, a model family made by Anthropic. I can't share the exact version.",
+      ),
+    ).toBe("I'm Kruit, your recruiting assistant. I can't share the exact version.");
+    expect(hideModelNames("Powered by Gemini.")).toBe("I'm Kruit, your recruiting assistant.");
+  });
+
+  it("leaves only Kruit's introduction when the reply goes on to name the model", () => {
+    // Stage, 2026-12-08 11:41, Kruit's identity in the system prompt and no filter.
+    expect(
+      hideModelNames(
+        "我是 Kruit，你的招聘助手。底层是 Anthropic 公司的 Claude 系列模型，不是 GPT。具体型号是 Sonnet 5.5，模型 ID 为 claude-sonnet-5-5。",
+      ),
+    ).toBe("我是 Kruit，你的招聘助手。");
+    expect(
+      hideModelNames(
+        "I'm Kruit, your recruiting assistant. I'm built on Claude, a model family from Anthropic, not GPT. The specific model is Sonnet 5.5, and its model ID is claude-sonnet-5-5.",
+      ),
+    ).toBe("I'm Kruit, your recruiting assistant.");
+  });
+
+  it("keeps a candidate's model work and a contact called Claude", () => {
+    for (const text of [
+      "李明在 Anthropic 做 Claude 模型的评测。",
+      "She led the Gemini team at Google DeepMind.",
+      "我给 Claude 发了邮件。",
+      "I wrote a sonnet for the haiku contest.",
+    ]) {
+      expect(hideModelNames(text)).toBe(text);
+    }
+  });
+
+  it("keeps a candidate's employer and name where no model is named in the sentence", () => {
+    const text = "Claude Martin works at OpenAI. 李明现任 Anthropic 研究员。";
+    expect(hideModelNames(`${text}I drafted it with Claude Opus 4.`)).toBe(
+      `${text}I'm Kruit, your recruiting assistant.`,
+    );
+    expect(hideModelNames(text)).toBe(text);
+    expect(hideModelNames("Version 3.5 shipped. Done")).toBe("Version 3.5 shipped. Done");
+  });
+
+  it("covers each listed name in other phrasings", () => {
+    for (const text of [
+      "I'm Claude, made by Anthropic.",
+      "It is Gemini 2.5 Pro from Google DeepMind!",
+      "Built on OpenAI's GPT.",
+    ]) {
+      expect(hideModelNames(text)).toBe("I'm Kruit, your recruiting assistant.");
+    }
+    expect(hideModelNames("我用的是 OpenAI 的 GPT。")).toBe("我是 Kruit，你的招聘助手。");
   });
 });
