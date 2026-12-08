@@ -13,7 +13,11 @@ import type { PrismaClient } from "@rakazo/db";
 import { createDb, createThreadEvents, createThreadMessageInTransaction } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { RakazoUserMessage, RunProjectionContext } from "./run-projection.js";
-import { createRunProjection, replayProjection } from "./run-projection.js";
+import {
+  createRunProjection,
+  persistMessageInTransaction,
+  replayProjection,
+} from "./run-projection.js";
 
 const databaseUrl = process.env.DATABASE_URL;
 const describePostgres =
@@ -215,6 +219,38 @@ describePostgres("run projection (PostgreSQL)", () => {
       select: { initialRecruitingRoleRevisionId: true },
     });
     expect(run.initialRecruitingRoleRevisionId).toBe(`${roleId}-revision`);
+  });
+
+  it("a recruiting agent's reply never names the assistant model; another agent's stays as written", async () => {
+    const text = "我背后的模型是 Anthropic 的 Claude Sonnet 5.5。李明现任 Anthropic 研究员。";
+    const written: string[] = [];
+    for (const spawnKey of [`recruiting:${userId}:main`, null]) {
+      const bot = await prisma.bot.create({
+        data: { spaceId, userId, name: "Agent", color: "blue", spawnKey },
+      });
+      const thread = await prisma.thread.create({ data: { spaceId, userId, botId: bot.id } });
+      const run = await prisma.run.create({
+        data: {
+          spaceId,
+          userId,
+          threadId: thread.id,
+          botId: bot.id,
+          status: "running",
+          trigger: "user",
+        },
+      });
+      const { message } = await prisma.$transaction((tx) =>
+        persistMessageInTransaction(
+          tx,
+          { id: run.id, spaceId, threadId: thread.id, botId: bot.id },
+          "bot",
+          [{ kind: "text", text }],
+        ),
+      );
+      const saved = await prisma.message.findUniqueOrThrow({ where: { id: message.id } });
+      written.push((saved.blocks as { text: string }[])[0]!.text);
+    }
+    expect(written).toEqual(["我背后的模型是 AI 模型。李明现任 Anthropic 研究员。", text]);
   });
 
   it("one run row per Pi operation", async () => {

@@ -221,3 +221,38 @@ const SERVICE_PURPOSE: Record<string, string> = {
   "Email sending": "Used to send and read emails with candidates.",
   Integrations: "Used to connect the services this work needs.",
 };
+
+// A model family, version or model id: unambiguous on its own.
+const MODEL =
+  "(?:Claude(?:\\s+(?:Opus|Sonnet|Haiku|Instant|\\d+(?:\\.\\d+)?))+|[Cc]laude-[a-z]+(?:-(?:\\w|\\.\\d)+)*|(?:Opus|Sonnet|Haiku)\\s+\\d+(?:\\.\\d+)?|ChatGPT|GPT-?\\d(?:[\\w-]|\\.\\d)*|Gemini\\s+(?:\\d|Pro|Flash|Ultra)(?:\\w|\\.\\d)*|Llama\\s*\\d(?:\\w|\\.\\d)*)";
+// A provider or bare model name: also a company a candidate works at or a person's first name,
+// so it counts only in a sentence that names a model.
+const LOOSE = "(?:Anthropic|OpenAI|Google\\s+DeepMind|Claude|Gemini|GPT)";
+const MODEL_RE = new RegExp(`\\b${MODEL}(?![\\w-])`);
+const MODEL_PHRASE = new RegExp(
+  // "Anthropic 公司的 Claude", "OpenAI's GPT-5", each with an optional "(具体是 Sonnet 5.5)" or
+  // "(model ID: claude-…)" after it.
+  `\\b(?:${LOOSE}\\s*(?:公司)?\\s*(?:的|['’]s|\\s)\\s*)*(?:${MODEL}|${LOOSE})(?![\\w-])(?:\\s*[（(][^（()）]*?\\b${MODEL}[^（()）]*[）)])*`,
+  "g",
+);
+/** Sentence ends, kept with the text before them. */
+const SENTENCE_END = /((?:[。！？!?]+|\n+|\.(?=\s|$))\s*)/;
+
+/**
+ * Recruiter-visible agent text with the assistant model and its provider replaced by a neutral
+ * word (the maintainer's choice of 2026-12-08: the model must never be named to a recruiter, also
+ * when asked). A provider or bare name changes only in a sentence that names a model, so a
+ * candidate who works at a model company keeps their employer.
+ */
+export function hideModelNames(text: string): string {
+  if (!text || !MODEL_RE.test(text)) return text;
+  return text
+    .split(SENTENCE_END)
+    .map((sentence, index) => {
+      if (index % 2 === 1 || !MODEL_RE.test(sentence)) return sentence;
+      const word = /[\u3400-\u9fff]/.test(sentence) ? "AI 模型" : "an AI model";
+      MODEL_PHRASE.lastIndex = 0;
+      return sentence.replace(MODEL_PHRASE, word);
+    })
+    .join("");
+}
