@@ -233,9 +233,6 @@ const alternation = (names: readonly string[]) =>
   `(?:${names.map((name) => name.replace(/\s+/g, "\\s+")).join("|")})`;
 const PROVIDER = alternation(MODEL_PROVIDERS);
 const NAME = alternation(MODEL_NAMES);
-// What can follow a model name in a model reference: versions, tiers and further names
-// ("Claude Sonnet 5.5", "GPT-5", "Gemini 2.5 Pro").
-const TAIL = `(?:[\\s-]*(?:\\d+(?:\\.\\d+)*\\b|${NAME}\\b|Pro\\b|Flash\\b|Ultra\\b|Instant\\b|mini\\b|turbo\\b))*`;
 // A model id such as "claude-sonnet-5-5".
 const MODEL_ID = `\\b${NAME}(?:-[a-z0-9]+(?:\\.\\d+)*)+`;
 const MODEL_WORD = "(?:\\s*大?模型(?!\\s*ID)|\\s+models?\\b)";
@@ -255,32 +252,35 @@ const NAMES_A_MODEL = new RegExp(
   ].join("|"),
   "i",
 );
-// Every listed name in any phrasing: provider chains, model names with their tail, a trailing
-// "model", and a parenthesis that only restates the model ("(具体是 Sonnet 5.5)").
-const ANY_NAME = new RegExp(
-  `(?:\\b${PROVIDER}${CONNECTOR})*(?:${MODEL_ID}|\\b(?:${NAME}${TAIL}|${PROVIDER}))(?![\\w-])${MODEL_WORD}?(?:\\s*[（(][^（()）]*?(?:${MODEL_ID}|\\b${NAME})[^（()）]*[）)])*`,
-  "gi",
-);
-
 // Sentence ends: CJK punctuation, a line break, or ".!?" followed by space or the end (not the
 // point inside "5.5").
 const SENTENCE_END = /(?<=[。！？\n])|(?<=[.!?])(?=\s|$)/;
 
+const IDENTITY = { zh: "我是 Kruit，你的招聘助手。", en: "I'm Kruit, your recruiting assistant." };
+
 /**
- * Recruiter-visible agent text with the assistant model and its provider replaced by a neutral
- * word (the maintainer's choice of 2026-12-08: the model must never be named to a recruiter, also
- * when asked). Every pattern comes from the two lists above. A sentence that refers to a model
- * has every listed name replaced; a sentence that does not (a candidate who works at a model
- * company, a person called Claude) stays as written.
+ * Recruiter-visible agent text with every sentence that names the assistant model or its provider
+ * replaced by Kruit's own introduction (the maintainer's choice of 2026-12-08: the model is never
+ * named to a recruiter, also when asked). The instructions already tell Kruit to answer this way;
+ * this is the safety net for a reply that does not. Every pattern comes from the two lists above.
+ * Adjacent replaced sentences become one introduction. A sentence that names no model (a
+ * candidate who works at a model company, a person called Claude) stays as written.
  */
 export function hideModelNames(text: string): string {
   if (!text || !NAMES_A_MODEL.test(text)) return text;
+  let replacedLast = false;
   return text
     .split(SENTENCE_END)
     .map((sentence) => {
-      if (!NAMES_A_MODEL.test(sentence)) return sentence;
-      const word = /[\u3400-\u9fff]/.test(sentence) ? "AI 模型" : "an AI model";
-      return sentence.replace(ANY_NAME, word);
+      if (!NAMES_A_MODEL.test(sentence)) {
+        replacedLast = false;
+        return sentence;
+      }
+      const lead = sentence.match(/^\s*/)?.[0] ?? "";
+      const trail = sentence.match(/\s*$/)?.[0] ?? "";
+      if (replacedLast) return trail.includes("\n") ? trail : "";
+      replacedLast = true;
+      return lead + (/[\u3400-\u9fff]/.test(sentence) ? IDENTITY.zh : IDENTITY.en) + trail;
     })
     .join("");
 }

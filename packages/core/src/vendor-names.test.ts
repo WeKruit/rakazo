@@ -106,42 +106,43 @@ describe("exposedConnectorToolName", () => {
 });
 
 describe("hideModelNames", () => {
-  it("replaces the assistant model and its provider in the sentence that names it", () => {
+  it("replaces each sentence that names the assistant model with Kruit's introduction", () => {
     expect(
       hideModelNames(
         "我背后的模型是 Anthropic 公司的 Claude，具体是 Sonnet 5.5（模型 ID：claude-sonnet-5-5）。发邮件用的是你账户自带的服务。",
       ),
-    ).toBe("我背后的模型是 AI 模型，具体是 AI 模型。发邮件用的是你账户自带的服务。");
+    ).toBe("我是 Kruit，你的招聘助手。发邮件用的是你账户自带的服务。");
     expect(
       hideModelNames("I run on Anthropic's Claude Sonnet 5.5, not GPT-5. Ask me anything."),
-    ).toBe("I run on an AI model, not an AI model. Ask me anything.");
+    ).toBe("I'm Kruit, your recruiting assistant. Ask me anything.");
   });
 
-  it("replaces a bare model name the sentence calls a model or ties to its provider", () => {
+  it("introduces Kruit once for adjacent sentences that name the model", () => {
     // Stage, 2026-12-08: the first sentence named no model version, the second did.
     expect(
       hideModelNames(
-        "我是基于 Anthropic 公司的 Claude 模型,不是 GPT。具体型号是 Claude Sonnet 5.5,模型 ID 是 claude-sonnet-5-5。",
+        "我是基于 Anthropic 公司的 Claude 模型,不是 GPT。具体型号是 Claude Sonnet 5.5,模型 ID 是 claude-sonnet-5-5。\n\n发邮件用你账户自带的邮箱。",
       ),
-    ).toBe("我是基于 AI 模型,不是 AI 模型。具体型号是 AI 模型,模型 ID 是 AI 模型。");
+    ).toBe("我是 Kruit，你的招聘助手。\n\n发邮件用你账户自带的邮箱。");
   });
 
   it("keeps a candidate's employer and name where no model is named in the sentence", () => {
-    const text =
-      "Claude Martin works at OpenAI. 李明现任 Anthropic 研究员。I drafted it with Claude Opus 4.";
-    expect(hideModelNames(text)).toBe(
-      "Claude Martin works at OpenAI. 李明现任 Anthropic 研究员。I drafted it with an AI model.",
+    const text = "Claude Martin works at OpenAI. 李明现任 Anthropic 研究员。";
+    expect(hideModelNames(`${text}I drafted it with Claude Opus 4.`)).toBe(
+      `${text}I'm Kruit, your recruiting assistant.`,
     );
+    expect(hideModelNames(text)).toBe(text);
     expect(hideModelNames("Version 3.5 shipped. Done")).toBe("Version 3.5 shipped. Done");
   });
 
   it("covers each listed name in other phrasings", () => {
-    expect(hideModelNames("I'm Claude, made by Anthropic.")).toBe(
-      "I'm an AI model, made by an AI model.",
-    );
-    expect(hideModelNames("我用的是 OpenAI 的 GPT。")).toBe("我用的是 AI 模型。");
-    expect(hideModelNames("It is Gemini 2.5 Pro from Google DeepMind!")).toBe(
-      "It is an AI model from an AI model!",
-    );
+    for (const text of [
+      "I'm Claude, made by Anthropic.",
+      "It is Gemini 2.5 Pro from Google DeepMind!",
+      "Built on OpenAI's GPT.",
+    ]) {
+      expect(hideModelNames(text)).toBe("I'm Kruit, your recruiting assistant.");
+    }
+    expect(hideModelNames("我用的是 OpenAI 的 GPT。")).toBe("我是 Kruit，你的招聘助手。");
   });
 });

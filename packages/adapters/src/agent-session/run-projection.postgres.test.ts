@@ -250,7 +250,7 @@ describePostgres("run projection (PostgreSQL)", () => {
       const saved = await prisma.message.findUniqueOrThrow({ where: { id: message.id } });
       written.push((saved.blocks as { text: string }[])[0]!.text);
     }
-    expect(written).toEqual(["我背后的模型是 AI 模型。李明现任 Anthropic 研究员。", text]);
+    expect(written).toEqual(["我是 Kruit，你的招聘助手。李明现任 Anthropic 研究员。", text]);
   });
 
   it("one run row per Pi operation", async () => {
