@@ -189,6 +189,15 @@ if (!fixtureRole) {
  * A new account signed in in its own browser context, with its Kruit chat: the way the memory
  * check starts (#2047), so nothing an earlier check or run left in a shared chat answers for it.
  */
+/** Deletes the signed-in account with everything it made: it exists only for one check. */
+async function deleteAccount(context, password) {
+  const response = await context.request.post(`${ORIGIN}/api/auth/delete-user`, {
+    headers: { origin: ORIGIN },
+    data: { password },
+    failOnStatusCode: false,
+  });
+  if (!response.ok()) console.log(`test account not deleted: delete-user ${response.status()}`);
+}
 async function freshAccount() {
   const email = `kruit-sim-ui-${Date.now()}-${Math.random().toString(36).slice(2, 6)}@example.com`;
   const password = `Sim-${crypto.randomUUID()}`;
@@ -203,8 +212,9 @@ async function freshAccount() {
   for (const end = Date.now() + 60_000; Date.now() < end; await sleep(3_000)) {
     const page = await rpc("groups/page", { offset: 0, archived: false }, own);
     const chat = page.items.find((group) => group.id.startsWith("recruiting-global-"));
-    if (chat) return { context: own, kruit: chat };
+    if (chat) return { context: own, kruit: chat, password };
   }
+  await deleteAccount(own, password);
   await own.close();
   throw new Error("the new account has no Kruit chat within 60 s");
 }
@@ -236,6 +246,7 @@ try {
     try {
       await multiCase(own, failures);
     } finally {
+      await deleteAccount(own.context, own.password);
       await own.context.close();
     }
   });

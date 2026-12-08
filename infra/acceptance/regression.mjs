@@ -1526,8 +1526,15 @@ try {
     releaseModelAccount("enroll", email, account.userId);
     const user = client();
     await user.auth(email, password);
-    await restrictReleaseIntegrations(user.rpc, account, email);
-    await asAccount.run(user.rpc, () => memoryCase(failures));
+    try {
+      await restrictReleaseIntegrations(user.rpc, account, email);
+      await asAccount.run(user.rpc, () => memoryCase(failures));
+    } finally {
+      // The account exists only for this check: deleted with everything it made.
+      await user
+        .deleteAccount(email, password)
+        .catch((error) => log(`memory: test account not deleted: ${error.message}`));
+    }
   });
 
   async function memoryCase(failures) {
