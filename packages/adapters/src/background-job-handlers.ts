@@ -189,6 +189,7 @@ export function createBackgroundJobHandlers(deps: {
           artifacts: deps.artifacts,
           readEvents: readPeopleSearchEvents,
           notify: (id, seq) => deps.events.notify(id, seq),
+          pace: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
         },
         payload,
       );
