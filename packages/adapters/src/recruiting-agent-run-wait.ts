@@ -349,6 +349,12 @@ export async function waitForRecruitingAgentRun(
     readRun?: (agentRunId: string) => Promise<unknown>;
     readEvents?: typeof readPeopleSearchEvents;
     notify?: ThreadEvents["notify"];
+    /**
+     * Waits out the poll interval inside the job, so the next read starts on time: a job queued
+     * for later starts only at the worker's next idle poll, up to 10 s after it was due (stage
+     * 12-08: a finished search was read 16 s late). Without it the next read is queued for later.
+     */
+    pace?: (ms: number) => Promise<void>;
   },
   payload: BackgroundJobPayloads["recruiting_agent_run.wait"],
   now = Date.now(),
@@ -506,10 +512,16 @@ export async function waitForRecruitingAgentRun(
         });
       }
     }
+    // The read queued above stays as the fallback if this process stops while pacing.
+    const readOnTime = async () => {
+      if (!deps.pace) return;
+      await deps.pace(Math.max(0, now + RECRUITING_AGENT_RUN_POLL_MS - Date.now()));
+      await again(Date.now());
+    };
     const estimate = await readWorkEstimate(deps.prisma, thread.spaceId, payload.agentRunId);
-    if (!estimate?.estimateMs || estimate.reported) return;
+    if (!estimate?.estimateMs || estimate.reported) return readOnTime();
     const due = countdownReportDue(estimate, now);
-    if (!due) return;
+    if (!due) return readOnTime();
     overdue = {
       id: estimate.id,
       due,

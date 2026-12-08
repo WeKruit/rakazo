@@ -189,6 +189,18 @@ describe("people-search agent runs that outlive their turn", () => {
     );
   });
 
+  it("reads a running search again on time, keeping the later read as the fallback", async () => {
+    const test = fixture({ answers: [answer("newest", "running")], provider: "running" });
+    const pace = vi.fn(async (_ms: number) => undefined);
+    await waitForRecruitingAgentRun({ ...test, pace }, payload, Date.now());
+    expect(pace).toHaveBeenCalledTimes(1);
+    const [fallback, onTime] = test.jobs.enqueue.mock.calls.map(
+      (call) => (call as unknown as [{ availableAt: Date; replaceKey: string }])[0],
+    );
+    expect(onTime?.replaceKey).toBe(fallback?.replaceKey);
+    expect(onTime!.availableAt.getTime()).toBeLessThan(fallback!.availableAt.getTime());
+  });
+
   it("reports a verified overrun of the original estimate once, then completion for the same search", async () => {
     const options = {
       answers: [answer("initial", "queued")],
