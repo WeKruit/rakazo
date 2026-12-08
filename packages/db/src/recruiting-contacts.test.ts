@@ -24,16 +24,10 @@ it("projects only the page's owner-scoped saved media and matches the displayed 
     added_at: null,
     last_contacted: null,
     last_replied: null,
-    total: 2,
   });
   const query = vi
     .fn()
-    .mockResolvedValueOnce([{ built_at: new Date() }])
-    .mockResolvedValueOnce([
-      { person_key: "one", total: 2 },
-      { person_key: "two", total: 2 },
-    ])
-    .mockResolvedValueOnce([]) // No recruiter-entered campaign contacts on these roles.
+    .mockResolvedValueOnce([{ built_at: new Date(), people: 2 }])
     .mockResolvedValueOnce([row("one", "Current Co"), row("two", "Other Co")])
     .mockResolvedValueOnce([])
     .mockResolvedValueOnce([
@@ -90,37 +84,32 @@ it("projects only the page's owner-scoped saved media and matches the displayed 
     companyLogoUrl: null,
     schoolLogoUrl: null,
   });
-  const mediaQuery = query.mock.calls[5]![0];
+  const mediaQuery = query.mock.calls[3]![0];
   expect(mediaQuery.text).toMatch(/"spaceId" = \$\d+ AND "ownerUserId" = \$\d+/);
   expect(mediaQuery.text).toContain('"personKey" IN');
   expect(mediaQuery.values).toEqual(["space", "owner", "one", "two"]);
 });
 
-it("reads a page's CRM contacts by identity, then their links, sequences and mail by id", async () => {
+it("reads a page and its total from the read model, counting only a filtered list", async () => {
   const query = vi
     .fn()
-    .mockResolvedValueOnce([{ built_at: new Date() }])
-    .mockResolvedValueOnce([
-      { person_key: "linkedin:/in/ada", total: 3 },
-      { person_key: "em:dee@example.test", total: 3 },
-      { person_key: "crm:contact-1", total: 3 },
-    ])
+    .mockResolvedValueOnce([{ built_at: new Date(), people: 171_000 }])
     .mockResolvedValue([]);
-  await listRecruitingContactsInTransaction(
-    { $queryRaw: query, recruitingRole: { findMany: async () => [] } } as unknown as PrismaClient,
-    { userId: "owner", spaceId: "space" } as Actor,
-    { sort: "name", limit: 50, filters: {} },
-  );
-  // The page itself is an indexed read of the account's read model.
+  const read = (filters: Record<string, unknown>) =>
+    listRecruitingContactsInTransaction(
+      { $queryRaw: query } as unknown as PrismaClient,
+      { userId: "owner", spaceId: "space" } as Actor,
+      { sort: "name", limit: 50, filters },
+    );
+  expect((await read({})).total).toBe(171_000);
+  expect(query).toHaveBeenCalledTimes(2);
   expect((query.mock.calls[1]![0] as { sql: string }).sql).toMatch(/FROM recruiting_contact_people p/);
-  const detail = query.mock.calls[3]![0] as { sql: string; values: unknown[] };
-  expect(detail.sql).toMatch(/matched_crm AS MATERIALIZED/);
-  // Found through the owner + identity index, not by computing every contact's person key.
-  expect(detail.sql).toMatch(/cc\."identityKey" IN \(/);
-  expect(detail.values).toEqual(
-    expect.arrayContaining(["li:linkedin.com/in/ada", "em:dee@example.test", "contact-1"]),
-  );
-  expect(detail.sql).toMatch(/FROM matched_crm k JOIN recruiting_crm_contacts cc/);
-  expect(detail.sql.match(/IN \(SELECT crm_candidate_id FROM matched_crm\)/g)).toHaveLength(2);
-  expect(detail.sql).toMatch(/rc\."contactId" IN \(SELECT id FROM matched_crm\)/);
+  expect((query.mock.calls[1]![0] as { sql: string }).sql).not.toMatch(/count\(/);
+  query.mockReset();
+  query
+    .mockResolvedValueOnce([{ built_at: new Date(), people: 171_000 }])
+    .mockResolvedValueOnce([])
+    .mockResolvedValueOnce([{ total: 12n }]);
+  expect((await read({ contacted: true })).total).toBe(12);
+  expect((query.mock.calls[2]![0] as { sql: string }).sql).toMatch(/SELECT count\(\*\) AS total FROM recruiting_contact_people p/);
 });

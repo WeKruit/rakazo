@@ -85,8 +85,10 @@ is used for large, frequently changing data).
   through graphile-worker's documented `add_job` from SQL with a job key, once per transaction,
   so a burst of writes is one rebuild a few seconds later. Per-person dirty marks were dropped:
   the person key of a CRM row depends on receipts and claimed keys of the whole account.
-- Reads: the page query is an indexed read of that table under row security, then today's
-  detail read for the page's keys. Numbered pages (offset + total) stay: the screen shows page
+- Reads: one indexed read of that table under row security returns the page with everything
+  it shows (display fields, role entries, note key); the unfiltered total is stored with the
+  build, a filtered total is one count. (12-08: re-merging the page's people live cost 0.7–15 s
+  per page under row security, so the projection carries the display columns too.) Numbered pages (offset + total) stay: the screen shows page
   numbers and both are cheap on the indexed table.
 - Reconcile: a read that finds no build, or one older than a day, queues a rebuild; tables
   without a change trigger (CRM role links, chat archive) heal that way. A finished build
