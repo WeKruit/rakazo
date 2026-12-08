@@ -37,6 +37,7 @@ export function InterviewTab({
   candidateEmail,
   threadId,
   onReviewSchedulingPlan,
+  onRequest,
   ...props
 }: RecruitingTabProps & {
   /** Shows only this candidate's interview state and calendar events (the detail panel). */
@@ -47,6 +48,8 @@ export function InterviewTab({
   candidateEmail?: string | null;
   threadId?: string;
   onReviewSchedulingPlan?: (handoff: SchedulingPlanHandoff) => void;
+  /** Sends the recruiter's move or cancel request for an interview to this role's conversation. */
+  onRequest?: (text: string) => void;
 }) {
   const { t } = useLingui();
   const detail = useRecruitingDetail();
@@ -157,15 +160,16 @@ export function InterviewTab({
             </p>
           ) : null}
           {person || !routed ? (
-            <InterviewSchedule events={events} />
+            <InterviewSchedule events={events} onRequest={onRequest} />
           ) : (
-            <RoleInterviewSchedule events={events} />
+            <RoleInterviewSchedule events={events} onRequest={onRequest} />
           )}
           {/* One person's briefing lists their interviews; the week grid is the role page's. */}
           {person ? null : routed ? (
             <RoleInterviewCalendar
               eventId={eventId}
               events={events}
+              onRequest={onRequest}
               contextLabel={ready ? `${ready.roleLabel} · ${ready.clientLabel}` : undefined}
             />
           ) : (
@@ -173,6 +177,7 @@ export function InterviewTab({
               key={eventId}
               initialEventId={eventId}
               events={events}
+              onRequest={onRequest}
               contextLabel={ready ? `${ready.roleLabel} · ${ready.clientLabel}` : undefined}
             />
           )}
@@ -311,12 +316,10 @@ function useOpenInterviewCandidate() {
 }
 
 /** The role page's list, whose candidate links open the person's interview briefing. */
-function RoleInterviewSchedule({
-  events,
-}: {
-  events: Parameters<typeof InterviewSchedule>[0]["events"];
-}) {
-  return <InterviewSchedule events={events} onOpenCandidate={useOpenInterviewCandidate()} />;
+function RoleInterviewSchedule(
+  props: Omit<Parameters<typeof InterviewSchedule>[0], "onOpenCandidate">,
+) {
+  return <InterviewSchedule {...props} onOpenCandidate={useOpenInterviewCandidate()} />;
 }
 
 /** The role page's calendar, whose selected interview links to its candidate's briefing. */
