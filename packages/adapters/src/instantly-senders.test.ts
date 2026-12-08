@@ -27,8 +27,13 @@ vi.mock("@rakazo/core", () =>
 
 // The account's plan and the mailbox pool, as the fixture sets them (account-plans.ts reads both
 // through definer functions this fake database does not run).
-const plan: { limit: number | null; exempt: boolean; pool: string[]; held: () => Promise<number> } =
-  { limit: 2, exempt: false, pool: [], held: async () => 0 };
+const plan: {
+  limit: number | null;
+  exempt: boolean;
+  pool: string[];
+  held: () => Promise<number>;
+  purchased: number;
+} = { limit: 2, exempt: false, pool: [], held: async () => 0, purchased: 0 };
 let claimed: (email: string) => void = () => undefined;
 let released: (email: string) => void = () => undefined;
 vi.mock("@rakazo/db", async (importOriginal) => ({
@@ -41,6 +46,7 @@ vi.mock("@rakazo/db", async (importOriginal) => ({
           planName: "Free trial",
           limits: { mailboxes: plan.limit, contactedPeople: null, shortlist: null },
           used: { mailboxes: await plan.held(), contactedPeople: 0, shortlist: 0 },
+          purchasedMailboxes: plan.purchased,
         },
   ),
   claimPoolMailbox: vi.fn(async (_prisma: unknown, _userId: string, limit: number | null) => {
@@ -99,7 +105,7 @@ function fixture(limit = 2, senderSelfSetup = true) {
     createdAt: Date;
     pooledAt?: Date;
   }[] = [];
-  Object.assign(plan, { limit, exempt: false, pool: [] });
+  Object.assign(plan, { limit, exempt: false, pool: [], purchased: 0 });
   claimed = (email) =>
     assignments.push({
       email,
@@ -980,6 +986,20 @@ it("keeps an account that already sends from its own campaigns' mailbox out of t
   plan.pool.push("pool@product.test");
   await ensureSendingIdentity(f.prisma, f.rest, context, "source", { operation: "read" });
   expect(plan.pool).toEqual(["pool@product.test"]);
+});
+
+it("gives an account each mailbox it paid for on its next mail action", async () => {
+  const f = fixture(3, false);
+  for (const email of ["a@product.test", "b@product.test", "c@product.test", "d@product.test"])
+    f.accounts.set(email, { email, first_name: "Pool", status: 1, setup_pending: false });
+  plan.pool.push("a@product.test", "b@product.test", "c@product.test", "d@product.test");
+  // Free plan (1) plus two paid.
+  plan.purchased = 2;
+  const read = await ensureSendingIdentity(f.prisma, f.rest, context, "source", {
+    operation: "read",
+  });
+  expect((read as { senders: unknown[] }).senders).toHaveLength(3);
+  expect(plan.pool).toEqual(["d@product.test"]);
 });
 
 it("leaves the pool alone for an account plan limits do not apply to", async () => {

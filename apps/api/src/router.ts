@@ -37,6 +37,7 @@ import type {
   TicketChangeNotifier,
 } from "@rakazo/adapters";
 import {
+  accountSendingAddress,
   acquireComputerExecutionLease,
   applyCodexLiveCatalog,
   applyTeachingDesktopInput,
@@ -52,6 +53,7 @@ import {
   cancelComputerRunWork,
   checkpointAndStopComputerWorkspace,
   claimComputerWorkspaceMaintenance,
+  claimPoolMailboxes,
   clearInactiveUserComputerControl,
   codexLiveCatalogsForSpace,
   codexLiveListsModel,
@@ -288,6 +290,7 @@ import {
   resolveSendAttachments,
 } from "./artifacts.js";
 import type { BillingService } from "./billing.js";
+import type { MailboxBillingService } from "./mailbox-billing.js";
 import { botProfileLabelsChanged, commitBotUpdate } from "./bot-update.js";
 import {
   executionBlocksUserTakeover,
@@ -739,6 +742,8 @@ export interface RouterDeps {
   messaging?: { enabled: boolean; providers: string[]; openSignup: boolean };
   /** Present only when the deployment bills; self-hosted installs leave it unset. */
   billing?: BillingService;
+  /** Present only when the deployment sells extra sending mailboxes. */
+  mailboxBilling?: MailboxBillingService;
   env: {
     ticketBoardEnabled?: boolean;
     agentRuntime: string;
@@ -1132,6 +1137,25 @@ export function createRouter(deps: RouterDeps) {
       ),
       portal: authed.billing.portal.handler(async ({ context }) =>
         requireBilling(deps).portal(context.actor),
+      ),
+      mailboxes: authed.billing.mailboxes.handler(async ({ context }) =>
+        deps.mailboxBilling
+          ? deps.mailboxBilling.status(context.actor)
+          : {
+              enabled: false,
+              price: null,
+              quantity: 0,
+              state: "none" as const,
+              currentPeriodEndsAt: null,
+              cancelAtPeriodEnd: false,
+              hasCustomer: false,
+            },
+      ),
+      buyMailboxes: authed.billing.buyMailboxes.handler(async ({ context, input }) =>
+        requireMailboxBilling(deps).buy(context.actor, input.quantity),
+      ),
+      manageMailboxes: authed.billing.manageMailboxes.handler(async ({ context }) =>
+        requireMailboxBilling(deps).manage(context.actor),
       ),
     },
     preferences: {
@@ -5496,6 +5520,15 @@ export function createRouter(deps: RouterDeps) {
         });
         return workspace;
       }),
+      setup: authed.onboarding.setup.handler(async ({ context }) => {
+        const scope = { userId: context.actor.userId, spaceId: context.actor.spaceId };
+        const plan = await accountPlan(deps.prisma, scope.userId);
+        if (plan) await claimPoolMailboxes(deps.prisma, scope);
+        return {
+          sendingAddress: await accountSendingAddress(deps.prisma, scope),
+          sendingIncluded: plan !== null,
+        };
+      }),
       start: authed.onboarding.start.handler(async ({ context, input }) => {
         await startOnboarding(onboardingDeps, context.actor, input.botId);
         return { ok: true as const };
@@ -7118,6 +7151,12 @@ async function meDto(
 function requireBilling(deps: RouterDeps): BillingService {
   if (!deps.billing) throw new ORPCError("NOT_FOUND", { message: "Billing is not enabled" });
   return deps.billing;
+}
+
+function requireMailboxBilling(deps: RouterDeps): MailboxBillingService {
+  if (!deps.mailboxBilling)
+    throw new ORPCError("NOT_FOUND", { message: "Mailbox purchases are not enabled" });
+  return deps.mailboxBilling;
 }
 
 /** The send gate only needs to know whether a model exists; skip the lookups when the deployment provides one. */

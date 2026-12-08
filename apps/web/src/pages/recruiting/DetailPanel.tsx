@@ -368,6 +368,11 @@ export function RecruitingDetailPanel({
     { id: "projects", label: t`Projects`, pattern: /^projects?$/i },
     { id: "courses", label: t`Courses`, pattern: /^(?:courses?|certifications?)$/i },
     { id: "languages", label: t`Languages`, pattern: /^languages?$/i },
+    { id: "publications", label: t`Publications`, pattern: /^publications$/i },
+    { id: "patents", label: t`Patents`, pattern: /^patents$/i },
+    { id: "honors", label: t`Honors & awards`, pattern: /^honors$/i },
+    { id: "volunteering", label: t`Volunteering`, pattern: /^volunteering$/i },
+    { id: "organizations", label: t`Organizations`, pattern: /^organizations$/i },
   ]
     .map((section) => ({
       ...section,

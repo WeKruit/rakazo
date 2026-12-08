@@ -2044,6 +2044,10 @@ msgstr ""
 msgid "Email verification required"
 msgstr "Se requiere verificar el correo"
 
+#: src/pages/Auth.tsx
+msgid "Email verified. Sign in to continue."
+msgstr ""
+
 #. placeholder {0}: draft.candidateEmail
 #: src/pages/shell/useShellRecruiting.ts
 msgid "Email: {0}"
@@ -4719,6 +4723,10 @@ msgstr ""
 msgid "Send"
 msgstr "Enviar"
 
+#: src/pages/Auth.tsx
+msgid "Send a new link"
+msgstr ""
+
 #: src/components/AccountAccess.tsx
 msgid "Send deletion code"
 msgstr "Enviar código de eliminación"
@@ -5987,12 +5995,4 @@ msgstr ""
 
 #: src/pages/recruiting/SequenceEditor.tsx
 msgid "Your saved sequence will stay unchanged."
-msgstr ""
-
-#: src/pages/Auth.tsx
-msgid "Email verified. Sign in to continue."
-msgstr ""
-
-#: src/pages/Auth.tsx
-msgid "Send a new link"
 msgstr ""

@@ -7,6 +7,16 @@ import * as recruiting from "./index.js";
 import { calibrationRoundView } from "./recruiting.js";
 import { createThreadMessageInTransaction, nativeRecruiterDeliveryKey, roleSourceNonce } from "./messages.js";
 
+/** Contacts reads the account's read model; in production the job queue rebuilds it. */
+async function listBuilt(
+  prisma: Parameters<typeof recruiting.buildRecruitingContactPeople>[0],
+  actor: Parameters<typeof recruiting.buildRecruitingContactPeople>[1],
+  input: Parameters<typeof recruiting.listRecruitingContacts>[2],
+) {
+  await recruiting.buildRecruitingContactPeople(prisma, actor);
+  return recruiting.listRecruitingContacts(prisma, actor, input);
+}
+
 const databaseUrl = process.env.DATABASE_URL;
 const describePostgres =
   process.env.VERIFY_DATABASE && databaseUrl ? describe.sequential : describe.skip;
@@ -279,7 +289,7 @@ describePostgres("calibration rounds (PostgreSQL)", () => {
         ["Noah Liu", "noah@example.test"],
       ]),
     );
-    const contacts = await recruiting.listRecruitingContacts(prisma, actor, {
+    const contacts = await listBuilt(prisma, actor, {
       filters: { query: "adam@example.test" },
     });
     expect(contacts.items.map((person) => person.email)).toEqual(["adam@example.test"]);

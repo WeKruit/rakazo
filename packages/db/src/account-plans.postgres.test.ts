@@ -90,6 +90,7 @@ describePostgres("account plans (PostgreSQL)", () => {
       planName: "Free trial",
       limits: { mailboxes: 1, contactedPeople: 20, shortlist: 50 },
       used: { mailboxes: 0, contactedPeople: 0, shortlist: 0 },
+      purchasedMailboxes: 0,
     });
     const campaign = (key: string, link: string, state: Record<string, unknown>) =>
       prisma.recruitingRoleCampaign.create({
@@ -196,6 +197,7 @@ describePostgres("account plans (PostgreSQL)", () => {
       planName: "Free trial",
       limits: { mailboxes: 1, contactedPeople: 20, shortlist: 50 },
       used: { mailboxes: 1, contactedPeople: 18, shortlist: 50 },
+      purchasedMailboxes: 0,
     };
     expect(() => db.requirePlanRoom(plan, "shortlist")).toThrow(
       "Not done: this account's Free trial plan allows 50 shortlisted people and 50 are used.",

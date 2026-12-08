@@ -1289,10 +1289,10 @@ async function carryOntoCurrent(
 
 /**
  * What a requirement change does to the people a role already has (P3: a change does not stale a
- * grade; a re-check reads the profile again only when the recruiter asks). Facts only.
+ * grade; a new or reworded requirement waits for a recheck of those people). Facts only.
  */
 export const REQUIREMENT_CHANGE_PEOPLE_FACT =
-  "People already found for this role keep their grades and their findings for requirements that did not change; a new or reworded requirement is checked for them only when the recruiter asks.";
+  "People already found for this role keep their grades and their findings for requirements that did not change; a new or reworded requirement has no finding for them until a recheck of those people saves one.";
 
 /** Human-only edit of existing criteria; native authorship and the role CAS commit together. */
 export async function editRecruitingCriteria(
@@ -7444,8 +7444,10 @@ export async function listRecruitingCandidateSources(
         syncs.get(`${link.pageId}:${link.rowIndex}`)!.push(projected.get(link.effectId)!);
       const assessments = await readRecruitingAssessments(tx, role.id, [candidate.candidateKey]);
       const roleAssessment = recruitingAssessmentFields(assessments.get(candidate.candidateKey));
+      const savedProfile = (await listRecruitingSavedProfiles(tx, actor, [candidate.candidateKey])).get(candidate.candidateKey);
       return ListRecruitingCandidateSourcesOutput.parse({
         ...(roleAssessment.length ? { roleAssessment } : {}),
+        ...(savedProfile ? { savedProfile } : {}),
         roleId: role.id,
         roleRevisionId: role.currentRevisionId,
         candidateKey: candidate.candidateKey,

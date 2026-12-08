@@ -40,6 +40,7 @@ import {
   GroupSchema,
   IntegrationCatalogResultSchema,
   InternalUsageCostsSchema,
+  MailboxPurchaseStatusSchema,
   McpServerConfigInput,
   McpServerSchema,
   MemoryDocumentSchema,
@@ -358,6 +359,12 @@ export const appContract = {
     status: oc.output(BillingStatusSchema),
     checkout: oc.output(z.object({ url: z.string().url() })),
     portal: oc.output(z.object({ url: z.string().url() })),
+    mailboxes: oc.output(MailboxPurchaseStatusSchema),
+    /** Pays for `quantity` extra mailboxes in all: a checkout to start, else a quantity change. */
+    buyMailboxes: oc
+      .input(z.object({ quantity: z.number().int().min(1).max(100) }))
+      .output(z.object({ url: z.string().url().nullable(), quantity: z.number().int() })),
+    manageMailboxes: oc.output(z.object({ url: z.string().url() })),
   },
   preferences: {
     update: oc.input(z.object({ avatarStyle: AvatarStyleSchema })).output(MeSchema),
@@ -1299,6 +1306,18 @@ export const appContract = {
   },
   onboarding: {
     ensureRecruiting: oc.input(z.object({})).output(z.object({ botId: Id, groupId: Id })),
+    /**
+     * First-run setup facts. Gives an account on a plan its first sending address from the
+     * product's pool if it has none yet (idempotent), then reports the address it sends from.
+     */
+    setup: oc.input(z.object({})).output(
+      z.object({
+        /** The address this account's candidate emails go out from, once it has one. */
+        sendingAddress: z.string().nullable(),
+        /** The product provides this account's sending address (false for internal accounts). */
+        sendingIncluded: z.boolean(),
+      }),
+    ),
     /** Seed the first-run greeting into the bot's thread (focus card is separate). */
     start: oc.input(z.object({ botId: Id })).output(z.object({ ok: z.literal(true) })),
     /** Post the focus choice card when the thread is still idle. */

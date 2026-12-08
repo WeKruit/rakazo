@@ -24,9 +24,9 @@ import {
   IsolationError,
   listRunToolResults,
   lockRecruitingSearchBudget,
-  nativeContactLookupReceipts,
   nativeMcpCreationReceipts,
   Prisma,
+  readContactLookups,
   readRecruitingSearchBudgets,
   reserveRecruitingDiscovery,
   reserveRecruitingRecheck,
@@ -51,11 +51,7 @@ import { roleExclusionSource } from "./source-exclusions.js";
 
 export { isRecruitingCandidateReportField, projectRecruitingCandidateReport } from "@rakazo/core";
 export { mcpObject } from "@rakazo/core/node/approval-effect-key";
-export {
-  nativeContactLookupReceipts,
-  type SavedContactLookups,
-  savedContactLookups,
-} from "@rakazo/db";
+export { foldContactLookups, readContactLookups, type SavedContactLookups } from "@rakazo/db";
 
 /** The grades a search gives a person it found, in the words Results already reads. */
 export const PEOPLE_MATCH_TIERS = ["Strong", "Promising", "Uncertain", "Partial"] as const;
@@ -745,15 +741,20 @@ export async function recordAgentRunCost(
 /** Reads already running, so parallel candidate lists in one turn share one read. */
 const lookupsInFlight = new Map<string, Promise<SavedContactLookups>>();
 
-/** What this account's contact lookups did, across its lookup connections and every role. */
+/**
+ * What this account's contact lookups did, across its lookup connections and every role.
+ * `personKeys` (LinkedIn keys or saved person keys) reads only those people.
+ */
 export function lookedUpContacts(
   prisma: PrismaClient,
   actor: Pick<AdapterContext, "userId" | "spaceId">,
+  personKeys?: Iterable<string>,
 ): Promise<SavedContactLookups> {
-  const key = `${actor.spaceId}\u0000${actor.userId}`;
+  const keys = personKeys ? [...new Set(personKeys)].sort() : undefined;
+  const key = `${actor.spaceId}\u0000${actor.userId}\u0000${keys?.join("\u0000") ?? "*"}`;
   let read = lookupsInFlight.get(key);
   if (!read) {
-    read = readLookedUpContacts(prisma, actor).finally(() => lookupsInFlight.delete(key));
+    read = readLookedUpContacts(prisma, actor, keys).finally(() => lookupsInFlight.delete(key));
     lookupsInFlight.set(key, read);
   }
   // Callers add to what they get, so each one gets its own copy.
@@ -767,9 +768,10 @@ export function lookedUpContacts(
 async function readLookedUpContacts(
   prisma: PrismaClient,
   actor: Pick<AdapterContext, "userId" | "spaceId">,
+  personKeys?: readonly string[],
 ) {
-  const saved = await nativeContactLookupReceipts(prisma, actor);
-  await importedContactEmails(prisma, actor, saved.emails);
+  const saved = await readContactLookups(prisma, actor, personKeys ? { personKeys } : {});
+  await importedContactEmails(prisma, actor, saved.emails, personKeys);
   return saved;
 }
 
@@ -782,11 +784,30 @@ async function importedContactEmails(
   prisma: PrismaClient,
   actor: Pick<AdapterContext, "userId" | "spaceId">,
   into: Map<string, FoundEmail[]>,
+  personKeys?: readonly string[],
 ) {
+  if (personKeys && !personKeys.length) return;
+  const wanted = personKeys ? new Set(personKeys) : undefined;
+  // A saved LinkedIn person's key is its LinkedIn key; other rows match by their own key.
+  const people = personKeys
+    ? {
+        OR: [
+          { candidateKey: { in: [...personKeys] } },
+          // As typed or percent-encoded in the list; the key read below confirms the person.
+          ...personKeys.flatMap((person) => {
+            const handle = person.startsWith("linkedin:/in/") ? person.slice("linkedin:/in/".length) : "";
+            return [...new Set([handle, encodeURIComponent(handle)])].flatMap((spelled) =>
+              spelled ? [{ linkedinUrl: { contains: `/in/${spelled}`, mode: "insensitive" as const } }] : [],
+            );
+          }),
+        ],
+      }
+    : {};
   // Each imported row keeps the address the list gave, on the list's own saved page.
   const rows = await prisma.recruitingCandidateOccurrence.findMany({
     where: {
       email: { not: null },
+      ...people,
       page: {
         effect: {
           spaceId: actor.spaceId,
@@ -803,7 +824,7 @@ async function importedContactEmails(
   });
   for (const row of rows) {
     const key = linkedinPersonKey(row.linkedinUrl) ?? row.candidateKey;
-    if (!row.email || into.has(key)) continue;
+    if (!row.email || into.has(key) || (wanted && !wanted.has(key))) continue;
     into.set(key, [{ address: row.email, type: "personal", status: null }]);
   }
 }

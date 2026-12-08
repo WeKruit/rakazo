@@ -122,6 +122,25 @@ export function recruitingCompletionMessage(
 ${asked}`;
 }
 
+/** The recruiter's own words for a request, as delivered to the role. */
+async function recruiterRequestText(tx: Prisma.TransactionClient, threadId: string, requestId: string) {
+  const request = await tx.message.findFirst({
+    where: {
+      threadId,
+      role: "user",
+      botId: null,
+      externalTranscriptFor: null,
+      OR: [
+        { id: requestId },
+        { clientNonce: roleSourceNonce(nativeRecruiterDeliveryKey(requestId)) },
+      ],
+    },
+    select: { blocks: true },
+  });
+  return ((request?.blocks ?? []) as MessageBlock[]).flatMap(block =>
+    block.kind === "text" ? [block.text] : []).join("\n");
+}
+
 export function recruitingAgentRunEndedPrompt(agentRunId: string, status: string): string {
   // Facts only, like a background-task notification: what to do with it is the skill's.
   return `Your people-search agent run ${agentRunId} has ended at the provider with status ${status}. Nobody asked for this message: it is a notice about your own work.`;
@@ -390,10 +409,11 @@ export async function waitForRecruitingAgentRun(
   const terminal = peopleSearchRunEnded(mcpObject(saved)?.status);
   const bound = binding?.runId === payload.agentRunId ? binding : undefined;
   const discovery = bound?.requestId && !bound.candidateKeys.length ? bound : undefined;
-  const outstanding =
-    bound && (terminal || discovery)
-      ? (await uncollectedRecruitingSearches(deps.prisma, 1, bound.creationKey)).length > 0
-      : false;
+  // Every bound run, a discovery search or a re-check of named people, is collected by this job
+  // once it ends; a re-check is not a discovery, so it must not wait for its stored status.
+  const outstanding = bound
+    ? (await uncollectedRecruitingSearches(deps.prisma, 1, bound.creationKey)).length > 0
+    : false;
   if (discovery && !outstanding) return skipped("stopped or collected");
   const recoverTerminal = terminal && outstanding;
   if (!runningAgentRunId(saved) && !recoverTerminal) {
@@ -565,21 +585,7 @@ export async function waitForRecruitingAgentRun(
         return null;
       }
       fulfilledInResults = facts.calibrated && facts.progress.remaining === 0;
-      const request = await tx.message.findFirst({
-        where: {
-          threadId: thread.id,
-          role: "user",
-          botId: null,
-          externalTranscriptFor: null,
-          OR: [
-            { id: discovery.requestId },
-            { clientNonce: roleSourceNonce(nativeRecruiterDeliveryKey(discovery.requestId)) },
-          ],
-        },
-        select: { blocks: true },
-      });
-      const asked = ((request?.blocks ?? []) as MessageBlock[]).flatMap(block =>
-        block.kind === "text" ? [block.text] : []).join("\n");
+      const asked = await recruiterRequestText(tx, thread.id, discovery.requestId);
       if (observed.rows) {
         // Whether each person's full profile is already saved (the search's own page saves them),
         // so the role does not tell the recruiter a profile is missing (ref-18).
@@ -608,6 +614,24 @@ export async function waitForRecruitingAgentRun(
           discovery.requestId,
         );
       }
+    } else if (observed && bound?.requestId && bound.candidateKeys.length && status === "completed") {
+      // A collected re-check carries the same request facts as a collected discovery: the count
+      // under the current requirements and the recruiter's original message.
+      const facts = (await roleRequestFacts(tx, key, [bound.roleId]))
+        .get(bound.roleId);
+      if (facts)
+        deliveryText = `${text} Re-checked people, as saved in Results: ${JSON.stringify(
+          bound.candidateKeys.map((candidateKey) => ({
+            candidateKey,
+            qualification: facts.candidates.get(candidateKey)?.state ?? "unknown",
+            unconfirmedRequirements: facts.openRequirements.get(candidateKey) ?? [],
+          })),
+        )}. ${recruitingCompletionMessage(
+          facts.progress,
+          undefined,
+          facts.calibrated && facts.progress.remaining === 0,
+          await recruiterRequestText(tx, thread.id, bound.requestId),
+        )}`;
     }
     const wakeKey =
       observed && bound

@@ -444,6 +444,7 @@ export async function startWorker(remoteConnectors?: RemoteConnectorDependencies
     email,
     webOrigin: process.env.WEB_ORIGIN ?? "http://127.0.0.1:5173",
     leadership: createPostgresReconciliationLeadership(sessionPool),
+    alerts: { jobs: inMemoryJobs ? undefined : pool, apiUrl: process.env.API_URL },
     reconcileCloudAgents: () => reconcileCloudAgents({ prisma, jobs, cloudAgent }),
     reconcileComputerUpdates: () => reconcileComputerUpdates({ prisma, jobs }),
   });

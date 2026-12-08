@@ -2044,6 +2044,10 @@ msgstr "邮件会话"
 msgid "Email verification required"
 msgstr "需要验证邮箱"
 
+#: src/pages/Auth.tsx
+msgid "Email verified. Sign in to continue."
+msgstr "邮箱已验证，请登录。"
+
 #. placeholder {0}: draft.candidateEmail
 #: src/pages/shell/useShellRecruiting.ts
 msgid "Email: {0}"
@@ -4719,6 +4723,10 @@ msgstr "选定岗位 · 按人去重"
 msgid "Send"
 msgstr "发送"
 
+#: src/pages/Auth.tsx
+msgid "Send a new link"
+msgstr "重新发送链接"
+
 #: src/components/AccountAccess.tsx
 msgid "Send deletion code"
 msgstr "发送删除验证码"
@@ -5988,11 +5996,3 @@ msgstr "你的套餐最多可加入 {allowed} 位候选名单。"
 #: src/pages/recruiting/SequenceEditor.tsx
 msgid "Your saved sequence will stay unchanged."
 msgstr "已保存的邮件序列将保持不变。"
-
-#: src/pages/Auth.tsx
-msgid "Email verified. Sign in to continue."
-msgstr "邮箱已验证，请登录。"
-
-#: src/pages/Auth.tsx
-msgid "Send a new link"
-msgstr "重新发送链接"
