@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { SdkHttpError } from "@modelcontextprotocol/client";
 import type {
   AdapterContext,
@@ -118,7 +118,7 @@ import {
   sharedInstantlyAccount,
   unconnectedOutreachMail,
 } from "./platform-mcp-credential.js";
-import { ProviderLimitPause, providerLimitMessage } from "./provider-limit.js";
+import { ProviderLimitPause, ProviderSpacing, providerLimitMessage } from "./provider-limit.js";
 import { FindEmailsInput, findEmails } from "./recruiting/candidates/contact-lookup.js";
 import {
   callPeopleSearchRun,
@@ -859,6 +859,8 @@ export class McpConnector implements ConnectorProvider {
    */
   /** Connections whose provider answered 429, left alone until its limit window ends. */
   private readonly providerLimits = new ProviderLimitPause();
+  /** Instantly's email list allows 20 calls a minute per workspace; this process uses at most 15. */
+  private readonly instantlyEmailListSpacing = new ProviderSpacing(4_000);
   private readonly discoveryFailures = new Map<
     string,
     {
@@ -3014,7 +3016,8 @@ export class McpConnector implements ConnectorProvider {
       const input = historyInput ?? mailboxInput ?? contactInput!;
       const authorize = () => this.authorizeInstantlyRest(call, context, redactions);
       const credential = await authorize();
-      const limitKey = `instantly-rest ${credential.server.id} ${credential.secretId}`;
+      // Instantly's limits are per workspace, which every account on the deployment's key shares.
+      const limitKey = `instantly-rest ${createHash("sha256").update(credential.key).digest("hex").slice(0, 16)}`;
       const limitedUntil = this.providerLimits.until(limitKey);
       if (limitedUntil) {
         yield { type: "error", message: providerLimitMessage("The email service", limitedUntil) };
@@ -3187,6 +3190,9 @@ export class McpConnector implements ConnectorProvider {
           ? "REST mailbox page"
           : "REST contact page";
       await assertAuthorized();
+      // An emulated network (tests, the local emulator) has no provider allowance to spread.
+      if (!this.options.network?.fetch)
+        await this.instantlyEmailListSpacing.take(limitKey, context.signal);
       const response = await safeFetch(url, {
         method: "GET",
         headers: { authorization: `Bearer ${credential.key}` },

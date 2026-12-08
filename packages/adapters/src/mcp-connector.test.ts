@@ -504,6 +504,32 @@ describe("local native Instantly thread history", () => {
       await f.connector.close();
     }
   });
+  // 12-08 prod: the email list's per-workspace limit answered 429, and every other account on the
+  // same workspace key kept reading because the pause was kept per connection.
+  it("pauses every connection on the same workspace key after the email list answers 429", async () => {
+    const f = fixture();
+    const contactRoute = { ...route, toolName: "native_instantly_search_contact_emails" };
+    f.state.mailboxes = ["team@example.test"];
+    f.state.page = { items: [] };
+    try {
+      await f.connector.discoverTools(f.context as never);
+      f.state.status = 429;
+      await f.collect({ email: "ada@example.test" }, contactRoute);
+      const listed = () =>
+        f.rest.mock.calls.filter((call) => new URL(logicalHref(...call)).pathname === "/api/v2/emails")
+          .length;
+      expect(listed()).toBe(1);
+      // Another connection holding the same workspace key.
+      f.server.secretId = "key-2";
+      f.state.status = 200;
+      expect(await f.collect({ email: "ada@example.test" }, contactRoute)).toMatchObject([
+        { type: "error", message: expect.stringContaining("no requests left for now") },
+      ]);
+      expect(listed()).toBe(1);
+    } finally {
+      await f.connector.close();
+    }
+  });
   // 11-11 staging: a fresh account's first email read came back "failed during authorization",
   // and the agent told the recruiter it could not send.
   it("answers a contact lookup on an account that never sent with no history, not a failure", async () => {

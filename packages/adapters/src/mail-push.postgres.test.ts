@@ -31,8 +31,8 @@ it.skipIf(process.env.VERIFY_DATABASE !== "1" || !url)(
       );
       expect(results).toEqual(
         expect.arrayContaining([
-          { added: 0, removed: 0 },
-          { added: 1, removed: 0 },
+          { added: 0, removed: 0, resumed: 0 },
+          { added: 1, removed: 0, resumed: 0 },
         ]),
       );
     } finally {
