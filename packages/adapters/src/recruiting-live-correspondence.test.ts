@@ -167,6 +167,7 @@ describe("live role correspondence", () => {
         },
       ],
       result: { structuredContent: { id: "booked" } },
+      updatedAt: new Date(0),
     };
     vi.mocked(prisma.externalEffect.findMany).mockImplementation((async (query: {
       where: { OR?: unknown };
@@ -208,6 +209,71 @@ describe("live role correspondence", () => {
     events = [event("booked", "cancelled", "typed@example.test")];
     expect(await read("typed-email-cancelled-user")).toEqual([
       { id: "calendar:booked", status: "cancelled", roleAssociation: "booking" },
+    ]);
+  });
+  it("reads the calendar again after this conversation moves or cancels an interview", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-08T12:00:00Z"));
+    const { prisma } = fixture();
+    const write = (toolName: string, args: Record<string, unknown>, result: unknown) => ({
+      request: [
+        "__rakazoCatalogTool",
+        "direct",
+        {
+          route: { connectorId: "mcp", resourceId: "calendar", resourceRevision: 1, toolName },
+          args,
+        },
+      ],
+      result,
+      updatedAt: new Date(),
+    });
+    const at = (start: string) => ({
+      id: "iv",
+      status: "confirmed",
+      summary: "Riley interview",
+      start: { dateTime: start, timeZone: "America/Chicago" },
+      end: { dateTime: start.replace(":00:00Z", ":30:00Z") },
+      attendees: [{ email: "candidate@example.test" }],
+    });
+    let writes: unknown[] = [];
+    vi.mocked(prisma.externalEffect.findMany).mockImplementation((async (query: {
+      where: { OR?: unknown };
+    }) => (query.where.OR ? writes : [])) as never);
+    let events = [at("2026-12-10T15:00:00Z")];
+    const execute = vi.fn(async function* () {
+      yield { type: "result", data: { structuredContent: { events } } } as const;
+    });
+    const deps = { prisma, connectors: { execute } as Pick<ConnectorProvider, "execute"> };
+    const read = async () => {
+      const output = empty();
+      await refreshRecruitingCorrespondence(
+        deps,
+        { ...actor, userId: "moved-user" },
+        { roleId: "role", threadId: "thread", view: "interview" },
+        [source("calendar")],
+        output,
+      );
+      return output.events.map(({ id, start, status }) => ({ id, start, status }));
+    };
+    expect(await read()).toEqual([
+      { id: "calendar:iv", start: "2026-12-10T15:00:00Z", status: "booked" },
+    ]);
+    vi.advanceTimersByTime(5000);
+    events = [at("2026-12-11T16:00:00Z")];
+    // Within the fresh window and with no change by this conversation, the read is reused.
+    expect((await read())[0]?.start).toBe("2026-12-10T15:00:00Z");
+    vi.advanceTimersByTime(1000);
+    const moved = at("2026-12-11T16:00:00Z");
+    writes = [write("update_event", { eventId: "iv" }, { structuredContent: moved })];
+    expect(await read()).toEqual([
+      { id: "calendar:iv", start: "2026-12-11T16:00:00Z", status: "booked" },
+    ]);
+    expect(execute).toHaveBeenCalledTimes(2);
+    vi.advanceTimersByTime(1000);
+    events = [];
+    writes = [write("delete_event", { eventId: "iv" }, { content: [] }), ...writes];
+    expect(await read()).toEqual([
+      { id: "calendar:iv", start: "2026-12-11T16:00:00Z", status: "cancelled" },
     ]);
   });
   it.each([true, false])(

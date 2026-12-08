@@ -633,6 +633,14 @@ msgstr "Ask before sending external email"
 msgid "Ask first"
 msgstr "Ask first"
 
+#: src/pages/recruiting/InterviewChange.tsx
+msgid "Ask to cancel"
+msgstr "Ask to cancel"
+
+#: src/pages/recruiting/InterviewChange.tsx
+msgid "Ask to move"
+msgstr "Ask to move"
+
 #: src/components/LiveWork.tsx
 msgid "Asking a specialist"
 msgstr "Asking a specialist"
@@ -880,6 +888,10 @@ msgstr "Campaign not synced"
 msgid "Cancel"
 msgstr "Cancel"
 
+#: src/pages/recruiting/InterviewChange.tsx
+msgid "Cancel interview"
+msgstr "Cancel interview"
+
 #: src/pages/shell/bot-panel.tsx
 msgid "Cancel new bot"
 msgstr "Cancel new bot"
@@ -895,6 +907,10 @@ msgstr "Cancel new role"
 #: src/components/LiveWork.tsx
 msgid "Cancel task"
 msgstr "Cancel task"
+
+#: src/pages/recruiting/InterviewChange.tsx
+msgid "Cancel the interview \"{title}\" with {guests} on {on} ({zone}). Delete the existing calendar event so its guests are told."
+msgstr "Cancel the interview \"{title}\" with {guests} on {on} ({zone}). Delete the existing calendar event so its guests are told."
 
 #: src/pages/BillingSettingsPanel.tsx
 msgid "Canceled"
@@ -979,6 +995,10 @@ msgstr "Card view"
 msgid "Certifications"
 msgstr "Certifications"
 
+#: src/pages/recruiting/InterviewSchedule.tsx
+msgid "Change in role"
+msgstr "Change in role"
+
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Change password"
 msgstr "Change password"
@@ -990,6 +1010,10 @@ msgstr "Change the address"
 #: src/pages/recruiting/InterviewCalendar.tsx
 msgid "Change the date range or status to review saved records. Empty space does not confirm availability."
 msgstr "Change the date range or status to review saved records. Empty space does not confirm availability."
+
+#: src/pages/recruiting/InterviewChange.tsx
+msgid "Change time"
+msgstr "Change time"
 
 #: src/pages/recruiting/RecruitingRoleTab.tsx
 msgid "Changes could not be saved."
@@ -3176,6 +3200,7 @@ msgstr "Interval unit"
 #: src/pages/recruiting/AccountRecruitingView.tsx
 #: src/pages/recruiting/DetailPanel.tsx
 #: src/pages/recruiting/HomeDashboard.tsx
+#: src/pages/recruiting/InterviewChange.tsx
 #: src/pages/recruiting/InterviewSchedule.tsx
 #: src/pages/recruiting/InterviewTab.tsx
 #: src/pages/RecruitingCorrespondence.tsx
@@ -3214,6 +3239,10 @@ msgstr "Isolated preview — no access to your account"
 msgid "Its conversation, files, and routines will be permanently deleted. Bots it created stay in your list."
 msgstr "Its conversation, files, and routines will be permanently deleted. Bots it created stay in your list."
 
+#: src/pages/recruiting/InterviewChange.tsx
+msgid "its guests"
+msgstr "its guests"
+
 #: src/pages/recruiting/RecruitingRoleTab.tsx
 msgid "JD"
 msgstr "JD"
@@ -3245,6 +3274,10 @@ msgstr "Job Posting"
 #: src/pages/ActivityList.tsx
 msgid "just now"
 msgstr "just now"
+
+#: src/pages/recruiting/InterviewChange.tsx
+msgid "Keep"
+msgstr "Keep"
 
 #: src/pages/shell/dialogs.tsx
 msgid "Keep memories"
@@ -3674,6 +3707,14 @@ msgstr "More options"
 msgid "More sources"
 msgstr "More sources"
 
+#: src/pages/recruiting/InterviewChange.tsx
+msgid "Move the interview \"{title}\" with {guests} from {from} to {to} ({zone}), keeping its {minutes} minutes. Update the existing calendar event and keep its guests."
+msgstr "Move the interview \"{title}\" with {guests} from {from} to {to} ({zone}), keeping its {minutes} minutes. Update the existing calendar event and keep its guests."
+
+#: src/pages/recruiting/InterviewChange.tsx
+msgid "Move the interview \"{title}\" with {guests} from {from} to {to} ({zone}). Update the existing calendar event and keep its guests."
+msgstr "Move the interview \"{title}\" with {guests} from {from} to {to} ({zone}). Update the existing calendar event and keep its guests."
+
 #: src/pages/shell/dialogs.tsx
 msgid "Move them to your shared memory."
 msgstr "Move them to your shared memory."
@@ -3787,6 +3828,10 @@ msgstr "New skill"
 #: src/pages/shell/dialogs.tsx
 msgid "New space"
 msgstr "New space"
+
+#: src/pages/recruiting/InterviewChange.tsx
+msgid "New time ({zone})"
+msgstr "New time ({zone})"
 
 #: src/pages/recruiting/CrmHistory.tsx
 #: src/pages/recruiting/DetailPanel.tsx
