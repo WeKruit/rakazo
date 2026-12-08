@@ -852,6 +852,9 @@ model Message {
   externalTranscriptFor  ExternalMessage?
   embedding        MessageEmbedding?
   thinking         MessageThinking?
+  /// Rating and reasons this reaction message carries, when it is a 👍 or 👎.
+  feedback         MessageFeedback?  @relation("FeedbackReaction")
+  ratedBy          MessageFeedback[] @relation("FeedbackTarget")
   createdAt        DateTime  @default(now())
   /// Bumped on every change, so a resident history copy can tell which rows to re-read.
   updatedAt        DateTime  @default(now()) @updatedAt
@@ -879,6 +882,29 @@ model MessageThinking {
   createdAt DateTime @default(now())
 
   @@map("message_thinking")
+}
+
+/// A person's 👍 or 👎 on a reply, with what went wrong. The reaction message stays the
+/// conversation record the agent reads; this row is what operators count across accounts.
+model MessageFeedback {
+  id                String   @id @default(cuid())
+  reactionMessageId String   @unique
+  reactionMessage   Message  @relation("FeedbackReaction", fields: [reactionMessageId], references: [id], onDelete: Cascade)
+  messageId         String
+  message           Message  @relation("FeedbackTarget", fields: [messageId], references: [id], onDelete: Cascade)
+  threadId          String
+  spaceId           String
+  userId            String
+  /// up | down
+  rating            String
+  reasons           String[] @default([])
+  note              String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @default(now()) @updatedAt
+
+  @@index([createdAt, id])
+  @@index([messageId])
+  @@map("message_feedback")
 }
 
 /// Meaning vector of a message's searchable text, for history search when no words match.

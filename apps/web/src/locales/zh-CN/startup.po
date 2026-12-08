@@ -461,6 +461,8 @@ msgid "All accounts"
 msgstr "全部账户"
 
 #. placeholder {0}: data.windowDays
+#. placeholder {0}: report.windowDays
+#: src/pages/FeedbackSettingsPanel.tsx
 #: src/pages/WorkMetricsSettingsPanel.tsx
 msgid "All accounts, last {0} days"
 msgstr "所有账号，最近 {0} 天"
@@ -719,6 +721,14 @@ msgstr "后台任务"
 msgid "Background tasks"
 msgstr "后台任务"
 
+#: src/pages/FeedbackSettingsPanel.tsx
+msgid "Bad replies"
+msgstr "差评回复"
+
+#: src/pages/FeedbackSettingsPanel.tsx
+msgid "Bad reply"
+msgstr "差评"
+
 #: src/pages/shell/effort-picker.tsx
 msgid "Balanced"
 msgstr "均衡"
@@ -899,6 +909,10 @@ msgstr "人选整条记录来源"
 #: src/pages/shell/RecruitingNavigation.tsx
 msgid "Candidates"
 msgstr "候选人"
+
+#: src/pages/shell/ReplyFeedbackForm.tsx
+msgid "Candidates don't fit"
+msgstr "候选人不合适"
 
 #: src/pages/recruiting/CandidateDirectory.tsx
 #: src/pages/recruiting/RecruitingEvidenceTab.tsx
@@ -1395,6 +1409,10 @@ msgstr "无法加载联系人。"
 msgid "Could not load earlier messages. Try again."
 msgstr "无法加载更早的邮件。请重试。"
 
+#: src/pages/FeedbackSettingsPanel.tsx
+msgid "Could not load feedback"
+msgstr "无法加载反馈"
+
 #: src/components/integrations/IntegrationSetup.tsx
 msgid "Could not load integrations"
 msgstr "无法加载集成"
@@ -1820,6 +1838,10 @@ msgstr "桌面应用"
 #: src/components/DesktopUpdates.tsx
 msgid "Desktop update"
 msgstr "桌面应用更新"
+
+#: src/pages/shell/ReplyFeedbackForm.tsx
+msgid "Didn't do what I asked"
+msgstr "没按我说的做"
 
 #: src/pages/recruiting/TalentInsights.tsx
 msgid "Dimension"
@@ -2360,6 +2382,14 @@ msgstr "好的例子"
 msgid "Good example: {name}"
 msgstr "合适：{name}"
 
+#: src/pages/FeedbackSettingsPanel.tsx
+msgid "Good replies"
+msgstr "好评回复"
+
+#: src/pages/FeedbackSettingsPanel.tsx
+msgid "Good reply"
+msgstr "好评"
+
 #: src/pages/shell/ShellConversation.tsx
 #: src/pages/shell/ShellPanelContent.tsx
 msgid "Group"
@@ -2674,6 +2704,10 @@ msgstr "正在加载统计…"
 #: src/pages/InternalCostsSettingsPanel.tsx
 msgid "Loading costs…"
 msgstr "正在加载费用…"
+
+#: src/pages/FeedbackSettingsPanel.tsx
+msgid "Loading feedback…"
+msgstr "正在加载反馈…"
 
 #: src/pages/WorkMetricsSettingsPanel.tsx
 msgid "Loading metrics…"
@@ -3126,6 +3160,10 @@ msgstr "还没有发出邮件。"
 msgid "No evidence provided."
 msgstr "未提供证据。"
 
+#: src/pages/FeedbackSettingsPanel.tsx
+msgid "No feedback yet"
+msgstr "还没有反馈"
+
 #: src/pages/recruiting/InboxTab.tsx
 msgid "No loaded candidates match these filters."
 msgstr "已加载的候选人中没有符合这些筛选条件的结果。"
@@ -3525,6 +3563,10 @@ msgstr "原收件人：{0}"
 #: src/pages/shell/useShellRecruiting.ts
 msgid "Original sender: {0}"
 msgstr "原发件人：{0}"
+
+#: src/pages/shell/ReplyFeedbackForm.tsx
+msgid "Other"
+msgstr "其他"
 
 #: src/pages/recruiting/SequenceRuns.tsx
 msgid "Out of office"
@@ -4238,6 +4280,7 @@ msgstr "重启后已恢复"
 #: src/components/BackgroundTasks.tsx
 #: src/components/StageTranscript.tsx
 #: src/pages/Auth.tsx
+#: src/pages/FeedbackSettingsPanel.tsx
 #: src/pages/InternalCostsSettingsPanel.tsx
 #: src/pages/recruiting/AccountSequences.tsx
 #: src/pages/recruiting/AllContacts.tsx
@@ -4719,6 +4762,7 @@ msgstr "选定岗位 · 按人去重"
 
 #: src/components/MailReplyAskContent.tsx
 #: src/pages/shell/Composer.tsx
+#: src/pages/shell/ReplyFeedbackForm.tsx
 #: src/pages/shell/StackedConversation.tsx
 msgid "Send"
 msgstr "发送"
@@ -4960,6 +5004,7 @@ msgstr "收起标准"
 msgid "Show less"
 msgstr "收起"
 
+#: src/pages/FeedbackSettingsPanel.tsx
 #: src/pages/recruiting/AssessmentCard.tsx
 #: src/pages/recruiting/SkillEvidence.tsx
 msgid "Show more"
@@ -5030,6 +5075,7 @@ msgstr "技能"
 
 #: src/components/integrations/IntegrationSetup.tsx
 #: src/pages/Shell.tsx
+#: src/pages/shell/ReplyFeedbackForm.tsx
 msgid "Skip"
 msgstr "跳过"
 
@@ -5212,6 +5258,10 @@ msgstr "未提供收到回复后的停止设置。"
 msgid "Stopped"
 msgstr "已停止"
 
+#: src/pages/shell/ReplyFeedbackForm.tsx
+msgid "Stopped before finishing"
+msgstr "没做完就停了"
+
 #: src/pages/WorkMetricsSettingsPanel.tsx
 msgid "Stopped by a person"
 msgstr "被人工停止"
@@ -5318,6 +5368,14 @@ msgstr "同事回复"
 #: src/pages/WorkMetricsSettingsPanel.tsx
 msgid "Teamwork"
 msgstr "协作"
+
+#: src/pages/shell/ReplyFeedbackForm.tsx
+msgid "Tell us more"
+msgstr "补充说明"
+
+#: src/pages/shell/ReplyFeedbackForm.tsx
+msgid "Tell us more (optional)"
+msgstr "补充说明（可选）"
 
 #: src/pages/recruiting/shared.tsx
 msgid "Temporarily unavailable"
@@ -5541,6 +5599,10 @@ msgstr "今天"
 #: src/pages/InternalCostsSettingsPanel.tsx
 msgid "Tokens"
 msgstr "Token"
+
+#: src/pages/shell/ReplyFeedbackForm.tsx
+msgid "Too long or unclear"
+msgstr "太长或不清楚"
 
 #: src/pages/recruiting/TalentInsights.tsx
 msgid "Top locations"
@@ -5909,6 +5971,10 @@ msgstr "联系候选人时可以说明什么薪资范围？"
 msgid "What to return"
 msgstr "返回什么"
 
+#: src/pages/shell/ReplyFeedbackForm.tsx
+msgid "What went wrong?"
+msgstr "哪里不对？"
+
 #: src/components/teach/SkillDraftCard.tsx
 msgid "When to use"
 msgstr "何时使用"
@@ -5943,6 +6009,10 @@ msgstr "处理中…"
 #: src/pages/recruiting/AssessmentCard.tsx
 msgid "Worth checking"
 msgstr "需要留意"
+
+#: src/pages/shell/ReplyFeedbackForm.tsx
+msgid "Wrong facts"
+msgstr "事实有误"
 
 #: src/pages/recruiting/SequenceRuns.tsx
 msgid "Wrong person"

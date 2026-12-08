@@ -641,6 +641,7 @@ export const RU_MESSAGES: Record<string, string> = {
   "Waiting for sign-in…": "Ожидание входа в систему…",
   "Waiting for this bot’s response.": "Ожидание ответа этого бота.",
   "Waiting…": "Ожидание…",
+  "What went wrong?": "Что пошло не так?",
   "What this bot is for": "Для чего нужен этот бот",
   "While agents are working": "Пока агенты работают",
   Working: "Выполняется",

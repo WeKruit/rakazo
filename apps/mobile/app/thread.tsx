@@ -2121,13 +2121,28 @@ function Thread({ sessionEpoch }: { sessionEpoch: number }) {
     const targetBotId = botId;
     const targetGroupId = groupId;
     if (!targetBotId && !targetGroupId) return;
-    try {
-      await rpc("threads/react", {
+    const react = (clientNonce: string, note?: string) =>
+      rpc("threads/react", {
         ...(targetGroupId ? { groupId: targetGroupId } : { botId: targetBotId! }),
         messageId: message.id,
         reaction,
-        clientNonce: newClientNonce(),
+        clientNonce,
+        ...(note ? { feedback: { reasons: [], note } } : {}),
       });
+    try {
+      const clientNonce = newClientNonce();
+      await react(clientNonce);
+      // As in ChatGPT and Claude, a 👎 asks what went wrong; Alert.prompt is iOS-only.
+      if (reaction === "👎" && Platform.OS === "ios")
+        Alert.prompt(t("What went wrong?"), undefined, [
+          { text: t("Skip"), style: "cancel" },
+          {
+            text: t("Send"),
+            onPress: (note?: string) => {
+              if (note?.trim()) void react(clientNonce, note.trim()).catch(() => undefined);
+            },
+          },
+        ]);
     } catch (err) {
       if (!isCurrentTarget(targetBotId, targetGroupId)) return;
       Alert.alert(t("Could not update reaction"), errorText(err, t("Try again.")));

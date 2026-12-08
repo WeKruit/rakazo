@@ -5,6 +5,7 @@ import type {
   AskAnswer,
   Bot,
   Me,
+  MessageFeedbackDetail,
   MessageReaction,
   RecruitingCorrespondenceReference,
   ThreadMessage,
@@ -215,7 +216,11 @@ export function useShellMessages({
     [],
   );
   const reactToMessage = useCallback(
-    async (message: ThreadMessage, reaction: MessageReaction) => {
+    async (
+      message: ThreadMessage,
+      reaction: MessageReaction,
+      options: { clientNonce?: string; feedback?: MessageFeedbackDetail } = {},
+    ) => {
       const botId = activeBotId.current;
       const groupId = activeGroupId.current;
       if (!botId && !groupId) return;
@@ -224,7 +229,8 @@ export function useShellMessages({
           ...(groupId ? { groupId } : { botId: botId! }),
           messageId: message.id,
           reaction,
-          clientNonce: newClientId(),
+          clientNonce: options.clientNonce ?? newClientId(),
+          ...(options.feedback ? { feedback: options.feedback } : {}),
         });
       } catch (error) {
         const stillHere = groupId

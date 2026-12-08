@@ -2691,6 +2691,7 @@ msgstr "Failed"
 
 #: src/pages/recruiting/CandidateFeedback.tsx
 #: src/pages/recruiting/RecruitingLegacyResults.tsx
+#: src/pages/SettingsOverlay.tsx
 msgid "Feedback"
 msgstr "Feedback"
 

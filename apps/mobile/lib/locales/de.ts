@@ -330,6 +330,7 @@ export const DE_MESSAGES: Record<string, string> = {
   "Space default": "Space-Standard",
   Thinking: "Denkmodus",
   Title: "Titel",
+  "What went wrong?": "Was ist schiefgelaufen?",
   "What this bot is for": "Wofür dieser Bot gedacht ist",
   // app/group-settings.tsx
   "Could not delete group": "Gruppe konnte nicht gelöscht werden",

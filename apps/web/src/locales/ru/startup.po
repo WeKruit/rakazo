@@ -461,6 +461,8 @@ msgid "All accounts"
 msgstr ""
 
 #. placeholder {0}: data.windowDays
+#. placeholder {0}: report.windowDays
+#: src/pages/FeedbackSettingsPanel.tsx
 #: src/pages/WorkMetricsSettingsPanel.tsx
 msgid "All accounts, last {0} days"
 msgstr ""
@@ -719,6 +721,14 @@ msgstr ""
 msgid "Background tasks"
 msgstr ""
 
+#: src/pages/FeedbackSettingsPanel.tsx
+msgid "Bad replies"
+msgstr ""
+
+#: src/pages/FeedbackSettingsPanel.tsx
+msgid "Bad reply"
+msgstr ""
+
 #: src/pages/shell/effort-picker.tsx
 msgid "Balanced"
 msgstr ""
@@ -898,6 +908,10 @@ msgstr ""
 #: src/pages/RecruitingPanel.tsx
 #: src/pages/shell/RecruitingNavigation.tsx
 msgid "Candidates"
+msgstr ""
+
+#: src/pages/shell/ReplyFeedbackForm.tsx
+msgid "Candidates don't fit"
 msgstr ""
 
 #: src/pages/recruiting/CandidateDirectory.tsx
@@ -1395,6 +1409,10 @@ msgstr ""
 msgid "Could not load earlier messages. Try again."
 msgstr "Не удалось загрузить предыдущие сообщения. Повторите попытку."
 
+#: src/pages/FeedbackSettingsPanel.tsx
+msgid "Could not load feedback"
+msgstr ""
+
 #: src/components/integrations/IntegrationSetup.tsx
 msgid "Could not load integrations"
 msgstr "Не удалось загрузить интеграции"
@@ -1820,6 +1838,10 @@ msgstr "Настольное приложение"
 #: src/components/DesktopUpdates.tsx
 msgid "Desktop update"
 msgstr "Обновление настольного приложения"
+
+#: src/pages/shell/ReplyFeedbackForm.tsx
+msgid "Didn't do what I asked"
+msgstr ""
 
 #: src/pages/recruiting/TalentInsights.tsx
 msgid "Dimension"
@@ -2360,6 +2382,14 @@ msgstr ""
 msgid "Good example: {name}"
 msgstr ""
 
+#: src/pages/FeedbackSettingsPanel.tsx
+msgid "Good replies"
+msgstr ""
+
+#: src/pages/FeedbackSettingsPanel.tsx
+msgid "Good reply"
+msgstr ""
+
 #: src/pages/shell/ShellConversation.tsx
 #: src/pages/shell/ShellPanelContent.tsx
 msgid "Group"
@@ -2673,6 +2703,10 @@ msgstr ""
 
 #: src/pages/InternalCostsSettingsPanel.tsx
 msgid "Loading costs…"
+msgstr ""
+
+#: src/pages/FeedbackSettingsPanel.tsx
+msgid "Loading feedback…"
 msgstr ""
 
 #: src/pages/WorkMetricsSettingsPanel.tsx
@@ -3126,6 +3160,10 @@ msgstr ""
 msgid "No evidence provided."
 msgstr ""
 
+#: src/pages/FeedbackSettingsPanel.tsx
+msgid "No feedback yet"
+msgstr ""
+
 #: src/pages/recruiting/InboxTab.tsx
 msgid "No loaded candidates match these filters."
 msgstr ""
@@ -3524,6 +3562,10 @@ msgstr ""
 #. placeholder {0}: draft.email.sender
 #: src/pages/shell/useShellRecruiting.ts
 msgid "Original sender: {0}"
+msgstr ""
+
+#: src/pages/shell/ReplyFeedbackForm.tsx
+msgid "Other"
 msgstr ""
 
 #: src/pages/recruiting/SequenceRuns.tsx
@@ -4238,6 +4280,7 @@ msgstr ""
 #: src/components/BackgroundTasks.tsx
 #: src/components/StageTranscript.tsx
 #: src/pages/Auth.tsx
+#: src/pages/FeedbackSettingsPanel.tsx
 #: src/pages/InternalCostsSettingsPanel.tsx
 #: src/pages/recruiting/AccountSequences.tsx
 #: src/pages/recruiting/AllContacts.tsx
@@ -4719,6 +4762,7 @@ msgstr ""
 
 #: src/components/MailReplyAskContent.tsx
 #: src/pages/shell/Composer.tsx
+#: src/pages/shell/ReplyFeedbackForm.tsx
 #: src/pages/shell/StackedConversation.tsx
 msgid "Send"
 msgstr "Отправить"
@@ -4960,6 +5004,7 @@ msgstr ""
 msgid "Show less"
 msgstr ""
 
+#: src/pages/FeedbackSettingsPanel.tsx
 #: src/pages/recruiting/AssessmentCard.tsx
 #: src/pages/recruiting/SkillEvidence.tsx
 msgid "Show more"
@@ -5030,6 +5075,7 @@ msgstr ""
 
 #: src/components/integrations/IntegrationSetup.tsx
 #: src/pages/Shell.tsx
+#: src/pages/shell/ReplyFeedbackForm.tsx
 msgid "Skip"
 msgstr "Пропустить"
 
@@ -5212,6 +5258,10 @@ msgstr ""
 msgid "Stopped"
 msgstr ""
 
+#: src/pages/shell/ReplyFeedbackForm.tsx
+msgid "Stopped before finishing"
+msgstr ""
+
 #: src/pages/WorkMetricsSettingsPanel.tsx
 msgid "Stopped by a person"
 msgstr ""
@@ -5317,6 +5367,14 @@ msgstr ""
 
 #: src/pages/WorkMetricsSettingsPanel.tsx
 msgid "Teamwork"
+msgstr ""
+
+#: src/pages/shell/ReplyFeedbackForm.tsx
+msgid "Tell us more"
+msgstr ""
+
+#: src/pages/shell/ReplyFeedbackForm.tsx
+msgid "Tell us more (optional)"
 msgstr ""
 
 #: src/pages/recruiting/shared.tsx
@@ -5540,6 +5598,10 @@ msgstr "Сегодня"
 
 #: src/pages/InternalCostsSettingsPanel.tsx
 msgid "Tokens"
+msgstr ""
+
+#: src/pages/shell/ReplyFeedbackForm.tsx
+msgid "Too long or unclear"
 msgstr ""
 
 #: src/pages/recruiting/TalentInsights.tsx
@@ -5909,6 +5971,10 @@ msgstr ""
 msgid "What to return"
 msgstr "Что вернуть"
 
+#: src/pages/shell/ReplyFeedbackForm.tsx
+msgid "What went wrong?"
+msgstr ""
+
 #: src/components/teach/SkillDraftCard.tsx
 msgid "When to use"
 msgstr "Когда использовать"
@@ -5942,6 +6008,10 @@ msgstr "Выполняется…"
 
 #: src/pages/recruiting/AssessmentCard.tsx
 msgid "Worth checking"
+msgstr ""
+
+#: src/pages/shell/ReplyFeedbackForm.tsx
+msgid "Wrong facts"
 msgstr ""
 
 #: src/pages/recruiting/SequenceRuns.tsx

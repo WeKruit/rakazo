@@ -265,6 +265,7 @@ import {
   submitConversationWakeOnce,
   summarizeInternalUsageCosts,
   summarizeUsageCosts,
+  summarizeMessageFeedback,
   summarizeWorkMetrics,
   touchGroupUpdatedAt,
   updateRecruitingContactTags,
@@ -6679,6 +6680,11 @@ export function createRouter(deps: RouterDeps) {
         if (!(await seesOperatorSpend(deps.prisma, context.actor.userId)))
           throw new ORPCError("FORBIDDEN");
         return summarizeWorkMetrics(deps.prisma);
+      }),
+      feedback: authed.usage.feedback.handler(async ({ context, input }) => {
+        if (!(await seesOperatorSpend(deps.prisma, context.actor.userId)))
+          throw new ORPCError("FORBIDDEN");
+        return summarizeMessageFeedback(deps.deploymentOwnerPrisma ?? deps.prisma, input);
       }),
     },
     export: {
