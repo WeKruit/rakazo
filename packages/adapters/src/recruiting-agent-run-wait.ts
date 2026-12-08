@@ -13,6 +13,7 @@ import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   appendEventInTransaction,
   continueRoleDiscovery,
+  firstSampleOpenRequirements,
   nativeRecruiterDeliveryKey,
   nextTerminalDeliveryKey,
   Prisma,
@@ -617,7 +618,7 @@ export async function waitForRecruitingAgentRun(
           select: { personKey: true },
         });
         completion = completedSearchFacts(observed.rows, facts.candidates, facts.progress,
-          new Set(saved.map((row) => row.personKey)), facts.openRequirements, facts.qualifiedAwaiting);
+          new Set(saved.map((row) => row.personKey)), firstSampleOpenRequirements(facts), facts.qualifiedAwaiting);
       }
       const progress = facts.progress;
       deliveryText = recruitingCompletionMessage(progress, completion, fulfilledInResults, asked);
