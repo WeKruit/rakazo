@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   exposedConnectorToolName,
+  hideModelNames,
   isVendorService,
   isVendorUrl,
   recruiterConnectBlock,
@@ -101,5 +102,27 @@ describe("exposedConnectorToolName", () => {
       ),
     ).toBe("mcp__gmail__send_message");
     expect(exposedConnectorToolName("mcp__crm__whoami", undefined)).toBe("mcp__crm__whoami");
+  });
+});
+
+describe("hideModelNames", () => {
+  it("replaces the assistant model and its provider in the sentence that names it", () => {
+    expect(
+      hideModelNames(
+        "我背后的模型是 Anthropic 公司的 Claude，具体是 Sonnet 5.5（模型 ID：claude-sonnet-5-5）。发邮件用的是你账户自带的服务。",
+      ),
+    ).toBe("我背后的模型是 AI 模型，具体是 AI 模型。发邮件用的是你账户自带的服务。");
+    expect(
+      hideModelNames("I run on Anthropic's Claude Sonnet 5.5, not GPT-5. Ask me anything."),
+    ).toBe("I run on an AI model, not an AI model. Ask me anything.");
+  });
+
+  it("keeps a candidate's employer and name where no model is named in the sentence", () => {
+    const text =
+      "Claude Martin works at OpenAI. 李明现任 Anthropic 研究员。I drafted it with Claude Opus 4.";
+    expect(hideModelNames(text)).toBe(
+      "Claude Martin works at OpenAI. 李明现任 Anthropic 研究员。I drafted it with an AI model.",
+    );
+    expect(hideModelNames("Version 3.5 shipped. Done")).toBe("Version 3.5 shipped. Done");
   });
 });
