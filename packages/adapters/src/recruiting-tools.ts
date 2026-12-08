@@ -32,6 +32,7 @@ import {
   rememberRoleCrmDecisionPerson,
   roleCampaignLeadAddresses,
   roleRequestProgress,
+  shownPeopleNeedingRecheck,
   saveRecruitingCandidateCsvImport,
   saveRecruitingCandidatePeopleSearch,
   scoped,
@@ -346,7 +347,12 @@ export async function executeRecruitingRoleTool(
   untrusted: unknown,
   /** Still passed by executor.ts, which this change does not touch; role saves read no files. */
   _material?: unknown,
-): Promise<RecruitingRoleToolResult & { progress?: Awaited<ReturnType<typeof roleRequestProgress>> }> {
+): Promise<
+  RecruitingRoleToolResult & {
+    progress?: Awaited<ReturnType<typeof roleRequestProgress>>;
+    shownNeedingRecheck?: string[];
+  }
+> {
   const input = RecruitingRoleToolInputSchema.parse(untrusted);
   const { actor, runId, sourceMessageId } = context;
   if (input.operation !== "read") {
@@ -363,7 +369,13 @@ export async function executeRecruitingRoleTool(
     if (!roleId || !saved.changed) return saved;
     // The save is committed; a failed read leaves the result without the count.
     const progress = await roleRequestProgress(prisma, { ...actor, roleId }).catch(() => undefined);
-    return progress ? { ...saved, progress } : saved;
+    // Shown people whose findings predate a changed hard requirement (user decision 12-07).
+    const recheck = await shownPeopleNeedingRecheck(prisma, roleId).catch(() => []);
+    return {
+      ...saved,
+      ...(progress ? { progress } : {}),
+      ...(recheck.length ? { shownNeedingRecheck: recheck } : {}),
+    };
   }
   const run = scoped(
     actor,
