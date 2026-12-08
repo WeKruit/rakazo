@@ -947,11 +947,14 @@ export function AllContacts({
                         </td>
                         {extraColumns.has("profiles") ? (
                           <td className="px-3 py-2">
-                            <div className="flex items-center gap-1">
+                            <div className="flex min-w-0 items-center gap-1">
                               {person.email ? (
-                                <span className="inline-flex items-center gap-1 text-muted-foreground">
+                                <span
+                                  className="inline-flex min-w-0 items-center gap-1 text-muted-foreground"
+                                  title={person.email}
+                                >
                                   <ProfileMailIcon className="size-4 shrink-0" />
-                                  {person.email}
+                                  <span className="truncate">{person.email}</span>
                                 </span>
                               ) : null}
                               {linkedinUrl ? (

@@ -5,9 +5,12 @@ import type { RecruitingCandidateQualification } from "@rakazo/contracts";
 export function CurrentHardRequirements({
   qualification,
   withHeading = false,
+  clamp = false,
 }: {
   qualification?: RecruitingCandidateQualification;
   withHeading?: boolean;
+  /** A table row shows two lines; the full explanation stays in the title and the profile. */
+  clamp?: boolean;
 }) {
   const { t } = useLingui();
   const reason = qualification?.reason;
@@ -34,7 +37,10 @@ export function CurrentHardRequirements({
             : t`More evidence needed`}
       </p>
       {qualification?.state !== "verified" ? (
-        <p className="text-muted-foreground">
+        <p
+          className={clamp ? "line-clamp-2 text-muted-foreground" : "text-muted-foreground"}
+          title={clamp ? explanation : undefined}
+        >
           {explanation ?? t`Evidence for the current requirements is unavailable.`}
         </p>
       ) : null}

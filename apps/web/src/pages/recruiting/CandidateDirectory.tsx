@@ -223,7 +223,12 @@ const Fit = memo(function Fit({
         </Badge>
       </div>
       {original?.reason ? (
-        <p className="text-xs text-muted-foreground">{original.reason}</p>
+        <p
+          className={`text-xs text-muted-foreground ${compact && !expandEvidence ? "line-clamp-2" : ""}`}
+          title={compact && !expandEvidence ? original.reason : undefined}
+        >
+          {original.reason}
+        </p>
       ) : null}
       {criteria.length ? (
         <details open={!compact || expandEvidence} className="text-xs">
@@ -701,7 +706,10 @@ export function CandidateDirectory({
                 </td>
                 {showQualification ? (
                   <td className="px-3 py-2">
-                    <CurrentHardRequirements qualification={row.sourced?.qualification} />
+                    <CurrentHardRequirements
+                      qualification={row.sourced?.qualification}
+                      clamp={!expandEvidence}
+                    />
                   </td>
                 ) : null}
                 {showFit ? (

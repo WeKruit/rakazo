@@ -651,7 +651,7 @@ export function ShellConversation({
                 <div
                   data-testid="mobile-sidebar-swipe-edge"
                   aria-hidden="true"
-                  className="absolute bottom-20 start-0 top-16 z-20 w-8 touch-none md:hidden"
+                  className="absolute bottom-20 start-0 top-16 z-20 w-5 touch-none md:hidden"
                 />
               ) : null}
               <div
