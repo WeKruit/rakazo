@@ -149,10 +149,10 @@ export async function syncInstantlyReplyWebhooks(input: {
   campaignIds: readonly string[];
   retainUnlisted?: boolean;
   signal?: AbortSignal;
-}): Promise<{ added: number; removed: number } | { refused: number }> {
+}): Promise<{ added: number; removed: number; resumed: number } | { refused: number }> {
   const target = new URL(INSTANTLY_PUSH_PATH, input.apiUrl).href;
   const headers = { authorization: `Bearer ${input.apiKey}`, "content-type": "application/json" };
-  const ours: { id: string; campaign: unknown; event_type: unknown }[] = [];
+  const ours: { id: string; campaign: unknown; event_type: unknown; status: unknown }[] = [];
   let after: string | undefined;
   do {
     const url = new URL(INSTANTLY_WEBHOOKS);
@@ -166,17 +166,24 @@ export async function syncInstantlyReplyWebhooks(input: {
         target_hook_url?: unknown;
         event_type?: unknown;
         campaign?: unknown;
+        status?: unknown;
       }[];
       next_starting_after?: unknown;
     };
     for (const hook of page.items ?? [])
       if (hook.target_hook_url === target && typeof hook.id === "string")
-        ours.push({ id: hook.id, campaign: hook.campaign, event_type: hook.event_type });
+        ours.push({
+          id: hook.id,
+          campaign: hook.campaign,
+          event_type: hook.event_type,
+          status: hook.status,
+        });
     after = typeof page.next_starting_after === "string" ? page.next_starting_after : undefined;
   } while (after);
   const wanted = new Set(input.campaignIds);
   const kept = new Set<string>();
   let removed = 0;
+  let resumed = 0;
   for (const hook of ours) {
     if (input.retainUnlisted && (typeof hook.campaign !== "string" || !wanted.has(hook.campaign)))
       continue;
@@ -187,6 +194,16 @@ export async function syncInstantlyReplyWebhooks(input: {
       !kept.has(hook.campaign);
     if (keep) {
       kept.add(hook.campaign as string);
+      // Instantly disables a webhook after repeated failed deliveries (status -1) and delivers
+      // nothing more until it is resumed; replies would then wait for the safety-net read.
+      if (hook.status === -1) {
+        const back = await input.fetch(new URL(`${INSTANTLY_WEBHOOKS}/${hook.id}/resume`), {
+          method: "POST",
+          headers: { authorization: headers.authorization },
+          signal: input.signal,
+        });
+        if (back.ok) resumed++;
+      }
       continue;
     }
     const gone = await input.fetch(new URL(`${INSTANTLY_WEBHOOKS}/${hook.id}`), {
@@ -214,7 +231,7 @@ export async function syncInstantlyReplyWebhooks(input: {
     if (!created.ok) return { refused: created.status };
     added++;
   }
-  return { added, removed };
+  return { added, removed, resumed };
 }
 
 /** The API sweep and an independent sending worker must see each other's subscriptions. */
