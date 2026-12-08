@@ -1,0 +1,92 @@
+import type { Actor, RecruitingRole, RecruitingRoleRevision } from "@rakazo/contracts";
+import { recruitingSearchBriefMarkdown } from "@rakazo/contracts";
+import { recruitingBotKey } from "@rakazo/core";
+import type { PrismaClient, ThreadEvents } from "@rakazo/db";
+import { submitConversationWakeOnce } from "@rakazo/db";
+import { getLogger } from "@rakazo/logging";
+
+/** Each side of a change the recruiter made on the role page, as the role's agent reads it. */
+const MAX_SIDE_CHARS = 6_000;
+
+export type RolePageEdit = {
+  /** What the recruiter changed on the role page, e.g. "requirements" or "memory file MEMORY.md". */
+  subject: string;
+  /** Identifies this one change, so a retried save wakes the role once. */
+  key: string;
+  before: string;
+  after: string;
+};
+
+const clip = (text: string) =>
+  text.length > MAX_SIDE_CHARS ? `${text.slice(0, MAX_SIDE_CHARS)}\n[…]` : text;
+
+/**
+ * Tells a role conversation's lead that the recruiter changed the role on its page, through the
+ * same session input every other wake uses (candidate mail, polls, hand-backs). The text states
+ * only what changed; how the lead responds lives in its instructions.
+ */
+export async function wakeRoleOnPageEdit(
+  deps: { prisma: PrismaClient; events: Pick<ThreadEvents, "wakeSessions"> },
+  actor: Actor,
+  threadId: string,
+  edit: RolePageEdit,
+): Promise<void> {
+  if (edit.before === edit.after) return;
+  try {
+    const sessionId = await deps.prisma.$transaction(async (tx) => {
+      const thread = await tx.thread.findFirst({
+        where: { id: threadId, spaceId: actor.spaceId, userId: actor.userId },
+        select: { botId: true, groupId: true },
+      });
+      if (!thread) return null;
+      const members = thread.groupId
+        ? await tx.chatGroupMember.findMany({
+            where: { groupId: thread.groupId, bot: { archivedAt: null } },
+            select: { botId: true, bot: { select: { name: true, spawnKey: true } } },
+          })
+        : [];
+      const lead = thread.groupId
+        ? members.find((member) => recruitingBotKey(member.bot) === "main")?.botId
+        : thread.botId;
+      if (!lead) return null;
+      const submitted = await submitConversationWakeOnce(
+        tx,
+        { spaceId: actor.spaceId, userId: actor.userId, threadId, botId: lead },
+        {
+          kind: "followUp",
+          trigger: "follow_up",
+          payload: {
+            internal: true,
+            wakeKey: `role-page-edit:${edit.key}`,
+            text: [
+              `The recruiter changed this role's ${edit.subject} on the role page.`,
+              "Before:",
+              clip(edit.before) || "(empty)",
+              "After:",
+              clip(edit.after) || "(empty)",
+            ].join("\n\n"),
+          },
+        },
+      );
+      return submitted?.sessionId ?? null;
+    });
+    // The input is durable; a lost wake is repaired by the session sweep.
+    if (sessionId) await deps.events.wakeSessions([sessionId]);
+  } catch (error) {
+    // The recruiter's save already committed; the role reads the current role on its next turn.
+    getLogger().error("recruiting.role_page_edit.wake_failed", error);
+  }
+}
+
+/** A requirements save on the role page, as the same brief the role agent and search read. */
+export function requirementsEdit(
+  before: { revision: RecruitingRoleRevision } | null,
+  after: { role: RecruitingRole; revision: RecruitingRoleRevision },
+): RolePageEdit {
+  return {
+    subject: "requirements",
+    key: after.revision.id,
+    before: before ? recruitingSearchBriefMarkdown(before.revision) : "",
+    after: recruitingSearchBriefMarkdown(after.revision),
+  };
+}

@@ -2,7 +2,8 @@ import { ORPCError } from "@orpc/server";
 import type { MemoryStore } from "@rakazo/adapter-kit";
 import { MemoryRevisionConflictError } from "@rakazo/adapter-kit";
 import type { Actor, MemoryDocument } from "@rakazo/contracts";
-import type { Prisma, PrismaClient } from "@rakazo/db";
+import { wakeRoleOnPageEdit } from "@rakazo/adapters";
+import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 
 export type MemoryDocumentDeps = {
   prisma: PrismaClient;
@@ -110,10 +111,19 @@ export async function memoryHistory(
   }));
 }
 
+/** A saved edit of one memory document, with the text it replaced. */
+export type MemoryDocumentEdit = {
+  storedScope: string;
+  path: string;
+  before: string;
+  saved: MemoryDocument;
+};
+
 export async function updateMemoryDocument(
   deps: MemoryDocumentDeps,
   actor: Actor,
   input: { documentId: string; content: string; expectedRevision: number },
+  onSaved?: (edit: MemoryDocumentEdit) => Promise<void>,
 ): Promise<MemoryDocument> {
   const where = ownedDocumentWhere(actor, input.documentId);
   const document = await deps.prisma.memoryDocument.findFirst({ where });
@@ -136,12 +146,19 @@ export async function updateMemoryDocument(
         signal: new AbortController().signal,
       },
     );
-    return {
+    const saved: MemoryDocument = {
       ...updated,
       scope: memoryDocumentScope(document.scope).scope,
       botId: document.botId,
       updatedAt: new Date().toISOString(),
     };
+    await onSaved?.({
+      storedScope: document.scope,
+      path: document.path,
+      before: document.content,
+      saved,
+    });
+    return saved;
   } catch (error) {
     if (!(error instanceof MemoryRevisionConflictError)) throw error;
     const current = await deps.prisma.memoryDocument.findFirst({
@@ -154,4 +171,25 @@ export async function updateMemoryDocument(
       data: { currentRevision: current.revision },
     });
   }
+}
+
+/** A recruiter's edit of a role conversation's memory reaches that role's lead as a wake. */
+export async function wakeRoleOnMemoryEdit(
+  deps: { prisma: PrismaClient; events: Pick<ThreadEvents, "wakeSessions"> },
+  actor: Actor,
+  edit: MemoryDocumentEdit,
+) {
+  const owner = memoryDocumentScope(edit.storedScope);
+  if (owner.scope !== "group") return;
+  const thread = await deps.prisma.thread.findFirst({
+    where: { groupId: owner.groupId, spaceId: actor.spaceId, userId: actor.userId },
+    select: { id: true },
+  });
+  if (!thread) return;
+  await wakeRoleOnPageEdit(deps, actor, thread.id, {
+    subject: `memory file ${edit.path}`,
+    key: `${edit.saved.id}:${edit.saved.revision}`,
+    before: edit.before,
+    after: edit.saved.content,
+  });
 }

@@ -130,7 +130,7 @@ function overviewFrom(
  * Shell's display cache. A refresh keeps the numbers on screen until each role's new read
  * replaces them.
  */
-function useOverview(
+export function useOverview(
   groups: readonly Group[],
   cache: RecruitingReadCache | undefined,
   scope: string | undefined,

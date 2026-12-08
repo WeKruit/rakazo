@@ -351,6 +351,7 @@ msgid "Actions for space"
 msgstr "Actions for space"
 
 #: src/pages/recruiting/AccountSequences.tsx
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
 #: src/pages/recruiting/SequenceOverview.tsx
 #: src/pages/recruiting/SequenceRuns.tsx
 msgid "Active"
@@ -1088,6 +1089,19 @@ msgstr "Close panel"
 msgid "Close preview"
 msgstr "Close preview"
 
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "Close role"
+msgstr "Close role"
+
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "Closed"
+msgstr "Closed"
+
+#. placeholder {0}: formatRelativeTime(group.archivedAt)
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "Closed {0}"
+msgstr "Closed {0}"
+
 #. placeholder {0}: group.title
 #. placeholder {0}: item.chat.name
 #: src/pages/shell/DeveloperSidebar.tsx
@@ -1228,6 +1242,7 @@ msgid "Contact us"
 msgstr "Contact us"
 
 #: src/pages/recruiting/AllContacts.tsx
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
 #: src/pages/recruiting/SequenceOverview.tsx
 msgid "Contacted"
 msgstr "Contacted"
@@ -1306,6 +1321,10 @@ msgstr "Could not check stored credentials."
 #: src/components/teach/TeachComputerOverlay.tsx
 msgid "Could not check teaching status. Refresh the view to continue."
 msgstr "Could not check teaching status. Refresh the view to continue."
+
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "Could not close this role."
+msgstr "Could not close this role."
 
 #: src/components/DesktopUpdates.tsx
 msgid "Could not complete the update. Try again."
@@ -1541,6 +1560,10 @@ msgstr "Could not read candidate records."
 msgid "Could not read this cohort."
 msgstr "Could not read this cohort."
 
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "Could not reopen this role."
+msgstr "Could not reopen this role."
+
 #: src/pages/Auth.tsx
 msgid "Could not reset password"
 msgstr "Could not reset password"
@@ -1709,10 +1732,6 @@ msgstr "Current hard requirements"
 #: src/components/AccountAccess.tsx
 msgid "Current password"
 msgstr "Current password"
-
-#: src/pages/recruiting/RecruitingRolesDirectory.tsx
-msgid "Current request"
-msgstr "Current request"
 
 #: src/pages/recruiting/AllContacts.tsx
 #: src/pages/recruiting/CandidateDirectory.tsx
@@ -2275,12 +2294,6 @@ msgstr "Find similar"
 msgid "Find this person's work email from saved evidence or available connected services. If a connection is missing, explain what needs connecting. Save the returned source and provider status, do not invent contact details, and do not send a message."
 msgstr "Find this person's work email from saved evidence or available connected services. If a connection is missing, explain what needs connecting. Save the returned source and provider status, do not invent contact details, and do not send a message."
 
-#. placeholder {0}: request.found
-#. placeholder {1}: request.target
-#: src/pages/recruiting/RecruitingRolesDirectory.tsx
-msgid "Finding {0} of {1}"
-msgstr "Finding {0} of {1}"
-
 #: src/components/BackgroundTasks.tsx
 msgid "Finding candidates"
 msgstr "Finding candidates"
@@ -2408,10 +2421,6 @@ msgstr "Good replies"
 #: src/pages/FeedbackSettingsPanel.tsx
 msgid "Good reply"
 msgstr "Good reply"
-
-#: src/pages/recruiting/RecruitingRolesDirectory.tsx
-msgid "Grades"
-msgstr "Grades"
 
 #: src/pages/shell/ShellConversation.tsx
 #: src/pages/shell/ShellPanelContent.tsx
@@ -2575,6 +2584,10 @@ msgstr "Interrupted, resuming…"
 #: src/pages/shell/RecruitingNavigation.tsx
 msgid "Interview"
 msgstr "Interview"
+
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "Interviews"
+msgstr "Interviews"
 
 #: src/pages/recruiting/CrmWorkbench.tsx
 msgid "Introduced"
@@ -3106,6 +3119,10 @@ msgstr "Next"
 msgid "Next page"
 msgstr "Next page"
 
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "Next step"
+msgstr "Next step"
+
 #: src/pages/recruiting/AllContacts.tsx
 msgid "No"
 msgstr "No"
@@ -3139,6 +3156,10 @@ msgstr "No breakdown"
 #: src/pages/recruiting/ShortlistDirectory.tsx
 msgid "No candidates yet"
 msgstr "No candidates yet"
+
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "No closed roles."
+msgstr "No closed roles."
 
 #: src/pages/recruiting/ContactsTab.tsx
 #: src/pages/recruiting/InboxTab.tsx
@@ -4115,8 +4136,18 @@ msgstr "Rename section"
 msgid "Rename space"
 msgstr "Rename space"
 
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "Reopen"
+msgstr "Reopen"
+
+#. placeholder {0}: group.name
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "Reopen {0}"
+msgstr "Reopen {0}"
+
 #: src/pages/recruiting/AccountSequences.tsx
 #: src/pages/recruiting/AllContacts.tsx
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
 #: src/pages/recruiting/SequenceOverview.tsx
 #: src/pages/recruiting/SequenceStats.tsx
 msgid "Replied"
@@ -4417,6 +4448,10 @@ msgstr "Role memory"
 #: src/pages/recruiting/RecruitingRolesDirectory.tsx
 msgid "Role pages"
 msgstr "Role pages"
+
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "Role state"
+msgstr "Role state"
 
 #: src/pages/recruiting/AccountInbox.tsx
 msgid "Role unavailable"
@@ -5219,7 +5254,6 @@ msgstr "Statement"
 
 #: src/pages/recruiting/AllContacts.tsx
 #: src/pages/recruiting/CandidateDirectory.tsx
-#: src/pages/recruiting/RecruitingRolesDirectory.tsx
 #: src/pages/recruiting/SequenceRuns.tsx
 msgid "Status"
 msgstr "Status"
