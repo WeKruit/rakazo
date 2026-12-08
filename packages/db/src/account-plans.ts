@@ -28,6 +28,9 @@ export class AccountPlanLimitError extends Error {
   }
 }
 
+/** A paid pack is one new pre-warmed domain, which comes with exactly 5 mailboxes (quote 12-07). */
+export const MAILBOXES_PER_PACK = 5;
+
 const LIMIT_WORDS: Record<PlanLimit, string> = {
   mailboxes: "sending addresses",
   contactedPeople: "people contacted",

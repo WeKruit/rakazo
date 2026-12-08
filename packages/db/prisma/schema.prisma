@@ -24,6 +24,7 @@ model AiDataConsent {
 model User {
   accountPlanAssignment AccountPlanAssignment?
   accountMailboxPurchase AccountMailboxPurchase?
+  accountMailboxOrders   AccountMailboxOrder[]
   receivedFileReceipts ReceivedFileReceipt[]
   recruitingInboxIndexProgress RecruitingInboxIndexProgress[]
   recruitingInboxMessages RecruitingInboxMessage[]
@@ -419,6 +420,25 @@ model AccountMailboxPurchase {
   updatedAt           DateTime  @default(now()) @updatedAt
 
   @@map("account_mailbox_purchases")
+}
+
+/// One paid pack of sending mailboxes (one new domain) and its order with the mail service.
+model AccountMailboxOrder {
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// 1 for the account's first paid pack, 2 for the second, ...
+  pack        Int
+  /// pending → ordering → ordered → delivered; simulated on the shared stage; failed for support.
+  status      String    @default("pending")
+  domain      String?   @unique
+  error       String?
+  orderedAt   DateTime?
+  deliveredAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @default(now()) @updatedAt
+
+  @@id([userId, pack])
+  @@map("account_mailbox_orders")
 }
 
 /// A product sending mailbox the deployment owner set aside for one account, or put in the pool

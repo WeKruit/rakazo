@@ -360,10 +360,10 @@ export const appContract = {
     checkout: oc.output(z.object({ url: z.string().url() })),
     portal: oc.output(z.object({ url: z.string().url() })),
     mailboxes: oc.output(MailboxPurchaseStatusSchema),
-    /** Pays for `quantity` extra mailboxes in all: a checkout to start, else a quantity change. */
+    /** Pays for `packs` mailbox packs in all: a checkout to start, else more packs charged now. */
     buyMailboxes: oc
-      .input(z.object({ quantity: z.number().int().min(1).max(100) }))
-      .output(z.object({ url: z.string().url().nullable(), quantity: z.number().int() })),
+      .input(z.object({ packs: z.number().int().min(1).max(20) }))
+      .output(z.object({ url: z.string().url().nullable(), packs: z.number().int() })),
     manageMailboxes: oc.output(z.object({ url: z.string().url() })),
   },
   preferences: {

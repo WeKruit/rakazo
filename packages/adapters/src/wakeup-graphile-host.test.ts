@@ -32,6 +32,7 @@ function handlers(): BackgroundJobHandlers {
     "recruiting_checkin.start": vi.fn(async () => undefined),
     "recruiting_agent_run.wait": vi.fn(async () => undefined),
     "sending_mailbox.wait": vi.fn(async () => undefined),
+    "mailbox.order": vi.fn(async () => undefined),
     "recruiting_profile.project": vi.fn(async () => undefined),
     "recruiting_contacts.build": vi.fn(async () => undefined),
     "recruiting_inbox.project": vi.fn(async () => undefined),

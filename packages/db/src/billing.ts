@@ -1,5 +1,6 @@
 import type { BillingSubscriptionSnapshot } from "@rakazo/adapter-kit";
 import type { BillingAccount, PrismaClient } from "./client.js";
+import { MAILBOXES_PER_PACK } from "./account-plans.js";
 import { Prisma } from "./client.js";
 
 /** Subscription states that let an organization use the product. */
@@ -161,7 +162,8 @@ export async function syncMailboxPurchase(
       subscriptionItemId: snapshot?.subscriptionItemId ?? null,
       priceId: snapshot?.priceId ?? null,
       status: snapshot?.status ?? null,
-      quantity: snapshot?.seats ?? 0,
+      // The provider counts packs; the plan counts mailboxes.
+      quantity: (snapshot?.seats ?? 0) * MAILBOXES_PER_PACK,
       currentPeriodEndsAt: snapshot?.currentPeriodEndsAt ?? null,
       cancelAtPeriodEnd: snapshot?.cancelAtPeriodEnd ?? false,
       syncedAt: startedAt,

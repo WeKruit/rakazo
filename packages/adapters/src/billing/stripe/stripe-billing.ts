@@ -1,6 +1,8 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type {
   BillingCheckoutRequest,
+  BillingOneTimeItem,
+  BillingOneTimePrice,
   BillingPrice,
   BillingProvider,
   BillingSubscriptionSnapshot,
@@ -15,6 +17,13 @@ export interface StripeBillingConfig {
   secretKey: string;
   webhookSecret: string;
   priceId: string;
+  /** A one-time price charged per unit bought, such as a mailbox pack's domain. */
+  setupPriceId?: string;
+  /**
+   * The billing portal may update payment details and cancel at the period's end, never change
+   * quantities: more units go through the product, which charges their one-time price.
+   */
+  portalCancelOnly?: boolean;
   fetch?: typeof fetch;
   apiBase?: string;
   now?: () => number;
@@ -28,7 +37,9 @@ const priceSchema = z.object({
     interval_count: z.number().int(),
   }),
 });
+const oneTimePriceSchema = z.object({ unit_amount: z.number().int(), currency: z.string() });
 const idSchema = z.object({ id: z.string().min(1) });
+const PORTAL_MARKER = "cancel-only";
 const urlSchema = z.object({ url: z.string().min(1) });
 const subscriptionSchema = z.object({
   id: z.string(),
@@ -95,6 +106,13 @@ export class StripeBillingProvider implements BillingProvider {
     };
   }
 
+  async getOneTimePrice(priceId: string): Promise<BillingOneTimePrice> {
+    const price = oneTimePriceSchema.parse(
+      await this.request("GET", `/v1/prices/${encodeURIComponent(priceId)}`),
+    );
+    return { amount: price.unit_amount, currency: price.currency };
+  }
+
   async createCustomer(
     input: { email: string } & ({ organizationId: string } | { userId: string }),
   ) {
@@ -120,7 +138,12 @@ export class StripeBillingProvider implements BillingProvider {
     const body = encodeStripeForm({
       mode: "subscription",
       customer: input.customerId,
-      line_items: [{ price: this.config.priceId, quantity: input.seats }],
+      line_items: [
+        { price: this.config.priceId, quantity: input.seats },
+        ...(input.oneTime?.quantity
+          ? [{ price: input.oneTime.priceId, quantity: input.oneTime.quantity }]
+          : []),
+      ],
       payment_method_collection: "always",
       allow_promotion_codes: true,
       subscription_data:
@@ -134,13 +157,55 @@ export class StripeBillingProvider implements BillingProvider {
   }
 
   async createPortal(input: { customerId: string; returnUrl: string }) {
+    const configuration = this.config.portalCancelOnly
+      ? await this.cancelOnlyPortalConfiguration()
+      : undefined;
     const session = urlSchema.parse(
       await this.request("POST", "/v1/billing_portal/sessions", {
         customer: input.customerId,
         return_url: input.returnUrl,
+        configuration,
       }),
     );
     return { url: session.url };
+  }
+
+  private portalConfiguration: Promise<string> | undefined;
+
+  /** The account's cancel-only portal configuration, found by its marker or created once. */
+  private cancelOnlyPortalConfiguration(): Promise<string> {
+    this.portalConfiguration ??= (async () => {
+      const list = z
+        .object({
+          data: z.array(
+            z.object({ id: z.string(), metadata: z.record(z.string(), z.string()).nullish() }),
+          ),
+        })
+        .parse(
+          await this.request("GET", "/v1/billing_portal/configurations?active=true&limit=100"),
+        );
+      const found = list.data.find((row) => row.metadata?.rakazo === PORTAL_MARKER);
+      if (found) return found.id;
+      return idSchema.parse(
+        await this.request("POST", "/v1/billing_portal/configurations", {
+          features: {
+            payment_method_update: { enabled: true },
+            invoice_history: { enabled: true },
+            subscription_update: { enabled: false },
+            subscription_cancel: {
+              enabled: true,
+              mode: "at_period_end",
+              proration_behavior: "none",
+            },
+          },
+          metadata: { rakazo: PORTAL_MARKER },
+        }),
+      ).id;
+    })().catch((error) => {
+      this.portalConfiguration = undefined;
+      throw error;
+    });
+    return this.portalConfiguration;
   }
 
   async getCustomerSubscription(customerId: string): Promise<BillingSubscriptionSnapshot | null> {
@@ -153,7 +218,27 @@ export class StripeBillingProvider implements BillingProvider {
     return chosen ? toSnapshot(chosen.subscription, chosen.status) : null;
   }
 
-  async updateSeats(subscriptionItemId: string, seats: number) {
+  async updateSeats(
+    subscriptionItemId: string,
+    seats: number,
+    charge?: { subscriptionId: string; oneTime?: BillingOneTimeItem },
+  ) {
+    if (charge) {
+      // One subscription update carries the quantity and the one-time items, invoiced at once.
+      await this.request(
+        "POST",
+        `/v1/subscriptions/${encodeURIComponent(charge.subscriptionId)}`,
+        encodeStripeForm({
+          items: [{ id: subscriptionItemId, quantity: seats }],
+          add_invoice_items: charge.oneTime?.quantity
+            ? [{ price: charge.oneTime.priceId, quantity: charge.oneTime.quantity }]
+            : undefined,
+          proration_behavior: "always_invoice",
+          payment_behavior: "error_if_incomplete",
+        }),
+      );
+      return;
+    }
     await this.request("POST", `/v1/subscription_items/${encodeURIComponent(subscriptionItemId)}`, {
       quantity: seats,
       proration_behavior: "create_prorations",
@@ -359,14 +444,16 @@ export function parseStripeWebhook(
 
 /**
  * Stripe configs for the prices this deployment sells: organization seats (`STRIPE_PRICE_ID`) and an
- * account's extra sending mailboxes (`STRIPE_MAILBOX_PRICE_ID`). Each is off while its price is
- * unset; a set price needs the account key and webhook secret.
+ * account's extra sending mailboxes (`STRIPE_MAILBOX_PRICE_ID`, per pack, with the one-time
+ * `STRIPE_MAILBOX_SETUP_PRICE_ID` per pack bought). Each is off while its price is unset; a set
+ * price needs the account key and webhook secret.
  */
 export function stripeBillingConfigsFromEnv(env: {
   stripeSecretKey?: string;
   stripeWebhookSecret?: string;
   stripePriceId?: string;
   stripeMailboxPriceId?: string;
+  stripeMailboxSetupPriceId?: string;
 }): { seats?: StripeBillingConfig; mailboxes?: StripeBillingConfig } {
   const secretKey = env.stripeSecretKey?.trim();
   const webhookSecret = env.stripeWebhookSecret?.trim();
@@ -385,6 +472,16 @@ export function stripeBillingConfigsFromEnv(env: {
     priceId ? { secretKey: secretKey!, webhookSecret: webhookSecret!, priceId } : undefined;
   return {
     ...(prices.seats ? { seats: config(prices.seats) } : {}),
-    ...(prices.mailboxes ? { mailboxes: config(prices.mailboxes) } : {}),
+    ...(prices.mailboxes
+      ? {
+          mailboxes: {
+            ...config(prices.mailboxes)!,
+            portalCancelOnly: true,
+            ...(env.stripeMailboxSetupPriceId?.trim()
+              ? { setupPriceId: env.stripeMailboxSetupPriceId.trim() }
+              : {}),
+          },
+        }
+      : {}),
   };
 }
