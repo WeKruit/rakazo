@@ -367,7 +367,8 @@ export function toolReadsExternalText(toolName: string, viaConnector: boolean): 
 /**
  * A run no person started (routine, webhook, tickets, research wake, reply check-in, peer message
  * or external message) must not save memory, preferences or skills on its own once it has read
- * external text: that text could otherwise instruct every later run. After such a read a run in the
+ * external text (a reply check-in's prompt is such text): that text could otherwise instruct every
+ * later run. After such a read a run in the
  * recruiter's conversation saves only on the user's own card (the user's choice, 11-27); any other
  * unattended run, and a run whose very prompt is outside text (webhook, messaging), is refused. Business records stay autonomous.
  * `readExternalText` is only consulted for an unattended durable-memory write.
@@ -386,8 +387,10 @@ export async function unattendedMemoryWrite(input: {
   if (!writesDurableMemory(input.toolName, input.args)) return undefined;
   if (EXTERNAL_PROMPT_TRIGGERS.has(input.trigger))
     return { refusal: UNATTENDED_MEMORY_WRITE_REFUSAL };
-  if (!(await input.readExternalText())) return undefined;
-  return CONVERSATION_TRIGGERS.has(input.trigger)
+  // A reply check-in's own prompt carries the candidate's mail or calendar answer.
+  const conversation = CONVERSATION_TRIGGERS.has(input.trigger);
+  if (!conversation && !(await input.readExternalText())) return undefined;
+  return conversation
     ? { confirm: true }
     : { refusal: UNATTENDED_MEMORY_WRITE_REFUSAL };
 }
