@@ -195,15 +195,6 @@ export type RoleRequestFacts = {
   searching: boolean;
 };
 
-/**
- * The unconfirmed hard requirements of pending people, while the first sample is still being shown.
- * The recruiter is asked about them once, beside the first ten (user 12-07); later rounds carry
- * none (big-ask plays 12-08: a mid-run question about the same requirement stopped "find N").
- */
-export function firstSampleOpenRequirements(facts: RoleRequestFacts): Map<string, string[]> {
-  return facts.sampleShown < RECRUITING_CALIBRATION_ROUND_SIZE ? facts.openRequirements : new Map();
-}
-
 function emptyFacts(): RoleRequestFacts {
   return {
     progress: { requestId: null, target: null, counted: 0, remaining: null, stopped: false },
