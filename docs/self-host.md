@@ -311,7 +311,8 @@ metadata, never reset tokens. The inbox route is not registered in test, staging
 
 Billing stays off, with no paywall, unless `STRIPE_PRICE_ID` is set with `STRIPE_SECRET_KEY` and
 `STRIPE_WEBHOOK_SECRET` (see `.env.example`). `STRIPE_MAILBOX_PRICE_ID` with the same key and
-secret lets accounts buy extra sending mailboxes without a paywall. A price set without the key or
+secret lets accounts buy extra sending mailboxes in packs without a paywall;
+`STRIPE_MAILBOX_SETUP_PRICE_ID` adds a one-time charge per pack. A price set without the key or
 secret stops the API at startup.
 
 ### Logging

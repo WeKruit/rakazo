@@ -148,3 +148,22 @@ it("refuses an alternate connector that would send, forward or invite, even when
     requireStageConnectorRead("GMAIL_GET_MESSAGE", true),
   ).not.toThrow();
 });
+
+it("lets the shared stage ask for mailbox order quotes but never place one", async () => {
+  const bodies: unknown[] = [];
+  const rest = instantlyRest(
+    async (_url, init) => {
+      bodies.push(JSON.parse(String(init.body)));
+      return Response.json({ order_placed: false });
+    },
+    "fixture",
+    new AbortController().signal,
+  );
+  const order = { order_type: "pre_warmed_up", items: [{ domain: "example.com" }] };
+  await expect(rest("POST", "/dfy-email-account-orders", order)).rejects.toThrow();
+  await expect(
+    rest("POST", "/dfy-email-account-orders", { ...order, simulation: false }),
+  ).rejects.toThrow();
+  await rest("POST", "/dfy-email-account-orders", { ...order, simulation: true });
+  expect(bodies).toEqual([{ ...order, simulation: true }]);
+});

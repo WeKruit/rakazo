@@ -100,6 +100,23 @@ export function firstThreadRoute(
   if (groups[0]) return `/app/g/${groups[0].id}`;
   return "/app";
 }
+/** Links that open a panel over any conversation (Settings on Usage after a purchase) keep it. */
+const LINKED_PARAMS = ["settings", "purchase"];
+
+/** Replaces the route with a landing route, keeping the linked panel parameters. */
+function landOn(
+  navigate: (to: string, options: { replace: true }) => void,
+  current: URLSearchParams,
+  route: string,
+) {
+  const url = new URL(route, "http://app.local");
+  for (const name of LINKED_PARAMS) {
+    const value = current.get(name);
+    if (value) url.searchParams.set(name, value);
+  }
+  navigate(`${url.pathname}${url.search}`, { replace: true });
+}
+
 export function useShellRoster({
   userId,
   botId,
@@ -332,17 +349,21 @@ export function useShellRoster({
                     (group) => group.id === currentGroupId,
                   )
                 ) {
-                  navigate(firstThreadRoute(list, groupList, !developerView), {
-                    replace: true,
-                  });
+                  landOn(
+                    navigate,
+                    searchParamsRef.current,
+                    firstThreadRoute(list, groupList, !developerView),
+                  );
                 }
                 continue;
               }
               const currentBotId = routeBotId.current;
               if (!currentBotId || !list.some((bot) => bot.id === currentBotId)) {
-                navigate(firstThreadRoute(list, groupList, !developerView), {
-                  replace: true,
-                });
+                landOn(
+                  navigate,
+                  searchParamsRef.current,
+                  firstThreadRoute(list, groupList, !developerView),
+                );
               }
             } catch (error) {
               await Promise.allSettled(requests);
@@ -451,7 +472,11 @@ export function useShellRoster({
           !(recruiting && isAccountRoute()) &&
           (saved.bots.length > 0 || saved.groups.length > 0)
         )
-          navigate(firstThreadRoute(saved.bots, saved.groups, recruiting), { replace: true });
+          landOn(
+            navigate,
+            searchParamsRef.current,
+            firstThreadRoute(saved.bots, saved.groups, recruiting),
+          );
       });
     void takeInitialBootstrap(botId, groupId)
       .then((bootstrap) => {
@@ -546,12 +571,20 @@ export function useShellRoster({
               routeGroupId.current === routed &&
               !archivedGroupList.some((group) => group.id === routed)
             )
-              navigate(firstThreadRoute(bootstrap.bots, groupList, recruiting), { replace: true });
+              landOn(
+                navigate,
+                searchParamsRef.current,
+                firstThreadRoute(bootstrap.bots, groupList, recruiting),
+              );
           });
         }
         void archived.catch(() => undefined);
         if (!bootstrap.bots.some((bot) => bot.id === routeBotId.current)) {
-          navigate(firstThreadRoute(bootstrap.bots, groupList, recruiting), { replace: true });
+          landOn(
+            navigate,
+            searchParamsRef.current,
+            firstThreadRoute(bootstrap.bots, groupList, recruiting),
+          );
         }
       })
       .catch(() => {

@@ -28,6 +28,8 @@ const FAILED_RUN_SHARE = 0.25;
 const SPENDERS_WINDOW_MS = 24 * 60 * 60_000;
 const SPENDERS_MAX = 50;
 const MINUTE = 60_000;
+const MAILBOX_ORDER_WINDOW_MS = 3 * 24 * 60 * 60_000;
+const MAILBOX_ORDER_STUCK_MS = 30 * MINUTE;
 const PASS_STALL_MS = 10 * MINUTE;
 /** A check still running after this counts as failed for this pass, so the next pass starts. */
 const CHECK_TIMEOUT_MS = 45_000;
@@ -198,6 +200,37 @@ export const OPERATOR_ALERT_RULES: readonly Rule[] = [
       return `Paid work is refused for: ${users
         .map((user) => user.email)
         .sort()
+        .join(", ")}.`;
+    },
+  },
+  {
+    key: "mailbox_orders",
+    title: "paid mailbox orders need the operator",
+    holdMs: 0,
+    sendResolved: false,
+    sendOnChange: true,
+    everyMs: 15 * MINUTE,
+    async check(deps) {
+      // A failed order was paid for but not placed or not delivered; a pending or ordering one has
+      // waited too long; a released one is no longer paid for and its domain is still billed by
+      // the mail service until it is cancelled there.
+      const since = new Date(deps.now.getTime() - MAILBOX_ORDER_WINDOW_MS);
+      const stuck = new Date(deps.now.getTime() - MAILBOX_ORDER_STUCK_MS);
+      const rows = await deps.prisma.accountMailboxOrder.findMany({
+        where: {
+          OR: [
+            { status: "failed" },
+            { status: "released", domain: { not: null }, updatedAt: { gte: since } },
+            { status: { in: ["pending", "ordering"] }, updatedAt: { lt: stuck } },
+          ],
+        },
+        select: { status: true, domain: true },
+        orderBy: { updatedAt: "asc" },
+        take: 50,
+      });
+      if (rows.length === 0) return null;
+      return `Mailbox orders: ${rows
+        .map((row) => `${row.status} ${row.domain ?? "(no domain)"}`)
         .join(", ")}.`;
     },
   },

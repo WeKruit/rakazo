@@ -435,6 +435,10 @@ export async function createApp(
           prisma,
           provider: mailboxBillingProvider,
           priceId: mailboxPriceId,
+          ...(stripeBilling.mailboxes?.setupPriceId
+            ? { setupPriceId: stripeBilling.mailboxes.setupPriceId }
+            : {}),
+          jobs: { enqueue: (job) => jobs.enqueue(job) },
           webOrigin: env.webOrigin,
         })
       : undefined;

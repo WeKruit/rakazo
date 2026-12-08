@@ -10,7 +10,7 @@ import type {
   SandboxProvider,
   SecretStore,
 } from "@rakazo/adapter-kit";
-import { messagingDeliverJob } from "@rakazo/adapter-kit";
+import { mailboxOrderJob, messagingDeliverJob } from "@rakazo/adapter-kit";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import { buildRecruitingContactPeople, pendingSessionInputs } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
@@ -25,6 +25,8 @@ import { scheduleComputerSleep, sleepComputerIfIdle } from "./computer-idle.js";
 import { performComputerUpdate } from "./computer-update.js";
 import { warmBotDiscovery } from "./discovery-prewarm.js";
 import type { createRunExecutor } from "./executor.js";
+import { instantlyRest } from "./instantly-native-writes.js";
+import { fulfilMailboxOrders } from "./mailbox-orders.js";
 import {
   deliverMessagingOutbound,
   mirrorMessagingOutbound,
@@ -41,6 +43,7 @@ import {
   skipRoutineWithoutNewActivity,
 } from "./routine-precondition.js";
 import { waitForSendingMailbox } from "./sending-mailbox-wait.js";
+import { stageDeliveryRestricted } from "./stage-delivery.js";
 import { expireTaughtSkillTeaching } from "./teaching-session.js";
 
 /**
@@ -200,6 +203,21 @@ export function createBackgroundJobHandlers(deps: {
         },
         payload,
       );
+    },
+    "mailbox.order": async (payload) => {
+      const key = process.env.INSTANTLY_API_KEY?.trim();
+      if (!key) throw new Error("The outreach mail service is not configured.");
+      const retryAt = await fulfilMailboxOrders(
+        {
+          prisma: deps.prisma,
+          // Each call gets its own time limit: a late order must not be cut off by earlier calls.
+          rest: (method, path, body) =>
+            instantlyRest(fetch, key, AbortSignal.timeout(60_000))(method, path, body),
+          simulate: stageDeliveryRestricted(),
+        },
+        payload.userId,
+      );
+      if (retryAt) await deps.jobs.enqueue(mailboxOrderJob(payload.userId, retryAt));
     },
     "session.drive": async (payload) => {
       // The session lease is the one guard that a session runs in one place (Workloop's per-session
