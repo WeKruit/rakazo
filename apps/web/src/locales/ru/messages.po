@@ -633,6 +633,14 @@ msgstr "Спросите перед отправкой внешнего элек
 msgid "Ask first"
 msgstr ""
 
+#: src/pages/recruiting/InterviewChange.tsx
+msgid "Ask to cancel"
+msgstr ""
+
+#: src/pages/recruiting/InterviewChange.tsx
+msgid "Ask to move"
+msgstr ""
+
 #: src/components/LiveWork.tsx
 msgid "Asking a specialist"
 msgstr ""
@@ -880,6 +888,10 @@ msgstr ""
 msgid "Cancel"
 msgstr "Отмена"
 
+#: src/pages/recruiting/InterviewChange.tsx
+msgid "Cancel interview"
+msgstr ""
+
 #: src/pages/shell/bot-panel.tsx
 msgid "Cancel new bot"
 msgstr "Отменить создание бота"
@@ -894,6 +906,10 @@ msgstr ""
 
 #: src/components/LiveWork.tsx
 msgid "Cancel task"
+msgstr ""
+
+#: src/pages/recruiting/InterviewChange.tsx
+msgid "Cancel the interview \"{title}\" with {guests} on {on} ({zone}). Delete the existing calendar event so its guests are told."
 msgstr ""
 
 #: src/pages/BillingSettingsPanel.tsx
@@ -979,6 +995,10 @@ msgstr ""
 msgid "Certifications"
 msgstr "Сертификаты"
 
+#: src/pages/recruiting/InterviewSchedule.tsx
+msgid "Change in role"
+msgstr ""
+
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Change password"
 msgstr "Изменить пароль"
@@ -989,6 +1009,10 @@ msgstr ""
 
 #: src/pages/recruiting/InterviewCalendar.tsx
 msgid "Change the date range or status to review saved records. Empty space does not confirm availability."
+msgstr ""
+
+#: src/pages/recruiting/InterviewChange.tsx
+msgid "Change time"
 msgstr ""
 
 #: src/pages/recruiting/RecruitingRoleTab.tsx
@@ -3175,6 +3199,7 @@ msgstr "Единица интервала"
 #: src/pages/recruiting/AccountRecruitingView.tsx
 #: src/pages/recruiting/DetailPanel.tsx
 #: src/pages/recruiting/HomeDashboard.tsx
+#: src/pages/recruiting/InterviewChange.tsx
 #: src/pages/recruiting/InterviewSchedule.tsx
 #: src/pages/recruiting/InterviewTab.tsx
 #: src/pages/RecruitingCorrespondence.tsx
@@ -3213,6 +3238,10 @@ msgstr ""
 msgid "Its conversation, files, and routines will be permanently deleted. Bots it created stay in your list."
 msgstr "Его диалог, файлы и задачи будут безвозвратно удалены. Созданные им боты останутся в вашем списке."
 
+#: src/pages/recruiting/InterviewChange.tsx
+msgid "its guests"
+msgstr ""
+
 #: src/pages/recruiting/RecruitingRoleTab.tsx
 msgid "JD"
 msgstr ""
@@ -3244,6 +3273,10 @@ msgstr ""
 #: src/pages/ActivityList.tsx
 msgid "just now"
 msgstr "только что"
+
+#: src/pages/recruiting/InterviewChange.tsx
+msgid "Keep"
+msgstr ""
 
 #: src/pages/shell/dialogs.tsx
 msgid "Keep memories"
@@ -3673,6 +3706,14 @@ msgstr ""
 msgid "More sources"
 msgstr ""
 
+#: src/pages/recruiting/InterviewChange.tsx
+msgid "Move the interview \"{title}\" with {guests} from {from} to {to} ({zone}), keeping its {minutes} minutes. Update the existing calendar event and keep its guests."
+msgstr ""
+
+#: src/pages/recruiting/InterviewChange.tsx
+msgid "Move the interview \"{title}\" with {guests} from {from} to {to} ({zone}). Update the existing calendar event and keep its guests."
+msgstr ""
+
 #: src/pages/shell/dialogs.tsx
 msgid "Move them to your shared memory."
 msgstr "Переместите их в свою общую память."
@@ -3786,6 +3827,10 @@ msgstr "Новый навык"
 #: src/pages/shell/dialogs.tsx
 msgid "New space"
 msgstr "Новое пространство"
+
+#: src/pages/recruiting/InterviewChange.tsx
+msgid "New time ({zone})"
+msgstr ""
 
 #: src/pages/recruiting/CrmHistory.tsx
 #: src/pages/recruiting/DetailPanel.tsx
