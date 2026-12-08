@@ -224,6 +224,54 @@ async function readRoleProfileResume(
   };
 }
 
+/** The role's Results page, the recruiter's own view of every saved person
+ * (fosp x5 11-20: without it Kruit wrote an HTML file and said it had attached a page). */
+async function resultsPageOf(
+  deps: { prisma: Pick<PrismaClient, "recruitingRole">; webOrigin?: string },
+  roleId: string,
+): Promise<{ resultsPage?: string }> {
+  if (!deps.webOrigin) return {};
+  const role = await deps.prisma.recruitingRole
+    .findFirst({ where: { id: roleId }, select: { sourceThread: { select: { groupId: true } } } })
+    .catch(() => null);
+  const groupId = role?.sourceThread?.groupId;
+  return groupId ? { resultsPage: new URL(`/app/g/${groupId}?view=results`, deps.webOrigin).href } : {};
+}
+
+/** The distinct people the role's chat lists have shown, so a read can be compared with what the
+ * recruiter saw (big-ask play 12-08: asked whether Results matched the chat, the role said it had
+ * not compared them, and summed batch sizes by hand). */
+async function chatShownOf(
+  prisma: Pick<PrismaClient, "recruitingCalibrationRound">,
+  roleId: string,
+  listed: readonly { candidateKey: string; name?: string | null; qualification?: { state: string } | null }[],
+  complete: boolean,
+) {
+  const rounds = await Promise.resolve()
+    .then(() =>
+      prisma.recruitingCalibrationRound.findMany({ where: { roleId }, select: { candidateKeys: true } }),
+    )
+    .catch(() => null);
+  if (!rounds) return {};
+  const shown = new Set(rounds.flatMap((round) => round.candidateKeys));
+  const notShown = listed.filter((item) => !shown.has(item.candidateKey));
+  return {
+    shownInChat: {
+      lists: rounds.length,
+      distinctPeople: shown.size,
+      ...(complete
+        ? {
+            listedButNotShownInChat: notShown.map((item) => item.name ?? item.candidateKey),
+            // Current state, including people shown while pending and verified since (big-ask
+            // play 12-08: the role reported 45 verified-and-shown from earlier list footers while
+            // the request counted 81 verified).
+            shownAndVerifiedNow: listed.filter((item) => shown.has(item.candidateKey) && item.qualification?.state === "verified").length,
+          }
+        : {}),
+    },
+  };
+}
+
 export async function executeRecruitingCandidatesTool(
   deps: {
     prisma: PrismaClient;
@@ -273,7 +321,8 @@ export async function executeRecruitingCandidatesTool(
       if (!selected) return noCurrentRole();
       const original = await readRoleReport(deps.prisma, trusted.actor, selected);
       succeeded = true;
-      return { operation: "latest_report" as const, original };
+      // Big-ask plays 12-08: asked from Kruit to open a role's Results, it had only a manual path to give.
+      return { operation: "latest_report" as const, original, ...(await resultsPageOf(deps, selected)) };
     }
     if (input.operation === "mail_history") {
       if (!roleId)
@@ -670,6 +719,16 @@ export async function executeRecruitingCandidatesTool(
       );
       queryMs = Math.round(performance.now() - queryStarted);
       itemCount = result.items.length;
+      // Big-ask plays 12-08: asked to open Results, the role said it had no way to and read the rows out instead.
+      const roleViews = {
+        ...(await resultsPageOf(deps, listRoleId)),
+        ...(await chatShownOf(
+          deps.prisma,
+          listRoleId,
+          result.items,
+          !query.cursor && (page ?? 1) === 1 && !result.nextCursor && result.items.length === result.total,
+        )),
+      };
       // A whole role in one read: 179 people at ten full rows a page took a helper 172 reads
       // and eight minutes before it could mark anyone (big-ask play, 11-25).
       if (brief) {
@@ -693,6 +752,7 @@ export async function executeRecruitingCandidatesTool(
           : undefined;
         succeeded = true;
         return {
+          ...roleViews,
           ...(roleCriteria ? { roleCriteria } : {}),
           ...(result.originalRoleReport ? { originalRoleReport: result.originalRoleReport } : {}),
           ...(result.reportReferences ? { reportReferences: result.reportReferences } : {}),
@@ -764,10 +824,11 @@ export async function executeRecruitingCandidatesTool(
       const scope = result.items.some((item) => "resumeUrl" in item)
         ? { resumeUrlSource: "Saved candidate record. The role profile also displays candidate-submitted materials." }
         : {};
-      if (!anySeen && !seen.latestRound && !roleCandidateProfile) return { ...result, ...scope };
+      if (!anySeen && !seen.latestRound && !roleCandidateProfile) return { ...result, ...scope, ...roleViews };
       return {
         ...result,
         ...scope,
+        ...roleViews,
         ...(seen.latestRound
           ? {
               latestRound: {
@@ -854,16 +915,7 @@ export async function executeRecruitingCandidatesTool(
       }).catch(() => []);
       // fosp x5 11-20: asked to open Results and see the marks, Kruit had no link to give and
       // wrote an HTML file instead, then said it had attached a page.
-      const group =
-        deps.webOrigin && roundRoleId
-          ? await deps.prisma.recruitingRole
-              .findFirst({
-                where: { id: roundRoleId },
-                select: { sourceThread: { select: { groupId: true } } },
-              })
-              .catch(() => null)
-          : null;
-      const groupId = group?.sourceThread?.groupId;
+      const roleViews = roundRoleId ? await resultsPageOf(deps, roundRoleId) : {};
       const marks = roundRoleId
         ? await readRecruitingResultsMarks(deps.prisma, trusted.actor, {
             roleId: roundRoleId,
@@ -881,9 +933,7 @@ export async function executeRecruitingCandidatesTool(
                 : "Results marks no one on this role yet.",
             }
           : {}),
-        ...(groupId && deps.webOrigin
-          ? { resultsPage: new URL(`/app/g/${groupId}?view=results`, deps.webOrigin).href }
-          : {}),
+        ...roleViews,
         round: {
           ...round,
           candidates: round.candidates.map((person) => {

@@ -10,9 +10,11 @@ import {
 import type { PrismaClient } from "./client.js";
 import { Prisma } from "./client.js";
 import { originalRecruiterMessageId } from "./messages.js";
+import { originalExaGradesSql } from "./recruiting-exa-grades.js";
 import {
   historicalExaEvidence,
   pendingExaFindingReason,
+  languageCheckMeets,
   pendingVerificationReason,
   savedHardCriteria,
 } from "./recruiting-assessments.js";
@@ -61,10 +63,21 @@ export function unconfirmedRequirements(raw: unknown, criteria: readonly Criteri
   return criteria.flatMap((criterion) => {
     const matches = findings.filter((f) => f?.id === criterion.id && f.statement === criterion.statement);
     const finding = matches.length === 1 ? matches[0] : undefined;
-    return finding?.status === "confirmed" && nonempty(finding.evidence) && sourced(finding.sourceUrls)
+    return (finding?.status === "confirmed" && nonempty(finding.evidence) && sourced(finding.sourceUrls)) ||
+      (!pendingVerificationReason(criterion, finding ?? undefined) && languageDecided(criterion, finding))
       ? []
       : [criterion.statement];
   });
+}
+
+/** A spoken-language requirement the configured language check met on this sourced person. */
+function languageDecided(criterion: Criterion, finding: Record<string, unknown> | null | undefined) {
+  return (
+    (criterion.verificationMethod === "spoken_language" ||
+      finding?.verificationMethod === "spoken_language") &&
+    languageCheckMeets(finding ?? undefined) &&
+    sourced(finding?.sourceUrls)
+  );
 }
 
 /** Admission may wait for already running checks without crediting these people to the target. */
@@ -123,6 +136,7 @@ function evaluateExaRequirements(
       (criterion.verificationMethod === "spoken_language" ||
         finding?.verificationMethod === "spoken_language");
     if (pendingReason && !waitingForProfile) return { state: "pending", reason: pendingReason };
+    if (!pendingReason && languageDecided(criterion, finding)) continue;
     if (
       finding?.status !== "confirmed" ||
       !nonempty(finding.evidence) ||
@@ -142,10 +156,17 @@ export function currentCandidateQualification(
   verdict: unknown,
   evidence: unknown,
   hardCriteria: readonly Criterion[],
+  grade?: string | null,
 ): CandidateQualification {
-  return resultsMark(recruiterDecision(consideration, actor), verdict === "not_fit") === "not a fit"
-    ? { state: "ineligible", reason: "Ruled out by the recruiter." }
-    : exaQualification(evidence, hardCriteria);
+  if (resultsMark(recruiterDecision(consideration, actor), verdict === "not_fit") === "not a fit")
+    return { state: "ineligible", reason: "Ruled out by the recruiter." };
+  const qualification = exaQualification(evidence, hardCriteria);
+  // "Find N" counts the people the search graded Strong or Promising, together (recruiter's
+  // definition 2026-11-26, confirmed 2026-12-08); a must-have the evidence contradicts still rules
+  // a person out.
+  return qualification.state === "pending" && (grade === "Strong" || grade === "Promising")
+    ? { state: "verified", reason: `The search graded this person ${grade}.` }
+    : qualification;
 }
 
 export type RecruitingRequestProgress = import("@rakazo/contracts").RecruitingRequestProgress;
@@ -164,6 +185,8 @@ export type RoleRequestFacts = {
   availableForCalibration: number;
   limitedAt: Date | null;
   hasRound: boolean;
+  /** Distinct people shown in this role's rounds so far: the first sample fills across rounds. */
+  sampleShown: number;
   awaitingCalibration: boolean;
   needsNewCalibrationSample: boolean;
   replacementCalibration: boolean;
@@ -171,6 +194,15 @@ export type RoleRequestFacts = {
   calibrated: boolean;
   searching: boolean;
 };
+
+/**
+ * The unconfirmed hard requirements of pending people, while the first sample is still being shown.
+ * The recruiter is asked about them once, beside the first ten (user 12-07); later rounds carry
+ * none (big-ask plays 12-08: a mid-run question about the same requirement stopped "find N").
+ */
+export function firstSampleOpenRequirements(facts: RoleRequestFacts): Map<string, string[]> {
+  return facts.sampleShown < RECRUITING_CALIBRATION_ROUND_SIZE ? facts.openRequirements : new Map();
+}
 
 function emptyFacts(): RoleRequestFacts {
   return {
@@ -187,6 +219,7 @@ function emptyFacts(): RoleRequestFacts {
     availableForCalibration: 0,
     limitedAt: null,
     hasRound: false,
+    sampleShown: 0,
     awaitingCalibration: false,
     needsNewCalibrationSample: false,
     replacementCalibration: false,
@@ -263,6 +296,7 @@ export async function roleRequestFacts(
     providerRefusal: string | null;
     hasRound: boolean;
     awaitingCalibration: boolean;
+    sampleShown: number;
     replacementCalibration: boolean;
     calibrated: boolean;
     searching: boolean;
@@ -318,11 +352,15 @@ export async function roleRequestFacts(
       ORDER BY r.id, COALESCE(n."completedAt",n."createdAt") DESC
     ), rounds AS (
       SELECT c.* FROM recruiting_calibration_rounds c JOIN roles r ON r.id=c."roleId"
+    ), sample AS (
+      -- People are shown as each search returns them, so the first sample of ten can span rounds.
+      SELECT c."roleId", count(DISTINCT p.key)::int AS shown
+      FROM rounds c CROSS JOIN LATERAL unnest(c."candidateKeys") AS p(key) GROUP BY c."roleId"
     ), expansion AS (
-      SELECT DISTINCT c."roleId" FROM rounds c JOIN requests q ON q."roleId"=c."roleId"
+      SELECT DISTINCT c."roleId" FROM rounds c LEFT JOIN requests q ON q."roleId"=c."roleId"
       WHERE c."approvedAt" IS NOT NULL OR (
         q.target > ${RECRUITING_CALIBRATION_ROUND_SIZE}
-        AND (SELECT count(DISTINCT key) FROM unnest(c."candidateKeys") key)=${RECRUITING_CALIBRATION_ROUND_SIZE}
+        AND (SELECT n.shown FROM sample n WHERE n."roleId"=c."roleId")>=${RECRUITING_CALIBRATION_ROUND_SIZE}
         AND NOT EXISTS (SELECT 1 FROM rounds later WHERE later."roleId"=c."roleId" AND later.round>=c.round
           AND ${calibrationRoundRejected(Prisma.sql`later."effectId"`)})
       )
@@ -397,8 +435,8 @@ export async function roleRequestFacts(
       q."stoppedAt" IS NOT NULL AS stopped, q."providerRefusal", l."stopKind" AS "limit",l.at AS "limitedAt",
       latest.round IS NOT NULL AS "hasRound",
       (latest.round IS NOT NULL AND NOT latest.rejected AND latest."approvedAt" IS NULL
-        AND (SELECT count(DISTINCT key) FROM unnest(latest."candidateKeys") key)=${RECRUITING_CALIBRATION_ROUND_SIZE})
-        AS "awaitingCalibration",
+        AND COALESCE(sample.shown,0)>=${RECRUITING_CALIBRATION_ROUND_SIZE})
+        AS "awaitingCalibration", COALESCE(sample.shown,0) AS "sampleShown",
       COALESCE(latest.rejected,false) AS "replacementCalibration",
       EXISTS (SELECT 1 FROM expansion c WHERE c."roleId"=r.id) AS calibrated,
       (q."activeSearchKey" IS NOT NULL OR EXISTS (SELECT 1 FROM external_effects e JOIN runs n ON n.id=e."runId"
@@ -426,6 +464,7 @@ export async function roleRequestFacts(
     LEFT JOIN LATERAL (SELECT c.*, ${calibrationRoundRejected(Prisma.sql`c."effectId"`)} AS rejected
       FROM rounds c WHERE c."roleId"=r.id ORDER BY c.round DESC LIMIT 1) latest ON true
     LEFT JOIN delivery d ON d."roleId"=r.id
+    LEFT JOIN sample ON sample."roleId"=r.id
     LEFT JOIN limited l ON l.id=r.id
     LEFT JOIN people s ON s."roleId"=r.id
     LEFT JOIN queued_languages language ON language."roleId"=r.id AND language."candidateKey"=s.key
@@ -434,6 +473,12 @@ export async function roleRequestFacts(
     LEFT JOIN recruiting_assessments a ON a."roleId"=r.id AND a."candidateKey"=s.key AND a."requirementsRevision"=r.revision
   `);
   const replayed = await historicalExaEvidence(db, rows);
+  const gradeRows = rows.some((row) => row.candidateKey)
+    ? await db.$queryRaw<{ roleId: string; candidateKey: string; grade: string | null }[]>(
+        originalExaGradesSql(roleIds),
+      )
+    : [];
+  const grades = new Map(gradeRows.map((g) => [`${g.roleId}\u0000${g.candidateKey}`, g.grade]));
   const criteria = new Map<string, Criterion[]>();
   for (const row of rows) {
     let role = facts.get(row.roleId);
@@ -474,6 +519,7 @@ export async function roleRequestFacts(
       };
       role.limitedAt = row.limitedAt;
       role.hasRound = row.hasRound;
+      role.sampleShown = row.sampleShown;
       role.awaitingCalibration = row.awaitingCalibration && !row.calibrated;
       role.replacementCalibration = row.replacementCalibration && !row.calibrated;
       role.needsNewCalibrationSample = row.hasRound && !row.calibrated && !role.awaitingCalibration;
@@ -497,6 +543,7 @@ export async function roleRequestFacts(
       record(row.verdict)?.fit,
       evidence,
       hardCriteria,
+      grades.get(`${row.roleId}\u0000${row.candidateKey}`),
     );
     role.candidates.set(row.candidateKey, qualification);
     if (qualification.state === "pending")
@@ -669,19 +716,27 @@ export async function roleDiscoveryGate(db: ReadDb & Pick<PrismaClient, "user">,
     );
   if (facts.searching)
     throw new RecruitingDiscoveryDeferred("A search is already in flight. Collect its result before starting another.");
-  if (!facts.calibrated && facts.availableForCalibration >= RECRUITING_CALIBRATION_ROUND_SIZE)
+  const sampleOpen = facts.replacementCalibration
+    ? RECRUITING_CALIBRATION_ROUND_SIZE
+    : RECRUITING_CALIBRATION_ROUND_SIZE - facts.sampleShown;
+  if (!facts.calibrated && facts.availableForCalibration >= sampleOpen)
     throw new RecruitingDiscoveryDeferred(
-      `Results contains a complete calibration sample. Publish ${RECRUITING_CALIBRATION_ROUND_SIZE} distinct saved people, identifying any pending evidence, before starting another search.`,
+      `Results contains ${facts.availableForCalibration} saved people not yet shown to the recruiter, enough to complete the first ${RECRUITING_CALIBRATION_ROUND_SIZE} (${facts.sampleShown} shown so far).`,
     );
   const otherSaved = facts.readyToShow - (facts.progress.verifiedAwaitingPresentation ?? 0);
   if (facts.calibrated && otherSaved >= remaining)
     throw new RecruitingDiscoveryDeferred(
       `Results already contains enough additional verified people for this request. Use the saved people before starting another paid search.`,
     );
-  const calibrationPlaces = RECRUITING_CALIBRATION_ROUND_SIZE - facts.availableForCalibration;
-  const maxPeople = facts.calibrated
-    ? outstandingDiscoveryPlaces(facts)
-    : Math.min(facts.replacementCalibration ? calibrationPlaces : remaining, calibrationPlaces);
+  const calibrationPlaces = sampleOpen - facts.availableForCalibration;
+  // The first search asks for the ten of the sample, so the first people arrive quickly. Once some
+  // are shown, a larger request continues for its whole outstanding number.
+  const continuing =
+    !facts.replacementCalibration && facts.sampleShown > 0 && target > RECRUITING_CALIBRATION_ROUND_SIZE;
+  const maxPeople =
+    facts.calibrated || continuing
+      ? outstandingDiscoveryPlaces(facts)
+      : Math.min(facts.replacementCalibration ? calibrationPlaces : remaining, calibrationPlaces);
   if (maxPeople <= 0)
     throw new RecruitingDiscoveryDeferred(
       "Saved people have pending language checks that cover the current shortage. Wait for their results before paying for another search.",
@@ -736,7 +791,7 @@ export async function continueRoleDiscovery(
         text: (facts.replacementCalibration
           ? `The recruiter rejected the current calibration profile on request ${requestId} and requested a replacement. Use the recorded round feedback and publish a new sample of ten different people. Show the replacement to the recruiter and check the current request before continuing.`
           : facts.needsNewCalibrationSample
-            ? `The original calibration on request ${requestId} contains fewer than ten different people. Complete a new sample of ten previously unshown people for the recruiter to review.`
+            ? `On request ${requestId}, ${facts.sampleShown} of the first ${RECRUITING_CALIBRATION_ROUND_SIZE} people have been shown to the recruiter. At this update ${counted} / ${target} were verified in Results.`
             : `The recruiter authorized sourcing on request ${requestId}. At this update ${counted} / ${target} were verified in Results, with ${remaining} still needed. Optional feedback is open. Check the current request, saved people and running work before continuing.`) + (directions.length ? "\nPending recruiter guidance for the next discovery, oldest first: " + JSON.stringify(directions.map(({ quote, summary }) => ({ quote, summary }))) : ""),
       },
     },

@@ -49,10 +49,13 @@ it("counts, per hard requirement, the added people the search left it unconfirme
     ["a", pending], ["b", pending], ["c", { state: "verified" as const, reason: "ok" }], ["old", pending],
   ]), { requestId: "r", target: 10, counted: 0, remaining: 10, stopped: false }, new Set(), new Map([
     ["a", ["License", "Team of 10+"]], ["b", ["License"]], ["old", ["License"]],
-  ]));
+  ]), new Set(["old-verified", "c"]));
   expect(facts.unconfirmedByRequirement).toEqual([
     { requirement: "License", people: 2 }, { requirement: "Team of 10+", people: 1 },
   ]);
+  // Verified people no chat list showed yet, from any search, so a page of already-saved people
+  // does not read as nothing to show (big-ask play 12-08).
+  expect(facts.verifiedNotShownInChat).toEqual(["old-verified", "c"]);
 });
 
 const now = Date.parse("2026-10-30T20:00:00Z");
@@ -187,6 +190,18 @@ describe("people-search agent runs that outlive their turn", () => {
         availableAt: new Date(now + RECRUITING_AGENT_RUN_POLL_MS),
       }),
     );
+  });
+
+  it("reads a running search again on time, keeping the later read as the fallback", async () => {
+    const test = fixture({ answers: [answer("newest", "running")], provider: "running" });
+    const pace = vi.fn(async (_ms: number) => undefined);
+    await waitForRecruitingAgentRun({ ...test, pace }, payload, Date.now());
+    expect(pace).toHaveBeenCalledTimes(1);
+    const [fallback, onTime] = test.jobs.enqueue.mock.calls.map(
+      (call) => (call as unknown as [{ availableAt: Date; replaceKey: string }])[0],
+    );
+    expect(onTime?.replaceKey).toBe(fallback?.replaceKey);
+    expect(onTime!.availableAt.getTime()).toBeLessThan(fallback!.availableAt.getTime());
   });
 
   it("reports a verified overrun of the original estimate once, then completion for the same search", async () => {
