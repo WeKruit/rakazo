@@ -599,7 +599,8 @@ export async function buildRecruitingContactPeopleInTransaction(
     SELECT EXISTS (SELECT 1 FROM "user" WHERE id = ${actor.userId})
       AND EXISTS (SELECT 1 FROM spaces WHERE id = ${actor.spaceId}) AS live`;
   if (!account?.live) return { people: 0 };
-  const context = await contactContext(tx, actor, await nativeDirectoryContactLookups(tx, actor));
+  const lookups = await readContactLookups(tx, actor, { emailsOnly: true });
+  const context = await contactContext(tx, actor, lookups);
   await tx.$executeRaw`DELETE FROM recruiting_contact_people
     WHERE user_id = ${actor.userId} AND space_id = ${actor.spaceId}`;
   await tx.$executeRaw`DELETE FROM recruiting_contact_person_roles
