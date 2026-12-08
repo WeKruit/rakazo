@@ -320,6 +320,7 @@ export async function runQuickPeopleSearch(
       facts.progress,
       new Set(profiles.map((row) => row.personKey)),
       facts.openRequirements,
+      facts.qualifiedAwaiting,
     );
     const fulfilled = facts.calibrated && facts.progress.remaining === 0;
     // Facts only, like the deep search's completion notice: the deep search is still running.

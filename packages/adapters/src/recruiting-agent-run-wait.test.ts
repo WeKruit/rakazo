@@ -49,10 +49,13 @@ it("counts, per hard requirement, the added people the search left it unconfirme
     ["a", pending], ["b", pending], ["c", { state: "verified" as const, reason: "ok" }], ["old", pending],
   ]), { requestId: "r", target: 10, counted: 0, remaining: 10, stopped: false }, new Set(), new Map([
     ["a", ["License", "Team of 10+"]], ["b", ["License"]], ["old", ["License"]],
-  ]));
+  ]), new Set(["old-verified", "c"]));
   expect(facts.unconfirmedByRequirement).toEqual([
     { requirement: "License", people: 2 }, { requirement: "Team of 10+", people: 1 },
   ]);
+  // Verified people no chat list showed yet, from any search, so a page of already-saved people
+  // does not read as nothing to show (big-ask play 12-08).
+  expect(facts.verifiedNotShownInChat).toEqual(["old-verified", "c"]);
 });
 
 const now = Date.parse("2026-10-30T20:00:00Z");

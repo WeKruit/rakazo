@@ -83,6 +83,7 @@ export function completedSearchFacts(
   progress: RecruitingRequestProgress,
   savedProfiles: ReadonlySet<string> = new Set(),
   openRequirements: ReadonlyMap<string, readonly string[]> = new Map(),
+  verifiedNotShownInChat: ReadonlySet<string> = new Set(),
 ) {
   const people = new Map(rows.map(row => [row.candidateKey, row]));
   const added = [...people.values()].filter(row => !row.alreadyInPool);
@@ -98,6 +99,10 @@ export function completedSearchFacts(
     .map(([requirement, people]) => ({ requirement, people }));
   return { added: added.length, alreadySaved: people.size - added.length, addedQualification: states,
     ...(unconfirmedByRequirement.length ? { unconfirmedByRequirement } : {}),
+    // Every verified person in Results no chat list has shown yet, from any search of the role
+    // (big-ask play 12-08: a deep search returning people the quick search had saved read as
+    // "nothing new", and 47 verified people never reached the chat).
+    ...(verifiedNotShownInChat.size ? { verifiedNotShownInChat: [...verifiedNotShownInChat] } : {}),
     roleShortlisted: progress.shortlistedCount, budgetStatus: recruitingSearchBudgetStatus(progress.searchBudget),
     addedPeople: added.map(person => ({ candidateKey: person.candidateKey,
       qualification: candidates.get(person.candidateKey)?.state ?? "unknown",
@@ -607,7 +612,7 @@ export async function waitForRecruitingAgentRun(
           select: { personKey: true },
         });
         completion = completedSearchFacts(observed.rows, facts.candidates, facts.progress,
-          new Set(saved.map((row) => row.personKey)), facts.openRequirements);
+          new Set(saved.map((row) => row.personKey)), facts.openRequirements, facts.qualifiedAwaiting);
       }
       const progress = facts.progress;
       deliveryText = recruitingCompletionMessage(progress, completion, fulfilledInResults, asked);
