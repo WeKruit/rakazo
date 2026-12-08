@@ -38,6 +38,7 @@ import { clampWidth } from "../../lib/pane-width";
 import { rpc, selectedSpaceId } from "../../lib/rpc";
 import { errorText } from "../../lib/user-error";
 import { LongSearchChoiceContext } from "../../lib/work-estimate";
+import { prepareConversation } from "../../lib/conversation-prepare";
 
 const CalibrationRoundCard = lazyPanel(() =>
   import("../recruiting/CalibrationRound").then((m) => m.CalibrationRoundCard),
@@ -1022,6 +1023,15 @@ export function ShellConversation({
                   key={`${userId}:${bootstrapMe?.spaceId}:${composerDraftKey}:${showToolActivity ? "developer" : "recruiting"}`}
                   ref={composerRef}
                   draftKey={composerDraftKey}
+                  onDraftInput={
+                    emptyCrmChat
+                      ? undefined
+                      : inGroup && activeGroup
+                        ? () => prepareConversation({ groupId: activeGroup.id })
+                        : active
+                          ? () => prepareConversation({ botId: active.id })
+                          : undefined
+                  }
                   contextKey={
                     selectedCorrespondence?.scope === correspondenceScope
                       ? JSON.stringify([
