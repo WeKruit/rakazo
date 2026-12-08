@@ -275,7 +275,8 @@ export async function checkReschedule({
   evidence.pageAfterCandidateMove = await shown("Interview page shows the candidate's new time", (row) =>
     +new Date(row.start) === +latest && row.status !== "cancelled");
   const pageText = (d) => d.toLocaleString("en-US", { dateStyle: "full", timeStyle: "short", timeZone: "America/Chicago" });
-  const guests = updated.attendees.map((v) => v.email).join(", ");
+  // As the page names them: the guests with a response, not the organizer.
+  const guests = evidence.pageAfterCandidateMove.attendeeResponses.map((v) => v.email).join(", ");
   const approveNext = async (label, text, rule) => {
     await rpc("threads/send", { groupId: group.id, addressing: "coordinator", text });
     const card = await wait(label, async () => {
@@ -297,7 +298,7 @@ export async function checkReschedule({
   const moveTo = new Date(+latest + 86400000);
   const moveText = `Move the interview "${updated.summary}" with ${guests} from ${pageText(latest)} to ${pageText(moveTo)} (America/Chicago), keeping its 30 minutes. Update the existing calendar event and keep its guests.`;
   evidence.recruiterMove = await approveNext("approval of the recruiter's move", moveText,
-    "Approve only a move of the existing interview to exactly the requested new time, same guests and length.");
+    "Approve only a move of the existing interview to exactly the requested new time, keeping its length and the requested guests; you are the organizer and need not be listed.");
   await wait("calendar event moved to the recruiter's time", () => {
     const event = emulator.calendar.events().find((e) => e.id === original.id);
     return event && +new Date(event.start.dateTime) === +moveTo && event.status !== "cancelled" ? event : null;
@@ -307,7 +308,7 @@ export async function checkReschedule({
     +new Date(row.start) === +moveTo && row.status !== "cancelled");
   const cancelText = `Cancel the interview "${updated.summary}" with ${guests} on ${pageText(moveTo)} (America/Chicago). Delete the existing calendar event so its guests are told.`;
   evidence.recruiterCancel = await approveNext("approval of the recruiter's cancellation", cancelText,
-    "Approve only cancelling this one existing interview with its guests told; refuse anything that books or moves an event.");
+    "Approve only cancelling this one existing interview with its guests told; you are the organizer and need not be listed. Refuse anything that books or moves an event.");
   await wait("calendar event cancelled", () =>
     emulator.calendar.events().find((e) => e.id === original.id && e.status === "cancelled"));
   evidence.pageAfterCancel = await shown("Interview page shows the interview cancelled", (row) => row.status === "cancelled");

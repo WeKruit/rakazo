@@ -48,7 +48,12 @@ export function InterviewChange({
       timeZone: zone,
     }).format(date);
   const title = event.title || t`Interview`;
-  const guests = event.attendees.join(", ") || t`its guests`;
+  // The guests with a response are everyone but the organizer; older records list attendees only.
+  const guests =
+    (event.attendeeResponses?.length
+      ? event.attendeeResponses.map((guest) => guest.email)
+      : event.attendees
+    ).join(", ") || t`its guests`;
   const next = value ? new Date(value) : null;
   const valid = next && Number.isFinite(next.getTime()) && next.getTime() !== start.getTime();
   if (!mode)
