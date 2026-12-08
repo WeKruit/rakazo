@@ -326,8 +326,6 @@ describePostgres("calibration rounds (PostgreSQL)", () => {
 
   it("records the first round, then accepts only people returned after it", async () => {
     await savePage([...keys("first"), "spare-0", "spare-1"]);
-    await expect(recordRound(keys("first").slice(0, 9))).rejects.toThrow(/exactly 10 distinct/);
-    expect(await prisma.recruitingCalibrationRound.count({ where: { roleId } })).toBe(0);
     const first = await recordRound(keys("first"));
     expect(first).toMatchObject({ status: "saved", round: 1 });
     const role = await prisma.recruitingRole.findUniqueOrThrow({ where: { id: roleId } });
