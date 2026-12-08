@@ -467,6 +467,11 @@ DROP POLICY IF EXISTS rakazo_actor_isolation ON child_jobs;
 CREATE POLICY rakazo_actor_isolation ON child_jobs FOR ALL
 USING ("userId" = NULLIF(current_setting('app.user_id', true), '') AND "spaceId" = NULLIF(current_setting('app.space_id', true), '') AND (SELECT public.rakazo_actor_member()))
 WITH CHECK ("userId" = NULLIF(current_setting('app.user_id', true), '') AND "spaceId" = NULLIF(current_setting('app.space_id', true), '') AND (SELECT public.rakazo_actor_member()) AND EXISTS (SELECT 1 FROM threads p WHERE p.id=child_jobs."parentThreadId") AND EXISTS (SELECT 1 FROM threads p WHERE p.id=child_jobs."childThreadId"));
+ALTER TABLE message_feedback ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS rakazo_actor_isolation ON message_feedback;
+CREATE POLICY rakazo_actor_isolation ON message_feedback FOR ALL
+USING ("userId" = NULLIF(current_setting('app.user_id', true), '') AND "spaceId" = NULLIF(current_setting('app.space_id', true), '') AND (SELECT public.rakazo_actor_member()))
+WITH CHECK ("userId" = NULLIF(current_setting('app.user_id', true), '') AND "spaceId" = NULLIF(current_setting('app.space_id', true), '') AND (SELECT public.rakazo_actor_member()) AND EXISTS (SELECT 1 FROM messages p WHERE p.id=message_feedback."reactionMessageId") AND EXISTS (SELECT 1 FROM messages p WHERE p.id=message_feedback."messageId"));
 ALTER TABLE cloud_agents ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS rakazo_actor_isolation ON cloud_agents;
 CREATE POLICY rakazo_actor_isolation ON cloud_agents FOR ALL

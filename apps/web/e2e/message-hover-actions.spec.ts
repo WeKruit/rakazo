@@ -257,9 +257,22 @@ test("message hover shows beside-bubble actions; reply links to parent", async (
   await page.getByRole("button", { name: "❤️", exact: true }).click();
   await expect(parentRow.getByTestId("message-reactions")).toContainText("❤️ 2");
   await captureScreenshot(page, testInfo, "message-multiple-reactions");
+  // A 👎 is saved at once and then asks what went wrong, as in ChatGPT and Claude.
+  await parentRow.hover();
+  await react.click();
+  await page.getByRole("button", { name: "👎", exact: true }).click();
+  const feedbackForm = page.getByTestId("reply-feedback-form");
+  await expect(feedbackForm).toBeVisible();
+  await expect(parentRow.getByTestId("message-reactions")).toContainText("👎");
+  await feedbackForm.getByRole("button", { name: "Wrong facts" }).click();
+  await feedbackForm.getByRole("textbox", { name: "Tell us more" }).fill("Wrong city");
+  await captureScreenshot(page, testInfo, "message-feedback-form");
+  await feedbackForm.getByRole("button", { name: "Send" }).click();
+  await expect(feedbackForm).toHaveCount(0);
   await page.reload({ waitUntil: "domcontentloaded" });
   await expect(parentRow.getByTestId("message-reactions")).toContainText("❤️ 2");
   await expect(parentRow.getByTestId("message-reactions")).toContainText("👍");
+  await expect(parentRow.getByTestId("message-reactions")).toContainText("👎");
 
   await parentRow.hover();
   await toolbar.getByRole("button", { name: "More" }).click();

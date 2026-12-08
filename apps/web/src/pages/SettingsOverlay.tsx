@@ -9,6 +9,7 @@ import {
   Cpu,
   CreditCard,
   Gauge,
+  MessageSquareText,
   Monitor,
   NotebookText,
   Settings,
@@ -27,6 +28,7 @@ import {
   UsageSettingsPanel,
 } from "./AccountSettingsOverlay";
 import { BillingSettingsPanel } from "./BillingSettingsPanel";
+import { FeedbackSettingsPanel } from "./FeedbackSettingsPanel";
 import { InternalCostsSettingsPanel } from "./InternalCostsSettingsPanel";
 import { AgentSkills, SpaceMemorySection } from "./KnowledgeSection";
 import { VoiceSettingsOverlay } from "./VoiceSettingsOverlay";
@@ -47,6 +49,7 @@ export type SettingsSection =
   | "usage"
   | "internal-costs"
   | "work-metrics"
+  | "feedback"
   | "computer"
   | "billing"
   | "updates";
@@ -132,7 +135,7 @@ export function SettingsOverlay({
     if (
       usage &&
       !usage.canViewInternalCosts &&
-      (section === "internal-costs" || section === "work-metrics")
+      (section === "internal-costs" || section === "work-metrics" || section === "feedback")
     )
       setSection("usage");
   }, [usage, section]);
@@ -161,6 +164,7 @@ export function SettingsOverlay({
         ? [
             { id: "internal-costs" as const, label: t`Internal Costs`, icon: ChartNoAxesCombined },
             { id: "work-metrics" as const, label: t`Work Metrics`, icon: Activity },
+            { id: "feedback" as const, label: t`Feedback`, icon: MessageSquareText },
           ]
         : []),
       ...(showComputer ? [{ id: "computer" as const, label: t`Computer`, icon: Monitor }] : []),
@@ -294,6 +298,9 @@ export function SettingsOverlay({
               ) : null}
               {section === "work-metrics" && usage?.canViewInternalCosts ? (
                 <WorkMetricsSettingsPanel />
+              ) : null}
+              {section === "feedback" && usage?.canViewInternalCosts ? (
+                <FeedbackSettingsPanel />
               ) : null}
               {section === "computer" && showComputer ? (
                 <ComputerSettingsPanel

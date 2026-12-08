@@ -78,6 +78,21 @@ describe("reply context", () => {
     ).toBe("❤️");
   });
 
+  it("passes the reasons and own words given with a rating", () => {
+    const text = messageToAgentHistoryText({
+      id: "reaction-2",
+      threadId: "thread-1",
+      role: "user",
+      blocks: [{ kind: "text", text: "👎" }],
+      replyToMessageId: target.id,
+      replyTo: target,
+      feedback: { reasons: ["wrong_facts", "stopped_early"], note: "She is in Austin, not Boston" },
+    });
+    expect(text).toContain("User reacted with 👎 to");
+    expect(text).toContain("Reasons the user chose: wrong facts; stopped before finishing");
+    expect(text).toContain("The user's note: She is in Austin, not Boston");
+  });
+
   it("preserves reply context in historical messages", () => {
     const text = messageToAgentHistoryText({
       id: "reply",

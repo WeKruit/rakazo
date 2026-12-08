@@ -461,6 +461,8 @@ msgid "All accounts"
 msgstr "All accounts"
 
 #. placeholder {0}: data.windowDays
+#. placeholder {0}: report.windowDays
+#: src/pages/FeedbackSettingsPanel.tsx
 #: src/pages/WorkMetricsSettingsPanel.tsx
 msgid "All accounts, last {0} days"
 msgstr "All accounts, last {0} days"
@@ -719,6 +721,14 @@ msgstr "Background task"
 msgid "Background tasks"
 msgstr "Background tasks"
 
+#: src/pages/FeedbackSettingsPanel.tsx
+msgid "Bad replies"
+msgstr "Bad replies"
+
+#: src/pages/FeedbackSettingsPanel.tsx
+msgid "Bad reply"
+msgstr "Bad reply"
+
 #: src/pages/shell/effort-picker.tsx
 msgid "Balanced"
 msgstr "Balanced"
@@ -899,6 +909,10 @@ msgstr "Candidate-level source"
 #: src/pages/shell/RecruitingNavigation.tsx
 msgid "Candidates"
 msgstr "Candidates"
+
+#: src/pages/shell/ReplyFeedbackForm.tsx
+msgid "Candidates don't fit"
+msgstr "Candidates don't fit"
 
 #: src/pages/recruiting/CandidateDirectory.tsx
 #: src/pages/recruiting/RecruitingEvidenceTab.tsx
@@ -1395,6 +1409,10 @@ msgstr "Could not load contacts."
 msgid "Could not load earlier messages. Try again."
 msgstr "Could not load earlier messages. Try again."
 
+#: src/pages/FeedbackSettingsPanel.tsx
+msgid "Could not load feedback"
+msgstr "Could not load feedback"
+
 #: src/components/integrations/IntegrationSetup.tsx
 msgid "Could not load integrations"
 msgstr "Could not load integrations"
@@ -1820,6 +1838,10 @@ msgstr "Desktop app"
 #: src/components/DesktopUpdates.tsx
 msgid "Desktop update"
 msgstr "Desktop update"
+
+#: src/pages/shell/ReplyFeedbackForm.tsx
+msgid "Didn't do what I asked"
+msgstr "Didn't do what I asked"
 
 #: src/pages/recruiting/TalentInsights.tsx
 msgid "Dimension"
@@ -2360,6 +2382,14 @@ msgstr "Good example"
 msgid "Good example: {name}"
 msgstr "Good example: {name}"
 
+#: src/pages/FeedbackSettingsPanel.tsx
+msgid "Good replies"
+msgstr "Good replies"
+
+#: src/pages/FeedbackSettingsPanel.tsx
+msgid "Good reply"
+msgstr "Good reply"
+
 #: src/pages/shell/ShellConversation.tsx
 #: src/pages/shell/ShellPanelContent.tsx
 msgid "Group"
@@ -2674,6 +2704,10 @@ msgstr "Loading analytics…"
 #: src/pages/InternalCostsSettingsPanel.tsx
 msgid "Loading costs…"
 msgstr "Loading costs…"
+
+#: src/pages/FeedbackSettingsPanel.tsx
+msgid "Loading feedback…"
+msgstr "Loading feedback…"
 
 #: src/pages/WorkMetricsSettingsPanel.tsx
 msgid "Loading metrics…"
@@ -3126,6 +3160,10 @@ msgstr "No emails sent yet."
 msgid "No evidence provided."
 msgstr "No evidence provided."
 
+#: src/pages/FeedbackSettingsPanel.tsx
+msgid "No feedback yet"
+msgstr "No feedback yet"
+
 #: src/pages/recruiting/InboxTab.tsx
 msgid "No loaded candidates match these filters."
 msgstr "No loaded candidates match these filters."
@@ -3525,6 +3563,10 @@ msgstr "Original recipients: {0}"
 #: src/pages/shell/useShellRecruiting.ts
 msgid "Original sender: {0}"
 msgstr "Original sender: {0}"
+
+#: src/pages/shell/ReplyFeedbackForm.tsx
+msgid "Other"
+msgstr "Other"
 
 #: src/pages/recruiting/SequenceRuns.tsx
 msgid "Out of office"
@@ -4238,6 +4280,7 @@ msgstr "Resumed after restart"
 #: src/components/BackgroundTasks.tsx
 #: src/components/StageTranscript.tsx
 #: src/pages/Auth.tsx
+#: src/pages/FeedbackSettingsPanel.tsx
 #: src/pages/InternalCostsSettingsPanel.tsx
 #: src/pages/recruiting/AccountSequences.tsx
 #: src/pages/recruiting/AllContacts.tsx
@@ -4719,6 +4762,7 @@ msgstr "Selected role · deduplicated people"
 
 #: src/components/MailReplyAskContent.tsx
 #: src/pages/shell/Composer.tsx
+#: src/pages/shell/ReplyFeedbackForm.tsx
 #: src/pages/shell/StackedConversation.tsx
 msgid "Send"
 msgstr "Send"
@@ -4960,6 +5004,7 @@ msgstr "Show fewer criteria"
 msgid "Show less"
 msgstr "Show less"
 
+#: src/pages/FeedbackSettingsPanel.tsx
 #: src/pages/recruiting/AssessmentCard.tsx
 #: src/pages/recruiting/SkillEvidence.tsx
 msgid "Show more"
@@ -5030,6 +5075,7 @@ msgstr "Skills"
 
 #: src/components/integrations/IntegrationSetup.tsx
 #: src/pages/Shell.tsx
+#: src/pages/shell/ReplyFeedbackForm.tsx
 msgid "Skip"
 msgstr "Skip"
 
@@ -5212,6 +5258,10 @@ msgstr "Stop-on-reply behavior is not reported."
 msgid "Stopped"
 msgstr "Stopped"
 
+#: src/pages/shell/ReplyFeedbackForm.tsx
+msgid "Stopped before finishing"
+msgstr "Stopped before finishing"
+
 #: src/pages/WorkMetricsSettingsPanel.tsx
 msgid "Stopped by a person"
 msgstr "Stopped by a person"
@@ -5318,6 +5368,14 @@ msgstr "Teammate replies"
 #: src/pages/WorkMetricsSettingsPanel.tsx
 msgid "Teamwork"
 msgstr "Teamwork"
+
+#: src/pages/shell/ReplyFeedbackForm.tsx
+msgid "Tell us more"
+msgstr "Tell us more"
+
+#: src/pages/shell/ReplyFeedbackForm.tsx
+msgid "Tell us more (optional)"
+msgstr "Tell us more (optional)"
 
 #: src/pages/recruiting/shared.tsx
 msgid "Temporarily unavailable"
@@ -5541,6 +5599,10 @@ msgstr "Today"
 #: src/pages/InternalCostsSettingsPanel.tsx
 msgid "Tokens"
 msgstr "Tokens"
+
+#: src/pages/shell/ReplyFeedbackForm.tsx
+msgid "Too long or unclear"
+msgstr "Too long or unclear"
 
 #: src/pages/recruiting/TalentInsights.tsx
 msgid "Top locations"
@@ -5909,6 +5971,10 @@ msgstr "What salary range may be stated in outreach?"
 msgid "What to return"
 msgstr "What to return"
 
+#: src/pages/shell/ReplyFeedbackForm.tsx
+msgid "What went wrong?"
+msgstr "What went wrong?"
+
 #: src/components/teach/SkillDraftCard.tsx
 msgid "When to use"
 msgstr "When to use"
@@ -5943,6 +6009,10 @@ msgstr "Working…"
 #: src/pages/recruiting/AssessmentCard.tsx
 msgid "Worth checking"
 msgstr "Worth checking"
+
+#: src/pages/shell/ReplyFeedbackForm.tsx
+msgid "Wrong facts"
+msgstr "Wrong facts"
 
 #: src/pages/recruiting/SequenceRuns.tsx
 msgid "Wrong person"

@@ -7,6 +7,7 @@ import type {
   Connection,
   ConnectionCatalogItem,
   MessageBlock,
+  MessageFeedbackDetail,
   MessageReaction,
   Routine,
   ThreadBackgroundTask,
@@ -124,6 +125,7 @@ import { NativeActionButton } from "../components/native-action-button";
 import { NativeSwitch } from "../components/native-switch";
 import { NativeSymbol } from "../components/native-symbol";
 import { ReplyDismissButton } from "../components/reply-dismiss-button";
+import { ReplyFeedbackSheet } from "../components/reply-feedback-sheet";
 import { ReplyLine } from "../components/reply-line";
 import { StageTranscript } from "../components/StageTranscript";
 import { SelectTextSheet } from "../components/select-text-sheet";
@@ -628,6 +630,13 @@ function Thread({ sessionEpoch }: { sessionEpoch: number }) {
   const { error, setError } = feedback;
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [selectableText, setSelectableText] = useState<string | null>(null);
+  // The 👎 just saved, whose reasons the open sheet adds to.
+  const [feedbackTarget, setFeedbackTarget] = useState<{
+    message: MobileMessage;
+    clientNonce: string;
+    targetBotId?: string | null;
+    targetGroupId?: string | null;
+  } | null>(null);
   const [loadingNewer, setLoadingNewer] = useState(false);
   const loadingNewerContent = useRef(false);
   // A failed newer page waits for the next drag instead of retrying on every scroll event.
@@ -2116,18 +2125,39 @@ function Thread({ sessionEpoch }: { sessionEpoch: number }) {
     );
   }
 
+  function sendReplyFeedback(feedback: MessageFeedbackDetail) {
+    const target = feedbackTarget;
+    setFeedbackTarget(null);
+    if (!target) return;
+    void rpc("threads/react", {
+      ...(target.targetGroupId
+        ? { groupId: target.targetGroupId }
+        : { botId: target.targetBotId! }),
+      messageId: target.message.id,
+      reaction: "👎",
+      clientNonce: target.clientNonce,
+      feedback,
+    }).catch((err) => {
+      Alert.alert(t("Could not update reaction"), errorText(err, t("Try again.")));
+    });
+  }
+
   async function reactToMessage(message: MobileMessage, reaction: MessageReaction) {
     if (readOnly) return;
     const targetBotId = botId;
     const targetGroupId = groupId;
     if (!targetBotId && !targetGroupId) return;
     try {
+      const clientNonce = newClientNonce();
       await rpc("threads/react", {
         ...(targetGroupId ? { groupId: targetGroupId } : { botId: targetBotId! }),
         messageId: message.id,
         reaction,
-        clientNonce: newClientNonce(),
+        clientNonce,
       });
+      // As in ChatGPT and Claude, a saved 👎 then asks what went wrong.
+      if (reaction === "👎")
+        setFeedbackTarget({ message, clientNonce, targetBotId, targetGroupId });
     } catch (err) {
       if (!isCurrentTarget(targetBotId, targetGroupId)) return;
       Alert.alert(t("Could not update reaction"), errorText(err, t("Try again.")));
@@ -2865,6 +2895,11 @@ function Thread({ sessionEpoch }: { sessionEpoch: number }) {
         </View>
       </Modal>
       <SelectTextSheet text={selectableText} onClose={() => setSelectableText(null)} />
+      <ReplyFeedbackSheet
+        visible={feedbackTarget !== null}
+        onSubmit={sendReplyFeedback}
+        onClose={() => setFeedbackTarget(null)}
+      />
       {threadKey !== undefined && markdownPreview?.threadKey === threadKey && artifactTarget ? (
         <MarkdownArtifactPreview
           threadTarget={artifactTarget}
