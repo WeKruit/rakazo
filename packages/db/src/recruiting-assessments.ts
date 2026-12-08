@@ -398,6 +398,17 @@ export async function uncollectedRecruitingSearches(
   `);
 }
 
+/** The configured language check meets a spoken-language requirement with a confirmed passage,
+ * or with a strong verdict from indirect evidence (recruiter's decision 2026-12-08). It decides
+ * the requirement even where the search left it unconfirmed. */
+export function languageCheckMeets(finding?: { languageCheck?: unknown }) {
+  const language = RecruitingLanguageEvidence.safeParse(finding?.languageCheck).data;
+  return Boolean(
+    (language?.verdict === "confirmed" && language.evidence?.trim()) ||
+      language?.verdict === "strong",
+  );
+}
+
 /** The role or its bound Exa finding identifies the required evidence. An untyped
  * historic assertion cannot establish that an ordinary profile check was sufficient. */
 export function pendingVerificationReason(
@@ -415,13 +426,7 @@ export function pendingVerificationReason(
     finding?.verificationMethod !== "spoken_language"
   )
     return undefined;
-  const language = RecruitingLanguageEvidence.safeParse(finding?.languageCheck).data;
-  // A confirmed verdict needs its passage; a strong verdict is the indirect evidence the
-  // recruiter accepted as meeting a language requirement (decision 2026-12-08).
-  if (
-    (language?.verdict === "confirmed" && language.evidence?.trim()) ||
-    language?.verdict === "strong"
-  ) {
+  if (languageCheckMeets(finding)) {
     if (finding?.status !== "contradicted") return undefined;
     return `The profile and the search disagree about “${criterion.statement}”.`;
   }

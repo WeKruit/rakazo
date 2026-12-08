@@ -83,6 +83,7 @@ export function completedSearchFacts(
   progress: RecruitingRequestProgress,
   savedProfiles: ReadonlySet<string> = new Set(),
   openRequirements: ReadonlyMap<string, readonly string[]> = new Map(),
+  verifiedNotShownInChat: ReadonlySet<string> = new Set(),
 ) {
   const people = new Map(rows.map(row => [row.candidateKey, row]));
   const added = [...people.values()].filter(row => !row.alreadyInPool);
@@ -98,6 +99,10 @@ export function completedSearchFacts(
     .map(([requirement, people]) => ({ requirement, people }));
   return { added: added.length, alreadySaved: people.size - added.length, addedQualification: states,
     ...(unconfirmedByRequirement.length ? { unconfirmedByRequirement } : {}),
+    // Every verified person in Results no chat list has shown yet, from any search of the role
+    // (big-ask play 12-08: a deep search returning people the quick search had saved read as
+    // "nothing new", and 47 verified people never reached the chat).
+    ...(verifiedNotShownInChat.size ? { verifiedNotShownInChat: [...verifiedNotShownInChat] } : {}),
     roleShortlisted: progress.shortlistedCount, budgetStatus: recruitingSearchBudgetStatus(progress.searchBudget),
     addedPeople: added.map(person => ({ candidateKey: person.candidateKey,
       qualification: candidates.get(person.candidateKey)?.state ?? "unknown",
@@ -587,6 +592,10 @@ export async function waitForRecruitingAgentRun(
       if (!updated.count) return null;
     }
     let fulfilledInResults = false;
+    // A delivered notice is offered again only while verified people from the role's searches
+    // remain unshown in its chat (big-ask play 12-08: completed notices about pending people were
+    // re-sent every two minutes until the target was met, and the role answered each "nothing new").
+    let verifiedUnshown = false;
     let deliveryText = text;
     let completion: ReturnType<typeof completedSearchFacts> | undefined;
     if (observed && discovery?.requestId && status === "completed") {
@@ -597,6 +606,7 @@ export async function waitForRecruitingAgentRun(
         return null;
       }
       fulfilledInResults = facts.calibrated && facts.progress.remaining === 0;
+      verifiedUnshown = facts.qualifiedAwaiting.size > 0;
       const asked = await recruiterRequestText(tx, thread.id, discovery.requestId);
       if (observed.rows) {
         // Whether each person's full profile is already saved (the search's own page saves them),
@@ -607,7 +617,7 @@ export async function waitForRecruitingAgentRun(
           select: { personKey: true },
         });
         completion = completedSearchFacts(observed.rows, facts.candidates, facts.progress,
-          new Set(saved.map((row) => row.personKey)), facts.openRequirements);
+          new Set(saved.map((row) => row.personKey)), facts.openRequirements, facts.qualifiedAwaiting);
       }
       const progress = facts.progress;
       deliveryText = recruitingCompletionMessage(progress, completion, fulfilledInResults, asked);
@@ -653,7 +663,7 @@ export async function waitForRecruitingAgentRun(
             originalKey,
             new Date(now),
             new Date(bound.createdAt),
-            !fulfilledInResults,
+            !fulfilledInResults && verifiedUnshown,
           )
         : originalKey;
     if (wakeKey === undefined) {
