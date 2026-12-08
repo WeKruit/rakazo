@@ -238,6 +238,34 @@ async function resultsPageOf(
   return groupId ? { resultsPage: new URL(`/app/g/${groupId}?view=results`, deps.webOrigin).href } : {};
 }
 
+/** The distinct people the role's chat lists have shown, so a read can be compared with what the
+ * recruiter saw (big-ask play 12-08: asked whether Results matched the chat, the role said it had
+ * not compared them, and summed batch sizes by hand). */
+async function chatShownOf(
+  prisma: Pick<PrismaClient, "recruitingCalibrationRound">,
+  roleId: string,
+  listed: readonly { candidateKey: string; name?: string | null }[],
+  complete: boolean,
+) {
+  const rounds = await Promise.resolve()
+    .then(() =>
+      prisma.recruitingCalibrationRound.findMany({ where: { roleId }, select: { candidateKeys: true } }),
+    )
+    .catch(() => null);
+  if (!rounds) return {};
+  const shown = new Set(rounds.flatMap((round) => round.candidateKeys));
+  const notShown = listed.filter((item) => !shown.has(item.candidateKey));
+  return {
+    shownInChat: {
+      lists: rounds.length,
+      distinctPeople: shown.size,
+      ...(complete
+        ? { listedButNotShownInChat: notShown.map((item) => item.name ?? item.candidateKey) }
+        : {}),
+    },
+  };
+}
+
 export async function executeRecruitingCandidatesTool(
   deps: {
     prisma: PrismaClient;
@@ -685,7 +713,15 @@ export async function executeRecruitingCandidatesTool(
       queryMs = Math.round(performance.now() - queryStarted);
       itemCount = result.items.length;
       // Big-ask plays 12-08: asked to open Results, the role said it had no way to and read the rows out instead.
-      const resultsLink = await resultsPageOf(deps, listRoleId);
+      const roleViews = {
+        ...(await resultsPageOf(deps, listRoleId)),
+        ...(await chatShownOf(
+          deps.prisma,
+          listRoleId,
+          result.items,
+          !query.cursor && (page ?? 1) === 1 && !result.nextCursor && result.items.length === result.total,
+        )),
+      };
       // A whole role in one read: 179 people at ten full rows a page took a helper 172 reads
       // and eight minutes before it could mark anyone (big-ask play, 11-25).
       if (brief) {
@@ -709,7 +745,7 @@ export async function executeRecruitingCandidatesTool(
           : undefined;
         succeeded = true;
         return {
-          ...resultsLink,
+          ...roleViews,
           ...(roleCriteria ? { roleCriteria } : {}),
           ...(result.originalRoleReport ? { originalRoleReport: result.originalRoleReport } : {}),
           ...(result.reportReferences ? { reportReferences: result.reportReferences } : {}),
@@ -781,11 +817,11 @@ export async function executeRecruitingCandidatesTool(
       const scope = result.items.some((item) => "resumeUrl" in item)
         ? { resumeUrlSource: "Saved candidate record. The role profile also displays candidate-submitted materials." }
         : {};
-      if (!anySeen && !seen.latestRound && !roleCandidateProfile) return { ...result, ...scope, ...resultsLink };
+      if (!anySeen && !seen.latestRound && !roleCandidateProfile) return { ...result, ...scope, ...roleViews };
       return {
         ...result,
         ...scope,
-        ...resultsLink,
+        ...roleViews,
         ...(seen.latestRound
           ? {
               latestRound: {
@@ -872,7 +908,7 @@ export async function executeRecruitingCandidatesTool(
       }).catch(() => []);
       // fosp x5 11-20: asked to open Results and see the marks, Kruit had no link to give and
       // wrote an HTML file instead, then said it had attached a page.
-      const resultsLink = roundRoleId ? await resultsPageOf(deps, roundRoleId) : {};
+      const roleViews = roundRoleId ? await resultsPageOf(deps, roundRoleId) : {};
       const marks = roundRoleId
         ? await readRecruitingResultsMarks(deps.prisma, trusted.actor, {
             roleId: roundRoleId,
@@ -890,7 +926,7 @@ export async function executeRecruitingCandidatesTool(
                 : "Results marks no one on this role yet.",
             }
           : {}),
-        ...resultsLink,
+        ...roleViews,
         round: {
           ...round,
           candidates: round.candidates.map((person) => {
