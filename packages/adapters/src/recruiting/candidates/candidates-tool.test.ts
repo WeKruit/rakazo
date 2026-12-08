@@ -366,8 +366,8 @@ describe("native saved candidate reads", () => {
     db.candidates.mockResolvedValue({
       roleId: "role",
       items: [
-        { candidateKey: "a", name: "Ada" },
-        { candidateKey: "d", name: "Dee" },
+        { candidateKey: "a", name: "Ada", qualification: { state: "verified" } },
+        { candidateKey: "d", name: "Dee", qualification: { state: "verified" } },
       ],
       total: 2,
       nextCursor: null,
@@ -379,7 +379,7 @@ describe("native saved candidate reads", () => {
       context,
     );
     expect(result).toMatchObject({
-      shownInChat: { lists: 2, distinctPeople: 3, listedButNotShownInChat: ["Dee"] },
+      shownInChat: { lists: 2, distinctPeople: 3, listedButNotShownInChat: ["Dee"], shownAndVerifiedNow: 1 },
     });
   });
 

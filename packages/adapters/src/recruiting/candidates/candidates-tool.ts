@@ -244,7 +244,7 @@ async function resultsPageOf(
 async function chatShownOf(
   prisma: Pick<PrismaClient, "recruitingCalibrationRound">,
   roleId: string,
-  listed: readonly { candidateKey: string; name?: string | null }[],
+  listed: readonly { candidateKey: string; name?: string | null; qualification?: { state: string } | null }[],
   complete: boolean,
 ) {
   const rounds = await Promise.resolve()
@@ -260,7 +260,13 @@ async function chatShownOf(
       lists: rounds.length,
       distinctPeople: shown.size,
       ...(complete
-        ? { listedButNotShownInChat: notShown.map((item) => item.name ?? item.candidateKey) }
+        ? {
+            listedButNotShownInChat: notShown.map((item) => item.name ?? item.candidateKey),
+            // Current state, including people shown while pending and verified since (big-ask
+            // play 12-08: the role reported 45 verified-and-shown from earlier list footers while
+            // the request counted 81 verified).
+            shownAndVerifiedNow: listed.filter((item) => shown.has(item.candidateKey) && item.qualification?.state === "verified").length,
+          }
         : {}),
     },
   };
