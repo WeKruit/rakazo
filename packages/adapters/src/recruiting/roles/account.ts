@@ -150,6 +150,11 @@ export async function readRecruitingAccountView(
     };
     if (input.roleDirectoryOnly && input.view !== "roles") throw new ORPCError("BAD_REQUEST");
     if (input.roleId && input.groupId) throw new ORPCError("BAD_REQUEST");
+    if (
+      input.roleIds &&
+      (input.view !== "roles" || input.roleId || input.groupId || input.cursor || input.offset)
+    )
+      throw new ORPCError("BAD_REQUEST");
     if (input.groupId) {
       const group = await createGroupRepos(deps.prisma).getGroupTarget(actor, input.groupId);
       if (!group.thread) throw new ORPCError("NOT_FOUND");
@@ -201,6 +206,7 @@ export async function readRecruitingAccountView(
       where: {
         ...listed,
         ...(input.roleId ? { id: input.roleId } : {}),
+        ...(input.roleIds ? { id: { in: input.roleIds } } : {}),
         ...(input.cursor && input.view !== "routines" ? { id: { lt: input.cursor } } : {}),
       },
       // Newest first, as role and mail lists everywhere are: oldest first put a just-opened role

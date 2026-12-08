@@ -313,9 +313,12 @@ import {
 } from "./mcp-approval.js";
 import { buildMcpUpdateMaterial } from "./mcp-material.js";
 import {
+  groupMemoryDocumentWhere,
+  memoryDocumentScope,
   memoryDocumentWhere,
   memoryHistory,
   requireMemoryBot,
+  requireMemoryGroup,
   updateMemoryDocument,
 } from "./memory-revisions.js";
 import {
@@ -4465,19 +4468,23 @@ export function createRouter(deps: RouterDeps) {
     memory: {
       list: authed.memory.list.handler(async ({ context, input }) => {
         await requireMemoryBot(deps.prisma, context.actor, input.botId);
+        await requireMemoryGroup(deps.prisma, context.actor, input.groupId);
         const docs = await deps.prisma.memoryDocument.findMany({
           orderBy: { id: "asc" },
           take: 200,
           skip: input?.offset ?? 0,
-          where: {
-            ...memoryDocumentWhere(context.actor),
-            ...(input.botId ? { botId: input.botId } : {}),
-            ...(input.scope ? { scope: input.scope } : {}),
-          },
+          where: input.groupId
+            ? // A deleted file keeps its history as an empty revision, so it lists as gone.
+              { ...groupMemoryDocumentWhere(context.actor, input.groupId), content: { not: "" } }
+            : {
+                ...memoryDocumentWhere(context.actor),
+                ...(input.botId ? { botId: input.botId } : {}),
+                ...(input.scope ? { scope: input.scope } : {}),
+              },
         });
         return docs.map((doc) => ({
           id: doc.id,
-          scope: doc.scope as "bot" | "user",
+          scope: memoryDocumentScope(doc.scope).scope,
           botId: doc.botId,
           path: doc.path,
           content: doc.content,

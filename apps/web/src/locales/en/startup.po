@@ -700,6 +700,10 @@ msgstr "Back to inbox"
 msgid "Back to results"
 msgstr "Back to results"
 
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "Back to roles"
+msgstr "Back to roles"
+
 #: src/pages/Shell.tsx
 msgid "Back to sequences"
 msgstr "Back to sequences"
@@ -1266,6 +1270,7 @@ msgstr "Continue with Google"
 msgid "Continuing this search would use more credits. You can raise the budget in chat."
 msgstr "Continuing this search would use more credits. You can raise the budget in chat."
 
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
 #: src/pages/shell/ShellConversation.tsx
 msgid "Conversation"
 msgstr "Conversation"
@@ -1704,6 +1709,10 @@ msgstr "Current hard requirements"
 #: src/components/AccountAccess.tsx
 msgid "Current password"
 msgstr "Current password"
+
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "Current request"
+msgstr "Current request"
 
 #: src/pages/recruiting/AllContacts.tsx
 #: src/pages/recruiting/CandidateDirectory.tsx
@@ -2266,6 +2275,12 @@ msgstr "Find similar"
 msgid "Find this person's work email from saved evidence or available connected services. If a connection is missing, explain what needs connecting. Save the returned source and provider status, do not invent contact details, and do not send a message."
 msgstr "Find this person's work email from saved evidence or available connected services. If a connection is missing, explain what needs connecting. Save the returned source and provider status, do not invent contact details, and do not send a message."
 
+#. placeholder {0}: request.found
+#. placeholder {1}: request.target
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "Finding {0} of {1}"
+msgstr "Finding {0} of {1}"
+
 #: src/components/BackgroundTasks.tsx
 msgid "Finding candidates"
 msgstr "Finding candidates"
@@ -2328,6 +2343,10 @@ msgstr "Forgot password?"
 msgid "Forwarded from Kruit"
 msgstr "Forwarded from Kruit"
 
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "Found"
+msgstr "Found"
+
 #: src/components/MailReplyAskContent.tsx
 #: src/pages/recruiting/CampaignObservedDetails.tsx
 #: src/pages/recruiting/EmailConversation.tsx
@@ -2389,6 +2408,10 @@ msgstr "Good replies"
 #: src/pages/FeedbackSettingsPanel.tsx
 msgid "Good reply"
 msgstr "Good reply"
+
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "Grades"
+msgstr "Grades"
 
 #: src/pages/shell/ShellConversation.tsx
 #: src/pages/shell/ShellPanelContent.tsx
@@ -2630,6 +2653,10 @@ msgstr "last {0} days"
 #: src/pages/recruiting/AllContacts.tsx
 msgid "Last {count} days"
 msgstr "Last {count} days"
+
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "Last activity"
+msgstr "Last activity"
 
 #: src/pages/recruiting/AllContacts.tsx
 #: src/pages/recruiting/SequenceStats.tsx
@@ -3424,6 +3451,8 @@ msgid "Open"
 msgstr "Open"
 
 #. placeholder {0}: group.title
+#. placeholder {0}: role.title
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
 #: src/pages/shell/DeveloperSidebar.tsx
 msgid "Open {0}"
 msgstr "Open {0}"
@@ -3471,6 +3500,7 @@ msgstr "Open rate"
 
 #: src/pages/recruiting/AccountInbox.tsx
 #: src/pages/recruiting/RecruitingAnalytics.tsx
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
 #: src/pages/ShellMessage.tsx
 msgid "Open role"
 msgstr "Open role"
@@ -4352,6 +4382,7 @@ msgstr "Rich formatting, reply threading, signatures, attachments, snippets, uns
 #: src/pages/recruiting/AccountSequences.tsx
 #: src/pages/recruiting/AllContacts.tsx
 #: src/pages/recruiting/RecruitingAnalytics.tsx
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
 #: src/pages/recruiting/TalentInsights.tsx
 #: src/pages/RecruitingPanel.tsx
 msgid "Role"
@@ -4378,6 +4409,10 @@ msgstr "Role for new sequence"
 #: src/pages/recruiting/useRoleMatchGrade.ts
 msgid "Role match grade"
 msgstr "Role match grade"
+
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "Role memory"
+msgstr "Role memory"
 
 #: src/pages/recruiting/RecruitingRolesDirectory.tsx
 msgid "Role pages"
@@ -4965,6 +5000,7 @@ msgstr "Shortlist in role"
 #: src/pages/recruiting/AnalyticsPeopleDialog.tsx
 #: src/pages/recruiting/CandidateDirectory.tsx
 #: src/pages/recruiting/ContactsTab.tsx
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
 msgid "Shortlisted"
 msgstr "Shortlisted"
 
@@ -5183,6 +5219,7 @@ msgstr "Statement"
 
 #: src/pages/recruiting/AllContacts.tsx
 #: src/pages/recruiting/CandidateDirectory.tsx
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
 #: src/pages/recruiting/SequenceRuns.tsx
 msgid "Status"
 msgstr "Status"
@@ -5921,6 +5958,10 @@ msgstr "Waiting for the API to come back…"
 #: src/lib/roster-status.ts
 msgid "Waiting in line…"
 msgstr "Waiting in line…"
+
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "Waiting on you"
+msgstr "Waiting on you"
 
 #: src/pages/recruiting/SendQueue.tsx
 msgid "Waiting to send"
