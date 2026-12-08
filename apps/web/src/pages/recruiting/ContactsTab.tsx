@@ -236,7 +236,7 @@ export function ContactsTab(
   }, [pendingDetail, rows, profile.data, props.roleId]);
 
   const toolbar = (
-    <div className="flex w-full min-w-0 flex-wrap items-center gap-x-3 gap-y-2 sm:w-auto sm:flex-1 text-xs text-muted-foreground">
+    <div className="flex w-full min-w-0 flex-wrap items-center gap-x-3 gap-y-2 sm:w-auto sm:flex-auto text-xs text-muted-foreground">
       {total !== null ? (
         <p className="whitespace-nowrap">
           <Plural value={total} _1="# candidate" other="# candidates" />

@@ -214,16 +214,28 @@ body,
   margin-top: auto;
   padding-top: 12px;
 }
+
+/*
+ * The Kruit corner dock floats over every page (and, on wide screens, the role-chat button below
+ * it). Like a floating action button, it covers content mid-scroll, so each scrolling surface it
+ * floats over ends with this much room: scrolled to the end, the last line, card or button sits
+ * above the dock instead of under it. 48 px dock + 8 px gap + 16 px step + 8 px margin.
+ */
+:root {
+  --corner-dock-clearance: 80px;
+  --role-chat-button-clearance: 48px;
+}
 [data-product-view="recruiting"] .recruiting-workspace-main {
   min-width: 0;
   flex: 1;
   background: var(--background);
+  padding-bottom: calc(var(--corner-dock-clearance) + var(--role-chat-button-clearance));
 }
 [data-product-view="recruiting"] .recruiting-workspace-content {
   width: min(1240px, calc(100% - 72px));
   min-width: 0;
   margin: 0 auto;
-  padding: 16px 0 65px;
+  padding-top: 16px;
 }
 [data-product-view="recruiting"] .hire-role-chat-workspace {
   --hire-role-chat-width: clamp(320px, 34vw, 420px);
@@ -271,6 +283,10 @@ body,
   }
 }
 @media (max-width: 940px) {
+  /* The role-chat button sits in the page flow here, after the content. */
+  :root {
+    --role-chat-button-clearance: 0px;
+  }
   [data-product-view="recruiting"] .hire-role-chat-trigger {
     position: static;
     align-self: flex-end;
@@ -517,7 +533,7 @@ body,
 [data-product-view="recruiting"] .chat-transcript {
   width: 100%;
   gap: 12px;
-  padding: 20px max(16px, calc((100% - 760px) / 2)) 28px;
+  padding: 20px max(16px, calc((100% - 760px) / 2)) var(--corner-dock-clearance);
   scroll-padding-block: 20px;
   overscroll-behavior-y: contain;
 }
@@ -715,7 +731,8 @@ body,
 [data-product-view="recruiting"] .hire-standard-view {
   width: min(1200px, calc(100% - 80px));
   margin: 0 auto;
-  padding: 54px 0 70px;
+  /* The workspace scroll surface it sits in ends with the corner-dock room. */
+  padding: 54px 0 0;
 }
 [data-product-view="recruiting"] .hire-standard-view-native {
   padding-top: 16px;
@@ -1204,7 +1221,7 @@ body,
   border-left: 1px solid var(--border);
   border-radius: 0;
   background: var(--background);
-  padding: 25px;
+  padding: 25px 25px var(--corner-dock-clearance);
   color: var(--foreground);
   font-size: 12px;
   line-height: 1.6;
@@ -1316,7 +1333,7 @@ body,
   }
   .hire-profile-drawer[data-slot="dialog-content"] {
     width: 100vw;
-    padding: 20px 16px;
+    padding: 20px 16px var(--corner-dock-clearance);
   }
   [data-product-view="recruiting"] .recruiting-workspace-content {
     width: calc(100% - 28px);
