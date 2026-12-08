@@ -238,7 +238,7 @@ def language_hosts(settings):
 def verify_restart_cards(output, limit, scenario="restart-cards"):
     """One disposable product API, independent OS workers, PG16 and an internal mailbox."""
     import modal
-    if scenario not in ("restart-cards", "candidate-mail", "candidate-injection", "candidate-reschedule", "hiring-handoff", "hiring-post-interview") or (scenario in ("hiring-handoff", "hiring-post-interview") and not 0.30 < limit <= 2) or not 0 < limit or (scenario in ("candidate-mail", "candidate-injection") and limit > 3) or (scenario == "candidate-reschedule" and limit > 1.25):
+    if scenario not in ("restart-cards", "candidate-mail", "candidate-injection", "candidate-reschedule", "hiring-handoff", "hiring-post-interview") or (scenario in ("hiring-handoff", "hiring-post-interview") and not 0.30 < limit <= 2) or not 0 < limit or (scenario in ("candidate-mail", "candidate-injection") and limit > 3) or (scenario == "candidate-reschedule" and limit > 2):
         raise ValueError("Unknown product test or candidate-mail spending cap")
     app = modal.App.lookup("rakazo-branch-plays", create_if_missing=True, environment_name=ENVIRONMENT)
     secrets_for_play = [modal.Secret.from_name(CONFIG_SECRET, environment_name=ENVIRONMENT)]

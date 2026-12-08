@@ -2,6 +2,7 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import { Badge, Button } from "@rakazo/ui-web";
 import { useState } from "react";
 import { InterviewAttendees } from "./InterviewAttendees";
+import { InterviewChange, interviewChangeable } from "./InterviewChange";
 import type { InterviewCalendarEvent } from "./interviewCalendarModel";
 import { calendarInstant, validCalendarZone } from "./interviewCalendarModel";
 
@@ -29,19 +30,26 @@ export function useInterviewStatusLabel() {
 
 /**
  * Upcoming and past interviews from the same saved records the calendar shows. Interviews come
- * first, soonest first; past ones newest first. Nothing here books or changes an event.
+ * first, soonest first; past ones newest first. A change asked for here goes to the role agent
+ * as the recruiter's request; nothing here books or changes an event itself.
  */
 export function InterviewSchedule({
   events,
   now,
   timeZone,
   onOpenCandidate,
+  onRequest,
+  onManage,
 }: {
   events: readonly InterviewScheduleEvent[];
   now?: Date;
   timeZone?: string;
   /** Opens the saved candidate the event is with; rows without a candidate offer no link. */
   onOpenCandidate?: (event: InterviewScheduleEvent) => void;
+  /** Sends the recruiter's move or cancel request to the role that owns these interviews. */
+  onRequest?: (text: string) => void;
+  /** Opens an interview in its role, where it can be moved or cancelled (the all-roles page). */
+  onManage?: (event: InterviewScheduleEvent) => void;
 }) {
   const { t, i18n } = useLingui();
   const statusLabel = useInterviewStatusLabel();
@@ -118,6 +126,13 @@ export function InterviewSchedule({
           {event.candidateKey && onOpenCandidate ? (
             <Button size="sm" variant="outline" onClick={() => onOpenCandidate(event)}>
               <Trans>Open candidate</Trans>
+            </Button>
+          ) : null}
+          {onRequest && interviewChangeable(event, current) ? (
+            <InterviewChange event={event} onRequest={onRequest} />
+          ) : onManage && event.roleId && interviewChangeable(event, current) ? (
+            <Button size="sm" variant="outline" onClick={() => onManage(event)}>
+              <Trans>Change in role</Trans>
             </Button>
           ) : null}
           {event.url && /^https?:\/\//i.test(event.url) ? (

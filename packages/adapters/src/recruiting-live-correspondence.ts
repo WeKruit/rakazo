@@ -113,20 +113,26 @@ export function instantlyInboxRow(
 }
 /** The calendar writes that put an interview on the recruiter's Google Calendar. */
 const CALENDAR_BOOKINGS = ["create_event", "update_event"];
-/** The event a completed calendar write made, by the id the calendar read gives it. */
-function calendarBooking(effect: { request: unknown; result: unknown }) {
+/** Every calendar write a role's conversation can make to one of its interviews. */
+const CALENDAR_WRITES = [...CALENDAR_BOOKINGS, "delete_event"];
+/** The event a completed calendar write touched, by the id the calendar read gives it. */
+function calendarWrite(effect: { request: unknown; result: unknown }) {
   const direct = boundDirectApprovalDetails(effect.request, "__rakazoCatalogTool");
   const catalog = catalogApprovalDetails(effect.request, "__rakazoCatalogTool");
   const route = direct?.route ?? catalog?.route;
   const args = record(direct?.args ?? record(catalog?.args)?.arguments) ?? {};
-  if (
-    route?.connectorId !== "mcp" ||
-    !route.resourceId ||
-    !CALENDAR_BOOKINGS.includes(route.toolName)
-  )
+  if (route?.connectorId !== "mcp" || !route.resourceId || !CALENDAR_WRITES.includes(route.toolName))
     return undefined;
-  const id = mcpObject(effect.result)?.id ?? args.eventId;
-  return typeof id === "string" && id ? `${route.resourceId}:${id}` : undefined;
+  const event = mcpObject(effect.result);
+  const id = (route.toolName === "delete_event" ? undefined : event?.id) ?? args.eventId;
+  return typeof id === "string" && id
+    ? {
+        id: `${route.resourceId}:${id}`,
+        deleted: route.toolName === "delete_event",
+        // The provider's own event as the write returned it.
+        event: route.toolName === "delete_event" ? undefined : event,
+      }
+    : undefined;
 }
 
 export async function refreshRecruitingCorrespondence(
@@ -216,6 +222,8 @@ export async function refreshRecruitingCorrespondence(
     if (attachments.length) row.attachments = attachments;
     return row;
   };
+  /** When this conversation last changed an event on the calendar (ms), so older reads are not reused. */
+  let calendarChangedAt = 0;
   const execute = async (
     source: Source,
     tool: string,
@@ -299,11 +307,14 @@ export async function refreshRecruitingCorrespondence(
       if (result === undefined) throw new Error("Provider returned no records");
       return result;
     };
-    const remember = (value: Promise<unknown>, signal: AbortSignal | undefined) => {
+    const remember = (
+      value: Promise<unknown>,
+      signal: AbortSignal | undefined,
+      fetchedAt = Date.now(),
+    ) => {
       for (const [key, entry] of calendarCache)
         if (entry.expires <= Date.now()) calendarCache.delete(key);
       if (calendarCache.size >= 500) calendarCache.delete(calendarCache.keys().next().value!);
-      const fetchedAt = Date.now();
       const entry: CalendarEntry = { fetchedAt, expires: fetchedAt + CALENDAR_KEEP_MS, value };
       value.catch(() => {
         if (calendarCache.get(cacheKey) !== entry) return;
@@ -315,14 +326,16 @@ export async function refreshRecruitingCorrespondence(
       return entry;
     };
     const cached = scope.view === "interview" ? calendarCache.get(cacheKey) : undefined;
-    if (cached && cached.expires > Date.now()) {
+    // A read from before this conversation's last calendar change no longer shows the calendar.
+    if (cached && cached.expires > Date.now() && cached.fetchedAt > calendarChangedAt) {
       if (!cached.refreshing && Date.now() - cached.fetchedAt >= CALENDAR_FRESH_MS) {
         cached.refreshing = true;
         // The refresh outlives this request, so it gets its own deadline, not the page's signal.
+        const startedAt = Date.now();
         const next = read(AbortSignal.timeout(30_000));
         next.then(
           () => {
-            if (calendarCache.get(cacheKey) === cached) remember(next, undefined);
+            if (calendarCache.get(cacheKey) === cached) remember(next, undefined, startedAt);
           },
           () => {
             cached.refreshing = false;
@@ -425,21 +438,32 @@ export async function refreshRecruitingCorrespondence(
   // An interview booked from this role's conversation is the role's whoever its guests are, so a
   // booking for an email the recruiter typed shows here though no saved contact has that email.
   // It is matched by the event the calendar returned, never by a guest's other events.
-  if (scope.view === "interview")
+  // The latest completed write to each event; a deleted one is shown as cancelled from what the
+  // calendar last returned for it, since the calendar read no longer lists it.
+  const cancelled = new Map<string, Record<string, unknown> | undefined>();
+  if (scope.view === "interview") {
+    const latest = new Map<string, NonNullable<ReturnType<typeof calendarWrite>>>();
+    const shown = new Map<string, Record<string, unknown>>();
     for (const write of await deps.prisma.externalEffect.findMany({
       where: {
         spaceId: actor.spaceId,
         status: "completed",
         run: { spaceId: actor.spaceId, userId: actor.userId, threadId: scope.threadId },
-        OR: CALENDAR_BOOKINGS.map((tool) => ({ kind: { endsWith: tool } })),
+        OR: CALENDAR_WRITES.map((tool) => ({ kind: { endsWith: tool } })),
       },
       orderBy: { createdAt: "desc" },
       take: 200,
-      select: { request: true, result: true },
+      select: { request: true, result: true, updatedAt: true },
     })) {
-      const booking = calendarBooking(write);
-      if (booking) bookingIds.add(booking);
+      const change = calendarWrite(write);
+      if (!change) continue;
+      calendarChangedAt = Math.max(calendarChangedAt, write.updatedAt.getTime());
+      bookingIds.add(change.id);
+      if (!latest.has(change.id)) latest.set(change.id, change);
+      if (change.event && !shown.has(change.id)) shown.set(change.id, change.event);
     }
+    for (const [id, change] of latest) if (change.deleted) cancelled.set(id, shown.get(id));
+  }
   for (const plan of plans.plans) {
     contactEmails.add(plan.candidate.email.toLowerCase());
     const candidateKey = planCandidate(plan);
@@ -460,6 +484,55 @@ export async function refreshRecruitingCorrespondence(
     // Plans remain visible as plans; only a proven provider booking replaces its plan row.
     events.set(event.id, event);
   }
+  /** One provider calendar event as an interview row of this role. */
+  const calendarRow = (
+    id: string,
+    row: Record<string, unknown>,
+    attendees: string[],
+    status = recruitingInterviewStatus(row.status),
+  ) => {
+    const attendeeResponses = Array.isArray(row.attendees)
+      ? row.attendees.flatMap((value) => {
+          const guest = record(value);
+          const status = guest?.responseStatus;
+          if (
+            !guest ||
+            guest.organizer === true ||
+            typeof guest.email !== "string" ||
+            (status !== "needsAction" &&
+              status !== "tentative" &&
+              status !== "accepted" &&
+              status !== "declined")
+          )
+            return [];
+          return [{ email: guest.email, status }];
+        })
+      : [];
+    const candidateKey =
+      bookingCandidates.get(id) ??
+      attendees.map((email) => candidateByEmail.get(email.toLowerCase())).find(Boolean);
+    return RecruitingCorrespondenceSchema.shape.events.element.safeParse({
+      id,
+      roleAssociation: bookingIds.has(id) ? "booking" : "contact",
+      ...(candidateKey ? { candidateKey } : {}),
+      kind: "event",
+      title: row.summary ?? null,
+      start: record(row.start)?.dateTime,
+      end: record(row.end)?.dateTime ?? null,
+      timeZone: record(row.start)?.timeZone ?? null,
+      attendees,
+      ...(attendeeResponses.length ? { attendeeResponses } : {}),
+      status,
+      location: typeof row.location === "string" ? row.location : null,
+      url: row.htmlLink ?? null,
+    });
+  };
+  const guestEmails = (row: Record<string, unknown>) =>
+    Array.isArray(row.attendees)
+      ? row.attendees.flatMap((value) =>
+          typeof record(value)?.email === "string" ? [record(value)!.email as string] : [],
+        )
+      : [];
   output.partial ||= plans.partial;
   for (const source of sources) {
     const tool =
@@ -668,55 +741,13 @@ export async function refreshRecruitingCorrespondence(
               continue;
             }
             const id = `${source.id}:${row.id}`;
-            const attendees = Array.isArray(row.attendees)
-              ? row.attendees.flatMap((value) =>
-                  typeof record(value)?.email === "string" ? [record(value)!.email as string] : [],
-                )
-              : [];
+            const attendees = guestEmails(row);
             if (
               !bookingIds.has(id) &&
               !attendees.some((email) => contactEmails.has(email.toLowerCase()))
             )
               continue;
-            const attendeeResponses = Array.isArray(row.attendees)
-              ? row.attendees.flatMap((value) => {
-                  const guest = record(value);
-                  const status = guest?.responseStatus;
-                  if (
-                    !guest ||
-                    guest.organizer === true ||
-                    typeof guest.email !== "string" ||
-                    (status !== "needsAction" &&
-                      status !== "tentative" &&
-                      status !== "accepted" &&
-                      status !== "declined")
-                  )
-                    return [];
-                  return [{ email: guest.email, status }];
-                })
-              : [];
-            const start = record(row.start)?.dateTime;
-            const end = record(row.end)?.dateTime;
-            const candidateKey =
-              bookingCandidates.get(id) ??
-              attendees
-                .map((email) => candidateByEmail.get(email.toLowerCase()))
-                .find(Boolean);
-            const event = RecruitingCorrespondenceSchema.shape.events.element.safeParse({
-              id,
-              roleAssociation: bookingIds.has(id) ? "booking" : "contact",
-              ...(candidateKey ? { candidateKey } : {}),
-              kind: "event",
-              title: row.summary ?? null,
-              start,
-              end: end ?? null,
-              timeZone: record(row.start)?.timeZone ?? null,
-              attendees,
-              ...(attendeeResponses.length ? { attendeeResponses } : {}),
-              status: recruitingInterviewStatus(row.status),
-              location: typeof row.location === "string" ? row.location : null,
-              url: row.htmlLink ?? null,
-            });
+            const event = calendarRow(id, row, attendees);
             if (event.success) events.set(event.data.id, event.data);
             else output.partial = true;
           }
@@ -742,6 +773,15 @@ export async function refreshRecruitingCorrespondence(
   output.emails = [...emails.values()].sort(
     (a, b) => (b.date ?? "").localeCompare(a.date ?? "") || b.id.localeCompare(a.id),
   );
+  for (const [id, row] of cancelled) {
+    const plan = [...planBookingIds].find(([, bookingId]) => bookingId === id)?.[0];
+    const planned = plan ? events.get(plan) : undefined;
+    if (planned) events.set(plan!, { ...planned, status: "cancelled" });
+    // The calendar's own row wins; otherwise the event as the calendar last returned it.
+    if (events.has(id) || !row) continue;
+    const event = calendarRow(id, row, guestEmails(row), "cancelled");
+    if (event.success) events.set(id, event.data);
+  }
   for (const [planId, bookingId] of planBookingIds)
     if (events.has(bookingId)) events.delete(planId);
   output.events = [...events.values()].sort(

@@ -44,6 +44,36 @@ test("an interview opens its candidate's briefing: who, why they match, brief an
   expect(fixture.unknown).toEqual(["threads/send"]);
 });
 
+test("an interview's time is changed or cancelled from the page through the role", async ({
+  page,
+}, info) => {
+  await page.clock.setFixedTime(new Date("2026-10-23T12:00:00Z"));
+  const fixture = await mockRecruitingApp(page, { nativeScheduling: true });
+  await page.goto(`/app/g/${appGroupId}?view=interview&event=fixture-event`);
+  const details = page
+    .getByTestId("interview-calendar")
+    .getByRole("complementary", { name: "Event details" });
+  await details.getByRole("button", { name: "Change time" }).click();
+  await details.locator('input[type="datetime-local"]').fill("2026-10-26T10:00");
+  await page.screenshot({ path: info.outputPath("interview-change-time.png") });
+  await info.attach("interview-change-time", {
+    path: info.outputPath("interview-change-time.png"),
+    contentType: "image/png",
+  });
+  // The page writes nothing to the calendar: the request goes to the role as the recruiter's own.
+  const moved = page.waitForRequest((request) => request.url().includes("/rpc/threads/send"));
+  await details.getByRole("button", { name: "Ask to move" }).click();
+  expect((await moved).postData()).toContain('Move the interview \\"Avery · Platform interview\\"');
+  const list = page.getByRole("list", { name: "Upcoming interviews" });
+  await list.getByRole("button", { name: "Cancel interview" }).click();
+  const cancelled = page.waitForRequest((request) => request.url().includes("/rpc/threads/send"));
+  await list.getByRole("button", { name: "Ask to cancel" }).click();
+  expect((await cancelled).postData()).toContain("Delete the existing calendar event");
+  expect(fixture.calls.some((call) => /create_event|update_event|delete_event/.test(call.method))).toBe(
+    false,
+  );
+});
+
 for (const width of [1440, 390]) {
   test(`actual global Interview keeps five-date calendar and source activity at ${width}px`, async ({
     page,

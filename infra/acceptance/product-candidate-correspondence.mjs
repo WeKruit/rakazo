@@ -135,7 +135,9 @@ async function wait(label, read, milliseconds = 140000) {
 }
 async function agent(task, context) {
   assert.ok(!controlled, "The controlled mail fixtures use only the local simulator.");
-  if (evidence.actors.length >= 5) throw Error("Actor call limit");
+  // The reschedule play adds the recruiter's own move and cancel decisions.
+  if (evidence.actors.length >= (rescheduling ? 7 : 5))
+    throw Error("Actor call limit");
   const input =
     task +
     "\nRespond only with a JSON object. Synthetic evidence follows.\n" +

@@ -344,3 +344,34 @@ it("lists upcoming interviews soonest first, keeps one under way upcoming and pa
   await act(async () => links[0]!.click());
   expect(open).toHaveBeenCalledWith(expect.objectContaining({ id: "later" }));
 });
+
+it("sends a move or cancel of an upcoming interview to the role as the recruiter's request", async () => {
+  const { InterviewSchedule } = await import("./InterviewSchedule");
+  const request = vi.fn();
+  const events = [
+    source({ id: "past", title: "Past", start: "2026-10-01T09:00:00Z", end: "2026-10-01T09:30:00Z" }),
+    source({ id: "later", title: "Later", start: "2026-10-23T09:00:00Z", end: "2026-10-23T09:30:00Z" }),
+    source({ id: "off", title: "Off", start: "2026-10-24T09:00:00Z", end: "2026-10-24T09:30:00Z", status: "cancelled" }),
+  ];
+  await act(async () =>
+    root.render(<InterviewSchedule events={events} now={now} timeZone="UTC" onRequest={request} />),
+  );
+  // Only the interview still ahead and not cancelled can be changed.
+  expect([...element.querySelectorAll("button")].filter((node) => node.textContent === "Change time")).toHaveLength(1);
+  await act(async () => button("Change time").click());
+  const input = element.querySelector<HTMLInputElement>('input[type="datetime-local"]')!;
+  const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+  await act(async () => {
+    setValue.call(input, "2026-10-26T15:00");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => button("Ask to move").click());
+  expect(request).toHaveBeenLastCalledWith(
+    expect.stringMatching(/^Move the interview "Later" with candidate@example\.test from .+ to .+, keeping its 30 minutes\. Update the existing calendar event/),
+  );
+  await act(async () => button("Cancel interview").click());
+  await act(async () => button("Ask to cancel").click());
+  expect(request).toHaveBeenLastCalledWith(
+    expect.stringMatching(/^Cancel the interview "Later" with candidate@example\.test on .+\. Delete the existing calendar event/),
+  );
+});
