@@ -59,6 +59,11 @@ export class InstantlyEmulator {
     });
   }
 
+  /** The service stops delivering to webhooks whose deliveries kept failing (status -1). */
+  disableWebhooks(): void {
+    for (const hook of this.webhooks) hook.status = -1;
+  }
+
   readonly handles = (hostname: string) =>
     hostname === "api.instantly.ai" || hostname === "mcp.instantly.ai";
 
@@ -94,6 +99,7 @@ export class InstantlyEmulator {
       const at = this.webhooks.findIndex((hook) => hook.id === id);
       if (at < 0) throw new Refused(404, "Webhook not found");
       if (method === "DELETE") return this.webhooks.splice(at, 1)[0];
+      if (method === "POST" && action === "resume") return Object.assign(this.webhooks[at]!, { status: 1 });
     }
     if (resource === "dfy-email-account-orders") {
       if (method === "GET") return { items: [], next_starting_after: null };
@@ -413,6 +419,7 @@ export class InstantlyEmulator {
       }
     for (const hook of this.webhooks)
       if (
+        hook.status === 1 &&
         ["reply_received", "all_events"].includes(String(hook.event_type)) &&
         (!hook.campaign || hook.campaign === reply.campaign_id)
       )
