@@ -52,7 +52,6 @@ type Row = {
   added_at: Date | null;
   last_contacted: Date | null;
   last_replied: Date | null;
-  total: bigint | number;
 };
 
 const like = (text: string) => `%${text.replace(/[\\%_]/g, (char) => `\\${char}`)}%`;
@@ -532,13 +531,7 @@ export async function listRecruitingContacts(
   rawInput: ListRecruitingContactsInput,
 ): Promise<ListRecruitingContactsOutput> {
   return prisma.$transaction(
-    async (tx) =>
-      listRecruitingContactsInTransaction(
-        tx,
-        actor,
-        rawInput,
-        await readContactLookups(tx, actor, { emailsOnly: true }),
-      ),
+    async (tx) => listRecruitingContactsInTransaction(tx, actor, rawInput),
     {
       isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead,
     },
@@ -610,19 +603,19 @@ export async function buildRecruitingContactPeopleInTransaction(
       ...context,
       verifiedAddresses: Object.fromEntries(context.verifiedEmails),
       activity: true,
-      detail: false,
+      detail: true,
       display: "fields",
       skills: true,
       roleActivity: true,
     })},
     written_people AS (
       INSERT INTO recruiting_contact_people (user_id, space_id, person_key, name_key, name, title,
-        company, location, email, skills, status, role_ids, shortlisted, added_at,
-        last_contacted, last_replied)
+        company, location, linkedin_url, email, skills, status, role_ids, roles, note_key,
+        shortlisted, added_at, last_contacted, last_replied)
       SELECT ${actor.userId}, ${actor.spaceId}, p.person_key, NULLIF(${NAME_KEY}, ''), p.name,
-        p.title, p.company, p.location, p.email, p.skills, p.status,
-        COALESCE(p.role_ids, ARRAY[]::text[]), COALESCE(p.shortlisted, false), p.added_at,
-        p.last_contacted, p.last_replied
+        p.title, p.company, p.location, p.linkedin_url, p.email, p.skills, p.status,
+        COALESCE(p.role_ids, ARRAY[]::text[]), COALESCE(p.roles, '[]'::jsonb), p.note_key,
+        COALESCE(p.shortlisted, false), p.added_at, p.last_contacted, p.last_replied
       FROM people p
       RETURNING 1
     ),
@@ -635,9 +628,9 @@ export async function buildRecruitingContactPeopleInTransaction(
     )
     SELECT (SELECT count(*) FROM written_people) AS people, (SELECT count(*) FROM written_roles) AS roles`);
   const people = Number(written?.people ?? 0);
-  await tx.$executeRaw`INSERT INTO recruiting_contact_people_builds (user_id, space_id, built_at)
-    VALUES (${actor.userId}, ${actor.spaceId}, now())
-    ON CONFLICT (user_id, space_id) DO UPDATE SET built_at = excluded.built_at`;
+  await tx.$executeRaw`INSERT INTO recruiting_contact_people_builds (user_id, space_id, built_at, people)
+    VALUES (${actor.userId}, ${actor.spaceId}, now(), ${people})
+    ON CONFLICT (user_id, space_id) DO UPDATE SET built_at = excluded.built_at, people = excluded.people`;
   return { people };
 }
 
@@ -645,13 +638,12 @@ export async function listRecruitingContactsInTransaction(
   prisma: Prisma.TransactionClient,
   actor: Actor,
   rawInput: ListRecruitingContactsInput,
-  lookups?: SavedContactLookups,
 ): Promise<ListRecruitingContactsOutput> {
   const input = ListInputSchema.parse(rawInput);
   const offset = input.cursor ? Number(input.cursor) : 0;
   const { filters } = input;
-  const [build] = await prisma.$queryRaw<{ built_at: Date }[]>`
-    SELECT built_at FROM recruiting_contact_people_builds
+  const [build] = await prisma.$queryRaw<{ built_at: Date; people: number }[]>`
+    SELECT built_at, people FROM recruiting_contact_people_builds
     WHERE user_id = ${actor.userId} AND space_id = ${actor.spaceId}`;
   // Never built: build now, ahead of other accounts, and say the list is still being prepared.
   // Past the daily reconcile: queue a rebuild and serve the current rows. A finished build
@@ -662,13 +654,11 @@ export async function listRecruitingContactsInTransaction(
   }
   if (Date.now() - build.built_at.getTime() > CONTACT_PEOPLE_RECONCILE_MS)
     await prisma.$executeRaw`SELECT public.rakazo_queue_contact_people_build(${actor.userId}, ${actor.spaceId})`;
-  // Which people, in order: an indexed read of the account's read model.
-  // A role filter reads outreach dates of those roles only, as the detail rows show them.
+  // One indexed read of the account's read model: the page in order, with what it shows.
+  // A role filter reads outreach dates of those roles only.
   const roleIds = filters.roleIds?.length ? filters.roleIds : undefined;
   const dates = roleIds ? ROLE_DATES : ACCOUNT_DATES;
-  const page = await prisma.$queryRaw<{ person_key: string; total: bigint | number }[]>(Prisma.sql`
-    SELECT p.person_key, count(*) OVER () AS total
-    FROM recruiting_contact_people p
+  const from = Prisma.sql`FROM recruiting_contact_people p
     ${
       roleIds
         ? Prisma.sql`LEFT JOIN LATERAL (
@@ -679,35 +669,24 @@ export async function listRecruitingContactsInTransaction(
     ) ra ON true`
         : Prisma.empty
     }
-    WHERE p.user_id = ${actor.userId} AND p.space_id = ${actor.spaceId} ${filterSql(actor, filters, dates)}
+    WHERE p.user_id = ${actor.userId} AND p.space_id = ${actor.spaceId} ${filterSql(actor, filters, dates)}`;
+  const rows = await prisma.$queryRaw<Row[]>(Prisma.sql`
+    SELECT p.person_key, p.name, p.title, p.company, p.location, p.linkedin_url, p.email,
+      p.status, p.roles, p.note_key, p.added_at, ${dates.contacted} AS last_contacted,
+      ${dates.replied} AS last_replied
+    ${from}
     ORDER BY ${orderSql(input.sort, dates)}
     LIMIT ${input.limit} OFFSET ${offset}`);
-  const order = page.map((row) => row.person_key);
-  const total = page.length ? Number(page[0]!.total) : 0;
-  if (!order.length) return { items: [], total, nextCursor: null };
-  const { verifiedEmails, ...context } = await contactContext(prisma, actor, lookups);
-  // Everything shown for just this page's people.
-  const detail = await prisma.$queryRaw<Row[]>(Prisma.sql`
-        WITH ${peopleSql(actor, {
-          ...context,
-          keys: order,
-          verifiedAddresses: Object.fromEntries(
-            order.flatMap((key) => {
-              const email = verifiedEmails.get(key);
-              return email ? [[key, email]] : [];
-            }),
-          ),
-          roleIds: filters.roleIds,
-          activity: true,
-          detail: true,
-          display: "fields",
-          skills: false,
-        })}
-        SELECT p.person_key, p.name, p.title, p.company, p.location, p.linkedin_url, p.email,
-          p.status, p.roles, p.note_key, p.added_at, p.last_contacted, p.last_replied, 0 AS total
-        FROM people p`);
-  const byKey = new Map(detail.map((row) => [row.person_key, row]));
-  const rows = order.flatMap((key) => byKey.get(key) ?? []);
+  // The unfiltered total was counted by the build; a filtered one is counted here.
+  const filtered = Object.values(filters).some((value) =>
+    Array.isArray(value) ? value.length > 0 : value !== undefined && value !== "",
+  );
+  const total = filtered
+    ? Number(
+        (await prisma.$queryRaw<{ total: bigint }[]>(Prisma.sql`SELECT count(*) AS total ${from}`))[0]
+          ?.total ?? 0,
+      )
+    : build.people;
   const keys = rows.map((row) => row.person_key);
   // Only the page's people: tags and already-saved media, each by its owner-scoped index.
   const [tags, profiles] = keys.length
@@ -785,7 +764,7 @@ export async function listRecruitingContactsInTransaction(
       };
     }),
     total,
-    nextCursor: offset + page.length < total ? String(offset + page.length) : null,
+    nextCursor: offset + rows.length < total ? String(offset + rows.length) : null,
   };
 }
 
