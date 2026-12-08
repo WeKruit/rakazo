@@ -592,6 +592,10 @@ export async function waitForRecruitingAgentRun(
       if (!updated.count) return null;
     }
     let fulfilledInResults = false;
+    // A delivered notice is offered again only while verified people from the role's searches
+    // remain unshown in its chat (big-ask play 12-08: completed notices about pending people were
+    // re-sent every two minutes until the target was met, and the role answered each "nothing new").
+    let verifiedUnshown = false;
     let deliveryText = text;
     let completion: ReturnType<typeof completedSearchFacts> | undefined;
     if (observed && discovery?.requestId && status === "completed") {
@@ -602,6 +606,7 @@ export async function waitForRecruitingAgentRun(
         return null;
       }
       fulfilledInResults = facts.calibrated && facts.progress.remaining === 0;
+      verifiedUnshown = facts.qualifiedAwaiting.size > 0;
       const asked = await recruiterRequestText(tx, thread.id, discovery.requestId);
       if (observed.rows) {
         // Whether each person's full profile is already saved (the search's own page saves them),
@@ -658,7 +663,7 @@ export async function waitForRecruitingAgentRun(
             originalKey,
             new Date(now),
             new Date(bound.createdAt),
-            !fulfilledInResults,
+            !fulfilledInResults && verifiedUnshown,
           )
         : originalKey;
     if (wakeKey === undefined) {
