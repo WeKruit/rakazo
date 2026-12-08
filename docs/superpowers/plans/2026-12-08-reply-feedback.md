@@ -15,5 +15,4 @@ same with existing pieces:
    the chosen reasons and the person's note verbatim. Facts only, no instruction.
 4. Operators: `usage.feedback` (same operator check as Work Metrics), keyset-paged by
    (createdAt, id) with an opaque page token; Settings → Feedback shows counts, reasons and entries.
-5. Surfaces: web popover form; iOS uses the native `Alert.prompt` for a note; Android keeps the
-   emoji only (no native text prompt).
+5. Surfaces: web popover form; iOS and Android use one page sheet with the same reasons and note.
