@@ -31,6 +31,8 @@ describe("quickFindings", () => {
       ["c", "insufficient", undefined],
     ]);
     expect(findings[2]).toMatchObject({ verificationMethod: "spoken_language", evidence: "" });
+    // A profile requirement records how it was verified, or the count treats it as unverified.
+    expect(findings[0]?.verificationMethod).toBe("profile");
     // Every finding cites the person's own profile, so the evidence counts as sourced.
     expect(findings.every((f) => f.sources?.[0]?.url === url && f.sourceUrls[0] === url)).toBe(true);
   });

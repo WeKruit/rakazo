@@ -65,9 +65,10 @@ export function quickFindings(
       return { ...base, verificationMethod, status: "insufficient", evidence: "" };
     const verdict = verdicts?.get(id);
     const evidence = verdict?.evidence?.trim() ?? "";
+    // The judge read the person's profile: that is how this finding was verified.
     return {
       ...base,
-      ...(verificationMethod ? { verificationMethod } : {}),
+      verificationMethod: verificationMethod ?? "profile",
       ...(verdict ? { judgeLevel: verdict.level } : {}),
       evidence,
       status:
@@ -244,6 +245,9 @@ export async function runQuickPeopleSearch(
       hardCriteria,
     };
     grades[person.key] = quickGrade(hardCriteria);
+    // The row's short evidence line is the passages the judge chose, not the profile's opening.
+    const passages = [...new Set(hardCriteria.flatMap((f) => (f.evidence ? [f.evidence] : [])))];
+    if (passages.length) person.item.highlights = passages;
   });
   const created = await deps.prisma.externalEffect.createMany({
     data: [
