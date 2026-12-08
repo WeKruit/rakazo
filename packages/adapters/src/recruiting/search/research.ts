@@ -437,7 +437,18 @@ export async function prepareAgentRun(
   if (args.runId !== undefined) return { runId: args.runId };
   if (receipt?.dispatch && (!roleId || !actor.runId))
     throw new IsolationError(PEOPLE_SEARCH_NEEDS_SAVED_ROLE);
-  const effort = args.effort;
+  // The first people of a role come from Exa's low effort tier: measured 12-08 it found and graded
+  // ten people in 18–24 s against 53–117 s on the automatic tier, in the same format. The recruiter
+  // chose (2026-12-08) to see the first people fast while deeper searches fill the rest.
+  const firstPeople =
+    args.effort === undefined &&
+    args.recheckCandidateKeys === undefined &&
+    !!roleId &&
+    !(await prisma.recruitingCalibrationRound.findFirst({
+      where: { roleId, role: { spaceId: actor.spaceId, userId: actor.userId } },
+      select: { id: true },
+    }));
+  const effort = firstPeople ? "low" : args.effort;
   const metered = effort === undefined || effort === "auto" || effort === "ultra";
   const minimum = metered ? 1 : FIXED_EFFORT_PRICE[String(effort)];
   const asked = record(args.budget)?.maxCostDollars;
