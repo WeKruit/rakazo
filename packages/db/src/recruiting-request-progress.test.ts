@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { exaQualification } from "./recruiting-request-progress.js";
+import { exaQualification, unconfirmedRequirements } from "./recruiting-request-progress.js";
 
 const must = [
   {
@@ -68,6 +68,15 @@ describe("Exa qualification for the current hard requirements", () => {
     expect(exaQualification(withCheck("confirmed", "Japanese — native"), language).state).toBe(
       "verified",
     );
+    // The language check decides a language requirement the search left unconfirmed
+    // (stage big-ask play 12-08: 64 people judged strong for Mandarin stayed pending).
+    const unconfirmed = (verdict: string) => ({
+      ...evidence,
+      hardCriteria: [{ ...native, status: "insufficient", evidence: "", languageCheck: { verdict } }],
+    });
+    expect(exaQualification(unconfirmed("strong"), language).state).toBe("verified");
+    expect(unconfirmedRequirements(unconfirmed("strong"), language)).toEqual([]);
+    expect(exaQualification(unconfirmed("unknown"), language).state).toBe("pending");
   });
 
   it("accepts only the complete set of sourced, confirmed Exa findings", () => {

@@ -13,6 +13,7 @@ import { originalRecruiterMessageId } from "./messages.js";
 import {
   historicalExaEvidence,
   pendingExaFindingReason,
+  languageCheckMeets,
   pendingVerificationReason,
   savedHardCriteria,
 } from "./recruiting-assessments.js";
@@ -61,10 +62,21 @@ export function unconfirmedRequirements(raw: unknown, criteria: readonly Criteri
   return criteria.flatMap((criterion) => {
     const matches = findings.filter((f) => f?.id === criterion.id && f.statement === criterion.statement);
     const finding = matches.length === 1 ? matches[0] : undefined;
-    return finding?.status === "confirmed" && nonempty(finding.evidence) && sourced(finding.sourceUrls)
+    return (finding?.status === "confirmed" && nonempty(finding.evidence) && sourced(finding.sourceUrls)) ||
+      (!pendingVerificationReason(criterion, finding ?? undefined) && languageDecided(criterion, finding))
       ? []
       : [criterion.statement];
   });
+}
+
+/** A spoken-language requirement the configured language check met on this sourced person. */
+function languageDecided(criterion: Criterion, finding: Record<string, unknown> | null | undefined) {
+  return (
+    (criterion.verificationMethod === "spoken_language" ||
+      finding?.verificationMethod === "spoken_language") &&
+    languageCheckMeets(finding ?? undefined) &&
+    sourced(finding?.sourceUrls)
+  );
 }
 
 /** Admission may wait for already running checks without crediting these people to the target. */
@@ -123,6 +135,7 @@ function evaluateExaRequirements(
       (criterion.verificationMethod === "spoken_language" ||
         finding?.verificationMethod === "spoken_language");
     if (pendingReason && !waitingForProfile) return { state: "pending", reason: pendingReason };
+    if (!pendingReason && languageDecided(criterion, finding)) continue;
     if (
       finding?.status !== "confirmed" ||
       !nonempty(finding.evidence) ||
