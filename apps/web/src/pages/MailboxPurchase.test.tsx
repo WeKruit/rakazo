@@ -46,6 +46,13 @@ const rpc = vi.hoisted(() => ({
   billing: { mailboxes: vi.fn(), buyMailboxes: vi.fn(), manageMailboxes: vi.fn() },
 }));
 vi.mock("../lib/rpc", () => ({ rpc }));
+const purchase = vi.hoisted(() => ({ open: true }));
+vi.mock("../lib/billing", async (original) => ({
+  ...(await original<typeof import("../lib/billing")>()),
+  get MAILBOX_PURCHASE_OPEN() {
+    return purchase.open;
+  },
+}));
 
 import { MailboxPurchase } from "./MailboxPurchase";
 
@@ -131,6 +138,17 @@ it("says the payment went through when coming back from it, once", async () => {
   expect(toast.success).toHaveBeenCalledTimes(1);
   expect(onChanged).toHaveBeenCalledTimes(1);
   expect(window.location.search).toBe("?settings=usage");
+});
+
+it("shows the offer with every control disabled while buying is not open", async () => {
+  purchase.open = false;
+  rpc.billing.mailboxes.mockResolvedValue(status({ enabled: false, price: null }));
+  await render();
+  expect(container.textContent).toContain("5 addresses on a new domain.");
+  for (const name of ["Fewer", "More", "Coming soon"]) {
+    expect((button(name) as HTMLButtonElement).disabled).toBe(true);
+  }
+  purchase.open = true;
 });
 
 it("shows nothing where mailboxes are not sold", async () => {

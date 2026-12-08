@@ -113,6 +113,10 @@ msgid "{0} statuses"
 msgstr "{0} 种状态"
 
 #: src/pages/MailboxPurchase.tsx
+msgid "{addresses} addresses"
+msgstr "{addresses} 个邮箱"
+
+#: src/pages/MailboxPurchase.tsx
 msgid "{addresses} addresses · {total}"
 msgstr "{addresses} 个邮箱 · {total}"
 
@@ -152,6 +156,10 @@ msgstr "每组是一个新域名上的 {perPack} 个邮箱：{price}，另收一
 #: src/pages/MailboxPurchase.tsx
 msgid "{perPack} addresses on a new domain: {price}."
 msgstr "每组是一个新域名上的 {perPack} 个邮箱：{price}。"
+
+#: src/pages/MailboxPurchase.tsx
+msgid "{perPack} addresses on a new domain."
+msgstr "每组是一个新域名上的 {perPack} 个邮箱。"
 
 #: src/pages/BillingSettingsPanel.tsx
 msgid "{seats, plural, one {# seat} other {# seats}}"
@@ -1231,6 +1239,7 @@ msgstr "收起资料"
 msgid "Comfortable"
 msgstr "宽松"
 
+#: src/pages/MailboxPurchase.tsx
 #: src/pages/RoutineEditor.tsx
 msgid "Coming soon"
 msgstr "即将推出"
