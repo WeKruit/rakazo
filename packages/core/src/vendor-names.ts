@@ -222,37 +222,65 @@ const SERVICE_PURPOSE: Record<string, string> = {
   Integrations: "Used to connect the services this work needs.",
 };
 
-// A model family, version or model id: unambiguous on its own.
-const MODEL =
-  "(?:Claude(?:\\s+(?:Opus|Sonnet|Haiku|Instant|\\d+(?:\\.\\d+)?))+|[Cc]laude-[a-z]+(?:-(?:\\w|\\.\\d)+)*|(?:Opus|Sonnet|Haiku)\\s+\\d+(?:\\.\\d+)?|ChatGPT|GPT-?\\d(?:[\\w-]|\\.\\d)*|Gemini\\s+(?:\\d|Pro|Flash|Ultra)(?:\\w|\\.\\d)*|Llama\\s*\\d(?:\\w|\\.\\d)*)";
-// A provider or bare model name: also a company a candidate works at or a person's first name,
-// so it counts only in a sentence that names a model.
-const LOOSE = "(?:Anthropic|OpenAI|Google\\s+DeepMind|Claude|Gemini|GPT)";
-const MODEL_RE = new RegExp(`\\b${MODEL}(?![\\w-])`);
-const MODEL_PHRASE = new RegExp(
-  // "Anthropic 公司的 Claude", "OpenAI's GPT-5", each with an optional "(具体是 Sonnet 5.5)" or
-  // "(model ID: claude-…)" after it.
-  `\\b(?:${LOOSE}\\s*(?:公司)?\\s*(?:的|['’]s|\\s)\\s*)*(?:${MODEL}|${LOOSE})(?![\\w-])(?:\\s*[（(][^（()）]*?\\b${MODEL}[^（()）]*[）)])*`,
-  "g",
+/**
+ * The one list of assistant-model names a recruiter never sees: the model providers and the model
+ * names. Everything below is derived from these two lists.
+ */
+const MODEL_PROVIDERS = ["Anthropic", "OpenAI", "Google DeepMind"];
+const MODEL_NAMES = ["Claude", "ChatGPT", "GPT", "Gemini", "Llama", "Opus", "Sonnet", "Haiku"];
+
+const alternation = (names: readonly string[]) =>
+  `(?:${names.map((name) => name.replace(/\s+/g, "\\s+")).join("|")})`;
+const PROVIDER = alternation(MODEL_PROVIDERS);
+const NAME = alternation(MODEL_NAMES);
+// What can follow a model name in a model reference: versions, tiers and further names
+// ("Claude Sonnet 5.5", "GPT-5", "Gemini 2.5 Pro").
+const TAIL = `(?:[\\s-]*(?:\\d+(?:\\.\\d+)*\\b|${NAME}\\b|Pro\\b|Flash\\b|Ultra\\b|Instant\\b|mini\\b|turbo\\b))*`;
+// A model id such as "claude-sonnet-5-5".
+const MODEL_ID = `\\b${NAME}(?:-[a-z0-9]+(?:\\.\\d+)*)+`;
+const MODEL_WORD = "(?:\\s*大?模型(?!\\s*ID)|\\s+models?\\b)";
+const CONNECTOR = "\\s*(?:公司)?\\s*(?:的|['’]s|\\s)\\s*";
+
+// The message refers to the assistant model when a listed name is used as a model: with a
+// version or id, called a model, or tied to a provider. A first name ("Claude Martin") or an
+// employer ("works at OpenAI") alone is not.
+const NAMES_A_MODEL = new RegExp(
+  [
+    MODEL_ID,
+    `\\b${NAME}[\\s-]*\\d`,
+    `\\b${NAME}${MODEL_WORD}`,
+    `\\b${PROVIDER}${CONNECTOR}${NAME}\\b`,
+    `\\b${NAME}\\s*(?:by|from|来自)\\s*${PROVIDER}`,
+    `(?:我是|我叫|\\bI\\s+am|\\bI['’]m)\\s*${NAME}\\b`,
+  ].join("|"),
+  "i",
 );
-/** Sentence ends, kept with the text before them. */
-const SENTENCE_END = /((?:[。！？!?]+|\n+|\.(?=\s|$))\s*)/;
+// Every listed name in any phrasing: provider chains, model names with their tail, a trailing
+// "model", and a parenthesis that only restates the model ("(具体是 Sonnet 5.5)").
+const ANY_NAME = new RegExp(
+  `(?:\\b${PROVIDER}${CONNECTOR})*(?:${MODEL_ID}|\\b(?:${NAME}${TAIL}|${PROVIDER}))(?![\\w-])${MODEL_WORD}?(?:\\s*[（(][^（()）]*?(?:${MODEL_ID}|\\b${NAME})[^（()）]*[）)])*`,
+  "gi",
+);
+
+// Sentence ends: CJK punctuation, a line break, or ".!?" followed by space or the end (not the
+// point inside "5.5").
+const SENTENCE_END = /(?<=[。！？\n])|(?<=[.!?])(?=\s|$)/;
 
 /**
  * Recruiter-visible agent text with the assistant model and its provider replaced by a neutral
  * word (the maintainer's choice of 2026-12-08: the model must never be named to a recruiter, also
- * when asked). A provider or bare name changes only in a sentence that names a model, so a
- * candidate who works at a model company keeps their employer.
+ * when asked). Every pattern comes from the two lists above. A sentence that refers to a model
+ * has every listed name replaced; a sentence that does not (a candidate who works at a model
+ * company, a person called Claude) stays as written.
  */
 export function hideModelNames(text: string): string {
-  if (!text || !MODEL_RE.test(text)) return text;
+  if (!text || !NAMES_A_MODEL.test(text)) return text;
   return text
     .split(SENTENCE_END)
-    .map((sentence, index) => {
-      if (index % 2 === 1 || !MODEL_RE.test(sentence)) return sentence;
+    .map((sentence) => {
+      if (!NAMES_A_MODEL.test(sentence)) return sentence;
       const word = /[\u3400-\u9fff]/.test(sentence) ? "AI 模型" : "an AI model";
-      MODEL_PHRASE.lastIndex = 0;
-      return sentence.replace(MODEL_PHRASE, word);
+      return sentence.replace(ANY_NAME, word);
     })
     .join("");
 }
