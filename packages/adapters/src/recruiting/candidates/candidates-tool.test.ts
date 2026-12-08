@@ -23,15 +23,9 @@ const db = vi.hoisted(() => ({
   subsetPopulation: vi.fn(),
   marks: vi.fn(async () => [] as unknown[]),
   seen: vi.fn(async (): Promise<RecruiterSeen> => ({ latestRound: null, people: new Map() })),
-  roleCriteria: vi.fn(async () => ({
-    revision: 1,
-    criteria: [] as { priority: string; statement: string }[],
-    preferences: [] as string[],
-  })),
+  roleCriteria: vi.fn(async () => ({ revision: 1, criteria: [] as { priority: string; statement: string }[], preferences: [] as string[] })),
 }));
-vi.mock("../../candidate-mail-materials.js", () => ({
-  readCandidateMailMaterials: db.mailMaterials,
-}));
+vi.mock("../../candidate-mail-materials.js", () => ({ readCandidateMailMaterials: db.mailMaterials }));
 const overview = vi.hoisted(() => ({ read: vi.fn() }));
 vi.mock("../roles/account.js", () => ({ readRecruitingAccountView: overview.read }));
 const lookups = vi.hoisted(() => ({
@@ -137,20 +131,11 @@ describe("native saved candidate reads", () => {
   it("keeps the saved role contact's address when there is no enrichment receipt", async () => {
     const f = fixture();
     db.candidates.mockResolvedValueOnce({
-      roleId: "role",
-      total: 1,
-      nextCursor: null,
+      roleId: "role", total: 1, nextCursor: null,
       items: [{ candidateKey: "candidate-saved", email: "saved@example.test" }],
     });
-    const page = await executeRecruitingCandidatesTool(
-      f.deps,
-      trusted,
-      { operation: "list", roleId: "role" },
-      context,
-    );
-    expect(page).toMatchObject({
-      items: [{ candidateKey: "candidate-saved", email: "saved@example.test" }],
-    });
+    const page = await executeRecruitingCandidatesTool(f.deps, trusted, { operation: "list", roleId: "role" }, context);
+    expect(page).toMatchObject({items: [{candidateKey: "candidate-saved", email: "saved@example.test"}]});
   });
   function sourceFixture() {
     const f = fixture();
@@ -230,24 +215,15 @@ describe("native saved candidate reads", () => {
   it("opens a saved role reply with its original reference even when there is no published subset", async () => {
     db.roleId.mockResolvedValue(null);
     const original = {
-      references: {
-        roleId: "named",
-        roleRevisionId: "v",
-        threadId: "source-thread",
-        groupId: "role-group",
-        replyMessageId: "actual-message",
-      },
+      references: { roleId: "named", roleRevisionId: "v", threadId: "source-thread",
+        groupId: "role-group", replyMessageId: "actual-message" },
       latestRoleReply: { messageId: "actual-message", text: "The role's original answer." },
     };
     db.report.mockResolvedValueOnce(original).mockResolvedValueOnce(null);
     const f = fixture();
-    const read = () =>
-      executeRecruitingCandidatesTool(
-        f.deps,
-        trusted,
-        { operation: "latest_report", roleId: "named" },
-        context,
-      );
+    const read = () => executeRecruitingCandidatesTool(
+      f.deps, trusted, { operation: "latest_report", roleId: "named" }, context,
+    );
     expect(await read()).toEqual({ operation: "latest_report", original });
     expect(await read()).toEqual({ operation: "latest_report", original: null });
     expect(db.candidates).not.toHaveBeenCalled();
@@ -475,67 +451,29 @@ describe("native saved candidate reads", () => {
   it("delivers the original fetched with a brief candidate page without recalculating it", async () => {
     const f = fixture();
     db.roleId.mockResolvedValueOnce(null);
-    const originalRoleReport = {
-      references: {
-        roleId: "named",
-        roleRevisionId: "rev",
-        replyMessageId: "message",
-        threadId: "thread",
-        groupId: "group",
-        roleChatLinks: { latestReply: "/app/g/group?m=message" },
-      },
-      latestRoleReply: { messageId: "message", text: "The role's own report." },
-    };
-    db.candidates.mockResolvedValueOnce({
-      roleId: "named",
-      roleRevisionId: "rev",
-      items: [],
-      total: 0,
-      nextCursor: null,
-      reportReferences: originalRoleReport.references,
-      originalRoleReport,
-    });
+    const originalRoleReport = { references: { roleId: "named", roleRevisionId: "rev", replyMessageId: "message",
+      threadId: "thread", groupId: "group", roleChatLinks: { latestReply: "/app/g/group?m=message" } },
+      latestRoleReply: { messageId: "message", text: "The role's own report." } };
+    db.candidates.mockResolvedValueOnce({ roleId: "named", roleRevisionId: "rev", items: [], total: 0,
+      nextCursor: null, reportReferences: originalRoleReport.references, originalRoleReport });
     db.seen.mockResolvedValueOnce({ latestRound: null, people: new Map() });
-    const result = await executeRecruitingCandidatesTool(
-      f.deps,
-      trusted,
-      { operation: "list", roleId: "named", brief: true },
-      context,
-    );
+    const result = await executeRecruitingCandidatesTool(f.deps, trusted,
+      { operation: "list", roleId: "named", brief: true }, context);
     expect(result).toMatchObject({ originalRoleReport });
-    expect(db.candidates).toHaveBeenCalledWith(
-      f.deps.prisma,
-      actor,
-      { roleId: "named", limit: 200 },
-      undefined,
-      true,
-    );
+    expect(db.candidates).toHaveBeenCalledWith(f.deps.prisma, actor, { roleId: "named", limit: 200 }, undefined, true);
   });
 
   // ref-12: Kruit described another role's criteria from memory and named a replaced comparison.
   it("gives a list read from outside the role that role's saved requirements", async () => {
     const f = fixture();
     db.roleId.mockResolvedValueOnce(null);
-    const roleCriteria = {
-      revision: 4,
-      criteria: [{ priority: "hard", statement: "Operated distributed storage in production" }],
-      preferences: ["Checksum scrubbing for silent corruption"],
-    };
+    const roleCriteria = { revision: 4, criteria: [{ priority: "hard", statement: "Operated distributed storage in production" }],
+      preferences: ["Checksum scrubbing for silent corruption"] };
     db.roleCriteria.mockResolvedValueOnce(roleCriteria);
-    db.candidates.mockResolvedValueOnce({
-      roleId: "named",
-      roleRevisionId: "rev",
-      items: [],
-      total: 0,
-      nextCursor: null,
-    });
+    db.candidates.mockResolvedValueOnce({ roleId: "named", roleRevisionId: "rev", items: [], total: 0, nextCursor: null });
     db.seen.mockResolvedValueOnce({ latestRound: null, people: new Map() });
-    const result = await executeRecruitingCandidatesTool(
-      f.deps,
-      trusted,
-      { operation: "list", roleId: "named", brief: true },
-      context,
-    );
+    const result = await executeRecruitingCandidatesTool(f.deps, trusted,
+      { operation: "list", roleId: "named", brief: true }, context);
     expect(result).toMatchObject({ roleCriteria });
     expect(db.roleCriteria).toHaveBeenCalledWith(f.deps.prisma, actor, "named");
   });
@@ -552,10 +490,7 @@ describe("native saved candidate reads", () => {
           name: "B",
           company: "Example",
           shortlisted: true,
-          qualification: {
-            state: "pending",
-            reason: "Awaiting sourced evidence for the current requirements.",
-          },
+          qualification: { state: "pending", reason: "Awaiting sourced evidence for the current requirements." },
           ranking: {
             source: "exa",
             state: "current",
@@ -579,14 +514,7 @@ describe("native saved candidate reads", () => {
       context,
     );
     expect(result).toMatchObject({
-      matchingPopulation: {
-        people: 3,
-        shortlisted: 1,
-        currentCompanies: [
-          { company: null, people: 2 },
-          { company: "Example", people: 1 },
-        ],
-      },
+      matchingPopulation: { people: 3, shortlisted: 1, currentCompanies: [{ company: null, people: 2 }, { company: "Example", people: 1 }] },
       items: [
         { candidateKey: "a", grade: null },
         {
@@ -898,53 +826,22 @@ describe("native saved candidate reads", () => {
     const person = { candidateKey: "linkedin:one", name: "One", resumeUrl: null };
     const page = { roleId: "role", items: [person], total: 1, nextCursor: null };
     const source = { kind: "url", url: "https://resume.example.test/submitted" };
-    const resume = {
-      category: "resume",
-      currentResume: true,
-      source,
-      materialReceiptId: "receipt",
-      sourceId: "mailbox",
-      providerMessageId: "letter",
-    };
-    db.mailMaterials.mockResolvedValue({
-      status: "available",
-      items: [
-        {
-          ...resume,
-          currentResume: false,
-          source: { kind: "url", url: "https://resume.example.test/old" },
-        },
-        resume,
-      ],
-    });
-    const read = (args = {}) =>
-      executeRecruitingCandidatesTool(
-        f.deps,
-        trusted,
-        {
-          operation: "list",
-          query: "One",
-          limit: 1,
-          ...args,
-        },
-        context,
-      );
+    const resume = { category: "resume", currentResume: true, source, materialReceiptId: "receipt",
+      sourceId: "mailbox", providerMessageId: "letter" };
+    db.mailMaterials.mockResolvedValue({ status: "available", items: [
+      { ...resume, currentResume: false, source: { kind: "url", url: "https://resume.example.test/old" } }, resume,
+    ] });
+    const read = (args = {}) => executeRecruitingCandidatesTool(f.deps, trusted, {
+      operation: "list", query: "One", limit: 1, ...args,
+    }, context);
     db.candidates.mockResolvedValue(page);
-    expect(await read()).toMatchObject({
-      items: [
-        {
-          candidateKey: person.candidateKey,
-          resumeUrl: null,
-          roleCandidateProfile: {
-            materialsStatus: "available",
-            currentResume: { source, materialReceiptId: "receipt", providerMessageId: "letter" },
-          },
-        },
-      ],
-    });
+    expect(await read()).toMatchObject({ items: [{
+      candidateKey: person.candidateKey, resumeUrl: null, roleCandidateProfile: {
+        materialsStatus: "available", currentResume: { source, materialReceiptId: "receipt", providerMessageId: "letter" },
+      },
+    }] });
     expect(db.mailMaterials).toHaveBeenCalledWith(f.deps.prisma, actor, {
-      roleId: "role",
-      candidateKeys: ["sourced:linkedin:one"],
+      roleId: "role", candidateKeys: ["sourced:linkedin:one"],
     });
     db.mailMaterials.mockClear();
     db.candidates.mockResolvedValue({ ...page, total: 2, nextCursor: "another" });
@@ -1016,11 +913,7 @@ describe("native saved candidate reads", () => {
     );
     expect(result).toMatchObject({
       items: [
-        {
-          candidateKey: "candidate-one",
-          email: "person@example.test",
-          contactLookup: { address: "person@example.test", type: "work" },
-        },
+        { candidateKey: "candidate-one", email: "person@example.test", contactLookup: { address: "person@example.test", type: "work" } },
         { candidateKey: "candidate-two", contactLookup: "none_found" },
         { candidateKey: "candidate-three", contactLookup: "not_looked_up" },
       ],
@@ -1402,13 +1295,9 @@ describe("native cross-role recruiting reads", () => {
       limit: 1,
       itemCursor: "prior",
     });
-    expect(result).toEqual({
-      operation: "directory",
-      roleId: "role",
-      ...directory,
+    expect(result).toEqual({ operation: "directory", roleId: "role", ...directory,
       roleCriteria: { revision: 1, criteria: [], preferences: [] },
-      evidenceScope: { roleIdsChecked: ["role"], otherRolesChecked: false },
-    });
+      evidenceScope: { roleIdsChecked: ["role"], otherRolesChecked: false } });
   });
 
   it("pages a read too large for the model's context at the roles that fit", async () => {
@@ -1494,12 +1383,7 @@ describe("native cross-role recruiting reads", () => {
     const deps = { ...f.deps, connector: { execute: vi.fn() } };
     // simulated 2026-12-05 (sourcing-reference-profiles): a role read its own role and called it
     // the account's only role.
-    const own = await executeRecruitingCandidatesTool(
-      deps,
-      trusted,
-      { operation: "shortlist" },
-      context,
-    );
+    const own = await executeRecruitingCandidatesTool(deps, trusted, { operation: "shortlist" }, context);
     expect(overview.read.mock.calls.at(-1)![2].roleId).toBe("current");
     expect(own).toHaveProperty("coverage");
     const selected = await executeRecruitingCandidatesTool(
@@ -1511,33 +1395,17 @@ describe("native cross-role recruiting reads", () => {
     expect(overview.read.mock.calls.at(-1)![2].roleId).toBe("selected");
     expect(selected).not.toHaveProperty("coverage");
     db.roleId.mockResolvedValue(null);
-    const across = await executeRecruitingCandidatesTool(
-      deps,
-      trusted,
-      { operation: "shortlist" },
-      context,
-    );
+    const across = await executeRecruitingCandidatesTool(deps, trusted, { operation: "shortlist" }, context);
     expect(across).not.toHaveProperty("coverage");
   });
 
   it("gives each role in a list read from outside the roles its saved requirements (simulated 2026-12-06, ref-13)", async () => {
     const f = fixture();
-    overview.read.mockResolvedValue({
-      roles: [{ id: "r1", title: "Storage" }],
-      items: [{ roleId: "r1" }],
-      nextCursor: null,
-    });
-    const roleCriteria = {
-      revision: 2,
-      criteria: [{ priority: "hard", statement: "Ran storage clusters" }],
-      preferences: [],
-    };
+    overview.read.mockResolvedValue({ roles: [{ id: "r1", title: "Storage" }], items: [{ roleId: "r1" }], nextCursor: null });
+    const roleCriteria = { revision: 2, criteria: [{ priority: "hard", statement: "Ran storage clusters" }], preferences: [] };
     db.roleCriteria.mockResolvedValueOnce(roleCriteria);
     const result = (await executeRecruitingCandidatesTool(
-      { ...f.deps, connector: { execute: vi.fn() } },
-      trusted,
-      { operation: "roles" },
-      context,
+      { ...f.deps, connector: { execute: vi.fn() } }, trusted, { operation: "roles" }, context,
     )) as { roles: unknown[] };
     expect(result.roles).toEqual([{ id: "r1", title: "Storage", roleCriteria }]);
     expect(db.roleCriteria).toHaveBeenCalledWith(f.deps.prisma, actor, "r1");
