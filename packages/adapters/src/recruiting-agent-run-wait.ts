@@ -533,7 +533,7 @@ export async function waitForRecruitingAgentRun(
     ended && bound && outstanding && deps.artifacts
       ? await observeRecruitingTerminal(
           deps.prisma,
-          { kind: "worker", artifacts: deps.artifacts },
+          { kind: "worker", artifacts: deps.artifacts, jobs: deps.jobs },
           key,
           bound.creationKey,
           payload.agentRunId,

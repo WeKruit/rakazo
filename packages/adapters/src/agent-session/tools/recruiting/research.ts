@@ -536,9 +536,10 @@ export function researchTool(deps: RecruitingToolDeps): ActionToolDefinition {
                 {
                   prisma: deps.prisma,
                   artifacts,
+                  jobs: deps.jobs,
                   observedPage: async (id, binding) => {
                     const page = await observedRecruitingResults(
-                      { prisma: deps.prisma, artifacts },
+                      { prisma: deps.prisma, artifacts, jobs: deps.jobs },
                       id,
                       turn.run,
                     );
@@ -686,7 +687,7 @@ async function saveAsItReturns(
     const turn = await loadTurn(deps, call);
     const roleId = turn.thread.activeRecruitingRoleId;
     if (!roleId) return null;
-    const services = { prisma: deps.prisma, artifacts: deps.artifacts };
+    const services = { prisma: deps.prisma, artifacts: deps.artifacts, jobs: deps.jobs };
     const bound = ExaRunBinding.safeParse(
       (returned as { recruitingSearchBinding?: unknown } | null)?.recruitingSearchBinding,
     );

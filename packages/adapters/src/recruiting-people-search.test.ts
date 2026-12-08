@@ -266,6 +266,19 @@ describe("saveRecruitingPeopleSearch", () => {
     expect(saved()).toEqual(["second"]);
   });
 
+  it("starts the saved page's profile projection at once instead of waiting for the sweep", async () => {
+    db.saveRecruitingCandidatePeopleSearch.mockResolvedValueOnce({
+      saved: true,
+      sourceEffectId: "page-1",
+      profileFactsVersion: 1,
+    } as never);
+    const enqueue = vi.fn(async () => undefined);
+    await saveRecruitingPeopleSearch({ ...deps(null), jobs: { enqueue } }, trusted, {} as never, context);
+    expect(enqueue).toHaveBeenCalledWith(
+      expect.objectContaining({ name: "recruiting_profile.project", payload: { pageEffectId: "page-1" } }),
+    );
+  });
+
   it("saves just the one search that returned when the server saves it as it returns", async () => {
     await saveRecruitingPeopleSearch(deps(null), trusted, {} as never, context, "search-2");
     expect(saved()).toEqual(["second"]);

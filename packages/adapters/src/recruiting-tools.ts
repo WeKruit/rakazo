@@ -1,5 +1,11 @@
 import { createHash, randomUUID } from "node:crypto";
-import type { AdapterContext, ArtifactStore, ConnectorProvider } from "@rakazo/adapter-kit";
+import type {
+  AdapterContext,
+  ArtifactStore,
+  ConnectorProvider,
+  JobPublisher,
+} from "@rakazo/adapter-kit";
+import { recruitingCandidateProfilesJob } from "@rakazo/adapter-kit";
 import type { Actor, MessageBlock, RecruitingResearchToolInput } from "@rakazo/contracts";
 import {
   RecruitingCrmCandidatesReadSchema,
@@ -399,6 +405,8 @@ export async function executeRecruitingRoleTool(
 type ResearchDeps = {
   prisma: PrismaClient;
   artifacts: ArtifactStore;
+  /** Starts the saved page's profile projection (profile fields, language check) at once. */
+  jobs?: Pick<JobPublisher, "enqueue">;
 };
 type ResearchActor = {
   actor: Actor;
@@ -814,6 +822,17 @@ export async function saveRecruitingPeopleSearch(
         }),
       );
   });
+  // Transactional outbox: the committed save is the durable intent and the reconciler's sweep
+  // recovers a lost enqueue; enqueueing here starts the projection without waiting for that sweep.
+  const page = (saved as { sourceEffectId?: unknown; profileFactsVersion?: unknown } | null) ?? {};
+  if (deps.jobs && typeof page.sourceEffectId === "string" && page.profileFactsVersion === 1)
+    await deps.jobs
+      .enqueue(recruitingCandidateProfilesJob(page.sourceEffectId))
+      .catch((error) =>
+        getLogger().warn("profile projection not enqueued; the sweep retries", {
+          error: String(error),
+        }),
+      );
   if (!reused.size) return saved;
   const fresh = savedRows(saved).filter((row) => !reused.has(row.candidateKey));
   const candidateRows = [...reused.values(), ...fresh];
