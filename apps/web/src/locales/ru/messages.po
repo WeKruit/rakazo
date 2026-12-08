@@ -113,6 +113,10 @@ msgid "{0} statuses"
 msgstr ""
 
 #: src/pages/MailboxPurchase.tsx
+msgid "{addresses} addresses"
+msgstr ""
+
+#: src/pages/MailboxPurchase.tsx
 msgid "{addresses} addresses · {total}"
 msgstr ""
 
@@ -151,6 +155,10 @@ msgstr ""
 
 #: src/pages/MailboxPurchase.tsx
 msgid "{perPack} addresses on a new domain: {price}."
+msgstr ""
+
+#: src/pages/MailboxPurchase.tsx
+msgid "{perPack} addresses on a new domain."
 msgstr ""
 
 #: src/pages/BillingSettingsPanel.tsx
@@ -1231,6 +1239,7 @@ msgstr ""
 msgid "Comfortable"
 msgstr ""
 
+#: src/pages/MailboxPurchase.tsx
 #: src/pages/RoutineEditor.tsx
 msgid "Coming soon"
 msgstr "Скоро"
