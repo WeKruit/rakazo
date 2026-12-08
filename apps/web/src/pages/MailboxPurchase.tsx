@@ -16,7 +16,7 @@ import {
 } from "@rakazo/ui-web";
 import { Minus, Plus } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { formatBillingPrice, formatMoney } from "../lib/billing";
+import { formatBillingPrice, formatMoney, MAILBOX_PURCHASE_OPEN } from "../lib/billing";
 import { rpc } from "../lib/rpc";
 
 const MAX_PACKS = 20;
@@ -72,7 +72,10 @@ export function MailboxPurchase({ onChanged }: { onChanged?: () => void }) {
   if (status === undefined) {
     return <Skeleton data-testid="mailbox-purchase-loading" className="h-16 w-full" />;
   }
-  if (!status?.enabled || !status.price) return null;
+  if (!status) return null;
+  const open = status.enabled && status.price !== null;
+  if (MAILBOX_PURCHASE_OPEN && !open) return null;
+  const closed = !MAILBOX_PURCHASE_OPEN || !open;
 
   const subscribed = status.packs > 0 && status.state !== "canceled";
   const owned = subscribed ? status.packs : 0;
@@ -81,11 +84,10 @@ export function MailboxPurchase({ onChanged }: { onChanged?: () => void }) {
   const addedAddresses = added * status.mailboxesPerPack;
   const perPack = status.mailboxesPerPack;
   const locale = i18n.locale || "en";
-  const price = formatBillingPrice(status.price, locale);
-  const total = formatBillingPrice(
-    { ...status.price, amount: status.price.amount * packs },
-    locale,
-  );
+  const price = status.price ? formatBillingPrice(status.price, locale) : null;
+  const total = status.price
+    ? formatBillingPrice({ ...status.price, amount: status.price.amount * packs }, locale)
+    : null;
   const setup = status.setupPrice ? formatMoney(status.setupPrice, locale) : null;
   const setupTotal = status.setupPrice
     ? formatMoney({ ...status.setupPrice, amount: status.setupPrice.amount * added }, locale)
@@ -141,6 +143,8 @@ export function MailboxPurchase({ onChanged }: { onChanged?: () => void }) {
             ) : (
               <Trans>{status.quantity} paid</Trans>
             )
+          ) : !price ? (
+            <Trans>{perPack} addresses on a new domain.</Trans>
           ) : setup ? (
             <Trans>
               {perPack} addresses on a new domain: {price}, plus {setup} once for the domain.
@@ -158,7 +162,7 @@ export function MailboxPurchase({ onChanged }: { onChanged?: () => void }) {
             variant="outline"
             size="icon-sm"
             aria-label={t`Fewer`}
-            disabled={!!pending || packs <= owned + 1}
+            disabled={closed || !!pending || packs <= owned + 1}
             onClick={() => setPacks((n) => n - 1)}
           >
             <Minus />
@@ -170,14 +174,16 @@ export function MailboxPurchase({ onChanged }: { onChanged?: () => void }) {
             variant="outline"
             size="icon-sm"
             aria-label={t`More`}
-            disabled={!!pending || packs >= MAX_PACKS}
+            disabled={closed || !!pending || packs >= MAX_PACKS}
             onClick={() => setPacks((n) => n + 1)}
           >
             <Plus />
           </Button>
         </fieldset>
         <span className="text-[12.5px] tabular-nums text-foreground/70">
-          {setupTotal ? (
+          {!total ? (
+            <Trans>{addresses} addresses</Trans>
+          ) : setupTotal ? (
             <Trans>
               {addresses} addresses · {total} · {setupTotal} once
             </Trans>
@@ -194,7 +200,11 @@ export function MailboxPurchase({ onChanged }: { onChanged?: () => void }) {
               <Trans>Payment details</Trans>
             </Button>
           ) : null}
-          {subscribed ? (
+          {closed ? (
+            <Button size="sm" disabled>
+              <Trans>Coming soon</Trans>
+            </Button>
+          ) : subscribed ? (
             <Button size="sm" disabled={!!pending || added < 1} onClick={() => setConfirming(true)}>
               {pending === "buy" ? <Spinner /> : null}
               <Trans>Add</Trans>

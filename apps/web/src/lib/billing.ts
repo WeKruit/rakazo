@@ -4,6 +4,9 @@ import type { BillingStatus } from "@rakazo/contracts";
 type Price = NonNullable<BillingStatus["price"]>;
 
 /** "$12" from an amount in minor units. */
+/** Buying extra sending addresses is not open yet (2026-12-08): the offer shows disabled. */
+export const MAILBOX_PURCHASE_OPEN = false;
+
 export function formatMoney(price: { amount: number; currency: string }, locale: string): string {
   const currency = price.currency.toUpperCase();
   const digits = new Intl.NumberFormat(locale, { style: "currency", currency }).resolvedOptions()

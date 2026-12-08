@@ -84,6 +84,8 @@ test("customer credits and verified operator model details reconcile to the same
     const freeSettings = await openUserSettings(operator, "usage");
     await expect(freeSettings.getByTestId("plan-meter")).toHaveCount(3);
     await expect(freeSettings.getByTestId("usage-plan")).toContainText("0 of 20 · 20 left");
+    // Buying extra addresses is not open yet: the offer shows, its button disabled.
+    await expect(freeSettings.getByRole("button", { name: "Coming soon" })).toBeDisabled();
     await captureScreenshot(operator, testInfo, "free-plan-usage");
     // The return from a purchase lands on Usage, through the redirect to the first conversation.
     await operator.goto("/app?settings=usage");
