@@ -44,10 +44,11 @@ import { readRecruitingRoleRepliesSince } from "./recruiting-tools.js";
 
 /**
  * Reply check-ins: a hook that notices candidates' replies without anyone opening a page and
- * wakes the conversation that emailed them. Not an orchestrator: the reconciler offers each role
- * that emails people (or has a CRM link), and each conversation that emailed someone outside a
- * role, to a background job every few minutes; the job reads that mail without a model (a role's
- * read also stores it for the Inbox), sets aside the replies their mail system marked automatic,
+ * wakes the conversation that emailed them. Not an orchestrator: a mail service's reply notice
+ * (mail-push.ts), and every few hours the reconciler's safety net
+ * (deployment_settings.replySafetyNetMinutes), offer each role that emails people (or has a CRM
+ * link), and each conversation that emailed someone outside a role, to a background job; the job
+ * reads that mail without a model (a role's read also stores it for the Inbox), sets aside the replies their mail system marked automatic,
  * and only when a new reply is left, or a read could not cover every reply, opens one ordinary
  * run in that conversation that names who replied and the email to read.
  * The agent decides what to do; any send still has its card. The replies enter the agent's
@@ -55,7 +56,8 @@ import { readRecruitingRoleRepliesSince } from "./recruiting-tools.js";
  * on it, so a reply that lands while the conversation is busy is never held back for a retry.
  */
 export const RECRUITING_CHECKIN_NONCE_PREFIX = "recruiting-checkin:";
-export const RECRUITING_CHECKIN_INTERVAL_MS = 5 * 60_000;
+/** The safety-net interval when the deployment has no settings row (the column's default). */
+export const REPLY_SAFETY_NET_MINUTES = 360;
 /** Roles nobody has worked on for this long are not checked. */
 export { CHECKIN_ACTIVE_WITHIN_MS };
 /** The first check-in on a role looks back this far, so it never replays a role's history. */

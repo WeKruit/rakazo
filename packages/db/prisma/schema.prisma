@@ -364,6 +364,10 @@ model DeploymentSettings {
   /// Where operator alerts (site down, database restart, stuck jobs, failing runs) are emailed.
   /// Null keeps them in the logs only, so a staging copy does not mail anyone.
   operatorAlertEmail              String?
+  /// Candidates' replies arrive as mail-service notices; every this many minutes the reply
+  /// check-ins also read every recently active mailbox, for a notice that never came. Null reads
+  /// only on notices and requests, as a staging copy sharing production's mail workspace does.
+  replySafetyNetMinutes           Int?     @default(360)
   /// Recruiting defaults the startup walk last applied to every account, and the account it
   /// reached; a null cursor under the current key means the walk finished.
   recruitingBackfillKey           String?
