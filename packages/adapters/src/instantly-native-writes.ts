@@ -510,6 +510,10 @@ export function instantlyRest(
         const settings = await dispatch("GET", `/campaigns/${payload.campaign_id}`);
         if (settings.id !== payload.campaign_id) throw new Error("Cannot verify campaign settings.");
         checkDeliveryCopies(settings);
+      } else if (path === "/dfy-email-account-orders") {
+        // The shared stage shares production's workspace and its card: it only asks for quotes.
+        if ((body as { simulation?: unknown } | undefined)?.simulation !== true)
+          throw new Error("Shared staging can only simulate mailbox orders.");
       } else if (path === "/emails/reply") {
         const payload = body as { reply_to_uuid: string; cc_address_email_list?: string };
         const original = await readEmail(dispatch, payload.reply_to_uuid);

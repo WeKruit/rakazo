@@ -519,6 +519,41 @@ export async function carryUnchangedExaEvidence(db: Db, roleId: string) {
   `);
 }
 
+/**
+ * People the recruiter was shown in a round whose sourced findings were made under earlier hard
+ * requirements and do not cover every current one: a changed requirement has no finding for them
+ * until a recheck of those people (user decision 2026-12-07: re-check shown people automatically
+ * when a hard requirement changes). Ordered as shown.
+ */
+export async function shownPeopleNeedingRecheck(db: Db, roleId: string): Promise<string[]> {
+  const current = await roleHardRequirementsSnapshot(db, { roleId });
+  if (!current.hardCriteria.length) return [];
+  const ids = JSON.stringify(current.hardCriteria.map(({ id }) => id));
+  const rows = await db.$queryRaw<{ candidateKey: string }[]>(Prisma.sql`
+    SELECT shown.key AS "candidateKey"
+    FROM (
+      SELECT key, min(c.round * 1000 + k.position) AS ord
+      FROM recruiting_calibration_rounds c
+      CROSS JOIN LATERAL unnest(c."candidateKeys") WITH ORDINALITY AS k(key, position)
+      WHERE c."roleId"=${roleId}
+      GROUP BY key
+    ) shown
+    WHERE EXISTS (SELECT 1 FROM recruiting_assessments a
+        WHERE a."roleId"=${roleId} AND a."candidateKey"=shown.key
+          AND a."requirementsRevision"<${current.revision}
+          AND jsonb_typeof(a."exaEvidence"->'hardCriteria')='array')
+      AND NOT EXISTS (SELECT 1 FROM recruiting_assessments a
+        WHERE a."roleId"=${roleId} AND a."candidateKey"=shown.key
+          AND a."requirementsRevision"=${current.revision}
+          AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements_text(${ids}::jsonb) id
+            WHERE NOT EXISTS (SELECT 1 FROM jsonb_array_elements(
+              CASE WHEN jsonb_typeof(a."exaEvidence"->'hardCriteria')='array'
+                THEN a."exaEvidence"->'hardCriteria' ELSE '[]'::jsonb END) f
+              WHERE f->>'id'=id)))
+    ORDER BY shown.ord`);
+  return rows.map((row) => row.candidateKey);
+}
+
 export type RecruitingAssessmentWrite = PersonAssessment & { candidateKey: string };
 
 /** A pass that took a person and never answered frees them after this long (a deadlock timeout). */

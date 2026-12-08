@@ -1,6 +1,6 @@
 import type { MessageBlock } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
-import { messageReaction, projectMessageReactions } from "./message-reactions.js";
+import { messageReaction, projectMessageReactions, reactionTargetId } from "./message-reactions.js";
 
 const message = (id: string, text: string, replyToMessageId?: string) => ({
   id,
@@ -34,5 +34,13 @@ describe("reaction conversation presentation", () => {
     expect(messageReaction(message("one", "❤️"))).toBeNull();
     expect(messageReaction(message("two", "❤️ thank you", "parent"))).toBeNull();
     expect(messageReaction({ ...message("three", "❤️", "parent"), role: "bot" })).toBeNull();
+  });
+  it("offers reactions only on the latest assistant reply", () => {
+    const bot = (id: string) => ({ ...message(id, "Reply"), role: "bot" });
+    expect(reactionTargetId([bot("a"), message("u", "Thanks"), bot("b"), message("v", "Ok")])).toBe(
+      "b",
+    );
+    expect(reactionTargetId([bot("a"), { ...bot("progress:1") }])).toBe("a");
+    expect(reactionTargetId([message("u", "Hi")])).toBeUndefined();
   });
 });

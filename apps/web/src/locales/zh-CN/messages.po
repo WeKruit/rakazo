@@ -83,8 +83,8 @@ msgstr "{0} 分钟"
 
 #. placeholder {0}: status.quantity
 #: src/pages/MailboxPurchase.tsx
-msgid "{0} paid · {price} each per month"
-msgstr "已购 {0} 个 · 每个每月 {price}"
+msgid "{0} paid"
+msgstr "已付 {0} 个"
 
 #. placeholder {0}: status.quantity
 #. placeholder {1}: i18n.date(status.currentPeriodEndsAt, { dateStyle: "medium" })
@@ -112,6 +112,14 @@ msgstr "{0} 行已保存的来源"
 msgid "{0} statuses"
 msgstr "{0} 种状态"
 
+#: src/pages/MailboxPurchase.tsx
+msgid "{addresses} addresses · {total}"
+msgstr "{addresses} 个邮箱 · {total}"
+
+#: src/pages/MailboxPurchase.tsx
+msgid "{addresses} addresses · {total} · {setupTotal} once"
+msgstr "{addresses} 个邮箱 · {total} · 一次性 {setupTotal}"
+
 #: src/pages/ArtifactFolders.tsx
 msgid "{count, plural, one {# file} other {# files}}"
 msgstr "{count, plural, other {# 个文件}}"
@@ -138,8 +146,12 @@ msgid "{minutes}m ago"
 msgstr "{minutes} 分钟前"
 
 #: src/pages/MailboxPurchase.tsx
-msgid "{price} each per month. Ready to send as soon as you pay."
-msgstr "每个每月 {price}，付款后即可发信。"
+msgid "{perPack} addresses on a new domain: {price}, plus {setup} once for the domain."
+msgstr "每组是一个新域名上的 {perPack} 个邮箱：{price}，另收一次性域名费 {setup}。"
+
+#: src/pages/MailboxPurchase.tsx
+msgid "{perPack} addresses on a new domain: {price}."
+msgstr "每组是一个新域名上的 {perPack} 个邮箱：{price}。"
 
 #: src/pages/BillingSettingsPanel.tsx
 msgid "{seats, plural, one {# seat} other {# seats}}"
@@ -268,6 +280,7 @@ msgstr "部分来源无法提供活动记录。"
 msgid "Actor not recorded"
 msgstr "未记录操作人"
 
+#: src/pages/MailboxPurchase.tsx
 #: src/pages/PluginsOverlay.tsx
 #: src/pages/RoutineList.tsx
 #: src/pages/ScratchpadSection.tsx
@@ -278,6 +291,10 @@ msgstr "添加"
 #: src/pages/RoutineList.tsx
 msgid "Add {0}"
 msgstr "添加{0}"
+
+#: src/pages/MailboxPurchase.tsx
+msgid "Add {addedAddresses} sending addresses?"
+msgstr "增加 {addedAddresses} 个发信邮箱？"
 
 #: src/pages/recruiting/CandidatePresentation.tsx
 msgid "Add {name} to shortlist"
@@ -954,10 +971,6 @@ msgstr "卡片视图"
 msgid "Certifications"
 msgstr "证书"
 
-#: src/pages/MailboxPurchase.tsx
-msgid "Change"
-msgstr "修改"
-
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Change password"
 msgstr "修改密码"
@@ -969,10 +982,6 @@ msgstr "更换地址"
 #: src/pages/recruiting/InterviewCalendar.tsx
 msgid "Change the date range or status to review saved records. Empty space does not confirm availability."
 msgstr "调整日期范围或状态，查看已保存的记录。日历空白不代表该时段可预约。"
-
-#: src/pages/MailboxPurchase.tsx
-msgid "Change to {quantity} sending addresses?"
-msgstr "改成 {quantity} 个发信邮箱？"
 
 #: src/pages/recruiting/RecruitingRoleTab.tsx
 msgid "Changes could not be saved."
@@ -1570,6 +1579,10 @@ msgstr "无法添加"
 msgid "Could not add client"
 msgstr "无法添加客户"
 
+#: src/pages/MailboxPurchase.tsx
+msgid "Could not add sending addresses. Check payment details before trying again."
+msgstr "没能增加发信邮箱。请先查看付款信息再重试。"
+
 #: src/pages/shell/message-cards.tsx
 msgid "Could not approve this server"
 msgstr "无法批准此服务器"
@@ -1585,10 +1598,6 @@ msgstr "无法修改密码"
 #: src/pages/ModelSettingsOverlay.tsx
 msgid "Could not change the default model"
 msgstr "无法更改默认模型"
-
-#: src/pages/MailboxPurchase.tsx
-msgid "Could not change your sending addresses. Nothing was charged."
-msgstr "发信邮箱没有改成功，没有扣费。"
 
 #: src/pages/shell/dialogs.tsx
 msgid "Could not clear conversation"
@@ -3157,6 +3166,10 @@ msgstr "间隔单位"
 msgid "Interview"
 msgstr "面试"
 
+#: src/pages/recruiting/DetailPanel.tsx
+msgid "Interview brief and notes"
+msgstr "面试简报和笔记"
+
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Interview plan"
 msgstr "面试安排"
@@ -4299,6 +4312,7 @@ msgstr "打开 <0>{0}</0> 完成登录。"
 msgid "Open calendar event"
 msgstr "打开日历事件"
 
+#: src/pages/recruiting/InterviewCalendar.tsx
 #: src/pages/recruiting/InterviewSchedule.tsx
 msgid "Open candidate"
 msgstr "打开候选人"
@@ -4531,8 +4545,8 @@ msgid "Payment details"
 msgstr "付款信息"
 
 #: src/pages/MailboxPurchase.tsx
-msgid "Payment received. Your sending addresses are ready."
-msgstr "已收到付款，发信邮箱可以用了。"
+msgid "Payment received. Your new sending addresses are being set up."
+msgstr "已收到付款，新的发信邮箱正在开通。"
 
 #: src/pages/recruiting/CandidatePresentation.tsx
 msgid "Pending approval"
@@ -4655,9 +4669,18 @@ msgstr "准备将联系人添加到此岗位已保存的邮件序列“{0}”。
 msgid "Prepare drafts"
 msgstr "准备草稿"
 
+#: src/pages/recruiting/DetailPanel.tsx
+msgid "Prepare interview brief"
+msgstr "准备面试简报"
+
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Prepare personalized first email drafts and follow-up sequences for the selected candidates in this role, using their saved evidence. Keep missing contact details unknown. Save the drafts here. Don't send anything or enroll anyone in a campaign."
 msgstr "根据已保存的证据，为这个岗位中选中的候选人准备个性化的第一封邮件和跟进邮件。缺少的联系方式保持未知。草稿保存在这里。不要发送任何邮件，也不要把任何人加入邮件活动。"
+
+#. placeholder {0}: person.name
+#: src/pages/recruiting/DetailPanel.tsx
+msgid "Prepare the interview brief for {0}: why they match this role, what to verify, and suggested interview questions. Save it to their notes."
+msgstr "为 {0} 准备面试简报：为什么匹配这个岗位、需要核实什么，以及建议的面试问题。保存到他们的笔记里。"
 
 #: src/components/LiveWork.tsx
 msgid "Preparing a question"
@@ -6552,10 +6575,6 @@ msgstr "工具"
 msgid "Total"
 msgstr "总计"
 
-#: src/pages/MailboxPurchase.tsx
-msgid "Total {total} per month"
-msgstr "每月共 {total}"
-
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Treat this as a location request in the draft. Verify the selected event type supports it before proposing a booking; do not override its configured location."
 msgstr "将此内容作为草稿中的地点请求。提议预约前，先核实选定的事件类型是否支持该地点，不要覆盖其配置的地点。"
@@ -6896,6 +6915,10 @@ msgstr "去哪里找"
 msgid "Who are you looking for?"
 msgstr "你在找什么样的人？"
 
+#: src/pages/recruiting/DetailPanel.tsx
+msgid "Why they match"
+msgstr "匹配原因"
+
 #: src/pages/recruiting/AccountRecruitingView.tsx
 msgid "Work"
 msgstr "工作"
@@ -6941,8 +6964,12 @@ msgid "You can close this window."
 msgstr "可以关闭此窗口。"
 
 #: src/pages/MailboxPurchase.tsx
-msgid "Your monthly total becomes {total}. This month is adjusted for the days left."
-msgstr "每月费用变为 {total}。本月按剩余天数折算。"
+msgid "You pay {setupTotal} for the new domains and the rest of this month now. Your monthly total becomes {total}."
+msgstr "现在支付新域名费 {setupTotal} 和本月剩余天数的费用。之后每月共 {total}。"
+
+#: src/pages/MailboxPurchase.tsx
+msgid "You pay for the rest of this month now. Your monthly total becomes {total}."
+msgstr "现在支付本月剩余天数的费用。之后每月共 {total}。"
 
 #: src/pages/Welcome.tsx
 msgid "Your recruiting assistant finds candidates, shows why each one fits, drafts outreach you approve, and books interviews on your calendar."

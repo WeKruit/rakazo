@@ -83,7 +83,7 @@ msgstr ""
 
 #. placeholder {0}: status.quantity
 #: src/pages/MailboxPurchase.tsx
-msgid "{0} paid · {price} each per month"
+msgid "{0} paid"
 msgstr ""
 
 #. placeholder {0}: status.quantity
@@ -112,6 +112,14 @@ msgstr ""
 msgid "{0} statuses"
 msgstr ""
 
+#: src/pages/MailboxPurchase.tsx
+msgid "{addresses} addresses · {total}"
+msgstr ""
+
+#: src/pages/MailboxPurchase.tsx
+msgid "{addresses} addresses · {total} · {setupTotal} once"
+msgstr ""
+
 #: src/pages/ArtifactFolders.tsx
 msgid "{count, plural, one {# file} other {# files}}"
 msgstr ""
@@ -138,7 +146,11 @@ msgid "{minutes}m ago"
 msgstr "{minutes} dk önce"
 
 #: src/pages/MailboxPurchase.tsx
-msgid "{price} each per month. Ready to send as soon as you pay."
+msgid "{perPack} addresses on a new domain: {price}, plus {setup} once for the domain."
+msgstr ""
+
+#: src/pages/MailboxPurchase.tsx
+msgid "{perPack} addresses on a new domain: {price}."
 msgstr ""
 
 #: src/pages/BillingSettingsPanel.tsx
@@ -268,6 +280,7 @@ msgstr ""
 msgid "Actor not recorded"
 msgstr ""
 
+#: src/pages/MailboxPurchase.tsx
 #: src/pages/PluginsOverlay.tsx
 #: src/pages/RoutineList.tsx
 #: src/pages/ScratchpadSection.tsx
@@ -277,6 +290,10 @@ msgstr "Ekle"
 #. placeholder {0}: offer.name
 #: src/pages/RoutineList.tsx
 msgid "Add {0}"
+msgstr ""
+
+#: src/pages/MailboxPurchase.tsx
+msgid "Add {addedAddresses} sending addresses?"
 msgstr ""
 
 #: src/pages/recruiting/CandidatePresentation.tsx
@@ -954,10 +971,6 @@ msgstr ""
 msgid "Certifications"
 msgstr "Sertifikalar"
 
-#: src/pages/MailboxPurchase.tsx
-msgid "Change"
-msgstr ""
-
 #: src/pages/AccountSettingsOverlay.tsx
 msgid "Change password"
 msgstr "Parolayı değiştir"
@@ -968,10 +981,6 @@ msgstr ""
 
 #: src/pages/recruiting/InterviewCalendar.tsx
 msgid "Change the date range or status to review saved records. Empty space does not confirm availability."
-msgstr ""
-
-#: src/pages/MailboxPurchase.tsx
-msgid "Change to {quantity} sending addresses?"
 msgstr ""
 
 #: src/pages/recruiting/RecruitingRoleTab.tsx
@@ -1570,6 +1579,10 @@ msgstr "Eklenemedi"
 msgid "Could not add client"
 msgstr ""
 
+#: src/pages/MailboxPurchase.tsx
+msgid "Could not add sending addresses. Check payment details before trying again."
+msgstr ""
+
 #: src/pages/shell/message-cards.tsx
 msgid "Could not approve this server"
 msgstr "Bu sunucu onaylanamadı"
@@ -1585,10 +1598,6 @@ msgstr "Parola değiştirilemedi"
 #: src/pages/ModelSettingsOverlay.tsx
 msgid "Could not change the default model"
 msgstr "Varsayılan model değiştirilemedi"
-
-#: src/pages/MailboxPurchase.tsx
-msgid "Could not change your sending addresses. Nothing was charged."
-msgstr ""
 
 #: src/pages/shell/dialogs.tsx
 msgid "Could not clear conversation"
@@ -3156,6 +3165,10 @@ msgstr "Aralık birimi"
 msgid "Interview"
 msgstr ""
 
+#: src/pages/recruiting/DetailPanel.tsx
+msgid "Interview brief and notes"
+msgstr ""
+
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Interview plan"
 msgstr ""
@@ -4298,6 +4311,7 @@ msgstr ""
 msgid "Open calendar event"
 msgstr ""
 
+#: src/pages/recruiting/InterviewCalendar.tsx
 #: src/pages/recruiting/InterviewSchedule.tsx
 msgid "Open candidate"
 msgstr ""
@@ -4530,7 +4544,7 @@ msgid "Payment details"
 msgstr ""
 
 #: src/pages/MailboxPurchase.tsx
-msgid "Payment received. Your sending addresses are ready."
+msgid "Payment received. Your new sending addresses are being set up."
 msgstr ""
 
 #: src/pages/recruiting/CandidatePresentation.tsx
@@ -4654,8 +4668,17 @@ msgstr ""
 msgid "Prepare drafts"
 msgstr ""
 
+#: src/pages/recruiting/DetailPanel.tsx
+msgid "Prepare interview brief"
+msgstr ""
+
 #: src/pages/RecruitingCorrespondence.tsx
 msgid "Prepare personalized first email drafts and follow-up sequences for the selected candidates in this role, using their saved evidence. Keep missing contact details unknown. Save the drafts here. Don't send anything or enroll anyone in a campaign."
+msgstr ""
+
+#. placeholder {0}: person.name
+#: src/pages/recruiting/DetailPanel.tsx
+msgid "Prepare the interview brief for {0}: why they match this role, what to verify, and suggested interview questions. Save it to their notes."
 msgstr ""
 
 #: src/components/LiveWork.tsx
@@ -6549,10 +6572,6 @@ msgstr ""
 msgid "Total"
 msgstr ""
 
-#: src/pages/MailboxPurchase.tsx
-msgid "Total {total} per month"
-msgstr ""
-
 #: src/pages/recruiting/SchedulingPlan.tsx
 msgid "Treat this as a location request in the draft. Verify the selected event type supports it before proposing a booking; do not override its configured location."
 msgstr ""
@@ -6893,6 +6912,10 @@ msgstr ""
 msgid "Who are you looking for?"
 msgstr ""
 
+#: src/pages/recruiting/DetailPanel.tsx
+msgid "Why they match"
+msgstr ""
+
 #: src/pages/recruiting/AccountRecruitingView.tsx
 msgid "Work"
 msgstr ""
@@ -6938,7 +6961,11 @@ msgid "You can close this window."
 msgstr "Bu pencereyi kapatabilirsin."
 
 #: src/pages/MailboxPurchase.tsx
-msgid "Your monthly total becomes {total}. This month is adjusted for the days left."
+msgid "You pay {setupTotal} for the new domains and the rest of this month now. Your monthly total becomes {total}."
+msgstr ""
+
+#: src/pages/MailboxPurchase.tsx
+msgid "You pay for the rest of this month now. Your monthly total becomes {total}."
 msgstr ""
 
 #: src/pages/Welcome.tsx

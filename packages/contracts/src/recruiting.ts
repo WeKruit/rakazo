@@ -1464,6 +1464,8 @@ export const RecruitingCandidateSubsetResultSchema = RecruitingCandidateSubsetSc
 }, "Candidate subset identities, coverage and counts must agree.");
 export type RecruitingCandidateSubsetResult = z.infer<typeof RecruitingCandidateSubsetResultSchema>;
 
+/** A person's tabs a card can open; each is the drawer view of the same name in the web app. */
+export const RECRUITING_PERSON_TABS = ["profile", "emails", "interview", "notes", "resume"] as const;
 export const RecruitingCandidatesToolInputSchema = z.discriminatedUnion("operation", [
   z.strictObject({ operation: z.literal("latest_report"), roleId: RecruitingId.optional() }),
   ListRecruitingCandidatesInput.pick({ query: true, cursor: true, sort: true }).extend({
@@ -1554,6 +1556,22 @@ export const RecruitingCandidatesToolInputSchema = z.discriminatedUnion("operati
     since: z.iso.datetime({ offset: true }),
     until: z.iso.datetime({ offset: true }).optional(),
     roleId: RecruitingId.optional(),
+  }),
+  // Cards that open the named people in their role at one tab, as role cards open roles.
+  z.strictObject({
+    operation: z.literal("open"),
+    items: z
+      .array(
+        z.strictObject({
+          roleId: RecruitingId,
+          /** "sourced:<key>" or "crm:<id>", as the read returned it; a bare key is a sourced one. */
+          candidateKey: RecruitingId,
+          name: Text.max(240),
+          tab: z.enum(RECRUITING_PERSON_TABS),
+        }),
+      )
+      .min(1)
+      .max(10),
   }),
   // The Contacts page's people, across roles: who was never emailed, or never replied.
   z.strictObject({

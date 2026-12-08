@@ -52,7 +52,10 @@ import { MailboxPurchase } from "./MailboxPurchase";
 function status(overrides: Partial<MailboxPurchaseStatus> = {}): MailboxPurchaseStatus {
   return {
     enabled: true,
-    price: { amount: 1200, currency: "usd", interval: "month" },
+    price: { amount: 3000, currency: "usd", interval: "month" },
+    setupPrice: { amount: 5000, currency: "usd" },
+    mailboxesPerPack: 5,
+    packs: 0,
     quantity: 0,
     state: "none",
     currentPeriodEndsAt: null,
@@ -92,28 +95,29 @@ function button(name: string) {
   return found;
 }
 
-it("sends a first purchase to payment for the chosen number", async () => {
+it("sends a first purchase to payment for the chosen number of packs", async () => {
   rpc.billing.mailboxes.mockResolvedValue(status());
-  rpc.billing.buyMailboxes.mockResolvedValue({ url: "https://pay.test/s", quantity: 2 });
+  rpc.billing.buyMailboxes.mockResolvedValue({ url: "https://pay.test/s", packs: 2 });
   await render();
   await act(async () => button("More").click());
+  expect(container.textContent).toContain("10 addresses");
   await act(async () => button("Continue to payment").click());
-  expect(rpc.billing.buyMailboxes).toHaveBeenCalledWith({ quantity: 2 });
+  expect(rpc.billing.buyMailboxes).toHaveBeenCalledWith({ packs: 2 });
   expect(assign).toHaveBeenCalledWith("https://pay.test/s");
 });
 
-it("changes a paid number only after confirming, then refreshes the plan", async () => {
+it("adds packs to a paid account only after confirming, then refreshes the plan", async () => {
   rpc.billing.mailboxes.mockResolvedValue(
-    status({ quantity: 2, state: "active", hasCustomer: true }),
+    status({ packs: 2, quantity: 10, state: "active", hasCustomer: true }),
   );
-  rpc.billing.buyMailboxes.mockResolvedValue({ url: null, quantity: 3 });
+  rpc.billing.buyMailboxes.mockResolvedValue({ url: null, packs: 3 });
   const { onChanged } = await render();
-  expect((button("Change") as HTMLButtonElement).disabled).toBe(true);
-  await act(async () => button("More").click());
-  await act(async () => button("Change").click());
+  // It starts one above the paid packs and never goes below that here.
+  expect((button("Fewer") as HTMLButtonElement).disabled).toBe(true);
+  await act(async () => button("Add").click());
   expect(rpc.billing.buyMailboxes).not.toHaveBeenCalled();
   await act(async () => button("Confirm").click());
-  expect(rpc.billing.buyMailboxes).toHaveBeenCalledWith({ quantity: 3 });
+  expect(rpc.billing.buyMailboxes).toHaveBeenCalledWith({ packs: 3 });
   expect(toast.success).toHaveBeenCalled();
   expect(onChanged).toHaveBeenCalled();
 });
@@ -122,7 +126,7 @@ it("says the payment went through when coming back from it, once", async () => {
   vi.unstubAllGlobals();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   window.history.replaceState(null, "", "/app?settings=usage&purchase=mailboxes");
-  rpc.billing.mailboxes.mockResolvedValue(status({ quantity: 1, state: "active" }));
+  rpc.billing.mailboxes.mockResolvedValue(status({ packs: 1, quantity: 5, state: "active" }));
   const { onChanged } = await render();
   expect(toast.success).toHaveBeenCalledTimes(1);
   expect(onChanged).toHaveBeenCalledTimes(1);

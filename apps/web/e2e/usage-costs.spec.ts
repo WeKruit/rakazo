@@ -85,7 +85,10 @@ test("customer credits and verified operator model details reconcile to the same
     await expect(freeSettings.getByTestId("plan-meter")).toHaveCount(3);
     await expect(freeSettings.getByTestId("usage-plan")).toContainText("0 of 20 · 20 left");
     await captureScreenshot(operator, testInfo, "free-plan-usage");
-    await operator.reload();
+    // The return from a purchase lands on Usage, through the redirect to the first conversation.
+    await operator.goto("/app?settings=usage");
+    await expect(operator.getByTestId("user-settings").getByTestId("usage-plan")).toBeVisible();
+    await operator.goto("/app");
     expect(
       (await operator.request.post("/rpc/usage/internalCosts", { data: { json: {} } })).status(),
     ).toBe(403);

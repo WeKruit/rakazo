@@ -216,6 +216,89 @@ it("does not fetch or display sequences without a role in navigation", async () 
   }
 });
 
+it("keeps one roles read running through recruiting changes and never loads forever", async () => {
+  const source = { serverId: "server-1", serverRevision: 1, name: "CRM" };
+  const organizationId = "00000000-0000-4000-8000-000000000001";
+  const checkedAt = "2026-10-24T00:00:00.000Z";
+  const pending: (() => void)[] = [];
+  crmData.mockReset();
+  crmData.mockImplementation(
+    (input: { operation: string }) =>
+      new Promise((resolve) => {
+        const value =
+          input.operation === "memberships"
+            ? {
+                operation: "memberships",
+                checkedAt,
+                sources: [
+                  {
+                    ...source,
+                    status: "ready",
+                    memberships: [{ organizationId, name: "Org", role: "owner" }],
+                  },
+                ],
+              }
+            : { operation: "roles", source: { ...source, organizationId }, checkedAt, items: [] };
+        pending.push(() => resolve(value));
+      }),
+  );
+  const cache = createRecruitingReadCache();
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const render = (refreshSignal: number) =>
+    root.render(
+      <RecruitingNavigation
+        viewHref={(view) => `/app?view=${view}`}
+        kruitHref="/app?view=conversation"
+        crmContext={{ target: { groupId: "group-1" } as never, scope: "scope", cache, refreshSignal }}
+        groups={[]}
+        archivedGroups={[]}
+        archivedGroupTotal={0}
+        archivedGroupPage={0}
+        onArchivedGroupPage={vi.fn()}
+        archivedOpen={false}
+        query=""
+        canOpenDashboard
+        canCreateRole
+        onQueryChange={vi.fn()}
+        view="results"
+        onView={vi.fn()}
+        onCollapse={vi.fn()}
+        onOpenRole={vi.fn()}
+        onNewRole={vi.fn()}
+        canCreateRoleFrom={() => true}
+        onNewRoleFrom={vi.fn()}
+        onRoleMenu={vi.fn()}
+        onToggleArchived={vi.fn()}
+        onRestoreRole={vi.fn()}
+      />,
+    );
+  const settle = async () => {
+    while (pending.length) await act(async () => pending.shift()!());
+  };
+  try {
+    await act(async () => render(0));
+    expect(container.textContent).toContain("Loading roles…");
+    // A busy search changes recruiting data while the first read is still out.
+    await act(async () => render(1));
+    await act(async () => render(2));
+    expect(crmData.mock.calls.filter(([input]) => input.operation === "memberships")).toHaveLength(
+      1,
+    );
+    await settle();
+    // The first answer shows, then exactly one more read covers the changes made meanwhile.
+    expect(container.textContent).not.toContain("Loading roles…");
+    expect(crmData.mock.calls.filter(([input]) => input.operation === "memberships")).toHaveLength(
+      2,
+    );
+    await act(async () => render(3));
+    expect(container.textContent).not.toContain("Loading roles…");
+    await settle();
+  } finally {
+    act(() => root.unmount());
+  }
+});
+
 it("counts every archived role and pages through them twenty at a time", () => {
   const container = document.createElement("div");
   const root = createRoot(container);

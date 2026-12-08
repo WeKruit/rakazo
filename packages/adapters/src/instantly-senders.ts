@@ -18,6 +18,7 @@ import {
 } from "@rakazo/db";
 import { z } from "zod";
 import type { InstantlyRest } from "./instantly-native-writes.js";
+import { paidMailboxesHeld } from "./mailbox-orders.js";
 import { toolOperation } from "./turn-report.js";
 
 const DisplayName = z
@@ -491,32 +492,29 @@ async function ownedLegacySender(
 }
 
 /**
- * An account on a plan takes its first sending address, and each address it paid for, from the
- * product's pool of warmed mailboxes, so it can email candidates without anyone setting it up. The
- * deployment owner and operator accounts (no plan limits) keep the mailboxes assigned to them, and
- * an account whose own campaigns already send from a mailbox keeps that one (adoptLegacySender).
+ * An account on a plan with no sending address yet takes its first one from the product's pool of
+ * warmed mailboxes, so a new sign-up can email candidates without anyone setting it up. Addresses
+ * it pays for come from their own order (mailbox-orders.ts), never the pool. The deployment owner
+ * and operator accounts (no plan limits) keep the mailboxes assigned to them, and an account whose
+ * own campaigns already send from a mailbox keeps that one (adoptLegacySender).
  */
-export async function claimPoolMailboxes(
+export async function claimFirstPoolMailbox(
   prisma: PrismaClient,
   context: Pick<AdapterContext, "userId" | "spaceId">,
 ) {
+  if (await hasOutreachMailbox(prisma, context)) return;
+  const legacy = await prisma.recruitingRoleCampaign.findFirst({
+    where: { userId: context.userId, eaccount: { not: null } },
+    select: { id: true },
+  });
+  if (legacy) return;
   const plan = await accountPlan(prisma, context.userId);
   if (!plan) return;
-  const paid = plan.purchasedMailboxes;
-  const first = Math.min(1, plan.limits.mailboxes - paid);
-  // The plan's first address, and every address the account pays for (mailbox-purchase.md),
-  // come from the pool; an account whose own campaigns already used a mailbox keeps that one first.
-  const hasSender = await hasOutreachMailbox(prisma, context);
-  const legacy =
-    !hasSender &&
-    (await prisma.recruitingRoleCampaign.findFirst({
-      where: { userId: context.userId, eaccount: { not: null } },
-      select: { id: true },
-    }));
-  if (!paid && (hasSender || legacy)) return;
-  // A legacy mailbox takes the plan's first place once adopted.
-  const target = (legacy ? 0 : first) + paid;
-  while (await claimPoolMailbox(prisma, context.userId, target));
+  await claimPoolMailbox(
+    prisma,
+    context.userId,
+    Math.min(1, plan.limits.mailboxes - plan.purchasedMailboxes),
+  );
 }
 
 /**
@@ -551,7 +549,7 @@ export async function adoptAssignedSenders(
   serverId: string,
 ) {
   if (!context.runId) return [];
-  await claimPoolMailboxes(prisma, context);
+  await claimFirstPoolMailbox(prisma, context);
   const assignments = await prisma.sendingMailboxAssignment.findMany({
     where: { userId: context.userId },
     orderBy: [{ createdAt: "asc" }, { email: "asc" }],
@@ -789,7 +787,12 @@ export async function ensureSendingIdentity(
   if (input.operation === "propose") {
     // Another address comes from the product's pool while the plan allows; taking one is internal
     // (no purchase, no outside send), so it needs no approval card.
-    const pooled = await claimPoolMailbox(prisma, context.userId, limit);
+    // Paid addresses come from their own orders: the pool fills only the plan's own allowance.
+    const poolLimit =
+      limit === null || !plan
+        ? limit
+        : limit - plan.purchasedMailboxes + (await paidMailboxesHeld(prisma, context.userId));
+    const pooled = await claimPoolMailbox(prisma, context.userId, poolLimit);
     if (!pooled && limit !== null && planRoom(plan, "mailboxes") === 0)
       return {
         state: "limit_reached",

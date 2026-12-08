@@ -53,7 +53,7 @@ import {
   cancelComputerRunWork,
   checkpointAndStopComputerWorkspace,
   claimComputerWorkspaceMaintenance,
-  claimPoolMailboxes,
+  claimFirstPoolMailbox,
   clearInactiveUserComputerControl,
   codexLiveCatalogsForSpace,
   codexLiveListsModel,
@@ -233,6 +233,7 @@ import {
   listRoutinesDto,
   lockOwnedGroup,
   mapRoutine,
+  MAILBOXES_PER_PACK,
   markRecruitingInbox,
   newestModelCredentialOrder,
   newestVoiceCredentialOrder,
@@ -1144,6 +1145,9 @@ export function createRouter(deps: RouterDeps) {
           : {
               enabled: false,
               price: null,
+              setupPrice: null,
+              mailboxesPerPack: MAILBOXES_PER_PACK,
+              packs: 0,
               quantity: 0,
               state: "none" as const,
               currentPeriodEndsAt: null,
@@ -1152,7 +1156,7 @@ export function createRouter(deps: RouterDeps) {
             },
       ),
       buyMailboxes: authed.billing.buyMailboxes.handler(async ({ context, input }) =>
-        requireMailboxBilling(deps).buy(context.actor, input.quantity),
+        requireMailboxBilling(deps).buy(context.actor, input.packs),
       ),
       manageMailboxes: authed.billing.manageMailboxes.handler(async ({ context }) =>
         requireMailboxBilling(deps).manage(context.actor),
@@ -5523,7 +5527,7 @@ export function createRouter(deps: RouterDeps) {
       setup: authed.onboarding.setup.handler(async ({ context }) => {
         const scope = { userId: context.actor.userId, spaceId: context.actor.spaceId };
         const plan = await accountPlan(deps.prisma, scope.userId);
-        if (plan) await claimPoolMailboxes(deps.prisma, scope);
+        if (plan) await claimFirstPoolMailbox(deps.prisma, scope);
         return {
           sendingAddress: await accountSendingAddress(deps.prisma, scope),
           sendingIncluded: plan !== null,
