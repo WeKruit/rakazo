@@ -479,6 +479,8 @@ export async function executeRecruitingCandidatesTool(
         evidenceScope: { roleIdsChecked: [selected], otherRolesChecked: false,
           ...(roleId ? { crossRoleStatus: "Kruit can verify another role through its own directory. Report this role’s result here." } : {}) } };
     }
+    // Cards are posted by the conversation's tool (agent-session/tools/recruiting/candidates.ts).
+    if (input.operation === "open") return { operation: "open", shown: 0 };
     if (input.operation === "contacts") {
       // Simulated 11-14: "which roles have people not emailed yet" got "cannot verify" on an
       // account with 985 roles. The Contacts page's own read answers it, newest people first.

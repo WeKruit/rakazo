@@ -127,6 +127,7 @@ export function ShellPanelContent({
     changeRecruitingTab,
     recruitingDetail,
     openRoleChat,
+    sendRoleRequest,
     candidateFeedbackRecipients,
     draftCrmReply,
     discussCandidate,
@@ -150,8 +151,10 @@ export function ShellPanelContent({
             if (!conversation) return;
             const group = "groupId" in conversation ? conversation.groupId : undefined;
             const bot = "botId" in conversation ? conversation.botId : undefined;
+            // A drawer button is an action: in this role it goes out as the recruiter's message
+            // (like the Inbox buttons); another role's chat opens with it as a draft.
             if ((group && group === model.groupId) || (bot && bot === model.active?.id))
-              openRoleChat(text);
+              void sendRoleRequest(text);
             else {
               writeComposerDraft(group ? `group:${group}` : `bot:${bot}`, text);
               recruitingDetail.close();

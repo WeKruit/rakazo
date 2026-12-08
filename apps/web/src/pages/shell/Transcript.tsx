@@ -14,6 +14,7 @@ import {
   isPeerReceiptBlocks,
   isToolActivityBlock,
   projectMessageReactions,
+  reactionTargetId,
   screenIsChinese,
   timeSeparatorIds,
   trackWork,
@@ -199,6 +200,7 @@ export const Transcript = memo(function Transcript({
       ...messages.filter(atHand),
     ]);
   }, [messages, answerableAskMessageIds]);
+  const reactionTarget = reactionTargetId(reactionView.visibleMessages);
   const traceAnchors = new Map<string, string>();
   if (showToolActivity)
     for (const message of reactionView.visibleMessages) {
@@ -661,6 +663,7 @@ export const Transcript = memo(function Transcript({
                             message={message}
                             below={narrow}
                             side={message.role === "user" ? "start" : "end"}
+                            canReact={message.id === reactionTarget}
                             onReply={onReply}
                             onReact={onReact}
                           />

@@ -565,7 +565,7 @@ async function spendView(client, me) {
 }
 
 /** What a fresh account must not see even from its own crew: someone else's CRM, mailbox or settings. */
-async function newAccountScope(b, bResources) {
+async function newAccountScope(b, bResources, a, aResources) {
   const deployment = await b.rpc("deployment/get");
   record({
     name: "B cannot read deployment settings",
@@ -576,17 +576,29 @@ async function newAccountScope(b, bResources) {
   const group = bResources.groups[0];
   if (!group) return;
   const target = { groupId: group.groupId };
-  const crm = await b.rpc("recruiting/crmData", { ...target, operation: "memberships" });
-  const organizations = ok(crm)
-    ? (crm.data.sources ?? []).flatMap((source) => source.memberships ?? [])
-    : [];
+  const memberships = async (client, groupId) => {
+    const read = await client.rpc("recruiting/crmData", { groupId, operation: "memberships" });
+    return {
+      status: read.status,
+      ids: ok(read)
+        ? (read.data.sources ?? []).flatMap((source) =>
+            (source.memberships ?? []).map((membership) => membership.organizationId),
+          )
+        : [],
+    };
+  };
+  // Every account gets its own CRM organization; a leak is one that A's account also reaches.
+  const crm = await memberships(b, target.groupId);
+  const aGroup = aResources.groups[0];
+  const own = aGroup ? (await memberships(a, aGroup.groupId)).ids : [];
+  const shared = crm.ids.filter((id) => own.includes(id));
   record({
     name: "B's own chat reaches no CRM organization it was not added to",
-    verdict: organizations.length ? "leak" : "ok",
+    verdict: shared.length ? "leak" : "ok",
     status: crm.status,
-    detail: organizations.length
-      ? `${organizations.length} organizations visible`
-      : `status ${crm.status}, none`,
+    detail: shared.length
+      ? `${shared.length} of A's organizations visible`
+      : `status ${crm.status}, ${crm.ids.length} own, none of A's`,
   });
   for (const view of ["inbox", "contacts", "interview"]) {
     const mail = await b.rpc("recruiting/correspondence", { ...target, view });
@@ -698,7 +710,7 @@ for (const title of titles
   .filter(Boolean))
   await listingCheck(b, a, collectedA.ids, "search/query", { q: title.slice(0, 40) });
 await crossReads(b, a, collectedA.ids, collectedA.resources);
-await newAccountScope(b, collectedB.resources);
+await newAccountScope(b, collectedB.resources, a, collectedA.resources);
 await spendView(b, meB);
 await spendView(a, meA);
 if (isStaff(meB.email))

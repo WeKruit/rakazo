@@ -1,4 +1,9 @@
-import { MessageBlock, RecruitingCandidateSubsetResultSchema, roleChatPath } from "@rakazo/contracts";
+import {
+  MessageBlock,
+  RecruitingCandidatesToolInputSchema,
+  RecruitingCandidateSubsetResultSchema,
+  roleChatPath,
+} from "@rakazo/contracts";
 import { isAutomationRunTrigger } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import type { RecruiterListItem } from "../../../recruiting/candidates/candidates-tool.js";
@@ -6,7 +11,7 @@ import {
   executeRecruitingCandidatesTool,
   peopleToShow,
 } from "../../../recruiting/candidates/candidates-tool.js";
-import { roleLinkBlocks } from "../../../recruiting/roles/role-links.js";
+import { personLinkBlocks, roleLinkBlocks } from "../../../recruiting/roles/role-links.js";
 import { requestCounts } from "../../../recruiting/search/round-check.js";
 import { recruitingRoundListText } from "../../../turn-end-guard.js";
 import { publishMessage } from "../../run-projection.js";
@@ -185,6 +190,21 @@ export function candidatesTool(
           ...(globalList && args.sort === undefined && listing.sort ? { sort: listing.sort } : {}),
         };
         if (globalList && typeof callArgs.sort === "string") listing.sort = callArgs.sort;
+        // Cards that open named people at a tab, posted in this conversation like role cards.
+        if (args.operation === "open") {
+          const input = RecruitingCandidatesToolInputSchema.parse(args);
+          if (input.operation !== "open") throw new Error("Unexpected operation");
+          const cards = await personLinkBlocks(deps.prisma, turn.actor, input.items);
+          const nonce = `person-cards:${turn.run.id}:${call.invocationId}`;
+          if (cards.length)
+            try {
+              await publishMessage(deps, turn.run, "bot", cards, undefined, nonce);
+            } catch (error) {
+              if (!isUniqueViolation(error)) throw error;
+            }
+          const shown = { shown: cards.length, notShown: input.items.length - cards.length };
+          return { details: shown, content: [{ type: "text", text: JSON.stringify(shown) }] };
+        }
         const result = await executeRecruitingCandidatesTool(
           {
             prisma: deps.prisma,

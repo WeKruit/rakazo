@@ -287,12 +287,9 @@ export function RecruitingDetailPanel({
       JSON.stringify([current.role?.spaceId, current.role?.roleId, person.candidateId])
       ? [{ view: "sequences" as const, label: t`Sequences` }]
       : []),
-    ...(crm
-      ? [
-          { view: "thread" as const, label: t`Emails` },
-          { view: "interview" as const, label: t`Interview` },
-        ]
-      : []),
+    ...(crm ? [{ view: "thread" as const, label: t`Emails` }] : []),
+    // A sourced person can be booked before any CRM record exists; their briefing still opens.
+    ...(current.role ? [{ view: "interview" as const, label: t`Interview` }] : []),
     ...(reminderKey ? [{ view: "tasks" as const, label: t`Tasks` }] : []),
     ...(reminderKey ? [{ view: "notes" as const, label: t`Notes` }] : []),
   ];
@@ -400,6 +397,24 @@ export function RecruitingDetailPanel({
     stage.length ? { id: "outreach", label: t`Outreach` } : null,
   ].filter((anchor): anchor is { id: string; label: string } => anchor !== null);
   const anchorId = (id: string) => `recruiting-detail-${id}`;
+  // Why this person fits the role; the profile and the interview briefing show the same record.
+  const fit = anchors.some((anchor) => anchor.id === "fit") ? (
+    <>
+      {candidate?.qualification ? (
+        <CurrentHardRequirements qualification={candidate.qualification} withHeading />
+      ) : null}
+      {original?.reason ? <p className="text-sm">{original.reason}</p> : null}
+      <AssessmentCard
+        score={showRoleGrade ? gradeSummary : null}
+        rank={sections.fit?.rank ?? null}
+        summary={sections.summary}
+        quick={sections.quick}
+        rows={sections.requirements}
+        sourceUrls={sections.requirementSources}
+        keywords={sections.skills}
+      />
+    </>
+  ) : null;
   return (
     <section
       aria-label={person.name}
@@ -828,21 +843,9 @@ export function RecruitingDetailPanel({
             />
           ) : view === "contact" ? (
             <div className="text-sm">
-              {anchors.some((anchor) => anchor.id === "fit") ? (
+              {fit ? (
                 <Section id={anchorId("fit")} title={<Trans>Agent assessment</Trans>}>
-                  {candidate?.qualification ? (
-                    <CurrentHardRequirements qualification={candidate.qualification} withHeading />
-                  ) : null}
-                  {original?.reason ? <p className="text-sm">{original.reason}</p> : null}
-                  <AssessmentCard
-                    score={showRoleGrade ? gradeSummary : null}
-                    rank={sections.fit?.rank ?? null}
-                    summary={sections.summary}
-                    quick={sections.quick}
-                    rows={sections.requirements}
-                    sourceUrls={sections.requirementSources}
-                    keywords={sections.skills}
-                  />
+                  {fit}
                 </Section>
               ) : null}
               {sections.experience.length ? (
@@ -949,9 +952,46 @@ export function RecruitingDetailPanel({
                 <InterviewTab
                   key={person.candidateId}
                   {...current.role}
-                  candidateId={person.candidateId}
-                  candidateEmail={person.email}
+                  candidateId={crm ? person.candidateId : undefined}
+                  candidateKey={candidate?.candidateKey ?? person.searchCandidateKey}
+                  candidateEmail={email}
                 />
+              ) : null}
+              {fit ? (
+                <Section id={anchorId("interview-fit")} title={<Trans>Why they match</Trans>}>
+                  {fit}
+                </Section>
+              ) : null}
+              {reminderKey && current.role ? (
+                <Section
+                  id={anchorId("interview-brief")}
+                  title={<Trans>Interview brief and notes</Trans>}
+                >
+                  {onAskChat ? (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="mb-3"
+                      onClick={() =>
+                        onAskChat(
+                          t`Prepare the interview brief for ${person.name}: why they match this role, what to verify, and suggested interview questions. Save it to their notes.`,
+                        )
+                      }
+                    >
+                      <Trans>Prepare interview brief</Trans>
+                    </Button>
+                  ) : null}
+                  <NotesTab
+                    key={reminderKey}
+                    roleId={current.role.roleId}
+                    conversation={current.role.conversation}
+                    createKey={reminderKey}
+                    candidateKeys={noteCandidateKeys(
+                      current.candidate?.candidateKey ?? person.searchCandidateKey,
+                      crm && person.candidateId,
+                    )}
+                  />
+                </Section>
               ) : null}
             </>
           )}
