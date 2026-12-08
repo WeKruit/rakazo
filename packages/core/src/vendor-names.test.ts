@@ -134,4 +134,14 @@ describe("hideModelNames", () => {
     );
     expect(hideModelNames("Version 3.5 shipped. Done")).toBe("Version 3.5 shipped. Done");
   });
+
+  it("covers each listed name in other phrasings", () => {
+    expect(hideModelNames("I'm Claude, made by Anthropic.")).toBe(
+      "I'm an AI model, made by an AI model.",
+    );
+    expect(hideModelNames("我用的是 OpenAI 的 GPT。")).toBe("我用的是 AI 模型。");
+    expect(hideModelNames("It is Gemini 2.5 Pro from Google DeepMind!")).toBe(
+      "It is an AI model from an AI model!",
+    );
+  });
 });
