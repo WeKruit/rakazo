@@ -224,6 +224,20 @@ async function readRoleProfileResume(
   };
 }
 
+/** The role's Results page, the recruiter's own view of every saved person
+ * (fosp x5 11-20: without it Kruit wrote an HTML file and said it had attached a page). */
+async function resultsPageOf(
+  deps: { prisma: Pick<PrismaClient, "recruitingRole">; webOrigin?: string },
+  roleId: string,
+): Promise<{ resultsPage?: string }> {
+  if (!deps.webOrigin) return {};
+  const role = await deps.prisma.recruitingRole
+    .findFirst({ where: { id: roleId }, select: { sourceThread: { select: { groupId: true } } } })
+    .catch(() => null);
+  const groupId = role?.sourceThread?.groupId;
+  return groupId ? { resultsPage: new URL(`/app/g/${groupId}?view=results`, deps.webOrigin).href } : {};
+}
+
 export async function executeRecruitingCandidatesTool(
   deps: {
     prisma: PrismaClient;
@@ -670,6 +684,8 @@ export async function executeRecruitingCandidatesTool(
       );
       queryMs = Math.round(performance.now() - queryStarted);
       itemCount = result.items.length;
+      // Big-ask plays 12-08: asked to open Results, the role said it had no way to and read the rows out instead.
+      const resultsLink = await resultsPageOf(deps, listRoleId);
       // A whole role in one read: 179 people at ten full rows a page took a helper 172 reads
       // and eight minutes before it could mark anyone (big-ask play, 11-25).
       if (brief) {
@@ -693,6 +709,7 @@ export async function executeRecruitingCandidatesTool(
           : undefined;
         succeeded = true;
         return {
+          ...resultsLink,
           ...(roleCriteria ? { roleCriteria } : {}),
           ...(result.originalRoleReport ? { originalRoleReport: result.originalRoleReport } : {}),
           ...(result.reportReferences ? { reportReferences: result.reportReferences } : {}),
@@ -764,10 +781,11 @@ export async function executeRecruitingCandidatesTool(
       const scope = result.items.some((item) => "resumeUrl" in item)
         ? { resumeUrlSource: "Saved candidate record. The role profile also displays candidate-submitted materials." }
         : {};
-      if (!anySeen && !seen.latestRound && !roleCandidateProfile) return { ...result, ...scope };
+      if (!anySeen && !seen.latestRound && !roleCandidateProfile) return { ...result, ...scope, ...resultsLink };
       return {
         ...result,
         ...scope,
+        ...resultsLink,
         ...(seen.latestRound
           ? {
               latestRound: {
@@ -854,16 +872,7 @@ export async function executeRecruitingCandidatesTool(
       }).catch(() => []);
       // fosp x5 11-20: asked to open Results and see the marks, Kruit had no link to give and
       // wrote an HTML file instead, then said it had attached a page.
-      const group =
-        deps.webOrigin && roundRoleId
-          ? await deps.prisma.recruitingRole
-              .findFirst({
-                where: { id: roundRoleId },
-                select: { sourceThread: { select: { groupId: true } } },
-              })
-              .catch(() => null)
-          : null;
-      const groupId = group?.sourceThread?.groupId;
+      const resultsLink = roundRoleId ? await resultsPageOf(deps, roundRoleId) : {};
       const marks = roundRoleId
         ? await readRecruitingResultsMarks(deps.prisma, trusted.actor, {
             roleId: roundRoleId,
@@ -881,9 +890,7 @@ export async function executeRecruitingCandidatesTool(
                 : "Results marks no one on this role yet.",
             }
           : {}),
-        ...(groupId && deps.webOrigin
-          ? { resultsPage: new URL(`/app/g/${groupId}?view=results`, deps.webOrigin).href }
-          : {}),
+        ...resultsLink,
         round: {
           ...round,
           candidates: round.candidates.map((person) => {

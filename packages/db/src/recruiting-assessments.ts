@@ -416,7 +416,12 @@ export function pendingVerificationReason(
   )
     return undefined;
   const language = RecruitingLanguageEvidence.safeParse(finding?.languageCheck).data;
-  if (language?.verdict === "confirmed" && language.evidence?.trim()) {
+  // A confirmed verdict needs its passage; a strong verdict is the indirect evidence the
+  // recruiter accepted as meeting a language requirement (decision 2026-12-08).
+  if (
+    (language?.verdict === "confirmed" && language.evidence?.trim()) ||
+    language?.verdict === "strong"
+  ) {
     if (finding?.status !== "contradicted") return undefined;
     return `The profile and the search disagree about “${criterion.statement}”.`;
   }

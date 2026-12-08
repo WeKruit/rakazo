@@ -110,9 +110,9 @@ export function recruitingCompletionMessage(
   fulfilledInResults: boolean,
   asked: string,
 ) {
-  const next = fulfilledInResults
-    ? "If Results was the only destination, keep names and profiles there and finish quietly."
-    : "Complete any outstanding delivery from the saved evidence. Report only new information. Respect the recruiter's current spending decision and its duration.";
+  // Facts only: how to present a returned batch lives in the role's skills (big-ask plays 12-08:
+  // "finish quietly" left 40 of 50 found people out of the chat).
+  const next = fulfilledInResults ? "The requested number is met in Results." : "";
   const breakdown = progress.verifiedAwaitingPresentation === undefined
     ? ""
     : ` Published chat rounds account for ${progress.counted} of those verified people. Results contains ${progress.verifiedAwaitingPresentation} verified outside those rounds.`;
@@ -123,7 +123,7 @@ ${asked}`;
 }
 
 /** The recruiter's own words for a request, as delivered to the role. */
-async function recruiterRequestText(tx: Prisma.TransactionClient, threadId: string, requestId: string) {
+export async function recruiterRequestText(tx: Prisma.TransactionClient, threadId: string, requestId: string) {
   const request = await tx.message.findFirst({
     where: {
       threadId,
@@ -533,7 +533,7 @@ export async function waitForRecruitingAgentRun(
     ended && bound && outstanding && deps.artifacts
       ? await observeRecruitingTerminal(
           deps.prisma,
-          { kind: "worker", artifacts: deps.artifacts },
+          { kind: "worker", artifacts: deps.artifacts, jobs: deps.jobs },
           key,
           bound.creationKey,
           payload.agentRunId,
