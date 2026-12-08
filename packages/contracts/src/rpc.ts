@@ -96,7 +96,11 @@ import {
   SaveJudgeInputSchema,
 } from "./integration-settings.js";
 import { McpOAuthConfigInput } from "./mcp.js";
-import { MessageReactionSchema } from "./reactions.js";
+import {
+  MessageFeedbackDetailSchema,
+  MessageFeedbackReportSchema,
+  MessageReactionSchema,
+} from "./reactions.js";
 import {
   CreateRecruitingCandidateNoteInput,
   CreateRecruitingReminderInput,
@@ -689,6 +693,8 @@ export const appContract = {
           messageId: Id,
           reaction: MessageReactionSchema,
           clientNonce: z.string().min(1).max(200),
+          /** What went wrong, added to a rating; resend with the same nonce to add it later. */
+          feedback: MessageFeedbackDetailSchema.optional(),
         }),
       )
       .output(z.object({ ok: z.literal(true) })),
@@ -1476,6 +1482,10 @@ export const appContract = {
     costs: oc.output(UsageCostsSchema),
     internalCosts: oc.output(InternalUsageCostsSchema),
     workMetrics: oc.output(WorkMetricsSchema),
+    /** Rated replies across accounts, newest first; operators only. */
+    feedback: oc
+      .input(z.object({ pageToken: z.string().max(200).optional() }))
+      .output(MessageFeedbackReportSchema),
   },
   export: {
     bot: oc.input(botId).output(ExportManifestSchema),

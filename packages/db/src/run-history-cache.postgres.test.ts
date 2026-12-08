@@ -19,6 +19,7 @@ postgres("resident run history (PostgreSQL)", () => {
       CREATE TEMP TABLE messages (id text PRIMARY KEY, "threadId" text, seq integer, role text,
         "botId" text, "runId" text, "replyToMessageId" text, "replyQuote" text, "clientNonce" text,
         "createdAt" timestamp(3), "updatedAt" timestamp(3), blocks jsonb, "piEntryId" text);
+      CREATE TEMP TABLE message_feedback (LIKE public.message_feedback INCLUDING DEFAULTS);
       INSERT INTO messages SELECT 'm-' || n, 'synthetic-thread', n, 'user', NULL, NULL, NULL, NULL, NULL,
         '2026-01-01'::timestamp(3), '2026-01-01'::timestamp(3),
         jsonb_build_array(jsonb_build_object('kind','text','text','message ' || n)), NULL

@@ -5,6 +5,7 @@ import type {
   Actor,
   GroupMember,
   MessageBlock,
+  MessageFeedbackDetail,
   MessageReaction,
   RecruitingChatContext,
   RecruitingCorrespondenceReference,
@@ -42,6 +43,7 @@ import {
   lockOwnedGroup,
   Prisma,
   QueuedMessageError,
+  recordMessageFeedback,
   seesOperatorSpend,
   submitConversationInput,
   touchGroupUpdatedAt,
@@ -1092,6 +1094,7 @@ export async function reactToThreadMessage(
     messageId: string;
     reaction: MessageReaction;
     clientNonce: string;
+    feedback?: MessageFeedbackDetail;
   },
 ) {
   return deps.prisma.$transaction(async (tx) => {
@@ -1105,9 +1108,23 @@ export async function reactToThreadMessage(
       where: {
         threadId_clientNonce: { threadId: target.threadId, clientNonce: input.clientNonce },
       },
-      select: { id: true },
+      select: { id: true, replyToMessageId: true },
     });
-    if (existing) return { eventSeq: null };
+    const feedback = (reactionMessageId: string) =>
+      recordMessageFeedback(tx, {
+        reactionMessageId,
+        messageId: parent.id,
+        threadId: target.threadId,
+        spaceId: actor.spaceId,
+        userId: actor.userId,
+        reaction: input.reaction,
+        detail: input.feedback,
+      });
+    if (existing) {
+      // The same reaction sent again with what went wrong: add it to the rating already given.
+      if (input.feedback && existing.replyToMessageId === parent.id) await feedback(existing.id);
+      return { eventSeq: null };
+    }
     const botId = target.kind === "bot" ? target.botId : target.memberBotIds[0];
     if (!botId) throw new IsolationError();
     const blocks: MessageBlock[] = [{ kind: "text", text: input.reaction }];
@@ -1118,6 +1135,7 @@ export async function reactToThreadMessage(
       replyToMessageId: parent.id,
       clientNonce: input.clientNonce,
     });
+    await feedback(message.id);
     if (target.kind === "group") await touchGroupUpdatedAt(tx, target.groupId);
     const event = await appendEventInTransaction(tx, {
       spaceId: actor.spaceId,

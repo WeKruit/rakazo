@@ -3,7 +3,6 @@ import { useLingui } from "@lingui/react/macro";
 import type {
   AskAnswer,
   BackgroundWorkTiming,
-  MessageReaction,
   ThreadMessage,
 } from "@rakazo/contracts";
 import type { ThreadTailPhase, WorkEstimate, WorkTracker } from "@rakazo/core";
@@ -72,6 +71,7 @@ const StageTranscript = lazyPanel(() =>
 );
 
 import type { ArtifactTarget } from "../../lib/artifact-open";
+import type { ReactToMessage } from "../ShellMessage";
 import { quoteDraftForSelection } from "../../lib/quote-selection";
 import { isRunPhase, rosterWorkStatusLabel, threadTailLabel } from "../../lib/roster-status";
 import { messageHasVisibleBlocks } from "../../lib/tool-activity-view";
@@ -157,7 +157,7 @@ export const Transcript = memo(function Transcript({
   onAnswer: (message: ThreadMessage, text: AskAnswer, username?: string) => Promise<void>;
   onReply: (message: ThreadMessage) => void;
   onQuote: (message: ThreadMessage, quote: string) => void;
-  onReact: (message: ThreadMessage, reaction: MessageReaction) => Promise<void>;
+  onReact: ReactToMessage;
   onJumpToMessage: (messageId: string) => void;
   onOpenPeerMessages: (peer: { peerBotId: string; peerBotName: string }) => void;
   memberName?: (botId: string | undefined) => string | undefined;

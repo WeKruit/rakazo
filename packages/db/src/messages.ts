@@ -148,6 +148,7 @@ const RUN_HISTORY_SELECT = {
   replyQuote: true,
   clientNonce: true,
   replyTo: { select: { id: true, threadId: true, role: true, botId: true, blocks: true } },
+  feedback: { select: { reasons: true, note: true } },
 } as const;
 
 function runHistoryWhere(run: { id: string; threadId: string }, channelId?: string) {
