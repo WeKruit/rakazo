@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { JsonValue } from "@earendil-works/pi-agent-core";
 import type { ArtifactStore, ConnectorTool } from "@rakazo/adapter-kit";
-import { recruitingAgentRunWaitJob } from "@rakazo/adapter-kit";
+import { recruitingAgentRunWaitJob, recruitingQuickSearchJob } from "@rakazo/adapter-kit";
 import { RecruitingRequestProgressSchema, RecruitingResearchToolInputSchema, recruitingSearchBudgetStatus, verifiedRequestCount } from "@rakazo/contracts";
 import { isBackgroundRunTrigger, messageBlockForArtifact } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
@@ -536,9 +536,10 @@ export function researchTool(deps: RecruitingToolDeps): ActionToolDefinition {
                 {
                   prisma: deps.prisma,
                   artifacts,
+                  jobs: deps.jobs,
                   observedPage: async (id, binding) => {
                     const page = await observedRecruitingResults(
-                      { prisma: deps.prisma, artifacts },
+                      { prisma: deps.prisma, artifacts, jobs: deps.jobs },
                       id,
                       turn.run,
                     );
@@ -645,6 +646,19 @@ export function peopleSearchReturned(deps: RecruitingToolDeps) {
     const binding = ExaRunBinding.safeParse(
       (returned as { recruitingSearchBinding?: unknown } | null)?.recruitingSearchBinding,
     ).data;
+    // A started discovery gets the quick people search beside it (quick-search.ts).
+    if (working && binding?.requestId && !binding.candidateKeys.length)
+      await deps.jobs
+        ?.enqueue(
+          recruitingQuickSearchJob({
+            threadId: call.scope.threadId,
+            botId: call.scope.botId,
+            creationEffectId: searchEffectId,
+          }),
+        )
+        .catch((error) =>
+          getLogger().warn("quick people search not scheduled", { error: String(error) }),
+        );
     const status = mcpObject(returned)?.status;
     if (
       binding &&
@@ -686,7 +700,7 @@ async function saveAsItReturns(
     const turn = await loadTurn(deps, call);
     const roleId = turn.thread.activeRecruitingRoleId;
     if (!roleId) return null;
-    const services = { prisma: deps.prisma, artifacts: deps.artifacts };
+    const services = { prisma: deps.prisma, artifacts: deps.artifacts, jobs: deps.jobs };
     const bound = ExaRunBinding.safeParse(
       (returned as { recruitingSearchBinding?: unknown } | null)?.recruitingSearchBinding,
     );

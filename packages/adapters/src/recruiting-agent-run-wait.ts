@@ -110,9 +110,9 @@ export function recruitingCompletionMessage(
   fulfilledInResults: boolean,
   asked: string,
 ) {
-  const next = fulfilledInResults
-    ? "If Results was the only destination, keep names and profiles there and finish quietly."
-    : "Complete any outstanding delivery from the saved evidence. Report only new information. Respect the recruiter's current spending decision and its duration.";
+  // Facts only: how to present a returned batch lives in the role's skills (big-ask plays 12-08:
+  // "finish quietly" left 40 of 50 found people out of the chat).
+  const next = fulfilledInResults ? "The requested number is met in Results." : "";
   const breakdown = progress.verifiedAwaitingPresentation === undefined
     ? ""
     : ` Published chat rounds account for ${progress.counted} of those verified people. Results contains ${progress.verifiedAwaitingPresentation} verified outside those rounds.`;
@@ -123,7 +123,7 @@ ${asked}`;
 }
 
 /** The recruiter's own words for a request, as delivered to the role. */
-async function recruiterRequestText(tx: Prisma.TransactionClient, threadId: string, requestId: string) {
+export async function recruiterRequestText(tx: Prisma.TransactionClient, threadId: string, requestId: string) {
   const request = await tx.message.findFirst({
     where: {
       threadId,
@@ -349,6 +349,12 @@ export async function waitForRecruitingAgentRun(
     readRun?: (agentRunId: string) => Promise<unknown>;
     readEvents?: typeof readPeopleSearchEvents;
     notify?: ThreadEvents["notify"];
+    /**
+     * Waits out the poll interval inside the job, so the next read starts on time: a job queued
+     * for later starts only at the worker's next idle poll, up to 10 s after it was due (stage
+     * 12-08: a finished search was read 16 s late). Without it the next read is queued for later.
+     */
+    pace?: (ms: number) => Promise<void>;
   },
   payload: BackgroundJobPayloads["recruiting_agent_run.wait"],
   now = Date.now(),
@@ -506,10 +512,16 @@ export async function waitForRecruitingAgentRun(
         });
       }
     }
+    // The read queued above stays as the fallback if this process stops while pacing.
+    const readOnTime = async () => {
+      if (!deps.pace) return;
+      await deps.pace(Math.max(0, now + RECRUITING_AGENT_RUN_POLL_MS - Date.now()));
+      await again(Date.now());
+    };
     const estimate = await readWorkEstimate(deps.prisma, thread.spaceId, payload.agentRunId);
-    if (!estimate?.estimateMs || estimate.reported) return;
+    if (!estimate?.estimateMs || estimate.reported) return readOnTime();
     const due = countdownReportDue(estimate, now);
-    if (!due) return;
+    if (!due) return readOnTime();
     overdue = {
       id: estimate.id,
       due,
@@ -521,7 +533,7 @@ export async function waitForRecruitingAgentRun(
     ended && bound && outstanding && deps.artifacts
       ? await observeRecruitingTerminal(
           deps.prisma,
-          { kind: "worker", artifacts: deps.artifacts },
+          { kind: "worker", artifacts: deps.artifacts, jobs: deps.jobs },
           key,
           bound.creationKey,
           payload.agentRunId,

@@ -43,7 +43,7 @@ describe("Exa qualification for the current hard requirements", () => {
       ).state,
     ).toBe("pending");
   });
-  it("requires the specialist's evidence for a spoken-language requirement while retaining Exa's judgment", () => {
+  it("requires the specialist's confirmed or strong verdict for a spoken-language requirement while retaining Exa's judgment", () => {
     const language = [
       {
         id: "lang",
@@ -59,7 +59,9 @@ describe("Exa qualification for the current hard requirements", () => {
       ...evidence,
       hardCriteria: [{ ...native, languageCheck: { verdict, evidence: excerpt } }],
     });
-    expect(exaQualification(withCheck("strong", "Japanese — native"), language).state).toBe(
+    // Recruiter's decision 2026-12-08: strong indirect evidence meets a language requirement.
+    expect(exaQualification(withCheck("strong"), language).state).toBe("verified");
+    expect(exaQualification(withCheck("possible", "Japanese — native"), language).state).toBe(
       "pending",
     );
     expect(exaQualification(withCheck("confirmed"), language).state).toBe("pending");

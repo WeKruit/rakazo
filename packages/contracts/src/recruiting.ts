@@ -388,7 +388,7 @@ const RecruitingCandidateEvidenceReference = {
   rowIndex: z.number().int().nonnegative(),
   artifactRef: RecruitingArtifactRefSchema,
 };
-/** A calibration round shows ten people, or every fitting person the searches found when fewer fit. */
+/** The calibration sample is the first ten people shown; they are shown as each search returns them. */
 export const RECRUITING_CALIBRATION_ROUND_SIZE = 10;
 export const RECRUITING_SEARCH_TARGET_MAX = 10_000;
 
