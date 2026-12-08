@@ -235,23 +235,29 @@ const PROVIDER = alternation(MODEL_PROVIDERS);
 const NAME = alternation(MODEL_NAMES);
 // A model id such as "claude-sonnet-5-5".
 const MODEL_ID = `\\b${NAME}(?:-[a-z0-9]+(?:\\.\\d+)*)+`;
-const MODEL_WORD = "(?:\\s*大?模型(?!\\s*ID)|\\s+models?\\b)";
-const CONNECTOR = "\\s*(?:公司)?\\s*(?:的|['’]s|\\s)\\s*";
 
-// The message refers to the assistant model when a listed name is used as a model: with a
-// version or id, called a model, or tied to a provider. A first name ("Claude Martin") or an
-// employer ("works at OpenAI") alone is not.
-const NAMES_A_MODEL = new RegExp(
-  [
-    MODEL_ID,
-    `\\b${NAME}[\\s-]*\\d`,
-    `\\b${NAME}${MODEL_WORD}`,
-    `\\b${PROVIDER}${CONNECTOR}${NAME}\\b`,
-    `\\b${NAME}\\s*(?:by|from|来自)\\s*${PROVIDER}`,
-    `(?:我是|我叫|\\bI\\s+am|\\bI['’]m)\\s*${NAME}\\b`,
-  ].join("|"),
+// A listed name used as a model: written as the name (case kept, so "a sonnet" or "haiku" poems
+// are not), and not followed by a surname ("Claude Martin").
+const MODEL_SENSE = new RegExp(`\\b${NAME}\\b(?!\\s+(?!${NAME})[A-Z][a-z])`);
+// The assistant speaking about itself, and words that make that about a model. A candidate's work
+// ("李明在 Anthropic 做 Claude 模型") or a contact called Claude ("我给 Claude 发了邮件") is neither.
+const SELF = /\bI\b|\bI['’]m\b|\bme\b|\bmy\b|我/;
+const RUNS_ON =
+  "(?:\\b(?:run|runs|running|based|built|powered|made)\\s+(?:on|by|with)\\b|基于|底层|背后)";
+const ABOUT_A_MODEL = new RegExp(`\\b${PROVIDER}\\b|模型|\\bmodels?\\b|\\bLLM\\b|${RUNS_ON}`, "i");
+const OPENS_WITH_RUNS_ON = new RegExp(`^\\s*${RUNS_ON}`, "i");
+// The sentence names the assistant model: a model id or versioned name, a self-introduction as the
+// model, or the assistant saying it is or runs on a named model. A first name ("Claude Martin")
+// or an employer ("works at OpenAI") alone is not.
+const NAMES_A_MODEL_ALONE = new RegExp(
+  [MODEL_ID, `\\b${NAME}[\\s-]*\\d`, `(?:我是|我叫|\\bI\\s+am|\\bI['’]m)\\s*${NAME}\\b`].join("|"),
   "i",
 );
+const namesAModel = (sentence: string) =>
+  NAMES_A_MODEL_ALONE.test(sentence) ||
+  (MODEL_SENSE.test(sentence) &&
+    ((SELF.test(sentence) && ABOUT_A_MODEL.test(sentence)) || OPENS_WITH_RUNS_ON.test(sentence)));
+
 // Sentence ends: CJK punctuation, a line break, or ".!?" followed by space or the end (not the
 // point inside "5.5").
 const SENTENCE_END = /(?<=[。！？\n])|(?<=[.!?])(?=\s|$)/;
@@ -263,27 +269,28 @@ const IDENTITY = { zh: "我是 Kruit，你的招聘助手。", en: "I'm Kruit, y
  * replaced by Kruit's own introduction (the maintainer's choice of 2026-12-08: the model is never
  * named to a recruiter, also when asked). The instructions already tell Kruit to answer this way;
  * this is the safety net for a reply that does not. Every pattern comes from the two lists above.
- * The introduction is never said twice in a row. A sentence that names no model (a
+ * The introduction is said once per message. A sentence that names no model (a
  * candidate who works at a model company, a person called Claude) stays as written.
  */
 export function hideModelNames(text: string): string {
-  if (!text || !NAMES_A_MODEL.test(text)) return text;
+  if (!text?.split(SENTENCE_END).some(namesAModel)) return text;
   const introductions = new Set([IDENTITY.zh, IDENTITY.en]);
-  let lastSaid = "";
+  const introduced = new Set<string>();
   return text
     .split(SENTENCE_END)
     .map((sentence) => {
       const lead = sentence.match(/^\s*/)?.[0] ?? "";
       const trail = sentence.match(/\s*$/)?.[0] ?? "";
-      const said = NAMES_A_MODEL.test(sentence)
+      const said = namesAModel(sentence)
         ? /[\u3400-\u9fff]/.test(sentence)
           ? IDENTITY.zh
           : IDENTITY.en
         : sentence.trim();
-      // Kruit's introduction once in a row, whether it came from the reply or the replacement.
-      const repeated = said === lastSaid && introductions.has(said);
-      lastSaid = said;
-      if (repeated) return trail.includes("\n") ? trail : "";
+      if (introductions.has(said)) {
+        // Kruit introduces itself once per message, from the reply or from the replacement.
+        if (introduced.has(said)) return trail.includes("\n") ? trail : "";
+        introduced.add(said);
+      }
       return said === sentence.trim() ? sentence : lead + said + trail;
     })
     .join("");

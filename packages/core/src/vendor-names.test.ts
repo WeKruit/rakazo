@@ -138,6 +138,27 @@ describe("hideModelNames", () => {
     );
   });
 
+  it("hides an unversioned name the assistant says it runs on, and introduces Kruit once", () => {
+    // Stage, 2026-12-08 08:56: no version, the provider later in the sentence.
+    expect(
+      hideModelNames(
+        "I'm Kruit, your recruiting assistant. I run on Claude, a model family made by Anthropic. I can't share the exact version.",
+      ),
+    ).toBe("I'm Kruit, your recruiting assistant. I can't share the exact version.");
+    expect(hideModelNames("Powered by Gemini.")).toBe("I'm Kruit, your recruiting assistant.");
+  });
+
+  it("keeps a candidate's model work and a contact called Claude", () => {
+    for (const text of [
+      "李明在 Anthropic 做 Claude 模型的评测。",
+      "She led the Gemini team at Google DeepMind.",
+      "我给 Claude 发了邮件。",
+      "I wrote a sonnet for the haiku contest.",
+    ]) {
+      expect(hideModelNames(text)).toBe(text);
+    }
+  });
+
   it("keeps a candidate's employer and name where no model is named in the sentence", () => {
     const text = "Claude Martin works at OpenAI. 李明现任 Anthropic 研究员。";
     expect(hideModelNames(`${text}I drafted it with Claude Opus 4.`)).toBe(
