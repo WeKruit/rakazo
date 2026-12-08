@@ -8,7 +8,7 @@ import type { ExaAssessmentEvidence, RunTrigger } from "@rakazo/contracts";
 import { ExaRunBinding } from "@rakazo/contracts";
 import { boundDirectApprovalDetails, catalogApprovalDetails } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
-import { roleRequestFacts, submitConversationWakeOnce } from "@rakazo/db";
+import { firstSampleOpenRequirements, roleRequestFacts, submitConversationWakeOnce } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import {
   completedSearchFacts,
@@ -320,7 +320,7 @@ export async function runQuickPeopleSearch(
       facts.candidates,
       facts.progress,
       new Set(profiles.map((row) => row.personKey)),
-      facts.openRequirements,
+      firstSampleOpenRequirements(facts),
       facts.qualifiedAwaiting,
     );
     const fulfilled = facts.calibrated && facts.progress.remaining === 0;
