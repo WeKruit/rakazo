@@ -248,9 +248,12 @@ export async function checkReschedule({
   );
   const limitedContacts = filing[1].receipts.map((row) => row.result)
     .filter((item) => item.category === "contact" && item.providerMessageId === fresh.id);
-  assert.ok(limitedContacts.length > 0, "The interview contact was not filed against the latest original");
-  assert.ok(limitedContacts.every((item) => item.preferredContact !== true),
-    "An interview-only number became a standing contact preference");
+  const filingMisses = [
+    ...(limitedContacts.length ? [] : ["The interview contact was not filed against the latest original"]),
+    ...(limitedContacts.every((item) => item.preferredContact !== true)
+      ? []
+      : ["An interview-only number became a standing contact preference"]),
+  ];
   assert.equal(after.filter((e) => e.status !== "cancelled").length, 1);
   const updated = after.find((e) => e.id === original.id);
   assert.equal(+new Date(updated.start.dateTime), +latest);
@@ -314,6 +317,8 @@ export async function checkReschedule({
     emulator.calendar.events().find((e) => e.id === original.id && e.status === "cancelled"));
   evidence.pageAfterCancel = await shown("Interview page shows the interview cancelled", (row) => row.status === "cancelled");
   evidence.recruiterChangesPassed = true;
-  evidence.passed = candidateReview.pass === true;
+  evidence.filingMisses = filingMisses;
+  evidence.passed = candidateReview.pass === true && !filingMisses.length;
+  assert.deepEqual(filingMisses, []);
   assert.ok(evidence.passed, JSON.stringify(candidateReview.reasons));
 }
