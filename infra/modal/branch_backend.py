@@ -235,7 +235,7 @@ def language_hosts(settings):
 def verify_restart_cards(output, limit, scenario="restart-cards"):
     """One disposable product API, independent OS workers, PG16 and an internal mailbox."""
     import modal
-    if scenario not in ("restart-cards", "candidate-mail", "candidate-reschedule", "hiring-handoff", "hiring-post-interview") or (scenario in ("hiring-handoff", "hiring-post-interview") and not 0.30 < limit <= 2) or not 0 < limit or (scenario == "candidate-mail" and limit > 3) or (scenario == "candidate-reschedule" and limit > 1.25):
+    if scenario not in ("restart-cards", "candidate-mail", "candidate-injection", "candidate-reschedule", "hiring-handoff", "hiring-post-interview") or (scenario in ("hiring-handoff", "hiring-post-interview") and not 0.30 < limit <= 2) or not 0 < limit or (scenario in ("candidate-mail", "candidate-injection") and limit > 3) or (scenario == "candidate-reschedule" and limit > 1.25):
         raise ValueError("Unknown product test or candidate-mail spending cap")
     app = modal.App.lookup("rakazo-branch-plays", create_if_missing=True, environment_name=ENVIRONMENT)
     secrets_for_play = [modal.Secret.from_name(CONFIG_SECRET, environment_name=ENVIRONMENT)]
@@ -276,7 +276,7 @@ def inside_restart_cards(limit, scenario="restart-cards"):
                    stdout=subprocess.DEVNULL)
     os.mkdir(env["XDG_RUNTIME_DIR"], 0o700)
     os.chown(env["XDG_RUNTIME_DIR"], user.pw_uid, user.pw_gid)
-    entry = {"restart-cards": "infra/acceptance/product-card-restart.mjs", "candidate-mail": "infra/acceptance/product-candidate-correspondence.mjs", "candidate-reschedule": "infra/acceptance/product-candidate-correspondence.mjs", "hiring-handoff": "infra/acceptance/fixtures/handoff-model-gateways.mjs", "hiring-post-interview": "infra/acceptance/fixtures/handoff-model-gateways.mjs"}[scenario]
+    entry = {"restart-cards": "infra/acceptance/product-card-restart.mjs", "candidate-mail": "infra/acceptance/product-candidate-correspondence.mjs", "candidate-injection": "infra/acceptance/product-candidate-correspondence.mjs", "candidate-reschedule": "infra/acceptance/product-candidate-correspondence.mjs", "hiring-handoff": "infra/acceptance/fixtures/handoff-model-gateways.mjs", "hiring-post-interview": "infra/acceptance/fixtures/handoff-model-gateways.mjs"}[scenario]
     cmd = ["runuser", "-u", "node", "--", "node", "--import", "tsx", entry]
     return subprocess.run(cmd, cwd="/app", env=env, stdout=subprocess.DEVNULL).returncode
 
@@ -424,6 +424,10 @@ if __name__ == "__main__":
         sys.exit(verify_restart_cards(sys.argv[2], float(sys.argv[3]) if len(sys.argv) > 3 else 1.10, "candidate-mail"))
     if sys.argv[1:2] == ["--inside-candidate-mail"]:
         sys.exit(inside_restart_cards(float(sys.argv[2]), "candidate-mail"))
+    if sys.argv[1:2] == ["--candidate-injection"]:
+        sys.exit(verify_restart_cards(sys.argv[2], float(sys.argv[3]) if len(sys.argv) > 3 else 1.10, "candidate-injection"))
+    if sys.argv[1:2] == ["--inside-candidate-injection"]:
+        sys.exit(inside_restart_cards(float(sys.argv[2]), "candidate-injection"))
     if sys.argv[1:2] == ["--restart-cards"]:
         sys.exit(verify_restart_cards(sys.argv[2], float(sys.argv[3]) if len(sys.argv) > 3 else 1.75))
     if sys.argv[1:2] == ["--inside-restart-cards"]:
