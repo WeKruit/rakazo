@@ -53,6 +53,7 @@ import {
 import { KruitWorkMenu } from "../recruiting/KruitWorkMenu";
 import { RetryNotice } from "../recruiting/RetryNotice";
 import { SearchRequestProgress } from "../recruiting/SearchRequestProgress";
+import { LiveSearchTable } from "../recruiting/LiveSearchTable";
 import { RoleDetailsMenu } from "../recruiting/RoleDetailsMenu";
 
 import type { SchedulingPlanHandoff } from "../recruiting/SchedulingPlan";
@@ -909,14 +910,21 @@ export function ShellConversation({
                   <AskSuggestionContext.Provider value={askSuggestion}>
                     {inGroup &&
                     activeGroup?.id === activeSnapshot.groupId &&
-                    activeGroup?.progress?.activeSearchRunId &&
-                    activeGroup.progress.searchBudget ? (
+                    activeGroup?.progress?.activeSearchRunId ? (
                       <div
                         role="status"
                         aria-label={t`Search in progress`}
                         className="px-4 py-2 text-sm text-muted-foreground"
                       >
-                        <SearchRequestProgress progress={activeGroup.progress} showBudget />
+                        {activeGroup.progress.searchBudget ? (
+                          <SearchRequestProgress progress={activeGroup.progress} showBudget />
+                        ) : null}
+                        <LiveSearchTable
+                          threadId={activeSnapshot.threadId}
+                          groupId={activeGroup.id}
+                          progress={activeGroup.progress}
+                          refreshSignal={recruitingRefresh}
+                        />
                       </div>
                     ) : null}
                     <Transcript
