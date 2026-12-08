@@ -2422,6 +2422,14 @@ msgstr "好评回复"
 msgid "Good reply"
 msgstr "好评"
 
+#: src/pages/recruiting/LiveSearchTable.tsx
+msgid "Grade"
+msgstr "评级"
+
+#: src/pages/recruiting/LiveSearchTable.tsx
+msgid "Grading"
+msgstr "评级中"
+
 #: src/pages/shell/ShellConversation.tsx
 #: src/pages/shell/ShellPanelContent.tsx
 msgid "Group"
@@ -2799,6 +2807,7 @@ msgstr "加载中…"
 
 #: src/pages/recruiting/AllContacts.tsx
 #: src/pages/recruiting/CandidateDirectory.tsx
+#: src/pages/recruiting/LiveSearchTable.tsx
 #: src/pages/recruiting/ShortlistDirectory.tsx
 #: src/pages/recruiting/useRecruitingWorkspace.ts
 msgid "Location"
@@ -3043,6 +3052,7 @@ msgstr "静音"
 #: src/pages/recruiting/AllContacts.tsx
 #: src/pages/recruiting/CalibrationRound.tsx
 #: src/pages/recruiting/CandidateDirectory.tsx
+#: src/pages/recruiting/LiveSearchTable.tsx
 #: src/pages/recruiting/RecruitingEvidenceTab.tsx
 #: src/pages/recruiting/ShortlistDirectory.tsx
 msgid "Name"
@@ -3754,6 +3764,10 @@ msgstr "已暂停"
 #: src/pages/recruiting/TalentInsights.tsx
 msgid "People"
 msgstr "人员"
+
+#: src/pages/recruiting/LiveSearchTable.tsx
+msgid "People found so far"
+msgstr "目前找到的人"
 
 #: src/pages/recruiting/CalibrationRound.tsx
 msgid "People to review"
@@ -5647,6 +5661,10 @@ msgstr "时区"
 msgid "Timezone"
 msgstr "时区"
 
+#: src/pages/recruiting/LiveSearchTable.tsx
+msgid "Title"
+msgstr "职位"
+
 #. placeholder {0}: candidate.title
 #: src/pages/shell/Composer.tsx
 msgid "Title: {0}"
@@ -5772,6 +5790,7 @@ msgstr "未命名"
 #: src/pages/recruiting/CandidateDirectory.tsx
 #: src/pages/recruiting/CandidateSubsetReport.tsx
 #: src/pages/recruiting/ContactsTab.tsx
+#: src/pages/recruiting/LiveSearchTable.tsx
 #: src/pages/recruiting/ShortlistDirectory.tsx
 msgid "Unnamed candidate"
 msgstr "未命名候选人"
