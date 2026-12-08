@@ -117,6 +117,15 @@ describe("hideModelNames", () => {
     ).toBe("I run on an AI model, not an AI model. Ask me anything.");
   });
 
+  it("replaces a bare model name the sentence calls a model or ties to its provider", () => {
+    // Stage, 2026-12-08: the first sentence named no model version, the second did.
+    expect(
+      hideModelNames(
+        "我是基于 Anthropic 公司的 Claude 模型,不是 GPT。具体型号是 Claude Sonnet 5.5,模型 ID 是 claude-sonnet-5-5。",
+      ),
+    ).toBe("我是基于 AI 模型,不是 AI 模型。具体型号是 AI 模型,模型 ID 是 AI 模型。");
+  });
+
   it("keeps a candidate's employer and name where no model is named in the sentence", () => {
     const text =
       "Claude Martin works at OpenAI. 李明现任 Anthropic 研究员。I drafted it with Claude Opus 4.";

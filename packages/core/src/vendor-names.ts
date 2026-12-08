@@ -228,11 +228,19 @@ const MODEL =
 // A provider or bare model name: also a company a candidate works at or a person's first name,
 // so it counts only in a sentence that names a model.
 const LOOSE = "(?:Anthropic|OpenAI|Google\\s+DeepMind|Claude|Gemini|GPT)";
-const MODEL_RE = new RegExp(`\\b${MODEL}(?![\\w-])`);
+const PROVIDER = "(?:Anthropic|OpenAI|Google\\s+DeepMind)";
+const BARE_MODEL = "(?:Claude|Gemini|GPT)";
+// A sentence names a model when it has a model family or id, a bare model name called a model
+// ("Claude 模型", "GPT model"), or a bare model name tied to its provider ("Anthropic 的
+// Claude", "OpenAI's GPT", "Claude by Anthropic"). "Claude Martin works at OpenAI" does not.
+const MODEL_RE = new RegExp(
+  `\\b${MODEL}(?![\\w-])|\\b${BARE_MODEL}\\s*(?:大?模型|models?\\b)|\\b${PROVIDER}\\s*(?:公司)?\\s*(?:的|['’]s)\\s*${BARE_MODEL}\\b|\\b${BARE_MODEL}\\s*(?:by|from|来自)\\s*${PROVIDER}`,
+  "i",
+);
 const MODEL_PHRASE = new RegExp(
-  // "Anthropic 公司的 Claude", "OpenAI's GPT-5", each with an optional "(具体是 Sonnet 5.5)" or
-  // "(model ID: claude-…)" after it.
-  `\\b(?:${LOOSE}\\s*(?:公司)?\\s*(?:的|['’]s|\\s)\\s*)*(?:${MODEL}|${LOOSE})(?![\\w-])(?:\\s*[（(][^（()）]*?\\b${MODEL}[^（()）]*[）)])*`,
+  // "Anthropic 公司的 Claude 模型", "OpenAI's GPT-5", each with an optional "(具体是 Sonnet 5.5)"
+  // or "(model ID: claude-…)" after it.
+  `\\b(?:${LOOSE}\\s*(?:公司)?\\s*(?:的|['’]s|\\s)\\s*)*(?:${MODEL}|${LOOSE})(?![\\w-])(?:\\s*大?模型(?!\\s*ID)|\\s+models?\\b)?(?:\\s*[（(][^（()）]*?\\b${MODEL}[^（()）]*[）)])*`,
   "g",
 );
 /** Sentence ends, kept with the text before them. */
