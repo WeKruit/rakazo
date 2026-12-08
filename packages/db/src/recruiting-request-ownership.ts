@@ -7,6 +7,7 @@ import { exaAssessments } from "@rakazo/core";
 import { mcpObject } from "@rakazo/core/node/approval-effect-key";
 import { Prisma, type PrismaClient } from "./client.js";
 import { RecruitingCalibrationRoundError } from "./recruiting-errors.js";
+import { originalExaGradesSql } from "./recruiting-exa-grades.js";
 import {
   currentCandidateQualification,
   type RoleRequestFacts,
@@ -82,6 +83,12 @@ export async function historicalRequestOwners(
         : raw.people.map(({ key }) => JSON.stringify([raw.roleId, raw.requestId, key])),
     ),
   );
+  const gradeRows = bound.length
+    ? await db.$queryRaw<{ roleId: string; candidateKey: string; grade: string | null }[]>(
+        originalExaGradesSql(roleIds),
+      )
+    : [];
+  const grades = new Map(gradeRows.map((g) => [`${g.roleId}\u0000${g.candidateKey}`, g.grade]));
   const owners = new Map<string, RequestOwner>();
   for (const { raw, binding } of bound) {
     const evidence = exaAssessments(mcpObject(raw.body), binding, raw.receiptId);
@@ -102,6 +109,7 @@ export async function historicalRequestOwners(
             : person.verdict?.fit,
           evidence.get(candidateKey),
           binding.hardCriteria,
+          grades.get(`${raw.roleId}\u0000${candidateKey}`),
         ).state === "verified"
       )
         owners.set(identity, { roleId: raw.roleId, requestId: raw.requestId, candidateKey });

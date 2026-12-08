@@ -10,6 +10,7 @@ import {
 import type { PrismaClient } from "./client.js";
 import { Prisma } from "./client.js";
 import { originalRecruiterMessageId } from "./messages.js";
+import { originalExaGradesSql } from "./recruiting-exa-grades.js";
 import {
   historicalExaEvidence,
   pendingExaFindingReason,
@@ -155,10 +156,17 @@ export function currentCandidateQualification(
   verdict: unknown,
   evidence: unknown,
   hardCriteria: readonly Criterion[],
+  grade?: string | null,
 ): CandidateQualification {
-  return resultsMark(recruiterDecision(consideration, actor), verdict === "not_fit") === "not a fit"
-    ? { state: "ineligible", reason: "Ruled out by the recruiter." }
-    : exaQualification(evidence, hardCriteria);
+  if (resultsMark(recruiterDecision(consideration, actor), verdict === "not_fit") === "not a fit")
+    return { state: "ineligible", reason: "Ruled out by the recruiter." };
+  const qualification = exaQualification(evidence, hardCriteria);
+  // "Find N" counts the people the search graded Strong or Promising, together (recruiter's
+  // definition 2026-11-26, confirmed 2026-12-08); a must-have the evidence contradicts still rules
+  // a person out.
+  return qualification.state === "pending" && (grade === "Strong" || grade === "Promising")
+    ? { state: "verified", reason: `The search graded this person ${grade}.` }
+    : qualification;
 }
 
 export type RecruitingRequestProgress = import("@rakazo/contracts").RecruitingRequestProgress;
@@ -456,6 +464,12 @@ export async function roleRequestFacts(
     LEFT JOIN recruiting_assessments a ON a."roleId"=r.id AND a."candidateKey"=s.key AND a."requirementsRevision"=r.revision
   `);
   const replayed = await historicalExaEvidence(db, rows);
+  const gradeRows = rows.some((row) => row.candidateKey)
+    ? await db.$queryRaw<{ roleId: string; candidateKey: string; grade: string | null }[]>(
+        originalExaGradesSql(roleIds),
+      )
+    : [];
+  const grades = new Map(gradeRows.map((g) => [`${g.roleId}\u0000${g.candidateKey}`, g.grade]));
   const criteria = new Map<string, Criterion[]>();
   for (const row of rows) {
     let role = facts.get(row.roleId);
@@ -520,6 +534,7 @@ export async function roleRequestFacts(
       record(row.verdict)?.fit,
       evidence,
       hardCriteria,
+      grades.get(`${row.roleId}\u0000${row.candidateKey}`),
     );
     role.candidates.set(row.candidateKey, qualification);
     if (qualification.state === "pending")

@@ -7013,6 +7013,7 @@ export async function listRecruitingCandidates(
                     profile.recruiterVerdict,
                     evidenceByKey.get(profile.candidateKey),
                     hardCriteria,
+                    reviewerGrade ?? null,
                   ),
               ranking: recruitingCandidateRanking({
                 source: reviewerRoleRevisionId ? "exa" : "none",
