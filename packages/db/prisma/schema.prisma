@@ -2303,17 +2303,21 @@ model RecruitingContactPerson {
   title String?
   company String?
   location String?
+  linkedinUrl String? @map("linkedin_url")
   email String?
   skills String?
   status String
   roleIds String[] @map("role_ids")
+  /// Each role entry as the Contacts row shows it.
+  roles Json @default("[]")
+  noteKey String? @map("note_key")
   shortlisted Boolean @default(false)
   addedAt DateTime? @map("added_at")
   lastContacted DateTime? @map("last_contacted")
   lastReplied DateTime? @map("last_replied")
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
   space Space @relation(fields: [spaceId], references: [id], onDelete: Cascade)
-  roles RecruitingContactPersonRole[]
+  roleDates RecruitingContactPersonRole[]
 
   @@id([userId, spaceId, personKey])
   // Sort indexes (DESC NULLS LAST) live in the migration: Prisma cannot state null order.
@@ -2339,6 +2343,8 @@ model RecruitingContactPeopleBuild {
   userId String @map("user_id")
   spaceId String @map("space_id")
   builtAt DateTime @map("built_at")
+  /// How many people the build wrote: the unfiltered list's total.
+  people Int @default(0)
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
   space Space @relation(fields: [spaceId], references: [id], onDelete: Cascade)
 
