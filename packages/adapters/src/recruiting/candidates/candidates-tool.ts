@@ -315,7 +315,8 @@ export async function executeRecruitingCandidatesTool(
       if (!selected) return noCurrentRole();
       const original = await readRoleReport(deps.prisma, trusted.actor, selected);
       succeeded = true;
-      return { operation: "latest_report" as const, original };
+      // Big-ask plays 12-08: asked from Kruit to open a role's Results, it had only a manual path to give.
+      return { operation: "latest_report" as const, original, ...(await resultsPageOf(deps, selected)) };
     }
     if (input.operation === "mail_history") {
       if (!roleId)
