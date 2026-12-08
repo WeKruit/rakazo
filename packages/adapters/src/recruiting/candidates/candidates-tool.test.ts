@@ -354,6 +354,35 @@ describe("native saved candidate reads", () => {
     });
   });
 
+  it("compares a complete list with the people the role's chat lists showed", async () => {
+    // Big-ask play 12-08: asked whether Results matched the chat, the role said it had not compared them.
+    const f = fixture();
+    Object.assign(f.deps.prisma, {
+      recruitingCalibrationRound: {
+        findMany: vi.fn(async () => [{ candidateKeys: ["a", "b"] }, { candidateKeys: ["c"] }]),
+      },
+    });
+    db.roleId.mockResolvedValueOnce("role");
+    db.candidates.mockResolvedValue({
+      roleId: "role",
+      items: [
+        { candidateKey: "a", name: "Ada" },
+        { candidateKey: "d", name: "Dee" },
+      ],
+      total: 2,
+      nextCursor: null,
+    });
+    const result = await executeRecruitingCandidatesTool(
+      f.deps,
+      trusted,
+      { operation: "list" },
+      context,
+    );
+    expect(result).toMatchObject({
+      shownInChat: { lists: 2, distinctPeople: 3, listedButNotShownInChat: ["Dee"] },
+    });
+  });
+
   it("marks each listed person with what the recruiter already saw of them", async () => {
     // Staging 11-14: lists, rounds and replies each guessed who was already shown, and a pool page
     // brought back people from round one and people the recruiter had turned down.

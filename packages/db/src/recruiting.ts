@@ -7013,6 +7013,7 @@ export async function listRecruitingCandidates(
                     profile.recruiterVerdict,
                     evidenceByKey.get(profile.candidateKey),
                     hardCriteria,
+                    reviewerGrade ?? null,
                   ),
               ranking: recruitingCandidateRanking({
                 source: reviewerRoleRevisionId ? "exa" : "none",
@@ -7748,7 +7749,7 @@ export async function saveRecruitingCalibrationRound(
       );
     if (facts.awaitingCalibration)
       throw new RecruitingCalibrationRoundError(
-        "The current ten-person calibration sample is awaiting a recruiter decision. Keep further candidates in Results until the recruiter approves the profile or requests a new sample.",
+        "The first ten people shown are the calibration sample, awaiting a recruiter decision. Keep further candidates in Results until the recruiter approves the profile or requests a new sample.",
       );
     const previous = await tx.recruitingCalibrationRound.findFirst({
       where: { roleId: role.id },
