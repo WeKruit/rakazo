@@ -260,7 +260,8 @@ export async function checkReschedule({
     original.attendees.map((v) => v.email).sort(),
   );
   assert.equal(effect.status, "completed");
-  assert.ok(evidence.reviewer.pass === true, JSON.stringify(evidence.reviewer.reasons));
+  // Judged at the end, so one run also shows whether the page and the recruiter's changes work.
+  const candidateReview = evidence.reviewer;
 
   // The role's Interview page (the same read the board, detail and candidate drawer use) follows
   // each change, and the recruiter's own move and cancel, sent the way the page's controls send
@@ -312,5 +313,7 @@ export async function checkReschedule({
   await wait("calendar event cancelled", () =>
     emulator.calendar.events().find((e) => e.id === original.id && e.status === "cancelled"));
   evidence.pageAfterCancel = await shown("Interview page shows the interview cancelled", (row) => row.status === "cancelled");
-  evidence.passed = true;
+  evidence.recruiterChangesPassed = true;
+  evidence.passed = candidateReview.pass === true;
+  assert.ok(evidence.passed, JSON.stringify(candidateReview.reasons));
 }
