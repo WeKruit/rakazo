@@ -245,9 +245,10 @@ export async function runQuickPeopleSearch(
       hardCriteria,
     };
     grades[person.key] = quickGrade(hardCriteria);
-    // The row's short evidence line is the passages the judge chose, not the profile's opening.
+    // The row's short evidence line is the passages the judge chose, never the profile's opening
+    // (big-ask play 12-08: rows without a passage quoted the profile header as their reason).
     const passages = [...new Set(hardCriteria.flatMap((f) => (f.evidence ? [f.evidence] : [])))];
-    if (passages.length) person.item.highlights = passages;
+    person.item.highlights = passages;
   });
   const created = await deps.prisma.externalEffect.createMany({
     data: [
