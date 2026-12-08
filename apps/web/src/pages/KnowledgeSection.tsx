@@ -1,4 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
+import { ChatMarkdown } from "@rakazo/chat-ui/web-lazy";
 import type {
   AgentSkill,
   AgentSkillCatalogEntry,
@@ -87,6 +88,7 @@ export function RoleMemorySection({ groupId }: { groupId: string }) {
       load={() => rpc.memory.list({ groupId })}
       exportFilename="role-memory.md"
       testId="role-memory-list"
+      rendered
     />
   );
 }
@@ -95,10 +97,13 @@ function MemoryDocumentList({
   load,
   exportFilename,
   testId,
+  rendered = false,
 }: {
   load: () => Promise<MemoryDocument[]>;
   exportFilename: string;
   testId: string;
+  /** Show each document formatted, with Edit opening its text in place. */
+  rendered?: boolean;
 }) {
   const { t } = useLingui();
   const [loading, setLoading] = useState(true);
@@ -197,22 +202,47 @@ function MemoryDocumentList({
       ) : null}
       {docs.map((doc) => (
         <div key={doc.id}>
-          <Button
-            variant="ghost"
-            type="button"
-            disabled={busy}
-            onClick={() => (openId === doc.id ? setOpenId(null) : openDoc(doc))}
-            className={rowClass(openId === doc.id)}
-          >
-            <span className="flex w-full items-baseline justify-between gap-3">
-              <span className="min-w-0 truncate text-[14px] text-foreground" dir="auto">
+          {rendered ? (
+            <div className="flex items-baseline justify-between gap-3 px-2.5 pt-2">
+              <span className="min-w-0 truncate text-[12px] text-muted-foreground" dir="auto">
                 {doc.path}
               </span>
-              <span className="shrink-0 text-[12px] text-muted-foreground">
-                <Trans>rev {doc.revision}</Trans>
+              {openId === doc.id ? null : (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  type="button"
+                  disabled={busy}
+                  aria-label={t`Edit ${doc.path}`}
+                  onClick={() => openDoc(doc)}
+                >
+                  <Trans>Edit</Trans>
+                </Button>
+              )}
+            </div>
+          ) : (
+            <Button
+              variant="ghost"
+              type="button"
+              disabled={busy}
+              onClick={() => (openId === doc.id ? setOpenId(null) : openDoc(doc))}
+              className={rowClass(openId === doc.id)}
+            >
+              <span className="flex w-full items-baseline justify-between gap-3">
+                <span className="min-w-0 truncate text-[14px] text-foreground" dir="auto">
+                  {doc.path}
+                </span>
+                <span className="shrink-0 text-[12px] text-muted-foreground">
+                  <Trans>rev {doc.revision}</Trans>
+                </span>
               </span>
-            </span>
-          </Button>
+            </Button>
+          )}
+          {rendered && openId !== doc.id ? (
+            <div className="px-2.5 pb-3 text-sm" dir="auto">
+              <ChatMarkdown>{doc.content}</ChatMarkdown>
+            </div>
+          ) : null}
           {openId === doc.id ? (
             <div className="px-2.5 pb-2">
               <Textarea

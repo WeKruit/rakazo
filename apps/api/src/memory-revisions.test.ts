@@ -311,7 +311,16 @@ describePostgres("native memory API ownership and revocation (PostgreSQL)", () =
   it("lists, edits and reads the history of a role conversation's memory only for its owner", async () => {
     const groupId = `memory-api-group-${suffix}`;
     await db.prisma.chatGroup.create({
-      data: { id: groupId, spaceId: owner.spaceId, userId: owner.userId, name: "Role" },
+      data: {
+        id: groupId,
+        spaceId: owner.spaceId,
+        userId: owner.userId,
+        name: "Role",
+        members: { create: { botId } },
+      },
+    });
+    const thread = await db.prisma.thread.create({
+      data: { groupId, spaceId: owner.spaceId, userId: owner.userId },
     });
     const store = deps.memory as MarkdownMemoryStore;
     const saved = await store.commit(
@@ -328,9 +337,11 @@ describePostgres("native memory API ownership and revocation (PostgreSQL)", () =
       { scope: "group", groupId, path: "gone.md", content: "", expectedRevision: 0 },
       context(owner),
     );
-    const client = createRouterClient(createRouter(routerDeps(deps)), {
-      context: { actor: owner },
-    });
+    const wakeSessions = vi.fn().mockResolvedValue(undefined);
+    const client = createRouterClient(
+      createRouter({ ...routerDeps(deps), events: { wakeSessions } } as unknown as RouterDeps),
+      { context: { actor: owner } },
+    );
     expect(await client.memory.list({ groupId })).toMatchObject([
       { id: saved.id, scope: "group", path: "MEMORY.md", revision: 1 },
     ]);
@@ -344,6 +355,18 @@ describePostgres("native memory API ownership and revocation (PostgreSQL)", () =
       }),
     ).toMatchObject({ scope: "group", revision: 2, content: "Visa sponsorship: no." });
     expect(await client.memory.history({ documentId: saved.id })).toHaveLength(2);
+    // The role's lead hears about the page edit once, through its ordinary session input.
+    const wakes = await db.prisma.sessionInput.findMany({
+      where: { session: { threadId: thread.id, botId } },
+      select: { sessionId: true, payload: true },
+    });
+    expect(wakes).toHaveLength(1);
+    expect(wakes[0]!.payload).toMatchObject({
+      internal: true,
+      wakeKey: `role-page-edit:${saved.id}:2`,
+    });
+    expect(JSON.stringify(wakes[0]!.payload)).toContain("Visa sponsorship: no.");
+    expect(wakeSessions).toHaveBeenCalledWith([wakes[0]!.sessionId]);
 
     // Another user, even with a document row that claims them, never reaches this group.
     const intruder = createRouterClient(createRouter(routerDeps(deps)), {

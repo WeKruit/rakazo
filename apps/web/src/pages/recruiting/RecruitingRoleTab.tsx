@@ -12,7 +12,14 @@ import {
 } from "../recruiting/CriteriaEditor";
 import { Sources } from "../recruiting/SourceDocuments";
 import type { useRecruitingWorkspace } from "../recruiting/useRecruitingWorkspace";
-export function RecruitingRoleTab({ model }: { model: ReturnType<typeof useRecruitingWorkspace> }) {
+export function RecruitingRoleTab({
+  model,
+  record = false,
+}: {
+  model: ReturnType<typeof useRecruitingWorkspace>;
+  /** Shown inside the role's record, which already names the role and shows its counts. */
+  record?: boolean;
+}) {
   const { t } = useLingui();
   const {
     threadId,
@@ -44,11 +51,11 @@ export function RecruitingRoleTab({ model }: { model: ReturnType<typeof useRecru
     <TabsContent key={workspace?.role.id} value="role" className="space-y-5">
       {workspace ? (
         <>
-          {candidatePage ? <CandidateCounts counts={candidatePage.counts} /> : null}
+          {candidatePage && !record ? <CandidateCounts counts={candidatePage.counts} /> : null}
           <div className="flex items-start justify-between gap-2">
             <div>
-              <h3 className="font-medium" dir="auto">
-                {workspace.role.title}
+              <h3 className={record ? "text-sm font-semibold" : "font-medium"} dir="auto">
+                {record ? <Trans>Requirements</Trans> : workspace.role.title}
               </h3>
               {showDiagnostics ? (
                 <p className="text-xs text-muted-foreground">

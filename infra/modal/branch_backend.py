@@ -15,6 +15,7 @@ copied "batch" account, so its plays start empty here.
 RAKAZO_PASSWORD from the caller); only the simulated recruiter's model calls use the Sandbox.
 
 --env RAKAZO_LANGUAGE_CHECK_URL=<url> (with --search) gives the judge the deployment's language check.
+--env RAKAZO_SIM_PAGE_HOSTS=<hosts> (with --search) lets the backend read public pages a play links to.
 --env RAKAZO_SIM_SANDBOX=desktop runs the agent's shell commands inside this Sandbox (default: fake).
 
 Without simulated-customer args it plays the free journeys that need no mailbox, copied account or
@@ -226,10 +227,12 @@ group by 2, 3 order by 1 desc"""
 
 
 def language_hosts(settings):
-    """The host of the deployment's language check, when --env RAKAZO_LANGUAGE_CHECK_URL names it."""
+    """The host of the deployment's language check, when --env RAKAZO_LANGUAGE_CHECK_URL names it,
+    and the public page hosts a play links to (--env RAKAZO_SIM_PAGE_HOSTS=a.example,b.example)."""
     from urllib.parse import urlparse
     host = urlparse(settings.get("RAKAZO_LANGUAGE_CHECK_URL", "")).hostname
-    return [host] if host else []
+    pages = [h.strip() for h in settings.get("RAKAZO_SIM_PAGE_HOSTS", "").split(",") if h.strip()]
+    return ([host] if host else []) + pages
 
 
 def verify_restart_cards(output, limit, scenario="restart-cards"):

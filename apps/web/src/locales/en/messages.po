@@ -2440,10 +2440,16 @@ msgstr "e.g. Hivenet Agent, Presales, Timesheets bot"
 msgid "Earlier history"
 msgstr "Earlier history"
 
+#: src/pages/KnowledgeSection.tsx
 #: src/pages/recruiting/SchedulingPlan.tsx
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "Edit"
 msgstr "Edit"
+
+#. placeholder {0}: doc.path
+#: src/pages/KnowledgeSection.tsx
+msgid "Edit {0}"
+msgstr "Edit {0}"
 
 #: src/pages/BotContextMenu.tsx
 msgid "Edit Profile"
@@ -5153,6 +5159,7 @@ msgstr "Required"
 msgid "Requirement {0}"
 msgstr "Requirement {0}"
 
+#: src/pages/recruiting/RecruitingRoleTab.tsx
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "Requirements"
 msgstr "Requirements"

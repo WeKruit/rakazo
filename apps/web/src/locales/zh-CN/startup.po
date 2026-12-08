@@ -351,6 +351,7 @@ msgid "Actions for space"
 msgstr "空间操作"
 
 #: src/pages/recruiting/AccountSequences.tsx
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
 #: src/pages/recruiting/SequenceOverview.tsx
 #: src/pages/recruiting/SequenceRuns.tsx
 msgid "Active"
@@ -1088,6 +1089,19 @@ msgstr "关闭面板"
 msgid "Close preview"
 msgstr "关闭预览"
 
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "Close role"
+msgstr "关闭岗位"
+
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "Closed"
+msgstr "已关闭"
+
+#. placeholder {0}: formatRelativeTime(group.archivedAt)
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "Closed {0}"
+msgstr "{0}关闭"
+
 #. placeholder {0}: group.title
 #. placeholder {0}: item.chat.name
 #: src/pages/shell/DeveloperSidebar.tsx
@@ -1228,6 +1242,7 @@ msgid "Contact us"
 msgstr "联系我们"
 
 #: src/pages/recruiting/AllContacts.tsx
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
 #: src/pages/recruiting/SequenceOverview.tsx
 msgid "Contacted"
 msgstr "已联系"
@@ -1306,6 +1321,10 @@ msgstr "无法检查已存储的凭据。"
 #: src/components/teach/TeachComputerOverlay.tsx
 msgid "Could not check teaching status. Refresh the view to continue."
 msgstr "无法检查学习状态。请刷新页面继续。"
+
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "Could not close this role."
+msgstr "无法关闭这个岗位。"
 
 #: src/components/DesktopUpdates.tsx
 msgid "Could not complete the update. Try again."
@@ -1541,6 +1560,10 @@ msgstr "无法读取候选人记录。"
 msgid "Could not read this cohort."
 msgstr "无法读取此统计群体。"
 
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "Could not reopen this role."
+msgstr "无法重新打开这个岗位。"
+
 #: src/pages/Auth.tsx
 msgid "Could not reset password"
 msgstr "无法重置密码"
@@ -1709,10 +1732,6 @@ msgstr "当前岗位硬性要求"
 #: src/components/AccountAccess.tsx
 msgid "Current password"
 msgstr "当前密码"
-
-#: src/pages/recruiting/RecruitingRolesDirectory.tsx
-msgid "Current request"
-msgstr "当前请求"
 
 #: src/pages/recruiting/AllContacts.tsx
 #: src/pages/recruiting/CandidateDirectory.tsx
@@ -2275,12 +2294,6 @@ msgstr "查找相似人选"
 msgid "Find this person's work email from saved evidence or available connected services. If a connection is missing, explain what needs connecting. Save the returned source and provider status, do not invent contact details, and do not send a message."
 msgstr "根据已保存的证据或已连接的服务查找这个人的工作邮箱。如果缺少连接，请说明需要连接什么。保存返回的来源和状态，不要编造联系方式，也不要发送消息。"
 
-#. placeholder {0}: request.found
-#. placeholder {1}: request.target
-#: src/pages/recruiting/RecruitingRolesDirectory.tsx
-msgid "Finding {0} of {1}"
-msgstr "已找到 {0} / {1}"
-
 #: src/components/BackgroundTasks.tsx
 msgid "Finding candidates"
 msgstr "寻找候选人"
@@ -2408,10 +2421,6 @@ msgstr "好评回复"
 #: src/pages/FeedbackSettingsPanel.tsx
 msgid "Good reply"
 msgstr "好评"
-
-#: src/pages/recruiting/RecruitingRolesDirectory.tsx
-msgid "Grades"
-msgstr "评级"
 
 #: src/pages/shell/ShellConversation.tsx
 #: src/pages/shell/ShellPanelContent.tsx
@@ -2574,6 +2583,10 @@ msgstr "已中断，正在恢复…"
 
 #: src/pages/shell/RecruitingNavigation.tsx
 msgid "Interview"
+msgstr "面试"
+
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "Interviews"
 msgstr "面试"
 
 #: src/pages/recruiting/CrmWorkbench.tsx
@@ -3106,6 +3119,10 @@ msgstr "下一步"
 msgid "Next page"
 msgstr "下一页"
 
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "Next step"
+msgstr "下一步"
+
 #: src/pages/recruiting/AllContacts.tsx
 msgid "No"
 msgstr "否"
@@ -3139,6 +3156,10 @@ msgstr "不分组"
 #: src/pages/recruiting/ShortlistDirectory.tsx
 msgid "No candidates yet"
 msgstr "还没有候选人"
+
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "No closed roles."
+msgstr "没有已关闭的岗位。"
 
 #: src/pages/recruiting/ContactsTab.tsx
 #: src/pages/recruiting/InboxTab.tsx
@@ -4115,8 +4136,18 @@ msgstr "重命名分组"
 msgid "Rename space"
 msgstr "重命名工作区"
 
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "Reopen"
+msgstr "重新打开"
+
+#. placeholder {0}: group.name
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "Reopen {0}"
+msgstr "重新打开{0}"
+
 #: src/pages/recruiting/AccountSequences.tsx
 #: src/pages/recruiting/AllContacts.tsx
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
 #: src/pages/recruiting/SequenceOverview.tsx
 #: src/pages/recruiting/SequenceStats.tsx
 msgid "Replied"
@@ -4417,6 +4448,10 @@ msgstr "岗位记忆"
 #: src/pages/recruiting/RecruitingRolesDirectory.tsx
 msgid "Role pages"
 msgstr "职位列表分页"
+
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "Role state"
+msgstr "岗位状态"
 
 #: src/pages/recruiting/AccountInbox.tsx
 msgid "Role unavailable"
@@ -5219,7 +5254,6 @@ msgstr "陈述"
 
 #: src/pages/recruiting/AllContacts.tsx
 #: src/pages/recruiting/CandidateDirectory.tsx
-#: src/pages/recruiting/RecruitingRolesDirectory.tsx
 #: src/pages/recruiting/SequenceRuns.tsx
 msgid "Status"
 msgstr "状态"
