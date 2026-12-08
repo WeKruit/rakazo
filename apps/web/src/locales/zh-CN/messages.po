@@ -2440,10 +2440,16 @@ msgstr "例如 Hivenet Agent、Presales、工时表机器人"
 msgid "Earlier history"
 msgstr "更早的记录"
 
+#: src/pages/KnowledgeSection.tsx
 #: src/pages/recruiting/SchedulingPlan.tsx
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "Edit"
 msgstr "编辑"
+
+#. placeholder {0}: doc.path
+#: src/pages/KnowledgeSection.tsx
+msgid "Edit {0}"
+msgstr "编辑{0}"
 
 #: src/pages/BotContextMenu.tsx
 msgid "Edit Profile"
@@ -5153,6 +5159,7 @@ msgstr "必填"
 msgid "Requirement {0}"
 msgstr "要求 {0}"
 
+#: src/pages/recruiting/RecruitingRoleTab.tsx
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "Requirements"
 msgstr "任职要求"

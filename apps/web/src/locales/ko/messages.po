@@ -2440,9 +2440,15 @@ msgstr "예: Hivenet Agent, Presales, 근무표 봇"
 msgid "Earlier history"
 msgstr ""
 
+#: src/pages/KnowledgeSection.tsx
 #: src/pages/recruiting/SchedulingPlan.tsx
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "Edit"
+msgstr ""
+
+#. placeholder {0}: doc.path
+#: src/pages/KnowledgeSection.tsx
+msgid "Edit {0}"
 msgstr ""
 
 #: src/pages/BotContextMenu.tsx
@@ -5150,6 +5156,7 @@ msgstr ""
 msgid "Requirement {0}"
 msgstr ""
 
+#: src/pages/recruiting/RecruitingRoleTab.tsx
 #: src/pages/recruiting/SequenceTab.tsx
 msgid "Requirements"
 msgstr ""

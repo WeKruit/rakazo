@@ -351,6 +351,7 @@ msgid "Actions for space"
 msgstr ""
 
 #: src/pages/recruiting/AccountSequences.tsx
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
 #: src/pages/recruiting/SequenceOverview.tsx
 #: src/pages/recruiting/SequenceRuns.tsx
 msgid "Active"
@@ -1088,6 +1089,19 @@ msgstr "पैनल बंद करें"
 msgid "Close preview"
 msgstr "प्रीव्यू बंद करें"
 
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "Close role"
+msgstr ""
+
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "Closed"
+msgstr ""
+
+#. placeholder {0}: formatRelativeTime(group.archivedAt)
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "Closed {0}"
+msgstr ""
+
 #. placeholder {0}: group.title
 #. placeholder {0}: item.chat.name
 #: src/pages/shell/DeveloperSidebar.tsx
@@ -1228,6 +1242,7 @@ msgid "Contact us"
 msgstr ""
 
 #: src/pages/recruiting/AllContacts.tsx
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
 #: src/pages/recruiting/SequenceOverview.tsx
 msgid "Contacted"
 msgstr ""
@@ -1305,6 +1320,10 @@ msgstr "संग्रहीत क्रेडेंशियल जाँच�
 
 #: src/components/teach/TeachComputerOverlay.tsx
 msgid "Could not check teaching status. Refresh the view to continue."
+msgstr ""
+
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "Could not close this role."
 msgstr ""
 
 #: src/components/DesktopUpdates.tsx
@@ -1541,6 +1560,10 @@ msgstr ""
 msgid "Could not read this cohort."
 msgstr ""
 
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "Could not reopen this role."
+msgstr ""
+
 #: src/pages/Auth.tsx
 msgid "Could not reset password"
 msgstr "पासवर्ड रीसेट नहीं किया जा सका"
@@ -1709,10 +1732,6 @@ msgstr ""
 #: src/components/AccountAccess.tsx
 msgid "Current password"
 msgstr "वर्तमान पासवर्ड"
-
-#: src/pages/recruiting/RecruitingRolesDirectory.tsx
-msgid "Current request"
-msgstr ""
 
 #: src/pages/recruiting/AllContacts.tsx
 #: src/pages/recruiting/CandidateDirectory.tsx
@@ -2275,12 +2294,6 @@ msgstr ""
 msgid "Find this person's work email from saved evidence or available connected services. If a connection is missing, explain what needs connecting. Save the returned source and provider status, do not invent contact details, and do not send a message."
 msgstr ""
 
-#. placeholder {0}: request.found
-#. placeholder {1}: request.target
-#: src/pages/recruiting/RecruitingRolesDirectory.tsx
-msgid "Finding {0} of {1}"
-msgstr ""
-
 #: src/components/BackgroundTasks.tsx
 msgid "Finding candidates"
 msgstr ""
@@ -2407,10 +2420,6 @@ msgstr ""
 
 #: src/pages/FeedbackSettingsPanel.tsx
 msgid "Good reply"
-msgstr ""
-
-#: src/pages/recruiting/RecruitingRolesDirectory.tsx
-msgid "Grades"
 msgstr ""
 
 #: src/pages/shell/ShellConversation.tsx
@@ -2574,6 +2583,10 @@ msgstr ""
 
 #: src/pages/shell/RecruitingNavigation.tsx
 msgid "Interview"
+msgstr ""
+
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "Interviews"
 msgstr ""
 
 #: src/pages/recruiting/CrmWorkbench.tsx
@@ -3106,6 +3119,10 @@ msgstr ""
 msgid "Next page"
 msgstr ""
 
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "Next step"
+msgstr ""
+
 #: src/pages/recruiting/AllContacts.tsx
 msgid "No"
 msgstr ""
@@ -3138,6 +3155,10 @@ msgstr ""
 #: src/pages/recruiting/ContactsTab.tsx
 #: src/pages/recruiting/ShortlistDirectory.tsx
 msgid "No candidates yet"
+msgstr ""
+
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "No closed roles."
 msgstr ""
 
 #: src/pages/recruiting/ContactsTab.tsx
@@ -4115,8 +4136,18 @@ msgstr "अनुभाग का नाम बदलें"
 msgid "Rename space"
 msgstr "स्पेस का नाम बदलें"
 
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "Reopen"
+msgstr ""
+
+#. placeholder {0}: group.name
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "Reopen {0}"
+msgstr ""
+
 #: src/pages/recruiting/AccountSequences.tsx
 #: src/pages/recruiting/AllContacts.tsx
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
 #: src/pages/recruiting/SequenceOverview.tsx
 #: src/pages/recruiting/SequenceStats.tsx
 msgid "Replied"
@@ -4416,6 +4447,10 @@ msgstr ""
 
 #: src/pages/recruiting/RecruitingRolesDirectory.tsx
 msgid "Role pages"
+msgstr ""
+
+#: src/pages/recruiting/RecruitingRolesDirectory.tsx
+msgid "Role state"
 msgstr ""
 
 #: src/pages/recruiting/AccountInbox.tsx
@@ -5219,7 +5254,6 @@ msgstr ""
 
 #: src/pages/recruiting/AllContacts.tsx
 #: src/pages/recruiting/CandidateDirectory.tsx
-#: src/pages/recruiting/RecruitingRolesDirectory.tsx
 #: src/pages/recruiting/SequenceRuns.tsx
 msgid "Status"
 msgstr ""

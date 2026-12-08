@@ -16,11 +16,33 @@ vi.mock("@lingui/react/macro", () => ({
 }));
 const accountView = vi.hoisted(() => vi.fn());
 const memoryList = vi.hoisted(() => vi.fn());
+const groupsPage = vi.hoisted(() => vi.fn());
+const archive = vi.hoisted(() => vi.fn());
+const restore = vi.hoisted(() => vi.fn());
+const overview = vi.hoisted(() => ({ current: undefined as unknown }));
 vi.mock("../../lib/rpc", () => ({
-  rpc: { recruiting: { accountView }, memory: { list: memoryList } },
+  rpc: {
+    recruiting: { accountView },
+    memory: { list: memoryList },
+    groups: { page: groupsPage, archive, restore },
+  },
+}));
+// The overview stream and the requirements editor have their own tests; here they are inputs.
+vi.mock("./HomeDashboard", () => ({
+  useOverview: () => ({ data: overview.current, loading: !overview.current }),
+}));
+vi.mock("./useRecruitingWorkspace", () => ({
+  useRecruitingWorkspace: (props: { threadId: string }) => props,
+}));
+vi.mock("./RecruitingRoleTab", () => ({
+  RecruitingRoleTab: ({ model }: { model: { threadId: string } }) => (
+    <p>Requirements of {model.threadId}</p>
+  ),
 }));
 
 import { RecruitingRolesDirectory } from "./RecruitingRolesDirectory";
+
+const base = { groups: [], loadingRoles: false };
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let location = "";
@@ -56,6 +78,7 @@ beforeEach(() => {
     input.roleIds ? { ...output, items: input.roleIds.map((roleId) => ({ roleId })) } : output,
   );
   memoryList.mockResolvedValue([]);
+  overview.current = undefined;
   container = document.createElement("div");
   root = createRoot(container);
 });
@@ -74,7 +97,7 @@ it("paginates the complete catalog and searches roles beyond both API item and l
   await act(async () =>
     root.render(
       <Routed>
-        <RecruitingRolesDirectory spaceId="space" onNavigate={vi.fn()} />
+        <RecruitingRolesDirectory {...base} spaceId="space" onNavigate={vi.fn()} />
       </Routed>,
     ),
   );
@@ -114,7 +137,7 @@ it("preserves browser modified-click behavior and opens exact group or bot conve
   await act(async () =>
     root.render(
       <Routed>
-        <RecruitingRolesDirectory spaceId="space" onNavigate={navigate} />
+        <RecruitingRolesDirectory {...base} spaceId="space" onNavigate={navigate} />
       </Routed>,
     ),
   );
@@ -133,7 +156,7 @@ it("does not issue an unscoped read, hides a failed catalog, and retries the own
   await act(async () =>
     root.render(
       <Routed>
-        <RecruitingRolesDirectory onNavigate={vi.fn()} />
+        <RecruitingRolesDirectory {...base} onNavigate={vi.fn()} />
       </Routed>,
     ),
   );
@@ -143,7 +166,7 @@ it("does not issue an unscoped read, hides a failed catalog, and retries the own
   await act(async () =>
     root.render(
       <Routed>
-        <RecruitingRolesDirectory spaceId="space" onNavigate={vi.fn()} />
+        <RecruitingRolesDirectory {...base} spaceId="space" onNavigate={vi.fn()} />
       </Routed>,
     ),
   );
@@ -166,6 +189,7 @@ it("shows each role's client, keeps a client's roles together, and finds roles b
     root.render(
       <Routed>
         <RecruitingRolesDirectory
+          {...base}
           spaceId="space"
           onNavigate={vi.fn()}
           clientOf={(groupId) => clients[groupId]}
@@ -181,13 +205,18 @@ it("shows each role's client, keeps a client's roles together, and finds roles b
   expect(titles()).toEqual(["Role 001Acme", "Role 003Acme"]);
 });
 
-it("shows each role's state and opens its record with the role's own memory", async () => {
+it("shows each role's pipeline and next step, and opens its record with requirements and memory", async () => {
   const status = {
     savedPeople: 42,
     grades: { Strong: 7 },
     shortlisted: 3,
     lastActivityAt: null,
     waitingOnYou: { kind: "question" as const, text: "Approve the first email?" },
+  };
+  overview.current = {
+    roles: [{ groupId: "group-1", shortlisted: 3, contacted: 9, replied: 4 }],
+    bookings: [{ groupId: "group-1" }, { groupId: "group-1" }],
+    bookingUnknownGroups: [],
   };
   accountView.mockImplementation(async (input: { roleIds?: string[] }) =>
     input.roleIds
@@ -209,22 +238,22 @@ it("shows each role's state and opens its record with the role's own memory", as
   await act(async () =>
     root.render(
       <Routed>
-        <RecruitingRolesDirectory spaceId="space" onNavigate={navigate} />
+        <RecruitingRolesDirectory {...base} spaceId="space" onNavigate={navigate} />
       </Routed>,
     ),
   );
   await settle();
   const row = container.querySelector("tbody tr")!;
-  expect(row.textContent).toContain("Waiting on you");
-  expect(row.textContent).toContain("42");
+  const cells = [...row.querySelectorAll("td")].map((cell) => cell.textContent);
+  expect(cells.slice(1, 7)).toEqual(["42", "3", "9", "4", "2", "Approve the first email?"]);
   expect(memoryList).not.toHaveBeenCalled();
   await act(async () => row.querySelector("button")!.click());
   await settle();
   expect(location).toBe("/app?view=roles&detail=role-1");
   expect(memoryList).toHaveBeenCalledWith({ groupId: "group-1" });
-  const record = container.querySelector("aside")!;
+  const record = container.querySelector("article")!;
   expect(record.textContent).toContain("Approve the first email?");
-  expect(record.textContent).toContain("Strong 7");
+  expect(record.textContent).toContain("Requirements of thread-1");
   expect(record.textContent).toContain("MEMORY.md");
   const open = [...record.querySelectorAll("a")].find((a) => a.textContent === "Open role")!;
   expect(open.getAttribute("href")).toBe("/app/g/group-1?view=conversation");
@@ -234,5 +263,68 @@ it("shows each role's state and opens its record with the role's own memory", as
     container.querySelector<HTMLButtonElement>('[aria-label="Back to roles"]')!.click(),
   );
   expect(location).toBe("/app?view=roles");
-  expect(container.querySelector("aside")).toBeNull();
+  expect(container.querySelector("article")).toBeNull();
+});
+
+it("shows unknown pipeline numbers as unknown, never as zero", async () => {
+  overview.current = {
+    roles: [{ groupId: "group-1", shortlisted: 0, contacted: null, replied: null }],
+    bookings: [],
+    bookingUnknownGroups: ["group-1"],
+  };
+  accountView.mockResolvedValue({ roles: [role(1)], items: [], nextCursor: null });
+  await act(async () =>
+    root.render(
+      <Routed>
+        <RecruitingRolesDirectory {...base} spaceId="space" onNavigate={vi.fn()} />
+      </Routed>,
+    ),
+  );
+  await settle();
+  const cells = [...container.querySelectorAll("tbody td")].map((cell) => cell.textContent);
+  expect(cells.slice(1, 6)).toEqual(["—", "0", "—", "—", "—"]);
+});
+
+it("closes a role from its record and reopens it from Closed", async () => {
+  accountView.mockResolvedValue({ roles: [role(1)], items: [], nextCursor: null });
+  archive.mockResolvedValue({ ok: true });
+  restore.mockResolvedValue({ ok: true });
+  groupsPage.mockResolvedValue({
+    items: [{ id: "group-1", name: "Role 001", archivedAt: "2026-12-08T00:00:00.000Z" }],
+    total: 1,
+  });
+  const changed = vi.fn();
+  await act(async () =>
+    root.render(
+      <Routed at="/app?view=roles&detail=role-1">
+        <RecruitingRolesDirectory
+          {...base}
+          spaceId="space"
+          onNavigate={vi.fn()}
+          onRolesChanged={changed}
+        />
+      </Routed>,
+    ),
+  );
+  await settle();
+  const button = (label: string) =>
+    [...container.querySelectorAll("button")].find((item) => item.textContent === label)!;
+  await act(async () => button("Close role").click());
+  await settle();
+  expect(archive).toHaveBeenCalledWith({ groupId: "group-1" });
+  expect(changed).toHaveBeenCalledTimes(1);
+  expect(location).toBe("/app?view=roles");
+  await act(async () => button("Closed").click());
+  await settle();
+  expect(location).toBe("/app?view=roles&state=closed");
+  expect(groupsPage).toHaveBeenCalledWith({
+    archived: true,
+    rolesOnly: true,
+    offset: 0,
+    limit: 25,
+  });
+  await act(async () => button("Reopen").click());
+  await settle();
+  expect(restore).toHaveBeenCalledWith({ groupId: "group-1" });
+  expect(changed).toHaveBeenCalledTimes(2);
 });
