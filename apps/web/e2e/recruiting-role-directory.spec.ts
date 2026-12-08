@@ -63,8 +63,17 @@ for (const width of [1440, 390]) {
     const search = page.getByRole("searchbox", { name: "Search roles", exact: true });
     await expect(page.getByRole("button", { name: "Role 000", exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Role 100", exact: true })).toHaveCount(0);
-    await expect(page.getByText("Waiting on you", { exact: true }).first()).toBeVisible();
-    await expect(page.getByText("Finding 8 of 20", { exact: true })).toBeVisible();
+    for (const column of [
+      "Found",
+      "Shortlisted",
+      "Contacted",
+      "Replied",
+      "Interviews",
+      "Next step",
+    ])
+      await expect(page.getByRole("columnheader", { name: column, exact: true })).toBeVisible();
+    const first = page.getByRole("row").filter({ hasText: "Role 000" });
+    await expect(first.getByText("Approve the first outreach email?")).toBeVisible();
     await search.fill("Role 100");
     await expect(page.getByRole("button", { name: "Role 100", exact: true })).toBeVisible();
     await search.fill("");
@@ -80,17 +89,21 @@ for (const width of [1440, 390]) {
     await search.fill("Role 000");
     await page.getByRole("button", { name: "Role 000", exact: true }).click();
     await expect(page).toHaveURL(/view=roles&detail=directory-role-0$/);
-    const record = page.getByRole("complementary", { name: "Role 000", exact: true });
+    const record = page.getByRole("article", { name: "Role 000", exact: true });
     await expect(record.getByText("Approve the first outreach email?")).toBeVisible();
-    await expect(record.getByRole("button", { name: "MEMORY.md" })).toBeVisible();
-    await record.getByRole("button", { name: "MEMORY.md" }).click();
-    await expect(record.getByRole("textbox", { name: "MEMORY.md" })).toHaveValue(
-      /Visa sponsorship/,
-    );
+    // Memory reads as a formatted document and is edited in place.
+    const memory = record.getByRole("region", { name: "Role memory", exact: true });
+    await expect(
+      memory.getByRole("listitem").filter({ hasText: "Visa sponsorship" }),
+    ).toBeVisible();
     await test.info().attach(`role-record-${width}`, {
-      body: await page.screenshot({ path: info.outputPath(`role-record-${width}.png`) }),
+      body: await record.screenshot({ path: info.outputPath(`role-record-${width}.png`) }),
       contentType: "image/png",
     });
+    await memory.getByRole("button", { name: "Edit MEMORY.md", exact: true }).click();
+    await expect(memory.getByRole("textbox", { name: "MEMORY.md" })).toHaveValue(
+      /Visa sponsorship/,
+    );
     await record.getByRole("link", { name: "Open role", exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`/app/g/${appGroupId}\\?view=conversation$`));
     expect(fixture.unknown).toEqual([]);

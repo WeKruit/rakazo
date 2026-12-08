@@ -576,6 +576,15 @@ export function ShellPage() {
         <RecruitingRolesDirectory
           key={JSON.stringify([userId, bootstrapMe?.spaceId])}
           spaceId={bootstrapMe?.spaceId}
+          groups={groups}
+          loadingRoles={!bootstrapMe && groups.length === 0}
+          readCache={recruitingReadCache.current}
+          readCacheScope={
+            userId && bootstrapMe?.spaceId
+              ? JSON.stringify([userId, bootstrapMe.spaceId])
+              : undefined
+          }
+          onRolesChanged={() => void model.refreshBots(true)}
           refreshSignal={recruitingRefresh}
           clientOf={(groupId) => {
             const sectionId = groups.find((group) => group.id === groupId)?.sectionId;

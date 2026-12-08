@@ -117,6 +117,7 @@ import {
   readRecruitingAccountView,
   releaseComputerExecutionLease,
   replaceComputer,
+  requirementsEdit,
   resolveBotUploadPath,
   resolveBotWorkspaceCwd,
   resolveBotWorkspacePath,
@@ -142,6 +143,7 @@ import {
   validateModelAuthAvailability,
   validateStoredModelAuth,
   verifyMcpInstall,
+  wakeRoleOnPageEdit,
   WorkspacePathError,
 } from "@rakazo/adapters";
 import type { CrmMembershipReads, CrmRoleListReads } from "@rakazo/adapters/recruiting-reads";
@@ -320,6 +322,7 @@ import {
   requireMemoryBot,
   requireMemoryGroup,
   updateMemoryDocument,
+  wakeRoleOnMemoryEdit,
 } from "./memory-revisions.js";
 import {
   chooseFocus,
@@ -4362,14 +4365,22 @@ export function createRouter(deps: RouterDeps) {
         },
       ),
       editCriteria: authed.recruiting.editCriteria.handler(async ({ context, input }) => {
+        const target = { threadId: input.threadId };
+        const before = await getRecruitingWorkspace(deps.prisma, context.actor, target);
         const saved = await editRecruitingCriteria(deps.prisma, context.actor, input);
         await notifyRecruitingChange(deps, context.actor, input.threadId);
+        const edit = requirementsEdit(before, saved);
+        await wakeRoleOnPageEdit(deps, context.actor, input.threadId, edit);
         return saved;
       }),
       restorePreviousCriteria: authed.recruiting.restorePreviousCriteria.handler(
         async ({ context, input }) => {
+          const target = { threadId: input.threadId };
+          const before = await getRecruitingWorkspace(deps.prisma, context.actor, target);
           const saved = await restorePreviousRecruitingCriteria(deps.prisma, context.actor, input);
           await notifyRecruitingChange(deps, context.actor, input.threadId);
+          const edit = requirementsEdit(before, saved);
+          await wakeRoleOnPageEdit(deps, context.actor, input.threadId, edit);
           return saved;
         },
       ),
@@ -4493,7 +4504,9 @@ export function createRouter(deps: RouterDeps) {
         }));
       }),
       update: authed.memory.update.handler(({ context, input }) =>
-        updateMemoryDocument(deps, context.actor, input),
+        updateMemoryDocument(deps, context.actor, input, (edit) =>
+          wakeRoleOnMemoryEdit(deps, context.actor, edit),
+        ),
       ),
       history: authed.memory.history.handler(({ context, input }) =>
         memoryHistory(deps.prisma, context.actor, input.documentId, input.offset ?? 0),
