@@ -263,24 +263,28 @@ const IDENTITY = { zh: "我是 Kruit，你的招聘助手。", en: "I'm Kruit, y
  * replaced by Kruit's own introduction (the maintainer's choice of 2026-12-08: the model is never
  * named to a recruiter, also when asked). The instructions already tell Kruit to answer this way;
  * this is the safety net for a reply that does not. Every pattern comes from the two lists above.
- * Adjacent replaced sentences become one introduction. A sentence that names no model (a
+ * The introduction is never said twice in a row. A sentence that names no model (a
  * candidate who works at a model company, a person called Claude) stays as written.
  */
 export function hideModelNames(text: string): string {
   if (!text || !NAMES_A_MODEL.test(text)) return text;
-  let replacedLast = false;
+  const introductions = new Set([IDENTITY.zh, IDENTITY.en]);
+  let lastSaid = "";
   return text
     .split(SENTENCE_END)
     .map((sentence) => {
-      if (!NAMES_A_MODEL.test(sentence)) {
-        replacedLast = false;
-        return sentence;
-      }
       const lead = sentence.match(/^\s*/)?.[0] ?? "";
       const trail = sentence.match(/\s*$/)?.[0] ?? "";
-      if (replacedLast) return trail.includes("\n") ? trail : "";
-      replacedLast = true;
-      return lead + (/[\u3400-\u9fff]/.test(sentence) ? IDENTITY.zh : IDENTITY.en) + trail;
+      const said = NAMES_A_MODEL.test(sentence)
+        ? /[\u3400-\u9fff]/.test(sentence)
+          ? IDENTITY.zh
+          : IDENTITY.en
+        : sentence.trim();
+      // Kruit's introduction once in a row, whether it came from the reply or the replacement.
+      const repeated = said === lastSaid && introductions.has(said);
+      lastSaid = said;
+      if (repeated) return trail.includes("\n") ? trail : "";
+      return said === sentence.trim() ? sentence : lead + said + trail;
     })
     .join("");
 }
