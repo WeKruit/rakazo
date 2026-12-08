@@ -1,7 +1,6 @@
 import {
   type Actor,
   ExaRunBinding,
-  RECRUITING_CALIBRATION_ROUND_SIZE,
   verifiedRequestCount,
 } from "@rakazo/contracts";
 import { exaAssessments } from "@rakazo/core";
@@ -149,13 +148,10 @@ export function requestPresentationPeople(
     throw new RecruitingCalibrationRoundError(
       `The request ${progress.stopped ? "was stopped" : "is complete"} (${verifiedRequestCount(progress)} / ${progress.target} verified). Its saved results are available.`,
     );
-  // The first round is the calibration sample. Subsequent lists end when the requested
-  // number of verified people is reached; any surplus stays available in Results.
+  // The first ten shown are the calibration sample; people are shown as each search returns
+  // them, so the sample can fill across rounds. Lists after it end when the requested number of
+  // verified people is reached; any surplus stays available in Results.
   const calibrating = !facts.calibrated || facts.replacementCalibration;
-  if (calibrating && candidateKeys.length !== RECRUITING_CALIBRATION_ROUND_SIZE)
-    throw new RecruitingCalibrationRoundError(
-      `Calibration requires exactly ${RECRUITING_CALIBRATION_ROUND_SIZE} distinct saved people. Keep the current people in Results, report verified progress separately, and complete the sample before presenting it to the recruiter.`,
-    );
   const keys: string[] = [];
   let slots = presentationSlots;
   let unfilled = progress.remaining;
