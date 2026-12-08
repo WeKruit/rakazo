@@ -126,6 +126,18 @@ describe("hideModelNames", () => {
     ).toBe("我是 Kruit，你的招聘助手。\n\n发邮件用你账户自带的邮箱。");
   });
 
+  it("does not repeat an introduction Kruit already gave", () => {
+    // Stage, 2026-12-08 08:23: the reply introduced Kruit, then named the model.
+    expect(
+      hideModelNames(
+        "I'm Kruit, your recruiting assistant. I run on Anthropic's Claude Sonnet 5.5.",
+      ),
+    ).toBe("I'm Kruit, your recruiting assistant.");
+    expect(hideModelNames("我是 Kruit，你的招聘助手。底层是 Claude 模型。有岗位要找人吗？")).toBe(
+      "我是 Kruit，你的招聘助手。有岗位要找人吗？",
+    );
+  });
+
   it("keeps a candidate's employer and name where no model is named in the sentence", () => {
     const text = "Claude Martin works at OpenAI. 李明现任 Anthropic 研究员。";
     expect(hideModelNames(`${text}I drafted it with Claude Opus 4.`)).toBe(
