@@ -153,6 +153,27 @@ try {
   const homeFailed = failed;
   for (const view of views) {
     const mainTestId = view === "sequence" ? "account-sequences" : "account-recruiting-view";
+    if (view === "contacts") {
+      // Right after a release the account's Contacts list may still be built for the first
+      // time; the list answers preparing:true and the page shows its loading state. Wait for
+      // the build (up to 5 minutes) before timing the page, and say how long it took.
+      const started = Date.now();
+      let preparing = true;
+      while (preparing && Date.now() - started < 300_000) {
+        const list = await context.request.post(`${origin}/rpc/recruiting/contacts/list`, {
+          headers: { origin },
+          data: { json: { filters: {}, limit: 1 } },
+          failOnStatusCode: false,
+        });
+        preparing = list.ok() && (await list.json().catch(() => null))?.json?.preparing === true;
+        if (preparing) await new Promise((resolve) => setTimeout(resolve, 5_000));
+      }
+      if (Date.now() - started > 1_000)
+        console.log(
+          `${preparing ? "FAIL" : "PASS"} contacts list ${preparing ? "still building after" : "built after"} ${Date.now() - started} ms`,
+        );
+      if (preparing) failed = true;
+    }
     const opened = Date.now();
     await page.goto(`${origin}/app?view=${view}&role=all`, {
       waitUntil: "commit",
