@@ -1,0 +1,69 @@
+import { describe, expect, it } from "vitest";
+import type { CriterionVerdict } from "../judge/judge.js";
+import { quickFindings, quickGrade, quickSearchResult } from "./quick-search.js";
+
+const url = "https://www.linkedin.com/in/ada";
+const hard = [
+  { id: "a", statement: "Kubernetes in production" },
+  { id: "b", statement: "Austin, TX" },
+  { id: "c", statement: "Fluent Mandarin", verificationMethod: "spoken_language" as const },
+];
+const verdict = (level: CriterionVerdict["level"], evidence?: string): CriterionVerdict => ({
+  level,
+  confidence: 0.9,
+  against: level === "opposite" ? 0.9 : 0,
+  ...(evidence ? { evidence } : {}),
+});
+
+describe("quickFindings", () => {
+  it("confirms only a strong verdict that points at a passage, and leaves language to its check", () => {
+    const findings = quickFindings(
+      hard,
+      new Map([
+        ["a", verdict("strong", "Ran EKS clusters for 4 years")],
+        ["b", verdict("strong")],
+      ]),
+      url,
+    );
+    expect(findings.map((f) => [f.id, f.status, f.judgeLevel])).toEqual([
+      ["a", "confirmed", "strong"],
+      ["b", "insufficient", "strong"],
+      ["c", "insufficient", undefined],
+    ]);
+    expect(findings[2]).toMatchObject({ verificationMethod: "spoken_language", evidence: "" });
+    // Every finding cites the person's own profile, so the evidence counts as sourced.
+    expect(findings.every((f) => f.sources?.[0]?.url === url && f.sourceUrls[0] === url)).toBe(true);
+  });
+
+  it("marks a requirement the profile shows unmet as contradicted", () => {
+    const [first] = quickFindings(hard.slice(0, 1), new Map([["a", verdict("opposite", "Only on-prem VMs")]]), url);
+    expect(first?.status).toBe("contradicted");
+  });
+});
+
+describe("quickGrade", () => {
+  const graded = (...levels: Array<CriterionVerdict["level"]>) =>
+    quickGrade(
+      quickFindings(
+        levels.map((_, i) => ({ id: String(i), statement: `r${i}` })),
+        new Map(levels.map((level, i) => [String(i), verdict(level, "passage")])),
+        url,
+      ),
+    );
+
+  it("grades from the profile requirements only", () => {
+    expect(graded("strong", "strong")).toEqual({ tier: "Strong", score: 100 });
+    expect(graded("strong", "strong", "partial")).toEqual({ tier: "Promising", score: 67 });
+    expect(graded("strong", "silent")).toEqual({ tier: "Uncertain", score: 50 });
+    expect(graded("strong", "opposite")).toEqual({ tier: "Partial", score: 50 });
+    // A pending language check neither lowers nor raises the grade.
+    expect(quickGrade(quickFindings(hard, new Map([["a", verdict("strong", "x")], ["b", verdict("strong", "y")]]), url))).toEqual({ tier: "Strong", score: 100 });
+  });
+});
+
+describe("quickSearchResult", () => {
+  it("reads nothing from a result without a quick search binding", () => {
+    expect(quickSearchResult({ content: [] })).toBeUndefined();
+    expect(quickSearchResult({ recruitingQuickSearch: { binding: { roleId: "r" } } })).toBeUndefined();
+  });
+});

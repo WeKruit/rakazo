@@ -123,7 +123,7 @@ ${asked}`;
 }
 
 /** The recruiter's own words for a request, as delivered to the role. */
-async function recruiterRequestText(tx: Prisma.TransactionClient, threadId: string, requestId: string) {
+export async function recruiterRequestText(tx: Prisma.TransactionClient, threadId: string, requestId: string) {
   const request = await tx.message.findFirst({
     where: {
       threadId,

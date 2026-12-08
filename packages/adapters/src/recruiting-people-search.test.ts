@@ -273,7 +273,12 @@ describe("saveRecruitingPeopleSearch", () => {
       profileFactsVersion: 1,
     } as never);
     const enqueue = vi.fn(async () => undefined);
-    await saveRecruitingPeopleSearch({ ...deps(null), jobs: { enqueue } }, trusted, {} as never, context);
+    await saveRecruitingPeopleSearch(
+      { ...(deps(null) as object), jobs: { enqueue } } as never,
+      trusted,
+      {} as never,
+      context,
+    );
     expect(enqueue).toHaveBeenCalledWith(
       expect.objectContaining({ name: "recruiting_profile.project", payload: { pageEffectId: "page-1" } }),
     );

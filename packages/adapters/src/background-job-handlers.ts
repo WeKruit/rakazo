@@ -33,7 +33,9 @@ import {
 } from "./messaging/messaging-delivery.js";
 import { closePollAndWake } from "./poll-close.js";
 import { projectRecruitingCandidateProfiles } from "./recruiting/candidates/profiles.js";
+import type { TextJudge } from "./recruiting/judge/judge.js";
 import type { LanguageService } from "./recruiting/judge/language-evidence.js";
+import { runQuickPeopleSearch } from "./recruiting/search/quick-search.js";
 import { readPeopleSearchEvents } from "./recruiting/search/people-search-runs.js";
 import { waitForRecruitingAgentRun } from "./recruiting-agent-run-wait.js";
 import { startRecruitingCheckin } from "./recruiting-checkin.js";
@@ -116,7 +118,7 @@ export function createBackgroundJobHandlers(deps: {
   connector?: ConnectorProvider;
   /** Saved files; a reply's attachments read in the background are kept here. */
   artifacts?: ArtifactStore;
-  judge?: LanguageService;
+  judge?: LanguageService & { resolve(): Promise<TextJudge | undefined> };
   /** Owns one session until it is idle (plan Task 4 `runSessionHost`, deps bound). */
   driveSession: DriveSession;
   /** Aborted when the worker drains: each owned session quiesces and releases its lease. */
@@ -177,6 +179,19 @@ export function createBackgroundJobHandlers(deps: {
     "recruiting_profile.project": async (payload) => {
       await projectRecruitingCandidateProfiles(
         { prisma: deps.prisma, events: deps.events, artifacts: deps.artifacts, judge: deps.judge },
+        payload,
+      );
+    },
+    "recruiting_quick_search.run": async (payload) => {
+      if (!deps.artifacts) return;
+      await runQuickPeopleSearch(
+        {
+          prisma: deps.prisma,
+          artifacts: deps.artifacts,
+          jobs: deps.jobs,
+          events: deps.events,
+          judge: deps.judge,
+        },
         payload,
       );
     },
