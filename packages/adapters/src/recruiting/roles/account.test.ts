@@ -80,9 +80,7 @@ const match = (row: ReturnType<typeof role>, where: Record<string, unknown>) =>
   (!where.id ||
     (typeof where.id === "string"
       ? row.id === where.id
-      : "in" in (where.id as object)
-        ? (where.id as { in: string[] }).in.includes(row.id)
-        : row.id < (where.id as { lt: string }).lt));
+      : row.id < (where.id as { lt: string }).lt));
 function fixture() {
   const prisma = {
     $queryRaw: vi.fn(async (query: { sql: string; values: unknown[] }) =>
@@ -389,25 +387,6 @@ describe("account recruiting reads", () => {
     expect(vi.mocked(prisma.run.findMany).mock.calls[0]?.[0]?.where).toMatchObject({
       thread: { spaceId: "space-a", userId: "user-a" },
     });
-  });
-  it("reads the status of exactly the listed roles for a filtered roles table", async () => {
-    const { deps } = fixture();
-    const view = await readRecruitingAccountView(deps, actor, {
-      view: "roles",
-      roleIds: ["a", "c"],
-      limit: 2,
-    });
-    expect(view.items.map((item) => item.roleId)).toEqual(["c", "a"]);
-    expect(view.roles.map((role) => role.id)).toEqual(["c", "b", "a"]);
-    for (const extra of [{ offset: 1 }, { cursor: "b" }, { roleId: "a" }])
-      await expect(
-        readRecruitingAccountView(deps, actor, {
-          view: "roles",
-          roleIds: ["a"],
-          limit: 1,
-          ...extra,
-        }),
-      ).rejects.toMatchObject({ code: "BAD_REQUEST" });
   });
   it("rejects a global role cursor when one role is selected", async () => {
     const { deps } = fixture();

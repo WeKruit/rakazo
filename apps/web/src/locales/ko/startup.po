@@ -700,10 +700,6 @@ msgstr ""
 msgid "Back to results"
 msgstr ""
 
-#: src/pages/recruiting/RecruitingRolesDirectory.tsx
-msgid "Back to roles"
-msgstr ""
-
 #: src/pages/Shell.tsx
 msgid "Back to sequences"
 msgstr ""
@@ -1270,7 +1266,6 @@ msgstr "Google로 계속"
 msgid "Continuing this search would use more credits. You can raise the budget in chat."
 msgstr "검색을 계속하면 크레딧이 추가로 사용됩니다. 채팅에서 예산을 늘릴 수 있습니다."
 
-#: src/pages/recruiting/RecruitingRolesDirectory.tsx
 #: src/pages/shell/ShellConversation.tsx
 msgid "Conversation"
 msgstr ""
@@ -1709,10 +1704,6 @@ msgstr ""
 #: src/components/AccountAccess.tsx
 msgid "Current password"
 msgstr "현재 비밀번호"
-
-#: src/pages/recruiting/RecruitingRolesDirectory.tsx
-msgid "Current request"
-msgstr ""
 
 #: src/pages/recruiting/AllContacts.tsx
 #: src/pages/recruiting/CandidateDirectory.tsx
@@ -2275,12 +2266,6 @@ msgstr ""
 msgid "Find this person's work email from saved evidence or available connected services. If a connection is missing, explain what needs connecting. Save the returned source and provider status, do not invent contact details, and do not send a message."
 msgstr ""
 
-#. placeholder {0}: request.found
-#. placeholder {1}: request.target
-#: src/pages/recruiting/RecruitingRolesDirectory.tsx
-msgid "Finding {0} of {1}"
-msgstr ""
-
 #: src/components/BackgroundTasks.tsx
 msgid "Finding candidates"
 msgstr ""
@@ -2343,10 +2328,6 @@ msgstr "비밀번호를 잊으셨나요?"
 msgid "Forwarded from Kruit"
 msgstr "Kruit에서 전달됨"
 
-#: src/pages/recruiting/RecruitingRolesDirectory.tsx
-msgid "Found"
-msgstr ""
-
 #: src/components/MailReplyAskContent.tsx
 #: src/pages/recruiting/CampaignObservedDetails.tsx
 #: src/pages/recruiting/EmailConversation.tsx
@@ -2407,10 +2388,6 @@ msgstr ""
 
 #: src/pages/FeedbackSettingsPanel.tsx
 msgid "Good reply"
-msgstr ""
-
-#: src/pages/recruiting/RecruitingRolesDirectory.tsx
-msgid "Grades"
 msgstr ""
 
 #: src/pages/shell/ShellConversation.tsx
@@ -2652,10 +2629,6 @@ msgstr ""
 
 #: src/pages/recruiting/AllContacts.tsx
 msgid "Last {count} days"
-msgstr ""
-
-#: src/pages/recruiting/RecruitingRolesDirectory.tsx
-msgid "Last activity"
 msgstr ""
 
 #: src/pages/recruiting/AllContacts.tsx
@@ -3451,8 +3424,6 @@ msgid "Open"
 msgstr "열기"
 
 #. placeholder {0}: group.title
-#. placeholder {0}: role.title
-#: src/pages/recruiting/RecruitingRolesDirectory.tsx
 #: src/pages/shell/DeveloperSidebar.tsx
 msgid "Open {0}"
 msgstr "{0} 열기"
@@ -3500,7 +3471,6 @@ msgstr ""
 
 #: src/pages/recruiting/AccountInbox.tsx
 #: src/pages/recruiting/RecruitingAnalytics.tsx
-#: src/pages/recruiting/RecruitingRolesDirectory.tsx
 #: src/pages/ShellMessage.tsx
 msgid "Open role"
 msgstr ""
@@ -4382,7 +4352,6 @@ msgstr ""
 #: src/pages/recruiting/AccountSequences.tsx
 #: src/pages/recruiting/AllContacts.tsx
 #: src/pages/recruiting/RecruitingAnalytics.tsx
-#: src/pages/recruiting/RecruitingRolesDirectory.tsx
 #: src/pages/recruiting/TalentInsights.tsx
 #: src/pages/RecruitingPanel.tsx
 msgid "Role"
@@ -4409,10 +4378,6 @@ msgstr ""
 #: src/pages/recruiting/useRoleMatchGrade.ts
 msgid "Role match grade"
 msgstr "직무 적합도 등급"
-
-#: src/pages/recruiting/RecruitingRolesDirectory.tsx
-msgid "Role memory"
-msgstr ""
 
 #: src/pages/recruiting/RecruitingRolesDirectory.tsx
 msgid "Role pages"
@@ -5000,7 +4965,6 @@ msgstr ""
 #: src/pages/recruiting/AnalyticsPeopleDialog.tsx
 #: src/pages/recruiting/CandidateDirectory.tsx
 #: src/pages/recruiting/ContactsTab.tsx
-#: src/pages/recruiting/RecruitingRolesDirectory.tsx
 msgid "Shortlisted"
 msgstr ""
 
@@ -5219,7 +5183,6 @@ msgstr ""
 
 #: src/pages/recruiting/AllContacts.tsx
 #: src/pages/recruiting/CandidateDirectory.tsx
-#: src/pages/recruiting/RecruitingRolesDirectory.tsx
 #: src/pages/recruiting/SequenceRuns.tsx
 msgid "Status"
 msgstr ""
@@ -5958,10 +5921,6 @@ msgstr "API가 다시 작동하기를 기다리는 중…"
 #: src/lib/roster-status.ts
 msgid "Waiting in line…"
 msgstr "줄에서 기다리는 중…"
-
-#: src/pages/recruiting/RecruitingRolesDirectory.tsx
-msgid "Waiting on you"
-msgstr ""
 
 #: src/pages/recruiting/SendQueue.tsx
 msgid "Waiting to send"

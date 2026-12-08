@@ -36,8 +36,7 @@ export type RunStatus = z.infer<typeof RunStatus>;
 export const EffectStatus = z.enum(["intended", "completed", "failed", "ambiguous", "reconciled"]);
 export type EffectStatus = z.infer<typeof EffectStatus>;
 
-/** "group" is one group conversation's memory; in a role's chat it is that role's memory. */
-export const MemoryScope = z.enum(["bot", "user", "group"]);
+export const MemoryScope = z.enum(["bot", "user"]);
 export type MemoryScope = z.infer<typeof MemoryScope>;
 
 export const SandboxKind = z.enum([

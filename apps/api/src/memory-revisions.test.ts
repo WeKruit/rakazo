@@ -115,7 +115,6 @@ describe("native memory revisions", () => {
             scope: "bot",
             bot: { is: { spaceId: actor.spaceId, userId: actor.userId } },
           },
-          { scope: { startsWith: "group:" }, botId: null },
         ],
       }),
       include: { revisions: { orderBy: { revision: "desc" } } },
@@ -306,65 +305,6 @@ describePostgres("native memory API ownership and revocation (PostgreSQL)", () =
     await expect(client.memory.exportMarkdown({ botId })).rejects.toMatchObject({
       code: "NOT_FOUND",
     });
-  });
-
-  it("lists, edits and reads the history of a role conversation's memory only for its owner", async () => {
-    const groupId = `memory-api-group-${suffix}`;
-    await db.prisma.chatGroup.create({
-      data: { id: groupId, spaceId: owner.spaceId, userId: owner.userId, name: "Role" },
-    });
-    const store = deps.memory as MarkdownMemoryStore;
-    const saved = await store.commit(
-      {
-        scope: "group",
-        groupId,
-        path: "MEMORY.md",
-        content: "Visa sponsorship: yes.",
-        expectedRevision: 0,
-      },
-      context(owner),
-    );
-    await store.commit(
-      { scope: "group", groupId, path: "gone.md", content: "", expectedRevision: 0 },
-      context(owner),
-    );
-    const client = createRouterClient(createRouter(routerDeps(deps)), {
-      context: { actor: owner },
-    });
-    expect(await client.memory.list({ groupId })).toMatchObject([
-      { id: saved.id, scope: "group", path: "MEMORY.md", revision: 1 },
-    ]);
-    // Account and bot lists stay as they were.
-    expect((await client.memory.list({})).map((doc) => doc.scope)).not.toContain("group");
-    expect(
-      await client.memory.update({
-        documentId: saved.id,
-        content: "Visa sponsorship: no.",
-        expectedRevision: 1,
-      }),
-    ).toMatchObject({ scope: "group", revision: 2, content: "Visa sponsorship: no." });
-    expect(await client.memory.history({ documentId: saved.id })).toHaveLength(2);
-
-    // Another user, even with a document row that claims them, never reaches this group.
-    const intruder = createRouterClient(createRouter(routerDeps(deps)), {
-      context: { actor: otherUser },
-    });
-    await expect(intruder.memory.list({ groupId })).rejects.toMatchObject({ code: "NOT_FOUND" });
-    const claimed = await db.prisma.memoryDocument.create({
-      data: {
-        spaceId: owner.spaceId,
-        userId: otherUser.userId,
-        scope: `group:${groupId}`,
-        path: "claimed.md",
-        content: "Must stay with the group owner.",
-      },
-    });
-    await expect(intruder.memory.history({ documentId: claimed.id })).rejects.toMatchObject({
-      code: "NOT_FOUND",
-    });
-    await expect(
-      intruder.memory.update({ documentId: saved.id, content: "x", expectedRevision: 2 }),
-    ).rejects.toMatchObject({ code: "NOT_FOUND" });
   });
 
   it("lets one owner's user memory span their bots without sharing it with another user", async () => {

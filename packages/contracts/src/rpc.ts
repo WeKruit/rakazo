@@ -1061,16 +1061,8 @@ export const appContract = {
     list: oc
       .input(
         z
-          .object({
-            botId: Id.optional(),
-            scope: z.enum(["bot", "user"]).optional(),
-            /** One group conversation's memory, e.g. a role's; not combined with botId or scope. */
-            groupId: Id.optional(),
-          })
-          .safeExtend(listPageFields)
-          .refine((input) => !input.groupId || (!input.botId && !input.scope), {
-            message: "groupId is not combined with botId or scope",
-          }),
+          .object({ botId: Id.optional(), scope: z.enum(["bot", "user"]).optional() })
+          .safeExtend(listPageFields),
       )
       .output(z.array(MemoryDocumentSchema)),
     update: oc

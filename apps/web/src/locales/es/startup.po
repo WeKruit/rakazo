@@ -700,10 +700,6 @@ msgstr ""
 msgid "Back to results"
 msgstr ""
 
-#: src/pages/recruiting/RecruitingRolesDirectory.tsx
-msgid "Back to roles"
-msgstr ""
-
 #: src/pages/Shell.tsx
 msgid "Back to sequences"
 msgstr ""
@@ -1270,7 +1266,6 @@ msgstr "Continuar con Google"
 msgid "Continuing this search would use more credits. You can raise the budget in chat."
 msgstr "Continuar la búsqueda consumiría más créditos. Puedes aumentar el presupuesto en el chat."
 
-#: src/pages/recruiting/RecruitingRolesDirectory.tsx
 #: src/pages/shell/ShellConversation.tsx
 msgid "Conversation"
 msgstr ""
@@ -1709,10 +1704,6 @@ msgstr ""
 #: src/components/AccountAccess.tsx
 msgid "Current password"
 msgstr "Contraseña actual"
-
-#: src/pages/recruiting/RecruitingRolesDirectory.tsx
-msgid "Current request"
-msgstr ""
 
 #: src/pages/recruiting/AllContacts.tsx
 #: src/pages/recruiting/CandidateDirectory.tsx
@@ -2275,12 +2266,6 @@ msgstr ""
 msgid "Find this person's work email from saved evidence or available connected services. If a connection is missing, explain what needs connecting. Save the returned source and provider status, do not invent contact details, and do not send a message."
 msgstr ""
 
-#. placeholder {0}: request.found
-#. placeholder {1}: request.target
-#: src/pages/recruiting/RecruitingRolesDirectory.tsx
-msgid "Finding {0} of {1}"
-msgstr ""
-
 #: src/components/BackgroundTasks.tsx
 msgid "Finding candidates"
 msgstr ""
@@ -2343,10 +2328,6 @@ msgstr "¿Olvidaste la contraseña?"
 msgid "Forwarded from Kruit"
 msgstr "Reenviado desde Kruit"
 
-#: src/pages/recruiting/RecruitingRolesDirectory.tsx
-msgid "Found"
-msgstr ""
-
 #: src/components/MailReplyAskContent.tsx
 #: src/pages/recruiting/CampaignObservedDetails.tsx
 #: src/pages/recruiting/EmailConversation.tsx
@@ -2407,10 +2388,6 @@ msgstr ""
 
 #: src/pages/FeedbackSettingsPanel.tsx
 msgid "Good reply"
-msgstr ""
-
-#: src/pages/recruiting/RecruitingRolesDirectory.tsx
-msgid "Grades"
 msgstr ""
 
 #: src/pages/shell/ShellConversation.tsx
@@ -2652,10 +2629,6 @@ msgstr ""
 
 #: src/pages/recruiting/AllContacts.tsx
 msgid "Last {count} days"
-msgstr ""
-
-#: src/pages/recruiting/RecruitingRolesDirectory.tsx
-msgid "Last activity"
 msgstr ""
 
 #: src/pages/recruiting/AllContacts.tsx
@@ -3451,8 +3424,6 @@ msgid "Open"
 msgstr "Abrir"
 
 #. placeholder {0}: group.title
-#. placeholder {0}: role.title
-#: src/pages/recruiting/RecruitingRolesDirectory.tsx
 #: src/pages/shell/DeveloperSidebar.tsx
 msgid "Open {0}"
 msgstr "Abrir {0}"
@@ -3500,7 +3471,6 @@ msgstr ""
 
 #: src/pages/recruiting/AccountInbox.tsx
 #: src/pages/recruiting/RecruitingAnalytics.tsx
-#: src/pages/recruiting/RecruitingRolesDirectory.tsx
 #: src/pages/ShellMessage.tsx
 msgid "Open role"
 msgstr ""
@@ -4382,7 +4352,6 @@ msgstr ""
 #: src/pages/recruiting/AccountSequences.tsx
 #: src/pages/recruiting/AllContacts.tsx
 #: src/pages/recruiting/RecruitingAnalytics.tsx
-#: src/pages/recruiting/RecruitingRolesDirectory.tsx
 #: src/pages/recruiting/TalentInsights.tsx
 #: src/pages/RecruitingPanel.tsx
 msgid "Role"
@@ -4409,10 +4378,6 @@ msgstr ""
 #: src/pages/recruiting/useRoleMatchGrade.ts
 msgid "Role match grade"
 msgstr "Calificación de ajuste al puesto"
-
-#: src/pages/recruiting/RecruitingRolesDirectory.tsx
-msgid "Role memory"
-msgstr ""
 
 #: src/pages/recruiting/RecruitingRolesDirectory.tsx
 msgid "Role pages"
@@ -5000,7 +4965,6 @@ msgstr ""
 #: src/pages/recruiting/AnalyticsPeopleDialog.tsx
 #: src/pages/recruiting/CandidateDirectory.tsx
 #: src/pages/recruiting/ContactsTab.tsx
-#: src/pages/recruiting/RecruitingRolesDirectory.tsx
 msgid "Shortlisted"
 msgstr ""
 
@@ -5219,7 +5183,6 @@ msgstr ""
 
 #: src/pages/recruiting/AllContacts.tsx
 #: src/pages/recruiting/CandidateDirectory.tsx
-#: src/pages/recruiting/RecruitingRolesDirectory.tsx
 #: src/pages/recruiting/SequenceRuns.tsx
 msgid "Status"
 msgstr ""
@@ -5958,10 +5921,6 @@ msgstr "Esperando a que vuelva la API…"
 #: src/lib/roster-status.ts
 msgid "Waiting in line…"
 msgstr "Esperando en la cola…"
-
-#: src/pages/recruiting/RecruitingRolesDirectory.tsx
-msgid "Waiting on you"
-msgstr ""
 
 #: src/pages/recruiting/SendQueue.tsx
 msgid "Waiting to send"

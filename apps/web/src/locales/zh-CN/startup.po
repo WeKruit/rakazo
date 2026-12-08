@@ -700,10 +700,6 @@ msgstr "返回收件箱"
 msgid "Back to results"
 msgstr "返回结果"
 
-#: src/pages/recruiting/RecruitingRolesDirectory.tsx
-msgid "Back to roles"
-msgstr "返回岗位"
-
 #: src/pages/Shell.tsx
 msgid "Back to sequences"
 msgstr "返回邮件序列"
@@ -1270,7 +1266,6 @@ msgstr "使用 Google 继续"
 msgid "Continuing this search would use more credits. You can raise the budget in chat."
 msgstr "继续搜索会消耗更多额度。你可以在聊天里提高这次搜索的预算。"
 
-#: src/pages/recruiting/RecruitingRolesDirectory.tsx
 #: src/pages/shell/ShellConversation.tsx
 msgid "Conversation"
 msgstr "对话"
@@ -1709,10 +1704,6 @@ msgstr "当前岗位硬性要求"
 #: src/components/AccountAccess.tsx
 msgid "Current password"
 msgstr "当前密码"
-
-#: src/pages/recruiting/RecruitingRolesDirectory.tsx
-msgid "Current request"
-msgstr "当前请求"
 
 #: src/pages/recruiting/AllContacts.tsx
 #: src/pages/recruiting/CandidateDirectory.tsx
@@ -2275,12 +2266,6 @@ msgstr "查找相似人选"
 msgid "Find this person's work email from saved evidence or available connected services. If a connection is missing, explain what needs connecting. Save the returned source and provider status, do not invent contact details, and do not send a message."
 msgstr "根据已保存的证据或已连接的服务查找这个人的工作邮箱。如果缺少连接，请说明需要连接什么。保存返回的来源和状态，不要编造联系方式，也不要发送消息。"
 
-#. placeholder {0}: request.found
-#. placeholder {1}: request.target
-#: src/pages/recruiting/RecruitingRolesDirectory.tsx
-msgid "Finding {0} of {1}"
-msgstr "已找到 {0} / {1}"
-
 #: src/components/BackgroundTasks.tsx
 msgid "Finding candidates"
 msgstr "寻找候选人"
@@ -2343,10 +2328,6 @@ msgstr "忘记密码？"
 msgid "Forwarded from Kruit"
 msgstr "转发自 Kruit"
 
-#: src/pages/recruiting/RecruitingRolesDirectory.tsx
-msgid "Found"
-msgstr "已找到"
-
 #: src/components/MailReplyAskContent.tsx
 #: src/pages/recruiting/CampaignObservedDetails.tsx
 #: src/pages/recruiting/EmailConversation.tsx
@@ -2408,10 +2389,6 @@ msgstr "好评回复"
 #: src/pages/FeedbackSettingsPanel.tsx
 msgid "Good reply"
 msgstr "好评"
-
-#: src/pages/recruiting/RecruitingRolesDirectory.tsx
-msgid "Grades"
-msgstr "评级"
 
 #: src/pages/shell/ShellConversation.tsx
 #: src/pages/shell/ShellPanelContent.tsx
@@ -2653,10 +2630,6 @@ msgstr "最近 {0} 天"
 #: src/pages/recruiting/AllContacts.tsx
 msgid "Last {count} days"
 msgstr "最近 {count} 天"
-
-#: src/pages/recruiting/RecruitingRolesDirectory.tsx
-msgid "Last activity"
-msgstr "最近活动"
 
 #: src/pages/recruiting/AllContacts.tsx
 #: src/pages/recruiting/SequenceStats.tsx
@@ -3451,8 +3424,6 @@ msgid "Open"
 msgstr "打开"
 
 #. placeholder {0}: group.title
-#. placeholder {0}: role.title
-#: src/pages/recruiting/RecruitingRolesDirectory.tsx
 #: src/pages/shell/DeveloperSidebar.tsx
 msgid "Open {0}"
 msgstr "打开 {0}"
@@ -3500,7 +3471,6 @@ msgstr "打开率"
 
 #: src/pages/recruiting/AccountInbox.tsx
 #: src/pages/recruiting/RecruitingAnalytics.tsx
-#: src/pages/recruiting/RecruitingRolesDirectory.tsx
 #: src/pages/ShellMessage.tsx
 msgid "Open role"
 msgstr "打开岗位"
@@ -4382,7 +4352,6 @@ msgstr "此草稿编辑器不支持修改富文本格式、回复线程、签名
 #: src/pages/recruiting/AccountSequences.tsx
 #: src/pages/recruiting/AllContacts.tsx
 #: src/pages/recruiting/RecruitingAnalytics.tsx
-#: src/pages/recruiting/RecruitingRolesDirectory.tsx
 #: src/pages/recruiting/TalentInsights.tsx
 #: src/pages/RecruitingPanel.tsx
 msgid "Role"
@@ -4409,10 +4378,6 @@ msgstr "新邮件序列所属职位"
 #: src/pages/recruiting/useRoleMatchGrade.ts
 msgid "Role match grade"
 msgstr "岗位匹配评级"
-
-#: src/pages/recruiting/RecruitingRolesDirectory.tsx
-msgid "Role memory"
-msgstr "岗位记忆"
 
 #: src/pages/recruiting/RecruitingRolesDirectory.tsx
 msgid "Role pages"
@@ -5000,7 +4965,6 @@ msgstr "加入岗位 Shortlist"
 #: src/pages/recruiting/AnalyticsPeopleDialog.tsx
 #: src/pages/recruiting/CandidateDirectory.tsx
 #: src/pages/recruiting/ContactsTab.tsx
-#: src/pages/recruiting/RecruitingRolesDirectory.tsx
 msgid "Shortlisted"
 msgstr "已入围"
 
@@ -5219,7 +5183,6 @@ msgstr "陈述"
 
 #: src/pages/recruiting/AllContacts.tsx
 #: src/pages/recruiting/CandidateDirectory.tsx
-#: src/pages/recruiting/RecruitingRolesDirectory.tsx
 #: src/pages/recruiting/SequenceRuns.tsx
 msgid "Status"
 msgstr "状态"
@@ -5958,10 +5921,6 @@ msgstr "正在等待 API 恢复…"
 #: src/lib/roster-status.ts
 msgid "Waiting in line…"
 msgstr "排队等候…"
-
-#: src/pages/recruiting/RecruitingRolesDirectory.tsx
-msgid "Waiting on you"
-msgstr "等你处理"
 
 #: src/pages/recruiting/SendQueue.tsx
 msgid "Waiting to send"

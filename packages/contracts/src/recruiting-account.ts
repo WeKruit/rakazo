@@ -60,8 +60,6 @@ export const RecruitingAccountViewInputSchema = z.strictObject({
   campaignServerId: Id.optional(),
   campaignLeadCursor: z.string().min(1).max(1600).optional(),
   roleId: Id.optional(),
-  /** Roles view: exactly these roles, e.g. the rows of a filtered page of the roles table. */
-  roleIds: z.array(Id).min(1).max(50).optional(),
   groupId: Id.optional(),
   itemCursor: z.string().min(1).max(10000).optional(),
   cursor: Id.optional(),

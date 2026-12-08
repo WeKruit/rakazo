@@ -79,18 +79,6 @@ export function SpaceMemorySection() {
   );
 }
 
-/** One role's own memory: what its conversation's assistants saved for this role only. */
-export function RoleMemorySection({ groupId }: { groupId: string }) {
-  return (
-    <MemoryDocumentList
-      key={groupId}
-      load={() => rpc.memory.list({ groupId })}
-      exportFilename="role-memory.md"
-      testId="role-memory-list"
-    />
-  );
-}
-
 function MemoryDocumentList({
   load,
   exportFilename,
