@@ -14,6 +14,7 @@ import { retryTransientRead } from "../../lib/read-retry";
 import type { RecruitingReadCache } from "../../lib/recruiting-read-cache";
 import {
   createRecruitingReadCache,
+  recruitingOutageRecoveries,
   rememberRecruitingRead,
   savedRecruitingRead,
 } from "../../lib/recruiting-read-cache";
@@ -226,10 +227,16 @@ export function useRefreshRevalidation(
   const refreshKey = JSON.stringify([key, refresh ?? null]);
   const seenRefresh = useRef(refreshKey);
   const trailing = useRef(false);
+  const seenRecoveries = useRef(recruitingOutageRecoveries());
   useEffect(() => {
     const previous = seenRefresh.current;
     seenRefresh.current = refreshKey;
+    const recoveries = recruitingOutageRecoveries();
+    const recovered = recoveries !== seenRecoveries.current;
+    seenRecoveries.current = recoveries;
     if (key === null || previous === refreshKey || JSON.parse(previous)[0] !== key) return;
+    // Back from an outage: a read from before it may never answer, so it starts again.
+    if (recovered && liveEnabled.current) return void refetch({ cancelRefetch: true });
     // Refetch through the hook's own observer: a scoped clear may have removed the query this
     // render built, and the observer builds it again where an invalidation would find nothing.
     const revalidate = () =>

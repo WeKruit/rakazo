@@ -51,7 +51,23 @@ export function clearRecruitingReads(cache: RecruitingReadCache | undefined, sco
  * once-a-second live update cannot starve a slow read; it is marked stale and read once more after
  * it lands. Only clearRecruitingReads (account or scope change) cancels.
  */
-export function revalidateRecruitingReads(cache: RecruitingReadCache | undefined, scope?: string) {
+let outageRecoveries = 0;
+/**
+ * How many times the live stream came back after an outage. A read still in flight from before
+ * then may never answer (its connection died), so the next refresh restarts it instead of
+ * waiting for it.
+ */
+export function recruitingOutageRecoveries() {
+  return outageRecoveries;
+}
+
+export function revalidateRecruitingReads(
+  cache: RecruitingReadCache | undefined,
+  scope?: string,
+  /** After an outage: reads started during it may never answer, so they are cancelled first. */
+  afterOutage = false,
+) {
+  if (afterOutage) outageRecoveries++;
   if (!cache) return;
   cache.epoch++;
   void cache.client.invalidateQueries({
