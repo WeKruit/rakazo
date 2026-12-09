@@ -1,7 +1,7 @@
 import type { Me, ProductEvent, ThreadSnapshot } from "@rakazo/contracts";
 import { isRunTerminalEvent } from "@rakazo/core";
 import type { Dispatch, RefObject, SetStateAction } from "react";
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createCoalescedRefresh } from "../../lib/coalesced-refresh";
 import { subscribeRecruitingChanges } from "../../lib/recruiting-changes";
 import type { RecruitingReadCache } from "../../lib/recruiting-read-cache";
@@ -96,10 +96,35 @@ export function useShellRecruitingRefresh({
     },
     [refreshRecruitingReads],
   );
+  // Account pages (Home, roles, contacts, mail, sequences) show every role's rows, so any
+  // recruiting change revalidates them, with or without an open conversation; at most once a
+  // second, like the conversation's own refresh.
+  const [accountRecruitingRefresh, setAccountRecruitingRefresh] = useState(0);
+  const accountScope =
+    userId && bootstrapMe?.spaceId ? JSON.stringify([userId, bootstrapMe.spaceId]) : undefined;
+  const accountRefreshScope = useRef(accountScope);
+  accountRefreshScope.current = accountScope;
+  const accountRefreshQueue = useRef<ReturnType<typeof createCoalescedRefresh>>(undefined);
+  useEffect(() => {
+    const queue = createCoalescedRefresh(
+      () => {
+        if (!accountRefreshScope.current) return;
+        revalidateRecruitingReads(recruitingReadCache.current, accountRefreshScope.current);
+        setAccountRecruitingRefresh((value) => value + 1);
+      },
+      { windowMs: 1_000 },
+    );
+    accountRefreshQueue.current = queue;
+    return () => {
+      queue.dispose();
+      accountRefreshQueue.current = undefined;
+    };
+  }, []);
   // Any recruiting row written for this account, by the agent, a page or a worker.
   useEffect(
     () =>
       subscribeRecruitingChanges(() => {
+        accountRefreshQueue.current?.request();
         const threadId = snapshotRef.current?.threadId;
         if (threadId) refreshRecruitingReads(threadId, bootstrapMe?.spaceId);
       }),
@@ -107,6 +132,7 @@ export function useShellRecruitingRefresh({
   );
 
   return {
+    accountRecruitingRefresh,
     recruitingOutage,
     reconnectNeedsRecruitingRead,
     refreshRecruitingReads,
