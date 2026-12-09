@@ -181,6 +181,7 @@ export function createClaudeToolServer(
     address: string,
     source: { messageId: string; materialMessageId?: string; originalRequestId?: string | null },
     opening?: boolean,
+    deliveredId?: string,
   ) => void,
 ) {
   const server = createSdkMcpServer({ name: "recruiting", alwaysLoad: true });
@@ -293,7 +294,7 @@ export function createClaudeToolServer(
               _meta: { "anthropic/alwaysLoad": true },
               name: "new_role",
               description:
-                "Open the role for a clear new hiring assignment, an explicit opening request or the recruiter's agreement. A request for candidates authorizes the hiring assignment even when only its attached job description names the employer or position. Identify the position from the file and use its existing role when it has one. Clarify an ambiguous role or an attachment without an instruction. Send the original assignment to the returned role address with native SendMessage.",
+                "Open the role for a clear new hiring assignment, an explicit opening request or the recruiter's agreement. A request for candidates authorizes the hiring assignment even when only its attached job description names the employer or position. Identify the position from the file and use its existing role when it has one. Clarify an ambiguous role or an attachment without an instruction. It delivers the original assignment to the role (assignmentDispatched); when that is false, send it to the returned role address with native SendMessage.",
               inputSchema: {
                 type: "object" as const,
                 properties: {
@@ -664,13 +665,17 @@ export function createClaudeToolServer(
         throw new Error("A role needs its title and original request.");
       const { reviewedTitle, ...source } = req;
       const role = await peer.openRole(reviewedTitle ?? item.args.title, source, item.run.showRole);
-      bindSource?.(item.run.id, role.address, source, true);
-      // The new role's session starts while Kruit writes the assignment; SendMessage's hook waits
-      // for it to come online (prepareSend), so the start overlaps that model step.
-      void peer.prepareSend(role.address, item.run.signal).catch((error: unknown) =>
-        getLogger().warn("recruiting.role.start_failed", { address: role.address, error: String(error) }));
+      // The original request goes to the role as it opens, so the role starts on it while Kruit
+      // answers the recruiter (round G 12-09).
+      const delivered = await peer.deliverOpening(role, source).catch((error: unknown) => {
+        getLogger().warn("recruiting.role.start_failed", { address: role.address, error: String(error) });
+        return undefined;
+      });
+      bindSource?.(item.run.id, role.address, source, true, delivered);
+      if (!delivered)
+        void peer.prepareSend(role.address, item.run.signal).catch(() => undefined);
       return {
-        content: [{ type: "text", text: JSON.stringify({ ...role, assignmentDispatched: false }) }],
+        content: [{ type: "text", text: JSON.stringify({ ...role, assignmentDispatched: Boolean(delivered) }) }],
       };
     }
     if (item.approvedEffectId) {
