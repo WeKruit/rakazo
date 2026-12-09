@@ -13,9 +13,8 @@ import {
   Skeleton,
 } from "@rakazo/ui-web";
 import { Check, ChevronRight, PanelLeftOpen } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { ListPager } from "../../components/ListPager";
-import { retryTransientRead } from "../../lib/read-retry";
 import type { RecruitingReadCache } from "../../lib/recruiting-read-cache";
 import { rememberRecruitingRead, savedRecruitingRead } from "../../lib/recruiting-read-cache";
 import { isRoleConversation } from "../../lib/role-conversation";
@@ -142,7 +141,6 @@ export function useOverview(
   const rolesByGroup = new Map(
     groups.flatMap((group) => (group.roleId ? [[group.id, group.roleId] as const] : [])),
   );
-  const key = JSON.stringify([scope, [...rolesByGroup].sort(), refreshSignal, retry]);
   const slot = scope ? `${scope}:home` : undefined;
   const saved = (): OverviewState => ({
     scope,
@@ -155,33 +153,33 @@ export function useOverview(
   const [state, setState] = useState<OverviewState>(saved);
   const latest = useRef(state);
   latest.current = state;
-  useEffect(() => {
-    if (loadingRoles) return;
-    let cancelled = false;
-    const abort = new AbortController();
-    const previous = latest.current.scope === scope ? latest.current.reads : saved().reads;
-    let reads = new Map(
-      [...previous].filter(
-        ([id, read]) =>
-          rolesByGroup.has(id) && (read === "failed" || rolesByGroup.get(id) === read.roleId),
-      ),
-    );
-    const fresh = new Set<string>();
-    setState({ scope, reads, done: false });
-    void (async () => {
-      const events = await retryTransientRead(
-        () => rpc.recruiting.overview({}, { signal: abort.signal }),
-        abort.signal,
+  // The shared keyed read owns the request: a live refresh revalidates it, and a stream in flight
+  // finishes before it is read once more. Each role is shown as the stream reports it.
+  const read = useKeyedRead(
+    loadingRoles ? null : JSON.stringify([scope, [...rolesByGroup].sort(), retry]),
+    async (signal?: AbortSignal) => {
+      const previous = latest.current.scope === scope ? latest.current.reads : saved().reads;
+      let reads = new Map(
+        [...previous].filter(
+          ([id, read]) =>
+            rolesByGroup.has(id) && (read === "failed" || rolesByGroup.get(id) === read.roleId),
+        ),
       );
+      const fresh = new Set<string>();
+      const show = (done: boolean) => {
+        if (!signal?.aborted) setState({ scope, reads, done });
+      };
+      show(false);
+      const events = await rpc.recruiting.overview({}, { signal });
       for await (const event of events) {
-        if (cancelled) return;
+        if (signal?.aborted) break;
         if (event.kind === "done") {
           // Roles this read did not report are no longer bound to a role.
           reads = new Map([...reads].filter(([id]) => fresh.has(id)));
           rememberRecruitingRead(cache, slot, reads, cache?.epoch);
           storeOverview(scope, reads);
-          setState({ scope, reads, done: true });
-          return;
+          show(true);
+          return reads;
         }
         const id = event.kind === "role" ? event.role.groupId : event.groupId;
         fresh.add(id);
@@ -196,19 +194,17 @@ export function useOverview(
         );
         // Kept as each role arrives, so leaving Home before the read ends still helps next time.
         storeOverview(scope, reads);
-        setState({ scope, reads, done: false });
+        show(false);
       }
-    })().catch(() => {
-      if (!cancelled) setState({ scope, reads, done: true, failed: reads.size === 0 });
-    });
-    return () => {
-      cancelled = true;
-      abort.abort();
-    };
-    // The key is the read's identity.
-  }, [key, loadingRoles]);
-  const current = state.scope === scope ? state : saved();
-  const failed = Boolean(current.failed);
+      return reads;
+    },
+    {},
+    refreshSignal,
+  );
+  const shown = state.scope === scope ? state : saved();
+  // A read that failed after its retries keeps the numbers already shown.
+  const current = read.failed ? { ...shown, done: true } : shown;
+  const failed = read.failed && current.reads.size === 0;
   const data = failed ? undefined : overviewFrom(rolesByGroup, current);
   return {
     data,
