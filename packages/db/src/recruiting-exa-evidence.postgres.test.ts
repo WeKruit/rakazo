@@ -4332,7 +4332,7 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
       expect(await next()).toBeNull();
       const reserve = () =>
         recruiting.reserveRecruitingDiscovery(prisma, scope, f.run.id, crypto.randomUUID());
-      const events = { notify: async () => {} };
+      const events = { notify: async () => {}, wakeSessions: vi.fn(async () => {}) };
       const project = (
         language: NonNullable<import("../../adapters/src/recruiting/judge/judge.js").TextJudge["language"]>,
       ) =>
@@ -4364,11 +4364,15 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
         ]);
       });
       await expect(gate()).resolves.toMatchObject({ remaining: 1, maxPeople: 1 });
+      // The person the check verified reaches the role, which has not shown them yet (round N
+      // 12-09: people verified after the search's notice were counted and never posted).
+      expect(await wakes()).toBe(2);
+      expect(events.wakeSessions).toHaveBeenCalledOnce();
       await expect(reserve()).resolves.toMatchObject({ maxPeople: 1 });
       await project(async () => {
         throw Error("completed page checked twice");
       });
-      expect(await wakes()).toBe(1);
+      expect(await wakes()).toBe(2);
     } finally {
       await prisma.spaceMember.deleteMany({ where: { id: spaceMemberId } });
       await prisma.member.deleteMany({ where: { id: memberId } });

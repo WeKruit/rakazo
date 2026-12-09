@@ -341,39 +341,6 @@ describe("people-search agent runs that outlive their turn", () => {
     );
   });
 
-  it("looks at a collected search waiting on language checks only at its recorded time", async () => {
-    // Stage round M 12-09: finished searches were collected again on every sweep (755 jobs in
-    // 40 minutes, p50 7 s each).
-    const collected = (check?: { at: string; attempts: number }) => ({
-      id: "terminal",
-      recruitingExaSource: true,
-      idempotencyKey: "create",
-      result: Object.assign(answer("terminal", "failed").result, {
-        recruitingTerminalEffectId: "observed",
-        ...(check ? { recruitingDeliveryCheck: check } : {}),
-        recruitingSearchBinding: {
-          roleId: "role",
-          requestId: "request",
-          requirementsRevision: 1,
-          createdAt: new Date(now).toISOString(),
-          hardCriteria: [],
-          candidateKeys: [],
-          creationKey: "create",
-          runId: payload.agentRunId,
-        },
-      }),
-    });
-    const due = new Date(now + 120_000).toISOString();
-    const second = fixture({ answers: [collected({ at: due, attempts: 1 })], outstanding: true });
-    vi.mocked(observeRecruitingTerminal).mockClear();
-    await waitForRecruitingAgentRun({ ...second, artifacts: {} as never }, payload, now + 5_000);
-    expect(observeRecruitingTerminal).not.toHaveBeenCalled();
-    expect(second.prisma.$queryRaw).not.toHaveBeenCalled();
-    expect(second.jobs.enqueue).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ availableAt: new Date(due) }),
-    );
-  });
-
   it("stops once the agent already collected the finished run", async () => {
     const test = fixture({ answers: [answer("newest", "completed"), answer("older", "running")] });
     await waitForRecruitingAgentRun(test, payload, now);

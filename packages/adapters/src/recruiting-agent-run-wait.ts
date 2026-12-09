@@ -55,10 +55,6 @@ import {
 export { RECRUITING_AGENT_RUN_WAIT_NONCE_PREFIX };
 /** How often a running search is read at the provider (its guide polls every 4 seconds). */
 export const RECRUITING_AGENT_RUN_POLL_MS = 5_000;
-/** The next look at a collected search waiting on language checks: 2 minutes, doubling, at most 30. */
-const DELIVERY_CHECK_FIRST_MS = 120_000;
-const DELIVERY_CHECK_MAX_MS = 1_800_000;
-type DeliveryCheck = { at: string; attempts: number };
 const STILL_RUNNING = new Set(["running", "pending", "queued", "in_progress"]);
 
 /** The agent run a wake was started for, read back from its run nonce. */
@@ -408,15 +404,6 @@ export async function waitForRecruitingAgentRun(
     effects.find(
       (effect) => effect.recruitingExaSource && effect.idempotencyKey === bound.creationKey,
     );
-  // A collected search whose people still await a language check is looked at again at its own
-  // time, like a read issue's retryAt, instead of on every sweep (stage round M 12-09: 755
-  // re-collections in 40 minutes, p50 7 s each).
-  const deliveryCheck = (creation?.result as { recruitingDeliveryCheck?: DeliveryCheck } | null)
-    ?.recruitingDeliveryCheck;
-  if (terminal && deliveryCheck && Date.parse(deliveryCheck.at) > now) {
-    await deps.jobs.enqueue(recruitingAgentRunWaitJob(payload, new Date(deliveryCheck.at)));
-    return skipped("delivery check scheduled");
-  }
   // Every bound run, a discovery search or a re-check of named people, is collected by this job
   // once it ends; a re-check is not a discovery, so it must not wait for its stored status.
   const outstanding = bound
@@ -543,8 +530,6 @@ export async function waitForRecruitingAgentRun(
     ? `The original estimate for your people search ${payload.agentRunId} expired at ${overdue.deadline}. At ${new Date(now).toISOString()} the provider still reported ${status}. No new ETA was supplied. This is a progress observation about your work; a later completion supersedes it.`
     : recruitingAgentRunEndedPrompt(payload.agentRunId, status);
   let skipReason = "already woken";
-  /** Told, nothing verified waiting, but some people still await a language check. */
-  let evidenceOut = false;
   const sessionId = await deps.prisma.$transaction(async (tx) => {
     // Stop can commit while the provider's GET is in flight. The thread row lock serializes this
     // notice with it, and with the recruiter's own messages, so it is taken only for the short
@@ -611,9 +596,6 @@ export async function waitForRecruitingAgentRun(
     // remain unshown in its chat (big-ask play 12-08: completed notices about pending people were
     // re-sent every two minutes until the target was met, and the role answered each "nothing new").
     let verifiedUnshown = false;
-    // People whose language check is still out can become verified later; nothing announces that,
-    // so only a search without them is finished for good once its notice has nothing new.
-    let awaitingEvidence = true;
     let deliveryText = text;
     let completion: ReturnType<typeof completedSearchFacts> | undefined;
     if (observed && discovery?.requestId && status === "completed") {
@@ -625,7 +607,6 @@ export async function waitForRecruitingAgentRun(
       }
       fulfilledInResults = facts.calibrated && facts.progress.remaining === 0;
       verifiedUnshown = facts.qualifiedAwaiting.size > 0;
-      awaitingEvidence = facts.awaitingLanguageChecks > 0;
       const asked = await recruiterRequestText(tx, thread.id, discovery.requestId);
       if (observed.rows) {
         // Whether each person's full profile is already saved (the search's own page saves them),
@@ -704,18 +685,15 @@ export async function waitForRecruitingAgentRun(
               ...(binding?.requestId ? { recruitingRequestId: binding.requestId } : {}),
             },
           });
-    if (submitted && observed && bound && deliveryCheck)
-      await tx.$executeRaw`UPDATE external_effects SET result=result - 'recruitingDeliveryCheck'
-        WHERE "idempotencyKey"=${bound.creationKey} AND "spaceId"=${key.spaceId}`;
     if (observed && discovery && (status === "cancelled" || status === "failed"))
       await settleRecruitingSearchReceipt(tx, key, discovery, observed.effectId, false);
     // The role holds this notice already: acknowledged, or its input is already queued.
     const told = wakeKey === null || !submitted;
-    if (told && !verifiedUnshown && awaitingEvidence && observed && discovery) evidenceOut = true;
-    if (told && !verifiedUnshown && !awaitingEvidence && observed && discovery) {
-      // The role was told, nothing verified is waiting for its chat and no evidence is still out:
-      // this search is finished and leaves the sweep (stage round M 12-09: such searches were
-      // collected again on every pass, 755 jobs in 40 minutes, holding conversation rows).
+    if (told && !verifiedUnshown && observed && discovery) {
+      // The role was told and nothing verified is waiting for its chat: this search is finished
+      // and leaves the sweep (stage round M 12-09: such searches were collected again on every
+      // pass, 755 jobs in 40 minutes, holding conversation rows). People verified later by a
+      // language check reach the role from that check (profiles.ts).
       await tx.$executeRaw`UPDATE external_effects SET result=result || '{"recruitingDeliverySettled":true}'::jsonb
         WHERE "idempotencyKey"=${discovery.creationKey} AND "spaceId"=${key.spaceId}`;
     }
@@ -726,23 +704,7 @@ export async function waitForRecruitingAgentRun(
     }
     return submitted?.sessionId ?? null;
   });
-  if (!sessionId) {
-    // A language check result announces nothing, so a search waiting on one is looked at again.
-    if (evidenceOut && bound) {
-      const attempts = (deliveryCheck?.attempts ?? 0) + 1;
-      const next: DeliveryCheck = {
-        at: new Date(
-          now + Math.min(DELIVERY_CHECK_MAX_MS, DELIVERY_CHECK_FIRST_MS * 2 ** (attempts - 1)),
-        ).toISOString(),
-        attempts,
-      };
-      await deps.prisma.$executeRaw`UPDATE external_effects
-        SET result=jsonb_set(result,'{recruitingDeliveryCheck}',${JSON.stringify(next)}::jsonb)
-        WHERE "idempotencyKey"=${bound.creationKey} AND "spaceId"=${thread.spaceId}`;
-      await deps.jobs.enqueue(recruitingAgentRunWaitJob(payload, new Date(next.at)));
-    }
-    return skipped(skipReason);
-  }
+  if (!sessionId) return skipped(skipReason);
   getLogger().info("recruiting.agent_run_wait.woken", { ...payload, status, sessionId });
   // The session sweep drives a session whose input was not taken after a lost wake.
   await deps.events.wakeSessions([sessionId]);

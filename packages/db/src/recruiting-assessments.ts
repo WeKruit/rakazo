@@ -390,8 +390,8 @@ export async function uncollectedRecruitingSearches(
          concat('work_estimate:', e.result #>> '{recruitingSearchBinding,runId}') AND estimate.status='cancelled')
        ${
          dueAt
-           ? Prisma.sql`AND COALESCE(CASE WHEN e.result ? 'recruitingTerminalEffectId'
-         THEN e.result#>>'{recruitingDeliveryCheck,at}' ELSE e.result#>>'{recruitingSearchRead,issue,retryAt}' END,'') <= ${dueAt.toISOString()}`
+           ? Prisma.sql`AND (e.result ? 'recruitingTerminalEffectId'
+         OR COALESCE(e.result#>>'{recruitingSearchRead,issue,retryAt}','') <= ${dueAt.toISOString()})`
            : Prisma.empty
 }
        ${creationKey ? Prisma.sql`AND e."idempotencyKey"=${creationKey}` : Prisma.empty}
