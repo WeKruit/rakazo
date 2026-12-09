@@ -98,6 +98,7 @@ function fixture(options: {
   };
   const prisma = {
     $queryRaw: vi.fn(async () => (options.outstanding ? [payload] : [])),
+    $executeRaw: vi.fn(async (_strings: TemplateStringsArray, ..._values: unknown[]) => 1),
     thread: {
       findUnique: vi.fn(async () => ({
         id: "thread",
@@ -337,6 +338,52 @@ describe("people-search agent runs that outlive their turn", () => {
       "create",
       payload.agentRunId,
       expect.anything(),
+    );
+  });
+
+  it("checks a collected search with nothing to deliver at its own time, not on every sweep", async () => {
+    // Stage round M 12-09: finished searches were collected again on every sweep (755 jobs in
+    // 40 minutes, p50 7 s each) because the delivery found nothing new to say each time.
+    const collected = (check?: { at: string; attempts: number }) => ({
+      id: "terminal",
+      recruitingExaSource: true,
+      idempotencyKey: "create",
+      result: Object.assign(answer("terminal", "failed").result, {
+        recruitingTerminalEffectId: "observed",
+        ...(check ? { recruitingDeliveryCheck: check } : {}),
+        recruitingSearchBinding: {
+          roleId: "role",
+          requestId: "request",
+          requirementsRevision: 1,
+          createdAt: new Date(now).toISOString(),
+          hardCriteria: [],
+          candidateKeys: [],
+          creationKey: "create",
+          runId: payload.agentRunId,
+        },
+      }),
+    });
+    vi.mocked(observeRecruitingTerminal).mockResolvedValueOnce({ effectId: "observed" });
+    const first = fixture({ answers: [collected()], outstanding: true });
+    await waitForRecruitingAgentRun({ ...first, artifacts: {} as never }, payload, now);
+    expect(first.submitted).toHaveLength(0);
+    const stamp = vi.mocked(first.prisma.$executeRaw).mock.calls.at(-1)!;
+    expect(JSON.parse(String(stamp[1]))).toEqual({
+      at: new Date(now + 120_000).toISOString(),
+      attempts: 1,
+    });
+    expect(first.jobs.enqueue).toHaveBeenLastCalledWith(
+      expect.objectContaining({ availableAt: new Date(now + 120_000) }),
+    );
+
+    vi.mocked(observeRecruitingTerminal).mockClear();
+    const due = new Date(now + 120_000).toISOString();
+    const second = fixture({ answers: [collected({ at: due, attempts: 1 })], outstanding: true });
+    await waitForRecruitingAgentRun({ ...second, artifacts: {} as never }, payload, now + 5_000);
+    expect(observeRecruitingTerminal).not.toHaveBeenCalled();
+    expect(second.prisma.$queryRaw).not.toHaveBeenCalled();
+    expect(second.jobs.enqueue).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ availableAt: new Date(due) }),
     );
   });
 

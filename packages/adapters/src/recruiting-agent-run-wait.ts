@@ -55,6 +55,10 @@ import {
 export { RECRUITING_AGENT_RUN_WAIT_NONCE_PREFIX };
 /** How often a running search is read at the provider (its guide polls every 4 seconds). */
 export const RECRUITING_AGENT_RUN_POLL_MS = 5_000;
+/** A collected search's next delivery check: 2 minutes, doubling, at most 30 minutes. */
+const DELIVERY_CHECK_FIRST_MS = 120_000;
+const DELIVERY_CHECK_MAX_MS = 1_800_000;
+type DeliveryCheck = { at: string; attempts: number };
 const STILL_RUNNING = new Set(["running", "pending", "queued", "in_progress"]);
 
 /** The agent run a wake was started for, read back from its run nonce. */
@@ -399,6 +403,20 @@ export async function waitForRecruitingAgentRun(
   const terminal = peopleSearchRunEnded(mcpObject(saved)?.status);
   const bound = binding?.runId === payload.agentRunId ? binding : undefined;
   const discovery = bound?.requestId && !bound.candidateKeys.length ? bound : undefined;
+  const creation =
+    bound &&
+    effects.find(
+      (effect) => effect.recruitingExaSource && effect.idempotencyKey === bound.creationKey,
+    );
+  // A collected search whose notice had nothing new to deliver is checked again at its own time,
+  // like a read issue's retryAt, instead of on every sweep (stage round M 12-09: finished searches
+  // were re-collected every pass, 755 jobs in 40 minutes, p50 7 s each, mostly holding the thread).
+  const deliveryCheck = (creation?.result as { recruitingDeliveryCheck?: DeliveryCheck } | null)
+    ?.recruitingDeliveryCheck;
+  if (terminal && deliveryCheck && Date.parse(deliveryCheck.at) > now) {
+    await deps.jobs.enqueue(recruitingAgentRunWaitJob(payload, new Date(deliveryCheck.at)));
+    return skipped("delivery check scheduled");
+  }
   // Every bound run, a discovery search or a re-check of named people, is collected by this job
   // once it ends; a re-check is not a discovery, so it must not wait for its stored status.
   const outstanding = bound
@@ -412,11 +430,6 @@ export async function waitForRecruitingAgentRun(
   }
   const readRun =
     deps.readRun ?? ((agentRunId: string) => callPeopleSearchRun({ runId: agentRunId }));
-  const creation =
-    bound &&
-    effects.find(
-      (effect) => effect.recruitingExaSource && effect.idempotencyKey === bound.creationKey,
-    );
   const previous = (creation?.result as { recruitingSearchRead?: ReadObservation } | null)
     ?.recruitingSearchRead;
   const again = (when = now + RECRUITING_AGENT_RUN_POLL_MS) =>
@@ -685,6 +698,9 @@ export async function waitForRecruitingAgentRun(
               ...(binding?.requestId ? { recruitingRequestId: binding.requestId } : {}),
             },
           });
+    if (submitted && observed && bound && deliveryCheck)
+      await tx.$executeRaw`UPDATE external_effects SET result=result - 'recruitingDeliveryCheck'
+        WHERE "idempotencyKey"=${bound.creationKey} AND "spaceId"=${key.spaceId}`;
     if (observed && discovery && (status === "cancelled" || status === "failed"))
       await settleRecruitingSearchReceipt(tx, key, discovery, observed.effectId, false);
     if ((submitted || wakeKey === null) && fulfilledInResults && observed && discovery) {
@@ -694,7 +710,22 @@ export async function waitForRecruitingAgentRun(
     }
     return submitted?.sessionId ?? null;
   });
-  if (!sessionId) return skipped(skipReason);
+  if (!sessionId) {
+    if (observed && bound) {
+      const attempts = (deliveryCheck?.attempts ?? 0) + 1;
+      const next: DeliveryCheck = {
+        at: new Date(
+          now + Math.min(DELIVERY_CHECK_MAX_MS, DELIVERY_CHECK_FIRST_MS * 2 ** (attempts - 1)),
+        ).toISOString(),
+        attempts,
+      };
+      await deps.prisma.$executeRaw`UPDATE external_effects
+        SET result=jsonb_set(result,'{recruitingDeliveryCheck}',${JSON.stringify(next)}::jsonb)
+        WHERE "idempotencyKey"=${bound.creationKey} AND "spaceId"=${thread.spaceId}`;
+      await deps.jobs.enqueue(recruitingAgentRunWaitJob(payload, new Date(next.at)));
+    }
+    return skipped(skipReason);
+  }
   getLogger().info("recruiting.agent_run_wait.woken", { ...payload, status, sessionId });
   // The session sweep drives a session whose input was not taken after a lost wake.
   await deps.events.wakeSessions([sessionId]);
