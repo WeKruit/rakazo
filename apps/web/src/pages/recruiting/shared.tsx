@@ -6,7 +6,7 @@ import type {
   RecruitingCrmTarget,
 } from "@rakazo/contracts";
 import { Button } from "@rakazo/ui-web";
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { Shimmer } from "../../components/ai/primitives";
@@ -14,6 +14,7 @@ import { retryTransientRead } from "../../lib/read-retry";
 import type { RecruitingReadCache } from "../../lib/recruiting-read-cache";
 import {
   createRecruitingReadCache,
+  recruitingOutageRecoveries,
   rememberRecruitingRead,
   savedRecruitingRead,
 } from "../../lib/recruiting-read-cache";
@@ -63,7 +64,12 @@ export function ConnectionState({
   );
 }
 
-type CacheSlot = { cache?: RecruitingReadCache; key?: string };
+type CacheSlot = {
+  cache?: RecruitingReadCache;
+  key?: string;
+  /** How long a landed read stays current without a refresh (TanStack staleTime); data that never changes, such as a sent email's body, passes Infinity. */
+  staleTime?: number;
+};
 
 /**
  * The Shell's display cache for reads every panel repeats, such as the role's CRM binding, so a
@@ -122,6 +128,7 @@ export function useKeyedRead<T>(
     {
       queryKey,
       enabled: key !== null && enabled,
+      ...(slot.staleTime !== undefined ? { staleTime: slot.staleTime } : {}),
       // TanStack Query cancels a query on unmount only when its queryFn reads `signal`
       // (https://tanstack.com/query/v5/docs/framework/react/guides/query-cancellation). Forward it
       // only to loaders that take it, so a remount keeps the in-flight read instead of starting
@@ -165,6 +172,58 @@ export function useKeyedRead<T>(
 }
 
 /**
+ * The keyed read for a paged list: `key` names the list, `loadPage` reads one page after a
+ * cursor, and `loadMore` appends the next page. A live refresh revalidates the pages already
+ * loaded under the same key (TanStack Query infinite queries,
+ * https://tanstack.com/query/v5/docs/framework/react/guides/infinite-queries), so appended rows
+ * stay on screen instead of the list starting over at its first page.
+ */
+export function useKeyedPages<P, C>(
+  key: string | null,
+  loadPage: (cursor: C | undefined, signal?: AbortSignal) => Promise<P>,
+  nextCursor: (page: P) => C | null | undefined,
+  slot: CacheSlot = {},
+  refresh?: unknown,
+) {
+  const cache = useRecruitingQueryCache(slot.cache);
+  const queryKey = ["recruiting", slot.key ?? key, key, "pages"];
+  const read = useInfiniteQuery(
+    {
+      queryKey,
+      enabled: key !== null,
+      initialPageParam: undefined as C | undefined,
+      queryFn: (context) => {
+        const signal = loadPage.length > 1 ? context.signal : undefined;
+        return retryTransientRead(
+          () => loadPage(context.pageParam as C | undefined, signal),
+          signal,
+        );
+      },
+      getNextPageParam: (page: P) => nextCursor(page) ?? undefined,
+    },
+    cache.client,
+  );
+  useRefreshRevalidation(cache, queryKey, key, refresh, read.refetch);
+  const pages = key === null ? undefined : read.data?.pages;
+  const base = {
+    pages,
+    loading: key !== null && read.isPending,
+    failed: read.isError && !read.isFetchNextPageError,
+    hasMore: key !== null && read.hasNextPage,
+    loadMore: () => {
+      if (read.hasNextPage && !read.isFetchingNextPage) void read.fetchNextPage();
+    },
+    loadingMore: read.isFetchingNextPage,
+    moreFailed: read.isFetchNextPageError,
+  };
+  const result = base as typeof base & { fetching: boolean; error: unknown };
+  // Read on demand, as in useKeyedRead: only a caller that reads them re-renders on fetch changes.
+  Object.defineProperty(result, "fetching", { get: () => read.isFetching });
+  Object.defineProperty(result, "error", { get: () => read.error });
+  return result;
+}
+
+/**
  * A live-update signal for a query whose key names its data: a new signal for the same key
  * revalidates it in place (a list, an infinite list or a single read), keeps a fetch in flight
  * and reads once more after it lands. A new key reads by itself.
@@ -182,10 +241,16 @@ export function useRefreshRevalidation(
   const refreshKey = JSON.stringify([key, refresh ?? null]);
   const seenRefresh = useRef(refreshKey);
   const trailing = useRef(false);
+  const seenRecoveries = useRef(recruitingOutageRecoveries());
   useEffect(() => {
     const previous = seenRefresh.current;
     seenRefresh.current = refreshKey;
+    const recoveries = recruitingOutageRecoveries();
+    const recovered = recoveries !== seenRecoveries.current;
+    seenRecoveries.current = recoveries;
     if (key === null || previous === refreshKey || JSON.parse(previous)[0] !== key) return;
+    // Back from an outage: a read from before it may never answer, so it starts again.
+    if (recovered && liveEnabled.current) return void refetch({ cancelRefetch: true });
     // Refetch through the hook's own observer: a scoped clear may have removed the query this
     // render built, and the observer builds it again where an invalidation would find nothing.
     const revalidate = () =>
@@ -334,69 +399,37 @@ export function useCrmPages<O extends PagedOperation>(
 ) {
   type Page = Extract<RecruitingCrmDataOutput, { operation: O }>;
   const pageInput = input ? ({ ...input, limit: FIRST_PAGE } as CrmInput<O>) : null;
-  const first = useCrmData(crm, operation, pageInput, scope);
   const request = crmRequest(crm, operation, pageInput);
-  const identity = request
-    ? JSON.stringify([scope.spaceId, request, scope.refreshSignal, scope.reload])
-    : null;
-  const [more, setMore] = useState<{
-    identity: string;
-    items: PagedItem[];
-    offsets: Array<[string, number]>;
-    next: NextPage;
-    loading?: boolean;
-    failed?: boolean;
-  }>();
-  const latest = useRef(identity);
-  latest.current = identity;
-  const extra = more && more.identity === identity ? more : undefined;
-  const firstPage = first.data as PagedPage | undefined;
-  const seen = new Set(firstPage?.items.map(itemId));
-  const next = extra ? extra.next : firstPage ? nextPage(firstPage) : null;
-  const itemOffsets = new Map<string, number>([
-    ...(firstPage && typeof firstPage.offset === "number"
-      ? firstPage.items.map((item): [string, number] => [itemId(item), firstPage.offset!])
-      : []),
-    ...(extra?.offsets ?? []),
-  ]);
-  const merged = firstPage && {
-    ...firstPage,
-    items: extra
-      ? [...firstPage.items, ...extra.items.filter((item) => !seen.has(itemId(item)))]
-      : firstPage.items,
-  };
-  const loadMore = () => {
-    if (!request || !identity || !next || extra?.loading) return;
-    const base = { identity, items: extra?.items ?? [], offsets: extra?.offsets ?? [], next };
-    setMore({ ...base, loading: true });
-    retryTransientRead(() => readCrm({ ...request, ...next } as CrmRequest<O>))
-      .then((value) => {
-        if (latest.current !== identity) return;
-        const page = value as unknown as PagedPage;
-        setMore({
-          identity,
-          items: [...base.items, ...page.items],
-          offsets: [
-            ...base.offsets,
-            ...(typeof page.offset === "number"
-              ? page.items.map((item): [string, number] => [itemId(item), page.offset!])
-              : []),
-          ],
-          next: nextPage(page),
-        });
-      })
-      .catch(() => {
-        if (latest.current === identity) setMore({ ...base, failed: true });
-      });
-  };
+  const read = useKeyedPages<PagedPage, Exclude<NextPage, null>>(
+    request ? JSON.stringify([scope.spaceId, request]) : null,
+    async (next) =>
+      (await readCrm({ ...request!, ...next } as CrmRequest<O>)) as unknown as PagedPage,
+    nextPage,
+    request ? tabCacheSlot(scope, ["crm-pages", scope.spaceId, request]) : {},
+    [scope.refreshSignal, scope.reload],
+  );
+  const pages = read.pages ?? [];
+  const seen = new Set<string>();
+  const items = pages.flatMap((page) =>
+    page.items.filter((item) => !seen.has(itemId(item)) && Boolean(seen.add(itemId(item)))),
+  );
+  const itemOffsets = new Map<string, number>(
+    pages.flatMap((page) =>
+      typeof page.offset === "number"
+        ? page.items.map((item): [string, number] => [itemId(item), page.offset!])
+        : [],
+    ),
+  );
+  const merged = pages[0] && { ...pages[0], items };
   return {
-    ...first,
+    loading: read.loading,
+    failed: read.failed,
     data: merged as unknown as Page | undefined,
     itemOffsets,
-    hasMore: next !== null,
-    loadMore,
-    loadingMore: Boolean(extra?.loading),
-    moreFailed: Boolean(extra?.failed),
+    hasMore: read.hasMore,
+    loadMore: read.loadMore,
+    loadingMore: read.loadingMore,
+    moreFailed: read.moreFailed,
   };
 }
 

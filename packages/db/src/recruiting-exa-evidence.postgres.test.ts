@@ -33,6 +33,7 @@ import {
 } from "../../adapters/src/recruiting-agent-run-wait.js";
 import { executeRecruitingFeedback } from "../../adapters/src/recruiting-feedback.js";
 import { saveRecruitingPeopleSearch } from "../../adapters/src/recruiting-tools.js";
+import { recruitingRoundCsv } from "../../adapters/src/turn-end-guard.js";
 import {
   logicalHref,
   mcpFetch,
@@ -697,16 +698,11 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
         throw new Error("Unexpected search operation");
       });
       const connector = new McpConnector(prisma, {} as never, { network: TEST_NETWORK });
-      const deliveredCsv = new Map<string, string>();
       const deps = {
         prisma,
         jobs: { enqueue: vi.fn(async () => {}) },
         events: { wakeSessions: vi.fn(async () => {}) },
-        artifacts: { put: async (file: {mimeType: string; bytes: Uint8Array}) => {
-          const id = crypto.randomUUID();
-          if (file.mimeType === "text/csv") deliveredCsv.set(id, Buffer.from(file.bytes).toString("utf8"));
-          return {id};
-        } } as never,
+        artifacts: { put: async () => ({ id: crypto.randomUUID() }) } as never,
       };
       const check = (now: number) =>
         waitForRecruitingAgentRun(
@@ -1311,10 +1307,10 @@ describePostgres("Exa qualification and replacement calibration (PostgreSQL)", (
           const message = await prisma.message.findFirstOrThrow({
             where: {threadId: f.thread.id, clientNonce: {startsWith: "recruiting-round-list:"}},
           });
-          const blocks = message.blocks as {kind: string; text?: string; artifactId?: string}[];
-          const file = blocks.find(b=>b.kind==="file");
-          const storedFile = await prisma.artifact.findUniqueOrThrow({where: {id: file!.artifactId!}});
-          const csv = parseCsv(deliveredCsv.get(storedFile.storageKey)!);
+          const blocks = message.blocks as {kind: string; text?: string; recruitingRoundList?: {roundId?: string}}[];
+          // The round's spreadsheet is built when the recruiter downloads it.
+          const roundId = blocks.find(b=>b.recruitingRoundList)?.recruitingRoundList?.roundId;
+          const csv = parseCsv((await recruitingRoundCsv(prisma, actor, {threadId: f.thread.id, roundId: roundId!})).csv);
           const chat = blocks.find(b=>b.kind==="text")!.text!;
           expect(chat).toContain("本轮");
           expect(chat).not.toContain("本次请求已核实达标");

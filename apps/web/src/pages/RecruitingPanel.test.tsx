@@ -3091,7 +3091,7 @@ it("clears the selected CRM receipt when a new binding replaces a filtered-out c
   expect(view.container.textContent).not.toContain(synced.crm.receipt!.candidate_id);
 });
 
-it("refreshes CRM source receipts without new discoveries and ignores a late older refresh", async () => {
+it("refreshes CRM source receipts without new discoveries and reads again after a refresh in flight", async () => {
   const f = rawResultsFixture();
   const pending = { ...crmSync("pending"), effectId: "crm-import" };
   const synced = { ...crmSync("synced"), effectId: pending.effectId };
@@ -3141,13 +3141,15 @@ it("refreshes CRM source receipts without new discoveries and ignores a late old
     ...sourcePage,
     items: [{ ...sourcePage.items[0]!, crmImports: [synced] }],
   });
+  // A refresh while the sources are read keeps that read and reads once more after it lands.
   await view.click("Refresh");
+  expect(api.listCandidateSources).toHaveBeenCalledTimes(2);
+  await act(async () => finishOlder(sourcePage));
   expect(api.listCandidateSources).toHaveBeenCalledTimes(3);
   expect(details.isConnected).toBe(true);
   expect(details.open).toBe(true);
   expect(details.textContent).toContain("Synced");
   expect(details.textContent).toContain(synced.receipt!.candidate_id);
-  await act(async () => finishOlder(sourcePage));
   expect(details.textContent).toContain(synced.receipt!.membership_id);
   expect(details.textContent).not.toContain("Pending approval");
 });
@@ -3208,8 +3210,9 @@ it("omits stale current CRM details for an excluded selection while refreshing i
     ),
   ).toBe(true);
   expect(details.isConnected && details.open).toBe(true);
-  expect(details.textContent).toContain(synced.crm.receipt!.membership_id);
+  // The source read in flight lands, then one more read brings the synced receipt.
   await act(async () => finishOlder(sources));
+  expect(details.textContent).toContain(synced.crm.receipt!.membership_id);
   expect(details.textContent).not.toContain("Pending approval");
   expect(view.container.querySelector('[aria-label="Candidate pipeline"]')).toBeNull();
   api.listCandidates.mockResolvedValue({ ...candidatePage([synced]), crmTarget: target });
@@ -5686,8 +5689,10 @@ it("refreshes saved sources when new discoveries arrive and ignores the replaced
     nextCursor: null,
   });
   await view.click("Refresh");
-  expect(api.listCandidateSources).toHaveBeenCalledTimes(2);
+  // The read in flight is kept; its denial is replaced by the read that follows it.
+  expect(api.listCandidateSources).toHaveBeenCalledTimes(1);
   await act(async () => deny(new ORPCError("FORBIDDEN")));
+  expect(api.listCandidateSources).toHaveBeenCalledTimes(2);
   expect(view.container.textContent).toContain("raw-person");
   expect(view.container.querySelector('[role="alert"]')).toBeNull();
 });

@@ -365,7 +365,8 @@ export async function uncollectedRecruitingSearches(
            Prisma.sql`r."botId"`,
            Prisma.sql`concat(${RECRUITING_AGENT_RUN_WAIT_NONCE_PREFIX}::text,e.result#>>'{recruitingSearchBinding,runId}',':ended')`,
          )}) w
-           WHERE w.status='failed' OR (w.status='completed' AND NOT e.result ? 'recruitingTargetMetInResults'))
+           WHERE w.status='failed' OR (w.status='completed' AND NOT e.result ? 'recruitingTargetMetInResults'
+             AND NOT e.result ? 'recruitingDeliverySettled'))
          AND NOT EXISTS (SELECT 1 FROM recruiting_calibration_rounds listed
            JOIN external_effects publication ON publication.id=listed."effectId" AND publication.status='completed'
              AND publication.request->>'requestId'=e.result#>>'{recruitingSearchBinding,requestId}'
@@ -389,8 +390,8 @@ export async function uncollectedRecruitingSearches(
          concat('work_estimate:', e.result #>> '{recruitingSearchBinding,runId}') AND estimate.status='cancelled')
        ${
          dueAt
-           ? Prisma.sql`AND (e.result ? 'recruitingTerminalEffectId'
-         OR COALESCE(e.result#>>'{recruitingSearchRead,issue,retryAt}','') <= ${dueAt.toISOString()})`
+           ? Prisma.sql`AND COALESCE(CASE WHEN e.result ? 'recruitingTerminalEffectId'
+         THEN e.result#>>'{recruitingDeliveryCheck,at}' ELSE e.result#>>'{recruitingSearchRead,issue,retryAt}' END,'') <= ${dueAt.toISOString()}`
            : Prisma.empty
 }
        ${creationKey ? Prisma.sql`AND e."idempotencyKey"=${creationKey}` : Prisma.empty}

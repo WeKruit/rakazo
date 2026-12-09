@@ -1,12 +1,10 @@
-import { createHash } from "node:crypto";
 import type { JsonValue } from "@earendil-works/pi-agent-core";
 import type { ArtifactStore, ConnectorTool } from "@rakazo/adapter-kit";
 import { recruitingAgentRunWaitJob, recruitingQuickSearchJob } from "@rakazo/adapter-kit";
 import { RecruitingRequestProgressSchema, RecruitingResearchToolInputSchema, recruitingSearchBudgetStatus } from "@rakazo/contracts";
-import { isBackgroundRunTrigger, messageBlockForArtifact } from "@rakazo/core";
+import { isBackgroundRunTrigger } from "@rakazo/core";
 import type { PlannedCalibrationRound, Prisma } from "@rakazo/db";
 import {
-  createResearchArtifact,
   RecruitingCalibrationRoundError,
   RecruitingDiscoveryDeferred,
   readRecruitingAssessments,
@@ -167,15 +165,14 @@ async function repaired(
   return args;
 }
 
-/** The round's list text and spreadsheet, built and stored before the round's rows are locked. */
+/** The round's list text, built before the round's rows are locked. The spreadsheet is built
+ * from the same records when the recruiter downloads it (recruitingRoundCsv). */
 async function preparedRound(
   deps: RecruitingToolDeps,
   turn: RecruitingTurn,
   input: { groupOf?: Record<string, string> },
   round: PlannedCalibrationRound,
   chinese: boolean,
-  artifacts: ArtifactStore,
-  rememberStorageKey: (key: string) => void,
 ) {
   const delivery = await recruitingRoundDelivery(deps.prisma, {
     roleTitle: round.roleTitle,
@@ -193,21 +190,7 @@ async function preparedRound(
       ]),
     ),
   });
-  const bytes = Buffer.from(delivery.csv, "utf8");
-  const name = `${round.calibrationSample ? "calibration" : "candidates"}-round-${round.round}.csv`;
-  const mimeType = "text/csv";
-  const stored = await artifacts.put({ name, mimeType, bytes }, turn.context);
-  rememberStorageKey(stored.id);
-  return {
-    text: delivery.text,
-    file: {
-      name,
-      mimeType,
-      size: bytes.byteLength,
-      hash: createHash("sha256").update(bytes).digest("hex"),
-      storageKey: stored.id,
-    },
-  };
+  return { text: delivery.text };
 }
 
 /** Post the numbered list within the same transaction as the round and ledger receipt. */
@@ -218,11 +201,6 @@ async function shownRound(
   round: PlannedCalibrationRound,
   prepared: Awaited<ReturnType<typeof preparedRound>>,
 ) {
-  const row = await createResearchArtifact(tx, turn.actor, turn.run, turn.thread, {
-    ...prepared.file,
-    clientNonce: `calibration-csv:${effectId}`,
-  });
-  const attachment = messageBlockForArtifact(row);
   // No count under the list or in the receipt: the role's count is request_state's alone (a count
   // written into the chat or a receipt went stale as later checks landed, and agents read it back
   // over the live count; big-ask plays 12-08: 45 vs 81).
@@ -230,7 +208,7 @@ async function shownRound(
     tx,
     turn.run,
     "bot",
-    [{ kind: "text", text: prepared.text, recruitingRoundList: { roundId: effectId } }, attachment],
+    [{ kind: "text", text: prepared.text, recruitingRoundList: { roundId: effectId } }],
     turn.run.trigger === "bot_message" ? false : undefined,
     `recruiting-round-list:${effectId}`,
   );
@@ -242,7 +220,6 @@ async function shownRound(
         threadId: turn.run.threadId,
         roleId: round.roleId,
         listed: round.candidateKeys.length,
-        artifactId: attachment.artifactId,
       },
     },
   };
@@ -298,23 +275,9 @@ async function replayRound(
         array_contains: [{ kind: "text", recruitingRoundList: { roundId: stored.id } }],
       },
     },
-    select: { id: true, blocks: true },
+    select: { id: true },
   });
   if (!message) throw new Error("This recorded round has no visible list in this role chat.");
-  const file = Array.isArray(message.blocks)
-    ? message.blocks.find(
-        (block) =>
-          block &&
-          typeof block === "object" &&
-          !Array.isArray(block) &&
-          block.kind === "file" &&
-          block.mimeType === "text/csv",
-      )
-    : undefined;
-  const artifactId =
-    file && typeof file === "object" && !Array.isArray(file) && typeof file.artifactId === "string"
-      ? file.artifactId
-      : undefined;
   return roundOutcome({
     ...result,
     shownToRecruiter: {
@@ -322,7 +285,6 @@ async function replayRound(
       threadId: turn.run.threadId,
       roleId: result.roleId,
       listed: result.candidateKeys.length,
-      ...(artifactId ? { artifactId } : {}),
     },
   });
 }
@@ -472,7 +434,6 @@ export function researchTool(deps: RecruitingToolDeps): ActionToolDefinition {
               if (isBackgroundRunTrigger(turn.run.trigger))
                 throw new Error("This operation requires a visible role conversation.");
               const chinese = (input.replyLanguage ?? await turnLanguage(deps, turn)) === "zh";
-              let storageKey: string | undefined;
               return (await saveRecruitingCalibrationRound(
                 deps.prisma,
                 research.actor,
@@ -482,10 +443,7 @@ export function researchTool(deps: RecruitingToolDeps): ActionToolDefinition {
                   effectRequest: effect.request,
                 },
                 input,
-                (round) =>
-                  preparedRound(deps, turn, input, round, chinese, artifacts, (key) => {
-                    storageKey = key;
-                  }),
+                (round) => preparedRound(deps, turn, input, round, chinese),
                 async (tx, round, prepared) => {
                   try {
                     const posted = await shownRound(tx, turn, effect.effectId, round, prepared);
@@ -498,18 +456,7 @@ export function researchTool(deps: RecruitingToolDeps): ActionToolDefinition {
                     );
                   }
                 },
-              ).catch(async (error) => {
-                if (storageKey) {
-                  // A lost commit acknowledgement may still own the file. Delete bytes only
-                  // after the database confirms that the round did not retain them.
-                  const saved = await deps.prisma.artifact
-                    .count({ where: { spaceId: turn.run.spaceId, storageKey } })
-                    .catch(() => null);
-                  if (saved === 0)
-                    await artifacts.remove(storageKey, turn.context).catch(() => undefined);
-                }
-                throw error;
-              })) as ToolOutput;
+              )) as ToolOutput;
             }
             if (input.operation === "save_search")
               return (await saveRecruitingPeopleSearch(

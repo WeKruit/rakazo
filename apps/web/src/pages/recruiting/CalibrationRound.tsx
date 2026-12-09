@@ -368,6 +368,26 @@ export function CalibrationRoundCard({
               }
         }
       />
+      {roundId && (
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={async () => {
+            // Built from the saved records at download time; nothing is stored when a list posts.
+            const file = await rpc.recruiting.roundCsv({ ...target, roundId });
+            const url = URL.createObjectURL(
+              new Blob([file.csv], { type: "text/csv;charset=utf-8" }),
+            );
+            const link = document.createElement("a");
+            link.href = url;
+            link.download = file.name;
+            link.click();
+            URL.revokeObjectURL(url);
+          }}
+        >
+          <Trans>Download CSV</Trans>
+        </Button>
+      )}
       {original && (
         <details>
           <summary>

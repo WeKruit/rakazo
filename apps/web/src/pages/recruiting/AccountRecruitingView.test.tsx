@@ -1162,6 +1162,37 @@ it("shows the interview calendar for arrived roles and marks only the rest as lo
   }
 });
 
+it("keeps the page on screen through a live refresh while the fresh read runs", async () => {
+  // The read key carried the live refresh, so each update blanked the page and remounted it.
+  read.mockResolvedValueOnce(data).mockImplementation(() => new Promise(() => {}));
+  const container = document.createElement("div");
+  const pageRoot = createRoot(container);
+  const page = (refreshSignal: number) => (
+    <MemoryRouter initialEntries={["/app?view=shortlist&role=two"]}>
+      <AccountRecruitingView
+        spaceId="space"
+        accountKey="account"
+        groups={[]}
+        bots={[]}
+        refreshSignal={refreshSignal}
+        onOpenNavigation={() => {}}
+        onOpenConnections={() => {}}
+      />
+    </MemoryRouter>
+  );
+  try {
+    await act(async () => pageRoot.render(page(0)));
+    const roleOptions = () =>
+      [...container.querySelectorAll("option")].map((option) => option.textContent);
+    expect(roleOptions()).toContain("Role two");
+    await act(async () => pageRoot.render(page(1)));
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(roleOptions()).toContain("Role two");
+  } finally {
+    await act(async () => pageRoot.unmount());
+  }
+});
+
 it("groups Contacts and Shortlist under Candidates and keeps selected-role context links", async () => {
   read.mockResolvedValue(data);
   const container = document.createElement("div");

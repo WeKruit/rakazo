@@ -1955,6 +1955,7 @@ msgstr "Descargar {name}"
 msgid "Download {title}"
 msgstr ""
 
+#: src/pages/recruiting/CalibrationRound.tsx
 #: src/pages/recruiting/RecruitingAnalytics.tsx
 msgid "Download CSV"
 msgstr ""

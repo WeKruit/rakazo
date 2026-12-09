@@ -30,7 +30,7 @@ vi.mock("@lingui/react/macro", () => ({
 import { ContactsTab } from "./ContactsTab";
 import { InterviewTab } from "./InterviewTab";
 import { InboxTab, SequenceTab } from "./index";
-import { useKeyedRead } from "./shared";
+import { useKeyedPages, useKeyedRead } from "./shared";
 
 const LATENCY = 300;
 const ORG = "00000000-0000-4000-8000-000000000001";
@@ -363,6 +363,34 @@ it("keeps a shared-cache read in flight through the shell's live revalidation", 
   expect(load).toHaveBeenCalledTimes(2);
   await act(async () => pending[1]!("46 people"));
   expect(container.textContent).toBe("46 people");
+  cleanup = async () => {
+    await act(async () => root.unmount());
+    container.remove();
+  };
+});
+
+it("keeps appended pages through a live refresh and revalidates them in place", async () => {
+  // Paged lists kept the refresh in their own key, so each live update dropped every page loaded
+  // with Load more and the list started over at its first page.
+  const load = vi.fn(async (cursor: number | undefined) => ({
+    rows: [`row ${cursor ?? 0}`],
+    next: cursor === undefined ? 1 : null,
+  }));
+  let more: (() => void) | undefined;
+  function Rows({ refresh }: { refresh: number }) {
+    const read = useKeyedPages("pages", load, (page) => page.next, {}, refresh);
+    more = read.loadMore;
+    return <p>{read.pages?.flatMap((page) => page.rows).join(", ") ?? "loading"}</p>;
+  }
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  await act(async () => root.render(<Rows refresh={0} />));
+  await act(async () => more!());
+  expect(container.textContent).toBe("row 0, row 1");
+  await act(async () => root.render(<Rows refresh={1} />));
+  expect(container.textContent).toBe("row 0, row 1");
+  expect(load.mock.calls.map(([cursor]) => cursor)).toEqual([undefined, 1, undefined, 1]);
   cleanup = async () => {
     await act(async () => root.unmount());
     container.remove();

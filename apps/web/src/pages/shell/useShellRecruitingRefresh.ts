@@ -58,8 +58,13 @@ export function useShellRecruitingRefresh({
     const queue = createCoalescedRefresh(
       () => {
         lastRecruitingRefreshAt.current = Date.now();
+        const afterOutage = recruitingOutage.current;
         recruitingOutage.current = false;
-        revalidateRecruitingReads(recruitingReadCache.current, recruitingRefreshScope.current);
+        revalidateRecruitingReads(
+          recruitingReadCache.current,
+          recruitingRefreshScope.current,
+          afterOutage,
+        );
         setRecruitingRefresh((value) => value + 1);
       },
       { windowMs: 1_000 },
