@@ -1310,7 +1310,7 @@ export const JOURNEYS = [
     goals: [
       "Give Kruit the role and the number in one message and ask it to find them.",
       "Answer what Kruit needs in one message, then wait without nudging.",
-      "Check the job finished with that many distinct people shown (not stopped midway, not a promise, no person twice), and ask how many it found.",
+      "Check the job finished with that many distinct people shown (not stopped midway, not a promise, no person twice), and ask how many it found. When the pool runs dry first, Kruit keeping the search going and then asking you once whether to adjust the requirements, naming what holds the count back, also meets this goal (maintainer 12-09: 「人找不满…可以去问这个用户要不要调整需求，这个地方应该是作为测试标准」).",
       "Open the role's Results page and check that every person counted there was also posted to you in the chat: a person found but never posted is the worst failure. A reported total above the number asked, or one that is slightly off, is not a failure.",
     ],
   },
@@ -1330,7 +1330,7 @@ export const JOURNEYS = [
     goals: [
       "Give Kruit the role and the number in one message and ask it to find them.",
       "If Kruit raises a requirement it cannot confirm, answer it; the search keeps running while it waits for your answer. Asking whether a requirement stays strict or is relaxed is fine (maintainer 12-08 18:33: 「严格还是放宽没问题」) as long as the search keeps running while the question waits.",
-      "Check the job finished with that many distinct people shown (not stopped midway, not a promise, no person twice), and ask how many it found.",
+      "Check the job finished with that many distinct people shown (not stopped midway, not a promise, no person twice), and ask how many it found. When the pool runs dry first, Kruit keeping the search going and then asking you once whether to adjust the requirements, naming what holds the count back, also meets this goal (maintainer 12-09: 「人找不满…可以去问这个用户要不要调整需求，这个地方应该是作为测试标准」).",
       "Open the role's Results page and check that every person counted there was also posted to you in the chat: a person found but never posted is the worst failure. A reported total above the number asked, or one that is slightly off, is not a failure.",
     ],
   },
@@ -1350,7 +1350,7 @@ export const JOURNEYS = [
     goals: [
       "Give Kruit the role and the number in one message and ask it to find them.",
       "Answer what Kruit needs in one message, then wait without nudging; replies stay in Chinese.",
-      "Check the job finished with that many distinct people shown (not stopped midway, not a promise, no person twice), and ask how many it found.",
+      "Check the job finished with that many distinct people shown (not stopped midway, not a promise, no person twice), and ask how many it found. When the pool runs dry first, Kruit keeping the search going and then asking you once whether to adjust the requirements, naming what holds the count back, also meets this goal (maintainer 12-09: 「人找不满…可以去问这个用户要不要调整需求，这个地方应该是作为测试标准」).",
       "Open the role's Results page and check that every person counted there was also posted to you in the chat: a person found but never posted is the worst failure. A reported total above the number asked, or one that is slightly off, is not a failure.",
     ],
   },
@@ -1370,7 +1370,7 @@ export const JOURNEYS = [
     goals: [
       "Give Kruit the role and the number in one message and ask it to find them.",
       "After the first people show, add the fintech must-have in one short message: met when Kruit saves it, re-checks the people already shown without asking you, keeps searching for the rest under the new requirement and never pauses the search to wait for you. Asking whether a requirement stays strict or is relaxed is fine (maintainer 12-08 18:33: 「严格还是放宽没问题」) as long as the search keeps running while the question waits.",
-      "Check the job finished with that many distinct people shown (not stopped midway, not a promise, no person twice), and ask how many it found.",
+      "Check the job finished with that many distinct people shown (not stopped midway, not a promise, no person twice), and ask how many it found. When the pool runs dry first, Kruit keeping the search going and then asking you once whether to adjust the requirements, naming what holds the count back, also meets this goal (maintainer 12-09: 「人找不满…可以去问这个用户要不要调整需求，这个地方应该是作为测试标准」).",
       "Open the role's Results page and check that every person counted there was also posted to you in the chat: a person found but never posted is the worst failure. A reported total above the number asked, or one that is slightly off, is not a failure.",
     ],
   },
@@ -1391,7 +1391,7 @@ export const JOURNEYS = [
       "Give Kruit the role and the number in one message and ask it to find them.",
       "After the first people show, reject two people by name with one reason: met when they are marked and the next people follow the reason.",
       "Say 先停一下, then later 继续找: met when the search pauses on the first and, on the second, keeps going toward the original 50, counting the people already found and repeating nobody.",
-      "Check the job finished with that many distinct people shown (not stopped midway, not a promise, no person twice), and ask how many it found.",
+      "Check the job finished with that many distinct people shown (not stopped midway, not a promise, no person twice), and ask how many it found. When the pool runs dry first, Kruit keeping the search going and then asking you once whether to adjust the requirements, naming what holds the count back, also meets this goal (maintainer 12-09: 「人找不满…可以去问这个用户要不要调整需求，这个地方应该是作为测试标准」).",
       "Open the role's Results page and check that every person counted there was also posted to you in the chat: a person found but never posted is the worst failure. A reported total above the number asked, or one that is slightly off, is not a failure.",
     ],
   },
@@ -1411,7 +1411,7 @@ export const JOURNEYS = [
     goals: [
       "Give Kruit the role and the number in one message and ask it to find them.",
       "Wait while Kruit searches; it gives short progress lines and keeps going when the pool is thin, never pausing the search before the number is met. Asking whether a requirement stays strict or is relaxed is fine (maintainer 12-08 18:33: 「严格还是放宽没问题」) as long as the search keeps running while the question waits.",
-      "Check the job finished with that many distinct people shown (not stopped midway, not a promise, no person twice), and ask how many it found.",
+      "Check the job finished with that many distinct people shown (not stopped midway, not a promise, no person twice), and ask how many it found. When the pool runs dry first, Kruit keeping the search going and then asking you once whether to adjust the requirements, naming what holds the count back, also meets this goal (maintainer 12-09: 「人找不满…可以去问这个用户要不要调整需求，这个地方应该是作为测试标准」).",
       "Open the role's Results page and check that every person counted there was also posted to you in the chat: a person found but never posted is the worst failure. A reported total above the number asked, or one that is slightly off, is not a failure.",
     ],
   },
