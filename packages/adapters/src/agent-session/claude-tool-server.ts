@@ -181,6 +181,7 @@ export function createClaudeToolServer(
     address: string,
     source: { messageId: string; materialMessageId?: string; originalRequestId?: string | null },
     opening?: boolean,
+    deliveredId?: string,
   ) => void,
 ) {
   const server = createSdkMcpServer({ name: "recruiting", alwaysLoad: true });
@@ -293,7 +294,7 @@ export function createClaudeToolServer(
               _meta: { "anthropic/alwaysLoad": true },
               name: "new_role",
               description:
-                "Open the role for a clear new hiring assignment, an explicit opening request or the recruiter's agreement. A request for candidates authorizes the hiring assignment even when only its attached job description names the employer or position. Identify the position from the file and use its existing role when it has one. Clarify an ambiguous role or an attachment without an instruction. Send the original assignment to the returned role address with native SendMessage.",
+                "Open the role for a clear new hiring assignment, an explicit opening request or the recruiter's agreement. A request for candidates authorizes the hiring assignment even when only its attached job description names the employer or position. Identify the position from the file and use its existing role when it has one. Clarify an ambiguous role or an attachment without an instruction. It delivers the original assignment to the role (assignmentDispatched); when that is false, send it to the returned role address with native SendMessage.",
               inputSchema: {
                 type: "object" as const,
                 properties: {
@@ -329,6 +330,7 @@ export function createClaudeToolServer(
   ListToolsResultSchema.parse(catalog);
   server.instance.server.setRequestHandler(ListToolsRequestSchema, async () => catalog);
 
+  const slowPhases = new Map<string, { started: number; guard: number }>();
   async function invoke(
     name: string,
     toolId: string,
@@ -344,6 +346,7 @@ export function createClaudeToolServer(
       namespace: invocationId,
       key,
     });
+    const executeAt = Date.now();
     const result = await t.execute(
       toolId,
       t.prepareArguments ? t.prepareArguments(args) : args,
@@ -379,6 +382,7 @@ export function createClaudeToolServer(
       context,
     );
     const isError = toolResultError(result) !== undefined;
+    const afterAt = Date.now();
     const patch = await config.afterTool(
       {
         lane: "main",
@@ -393,7 +397,18 @@ export function createClaudeToolServer(
       context,
     );
     if (patch?.content) result.content = patch.content;
+    const endedAt = Date.now();
     await run.ended(name, toolId, result, isError);
+    // Each phase of a tool call that took a second or more, by name, to find where the time goes.
+    const phases = {
+      ...slowPhases.get(toolId),
+      execute: afterAt - executeAt,
+      afterTool: endedAt - afterAt,
+      ended: Date.now() - endedAt,
+    };
+    slowPhases.delete(toolId);
+    if (Object.values(phases).reduce((sum, ms) => sum + ms, 0) >= 1000)
+      getLogger().info("recruiting.tool.slow", { tool: name, operation: args.operation, ...phases });
     return result;
   }
 
@@ -487,13 +502,16 @@ export function createClaudeToolServer(
     } catch (error) {
       return decision("deny", error instanceof Error ? error.message : "Invalid tool input.");
     }
+    const startedAt = Date.now();
     await run.started(name, id, args);
+    const guardAt = Date.now();
     const guard = await config.checkTool({
       runId: run.id,
       toolCallId: id,
       toolName: name,
       args: args as Record<string, JsonValue>,
     });
+    slowPhases.set(id, { started: guardAt - startedAt, guard: Date.now() - guardAt });
     if (guard) return decision("deny", guard.reason);
     if (name === "ask_user" && peer.title === "kruit" && run.answer?.toolCallId !== id) {
       const original = source();
@@ -664,13 +682,17 @@ export function createClaudeToolServer(
         throw new Error("A role needs its title and original request.");
       const { reviewedTitle, ...source } = req;
       const role = await peer.openRole(reviewedTitle ?? item.args.title, source, item.run.showRole);
-      bindSource?.(item.run.id, role.address, source, true);
-      // The new role's session starts while Kruit writes the assignment; SendMessage's hook waits
-      // for it to come online (prepareSend), so the start overlaps that model step.
-      void peer.prepareSend(role.address, item.run.signal).catch((error: unknown) =>
-        getLogger().warn("recruiting.role.start_failed", { address: role.address, error: String(error) }));
+      // The original request goes to the role as it opens, so the role starts on it while Kruit
+      // answers the recruiter (round G 12-09).
+      const delivered = await peer.deliverOpening(role, source).catch((error: unknown) => {
+        getLogger().warn("recruiting.role.start_failed", { address: role.address, error: String(error) });
+        return undefined;
+      });
+      bindSource?.(item.run.id, role.address, source, true, delivered);
+      if (!delivered)
+        void peer.prepareSend(role.address, item.run.signal).catch(() => undefined);
       return {
-        content: [{ type: "text", text: JSON.stringify({ ...role, assignmentDispatched: false }) }],
+        content: [{ type: "text", text: JSON.stringify({ ...role, assignmentDispatched: Boolean(delivered) }) }],
       };
     }
     if (item.approvedEffectId) {
