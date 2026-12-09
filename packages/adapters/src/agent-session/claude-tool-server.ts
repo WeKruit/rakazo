@@ -330,6 +330,7 @@ export function createClaudeToolServer(
   ListToolsResultSchema.parse(catalog);
   server.instance.server.setRequestHandler(ListToolsRequestSchema, async () => catalog);
 
+  const slowPhases = new Map<string, { started: number; guard: number }>();
   async function invoke(
     name: string,
     toolId: string,
@@ -345,6 +346,7 @@ export function createClaudeToolServer(
       namespace: invocationId,
       key,
     });
+    const executeAt = Date.now();
     const result = await t.execute(
       toolId,
       t.prepareArguments ? t.prepareArguments(args) : args,
@@ -380,6 +382,7 @@ export function createClaudeToolServer(
       context,
     );
     const isError = toolResultError(result) !== undefined;
+    const afterAt = Date.now();
     const patch = await config.afterTool(
       {
         lane: "main",
@@ -394,7 +397,18 @@ export function createClaudeToolServer(
       context,
     );
     if (patch?.content) result.content = patch.content;
+    const endedAt = Date.now();
     await run.ended(name, toolId, result, isError);
+    // Each phase of a tool call that took a second or more, by name, to find where the time goes.
+    const phases = {
+      ...slowPhases.get(toolId),
+      execute: afterAt - executeAt,
+      afterTool: endedAt - afterAt,
+      ended: Date.now() - endedAt,
+    };
+    slowPhases.delete(toolId);
+    if (Object.values(phases).reduce((sum, ms) => sum + ms, 0) >= 1000)
+      getLogger().info("recruiting.tool.slow", { tool: name, operation: args.operation, ...phases });
     return result;
   }
 
@@ -488,13 +502,16 @@ export function createClaudeToolServer(
     } catch (error) {
       return decision("deny", error instanceof Error ? error.message : "Invalid tool input.");
     }
+    const startedAt = Date.now();
     await run.started(name, id, args);
+    const guardAt = Date.now();
     const guard = await config.checkTool({
       runId: run.id,
       toolCallId: id,
       toolName: name,
       args: args as Record<string, JsonValue>,
     });
+    slowPhases.set(id, { started: guardAt - startedAt, guard: Date.now() - guardAt });
     if (guard) return decision("deny", guard.reason);
     if (name === "ask_user" && peer.title === "kruit" && run.answer?.toolCallId !== id) {
       const original = source();
