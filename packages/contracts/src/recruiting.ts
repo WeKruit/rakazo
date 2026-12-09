@@ -388,7 +388,7 @@ const RecruitingCandidateEvidenceReference = {
   rowIndex: z.number().int().nonnegative(),
   artifactRef: RecruitingArtifactRefSchema,
 };
-/** A calibration round shows ten people, or every fitting person the searches found when fewer fit. */
+/** The calibration sample is the first ten people shown; they are shown as each search returns them. */
 export const RECRUITING_CALIBRATION_ROUND_SIZE = 10;
 export const RECRUITING_SEARCH_TARGET_MAX = 10_000;
 
@@ -1468,6 +1468,13 @@ export type RecruitingCandidateSubsetResult = z.infer<typeof RecruitingCandidate
 export const RECRUITING_PERSON_TABS = ["profile", "emails", "interview", "notes", "resume"] as const;
 export const RecruitingCandidatesToolInputSchema = z.discriminatedUnion("operation", [
   z.strictObject({ operation: z.literal("latest_report"), roleId: RecruitingId.optional() }),
+  // The role's current find-N request: the server's count and the people behind it.
+  z.strictObject({
+    operation: z.literal("request_state"),
+    roleId: RecruitingId.optional(),
+    detail: z.enum(["concise", "detailed"]).optional()
+      .describe("concise: counts and the counted people not yet shown in chat; detailed: also every counted and pending person."),
+  }),
   ListRecruitingCandidatesInput.pick({ query: true, cursor: true, sort: true }).extend({
     operation: z.literal("list"),
     limit: z.number().int().min(1).max(200).optional(),
