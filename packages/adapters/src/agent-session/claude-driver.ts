@@ -1282,6 +1282,23 @@ async function runClaudeQuery(
     const idleMs = endpoint.recruiting ? RECRUITING_IDLE_MS : SESSION_HOST_TIMING.idleEvictMs;
     const idle = () => !run && !submitted.size && Date.now() - lastActivity >= idleMs;
     afterRenew = async () => {
+      // A pending input this owner has not handed to the model by now is held by one of these
+      // states; the log names which (stage 12-09: a role session kept its lease for an hour
+      // after a worker restart without taking its pending input).
+      if (!run && !submitted.size && Date.now() - lastActivity > 60_000) {
+        const waiting = await pending();
+        if (waiting.length)
+          getLogger().warn("recruiting.input.held", {
+            sessionId: key.sessionId,
+            inputs: waiting.map((i) => i.id),
+            pumping: Boolean(pumping),
+            settling,
+            closing,
+            recoveringReturn,
+            resumeInput: resumeInput?.id ?? null,
+            parked,
+          });
+      }
       pump();
       if (!idle()) return;
       // A people search this agent started (or, for Kruit, one it handed to a role) wakes it or
