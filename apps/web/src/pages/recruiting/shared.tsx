@@ -153,11 +153,14 @@ export function useKeyedRead<T>(
     saved: boolean;
     fetching: boolean;
     error: unknown;
+    set: (value: T) => void;
   };
   // Read on demand: TanStack re-renders only for the result fields a caller reads, and a caller
   // that reads `isFetching` re-renders on every fetch change.
   Object.defineProperty(result, "fetching", { get: () => read.isFetching });
   Object.defineProperty(result, "error", { get: () => read.error });
+  /** An action's reply that already carries the updated data replaces it under the same key. */
+  result.set = (value: T) => cache.client.setQueryData(queryKey, value);
   return result;
 }
 
