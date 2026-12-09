@@ -173,11 +173,15 @@ export async function runningSearchEstimates(
 
 /** Whether this agent's own people search in this conversation is still running: its completion
  * will wake the same session, so the session stays resident for it (Claude Code keeps a session
- * open while its background tasks run and delivers each result into that live session). */
+ * open while its background tasks run and delivers each result into that live session). With
+ * `delegated`, the searches of every conversation of this user count: Kruit hands each role its
+ * work, so a role's running search is Kruit's background task too (round G 12-09: a mid-run
+ * message to Kruit waited 6.6 s for its session to reopen before the model saw it). */
 export async function ownSearchRunning(
   prisma: PrismaClient,
-  key: { spaceId: string; threadId: string; botId: string },
+  key: { spaceId: string; threadId: string; botId: string; userId?: string },
   now = Date.now(),
+  delegated = false,
 ): Promise<boolean> {
   const running = await prisma.externalEffect.findFirst({
     where: {
@@ -186,7 +190,7 @@ export async function ownSearchRunning(
       spaceId: key.spaceId,
       createdAt: { gte: new Date(now - MAX_AGE_MS) },
       idempotencyKey: { startsWith: `${WORK_ESTIMATE_KIND}:agent_run_` },
-      run: { threadId: key.threadId, botId: key.botId },
+      run: delegated && key.userId ? { userId: key.userId } : { threadId: key.threadId, botId: key.botId },
     },
     select: { id: true },
   });
