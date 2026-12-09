@@ -16,6 +16,7 @@ import type { PrismaClient } from "./client.js";
 import { Prisma } from "./client.js";
 import {
   continueRoleDiscovery,
+  RecruitingDiscoveryDeferred,
   RecruitingSearchProviderRefusal,
   roleDiscoveryGate,
   hardRevision,
@@ -81,15 +82,15 @@ export async function reserveRecruitingDiscovery(
     const threads = await tx.$queryRaw<
       { id: string }[]
     >`SELECT t.id FROM threads t JOIN runs n ON n."threadId"=t.id
-      WHERE n.id=${runId} AND t."activeRecruitingRoleId"=${scope.roleId} AND t."spaceId"=${scope.spaceId} AND t."userId"=${scope.userId} FOR UPDATE OF t`;
+      WHERE n.id=${runId} AND t."activeRecruitingRoleId"=${scope.roleId} AND t."spaceId"=${scope.spaceId} AND t."userId"=${scope.userId} FOR NO KEY UPDATE OF t`;
     const roles = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM recruiting_roles
-      WHERE id=${scope.roleId} AND "spaceId"=${scope.spaceId} AND "userId"=${scope.userId} FOR UPDATE`;
+      WHERE id=${scope.roleId} AND "spaceId"=${scope.spaceId} AND "userId"=${scope.userId} FOR NO KEY UPDATE`;
     if (threads.length !== 1 || roles.length !== 1)
-      throw new Error("This search's role is no longer available.");
+      throw new RecruitingDiscoveryDeferred("This search's role is no longer available.");
     const gate = await roleDiscoveryGate(tx, scope);
     const { requestId } = gate;
     if (requestedPeople !== undefined && (!Number.isSafeInteger(requestedPeople) || requestedPeople < 1))
-      throw new Error("Discovery requires a positive whole number of people.");
+      throw new RecruitingDiscoveryDeferred("Discovery requires a positive whole number of people.");
     const maxPeople = Math.min(requestedPeople ?? gate.maxPeople, gate.maxPeople);
     const stale = await tx.sessionInput.findFirst({
       where: {
@@ -102,11 +103,11 @@ export async function reserveRecruitingDiscovery(
       stale &&
       (stale.payload as { recruitingRequestId?: string }).recruitingRequestId !== requestId
     )
-      throw new Error("This continuation belongs to an earlier search request.");
+      throw new RecruitingDiscoveryDeferred("This continuation belongs to an earlier search request.");
     const changed =
       await tx.$executeRaw`UPDATE recruiting_search_requests SET "activeSearchKey"=${creationKey}
       WHERE "roleId"=${scope.roleId} AND "sourceMessageId"=${requestId} AND "activeSearchKey" IS NULL AND "stoppedAt" IS NULL`;
-    if (changed !== 1) throw new Error("The search changed or is already in flight.");
+    if (changed !== 1) throw new RecruitingDiscoveryDeferred("The search changed or is already in flight.");
     const snapshot = await roleSearchRequirementsSnapshot(tx, scope);
     const roundDirections = await pendingRoundDirections(tx, scope);
     const reservedUsd = dispatch
@@ -188,7 +189,7 @@ export async function reserveRecruitingRecheck(
 ) {
   return db.$transaction(async (tx) => {
     const locked = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM recruiting_roles
-      WHERE id=${scope.roleId} AND "userId"=${scope.userId} AND "spaceId"=${scope.spaceId} FOR UPDATE`;
+      WHERE id=${scope.roleId} AND "userId"=${scope.userId} AND "spaceId"=${scope.spaceId} FOR NO KEY UPDATE`;
     if (
       !locked.length ||
       (await roleHardRequirementsSnapshot(tx, scope)).revision !== binding.requirementsRevision
@@ -251,8 +252,8 @@ export async function releaseRefusedRecruitingSearch(
     // Source sequence is shared with native recruiter input. Lock thread then role, as admission does.
     if (refusal && binding.requestId) {
       await tx.$queryRaw`SELECT t.id FROM threads t JOIN recruiting_roles r ON r."sourceThreadId"=t.id
-        WHERE r.id=${binding.roleId} AND r."spaceId"=${refusal.spaceId} AND r."userId"=${refusal.userId} FOR UPDATE OF t`;
-      await tx.$queryRaw`SELECT id FROM recruiting_roles WHERE id=${binding.roleId} FOR UPDATE`;
+        WHERE r.id=${binding.roleId} AND r."spaceId"=${refusal.spaceId} AND r."userId"=${refusal.userId} FOR NO KEY UPDATE OF t`;
+      await tx.$queryRaw`SELECT id FROM recruiting_roles WHERE id=${binding.roleId} FOR NO KEY UPDATE`;
     }
     const changed = await tx.$executeRaw`UPDATE external_effects SET result=CASE
       WHEN ${Boolean(refusal?.retryable && binding.requestId)} AND result#>'{pendingRecruitingSearch,binding,candidateKeys}'='[]'::jsonb
@@ -318,7 +319,7 @@ export async function wakeUnsubmittedRecruitingSearches(
         WHERE t.id=${retry.threadId} AND r.id=${retry.roleId} AND r."archivedAt" IS NULL
           AND (t."botId"=${retry.botId} OR EXISTS (SELECT 1 FROM chat_group_members m JOIN bots b ON b.id=m."botId"
             WHERE m."groupId"=t."groupId" AND m."botId"=${retry.botId} AND b."archivedAt" IS NULL))
-        FOR UPDATE OF t`;
+        FOR NO KEY UPDATE OF t`;
       const claimed = await tx.$executeRaw`UPDATE external_effects SET status='failed',
         result=result-'retryableRecruitingDiscovery',"updatedAt"=CURRENT_TIMESTAMP WHERE id=${retry.id}
         AND status IN ('executing','failed') AND result ? 'retryableRecruitingDiscovery' AND "updatedAt" < ${before}`;
@@ -364,7 +365,8 @@ export async function uncollectedRecruitingSearches(
            Prisma.sql`r."botId"`,
            Prisma.sql`concat(${RECRUITING_AGENT_RUN_WAIT_NONCE_PREFIX}::text,e.result#>>'{recruitingSearchBinding,runId}',':ended')`,
          )}) w
-           WHERE w.status='failed' OR (w.status='completed' AND NOT e.result ? 'recruitingTargetMetInResults'))
+           WHERE w.status='failed' OR (w.status='completed' AND NOT e.result ? 'recruitingTargetMetInResults'
+             AND NOT e.result ? 'recruitingDeliverySettled'))
          AND NOT EXISTS (SELECT 1 FROM recruiting_calibration_rounds listed
            JOIN external_effects publication ON publication.id=listed."effectId" AND publication.status='completed'
              AND publication.request->>'requestId'=e.result#>>'{recruitingSearchBinding,requestId}'
@@ -388,13 +390,24 @@ export async function uncollectedRecruitingSearches(
          concat('work_estimate:', e.result #>> '{recruitingSearchBinding,runId}') AND estimate.status='cancelled')
        ${
          dueAt
-           ? Prisma.sql`AND (e.result ? 'recruitingTerminalEffectId'
-         OR COALESCE(e.result#>>'{recruitingSearchRead,issue,retryAt}','') <= ${dueAt.toISOString()})`
+           ? Prisma.sql`AND COALESCE(CASE WHEN e.result ? 'recruitingTerminalEffectId'
+         THEN e.result#>>'{recruitingDeliveryCheck,at}' ELSE e.result#>>'{recruitingSearchRead,issue,retryAt}' END,'') <= ${dueAt.toISOString()}`
            : Prisma.empty
 }
        ${creationKey ? Prisma.sql`AND e."idempotencyKey"=${creationKey}` : Prisma.empty}
      ORDER BY e."createdAt", e.id LIMIT ${batchSize}
   `);
+}
+
+/** The configured language check meets a spoken-language requirement with a confirmed passage,
+ * or with a strong verdict from indirect evidence (recruiter's decision 2026-12-08). It decides
+ * the requirement even where the search left it unconfirmed. */
+export function languageCheckMeets(finding?: { languageCheck?: unknown }) {
+  const language = RecruitingLanguageEvidence.safeParse(finding?.languageCheck).data;
+  return Boolean(
+    (language?.verdict === "confirmed" && language.evidence?.trim()) ||
+      language?.verdict === "strong",
+  );
 }
 
 /** The role or its bound Exa finding identifies the required evidence. An untyped
@@ -414,8 +427,7 @@ export function pendingVerificationReason(
     finding?.verificationMethod !== "spoken_language"
   )
     return undefined;
-  const language = RecruitingLanguageEvidence.safeParse(finding?.languageCheck).data;
-  if (language?.verdict === "confirmed" && language.evidence?.trim()) {
+  if (languageCheckMeets(finding)) {
     if (finding?.status !== "contradicted") return undefined;
     return `The profile and the search disagree about “${criterion.statement}”.`;
   }
