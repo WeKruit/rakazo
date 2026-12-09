@@ -5,6 +5,7 @@ describe("firstProgressLine", () => {
   it("names the kind of work from the SDK tool name, in the screen language", () => {
     expect(firstProgressLine("mcp__recruiting__people_search__agent_run", "en")).toBe("Starting the search…");
     expect(firstProgressLine("mcp__recruiting__recruiting_feedback", "zh")).toBe("正在查看这个岗位…");
+    expect(firstProgressLine("mcp__recruiting__recruiting_candidates", "en", false)).toBe("Checking your roles…");
     expect(firstProgressLine("mcp__recruiting__mail__get_email", "en")).toBe("Checking the emails…");
     expect(firstProgressLine("mcp__clock__convert_interview_time", "en")).toBe("Checking the calendar…");
     expect(firstProgressLine("SendMessage", undefined)).toBe("Working on it…");

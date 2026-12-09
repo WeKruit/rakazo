@@ -1295,7 +1295,11 @@ async function runClaudeQuery(
             progressLanguage ??= screen
               ? Promise.resolve(screen)
               : recruiterScreenLanguage(db, key).catch(() => undefined);
-            const line = firstProgressLine(runningTool.get(r.id) ?? "", await progressLanguage);
+            const line = firstProgressLine(
+              runningTool.get(r.id) ?? "",
+              await progressLanguage,
+              endpoint.title !== "kruit",
+            );
             if (line) await projection.postProgress(r.id, line);
           })().catch((error) => getLogger().error("first progress line", error));
         },
@@ -1502,7 +1506,7 @@ async function runClaudeQuery(
                     const line =
                       visible &&
                       !showsItself(event.tool_name) &&
-                      firstProgressLine(event.tool_name, await progressLanguage);
+                      firstProgressLine(event.tool_name, await progressLanguage, endpoint.title !== "kruit");
                     if (line)
                       await projection.postProgress(run.id, line).catch((error) =>
                         getLogger().error("first progress line", error),
