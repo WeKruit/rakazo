@@ -41,7 +41,13 @@ export async function roleRequestState(
       && (facts.shownInList.get(key) != null || facts.qualifiedAwaiting.has(key)),
   );
   const pending = keys.filter((key) => facts.candidates.get(key)?.state === "pending");
-  const notShown = counted.filter((key) => facts.shownInList.get(key) === null);
+  // Every verified saved person the chat has not shown yet, including people found beyond N that
+  // no request has credited (user decision 2026-12-09: they are posted and count; round J: a
+  // count-only list left such people unposted).
+  const notShown = [
+    ...counted.filter((key) => facts.shownInList.get(key) === null),
+    ...facts.unclaimed.filter((key) => !counted.includes(key)),
+  ];
   return {
     // calibration_round names the request it serves (round G 12-09: a top-up list could not be
     // posted because no read gave the new request's id).
@@ -53,7 +59,7 @@ export async function roleRequestState(
     searching: facts.searching || Boolean(progress.activeSearchRunId),
     ...(progress.limit ? { limit: progress.limit } : {}),
     chatLists: Math.max(0, ...[...facts.shownInList.values()].map((round) => round ?? 0)),
-    countedNotShownInChat: notShown.map(person),
+    verifiedNotShownInChat: notShown.map(person),
     pendingCount: pending.length,
     ...(detail === "detailed"
       ? {

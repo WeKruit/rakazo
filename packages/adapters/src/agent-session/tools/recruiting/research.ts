@@ -81,10 +81,6 @@ const REVISIONED_RESEARCH_OPERATIONS: ReadonlySet<string> = new Set(
   })(RecruitingResearchToolInputSchema as unknown as SchemaNode),
 );
 
-/** A refused save, never a reason to ask for the JD again, as a thrown error. */
-const SAVE_REFUSED =
-  "Not saved: the server refused this save just now. The JD, its file and the people your searches found are still available.";
-
 const actorOf = (turn: RecruitingTurn) => ({
   actor: turn.actor,
   runId: turn.run.id,
@@ -589,10 +585,9 @@ export function researchTool(deps: RecruitingToolDeps): ActionToolDefinition {
           error instanceof RecruitingCalibrationRoundError
         )
           throw new Error(error.message);
-        if (error instanceof Error && error.name === "IsolationError") {
-          recruitingToolError(NAME, call, raw.operation, error);
-          throw new Error(SAVE_REFUSED);
-        }
+        // A refusal states its own reason, as every recruiting tool's does (round J 12-09: a
+        // generic "the server refused this save" hid "needs the recruiter's own message" and
+        // the role repeated the wording to the recruiter).
         throw recruitingToolError(NAME, call, raw.operation, error);
       }
     },
