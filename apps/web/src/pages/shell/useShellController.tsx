@@ -604,7 +604,6 @@ export function useShellController(visit: string | null) {
   } = shellComputer;
 
   const {
-    accountRecruitingRefresh,
     recruitingOutage,
     reconnectNeedsRecruitingRead,
     refreshRecruitingReads,
@@ -1373,7 +1372,6 @@ export function useShellController(visit: string | null) {
     panel,
     setPanelState,
     recruitingRefresh,
-    accountRecruitingRefresh,
     setRecruitingRefresh,
     roleChatOpen,
     setRoleChatOpen,

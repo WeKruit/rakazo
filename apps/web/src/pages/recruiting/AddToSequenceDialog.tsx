@@ -16,7 +16,7 @@ import { localTimezone } from "../../lib/local-timezone";
 import { rpc } from "../../lib/rpc";
 import { CampaignObservedDetails } from "./CampaignObservedDetails";
 import { RetryNotice } from "./RetryNotice";
-import { TabLoading, useKeyedRead } from "./shared";
+import { TabLoading } from "./shared";
 
 type Person = { key: string; name: string; email?: string | null; linkedinUrl?: string | null };
 type Choice = {
@@ -46,8 +46,9 @@ export function AddToSequenceDialog({
   const { t } = useLingui();
   const formId = useId();
   const previewEpoch = useRef(0);
+  const [choices, setChoices] = useState<{ scope: string; items: Choice[] }>();
   const [selected, setSelected] = useState("");
-  const [previewFailed, setPreviewFailed] = useState(false);
+  const [error, setError] = useState(false);
   const [reload, setReload] = useState(0);
   const [reading, setReading] = useState(false);
   const [preview, setPreview] = useState<{ key: string; data: RecruitingSequenceOutput }>();
@@ -67,18 +68,20 @@ export function AddToSequenceDialog({
     setStage("setup");
     setPreview(undefined);
   }, [open, selected, scope]);
-  // The saved sequences through the shared keyed read while the dialog is open.
-  const choicesRead = useKeyedRead<Choice[]>(
-    open ? JSON.stringify(["sequence-choices", scope]) : null,
-    async (signal) => {
+  useEffect(() => {
+    if (!open) return;
+    const abort = new AbortController();
+    setError(false);
+    void (async () => {
       const items = new Map<string, Choice>();
       const cursors = new Set<string>();
       let cursor: string | undefined;
       do {
         const page = await rpc.recruiting.accountView(
           { view: "sequence", roleId, cursor, limit: 50 },
-          { signal },
+          { signal: abort.signal },
         );
+        if (abort.signal.aborted) return;
         for (const item of page.items) {
           const role = page.roles.find((entry) => entry.id === item.roleId);
           if (!role?.groupId) continue;
@@ -100,13 +103,13 @@ export function AddToSequenceDialog({
         if (cursor && cursors.has(cursor)) throw new Error("Repeated sequence cursor");
         if (cursor) cursors.add(cursor);
       } while (cursor);
-      return [...items.values()];
-    },
-    {},
-    reload,
-  );
-  const items = choicesRead.data;
-  const error = choicesRead.failed || previewFailed;
+      if (!abort.signal.aborted) setChoices({ scope, items: [...items.values()] });
+    })().catch(() => {
+      if (!abort.signal.aborted) setError(true);
+    });
+    return () => abort.abort();
+  }, [open, scope, reload]);
+  const items = choices?.scope === scope ? choices.items : undefined;
   const choice = items?.find((entry) => entry.key === selected);
   const saved = preview?.key === selected ? preview.data.campaign : null;
   const ready = choice && people.length && !reading && (start !== "later" || Boolean(when && zone));
@@ -114,7 +117,7 @@ export function AddToSequenceDialog({
     if (!ready || !choice) return;
     const generation = ++previewEpoch.current;
     setReading(true);
-    setPreviewFailed(false);
+    setError(false);
     try {
       const data = await rpc.recruiting.sequenceDraft({
         groupId: choice.groupId,
@@ -142,7 +145,7 @@ export function AddToSequenceDialog({
       setPreview({ key: choice.key, data });
       setStage("preview");
     } catch {
-      if (generation === previewEpoch.current) setPreviewFailed(true);
+      if (generation === previewEpoch.current) setError(true);
     } finally {
       if (generation === previewEpoch.current) setReading(false);
     }
@@ -366,7 +369,7 @@ export function AddToSequenceDialog({
         {error ? (
           <RetryNotice
             onRetry={() => {
-              setPreviewFailed(false);
+              setChoices(undefined);
               setReload((value) => value + 1);
             }}
           >

@@ -83,7 +83,7 @@ export async function cancelStoppedMailApprovals(tx: Prisma.TransactionClient, s
   const closed: string[] = [];
   const advances = new Map<string, (typeof matched)[number]["run"]>();
   for (const { id, run } of matched) {
-    await tx.$queryRaw`SELECT id FROM threads WHERE id=${run.threadId} FOR NO KEY UPDATE`;
+    await tx.$queryRaw`SELECT id FROM threads WHERE id=${run.threadId} FOR UPDATE`;
     const changed = await tx.externalEffect.updateMany({ where: { id, status: "intended" }, data: { status: "cancelled" } });
     if (!changed.count) continue;
     closed.push(id);

@@ -876,7 +876,7 @@ it("discards late CRM role reads and rejects a mismatched returned organization"
   expect(view.container.textContent).not.toContain("Foreign organization person");
 });
 
-it("keeps an invalidated pending CRM read and reads once more on the existing refresh signal", async () => {
+it("restarts an invalidated pending CRM read using the existing refresh signal", async () => {
   const selection = {
     serverId: "crm-source",
     serverRevision: 2,
@@ -918,10 +918,8 @@ it("keeps an invalidated pending CRM read and reads once more on the existing re
   const view = await mounted("thread-1", undefined, false, undefined, options);
   cache.epoch++;
   await view.render("thread-1", 1, false, undefined, options);
-  // The read in flight is kept, not restarted; the refresh reads once more after it lands.
-  expect(api.crmData).toHaveBeenCalledTimes(1);
-  await act(async () => finish(page));
   expect(api.crmData).toHaveBeenCalledTimes(2);
+  await act(async () => finish(page));
   expect(view.container.textContent).not.toContain("Loading candidate records");
   expect(view.container.textContent).toContain("No records matched");
 });
@@ -1602,8 +1600,6 @@ it("debounces candidate typing and aborts superseded query and role reads withou
     expect(oldSignal?.aborted).toBe(false);
     await changeInput(view.container, "Search candidates", "Other");
     expect(oldSignal.aborted).toBe(true);
-    // Still in flight when the conversation changes: a finished read has nothing to abort.
-    api.listCandidates.mockReturnValueOnce(new Promise(() => {}));
     await act(async () => vi.advanceTimersByTimeAsync(250));
     expect(api.listCandidates).toHaveBeenCalledTimes(2);
     const otherSignal = api.listCandidates.mock.lastCall?.[1]?.signal as AbortSignal;
@@ -3091,7 +3087,7 @@ it("clears the selected CRM receipt when a new binding replaces a filtered-out c
   expect(view.container.textContent).not.toContain(synced.crm.receipt!.candidate_id);
 });
 
-it("refreshes CRM source receipts without new discoveries and reads again after a refresh in flight", async () => {
+it("refreshes CRM source receipts without new discoveries and ignores a late older refresh", async () => {
   const f = rawResultsFixture();
   const pending = { ...crmSync("pending"), effectId: "crm-import" };
   const synced = { ...crmSync("synced"), effectId: pending.effectId };
@@ -3141,15 +3137,13 @@ it("refreshes CRM source receipts without new discoveries and reads again after 
     ...sourcePage,
     items: [{ ...sourcePage.items[0]!, crmImports: [synced] }],
   });
-  // A refresh while the sources are read keeps that read and reads once more after it lands.
   await view.click("Refresh");
-  expect(api.listCandidateSources).toHaveBeenCalledTimes(2);
-  await act(async () => finishOlder(sourcePage));
   expect(api.listCandidateSources).toHaveBeenCalledTimes(3);
   expect(details.isConnected).toBe(true);
   expect(details.open).toBe(true);
   expect(details.textContent).toContain("Synced");
   expect(details.textContent).toContain(synced.receipt!.candidate_id);
+  await act(async () => finishOlder(sourcePage));
   expect(details.textContent).toContain(synced.receipt!.membership_id);
   expect(details.textContent).not.toContain("Pending approval");
 });
@@ -3210,9 +3204,8 @@ it("omits stale current CRM details for an excluded selection while refreshing i
     ),
   ).toBe(true);
   expect(details.isConnected && details.open).toBe(true);
-  // The source read in flight lands, then one more read brings the synced receipt.
-  await act(async () => finishOlder(sources));
   expect(details.textContent).toContain(synced.crm.receipt!.membership_id);
+  await act(async () => finishOlder(sources));
   expect(details.textContent).not.toContain("Pending approval");
   expect(view.container.querySelector('[aria-label="Candidate pipeline"]')).toBeNull();
   api.listCandidates.mockResolvedValue({ ...candidatePage([synced]), crmTarget: target });
@@ -5689,10 +5682,8 @@ it("refreshes saved sources when new discoveries arrive and ignores the replaced
     nextCursor: null,
   });
   await view.click("Refresh");
-  // The read in flight is kept; its denial is replaced by the read that follows it.
-  expect(api.listCandidateSources).toHaveBeenCalledTimes(1);
-  await act(async () => deny(new ORPCError("FORBIDDEN")));
   expect(api.listCandidateSources).toHaveBeenCalledTimes(2);
+  await act(async () => deny(new ORPCError("FORBIDDEN")));
   expect(view.container.textContent).toContain("raw-person");
   expect(view.container.querySelector('[role="alert"]')).toBeNull();
 });
@@ -7759,64 +7750,4 @@ it("uses only the Shell navigation's fresh workspace and waits for its next refr
   });
   expect(api.readView).toHaveBeenCalled();
   expect(api.getWorkspace).not.toHaveBeenCalled();
-});
-
-it("lands the first candidate read while a running search keeps refreshing, then reads once more", async () => {
-  let finish!: (value: ReturnType<typeof candidatePage>) => void;
-  api.listCandidates.mockReturnValueOnce(
-    new Promise((resolve) => {
-      finish = resolve;
-    }),
-  );
-  const view = await mounted();
-  expect(api.listCandidates).toHaveBeenCalledTimes(1);
-  const first = api.listCandidates.mock.lastCall?.[1]?.signal as AbortSignal;
-  for (const signal of [1, 2, 3]) await view.render("thread-1", signal);
-  expect(first.aborted).toBe(false);
-  expect(api.listCandidates).toHaveBeenCalledTimes(1);
-  let finishNext!: (value: ReturnType<typeof candidatePage>) => void;
-  api.listCandidates.mockReturnValueOnce(
-    new Promise((resolve) => {
-      finishNext = resolve;
-    }),
-  );
-  await act(async () => finish(candidatePage([candidateFixture("candidate-early")])));
-  expect(api.listCandidates).toHaveBeenCalledTimes(2);
-  // Round K: refreshes kept arriving, so every read was an earlier one and the list stayed frozen.
-  await view.render("thread-1", 4);
-  api.listCandidates.mockReturnValueOnce(new Promise(() => {}));
-  await act(async () =>
-    finishNext(candidatePage([candidateFixture("candidate-early"), candidateFixture("candidate-late")])),
-  );
-  await view.click("Evidence");
-  expect(view.container.querySelector('[aria-label="Shortlist candidate-late"]')).not.toBeNull();
-  expect(view.container.textContent).not.toContain("Could not load candidates");
-});
-
-it("shows a candidate read that lands after the shared read cache was cleared, then reads once more", async () => {
-  api.listCandidates.mockResolvedValue(candidatePage([candidateFixture("candidate-early")]));
-  const cache = createRecruitingReadCache();
-  const scope = JSON.stringify(["actor-1", role.spaceId, "thread-1"]);
-  const view = await mounted("thread-1", undefined, true, undefined, {
-    readCache: cache,
-    readCacheScope: scope,
-  });
-  await view.click("Evidence");
-  expect(view.container.querySelector('[aria-label="Shortlist candidate-early"]')).not.toBeNull();
-  let finish!: (value: ReturnType<typeof candidatePage>) => void;
-  api.listCandidates.mockReturnValueOnce(
-    new Promise((resolve) => {
-      finish = resolve;
-    }),
-  );
-  await view.render("thread-1", 1);
-  const reads = api.listCandidates.mock.calls.length;
-  // A live update elsewhere clears the shared reads while this one is in flight.
-  clearRecruitingReads(cache, scope);
-  api.listCandidates.mockReturnValueOnce(new Promise(() => {}));
-  await act(async () =>
-    finish(candidatePage([candidateFixture("candidate-early"), candidateFixture("candidate-late")])),
-  );
-  expect(view.container.querySelector('[aria-label="Shortlist candidate-late"]')).not.toBeNull();
-  expect(api.listCandidates.mock.calls.length).toBe(reads + 1);
 });

@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-import "../../lib/query.test-support";
 import type { ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";

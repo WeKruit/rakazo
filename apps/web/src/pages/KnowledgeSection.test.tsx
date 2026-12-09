@@ -267,8 +267,6 @@ it("creates with selected roles from the full account catalog, disables, updates
     await act(async () => button("New skill").click());
     expect(control("All current and future roles")?.checked).toBe(true);
     await act(async () => control("Selected roles")!.click());
-    // The role catalog arrives through the shared keyed read, a tick after the render.
-    await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
     expect(button("Save").disabled).toBe(true);
     await act(async () => control("Engineering")!.click());
     await act(async () => button("Save").click());
@@ -279,7 +277,6 @@ it("creates with selected roles from the full account catalog, disables, updates
       }),
     );
     await act(async () => button("Outline").click());
-    await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
     expect(control("Engineering")?.checked).toBe(true);
     await act(async () => control("Enabled")!.click());
     await act(async () => button("Save").click());

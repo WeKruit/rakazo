@@ -94,7 +94,7 @@ export function ActivityTab({
   ];
   const profileViews = useKeyedRead(
     profileKeys.length
-      ? JSON.stringify([props.spaceId, props.roleId, profileKeys])
+      ? JSON.stringify([props.spaceId, props.roleId, profileKeys, scope.refreshSignal])
       : null,
     async () => {
       const results = await Promise.allSettled(
@@ -114,8 +114,6 @@ export function ActivityTab({
         partial: pages.length !== results.length,
       };
     },
-    {},
-    scope.refreshSignal,
   );
   const roleKey = ready ? crmRoleKey(ready) : null;
   const personDetails = details.data?.candidateId === person.candidateId ? details.data : undefined;

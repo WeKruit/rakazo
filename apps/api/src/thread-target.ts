@@ -1098,7 +1098,7 @@ export async function reactToThreadMessage(
   },
 ) {
   return deps.prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT id FROM threads WHERE id = ${target.threadId} FOR NO KEY UPDATE`;
+    await tx.$queryRaw`SELECT id FROM threads WHERE id = ${target.threadId} FOR UPDATE`;
     const parent = await tx.message.findFirst({
       where: { id: input.messageId, threadId: target.threadId },
       select: { id: true },

@@ -169,7 +169,7 @@ async function showCard(
 
   const blocks = [block, ...(send.card.files ?? [])];
   return prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT id FROM threads WHERE id = ${scope.threadId} FOR NO KEY UPDATE`;
+    await tx.$queryRaw`SELECT id FROM threads WHERE id = ${scope.threadId} FOR UPDATE`;
     const waiting = await tx.message.findMany({
       where: { threadId: scope.threadId, runId, botId: scope.botId, role: "bot" },
       select: { blocks: true },

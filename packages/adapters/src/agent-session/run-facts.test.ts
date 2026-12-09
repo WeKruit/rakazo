@@ -447,17 +447,17 @@ describe("run facts", () => {
     ]);
     const text = runFactsText(facts);
     expect(text).toContain(
-      "asked for 3 on its current request; the provider finished the search; the chat update is paused",
+      "1 / 3 verified in Results for this request; the provider finished the search; the chat update is paused",
     );
     expect(text).not.toContain("agent_run_private");
     expect(text).toContain(
-      '- "Analyst": asked for 5 on its current request; no active people-search run is recorded.',
+      '- "Analyst": 0 / 5 verified in Results for this request; no active people-search run is recorded.',
     );
     expect(text).toContain(
-      '- "Staff Engineer": asked for 20 on its current request; a people search is running (started 2026-11-30 08:02 UTC, estimated 3 min); a card or question waits for the recruiter.\n  Since the person\'s previous message here (2026-11-29 22:10 UTC): 4 verified people presented, 3 emails sent, 1 candidate reply received.',
+      '- "Staff Engineer": 12 / 20 verified in Results for this request; a people search is running (started 2026-11-30 08:02 UTC, estimated 3 min); a card or question waits for the recruiter.\n  Since the person\'s previous message here (2026-11-29 22:10 UTC): 4 verified people presented, 3 emails sent, 1 candidate reply received.',
     );
     expect(text).toContain(
-      '- "Designer": asked for 5 on its current request, stopped by the recruiter.\n  Since the person\'s previous message here (2026-11-29 22:10 UTC): no new activity recorded for this role.',
+      '- "Designer": 0 / 5 verified in Results for this request, stopped by the recruiter.\n  Since the person\'s previous message here (2026-11-29 22:10 UTC): no new activity recorded for this role.',
     );
   });
 
@@ -490,7 +490,7 @@ describe("run facts", () => {
     });
     const facts = await loadRunFacts(deps, scope, prompt("a"), new AbortController().signal);
     const text = runFactsText(facts, new Date("2026-11-30T10:22:05Z"));
-    expect(text).toContain("asked for 5 on its current request");
+    expect(text).toContain("3 / 5 verified in Results for this request");
     expect(text).toContain("recruiting_candidates operation subset and show:true");
     expect(text).not.toContain("cumulative maximum USD 4 for this request");
     expect(text).not.toContain("confirmed search fees USD 0.025, reserved USD 1");

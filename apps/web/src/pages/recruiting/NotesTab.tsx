@@ -188,11 +188,8 @@ export function NotesTab({
   const [reload, setReload] = useState(0);
   const [editing, setEditing] = useState<string>();
   const [saveFailed, setSaveFailed] = useState(false);
-  const read = useKeyedRead(
-    JSON.stringify([candidateKeys]),
-    () => api.list({ candidateKeys }),
-    {},
-    reload,
+  const read = useKeyedRead(JSON.stringify([candidateKeys, reload]), () =>
+    api.list({ candidateKeys }),
   );
   const run = async (change: () => Promise<unknown>) => {
     setSaveFailed(false);

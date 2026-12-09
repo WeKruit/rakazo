@@ -482,7 +482,7 @@ export async function sendUserMessage(
           throw new IsolationError();
         // Group edits lock the group before its thread; keep membership valid through admission.
         await tx.$queryRaw`SELECT id FROM chat_groups WHERE id = (SELECT "groupId" FROM threads WHERE id = ${input.threadId}) FOR UPDATE`;
-        await tx.$queryRaw`SELECT id FROM threads WHERE id = ${input.threadId} FOR NO KEY UPDATE`;
+        await tx.$queryRaw`SELECT id FROM threads WHERE id = ${input.threadId} FOR UPDATE`;
         const thread = await tx.thread.findFirst({
           where: {
             id: input.threadId,
@@ -693,7 +693,7 @@ export async function commitAnswerRunInput(
 ): Promise<AnsweredCard | null> {
   // Thread row first, then run rows — the same order as clearThread and finalizeRun, so a
   // concurrent clear cannot deadlock against this transaction.
-  await tx.$queryRaw`SELECT id FROM threads WHERE id = ${input.threadId} FOR NO KEY UPDATE`;
+  await tx.$queryRaw`SELECT id FROM threads WHERE id = ${input.threadId} FOR UPDATE`;
   // The card ended its run; the answer is the next input of that agent's session.
   const run = await tx.run.findFirst({
     where: {
@@ -1317,7 +1317,7 @@ export async function pauseRunForInput(
   const committed = await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
     // Thread row first, then run rows — the same order as clearThread and finalizeRun, so a
     // concurrent clear cannot deadlock against this transaction.
-    await tx.$queryRaw`SELECT id FROM threads WHERE id = ${input.threadId} FOR NO KEY UPDATE`;
+    await tx.$queryRaw`SELECT id FROM threads WHERE id = ${input.threadId} FOR UPDATE`;
     const connect = input.blocks.find((block) => block.kind === "ask" && block.connection);
     if (connect?.kind === "ask" && connect.connection) {
       const [owner] = await tx.$queryRaw<{ userId: string }[]>`SELECT s."userId" FROM mcp_servers s
@@ -1461,7 +1461,7 @@ export async function pauseRunForTakeover(
   realtime?: RealtimeFanout,
 ): Promise<boolean> {
   const committed = await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-    await tx.$queryRaw`SELECT id FROM threads WHERE id = ${input.threadId} FOR NO KEY UPDATE`;
+    await tx.$queryRaw`SELECT id FROM threads WHERE id = ${input.threadId} FOR UPDATE`;
     const paused = await tx.run.updateMany({
       where: {
         id: input.runId,
@@ -1727,7 +1727,7 @@ async function finalizeRunOnce(
   input: FinalizeRunInput,
 ): Promise<{ threadId: string; seq: number; continuationRunId: string | null } | null> {
   return prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-    await tx.$queryRaw`SELECT id FROM threads WHERE id = ${input.threadId} FOR NO KEY UPDATE`;
+    await tx.$queryRaw`SELECT id FROM threads WHERE id = ${input.threadId} FOR UPDATE`;
     let writableRun: { startedAt: Date | null } | undefined;
     try {
       writableRun = await assertRunCanWriteHistory(tx, input.runId);

@@ -80,7 +80,7 @@ export async function recordTypedCardAnswers(
   input: { text: string; toolCallIds: readonly string[]; messageId?: string },
 ): Promise<number | null> {
   return prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-    await tx.$queryRaw`SELECT id FROM threads WHERE id = ${key.threadId} FOR NO KEY UPDATE`;
+    await tx.$queryRaw`SELECT id FROM threads WHERE id = ${key.threadId} FOR UPDATE`;
     const typed = input.messageId
       ? await tx.message.findFirst({
           where: { id: input.messageId, threadId: key.threadId, role: "user" },
@@ -243,7 +243,7 @@ export async function recordClosedAskAnswer(
   input: Omit<ClosedAskInput, "answer"> & { answer: ClosedAskAnswer },
 ): Promise<number | null> {
   const committed = await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-    await tx.$queryRaw`SELECT id FROM threads WHERE id = ${input.threadId} FOR NO KEY UPDATE`;
+    await tx.$queryRaw`SELECT id FROM threads WHERE id = ${input.threadId} FOR UPDATE`;
     const card = await tx.message.findFirst({
       where: { id: input.messageId, threadId: input.threadId, runId: input.runId, role: "bot" },
       select: { id: true, botId: true, blocks: true },

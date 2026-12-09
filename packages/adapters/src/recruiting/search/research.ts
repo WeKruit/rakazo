@@ -28,7 +28,6 @@ import {
   Prisma,
   readContactLookups,
   readRecruitingSearchBudgets,
-  RecruitingDiscoveryDeferred,
   reserveRecruitingDiscovery,
   reserveRecruitingRecheck,
   roleDiscoveryGate,
@@ -438,18 +437,7 @@ export async function prepareAgentRun(
   if (args.runId !== undefined) return { runId: args.runId };
   if (receipt?.dispatch && (!roleId || !actor.runId))
     throw new IsolationError(PEOPLE_SEARCH_NEEDS_SAVED_ROLE);
-  // The first people of a role come from Exa's low effort tier: measured 12-08 it found and graded
-  // ten people in 18–24 s against 53–117 s on the automatic tier, in the same format. The recruiter
-  // chose (2026-12-08) to see the first people fast while deeper searches fill the rest.
-  const firstPeople =
-    args.effort === undefined &&
-    args.recheckCandidateKeys === undefined &&
-    !!roleId &&
-    !(await prisma.recruitingCalibrationRound.findFirst({
-      where: { roleId, role: { spaceId: actor.spaceId, userId: actor.userId } },
-      select: { id: true },
-    }));
-  const effort = firstPeople ? "low" : args.effort;
+  const effort = args.effort;
   const metered = effort === undefined || effort === "auto" || effort === "ultra";
   const minimum = metered ? 1 : FIXED_EFFORT_PRICE[String(effort)];
   const asked = record(args.budget)?.maxCostDollars;
@@ -458,7 +446,7 @@ export async function prepareAgentRun(
     asked !== undefined &&
     (typeof asked !== "number" || !Number.isFinite(asked) || asked < minimum)
   )
-    throw new RecruitingDiscoveryDeferred("The supplied search budget does not cover this search effort.");
+    throw new Error("The supplied search budget does not cover this search effort.");
   const spend = await accountSpend(prisma, actor.userId);
   const budgetRecord = roleId
     ? (await readRecruitingSearchBudgets(prisma, actor, [roleId])).get(roleId)
@@ -470,13 +458,13 @@ export async function prepareAgentRun(
   if (remaining + 1e-8 < minimum) {
     if (roleId && args.recheckCandidateKeys === undefined)
       await roleDiscoveryGate(prisma, { ...actor, roleId });
-    throw new RecruitingDiscoveryDeferred(
+    throw new Error(
       "The remaining authorized USD total for this request does not cover this search effort.",
     );
   }
   const available = spend ? spend.capUsd - spend.spentUsd : Number.POSITIVE_INFINITY;
   if (available + 1e-8 < minimum)
-    throw new RecruitingDiscoveryDeferred("The remaining account budget does not cover this search effort.");
+    throw new Error("The remaining account budget does not cover this search effort.");
   // Exa accepts at most USD 100 on a metered run. Reserve within all applicable authorizations.
   const maximum = metered
     ? Math.min(asked ?? Number.POSITIVE_INFINITY, 100, remaining, available)

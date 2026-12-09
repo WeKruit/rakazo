@@ -56,7 +56,6 @@ import {
   useCrmCandidateCounts,
   useCrmData,
   useCrmPages,
-  useKeyedPages,
   useKeyedRead,
   useRoleCrm,
 } from "./shared";
@@ -110,68 +109,10 @@ export function useRoleCampaign(
       : { botId: conversation.botId }
     : null;
   return useKeyedRead<RecruitingRoleCampaign>(
-    target ? JSON.stringify([target, selectionScope, selection]) : null,
+    target ? JSON.stringify([target, selectionScope, selection, refreshSignal]) : null,
     async () => rpc.recruiting.roleCampaign({ ...target!, ...selection }),
     target ? tabCacheSlot(cache, ["roleCampaign", target, selectionScope, selection]) : {},
-    refreshSignal,
   );
-}
-
-type LeadCursor = { leadCursor: string; campaignId: string; serverId?: string };
-
-/**
- * The role's campaign with its leads paged through the shared paged read: Load more appends the
- * next leads of the same campaign, and a live refresh revalidates the loaded pages in place.
- */
-function useRoleCampaignPages(
-  { conversation, refreshSignal, ...cache }: CampaignScope,
-  selection: { campaignId?: string; campaignOffset?: number; serverId?: string } | undefined,
-  selectionScope: string | undefined,
-) {
-  const target = conversation
-    ? "groupId" in conversation
-      ? { groupId: conversation.groupId }
-      : { botId: conversation.botId }
-    : null;
-  const read = useKeyedPages<RecruitingRoleCampaign, LeadCursor>(
-    target ? JSON.stringify([target, selectionScope, selection]) : null,
-    async (cursor) => {
-      if (!cursor) return rpc.recruiting.roleCampaign({ ...target!, ...selection });
-      const next = await rpc.recruiting.roleCampaign({
-        ...target!,
-        ...selection,
-        campaignId: cursor.campaignId,
-        ...(cursor.serverId ? { serverId: cursor.serverId } : {}),
-        leadCursor: cursor.leadCursor,
-      });
-      if (next.status !== "ready" || next.campaign?.id !== cursor.campaignId)
-        throw new Error("Sequence changed");
-      return next;
-    },
-    (page) =>
-      page?.nextLeadCursor && page.campaign
-        ? {
-            leadCursor: page.nextLeadCursor,
-            campaignId: page.campaign.id,
-            ...(page.serverId ? { serverId: page.serverId } : {}),
-          }
-        : null,
-    target ? tabCacheSlot(cache, ["roleCampaignPages", target, selectionScope, selection]) : {},
-    refreshSignal,
-  );
-  const [first, ...rest] = read.pages ?? [];
-  const data: RecruitingRoleCampaign | undefined = first && {
-    ...first,
-    leads: [
-      ...new Map(
-        [first, ...rest]
-          .flatMap((page) => page.leads ?? [])
-          .map((lead) => [lead.email.toLowerCase(), lead]),
-      ).values(),
-    ],
-    nextLeadCursor: (rest.at(-1) ?? first).nextLeadCursor ?? null,
-  };
-  return { ...read, data };
 }
 
 /** The role's Instantly campaign and its leads; nothing when the role has none. */
@@ -324,7 +265,7 @@ export function SequenceTab(
   const selectedCampaignId = selection?.campaignId ?? requestedCampaign;
   const selectedServerId = selection ? selection.serverId : requestedServer;
   const savedSelection = selectedCampaignId && !selectedServerId ? selectedCampaignId : null;
-  const roleCampaign = useRoleCampaignPages(
+  const roleCampaign = useRoleCampaign(
     {
       ...props,
       conversation: savedSelection ? undefined : props.conversation,
@@ -398,20 +339,57 @@ export function SequenceTab(
   }, [props.composeNew, props.roleId, draftServerId, roleCampaign.loading]);
   const nativeDrafts = useKeyedRead<RecruitingSequenceOutput>(
     draftServerId && (groupId || botId)
-      ? JSON.stringify([campaignScope, draftServerId, selectedCampaignId])
+      ? JSON.stringify([campaignScope, draftServerId, selectedCampaignId, props.refreshSignal, reload])
       : null,
     async () => executeDraft({
       operation: "read", roleId: props.roleId, serverId: draftServerId!,
       ...(selectedCampaignId ? { campaignId: selectedCampaignId } : {}),
     }),
-    {},
-    [props.refreshSignal, reload],
   );
-  // An action's answer still applies after a live refresh; only a scope change discards it.
-  const runScope = JSON.stringify([campaignScope, selection]);
+  const runScope = JSON.stringify([campaignScope, selection, props.refreshSignal, reload]);
   const runScopeRef = useRef(runScope);
   runScopeRef.current = runScope;
-  const campaign = roleCampaign.data;
+  const [moreLeads, setMoreLeads] = useState<{
+    scope: string;
+    rows: RecruitingRoleCampaign["leads"];
+    nextCursor: string | null;
+    loading?: boolean;
+    failed?: boolean;
+  }>();
+  const campaign =
+    roleCampaign.data && moreLeads?.scope === runScope
+      ? { ...roleCampaign.data, leads: moreLeads.rows, nextLeadCursor: moreLeads.nextCursor }
+      : roleCampaign.data;
+  const loadMoreLeads = async () => {
+    const cursor = campaign?.nextLeadCursor;
+    if (!cursor || moreLeads?.loading || !campaign?.campaign) return;
+    const scope = runScope;
+    const id = campaign.campaign.id;
+    setMoreLeads({ scope, rows: campaign.leads, nextCursor: cursor, loading: true });
+    try {
+      const next = await rpc.recruiting.roleCampaign({
+        ...(groupId ? { groupId } : { botId: botId! }),
+        ...selection,
+        campaignId: id,
+        ...(campaign.serverId ? { serverId: campaign.serverId } : {}),
+        leadCursor: cursor,
+      });
+      if (runScopeRef.current !== scope) return;
+      if (next.status !== "ready" || next.campaign?.id !== id) throw new Error("Sequence changed");
+      setMoreLeads({
+        scope,
+        rows: [
+          ...new Map(
+            [...campaign.leads, ...next.leads].map((lead) => [lead.email.toLowerCase(), lead]),
+          ).values(),
+        ],
+        nextCursor: next.nextLeadCursor ?? null,
+      });
+    } catch {
+      if (runScopeRef.current === scope)
+        setMoreLeads({ scope, rows: campaign.leads, nextCursor: cursor, failed: true });
+    }
+  };
   const leadStatus = new Map(
     (roleCampaign.data?.leads ?? []).map((lead) => [
       lead.email.toLowerCase(),
@@ -1154,10 +1132,10 @@ export function SequenceTab(
                 });
               else setCandidateId(person.candidateId);
             }}
-            onLoadMore={campaign.nextLeadCursor ? roleCampaign.loadMore : undefined}
-            loadingMore={roleCampaign.loadingMore}
+            onLoadMore={campaign.nextLeadCursor ? () => void loadMoreLeads() : undefined}
+            loadingMore={moreLeads?.scope === runScope && moreLeads.loading}
           />
-          {roleCampaign.moreFailed ? (
+          {moreLeads?.scope === runScope && moreLeads.failed ? (
             <TabNotice alert>
               <Trans>Could not load more sequence contacts. Try again.</Trans>
             </TabNotice>

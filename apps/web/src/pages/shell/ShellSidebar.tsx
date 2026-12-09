@@ -79,11 +79,10 @@ export function ShellSidebar({ model }: { model: ReturnType<typeof useShellContr
   const inboxScope = JSON.stringify([model.userId, bootstrapMe?.spaceId]);
   const inboxSummary = useKeyedRead(
     !showToolActivity && model.userId && bootstrapMe?.spaceId
-      ? inboxScope
+      ? JSON.stringify([inboxScope, recruitingRefresh])
       : null,
     (signal) => rpc.recruiting.globalInboxSummary({ spaceId: bootstrapMe!.spaceId }, { signal }),
     { cache: recruitingReadCache.current, key: `global-inbox:${inboxScope}` },
-    recruitingRefresh,
   );
   const selectedRoleId = model.searchParams.get("role");
   const roleScope = useKeyedRead(

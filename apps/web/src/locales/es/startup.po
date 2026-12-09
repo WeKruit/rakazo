@@ -1955,7 +1955,6 @@ msgstr "Descargar {name}"
 msgid "Download {title}"
 msgstr ""
 
-#: src/pages/recruiting/CalibrationRound.tsx
 #: src/pages/recruiting/RecruitingAnalytics.tsx
 msgid "Download CSV"
 msgstr ""
@@ -2423,14 +2422,6 @@ msgstr ""
 msgid "Good reply"
 msgstr ""
 
-#: src/pages/recruiting/LiveSearchTable.tsx
-msgid "Grade"
-msgstr "Calificación"
-
-#: src/pages/recruiting/LiveSearchTable.tsx
-msgid "Grading"
-msgstr "Calificando"
-
 #: src/pages/shell/ShellConversation.tsx
 #: src/pages/shell/ShellPanelContent.tsx
 msgid "Group"
@@ -2808,7 +2799,6 @@ msgstr "Cargando…"
 
 #: src/pages/recruiting/AllContacts.tsx
 #: src/pages/recruiting/CandidateDirectory.tsx
-#: src/pages/recruiting/LiveSearchTable.tsx
 #: src/pages/recruiting/ShortlistDirectory.tsx
 #: src/pages/recruiting/useRecruitingWorkspace.ts
 msgid "Location"
@@ -3053,7 +3043,6 @@ msgstr "Silenciar"
 #: src/pages/recruiting/AllContacts.tsx
 #: src/pages/recruiting/CalibrationRound.tsx
 #: src/pages/recruiting/CandidateDirectory.tsx
-#: src/pages/recruiting/LiveSearchTable.tsx
 #: src/pages/recruiting/RecruitingEvidenceTab.tsx
 #: src/pages/recruiting/ShortlistDirectory.tsx
 msgid "Name"
@@ -3765,10 +3754,6 @@ msgstr "En pausa"
 #: src/pages/recruiting/TalentInsights.tsx
 msgid "People"
 msgstr ""
-
-#: src/pages/recruiting/LiveSearchTable.tsx
-msgid "People found so far"
-msgstr "Personas encontradas hasta ahora"
 
 #: src/pages/recruiting/CalibrationRound.tsx
 msgid "People to review"
@@ -5662,10 +5647,6 @@ msgstr ""
 msgid "Timezone"
 msgstr ""
 
-#: src/pages/recruiting/LiveSearchTable.tsx
-msgid "Title"
-msgstr "Título"
-
 #. placeholder {0}: candidate.title
 #: src/pages/shell/Composer.tsx
 msgid "Title: {0}"
@@ -5791,7 +5772,6 @@ msgstr ""
 #: src/pages/recruiting/CandidateDirectory.tsx
 #: src/pages/recruiting/CandidateSubsetReport.tsx
 #: src/pages/recruiting/ContactsTab.tsx
-#: src/pages/recruiting/LiveSearchTable.tsx
 #: src/pages/recruiting/ShortlistDirectory.tsx
 msgid "Unnamed candidate"
 msgstr ""

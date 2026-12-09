@@ -1,6 +1,7 @@
 import type { Actor, RecruitingFeedbackInput } from "@rakazo/contracts";
 import {
   MessageBlock as MessageBlockSchema,
+  RECRUITING_CALIBRATION_ROUND_SIZE,
   RecruitingRoleRevisionSchema,
   RecruitingRoleSchema,
   RecruitingSourceRefSchema,
@@ -29,7 +30,7 @@ export async function approveLatestCalibrationRound(
   });
   if (!latest)
     throw new RecruitingCalibrationRoundError(
-      "No calibration round has been recorded for this role yet, so there is nothing to accept; a round is recorded by recruiting_research operation calibration_round with the exact candidateKeys of the saved people it shows.",
+      "No calibration round has been recorded for this role yet, so there is nothing to accept; a round is recorded by recruiting_research operation calibration_round with ten exact candidateKeys of saved people.",
     );
   if (round !== null && latest.round !== round) {
     // The recorded decision on the asked round is the answer: an approval already made stays.
@@ -46,6 +47,10 @@ export async function approveLatestCalibrationRound(
     );
   if (latest.approvedAt)
     return { round: latest.round, approvedAt: latest.approvedAt.toISOString(), already: true };
+  if (new Set(latest.candidateKeys).size !== RECRUITING_CALIBRATION_ROUND_SIZE)
+    throw new RecruitingCalibrationRoundError(
+      `Profile approval requires a sample of exactly ${RECRUITING_CALIBRATION_ROUND_SIZE} distinct people. Complete the calibration sample before asking for approval.`,
+    );
   const approvedAt = new Date();
   const updated = await tx.recruitingCalibrationRound.updateMany({
     where: { id: latest.id, approvedAt: null },

@@ -46,34 +46,15 @@ export function clearRecruitingReads(cache: RecruitingReadCache | undefined, sco
   cache.client.removeQueries(filters);
 }
 
-/**
- * Keep display rows during a scoped refresh. A read already in flight is kept, not cancelled, so a
- * once-a-second live update cannot starve a slow read; it is marked stale and read once more after
- * it lands. Only clearRecruitingReads (account or scope change) cancels.
- */
-let outageRecoveries = 0;
-/**
- * How many times the live stream came back after an outage. A read still in flight from before
- * then may never answer (its connection died), so the next refresh restarts it instead of
- * waiting for it.
- */
-export function recruitingOutageRecoveries() {
-  return outageRecoveries;
-}
-
-export function revalidateRecruitingReads(
-  cache: RecruitingReadCache | undefined,
-  scope?: string,
-  /** After an outage: reads started during it may never answer, so they are cancelled first. */
-  afterOutage = false,
-) {
-  if (afterOutage) outageRecoveries++;
+/** Keep display rows during a scoped refresh; old responses cannot repopulate them. */
+export function revalidateRecruitingReads(cache: RecruitingReadCache | undefined, scope?: string) {
   if (!cache) return;
   cache.epoch++;
-  void cache.client.invalidateQueries({
-    predicate: (query) => matchesScope(query.queryKey, scope),
-    refetchType: "none",
-  });
+  const filters = {
+    predicate: (query: { queryKey: readonly unknown[] }) => matchesScope(query.queryKey, scope),
+  };
+  void cache.client.cancelQueries(filters);
+  void cache.client.invalidateQueries({ ...filters, refetchType: "none" });
 }
 
 /** Share display reads for 30 seconds or until realtime invalidation. Action-time validation must call the RPC directly. */
@@ -85,14 +66,11 @@ export function fetchRecruitingRead<T>(
   load: () => Promise<T>,
 ): Promise<T> {
   if (!cache || !scope) return load();
-  const queryKey = ["recruiting", `${scope}:rpc`, method, input];
-  const query = cache.client.getQueryCache().find({ queryKey, exact: true });
-  // A read started before a live change answers with older rows: let it land, then read again.
-  if (query?.state.isInvalidated && query.state.fetchStatus === "fetching")
-    return (query.promise ?? Promise.resolve())
-      .catch(() => undefined)
-      .then(() => cache.client.fetchQuery({ queryKey, queryFn: load, staleTime: 0 }));
-  return cache.client.fetchQuery({ queryKey, queryFn: load, staleTime: 30_000 });
+  return cache.client.fetchQuery({
+    queryKey: ["recruiting", `${scope}:rpc`, method, input],
+    queryFn: load,
+    staleTime: 30_000,
+  });
 }
 
 /** A slow earlier provider read must not replace a newer verified pause/save. Display only. */

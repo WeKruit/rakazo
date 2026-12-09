@@ -235,7 +235,7 @@ async function claimStuckReminder(
   run: StuckCandidate,
   now: Date,
 ): Promise<string | null> {
-  await tx.$queryRaw`SELECT id FROM threads WHERE id = ${run.threadId} FOR NO KEY UPDATE`;
+  await tx.$queryRaw`SELECT id FROM threads WHERE id = ${run.threadId} FOR UPDATE`;
   const current = await tx.run.findUnique({
     where: { id: run.id },
     select: { status: true, updatedAt: true },
@@ -291,7 +291,7 @@ async function markStuckNoticeDelivered(
   eventId: string,
   run: StuckCandidate,
 ) {
-  await tx.$queryRaw`SELECT id FROM threads WHERE id = ${run.threadId} FOR NO KEY UPDATE`;
+  await tx.$queryRaw`SELECT id FROM threads WHERE id = ${run.threadId} FOR UPDATE`;
   await tx.event.update({
     where: { id: eventId },
     data: { payload: deliveredNotice(run) },

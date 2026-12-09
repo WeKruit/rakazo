@@ -40,9 +40,6 @@ function prisma() {
       ),
     },
     recruitingCandidateOccurrence: { findMany: vi.fn(async () => people) },
-    message: {
-      findMany: vi.fn(async () => [{ id: "role-copy", clientNonce: "start-role:sdk-source:m-1" }]),
-    },
   } as unknown as Parameters<typeof filledRecruitingFeedbackArgs>[0];
 }
 
@@ -74,27 +71,6 @@ describe("recruiting_feedback arguments", () => {
         args: { roleId: "x" },
       }),
     ).toBe("role-2");
-  });
-
-  it("stamps each read source with the server's read time (big-ask round F 12-09)", async () => {
-    // Every feedback save was refused for a missing sourceRefs[].readAt, so nothing was recorded.
-    const message = {
-      id: "msg",
-      kind: "recruiter_verified",
-      anchor: { kind: "message", messageId: "m-1", locator: "message" },
-      readState: "read",
-    };
-    const { args } = await filledRecruitingFeedbackArgs(prisma(), "role-1", {
-      target: "round",
-      operation: "scope",
-      intent,
-      sourceRefs: [message, { ...message, id: "gap", readState: "unread", readAt: null }],
-    });
-    const [read, unread] = args.sourceRefs as { readAt: string | null; anchor: { messageId: string } }[];
-    expect(Number.isNaN(Date.parse(read?.readAt ?? ""))).toBe(false);
-    // Kruit's forwarded message id is cited as the role's own copy (round H 12-09).
-    expect(read?.anchor.messageId).toBe("role-copy");
-    expect(unread?.readAt).toBeNull();
   });
 
   it("fills the role, revision and sources while preserving the agent's chosen round operation", async () => {

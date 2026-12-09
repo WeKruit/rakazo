@@ -117,7 +117,6 @@ describePostgres("calibration rounds (PostgreSQL)", () => {
       actor,
       { runId, effectId: effect.id, effectRequest: request },
       request,
-      async () => undefined,
       async (tx, recorded) => {
         if (refusePublication) throw new Error("public message insert failed");
         const message = await createThreadMessageInTransaction(tx, {
@@ -135,6 +134,7 @@ describePostgres("calibration rounds (PostgreSQL)", () => {
           ],
         });
         return {
+          counted: candidateKeys.length,
           shownToRecruiter: {
             messageId: message.id,
             threadId,
@@ -326,6 +326,8 @@ describePostgres("calibration rounds (PostgreSQL)", () => {
 
   it("records the first round, then accepts only people returned after it", async () => {
     await savePage([...keys("first"), "spare-0", "spare-1"]);
+    await expect(recordRound(keys("first").slice(0, 9))).rejects.toThrow(/exactly 10 distinct/);
+    expect(await prisma.recruitingCalibrationRound.count({ where: { roleId } })).toBe(0);
     const first = await recordRound(keys("first"));
     expect(first).toMatchObject({ status: "saved", round: 1 });
     const role = await prisma.recruitingRole.findUniqueOrThrow({ where: { id: roleId } });

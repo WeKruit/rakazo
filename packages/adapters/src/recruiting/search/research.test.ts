@@ -155,7 +155,7 @@ describe("people-search agent runs", () => {
       $queryRaw: vi.fn(async (query: Parameters<typeof receiptScope>[0]) => {
         if (Array.isArray(query)) return spend ? [{ owner: false, lookupsUsd: 0, ...spend }] : []; // accountSpend uses a tagged SQL template.
         if (query.sql.includes("WITH roles AS"))
-          return [{ roleId, requestId: "request-1", criteria: [], sampleShown: 0, ...request, stopped: false }];
+          return [{ roleId, requestId: "request-1", criteria: [], ...request, stopped: false }];
         if (query.sql.includes("AS revision, v.criteria")) return [{ revision: 1, criteria: [] }];
         return receiptQuery((scope) =>
           scope.userId === actor.userId && scope.spaceId === actor.spaceId ? [started] : [],
@@ -224,23 +224,8 @@ describe("people-search agent runs", () => {
     expect(receiptScope(db.$queryRaw.mock.calls[0]![0]).limit).toBe(20);
   });
 
-  it("finds a role's first people on the low effort tier and later ones on the automatic tier", async () => {
-    const db = fixture();
-    const first = await prepare(db, { query: "Find 10 people" });
-    expect(first).toMatchObject({ effort: "low" });
-    expect(first).not.toHaveProperty("budget");
-    db.recruitingCalibrationRound.findFirst.mockResolvedValue({ approvedAt: null });
-    const later = await prepare(db, { query: "Find 10 more people" });
-    expect(later).not.toHaveProperty("effort");
-    expect(later).toMatchObject({ budget: { maxCostDollars: 100 } });
-    // A tier the agent chose is kept.
-    db.recruitingCalibrationRound.findFirst.mockResolvedValue(null);
-    expect(await prepare(db, { query: "Find", effort: "auto" })).toMatchObject({ effort: "auto" });
-  });
-
   it("returns people and leaves out people already in the role", async () => {
     const db = fixture();
-    db.recruitingCalibrationRound.findFirst.mockResolvedValue({ approvedAt: null });
     await expect(
       prepare(db, { query: "Find 50 people", input: { exclusion: [{ name: "Given" }] } }),
     ).resolves.toEqual({

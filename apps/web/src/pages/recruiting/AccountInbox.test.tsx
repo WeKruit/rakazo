@@ -1,6 +1,4 @@
 // @vitest-environment jsdom
-import "../../lib/query.test-support";
-import { ORPCError } from "@orpc/client";
 import type { RecruitingAccountViewOutput } from "@rakazo/contracts";
 import type { ReactNode } from "react";
 import { act } from "react";
@@ -353,8 +351,7 @@ it("keeps loaded mail readable after history paging fails and retries the same c
   const earlier = email("earlier", "source-one");
   globalInbox
     .mockResolvedValueOnce({ items: [{ email: first }], nextCursor: "older" })
-    // A failure the shared read does not retry (an offline read is retried first).
-    .mockRejectedValueOnce(new ORPCError("BAD_REQUEST"))
+    .mockRejectedValueOnce(new Error("offline"))
     .mockResolvedValueOnce({ items: [{ email: earlier }], nextCursor: null });
   const container = document.createElement("div");
   const root = createRoot(container);
@@ -396,10 +393,7 @@ it("keeps loaded mail readable after history paging fails and retries the same c
     );
     expect(load().disabled).toBe(false);
     await act(async () => load().click());
-    expect(globalInbox).toHaveBeenLastCalledWith(
-      expect.objectContaining({ cursor: "older" }),
-      expect.anything(),
-    );
+    expect(globalInbox).toHaveBeenLastCalledWith(expect.objectContaining({ cursor: "older" }));
     expect(container.querySelector('[data-testid="email-conversation"]')?.textContent).toContain(
       earlier.body,
     );

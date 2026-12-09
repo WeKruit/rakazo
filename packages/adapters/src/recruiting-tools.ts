@@ -1,12 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import type {
-  AdapterContext,
-  ArtifactStore,
-  ConnectorProvider,
-  JobPublisher,
-} from "@rakazo/adapter-kit";
-import { recruitingCandidateProfilesJob } from "@rakazo/adapter-kit";
-import { quickSearchResult } from "./recruiting/search/quick-search.js";
+import type { AdapterContext, ArtifactStore, ConnectorProvider } from "@rakazo/adapter-kit";
 import type { Actor, MessageBlock, RecruitingResearchToolInput } from "@rakazo/contracts";
 import {
   RecruitingCrmCandidatesReadSchema,
@@ -406,8 +399,6 @@ export async function executeRecruitingRoleTool(
 type ResearchDeps = {
   prisma: PrismaClient;
   artifacts: ArtifactStore;
-  /** Starts the saved page's profile projection (profile fields, language check) at once. */
-  jobs?: Pick<JobPublisher, "enqueue">;
 };
 type ResearchActor = {
   actor: Actor;
@@ -709,13 +700,10 @@ export async function saveRecruitingPeopleSearch(
     if (previous && call.createdAt <= previous.createdAt) continue;
     const result =
       object(call.result) && call.result.providerResult ? call.result.providerResult : call.result;
-    const native =
+    const binding =
       call.toolName === "agent_run" && call.recruitingExaSource && object(result)
         ? ExaRunBinding.safeParse(result.recruitingSearchBinding).data
         : undefined;
-    // The quick search beside a deep search carries its own binding, findings and grades.
-    const quick = !native && call.recruitingExaSource ? quickSearchResult(result) : undefined;
-    const binding = native ?? quick?.binding;
     if (
       !onlyEffectId &&
       binding &&
@@ -727,11 +715,7 @@ export async function saveRecruitingPeopleSearch(
         reusePage(page.sourceEffectId, page);
       continue;
     }
-    const assessments = quick
-      ? quick.assessments
-      : native
-        ? exaAssessments(mcpObject(result), native, call.effectId)
-        : null;
+    const assessments = binding ? exaAssessments(mcpObject(result), binding, call.effectId) : null;
     const people = peopleFromSearch(result, endpoint, call.toolName);
     if (!people.length) continue;
     sources.push({
@@ -765,12 +749,7 @@ export async function saveRecruitingPeopleSearch(
             }
           : {}),
         ...(assessment ? { assessment } : {}),
-        row: {
-          ...person,
-          ...(key && quick?.grades.has(key)
-            ? { match_tier: quick.grades.get(key)!.tier, match_score: quick.grades.get(key)!.score }
-            : {}),
-        },
+        row: { ...person },
       });
     }
   }
@@ -835,17 +814,6 @@ export async function saveRecruitingPeopleSearch(
         }),
       );
   });
-  // Transactional outbox: the committed save is the durable intent and the reconciler's sweep
-  // recovers a lost enqueue; enqueueing here starts the projection without waiting for that sweep.
-  const page = (saved as { sourceEffectId?: unknown; profileFactsVersion?: unknown } | null) ?? {};
-  if (deps.jobs && typeof page.sourceEffectId === "string" && page.profileFactsVersion === 1)
-    await deps.jobs
-      .enqueue(recruitingCandidateProfilesJob(page.sourceEffectId))
-      .catch((error) =>
-        getLogger().warn("profile projection not enqueued; the sweep retries", {
-          error: String(error),
-        }),
-      );
   if (!reused.size) return saved;
   const fresh = savedRows(saved).filter((row) => !reused.has(row.candidateKey));
   const candidateRows = [...reused.values(), ...fresh];

@@ -1,10 +1,10 @@
 import type { InboxThreadIdentity, RecruitingInboxReadState } from "@rakazo/contracts";
 import { inboxThreadKey, inboxThreadUnread } from "@rakazo/contracts";
-import { useCallback, useContext, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { authClient } from "../../lib/auth";
 import { rpc } from "../../lib/rpc";
 import type { EmailConversationItem } from "./EmailConversation";
-import { RecruitingReadCacheContext, useKeyedRead } from "./shared";
+import { RecruitingReadCacheContext } from "./shared";
 
 export function emailThreadIdentity(email: EmailConversationItem): InboxThreadIdentity | null {
   return email.sourceId && email.threadId && email.eaccount && email.organizationId !== undefined
@@ -53,30 +53,46 @@ export function useInboxReadState(
   for (const thread of authoritativeThreads ?? []) byThread.set(inboxThreadKey(thread), thread);
   const evidence = [...byThread.values()];
   const evidenceKey = JSON.stringify(evidence);
+  const [result, setResult] = useState<{
+    scope: string;
+    evidenceKey: string;
+    state: RecruitingInboxReadState;
+  }>();
   const [refresh, setRefresh] = useState(0);
   const [status, setStatus] = useState({ scope, failed: false, pending: false });
-  // The read state of these threads through the shared keyed read; a mark revalidates it in place.
-  const read = useKeyedRead<RecruitingInboxReadState>(
-    spaceId && userId ? `inbox-read-state:${scope}:${evidenceKey}` : null,
-    async () => {
-      let merged: RecruitingInboxReadState | undefined;
-      for (let offset = 0; offset < Math.max(1, evidence.length); offset += 200) {
-        const page = await rpc.recruiting.inboxReadState({
-          spaceId: spaceId!,
-          threads: evidence.slice(offset, offset + 200),
-        });
-        merged = merged
-          ? { initializedAt: merged.initializedAt, items: [...merged.items, ...page.items] }
-          : page;
-      }
-      return merged!;
-    },
-    {},
-    refresh,
-  );
-  const failed = read.failed || (status.scope === scope && status.failed);
+  const failed = status.scope === scope && status.failed;
   const pending = status.scope === scope && status.pending;
-  const state = read.data;
+  useEffect(() => {
+    let active = true;
+    if (spaceId && userId)
+      void (async () => {
+        let merged: RecruitingInboxReadState | undefined;
+        for (let offset = 0; offset < Math.max(1, evidence.length); offset += 200) {
+          const page = await rpc.recruiting.inboxReadState({
+            spaceId,
+            threads: evidence.slice(offset, offset + 200),
+          });
+          if (!active || currentScope.current !== scope) return;
+          merged = merged
+            ? { initializedAt: merged.initializedAt, items: [...merged.items, ...page.items] }
+            : page;
+        }
+        if (merged) {
+          setResult({ scope, evidenceKey, state: merged });
+          setStatus({ scope, failed: false, pending: false });
+        }
+      })().catch(() => {
+        if (active && currentScope.current === scope)
+          setStatus({ scope, failed: true, pending: false });
+      });
+    return () => {
+      active = false;
+    };
+  }, [scope, evidenceKey, refresh]);
+  const state =
+    result && result.scope === scope && result.evidenceKey === evidenceKey
+      ? result.state
+      : undefined;
   const unread = (email: EmailConversationItem): boolean | null => {
     const identity = emailThreadIdentity(email);
     if (!identity || !state || failed) return null;

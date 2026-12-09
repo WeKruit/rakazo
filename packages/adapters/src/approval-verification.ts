@@ -52,7 +52,7 @@ export async function deferApprovalVerification(
   const { threadId, userId, botId, spaceId, sessionId, roleId } = scope;
   const chinese = (await recruiterScreenLanguage(deps.prisma, scope)) === "zh";
   const committed = await deps.prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT id FROM threads WHERE id=${threadId} FOR NO KEY UPDATE`;
+    await tx.$queryRaw`SELECT id FROM threads WHERE id=${threadId} FOR UPDATE`;
     const effect = await tx.externalEffect.findFirstOrThrow({
       where: {
         id: effectId,

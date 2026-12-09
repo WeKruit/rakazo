@@ -3,7 +3,7 @@ import type { RecruitingAccountViewOutput, RecruitingRoleCandidate } from "@raka
 import { Badge, Button, Input } from "@rakazo/ui-web";
 import { ArrowLeft, ArrowUpRight } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { isTransientReadError } from "../../lib/read-retry";
+import { isTransientReadError, retryTransientRead } from "../../lib/read-retry";
 import { rpc } from "../../lib/rpc";
 import type { EmailConversationItem } from "./EmailConversation";
 import { EmailConversation } from "./EmailConversation";
@@ -11,7 +11,7 @@ import { MailReplyCards } from "./MailReplyCards";
 import { ProfileImage } from "./ProfileImage";
 import { initials, storedProfileFields } from "./profile";
 import { RetryNotice } from "./RetryNotice";
-import { formatDate, TabLoading, useKeyedPages } from "./shared";
+import { formatDate, TabLoading } from "./shared";
 import { emailThreadIdentity, useInboxReadState } from "./useInboxReadState";
 
 type AccountItem = RecruitingAccountViewOutput["items"][number];
@@ -239,49 +239,60 @@ export function AccountInbox({
     serverThread?.organizationId,
     serverThread?.mailbox,
   ]);
-  // The selected thread's messages page through the shared paged read; a new server revision
-  // revalidates the loaded pages in place.
-  const detailRead = useKeyedPages(
-    serverThread && spaceId ? detailKey : null,
-    (cursor: string | undefined, signal?: AbortSignal) =>
-      rpc.recruiting.globalInbox(
-        {
-          spaceId: spaceId!,
-          thread: { roleId: serverThread!.roleId, key: serverThread!.key },
-          ...(cursor ? { cursor } : {}),
-          limit: 50,
-        },
-        { signal },
-      ),
-    (page) => page.nextCursor,
-    {},
-    serverRevision,
-  );
-  const detailPages = detailRead.pages;
-  // A refusal clears the thread; a network failure keeps what was read.
-  const detailRefused = detailRead.failed && !isTransientReadError(detailRead.error);
-  const detail =
-    detailPages?.length && !detailRefused
-      ? {
-          key: detailKey,
-          emails: detailPages.flatMap((page) =>
-            page.items.map(
-              (row): EmailConversationItem => ({
+  const activeDetail = useRef(detailKey);
+  activeDetail.current = detailKey;
+  const [detail, setDetail] = useState<{
+    key: string;
+    emails: EmailConversationItem[];
+    nextCursor: string | null;
+  }>();
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [detailFailed, setDetailFailed] = useState(false);
+  const [historyFailed, setHistoryFailed] = useState(false);
+  useEffect(() => {
+    let active = true;
+    const abort = new AbortController();
+    if (serverThread && spaceId) {
+      setDetailLoading(true);
+      setDetailFailed(false);
+      setHistoryFailed(false);
+      void retryTransientRead(
+        () =>
+          rpc.recruiting.globalInbox(
+            { spaceId, thread: { roleId: serverThread.roleId, key: serverThread.key }, limit: 50 },
+            { signal: abort.signal },
+          ),
+        abort.signal,
+      )
+        .then((page) => {
+          if (active && activeDetail.current === detailKey)
+            setDetail({
+              key: detailKey,
+              emails: page.items.map((row) => ({
                 ...row.email,
                 threadId: row.email.providerThreadId,
                 organizationId: row.email.crm?.organizationId ?? null,
                 crmRoleId: row.email.crm?.crmRoleId,
                 direction: row.email.direction ?? row.email.crm?.direction ?? null,
                 partial: row.email.snippet,
-              }),
-            ),
-          ),
-          nextCursor: detailPages.at(-1)!.nextCursor,
-        }
-      : undefined;
-  const detailLoading = detailRead.loading || detailRead.loadingMore;
-  const detailFailed = detailRead.failed;
-  const historyFailed = detailRead.moreFailed;
+              })),
+              nextCursor: page.nextCursor,
+            });
+        })
+        .catch((error: unknown) => {
+          if (!active) return;
+          if (!isTransientReadError(error)) setDetail(undefined);
+          setDetailFailed(true);
+        })
+        .finally(() => {
+          if (active) setDetailLoading(false);
+        });
+    }
+    return () => {
+      active = false;
+      abort.abort();
+    };
+  }, [detailKey, serverRevision]);
   const detailEmails = detail?.key === detailKey ? detail.emails : [];
   const conversationEmails = serverThreads
     ? requestedEmail
@@ -732,7 +743,46 @@ export function AccountInbox({
                   size="sm"
                   variant="outline"
                   disabled={detailLoading}
-                  onClick={detailRead.loadMore}
+                  onClick={() => {
+                    if (!spaceId) return;
+                    setHistoryFailed(false);
+                    setDetailLoading(true);
+                    void rpc.recruiting
+                      .globalInbox({
+                        spaceId,
+                        thread: { roleId: serverThread.roleId, key: serverThread.key },
+                        cursor: detail.nextCursor!,
+                        limit: 50,
+                      })
+                      .then((page) => {
+                        if (activeDetail.current === detailKey)
+                          setDetail((current) =>
+                            current?.key === detailKey
+                              ? {
+                                  key: detailKey,
+                                  emails: [
+                                    ...current.emails,
+                                    ...page.items.map((row) => ({
+                                      ...row.email,
+                                      threadId: row.email.providerThreadId,
+                                      organizationId: row.email.crm?.organizationId ?? null,
+                                      direction:
+                                        row.email.direction ?? row.email.crm?.direction ?? null,
+                                      partial: row.email.snippet,
+                                    })),
+                                  ],
+                                  nextCursor: page.nextCursor,
+                                }
+                              : current,
+                          );
+                      })
+                      .catch(() => {
+                        if (activeDetail.current === detailKey) setHistoryFailed(true);
+                      })
+                      .finally(() => {
+                        if (activeDetail.current === detailKey) setDetailLoading(false);
+                      });
+                  }}
                 >
                   <Trans>Load earlier messages</Trans>
                 </Button>

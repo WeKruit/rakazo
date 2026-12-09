@@ -6,6 +6,9 @@ import type { ReactNode } from "react";
 import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { ListPager } from "../../components/ListPager";
+import { createCoalescedRefresh } from "../../lib/coalesced-refresh";
+import { isTransientReadError, retryTransientRead } from "../../lib/read-retry";
+import { subscribeRecruitingChanges } from "../../lib/recruiting-changes";
 import { isAccountRecruitingView } from "../../lib/recruiting-read-view";
 import { rpc } from "../../lib/rpc";
 import { AccountInbox } from "./AccountInbox";
@@ -15,7 +18,7 @@ import { InterviewCalendar } from "./InterviewCalendar";
 import { InterviewSchedule } from "./InterviewSchedule";
 import { RecruitingRoutines } from "./RecruitingRoutines";
 import { RetryNotice } from "./RetryNotice";
-import { formatDate, TabLoading, useKeyedRead } from "./shared";
+import { formatDate, TabLoading } from "./shared";
 
 
 // Each role reads its own CRM, mail and calendar records, so a page shows a few roles at a time.
@@ -26,63 +29,6 @@ const MAIL_PER_PAGE = 30;
 const PER_ROLE_VIEWS = new Set(["inbox", "interview"]);
 
 type AccountPage = Awaited<ReturnType<typeof rpc.recruiting.accountView>>;
-
-type AccountItem = AccountPage["items"][number];
-
-/** A role's next rows appended to the rows already shown, without repeating one. */
-function withMoreRows(item: AccountItem, update: AccountItem): AccountItem {
-  return {
-    ...item,
-    ...update,
-    ...(item.candidates && update.candidates
-      ? {
-          candidates: {
-            ...update.candidates,
-            items: [
-              ...new Map(
-                [...item.candidates.items, ...update.candidates.items].map((person) => [
-                  person.key,
-                  person,
-                ]),
-              ).values(),
-            ],
-          },
-        }
-      : {}),
-    ...(item.feedback && update.feedback
-      ? {
-          feedback: {
-            ...update.feedback,
-            feedback: [
-              ...new Map(
-                [...item.feedback.feedback, ...update.feedback.feedback].map((feedback) => [
-                  feedback.id,
-                  feedback,
-                ]),
-              ).values(),
-            ],
-          },
-        }
-      : {}),
-    ...(item.correspondence && update.correspondence
-      ? {
-          correspondence: {
-            ...update.correspondence,
-            events: [
-              ...new Map(
-                [...item.correspondence.events, ...update.correspondence.events].map((event) => [
-                  event.id,
-                  event,
-                ]),
-              ).values(),
-            ],
-            emails: [...item.correspondence.emails, ...update.correspondence.emails],
-            contacts: [...item.correspondence.contacts, ...update.correspondence.contacts],
-          },
-        }
-      : {}),
-  };
-}
 
 /** One account-scoped server read; changing a role never opens its conversation. */
 export function AccountRecruitingView({
@@ -142,11 +88,29 @@ export function AccountRecruitingView({
     const timer = setTimeout(() => setMailSearch(mailQuery.trim()), 300);
     return () => clearTimeout(timer);
   }, [mailQuery]);
+  const [indexedMail, setIndexedMail] = useState<{
+    key: string;
+    data: Awaited<ReturnType<typeof rpc.recruiting.globalInbox>>;
+  }>();
   const allContacts = view === "contacts" && role === "all" && !scopedGroupId;
+  const [read, setRead] = useState<{ key: string; data: AccountPage }>();
+  const [failed, setFailed] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState<string>();
-  const [moreFailed, setMoreFailed] = useState(false);
   const [taskError, setTaskError] = useState(false);
   const [reload, setReload] = useState(0);
+  // Every recruiting row written for this account announces itself on the account stream, so an
+  // open page re-reads whoever wrote it (mail sent at night, a search a role ran).
+  useEffect(() => {
+    const queue = createCoalescedRefresh(() => setReload((value) => value + 1), {
+      windowMs: 1_000,
+    });
+    const stop = subscribeRecruitingChanges(() => queue.request());
+    return () => {
+      stop();
+      queue.dispose();
+    };
+  }, []);
   const pageKey = JSON.stringify([
     accountKey,
     view,
@@ -161,72 +125,108 @@ export function AccountRecruitingView({
   const cursor = pagination?.key === pageKey ? pagination.cursor : undefined;
   const pageIndex = pagination?.key === pageKey ? (pagination.page ?? 0) : 0;
   const revision = JSON.stringify([reload, refreshSignal]);
-  const readKey = JSON.stringify([pageKey, cursor, pageIndex]);
-  // The all-roles pages show each role as it arrives on their first read; a refresh keeps the
-  // page on screen until the whole fresh read lands.
-  const [arriving, setArriving] = useState<{ key: string; page: AccountPage; ids: string[] }>();
-  const read = useKeyedRead<{
-    page: AccountPage;
-    mail?: Awaited<ReturnType<typeof rpc.recruiting.globalInbox>>;
-  }>(
-    view === "routines" || view === "sequence" || allContacts || (globalInbox && !spaceId)
-      ? null
-      : readKey,
-    async (signal) => {
-      if (globalInbox) {
-        const data = await rpc.recruiting.globalInbox(
-          {
-            spaceId: spaceId!,
-            ...(mailAnchor
-              ? { thread: mailAnchor }
-              : {
-                  ...(role !== "all" ? { roleId: role } : {}),
-                  ...(mailSearch ? { query: mailSearch } : {}),
-                  unreadOnly: mailUnread,
-                  ...(pageIndex ? { offset: pageIndex * MAIL_PER_PAGE } : {}),
-                }),
-            limit: MAIL_PER_PAGE,
-          },
-          { signal },
-        );
-        const items: AccountPage["items"] = [];
-        for (const entry of data.items) {
-          let item = items.find((item) => item.roleId === entry.roleId);
-          if (!item) {
-            item = {
-              roleId: entry.roleId,
-              correspondence: {
+  const readKey = globalInbox
+    ? JSON.stringify([pageKey, cursor, pageIndex])
+    : JSON.stringify([pageKey, cursor, pageIndex, revision]);
+  // A page past the end carries no count; keep the last one for these filters.
+  const [mailCount, setMailCount] = useState<{ key: string; total: number }>();
+  const mailTotal = mailCount?.key === pageKey ? mailCount.total : null;
+  const page = read?.key === readKey ? read.data : undefined;
+  const [pendingRoles, setPendingRoles] = useState<{ key: string; ids: string[] }>();
+  const pending = pendingRoles?.key === readKey ? pendingRoles.ids : [];
+  useEffect(() => {
+    if (view === "routines" || view === "sequence" || allContacts) return;
+    let cancelled = false;
+    setLoading(true);
+    setFailed(false);
+    if (globalInbox) {
+      // The account is still loading; the page remounts once it is known.
+      if (!spaceId) return;
+      const abort = new AbortController();
+      // Right after a deploy the first reads can fail; keep loading through that window.
+      void retryTransientRead(
+        () =>
+          rpc.recruiting.globalInbox(
+            {
+              spaceId,
+              ...(mailAnchor
+                ? { thread: mailAnchor }
+                : {
+                    ...(role !== "all" ? { roleId: role } : {}),
+                    ...(mailSearch ? { query: mailSearch } : {}),
+                    unreadOnly: mailUnread,
+                    ...(pageIndex ? { offset: pageIndex * MAIL_PER_PAGE } : {}),
+                  }),
+              limit: MAIL_PER_PAGE,
+            },
+            { signal: abort.signal },
+          ),
+        abort.signal,
+      )
+        .then((data) => {
+          if (cancelled) return;
+          const items: AccountPage["items"] = [];
+          for (const entry of data.items) {
+            let item = items.find((item) => item.roleId === entry.roleId);
+            if (!item) {
+              item = {
                 roleId: entry.roleId,
-                status: "ready",
-                checkedAt: data.coverage.checkedAt,
-                connectionChanged: false,
-                connections: [],
-                emails: [],
-                events: [],
-                contacts: [],
-                partial: true,
+                correspondence: {
+                  roleId: entry.roleId,
+                  status: "ready",
+                  checkedAt: data.coverage.checkedAt,
+                  connectionChanged: false,
+                  connections: [],
+                  emails: [],
+                  events: [],
+                  contacts: [],
+                  partial: true,
+                  nextCursor: null,
+                },
+              };
+              items.push(item);
+            }
+            item.correspondence!.emails.push(entry.email);
+            if (entry.person) {
+              item.candidates ??= {
+                items: [],
                 nextCursor: null,
-              },
-            };
-            items.push(item);
+                total: null,
+                counts: { shortlisted: 0, replied: 0 },
+                crmStatus: "ok",
+                crmCountsComplete: false,
+              };
+              if (!item.candidates.items.some((person) => person.key === entry.person!.key))
+                item.candidates.items.push(entry.person);
+            }
           }
-          item.correspondence!.emails.push(entry.email);
-          if (entry.person) {
-            item.candidates ??= {
-              items: [],
-              nextCursor: null,
-              total: null,
-              counts: { shortlisted: 0, replied: 0 },
-              crmStatus: "ok",
-              crmCountsComplete: false,
-            };
-            if (!item.candidates.items.some((person) => person.key === entry.person!.key))
-              item.candidates.items.push(entry.person);
+          setIndexedMail({ key: readKey, data });
+          if (data.total !== null) setMailCount({ key: pageKey, total: data.total });
+          setRead({
+            key: readKey,
+            data: { roles: data.roles, items, nextCursor: data.nextCursor },
+          });
+        })
+        .catch((error: unknown) => {
+          if (cancelled) return;
+          if (!isTransientReadError(error)) {
+            setIndexedMail(undefined);
+            setRead(undefined);
+            setMailCount(undefined);
           }
-        }
-        return { page: { roles: data.roles, items, nextCursor: data.nextCursor }, mail: data };
-      }
-      if (PER_ROLE_VIEWS.has(view) && role === "all" && !scopedGroupId) {
+          setFailed(true);
+        })
+        .finally(() => {
+          if (!cancelled) setLoading(false);
+        });
+      return () => {
+        cancelled = true;
+        abort.abort();
+      };
+    }
+    if (PER_ROLE_VIEWS.has(view) && role === "all" && !scopedGroupId) {
+      const abort = new AbortController();
+      void (async () => {
         const list = await rpc.recruiting.accountView(
           {
             view: "roles",
@@ -234,84 +234,88 @@ export function AccountRecruitingView({
             ...(pageIndex ? { offset: pageIndex * ROLES_PER_PAGE } : {}),
             limit: ROLES_PER_PAGE,
           },
-          { signal },
+          { signal: abort.signal },
         );
+        if (cancelled) return;
         const order = list.items.map((item) => item.roleId);
-        const items: AccountPage["items"] = [];
-        let pendingIds = order;
-        const show = () =>
-          setArriving({
-            key: readKey,
-            page: {
-              ...list,
-              items: [...items].sort((a, b) => order.indexOf(a.roleId) - order.indexOf(b.roleId)),
-            },
-            ids: pendingIds,
-          });
-        show();
+        setRead({ key: readKey, data: { ...list, items: [] } });
+        setPendingRoles({ key: readKey, ids: order });
+        setLoading(false);
         let next = 0;
         await Promise.all(
           Array.from({ length: order.length }, async () => {
-            while (next < order.length && !signal?.aborted) {
+            while (next < order.length && !cancelled) {
               const roleId = order[next++]!;
               const result = await rpc.recruiting.accountView(
                 { view, roleId, limit: 1 },
-                { signal },
+                { signal: abort.signal },
               );
+              if (cancelled) return;
               const item = result.items[0];
-              if (item) items.push(item);
-              pendingIds = pendingIds.filter((id) => id !== roleId);
-              show();
+              setRead((current) =>
+                current?.key !== readKey || !item
+                  ? current
+                  : {
+                      key: readKey,
+                      data: {
+                        ...current.data,
+                        items: [...current.data.items, item].sort(
+                          (a, b) => order.indexOf(a.roleId) - order.indexOf(b.roleId),
+                        ),
+                      },
+                    },
+              );
+              setPendingRoles((current) =>
+                current?.key !== readKey
+                  ? current
+                  : { key: readKey, ids: current.ids.filter((id) => id !== roleId) },
+              );
             }
           }),
         );
-        return {
-          page: {
-            ...list,
-            items: items.sort((a, b) => order.indexOf(a.roleId) - order.indexOf(b.roleId)),
-          },
-        };
-      }
-      return {
-        page: await rpc.recruiting.accountView(
-          {
-            view,
-            ...(scopedGroupId ? { groupId: scopedGroupId } : role !== "all" ? { roleId: role } : {}),
-            ...(numbered ? (pageIndex ? { offset: pageIndex * ROLES_PER_PAGE } : {}) : { cursor }),
-            limit: ROLES_PER_PAGE,
-          },
-        ),
+      })().catch(() => {
+        if (!cancelled) {
+          setFailed(true);
+          setLoading(false);
+          setPendingRoles(undefined);
+        }
+      });
+      return () => {
+        cancelled = true;
+        abort.abort();
       };
-    },
-    {},
-    [reload, refreshSignal],
-  );
-  const streaming = !read.data && arriving?.key === readKey ? arriving : undefined;
-  const indexedMail = globalInbox ? read.data?.mail : undefined;
-  // A page past the end carries no count; keep the last one for these filters.
-  const [mailCount, setMailCount] = useState<{ key: string; total: number }>();
-  useEffect(() => {
-    if (indexedMail && indexedMail.total !== null)
-      setMailCount({ key: pageKey, total: indexedMail.total });
-  }, [indexedMail]);
-  const mailTotal = mailCount?.key === pageKey ? mailCount.total : null;
-  // Rows a role's "load more" appended, kept through a live refresh of the page they extend.
-  const [appended, setAppended] = useState<{
-    key: string;
-    updates: Map<string, AccountPage["items"]>;
-  }>();
-  const updates = appended?.key === readKey ? appended.updates : undefined;
-  const base = read.data?.page ?? streaming?.page;
-  const page = base && {
-    ...base,
-    items: base.items.map((item) =>
-      (updates?.get(item.roleId) ?? []).reduce(withMoreRows, item),
-    ),
-  };
-  const pending = streaming?.ids ?? [];
-  const loading = read.loading && !streaming;
-  const failed = read.failed || moreFailed;
-  useEffect(() => setMoreFailed(false), [readKey]);
+    }
+    void rpc.recruiting
+      .accountView({
+        view,
+        ...(scopedGroupId ? { groupId: scopedGroupId } : role !== "all" ? { roleId: role } : {}),
+        ...(numbered ? (pageIndex ? { offset: pageIndex * ROLES_PER_PAGE } : {}) : { cursor }),
+        limit: ROLES_PER_PAGE,
+      })
+      .then((result) => {
+        if (!cancelled) setRead({ key: readKey, data: result });
+      })
+      .catch(() => {
+        if (!cancelled) setFailed(true);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    accountKey,
+    view,
+    role,
+    scopedGroupId,
+    cursor,
+    pageIndex,
+    reload,
+    refreshSignal,
+    readKey,
+    allContacts,
+  ]);
   const loadMore = async (roleId: string, itemCursor: string) => {
     if (!page || view === "routines" || loadingMore) return;
     setLoadingMore(roleId);
@@ -319,13 +323,71 @@ export function AccountRecruitingView({
       const next = await rpc.recruiting.accountView({ view, roleId, itemCursor, limit: 20 });
       const update = next.items[0];
       if (update)
-        setAppended((current) => {
-          const map = new Map(current?.key === readKey ? current.updates : []);
-          map.set(roleId, [...(map.get(roleId) ?? []), update]);
-          return { key: readKey, updates: map };
-        });
+        setRead((current) =>
+          current?.key !== readKey
+            ? current
+            : {
+                key: readKey,
+                data: {
+                  ...current.data,
+                  items: current.data.items.map((item) =>
+                    item.roleId !== roleId
+                      ? item
+                      : {
+                          ...item,
+                          ...update,
+                          ...(item.candidates && update.candidates
+                            ? {
+                                candidates: {
+                                  ...update.candidates,
+                                  items: [...item.candidates.items, ...update.candidates.items],
+                                },
+                              }
+                            : {}),
+                          ...(item.feedback && update.feedback
+                            ? {
+                                feedback: {
+                                  ...update.feedback,
+                                  feedback: [
+                                    ...new Map(
+                                      [...item.feedback.feedback, ...update.feedback.feedback].map(
+                                        (feedback) => [feedback.id, feedback],
+                                      ),
+                                    ).values(),
+                                  ],
+                                },
+                              }
+                            : {}),
+                          ...(item.correspondence && update.correspondence
+                            ? {
+                                correspondence: {
+                                  ...update.correspondence,
+                                  events: [
+                                    ...new Map(
+                                      [
+                                        ...item.correspondence.events,
+                                        ...update.correspondence.events,
+                                      ].map((event) => [event.id, event]),
+                                    ).values(),
+                                  ],
+                                  emails: [
+                                    ...item.correspondence.emails,
+                                    ...update.correspondence.emails,
+                                  ],
+                                  contacts: [
+                                    ...item.correspondence.contacts,
+                                    ...update.correspondence.contacts,
+                                  ],
+                                },
+                              }
+                            : {}),
+                        },
+                  ),
+                },
+              },
+        );
     } catch {
-      setMoreFailed(true);
+      setFailed(true);
     } finally {
       setLoadingMore(undefined);
     }
@@ -755,23 +817,23 @@ export function AccountRecruitingView({
           <div className="space-y-6">
             {view === "inbox" && !renderCorrespondence ? (
               <>
-                {indexedMail ? (
+                {indexedMail?.key === readKey ? (
                   <div
                     data-dock-avoid
                     className="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground"
                   >
-                    {!indexedMail.coverage.importsComplete ||
-                    !indexedMail.coverage.crmComplete ? (
+                    {!indexedMail.data.coverage.importsComplete ||
+                    !indexedMail.data.coverage.crmComplete ? (
                       <span role="status">
                         <Trans>Older mail is still loading.</Trans>
                       </span>
                     ) : null}
                   </div>
                 ) : null}
-                {indexedMail &&
-                !indexedMail.items.length &&
-                indexedMail.coverage.importsComplete &&
-                indexedMail.coverage.crmComplete ? (
+                {indexedMail?.key === readKey &&
+                !indexedMail.data.items.length &&
+                indexedMail.data.coverage.importsComplete &&
+                indexedMail.data.coverage.crmComplete ? (
                   <div data-dock-avoid className="mb-3 space-y-3 text-sm text-muted-foreground">
                     <p>
                       <Trans>No emails yet.</Trans>
@@ -793,15 +855,15 @@ export function AccountRecruitingView({
                   key={pageKey}
                   roles={page?.roles ?? []}
                   conversations={
-                    globalInbox && indexedMail
-                      ? indexedMail.conversations
+                    globalInbox && indexedMail?.key === readKey
+                      ? indexedMail.data.conversations
                       : undefined
                   }
                   items={page?.items ?? []}
                   spaceId={spaceId}
                   serverThreads={
-                    globalInbox && indexedMail
-                      ? indexedMail.items.map((row) => ({
+                    globalInbox && indexedMail?.key === readKey
+                      ? indexedMail.data.items.map((row) => ({
                           key: row.key,
                           person: row.person,
                           roleId: row.roleId,

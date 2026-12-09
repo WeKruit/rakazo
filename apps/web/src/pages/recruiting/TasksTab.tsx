@@ -116,10 +116,8 @@ export function TasksTab({
   const [editing, setEditing] = useState<string>();
   const [saveFailed, setSaveFailed] = useState(false);
   const read = useKeyedRead(
-    JSON.stringify([roleId, candidateKey, candidateKeys]),
+    JSON.stringify([roleId, candidateKey, candidateKeys, refreshSignal, reload]),
     () => api.list({ roleId, candidateKeys: [...candidateKeys], status: "open" }),
-    {},
-    [refreshSignal, reload],
   );
   const run = async (change: () => Promise<unknown>) => {
     setSaveFailed(false);

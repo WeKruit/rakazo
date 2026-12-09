@@ -38,7 +38,6 @@ import type {
 } from "@rakazo/adapters";
 import {
   accountSendingAddress,
-  recruitingRoundCsv,
   acquireComputerExecutionLease,
   applyCodexLiveCatalog,
   applyTeachingDesktopInput,
@@ -4370,7 +4369,7 @@ export function createRouter(deps: RouterDeps) {
         const before = await getRecruitingWorkspace(deps.prisma, context.actor, target);
         const saved = await editRecruitingCriteria(deps.prisma, context.actor, input);
         await notifyRecruitingChange(deps, context.actor, input.threadId);
-        const edit = await requirementsEdit(deps.prisma, before, saved);
+        const edit = requirementsEdit(before, saved);
         await wakeRoleOnPageEdit(deps, context.actor, input.threadId, edit);
         return saved;
       }),
@@ -4380,7 +4379,7 @@ export function createRouter(deps: RouterDeps) {
           const before = await getRecruitingWorkspace(deps.prisma, context.actor, target);
           const saved = await restorePreviousRecruitingCriteria(deps.prisma, context.actor, input);
           await notifyRecruitingChange(deps, context.actor, input.threadId);
-          const edit = await requirementsEdit(deps.prisma, before, saved);
+          const edit = requirementsEdit(before, saved);
           await wakeRoleOnPageEdit(deps, context.actor, input.threadId, edit);
           return saved;
         },
@@ -4456,12 +4455,6 @@ export function createRouter(deps: RouterDeps) {
       },
       calibrationRound: authed.recruiting.calibrationRound.handler(async ({ context, input }) =>
         readRecruitingCalibrationRound(deps.prisma, context.actor, {
-          roundId: input.roundId,
-          threadId: (await resolveThreadTarget(deps.prisma, context.actor, input)).threadId,
-        }),
-      ),
-      roundCsv: authed.recruiting.roundCsv.handler(async ({ context, input }) =>
-        recruitingRoundCsv(deps.prisma, context.actor, {
           roundId: input.roundId,
           threadId: (await resolveThreadTarget(deps.prisma, context.actor, input)).threadId,
         }),

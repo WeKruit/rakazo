@@ -5,13 +5,8 @@ const PREPARE_EVERY_MS = 20_000;
 const lastPrepared = new Map<string, number>();
 
 /** The recruiter is writing in this conversation: start its session before the message is sent. */
-export function prepareConversation(
-  target: string | { groupId: string } | { botId: string },
-  now = Date.now(),
-): void {
-  const input = typeof target === "string" ? { groupId: target } : target;
-  const key = JSON.stringify(input);
-  if (now - (lastPrepared.get(key) ?? -Infinity) < PREPARE_EVERY_MS) return;
-  lastPrepared.set(key, now);
-  void rpc.threads.prepare(input).catch(() => undefined);
+export function prepareConversation(groupId: string, now = Date.now()): void {
+  if (now - (lastPrepared.get(groupId) ?? -Infinity) < PREPARE_EVERY_MS) return;
+  lastPrepared.set(groupId, now);
+  void rpc.threads.prepare({ groupId }).catch(() => undefined);
 }

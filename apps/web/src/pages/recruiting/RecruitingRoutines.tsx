@@ -2,7 +2,7 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import type { Bot, Group, Routine, ThinkingLevel } from "@rakazo/contracts";
 import { cronFromPreset, parseModelOptionKey } from "@rakazo/core";
 import { Button, NativeSelect, NativeSelectOption } from "@rakazo/ui-web";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { localTimezone } from "../../lib/local-timezone";
 import { rpc } from "../../lib/rpc";
@@ -16,7 +16,7 @@ import {
   routineOptionInput,
 } from "../RoutineList";
 import { RetryNotice } from "./RetryNotice";
-import { TabLoading, useKeyedRead } from "./shared";
+import { TabLoading } from "./shared";
 
 /** Native routines target the selected conversation; the existing scheduler owns execution. */
 export function RecruitingRoutines({
@@ -36,26 +36,14 @@ export function RecruitingRoutines({
   const pageKey = JSON.stringify([accountKey, selected]);
   const [pagination, setPagination] = useState<{ key: string; cursor: string }>();
   const cursor = pagination?.key === pageKey ? pagination.cursor : undefined;
-  // The routines page through the shared keyed read; a save revalidates it in place.
-  const read = useKeyedRead(
-    JSON.stringify([pageKey, cursor]),
-    () =>
-      rpc.recruiting.accountView({
-        view: "routines",
-        ...(selected === "all" ? {} : { roleId: selected }),
-        cursor,
-        limit: 20,
-      }),
-    {},
-    reload,
-  );
-  const page = read.data;
-  // The role picker keeps this account's last roles while another selection is read.
-  const lastRoles = useRef<{ accountKey: string; roles: NonNullable<typeof page>["roles"] }>(
-    undefined,
-  );
-  if (page) lastRoles.current = { accountKey, roles: page.roles };
-  const roles = lastRoles.current?.accountKey === accountKey ? lastRoles.current.roles : [];
+  const readKey = JSON.stringify([pageKey, cursor, reload]);
+  const [read, setRead] = useState<{
+    key: string;
+    accountKey: string;
+    data: Awaited<ReturnType<typeof rpc.recruiting.accountView>>;
+  }>();
+  const page = read?.key === readKey ? read.data : undefined;
+  const roles = read?.accountKey === accountKey ? read.data.roles : [];
   const target =
     selected === "all"
       ? global
@@ -66,7 +54,9 @@ export function RecruitingRoutines({
   const botId = editing?.botId ?? targetBotId;
   const [draft, setDraft] = useState(emptyRoutineDraft);
   const [open, setOpen] = useState(false);
+  const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
   const [secret, setSecret] = useState<string | null>(null);
   const bot = bots.find((item) => item.id === botId);
   const ensureWebhook = async () => {
@@ -76,12 +66,32 @@ export function RecruitingRoutines({
     }
   };
   const [error, setError] = useState<string | null>(null);
-  const loading = read.loading;
-  const failed = read.failed;
   useEffect(() => {
     setOpen(false);
     setSecret(null);
-  }, [accountKey, selected, cursor, reload]);
+    let cancelled = false;
+    setLoading(true);
+    setFailed(false);
+    void rpc.recruiting
+      .accountView({
+        view: "routines",
+        ...(selected === "all" ? {} : { roleId: selected }),
+        cursor,
+        limit: 20,
+      })
+      .then((result) => {
+        if (!cancelled) setRead({ key: readKey, accountKey, data: result });
+      })
+      .catch(() => {
+        if (!cancelled) setFailed(true);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [accountKey, selected, cursor, reload, readKey]);
   const mutate = async (action: () => Promise<unknown>) => {
     setBusy(true);
     setError(null);

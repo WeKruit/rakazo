@@ -911,10 +911,6 @@ export const appContract = {
       .output(RecruitingRoleCampaignSchema),
     /** The latest calibration review round of the thread's role (the ten people it showed). */
     calibrationRound: oc.input(threadTarget.safeExtend({ roundId: Id.optional() })).output(RecruitingCalibrationRoundOutput),
-    /** A published round's spreadsheet, built from the saved records when it is downloaded. */
-    roundCsv: oc
-      .input(threadTarget.safeExtend({ roundId: Id }))
-      .output(z.strictObject({ name: z.string(), csv: z.string() })),
     /** The recruiter accepts that round; the role moves on to finding more people. */
     approveCalibrationRound: oc
       .input(threadTarget.safeExtend({ round: z.number().int().positive() }))

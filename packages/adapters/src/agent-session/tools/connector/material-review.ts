@@ -27,7 +27,7 @@ export async function reviewRoleMaterialShare(
     const threads = await tx.$queryRaw<{ id: string }[]>`SELECT t.id FROM threads t JOIN runs r
       ON r."threadId"=t.id AND r."userId"=t."userId" AND r."spaceId"=t."spaceId"
       WHERE t.id=${scope.threadId} AND t."activeRecruitingRoleId"=${roleId} AND t."userId"=${scope.userId}
-        AND t."spaceId"=${scope.spaceId} AND r.id=${call.operationId} AND r."botId"=${scope.botId} FOR NO KEY UPDATE OF t`;
+        AND t."spaceId"=${scope.spaceId} AND r.id=${call.operationId} AND r."botId"=${scope.botId} FOR UPDATE OF t`;
     if (!threads.length) throw Error("Cannot record a material review outside its owning role.");
     const existing = await tx.message.findFirst({ where: { threadId: scope.threadId, clientNonce: nonce }, select: { id: true } });
     if (existing) return;

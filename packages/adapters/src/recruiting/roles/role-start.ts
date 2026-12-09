@@ -175,7 +175,7 @@ export async function openRoleGroup(
       let roleId = group.thread?.activeRecruitingRoleId ?? undefined;
       if (group.thread && !roleId) {
         // The native message counter takes this same lock when admitting a new answer.
-        await tx.$queryRaw`SELECT id FROM threads WHERE id = ${input.threadId} FOR NO KEY UPDATE`;
+        await tx.$queryRaw`SELECT id FROM threads WHERE id = ${input.threadId} FOR UPDATE`;
         const [revision] = await tx.$queryRaw<{ id: string }[]>`
           SELECT revised.id FROM events choice
           JOIN conversation_sessions lane ON lane."threadId" = choice."threadId"
@@ -268,7 +268,7 @@ export async function copyRecruiterMessageToRole(
   const clientNonce = roleSourceNonce(role.deliveryKey);
   const committed = await withTransactionRetry(() =>
     deps.prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT id FROM threads WHERE id = ${role.threadId} FOR NO KEY UPDATE`;
+      await tx.$queryRaw`SELECT id FROM threads WHERE id = ${role.threadId} FOR UPDATE`;
       const already = await tx.message.findUnique({
         where: { threadId_clientNonce: { threadId: role.threadId, clientNonce } },
         select: { id: true, blocks: true },

@@ -10,11 +10,7 @@ import { isTransientReadError, retryTransientRead } from "../../lib/read-retry";
 import { rpc } from "../../lib/rpc";
 import { RetryNotice } from "./RetryNotice";
 import type { RecruitingTabProps } from "./shared";
-import {
-  RecruitingReadCacheContext,
-  useRecruitingQueryCache,
-  useRefreshRevalidation,
-} from "./shared";
+import { RecruitingReadCacheContext, useRecruitingQueryCache } from "./shared";
 
 type Props = {
   conversation: NonNullable<RecruitingTabProps["conversation"]>;
@@ -41,7 +37,7 @@ function MailReplyCardPage({ conversation, filter, readCacheScope, refreshSignal
   const key = `${readCacheScope ?? "local"}:mail-replies:${identity}`;
   const read = useInfiniteQuery(
     {
-      queryKey: ["recruiting", key],
+      queryKey: ["recruiting", key, refreshSignal],
       initialPageParam: undefined as number | undefined,
       queryFn: ({ pageParam, signal }) =>
         retryTransientRead(
@@ -64,7 +60,6 @@ function MailReplyCardPage({ conversation, filter, readCacheScope, refreshSignal
     cache.client,
   );
   const { refetch } = read;
-  useRefreshRevalidation(cache, ["recruiting", key], key, refreshSignal, refetch);
   const messages = (read.data?.pages.flatMap((page) => page.messages) ?? []).sort(
     (a, b) => a.seq - b.seq,
   );

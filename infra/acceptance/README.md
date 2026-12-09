@@ -158,6 +158,14 @@ From an authorized Modal test environment, `python3 infra/modal/branch_backend.p
 
 The report records the CRM person and role, exact approvals, their persisted answers, the candidate's completed prescreen and its uploaded original, actual recipient messages, the recruiter's private brief, the calendar event and the human message authorizing the subsequent hold. Independent review receives these records even if a business step fails. `sourceSha256` identifies the fixture version and `modelBilling` records measured and unresolved charges. The role policy identifies the recruiter’s connected Gmail address as the sender for both approved emails. The recipient checks compare the actual From and To addresses. This role submits by approved customer email. Workable, Drive, next-round decisions and rejection are outside this scenario.
 
+## Download a published recruiting roster
+
+Run this while the test instance and the recruiter’s original attachment are available. Use the signed-in recruiter’s test environment and a scope file containing the group ID, role ID, request ID, round, expected names and native publication receipt. The check opens that exact public message in Chromium and compares the downloaded CSV with the file returned by the authenticated API. Keep the output directory private because it contains the roster.
+
+```sh
+node infra/acceptance/role-round-download.mjs <receipt-and-scope.json> <private-output-directory>
+```
+
 ## Candidate-submitted materials on a role profile
 
 Build the current frontend with `pnpm --filter @rakazo/web build`. Use an installed Playwright Chromium, OpenSSL and a fresh local PostgreSQL database on `127.0.0.1:54887`. The commands below create the run's database under the synthetic acceptance account and apply the product migrations.

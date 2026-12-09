@@ -110,16 +110,13 @@ function roleText(role: RoleActivity, asOf: Date): string {
     ...(role.progress.target === null
       ? ["no saved search target"]
       : [
-          // The count moves within a turn; it comes only from request_state (user decision
-          // 2026-12-09: one role-state read; round J: Kruit repeated this snapshot as 19 while the
-          // request counted 10).
-          `asked for ${role.progress.target} on its current request${role.progress.stopped ? ", stopped by the recruiter" : role.progress.limit ? `, paused because ${SEARCH_PAUSE_REASON[role.progress.limit]}` : ""}`,
+          `${verifiedRequestCount(role.progress)} / ${role.progress.target} verified in Results for this request${role.progress.stopped ? ", stopped by the recruiter" : role.progress.limit ? `, paused because ${SEARCH_PAUSE_REASON[role.progress.limit]}` : ""}`,
         ]),
     ...(budget?.firstStartedAt
       ? [`first accepted search ${minute(budget.firstStartedAt)} (${Math.max(0, Math.floor((asOf.getTime() - Date.parse(budget.firstStartedAt)) / 60000))} min elapsed since then)`]
       : []),
     ...(role.progress.providerRefusal
-      ? [`HTTP 402: ${role.progress.providerRefusal}`]
+      ? [`HTTP 402: ${role.progress.providerRefusal}; ${role.progress.remaining} still needed`]
       : []),
     ...(role.progress.searchReadIssue
       ? [
@@ -347,7 +344,6 @@ export async function loadRunFacts(
   // Each read fails on its own: one store being down never hides the facts that were read.
   const unread: string[] = [];
   const attempt = async <T>(fact: string, read: () => Promise<T>, fallback: T): Promise<T> => {
-    const started = Date.now();
     try {
       return await read();
     } catch (error) {
@@ -360,11 +356,6 @@ export async function loadRunFacts(
         error: error instanceof Error ? error.message : String(error),
       });
       return fallback;
-    } finally {
-      const ms = Date.now() - started;
-      // Every read here runs before the model's first step, so a slow one delays each reply.
-      if (ms >= 1000)
-        getLogger().info("run_facts.read_slow", { threadId: scope.threadId, botId: scope.botId, fact, ms });
     }
   };
   // Started beside the reads below; awaited after them.

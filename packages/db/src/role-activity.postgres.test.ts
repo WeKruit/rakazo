@@ -928,21 +928,25 @@ describePostgres("readRoleActivity (PostgreSQL)", () => {
     });
     const wake = (cause: string, requestId = request.requestId!) =>
       prisma.$transaction((tx) => continueRoleDiscovery(tx, key, cause, requestId));
-    // A short first round is shown at once; the search goes on for the rest of the first ten.
+    // A legacy short first round still needs the rest of the ten-person calibration sample.
     expect(await wake("round:1")).toBeTruthy();
-    expect(await roleDiscoveryGate(prisma, scope)).toMatchObject({ maxPeople: 2 });
     const { approveRecruitingCalibrationRound } = await import("./recruiting.js");
     const panelActor = { ...actor, email: "", isDeploymentOwner: false };
+    await expect(
+      approveRecruitingCalibrationRound(prisma, panelActor, {
+        threadId: key.threadId,
+        round: 1,
+      }),
+    ).rejects.toThrow("exactly 10 distinct");
     await prisma.recruitingCalibrationRound.create({
       data: {
         roleId: scope.roleId,
         round: 2,
-        candidateKeys: Array.from({ length: 9 }, (_, i) => `sample-${i}`),
+        candidateKeys: Array.from({ length: 10 }, (_, i) => `sample-${i}`),
         effectId: `full-sample-${scope.roleId}`,
         ownerBotId: botId,
       },
     });
-    // The two rounds together hold the first ten: the sample now waits for the recruiter.
     expect(await wake("complete-sample-awaiting-decision")).toBeNull();
     await approveRecruitingCalibrationRound(prisma, panelActor, {
       threadId: key.threadId,
@@ -976,7 +980,7 @@ describePostgres("readRoleActivity (PostgreSQL)", () => {
     await qualify(scope.roleId, "saved");
     expect(await roleDiscoveryGate(prisma, scope)).toMatchObject({ remaining: 2, maxPeople: 2 });
     for (let i = 1; i < 10; i++) await qualify(scope.roleId, `calibration-${i}`);
-    await expect(roleDiscoveryGate(prisma, scope)).rejects.toThrow("enough to complete the first 10");
+    await expect(roleDiscoveryGate(prisma, scope)).rejects.toThrow("complete calibration sample");
     await prisma.recruitingCalibrationRound.create({
       data: {
         roleId: scope.roleId,

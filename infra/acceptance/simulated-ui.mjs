@@ -174,7 +174,6 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
   const settle = async () => {
     let last = "";
     let stableSince = Date.now();
-    let shownAt = null;
     for (const until = Date.now() + 30_000; Date.now() < until; await sleep(300)) {
       const text = await page
         .locator("main")
@@ -187,15 +186,11 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
         .catch(() => 0);
       // "正在加载邮件序列…", "Loading sequences…": any loading line, not only the bare word.
       const loading = /加载中|正在加载|\bLoading\b[^\n]*(…|\.\.\.)/.test(text);
-      // Shown: content and nothing loading. A live search keeps changing the text after that,
-      // which is not a slow page (round K: 19-32 s "slow" while rows arrived every second).
-      if (shownAt === null && !busy && !loading && text.trim().length >= 20) shownAt = Date.now();
       if (text !== last || busy || loading || text.trim().length < 20) {
         last = text;
         stableSince = Date.now();
-      } else if (Date.now() - stableSince >= 1_000) return shownAt;
+      } else if (Date.now() - stableSince >= 1_000) return;
     }
-    return shownAt;
   };
   const open = async (url) => {
     openedLink = null;
@@ -220,10 +215,10 @@ export async function openUi({ origin, email, password, cookie, chinese, out, mo
     };
     page.on("requestfinished", record);
     await page.goto(`${origin}${url}`, { waitUntil: "domcontentloaded", timeout: 60_000 });
-    const shownAt = await settle();
+    await settle();
     page.off("requestfinished", record);
-    // Time until the page showed its content with nothing loading.
-    loadMs = shownAt === null ? Date.now() - at : Math.max(0, shownAt - at);
+    // Time until the page stopped changing, without the second it had to stay still.
+    loadMs = Math.max(0, Date.now() - at - 1_000);
     calls = (await Promise.all(seen))
       .filter(Boolean)
       .sort((a, b) => b.doneMs - a.doneMs)

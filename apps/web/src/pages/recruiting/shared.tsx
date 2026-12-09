@@ -6,7 +6,7 @@ import type {
   RecruitingCrmTarget,
 } from "@rakazo/contracts";
 import { Button } from "@rakazo/ui-web";
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { Shimmer } from "../../components/ai/primitives";
@@ -14,7 +14,6 @@ import { retryTransientRead } from "../../lib/read-retry";
 import type { RecruitingReadCache } from "../../lib/recruiting-read-cache";
 import {
   createRecruitingReadCache,
-  recruitingOutageRecoveries,
   rememberRecruitingRead,
   savedRecruitingRead,
 } from "../../lib/recruiting-read-cache";
@@ -64,12 +63,7 @@ export function ConnectionState({
   );
 }
 
-type CacheSlot = {
-  cache?: RecruitingReadCache;
-  key?: string;
-  /** How long a landed read stays current without a refresh (TanStack staleTime); data that never changes, such as a sent email's body, passes Infinity. */
-  staleTime?: number;
-};
+type CacheSlot = { cache?: RecruitingReadCache; key?: string };
 
 /**
  * The Shell's display cache for reads every panel repeats, such as the role's CRM binding, so a
@@ -104,31 +98,12 @@ export function tabCacheSlot(
  * was cleared (sign-out, lost access) is discarded. Transient failures retry with backoff while
  * the cached or loading state stays on screen.
  */
-/**
- * One keyed read for every recruiting surface. `key` names the data (role, filters, page);
- * `refresh` is the live-update signal for that same data. A refresh revalidates the data under
- * its key instead of starting a read under a new key: the rows already shown stay, a read in
- * flight is kept, and a refresh that arrives during it reads once more after it lands
- * (TanStack Query invalidation with `cancelRefetch: false`,
- * https://tanstack.com/query/v5/docs/framework/react/guides/query-invalidation). Round J/K
- * 12-09: with the signal in the key, a search's once-a-second updates aborted or piled up reads,
- * so Results stayed loading for 22-30 s or showed 13 of 46 saved people.
- */
-export function useKeyedRead<T>(
-  key: string | null,
-  load: (signal?: AbortSignal) => Promise<T>,
-  slot: CacheSlot = {},
-  refresh?: unknown,
-  /** False holds the read without dropping its rows or the read in flight. */
-  enabled = true,
-) {
+export function useKeyedRead<T>(key: string | null, load: (signal?: AbortSignal) => Promise<T>, slot: CacheSlot = {}) {
   const cache = useRecruitingQueryCache(slot.cache);
-  const queryKey = ["recruiting", slot.key ?? key, key];
   const read = useQuery(
     {
-      queryKey,
-      enabled: key !== null && enabled,
-      ...(slot.staleTime !== undefined ? { staleTime: slot.staleTime } : {}),
+      queryKey: ["recruiting", slot.key ?? key, key],
+      enabled: key !== null,
       // TanStack Query cancels a query on unmount only when its queryFn reads `signal`
       // (https://tanstack.com/query/v5/docs/framework/react/guides/query-cancellation). Forward it
       // only to loaders that take it, so a remount keeps the in-flight read instead of starting
@@ -140,137 +115,17 @@ export function useKeyedRead<T>(
     },
     cache.client,
   );
-  useRefreshRevalidation(cache, queryKey, key, refresh, read.refetch, enabled);
   useEffect(() => {
     if (read.isSuccess && !read.isPlaceholderData)
       rememberRecruitingRead(slot.cache, slot.key, read.data);
   }, [read.data, read.isSuccess, read.isPlaceholderData, slot.cache, slot.key]);
   const data =
     read.data ?? (slot.key ? (savedRecruitingRead(cache, slot.key) as T | undefined) : undefined);
-  const result = {
+  return {
     loading: key !== null && read.isPending && data === undefined,
     failed: read.isError,
     data: key === null || read.isError ? undefined : data,
-    // Only the saved display copy is shown; this page has not answered for the key yet.
-    saved: key !== null && read.data === undefined && data !== undefined,
-  } as {
-    loading: boolean;
-    failed: boolean;
-    data: T | undefined;
-    saved: boolean;
-    fetching: boolean;
-    error: unknown;
-    set: (value: T) => void;
   };
-  // Read on demand: TanStack re-renders only for the result fields a caller reads, and a caller
-  // that reads `isFetching` re-renders on every fetch change.
-  Object.defineProperty(result, "fetching", { get: () => read.isFetching });
-  Object.defineProperty(result, "error", { get: () => read.error });
-  /** An action's reply that already carries the updated data replaces it under the same key. */
-  result.set = (value: T) => cache.client.setQueryData(queryKey, value);
-  return result;
-}
-
-/**
- * The keyed read for a paged list: `key` names the list, `loadPage` reads one page after a
- * cursor, and `loadMore` appends the next page. A live refresh revalidates the pages already
- * loaded under the same key (TanStack Query infinite queries,
- * https://tanstack.com/query/v5/docs/framework/react/guides/infinite-queries), so appended rows
- * stay on screen instead of the list starting over at its first page.
- */
-export function useKeyedPages<P, C>(
-  key: string | null,
-  loadPage: (cursor: C | undefined, signal?: AbortSignal) => Promise<P>,
-  nextCursor: (page: P) => C | null | undefined,
-  slot: CacheSlot = {},
-  refresh?: unknown,
-) {
-  const cache = useRecruitingQueryCache(slot.cache);
-  const queryKey = ["recruiting", slot.key ?? key, key, "pages"];
-  const read = useInfiniteQuery(
-    {
-      queryKey,
-      enabled: key !== null,
-      initialPageParam: undefined as C | undefined,
-      queryFn: (context) => {
-        const signal = loadPage.length > 1 ? context.signal : undefined;
-        return retryTransientRead(
-          () => loadPage(context.pageParam as C | undefined, signal),
-          signal,
-        );
-      },
-      getNextPageParam: (page: P) => nextCursor(page) ?? undefined,
-    },
-    cache.client,
-  );
-  useRefreshRevalidation(cache, queryKey, key, refresh, read.refetch);
-  const pages = key === null ? undefined : read.data?.pages;
-  const base = {
-    pages,
-    loading: key !== null && read.isPending,
-    failed: read.isError && !read.isFetchNextPageError,
-    hasMore: key !== null && read.hasNextPage,
-    loadMore: () => {
-      if (read.hasNextPage && !read.isFetchingNextPage) void read.fetchNextPage();
-    },
-    loadingMore: read.isFetchingNextPage,
-    moreFailed: read.isFetchNextPageError,
-  };
-  const result = base as typeof base & { fetching: boolean; error: unknown };
-  // Read on demand, as in useKeyedRead: only a caller that reads them re-renders on fetch changes.
-  Object.defineProperty(result, "fetching", { get: () => read.isFetching });
-  Object.defineProperty(result, "error", { get: () => read.error });
-  return result;
-}
-
-/**
- * A live-update signal for a query whose key names its data: a new signal for the same key
- * revalidates it in place (a list, an infinite list or a single read), keeps a fetch in flight
- * and reads once more after it lands. A new key reads by itself.
- */
-export function useRefreshRevalidation(
-  cache: RecruitingReadCache,
-  queryKey: readonly unknown[],
-  key: string | null,
-  refresh: unknown,
-  refetch: (options: { cancelRefetch: boolean }) => unknown,
-  enabled = true,
-) {
-  const liveEnabled = useRef(enabled);
-  liveEnabled.current = enabled;
-  const refreshKey = JSON.stringify([key, refresh ?? null]);
-  const seenRefresh = useRef(refreshKey);
-  const trailing = useRef(false);
-  const seenRecoveries = useRef(recruitingOutageRecoveries());
-  useEffect(() => {
-    const previous = seenRefresh.current;
-    seenRefresh.current = refreshKey;
-    const recoveries = recruitingOutageRecoveries();
-    const recovered = recoveries !== seenRecoveries.current;
-    seenRecoveries.current = recoveries;
-    if (key === null || previous === refreshKey || JSON.parse(previous)[0] !== key) return;
-    // Back from an outage: a read from before it may never answer, so it starts again.
-    if (recovered && liveEnabled.current) return void refetch({ cancelRefetch: true });
-    // Refetch through the hook's own observer: a scoped clear may have removed the query this
-    // render built, and the observer builds it again where an invalidation would find nothing.
-    const revalidate = () =>
-      liveEnabled.current
-        ? void refetch({ cancelRefetch: false })
-        : void cache.client.invalidateQueries({ queryKey, exact: true });
-    const query = cache.client.getQueryCache().find({ queryKey, exact: true });
-    const inFlight = query?.state.fetchStatus === "fetching" ? query.promise : undefined;
-    if (!inFlight) return revalidate();
-    if (trailing.current) return;
-    // Read the query's state, not the hook's: a render that reads `isFetching` re-renders on every
-    // fetch change, which would re-create a query a cleared read cache has just removed.
-    trailing.current = true;
-    void inFlight
-      .catch(() => undefined)
-      .then(() => {
-        trailing.current = false;
-        if (JSON.parse(seenRefresh.current)[0] === key) revalidate();
-      });
-  }, [refreshKey]);
 }
 
 export type RoleCrm =
@@ -289,12 +144,11 @@ export function useRoleCrm(props: RecruitingTabProps): RoleCrm {
   const { roleId, spaceId, conversation, refreshSignal = 0, crmTarget } = props;
   const known = crmTarget !== undefined;
   const shared = useContext(RecruitingReadCacheContext);
-  const key = known ? null : JSON.stringify([spaceId, roleId]);
+  const key = known ? null : JSON.stringify([spaceId, roleId, refreshSignal]);
   const read = useKeyedRead(
     key,
     () => rpc.recruiting.listCandidates({ roleId, limit: 1 }),
     shared && key ? { cache: shared, key: `role-crm:${key}` } : {},
-    refreshSignal,
   );
   if (!known && read.loading) return { status: "loading" };
   if (!known && read.failed) return { status: "failed" };
@@ -357,13 +211,12 @@ export function useCrmData<O extends CrmOperation>(
   const shared = useContext(RecruitingReadCacheContext);
   const slot = request ? tabCacheSlot(scope, ["crm", scope.spaceId, request]) : {};
   return useKeyedRead(
-    request ? JSON.stringify([scope.spaceId, request]) : null,
+    request ? JSON.stringify([scope.spaceId, request, scope.refreshSignal, scope.reload]) : null,
     () => readCrm(request!),
     // A panel without its own scope (a person's detail) still shows the last answer at once.
     !slot.cache && request && shared
       ? { cache: shared, key: `crm:${JSON.stringify([scope.spaceId, request])}` }
       : slot,
-    [scope.refreshSignal, scope.reload],
   );
 }
 
@@ -399,37 +252,69 @@ export function useCrmPages<O extends PagedOperation>(
 ) {
   type Page = Extract<RecruitingCrmDataOutput, { operation: O }>;
   const pageInput = input ? ({ ...input, limit: FIRST_PAGE } as CrmInput<O>) : null;
+  const first = useCrmData(crm, operation, pageInput, scope);
   const request = crmRequest(crm, operation, pageInput);
-  const read = useKeyedPages<PagedPage, Exclude<NextPage, null>>(
-    request ? JSON.stringify([scope.spaceId, request]) : null,
-    async (next) =>
-      (await readCrm({ ...request!, ...next } as CrmRequest<O>)) as unknown as PagedPage,
-    nextPage,
-    request ? tabCacheSlot(scope, ["crm-pages", scope.spaceId, request]) : {},
-    [scope.refreshSignal, scope.reload],
-  );
-  const pages = read.pages ?? [];
-  const seen = new Set<string>();
-  const items = pages.flatMap((page) =>
-    page.items.filter((item) => !seen.has(itemId(item)) && Boolean(seen.add(itemId(item)))),
-  );
-  const itemOffsets = new Map<string, number>(
-    pages.flatMap((page) =>
-      typeof page.offset === "number"
-        ? page.items.map((item): [string, number] => [itemId(item), page.offset!])
-        : [],
-    ),
-  );
-  const merged = pages[0] && { ...pages[0], items };
+  const identity = request
+    ? JSON.stringify([scope.spaceId, request, scope.refreshSignal, scope.reload])
+    : null;
+  const [more, setMore] = useState<{
+    identity: string;
+    items: PagedItem[];
+    offsets: Array<[string, number]>;
+    next: NextPage;
+    loading?: boolean;
+    failed?: boolean;
+  }>();
+  const latest = useRef(identity);
+  latest.current = identity;
+  const extra = more && more.identity === identity ? more : undefined;
+  const firstPage = first.data as PagedPage | undefined;
+  const seen = new Set(firstPage?.items.map(itemId));
+  const next = extra ? extra.next : firstPage ? nextPage(firstPage) : null;
+  const itemOffsets = new Map<string, number>([
+    ...(firstPage && typeof firstPage.offset === "number"
+      ? firstPage.items.map((item): [string, number] => [itemId(item), firstPage.offset!])
+      : []),
+    ...(extra?.offsets ?? []),
+  ]);
+  const merged = firstPage && {
+    ...firstPage,
+    items: extra
+      ? [...firstPage.items, ...extra.items.filter((item) => !seen.has(itemId(item)))]
+      : firstPage.items,
+  };
+  const loadMore = () => {
+    if (!request || !identity || !next || extra?.loading) return;
+    const base = { identity, items: extra?.items ?? [], offsets: extra?.offsets ?? [], next };
+    setMore({ ...base, loading: true });
+    retryTransientRead(() => readCrm({ ...request, ...next } as CrmRequest<O>))
+      .then((value) => {
+        if (latest.current !== identity) return;
+        const page = value as unknown as PagedPage;
+        setMore({
+          identity,
+          items: [...base.items, ...page.items],
+          offsets: [
+            ...base.offsets,
+            ...(typeof page.offset === "number"
+              ? page.items.map((item): [string, number] => [itemId(item), page.offset!])
+              : []),
+          ],
+          next: nextPage(page),
+        });
+      })
+      .catch(() => {
+        if (latest.current === identity) setMore({ ...base, failed: true });
+      });
+  };
   return {
-    loading: read.loading,
-    failed: read.failed,
+    ...first,
     data: merged as unknown as Page | undefined,
     itemOffsets,
-    hasMore: read.hasMore,
-    loadMore: read.loadMore,
-    loadingMore: read.loadingMore,
-    moreFailed: read.moreFailed,
+    hasMore: next !== null,
+    loadMore,
+    loadingMore: Boolean(extra?.loading),
+    moreFailed: Boolean(extra?.failed),
   };
 }
 
@@ -451,7 +336,9 @@ export function useCrmCandidateCounts(
 ) {
   const request = crmRequest(crm, "candidates", input ? { ...input, limit: COUNT_PAGE } : null);
   return useKeyedRead(
-    request ? JSON.stringify(["counts", scope.spaceId, request]) : null,
+    request
+      ? JSON.stringify(["counts", scope.spaceId, request, scope.refreshSignal, scope.reload])
+      : null,
     async () => {
       const counts = new Map<string, number>();
       let rows = 0;
@@ -471,7 +358,6 @@ export function useCrmCandidateCounts(
       return { counts, complete: next === null };
     },
     request ? tabCacheSlot(scope, ["crm-counts", scope.spaceId, request]) : {},
-    [scope.refreshSignal, scope.reload],
   );
 }
 
@@ -494,13 +380,7 @@ export function LoadMore({
           <Trans>Could not load candidate records. Try refreshing.</Trans>
         </TabNotice>
       ) : null}
-      <Button
-        variant="outline"
-        size="sm"
-        disabled={pages.loadingMore}
-        aria-busy={pages.loadingMore || undefined}
-        onClick={pages.loadMore}
-      >
+      <Button variant="outline" size="sm" disabled={pages.loadingMore} onClick={pages.loadMore}>
         <Trans>Load more</Trans>
       </Button>
     </div>
@@ -514,7 +394,7 @@ export function useSavedCorrespondence(
 ) {
   const { conversation, spaceId, roleId, refreshSignal } = props;
   return useKeyedRead<RecruitingCorrespondence>(
-    conversation ? JSON.stringify([spaceId, roleId, conversation, view]) : null,
+    conversation ? JSON.stringify([spaceId, roleId, conversation, view, refreshSignal]) : null,
     async () => {
       const value = await rpc.recruiting.correspondence({ ...conversation!, view, limit: 200 });
       // A conversation bound to a different role must not leak into this role's tab.
@@ -548,7 +428,6 @@ export function useSavedCorrespondence(
       return value;
     },
     tabCacheSlot(props, ["correspondence", spaceId, roleId, conversation, view]),
-    refreshSignal,
   );
 }
 

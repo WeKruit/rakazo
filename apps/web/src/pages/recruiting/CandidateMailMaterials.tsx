@@ -173,11 +173,9 @@ export function useCandidateMailMaterials(
 ) {
   return useKeyedRead(
     roleId && candidateKeys.length
-      ? JSON.stringify(["mail-materials", roleId, candidateKeys])
+      ? JSON.stringify(["mail-materials", roleId, candidateKeys, refreshSignal])
       : null,
     () => rpc.recruiting.notes.materials({ roleId: roleId!, candidateKeys }),
-    {},
-    refreshSignal,
   );
 }
 

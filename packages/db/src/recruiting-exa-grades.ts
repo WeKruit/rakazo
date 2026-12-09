@@ -27,7 +27,7 @@ export function originalExaGradesSql(roleIds: readonly string[], keys?: readonly
     JOIN external_effects native ON native.id=o."profileSourceEffectId" AND native."spaceId"=saving."spaceId" AND native."runId"=saving."runId"
       AND native."recruitingExaSource" AND native.status='completed'
     CROSS JOIN LATERAL (SELECT COALESCE(native.result->'providerResult',native.result) AS result) provider
-    CROSS JOIN LATERAL (SELECT COALESCE(provider.result->'recruitingSearchBinding',provider.result#>'{recruitingQuickSearch,binding}') AS binding) bound
+    CROSS JOIN LATERAL (SELECT provider.result->'recruitingSearchBinding' AS binding) bound
     LEFT JOIN LATERAL (
       SELECT 1 AS verified
       FROM (SELECT provider.result#>>'{content,0,text}' AS raw) call

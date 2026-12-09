@@ -5,12 +5,13 @@ import { ChevronDown, Mail, Reply, UserRound } from "lucide-react";
 import { Fragment, useContext, useEffect, useId, useRef, useState } from "react";
 import { ArtifactFileCard } from "../../components/ArtifactFileCard";
 import type { ArtifactTarget } from "../../lib/artifact-open";
+import { rememberRecruitingRead, savedRecruitingRead } from "../../lib/recruiting-read-cache";
 import { rpc } from "../../lib/rpc";
 import type { RecruitingInboxEmail } from "./InboxTab";
 import { ProfileImage } from "./ProfileImage";
 import { initials } from "./profile";
 import { RetryNotice } from "./RetryNotice";
-import { formatDate, RecruitingReadCacheContext, TabLoading, useKeyedRead } from "./shared";
+import { formatDate, RecruitingReadCacheContext, TabLoading } from "./shared";
 import type { InboxReadControls } from "./useInboxReadState";
 import { emailThreadIdentity, incomingThreadEvidence } from "./useInboxReadState";
 
@@ -161,6 +162,12 @@ export function EmailConversation({
   const root = useRef<HTMLElement>(null);
   const opened = useRef<string | null>(null);
   const cache = useContext(RecruitingReadCacheContext);
+  const [loadedBody, setLoadedBody] = useState<{
+    owner: typeof cache;
+    key: string;
+    email: EmailConversationItem;
+  }>();
+  const [bodyStatus, setBodyStatus] = useState<{ key: string; failed: boolean }>();
   const [retryBody, setRetryBody] = useState(0);
   const supplied = candidateId
     ? items.filter((email) => email.candidateId === undefined || email.candidateId === candidateId)
@@ -179,33 +186,49 @@ export function EmailConversation({
     chosen?.receivedFiles,
     chosen?.attachments,
   ]);
+  const storedBody = savedRecruitingRead(cache, `mail-body:${bodyKey}`) as
+    | EmailConversationItem
+    | undefined;
+  const fullBody =
+    loadedBody && loadedBody.owner === cache && loadedBody.key === bodyKey
+      ? loadedBody.email
+      : storedBody;
   const needsBody = chosen && (chosen.partial || needsInboxAttachmentRead(chosen));
-  const canReadBody = Boolean(
-    needsBody && chosenIdentity && chosen?.providerMessageId && spaceId && roleId,
-  );
-  // The complete message through the shared keyed read; its saved copy shows on return.
-  const bodyRead = useKeyedRead<EmailConversationItem>(
-    canReadBody ? `mail-body:${bodyKey}` : null,
-    async () => {
-      const page = await rpc.recruiting.globalInbox({
-        spaceId: spaceId!,
-        thread: { roleId: roleId!, key: inboxThreadKey(chosenIdentity!), emailId: chosen!.providerMessageId! },
+  useEffect(() => {
+    let active = true;
+    if (
+      !needsBody ||
+      fullBody ||
+      !chosenIdentity ||
+      !chosen?.providerMessageId ||
+      !spaceId ||
+      !roleId
+    )
+      return;
+    setBodyStatus({ key: bodyKey, failed: false });
+    void rpc.recruiting
+      .globalInbox({
+        spaceId,
+        thread: { roleId, key: inboxThreadKey(chosenIdentity), emailId: chosen.providerMessageId },
         limit: 1,
+      })
+      .then((page) => {
+        const email = page.items[0]?.email;
+        if (!email || email.providerMessageId !== chosen.providerMessageId || email.snippet)
+          throw new Error("Incomplete message");
+        if (!active) return;
+        const value = { ...chosen, ...email, id: chosen.id, partial: false };
+        rememberRecruitingRead(cache, `mail-body:${bodyKey}`, value);
+        setLoadedBody({ owner: cache, key: bodyKey, email: value });
+        setBodyStatus(undefined);
+      })
+      .catch(() => {
+        if (active) setBodyStatus({ key: bodyKey, failed: true });
       });
-      const email = page.items[0]?.email;
-      if (!email || email.providerMessageId !== chosen!.providerMessageId || email.snippet)
-        throw new Error("Incomplete message");
-      return { ...chosen!, ...email, id: chosen!.id, partial: false };
-    },
-    // An email's complete body never changes once read.
-    { cache, key: `mail-body:${bodyKey}`, staleTime: Number.POSITIVE_INFINITY },
-    retryBody,
-  );
-  const fullBody = bodyRead.data;
-  const bodyStatus =
-    canReadBody && !fullBody && (bodyRead.loading || bodyRead.failed)
-      ? { key: bodyKey, failed: bodyRead.failed }
-      : undefined;
+    return () => {
+      active = false;
+    };
+  }, [bodyKey, retryBody, cache, Boolean(needsBody), Boolean(fullBody)]);
   const messages = supplied.map((email) =>
     email.id === chosen?.id && fullBody ? { ...email, ...fullBody } : email,
   );

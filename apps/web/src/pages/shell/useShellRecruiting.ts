@@ -29,8 +29,14 @@ import type { NavigateFunction } from "react-router-dom";
 import type { ArtifactTarget } from "../../lib/artifact-open";
 import { newClientId } from "../../lib/client-id";
 import { readFileAsBase64, revokePendingAttachmentPreviews } from "../../lib/pending-attachments";
+import { retryTransientRead } from "../../lib/read-retry";
 import type { RecruitingReadCache } from "../../lib/recruiting-read-cache";
-import { clearRecruitingReads } from "../../lib/recruiting-read-cache";
+import {
+  clearRecruitingReads,
+  fetchRecruitingRead,
+  rememberRecruitingRead,
+  savedRecruitingRead,
+} from "../../lib/recruiting-read-cache";
 import type { Panel, RecruitingPanelState } from "../../lib/right-panel-state";
 import { isRoleConversation } from "../../lib/role-conversation";
 import { rpc, selectedSpaceId } from "../../lib/rpc";
@@ -43,7 +49,6 @@ import type {
   CrmReplyDraftContext,
 } from "../RecruitingPanel";
 import { useRecruitingDetailController } from "../recruiting/detail";
-import { useKeyedRead } from "../recruiting/shared";
 import type { ComposerHandle, PendingAttachment } from "../shell/Composer";
 import { candidateReferenceText } from "../shell/Composer";
 import type { RecruitingWorkspaceView } from "../shell/RecruitingNavigation";
@@ -233,82 +238,130 @@ export function useShellRecruiting({
     (inGroup || (Boolean(active) && ["sequence", "interview"].includes(recruitingWorkspaceView))) &&
     recruitingWorkspaceView !== "conversation" &&
     recruitingWorkspaceView !== "inbox";
-  type BindingWorkspace = Awaited<ReturnType<typeof rpc.recruiting.getWorkspace>>;
-  const bindingScope =
-    boundRoleView && recruitingCacheScope && knownThreadId ? recruitingCacheScope : null;
-  // The shared keyed read: a live refresh revalidates the binding in place, and a read in flight
-  // is kept rather than abandoned, so the workbench keeps its role while the search runs.
-  const binding = useKeyedRead<{ workspace: BindingWorkspace | null }>(
-    bindingScope,
-    async () => {
-      const threadId = knownThreadId!;
-      const spaceId = bootstrapMe?.spaceId;
-      const readGroupId = groupId;
-      try {
-        const workspace = await rpc.recruiting.getWorkspace({ threadId });
-        // An answer that lands after the account, Space or conversation changed is not kept.
-        if (
-          botsRefreshUser.current.id !== userId ||
-          (selectedSpaceId() ?? spaceId) !== spaceId ||
-          knownThreadIdRef.current !== threadId ||
-          activeGroupId.current !== readGroupId
-        )
-          throw new ORPCError("CONFLICT", { message: "Recruiting conversation changed" });
-        return { workspace };
-      } catch (error) {
-        // A conversation without a recruiting role has no CRM binding; that is not a failure.
-        if (error instanceof ORPCError && error.code === "NOT_FOUND") return { workspace: null };
-        throw error;
-      }
-    },
-    bindingScope ? { cache: recruitingReadCache.current, key: `${bindingScope}:workspace` } : {},
-    recruitingRefresh,
-  );
-  const bindingError = binding.failed ? binding.error : undefined;
-  const bindingGone = binding.data?.workspace === null;
-  const droppedScope = useRef<string | null>(null);
+  const bindingReadKey = JSON.stringify([recruitingCacheScope, recruitingRefresh]);
+  const [bindingRead, setBindingRead] = useState<{
+    key: string;
+    scope: string;
+    workspace?: Awaited<ReturnType<typeof rpc.recruiting.getWorkspace>>;
+    /** The role's last binding, shown while a cleared read is fetched again. */
+    kept?: Awaited<ReturnType<typeof rpc.recruiting.getWorkspace>>;
+    failed?: boolean;
+  }>();
+  // A saved change invalidates a binding read in flight; read it again rather than fail.
+  const [bindingReread, setBindingReread] = useState(0);
+  const bindingRereads = useRef(0);
   useEffect(() => {
-    // Only a denial or a missing role drops this conversation's saved reads; an outage keeps them.
-    const denied =
-      bindingGone ||
-      (bindingError instanceof ORPCError &&
-        ["UNAUTHORIZED", "FORBIDDEN", "NOT_FOUND"].includes(bindingError.code));
-    if (!denied) {
-      droppedScope.current = null;
+    if (!boundRoleView || !recruitingCacheScope || !knownThreadId) {
+      setBindingRead(undefined);
       return;
     }
-    if (!bindingScope || droppedScope.current === bindingScope) return;
-    droppedScope.current = bindingScope;
-    clearRecruitingReads(recruitingReadCache.current, bindingScope);
-  }, [bindingGone, bindingError, bindingScope]);
-  // A saved change clears the cached read; keep the role's last binding so the workbench is not
-  // remounted while it is read again.
-  const keptBinding = useRef<{ scope: string; workspace: BindingWorkspace | null }>(undefined);
-  if (bindingScope && binding.data)
-    keptBinding.current = { scope: bindingScope, workspace: binding.data.workspace };
+    let cancelled = false;
+    const abort = new AbortController();
+    const cache = recruitingReadCache.current;
+    const epoch = cache.epoch;
+    const threadId = knownThreadId;
+    const isCurrent = () =>
+      !cancelled &&
+      botsRefreshUser.current.id === userId &&
+      (selectedSpaceId() ?? bootstrapMe?.spaceId) === bootstrapMe?.spaceId &&
+      knownThreadIdRef.current === threadId &&
+      activeGroupId.current === groupId;
+    const cached = savedRecruitingRead(cache, `${recruitingCacheScope}:workspace`) as
+      | { workspace?: Awaited<ReturnType<typeof rpc.recruiting.getWorkspace>> }
+      | undefined;
+    // A saved change clears the cached read; keep its binding so the workbench is not remounted.
+    setBindingRead((previous) => ({
+      key: bindingReadKey,
+      scope: recruitingCacheScope,
+      workspace: cached?.workspace,
+      kept:
+        cached?.workspace === undefined && previous && previous.scope === recruitingCacheScope
+          ? (previous.workspace ?? previous.kept)
+          : undefined,
+    }));
+    // A read invalidated in flight is not trusted; read again a few times, then offer a retry.
+    const invalidated = () => {
+      if (epoch === cache.epoch) return false;
+      if (bindingRereads.current < 3) {
+        bindingRereads.current++;
+        setBindingReread((value) => value + 1);
+      } else
+        setBindingRead((previous) => ({
+          key: bindingReadKey,
+          scope: recruitingCacheScope,
+          failed: true,
+          kept:
+            previous?.scope === recruitingCacheScope
+              ? (previous.workspace ?? previous.kept)
+              : undefined,
+        }));
+      return true;
+    };
+    void fetchRecruitingRead(cache, recruitingCacheScope, "getWorkspace", { threadId }, () =>
+      retryTransientRead(() => rpc.recruiting.getWorkspace({ threadId }), abort.signal),
+    )
+      .then((workspace) => {
+        if (!isCurrent() || invalidated()) return;
+        bindingRereads.current = 0;
+        rememberRecruitingRead(cache, `${recruitingCacheScope}:workspace`, { workspace }, epoch);
+        setBindingRead({ key: bindingReadKey, scope: recruitingCacheScope, workspace });
+      })
+      .catch((error: unknown) => {
+        if (!isCurrent() || invalidated()) return;
+        // An outage keeps sibling reads; only a denial drops this conversation's saved reads.
+        if (
+          error instanceof ORPCError &&
+          ["UNAUTHORIZED", "FORBIDDEN", "NOT_FOUND"].includes(error.code)
+        )
+          clearRecruitingReads(cache, recruitingCacheScope);
+        // A conversation without a recruiting role has no CRM binding; that is not a failure.
+        if (error instanceof ORPCError && error.code === "NOT_FOUND")
+          return setBindingRead({
+            key: bindingReadKey,
+            scope: recruitingCacheScope,
+            workspace: null,
+          });
+        setBindingRead({ key: bindingReadKey, scope: recruitingCacheScope, failed: true });
+      });
+    return () => {
+      cancelled = true;
+      abort.abort();
+      const queryKey = ["recruiting", `${recruitingCacheScope}:rpc`, "getWorkspace", { threadId }];
+      void cache.client.cancelQueries({ queryKey, exact: true });
+      cache.client.removeQueries({ queryKey, exact: true });
+    };
+  }, [
+    boundRoleView,
+    recruitingCacheScope,
+    bindingReadKey,
+    bindingReread,
+    knownThreadId,
+    userId,
+    bootstrapMe?.spaceId,
+    groupId,
+  ]);
+  // Until a refresh's effect runs, keep this conversation's binding so the workbench is not remounted.
   const shownBinding =
-    bindingScope && keptBinding.current?.scope === bindingScope
-      ? (binding.data?.workspace ?? keptBinding.current.workspace ?? undefined)
+    bindingRead && bindingRead.scope === recruitingCacheScope
+      ? (bindingRead.workspace ?? bindingRead.kept)
       : undefined;
-  const currentBindingRead = !bindingScope
-    ? undefined
-    : binding.failed
-      ? { failed: true as const, workspace: undefined }
-      : binding.data
-        ? { failed: false as const, workspace: binding.data.workspace ?? undefined }
-        : shownBinding
-          ? { failed: false as const, workspace: shownBinding }
-          : undefined;
+  const currentBindingRead =
+    bindingRead?.key === bindingReadKey &&
+    (bindingRead.failed || bindingRead.workspace !== undefined || !shownBinding)
+      ? bindingRead
+      : shownBinding
+        ? { key: bindingReadKey, scope: bindingRead!.scope, workspace: shownBinding }
+        : undefined;
   const currentWorkspaceRead = useMemo(
     () =>
       boundRoleView && knownThreadId
         ? {
             threadId: knownThreadId,
             refreshSignal: recruitingRefresh,
-            workspace: binding.data?.workspace ?? undefined,
+            workspace: bindingRead?.key === bindingReadKey ? bindingRead.workspace : undefined,
           }
         : undefined,
-    [boundRoleView, knownThreadId, recruitingRefresh, binding.data],
+    [boundRoleView, knownThreadId, recruitingRefresh, bindingRead, bindingReadKey],
   );
   const boundCrmTarget = currentBindingRead?.workspace?.crmTarget;
   const boundCrmSelection: CrmBrowseSelection | undefined = boundCrmTarget

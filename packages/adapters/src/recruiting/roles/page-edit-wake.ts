@@ -2,7 +2,7 @@ import type { Actor, RecruitingRole, RecruitingRoleRevision } from "@rakazo/cont
 import { recruitingSearchBriefMarkdown } from "@rakazo/contracts";
 import { recruitingBotKey } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
-import { shownPeopleNeedingRecheck, submitConversationWakeOnce } from "@rakazo/db";
+import { submitConversationWakeOnce } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 
 /** Each side of a change the recruiter made on the role page, as the role's agent reads it. */
@@ -15,8 +15,6 @@ export type RolePageEdit = {
   key: string;
   before: string;
   after: string;
-  /** Saved facts that follow from the change, stated as the role agent's own save states them. */
-  facts?: string[];
 };
 
 const clip = (text: string) =>
@@ -66,7 +64,6 @@ export async function wakeRoleOnPageEdit(
               clip(edit.before) || "(empty)",
               "After:",
               clip(edit.after) || "(empty)",
-              ...(edit.facts ?? []),
             ].join("\n\n"),
           },
         },
@@ -81,24 +78,15 @@ export async function wakeRoleOnPageEdit(
   }
 }
 
-/**
- * A requirements save on the role page, as the same brief the role agent and search read. It
- * carries shownNeedingRecheck exactly as the role agent's own save returns it, so a change made on
- * the page leads to the same re-check as one made in chat (stage 12-08: without it the role asked
- * the recruiter whether to re-check).
- */
-export async function requirementsEdit(
-  prisma: PrismaClient,
+/** A requirements save on the role page, as the same brief the role agent and search read. */
+export function requirementsEdit(
   before: { revision: RecruitingRoleRevision } | null,
   after: { role: RecruitingRole; revision: RecruitingRoleRevision },
-): Promise<RolePageEdit> {
-  // The save is committed; a failed read leaves the notice without the list, as in the tool result.
-  const recheck = await shownPeopleNeedingRecheck(prisma, after.role.id).catch(() => []);
+): RolePageEdit {
   return {
     subject: "requirements",
     key: after.revision.id,
     before: before ? recruitingSearchBriefMarkdown(before.revision) : "",
     after: recruitingSearchBriefMarkdown(after.revision),
-    ...(recheck.length ? { facts: [`shownNeedingRecheck: ${JSON.stringify(recheck)}`] } : {}),
   };
 }

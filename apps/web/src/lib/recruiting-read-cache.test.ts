@@ -143,21 +143,6 @@ it("scopes realtime invalidation and keeps existing display data", () => {
   clearRecruitingReads(cache);
 });
 
-it("keeps an in-flight read through realtime invalidation and reads once more after it", async () => {
-  const cache = createRecruitingReadCache();
-  const finish: Array<(value: string) => void> = [];
-  const load = vi.fn(() => new Promise<string>((resolve) => finish.push(resolve)));
-  const first = fetchRecruitingRead(cache, "actor:space:role", "getWorkspace", {}, load);
-  revalidateRecruitingReads(cache, "actor:space:role");
-  const second = fetchRecruitingRead(cache, "actor:space:role", "getWorkspace", {}, load);
-  finish[0]!("before the change");
-  await expect(first).resolves.toBe("before the change");
-  await vi.waitFor(() => expect(load).toHaveBeenCalledTimes(2));
-  finish[1]!("after the change");
-  await expect(second).resolves.toBe("after the change");
-  clearRecruitingReads(cache);
-});
-
 it("clears a previous account's in-flight read without accepting its late data", async () => {
   const cache = createRecruitingReadCache();
   let finish!: (value: string) => void;

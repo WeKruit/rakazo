@@ -42,11 +42,6 @@ const payloadSchemas = {
       }),
     }),
   ]),
-  "recruiting_quick_search.run": z.object({
-    threadId: z.string().min(1),
-    botId: z.string().min(1),
-    creationEffectId: z.string().min(1),
-  }),
   "recruiting_agent_run.wait": z.object({
     threadId: z.string().min(1),
     botId: z.string().min(1),
@@ -255,18 +250,6 @@ export function recruitingCheckinStartJob(
     replaceKey: `recruiting_checkin.start:${payload.threadId}`,
     queue: `recruiting_checkin:${hash % RECRUITING_CHECKIN_QUEUES}`,
     ...(availableAt ? { availableAt } : {}),
-  };
-}
-
-/** One quick people search per started discovery, beside the deep search. */
-export function recruitingQuickSearchJob(
-  payload: BackgroundJobPayloads["recruiting_quick_search.run"],
-): BackgroundJob {
-  return {
-    name: "recruiting_quick_search.run",
-    payload,
-    replaceKey: `recruiting_quick_search.run:${payload.creationEffectId}`,
-    keepExisting: true,
   };
 }
 

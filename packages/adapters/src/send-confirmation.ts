@@ -208,7 +208,7 @@ export async function adoptCardConfirmation(
 ): Promise<{ effect: ConfirmedEffect } | { refused: ConfirmationRefusal }> {
   return prisma.$transaction(async (tx) => {
     // Same lock order as answering a card: thread, then effect.
-    await tx.$queryRaw`SELECT id FROM threads WHERE id = ${input.threadId} FOR NO KEY UPDATE`;
+    await tx.$queryRaw`SELECT id FROM threads WHERE id = ${input.threadId} FOR UPDATE`;
     await tx.$queryRaw`SELECT id FROM external_effects WHERE id = ${input.confirmation.card} FOR UPDATE`;
     const effect = await tx.externalEffect.findFirst({
       where: {
@@ -349,7 +349,7 @@ export async function closeUnusedCardConfirmations(
   runId: string,
 ): Promise<number> {
   return prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT id FROM threads WHERE id = ${lane.threadId} FOR NO KEY UPDATE`;
+    await tx.$queryRaw`SELECT id FROM threads WHERE id = ${lane.threadId} FOR UPDATE`;
     const offered = await tx.externalEffect.findMany({
       where: {
         spaceId: lane.spaceId,

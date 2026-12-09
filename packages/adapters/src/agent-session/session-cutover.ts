@@ -61,7 +61,7 @@ async function cutoverLane(prisma: PrismaClient, lane: { threadId: string; botId
   return prisma.$transaction(
     async (tx) => {
       // Same lock order as sends and stops: the thread row first.
-      await tx.$queryRaw`SELECT id FROM threads WHERE id = ${lane.threadId} FOR NO KEY UPDATE`;
+      await tx.$queryRaw`SELECT id FROM threads WHERE id = ${lane.threadId} FOR UPDATE`;
       const runs = await tx.run.findMany({
         where: { ...lane, status: { in: [...ACTIVE_RUN_STATUSES] } },
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
