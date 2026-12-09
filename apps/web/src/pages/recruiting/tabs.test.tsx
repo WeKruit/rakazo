@@ -392,6 +392,46 @@ it.each([
   },
 );
 
+it("keeps loaded sequence contacts through a live refresh and revalidates them in place", async () => {
+  roleCampaign.mockImplementation(async (input: { leadCursor?: string }) => ({
+    status: "ready",
+    serverId: "source",
+    leadsComplete: true,
+    campaign: { id: "c", name: "Campaign", status: 1 },
+    leads: [
+      input.leadCursor
+        ? { email: "ben@example.com", status: 1, interestStatus: null }
+        : { email: "ada@example.com", status: 1, interestStatus: null },
+    ],
+    nextLeadCursor: input.leadCursor ? null : "next-leads",
+  }));
+  crmData.mockImplementation(async ({ operation }: { operation: string }) =>
+    operation === "candidates"
+      ? candidatesPage
+      : { operation, source, checkedAt, items: [], offset: 0, nextOffset: null },
+  );
+  const tab = (refreshSignal: number) => (
+    <SequenceTab
+      {...props}
+      refreshSignal={refreshSignal}
+      requestedCampaign={{ id: "c", serverId: "source" }}
+    />
+  );
+  const view = await mount(tab(0));
+  const more = () =>
+    [...view.querySelectorAll("button")].find(
+      (button) => button.textContent === "Load more sequence contacts",
+    );
+  await act(async () => more()!.click());
+  await settle();
+  expect(view.textContent).toContain("2 sequence contacts");
+  await view.rerender(tab(1));
+  await settle();
+  expect(view.textContent).toContain("2 sequence contacts");
+  expect(more()).toBeUndefined();
+  expect(roleCampaign.mock.calls.filter(([input]) => input.leadCursor)).toHaveLength(2);
+});
+
 it("selects an exact campaign from its actual loaded page and resets on role changes", async () => {
   const selectionRequired = {
     status: "unavailable",
