@@ -344,6 +344,7 @@ export async function loadRunFacts(
   // Each read fails on its own: one store being down never hides the facts that were read.
   const unread: string[] = [];
   const attempt = async <T>(fact: string, read: () => Promise<T>, fallback: T): Promise<T> => {
+    const started = Date.now();
     try {
       return await read();
     } catch (error) {
@@ -356,6 +357,11 @@ export async function loadRunFacts(
         error: error instanceof Error ? error.message : String(error),
       });
       return fallback;
+    } finally {
+      const ms = Date.now() - started;
+      // Every read here runs before the model's first step, so a slow one delays each reply.
+      if (ms >= 1000)
+        getLogger().info("run_facts.read_slow", { threadId: scope.threadId, botId: scope.botId, fact, ms });
     }
   };
   // Started beside the reads below; awaited after them.

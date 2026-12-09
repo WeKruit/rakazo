@@ -1124,6 +1124,18 @@ async function runClaudeQuery(
       // A native peer can start a run while the pump is loading grants for a mail wake.
       // Mail starts its own turn, so its original can never attach to unrelated native work.
       if (roleAgent && roleMailInputId(i) && run && run.id !== i.id) return;
+      // The run's opening and the input's context reads do not depend on each other: run them
+      // together so the model starts after the slower of the two, not after both in turn.
+      const human = inputMessage(i);
+      const reads = Promise.all([
+        getValue("seen").then((seen) => roomCatchup(prismaCatchupSource(db), key, {
+          messageId: i.messageId,
+          seen: typeof seen === "number" ? seen : null,
+          skip,
+        })),
+        config.runFacts([human], allSignals, async () => false, { ...i, messageId: i.messageId ?? null }),
+      ]);
+      reads.catch(() => undefined);
       if (!run)
         await start({
           id: i.id,
@@ -1141,15 +1153,7 @@ async function runClaudeQuery(
         const admitted = run!.source?.messageId === i.messageId ? run!.source : await source(i);
         if (admitted) sources.set(admitted.messageId, admitted);
       }
-      const human = inputMessage(i);
-      const [caught, facts] = await Promise.all([
-        getValue("seen").then((seen) => roomCatchup(prismaCatchupSource(db), key, {
-          messageId: i.messageId,
-          seen: typeof seen === "number" ? seen : null,
-          skip,
-        })),
-        config.runFacts([human], allSignals, async () => false, { ...i, messageId: i.messageId ?? null }),
-      ]);
+      const [caught, facts] = await reads;
       const prior = [...caught.messages, ...facts].flatMap((m) =>
         m.role === "user"
           ? typeof m.content === "string"
