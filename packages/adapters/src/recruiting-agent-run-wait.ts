@@ -523,8 +523,14 @@ export async function waitForRecruitingAgentRun(
     : recruitingAgentRunEndedPrompt(payload.agentRunId, status);
   let skipReason = "already woken";
   const sessionId = await deps.prisma.$transaction(async (tx) => {
-    if (overdue || discovery || observed) {
-      // Stop can commit while the provider's GET is in flight.
+    // Stop can commit while the provider's GET is in flight. The thread row lock serializes this
+    // notice with it, and with the recruiter's own messages, so it is taken only for the short
+    // tail: the role's request facts are read first (round I 12-09: a recruiter's message waited
+    // 11 s behind a completion that held the lock while it computed them).
+    let locked = false;
+    const lockThread = async () => {
+      if (locked) return true;
+      locked = true;
       await tx.thread.updateMany({
         where: { id: thread.id, spaceId: thread.spaceId },
         data: { nextEventSeq: { increment: 0 } },
@@ -534,8 +540,23 @@ export async function waitForRecruitingAgentRun(
         (discovery || observed) &&
         !(await uncollectedRecruitingSearches(tx, 1, bound.creationKey)).length
       )
-        return null;
-    }
+        return false;
+      const roleId = discovery?.roleId ?? bound?.roleId;
+      const requestId = discovery?.requestId ?? bound?.requestId;
+      if (
+        (discovery || observed) &&
+        roleId &&
+        requestId &&
+        (await tx.recruitingSearchRequest.count({
+          where: { roleId, sourceMessageId: requestId, stoppedAt: { not: null } },
+        }))
+      ) {
+        skipReason = "request stopped or replaced";
+        return false;
+      }
+      return true;
+    };
+    if (overdue && !(await lockThread())) return null;
     if (overdue) {
       if (
         await tx.sessionInput.findFirst({
@@ -599,6 +620,7 @@ export async function waitForRecruitingAgentRun(
       ) {
         // The source is collected and has no publishable people. The open request can continue
         // through its ordinary discovery gate, including its calibration and budget checks.
+        if (!(await lockThread())) return null;
         return continueRoleDiscovery(
           tx,
           role,
@@ -624,6 +646,7 @@ export async function waitForRecruitingAgentRun(
           await recruiterRequestText(tx, thread.id, bound.requestId),
         )}`;
     }
+    if ((discovery || observed) && !(await lockThread())) return null;
     const wakeKey =
       observed && bound
         ? await nextTerminalDeliveryKey(
