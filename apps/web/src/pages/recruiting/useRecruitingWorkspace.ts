@@ -70,7 +70,9 @@ export function useRecruitingWorkspace({
       ? `${rightPanelStorageKey(userId, workspaceSnapshot.workspace.role.spaceId, botId ? "bot" : "group", threadId)}:recruiting:${workspaceSnapshot.workspace.role.id}`
       : null;
   const [refresh, setRefresh] = useState(0);
-  const workspaceReadKey = JSON.stringify([threadId, refresh, refreshSignal]);
+  // The role read this page validated; a live refresh revalidates it without renaming it, so
+  // reads that wait for a validated role do not stall while a search updates every second.
+  const workspaceReadKey = JSON.stringify([threadId, refresh]);
   const [validatedWorkspaceRead, setValidatedWorkspaceRead] = useState<string>();
   const [feedbackRefresh, setFeedbackRefresh] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -217,15 +219,47 @@ export function useRecruitingWorkspace({
     refresh === 0
       ? workspaceRead
       : undefined;
+  const workspaceWaiting = Boolean(
+    sharedWorkspaceRead && sharedWorkspaceRead.workspace === undefined,
+  );
   useEffect(() => {
-    if (sharedWorkspaceRead && sharedWorkspaceRead.workspace === undefined) {
-      setLoading(true);
-      setValidatedWorkspaceRead(undefined);
-      candidateValidation.current = undefined;
-      setCandidateValidatedRead(undefined);
-      return;
-    }
-    let cancelled = false;
+    if (!workspaceWaiting) return;
+    setLoading(true);
+    setValidatedWorkspaceRead(undefined);
+    candidateValidation.current = undefined;
+    setCandidateValidatedRead(undefined);
+  }, [workspaceWaiting]);
+  // Each new binding the shell hands over is a refresh of the same read.
+  const sharedWorkspace = sharedWorkspaceRead?.workspace;
+  const sharedWorkspaceSeen = useRef<{ workspace: unknown; count: number }>({
+    workspace: sharedWorkspace,
+    count: 0,
+  });
+  if (sharedWorkspaceSeen.current.workspace !== sharedWorkspace)
+    sharedWorkspaceSeen.current = {
+      workspace: sharedWorkspace,
+      count: sharedWorkspaceSeen.current.count + 1,
+    };
+  // The shared keyed read owns the workspace and research read: a live refresh revalidates it, a
+  // read in flight finishes and is read once more, instead of each update abandoning the chain.
+  useKeyedRead(
+    workspaceWaiting
+      ? null
+      : JSON.stringify([
+          "workspace",
+          userId,
+          threadId,
+          botId,
+          refresh,
+          summary,
+          candidateWorkspace,
+          readCacheScope,
+        ]),
+    (signal?: AbortSignal) => loadWorkspace(signal ?? new AbortController().signal),
+    {},
+    [refreshSignal, sharedWorkspaceSeen.current.count],
+  );
+  async function loadWorkspace(abortSignal: AbortSignal) {
     const epoch = readEpoch.current;
     let cacheEpoch = readCache?.epoch;
     setLoading(true);
@@ -266,19 +300,18 @@ export function useRecruitingWorkspace({
       setShortlistFailed(null);
     };
     const onReadError = (error: unknown): never => {
-      if (!cancelled && epoch === readEpoch.current) denyAccess(error);
+      if (!abortSignal.aborted && epoch === readEpoch.current) denyAccess(error);
       throw error;
     };
-    const abort = new AbortController();
     /** Retries a deploy's or an edge's transient failure before reporting it. */
     const read = <T>(call: () => Promise<T>) =>
-      retryTransientRead(call, abort.signal).catch(onReadError);
+      retryTransientRead(call, abortSignal).catch(onReadError);
     async function load() {
       try {
         let workspace = sharedWorkspaceRead
           ? sharedWorkspaceRead.workspace!
           : await read(() => rpc.recruiting.getWorkspace({ threadId }));
-        while (!cancelled && epoch === readEpoch.current) {
+        while (!abortSignal.aborted && epoch === readEpoch.current) {
           updateEditScope(workspace);
           setSnapshot((current) =>
             current?.workspace?.role.id !== workspace?.role.id ||
@@ -307,7 +340,7 @@ export function useRecruitingWorkspace({
                         roleRevisionId: workspace!.revision.id,
                       },
                       rpc.recruiting.readView,
-                      abort.signal,
+                      abortSignal,
                     );
                     if (view.kind !== "research") throw new Error("Recruiting read kind changed");
                     verifiedResearch = view.workspace;
@@ -335,12 +368,12 @@ export function useRecruitingWorkspace({
                   ...(botId ? [read(() => rpc.memory.list({ scope: "bot", botId }))] : []),
                 ]).then((lists) => lists.flat()),
           ]);
-          if (cancelled || epoch !== readEpoch.current) return;
+          if (abortSignal.aborted || epoch !== readEpoch.current) return;
           const verified =
             verifiedResearch !== undefined
               ? verifiedResearch
               : await read(() => rpc.recruiting.getWorkspace({ threadId }));
-          if (cancelled || epoch !== readEpoch.current) return;
+          if (abortSignal.aborted || epoch !== readEpoch.current) return;
           if (
             workspace?.role.id !== verified?.role.id ||
             workspace?.revision.id !== verified?.revision.id
@@ -360,30 +393,14 @@ export function useRecruitingWorkspace({
           return;
         }
       } catch {
-        if (!cancelled) setFailed(true);
+        if (!abortSignal.aborted) setFailed(true);
       } finally {
-        if (!cancelled) setLoading(false);
+        if (!abortSignal.aborted) setLoading(false);
       }
     }
-    void load();
-    return () => {
-      cancelled = true;
-      abort.abort();
-    };
-  }, [
-    userId,
-    threadId,
-    botId,
-    refresh,
-    refreshSignal,
-    denyAccess,
-    summary,
-    candidateWorkspace,
-    readCache,
-    workspaceCacheKey,
-    workspaceReadKey,
-    sharedWorkspaceRead,
-  ]);
+    await load();
+    return true;
+  }
   const workspace = workspaceSnapshot?.workspace;
   // After a save refused because the same requirement changed elsewhere, the kept edit moves onto
   // the newer version as it loads, so the next Save is made against what the page now shows.
@@ -500,8 +517,9 @@ export function useRecruitingWorkspace({
       return { key: candidateReadKey, result, epoch, denial, readAt: Date.now() };
     },
     {},
-    [workspaceReadKey, feedbackRefresh, candidateRefresh],
-    validatedWorkspaceRead === workspaceReadKey,
+    [workspaceReadKey, refreshSignal, feedbackRefresh, candidateRefresh],
+    // A refresh the shell has not answered with its binding yet waits for it.
+    validatedWorkspaceRead === workspaceReadKey && !workspaceWaiting,
   );
   const candidateFetching = candidateRead.fetching;
   const candidateLoading = appendLoading || (candidateReadKey !== null && candidateFetching);
