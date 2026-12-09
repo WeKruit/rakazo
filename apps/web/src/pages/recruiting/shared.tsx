@@ -133,36 +133,7 @@ export function useKeyedRead<T>(
     },
     cache.client,
   );
-  const liveEnabled = useRef(enabled);
-  liveEnabled.current = enabled;
-  const refreshKey = JSON.stringify([key, refresh ?? null]);
-  const seenRefresh = useRef(refreshKey);
-  const trailing = useRef(false);
-  useEffect(() => {
-    const previous = seenRefresh.current;
-    seenRefresh.current = refreshKey;
-    // A new key reads by itself; only a new signal for the same key revalidates.
-    if (key === null || previous === refreshKey || JSON.parse(previous)[0] !== key) return;
-    // Refetch through the hook's own observer: a scoped clear may have removed the query this
-    // render built, and the observer builds it again where an invalidation would find nothing.
-    const revalidate = () =>
-      liveEnabled.current
-        ? void read.refetch({ cancelRefetch: false })
-        : void cache.client.invalidateQueries({ queryKey, exact: true });
-    const query = cache.client.getQueryCache().find({ queryKey, exact: true });
-    const inFlight = query?.state.fetchStatus === "fetching" ? query.promise : undefined;
-    if (!inFlight) return revalidate();
-    if (trailing.current) return;
-    // Read the query's state, not the hook's: a render that reads `isFetching` re-renders on every
-    // fetch change, which would re-create a query a cleared read cache has just removed.
-    trailing.current = true;
-    void inFlight
-      .catch(() => undefined)
-      .then(() => {
-        trailing.current = false;
-        if (JSON.parse(seenRefresh.current)[0] === key) revalidate();
-      });
-  }, [refreshKey]);
+  useRefreshRevalidation(cache, queryKey, key, refresh, read.refetch, enabled);
   useEffect(() => {
     if (read.isSuccess && !read.isPlaceholderData)
       rememberRecruitingRead(slot.cache, slot.key, read.data);
@@ -188,6 +159,50 @@ export function useKeyedRead<T>(
   Object.defineProperty(result, "fetching", { get: () => read.isFetching });
   Object.defineProperty(result, "error", { get: () => read.error });
   return result;
+}
+
+/**
+ * A live-update signal for a query whose key names its data: a new signal for the same key
+ * revalidates it in place (a list, an infinite list or a single read), keeps a fetch in flight
+ * and reads once more after it lands. A new key reads by itself.
+ */
+export function useRefreshRevalidation(
+  cache: RecruitingReadCache,
+  queryKey: readonly unknown[],
+  key: string | null,
+  refresh: unknown,
+  refetch: (options: { cancelRefetch: boolean }) => unknown,
+  enabled = true,
+) {
+  const liveEnabled = useRef(enabled);
+  liveEnabled.current = enabled;
+  const refreshKey = JSON.stringify([key, refresh ?? null]);
+  const seenRefresh = useRef(refreshKey);
+  const trailing = useRef(false);
+  useEffect(() => {
+    const previous = seenRefresh.current;
+    seenRefresh.current = refreshKey;
+    if (key === null || previous === refreshKey || JSON.parse(previous)[0] !== key) return;
+    // Refetch through the hook's own observer: a scoped clear may have removed the query this
+    // render built, and the observer builds it again where an invalidation would find nothing.
+    const revalidate = () =>
+      liveEnabled.current
+        ? void refetch({ cancelRefetch: false })
+        : void cache.client.invalidateQueries({ queryKey, exact: true });
+    const query = cache.client.getQueryCache().find({ queryKey, exact: true });
+    const inFlight = query?.state.fetchStatus === "fetching" ? query.promise : undefined;
+    if (!inFlight) return revalidate();
+    if (trailing.current) return;
+    // Read the query's state, not the hook's: a render that reads `isFetching` re-renders on every
+    // fetch change, which would re-create a query a cleared read cache has just removed.
+    trailing.current = true;
+    void inFlight
+      .catch(() => undefined)
+      .then(() => {
+        trailing.current = false;
+        if (JSON.parse(seenRefresh.current)[0] === key) revalidate();
+      });
+  }, [refreshKey]);
 }
 
 export type RoleCrm =

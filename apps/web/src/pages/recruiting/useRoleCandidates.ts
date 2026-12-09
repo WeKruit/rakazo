@@ -9,7 +9,7 @@ import { rpc } from "../../lib/rpc";
 import type { RoleCandidateRow } from "./roleCandidates";
 import { isRecordId, mergeRoleCandidates } from "./roleCandidates";
 import type { RecruitingTabProps } from "./shared";
-import { useCrmPages, useRecruitingQueryCache, useRoleCrm } from "./shared";
+import { useCrmPages, useRecruitingQueryCache, useRefreshRevalidation, useRoleCrm } from "./shared";
 
 export type CrmCandidate = Extract<
   RecruitingCrmDataOutput,
@@ -58,19 +58,19 @@ export function useRoleCandidates(props: RecruitingTabProps & { sourced?: Source
   const unscoredThread =
     sourced?.includeCrm && crm.status === "ready" ? sourced.unscoredThreadId : undefined;
   const cache = useRecruitingQueryCache(props.readCache);
+  const unscoredKey = [
+    "recruiting",
+    `${props.readCacheScope ?? ""}:unscored-contacts`,
+    props.spaceId,
+    props.roleId,
+    unscoredThread,
+    props.crmTarget,
+    query,
+    reload,
+  ];
   const unscored = useInfiniteQuery(
     {
-      queryKey: [
-        "recruiting",
-        `${props.readCacheScope ?? ""}:unscored-contacts`,
-        props.spaceId,
-        props.roleId,
-        unscoredThread,
-        props.crmTarget,
-        query,
-        props.refreshSignal,
-        reload,
-      ],
+      queryKey: unscoredKey,
       enabled: !!unscoredThread,
       initialPageParam: undefined as string | undefined,
       queryFn: ({ pageParam, signal }) =>
@@ -87,6 +87,15 @@ export function useRoleCandidates(props: RecruitingTabProps & { sourced?: Source
       getNextPageParam: (page) => page.nextCursor ?? undefined,
     },
     cache.client,
+  );
+  // A live update revalidates the loaded pages in place instead of starting a new list.
+  useRefreshRevalidation(
+    cache,
+    unscoredKey,
+    unscoredThread ? JSON.stringify(unscoredKey) : null,
+    props.refreshSignal,
+    unscored.refetch,
+    !!unscoredThread,
   );
   const crmPages = useCrmPages(
     crm,
