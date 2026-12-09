@@ -29,8 +29,10 @@ export function LiveSearchTable({
   const { t } = useLingui();
   const verified = verifiedRequestCount(progress);
   const read = useKeyedRead(
-    `live-search:${threadId}:${refreshSignal ?? 0}:${verified}:${progress.sourceProgress?.sources ?? 0}`,
+    `live-search:${threadId}`,
     () => rpc.recruiting.roleCandidates({ threadId, sort: "recent", limit: ROWS }),
+    {},
+    [refreshSignal, verified, progress.sourceProgress?.sources],
   );
   const rows = (read.data?.items ?? []).filter((row) => row.sourced);
   if (!rows.length) return null;
