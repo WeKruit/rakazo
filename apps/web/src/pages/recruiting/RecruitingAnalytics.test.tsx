@@ -1,3 +1,4 @@
+import "../../lib/query.test-support";
 // @vitest-environment jsdom
 
 import type { RecruitingAnalyticsInput, RecruitingAnalyticsOutput } from "@rakazo/contracts";

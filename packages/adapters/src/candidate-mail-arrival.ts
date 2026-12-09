@@ -173,7 +173,7 @@ export async function admitCandidateArrival(
   await prisma.$transaction(async (tx) => {
     // Serialize mailbox arrivals with dispatch, then with the recruiter's main-chat role choice.
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${JSON.stringify(candidateMailDispatchLock(owner))}, 0))`;
-    await tx.$queryRaw`SELECT id FROM threads WHERE id=${globalThreadId} FOR UPDATE`;
+    await tx.$queryRaw`SELECT id FROM threads WHERE id=${globalThreadId} FOR NO KEY UPDATE`;
     const matches = await matchingCandidateMailRoles(tx, actor, mail);
     if (!matches.length) return;
     if (mail.snippet) throw Error("The provider has not returned the full candidate email");
