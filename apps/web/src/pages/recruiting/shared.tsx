@@ -188,7 +188,10 @@ export function useKeyedPages<P, C>(
       initialPageParam: undefined as C | undefined,
       queryFn: (context) => {
         const signal = loadPage.length > 1 ? context.signal : undefined;
-        return retryTransientRead(() => loadPage(context.pageParam as C | undefined, signal), signal);
+        return retryTransientRead(
+          () => loadPage(context.pageParam as C | undefined, signal),
+          signal,
+        );
       },
       getNextPageParam: (page: P) => nextCursor(page) ?? undefined,
     },
@@ -196,7 +199,7 @@ export function useKeyedPages<P, C>(
   );
   useRefreshRevalidation(cache, queryKey, key, refresh, read.refetch);
   const pages = key === null ? undefined : read.data?.pages;
-  return {
+  const base = {
     pages,
     loading: key !== null && read.isPending,
     failed: read.isError && !read.isFetchNextPageError,
@@ -207,6 +210,11 @@ export function useKeyedPages<P, C>(
     loadingMore: read.isFetchingNextPage,
     moreFailed: read.isFetchNextPageError,
   };
+  const result = base as typeof base & { fetching: boolean; error: unknown };
+  // Read on demand, as in useKeyedRead: only a caller that reads them re-renders on fetch changes.
+  Object.defineProperty(result, "fetching", { get: () => read.isFetching });
+  Object.defineProperty(result, "error", { get: () => read.error });
+  return result;
 }
 
 /**
