@@ -38,6 +38,7 @@ import type {
 } from "@rakazo/adapters";
 import {
   accountSendingAddress,
+  recruitingRoundCsv,
   acquireComputerExecutionLease,
   applyCodexLiveCatalog,
   applyTeachingDesktopInput,
@@ -4455,6 +4456,12 @@ export function createRouter(deps: RouterDeps) {
       },
       calibrationRound: authed.recruiting.calibrationRound.handler(async ({ context, input }) =>
         readRecruitingCalibrationRound(deps.prisma, context.actor, {
+          roundId: input.roundId,
+          threadId: (await resolveThreadTarget(deps.prisma, context.actor, input)).threadId,
+        }),
+      ),
+      roundCsv: authed.recruiting.roundCsv.handler(async ({ context, input }) =>
+        recruitingRoundCsv(deps.prisma, context.actor, {
           roundId: input.roundId,
           threadId: (await resolveThreadTarget(deps.prisma, context.actor, input)).threadId,
         }),
