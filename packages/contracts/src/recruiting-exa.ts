@@ -73,6 +73,8 @@ export type ExaAssessmentEvidence = {
     verificationMethod?: "profile" | "spoken_language";
     languageCheck?: RecruitingLanguageEvidence;
     verificationIssue?: ExaVerificationIssue;
+    /** The judge's level on the full profile, for people a quick search found (P3). */
+    judgeLevel?: "strong" | "partial" | "silent" | "opposite";
     evidence: string;
     sourceUrls: string[];
     sources?: { url: string; scope: "person" | "finding" }[];

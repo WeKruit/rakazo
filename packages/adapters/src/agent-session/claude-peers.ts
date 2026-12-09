@@ -405,6 +405,54 @@ export async function openClaudePeer(scope: PeerScope) {
       await scope.wake(sessionId);
       return true;
     },
+    /**
+     * The recruiter's original request reaches a role Kruit just opened at once, as the request
+     * copied into the role's conversation, instead of after Kruit's next model step writes a
+     * native SendMessage (round G 12-09: that step sat on the path of every new role's start).
+     * Agent SDK handoffs pass the conversation itself to the receiving agent (OpenAI Agents SDK
+     * handoffs; Claude Code teammates receive the original task). Returns the delivery id.
+     */
+    async deliverOpening(
+      opened: { address: string; threadId: string; groupId: string },
+      source: RecruiterSource,
+    ) {
+      if (!home || !source?.messageId) return undefined;
+      const body = await this.sourceFor(
+        opened.address,
+        "Kruit opened this role from the recruiter's request below. It is your assignment.",
+        source,
+      );
+      const copied = await prisma.message.findFirst({
+        where: {
+          threadId: opened.threadId,
+          clientNonce: roleSourceNonce(nativeRecruiterDeliveryKey(source.messageId)),
+          role: "user",
+          botId: null,
+        },
+        select: { id: true },
+      });
+      if (!copied) return undefined;
+      const { sessionId, inputId, link } = await prisma.$transaction(async (tx) => {
+        const submitted = await submitConversationInput(
+          tx,
+          { ...actor, threadId: opened.threadId, botId },
+          { kind: "message", trigger: "user", messageId: copied.id, payload: { text: body } },
+        );
+        const link = await confirmRoleOpeningDelivery(tx, {
+          ...actor,
+          botId,
+          sourceThreadId: threadId,
+          roleThreadId: opened.threadId,
+          roleGroupId: opened.groupId,
+          sourceMessageId: source.messageId,
+          deliveryId: submitted.inputId,
+        });
+        return { sessionId: submitted.sessionId, inputId: submitted.inputId, link };
+      });
+      if (link) await scope.notify?.(link.threadId, link.seq);
+      await scope.wake(sessionId);
+      return inputId;
+    },
     async recordOpeningReceipt(
       tx: Prisma.TransactionClient,
       entry: Parameters<typeof nativePeerEnvelope>[0],

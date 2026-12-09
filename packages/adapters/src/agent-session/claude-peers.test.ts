@@ -292,3 +292,20 @@ it("binds a supervisor receipt to its verified source, exact body and receiving 
     "conflicts",
   );
 });
+
+it("hands a newly opened role the recruiter's original request at once (round G 12-09)", async () => {
+  const f = await fixture();
+  const lead = await f.open("lead-thread");
+  f.prisma.message.findFirst.mockResolvedValue({ id: "copied-words" });
+  vi.mocked(submitConversationInput).mockClear();
+  const delivered = await lead.deliverOpening(
+    { address: "role-pl", threadId: "role-thread", groupId: "role-group" },
+    { messageId: "some-message" },
+  );
+  expect(delivered).toBe("in");
+  const [, scope, input] = vi.mocked(submitConversationInput).mock.calls[0] ?? [];
+  expect(scope).toEqual({ spaceId: "space", userId: "recruiter", threadId: "role-thread", botId: "bot" });
+  expect(input).toMatchObject({ kind: "message", trigger: "user", messageId: "copied-words" });
+  expect((input as { payload: { text: string } }).payload.text).toContain("原话");
+  expect(f.wake).toHaveBeenCalledWith("role-session");
+});
