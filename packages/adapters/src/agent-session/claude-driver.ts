@@ -18,6 +18,7 @@ import {
   RecruitingCandidateSubsetResultSchema,
 } from "@rakazo/contracts";
 import {
+  ACTIVE_RUN_STATUSES,
   RUN_COST_LIMIT_USD,
   RUN_WALL_CLOCK_LIMIT_MS,
   type RunBudgetLimit,
@@ -93,7 +94,8 @@ import {
 import { isUniqueViolation } from "./tools/builtin/define.js";
 
 import { RoleHandoffs } from "./claude-role-handoff.js";
-import { firstProgressLine, showsItself } from "./claude-first-progress.js";
+import { firstProgressLine, handsOff, showsItself } from "./claude-first-progress.js";
+import { ROLE_CONTEXT_KEY } from "./role-context.js";
 import { ownSearchRunning } from "../work-estimate.js";
 
 const STATE = "claude-agent-sdk";
@@ -117,6 +119,20 @@ type Input = SessionInputRow & {
   } & ClaudeCardAnswer;
 };
 /** Correspondence and room facts enter the native conversation as text blocks. */
+/**
+ * How long a recruiting session (Kruit or a role) stays open after its last activity: reopening
+ * one from storage cost 6.6–8.6 s of a reply (round G/H 12-09).
+ */
+const RECRUITING_IDLE_MS = 10 * 60_000;
+/**
+ * A recruiter's message with no visible reply this long after it was sent shows its progress line,
+ * as chat products show activity once a reply is not instant (round I 12-09: our own reads before
+ * the model's first step took 3–14 s, and the role's first step came later still).
+ */
+const FIRST_LINE_MS = 5_000;
+/** Session value naming the role revision whose context the native session already holds. */
+const ROLE_CONTEXT_VALUE = "roleContext";
+
 export function claudeUserInput(
   input: Pick<Input, "id" | "trigger" | "messageId" | "payload"> & Partial<Pick<Input, "kind">>,
   nativeSessionId: string,
@@ -284,6 +300,11 @@ async function runClaudeQuery(
   let run: Run | undefined;
   /** Steps taken in each run on a recruiter's own message; -1 once something is visible. */
   const progressSteps = new Map<string, number>();
+  /** The tool step a recruiter's turn is on, for its delayed progress line. */
+  const runningTool = new Map<string, string>();
+  /** The recruiter message a run's progress line answers: its own, or one steered into it. */
+  const progressInput = new Map<string, Input>();
+  let scheduleFirstLine: ((r: Run, input?: Input) => void) | undefined;
   let openingRun: Promise<void> | undefined;
   let admittingPeer: Promise<void> | undefined;
   let outcome: SessionHostOutcome | "reload_tools" = "released";
@@ -310,8 +331,18 @@ async function runClaudeQuery(
     fatal ??= error instanceof Error ? error : new Error(String(error));
     close();
   }
+  // An input re-admitted after its run ended (a worker failed mid-turn and its input stayed
+  // pending) starts a new run, as Pi's lane.abort hands pulled messages to lane.nextRun. Reusing
+  // the ended row left the role on a failed run: every later message steered into it and each
+  // write was refused (stage round O 12-09, pause play: no search ever started).
+  const openableRunId = async (id: string) => {
+    const row = await db.run.findUnique({ where: { id }, select: { status: true } });
+    return !row || (ACTIVE_RUN_STATUSES as readonly string[]).includes(row.status) ? id : randomUUID();
+  };
   const start = async (r: Run, configureEffort = true) => {
+    r.id = await openableRunId(r.id);
     run = r;
+    scheduleFirstLine?.(r);
     observedMailInputs.clear();
     lastActivity = Date.now();
     clearTimeout(turnTimeout);
@@ -842,7 +873,7 @@ async function runClaudeQuery(
               toolCallId: deferred.id,
             })
           : undefined;
-      await start({
+      const resumed = await start({
         mailInputId,
         id: first.id,
         input: first,
@@ -850,11 +881,11 @@ async function runClaudeQuery(
         answer,
       });
       if (owed && owed.runId === deferred.runId && !currentReturnReceipt(owed)) {
-        await saveReturn({ ...owed, runId: first.id });
+        await saveReturn({ ...owed, runId: resumed.id });
       }
       if (!withdrawn && answer.typed && deferred.effectId && first.messageId) {
         await offerCardConfirmation(db, key, {
-          runId: first.id,
+          runId: resumed.id,
           messageId: first.messageId,
           effectIds: [deferred.effectId],
         });
@@ -1006,9 +1037,14 @@ async function runClaudeQuery(
       endpoint,
       handoffSource,
       withdrawn,
-      (runId, address, original, opening) => {
+      (runId, address, original, opening, deliveredId) => {
         if (!run || run.id !== runId) throw new Error("The originating recruiter turn has ended.");
-        (run.handoffs ??= new RoleHandoffs()).prepare(address, original, opening);
+        const handoffs = (run.handoffs ??= new RoleHandoffs());
+        handoffs.prepare(address, original, opening);
+        if (deliveredId) {
+          handoffs.submitting(address, deliveredId);
+          handoffs.acknowledge(deliveredId, deliveredId);
+        }
       },
     );
     toolEndpoint = await listenClaudeTools(tools.server);
@@ -1054,7 +1090,7 @@ async function runClaudeQuery(
           interruptedInbox.delete(i.id);
           return;
         }
-        const id = previous?.status === "running" ? receipt.operationId! : i.id;
+        const id = previous?.status === "running" ? receipt.operationId! : await openableRunId(i.id);
         await start({ id, input: i });
         await db.sessionInput.update({ where: { id: i.id }, data: { operationId: id } });
         submitted.set(i.id, i);
@@ -1103,13 +1139,38 @@ async function runClaudeQuery(
       // A native peer can start a run while the pump is loading grants for a mail wake.
       // Mail starts its own turn, so its original can never attach to unrelated native work.
       if (roleAgent && roleMailInputId(i) && run && run.id !== i.id) return;
+      // The run's opening and the input's context reads do not depend on each other: run them
+      // together so the model starts after the slower of the two, not after both in turn.
+      const human = inputMessage(i);
+      const reads = Promise.all([
+        getValue("seen").then((seen) => roomCatchup(prismaCatchupSource(db), key, {
+          messageId: i.messageId,
+          seen: typeof seen === "number" ? seen : null,
+          skip,
+        })),
+        // The role's context goes into the session once per role revision, and again after a
+        // compaction, as Claude Code's SessionStart hook does (sources startup and compact).
+        config.runFacts(
+          [human],
+          allSignals,
+          async (contextKey) => (await getValue(ROLE_CONTEXT_VALUE)) === contextKey,
+          { ...i, messageId: i.messageId ?? null },
+        ),
+      ]);
+      reads.catch(() => undefined);
       if (!run)
         await start({
           id: i.id,
           input: i,
           source: await source(i),
         });
-      else if (i.messageId) await deps.runner.operations?.steered(run.id, i.messageId);
+      else if (i.messageId) {
+        await deps.runner.operations?.steered(run.id, i.messageId);
+        // A message steered into a running turn gets the same progress line as one that starts
+        // a turn (round L: mid-run questions waited 10-16 s for the running turn to reach them).
+        progressSteps.set(run.id, 0);
+        scheduleFirstLine?.(run, i);
+      }
       const recruiterMessageId =
         endpoint.title === "kruit" && i.trigger === "user" && !i.payload.internal && i.messageId
           ? i.messageId
@@ -1120,15 +1181,11 @@ async function runClaudeQuery(
         const admitted = run!.source?.messageId === i.messageId ? run!.source : await source(i);
         if (admitted) sources.set(admitted.messageId, admitted);
       }
-      const human = inputMessage(i);
-      const [caught, facts] = await Promise.all([
-        getValue("seen").then((seen) => roomCatchup(prismaCatchupSource(db), key, {
-          messageId: i.messageId,
-          seen: typeof seen === "number" ? seen : null,
-          skip,
-        })),
-        config.runFacts([human], allSignals, async () => false, { ...i, messageId: i.messageId ?? null }),
-      ]);
+      const [caught, facts] = await reads;
+      const roleContextKey = facts.flatMap((message) => {
+        const value = (message as unknown as Record<string, unknown>)[ROLE_CONTEXT_KEY];
+        return typeof value === "string" ? [value] : [];
+      })[0];
       const prior = [...caught.messages, ...facts].flatMap((m) =>
         m.role === "user"
           ? typeof m.content === "string"
@@ -1174,6 +1231,7 @@ async function runClaudeQuery(
           : [];
       submitted.set(i.id, i);
       queue.push(claudeUserInput(i, endpoint.nativeSessionId, context));
+      if (roleContextKey) await setValue(ROLE_CONTEXT_VALUE, roleContextKey);
       seenWhenConsumed.set(i.id, caught.seenThrough);
       wake?.();
     };
@@ -1231,14 +1289,32 @@ async function runClaudeQuery(
           pumping = undefined;
         });
     };
-    const idle = () =>
-      !run && !submitted.size && Date.now() - lastActivity >= SESSION_HOST_TIMING.idleEvictMs;
+    const idleMs = endpoint.recruiting ? RECRUITING_IDLE_MS : SESSION_HOST_TIMING.idleEvictMs;
+    const idle = () => !run && !submitted.size && Date.now() - lastActivity >= idleMs;
     afterRenew = async () => {
+      // A pending input this owner has not handed to the model by now is held by one of these
+      // states; the log names which (stage 12-09: a role session kept its lease for an hour
+      // after a worker restart without taking its pending input).
+      if (!run && !submitted.size && Date.now() - lastActivity > 60_000) {
+        const waiting = await pending();
+        if (waiting.length)
+          getLogger().warn("recruiting.input.held", {
+            sessionId: key.sessionId,
+            inputs: waiting.map((i) => i.id),
+            pumping: Boolean(pumping),
+            settling,
+            closing,
+            recoveringReturn,
+            resumeInput: resumeInput?.id ?? null,
+            parked,
+          });
+      }
       pump();
       if (!idle()) return;
-      // A people search this agent started wakes it on completion; reopening from storage costs
-      // several seconds, so the session waits for that wake, then idles out as usual.
-      if (await ownSearchRunning(db, key)) lastActivity = Date.now();
+      // A people search this agent started (or, for Kruit, one it handed to a role) wakes it or
+      // brings the recruiter back; reopening from storage costs several seconds, so the session
+      // stays for it, then idles out as usual.
+      if (await ownSearchRunning(db, key, Date.now(), endpoint.title === "kruit")) lastActivity = Date.now();
       else if (idle()) close();
     };
     const addresses = await endpoint.addresses();
@@ -1247,6 +1323,46 @@ async function runClaudeQuery(
       ? await recruiterScreenLanguage(db, key).catch(() => undefined)
       : undefined;
     let progressLanguage: Promise<"zh" | "en" | undefined> | undefined;
+    // A recruiter's own message shows a progress line when no reply is visible soon after it.
+    scheduleFirstLine = (r, steeredInput) => {
+      const input = steeredInput ?? r.input;
+      if (
+        !(
+          endpoint.recruiting &&
+          input?.kind === "message" &&
+          input.trigger === "user" &&
+          input.messageId &&
+          !input.payload.internal &&
+          !input.payload.nativePeer
+        )
+      )
+        return;
+      progressInput.set(r.id, input);
+      setTimeout(
+        () => {
+          if (
+            run !== r ||
+            settling ||
+            progressInput.get(r.id) !== input ||
+            (progressSteps.get(r.id) ?? 0) < 0
+          )
+            return;
+          progressSteps.set(r.id, -1);
+          void (async () => {
+            progressLanguage ??= screen
+              ? Promise.resolve(screen)
+              : recruiterScreenLanguage(db, key).catch(() => undefined);
+            const line = firstProgressLine(
+              runningTool.get(r.id) ?? "",
+              await progressLanguage,
+              endpoint.title !== "kruit",
+            );
+            if (line) await projection.postProgress(r.id, line);
+          })().catch((error) => getLogger().error("first progress line", error));
+        },
+        Math.max(0, (input.createdAt?.getTime() ?? Date.now()) + FIRST_LINE_MS - Date.now()),
+      ).unref?.();
+    };
     const sessionStore = claudeTranscript(
       db,
       lease,
@@ -1341,7 +1457,7 @@ async function runClaudeQuery(
               ? "Answer questions about this role from its own records and finish once the requested outcome is clear. Keep internal handoffs private. When the recruiter explicitly requests checks across roles from this role, complete this role’s part and use native SendMessage to kruit in this turn for the outstanding roles. Include the recruiter’s exact request, originating role and your checked result. The recruiter can stay in this conversation."
               : "When a role relays the recruiter’s request for a cross-role check, obtain each outstanding role’s result and use native SendMessage to return the combined findings to the originating role.",
           ] : []),
-          "Use convert_interview_time with the originally stated local date and IANA zone before reporting a different local or UTC date/time. Recruiting operations, questions and approvals are on the recruiting MCP server. When asked which emails were sent or withheld, use read_send_receipts for each exact recipient address. Use scope account when the recruiter requests coverage across roles and follow the returned authorized route with the original request. In Kruit it covers sends approved in this chat and in the account’s active roles. For a confirmed Gmail send, its receipt identifies the outgoing message and thread on provider.sourceId. To show a correspondent’s replies, read that thread, select the incoming original by its author and requested time, and call get_message with its messageId and show true. For a particular outgoing original, select that sent message instead. For exact wording request FULL_CONTENT and show the selected message. The product displays its original text when supplied and links to the source. Refer to that original and label your own interpretation as a summary. Use get_thread or show false for background reconciliation. Use the actual human decisions and provider outcomes to report revised, approved, and discarded drafts. An empty filtered page cannot establish that no card or decision exists. Before attributing a role criterion to the recruiter or questioning who requested it, check their original words in the reporting role conversation. Use the verified recruiter excerpts in its report, or use search_history with scope mine and read_history with the matching threadId and messageId. A condition missing from the main chat can have been requested in the role. If the source is unresolved, describe that uncertainty. Use the native Skill tool with the listed plugin-qualified name to open the current procedure for the task before composing a result. Native ListAgents and SendMessage address persistent peers. new_role binds the selected recruiter message and returns the role address. Send the assignment directly to that address with native SendMessage. For an existing chat or a different recruiter message, open_recruiting_chat prepares the exact address and binds the selected request. ToolSearch discovers deferred tools. Current peers:",
+          "Use convert_interview_time with the originally stated local date and IANA zone before reporting a different local or UTC date/time. Recruiting operations, questions and approvals are on the recruiting MCP server. When asked which emails were sent or withheld, use read_send_receipts for each exact recipient address. Use scope account when the recruiter requests coverage across roles and follow the returned authorized route with the original request. In Kruit it covers sends approved in this chat and in the account’s active roles. For a confirmed Gmail send, its receipt identifies the outgoing message and thread on provider.sourceId. To show a correspondent’s replies, read that thread, select the incoming original by its author and requested time, and call get_message with its messageId and show true. For a particular outgoing original, select that sent message instead. For exact wording request FULL_CONTENT and show the selected message. The product displays its original text when supplied and links to the source. Refer to that original and label your own interpretation as a summary. Use get_thread or show false for background reconciliation. Use the actual human decisions and provider outcomes to report revised, approved, and discarded drafts. An empty filtered page cannot establish that no card or decision exists. Before attributing a role criterion to the recruiter or questioning who requested it, check their original words in the reporting role conversation. Use the verified recruiter excerpts in its report, or use search_history with scope mine and read_history with the matching threadId and messageId. A condition missing from the main chat can have been requested in the role. If the source is unresolved, describe that uncertainty. Use the native Skill tool with the listed plugin-qualified name to open the current procedure for the task before composing a result. Native ListAgents and SendMessage address persistent peers. new_role delivers the selected recruiter message to the role it opens and returns the role address; when assignmentDispatched is false, send the assignment to that address with native SendMessage. For an existing chat or a different recruiter message, open_recruiting_chat prepares the exact address and binds the selected request. ToolSearch discovers deferred tools. Current peers:",
           JSON.stringify(addresses),
         ].join("\n"),
         spawnClaudeCodeProcess({ command, args, cwd, env, signal }) {
@@ -1420,8 +1536,9 @@ async function runClaudeQuery(
                 async (event) => {
                   if (event.hook_event_name !== "PreToolUse") return {};
                   // The recruiter sees only the final answer of a recruiting turn; a second step
-                  // on their own message shows one plain progress line (user decision 12-06).
-                  const input = run?.input;
+                  // on their own message, or a hand-off to a role, shows one plain progress line
+                  // (user decision 12-06).
+                  const input = run ? (progressInput.get(run.id) ?? run.input) : undefined;
                   const steps = run ? (progressSteps.get(run.id) ?? 0) : -1;
                   if (
                     endpoint.recruiting &&
@@ -1435,8 +1552,10 @@ async function runClaudeQuery(
                     !input.payload.internal &&
                     !input.payload.nativePeer
                   ) {
-                    const visible = showsItself(event.tool_name) || steps + 1 >= 2;
+                    const visible =
+                      showsItself(event.tool_name) || handsOff(event.tool_name) || steps + 1 >= 2;
                     progressSteps.set(run.id, visible ? -1 : steps + 1);
+                    runningTool.set(run.id, event.tool_name);
                     // Ordinary turns do not read the screen language up front (only resumes do).
                     progressLanguage ??= screen
                       ? Promise.resolve(screen)
@@ -1444,7 +1563,7 @@ async function runClaudeQuery(
                     const line =
                       visible &&
                       !showsItself(event.tool_name) &&
-                      firstProgressLine(event.tool_name, await progressLanguage);
+                      firstProgressLine(event.tool_name, await progressLanguage, endpoint.title !== "kruit");
                     if (line)
                       await projection.postProgress(run.id, line).catch((error) =>
                         getLogger().error("first progress line", error),
@@ -1642,15 +1761,22 @@ async function runClaudeQuery(
                   const text = ok && !roleAgent
                     ? await endpoint.sourceFor(target!, raw.message!, original)
                     : roleBody;
-                  if (ok && !roleAgent && original && (await endpoint.deliverBesideCard(target!, text!, original)))
+                  const delivered =
+                    ok && !roleAgent && original
+                      ? await endpoint.deliverRecruiterMessage(target!, text!, original)
+                      : undefined;
+                  if (delivered) {
+                    intendedRun?.handoffs?.submitting(target!, event.tool_use_id);
+                    intendedRun?.handoffs?.acknowledge(event.tool_use_id, delivered);
                     return {
                       hookSpecificOutput: {
                         hookEventName: "PreToolUse",
                         permissionDecision: "deny",
                         permissionDecisionReason:
-                          "Delivered in the role conversation as the recruiter's own message. The role was waiting on the recruiter's answer to its question, so this message is that answer and the role continues there. No native message was sent.",
+                          "Delivered in the role conversation as the recruiter's own message, with your note. The role acts on it there and answers the recruiter in that conversation; if it was waiting on the recruiter's answer to its question, this message is that answer. No native message was sent.",
                       },
                     };
+                  }
                   if (ok && target) intendedRun?.handoffs?.submitting(target, event.tool_use_id);
                   return {
                     hookSpecificOutput: {
@@ -1678,6 +1804,9 @@ async function runClaudeQuery(
     const consume = (async () => {
       for await (const m of settledSpecialistResults(client!)) {
         lastActivity = Date.now();
+        // A compaction summarizes the role context away; the next turn adds it again.
+        if (m.type === "system" && m.subtype === "compact_boundary")
+          await setValue(ROLE_CONTEXT_VALUE, null);
         if (m.type === "system" && m.subtype === "init") {
           getLogger().info("recruiting.sdk.ready", {
             sessionId: key.sessionId,
@@ -1705,7 +1834,8 @@ async function runClaudeQuery(
             if (!sender)
               throw new Error("The incoming agent message did not originate from this account.");
             const source = await endpoint.receivedRecruiterSource(sender, origin.body);
-            const id = run?.id ?? (parked && deferred?.runId ? deferred.runId : deliveryId);
+            const id =
+              run?.id ?? (parked && deferred?.runId ? deferred.runId : await openableRunId(deliveryId));
             if (sender === "kruit" && roleAgent && !source?.roleOwnsConversation) {
               const request = {
                 sourceMessageId: source?.messageId,
@@ -1761,6 +1891,28 @@ async function runClaudeQuery(
             .join("");
           if (resumeInput?.kind === "cardAnswer" && run.answer?.approved && !humanDecisionSent)
             continue;
+          // The model's own first words before it starts working on a recruiter's message are
+          // shown at once, in the progress line's place, the way Claude Code shows text written
+          // before a tool call (user 12-09: answer in several parts so the first lands at once).
+          const input = progressInput.get(run.id) ?? run.input;
+          if (
+            endpoint.recruiting &&
+            text.trim() &&
+            m.message.content.some((b) => b.type === "tool_use") &&
+            (progressSteps.get(run.id) ?? 0) >= 0 &&
+            input?.kind === "message" &&
+            input.trigger === "user" &&
+            input.messageId &&
+            !input.payload.internal &&
+            !input.payload.nativePeer &&
+            !activeMailInput()
+          ) {
+            progressSteps.set(run.id, -1);
+            await projection.postProgress(run.id, text.trim()).catch((error) =>
+              getLogger().error("first words", error),
+            );
+            continue;
+          }
           if (text.trim()) {
             lastAnswer = { uuid: m.uuid, text };
             // Recruiting progress is a deliberate message_user action. Tool-turn narration
