@@ -35,6 +35,7 @@ describe("roleRequestState", () => {
     };
     const state = await roleRequestState(db as never, { userId: "u", spaceId: "s" }, "role", "detailed");
     expect(state).toMatchObject({
+      requestId: "r",
       target: 3,
       verified: 2,
       remaining: 1,
