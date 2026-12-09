@@ -40,6 +40,9 @@ function prisma() {
       ),
     },
     recruitingCandidateOccurrence: { findMany: vi.fn(async () => people) },
+    message: {
+      findMany: vi.fn(async () => [{ id: "role-copy", clientNonce: "start-role:sdk-source:m-1" }]),
+    },
   } as unknown as Parameters<typeof filledRecruitingFeedbackArgs>[0];
 }
 
@@ -87,8 +90,10 @@ describe("recruiting_feedback arguments", () => {
       intent,
       sourceRefs: [message, { ...message, id: "gap", readState: "unread", readAt: null }],
     });
-    const [read, unread] = args.sourceRefs as { readAt: string | null }[];
+    const [read, unread] = args.sourceRefs as { readAt: string | null; anchor: { messageId: string } }[];
     expect(Number.isNaN(Date.parse(read?.readAt ?? ""))).toBe(false);
+    // Kruit's forwarded message id is cited as the role's own copy (round H 12-09).
+    expect(read?.anchor.messageId).toBe("role-copy");
     expect(unread?.readAt).toBeNull();
   });
 
