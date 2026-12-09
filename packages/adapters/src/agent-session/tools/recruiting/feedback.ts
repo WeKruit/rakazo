@@ -178,7 +178,8 @@ export async function recruitingFeedbackRole(
 
 /**
  * Fills the recruiting_feedback fields the server knows for the conversation's role (role,
- * revision, an empty source list and a summary from the quote). Checks the exact keys or
+ * revision, an empty source list or the server's read time on each source, and a summary from the
+ * quote). Checks the exact keys or
  * profile URLs selected by the agent. When a named person is not saved
  * on the role, the error lists the latest round's people with their keys.
  */
@@ -204,7 +205,16 @@ export async function filledRecruitingFeedbackArgs(
     });
     if (role) filled.expectedRoleRevision = role.revision;
   }
-  if (!Array.isArray(filled.sourceRefs)) filled.sourceRefs = [];
+  // A read time is the server's, as for a role's file citations (db5d188): round F 12-09 left
+  // every source's readAt out, so each feedback save was refused and nothing was recorded.
+  const readAt = new Date().toISOString();
+  filled.sourceRefs = (Array.isArray(filled.sourceRefs) ? filled.sourceRefs : []).map((source) =>
+    source &&
+    typeof source === "object" &&
+    (source as { readState?: unknown }).readState !== "unread"
+      ? { ...source, readAt }
+      : source,
+  );
   const intent = filled.intent as { quote?: unknown } | undefined;
   if (
     (typeof filled.summary !== "string" || !filled.summary.trim()) &&

@@ -37,6 +37,14 @@ function kindOf(tool: string): Kind {
 /** Whether a step already shows the recruiter something of its own (a card or a note). */
 export const showsItself = (toolName: string) => SELF_VISIBLE.has(toolName.replace(/^mcp__[a-z0-9-]+__/, ""));
 
+/**
+ * Whether a step hands the recruiter's request to a role. Its answer comes from the role later, so
+ * the line shows at once instead of waiting for a second step (round G 12-09: the role link came
+ * 9–12 s after a new request, behind the opening review).
+ */
+export const handsOff = (toolName: string) =>
+  kindOf(toolName.replace(/^mcp__[a-z0-9-]+__/, "")) === "opening";
+
 /** The line for a step, or null when the step shows the recruiter something itself. */
 export function firstProgressLine(toolName: string, language: "zh" | "en" | undefined): string | null {
   const tool = toolName.replace(/^mcp__[a-z0-9-]+__/, "");

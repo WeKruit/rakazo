@@ -2,12 +2,10 @@ import type { ArtifactStore, BackgroundJobPayloads, JobPublisher } from "@rakazo
 import { recruitingAgentRunWaitJob } from "@rakazo/adapter-kit";
 import {
   type MessageBlock,
-  type RecruitingCandidateQualification,
   type RecruitingRequestProgress,
   type RecruitingSearchReadIssue,
   type RunTrigger,
   recruitingSearchBudgetStatus,
-  verifiedRequestCount,
 } from "@rakazo/contracts";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
@@ -76,54 +74,39 @@ export function runningAgentRunId(result: unknown): string | undefined {
     : undefined;
 }
 
-/** Summarize the committed result page at completion, independently of the role-wide target. */
+/**
+ * What this search did, at completion. The role's count and the people behind it are not repeated
+ * here: they come from one live read, recruiting_candidates request_state (big-ask plays 12-08:
+ * per-notice snapshots of the count disagreed with later reads and with each other).
+ */
 export function completedSearchFacts(
   rows: readonly { candidateKey: string; alreadyInPool: boolean }[],
-  candidates: ReadonlyMap<string, RecruitingCandidateQualification>,
   progress: RecruitingRequestProgress,
   savedProfiles: ReadonlySet<string> = new Set(),
-  openRequirements: ReadonlyMap<string, readonly string[]> = new Map(),
 ) {
   const people = new Map(rows.map(row => [row.candidateKey, row]));
   const added = [...people.values()].filter(row => !row.alreadyInPool);
-  const states = { verified: 0, pending: 0, ineligible: 0, unknown: 0 };
-  for (const person of added) states[candidates.get(person.candidateKey)?.state ?? "unknown"]++;
-  // How many of the added people each hard requirement leaves unconfirmed.
-  const open = new Map<string, number>();
-  for (const person of added)
-    if (candidates.get(person.candidateKey)?.state === "pending")
-      for (const requirement of openRequirements.get(person.candidateKey) ?? [])
-        open.set(requirement, (open.get(requirement) ?? 0) + 1);
-  const unconfirmedByRequirement = [...open].sort((a, b) => b[1] - a[1])
-    .map(([requirement, people]) => ({ requirement, people }));
-  return { added: added.length, alreadySaved: people.size - added.length, addedQualification: states,
-    ...(unconfirmedByRequirement.length ? { unconfirmedByRequirement } : {}),
+  return { added: added.length, alreadySaved: people.size - added.length,
     roleShortlisted: progress.shortlistedCount, budgetStatus: recruitingSearchBudgetStatus(progress.searchBudget),
     addedPeople: added.map(person => ({ candidateKey: person.candidateKey,
-      qualification: candidates.get(person.candidateKey)?.state ?? "unknown",
       fullProfileSaved: savedProfiles.has(person.candidateKey) })) };
 }
 
 export function recruitingCompletionMessage(
-  progress: RecruitingRequestProgress,
   completion: ReturnType<typeof completedSearchFacts> | undefined,
   fulfilledInResults: boolean,
   asked: string,
 ) {
-  const next = fulfilledInResults
-    ? "If Results was the only destination, keep names and profiles there and finish quietly."
-    : "Complete any outstanding delivery from the saved evidence. Report only new information. Respect the recruiter's current spending decision and its duration.";
-  const breakdown = progress.verifiedAwaitingPresentation === undefined
-    ? ""
-    : ` Published chat rounds account for ${progress.counted} of those verified people. Results contains ${progress.verifiedAwaitingPresentation} verified outside those rounds.`;
-  const saved = completion ? `Committed Results: ${JSON.stringify(completion)}. This search added ${completion.added} people to Results. All of these profiles are available to open now, including ${completion.addedQualification.pending} pending verification. roleShortlisted is the role’s actual shortlist. Ending an authorized run does not imply a spent ceiling. ` : "";
-  return `${saved}${verifiedRequestCount(progress)} of ${progress.target} verified people count toward the requested target.${breakdown} Use the recruiter's own language in the original message below for any reply. Follow that request for any other deliverable. ${next}
+  // Facts only: how to present a returned batch lives in the role's skills.
+  const next = fulfilledInResults ? "The requested number is met in Results." : "";
+  const saved = completion ? `Committed Results: ${JSON.stringify(completion)}. This search added ${completion.added} people to Results, all available to open now. roleShortlisted is the role’s actual shortlist. Ending an authorized run does not imply a spent ceiling. ` : "";
+  return `${saved}The role's current count and the people it covers are in recruiting_candidates request_state. Use the recruiter's own language in the original message below for any reply. Follow that request for any other deliverable. ${next}
 
 ${asked}`;
 }
 
 /** The recruiter's own words for a request, as delivered to the role. */
-async function recruiterRequestText(tx: Prisma.TransactionClient, threadId: string, requestId: string) {
+export async function recruiterRequestText(tx: Prisma.TransactionClient, threadId: string, requestId: string) {
   const request = await tx.message.findFirst({
     where: {
       threadId,
@@ -318,18 +301,11 @@ async function recordSearchRead(
     const text = next.issue
       ? `${readIssueDescription[next.issue.reason]} Its last confirmed status was ${next.lastStatus}. The next automatic check of the same search is scheduled for ${next.issue.retryAt}.`
       : `Status checks resumed on the original search. Its confirmed status is ${next.lastStatus}.`;
-    const progress = bound.requestId
-      ? (await roleRequestFacts(tx, key, [bound.roleId])).get(bound.roleId)?.progress
-      : undefined;
-    const count =
-      progress && progress.requestId === bound.requestId && progress.target !== null
-        ? ` At this check, ${verifiedRequestCount(progress)} of ${progress.target} requested people are verified in Results; ${progress.remaining} still needed.`
-        : "";
     const submitted = await submitConversationWakeOnce(tx, key, {
       kind: "followUp",
       trigger: "recruiting_research" satisfies RunTrigger,
       payload: {
-        text: `${text}${count} Update the recruiter on this existing request using the current role progress.`,
+        text: `${text} The role's current count is in recruiting_candidates request_state. Update the recruiter on this existing request.`,
         internal: true,
         wakeKey: `${RECRUITING_AGENT_RUN_WAIT_NONCE_PREFIX}${bound.runId}:read:${next.checkedAt}:${next.issue?.reason ?? "recovered"}`,
         ...(bound.requestId ? { recruitingRequestId: bound.requestId } : {}),
@@ -349,6 +325,12 @@ export async function waitForRecruitingAgentRun(
     readRun?: (agentRunId: string) => Promise<unknown>;
     readEvents?: typeof readPeopleSearchEvents;
     notify?: ThreadEvents["notify"];
+    /**
+     * Waits out the poll interval inside the job, so the next read starts on time: a job queued
+     * for later starts only at the worker's next idle poll, up to 10 s after it was due (stage
+     * 12-08: a finished search was read 16 s late). Without it the next read is queued for later.
+     */
+    pace?: (ms: number) => Promise<void>;
   },
   payload: BackgroundJobPayloads["recruiting_agent_run.wait"],
   now = Date.now(),
@@ -506,10 +488,16 @@ export async function waitForRecruitingAgentRun(
         });
       }
     }
+    // The read queued above stays as the fallback if this process stops while pacing.
+    const readOnTime = async () => {
+      if (!deps.pace) return;
+      await deps.pace(Math.max(0, now + RECRUITING_AGENT_RUN_POLL_MS - Date.now()));
+      await again(Date.now());
+    };
     const estimate = await readWorkEstimate(deps.prisma, thread.spaceId, payload.agentRunId);
-    if (!estimate?.estimateMs || estimate.reported) return;
+    if (!estimate?.estimateMs || estimate.reported) return readOnTime();
     const due = countdownReportDue(estimate, now);
-    if (!due) return;
+    if (!due) return readOnTime();
     overdue = {
       id: estimate.id,
       due,
@@ -521,7 +509,7 @@ export async function waitForRecruitingAgentRun(
     ended && bound && outstanding && deps.artifacts
       ? await observeRecruitingTerminal(
           deps.prisma,
-          { kind: "worker", artifacts: deps.artifacts },
+          { kind: "worker", artifacts: deps.artifacts, jobs: deps.jobs },
           key,
           bound.creationKey,
           payload.agentRunId,
@@ -575,6 +563,10 @@ export async function waitForRecruitingAgentRun(
       if (!updated.count) return null;
     }
     let fulfilledInResults = false;
+    // A delivered notice is offered again only while verified people from the role's searches
+    // remain unshown in its chat (big-ask play 12-08: completed notices about pending people were
+    // re-sent every two minutes until the target was met, and the role answered each "nothing new").
+    let verifiedUnshown = false;
     let deliveryText = text;
     let completion: ReturnType<typeof completedSearchFacts> | undefined;
     if (observed && discovery?.requestId && status === "completed") {
@@ -585,6 +577,7 @@ export async function waitForRecruitingAgentRun(
         return null;
       }
       fulfilledInResults = facts.calibrated && facts.progress.remaining === 0;
+      verifiedUnshown = facts.qualifiedAwaiting.size > 0;
       const asked = await recruiterRequestText(tx, thread.id, discovery.requestId);
       if (observed.rows) {
         // Whether each person's full profile is already saved (the search's own page saves them),
@@ -594,11 +587,10 @@ export async function waitForRecruitingAgentRun(
             personKey: { in: observed.rows.map((row) => row.candidateKey) } },
           select: { personKey: true },
         });
-        completion = completedSearchFacts(observed.rows, facts.candidates, facts.progress,
-          new Set(saved.map((row) => row.personKey)), facts.openRequirements);
+        completion = completedSearchFacts(observed.rows, facts.progress,
+          new Set(saved.map((row) => row.personKey)));
       }
-      const progress = facts.progress;
-      deliveryText = recruitingCompletionMessage(progress, completion, fulfilledInResults, asked);
+      deliveryText = recruitingCompletionMessage(completion, fulfilledInResults, asked);
       if (
         !fulfilledInResults &&
         !completion?.added &&
@@ -627,7 +619,6 @@ export async function waitForRecruitingAgentRun(
             unconfirmedRequirements: facts.openRequirements.get(candidateKey) ?? [],
           })),
         )}. ${recruitingCompletionMessage(
-          facts.progress,
           undefined,
           facts.calibrated && facts.progress.remaining === 0,
           await recruiterRequestText(tx, thread.id, bound.requestId),
@@ -641,7 +632,7 @@ export async function waitForRecruitingAgentRun(
             originalKey,
             new Date(now),
             new Date(bound.createdAt),
-            !fulfilledInResults,
+            !fulfilledInResults && verifiedUnshown,
           )
         : originalKey;
     if (wakeKey === undefined) {
