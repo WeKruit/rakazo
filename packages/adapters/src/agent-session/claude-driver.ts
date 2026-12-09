@@ -93,7 +93,7 @@ import {
 import { isUniqueViolation } from "./tools/builtin/define.js";
 
 import { RoleHandoffs } from "./claude-role-handoff.js";
-import { firstProgressLine, showsItself } from "./claude-first-progress.js";
+import { firstProgressLine, handsOff, showsItself } from "./claude-first-progress.js";
 import { ownSearchRunning } from "../work-estimate.js";
 
 const STATE = "claude-agent-sdk";
@@ -1236,9 +1236,10 @@ async function runClaudeQuery(
     afterRenew = async () => {
       pump();
       if (!idle()) return;
-      // A people search this agent started wakes it on completion; reopening from storage costs
-      // several seconds, so the session waits for that wake, then idles out as usual.
-      if (await ownSearchRunning(db, key)) lastActivity = Date.now();
+      // A people search this agent started (or, for Kruit, one it handed to a role) wakes it or
+      // brings the recruiter back; reopening from storage costs several seconds, so the session
+      // stays for it, then idles out as usual.
+      if (await ownSearchRunning(db, key, Date.now(), endpoint.title === "kruit")) lastActivity = Date.now();
       else if (idle()) close();
     };
     const addresses = await endpoint.addresses();
@@ -1420,7 +1421,8 @@ async function runClaudeQuery(
                 async (event) => {
                   if (event.hook_event_name !== "PreToolUse") return {};
                   // The recruiter sees only the final answer of a recruiting turn; a second step
-                  // on their own message shows one plain progress line (user decision 12-06).
+                  // on their own message, or a hand-off to a role, shows one plain progress line
+                  // (user decision 12-06).
                   const input = run?.input;
                   const steps = run ? (progressSteps.get(run.id) ?? 0) : -1;
                   if (
@@ -1435,7 +1437,8 @@ async function runClaudeQuery(
                     !input.payload.internal &&
                     !input.payload.nativePeer
                   ) {
-                    const visible = showsItself(event.tool_name) || steps + 1 >= 2;
+                    const visible =
+                      showsItself(event.tool_name) || handsOff(event.tool_name) || steps + 1 >= 2;
                     progressSteps.set(run.id, visible ? -1 : steps + 1);
                     // Ordinary turns do not read the screen language up front (only resumes do).
                     progressLanguage ??= screen
