@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   contactLookupCountdownNote,
   currentWorkEstimate,
+  ownSearchRunning,
   withWorkNote,
   workEstimateAfterAgentRun,
 } from "./work-estimate.js";
@@ -157,5 +158,19 @@ describe("countdowns for big work", () => {
       "the lookup is still going",
     );
     expect(withWorkNote({ summary: {} }, "note")).toEqual({ summary: {}, countdown: "note" });
+  });
+});
+
+describe("resident sessions while searches run", () => {
+  it("keeps Kruit for any search of its user and a role for its own (round G 12-09)", async () => {
+    const test = store([{ id: "estimate" }]);
+    const key = { spaceId: "space", threadId: "kruit", botId: "kruit-bot", userId: "user" };
+    expect(await ownSearchRunning(test.prisma, key, now)).toBe(true);
+    expect(await ownSearchRunning(test.prisma, key, now, true)).toBe(true);
+    const where = (call: number) =>
+      (test.prisma.externalEffect.findFirst as unknown as { mock: { calls: [{ where: { run: unknown } }][] } })
+        .mock.calls[call]?.[0].where.run;
+    expect(where(0)).toEqual({ threadId: "kruit", botId: "kruit-bot" });
+    expect(where(1)).toEqual({ userId: "user" });
   });
 });
