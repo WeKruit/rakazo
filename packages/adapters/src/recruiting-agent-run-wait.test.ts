@@ -71,6 +71,7 @@ function fixture(options: {
   const tx = {
     externalEffect: { updateMany: updateEstimate },
     thread: { updateMany: vi.fn(async () => ({ count: 1 })) },
+    recruitingSearchRequest: { count: vi.fn(async () => 0) },
     run: { findFirst: vi.fn(async () => (options.parked ? { id: "approval-run" } : null)) },
     sessionInput: {
       findFirst: vi.fn(async (args: { where: { payload: { equals: string } } }) =>
